@@ -5,7 +5,7 @@ import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
-import { EMBEDDING_SETTING_KEY, loadResolvedModel } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import { embedEntryIds, type EmbedProgress } from './worker'
 
 export interface EmbedJobTarget {
@@ -68,7 +68,7 @@ export async function runBackfillEmbeddings(
   onProgress?: (progress: EmbedProgress) => void,
   jobId?: string,
 ): Promise<number> {
-  const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding')
   if (!conn) return 0
 
   const targetIds = await findMissingEmbeddingIds(db, conn.model)

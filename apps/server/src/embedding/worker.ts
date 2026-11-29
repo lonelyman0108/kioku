@@ -6,7 +6,7 @@ import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { embedTexts } from '../models/client'
-import { EMBEDDING_SETTING_KEY, loadResolvedModel } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import { buildEmbeddingText, embeddingContentHash } from './text'
 
 export const EMBED_BATCH = 32
@@ -21,7 +21,7 @@ export async function getEmbeddingCoverage(
   db: Db,
   masterKey: MasterKey | null,
 ): Promise<EmbeddingCoverage> {
-  const modelCfg = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY).catch(() => null)
+  const modelCfg = await loadResolvedModelForSlot(db, masterKey, 'embedding').catch(() => null)
   const [totalRow] = await db
     .select({ n: count() })
     .from(entries)
@@ -60,7 +60,7 @@ export async function embedEntryIds(
   callMeta?: EmbedCallMeta,
 ): Promise<number> {
   if (!entryIds.length) return 0
-  const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding')
   if (!conn) return 0
 
   const uniqueIds = [...new Set(entryIds)]

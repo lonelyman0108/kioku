@@ -4,7 +4,7 @@ import { and, count, eq, sql } from 'drizzle-orm'
 import type { Db, Tx } from '../db/client'
 import { turnBuffer } from '../db/schema'
 import type { Deps, KeyPrincipal } from '../http/env'
-import { CHAT_LLM_SETTING_KEY, loadStoredModel } from '../models/store'
+import { isModelSlotEnabled } from '../models/store'
 
 export const BATCH_TURNS = 10
 export const IDLE_SECONDS = 10 * 60
@@ -35,7 +35,7 @@ export function extractionDelaySeconds(bufferedCount: number): number {
   return bufferedCount >= BATCH_TURNS ? 0 : IDLE_SECONDS
 }
 
-// 缓冲对话轮次供后台摘要抽取；未启用对话模型或 cron/subagent 上下文直接跳过
+// 缓冲对话轮次供后台摘要抽取；未启用快速任务模型或 cron/subagent 上下文直接跳过
 export async function bufferTurn(
   deps: Deps,
   key: KeyPrincipal,
@@ -45,8 +45,8 @@ export async function bufferTurn(
   if (chatType === 'cron' || chatType === 'subagent') return false
   if (!key.canWrite) return false
 
-  const model = await loadStoredModel(deps.db, CHAT_LLM_SETTING_KEY)
-  if (!model?.enabled) return false
+  const fastEnabled = await isModelSlotEnabled(deps.db, 'fast')
+  if (!fastEnabled) return false
 
   const deviceKey = (input.deviceKey ?? '').trim()
   const projectSlug = normalizeProjectSlug(input.project) ?? ''

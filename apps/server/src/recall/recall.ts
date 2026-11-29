@@ -7,7 +7,7 @@ import { withTx, type Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { expandOneHopNeighbors } from '../memory/links'
 import { embedTexts, type ModelCallContext } from '../models/client'
-import { EMBEDDING_SETTING_KEY, loadResolvedModel } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import { clipChars, inlineText, titleSuffix } from './text'
 
 export { clipChars, inlineText, oneLine, titleSuffix } from './text'
@@ -61,7 +61,7 @@ export async function embedQuery(
   timeoutMs = 10_000,
   callContext?: ModelCallContext,
 ): Promise<QueryVector | null> {
-  const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY).catch(() => null)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding').catch(() => null)
   if (!conn) return null
   try {
     const [vector] = await embedTexts(conn, [normalizeQuery(query)], {

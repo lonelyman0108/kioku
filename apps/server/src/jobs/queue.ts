@@ -25,9 +25,8 @@ import { getDueScheduledDreamModes, runDream } from '../extraction/dream'
 import { extractEpisodeBatch } from '../extraction/extract'
 import { EntryService } from '../memory/service'
 import {
-  CHAT_LLM_SETTING_KEY,
   clearDreamRunRetriedBy,
-  loadStoredModel,
+  isModelSlotEnabled,
   recordDreamRun,
   recordDreamRuns,
 } from '../models/store'
@@ -509,8 +508,8 @@ export async function startJobs(options: {
     })
     if (busy) return 0
 
-    const chat = await loadStoredModel(options.db, CHAT_LLM_SETTING_KEY)
-    if (!chat?.enabled) return 0
+    const organizeEnabled = await isModelSlotEnabled(options.db, 'organize')
+    if (!organizeEnabled) return 0
 
     const dueModes = await getDueScheduledDreamModes(options.db)
     if (!dueModes.length) return 0
