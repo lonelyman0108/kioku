@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   applyMarkdownAppend,
+  BOOT_MODES,
   CAPTURE_TEXT_MAX,
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
@@ -14,15 +15,18 @@ import {
   EntrySummary,
   EntryTitle,
   extractMarkdownHeadings,
+  lintEntryHygiene,
   NewEntryTitle,
   normalizeSlugList,
   TOPICS_MAX,
   TopicTag,
+  type BootMode,
   type CaptureCandidate,
   type CaptureIntegrity,
   type CapturePatchKind,
   type CapturePlanResponse,
   type EntryDetailResponse,
+  type EntryFacetsSummary,
   type UpdateEntryRequest,
 } from '@kioku/contracts'
 import { useKbd, useToast } from '@nuxt/ui/composables'
@@ -34,7 +38,8 @@ import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
 import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
-import { envDisplayName } from '../labels'
+import { isImeComposing } from '../keyboard'
+import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -43,6 +48,7 @@ import InlineCredentialCaptureModal, {
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
+import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
 
@@ -68,8 +74,9 @@ const props = withDefaults(
   defineProps<{
     initialText?: string
     targetEntry?: { shortId: string; title: string } | null
+    facets?: EntryFacetsSummary | null
   }>(),
-  { initialText: '', targetEntry: null },
+  { initialText: '', targetEntry: null, facets: null },
 )
 
 const isRefineMode = computed(() => Boolean(props.targetEntry))
@@ -142,15 +149,36 @@ const createForm = reactive({
   content: '',
   disclosure: '',
   topics: [] as string[],
-  envs: [] as string[],
-  realms: [] as string[],
-  projects: [] as string[],
-  runtimes: [] as string[],
-  isPinned: false,
+  bootMode: 'none' as BootMode,
+})
+const createScope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtimes: [] })
+
+const BOOT_MODE_OPTIONS = computed(() =>
+  BOOT_MODES.map((value) => ({
+    value,
+    label: bootModeLabels[value],
+    icon: bootModeIcons[value],
+    disabled: applyBusy.value,
+  })),
+)
+
+const createBootWarnings = computed(() => {
+  if (viewAction.value !== 'create') return []
+  return lintEntryHygiene({
+    title: createForm.title,
+    content: createForm.content,
+    summary: '',
+    bootMode: createForm.bootMode,
+    envs: createScope.value.envs,
+    realms: createScope.value.realms,
+    projects: createScope.value.projects,
+    runtimes: createScope.value.runtimes,
+  }).filter((w) => w.code === 'pinned_oversized')
 })
 
 const inputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const plainConfirmOpen = ref(false)
+const discardConfirmOpen = ref(false)
 const captureModalOpen = ref(false)
 const captureTarget = ref<{ source: 'input' | 'create' | 'draft'; match: SecretMatch } | null>(null)
 const undoingIds = new Set<string>()
@@ -200,7 +228,14 @@ function resetState(prefill: string) {
   metaDraft.disclosure = ''
   metaDraft.changeSummary = ''
   metaScope.value = { envs: [], realms: [], projects: [], runtimes: [] }
+  createForm.title = ''
+  createForm.content = ''
+  createForm.disclosure = ''
+  createForm.topics = []
+  createForm.bootMode = 'none'
+  createScope.value = { envs: [], realms: [], projects: [], runtimes: [] }
   plainConfirmOpen.value = false
+  discardConfirmOpen.value = false
   captureModalOpen.value = false
   captureTarget.value = null
 }
@@ -220,6 +255,7 @@ watch(
     if (!visible) {
       abortPending()
       plainConfirmOpen.value = false
+      discardConfirmOpen.value = false
       captureModalOpen.value = false
       captureTarget.value = null
       return
@@ -447,7 +483,7 @@ const mergeValidationProblem = computed(() => {
     return `正文最多 ${ENTRY_CONTENT_MAX} 个字符`
   }
   if (hasEffectiveMetaAdoption.value || editingMeta.value) {
-    if (metaDraft.title.trim()) {
+    if (metaDraft.title.trim() !== metaBaseline.title) {
       const parsed = EntryTitle.safeParse(metaDraft.title)
       if (!parsed.success) return parsed.error.issues[0]?.message ?? '标题格式有误'
     }
@@ -508,6 +544,35 @@ const canConfirmCreate = computed(
     !applyBusy.value,
 )
 
+function resetMetaFromCandidate(cand: CaptureCandidate | null) {
+  metaBaseline.title = cand?.title ?? props.targetEntry?.title ?? ''
+  metaBaseline.summary = cand?.summary ?? ''
+  metaBaseline.disclosure = cand?.disclosure ?? ''
+  metaBaseline.envs = normalizeSlugList(cand?.envs)
+  metaBaseline.realms = normalizeSlugList(cand?.realms)
+  metaBaseline.projects = normalizeSlugList(cand?.projects)
+  metaBaseline.runtimes = normalizeSlugList(cand?.runtimes)
+
+  metaDraft.title = metaBaseline.title
+  metaDraft.summary = metaBaseline.summary
+  metaDraft.disclosure = metaBaseline.disclosure
+  planProposedChangeSummary.value = null
+  metaDraft.changeSummary = ''
+  metaScope.value = {
+    envs: [...metaBaseline.envs],
+    realms: [...metaBaseline.realms],
+    projects: [...metaBaseline.projects],
+    runtimes: [...metaBaseline.runtimes],
+  }
+  adoptMeta.value = true
+  editingMeta.value = false
+}
+
+function toggleEditingMeta() {
+  editingMeta.value = !editingMeta.value
+  if (editingMeta.value) adoptMeta.value = true
+}
+
 function restorePlanTargetState(res: CapturePlanResponse) {
   viewAction.value = res.action
   patchKind.value = res.patchKind
@@ -526,13 +591,7 @@ function restorePlanTargetState(res: CapturePlanResponse) {
   versionConflict.value = false
 
   const targetCand = res.candidates.find((c) => c.shortId === res.targetShortId) ?? null
-  metaBaseline.title = targetCand?.title ?? props.targetEntry?.title ?? ''
-  metaBaseline.summary = targetCand?.summary ?? ''
-  metaBaseline.disclosure = targetCand?.disclosure ?? ''
-  metaBaseline.envs = normalizeSlugList(targetCand?.envs)
-  metaBaseline.realms = normalizeSlugList(targetCand?.realms)
-  metaBaseline.projects = normalizeSlugList(targetCand?.projects)
-  metaBaseline.runtimes = normalizeSlugList(targetCand?.runtimes)
+  resetMetaFromCandidate(targetCand)
 
   metaDraft.title = res.proposedTitle ?? metaBaseline.title
   metaDraft.summary =
@@ -563,8 +622,6 @@ function restorePlanTargetState(res: CapturePlanResponse) {
         ? [...res.proposedRuntimes]
         : [...metaBaseline.runtimes],
   }
-  adoptMeta.value = true
-  editingMeta.value = false
 }
 
 function applyPlanResponse(res: CapturePlanResponse) {
@@ -575,11 +632,13 @@ function applyPlanResponse(res: CapturePlanResponse) {
   createForm.content = res.proposedNew.content
   createForm.disclosure = res.proposedNew.disclosure ?? ''
   createForm.topics = [...res.proposedNew.topics]
-  createForm.envs = [...res.proposedNew.envs]
-  createForm.realms = [...res.proposedNew.realms]
-  createForm.projects = [...res.proposedNew.projects]
-  createForm.runtimes = [...res.proposedNew.runtimes]
-  createForm.isPinned = res.proposedNew.isPinned
+  createForm.bootMode = res.proposedNew.isPinned ? 'full' : 'none'
+  createScope.value = {
+    envs: [...res.proposedNew.envs],
+    realms: [...res.proposedNew.realms],
+    projects: [...res.proposedNew.projects],
+    runtimes: [...res.proposedNew.runtimes],
+  }
 }
 
 function confirmDiscardCustomDraft(): boolean {
@@ -632,24 +691,61 @@ async function runCapturePlan(targetId?: string) {
   }
 }
 
+const hasUnsavedDraft = computed(() => {
+  if (!open.value || step.value === 'loading') return false
+  if (step.value === 'input') return rawText.value.trim().length > 0
+  if (step.value === 'preview') {
+    if (viewAction.value === 'noop') return false
+    return (
+      rawText.value.trim().length > 0 ||
+      hasCustomDraft.value ||
+      hasAnyUpdateChanges.value ||
+      createForm.content.trim().length > 0
+    )
+  }
+  return false
+})
+
 function cancelLoading() {
   abortPending()
   step.value = loadingReturnStep
 }
 
+function requestClose() {
+  if (
+    applyBusy.value ||
+    captureModalOpen.value ||
+    plainConfirmOpen.value ||
+    discardConfirmOpen.value
+  ) {
+    return
+  }
+  if (step.value === 'loading') {
+    cancelLoading()
+    return
+  }
+  if (hasUnsavedDraft.value) {
+    discardConfirmOpen.value = true
+    return
+  }
+  open.value = false
+}
+
 function onModalOpenChange(next: boolean) {
   if (!next) {
-    if (applyBusy.value || captureModalOpen.value || plainConfirmOpen.value) return
-    if (step.value === 'loading') {
-      cancelLoading()
-      return
-    }
+    requestClose()
+    return
   }
-  open.value = next
+  open.value = true
 }
 
 function onClosePrevent() {
-  if (step.value === 'loading') cancelLoading()
+  requestClose()
+}
+
+function confirmDiscardAndClose() {
+  discardConfirmOpen.value = false
+  open.value = false
 }
 
 function backToInput() {
@@ -690,6 +786,7 @@ function selectCandidate(cand: CaptureCandidate) {
   editingDiff.value = false
   error.value = null
   versionConflict.value = false
+  resetMetaFromCandidate(cand)
   applyLocalAppend(cand.content, null)
   reason.value = `已切换目标「${cand.title}」，将在文档末尾直接追加。`
 }
@@ -869,12 +966,13 @@ async function confirmCreate() {
       ...(createForm.title.trim() ? { title: createForm.title.trim() } : {}),
       content: createForm.content,
       disclosure: createForm.disclosure.trim() || null,
-      isPinned: createForm.isPinned,
+      bootMode: createForm.bootMode,
+      isPinned: createForm.bootMode !== 'none',
       topics: createForm.topics,
-      envs: createForm.envs,
-      realms: createForm.realms,
-      projects: createForm.projects,
-      runtimes: createForm.runtimes,
+      envs: createScope.value.envs,
+      realms: createScope.value.realms,
+      projects: createScope.value.projects,
+      runtimes: createScope.value.runtimes,
     })
     queryClient.setQueryData(['entry', detail.entry.shortId], detail)
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
@@ -911,10 +1009,11 @@ function openOriginalEntry() {
 function onModalKeydown(event: KeyboardEvent) {
   if (
     event.defaultPrevented ||
-    event.isComposing ||
+    isImeComposing(event) ||
     !open.value ||
     captureModalOpen.value ||
     plainConfirmOpen.value ||
+    discardConfirmOpen.value ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
     event.altKey ||
@@ -956,7 +1055,14 @@ onBeforeUnmount(() => {
         ? `针对「${targetEntry.title}」生成单轮修订方案`
         : '自动匹配并归并至既有记忆'
     "
-    :dismissible="!applyBusy && step !== 'loading' && !captureModalOpen && !plainConfirmOpen"
+    :dismissible="
+      !applyBusy &&
+      step !== 'loading' &&
+      !captureModalOpen &&
+      !plainConfirmOpen &&
+      !discardConfirmOpen &&
+      !hasUnsavedDraft
+    "
     :close="!applyBusy"
     :ui="{
       content: step === 'preview' ? 'w-[92vw] max-w-5xl sm:max-w-5xl' : 'max-w-2xl sm:max-w-2xl',
@@ -1208,11 +1314,41 @@ onBeforeUnmount(() => {
             />
           </UFormField>
 
-          <USwitch
-            v-model="createForm.isPinned"
-            :disabled="applyBusy"
-            label="启动加载（会话开始时自动注入）"
-          />
+          <UFormField label="适用场景">
+            <SceneScopePicker v-model="createScope" :facets="facets" :disabled="applyBusy" />
+          </UFormField>
+
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="section-label section-label-inline">
+                <UIcon :name="icons.pin" class="section-label-icon" aria-hidden="true" />
+                <span>启动加载</span>
+              </span>
+              <SegmentedChoice
+                v-model="createForm.bootMode"
+                :items="BOOT_MODE_OPTIONS"
+                label="启动加载方式"
+                compact
+              />
+            </div>
+            <p class="text-xs text-muted">{{ bootModeDescriptions[createForm.bootMode] }}</p>
+          </div>
+
+          <NoteLine v-if="createBootWarnings.length" tone="warning" flush>
+            {{ createBootWarnings.map((w) => w.message).join('；') }}
+            <template #actions>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.bookmark"
+                :disabled="applyBusy"
+                @click="createForm.bootMode = 'index'"
+              >
+                改为目录常驻
+              </UButton>
+            </template>
+          </NoteLine>
 
           <p v-if="error || createValidationProblem" class="text-sm text-error" role="alert">
             {{ error ?? createValidationProblem }}
@@ -1348,7 +1484,7 @@ onBeforeUnmount(() => {
                 variant="ghost"
                 :icon="editingMeta ? icons.check : icons.edit"
                 :disabled="applyBusy"
-                @click="editingMeta = !editingMeta"
+                @click="toggleEditingMeta"
               >
                 {{ editingMeta ? '完成调整' : '调整元信息' }}
               </UButton>
@@ -1397,7 +1533,7 @@ onBeforeUnmount(() => {
                 </UFormField>
               </div>
               <UFormField label="适用场景">
-                <SceneScopePicker v-model="metaScope" :disabled="applyBusy" />
+                <SceneScopePicker v-model="metaScope" :facets="facets" :disabled="applyBusy" />
               </UFormField>
             </div>
 
@@ -1434,7 +1570,7 @@ onBeforeUnmount(() => {
                   variant="ghost"
                   :icon="icons.sliders"
                   :disabled="applyBusy"
-                  @click="editingMeta = true"
+                  @click="toggleEditingMeta"
                 >
                   调整元信息
                 </UButton>
@@ -1513,7 +1649,7 @@ onBeforeUnmount(() => {
           </UButton>
         </div>
         <div class="foot-group">
-          <UButton color="neutral" variant="ghost" size="sm" @click="open = false">取消</UButton>
+          <UButton color="neutral" variant="ghost" size="sm" @click="requestClose">取消</UButton>
           <UButton
             v-if="inputSecretMatches.length"
             size="sm"
@@ -1572,7 +1708,7 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="sm"
             :disabled="applyBusy"
-            @click="open = false"
+            @click="requestClose"
           >
             取消
           </UButton>
@@ -1660,7 +1796,7 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="sm"
             :disabled="applyBusy"
-            @click="open = false"
+            @click="requestClose"
           >
             取消
           </UButton>
@@ -1691,7 +1827,7 @@ onBeforeUnmount(() => {
     v-model:open="captureModalOpen"
     :initial-value="captureTarget?.match.match ?? ''"
     :initial-match="captureTarget?.match ?? null"
-    :default-realms="viewAction === 'create' ? createForm.realms : metaScope.realms"
+    :default-realms="viewAction === 'create' ? createScope.realms : metaScope.realms"
     silent-success-toast
     title="转存为托管凭据并替换"
     action-label="保存并替换"
@@ -1712,6 +1848,20 @@ onBeforeUnmount(() => {
     tone="error"
     @confirm="confirmSendPlaintext"
     @close="plainConfirmOpen = false"
+  />
+
+  <ConsequenceModal
+    :open="discardConfirmOpen"
+    :title="isRefineMode ? '放弃当前修订草稿？' : '放弃当前随手记内容？'"
+    :consequences="[
+      step === 'preview'
+        ? '关闭后已生成的方案预览与手动修改内容将被丢弃，不会写入记忆。'
+        : '关闭后当前输入的内容将被丢弃，不会保存。',
+    ]"
+    action="放弃并关闭"
+    :action-icon="icons.cancel"
+    @confirm="confirmDiscardAndClose"
+    @close="discardConfirmOpen = false"
   />
 </template>
 
@@ -2168,6 +2318,10 @@ onBeforeUnmount(() => {
 @media (pointer: coarse) {
   .meta-adopt-toggle {
     min-height: 36px;
+  }
+  .cand-btn {
+    min-height: 36px;
+    padding: 5px 10px;
   }
 }
 </style>

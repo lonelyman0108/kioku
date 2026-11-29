@@ -120,7 +120,7 @@ describe('记忆布局、随手记与图标清单', () => {
 
   it('编辑器支持三态分栏同步滚动、状态线轨图例、编辑态暴露、双链与会话摘要一键提炼', () => {
     expect(memoryEditor).toContain('container-type: inline-size')
-    expect(memoryEditor).toContain('@container (min-width: 680px)')
+    expect(memoryEditor).toContain('@container (min-width: 640px)')
     expect(memoryEditor).toContain('useMarkdownSyncScroll')
     expect(memoryEditor).toContain('EDIT_VIEW_OPTIONS')
     expect(memoryEditor).toContain('<DiffViewer')
@@ -460,6 +460,82 @@ describe('记忆布局、随手记与图标清单', () => {
 
     expect(credentialsPage).toContain('max-width: 1840px')
     expect(settingsPage).toContain('max-width: 1840px')
+  })
+
+  it('记忆工作台、单条整理、随手记与外壳满足冲突恢复、防丢稿、IME 保护与触控热区闭环', () => {
+    // MemoryEditor：409 版本冲突恢复、手机端双态短 ID 复制、短屏概要保护、640px 分栏阈值、触屏选区缓存与粗指针热区
+    expect(memoryEditor).toContain('latestServerDetail')
+    expect(memoryEditor).toContain('加载最新（放弃草稿）')
+    expect(memoryEditor).toContain('以最新版本覆写保存')
+    expect(memoryEditor).toContain('overwriteWithLatestVersion')
+    expect(memoryEditor).toContain('editorScrollWidth.value >= 640')
+    expect(memoryEditor).toContain('@media (min-width: 768px) and (max-height: 780px)')
+    expect(memoryEditor).toContain('selectionchange')
+    expect(memoryEditor).toContain('.pin-scope-toggle')
+    expect(memoryEditor).toContain('.cred-field-chip')
+    expect(memoryEditor).toContain('.cred-picker-main')
+    expect(memoryEditor).toContain('.rail-disclosure-toggle')
+    expect(memoryEditor).not.toContain('.editor-pane.is-editing .editor-head {\n    display: none;')
+
+    // SingleTidyDrawer：拆分加载与提交错误、脏态关闭确认、清空字段预览与护栏同步
+    expect(singleTidyDrawer).toContain('loadError')
+    expect(singleTidyDrawer).toContain('submitError')
+    expect(singleTidyDrawer).toContain('refreshBaseVersion')
+    expect(singleTidyDrawer).toContain('刷新版本')
+    expect(singleTidyDrawer).toContain('重新提交')
+    expect(singleTidyDrawer).toContain('!loading && !loadError')
+    expect(singleTidyDrawer).toContain('@dirty-change')
+    expect(singleTidyDrawer).toContain('cardBusyId.value !== null')
+    expect(singleTidyDrawer).toContain('<ConsequenceModal')
+    expect(singleTidyDrawer).toContain('将清空现行概要')
+    expect(singleTidyDrawer).toContain('将清空召回时机')
+
+    // MemoriesPage / SceneScopePicker / CreateMemoryModal / MemoryList / MemoryHistoryDrawer / IndexRail / EntryLinksPanel
+    expect(memoriesPage).toContain('isImeComposing')
+    expect(memoriesPage).toContain('isTextInputTarget')
+    expect(memoriesPage.indexOf('if (isTextInputTarget(event.target)) return')).toBeLessThan(
+      memoriesPage.indexOf('editorRef.value?.exitEditing()'),
+    )
+    expect(memoriesPage).toContain('isArrowNav && (isFullscreen.value')
+
+    expect(sceneScopePicker).toContain('isImeComposing')
+    expect(sceneScopePicker).toContain('scope-custom-add')
+    expect(sceneScopePicker).toContain('添加')
+
+    expect(createMemoryModal).toContain('<ConsequenceModal')
+    expect(createMemoryModal).toContain('hasUnsavedDraft')
+    expect(createMemoryModal).toContain('create-footer')
+
+    expect(memoryList).toContain('active-pill-text')
+    expect(memoryList).toContain('batchEligibleCount')
+    expect(memoryList).toContain('is-batch-disabled')
+    expect(memoryList).toContain('摘要 · 不可选')
+
+    expect(memoryHistoryDrawer).toContain('tone="primary"')
+    expect(memoryHistoryDrawer).toContain(
+      '.timeline-item.active {\n  background: var(--ui-selected);',
+    )
+    expect(memoryHistoryDrawer).toContain('tl-footer-bar')
+    expect(memoryHistoryDrawer).toContain('@media (hover: none), (pointer: coarse)')
+    expect(memoryHistoryDrawer).toContain('.ws-rail .rail-source-filter.segmented :deep(.segment)')
+
+    expect(memoryIndexRail).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.health-budget-btn/)
+    expect(entryLinksPanel).toContain('@media (pointer: coarse)')
+
+    // QuickCaptureModal & ConsoleLayout：原地随手记、新建场景选择与三态启动加载、脏态关闭确认与移动抽屉细节
+    expect(quickCaptureModal).toContain('discardConfirmOpen')
+    expect(quickCaptureModal).toContain('createScope')
+    expect(quickCaptureModal).toContain('<SegmentedChoice')
+    expect(quickCaptureModal).toContain('resetMetaFromCandidate')
+    expect(quickCaptureModal).not.toContain('<USwitch')
+    expect(quickCaptureModal).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.cand-btn/)
+
+    expect(consoleLayout).toContain('<QuickCaptureModal')
+    expect(consoleLayout).toContain('captureRoute')
+    expect(consoleLayout).toContain('isImeComposing')
+    expect(consoleLayout).toContain('isTextInputTarget')
+    expect(consoleLayout).toContain(".drawer-link[aria-current='page']")
+    expect(consoleLayout).not.toMatch(/:name="icons\.settings"[\s\S]*?账号与数据/)
   })
 
   it('界面中引用的全部 icons.* 均已在 icons.ts 注册，且没有直接写死未打包的 i-lucide-*', () => {

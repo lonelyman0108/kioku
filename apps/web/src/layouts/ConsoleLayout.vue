@@ -10,14 +10,16 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import BackgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue'
 import KiokuMark from '../components/KiokuMark.vue'
+import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import { confirmDiscard, hasUnsavedChanges } from '../composables/unsavedChanges'
 import { COLOR_PREFERENCES, useColorPreference } from '../composables/useColorPreference'
 import { useConsoleSearch } from '../composables/useConsoleSearch'
 import { LOGOUT } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
 import { icons } from '../icons'
+import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { queryClient } from '../query'
-import { captureRoute, settingsRoute } from '../routes'
+import { captureRoute, entryRoute, settingsRoute } from '../routes'
 
 const router = useRouter()
 const route = useRoute()
@@ -30,25 +32,30 @@ const captureShortcut = computed(() => {
   return mod === '⌘' ? '⌘J' : `${mod}+J`
 })
 
+const quickCaptureOpen = ref(false)
+
 function openQuickCapture() {
   if (route.name === 'memories') {
     void router.replace(captureRoute('', route.query))
     return
   }
-  void router.push(captureRoute())
+  quickCaptureOpen.value = true
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
+function openEntryFromCapture(shortId: string) {
+  void router.push(entryRoute(shortId))
+}
+
+function onQuickCaptureMutated() {
+  void queryClient.invalidateQueries({ queryKey: ['inbox'] })
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
   if (
     !me.data.value ||
+    quickCaptureOpen.value ||
     event.defaultPrevented ||
-    event.isComposing ||
+    isImeComposing(event) ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
     event.altKey ||
@@ -56,7 +63,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
   ) {
     return
   }
-  if (isEditableElement(event.target)) return
+  if (isTextInputTarget(event.target)) return
   if (document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]')) return
   event.preventDefault()
   openQuickCapture()
@@ -66,8 +73,11 @@ let loggingOut = false
 watch(
   () => me.data.value,
   (m) => {
-    if (m === null && !loggingOut) {
-      void router.replace({ name: 'login', query: { next: route.fullPath } })
+    if (m === null) {
+      quickCaptureOpen.value = false
+      if (!loggingOut) {
+        void router.replace({ name: 'login', query: { next: route.fullPath } })
+      }
     }
   },
 )
@@ -358,7 +368,7 @@ provide(LOGOUT, logout)
                     @click="navOpen = false"
                   >
                     <UIcon
-                      :name="icons.settings"
+                      :name="icons.account"
                       class="inline-block size-4 shrink-0 text-muted"
                       aria-hidden="true"
                     />
@@ -393,6 +403,13 @@ provide(LOGOUT, logout)
     >
       <template #empty>{{ searching ? '搜索中' : '暂无匹配' }}</template>
     </UDashboardSearch>
+
+    <QuickCaptureModal
+      v-model:open="quickCaptureOpen"
+      @applied="onQuickCaptureMutated"
+      @created="onQuickCaptureMutated"
+      @open-entry="openEntryFromCapture"
+    />
 
     <main class="console-main flex min-h-0 flex-1">
       <RouterView />
@@ -470,6 +487,21 @@ provide(LOGOUT, logout)
   align-items: center;
   gap: 2px;
   margin-left: 4px;
+}
+.drawer-link {
+  margin-inline: -12px;
+  padding-inline: 10px 12px;
+  border-left: 2px solid transparent;
+  color: var(--ui-text-toned);
+}
+.drawer-link:hover {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+.drawer-link[aria-current='page'] {
+  border-left-color: var(--ui-rule);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
 }
 .drawer-account-action {
   margin-inline: -8px;

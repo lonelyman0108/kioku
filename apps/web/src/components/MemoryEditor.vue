@@ -42,6 +42,7 @@ import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { formatCredentialPlaceholder, maskSecretSnippet, replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import {
   bootModeDescriptions,
   bootModeIcons,
@@ -162,7 +163,7 @@ const viewport = useViewport()
 const isPhone = computed(() => viewport.value.width < 768)
 const editorScrollWidth = ref(0)
 const canSplitEdit = computed(
-  () => !isPhone.value && (editorScrollWidth.value === 0 || editorScrollWidth.value >= 680),
+  () => !isPhone.value && (editorScrollWidth.value === 0 || editorScrollWidth.value >= 640),
 )
 const visibleEditViewOptions = computed(() =>
   canSplitEdit.value ? EDIT_VIEW_OPTIONS : EDIT_VIEW_OPTIONS.filter((opt) => opt.value !== 'split'),
@@ -347,11 +348,25 @@ const { leaving } = useUnsavedChangesGuard(dirty, {
   leavesOn: (to, from) => to.query.id !== from.query.id || to.name !== from.name,
 })
 
+const saveConflict = ref(false)
+const conflictNoteRef = ref<HTMLElement | null>(null)
+const latestServerDetail = computed<EntryDetailResponse | null>(() => {
+  const remote = detailQuery.data.value
+  const local = detail.value
+  if (!remote || !local) return null
+  if (remote.entry.shortId !== local.entry.shortId) return null
+  return remote.entry.version > local.entry.version ? remote : null
+})
+const hasVersionConflict = computed(
+  () => mode.value === 'edit' && (saveConflict.value || latestServerDetail.value !== null),
+)
+
 watch(
   () => detailQuery.data.value,
   (next) => {
     if (!next) return
     if (!detail.value || (!dirty.value && next.entry.version >= detail.value.entry.version)) {
+      saveConflict.value = false
       loadDetail(next)
     }
   },
@@ -412,8 +427,29 @@ const validationProblem = computed(() => {
   return null
 })
 
+const saveBarProblem = computed(() => {
+  if (validationProblem.value) return validationProblem.value
+  if (hasVersionConflict.value) {
+    if (latestServerDetail.value?.entry.deletedAt) {
+      return `已移入回收站（版本 ${latestServerDetail.value.entry.version}），无法覆盖保存`
+    }
+    if (latestServerDetail.value) {
+      return `已有新版本（版本 ${latestServerDetail.value.entry.version}），请先在上方处理冲突`
+    }
+    return '保存发生版本冲突，请先在上方处理冲突'
+  }
+  return null
+})
+
+function scrollConflictIntoView() {
+  void nextTick(() => {
+    conflictNoteRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
+}
+
 function startEditing() {
   if (!entry.value || isDeleted.value || quickBusy.value) return
+  saveConflict.value = false
   pinPopoverOpen.value = false
   scopePopoverOpen.value = false
   organizeOpen.value = false
@@ -431,7 +467,15 @@ function startEditing() {
 }
 
 function cancelEditing() {
-  if (detail.value) loadDetail(detail.value)
+  const remote = detailQuery.data.value
+  const latest =
+    remote &&
+    remote.entry.shortId === props.shortId &&
+    (!detail.value || remote.entry.version >= detail.value.entry.version)
+      ? remote
+      : detail.value
+  saveConflict.value = false
+  if (latest) loadDetail(latest)
   mode.value = 'read'
   attrsOpen.value = false
   editorSelection.value = { start: 0, end: 0, text: '' }
@@ -443,14 +487,21 @@ function requestCancelEditing() {
 }
 
 const saving = ref(false)
-async function save() {
+async function save(overrideExpectedVersion?: number) {
   const current = entry.value
-  if (!current || saving.value || !dirty.value || validationProblem.value) return
+  if (!current || saving.value || validationProblem.value) return
+  if (overrideExpectedVersion === undefined) {
+    if (hasVersionConflict.value) {
+      scrollConflictIntoView()
+      return
+    }
+    if (!dirty.value) return
+  }
   saving.value = true
   try {
     const validTo = form.validTo ? fromLocalInput(form.validTo) : null
     const updated = await api.updateEntry(current.shortId, {
-      expectedVersion: current.version,
+      expectedVersion: overrideExpectedVersion ?? current.version,
       title: form.title.trim(),
       summary: form.summary.trim() || null,
       content: form.content,
@@ -465,6 +516,7 @@ async function save() {
       runtimes: scope.value.runtimes,
       validTo,
     })
+    saveConflict.value = false
     queryClient.setQueryData(queryKey.value, updated)
     loadDetail(updated)
     mode.value = 'read'
@@ -474,11 +526,68 @@ async function save() {
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('changed', updated)
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
-    if (err instanceof ApiError && err.status === 409) void detailQuery.refetch()
+    if (err instanceof ApiError && err.status === 409) {
+      saveConflict.value = true
+      toast.add({
+        title: err.message || '记忆已被更新，请先加载最新或以最新版本覆写保存',
+        color: 'warning',
+      })
+      scrollConflictIntoView()
+      void detailQuery.refetch()
+    } else {
+      toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
+    }
   } finally {
     saving.value = false
   }
+}
+
+async function loadLatestAndDiscardDraft() {
+  if (saving.value) return
+  const existing = latestServerDetail.value ?? detailQuery.data.value
+  let target =
+    existing &&
+    existing.entry.shortId === props.shortId &&
+    (!detail.value || existing.entry.version > detail.value.entry.version)
+      ? existing
+      : null
+  if (!target) {
+    const refetched = await detailQuery.refetch()
+    target = refetched.data ?? null
+  }
+  if (!target) {
+    toast.add({ title: '拉取最新版本失败，请稍后重试', color: 'error' })
+    return
+  }
+  saveConflict.value = false
+  loadDetail(target)
+  attrsOpen.value = false
+  editorSelection.value = { start: 0, end: 0, text: '' }
+  if (target.entry.deletedAt) {
+    mode.value = 'read'
+  }
+  toast.add({ title: `已加载最新版本（版本 ${target.entry.version}）`, color: 'neutral' })
+}
+
+async function overwriteWithLatestVersion() {
+  if (saving.value || validationProblem.value) return
+  let target = latestServerDetail.value
+  if (!target) {
+    const refetched = await detailQuery.refetch()
+    const remote = refetched.data
+    if (remote && detail.value && remote.entry.version > detail.value.entry.version) {
+      target = remote
+    }
+  }
+  if (!target) {
+    toast.add({ title: '尚未获取到最新版本号，请先刷新最新版本', color: 'warning' })
+    return
+  }
+  if (target.entry.deletedAt) {
+    toast.add({ title: '该记忆已移入回收站，无法覆盖保存', color: 'error' })
+    return
+  }
+  await save(target.entry.version)
 }
 
 // 阅读态常驻分层 Popover 与将「会话摘要」一键提炼为正式记忆
@@ -851,14 +960,38 @@ const editorSelection = ref<{ start: number; end: number; text: string }>({
   end: 0,
   text: '',
 })
-function syncEditorSelection() {
+function syncEditorSelection(preserveOnCollapsed = false) {
   const el = contentRef.value?.textareaRef
   if (!el) return
   const start = el.selectionStart ?? 0
   const end = el.selectionEnd ?? start
-  const text = end > start ? form.content.slice(start, end) : ''
-  editorSelection.value = { start, end, text }
+  if (end > start) {
+    const text = form.content.slice(start, end)
+    if (text.trim()) {
+      editorSelection.value = { start, end, text }
+      return
+    }
+  }
+  if (!preserveOnCollapsed) {
+    editorSelection.value = { start: 0, end: 0, text: '' }
+  }
 }
+function onDocumentSelectionChange() {
+  if (mode.value !== 'edit') return
+  const el = contentRef.value?.textareaRef
+  if (!el || document.activeElement !== el) return
+  // 触屏拖动选区手柄时可能仅触发 selectionchange；仅缓存非空选区，防止失焦瞬间折叠选区冲掉缓存
+  syncEditorSelection(true)
+}
+watch(
+  () => form.content,
+  (next) => {
+    const sel = editorSelection.value
+    if (sel.end > sel.start && next.slice(sel.start, sel.end) !== sel.text) {
+      editorSelection.value = { start: 0, end: 0, text: '' }
+    }
+  },
+)
 const hasSelectedText = computed(() => editorSelection.value.text.trim().length > 0)
 
 interface InlineCaptureContext {
@@ -923,10 +1056,13 @@ function openCaptureForMatch(match: SecretMatch) {
 }
 
 function openCaptureForSelection() {
-  syncEditorSelection()
+  // 仅当编辑框当前存在非折叠选区时刷新缓存，避免触屏点击按钮导致选区折叠后覆写已缓存选区
+  syncEditorSelection(true)
   const sel = editorSelection.value
-  const trimmed = sel.text.trim()
+  const validCached = sel.end > sel.start && form.content.slice(sel.start, sel.end) === sel.text
+  const trimmed = validCached ? sel.text.trim() : ''
   if (!trimmed) {
+    editorSelection.value = { start: 0, end: 0, text: '' }
     toast.add({ title: '请先在正文选中一段敏感文本', color: 'neutral' })
     return
   }
@@ -1125,6 +1261,7 @@ const railHistoryListId = useId()
 watch(
   () => props.shortId,
   () => {
+    saveConflict.value = false
     mobileMetaExpanded.value = false
     railHistoryExpanded.value = false
     inlineCaptureOpen.value = false
@@ -1495,7 +1632,7 @@ const editAttrsSummary = computed(() => {
 })
 
 function onEditorKeydown(event: KeyboardEvent) {
-  if (mode.value !== 'edit' || event.isComposing) return
+  if (mode.value !== 'edit' || isImeComposing(event)) return
   if (
     historyOpen.value ||
     deleteModal.value !== null ||
@@ -1515,7 +1652,10 @@ function onEditorKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onEditorKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onEditorKeydown)
+  document.addEventListener('selectionchange', onDocumentSelectionChange)
+})
 onBeforeUnmount(() => {
   stopRailResize()
   clearInlineCaptureContext()
@@ -1523,6 +1663,7 @@ onBeforeUnmount(() => {
   editorScrollObserver?.disconnect()
   editorScrollObserver = null
   window.removeEventListener('keydown', onEditorKeydown)
+  document.removeEventListener('selectionchange', onDocumentSelectionChange)
   if (shortIdCopyTimer) {
     clearTimeout(shortIdCopyTimer)
     shortIdCopyTimer = null
@@ -1652,7 +1793,21 @@ defineExpose({
               <span>编辑中</span>
             </span>
             <span class="edit-head-dot" aria-hidden="true">·</span>
-            <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+            <button
+              type="button"
+              class="status-copy-id"
+              :title="`点击复制记忆短 ID：${entry.shortId}`"
+              :aria-label="`复制短 ID ${entry.shortId}`"
+              @click="copyShortId"
+            >
+              <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+              <UIcon
+                :name="shortIdCopied ? icons.check : icons.copy"
+                class="status-inline-icon"
+                :class="{ 'is-copied': shortIdCopied }"
+                aria-hidden="true"
+              />
+            </button>
             <span class="edit-head-dot" aria-hidden="true">·</span>
             <span class="tabular-nums">版本 {{ entry.version }}</span>
             <span v-if="entry.kind === 'episode'" class="pill status-episode">
@@ -1966,7 +2121,6 @@ defineExpose({
               </template>
               <span class="status-sep" aria-hidden="true">·</span>
               <button
-                v-if="!isPhone"
                 type="button"
                 class="status-copy-id"
                 :title="`点击复制记忆短 ID：${entry.shortId}`"
@@ -2091,6 +2245,63 @@ defineExpose({
         <!-- 编辑模式 -->
         <template v-if="mode === 'edit'">
           <div class="edit-stack">
+            <div v-if="hasVersionConflict" ref="conflictNoteRef">
+              <NoteLine :tone="saveConflict ? 'error' : 'warning'" flush>
+                <template v-if="latestServerDetail?.entry.deletedAt">
+                  该记忆已在其他位置移入回收站（版本
+                  {{ latestServerDetail.entry.version }}），当前草稿无法覆盖保存。
+                </template>
+                <template v-else-if="latestServerDetail">
+                  该记忆已更新至版本 {{ latestServerDetail.entry.version }}（当前草稿基于版本
+                  {{ entry.version }}），请加载最新或以最新版本覆写保存。
+                </template>
+                <template v-else>
+                  保存发生版本冲突（当前草稿基于版本
+                  {{ entry.version }}），请先刷新最新版本后再选择加载或覆写。
+                </template>
+                <template #actions>
+                  <UButton
+                    v-if="!latestServerDetail"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.refresh"
+                    :loading="detailQuery.isFetching.value"
+                    :disabled="saving"
+                    @click="detailQuery.refetch()"
+                  >
+                    刷新最新版本
+                  </UButton>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.refresh"
+                    :loading="detailQuery.isFetching.value"
+                    :disabled="saving"
+                    @click="loadLatestAndDiscardDraft"
+                  >
+                    加载最新（放弃草稿）
+                  </UButton>
+                  <UButton
+                    v-if="!latestServerDetail?.entry.deletedAt"
+                    size="xs"
+                    color="primary"
+                    :icon="icons.save"
+                    :loading="saving"
+                    :disabled="
+                      detailQuery.isFetching.value ||
+                      Boolean(validationProblem) ||
+                      !latestServerDetail
+                    "
+                    @click="overwriteWithLatestVersion"
+                  >
+                    以最新版本覆写保存
+                  </UButton>
+                </template>
+              </NoteLine>
+            </div>
+
             <div class="edit-meta-grid">
               <UFormField label="标题">
                 <template #label>
@@ -2455,10 +2666,11 @@ defineExpose({
                   :maxrows="editView === 'edit' ? 36 : undefined"
                   class="source-input w-full font-mono"
                   aria-label="正文"
-                  @select="syncEditorSelection"
-                  @mouseup="syncEditorSelection"
-                  @keyup="syncEditorSelection"
-                  @input="syncEditorSelection"
+                  @select="syncEditorSelection(true)"
+                  @mouseup="syncEditorSelection()"
+                  @keyup="syncEditorSelection()"
+                  @input="syncEditorSelection()"
+                  @touchend="syncEditorSelection()"
                 />
               </div>
 
@@ -2501,14 +2713,14 @@ defineExpose({
             <SaveBar
               :count="dirtyCount"
               :saving="saving"
-              :problem="validationProblem"
+              :problem="saveBarProblem"
               :changes="dirtyChanges"
               always-show
               submit-type="button"
               discard-label="取消"
               :save-shortcut="SAVE_SHORTCUT_KEYS"
               @discard="requestCancelEditing"
-              @save="save"
+              @save="save()"
             >
               <template v-if="!isPhone" #extra>
                 <div class="change-note-bar">
@@ -2637,29 +2849,6 @@ defineExpose({
                       </dt>
                       <dd :title="formatTime(entry.verifiedAt)">
                         {{ formatRelative(entry.verifiedAt) }}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>
-                        <UIcon :name="icons.copy" class="meta-dt-icon" aria-hidden="true" />
-                        <span>短 ID</span>
-                      </dt>
-                      <dd>
-                        <button
-                          type="button"
-                          class="status-copy-id"
-                          :title="`点击复制记忆短 ID：${entry.shortId}`"
-                          :aria-label="`复制短 ID ${entry.shortId}`"
-                          @click="copyShortId"
-                        >
-                          <code class="status-id-code font-mono">{{ entry.shortId }}</code>
-                          <UIcon
-                            :name="shortIdCopied ? icons.check : icons.copy"
-                            class="status-inline-icon"
-                            :class="{ 'is-copied': shortIdCopied }"
-                            aria-hidden="true"
-                          />
-                        </button>
                       </dd>
                     </div>
                   </dl>
@@ -3663,7 +3852,7 @@ defineExpose({
 .preview-centered {
   margin-inline: auto;
 }
-@container (min-width: 680px) {
+@container (min-width: 640px) {
   .editor-workbench.mode-split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     height: clamp(420px, calc(100vh - 20rem), 760px);
@@ -4278,6 +4467,8 @@ defineExpose({
   .attrs-toggle {
     padding: 6px 12px;
   }
+}
+@media (min-width: 768px) and (max-height: 780px) {
   .edit-summary-input :deep(textarea) {
     max-height: 46px;
   }
@@ -4340,8 +4531,8 @@ defineExpose({
   .editor-head .head-actions {
     display: none;
   }
-  .editor-pane.is-editing .editor-head {
-    display: none;
+  .editor-head.is-edit-bar {
+    padding: 4px 14px;
   }
   .editor-scroll {
     flex: none;
@@ -4386,8 +4577,15 @@ defineExpose({
   .status-history-link,
   .attrs-toggle,
   .mobile-meta-toggle,
-  .outline-btn {
+  .outline-btn,
+  .pin-scope-toggle,
+  .cred-field-chip,
+  .cred-picker-main,
+  .rail-disclosure-toggle {
     min-height: 36px;
+  }
+  .cred-picker-main {
+    align-items: center;
   }
 }
 </style>

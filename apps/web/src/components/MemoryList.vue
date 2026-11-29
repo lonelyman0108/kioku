@@ -87,6 +87,10 @@ watch(canUseBatch, (allowed) => {
   }
 })
 
+function isBatchIneligible(item: EntryListItem): boolean {
+  return batchMode.value && item.kind !== 'entry'
+}
+
 function toggleBatchMode() {
   batchMode.value = !batchMode.value
   selectedBatchIds.value = []
@@ -105,6 +109,7 @@ function toggleBatchItem(item: EntryListItem) {
 
 function onRowClick(item: EntryListItem) {
   if (batchMode.value) {
+    if (item.kind !== 'entry') return
     toggleBatchItem(item)
     return
   }
@@ -211,6 +216,10 @@ const displayItems = computed<readonly EntryListItem[]>(() => {
   }
   return props.items
 })
+
+const batchEligibleCount = computed(
+  () => displayItems.value.filter((item) => item.kind === 'entry').length,
+)
 
 function rowBootStatusLabel(item: EntryListItem): string {
   const mode = effectiveBootMode(item)
@@ -346,7 +355,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           清除筛选
         </UButton>
         <UButton
-          v-if="canUseBatch && (batchMode || displayItems.length >= 2)"
+          v-if="canUseBatch && (batchMode || batchEligibleCount >= 2)"
           size="xs"
           :color="batchMode ? 'primary' : 'neutral'"
           :variant="batchMode ? 'solid' : 'ghost'"
@@ -567,7 +576,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           清除筛选
         </UButton>
         <UButton
-          v-if="canUseBatch && (batchMode || displayItems.length >= 2)"
+          v-if="canUseBatch && (batchMode || batchEligibleCount >= 2)"
           size="xs"
           :color="batchMode ? 'primary' : 'neutral'"
           :variant="batchMode ? 'solid' : 'ghost'"
@@ -581,9 +590,9 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 
     <!-- 仅在存在激活筛选时显示可移除条件条 -->
     <div v-if="activeFilters.length" class="active-filters-bar">
-      <span v-for="pill in activeFilters" :key="pill.key" class="active-pill">
+      <span v-for="pill in activeFilters" :key="pill.key" class="active-pill" :title="pill.label">
         <UIcon :name="pill.icon" class="pill-dim-icon" aria-hidden="true" />
-        <span>{{ pill.label }}</span>
+        <span class="active-pill-text">{{ pill.label }}</span>
         <button
           type="button"
           class="pill-remove"
@@ -643,20 +652,30 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           <li v-for="item in displayItems" :key="item.shortId" role="none">
             <div
               role="option"
-              tabindex="0"
+              :tabindex="isBatchIneligible(item) ? -1 : 0"
               class="entry-row"
               :class="{
-                selected: item.shortId === selectedId,
-                'is-selected': item.shortId === selectedId,
+                selected: !isBatchIneligible(item) && item.shortId === selectedId,
+                'is-selected': !isBatchIneligible(item) && item.shortId === selectedId,
                 'has-batch-check': batchMode && item.kind === 'entry',
+                'is-batch-disabled': isBatchIneligible(item),
                 'is-pinned': effectiveBootMode(item) === 'full',
                 'is-pinned-index': effectiveBootMode(item) === 'index',
                 'is-episode': item.kind === 'episode' && !item.isPinned,
               }"
               :data-short-id="item.shortId"
-              :title="`${item.title}（${item.shortId}）`"
+              :title="
+                isBatchIneligible(item)
+                  ? '会话摘要不支持批量整理，请先提炼为正式记忆'
+                  : `${item.title}（${item.shortId}）`
+              "
+              :aria-disabled="isBatchIneligible(item) ? 'true' : undefined"
               :aria-selected="
-                batchMode ? selectedBatchIds.includes(item.shortId) : item.shortId === selectedId
+                batchMode
+                  ? item.kind === 'entry'
+                    ? selectedBatchIds.includes(item.shortId)
+                    : undefined
+                  : item.shortId === selectedId
               "
               :aria-current="!batchMode && item.shortId === selectedId ? 'true' : undefined"
               @click="onRowClick(item)"
@@ -722,7 +741,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                         class="sub-status-icon"
                         aria-hidden="true"
                       />
-                      <span>摘要</span>
+                      <span>{{ batchMode ? '摘要 · 不可选' : '摘要' }}</span>
                     </span>
                   </template>
                   <template v-if="isExpired(item.validTo)">
@@ -1050,11 +1069,19 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   padding: 1px 6px;
   border: 1px solid var(--ui-rule);
   background: var(--ui-bg-elevated);
   font-size: 12px;
   color: var(--ui-text-highlighted);
+}
+.active-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pill-dim-icon {
   display: inline-block;
@@ -1066,6 +1093,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 .pill-remove {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
   color: var(--ui-text-muted);
   cursor: pointer;
 }
@@ -1163,6 +1192,12 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 }
 .entry-row:hover {
   background: var(--ui-bg-muted);
+}
+.entry-row.is-batch-disabled,
+.entry-row.is-batch-disabled:hover {
+  background: var(--ui-bg-muted);
+  opacity: 0.52;
+  cursor: not-allowed;
 }
 .entry-row.selected,
 .entry-row.selected:hover {
@@ -1396,6 +1431,14 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   .chip {
     min-height: 36px;
     padding: 4px 10px;
+  }
+  .active-pill {
+    min-height: 36px;
+    padding: 0 2px 0 8px;
+  }
+  .pill-remove {
+    min-width: 36px;
+    min-height: 36px;
   }
 }
 </style>

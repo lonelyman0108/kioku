@@ -9,6 +9,7 @@ import {
   EntrySummary,
   lintEntryHygiene,
   NewEntryTitle,
+  normalizeSlugList,
   TOPICS_MAX,
   TopicTag,
   type BootMode,
@@ -22,10 +23,12 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels } from '../labels'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import { earliestValidTo, fromLocalInput, validToTooSoon } from '../time'
 import { analyzeTitleHint } from '../titleHint'
+import ConsequenceModal from './ConsequenceModal.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
@@ -54,6 +57,12 @@ const form = reactive({
   validTo: '',
 })
 const scope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtimes: [] })
+const initialScopeSnapshot = ref<SceneScopeValue>({
+  envs: [],
+  realms: [],
+  projects: [],
+  runtimes: [],
+})
 const attrsOpen = ref(false)
 const contentTab = ref<'edit' | 'preview'>('edit')
 const minValidTo = ref('')
@@ -64,6 +73,7 @@ const contentInputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const captureModalOpen = ref(false)
 const captureTarget = ref<SecretMatch | null>(null)
 const captureMode = ref<'replace' | 'insert'>('replace')
+const discardConfirmOpen = ref(false)
 
 const CONTENT_TAB_OPTIONS: { value: 'edit' | 'preview'; label: string; icon: string }[] = [
   { value: 'edit', label: '编辑', icon: icons.edit },
@@ -103,6 +113,7 @@ watch(
     if (!visible) {
       captureModalOpen.value = false
       captureTarget.value = null
+      discardConfirmOpen.value = false
       return
     }
     form.title = ''
@@ -119,6 +130,12 @@ watch(
       runtimes: [...(props.initialScope?.runtimes ?? [])],
     }
     scope.value = nextScope
+    initialScopeSnapshot.value = {
+      envs: [...nextScope.envs],
+      realms: [...nextScope.realms],
+      projects: [...nextScope.projects],
+      runtimes: [...nextScope.runtimes],
+    }
     attrsOpen.value =
       nextScope.envs.length > 0 ||
       nextScope.realms.length > 0 ||
@@ -129,9 +146,52 @@ watch(
     error.value = null
     captureModalOpen.value = false
     captureTarget.value = null
+    discardConfirmOpen.value = false
   },
   { immediate: true },
 )
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
+
+const hasUnsavedDraft = computed(() => {
+  if (!open.value) return false
+  return (
+    form.title.trim().length > 0 ||
+    form.summary.trim().length > 0 ||
+    form.content.trim().length > 0 ||
+    form.disclosure.trim().length > 0 ||
+    form.bootMode !== 'none' ||
+    form.topics.length > 0 ||
+    form.validTo.length > 0 ||
+    !sameList(scope.value.envs, initialScopeSnapshot.value.envs) ||
+    !sameList(scope.value.realms, initialScopeSnapshot.value.realms) ||
+    !sameList(scope.value.projects, initialScopeSnapshot.value.projects) ||
+    !sameList(scope.value.runtimes, initialScopeSnapshot.value.runtimes)
+  )
+})
+
+function requestClose() {
+  if (saving.value || captureModalOpen.value || discardConfirmOpen.value) return
+  if (hasUnsavedDraft.value) {
+    discardConfirmOpen.value = true
+    return
+  }
+  open.value = false
+}
+
+function onModalOpenChange(next: boolean) {
+  if (!next) {
+    requestClose()
+    return
+  }
+  open.value = true
+}
+
+function confirmDiscardAndClose() {
+  discardConfirmOpen.value = false
+  open.value = false
+}
 
 const secretMatches = computed(() => findSecretMatches(form.content))
 
@@ -254,9 +314,10 @@ async function submit() {
 function onModalKeydown(event: KeyboardEvent) {
   if (
     event.defaultPrevented ||
-    event.isComposing ||
+    isImeComposing(event) ||
     !open.value ||
     captureModalOpen.value ||
+    discardConfirmOpen.value ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
     event.altKey ||
@@ -284,10 +345,11 @@ onBeforeUnmount(() => {
   <UModal
     :open="open"
     title="新建记忆"
-    :dismissible="!saving && !captureModalOpen"
+    :dismissible="!saving && !captureModalOpen && !discardConfirmOpen && !hasUnsavedDraft"
     :close="!saving"
     :ui="{ content: 'max-w-3xl sm:max-w-3xl' }"
-    @update:open="(v) => !saving && !captureModalOpen && (open = v)"
+    @update:open="onModalOpenChange"
+    @close:prevent="requestClose"
   >
     <template #body>
       <div class="space-y-4">
@@ -493,30 +555,31 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-
-        <p v-if="error || validationProblem" class="text-sm text-error" role="alert">
-          {{ error ?? validationProblem }}
-        </p>
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="saving" @click="open = false">
-          取消
-        </UButton>
-        <UButton
-          :icon="icons.check"
-          :loading="saving"
-          :disabled="!canSubmit"
-          :title="`创建记忆（${submitShortcut}）`"
-          @click="submit"
-        >
-          创建
-          <span class="shortcut-hint" aria-hidden="true">
-            <UKbd value="meta" variant="solid" />
-            <UKbd value="enter" variant="solid" />
-          </span>
-        </UButton>
+      <div class="create-footer">
+        <p v-if="error || validationProblem" class="text-sm text-error" role="alert">
+          {{ error ?? validationProblem }}
+        </p>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" :disabled="saving" @click="requestClose">
+            取消
+          </UButton>
+          <UButton
+            :icon="icons.check"
+            :loading="saving"
+            :disabled="!canSubmit"
+            :title="`创建记忆（${submitShortcut}）`"
+            @click="submit"
+          >
+            创建
+            <span class="shortcut-hint" aria-hidden="true">
+              <UKbd value="meta" variant="solid" />
+              <UKbd value="enter" variant="solid" />
+            </span>
+          </UButton>
+        </div>
       </div>
     </template>
   </UModal>
@@ -530,6 +593,16 @@ onBeforeUnmount(() => {
     :title="captureMode === 'replace' ? '转存为托管凭据并替换' : '新建凭据并插入'"
     :action-label="captureMode === 'replace' ? '保存并替换' : '保存并插入'"
     @saved="onInlineCredentialSaved"
+  />
+
+  <ConsequenceModal
+    :open="discardConfirmOpen"
+    title="放弃未保存的新建记忆？"
+    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失，不会写入服务器。']"
+    action="放弃并关闭"
+    :action-icon="icons.cancel"
+    @confirm="confirmDiscardAndClose"
+    @close="discardConfirmOpen = false"
   />
 </template>
 
@@ -687,6 +760,12 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
+.create-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
 .shortcut-hint {
   display: inline-flex;
   align-items: center;
@@ -696,6 +775,11 @@ onBeforeUnmount(() => {
 @media (max-width: 767.98px), (pointer: coarse) {
   .shortcut-hint {
     display: none;
+  }
+}
+@media (pointer: coarse) {
+  .attrs-toggle {
+    min-height: 36px;
   }
 }
 </style>

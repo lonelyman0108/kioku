@@ -197,4 +197,12 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   color: var(--ui-text-toned);
   font-weight: 500;
 }
+@media (pointer: coarse) {
+  .link-row,
+  .links-panel.compact .link-row {
+    min-height: 36px;
+    justify-content: center;
+    padding-block: 8px;
+  }
+}
 </style>
