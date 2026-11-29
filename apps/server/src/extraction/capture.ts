@@ -40,11 +40,7 @@ import { entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { parseShortId } from '../memory/shortId'
 import { chatComplete, ModelClientError, stripThinkTags, type ChatMessage } from '../models/client'
-import {
-  CHAT_LLM_SETTING_KEY,
-  loadResolvedModel,
-  type ResolvedModelEndpoint,
-} from '../models/store'
+import { loadResolvedModelForSlot, type ResolvedModelEndpoint } from '../models/store'
 import { recallEntries } from '../recall/recall'
 import { clipChars, inlineText, oneLine } from '../recall/text'
 import { canFlowRealmInto } from './dreamPrompt'
@@ -1317,7 +1313,7 @@ async function planRefineCapture(
 
   if (options.signal?.aborted) throw new CaptureAbortedError()
 
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) {
     throw new MemoryError(400, '尚未配置或启用对话模型')
   }
@@ -1497,7 +1493,7 @@ export async function planCapture(
 
   let conn: ResolvedModelEndpoint | null
   try {
-    conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+    conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
   } catch (err) {
     if (options.signal?.aborted) throw new CaptureAbortedError()
     console.warn(

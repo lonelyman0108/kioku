@@ -39,7 +39,7 @@ import type { Db } from '../db/client'
 import { dreamSuggestions, entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { chatComplete, ModelClientError, stripThinkTags, type ChatMessage } from '../models/client'
-import { CHAT_LLM_SETTING_KEY, loadResolvedModel } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import { clipChars, inlineText, oneLine } from '../recall/text'
 import { CaptureAbortedError } from './capture'
 import { canFlowRealmInto, sameRealms } from './dreamPrompt'
@@ -793,7 +793,7 @@ export async function reviseSuggestion(
     }
   }
 
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) {
     throw new MemoryError(400, '尚未配置或启用对话模型')
   }

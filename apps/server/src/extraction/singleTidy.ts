@@ -14,7 +14,7 @@ import { entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { buildUniqueSlugIndex, computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
-import { CHAT_LLM_SETTING_KEY, loadResolvedModel, markTidyCheckedVersion } from '../models/store'
+import { loadResolvedModelForSlot, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
 import { toPromptItem } from './dream'
 import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
@@ -67,7 +67,7 @@ export async function previewSingleTidy(
     throw new MemoryError(400, `当前正文超过 ${SINGLE_TIDY_CONTENT_LIMIT} 字，暂不支持单次规范整理`)
   }
 
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
 
   options.onStage?.('preclean', '正在执行结构检查与自动修复…')

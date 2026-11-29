@@ -342,7 +342,7 @@ describe('增量分批、默认输出窗与降级保护', () => {
     })
     closers.push(extractStub.close)
 
-    vi.spyOn(modelStore, 'loadResolvedModel').mockResolvedValue({
+    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue({
       baseUrl: extractStub.baseUrl,
       model: 'test-chat',
       apiKey: null,
@@ -413,7 +413,7 @@ describe('增量分批、默认输出窗与降级保护', () => {
     })
     closers.push(tidyStub.close)
 
-    vi.spyOn(modelStore, 'loadResolvedModel').mockResolvedValue({
+    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue({
       baseUrl: tidyStub.baseUrl,
       model: 'test-chat',
       apiKey: null,

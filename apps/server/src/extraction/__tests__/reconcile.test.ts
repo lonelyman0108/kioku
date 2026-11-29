@@ -15,6 +15,11 @@ vi.mock('../../models/store', async (importOriginal) => {
   return {
     ...actual,
     loadResolvedModel: mockLoadResolvedModel,
+    loadResolvedModelForSlot: mockLoadResolvedModel,
+    loadResolvedChatSlots: async () => {
+      const conn = await mockLoadResolvedModel()
+      return { fast: conn, organize: conn }
+    },
   }
 })
 

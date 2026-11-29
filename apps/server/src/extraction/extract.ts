@@ -6,7 +6,7 @@ import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
 import type { EntryService } from '../memory/service'
 import { chatComplete } from '../models/client'
-import { CHAT_LLM_SETTING_KEY, loadResolvedModel } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import type { BufferedBucket } from './buffer'
 import { buildEpisodeMessages, evaluateEpisodeResponse } from './prompt'
 import { buildSemanticRepairMessages } from './dreamPrompt'
@@ -26,7 +26,7 @@ export async function extractEpisodeBatch(
   signal?: AbortSignal,
   jobId?: string,
 ): Promise<ExtractionOutcome> {
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
   if (!conn) return { turns: 0, createdShortId: null, skippedReason: 'no_chat_model' }
 
   const rows = await db

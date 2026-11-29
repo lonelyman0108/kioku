@@ -10,6 +10,7 @@ const mockChatComplete = vi.fn()
 vi.mock('../../models/store', () => ({
   CHAT_LLM_SETTING_KEY: 'chat_llm',
   loadResolvedModel: (...args: unknown[]) => mockLoadResolvedModel(...args),
+  loadResolvedModelForSlot: (...args: unknown[]) => mockLoadResolvedModel(...args),
 }))
 
 vi.mock('../../models/client', async (importOriginal) => {

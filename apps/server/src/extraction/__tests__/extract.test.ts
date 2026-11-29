@@ -10,14 +10,18 @@ let nextChatPayload: unknown = {
   summary: '仅适用于 home-24 机器，本地代理端口调整为 7890。',
 }
 
-vi.mock('../../models/store', () => ({
-  CHAT_LLM_SETTING_KEY: 'chat_llm',
-  loadResolvedModel: vi.fn(async () => ({
+vi.mock('../../models/store', () => {
+  const mockResolvedChat = vi.fn(async () => ({
     baseUrl: 'https://api.example.com/v1',
     model: 'test-model',
     apiKey: 'test-key',
-  })),
-}))
+  }))
+  return {
+    CHAT_LLM_SETTING_KEY: 'chat_llm',
+    loadResolvedModel: mockResolvedChat,
+    loadResolvedModelForSlot: mockResolvedChat,
+  }
+})
 
 vi.mock('../../models/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/client')>()

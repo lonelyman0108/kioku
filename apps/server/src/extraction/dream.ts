@@ -32,9 +32,8 @@ import { withTx, type Db } from '../db/client'
 import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { abortableSleep, chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import {
-  CHAT_LLM_SETTING_KEY,
   loadDreamState,
-  loadResolvedModel,
+  loadResolvedChatSlots,
   loadTidyCheckedVersions,
   mergeTidyCheckedVersions,
   recordDreamRun,
@@ -1369,7 +1368,8 @@ export async function runDream(
     guard.abortedReason ?? (options.signal?.aborted ? '任务已中止' : null)
 
   try {
-    const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+    const slots = await loadResolvedChatSlots(db, masterKey)
+    const conn = slots.organize
     if (!conn) {
       return finish({
         mode: runMode,
@@ -1389,6 +1389,7 @@ export async function runDream(
 
     if (runMode === 'cross_memory') {
       const funnel = await runCrossMemoryFunnel(db, conn, {
+        fastConn: slots.fast,
         scope: options.scope,
         targetShortIds: targetShortIds ?? undefined,
         retryBaseMs: options.retryBaseMs,
