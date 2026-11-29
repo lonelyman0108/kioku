@@ -108,8 +108,9 @@ describe('全站界面样式一致性约束', () => {
     }
     expect(theme.switch.slots.container).toContain('pointer-coarse:min-h-9')
     expect(theme.checkbox.slots.base).toContain('rounded-none')
-    expect(theme.checkbox.slots.container).toContain('pointer-coarse:min-h-9')
-    expect(theme.checkbox.slots.container).toContain('pointer-coarse:min-w-9')
+    expect(theme.checkbox.slots.base).toContain('overflow-visible')
+    expect(theme.checkbox.slots.base).toContain('pointer-coarse:after:-inset-2.5')
+    expect(theme.checkbox.slots.label).toContain('pointer-coarse:min-h-9')
     expect(JSON.stringify(theme.toaster.compoundVariants)).toContain('bottom-16 max-sm:bottom-20')
 
     // 选中行内复选框反白显色
@@ -123,7 +124,7 @@ describe('全站界面样式一致性约束', () => {
     expect(segmentedChoice).not.toContain('min-height: 34px')
 
     // SaveBar 限高、可选空闲禁用、窄屏报错独占整行与短屏不覆写横向内边距
-    expect(saveBar).toContain('max-height: min(32vh, 240px)')
+    expect(saveBar).toContain('max-height: min(32dvh, 240px)')
     expect(saveBar).toContain('disableDiscardWhenIdle')
     expect(saveBar).toContain('.save-actions')
     expect(saveBar).toContain('flex: 1 0 100%')

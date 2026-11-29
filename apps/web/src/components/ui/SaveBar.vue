@@ -103,7 +103,11 @@ watch(
         </div>
       </div>
     </div>
-    <div v-if="showDiff && (props.changes?.length || $slots.diff)" class="save-diff-wrap">
+    <div
+      v-if="showDiff && (props.changes?.length || $slots.diff)"
+      class="save-diff-wrap"
+      :class="{ 'has-diff-slot': Boolean($slots.diff) }"
+    >
       <ul v-if="props.changes?.length" class="save-diff">
         <li v-for="c in props.changes" :key="c.label" class="diff-item">
           <span class="diff-label">{{ c.label }}</span>
@@ -245,11 +249,15 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: min(32vh, 240px);
+  max-height: min(32dvh, 240px);
   overflow-y: auto;
   padding: 10px 16px;
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg);
+}
+.save-diff-wrap.has-diff-slot {
+  max-height: min(46dvh, 380px);
+  overflow: hidden;
 }
 .save-diff {
   display: flex;
@@ -257,8 +265,18 @@ watch(
   gap: 4px;
   font-size: 12px;
 }
+.save-diff-wrap.has-diff-slot .save-diff {
+  flex: none;
+  max-height: 96px;
+  overflow-y: auto;
+}
 .save-diff-body {
   min-width: 0;
+  min-height: 0;
+}
+.save-diff-wrap.has-diff-slot .save-diff-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 .diff-item {
   display: flex;

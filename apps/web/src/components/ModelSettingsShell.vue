@@ -297,10 +297,12 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 }
 @media (max-width: 767.98px) {
   .editor-pane {
-    display: block;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
   }
   .editor-scroll {
+    flex: 1 0 auto;
     overflow: visible;
   }
   .head-actions :deep(.head-usage-link) {

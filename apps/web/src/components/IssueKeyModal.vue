@@ -215,12 +215,10 @@ const hasUnsavedChanges = computed(() => {
     form.runtimeFamily !== 'claudecode' ||
     form.envs.length > 0 ||
     form.realmMode !== 'all' ||
-    form.allowedRealms.length > 0 ||
     form.focusRealms.length > 0 ||
     !form.canWrite ||
     form.canResolveCredentials ||
-    hasPendingCustomInput.value ||
-    customRealm.value.trim().length > 0
+    hasPendingCustomInput.value
   )
 })
 
@@ -333,7 +331,7 @@ function onSlideoverOpenAutoFocus(event: Event) {
 }
 
 function requestClose() {
-  if (saving.value || discardConfirmOpen.value) return
+  if (issued.value || saving.value || discardConfirmOpen.value) return
   if (hasUnsavedChanges.value) {
     discardConfirmOpen.value = true
     return
@@ -359,7 +357,14 @@ const validationProblem = computed(() => {
 
 async function submit() {
   if (saving.value || validationProblem.value) return
-  if (!flushPendingCustomSlugs()) return
+  if (!flushPendingCustomSlugs()) {
+    error.value =
+      customEnvError.value ??
+      customRealmError.value ??
+      customFocusRealmError.value ??
+      '请先修正格式有误的自定义环境或场域'
+    return
+  }
   if (props.editing && !isDirty.value) return
   saving.value = true
   error.value = null

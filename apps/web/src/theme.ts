@@ -570,9 +570,10 @@ export const theme = {
   checkbox: {
     slots: {
       root: 'pointer-coarse:items-center',
-      container: 'pointer-coarse:min-h-9 pointer-coarse:min-w-9 pointer-coarse:justify-center',
-      base: 'rounded-none ring-rule',
-      label: 'font-normal',
+      container: 'pointer-coarse:min-h-9',
+      base: "relative overflow-visible rounded-none ring-rule pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5",
+      label:
+        'font-normal pointer-coarse:inline-flex pointer-coarse:min-h-9 pointer-coarse:items-center',
     },
   },
   radioGroup: {

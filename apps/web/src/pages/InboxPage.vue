@@ -2373,11 +2373,6 @@ onBeforeUnmount(() => {
 .q-checkbox {
   flex: none;
 }
-.queue-item.is-selected .q-checkbox :deep([role='checkbox']) {
-  --ui-primary: var(--ui-on-selected);
-  --ui-rule: var(--ui-on-selected);
-  --ui-text-inverted: var(--ui-selected);
-}
 .q-body {
   flex: 1;
   min-width: 0;

@@ -663,16 +663,19 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               @keydown.enter.self="onRowClick(item)"
               @keydown.space.prevent.self="onRowClick(item)"
             >
-              <label v-if="batchMode && item.kind === 'entry'" class="batch-check" @click.stop>
+              <span
+                v-if="batchMode && item.kind === 'entry'"
+                class="batch-check"
+                aria-hidden="true"
+              >
                 <UCheckbox
+                  tabindex="-1"
                   :model-value="selectedBatchIds.includes(item.shortId)"
                   :disabled="
                     !selectedBatchIds.includes(item.shortId) && selectedBatchIds.length >= BATCH_MAX
                   "
-                  :aria-label="`选择记忆「${item.title}」`"
-                  @update:model-value="toggleBatchItem(item)"
                 />
-              </label>
+              </span>
 
               <span class="row-main">
                 <span class="row-head">
@@ -1198,12 +1201,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   justify-content: center;
   margin-top: 2px;
   flex: none;
-  cursor: pointer;
-}
-.entry-row.is-selected .batch-check :deep([role='checkbox']) {
-  --ui-primary: var(--ui-on-selected);
-  --ui-rule: var(--ui-on-selected);
-  --ui-text-inverted: var(--ui-selected);
+  pointer-events: none;
 }
 .row-main {
   display: flex;

@@ -2529,7 +2529,7 @@ defineExpose({
                   :after="form.content"
                   :context="2"
                   :expand-step="10"
-                  max-height="16rem"
+                  max-height="min(26dvh, 13rem)"
                 />
               </template>
             </SaveBar>
