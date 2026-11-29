@@ -2,13 +2,15 @@ import { SingleCrossCheckResponse } from '@kioku/contracts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Db } from '../../db/client'
-import { dreamSuggestions, entries, entryLinks } from '../../db/schema'
+import { dreamSuggestions, entries, entryEmbeddings, entryLinks } from '../../db/schema'
 
-const { mockLoadResolvedModel, mockChatComplete, mockDatabaseNow } = vi.hoisted(() => ({
-  mockLoadResolvedModel: vi.fn(),
-  mockChatComplete: vi.fn(),
-  mockDatabaseNow: vi.fn(),
-}))
+const { mockLoadResolvedModel, mockLoadResolvedChatSlots, mockChatComplete, mockDatabaseNow } =
+  vi.hoisted(() => ({
+    mockLoadResolvedModel: vi.fn(),
+    mockLoadResolvedChatSlots: vi.fn(),
+    mockChatComplete: vi.fn(),
+    mockDatabaseNow: vi.fn(),
+  }))
 
 vi.mock('../../models/store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/store')>()
@@ -16,10 +18,7 @@ vi.mock('../../models/store', async (importOriginal) => {
     ...actual,
     loadResolvedModel: mockLoadResolvedModel,
     loadResolvedModelForSlot: mockLoadResolvedModel,
-    loadResolvedChatSlots: async () => {
-      const conn = await mockLoadResolvedModel()
-      return { fast: conn, organize: conn }
-    },
+    loadResolvedChatSlots: (...args: unknown[]) => mockLoadResolvedChatSlots(...args),
   }
 })
 
@@ -97,6 +96,7 @@ interface FakeFunnelDbOptions {
   links?: { sourceEntryId: string; targetShortId: string }[]
   vectorPairs?: { entry_a: string; entry_b: string; sim: number }[]
   reconcileVectorPairs?: { entry_a: string; entry_b: string; sim: number }[]
+  embeddingRows?: { entryId: string; model: string; embedding: number[] }[]
   ftsResultIds?: string[]
   existingSuggestions?: {
     id?: string
@@ -227,6 +227,11 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
           innerJoin: () => ({
             where: () => Promise.resolve([]),
           }),
+        }
+      }
+      if (table === entryEmbeddings) {
+        return {
+          where: () => Promise.resolve(options.embeddingRows ?? []),
         }
       }
       if (table === dreamSuggestions) {
@@ -824,6 +829,10 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       model: 'test-chat',
       apiKey: null,
     })
+    mockLoadResolvedChatSlots.mockImplementation(async () => {
+      const conn = await mockLoadResolvedModel()
+      return { fast: conn, organize: conn }
+    })
   })
 
   it('单条查重通过反向入链召回旧记忆 B，仅局部修补命中二级小节并在抽屉返回 B 的建议', async () => {
@@ -1382,5 +1391,378 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
     const reopenRes = await runSingleCrossCheck(clusterDb, null, anchor.shortId)
     const parsedReopen = SingleCrossCheckResponse.parse(reopenRes)
     expect(parsedReopen.suggestions.some((s) => s.id === peerUpdateId)).toBe(true)
+  })
+
+  it('runCrossMemoryFunnel 按任务复杂度分流 organize/fast 槽位并将全部 repair_json 下沉至 fast', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+      reasoningEffort: 'medium' as const,
+    }
+    const fastConn = {
+      baseUrl: 'http://127.0.0.1:18998/v1',
+      model: 'model-fast',
+      apiKey: null,
+      reasoningEffort: 'low' as const,
+    }
+
+    const entryA = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000001',
+      shortId: 'm-234fa1',
+      title: '代理架构与端口规范',
+      bootMode: 'full',
+      isPinned: true,
+      projects: [],
+      version: 2,
+      dreamCheckedVersion: 0,
+      content: `## 代理\n- 现行端口 7891\n${'核心常驻规范正文说明。'.repeat(130)}`,
+    })
+    const entryB = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000002',
+      shortId: 'm-234fb2',
+      title: '代理规范副本',
+      projects: [],
+      version: 1,
+      dreamCheckedVersion: 1,
+      content: '重复代理端口说明。',
+    })
+    const entryC = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000003',
+      shortId: 'm-234fc3',
+      title: '联调代理说明',
+      projects: [],
+      version: 1,
+      dreamCheckedVersion: 1,
+      content: '## 代理配置\n- 端口 7890',
+    })
+    const ep1 = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000004',
+      shortId: 'm-234ep4',
+      kind: 'episode',
+      title: '代理端口排错摘要',
+      projects: [],
+      version: 1,
+      dreamCheckedVersion: 0,
+      content: '排查后确认端口为 7891。',
+    })
+    const habitEp1 = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000005',
+      shortId: 'm-234hb5',
+      kind: 'episode',
+      title: '协作习惯摘要一',
+      disclosure: '偏好：提交前统一运行检查脚本',
+      projects: ['repo-a'],
+      projectSlug: 'repo-a',
+      deviceKey: 'mac-work',
+      version: 1,
+      dreamCheckedVersion: 1,
+      createdAt: new Date('2026-11-25T10:00:00.000Z'),
+      content: '用户在会话中强调提交前运行检查脚本。',
+    })
+    const habitEp2 = makeEntryRow({
+      id: '83000000-0000-4000-8000-000000000006',
+      shortId: 'm-234hb6',
+      kind: 'episode',
+      title: '协作习惯摘要二',
+      disclosure: '偏好：代码提交前务必跑完本地检查',
+      projects: ['repo-b'],
+      projectSlug: 'repo-b',
+      deviceKey: 'mac-work',
+      version: 1,
+      dreamCheckedVersion: 1,
+      createdAt: new Date('2026-11-26T10:00:00.000Z'),
+      content: '用户在另一项目会话中再次要求先跑检查。',
+    })
+
+    const { db, insertedSuggestions } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB, entryC, ep1, habitEp1, habitEp2],
+      vectorPairs: [
+        { entry_a: entryA.id, entry_b: entryB.id, sim: 0.9 },
+        { entry_a: entryA.id, entry_b: entryC.id, sim: 0.76 },
+      ],
+      reconcileVectorPairs: [{ entry_a: entryA.id, entry_b: entryC.id, sim: 0.76 }],
+      embeddingRows: [
+        { entryId: habitEp1.id, model: 'test-embed', embedding: [1, 0, 0] },
+        { entryId: habitEp2.id, model: 'test-embed', embedding: [1, 0, 0] },
+      ],
+    })
+
+    // 依次覆盖：cluster(+repair)、habit(+repair)、episode(+repair)、reconcile_locate(+repair)、reconcile_patch(+repair)、links(+repair)、boot_trim(+repair)
+    mockChatComplete
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          conflicts: [
+            {
+              target_short_id: entryC.shortId,
+              section_heading: '代理配置',
+              conflict_reason: '端口 7890 已被 7891 替代',
+            },
+          ],
+        }),
+        promptTokens: 50,
+        completionTokens: 20,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          needed: true,
+          old_text: '- 端口 7890',
+          new_text: '- 端口 7891',
+          change_summary: '更新联调代理端口',
+          reason: '依据 m-234fa1 修订',
+        }),
+        promptTokens: 50,
+        completionTokens: 20,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+
+    const out = await runCrossMemoryFunnel(db, organizeConn, {
+      fastConn,
+      scope: 'incremental',
+      maxCalls: 12,
+    })
+
+    expect(out.result.outcome).toBe('ok')
+    expect(insertedSuggestions).toHaveLength(1)
+    expect(mockChatComplete).toHaveBeenCalledTimes(14)
+
+    const observed = mockChatComplete.mock.calls.map(([calledConn, , opts]) => ({
+      model: (calledConn as { model: string }).model,
+      taskKind: (opts as { taskKind?: string }).taskKind,
+      subStage: (opts as { callContext?: { subStage?: string } }).callContext?.subStage,
+    }))
+
+    expect(observed).toEqual([
+      { model: 'model-organize', taskKind: 'organize', subStage: 'cluster' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-organize', taskKind: 'organize', subStage: 'habit' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-organize', taskKind: 'organize', subStage: 'episode' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'reconcile_locate' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-organize', taskKind: 'organize', subStage: 'reconcile_patch' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'links' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'boot_trim' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+    ])
+
+    // 未传 fastConn 时向后兼容回退主连接 conn，但轻量阶段仍携带 taskKind: 'fast'
+    vi.clearAllMocks()
+    mockDatabaseNow.mockResolvedValue(new Date('2026-11-27T01:00:00.000Z'))
+    const { db: fallbackDb } = makeFakeFunnelDb({
+      allEntries: [entryA, entryC],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryC.id, sim: 0.76 }],
+      reconcileVectorPairs: [{ entry_a: entryA.id, entry_b: entryC.id, sim: 0.76 }],
+    })
+    mockChatComplete
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ conflicts: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+
+    await runCrossMemoryFunnel(fallbackDb, organizeConn, {
+      scope: 'incremental',
+      maxCalls: 6,
+    })
+    expect(
+      mockChatComplete.mock.calls.map(([calledConn, , opts]) => ({
+        model: (calledConn as { model: string }).model,
+        taskKind: (opts as { taskKind?: string }).taskKind,
+        subStage: (opts as { callContext?: { subStage?: string } }).callContext?.subStage,
+      })),
+    ).toEqual([
+      { model: 'model-organize', taskKind: 'fast', subStage: 'reconcile_locate' },
+      { model: 'model-organize', taskKind: 'fast', subStage: 'links' },
+      { model: 'model-organize', taskKind: 'fast', subStage: 'boot_trim' },
+    ])
+  })
+
+  it('runSingleCrossCheck 通过 loadResolvedChatSlots 透传 fast 槽位并在缺失 organize 槽位时报错', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+    }
+    const fastConn = {
+      baseUrl: 'http://127.0.0.1:18998/v1',
+      model: 'model-fast',
+      apiKey: null,
+    }
+
+    const entryA = makeEntryRow({
+      id: '84000000-0000-4000-8000-000000000001',
+      shortId: 'm-234sa1',
+      version: 2,
+    })
+    const entryB = makeEntryRow({
+      id: '84000000-0000-4000-8000-000000000002',
+      shortId: 'm-234sb2',
+      version: 1,
+      content: '## 代理配置\n- 端口 7890',
+    })
+
+    // 仅配 fast 槽位、未启用 organize 时必须拒绝
+    mockLoadResolvedChatSlots.mockResolvedValueOnce({ fast: fastConn, organize: null })
+    const { db: missingOrgDb } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      singleTarget: entryA,
+    })
+    await expect(runSingleCrossCheck(missingOrgDb, null, entryA.shortId)).rejects.toThrow(
+      '尚未配置或启用对话模型',
+    )
+
+    // 同时配置 organize + fast 时，reconcile_locate 与 links 命中 fastConn，reconcile_patch 命中 organizeConn
+    mockLoadResolvedChatSlots.mockResolvedValueOnce({ fast: fastConn, organize: organizeConn })
+    const { db } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryB.id, sim: 0.76 }],
+      singleTarget: entryA,
+    })
+    mockChatComplete
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          conflicts: [
+            {
+              target_short_id: entryB.shortId,
+              section_heading: '代理配置',
+              conflict_reason: '端口需更新',
+            },
+          ],
+        }),
+        promptTokens: 80,
+        completionTokens: 20,
+      })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ needed: false }),
+        promptTokens: 80,
+        completionTokens: 10,
+      })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 60,
+        completionTokens: 10,
+      })
+
+    await runSingleCrossCheck(db, null, entryA.shortId)
+
+    const observed = mockChatComplete.mock.calls.map(([calledConn, , opts]) => ({
+      model: (calledConn as { model: string }).model,
+      taskKind: (opts as { taskKind?: string }).taskKind,
+      subStage: (opts as { callContext?: { subStage?: string } }).callContext?.subStage,
+    }))
+    expect(observed).toEqual([
+      { model: 'model-fast', taskKind: 'fast', subStage: 'reconcile_locate' },
+      { model: 'model-organize', taskKind: 'organize', subStage: 'reconcile_patch' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'links' },
+    ])
+  })
+
+  it('runCrossMemoryFunnel 遭遇队列超时中止信号时返回 failed/partial 而非 cancelled', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+    }
+    const entryA = makeEntryRow({
+      id: '85000000-0000-4000-8000-000000000001',
+      shortId: 'm-234tm1',
+      version: 2,
+      content: '## 代理配置\n- 端口 7891',
+    })
+    const entryB = makeEntryRow({
+      id: '85000000-0000-4000-8000-000000000002',
+      shortId: 'm-234tm2',
+      version: 2,
+      content: '## 代理配置\n- 端口 7890',
+    })
+
+    // 1. 尚无成功子任务即触发超时中止 -> outcome=failed
+    const { db: dbFail } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryB.id, sim: 0.9 }],
+    })
+    const failController = new AbortController()
+    failController.abort(new DOMException('整理任务执行超时', 'TimeoutError'))
+    const failOut = await runCrossMemoryFunnel(dbFail, organizeConn, {
+      scope: 'incremental',
+      maxCalls: 6,
+      signal: failController.signal,
+    })
+    expect(failOut.result.outcome).toBe('failed')
+    expect(failOut.result.error).toContain('超时')
+    expect(failOut.result.abortedReason).toContain('超时')
+
+    // 2. 首个子任务成功后触发超时中止 -> outcome=partial（同样不记为 cancelled）
+    vi.clearAllMocks()
+    mockDatabaseNow.mockResolvedValue(new Date('2026-11-27T01:00:00.000Z'))
+    const { db: dbPartial } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryB.id, sim: 0.9 }],
+    })
+    const partialController = new AbortController()
+    mockChatComplete
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockImplementationOnce(async () => {
+        partialController.abort(new DOMException('整理任务执行超时', 'TimeoutError'))
+        throw new Error('aborted')
+      })
+
+    const partialOut = await runCrossMemoryFunnel(dbPartial, organizeConn, {
+      scope: 'incremental',
+      maxCalls: 6,
+      signal: partialController.signal,
+    })
+    expect(partialOut.result.outcome).toBe('partial')
+    expect(partialOut.result.error).toContain('超时')
+    expect(partialOut.result.abortedReason).toContain('超时')
   })
 })

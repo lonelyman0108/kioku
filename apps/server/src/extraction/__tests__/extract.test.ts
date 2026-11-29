@@ -5,6 +5,7 @@ import type { EntryService } from '../../memory/service'
 import type { ChatMessage } from '../../models/client'
 
 const capturedMessages: ChatMessage[][] = []
+const capturedOptions: Record<string, unknown>[] = []
 let nextChatPayload: unknown = {
   title: 'home-24 本机代理端口',
   summary: '仅适用于 home-24 机器，本地代理端口调整为 7890。',
@@ -27,17 +28,20 @@ vi.mock('../../models/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/client')>()
   return {
     ...actual,
-    chatComplete: vi.fn(async (_conn: unknown, messages: ChatMessage[]) => {
-      capturedMessages.push(messages)
-      return {
-        content: JSON.stringify(nextChatPayload),
-      }
-    }),
+    chatComplete: vi.fn(
+      async (_conn: unknown, messages: ChatMessage[], options?: Record<string, unknown>) => {
+        capturedMessages.push(messages)
+        capturedOptions.push(options ?? {})
+        return {
+          content: JSON.stringify(nextChatPayload),
+        }
+      },
+    ),
   }
 })
 
 import { resolveAllowedRealmsWithFocus } from '../../access/scope'
-import { extractEpisodeBatch } from '../extract'
+import { extractEpisodeBatch, isTrivialSingleTurnBucket } from '../extract'
 import { buildEpisodeMessages, evaluateEpisodeResponse } from '../prompt'
 
 describe('extractEpisodeBatch 透传设备标识与终端名称', () => {
@@ -320,6 +324,142 @@ describe('extractEpisodeBatch 透传设备标识与终端名称', () => {
         realms: [],
       }),
     )
+  })
+
+  it('HTTP 层禁重试（maxRetries: 0），并跳过极短纯确认单轮桶且清空对应 turn_buffer（不误杀简短偏好、指令或多轮桶）', async () => {
+    expect(isTrivialSingleTurnBucket([{ userText: '好的', replyText: '收到，随时告诉我。' }])).toBe(
+      true,
+    )
+    expect(
+      isTrivialSingleTurnBucket([{ userText: 'ok, thank you!', replyText: 'You are welcome!' }]),
+    ).toBe(true)
+    expect(isTrivialSingleTurnBucket([{ userText: '继续', replyText: '行' }])).toBe(true)
+    expect(isTrivialSingleTurnBucket([{ userText: '看下', replyText: '好的' }])).toBe(true)
+    expect(isTrivialSingleTurnBucket([{ userText: '   ', replyText: '有什么可以帮您？' }])).toBe(
+      true,
+    )
+    // 简短中文偏好与指令不可误杀
+    expect(isTrivialSingleTurnBucket([{ userText: '别用分号', replyText: '好的。' }])).toBe(false)
+    expect(isTrivialSingleTurnBucket([{ userText: '用 pnpm', replyText: '收到' }])).toBe(false)
+    expect(isTrivialSingleTurnBucket([{ userText: '用中文', replyText: '好的' }])).toBe(false)
+    // 行动/测试类短消息配较长诊断回复不可误杀
+    expect(
+      isTrivialSingleTurnBucket([
+        { userText: '测试', replyText: '测试失败：向量扩展版本不匹配，请升级至目标版本。' },
+      ]),
+    ).toBe(false)
+    expect(
+      isTrivialSingleTurnBucket([
+        {
+          userText: '好的',
+          replyText: '已完成全部迁移脚本校验，并同步更新了三份配置清单与监控阈值。',
+        },
+      ]),
+    ).toBe(false)
+    expect(
+      isTrivialSingleTurnBucket([
+        { userText: '继续', replyText: '已完成迁移：\n```sql\nselect 1;\n```' },
+      ]),
+    ).toBe(false)
+    expect(
+      isTrivialSingleTurnBucket([
+        { userText: '集群证书为什么告警？', replyText: '内部 CA 证书昨天到期。' },
+      ]),
+    ).toBe(false)
+    expect(
+      isTrivialSingleTurnBucket([
+        { userText: '好的', replyText: '收到' },
+        { userText: '继续', replyText: '行' },
+      ]),
+    ).toBe(false)
+
+    capturedMessages.length = 0
+    capturedOptions.length = 0
+    const deleteWhere = vi.fn(async () => undefined)
+    let selectCalls = 0
+    const trivialDb = {
+      select: vi.fn(() => {
+        selectCalls++
+        return {
+          from: () => ({
+            where: () => ({
+              orderBy: async () => [
+                {
+                  id: 99,
+                  keyId: '00000000-0000-4000-8000-000000000099',
+                  deviceKey: 'home-24',
+                  projectSlug: 'kioku',
+                  sessionId: 'sess-ack',
+                  userText: '好的，谢谢！',
+                  replyText: '不客气，有问题随时找我。',
+                  createdAt: new Date('2026-10-01T00:00:00Z'),
+                },
+              ],
+            }),
+          }),
+        }
+      }),
+      delete: vi.fn(() => ({ where: deleteWhere })),
+    } as unknown as Db
+    const writeEpisode = vi.fn(async () => ({ shortId: 'm-unused' }))
+    const fakeEntryService = { writeEpisode } as unknown as EntryService
+
+    const skippedOutcome = await extractEpisodeBatch(trivialDb, null, fakeEntryService, {
+      deviceKey: 'home-24',
+      projectSlug: 'kioku',
+    })
+    expect(skippedOutcome).toEqual({
+      turns: 1,
+      createdShortId: null,
+      skippedReason: 'trivial_turn',
+    })
+    expect(selectCalls).toBe(1)
+    expect(deleteWhere).toHaveBeenCalledTimes(1)
+    expect(capturedMessages).toHaveLength(0)
+    expect(writeEpisode).not.toHaveBeenCalled()
+
+    // 正常单轮桶调用 chatComplete 时 maxRetries 为 0 且 taskKind 为 fast
+    let normalSelect = 0
+    const normalDb = {
+      select: vi.fn(() => {
+        normalSelect++
+        if (normalSelect === 1) {
+          return {
+            from: () => ({
+              where: () => ({
+                orderBy: async () => [
+                  {
+                    id: 100,
+                    keyId: '00000000-0000-4000-8000-000000000100',
+                    deviceKey: 'home-24',
+                    projectSlug: 'kioku',
+                    sessionId: 'sess-real',
+                    userText: '把本地代理端口从 7890 改成 7897 了',
+                    replyText: '已确认当前机器代理端口更新为 7897。',
+                    createdAt: new Date('2026-10-01T00:00:00Z'),
+                  },
+                ],
+              }),
+            }),
+          }
+        }
+        return {
+          from: () => ({
+            where: () => ({
+              limit: async () => [{ name: 'Home Mac', envs: ['mac'], allowedRealms: ['work'] }],
+            }),
+          }),
+        }
+      }),
+      delete: vi.fn(() => ({ where: async () => undefined })),
+    } as unknown as Db
+
+    await extractEpisodeBatch(normalDb, null, fakeEntryService, {
+      deviceKey: 'home-24',
+      projectSlug: 'kioku',
+    })
+    expect(capturedOptions).toHaveLength(1)
+    expect(capturedOptions[0]).toMatchObject({ maxRetries: 0, taskKind: 'fast' })
   })
 })
 

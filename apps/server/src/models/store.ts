@@ -30,7 +30,7 @@ import { asc, eq, inArray, sql } from 'drizzle-orm'
 
 import { decryptSecret, encryptSecret, type Sealed } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
-import type { Db, Tx } from '../db/client'
+import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
@@ -42,6 +42,10 @@ export const EMBEDDING_SETTING_KEY = 'embedding'
 export const CHAT_LLM_SETTING_KEY = 'chat_llm'
 export const DREAM_STATE_SETTING_KEY = 'dream_state'
 export const TIDY_CHECKED_SETTING_KEY = 'tidy_checked_versions'
+export const DREAM_FAILED_COOLDOWN_SETTING_KEY = 'dream_failed_cooldown'
+
+export const DREAM_FAILED_COOLDOWN_MS = 6 * 3_600_000
+const DREAM_FAILED_COOLDOWN_MAX_ENTRIES = 500
 
 const RECENT_RUNS_LIMIT = 20
 
@@ -1807,6 +1811,190 @@ export async function carryForwardTidyCheckedVersions(
       .set({ value: next, updatedAt: sql`now()` })
       .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
   })
+}
+
+// ---- 增量整理失败词条冷却表（存于 settings.dream_failed_cooldown，避免坏词条常驻队首）----
+
+export interface DreamFailedCooldownEntry {
+  version: number
+  retryAfter: string
+}
+
+function parseRawDreamFailedCooldown(raw: unknown): Record<string, DreamFailedCooldownEntry> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, DreamFailedCooldownEntry> = {}
+  for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!id || !val || typeof val !== 'object' || Array.isArray(val)) continue
+    const rec = val as Record<string, unknown>
+    if (typeof rec.version !== 'number' || !Number.isInteger(rec.version) || rec.version < 1) {
+      continue
+    }
+    const retryAfterMs =
+      typeof rec.retryAfter === 'string'
+        ? Date.parse(rec.retryAfter)
+        : typeof rec.retryAfter === 'number'
+          ? rec.retryAfter
+          : Number.NaN
+    if (!Number.isFinite(retryAfterMs)) continue
+    out[id] = {
+      version: rec.version,
+      retryAfter: new Date(retryAfterMs).toISOString(),
+    }
+  }
+  return out
+}
+
+export function parseDreamFailedCooldown(
+  raw: unknown,
+  nowMs = Date.now(),
+): Record<string, DreamFailedCooldownEntry> {
+  const parsed = parseRawDreamFailedCooldown(raw)
+  const out: Record<string, DreamFailedCooldownEntry> = {}
+  for (const [id, item] of Object.entries(parsed)) {
+    if (Date.parse(item.retryAfter) > nowMs) {
+      out[id] = item
+    }
+  }
+  return out
+}
+
+export function applyDreamFailedCooldownUpdate(
+  current: Readonly<Record<string, DreamFailedCooldownEntry>>,
+  patch: {
+    failed?: readonly { id: string; version: number }[] | undefined
+    clearedIds?: readonly string[] | undefined
+    nowMs?: number | undefined
+    cooldownMs?: number | undefined
+    maxEntries?: number | undefined
+  },
+): { next: Record<string, DreamFailedCooldownEntry>; changed: boolean } {
+  const nowMs = patch.nowMs ?? Date.now()
+  const cooldownMs = Math.max(0, patch.cooldownMs ?? DREAM_FAILED_COOLDOWN_MS)
+  const maxEntries = Math.max(1, patch.maxEntries ?? DREAM_FAILED_COOLDOWN_MAX_ENTRIES)
+
+  const next: Record<string, DreamFailedCooldownEntry> = {}
+  let changed = false
+
+  for (const [id, item] of Object.entries(current)) {
+    const retryAfterMs = Date.parse(item.retryAfter)
+    if (!Number.isFinite(retryAfterMs) || retryAfterMs <= nowMs) {
+      changed = true
+      continue
+    }
+    next[id] = { version: item.version, retryAfter: new Date(retryAfterMs).toISOString() }
+  }
+
+  if (patch.clearedIds?.length) {
+    for (const id of patch.clearedIds) {
+      if (Object.prototype.hasOwnProperty.call(next, id)) {
+        delete next[id]
+        changed = true
+      }
+    }
+  }
+
+  if (patch.failed?.length && cooldownMs > 0) {
+    const retryAfter = new Date(nowMs + cooldownMs).toISOString()
+    for (const item of patch.failed) {
+      if (!item.id || !Number.isInteger(item.version) || item.version < 1) continue
+      const prev = next[item.id]
+      if (!prev || prev.version !== item.version || prev.retryAfter !== retryAfter) {
+        next[item.id] = { version: item.version, retryAfter }
+        changed = true
+      }
+    }
+  }
+
+  const entriesList = Object.entries(next)
+  if (entriesList.length > maxEntries) {
+    entriesList.sort((a, b) => Date.parse(a[1].retryAfter) - Date.parse(b[1].retryAfter))
+    const trimCount = entriesList.length - maxEntries
+    for (let i = 0; i < trimCount; i++) {
+      delete next[entriesList[i]![0]]
+    }
+    changed = true
+  }
+
+  return { next, changed }
+}
+
+async function resolveStoreNowMs(db: Db | Tx, explicitNowMs?: number): Promise<number> {
+  if (explicitNowMs !== undefined) return explicitNowMs
+  if (typeof (db as { execute?: unknown }).execute === 'function') {
+    return (await databaseNow(db)).getTime()
+  }
+  return Date.now()
+}
+
+export async function loadDreamFailedCooldown(
+  db: Db | Tx,
+  nowMs?: number,
+): Promise<Record<string, DreamFailedCooldownEntry>> {
+  const [effectiveNowMs, [row]] = await Promise.all([
+    resolveStoreNowMs(db, nowMs),
+    db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+      .limit(1),
+  ])
+  return parseDreamFailedCooldown(row?.value, effectiveNowMs)
+}
+
+export async function updateDreamFailedCooldown(
+  db: Db | Tx,
+  patch: {
+    failed?: readonly { id: string; version: number }[] | undefined
+    clearedIds?: readonly string[] | undefined
+    nowMs?: number | undefined
+    cooldownMs?: number | undefined
+  },
+): Promise<void> {
+  const hasFailed = Boolean(patch.failed?.length)
+  const hasCleared = Boolean(patch.clearedIds?.length)
+  if (!hasFailed && !hasCleared) return
+
+  const runUpdate = async (tx: Tx, effectiveNowMs: number) => {
+    let [row] = await tx
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+      .for('update')
+    if (!row) {
+      if (!hasFailed) return
+      await tx
+        .insert(settings)
+        .values({ key: DREAM_FAILED_COOLDOWN_SETTING_KEY, value: {}, updatedAt: sql`now()` })
+        .onConflictDoNothing()
+      ;[row] = await tx
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+        .for('update')
+    }
+    const rawCount =
+      row?.value && typeof row.value === 'object' && !Array.isArray(row.value)
+        ? Object.keys(row.value as Record<string, unknown>).length
+        : 0
+    const current = parseRawDreamFailedCooldown(row?.value)
+    const { next, changed } = applyDreamFailedCooldownUpdate(current, {
+      ...patch,
+      nowMs: effectiveNowMs,
+    })
+    if (!changed && Object.keys(current).length === rawCount) return
+    await tx
+      .update(settings)
+      .set({ value: next, updatedAt: sql`now()` })
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+  }
+
+  if (patch.nowMs === undefined && typeof (db as { execute?: unknown }).execute === 'function') {
+    await withTx(db, async (tx, txNow) => runUpdate(tx, txNow.getTime()))
+    return
+  }
+
+  const effectiveNowMs = patch.nowMs ?? Date.now()
+  await db.transaction(async (tx) => runUpdate(tx, effectiveNowMs))
 }
 
 // ---- 供主密钥启动校验与同步重封读取加密设置项 ----

@@ -1,0 +1,364 @@
+import { SingleTidyPreviewResponse } from '@kioku/contracts'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Db } from '../../db/client'
+import type { entries } from '../../db/schema'
+
+const { mockLoadResolvedChatSlots, mockMarkTidyCheckedVersion, mockChatComplete } = vi.hoisted(
+  () => ({
+    mockLoadResolvedChatSlots: vi.fn(),
+    mockMarkTidyCheckedVersion: vi.fn(),
+    mockChatComplete: vi.fn(),
+  }),
+)
+
+vi.mock('../../models/store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../models/store')>()
+  return {
+    ...actual,
+    loadResolvedChatSlots: (...args: unknown[]) => mockLoadResolvedChatSlots(...args),
+    markTidyCheckedVersion: (...args: unknown[]) => mockMarkTidyCheckedVersion(...args),
+  }
+})
+
+vi.mock('../../models/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../models/client')>()
+  return {
+    ...actual,
+    chatComplete: (...args: unknown[]) => mockChatComplete(...args),
+  }
+})
+
+import {
+  buildDreamMessages,
+  buildTidyMessages,
+  evaluateTidyResponse,
+  type DreamPromptItem,
+} from '../dreamPrompt'
+import { previewSingleTidy } from '../singleTidy'
+
+type EntryRow = typeof entries.$inferSelect
+
+function makePromptItem(overrides: Partial<DreamPromptItem> = {}): DreamPromptItem {
+  return {
+    id: '10000000-0000-4000-8000-000000000001',
+    shortId: 'm-234abc',
+    kind: 'entry',
+    title: '代理服务配置',
+    summary: null,
+    content: '## 现行配置\n- 端口 7891，参考 [[m-234ref]] 与 {{cred:proxy-token}}。',
+    disclosure: null,
+    bootMode: 'none',
+    envs: ['mac'],
+    realms: ['work'],
+    projects: ['kioku'],
+    runtimes: [],
+    topics: ['network', 'proxy', 'tmp1', 'tmp2', 'tmp3', 'tmp4'],
+    version: 2,
+    verifiedAt: null,
+    updatedAt: '2026-11-28T00:00:00.000Z',
+    truncated: false,
+    ...overrides,
+  }
+}
+
+function makeEntryRow(overrides: Partial<EntryRow> = {}): EntryRow {
+  const now = new Date('2026-11-28T00:00:00.000Z')
+  return {
+    id: '10000000-0000-4000-8000-000000000001',
+    shortId: 'm-234abc',
+    kind: 'entry',
+    title: '代理服务配置',
+    summary: null,
+    content: '## 现行配置\n- 端口 7891，参考 [[m-234ref]] 与 {{cred:proxy-token}}。',
+    disclosure: null,
+    isPinned: false,
+    bootMode: 'none',
+    envs: ['mac'],
+    realms: ['work'],
+    projects: ['kioku'],
+    runtimes: [],
+    topics: ['network', 'proxy', 'tmp1', 'tmp2', 'tmp3', 'tmp4'],
+    searchTags: '',
+    validTo: null,
+    verifiedAt: null,
+    lastChangeSummary: null,
+    version: 2,
+    dreamCheckedVersion: 0,
+    deviceKey: null,
+    projectSlug: null,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    fts: null,
+    ...overrides,
+  }
+}
+
+function makeFakeSingleTidyDb(target: EntryRow): Db {
+  let selectCall = 0
+  return {
+    select: () => ({
+      from: () => ({
+        where: () => {
+          selectCall++
+          if (selectCall === 1) {
+            return { limit: async () => [target] }
+          }
+          return {
+            orderBy: async () => [
+              {
+                id: target.id,
+                shortId: target.shortId,
+                title: target.title,
+                realms: target.realms,
+                topics: target.topics,
+                projects: target.projects,
+              },
+            ],
+          }
+        },
+      }),
+    }),
+  } as unknown as Db
+}
+
+describe('整理提示词前缀稳定与免重写正文快路径', () => {
+  it('buildTidyMessages 将共享高频主题置于动态正文之前，并指示免重写正文时省略或置空 content', () => {
+    const frequentTopics = ['docker', 'network', 'postgres']
+    const itemA = makePromptItem({ shortId: 'm-234aaa', title: '词条甲' })
+    const itemB = makePromptItem({
+      shortId: 'm-234bbb',
+      title: '词条乙',
+      content: '完全不同的正文。',
+    })
+
+    const msgsA = buildTidyMessages(itemA, frequentTopics)
+    const msgsB = buildTidyMessages(itemB, frequentTopics)
+
+    expect(msgsA[0]?.content).toBe(msgsB[0]?.content)
+    expect(msgsA[0]?.content).toContain('省略或置为 null')
+    expect(msgsA[0]?.content).toContain('严禁原样复述全文')
+
+    const userA = msgsA[1]?.content ?? ''
+    const userB = msgsB[1]?.content ?? ''
+    const topicsIdx = userA.indexOf('## 库内高频主题参考')
+    const itemIdx = userA.indexOf('[m-234aaa]')
+    expect(topicsIdx).toBeGreaterThanOrEqual(0)
+    expect(itemIdx).toBeGreaterThan(topicsIdx)
+
+    // 两条记忆在动态短 ID 之前共享完全一致的静态用户消息前缀
+    const prefixA = userA.slice(0, userA.indexOf('[m-234aaa]'))
+    const prefixB = userB.slice(0, userB.indexOf('[m-234bbb]'))
+    expect(prefixA).toBe(prefixB)
+    expect(prefixA).toContain('docker、network、postgres')
+    expect(prefixA).toContain('省略或置为 null')
+  })
+
+  it('buildDreamMessages 将静态输出篇幅要求固定在 system 提示词中，user 消息仅放动态记忆', () => {
+    const item = makePromptItem()
+    const msgs = buildDreamMessages([item], [])
+
+    expect(msgs[0]?.content).toContain('输出篇幅要求')
+    expect(msgs[0]?.content).toContain('最多输出 5 条')
+    expect(msgs[1]?.content).not.toContain('输出篇幅要求')
+    expect(msgs[1]?.content).toContain('[m-234abc]')
+  })
+
+  it('evaluateTidyResponse 在省略或置空 content 时安全回退原文并保留完整性守卫', () => {
+    const item = makePromptItem()
+
+    // 1. 省略 content，仅更新 summary 与 topics（且正文未改写时自动清空误报的 archived_notes）
+    const omittedRes = evaluateTidyResponse(
+      JSON.stringify({
+        needed: true,
+        summary: '本地代理统一监听 7891 端口。',
+        topics: ['network', 'proxy'],
+        archived_notes: ['误报已移除历史日志'],
+        reason: '补齐现行概要并收敛主题标签',
+      }),
+      item,
+    )
+    expect(omittedRes.status).toBe('proposal')
+    if (omittedRes.status === 'proposal') {
+      expect(omittedRes.proposal.proposedContent).toBe(item.content)
+      expect(omittedRes.proposal.proposedSummary).toBe('本地代理统一监听 7891 端口。')
+      expect(omittedRes.proposal.proposedTopics).toEqual(['network', 'proxy'])
+      expect(omittedRes.proposal.proposedChangeSummary).toBe('规范标题、概要与元数据')
+      expect(omittedRes.proposal.archivedNotes).toBeNull()
+    }
+
+    // 2. content 显式置为 null，仅更新 title 与 disclosure
+    const nullRes = evaluateTidyResponse(
+      JSON.stringify({
+        needed: true,
+        title: '本地代理端口配置',
+        content: null,
+        disclosure: '调整本地网络代理或联调端口时参考',
+        change_summary: '精简标题并补充触发场景',
+        archived_notes: [],
+        reason: '正文清晰无需改写，仅优化元数据',
+      }),
+      item,
+    )
+    expect(nullRes.status).toBe('proposal')
+    if (nullRes.status === 'proposal') {
+      expect(nullRes.proposal.proposedContent).toBe(item.content)
+      expect(nullRes.proposal.proposedTitle).toBe('本地代理端口配置')
+      expect(nullRes.proposal.proposedDisclosure).toBe('调整本地网络代理或联调端口时参考')
+    }
+
+    // 3. content 置为 null 且全部元数据均未变化时判定为 not_needed
+    const noChangeRes = evaluateTidyResponse(
+      JSON.stringify({
+        needed: true,
+        title: item.title,
+        summary: item.summary,
+        content: null,
+        topics: item.topics,
+      }),
+      item,
+    )
+    expect(noChangeRes.status).toBe('not_needed')
+
+    // 4. 改写正文却丢失双链或凭据占位符时仍被严格拦截
+    const brokenRes = evaluateTidyResponse(
+      JSON.stringify({
+        needed: true,
+        summary: '代理端口 7891。',
+        content: '## 现行配置\n- 端口 7891。',
+        reason: '改写正文',
+      }),
+      item,
+    )
+    expect(brokenRes.status).toBe('invalid')
+    if (brokenRes.status === 'invalid') {
+      expect(brokenRes.missingLinks).toContain('m-234ref')
+      expect(brokenRes.missingCreds).toContain('proxy-token')
+    }
+  })
+})
+
+describe('previewSingleTidy 槽位分流与免重写快路径', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('主调用命中 organize 槽位，repair_json 下沉至 fast 槽位且省略 content 时完整返回提案', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+      enabled: true,
+    }
+    const fastConn = {
+      baseUrl: 'http://127.0.0.1:18998/v1',
+      model: 'model-fast',
+      apiKey: null,
+      enabled: true,
+    }
+    mockLoadResolvedChatSlots.mockResolvedValueOnce({
+      organize: organizeConn,
+      fast: fastConn,
+    })
+
+    const target = makeEntryRow()
+    mockChatComplete
+      .mockResolvedValueOnce({ content: '{not-json', promptTokens: 100, completionTokens: 20 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          needed: true,
+          summary: '本地代理端口 7891 现行配置。',
+          content: null,
+          topics: ['network'],
+          reason: '正文清晰无需改写，仅补齐概要并收敛主题',
+        }),
+        promptTokens: 120,
+        completionTokens: 40,
+      })
+
+    const res = await previewSingleTidy(makeFakeSingleTidyDb(target), null, target.shortId)
+    const parsed = SingleTidyPreviewResponse.parse(res)
+
+    expect(parsed.needed).toBe(true)
+    expect(parsed.proposed.content).toBe(target.content)
+    expect(parsed.proposed.summary).toBe('本地代理端口 7891 现行配置。')
+    expect(parsed.proposed.topics).toEqual(['network'])
+    expect(parsed.integrity.missingLinks).toEqual([])
+    expect(parsed.integrity.missingCreds).toEqual([])
+
+    expect(mockChatComplete).toHaveBeenCalledTimes(2)
+    expect(mockChatComplete.mock.calls[0]?.[0]).toBe(organizeConn)
+    expect(mockChatComplete.mock.calls[0]?.[2]).toMatchObject({
+      taskKind: 'organize',
+      callContext: expect.objectContaining({ purpose: 'single_tidy' }),
+    })
+    expect(mockChatComplete.mock.calls[1]?.[0]).toBe(fastConn)
+    expect(mockChatComplete.mock.calls[1]?.[2]).toMatchObject({
+      taskKind: 'fast',
+      callContext: expect.objectContaining({ purpose: 'single_tidy', subStage: 'repair_json' }),
+    })
+  })
+
+  it('fast 槽位为空时 repair_json 回退 organize 连接且保留 taskKind=fast，预清洗后省略 content 仍保留预清洗结果', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+      enabled: true,
+    }
+    mockLoadResolvedChatSlots.mockResolvedValueOnce({
+      organize: organizeConn,
+      fast: null,
+    })
+
+    // 正文首行重复了 # 标题，会被预清洗剥离
+    const target = makeEntryRow({
+      title: '代理服务配置',
+      content:
+        '# 代理服务配置\n\n## 现行配置\n- 端口 7891，参考 [[m-234ref]] 与 {{cred:proxy-token}}。',
+    })
+    mockChatComplete
+      .mockResolvedValueOnce({ content: 'invalid', promptTokens: 80, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({
+          needed: true,
+          summary: '代理服务现行端口配置。',
+          reason: '补齐现行概要',
+        }),
+        promptTokens: 80,
+        completionTokens: 20,
+      })
+
+    const res = await previewSingleTidy(makeFakeSingleTidyDb(target), null, target.shortId)
+    const parsed = SingleTidyPreviewResponse.parse(res)
+
+    expect(parsed.needed).toBe(true)
+    expect(parsed.preCleanedFixes).toContain('strip_duplicate_heading')
+    expect(parsed.proposed.content).not.toContain('# 代理服务配置')
+    expect(parsed.proposed.content).toContain('[[m-234ref]]')
+    expect(parsed.proposed.content).toContain('{{cred:proxy-token}}')
+    expect(parsed.proposed.summary).toBe('代理服务现行端口配置。')
+    expect(parsed.proposed.changeSummary).toBe('规范标题、正文结构与元数据')
+    expect(mockChatComplete.mock.calls[1]?.[0]).toBe(organizeConn)
+    expect(mockChatComplete.mock.calls[1]?.[2]).toMatchObject({ taskKind: 'fast' })
+  })
+
+  it('缺少 organize 槽位时拒绝执行单条规范整理', async () => {
+    mockLoadResolvedChatSlots.mockResolvedValueOnce({
+      organize: null,
+      fast: {
+        baseUrl: 'http://127.0.0.1:18998/v1',
+        model: 'model-fast',
+        apiKey: null,
+        enabled: true,
+      },
+    })
+
+    const target = makeEntryRow()
+    await expect(
+      previewSingleTidy(makeFakeSingleTidyDb(target), null, target.shortId),
+    ).rejects.toThrow('尚未配置或启用对话模型')
+    expect(mockChatComplete).not.toHaveBeenCalled()
+  })
+})
