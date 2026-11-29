@@ -162,7 +162,6 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
     })
 
   const keyApp = router()
-  keyApp.use('/credentials', requireKey(deps))
   keyApp.use('/credentials/*', requireKey(deps))
   keyApp
     .openapi(keyListRoute, async (c) => {

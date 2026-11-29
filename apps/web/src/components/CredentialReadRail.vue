@@ -321,7 +321,6 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.rail-note,
 .rail-empty {
   margin: 0;
   font-size: 12px;
