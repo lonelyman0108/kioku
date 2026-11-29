@@ -409,7 +409,7 @@ function onRetryFromPopover() {
             size="xs"
             color="neutral"
             variant="link"
-            class="shrink-0 p-0"
+            class="shrink-0 p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
             aria-label="关闭失败提示"
             @click="emit('dismissFailure')"
           >
@@ -574,7 +574,7 @@ function onRetryFromPopover() {
                   color="neutral"
                   variant="link"
                   :icon="failedDetailsOpen ? icons.chevronDown : icons.chevronRight"
-                  class="p-0"
+                  class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
                   :aria-expanded="failedDetailsOpen"
                   @click="failedDetailsOpen = !failedDetailsOpen"
                 >
@@ -1083,6 +1083,15 @@ function onRetryFromPopover() {
   .tree-item {
     min-height: 36px;
     padding: 6px 8px;
+  }
+  .failure-title {
+    display: block;
+    min-height: 36px;
+    padding-block: 9px;
+  }
+  .popover-foot-link {
+    min-height: 36px;
+    padding-block: 6px;
   }
 }
 </style>

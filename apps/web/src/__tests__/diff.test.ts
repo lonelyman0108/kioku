@@ -2,6 +2,13 @@ import type { DreamSuggestionView, EntrySnapshot } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import {
+  computeDiffScrollTargetTop,
+  DIFF_LAYOUT_SESSION_KEY,
+  readSessionDiffLayout,
+  writeSessionDiffLayout,
+} from '../components/ui/DiffViewer.vue'
+import diffViewerSource from '../components/ui/DiffViewer.vue?raw'
+import {
   buildDiffDisplayChunks,
   buildDiffVisibilityMask,
   buildSplitDiffPairs,
@@ -383,5 +390,91 @@ describe('结构化行号、词级行内高亮与可交互折叠块', () => {
     expect(
       buildDiffVisibilityMask(fullRewrite.lines, fullRewrite.hunkStarts, -5).every(Boolean),
     ).toBe(true)
+  })
+})
+
+describe('DiffViewer 布局偏好与容器内局部滚动', () => {
+  it('computeDiffScrollTargetTop 将目标行居中到滚动容器内并安全钳位边界', () => {
+    // 容器高度 300、总内容 1200，目标行距容器顶部 620、高 20 -> 期望居中到 620 - 140 = 480
+    expect(
+      computeDiffScrollTargetTop({
+        scrollTop: 0,
+        scrollHeight: 1200,
+        clientHeight: 300,
+        rowTop: 720,
+        rowHeight: 20,
+        containerTop: 100,
+      }),
+    ).toBe(480)
+
+    // 接近顶部时钳位为 0
+    expect(
+      computeDiffScrollTargetTop({
+        scrollTop: 0,
+        scrollHeight: 1200,
+        clientHeight: 300,
+        rowTop: 120,
+        rowHeight: 20,
+        containerTop: 100,
+      }),
+    ).toBe(0)
+
+    // 接近底部时钳位为 maxScroll (900)
+    expect(
+      computeDiffScrollTargetTop({
+        scrollTop: 500,
+        scrollHeight: 1200,
+        clientHeight: 300,
+        rowTop: 750,
+        rowHeight: 20,
+        containerTop: 100,
+      }),
+    ).toBe(900)
+
+    // 内容未溢出时固定返回 0
+    expect(
+      computeDiffScrollTargetTop({
+        scrollTop: 0,
+        scrollHeight: 200,
+        clientHeight: 300,
+        rowTop: 180,
+        rowHeight: 20,
+        containerTop: 100,
+      }),
+    ).toBe(0)
+  })
+
+  it('通过 sessionStorage 持久化单栏/双栏偏好，且 jumpHunk 不使用 scrollIntoView', () => {
+    const store = new Map<string, string>()
+    const prevWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: (key: string) => store.get(key) ?? null,
+          setItem: (key: string, val: string) => {
+            store.set(key, val)
+          },
+        },
+      },
+    })
+    try {
+      expect(readSessionDiffLayout('unified')).toBe('unified')
+      writeSessionDiffLayout('split')
+      expect(store.get(DIFF_LAYOUT_SESSION_KEY)).toBe('split')
+      expect(readSessionDiffLayout('unified')).toBe('split')
+
+      store.set(DIFF_LAYOUT_SESSION_KEY, 'invalid')
+      expect(readSessionDiffLayout('unified')).toBe('unified')
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: prevWindow,
+      })
+    }
+
+    expect(diffViewerSource).toContain('sessionStorage')
+    expect(diffViewerSource).toContain('computeDiffScrollTargetTop')
+    expect(diffViewerSource).not.toContain('scrollIntoView')
   })
 })
