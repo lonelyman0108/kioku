@@ -23,6 +23,8 @@ const EXPECTED_TABLES = [
   'entry_embeddings',
   'entry_events',
   'entry_links',
+  'model_call_logs',
+  'model_usage_daily',
   'sessions',
   'settings',
   'turn_buffer',
@@ -39,7 +41,7 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     await database.close()
   })
 
-  it('基线迁移只创建 12 张核心表，且不启用行级安全', async () => {
+  it('迁移只创建 14 张核心表，且不启用行级安全', async () => {
     const tables = await database.db.execute<{ tablename: string; rowsecurity: boolean }>(
       sql`select tablename, rowsecurity from pg_tables where schemaname = 'public' order by tablename`,
     )
@@ -269,6 +271,46 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
         throw new Error('ROLLBACK_AFTER_ASSERT')
       }),
     ).rejects.toThrow('ROLLBACK_AFTER_ASSERT')
+  })
+
+  it('增量迁移 0007 新增了模型调用日志与日汇总表、无外键级联并建立 5 个精准索引', async () => {
+    const idxs = await database.db.execute<{ indexname: string }>(sql`
+      select indexname
+      from pg_indexes
+      where schemaname = 'public' and tablename = 'model_call_logs'
+      order by indexname
+    `)
+    expect([...idxs].map((r) => r.indexname)).toEqual([
+      'model_call_logs_created_id_idx',
+      'model_call_logs_dream_run_idx',
+      'model_call_logs_error_created_idx',
+      'model_call_logs_model_created_idx',
+      'model_call_logs_pkey',
+      'model_call_logs_purpose_created_idx',
+    ])
+
+    const fks = await database.db.execute<{ conname: string }>(sql`
+      select conname
+      from pg_constraint
+      where conrelid in ('public.model_call_logs'::regclass, 'public.model_usage_daily'::regclass)
+        and contype = 'f'
+    `)
+    expect([...fks]).toHaveLength(0)
+
+    const pkCols = await database.db.execute<{ attname: string }>(sql`
+      select a.attname
+      from pg_index i
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+      where i.indrelid = 'public.model_usage_daily'::regclass and i.indisprimary
+      order by array_position(i.indkey, a.attnum)
+    `)
+    expect([...pkCols].map((r) => r.attname)).toEqual([
+      'day_utc',
+      'model_kind',
+      'requested_model',
+      'purpose',
+      'cost_currency',
+    ])
   })
 
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {

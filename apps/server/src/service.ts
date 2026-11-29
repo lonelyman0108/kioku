@@ -11,6 +11,7 @@ import { failureOf } from './db/probe'
 import { accounts } from './db/schema'
 import type { SetupHost } from './http/env'
 import { startJobs, type Jobs } from './jobs/queue'
+import { ModelCallRecorder } from './models/telemetry'
 
 // 完整服务启动入口：连库、迁移、核对并同步重封主密钥、起后台任务、组装路由。
 // 冷启动、断线重试与初始化页接入均走此同一路径
@@ -18,6 +19,7 @@ export interface Service {
   app: ReturnType<typeof createApp>
   database: Database
   jobs: Jobs & { stop: () => Promise<void> }
+  modelCallRecorder: ModelCallRecorder
   accounts: () => Promise<number>
 }
 
@@ -59,6 +61,7 @@ export async function startService(
 ): Promise<Service> {
   const database = connect(url)
   let jobs: Service['jobs'] | null = null
+  let modelCallRecorder: ModelCallRecorder | null = null
   const step = async <T>(name: Step, fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn()
@@ -76,11 +79,14 @@ export async function startService(
       )
     }
 
+    modelCallRecorder = new ModelCallRecorder(database.db)
+
     const started = await step('jobs', () =>
       startJobs({
         connectionString: url,
         db: database.db,
         masterKey: config.masterKey,
+        modelCallRecorder,
       }),
     )
     jobs = started
@@ -93,12 +99,14 @@ export async function startService(
       trustedProxies: config.trustedProxies,
       webDir: config.webDir,
       jobs: started,
+      modelCallRecorder,
       ...(extra.setup ? { setup: extra.setup } : {}),
     })
     return {
       app,
       database,
       jobs: started,
+      modelCallRecorder,
       accounts: async () => {
         const [row] = await database.db.select({ n: count() }).from(accounts)
         return row?.n ?? 0
@@ -106,6 +114,7 @@ export async function startService(
     }
   } catch (err) {
     await jobs?.stop().catch(() => {})
+    await modelCallRecorder?.stop().catch(() => {})
     await database.close().catch(() => {})
     throw err
   }

@@ -28,7 +28,7 @@ import {
   reasoningEffortWireValues,
 } from '../labels'
 import { ME_KEY } from '../query'
-import { settingsRoute } from '../routes'
+import { modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import Hint from './Hint.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -784,6 +784,22 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
         </div>
 
         <div class="head-actions">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :icon="icons.barChart"
+            :to="
+              section === 'embed'
+                ? modelUsageRoute({ kind: 'embedding' })
+                : section === 'chat'
+                  ? modelUsageRoute({ kind: 'chat_llm' })
+                  : modelUsageRoute()
+            "
+            class="shrink-0 whitespace-nowrap"
+          >
+            调用与用量
+          </UButton>
           <UButton
             v-if="section === 'embed'"
             type="button"

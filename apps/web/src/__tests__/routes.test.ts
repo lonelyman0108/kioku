@@ -8,6 +8,7 @@ import {
   credentialRoute,
   entryRoute,
   installGuards,
+  modelUsageRoute,
   newCredentialRoute,
   resolveSettingsSection,
   routes,
@@ -50,7 +51,15 @@ describe('路由表与地址辅助函数', () => {
     const paths = routes.flatMap((r) => [r.path, ...(r.children ?? []).map((c) => c.path)])
     expect(paths.some((p) => p.includes('circle') || p.includes('space'))).toBe(false)
     expect(SETTINGS_TABS).toEqual(['keys', 'models', 'account'])
-    expect(SETTINGS_SECTIONS).toEqual(['keys', 'embed', 'chat', 'schedule', 'account', 'transfer'])
+    expect(SETTINGS_SECTIONS).toEqual([
+      'keys',
+      'embed',
+      'chat',
+      'schedule',
+      'usage',
+      'account',
+      'transfer',
+    ])
     expect(entryRoute('m-ab2345')).toEqual({ name: 'memories', query: { id: 'm-ab2345' } })
     expect(captureRoute()).toEqual({ name: 'memories', query: { capture: '1' } })
     expect(captureRoute('  偏好表格  ')).toEqual({
@@ -65,13 +74,22 @@ describe('路由表与地址辅助函数', () => {
     expect(newCredentialRoute()).toEqual({ name: 'credentials', query: { new: '1' } })
     expect(settingsRoute('models')).toEqual({ name: 'settings', params: { tab: 'models' } })
     expect(settingsRoute('embed')).toEqual({ name: 'settings', params: { tab: 'embed' } })
+    expect(settingsRoute('usage')).toEqual({ name: 'settings', params: { tab: 'usage' } })
     expect(settingsRoute('transfer')).toEqual({ name: 'settings', params: { tab: 'transfer' } })
+    expect(modelUsageRoute()).toEqual({ name: 'settings', params: { tab: 'usage' } })
+    expect(modelUsageRoute({ dreamRunId: 'run-1', kind: 'chat_llm' })).toEqual({
+      name: 'settings',
+      params: { tab: 'usage' },
+      query: { dreamRunId: 'run-1', kind: 'chat_llm' },
+    })
 
     expect(resolveSettingsSection(undefined)).toBe('keys')
     expect(resolveSettingsSection('keys')).toBe('keys')
     expect(resolveSettingsSection('models')).toBe('chat')
     expect(resolveSettingsSection('models', 'embed')).toBe('embed')
     expect(resolveSettingsSection('models', undefined, 'schedule')).toBe('schedule')
+    expect(resolveSettingsSection('models', 'usage')).toBe('usage')
+    expect(resolveSettingsSection('usage')).toBe('usage')
     expect(resolveSettingsSection('embedding')).toBe('embed')
     expect(resolveSettingsSection('account')).toBe('account')
     expect(resolveSettingsSection('account', 'transfer')).toBe('transfer')

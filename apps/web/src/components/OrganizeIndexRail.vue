@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 
 import { icons } from '../icons'
 import { dreamKindIcons, dreamKindLabels, dreamModeLabels, dreamOutcomeLabels } from '../labels'
-import { entryRoute, settingsRoute } from '../routes'
+import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 
 export type OrganizeScopeFilter = 'all' | 'review' | 'safe'
@@ -614,7 +614,14 @@ function onRetryFromPopover() {
             </div>
 
             <div class="popover-foot">
-              <span>确认后才写入记忆</span>
+              <RouterLink
+                :to="modelUsageRoute()"
+                class="popover-foot-link text-primary"
+                @click="statusPopoverOpen = false"
+              >
+                <UIcon :name="icons.barChart" class="popover-foot-icon" aria-hidden="true" />
+                <span>查看用量与日志</span>
+              </RouterLink>
               <RouterLink
                 :to="settingsRoute('schedule')"
                 class="popover-foot-link text-primary"

@@ -183,6 +183,7 @@ export function settingsRoutes(deps: Deps) {
         ...(body.kind === 'chat_llm' && body.reasoningEffort !== undefined
           ? { reasoningEffort: body.reasoningEffort }
           : {}),
+        ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
       })
       return c.json(result, 200)
     })

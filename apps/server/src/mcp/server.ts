@@ -176,6 +176,11 @@ export function createKiokuMcpServer(
         const candidates = await recallEntries(deps.db, deps.masterKey, key, args.query, {
           focus,
           limit: args.limit ?? 10,
+          callContext: {
+            purpose: 'recall_mcp',
+            triggerSource: 'agent_mcp',
+            apiKeyId: key.keyId,
+          },
         })
         if (!candidates.length) return '未召回到相关记忆。'
         return formatRecallBlock(candidates)

@@ -117,6 +117,7 @@ export const icons = {
   database: 'i-lucide-database',
   archive: 'i-lucide-archive',
   activity: 'i-lucide-activity',
+  barChart: 'i-lucide-bar-chart-3',
   arrowLeftRight: 'i-lucide-arrow-left-right',
   calendarClock: 'i-lucide-calendar-clock',
   // 状态提示与设备

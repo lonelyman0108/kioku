@@ -1576,6 +1576,10 @@ export class EntryService {
         focus,
         limit: recallLimit,
         minScore: 0.1,
+        callContext: {
+          purpose: 'recall_console',
+          triggerSource: 'console',
+        },
       })
       const pinnedFilter =
         query.tab === 'pinned'

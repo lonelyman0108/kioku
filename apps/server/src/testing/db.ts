@@ -38,7 +38,7 @@ export async function openTestDatabase(): Promise<Database> {
 export async function resetDatabase(database: Database): Promise<void> {
   resetLoginLimitsForTest()
   await database.db.execute(
-    sql`truncate accounts, api_keys, device_grants, entries, credentials, turn_buffer, dream_suggestions, settings cascade`,
+    sql`truncate accounts, api_keys, device_grants, entries, credentials, turn_buffer, dream_suggestions, model_call_logs, model_usage_daily, settings cascade`,
   )
 }
 
@@ -95,6 +95,9 @@ export function createTestApp(database: Database, overrides: Partial<Omit<Deps, 
     cookieSecure: false,
     masterKey: overrides.masterKey !== undefined ? overrides.masterKey : testMasterKey(),
     jobs: overrides.jobs !== undefined ? overrides.jobs : null,
+    ...(overrides.modelCallRecorder !== undefined
+      ? { modelCallRecorder: overrides.modelCallRecorder }
+      : {}),
     ...(overrides.trustedProxies !== undefined ? { trustedProxies: overrides.trustedProxies } : {}),
     ...(overrides.webDir !== undefined ? { webDir: overrides.webDir } : {}),
     ...(overrides.setup !== undefined ? { setup: overrides.setup } : {}),

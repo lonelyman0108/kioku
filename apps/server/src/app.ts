@@ -21,6 +21,7 @@ import { health } from './routes/health'
 import { keyRoutes } from './routes/keys'
 import { mcpRoutes } from './routes/mcp'
 import { memoryRoutes } from './routes/memories'
+import { modelUsageRoutes } from './routes/modelUsage'
 import { recallRoutes } from './routes/recall'
 import { settingsRoutes } from './routes/settings'
 import { setupDatabaseRoutes, setupRoutes, setupStatusRoutes } from './routes/setup'
@@ -110,6 +111,7 @@ export function createApp(deps: Deps) {
   app.route('/v1', credentialRoutes(deps, credentials))
   app.route('/v1', keyRoutes(deps))
   app.route('/v1', settingsRoutes(deps))
+  app.route('/v1', modelUsageRoutes(deps))
   app.route('/v1', transferRoutes(deps))
   app.route('/v1', deviceRoutes(deps))
 

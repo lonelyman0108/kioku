@@ -6,7 +6,7 @@ import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { expandOneHopNeighbors } from '../memory/links'
-import { embedTexts } from '../models/client'
+import { embedTexts, type ModelCallContext } from '../models/client'
 import { EMBEDDING_SETTING_KEY, loadResolvedModel } from '../models/store'
 import { clipChars, inlineText, titleSuffix } from './text'
 
@@ -33,6 +33,7 @@ export interface RecallOptions {
   useSemantic?: boolean
   semanticTimeoutMs?: number
   includeLinks?: boolean
+  callContext?: ModelCallContext | undefined
 }
 
 export interface QueryVector {
@@ -58,11 +59,15 @@ export async function embedQuery(
   masterKey: MasterKey | null,
   query: string,
   timeoutMs = 10_000,
+  callContext?: ModelCallContext,
 ): Promise<QueryVector | null> {
   const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY).catch(() => null)
   if (!conn) return null
   try {
-    const [vector] = await embedTexts(conn, [normalizeQuery(query)], { timeoutMs })
+    const [vector] = await embedTexts(conn, [normalizeQuery(query)], {
+      timeoutMs,
+      callContext: callContext ?? { purpose: 'recall_api', triggerSource: 'system' },
+    })
     return vector ? { model: conn.model, vector } : null
   } catch (err) {
     console.warn('召回时嵌入请求失败，自动回退全文检索', err instanceof Error ? err.message : err)
@@ -157,7 +162,13 @@ export async function recallEntries(
   const semantic =
     options.useSemantic === false
       ? null
-      : await embedQuery(db, masterKey, query, options.semanticTimeoutMs ?? 10_000)
+      : await embedQuery(
+          db,
+          masterKey,
+          query,
+          options.semanticTimeoutMs ?? 10_000,
+          options.callContext,
+        )
 
   const limit = options.limit ?? DEFAULT_RECALL_LIMIT
   const minScore = options.minScore ?? DEFAULT_MIN_SCORE

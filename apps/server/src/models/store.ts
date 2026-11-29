@@ -25,7 +25,8 @@ import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import type { Db, Tx } from '../db/client'
 import { settings } from '../db/schema'
 import { MemoryError } from '../memory/errors'
-import { clearReasoningFallbackCache } from './client'
+import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
+import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
 
 export const EMBEDDING_SETTING_KEY = 'embedding'
 export const CHAT_LLM_SETTING_KEY = 'chat_llm'
@@ -58,6 +59,7 @@ export interface ResolvedModelEndpoint {
   apiKey: string | null
   reasoningEffort?: ReasoningEffort | undefined
   taskReasoningEffort?: TaskReasoningEffort | undefined
+  onCallRecord?: ((event: ModelCallTelemetryEvent) => void) | undefined
 }
 
 export interface StoredModeSchedule {
@@ -215,10 +217,12 @@ export async function loadResolvedModel(
   db: Db | Tx,
   masterKey: MasterKey | null,
   key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
+  recorder?: ModelCallRecorder | null,
 ): Promise<ResolvedModelEndpoint | null> {
   const stored = await loadStoredModel(db, key)
   if (!stored || !stored.enabled) return null
   const apiKey = stored.apiKey ? openApiKey(masterKey, stored.apiKey, modelSettingAad(key)) : null
+  const activeRecorder = recorder !== undefined ? recorder : getModelCallRecorder(db)
   return {
     baseUrl: stored.baseUrl,
     model: stored.model,
@@ -228,6 +232,7 @@ export async function loadResolvedModel(
     ...(stored.taskReasoningEffort !== undefined
       ? { taskReasoningEffort: stored.taskReasoningEffort }
       : {}),
+    ...(activeRecorder ? { onCallRecord: activeRecorder.handler } : {}),
   }
 }
 

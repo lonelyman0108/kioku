@@ -25,7 +25,13 @@ import {
   InboxResponse,
   IssuedApiKeyResponse,
   MeResponse,
+  ModelCallLogDetail,
+  ModelCallLogListResponse,
+  ModelUsageConfigResponse,
+  ModelUsageOverviewResponse,
+  ModelUsageTimeseriesResponse,
   ModelsSettingsResponse,
+  PurgeModelUsageResponse,
   RebuildEmbeddingsResponse,
   RemoveQueuedDreamResponse,
   RevealCredentialResponse,
@@ -55,6 +61,10 @@ import {
   type HygieneSweepApplyRequest,
   type ImportApplyRequest,
   type ImportPreviewRequest,
+  type ModelCallLogsQuery,
+  type ModelUsageOverviewQuery,
+  type ModelUsageTimeseriesQuery,
+  type PurgeModelUsageRequest,
   type RestoreEntryRequest,
   type RetryDreamRunRequest,
   type RevealCredentialRequest,
@@ -67,6 +77,7 @@ import {
   type UpdateApiKeyRequest,
   type UpdateCredentialRequest,
   type UpdateEntryRequest,
+  type UpdateModelUsageConfigRequest,
   type UpdateModelsSettingsRequest,
   type UpdateProfileRequest,
 } from '@kioku/contracts'
@@ -368,6 +379,70 @@ export const api = {
     request('POST', '/console/settings/embedding/backfill/cancel', {
       schema: CancelTaskResponse,
     }),
+
+  // 模型调用日志与用量统计
+  modelUsageOverview: (query: Partial<ModelUsageOverviewQuery> = {}) =>
+    request('GET', '/console/models/usage/overview', {
+      query: {
+        range: query.range,
+        modelKind: query.modelKind,
+        model: query.model,
+        purpose: query.purpose,
+      },
+      schema: ModelUsageOverviewResponse,
+    }),
+  modelUsageTimeseries: (query: Partial<ModelUsageTimeseriesQuery> = {}) =>
+    request('GET', '/console/models/usage/timeseries', {
+      query: {
+        range: query.range,
+        granularity: query.granularity,
+        modelKind: query.modelKind,
+        model: query.model,
+        purpose: query.purpose,
+      },
+      schema: ModelUsageTimeseriesResponse,
+    }),
+  modelUsageLogs: (query: Partial<ModelCallLogsQuery> = {}) =>
+    request('GET', '/console/models/usage/logs', {
+      query: {
+        range: query.range,
+        modelKind: query.modelKind,
+        purpose: query.purpose,
+        status: query.status,
+        errorCategory: query.errorCategory,
+        usageStatus: query.usageStatus,
+        model: query.model,
+        dreamRunId: query.dreamRunId,
+        jobId: query.jobId,
+        entryShortId: query.entryShortId,
+        minDurationMs: query.minDurationMs,
+        retriedOnly: query.retriedOnly ? 'true' : undefined,
+        q: query.q,
+        before: query.before,
+        page: query.page,
+        pageSize: query.pageSize,
+      },
+      schema: ModelCallLogListResponse,
+    }),
+  modelUsageLogDetail: (id: string) =>
+    request('GET', `/console/models/usage/logs/${encodeURIComponent(id)}`, {
+      schema: ModelCallLogDetail,
+    }),
+  modelUsageConfig: () =>
+    request('GET', '/console/models/usage/config', {
+      schema: ModelUsageConfigResponse,
+    }),
+  saveModelUsageConfig: (body: UpdateModelUsageConfigRequest) =>
+    request('PUT', '/console/models/usage/config', {
+      body,
+      schema: ModelUsageConfigResponse,
+    }),
+  purgeModelUsage: (body: PurgeModelUsageRequest = {}) =>
+    request('POST', '/console/models/usage/purge', {
+      body,
+      schema: PurgeModelUsageResponse,
+    }),
+
   exportData: (format: ExportFormat) => download('GET', `/console/export?format=${format}`),
   exportBundle: (body: ExportDataRequest) => download('POST', '/console/export', body),
   previewImport: (body: ImportPreviewRequest, signal?: AbortSignal) =>
