@@ -978,6 +978,11 @@ function collectKnownModels(): { model: string; modelKind: ModelKind }[] {
   }
 
   const ms = modelsSettingsQuery.data.value
+  for (const provider of ms?.providers ?? []) {
+    for (const item of provider.models) {
+      add(item.model, item.kind)
+    }
+  }
   add(ms?.chatLlm?.model, 'chat_llm')
   add(ms?.embedding?.model, 'embedding')
 

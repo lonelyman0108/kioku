@@ -1,3 +1,4 @@
+import type { ModelBindingsConfig, ModelProviderConfig } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import accountDataSettings from '../components/AccountDataSettings.vue?raw'
@@ -5,6 +6,25 @@ import backgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue
 import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
 import issueKeyModal from '../components/IssueKeyModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
+import {
+  buildProvidersPayload,
+  collectLibraryChanges,
+  findBoundSlotsForModel,
+  findBoundSlotsForProvider,
+  generateModelSlugId,
+  validateProvidersDraft,
+  type ProviderDraft,
+} from '../components/ModelLibrarySettings.vue'
+import modelLibrarySettings from '../components/ModelLibrarySettings.vue?raw'
+import {
+  buildModelSelectItems,
+  collectRoutingChanges,
+  decodeModelRef,
+  encodeModelRef,
+  resolveModelTarget,
+  UNASSIGNED_MODEL_VALUE,
+} from '../components/ModelRoutingSettings.vue'
+import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
@@ -23,12 +43,12 @@ function extractTagBlock(source: string, marker: string, closingTag: string): st
   return source.slice(start, end + closingTag.length)
 }
 
-describe('设置页六子视图架构、安全交互与外壳收口', () => {
-  it('SettingsPage 具备三组六项左目录轨、极简版本号底栏、窄屏横滑切换条与未保存守卫', () => {
+describe('设置页七子视图架构、安全交互与外壳收口', () => {
+  it('SettingsPage 具备三组七项左目录轨、极简版本号底栏、窄屏横滑切换条与未保存守卫', () => {
     expect(settingsPage).toContain('grid-template-columns: 216px minmax(0, 1fr)')
     expect(settingsPage).toContain('终端与密钥')
-    expect(settingsPage).toContain('嵌入与索引')
-    expect(settingsPage).toContain('对话与整理')
+    expect(settingsPage).toContain('模型库')
+    expect(settingsPage).toContain('功能选用')
     expect(settingsPage).toContain('定时计划')
     expect(settingsPage).toContain('调用与用量')
     expect(settingsPage).toContain('账号与登录设备')
@@ -86,19 +106,159 @@ describe('设置页六子视图架构、安全交互与外壳收口', () => {
     expect(issuedModal).toContain(':close="false"')
   })
 
-  it('ModelSettings 拆为嵌入、对话与定时三视图，采用 880px 纯纸面、吸底 SaveBar 与清理旧测试状态', () => {
+  it('ModelSettings 拆为模型库、功能选用与定时计划三视图，采用 880px 纸墨画布、安全确认与吸底 SaveBar', () => {
+    expect(modelSettings).toContain('ModelLibrarySettings')
+    expect(modelSettings).toContain('ModelRoutingSettings')
     expect(modelSettings).toContain('--canvas-max: 880px')
-    expect(modelSettings).toContain('嵌入与索引')
-    expect(modelSettings).toContain('对话与整理')
     expect(modelSettings).toContain('定时计划')
-    expect(modelSettings).toContain('清除密钥')
-    expect(modelSettings).toContain('summary-block')
     expect(modelSettings).toContain('<SaveBar')
     expect(modelSettings).toContain('formatHoursHuman')
     expect(modelSettings).toContain('formatNextRunHint')
     expect(modelSettings).toContain('api.runDream')
-    expect(modelSettings).toContain('delete testResults.embedding')
-    expect(modelSettings).toContain('delete testResults.chat_llm')
+    expect(modelSettings).toContain("settingsRoute('routing')")
+
+    // 模型库视图：渠道卡片、清除已存密钥、主密钥门控、EmptyState、ConsequenceModal、行级测试与吸底 SaveBar
+    expect(modelLibrarySettings).toContain('--canvas-max: 880px')
+    expect(modelLibrarySettings).toContain('模型库')
+    expect(modelLibrarySettings).toContain('<EmptyState')
+    expect(modelLibrarySettings).toContain('<ConsequenceModal')
+    expect(modelLibrarySettings).toContain('清除已存密钥')
+    expect(modelLibrarySettings).toContain(':disabled="!hasMasterKey"')
+    expect(modelLibrarySettings).toContain('providerId: provider.id')
+    expect(modelLibrarySettings).toContain('测试连接')
+    expect(modelLibrarySettings).toContain('<SaveBar')
+    expect(modelLibrarySettings).toContain('.savebar-dock.is-idle')
+
+    // 功能选用视图：三槽位配置、向量覆盖率与补齐取消、快速任务跟随/单独指定、思考等级与槽位探测
+    expect(modelRoutingSettings).toContain('--canvas-max: 880px')
+    expect(modelRoutingSettings).toContain('嵌入与向量索引')
+    expect(modelRoutingSettings).toContain('快速任务')
+    expect(modelRoutingSettings).toContain('深度整理')
+    expect(modelRoutingSettings).toContain('跟随深度整理（默认）')
+    expect(modelRoutingSettings).toContain('单独指定模型')
+    expect(modelRoutingSettings).toContain('所属渠道已停用')
+    expect(modelRoutingSettings).toContain('前往模型库添加')
+    expect(modelRoutingSettings).toContain('summary-block')
+    expect(modelRoutingSettings).toContain('取消补齐')
+    expect(modelRoutingSettings).toContain('测试当前配置')
+    expect(modelRoutingSettings).toContain('<SaveBar')
+    expect(modelRoutingSettings).toContain('.savebar-dock.is-idle')
+  })
+
+  it('模型库与功能选用纯逻辑：ID 生成、槽位占用检测、校验、变更摘要与下拉投影', () => {
+    const existing = new Set(['p_existing'])
+    const pid = generateModelSlugId('p', existing)
+    const mid = generateModelSlugId('m', new Set())
+    expect(pid).toMatch(/^p_[a-z0-9]{8}$/)
+    expect(mid).toMatch(/^m_[a-z0-9]{8}$/)
+
+    const providers: ModelProviderConfig[] = [
+      {
+        id: 'p_main',
+        name: '主力网关',
+        baseUrl: 'https://api.example.com/v1',
+        hasApiKey: true,
+        enabled: true,
+        models: [
+          { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-small' },
+          { id: 'm_pro', kind: 'chat_llm', model: 'gpt-5', label: '主力推理' },
+        ],
+      },
+      {
+        id: 'p_backup',
+        name: '备用本地',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        hasApiKey: false,
+        enabled: false,
+        models: [{ id: 'm_fast', kind: 'chat_llm', model: 'qwen3:8b' }],
+      },
+    ]
+
+    const bindings: ModelBindingsConfig = {
+      embedding: { modelRef: { providerId: 'p_main', modelId: 'm_embed' } },
+      fast: {
+        mode: 'custom',
+        modelRef: { providerId: 'p_backup', modelId: 'm_fast' },
+        reasoningEffort: 'low',
+      },
+      organize: {
+        modelRef: { providerId: 'p_main', modelId: 'm_pro' },
+        reasoningEffort: 'medium',
+      },
+    }
+
+    expect(findBoundSlotsForProvider(bindings, 'p_main')).toEqual(['embedding', 'organize'])
+    expect(findBoundSlotsForProvider(bindings, 'p_backup')).toEqual(['fast'])
+    expect(findBoundSlotsForModel(bindings, 'p_main', 'm_embed')).toEqual(['embedding'])
+    expect(findBoundSlotsForModel(bindings, 'p_main', 'm_pro')).toEqual(['organize'])
+
+    // 渠道草稿校验：已绑定为嵌入的模型改成对话应报错
+    const badDraft: ProviderDraft[] = [
+      {
+        id: 'p_main',
+        name: '主力网关',
+        baseUrl: 'https://api.example.com/v1///',
+        apiKey: '',
+        clearKey: false,
+        hasApiKey: true,
+        enabled: true,
+        models: [{ id: 'm_embed', kind: 'chat_llm', model: 'text-embedding-3-small', label: '' }],
+      },
+    ]
+    expect(validateProvidersDraft(badDraft, bindings)).toContain('嵌入与向量索引')
+
+    // 正常草稿构建提交体：保留密钥不传 apiKey、清除密钥传 null、新密钥覆盖
+    const okDraft: ProviderDraft[] = [
+      {
+        id: 'p_main',
+        name: '  主力网关  ',
+        baseUrl: 'https://api.example.com/v1///',
+        apiKey: '',
+        clearKey: true,
+        hasApiKey: true,
+        enabled: true,
+        models: [
+          { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-small', label: '' },
+          { id: 'm_pro', kind: 'chat_llm', model: 'gpt-5', label: '深度主力' },
+        ],
+      },
+    ]
+    expect(validateProvidersDraft(okDraft, bindings)).toBeNull()
+    const payload = buildProvidersPayload(okDraft)
+    expect(payload[0]?.baseUrl).toBe('https://api.example.com/v1')
+    expect(payload[0]?.apiKey).toBeNull()
+    expect(payload[0]?.models[0]?.label).toBeUndefined()
+    expect(payload[0]?.models[1]?.label).toBe('深度主力')
+
+    const libDiff = collectLibraryChanges(okDraft, providers)
+    expect(libDiff.some((c) => c.label.includes('删除渠道'))).toBe(true)
+    expect(libDiff.some((c) => c.label.includes('API Key') && c.after === '清除')).toBe(true)
+
+    // 功能选用编码、下拉列表与停用渠道标注
+    expect(encodeModelRef(null)).toBe(UNASSIGNED_MODEL_VALUE)
+    expect(decodeModelRef(UNASSIGNED_MODEL_VALUE)).toBeNull()
+    expect(decodeModelRef('p_main::m_pro')).toEqual({ providerId: 'p_main', modelId: 'm_pro' })
+
+    const chatItems = buildModelSelectItems(providers, 'chat_llm', bindings.fast.modelRef)
+    expect(chatItems.map((i) => i.label)).toEqual([
+      '不启用',
+      '主力网关 / 主力推理（gpt-5）',
+      '备用本地 / qwen3:8b（所属渠道已停用）',
+    ])
+    expect(
+      resolveModelTarget(providers, bindings.fast.modelRef, 'chat_llm')?.provider.enabled,
+    ).toBe(false)
+
+    const nextBindings: ModelBindingsConfig = {
+      ...bindings,
+      fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'off' },
+    }
+    const routingDiff = collectRoutingChanges(nextBindings, bindings, providers)
+    expect(routingDiff.map((c) => c.label)).toEqual([
+      '快速任务模型来源',
+      '快速任务模型',
+      '快速任务思考等级',
+    ])
   })
 
   it('账号与登录设备与备份与迁移拆分独立，且满足安全确认、ARIA 语义与无套娃纸墨样式', () => {

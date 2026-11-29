@@ -9,15 +9,16 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 export const SETTINGS_SECTIONS = [
   'keys',
-  'embed',
-  'chat',
+  'models',
+  'routing',
   'schedule',
   'usage',
   'account',
   'transfer',
 ] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
-export type SettingsRouteTarget = SettingsTab | SettingsSection
+export type SettingsLegacySection = 'embed' | 'chat'
+export type SettingsRouteTarget = SettingsTab | SettingsSection | SettingsLegacySection
 
 function normalizeRouteToken(raw: unknown): string | null {
   if (Array.isArray(raw)) return typeof raw[0] === 'string' ? raw[0].trim().toLowerCase() : null
@@ -27,8 +28,10 @@ function normalizeRouteToken(raw: unknown): string | null {
 function mapSettingsToken(token: string | null): SettingsSection | null {
   if (!token) return null
   if (token === 'keys') return 'keys'
-  if (token === 'embed' || token === 'embedding') return 'embed'
-  if (token === 'chat' || token === 'models') return 'chat'
+  if (token === 'models') return 'models'
+  if (token === 'routing' || token === 'embed' || token === 'embedding' || token === 'chat') {
+    return 'routing'
+  }
   if (token === 'schedule') return 'schedule'
   if (token === 'usage') return 'usage'
   if (token === 'account') return 'account'

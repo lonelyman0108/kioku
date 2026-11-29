@@ -15,6 +15,7 @@ import memoryEditor from '../components/MemoryEditor.vue?raw'
 import memoryHistoryDrawer from '../components/MemoryHistoryDrawer.vue?raw'
 import memoryIndexRail from '../components/MemoryIndexRail.vue?raw'
 import memoryList from '../components/MemoryList.vue?raw'
+import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
@@ -320,9 +321,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryList).toContain('查重与关联')
     expect(memoriesPage).toContain('onBatchOrganize')
 
-    expect(modelSettings).toContain('reasoningEffortWireValues')
-    expect(modelSettings).toContain('overrideSummaryText')
-    expect(modelSettings).not.toContain('taskOverridesOpen.value = true')
+    expect(modelRoutingSettings).toContain('reasoningEffortWireValues')
+    expect(modelRoutingSettings).toContain('FAST_MODE_ITEMS')
     expect(modelSettings).toContain('crossMemory')
     expect(modelSettings).toContain('schedule-list')
 
