@@ -331,8 +331,12 @@ function selectSection(next: SettingsSection) {
   margin-inline: auto;
 }
 @media (min-width: 1841px) {
+  .settings-page {
+    background: var(--ui-bg-muted);
+  }
   .settings-shell {
-    border-inline: 1px solid var(--ui-border-muted);
+    border-inline: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
   }
 }
 .settings-workspace {

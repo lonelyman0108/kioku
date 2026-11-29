@@ -146,6 +146,7 @@ describe('设置页六子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain("label: '手动关闭'")
     expect(modelUsageSettings).toContain('<SaveBar')
     expect(modelUsageSettings).toContain('@media (pointer: coarse)')
+    expect(modelUsageSettings).toContain('.ledger-table.is-compact.is-tight tr.detail-row > td')
 
     // ModelUsageLogDetailPanel：桌面表格 sticky 100cqi 与容器查询单列、左对齐 KV、纵向重试时间线
     expect(modelUsageLogDetailPanel).toContain('position: sticky')
@@ -159,11 +160,12 @@ describe('设置页六子视图架构、安全交互与外壳收口', () => {
     expect(segmentedChoice).toContain('max-width: 100%')
     expect(segmentedChoice).toContain('@media (pointer: coarse)')
 
-    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项与错误计数徽标
+    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标与 1841px 外翼边线
     expect(settingsPage).toContain('onMounted')
     expect(settingsPage).toContain("inline: 'center'")
     expect(settingsPage).toContain('grid-template-columns: 184px minmax(0, 1fr)')
     expect(settingsPage).toContain('mobile-nav-count')
+    expect(settingsPage).toContain('border-inline: 1px solid var(--ui-border-accented)')
 
     // AccountDataSettings / ModelSettings / KeysSettings 响应式修复
     expect(accountDataSettings).toContain('overflow-wrap: anywhere')

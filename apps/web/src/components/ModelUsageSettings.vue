@@ -3433,8 +3433,8 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-muted);
 }
 
-/* 行内手风琴展开行宿主单元格 */
-.detail-row > td {
+/* 行内手风琴展开行宿主单元格（选择器优先级须高于紧凑表格 td 内边距规则） */
+.ledger-table.is-compact.is-tight tr.detail-row > td {
   padding: 0;
   white-space: normal;
   background: var(--ui-bg-bright);
