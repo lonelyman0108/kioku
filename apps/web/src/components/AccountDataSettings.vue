@@ -28,19 +28,25 @@ const logout = useLogout()
 
 // 账号资料
 const displayName = ref('')
-watch(
-  () => me.data.value?.displayName,
-  (val) => {
-    if (val !== undefined) displayName.value = val
-  },
-  { immediate: true },
-)
+const syncedDisplayName = ref<string | null>(null)
 const profileBusy = ref(false)
 const profileDirty = computed(
   () =>
+    syncedDisplayName.value !== null &&
     me.data.value !== undefined &&
     me.data.value !== null &&
-    displayName.value.trim() !== me.data.value.displayName,
+    displayName.value.trim() !== syncedDisplayName.value,
+)
+watch(
+  () => me.data.value?.displayName,
+  (val) => {
+    if (val === undefined) return
+    if (syncedDisplayName.value === null || !profileDirty.value) {
+      displayName.value = val
+      syncedDisplayName.value = val
+    }
+  },
+  { immediate: true },
 )
 const profileValid = computed(() => DisplayName.safeParse(displayName.value).success)
 
@@ -49,6 +55,8 @@ async function saveProfile() {
   profileBusy.value = true
   try {
     const updated = await api.updateProfile({ displayName: displayName.value.trim() })
+    displayName.value = updated.displayName
+    syncedDisplayName.value = updated.displayName
     queryClient.setQueryData(ME_KEY, updated)
     toast.add({ title: '显示名已更新', color: 'success' })
   } catch (err) {
@@ -64,8 +72,21 @@ const passwordForm = reactive({
   newPassword: '',
   confirmPassword: '',
 })
+const showCurrentPassword = ref(false)
+const showNewPassword = ref(false)
+const showConfirmPassword = ref(false)
 const passwordBusy = ref(false)
 const passwordError = ref<string | null>(null)
+
+function resetPasswordForm() {
+  passwordForm.currentPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.confirmPassword = ''
+  passwordError.value = null
+  showCurrentPassword.value = false
+  showNewPassword.value = false
+  showConfirmPassword.value = false
+}
 
 const passwordMismatch = computed(
   () =>
@@ -109,9 +130,7 @@ async function changePassword() {
   passwordError.value = null
   try {
     await api.changePassword(parsed.data)
-    passwordForm.currentPassword = ''
-    passwordForm.newPassword = ''
-    passwordForm.confirmPassword = ''
+    resetPasswordForm()
     toast.add({ title: '密码已更新，其余登录设备已自动下线', color: 'success' })
     void queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
   } catch (err) {
@@ -279,39 +298,81 @@ async function confirmKickOthers() {
           <form class="space-y-4" @submit.prevent="changePassword">
             <div class="grid gap-4 sm:grid-cols-2">
               <UFormField label="当前密码">
-                <UInput
-                  v-model="passwordForm.currentPassword"
-                  type="password"
-                  placeholder="输入当前密码"
-                  autocomplete="current-password"
-                  class="w-full"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="passwordForm.currentPassword"
+                    :type="showCurrentPassword ? 'text' : 'password'"
+                    placeholder="输入当前密码"
+                    autocomplete="current-password"
+                    class="min-w-0 flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showCurrentPassword ? icons.hide : icons.reveal"
+                    :aria-pressed="showCurrentPassword"
+                    :aria-label="showCurrentPassword ? '隐藏当前密码' : '显示当前密码'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showCurrentPassword = !showCurrentPassword"
+                  >
+                    {{ showCurrentPassword ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
               <div class="hidden sm:block" aria-hidden="true" />
               <UFormField label="新密码" help="至少 10 位">
-                <UInput
-                  v-model="passwordForm.newPassword"
-                  type="password"
-                  placeholder="输入新密码"
-                  autocomplete="new-password"
-                  class="w-full"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="passwordForm.newPassword"
+                    :type="showNewPassword ? 'text' : 'password'"
+                    placeholder="输入新密码"
+                    autocomplete="new-password"
+                    class="min-w-0 flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showNewPassword ? icons.hide : icons.reveal"
+                    :aria-pressed="showNewPassword"
+                    :aria-label="showNewPassword ? '隐藏新密码' : '显示新密码'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showNewPassword = !showNewPassword"
+                  >
+                    {{ showNewPassword ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
               <UFormField
                 label="确认新密码"
                 :error="passwordMismatch ? '两次输入的新密码不一致' : undefined"
               >
-                <UInput
-                  v-model="passwordForm.confirmPassword"
-                  type="password"
-                  placeholder="再次输入新密码"
-                  autocomplete="new-password"
-                  class="w-full"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="passwordForm.confirmPassword"
+                    :type="showConfirmPassword ? 'text' : 'password'"
+                    placeholder="再次输入新密码"
+                    autocomplete="new-password"
+                    class="min-w-0 flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showConfirmPassword ? icons.hide : icons.reveal"
+                    :aria-pressed="showConfirmPassword"
+                    :aria-label="showConfirmPassword ? '隐藏确认新密码' : '显示确认新密码'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showConfirmPassword = !showConfirmPassword"
+                  >
+                    {{ showConfirmPassword ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
             </div>
             <p v-if="passwordError" class="text-sm text-error" role="alert">{{ passwordError }}</p>
-            <div>
+            <div class="flex flex-wrap items-center gap-2">
               <UButton
                 type="submit"
                 size="sm"
@@ -320,6 +381,18 @@ async function confirmKickOthers() {
                 :disabled="!passwordReady"
               >
                 更新密码
+              </UButton>
+              <UButton
+                v-if="passwordDirty"
+                type="button"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.restore"
+                :disabled="passwordBusy"
+                @click="resetPasswordForm"
+              >
+                重置
               </UButton>
             </div>
           </form>
@@ -563,6 +636,11 @@ async function confirmKickOthers() {
   align-items: center;
   gap: 8px;
   max-width: 24rem;
+}
+.secret-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .device-list {
   display: flex;

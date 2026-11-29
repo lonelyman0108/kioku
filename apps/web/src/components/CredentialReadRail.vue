@@ -523,4 +523,23 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   padding-top: 6px;
   border-top: 1px solid var(--ui-border);
 }
+@media (pointer: coarse) {
+  .rail-disclosure-head {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+  .rail-disclosure-toggle {
+    min-height: 36px;
+  }
+  .ref-btn {
+    min-height: 44px;
+    padding: 8px 2px;
+  }
+  .rail-more-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-inline: 4px;
+  }
+}
 </style>

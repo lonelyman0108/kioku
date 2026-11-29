@@ -27,6 +27,7 @@ import {
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
 import { icons } from '../icons'
+import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { credentialKindIcons, credentialKindLabels } from '../labels'
 
 const route = useRoute()
@@ -153,16 +154,20 @@ const selectedCred = computed<CredentialMeta | null>(() => {
   return items.value.find((item) => item.slug === routeSlug.value) ?? null
 })
 
-// URL ?new=1 触发新建态（受 hasMasterKey 守卫）并立即清理查询参数，防止刷新重复触发
+// URL ?new=1 触发新建态（受 hasMasterKey 守卫）并立即清理查询参数，防止刷新重复触发或误清当前脏态
 watch(
   [() => route.query.new, () => me.data.value],
   ([rawNew, meData]) => {
     const newFlag = typeof rawNew === 'string' ? rawNew.trim() : ''
     if ((newFlag !== '1' && newFlag !== 'true') || !meData) return
     if (meData.hasMasterKey) {
-      formDirty.value = false
-      newFormInitialKind.value = routeNewKind.value
-      mode.value = 'new'
+      const nextKind = routeNewKind.value
+      const alreadySameNew = mode.value === 'new' && newFormInitialKind.value === nextKind
+      if (!alreadySameNew && (!formDirty.value || confirmDiscard())) {
+        formDirty.value = false
+        newFormInitialKind.value = nextKind
+        mode.value = 'new'
+      }
     }
     void router.replace(withQuery({ new: null, kind: null }))
   },
@@ -215,6 +220,7 @@ function selectCredential(slug: string | null) {
 
 function openCreate() {
   if (!hasMasterKey.value) return
+  if (mode.value === 'new' && newFormInitialKind.value === 'secret') return
   if (formDirty.value && !confirmDiscard()) return
   formDirty.value = false
   newFormInitialKind.value = 'secret'
@@ -435,23 +441,24 @@ watch(compactRail, (compact) => {
   if (!compact) railOpen.value = false
 })
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
-}
-
 function onKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || railOpen.value || deleting.value !== null) return
+  if (
+    event.defaultPrevented ||
+    isImeComposing(event) ||
+    railOpen.value ||
+    deleting.value !== null
+  ) {
+    return
+  }
   if (document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]')) return
 
   if (event.key === 'Escape') {
+    if (isTextInputTarget(event.target)) return
     if (mode.value !== 'read') {
       event.preventDefault()
       workbenchRef.value?.requestCancelForm()
       return
     }
-    if (isEditableElement(event.target)) return
     if (isPhone.value && selectedCred.value) {
       event.preventDefault()
       selectCredential(null)
@@ -459,7 +466,8 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (mode.value !== 'read' || isEditableElement(event.target)) return
+  if (mode.value !== 'read' || isTextInputTarget(event.target)) return
+  if (isPhone.value && hasSelection.value) return
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (
     event.key === 'ArrowDown' ||
@@ -528,7 +536,7 @@ onBeforeUnmount(() => {
 
     <!-- 中间清单 -->
     <section class="list-col" aria-label="凭据清单">
-      <header class="list-head">
+      <header class="list-head" :class="{ 'has-rail-toggle': compactRail }">
         <UButton
           v-if="compactRail"
           size="sm"
@@ -794,6 +802,7 @@ onBeforeUnmount(() => {
   border-right: 1px solid var(--ui-border-accented);
 }
 .list-col {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -814,6 +823,16 @@ onBeforeUnmount(() => {
 .search-wrap {
   flex: 1 1 0%;
   min-width: 0;
+}
+@container (max-width: 320px) {
+  .list-head.has-rail-toggle {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .list-head.has-rail-toggle .search-wrap {
+    order: 2;
+    flex: 1 0 100%;
+  }
 }
 .list-subbar {
   flex: none;

@@ -1,10 +1,55 @@
+<script lang="ts">
+import type { ImportConflictStrategy, ImportPreviewResponse } from '@kioku/contracts'
+
+export type TransferPreviewItem = ImportPreviewResponse['items'][number]
+export type TransferPreviewFilter = 'all' | 'importable' | 'issues'
+
+export function isSafeBulkImportable(
+  item: Pick<TransferPreviewItem, 'skippedReason' | 'conflict'>,
+): boolean {
+  return item.skippedReason === null && item.conflict !== 'same_title_exists'
+}
+
+export function filterTransferPreviewItems(
+  items: readonly TransferPreviewItem[],
+  filter: TransferPreviewFilter,
+  conflictStrategy: ImportConflictStrategy,
+  excludedKeys: ReadonlySet<string>,
+): TransferPreviewItem[] {
+  if (filter === 'all') return [...items]
+  if (filter === 'issues') {
+    return items.filter((i) => i.skippedReason !== null || i.conflict !== 'none')
+  }
+  return items.filter((i) => {
+    if (i.skippedReason !== null) return false
+    if (i.conflict === 'short_id_exists' && conflictStrategy === 'skip') return false
+    if (i.conflict === 'same_title_exists' && excludedKeys.has(i.key)) return false
+    return true
+  })
+}
+
+export function applyBulkTransferSelection(
+  visibleItems: readonly Pick<TransferPreviewItem, 'key' | 'skippedReason' | 'conflict'>[],
+  excludedKeys: ReadonlySet<string>,
+  select: boolean,
+): Set<string> {
+  const next = new Set(excludedKeys)
+  for (const item of visibleItems) {
+    if (!select) {
+      next.add(item.key)
+    } else if (isSafeBulkImportable(item)) {
+      next.delete(item.key)
+    }
+  }
+  return next
+}
+</script>
+
 <script setup lang="ts">
 import {
   effectiveBootMode,
   TRANSFER_PASSPHRASE_MIN,
   type ExportFormat,
-  type ImportConflictStrategy,
-  type ImportPreviewResponse,
   type ImportSource,
   type KiokuExportBundle,
   type LoreBackupUpload,
@@ -31,6 +76,7 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
+const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
@@ -44,6 +90,8 @@ type ExportMode = 'json' | 'encrypted' | 'markdown'
 const exportMode = ref<ExportMode>('json')
 const exportPassphrase = ref('')
 const exportPassphraseConfirm = ref('')
+const showExportPassphrase = ref(false)
+const showExportPassphraseConfirm = ref(false)
 const exporting = ref<ExportMode | null>(null)
 const exportError = ref<string | null>(null)
 
@@ -53,6 +101,8 @@ watch(hasMasterKey, (ok) => {
 
 watch(exportMode, () => {
   exportError.value = null
+  showExportPassphrase.value = false
+  showExportPassphraseConfirm.value = false
 })
 
 const includeExportCreds = computed(() => exportMode.value === 'encrypted')
@@ -132,6 +182,8 @@ async function runExport() {
     if (withCreds) {
       exportPassphrase.value = ''
       exportPassphraseConfirm.value = ''
+      showExportPassphrase.value = false
+      showExportPassphraseConfirm.value = false
     }
     toast.add({ title: withCreds ? '加密备份已导出' : '导出完成', color: 'success' })
   } catch (err) {
@@ -155,12 +207,17 @@ const kiokuBundle = ref<KiokuExportBundle | null>(null)
 const kiokuHasEncryptedCreds = ref(false)
 const importIncludeCreds = ref(true)
 const importPassphrase = ref('')
+const showImportPassphrase = ref(false)
+const kiokuDragOver = ref(false)
 
 const loreFileInput = ref<HTMLInputElement | null>(null)
 const loreFileName = ref<string | null>(null)
 const loreBackup = ref<LoreBackupUpload | null>(null)
+const LORE_URL_EXAMPLE = 'http://127.0.0.1:18901'
 const loreUrl = ref('')
 const loreToken = ref('')
+const showLoreToken = ref(false)
+const loreDragOver = ref(false)
 
 const fileError = ref<string | null>(null)
 const previewBusy = ref(false)
@@ -169,11 +226,19 @@ const preview = ref<ImportPreviewResponse | null>(null)
 const activeSource = ref<ImportSource | null>(null)
 
 const conflictStrategy = ref<ImportConflictStrategy>('skip')
-const previewFilter = ref<'all' | 'importable' | 'issues'>('all')
+const previewFilter = ref<TransferPreviewFilter>('all')
 const excludedKeys = ref<Set<string>>(new Set())
 const excludedCreds = ref<Set<string>>(new Set())
 const applyBusy = ref(false)
 const applyError = ref<string | null>(null)
+
+watch(
+  () => preview.value !== null,
+  (hasPreview) => {
+    dirtyModel.value = hasPreview
+  },
+  { immediate: true },
+)
 
 const clearTextTokenWarning = computed(
   () => importTab.value === 'lore' && loreMode.value === 'url' && tokenInClear(loreUrl.value),
@@ -192,15 +257,16 @@ function clearPreview() {
 
 watch([importTab, loreMode], () => {
   fileError.value = null
+  kiokuDragOver.value = false
+  loreDragOver.value = false
+  showImportPassphrase.value = false
+  showLoreToken.value = false
   clearPreview()
 })
 
-async function onKiokuFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
+async function loadKiokuFile(file: File) {
   fileError.value = null
   clearPreview()
-  if (!file) return
   try {
     const parsed = await readKiokuBackupFile(file)
     kiokuBundle.value = parsed.bundle
@@ -208,22 +274,32 @@ async function onKiokuFileChange(event: Event) {
     kiokuHasEncryptedCreds.value = parsed.hasEncryptedCredentials
     importIncludeCreds.value = parsed.hasEncryptedCredentials && hasMasterKey.value
     importPassphrase.value = ''
+    showImportPassphrase.value = false
   } catch (err) {
     kiokuBundle.value = null
     kiokuFileName.value = null
     kiokuHasEncryptedCreds.value = false
     fileError.value = err instanceof TransferFileError ? err.message : '无法读取文件'
+  }
+}
+
+async function onKiokuFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  try {
+    if (file) await loadKiokuFile(file)
+    else {
+      fileError.value = null
+      clearPreview()
+    }
   } finally {
     input.value = ''
   }
 }
 
-async function onLoreFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
+async function loadLoreFile(file: File) {
   fileError.value = null
   clearPreview()
-  if (!file) return
   try {
     const trimmed = await readLoreBackupFile(file)
     loreBackup.value = trimmed
@@ -232,9 +308,52 @@ async function onLoreFileChange(event: Event) {
     loreBackup.value = null
     loreFileName.value = null
     fileError.value = err instanceof TransferFileError ? err.message : '无法读取文件'
+  }
+}
+
+async function onLoreFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  try {
+    if (file) await loadLoreFile(file)
+    else {
+      fileError.value = null
+      clearPreview()
+    }
   } finally {
     input.value = ''
   }
+}
+
+function onFileDragEnter(target: 'kioku' | 'lore') {
+  if (previewBusy.value) return
+  if (target === 'kioku') kiokuDragOver.value = true
+  else loreDragOver.value = true
+}
+
+function onFileDragOver(target: 'kioku' | 'lore', event: DragEvent) {
+  if (previewBusy.value) return
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  if (target === 'kioku') kiokuDragOver.value = true
+  else loreDragOver.value = true
+}
+
+function onFileDragLeave(target: 'kioku' | 'lore', event: DragEvent) {
+  const current = event.currentTarget as HTMLElement | null
+  const next = event.relatedTarget as Node | null
+  if (current && next && current.contains(next)) return
+  if (target === 'kioku') kiokuDragOver.value = false
+  else loreDragOver.value = false
+}
+
+async function onFileDrop(target: 'kioku' | 'lore', event: DragEvent) {
+  if (target === 'kioku') kiokuDragOver.value = false
+  else loreDragOver.value = false
+  if (previewBusy.value) return
+  const file = event.dataTransfer?.files?.[0]
+  if (!file) return
+  if (target === 'kioku') await loadKiokuFile(file)
+  else await loadLoreFile(file)
 }
 
 const canPreview = computed(() => {
@@ -314,18 +433,33 @@ function toggleItem(key: string) {
   excludedKeys.value = next
 }
 
-const selectablePreviewItems = computed(() =>
-  (preview.value?.items ?? []).filter((i) => i.skippedReason === null),
+const filteredPreviewItems = computed(() =>
+  filterTransferPreviewItems(
+    preview.value?.items ?? [],
+    previewFilter.value,
+    conflictStrategy.value,
+    excludedKeys.value,
+  ),
 )
 
-const selectedSelectableCount = computed(
-  () => selectablePreviewItems.value.filter((i) => !excludedKeys.value.has(i.key)).length,
+const visibleSelectableItems = computed(() =>
+  filteredPreviewItems.value.filter(isSafeBulkImportable),
+)
+
+const selectedVisibleCount = computed(
+  () => visibleSelectableItems.value.filter((i) => !excludedKeys.value.has(i.key)).length,
+)
+
+const hasCheckedVisibleItem = computed(() =>
+  filteredPreviewItems.value.some(
+    (i) => i.skippedReason === null && !excludedKeys.value.has(i.key),
+  ),
 )
 
 const itemsHeaderCheckState = computed<boolean | 'indeterminate'>(() => {
-  const total = selectablePreviewItems.value.length
-  if (total === 0 || selectedSelectableCount.value === 0) return false
-  if (selectedSelectableCount.value === total) return true
+  const total = visibleSelectableItems.value.length
+  if (total === 0 || selectedVisibleCount.value === 0) return false
+  if (selectedVisibleCount.value === total) return true
   return 'indeterminate'
 })
 
@@ -335,15 +469,11 @@ function onHeaderSelectAllChange(val: boolean | 'indeterminate') {
 
 function toggleAllItems(select: boolean) {
   if (!preview.value) return
-  if (!select) {
-    excludedKeys.value = new Set(preview.value.items.map((i) => i.key))
-    return
-  }
-  const next = new Set<string>()
-  for (const item of preview.value.items) {
-    if (item.skippedReason !== null) next.add(item.key)
-  }
-  excludedKeys.value = next
+  excludedKeys.value = applyBulkTransferSelection(
+    filteredPreviewItems.value,
+    excludedKeys.value,
+    select,
+  )
 }
 
 function credChecked(slug: string): boolean {
@@ -405,7 +535,9 @@ async function runApply() {
     ])
     // 清理口令、令牌与已上传文件缓冲
     importPassphrase.value = ''
+    showImportPassphrase.value = false
     loreToken.value = ''
+    showLoreToken.value = false
     kiokuBundle.value = null
     kiokuFileName.value = null
     kiokuHasEncryptedCreds.value = false
@@ -450,7 +582,18 @@ const conflictOptions = computed(() => {
 
 const previewIssueCount = computed(
   () =>
-    preview.value?.items.filter((i) => i.skippedReason !== null || i.conflict !== null).length ?? 0,
+    preview.value?.items.filter((i) => i.skippedReason !== null || i.conflict !== 'none').length ??
+    0,
+)
+
+const importableFilterCount = computed(
+  () =>
+    filterTransferPreviewItems(
+      preview.value?.items ?? [],
+      'importable',
+      conflictStrategy.value,
+      excludedKeys.value,
+    ).length,
 )
 
 const previewFilterOptions = computed(() => [
@@ -461,7 +604,7 @@ const previewFilterOptions = computed(() => [
   },
   {
     value: 'importable' as const,
-    label: `可导入（${willImportEntriesCount.value}）`,
+    label: `可导入（${importableFilterCount.value}）`,
     icon: icons.check,
   },
   {
@@ -470,19 +613,6 @@ const previewFilterOptions = computed(() => [
     icon: icons.warning,
   },
 ])
-
-const filteredPreviewItems = computed(() => {
-  const list = preview.value?.items ?? []
-  if (previewFilter.value === 'all') return list
-  if (previewFilter.value === 'issues') {
-    return list.filter((i) => i.skippedReason !== null || i.conflict !== null)
-  }
-  return list.filter((i) => {
-    if (i.skippedReason !== null || excludedKeys.value.has(i.key)) return false
-    if (i.conflict === 'short_id_exists' && conflictStrategy.value === 'skip') return false
-    return true
-  })
-})
 </script>
 
 <template>
@@ -550,25 +680,53 @@ const filteredPreviewItems = computed(() => {
                 label="加密口令"
                 :help="`至少 ${TRANSFER_PASSPHRASE_MIN} 位，导入凭据时需提供`"
               >
-                <UInput
-                  v-model="exportPassphrase"
-                  type="password"
-                  placeholder="设置加密口令"
-                  autocomplete="new-password"
-                  class="w-full"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="exportPassphrase"
+                    :type="showExportPassphrase ? 'text' : 'password'"
+                    placeholder="设置加密口令"
+                    autocomplete="new-password"
+                    class="min-w-0 flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showExportPassphrase ? icons.hide : icons.reveal"
+                    :aria-pressed="showExportPassphrase"
+                    :aria-label="showExportPassphrase ? '隐藏加密口令' : '显示加密口令'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showExportPassphrase = !showExportPassphrase"
+                  >
+                    {{ showExportPassphrase ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
               <UFormField
                 label="确认口令"
                 :error="exportPassphraseMismatch ? '两次输入的加密口令不一致' : undefined"
               >
-                <UInput
-                  v-model="exportPassphraseConfirm"
-                  type="password"
-                  placeholder="再次输入加密口令"
-                  autocomplete="new-password"
-                  class="w-full"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="exportPassphraseConfirm"
+                    :type="showExportPassphraseConfirm ? 'text' : 'password'"
+                    placeholder="再次输入加密口令"
+                    autocomplete="new-password"
+                    class="min-w-0 flex-1"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showExportPassphraseConfirm ? icons.hide : icons.reveal"
+                    :aria-pressed="showExportPassphraseConfirm"
+                    :aria-label="showExportPassphraseConfirm ? '隐藏确认口令' : '显示确认口令'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showExportPassphraseConfirm = !showExportPassphraseConfirm"
+                  >
+                    {{ showExportPassphraseConfirm ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
             </div>
             <NoteLine tone="warning" flush>
@@ -620,15 +778,20 @@ const filteredPreviewItems = computed(() => {
               <button
                 type="button"
                 class="file-drop-btn"
+                :class="{ 'is-dragging': kiokuDragOver }"
                 :disabled="previewBusy"
                 @click="kiokuFileInput?.click()"
+                @dragenter.prevent="onFileDragEnter('kioku')"
+                @dragover.prevent="onFileDragOver('kioku', $event)"
+                @dragleave="onFileDragLeave('kioku', $event)"
+                @drop.prevent="onFileDrop('kioku', $event)"
               >
                 <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
                 <span class="file-drop-title">
                   {{
                     kiokuFileName
                       ? `已选文件：${kiokuFileName}`
-                      : '点击选择 Kioku 备份文件（.json）'
+                      : '点击或拖入 Kioku 备份文件（.json）'
                   }}
                 </span>
                 <span class="file-drop-sub">
@@ -637,7 +800,7 @@ const filteredPreviewItems = computed(() => {
                       v-if="kiokuHasEncryptedCreds"
                     >
                       · 含加密凭据</template
-                    >（点击可重新选择）
+                    >（点击或拖入新文件可重新选择）
                   </template>
                   <template v-else>导入前将生成变更预览清单，可逐项勾选并设置冲突策略</template>
                 </span>
@@ -655,15 +818,29 @@ const filteredPreviewItems = computed(() => {
                 <UFormField
                   v-if="importIncludeCreds && hasMasterKey"
                   label="备份加密口令"
-                  class="max-w-sm"
+                  class="max-w-md"
                 >
-                  <UInput
-                    v-model="importPassphrase"
-                    type="password"
-                    autocomplete="off"
-                    placeholder="输入导出时设置的加密口令"
-                    class="w-full"
-                  />
+                  <div class="secret-input-row">
+                    <UInput
+                      v-model="importPassphrase"
+                      :type="showImportPassphrase ? 'text' : 'password'"
+                      autocomplete="off"
+                      placeholder="输入导出时设置的加密口令"
+                      class="min-w-0 flex-1"
+                    />
+                    <UButton
+                      type="button"
+                      color="neutral"
+                      variant="outline"
+                      :icon="showImportPassphrase ? icons.hide : icons.reveal"
+                      :aria-pressed="showImportPassphrase"
+                      :aria-label="showImportPassphrase ? '隐藏备份加密口令' : '显示备份加密口令'"
+                      class="shrink-0 whitespace-nowrap"
+                      @click="showImportPassphrase = !showImportPassphrase"
+                    >
+                      {{ showImportPassphrase ? '隐藏' : '显示' }}
+                    </UButton>
+                  </div>
                 </UFormField>
               </div>
             </div>
@@ -690,13 +867,20 @@ const filteredPreviewItems = computed(() => {
                 <button
                   type="button"
                   class="file-drop-btn"
+                  :class="{ 'is-dragging': loreDragOver }"
                   :disabled="previewBusy"
                   @click="loreFileInput?.click()"
+                  @dragenter.prevent="onFileDragEnter('lore')"
+                  @dragover.prevent="onFileDragOver('lore', $event)"
+                  @dragleave="onFileDragLeave('lore', $event)"
+                  @drop.prevent="onFileDrop('lore', $event)"
                 >
                   <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
                   <span class="file-drop-title">
                     {{
-                      loreFileName ? `已选文件：${loreFileName}` : '点击选择 Lore 导出文件（.json）'
+                      loreFileName
+                        ? `已选文件：${loreFileName}`
+                        : '点击或拖入 Lore 导出文件（.json）'
                     }}
                   </span>
                   <span class="file-drop-sub">支持 Lore JSON 导出，仅读取记忆内容</span>
@@ -705,22 +889,36 @@ const filteredPreviewItems = computed(() => {
 
               <div v-else class="space-y-3">
                 <div class="grid gap-4 sm:grid-cols-2">
-                  <UFormField label="Lore 服务地址" help="填写根路径，例如 http://127.0.0.1:18901">
+                  <UFormField label="Lore 服务地址" :help="`填写根路径，例如 ${LORE_URL_EXAMPLE}`">
                     <UInput
                       v-model="loreUrl"
-                      placeholder="http://127.0.0.1:18901"
+                      :placeholder="LORE_URL_EXAMPLE"
                       autocomplete="off"
                       class="w-full font-mono"
                     />
                   </UFormField>
                   <UFormField label="API Token" help="仅本次拉取使用，不保存、不记日志">
-                    <UInput
-                      v-model="loreToken"
-                      type="password"
-                      placeholder="选填（未开启鉴权可留空）"
-                      autocomplete="off"
-                      class="w-full font-mono"
-                    />
+                    <div class="secret-input-row">
+                      <UInput
+                        v-model="loreToken"
+                        :type="showLoreToken ? 'text' : 'password'"
+                        placeholder="选填（未开启鉴权可留空）"
+                        autocomplete="off"
+                        class="min-w-0 flex-1 font-mono"
+                      />
+                      <UButton
+                        type="button"
+                        color="neutral"
+                        variant="outline"
+                        :icon="showLoreToken ? icons.hide : icons.reveal"
+                        :aria-pressed="showLoreToken"
+                        :aria-label="showLoreToken ? '隐藏令牌' : '显示令牌'"
+                        class="shrink-0 whitespace-nowrap"
+                        @click="showLoreToken = !showLoreToken"
+                      >
+                        {{ showLoreToken ? '隐藏' : '显示' }}
+                      </UButton>
+                    </div>
                   </UFormField>
                 </div>
                 <NoteLine v-if="clearTextTokenWarning" tone="warning" flush>
@@ -784,7 +982,7 @@ const filteredPreviewItems = computed(() => {
                 <div class="flex flex-wrap items-center gap-2">
                   <UCheckbox
                     :model-value="itemsHeaderCheckState"
-                    :disabled="applyBusy || selectablePreviewItems.length === 0"
+                    :disabled="applyBusy || visibleSelectableItems.length === 0"
                     size="sm"
                     :label="`勾选要导入的记忆（已选 ${willImportEntriesCount} 条）`"
                     class="preview-select-all tabular-nums"
@@ -809,20 +1007,21 @@ const filteredPreviewItems = computed(() => {
                     color="neutral"
                     variant="ghost"
                     :icon="icons.listChecks"
-                    :disabled="applyBusy"
+                    :disabled="applyBusy || visibleSelectableItems.length === 0"
+                    title="仅勾选当前筛选内可安全导入项，不含同名重复项"
                     @click="toggleAllItems(true)"
                   >
-                    全选可导入
+                    {{ previewFilter === 'all' ? '全选可导入' : '全选当前可导入' }}
                   </UButton>
                   <UButton
                     size="xs"
                     color="neutral"
                     variant="ghost"
                     :icon="icons.cancel"
-                    :disabled="applyBusy"
+                    :disabled="applyBusy || !hasCheckedVisibleItem"
                     @click="toggleAllItems(false)"
                   >
-                    全部取消
+                    {{ previewFilter === 'all' ? '全部取消' : '取消当前筛选' }}
                   </UButton>
                 </div>
               </div>
@@ -881,7 +1080,7 @@ const filteredPreviewItems = computed(() => {
                           class="meta-pill warn"
                         >
                           <UIcon :name="icons.warning" class="pill-icon" aria-hidden="true" />
-                          <span>已有同名记忆</span>
+                          <span>已有同名记忆（默认跳过）</span>
                         </span>
                         <span v-if="item.secretHintLabels.length" class="meta-pill warn">
                           <UIcon :name="icons.shieldAlert" class="pill-icon" aria-hidden="true" />
@@ -1140,6 +1339,11 @@ const filteredPreviewItems = computed(() => {
 .mode-option.is-active .mode-option-desc {
   color: var(--ui-on-selected-muted);
 }
+.secret-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .file-drop-btn {
   display: flex;
   flex-direction: column;
@@ -1152,7 +1356,15 @@ const filteredPreviewItems = computed(() => {
   text-align: center;
   cursor: pointer;
 }
+.file-drop-btn > * {
+  pointer-events: none;
+}
 .file-drop-btn:hover:not(:disabled) {
+  border-color: var(--ui-rule);
+  background: var(--ui-bg-elevated);
+}
+.file-drop-btn.is-dragging {
+  border-style: solid;
   border-color: var(--ui-rule);
   background: var(--ui-bg-elevated);
 }

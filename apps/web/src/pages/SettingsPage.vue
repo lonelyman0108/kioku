@@ -185,7 +185,10 @@ const versionText = computed(() =>
 const modelsDirty = ref(false)
 const usageDirty = ref(false)
 const accountDirty = ref(false)
-const hasDirtyForm = computed(() => modelsDirty.value || usageDirty.value || accountDirty.value)
+const transferDirty = ref(false)
+const hasDirtyForm = computed(
+  () => modelsDirty.value || usageDirty.value || accountDirty.value || transferDirty.value,
+)
 
 useUnsavedChangesGuard(hasDirtyForm, {
   leavesOn: (to, from) =>
@@ -221,6 +224,7 @@ watch(section, () => {
   modelsDirty.value = false
   usageDirty.value = false
   accountDirty.value = false
+  transferDirty.value = false
   scrollActiveMobileNav()
 })
 
@@ -339,7 +343,7 @@ function selectSection(next: SettingsSection) {
           />
           <ModelUsageSettings v-else-if="section === 'usage'" v-model:dirty="usageDirty" />
           <AccountDataSettings v-else-if="section === 'account'" v-model:dirty="accountDirty" />
-          <DataTransferPanel v-else />
+          <DataTransferPanel v-else v-model:dirty="transferDirty" />
         </div>
       </div>
     </div>

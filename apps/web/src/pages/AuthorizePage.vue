@@ -10,7 +10,7 @@ import {
   type DeviceGrantLookupResponse,
   type RuntimeFamily,
 } from '@kioku/contracts'
-import { useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -18,6 +18,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import Hint from '../components/Hint.vue'
 import RuntimeLabel from '../components/RuntimeLabel.vue'
+import SegmentedChoice from '../components/SegmentedChoice.vue'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import PropertyList, { type Property } from '../components/ui/PropertyList.vue'
@@ -25,9 +26,11 @@ import SectionHeading from '../components/ui/SectionHeading.vue'
 import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
+import { countMatchingCredentials } from '../keyFilters'
 import { envDisplayName } from '../labels'
-import { runtimeName } from '../runtimes'
 import { settingsRoute } from '../routes'
+import { runtimeName } from '../runtimes'
 import { formatTime } from '../time'
 
 // 浏览器授权确认页：确认码只由用户输入，不进地址与缓存；批准操作不放进 <form> 避免误回车签发
@@ -44,7 +47,14 @@ watch(
 )
 
 type Step = 'code' | 'review' | 'approved' | 'denied'
+type RealmMode = 'all' | 'scoped' | 'generic'
 const step = ref<Step>('code')
+
+const realmModeOptions = [
+  { value: 'all' as const, label: '不限场域' },
+  { value: 'scoped' as const, label: '限定场域' },
+  { value: 'generic' as const, label: '仅通用' },
+]
 
 const codeInput = ref('')
 const codeError = ref<string | null>(null)
@@ -61,17 +71,81 @@ interface PlatformRow {
 const rows = ref<PlatformRow[]>([])
 const envs = ref<string[]>([])
 const customEnv = ref('')
-const restrictRealms = ref(false)
+const customEnvError = ref<string | null>(null)
+const realmMode = ref<RealmMode>('all')
 const allowedRealms = ref<string[]>([])
 const customRealm = ref('')
+const customRealmError = ref<string | null>(null)
 const focusRealms = ref<string[]>([])
 const customFocusRealm = ref('')
+const customFocusRealmError = ref<string | null>(null)
 const canWrite = ref(true)
 const canResolveCredentials = ref(false)
 
 const submitting = ref<'approve' | 'deny' | null>(null)
 const error = ref<string | null>(null)
 const approved = ref<DeviceGrantApproveResponse | null>(null)
+
+// 审批阶段复用已有密钥与凭据元数据缓存，提供已有场域候选与匹配凭据统计（不含凭据明文）
+const keysQuery = useQuery({
+  queryKey: ['api-keys'] as const,
+  queryFn: () => api.keys(),
+  enabled: computed(() => step.value === 'review'),
+  staleTime: 30_000,
+})
+const credentialsQuery = useQuery({
+  queryKey: ['credentials'] as const,
+  queryFn: () => api.credentials(),
+  enabled: computed(() => step.value === 'review'),
+  staleTime: 60_000,
+})
+
+const knownRealms = computed(() => {
+  const realms: string[] = []
+  for (const item of keysQuery.data.value?.items ?? []) {
+    if (item.revokedAt) continue
+    if (item.allowedRealms) realms.push(...item.allowedRealms)
+    if (item.focusRealms) realms.push(...item.focusRealms)
+  }
+  for (const cred of credentialsQuery.data.value?.items ?? []) {
+    if (cred.allowedRealms) realms.push(...cred.allowedRealms)
+  }
+  return normalizeSlugList(realms)
+})
+
+function effectiveAllowedRealms(): string[] | null {
+  if (realmMode.value === 'all') return null
+  if (realmMode.value === 'generic') return []
+  return normalizeSlugList(allowedRealms.value)
+}
+
+const matchingCredentialCount = computed(() => {
+  const items = credentialsQuery.data.value?.items
+  if (!items) return null
+  return countMatchingCredentials(
+    {
+      canResolveCredentials: canResolveCredentials.value,
+      allowedRealms: effectiveAllowedRealms(),
+    },
+    items,
+  )
+})
+
+watch(customEnv, () => {
+  customEnvError.value = null
+})
+
+watch(customRealm, () => {
+  customRealmError.value = null
+})
+
+watch(customFocusRealm, () => {
+  customFocusRealmError.value = null
+})
+
+watch(realmMode, (mode) => {
+  if (mode !== 'scoped') customRealmError.value = null
+})
 
 const now = useNow(
   10_000,
@@ -106,10 +180,15 @@ async function lookup() {
       keyName: defaultKeyName(p.runtimeFamily, p.clientName ?? res.clientName),
     }))
     envs.value = []
-    restrictRealms.value = false
+    customEnv.value = ''
+    customEnvError.value = null
+    realmMode.value = 'all'
     allowedRealms.value = []
+    customRealm.value = ''
+    customRealmError.value = null
     focusRealms.value = []
     customFocusRealm.value = ''
+    customFocusRealmError.value = null
     canWrite.value = true
     canResolveCredentials.value = false
     error.value = null
@@ -133,8 +212,25 @@ function restart(message: string | null = null) {
   userCode.value = ''
   info.value = null
   rows.value = []
+  customEnv.value = ''
+  customEnvError.value = null
+  customRealm.value = ''
+  customRealmError.value = null
+  customFocusRealm.value = ''
+  customFocusRealmError.value = null
   approved.value = null
   error.value = null
+}
+
+function parseCustomSlug(
+  raw: string,
+): { ok: true; value: string } | { ok: false; message: string } {
+  const parsed = SceneSlug.safeParse(raw.trim())
+  if (parsed.success) return { ok: true, value: parsed.data }
+  return {
+    ok: false,
+    message: parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _',
+  }
 }
 
 function toggleEnv(slug: string) {
@@ -143,25 +239,46 @@ function toggleEnv(slug: string) {
     : normalizeSlugList([...envs.value, slug])
 }
 
-function addCustomEnv() {
-  const parsed = SceneSlug.safeParse(customEnv.value)
-  if (!parsed.success) return
-  if (!envs.value.includes(parsed.data))
-    envs.value = normalizeSlugList([...envs.value, parsed.data])
+function addCustomEnv(): boolean {
+  if (!customEnv.value.trim()) {
+    customEnvError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customEnv.value)
+  if (!parsed.ok) {
+    customEnvError.value = parsed.message
+    return false
+  }
+  if (!envs.value.includes(parsed.value)) {
+    envs.value = normalizeSlugList([...envs.value, parsed.value])
+  }
   customEnv.value = ''
+  customEnvError.value = null
+  return true
 }
 
-function addCustomRealm() {
-  const parsed = SceneSlug.safeParse(customRealm.value)
-  if (!parsed.success) return
-  if (!allowedRealms.value.includes(parsed.data)) {
-    allowedRealms.value = normalizeSlugList([...allowedRealms.value, parsed.data])
+function toggleRealm(slug: string) {
+  allowedRealms.value = allowedRealms.value.includes(slug)
+    ? allowedRealms.value.filter((item) => item !== slug)
+    : normalizeSlugList([...allowedRealms.value, slug])
+}
+
+function addCustomRealm(): boolean {
+  if (!customRealm.value.trim()) {
+    customRealmError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customRealm.value)
+  if (!parsed.ok) {
+    customRealmError.value = parsed.message
+    return false
+  }
+  if (!allowedRealms.value.includes(parsed.value)) {
+    allowedRealms.value = normalizeSlugList([...allowedRealms.value, parsed.value])
   }
   customRealm.value = ''
-}
-
-function removeRealm(slug: string) {
-  allowedRealms.value = allowedRealms.value.filter((item) => item !== slug)
+  customRealmError.value = null
+  return true
 }
 
 function toggleFocusRealm(slug: string) {
@@ -170,27 +287,55 @@ function toggleFocusRealm(slug: string) {
     : normalizeSlugList([...focusRealms.value, slug])
 }
 
-function addCustomFocusRealm() {
-  const parsed = SceneSlug.safeParse(customFocusRealm.value)
-  if (!parsed.success) return
-  if (!focusRealms.value.includes(parsed.data)) {
-    focusRealms.value = normalizeSlugList([...focusRealms.value, parsed.data])
+function addCustomFocusRealm(): boolean {
+  if (!customFocusRealm.value.trim()) {
+    customFocusRealmError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customFocusRealm.value)
+  if (!parsed.ok) {
+    customFocusRealmError.value = parsed.message
+    return false
+  }
+  if (!focusRealms.value.includes(parsed.value)) {
+    focusRealms.value = normalizeSlugList([...focusRealms.value, parsed.value])
   }
   customFocusRealm.value = ''
+  customFocusRealmError.value = null
+  return true
 }
 
-const customEnvs = computed(() =>
-  envs.value.filter((e) => !(BUILTIN_ENVS as readonly string[]).includes(e)),
-)
-const customRealms = computed(() =>
-  allowedRealms.value.filter((r) => r !== 'work' && r !== 'personal'),
+function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
+  if (isImeComposing(event)) return
+  event.preventDefault()
+  commit()
+}
+
+function flushPendingCustomSlugs(): boolean {
+  const envOk = !customEnv.value.trim() || addCustomEnv()
+  const realmOk = realmMode.value !== 'scoped' || !customRealm.value.trim() || addCustomRealm()
+  const focusOk = !customFocusRealm.value.trim() || addCustomFocusRealm()
+  return envOk && realmOk && focusOk
+}
+
+const envChoices = computed(() => normalizeSlugList([...BUILTIN_ENVS, ...envs.value]))
+const realmChoices = computed(() =>
+  normalizeSlugList(['work', 'personal', ...knownRealms.value, ...allowedRealms.value]),
 )
 const focusRealmOptions = computed(() =>
-  normalizeSlugList(['work', 'personal', ...allowedRealms.value, ...focusRealms.value]),
+  normalizeSlugList([
+    'work',
+    'personal',
+    ...knownRealms.value,
+    ...allowedRealms.value,
+    ...focusRealms.value,
+  ]),
 )
-const outOfScopeFocusRealms = computed(() =>
-  restrictRealms.value ? focusRealms.value.filter((r) => !allowedRealms.value.includes(r)) : [],
-)
+const outOfScopeFocusRealms = computed(() => {
+  if (realmMode.value === 'all') return []
+  const allowed = realmMode.value === 'generic' ? [] : allowedRealms.value
+  return focusRealms.value.filter((r) => !allowed.includes(r))
+})
 const selectedCount = computed(() => rows.value.filter((r) => r.selected).length)
 const validationProblem = computed(() => {
   if (!selectedCount.value) return '请至少选择一个客户端'
@@ -220,14 +365,22 @@ const requestFacts = computed<Property[][]>(() => {
 
 async function approve() {
   if (submitting.value || expired.value || validationProblem.value) return
+  if (!flushPendingCustomSlugs()) {
+    error.value =
+      customEnvError.value ??
+      customRealmError.value ??
+      customFocusRealmError.value ??
+      '请先修正格式有误的自定义环境或场域'
+    return
+  }
   submitting.value = 'approve'
   error.value = null
   try {
     approved.value = await api.approveDeviceGrant({
       userCode: userCode.value,
       envs: envs.value,
-      allowedRealms: restrictRealms.value ? allowedRealms.value : null,
-      focusRealms: focusRealms.value.length ? focusRealms.value : null,
+      allowedRealms: effectiveAllowedRealms(),
+      focusRealms: focusRealms.value.length ? normalizeSlugList(focusRealms.value) : null,
       canWrite: canWrite.value,
       canResolveCredentials: canResolveCredentials.value,
       items: rows.value.map((row) =>
@@ -295,6 +448,28 @@ async function deny() {
           继续
         </UButton>
       </form>
+      <div
+        class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-default pt-3"
+      >
+        <UButton
+          :to="settingsRoute('keys')"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :icon="icons.back"
+        >
+          返回终端与密钥
+        </UButton>
+        <UButton
+          :to="{ name: 'memories' }"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :icon="icons.memories"
+        >
+          前往记忆
+        </UButton>
+      </div>
     </template>
 
     <template v-else-if="step === 'review' && info">
@@ -350,7 +525,7 @@ async function deny() {
             <p class="text-xs font-medium text-muted">终端环境（可选）</p>
             <div class="flex flex-wrap items-center gap-1.5">
               <UButton
-                v-for="env in BUILTIN_ENVS"
+                v-for="env in envChoices"
                 :key="env"
                 type="button"
                 size="xs"
@@ -360,27 +535,16 @@ async function deny() {
               >
                 {{ envDisplayName(env) }}
               </UButton>
-              <UButton
-                v-for="env in customEnvs"
-                :key="env"
-                type="button"
-                size="xs"
-                color="primary"
-                variant="solid"
-                :trailing-icon="icons.cancel"
-                :aria-label="`移除环境 ${env}`"
-                @click="toggleEnv(env)"
-              >
-                {{ env }}
-              </UButton>
               <div class="flex items-center gap-1">
                 <UInput
                   v-model="customEnv"
                   size="xs"
                   placeholder="如 home-24"
-                  class="w-28"
-                  @keydown.enter.prevent="addCustomEnv"
-                  @blur="addCustomEnv"
+                  aria-label="自定义终端环境"
+                  :color="customEnvError ? 'error' : undefined"
+                  class="w-36"
+                  @keydown.enter="onCustomSlugEnter($event, addCustomEnv)"
+                  @blur="customEnv.trim() && addCustomEnv()"
                 />
                 <UButton
                   type="button"
@@ -388,12 +552,17 @@ async function deny() {
                   color="neutral"
                   variant="outline"
                   :icon="icons.add"
+                  :disabled="!customEnv.trim()"
+                  class="shrink-0 whitespace-nowrap"
                   @click="addCustomEnv"
                 >
                   添加
                 </UButton>
               </div>
             </div>
+            <p v-if="customEnvError" class="text-xs text-error" role="alert">
+              {{ customEnvError }}
+            </p>
             <p class="text-xs text-muted">
               可填系统名（mac、linux、win）或自定义主机标识（如
               home-24）。多标签按任一命中；单机专用记忆若需隔离，仅标主机标识。
@@ -401,34 +570,26 @@ async function deny() {
           </div>
 
           <div class="space-y-2">
-            <USwitch v-model="restrictRealms" label="限定允许访问的场域" />
-            <div v-if="restrictRealms" class="space-y-2 pt-1">
-              <div class="flex flex-wrap gap-1.5">
+            <p class="text-xs font-medium text-muted">允许场域边界</p>
+            <div>
+              <SegmentedChoice
+                v-model="realmMode"
+                :items="realmModeOptions"
+                label="允许场域边界"
+                compact
+              />
+            </div>
+            <div v-if="realmMode === 'scoped'" class="space-y-2 pt-1">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <UButton
-                  v-for="realm in ['work', 'personal']"
+                  v-for="realm in realmChoices"
                   :key="realm"
                   type="button"
                   size="xs"
                   :color="allowedRealms.includes(realm) ? 'primary' : 'neutral'"
                   :variant="allowedRealms.includes(realm) ? 'solid' : 'outline'"
-                  @click="
-                    allowedRealms.includes(realm)
-                      ? removeRealm(realm)
-                      : (allowedRealms = normalizeSlugList([...allowedRealms, realm]))
-                  "
-                >
-                  {{ realm }}
-                </UButton>
-                <UButton
-                  v-for="realm in customRealms"
-                  :key="realm"
-                  type="button"
-                  size="xs"
-                  color="primary"
-                  variant="solid"
-                  :trailing-icon="icons.cancel"
-                  :aria-label="`移除场域 ${realm}`"
-                  @click="removeRealm(realm)"
+                  class="font-mono"
+                  @click="toggleRealm(realm)"
                 >
                   {{ realm }}
                 </UButton>
@@ -436,10 +597,12 @@ async function deny() {
                   <UInput
                     v-model="customRealm"
                     size="xs"
-                    placeholder="添加场域"
-                    class="w-28"
-                    @keydown.enter.prevent="addCustomRealm"
-                    @blur="addCustomRealm"
+                    placeholder="新增场域"
+                    aria-label="自定义允许场域"
+                    :color="customRealmError ? 'error' : undefined"
+                    class="w-36"
+                    @keydown.enter="onCustomSlugEnter($event, addCustomRealm)"
+                    @blur="customRealm.trim() && addCustomRealm()"
                   />
                   <UButton
                     type="button"
@@ -447,14 +610,24 @@ async function deny() {
                     color="neutral"
                     variant="outline"
                     :icon="icons.add"
+                    :disabled="!customRealm.trim()"
+                    class="shrink-0 whitespace-nowrap"
                     @click="addCustomRealm"
                   >
                     添加
                   </UButton>
                 </div>
               </div>
-              <p class="text-xs text-muted">留空列表表示只允许访问未限定场域的通用记忆。</p>
+              <p v-if="customRealmError" class="text-xs text-error" role="alert">
+                {{ customRealmError }}
+              </p>
+              <p v-if="!allowedRealms.length" class="text-xs text-muted">
+                未勾选具体场域时等效于「仅通用」，仅可访问未限定场域的通用记忆。
+              </p>
             </div>
+            <p v-else-if="realmMode === 'generic'" class="text-xs text-muted">
+              仅可访问未限定场域的通用记忆；托管凭据解析需限定具体场域或选择不限场域。
+            </p>
           </div>
 
           <div class="space-y-2">
@@ -467,6 +640,7 @@ async function deny() {
                 size="xs"
                 :color="focusRealms.includes(realm) ? 'primary' : 'neutral'"
                 :variant="focusRealms.includes(realm) ? 'solid' : 'outline'"
+                class="font-mono"
                 @click="toggleFocusRealm(realm)"
               >
                 {{ realm }}
@@ -476,9 +650,11 @@ async function deny() {
                   v-model="customFocusRealm"
                   size="xs"
                   placeholder="新增默认场域"
-                  class="w-28"
-                  @keydown.enter.prevent="addCustomFocusRealm"
-                  @blur="addCustomFocusRealm"
+                  aria-label="自定义启动默认场域"
+                  :color="customFocusRealmError ? 'error' : undefined"
+                  class="w-36"
+                  @keydown.enter="onCustomSlugEnter($event, addCustomFocusRealm)"
+                  @blur="customFocusRealm.trim() && addCustomFocusRealm()"
                 />
                 <UButton
                   type="button"
@@ -486,12 +662,17 @@ async function deny() {
                   color="neutral"
                   variant="outline"
                   :icon="icons.add"
+                  :disabled="!customFocusRealm.trim()"
+                  class="shrink-0 whitespace-nowrap"
                   @click="addCustomFocusRealm"
                 >
                   添加
                 </UButton>
               </div>
             </div>
+            <p v-if="customFocusRealmError" class="text-xs text-error" role="alert">
+              {{ customFocusRealmError }}
+            </p>
             <NoteLine v-if="outOfScopeFocusRealms.length" tone="warning">
               默认场域
               {{ outOfScopeFocusRealms.join('、') }}
@@ -502,9 +683,32 @@ async function deny() {
             </p>
           </div>
 
-          <div class="flex flex-wrap gap-6 pt-1">
-            <USwitch v-model="canWrite" label="允许写入记忆" />
-            <USwitch v-model="canResolveCredentials" label="允许解析凭据值" />
+          <div class="space-y-3 pt-1">
+            <div class="space-y-1">
+              <USwitch v-model="canWrite" label="允许写入记忆" />
+              <p class="text-xs text-muted">
+                关闭后仅可检索记忆，不写入新记忆，也不自动记录会话摘要。
+              </p>
+            </div>
+            <div class="space-y-1">
+              <USwitch v-model="canResolveCredentials" label="允许解析托管凭据" />
+              <p class="text-xs text-muted">
+                开启后可通过 <code class="font-mono">kioku run</code> 解析允许场域内的托管凭据。
+              </p>
+              <p v-if="canResolveCredentials" class="text-xs text-muted">
+                <template v-if="matchingCredentialCount !== null">
+                  按当前场域边界，匹配
+                  <strong class="text-highlighted tabular-nums">{{
+                    matchingCredentialCount
+                  }}</strong>
+                  条托管凭据。
+                </template>
+                <template v-else-if="credentialsQuery.isError.value">
+                  暂无法统计当前场域边界内的托管凭据。
+                </template>
+                <template v-else>正在统计当前场域边界内的托管凭据…</template>
+              </p>
+            </div>
           </div>
         </section>
 
