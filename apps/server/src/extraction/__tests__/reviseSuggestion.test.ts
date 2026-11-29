@@ -70,7 +70,12 @@ function makeFakeDb(
 ) {
   let selectCount = 0
   const insert = vi.fn()
-  const update = vi.fn()
+  const updateSet = vi.fn(() => ({
+    where: vi.fn(async () => []),
+  }))
+  const update = vi.fn(() => ({
+    set: updateSet,
+  }))
   const del = vi.fn()
   const db = {
     select: vi.fn(() => {
@@ -96,7 +101,7 @@ function makeFakeDb(
     update,
     delete: del,
   } as unknown as Db
-  return { db, insert, update, del }
+  return { db, insert, update, updateSet, del }
 }
 
 function makeSuggestionRow(overrides: Record<string, unknown> = {}) {
@@ -120,6 +125,7 @@ function makeSuggestionRow(overrides: Record<string, unknown> = {}) {
     proposedRuntimes: [],
     proposedLinks: null,
     proposedBootMode: 'none',
+    proposedPatch: null,
     secretWarnings: null,
     reason: '将近期排错经验沉淀为正式记忆',
     fingerprint: 'fp-1',
@@ -359,21 +365,36 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       ).rejects.toMatchObject({ status: 400 })
     }
 
-    // 4. 关联记忆版本漂移 -> 409
+    // 4. 关联记忆版本前进（未软删）：无状态基于最新正文修订并返回 revisedEntryVersions，绝不改写数据库
+    mockChatComplete.mockResolvedValueOnce({
+      content: JSON.stringify({
+        proposedTitle: 'home-24 本地代理（新版）',
+        proposedContent:
+          '基于最新正文修订：本地代理监听 127.0.0.1:7890，认证见 {{cred:proxy-auth}} 与 [[m-345bcd]]。',
+        reason: '基于最新记忆版本完成修订',
+      }),
+    })
     const driftedDb = makeFakeDb(makeSuggestionRow({ entryVersions: [2] }), [
-      makeEntryRow({ version: 3 }),
+      makeEntryRow({
+        version: 3,
+        content:
+          '最新正文：在家里 home-24 主机上将本地代理端口改为 7890，凭据见 {{cred:proxy-auth}}。',
+      }),
     ])
-    await expect(
-      reviseSuggestion(driftedDb.db, null, SUGGESTION_ID, { instruction: '补充前提' }),
-    ).rejects.toMatchObject({ status: 409 })
+    const driftedRes = await reviseSuggestion(driftedDb.db, null, SUGGESTION_ID, {
+      instruction: '按最新内容补充前提',
+    })
+    expect(driftedRes.proposedTitle).toBe('home-24 本地代理（新版）')
+    expect(driftedRes.revisedEntryVersions).toEqual([3])
+    expect(driftedDb.update).not.toHaveBeenCalled()
 
-    // 5. 关联记忆已软删除 -> 409
+    // 5. 关联记忆已软删除 -> 409 entry_deleted
     const deletedDb = makeFakeDb(makeSuggestionRow(), [
       makeEntryRow({ deletedAt: new Date('2026-10-03T00:00:00Z') }),
     ])
     await expect(
       reviseSuggestion(deletedDb.db, null, SUGGESTION_ID, { instruction: '补充前提' }),
-    ).rejects.toMatchObject({ status: 409 })
+    ).rejects.toMatchObject({ status: 409, code: 'entry_deleted' })
 
     // 6. 未配置对话模型 -> 400
     mockLoadResolvedModel.mockResolvedValueOnce(null)
@@ -383,6 +404,7 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
     ).rejects.toMatchObject({ status: 400 })
 
     // 7. 正常成功路径：不写库、透传 deviceKey、使用 organize 任务与充裕 maxTokens
+    mockChatComplete.mockClear()
     mockChatComplete.mockResolvedValueOnce({
       content: JSON.stringify({
         proposedTitle: 'home-24 本机代理端口约定',

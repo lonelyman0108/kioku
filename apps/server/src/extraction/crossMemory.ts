@@ -213,6 +213,7 @@ function shareAny(a: readonly string[], b: readonly string[]): number {
 interface ExistingSuggestionsIndex {
   fingerprints: Set<string>
   pendingByFingerprint: Map<string, string>
+  pendingLinksByEntryId: Map<string, Set<string>>
   updateRecords: { entryId: string; version: number; fingerprint: string }[]
   distillRecords: {
     entryIds: string[]
@@ -231,16 +232,30 @@ async function loadExistingSuggestions(db: Db): Promise<ExistingSuggestionsIndex
       kind: dreamSuggestions.kind,
       entryIds: dreamSuggestions.entryIds,
       entryVersions: dreamSuggestions.entryVersions,
+      proposedLinks: dreamSuggestions.proposedLinks,
     })
     .from(dreamSuggestions)
   const fingerprints = new Set<string>()
   const pendingByFingerprint = new Map<string, string>()
+  const pendingLinksByEntryId = new Map<string, Set<string>>()
   const updateRecords: ExistingSuggestionsIndex['updateRecords'] = []
   const distillRecords: ExistingSuggestionsIndex['distillRecords'] = []
   for (const r of rows) {
     fingerprints.add(r.fingerprint)
     if (r.status === 'pending') {
       pendingByFingerprint.set(r.fingerprint, r.id)
+      if (r.kind === 'link_entries' && r.entryIds.length === 1 && r.proposedLinks?.length) {
+        const entryId = r.entryIds[0]!
+        let set = pendingLinksByEntryId.get(entryId)
+        if (!set) {
+          set = new Set()
+          pendingLinksByEntryId.set(entryId, set)
+        }
+        for (const link of r.proposedLinks) {
+          const sid = normalizeShortId(link.targetShortId)
+          if (sid) set.add(sid)
+        }
+      }
     }
     if (r.kind === 'update' && r.entryIds.length === 1 && r.entryVersions.length === 1) {
       updateRecords.push({
@@ -261,7 +276,13 @@ async function loadExistingSuggestions(db: Db): Promise<ExistingSuggestionsIndex
       })
     }
   }
-  return { fingerprints, pendingByFingerprint, updateRecords, distillRecords }
+  return {
+    fingerprints,
+    pendingByFingerprint,
+    pendingLinksByEntryId,
+    updateRecords,
+    distillRecords,
+  }
 }
 
 // 估算一组会话摘要覆盖的独立会话次数：不同设备或项目直接记为独立会话，同设备同项目需相邻两次落桶间隔 ≥ 2 小时（避免单次长会话多次落桶误判，也避免跨 UTC 零点误拆）
@@ -1158,6 +1179,26 @@ export async function runCrossMemoryFunnel(
   ])
   const existingFingerprints = existingSuggestions.fingerprints
 
+  // 合并已落库出链与待确认补链目标，单次运行内写入 link_entries 后同步更新，阻断高相似簇与双链巡检重复建议
+  const coveredLinkTargetsByEntryId = new Map<string, Set<string>>()
+  const markLinkTargetsCovered = (entryId: string, targetShortIds: Iterable<string>) => {
+    let set = coveredLinkTargetsByEntryId.get(entryId)
+    if (!set) {
+      set = new Set()
+      coveredLinkTargetsByEntryId.set(entryId, set)
+    }
+    for (const rawSid of targetShortIds) {
+      const sid = normalizeShortId(rawSid)
+      if (sid) set.add(sid)
+    }
+  }
+  for (const [entryId, targets] of linkMaps.outboundByEntryId.entries()) {
+    markLinkTargetsCovered(entryId, targets)
+  }
+  for (const [entryId, targets] of existingSuggestions.pendingLinksByEntryId.entries()) {
+    markLinkTargetsCovered(entryId, targets)
+  }
+
   const highSimEdges: { a: string; b: string; score: number }[] = []
   const mediumNeighborsBySeed = new Map<string, Map<string, number>>()
   const vectorCoveredSeeds = new Set<string>()
@@ -1179,8 +1220,8 @@ export async function runCrossMemoryFunnel(
     const cand = byId.get(candId)
     if (!seed || !cand || cand.kind !== 'entry') return
     if (!canFlowRealmInto(seed.realms, cand.realms)) return
-    const outbound = linkMaps.outboundByEntryId.get(seedId)
-    if (outbound?.has(cand.shortId)) return
+    const covered = coveredLinkTargetsByEntryId.get(seedId)
+    if (covered?.has(cand.shortId)) return
     let map = mediumNeighborsBySeed.get(seedId)
     if (!map) {
       map = new Map()
@@ -1935,6 +1976,11 @@ export async function runCrossMemoryFunnel(
                     proposedRuntimes: null,
                     proposedLinks: null,
                     proposedBootMode: null,
+                    proposedPatch: {
+                      sectionHeading: matchedHeading ?? '',
+                      oldText: patchResult.patch.oldText,
+                      newText: patchResult.patch.newText,
+                    },
                     actionDiscriminator: task.actionDiscriminator,
                     reason: patchResult.patch.reason,
                   }
@@ -1987,6 +2033,14 @@ export async function runCrossMemoryFunnel(
       continue
     }
 
+    // 执行双链巡检前再按本轮已覆盖集合过滤候选，若全部目标已被已落库或前序任务待确认双链覆盖且无断链则直接跳过
+    let effectiveLinkCandidates: EntryRow[] | null = null
+    if (task.kind === 'links') {
+      const covered = coveredLinkTargetsByEntryId.get(task.seed.id)
+      effectiveLinkCandidates = task.candidates.filter((cand) => !covered?.has(cand.shortId))
+      if (!effectiveLinkCandidates.length && !task.broken.length) continue
+    }
+
     const taskRows: EntryRow[] = []
     if (task.kind === 'cluster') {
       taskRows.push(...task.rows)
@@ -2011,7 +2065,7 @@ export async function runCrossMemoryFunnel(
               Math.floor(CLUSTER_TOTAL_CHAR_BUDGET / Math.max(1, clusterRows.length)),
             )
             const promptItems = clusterRows.map((r) =>
-              toClusterPromptItem(r, linkMaps.outboundByEntryId.get(r.id), perItemLimit),
+              toClusterPromptItem(r, coveredLinkTargetsByEntryId.get(r.id), perItemLimit),
             )
             const clusterCatalog = new Map<string, DreamPromptItem>()
             for (const p of promptItems) clusterCatalog.set(p.shortId, p)
@@ -2070,9 +2124,9 @@ export async function runCrossMemoryFunnel(
         const seedItem: DreamPromptItem = {
           ...toPromptItem(task.seed, LINK_SEED_CONTENT_LIMIT),
           bootMode: task.seed.bootMode,
-          outboundShortIds: [...(linkMaps.outboundByEntryId.get(task.seed.id) ?? [])],
+          outboundShortIds: [...(coveredLinkTargetsByEntryId.get(task.seed.id) ?? [])],
         }
-        const candItems = task.candidates.map((r) => ({
+        const candItems = (effectiveLinkCandidates ?? task.candidates).map((r) => ({
           ...toPromptItem(r, 400),
           bootMode: r.bootMode,
         }))
@@ -2134,6 +2188,16 @@ export async function runCrossMemoryFunnel(
           if (id) {
             insertedIds.push(id)
             suggested++
+          }
+          if (
+            normalizedProp.kind === 'link_entries' &&
+            normalizedProp.entryIds.length === 1 &&
+            normalizedProp.proposedLinks?.length
+          ) {
+            markLinkTargetsCovered(
+              normalizedProp.entryIds[0]!,
+              normalizedProp.proposedLinks.map((l) => l.targetShortId),
+            )
           }
         }
         succeededTasks++

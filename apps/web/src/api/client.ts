@@ -11,6 +11,14 @@ export class ApiError extends Error {
   ) {
     super(message)
   }
+
+  get code(): string | undefined {
+    if (this.payload && typeof this.payload === 'object' && 'code' in this.payload) {
+      const value = (this.payload as { code?: unknown }).code
+      return typeof value === 'string' && value.trim() ? value : undefined
+    }
+    return undefined
+  }
 }
 
 // 读取失败时显示的文字：服务端给了说明就用它。没有说明时（网络错误、响应格式不符）用 fallback，

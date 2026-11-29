@@ -20,6 +20,8 @@ import {
   type ApplySuggestionRequest,
   type BootMode,
   type CaptureIntegrity,
+  type DreamSuggestionKind,
+  type DreamSuggestionSyncState,
   type DreamSuggestionView,
   type ReviseSuggestionRequest,
 } from '@kioku/contracts'
@@ -37,6 +39,9 @@ import {
   bootModeLabels,
   dreamKindIcons,
   dreamKindLabels,
+  dreamSyncStateIcons,
+  dreamSyncStateLabels,
+  dreamSyncStateShortLabels,
   entryKindLabels,
   envDisplayName,
 } from '../labels'
@@ -66,6 +71,11 @@ const props = withDefaults(
     fullscreen?: boolean
     hasPrev?: boolean
     hasNext?: boolean
+    relatedSuggestions?: readonly {
+      id: string
+      kind: DreamSuggestionKind
+      syncState?: DreamSuggestionSyncState | undefined
+    }[]
   }>(),
   {
     disabled: false,
@@ -77,6 +87,7 @@ const props = withDefaults(
     fullscreen: false,
     hasPrev: false,
     hasNext: false,
+    relatedSuggestions: () => [],
   },
 )
 
@@ -88,10 +99,18 @@ const emit = defineEmits<{
   next: []
   toggleFullscreen: []
   dirtyChange: [dirty: boolean]
+  selectRelated: [id: string]
+  recalculate: []
 }>()
 
 const editing = ref(false)
 const isInspector = computed(() => props.layout === 'inspector')
+
+const syncState = computed<DreamSuggestionSyncState>(() => props.suggestion.syncState ?? 'fresh')
+const showSyncPill = computed(() => syncState.value !== 'fresh')
+const isTargetDeleted = computed(() => syncState.value === 'target_deleted')
+const isConflicted = computed(() => syncState.value === 'conflicted')
+const isAlreadySatisfied = computed(() => syncState.value === 'already_satisfied')
 
 const riskBadge = computed(() => {
   if (props.riskLevel === 'high') {
@@ -108,12 +127,15 @@ const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
 const isRevisableKind = computed(() =>
   (REVISABLE_DREAM_KINDS as readonly string[]).includes(props.suggestion.kind),
 )
-const showReviseBar = computed(() => isRevisableKind.value && hasChatModel.value)
+const showReviseBar = computed(
+  () => isRevisableKind.value && hasChatModel.value && !isTargetDeleted.value,
+)
 
 const reviseInstruction = ref('')
 const reviseBusy = ref(false)
 const reviseError = ref<string | null>(null)
 const revisedReason = ref<string | null>(null)
+const revisedEntryVersions = ref<number[] | null>(null)
 const showRevisedDiff = ref(true)
 let reviseController: AbortController | null = null
 
@@ -174,6 +196,8 @@ const parts = reactive({
 
 // 补全双链建议的逐条勾选列表
 const selectedLinkShortIds = ref<string[]>([])
+const captureModalOpen = ref(false)
+const captureTarget = ref<SecretMatch | null>(null)
 
 watch(
   () => props.suggestion.id,
@@ -190,6 +214,7 @@ watch(
     reviseBusy.value = false
     reviseError.value = null
     revisedReason.value = null
+    revisedEntryVersions.value = null
     showRevisedDiff.value = true
     captureModalOpen.value = false
     captureTarget.value = null
@@ -551,6 +576,7 @@ function closeEditor() {
   if (props.busy || props.disabled || reviseBusy.value) return
   editing.value = false
   revisedReason.value = null
+  revisedEntryVersions.value = null
   reviseError.value = null
 }
 
@@ -616,6 +642,7 @@ async function submitRevise() {
         res.proposedRuntimes !== null ? [...res.proposedRuntimes] : [...draftScope.value.runtimes],
     }
     revisedReason.value = res.reason
+    revisedEntryVersions.value = res.revisedEntryVersions ?? null
     showRevisedDiff.value = true
     reviseInstruction.value = ''
   } catch (err) {
@@ -699,8 +726,6 @@ const integrity = computed<CaptureIntegrity | null>(() => {
 const toast = useToast()
 const suggestionSecretWarnings = computed(() => props.suggestion.secretWarnings ?? [])
 const editSecretMatches = computed(() => (editing.value ? findSecretMatches(draft.content) : []))
-const captureModalOpen = ref(false)
-const captureTarget = ref<SecretMatch | null>(null)
 
 watch(captureModalOpen, (visible) => {
   if (!visible) captureTarget.value = null
@@ -815,7 +840,61 @@ const indexPreviewSummary = computed(
   () => props.suggestion.proposedSummary?.trim() || baseEntry.value?.summary?.trim() || '',
 )
 
+const canRecalculate = computed(
+  () =>
+    isConflicted.value &&
+    Boolean(baseEntry.value) &&
+    baseEntry.value?.kind === 'entry' &&
+    hasChatModel.value,
+)
+
+const syncBanner = computed<{
+  tone: 'neutral' | 'success' | 'warning' | 'error'
+  icon: string
+  text: string
+} | null>(() => {
+  if (syncState.value === 'replayable') {
+    return {
+      tone: 'neutral',
+      icon: icons.refresh,
+      text: '原记忆已有其他变动，此建议与最新内容兼容，可安全重放应用。',
+    }
+  }
+  if (syncState.value === 'already_satisfied') {
+    return {
+      tone: 'success',
+      icon: icons.checkCircle,
+      text: '原记忆已包含此建议的预期改动，确认后将直接归档，不产生新版本。',
+    }
+  }
+  if (syncState.value === 'conflicted') {
+    let text = '原记忆自建议生成后已有变动，直接应用可能冲突；可核对后重试或忽略。'
+    if (canRecalculate.value && isRevisableKind.value) {
+      text =
+        '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「仅重算此记忆」、按说明修订或忽略。'
+    } else if (canRecalculate.value) {
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「仅重算此记忆」或忽略。'
+    } else if (isRevisableKind.value && hasChatModel.value) {
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可按说明修订或忽略。'
+    }
+    return {
+      tone: 'warning',
+      icon: icons.warning,
+      text,
+    }
+  }
+  if (syncState.value === 'target_deleted') {
+    return {
+      tone: 'error',
+      icon: icons.remove,
+      text: '关联记忆已移入回收站，无法应用此建议，可直接忽略。',
+    }
+  }
+  return null
+})
+
 const primaryApplyLabel = computed(() => {
+  if (isAlreadySatisfied.value) return '确认归档'
   if (isMarkStale.value) return '确认移入回收站'
   if (isMergeDuplicates.value) return '确认合并'
   if (isLinkEntries.value) return `应用所选（${selectedLinkShortIds.value.length} 条）`
@@ -905,7 +984,7 @@ function applyDirect() {
                 : (base.disclosure ?? null),
             }
           : {}),
-        content: applyContent && s.proposedContent ? s.proposedContent : base.content,
+        ...(hasContentChange.value && !applyContent ? { content: base.content } : {}),
         applyArchivedNotes: applyContent && hasArchivedNotes.value,
         ...(changeSummary ? { changeSummary } : {}),
       }
@@ -933,6 +1012,7 @@ function applyEdited() {
     runtimes: draftScope.value.runtimes,
     bootMode: draft.bootMode,
     isPinned: draft.bootMode !== 'none',
+    ...(revisedEntryVersions.value ? { expectedEntryVersions: revisedEntryVersions.value } : {}),
   }
   emit('apply', props.suggestion.id, body)
 }
@@ -949,12 +1029,18 @@ defineExpose({
   isReviseBusy: () => reviseBusy.value,
   hasUnsavedDraft: () => hasUnsavedDraft.value,
   canApplyDirect: () =>
-    !editing.value && !reviseBusy.value && !props.busy && !props.disabled && anyPartSelected.value,
+    !editing.value &&
+    !reviseBusy.value &&
+    !props.busy &&
+    !props.disabled &&
+    !isTargetDeleted.value &&
+    anyPartSelected.value,
   canOpenEditor: () =>
     !editing.value &&
     !reviseBusy.value &&
     !props.busy &&
     !props.disabled &&
+    !isTargetDeleted.value &&
     !isMarkStale.value &&
     !isLinkEntries.value,
   canCloseEditor: () => editing.value && !props.busy && !props.disabled && !reviseBusy.value,
@@ -1025,6 +1111,14 @@ defineExpose({
                 <UIcon :name="riskBadge.icon" class="risk-pill-icon" aria-hidden="true" />
                 <span>{{ riskBadge.label }}</span>
               </span>
+              <span v-if="showSyncPill" class="sync-pill" :class="`is-${syncState}`">
+                <UIcon
+                  :name="dreamSyncStateIcons[syncState]"
+                  class="sync-pill-icon"
+                  aria-hidden="true"
+                />
+                <span>{{ dreamSyncStateLabels[syncState] }}</span>
+              </span>
               <span v-if="baseEntry?.isPinned" class="keep-tag">
                 <UIcon
                   :name="bootModeIcons[effectiveBootMode(baseEntry)]"
@@ -1083,7 +1177,41 @@ defineExpose({
               compact
             />
           </p>
+
+          <div v-if="relatedSuggestions.length > 0" class="related-bar">
+            <span class="related-bar-label tabular-nums">
+              <UIcon :name="icons.layers" class="related-bar-icon" aria-hidden="true" />
+              <span>同记忆另有 {{ relatedSuggestions.length }} 条待确认：</span>
+            </span>
+            <div class="related-chips">
+              <UButton
+                v-for="rel in relatedSuggestions"
+                :key="rel.id"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="dreamKindIcons[rel.kind]"
+                :disabled="busy || disabled || reviseBusy"
+                class="related-switch-btn shrink-0 whitespace-nowrap"
+                @click="emit('selectRelated', rel.id)"
+              >
+                <span>{{ dreamKindLabels[rel.kind] }}</span>
+                <span
+                  v-if="rel.syncState && rel.syncState !== 'fresh'"
+                  class="related-state-text"
+                  :class="`is-${rel.syncState}`"
+                >
+                  {{ dreamSyncStateShortLabels[rel.syncState] }}
+                </span>
+              </UButton>
+            </div>
+          </div>
         </header>
+
+        <!-- 同步状态提示（安全重放 / 已满足 / 冲突需重算 / 原记忆已删除） -->
+        <NoteLine v-if="syncBanner" :tone="syncBanner.tone" flush :icon="syncBanner.icon">
+          {{ syncBanner.text }}
+        </NoteLine>
 
         <!-- 合并重复时的全库反链自动重定向提示 -->
         <NoteLine
@@ -2099,12 +2227,12 @@ defineExpose({
               :color="isMarkStale ? 'error' : 'primary'"
               :icon="primaryApplyIcon"
               :loading="busy"
-              :disabled="disabled || reviseBusy || !anyPartSelected"
+              :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
               @click="applyDirect"
             >
               <span>{{ primaryApplyLabel }}</span>
               <UKbd
-                v-if="riskLevel !== 'high'"
+                v-if="riskLevel !== 'high' && !isTargetDeleted"
                 value="a"
                 variant="solid"
                 class="action-kbd"
@@ -2112,12 +2240,23 @@ defineExpose({
               />
             </UButton>
             <UButton
+              v-if="canRecalculate"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.refresh"
+              :disabled="busy || disabled || reviseBusy"
+              @click="emit('recalculate')"
+            >
+              仅重算此记忆
+            </UButton>
+            <UButton
               v-if="!isMarkStale && !isLinkEntries"
               size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.edit"
-              :disabled="busy || disabled || reviseBusy"
+              :disabled="busy || disabled || reviseBusy || isTargetDeleted"
               @click="openEditor"
             >
               <span>编辑后应用</span>
@@ -2186,6 +2325,10 @@ defineExpose({
         >
           {{ displayTitle }}
         </span>
+        <span v-if="showSyncPill" class="sync-pill" :class="`is-${syncState}`">
+          <UIcon :name="dreamSyncStateIcons[syncState]" class="sync-pill-icon" aria-hidden="true" />
+          <span>{{ dreamSyncStateLabels[syncState] }}</span>
+        </span>
         <span v-if="baseEntry?.isPinned" class="keep-tag">
           <UIcon
             :name="bootModeIcons[effectiveBootMode(baseEntry)]"
@@ -2203,6 +2346,10 @@ defineExpose({
         {{ formatRelative(suggestion.createdAt) }}
       </time>
     </header>
+
+    <NoteLine v-if="syncBanner" :tone="syncBanner.tone" flush :icon="syncBanner.icon">
+      {{ syncBanner.text }}
+    </NoteLine>
 
     <!-- 整理发现的疑似明文凭据告警 -->
     <NoteLine v-if="suggestionSecretWarnings.length" tone="warning" flush :icon="icons.shieldAlert">
@@ -2827,7 +2974,7 @@ defineExpose({
           :color="isMarkStale ? 'error' : 'primary'"
           :icon="primaryApplyIcon"
           :loading="busy"
-          :disabled="disabled || reviseBusy || !anyPartSelected"
+          :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
           @click="applyDirect"
         >
           {{ primaryApplyLabel }}
@@ -2838,7 +2985,7 @@ defineExpose({
           color="neutral"
           variant="outline"
           :icon="icons.edit"
-          :disabled="busy || disabled || reviseBusy"
+          :disabled="busy || disabled || reviseBusy || isTargetDeleted"
           @click="openEditor"
         >
           编辑后应用
@@ -3026,6 +3173,88 @@ defineExpose({
   flex: none;
   width: 12px;
   height: 12px;
+}
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-toned);
+}
+.sync-pill.is-replayable {
+  border-color: var(--ui-info);
+  background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg-bright));
+  color: var(--ui-info);
+}
+.sync-pill.is-already_satisfied {
+  border-color: var(--ui-success);
+  background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-bg-bright));
+  color: var(--ui-success);
+}
+.sync-pill.is-conflicted {
+  border-color: var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-bg-bright));
+  color: var(--ui-warning);
+}
+.sync-pill.is-target_deleted {
+  border-color: var(--ui-error);
+  background: color-mix(in srgb, var(--ui-error) 8%, var(--ui-bg-bright));
+  color: var(--ui-error);
+}
+.sync-pill-icon {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.related-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-top: 4px;
+}
+.related-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-muted);
+}
+.related-bar-icon {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.related-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.related-state-text {
+  padding-left: 5px;
+  border-left: 1px solid var(--ui-border);
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.related-state-text.is-replayable {
+  color: var(--ui-info);
+}
+.related-state-text.is-already_satisfied {
+  color: var(--ui-success);
+}
+.related-state-text.is-conflicted {
+  color: var(--ui-warning);
+}
+.related-state-text.is-target_deleted {
+  color: var(--ui-error);
 }
 .impact-bar {
   display: flex;

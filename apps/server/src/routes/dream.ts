@@ -2,6 +2,8 @@ import { createRoute, z } from '@hono/zod-openapi'
 import {
   ApplySuggestionRequest,
   ApplySuggestionResponse,
+  BatchApplySuggestionsRequest,
+  BatchApplySuggestionsResponse,
   CancelTaskResponse,
   ClearDreamQueueResponse,
   ErrorResponse,
@@ -59,6 +61,15 @@ const applyRoute = createRoute({
   responses: { 200: jsonResponse('已应用', ApplySuggestionResponse), ...errors },
 })
 
+const batchApplyRoute = createRoute({
+  method: 'post',
+  path: '/console/inbox/batch-apply',
+  tags: ['dream'],
+  summary: '批量应用安全快批整理建议（按目标记忆分组在事务内顺次安全应用并合并向量化触发）',
+  request: { body: jsonBody(BatchApplySuggestionsRequest) },
+  responses: { 200: jsonResponse('批量应用结果', BatchApplySuggestionsResponse), ...errors },
+})
+
 const dismissRoute = createRoute({
   method: 'post',
   path: '/console/inbox/{id}/dismiss',
@@ -72,7 +83,7 @@ const reviseRoute = createRoute({
   method: 'post',
   path: '/console/inbox/{id}/revise',
   tags: ['dream'],
-  summary: '按单句说明无状态修订一条待处理整理建议草稿（不写入数据库）',
+  summary: '按单句说明无状态修订一条待处理整理建议草稿，并返回最新基线版本号供编辑提交校验',
   request: { params: SuggestionParams, body: jsonBody(ReviseSuggestionRequest) },
   responses: { 200: jsonResponse('修订后的建议草稿', ReviseSuggestionResponse), ...errors },
 })
@@ -238,6 +249,10 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
       const { id } = c.req.valid('param')
       const body = c.req.valid('json')
       return c.json(await entries.applySuggestion(id, body), 200)
+    })
+    .openapi(batchApplyRoute, async (c) => {
+      const body = c.req.valid('json')
+      return c.json(await entries.applySuggestionsBatch(body), 200)
     })
     .openapi(dismissRoute, async (c) => {
       await entries.dismissSuggestion(c.req.valid('param').id)

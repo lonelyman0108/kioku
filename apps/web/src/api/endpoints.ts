@@ -2,6 +2,7 @@ import {
   ApiKeyListResponse,
   ApiKeyView,
   ApplySuggestionResponse,
+  BatchApplySuggestionsResponse,
   BootPreviewResponse,
   CancelTaskResponse,
   CapturePlanResponse,
@@ -37,6 +38,7 @@ import {
   TestModelResponse,
   TriggerDreamResponse,
   type ApplySuggestionRequest,
+  type BatchApplySuggestionsRequest,
   type BootPreviewRequest,
   type CapturePlanRequest,
   type ChangePasswordRequest,
@@ -282,6 +284,11 @@ export const api = {
     request('POST', `/console/inbox/${encodeURIComponent(id)}/apply`, {
       body,
       schema: ApplySuggestionResponse,
+    }),
+  batchApplySuggestions: (body: BatchApplySuggestionsRequest) =>
+    request('POST', '/console/inbox/batch-apply', {
+      body,
+      schema: BatchApplySuggestionsResponse,
     }),
   dismissSuggestion: (id: string) =>
     request('POST', `/console/inbox/${encodeURIComponent(id)}/dismiss`),

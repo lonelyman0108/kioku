@@ -13,8 +13,6 @@ import {
   effectiveBootMode,
   extractCredentialPlaceholders,
   extractTargetShortIds,
-  hasDuplicateLeadingHeading,
-  stripDuplicateLeadingHeading,
   type ApplySuggestionRequest,
   type CaptureIntegrity,
   type DreamMode,
@@ -39,6 +37,7 @@ import OrganizeIndexRail, {
   type OrganizeScheduleItem,
   type OrganizeScopeFilter,
 } from '../components/OrganizeIndexRail.vue'
+import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
@@ -53,7 +52,16 @@ import {
   dreamKindLabels,
   dreamModeLabels,
   dreamOutcomeLabels,
+  dreamSyncStateIcons,
+  dreamSyncStateShortLabels,
 } from '../labels'
+import {
+  baseEntryOfSuggestion,
+  buildRelatedSuggestionsMap,
+  buildSafeBatchPayload,
+  formatBatchApplyToast,
+  orderSafeBatchItems,
+} from '../organize'
 import { entryRoute, settingsRoute } from '../routes'
 import {
   findLatestInboxFailureRun,
@@ -129,6 +137,14 @@ const latestRunMode = computed<DreamMode>(
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
 const sweepOpen = ref(false)
 const railOpen = ref(false)
+const recalcOpen = ref(false)
+const recalcTarget = ref<{ shortId: string; title: string; mode: SingleOrganizeMode } | null>(null)
+
+watch(recalcOpen, (open) => {
+  if (!open) {
+    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+  }
+})
 
 // ---- 失败提示水位与跨页签同步 ----
 const failureDismissedAt = ref<string | null>(
@@ -241,14 +257,7 @@ function formatScheduleInterval(hours: number): string {
 }
 
 // ---- 风险等级判定与队列摘要文本 ----
-function baseEntryOf(suggestion: DreamSuggestionView) {
-  if (suggestion.keepId) {
-    return (
-      suggestion.entries.find((e) => e.id === suggestion.keepId) ?? suggestion.entries[0] ?? null
-    )
-  }
-  return suggestion.entries[0] ?? null
-}
+const baseEntryOf = baseEntryOfSuggestion
 
 function targetTitleOf(s: DreamSuggestionView): string {
   const base = baseEntryOf(s)
@@ -329,6 +338,7 @@ function isHighRisk(s: DreamSuggestionView): boolean {
 }
 
 function isSafeForBatch(s: DreamSuggestionView): boolean {
+  if (s.syncState === 'conflicted' || s.syncState === 'target_deleted') return false
   if (s.kind === 'merge_duplicates' || s.kind === 'mark_stale') return false
   if (s.secretWarnings?.length) return false
   if (hasIntegrityAlert(s)) return false
@@ -575,6 +585,43 @@ const activeIndex = computed(() =>
 const activeSuggestion = computed<DreamSuggestionView | null>(() =>
   activeIndex.value >= 0 ? (orderedVisibleItems.value[activeIndex.value] ?? null) : null,
 )
+const relatedSuggestionsMap = computed(() => buildRelatedSuggestionsMap(items.value))
+const relatedSuggestionsForActive = computed(() => {
+  const active = activeSuggestion.value
+  if (!active) return []
+  return (relatedSuggestionsMap.value.get(active.id) ?? []).map((item) => ({
+    id: item.id,
+    kind: item.kind,
+    syncState: item.syncState,
+  }))
+})
+
+function relatedTotalCount(id: string): number {
+  const siblings = relatedSuggestionsMap.value.get(id)
+  return siblings ? siblings.length + 1 : 0
+}
+
+function selectRelatedSuggestion(id: string) {
+  if (id === selectedId.value) return
+  if (!confirmSwitchAway()) return
+  if (!orderedVisibleItems.value.some((item) => item.id === id)) {
+    scopeFilter.value = 'all'
+    kindFilter.value = 'all'
+  }
+  selectedId.value = id
+  scrollSelectedRowIntoView(id)
+}
+
+function openRecalculate(suggestion: DreamSuggestionView) {
+  const base = baseEntryOf(suggestion)
+  if (!base || base.kind !== 'entry' || !hasChatModel.value) return
+  recalcTarget.value = {
+    shortId: base.shortId,
+    title: base.title,
+    mode: suggestion.kind === 'tidy' ? 'tidy' : 'cross_check',
+  }
+  recalcOpen.value = true
+}
 
 const selectedSafeItems = computed(() =>
   visibleSafeItems.value.filter((item) => selectedSafeIds.value.includes(item.id)),
@@ -1174,14 +1221,25 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
     advanceAfterRemoving(id)
     // 合并重复会同时软删其他重复记忆，不支持单条恢复撤销，避免误导
     const canOfferUndo =
+      res.outcome !== 'already_satisfied' &&
       suggestion?.kind !== 'merge_duplicates' &&
       applied &&
       applied.previousVersion !== undefined &&
       applied.version !== undefined
-    if (canOfferUndo) {
+    if (res.outcome === 'already_satisfied') {
+      showInboxActionToast({
+        title: applied
+          ? `「${applied.title}」已满足此建议，已自动归档`
+          : '此建议已满足，已自动归档',
+        color: 'neutral',
+      })
+    } else if (canOfferUndo) {
       const { shortId, title, previousVersion, version } = applied
       showInboxActionToast({
-        title: `已应用到「${title}」（版本 ${version}）`,
+        title:
+          res.outcome === 'rebased'
+            ? `已安全重放并应用到「${title}」（版本 ${version}）`
+            : `已应用到「${title}」（版本 ${version}）`,
         color: 'success',
         duration: 8000,
         actions: [
@@ -1263,39 +1321,8 @@ async function onDismiss(id: string) {
   }
 }
 
-function buildSafeBatchPayload(s: DreamSuggestionView): ApplySuggestionRequest {
-  if (s.kind === 'adjust_boot_mode') return {}
-  if (s.kind === 'link_entries') return { proposedLinks: s.proposedLinks ?? [] }
-  const base = baseEntryOf(s)
-  const nextSummary =
-    s.proposedSummary !== undefined &&
-    s.proposedSummary !== null &&
-    s.proposedSummary.trim() !== (base?.summary?.trim() ?? '')
-      ? s.proposedSummary.trim() || null
-      : undefined
-  const titleChanged = Boolean(
-    s.proposedTitle?.trim() && base && s.proposedTitle.trim() !== base.title,
-  )
-  // 若更换标题或建议剥离了原正文重复首行 H1，同步剥离避免暴露失配旧 H1
-  const shouldStripOldH1 =
-    base !== null &&
-    hasDuplicateLeadingHeading(base.title, base.content) &&
-    (titleChanged ||
-      (Boolean(s.proposedContent) && s.proposedContent!.trim() !== base.content.trim()))
-  const safeContent = shouldStripOldH1
-    ? stripDuplicateLeadingHeading(base.title, base.content)
-    : base?.content
-  return {
-    ...(s.proposedTitle?.trim() ? { title: s.proposedTitle.trim() } : {}),
-    ...(nextSummary !== undefined ? { summary: nextSummary } : {}),
-    ...(safeContent !== undefined ? { content: safeContent } : {}),
-    applyArchivedNotes: false,
-    ...(s.proposedChangeSummary?.trim() ? { changeSummary: s.proposedChangeSummary.trim() } : {}),
-  }
-}
-
 async function batchApplySafe(targets: readonly DreamSuggestionView[] = selectedSafeItems.value) {
-  const chosen = targets.filter(isSafeForBatch)
+  const chosen = orderSafeBatchItems(targets.filter(isSafeForBatch))
   if (
     batchBusy.value ||
     batchDismissBusy.value ||
@@ -1307,22 +1334,24 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
   }
   batchBusy.value = true
   try {
+    const byId = new Map(chosen.map((s) => [s.id, s]))
+    const res = await api.batchApplySuggestions({
+      items: chosen.map((s) => ({
+        id: s.id,
+        overrides: buildSafeBatchPayload(s),
+      })),
+    })
     const touchedShortIds = new Set<string>()
     const appliedIds = new Set<string>()
-    let okCount = 0
-    let failCount = 0
-    for (const s of chosen) {
-      const base = baseEntryOf(s)
-      const body = buildSafeBatchPayload(s)
-      try {
-        const res = await api.applySuggestion(s.id, body)
-        if (res.entry?.shortId) touchedShortIds.add(res.entry.shortId)
+    for (const item of res.results) {
+      if (item.status === 'failed') continue
+      appliedIds.add(item.id)
+      if (item.entry?.shortId) touchedShortIds.add(item.entry.shortId)
+      const src = byId.get(item.id)
+      if (src) {
+        const base = baseEntryOf(src)
         if (base?.shortId) touchedShortIds.add(base.shortId)
-        for (const link of s.proposedLinks ?? []) touchedShortIds.add(link.targetShortId)
-        appliedIds.add(s.id)
-        okCount++
-      } catch {
-        failCount++
+        for (const link of src.proposedLinks ?? []) touchedShortIds.add(link.targetShortId)
       }
     }
     advanceAfterRemovingSet(appliedIds)
@@ -1335,14 +1364,13 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
         queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
       ]),
     ])
-    if (failCount === 0) {
-      showInboxActionToast({ title: `已批量应用 ${okCount} 条安全建议`, color: 'success' })
-    } else {
-      showInboxActionToast({
-        title: `批量应用完成：成功 ${okCount} 条，失败 ${failCount} 条`,
-        color: okCount > 0 ? 'warning' : 'error',
-      })
-    }
+    showInboxActionToast(formatBatchApplyToast(res))
+  } catch (err) {
+    showInboxActionToast({
+      title: err instanceof ApiError ? err.message : '批量应用失败',
+      color: 'error',
+    })
+    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } finally {
     batchBusy.value = false
   }
@@ -1396,7 +1424,9 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function hasOpenOverlay(): boolean {
-  if (sweepOpen.value || railOpen.value || pendingDreamConfirm.value !== null) return true
+  if (sweepOpen.value || railOpen.value || recalcOpen.value || pendingDreamConfirm.value !== null) {
+    return true
+  }
   return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
 }
 
@@ -1683,6 +1713,29 @@ onBeforeUnmount(() => {
                     </span>
                     <span class="q-title">{{ targetTitleOf(s) }}</span>
                     <span class="q-impact tabular-nums">{{ queueImpactText(s) }}</span>
+                    <span
+                      v-if="
+                        relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')
+                      "
+                      class="q-meta-tags"
+                    >
+                      <span v-if="relatedTotalCount(s.id) >= 2" class="q-meta-tag tabular-nums">
+                        <UIcon :name="icons.layers" class="q-meta-icon" aria-hidden="true" />
+                        <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
+                      </span>
+                      <span
+                        v-if="s.syncState && s.syncState !== 'fresh'"
+                        class="q-meta-tag"
+                        :class="`is-sync-${s.syncState}`"
+                      >
+                        <UIcon
+                          :name="dreamSyncStateIcons[s.syncState]"
+                          class="q-meta-icon"
+                          aria-hidden="true"
+                        />
+                        <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
+                      </span>
+                    </span>
                   </span>
                 </button>
               </li>
@@ -1764,6 +1817,27 @@ onBeforeUnmount(() => {
                   </span>
                   <span class="q-title">{{ targetTitleOf(s) }}</span>
                   <span class="q-impact tabular-nums">{{ queueImpactText(s) }}</span>
+                  <span
+                    v-if="relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')"
+                    class="q-meta-tags"
+                  >
+                    <span v-if="relatedTotalCount(s.id) >= 2" class="q-meta-tag tabular-nums">
+                      <UIcon :name="icons.layers" class="q-meta-icon" aria-hidden="true" />
+                      <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
+                    </span>
+                    <span
+                      v-if="s.syncState && s.syncState !== 'fresh'"
+                      class="q-meta-tag"
+                      :class="`is-sync-${s.syncState}`"
+                    >
+                      <UIcon
+                        :name="dreamSyncStateIcons[s.syncState]"
+                        class="q-meta-icon"
+                        aria-hidden="true"
+                      />
+                      <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
+                    </span>
+                  </span>
                 </button>
               </li>
             </ul>
@@ -1859,6 +1933,7 @@ onBeforeUnmount(() => {
         :fullscreen="isFullscreen"
         :has-prev="activeIndex > 0"
         :has-next="activeIndex >= 0 && activeIndex < orderedVisibleItems.length - 1"
+        :related-suggestions="relatedSuggestionsForActive"
         :busy="busyId === activeSuggestion.id"
         :disabled="
           batchBusy || batchDismissBusy || (busyId !== null && busyId !== activeSuggestion.id)
@@ -1870,6 +1945,8 @@ onBeforeUnmount(() => {
         @next="stepSuggestion(1)"
         @toggle-fullscreen="toggleFullscreen"
         @dirty-change="activeCardDirty = $event"
+        @select-related="selectRelatedSuggestion"
+        @recalculate="activeSuggestion && openRecalculate(activeSuggestion)"
       />
 
       <div
@@ -2024,6 +2101,16 @@ onBeforeUnmount(() => {
     </USlideover>
 
     <HygieneSweepDrawer v-model:open="sweepOpen" />
+    <SingleTidyDrawer
+      v-if="recalcTarget"
+      v-model:open="recalcOpen"
+      :short-id="recalcTarget.shortId"
+      :entry-title="recalcTarget.title"
+      :mode="recalcTarget.mode"
+      @applied="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
+      @staged="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
+      @edit="recalcTarget && void router.push(entryRoute(recalcTarget.shortId))"
+    />
     <ConsequenceModal
       :open="pendingDreamConfirm !== null"
       tone="primary"
@@ -2367,6 +2454,51 @@ onBeforeUnmount(() => {
 }
 .queue-item.is-selected .q-impact {
   color: var(--ui-on-selected-muted);
+}
+.q-meta-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+.q-meta-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg-bright);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+.q-meta-tag.is-sync-replayable {
+  border-color: var(--ui-info);
+  color: var(--ui-info);
+}
+.q-meta-tag.is-sync-already_satisfied {
+  border-color: var(--ui-success);
+  color: var(--ui-success);
+}
+.q-meta-tag.is-sync-conflicted {
+  border-color: var(--ui-warning);
+  color: var(--ui-warning);
+}
+.q-meta-tag.is-sync-target_deleted {
+  border-color: var(--ui-error);
+  color: var(--ui-error);
+}
+.queue-item.is-selected .q-meta-tag {
+  border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
+  background: color-mix(in srgb, var(--ui-on-selected) 12%, transparent);
+  color: var(--ui-on-selected);
+}
+.q-meta-icon {
+  display: inline-block;
+  flex: none;
+  width: 11px;
+  height: 11px;
 }
 
 .queue-empty {

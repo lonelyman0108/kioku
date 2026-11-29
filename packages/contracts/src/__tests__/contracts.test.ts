@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   API_GENERATION,
+  ApplySuggestionRequest,
   ApplySuggestionResponse,
+  BatchApplySuggestionsRequest,
+  BatchApplySuggestionsResponse,
   BootResponse,
   CapturePlanRequest,
   CapturePlanResponse,
@@ -13,8 +16,11 @@ import {
   DeviceTokenResponse,
   DREAM_KINDS,
   DreamEntrySnapshot,
+  DreamSuggestionView,
   HealthResponse,
   LifecycleEventRequest,
+  MERGED_PROPOSED_LINKS_MAX,
+  ProposedSectionPatch,
   RecallRequest,
   RebuildEmbeddingsResponse,
   REVISABLE_DREAM_KINDS,
@@ -329,7 +335,123 @@ describe('wire-compatible contracts', () => {
         missingCreds: [],
         severeShrink: false,
       },
+      revisedEntryVersions: [3],
     })
     expect(revised.proposedEnvs).toEqual(['home-24'])
+    expect(revised.revisedEntryVersions).toEqual([3])
+    expect(
+      ApplySuggestionRequest.parse({
+        content: '修订后的正文',
+        expectedEntryVersions: [3],
+      }).expectedEntryVersions,
+    ).toEqual([3])
+  })
+
+  it('validates dream syncState, apply outcome, proposed patch and batch apply contracts', () => {
+    expect(MERGED_PROPOSED_LINKS_MAX).toBe(12)
+
+    const patch = ProposedSectionPatch.parse({
+      sectionHeading: '## 网络配置',
+      oldText: '- 端口 8080',
+      newText: '- 端口 8443',
+    })
+    expect(patch.sectionHeading).toBe('## 网络配置')
+    expect(
+      ProposedSectionPatch.safeParse({ sectionHeading: '', oldText: '', newText: '新内容' })
+        .success,
+    ).toBe(false)
+
+    expect(
+      ApplySuggestionResponse.parse({ entry: null, outcome: 'already_satisfied' }).outcome,
+    ).toBe('already_satisfied')
+    expect(
+      ApplySuggestionResponse.parse({
+        entry: {
+          id: '00000000-0000-4000-8000-000000000001',
+          shortId: 'm-234abc',
+          title: '网络拓扑',
+          version: 3,
+          previousVersion: 2,
+        },
+        outcome: 'rebased',
+      }).outcome,
+    ).toBe('rebased')
+
+    const base30Chars = '23456789abcdefghjkmnpqrstvwxyz'
+    const links12 = Array.from({ length: 12 }, (_, idx) => ({
+      targetShortId: `m-234ab${base30Chars[idx]}`,
+      reason: `关联 ${idx + 1}`,
+    }))
+    const view = DreamSuggestionView.parse({
+      id: '00000000-0000-4000-8000-000000000010',
+      kind: 'link_entries',
+      entryIds: ['00000000-0000-4000-8000-000000000001'],
+      entryVersions: [1],
+      keepId: '00000000-0000-4000-8000-000000000001',
+      entries: [],
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedTopics: null,
+      proposedEnvs: null,
+      proposedRealms: null,
+      proposedProjects: null,
+      proposedRuntimes: null,
+      proposedLinks: links12,
+      syncState: 'replayable',
+      reason: '补充缺失双链',
+      status: 'pending',
+      createdAt: '2026-10-01T00:00:00Z',
+      decidedAt: null,
+    })
+    expect(view.syncState).toBe('replayable')
+    expect(view.proposedLinks).toHaveLength(12)
+
+    const batchReq = BatchApplySuggestionsRequest.parse({
+      items: [
+        { id: '00000000-0000-4000-8000-000000000010' },
+        {
+          id: '00000000-0000-4000-8000-000000000011',
+          overrides: { title: '精简标题', applyArchivedNotes: false },
+        },
+      ],
+    })
+    expect(batchReq.items).toHaveLength(2)
+    expect(BatchApplySuggestionsRequest.safeParse({ items: [] }).success).toBe(false)
+
+    const batchRes = BatchApplySuggestionsResponse.parse({
+      results: [
+        {
+          id: '00000000-0000-4000-8000-000000000010',
+          status: 'applied',
+          entry: {
+            id: '00000000-0000-4000-8000-000000000001',
+            shortId: 'm-234abc',
+            title: '网络拓扑',
+            version: 2,
+            previousVersion: 1,
+          },
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000011',
+          status: 'already_satisfied',
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000012',
+          status: 'failed',
+          code: 'version_conflict',
+          error: '关联记忆已在建议生成后被修改',
+        },
+      ],
+      appliedCount: 1,
+      rebasedCount: 0,
+      alreadySatisfiedCount: 1,
+      failedCount: 1,
+    })
+    expect(batchRes.results).toHaveLength(3)
+    expect(batchRes.alreadySatisfiedCount).toBe(1)
   })
 })
