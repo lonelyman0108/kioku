@@ -14,16 +14,24 @@ import { countMissingEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
 import {
   CHAT_LLM_SETTING_KEY,
+  deriveCompatEndpoints,
+  didEmbeddingEffectiveConfigChange,
   EMBEDDING_SETTING_KEY,
+  hasCatalogChatConfig,
+  isCatalogChatEnabled,
   loadDreamState,
+  loadModelCatalog,
   loadSavedModelApiKey,
-  loadStoredModel,
+  loadSavedProviderApiKey,
+  saveModelCatalog,
   saveModelEndpoint,
   shouldAutoEnableDream,
-  toPublicModelEndpoint,
+  summarizeModelSlot,
+  toPublicModelProviders,
   updateDreamConfig,
 } from '../models/store'
 import { exportTransferBundle } from '../transfer/service'
@@ -37,7 +45,7 @@ const getModelsRoute = createRoute({
   method: 'get',
   path: '/console/settings/models',
   tags: ['settings'],
-  summary: '读取嵌入模型、对话模型、定时整理与向量覆盖率配置',
+  summary: '读取模型库、功能槽位选用、定时整理与向量覆盖率配置',
   responses: { 200: jsonResponse('模型设置', ModelsSettingsResponse), ...errors },
 })
 
@@ -45,7 +53,7 @@ const putModelsRoute = createRoute({
   method: 'put',
   path: '/console/settings/models',
   tags: ['settings'],
-  summary: '保存嵌入模型、对话模型与定时整理配置；更换嵌入模型时清理旧向量并触发补齐',
+  summary: '保存模型库、功能槽位选用与定时整理配置；更换有效嵌入模型时清理旧向量并触发补齐',
   request: { body: jsonBody(UpdateModelsSettingsRequest) },
   responses: { 200: jsonResponse('更新后的模型设置', ModelsSettingsResponse), ...errors },
 })
@@ -88,15 +96,17 @@ const exportRoute = createRoute({
 })
 
 async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> {
-  const [embedding, chatLlm, dreamState, embeddingCoverage] = await Promise.all([
-    loadStoredModel(deps.db, EMBEDDING_SETTING_KEY),
-    loadStoredModel(deps.db, CHAT_LLM_SETTING_KEY),
+  const [catalog, dreamState, embeddingCoverage] = await Promise.all([
+    loadModelCatalog(deps.db),
     loadDreamState(deps.db),
     getEmbeddingCoverage(deps.db, deps.masterKey),
   ])
+  const compat = deriveCompatEndpoints(catalog)
   return {
-    embedding: toPublicModelEndpoint(embedding),
-    chatLlm: toPublicModelEndpoint(chatLlm),
+    providers: toPublicModelProviders(catalog.providers),
+    bindings: catalog.bindings,
+    embedding: compat.embedding,
+    chatLlm: compat.chatLlm,
     dream: {
       enabled: dreamState.enabled,
       intervalHours: dreamState.intervalHours,
@@ -118,47 +128,91 @@ async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> 
   }
 }
 
+function resolveKeepEmbeddingModel(
+  previous: { baseUrl: string; model: string; enabled: boolean } | null,
+  next: { baseUrl: string; model: string; enabled: boolean } | null,
+): string | null {
+  if (!next?.enabled) return null
+  if (previous?.enabled && previous.baseUrl !== next.baseUrl) return null
+  return next.model
+}
+
 export function settingsRoutes(deps: Deps) {
   return router()
     .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps), 200))
     .openapi(putModelsRoute, async (c) => {
       const body = c.req.valid('json')
-      let triggerBackfill = false
-
-      if (body.embedding !== undefined) {
-        const { previous, next } = await saveModelEndpoint(
-          deps.db,
-          deps.masterKey,
-          EMBEDDING_SETTING_KEY,
-          body.embedding,
-        )
-        const modelChanged =
-          previous?.model !== next?.model ||
-          previous?.baseUrl !== next?.baseUrl ||
-          previous?.enabled !== next?.enabled
-        if (modelChanged) {
-          await deps.jobs?.cancelEmbeddingBackfill?.()
-          await purgeStaleEmbeddings(deps.db, next?.enabled ? next.model : null)
-          if (next?.enabled) triggerBackfill = true
-        }
+      const hasCatalogPatch = body.providers !== undefined || body.bindings !== undefined
+      const hasLegacyPatch = body.embedding !== undefined || body.chatLlm !== undefined
+      if (hasCatalogPatch && hasLegacyPatch) {
+        throw new MemoryError(400, '不能同时提交新版模型库配置与旧版端点配置')
       }
 
+      let triggerBackfill = false
       let chatNewlyEnabled = false
-      let hadPreviousChatLlm = false
-      if (body.chatLlm !== undefined) {
-        const { previous, next } = await saveModelEndpoint(
-          deps.db,
-          deps.masterKey,
-          CHAT_LLM_SETTING_KEY,
-          body.chatLlm,
-        )
-        hadPreviousChatLlm = previous !== null
-        chatNewlyEnabled = !previous?.enabled && Boolean(next?.enabled)
+      let hadPreviousChatConfig = false
+
+      if (hasCatalogPatch) {
+        const saved = await saveModelCatalog(deps.db, deps.masterKey, {
+          ...(body.providers !== undefined ? { providers: body.providers } : {}),
+          ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
+        })
+        if (didEmbeddingEffectiveConfigChange(saved.previousEmbedding, saved.nextEmbedding)) {
+          await deps.jobs?.cancelEmbeddingBackfill?.()
+          await purgeStaleEmbeddings(
+            deps.db,
+            resolveKeepEmbeddingModel(saved.previousEmbedding, saved.nextEmbedding),
+          )
+          if (saved.nextEmbedding?.enabled) triggerBackfill = true
+        }
+        hadPreviousChatConfig = saved.hadPreviousChatConfig
+        chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
+      } else if (hasLegacyPatch) {
+        const legacySaved = await deps.db.transaction(async (tx) => {
+          const beforeCatalog = await loadModelCatalog(tx)
+          const beforeEmbedding = summarizeModelSlot(beforeCatalog, 'embedding')
+          const beforeChatEnabled = isCatalogChatEnabled(beforeCatalog)
+          const hadPrevious = hasCatalogChatConfig(beforeCatalog)
+
+          if (body.embedding !== undefined) {
+            await saveModelEndpoint(tx, deps.masterKey, EMBEDDING_SETTING_KEY, body.embedding)
+          }
+          if (body.chatLlm !== undefined) {
+            await saveModelEndpoint(tx, deps.masterKey, CHAT_LLM_SETTING_KEY, body.chatLlm)
+          }
+
+          const afterCatalog = await loadModelCatalog(tx)
+          const afterEmbedding = summarizeModelSlot(afterCatalog, 'embedding')
+          const afterChatEnabled = isCatalogChatEnabled(afterCatalog)
+          return {
+            beforeEmbedding,
+            afterEmbedding,
+            beforeChatEnabled,
+            afterChatEnabled,
+            hadPrevious,
+          }
+        })
+
+        hadPreviousChatConfig = legacySaved.hadPrevious
+        if (
+          didEmbeddingEffectiveConfigChange(legacySaved.beforeEmbedding, legacySaved.afterEmbedding)
+        ) {
+          await deps.jobs?.cancelEmbeddingBackfill?.()
+          await purgeStaleEmbeddings(
+            deps.db,
+            resolveKeepEmbeddingModel(legacySaved.beforeEmbedding, legacySaved.afterEmbedding),
+          )
+          if (legacySaved.afterEmbedding?.enabled) triggerBackfill = true
+        }
+        chatNewlyEnabled = !legacySaved.beforeChatEnabled && legacySaved.afterChatEnabled
       }
 
       if (body.dream !== undefined) {
         await updateDreamConfig(deps.db, body.dream, { markConfiguredByUser: true })
-      } else if (chatNewlyEnabled && (await shouldAutoEnableDream(deps.db, hadPreviousChatLlm))) {
+      } else if (
+        chatNewlyEnabled &&
+        (await shouldAutoEnableDream(deps.db, hadPreviousChatConfig))
+      ) {
         // 首次启用对话模型且用户未手工配置过定时整理时，联动默认开启增量整理（24h）
         await updateDreamConfig(deps.db, { enabled: true }, { markConfiguredByUser: false })
       }
@@ -173,8 +227,17 @@ export function settingsRoutes(deps: Deps) {
       const body = c.req.valid('json')
       let apiKey: string | null = body.apiKey?.trim() || null
       if (!apiKey && body.useSavedKey) {
-        const key = body.kind === 'embedding' ? EMBEDDING_SETTING_KEY : CHAT_LLM_SETTING_KEY
-        apiKey = await loadSavedModelApiKey(deps.db, deps.masterKey, key)
+        if (body.providerId) {
+          apiKey = await loadSavedProviderApiKey(
+            deps.db,
+            deps.masterKey,
+            body.providerId,
+            body.baseUrl,
+          )
+        } else {
+          const key = body.kind === 'embedding' ? EMBEDDING_SETTING_KEY : CHAT_LLM_SETTING_KEY
+          apiKey = await loadSavedModelApiKey(deps.db, deps.masterKey, key, body.baseUrl)
+        }
       }
       const result = await testModelConnection(body.kind, {
         baseUrl: body.baseUrl,

@@ -14,6 +14,7 @@ const mockChatComplete = vi.fn()
 vi.mock('../../models/store', () => ({
   CHAT_LLM_SETTING_KEY: 'chat_llm',
   loadResolvedModel: (...args: unknown[]) => mockLoadResolvedModel(...args),
+  loadResolvedModelForSlot: (...args: unknown[]) => mockLoadResolvedModel(...args),
   loadStoredModel: vi.fn(async () => null),
 }))
 
@@ -31,7 +32,6 @@ import {
   buildCurrentDraftFromSuggestion,
   buildRevisedSuggestionResult,
   buildReviseSuggestionMessages,
-  computeReviseMaxTokens,
   isRevisableDreamKind,
   parseReviseOutput,
   reviseSuggestion,
@@ -177,7 +177,7 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
     })
   })
 
-  it('校验可修订类型与充裕输出预算，并在提示词中透传 deviceKey 与数据边界', () => {
+  it('校验可修订类型，并在提示词中透传 deviceKey 与数据边界', () => {
     expect(isRevisableDreamKind('distill_episode')).toBe(true)
     expect(isRevisableDreamKind('update')).toBe(true)
     expect(isRevisableDreamKind('merge_duplicates')).toBe(true)
@@ -185,10 +185,6 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
     expect(isRevisableDreamKind('mark_stale')).toBe(false)
     expect(isRevisableDreamKind('link_entries')).toBe(false)
     expect(isRevisableDreamKind('adjust_boot_mode')).toBe(false)
-
-    expect(computeReviseMaxTokens(500)).toBe(4_000)
-    expect(computeReviseMaxTokens(4_000)).toBe(8_400)
-    expect(computeReviseMaxTokens(20_000)).toBe(16_384)
 
     const source = makeSourceEntry({ deviceKey: 'home-24' })
     const context: ReviseContext = {
@@ -403,7 +399,7 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       reviseSuggestion(noModelDb.db, null, SUGGESTION_ID, { instruction: '补充前提' }),
     ).rejects.toMatchObject({ status: 400 })
 
-    // 7. 正常成功路径：不写库、透传 deviceKey、使用 organize 任务与充裕 maxTokens
+    // 7. 正常成功路径：不写库、透传 deviceKey、使用 organize 任务且默认不传 maxTokens
     mockChatComplete.mockClear()
     mockChatComplete.mockResolvedValueOnce({
       content: JSON.stringify({
@@ -448,7 +444,7 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
     expect(sentOptions.jsonMode).toBe(true)
     expect(sentOptions.stream).toBe(true)
     expect(sentOptions.taskKind).toBe('organize')
-    expect(sentOptions.maxTokens).toBeGreaterThanOrEqual(4_000)
+    expect(sentOptions.maxTokens).toBeUndefined()
 
     // 8. ModelClientError(timeout) -> 504；ModelClientError(cancelled) -> CaptureAbortedError
     mockChatComplete.mockRejectedValueOnce(

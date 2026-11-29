@@ -7,10 +7,8 @@ import {
   buildDefaultProposedNew,
   buildManualPlan,
   buildRefineMessages,
-  CAPTURE_CHAT_MAX_TOKENS,
   CAPTURE_PROMPT_CHAR_BUDGET,
   classifyModelError,
-  computeRefineMaxTokens,
   parseCaptureDecision,
   parseRefineDecision,
   REFINE_PROMPT_CONTENT_LIMIT,
@@ -499,9 +497,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     expect(manualEmpty.targetShortId).toBeNull()
   })
 
-  it('提升输出预算至 2500、约束仅 create 输出 newEntry 并明确区分 length_limit 降级原因', () => {
-    expect(CAPTURE_CHAT_MAX_TOKENS).toBe(2_500)
-
+  it('约束仅 create 输出 newEntry 并明确区分 length_limit 降级原因', () => {
     const messages = buildCaptureMessages({
       text: '把超时时间调整为 30 秒',
       candidates: [makeCandidate()],
@@ -533,11 +529,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     )
   })
 
-  it('单条按说明微调正确计算充裕输出预算、拼装元信息上下文并校验元信息与正文补丁', () => {
-    expect(computeRefineMaxTokens(200)).toBe(4_000)
-    expect(computeRefineMaxTokens(5_000)).toBe(10_000)
-    expect(computeRefineMaxTokens(20_000)).toBe(16_384)
-
+  it('单条按说明微调正确拼装元信息上下文并校验元信息与正文补丁', () => {
     const target = makeCandidate({
       shortId: 'm-234xyz',
       title: '本地代理配置',

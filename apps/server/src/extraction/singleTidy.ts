@@ -14,23 +14,13 @@ import { entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { buildUniqueSlugIndex, computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
-import { CHAT_LLM_SETTING_KEY, loadResolvedModel, markTidyCheckedVersion } from '../models/store'
+import { loadResolvedModelForSlot, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
-import { computeDynamicOutputTokens, toPromptItem } from './dream'
+import { toPromptItem } from './dream'
 import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
 
 const SINGLE_TIDY_CONTENT_LIMIT = 16_000
 const SINGLE_TIDY_TIMEOUT_MS = 240_000
-const SINGLE_TIDY_OUTPUT_TOKENS_MIN = 6_000
-const SINGLE_TIDY_OUTPUT_TOKENS_MAX = 16_384
-
-export function computeSingleTidyMaxTokens(contentLength: number): number {
-  return computeDynamicOutputTokens(contentLength, {
-    min: SINGLE_TIDY_OUTPUT_TOKENS_MIN,
-    max: SINGLE_TIDY_OUTPUT_TOKENS_MAX,
-    overhead: 2_000,
-  })
-}
 
 export type SingleTidyStage = 'preclean' | 'llm' | 'verify'
 
@@ -77,7 +67,7 @@ export async function previewSingleTidy(
     throw new MemoryError(400, `当前正文超过 ${SINGLE_TIDY_CONTENT_LIMIT} 字，暂不支持单次规范整理`)
   }
 
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
 
   options.onStage?.('preclean', '正在执行结构检查与自动修复…')
@@ -120,7 +110,6 @@ export async function previewSingleTidy(
   const preCleanedRow = { ...target, content: preCleanedContent }
   const promptItem = toPromptItem(preCleanedRow, SINGLE_TIDY_CONTENT_LIMIT)
   const tidyMessages = buildTidyMessages(promptItem, frequentTopics)
-  const maxTokens = computeSingleTidyMaxTokens(promptItem.content.length)
 
   const tidyCallContext = {
     purpose: 'single_tidy' as const,
@@ -134,7 +123,6 @@ export async function previewSingleTidy(
     const res = await chatComplete(conn, tidyMessages, {
       temperature: 0.1,
       jsonMode: true,
-      maxTokens,
       timeoutMs: SINGLE_TIDY_TIMEOUT_MS,
       stream: true,
       taskKind: 'organize',
@@ -164,7 +152,6 @@ export async function previewSingleTidy(
       const repaired = await chatComplete(conn, repairMessages, {
         temperature: 0,
         jsonMode: true,
-        maxTokens,
         timeoutMs: SINGLE_TIDY_TIMEOUT_MS,
         stream: true,
         taskKind: 'organize',

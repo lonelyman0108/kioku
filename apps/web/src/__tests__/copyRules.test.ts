@@ -6,9 +6,9 @@ const ENGLISH_TERMS = /(?<![\w/`.])(disclosure|priority|secret|boot)(?![\w/:`])/
 const URI = /(?<![\w/`.])URI(?![\w`])/
 const ACCESS_KEY = /(?<![\w/`.])Keys?(?![\w`])/i
 
-// 上游模型接口的 API Key 字段仅在模型设置页中允许出现
+// 上游模型接口的 API Key 字段仅在模型库设置组件中允许出现
 const UPSTREAM_KEYS: [file: string, names: RegExp][] = [
-  ['/components/ModelSettings.vue', /API Key/g],
+  ['/components/ModelLibrarySettings.vue', /API Key/g],
 ]
 
 const BANNED: [RegExp, string][] = [
@@ -46,7 +46,7 @@ const BANNED: [RegExp, string][] = [
   [/情节/, '写「会话」或「会话摘要」'],
   [/画像/, '写「本人」'],
   [ENGLISH_TERMS, '使用中文产品术语'],
-  [ACCESS_KEY, '写「访问密钥」；上游模型字段名只在 ModelSettings.vue 中允许'],
+  [ACCESS_KEY, '写「访问密钥」；上游模型字段名只在 ModelLibrarySettings.vue 中允许'],
   [/(?<![\w/`.])domains?(?![\w`])/i, '不再使用 domain'],
   [/(?<![\w/`.])Dream(?![\w`])/i, '写「整理」'],
   [/(?<![\w/`.])Bots?(?![\w`])/i, '写「机器人」'],

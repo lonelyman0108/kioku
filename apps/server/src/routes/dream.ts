@@ -26,12 +26,7 @@ import { jsonBody, jsonResponse, router } from '../http/openapi'
 import type { DreamEnqueueOptions } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
-import {
-  CHAT_LLM_SETTING_KEY,
-  loadDreamState,
-  loadStoredModel,
-  markDreamRunRetried,
-} from '../models/store'
+import { isModelSlotEnabled, loadDreamState, markDreamRunRetried } from '../models/store'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -285,8 +280,8 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         options = parsed.data
       }
 
-      const chat = await loadStoredModel(deps.db, CHAT_LLM_SETTING_KEY)
-      if (!chat?.enabled) {
+      const organizeEnabled = await isModelSlotEnabled(deps.db, 'organize')
+      if (!organizeEnabled) {
         return c.json(
           {
             started: false,
@@ -333,8 +328,8 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         body = parsed.data
       }
 
-      const chat = await loadStoredModel(deps.db, CHAT_LLM_SETTING_KEY)
-      if (!chat?.enabled) {
+      const organizeEnabled = await isModelSlotEnabled(deps.db, 'organize')
+      if (!organizeEnabled) {
         return c.json(
           {
             started: false,

@@ -120,8 +120,10 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     const body1 = ModelsSettingsResponse.parse(await put1.json())
     expect(body1.embedding?.hasApiKey).toBe(true)
     expect(body1.chatLlm?.hasApiKey).toBe(true)
-    expect(body1.chatLlm?.reasoningEffort).toBe('medium')
+    expect(body1.chatLlm?.reasoningEffort).toBe('xhigh')
     expect(body1.chatLlm?.taskReasoningEffort).toEqual({ fast: 'off', organize: 'xhigh' })
+    expect(body1.bindings.fast.reasoningEffort).toBe('off')
+    expect(body1.bindings.organize.reasoningEffort).toBe('xhigh')
     expect(body1.dream).toEqual({
       enabled: true,
       intervalHours: 12,

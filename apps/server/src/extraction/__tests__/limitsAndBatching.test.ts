@@ -5,16 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ModelClientError } from '../../models/client'
 import * as modelStore from '../../models/store'
-import {
-  computeCrossMemoryTaskMaxTokens,
-  runClusterTaskWithTopTwoFallback,
-  selectTopTwoClusterRows,
-} from '../crossMemory'
+import { runClusterTaskWithTopTwoFallback, selectTopTwoClusterRows } from '../crossMemory'
 import {
   BatchResilienceGuard,
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
-  computeDynamicOutputTokens,
   executeStandardBatchWithSplit,
   packStandardDreamPromptItems,
   STANDARD_CHANGED_CHAR_BUDGET,
@@ -23,7 +18,7 @@ import {
   STANDARD_TOTAL_CHAR_BUDGET,
 } from '../dream'
 import { extractEpisodeBatch } from '../extract'
-import { computeSingleTidyMaxTokens, previewSingleTidy } from '../singleTidy'
+import { previewSingleTidy } from '../singleTidy'
 
 function makePromptSourceRow(
   id: string,
@@ -93,7 +88,7 @@ async function startCaptureStub(
   }
 }
 
-describe('动态输出预算、增量分批与降级保护', () => {
+describe('增量分批、默认输出窗与降级保护', () => {
   const closers: (() => Promise<void>)[] = []
 
   afterEach(async () => {
@@ -101,25 +96,6 @@ describe('动态输出预算、增量分批与降级保护', () => {
     while (closers.length) {
       await closers.pop()!()
     }
-  })
-
-  it('computeDynamicOutputTokens 按正文字符规模平滑缩放并严格落在上下限内', () => {
-    expect(computeDynamicOutputTokens(0, { min: 6_000, max: 16_384, overhead: 2_000 })).toBe(6_000)
-    expect(computeDynamicOutputTokens(-500, { min: 6_000, max: 16_384 })).toBe(6_000)
-    expect(computeDynamicOutputTokens(Number.NaN, { min: 6_000, max: 16_384 })).toBe(6_000)
-    expect(computeDynamicOutputTokens(3_000, { min: 6_000, max: 16_384, overhead: 2_000 })).toBe(
-      6_800,
-    )
-    expect(computeDynamicOutputTokens(5_000, { min: 6_000, max: 16_384, overhead: 2_000 })).toBe(
-      10_000,
-    )
-    expect(computeDynamicOutputTokens(12_000, { min: 6_000, max: 16_384, overhead: 2_000 })).toBe(
-      16_384,
-    )
-
-    expect(computeSingleTidyMaxTokens(800)).toBe(6_000)
-    expect(computeSingleTidyMaxTokens(5_000)).toBe(10_000)
-    expect(computeSingleTidyMaxTokens(10_000)).toBe(16_384)
   })
 
   it('dream standard 收缩单批条数并将邻居纳入总输入字符预算，超预算时优先降级为紧凑概要/摘录', () => {
@@ -295,15 +271,7 @@ describe('动态输出预算、增量分批与降级保护', () => {
     expect(abortFailed).toEqual([])
   })
 
-  it('crossMemory 动态预算与 3-4 条 cluster 截断自动降级 Top-2 最高相似对', async () => {
-    expect(computeCrossMemoryTaskMaxTokens('links')).toBe(2_500)
-    expect(computeCrossMemoryTaskMaxTokens('boot_trim')).toBe(3_000)
-    expect(computeCrossMemoryTaskMaxTokens('cluster', 1_000)).toBe(6_000)
-    expect(computeCrossMemoryTaskMaxTokens('cluster', 5_000)).toBe(10_000)
-    expect(computeCrossMemoryTaskMaxTokens('cluster', 12_000)).toBe(16_384)
-    expect(computeCrossMemoryTaskMaxTokens('episode', 4_000)).toBe(8_400)
-    expect(computeCrossMemoryTaskMaxTokens('episode', 12_000)).toBe(16_384)
-
+  it('crossMemory 3-4 条 cluster 截断自动降级 Top-2 最高相似对', async () => {
     const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
     const edges = [
       { a: 'a', b: 'b', score: 0.86 },
@@ -367,14 +335,14 @@ describe('动态输出预算、增量分批与降级保护', () => {
     expect(abortedCalls).toBe(1)
   })
 
-  it('extractEpisodeBatch 使用 maxTokens=1800 且启用流式，singleTidy 按正文长度动态设置 maxTokens', async () => {
+  it('extractEpisodeBatch 与 previewSingleTidy 默认不注入 max_tokens 且启用流式', async () => {
     const extractStub = await startCaptureStub((_body, idx) => {
       if (idx === 0) return 'not-json-trigger-repair'
       return JSON.stringify({ title: '缓存配置结论', summary: '统一由连接池管理超时时间。' })
     })
     closers.push(extractStub.close)
 
-    vi.spyOn(modelStore, 'loadResolvedModel').mockResolvedValue({
+    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue({
       baseUrl: extractStub.baseUrl,
       model: 'test-chat',
       apiKey: null,
@@ -428,16 +396,16 @@ describe('动态输出预算、增量分批与降级保护', () => {
     )
     expect(extractOutcome.createdShortId).toBe('m-ep1234')
     expect(extractStub.seenBodies).toHaveLength(2)
-    expect(extractStub.seenBodies[0]?.max_tokens).toBe(1_800)
+    expect(extractStub.seenBodies[0]?.max_tokens).toBeUndefined()
+    expect(extractStub.seenBodies[0]?.max_completion_tokens).toBeUndefined()
     expect(extractStub.seenBodies[0]?.stream).toBe(true)
-    expect(extractStub.seenBodies[1]?.max_tokens).toBe(1_800)
+    expect(extractStub.seenBodies[1]?.max_tokens).toBeUndefined()
+    expect(extractStub.seenBodies[1]?.max_completion_tokens).toBeUndefined()
     expect(extractStub.seenBodies[1]?.stream).toBe(true)
 
-    // 验证 previewSingleTidy 按正文长度动态设置 maxTokens（5000 字 -> 10000 token）
+    // 验证 previewSingleTidy 同样默认不注入 max_tokens 且启用流式
     const longContent = '规范正文段落说明内容，保留关键约束。'.repeat(280)
     expect(longContent.length).toBeGreaterThan(4_500)
-    const expectedTidyTokens = computeSingleTidyMaxTokens(longContent.length)
-    expect(expectedTidyTokens).toBeGreaterThan(6_000)
 
     const tidyStub = await startCaptureStub((_body, idx) => {
       if (idx === 0) return '{broken-json'
@@ -445,7 +413,7 @@ describe('动态输出预算、增量分批与降级保护', () => {
     })
     closers.push(tidyStub.close)
 
-    vi.spyOn(modelStore, 'loadResolvedModel').mockResolvedValue({
+    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue({
       baseUrl: tidyStub.baseUrl,
       model: 'test-chat',
       apiKey: null,
@@ -487,7 +455,11 @@ describe('动态输出预算、增量分批与降级保护', () => {
     const preview = await previewSingleTidy(fakeTidyDb as never, null, 'm-234abc')
     expect(preview.needed).toBe(false)
     expect(tidyStub.seenBodies).toHaveLength(2)
-    expect(tidyStub.seenBodies[0]?.max_tokens).toBe(expectedTidyTokens)
-    expect(tidyStub.seenBodies[1]?.max_tokens).toBe(expectedTidyTokens)
+    expect(tidyStub.seenBodies[0]?.max_tokens).toBeUndefined()
+    expect(tidyStub.seenBodies[0]?.max_completion_tokens).toBeUndefined()
+    expect(tidyStub.seenBodies[0]?.stream).toBe(true)
+    expect(tidyStub.seenBodies[1]?.max_tokens).toBeUndefined()
+    expect(tidyStub.seenBodies[1]?.max_completion_tokens).toBeUndefined()
+    expect(tidyStub.seenBodies[1]?.stream).toBe(true)
   })
 })

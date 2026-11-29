@@ -40,11 +40,7 @@ import { entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { parseShortId } from '../memory/shortId'
 import { chatComplete, ModelClientError, stripThinkTags, type ChatMessage } from '../models/client'
-import {
-  CHAT_LLM_SETTING_KEY,
-  loadResolvedModel,
-  type ResolvedModelEndpoint,
-} from '../models/store'
+import { loadResolvedModelForSlot, type ResolvedModelEndpoint } from '../models/store'
 import { recallEntries } from '../recall/recall'
 import { clipChars, inlineText, oneLine } from '../recall/text'
 import { canFlowRealmInto } from './dreamPrompt'
@@ -57,7 +53,6 @@ export const CAPTURE_RECALL_MIN_SCORE = 0.12
 export const CAPTURE_PROMPT_CHAR_BUDGET = 28_000
 
 const CAPTURE_CHAT_TIMEOUT_MS = 30_000
-export const CAPTURE_CHAT_MAX_TOKENS = 2_500
 const MAX_REASON_CHARS = 300
 const MAX_FALLBACK_TITLE_CHARS = 48
 const MAX_PROPOSED_TOPICS = 8
@@ -869,8 +864,6 @@ function toCaptureCandidate(row: EntryRow, score: number): CaptureCandidate {
 // ---- 单条记忆按说明微调（单轮无状态，支持局部补丁、正文改写与可选元信息修订） ----
 
 const REFINE_CHAT_TIMEOUT_MS = 90_000
-const REFINE_MAX_TOKENS_MIN = 4_000
-const REFINE_MAX_TOKENS_CAP = 16_384
 export const REFINE_PROMPT_CONTENT_LIMIT = 48_000
 
 export interface ParsedRefineDecision {
@@ -886,13 +879,6 @@ export interface ParsedRefineDecision {
   proposedRuntimes: string[] | null
   proposedChangeSummary: string | null
   reason: string
-}
-
-export function computeRefineMaxTokens(contentLength: number): number {
-  return Math.min(
-    REFINE_MAX_TOKENS_CAP,
-    Math.max(REFINE_MAX_TOKENS_MIN, Math.ceil(contentLength * 1.6) + 2_000),
-  )
 }
 
 function buildRefineSystemPrompt(nonce: string): string {
@@ -1327,7 +1313,7 @@ async function planRefineCapture(
 
   if (options.signal?.aborted) throw new CaptureAbortedError()
 
-  const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) {
     throw new MemoryError(400, '尚未配置或启用对话模型')
   }
@@ -1341,7 +1327,6 @@ async function planRefineCapture(
   try {
     const result = await chatComplete(conn, messages, {
       temperature: 0.1,
-      maxTokens: computeRefineMaxTokens(target.content.length),
       jsonMode: true,
       stream: true,
       timeoutMs: REFINE_CHAT_TIMEOUT_MS,
@@ -1508,7 +1493,7 @@ export async function planCapture(
 
   let conn: ResolvedModelEndpoint | null
   try {
-    conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+    conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
   } catch (err) {
     if (options.signal?.aborted) throw new CaptureAbortedError()
     console.warn(
@@ -1544,7 +1529,6 @@ export async function planCapture(
   try {
     const result = await chatComplete(conn, messages, {
       temperature: 0.1,
-      maxTokens: CAPTURE_CHAT_MAX_TOKENS,
       jsonMode: true,
       timeoutMs: CAPTURE_CHAT_TIMEOUT_MS,
       taskKind: 'fast',

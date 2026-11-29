@@ -98,15 +98,20 @@ async function inspectAndRotate(
       const nextWrapped = rewrapKey(ring.previous, ring.current, item.sealed.wrappedKey, item.aad)
       await updateSealedModelSetting(
         db,
-        item.key,
+        item.target,
         fromSealedBuffer(
           { ciphertext: item.sealed.ciphertext, wrappedKey: nextWrapped },
           currentId,
+          item.aad,
         ),
       )
       rewrappedSettings++
     } else if (write && which === 'current' && item.keyId !== currentId) {
-      await updateSealedModelSetting(db, item.key, fromSealedBuffer(item.sealed, currentId))
+      await updateSealedModelSetting(
+        db,
+        item.target,
+        fromSealedBuffer(item.sealed, currentId, item.aad),
+      )
     }
   }
 

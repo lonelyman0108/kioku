@@ -32,9 +32,8 @@ import { withTx, type Db } from '../db/client'
 import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { abortableSleep, chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import {
-  CHAT_LLM_SETTING_KEY,
   loadDreamState,
-  loadResolvedModel,
+  loadResolvedModelForSlot,
   loadTidyCheckedVersions,
   mergeTidyCheckedVersions,
   recordDreamRun,
@@ -65,10 +64,6 @@ export const STANDARD_TOTAL_CHAR_BUDGET = 20_000
 const ITEM_CONTENT_LIMIT = 1_500
 const COMPACT_NEIGHBOR_EXCERPT_LIMIT = 240
 export const STANDARD_MAX_SUGGESTIONS_PER_CALL = 5
-const STANDARD_OUTPUT_TOKENS_MIN = 6_000
-const STANDARD_OUTPUT_TOKENS_MAX = 12_000
-const TIDY_OUTPUT_TOKENS_MIN = 6_000
-const TIDY_OUTPUT_TOKENS_MAX = 16_384
 const TIDY_CONTENT_LIMIT = 16_000
 const DEFAULT_TIDY_BATCH_LIMIT = 10
 const MAX_TIDY_BATCH_LIMIT = 200
@@ -80,25 +75,6 @@ const RATE_LIMIT_COOLDOWN_FALLBACK_MS = 5_000
 const QUOTA_CIRCUIT_BREAKER_THRESHOLD = 3
 const MAX_FAILED_ITEMS = 50
 const INBOX_ITEMS_LIMIT = 200
-
-export interface DynamicOutputTokensOptions {
-  min: number
-  max: number
-  overhead?: number | undefined
-  charsMultiplier?: number | undefined
-}
-
-// 按待输出或待改写正文字符数动态估算输出 token 预算，避免固定低值导致中文长文截断
-export function computeDynamicOutputTokens(
-  targetChars: number,
-  options: DynamicOutputTokensOptions,
-): number {
-  const safeChars = Math.max(0, Number.isFinite(targetChars) ? targetChars : 0)
-  const multiplier = options.charsMultiplier ?? 1.6
-  const overhead = options.overhead ?? 2_000
-  const estimated = Math.ceil(safeChars * multiplier) + overhead
-  return Math.max(options.min, Math.min(options.max, estimated))
-}
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -1392,7 +1368,7 @@ export async function runDream(
     guard.abortedReason ?? (options.signal?.aborted ? '任务已中止' : null)
 
   try {
-    const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
+    const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
     if (!conn) {
       return finish({
         mode: runMode,
@@ -1504,11 +1480,6 @@ export async function runDream(
             try {
               const promptItem = toPromptItem(row, TIDY_CONTENT_LIMIT)
               const tidyMessages = buildTidyMessages(promptItem, frequentTopics)
-              const tidyMaxTokens = computeDynamicOutputTokens(promptItem.content.length, {
-                min: TIDY_OUTPUT_TOKENS_MIN,
-                max: TIDY_OUTPUT_TOKENS_MAX,
-                overhead: 2_000,
-              })
               const tidyCallContext = {
                 purpose: 'dream_tidy' as const,
                 triggerSource: dreamTriggerSource,
@@ -1520,7 +1491,6 @@ export async function runDream(
               const res = await chatComplete(conn, tidyMessages, {
                 temperature: 0.1,
                 jsonMode: true,
-                maxTokens: tidyMaxTokens,
                 timeoutMs: TIDY_CHAT_TIMEOUT_MS,
                 stream: true,
                 taskKind: 'organize',
@@ -1547,7 +1517,6 @@ export async function runDream(
                   const repairedRes = await chatComplete(conn, repairMessages, {
                     temperature: 0,
                     jsonMode: true,
-                    maxTokens: tidyMaxTokens,
                     timeoutMs: TIDY_CHAT_TIMEOUT_MS,
                     stream: true,
                     taskKind: 'organize',
@@ -1762,11 +1731,6 @@ export async function runDream(
             packed.promptChanged,
             packed.promptNeighbors,
           )
-          const batchMaxTokens = computeDynamicOutputTokens(packed.changedChars, {
-            min: STANDARD_OUTPUT_TOKENS_MIN,
-            max: STANDARD_OUTPUT_TOKENS_MAX,
-            overhead: 2_000,
-          })
 
           const standardCallContext = {
             purpose: 'dream_standard' as const,
@@ -1780,7 +1744,6 @@ export async function runDream(
           const res = await chatComplete(conn, dreamMessages, {
             temperature: 0.2,
             jsonMode: true,
-            maxTokens: batchMaxTokens,
             timeoutMs: STANDARD_DREAM_TIMEOUT_MS,
             stream: true,
             taskKind: 'organize',
@@ -1807,7 +1770,6 @@ export async function runDream(
               const repairedRes = await chatComplete(conn, repairMessages, {
                 temperature: 0,
                 jsonMode: true,
-                maxTokens: batchMaxTokens,
                 timeoutMs: STANDARD_DREAM_TIMEOUT_MS,
                 stream: true,
                 taskKind: 'organize',

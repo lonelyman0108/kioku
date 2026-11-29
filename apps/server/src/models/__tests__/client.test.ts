@@ -277,7 +277,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       chatComplete(
         { baseUrl: lengthStub.baseUrl, model: 'test-model', apiKey: null },
         [{ role: 'user', content: 'hi' }],
-        { jsonMode: true, maxRetries: 2, retryBaseMs: 5 },
+        { jsonMode: true, maxTokens: 4_096, maxRetries: 2, retryBaseMs: 5 },
       ),
     ).rejects.toMatchObject({ category: 'length_limit', retryable: false })
     expect(lengthCalls).toBe(1)
@@ -351,7 +351,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     }
   })
 
-  it('思考等级：default 不传参数、按任务覆盖与 max_tokens 补偿、temperature 冲突与 400 降级缓存及测试探测', async () => {
+  it('思考等级：default 不传参数、默认不注入 max_tokens、按任务覆盖与显式上限透传、temperature 冲突与 400 降级缓存', async () => {
     const seenBodies: Record<string, unknown>[] = []
     const okStub = await startStubServer((_req, res, body) => {
       seenBodies.push(body)
@@ -360,38 +360,25 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     })
     closers.push(okStub.close)
 
-    // 1. default 绝对不注入 reasoning_effort；>=1000 时附带保守默认余量（+4000，封顶 16384），<1000 保持原值
+    // 1. default 绝对不注入 reasoning_effort；未传 maxTokens 时不注入 max_tokens / max_completion_tokens
     await chatComplete(
       { baseUrl: okStub.baseUrl, model: 'm-default', apiKey: null, reasoningEffort: 'default' },
       [{ role: 'user', content: 'hi' }],
-      { maxTokens: 600 },
     )
     expect(seenBodies.at(-1)?.reasoning_effort).toBeUndefined()
-    expect(seenBodies.at(-1)?.max_tokens).toBe(600)
+    expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()
+    expect(seenBodies.at(-1)?.max_completion_tokens).toBeUndefined()
 
+    // 显式传入 maxTokens 时原样透传，不做固定加码
     await chatComplete(
       { baseUrl: okStub.baseUrl, model: 'm-default', apiKey: null, reasoningEffort: 'default' },
       [{ role: 'user', content: 'hi' }],
       { maxTokens: 1_000 },
     )
     expect(seenBodies.at(-1)?.reasoning_effort).toBeUndefined()
-    expect(seenBodies.at(-1)?.max_tokens).toBe(5_000)
+    expect(seenBodies.at(-1)?.max_tokens).toBe(1_000)
 
-    await chatComplete(
-      { baseUrl: okStub.baseUrl, model: 'm-default', apiKey: null, reasoningEffort: 'default' },
-      [{ role: 'user', content: 'hi' }],
-      { maxTokens: 14_000 },
-    )
-    expect(seenBodies.at(-1)?.max_tokens).toBe(16_384)
-
-    await chatComplete(
-      { baseUrl: okStub.baseUrl, model: 'm-default', apiKey: null, reasoningEffort: 'default' },
-      [{ role: 'user', content: 'hi' }],
-      { maxTokens: 20_000 },
-    )
-    expect(seenBodies.at(-1)?.max_tokens).toBe(20_000)
-
-    // 2. 任务覆盖：fast=off 传 none 不加预算；organize=high 传 high 并 +8000
+    // 2. 任务覆盖：fast=off 传 none；organize=high 传 high；未传 maxTokens 均不注入输出上限
     const connWithOverrides = {
       baseUrl: okStub.baseUrl,
       model: 'm-reason',
@@ -401,31 +388,32 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     }
     await chatComplete(connWithOverrides, [{ role: 'user', content: 'hi' }], {
       taskKind: 'fast',
-      maxTokens: 600,
     })
     expect(seenBodies.at(-1)?.reasoning_effort).toBe('none')
-    expect(seenBodies.at(-1)?.max_tokens).toBe(600)
+    expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()
 
     await chatComplete(connWithOverrides, [{ role: 'user', content: 'hi' }], {
       taskKind: 'organize',
-      maxTokens: 2_000,
     })
     expect(seenBodies.at(-1)?.reasoning_effort).toBe('high')
-    expect(seenBodies.at(-1)?.max_tokens).toBe(10_000)
+    expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()
 
-    // 2b. 扩展思考档位：minimal (+1000)、xhigh (+12000)、max (+16000)
-    for (const [effort, expectedMax] of [
-      ['minimal', 2_000],
-      ['xhigh', 13_000],
-      ['max', 17_000],
-    ] as const) {
+    // 2b. 扩展思考档位透传 reasoning_effort，未传 maxTokens 不注入上限，显式传入时不做加码
+    for (const effort of ['minimal', 'xhigh', 'max'] as const) {
+      await chatComplete(
+        { baseUrl: okStub.baseUrl, model: 'm-frontier', apiKey: null, reasoningEffort: effort },
+        [{ role: 'user', content: 'hi' }],
+      )
+      expect(seenBodies.at(-1)?.reasoning_effort).toBe(effort)
+      expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()
+
       await chatComplete(
         { baseUrl: okStub.baseUrl, model: 'm-frontier', apiKey: null, reasoningEffort: effort },
         [{ role: 'user', content: 'hi' }],
         { maxTokens: 1_000 },
       )
       expect(seenBodies.at(-1)?.reasoning_effort).toBe(effort)
-      expect(seenBodies.at(-1)?.max_tokens).toBe(expectedMax)
+      expect(seenBodies.at(-1)?.max_tokens).toBe(1_000)
     }
 
     // 3. temperature 冲突时剥离 temperature 但保留 reasoning_effort
@@ -452,12 +440,13 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     await chatComplete(
       { baseUrl: tempStub.baseUrl, model: 'o3-mini', apiKey: null, reasoningEffort: 'medium' },
       [{ role: 'user', content: 'hi' }],
-      { temperature: 0.1, maxTokens: 1_000 },
+      { temperature: 0.1 },
     )
     expect(tempBodies).toHaveLength(2)
     expect(tempBodies[0]?.temperature).toBe(0.1)
     expect(tempBodies[1]?.temperature).toBeUndefined()
     expect(tempBodies[1]?.reasoning_effort).toBe('medium')
+    expect(tempBodies[1]?.max_tokens).toBeUndefined()
 
     // 4. 上游拒绝 reasoning_effort：运行时自动剥离并缓存 1h，测试连接直接反馈明确提示
     const fallbackBodies: Record<string, unknown>[] = []
@@ -481,6 +470,9 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     })
     expect(testRes.ok).toBe(false)
     expect(testRes.error).toContain('不支持当前思考等级')
+    expect(fallbackBodies).toHaveLength(2)
+    expect(fallbackBodies[0]?.max_tokens).toBeUndefined()
+    expect(fallbackBodies[1]?.max_tokens).toBeUndefined()
 
     fallbackBodies.length = 0
     await chatComplete(
@@ -491,13 +483,11 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
         reasoningEffort: 'high',
       },
       [{ role: 'user', content: 'call 1' }],
-      { maxTokens: 1_000 },
     )
     expect(fallbackBodies).toHaveLength(2)
     expect(fallbackBodies[0]?.reasoning_effort).toBe('high')
     expect(fallbackBodies[1]?.reasoning_effort).toBeUndefined()
-    // 降级剥离 reasoning_effort 后仍对 >=1000 请求保留 +4000 默认余量
-    expect(fallbackBodies[1]?.max_tokens).toBe(5_000)
+    expect(fallbackBodies[1]?.max_tokens).toBeUndefined()
 
     // 第二次调用直接命中进程内缓存，不再先撞一次 400
     await chatComplete(
@@ -508,7 +498,6 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
         reasoningEffort: 'high',
       },
       [{ role: 'user', content: 'call 2' }],
-      { maxTokens: 1_000 },
     )
     expect(fallbackBodies).toHaveLength(3)
     expect(fallbackBodies[2]?.reasoning_effort).toBeUndefined()
@@ -541,7 +530,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     expect(vectors).toHaveLength(1)
   })
 
-  it('0 字节空 SSE 流触发传输层重试；无关 400 不误缓存思考降级；testModelConnection high 不越过 8192', async () => {
+  it('0 字节空 SSE 流触发传输层重试；无关 400 不误缓存思考降级；testModelConnection 默认不传 max_tokens 且精准探测思考等级', async () => {
     // 1. 0 字节空 SSE 流应判为 stream_truncated 并自动重试
     let emptySseCalls = 0
     const emptySseStub = await startStubServer((_req, res) => {
@@ -631,10 +620,10 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     // 未污染缓存，因此第二次仍会先携带 reasoning_effort 尝试
     expect(alwaysBadCalls).toBe(4)
 
-    // 4. testModelConnection 探测 high 时 max_tokens 必须 <= 8192
-    let probedMaxTokens: unknown
+    // 4. testModelConnection 显式探测 high 时透传 reasoning_effort 且不传 max_tokens
+    let probedHighBody: Record<string, unknown> | undefined
     const highProbeStub = await startStubServer((_req, res, body) => {
-      probedMaxTokens = body.max_tokens
+      probedHighBody = body
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }))
     })
@@ -647,14 +636,14 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       reasoningEffort: 'high',
     })
     expect(highProbe.ok).toBe(true)
-    expect(typeof probedMaxTokens).toBe('number')
-    expect(probedMaxTokens as number).toBeGreaterThanOrEqual(256)
-    expect(probedMaxTokens as number).toBeLessThanOrEqual(8_192)
+    expect(probedHighBody?.reasoning_effort).toBe('high')
+    expect(probedHighBody?.max_tokens).toBeUndefined()
+    expect(probedHighBody?.max_completion_tokens).toBeUndefined()
 
-    // 5. testModelConnection 默认思考档位使用 256，防止默认思考模型连连通探测都截断
-    let defaultProbeMaxTokens: unknown
+    // 5. testModelConnection 默认或未设思考档位时不注入 reasoning_effort，也不传 max_tokens
+    const defaultProbeBodies: Record<string, unknown>[] = []
     const defaultProbeStub = await startStubServer((_req, res, body) => {
-      defaultProbeMaxTokens = body.max_tokens
+      defaultProbeBodies.push(body)
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }))
     })
@@ -667,21 +656,124 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       reasoningEffort: 'default',
     })
     expect(defaultProbe.ok).toBe(true)
-    expect(defaultProbeMaxTokens).toBe(256)
+    const unsetProbe = await testModelConnection('chat_llm', {
+      baseUrl: defaultProbeStub.baseUrl,
+      model: 'm-default-probe',
+      apiKey: null,
+    })
+    expect(unsetProbe.ok).toBe(true)
+    expect(defaultProbeBodies).toHaveLength(2)
+    for (const body of defaultProbeBodies) {
+      expect(body.reasoning_effort).toBeUndefined()
+      expect(body.max_tokens).toBeUndefined()
+      expect(body.max_completion_tokens).toBeUndefined()
+    }
   })
 
-  it('length_limit 透出已输出 token 与请求上限，并在小于 16384 时自动扩容重试一次', async () => {
-    // 1. 未达 16384 时自动 2x 扩容重试一次并成功
-    const expandSeen: unknown[] = []
-    const retryEvents: string[] = []
-    const expandOkStub = await startStubServer((_req, res, body) => {
-      expandSeen.push(body.max_tokens)
+  it('输出上限兜底：400 缺 max_tokens 与静默小默认截断补发大帽并缓存 1h，已发上限不循环且区分 0 正文思考耗尽提示', async () => {
+    // 1. 上游 400 明确要求 max_tokens -> 自动补发 32768 重试 1 次并缓存 1h，清理缓存后复位
+    const reqBodies: Record<string, unknown>[] = []
+    const requiredStub = await startStubServer((_req, res, body) => {
+      reqBodies.push(body)
+      if (body.max_tokens === undefined) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'max_tokens: Field required' } }))
+        return
+      }
       res.writeHead(200, { 'content-type': 'application/json' })
-      if (expandSeen.length === 1) {
+      res.end(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }))
+    })
+    closers.push(requiredStub.close)
+
+    const connRequired = { baseUrl: requiredStub.baseUrl, model: 'm-req-max', apiKey: null }
+    const reqRes = await chatComplete(connRequired, [{ role: 'user', content: '1' }], {
+      jsonMode: true,
+    })
+    expect(reqRes.content).toBe('{"ok":true}')
+    expect(reqBodies.map((b) => b.max_tokens)).toEqual([undefined, 32_768])
+
+    // 第二次命中缓存，首轮直接发 32768
+    await chatComplete(connRequired, [{ role: 'user', content: '2' }], { jsonMode: true })
+    expect(reqBodies.map((b) => b.max_tokens)).toEqual([undefined, 32_768, 32_768])
+
+    // 清理缓存后恢复默认不发 max_tokens
+    clearReasoningFallbackCache()
+    await chatComplete(connRequired, [{ role: 'user', content: '3' }], { jsonMode: true })
+    expect(reqBodies.map((b) => b.max_tokens)).toEqual([
+      undefined,
+      32_768,
+      32_768,
+      undefined,
+      32_768,
+    ])
+
+    // 1b. 422 缺失 max_completion_tokens 时一步切到 max_completion_tokens 并缓存
+    const reqMctBodies: Record<string, unknown>[] = []
+    const reqMctStub = await startStubServer((_req, res, body) => {
+      reqMctBodies.push(body)
+      if (body.max_completion_tokens === undefined) {
+        res.writeHead(422, { 'content-type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            error: { message: "Missing required parameter: 'max_completion_tokens'" },
+          }),
+        )
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+    })
+    closers.push(reqMctStub.close)
+
+    const connReqMct = { baseUrl: reqMctStub.baseUrl, model: 'm-req-mct', apiKey: null }
+    await chatComplete(connReqMct, [{ role: 'user', content: '1' }])
+    expect(reqMctBodies).toHaveLength(2)
+    expect(reqMctBodies[0]?.max_tokens).toBeUndefined()
+    expect(reqMctBodies[0]?.max_completion_tokens).toBeUndefined()
+    expect(reqMctBodies[1]?.max_tokens).toBeUndefined()
+    expect(reqMctBodies[1]?.max_completion_tokens).toBe(32_768)
+
+    await chatComplete(connReqMct, [{ role: 'user', content: '2' }])
+    expect(reqMctBodies).toHaveLength(3)
+    expect(reqMctBodies[2]?.max_completion_tokens).toBe(32_768)
+
+    // 1c. 缺 max_tokens 补发 32768 后若超上游硬上限，再夹紧至硬上限并联合缓存 Math.min(cap, 32768)
+    const chainedBodies: Record<string, unknown>[] = []
+    const chainedStub = await startStubServer((_req, res, body) => {
+      chainedBodies.push(body)
+      if (body.max_tokens === undefined) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'You must specify max_tokens' } }))
+        return
+      }
+      if (typeof body.max_tokens === 'number' && body.max_tokens > 8_192) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'max_tokens must be <= 8192' } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+    })
+    closers.push(chainedStub.close)
+
+    const connChained = { baseUrl: chainedStub.baseUrl, model: 'm-req-capped', apiKey: null }
+    await chatComplete(connChained, [{ role: 'user', content: '1' }])
+    expect(chainedBodies.map((b) => b.max_tokens)).toEqual([undefined, 32_768, 8_192])
+
+    await chatComplete(connChained, [{ role: 'user', content: '2' }])
+    expect(chainedBodies.map((b) => b.max_tokens)).toEqual([undefined, 32_768, 8_192, 8_192])
+
+    // 2. 上游不报 400 但静默套用过小默认上限 -> 补发 32768 重试 1 次成功并缓存 1h
+    const silentSeen: unknown[] = []
+    const retryEvents: string[] = []
+    const silentStub = await startStubServer((_req, res, body) => {
+      silentSeen.push(body.max_tokens)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      if (body.max_tokens === undefined) {
         res.end(
           JSON.stringify({
             choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
-            usage: { prompt_tokens: 100, completion_tokens: 6_000 },
+            usage: { prompt_tokens: 100, completion_tokens: 512 },
           }),
         )
         return
@@ -689,61 +781,127 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       res.end(
         JSON.stringify({
           choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
-          usage: { prompt_tokens: 100, completion_tokens: 7_200 },
+          usage: { prompt_tokens: 100, completion_tokens: 1_200 },
         }),
       )
     })
-    closers.push(expandOkStub.close)
+    closers.push(silentStub.close)
 
-    const expanded = await chatComplete(
-      {
-        baseUrl: expandOkStub.baseUrl,
-        model: 'm-expand',
-        apiKey: null,
-        reasoningEffort: 'default',
-      },
-      [{ role: 'user', content: 'hi' }],
-      {
-        jsonMode: true,
-        maxTokens: 2_000,
-        onRetry: ({ error }) => retryEvents.push(error.category),
-      },
-    )
-    expect(expanded.content).toBe('{"ok":true}')
-    expect(expandSeen).toEqual([6_000, 12_000])
+    const connSilent = { baseUrl: silentStub.baseUrl, model: 'm-silent-cap', apiKey: null }
+    const silentRes = await chatComplete(connSilent, [{ role: 'user', content: 'hi' }], {
+      jsonMode: true,
+      onRetry: ({ error }) => retryEvents.push(error.category),
+    })
+    expect(silentRes.content).toBe('{"ok":true}')
+    expect(silentSeen).toEqual([undefined, 32_768])
     expect(retryEvents).toEqual(['length_limit'])
 
-    // 2. 扩容到 16384 后仍被截断则仅重试一次，报错与 rawDetail 带实际用量与请求上限
-    const stillTruncSeen: unknown[] = []
-    const stillTruncStub = await startStubServer((_req, res, body) => {
-      stillTruncSeen.push(body.max_tokens)
+    // 再次调用命中缓存，首轮直接发送 32768
+    await chatComplete(connSilent, [{ role: 'user', content: 'hi 2' }], { jsonMode: true })
+    expect(silentSeen).toEqual([undefined, 32_768, 32_768])
+
+    // 2b. 未传 max_tokens 但首轮已输出 >= 32768 token 时不降级补发 32768 重试
+    let nativeExhaustCalls = 0
+    const nativeExhaustStub = await startStubServer((_req, res) => {
+      nativeExhaustCalls++
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(
         JSON.stringify({
-          choices: [{ message: { content: '{"cut":' }, finish_reason: 'length' }],
-          usage: { prompt_tokens: 200, completion_tokens: body.max_tokens },
+          choices: [{ message: { content: '' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 100, completion_tokens: 65_536 },
         }),
       )
     })
-    closers.push(stillTruncStub.close)
+    closers.push(nativeExhaustStub.close)
 
     await expect(
       chatComplete(
-        { baseUrl: stillTruncStub.baseUrl, model: 'm-still-cut', apiKey: null },
+        { baseUrl: nativeExhaustStub.baseUrl, model: 'm-native-64k', apiKey: null },
         [{ role: 'user', content: 'hi' }],
-        { jsonMode: true, maxTokens: 6_000, maxRetries: 2, retryBaseMs: 5 },
+        { jsonMode: true },
       ),
     ).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ModelClientError &&
         err.category === 'length_limit' &&
-        err.retryable === false &&
-        err.message === '对话模型输出达到长度上限被截断（已输出 16384 token，请求上限 16384）' &&
-        err.rawDetail === 'finish_reason=length completion_tokens=16384 max_tokens=16384',
+        err.message ===
+          '对话模型思考耗尽输出上限且未产出正文（已输出 65536 token，请求上限 未指定），建议调低该功能的思考等级' &&
+        err.rawDetail ===
+          'finish_reason=length output_chars=0 completion_tokens=65536 max_tokens=unset',
     )
-    expect(stillTruncSeen).toEqual([10_000, 16_384])
+    expect(nativeExhaustCalls).toBe(1)
 
-    // 3. 流式未返回 usage 且已处于 16384 时不重复扩容，文案标注「未知」与请求上限
+    // 3. 已发送显式上限或补发大帽后仍 length_limit：不循环重试，并按是否产出正文区分文案
+    const zeroOutSeen: unknown[] = []
+    const zeroOutStub = await startStubServer((_req, res, body) => {
+      zeroOutSeen.push(body.max_tokens)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [
+            {
+              message: { content: '<think>持续推理耗尽预算</think>' },
+              finish_reason: 'length',
+            },
+          ],
+          usage: { prompt_tokens: 200, completion_tokens: body.max_tokens ?? 1_024 },
+        }),
+      )
+    })
+    closers.push(zeroOutStub.close)
+
+    const connZeroOut = { baseUrl: zeroOutStub.baseUrl, model: 'm-think-exhaust', apiKey: null }
+    await expect(
+      chatComplete(connZeroOut, [{ role: 'user', content: 'hi' }], {
+        jsonMode: true,
+        maxRetries: 2,
+        retryBaseMs: 5,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ModelClientError &&
+        err.category === 'length_limit' &&
+        err.retryable === false &&
+        err.message ===
+          '对话模型思考耗尽输出上限且未产出正文（已输出 32768 token，请求上限 32768），建议调低该功能的思考等级' &&
+        err.rawDetail ===
+          'finish_reason=length output_chars=0 completion_tokens=32768 max_tokens=32768',
+    )
+    // 首轮未发上限 + 补发一次 32768 后即止，绝不循环
+    expect(zeroOutSeen).toEqual([undefined, 32_768])
+
+    // 再次调用命中缓存直接发 32768，单次即报错不再重试
+    await expect(
+      chatComplete(connZeroOut, [{ role: 'user', content: 'hi 2' }], { jsonMode: true }),
+    ).rejects.toMatchObject({ category: 'length_limit', retryable: false })
+    expect(zeroOutSeen).toEqual([undefined, 32_768, 32_768])
+
+    // 3b. 非 jsonMode 且正文为空（如连通探测思考耗尽）同样给出调低思考等级提示
+    const plainZeroStub = await startStubServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: '' }, finish_reason: 'length' }],
+        }),
+      )
+    })
+    closers.push(plainZeroStub.close)
+
+    await expect(
+      chatComplete(
+        { baseUrl: plainZeroStub.baseUrl, model: 'm-plain-zero', apiKey: null },
+        [{ role: 'user', content: 'Reply with OK.' }],
+        { maxTokens: 4_096 },
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ModelClientError &&
+        err.category === 'length_limit' &&
+        err.message ===
+          '对话模型思考耗尽输出上限且未产出正文（已输出 未知 token，请求上限 4096），建议调低该功能的思考等级',
+    )
+
+    // 4. 显式传入 maxTokens 遇 length_limit（含流式无 usage）单次直接报错，有部分正文时保留截断说明
     let sseCalls = 0
     const sseNoUsageStub = await startStubServer((_req, res) => {
       sseCalls++
@@ -762,23 +920,23 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       chatComplete(
         { baseUrl: sseNoUsageStub.baseUrl, model: 'm-sse-cut', apiKey: null },
         [{ role: 'user', content: 'hi' }],
-        { jsonMode: true, stream: true, maxTokens: 16_384 },
+        { jsonMode: true, stream: true, maxTokens: 4_096 },
       ),
     ).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ModelClientError &&
         err.category === 'length_limit' &&
-        err.message === '对话模型输出达到长度上限被截断（已输出 未知 token，请求上限 16384）' &&
-        err.rawDetail === 'finish_reason=length completion_tokens=unknown max_tokens=16384',
+        err.message === '对话模型输出达到长度上限被截断（已输出 未知 token，请求上限 4096）' &&
+        err.rawDetail === 'finish_reason=length completion_tokens=unknown max_tokens=4096',
     )
     expect(sseCalls).toBe(1)
 
-    // 4. 首轮返回 length_limit 后进入扩容重试前若外部 signal 中止，则立即停止不再发起二次请求
+    // 5. 首轮未传上限命中 length_limit 后进入补发重试前若外部 signal 中止，则立即停止且不污染缓存
     const abortController = new AbortController()
-    let abortExpandCalls = 0
+    let abortFallbackCalls = 0
     const abortRetryCategories: string[] = []
-    const abortExpandStub = await startStubServer((_req, res) => {
-      abortExpandCalls++
+    const abortFallbackStub = await startStubServer((_req, res) => {
+      abortFallbackCalls++
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -786,15 +944,14 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
         }),
       )
     })
-    closers.push(abortExpandStub.close)
+    closers.push(abortFallbackStub.close)
 
     await expect(
       chatComplete(
-        { baseUrl: abortExpandStub.baseUrl, model: 'm-abort-cut', apiKey: null },
+        { baseUrl: abortFallbackStub.baseUrl, model: 'm-abort-cut', apiKey: null },
         [{ role: 'user', content: 'hi' }],
         {
           jsonMode: true,
-          maxTokens: 2_000,
           signal: abortController.signal,
           onRetry: ({ error }) => {
             abortRetryCategories.push(error.category)
@@ -804,7 +961,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       ),
     ).rejects.toMatchObject({ category: 'cancelled' })
     expect(abortRetryCategories).toEqual(['length_limit'])
-    expect(abortExpandCalls).toBe(1)
+    expect(abortFallbackCalls).toBe(1)
   })
 
   it('传输层 400 自动适配 max_completion_tokens 与上游硬上限解析并缓存', async () => {
@@ -838,25 +995,25 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     const r1 = await chatComplete(connMct, [{ role: 'user', content: '1' }], { maxTokens: 1_000 })
     expect(r1.content).toBe('{"ok":true}')
     expect(mctBodies).toHaveLength(2)
-    expect(mctBodies[0]?.max_tokens).toBe(9_000)
+    expect(mctBodies[0]?.max_tokens).toBe(1_000)
     expect(mctBodies[1]?.max_tokens).toBeUndefined()
-    expect(mctBodies[1]?.max_completion_tokens).toBe(9_000)
+    expect(mctBodies[1]?.max_completion_tokens).toBe(1_000)
     expect(mctBodies[1]?.reasoning_effort).toBe('high')
 
     // 第二次直接命中缓存，首轮即发送 max_completion_tokens
     await chatComplete(connMct, [{ role: 'user', content: '2' }], { maxTokens: 1_000 })
     expect(mctBodies).toHaveLength(3)
     expect(mctBodies[2]?.max_tokens).toBeUndefined()
-    expect(mctBodies[2]?.max_completion_tokens).toBe(9_000)
+    expect(mctBodies[2]?.max_completion_tokens).toBe(1_000)
 
     // 清理缓存后重新从 max_tokens 起步
     clearModelCompatibilityCaches()
     await chatComplete(connMct, [{ role: 'user', content: '3' }], { maxTokens: 1_000 })
     expect(mctBodies).toHaveLength(5)
-    expect(mctBodies[3]?.max_tokens).toBe(9_000)
-    expect(mctBodies[4]?.max_completion_tokens).toBe(9_000)
+    expect(mctBodies[3]?.max_tokens).toBe(1_000)
+    expect(mctBodies[4]?.max_completion_tokens).toBe(1_000)
 
-    // 2. 400 上限数值解析（range / <= / maximum）：自动夹紧重试、缓存，且命中硬上限截断时不再无意义扩容
+    // 2. 400 上限数值解析（range / <= / maximum）：自动夹紧重试并缓存
     const capCases = [
       {
         model: 'deepseek-cap',
@@ -898,7 +1055,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       const connCap = { baseUrl: capStub.baseUrl, model: item.model, apiKey: null }
       await chatComplete(connCap, [{ role: 'user', content: '1' }], { maxTokens: 12_000 })
       expect(capBodies).toHaveLength(2)
-      expect(capBodies[0]?.max_tokens).toBe(16_000)
+      expect(capBodies[0]?.max_tokens).toBe(12_000)
       expect(capBodies[1]?.max_tokens).toBe(item.cap)
       expect(capBodies[1]?.max_completion_tokens).toBeUndefined()
 
@@ -908,7 +1065,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       expect(capBodies[2]?.max_tokens).toBe(item.cap)
     }
 
-    // 3. 已夹紧至上游硬上限仍返回 finish_reason=length 时，不越过硬上限重复扩容
+    // 3. 已夹紧至上游硬上限仍返回 finish_reason=length 时，直接报错不再循环
     const cappedTruncBodies: Record<string, unknown>[] = []
     const cappedTruncStub = await startStubServer((_req, res, body) => {
       cappedTruncBodies.push(body)
@@ -940,8 +1097,8 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
         err.category === 'length_limit' &&
         err.message === '对话模型输出达到长度上限被截断（已输出 4096 token，请求上限 4096）',
     )
-    // 1 次撞 400（12000）+ 1 次夹紧重试（4096），不再尝试扩容到 8192
-    expect(cappedTruncBodies.map((b) => b.max_tokens)).toEqual([12_000, 4_096])
+    // 1 次撞 400（8000）+ 1 次夹紧重试（4096）
+    expect(cappedTruncBodies.map((b) => b.max_tokens)).toEqual([8_000, 4_096])
 
     // 4. 负向校验：JSON 外层 code:400、prompt token 数、模型年份与无上限数值的 Unsupported value 不应误夹紧或污染缓存
     const falsePositiveCases = [
@@ -992,10 +1149,10 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       // 不应误夹紧重试，也不应误切 max_completion_tokens 重试
       expect(fpBodies).toHaveLength(1)
 
-      // 再次调用仍按原预算 10000（6000 + 4000 默认余量）发 max_tokens，证明未污染上限与协议缓存
+      // 再次调用仍按原显式上限 6000 发 max_tokens，证明未污染上限与协议缓存
       await chatComplete(connFp, [{ role: 'user', content: '2' }], { maxTokens: 6_000 })
       expect(fpBodies).toHaveLength(2)
-      expect(fpBodies[1]?.max_tokens).toBe(10_000)
+      expect(fpBodies[1]?.max_tokens).toBe(6_000)
       expect(fpBodies[1]?.max_completion_tokens).toBeUndefined()
     }
   })
@@ -1185,8 +1342,8 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     ])
   })
 
-  it('混合重试记账：length_limit 扩容累加历次计费 token，429/503 重试与 embedTexts 均聚合为 1 条逻辑调用', async () => {
-    // 1. length_limit 自动扩容：尝试 1（100+6000）+ 尝试 2（100+7200）= 200+13200=13400，不重算不漏算
+  it('混合重试记账：静默小上限补发兜底累加历次计费 token，429/503 重试与 embedTexts 均聚合为 1 条逻辑调用', async () => {
+    // 1. 静默小上限触发补发大帽：尝试 1（100+512）+ 尝试 2（100+1200）= 200+1712=1912，不重算不漏算
     const expandEvents: ModelCallTelemetryEvent[] = []
     let expandCalls = 0
     const expandStub = await startStubServer((_req, res) => {
@@ -1200,7 +1357,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
           JSON.stringify({
             model: 'gpt-real',
             choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
-            usage: { prompt_tokens: 100, completion_tokens: 6_000, total_tokens: 6_100 },
+            usage: { prompt_tokens: 100, completion_tokens: 512, total_tokens: 612 },
           }),
         )
         return
@@ -1211,8 +1368,8 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
           choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
           usage: {
             prompt_tokens: 100,
-            completion_tokens: 7_200,
-            total_tokens: 7_300,
+            completion_tokens: 1_200,
+            total_tokens: 1_300,
             prompt_tokens_details: { cached_tokens: 80 },
           },
         }),
@@ -1230,7 +1387,6 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       [{ role: 'user', content: 'generate json' }],
       {
         jsonMode: true,
-        maxTokens: 2_000,
         callContext: {
           purpose: 'dream_standard',
           triggerSource: 'scheduled',
@@ -1244,8 +1400,8 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       attemptCount: 2,
       usageStatus: 'reported',
       promptTokens: 200,
-      completionTokens: 13_200,
-      totalTokens: 13_400,
+      completionTokens: 1_712,
+      totalTokens: 1_912,
       cachedPromptTokens: 80,
       responseModel: 'gpt-real',
       upstreamRequestId: 'exp-2',
@@ -1258,7 +1414,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       httpStatus: 200,
       errorCategory: 'length_limit',
       promptTokens: 100,
-      completionTokens: 6_000,
+      completionTokens: 512,
     })
 
     // 2. embedTexts 503 重试聚合为 1 条并读取 usage 与输入字符数；onCallRecord 抛错不影响主流程
@@ -1365,5 +1521,67 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       triggerSource: 'console',
     })
     expect(testEvents[1]?.status).toBe('ok')
+  })
+
+  it('静默小默认仅针对 <=4096 的小上限触发，且补发后仍未突破上限时不污染 1h 缓存', async () => {
+    // 1. 8K 模型正常/思考截断（completion_tokens=8192）绝不触发静默小默认补发
+    let largeCapCalls = 0
+    const largeCapStub = await startStubServer((_req, res) => {
+      largeCapCalls++
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: '' }, finish_reason: 'length' }],
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 8_192,
+            completion_tokens_details: { reasoning_tokens: 8_192 },
+          },
+        }),
+      )
+    })
+    closers.push(largeCapStub.close)
+
+    await expect(
+      chatComplete(
+        { baseUrl: largeCapStub.baseUrl, model: 'm-8k', apiKey: null },
+        [{ role: 'user', content: 'think hard' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(largeCapCalls).toBe(1)
+
+    // 2. 4096 截断后补发 32768 依然停在 4096（并非缺 max_tokens 所致）：不得写入 1h 缓存
+    const seenMaxTokens: unknown[] = []
+    const fixed4kStub = await startStubServer((_req, res, body) => {
+      seenMaxTokens.push(body.max_tokens)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 100, completion_tokens: 4_096 },
+        }),
+      )
+    })
+    closers.push(fixed4kStub.close)
+
+    await expect(
+      chatComplete(
+        { baseUrl: fixed4kStub.baseUrl, model: 'm-fixed-4k', apiKey: null },
+        [{ role: 'user', content: 'first' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(seenMaxTokens).toEqual([undefined, 32_768])
+
+    // 后续调用应重新默认不传 max_tokens，证明缓存未被污染
+    await expect(
+      chatComplete(
+        { baseUrl: fixed4kStub.baseUrl, model: 'm-fixed-4k', apiKey: null },
+        [{ role: 'user', content: 'second' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(seenMaxTokens[2]).toBeUndefined()
   })
 })
