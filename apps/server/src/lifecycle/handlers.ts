@@ -153,6 +153,11 @@ export async function handleLifecycleEvent(
       focus,
       limit: PROMPT_RECALL_LIMIT,
       semanticTimeoutMs: PROMPT_SEMANTIC_TIMEOUT_MS,
+      callContext: {
+        purpose: 'recall_prompt',
+        triggerSource: 'agent_lifecycle',
+        apiKeyId: key.keyId,
+      },
     })
     const block = formatRecallBlock(candidates, event.sessionId)
     return {

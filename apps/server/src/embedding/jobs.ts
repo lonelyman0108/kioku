@@ -17,12 +17,19 @@ export async function runEmbedBatch(
   masterKey: MasterKey | null,
   targets: readonly EmbedJobTarget[],
   signal?: AbortSignal,
+  jobId?: string,
 ): Promise<number> {
   return embedEntryIds(
     db,
     masterKey,
     targets.map((t) => t.entryId),
     signal,
+    undefined,
+    {
+      purpose: 'embed_entry',
+      triggerSource: 'system',
+      ...(jobId ? { jobId } : {}),
+    },
   )
 }
 
@@ -59,6 +66,7 @@ export async function runBackfillEmbeddings(
   masterKey: MasterKey | null,
   signal?: AbortSignal,
   onProgress?: (progress: EmbedProgress) => void,
+  jobId?: string,
 ): Promise<number> {
   const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY)
   if (!conn) return 0
@@ -66,5 +74,9 @@ export async function runBackfillEmbeddings(
   const targetIds = await findMissingEmbeddingIds(db, conn.model)
   if (!targetIds.length) return 0
   onProgress?.({ processed: 0, total: targetIds.length, model: conn.model })
-  return embedEntryIds(db, masterKey, targetIds, signal, onProgress)
+  return embedEntryIds(db, masterKey, targetIds, signal, onProgress, {
+    purpose: 'embed_backfill',
+    triggerSource: 'system',
+    ...(jobId ? { jobId } : {}),
+  })
 }

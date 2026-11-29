@@ -12,6 +12,7 @@ export const SETTINGS_SECTIONS = [
   'embed',
   'chat',
   'schedule',
+  'usage',
   'account',
   'transfer',
 ] as const
@@ -29,6 +30,7 @@ function mapSettingsToken(token: string | null): SettingsSection | null {
   if (token === 'embed' || token === 'embedding') return 'embed'
   if (token === 'chat' || token === 'models') return 'chat'
   if (token === 'schedule') return 'schedule'
+  if (token === 'usage') return 'usage'
   if (token === 'account') return 'account'
   if (token === 'transfer') return 'transfer'
   return null
@@ -128,6 +130,31 @@ export const settingsRoute = (tab: SettingsRouteTarget = 'keys') => ({
   name: 'settings' as const,
   params: { tab },
 })
+
+export interface ModelUsageRouteQuery {
+  tab?: 'overview' | 'logs' | 'settings'
+  range?: '24h' | '7d' | '30d' | '90d'
+  kind?: 'embedding' | 'chat_llm'
+  purpose?: string
+  status?: 'ok' | 'error' | 'cancelled'
+  dreamRunId?: string
+  jobId?: string
+  entryShortId?: string
+}
+
+export const modelUsageRoute = (query?: ModelUsageRouteQuery) => {
+  const clean: LocationQueryRaw = {}
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (typeof v === 'string' && v.trim()) clean[k] = v.trim()
+    }
+  }
+  return {
+    name: 'settings' as const,
+    params: { tab: 'usage' as const },
+    ...(Object.keys(clean).length > 0 ? { query: clean } : {}),
+  }
+}
 
 let setupDone = false
 

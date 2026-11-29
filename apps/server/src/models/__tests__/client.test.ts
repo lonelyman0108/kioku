@@ -10,8 +10,10 @@ import {
   clearReasoningFallbackCache,
   embedTexts,
   ModelClientError,
+  normalizeUsage,
   stripThinkTags,
   testModelConnection,
+  type ModelCallTelemetryEvent,
 } from '../client'
 
 async function startStubServer(
@@ -996,5 +998,372 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       expect(fpBodies[1]?.max_tokens).toBe(10_000)
       expect(fpBodies[1]?.max_completion_tokens).toBeUndefined()
     }
+  })
+
+  it('normalizeUsage 精确解析多厂商字段并区分 reported / partial / missing', () => {
+    expect(
+      normalizeUsage(
+        {
+          prompt_tokens: 1_200,
+          completion_tokens: 300,
+          prompt_tokens_details: { cached_tokens: 400 },
+          completion_tokens_details: { reasoning_tokens: 180 },
+        },
+        'chat_llm',
+      ),
+    ).toEqual({
+      usageStatus: 'reported',
+      promptTokens: 1_200,
+      completionTokens: 300,
+      totalTokens: 1_500,
+      cachedPromptTokens: 400,
+      cacheWriteTokens: null,
+      reasoningTokens: 180,
+    })
+
+    // DeepSeek 顶层 prompt_cache_hit_tokens
+    expect(
+      normalizeUsage(
+        {
+          prompt_tokens: 800,
+          completion_tokens: 100,
+          total_tokens: 900,
+          prompt_cache_hit_tokens: 600,
+        },
+        'chat_llm',
+      ),
+    ).toMatchObject({
+      usageStatus: 'reported',
+      cachedPromptTokens: 600,
+    })
+
+    // Anthropic 兼容字段：input_tokens 不含 cache_read 与 cache_creation，归一化为总输入 token
+    expect(
+      normalizeUsage(
+        {
+          input_tokens: 500,
+          output_tokens: 200,
+          cache_read_input_tokens: 150,
+          cache_creation_input_tokens: 50,
+        },
+        'chat_llm',
+      ),
+    ).toEqual({
+      usageStatus: 'reported',
+      promptTokens: 700,
+      completionTokens: 200,
+      totalTokens: 900,
+      cachedPromptTokens: 150,
+      cacheWriteTokens: 50,
+      reasoningTokens: null,
+    })
+
+    // Anthropic 高缓存命中场景（cache_read_input_tokens 远大于 input_tokens）
+    expect(
+      normalizeUsage(
+        {
+          input_tokens: 200,
+          cache_read_input_tokens: 8_000,
+          cache_creation_input_tokens: 100,
+          output_tokens: 50,
+        },
+        'chat_llm',
+      ),
+    ).toEqual({
+      usageStatus: 'reported',
+      promptTokens: 8_300,
+      completionTokens: 50,
+      totalTokens: 8_350,
+      cachedPromptTokens: 8_000,
+      cacheWriteTokens: 100,
+      reasoningTokens: null,
+    })
+
+    // 仅部分字段 -> partial；缺失 -> missing 且绝不伪造 0
+    expect(normalizeUsage({ prompt_tokens: 100 }, 'chat_llm')).toMatchObject({
+      usageStatus: 'partial',
+      promptTokens: 100,
+      completionTokens: null,
+      totalTokens: null,
+    })
+    expect(normalizeUsage(undefined, 'chat_llm')).toEqual({
+      usageStatus: 'missing',
+      promptTokens: null,
+      completionTokens: null,
+      totalTokens: null,
+      cachedPromptTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+    })
+
+    // Embedding 仅取输入与总 token
+    expect(normalizeUsage({ prompt_tokens: 64, total_tokens: 64 }, 'embedding')).toEqual({
+      usageStatus: 'reported',
+      promptTokens: 64,
+      completionTokens: null,
+      totalTokens: 64,
+      cachedPromptTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+    })
+  })
+
+  it('流式默认注入 stream_options.include_usage，遇 400 自动剥离重试、缓存 1h 并随清理缓存复位', async () => {
+    const seenStreamOptions: unknown[] = []
+    const events: ModelCallTelemetryEvent[] = []
+    const stub = await startStubServer((_req, res, body) => {
+      seenStreamOptions.push(body.stream_options)
+      if (body.stream_options !== undefined) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'Unknown parameter: stream_options' } }))
+        return
+      }
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'x-request-id': 'hdr-req-stream',
+      })
+      res.write(
+        `data: ${JSON.stringify({
+          id: 'chatcmpl-123',
+          model: 'routed-real-model',
+          choices: [{ delta: { content: 'hello' } }],
+        })}\n\n`,
+      )
+      res.write('data: [DONE]\n\n')
+      res.end()
+    })
+    closers.push(stub.close)
+
+    const conn = {
+      baseUrl: stub.baseUrl,
+      model: 'legacy-stream-model',
+      apiKey: null,
+      onCallRecord: (e: ModelCallTelemetryEvent) => events.push(e),
+    }
+
+    const r1 = await chatComplete(conn, [{ role: 'user', content: 'hi' }], {
+      stream: true,
+      callContext: { purpose: 'single_tidy', triggerSource: 'console' },
+    })
+    expect(r1.content).toBe('hello')
+    expect(seenStreamOptions).toEqual([{ include_usage: true }, undefined])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      status: 'ok',
+      attemptCount: 2,
+      responseModel: 'routed-real-model',
+      upstreamRequestId: 'chatcmpl-123',
+      usageStatus: 'missing',
+      promptTokens: null,
+      completionTokens: null,
+      isStream: true,
+    })
+    expect(events[0]?.retryAttempts).toHaveLength(1)
+    expect(events[0]?.retryAttempts?.[0]).toMatchObject({
+      attempt: 1,
+      kind: 'downgrade',
+      httpStatus: 400,
+      errorCategory: 'bad_request',
+    })
+    expect(events[0]?.ttftMs).toBeTypeOf('number')
+
+    // 第二次命中 streamOptionsUnsupportedCache，不再发 stream_options
+    await chatComplete(conn, [{ role: 'user', content: 'hi again' }], { stream: true })
+    expect(seenStreamOptions).toEqual([{ include_usage: true }, undefined, undefined])
+    expect(events[1]?.attemptCount).toBe(1)
+    expect(events[1]?.retryAttempts).toBeNull()
+
+    // 清理缓存后恢复发送 stream_options
+    clearModelCompatibilityCaches()
+    await chatComplete(conn, [{ role: 'user', content: 'hi third' }], { stream: true })
+    expect(seenStreamOptions).toEqual([
+      { include_usage: true },
+      undefined,
+      undefined,
+      { include_usage: true },
+      undefined,
+    ])
+  })
+
+  it('混合重试记账：length_limit 扩容累加历次计费 token，429/503 重试与 embedTexts 均聚合为 1 条逻辑调用', async () => {
+    // 1. length_limit 自动扩容：尝试 1（100+6000）+ 尝试 2（100+7200）= 200+13200=13400，不重算不漏算
+    const expandEvents: ModelCallTelemetryEvent[] = []
+    let expandCalls = 0
+    const expandStub = await startStubServer((_req, res) => {
+      expandCalls++
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'x-request-id': `exp-${expandCalls}`,
+      })
+      if (expandCalls === 1) {
+        res.end(
+          JSON.stringify({
+            model: 'gpt-real',
+            choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 100, completion_tokens: 6_000, total_tokens: 6_100 },
+          }),
+        )
+        return
+      }
+      res.end(
+        JSON.stringify({
+          model: 'gpt-real',
+          choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 7_200,
+            total_tokens: 7_300,
+            prompt_tokens_details: { cached_tokens: 80 },
+          },
+        }),
+      )
+    })
+    closers.push(expandStub.close)
+
+    await chatComplete(
+      {
+        baseUrl: expandStub.baseUrl,
+        model: 'gpt-alias',
+        apiKey: null,
+        onCallRecord: (e) => expandEvents.push(e),
+      },
+      [{ role: 'user', content: 'generate json' }],
+      {
+        jsonMode: true,
+        maxTokens: 2_000,
+        callContext: {
+          purpose: 'dream_standard',
+          triggerSource: 'scheduled',
+          dreamRunId: 'run-expand-1',
+        },
+      },
+    )
+    expect(expandEvents).toHaveLength(1)
+    expect(expandEvents[0]).toMatchObject({
+      status: 'ok',
+      attemptCount: 2,
+      usageStatus: 'reported',
+      promptTokens: 200,
+      completionTokens: 13_200,
+      totalTokens: 13_400,
+      cachedPromptTokens: 80,
+      responseModel: 'gpt-real',
+      upstreamRequestId: 'exp-2',
+      finishReason: 'stop',
+    })
+    expect(expandEvents[0]?.retryAttempts).toHaveLength(1)
+    expect(expandEvents[0]?.retryAttempts?.[0]).toMatchObject({
+      attempt: 1,
+      kind: 'expand',
+      httpStatus: 200,
+      errorCategory: 'length_limit',
+      promptTokens: 100,
+      completionTokens: 6_000,
+    })
+
+    // 2. embedTexts 503 重试聚合为 1 条并读取 usage 与输入字符数；onCallRecord 抛错不影响主流程
+    const embedEvents: ModelCallTelemetryEvent[] = []
+    let embedCalls = 0
+    const embedStub = await startStubServer((_req, res) => {
+      embedCalls++
+      if (embedCalls === 1) {
+        res.writeHead(503, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'overloaded' } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'emb-req-9' })
+      res.end(
+        JSON.stringify({
+          model: 'bge-m3-actual',
+          data: [
+            { index: 0, embedding: new Array<number>(EMBEDDING_DIMENSIONS).fill(0.1) },
+            { index: 1, embedding: new Array<number>(EMBEDDING_DIMENSIONS).fill(0.2) },
+          ],
+          usage: { prompt_tokens: 42, total_tokens: 42 },
+        }),
+      )
+    })
+    closers.push(embedStub.close)
+
+    const vectors = await embedTexts(
+      {
+        baseUrl: embedStub.baseUrl,
+        model: 'bge-m3',
+        apiKey: null,
+        onCallRecord: (e) => {
+          embedEvents.push(e)
+          throw new Error('telemetry consumer crash')
+        },
+      },
+      ['hello', 'world!'],
+      {
+        maxRetries: 1,
+        retryBaseMs: 5,
+        callContext: {
+          purpose: 'embed_entry',
+          triggerSource: 'system',
+          entryShortIds: ['m-234abc'],
+        },
+      },
+    )
+    expect(vectors).toHaveLength(2)
+    expect(embedEvents).toHaveLength(1)
+    expect(embedEvents[0]).toMatchObject({
+      modelKind: 'embedding',
+      status: 'ok',
+      attemptCount: 2,
+      usageStatus: 'reported',
+      promptTokens: 42,
+      completionTokens: null,
+      totalTokens: 42,
+      inputCount: 2,
+      inputChars: 11,
+      outputChars: 0,
+      responseModel: 'bge-m3-actual',
+      upstreamRequestId: 'emb-req-9',
+    })
+    expect(embedEvents[0]?.retryAttempts).toHaveLength(1)
+    expect(embedEvents[0]?.retryAttempts?.[0]).toMatchObject({
+      attempt: 1,
+      kind: 'retry',
+      httpStatus: 503,
+      errorCategory: 'server',
+    })
+
+    // 3. testModelConnection 思考等级回退探测分别记录 model_test 与 fallback_probe
+    const testEvents: ModelCallTelemetryEvent[] = []
+    const fallbackStub = await startStubServer((_req, res, body) => {
+      if (body.reasoning_effort !== undefined) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'Unknown parameter: reasoning_effort' } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 8, completion_tokens: 2 },
+        }),
+      )
+    })
+    closers.push(fallbackStub.close)
+
+    const probeRes = await testModelConnection('chat_llm', {
+      baseUrl: fallbackStub.baseUrl,
+      model: 'no-reason',
+      apiKey: null,
+      reasoningEffort: 'high',
+      onCallRecord: (e) => testEvents.push(e),
+    })
+    expect(probeRes.ok).toBe(false)
+    expect(testEvents).toHaveLength(2)
+    expect(testEvents[0]?.context).toEqual({ purpose: 'model_test', triggerSource: 'console' })
+    expect(testEvents[0]?.status).toBe('error')
+    expect(testEvents[1]?.context).toEqual({
+      purpose: 'model_test',
+      subStage: 'fallback_probe',
+      triggerSource: 'console',
+    })
+    expect(testEvents[1]?.status).toBe('ok')
   })
 })

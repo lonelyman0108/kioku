@@ -1348,6 +1348,12 @@ async function planRefineCapture(
       taskKind: 'organize',
       maxRetries: 0,
       ...(options.signal ? { signal: options.signal } : {}),
+      callContext: {
+        purpose: 'capture_refine',
+        triggerSource: 'console',
+        entryIds: [row.id],
+        entryShortIds: [row.shortId],
+      },
     })
     rawContent = result.content
   } catch (err) {
@@ -1415,6 +1421,10 @@ async function loadCaptureCandidates(
     limit: CAPTURE_RECALL_LIMIT,
     minScore: CAPTURE_RECALL_MIN_SCORE,
     includeLinks: false,
+    callContext: {
+      purpose: 'recall_capture',
+      triggerSource: 'console',
+    },
   })
   const recalledScoreById = new Map(recalled.map((c) => [c.entryId, c.score]))
 
@@ -1540,6 +1550,15 @@ export async function planCapture(
       taskKind: 'fast',
       maxRetries: 0,
       ...(options.signal ? { signal: options.signal } : {}),
+      callContext: {
+        purpose: 'capture_plan',
+        triggerSource: 'console',
+        ...(candidates.length
+          ? {
+              entryShortIds: candidates.map((c) => c.shortId),
+            }
+          : {}),
+      },
     })
     rawContent = result.content
   } catch (err) {

@@ -17,6 +17,15 @@ import {
   type EntryKind,
   type EntryTab,
   type HygieneSweepFixKind,
+  type ModelCallPurpose,
+  type ModelCallStatus,
+  type ModelCallSubStage,
+  type ModelCallTriggerSource,
+  type ModelErrorCategory,
+  type ModelKind,
+  type ModelRetryAttemptKind,
+  type ModelUsageRange,
+  type ModelUsageStatus,
   type ReasoningEffort,
 } from '@kioku/contracts'
 
@@ -390,4 +399,98 @@ export function credentialFieldLabel(
   const fromTemplate = CREDENTIAL_TEMPLATES[kind].fields.find((f) => f.name === fieldName)?.label
   if (fromTemplate) return fromTemplate
   return CREDENTIAL_FIELD_FALLBACK_LABELS[fieldName] ?? fieldName
+}
+
+export const modelKindLabels: Record<ModelKind, string> = {
+  chat_llm: '对话模型',
+  embedding: '嵌入模型',
+}
+
+export const modelUsageRangeLabels: Record<ModelUsageRange, string> = {
+  '24h': '24 小时',
+  '7d': '7 天',
+  '30d': '30 天',
+  '90d': '90 天',
+}
+
+export const modelCallPurposeLabels: Record<ModelCallPurpose, string> = {
+  embed_entry: '记忆向量化',
+  embed_backfill: '向量索引补齐',
+  recall_prompt: '对话自动召回',
+  recall_api: '接口语义检索',
+  recall_mcp: 'MCP 语义检索',
+  recall_console: '控制台语义检索',
+  recall_capture: '随手记查重检索',
+  extract_episode: '会话摘要抽取',
+  capture_plan: '随手记结构化',
+  capture_refine: '随手记归并修订',
+  single_tidy: '单条规范整理',
+  single_cross_check: '单条查重关联',
+  revise_suggestion: '按说明修订建议',
+  dream_standard: '增量整理',
+  dream_tidy: '批量规范整理',
+  dream_cross_memory: '查重与关联',
+  model_test: '模型连接测试',
+}
+
+export const modelCallSubStageLabels: Record<ModelCallSubStage, string> = {
+  repair_json: '格式纠错',
+  cluster: '重复簇判断',
+  habit: '跨会话偏好',
+  episode: '摘要提炼',
+  links: '双链推荐',
+  boot_trim: '常驻巡检',
+  reconcile_locate: '摘要定位',
+  reconcile_patch: '摘要对账',
+  fallback_probe: '回退探测',
+}
+
+export const modelCallTriggerLabels: Record<ModelCallTriggerSource, string> = {
+  console: '控制台',
+  agent_api: '访问接口',
+  agent_mcp: 'MCP 客户端',
+  agent_lifecycle: '会话钩子',
+  scheduled: '定时计划',
+  system: '后台任务',
+}
+
+export const modelCallStatusLabels: Record<ModelCallStatus, string> = {
+  ok: '成功',
+  error: '失败',
+  cancelled: '已取消',
+}
+
+export const modelUsageStatusLabels: Record<ModelUsageStatus, string> = {
+  reported: '已上报',
+  partial: '部分上报',
+  missing: '未上报',
+}
+
+export const modelErrorCategoryLabels: Record<ModelErrorCategory, string> = {
+  auth: '鉴权失败',
+  quota: '额度不足',
+  rate_limit: '触发限流',
+  timeout: '请求超时',
+  stream_truncated: '流式中断',
+  network: '网络中断',
+  server: '上游服务异常',
+  not_found: '模型不存在',
+  bad_request: '参数不兼容',
+  context_length: '上下文超长',
+  length_limit: '输出超长截断',
+  cancelled: '已取消',
+  unknown: '未知错误',
+}
+
+export const modelRetryAttemptKindLabels: Record<ModelRetryAttemptKind, string> = {
+  retry: '退避重试',
+  downgrade: '参数降级',
+  expand: '放宽输出上限',
+}
+
+export function formatModelCallPurpose(purpose: string, subStage?: string | null): string {
+  const base = (modelCallPurposeLabels as Record<string, string>)[purpose] ?? purpose
+  if (!subStage) return base
+  const stage = (modelCallSubStageLabels as Record<string, string>)[subStage] ?? subStage
+  return `${base} · ${stage}`
 }

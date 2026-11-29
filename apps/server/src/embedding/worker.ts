@@ -1,4 +1,4 @@
-import type { EmbeddingCoverage } from '@kioku/contracts'
+import type { EmbeddingCoverage, ModelCallTriggerSource } from '@kioku/contracts'
 import { and, count, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
@@ -10,6 +10,12 @@ import { EMBEDDING_SETTING_KEY, loadResolvedModel } from '../models/store'
 import { buildEmbeddingText, embeddingContentHash } from './text'
 
 export const EMBED_BATCH = 32
+
+export interface EmbedCallMeta {
+  purpose?: 'embed_entry' | 'embed_backfill' | undefined
+  triggerSource?: ModelCallTriggerSource | undefined
+  jobId?: string | undefined
+}
 
 export async function getEmbeddingCoverage(
   db: Db,
@@ -51,6 +57,7 @@ export async function embedEntryIds(
   entryIds: readonly string[],
   signal?: AbortSignal,
   onProgress?: (progress: EmbedProgress) => void,
+  callMeta?: EmbedCallMeta,
 ): Promise<number> {
   if (!entryIds.length) return 0
   const conn = await loadResolvedModel(db, masterKey, EMBEDDING_SETTING_KEY)
@@ -89,13 +96,13 @@ export async function embedEntryIds(
     )
   const hashById = new Map(existing.map((e) => [e.entryId, e.contentHash]))
 
-  const pending: { id: string; text: string; hash: string }[] = []
+  const pending: { id: string; shortId: string; text: string; hash: string }[] = []
   for (const row of rows) {
     const text = buildEmbeddingText(row)
     if (!text) continue
     const hash = embeddingContentHash(text)
     if (hashById.get(row.id) === hash) continue
-    pending.push({ id: row.id, text, hash })
+    pending.push({ id: row.id, shortId: row.shortId, text, hash })
   }
   if (!pending.length) return 0
 
@@ -113,6 +120,13 @@ export async function embedEntryIds(
         {
           maxRetries: 1,
           ...(signal ? { signal } : {}),
+          callContext: {
+            purpose: callMeta?.purpose ?? 'embed_entry',
+            triggerSource: callMeta?.triggerSource ?? 'system',
+            entryIds: chunk.map((c) => c.id),
+            entryShortIds: chunk.map((c) => c.shortId),
+            ...(callMeta?.jobId ? { jobId: callMeta.jobId } : {}),
+          },
         },
       )
     } catch (err) {

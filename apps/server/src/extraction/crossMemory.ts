@@ -14,6 +14,7 @@ import {
   type DreamProgress,
   type DreamScope,
   type DreamSuggestionKind,
+  type ModelCallTriggerSource,
   type SingleCrossCheckResponse,
 } from '@kioku/contracts'
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
@@ -29,7 +30,12 @@ import {
   entryLinks,
 } from '../db/schema'
 import { MemoryError } from '../memory/errors'
-import { chatComplete, ModelClientError, type ModelConnection } from '../models/client'
+import {
+  chatComplete,
+  ModelClientError,
+  type ModelCallContext,
+  type ModelConnection,
+} from '../models/client'
 import { CHAT_LLM_SETTING_KEY, loadResolvedModel } from '../models/store'
 import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
 import { CaptureAbortedError } from './capture'
@@ -911,6 +917,7 @@ async function runSingleLlmMicroTask(
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
+    callContext?: ModelCallContext | undefined
     onRetry: () => void
   },
 ): Promise<
@@ -926,6 +933,7 @@ async function runSingleLlmMicroTask(
     maxRetries: options.maxRetries,
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
       if (error.category === 'rate_limit') guard.recordRateLimit(error)
@@ -953,6 +961,9 @@ async function runSingleLlmMicroTask(
         taskKind: 'organize',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.callContext
+          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
+          : {}),
       })
       guard.recordSuccess()
       evaluated = evaluateDreamResponse(repaired.content, catalog, {
@@ -972,6 +983,7 @@ async function runReconcileLocateCall(
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
+    callContext?: ModelCallContext | undefined
     onRetry: () => void
   },
 ) {
@@ -986,6 +998,7 @@ async function runReconcileLocateCall(
     maxRetries: options.maxRetries,
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
       if (error.category === 'rate_limit') guard.recordRateLimit(error)
@@ -1011,6 +1024,9 @@ async function runReconcileLocateCall(
         taskKind: 'organize',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.callContext
+          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
+          : {}),
       })
       guard.recordSuccess()
       evaluated = parseReconcileLocateResponse(repaired.content, allowedShortIds)
@@ -1028,6 +1044,7 @@ async function runReconcilePatchCall(
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
+    callContext?: ModelCallContext | undefined
     onRetry: () => void
   },
 ) {
@@ -1042,6 +1059,7 @@ async function runReconcilePatchCall(
     maxRetries: options.maxRetries,
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
       if (error.category === 'rate_limit') guard.recordRateLimit(error)
@@ -1067,12 +1085,22 @@ async function runReconcilePatchCall(
         taskKind: 'organize',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
+        ...(options.callContext
+          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
+          : {}),
       })
       guard.recordSuccess()
       evaluated = parseReconcilePatchResponse(repaired.content)
     }
   }
   return evaluated
+}
+
+export interface CrossMemoryCallMeta {
+  purpose: 'dream_cross_memory' | 'single_cross_check'
+  triggerSource: ModelCallTriggerSource
+  dreamRunId?: string | undefined
+  jobId?: string | undefined
 }
 
 export interface CrossMemoryOptions {
@@ -1083,6 +1111,7 @@ export interface CrossMemoryOptions {
   cooldownFallbackMs?: number | undefined
   signal?: AbortSignal | undefined
   onProgress?: ((progress: DreamProgress) => void) | undefined
+  callMeta?: CrossMemoryCallMeta | undefined
 }
 
 interface CrossMemoryRunOutput {
@@ -1841,6 +1870,26 @@ export async function runCrossMemoryFunnel(
     })
 
     const microTaskRetries = targetShortSet?.size === 1 ? 1 : CROSS_HTTP_RETRIES
+    const callMeta: CrossMemoryCallMeta = options.callMeta ?? {
+      purpose: 'dream_cross_memory',
+      triggerSource: 'console',
+    }
+    const makeCrossCallContext = (
+      subStage: NonNullable<ModelCallContext['subStage']>,
+      rows: readonly EntryRow[],
+    ): ModelCallContext => ({
+      purpose: callMeta.purpose,
+      subStage,
+      triggerSource: callMeta.triggerSource,
+      ...(callMeta.dreamRunId ? { dreamRunId: callMeta.dreamRunId } : {}),
+      ...(callMeta.jobId ? { jobId: callMeta.jobId } : {}),
+      ...(rows.length
+        ? {
+            entryIds: rows.map((r) => r.id),
+            entryShortIds: rows.map((r) => r.shortId),
+          }
+        : {}),
+    })
 
     if (task.kind === 'reconcile') {
       const taskRows = [task.seed, ...task.candidates.map((c) => c.row)]
@@ -1859,6 +1908,7 @@ export async function runCrossMemoryFunnel(
           maxRetries: microTaskRetries,
           retryBaseMs: options.retryBaseMs,
           signal: options.signal,
+          callContext: makeCrossCallContext('reconcile_locate', taskRows),
           onRetry: () => {
             retriedCount++
           },
@@ -1927,6 +1977,7 @@ export async function runCrossMemoryFunnel(
                   maxRetries: microTaskRetries,
                   retryBaseMs: options.retryBaseMs,
                   signal: options.signal,
+                  callContext: makeCrossCallContext('reconcile_patch', [task.seed, target]),
                   onRetry: () => {
                     retriedCount++
                   },
@@ -2078,6 +2129,7 @@ export async function runCrossMemoryFunnel(
               maxRetries: microTaskRetries,
               retryBaseMs: options.retryBaseMs,
               signal: options.signal,
+              callContext: makeCrossCallContext('cluster', clusterRows),
               onRetry: () => {
                 retriedCount++
               },
@@ -2150,6 +2202,7 @@ export async function runCrossMemoryFunnel(
         maxRetries: microTaskRetries,
         retryBaseMs: options.retryBaseMs,
         signal: options.signal,
+        callContext: makeCrossCallContext(task.kind, taskRows),
         onRetry: () => {
           retriedCount++
         },
@@ -2303,6 +2356,10 @@ export async function runSingleCrossCheck(
     targetShortIds: [shortId],
     maxCalls: SINGLE_CROSS_MAX_CALLS,
     signal: options.signal,
+    callMeta: {
+      purpose: 'single_cross_check',
+      triggerSource: 'console',
+    },
   })
 
   if (options.signal?.aborted) {

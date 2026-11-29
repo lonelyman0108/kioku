@@ -31,6 +31,7 @@ import {
   recordDreamRun,
   recordDreamRuns,
 } from '../models/store'
+import type { ModelCallRecorder } from '../models/telemetry'
 import { cleanupExpired } from './cleanup'
 
 const EMBED_ENTRY = 'embed-entry'
@@ -219,6 +220,7 @@ export async function startJobs(options: {
   connectionString: string
   db: Db
   masterKey: MasterKey | null
+  modelCallRecorder?: ModelCallRecorder | null | undefined
   dreamPollingIntervalSeconds?: number | undefined
 }): Promise<Jobs & { stop: () => Promise<void> }> {
   const boss = new PgBoss({
@@ -693,6 +695,8 @@ export async function startJobs(options: {
         options.db,
         options.masterKey,
         batch.map((job) => job.data),
+        stopController.signal,
+        batch[0]?.id,
       )
     },
   )
@@ -726,6 +730,7 @@ export async function startJobs(options: {
             reportedProgress = true
             backfillProgress = progress
           },
+          job.id,
         )
         if (updated > 0) console.log(`向量补齐完成：更新 ${updated} 条`)
         recordBackfillRun({
@@ -788,6 +793,7 @@ export async function startJobs(options: {
         entryService,
         job.data,
         stopController.signal,
+        job.id,
       )
     }
   })
@@ -853,6 +859,7 @@ export async function startJobs(options: {
               const modeOpts = scheduledOptionsForMode(mode)
               const result = await runDream(options.db, options.masterKey, {
                 runId: `${job.id}:${mode}`,
+                jobId: job.id,
                 trigger: 'scheduled',
                 mode,
                 ...(modeOpts.scope ? { scope: modeOpts.scope } : {}),
@@ -876,6 +883,7 @@ export async function startJobs(options: {
           } else {
             const result = await runDream(options.db, options.masterKey, {
               runId: job.id,
+              jobId: job.id,
               trigger: task.trigger,
               mode: task.mode,
               scope: task.params?.scope,
@@ -960,7 +968,9 @@ export async function startJobs(options: {
       counts.deviceGrants +
       counts.turnBuffer +
       counts.entries +
-      counts.suggestions
+      counts.suggestions +
+      counts.modelCallLogs +
+      counts.modelUsageDaily
     if (total > 0) console.log(`定期清理完成：清理 ${total} 条过期记录`)
   })
 

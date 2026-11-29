@@ -101,6 +101,11 @@ export function recallRoutes(deps: Deps) {
     const candidates = await recallEntries(deps.db, deps.masterKey, key, body.query, {
       focus,
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
+      callContext: {
+        purpose: 'recall_api',
+        triggerSource: 'agent_api',
+        apiKeyId: key.keyId,
+      },
     })
     return c.json({ candidates }, 200)
   })

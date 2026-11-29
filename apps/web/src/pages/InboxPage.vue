@@ -62,7 +62,7 @@ import {
   formatBatchApplyToast,
   orderSafeBatchItems,
 } from '../organize'
-import { entryRoute, settingsRoute } from '../routes'
+import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import {
   findLatestInboxFailureRun,
   isAfterWatermark,
@@ -2022,9 +2022,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="ledger-summary-card">
-              <div class="summary-card-head">
-                <UIcon :name="icons.history" class="summary-card-icon" aria-hidden="true" />
-                <span>最近运行记录</span>
+              <div class="summary-card-head is-split">
+                <span class="summary-card-title">
+                  <UIcon :name="icons.history" class="summary-card-icon" aria-hidden="true" />
+                  <span>最近运行记录</span>
+                </span>
+                <RouterLink :to="modelUsageRoute()" class="summary-head-link text-primary">
+                  <UIcon :name="icons.barChart" class="summary-row-icon" aria-hidden="true" />
+                  <span>查看用量与日志</span>
+                </RouterLink>
               </div>
               <ul v-if="state.recentRuns.length" class="summary-list tabular-nums">
                 <li v-for="run in state.recentRuns.slice(0, 4)" :key="run.id" class="summary-row">
@@ -2614,7 +2620,7 @@ onBeforeUnmount(() => {
   background: var(--ui-bg-bright);
 }
 .summary-card-head {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
   padding-bottom: 8px;
@@ -2622,6 +2628,21 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
+}
+.summary-card-head.is-split {
+  justify-content: space-between;
+}
+.summary-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.summary-head-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 400;
 }
 .summary-card-icon {
   display: inline-block;

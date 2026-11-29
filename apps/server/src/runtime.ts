@@ -264,6 +264,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       await Promise.allSettled([...inflight])
       const svc = service
       await Promise.all([svc?.jobs.stop(), drained])
+      await svc?.modelCallRecorder?.stop().catch(() => {})
       await svc?.database.close()
     },
   }
@@ -271,5 +272,6 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
 
 async function stopService(svc: Service): Promise<void> {
   await svc.jobs.stop().catch(() => {})
+  await svc.modelCallRecorder?.stop().catch(() => {})
   await svc.database.close().catch(() => {})
 }

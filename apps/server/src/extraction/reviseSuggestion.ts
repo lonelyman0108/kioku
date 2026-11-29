@@ -844,6 +844,12 @@ export async function reviseSuggestion(
       taskKind: 'organize',
       maxRetries: 0,
       ...(options.signal ? { signal: options.signal } : {}),
+      callContext: {
+        purpose: 'revise_suggestion',
+        triggerSource: 'console',
+        entryIds: orderedRows.map((r) => r.id),
+        entryShortIds: orderedRows.map((r) => r.shortId),
+      },
     })
     rawContent = res.content
   } catch (err) {

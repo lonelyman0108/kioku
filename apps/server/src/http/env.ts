@@ -4,6 +4,7 @@ import type { SetupGate } from '../auth/setupCode'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import type { Jobs } from '../jobs/queue'
+import type { ModelCallRecorder } from '../models/telemetry'
 
 export interface SetupHost {
   gate: SetupGate
@@ -26,6 +27,7 @@ export interface Deps {
   trustedProxies?: number
   webDir?: string
   jobs: Jobs | null
+  modelCallRecorder?: ModelCallRecorder | null
   setup?: SetupHost
 }
 

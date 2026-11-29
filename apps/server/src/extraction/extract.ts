@@ -24,6 +24,7 @@ export async function extractEpisodeBatch(
   entryService: EntryService,
   bucket: BufferedBucket,
   signal?: AbortSignal,
+  jobId?: string,
 ): Promise<ExtractionOutcome> {
   const conn = await loadResolvedModel(db, masterKey, CHAT_LLM_SETTING_KEY)
   if (!conn) return { turns: 0, createdShortId: null, skippedReason: 'no_chat_model' }
@@ -74,6 +75,13 @@ export async function extractEpisodeBatch(
     ...(deviceName ? { deviceName } : {}),
   })
 
+  const baseCallContext = {
+    purpose: 'extract_episode' as const,
+    triggerSource: 'agent_lifecycle' as const,
+    apiKeyId: lastRow.keyId,
+    ...(jobId ? { jobId } : {}),
+  }
+
   const result = await chatComplete(conn, messages, {
     temperature: 0.2,
     jsonMode: true,
@@ -83,6 +91,7 @@ export async function extractEpisodeBatch(
     taskKind: 'fast',
     maxRetries: 1,
     ...(signal ? { signal } : {}),
+    callContext: baseCallContext,
   })
   let evaluated = evaluateEpisodeResponse(result.content)
   if (evaluated.status === 'invalid' && !signal?.aborted) {
@@ -99,6 +108,7 @@ export async function extractEpisodeBatch(
       taskKind: 'fast',
       maxRetries: 0,
       ...(signal ? { signal } : {}),
+      callContext: { ...baseCallContext, subStage: 'repair_json' },
     })
     evaluated = evaluateEpisodeResponse(retryResult.content)
   }

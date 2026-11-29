@@ -14,7 +14,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels } from '../labels'
-import { entryRoute, settingsRoute } from '../routes'
+import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import {
   collectNewDreamRuns,
   computeOverallProgress,
@@ -299,6 +299,18 @@ function retryButtonLabel(item: TaskHistoryItem): string {
     return `重试失败项 (${item.failedItems.length})`
   }
   return '立即重试'
+}
+
+function taskUsageRoute(item: TaskHistoryItem) {
+  if (item.id && item.id !== item.finishedAt) {
+    return item.source === 'backfill'
+      ? modelUsageRoute({ jobId: item.id })
+      : modelUsageRoute({ dreamRunId: item.id })
+  }
+  return modelUsageRoute({
+    tab: 'logs',
+    kind: item.source === 'backfill' ? 'embedding' : 'chat_llm',
+  })
 }
 
 function notifyDreamRunCompletion(run: DreamRunSummary) {
@@ -765,6 +777,16 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   size="xs"
                   color="neutral"
                   variant="ghost"
+                  :icon="icons.barChart"
+                  :to="taskUsageRoute(item)"
+                  @click="open = false"
+                >
+                  调用明细
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
                   :icon="icons.cancel"
                   :disabled="retryingKey === item.key"
                   @click="dismissIssue(item)"
@@ -1046,19 +1068,30 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   </p>
                 </div>
 
-                <UButton
-                  v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.refresh"
-                  :loading="retryingKey === item.key"
-                  :disabled="isRerunButtonDisabled(item)"
-                  class="shrink-0"
-                  @click="retryHistoryItem(item, 'full')"
-                >
-                  重新发起
-                </UButton>
+                <div class="archived-actions shrink-0">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="icons.barChart"
+                    :to="taskUsageRoute(item)"
+                    @click="open = false"
+                  >
+                    调用明细
+                  </UButton>
+                  <UButton
+                    v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="icons.refresh"
+                    :loading="retryingKey === item.key"
+                    :disabled="isRerunButtonDisabled(item)"
+                    @click="retryHistoryItem(item, 'full')"
+                  >
+                    重新发起
+                  </UButton>
+                </div>
               </li>
             </ul>
 
@@ -1564,6 +1597,12 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   gap: 3px;
   min-width: 0;
   flex: 1;
+}
+.archived-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 .archived-top {
   display: flex;

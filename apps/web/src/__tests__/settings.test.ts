@@ -6,9 +6,11 @@ import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
 import issueKeyModal from '../components/IssueKeyModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
+import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
+import inboxPage from '../pages/InboxPage.vue?raw'
 import settingsPage from '../pages/SettingsPage.vue?raw'
 
 function extractTagBlock(source: string, marker: string, closingTag: string): string {
@@ -26,12 +28,31 @@ describe('设置页六子视图架构、安全交互与外壳收口', () => {
     expect(settingsPage).toContain('嵌入与索引')
     expect(settingsPage).toContain('对话与整理')
     expect(settingsPage).toContain('定时计划')
+    expect(settingsPage).toContain('调用与用量')
     expect(settingsPage).toContain('账号与登录设备')
     expect(settingsPage).toContain('备份与迁移')
     expect(settingsPage).toContain('rail-foot-min')
     expect(settingsPage).toContain('settings-mobile-nav')
     expect(settingsPage).toContain('useUnsavedChangesGuard')
     expect(settingsPage).toContain('resolveSettingsSection')
+    expect(settingsPage).toContain('ModelUsageSettings')
+  })
+
+  it('ModelUsageSettings 具备三子标签、传统页码分页、默认收起行内展开与四处深链联动', () => {
+    expect(modelUsageSettings).toContain('用量总览')
+    expect(modelUsageSettings).toContain('调用日志')
+    expect(modelUsageSettings).toContain('单价与保留设置')
+    expect(modelUsageSettings).toContain('expandedRowIds = ref<Set<string>>(new Set())')
+    expect(modelUsageSettings).toContain('buildPaginationItems')
+    expect(modelUsageSettings).toContain('snapshotBefore')
+    expect(modelUsageSettings).toContain('<ConsequenceModal')
+    expect(modelUsageSettings).toContain('api.modelUsageLogDetail')
+    expect(modelUsageSettings).toContain('api.purgeModelUsage')
+
+    expect(backgroundTasksIndicator).toContain('modelUsageRoute')
+    expect(organizeIndexRail).toContain('modelUsageRoute')
+    expect(inboxPage).toContain('modelUsageRoute')
+    expect(modelSettings).toContain('modelUsageRoute')
   })
 
   it('KeysSettings 与 460px 编辑抽屉满足双栏纸墨布局、多维筛选与安全红线', () => {

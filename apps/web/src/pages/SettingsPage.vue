@@ -9,6 +9,7 @@ import AccountDataSettings from '../components/AccountDataSettings.vue'
 import DataTransferPanel from '../components/DataTransferPanel.vue'
 import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
+import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { icons } from '../icons'
@@ -44,6 +45,12 @@ const sessionsQuery = useQuery({
   staleTime: 30_000,
 })
 
+const usage24hQuery = useQuery({
+  queryKey: ['model-usage-overview', '24h', 'all'] as const,
+  queryFn: () => api.modelUsageOverview({ range: '24h' }),
+  staleTime: 30_000,
+})
+
 const activeKeyCount = computed(() => {
   const items = keysQuery.data.value?.items
   if (!items) return null
@@ -74,13 +81,19 @@ const scheduleMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | 
   return { text: `${enabled}/3`, tone: 'muted' }
 })
 
+const usageMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'error' | 'muted' } | null>(() => {
+  const errCount = usage24hQuery.data.value?.summary.errorCalls ?? 0
+  if (errCount <= 0) return null
+  return { text: String(errCount), tone: 'error' }
+})
+
 const sessionCount = computed(() => sessionsQuery.data.value?.items.length ?? null)
 
 interface SettingsNavItem {
   value: SettingsSection
   label: string
   icon: string
-  meta?: { text: string; tone: 'ok' | 'warn' | 'muted' } | null
+  meta?: { text: string; tone: 'ok' | 'warn' | 'error' | 'muted' } | null
 }
 
 interface SettingsNavGroup {
@@ -112,6 +125,7 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
       { value: 'embed', label: '嵌入与索引', icon: icons.database, meta: embedMeta.value },
       { value: 'chat', label: '对话与整理', icon: icons.sparkles, meta: chatMeta.value },
       { value: 'schedule', label: '定时计划', icon: icons.clock, meta: scheduleMeta.value },
+      { value: 'usage', label: '调用与用量', icon: icons.barChart, meta: usageMeta.value },
     ],
   },
   {
@@ -137,8 +151,9 @@ const versionText = computed(() =>
 )
 
 const modelsDirty = ref(false)
+const usageDirty = ref(false)
 const accountDirty = ref(false)
-const hasDirtyForm = computed(() => modelsDirty.value || accountDirty.value)
+const hasDirtyForm = computed(() => modelsDirty.value || usageDirty.value || accountDirty.value)
 
 useUnsavedChangesGuard(hasDirtyForm, {
   leavesOn: (to, from) =>
@@ -149,6 +164,7 @@ useUnsavedChangesGuard(hasDirtyForm, {
 
 watch(section, () => {
   modelsDirty.value = false
+  usageDirty.value = false
   accountDirty.value = false
   void nextTick(() => {
     const activeBtn = mobileStripRef.value?.querySelector<HTMLElement>('[aria-current="page"]')
@@ -194,6 +210,7 @@ function selectSection(next: SettingsSection) {
                     :class="{
                       'is-ok': item.meta.tone === 'ok',
                       'is-warn': item.meta.tone === 'warn',
+                      'is-error': item.meta.tone === 'error',
                     }"
                   >
                     {{ item.meta.text }}
@@ -220,8 +237,9 @@ function selectSection(next: SettingsSection) {
               <UIcon :name="item.icon" class="mobile-nav-icon" aria-hidden="true" />
               <span>{{ item.label }}</span>
               <span
-                v-if="item.meta?.tone === 'warn'"
-                class="mobile-nav-dot is-warn"
+                v-if="item.meta?.tone === 'warn' || item.meta?.tone === 'error'"
+                class="mobile-nav-dot"
+                :class="item.meta.tone === 'error' ? 'is-error' : 'is-warn'"
                 aria-hidden="true"
               />
             </button>
@@ -236,6 +254,7 @@ function selectSection(next: SettingsSection) {
             v-model:dirty="modelsDirty"
             :section="section"
           />
+          <ModelUsageSettings v-else-if="section === 'usage'" v-model:dirty="usageDirty" />
           <AccountDataSettings v-else-if="section === 'account'" v-model:dirty="accountDirty" />
           <DataTransferPanel v-else />
         </div>
@@ -361,11 +380,18 @@ function selectSection(next: SettingsSection) {
 .tree-item.is-active .tree-meta {
   color: var(--ui-text-toned);
 }
-.tree-meta.is-ok {
+.tree-meta.is-ok,
+.tree-item.is-active .tree-meta.is-ok {
   color: var(--ui-success);
 }
-.tree-meta.is-warn {
+.tree-meta.is-warn,
+.tree-item.is-active .tree-meta.is-warn {
   color: var(--ui-warning);
+}
+.tree-meta.is-error,
+.tree-item.is-active .tree-meta.is-error {
+  color: var(--ui-error);
+  font-weight: 600;
 }
 .rail-foot-min {
   flex: none;
@@ -429,6 +455,9 @@ function selectSection(next: SettingsSection) {
   width: 6px;
   height: 6px;
   background: var(--ui-warning);
+}
+.mobile-nav-dot.is-error {
+  background: var(--ui-error);
 }
 .settings-content {
   display: flex;

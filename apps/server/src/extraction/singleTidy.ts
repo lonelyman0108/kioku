@@ -122,6 +122,13 @@ export async function previewSingleTidy(
   const tidyMessages = buildTidyMessages(promptItem, frequentTopics)
   const maxTokens = computeSingleTidyMaxTokens(promptItem.content.length)
 
+  const tidyCallContext = {
+    purpose: 'single_tidy' as const,
+    triggerSource: 'console' as const,
+    entryIds: [target.id],
+    entryShortIds: [target.shortId],
+  }
+
   let rawContent: string
   try {
     const res = await chatComplete(conn, tidyMessages, {
@@ -133,6 +140,7 @@ export async function previewSingleTidy(
       taskKind: 'organize',
       maxRetries: 1,
       ...(options.signal ? { signal: options.signal } : {}),
+      callContext: tidyCallContext,
     })
     rawContent = res.content
   } catch (err) {
@@ -162,6 +170,7 @@ export async function previewSingleTidy(
         taskKind: 'organize',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
+        callContext: { ...tidyCallContext, subStage: 'repair_json' },
       })
       options.onStage?.('verify', '正在复核修正后的完整性…')
       evaluated = evaluateTidyResponse(repaired.content, promptItem)

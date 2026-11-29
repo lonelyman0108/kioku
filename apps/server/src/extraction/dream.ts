@@ -1105,6 +1105,7 @@ export interface DreamExecutionResult {
 
 export interface RunDreamOptions {
   runId: string
+  jobId?: string | undefined
   trigger: DreamTrigger
   mode?: DreamMode | undefined
   scope?: DreamScope | undefined
@@ -1405,6 +1406,10 @@ export async function runDream(
       })
     }
 
+    const dreamTriggerSource: 'scheduled' | 'console' =
+      options.trigger === 'scheduled' ? 'scheduled' : 'console'
+    const dreamJobId = options.jobId ?? options.runId
+
     if (runMode === 'cross_memory') {
       const funnel = await runCrossMemoryFunnel(db, conn, {
         scope: options.scope,
@@ -1413,6 +1418,12 @@ export async function runDream(
         cooldownFallbackMs: options.cooldownFallbackMs,
         signal: options.signal,
         onProgress: options.onProgress,
+        callMeta: {
+          purpose: 'dream_cross_memory',
+          triggerSource: dreamTriggerSource,
+          dreamRunId: options.runId,
+          jobId: dreamJobId,
+        },
       })
       return finish({
         mode: 'cross_memory',
@@ -1498,6 +1509,14 @@ export async function runDream(
                 max: TIDY_OUTPUT_TOKENS_MAX,
                 overhead: 2_000,
               })
+              const tidyCallContext = {
+                purpose: 'dream_tidy' as const,
+                triggerSource: dreamTriggerSource,
+                dreamRunId: options.runId,
+                jobId: dreamJobId,
+                entryIds: [row.id],
+                entryShortIds: [row.shortId],
+              }
               const res = await chatComplete(conn, tidyMessages, {
                 temperature: 0.1,
                 jsonMode: true,
@@ -1508,6 +1527,7 @@ export async function runDream(
                 maxRetries: DREAM_HTTP_MAX_RETRIES,
                 ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
                 ...(options.signal ? { signal: options.signal } : {}),
+                callContext: tidyCallContext,
                 onRetry: ({ error }) => {
                   retriedCount++
                   if (error.category === 'rate_limit') guard.recordRateLimit(error)
@@ -1533,6 +1553,7 @@ export async function runDream(
                     taskKind: 'organize',
                     maxRetries: 0,
                     ...(options.signal ? { signal: options.signal } : {}),
+                    callContext: { ...tidyCallContext, subStage: 'repair_json' },
                   })
                   guard.recordSuccess()
                   evaluated = evaluateTidyResponse(repairedRes.content, promptItem)
@@ -1747,6 +1768,15 @@ export async function runDream(
             overhead: 2_000,
           })
 
+          const standardCallContext = {
+            purpose: 'dream_standard' as const,
+            triggerSource: dreamTriggerSource,
+            dreamRunId: options.runId,
+            jobId: dreamJobId,
+            entryIds: subBatch.map((r) => r.id),
+            entryShortIds: subBatch.map((r) => r.shortId),
+          }
+
           const res = await chatComplete(conn, dreamMessages, {
             temperature: 0.2,
             jsonMode: true,
@@ -1757,6 +1787,7 @@ export async function runDream(
             maxRetries: DREAM_HTTP_MAX_RETRIES,
             ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
             ...(options.signal ? { signal: options.signal } : {}),
+            callContext: standardCallContext,
             onRetry: ({ error }) => {
               retriedCount++
               if (error.category === 'rate_limit') guard.recordRateLimit(error)
@@ -1782,6 +1813,7 @@ export async function runDream(
                 taskKind: 'organize',
                 maxRetries: 0,
                 ...(options.signal ? { signal: options.signal } : {}),
+                callContext: { ...standardCallContext, subStage: 'repair_json' },
               })
               guard.recordSuccess()
               evaluated = evaluateDreamResponse(repairedRes.content, catalog, { changedShortIds })
