@@ -36,7 +36,6 @@ vi.mock('../../db/client', async (importOriginal) => {
 
 import {
   canReconcileTarget,
-  computeCrossMemoryTaskMaxTokens,
   reconcileActionDiscriminator,
   runCrossMemoryFunnel,
   runSingleCrossCheck,
@@ -808,9 +807,6 @@ describe('跨记忆两阶段事实对账提示词、解析器与筛选规则', (
       'm-234s03',
       'm-234s04',
     ])
-
-    expect(computeCrossMemoryTaskMaxTokens('reconcile_locate')).toBe(1_500)
-    expect(computeCrossMemoryTaskMaxTokens('reconcile_patch', 2_000)).toBe(4_200)
   })
 })
 

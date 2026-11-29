@@ -51,8 +51,6 @@ const REVISABLE_KIND_SET: ReadonlySet<string> = new Set(REVISABLE_DREAM_KINDS)
 const BOOT_MODE_SET: ReadonlySet<string> = new Set(BOOT_MODES)
 
 const REVISE_CHAT_TIMEOUT_MS = 120_000
-const REVISE_MAX_TOKENS_MIN = 4_000
-const REVISE_MAX_TOKENS_CAP = 16_384
 const MAX_REASON_CHARS = 300
 
 const CRED_PLACEHOLDER_STRIP_RE = /\{\{cred:[^}]*\}\}/gi
@@ -125,13 +123,6 @@ export interface ParsedReviseOutput {
 
 export function isRevisableDreamKind(kind: DreamSuggestionKind): kind is RevisableDreamKind {
   return REVISABLE_KIND_SET.has(kind)
-}
-
-export function computeReviseMaxTokens(charLength: number): number {
-  return Math.min(
-    REVISE_MAX_TOKENS_CAP,
-    Math.max(REVISE_MAX_TOKENS_MIN, Math.ceil(charLength * 1.6) + 2_000),
-  )
 }
 
 function normalizeLineEndings(text: string): string {
@@ -828,16 +819,11 @@ export async function reviseSuggestion(
   }
 
   const messages = buildReviseSuggestionMessages(context)
-  const maxContentLen = Math.max(
-    currentDraft.content.length,
-    ...sourceEntries.map((entry) => entry.content.length),
-  )
 
   let rawContent: string
   try {
     const res = await chatComplete(conn, messages, {
       temperature: 0.1,
-      maxTokens: computeReviseMaxTokens(maxContentLen),
       jsonMode: true,
       stream: true,
       timeoutMs: REVISE_CHAT_TIMEOUT_MS,

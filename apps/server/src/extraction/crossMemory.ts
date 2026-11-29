@@ -41,7 +41,6 @@ import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
 import { CaptureAbortedError } from './capture'
 import {
   BatchResilienceGuard,
-  computeDynamicOutputTokens,
   hydrateDreamSuggestions,
   insertDreamProposal,
   suggestionFingerprint,
@@ -103,41 +102,6 @@ const DEFAULT_MAX_CROSS_CALLS = 12
 const SINGLE_CROSS_MAX_CALLS = 6
 const CROSS_TIMEOUT_MS = 180_000
 const CROSS_HTTP_RETRIES = 2
-const CROSS_DYNAMIC_OUTPUT_TOKENS_MIN = 6_000
-const CROSS_DYNAMIC_OUTPUT_TOKENS_MAX = 16_384
-const CROSS_RECONCILE_LOCATE_MAX_TOKENS = 1_500
-const CROSS_RECONCILE_PATCH_TOKENS_MIN = 2_500
-const CROSS_RECONCILE_PATCH_TOKENS_MAX = 6_000
-const CROSS_LINKS_MAX_TOKENS = 2_500
-const CROSS_BOOT_TRIM_MAX_TOKENS = 3_000
-
-export function computeCrossMemoryTaskMaxTokens(
-  kind:
-    | 'cluster'
-    | 'habit'
-    | 'episode'
-    | 'reconcile_locate'
-    | 'reconcile_patch'
-    | 'links'
-    | 'boot_trim',
-  targetChars = 0,
-): number {
-  if (kind === 'links') return CROSS_LINKS_MAX_TOKENS
-  if (kind === 'boot_trim') return CROSS_BOOT_TRIM_MAX_TOKENS
-  if (kind === 'reconcile_locate') return CROSS_RECONCILE_LOCATE_MAX_TOKENS
-  if (kind === 'reconcile_patch') {
-    return computeDynamicOutputTokens(targetChars, {
-      min: CROSS_RECONCILE_PATCH_TOKENS_MIN,
-      max: CROSS_RECONCILE_PATCH_TOKENS_MAX,
-      overhead: 1_000,
-    })
-  }
-  return computeDynamicOutputTokens(targetChars, {
-    min: CROSS_DYNAMIC_OUTPUT_TOKENS_MIN,
-    max: CROSS_DYNAMIC_OUTPUT_TOKENS_MAX,
-    overhead: 2_000,
-  })
-}
 
 export function selectTopTwoClusterRows<T extends { id: string }>(
   rows: readonly T[],
@@ -913,7 +877,6 @@ async function runSingleLlmMicroTask(
   guard: BatchResilienceGuard,
   options: {
     allowedKinds: ReadonlySet<DreamSuggestionKind>
-    maxTokens: number
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
@@ -926,7 +889,6 @@ async function runSingleLlmMicroTask(
   const res = await chatComplete(conn, messages, {
     temperature: 0.15,
     jsonMode: true,
-    maxTokens: options.maxTokens,
     timeoutMs: CROSS_TIMEOUT_MS,
     stream: true,
     taskKind: 'organize',
@@ -955,7 +917,6 @@ async function runSingleLlmMicroTask(
       const repaired = await chatComplete(conn, repairMessages, {
         temperature: 0,
         jsonMode: true,
-        maxTokens: options.maxTokens,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
         taskKind: 'organize',
@@ -987,11 +948,9 @@ async function runReconcileLocateCall(
     onRetry: () => void
   },
 ) {
-  const maxTokens = computeCrossMemoryTaskMaxTokens('reconcile_locate')
   const res = await chatComplete(conn, messages, {
     temperature: 0.1,
     jsonMode: true,
-    maxTokens,
     timeoutMs: CROSS_TIMEOUT_MS,
     stream: true,
     taskKind: 'organize',
@@ -1018,7 +977,6 @@ async function runReconcileLocateCall(
       const repaired = await chatComplete(conn, repairMessages, {
         temperature: 0,
         jsonMode: true,
-        maxTokens,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
         taskKind: 'organize',
@@ -1038,7 +996,6 @@ async function runReconcileLocateCall(
 async function runReconcilePatchCall(
   conn: ModelConnection,
   messages: ReturnType<typeof buildReconcilePatchMessages>,
-  sectionChars: number,
   guard: BatchResilienceGuard,
   options: {
     maxRetries: number
@@ -1048,11 +1005,9 @@ async function runReconcilePatchCall(
     onRetry: () => void
   },
 ) {
-  const maxTokens = computeCrossMemoryTaskMaxTokens('reconcile_patch', sectionChars)
   const res = await chatComplete(conn, messages, {
     temperature: 0.1,
     jsonMode: true,
-    maxTokens,
     timeoutMs: CROSS_TIMEOUT_MS,
     stream: true,
     taskKind: 'organize',
@@ -1079,7 +1034,6 @@ async function runReconcilePatchCall(
       const repaired = await chatComplete(conn, repairMessages, {
         temperature: 0,
         jsonMode: true,
-        maxTokens,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
         taskKind: 'organize',
@@ -1968,21 +1922,15 @@ export async function runCrossMemoryFunnel(
                 sectionContent,
                 hit.conflictReason,
               )
-              const patchResult = await runReconcilePatchCall(
-                conn,
-                patchMessages,
-                sectionContent.length,
-                guard,
-                {
-                  maxRetries: microTaskRetries,
-                  retryBaseMs: options.retryBaseMs,
-                  signal: options.signal,
-                  callContext: makeCrossCallContext('reconcile_patch', [task.seed, target]),
-                  onRetry: () => {
-                    retriedCount++
-                  },
+              const patchResult = await runReconcilePatchCall(conn, patchMessages, guard, {
+                maxRetries: microTaskRetries,
+                retryBaseMs: options.retryBaseMs,
+                signal: options.signal,
+                callContext: makeCrossCallContext('reconcile_patch', [task.seed, target]),
+                onRetry: () => {
+                  retriedCount++
                 },
-              )
+              })
 
               if (patchResult.status === 'invalid') {
                 hitFailed++
@@ -2121,11 +2069,8 @@ export async function runCrossMemoryFunnel(
             const clusterCatalog = new Map<string, DreamPromptItem>()
             for (const p of promptItems) clusterCatalog.set(p.shortId, p)
             const clusterMessages = buildClusterAuditMessages(promptItems)
-            const targetChars = promptItems.reduce((sum, p) => sum + p.content.length, 0)
-            const clusterMaxTokens = computeCrossMemoryTaskMaxTokens('cluster', targetChars)
             return runSingleLlmMicroTask(conn, clusterMessages, clusterCatalog, guard, {
               allowedKinds: TASK_ALLOWED_KINDS.cluster,
-              maxTokens: clusterMaxTokens,
               maxRetries: microTaskRetries,
               retryBaseMs: options.retryBaseMs,
               signal: options.signal,
@@ -2147,7 +2092,6 @@ export async function runCrossMemoryFunnel(
 
       const catalog = new Map<string, DreamPromptItem>()
       let messages: ReturnType<typeof buildClusterAuditMessages>
-      let maxTokens: number
 
       if (task.kind === 'habit') {
         const epItems = task.episodes.map((r) => toPromptItem(r, 1_500))
@@ -2157,10 +2101,6 @@ export async function runCrossMemoryFunnel(
         for (const p of epItems) catalog.set(p.shortId, p)
         for (const p of targetItems) catalog.set(p.shortId, p)
         messages = buildHabitDistillMessages(epItems, targetItems, task.provenance)
-        const targetChars =
-          epItems.reduce((sum, p) => sum + p.content.length, 0) +
-          targetItems.reduce((sum, p) => sum + p.content.length, 0)
-        maxTokens = computeCrossMemoryTaskMaxTokens('habit', targetChars)
       } else if (task.kind === 'episode') {
         const epItem = toPromptItem(task.episode, 3_000)
         const targetItems = task.targets.map((r) =>
@@ -2169,9 +2109,6 @@ export async function runCrossMemoryFunnel(
         catalog.set(epItem.shortId, epItem)
         for (const p of targetItems) catalog.set(p.shortId, p)
         messages = buildEpisodeReconcileMessages(epItem, targetItems)
-        const targetChars =
-          epItem.content.length + targetItems.reduce((sum, p) => sum + p.content.length, 0)
-        maxTokens = computeCrossMemoryTaskMaxTokens('episode', targetChars)
       } else if (task.kind === 'links') {
         const seedItem: DreamPromptItem = {
           ...toPromptItem(task.seed, LINK_SEED_CONTENT_LIMIT),
@@ -2185,7 +2122,6 @@ export async function runCrossMemoryFunnel(
         catalog.set(seedItem.shortId, seedItem)
         for (const c of candItems) catalog.set(c.shortId, c)
         messages = buildLinkAuditMessages(seedItem, candItems, task.broken)
-        maxTokens = computeCrossMemoryTaskMaxTokens('links')
       } else {
         const pinnedItems = task.rows.map((r) => ({
           ...toPromptItem(r, 2_000),
@@ -2193,12 +2129,10 @@ export async function runCrossMemoryFunnel(
         }))
         for (const p of pinnedItems) catalog.set(p.shortId, p)
         messages = buildBootAuditMessages(pinnedItems)
-        maxTokens = computeCrossMemoryTaskMaxTokens('boot_trim')
       }
 
       return runSingleLlmMicroTask(conn, messages, catalog, guard, {
         allowedKinds: TASK_ALLOWED_KINDS[task.kind],
-        maxTokens,
         maxRetries: microTaskRetries,
         retryBaseMs: options.retryBaseMs,
         signal: options.signal,
