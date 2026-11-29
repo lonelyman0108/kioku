@@ -63,13 +63,14 @@ const sampleCreds: CredentialMeta[] = [
 ]
 
 describe('全局命令面板搜索与凭据元数据匹配', () => {
-  it('设置子页包含全部六项子视图与浏览器授权入口，并同步模型库与功能选用搜索词', () => {
+  it('设置子页包含全部子视图与浏览器授权入口，并同步模型库、功能选用与用量搜索词', () => {
     const labels = SETTINGS_SUBPAGES.map((item) => item.label)
     expect(labels).toEqual([
       '设置 · 终端与密钥',
       '设置 · 模型库',
       '设置 · 功能选用',
       '设置 · 定时计划',
+      '设置 · 调用与用量',
       '设置 · 账号与登录设备',
       '设置 · 备份与迁移',
       '浏览器授权',
@@ -77,16 +78,21 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
 
     const modelsItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 模型库')
     const routingItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 功能选用')
+    const usageItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 调用与用量')
     expect(modelsItem?.to).toEqual({ name: 'settings', params: { tab: 'models' } })
     expect(modelsItem?.suffix).toContain('渠道')
     expect(modelsItem?.suffix).toContain('对话')
     expect(modelsItem?.suffix).toContain('嵌入')
 
     expect(routingItem?.to).toEqual({ name: 'settings', params: { tab: 'routing' } })
+    expect(routingItem?.suffix).toContain('模型')
     expect(routingItem?.suffix).toContain('嵌入')
     expect(routingItem?.suffix).toContain('快速任务')
     expect(routingItem?.suffix).toContain('深度整理')
     expect(routingItem?.suffix).toContain('思考等级')
+
+    expect(usageItem?.to).toEqual({ name: 'settings', params: { tab: 'usage' } })
+    expect(usageItem?.suffix).toContain('模型')
   })
 
   it('仅匹配凭据元数据（label、slug、description 与 fieldMeta），受登录态守卫且绝不调用 reveal 解密', () => {

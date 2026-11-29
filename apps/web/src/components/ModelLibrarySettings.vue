@@ -635,7 +635,7 @@ async function save() {
                 type="password"
                 :disabled="!hasMasterKey"
                 :placeholder="pv.keyPlaceholder"
-                class="min-w-0 flex-1 font-mono"
+                class="min-w-[min(100%,15rem)] flex-1 font-mono"
                 autocomplete="off"
                 @update:model-value="onApiKeyInput(pv.provider)"
               />
