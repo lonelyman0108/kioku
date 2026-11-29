@@ -47,9 +47,6 @@ watch(
   },
 )
 
-const isPasskeyOnly = computed(
-  () => props.credential.kind === 'login' && props.credential.passkeyManualOnly,
-)
 const defaultPlaceholder = computed(() => placeholderOf(props.credential.slug))
 const runCommand = computed(() => buildKiokuRunCommand(props.credential))
 
@@ -94,7 +91,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
         </div>
       </div>
 
-      <div v-if="!isPasskeyOnly" class="rail-code-block">
+      <div class="rail-code-block">
         <div class="rail-code-head">
           <span>单行注入示例</span>
           <UButton
@@ -110,9 +107,6 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
         </div>
         <pre class="rail-pre">{{ runCommand }}</pre>
       </div>
-      <p v-else class="rail-note">
-        当前账号已标记为人工登录（含 Passkey），不生成命令行自动注入示例。
-      </p>
     </section>
 
     <!-- 被引用记忆 -->
@@ -327,7 +321,6 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.rail-note,
 .rail-empty {
   margin: 0;
   font-size: 12px;

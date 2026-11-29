@@ -158,7 +158,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(meta.primaryField).toBe('url')
     expect(meta.provider).toBe('builtin')
     expect(meta.externalRef).toBeNull()
-    expect(meta.passkeyManualOnly).toBe(false)
     expect(meta.fieldMeta.map((f) => `${f.name}:${f.secret ? 's' : 'p'}`)).toEqual([
       'url:s',
       'host:p',
@@ -433,7 +432,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       kind: 'secret',
       primaryField: 'value',
       fieldMeta: [],
-      passkeyManualOnly: false,
       provider: 'builtin',
       externalRef: null,
       allowedRealms: ['work'],
@@ -706,5 +704,234 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
         maskedSnippet: 'pos***',
       },
     ])
+  })
+
+  it('命令行 Bearer 接口 GET /v1/credentials 与 PUT /v1/credentials/:slug 严守读写与场域边界', async () => {
+    const app = createTestApp(database, { masterKey: testMasterKey() })
+    const { cookie } = await createOwnerSession(database)
+
+    // 先由控制台建立不限场域凭据与跨场域共享凭据
+    await app.request('/v1/console/credentials', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        slug: 'global-only',
+        label: '全局凭据',
+        value: 'global-secret-1234',
+        allowedRealms: null,
+      }),
+    })
+    await app.request('/v1/console/credentials', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        slug: 'shared-work-personal',
+        label: '双场域凭据',
+        value: 'shared-secret-1234',
+        allowedRealms: ['work', 'personal'],
+      }),
+    })
+
+    const noCredKey = await issueTestApiKey(database, {
+      name: '无凭据权限',
+      canWrite: true,
+      canResolveCredentials: false,
+      allowedRealms: ['work'],
+    })
+    const readOnlyKey = await issueTestApiKey(database, {
+      name: '只读密钥',
+      canWrite: false,
+      canResolveCredentials: true,
+      allowedRealms: ['work'],
+    })
+    const genericOnlyKey = await issueTestApiKey(database, {
+      name: '仅通用密钥',
+      canWrite: true,
+      canResolveCredentials: true,
+      allowedRealms: [],
+    })
+    const workKey = await issueTestApiKey(database, {
+      name: '工作场域读写密钥',
+      canWrite: true,
+      canResolveCredentials: true,
+      allowedRealms: ['work'],
+    })
+    const fullKey = await issueTestApiKey(database, {
+      name: '全量读写密钥',
+      canWrite: true,
+      canResolveCredentials: true,
+      allowedRealms: null,
+    })
+
+    // 未登录 / 无凭据权限 / 只读 / 仅通用拦截
+    expect((await app.request('/v1/credentials')).status).toBe(401)
+    expect(
+      (
+        await app.request('/v1/credentials', {
+          headers: { authorization: `Bearer ${noCredKey.key}` },
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await app.request('/v1/credentials/cli-pg', {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${readOnlyKey.key}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ label: '只读拒绝', value: 'secret-one' }),
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await app.request('/v1/credentials/cli-pg', {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${genericOnlyKey.key}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ label: '仅通用拒绝', value: 'secret-one' }),
+        })
+      ).status,
+    ).toBe(403)
+
+    // 新建缺名称或字段时返 400
+    expect(
+      (
+        await app.request('/v1/credentials/cli-pg', {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${workKey.key}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ fields: { host: 'db.example.com' } }),
+        })
+      ).status,
+    ).toBe(400)
+
+    // 限定场域密钥新建复合凭据：缺省自动继承 ['work']，返回 201 + no-store + 零明文
+    const createdRes = await app.request('/v1/credentials/cli-pg', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        label: '命令行主库',
+        description: '从终端录入',
+        kind: 'database',
+        primaryField: 'url',
+        fields: {
+          url: 'postgres://app:CliPass123!@db.example.com:5432/app',
+          host: 'db.example.com',
+          port: '5432',
+          password: 'CliPass123!',
+        },
+      }),
+    })
+    expect(createdRes.status).toBe(201)
+    expect(createdRes.headers.get('cache-control')).toBe('no-store')
+    const createdText = await createdRes.text()
+    expect(createdText).not.toContain('CliPass123!')
+    const created = CredentialMeta.parse(JSON.parse(createdText))
+    expect(created.slug).toBe('cli-pg')
+    expect(created.kind).toBe('database')
+    expect(created.primaryField).toBe('url')
+    expect(created.allowedRealms).toEqual(['work'])
+
+    // GET /v1/credentials 仅返回当前密钥允许访问的凭据元数据（不含 global-only，不含值）
+    const listRes = await app.request('/v1/credentials', {
+      headers: { authorization: `Bearer ${workKey.key}` },
+    })
+    expect(listRes.status).toBe(200)
+    const listText = await listRes.text()
+    expect(listText).not.toContain('CliPass123!')
+    const list = CredentialListResponse.parse(JSON.parse(listText))
+    expect(list.items.map((item) => item.slug)).toEqual(['cli-pg', 'shared-work-personal'])
+
+    // 局部更新保留未传字段并移除指定字段，返回 200
+    const updatedRes = await app.request('/v1/credentials/cli-pg', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        fields: { password: 'CliPass456!' },
+        removeFields: ['port'],
+      }),
+    })
+    expect(updatedRes.status).toBe(200)
+    const updated = CredentialMeta.parse(await updatedRes.json())
+    expect(updated.fieldMeta.map((f) => f.name)).toEqual(['url', 'host', 'password'])
+
+    const resolvedAfter = await app.request('/v1/credentials/resolve', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        refs: [
+          { identifier: 'cli-pg', field: 'host' },
+          { identifier: 'cli-pg', field: 'password' },
+        ],
+      }),
+    })
+    expect(resolvedAfter.status).toBe(200)
+    expect(ResolveCredentialsResponse.parse(await resolvedAfter.json())).toEqual({
+      values: [
+        { identifier: 'cli-pg', field: 'host', value: 'db.example.com' },
+        { identifier: 'cli-pg', field: 'password', value: 'CliPass456!' },
+      ],
+      expired: [],
+    })
+
+    // 限定场域密钥禁止扩权为不限场域、跨场域，或篡改不限场域/跨场域共享凭据
+    for (const req of [
+      { slug: 'cli-pg', body: { allowedRealms: null } },
+      { slug: 'cli-pg', body: { allowedRealms: ['work', 'personal'] } },
+      { slug: 'global-only', body: { value: 'tampered' } },
+      { slug: 'shared-work-personal', body: { value: 'tampered' } },
+    ]) {
+      const denied = await app.request(`/v1/credentials/${req.slug}`, {
+        method: 'PUT',
+        headers: {
+          authorization: `Bearer ${workKey.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(req.body),
+      })
+      expect(denied.status).toBe(403)
+    }
+
+    // 不限场域密钥可新建不限场域凭据与修改跨场域凭据
+    const unscopedRes = await app.request('/v1/credentials/cli-global', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${fullKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        label: '全量新建凭据',
+        value: 'full-secret-9999',
+      }),
+    })
+    expect(unscopedRes.status).toBe(201)
+    expect(CredentialMeta.parse(await unscopedRes.json()).allowedRealms).toBeNull()
+
+    // 未配置主密钥时返回 503
+    const noMasterApp = createTestApp(database, { masterKey: null })
+    const noMasterRes = await noMasterApp.request('/v1/credentials/no-master', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${fullKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ label: '无主密钥', value: 'secret-val' }),
+    })
+    expect(noMasterRes.status).toBe(503)
   })
 })

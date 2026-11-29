@@ -81,14 +81,13 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
       allowedRealms: ['work'],
     })
     await credSvc.create({
-      slug: 'github-passkey',
+      slug: 'github-login',
       label: 'GitHub 管理员',
       kind: 'login',
       fields: {
         url: 'https://github.com/login',
         username: 'admin-hidden-login',
       },
-      passkeyManualOnly: true,
       allowedRealms: ['work'],
     })
     await credSvc.create({
@@ -295,8 +294,7 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     expect(credsText).toContain('`url`（机密，默认）')
     expect(credsText).toContain('`host`（明文）')
     expect(credsText).toContain('`password`（机密）')
-    expect(credsText).toContain('github-passkey')
-    expect(credsText).toContain('需人工 Passkey 登录')
+    expect(credsText).toContain('github-login')
     expect(credsText).toContain('{{cred:<slug>#<field>}}')
     expect(credsText).not.toContain('personal-token')
     expect(credsText).not.toContain('SUPER_SECRET_NEVER_IN_MCP')
@@ -307,12 +305,11 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     const credItems = (credsResult.structuredContent?.items ?? []).map((item) =>
       CredentialMeta.parse(item),
     )
-    expect(credItems.map((c) => c.slug)).toEqual(['github-passkey', 'prod-pg', 'work-token'])
+    expect(credItems.map((c) => c.slug)).toEqual(['github-login', 'prod-pg', 'work-token'])
     const pgMeta = credItems.find((c) => c.slug === 'prod-pg')!
     expect(pgMeta.kind).toBe('database')
     expect(pgMeta.primaryField).toBe('url')
     expect(pgMeta.fieldMeta.map((f) => f.name)).toEqual(['url', 'host', 'username', 'password'])
-    expect(credItems.find((c) => c.slug === 'github-passkey')?.passkeyManualOnly).toBe(true)
 
     const noCredPerm = await mcpRpc(app, readOnlyKey.key, 'tools/call', {
       name: 'kioku_list_credentials',

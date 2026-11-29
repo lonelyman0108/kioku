@@ -126,11 +126,11 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
       from information_schema.columns
       where table_schema = 'public'
         and (
-          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'passkey_manual_only', 'provider', 'external_ref'))
+          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'provider', 'external_ref'))
           or (table_name = 'dream_suggestions' and column_name = 'secret_warnings')
         )
     `)
-    expect([...cols]).toHaveLength(7)
+    expect([...cols]).toHaveLength(6)
 
     const checks = await database.db.execute<{ conname: string }>(sql`
       select conname
@@ -147,6 +147,15 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
       'credentials_primary_field_format',
       'credentials_provider_check',
     ])
+
+    const dropped = await database.db.execute<{ column_name: string }>(sql`
+      select column_name
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'credentials'
+        and column_name = 'passkey_manual_only'
+    `)
+    expect([...dropped]).toHaveLength(0)
   })
 
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {

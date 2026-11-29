@@ -414,7 +414,6 @@ export const ExportedCredentialRecord = z.object({
   kind: CredentialKind.optional(),
   primaryField: CredentialFieldName.optional(),
   fieldMeta: CredentialFieldMetaList.optional(),
-  passkeyManualOnly: z.boolean().optional(),
   allowedRealms: AllowedRealms.nullable().optional(),
   value: CredentialSecretValue,
   fields: CredentialExtraFields.optional(),

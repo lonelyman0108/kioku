@@ -185,7 +185,6 @@ export const CredentialMeta = z
     kind: CredentialKind,
     primaryField: CredentialFieldName,
     fieldMeta: z.array(CredentialFieldMeta),
-    passkeyManualOnly: z.boolean(),
     provider: CredentialProvider,
     externalRef: z.string().nullable(),
     allowedRealms: z.array(z.string()).nullable(),
@@ -210,7 +209,6 @@ export const CreateCredentialRequest = z
     fieldMeta: CredentialFieldMetaList.optional(),
     value: CredentialSecretValue.optional(),
     fields: CredentialExtraFields.optional(),
-    passkeyManualOnly: z.boolean().optional(),
     allowedRealms: AllowedRealms.nullable().optional(),
   })
   .superRefine((val, ctx) => {
@@ -247,10 +245,12 @@ export const UpdateCredentialRequest = z.object({
   value: CredentialSecretValue.optional(),
   fields: CredentialExtraFields.nullable().optional(),
   removeFields: z.array(CredentialFieldName).max(CREDENTIAL_FIELDS_MAX).optional(),
-  passkeyManualOnly: z.boolean().optional(),
   allowedRealms: AllowedRealms.nullable().optional(),
 })
 export type UpdateCredentialRequest = z.infer<typeof UpdateCredentialRequest>
+
+export const UpsertCredentialByKeyRequest = UpdateCredentialRequest
+export type UpsertCredentialByKeyRequest = z.infer<typeof UpsertCredentialByKeyRequest>
 
 export const REVEAL_CREDENTIAL_SCOPES = ['plain', 'all'] as const
 export const RevealCredentialScope = z.enum(REVEAL_CREDENTIAL_SCOPES)

@@ -243,9 +243,6 @@ export function formatCredentialMetadataList(items: readonly CredentialMeta[]): 
     } else {
       lines.push(`  - 默认字段：\`${item.primaryField}\``)
     }
-    if (item.passkeyManualOnly) {
-      lines.push('  - 提示：该账号需人工 Passkey 登录，不可自动注入。')
-    }
   }
   lines.push(
     '',

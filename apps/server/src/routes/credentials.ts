@@ -4,12 +4,14 @@ import {
   CredentialListResponse,
   CredentialMeta,
   CredentialReferencesResponse,
+  CredentialSlug,
   ErrorResponse,
   ResolveCredentialsRequest,
   ResolveCredentialsResponse,
   RevealCredentialRequest,
   RevealCredentialResponse,
   UpdateCredentialRequest,
+  UpsertCredentialByKeyRequest,
 } from '@kioku/contracts'
 
 import { requireKey } from '../auth/middleware'
@@ -28,6 +30,7 @@ const errors = {
 }
 
 const IdParams = z.object({ id: z.uuid() })
+const SlugParams = z.object({ slug: CredentialSlug })
 
 const listRoute = createRoute({
   method: 'get',
@@ -98,6 +101,29 @@ const resolveRoute = createRoute({
   responses: { 200: jsonResponse('解析结果', ResolveCredentialsResponse), ...errors },
 })
 
+const keyListRoute = createRoute({
+  method: 'get',
+  path: '/credentials',
+  tags: ['credentials'],
+  security: [{ bearer: [] }],
+  summary: '供命令行按当前访问密钥边界列出可用凭据元数据（不含字段值）',
+  responses: { 200: jsonResponse('凭据列表', CredentialListResponse), ...errors },
+})
+
+const keyUpsertRoute = createRoute({
+  method: 'put',
+  path: '/credentials/{slug}',
+  tags: ['credentials'],
+  security: [{ bearer: [] }],
+  summary: '供命令行按标识新建或更新加密托管凭据（不含字段值返回）',
+  request: { params: SlugParams, body: jsonBody(UpsertCredentialByKeyRequest) },
+  responses: {
+    200: jsonResponse('已更新', CredentialMeta),
+    201: jsonResponse('已创建', CredentialMeta),
+    ...errors,
+  },
+})
+
 export function credentialRoutes(deps: Deps, credentials: CredentialService) {
   const app = router()
     .openapi(listRoute, async (c) => c.json({ items: await credentials.list() }, 200))
@@ -137,11 +163,29 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
 
   const keyApp = router()
   keyApp.use('/credentials/*', requireKey(deps))
-  keyApp.openapi(resolveRoute, async (c) => {
-    const resolved = await credentials.resolveForKey(c.get('key'), c.req.valid('json'))
-    c.header('Cache-Control', 'no-store')
-    return c.json(resolved, 200)
-  })
+  keyApp
+    .openapi(keyListRoute, async (c) => {
+      const key = c.get('key')
+      if (!key.canResolveCredentials) {
+        throw new MemoryError(403, '该访问密钥未开启凭据权限')
+      }
+      c.header('Cache-Control', 'no-store')
+      return c.json({ items: await credentials.listForScope(key) }, 200)
+    })
+    .openapi(keyUpsertRoute, async (c) => {
+      const result = await credentials.upsertForKey(
+        c.get('key'),
+        c.req.valid('param').slug,
+        c.req.valid('json'),
+      )
+      c.header('Cache-Control', 'no-store')
+      return c.json(result.credential, result.created ? 201 : 200)
+    })
+    .openapi(resolveRoute, async (c) => {
+      const resolved = await credentials.resolveForKey(c.get('key'), c.req.valid('json'))
+      c.header('Cache-Control', 'no-store')
+      return c.json(resolved, 200)
+    })
 
   app.route('/', keyApp)
   return app

@@ -162,7 +162,6 @@ describe('transfer contracts', () => {
           { name: 'host', label: '主机', secret: false },
           { name: 'url', label: '连接串', secret: true },
         ],
-        passkeyManualOnly: false,
         value: 'postgres://app:pwd@db.internal:5432/prod',
         fields: {
           host: 'db.internal',

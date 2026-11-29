@@ -513,7 +513,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     })
   })
 
-  it('导出并跨主密钥导入复合凭据保留类型/字段元数据与 Passkey 标记，且兼容导入旧版无结构字段加密凭据包', async () => {
+  it('导出并跨主密钥导入复合凭据保留类型与字段元数据，且兼容导入旧版无结构字段加密凭据包', async () => {
     const masterKeyA = testMasterKey()
     const masterKeyB = testMasterKey()
     const appA = createTestApp(database, { masterKey: masterKeyA })
@@ -534,14 +534,13 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
       allowedRealms: ['work'],
     })
     await credSvcA.create({
-      slug: 'github-passkey-export',
+      slug: 'github-login-export',
       label: 'GitHub 管理员',
       kind: 'login',
       fields: {
         url: 'https://github.com/login',
         username: 'export-admin',
       },
-      passkeyManualOnly: true,
     })
 
     const exportRes = await appA.request('/v1/console/export', {
@@ -619,11 +618,10 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
       password: 'ExportDbSecret99',
       url: 'postgres://app:ExportDbSecret99@pg.export.internal:5432/prod',
     })
-    const importedLogin = importedMetas.find((c) => c.slug === 'github-passkey-export')!
+    const importedLogin = importedMetas.find((c) => c.slug === 'github-login-export')!
     expect(importedLogin.kind).toBe('login')
-    expect(importedLogin.passkeyManualOnly).toBe(true)
 
-    // 兼容导入不含 kind/primaryField/fieldMeta/passkeyManualOnly 且携带附加 fields 的旧版加密凭据包
+    // 兼容导入不含 kind/primaryField/fieldMeta 且携带附加 fields 的旧版加密凭据包
     const legacyEncrypted = await encryptExportCredentials(
       [
         {

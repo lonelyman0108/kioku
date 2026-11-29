@@ -19,7 +19,6 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       kind: 'secret',
       primaryField: 'value',
       fieldMeta: [{ name: 'value', label: '值', secret: true }],
-      passkeyManualOnly: false,
       payload: {
         value: 'secret-only',
         fields: { value: 'secret-only' },
@@ -45,19 +44,17 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       { name: 'extra_note', secret: true },
     ])
 
-    // Passkey-only login 省略 password 时优雅回退默认字段为首个已填字段
-    const passkeyLogin = prepareCredentialWrite({
+    // login 模板省略 password 时优雅回退默认字段为首个已填字段
+    const loginWithoutPassword = prepareCredentialWrite({
       kind: 'login',
       primaryField: 'password',
       fields: {
         url: 'https://github.com/login',
         username: 'alice',
       },
-      passkeyManualOnly: true,
     })
-    expect(passkeyLogin.primaryField).toBe('url')
-    expect(passkeyLogin.passkeyManualOnly).toBe(true)
-    expect(passkeyLogin.payload.value).toBe('https://github.com/login')
+    expect(loginWithoutPassword.primaryField).toBe('url')
+    expect(loginWithoutPassword.payload.value).toBe('https://github.com/login')
 
     // 显式传 fieldMeta 且省略 label/multiline 时不再回带模板默认值；同时传 value 与 fields[primaryField] 以 fields 为准
     const explicitMeta = prepareCredentialWrite({
@@ -127,7 +124,7 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     })
   })
 
-  it('formatCredentialMetadataList 透出类型、字段明文/机密标注、默认字段与 Passkey 提示', () => {
+  it('formatCredentialMetadataList 透出类型、字段明文/机密标注与默认字段', () => {
     const text = formatCredentialMetadataList([
       {
         id: '11111111-1111-4111-8111-111111111111',
@@ -141,7 +138,6 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
           { name: 'host', label: '主机', secret: false },
           { name: 'password', label: '密码', secret: true },
         ],
-        passkeyManualOnly: false,
         provider: 'builtin',
         externalRef: null,
         allowedRealms: ['work'],
@@ -156,7 +152,6 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
         kind: 'login',
         primaryField: 'username',
         fieldMeta: [{ name: 'username', label: '用户名', secret: false }],
-        passkeyManualOnly: true,
         provider: 'builtin',
         externalRef: null,
         allowedRealms: null,
@@ -168,7 +163,6 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(text).toContain('`prod-pg`（生产主库 · 数据库连接） [场域: work] — 核心业务库')
     expect(text).toContain('`url`（机密，默认）、`host`（明文）、`password`（机密）')
     expect(text).toContain('`github-admin`（GitHub 管理员 · 账号与密码）')
-    expect(text).toContain('需人工 Passkey 登录，不可自动注入')
     expect(text).toContain('{{cred:<slug>#<field>}}')
     expect(text).toContain('kioku run -e VAR=<slug>#<field>')
   })
