@@ -5,11 +5,11 @@ import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import {
   buildPaginationItems,
+  collectKnownModelNames,
+  collectKnownModels,
   collectModelUsageConfigChanges,
   computeAxisLabelFlags,
-  createFreePricingRule,
   createModelUsageConfigSnapshot,
-  findMatchingPricingPreset,
   formatCompactTokens,
   formatCostMicros,
   formatDurationMs,
@@ -51,27 +51,6 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     ).toBe('$1.24 + ¥3.50')
   })
 
-  it('正确匹配静态参考单价与生成本地免费规则', () => {
-    const matchedChat = findMatchingPricingPreset('openai/gpt-4o-mini', 'chat_llm')
-    expect(matchedChat?.rule.currency).toBe('USD')
-    expect(matchedChat?.rule.inputPerMillion).toBe(0.15)
-
-    const matchedEmbed = findMatchingPricingPreset('text-embedding-3-small', 'embedding')
-    expect(matchedEmbed?.rule.modelKind).toBe('embedding')
-    expect(matchedEmbed?.rule.cachedInputPerMillion).toBeNull()
-
-    expect(findMatchingPricingPreset('gpt-4o-mini', 'embedding')).toBeNull()
-
-    expect(createFreePricingRule('ollama/qwen3', 'chat_llm')).toEqual({
-      model: 'ollama/qwen3',
-      modelKind: 'chat_llm',
-      currency: 'CNY',
-      inputPerMillion: 0,
-      cachedInputPerMillion: 0,
-      outputPerMillion: 0,
-    })
-  })
-
   it('生成简洁页码列表与省略号', () => {
     expect(buildPaginationItems(1, 1)).toEqual([1])
     expect(buildPaginationItems(3, 5)).toEqual([1, 2, 3, 4, 5])
@@ -98,10 +77,53 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(wide7).toEqual([true, true, true, true, true, true, true])
   })
 
-  it('从模型库多渠道与历史调用收集全部对话与嵌入模型供定价表使用', () => {
-    expect(modelUsageSettings).toContain('for (const provider of ms?.providers ?? [])')
-    expect(modelUsageSettings).toContain('for (const item of provider.models)')
-    expect(modelUsageSettings).toContain('add(item.model, item.kind)')
+  it('合并模型库多渠道与当前统计模型并去重供单价表自动补全', () => {
+    const modelsSettings = {
+      providers: [
+        {
+          models: [
+            { model: ' gpt-4o-mini ', kind: 'chat_llm' as const },
+            { model: 'text-embedding-3-small', kind: 'embedding' as const },
+            { model: 'qwen3', kind: 'chat_llm' as const },
+          ],
+        },
+        {
+          models: [
+            { model: 'GPT-4O-MINI', kind: 'chat_llm' as const },
+            { model: 'qwen3', kind: 'embedding' as const },
+            { model: '   ', kind: 'chat_llm' as const },
+          ],
+        },
+      ],
+      chatLlm: { model: 'deepseek-chat' },
+      embedding: { model: 'TEXT-EMBEDDING-3-SMALL' },
+    }
+    const usageByModel = [
+      { model: 'claude-sonnet-4-6', modelKind: 'chat_llm' as const },
+      { model: 'deepseek-chat', modelKind: 'chat_llm' as const },
+    ]
+
+    expect(collectKnownModels(modelsSettings, usageByModel)).toEqual([
+      { model: 'gpt-4o-mini', modelKind: 'chat_llm' },
+      { model: 'text-embedding-3-small', modelKind: 'embedding' },
+      { model: 'qwen3', modelKind: 'chat_llm' },
+      { model: 'qwen3', modelKind: 'embedding' },
+      { model: 'deepseek-chat', modelKind: 'chat_llm' },
+      { model: 'claude-sonnet-4-6', modelKind: 'chat_llm' },
+    ])
+
+    expect(collectKnownModelNames(modelsSettings, usageByModel)).toEqual([
+      'gpt-4o-mini',
+      'text-embedding-3-small',
+      'qwen3',
+      'deepseek-chat',
+      'claude-sonnet-4-6',
+    ])
+
+    expect(collectKnownModelNames(null, null)).toEqual([])
+    expect(modelUsageSettings).toContain('collectKnownModelNames')
+    expect(modelUsageSettings).toContain('<datalist :id="pricingModelDatalistId">')
+    expect(modelUsageSettings.match(/:list="pricingModelDatalistId"/g)).toHaveLength(2)
   })
 
   it('单价与保留设置快照 diff 精确计算改动并在改回原值后归零', () => {
@@ -166,12 +188,12 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     retentionDraft.retentionDays = 30
     expect(collectModelUsageConfigChanges(retentionDraft, snapshot)).toEqual([])
 
-    // 脱敏预览开关与自动关闭时长改回原值归零
+    // 排障内容预览开关与自动关闭时长改回原值归零
     const previewDraft = makeBaseDraft()
     previewDraft.capturePreview = true
     previewDraft.previewHours = null
     expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([
-      { label: '脱敏内容预览', before: '已关闭', after: '已开启（手动关闭）' },
+      { label: '排障内容预览', before: '已关闭', after: '已开启（手动关闭）' },
     ])
     previewDraft.capturePreview = false
     expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([])
@@ -188,7 +210,7 @@ describe('模型调用用量格式化与分页辅助函数', () => {
       previewHours: 72,
     }
     expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([
-      { label: '脱敏预览自动关闭时长', before: '手动关闭', after: '72 小时' },
+      { label: '排障预览自动关闭时长', before: '手动关闭', after: '72 小时' },
     ])
     openDraft.previewHours = null
     expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([])
@@ -447,6 +469,28 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToPurposeLogs(row.purpose)"')
     expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToModelLogs(row.model)"')
     expect(modelUsageSettings).toMatch(/\.status-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/)
+
+    // 移除内置参考价与本地免费按钮，保存后刷新用量查询与详情缓存
+    expect(modelUsageSettings).not.toContain('填入参考价')
+    expect(modelUsageSettings).not.toContain('设为本地免费')
+    expect(modelUsageSettings).not.toContain('fillReferencePresets')
+    expect(modelUsageSettings).not.toContain('setAllLocalFree')
+    expect(modelUsageSettings).not.toContain('点击任意行')
+    expect(modelUsageSettings).not.toContain('.card-head-hint')
+    expect(modelUsageSettings).toContain(
+      '<USwitch v-model="capturePreviewDraft" aria-label="排障内容预览"',
+    )
+    expect(modelUsageSettings).toContain('<div class="chart-meta-bar">')
+    expect(modelUsageSettings).toContain('<div class="chart-legend">')
+    expect(modelUsageSettings).toContain(
+      "queryClient.invalidateQueries({ queryKey: ['model-usage-overview'] })",
+    )
+    expect(modelUsageSettings).toContain(
+      "queryClient.invalidateQueries({ queryKey: ['model-usage-timeseries'] })",
+    )
+    expect(modelUsageSettings).toContain(
+      "queryClient.invalidateQueries({ queryKey: ['model-usage-logs'] })",
+    )
 
     // 详情面板仅对短 ID 使用等宽字体，并补可点击状态标签 36px 触控热区
     expect(modelUsageLogDetailPanel).not.toContain('kv-action-btn font-mono')

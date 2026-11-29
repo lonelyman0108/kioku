@@ -109,12 +109,9 @@ function formatAttemptTokens(attempt: {
     </div>
 
     <div v-if="item.status === 'ok' && item.usageStatus === 'missing'" class="exp-banner is-warn">
-      <span class="exp-banner-copy">
-        <strong>上游未上报 token 用量</strong>
-        （未记为 0，不影响单次均耗统计）
-      </span>
+      <span class="exp-banner-copy"> <strong>上游未上报 token 用量</strong>，未记为 0 </span>
       <span class="exp-banner-meta tabular-nums">
-        本地字符参考：输入 {{ formatInteger(item.inputChars) }} 字 / 输出
+        字符参考：输入 {{ formatInteger(item.inputChars) }} 字 / 输出
         {{ formatInteger(item.outputChars) }} 字（{{ item.inputCount }} 条）
       </span>
     </div>
@@ -405,7 +402,7 @@ function formatAttemptTokens(attempt: {
       <div class="retry-head">
         <span>重试 / 降级 / 扩容时间线</span>
         <span class="retry-head-sub tabular-nums">
-          共 {{ item.attemptCount }} 次尝试（token 已按实计累加）
+          共 {{ item.attemptCount }} 次尝试 · token 为各次合计
         </span>
       </div>
 
@@ -476,7 +473,7 @@ function formatAttemptTokens(attempt: {
       </ol>
     </div>
 
-    <!-- 脱敏预览折叠区（仅存在 payloadPreview 时默认折叠显示） -->
+    <!-- 排障内容预览折叠区（有预览内容时默认折叠显示） -->
     <div v-if="detail?.payloadPreview" class="preview-box">
       <button
         type="button"
@@ -490,8 +487,8 @@ function formatAttemptTokens(attempt: {
             class="row-chevron-icon"
             aria-hidden="true"
           />
-          <strong>脱敏内容预览</strong>
-          <span class="preview-toggle-hint"> ≤ 2KB · 已清洗敏感串 · 不进入导出备份 </span>
+          <strong>排障内容预览</strong>
+          <span class="preview-toggle-hint"> ≤ 2KB · 已隐藏密钥与凭据 · 不进入备份导出 </span>
         </span>
         <span class="status-tag is-warn">
           {{ detail.payloadPreview.truncated ? '已截断' : '排障预览' }}
@@ -500,13 +497,13 @@ function formatAttemptTokens(attempt: {
 
       <div v-if="previewOpen" class="preview-content">
         <div class="preview-col">
-          <div class="preview-label">请求摘要（脱敏）</div>
+          <div class="preview-label">请求摘要</div>
           <pre class="preview-pre font-mono">{{
             detail.payloadPreview.inputPreview || '（空）'
           }}</pre>
         </div>
         <div class="preview-col">
-          <div class="preview-label">响应摘要（脱敏）</div>
+          <div class="preview-label">响应摘要</div>
           <pre class="preview-pre font-mono">{{
             detail.payloadPreview.outputPreview || '（空）'
           }}</pre>
@@ -925,7 +922,7 @@ function formatAttemptTokens(attempt: {
   overflow-wrap: anywhere;
 }
 
-/* 脱敏预览折叠区 */
+/* 排障内容预览折叠区 */
 .preview-box {
   min-width: 0;
   border: 1px solid var(--ui-border);

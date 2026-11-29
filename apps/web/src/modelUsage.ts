@@ -6,189 +6,59 @@ import type {
   ModelUsageRetentionDays,
 } from '@kioku/contracts'
 
-export const PRICING_PRESET_REFERENCE_DATE = '2026-04'
-
-export interface ModelPricingPreset {
-  label: string
-  matchPrefixes: readonly string[]
-  rule: ModelPricingRule
+export interface KnownModelsSource {
+  providers?: readonly { models: readonly { model: string; kind: ModelKind }[] }[] | null
+  chatLlm?: { model?: string | null } | null
+  embedding?: { model?: string | null } | null
 }
 
-// 静态参考单价表（仅作快捷填入，不联网拉取，费用始终按本地配置口径估算）
-export const MODEL_PRICING_PRESETS: readonly ModelPricingPreset[] = [
-  {
-    label: 'DeepSeek Chat (CNY)',
-    matchPrefixes: ['deepseek-chat', 'deepseek-v3'], // lint-comments: allow
-    rule: {
-      model: 'deepseek-chat',
-      modelKind: 'chat_llm',
-      currency: 'CNY',
-      inputPerMillion: 2,
-      cachedInputPerMillion: 0.2,
-      outputPerMillion: 3,
-    },
-  },
-  {
-    label: 'DeepSeek Reasoner (CNY)',
-    matchPrefixes: ['deepseek-reasoner', 'deepseek-r1'],
-    rule: {
-      model: 'deepseek-reasoner',
-      modelKind: 'chat_llm',
-      currency: 'CNY',
-      inputPerMillion: 4,
-      cachedInputPerMillion: 1,
-      outputPerMillion: 16,
-    },
-  },
-  {
-    label: 'GPT-4o mini (USD)',
-    matchPrefixes: ['gpt-4o-mini'],
-    rule: {
-      model: 'gpt-4o-mini',
-      modelKind: 'chat_llm',
-      currency: 'USD',
-      inputPerMillion: 0.15,
-      cachedInputPerMillion: 0.075,
-      outputPerMillion: 0.6,
-    },
-  },
-  {
-    label: 'GPT-4.1 mini (USD)',
-    matchPrefixes: ['gpt-4.1-mini'],
-    rule: {
-      model: 'gpt-4.1-mini',
-      modelKind: 'chat_llm',
-      currency: 'USD',
-      inputPerMillion: 0.4,
-      cachedInputPerMillion: 0.1,
-      outputPerMillion: 1.6,
-    },
-  },
-  {
-    label: 'GPT-5 mini (USD)',
-    matchPrefixes: ['gpt-5-mini'],
-    rule: {
-      model: 'gpt-5-mini',
-      modelKind: 'chat_llm',
-      currency: 'USD',
-      inputPerMillion: 0.25,
-      cachedInputPerMillion: 0.025,
-      outputPerMillion: 2,
-    },
-  },
-  {
-    label: 'Claude Sonnet 4.6 (USD)',
-    matchPrefixes: ['claude-sonnet-4-6', 'claude-sonnet-4'],
-    rule: {
-      model: 'claude-sonnet-4-6',
-      modelKind: 'chat_llm',
-      currency: 'USD',
-      inputPerMillion: 3,
-      cachedInputPerMillion: 0.3,
-      outputPerMillion: 15,
-    },
-  },
-  {
-    label: 'Gemini 2.5 Flash (USD)',
-    matchPrefixes: ['gemini-2.5-flash'],
-    rule: {
-      model: 'gemini-2.5-flash',
-      modelKind: 'chat_llm',
-      currency: 'USD',
-      inputPerMillion: 0.3,
-      cachedInputPerMillion: 0.075,
-      outputPerMillion: 2.5,
-    },
-  },
-  {
-    label: 'Qwen Plus (CNY)',
-    matchPrefixes: ['qwen-plus'],
-    rule: {
-      model: 'qwen-plus',
-      modelKind: 'chat_llm',
-      currency: 'CNY',
-      inputPerMillion: 0.8,
-      cachedInputPerMillion: 0.2,
-      outputPerMillion: 2,
-    },
-  },
-  {
-    label: 'text-embedding-3-small (USD)',
-    matchPrefixes: ['text-embedding-3-small'],
-    rule: {
-      model: 'text-embedding-3-small',
-      modelKind: 'embedding',
-      currency: 'USD',
-      inputPerMillion: 0.02,
-      cachedInputPerMillion: null,
-      outputPerMillion: 0,
-    },
-  },
-  {
-    label: 'text-embedding-3-large (USD)',
-    matchPrefixes: ['text-embedding-3-large'],
-    rule: {
-      model: 'text-embedding-3-large',
-      modelKind: 'embedding',
-      currency: 'USD',
-      inputPerMillion: 0.13,
-      cachedInputPerMillion: null,
-      outputPerMillion: 0,
-    },
-  },
-  {
-    label: 'BAAI/bge-m3 (CNY)',
-    matchPrefixes: ['baai/bge-m3', 'bge-m3'],
-    rule: {
-      model: 'BAAI/bge-m3',
-      modelKind: 'embedding',
-      currency: 'CNY',
-      inputPerMillion: 0,
-      cachedInputPerMillion: null,
-      outputPerMillion: 0,
-    },
-  },
-]
+export interface KnownModelUsageItem {
+  model: string
+  modelKind: ModelKind
+}
 
-export function findMatchingPricingPreset(
-  model: string,
-  modelKind: ModelKind,
-): ModelPricingPreset | null {
-  const normalized = model.trim().toLowerCase()
-  if (!normalized) return null
-  const tail = normalized.includes('/')
-    ? normalized.slice(normalized.lastIndexOf('/') + 1)
-    : normalized
-  for (const preset of MODEL_PRICING_PRESETS) {
-    if (preset.rule.modelKind !== modelKind) continue
-    if (
-      preset.matchPrefixes.some(
-        (prefix) =>
-          normalized === prefix ||
-          tail === prefix ||
-          normalized.startsWith(prefix) ||
-          tail.startsWith(prefix),
-      )
-    ) {
-      return preset
+export function collectKnownModels(
+  modelsSettings?: KnownModelsSource | null,
+  usageByModel?: readonly KnownModelUsageItem[] | null,
+): KnownModelUsageItem[] {
+  const seen = new Set<string>()
+  const result: KnownModelUsageItem[] = []
+  const add = (model: string | null | undefined, modelKind: ModelKind) => {
+    const clean = model?.trim()
+    if (!clean) return
+    const key = `${modelKind}:${clean.toLowerCase()}`
+    if (seen.has(key)) return
+    seen.add(key)
+    result.push({ model: clean, modelKind })
+  }
+
+  for (const provider of modelsSettings?.providers ?? []) {
+    for (const item of provider.models) {
+      add(item.model, item.kind)
     }
   }
-  return null
+  add(modelsSettings?.chatLlm?.model, 'chat_llm')
+  add(modelsSettings?.embedding?.model, 'embedding')
+
+  for (const item of usageByModel ?? []) {
+    add(item.model, item.modelKind)
+  }
+  return result
 }
 
-export function createFreePricingRule(
-  model: string,
-  modelKind: ModelKind,
-  currency: ModelCostCurrency = 'CNY',
-): ModelPricingRule {
-  return {
-    model: model.trim(),
-    modelKind,
-    currency,
-    inputPerMillion: 0,
-    cachedInputPerMillion: modelKind === 'chat_llm' ? 0 : null,
-    outputPerMillion: 0,
+export function collectKnownModelNames(
+  modelsSettings?: KnownModelsSource | null,
+  usageByModel?: readonly KnownModelUsageItem[] | null,
+): string[] {
+  const seen = new Set<string>()
+  const names: string[] = []
+  for (const item of collectKnownModels(modelsSettings, usageByModel)) {
+    const key = item.model.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    names.push(item.model)
   }
+  return names
 }
 
 export function formatInteger(value: number | null | undefined): string {
@@ -586,7 +456,7 @@ export function collectModelUsageConfigChanges(
 
   if (draft.capturePreview !== snapshot.capturePreview) {
     changes.push({
-      label: '脱敏内容预览',
+      label: '排障内容预览',
       before: snapshot.capturePreview
         ? `已开启（${formatPreviewHoursLabel(snapshot.previewHours)}）`
         : '已关闭',
@@ -600,7 +470,7 @@ export function collectModelUsageConfigChanges(
     draft.previewHours !== snapshot.previewHours
   ) {
     changes.push({
-      label: '脱敏预览自动关闭时长',
+      label: '排障预览自动关闭时长',
       before: formatPreviewHoursLabel(snapshot.previewHours),
       after: formatPreviewHoursLabel(draft.previewHours),
     })

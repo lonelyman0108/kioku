@@ -44,7 +44,7 @@ export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
   { label: '设置 · 定时计划', icon: icons.clock, to: settingsRoute('schedule') },
   {
     label: '设置 · 调用与用量',
-    suffix: '模型调用记录、用量统计与参考单价',
+    suffix: '模型调用记录、用量统计与模型单价',
     icon: icons.barChart,
     to: settingsRoute('usage'),
   },
