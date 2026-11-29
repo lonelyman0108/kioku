@@ -312,10 +312,11 @@ function formatAttemptTokens(attempt: {
               <template v-for="refEntry in detail.entries" :key="refEntry.id">
                 <span
                   v-if="refEntry.deleted"
-                  class="status-tag is-muted font-mono"
+                  class="status-tag is-muted"
                   :title="refEntry.title ?? refEntry.shortId"
                 >
-                  {{ refEntry.shortId }}（已删除）
+                  <span class="font-mono">{{ refEntry.shortId }}</span
+                  >（已删除）
                 </span>
                 <RouterLink
                   v-else
@@ -352,10 +353,12 @@ function formatAttemptTokens(attempt: {
               color="neutral"
               variant="outline"
               :icon="icons.filter"
-              class="kv-action-btn font-mono"
+              class="kv-action-btn"
               @click.stop="emit('filterDreamRun', item.dreamRunId)"
             >
-              <span class="kv-btn-label">筛选 {{ item.dreamRunId }}</span>
+              <span class="kv-btn-label"
+                >筛选 <span class="font-mono">{{ item.dreamRunId }}</span></span
+              >
             </UButton>
             <span v-else class="text-muted-cell">—</span>
           </span>
@@ -370,10 +373,12 @@ function formatAttemptTokens(attempt: {
               color="neutral"
               variant="outline"
               :icon="icons.filter"
-              class="kv-action-btn font-mono"
+              class="kv-action-btn"
               @click.stop="emit('filterJob', item.jobId)"
             >
-              <span class="kv-btn-label">筛选 {{ item.jobId }}</span>
+              <span class="kv-btn-label"
+                >筛选 <span class="font-mono">{{ item.jobId }}</span></span
+              >
             </UButton>
             <span v-else class="text-muted-cell">—</span>
           </span>
@@ -1025,8 +1030,13 @@ function formatAttemptTokens(attempt: {
   .preview-toggle {
     min-height: 36px;
   }
+  .status-tag.is-clickable {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 10px;
+  }
   .kv-action-btn {
-    min-height: 34px;
+    min-height: 36px;
   }
 }
 </style>
