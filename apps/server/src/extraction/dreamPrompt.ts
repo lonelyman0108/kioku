@@ -178,6 +178,7 @@ const SYSTEM_PROMPT = [
   '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（realms 严禁放宽）。',
   '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。',
   '- secret_warnings 严禁原样输出完整明文密码或密钥，必须打码或仅标注所在小节。',
+  '- 输出篇幅要求：单次调用最多输出 5 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），其余次要调整留待后续批次。',
 ].join('\n')
 
 const CLUSTER_AUDIT_SYSTEM_PROMPT = [
@@ -241,14 +242,15 @@ const BOOT_AUDIT_SYSTEM_PROMPT = [
 const TIDY_SYSTEM_PROMPT = [
   '你是 Kioku 记忆结构规范化助手。给定一条完整记忆词条，请将其重构为「稳定短标题 + 现行概要 + 干净常青正文 + 独立归档历史说明 + 简洁主题与触发场景」。',
   '只输出单个 JSON 对象：',
-  '{"needed":true|false,"title":"简短稳定主题名","summary":"1-2句现行结论","content":"重构后的Markdown正文","topics":["可选1-5个简洁分类标签"],"disclosure":"可选触发场景(≤120字，仅none/index词条缺失或模糊时补充)","change_summary":"本次规范整理说明","archived_notes":[{"occurred_at":"YYYY-MM-DDTHH:mm:ssZ或null","note":"剥离出的单条历史变更说明"}],"reason":"为什么建议规范此条"}',
+  '{"needed":true|false,"title":"简短稳定主题名","summary":"1-2句现行结论","content":"可选，仅正文需改写时填写；无需改写正文时省略或填null","topics":["可选1-5个简洁分类标签"],"disclosure":"可选触发场景(≤120字，仅none/index词条缺失或模糊时补充)","change_summary":"本次规范整理说明","archived_notes":[{"occurred_at":"YYYY-MM-DDTHH:mm:ssZ或null","note":"剥离出的单条历史变更说明"}],"reason":"为什么建议规范此条"}',
   '若该词条标题干净、已有合适概要、正文不含明显冗余历史流水账、主题已精简（≤5 个且无杂乱脏词）且触发场景清晰，直接输出 {"needed":false}。',
   '',
   '强制规则：',
   '1. title：名词短语主题名，建议 ≤24 字（绝不超 80 字），彻底去掉日期、括号里的更新日志、PR/commit 编号和过渡状态。',
   '2. summary：1–2 句（≤300 字）精准概括「现在是什么」，用于启动加载目录和检索速览。',
-  '3. content（核心边界）：',
-  '   - 严禁在正文首行重复 # <标题>；建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
+  '3. content（可选，核心边界）：',
+  '   - 若当前记忆正文结构清晰、事实完整、无需改写，仅需调整标题、概要、主题标签、召回时机或适用场景时，请将 content 省略或置为 null，严禁原样复述全文（此时 archived_notes 留空 []）。',
+  '   - 仅当正文存在重复标题、冗余历史流水账或结构混乱需要改写时才输出 content；严禁在正文首行重复 # <标题>，建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
   '   - 必须保留所有仍在生效的配置、端口、地址、规则以及「防踩坑原因/禁令（Rationale）」——未来不知道会导致改坏系统的原因绝不能删！',
   '   - 将已退役组件、已停用旧流程、逐日迁移/排障过程流水账从正文剥离，压缩为简明条目放入 archived_notes（保留对应日期）。',
   '   - 原文出现的所有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 完整保留，严禁丢失或改写格式。',
@@ -495,12 +497,16 @@ export function buildTidyMessages(
   item: DreamPromptItem,
   frequentTopics: readonly string[] = [],
 ): ChatMessage[] {
-  const sections = [formatItem(item)]
+  const sections: string[] = []
   if (frequentTopics.length) {
     sections.push(
       `## 库内高频主题参考（优先复用已有稳定标签，避免新造同义词）\n${frequentTopics.join('、')}`,
     )
   }
+  sections.push(
+    '## 待规范记忆（若正文结构清晰、事实完整、无需改写，仅调整标题、概要、主题标签、召回时机或适用场景时，请将 content 省略或置为 null，严禁原样复述全文）',
+    formatItem(item),
+  )
   return [
     { role: 'system', content: TIDY_SYSTEM_PROMPT },
     { role: 'user', content: sections.join('\n\n') },
@@ -1073,7 +1079,9 @@ export function evaluateTidyResponse(raw: string, target: DreamPromptItem): Tidy
     parsedDisclosure && parsedDisclosure !== currentDisclosure ? parsedDisclosure : null
   const proposedChangeSummary =
     sanitizeDreamPlainField(rec.change_summary, CHANGE_SUMMARY_MAX) ||
-    '规范标题与正文结构，归档旧日志'
+    (proposedContent === target.content
+      ? '规范标题、概要与元数据'
+      : '规范标题与正文结构，归档旧日志')
   const archivedNotes = parseArchivedNotes(rec.archived_notes ?? rec.archivedNotes)
   const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings)
   const reason =
