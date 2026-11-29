@@ -6,15 +6,11 @@ let latestInboxToastId: string | null = null
 
 <script setup lang="ts">
 import {
-  checkCaptureIntegrity,
   DREAM_KINDS,
   DREAM_QUEUE_LIMIT,
   dreamTaskSignature,
   effectiveBootMode,
-  extractCredentialPlaceholders,
-  extractTargetShortIds,
   type ApplySuggestionRequest,
-  type CaptureIntegrity,
   type DreamMode,
   type DreamSuggestionKind,
   type DreamSuggestionView,
@@ -44,8 +40,8 @@ import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import { confirmDiscard, useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { isTitleOnlyTidy } from '../diff'
 import { icons } from '../icons'
+import { isImeComposing, isTextInputTarget } from '../keyboard'
 import {
   bootModeLabels,
   dreamKindIcons,
@@ -57,10 +53,18 @@ import {
 } from '../labels'
 import {
   baseEntryOfSuggestion,
+  BATCH_APPLY_CHUNK_SIZE,
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
+  computeSuggestionIntegrity,
   formatBatchApplyToast,
+  hasSecretWarnings,
+  isHighRiskSuggestion,
+  isSafeForBatchSuggestion,
   orderSafeBatchItems,
+  runChunkedBatchApply,
+  suggestionRiskLevel,
+  type SuggestionRiskLevel,
 } from '../organize'
 import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import {
@@ -78,7 +82,6 @@ import {
 } from '../uiState'
 
 type KindFilter = 'all' | DreamSuggestionKind
-type SuggestionRiskLevel = 'high' | 'medium' | 'safe'
 
 const FILTER_ORDER: readonly DreamSuggestionKind[] = [
   'merge_duplicates',
@@ -281,76 +284,17 @@ function hasTitleDiff(s: DreamSuggestionView): boolean {
   return Boolean(proposed && base && proposed !== base.title)
 }
 
-function computeIntegrityOf(s: DreamSuggestionView): CaptureIntegrity | null {
-  if (
-    s.kind === 'distill_episode' ||
-    s.kind === 'mark_stale' ||
-    s.kind === 'link_entries' ||
-    s.kind === 'adjust_boot_mode'
-  ) {
-    return null
-  }
-  const base = baseEntryOf(s)
-  const next = s.proposedContent
-  if (!base || next === null) return null
-  if (s.kind === 'merge_duplicates' && s.entries.length > 1) {
-    const mergedSelfIds = new Set(s.entries.map((e) => e.shortId))
-    const linksBeforeSet = new Set<string>()
-    const credsBeforeSet = new Set<string>()
-    const credKey = (p: { slug: string; field: string | null }) =>
-      p.field ? `${p.slug}#${p.field}` : p.slug
-    for (const item of s.entries) {
-      for (const sid of extractTargetShortIds(item.content)) {
-        if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
-      }
-      for (const cred of extractCredentialPlaceholders(item.content)) {
-        credsBeforeSet.add(credKey(cred))
-      }
-    }
-    const linksAfterSet = new Set(extractTargetShortIds(next))
-    const credsAfterSet = new Set(extractCredentialPlaceholders(next).map(credKey))
-    const missingLinks = [...linksBeforeSet].filter((id) => !linksAfterSet.has(id))
-    const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
-    const severeShrink =
-      base.content.length >= 200 && next.length < Math.floor(base.content.length * 0.5)
-    return {
-      intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
-      linksBefore: linksBeforeSet.size,
-      linksAfter: linksAfterSet.size,
-      missingLinks,
-      credsBefore: credsBeforeSet.size,
-      credsAfter: credsAfterSet.size,
-      missingCreds,
-      severeShrink,
-    }
-  }
-  return checkCaptureIntegrity(base.content, next)
-}
-
-function hasIntegrityAlert(s: DreamSuggestionView): boolean {
-  const integ = computeIntegrityOf(s)
-  if (!integ) return false
-  return integ.missingLinks.length > 0 || integ.missingCreds.length > 0 || integ.severeShrink
-}
-
 function isHighRisk(s: DreamSuggestionView): boolean {
-  return s.kind === 'merge_duplicates' || s.kind === 'mark_stale' || hasIntegrityAlert(s)
+  return isHighRiskSuggestion(s)
 }
 
 function isSafeForBatch(s: DreamSuggestionView): boolean {
-  if (s.syncState === 'conflicted' || s.syncState === 'target_deleted') return false
-  if (s.kind === 'merge_duplicates' || s.kind === 'mark_stale') return false
   if (s.secretWarnings?.length) return false
-  if (hasIntegrityAlert(s)) return false
-  if (s.kind === 'adjust_boot_mode') return true
-  if (s.kind === 'link_entries') return Boolean(s.proposedLinks?.length)
-  return isTitleOnlyTidy(s)
+  return isSafeForBatchSuggestion(s)
 }
 
 function riskLevelOf(s: DreamSuggestionView): SuggestionRiskLevel {
-  if (isHighRisk(s)) return 'high'
-  if (isSafeForBatch(s)) return 'safe'
-  return 'medium'
+  return suggestionRiskLevel(s)
 }
 
 function contentDeltaInfo(s: DreamSuggestionView): {
@@ -399,7 +343,10 @@ function queueImpactText(s: DreamSuggestionView): string {
   if (s.kind === 'mark_stale') {
     return s.reason || '建议移入回收站'
   }
-  const integ = computeIntegrityOf(s)
+  if (hasSecretWarnings(s)) {
+    return `含 ${s.secretWarnings!.length} 处疑似明文凭据，须展开核对`
+  }
+  const integ = computeSuggestionIntegrity(s)
   if (integ && (integ.missingLinks.length > 0 || integ.missingCreds.length > 0)) {
     return '存在引用缺失，须展开核对'
   }
@@ -421,28 +368,13 @@ function parseKindQuery(raw: unknown): KindFilter {
   return (DREAM_KINDS as readonly string[]).includes(raw) ? (raw as DreamSuggestionKind) : 'all'
 }
 
+function parseIdQuery(raw: unknown): string | null {
+  if (Array.isArray(raw)) return typeof raw[0] === 'string' && raw[0].trim() ? raw[0].trim() : null
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null
+}
+
 const kindFilter = ref<KindFilter>(parseKindQuery(route.query.kind))
 const scopeFilter = ref<OrganizeScopeFilter>('all')
-
-watch(
-  () => route.query.kind,
-  (raw) => {
-    const parsed = parseKindQuery(raw)
-    if (parsed !== kindFilter.value) {
-      kindFilter.value = parsed
-      if (parsed !== 'all') scopeFilter.value = 'all'
-    }
-  },
-)
-
-watch(kindFilter, (next) => {
-  const current = parseKindQuery(route.query.kind)
-  if (next === current) return
-  const query = { ...route.query }
-  if (next === 'all') delete query.kind
-  else query.kind = next
-  void router.replace({ query })
-})
 
 const allReviewCount = computed(() => items.value.filter((s) => !isSafeForBatch(s)).length)
 const allSafeCount = computed(() => items.value.filter(isSafeForBatch).length)
@@ -488,13 +420,30 @@ watch(
 )
 
 const activeCardDirty = ref(false)
-useUnsavedChangesGuard(activeCardDirty)
+const cardResetSeq = ref(0)
+
+useUnsavedChangesGuard(activeCardDirty, {
+  leavesOn: (to, from) =>
+    parseIdQuery(to.query.id) !== parseIdQuery(from.query.id) ||
+    parseKindQuery(to.query.kind) !== parseKindQuery(from.query.kind),
+})
+
+function discardActiveCardDraft() {
+  cardRef.value?.discardDraft()
+  cardResetSeq.value++
+  activeCardDirty.value = false
+}
 
 function confirmSwitchAway(): boolean {
   if (cardRef.value?.isReviseBusy()) return false
-  if (!activeCardDirty.value && !cardRef.value?.hasUnsavedDraft()) return true
-  if (!confirmDiscard()) return false
-  activeCardDirty.value = false
+  const hasDraft = activeCardDirty.value || Boolean(cardRef.value?.hasUnsavedDraft())
+  if (!hasDraft) return true
+  if (activeCardDirty.value) {
+    if (!confirmDiscard()) return false
+  } else if (!window.confirm('有未保存的改动，离开后将丢失。确定离开？')) {
+    return false
+  }
+  discardActiveCardDraft()
   return true
 }
 
@@ -556,16 +505,47 @@ const queueHeading = computed(() => {
 })
 
 // ---- 选中建议与安全快批勾选 ----
-const selectedId = ref<string | null>(null)
+const selectedId = ref<string | null>(parseIdQuery(route.query.id))
 const selectedSafeIds = ref<string[]>([])
 const cardRef = ref<InstanceType<typeof DreamSuggestionCard> | null>(null)
 const queueScrollRef = ref<HTMLElement | null>(null)
+let initialSelectionScrolled = false
 
 watch(
-  [orderedVisibleItems, isPhone],
-  ([list, phone]) => {
+  () => route.query.kind,
+  (raw) => {
+    const parsed = parseKindQuery(raw)
+    if (parsed !== kindFilter.value) {
+      if (cardRef.value?.hasUnsavedDraft()) {
+        discardActiveCardDraft()
+      }
+      kindFilter.value = parsed
+      if (parsed !== 'all') scopeFilter.value = 'all'
+    }
+  },
+)
+
+watch(
+  () => route.query.id,
+  (raw) => {
+    const parsed = parseIdQuery(raw)
+    if (parsed !== selectedId.value) {
+      if (cardRef.value?.hasUnsavedDraft()) {
+        discardActiveCardDraft()
+      }
+      selectedId.value = parsed
+      if (parsed) scrollSelectedRowIntoView(parsed)
+    }
+  },
+)
+
+watch(
+  [data, orderedVisibleItems, isPhone],
+  ([loaded, list, phone]) => {
     const safeValid = new Set(visibleSafeItems.value.map((i) => i.id))
     selectedSafeIds.value = selectedSafeIds.value.filter((id) => safeValid.has(id))
+
+    if (!loaded) return
 
     const allValid = new Set(list.map((i) => i.id))
     if (selectedId.value && !allValid.has(selectedId.value)) {
@@ -574,10 +554,28 @@ watch(
     }
     if (!phone && !selectedId.value && list.length > 0) {
       selectedId.value = list[0]!.id
+      return
+    }
+    if (!initialSelectionScrolled && selectedId.value && allValid.has(selectedId.value)) {
+      initialSelectionScrolled = true
+      scrollSelectedRowIntoView(selectedId.value)
     }
   },
   { immediate: true },
 )
+
+watch([data, kindFilter, selectedId], ([loaded, nextKind, nextId]) => {
+  const currentKind = parseKindQuery(route.query.kind)
+  const currentId = parseIdQuery(route.query.id)
+  const targetId = loaded ? nextId : currentId
+  if (nextKind === currentKind && targetId === currentId) return
+  const query = { ...route.query }
+  if (nextKind === 'all') delete query.kind
+  else query.kind = nextKind
+  if (targetId) query.id = targetId
+  else delete query.id
+  void router.replace({ query })
+})
 
 const activeIndex = computed(() =>
   orderedVisibleItems.value.findIndex((item) => item.id === selectedId.value),
@@ -1321,6 +1319,91 @@ async function onDismiss(id: string) {
   }
 }
 
+interface PendingInboxActionConfirm {
+  kind: 'dismiss_single' | 'batch_dismiss' | 'batch_apply_all_safe'
+  tone: 'error' | 'primary'
+  title: string
+  action: string
+  icon: string
+  consequences: string[]
+  suggestionId?: string
+  targets?: DreamSuggestionView[]
+}
+
+const pendingActionConfirm = ref<PendingInboxActionConfirm | null>(null)
+const actionConfirmBusy = computed(
+  () => busyId.value !== null || batchBusy.value || batchDismissBusy.value,
+)
+
+function requestDismissConfirm(s: DreamSuggestionView) {
+  if (actionConfirmBusy.value || cardRef.value?.isReviseBusy()) return
+  pendingActionConfirm.value = {
+    kind: 'dismiss_single',
+    tone: 'error',
+    title: '忽略此条整理建议？',
+    action: '确认忽略',
+    icon: icons.cancel,
+    suggestionId: s.id,
+    consequences: [
+      `目标记忆：${targetTitleOf(s)}（${dreamKindLabels[s.kind]}）`,
+      '忽略后将从待确认队列移除，对应记忆内容保持不变。',
+      '忽略后无法一键撤销，如需重新评估须再次发起整理。',
+    ],
+  }
+}
+
+function requestBatchDismissConfirm() {
+  const chosen = selectedSafeItems.value
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
+  pendingActionConfirm.value = {
+    kind: 'batch_dismiss',
+    tone: 'error',
+    title: `批量忽略 ${chosen.length} 条安全快批建议？`,
+    action: `确认忽略（${chosen.length} 条）`,
+    icon: icons.cancel,
+    consequences: [
+      `将忽略已选的 ${chosen.length} 条待确认建议，对应记忆内容保持不变。`,
+      '忽略后无法一键撤销，如需重新评估须再次发起整理。',
+    ],
+  }
+}
+
+function requestBatchApplyAllSafeConfirm() {
+  const chosen = visibleSafeItems.value.filter(isSafeForBatch)
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
+  const consequences = [
+    `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条安全快批建议。`,
+    '仅包含无明文告警、无实质正文改写的低风险建议，改动均保留在各记忆的版本历史中。',
+  ]
+  if (chosen.length > BATCH_APPLY_CHUNK_SIZE) {
+    consequences.push(
+      `共 ${chosen.length} 条建议将按每批 ${BATCH_APPLY_CHUNK_SIZE} 条自动分片依次提交。`,
+    )
+  }
+  pendingActionConfirm.value = {
+    kind: 'batch_apply_all_safe',
+    tone: 'primary',
+    title: `应用全部 ${chosen.length} 条安全快批建议？`,
+    action: `全部应用（${chosen.length} 条）`,
+    icon: icons.listChecks,
+    targets: [...chosen],
+    consequences,
+  }
+}
+
+async function confirmInboxAction() {
+  const pending = pendingActionConfirm.value
+  if (!pending || actionConfirmBusy.value) return
+  pendingActionConfirm.value = null
+  if (pending.kind === 'dismiss_single' && pending.suggestionId) {
+    await onDismiss(pending.suggestionId)
+  } else if (pending.kind === 'batch_dismiss') {
+    await batchDismissSelected()
+  } else if (pending.kind === 'batch_apply_all_safe') {
+    await batchApplySafe(pending.targets ?? visibleSafeItems.value)
+  }
+}
+
 async function batchApplySafe(targets: readonly DreamSuggestionView[] = selectedSafeItems.value) {
   const chosen = orderSafeBatchItems(targets.filter(isSafeForBatch))
   if (
@@ -1335,12 +1418,16 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
   batchBusy.value = true
   try {
     const byId = new Map(chosen.map((s) => [s.id, s]))
-    const res = await api.batchApplySuggestions({
-      items: chosen.map((s) => ({
-        id: s.id,
-        overrides: buildSafeBatchPayload(s),
-      })),
-    })
+    const payloadItems = chosen.map((s) => ({
+      id: s.id,
+      overrides: buildSafeBatchPayload(s),
+    }))
+    const chunked = await runChunkedBatchApply(
+      payloadItems,
+      (req) => api.batchApplySuggestions(req),
+      BATCH_APPLY_CHUNK_SIZE,
+    )
+    const res = chunked.response
     const touchedShortIds = new Set<string>()
     const appliedIds = new Set<string>()
     for (const item of res.results) {
@@ -1364,13 +1451,32 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
         queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
       ]),
     ])
-    showInboxActionToast(formatBatchApplyToast(res))
+    if (chunked.abortedError) {
+      const written = res.appliedCount + res.rebasedCount
+      const satisfied = res.alreadySatisfiedCount
+      const failedTotal = res.failedCount + chunked.remainingCount
+      const errMsg =
+        chunked.abortedError instanceof ApiError ? chunked.abortedError.message : '后续分片请求中断'
+      const parts: string[] = []
+      if (written > 0) parts.push(`应用 ${written} 条`)
+      if (satisfied > 0) parts.push(`已满足归档 ${satisfied} 条`)
+      parts.push(`未完成或失败 ${failedTotal} 条`)
+      showInboxActionToast({
+        title: `批量应用中断：${parts.join('，')}`,
+        description: errMsg,
+        color: written + satisfied > 0 ? 'warning' : 'error',
+      })
+    } else {
+      showInboxActionToast(formatBatchApplyToast(res))
+    }
   } catch (err) {
     showInboxActionToast({
       title: err instanceof ApiError ? err.message : '批量应用失败',
       color: 'error',
     })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    void queryClient.invalidateQueries({ queryKey: ['entries'] })
+    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
   } finally {
     batchBusy.value = false
   }
@@ -1416,15 +1522,15 @@ async function batchDismissSelected() {
   }
 }
 
-// ---- 键盘快捷审校流（J/K 切换、A 应用非高风险、E 编辑、D 忽略、Esc 退出） ----
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
-}
-
+// ---- 键盘快捷审校流（J/K 切换、A 应用非高风险、E 编辑、D 确认忽略、Esc 退出） ----
 function hasOpenOverlay(): boolean {
-  if (sweepOpen.value || railOpen.value || recalcOpen.value || pendingDreamConfirm.value !== null) {
+  if (
+    sweepOpen.value ||
+    railOpen.value ||
+    recalcOpen.value ||
+    pendingDreamConfirm.value !== null ||
+    pendingActionConfirm.value !== null
+  ) {
     return true
   }
   return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
@@ -1452,7 +1558,7 @@ function stepSuggestion(delta: -1 | 1) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || hasOpenOverlay()) return
+  if (event.defaultPrevented || isImeComposing(event) || hasOpenOverlay()) return
   const editing = Boolean(cardRef.value?.isEditing())
 
   if (event.key === 'Escape') {
@@ -1463,7 +1569,7 @@ function onKeydown(event: KeyboardEvent) {
       }
       return
     }
-    if (isEditableElement(event.target)) return
+    if (isTextInputTarget(event.target)) return
     if (isFullscreen.value) {
       event.preventDefault()
       fullscreen.value = false
@@ -1474,14 +1580,14 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (editing || isEditableElement(event.target)) return
+  if (editing || isTextInputTarget(event.target)) return
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
 
   const key = event.key.toLowerCase()
-  if (key === 'j' || event.key === 'ArrowDown' || key === 'k' || event.key === 'ArrowUp') {
+  if (key === 'j' || key === 'k') {
     if (!orderedVisibleItems.value.length) return
     event.preventDefault()
-    stepSuggestion(key === 'j' || event.key === 'ArrowDown' ? 1 : -1)
+    stepSuggestion(key === 'j' ? 1 : -1)
     return
   }
 
@@ -1491,7 +1597,7 @@ function onKeydown(event: KeyboardEvent) {
   if (!current) return
 
   if (key === 'a') {
-    if (!isHighRisk(current) && cardRef.value?.canApplyDirect()) {
+    if (cardRef.value?.canApplyDirect() && !isHighRisk(current)) {
       event.preventDefault()
       cardRef.value.applyDirect()
     }
@@ -1514,7 +1620,7 @@ function onKeydown(event: KeyboardEvent) {
       !cardRef.value?.isReviseBusy()
     ) {
       event.preventDefault()
-      void onDismiss(current.id)
+      requestDismissConfirm(current)
     }
   }
 }
@@ -1775,13 +1881,13 @@ onBeforeUnmount(() => {
                 <UButton
                   v-if="selectedSafeItems.length === 0"
                   size="xs"
-                  color="success"
+                  color="primary"
                   variant="outline"
                   :icon="icons.listChecks"
                   :loading="batchBusy"
                   :disabled="batchDismissBusy || busyId !== null || activeCardBusyOrEditing"
                   class="shrink-0 whitespace-nowrap"
-                  @click="batchApplySafe(visibleSafeItems)"
+                  @click="requestBatchApplyAllSafeConfirm"
                 >
                   {{ batchBusy ? '应用中…' : '全部应用' }}
                 </UButton>
@@ -1879,7 +1985,7 @@ onBeforeUnmount(() => {
             size="xs"
             color="neutral"
             variant="link"
-            class="p-0"
+            class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
             :disabled="batchBusy || batchDismissBusy"
             @click="clearSafeSelection"
           >
@@ -1892,7 +1998,7 @@ onBeforeUnmount(() => {
             :icon="icons.listChecks"
             :loading="batchBusy"
             :disabled="busyId !== null || batchDismissBusy || activeCardBusyOrEditing"
-            class="flex-1"
+            class="flex-1 min-w-0 whitespace-nowrap"
             @click="batchApplySafe()"
           >
             批量应用安全项（{{ selectedSafeItems.length }}）
@@ -1904,7 +2010,8 @@ onBeforeUnmount(() => {
             :icon="icons.cancel"
             :loading="batchDismissBusy"
             :disabled="batchBusy || busyId !== null || activeCardBusyOrEditing"
-            @click="batchDismissSelected"
+            class="shrink-0 whitespace-nowrap"
+            @click="requestBatchDismissConfirm"
           >
             批量忽略
           </UButton>
@@ -1932,7 +2039,7 @@ onBeforeUnmount(() => {
 
       <DreamSuggestionCard
         v-if="activeSuggestion"
-        :key="activeSuggestion.id"
+        :key="`${activeSuggestion.id}:${cardResetSeq}`"
         ref="cardRef"
         :suggestion="activeSuggestion"
         layout="inspector"
@@ -2140,6 +2247,18 @@ onBeforeUnmount(() => {
       @confirm="confirmHeavyDream"
       @close="((pendingDreamConfirm = null), (dreamConfirmError = null))"
     />
+    <ConsequenceModal
+      :open="pendingActionConfirm !== null"
+      :tone="pendingActionConfirm?.tone ?? 'error'"
+      :title="pendingActionConfirm?.title ?? ''"
+      :title-icon="pendingActionConfirm?.icon"
+      :consequences="pendingActionConfirm?.consequences ?? []"
+      :action="pendingActionConfirm?.action ?? '确认'"
+      :action-icon="pendingActionConfirm?.icon"
+      :busy="actionConfirmBusy"
+      @confirm="confirmInboxAction"
+      @close="pendingActionConfirm = null"
+    />
   </div>
 </template>
 
@@ -2227,8 +2346,12 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 @media (max-width: 1023.98px) {
-  .queue-breakdown {
-    display: none;
+  .queue-head {
+    gap: 6px;
+    padding: 6px 8px 6px 10px;
+  }
+  .queue-group-head {
+    padding: 6px 10px;
   }
 }
 .queue-head-right {
@@ -2261,9 +2384,10 @@ onBeforeUnmount(() => {
   top: 0;
   z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
@@ -2294,6 +2418,7 @@ onBeforeUnmount(() => {
 }
 .queue-group-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -2325,7 +2450,7 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--ui-rule);
   outline-offset: -2px;
 }
-.queue-item.is-selected .queue-item-btn:focus-visible,
+.queue-item.is-selected.queue-item-btn:focus-visible,
 .queue-item.is-selected .q-body-btn:focus-visible {
   outline-color: var(--ui-on-selected);
 }
@@ -2562,6 +2687,7 @@ onBeforeUnmount(() => {
 }
 .batch-bar-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2603,8 +2729,6 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 28px;
   background: var(--ui-bg);
 }
@@ -2614,6 +2738,7 @@ onBeforeUnmount(() => {
   gap: 20px;
   width: 100%;
   max-width: 740px;
+  margin: auto;
 }
 .ledger-summary-grid {
   display: grid;
@@ -2723,6 +2848,9 @@ onBeforeUnmount(() => {
   }
   .mobile-rail-btn {
     display: inline-flex;
+  }
+  .queue-breakdown {
+    display: none;
   }
   .organize-layout.is-fullscreen {
     grid-template-columns: minmax(0, 1fr);

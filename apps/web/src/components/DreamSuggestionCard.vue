@@ -27,14 +27,16 @@ import {
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
+import { isTitleOnlyTidy } from '../diff'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import {
   bootModeDescriptions,
   bootModeIcons,
@@ -47,16 +49,26 @@ import {
   entryKindLabels,
   envDisplayName,
 } from '../labels'
+import {
+  buildEditedSuggestionPayload,
+  hasSuggestionVersionDrift,
+  resolveInitialEditBootMode,
+} from '../organize'
 import { entryRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import { formatRelative, formatShort, formatShortRange, formatTime } from '../time'
+import ConsequenceModal from './ConsequenceModal.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
-import DiffViewer, { type DiffLayoutMode } from './ui/DiffViewer.vue'
+import DiffViewer, {
+  readSessionDiffLayout,
+  writeSessionDiffLayout,
+  type DiffLayoutMode,
+} from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
 import WikiText from './ui/WikiText.vue'
 
@@ -110,20 +122,35 @@ const isInspector = computed(() => props.layout === 'inspector')
 const viewport = useViewport()
 const isSmallPhone = computed(() => viewport.value.width < 640)
 const isCompactReview = computed(() => viewport.value.height <= 780 || viewport.value.width < 840)
-const diffLayout = ref<DiffLayoutMode>('unified')
+const diffLayout = ref<DiffLayoutMode>(readSessionDiffLayout('unified'))
+watch(diffLayout, (mode) => {
+  writeSessionDiffLayout(mode)
+})
 const inspectorDiffRef = ref<InstanceType<typeof DiffViewer> | null>(null)
+const workbenchScrollRef = ref<HTMLElement | null>(null)
+const revisePreviewRef = ref<HTMLElement | null>(null)
 const isSplitDiffActive = computed(
   () => diffLayout.value === 'split' && Boolean(inspectorDiffRef.value?.canSplit),
 )
 const metaPreviewOpen = ref(false)
 const reasonExpanded = ref(false)
 const secretDetailExpanded = ref(false)
+const showEditLatestDiff = ref(false)
+
+interface PendingSecretApplyConfirm {
+  id: string
+  body: ApplySuggestionRequest
+  count: number
+  labels: string[]
+}
+const pendingSecretConfirm = ref<PendingSecretApplyConfirm | null>(null)
 
 const syncState = computed<DreamSuggestionSyncState>(() => props.suggestion.syncState ?? 'fresh')
 const showSyncPill = computed(() => syncState.value !== 'fresh')
 const isTargetDeleted = computed(() => syncState.value === 'target_deleted')
 const isConflicted = computed(() => syncState.value === 'conflicted')
 const isAlreadySatisfied = computed(() => syncState.value === 'already_satisfied')
+const hasVersionDrift = computed(() => hasSuggestionVersionDrift(props.suggestion))
 
 const riskBadge = computed(() => {
   if (props.riskLevel === 'high') {
@@ -232,8 +259,10 @@ watch(
     revisedReason.value = null
     revisedEntryVersions.value = null
     showRevisedDiff.value = true
+    showEditLatestDiff.value = false
     captureModalOpen.value = false
     captureTarget.value = null
+    pendingSecretConfirm.value = null
   },
   { immediate: true },
 )
@@ -434,6 +463,14 @@ const scopeTagGroups = computed<ScopeTagGroup[]>(() => {
   return groups
 })
 
+const hasBootModeChange = computed(() => {
+  const proposed = props.suggestion.proposedBootMode
+  if (!proposed) return false
+  if (isDistillEpisode.value) return proposed !== 'none'
+  if (!baseEntry.value) return false
+  return proposed !== effectiveBootMode(baseEntry.value)
+})
+
 const hasProposedMeta = computed(() =>
   Boolean(
     props.suggestion.proposedEnvs !== null ||
@@ -442,7 +479,8 @@ const hasProposedMeta = computed(() =>
     props.suggestion.proposedRuntimes !== null ||
     (isDistillEpisode.value && props.suggestion.proposedTopics?.length) ||
     (props.suggestion.proposedDisclosure?.trim() && (!isTidy.value || parts.disclosure)) ||
-    distillBootMode.value,
+    distillBootMode.value ||
+    hasBootModeChange.value,
   ),
 )
 
@@ -487,6 +525,13 @@ const hasSummaryChange = computed(() => {
   if (proposed === undefined || proposed === null) return false
   return proposed.trim() !== (baseEntry.value?.summary?.trim() ?? '')
 })
+
+const isClearingSummary = computed(
+  () =>
+    hasSummaryChange.value &&
+    Boolean(baseEntry.value?.summary?.trim()) &&
+    !props.suggestion.proposedSummary?.trim(),
+)
 
 const hasContentChange = computed(() =>
   Boolean(
@@ -534,6 +579,7 @@ const draft = reactive({
 })
 const draftScope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtimes: [] })
 const initialEditSnapshot = ref('')
+const initialEditContent = ref('')
 
 function serializeDraftSnapshot(): string {
   return JSON.stringify({
@@ -570,22 +616,54 @@ onBeforeUnmount(() => {
 function openEditor() {
   const s = props.suggestion
   const base = baseEntry.value
+  const preferLatestBaseContent =
+    hasVersionDrift.value &&
+    syncState.value === 'replayable' &&
+    Boolean(base) &&
+    (s.proposedContent === null || isTitleOnlyTidy(s))
   draft.title = s.proposedTitle ?? base?.title ?? ''
   draft.summary = s.proposedSummary ?? base?.summary ?? ''
-  draft.content = s.proposedContent ?? base?.content ?? ''
+  draft.content = preferLatestBaseContent
+    ? base!.content
+    : (s.proposedContent ?? base?.content ?? '')
   draft.disclosure = effectiveDisclosure.value ?? ''
   draft.changeSummary = s.proposedChangeSummary ?? ''
   draft.applyArchivedNotes = Boolean(s.archivedNotes?.length)
   draft.topics = [...effectiveTopics.value]
-  draft.bootMode = s.proposedBootMode ?? (base ? effectiveBootMode(base) : 'none')
+  draft.bootMode = resolveInitialEditBootMode(s)
   draftScope.value = {
     envs: [...effectiveScope.value.envs],
     realms: [...effectiveScope.value.realms],
     projects: [...effectiveScope.value.projects],
     runtimes: [...effectiveScope.value.runtimes],
   }
+  initialEditContent.value = draft.content
   initialEditSnapshot.value = serializeDraftSnapshot()
+  showEditLatestDiff.value = false
   editing.value = true
+}
+
+function loadLatestBaseContent() {
+  const base = baseEntry.value
+  if (!base) return
+  draft.content = base.content
+  toast.add({ title: '已载入原记忆最新正文', color: 'neutral' })
+}
+
+function discardDraft() {
+  abortRevise()
+  reviseBusy.value = false
+  editing.value = false
+  revisedReason.value = null
+  revisedEntryVersions.value = null
+  reviseError.value = null
+  showRevisedDiff.value = true
+  showEditLatestDiff.value = false
+  captureModalOpen.value = false
+  captureTarget.value = null
+  pendingSecretConfirm.value = null
+  initialEditContent.value = ''
+  initialEditSnapshot.value = ''
 }
 
 function closeEditor() {
@@ -594,6 +672,7 @@ function closeEditor() {
   revisedReason.value = null
   revisedEntryVersions.value = null
   reviseError.value = null
+  showEditLatestDiff.value = false
 }
 
 function requestCloseEditor() {
@@ -605,6 +684,33 @@ function requestCloseEditor() {
     return
   }
   closeEditor()
+}
+
+function cancelRevise() {
+  if (!reviseBusy.value) return
+  abortRevise()
+  reviseBusy.value = false
+  reviseError.value = null
+  toast.add({ title: '已取消按说明修订', color: 'neutral' })
+}
+
+async function scrollToRevisePreview() {
+  await nextTick()
+  const preview = revisePreviewRef.value
+  if (!preview) return
+  const scroller = workbenchScrollRef.value
+  if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
+    const scrollerRect = scroller.getBoundingClientRect()
+    const previewRect = preview.getBoundingClientRect()
+    const targetTop = Math.max(0, scroller.scrollTop + (previewRect.top - scrollerRect.top) - 16)
+    if (typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
+    } else {
+      scroller.scrollTop = targetTop
+    }
+    return
+  }
+  preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
 }
 
 async function submitRevise() {
@@ -640,7 +746,6 @@ async function submitRevise() {
   try {
     const res = await api.reviseInboxSuggestion(props.suggestion.id, body, controller.signal)
     if (reviseController !== controller) return
-    reviseController = null
     if (!editing.value) openEditor()
     if (res.proposedTitle !== null) draft.title = res.proposedTitle
     draft.summary = res.proposedSummary ?? ''
@@ -660,19 +765,24 @@ async function submitRevise() {
     revisedReason.value = res.reason
     revisedEntryVersions.value = res.revisedEntryVersions ?? null
     showRevisedDiff.value = true
+    showEditLatestDiff.value = false
     reviseInstruction.value = ''
+    toast.add({ title: '已生成修订草稿，请核对预览后保存应用', color: 'success' })
+    void scrollToRevisePreview()
   } catch (err) {
     if (reviseController !== controller) return
-    reviseController = null
     if (err instanceof Error && err.name === 'AbortError') return
     reviseError.value = err instanceof ApiError ? err.message : '按说明修订失败，请重试'
   } finally {
-    if (reviseController === null) reviseBusy.value = false
+    if (reviseController === controller) {
+      reviseController = null
+      reviseBusy.value = false
+    }
   }
 }
 
 function onReviseKeydown(event: KeyboardEvent) {
-  if (event.isComposing || event.key !== 'Enter') return
+  if (isImeComposing(event) || event.key !== 'Enter') return
   event.preventDefault()
   void submitRevise()
 }
@@ -858,6 +968,7 @@ const indexPreviewSummary = computed(
 
 const canRecalculate = computed(
   () =>
+    isInspector.value &&
     isConflicted.value &&
     Boolean(baseEntry.value) &&
     baseEntry.value?.kind === 'entry' &&
@@ -891,7 +1002,9 @@ const syncBanner = computed<{
     } else if (canRecalculate.value) {
       text = '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「仅重算此记忆」或忽略。'
     } else if (isRevisableKind.value && hasChatModel.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可按说明修订或忽略。'
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可按说明修订、编辑核对或忽略。'
+    } else if (!isMarkStale.value && !isLinkEntries.value) {
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「编辑后应用」核对或忽略。'
     }
     return {
       tone: 'warning',
@@ -956,11 +1069,72 @@ const nonContentImpactNote = computed<string | null>(() => {
   return null
 })
 
+function submitApplyWithSecretCheck(
+  id: string,
+  body: ApplySuggestionRequest,
+  source: 'direct' | 'edited',
+) {
+  if (source === 'direct') {
+    if (
+      suggestionSecretWarnings.value.length > 0 &&
+      !isAlreadySatisfied.value &&
+      !isMarkStale.value
+    ) {
+      pendingSecretConfirm.value = {
+        id,
+        body,
+        count: suggestionSecretWarnings.value.length,
+        labels: [...new Set(suggestionSecretWarnings.value.map((w) => w.label))],
+      }
+      return
+    }
+  } else if (editSecretMatches.value.length > 0) {
+    pendingSecretConfirm.value = {
+      id,
+      body,
+      count: editSecretMatches.value.length,
+      labels: [...new Set(editSecretMatches.value.map((m) => m.label))],
+    }
+    return
+  } else if (
+    draft.content === initialEditContent.value &&
+    suggestionSecretWarnings.value.length > 0 &&
+    !isAlreadySatisfied.value &&
+    !isMarkStale.value
+  ) {
+    pendingSecretConfirm.value = {
+      id,
+      body,
+      count: suggestionSecretWarnings.value.length,
+      labels: [...new Set(suggestionSecretWarnings.value.map((w) => w.label))],
+    }
+    return
+  }
+  emit('apply', id, body)
+}
+
+function confirmSecretApply() {
+  const pending = pendingSecretConfirm.value
+  if (!pending || props.busy || props.disabled) return
+  pendingSecretConfirm.value = null
+  emit('apply', pending.id, pending.body)
+}
+
+const secretConfirmConsequences = computed<string[]>(() => {
+  const pending = pendingSecretConfirm.value
+  if (!pending) return []
+  const labelText = pending.labels.length ? `（${pending.labels.join('、')}）` : ''
+  return [
+    `检测到 ${pending.count} 处疑似明文凭据${labelText}，继续应用将把明文写入记忆。`,
+    '建议先转存为托管凭据并用占位符替换，避免凭据明文滞留在正文中。',
+  ]
+})
+
 function applyDirect() {
   const s = props.suggestion
   const base = baseEntry.value
   if (isLinkEntries.value) {
-    emit('apply', s.id, { proposedLinks: selectedProposedLinks.value })
+    submitApplyWithSecretCheck(s.id, { proposedLinks: selectedProposedLinks.value }, 'direct')
     return
   }
   if (showPartialChecks.value && base) {
@@ -1004,33 +1178,37 @@ function applyDirect() {
         applyArchivedNotes: applyContent && hasArchivedNotes.value,
         ...(changeSummary ? { changeSummary } : {}),
       }
-      emit('apply', s.id, body)
+      submitApplyWithSecretCheck(s.id, body, 'direct')
       return
     }
   }
-  emit('apply', s.id, {})
+  submitApplyWithSecretCheck(s.id, {}, 'direct')
 }
 
 function applyEdited() {
   if (editValidationProblem.value) return
-  const normalizedSummary = draft.summary.replace(/[\r\n]+/g, ' ').trim()
-  const body: ApplySuggestionRequest = {
-    ...(draft.title.trim() ? { title: draft.title.trim() } : {}),
-    summary: normalizedSummary || null,
-    ...(draft.content.trim() ? { content: draft.content } : {}),
-    disclosure: draft.disclosure.trim() || null,
-    ...(draft.changeSummary.trim() ? { changeSummary: draft.changeSummary.trim() } : {}),
-    ...(hasArchivedNotes.value ? { applyArchivedNotes: draft.applyArchivedNotes } : {}),
-    topics: draft.topics,
-    envs: draftScope.value.envs,
-    realms: draftScope.value.realms,
-    projects: draftScope.value.projects,
-    runtimes: draftScope.value.runtimes,
-    bootMode: draft.bootMode,
-    isPinned: draft.bootMode !== 'none',
-    ...(revisedEntryVersions.value ? { expectedEntryVersions: revisedEntryVersions.value } : {}),
-  }
-  emit('apply', props.suggestion.id, body)
+  const body = buildEditedSuggestionPayload(
+    props.suggestion,
+    {
+      title: draft.title,
+      summary: draft.summary,
+      content: draft.content,
+      disclosure: draft.disclosure,
+      changeSummary: draft.changeSummary,
+      applyArchivedNotes: draft.applyArchivedNotes,
+      topics: draft.topics,
+      envs: draftScope.value.envs,
+      realms: draftScope.value.realms,
+      projects: draftScope.value.projects,
+      runtimes: draftScope.value.runtimes,
+      bootMode: draft.bootMode,
+    },
+    {
+      initialContent: initialEditContent.value,
+      revisedEntryVersions: revisedEntryVersions.value,
+    },
+  )
+  submitApplyWithSecretCheck(props.suggestion.id, body, 'edited')
 }
 
 const decisionFooterHint = computed(() => {
@@ -1040,8 +1218,20 @@ const decisionFooterHint = computed(() => {
   return '支持 8 秒内撤销'
 })
 
+// 存在场景放宽、疑似明文告警或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
+const hasHighRiskMetaChange = computed(
+  () =>
+    widenedScopeLabels.value.length > 0 ||
+    suggestionSecretWarnings.value.length > 0 ||
+    hasBootModeChange.value,
+)
+
 const compactDiffFirst = computed(
-  () => isCompactReview.value && effectiveProposedContent.value !== null && hasDiffChanges.value,
+  () =>
+    isCompactReview.value &&
+    effectiveProposedContent.value !== null &&
+    hasDiffChanges.value &&
+    !hasHighRiskMetaChange.value,
 )
 
 const metaPreviewItems = computed<string[]>(() => {
@@ -1049,8 +1239,11 @@ const metaPreviewItems = computed<string[]>(() => {
   if (isMergeDuplicates.value) {
     if (hasTitleChange.value && baseEntry.value) labels.push('合并标题')
     if (hasTopicsChange.value && baseEntry.value) labels.push('主题')
-    if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
+    if (isClearingSummary.value) labels.push('将清空概要')
+    else if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
+    if (hasBootModeChange.value) labels.push('启动加载')
     if (showScopeReview.value) labels.push('适用场景')
+    if (showScopeReview.value && effectiveDisclosure.value) labels.push('召回时机')
     return labels
   }
   if (hasTitleChange.value && baseEntry.value && (!isTidy.value || parts.title)) {
@@ -1059,14 +1252,30 @@ const metaPreviewItems = computed<string[]>(() => {
   if (hasTopicsChange.value && baseEntry.value && (!isTidy.value || parts.topics)) {
     labels.push('主题')
   }
-  if (props.suggestion.proposedSummary?.trim() && (!isTidy.value || parts.summary)) {
-    labels.push('现行概要')
+  if (!isTidy.value || parts.summary) {
+    if (isClearingSummary.value) labels.push('将清空概要')
+    else if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
   }
+  if (hasBootModeChange.value) labels.push('启动加载')
   if (showScopeReview.value) labels.push('适用场景')
+  if (showScopeReview.value && effectiveDisclosure.value && (!isTidy.value || parts.disclosure)) {
+    labels.push('召回时机')
+  }
   return labels
 })
 
 const hasMetaPreview = computed(() => metaPreviewItems.value.length > 0)
+
+const editDriftNotice = computed(() => {
+  if (!hasVersionDrift.value || revisedReason.value !== null) return null
+  if (isAdjustBootMode.value) {
+    return '原记忆自建议生成后已有变动，编辑态仅建议调整启动加载与概要；若需修改正文请前往原记忆编辑。'
+  }
+  if (syncState.value === 'replayable') {
+    return '原记忆自建议生成后已有变动：仅修改标题、概要或属性时会自动保留最新正文并安全重放；若改动正文将以当前内容覆盖最新记忆。'
+  }
+  return '原记忆自建议生成后已有变动，当前草稿正文基于旧版本生成；保存并应用将以当前编辑正文覆盖最新记忆，请先核对对比或载入最新原正文。'
+})
 
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const list: DropdownMenuItem[] = []
@@ -1113,6 +1322,7 @@ defineExpose({
   openEditor,
   closeEditor,
   requestCloseEditor,
+  discardDraft,
 })
 </script>
 
@@ -1163,7 +1373,49 @@ defineExpose({
       </div>
     </div>
 
-    <div class="workbench-scroll">
+    <div v-else-if="fullscreen" class="fullscreen-top-bar">
+      <div class="fullscreen-top-inner">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="icons.minimize"
+          class="shrink-0 whitespace-nowrap"
+          @click="emit('toggleFullscreen')"
+        >
+          退出全屏
+        </UButton>
+        <div v-if="position && totalCount" class="fullscreen-top-nav">
+          <span class="fullscreen-pos tabular-nums">第 {{ position }} / {{ totalCount }} 条</span>
+          <template v-if="totalCount > 1">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.up"
+              :disabled="!hasPrev || busy || disabled || reviseBusy"
+              class="shrink-0 whitespace-nowrap"
+              @click="emit('prev')"
+            >
+              上一条
+            </UButton>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.down"
+              :disabled="!hasNext || busy || disabled || reviseBusy"
+              class="shrink-0 whitespace-nowrap"
+              @click="emit('next')"
+            >
+              下一条
+            </UButton>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <div ref="workbenchScrollRef" class="workbench-scroll">
       <div class="workbench-inner">
         <header class="workbench-head">
           <div class="workbench-head-top">
@@ -1212,15 +1464,15 @@ defineExpose({
                 查看原记忆
               </UButton>
               <UButton
-                v-if="!showBack"
+                v-if="!showBack && !fullscreen"
                 size="xs"
                 color="neutral"
                 variant="outline"
-                :icon="fullscreen ? icons.minimize : icons.maximize"
+                :icon="icons.maximize"
                 class="desktop-fullscreen-btn shrink-0 whitespace-nowrap"
                 @click="emit('toggleFullscreen')"
               >
-                {{ fullscreen ? '退出全屏' : '全屏' }}
+                全屏
               </UButton>
               <time
                 class="workbench-time"
@@ -1485,7 +1737,7 @@ defineExpose({
 
           <!-- 编辑后应用表单（不用 form 标签防误回车提交） -->
           <div v-if="editing" class="edit-box">
-            <div v-if="revisedReason" class="revise-preview-panel">
+            <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
               <div class="revise-preview-head">
                 <span class="revise-preview-lead">
                   <UIcon :name="icons.sparkles" class="revise-preview-icon" aria-hidden="true" />
@@ -1522,6 +1774,39 @@ defineExpose({
                 empty-text="正文无变更，已更新草稿属性"
               />
             </div>
+            <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
+              {{ editDriftNotice }}
+              <template v-if="baseEntry && !isDistillEpisode && !isAdjustBootMode" #actions>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.refresh"
+                  :disabled="busy || disabled || reviseBusy"
+                  @click="loadLatestBaseContent"
+                >
+                  载入最新原正文
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
+                  @click="showEditLatestDiff = !showEditLatestDiff"
+                >
+                  {{ showEditLatestDiff ? '收起对比' : '对比最新原正文' }}
+                </UButton>
+              </template>
+            </NoteLine>
+            <DiffViewer
+              v-if="showEditLatestDiff && baseEntry && !isDistillEpisode"
+              :before="baseEntry.content"
+              :after="draft.content"
+              :context="3"
+              :expand-step="10"
+              max-height="16rem"
+              empty-text="当前编辑正文与原记忆最新正文一致"
+            />
             <div class="grid gap-3 sm:grid-cols-2">
               <UFormField label="标题">
                 <template #label>
@@ -1712,11 +1997,13 @@ defineExpose({
                   <span class="summary-tag">建议概要</span>
                   <span class="summary-new">
                     <WikiText
+                      v-if="!isClearingSummary"
                       :text="suggestion.proposedSummary ?? ''"
                       :titles="knownTitles"
                       :mark-missing="false"
                       compact
                     />
+                    <template v-else>将清空概要</template>
                   </span>
                 </div>
               </div>
@@ -1765,7 +2052,7 @@ defineExpose({
                     <span class="link-check-top">
                       <RouterLink
                         :to="entryRoute(link.targetShortId)"
-                        class="text-primary font-medium"
+                        class="link-target-link text-primary font-medium"
                         :title="
                           link.targetTitle
                             ? `${link.targetTitle}（${link.targetShortId}）`
@@ -1845,7 +2132,10 @@ defineExpose({
 
             <div
               v-if="hasMetaPreview"
-              :class="compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open'"
+              :class="[
+                compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open',
+                { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
+              ]"
             >
               <button
                 v-if="compactDiffFirst"
@@ -1887,7 +2177,13 @@ defineExpose({
                   </span>
                 </div>
 
-                <div v-if="suggestion.proposedSummary?.trim()" class="summary-preview">
+                <div v-if="isClearingSummary && baseEntry" class="title-compare">
+                  <span class="compare-label">现行概要</span>
+                  <span class="compare-old">{{ baseEntry.summary }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">将清空概要</span>
+                </div>
+                <div v-else-if="suggestion.proposedSummary?.trim()" class="summary-preview">
                   <span class="summary-preview-label">
                     <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
                     <span>建议现行概要</span>
@@ -1900,6 +2196,16 @@ defineExpose({
                       compact
                     />
                   </p>
+                </div>
+
+                <div
+                  v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
+                  class="title-compare"
+                >
+                  <span class="compare-label">启动加载</span>
+                  <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
                 </div>
 
                 <div v-if="showScopeReview" class="scope-review">
@@ -2144,7 +2450,8 @@ defineExpose({
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
-                  label: 'text-[13px]/5 cursor-pointer',
+                  label:
+                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
                 }"
               />
               <UCheckbox
@@ -2157,7 +2464,8 @@ defineExpose({
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
-                  label: 'text-[13px]/5 cursor-pointer',
+                  label:
+                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
                 }"
               />
               <UCheckbox
@@ -2170,7 +2478,8 @@ defineExpose({
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
-                  label: 'text-[13px]/5 cursor-pointer',
+                  label:
+                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
                 }"
               />
               <UCheckbox
@@ -2183,7 +2492,8 @@ defineExpose({
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
-                  label: 'text-[13px]/5 cursor-pointer',
+                  label:
+                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
                 }"
               />
               <UCheckbox
@@ -2196,7 +2506,8 @@ defineExpose({
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
-                  label: 'text-[13px]/5 cursor-pointer',
+                  label:
+                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
                 }"
               />
             </div>
@@ -2217,7 +2528,10 @@ defineExpose({
 
             <div
               v-if="hasMetaPreview"
-              :class="compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open'"
+              :class="[
+                compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open',
+                { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
+              ]"
             >
               <button
                 v-if="compactDiffFirst"
@@ -2266,7 +2580,16 @@ defineExpose({
                 </div>
 
                 <div
-                  v-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
+                  v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
+                  class="title-compare"
+                >
+                  <span class="compare-label">现行概要</span>
+                  <span class="compare-old">{{ baseEntry.summary }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">将清空概要</span>
+                </div>
+                <div
+                  v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
                   class="summary-preview"
                 >
                   <span class="summary-preview-label">
@@ -2281,6 +2604,16 @@ defineExpose({
                       compact
                     />
                   </p>
+                </div>
+
+                <div
+                  v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
+                  class="title-compare"
+                >
+                  <span class="compare-label">启动加载</span>
+                  <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
                 </div>
 
                 <div v-if="showScopeReview" class="scope-review">
@@ -2408,6 +2741,16 @@ defineExpose({
                 @click="submitRevise"
               >
                 按说明修订
+              </UButton>
+              <UButton
+                v-if="reviseBusy"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.cancel"
+                @click="cancelRevise"
+              >
+                取消修订
               </UButton>
             </div>
             <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
@@ -2662,7 +3005,7 @@ defineExpose({
     <!-- 唯一亮纸核心变更区 -->
     <div class="card-delta-surface">
       <div v-if="editing" class="edit-box">
-        <div v-if="revisedReason" class="revise-preview-panel">
+        <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
           <div class="revise-preview-head">
             <span class="revise-preview-lead">
               <UIcon :name="icons.sparkles" class="revise-preview-icon" aria-hidden="true" />
@@ -2694,6 +3037,39 @@ defineExpose({
             empty-text="正文无变更，已更新草稿属性"
           />
         </div>
+        <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
+          {{ editDriftNotice }}
+          <template v-if="baseEntry && !isDistillEpisode && !isAdjustBootMode" #actions>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.refresh"
+              :disabled="busy || disabled || reviseBusy"
+              @click="loadLatestBaseContent"
+            >
+              载入最新原正文
+            </UButton>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
+              @click="showEditLatestDiff = !showEditLatestDiff"
+            >
+              {{ showEditLatestDiff ? '收起对比' : '对比最新原正文' }}
+            </UButton>
+          </template>
+        </NoteLine>
+        <DiffViewer
+          v-if="showEditLatestDiff && baseEntry && !isDistillEpisode"
+          :before="baseEntry.content"
+          :after="draft.content"
+          :context="3"
+          :expand-step="10"
+          max-height="16rem"
+          empty-text="当前编辑正文与原记忆最新正文一致"
+        />
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField label="标题">
             <template #label>
@@ -2811,6 +3187,33 @@ defineExpose({
         </p>
       </div>
 
+      <template v-else-if="isMarkStale">
+        <!-- 标记过时记忆 -->
+        <div v-if="baseEntry" class="structure-strip tabular-nums">
+          <span class="strip-role">
+            <UIcon :name="icons.remove" class="strip-role-icon is-danger" aria-hidden="true" />
+            <span>待移入回收站</span>
+          </span>
+          <span class="strip-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+            {{ baseEntry.title }}
+          </span>
+          <span class="text-xs text-muted">{{ baseEntry.content.length.toLocaleString() }} 字</span>
+          <span v-if="baseEntry.isPinned" class="keep-tag">
+            <UIcon
+              :name="bootModeIcons[effectiveBootMode(baseEntry)]"
+              class="keep-tag-icon"
+              aria-hidden="true"
+            />
+            <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
+          </span>
+        </div>
+        <div class="impact-bar is-warn">
+          <UIcon :name="icons.warning" class="impact-icon" aria-hidden="true" />
+          <span>移入回收站后不再参与召回，可随时从回收站恢复</span>
+        </div>
+        <pre v-if="baseEntry?.content" class="preview-box">{{ baseEntry.content }}</pre>
+      </template>
+
       <template v-else>
         <!-- 合并结构 -->
         <div
@@ -2881,7 +3284,7 @@ defineExpose({
                   <span class="link-check-top">
                     <RouterLink
                       :to="entryRoute(link.targetShortId)"
-                      class="text-primary font-medium"
+                      class="link-target-link text-primary font-medium"
                       :title="
                         link.targetTitle
                           ? `${link.targetTitle}（${link.targetShortId}）`
@@ -2925,7 +3328,8 @@ defineExpose({
             :ui="{
               root: 'items-center',
               wrapper: 'w-auto',
-              label: 'text-[13px]/5 cursor-pointer',
+              label:
+                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
             }"
           />
           <UCheckbox
@@ -2938,7 +3342,8 @@ defineExpose({
             :ui="{
               root: 'items-center',
               wrapper: 'w-auto',
-              label: 'text-[13px]/5 cursor-pointer',
+              label:
+                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
             }"
           />
           <UCheckbox
@@ -2951,7 +3356,8 @@ defineExpose({
             :ui="{
               root: 'items-center',
               wrapper: 'w-auto',
-              label: 'text-[13px]/5 cursor-pointer',
+              label:
+                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
             }"
           />
           <UCheckbox
@@ -2964,7 +3370,8 @@ defineExpose({
             :ui="{
               root: 'items-center',
               wrapper: 'w-auto',
-              label: 'text-[13px]/5 cursor-pointer',
+              label:
+                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
             }"
           />
           <UCheckbox
@@ -2977,7 +3384,8 @@ defineExpose({
             :ui="{
               root: 'items-center',
               wrapper: 'w-auto',
-              label: 'text-[13px]/5 cursor-pointer',
+              label:
+                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
             }"
           />
         </div>
@@ -3003,7 +3411,16 @@ defineExpose({
 
         <!-- 建议现行概要预览 -->
         <div
-          v-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
+          v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
+          class="title-compare"
+        >
+          <span class="compare-label">现行概要</span>
+          <span class="compare-old">{{ baseEntry.summary }}</span>
+          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+          <span class="compare-new">将清空概要</span>
+        </div>
+        <div
+          v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
           class="summary-preview"
         >
           <span class="summary-preview-label">
@@ -3018,6 +3435,16 @@ defineExpose({
               compact
             />
           </p>
+        </div>
+
+        <div
+          v-if="!isAdjustBootMode && hasBootModeChange && baseEntry && suggestion.proposedBootMode"
+          class="title-compare"
+        >
+          <span class="compare-label">启动加载</span>
+          <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+          <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
         </div>
 
         <!-- 非编辑审阅态适用场景、来源设备与触发场景 -->
@@ -3173,6 +3600,16 @@ defineExpose({
           >
             按说明修订
           </UButton>
+          <UButton
+            v-if="reviseBusy"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :icon="icons.cancel"
+            @click="cancelRevise"
+          >
+            取消修订
+          </UButton>
         </div>
         <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
       </div>
@@ -3196,7 +3633,7 @@ defineExpose({
         <li v-for="entry in suggestion.entries" :key="entry.id">
           <RouterLink
             :to="entryRoute(entry.shortId)"
-            class="text-primary"
+            class="card-affected-link text-primary"
             :title="`${entry.title}（${entry.shortId}）`"
           >
             {{ entry.title }}
@@ -3316,8 +3753,9 @@ defineExpose({
           size="sm"
           color="neutral"
           variant="ghost"
+          :icon="icons.cancel"
           :disabled="busy || disabled || reviseBusy"
-          @click="closeEditor"
+          @click="requestCloseEditor"
         >
           取消编辑
         </UButton>
@@ -3334,6 +3772,18 @@ defineExpose({
     title="转存为托管凭据并替换"
     action-label="保存并替换"
     @saved="onEditSecretSaved"
+  />
+  <ConsequenceModal
+    :open="pendingSecretConfirm !== null"
+    tone="error"
+    title="确认含疑似明文凭据并应用？"
+    :title-icon="icons.shieldAlert"
+    :consequences="secretConfirmConsequences"
+    action="仍确认应用"
+    :action-icon="icons.warning"
+    :busy="busy"
+    @confirm="confirmSecretApply"
+    @close="pendingSecretConfirm = null"
   />
 </template>
 
@@ -3366,6 +3816,33 @@ defineExpose({
 .mobile-back-pos {
   font-size: 12px;
   color: var(--ui-text-muted);
+}
+.fullscreen-top-bar {
+  flex: none;
+  padding: 6px 28px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+.fullscreen-top-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+}
+.fullscreen-top-nav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.fullscreen-pos {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-toned);
 }
 .workbench-scroll {
   flex: 1;
@@ -4487,6 +4964,12 @@ defineExpose({
   flex-direction: column;
   gap: 10px;
 }
+.meta-preview-open.is-high-risk-meta {
+  padding: 10px;
+  border: 1px solid var(--ui-warning);
+  border-left-width: 3px;
+  background: color-mix(in srgb, var(--ui-warning) 5%, var(--ui-bg-bright));
+}
 .meta-preview-fold {
   border: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
@@ -4545,6 +5028,9 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 @media (max-width: 1279.98px) {
+  .fullscreen-top-bar {
+    padding: 6px 20px;
+  }
   .workbench-scroll {
     padding: 16px 20px 24px;
   }
@@ -4553,6 +5039,9 @@ defineExpose({
   }
 }
 @media (max-width: 960px) {
+  .fullscreen-top-bar {
+    padding: 6px 16px;
+  }
   .workbench-scroll {
     padding: 14px 16px 24px;
   }
@@ -4690,8 +5179,20 @@ defineExpose({
     display: none;
   }
   .meta-preview-toggle,
-  .part-check,
+  .part-check {
+    min-height: 36px;
+  }
   .archived-summary {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    padding-block: 4px;
+  }
+  .link-target-link,
+  .involved-card-link,
+  .card-affected-link {
+    display: inline-flex;
+    align-items: center;
     min-height: 36px;
   }
   .link-check-hit {

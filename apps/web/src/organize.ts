@@ -1,15 +1,221 @@
-import type {
-  ApplySuggestionRequest,
-  BatchApplySuggestionsResponse,
-  DreamSuggestionKind,
-  DreamSuggestionView,
+import {
+  checkCaptureIntegrity,
+  effectiveBootMode,
+  extractCredentialPlaceholders,
+  extractTargetShortIds,
+  REVISABLE_DREAM_KINDS,
+  type ApplySuggestionRequest,
+  type BatchApplySuggestionItem,
+  type BatchApplySuggestionsRequest,
+  type BatchApplySuggestionsResponse,
+  type BootMode,
+  type CaptureIntegrity,
+  type DreamEntrySnapshot,
+  type DreamSuggestionKind,
+  type DreamSuggestionView,
 } from '@kioku/contracts'
+
+import { isTitleOnlyTidy } from './diff'
+
+export type SuggestionRiskLevel = 'high' | 'medium' | 'safe'
+
+export const BATCH_APPLY_CHUNK_SIZE = 100
+
+const BOOT_MODE_RANK: Record<BootMode, number> = {
+  none: 0,
+  index: 1,
+  full: 2,
+}
 
 export function baseEntryOfSuggestion(s: DreamSuggestionView) {
   if (s.keepId) {
     return s.entries.find((e) => e.id === s.keepId) ?? s.entries[0] ?? null
   }
   return s.entries[0] ?? null
+}
+
+export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureIntegrity | null {
+  if (
+    s.kind === 'distill_episode' ||
+    s.kind === 'mark_stale' ||
+    s.kind === 'link_entries' ||
+    s.kind === 'adjust_boot_mode'
+  ) {
+    return null
+  }
+  const base = baseEntryOfSuggestion(s)
+  const next = s.proposedContent
+  if (!base || next === null) return null
+  if (s.kind === 'merge_duplicates' && s.entries.length > 1) {
+    const mergedSelfIds = new Set(s.entries.map((e) => e.shortId))
+    const linksBeforeSet = new Set<string>()
+    const credsBeforeSet = new Set<string>()
+    const credKey = (p: { slug: string; field: string | null }) =>
+      p.field ? `${p.slug}#${p.field}` : p.slug
+    for (const item of s.entries) {
+      for (const sid of extractTargetShortIds(item.content)) {
+        if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
+      }
+      for (const cred of extractCredentialPlaceholders(item.content)) {
+        credsBeforeSet.add(credKey(cred))
+      }
+    }
+    const linksAfterSet = new Set(extractTargetShortIds(next))
+    const credsAfterSet = new Set(extractCredentialPlaceholders(next).map(credKey))
+    const missingLinks = [...linksBeforeSet].filter((id) => !linksAfterSet.has(id))
+    const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
+    const severeShrink =
+      base.content.length >= 200 && next.length < Math.floor(base.content.length * 0.5)
+    return {
+      intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
+      linksBefore: linksBeforeSet.size,
+      linksAfter: linksAfterSet.size,
+      missingLinks,
+      credsBefore: credsBeforeSet.size,
+      credsAfter: credsAfterSet.size,
+      missingCreds,
+      severeShrink,
+    }
+  }
+  return checkCaptureIntegrity(base.content, next)
+}
+
+export function hasSuggestionIntegrityAlert(s: DreamSuggestionView): boolean {
+  const integ = computeSuggestionIntegrity(s)
+  if (!integ) return false
+  return integ.missingLinks.length > 0 || integ.missingCreds.length > 0 || integ.severeShrink
+}
+
+export function hasSecretWarnings(s: DreamSuggestionView): boolean {
+  return Boolean(s.secretWarnings?.length)
+}
+
+export function isHighRiskSuggestion(s: DreamSuggestionView): boolean {
+  return (
+    s.kind === 'merge_duplicates' ||
+    s.kind === 'mark_stale' ||
+    hasSecretWarnings(s) ||
+    hasSuggestionIntegrityAlert(s)
+  )
+}
+
+export function isSafeForBatchSuggestion(s: DreamSuggestionView): boolean {
+  if (s.syncState === 'conflicted' || s.syncState === 'target_deleted') return false
+  if (s.kind === 'merge_duplicates' || s.kind === 'mark_stale') return false
+  if (s.secretWarnings?.length) return false
+  if (hasSuggestionIntegrityAlert(s)) return false
+  if (s.kind === 'adjust_boot_mode') return true
+  if (s.kind === 'link_entries') return Boolean(s.proposedLinks?.length)
+  return isTitleOnlyTidy(s)
+}
+
+export function suggestionRiskLevel(s: DreamSuggestionView): SuggestionRiskLevel {
+  if (isHighRiskSuggestion(s)) return 'high'
+  if (isSafeForBatchSuggestion(s)) return 'safe'
+  return 'medium'
+}
+
+// 合并重复记忆时取保留目标与全部待并入来源中的最高常驻等级，防止编辑态静默降级
+export function highestBootModeOfEntries(
+  entries: readonly Pick<DreamEntrySnapshot, 'bootMode' | 'isPinned'>[],
+): BootMode {
+  return entries.reduce<BootMode>((best, entry) => {
+    const mode = effectiveBootMode(entry)
+    return BOOT_MODE_RANK[mode] > BOOT_MODE_RANK[best] ? mode : best
+  }, 'none')
+}
+
+export function resolveInitialEditBootMode(s: DreamSuggestionView): BootMode {
+  if (s.kind === 'merge_duplicates') {
+    return highestBootModeOfEntries(s.entries)
+  }
+  const base = baseEntryOfSuggestion(s)
+  return s.proposedBootMode ?? (base ? effectiveBootMode(base) : 'none')
+}
+
+export function latestEntryVersionsOf(s: DreamSuggestionView): number[] | null {
+  if (!s.entryIds.length) return null
+  const byId = new Map(s.entries.map((entry) => [entry.id, entry]))
+  const versions: number[] = []
+  for (const id of s.entryIds) {
+    const entry = byId.get(id)
+    if (!entry || entry.version < 1) return null
+    versions.push(entry.version)
+  }
+  return versions
+}
+
+export function hasSuggestionVersionDrift(s: DreamSuggestionView): boolean {
+  const latest = latestEntryVersionsOf(s)
+  if (latest && latest.length === s.entryVersions.length) {
+    return latest.some((ver, idx) => ver !== s.entryVersions[idx])
+  }
+  return s.syncState === 'conflicted' || s.syncState === 'replayable'
+}
+
+export interface SuggestionEditDraft {
+  title: string
+  summary: string
+  content: string
+  disclosure: string
+  changeSummary: string
+  applyArchivedNotes: boolean
+  topics: string[]
+  envs: string[]
+  realms: string[]
+  projects: string[]
+  runtimes: string[]
+  bootMode: BootMode
+}
+
+// 按建议同步状态与编辑范围构造手工编辑载荷：漂移重放仅改元信息时不回传过期正文，冲突或改写正文时附带最新基线版本防 409
+export function buildEditedSuggestionPayload(
+  s: DreamSuggestionView,
+  draft: SuggestionEditDraft,
+  options: {
+    initialContent: string
+    revisedEntryVersions?: readonly number[] | null
+  },
+): ApplySuggestionRequest {
+  const normalizedSummary = draft.summary.replace(/[\r\n]+/g, ' ').trim()
+  const isRevisable = (REVISABLE_DREAM_KINDS as readonly string[]).includes(s.kind)
+  const drifted = hasSuggestionVersionDrift(s)
+  const hasRevised = Boolean(options.revisedEntryVersions?.length)
+  const contentModified = draft.content !== options.initialContent
+  const omitContent =
+    drifted &&
+    !hasRevised &&
+    !contentModified &&
+    (s.syncState === 'replayable' || s.kind === 'adjust_boot_mode')
+
+  let expectedEntryVersions: number[] | undefined
+  if (!omitContent && isRevisable) {
+    if (hasRevised) {
+      expectedEntryVersions = [...options.revisedEntryVersions!]
+    } else if (drifted) {
+      const latest = latestEntryVersionsOf(s)
+      if (latest && latest.length === s.entryIds.length) {
+        expectedEntryVersions = latest
+      }
+    }
+  }
+
+  return {
+    ...(draft.title.trim() ? { title: draft.title.trim() } : {}),
+    summary: normalizedSummary || null,
+    ...(!omitContent && draft.content.trim() ? { content: draft.content } : {}),
+    disclosure: draft.disclosure.trim() || null,
+    ...(draft.changeSummary.trim() ? { changeSummary: draft.changeSummary.trim() } : {}),
+    ...(s.archivedNotes?.length ? { applyArchivedNotes: draft.applyArchivedNotes } : {}),
+    topics: draft.topics,
+    envs: draft.envs,
+    realms: draft.realms,
+    projects: draft.projects,
+    runtimes: draft.runtimes,
+    bootMode: draft.bootMode,
+    isPinned: draft.bootMode !== 'none',
+    ...(expectedEntryVersions ? { expectedEntryVersions } : {}),
+  }
 }
 
 // 为每条建议找出共享同一关联记忆的其他待确认建议，供列表轻标签与审校台快捷切换使用
@@ -61,6 +267,86 @@ export function orderSafeBatchItems(items: readonly DreamSuggestionView[]): Drea
       return rankDiff !== 0 ? rankDiff : a.idx - b.idx
     })
     .map((x) => x.item)
+}
+
+export function chunkBatchItems<T>(items: readonly T[], chunkSize = BATCH_APPLY_CHUNK_SIZE): T[][] {
+  if (!items.length) return []
+  const size = Math.max(1, Math.floor(chunkSize))
+  const chunks: T[][] = []
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size))
+  }
+  return chunks
+}
+
+export function mergeBatchApplyResponses(
+  responses: readonly BatchApplySuggestionsResponse[],
+): BatchApplySuggestionsResponse {
+  const results: BatchApplySuggestionsResponse['results'] = []
+  let appliedCount = 0
+  let rebasedCount = 0
+  let alreadySatisfiedCount = 0
+  let failedCount = 0
+  for (const res of responses) {
+    results.push(...res.results)
+    appliedCount += res.appliedCount
+    rebasedCount += res.rebasedCount
+    alreadySatisfiedCount += res.alreadySatisfiedCount
+    failedCount += res.failedCount
+  }
+  return {
+    results,
+    appliedCount,
+    rebasedCount,
+    alreadySatisfiedCount,
+    failedCount,
+  }
+}
+
+export interface ChunkedBatchApplyResult {
+  response: BatchApplySuggestionsResponse
+  completedChunks: number
+  totalChunks: number
+  abortedError: unknown | null
+  remainingCount: number
+}
+
+export async function runChunkedBatchApply(
+  items: readonly BatchApplySuggestionItem[],
+  submit: (request: BatchApplySuggestionsRequest) => Promise<BatchApplySuggestionsResponse>,
+  chunkSize = BATCH_APPLY_CHUNK_SIZE,
+): Promise<ChunkedBatchApplyResult> {
+  const chunks = chunkBatchItems(items, chunkSize)
+  const responses: BatchApplySuggestionsResponse[] = []
+  let submittedCount = 0
+
+  for (const chunk of chunks) {
+    try {
+      const res = await submit({ items: chunk })
+      responses.push(res)
+      submittedCount += chunk.length
+    } catch (err) {
+      if (responses.length === 0) {
+        throw err
+      }
+      const remainingCount = items.length - submittedCount
+      return {
+        response: mergeBatchApplyResponses(responses),
+        completedChunks: responses.length,
+        totalChunks: chunks.length,
+        abortedError: err,
+        remainingCount,
+      }
+    }
+  }
+
+  return {
+    response: mergeBatchApplyResponses(responses),
+    completedChunks: responses.length,
+    totalChunks: chunks.length,
+    abortedError: null,
+    remainingCount: 0,
+  }
 }
 
 // 构造安全快批载荷：纯标题或概要规范绝不回传旧正文，避免覆盖同批或期间新补的双链

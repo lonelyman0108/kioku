@@ -2,6 +2,8 @@ import type { DatabaseCheck } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/client'
+import accountDataSettings from '../components/AccountDataSettings.vue?raw'
+import setupPage from '../pages/SetupPage.vue?raw'
 import { checkRows, lockedHint, setupFailure, summaryFacts } from '../setup'
 
 const ok: DatabaseCheck = {
@@ -133,5 +135,19 @@ describe('初始化的数据库检查', () => {
       ['连接', '成功', 'passed'],
       ['读取库', '角色对库里已有的表没有权限', 'blocked'],
     ])
+  })
+
+  it('初始化页代建表单支持回车提交与必填校验，初始化页与账号设置密码框具备显隐切换及防刷新覆写', () => {
+    expect(setupPage).toContain('data-state="provision" @submit.prevent="createAndConnect"')
+    expect(setupPage).toContain('showConnectionPassword')
+    expect(setupPage).toContain('showProvisionPassword')
+    expect(setupPage).toContain('showAdminPassword')
+
+    expect(accountDataSettings).toContain('syncedDisplayName')
+    expect(accountDataSettings).toContain('!profileDirty.value')
+    expect(accountDataSettings).toContain('resetPasswordForm')
+    expect(accountDataSettings).toContain('showCurrentPassword')
+    expect(accountDataSettings).toContain('showNewPassword')
+    expect(accountDataSettings).toContain('showConfirmPassword')
   })
 })

@@ -35,6 +35,7 @@ import {
   type EditableCredentialFieldRow,
 } from '../credentials'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import {
   CREDENTIAL_KIND_ORDER,
   credentialFieldLabel,
@@ -284,6 +285,7 @@ const scopeDraft = reactive({
   allowedRealms: [] as string[],
 })
 const scopeCustomRealm = ref('')
+const scopeCustomRealmError = ref<string | null>(null)
 
 watch(scopePopoverOpen, (visible) => {
   const cred = props.credential
@@ -291,7 +293,19 @@ watch(scopePopoverOpen, (visible) => {
   scopeDraft.scoped = cred.allowedRealms !== null
   scopeDraft.allowedRealms = [...(cred.allowedRealms ?? [])]
   scopeCustomRealm.value = ''
+  scopeCustomRealmError.value = null
 })
+
+watch(scopeCustomRealm, () => {
+  scopeCustomRealmError.value = null
+})
+
+watch(
+  () => scopeDraft.scoped,
+  (scoped) => {
+    if (!scoped) scopeCustomRealmError.value = null
+  },
+)
 
 function sameRealms(a: readonly string[] | null, b: readonly string[] | null): boolean {
   if (a === null && b === null) return true
@@ -307,6 +321,9 @@ const inlineScopeLabel = computed(() => {
   return `限定场域：${cred.allowedRealms.join('、')}`
 })
 
+const scopeRealmChoices = computed(() =>
+  normalizeSlugList([...props.knownRealms, ...scopeDraft.allowedRealms]),
+)
 const scopeDraftPreviewRealms = computed(() =>
   scopeDraft.scoped ? normalizeSlugList(scopeDraft.allowedRealms) : null,
 )
@@ -328,18 +345,37 @@ function toggleScopeDraftRealm(realm: string) {
     : normalizeSlugList([...scopeDraft.allowedRealms, realm])
 }
 
-function addScopeDraftRealm() {
-  const parsed = SceneSlug.safeParse(scopeCustomRealm.value)
-  if (!parsed.success) return
+function addScopeDraftRealm(): boolean {
+  const raw = scopeCustomRealm.value.trim()
+  if (!raw) {
+    scopeCustomRealmError.value = null
+    return true
+  }
+  const parsed = SceneSlug.safeParse(raw)
+  if (!parsed.success) {
+    scopeCustomRealmError.value =
+      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
+    return false
+  }
   if (!scopeDraft.allowedRealms.includes(parsed.data)) {
     scopeDraft.allowedRealms = normalizeSlugList([...scopeDraft.allowedRealms, parsed.data])
   }
   scopeCustomRealm.value = ''
+  scopeCustomRealmError.value = null
+  return true
+}
+
+function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
+  if (isImeComposing(event)) return
+  event.preventDefault()
+  commit()
 }
 
 async function applyScopeDraft() {
   const cred = props.credential
-  if (!cred || scopeSaving.value || !scopeDraftDirty.value || scopeDraftInvalid.value) return
+  if (!cred || scopeSaving.value) return
+  if (scopeDraft.scoped && scopeCustomRealm.value.trim() && !addScopeDraftRealm()) return
+  if (!scopeDraftDirty.value || scopeDraftInvalid.value) return
   scopeSaving.value = true
   try {
     const updated = await api.updateCredential(cred.id, {
@@ -386,8 +422,21 @@ const form = reactive({
 })
 const formFields = ref<FormFieldRow[]>([])
 const formCustomRealm = ref('')
+const formCustomRealmError = ref<string | null>(null)
 const formSaving = ref(false)
 const formError = ref<string | null>(null)
+const externalUpdateNotice = ref(false)
+
+watch(formCustomRealm, () => {
+  formCustomRealmError.value = null
+})
+
+watch(
+  () => form.scopeMode,
+  (mode) => {
+    if (mode !== 'scoped') formCustomRealmError.value = null
+  },
+)
 
 function clearFormSensitiveValues(dropRows = false) {
   for (const row of formFields.value) {
@@ -439,7 +488,9 @@ function initNewForm(kind: CredentialKind) {
   form.allowedRealms = []
   formFields.value = buildRowsForTemplate(kind)
   formCustomRealm.value = ''
+  formCustomRealmError.value = null
   formError.value = null
+  externalUpdateNotice.value = false
 }
 
 async function loadPlainFieldsForEdit(cred: CredentialMeta) {
@@ -474,7 +525,9 @@ async function initEditForm(cred: CredentialMeta) {
   form.scopeMode = cred.allowedRealms !== null ? 'scoped' : 'unscoped'
   form.allowedRealms = [...(cred.allowedRealms ?? [])]
   formCustomRealm.value = ''
+  formCustomRealmError.value = null
   formError.value = null
+  externalUpdateNotice.value = false
 
   const metaList = cred.fieldMeta.length
     ? cred.fieldMeta
@@ -620,20 +673,41 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
   ]
 }
 
+function onEditFieldValueInput(row: FormFieldRow) {
+  if (row.existingUnloaded && !row.value) {
+    row.showPlain = false
+  }
+}
+
 function toggleFormRealm(realm: string) {
   form.allowedRealms = form.allowedRealms.includes(realm)
     ? form.allowedRealms.filter((r) => r !== realm)
     : normalizeSlugList([...form.allowedRealms, realm])
 }
 
-function addFormCustomRealm() {
-  const parsed = SceneSlug.safeParse(formCustomRealm.value)
-  if (!parsed.success) return
+function addFormCustomRealm(): boolean {
+  const raw = formCustomRealm.value.trim()
+  if (!raw) {
+    formCustomRealmError.value = null
+    return true
+  }
+  const parsed = SceneSlug.safeParse(raw)
+  if (!parsed.success) {
+    formCustomRealmError.value =
+      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
+    return false
+  }
   if (!form.allowedRealms.includes(parsed.data)) {
     form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.data])
   }
   formCustomRealm.value = ''
+  formCustomRealmError.value = null
+  return true
 }
+
+const formRealmChoices = computed(() =>
+  normalizeSlugList([...props.knownRealms, ...form.allowedRealms]),
+)
 
 const formRealmsValue = computed(() =>
   form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
@@ -770,7 +844,12 @@ const saveBarCount = computed(() => {
 })
 
 async function submitForm() {
-  if (formSaving.value || plainLoading.value || formValidationProblem.value) return
+  if (formSaving.value || plainLoading.value) return
+  if (form.scopeMode === 'scoped' && formCustomRealm.value.trim() && !addFormCustomRealm()) {
+    formError.value = formCustomRealmError.value
+    return
+  }
+  if (formValidationProblem.value) return
   if (props.mode === 'edit' && editDirtyChanges.value.length === 0) return
   formSaving.value = true
   formError.value = null
@@ -827,6 +906,7 @@ async function submitForm() {
 
     const updated = await api.updateCredential(cred.id, payload)
     clearFormSensitiveValues(true)
+    externalUpdateNotice.value = false
     hasUnsavedChanges.value = false
     toast.add({ title: `已更新凭据 ${updated.slug}`, color: 'success' })
     emit('saved', updated, false)
@@ -837,8 +917,19 @@ async function submitForm() {
   }
 }
 
+function reloadLatestForEdit() {
+  if (!props.credential) return
+  externalUpdateNotice.value = false
+  void initEditForm(props.credential)
+}
+
+function dismissExternalUpdateNotice() {
+  externalUpdateNotice.value = false
+}
+
 function requestCancelForm() {
   if (isFormDirty.value && !confirmDiscard()) return
+  externalUpdateNotice.value = false
   clearFormSensitiveValues(true)
   clearLocalSecrets()
   emit('cancelForm')
@@ -846,17 +937,37 @@ function requestCancelForm() {
 
 watch(
   () => [props.mode, props.credential?.id, props.credential?.updatedAt, props.initialKind] as const,
-  ([nextMode, , , nextInitKind]) => {
+  ([nextMode, nextId, nextUpdatedAt, nextInitKind], prev) => {
+    const [prevMode, prevId, prevUpdatedAt, prevInitKind] = prev ?? [
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]
     scopePopoverOpen.value = false
     if (nextMode === 'new') {
+      externalUpdateNotice.value = false
+      if (prevMode === 'new' && prevInitKind === nextInitKind) return
       initNewForm(nextInitKind)
     } else if (nextMode === 'edit' && props.credential) {
+      const sameEditingCred = prevMode === 'edit' && prevId === nextId
+      if (sameEditingCred && prevUpdatedAt !== nextUpdatedAt) {
+        if (isFormDirty.value || externalUpdateNotice.value) {
+          externalUpdateNotice.value = true
+          return
+        }
+      } else if (sameEditingCred) {
+        return
+      }
+      externalUpdateNotice.value = false
       void initEditForm(props.credential)
     } else if (nextMode === 'read' && props.credential) {
+      externalUpdateNotice.value = false
       clearFormSensitiveValues(true)
       clearLocalSecrets()
       void loadPlainFieldsFor(props.credential)
     } else {
+      externalUpdateNotice.value = false
       clearFormSensitiveValues(true)
       clearLocalSecrets()
     }
@@ -1065,7 +1176,7 @@ defineExpose({
                         <span class="pin-scope-label">选择允许访问的场域</span>
                         <div class="realm-chip-row">
                           <UButton
-                            v-for="r in knownRealms"
+                            v-for="r in scopeRealmChoices"
                             :key="r"
                             type="button"
                             size="xs"
@@ -1079,16 +1190,35 @@ defineExpose({
                           >
                             {{ r }}
                           </UButton>
-                          <UInput
-                            v-model="scopeCustomRealm"
-                            size="xs"
-                            placeholder="新增场域"
-                            class="w-24"
-                            :disabled="scopeSaving"
-                            @keydown.enter.prevent="addScopeDraftRealm"
-                            @blur="addScopeDraftRealm"
-                          />
+                          <div class="custom-realm-row">
+                            <UInput
+                              v-model="scopeCustomRealm"
+                              size="xs"
+                              placeholder="新增场域"
+                              aria-label="自定义允许场域"
+                              :color="scopeCustomRealmError ? 'error' : undefined"
+                              class="custom-realm-input"
+                              :disabled="scopeSaving"
+                              @keydown.enter="onCustomSlugEnter($event, addScopeDraftRealm)"
+                              @blur="scopeCustomRealm.trim() && addScopeDraftRealm()"
+                            />
+                            <UButton
+                              type="button"
+                              size="xs"
+                              color="neutral"
+                              variant="outline"
+                              :icon="icons.add"
+                              :disabled="scopeSaving || !scopeCustomRealm.trim()"
+                              class="shrink-0 whitespace-nowrap"
+                              @click="addScopeDraftRealm"
+                            >
+                              添加
+                            </UButton>
+                          </div>
                         </div>
+                        <p v-if="scopeCustomRealmError" class="text-xs text-error" role="alert">
+                          {{ scopeCustomRealmError }}
+                        </p>
                       </div>
 
                       <p
@@ -1330,7 +1460,7 @@ defineExpose({
                 :references-loading="referencesLoading"
                 :references-error="referencesError"
                 :api-keys="apiKeys"
-                @request-delete="emit('requestDelete')"
+                :show-delete="false"
               />
             </div>
           </div>
@@ -1344,7 +1474,7 @@ defineExpose({
                 :references-loading="referencesLoading"
                 :references-error="referencesError"
                 :api-keys="apiKeys"
-                @request-delete="emit('requestDelete')"
+                :show-delete="false"
               />
             </div>
           </aside>
@@ -1401,6 +1531,36 @@ defineExpose({
         <div class="form-stack">
           <NoteLine v-if="!hasMasterKey" tone="warning">
             未配置主密钥 KIOKU_MASTER_KEY，无法创建或保存加密凭据。
+          </NoteLine>
+
+          <NoteLine
+            v-if="mode === 'edit' && externalUpdateNotice && credential"
+            tone="warning"
+            flush
+          >
+            该凭据已在后台更新，当前未保存的修改已保留。
+            <template #actions>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :disabled="formSaving"
+                @click="reloadLatestForEdit"
+              >
+                载入最新内容
+              </UButton>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.cancel"
+                :disabled="formSaving"
+                @click="dismissExternalUpdateNotice"
+              >
+                忽略提示
+              </UButton>
+            </template>
           </NoteLine>
 
           <div v-if="mode === 'new'" class="template-picker-wrap">
@@ -1462,17 +1622,6 @@ defineExpose({
             <SectionHeading title="凭据字段" :icon="icons.keys">
               <template #actions>
                 <UButton
-                  v-if="mode === 'edit' && plainLoadFailed && credential && hasMasterKey"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.refresh"
-                  :loading="plainLoading"
-                  @click="loadPlainFieldsForEdit(credential)"
-                >
-                  重试读取非敏感字段
-                </UButton>
-                <UButton
                   v-if="mode === 'edit' && hasUnloadedSecretRows && hasMasterKey"
                   size="xs"
                   color="neutral"
@@ -1498,7 +1647,7 @@ defineExpose({
 
             <NoteLine v-if="mode === 'edit' && plainLoadFailed && credential" tone="warning" flush>
               未能回填部分非敏感字段，已自动保留原值且不会在保存时清除。
-              <template #actions>
+              <template v-if="hasMasterKey" #actions>
                 <UButton
                   size="xs"
                   color="neutral"
@@ -1578,13 +1727,22 @@ defineExpose({
                       class="min-w-0 flex-1 font-mono"
                       autocomplete="off"
                       spellcheck="false"
+                      @update:model-value="onEditFieldValueInput(row)"
                     />
                     <UButton
                       v-if="row.secret"
+                      type="button"
                       size="xs"
                       color="neutral"
                       variant="ghost"
                       :icon="row.showPlain ? icons.hide : icons.reveal"
+                      :disabled="row.existingUnloaded && !row.value"
+                      :aria-pressed="row.showPlain"
+                      :title="
+                        row.existingUnloaded && !row.value
+                          ? '输入新值或先点击「加载已有密文」后可切换显示'
+                          : undefined
+                      "
                       class="shrink-0 whitespace-nowrap"
                       @click="row.showPlain = !row.showPlain"
                     >
@@ -1631,7 +1789,7 @@ defineExpose({
               />
               <div v-if="form.scopeMode === 'scoped'" class="realm-chip-row">
                 <UButton
-                  v-for="r in knownRealms"
+                  v-for="r in formRealmChoices"
                   :key="r"
                   type="button"
                   size="xs"
@@ -1644,16 +1802,36 @@ defineExpose({
                 >
                   {{ r }}
                 </UButton>
-                <UInput
-                  v-model="formCustomRealm"
-                  size="xs"
-                  placeholder="新增场域"
-                  class="w-24"
-                  @keydown.enter.prevent="addFormCustomRealm"
-                  @blur="addFormCustomRealm"
-                />
+                <div class="custom-realm-row">
+                  <UInput
+                    v-model="formCustomRealm"
+                    size="xs"
+                    placeholder="新增场域"
+                    aria-label="自定义允许场域"
+                    :color="formCustomRealmError ? 'error' : undefined"
+                    class="custom-realm-input"
+                    @keydown.enter="onCustomSlugEnter($event, addFormCustomRealm)"
+                    @blur="formCustomRealm.trim() && addFormCustomRealm()"
+                  />
+                  <UButton
+                    type="button"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.add"
+                    :disabled="!formCustomRealm.trim()"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="addFormCustomRealm"
+                  >
+                    添加
+                  </UButton>
+                </div>
               </div>
             </div>
+
+            <p v-if="formCustomRealmError" class="text-xs text-error" role="alert">
+              {{ formCustomRealmError }}
+            </p>
 
             <p class="text-xs text-muted tabular-nums">
               {{
@@ -2145,9 +2323,9 @@ defineExpose({
 }
 .kv-val-text {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .kv-val-mask {
   display: block;
@@ -2235,6 +2413,16 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.custom-realm-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.custom-realm-input {
+  width: 9rem;
+  max-width: 100%;
 }
 .save-encrypt-note {
   display: inline-flex;

@@ -1,3 +1,44 @@
+<script lang="ts">
+export const DIFF_LAYOUT_SESSION_KEY = 'kioku:diff:layout'
+
+export type DiffLayoutMode = 'unified' | 'split'
+export type DiffContextMode = 'folded' | 'full'
+
+export function readSessionDiffLayout(fallback: DiffLayoutMode = 'unified'): DiffLayoutMode {
+  try {
+    const raw = window.sessionStorage.getItem(DIFF_LAYOUT_SESSION_KEY)
+    if (raw === 'unified' || raw === 'split') return raw
+  } catch {
+    // 隐私模式或存储受限时静默回退默认值
+  }
+  return fallback
+}
+
+export function writeSessionDiffLayout(mode: DiffLayoutMode): void {
+  try {
+    window.sessionStorage.setItem(DIFF_LAYOUT_SESSION_KEY, mode)
+  } catch {
+    // 忽略存储写入异常
+  }
+}
+
+export function computeDiffScrollTargetTop(params: {
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
+  rowTop: number
+  rowHeight: number
+  containerTop: number
+}): number {
+  const maxScroll = Math.max(0, params.scrollHeight - params.clientHeight)
+  const rawTop =
+    params.scrollTop +
+    (params.rowTop - params.containerTop) -
+    Math.max(0, (params.clientHeight - params.rowHeight) / 2)
+  return Math.max(0, Math.min(maxScroll, Math.round(rawTop)))
+}
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -12,9 +53,6 @@ import {
 } from '../../diff'
 import { icons } from '../../icons'
 import SegmentedChoice from '../SegmentedChoice.vue'
-
-export type DiffLayoutMode = 'unified' | 'split'
-export type DiffContextMode = 'folded' | 'full'
 
 const props = withDefaults(
   defineProps<{
@@ -42,14 +80,18 @@ const props = withDefaults(
 const layout = defineModel<DiffLayoutMode>('layout')
 const contextMode = defineModel<DiffContextMode>('contextMode')
 
-const internalLayout = ref<DiffLayoutMode>(props.defaultLayout)
+const internalLayout = ref<DiffLayoutMode>(readSessionDiffLayout(props.defaultLayout))
 const internalContext = ref<DiffContextMode>('folded')
 
 const activeLayout = computed<DiffLayoutMode>({
   get: () => layout.value ?? internalLayout.value,
   set: (v: DiffLayoutMode) => {
     internalLayout.value = v
-    if (layout.value !== undefined) layout.value = v
+    if (layout.value !== undefined) {
+      layout.value = v
+    } else {
+      writeSessionDiffLayout(v)
+    }
   },
 })
 
@@ -256,13 +298,47 @@ function resetExpansion() {
   resetVisibility(false)
 }
 
+function findScrollableContainer(el: HTMLElement | null): HTMLElement | null {
+  if (!el) return null
+  if (el.scrollHeight > el.clientHeight + 1) return el
+  let cur = el.parentElement
+  while (cur) {
+    if (cur.scrollHeight > cur.clientHeight + 1 && typeof getComputedStyle === 'function') {
+      const overflowY = getComputedStyle(cur).overflowY
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return cur
+      }
+    }
+    cur = cur.parentElement
+  }
+  return null
+}
+
 function jumpHunk(delta: number) {
   const starts = structured.value.hunkStarts
   if (!starts.length) return
   focusedHunk.value = (focusedHunk.value + delta + starts.length) % starts.length
   const targetIdx = starts[focusedHunk.value]!
   const row = rootRef.value?.querySelector<HTMLElement>(`tr[data-line-idx="${targetIdx}"]`)
-  row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  if (!row) return
+  // 优先仅滚动 .diff-scroll 内部，避免把外层对比工具栏滚出视口
+  const scroller = findScrollableContainer(scrollRef.value)
+  if (!scroller) return
+  const scrollerRect = scroller.getBoundingClientRect()
+  const rowRect = row.getBoundingClientRect()
+  const targetTop = computeDiffScrollTargetTop({
+    scrollTop: scroller.scrollTop,
+    scrollHeight: scroller.scrollHeight,
+    clientHeight: scroller.clientHeight,
+    rowTop: rowRect.top,
+    rowHeight: rowRect.height,
+    containerTop: scrollerRect.top,
+  })
+  if (typeof scroller.scrollTo === 'function') {
+    scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
+  } else {
+    scroller.scrollTop = targetTop
+  }
 }
 
 function splitPairsOf(start: number, end: number) {

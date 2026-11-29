@@ -26,6 +26,7 @@ import {
   suggestCapturePreset,
 } from '../credentials'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import {
   CREDENTIAL_KIND_ORDER,
   credentialFieldLabel,
@@ -129,12 +130,31 @@ const form = reactive({
   allowedRealms: [] as string[],
 })
 const customRealm = ref('')
+const customRealmError = ref<string | null>(null)
+const userTouchedMode = ref(false)
+const slugAutoPreset = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
+
+const realmChoices = computed(() =>
+  normalizeSlugList([...knownRealms.value, ...form.allowedRealms]),
+)
+
+watch(customRealm, () => {
+  customRealmError.value = null
+})
+
+watch(
+  () => form.scopeMode,
+  (mode) => {
+    if (mode !== 'scoped') customRealmError.value = null
+  },
+)
 
 function clearSensitiveDraft() {
   form.value = ''
   form.showPlain = false
+  customRealmError.value = null
   error.value = null
 }
 
@@ -144,7 +164,8 @@ function hydrateDraft() {
   const resolvedField =
     props.initialField?.trim() ||
     (props.initialKind ? defaultPrimaryFieldForKind(props.initialKind) : preset.field)
-  const resolvedSlug = props.initialSlug.trim().toLowerCase() || preset.slug
+  const explicitSlug = props.initialSlug.trim().toLowerCase()
+  const resolvedSlug = explicitSlug || preset.slug
   const resolvedLabel = props.initialLabel.trim() || preset.label
 
   const matchingBySlug = resolvedSlug
@@ -157,6 +178,8 @@ function hydrateDraft() {
 
   const wantAppend =
     (props.initialMode === 'append' || Boolean(props.targetCredentialId)) && Boolean(target)
+  userTouchedMode.value = false
+  slugAutoPreset.value = !explicitSlug && Boolean(preset.slug)
   form.mode = wantAppend ? 'append' : 'new'
   form.kind = resolvedKind
   form.label = resolvedLabel
@@ -184,6 +207,7 @@ function hydrateDraft() {
     form.allowedRealms = []
   }
   customRealm.value = ''
+  customRealmError.value = null
   error.value = null
 }
 
@@ -199,18 +223,35 @@ watch(
   { immediate: true },
 )
 
-// 凭据列表就绪后，若预设为附加模式或目标缺失，补齐目标选择
+// 凭据列表就绪后，补齐目标选择、恢复目标凭据的附加模式，并对自动预设标识重算去重
 watch(existingItems, (items) => {
   if (!open.value || !items.length) return
-  if (!form.targetCredentialId) {
-    const matched =
-      (props.targetCredentialId && items.find((i) => i.id === props.targetCredentialId)) ||
-      (form.slug && items.find((i) => i.slug === form.slug)) ||
-      items[0]
+  const matchedById = props.targetCredentialId
+    ? items.find((i) => i.id === props.targetCredentialId)
+    : null
+  const cleanSlug = form.slug.trim().toLowerCase()
+  const matchedBySlug = cleanSlug ? items.find((i) => i.slug === cleanSlug) : null
+
+  if (matchedById) {
+    form.targetCredentialId = matchedById.id
+  } else if (!form.targetCredentialId) {
+    const matched = matchedBySlug ?? items[0]
     if (matched) form.targetCredentialId = matched.id
   }
-  if (props.initialMode === 'append' && form.mode === 'new' && form.targetCredentialId) {
+
+  const wantAppend = props.initialMode === 'append' || Boolean(props.targetCredentialId)
+  if (wantAppend && !userTouchedMode.value && form.mode === 'new' && form.targetCredentialId) {
     form.mode = 'append'
+    return
+  }
+
+  if (form.mode === 'new' && slugAutoPreset.value && !props.initialSlug.trim() && matchedBySlug) {
+    const preset = suggestCapturePreset(
+      props.initialMatch,
+      props.initialValue,
+      items.map((i) => i.slug),
+    )
+    if (preset.slug) form.slug = preset.slug
   }
 })
 
@@ -241,16 +282,23 @@ const overwriteWarning = computed(() => {
   return targetCredential.value.fieldMeta.some((f) => f.name === cleanField)
 })
 
+function onModeChange(next: 'new' | 'append') {
+  form.mode = next
+  userTouchedMode.value = true
+}
+
 function onLabelInput(val: string) {
   form.label = val
   if (!form.slugTouched && !props.lockTarget) {
     form.slug = deriveCredentialSlug(val)
+    slugAutoPreset.value = false
   }
 }
 
 function onSlugInput(val: string) {
   form.slug = val
   form.slugTouched = val.trim().length > 0
+  slugAutoPreset.value = false
 }
 
 function onKindChange(nextKind: CredentialKind) {
@@ -269,6 +317,7 @@ function onKindChange(nextKind: CredentialKind) {
 function switchToAppendExisting(cred: CredentialMeta) {
   form.mode = 'append'
   form.targetCredentialId = cred.id
+  userTouchedMode.value = true
   error.value = null
 }
 
@@ -278,13 +327,30 @@ function toggleRealm(realm: string) {
     : normalizeSlugList([...form.allowedRealms, realm])
 }
 
-function addCustomRealm() {
-  const parsed = SceneSlug.safeParse(customRealm.value)
-  if (!parsed.success) return
+function addCustomRealm(): boolean {
+  const raw = customRealm.value.trim()
+  if (!raw) {
+    customRealmError.value = null
+    return true
+  }
+  const parsed = SceneSlug.safeParse(raw)
+  if (!parsed.success) {
+    customRealmError.value =
+      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
+    return false
+  }
   if (!form.allowedRealms.includes(parsed.data)) {
     form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.data])
   }
   customRealm.value = ''
+  customRealmError.value = null
+  return true
+}
+
+function onCustomRealmEnter(event: KeyboardEvent) {
+  if (isImeComposing(event)) return
+  event.preventDefault()
+  addCustomRealm()
 }
 
 const placeholderPreview = computed(() => {
@@ -325,7 +391,17 @@ const validationProblem = computed(() => {
 })
 
 async function save() {
-  if (saving.value || validationProblem.value) return
+  if (saving.value) return
+  if (
+    form.mode === 'new' &&
+    form.scopeMode === 'scoped' &&
+    customRealm.value.trim() &&
+    !addCustomRealm()
+  ) {
+    error.value = customRealmError.value
+    return
+  }
+  if (validationProblem.value) return
   saving.value = true
   error.value = null
   const cleanField = form.fieldName.trim().toLowerCase()
@@ -437,10 +513,11 @@ async function save() {
 
         <SegmentedChoice
           v-if="!lockTarget && existingItems.length > 0"
-          v-model="form.mode"
+          :model-value="form.mode"
           :items="MODE_OPTIONS"
           label="凭据保存方式"
           compact
+          @update:model-value="onModeChange"
         />
 
         <template v-if="form.mode === 'new'">
@@ -522,7 +599,7 @@ async function save() {
 
             <div v-if="form.scopeMode === 'scoped'" class="realm-picker">
               <UButton
-                v-for="realm in knownRealms"
+                v-for="realm in realmChoices"
                 :key="realm"
                 type="button"
                 size="xs"
@@ -535,15 +612,34 @@ async function save() {
               >
                 {{ realm }}
               </UButton>
-              <UInput
-                v-model="customRealm"
-                size="xs"
-                placeholder="新增场域"
-                class="w-24"
-                @keydown.enter.prevent="addCustomRealm"
-                @blur="addCustomRealm"
-              />
+              <div class="custom-realm-row">
+                <UInput
+                  v-model="customRealm"
+                  size="xs"
+                  placeholder="新增场域"
+                  aria-label="自定义允许场域"
+                  :color="customRealmError ? 'error' : undefined"
+                  class="custom-realm-input"
+                  @keydown.enter="onCustomRealmEnter"
+                  @blur="customRealm.trim() && addCustomRealm()"
+                />
+                <UButton
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.add"
+                  :disabled="!customRealm.trim()"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="addCustomRealm"
+                >
+                  添加
+                </UButton>
+              </div>
             </div>
+            <p v-if="customRealmError" class="text-xs text-error" role="alert">
+              {{ customRealmError }}
+            </p>
             <p class="text-xs text-muted">
               {{
                 form.scopeMode === 'scoped'
@@ -696,6 +792,16 @@ async function save() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.custom-realm-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.custom-realm-input {
+  width: 9rem;
+  max-width: 100%;
 }
 .value-head {
   display: flex;

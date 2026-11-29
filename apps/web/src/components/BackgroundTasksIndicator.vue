@@ -38,6 +38,8 @@ import {
   UI_STORAGE_KEYS,
   writeStoredString,
 } from '../uiState'
+import ConsequenceModal from './ConsequenceModal.vue'
+import ReadFailureNote from './ui/ReadFailureNote.vue'
 
 const RING_SIZE = 18
 const RING_STROKE = 2
@@ -64,6 +66,8 @@ const cancellingBackfill = ref(false)
 const startingBackfill = ref(false)
 const removingQueueId = ref<string | null>(null)
 const clearingQueue = ref(false)
+const clearQueueConfirmOpen = ref(false)
+const clearQueueError = ref<string | null>(null)
 const retryingKey = ref<string | null>(null)
 
 const clearedBefore = ref<string | null>(readStoredString(UI_STORAGE_KEYS.tasksClearedBefore))
@@ -215,6 +219,9 @@ watch(open, (visible) => {
     acknowledgeErrors()
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
+  } else {
+    clearQueueConfirmOpen.value = false
+    clearQueueError.value = null
   }
 })
 
@@ -530,11 +537,19 @@ async function removeQueuedTask(jobId: string, modeLabel: string) {
   }
 }
 
-async function clearQueue() {
+function requestClearQueue() {
+  if (clearingQueue.value || queuedCount.value < 2) return
+  clearQueueError.value = null
+  clearQueueConfirmOpen.value = true
+}
+
+async function confirmClearQueue() {
   if (clearingQueue.value) return
   clearingQueue.value = true
+  clearQueueError.value = null
   try {
     const res = await api.clearDreamQueue()
+    clearQueueConfirmOpen.value = false
     if (res.removed > 0) {
       toast.add({ title: `已清空 ${res.removed} 项等待任务`, color: 'neutral' })
     } else {
@@ -542,7 +557,7 @@ async function clearQueue() {
     }
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '清空队列失败', color: 'error' })
+    clearQueueError.value = err instanceof ApiError ? err.message : '清空队列失败'
   } finally {
     clearingQueue.value = false
   }
@@ -635,6 +650,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     v-model:open="open"
     side="right"
     title="后台任务"
+    :dismissible="!clearQueueConfirmOpen && !clearingQueue"
     :ui="{ content: 'max-w-[26.5rem] sm:max-w-[26.5rem]', body: 'p-0 sm:p-0' }"
   >
     <button
@@ -811,7 +827,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 variant="ghost"
                 :icon="icons.eraser"
                 :loading="clearingQueue"
-                @click="clearQueue"
+                @click="requestClearQueue"
               >
                 {{ clearingQueue ? '清空中…' : '清空队列' }}
               </UButton>
@@ -968,42 +984,62 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             </div>
           </div>
 
-          <div v-else-if="embeddingCoverage?.model && missingEmbeddings > 0" class="vec-inline-row">
-            <span class="vec-summary">
-              <strong class="vec-ratio">
-                {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
-              </strong>
-              <span class="vec-missing">缺 {{ missingEmbeddings }} 条</span>
-            </span>
-            <UButton
+          <template v-else>
+            <ReadFailureNote
+              v-if="modelsSettingsQuery.isError.value"
+              :query="modelsSettingsQuery"
               size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.database"
-              :loading="startingBackfill"
-              @click="startBackfill"
-            >
-              补齐
-            </UButton>
-          </div>
+            />
 
-          <p v-else-if="embeddingCoverage?.model" class="section-empty-line">
-            <span class="vec-ratio">
-              {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
-            </span>
-            · 已全部完成索引
-          </p>
-
-          <div v-else-if="modelsSettingsQuery.data.value" class="vec-unconfigured">
-            <span class="section-empty-line">尚未启用嵌入模型</span>
-            <RouterLink
-              :to="settingsRoute('routing')"
-              class="text-primary text-xs"
-              @click="open = false"
+            <div
+              v-if="modelsSettingsQuery.isPending.value && !modelsSettingsQuery.data.value"
+              class="vec-skeleton"
+              role="status"
+              aria-label="正在加载向量索引状态"
             >
-              功能选用
-            </RouterLink>
-          </div>
+              <USkeleton class="h-9 w-full" />
+            </div>
+
+            <div
+              v-else-if="embeddingCoverage?.model && missingEmbeddings > 0"
+              class="vec-inline-row"
+            >
+              <span class="vec-summary">
+                <strong class="vec-ratio">
+                  {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
+                </strong>
+                <span class="vec-missing">缺 {{ missingEmbeddings }} 条</span>
+              </span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.database"
+                :loading="startingBackfill"
+                @click="startBackfill"
+              >
+                补齐
+              </UButton>
+            </div>
+
+            <p v-else-if="embeddingCoverage?.model" class="section-empty-line">
+              <span class="vec-ratio">
+                {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
+              </span>
+              · 已全部完成索引
+            </p>
+
+            <div v-else-if="modelsSettingsQuery.data.value" class="vec-unconfigured">
+              <span class="section-empty-line">尚未启用嵌入模型</span>
+              <RouterLink
+                :to="settingsRoute('routing')"
+                class="text-primary text-xs vec-settings-link"
+                @click="open = false"
+              >
+                功能选用
+              </RouterLink>
+            </div>
+          </template>
         </section>
 
         <!-- 近期记录（默认折叠，点击展开） -->
@@ -1101,6 +1137,21 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
       </div>
     </template>
   </USlideover>
+
+  <ConsequenceModal
+    :open="clearQueueConfirmOpen"
+    title="清空全部等待中的整理任务？"
+    :consequences="[
+      `将移出当前排队的 ${queuedCount} 项整理任务，移出后需手动重新发起。`,
+      '正在执行中的任务不受影响，已生成的待确认建议也会保留。',
+    ]"
+    action="清空队列"
+    :action-icon="icons.eraser"
+    :busy="clearingQueue"
+    :error="clearQueueError"
+    @confirm="confirmClearQueue"
+    @close="((clearQueueConfirmOpen = false), (clearQueueError = null))"
+  />
 </template>
 
 <style scoped>
@@ -1567,6 +1618,16 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 @media (pointer: coarse) {
   .history-fold-btn {
     min-height: 36px;
+  }
+  .issue-id-line {
+    align-items: center;
+  }
+  .issue-id-link,
+  .vec-settings-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-inline: 2px;
   }
 }
 .history-fold-lead {

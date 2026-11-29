@@ -652,6 +652,11 @@ onBeforeUnmount(() => {
     min-height: 36px;
     padding: 4px 10px;
   }
+  .health-budget-btn {
+    min-height: 36px;
+    justify-content: center;
+    padding: 6px 0;
+  }
   .health-link-row {
     min-height: 36px;
     padding: 6px 0;

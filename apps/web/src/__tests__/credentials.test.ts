@@ -103,6 +103,48 @@ describe('凭据管理界面与安全边界约束', () => {
     expect(batchSafeEnd).toBeGreaterThan(batchSafeStart)
     expect(inboxPage.slice(batchSafeStart, batchSafeEnd)).toContain('s.secretWarnings?.length')
   })
+
+  it('凭据工作台防聚焦刷新丢稿、明文展示不截断、去重按钮与触控热区、行内捕获修复异步竞态与键盘护栏', () => {
+    // 窗口聚焦刷新不覆盖未保存编辑表单，提供非破坏提示条
+    expect(credentialWorkbench).toContain('externalUpdateNotice')
+    expect(credentialWorkbench).toContain('if (isFormDirty.value || externalUpdateNotice.value)')
+    expect(credentialWorkbench).toContain('载入最新内容')
+    expect(credentialWorkbench).toContain('忽略提示')
+
+    // 阅读态明文允许换行不截断，掩码仍单行省略
+    expect(credentialWorkbench).toMatch(/\.kv-val-text\s*\{[^}]*white-space:\s*pre-wrap/)
+    expect(credentialWorkbench).toMatch(/\.kv-val-text\s*\{[^}]*overflow-wrap:\s*anywhere/)
+    expect(credentialWorkbench).not.toMatch(/\.kv-val-text\s*\{[^}]*text-overflow:\s*ellipsis/)
+
+    // 编辑态未加载空密文禁用显隐按钮，重试按钮与删除按钮不重复
+    expect(credentialWorkbench).toContain(':disabled="row.existingUnloaded && !row.value"')
+    expect(credentialWorkbench).not.toContain('重试读取非敏感字段')
+    expect(credentialWorkbench).toContain('重试读取')
+    expect(credentialWorkbench).toContain(':show-delete="false"')
+    expect(credentialWorkbench).not.toContain('@request-delete="emit(\'requestDelete\')"')
+
+    // 自定义场域校验反馈与显式添加按钮，辅助轨粗指针触控热区
+    expect(credentialWorkbench).toContain('scopeCustomRealmError')
+    expect(credentialWorkbench).toContain('formCustomRealmError')
+    expect(credentialWorkbench).toContain('isImeComposing')
+    expect(credentialReadRail).toContain('@media (pointer: coarse)')
+    expect(credentialReadRail).toContain('.rail-disclosure-head')
+    expect(credentialReadRail).toContain('.rail-more-link')
+
+    // 行内捕获修复异步列表就绪竞态：恢复 targetCredentialId 的 append 模式并去重自动预设标识
+    expect(inlineCaptureModal).toContain('Boolean(props.targetCredentialId)')
+    expect(inlineCaptureModal).toContain('slugAutoPreset')
+    expect(inlineCaptureModal).toContain('customRealmError')
+    expect(inlineCaptureModal).toContain('isImeComposing')
+
+    // 凭据页键盘护栏、重复新建不误清脏态、窄中栏容器查询折行搜索框
+    expect(credentialsPage).toContain('isImeComposing')
+    expect(credentialsPage).toContain('isTextInputTarget')
+    expect(credentialsPage).toContain('if (isPhone.value && hasSelection.value) return')
+    expect(credentialsPage).toContain('alreadySameNew')
+    expect(credentialsPage).toContain('@container (max-width: 320px)')
+    expect(credentialsPage).toContain('.list-head.has-rail-toggle')
+  })
 })
 
 describe('凭据编辑载荷与未加载字段保护', () => {

@@ -272,13 +272,27 @@ const snapshotItems = computed(() =>
   ),
 )
 
+const hasActiveHistoryFilter = computed(
+  () => searchInput.value.trim().length > 0 || sourceFilter.value !== 'all',
+)
+
 const activeItem = computed<EntryHistoryItem | null>(() => {
+  const pool = hasActiveHistoryFilter.value ? filteredItems.value : items.value
   if (activeItemId.value !== null) {
-    const found = items.value.find((x) => x.id === activeItemId.value)
+    const found = pool.find((x) => x.id === activeItemId.value)
     if (found) return found
   }
-  return filteredItems.value[0] ?? items.value[0] ?? null
+  return pool[0] ?? null
 })
+
+function canPinBase(item: EntryHistoryItem): boolean {
+  return Boolean(
+    item.snapshot &&
+    activeItem.value?.snapshot &&
+    item.id !== activeItem.value.id &&
+    item.id !== activeMeta.value?.previousItemId,
+  )
+}
 
 const activeMeta = computed(() =>
   activeItem.value ? metaMap.value.get(activeItem.value.id) : null,
@@ -574,8 +588,10 @@ async function confirmRestore() {
                     compact
                   />
                 </p>
+              </button>
 
-                <div class="tl-foot">
+              <div class="tl-footer-bar">
+                <div class="tl-foot" @click="selectItem(item)">
                   <span class="tl-actor">{{ formatActorLabel(item.actor, item.actorMeta) }}</span>
                   <span
                     v-if="metaMap.get(item.id)?.hasContentDiff"
@@ -592,33 +608,28 @@ async function confirmRestore() {
                     属性 {{ metaMap.get(item.id)!.fieldChanges.length }} 项
                   </span>
                 </div>
-              </button>
 
-              <!-- 悬停浮现快捷设为对比基准按钮，默认上一版无需重复固定 -->
-              <button
-                v-if="
-                  item.snapshot &&
-                  activeItem?.snapshot &&
-                  item.id !== activeItem.id &&
-                  item.id !== activeMeta?.previousItemId
-                "
-                type="button"
-                class="tl-pin-base"
-                :class="{ 'is-pinned': customBaseItem?.id === item.id }"
-                :aria-label="
-                  customBaseItem?.id === item.id
-                    ? `取消版本 ${item.snapshot.version} 作为对比基准`
-                    : `将版本 ${item.snapshot.version} 设为对比基准`
-                "
-                @click.stop="togglePinBase(item)"
-              >
-                <UIcon
-                  :name="customBaseItem?.id === item.id ? icons.cancel : icons.compare"
-                  class="tl-pin-icon"
-                  aria-hidden="true"
-                />
-                <span>{{ customBaseItem?.id === item.id ? '取消基准' : '设为基准' }}</span>
-              </button>
+                <!-- 独立操作槽位放置对比基准按钮，避免悬停时遮挡增删统计并在触屏常显 -->
+                <button
+                  v-if="canPinBase(item)"
+                  type="button"
+                  class="tl-pin-base"
+                  :class="{ 'is-pinned': customBaseItem?.id === item.id }"
+                  :aria-label="
+                    customBaseItem?.id === item.id
+                      ? `取消版本 ${item.snapshot!.version} 作为对比基准`
+                      : `将版本 ${item.snapshot!.version} 设为对比基准`
+                  "
+                  @click.stop="togglePinBase(item)"
+                >
+                  <UIcon
+                    :name="customBaseItem?.id === item.id ? icons.cancel : icons.compare"
+                    class="tl-pin-icon"
+                    aria-hidden="true"
+                  />
+                  <span>{{ customBaseItem?.id === item.id ? '取消基准' : '设为基准' }}</span>
+                </button>
+              </div>
             </li>
           </ol>
         </aside>
@@ -967,6 +978,7 @@ async function confirmRestore() {
 
   <ConsequenceModal
     :open="restoringItem !== null"
+    tone="primary"
     title="恢复此历史版本？"
     :consequences="[
       `将以版本 ${restoringItem ? (itemVersion(restoringItem) ?? '') : ''} 的标题、现行概要、正文与场景覆盖当前内容。`,
@@ -1009,10 +1021,10 @@ async function confirmRestore() {
 .rail-source-filter {
   width: 100%;
 }
-.rail-source-filter :deep(.segment) {
+.ws-rail .rail-source-filter.segmented :deep(.segment) {
   flex: 1;
   justify-content: center;
-  padding: 0 6px;
+  padding-inline: 6px;
 }
 .rail-empty {
   display: flex;
@@ -1031,6 +1043,9 @@ async function confirmRestore() {
   border-bottom: 1px solid var(--ui-border);
   border-left: 3px solid transparent;
 }
+.timeline-item:not(.active):hover {
+  background: var(--ui-bg-elevated);
+}
 .timeline-item.is-archive {
   border-left-color: var(--ui-border-accented);
 }
@@ -1042,23 +1057,27 @@ async function confirmRestore() {
   background: color-mix(in srgb, var(--ui-info) 6%, var(--ui-bg-muted));
 }
 .timeline-item.active {
-  background: var(--ui-bg);
-  border-left-color: var(--ui-rule);
+  background: var(--ui-selected);
+  color: var(--ui-on-selected);
+  border-left-color: var(--ui-on-selected);
+  border-bottom-color: var(--ui-selected);
+  --wiki-chip-bg: transparent;
+  --wiki-chip-fg: var(--ui-on-selected);
+  --wiki-chip-border: var(--ui-on-selected-muted);
+  --wiki-chip-icon: var(--ui-on-selected-muted);
+  --wiki-chip-hover-border: var(--ui-on-selected);
+  --wiki-chip-hover-bg: transparent;
+  --wiki-chip-hover-icon: var(--ui-on-selected);
+  --wiki-chip-missing-fg: var(--ui-on-selected-muted);
 }
 .timeline-select {
   display: flex;
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 10px 12px 4px;
   text-align: left;
   cursor: pointer;
-}
-.timeline-select:hover {
-  background: var(--ui-bg-elevated);
-}
-.timeline-item.active .timeline-select:hover {
-  background: var(--ui-bg);
 }
 .tl-top {
   display: flex;
@@ -1119,13 +1138,24 @@ async function confirmRestore() {
   line-height: 1.55;
   color: var(--ui-text-highlighted);
 }
+.tl-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 12px 9px;
+}
 .tl-foot {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   font-size: 12px;
   color: var(--ui-text-muted);
+  cursor: pointer;
 }
 .tl-actor {
   min-width: 0;
@@ -1152,10 +1182,28 @@ async function confirmRestore() {
   color: var(--ui-error);
   font-weight: 600;
 }
+.timeline-item.active .tl-ver,
+.timeline-item.active .tl-summary,
+.timeline-item.active .tl-curr,
+.timeline-item.active .stat-add,
+.timeline-item.active .stat-del {
+  color: var(--ui-on-selected);
+}
+.timeline-item.active .tl-curr {
+  border-color: var(--ui-on-selected);
+}
+.timeline-item.active .tl-event-icon,
+.timeline-item.active .tl-time,
+.timeline-item.active .tl-foot,
+.timeline-item.active .tl-meta-only,
+.timeline-item.active .tl-archive-tag {
+  color: var(--ui-on-selected-muted);
+}
+.timeline-item.active .tl-archive-tag {
+  border-color: color-mix(in srgb, var(--ui-on-selected) 40%, transparent);
+}
 .tl-pin-base {
-  position: absolute;
-  right: 8px;
-  bottom: 7px;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -1559,22 +1607,24 @@ async function confirmRestore() {
     gap: 10px;
   }
 }
+@media (hover: none), (pointer: coarse) {
+  .tl-pin-base {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 @media (pointer: coarse) {
   .timeline-select {
     min-height: 44px;
   }
   .tl-pin-base {
-    position: static;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 36px;
-    margin: 0 12px 10px;
     padding: 4px 10px;
-    opacity: 1;
-    pointer-events: auto;
   }
-  .rail-source-filter :deep(.segment),
+  .ws-rail .rail-source-filter.segmented :deep(.segment),
   .ws-toolbar :deep(.segment) {
     min-height: 36px;
   }

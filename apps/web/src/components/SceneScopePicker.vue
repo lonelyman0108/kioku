@@ -9,6 +9,7 @@ import {
 import { computed, reactive, ref, watch } from 'vue'
 
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
 
@@ -66,6 +67,13 @@ const runtimeChoices = computed(() =>
 const draft = reactive({ env: '', realm: '', project: '', runtime: '' })
 const draftError = ref<string | null>(null)
 
+watch(
+  () => [draft.env, draft.realm, draft.project, draft.runtime],
+  () => {
+    draftError.value = null
+  },
+)
+
 function patch(key: keyof SceneScopeValue, list: string[]) {
   emit('update:modelValue', {
     ...props.modelValue,
@@ -96,6 +104,16 @@ function addCustom(
     patch(key, [...props.modelValue[key], parsed.data])
   }
   draft[inputKey] = ''
+}
+
+function onCustomEnter(
+  event: KeyboardEvent,
+  key: 'envs' | 'realms' | 'projects' | 'runtimes',
+  inputKey: 'env' | 'realm' | 'project' | 'runtime',
+) {
+  if (isImeComposing(event)) return
+  event.preventDefault()
+  addCustom(key, inputKey)
 }
 
 function setUniversal() {
@@ -156,15 +174,29 @@ function setUniversal() {
             >
               {{ envDisplayName(slug) }}
             </UButton>
-            <UInput
-              v-model="draft.env"
-              size="xs"
-              placeholder="如 home-24"
-              class="w-28"
-              :disabled="disabled"
-              @keydown.enter.prevent="addCustom('envs', 'env')"
-              @blur="addCustom('envs', 'env')"
-            />
+            <span class="scope-custom-add">
+              <UInput
+                v-model="draft.env"
+                size="xs"
+                placeholder="如 home-24"
+                class="w-28"
+                :disabled="disabled"
+                @keydown.enter="onCustomEnter($event, 'envs', 'env')"
+                @blur="addCustom('envs', 'env')"
+              />
+              <UButton
+                type="button"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.add"
+                :disabled="disabled || !draft.env.trim()"
+                @mousedown.prevent
+                @click="addCustom('envs', 'env')"
+              >
+                添加
+              </UButton>
+            </span>
           </div>
           <p class="scope-hint">
             可填系统名（mac、linux、win）或自定义主机标识（如
@@ -191,15 +223,29 @@ function setUniversal() {
           >
             {{ slug }}
           </UButton>
-          <UInput
-            v-model="draft.realm"
-            size="xs"
-            placeholder="新增场域"
-            class="w-24"
-            :disabled="disabled"
-            @keydown.enter.prevent="addCustom('realms', 'realm')"
-            @blur="addCustom('realms', 'realm')"
-          />
+          <span class="scope-custom-add">
+            <UInput
+              v-model="draft.realm"
+              size="xs"
+              placeholder="新增场域"
+              class="w-24"
+              :disabled="disabled"
+              @keydown.enter="onCustomEnter($event, 'realms', 'realm')"
+              @blur="addCustom('realms', 'realm')"
+            />
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.add"
+              :disabled="disabled || !draft.realm.trim()"
+              @mousedown.prevent
+              @click="addCustom('realms', 'realm')"
+            >
+              添加
+            </UButton>
+          </span>
         </div>
       </div>
 
@@ -221,15 +267,29 @@ function setUniversal() {
           >
             {{ slug }}
           </UButton>
-          <UInput
-            v-model="draft.project"
-            size="xs"
-            placeholder="项目名"
-            class="w-28"
-            :disabled="disabled"
-            @keydown.enter.prevent="addCustom('projects', 'project')"
-            @blur="addCustom('projects', 'project')"
-          />
+          <span class="scope-custom-add">
+            <UInput
+              v-model="draft.project"
+              size="xs"
+              placeholder="项目名"
+              class="w-28"
+              :disabled="disabled"
+              @keydown.enter="onCustomEnter($event, 'projects', 'project')"
+              @blur="addCustom('projects', 'project')"
+            />
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.add"
+              :disabled="disabled || !draft.project.trim()"
+              @mousedown.prevent
+              @click="addCustom('projects', 'project')"
+            >
+              添加
+            </UButton>
+          </span>
         </div>
       </div>
 
@@ -251,15 +311,29 @@ function setUniversal() {
           >
             {{ runtimeName(rt) }}
           </UButton>
-          <UInput
-            v-model="draft.runtime"
-            size="xs"
-            placeholder="自定义客户端"
-            class="w-28"
-            :disabled="disabled"
-            @keydown.enter.prevent="addCustom('runtimes', 'runtime')"
-            @blur="addCustom('runtimes', 'runtime')"
-          />
+          <span class="scope-custom-add">
+            <UInput
+              v-model="draft.runtime"
+              size="xs"
+              placeholder="自定义客户端"
+              class="w-28"
+              :disabled="disabled"
+              @keydown.enter="onCustomEnter($event, 'runtimes', 'runtime')"
+              @blur="addCustom('runtimes', 'runtime')"
+            />
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.add"
+              :disabled="disabled || !draft.runtime.trim()"
+              @mousedown.prevent
+              @click="addCustom('runtimes', 'runtime')"
+            >
+              添加
+            </UButton>
+          </span>
         </div>
       </div>
 
@@ -324,6 +398,12 @@ function setUniversal() {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+.scope-custom-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
 }
 .scope-hint {
   font-size: 12px;

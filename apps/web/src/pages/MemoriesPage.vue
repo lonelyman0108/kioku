@@ -34,6 +34,7 @@ import { useDebounced } from '../composables/useDebounced'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { icons } from '../icons'
+import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { entryRoute } from '../routes'
 
 const route = useRoute()
@@ -527,30 +528,32 @@ function onRestored(detail: EntryDetailResponse) {
   void router.replace(withQuery({ tab: null, pinnedGroup: null, id: detail.entry.shortId }))
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
-}
-
 function hasOpenOverlay(): boolean {
-  if (createOpen.value || captureOpen.value || bootPreviewOpen.value || railOpen.value) return true
+  if (
+    createOpen.value ||
+    captureOpen.value ||
+    bootPreviewOpen.value ||
+    railOpen.value ||
+    pendingBatch.value !== null
+  ) {
+    return true
+  }
   if (listRef.value?.filterOpen) return true
   return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || hasOpenOverlay()) return
+  if (event.defaultPrevented || isImeComposing(event) || hasOpenOverlay()) return
 
   const editing = Boolean(editorRef.value?.isEditing())
 
   if (event.key === 'Escape') {
+    if (isTextInputTarget(event.target)) return
     if (editing) {
       event.preventDefault()
       editorRef.value?.exitEditing()
       return
     }
-    if (isEditableElement(event.target)) return
     if (isFullscreen.value) {
       event.preventDefault()
       fullscreen.value = false
@@ -561,29 +564,28 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (editing || isEditableElement(event.target)) return
+  if (editing || isTextInputTarget(event.target)) return
   if (event.metaKey || event.ctrlKey || event.altKey) return
-  if (
-    event.key === 'ArrowDown' ||
-    event.key === 'j' ||
-    event.key === 'ArrowUp' ||
-    event.key === 'k'
-  ) {
-    const list = listRef.value?.displayItems ?? items.value
-    if (!list.length) return
-    event.preventDefault()
-    const currentIndex = list.findIndex((item) => item.shortId === selectedId.value)
-    const nextIndex =
-      event.key === 'ArrowDown' || event.key === 'j'
-        ? currentIndex < 0
-          ? 0
-          : Math.min(list.length - 1, currentIndex + 1)
-        : currentIndex <= 0
-          ? 0
-          : currentIndex - 1
-    const target = list[nextIndex]
-    if (target) select(target.shortId)
-  }
+  const isArrowNav = event.key === 'ArrowDown' || event.key === 'ArrowUp'
+  const isVimNav = event.key === 'j' || event.key === 'k'
+  if (!isArrowNav && !isVimNav) return
+  // 全屏阅读或手机详情视图下把上下方向键留给正文滚动，不再劫持切换列表项
+  if (isArrowNav && (isFullscreen.value || (isPhone.value && Boolean(selectedId.value)))) return
+
+  const list = listRef.value?.displayItems ?? items.value
+  if (!list.length) return
+  event.preventDefault()
+  const currentIndex = list.findIndex((item) => item.shortId === selectedId.value)
+  const nextIndex =
+    event.key === 'ArrowDown' || event.key === 'j'
+      ? currentIndex < 0
+        ? 0
+        : Math.min(list.length - 1, currentIndex + 1)
+      : currentIndex <= 0
+        ? 0
+        : currentIndex - 1
+  const target = list[nextIndex]
+  if (target) select(target.shortId)
 }
 
 onMounted(() => {
@@ -768,6 +770,7 @@ onBeforeUnmount(() => {
     <QuickCaptureModal
       v-model:open="captureOpen"
       :initial-text="captureDraft"
+      :facets="facets"
       @applied="onChanged"
       @created="onCaptureCreated"
       @open-entry="openEntryFromCapture"

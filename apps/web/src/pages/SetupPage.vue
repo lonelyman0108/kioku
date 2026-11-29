@@ -82,6 +82,9 @@ const check = ref<DatabaseCheck | null>(null)
 const error = ref<string | null>(null)
 const busy = ref<'check' | 'connect' | 'provision' | 'admin' | null>(null)
 const connected = ref<string | null>(null)
+const showConnectionPassword = ref(false)
+const showProvisionPassword = ref(false)
+const showAdminPassword = ref(false)
 
 const editable = computed(() => status.value?.database.state === 'missing')
 const rows = computed(() => (check.value ? checkRows(check.value) : []))
@@ -93,6 +96,12 @@ const readySummary = computed(() =>
 
 watch(connection, () => {
   check.value = null
+})
+
+watch([mode, step], () => {
+  showConnectionPassword.value = false
+  showProvisionPassword.value = false
+  showAdminPassword.value = false
 })
 
 async function loadStatus() {
@@ -127,7 +136,7 @@ async function run(
   fn: () => Promise<void>,
   fallback: string,
 ) {
-  if (codeMissing()) return
+  if (busy.value || codeMissing()) return
   busy.value = kind
   error.value = null
   try {
@@ -155,6 +164,10 @@ const runCheck = () =>
 
 async function afterConnected(database: string) {
   connected.value = database
+  connection.password = ''
+  provision.password = ''
+  showConnectionPassword.value = false
+  showProvisionPassword.value = false
   await loadStatus()
   if (status.value?.needsSetup) step.value = 'admin'
 }
@@ -190,6 +203,7 @@ const createAndConnect = () =>
   )
 
 async function submitAdmin() {
+  if (busy.value) return
   busy.value = 'admin'
   error.value = null
   try {
@@ -273,12 +287,26 @@ async function submitAdmin() {
                 <UInput v-model="connection.username" class="w-full" autocomplete="off" required />
               </UFormField>
               <UFormField label="密码">
-                <UInput
-                  v-model="connection.password"
-                  type="password"
-                  class="w-full"
-                  autocomplete="new-password"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="connection.password"
+                    :type="showConnectionPassword ? 'text' : 'password'"
+                    class="min-w-0 flex-1"
+                    autocomplete="new-password"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showConnectionPassword ? icons.hide : icons.reveal"
+                    :aria-pressed="showConnectionPassword"
+                    :aria-label="showConnectionPassword ? '隐藏数据库密码' : '显示数据库密码'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showConnectionPassword = !showConnectionPassword"
+                  >
+                    {{ showConnectionPassword ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
               <UFormField label="SSL">
                 <USelect v-model="connection.ssl" :items="SSL_MODE_ITEMS" class="w-full" />
@@ -290,6 +318,7 @@ async function submitAdmin() {
                 color="neutral"
                 variant="outline"
                 :icon="icons.shieldCheck"
+                :disabled="busy !== null && busy !== 'check'"
                 :loading="busy === 'check'"
               >
                 检查
@@ -306,7 +335,7 @@ async function submitAdmin() {
             </div>
           </form>
 
-          <div v-else class="space-y-4" data-state="provision">
+          <form v-else class="space-y-4" data-state="provision" @submit.prevent="createAndConnect">
             <p class="text-sm text-muted">
               新建应用角色与库，只保存应用角色的连接。
               <Hint label="代建规则">
@@ -316,50 +345,75 @@ async function submitAdmin() {
             </p>
             <div class="fields">
               <UFormField label="主机" class="wide">
-                <UInput v-model="provision.host" class="w-full" autocomplete="off" />
+                <UInput v-model="provision.host" class="w-full" autocomplete="off" required />
               </UFormField>
               <UFormField label="端口">
-                <UInput v-model.number="provision.port" type="number" class="w-full" />
+                <UInput v-model.number="provision.port" type="number" class="w-full" required />
               </UFormField>
               <UFormField label="SSL">
                 <USelect v-model="provision.ssl" :items="SSL_MODE_ITEMS" class="w-full" />
               </UFormField>
               <UFormField label="超级用户">
-                <UInput v-model="provision.username" class="w-full" autocomplete="off" />
+                <UInput v-model="provision.username" class="w-full" autocomplete="off" required />
               </UFormField>
               <UFormField label="超级用户密码">
-                <UInput
-                  v-model="provision.password"
-                  type="password"
-                  class="w-full"
-                  autocomplete="off"
-                />
+                <div class="secret-input-row">
+                  <UInput
+                    v-model="provision.password"
+                    :type="showProvisionPassword ? 'text' : 'password'"
+                    class="min-w-0 flex-1"
+                    autocomplete="off"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    :icon="showProvisionPassword ? icons.hide : icons.reveal"
+                    :aria-pressed="showProvisionPassword"
+                    :aria-label="showProvisionPassword ? '隐藏超级用户密码' : '显示超级用户密码'"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="showProvisionPassword = !showProvisionPassword"
+                  >
+                    {{ showProvisionPassword ? '隐藏' : '显示' }}
+                  </UButton>
+                </div>
               </UFormField>
               <UFormField label="维护库" help="超级用户先连上的库">
                 <UInput
                   v-model="provision.maintenance"
                   class="w-full font-mono"
                   autocomplete="off"
+                  required
                 />
               </UFormField>
               <UFormField label="新建的角色名" help="小写字母、数字和下划线">
-                <UInput v-model="provision.role" class="w-full font-mono" autocomplete="off" />
+                <UInput
+                  v-model="provision.role"
+                  class="w-full font-mono"
+                  autocomplete="off"
+                  required
+                />
               </UFormField>
               <UFormField label="新建的库名" help="小写字母、数字和下划线">
-                <UInput v-model="provision.database" class="w-full font-mono" autocomplete="off" />
+                <UInput
+                  v-model="provision.database"
+                  class="w-full font-mono"
+                  autocomplete="off"
+                  required
+                />
               </UFormField>
             </div>
             <div class="actions">
               <UButton
-                type="button"
+                type="submit"
                 :icon="icons.plug"
+                :disabled="busy !== null && busy !== 'provision'"
                 :loading="busy === 'provision'"
-                @click="createAndConnect"
               >
                 创建并接入
               </UButton>
             </div>
-          </div>
+          </form>
         </template>
 
         <p v-if="error" class="flex items-start gap-1.5 text-error" role="alert">
@@ -430,13 +484,28 @@ async function submitAdmin() {
             <UInput v-model="admin.displayName" size="lg" class="w-full" />
           </UFormField>
           <UFormField label="密码" name="password" help="至少 10 位">
-            <UInput
-              v-model="admin.password"
-              size="lg"
-              type="password"
-              autocomplete="new-password"
-              class="w-full"
-            />
+            <div class="secret-input-row">
+              <UInput
+                v-model="admin.password"
+                size="lg"
+                :type="showAdminPassword ? 'text' : 'password'"
+                autocomplete="new-password"
+                class="min-w-0 flex-1"
+              />
+              <UButton
+                type="button"
+                size="lg"
+                color="neutral"
+                variant="outline"
+                :icon="showAdminPassword ? icons.hide : icons.reveal"
+                :aria-pressed="showAdminPassword"
+                :aria-label="showAdminPassword ? '隐藏管理员密码' : '显示管理员密码'"
+                class="shrink-0 whitespace-nowrap"
+                @click="showAdminPassword = !showAdminPassword"
+              >
+                {{ showAdminPassword ? '隐藏' : '显示' }}
+              </UButton>
+            </div>
           </UFormField>
           <p v-if="error" class="flex items-start gap-1.5 text-error" role="alert">
             <UIcon
@@ -491,6 +560,11 @@ async function submitAdmin() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.secret-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .checks {
   margin-top: 4px;

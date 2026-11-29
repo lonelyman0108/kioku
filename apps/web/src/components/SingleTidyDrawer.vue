@@ -26,6 +26,7 @@ export function partitionCrossSuggestions(
 
 <script setup lang="ts">
 import {
+  checkCaptureIntegrity,
   normalizeSlugList,
   type ApplySuggestionRequest,
   type EntryDetailResponse,
@@ -41,6 +42,7 @@ import { api } from '../api/endpoints'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { formatShort } from '../time'
+import ConsequenceModal from './ConsequenceModal.vue'
 import DreamSuggestionCard from './DreamSuggestionCard.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
@@ -70,12 +72,19 @@ const queryClient = useQueryClient()
 
 const loading = ref(false)
 const stageMessage = ref('')
-const error = ref<string | null>(null)
+const loadError = ref<string | null>(null)
+const submitError = ref<string | null>(null)
+const submitConflict = ref(false)
+const submitDeleted = ref(false)
+const lastSubmitStage = ref(false)
+const refreshingVersion = ref(false)
 const tidyResult = ref<SingleTidyPreviewResponse | null>(null)
 const crossResult = ref<SingleCrossCheckResponse | null>(null)
 const applying = ref(false)
 const staging = ref(false)
 const cardBusyId = ref<string | null>(null)
+const dirtyCardIds = ref<Set<string>>(new Set())
+const discardConfirmOpen = ref(false)
 
 const parts = reactive({
   title: true,
@@ -96,9 +105,16 @@ function abortInFlight() {
 }
 
 function resetState() {
-  error.value = null
+  loadError.value = null
+  submitError.value = null
+  submitConflict.value = false
+  submitDeleted.value = false
+  lastSubmitStage.value = false
+  refreshingVersion.value = false
   tidyResult.value = null
   crossResult.value = null
+  dirtyCardIds.value = new Set()
+  discardConfirmOpen.value = false
   stageMessage.value = ''
   parts.title = true
   parts.summary = true
@@ -106,6 +122,56 @@ function resetState() {
   parts.disclosure = true
   parts.content = true
   parts.archivedNotes = true
+}
+
+function onCardDirtyChange(id: string, isDirty: boolean) {
+  const next = new Set(dirtyCardIds.value)
+  if (isDirty) next.add(id)
+  else next.delete(id)
+  dirtyCardIds.value = next
+}
+
+function clearCardDirty(id: string) {
+  if (!dirtyCardIds.value.has(id)) return
+  const next = new Set(dirtyCardIds.value)
+  next.delete(id)
+  dirtyCardIds.value = next
+}
+
+const isBusy = computed(
+  () => applying.value || staging.value || refreshingVersion.value || cardBusyId.value !== null,
+)
+const hasPendingTidyPreview = computed(
+  () => props.mode === 'tidy' && Boolean(tidyResult.value?.needed) && !loading.value,
+)
+const hasDirtyCards = computed(() => dirtyCardIds.value.size > 0)
+const hasUnsavedState = computed(() => hasPendingTidyPreview.value || hasDirtyCards.value)
+
+function requestClose() {
+  if (isBusy.value || discardConfirmOpen.value) return
+  if (loading.value) {
+    cancelRun()
+    return
+  }
+  if (hasUnsavedState.value) {
+    discardConfirmOpen.value = true
+    return
+  }
+  open.value = false
+}
+
+function onSlideoverOpenChange(next: boolean) {
+  if (!next) {
+    requestClose()
+    return
+  }
+  open.value = true
+}
+
+function confirmDiscardAndClose() {
+  discardConfirmOpen.value = false
+  dirtyCardIds.value = new Set()
+  open.value = false
 }
 
 async function runAction() {
@@ -147,7 +213,7 @@ async function runAction() {
     }
   } catch (err) {
     if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
-    error.value = err instanceof ApiError ? err.message : '执行整理失败，请稍后重试'
+    loadError.value = err instanceof ApiError ? err.message : '执行整理失败，请稍后重试'
   } finally {
     if (controller?.signal === signal) {
       controller = null
@@ -163,6 +229,9 @@ watch(
       void runAction()
     } else {
       abortInFlight()
+      loading.value = false
+      discardConfirmOpen.value = false
+      dirtyCardIds.value = new Set()
     }
   },
   { immediate: true },
@@ -261,12 +330,55 @@ const showCredsMeta = computed(() =>
   ),
 )
 
+async function refreshBaseVersion() {
+  const res = tidyResult.value
+  if (!res || refreshingVersion.value || applying.value || staging.value) return
+  refreshingVersion.value = true
+  try {
+    const latest = await api.entry(props.shortId)
+    queryClient.setQueryData(['entry', props.shortId], latest)
+    if (latest.entry.deletedAt) {
+      submitError.value = '原记忆已移入回收站，无法应用规范整理'
+      submitConflict.value = false
+      submitDeleted.value = true
+      return
+    }
+    const nextBefore = {
+      title: latest.entry.title,
+      summary: latest.entry.summary ?? null,
+      content: latest.entry.content,
+      topics: [...latest.entry.topics],
+      disclosure: latest.entry.disclosure ?? null,
+    }
+    tidyResult.value = {
+      ...res,
+      baseVersion: latest.entry.version,
+      before: nextBefore,
+      integrity: checkCaptureIntegrity(nextBefore.content, res.proposed.content),
+    }
+    submitError.value = null
+    submitConflict.value = false
+    toast.add({
+      title: `已刷新至最新版本（版本 ${latest.entry.version}），核对后可直接提交`,
+      color: 'neutral',
+    })
+  } catch (err) {
+    submitError.value = err instanceof ApiError ? err.message : '刷新最新版本失败，请稍后重试'
+  } finally {
+    refreshingVersion.value = false
+  }
+}
+
 async function submitSingleTidy(stageToInbox: boolean) {
   const res = tidyResult.value
-  if (!res || applying.value || staging.value || !anySelected.value) return
+  if (!res || applying.value || staging.value || refreshingVersion.value || !anySelected.value) {
+    return
+  }
   if (stageToInbox) staging.value = true
   else applying.value = true
-  error.value = null
+  lastSubmitStage.value = stageToInbox
+  submitError.value = null
+  submitConflict.value = false
   try {
     const applyTitle = hasTitleChange.value && parts.title
     const applySummary = hasSummaryChange.value && parts.summary
@@ -322,7 +434,9 @@ async function submitSingleTidy(stageToInbox: boolean) {
     }
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
-      error.value = err.message || '原记忆已有变动，请点击重试重新生成规范预览'
+      submitConflict.value = true
+      submitError.value =
+        err.message || '原记忆已有变动，当前规范预览基于旧版本，可刷新版本后重新提交'
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
         queryClient.invalidateQueries({ queryKey: ['entries'] }),
@@ -330,7 +444,8 @@ async function submitSingleTidy(stageToInbox: boolean) {
         queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
       ])
     } else {
-      error.value = err instanceof ApiError ? err.message : '应用失败，请重试'
+      submitConflict.value = false
+      submitError.value = err instanceof ApiError ? err.message : '应用失败，请重试'
     }
   } finally {
     applying.value = false
@@ -366,6 +481,7 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
         suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
       }
     }
+    clearCardDirty(id)
     const affectedShortIds = new Set<string>([
       props.shortId,
       ...(res.entry ? [res.entry.shortId] : []),
@@ -404,6 +520,7 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
           ...crossResult.value,
           suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
         }
+        clearCardDirty(id)
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
@@ -437,6 +554,7 @@ async function onDismissCrossSuggestion(id: string) {
         suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
       }
     }
+    clearCardDirty(id)
     const affectedShortIds = new Set<string>([
       props.shortId,
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
@@ -459,6 +577,7 @@ async function onDismissCrossSuggestion(id: string) {
           suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
         }
       }
+      clearCardDirty(id)
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     } else {
       toast.add({ title: err instanceof ApiError ? err.message : '忽略失败', color: 'error' })
@@ -482,13 +601,14 @@ const drawerDescription = computed(() =>
     side="right"
     :title="drawerTitle"
     :description="drawerDescription"
-    :dismissible="!applying && !staging"
-    :close="!applying && !staging"
+    :dismissible="!isBusy && !discardConfirmOpen && !hasUnsavedState"
+    :close="!isBusy"
     :ui="{
       content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px] ring-1 ring-rule',
       header: 'shrink-0',
     }"
-    @update:open="(v) => !applying && !staging && (open = v)"
+    @update:open="onSlideoverOpenChange"
+    @close:prevent="requestClose"
   >
     <template #body>
       <div class="drawer-body">
@@ -516,8 +636,8 @@ const drawerDescription = computed(() =>
           <USkeleton class="h-44 w-full" />
         </div>
 
-        <NoteLine v-else-if="error" tone="error">
-          {{ error }}
+        <NoteLine v-else-if="loadError" tone="error">
+          {{ loadError }}
           <template #actions>
             <UButton
               size="xs"
@@ -533,6 +653,35 @@ const drawerDescription = computed(() =>
 
         <!-- 模式 1：单条快速规范 -->
         <template v-else-if="mode === 'tidy' && tidyResult">
+          <NoteLine v-if="submitError" tone="error" flush>
+            {{ submitError }}
+            <template #actions>
+              <UButton
+                v-if="submitConflict"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :loading="refreshingVersion"
+                :disabled="applying || staging"
+                @click="refreshBaseVersion"
+              >
+                刷新版本
+              </UButton>
+              <UButton
+                v-else-if="!submitDeleted"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :loading="lastSubmitStage ? staging : applying"
+                :disabled="applying || staging || refreshingVersion || !anySelected"
+                @click="submitSingleTidy(lastSubmitStage)"
+              >
+                重新提交
+              </UButton>
+            </template>
+          </NoteLine>
           <NoteLine
             v-if="tidyResult.secretWarnings?.length"
             tone="warning"
@@ -612,7 +761,7 @@ const drawerDescription = computed(() =>
                   v-model="parts.title"
                   size="sm"
                   label="规范标题"
-                  :disabled="applying || staging"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -624,8 +773,8 @@ const drawerDescription = computed(() =>
                   v-if="hasSummaryChange"
                   v-model="parts.summary"
                   size="sm"
-                  label="更新现行概要"
-                  :disabled="applying || staging"
+                  :label="tidyResult.proposed.summary?.trim() ? '更新现行概要' : '清空现行概要'"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -638,7 +787,7 @@ const drawerDescription = computed(() =>
                   v-model="parts.topics"
                   size="sm"
                   label="收敛主题"
-                  :disabled="applying || staging"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -650,8 +799,8 @@ const drawerDescription = computed(() =>
                   v-if="hasDisclosureChange"
                   v-model="parts.disclosure"
                   size="sm"
-                  label="更新召回时机"
-                  :disabled="applying || staging"
+                  :label="tidyResult.proposed.disclosure?.trim() ? '更新召回时机' : '清空召回时机'"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -664,7 +813,7 @@ const drawerDescription = computed(() =>
                   v-model="parts.content"
                   size="sm"
                   label="规范正文"
-                  :disabled="applying || staging"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -677,7 +826,7 @@ const drawerDescription = computed(() =>
                   v-model="parts.archivedNotes"
                   size="sm"
                   :label="`将剥离的 ${tidyResult.proposed.archivedNotes.length} 条历史说明记入版本历史`"
-                  :disabled="applying || staging"
+                  :disabled="applying || staging || refreshingVersion"
                   class="part-check"
                   :ui="{
                     root: 'items-center',
@@ -695,15 +844,23 @@ const drawerDescription = computed(() =>
               <span class="compare-new">{{ tidyResult.proposed.title }}</span>
             </div>
 
-            <div
-              v-if="hasSummaryChange && parts.summary && tidyResult.proposed.summary"
-              class="summary-box"
-            >
-              <span class="strip-label">
-                <UIcon :name="icons.summary" class="strip-label-icon" aria-hidden="true" />
-                <span>建议现行概要</span>
-              </span>
-              <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
+            <div v-if="hasSummaryChange && parts.summary" class="summary-box">
+              <template v-if="tidyResult.proposed.summary?.trim()">
+                <span class="strip-label">
+                  <UIcon :name="icons.summary" class="strip-label-icon" aria-hidden="true" />
+                  <span>建议现行概要</span>
+                </span>
+                <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
+              </template>
+              <template v-else>
+                <span class="strip-label">
+                  <UIcon :name="icons.summary" class="strip-label-icon" aria-hidden="true" />
+                  <span>将清空现行概要</span>
+                </span>
+                <p v-if="tidyResult.before.summary?.trim()" class="summary-cleared">
+                  <span class="compare-old">{{ tidyResult.before.summary }}</span>
+                </p>
+              </template>
             </div>
 
             <div v-if="hasTopicsChange && parts.topics" class="title-compare">
@@ -726,18 +883,27 @@ const drawerDescription = computed(() =>
               </span>
             </div>
 
-            <div
-              v-if="hasDisclosureChange && parts.disclosure && tidyResult.proposed.disclosure"
-              class="summary-box"
-            >
-              <span class="strip-label">
-                <UIcon :name="icons.trigger" class="strip-label-icon" aria-hidden="true" />
-                <span>建议召回时机</span>
-              </span>
-              <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
+            <div v-if="hasDisclosureChange && parts.disclosure" class="summary-box">
+              <template v-if="tidyResult.proposed.disclosure?.trim()">
+                <span class="strip-label">
+                  <UIcon :name="icons.trigger" class="strip-label-icon" aria-hidden="true" />
+                  <span>建议召回时机</span>
+                </span>
+                <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
+              </template>
+              <template v-else>
+                <span class="strip-label">
+                  <UIcon :name="icons.trigger" class="strip-label-icon" aria-hidden="true" />
+                  <span>将清空召回时机</span>
+                </span>
+                <p v-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
+                  <span class="compare-old">{{ tidyResult.before.disclosure }}</span>
+                </p>
+              </template>
             </div>
 
             <div
+              v-if="hasContentChange && parts.content"
               class="guard-strip tabular-nums"
               :class="{
                 'is-alert': hasMissingRefs,
@@ -827,6 +993,7 @@ const drawerDescription = computed(() =>
               color="neutral"
               variant="ghost"
               :icon="icons.refresh"
+              :disabled="cardBusyId !== null"
               @click="runAction"
             >
               重新扫描
@@ -876,6 +1043,7 @@ const drawerDescription = computed(() =>
                   :disabled="cardBusyId !== null && cardBusyId !== item.id"
                   @apply="onApplyCrossSuggestion"
                   @dismiss="onDismissCrossSuggestion"
+                  @dirty-change="(d) => onCardDirtyChange(item.id, d)"
                 />
               </div>
             </section>
@@ -902,6 +1070,7 @@ const drawerDescription = computed(() =>
                   :disabled="cardBusyId !== null && cardBusyId !== item.id"
                   @apply="onApplyCrossSuggestion"
                   @dismiss="onDismissCrossSuggestion"
+                  @dirty-change="(d) => onCardDirtyChange(item.id, d)"
                 />
               </div>
             </section>
@@ -910,14 +1079,17 @@ const drawerDescription = computed(() =>
       </div>
     </template>
 
-    <template v-if="mode === 'tidy' && tidyResult?.needed && !loading" #footer>
+    <template
+      v-if="mode === 'tidy' && tidyResult?.needed && !loading && !loadError && !submitDeleted"
+      #footer
+    >
       <div class="drawer-foot">
         <UButton
           size="sm"
           color="neutral"
           variant="ghost"
           :icon="icons.refresh"
-          :disabled="applying || staging"
+          :disabled="applying || staging || refreshingVersion"
           @click="runAction"
         >
           重新生成
@@ -929,7 +1101,7 @@ const drawerDescription = computed(() =>
             variant="outline"
             :icon="icons.listChecks"
             :loading="staging"
-            :disabled="applying || !anySelected"
+            :disabled="applying || refreshingVersion || !anySelected"
             @click="submitSingleTidy(true)"
           >
             暂存至整理
@@ -938,7 +1110,7 @@ const drawerDescription = computed(() =>
             size="sm"
             :icon="icons.check"
             :loading="applying"
-            :disabled="staging || !anySelected"
+            :disabled="staging || refreshingVersion || !anySelected"
             @click="submitSingleTidy(false)"
           >
             应用改动
@@ -947,6 +1119,26 @@ const drawerDescription = computed(() =>
       </div>
     </template>
   </USlideover>
+
+  <ConsequenceModal
+    :open="discardConfirmOpen"
+    :title="hasDirtyCards ? '放弃未保存的建议修改？' : '关闭规范整理预览？'"
+    :consequences="
+      hasDirtyCards
+        ? [
+            '当前抽屉中存在尚未保存或应用的建议修改，关闭后编辑草稿将被丢弃。',
+            '尚未确认的建议仍会保留在整理页，可稍后继续核对。',
+          ]
+        : [
+            '本次已生成的规范整理预览尚未应用或暂存，关闭后预览结果将被丢弃。',
+            '如需稍后统一核对，可先点击「暂存至整理」。',
+          ]
+    "
+    action="放弃并关闭"
+    :action-icon="icons.cancel"
+    @confirm="confirmDiscardAndClose"
+    @close="discardConfirmOpen = false"
+  />
 </template>
 
 <style scoped>
@@ -1074,6 +1266,11 @@ const drawerDescription = computed(() =>
   font-size: 13px;
   line-height: 1.6;
   color: var(--ui-text-highlighted);
+}
+.summary-cleared {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.6;
 }
 .guard-strip {
   display: flex;
