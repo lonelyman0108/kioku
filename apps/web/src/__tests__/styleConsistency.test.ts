@@ -131,6 +131,21 @@ describe('全站界面样式一致性约束', () => {
     expect(saveBar).toContain('padding-block: 7px')
   })
 
+  it('全站 Vue 文件统一使用 UCheckbox，不再残留原生 checkbox 或 2px 弹层粗边', () => {
+    const nativeCheckboxes: string[] = []
+    const thickModalRings: string[] = []
+    for (const [path, source] of Object.entries(vueFiles)) {
+      if (/type\s*=\s*["']checkbox["']/.test(source)) {
+        nativeCheckboxes.push(path)
+      }
+      if (/ring-2\s+ring-rule/.test(source)) {
+        thickModalRings.push(path)
+      }
+    }
+    expect(nativeCheckboxes).toEqual([])
+    expect(thickModalRings).toEqual([])
+  })
+
   it('全站 Vue 文件除任务进度环微标外不出现小于 12px 的字号，数字计数与统计不误用等宽字体', () => {
     const undersized: string[] = []
     for (const [path, source] of Object.entries(vueFiles)) {
