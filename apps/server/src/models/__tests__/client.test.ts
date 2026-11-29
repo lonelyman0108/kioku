@@ -1522,4 +1522,66 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     })
     expect(testEvents[1]?.status).toBe('ok')
   })
+
+  it('静默小默认仅针对 <=4096 的小上限触发，且补发后仍未突破上限时不污染 1h 缓存', async () => {
+    // 1. 8K 模型正常/思考截断（completion_tokens=8192）绝不触发静默小默认补发
+    let largeCapCalls = 0
+    const largeCapStub = await startStubServer((_req, res) => {
+      largeCapCalls++
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: '' }, finish_reason: 'length' }],
+          usage: {
+            prompt_tokens: 100,
+            completion_tokens: 8_192,
+            completion_tokens_details: { reasoning_tokens: 8_192 },
+          },
+        }),
+      )
+    })
+    closers.push(largeCapStub.close)
+
+    await expect(
+      chatComplete(
+        { baseUrl: largeCapStub.baseUrl, model: 'm-8k', apiKey: null },
+        [{ role: 'user', content: 'think hard' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(largeCapCalls).toBe(1)
+
+    // 2. 4096 截断后补发 32768 依然停在 4096（并非缺 max_tokens 所致）：不得写入 1h 缓存
+    const seenMaxTokens: unknown[] = []
+    const fixed4kStub = await startStubServer((_req, res, body) => {
+      seenMaxTokens.push(body.max_tokens)
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: '{"half":' }, finish_reason: 'length' }],
+          usage: { prompt_tokens: 100, completion_tokens: 4_096 },
+        }),
+      )
+    })
+    closers.push(fixed4kStub.close)
+
+    await expect(
+      chatComplete(
+        { baseUrl: fixed4kStub.baseUrl, model: 'm-fixed-4k', apiKey: null },
+        [{ role: 'user', content: 'first' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(seenMaxTokens).toEqual([undefined, 32_768])
+
+    // 后续调用应重新默认不传 max_tokens，证明缓存未被污染
+    await expect(
+      chatComplete(
+        { baseUrl: fixed4kStub.baseUrl, model: 'm-fixed-4k', apiKey: null },
+        [{ role: 'user', content: 'second' }],
+        { jsonMode: true },
+      ),
+    ).rejects.toMatchObject({ category: 'length_limit' })
+    expect(seenMaxTokens[2]).toBeUndefined()
+  })
 })

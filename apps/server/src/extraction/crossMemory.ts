@@ -36,7 +36,7 @@ import {
   type ModelCallContext,
   type ModelConnection,
 } from '../models/client'
-import { loadResolvedChatSlots } from '../models/store'
+import { loadResolvedModelForSlot } from '../models/store'
 import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
 import { CaptureAbortedError } from './capture'
 import {
@@ -1058,7 +1058,6 @@ export interface CrossMemoryCallMeta {
 }
 
 export interface CrossMemoryOptions {
-  fastConn?: ModelConnection | null | undefined
   scope?: DreamScope | undefined
   targetShortIds?: readonly string[] | undefined
   maxCalls?: number | undefined
@@ -2283,12 +2282,10 @@ export async function runSingleCrossCheck(
     throw new MemoryError(400, '已过期的记忆不支持查重与关联，请先调整有效期')
   }
 
-  const slots = await loadResolvedChatSlots(db, masterKey)
-  const conn = slots.organize
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
   if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
 
   const funnel = await runCrossMemoryFunnel(db, conn, {
-    fastConn: slots.fast,
     scope: 'incremental',
     targetShortIds: [shortId],
     maxCalls: SINGLE_CROSS_MAX_CALLS,

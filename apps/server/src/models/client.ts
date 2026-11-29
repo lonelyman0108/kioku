@@ -164,6 +164,8 @@ const RETRY_AFTER_MAX_MS = 60_000
 const REASONING_CACHE_TTL_MS = 3_600_000
 const REASONING_CACHE_MAX_SIZE = 128
 const DEFAULT_FALLBACK_MAX_TOKENS = 32_768
+const SILENT_SMALL_DEFAULT_MAX_TOKENS = 4_096
+const SILENT_SMALL_DEFAULT_MAX_OUTPUT_CHARS = 4_000
 const MIN_UPSTREAM_MAX_TOKENS_CAP = 256
 const MAX_UPSTREAM_MAX_TOKENS_CAP = 131_072
 
@@ -1548,7 +1550,6 @@ export async function chatComplete(
   let lastAttemptIsStream = Boolean(options.stream)
   let lastAttemptIncludedReasoning = effectiveEffort !== 'default'
 
-  let fallbackMaxTokens: number | undefined
   let hasRetriedMissingMaxTokens = false
 
   const recordOutcome = (err: ModelClientError | null): void => {
@@ -1862,14 +1863,9 @@ export async function chatComplete(
         }
 
         const initialOverrideMaxTokens =
-          fallbackMaxTokens ??
-          (options.maxTokens === undefined && isMaxTokensRequiredCached(conn.baseUrl, conn.model)
+          options.maxTokens === undefined && isMaxTokensRequiredCached(conn.baseUrl, conn.model)
             ? resolveFallbackMaxTokens(conn.baseUrl, conn.model)
-            : undefined)
-        const initialOnAccepted: AcceptedCallback[] =
-          fallbackMaxTokens !== undefined
-            ? [{ fn: () => markMaxTokensRequired(conn.baseUrl, conn.model) }]
-            : []
+            : undefined
         const initialFlags: ChatSendFlags = {
           useStream: Boolean(options.stream),
           includeStreamUsage: initialIncludeStreamUsage,
@@ -1880,7 +1876,7 @@ export async function chatComplete(
         }
 
         try {
-          return await send(initialFlags, 5, initialOnAccepted)
+          return await send(initialFlags, 5, [])
         } catch (err) {
           if (
             err instanceof ModelClientError &&
@@ -1891,12 +1887,15 @@ export async function chatComplete(
             lastSentMaxTokens === undefined
           ) {
             const fallbackCap = resolveFallbackMaxTokens(conn.baseUrl, conn.model)
-            if (
-              lastAttemptUsage.completionTokens === null ||
-              lastAttemptUsage.completionTokens < fallbackCap
-            ) {
+            const priorCompletionTokens = lastAttemptUsage.completionTokens
+            const priorOutputChars = lastOutputChars
+            const looksLikeSilentSmallDefault =
+              priorCompletionTokens !== null
+                ? priorCompletionTokens <= SILENT_SMALL_DEFAULT_MAX_TOKENS &&
+                  priorCompletionTokens < fallbackCap
+                : priorOutputChars <= SILENT_SMALL_DEFAULT_MAX_OUTPUT_CHARS
+            if (looksLikeSilentSmallDefault) {
               hasRetriedMissingMaxTokens = true
-              fallbackMaxTokens = fallbackCap
               retryAttempts.push({
                 attempt: attemptCount,
                 kind: 'expand',
@@ -1904,14 +1903,31 @@ export async function chatComplete(
                 errorCategory: err.category,
                 durationMs: Math.max(0, Date.now() - lastAttemptStart),
                 promptTokens: lastAttemptUsage.promptTokens,
-                completionTokens: lastAttemptUsage.completionTokens,
-                note: `未传输出上限但触发截断，补发 ${fallbackCap} 重试`,
+                completionTokens: priorCompletionTokens,
+                note: `未传输出上限但触发小默认截断，补发 ${fallbackCap} 重试`,
               })
               options.onRetry?.({ attempt: 1, delayMs: 0, error: err })
               const baseRetryFlags = lastAcceptedFlags ?? initialFlags
-              return send({ ...baseRetryFlags, overrideMaxTokens: fallbackCap }, 5, [
-                { fn: () => markMaxTokensRequired(conn.baseUrl, conn.model) },
-              ])
+              try {
+                const retryResult = await send(
+                  { ...baseRetryFlags, overrideMaxTokens: fallbackCap },
+                  5,
+                  [],
+                )
+                markMaxTokensRequired(conn.baseUrl, conn.model)
+                return retryResult
+              } catch (retryErr) {
+                const expandedTokens =
+                  priorCompletionTokens !== null &&
+                  lastAttemptUsage.completionTokens !== null &&
+                  lastAttemptUsage.completionTokens > priorCompletionTokens
+                const expandedChars =
+                  priorCompletionTokens === null && lastOutputChars > priorOutputChars
+                if (expandedTokens || expandedChars) {
+                  markMaxTokensRequired(conn.baseUrl, conn.model)
+                }
+                throw retryErr
+              }
             }
           }
           throw err

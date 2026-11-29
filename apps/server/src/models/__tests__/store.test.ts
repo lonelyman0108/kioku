@@ -435,7 +435,7 @@ describe('模型库与三槽位纯单元测试', () => {
       expect(await isModelSlotEnabled(db, 'fast')).toBe(true)
       expect(await loadModelFlags(db)).toEqual({
         hasEmbeddingModel: false,
-        hasChatModel: true,
+        hasChatModel: false,
       })
 
       const compat = deriveCompatEndpoints({ providers, bindings } satisfies StoredModelCatalog)

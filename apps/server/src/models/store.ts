@@ -560,16 +560,11 @@ export function summarizeModelSlot(
 }
 
 export function isCatalogChatEnabled(catalog: StoredModelCatalog): boolean {
-  return Boolean(
-    resolveCatalogSlot(catalog, 'organize')?.enabled ||
-    resolveCatalogSlot(catalog, 'fast')?.enabled,
-  )
+  return Boolean(resolveCatalogSlot(catalog, 'organize')?.enabled)
 }
 
 export function hasCatalogChatConfig(catalog: StoredModelCatalog): boolean {
-  return (
-    resolveCatalogSlot(catalog, 'organize') !== null || resolveCatalogSlot(catalog, 'fast') !== null
-  )
+  return resolveCatalogSlot(catalog, 'organize') !== null
 }
 
 export function didEmbeddingEffectiveConfigChange(
@@ -924,12 +919,18 @@ function storedEndpointFromCatalog(
   const slot: ModelSlot = key === EMBEDDING_SETTING_KEY ? 'embedding' : 'organize'
   const resolved = resolveCatalogSlot(catalog, slot)
   if (!resolved) return null
+  const apiKey = resolved.provider.apiKey
+    ? {
+        ...resolved.provider.apiKey,
+        aad: resolved.provider.apiKey.aad ?? providerSettingAad(resolved.provider.id),
+      }
+    : null
   if (key === EMBEDDING_SETTING_KEY) {
     return {
       baseUrl: resolved.provider.baseUrl,
       model: resolved.model.model,
       enabled: resolved.enabled,
-      apiKey: resolved.provider.apiKey ?? null,
+      apiKey,
     }
   }
   const taskReasoningEffort = buildCompatTaskReasoningEffort(catalog.bindings)
@@ -937,7 +938,7 @@ function storedEndpointFromCatalog(
     baseUrl: resolved.provider.baseUrl,
     model: resolved.model.model,
     enabled: resolved.enabled,
-    apiKey: resolved.provider.apiKey ?? null,
+    apiKey,
     reasoningEffort: catalog.bindings.organize.reasoningEffort,
     ...(taskReasoningEffort !== undefined ? { taskReasoningEffort } : {}),
   }
@@ -983,13 +984,13 @@ export async function loadSavedModelApiKey(
   db: Db | Tx,
   masterKey: MasterKey | null,
   key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-  requestBaseUrl?: string,
+  requestBaseUrl: string,
 ): Promise<string | null> {
   const catalog = await loadModelCatalog(db)
   const slot: ModelSlot = key === EMBEDDING_SETTING_KEY ? 'embedding' : 'organize'
   const resolved = resolveCatalogSlot(catalog, slot)
   if (!resolved) return null
-  if (requestBaseUrl !== undefined && !isSameOrigin(requestBaseUrl, resolved.provider.baseUrl)) {
+  if (!isSameOrigin(requestBaseUrl, resolved.provider.baseUrl)) {
     throw new MemoryError(400, '接口地址与已保存渠道不同源，无法复用已保存密钥')
   }
   if (!resolved.provider.apiKey) return null

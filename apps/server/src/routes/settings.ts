@@ -128,6 +128,15 @@ async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> 
   }
 }
 
+function resolveKeepEmbeddingModel(
+  previous: { baseUrl: string; model: string; enabled: boolean } | null,
+  next: { baseUrl: string; model: string; enabled: boolean } | null,
+): string | null {
+  if (!next?.enabled) return null
+  if (previous?.enabled && previous.baseUrl !== next.baseUrl) return null
+  return next.model
+}
+
 export function settingsRoutes(deps: Deps) {
   return router()
     .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps), 200))
@@ -152,35 +161,50 @@ export function settingsRoutes(deps: Deps) {
           await deps.jobs?.cancelEmbeddingBackfill?.()
           await purgeStaleEmbeddings(
             deps.db,
-            saved.nextEmbedding?.enabled ? saved.nextEmbedding.model : null,
+            resolveKeepEmbeddingModel(saved.previousEmbedding, saved.nextEmbedding),
           )
           if (saved.nextEmbedding?.enabled) triggerBackfill = true
         }
         hadPreviousChatConfig = saved.hadPreviousChatConfig
         chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
       } else if (hasLegacyPatch) {
-        const beforeCatalog = await loadModelCatalog(deps.db)
-        const beforeEmbedding = summarizeModelSlot(beforeCatalog, 'embedding')
-        const beforeChatEnabled = isCatalogChatEnabled(beforeCatalog)
-        hadPreviousChatConfig = hasCatalogChatConfig(beforeCatalog)
+        const legacySaved = await deps.db.transaction(async (tx) => {
+          const beforeCatalog = await loadModelCatalog(tx)
+          const beforeEmbedding = summarizeModelSlot(beforeCatalog, 'embedding')
+          const beforeChatEnabled = isCatalogChatEnabled(beforeCatalog)
+          const hadPrevious = hasCatalogChatConfig(beforeCatalog)
 
-        if (body.embedding !== undefined) {
-          await saveModelEndpoint(deps.db, deps.masterKey, EMBEDDING_SETTING_KEY, body.embedding)
-        }
-        if (body.chatLlm !== undefined) {
-          await saveModelEndpoint(deps.db, deps.masterKey, CHAT_LLM_SETTING_KEY, body.chatLlm)
-        }
+          if (body.embedding !== undefined) {
+            await saveModelEndpoint(tx, deps.masterKey, EMBEDDING_SETTING_KEY, body.embedding)
+          }
+          if (body.chatLlm !== undefined) {
+            await saveModelEndpoint(tx, deps.masterKey, CHAT_LLM_SETTING_KEY, body.chatLlm)
+          }
 
-        const afterCatalog = await loadModelCatalog(deps.db)
-        const afterEmbedding = summarizeModelSlot(afterCatalog, 'embedding')
-        const afterChatEnabled = isCatalogChatEnabled(afterCatalog)
+          const afterCatalog = await loadModelCatalog(tx)
+          const afterEmbedding = summarizeModelSlot(afterCatalog, 'embedding')
+          const afterChatEnabled = isCatalogChatEnabled(afterCatalog)
+          return {
+            beforeEmbedding,
+            afterEmbedding,
+            beforeChatEnabled,
+            afterChatEnabled,
+            hadPrevious,
+          }
+        })
 
-        if (didEmbeddingEffectiveConfigChange(beforeEmbedding, afterEmbedding)) {
+        hadPreviousChatConfig = legacySaved.hadPrevious
+        if (
+          didEmbeddingEffectiveConfigChange(legacySaved.beforeEmbedding, legacySaved.afterEmbedding)
+        ) {
           await deps.jobs?.cancelEmbeddingBackfill?.()
-          await purgeStaleEmbeddings(deps.db, afterEmbedding?.enabled ? afterEmbedding.model : null)
-          if (afterEmbedding?.enabled) triggerBackfill = true
+          await purgeStaleEmbeddings(
+            deps.db,
+            resolveKeepEmbeddingModel(legacySaved.beforeEmbedding, legacySaved.afterEmbedding),
+          )
+          if (legacySaved.afterEmbedding?.enabled) triggerBackfill = true
         }
-        chatNewlyEnabled = !beforeChatEnabled && afterChatEnabled
+        chatNewlyEnabled = !legacySaved.beforeChatEnabled && legacySaved.afterChatEnabled
       }
 
       if (body.dream !== undefined) {
