@@ -612,7 +612,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     // ModelUsageSettings：统一 1320px 居中轴、容器查询、动态 SVG、紧凑日志卡、移动端单价卡与吸底 SaveBar
     expect(modelUsageSettings).toContain('--canvas-max: 1320px')
     expect(modelUsageSettings).toContain('container-type: inline-size')
-    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1020px)')
+    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
     expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 900px)')
     expect(modelUsageSettings).toContain('ResizeObserver')
     expect(modelUsageSettings).toContain('computeAxisLabelFlags')
