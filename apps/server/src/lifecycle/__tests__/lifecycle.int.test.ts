@@ -366,7 +366,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     )
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
-    // 指向本地不可达端口：若 prompt.submit 对纯确认句仍触发嵌入请求，将产生网络调用失败告警或耗时
+    // 启动本地计数桩服务：若 prompt.submit 对纯确认句仍触发嵌入请求，将立刻命中计数并暴露问题
     let embedHits = 0
     const fakeServer = await import('node:http').then(
       ({ createServer }) =>
@@ -395,14 +395,17 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
         enabled: true,
       })
 
-      // 建立 5 条当前项目专属记忆（填满项目相关目录）+ 5 条通用近期记忆 + 1 条超长会话摘要
+      // 建立 5 条当前项目专属记忆（其中第 1 条为超 2,000 字长手册）+ 5 条通用近期记忆 + 1 条超长会话摘要
       for (let i = 1; i <= 5; i++) {
         await entrySvc.create(
           consoleScope,
           entryInput({
             title: `本项目规范 ${i}`,
             summary: `本项目规范摘要 ${i}`,
-            content: `本项目 alpha-proj 的第 ${i} 条规范。`,
+            content:
+              i === 1
+                ? '本项目 alpha-proj 长篇架构规范与接口明细。'.repeat(120)
+                : `本项目 alpha-proj 的第 ${i} 条规范。`,
             projects: ['alpha-proj'],
           }),
         )
@@ -475,6 +478,9 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
       const fullText = String((fullProjBody.hostOutput.value as { context?: string }).context ?? '')
       const summaryLine = fullText.split('\n').find((line) => line.includes('长篇排查会话：')) ?? ''
       expect(summaryLine.endsWith('…')).toBe(true)
+      const longRelatedLine =
+        fullText.split('\n').find((line) => line.includes('本项目规范 1')) ?? ''
+      expect(longRelatedLine).toContain('view="outline"')
       const recentSection = fullText.split('## 近期更新的记忆')[1] ?? ''
       const recentBullets = recentSection.split('\n').filter((line) => line.trim().startsWith('- '))
       expect(recentBullets).toHaveLength(3)

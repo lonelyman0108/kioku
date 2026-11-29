@@ -29,6 +29,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(GUIDANCE).toContain('change_summary')
     expect(GUIDANCE).toContain('view="outline"')
     expect(GUIDANCE).toContain('kioku_list_credentials')
+    expect(GUIDANCE).toContain('kioku run -e VAR=<标识> -- <命令>')
   })
 
   it('formatBootBlock、formatRecentBlock 与 formatRecallBlock 清晰露出短 ID 与四维场景标签', () => {
@@ -163,6 +164,13 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
           title: '生产排错总览手册',
           charCount: 3_420,
         },
+        {
+          ...candidates[0]!,
+          entryId: '00000000-0000-4000-8000-000000000011',
+          shortId: 'm-890ghi',
+          title: '边界长度手册',
+          charCount: RECALL_LONG_ENTRY_CHARS,
+        },
       ],
       'sess-2',
     )
@@ -171,15 +179,20 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(recallLines.find((line) => line.includes('m-789fgh'))).toContain(
       '（约 3.4k 字，建议先 view="outline"）',
     )
+    expect(recallLines.find((line) => line.includes('m-890ghi'))).toContain(
+      '（约 2.0k 字，建议先 view="outline"）',
+    )
 
-    // formatSummaryBlock 对单条超长会话摘要截断并保留短 ID，短摘要保持完整
-    const longSummaryBody = '完成数据库索引重建与查询压测验证，确认延迟回落至预期区间。'.repeat(15)
+    // formatSummaryBlock 对单条超长会话摘要截断并去除尖括号标签，恰好 220 字与短摘要保持完整
+    const exactBoundaryBody = '字'.repeat(BOOT_SUMMARY_CONTENT_MAX_CHARS)
+    const longSummaryBody =
+      '完成<tag>数据库索引重建</tag>与查询压测验证，确认延迟回落至预期区间。'.repeat(12)
     expect(longSummaryBody.length).toBeGreaterThan(BOOT_SUMMARY_CONTENT_MAX_CHARS)
     const renderedSummary = formatSummaryBlock([
       {
         shortId: 'm-234ep1',
         title: '短摘要会话',
-        content: '完成部署校验并关闭告警。',
+        content: exactBoundaryBody,
         createdAt: '2026-10-05T10:00:00Z',
       },
       {
@@ -192,9 +205,10 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     const summaryLines = renderedSummary.split('\n')
     const shortLine = summaryLines.find((line) => line.includes('[m-234ep1]')) ?? ''
     const longLine = summaryLines.find((line) => line.includes('[m-234ep2]')) ?? ''
-    expect(shortLine).toContain('完成部署校验并关闭告警。')
+    expect(shortLine).toContain(exactBoundaryBody)
     expect(shortLine.endsWith('…')).toBe(false)
     expect(longLine).toContain('[m-234ep2] 2026-10-04 超长摘要会话：')
+    expect(longLine).not.toContain('<tag>')
     expect(longLine.endsWith('…')).toBe(true)
     const clippedBody = longLine.split('超长摘要会话：')[1] ?? ''
     expect([...clippedBody].length).toBe(BOOT_SUMMARY_CONTENT_MAX_CHARS + 1)
@@ -206,6 +220,11 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       '   ',
       '...',
       '👍',
+      '❤️',
+      '✔️',
+      '👨‍💻',
+      '\u200b',
+      '好的\u200b',
       '？？？',
       '继续',
       '请继续',
