@@ -1,0 +1,1 @@
+ALTER TABLE "credentials" DROP COLUMN "passkey_manual_only";

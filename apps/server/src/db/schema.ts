@@ -293,7 +293,6 @@ export const credentials = pgTable(
       .$type<CredentialFieldMeta[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    passkeyManualOnly: boolean().notNull().default(false),
     provider: text().$type<CredentialProvider>().notNull().default('builtin'),
     externalRef: text(),
     allowedRealms: text().array(),

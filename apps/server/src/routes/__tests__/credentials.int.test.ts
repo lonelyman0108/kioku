@@ -158,7 +158,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(meta.primaryField).toBe('url')
     expect(meta.provider).toBe('builtin')
     expect(meta.externalRef).toBeNull()
-    expect(meta.passkeyManualOnly).toBe(false)
     expect(meta.fieldMeta.map((f) => `${f.name}:${f.secret ? 's' : 'p'}`)).toEqual([
       'url:s',
       'host:p',
@@ -433,7 +432,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       kind: 'secret',
       primaryField: 'value',
       fieldMeta: [],
-      passkeyManualOnly: false,
       provider: 'builtin',
       externalRef: null,
       allowedRealms: ['work'],
@@ -935,73 +933,5 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       body: JSON.stringify({ label: '无主密钥', value: 'secret-val' }),
     })
     expect(noMasterRes.status).toBe(503)
-  })
-
-  it('POST /v1/credentials/resolve 对 Passkey 人工登录凭据返回提示并在缺字段时给出明确 404', async () => {
-    const app = createTestApp(database, { masterKey: testMasterKey() })
-    const { cookie } = await createOwnerSession(database)
-    const fullKey = await issueTestApiKey(database, {
-      name: '全量解析密钥',
-      canWrite: true,
-      canResolveCredentials: true,
-      allowedRealms: null,
-    })
-
-    await app.request('/v1/console/credentials', {
-      method: 'POST',
-      headers: consoleHeaders(cookie, true),
-      body: JSON.stringify({
-        slug: 'github-passkey',
-        label: 'GitHub 主号',
-        kind: 'login',
-        primaryField: 'username',
-        passkeyManualOnly: true,
-        fields: {
-          url: 'https://github.com/login',
-          username: 'maintainer@example.com',
-        },
-      }),
-    })
-
-    // 解析已有字段时照常返回值并附带 passkey_manual_only 提示（同一标识去重）
-    const okRes = await app.request('/v1/credentials/resolve', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${fullKey.key}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        refs: [{ identifier: 'github-passkey' }, { identifier: 'github-passkey', field: 'url' }],
-      }),
-    })
-    expect(okRes.status).toBe(200)
-    const parsed = ResolveCredentialsResponse.parse(await okRes.json())
-    expect(parsed.values).toEqual([
-      { identifier: 'github-passkey', field: 'value', value: 'maintainer@example.com' },
-      { identifier: 'github-passkey', field: 'url', value: 'https://github.com/login' },
-    ])
-    expect(parsed.warnings).toEqual([
-      {
-        identifier: 'github-passkey',
-        code: 'passkey_manual_only',
-        message: '标记为需人工登录（含 Passkey），不支持自动完成 Passkey 验证',
-      },
-    ])
-
-    // 请求未配置的 #password 时返回明确 Passkey 提示的 404
-    const missingPass = await app.request('/v1/credentials/resolve', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${fullKey.key}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        refs: [{ identifier: 'github-passkey', field: 'password' }],
-      }),
-    })
-    expect(missingPass.status).toBe(404)
-    expect(await missingPass.json()).toEqual({
-      error: '凭据 github-passkey 标记为需人工登录（含 Passkey），未配置可自动注入的字段 password',
-    })
   })
 })

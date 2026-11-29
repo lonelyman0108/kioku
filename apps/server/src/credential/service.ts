@@ -14,7 +14,6 @@ import {
   type CredentialRefStatus,
   type ResolveCredentialsRequest,
   type ResolveCredentialsResponse,
-  type ResolvedCredentialWarning,
   type RevealCredentialRequest,
   type RevealCredentialResponse,
   type UpdateCredentialRequest,
@@ -44,7 +43,6 @@ export interface PreparedCredentialWrite {
   kind: CredentialKind
   primaryField: string
   fieldMeta: CredentialFieldMeta[]
-  passkeyManualOnly: boolean
   payload: NormalizedCredentialPayload
 }
 
@@ -59,7 +57,6 @@ function toMeta(row: CredentialRow): CredentialMeta {
     kind: row.kind,
     primaryField: row.primaryField,
     fieldMeta: row.fieldMeta,
-    passkeyManualOnly: row.passkeyManualOnly,
     provider: row.provider,
     externalRef: row.externalRef,
     allowedRealms: row.allowedRealms,
@@ -128,7 +125,6 @@ export function prepareCredentialWrite(input: {
   fieldMeta?: readonly CredentialFieldMeta[] | undefined
   value?: string | undefined
   fields?: Record<string, string> | undefined
-  passkeyManualOnly?: boolean | undefined
 }): PreparedCredentialWrite {
   const kind: CredentialKind = input.kind ?? 'secret'
   const templateDefault = defaultPrimaryFieldForKind(kind)
@@ -173,7 +169,6 @@ export function prepareCredentialWrite(input: {
     kind,
     primaryField,
     fieldMeta,
-    passkeyManualOnly: input.passkeyManualOnly ?? false,
     payload: {
       value: primaryValue,
       fields: allFields,
@@ -270,7 +265,6 @@ export class CredentialService {
           kind: prepared.kind,
           primaryField: prepared.primaryField,
           fieldMeta: prepared.fieldMeta,
-          passkeyManualOnly: prepared.passkeyManualOnly,
           provider: 'builtin',
           externalRef: null,
           allowedRealms: input.allowedRealms ?? null,
@@ -296,7 +290,6 @@ export class CredentialService {
     allowedRealmsOverride?: { specified: boolean; value: string[] | null },
   ): Promise<CredentialMeta> {
     const nextKind = input.kind ?? existing.kind
-    const nextPasskeyManualOnly = input.passkeyManualOnly ?? existing.passkeyManualOnly
     const touchesSecretValues =
       input.value !== undefined || input.fields !== undefined || Boolean(input.removeFields?.length)
     const changesPrimaryField =
@@ -408,9 +401,6 @@ export class CredentialService {
         ...(input.kind !== undefined ? { kind: nextKind } : {}),
         ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
         ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
-        ...(input.passkeyManualOnly !== undefined
-          ? { passkeyManualOnly: nextPasskeyManualOnly }
-          : {}),
         ...updateRealms,
         ...(nextSealed
           ? {
@@ -557,7 +547,6 @@ export class CredentialService {
         fieldMeta: input.fieldMeta,
         value: input.value,
         fields: input.fields,
-        passkeyManualOnly: input.passkeyManualOnly,
       })
       const sealed = sealPayload(this.masterKey, id, prepared.payload)
       try {
@@ -571,7 +560,6 @@ export class CredentialService {
             kind: prepared.kind,
             primaryField: prepared.primaryField,
             fieldMeta: prepared.fieldMeta,
-            passkeyManualOnly: prepared.passkeyManualOnly,
             provider: 'builtin',
             externalRef: null,
             allowedRealms: resolvedRealms,
@@ -720,18 +708,6 @@ export class CredentialService {
     const bySlug = new Map(rows.map((r) => [r.slug, r]))
 
     const values: ResolveCredentialsResponse['values'] = []
-    const warnings: ResolvedCredentialWarning[] = []
-    const warnedSlugs = new Set<string>()
-    const maybeWarnPasskey = (identifier: string, row: CredentialRow) => {
-      if (!row.passkeyManualOnly || warnedSlugs.has(identifier)) return
-      warnedSlugs.add(identifier)
-      warnings.push({
-        identifier,
-        code: 'passkey_manual_only',
-        message: '标记为需人工登录（含 Passkey），不支持自动完成 Passkey 验证',
-      })
-    }
-
     for (const ref of request.refs) {
       if (ref.field !== undefined) {
         const row = bySlug.get(ref.identifier)
@@ -739,7 +715,6 @@ export class CredentialService {
         if (canAccessPrimary && row) {
           const payload = openCredentialPayload(this.masterKey, row)
           if (Object.hasOwn(payload.fields, ref.field)) {
-            maybeWarnPasskey(ref.identifier, row)
             values.push({
               identifier: ref.identifier,
               field: ref.field,
@@ -755,7 +730,6 @@ export class CredentialService {
           const resolvedValue = Object.hasOwn(payload.fields, compositeRow.primaryField)
             ? payload.fields[compositeRow.primaryField]!
             : payload.value
-          maybeWarnPasskey(ref.identifier, compositeRow)
           values.push({
             identifier: ref.identifier,
             field: ref.field,
@@ -764,14 +738,8 @@ export class CredentialService {
           continue
         }
 
-        if (!canAccessPrimary || !row) {
+        if (!canAccessPrimary) {
           throw new MemoryError(404, `凭据不存在或当前密钥无权访问：${ref.identifier}`)
-        }
-        if (row.passkeyManualOnly) {
-          throw new MemoryError(
-            404,
-            `凭据 ${ref.identifier} 标记为需人工登录（含 Passkey），未配置可自动注入的字段 ${ref.field}`,
-          )
         }
         throw new MemoryError(404, `凭据 ${ref.identifier} 不存在字段 ${ref.field}`)
       }
@@ -785,7 +753,6 @@ export class CredentialService {
         ? payload.fields[row.primaryField]!
         : payload.value
 
-      maybeWarnPasskey(ref.identifier, row)
       values.push({
         identifier: ref.identifier,
         field: 'value',
@@ -793,7 +760,7 @@ export class CredentialService {
       })
     }
 
-    return warnings.length > 0 ? { values, expired: [], warnings } : { values, expired: [] }
+    return { values, expired: [] }
   }
 
   // 解析词条正文中的 {{cred:...}} 占位符可用状态（仅检查可见性与 field_meta 元数据，不解密值）

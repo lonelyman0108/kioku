@@ -60,7 +60,6 @@ describe('credential contracts and templates', () => {
         host: 'db.internal',
         url: 'postgres://app:pwd@db.internal:5432/prod',
       },
-      passkeyManualOnly: false,
       allowedRealms: ['work'],
     })
     expect(composite.success).toBe(true)

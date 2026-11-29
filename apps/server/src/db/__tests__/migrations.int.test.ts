@@ -126,11 +126,11 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
       from information_schema.columns
       where table_schema = 'public'
         and (
-          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'passkey_manual_only', 'provider', 'external_ref'))
+          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'provider', 'external_ref'))
           or (table_name = 'dream_suggestions' and column_name = 'secret_warnings')
         )
     `)
-    expect([...cols]).toHaveLength(7)
+    expect([...cols]).toHaveLength(6)
 
     const checks = await database.db.execute<{ conname: string }>(sql`
       select conname

@@ -156,7 +156,6 @@ function openCredentialForExport(
     kind: row.kind,
     primaryField: row.primaryField,
     ...(row.fieldMeta.length ? { fieldMeta: row.fieldMeta } : {}),
-    ...(row.passkeyManualOnly ? { passkeyManualOnly: true } : {}),
     allowedRealms: row.allowedRealms,
     value: payload.value,
     ...(Object.keys(payload.fields).length ? { fields: payload.fields } : {}),
@@ -734,7 +733,6 @@ export async function applyTransferImport(
           fieldMeta: cred.fieldMeta,
           value: cred.value,
           fields: cred.fields,
-          passkeyManualOnly: cred.passkeyManualOnly,
         })
         const sealed = encryptSecret(key, JSON.stringify(prepared.payload), credentialAad(id))
         await tx.insert(credentials).values({
@@ -745,7 +743,6 @@ export async function applyTransferImport(
           kind: prepared.kind,
           primaryField: prepared.primaryField,
           fieldMeta: prepared.fieldMeta,
-          passkeyManualOnly: prepared.passkeyManualOnly,
           provider: 'builtin',
           externalRef: null,
           allowedRealms: cred.allowedRealms ?? null,

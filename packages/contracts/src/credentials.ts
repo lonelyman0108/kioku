@@ -185,7 +185,6 @@ export const CredentialMeta = z
     kind: CredentialKind,
     primaryField: CredentialFieldName,
     fieldMeta: z.array(CredentialFieldMeta),
-    passkeyManualOnly: z.boolean(),
     provider: CredentialProvider,
     externalRef: z.string().nullable(),
     allowedRealms: z.array(z.string()).nullable(),
@@ -210,7 +209,6 @@ export const CreateCredentialRequest = z
     fieldMeta: CredentialFieldMetaList.optional(),
     value: CredentialSecretValue.optional(),
     fields: CredentialExtraFields.optional(),
-    passkeyManualOnly: z.boolean().optional(),
     allowedRealms: AllowedRealms.nullable().optional(),
   })
   .superRefine((val, ctx) => {
@@ -247,7 +245,6 @@ export const UpdateCredentialRequest = z.object({
   value: CredentialSecretValue.optional(),
   fields: CredentialExtraFields.nullable().optional(),
   removeFields: z.array(CredentialFieldName).max(CREDENTIAL_FIELDS_MAX).optional(),
-  passkeyManualOnly: z.boolean().optional(),
   allowedRealms: AllowedRealms.nullable().optional(),
 })
 export type UpdateCredentialRequest = z.infer<typeof UpdateCredentialRequest>
@@ -335,21 +332,9 @@ export const ResolvedCredentialExpired = z.object({
 })
 export type ResolvedCredentialExpired = z.infer<typeof ResolvedCredentialExpired>
 
-export const RESOLVED_CREDENTIAL_WARNING_CODES = ['passkey_manual_only'] as const
-export const ResolvedCredentialWarningCode = z.enum(RESOLVED_CREDENTIAL_WARNING_CODES)
-export type ResolvedCredentialWarningCode = z.infer<typeof ResolvedCredentialWarningCode>
-
-export const ResolvedCredentialWarning = z.object({
-  identifier: z.string(),
-  code: ResolvedCredentialWarningCode,
-  message: z.string(),
-})
-export type ResolvedCredentialWarning = z.infer<typeof ResolvedCredentialWarning>
-
 export const ResolveCredentialsResponse = z.object({
   values: z.array(ResolvedCredentialValue),
   expired: z.array(ResolvedCredentialExpired),
-  warnings: z.array(ResolvedCredentialWarning).optional(),
 })
 export type ResolveCredentialsResponse = z.infer<typeof ResolveCredentialsResponse>
 export const ResolvedCredentials = ResolveCredentialsResponse

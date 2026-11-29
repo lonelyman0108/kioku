@@ -378,7 +378,6 @@ const form = reactive({
   slugTouched: false,
   description: '',
   primaryField: 'value',
-  passkeyManualOnly: false,
   scopeMode: 'scoped' as 'scoped' | 'unscoped',
   allowedRealms: [] as string[],
 })
@@ -433,7 +432,6 @@ function initNewForm(kind: CredentialKind) {
   form.slugTouched = false
   form.description = ''
   form.primaryField = defaultPrimaryFieldForKind(kind)
-  form.passkeyManualOnly = false
   form.scopeMode = 'unscoped'
   form.allowedRealms = []
   formFields.value = buildRowsForTemplate(kind)
@@ -470,7 +468,6 @@ async function initEditForm(cred: CredentialMeta) {
   form.slugTouched = true
   form.description = cred.description ?? ''
   form.primaryField = cred.primaryField
-  form.passkeyManualOnly = cred.passkeyManualOnly
   form.scopeMode = cred.allowedRealms !== null ? 'scoped' : 'unscoped'
   form.allowedRealms = [...(cred.allowedRealms ?? [])]
   formCustomRealm.value = ''
@@ -536,7 +533,6 @@ function switchTemplateKind(nextKind: CredentialKind) {
   }
   form.kind = nextKind
   form.primaryField = defaultPrimaryFieldForKind(nextKind)
-  if (nextKind !== 'login') form.passkeyManualOnly = false
   formFields.value = buildRowsForTemplate(nextKind, preserved, customRows)
 }
 
@@ -689,13 +685,6 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
             : '仅无场域',
     })
   }
-  if (cred.kind === 'login' && form.passkeyManualOnly !== cred.passkeyManualOnly) {
-    list.push({
-      label: '人工登录标记',
-      before: cred.passkeyManualOnly ? '开启' : '关闭',
-      after: form.passkeyManualOnly ? '开启' : '关闭',
-    })
-  }
   if (plan.primaryField !== cred.primaryField) {
     list.push({ label: '默认引用字段', before: cred.primaryField, after: plan.primaryField })
   }
@@ -810,7 +799,6 @@ async function submitForm() {
         primaryField,
         fieldMeta,
         fields: fieldsPayload,
-        passkeyManualOnly: form.kind === 'login' ? form.passkeyManualOnly : false,
         allowedRealms: formRealmsValue.value,
       })
       clearFormSensitiveValues(true)
@@ -830,7 +818,6 @@ async function submitForm() {
       primaryField: plan.primaryField,
       fieldMeta: plan.fieldMeta,
       allowedRealms: formRealmsValue.value,
-      ...(cred.kind === 'login' ? { passkeyManualOnly: form.passkeyManualOnly } : {}),
       ...(Object.keys(plan.fieldsToSet).length ? { fields: plan.fieldsToSet } : {}),
       ...(plan.removeFields.length ? { removeFields: plan.removeFields } : {}),
     }
@@ -1188,14 +1175,6 @@ defineExpose({
           <div class="read-main">
             <NoteLine v-if="!hasMasterKey" tone="warning">
               未配置主密钥 KIOKU_MASTER_KEY，无法创建或读取加密凭据。
-            </NoteLine>
-
-            <NoteLine
-              v-if="credential.kind === 'login' && credential.passkeyManualOnly"
-              tone="warning"
-              :icon="icons.shieldAlert"
-            >
-              需人工登录（含 Passkey），不自动注入
             </NoteLine>
 
             <section
@@ -1626,11 +1605,6 @@ defineExpose({
             <p v-else class="text-xs text-muted">
               未修改的机密字段留空即保持原值不变；点击上方「加载已有密文」可回填后编辑。
             </p>
-
-            <label v-if="form.kind === 'login'" class="passkey-check">
-              <input v-model="form.passkeyManualOnly" type="checkbox" />
-              <span>需人工登录（含 Passkey），不自动注入</span>
-            </label>
           </section>
 
           <section class="paper-section" aria-label="允许场域">
@@ -2220,14 +2194,6 @@ defineExpose({
 .edit-field-ops-col {
   flex: none;
   padding-top: 2px;
-}
-.passkey-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ui-text);
-  cursor: pointer;
 }
 .scope-editor-row {
   display: flex;
