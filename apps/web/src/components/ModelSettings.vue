@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script lang="ts">
 import {
   DEFAULT_CROSS_MEMORY_INTERVAL_HOURS,
   DEFAULT_DREAM_INTERVAL_HOURS,
@@ -8,6 +8,40 @@ import {
   type DreamMode,
   type ModelsSettingsResponse,
 } from '@kioku/contracts'
+
+export interface DreamScheduleDraft {
+  enabled: boolean
+  intervalHours: number
+}
+
+export interface ScheduleValidationRow {
+  label: string
+  draft: {
+    enabled: boolean
+    intervalHours: number | null | undefined
+  }
+}
+
+export function isValidScheduleInterval(hours: unknown): hours is number {
+  return (
+    typeof hours === 'number' &&
+    Number.isFinite(hours) &&
+    hours >= DREAM_INTERVAL_HOURS_MIN &&
+    hours <= DREAM_INTERVAL_HOURS_MAX
+  )
+}
+
+export function validateDreamSchedules(rows: readonly ScheduleValidationRow[]): string | null {
+  const bad = rows.find(
+    ({ draft }) => draft.enabled && !isValidScheduleInterval(draft.intervalHours),
+  )
+  return bad
+    ? `${bad.label}间隔须在 ${DREAM_INTERVAL_HOURS_MIN} 到 ${DREAM_INTERVAL_HOURS_MAX} 小时之间`
+    : null
+}
+</script>
+
+<script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 
 import { ApiError } from '../api/client'
@@ -15,7 +49,7 @@ import { api } from '../api/endpoints'
 import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
-import { settingsRoute } from '../routes'
+import { modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import ModelLibrarySettings from './ModelLibrarySettings.vue'
 import ModelRoutingSettings from './ModelRoutingSettings.vue'
@@ -26,10 +60,6 @@ import SectionHeading from './ui/SectionHeading.vue'
 
 type ModelSection = 'models' | 'routing' | 'schedule'
 type ScheduleKey = 'standard' | 'crossMemory' | 'tidy'
-interface DreamScheduleDraft {
-  enabled: boolean
-  intervalHours: number
-}
 
 const SCHEDULE_DEFS = [
   {
@@ -136,7 +166,11 @@ const scheduleRows = computed(() => {
     const runSummary = latestRun
       ? `（${dreamOutcomeLabels[latestRun.outcome]}${latestRun.suggested > 0 ? `，新增 ${latestRun.suggested} 条建议` : ''}）`
       : ''
-    return { ...def, def, draft, latestRun, runSummary, lastAt, nextHint }
+    const latestRunLogRoute =
+      latestRun?.id && latestRun.id !== latestRun.createdAt
+        ? modelUsageRoute({ dreamRunId: latestRun.id })
+        : null
+    return { ...def, def, draft, latestRun, latestRunLogRoute, runSummary, lastAt, nextHint }
   })
 })
 
@@ -144,42 +178,53 @@ const enabledScheduleCount = computed(
   () => scheduleRows.value.filter((row) => row.draft.enabled).length,
 )
 
+const scheduleStatusPill = computed(() => ({
+  text: `已启用 ${enabledScheduleCount.value} / 3 项定时`,
+  ok: chatEnabled.value && enabledScheduleCount.value > 0,
+}))
+
 const scheduleDirtyChanges = computed<SaveBarChange[]>(() => {
   const saved = settingsQuery.data.value
   if (!saved) return []
   const fmt = (d: DreamScheduleDraft) => (d.enabled ? `每 ${d.intervalHours} 小时` : '已关闭')
   return scheduleRows.value.flatMap((row) => {
     const base = readSaved(saved, row.def)
-    return row.draft.enabled !== base.enabled || row.draft.intervalHours !== base.intervalHours
-      ? [{ label: row.label, before: fmt(base), after: fmt(row.draft) }]
-      : []
+    const changed =
+      row.draft.enabled !== base.enabled ||
+      (row.draft.enabled && row.draft.intervalHours !== base.intervalHours)
+    return changed ? [{ label: row.label, before: fmt(base), after: fmt(row.draft) }] : []
   })
 })
 bindDirty(scheduleDirtyChanges)
 
-const scheduleValidationProblem = computed(() => {
-  const bad = scheduleRows.value.find(
-    ({ draft: { intervalHours: h } }) =>
-      !Number.isFinite(h) || h < DREAM_INTERVAL_HOURS_MIN || h > DREAM_INTERVAL_HOURS_MAX,
-  )
-  return bad
-    ? `${bad.label}间隔须在 ${DREAM_INTERVAL_HOURS_MIN} 到 ${DREAM_INTERVAL_HOURS_MAX} 小时之间`
-    : null
-})
+const scheduleValidationProblem = computed(() => validateDreamSchedules(scheduleRows.value))
 
-const toPayload = (d: DreamScheduleDraft) => ({
+const toPayload = (d: DreamScheduleDraft, fallbackHours: number) => ({
   enabled: d.enabled,
-  intervalHours: Math.round(Number(d.intervalHours)),
+  intervalHours:
+    d.enabled && isValidScheduleInterval(d.intervalHours)
+      ? Math.round(Number(d.intervalHours))
+      : fallbackHours,
 })
 
 async function saveSchedule() {
   if (saving.value || !scheduleDirtyChanges.value.length || scheduleValidationProblem.value) return
+  const saved = settingsQuery.data.value
+  const baseStandard = saved
+    ? readSaved(saved, SCHEDULE_DEFS[0]).intervalHours
+    : DEFAULT_DREAM_INTERVAL_HOURS
+  const baseCrossMemory = saved
+    ? readSaved(saved, SCHEDULE_DEFS[1]).intervalHours
+    : DEFAULT_CROSS_MEMORY_INTERVAL_HOURS
+  const baseTidy = saved
+    ? readSaved(saved, SCHEDULE_DEFS[2]).intervalHours
+    : DEFAULT_TIDY_INTERVAL_HOURS
   await commit(
     {
       dream: {
-        ...toPayload(dreamDraft.standard),
-        crossMemory: toPayload(dreamDraft.crossMemory),
-        tidy: toPayload(dreamDraft.tidy),
+        ...toPayload(dreamDraft.standard, baseStandard),
+        crossMemory: toPayload(dreamDraft.crossMemory, baseCrossMemory),
+        tidy: toPayload(dreamDraft.tidy, baseTidy),
       },
     },
     '定时计划已保存',
@@ -214,6 +259,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
   <ModelSettingsShell
     v-else
     title="定时计划"
+    :status-pill="scheduleStatusPill"
     :query="settingsQuery"
     :dirty-changes="scheduleDirtyChanges"
     :saving="saving"
@@ -223,7 +269,6 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
     @discard="discard"
   >
     <template #status>
-      <span class="tabular-nums">已启用 {{ enabledScheduleCount }} / 3 项定时整理</span>
       <span class="status-sep" aria-hidden="true">·</span>
       <span>生成的建议均进入整理页待确认</span>
     </template>
@@ -300,6 +345,20 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 <span class="status-sep" aria-hidden="true">·</span>
                 <span>预计下次：{{ row.nextHint }}</span>
               </template>
+              <template v-if="row.latestRunLogRoute">
+                <span class="status-sep" aria-hidden="true">·</span>
+                <RouterLink
+                  :to="row.latestRunLogRoute"
+                  class="inline-flex items-center gap-1 text-xs text-primary"
+                >
+                  <UIcon
+                    :name="icons.barChart"
+                    class="inline-block size-3 flex-none"
+                    aria-hidden="true"
+                  />
+                  <span>查看调用日志</span>
+                </RouterLink>
+              </template>
             </p>
           </div>
           <div
@@ -314,7 +373,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 :disabled="!row.draft.enabled"
                 :aria-label="`${row.label}间隔小时`"
                 size="sm"
-                class="w-24"
+                class="w-28 pointer-coarse:w-32"
               />
               <span class="text-xs whitespace-nowrap text-muted">小时</span>
               <span class="min-w-14 text-xs whitespace-nowrap text-dimmed">{{
@@ -328,7 +387,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
               variant="outline"
               :icon="icons.refresh"
               :loading="triggeringMode === row.mode"
-              :disabled="!chatEnabled"
+              :disabled="!chatEnabled || Boolean(triggeringMode)"
               label="立即运行"
               class="shrink-0 whitespace-nowrap"
               @click="triggerDreamNow(row.mode, row.label)"
@@ -347,7 +406,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
   align-items: center;
   gap: 14px;
 }
-@media (max-width: 860px) {
+@container settings-canvas (max-width: 720px) {
   .schedule-row {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;

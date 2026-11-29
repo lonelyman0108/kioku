@@ -1,4 +1,10 @@
-import type { ModelCostCurrency, ModelKind, ModelPricingRule } from '@kioku/contracts'
+import type {
+  ModelCostCurrency,
+  ModelKind,
+  ModelPricingRule,
+  ModelUsageConfigResponse,
+  ModelUsageRetentionDays,
+} from '@kioku/contracts'
 
 export const PRICING_PRESET_REFERENCE_DATE = '2026-04'
 
@@ -342,4 +348,366 @@ export function computeAxisLabelFlags(count: number, plotWidth: number, minGapPx
   }
   flags[count - 1] = true
   return flags
+}
+
+export interface PricingDraftRowInput {
+  model: string
+  modelKind: ModelKind
+  currency: ModelCostCurrency
+  inputPerMillion: string | number
+  cachedInputPerMillion: string | number
+  outputPerMillion: string | number
+}
+
+export interface ModelUsageConfigDraft {
+  retentionDays: ModelUsageRetentionDays
+  capturePreview: boolean
+  previewHours: number | null
+  pricing: readonly PricingDraftRowInput[]
+}
+
+export interface ModelUsageConfigSnapshot {
+  retentionDays: ModelUsageRetentionDays
+  capturePreview: boolean
+  previewHours: number | null
+  previewExpiresAt: string | null
+  pricing: readonly ModelPricingRule[]
+}
+
+export interface ModelUsageConfigChange {
+  label: string
+  before: string
+  after: string
+}
+
+export interface PricingDraftValidationResult {
+  rules: ModelPricingRule[]
+  error: string | null
+}
+
+type ParsedRate = { valid: true; value: number | null } | { valid: false; raw: string }
+
+interface NormalizedPricing {
+  model: string
+  modelKind: ModelKind
+  currency: ModelCostCurrency
+  input: ParsedRate
+  cached: ParsedRate
+  output: ParsedRate
+}
+
+const MAX_PRICING_RATE = 100_000
+const MAX_PRICING_RULES = 100
+const MAX_MODEL_NAME_LENGTH = 200
+const CONTROL_CHAR_RE = /\p{Cc}/u
+
+export function parseNonNegativePricingRate(
+  raw: string | number | null | undefined,
+  fallback = 0,
+): number | null {
+  const clean = raw === null || raw === undefined ? '' : String(raw).trim()
+  if (!clean) return fallback
+  const n = Number(clean)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_PRICING_RATE) return null
+  return n
+}
+
+function parseDraftRate(
+  raw: string | number | null | undefined,
+  emptyValue: number | null,
+): ParsedRate {
+  const clean = raw === null || raw === undefined ? '' : String(raw).trim()
+  if (!clean) return { valid: true, value: emptyValue }
+  const n = Number(clean)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_PRICING_RATE) {
+    return { valid: false, raw: clean }
+  }
+  return { valid: true, value: n }
+}
+
+function isSameRate(a: ParsedRate, b: ParsedRate): boolean {
+  if (a.valid !== b.valid) return false
+  return a.valid && b.valid ? a.value === b.value : !a.valid && !b.valid && a.raw === b.raw
+}
+
+function normalizeSavedPricing(rule: ModelPricingRule): NormalizedPricing {
+  return {
+    model: rule.model.trim(),
+    modelKind: rule.modelKind,
+    currency: rule.currency,
+    input: { valid: true, value: rule.inputPerMillion },
+    cached: {
+      valid: true,
+      value: rule.modelKind === 'embedding' ? null : (rule.cachedInputPerMillion ?? null),
+    },
+    output: {
+      valid: true,
+      value: rule.modelKind === 'embedding' ? 0 : (rule.outputPerMillion ?? 0),
+    },
+  }
+}
+
+function normalizeDraftPricing(row: PricingDraftRowInput): NormalizedPricing {
+  return {
+    model: row.model.trim(),
+    modelKind: row.modelKind,
+    currency: row.currency,
+    input: parseDraftRate(row.inputPerMillion, 0),
+    cached:
+      row.modelKind === 'embedding'
+        ? { valid: true, value: null }
+        : parseDraftRate(row.cachedInputPerMillion, null),
+    output:
+      row.modelKind === 'embedding'
+        ? { valid: true, value: 0 }
+        : parseDraftRate(row.outputPerMillion, 0),
+  }
+}
+
+function isSameNormalizedPricing(a: NormalizedPricing, b: NormalizedPricing): boolean {
+  return (
+    a.model === b.model &&
+    a.modelKind === b.modelKind &&
+    a.currency === b.currency &&
+    isSameRate(a.input, b.input) &&
+    isSameRate(a.cached, b.cached) &&
+    isSameRate(a.output, b.output)
+  )
+}
+
+function pricingCanonicalKey(item: Pick<NormalizedPricing, 'model' | 'modelKind'>): string | null {
+  const lower = item.model.toLowerCase()
+  return lower ? `${item.modelKind}:${lower}` : null
+}
+
+function formatRateText(rate: ParsedRate, nullLabel = '同输入'): string {
+  if (!rate.valid) return rate.raw
+  return rate.value === null ? nullLabel : String(rate.value)
+}
+
+function formatNormalizedPricing(item: NormalizedPricing): string {
+  const kindLabel = item.modelKind === 'embedding' ? '嵌入' : '对话'
+  if (item.modelKind === 'embedding') {
+    return `${kindLabel} · ${item.currency} 输入 ${formatRateText(item.input, '0')}`
+  }
+  return `${kindLabel} · ${item.currency} 输入 ${formatRateText(item.input, '0')} / 缓存 ${formatRateText(item.cached, '同输入')} / 输出 ${formatRateText(item.output, '0')}`
+}
+
+function formatPreviewHoursLabel(hours: number | null): string {
+  return hours === null ? '手动关闭' : `${hours} 小时`
+}
+
+export function createModelUsageConfigSnapshot(
+  cfg: ModelUsageConfigResponse,
+  previewHours?: number | null,
+): ModelUsageConfigSnapshot {
+  const resolvedHours =
+    previewHours !== undefined
+      ? previewHours
+      : cfg.capturePreview && cfg.previewExpiresAt === null
+        ? null
+        : 24
+  return {
+    retentionDays: cfg.retentionDays,
+    capturePreview: cfg.capturePreview,
+    previewHours: resolvedHours,
+    previewExpiresAt: cfg.previewExpiresAt,
+    pricing: cfg.pricing.map((rule) => ({ ...rule })),
+  }
+}
+
+export function validatePricingDraft(
+  rows: readonly PricingDraftRowInput[],
+): PricingDraftValidationResult {
+  if (rows.length > MAX_PRICING_RULES) {
+    return { rules: [], error: `单价表最多配置 ${MAX_PRICING_RULES} 条规则` }
+  }
+  const rules: ModelPricingRule[] = []
+  const seenKeys = new Set<string>()
+  for (const row of rows) {
+    const model = row.model.trim()
+    if (!model) {
+      return { rules: [], error: '单价表中存在空的模型名称，请补全或删除该行' }
+    }
+    if (model.length > MAX_MODEL_NAME_LENGTH) {
+      return { rules: [], error: `模型名称最多 ${MAX_MODEL_NAME_LENGTH} 个字符` }
+    }
+    if (CONTROL_CHAR_RE.test(model)) {
+      return { rules: [], error: `模型 ${model} 的名称不能含控制字符` }
+    }
+    const dedup = `${row.modelKind}:${model.toLowerCase()}`
+    if (seenKeys.has(dedup)) {
+      return { rules: [], error: `单价表中存在重复模型：${model}` }
+    }
+    seenKeys.add(dedup)
+
+    const inputRate = parseNonNegativePricingRate(row.inputPerMillion, 0)
+    const outputRate =
+      row.modelKind === 'embedding' ? 0 : parseNonNegativePricingRate(row.outputPerMillion, 0)
+    const cachedText = String(row.cachedInputPerMillion ?? '').trim()
+    const cachedRate =
+      row.modelKind === 'embedding' || !cachedText
+        ? null
+        : parseNonNegativePricingRate(cachedText, 0)
+
+    if (
+      inputRate === null ||
+      outputRate === null ||
+      (row.modelKind === 'chat_llm' && cachedText && cachedRate === null)
+    ) {
+      return { rules: [], error: `模型 ${model} 的单价须为 0 至 100,000 之间的数字` }
+    }
+
+    rules.push({
+      model,
+      modelKind: row.modelKind,
+      currency: row.currency,
+      inputPerMillion: inputRate,
+      cachedInputPerMillion: cachedRate,
+      outputPerMillion: outputRate,
+    })
+  }
+  return { rules, error: null }
+}
+
+export function collectModelUsageConfigChanges(
+  draft: ModelUsageConfigDraft,
+  snapshot: ModelUsageConfigSnapshot,
+): ModelUsageConfigChange[] {
+  const changes: ModelUsageConfigChange[] = []
+
+  if (draft.retentionDays !== snapshot.retentionDays) {
+    changes.push({
+      label: '调用明细保留期',
+      before: `${snapshot.retentionDays} 天`,
+      after: `${draft.retentionDays} 天`,
+    })
+  }
+
+  if (draft.capturePreview !== snapshot.capturePreview) {
+    changes.push({
+      label: '脱敏内容预览',
+      before: snapshot.capturePreview
+        ? `已开启（${formatPreviewHoursLabel(snapshot.previewHours)}）`
+        : '已关闭',
+      after: draft.capturePreview
+        ? `已开启（${formatPreviewHoursLabel(draft.previewHours)}）`
+        : '已关闭',
+    })
+  } else if (
+    draft.capturePreview &&
+    snapshot.capturePreview &&
+    draft.previewHours !== snapshot.previewHours
+  ) {
+    changes.push({
+      label: '脱敏预览自动关闭时长',
+      before: formatPreviewHoursLabel(snapshot.previewHours),
+      after: formatPreviewHoursLabel(draft.previewHours),
+    })
+  }
+
+  const savedList = snapshot.pricing.map(normalizeSavedPricing)
+  const draftList = draft.pricing.map(normalizeDraftPricing)
+
+  // 同名模型若同时出现在对话与嵌入两类中，标签追加类别以区分
+  const kindsByModel = new Map<string, Set<ModelKind>>()
+  for (const item of [...savedList, ...draftList]) {
+    const lower = item.model.toLowerCase()
+    if (!lower) continue
+    const set = kindsByModel.get(lower) ?? new Set<ModelKind>()
+    set.add(item.modelKind)
+    kindsByModel.set(lower, set)
+  }
+  const formatModelTag = (item: NormalizedPricing) => {
+    const kinds = kindsByModel.get(item.model.toLowerCase())
+    if (kinds && kinds.size > 1) {
+      return `${item.model}（${item.modelKind === 'embedding' ? '嵌入' : '对话'}）`
+    }
+    return item.model
+  }
+
+  const matchedSaved = new Set<number>()
+  const matchedDraft = new Set<number>()
+  const modifiedByDraft = new Map<number, number>()
+
+  // 第一轮：优先配对键与数值完全一致的规则，确保增删或改回原值时不产生误报
+  for (let di = 0; di < draftList.length; di += 1) {
+    const draftItem = draftList[di]!
+    const dKey = pricingCanonicalKey(draftItem)
+    if (!dKey) continue
+    for (let si = 0; si < savedList.length; si += 1) {
+      if (matchedSaved.has(si)) continue
+      const savedItem = savedList[si]!
+      if (
+        pricingCanonicalKey(savedItem) === dKey &&
+        isSameNormalizedPricing(draftItem, savedItem)
+      ) {
+        matchedSaved.add(si)
+        matchedDraft.add(di)
+        break
+      }
+    }
+  }
+
+  // 第二轮：配对同键但字段被修改的规则
+  for (let di = 0; di < draftList.length; di += 1) {
+    if (matchedDraft.has(di)) continue
+    const draftItem = draftList[di]!
+    const dKey = pricingCanonicalKey(draftItem)
+    if (!dKey) continue
+    for (let si = 0; si < savedList.length; si += 1) {
+      if (matchedSaved.has(si)) continue
+      if (pricingCanonicalKey(savedList[si]!) === dKey) {
+        matchedSaved.add(si)
+        matchedDraft.add(di)
+        modifiedByDraft.set(di, si)
+        break
+      }
+    }
+  }
+
+  for (let si = 0; si < savedList.length; si += 1) {
+    if (matchedSaved.has(si)) continue
+    const savedItem = savedList[si]!
+    changes.push({
+      label: `移除单价 · ${formatModelTag(savedItem)}`,
+      before: formatNormalizedPricing(savedItem),
+      after: '已移除',
+    })
+  }
+
+  for (let di = 0; di < draftList.length; di += 1) {
+    const draftItem = draftList[di]!
+    const savedIdx = modifiedByDraft.get(di)
+    if (savedIdx !== undefined) {
+      const savedItem = savedList[savedIdx]!
+      const includeName = savedItem.model !== draftItem.model
+      changes.push({
+        label: `单价 · ${formatModelTag(savedItem)}`,
+        before: includeName
+          ? `${savedItem.model} · ${formatNormalizedPricing(savedItem)}`
+          : formatNormalizedPricing(savedItem),
+        after: includeName
+          ? `${draftItem.model} · ${formatNormalizedPricing(draftItem)}`
+          : formatNormalizedPricing(draftItem),
+      })
+    } else if (!matchedDraft.has(di)) {
+      changes.push({
+        label: draftItem.model
+          ? `新增单价 · ${formatModelTag(draftItem)}`
+          : `新增单价（第 ${di + 1} 行）`,
+        before: '无',
+        after: draftItem.model
+          ? formatNormalizedPricing(draftItem)
+          : `未填写模型名称（${formatNormalizedPricing(draftItem)}）`,
+      })
+    }
+  }
+
+  const labelCounts = new Map<string, number>()
+  return changes.map((item) => {
+    const count = labelCounts.get(item.label) ?? 0
+    labelCounts.set(item.label, count + 1)
+    return count === 0 ? item : { ...item, label: `${item.label}（${count + 1}）` }
+  })
 }

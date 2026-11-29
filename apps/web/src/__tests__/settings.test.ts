@@ -9,25 +9,33 @@ import keysSettings from '../components/KeysSettings.vue?raw'
 import {
   buildProvidersPayload,
   collectLibraryChanges,
+  computeDefaultExpandedProviderIds,
+  detectEmbeddingImpactOnProvider,
   findAffectedSlotsOnDisable,
   findBoundSlotsForModel,
   findBoundSlotsForProvider,
+  findInvalidProviderIds,
   formatSlotNames,
   generateModelSlugId,
+  shouldGuideToRouting,
   validateProvidersDraft,
   type ProviderDraft,
 } from '../components/ModelLibrarySettings.vue'
 import modelLibrarySettings from '../components/ModelLibrarySettings.vue?raw'
 import {
   buildModelSelectItems,
+  classifyEmbeddingBindingChange,
   collectRoutingChanges,
   decodeModelRef,
   encodeModelRef,
   resolveModelTarget,
+  resolveSlotEffortState,
+  ROUTING_SLOT_ORDER,
   UNASSIGNED_MODEL_VALUE,
   validateRoutingDraft,
 } from '../components/ModelRoutingSettings.vue'
 import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
+import { validateDreamSchedules } from '../components/ModelSettings.vue'
 import modelSettings from '../components/ModelSettings.vue?raw'
 import modelSettingsShell from '../components/ModelSettingsShell.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
@@ -125,15 +133,22 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelSettings).toContain('ModelLibrarySettings')
     expect(modelSettings).toContain('ModelRoutingSettings')
     expect(modelSettings).toContain('<ModelSettingsShell')
+    expect(modelSettings).toContain(':status-pill="scheduleStatusPill"')
     expect(modelSettings).not.toContain('.savebar-dock')
     expect(modelSettings).toContain('定时计划')
     expect(modelSettings).toContain('formatHoursHuman')
     expect(modelSettings).toContain('formatNextRunHint')
     expect(modelSettings).toContain('api.runDream')
     expect(modelSettings).toContain("settingsRoute('routing')")
+    expect(modelSettings).toContain('modelUsageRoute({ dreamRunId: latestRun.id })')
+    expect(modelSettings).toContain('@container settings-canvas (max-width: 720px)')
+    expect(modelSettings).toContain('w-28 pointer-coarse:w-32')
+    expect(modelSettings).toContain(':disabled="!chatEnabled || Boolean(triggeringMode)"')
+    expect(modelSettings).toContain('validateDreamSchedules')
 
-    // 模型库视图：渠道卡片、清除已存密钥、主密钥门控、EmptyState、ConsequenceModal、行级测试与契约校验
+    // 模型库视图：1060px 宽画布、单行表头容器查询、可折叠渠道卡片、嵌入清空向量警示、首次配置引导、显隐切换与安全确认
     expect(modelLibrarySettings).toContain('<ModelSettingsShell')
+    expect(modelLibrarySettings).toContain('canvas-max="1060px"')
     expect(modelLibrarySettings).not.toContain('.savebar-dock')
     expect(modelLibrarySettings).toContain('UpdateModelsSettingsRequest')
     expect(modelLibrarySettings).toContain('模型库')
@@ -143,14 +158,32 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain(':disabled="!hasMasterKey"')
     expect(modelLibrarySettings).toContain('providerId: provider.id')
     expect(modelLibrarySettings).toContain('测试连接')
+    expect(modelLibrarySettings).toContain('@container settings-canvas (min-width: 760px)')
+    expect(modelLibrarySettings).toContain('model-table-head')
+    expect(modelLibrarySettings).toContain('全部折叠')
+    expect(modelLibrarySettings).toContain('全部展开')
+    expect(modelLibrarySettings).toContain('detectEmbeddingImpactOnProvider')
+    expect(modelLibrarySettings).toContain('清空全库现有向量索引')
+    expect(modelLibrarySettings).toContain('清空旧向量索引并按新配置后台重算')
+    expect(modelLibrarySettings).toContain('shouldGuideToRouting')
+    expect(modelLibrarySettings).toContain('toggleRevealApiKey')
+    expect(modelLibrarySettings).toContain('槽位占用中')
+    expect(modelLibrarySettings).toContain('已绑定')
+    expect(modelLibrarySettings).toContain('scrollIntoView')
 
-    // 功能选用视图：三槽位循环渲染、悬空引用阻断、向量覆盖率与补齐取消、快速任务跟随/单独指定、思考等级与槽位探测
+    // 功能选用视图：嵌入→深度整理→快速任务顺序、悬空引用阻断、三态嵌入提示、思考等级联动禁用与槽位探测
     expect(modelRoutingSettings).toContain('<ModelSettingsShell')
     expect(modelRoutingSettings).not.toContain('.savebar-dock')
     expect(modelRoutingSettings).toContain('validateRoutingDraft')
     expect(modelRoutingSettings).toContain('嵌入与向量索引')
     expect(modelRoutingSettings).toContain('快速任务')
     expect(modelRoutingSettings).toContain('深度整理')
+    expect(modelRoutingSettings.indexOf("id: 'organize'")).toBeLessThan(
+      modelRoutingSettings.indexOf("id: 'fast'"),
+    )
+    expect(modelRoutingSettings).toContain('classifyEmbeddingBindingChange')
+    expect(modelRoutingSettings).toContain('resolveSlotEffortState')
+    expect(modelRoutingSettings).toContain(':disabled="slot.effortDisabled"')
     expect(modelRoutingSettings).toContain('跟随深度整理（默认）')
     expect(modelRoutingSettings).toContain('单独指定模型')
     expect(modelRoutingSettings).toContain('所属渠道已停用')
@@ -381,7 +414,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
         },
         providers,
       ),
-    ).toContain('快速任务、深度整理')
+    ).toContain('深度整理、快速任务')
     expect(
       validateRoutingDraft(
         {
@@ -395,6 +428,148 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
         providers,
       ),
     ).toBeNull()
+
+    // 嵌入渠道停用或修改清空向量影响检测
+    const savedMain = providers[0]!
+    const activeEmbedDraft: ProviderDraft = {
+      id: 'p_main',
+      name: '主力网关',
+      baseUrl: 'https://api.example.com/v1///',
+      apiKey: 'sk-new',
+      clearKey: false,
+      hasApiKey: true,
+      enabled: true,
+      models: [
+        { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-small', label: '换个别名' },
+        { id: 'm_pro', kind: 'chat_llm', model: 'gpt-5-turbo', label: '' },
+      ],
+    }
+    expect(detectEmbeddingImpactOnProvider(activeEmbedDraft, savedMain, bindings)).toBeNull()
+    expect(
+      detectEmbeddingImpactOnProvider({ ...activeEmbedDraft, enabled: false }, savedMain, bindings),
+    ).toBe('disable')
+    expect(
+      detectEmbeddingImpactOnProvider(
+        { ...activeEmbedDraft, baseUrl: 'https://other.example.com/v1' },
+        savedMain,
+        bindings,
+      ),
+    ).toBe('rebuild')
+    expect(
+      detectEmbeddingImpactOnProvider(
+        {
+          ...activeEmbedDraft,
+          models: [
+            { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-large', label: '' },
+            activeEmbedDraft.models[1]!,
+          ],
+        },
+        savedMain,
+        bindings,
+      ),
+    ).toBe('rebuild')
+    expect(
+      detectEmbeddingImpactOnProvider(
+        { ...activeEmbedDraft, enabled: false },
+        { ...savedMain, enabled: false },
+        bindings,
+      ),
+    ).toBeNull()
+    expect(detectEmbeddingImpactOnProvider(activeEmbedDraft, null, bindings)).toBeNull()
+    expect(
+      detectEmbeddingImpactOnProvider(
+        { ...activeEmbedDraft, id: 'p_backup', enabled: false },
+        providers[1]!,
+        bindings,
+      ),
+    ).toBeNull()
+
+    // 首次配置路径闭环引导、默认折叠策略与错误渠道定位
+    const emptyBindings: ModelBindingsConfig = {
+      embedding: { modelRef: null },
+      fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'default' },
+      organize: { modelRef: null, reasoningEffort: 'default' },
+    }
+    expect(shouldGuideToRouting(providers, emptyBindings)).toBe(true)
+    expect(
+      shouldGuideToRouting(providers, {
+        ...emptyBindings,
+        fast: { mode: 'custom', modelRef: null, reasoningEffort: 'default' },
+      }),
+    ).toBe(true)
+    expect(shouldGuideToRouting([providers[1]!], emptyBindings)).toBe(false)
+    expect(shouldGuideToRouting(providers, bindings)).toBe(false)
+    expect([...computeDefaultExpandedProviderIds([])]).toEqual([])
+    expect([...computeDefaultExpandedProviderIds([providers[0]!])]).toEqual(['p_main'])
+    expect([...computeDefaultExpandedProviderIds(providers)]).toEqual(['p_main'])
+    expect([...findInvalidProviderIds(okDraft, bindings)]).toEqual([])
+    expect([...findInvalidProviderIds(badDraft, bindings)]).toEqual(['p_main'])
+    expect([
+      ...findInvalidProviderIds([okDraft[0]!, { ...okDraft[0]!, id: 'p_bad', name: '' }], bindings),
+    ]).toEqual(['p_bad'])
+
+    // 功能选用槽位顺序、嵌入三态提示与思考等级禁用联动
+    expect(ROUTING_SLOT_ORDER).toEqual(['embedding', 'organize', 'fast'])
+    expect(classifyEmbeddingBindingChange(null, null)).toBeNull()
+    expect(
+      classifyEmbeddingBindingChange(
+        { providerId: 'p_main', modelId: 'm_embed' },
+        { providerId: 'p_main', modelId: 'm_embed' },
+      ),
+    ).toBeNull()
+    const enableNotice = classifyEmbeddingBindingChange(null, {
+      providerId: 'p_main',
+      modelId: 'm_embed',
+    })
+    expect(enableNotice?.kind).toBe('enable')
+    expect(enableNotice?.tone).toBe('neutral')
+    expect(enableNotice?.text).toContain('无需清理旧向量')
+    const switchNotice = classifyEmbeddingBindingChange(
+      { providerId: 'p_main', modelId: 'm_embed' },
+      { providerId: 'p_main', modelId: 'm_embed_2' },
+    )
+    expect(switchNotice?.kind).toBe('switch')
+    expect(switchNotice?.tone).toBe('warning')
+    expect(switchNotice?.text).toContain('清理旧向量')
+    const disableNotice = classifyEmbeddingBindingChange(
+      { providerId: 'p_main', modelId: 'm_embed' },
+      null,
+    )
+    expect(disableNotice?.kind).toBe('disable')
+    expect(disableNotice?.tone).toBe('warning')
+    expect(disableNotice?.text).toContain('清空现有向量索引')
+
+    const organizeTarget = resolveModelTarget(providers, bindings.organize.modelRef, 'chat_llm')
+    expect(resolveSlotEffortState('organize', emptyBindings, null).disabled).toBe(true)
+    expect(resolveSlotEffortState('organize', bindings, organizeTarget).disabled).toBe(false)
+    expect(
+      resolveSlotEffortState(
+        'fast',
+        {
+          ...emptyBindings,
+          fast: { mode: 'custom', modelRef: null, reasoningEffort: 'low' },
+        },
+        null,
+      ).disabled,
+    ).toBe(true)
+    expect(resolveSlotEffortState('fast', bindings, organizeTarget).disabled).toBe(false)
+    expect(resolveSlotEffortState('fast', emptyBindings, null).disabled).toBe(true)
+    expect(resolveSlotEffortState('fast', inheritBindings, organizeTarget).disabled).toBe(false)
+
+    // 定时计划校验：跳过已关闭行，仅校验启用行
+    expect(
+      validateDreamSchedules([
+        { label: '增量整理', draft: { enabled: true, intervalHours: 24 } },
+        { label: '查重与关联', draft: { enabled: false, intervalHours: Number.NaN } },
+        { label: '规范整理', draft: { enabled: false, intervalHours: null } },
+      ]),
+    ).toBeNull()
+    expect(
+      validateDreamSchedules([
+        { label: '增量整理', draft: { enabled: true, intervalHours: 0 } },
+        { label: '查重与关联', draft: { enabled: false, intervalHours: 168 } },
+      ]),
+    ).toContain('增量整理')
   })
 
   it('账号与登录设备与备份与迁移拆分独立，且满足安全确认、ARIA 语义与无套娃纸墨样式', () => {
@@ -425,13 +600,19 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(credentialsPage).toContain("newFlag !== '1'")
     expect(backgroundTasksIndicator).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain("settingsRoute('schedule')")
+    expect(organizeIndexRail).toContain("settingsRoute('routing')")
+    expect(organizeIndexRail).toContain('前往功能选用')
+    expect(organizeIndexRail).not.toContain('前往模型设置')
+    expect(inboxPage).toContain("settingsRoute('routing')")
+    expect(inboxPage).toContain('前往功能选用')
+    expect(inboxPage).not.toContain('前往模型设置')
   })
 
   it('设置页与调用用量满足多设备容器查询、卡片降级、粗指针热区与宽屏对齐约束', () => {
     // ModelUsageSettings：统一 1320px 居中轴、容器查询、动态 SVG、紧凑日志卡、移动端单价卡与吸底 SaveBar
     expect(modelUsageSettings).toContain('--canvas-max: 1320px')
     expect(modelUsageSettings).toContain('container-type: inline-size')
-    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1020px)')
+    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
     expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 900px)')
     expect(modelUsageSettings).toContain('ResizeObserver')
     expect(modelUsageSettings).toContain('computeAxisLabelFlags')

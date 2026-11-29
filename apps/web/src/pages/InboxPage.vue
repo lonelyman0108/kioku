@@ -1651,6 +1651,17 @@ onBeforeUnmount(() => {
         <ReadFailureNote v-if="inboxQuery.isError.value" :query="inboxQuery" />
         <NoteLine v-if="me.data.value && !hasChatModel" tone="warning" flush>
           尚未配置对话模型，自动整理未启用；仍可执行结构检查。
+          <template #actions>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.sliders"
+              :to="settingsRoute('routing')"
+            >
+              前往功能选用
+            </UButton>
+          </template>
         </NoteLine>
       </div>
 
@@ -1993,10 +2004,10 @@ onBeforeUnmount(() => {
               <UButton
                 v-if="me.data.value && !hasChatModel"
                 size="sm"
-                :icon="icons.models"
-                :to="settingsRoute('models')"
+                :icon="icons.sliders"
+                :to="settingsRoute('routing')"
               >
-                前往模型设置
+                前往功能选用
               </UButton>
             </template>
           </EmptyState>

@@ -221,12 +221,12 @@ function onRetryFromPopover() {
             size="xs"
             color="neutral"
             variant="outline"
-            :icon="icons.models"
-            :to="settingsRoute('models')"
+            :icon="icons.sliders"
+            :to="settingsRoute('routing')"
             block
             class="justify-start gap-1.5 px-2 py-1"
           >
-            前往模型设置
+            前往功能选用
           </UButton>
         </template>
         <template v-else>

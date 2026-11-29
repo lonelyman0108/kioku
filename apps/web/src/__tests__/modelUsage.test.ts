@@ -1,16 +1,22 @@
+import type { ModelUsageConfigResponse } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
+import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import {
   buildPaginationItems,
+  collectModelUsageConfigChanges,
   computeAxisLabelFlags,
   createFreePricingRule,
+  createModelUsageConfigSnapshot,
   findMatchingPricingPreset,
   formatCompactTokens,
   formatCostMicros,
   formatDurationMs,
   formatEstimatedCostTotals,
   formatPercent,
+  validatePricingDraft,
+  type ModelUsageConfigDraft,
 } from '../modelUsage'
 
 describe('模型调用用量格式化与分页辅助函数', () => {
@@ -96,5 +102,362 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(modelUsageSettings).toContain('for (const provider of ms?.providers ?? [])')
     expect(modelUsageSettings).toContain('for (const item of provider.models)')
     expect(modelUsageSettings).toContain('add(item.model, item.kind)')
+  })
+
+  it('单价与保留设置快照 diff 精确计算改动并在改回原值后归零', () => {
+    const serverCfg: ModelUsageConfigResponse = {
+      retentionDays: 30,
+      capturePreview: false,
+      previewExpiresAt: null,
+      pricing: [
+        {
+          model: 'gpt-4o-mini',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: 0.15,
+          cachedInputPerMillion: 0.075,
+          outputPerMillion: 0.6,
+        },
+        {
+          model: 'text-embedding-3-small',
+          modelKind: 'embedding',
+          currency: 'USD',
+          inputPerMillion: 0.02,
+          cachedInputPerMillion: null,
+          outputPerMillion: 0,
+        },
+      ],
+    }
+
+    const snapshot = createModelUsageConfigSnapshot(serverCfg)
+    const makeBaseDraft = (): ModelUsageConfigDraft => ({
+      retentionDays: 30,
+      capturePreview: false,
+      previewHours: 24,
+      pricing: [
+        {
+          model: 'gpt-4o-mini',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: '0.15',
+          cachedInputPerMillion: '0.075',
+          outputPerMillion: '0.6',
+        },
+        {
+          model: 'text-embedding-3-small',
+          modelKind: 'embedding',
+          currency: 'USD',
+          inputPerMillion: '0.02',
+          cachedInputPerMillion: '',
+          outputPerMillion: '0',
+        },
+      ],
+    })
+
+    // 未改动时脏态为零
+    expect(collectModelUsageConfigChanges(makeBaseDraft(), snapshot)).toEqual([])
+
+    // 保留天数改动与改回原值归零
+    const retentionDraft = makeBaseDraft()
+    retentionDraft.retentionDays = 90
+    expect(collectModelUsageConfigChanges(retentionDraft, snapshot)).toEqual([
+      { label: '调用明细保留期', before: '30 天', after: '90 天' },
+    ])
+    retentionDraft.retentionDays = 30
+    expect(collectModelUsageConfigChanges(retentionDraft, snapshot)).toEqual([])
+
+    // 脱敏预览开关与自动关闭时长改回原值归零
+    const previewDraft = makeBaseDraft()
+    previewDraft.capturePreview = true
+    previewDraft.previewHours = null
+    expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([
+      { label: '脱敏内容预览', before: '已关闭', after: '已开启（手动关闭）' },
+    ])
+    previewDraft.capturePreview = false
+    expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([])
+
+    // 已开启手动关闭的快照：改时长后改回手动关闭归零
+    const openSnap = createModelUsageConfigSnapshot({
+      ...serverCfg,
+      capturePreview: true,
+      previewExpiresAt: null,
+    })
+    const openDraft: ModelUsageConfigDraft = {
+      ...makeBaseDraft(),
+      capturePreview: true,
+      previewHours: 72,
+    }
+    expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([
+      { label: '脱敏预览自动关闭时长', before: '手动关闭', after: '72 小时' },
+    ])
+    openDraft.previewHours = null
+    expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([])
+
+    // 单价修改、数字类型回写与改回原值归零
+    const editDraft = makeBaseDraft()
+    editDraft.pricing[0]!.inputPerMillion = 0.25
+    const editChanges = collectModelUsageConfigChanges(editDraft, snapshot)
+    expect(editChanges).toHaveLength(1)
+    expect(editChanges[0]).toEqual({
+      label: '单价 · gpt-4o-mini',
+      before: '对话 · USD 输入 0.15 / 缓存 0.075 / 输出 0.6',
+      after: '对话 · USD 输入 0.25 / 缓存 0.075 / 输出 0.6',
+    })
+    editDraft.pricing[0]!.inputPerMillion = 0.15
+    expect(collectModelUsageConfigChanges(editDraft, snapshot)).toEqual([])
+
+    // 缓存单价留空（同输入）与明确 0 的区分
+    const cacheDraft = makeBaseDraft()
+    cacheDraft.pricing[0]!.cachedInputPerMillion = ''
+    expect(collectModelUsageConfigChanges(cacheDraft, snapshot)[0]?.after).toContain('缓存 同输入')
+    cacheDraft.pricing[0]!.cachedInputPerMillion = '0.075'
+    expect(collectModelUsageConfigChanges(cacheDraft, snapshot)).toEqual([])
+
+    // 删除首条规则不影响后续未改动的规则，再补回相同规则归零
+    const removeDraft = makeBaseDraft()
+    removeDraft.pricing = [removeDraft.pricing[1]!]
+    expect(collectModelUsageConfigChanges(removeDraft, snapshot)).toEqual([
+      {
+        label: '移除单价 · gpt-4o-mini',
+        before: '对话 · USD 输入 0.15 / 缓存 0.075 / 输出 0.6',
+        after: '已移除',
+      },
+    ])
+    removeDraft.pricing = [
+      removeDraft.pricing[0]!,
+      {
+        model: 'gpt-4o-mini',
+        modelKind: 'chat_llm',
+        currency: 'USD',
+        inputPerMillion: '0.15',
+        cachedInputPerMillion: '0.075',
+        outputPerMillion: '0.6',
+      },
+    ]
+    expect(collectModelUsageConfigChanges(removeDraft, snapshot)).toEqual([])
+
+    // 新增规则（含空行与有效行）及移除新增行归零
+    const addDraft = makeBaseDraft()
+    addDraft.pricing = [
+      ...addDraft.pricing,
+      {
+        model: 'deepseek-chat',
+        modelKind: 'chat_llm',
+        currency: 'CNY',
+        inputPerMillion: '2',
+        cachedInputPerMillion: '0.2',
+        outputPerMillion: '3',
+      },
+      {
+        model: '',
+        modelKind: 'chat_llm',
+        currency: 'USD',
+        inputPerMillion: '0',
+        cachedInputPerMillion: '0',
+        outputPerMillion: '0',
+      },
+    ]
+    const addChanges = collectModelUsageConfigChanges(addDraft, snapshot)
+    expect(addChanges).toEqual([
+      {
+        label: '新增单价 · deepseek-chat',
+        before: '无',
+        after: '对话 · CNY 输入 2 / 缓存 0.2 / 输出 3',
+      },
+      {
+        label: '新增单价（第 4 行）',
+        before: '无',
+        after: '未填写模型名称（对话 · USD 输入 0 / 缓存 0 / 输出 0）',
+      },
+    ])
+    addDraft.pricing = addDraft.pricing.slice(0, 2)
+    expect(collectModelUsageConfigChanges(addDraft, snapshot)).toEqual([])
+
+    // 同名对话/嵌入规则与大小写变更均生成唯一可读标签
+    const sameNameSnap = createModelUsageConfigSnapshot({
+      ...serverCfg,
+      pricing: [
+        {
+          model: 'qwen3',
+          modelKind: 'chat_llm',
+          currency: 'CNY',
+          inputPerMillion: 1,
+          cachedInputPerMillion: 0.2,
+          outputPerMillion: 2,
+        },
+        {
+          model: 'qwen3',
+          modelKind: 'embedding',
+          currency: 'CNY',
+          inputPerMillion: 0.1,
+          cachedInputPerMillion: null,
+          outputPerMillion: 0,
+        },
+      ],
+    })
+    const sameNameDiff = collectModelUsageConfigChanges(
+      {
+        retentionDays: 30,
+        capturePreview: false,
+        previewHours: 24,
+        pricing: [
+          {
+            model: 'Qwen3',
+            modelKind: 'chat_llm',
+            currency: 'CNY',
+            inputPerMillion: '1',
+            cachedInputPerMillion: '0.2',
+            outputPerMillion: '2',
+          },
+          {
+            model: 'qwen3',
+            modelKind: 'embedding',
+            currency: 'CNY',
+            inputPerMillion: '0.2',
+            cachedInputPerMillion: '',
+            outputPerMillion: '0',
+          },
+        ],
+      },
+      sameNameSnap,
+    )
+    expect(sameNameDiff.map((item) => item.label)).toEqual([
+      '单价 · qwen3（对话）',
+      '单价 · qwen3（嵌入）',
+    ])
+    expect(sameNameDiff[0]?.before).toContain('qwen3 · ')
+    expect(sameNameDiff[0]?.after).toContain('Qwen3 · ')
+  })
+
+  it('校验单价表草稿并兼容数字类型输入', () => {
+    const valid = validatePricingDraft([
+      {
+        model: ' gpt-4o-mini ',
+        modelKind: 'chat_llm',
+        currency: 'USD',
+        inputPerMillion: 0.15,
+        cachedInputPerMillion: '',
+        outputPerMillion: 0.6,
+      },
+      {
+        model: 'text-embedding-3-small',
+        modelKind: 'embedding',
+        currency: 'USD',
+        inputPerMillion: '0.02',
+        cachedInputPerMillion: '99',
+        outputPerMillion: '99',
+      },
+    ])
+    expect(valid.error).toBeNull()
+    expect(valid.rules).toEqual([
+      {
+        model: 'gpt-4o-mini',
+        modelKind: 'chat_llm',
+        currency: 'USD',
+        inputPerMillion: 0.15,
+        cachedInputPerMillion: null,
+        outputPerMillion: 0.6,
+      },
+      {
+        model: 'text-embedding-3-small',
+        modelKind: 'embedding',
+        currency: 'USD',
+        inputPerMillion: 0.02,
+        cachedInputPerMillion: null,
+        outputPerMillion: 0,
+      },
+    ])
+
+    expect(
+      validatePricingDraft([
+        {
+          model: '   ',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: '0',
+          cachedInputPerMillion: '0',
+          outputPerMillion: '0',
+        },
+      ]).error,
+    ).toContain('空的模型名称')
+
+    expect(
+      validatePricingDraft([
+        {
+          model: 'gpt-4o-mini',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: '0.15',
+          cachedInputPerMillion: '0',
+          outputPerMillion: '0.6',
+        },
+        {
+          model: 'GPT-4O-MINI',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: '0.2',
+          cachedInputPerMillion: '0',
+          outputPerMillion: '0.6',
+        },
+      ]).error,
+    ).toContain('重复模型')
+
+    expect(
+      validatePricingDraft([
+        {
+          model: 'gpt-4o-mini',
+          modelKind: 'chat_llm',
+          currency: 'USD',
+          inputPerMillion: '-1',
+          cachedInputPerMillion: '0',
+          outputPerMillion: '0.6',
+        },
+      ]).error,
+    ).toContain('0 至 100,000')
+  })
+
+  it('调用与用量界面满足单主保存条、无嵌套交互、键盘无障碍与触控热区约束', () => {
+    // 统一走吸底 SaveBar，移除卡片内重复主按钮与粘滞脏态
+    expect(modelUsageSettings).not.toContain('markConfigDirty')
+    expect(modelUsageSettings).toContain(':disable-discard-when-idle="true"')
+    expect(modelUsageSettings).toContain(':changes="configChanges"')
+    expect(modelUsageSettings).toContain('subtab-unsaved')
+    const saveFootStart = modelUsageSettings.indexOf('<div class="cfg-save-foot">')
+    const saveFootEnd = modelUsageSettings.indexOf('</div>', saveFootStart)
+    expect(modelUsageSettings.slice(saveFootStart, saveFootEnd)).not.toContain('<UButton')
+
+    // 单价表桌面与移动端删除按钮均采用砖红破坏色
+    const deleteBtns = modelUsageSettings.match(
+      /color="error"[\s\S]*?@click="removePricingRow\(idx\)"/g,
+    )
+    expect(deleteBtns).toHaveLength(2)
+
+    // 桌面行与移动卡片防 Enter/Space 劫持，且移动端短 ID 链接移出 role="button"
+    expect(modelUsageSettings).toContain('@keydown.enter.self.prevent="toggleRowExpand(item)"')
+    expect(modelUsageSettings).toContain('@keydown.space.self.prevent="toggleRowExpand(item)"')
+    expect(modelUsageSettings).toContain('log-card-toggle')
+    expect(modelUsageSettings).toContain('log-card-refs-bar')
+
+    // 断点、字号、Tab 键盘漫游、拆解行语义与可点击标签 36px 触控热区
+    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
+    expect(modelUsageSettings).toContain('font-size: 22px;')
+    expect(modelUsageSettings).toContain(':aria-controls="subpanelId(')
+    expect(modelUsageSettings).toContain('role="tabpanel"')
+    expect(modelUsageSettings).toContain('onSubtabKeydown')
+    expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToPurposeLogs(row.purpose)"')
+    expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToModelLogs(row.model)"')
+    expect(modelUsageSettings).toMatch(/\.status-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/)
+
+    // 详情面板仅对短 ID 使用等宽字体，并补可点击状态标签 36px 触控热区
+    expect(modelUsageLogDetailPanel).not.toContain('kv-action-btn font-mono')
+    expect(modelUsageLogDetailPanel).toContain(
+      '>筛选 <span class="font-mono">{{ item.dreamRunId }}</span>',
+    )
+    expect(modelUsageLogDetailPanel).toContain(
+      '>筛选 <span class="font-mono">{{ item.jobId }}</span>',
+    )
+    expect(modelUsageLogDetailPanel).toMatch(
+      /\.status-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/,
+    )
   })
 })
