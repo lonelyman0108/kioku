@@ -5,7 +5,7 @@ import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { turnBuffer } from '../../db/schema'
 import { EntryService } from '../../memory/service'
-import { CHAT_LLM_SETTING_KEY, saveModelEndpoint } from '../../models/store'
+import { CHAT_LLM_SETTING_KEY, EMBEDDING_SETTING_KEY, saveModelEndpoint } from '../../models/store'
 import {
   createTestApp,
   entryInput,
@@ -353,5 +353,164 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     expect(preview.runtimeFamily).toBe('custom-ide')
     expect(preview.hostLimit).toBe(9_500)
     expect(preview.usedCatalogChars).toBeLessThanOrEqual(preview.catalogBudget)
+  })
+
+  it('prompt.submit 跳过极短纯确认句免调嵌入，session.start 在项目相关满 5 条时收缩近期列表并截断长会话摘要', async () => {
+    const masterKey = testMasterKey()
+    const app = createTestApp(database, { masterKey })
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    // 启动本地计数桩服务：若 prompt.submit 对纯确认句仍触发嵌入请求，将立刻命中计数并暴露问题
+    let embedHits = 0
+    const fakeServer = await import('node:http').then(
+      ({ createServer }) =>
+        new Promise<{ baseUrl: string; close: () => Promise<void> }>((resolve) => {
+          const srv = createServer((_req, res) => {
+            embedHits++
+            res.writeHead(500)
+            res.end('should not be called')
+          })
+          srv.listen(0, '127.0.0.1', () => {
+            const addr = srv.address()
+            const port = typeof addr === 'object' && addr ? addr.port : 0
+            resolve({
+              baseUrl: `http://127.0.0.1:${port}/v1`,
+              close: () => new Promise<void>((done) => srv.close(() => done())),
+            })
+          })
+        }),
+    )
+
+    try {
+      await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+        baseUrl: fakeServer.baseUrl,
+        model: 'embed-test',
+        apiKey: null,
+        enabled: true,
+      })
+
+      // 建立 5 条当前项目专属记忆（其中第 1 条为超 2,000 字长手册）+ 5 条通用近期记忆 + 1 条超长会话摘要
+      for (let i = 1; i <= 5; i++) {
+        await entrySvc.create(
+          consoleScope,
+          entryInput({
+            title: `本项目规范 ${i}`,
+            summary: `本项目规范摘要 ${i}`,
+            content:
+              i === 1
+                ? '本项目 alpha-proj 长篇架构规范与接口明细。'.repeat(120)
+                : `本项目 alpha-proj 的第 ${i} 条规范。`,
+            projects: ['alpha-proj'],
+          }),
+        )
+      }
+      for (let i = 1; i <= 5; i++) {
+        await entrySvc.create(
+          consoleScope,
+          entryInput({
+            title: `通用近期记录 ${i}`,
+            summary: `通用近期摘要 ${i}`,
+            content: `跨项目通用近期记录正文 ${i}。`,
+          }),
+        )
+      }
+      await entrySvc.writeEpisode({
+        title: '长篇排查会话',
+        content: '排查数据库慢查询并调整索引配置与连接池参数。'.repeat(20),
+        deviceKey: 'dev-mac',
+        projectSlug: 'alpha-proj',
+        envs: ['mac'],
+        realms: [],
+        projects: ['alpha-proj'],
+      })
+
+      const key = await issueTestApiKey(database, {
+        runtimeFamily: 'generic',
+        envs: ['mac'],
+        canWrite: true,
+      })
+
+      // 1. 纯确认句 prompt.submit 直接短路，零嵌入请求、零召回注入
+      for (const prompt of ['继续', '好的，谢谢！', '   ']) {
+        const res = await app.request('/v1/lifecycle/event', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${key.key}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            event: 'prompt.submit',
+            sessionId: 'sess-skip',
+            prompt,
+          }),
+        })
+        expect(res.status).toBe(200)
+        const parsed = LifecycleEventResponse.parse(await res.json())
+        expect(parsed).toEqual({
+          hostOutput: { mode: 'none', value: null },
+          shortIds: [],
+        })
+      }
+      expect(embedHits).toBe(0)
+
+      // 2. 项目相关已满 5 条时，近期更新的记忆收缩为 3 条，且长会话摘要被单行截断
+      const fullProjRes = await app.request('/v1/lifecycle/event', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          event: 'session.start',
+          sessionId: 'sess-full-proj',
+          deviceKey: 'dev-mac',
+          project: { repoName: 'org/alpha-proj' },
+        }),
+      })
+      expect(fullProjRes.status).toBe(200)
+      const fullProjBody = LifecycleEventResponse.parse(await fullProjRes.json())
+      const fullText = String((fullProjBody.hostOutput.value as { context?: string }).context ?? '')
+      const summaryLine = fullText.split('\n').find((line) => line.includes('长篇排查会话：')) ?? ''
+      expect(summaryLine.endsWith('…')).toBe(true)
+      const longRelatedLine =
+        fullText.split('\n').find((line) => line.includes('本项目规范 1')) ?? ''
+      expect(longRelatedLine).toContain('view="outline"')
+      const recentSection = fullText.split('## 近期更新的记忆')[1] ?? ''
+      const recentBullets = recentSection.split('\n').filter((line) => line.trim().startsWith('- '))
+      expect(recentBullets).toHaveLength(3)
+
+      // 3. 无项目相关命中时，近期更新的记忆保持最多 5 条
+      const emptyProjRes = await app.request('/v1/lifecycle/event', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          event: 'session.start',
+          sessionId: 'sess-empty-proj',
+          deviceKey: 'dev-mac',
+          project: { repoName: 'org/other-proj' },
+        }),
+      })
+      expect(emptyProjRes.status).toBe(200)
+      const emptyProjBody = LifecycleEventResponse.parse(await emptyProjRes.json())
+      const emptyText = String(
+        (emptyProjBody.hostOutput.value as { context?: string }).context ?? '',
+      )
+      const emptyRecentSection = emptyText.split('## 近期更新的记忆')[1] ?? ''
+      const emptyRecentBullets = emptyRecentSection
+        .split('\n')
+        .filter((line) => line.trim().startsWith('- '))
+      expect(emptyRecentBullets).toHaveLength(5)
+    } finally {
+      await fakeServer.close()
+    }
   })
 })

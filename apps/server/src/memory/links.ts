@@ -3,7 +3,7 @@ import {
   type EntryKind,
   type EntryLinkNeighbor,
 } from '@kioku/contracts'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import {
   hasExclusiveSceneConflict,
@@ -124,6 +124,7 @@ export interface OneHopNeighbor {
   disclosure: string | null
   updatedAt: string
   lastChangeSummary: string | null
+  charCount: number
   linkRelation: string | null
   score: number
   viaSeedShortId: string
@@ -200,6 +201,7 @@ export async function expandOneHopNeighbors(
     disclosure: entries.disclosure,
     updatedAt: entries.updatedAt,
     lastChangeSummary: entries.lastChangeSummary,
+    charCount: sql<number>`char_length(${entries.content})::int`,
   }
 
   const [outRows, inRows] = await Promise.all([
@@ -249,6 +251,7 @@ export async function expandOneHopNeighbors(
         disclosure: row.disclosure,
         updatedAt: row.updatedAt.toISOString(),
         lastChangeSummary: row.lastChangeSummary,
+        charCount: Number(row.charCount ?? 0),
         linkRelation: edgeInfo.relation,
         score,
         viaSeedShortId: edgeInfo.seed.shortId,

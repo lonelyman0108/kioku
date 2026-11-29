@@ -16,6 +16,7 @@ export const MAX_QUERY_CHARS = 2000
 export const DEFAULT_RECALL_LIMIT = 8
 export const DEFAULT_MIN_SCORE = 0.22
 export const RELEVANCE_FLOOR = 0.15
+export const RECALL_LONG_ENTRY_CHARS = 2_000
 
 const PER_PATH_LIMIT = 32
 const LINK_SEED_LIMIT = 3
@@ -140,6 +141,7 @@ interface EntryHitRow {
   disclosure: string | null
   updatedAt: string
   lastChangeSummary: string | null
+  charCount: number
 }
 
 interface HitAccumulator {
@@ -205,6 +207,7 @@ export async function recallEntries(
           disclosure: entries.disclosure,
           updatedAt: entries.updatedAt,
           lastChangeSummary: entries.lastChangeSummary,
+          charCount: sql<number>`char_length(${entries.content})::int`,
           similarity: sql<number>`1 - (${entryEmbeddings.embedding} <=> ${literal}::vector)`,
         })
         .from(entryEmbeddings)
@@ -229,6 +232,7 @@ export async function recallEntries(
           disclosure: r.disclosure,
           updatedAt: r.updatedAt.toISOString(),
           lastChangeSummary: r.lastChangeSummary,
+          charCount: Number(r.charCount ?? 0),
         })
         acc.semantic = Math.max(0, Number(r.similarity))
         acc.via.add('semantic')
@@ -256,6 +260,7 @@ export async function recallEntries(
         disclosure: string | null
         updated_at: Date | string
         last_change_summary: string | null
+        char_count: number | string
         score: string
         scale: string
       }>(sql`
@@ -266,6 +271,7 @@ export async function recallEntries(
             ${entries.realms} as realms, ${entries.projects} as projects,
             ${entries.runtimes} as runtimes, ${entries.disclosure} as disclosure,
             ${entries.updatedAt} as updated_at, ${entries.lastChangeSummary} as last_change_summary,
+            char_length(${entries.content})::int as char_count,
             ${entries.fts} as fts, length(${entries.fts}) as dl
           from ${entries}
           where ${readable} and ${entries.fts} @@ ${anyTermQuery(terms)}::tsquery
@@ -296,11 +302,12 @@ export async function recallEntries(
         )
         select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned,
           c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
+          c.char_count,
           sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / greatest(nullif((select avg(dl) from cand), 0), 1)))) as score,
           (select max(w) from idf) as scale
         from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme
         group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned,
-          c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary
+          c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary, c.char_count
         order by score desc, c.is_pinned desc, c.short_id asc
         limit ${PER_PATH_LIMIT}`)
 
@@ -323,6 +330,7 @@ export async function recallEntries(
           disclosure: r.disclosure,
           updatedAt: updatedIso,
           lastChangeSummary: r.last_change_summary,
+          charCount: Number(r.char_count ?? 0),
         })
         const raw = Number(r.score)
         acc.fulltext = raw / (raw + 0.7 * Math.max(Math.LN10, Number(r.scale)))
@@ -385,6 +393,7 @@ export async function recallEntries(
         disclosure: h.row.disclosure,
         updatedAt: h.row.updatedAt,
         lastChangeSummary: h.row.lastChangeSummary,
+        charCount: h.row.charCount,
         score,
         via: [...h.via],
         cues,
@@ -436,6 +445,7 @@ export async function recallEntries(
               disclosure: n.disclosure,
               updatedAt: n.updatedAt,
               lastChangeSummary: n.lastChangeSummary,
+              charCount: n.charCount,
               linkRelation: n.linkRelation,
               score: linkScore,
               via: ['link'],
@@ -470,7 +480,11 @@ export function formatRecallBlock(
     const scopeHint = tags.length ? ` [${tags.join(', ')}]` : ''
     const updated = c.updatedAt ? ` · 更新 ${c.updatedAt.slice(0, 10)}` : ''
     const cue = c.cues.length ? ` — ${clipChars(c.cues.join('；'), 160)}` : ''
-    return `- (${score}) ${label}${scopeHint}${updated}${cue}`
+    const sizeHint =
+      c.charCount !== undefined && c.charCount >= RECALL_LONG_ENTRY_CHARS
+        ? `（约 ${(c.charCount / 1000).toFixed(1)}k 字，建议先 view="outline"）`
+        : ''
+    return `- (${score}) ${label}${scopeHint}${updated}${cue}${sizeHint}`
   })
   const attr = sessionId ? ` session_id="${inlineText(sessionId).replace(/"/g, '')}"` : ''
   return `<recall${attr}>\n${lines.join('\n')}\n</recall>`

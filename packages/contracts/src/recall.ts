@@ -220,6 +220,7 @@ export const RecallCandidate = z
     disclosure: z.string().nullable(),
     updatedAt: z.string().optional(),
     lastChangeSummary: z.string().nullable().optional(),
+    charCount: z.number().int().nonnegative().optional(),
     linkRelation: z.string().nullable().optional(),
     score: z.number(),
     via: z.array(RecallVia),
