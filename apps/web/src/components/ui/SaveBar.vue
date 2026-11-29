@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { icons } from '../../icons'
 
@@ -21,7 +21,7 @@ const props = withDefaults(
     submitType?: 'submit' | 'button'
     discardLabel?: string
     saveLabel?: string
-    saveShortcut?: string | null
+    saveShortcut?: string | readonly string[] | null
   }>(),
   {
     saving: false,
@@ -36,6 +36,10 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ discard: []; save: [] }>()
 const showDiff = ref(false)
+const shortcutKeys = computed<readonly string[]>(() => {
+  if (!props.saveShortcut) return []
+  return Array.isArray(props.saveShortcut) ? props.saveShortcut : [props.saveShortcut]
+})
 watch(
   () => props.count,
   (count) => {
@@ -88,9 +92,9 @@ watch(
         @click="props.submitType === 'button' ? emit('save') : undefined"
       >
         {{ props.saveLabel }}
-        <span v-if="props.saveShortcut" class="save-kbd" aria-hidden="true">{{
-          props.saveShortcut
-        }}</span>
+        <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
+          <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
+        </span>
       </UButton>
     </div>
     <div v-if="showDiff && (props.changes?.length || $slots.diff)" class="save-diff-wrap">
@@ -158,8 +162,10 @@ watch(
   flex: 1;
 }
 .save-kbd {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
 }
 @media (max-width: 767.98px), (pointer: coarse) {
   .save-kbd {

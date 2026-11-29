@@ -1114,7 +1114,7 @@ onBeforeUnmount(() => {
               @click="selectCandidate(cand)"
             >
               <span class="cand-title">{{ cand.title }}</span>
-              <span class="cand-score">{{ cand.score.toFixed(2) }}</span>
+              <span class="cand-score tabular-nums">{{ cand.score.toFixed(2) }}</span>
             </button>
             <button
               type="button"
@@ -1123,7 +1123,7 @@ onBeforeUnmount(() => {
               :disabled="applyBusy"
               @click="switchToCreate"
             >
-              <UIcon :name="icons.add" class="cand-icon" />
+              <UIcon :name="icons.add" class="cand-icon" aria-hidden="true" />
               存为新记忆
             </button>
           </div>
@@ -1527,10 +1527,14 @@ onBeforeUnmount(() => {
             size="sm"
             :icon="isRefineMode ? icons.sparkles : hasChatModel ? icons.capture : icons.search"
             :disabled="!rawText.trim()"
+            :title="`${isRefineMode ? '生成修订方案' : hasChatModel ? '匹配归并方案' : '检索候选目标'}（${submitShortcut}）`"
             @click="runCapturePlan()"
           >
             {{ isRefineMode ? '生成修订方案' : hasChatModel ? '匹配归并方案' : '检索候选目标' }}
-            <span class="shortcut-hint" aria-hidden="true">{{ submitShortcut }}</span>
+            <span class="shortcut-hint" aria-hidden="true">
+              <UKbd value="meta" variant="solid" />
+              <UKbd value="enter" variant="solid" />
+            </span>
           </UButton>
         </div>
       </div>
@@ -1573,10 +1577,14 @@ onBeforeUnmount(() => {
             :icon="icons.check"
             :loading="applyBusy"
             :disabled="!canConfirmCreate"
+            :title="`确认新建记忆（${submitShortcut}）`"
             @click="confirmCreate"
           >
             确认新建记忆
-            <span class="shortcut-hint" aria-hidden="true">{{ submitShortcut }}</span>
+            <span class="shortcut-hint" aria-hidden="true">
+              <UKbd value="meta" variant="solid" />
+              <UKbd value="enter" variant="solid" />
+            </span>
           </UButton>
         </div>
       </div>
@@ -1657,12 +1665,18 @@ onBeforeUnmount(() => {
             :icon="icons.check"
             :loading="applyBusy"
             :disabled="!canConfirmMerge"
+            :title="
+              integrityWarning
+                ? undefined
+                : `${isRefineMode ? '确认应用修订' : '确认归并'}（${submitShortcut}）`
+            "
             @click="confirmMerge"
           >
             {{ isRefineMode ? '确认应用修订' : '确认归并' }}
-            <span v-if="!integrityWarning" class="shortcut-hint" aria-hidden="true">{{
-              submitShortcut
-            }}</span>
+            <span v-if="!integrityWarning" class="shortcut-hint" aria-hidden="true">
+              <UKbd value="meta" variant="solid" />
+              <UKbd value="enter" variant="solid" />
+            </span>
           </UButton>
         </div>
       </div>
@@ -1842,7 +1856,6 @@ onBeforeUnmount(() => {
 }
 .cand-score {
   flex: none;
-  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ui-text-dimmed);
 }
@@ -2082,8 +2095,10 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .shortcut-hint {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
 }
 .secret-alert-box {
   display: flex;

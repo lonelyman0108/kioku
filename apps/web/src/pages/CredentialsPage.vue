@@ -582,9 +582,16 @@ onBeforeUnmount(() => {
         <span class="subbar-summary tabular-nums">
           {{ filterSummary }} · <strong>{{ filteredItems.length }}</strong>
         </span>
-        <button v-if="isFiltered" type="button" class="subbar-reset" @click="resetFilters">
+        <UButton
+          v-if="isFiltered"
+          size="xs"
+          color="neutral"
+          variant="link"
+          class="p-0"
+          @click="resetFilters"
+        >
           清除筛选
-        </button>
+        </UButton>
       </div>
 
       <div class="list-scroll">
@@ -822,13 +829,6 @@ onBeforeUnmount(() => {
 }
 .subbar-summary strong {
   color: var(--ui-text-highlighted);
-}
-.subbar-reset {
-  font-size: 12px;
-  color: var(--ui-text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
 }
 .list-scroll {
   flex: 1;

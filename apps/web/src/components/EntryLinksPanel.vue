@@ -43,7 +43,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
 <template>
   <div v-if="outboundLinks.length || backlinks.length" class="links-panel" :class="{ compact }">
     <section v-if="outboundLinks.length" class="links-section">
-      <SectionHeading title="出链" :icon="icons.promote" :level="3">
+      <SectionHeading title="出链" :icon="icons.promote" :level="3" :compact="compact">
         <template #hint>
           <span class="links-count tabular-nums">{{ outboundLinks.length }}</span>
         </template>
@@ -79,7 +79,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
     </section>
 
     <section v-if="backlinks.length" class="links-section">
-      <SectionHeading title="反链" :icon="icons.backlink" :level="3">
+      <SectionHeading title="反链" :icon="icons.backlink" :level="3" :compact="compact">
         <template #hint>
           <span class="links-count tabular-nums">{{ backlinks.length }}</span>
         </template>
@@ -130,14 +130,6 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
-}
-.links-panel.compact :deep(.section-head) {
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--ui-rule);
-}
-.links-panel.compact :deep(.section-title) {
-  font-size: 12px;
-  font-weight: 600;
 }
 .links-section {
   display: flex;

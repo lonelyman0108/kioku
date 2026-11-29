@@ -1660,7 +1660,11 @@ onBeforeUnmount(() => {
                     "
                     aria-hidden="true"
                   >
-                    <UIcon :name="isHighRisk(s) ? icons.lock : icons.reveal" class="q-mark-icon" />
+                    <UIcon
+                      :name="isHighRisk(s) ? icons.lock : icons.reveal"
+                      class="q-mark-icon"
+                      aria-hidden="true"
+                    />
                   </span>
 
                   <span class="q-body">
@@ -1693,25 +1697,30 @@ onBeforeUnmount(() => {
                 <span>安全快批（{{ visibleSafeItems.length }}）</span>
               </span>
               <div class="queue-group-actions">
-                <button
-                  type="button"
-                  class="group-mini-btn"
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="allSafeSelected ? icons.cancel : icons.check"
                   :disabled="batchBusy || batchDismissBusy || activeCardBusyOrEditing"
+                  class="shrink-0 whitespace-nowrap"
                   @click="toggleSelectAllSafe"
                 >
                   {{ allSafeSelected ? '取消全选' : '全选' }}
-                </button>
-                <button
+                </UButton>
+                <UButton
                   v-if="selectedSafeItems.length === 0"
-                  type="button"
-                  class="group-mini-btn is-apply"
-                  :disabled="
-                    batchBusy || batchDismissBusy || busyId !== null || activeCardBusyOrEditing
-                  "
+                  size="xs"
+                  color="success"
+                  variant="outline"
+                  :icon="icons.listChecks"
+                  :loading="batchBusy"
+                  :disabled="batchDismissBusy || busyId !== null || activeCardBusyOrEditing"
+                  class="shrink-0 whitespace-nowrap"
                   @click="batchApplySafe(visibleSafeItems)"
                 >
                   {{ batchBusy ? '应用中…' : '全部应用' }}
-                </button>
+                </UButton>
               </div>
             </div>
 
@@ -1782,14 +1791,16 @@ onBeforeUnmount(() => {
       <footer v-if="selectedSafeItems.length > 0" class="queue-batch-bar">
         <div class="batch-bar-top tabular-nums">
           <span>已选 {{ selectedSafeItems.length }} 条安全快批项</span>
-          <button
-            type="button"
-            class="batch-clear-btn"
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="link"
+            class="p-0"
             :disabled="batchBusy || batchDismissBusy"
             @click="clearSafeSelection"
           >
             取消选择
-          </button>
+          </UButton>
         </div>
         <div class="batch-bar-actions">
           <UButton
@@ -2177,27 +2188,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
 }
-.group-mini-btn {
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.group-mini-btn:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.group-mini-btn.is-apply {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-  font-weight: 500;
-}
-.group-mini-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 
 .queue-list {
   display: flex;
@@ -2423,16 +2413,6 @@ onBeforeUnmount(() => {
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.batch-clear-btn {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-muted);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.batch-clear-btn:hover {
-  color: var(--ui-text-highlighted);
-}
 .batch-bar-actions {
   display: flex;
   align-items: center;
@@ -2610,10 +2590,6 @@ onBeforeUnmount(() => {
     width: 36px;
     height: 36px;
     margin: -8px -4px -8px -8px;
-  }
-  .group-mini-btn {
-    min-height: 32px;
-    padding: 4px 10px;
   }
 }
 </style>

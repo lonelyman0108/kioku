@@ -39,7 +39,7 @@ import {
   writeStoredString,
 } from '../uiState'
 
-const RING_SIZE = 20
+const RING_SIZE = 18
 const RING_STROKE = 2
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -733,10 +733,12 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   <span class="issue-id-reason">{{ fi.reason }}</span>
                 </div>
 
-                <button
+                <UButton
                   v-if="item.failedItems.length > PARTIAL_FAILED_COLLAPSE_THRESHOLD"
-                  type="button"
-                  class="issue-expand-btn"
+                  size="xs"
+                  color="neutral"
+                  variant="link"
+                  class="self-start p-0"
                   @click="toggleFailedItemsExpand(item.key)"
                 >
                   {{
@@ -744,18 +746,17 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                       ? `展开其余 ${hiddenFailedCount(item)} 项`
                       : '收起明细'
                   }}
-                </button>
+                </UButton>
               </div>
 
               <div class="issue-actions">
                 <UButton
                   size="xs"
-                  color="neutral"
+                  color="primary"
                   variant="outline"
                   :icon="icons.refresh"
                   :loading="retryingKey === item.key"
                   :disabled="isRetryButtonDisabled(item)"
-                  class="ink-outline-btn"
                   @click="retryHistoryItem(item)"
                 >
                   {{ retryButtonLabel(item) }}
@@ -781,15 +782,17 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             <h3 class="section-title">记忆整理</h3>
             <div class="section-meta-right">
               <span class="section-hint">{{ dreamQueueSummaryText }}</span>
-              <button
+              <UButton
                 v-if="queuedCount >= 2"
-                type="button"
-                class="text-link-btn"
-                :disabled="clearingQueue"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.eraser"
+                :loading="clearingQueue"
                 @click="clearQueue"
               >
                 {{ clearingQueue ? '清空中…' : '清空队列' }}
-              </button>
+              </UButton>
             </div>
           </div>
 
@@ -836,19 +839,26 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 </div>
 
                 <div class="tl-actions">
-                  <RouterLink :to="{ name: 'organize' }" class="quiet-action" @click="open = false">
-                    <UIcon :name="icons.listChecks" class="quiet-icon" aria-hidden="true" />
-                    <span>前往整理</span>
-                  </RouterLink>
-                  <button
-                    type="button"
-                    class="quiet-action is-danger"
-                    :disabled="cancellingDream"
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="icons.listChecks"
+                    :to="{ name: 'organize' }"
+                    @click="open = false"
+                  >
+                    前往整理
+                  </UButton>
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    :icon="icons.stop"
+                    :loading="cancellingDream"
                     @click="cancelDream"
                   >
-                    <UIcon :name="icons.stop" class="quiet-icon" aria-hidden="true" />
-                    <span>{{ cancellingDream ? '取消中…' : '取消' }}</span>
-                  </button>
+                    {{ cancellingDream ? '取消中…' : '取消' }}
+                  </UButton>
                 </div>
               </div>
             </div>
@@ -869,15 +879,18 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     {{ formatDreamTaskScope(q.mode, q.params, q.targetCount) }}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  class="quiet-action"
-                  :disabled="removingQueueId === q.id || clearingQueue"
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.cancel"
+                  :loading="removingQueueId === q.id"
+                  :disabled="clearingQueue"
+                  class="shrink-0"
                   @click="removeQueuedTask(q.id, dreamModeLabels[q.mode])"
                 >
-                  <UIcon :name="icons.cancel" class="quiet-icon" aria-hidden="true" />
-                  <span>移出</span>
-                </button>
+                  移出
+                </UButton>
               </div>
             </div>
           </div>
@@ -920,15 +933,16 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             </div>
 
             <div class="tl-actions">
-              <button
-                type="button"
-                class="quiet-action is-danger"
-                :disabled="cancellingBackfill"
+              <UButton
+                size="xs"
+                color="error"
+                variant="ghost"
+                :icon="icons.stop"
+                :loading="cancellingBackfill"
                 @click="cancelBackfill"
               >
-                <UIcon :name="icons.stop" class="quiet-icon" aria-hidden="true" />
-                <span>{{ cancellingBackfill ? '取消中…' : '取消' }}</span>
-              </button>
+                {{ cancellingBackfill ? '取消中…' : '取消' }}
+              </UButton>
             </div>
           </div>
 
@@ -960,7 +974,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 
           <div v-else-if="modelsSettingsQuery.data.value" class="vec-unconfigured">
             <span class="section-empty-line">尚未启用嵌入模型</span>
-            <RouterLink :to="settingsRoute('embed')" class="text-link-btn" @click="open = false">
+            <RouterLink
+              :to="settingsRoute('embed')"
+              class="text-primary text-xs"
+              @click="open = false"
+            >
               嵌入与索引
             </RouterLink>
           </div>
@@ -977,7 +995,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             <span class="history-fold-lead">
               <UIcon
                 :name="historyExpanded ? icons.chevronDown : icons.chevronRight"
-                class="quiet-icon"
+                class="fold-icon"
                 aria-hidden="true"
               />
               <span>近期记录（{{ archivedHistory.length }}）</span>
@@ -1028,16 +1046,19 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   </p>
                 </div>
 
-                <button
+                <UButton
                   v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
-                  type="button"
-                  class="quiet-action shrink-0"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.refresh"
+                  :loading="retryingKey === item.key"
                   :disabled="isRerunButtonDisabled(item)"
+                  class="shrink-0"
                   @click="retryHistoryItem(item, 'full')"
                 >
-                  <UIcon :name="icons.refresh" class="quiet-icon" aria-hidden="true" />
-                  <span>重新发起</span>
-                </button>
+                  重新发起
+                </UButton>
               </li>
             </ul>
 
@@ -1056,8 +1077,9 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 1px solid var(--ui-border-accented);
   background: transparent;
   color: var(--ui-text-muted);
@@ -1066,6 +1088,10 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 .task-trigger:hover {
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
+}
+.task-trigger:focus-visible {
+  outline: 2px solid var(--ui-rule);
+  outline-offset: -2px;
 }
 .task-trigger.is-running {
   border-color: var(--ui-rule);
@@ -1081,12 +1107,18 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 .task-trigger.has-badge {
   margin-right: 3px;
 }
+@media (max-width: 639.98px) {
+  .task-trigger {
+    width: 30px;
+    height: 30px;
+  }
+}
 
 .idle-icon {
   display: inline-block;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   color: currentColor;
 }
 .idle-icon.is-error {
@@ -1101,8 +1133,8 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex: none;
 }
 .ring-svg {
@@ -1121,7 +1153,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 .ring-count {
   position: absolute;
-  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
@@ -1137,7 +1168,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   padding: 0 3px;
   background: var(--ui-error);
   color: var(--ui-text-inverted);
-  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   line-height: 14px;
@@ -1187,24 +1217,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
-}
-.text-link-btn {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 12px;
-  color: var(--ui-text);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 65%, transparent);
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.text-link-btn:hover:not(:disabled) {
-  text-decoration-color: currentColor;
-}
-.text-link-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 /* 异常任务卡片 */
@@ -1277,26 +1289,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-toned);
   overflow-wrap: anywhere;
 }
-.issue-expand-btn {
-  align-self: flex-start;
-  padding: 2px 0 0;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.issue-expand-btn:hover {
-  color: var(--ui-text-highlighted);
-}
 .issue-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-top: 2px;
-}
-.ink-outline-btn {
-  border-color: var(--ui-rule);
 }
 
 .status-tag {
@@ -1408,7 +1405,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-highlighted);
 }
 .tl-stat {
-  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ui-text-toned);
   white-space: nowrap;
@@ -1440,7 +1436,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-highlighted);
 }
 .tl-seq {
-  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -1472,35 +1467,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   animation: kioku-indeterminate 1.4s ease-in-out infinite;
 }
 
-.quiet-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.quiet-action:hover:not(:disabled) {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.quiet-action.is-danger {
-  color: var(--ui-error);
-}
-.quiet-action.is-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ui-error) 10%, var(--ui-bg-bright));
-  color: var(--ui-error);
-}
-.quiet-action:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.quiet-icon {
+.fold-icon {
   display: inline-block;
   flex: none;
   width: 13px;
@@ -1524,7 +1491,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   gap: 6px;
 }
 .vec-ratio {
-  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-highlighted);

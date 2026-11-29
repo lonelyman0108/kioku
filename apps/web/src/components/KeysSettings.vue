@@ -255,18 +255,14 @@ async function confirmRevoke() {
                     class="w-full"
                   >
                     <template v-if="filter.q" #trailing>
-                      <button
-                        type="button"
-                        class="filter-clear-x"
+                      <UButton
+                        :icon="icons.cancel"
+                        size="xs"
+                        color="neutral"
+                        variant="link"
                         aria-label="清空搜索词"
                         @click="filter.q = ''"
-                      >
-                        <UIcon
-                          :name="icons.cancel"
-                          class="inline-block size-3.5"
-                          aria-hidden="true"
-                        />
-                      </button>
+                      />
                     </template>
                   </UInput>
                 </div>
@@ -783,16 +779,6 @@ async function confirmRevoke() {
 .filter-search-wrap {
   flex: 1 1 11rem;
   min-width: 10rem;
-}
-.filter-clear-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-}
-.filter-clear-x:hover {
-  color: var(--ui-text-highlighted);
 }
 .filter-select {
   min-width: 8.25rem;

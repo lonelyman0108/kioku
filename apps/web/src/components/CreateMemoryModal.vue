@@ -504,9 +504,18 @@ onBeforeUnmount(() => {
         <UButton color="neutral" variant="ghost" :disabled="saving" @click="open = false">
           取消
         </UButton>
-        <UButton :icon="icons.check" :loading="saving" :disabled="!canSubmit" @click="submit">
+        <UButton
+          :icon="icons.check"
+          :loading="saving"
+          :disabled="!canSubmit"
+          :title="`创建记忆（${submitShortcut}）`"
+          @click="submit"
+        >
           创建
-          <span class="shortcut-hint" aria-hidden="true">{{ submitShortcut }}</span>
+          <span class="shortcut-hint" aria-hidden="true">
+            <UKbd value="meta" variant="solid" />
+            <UKbd value="enter" variant="solid" />
+          </span>
         </UButton>
       </div>
     </template>
@@ -679,8 +688,10 @@ onBeforeUnmount(() => {
   background: var(--ui-bg);
 }
 .shortcut-hint {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
 }
 @media (max-width: 767.98px), (pointer: coarse) {
   .shortcut-hint {

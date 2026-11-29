@@ -572,7 +572,6 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-mono);
   font-size: 12px;
 }
 .stat-add {

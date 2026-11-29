@@ -218,7 +218,7 @@ provide(LOGOUT, logout)
   <UDashboardGroup class="flex-col">
     <header class="shrink-0 border-b border-rule">
       <div class="console-header-inner flex h-13 items-stretch">
-        <RouterLink :to="{ name: 'memories' }" class="flex shrink-0 items-center">
+        <RouterLink :to="{ name: 'memories' }" class="console-brand flex shrink-0 items-center">
           <KiokuMark />
         </RouterLink>
 
@@ -233,7 +233,7 @@ provide(LOGOUT, logout)
           >
             <UIcon :name="item.icon" class="nav-icon" aria-hidden="true" />
             {{ item.label }}
-            <span v-if="item.count" class="nav-count">
+            <span v-if="item.count" class="nav-count tabular-nums">
               {{ item.count }}<span class="sr-only"> 条待确认</span>
             </span>
           </RouterLink>
@@ -246,13 +246,20 @@ provide(LOGOUT, logout)
           />
           <UButton
             size="sm"
+            color="primary"
+            variant="outline"
             :icon="icons.capture"
+            label="随手记"
             :title="`记录一条习惯、约定或事实更新，自动归并至既有记忆（${captureShortcut}）`"
             class="shrink-0 whitespace-nowrap"
             @click="openQuickCapture"
           >
-            <span>随手记</span>
-            <span class="capture-kbd" aria-hidden="true">{{ captureShortcut }}</span>
+            <template #trailing>
+              <span class="capture-kbd" aria-hidden="true">
+                <UKbd value="meta" variant="subtle" />
+                <UKbd value="j" variant="subtle" />
+              </span>
+            </template>
           </UButton>
           <UDashboardSearchButton
             size="sm"
@@ -272,6 +279,7 @@ provide(LOGOUT, logout)
             >
               <UButton
                 ref="accountButton"
+                size="sm"
                 :icon="icons.account"
                 :label="displayName"
                 :title="displayName"
@@ -313,7 +321,7 @@ provide(LOGOUT, logout)
                 >
                   <UIcon :name="item.icon" class="nav-icon" aria-hidden="true" />
                   {{ item.label }}
-                  <span v-if="item.count" class="nav-count">
+                  <span v-if="item.count" class="nav-count tabular-nums">
                     {{ item.count }}<span class="sr-only"> 条待确认</span>
                   </span>
                 </RouterLink>
@@ -346,7 +354,7 @@ provide(LOGOUT, logout)
                   </p>
                   <RouterLink
                     :to="settingsRoute('account')"
-                    class="flex w-full items-center gap-2 py-1.5 text-left text-sm/6"
+                    class="drawer-account-action flex w-full items-center gap-2 text-left text-sm/6 transition-colors"
                     @click="navOpen = false"
                   >
                     <UIcon
@@ -358,7 +366,7 @@ provide(LOGOUT, logout)
                   </RouterLink>
                   <button
                     type="button"
-                    class="flex w-full cursor-pointer items-center gap-2 py-1.5 text-left text-sm/6"
+                    class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
                     @click="logout"
                   >
                     <UIcon
@@ -437,16 +445,26 @@ provide(LOGOUT, logout)
   color: currentColor;
 }
 .nav-count {
-  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   color: var(--ui-error);
 }
 .capture-kbd {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  opacity: 0.78;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+.drawer-account-action {
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  padding: 6px 8px;
+  color: var(--ui-text);
+}
+.drawer-account-action:hover {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
 }
 @media (max-width: 1120px) {
   .console-header-inner {
@@ -484,6 +502,23 @@ provide(LOGOUT, logout)
   }
   .mobile-nav-trigger {
     display: inline-flex;
+  }
+}
+@media (max-width: 479.98px) {
+  .console-header-inner {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .console-brand :deep(svg) {
+    width: auto;
+    height: 24px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions > :deep(button:not(.task-trigger)) {
+    gap: 3px;
+    padding-inline: 6px;
   }
 }
 </style>

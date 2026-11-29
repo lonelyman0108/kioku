@@ -206,7 +206,15 @@ function onRetryFromPopover() {
       <div class="rail-section-title">发起整理</div>
       <div class="rail-actions">
         <template v-if="meLoaded && !hasChatModel">
-          <UButton size="xs" :icon="icons.shieldCheck" block @click="emit('openSweep')">
+          <UButton
+            size="xs"
+            color="primary"
+            variant="solid"
+            :icon="icons.shieldCheck"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
+            @click="emit('openSweep')"
+          >
             结构检查
           </UButton>
           <UButton
@@ -216,6 +224,7 @@ function onRetryFromPopover() {
             :icon="icons.models"
             :to="settingsRoute('models')"
             block
+            class="justify-start gap-1.5 px-2 py-1"
           >
             前往模型设置
           </UButton>
@@ -223,10 +232,13 @@ function onRetryFromPopover() {
         <template v-else>
           <UButton
             size="xs"
+            color="primary"
+            variant="solid"
             :icon="icons.sparkles"
             :loading="standardBusy"
             :disabled="standardDisabled"
             block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runStandard')"
           >
             {{ standardLabel || '增量整理' }}
@@ -238,69 +250,77 @@ function onRetryFromPopover() {
             :content="{ align: 'start', side: inDrawer ? 'bottom' : 'right', sideOffset: 6 }"
             :ui="{ content: 'w-56' }"
           >
-            <button
-              type="button"
-              class="rail-action-btn"
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.tidy"
               :disabled="tidyMenuDisabled"
               title="逐条规范标题、补概要并归档旧日志"
+              block
+              class="justify-start gap-1.5 px-2 py-1"
             >
-              <span class="rail-action-lead">
-                <UIcon :name="icons.tidy" class="rail-action-icon" aria-hidden="true" />
-                <span>规范整理</span>
-              </span>
-              <span class="rail-action-right">
-                <span class="pending-chip tabular-nums">{{ tidyPendingCount }}</span>
-                <UIcon
-                  :name="inDrawer ? icons.chevronDown : icons.chevronRight"
-                  class="rail-action-caret"
-                  aria-hidden="true"
-                />
-              </span>
-            </button>
+              <span>规范整理</span>
+              <template #trailing>
+                <span class="rail-action-right ms-auto">
+                  <span class="pending-chip tabular-nums">{{ tidyPendingCount }}</span>
+                  <UIcon
+                    :name="inDrawer ? icons.chevronDown : icons.chevronRight"
+                    class="rail-action-caret"
+                    aria-hidden="true"
+                  />
+                </span>
+              </template>
+            </UButton>
           </UDropdownMenu>
-          <button
+          <UButton
             v-else
-            type="button"
-            class="rail-action-btn"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.tidy"
             :disabled="tidySingleDisabled"
             :title="
               tidyPendingCount > 0 ? '逐条规范标题、补概要并归档旧日志' : '当前暂无待规范记忆'
             "
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runTidySingle')"
           >
-            <span class="rail-action-lead">
-              <UIcon :name="icons.tidy" class="rail-action-icon" aria-hidden="true" />
-              <span>规范整理</span>
-            </span>
-            <span v-if="tidyPendingCount > 0" class="pending-chip tabular-nums">
-              {{ tidyPendingCount }}
-            </span>
-          </button>
+            <span>规范整理</span>
+            <template v-if="tidyPendingCount > 0" #trailing>
+              <span class="pending-chip ms-auto tabular-nums">
+                {{ tidyPendingCount }}
+              </span>
+            </template>
+          </UButton>
 
-          <button
-            type="button"
-            class="rail-action-btn"
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.links"
             :disabled="crossMemoryDisabled"
             title="全库扫描重复合并、补全双链与常驻巡检"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runCrossMemory')"
           >
-            <span class="rail-action-lead">
-              <UIcon :name="icons.links" class="rail-action-icon" aria-hidden="true" />
-              <span>查重与关联</span>
-            </span>
-          </button>
+            查重与关联
+          </UButton>
 
-          <button
-            type="button"
-            class="rail-action-btn is-quiet"
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.shieldCheck"
             title="不消耗模型，检查并清理重复标题、旧引用与悬空断链"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('openSweep')"
           >
-            <span class="rail-action-lead">
-              <UIcon :name="icons.shieldCheck" class="rail-action-icon" aria-hidden="true" />
-              <span>结构检查</span>
-            </span>
-          </button>
+            结构检查
+          </UButton>
         </template>
       </div>
     </div>
@@ -359,7 +379,7 @@ function onRetryFromPopover() {
             variant="outline"
             :icon="icons.stop"
             :loading="cancellingDream"
-            class="flex-1"
+            class="flex-1 justify-start gap-1.5 px-2 py-1"
             @click="emit('cancelDream')"
           >
             取消整理
@@ -385,14 +405,16 @@ function onRetryFromPopover() {
             </span>
             <span v-else>上次整理异常</span>
           </span>
-          <button
-            type="button"
-            class="status-dismiss-btn"
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="link"
+            class="shrink-0 p-0"
             aria-label="关闭失败提示"
             @click="emit('dismissFailure')"
           >
             关闭
-          </button>
+          </UButton>
         </div>
         <p v-if="state?.lastError" class="status-sub is-clamp">{{ state.lastError }}</p>
         <div class="status-btn-row">
@@ -404,7 +426,7 @@ function onRetryFromPopover() {
             :icon="icons.refresh"
             :loading="retryFailedBusy"
             :disabled="retryFailedDisabled"
-            class="flex-1"
+            class="flex-1 justify-start gap-1.5 px-2 py-1"
             @click="emit('retryFailed')"
           >
             仅重试（{{ latestRetryableShortIds.length }}）
@@ -415,6 +437,7 @@ function onRetryFromPopover() {
             color="neutral"
             variant="ghost"
             :icon="icons.reveal"
+            class="py-1"
             @click="openFailureDetailsPopover"
           >
             明细
@@ -461,6 +484,7 @@ function onRetryFromPopover() {
           :trailing-icon="icons.chevronUp"
           :aria-expanded="statusPopoverOpen"
           block
+          class="justify-start gap-1.5 px-2 py-1"
         >
           调度与运行底账
         </UButton>
@@ -545,19 +569,17 @@ function onRetryFromPopover() {
             <div v-if="!state?.running && latestFailedItems.length > 0" class="popover-failures">
               <div class="failures-head tabular-nums">
                 <span>失败明细（{{ latestFailedItems.length }} 条）</span>
-                <button
-                  type="button"
-                  class="failures-toggle"
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="link"
+                  :icon="failedDetailsOpen ? icons.chevronDown : icons.chevronRight"
+                  class="p-0"
                   :aria-expanded="failedDetailsOpen"
                   @click="failedDetailsOpen = !failedDetailsOpen"
                 >
-                  <UIcon
-                    :name="failedDetailsOpen ? icons.chevronDown : icons.chevronRight"
-                    class="failures-toggle-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{{ failedDetailsOpen ? '收起' : '展开' }}</span>
-                </button>
+                  {{ failedDetailsOpen ? '收起' : '展开' }}
+                </UButton>
               </div>
 
               <ul v-if="failedDetailsOpen" class="failures-list">
@@ -722,48 +744,6 @@ function onRetryFromPopover() {
   gap: 5px;
   padding: 0 4px;
 }
-.rail-action-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 3px 8px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-  text-align: left;
-  cursor: pointer;
-}
-.rail-action-btn.is-quiet {
-  border-color: var(--ui-border);
-  background: var(--ui-bg);
-}
-.rail-action-btn:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.rail-action-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.rail-action-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.rail-action-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .rail-action-right {
   display: inline-flex;
   align-items: center;
@@ -886,16 +866,6 @@ function onRetryFromPopover() {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-.status-dismiss-btn {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.status-dismiss-btn:hover {
-  color: var(--ui-text-highlighted);
 }
 .status-btn-row {
   display: flex;
@@ -1037,21 +1007,6 @@ function onRetryFromPopover() {
   gap: 8px;
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.failures-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 12px;
-  color: var(--ui-text-highlighted);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.failures-toggle-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .failures-list {
   display: flex;

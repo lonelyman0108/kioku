@@ -358,6 +358,10 @@ export const theme = {
         variant: ['subtle', 'outline', 'soft'] as ('subtle' | 'outline' | 'soft')[],
         class: 'bg-transparent ring-0 text-muted',
       },
+      {
+        variant: 'solid' as const,
+        class: 'bg-transparent ring-0 text-inverted/80',
+      },
     ],
   },
 

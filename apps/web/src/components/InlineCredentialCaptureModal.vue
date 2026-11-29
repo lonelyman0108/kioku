@@ -521,22 +521,20 @@ async function save() {
             </div>
 
             <div v-if="form.scopeMode === 'scoped'" class="realm-picker">
-              <button
+              <UButton
                 v-for="realm in knownRealms"
                 :key="realm"
                 type="button"
-                class="realm-chip font-mono"
-                :class="{ 'is-active': form.allowedRealms.includes(realm) }"
+                size="xs"
+                :color="form.allowedRealms.includes(realm) ? 'primary' : 'neutral'"
+                :variant="form.allowedRealms.includes(realm) ? 'solid' : 'outline'"
+                :icon="form.allowedRealms.includes(realm) ? icons.check : icons.realm"
                 :aria-pressed="form.allowedRealms.includes(realm)"
+                class="font-mono"
                 @click="toggleRealm(realm)"
               >
-                <UIcon
-                  :name="form.allowedRealms.includes(realm) ? icons.check : icons.realm"
-                  class="chip-icon"
-                  aria-hidden="true"
-                />
-                <span>{{ realm }}</span>
-              </button>
+                {{ realm }}
+              </UButton>
               <UInput
                 v-model="customRealm"
                 size="xs"
@@ -691,33 +689,6 @@ async function save() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.realm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.realm-chip:hover {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
-}
-.realm-chip.is-active {
-  border-color: var(--ui-rule);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
-}
-.chip-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .value-head {
   display: flex;

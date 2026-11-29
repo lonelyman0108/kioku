@@ -335,14 +335,16 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
         </span>
       </div>
       <div class="meta-right">
-        <button
+        <UButton
           v-if="hasFilters || search.trim() || pinnedGroup !== null"
-          type="button"
-          class="meta-link"
+          size="xs"
+          color="neutral"
+          variant="link"
+          class="shrink-0 whitespace-nowrap p-0"
           @click="emit('resetFilters')"
         >
           清除筛选
-        </button>
+        </UButton>
         <UButton
           v-if="canUseBatch && (batchMode || displayItems.length >= 2)"
           size="xs"
@@ -554,14 +556,16 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     <div class="list-meta-bar">
       <span class="meta-summary tabular-nums">{{ viewContextLabel }}</span>
       <div class="meta-right">
-        <button
+        <UButton
           v-if="hasFilters || search.trim() || pinnedGroup !== null"
-          type="button"
-          class="meta-link"
+          size="xs"
+          color="neutral"
+          variant="link"
+          class="shrink-0 whitespace-nowrap p-0"
           @click="emit('resetFilters')"
         >
           清除筛选
-        </button>
+        </UButton>
         <UButton
           v-if="canUseBatch && (batchMode || displayItems.length >= 2)"
           size="xs"
@@ -586,7 +590,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           :aria-label="`移除${pill.label}`"
           @click="removeFilter(pill.key)"
         >
-          <UIcon :name="icons.cancel" class="pill-remove-icon" />
+          <UIcon :name="icons.cancel" class="pill-remove-icon" aria-hidden="true" />
         </button>
       </span>
     </div>
@@ -603,17 +607,26 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             全局全文超预算 +{{ pinnedWatermark.overChars.toLocaleString() }} 字
           </p>
         </div>
-        <button
+        <UButton
           v-if="pinnedGroup !== 'global_full'"
-          type="button"
-          class="meta-link"
+          size="xs"
+          color="neutral"
+          variant="link"
+          class="shrink-0 whitespace-nowrap p-0"
           @click="emit('update:pinnedGroup', 'global_full')"
         >
           看这 {{ pinnedWatermark.globalCount }} 条
-        </button>
-        <button v-else type="button" class="meta-link" @click="emit('update:pinnedGroup', null)">
+        </UButton>
+        <UButton
+          v-else
+          size="xs"
+          color="neutral"
+          variant="link"
+          class="shrink-0 whitespace-nowrap p-0"
+          @click="emit('update:pinnedGroup', null)"
+        >
           全部常驻
-        </button>
+        </UButton>
       </div>
     </div>
 
@@ -919,7 +932,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   padding: 0 4px;
   background: var(--ui-selected);
   color: var(--ui-on-selected);
-  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.35;
 }
@@ -1024,17 +1036,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   align-items: center;
   gap: 6px;
   flex: none;
-}
-.meta-link {
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.meta-link:hover {
-  color: var(--ui-text-highlighted);
 }
 .active-filters-bar {
   flex: none;
