@@ -1036,15 +1036,18 @@ defineExpose({
             </div>
 
             <div class="workbench-head-meta">
-              <RouterLink
+              <UButton
                 v-if="baseEntry && !isDistillEpisode"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.promote"
                 :to="entryRoute(baseEntry.shortId)"
-                class="open-entry-link"
                 :title="`打开原记忆：${baseEntry.title}（${baseEntry.shortId}）`"
+                class="shrink-0 whitespace-nowrap"
               >
-                <UIcon :name="icons.promote" class="open-entry-icon" aria-hidden="true" />
-                <span>查看原记忆</span>
-              </RouterLink>
+                查看原记忆
+              </UButton>
               <UButton
                 v-if="!showBack"
                 size="xs"
@@ -1454,7 +1457,7 @@ defineExpose({
                 </span>
               </div>
               <div class="boot-arrow-mid" aria-hidden="true">
-                <UIcon :name="icons.inherits" class="transition-arrow" />
+                <UIcon :name="icons.inherits" class="transition-arrow" aria-hidden="true" />
               </div>
               <div class="boot-state-col is-target">
                 <span class="boot-state-kicker">变更后</span>
@@ -2100,7 +2103,13 @@ defineExpose({
               @click="applyDirect"
             >
               <span>{{ primaryApplyLabel }}</span>
-              <span v-if="riskLevel !== 'high'" class="action-kbd" aria-hidden="true">A</span>
+              <UKbd
+                v-if="riskLevel !== 'high'"
+                value="a"
+                variant="solid"
+                class="action-kbd"
+                aria-hidden="true"
+              />
             </UButton>
             <UButton
               v-if="!isMarkStale && !isLinkEntries"
@@ -2112,7 +2121,7 @@ defineExpose({
               @click="openEditor"
             >
               <span>编辑后应用</span>
-              <span class="action-kbd is-outline" aria-hidden="true">E</span>
+              <UKbd value="e" variant="subtle" class="action-kbd" aria-hidden="true" />
             </UButton>
             <UButton
               size="sm"
@@ -2123,7 +2132,7 @@ defineExpose({
               @click="emit('dismiss', suggestion.id)"
             >
               <span>忽略</span>
-              <span class="action-kbd is-outline" aria-hidden="true">D</span>
+              <UKbd value="d" variant="subtle" class="action-kbd" aria-hidden="true" />
             </UButton>
           </template>
           <template v-else>
@@ -2145,7 +2154,7 @@ defineExpose({
               @click="requestCloseEditor"
             >
               <span>取消编辑</span>
-              <span class="action-kbd is-outline" aria-hidden="true">Esc</span>
+              <UKbd value="escape" variant="subtle" class="action-kbd" aria-hidden="true" />
             </UButton>
           </template>
         </div>
@@ -2955,26 +2964,6 @@ defineExpose({
   gap: 8px 10px;
   flex: none;
 }
-.open-entry-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-}
-.open-entry-link:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.open-entry-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .workbench-time {
   font-size: 12px;
   color: var(--ui-text-muted);
@@ -3127,22 +3116,7 @@ defineExpose({
   gap: 8px;
 }
 .action-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 16px;
-  padding: 0 4px;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1;
-  opacity: 0.85;
-}
-.action-kbd.is-outline {
-  border-color: var(--ui-border-accented);
-  color: var(--ui-text-dimmed);
-  opacity: 1;
+  margin-left: 2px;
 }
 .decision-meta {
   display: flex;
@@ -4002,6 +3976,11 @@ defineExpose({
 }
 @media (max-width: 767.98px) {
   .desktop-fullscreen-btn {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .action-kbd {
     display: none;
   }
 }

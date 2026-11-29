@@ -1105,7 +1105,6 @@ async function confirmRestore() {
   display: inline-flex;
   gap: 4px;
   flex: none;
-  font-family: var(--font-mono);
   font-size: 12px;
 }
 .tl-meta-only {
@@ -1269,7 +1268,6 @@ async function confirmRestore() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-mono);
   font-size: 12px;
 }
 .ws-body {

@@ -22,7 +22,7 @@ import {
   type EntryFacetsSummary,
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { useKbd, useToast } from '@nuxt/ui/composables'
+import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -142,12 +142,7 @@ async function copyShortId() {
   }, 1600)
 }
 const queryClient = useQueryClient()
-const { getKbdKey } = useKbd()
-
-const saveShortcut = computed(() => {
-  const mod = getKbdKey('meta')?.trim() || 'Ctrl'
-  return mod === '⌘' ? '⌘S' : `${mod}+S`
-})
+const SAVE_SHORTCUT_KEYS = ['meta', 's'] as const
 
 const queryKey = computed(() => ['entry', props.shortId] as const)
 const detailQuery = useQuery({
@@ -2460,7 +2455,7 @@ defineExpose({
               always-show
               submit-type="button"
               discard-label="取消"
-              :save-shortcut="saveShortcut"
+              :save-shortcut="SAVE_SHORTCUT_KEYS"
               @discard="requestCancelEditing"
               @save="save"
             >
@@ -3551,7 +3546,6 @@ defineExpose({
   border: 1px solid var(--ui-rule);
   background: var(--ui-selected);
   color: var(--ui-on-selected);
-  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
   pointer-events: none;

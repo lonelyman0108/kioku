@@ -1047,25 +1047,21 @@ defineExpose({
                       <div v-if="scopeDraft.scoped" class="pin-scope-box">
                         <span class="pin-scope-label">选择允许访问的场域</span>
                         <div class="realm-chip-row">
-                          <button
+                          <UButton
                             v-for="r in knownRealms"
                             :key="r"
                             type="button"
-                            class="realm-toggle font-mono"
-                            :class="{ 'is-checked': scopeDraft.allowedRealms.includes(r) }"
+                            size="xs"
+                            :color="scopeDraft.allowedRealms.includes(r) ? 'primary' : 'neutral'"
+                            :variant="scopeDraft.allowedRealms.includes(r) ? 'solid' : 'outline'"
+                            :icon="scopeDraft.allowedRealms.includes(r) ? icons.check : icons.realm"
                             :aria-pressed="scopeDraft.allowedRealms.includes(r)"
                             :disabled="scopeSaving"
+                            class="font-mono"
                             @click="toggleScopeDraftRealm(r)"
                           >
-                            <UIcon
-                              :name="
-                                scopeDraft.allowedRealms.includes(r) ? icons.check : icons.realm
-                              "
-                              class="realm-toggle-icon"
-                              aria-hidden="true"
-                            />
-                            <span>{{ r }}</span>
-                          </button>
+                            {{ r }}
+                          </UButton>
                           <UInput
                             v-model="scopeCustomRealm"
                             size="xs"
@@ -1617,22 +1613,20 @@ defineExpose({
                 label="允许场域模式"
               />
               <div v-if="form.scopeMode === 'scoped'" class="realm-chip-row">
-                <button
+                <UButton
                   v-for="r in knownRealms"
                   :key="r"
                   type="button"
-                  class="realm-toggle font-mono"
-                  :class="{ 'is-checked': form.allowedRealms.includes(r) }"
+                  size="xs"
+                  :color="form.allowedRealms.includes(r) ? 'primary' : 'neutral'"
+                  :variant="form.allowedRealms.includes(r) ? 'solid' : 'outline'"
+                  :icon="form.allowedRealms.includes(r) ? icons.check : icons.realm"
                   :aria-pressed="form.allowedRealms.includes(r)"
+                  class="font-mono"
                   @click="toggleFormRealm(r)"
                 >
-                  <UIcon
-                    :name="form.allowedRealms.includes(r) ? icons.check : icons.realm"
-                    class="realm-toggle-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{{ r }}</span>
-                </button>
+                  {{ r }}
+                </UButton>
                 <UInput
                   v-model="formCustomRealm"
                   size="xs"
@@ -2206,33 +2200,6 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.realm-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.realm-toggle:hover {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
-}
-.realm-toggle.is-checked {
-  border-color: var(--ui-rule);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
-}
-.realm-toggle-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .save-encrypt-note {
   display: inline-flex;
