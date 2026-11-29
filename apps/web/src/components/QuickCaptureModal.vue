@@ -976,6 +976,7 @@ async function confirmCreate() {
     })
     queryClient.setQueryData(['entry', detail.entry.shortId], detail)
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
+    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     open.value = false
     emit('created', detail)
     toast.add({

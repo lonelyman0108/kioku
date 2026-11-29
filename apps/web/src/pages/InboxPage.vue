@@ -539,19 +539,6 @@ watch(
   },
 )
 
-watch([data, kindFilter, selectedId], ([loaded, nextKind, nextId]) => {
-  const currentKind = parseKindQuery(route.query.kind)
-  const currentId = parseIdQuery(route.query.id)
-  const targetId = loaded ? nextId : currentId
-  if (nextKind === currentKind && targetId === currentId) return
-  const query = { ...route.query }
-  if (nextKind === 'all') delete query.kind
-  else query.kind = nextKind
-  if (targetId) query.id = targetId
-  else delete query.id
-  void router.replace({ query })
-})
-
 watch(
   [data, orderedVisibleItems, isPhone],
   ([loaded, list, phone]) => {
@@ -576,6 +563,19 @@ watch(
   },
   { immediate: true },
 )
+
+watch([data, kindFilter, selectedId], ([loaded, nextKind, nextId]) => {
+  const currentKind = parseKindQuery(route.query.kind)
+  const currentId = parseIdQuery(route.query.id)
+  const targetId = loaded ? nextId : currentId
+  if (nextKind === currentKind && targetId === currentId) return
+  const query = { ...route.query }
+  if (nextKind === 'all') delete query.kind
+  else query.kind = nextKind
+  if (targetId) query.id = targetId
+  else delete query.id
+  void router.replace({ query })
+})
 
 const activeIndex = computed(() =>
   orderedVisibleItems.value.findIndex((item) => item.id === selectedId.value),
@@ -1475,6 +1475,8 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       color: 'error',
     })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    void queryClient.invalidateQueries({ queryKey: ['entries'] })
+    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
   } finally {
     batchBusy.value = false
   }
@@ -1595,19 +1597,9 @@ function onKeydown(event: KeyboardEvent) {
   if (!current) return
 
   if (key === 'a') {
-    if (cardRef.value?.canApplyDirect()) {
-      if (!isHighRisk(current)) {
-        event.preventDefault()
-        cardRef.value.applyDirect()
-      } else if (
-        hasSecretWarnings(current) &&
-        current.kind !== 'mark_stale' &&
-        current.syncState !== 'already_satisfied'
-      ) {
-        // 含疑似明文告警时走卡片内确认弹窗拦截，绝不无确认直接写入
-        event.preventDefault()
-        cardRef.value.applyDirect()
-      }
+    if (cardRef.value?.canApplyDirect() && !isHighRisk(current)) {
+      event.preventDefault()
+      cardRef.value.applyDirect()
     }
     return
   }

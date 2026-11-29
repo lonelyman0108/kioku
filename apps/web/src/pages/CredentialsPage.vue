@@ -245,6 +245,7 @@ function onCancelForm() {
 
 async function onSaved(saved: CredentialMeta, isNew: boolean) {
   formDirty.value = false
+  mode.value = 'read'
   if (isNew) {
     kindFilter.value = 'all'
     realmFilter.value = CREDENTIAL_REALM_ALL
@@ -252,7 +253,6 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   }
   await queryClient.invalidateQueries({ queryKey: ['credentials'] })
   void queryClient.invalidateQueries({ queryKey: ['credential-references', saved.id] })
-  mode.value = 'read'
   await router.replace(withQuery({ id: saved.slug, new: null, kind: null }))
 }
 

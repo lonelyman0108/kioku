@@ -75,6 +75,7 @@ const stageMessage = ref('')
 const loadError = ref<string | null>(null)
 const submitError = ref<string | null>(null)
 const submitConflict = ref(false)
+const submitDeleted = ref(false)
 const lastSubmitStage = ref(false)
 const refreshingVersion = ref(false)
 const tidyResult = ref<SingleTidyPreviewResponse | null>(null)
@@ -107,6 +108,7 @@ function resetState() {
   loadError.value = null
   submitError.value = null
   submitConflict.value = false
+  submitDeleted.value = false
   lastSubmitStage.value = false
   refreshingVersion.value = false
   tidyResult.value = null
@@ -227,6 +229,7 @@ watch(
       void runAction()
     } else {
       abortInFlight()
+      loading.value = false
       discardConfirmOpen.value = false
       dirtyCardIds.value = new Set()
     }
@@ -337,6 +340,7 @@ async function refreshBaseVersion() {
     if (latest.entry.deletedAt) {
       submitError.value = '原记忆已移入回收站，无法应用规范整理'
       submitConflict.value = false
+      submitDeleted.value = true
       return
     }
     const nextBefore = {
@@ -665,7 +669,7 @@ const drawerDescription = computed(() =>
                 刷新版本
               </UButton>
               <UButton
-                v-else
+                v-else-if="!submitDeleted"
                 size="xs"
                 color="neutral"
                 variant="outline"
@@ -989,6 +993,7 @@ const drawerDescription = computed(() =>
               color="neutral"
               variant="ghost"
               :icon="icons.refresh"
+              :disabled="cardBusyId !== null"
               @click="runAction"
             >
               重新扫描
@@ -1074,7 +1079,10 @@ const drawerDescription = computed(() =>
       </div>
     </template>
 
-    <template v-if="mode === 'tidy' && tidyResult?.needed && !loading && !loadError" #footer>
+    <template
+      v-if="mode === 'tidy' && tidyResult?.needed && !loading && !loadError && !submitDeleted"
+      #footer
+    >
       <div class="drawer-foot">
         <UButton
           size="sm"

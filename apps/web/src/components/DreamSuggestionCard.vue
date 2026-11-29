@@ -1096,6 +1096,19 @@ function submitApplyWithSecretCheck(
       labels: [...new Set(editSecretMatches.value.map((m) => m.label))],
     }
     return
+  } else if (
+    draft.content === initialEditContent.value &&
+    suggestionSecretWarnings.value.length > 0 &&
+    !isAlreadySatisfied.value &&
+    !isMarkStale.value
+  ) {
+    pendingSecretConfirm.value = {
+      id,
+      body,
+      count: suggestionSecretWarnings.value.length,
+      labels: [...new Set(suggestionSecretWarnings.value.map((w) => w.label))],
+    }
+    return
   }
   emit('apply', id, body)
 }

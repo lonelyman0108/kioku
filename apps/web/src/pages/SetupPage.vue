@@ -136,7 +136,7 @@ async function run(
   fn: () => Promise<void>,
   fallback: string,
 ) {
-  if (codeMissing()) return
+  if (busy.value || codeMissing()) return
   busy.value = kind
   error.value = null
   try {
@@ -164,6 +164,10 @@ const runCheck = () =>
 
 async function afterConnected(database: string) {
   connected.value = database
+  connection.password = ''
+  provision.password = ''
+  showConnectionPassword.value = false
+  showProvisionPassword.value = false
   await loadStatus()
   if (status.value?.needsSetup) step.value = 'admin'
 }
@@ -199,6 +203,7 @@ const createAndConnect = () =>
   )
 
 async function submitAdmin() {
+  if (busy.value) return
   busy.value = 'admin'
   error.value = null
   try {
@@ -313,6 +318,7 @@ async function submitAdmin() {
                 color="neutral"
                 variant="outline"
                 :icon="icons.shieldCheck"
+                :disabled="busy !== null && busy !== 'check'"
                 :loading="busy === 'check'"
               >
                 检查

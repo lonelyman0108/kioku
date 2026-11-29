@@ -368,6 +368,9 @@ watch(
     if (!detail.value || (!dirty.value && next.entry.version >= detail.value.entry.version)) {
       saveConflict.value = false
       loadDetail(next)
+      if (next.entry.deletedAt && mode.value === 'edit') {
+        mode.value = 'read'
+      }
     }
   },
   { immediate: true },
@@ -896,6 +899,7 @@ function onHistoryRestored(updated: EntryDetailResponse) {
 // 正文插入双链与凭据占位符
 const contentRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 function insertAtCursor(snippet: string) {
+  editorSelection.value = { start: 0, end: 0, text: '' }
   const el = contentRef.value?.textareaRef
   if (!el) {
     form.content = form.content ? `${form.content}\n${snippet}` : snippet
@@ -1675,7 +1679,7 @@ defineExpose({
   focusTitle: () => titleEl.value?.focus(),
   isEditing: () => mode.value === 'edit',
   exitEditing: () => {
-    if (mode.value !== 'edit') return false
+    if (mode.value !== 'edit' || saving.value) return false
     if (dirty.value && !confirmDiscard()) return false
     cancelEditing()
     return true
