@@ -1786,13 +1786,12 @@ onBeforeUnmount(() => {
                 :class="{ 'is-selected': activeSuggestion?.id === s.id }"
               >
                 <label class="q-checkbox-hit" @click.stop>
-                  <input
-                    type="checkbox"
+                  <UCheckbox
                     class="q-checkbox"
                     :aria-label="`选择安全快批项「${targetTitleOf(s)}」`"
-                    :checked="selectedSafeIds.includes(s.id)"
+                    :model-value="selectedSafeIds.includes(s.id)"
                     :disabled="batchBusy || batchDismissBusy || activeCardBusyOrEditing"
-                    @change="toggleSafeRow(s.id)"
+                    @update:model-value="toggleSafeRow(s.id)"
                   />
                 </label>
 
@@ -2368,18 +2367,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   flex: none;
-  margin-top: 2px;
+  margin-top: 1px;
   cursor: pointer;
 }
 .q-checkbox {
   flex: none;
-  width: 15px;
-  height: 15px;
-  accent-color: var(--ui-primary);
-  cursor: pointer;
-}
-.queue-item.is-selected .q-checkbox {
-  accent-color: var(--ui-on-selected);
 }
 .q-body {
   flex: 1;

@@ -49,21 +49,21 @@ const fieldColors = [
 // 输入框、文本框、下拉共用的尺寸：默认 30px 高，比 Nuxt UI 紧凑。窄屏保持 16px，iOS 聚焦时才不会放大页面
 const fieldSizes = {
   xs: {
-    base: 'px-1.5 py-0.5 text-xs/5 gap-1',
+    base: 'px-1.5 py-0.5 text-xs/5 gap-1 pointer-coarse:min-h-9',
     leading: 'ps-1.5',
     trailing: 'pe-1.5',
     leadingIcon: 'size-3.5',
     trailingIcon: 'size-3.5',
   },
   sm: {
-    base: 'px-2 py-[3px] text-sm/5 gap-1',
+    base: 'px-2 py-[3px] text-sm/5 gap-1 pointer-coarse:min-h-9',
     leading: 'ps-2',
     trailing: 'pe-2',
     leadingIcon: 'size-4',
     trailingIcon: 'size-4',
   },
   md: {
-    base: 'px-2 py-[5px] text-sm/5 gap-1.5 max-sm:text-base/5',
+    base: 'px-2 py-[5px] text-sm/5 gap-1.5 max-sm:text-base/5 pointer-coarse:min-h-9',
     leading: 'ps-2',
     trailing: 'pe-2',
     leadingIcon: 'size-4',
@@ -116,19 +116,19 @@ const popupItem = 'before:inset-0 data-disabled:opacity-60'
 const menuSizes = {
   xs: {
     label: 'p-1 text-xs gap-1',
-    item: 'px-1.5 py-1 text-xs gap-1',
+    item: 'px-1.5 py-1 text-xs gap-1 pointer-coarse:min-h-9 pointer-coarse:items-center',
     itemLeadingIcon: 'size-3.5',
     itemTrailingIcon: 'size-3.5',
   },
   sm: {
     label: 'p-1.5 text-xs gap-1',
-    item: 'px-2 py-1 text-[13px]/5 gap-1.5',
+    item: 'px-2 py-1 text-[13px]/5 gap-1.5 pointer-coarse:min-h-9 pointer-coarse:items-center',
     itemLeadingIcon: 'size-4',
     itemTrailingIcon: 'size-4',
   },
   md: {
     label: 'px-2.5 py-1.5 text-xs gap-1.5',
-    item: 'px-2.5 py-1.5 text-sm/5 gap-2',
+    item: 'px-2.5 py-1.5 text-sm/5 gap-2 pointer-coarse:min-h-9 pointer-coarse:items-center',
     itemLeadingIcon: 'size-4',
     itemTrailingIcon: 'size-4',
   },
@@ -202,11 +202,31 @@ export const theme = {
         class:
           'underline underline-offset-3 decoration-1 decoration-current/70 hover:decoration-current',
       },
-      { size: 'xs' as const, square: true, class: 'p-[5px]' },
-      { size: 'sm' as const, square: true, class: 'p-[5px]' },
-      { size: 'md' as const, square: true, class: 'p-[7px]' },
-      { size: 'lg' as const, square: true, class: 'p-2' },
-      { size: 'xl' as const, square: true, class: 'p-2' },
+      {
+        size: 'xs' as const,
+        square: true,
+        class: 'p-[5px] pointer-coarse:min-w-9 pointer-coarse:justify-center',
+      },
+      {
+        size: 'sm' as const,
+        square: true,
+        class: 'p-[5px] pointer-coarse:min-w-9 pointer-coarse:justify-center',
+      },
+      {
+        size: 'md' as const,
+        square: true,
+        class: 'p-[7px] pointer-coarse:min-w-9 pointer-coarse:justify-center',
+      },
+      {
+        size: 'lg' as const,
+        square: true,
+        class: 'p-2 pointer-coarse:min-h-9 pointer-coarse:min-w-9 pointer-coarse:justify-center',
+      },
+      {
+        size: 'xl' as const,
+        square: true,
+        class: 'p-2 pointer-coarse:min-w-9 pointer-coarse:justify-center',
+      },
     ],
   },
 
@@ -272,17 +292,22 @@ export const theme = {
     defaultVariants: { fixed: true },
   },
   inputNumber: {
+    slots: {
+      increment: 'pointer-coarse:pe-0',
+      decrement: 'pointer-coarse:ps-0',
+    },
     variants: {
       size: {
-        xs: 'px-1.5 py-0.5 text-xs/5',
-        sm: 'px-2 py-[3px] text-sm/5',
-        md: 'px-2 py-[5px] text-sm/5 max-sm:text-base/5',
-        lg: 'px-2.5 py-1.5 text-sm/5',
+        xs: 'px-1.5 py-0.5 text-xs/5 pointer-coarse:min-h-9',
+        sm: 'px-2 py-[3px] text-sm/5 pointer-coarse:min-h-9',
+        md: 'px-2 py-[5px] text-sm/5 max-sm:text-base/5 pointer-coarse:min-h-9',
+        lg: 'px-2.5 py-1.5 text-sm/5 pointer-coarse:min-h-9',
         xl: 'px-3 py-2 text-sm/5',
       },
       variant: fieldVariants,
     },
     compoundVariants: fieldFocus,
+    defaultVariants: { fixed: true },
   },
   inputTags: {
     slots: { item: 'ring ring-inset ring-accented bg-transparent' },
@@ -429,6 +454,16 @@ export const theme = {
     slots: {
       viewport: 'sm:w-[32rem]',
     },
+    compoundVariants: [
+      {
+        position: ['bottom-left', 'bottom-center', 'bottom-right'] as (
+          'bottom-left' | 'bottom-center' | 'bottom-right'
+        )[],
+        class: {
+          viewport: 'bottom-16 max-sm:bottom-20',
+        },
+      },
+    ],
   },
 
   toast: {
@@ -495,7 +530,9 @@ export const theme = {
   // 开关是方的：关的时候细框加灰块，开的时候墨底加纸色块
   switch: {
     slots: {
-      base: 'border border-rule data-[state=unchecked]:bg-transparent p-px',
+      root: 'pointer-coarse:min-h-9 pointer-coarse:items-center',
+      container: 'pointer-coarse:min-h-9 pointer-coarse:items-center',
+      base: "relative border border-rule data-[state=unchecked]:bg-transparent p-px pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:-inset-x-1",
       thumb:
         'bg-(--ui-text-muted) data-[state=checked]:bg-(--ui-bg) data-[state=unchecked]:bg-(--ui-text-muted)',
       label: 'font-normal',
@@ -531,7 +568,13 @@ export const theme = {
     },
   },
   checkbox: {
-    slots: { base: 'ring-rule', label: 'font-normal' },
+    slots: {
+      root: 'pointer-coarse:items-center',
+      container: 'pointer-coarse:min-h-9',
+      base: "relative overflow-visible rounded-none ring-rule pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5",
+      label:
+        'font-normal pointer-coarse:inline-flex pointer-coarse:min-h-9 pointer-coarse:items-center',
+    },
   },
   radioGroup: {
     slots: { base: 'ring-rule', label: 'font-normal', legend: 'font-medium' },
@@ -583,12 +626,20 @@ export const theme = {
     },
     variants: {
       size: {
-        xs: { label: 'p-1 text-xs', item: 'px-2 py-1 text-xs/5', itemLeadingIcon: 'size-3.5' },
-        sm: { label: 'p-1.5 text-xs', item: 'px-2 py-1 text-[13px]/5', itemLeadingIcon: 'size-4' },
+        xs: {
+          label: 'p-1 text-xs',
+          item: 'px-2 py-1 text-xs/5 pointer-coarse:min-h-9 pointer-coarse:items-center',
+          itemLeadingIcon: 'size-3.5',
+        },
+        sm: {
+          label: 'p-1.5 text-xs',
+          item: 'px-2 py-1 text-[13px]/5 pointer-coarse:min-h-9 pointer-coarse:items-center',
+          itemLeadingIcon: 'size-4',
+        },
         md: {
           input: '[&>input]:h-11',
           label: 'px-3 pt-2 pb-1 text-xs',
-          item: 'px-3 py-1.5 text-sm/5',
+          item: 'px-3 py-1.5 text-sm/5 pointer-coarse:min-h-9 pointer-coarse:items-center',
           itemLeadingIcon: 'size-4',
           empty: 'py-5',
         },

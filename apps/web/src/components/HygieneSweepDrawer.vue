@@ -253,7 +253,10 @@ async function applySelected() {
     description="无需对话模型，检查并清理重复标题、旧引用与悬空断链"
     :dismissible="!applying"
     :close="!applying"
-    :ui="{ content: 'w-[min(92vw,960px)] max-w-[960px] sm:max-w-[960px] ring-2 ring-rule' }"
+    :ui="{
+      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px] ring-1 ring-rule',
+      header: 'shrink-0',
+    }"
     @update:open="(v) => !applying && (open = v)"
   >
     <template #body>
@@ -408,16 +411,17 @@ async function applySelected() {
             <li v-for="item in candidates" :key="item.shortId" class="sweep-item">
               <div class="sweep-item-head">
                 <div class="sweep-check">
-                  <input
-                    type="checkbox"
-                    :aria-label="`选择 ${item.title}`"
-                    :checked="selectedShortIds.includes(item.shortId)"
-                    :disabled="applying"
-                    @change="toggleCandidate(item.shortId)"
-                  />
+                  <label class="sweep-check-hit" @click.stop>
+                    <UCheckbox
+                      :model-value="selectedShortIds.includes(item.shortId)"
+                      :aria-label="`选择 ${item.title}`"
+                      :disabled="applying"
+                      @update:model-value="toggleCandidate(item.shortId)"
+                    />
+                  </label>
                   <RouterLink
                     :to="entryRoute(item.shortId)"
-                    class="text-primary font-medium"
+                    class="sweep-item-link text-primary font-medium"
                     :title="`${item.title}（${item.shortId}）`"
                     @click="open = false"
                   >
@@ -683,10 +687,16 @@ async function applySelected() {
   gap: 8px;
   min-width: 0;
 }
-.sweep-check input[type='checkbox'] {
+.sweep-check-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  accent-color: var(--ui-primary);
   cursor: pointer;
+}
+.sweep-item-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sweep-meta {
   display: inline-flex;
@@ -790,5 +800,23 @@ async function applySelected() {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
+}
+@media (pointer: coarse) {
+  .stat-cell.is-clickable {
+    min-height: 44px;
+  }
+  .sweep-check {
+    gap: 10px;
+  }
+  .sweep-check-hit {
+    width: 36px;
+    height: 36px;
+    margin: -6px 0 -6px -8px;
+  }
+  .sweep-item-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+  }
 }
 </style>

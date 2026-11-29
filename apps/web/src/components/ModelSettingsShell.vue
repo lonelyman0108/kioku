@@ -152,8 +152,15 @@ withDefaults(
     problem?: string | null
     skeletonClass?: string
     stackClass?: string
+    canvasMax?: string
   }>(),
-  { statusPill: null, problem: null, skeletonClass: 'h-28 w-full', stackClass: 'gap-6' },
+  {
+    statusPill: null,
+    problem: null,
+    skeletonClass: 'h-28 w-full',
+    stackClass: 'gap-6',
+    canvasMax: '920px',
+  },
 )
 const emit = defineEmits<{ save: []; discard: [] }>()
 </script>
@@ -161,13 +168,14 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 <template>
   <form
     class="editor-pane flex min-h-0 min-w-0 flex-1 flex-col bg-default"
+    :style="{ '--canvas-max': canvasMax }"
     @submit.prevent="emit('save')"
   >
     <header
       class="editor-head flex-none border-b border-default bg-default px-7 pt-4 pb-3.5 max-md:px-3.5 max-md:pt-3 max-md:pb-2.5"
     >
       <div
-        class="mx-auto flex w-full max-w-(--canvas-max) flex-wrap items-start justify-between gap-x-4 gap-y-2.5"
+        class="canvas-inner flex w-full max-w-(--canvas-max) flex-wrap items-start justify-between gap-x-4 gap-y-2.5"
       >
         <div class="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
           <h1 class="m-0 text-[22px]/snug font-medium text-highlighted max-md:text-[19px]/snug">
@@ -187,7 +195,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
             <slot name="status" />
           </div>
         </div>
-        <div class="flex flex-none flex-wrap items-center gap-2">
+        <div class="head-actions flex max-w-full flex-none flex-wrap items-center gap-2">
           <UButton
             size="sm"
             color="neutral"
@@ -195,7 +203,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
             :icon="icons.barChart"
             :to="modelUsageRoute()"
             label="调用与用量"
-            class="shrink-0 whitespace-nowrap"
+            class="head-usage-link shrink-0 whitespace-nowrap"
           />
           <slot name="actions" />
         </div>
@@ -205,7 +213,10 @@ const emit = defineEmits<{ save: []; discard: [] }>()
     <div
       class="editor-scroll min-h-0 flex-1 overflow-y-auto px-7 pt-5 pb-8 max-md:px-3.5 max-md:pt-3.5 max-md:pb-7"
     >
-      <div class="page-stack mx-auto flex w-full max-w-(--canvas-max) flex-col" :class="stackClass">
+      <div
+        class="canvas-inner page-stack flex w-full max-w-(--canvas-max) flex-col"
+        :class="stackClass"
+      >
         <ReadFailureNote v-if="query.isError.value" :query="query" />
         <slot name="before" />
         <div v-if="query.isPending.value" class="space-y-4">
@@ -220,9 +231,10 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       class="savebar-dock flex-none border-t border-rule bg-muted px-7 max-md:px-3.5"
       :class="{ 'is-idle': dirtyChanges.length === 0 && !saving && !problem }"
     >
-      <div class="savebar-dock-inner mx-auto w-full max-w-(--canvas-max)">
+      <div class="canvas-inner savebar-dock-inner w-full max-w-(--canvas-max)">
         <SaveBar
           always-show
+          :disable-discard-when-idle="true"
           :count="dirtyChanges.length"
           :changes="dirtyChanges"
           :saving="saving"
@@ -238,7 +250,14 @@ const emit = defineEmits<{ save: []; discard: [] }>()
 
 <style scoped>
 .editor-pane {
-  --canvas-max: 880px;
+  --canvas-max: 920px;
+}
+.head-actions {
+  max-width: 100%;
+}
+.editor-scroll {
+  container-type: inline-size;
+  container-name: settings-canvas;
 }
 .editor-pane :deep(.status-sep) {
   color: var(--ui-border-accented);
@@ -265,7 +284,7 @@ const emit = defineEmits<{ save: []; discard: [] }>()
   padding-inline: 0;
   background: transparent;
 }
-@media (max-height: 760px) {
+@media (min-width: 768px) and (max-height: 760px) {
   .editor-head {
     padding-block: 10px 8px;
   }
@@ -276,12 +295,31 @@ const emit = defineEmits<{ save: []; discard: [] }>()
     padding-block: 14px 24px;
   }
 }
+@media (max-width: 767.98px) {
+  .editor-pane {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .editor-scroll {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .head-actions :deep(.head-usage-link) {
+    display: none;
+  }
+  .savebar-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 12;
+  }
+}
 @media (max-width: 639.98px) {
   .editor-pane :deep(.status-sep) {
     display: none;
   }
 }
-@media (max-width: 639.98px), (max-height: 760px) {
+@media (max-width: 767.98px), (max-height: 760px) {
   .savebar-dock.is-idle {
     display: none;
   }

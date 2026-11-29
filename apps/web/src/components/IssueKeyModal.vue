@@ -10,7 +10,7 @@ import {
   type RuntimeFamily,
 } from '@kioku/contracts'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -20,6 +20,7 @@ import { countMatchingCredentials } from '../keyFilters'
 import { envDisplayName } from '../labels'
 import { RUNTIME_OPTIONS } from '../runtimes'
 import { formatRelative } from '../time'
+import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 
@@ -54,6 +55,11 @@ const form = reactive({
 const customEnv = ref('')
 const customRealm = ref('')
 const customFocusRealm = ref('')
+const customEnvError = ref<string | null>(null)
+const customRealmError = ref<string | null>(null)
+const customFocusRealmError = ref<string | null>(null)
+const nameInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
+const discardConfirmOpen = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const issued = ref<IssuedApiKeyResponse | null>(null)
@@ -111,12 +117,19 @@ const outOfScopeFocusRealms = computed(() => {
 })
 
 watch(open, (visible) => {
-  if (!visible) return
+  if (!visible) {
+    discardConfirmOpen.value = false
+    return
+  }
   issued.value = null
   error.value = null
+  discardConfirmOpen.value = false
   customEnv.value = ''
   customRealm.value = ''
   customFocusRealm.value = ''
+  customEnvError.value = null
+  customRealmError.value = null
+  customFocusRealmError.value = null
   if (props.editing) {
     form.name = props.editing.name
     form.runtimeFamily = props.editing.runtimeFamily
@@ -143,12 +156,38 @@ watch(open, (visible) => {
   }
 })
 
+watch(customEnv, () => {
+  customEnvError.value = null
+})
+
+watch(customRealm, () => {
+  customRealmError.value = null
+})
+
+watch(customFocusRealm, () => {
+  customFocusRealmError.value = null
+})
+
+watch(
+  () => form.realmMode,
+  (mode) => {
+    if (mode !== 'scoped') customRealmError.value = null
+  },
+)
+
 const sameList = (
   a: readonly string[] | null | undefined,
   b: readonly string[] | null | undefined,
 ) =>
   (a === null || a === undefined) === (b === null || b === undefined) &&
   normalizeSlugList(a ?? []).join('\n') === normalizeSlugList(b ?? []).join('\n')
+
+const hasPendingCustomInput = computed(
+  () =>
+    customEnv.value.trim().length > 0 ||
+    (form.realmMode === 'scoped' && customRealm.value.trim().length > 0) ||
+    customFocusRealm.value.trim().length > 0,
+)
 
 const isDirty = computed(() => {
   if (!props.editing) return true
@@ -164,9 +203,35 @@ const isDirty = computed(() => {
     !sameList(nextAllowed, props.editing.allowedRealms) ||
     !sameList(nextFocus, origFocus) ||
     form.canWrite !== props.editing.canWrite ||
-    form.canResolveCredentials !== props.editing.canResolveCredentials
+    form.canResolveCredentials !== props.editing.canResolveCredentials ||
+    hasPendingCustomInput.value
   )
 })
+
+const hasUnsavedChanges = computed(() => {
+  if (props.editing) return isDirty.value
+  return (
+    form.name.trim().length > 0 ||
+    form.runtimeFamily !== 'claudecode' ||
+    form.envs.length > 0 ||
+    form.realmMode !== 'all' ||
+    form.focusRealms.length > 0 ||
+    !form.canWrite ||
+    form.canResolveCredentials ||
+    hasPendingCustomInput.value
+  )
+})
+
+function parseCustomSlug(
+  raw: string,
+): { ok: true; value: string } | { ok: false; message: string } {
+  const parsed = SceneSlug.safeParse(raw.trim())
+  if (parsed.success) return { ok: true, value: parsed.data }
+  return {
+    ok: false,
+    message: parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _',
+  }
+}
 
 function toggleEnv(slug: string) {
   form.envs = form.envs.includes(slug)
@@ -174,11 +239,22 @@ function toggleEnv(slug: string) {
     : normalizeSlugList([...form.envs, slug])
 }
 
-function addEnv() {
-  const parsed = SceneSlug.safeParse(customEnv.value)
-  if (!parsed.success) return
-  if (!form.envs.includes(parsed.data)) form.envs = normalizeSlugList([...form.envs, parsed.data])
+function addEnv(): boolean {
+  if (!customEnv.value.trim()) {
+    customEnvError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customEnv.value)
+  if (!parsed.ok) {
+    customEnvError.value = parsed.message
+    return false
+  }
+  if (!form.envs.includes(parsed.value)) {
+    form.envs = normalizeSlugList([...form.envs, parsed.value])
+  }
   customEnv.value = ''
+  customEnvError.value = null
+  return true
 }
 
 function toggleRealm(slug: string) {
@@ -187,13 +263,22 @@ function toggleRealm(slug: string) {
     : normalizeSlugList([...form.allowedRealms, slug])
 }
 
-function addRealm() {
-  const parsed = SceneSlug.safeParse(customRealm.value)
-  if (!parsed.success) return
-  if (!form.allowedRealms.includes(parsed.data)) {
-    form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.data])
+function addRealm(): boolean {
+  if (!customRealm.value.trim()) {
+    customRealmError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customRealm.value)
+  if (!parsed.ok) {
+    customRealmError.value = parsed.message
+    return false
+  }
+  if (!form.allowedRealms.includes(parsed.value)) {
+    form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.value])
   }
   customRealm.value = ''
+  customRealmError.value = null
+  return true
 }
 
 function toggleFocusRealm(slug: string) {
@@ -202,13 +287,67 @@ function toggleFocusRealm(slug: string) {
     : normalizeSlugList([...form.focusRealms, slug])
 }
 
-function addFocusRealm() {
-  const parsed = SceneSlug.safeParse(customFocusRealm.value)
-  if (!parsed.success) return
-  if (!form.focusRealms.includes(parsed.data)) {
-    form.focusRealms = normalizeSlugList([...form.focusRealms, parsed.data])
+function addFocusRealm(): boolean {
+  if (!customFocusRealm.value.trim()) {
+    customFocusRealmError.value = null
+    return true
+  }
+  const parsed = parseCustomSlug(customFocusRealm.value)
+  if (!parsed.ok) {
+    customFocusRealmError.value = parsed.message
+    return false
+  }
+  if (!form.focusRealms.includes(parsed.value)) {
+    form.focusRealms = normalizeSlugList([...form.focusRealms, parsed.value])
   }
   customFocusRealm.value = ''
+  customFocusRealmError.value = null
+  return true
+}
+
+function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
+  if (event.isComposing) return
+  event.preventDefault()
+  commit()
+}
+
+function flushPendingCustomSlugs(): boolean {
+  const envOk = !customEnv.value.trim() || addEnv()
+  const realmOk = form.realmMode !== 'scoped' || !customRealm.value.trim() || addRealm()
+  const focusOk = !customFocusRealm.value.trim() || addFocusRealm()
+  return envOk && realmOk && focusOk
+}
+
+function onSlideoverOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  const input = nameInputRef.value?.inputRef
+  if (input) {
+    input.focus({ preventScroll: true })
+    return
+  }
+  void nextTick(() => {
+    nameInputRef.value?.inputRef?.focus({ preventScroll: true })
+  })
+}
+
+function requestClose() {
+  if (issued.value || saving.value || discardConfirmOpen.value) return
+  if (hasUnsavedChanges.value) {
+    discardConfirmOpen.value = true
+    return
+  }
+  open.value = false
+}
+
+function onSlideoverOpenChange(next: boolean) {
+  if (!next) {
+    requestClose()
+  }
+}
+
+function confirmDiscardAndClose() {
+  discardConfirmOpen.value = false
+  open.value = false
 }
 
 const validationProblem = computed(() => {
@@ -217,7 +356,16 @@ const validationProblem = computed(() => {
 })
 
 async function submit() {
-  if (saving.value || validationProblem.value || (props.editing && !isDirty.value)) return
+  if (saving.value || validationProblem.value) return
+  if (!flushPendingCustomSlugs()) {
+    error.value =
+      customEnvError.value ??
+      customRealmError.value ??
+      customFocusRealmError.value ??
+      '请先修正格式有误的自定义环境或场域'
+    return
+  }
+  if (props.editing && !isDirty.value) return
   saving.value = true
   error.value = null
   try {
@@ -272,13 +420,16 @@ function closeOnce() {
         ? `${editing.prefix} · ${editing.lastUsedAt ? `最近使用 ${formatRelative(editing.lastUsedAt)}` : '尚未使用'}`
         : '配置终端环境、场域边界与访问权限'
     "
-    :dismissible="!saving"
+    :dismissible="!saving && !hasUnsavedChanges"
+    :content="{ onOpenAutoFocus: onSlideoverOpenAutoFocus }"
     :ui="{
       content: 'max-w-[460px] sm:max-w-[460px]',
+      header: 'shrink-0',
       body: 'p-0 sm:p-0',
       footer: 'px-5 py-3 sm:px-5',
     }"
-    @update:open="(v) => !v && !saving && (open = false)"
+    @update:open="onSlideoverOpenChange"
+    @close:prevent="requestClose"
   >
     <template #body>
       <div class="drawer-sections">
@@ -287,6 +438,7 @@ function closeOnce() {
           <h3 class="drawer-sec-title">基本资料</h3>
           <UFormField label="名称">
             <UInput
+              ref="nameInputRef"
               v-model="form.name"
               placeholder="例如 MacBook Claude Code"
               class="w-full"
@@ -308,7 +460,7 @@ function closeOnce() {
               <UIcon :name="icons.env" class="section-caption-icon" aria-hidden="true" />
               <span>终端环境（系统名或自定义主机标识）</span>
             </p>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="slug-chip-bar">
               <UButton
                 v-for="slug in normalizeSlugList([...BUILTIN_ENVS, ...form.envs])"
                 :key="slug"
@@ -316,19 +468,39 @@ function closeOnce() {
                 size="xs"
                 :color="form.envs.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.envs.includes(slug) ? 'solid' : 'outline'"
+                class="slug-chip-btn"
                 @click="toggleEnv(slug)"
               >
                 {{ envDisplayName(slug) }}
               </UButton>
-              <UInput
-                v-model="customEnv"
-                size="xs"
-                placeholder="如 home-24"
-                class="w-28"
-                @keydown.enter.prevent="addEnv"
-                @blur="addEnv"
-              />
+              <div class="custom-slug-row">
+                <UInput
+                  v-model="customEnv"
+                  size="xs"
+                  placeholder="如 home-24"
+                  aria-label="自定义终端环境"
+                  :color="customEnvError ? 'error' : undefined"
+                  class="custom-slug-input"
+                  @keydown.enter="onCustomSlugEnter($event, addEnv)"
+                  @blur="customEnv.trim() && addEnv()"
+                />
+                <UButton
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.add"
+                  :disabled="!customEnv.trim()"
+                  class="custom-slug-btn shrink-0 whitespace-nowrap"
+                  @click="addEnv"
+                >
+                  添加
+                </UButton>
+              </div>
             </div>
+            <p v-if="customEnvError" class="text-xs text-error" role="alert">
+              {{ customEnvError }}
+            </p>
             <p class="text-xs text-muted">
               可填系统名（mac、linux、win）或自定义主机标识（如
               home-24）。多标签按任一命中；单机专用记忆若需隔离，仅标主机标识。
@@ -340,7 +512,7 @@ function closeOnce() {
         <section class="drawer-section">
           <h3 class="drawer-sec-title">权限范围</h3>
 
-          <div class="space-y-2">
+          <div class="realm-mode-field">
             <p class="section-caption">
               <UIcon :name="icons.realm" class="section-caption-icon" aria-hidden="true" />
               <span>允许场域边界</span>
@@ -350,10 +522,11 @@ function closeOnce() {
               :items="realmModeOptions"
               label="允许场域边界"
               compact
+              class="realm-mode-choice"
             />
 
             <div v-if="form.realmMode === 'scoped'" class="space-y-1.5 pt-1">
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="slug-chip-bar">
                 <UButton
                   v-for="slug in realmChoices"
                   :key="slug"
@@ -361,19 +534,39 @@ function closeOnce() {
                   size="xs"
                   :color="form.allowedRealms.includes(slug) ? 'primary' : 'neutral'"
                   :variant="form.allowedRealms.includes(slug) ? 'solid' : 'outline'"
+                  class="slug-chip-btn"
                   @click="toggleRealm(slug)"
                 >
                   {{ slug }}
                 </UButton>
-                <UInput
-                  v-model="customRealm"
-                  size="xs"
-                  placeholder="新增场域"
-                  class="w-24"
-                  @keydown.enter.prevent="addRealm"
-                  @blur="addRealm"
-                />
+                <div class="custom-slug-row">
+                  <UInput
+                    v-model="customRealm"
+                    size="xs"
+                    placeholder="新增场域"
+                    aria-label="自定义允许场域"
+                    :color="customRealmError ? 'error' : undefined"
+                    class="custom-slug-input"
+                    @keydown.enter="onCustomSlugEnter($event, addRealm)"
+                    @blur="customRealm.trim() && addRealm()"
+                  />
+                  <UButton
+                    type="button"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.add"
+                    :disabled="!customRealm.trim()"
+                    class="custom-slug-btn shrink-0 whitespace-nowrap"
+                    @click="addRealm"
+                  >
+                    添加
+                  </UButton>
+                </div>
               </div>
+              <p v-if="customRealmError" class="text-xs text-error" role="alert">
+                {{ customRealmError }}
+              </p>
               <p v-if="!form.allowedRealms.length" class="text-xs text-muted">
                 未勾选具体场域时等效于「仅通用」，仅可访问未限定场域的通用记忆。
               </p>
@@ -388,7 +581,7 @@ function closeOnce() {
               <UIcon :name="icons.focus" class="section-caption-icon" aria-hidden="true" />
               <span>启动默认场域（可选）</span>
             </p>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="slug-chip-bar">
               <UButton
                 v-for="slug in focusRealmOptions"
                 :key="`focus:${slug}`"
@@ -396,19 +589,39 @@ function closeOnce() {
                 size="xs"
                 :color="form.focusRealms.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.focusRealms.includes(slug) ? 'solid' : 'outline'"
+                class="slug-chip-btn"
                 @click="toggleFocusRealm(slug)"
               >
                 {{ slug }}
               </UButton>
-              <UInput
-                v-model="customFocusRealm"
-                size="xs"
-                placeholder="新增默认场域"
-                class="w-28"
-                @keydown.enter.prevent="addFocusRealm"
-                @blur="addFocusRealm"
-              />
+              <div class="custom-slug-row">
+                <UInput
+                  v-model="customFocusRealm"
+                  size="xs"
+                  placeholder="新增默认场域"
+                  aria-label="自定义启动默认场域"
+                  :color="customFocusRealmError ? 'error' : undefined"
+                  class="custom-slug-input"
+                  @keydown.enter="onCustomSlugEnter($event, addFocusRealm)"
+                  @blur="customFocusRealm.trim() && addFocusRealm()"
+                />
+                <UButton
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.add"
+                  :disabled="!customFocusRealm.trim()"
+                  class="custom-slug-btn shrink-0 whitespace-nowrap"
+                  @click="addFocusRealm"
+                >
+                  添加
+                </UButton>
+              </div>
             </div>
+            <p v-if="customFocusRealmError" class="text-xs text-error" role="alert">
+              {{ customFocusRealmError }}
+            </p>
             <NoteLine v-if="outOfScopeFocusRealms.length" tone="warning" flush>
               默认场域
               {{ outOfScopeFocusRealms.join('、') }}
@@ -499,7 +712,7 @@ function closeOnce() {
           {{ !error && validationProblem ? validationProblem : '' }}
         </span>
         <div class="flex items-center gap-2">
-          <UButton color="neutral" variant="ghost" :disabled="saving" @click="open = false">
+          <UButton color="neutral" variant="ghost" :disabled="saving" @click="requestClose">
             取消
           </UButton>
           <UButton
@@ -549,6 +762,16 @@ function closeOnce() {
       </div>
     </template>
   </UModal>
+
+  <ConsequenceModal
+    :open="discardConfirmOpen"
+    title="放弃未保存的密钥配置？"
+    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失，不会写入服务器。']"
+    action="放弃并关闭"
+    :action-icon="icons.cancel"
+    @confirm="confirmDiscardAndClose"
+    @close="discardConfirmOpen = false"
+  />
 </template>
 
 <style scoped>
@@ -572,7 +795,7 @@ function closeOnce() {
   color: var(--ui-text-highlighted);
 }
 .section-caption {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
   font-size: 12px;
@@ -584,6 +807,36 @@ function closeOnce() {
   flex: none;
   width: 13px;
   height: 13px;
+}
+.realm-mode-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.realm-mode-field > :not(.realm-mode-choice) {
+  width: 100%;
+}
+.slug-chip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.custom-slug-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.custom-slug-input {
+  width: 8.5rem;
+  max-width: 100%;
+}
+.custom-slug-input :deep(input),
+.slug-chip-btn,
+.custom-slug-btn {
+  min-height: 26px;
 }
 .switch-stack {
   display: flex;
@@ -627,5 +880,29 @@ function closeOnce() {
   font-family: var(--font-mono);
   font-size: 13px;
   word-break: break-all;
+}
+@media (max-width: 767.98px), (pointer: coarse) {
+  .custom-slug-input :deep(input),
+  .slug-chip-btn,
+  .custom-slug-btn {
+    min-height: 36px;
+  }
+}
+@media (max-width: 639.98px) {
+  .realm-mode-choice {
+    width: 100%;
+  }
+  .realm-mode-choice :deep(.segment) {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .custom-slug-row {
+    flex: 1 1 100%;
+  }
+  .custom-slug-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
 }
 </style>

@@ -1325,15 +1325,19 @@ onBeforeUnmount(() => {
           <!-- 可选元信息变更预览与编辑 -->
           <div v-if="hasMetaChanges || editingMeta" class="meta-revision-box">
             <div class="meta-revision-head">
-              <label v-if="hasMetaChanges" class="meta-adopt-toggle">
-                <input
-                  v-model="adoptMeta"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="applyBusy"
-                />
-                <span>采纳元信息变更（{{ metaChanges.length }} 项）</span>
-              </label>
+              <UCheckbox
+                v-if="hasMetaChanges"
+                v-model="adoptMeta"
+                size="sm"
+                :disabled="applyBusy"
+                :label="`采纳元信息变更（${metaChanges.length} 项）`"
+                class="meta-adopt-toggle"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-xs font-semibold text-highlighted cursor-pointer',
+                }"
+              />
               <span v-else class="section-label section-label-inline">
                 <UIcon :name="icons.sliders" class="section-label-icon" aria-hidden="true" />
                 <span>调整元信息</span>
@@ -1967,16 +1971,6 @@ onBeforeUnmount(() => {
 .meta-adopt-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  cursor: pointer;
-}
-.square-check {
-  flex: none;
-  accent-color: var(--ui-primary);
-  cursor: pointer;
 }
 .meta-diff-list {
   display: flex;
@@ -2169,6 +2163,11 @@ onBeforeUnmount(() => {
 @media (max-width: 767.98px), (pointer: coarse) {
   .shortcut-hint {
     display: none;
+  }
+}
+@media (pointer: coarse) {
+  .meta-adopt-toggle {
+    min-height: 36px;
   }
 }
 </style>

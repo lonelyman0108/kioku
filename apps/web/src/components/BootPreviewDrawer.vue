@@ -98,7 +98,9 @@ function validSlug(raw: string): string | undefined {
 function slugHint(raw: string): string | undefined {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
-  return SceneSlug.safeParse(trimmed).success ? undefined : '仅支持小写字母、数字、连字符或下划线'
+  const parsed = SceneSlug.safeParse(trimmed)
+  if (parsed.success) return undefined
+  return parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
 }
 
 const runtimeError = computed(() => slugHint(runtimeInput.value))
@@ -164,7 +166,8 @@ function resetOverrides() {
     title="终端启动加载预览"
     description="模拟指定终端与场景在会话开始时的常驻加载结果"
     :ui="{
-      content: 'w-[94vw] max-w-5xl sm:max-w-5xl max-h-[88vh] ring-2 ring-rule',
+      content: 'w-[94vw] max-w-5xl sm:max-w-5xl max-h-[88dvh] ring-1 ring-rule',
+      header: 'shrink-0',
       body: 'p-0 sm:p-0 flex-1 min-h-0 overflow-hidden flex flex-col',
     }"
   >
@@ -653,6 +656,8 @@ function resetOverrides() {
   margin-right: 4px;
 }
 .q-chip {
+  display: inline-flex;
+  align-items: center;
   padding: 1px 7px;
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg);
@@ -965,6 +970,37 @@ function resetOverrides() {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 767.98px), (max-height: 760px) {
+  .preview-shell {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .controls-bar {
+    flex: 0 0 auto;
+  }
+  .preview-scroll {
+    flex: 0 0 auto;
+    min-height: auto;
+    overflow-y: visible;
+  }
+}
+@media (max-width: 767.98px) {
+  .ctrl-key,
+  .ctrl-project {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .quick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .quick-label,
+  .q-chip {
+    flex: none;
+    white-space: nowrap;
+  }
+}
 @media (max-width: 639.98px) {
   .controls-bar,
   .preview-scroll {
@@ -979,6 +1015,19 @@ function resetOverrides() {
   }
   .stat-cell:last-child {
     border-bottom: 0;
+  }
+}
+@media (pointer: coarse) {
+  .q-chip {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+  .excluded-summary {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+  .item-row {
+    min-height: 44px;
   }
 }
 </style>

@@ -13,12 +13,12 @@ withDefaults(
 
 <template>
   <div
-    class="flex items-center justify-between border-b border-rule"
-    :class="compact ? 'gap-2 pb-1' : 'gap-3 pb-1.5'"
+    class="flex flex-wrap items-center justify-between gap-y-2 border-b border-rule"
+    :class="compact ? 'gap-x-2 pb-1' : 'gap-x-3 pb-1.5'"
   >
     <component
       :is="`h${level}`"
-      class="flex items-center gap-1.5 font-semibold"
+      class="flex min-w-0 items-center gap-1.5 font-semibold"
       :class="compact ? 'text-xs/5 text-highlighted' : 'text-sm/6'"
     >
       <UIcon
@@ -31,7 +31,10 @@ withDefaults(
       <slot>{{ title }}</slot>
       <slot name="hint" />
     </component>
-    <div v-if="$slots.actions" class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
+    <div
+      v-if="$slots.actions"
+      class="flex max-w-full flex-wrap items-center gap-1.5 text-[13px] text-muted"
+    >
       <slot name="actions" />
     </div>
   </div>

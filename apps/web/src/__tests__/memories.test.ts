@@ -192,10 +192,10 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('is-single-col')
     expect(memoryEditor).toContain('editBootWarnings')
     expect(bootPreviewDrawer).toContain('api.previewBoot')
-    expect(bootPreviewDrawer).toContain('ring-2 ring-rule')
+    expect(bootPreviewDrawer).toContain('ring-1 ring-rule')
 
     expect(memoryHistoryDrawer).toContain('max-w-[1640px]')
-    expect(memoryHistoryDrawer).toContain('ring-2 ring-rule')
+    expect(memoryHistoryDrawer).toContain('ring-1 ring-rule')
     expect(memoryHistoryDrawer).toContain('diffEntrySnapshots')
     expect(memoryHistoryDrawer).toContain('formatActorLabel')
     expect(memoryHistoryDrawer).toContain('item.snapshot != null')

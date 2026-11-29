@@ -587,10 +587,17 @@ async function save() {
         <div class="space-y-1.5">
           <div class="value-head">
             <label for="inline-capture-value" class="field-caption">凭据值</label>
-            <label class="inline-check">
-              <input v-model="form.secret" type="checkbox" />
-              <span>机密字段（默认隐藏）</span>
-            </label>
+            <UCheckbox
+              v-model="form.secret"
+              size="sm"
+              label="机密字段（默认隐藏）"
+              class="inline-check"
+              :ui="{
+                root: 'items-center',
+                wrapper: 'w-auto',
+                label: 'text-xs text-muted cursor-pointer',
+              }"
+            />
           </div>
           <UTextarea
             v-if="form.multiline"
@@ -700,10 +707,6 @@ async function save() {
 .inline-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  cursor: pointer;
 }
 .value-input-row {
   display: flex;
@@ -722,5 +725,10 @@ async function save() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+@media (pointer: coarse) {
+  .inline-check {
+    min-height: 36px;
+  }
 }
 </style>

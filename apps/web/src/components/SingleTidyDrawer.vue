@@ -484,7 +484,10 @@ const drawerDescription = computed(() =>
     :description="drawerDescription"
     :dismissible="!applying && !staging"
     :close="!applying && !staging"
-    :ui="{ content: 'w-[min(94vw,960px)] max-w-[960px] sm:max-w-[960px] ring-2 ring-rule' }"
+    :ui="{
+      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px] ring-1 ring-rule',
+      header: 'shrink-0',
+    }"
     @update:open="(v) => !applying && !staging && (open = v)"
   >
     <template #body>
@@ -604,41 +607,84 @@ const drawerDescription = computed(() =>
                 <span>勾选需要应用的改动</span>
               </span>
               <div class="partial-checks">
-                <label v-if="hasTitleChange" class="part-check">
-                  <input v-model="parts.title" type="checkbox" :disabled="applying || staging" />
-                  <span>规范标题</span>
-                </label>
-                <label v-if="hasSummaryChange" class="part-check">
-                  <input v-model="parts.summary" type="checkbox" :disabled="applying || staging" />
-                  <span>更新现行概要</span>
-                </label>
-                <label v-if="hasTopicsChange" class="part-check">
-                  <input v-model="parts.topics" type="checkbox" :disabled="applying || staging" />
-                  <span>收敛主题</span>
-                </label>
-                <label v-if="hasDisclosureChange" class="part-check">
-                  <input
-                    v-model="parts.disclosure"
-                    type="checkbox"
-                    :disabled="applying || staging"
-                  />
-                  <span>更新召回时机</span>
-                </label>
-                <label v-if="hasContentChange" class="part-check">
-                  <input v-model="parts.content" type="checkbox" :disabled="applying || staging" />
-                  <span>规范正文</span>
-                </label>
-                <label v-if="hasArchivedNotes && parts.content" class="part-check">
-                  <input
-                    v-model="parts.archivedNotes"
-                    type="checkbox"
-                    :disabled="applying || staging"
-                  />
-                  <span
-                    >将剥离的
-                    {{ tidyResult.proposed.archivedNotes.length }} 条历史说明记入版本历史</span
-                  >
-                </label>
+                <UCheckbox
+                  v-if="hasTitleChange"
+                  v-model="parts.title"
+                  size="sm"
+                  label="规范标题"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
+                <UCheckbox
+                  v-if="hasSummaryChange"
+                  v-model="parts.summary"
+                  size="sm"
+                  label="更新现行概要"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
+                <UCheckbox
+                  v-if="hasTopicsChange"
+                  v-model="parts.topics"
+                  size="sm"
+                  label="收敛主题"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
+                <UCheckbox
+                  v-if="hasDisclosureChange"
+                  v-model="parts.disclosure"
+                  size="sm"
+                  label="更新召回时机"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
+                <UCheckbox
+                  v-if="hasContentChange"
+                  v-model="parts.content"
+                  size="sm"
+                  label="规范正文"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
+                <UCheckbox
+                  v-if="hasArchivedNotes && parts.content"
+                  v-model="parts.archivedNotes"
+                  size="sm"
+                  :label="`将剥离的 ${tidyResult.proposed.archivedNotes.length} 条历史说明记入版本历史`"
+                  :disabled="applying || staging"
+                  class="part-check"
+                  :ui="{
+                    root: 'items-center',
+                    wrapper: 'w-auto',
+                    label: 'text-[13px]/5 cursor-pointer',
+                  }"
+                />
               </div>
             </div>
 
@@ -992,11 +1038,6 @@ const drawerDescription = computed(() =>
 .part-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.part-check input[type='checkbox'] {
-  accent-color: var(--ui-primary);
 }
 .title-compare {
   display: flex;
@@ -1227,5 +1268,11 @@ const drawerDescription = computed(() =>
   background: var(--ui-bg-bright);
   font-size: 12px;
   color: var(--ui-text-toned);
+}
+@media (pointer: coarse) {
+  .part-check,
+  .archived-head {
+    min-height: 36px;
+  }
 }
 </style>

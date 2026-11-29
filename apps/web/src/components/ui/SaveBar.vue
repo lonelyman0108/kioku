@@ -18,6 +18,7 @@ const props = withDefaults(
     problem?: string | null
     changes?: readonly SaveBarChange[]
     alwaysShow?: boolean
+    disableDiscardWhenIdle?: boolean
     submitType?: 'submit' | 'button'
     discardLabel?: string
     saveLabel?: string
@@ -28,6 +29,7 @@ const props = withDefaults(
     problem: null,
     changes: undefined,
     alwaysShow: false,
+    disableDiscardWhenIdle: false,
     submitType: 'submit',
     discardLabel: '放弃',
     saveLabel: '保存',
@@ -75,31 +77,37 @@ watch(
         >
         <span v-if="props.problem" class="save-problem">{{ props.problem }}</span>
         <span class="save-gap" />
-        <UButton
-          type="button"
-          color="neutral"
-          variant="ghost"
-          :icon="icons.undelete"
-          :disabled="props.saving"
-          @click="emit('discard')"
-          >{{ props.discardLabel }}</UButton
-        >
-        <UButton
-          :type="props.submitType"
-          color="primary"
-          :icon="icons.save"
-          :loading="props.saving"
-          :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
-          @click="props.submitType === 'button' ? emit('save') : undefined"
-        >
-          {{ props.saveLabel }}
-          <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
-            <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
-          </span>
-        </UButton>
+        <div class="save-actions">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="ghost"
+            :icon="icons.undelete"
+            :disabled="props.saving || (props.disableDiscardWhenIdle && props.count === 0)"
+            @click="emit('discard')"
+            >{{ props.discardLabel }}</UButton
+          >
+          <UButton
+            :type="props.submitType"
+            color="primary"
+            :icon="icons.save"
+            :loading="props.saving"
+            :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
+            @click="props.submitType === 'button' ? emit('save') : undefined"
+          >
+            {{ props.saveLabel }}
+            <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
+              <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
+            </span>
+          </UButton>
+        </div>
       </div>
     </div>
-    <div v-if="showDiff && (props.changes?.length || $slots.diff)" class="save-diff-wrap">
+    <div
+      v-if="showDiff && (props.changes?.length || $slots.diff)"
+      class="save-diff-wrap"
+      :class="{ 'has-diff-slot': Boolean($slots.diff) }"
+    >
       <ul v-if="props.changes?.length" class="save-diff">
         <li v-for="c in props.changes" :key="c.label" class="diff-item">
           <span class="diff-label">{{ c.label }}</span>
@@ -163,6 +171,14 @@ watch(
 .save-gap {
   flex: 1;
 }
+.save-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  max-width: 100%;
+}
 .save-kbd {
   display: inline-flex;
   align-items: center;
@@ -200,9 +216,9 @@ watch(
   .save-top.has-extra .save-gap {
     display: none;
   }
-  .save-top:not(.has-extra) .save-main {
+  :where(.save-top:not(.has-extra)) .save-main {
     gap: 8px;
-    padding: 7px 14px;
+    padding-block: 7px;
   }
 }
 @media (max-width: 767.98px) {
@@ -214,13 +230,34 @@ watch(
     padding: 8px 12px;
   }
 }
+@media (max-width: 639.98px) {
+  .save-gap {
+    display: none;
+  }
+  .save-problem {
+    order: 1;
+    flex: 1 0 100%;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .save-actions {
+    order: 2;
+    margin-left: auto;
+  }
+}
 .save-diff-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: min(32dvh, 240px);
+  overflow-y: auto;
   padding: 10px 16px;
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg);
+}
+.save-diff-wrap.has-diff-slot {
+  max-height: min(46dvh, 380px);
+  overflow: hidden;
 }
 .save-diff {
   display: flex;
@@ -228,8 +265,18 @@ watch(
   gap: 4px;
   font-size: 12px;
 }
+.save-diff-wrap.has-diff-slot .save-diff {
+  flex: none;
+  max-height: 96px;
+  overflow-y: auto;
+}
 .save-diff-body {
   min-width: 0;
+  min-height: 0;
+}
+.save-diff-wrap.has-diff-slot .save-diff-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 .diff-item {
   display: flex;
