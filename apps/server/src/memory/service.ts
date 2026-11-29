@@ -18,7 +18,9 @@ import {
   normalizeSlugList,
   redirectWikiLinksInContent,
   resolveBootMode,
+  REVISABLE_DREAM_KINDS,
   serializeEpisodeSignals,
+  stripDuplicateLeadingHeading,
   type ApplySuggestionRequest,
   type ApplySuggestionResponse,
   type BatchApplySuggestionResult,
@@ -570,23 +572,24 @@ async function rejectPendingSuggestionsReferencingDeletedEntries(
   tx: Tx,
   now: Date,
   deletedEntryIds: readonly string[],
-  excludeSuggestionId: string,
+  excludeSuggestionId?: string,
 ): Promise<void> {
   if (!deletedEntryIds.length) return
   const idArray = sql`array[${sql.join(
     deletedEntryIds.map((id) => sql`${id}::uuid`),
     sql`, `,
   )}]`
+  const conditions = [
+    eq(dreamSuggestions.status, 'pending'),
+    sql`${dreamSuggestions.entryIds} && ${idArray}`,
+  ]
+  if (excludeSuggestionId) {
+    conditions.push(ne(dreamSuggestions.id, excludeSuggestionId))
+  }
   await tx
     .update(dreamSuggestions)
     .set({ status: 'rejected', decidedAt: now })
-    .where(
-      and(
-        eq(dreamSuggestions.status, 'pending'),
-        ne(dreamSuggestions.id, excludeSuggestionId),
-        sql`${dreamSuggestions.entryIds} && ${idArray}`,
-      ),
-    )
+    .where(and(...conditions))
 }
 
 function batchApplySortRank(kind: DreamSuggestionKind | undefined): number {
@@ -594,6 +597,91 @@ function batchApplySortRank(kind: DreamSuggestionKind | undefined): number {
   if (kind === 'tidy' || kind === 'update') return 1
   if (kind === 'link_entries') return 2
   return 3
+}
+
+// 批量快批接口仅放行低风险安全项（无明文凭据告警、无实质正文改写或破坏性变更），防止接口被绕过执行高风险建议
+async function assertSuggestionSafeForBatch(
+  tx: Tx,
+  suggestion: typeof dreamSuggestions.$inferSelect,
+  byId: ReadonlyMap<string, EntryRow>,
+  overrides: ApplySuggestionRequest,
+  versionDrifted: boolean,
+): Promise<void> {
+  if (suggestion.secretWarnings?.length) {
+    throw new MemoryError(
+      400,
+      '含疑似明文凭据告警的建议须逐条核对，不支持批量应用',
+      'unsafe_for_batch',
+    )
+  }
+  if (overrides.expectedEntryVersions !== undefined) {
+    throw new MemoryError(400, '修订后的编辑稿须逐条确认，不支持批量应用', 'unsafe_for_batch')
+  }
+  if (suggestion.kind === 'adjust_boot_mode') {
+    const target = byId.get(suggestion.entryIds[0]!)!
+    if (overrides.content !== undefined && overrides.content !== target.content) {
+      throw new MemoryError(400, '批量快批不允许改写正文，请逐条展开核对', 'unsafe_for_batch')
+    }
+    return
+  }
+  if (suggestion.kind === 'link_entries') {
+    const rawLinks = overrides.proposedLinks ?? suggestion.proposedLinks ?? []
+    if (!rawLinks.length) {
+      throw new MemoryError(400, '补全双链建议缺少有效目标链接，不支持批量应用', 'unsafe_for_batch')
+    }
+    return
+  }
+  if (suggestion.kind === 'tidy') {
+    const target = byId.get(suggestion.entryIds[0]!)!
+    if (suggestion.archivedNotes?.length || overrides.applyArchivedNotes === true) {
+      throw new MemoryError(
+        400,
+        '含历史归档说明的规范建议须逐条核对，不支持批量应用',
+        'unsafe_for_batch',
+      )
+    }
+    if (overrides.content !== undefined && overrides.content.trim() !== target.content.trim()) {
+      throw new MemoryError(
+        400,
+        '含正文改写的规范建议须逐条核对，不支持批量应用',
+        'unsafe_for_batch',
+      )
+    }
+    if (suggestion.proposedContent !== null) {
+      let baseTitle = target.title
+      let baseContent = target.content
+      if (versionDrifted) {
+        const baseSnap = await loadSnapshotAtVersion(tx, target.id, suggestion.entryVersions[0]!)
+        if (!baseSnap) {
+          throw new MemoryError(
+            409,
+            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        baseTitle = baseSnap.title
+        baseContent = baseSnap.content
+      }
+      const beforeRaw = baseContent.trim()
+      const afterRaw = suggestion.proposedContent.trim()
+      if (beforeRaw !== afterRaw) {
+        const beforeClean = stripDuplicateLeadingHeading(baseTitle, baseContent).trim()
+        const afterClean = stripDuplicateLeadingHeading(
+          suggestion.proposedTitle?.trim() || baseTitle,
+          suggestion.proposedContent,
+        ).trim()
+        if (beforeClean !== afterClean) {
+          throw new MemoryError(
+            400,
+            '含实质正文变更的规范建议须逐条核对，不支持批量应用',
+            'unsafe_for_batch',
+          )
+        }
+      }
+    }
+    return
+  }
+  throw new MemoryError(400, '该类整理建议须逐条展开核对，不支持批量应用', 'unsafe_for_batch')
 }
 
 function pinnedGroupFilterSql(group: PinnedGroup): SQL {
@@ -1108,6 +1196,7 @@ export class EntryService {
         if (!removed.length) {
           throw new MemoryError(409, '版本冲突：词条已被并发修改或删除', 'version_conflict')
         }
+        await rejectPendingSuggestionsReferencingDeletedEntries(tx, now, [existing.id])
         return
       }
 
@@ -1912,41 +2001,79 @@ export class EntryService {
         return rankA !== rankB ? rankA - rankB : a - b
       })
 
-      await withTx(this.db, async (tx, now) => {
-        for (const idx of orderedIndices) {
-          const item = request.items[idx]!
-          try {
-            const applied = await tx.transaction((sp) =>
-              this.applySuggestionInTx(sp, now, item.id, item.overrides ?? {}),
-            )
-            for (const eid of applied.embedIds) embedIdSet.add(eid)
-            const status = applied.response.outcome ?? 'applied'
-            resultsByIndex[idx] = {
-              id: item.id,
-              status,
-              entry: applied.response.entry,
-              ...(applied.response.redirectedBacklinkCount !== undefined
-                ? { redirectedBacklinkCount: applied.response.redirectedBacklinkCount }
-                : {}),
-            }
-          } catch (err) {
-            if (err instanceof MemoryError) {
-              resultsByIndex[idx] = {
+      const groupEntryIds = [
+        ...new Set(
+          orderedIndices.flatMap((idx) => metaById.get(request.items[idx]!.id)?.entryIds ?? []),
+        ),
+      ].sort()
+      const prelockedEntryIds = new Set(groupEntryIds)
+      const groupResults = new Map<number, BatchApplySuggestionResult>()
+      const groupEmbedIds: string[] = []
+
+      try {
+        await withTx(this.db, async (tx, now) => {
+          // 统一全仓锁顺序：事务开头先按 entries.id 升序锁齐本组关联记忆，再逐条锁并应用 dream_suggestions
+          if (groupEntryIds.length) {
+            await tx
+              .select({ id: entries.id })
+              .from(entries)
+              .where(inArray(entries.id, groupEntryIds))
+              .orderBy(asc(entries.id))
+              .for('update')
+          }
+
+          for (const idx of orderedIndices) {
+            const item = request.items[idx]!
+            try {
+              const applied = await tx.transaction((sp) =>
+                this.applySuggestionInTx(sp, now, item.id, item.overrides ?? {}, {
+                  prelockedEntryIds,
+                  batchSafeOnly: true,
+                }),
+              )
+              for (const eid of applied.embedIds) groupEmbedIds.push(eid)
+              const status = applied.response.outcome ?? 'applied'
+              groupResults.set(idx, {
                 id: item.id,
-                status: 'failed',
-                error: err.message,
-                ...(err.code ? { code: err.code } : {}),
-              }
-            } else {
-              resultsByIndex[idx] = {
-                id: item.id,
-                status: 'failed',
-                error: err instanceof Error ? err.message : '应用失败',
+                status,
+                entry: applied.response.entry,
+                ...(applied.response.redirectedBacklinkCount !== undefined
+                  ? { redirectedBacklinkCount: applied.response.redirectedBacklinkCount }
+                  : {}),
+              })
+            } catch (err) {
+              if (err instanceof MemoryError) {
+                groupResults.set(idx, {
+                  id: item.id,
+                  status: 'failed',
+                  error: err.message,
+                  ...(err.code ? { code: err.code } : {}),
+                })
+              } else {
+                // 非业务异常中止本组事务并整体回滚，避免响应与数据库状态不一致
+                throw err
               }
             }
           }
+        })
+
+        for (const [idx, res] of groupResults) {
+          resultsByIndex[idx] = res
         }
-      })
+        for (const eid of groupEmbedIds) {
+          embedIdSet.add(eid)
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '批量应用事务异常，已回滚'
+        for (const idx of orderedIndices) {
+          resultsByIndex[idx] = {
+            id: request.items[idx]!.id,
+            status: 'failed',
+            code: 'batch_transaction_aborted',
+            error: message,
+          }
+        }
+      }
     }
 
     for (const id of embedIdSet) {
@@ -1978,7 +2105,31 @@ export class EntryService {
     now: Date,
     suggestionId: string,
     overrides: ApplySuggestionRequest = {},
+    options: {
+      prelockedEntryIds?: ReadonlySet<string> | undefined
+      batchSafeOnly?: boolean | undefined
+    } = {},
   ): Promise<{ response: ApplySuggestionResponse; embedIds: string[] }> {
+    // 统一锁顺序：先无锁轻读涉及记忆 ID，按 entries.id 升序加行锁后再锁并复核 dream_suggestions，消除 AB-BA 死锁
+    const [peek] = await tx
+      .select({ id: dreamSuggestions.id, entryIds: dreamSuggestions.entryIds })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, suggestionId))
+      .limit(1)
+    if (!peek) throw new MemoryError(404, '整理建议不存在')
+
+    const toLockEntryIds = [...new Set(peek.entryIds)]
+      .filter((id) => !options.prelockedEntryIds?.has(id))
+      .sort()
+    if (toLockEntryIds.length) {
+      await tx
+        .select({ id: entries.id })
+        .from(entries)
+        .where(inArray(entries.id, toLockEntryIds))
+        .orderBy(asc(entries.id))
+        .for('update')
+    }
+
     const [suggestion] = await tx
       .select()
       .from(dreamSuggestions)
@@ -2010,13 +2161,45 @@ export class EntryService {
       }
     }
 
+    if (options.batchSafeOnly) {
+      await assertSuggestionSafeForBatch(tx, suggestion, byId, overrides, versionDrifted)
+    }
+
+    // 按说明无状态修订后，编辑提交会透传修订时观测到的基线版本，须与当前锁行版本逐一匹配且附带显式正文草稿
+    let revisedVersionMatched = false
+    if (overrides.expectedEntryVersions !== undefined) {
+      if (
+        !(REVISABLE_DREAM_KINDS as readonly string[]).includes(suggestion.kind) ||
+        overrides.content === undefined ||
+        overrides.expectedEntryVersions.length !== suggestion.entryIds.length
+      ) {
+        throw new MemoryError(
+          409,
+          '修订基线版本号校验失败，请刷新后重新修订或应用',
+          'version_conflict',
+        )
+      }
+      for (let i = 0; i < suggestion.entryIds.length; i++) {
+        const current = byId.get(suggestion.entryIds[i]!)!
+        if (current.version !== overrides.expectedEntryVersions[i]) {
+          throw new MemoryError(
+            409,
+            '关联记忆在修订后又有新变动，请重新修订后再应用',
+            'version_conflict',
+          )
+        }
+      }
+      revisedVersionMatched = true
+    }
+    const effectiveVersionDrifted = versionDrifted && !revisedVersionMatched
+
     let resulting: ApplySuggestionResponse['entry']
     let outcome: DreamApplyOutcome
     const embedIds: string[] = []
     let redirectedBacklinkCount = 0
 
     if (suggestion.kind === 'distill_episode') {
-      if (versionDrifted) {
+      if (effectiveVersionDrifted) {
         throw new MemoryError(
           409,
           '关联记忆已在建议生成后被修改，请忽略或重新整理',
@@ -2134,7 +2317,7 @@ export class EntryService {
       outcome = 'applied'
       embedIds.push(created.id)
     } else if (suggestion.kind === 'merge_duplicates') {
-      if (versionDrifted) {
+      if (effectiveVersionDrifted) {
         throw new MemoryError(
           409,
           '关联记忆已在建议生成后被修改，请忽略或重新整理',
@@ -2639,30 +2822,12 @@ export class EntryService {
           version: updated!.version,
           previousVersion: target.version,
         }
-        outcome = versionDrifted ? 'rebased' : 'applied'
+        outcome = effectiveVersionDrifted ? 'rebased' : 'applied'
         embedIds.push(updated!.id)
       }
     } else if (suggestion.kind === 'adjust_boot_mode') {
       const target = byId.get(suggestion.entryIds[0]!)!
       const expectedVersion = suggestion.entryVersions[0]!
-      let driftedFields: Set<string> | null = null
-      if (versionDrifted) {
-        const baseSnap = await loadSnapshotAtVersion(tx, target.id, expectedVersion)
-        driftedFields = baseSnap ? computeDriftedFields(baseSnap, target) : null
-        // 人工传入正文覆盖且原正文期间发生漂移时严格拒绝，避免覆盖并发改动
-        if (
-          overrides.content !== undefined &&
-          (!driftedFields || driftedFields.has('content')) &&
-          overrides.content !== target.content
-        ) {
-          throw new MemoryError(
-            409,
-            '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
-            'version_conflict',
-          )
-        }
-      }
-
       const nextBootMode: BootMode =
         target.kind === 'episode'
           ? 'none'
@@ -2684,7 +2849,101 @@ export class EntryService {
         nextContent,
         target.shortId,
       )
-      const summaryDrifted = versionDrifted && (!driftedFields || driftedFields.has('summary'))
+
+      let driftedFields: Set<string> | null = null
+      if (versionDrifted) {
+        const baseSnap = await loadSnapshotAtVersion(tx, target.id, expectedVersion)
+        if (!baseSnap) {
+          throw new MemoryError(
+            409,
+            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        driftedFields = computeDriftedFields(baseSnap, target)
+        if (driftedFields.has('kind')) {
+          throw new MemoryError(
+            409,
+            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        if (driftedFields.has('bootMode') && nextBootMode !== target.bootMode) {
+          throw new MemoryError(
+            409,
+            '关联记忆的启动加载方式已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        if (
+          overrides.content !== undefined &&
+          driftedFields.has('content') &&
+          overrides.content !== target.content
+        ) {
+          throw new MemoryError(
+            409,
+            '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        if (
+          overrides.title !== undefined &&
+          driftedFields.has('title') &&
+          nextTitle !== target.title
+        ) {
+          throw new MemoryError(
+            409,
+            '关联记忆的标题已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        if (
+          overrides.summary !== undefined &&
+          driftedFields.has('summary') &&
+          cleanOptionalText(overrides.summary) !== target.summary
+        ) {
+          throw new MemoryError(
+            409,
+            '关联记忆的概要已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        if (
+          overrides.disclosure !== undefined &&
+          driftedFields.has('disclosure') &&
+          cleanOptionalText(overrides.disclosure) !== target.disclosure
+        ) {
+          throw new MemoryError(
+            409,
+            '关联记忆的召回时机已在建议生成后被修改，请忽略或重新整理',
+            'version_conflict',
+          )
+        }
+        const checkOverrideList = (
+          field: string,
+          overrideVal: string[] | undefined,
+          currentVal: readonly string[],
+        ) => {
+          if (
+            overrideVal !== undefined &&
+            driftedFields!.has(field) &&
+            !sameNormalizedList(overrideVal, currentVal)
+          ) {
+            throw new MemoryError(
+              409,
+              '关联记忆的属性已在建议生成后被修改，请忽略或重新整理',
+              'version_conflict',
+            )
+          }
+        }
+        checkOverrideList('topics', overrides.topics, target.topics)
+        checkOverrideList('envs', overrides.envs, target.envs)
+        checkOverrideList('realms', overrides.realms, target.realms)
+        checkOverrideList('projects', overrides.projects, target.projects)
+        checkOverrideList('runtimes', overrides.runtimes, target.runtimes)
+      }
+
+      const summaryDrifted = versionDrifted && Boolean(driftedFields?.has('summary'))
       const nextSummary =
         overrides.summary !== undefined
           ? cleanOptionalText(overrides.summary)
@@ -2807,7 +3066,7 @@ export class EntryService {
           version: updated!.version,
           previousVersion: target.version,
         }
-        outcome = versionDrifted ? 'rebased' : 'applied'
+        outcome = effectiveVersionDrifted ? 'rebased' : 'applied'
         if (
           nextTitle !== target.title ||
           (nextSummary ?? null) !== (target.summary ?? null) ||
@@ -2838,7 +3097,7 @@ export class EntryService {
       let bootMode: BootMode
       let isPinned: boolean
 
-      if (!versionDrifted) {
+      if (!effectiveVersionDrifted) {
         content = overrides.content ?? suggestion.proposedContent ?? target.content
         summary =
           overrides.summary !== undefined
@@ -3033,7 +3292,7 @@ export class EntryService {
 
         // 解析正文重放策略：人工正文覆盖遇漂移必拒；结构化补丁优先在最新正文重跑；纯元数据保留最新正文；整篇仅放行纯维护事件重放
         if (overrides.content !== undefined) {
-          if (driftedFields.has('content')) {
+          if (driftedFields.has('content') && overrides.content !== target.content) {
             throw new MemoryError(
               409,
               '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
@@ -3179,7 +3438,11 @@ export class EntryService {
         validTo: target.validTo,
       })
 
-      if (versionDrifted && diffMeta.changedFields.length === 0 && !willApplyArchivedNotes) {
+      if (
+        effectiveVersionDrifted &&
+        diffMeta.changedFields.length === 0 &&
+        !willApplyArchivedNotes
+      ) {
         resulting = {
           id: target.id,
           shortId: target.shortId,
@@ -3271,7 +3534,7 @@ export class EntryService {
           version: updated!.version,
           previousVersion: target.version,
         }
-        outcome = versionDrifted ? 'rebased' : 'applied'
+        outcome = effectiveVersionDrifted ? 'rebased' : 'applied'
         if (updated!.kind === 'entry') embedIds.push(updated!.id)
       }
     }
@@ -3337,7 +3600,14 @@ export class EntryService {
     input: SingleTidyApplyRequest,
   ): Promise<SingleTidyApplyResponse> {
     const outcome = await withTx(this.db, async (tx, now) => {
-      const existing = await this.findByIdOrTitle(tx, scope, shortId)
+      const located = await this.findByIdOrTitle(tx, scope, shortId)
+      if (!located) throw new MemoryError(404, '词条不存在或不可见')
+      // 统一锁顺序：先锁目标 entries 行再操作 dream_suggestions，避免与后台整理产生 AB-BA 死锁
+      const [existing] = await tx
+        .select()
+        .from(entries)
+        .where(and(eq(entries.id, located.id), isNull(entries.deletedAt)))
+        .for('update')
       if (!existing) throw new MemoryError(404, '词条不存在或不可见')
       if (existing.kind !== 'entry') {
         throw new MemoryError(400, '会话摘要不支持直接规范整理')

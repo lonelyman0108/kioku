@@ -140,6 +140,7 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
       updateEntry: async (shortId: string, input: UpdateEntryRequest) =>
         (await raw.update(CONSOLE, shortId, input)).entry,
       deleteEntry: async (shortId: string) => raw.remove(CONSOLE, shortId),
+      deletePermanent: async (shortId: string) => raw.remove(CONSOLE, shortId, { permanent: true }),
       restoreEntry: async (shortId: string, input: RestoreEntryRequest) =>
         (await raw.restore(CONSOLE, shortId, input)).entry,
       writeEpisode: raw.writeEpisode.bind(raw),
@@ -942,7 +943,7 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
     expect(epSiblingAfterDistill?.status).toBe('rejected')
   })
 
-  it('reviseSuggestion 在原记忆版本前进时基于最新版修订并刷新 entry_versions，软删记忆仍报 409 entry_deleted', async () => {
+  it('reviseSuggestion 在原记忆版本前进时保持无状态不写库，须带 revisedEntryVersions 与编辑稿方可应用，软删记忆报 409 entry_deleted', async () => {
     const { masterKey, entrySvc } = makeEntryService()
     await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
       baseUrl: fakeAi.baseUrl,
@@ -987,21 +988,46 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
       instruction: '收紧到 home-24 主机',
     })
     expect(revised.proposedEnvs).toEqual(['home-24'])
+    expect(revised.revisedEntryVersions).toEqual([2])
 
-    // entry_versions 已同步刷新为 [2]，后续直接带修订稿应用可一次成功
-    const [refreshedSug] = await database.db
+    // 无状态修订绝不改写数据库 entry_versions；若用户取消编辑后直接点应用仍须严格报 409 避免静默覆盖
+    const [untouchedSug] = await database.db
       .select()
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.id, sugId!))
-    expect(refreshedSug?.entryVersions).toEqual([2])
+    expect(untouchedSug?.entryVersions).toEqual([1])
+    await expect(entrySvc.applySuggestion(sugId!, {})).rejects.toMatchObject({
+      status: 409,
+      code: 'version_conflict',
+    })
 
+    // 若修订与提交之间记忆再次变动到版本 3，携带旧 revisedEntryVersions: [2] 仍严格报 409
+    await entrySvc.updateEntry(doc.shortId, { content: '端口 7890，仅限家里主机（新增备忘）' })
+    await expect(
+      entrySvc.applySuggestion(sugId!, {
+        title: revised.proposedTitle ?? undefined,
+        content: revised.proposedContent,
+        envs: revised.proposedEnvs ?? undefined,
+        expectedEntryVersions: revised.revisedEntryVersions,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'version_conflict',
+    })
+
+    // 基于最新版本 3 再次修订并携带匹配的 expectedEntryVersions 与编辑稿提交方可成功应用
+    const revisedLatest = await reviseSuggestion(database.db, masterKey, sugId!, {
+      instruction: '保留新增备忘并收紧到 home-24',
+    })
+    expect(revisedLatest.revisedEntryVersions).toEqual([3])
     const applied = await entrySvc.applySuggestion(sugId!, {
-      title: revised.proposedTitle ?? undefined,
-      content: revised.proposedContent,
-      envs: revised.proposedEnvs ?? undefined,
+      title: revisedLatest.proposedTitle ?? undefined,
+      content: revisedLatest.proposedContent,
+      envs: revisedLatest.proposedEnvs ?? undefined,
+      expectedEntryVersions: revisedLatest.revisedEntryVersions,
     })
     expect(applied.outcome).toBe('applied')
-    expect(applied.entry?.version).toBe(3)
+    expect(applied.entry?.version).toBe(4)
 
     // 软删目标仍严格报 409 entry_deleted
     const delDoc = await entrySvc.createEntry(entryInput({ title: '待删文档', content: '内容' }))
@@ -1323,5 +1349,226 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
       (err: unknown) =>
         err instanceof MemoryError && err.status === 409 && err.code === 'entry_deleted',
     )
+  })
+
+  it('adjust_boot_mode 期间用户手工改过启动加载方式时严格报 409，不静默覆盖用户设置', async () => {
+    const { entrySvc } = makeEntryService()
+    const doc = await entrySvc.createEntry(
+      entryInput({
+        title: '常驻规则手册',
+        summary: '初始概要',
+        content: '规则正文内容',
+        bootMode: 'full',
+      }),
+    )
+    const sugId = await insertProposal(
+      makeProposal({
+        kind: 'adjust_boot_mode',
+        entryIds: [doc.id],
+        proposedBootMode: 'index',
+        reason: '建议改为目录常驻',
+      }),
+      [1],
+    )
+
+    // 建议生成后用户主动改为按需召回
+    await entrySvc.updateEntry(doc.shortId, { bootMode: 'none' })
+    await expect(entrySvc.applySuggestion(sugId!)).rejects.toMatchObject({
+      status: 409,
+      code: 'version_conflict',
+    })
+
+    // 确认用户设置未被覆盖
+    const [afterRow] = await database.db.select().from(entries).where(eq(entries.id, doc.id))
+    expect(afterRow?.bootMode).toBe('none')
+    expect(afterRow?.isPinned).toBe(false)
+  })
+
+  it('batch-apply 后端强拦高风险、明文凭据告警与实质正文变更建议（返回 unsafe_for_batch），仅放行合法安全项', async () => {
+    const { masterKey, entrySvc, jobs } = makeEntryService([])
+    const app = createTestApp(database, { masterKey, jobs })
+    const { cookie } = await createOwnerSession(database)
+
+    const safeDoc = await entrySvc.createEntry(
+      entryInput({ title: '可快批文档', content: '正文', bootMode: 'full' }),
+    )
+    const keepDoc = await entrySvc.createEntry(
+      entryInput({ title: '重复主文档', content: '主文档正文' }),
+    )
+    const dupDoc = await entrySvc.createEntry(
+      entryInput({ title: '重复副文档', content: '副文档正文' }),
+    )
+    const staleDoc = await entrySvc.createEntry(
+      entryInput({ title: '待过时文档', content: '旧文档' }),
+    )
+    const ep = await entrySvc.writeEpisode({ title: '临时摘要', content: '待提炼内容' })
+    const rewriteDoc = await entrySvc.createEntry(
+      entryInput({ title: '待重写文档', content: '## 章节\n- 原始配置 A' }),
+    )
+    const secretDoc = await entrySvc.createEntry(
+      entryInput({ title: '含告警文档', content: '正文内容', bootMode: 'full' }),
+    )
+
+    const safeBootId = await insertProposal(
+      makeProposal({
+        kind: 'adjust_boot_mode',
+        entryIds: [safeDoc.id],
+        proposedBootMode: 'index',
+        reason: '降级目录常驻',
+      }),
+      [1],
+    )
+    const mergeId = await insertProposal(
+      makeProposal({
+        kind: 'merge_duplicates',
+        entryIds: [keepDoc.id, dupDoc.id],
+        keepId: keepDoc.id,
+        proposedTitle: keepDoc.title,
+        proposedContent: '合并正文',
+        reason: '合并重复',
+      }),
+      [1, 1],
+    )
+    const staleId = await insertProposal(
+      makeProposal({
+        kind: 'mark_stale',
+        entryIds: [staleDoc.id],
+        reason: '过时',
+      }),
+      [1],
+    )
+    const distillId = await insertProposal(
+      makeProposal({
+        kind: 'distill_episode',
+        entryIds: [ep.id],
+        proposedTitle: '提炼文档',
+        proposedContent: '提炼正文',
+        reason: '提炼',
+      }),
+      [1],
+    )
+    const updateId = await insertProposal(
+      makeProposal({
+        kind: 'update',
+        entryIds: [rewriteDoc.id],
+        proposedContent: '## 章节\n- 改写配置 B',
+        reason: '更新正文',
+      }),
+      [1],
+    )
+    const bodyTidyId = await insertProposal(
+      makeProposal({
+        kind: 'tidy',
+        entryIds: [rewriteDoc.id],
+        proposedTitle: '新标题',
+        proposedContent: '## 章节\n- 实质改写正文内容',
+        reason: '改写正文',
+      }),
+      [1],
+    )
+    const secretBootId = await insertProposal(
+      makeProposal({
+        kind: 'adjust_boot_mode',
+        entryIds: [secretDoc.id],
+        proposedBootMode: 'index',
+        secretWarnings: [
+          {
+            label: '疑似密钥',
+            maskedSnippet: 'sk-****1234',
+            location: '第 1 行',
+          },
+        ],
+        reason: '含疑似明文告警',
+      }),
+      [1],
+    )
+
+    const res = await app.request('/v1/console/inbox/batch-apply', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        items: [
+          { id: mergeId! },
+          { id: staleId! },
+          { id: distillId! },
+          { id: updateId! },
+          { id: bodyTidyId! },
+          { id: secretBootId! },
+          { id: safeBootId! },
+        ],
+      }),
+    })
+    expect(res.status).toBe(200)
+    const body = BatchApplySuggestionsResponse.parse(await res.json())
+    expect(body.appliedCount).toBe(1)
+    expect(body.failedCount).toBe(6)
+
+    const byId = new Map(body.results.map((r) => [r.id, r]))
+    expect(byId.get(safeBootId!)?.status).toBe('applied')
+    for (const blockedId of [
+      mergeId!,
+      staleId!,
+      distillId!,
+      updateId!,
+      bodyTidyId!,
+      secretBootId!,
+    ]) {
+      expect(byId.get(blockedId)).toMatchObject({
+        status: 'failed',
+        code: 'unsafe_for_batch',
+      })
+    }
+
+    // 确认被拦截的高风险建议仍保持 pending，且未改动对应记忆
+    const stillPending = await database.db
+      .select()
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.status, 'pending'))
+    expect(stillPending).toHaveLength(6)
+  })
+
+  it('分项取消正文且传入最新正文不误报 409，永久删除记忆时同步清理关联 pending 建议', async () => {
+    const { entrySvc } = makeEntryService()
+    const doc = await entrySvc.createEntry(entryInput({ title: '旧标题', content: '初始正文内容' }))
+    const tidyId = await insertProposal(
+      makeProposal({
+        kind: 'tidy',
+        entryIds: [doc.id],
+        proposedTitle: '规范标题',
+        proposedContent: '精简后的另一版正文',
+        reason: '规范标题与正文',
+      }),
+      [1],
+    )
+
+    // 期间正文被修改，随后用户刷新取得最新正文并分项仅应用标题（content 传入最新正文）
+    const latest = await entrySvc.updateEntry(doc.shortId, { content: '最新手工正文内容' })
+    const partialRes = await entrySvc.applySuggestion(tidyId!, {
+      title: '规范标题',
+      content: latest.content,
+      applyArchivedNotes: false,
+    })
+    expect(partialRes.outcome).toBe('rebased')
+    const [afterPartial] = await database.db.select().from(entries).where(eq(entries.id, doc.id))
+    expect(afterPartial?.title).toBe('规范标题')
+    expect(afterPartial?.content).toBe('最新手工正文内容')
+
+    // 永久删除记忆时自动淘汰指向该记忆的 pending 建议，不留孤儿行
+    const orphanSugId = await insertProposal(
+      makeProposal({
+        kind: 'adjust_boot_mode',
+        entryIds: [doc.id],
+        proposedBootMode: 'index',
+        reason: '待清理',
+      }),
+      [afterPartial!.version],
+    )
+    await entrySvc.deleteEntry(doc.shortId)
+    await entrySvc.deletePermanent(doc.shortId)
+    const [orphanAfter] = await database.db
+      .select()
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, orphanSugId!))
+    expect(orphanAfter?.status).toBe('rejected')
   })
 })

@@ -83,7 +83,7 @@ const reviseRoute = createRoute({
   method: 'post',
   path: '/console/inbox/{id}/revise',
   tags: ['dream'],
-  summary: '按单句说明修订一条待处理整理建议草稿（目标记忆版本前进时同步刷新建议版本基线）',
+  summary: '按单句说明无状态修订一条待处理整理建议草稿，并返回最新基线版本号供编辑提交校验',
   request: { params: SuggestionParams, body: jsonBody(ReviseSuggestionRequest) },
   responses: { 200: jsonResponse('修订后的建议草稿', ReviseSuggestionResponse), ...errors },
 })

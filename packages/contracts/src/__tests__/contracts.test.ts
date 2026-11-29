@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   API_GENERATION,
+  ApplySuggestionRequest,
   ApplySuggestionResponse,
   BatchApplySuggestionsRequest,
   BatchApplySuggestionsResponse,
@@ -334,8 +335,16 @@ describe('wire-compatible contracts', () => {
         missingCreds: [],
         severeShrink: false,
       },
+      revisedEntryVersions: [3],
     })
     expect(revised.proposedEnvs).toEqual(['home-24'])
+    expect(revised.revisedEntryVersions).toEqual([3])
+    expect(
+      ApplySuggestionRequest.parse({
+        content: '修订后的正文',
+        expectedEntryVersions: [3],
+      }).expectedEntryVersions,
+    ).toEqual([3])
   })
 
   it('validates dream syncState, apply outcome, proposed patch and batch apply contracts', () => {

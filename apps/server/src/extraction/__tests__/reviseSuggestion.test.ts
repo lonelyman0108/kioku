@@ -365,7 +365,7 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       ).rejects.toMatchObject({ status: 400 })
     }
 
-    // 4. 关联记忆版本前进（未软删）：基于最新正文修订并同步刷新建议的 entryVersions
+    // 4. 关联记忆版本前进（未软删）：无状态基于最新正文修订并返回 revisedEntryVersions，绝不改写数据库
     mockChatComplete.mockResolvedValueOnce({
       content: JSON.stringify({
         proposedTitle: 'home-24 本地代理（新版）',
@@ -385,8 +385,8 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       instruction: '按最新内容补充前提',
     })
     expect(driftedRes.proposedTitle).toBe('home-24 本地代理（新版）')
-    expect(driftedDb.update).toHaveBeenCalledTimes(1)
-    expect(driftedDb.updateSet).toHaveBeenCalledWith({ entryVersions: [3] })
+    expect(driftedRes.revisedEntryVersions).toEqual([3])
+    expect(driftedDb.update).not.toHaveBeenCalled()
 
     // 5. 关联记忆已软删除 -> 409 entry_deleted
     const deletedDb = makeFakeDb(makeSuggestionRow(), [

@@ -419,7 +419,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
         from: (table: unknown) => ({
           where: () => {
             const limit = async () => (table === entries ? [entryRow] : [])
-            return { limit, orderBy: () => ({ limit }) }
+            return { limit, for: limit, orderBy: () => ({ limit, for: limit }) }
           },
         }),
       }),

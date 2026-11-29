@@ -358,6 +358,7 @@ export const ApplySuggestionRequest = z.object({
   isPinned: z.boolean().optional(),
   bootMode: BootMode.optional(),
   proposedLinks: z.array(ProposedLinkItem).optional(),
+  expectedEntryVersions: z.array(z.number().int().min(1)).max(20).optional(),
 })
 export type ApplySuggestionRequest = z.infer<typeof ApplySuggestionRequest>
 
@@ -566,5 +567,6 @@ export const ReviseSuggestionResponse = z.object({
   proposedBootMode: BootMode.nullable(),
   reason: z.string(),
   integrity: CaptureIntegrity,
+  revisedEntryVersions: z.array(z.number().int().min(1)).optional(),
 })
 export type ReviseSuggestionResponse = z.infer<typeof ReviseSuggestionResponse>

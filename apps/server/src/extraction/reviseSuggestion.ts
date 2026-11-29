@@ -32,7 +32,7 @@ import {
   type ReviseSuggestionRequest,
   type RevisableDreamKind,
 } from '@kioku/contracts'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
 
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
@@ -865,11 +865,8 @@ export async function reviseSuggestion(
   }
 
   const result = buildRevisedSuggestionResult(context, parsed)
-  if (versionDrifted) {
-    await db
-      .update(dreamSuggestions)
-      .set({ entryVersions: latestVersions })
-      .where(and(eq(dreamSuggestions.id, suggestion.id), eq(dreamSuggestions.status, 'pending')))
+  return {
+    ...result,
+    revisedEntryVersions: latestVersions,
   }
-  return result
 }

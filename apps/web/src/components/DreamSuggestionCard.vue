@@ -26,7 +26,6 @@ import {
   type ReviseSuggestionRequest,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
-import { useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
@@ -104,7 +103,6 @@ const emit = defineEmits<{
   recalculate: []
 }>()
 
-const queryClient = useQueryClient()
 const editing = ref(false)
 const isInspector = computed(() => props.layout === 'inspector')
 
@@ -137,6 +135,7 @@ const reviseInstruction = ref('')
 const reviseBusy = ref(false)
 const reviseError = ref<string | null>(null)
 const revisedReason = ref<string | null>(null)
+const revisedEntryVersions = ref<number[] | null>(null)
 const showRevisedDiff = ref(true)
 let reviseController: AbortController | null = null
 
@@ -215,6 +214,7 @@ watch(
     reviseBusy.value = false
     reviseError.value = null
     revisedReason.value = null
+    revisedEntryVersions.value = null
     showRevisedDiff.value = true
     captureModalOpen.value = false
     captureTarget.value = null
@@ -576,6 +576,7 @@ function closeEditor() {
   if (props.busy || props.disabled || reviseBusy.value) return
   editing.value = false
   revisedReason.value = null
+  revisedEntryVersions.value = null
   reviseError.value = null
 }
 
@@ -641,9 +642,9 @@ async function submitRevise() {
         res.proposedRuntimes !== null ? [...res.proposedRuntimes] : [...draftScope.value.runtimes],
     }
     revisedReason.value = res.reason
+    revisedEntryVersions.value = res.revisedEntryVersions ?? null
     showRevisedDiff.value = true
     reviseInstruction.value = ''
-    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
     if (reviseController !== controller) return
     reviseController = null
@@ -1011,6 +1012,7 @@ function applyEdited() {
     runtimes: draftScope.value.runtimes,
     bootMode: draft.bootMode,
     isPinned: draft.bootMode !== 'none',
+    ...(revisedEntryVersions.value ? { expectedEntryVersions: revisedEntryVersions.value } : {}),
   }
   emit('apply', props.suggestion.id, body)
 }
@@ -1182,28 +1184,26 @@ defineExpose({
               <span>同记忆另有 {{ relatedSuggestions.length }} 条待确认：</span>
             </span>
             <div class="related-chips">
-              <button
+              <UButton
                 v-for="rel in relatedSuggestions"
                 :key="rel.id"
-                type="button"
-                class="related-chip"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="dreamKindIcons[rel.kind]"
                 :disabled="busy || disabled || reviseBusy"
+                class="related-switch-btn shrink-0 whitespace-nowrap"
                 @click="emit('selectRelated', rel.id)"
               >
-                <UIcon
-                  :name="dreamKindIcons[rel.kind]"
-                  class="related-chip-icon"
-                  aria-hidden="true"
-                />
                 <span>{{ dreamKindLabels[rel.kind] }}</span>
                 <span
                   v-if="rel.syncState && rel.syncState !== 'fresh'"
-                  class="related-chip-state"
+                  class="related-state-text"
                   :class="`is-${rel.syncState}`"
                 >
                   {{ dreamSyncStateShortLabels[rel.syncState] }}
                 </span>
-              </button>
+              </UButton>
             </div>
           </div>
         </header>
@@ -3238,48 +3238,22 @@ defineExpose({
   align-items: center;
   gap: 6px;
 }
-.related-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.related-chip:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.related-chip:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.related-chip-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.related-chip-state {
-  padding-left: 4px;
+.related-state-text {
+  padding-left: 5px;
   border-left: 1px solid var(--ui-border);
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.related-chip-state.is-replayable {
+.related-state-text.is-replayable {
   color: var(--ui-info);
 }
-.related-chip-state.is-already_satisfied {
+.related-state-text.is-already_satisfied {
   color: var(--ui-success);
 }
-.related-chip-state.is-conflicted {
+.related-state-text.is-conflicted {
   color: var(--ui-warning);
 }
-.related-chip-state.is-target_deleted {
+.related-state-text.is-target_deleted {
   color: var(--ui-error);
 }
 .impact-bar {
