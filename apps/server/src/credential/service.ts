@@ -5,6 +5,7 @@ import {
   CREDENTIAL_TEMPLATES,
   defaultPrimaryFieldForKind,
   extractCredentialPlaceholders,
+  normalizeSlugList,
   type CreateCredentialRequest,
   type CredentialFieldMeta,
   type CredentialKind,
@@ -13,13 +14,20 @@ import {
   type CredentialRefStatus,
   type ResolveCredentialsRequest,
   type ResolveCredentialsResponse,
+  type ResolvedCredentialWarning,
   type RevealCredentialRequest,
   type RevealCredentialResponse,
   type UpdateCredentialRequest,
+  type UpsertCredentialByKeyRequest,
 } from '@kioku/contracts'
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
-import { canAccessCredential, credentialRealmConditionSql, type AccessScope } from '../access/scope'
+import {
+  canAccessCredential,
+  credentialRealmConditionSql,
+  resolveKeyDefaultRealms,
+  type AccessScope,
+} from '../access/scope'
 import { decryptSecret, encryptSecret } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
@@ -280,6 +288,146 @@ export class CredentialService {
     }
   }
 
+  private async applyUpdateInTx(
+    tx: Tx,
+    now: Date,
+    existing: CredentialRow,
+    input: UpdateCredentialRequest,
+    allowedRealmsOverride?: { specified: boolean; value: string[] | null },
+  ): Promise<CredentialMeta> {
+    const nextKind = input.kind ?? existing.kind
+    const nextPasskeyManualOnly = input.passkeyManualOnly ?? existing.passkeyManualOnly
+    const touchesSecretValues =
+      input.value !== undefined || input.fields !== undefined || Boolean(input.removeFields?.length)
+    const changesPrimaryField =
+      input.primaryField !== undefined && input.primaryField !== existing.primaryField
+    const needsDecrypt =
+      touchesSecretValues ||
+      changesPrimaryField ||
+      (input.fieldMeta !== undefined && existing.fieldMeta.length === 0)
+
+    let nextPrimaryField = existing.primaryField
+    let nextFieldMeta = existing.fieldMeta
+    let nextSealed: { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } | null = null
+
+    if (needsDecrypt) {
+      const current = openCredentialPayload(this.masterKey, existing)
+      let nextFields: Record<string, string>
+
+      if (input.fields === null) {
+        if (input.value !== undefined) {
+          const keepKey = input.primaryField ?? existing.primaryField
+          nextFields = { [keepKey]: input.value }
+        } else if (input.primaryField !== undefined) {
+          if (!Object.hasOwn(current.fields, input.primaryField)) {
+            throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+          }
+          nextFields = { [input.primaryField]: current.fields[input.primaryField]! }
+        } else {
+          const keepKey = existing.primaryField
+          const keepVal = Object.hasOwn(current.fields, keepKey)
+            ? current.fields[keepKey]!
+            : current.value
+          nextFields = { [keepKey]: keepVal }
+        }
+      } else {
+        nextFields = { ...current.fields }
+        if (input.removeFields?.length) {
+          for (const keyToRemove of input.removeFields) {
+            delete nextFields[keyToRemove]
+          }
+        }
+        if (input.value !== undefined) {
+          const targetKey = input.primaryField ?? existing.primaryField
+          nextFields[targetKey] = input.value
+        }
+        if (input.fields) {
+          for (const [k, v] of Object.entries(input.fields)) {
+            nextFields[k] = v
+          }
+        }
+      }
+
+      const fieldKeys = Object.keys(nextFields)
+      if (!fieldKeys.length) {
+        throw new MemoryError(400, '凭据至少保留一个非空字段')
+      }
+      if (fieldKeys.length > CREDENTIAL_FIELDS_MAX) {
+        throw new MemoryError(400, `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`)
+      }
+
+      nextFieldMeta = buildNormalizedFieldMeta(
+        nextKind,
+        fieldKeys,
+        input.fieldMeta,
+        existing.fieldMeta,
+      )
+
+      const templateDefault = defaultPrimaryFieldForKind(nextKind)
+      if (input.primaryField !== undefined) {
+        if (!Object.hasOwn(nextFields, input.primaryField)) {
+          throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+        }
+        nextPrimaryField = input.primaryField
+      } else if (Object.hasOwn(nextFields, existing.primaryField)) {
+        nextPrimaryField = existing.primaryField
+      } else if (Object.hasOwn(nextFields, templateDefault)) {
+        nextPrimaryField = templateDefault
+      } else {
+        nextPrimaryField = nextFieldMeta[0]!.name
+      }
+
+      const payload: NormalizedCredentialPayload = {
+        value: nextFields[nextPrimaryField]!,
+        fields: nextFields,
+      }
+      nextSealed = sealPayload(this.masterKey, existing.id, payload)
+    } else if (input.fieldMeta !== undefined && existing.fieldMeta.length > 0) {
+      nextFieldMeta = buildNormalizedFieldMeta(
+        nextKind,
+        existing.fieldMeta.map((f) => f.name),
+        input.fieldMeta,
+        existing.fieldMeta,
+      )
+    }
+
+    const updateRealms =
+      allowedRealmsOverride !== undefined
+        ? allowedRealmsOverride.specified
+          ? { allowedRealms: allowedRealmsOverride.value }
+          : {}
+        : input.allowedRealms !== undefined
+          ? { allowedRealms: input.allowedRealms }
+          : {}
+
+    const [updated] = await tx
+      .update(credentials)
+      .set({
+        ...(input.label !== undefined ? { label: input.label } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.kind !== undefined ? { kind: nextKind } : {}),
+        ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
+        ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
+        ...(input.passkeyManualOnly !== undefined
+          ? { passkeyManualOnly: nextPasskeyManualOnly }
+          : {}),
+        ...updateRealms,
+        ...(nextSealed
+          ? {
+              ciphertext: nextSealed.ciphertext,
+              wrappedKey: nextSealed.wrappedKey,
+              keyId: nextSealed.keyId,
+            }
+          : {}),
+        updatedAt: now,
+      })
+      .where(eq(credentials.id, existing.id))
+      .returning()
+
+    if (!updated) throw new MemoryError(404, '凭据不存在')
+    return toMeta(updated)
+  }
+
   async update(id: string, input: UpdateCredentialRequest): Promise<CredentialMeta> {
     return withTx(this.db, async (tx, now) => {
       const [existing] = await tx
@@ -288,131 +436,159 @@ export class CredentialService {
         .where(eq(credentials.id, id))
         .for('update')
       if (!existing) throw new MemoryError(404, '凭据不存在')
+      return this.applyUpdateInTx(tx, now, existing, input)
+    })
+  }
 
-      const nextKind = input.kind ?? existing.kind
-      const nextPasskeyManualOnly = input.passkeyManualOnly ?? existing.passkeyManualOnly
-      const touchesSecretValues =
-        input.value !== undefined ||
-        input.fields !== undefined ||
-        Boolean(input.removeFields?.length)
-      const changesPrimaryField =
-        input.primaryField !== undefined && input.primaryField !== existing.primaryField
-      const needsDecrypt =
-        touchesSecretValues ||
-        changesPrimaryField ||
-        (input.fieldMeta !== undefined && existing.fieldMeta.length === 0)
+  // 供命令行 kioku cred set 按标识新建或原地更新复合凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
+  async upsertForKey(
+    scope: AccessScope,
+    slug: string,
+    input: UpsertCredentialByKeyRequest,
+  ): Promise<{ created: boolean; credential: CredentialMeta }> {
+    if (scope.kind === 'key') {
+      if (!scope.canWrite) throw new MemoryError(403, '该访问密钥没有写入权限')
+      if (!scope.canResolveCredentials) throw new MemoryError(403, '该访问密钥未开启凭据权限')
+    }
+    if (!this.masterKey) {
+      throw new MemoryError(503, '尚未配置 KIOKU_MASTER_KEY，无法保存加密凭据')
+    }
 
-      let nextPrimaryField = existing.primaryField
-      let nextFieldMeta = existing.fieldMeta
-      let nextSealed: { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } | null = null
+    const keyAllowed =
+      scope.kind === 'key' && scope.allowedRealms !== null
+        ? normalizeSlugList(scope.allowedRealms)
+        : null
+    if (keyAllowed !== null && keyAllowed.length === 0) {
+      throw new MemoryError(403, '仅通用访问密钥不能创建或修改托管凭据')
+    }
+    const keyAllowedSet = keyAllowed !== null ? new Set(keyAllowed) : null
 
-      if (needsDecrypt) {
-        const current = openCredentialPayload(this.masterKey, existing)
-        let nextFields: Record<string, string>
+    const assertRealmsWithinKey = (realms: readonly string[] | null): string[] => {
+      if (!keyAllowedSet) {
+        return realms ? normalizeSlugList(realms) : []
+      }
+      if (!realms || realms.length === 0) {
+        throw new MemoryError(403, '限定场域的访问密钥不能将凭据设为不限场域')
+      }
+      const normalized = normalizeSlugList(realms)
+      if (!normalized.length) {
+        throw new MemoryError(403, '限定场域的访问密钥不能将凭据设为不限场域')
+      }
+      for (const realm of normalized) {
+        if (!keyAllowedSet.has(realm)) {
+          throw new MemoryError(403, `场域 ${realm} 超出该访问密钥允许的范围`)
+        }
+      }
+      return normalized
+    }
 
-        if (input.fields === null) {
-          if (input.value !== undefined) {
-            const keepKey = input.primaryField ?? existing.primaryField
-            nextFields = { [keepKey]: input.value }
-          } else if (input.primaryField !== undefined) {
-            if (!Object.hasOwn(current.fields, input.primaryField)) {
-              throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+    return withTx(this.db, async (tx, now) => {
+      const [existing] = await tx
+        .select()
+        .from(credentials)
+        .where(eq(credentials.slug, slug))
+        .for('update')
+
+      if (existing) {
+        if (scope.kind === 'key') {
+          if (!canAccessCredential(scope, existing)) {
+            throw new MemoryError(403, '该凭据标识不可访问或超出当前访问密钥允许的场域')
+          }
+          if (keyAllowedSet) {
+            const existingRealms = existing.allowedRealms
+              ? normalizeSlugList(existing.allowedRealms)
+              : []
+            if (
+              !existingRealms.length ||
+              existingRealms.some((realm) => !keyAllowedSet.has(realm))
+            ) {
+              throw new MemoryError(403, '该凭据包含当前访问密钥之外的场域，不能经命令行修改')
             }
-            nextFields = { [input.primaryField]: current.fields[input.primaryField]! }
+          }
+        }
+
+        let allowedRealmsOverride: { specified: boolean; value: string[] | null } = {
+          specified: false,
+          value: null,
+        }
+        if (input.allowedRealms !== undefined) {
+          if (keyAllowedSet) {
+            allowedRealmsOverride = {
+              specified: true,
+              value: assertRealmsWithinKey(input.allowedRealms),
+            }
           } else {
-            const keepKey = existing.primaryField
-            const keepVal = Object.hasOwn(current.fields, keepKey)
-              ? current.fields[keepKey]!
-              : current.value
-            nextFields = { [keepKey]: keepVal }
-          }
-        } else {
-          nextFields = { ...current.fields }
-          if (input.removeFields?.length) {
-            for (const keyToRemove of input.removeFields) {
-              delete nextFields[keyToRemove]
-            }
-          }
-          if (input.value !== undefined) {
-            const targetKey = input.primaryField ?? existing.primaryField
-            nextFields[targetKey] = input.value
-          }
-          if (input.fields) {
-            for (const [k, v] of Object.entries(input.fields)) {
-              nextFields[k] = v
+            const normalized = input.allowedRealms ? normalizeSlugList(input.allowedRealms) : null
+            allowedRealmsOverride = {
+              specified: true,
+              value: normalized && normalized.length > 0 ? normalized : null,
             }
           }
         }
 
-        const fieldKeys = Object.keys(nextFields)
-        if (!fieldKeys.length) {
-          throw new MemoryError(400, '凭据至少保留一个非空字段')
-        }
-        if (fieldKeys.length > CREDENTIAL_FIELDS_MAX) {
-          throw new MemoryError(400, `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`)
-        }
-
-        nextFieldMeta = buildNormalizedFieldMeta(
-          nextKind,
-          fieldKeys,
-          input.fieldMeta,
-          existing.fieldMeta,
-        )
-
-        const templateDefault = defaultPrimaryFieldForKind(nextKind)
-        if (input.primaryField !== undefined) {
-          if (!Object.hasOwn(nextFields, input.primaryField)) {
-            throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
-          }
-          nextPrimaryField = input.primaryField
-        } else if (Object.hasOwn(nextFields, existing.primaryField)) {
-          nextPrimaryField = existing.primaryField
-        } else if (Object.hasOwn(nextFields, templateDefault)) {
-          nextPrimaryField = templateDefault
-        } else {
-          nextPrimaryField = nextFieldMeta[0]!.name
-        }
-
-        const payload: NormalizedCredentialPayload = {
-          value: nextFields[nextPrimaryField]!,
-          fields: nextFields,
-        }
-        nextSealed = sealPayload(this.masterKey, existing.id, payload)
-      } else if (input.fieldMeta !== undefined && existing.fieldMeta.length > 0) {
-        nextFieldMeta = buildNormalizedFieldMeta(
-          nextKind,
-          existing.fieldMeta.map((f) => f.name),
-          input.fieldMeta,
-          existing.fieldMeta,
-        )
+        const updated = await this.applyUpdateInTx(tx, now, existing, input, allowedRealmsOverride)
+        return { created: false, credential: updated }
       }
 
-      const [updated] = await tx
-        .update(credentials)
-        .set({
-          ...(input.label !== undefined ? { label: input.label } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          ...(input.kind !== undefined ? { kind: nextKind } : {}),
-          ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
-          ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
-          ...(input.passkeyManualOnly !== undefined
-            ? { passkeyManualOnly: nextPasskeyManualOnly }
-            : {}),
-          ...(input.allowedRealms !== undefined ? { allowedRealms: input.allowedRealms } : {}),
-          ...(nextSealed
-            ? {
-                ciphertext: nextSealed.ciphertext,
-                wrappedKey: nextSealed.wrappedKey,
-                keyId: nextSealed.keyId,
-              }
-            : {}),
-          updatedAt: now,
-        })
-        .where(eq(credentials.id, id))
-        .returning()
+      if (!input.label) {
+        throw new MemoryError(400, '新建凭据必须提供名称')
+      }
+      if (input.fields === null) {
+        throw new MemoryError(400, '请至少填写一个凭据字段值')
+      }
 
-      if (!updated) throw new MemoryError(404, '凭据不存在')
-      return toMeta(updated)
+      let resolvedRealms: string[] | null
+      if (keyAllowedSet && scope.kind === 'key') {
+        resolvedRealms =
+          input.allowedRealms !== undefined
+            ? assertRealmsWithinKey(input.allowedRealms)
+            : resolveKeyDefaultRealms(scope)
+      } else if (input.allowedRealms !== undefined) {
+        const normalized = input.allowedRealms ? normalizeSlugList(input.allowedRealms) : null
+        resolvedRealms = normalized && normalized.length > 0 ? normalized : null
+      } else {
+        resolvedRealms = null
+      }
+
+      const id = randomUUID()
+      const prepared = prepareCredentialWrite({
+        kind: input.kind,
+        primaryField: input.primaryField,
+        fieldMeta: input.fieldMeta,
+        value: input.value,
+        fields: input.fields,
+        passkeyManualOnly: input.passkeyManualOnly,
+      })
+      const sealed = sealPayload(this.masterKey, id, prepared.payload)
+      try {
+        const [inserted] = await tx
+          .insert(credentials)
+          .values({
+            id,
+            slug,
+            label: input.label,
+            description: input.description ?? null,
+            kind: prepared.kind,
+            primaryField: prepared.primaryField,
+            fieldMeta: prepared.fieldMeta,
+            passkeyManualOnly: prepared.passkeyManualOnly,
+            provider: 'builtin',
+            externalRef: null,
+            allowedRealms: resolvedRealms,
+            ciphertext: sealed.ciphertext,
+            wrappedKey: sealed.wrappedKey,
+            keyId: sealed.keyId,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning()
+        return { created: true, credential: toMeta(inserted!) }
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new MemoryError(409, `凭据标识 ${slug} 已存在，请重试`)
+        }
+        throw err
+      }
     })
   }
 
@@ -544,6 +720,18 @@ export class CredentialService {
     const bySlug = new Map(rows.map((r) => [r.slug, r]))
 
     const values: ResolveCredentialsResponse['values'] = []
+    const warnings: ResolvedCredentialWarning[] = []
+    const warnedSlugs = new Set<string>()
+    const maybeWarnPasskey = (identifier: string, row: CredentialRow) => {
+      if (!row.passkeyManualOnly || warnedSlugs.has(identifier)) return
+      warnedSlugs.add(identifier)
+      warnings.push({
+        identifier,
+        code: 'passkey_manual_only',
+        message: '标记为需人工登录（含 Passkey），不支持自动完成 Passkey 验证',
+      })
+    }
+
     for (const ref of request.refs) {
       if (ref.field !== undefined) {
         const row = bySlug.get(ref.identifier)
@@ -551,6 +739,7 @@ export class CredentialService {
         if (canAccessPrimary && row) {
           const payload = openCredentialPayload(this.masterKey, row)
           if (Object.hasOwn(payload.fields, ref.field)) {
+            maybeWarnPasskey(ref.identifier, row)
             values.push({
               identifier: ref.identifier,
               field: ref.field,
@@ -566,6 +755,7 @@ export class CredentialService {
           const resolvedValue = Object.hasOwn(payload.fields, compositeRow.primaryField)
             ? payload.fields[compositeRow.primaryField]!
             : payload.value
+          maybeWarnPasskey(ref.identifier, compositeRow)
           values.push({
             identifier: ref.identifier,
             field: ref.field,
@@ -574,8 +764,14 @@ export class CredentialService {
           continue
         }
 
-        if (!canAccessPrimary) {
+        if (!canAccessPrimary || !row) {
           throw new MemoryError(404, `凭据不存在或当前密钥无权访问：${ref.identifier}`)
+        }
+        if (row.passkeyManualOnly) {
+          throw new MemoryError(
+            404,
+            `凭据 ${ref.identifier} 标记为需人工登录（含 Passkey），未配置可自动注入的字段 ${ref.field}`,
+          )
         }
         throw new MemoryError(404, `凭据 ${ref.identifier} 不存在字段 ${ref.field}`)
       }
@@ -589,6 +785,7 @@ export class CredentialService {
         ? payload.fields[row.primaryField]!
         : payload.value
 
+      maybeWarnPasskey(ref.identifier, row)
       values.push({
         identifier: ref.identifier,
         field: 'value',
@@ -596,7 +793,7 @@ export class CredentialService {
       })
     }
 
-    return { values, expired: [] }
+    return warnings.length > 0 ? { values, expired: [], warnings } : { values, expired: [] }
   }
 
   // 解析词条正文中的 {{cred:...}} 占位符可用状态（仅检查可见性与 field_meta 元数据，不解密值）

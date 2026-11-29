@@ -252,6 +252,9 @@ export const UpdateCredentialRequest = z.object({
 })
 export type UpdateCredentialRequest = z.infer<typeof UpdateCredentialRequest>
 
+export const UpsertCredentialByKeyRequest = UpdateCredentialRequest
+export type UpsertCredentialByKeyRequest = z.infer<typeof UpsertCredentialByKeyRequest>
+
 export const REVEAL_CREDENTIAL_SCOPES = ['plain', 'all'] as const
 export const RevealCredentialScope = z.enum(REVEAL_CREDENTIAL_SCOPES)
 export type RevealCredentialScope = z.infer<typeof RevealCredentialScope>
@@ -332,9 +335,21 @@ export const ResolvedCredentialExpired = z.object({
 })
 export type ResolvedCredentialExpired = z.infer<typeof ResolvedCredentialExpired>
 
+export const RESOLVED_CREDENTIAL_WARNING_CODES = ['passkey_manual_only'] as const
+export const ResolvedCredentialWarningCode = z.enum(RESOLVED_CREDENTIAL_WARNING_CODES)
+export type ResolvedCredentialWarningCode = z.infer<typeof ResolvedCredentialWarningCode>
+
+export const ResolvedCredentialWarning = z.object({
+  identifier: z.string(),
+  code: ResolvedCredentialWarningCode,
+  message: z.string(),
+})
+export type ResolvedCredentialWarning = z.infer<typeof ResolvedCredentialWarning>
+
 export const ResolveCredentialsResponse = z.object({
   values: z.array(ResolvedCredentialValue),
   expired: z.array(ResolvedCredentialExpired),
+  warnings: z.array(ResolvedCredentialWarning).optional(),
 })
 export type ResolveCredentialsResponse = z.infer<typeof ResolveCredentialsResponse>
 export const ResolvedCredentials = ResolveCredentialsResponse
