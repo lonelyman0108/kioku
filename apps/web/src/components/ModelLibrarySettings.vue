@@ -1,11 +1,13 @@
 <script lang="ts">
-import type {
-  ModelBindingsConfig,
-  ModelKind,
-  ModelProviderConfig,
-  ModelProviderInput,
-  ModelRef,
-  ModelSlot,
+import {
+  UpdateModelsSettingsRequest,
+  type ModelBindingsConfig,
+  type ModelKind,
+  type ModelProviderConfig,
+  type ModelProviderInput,
+  type ModelRef,
+  type ModelSlot,
+  type ProviderModelItem,
 } from '@kioku/contracts'
 
 import type { SaveBarChange } from './ui/SaveBar.vue'
@@ -35,281 +37,71 @@ export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = {
 }
 
 const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
-const BASE_URL_PATTERN = /^https?:\/\/[^\s/?#@\\]+(?:\/[^\s?#\\]*)?$/i
-const CONTROL_CHAR_PATTERN = /\p{Cc}/u
-
-export function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '')
-}
-
-function randomSlugSuffix(length = 8): string {
-  const bytes = new Uint8Array(length)
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes)
-  } else {
-    for (let i = 0; i < length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
-  }
-  let out = ''
-  for (let i = 0; i < length; i += 1) {
-    out += SLUG_ALPHABET[bytes[i]! % SLUG_ALPHABET.length]
-  }
-  return out
-}
+export const normalizeBaseUrl = (raw: string) => raw.trim().replace(/\/+$/, '')
 
 export function generateModelSlugId(prefix: 'p' | 'm', existingIds: ReadonlySet<string>): string {
+  const bytes = new Uint8Array(8)
   for (let attempt = 0; attempt < 32; attempt += 1) {
-    const candidate = `${prefix}_${randomSlugSuffix(8)}`
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes)
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256)
+    }
+    const candidate = `${prefix}_${Array.from(bytes, (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join('')}`
     if (!existingIds.has(candidate)) return candidate
   }
   return `${prefix}_${Date.now().toString(36)}`
 }
 
-function matchesRef(
-  ref: ModelRef | null | undefined,
-  providerId: string,
-  modelId?: string,
-): boolean {
-  if (!ref || ref.providerId !== providerId) return false
-  return modelId === undefined ? true : ref.modelId === modelId
-}
+const matchesRef = (ref: ModelRef | null | undefined, providerId: string, modelId?: string) =>
+  Boolean(
+    ref && ref.providerId === providerId && (modelId === undefined || ref.modelId === modelId),
+  )
 
-export function findBoundSlotsForModel(
+function findBoundSlots(
   bindings: ModelBindingsConfig | null | undefined,
   providerId: string,
-  modelId: string,
+  modelId?: string,
+  includeInheritedFast = false,
 ): ModelSlot[] {
   if (!bindings) return []
   const slots: ModelSlot[] = []
   if (matchesRef(bindings.embedding.modelRef, providerId, modelId)) slots.push('embedding')
-  if (bindings.fast.mode === 'custom' && matchesRef(bindings.fast.modelRef, providerId, modelId)) {
-    slots.push('fast')
+  const org = matchesRef(bindings.organize.modelRef, providerId, modelId)
+  const fastCustom =
+    bindings.fast.mode === 'custom' && matchesRef(bindings.fast.modelRef, providerId, modelId)
+  if (includeInheritedFast) {
+    if (org) slots.push('organize')
+    if (fastCustom || (bindings.fast.mode === 'inherit' && org)) slots.push('fast')
+  } else {
+    if (fastCustom) slots.push('fast')
+    if (org) slots.push('organize')
   }
-  if (matchesRef(bindings.organize.modelRef, providerId, modelId)) slots.push('organize')
   return slots
 }
 
-export function findBoundSlotsForProvider(
-  bindings: ModelBindingsConfig | null | undefined,
-  providerId: string,
-): ModelSlot[] {
-  if (!bindings) return []
-  const slots: ModelSlot[] = []
-  if (matchesRef(bindings.embedding.modelRef, providerId)) slots.push('embedding')
-  if (bindings.fast.mode === 'custom' && matchesRef(bindings.fast.modelRef, providerId)) {
-    slots.push('fast')
-  }
-  if (matchesRef(bindings.organize.modelRef, providerId)) slots.push('organize')
-  return slots
-}
-
-export function formatSlotNames(slots: readonly ModelSlot[]): string {
-  return slots.map((slot) => MODEL_SLOT_LABELS[slot]).join('、')
-}
-
-export function validateProvidersDraft(
-  drafts: readonly ProviderDraft[],
-  savedBindings: ModelBindingsConfig | null | undefined,
-): string | null {
-  if (drafts.length > 32) return '最多配置 32 个渠道'
-  const seenProviders = new Set<string>()
-  for (let i = 0; i < drafts.length; i += 1) {
-    const provider = drafts[i]!
-    const label = provider.name.trim() || `第 ${i + 1} 个渠道`
-    if (seenProviders.has(provider.id)) return `渠道标识重复：${provider.id}`
-    seenProviders.add(provider.id)
-
-    const name = provider.name.trim()
-    if (!name) return `请填写第 ${i + 1} 个渠道的名称`
-    if (name.length > 80) return `渠道「${label}」名称最多 80 个字符`
-    if (CONTROL_CHAR_PATTERN.test(name)) return `渠道「${label}」名称不能含控制字符`
-
-    const baseUrl = provider.baseUrl.trim()
-    if (!baseUrl) return `请填写渠道「${label}」的接口地址`
-    if (baseUrl.length > 500) return `渠道「${label}」接口地址最多 500 个字符`
-    if (!BASE_URL_PATTERN.test(baseUrl)) {
-      return `渠道「${label}」接口地址须以 http:// 或 https:// 开头，不含查询参数与 #`
-    }
-
-    if (provider.apiKey.trim().length > 1024) {
-      return `渠道「${label}」API Key 最多 1024 个字符`
-    }
-
-    if (provider.models.length > 64) return `渠道「${label}」最多配置 64 个模型`
-    const seenModels = new Set<string>()
-    for (let j = 0; j < provider.models.length; j += 1) {
-      const model = provider.models[j]!
-      if (seenModels.has(model.id)) return `渠道「${label}」下存在重复模型标识`
-      seenModels.add(model.id)
-
-      const modelName = model.model.trim()
-      if (!modelName) return `请填写渠道「${label}」第 ${j + 1} 行的模型名称`
-      if (modelName.length > 200) return `渠道「${label}」模型名称最多 200 个字符`
-      if (CONTROL_CHAR_PATTERN.test(modelName)) return `渠道「${label}」模型名称不能含控制字符`
-
-      const alias = model.label.trim()
-      if (alias.length > 80) return `渠道「${label}」展示别名最多 80 个字符`
-      if (CONTROL_CHAR_PATTERN.test(alias)) return `渠道「${label}」展示别名不能含控制字符`
-
-      const boundSlots = findBoundSlotsForModel(savedBindings, provider.id, model.id)
-      if (boundSlots.includes('embedding') && model.kind !== 'embedding') {
-        return `模型「${modelName}」正被「嵌入与向量索引」选用，不可改为对话类型`
-      }
-      if (
-        (boundSlots.includes('fast') || boundSlots.includes('organize')) &&
-        model.kind !== 'chat_llm'
-      ) {
-        return `模型「${modelName}」正被对话功能选用，不可改为嵌入类型`
-      }
-    }
-  }
-  return null
-}
-
-function modelKindShortLabel(kind: ModelKind): string {
-  return kind === 'embedding' ? '嵌入' : '对话'
-}
-
-function describeModelItem(item: { model: string; kind: ModelKind; label?: string }): string {
-  const name = item.model.trim() || '（未填写）'
-  const alias = item.label?.trim()
-  const base = alias ? `${alias}（${name}）` : name
-  return `${base} [${modelKindShortLabel(item.kind)}]`
-}
-
-export function collectLibraryChanges(
-  drafts: readonly ProviderDraft[],
-  savedList: readonly ModelProviderConfig[],
-): SaveBarChange[] {
-  const changes: SaveBarChange[] = []
-  const savedById = new Map(savedList.map((p) => [p.id, p]))
-  const draftById = new Map(drafts.map((p) => [p.id, p]))
-
-  for (const saved of savedList) {
-    if (!draftById.has(saved.id)) {
-      changes.push({
-        label: `删除渠道 · ${saved.name || saved.id}`,
-        before: `${saved.models.length} 个模型`,
-        after: '已移除',
-      })
-    }
-  }
-
-  const nameCounts = new Map<string, number>()
-  for (const draft of drafts) {
-    const key = draft.name.trim() || savedById.get(draft.id)?.name || ''
-    if (key) nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1)
-  }
-
-  for (let i = 0; i < drafts.length; i += 1) {
-    const draft = drafts[i]!
-    const saved = savedById.get(draft.id)
-    const rawName = draft.name.trim() || saved?.name || ''
-    const displayName = rawName
-      ? (nameCounts.get(rawName) ?? 0) > 1
-        ? `${rawName}（${i + 1}）`
-        : rawName
-      : `新渠道 ${i + 1}`
-
-    if (!saved) {
-      changes.push({
-        label: `新增渠道 · ${displayName}`,
-        before: '无',
-        after: `${draft.models.length} 个模型`,
-      })
-      continue
-    }
-
-    const prefix = `${displayName} · `
-    if (draft.name.trim() !== saved.name) {
-      changes.push({
-        label: `${prefix}名称`,
-        before: saved.name || '（空）',
-        after: draft.name.trim() || '（空）',
-      })
-    }
-    if (normalizeBaseUrl(draft.baseUrl) !== normalizeBaseUrl(saved.baseUrl)) {
-      changes.push({
-        label: `${prefix}接口地址`,
-        before: saved.baseUrl || '（空）',
-        after: normalizeBaseUrl(draft.baseUrl) || '（空）',
-      })
-    }
-    if (draft.enabled !== saved.enabled) {
-      changes.push({
-        label: `${prefix}启用状态`,
-        before: saved.enabled ? '已启用' : '已停用',
-        after: draft.enabled ? '已启用' : '已停用',
-      })
-    }
-    if (draft.clearKey && saved.hasApiKey) {
-      changes.push({
-        label: `${prefix}API Key`,
-        before: '已保存',
-        after: '清除',
-      })
-    } else if (draft.apiKey.trim().length > 0) {
-      changes.push({
-        label: `${prefix}API Key`,
-        before: saved.hasApiKey ? '已保存' : '未设置',
-        after: '更新密钥',
-      })
-    }
-
-    const savedModels = new Map(saved.models.map((m) => [m.id, m]))
-    const draftModels = new Map(draft.models.map((m) => [m.id, m]))
-
-    for (const sm of saved.models) {
-      if (!draftModels.has(sm.id)) {
-        changes.push({
-          label: `${prefix}移除模型（${sm.model}）`,
-          before: describeModelItem(sm),
-          after: '已移除',
-        })
-      }
-    }
-
-    for (let j = 0; j < draft.models.length; j += 1) {
-      const dm = draft.models[j]!
-      const sm = savedModels.get(dm.id)
-      if (!sm) {
-        changes.push({
-          label: `${prefix}新增模型（第 ${j + 1} 项）`,
-          before: '无',
-          after: describeModelItem(dm),
-        })
-        continue
-      }
-      const sameModel =
-        dm.model.trim() === sm.model &&
-        dm.kind === sm.kind &&
-        dm.label.trim() === (sm.label ?? '').trim()
-      if (!sameModel) {
-        changes.push({
-          label: `${prefix}模型（${sm.model}）`,
-          before: describeModelItem(sm),
-          after: describeModelItem(dm),
-        })
-      }
-    }
-  }
-
-  return changes
-}
+export const findBoundSlotsForModel = (
+  b: ModelBindingsConfig | null | undefined,
+  pid: string,
+  mid: string,
+) => findBoundSlots(b, pid, mid)
+export const findBoundSlotsForProvider = (b: ModelBindingsConfig | null | undefined, pid: string) =>
+  findBoundSlots(b, pid)
+export const findAffectedSlotsOnDisable = (
+  b: ModelBindingsConfig | null | undefined,
+  pid: string,
+) => findBoundSlots(b, pid, undefined, true)
+export const formatSlotNames = (slots: readonly ModelSlot[]) =>
+  slots.map((slot) => MODEL_SLOT_LABELS[slot]).join('、')
 
 export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelProviderInput[] {
-  return drafts.map((provider) => ({
-    id: provider.id,
-    name: provider.name.trim(),
-    baseUrl: normalizeBaseUrl(provider.baseUrl),
-    enabled: provider.enabled,
-    ...(provider.clearKey
-      ? { apiKey: null }
-      : provider.apiKey.trim()
-        ? { apiKey: provider.apiKey.trim() }
-        : {}),
-    models: provider.models.map((m) => ({
+  return drafts.map((p) => ({
+    id: p.id,
+    name: p.name.trim(),
+    baseUrl: normalizeBaseUrl(p.baseUrl),
+    enabled: p.enabled,
+    ...(p.clearKey ? { apiKey: null } : p.apiKey.trim() ? { apiKey: p.apiKey.trim() } : {}),
+    models: p.models.map((m) => ({
       id: m.id,
       kind: m.kind,
       model: m.model.trim(),
@@ -317,24 +109,155 @@ export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelPr
     })),
   }))
 }
+
+export function validateProvidersDraft(
+  drafts: readonly ProviderDraft[],
+  savedBindings: ModelBindingsConfig | null | undefined,
+): string | null {
+  const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    if (!issue) return '模型库配置无效'
+    const [, pIdx, field, mIdx] = issue.path
+    if (typeof pIdx === 'number') {
+      const name = drafts[pIdx]?.name.trim()
+      const prefix = name ? `渠道「${name}」` : `第 ${pIdx + 1} 个渠道`
+      return field === 'models' && typeof mIdx === 'number'
+        ? `${prefix}第 ${mIdx + 1} 个模型：${issue.message}`
+        : `${prefix}：${issue.message}`
+    }
+    return issue.message
+  }
+  for (const p of drafts) {
+    for (const m of p.models) {
+      const slots = findBoundSlots(savedBindings, p.id, m.id)
+      if (slots.includes('embedding') && m.kind !== 'embedding') {
+        return `模型「${m.model.trim()}」正被「嵌入与向量索引」选用，不可改为对话类型`
+      }
+      if ((slots.includes('fast') || slots.includes('organize')) && m.kind !== 'chat_llm') {
+        return `模型「${m.model.trim()}」正被对话功能选用，不可改为嵌入类型`
+      }
+    }
+  }
+  return null
+}
+
+const describeModel = (item: { model: string; kind: ModelKind; label?: string }) =>
+  `${item.label?.trim() ? `${item.label.trim()}（${item.model.trim() || '（未填写）'}）` : item.model.trim() || '（未填写）'} [${item.kind === 'embedding' ? '嵌入' : '对话'}]`
+
+function countBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    const k = keyOf(item)
+    if (k) counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+  return counts
+}
+
+function buildSavedModelTags(models: readonly ProviderModelItem[]): Map<string, string> {
+  const nameCounts = countBy(models, (m) => m.model)
+  const aliasCounts = countBy(models, (m) =>
+    m.label?.trim() ? `${m.model}\0${m.label.trim()}` : '',
+  )
+  return new Map(
+    models.map((m, i) => {
+      if ((nameCounts.get(m.model) ?? 0) <= 1) return [m.id, m.model]
+      const alias = m.label?.trim() ?? ''
+      return alias && aliasCounts.get(`${m.model}\0${alias}`) === 1
+        ? [m.id, `${m.model} · ${alias}`]
+        : [m.id, `${m.model} · ${alias ? `${alias} · ` : ''}第 ${i + 1} 项`]
+    }),
+  )
+}
+
+export function collectLibraryChanges(
+  drafts: readonly ProviderDraft[],
+  savedList: readonly ModelProviderConfig[],
+): SaveBarChange[] {
+  const changes: SaveBarChange[] = []
+  const add = (label: string, before: string, after: string) =>
+    changes.push({ label, before, after })
+  const pushDiff = (label: string, before: string, after: string) => {
+    if (before !== after) add(label, before || '（空）', after || '（空）')
+  }
+  const savedById = new Map(savedList.map((p) => [p.id, p]))
+  const draftById = new Map(drafts.map((p) => [p.id, p]))
+
+  for (const s of savedList) {
+    if (!draftById.has(s.id))
+      add(`删除渠道 · ${s.name || s.id}`, `${s.models.length} 个模型`, '已移除')
+  }
+
+  const nameCounts = countBy(drafts, (d) => d.name.trim() || savedById.get(d.id)?.name || '')
+  drafts.forEach((draft, i) => {
+    const saved = savedById.get(draft.id)
+    const rawName = draft.name.trim() || saved?.name || ''
+    const displayName = rawName
+      ? (nameCounts.get(rawName) ?? 0) > 1
+        ? `${rawName}（${i + 1}）`
+        : rawName
+      : `新渠道 ${i + 1}`
+    if (!saved) return add(`新增渠道 · ${displayName}`, '无', `${draft.models.length} 个模型`)
+
+    const prefix = `${displayName} · `
+    pushDiff(`${prefix}名称`, saved.name, draft.name.trim())
+    pushDiff(`${prefix}接口地址`, normalizeBaseUrl(saved.baseUrl), normalizeBaseUrl(draft.baseUrl))
+    pushDiff(
+      `${prefix}启用状态`,
+      saved.enabled ? '已启用' : '已停用',
+      draft.enabled ? '已启用' : '已停用',
+    )
+    if (draft.clearKey && saved.hasApiKey) add(`${prefix}API Key`, '已保存', '清除')
+    else if (draft.apiKey.trim())
+      add(`${prefix}API Key`, saved.hasApiKey ? '已保存' : '未设置', '更新密钥')
+
+    const savedModels = new Map(saved.models.map((m) => [m.id, m]))
+    const draftModels = new Map(draft.models.map((m) => [m.id, m]))
+    const savedTags = buildSavedModelTags(saved.models)
+
+    for (const sm of saved.models) {
+      if (!draftModels.has(sm.id))
+        add(`${prefix}移除模型（${savedTags.get(sm.id) ?? sm.model}）`, describeModel(sm), '已移除')
+    }
+    draft.models.forEach((dm, j) => {
+      const sm = savedModels.get(dm.id)
+      if (!sm) add(`${prefix}新增模型（第 ${j + 1} 项）`, '无', describeModel(dm))
+      else if (
+        dm.model.trim() !== sm.model ||
+        dm.kind !== sm.kind ||
+        dm.label.trim() !== (sm.label ?? '').trim()
+      ) {
+        add(
+          `${prefix}模型（${savedTags.get(sm.id) ?? sm.model}）`,
+          describeModel(sm),
+          describeModel(dm),
+        )
+      }
+    })
+  })
+
+  const used = new Map<string, number>()
+  return changes.map((item) => {
+    const n = used.get(item.label) ?? 0
+    used.set(item.label, n + 1)
+    return n === 0 ? item : { ...item, label: `${item.label}（${n + 1}）` }
+  })
+}
 </script>
 
 <script setup lang="ts">
-import type { ModelsSettingsResponse, TestModelResponse } from '@kioku/contracts'
-import { useToast } from '@nuxt/ui/composables'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 
-import { ApiError } from '../api/client'
-import { api } from '../api/endpoints'
 import { icons } from '../icons'
-import { ME_KEY } from '../query'
-import { modelUsageRoute, settingsRoute } from '../routes'
+import { settingsRoute } from '../routes'
 import ConsequenceModal from './ConsequenceModal.vue'
+import ModelSettingsShell, {
+  formatProbeMessage,
+  useModelProbe,
+  useModelsSettingsSync,
+} from './ModelSettingsShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
-import ReadFailureNote from './ui/ReadFailureNote.vue'
-import SaveBar from './ui/SaveBar.vue'
 
 const BASE_URL_PLACEHOLDER = 'https://api.example.com/v1'
 const MODEL_KIND_ITEMS: { value: ModelKind; label: string }[] = [
@@ -343,1062 +266,556 @@ const MODEL_KIND_ITEMS: { value: ModelKind; label: string }[] = [
 ]
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
-const toast = useToast()
-const queryClient = useQueryClient()
-
-const settingsQuery = useQuery({
-  queryKey: ['models-settings'] as const,
-  queryFn: () => api.modelsSettings(),
-})
-
 const draftProviders = ref<ProviderDraft[]>([])
-const testResults = reactive<Record<string, TestModelResponse>>({})
-const testingKey = ref<string | null>(null)
+const probe = useModelProbe()
 const blockedDeleteProviderId = ref<string | null>(null)
 const pendingDeleteProviderId = ref<string | null>(null)
 
-function syncFromSaved(data: ModelsSettingsResponse) {
-  draftProviders.value = data.providers.map((provider) => ({
-    id: provider.id,
-    name: provider.name,
-    baseUrl: provider.baseUrl,
-    apiKey: '',
-    clearKey: false,
-    hasApiKey: provider.hasApiKey,
-    enabled: provider.enabled,
-    models: provider.models.map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      model: item.model,
-      label: item.label ?? '',
-    })),
-  }))
-  blockedDeleteProviderId.value = null
-}
-
-watch(
-  () => settingsQuery.data.value,
-  (data) => {
-    if (data && !dirtyModel.value) syncFromSaved(data)
+const { settingsQuery, saving, toast, bindDirty, commit, discard } = useModelsSettingsSync({
+  dirtyModel,
+  sync(data) {
+    draftProviders.value = data.providers.map((p) => ({
+      ...p,
+      apiKey: '',
+      clearKey: false,
+      models: p.models.map((m) => ({ ...m, label: m.label ?? '' })),
+    }))
+    blockedDeleteProviderId.value = null
   },
-  { immediate: true },
-)
+  onReset: () => probe.clear(),
+})
 
 const hasMasterKey = computed(() => settingsQuery.data.value?.hasMasterKey ?? true)
 const savedBindings = computed(() => settingsQuery.data.value?.bindings ?? null)
 
-const totalProviderCount = computed(() => draftProviders.value.length)
-const enabledProviderCount = computed(
-  () => draftProviders.value.filter((provider) => provider.enabled).length,
-)
-const chatModelCount = computed(() =>
-  draftProviders.value.reduce(
-    (sum, p) => sum + p.models.filter((m) => m.kind === 'chat_llm').length,
+const stats = computed(() => {
+  const all = draftProviders.value
+  const enabled = all.filter((p) => p.enabled).length
+  const embedding = all.reduce(
+    (n, p) => n + p.models.filter((m) => m.kind === 'embedding').length,
     0,
-  ),
+  )
+  const totalModels = all.reduce((n, p) => n + p.models.length, 0)
+  return { total: all.length, enabled, embedding, chat: totalModels - embedding, totalModels }
+})
+const statusPill = computed(() => ({
+  text: `已启用 ${stats.value.enabled} / ${stats.value.total} 个渠道`,
+  ok: stats.value.enabled > 0,
+}))
+
+const providerViews = computed(() =>
+  draftProviders.value.map((provider, pIdx) => {
+    const bound = findBoundSlotsForProvider(savedBindings.value, provider.id)
+    const affected = !provider.enabled
+      ? findAffectedSlotsOnDisable(savedBindings.value, provider.id)
+      : []
+    const alert =
+      blockedDeleteProviderId.value === provider.id && bound.length > 0
+        ? {
+            text: `该渠道下模型正被「${formatSlotNames(bound)}」选用，须先解除绑定再删除。`,
+            linkRouting: true,
+          }
+        : affected.length > 0
+          ? {
+              text: `停用该渠道后，正选用的「${formatSlotNames(affected)}」功能将暂停生效。`,
+              linkRouting: false,
+            }
+          : null
+    const noKey = !hasMasterKey.value
+    const keepKey = !noKey && provider.hasApiKey && !provider.clearKey
+    return {
+      provider,
+      title: provider.name.trim() || `未命名渠道 ${pIdx + 1}`,
+      boundText: bound.length ? formatSlotNames(bound) : '',
+      alert,
+      keyHint: noKey
+        ? '未配置主密钥，已禁用密钥输入'
+        : provider.clearKey
+          ? '保存后将清除已存密钥'
+          : keepKey
+            ? '已保存密钥，留空保持不变'
+            : '未设置（无需鉴权可留空）',
+      keyHintClass:
+        noKey || provider.clearKey
+          ? 'text-warning'
+          : provider.hasApiKey
+            ? 'text-success'
+            : 'text-muted',
+      keyPlaceholder: noKey
+        ? '未配置主密钥，无法保存 API Key'
+        : keepKey
+          ? '留空保持已保存的 API Key 不变'
+          : 'sk-...（无需鉴权可留空）',
+      models: provider.models.map((model) => {
+        const key = `${provider.id}:${model.id}`
+        const modelBound = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
+        return {
+          model,
+          boundText: modelBound.length ? formatSlotNames(modelBound) : '',
+          probe: probe.results[key] ?? null,
+          testing: probe.testingKey.value === key,
+          canTest:
+            Boolean(provider.baseUrl.trim() && model.model.trim()) && !probe.testingKey.value,
+        }
+      }),
+    }
+  }),
 )
-const embeddingModelCount = computed(() =>
-  draftProviders.value.reduce(
-    (sum, p) => sum + p.models.filter((m) => m.kind === 'embedding').length,
-    0,
-  ),
-)
-const totalModelCount = computed(() => chatModelCount.value + embeddingModelCount.value)
 
-function modelTestKey(providerId: string, modelId: string): string {
-  return `${providerId}:${modelId}`
-}
-
-function clearModelTestResult(providerId: string, modelId: string) {
-  delete testResults[modelTestKey(providerId, modelId)]
-}
-
-function clearProviderTestResults(providerId: string) {
-  const prefix = `${providerId}:`
-  for (const key of Object.keys(testResults)) {
-    if (key.startsWith(prefix)) delete testResults[key]
-  }
-}
-
-function clearAllTestResults() {
-  for (const key of Object.keys(testResults)) {
-    delete testResults[key]
-  }
-}
-
-function getProviderBoundSlots(providerId: string): ModelSlot[] {
-  return findBoundSlotsForProvider(savedBindings.value, providerId)
-}
-
-function getModelBoundSlots(providerId: string, modelId: string): ModelSlot[] {
-  return findBoundSlotsForModel(savedBindings.value, providerId, modelId)
-}
+const makeEmptyModel = (ids: ReadonlySet<string>): ProviderModelDraft => ({
+  id: generateModelSlugId('m', ids),
+  kind: 'chat_llm',
+  model: '',
+  label: '',
+})
 
 function onApiKeyInput(provider: ProviderDraft) {
   provider.clearKey = false
-  clearProviderTestResults(provider.id)
+  probe.clear(`${provider.id}:`)
 }
 
-function onClearKeyToggle(provider: ProviderDraft, checked: boolean) {
-  provider.clearKey = checked
-  if (checked) provider.apiKey = ''
-  clearProviderTestResults(provider.id)
+function onClearKeyToggle(provider: ProviderDraft, val: boolean | 'indeterminate') {
+  provider.clearKey = val === true
+  if (provider.clearKey) provider.apiKey = ''
+  probe.clear(`${provider.id}:`)
 }
 
 function addProvider() {
-  if (draftProviders.value.length >= 32) {
-    toast.add({ title: '最多配置 32 个渠道', color: 'warning' })
-    return
-  }
-  const existingProviderIds = new Set(draftProviders.value.map((p) => p.id))
-  const providerId = generateModelSlugId('p', existingProviderIds)
-  const modelId = generateModelSlugId('m', new Set())
+  if (draftProviders.value.length >= 32)
+    return toast.add({ title: '最多配置 32 个渠道', color: 'warning' })
   draftProviders.value.push({
-    id: providerId,
+    id: generateModelSlugId('p', new Set(draftProviders.value.map((p) => p.id))),
     name: '',
     baseUrl: '',
     apiKey: '',
     clearKey: false,
     hasApiKey: false,
     enabled: true,
-    models: [
-      {
-        id: modelId,
-        kind: 'chat_llm',
-        model: '',
-        label: '',
-      },
-    ],
+    models: [makeEmptyModel(new Set())],
   })
 }
 
 function addModelRow(provider: ProviderDraft) {
-  if (provider.models.length >= 64) {
-    toast.add({ title: '单个渠道最多配置 64 个模型', color: 'warning' })
-    return
-  }
-  const existingModelIds = new Set(provider.models.map((m) => m.id))
-  provider.models.push({
-    id: generateModelSlugId('m', existingModelIds),
-    kind: 'chat_llm',
-    model: '',
-    label: '',
+  if (provider.models.length >= 64)
+    return toast.add({ title: '单个渠道最多配置 64 个模型', color: 'warning' })
+  provider.models.push(makeEmptyModel(new Set(provider.models.map((m) => m.id))))
+}
+
+function warnBoundDelete(providerId: string, noun: string, name: string, bound: ModelSlot[]) {
+  blockedDeleteProviderId.value = providerId
+  toast.add({
+    title: `无法删除${noun}「${name}」：正被「${formatSlotNames(bound)}」选用，请先前往功能选用解除绑定`,
+    color: 'warning',
   })
 }
 
 function removeModelRow(provider: ProviderDraft, model: ProviderModelDraft) {
-  const boundSlots = getModelBoundSlots(provider.id, model.id)
-  if (boundSlots.length > 0) {
-    blockedDeleteProviderId.value = provider.id
-    toast.add({
-      title: `无法删除模型「${model.model.trim() || '未命名模型'}」：正被「${formatSlotNames(boundSlots)}」选用，请先前往功能选用解除绑定`,
-      color: 'warning',
-    })
-    return
-  }
-  const idx = provider.models.findIndex((item) => item.id === model.id)
-  if (idx >= 0) {
-    provider.models.splice(idx, 1)
-    clearModelTestResult(provider.id, model.id)
-  }
+  const bound = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
+  if (bound.length > 0)
+    return warnBoundDelete(provider.id, '模型', model.model.trim() || '未命名模型', bound)
+  provider.models = provider.models.filter((item) => item.id !== model.id)
+  probe.clear(`${provider.id}:${model.id}`)
 }
 
 function requestRemoveProvider(provider: ProviderDraft) {
-  const boundSlots = getProviderBoundSlots(provider.id)
-  if (boundSlots.length > 0) {
-    blockedDeleteProviderId.value = provider.id
-    toast.add({
-      title: `无法删除渠道「${provider.name.trim() || '未命名渠道'}」：正被「${formatSlotNames(boundSlots)}」选用，请先前往功能选用解除绑定`,
-      color: 'warning',
-    })
-    return
-  }
+  const bound = findBoundSlotsForProvider(savedBindings.value, provider.id)
+  if (bound.length > 0)
+    return warnBoundDelete(provider.id, '渠道', provider.name.trim() || '未命名渠道', bound)
   blockedDeleteProviderId.value = null
   pendingDeleteProviderId.value = provider.id
 }
 
-const pendingDeleteProvider = computed(() =>
-  pendingDeleteProviderId.value
-    ? (draftProviders.value.find((p) => p.id === pendingDeleteProviderId.value) ?? null)
-    : null,
+const pendingDeleteProvider = computed(
+  () => draftProviders.value.find((p) => p.id === pendingDeleteProviderId.value) ?? null,
 )
-
 const deleteProviderConsequences = computed<string[]>(() => {
-  const target = pendingDeleteProvider.value
-  if (!target) return []
-  const lines = [
-    `将从模型库草稿中移除渠道「${target.name.trim() || '未命名渠道'}」及其下 ${target.models.length} 个模型配置。`,
+  const t = pendingDeleteProvider.value
+  if (!t) return []
+  return [
+    `将从模型库草稿中移除渠道「${t.name.trim() || '未命名渠道'}」及其下 ${t.models.length} 个模型配置。`,
+    t.hasApiKey
+      ? '已加密保存的渠道 API Key 将在点击底部「保存更改」后一并清除。'
+      : '点击底部「保存更改」后生效，保存前仍可通过「重置」恢复。',
   ]
-  if (target.hasApiKey) {
-    lines.push('已加密保存的渠道 API Key 将在点击底部「保存更改」后一并清除。')
-  } else {
-    lines.push('点击底部「保存更改」后生效，保存前仍可通过「重置」恢复。')
-  }
-  return lines
 })
 
 function confirmRemoveProvider() {
   const targetId = pendingDeleteProviderId.value
   if (!targetId) return
-  const idx = draftProviders.value.findIndex((p) => p.id === targetId)
-  if (idx >= 0) {
-    draftProviders.value.splice(idx, 1)
-    clearProviderTestResults(targetId)
-  }
+  draftProviders.value = draftProviders.value.filter((p) => p.id !== targetId)
+  probe.clear(`${targetId}:`)
   pendingDeleteProviderId.value = null
 }
 
-function canTestModel(provider: ProviderDraft, model: ProviderModelDraft): boolean {
-  return Boolean(provider.baseUrl.trim() && model.model.trim())
-}
-
 async function runModelTest(provider: ProviderDraft, model: ProviderModelDraft) {
-  if (!canTestModel(provider, model) || testingKey.value) return
-  const key = modelTestKey(provider.id, model.id)
-  testingKey.value = key
-  delete testResults[key]
+  if (!provider.baseUrl.trim() || !model.model.trim()) return
   const trimmed = provider.apiKey.trim()
-  try {
-    const res = await api.testModel({
-      kind: model.kind,
-      baseUrl: provider.baseUrl.trim(),
-      model: model.model.trim(),
-      ...(trimmed ? { apiKey: trimmed } : {}),
-      useSavedKey: !trimmed && provider.hasApiKey && !provider.clearKey,
-      providerId: provider.id,
-    })
-    testResults[key] = res
-  } catch (err) {
-    testResults[key] = {
-      ok: false,
-      latencyMs: 0,
-      error: err instanceof ApiError ? err.message : '测试失败',
-    }
-  } finally {
-    testingKey.value = null
-  }
+  await probe.run(`${provider.id}:${model.id}`, {
+    kind: model.kind,
+    baseUrl: provider.baseUrl.trim(),
+    model: model.model.trim(),
+    ...(trimmed ? { apiKey: trimmed } : {}),
+    useSavedKey: !trimmed && provider.hasApiKey && !provider.clearKey,
+    providerId: provider.id,
+  })
 }
 
-const dirtyChanges = computed(() => {
-  const saved = settingsQuery.data.value
-  if (!saved) return []
-  return collectLibraryChanges(draftProviders.value, saved.providers)
-})
-
-const dirtyCount = computed(() => dirtyChanges.value.length)
-
-watch(
-  () => dirtyCount.value > 0,
-  (changed) => {
-    dirtyModel.value = changed
-  },
-  { immediate: true },
+const dirtyChanges = computed(() =>
+  settingsQuery.data.value
+    ? collectLibraryChanges(draftProviders.value, settingsQuery.data.value.providers)
+    : [],
 )
-
+bindDirty(dirtyChanges)
 const validationProblem = computed(() =>
   validateProvidersDraft(draftProviders.value, savedBindings.value),
 )
 
-const saving = ref(false)
 async function save() {
-  if (saving.value || !dirtyCount.value || validationProblem.value) return
-  saving.value = true
-  try {
-    const saved = await api.saveModelsSettings({
-      providers: buildProvidersPayload(draftProviders.value),
-    })
-    queryClient.setQueryData(['models-settings'], saved)
-    syncFromSaved(saved)
-    clearAllTestResults()
-    void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
-    void queryClient.invalidateQueries({ queryKey: ME_KEY })
-    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
-    toast.add({ title: '模型库已保存', color: 'success' })
-  } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
-  } finally {
-    saving.value = false
-  }
-}
-
-function discard() {
-  const saved = settingsQuery.data.value
-  if (!saved) return
-  syncFromSaved(saved)
-  clearAllTestResults()
+  if (saving.value || !dirtyChanges.value.length || validationProblem.value) return
+  await commit({ providers: buildProvidersPayload(draftProviders.value) }, '模型库已保存')
 }
 </script>
 
 <template>
-  <form class="editor-pane is-single-col" @submit.prevent="save">
-    <!-- 顶部吸顶标题栏 -->
-    <header class="editor-head">
-      <div class="head-main">
-        <div class="head-identity">
-          <div class="head-title-row">
-            <h1>模型库</h1>
-          </div>
-          <div class="head-status-line">
-            <span class="status-pill" :class="{ 'is-ok': enabledProviderCount > 0 }">
-              <span class="status-dot" aria-hidden="true" />
-              <span class="tabular-nums">
-                已启用 {{ enabledProviderCount }} / {{ totalProviderCount }} 个渠道
-              </span>
-            </span>
-            <span class="status-sep" aria-hidden="true">·</span>
-            <span class="tabular-nums">
-              共 {{ totalModelCount }} 个模型（对话 {{ chatModelCount }} · 嵌入
-              {{ embeddingModelCount }}）
-            </span>
-          </div>
-        </div>
+  <ModelSettingsShell
+    title="模型库"
+    :status-pill="statusPill"
+    :query="settingsQuery"
+    :dirty-changes="dirtyChanges"
+    :saving="saving"
+    :problem="validationProblem"
+    stack-class="gap-5"
+    @save="save"
+    @discard="discard"
+  >
+    <template #status>
+      <span class="status-sep" aria-hidden="true">·</span>
+      <span class="tabular-nums"
+        >共 {{ stats.totalModels }} 个模型（对话 {{ stats.chat }} · 嵌入
+        {{ stats.embedding }}）</span
+      >
+    </template>
 
-        <div class="head-actions">
-          <UButton
-            size="sm"
-            color="neutral"
-            variant="ghost"
-            :icon="icons.barChart"
-            :to="modelUsageRoute()"
-            class="shrink-0 whitespace-nowrap"
-          >
-            调用与用量
-          </UButton>
-          <UButton
-            size="sm"
-            color="neutral"
-            variant="outline"
-            :icon="icons.sliders"
-            :to="settingsRoute('routing')"
-            class="shrink-0 whitespace-nowrap"
-          >
-            功能选用
-          </UButton>
-          <UButton
-            type="button"
-            size="sm"
-            color="primary"
-            :icon="icons.add"
-            :disabled="totalProviderCount >= 32"
-            class="shrink-0 whitespace-nowrap"
-            @click="addProvider"
-          >
-            新增渠道
-          </UButton>
-        </div>
-      </div>
-    </header>
+    <template #actions>
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        :icon="icons.sliders"
+        :to="settingsRoute('routing')"
+        label="功能选用"
+        class="shrink-0 whitespace-nowrap"
+      />
+      <UButton
+        type="button"
+        size="sm"
+        color="primary"
+        :icon="icons.add"
+        :disabled="stats.total >= 32"
+        label="新增渠道"
+        class="shrink-0 whitespace-nowrap"
+        @click="addProvider"
+      />
+    </template>
 
-    <!-- 正文滚动纸面 -->
-    <div class="editor-scroll">
-      <div class="page-stack">
-        <ReadFailureNote v-if="settingsQuery.isError.value" :query="settingsQuery" />
-        <NoteLine v-if="!hasMasterKey" tone="warning" flush>
-          未配置主密钥 KIOKU_MASTER_KEY，无法加密保存渠道 API
-          Key；无需鉴权的本地服务仍可填写接口地址与模型。
-        </NoteLine>
+    <template #before>
+      <NoteLine v-if="!hasMasterKey" tone="warning" flush>
+        未配置主密钥 KIOKU_MASTER_KEY，无法加密保存渠道 API
+        Key；无需鉴权的本地服务仍可填写接口地址与模型。
+      </NoteLine>
+    </template>
 
-        <div v-if="settingsQuery.isPending.value" class="space-y-4">
-          <USkeleton v-for="n in 3" :key="n" class="h-28 w-full" />
-        </div>
+    <EmptyState
+      v-if="providerViews.length === 0"
+      title="尚未添加模型渠道"
+      description="先添加一个 OpenAI 兼容的模型渠道并登记对话或嵌入模型，再前往功能选用为各槽位绑定模型。"
+      :icon="icons.models"
+    >
+      <template #actions>
+        <UButton
+          type="button"
+          color="primary"
+          :icon="icons.add"
+          label="新增渠道"
+          @click="addProvider"
+        />
+      </template>
+    </EmptyState>
 
-        <template v-else-if="settingsQuery.data.value">
-          <EmptyState
-            v-if="draftProviders.length === 0"
-            title="尚未添加模型渠道"
-            description="先添加一个 OpenAI 兼容的模型渠道并登记对话或嵌入模型，再前往功能选用为各槽位绑定模型。"
-            :icon="icons.models"
-          >
-            <template #actions>
-              <UButton type="button" color="primary" :icon="icons.add" @click="addProvider">
-                新增渠道
-              </UButton>
-            </template>
-          </EmptyState>
-
-          <div v-else class="provider-list">
-            <section
-              v-for="(provider, pIdx) in draftProviders"
-              :key="provider.id"
-              class="provider-card"
-              :class="{ 'is-disabled': !provider.enabled }"
-              :aria-label="provider.name.trim() || `渠道 ${pIdx + 1}`"
+    <div v-else class="flex flex-col gap-[18px]">
+      <section
+        v-for="pv in providerViews"
+        :key="pv.provider.id"
+        class="min-w-0 border bg-default"
+        :class="pv.provider.enabled ? 'border-accented' : 'border-default'"
+        :aria-label="pv.title"
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-default bg-muted px-3.5 py-2.5"
+        >
+          <div class="flex min-w-0 flex-[1_1_14rem] flex-wrap items-center gap-x-2 gap-y-1.5">
+            <UIcon
+              :name="icons.plug"
+              class="inline-block size-[15px] flex-none"
+              :class="pv.provider.enabled ? 'text-toned' : 'text-dimmed'"
+              aria-hidden="true"
+            />
+            <h2
+              class="m-0 text-sm/snug font-semibold wrap-anywhere"
+              :class="pv.provider.enabled ? 'text-highlighted' : 'text-muted'"
             >
-              <!-- 渠道卡头 -->
-              <div class="provider-head">
-                <div class="provider-head-main">
-                  <UIcon :name="icons.plug" class="provider-head-icon" aria-hidden="true" />
-                  <h2 class="provider-title">
-                    {{ provider.name.trim() || `未命名渠道 ${pIdx + 1}` }}
-                  </h2>
-                  <span class="provider-count tabular-nums"
-                    >{{ provider.models.length }} 个模型</span
-                  >
-                  <span
-                    v-if="getProviderBoundSlots(provider.id).length > 0"
-                    class="provider-bound-tag"
-                  >
-                    正用于：{{ formatSlotNames(getProviderBoundSlots(provider.id)) }}
-                  </span>
-                </div>
+              {{ pv.title }}
+            </h2>
+            <span class="text-xs whitespace-nowrap text-muted tabular-nums"
+              >{{ pv.models.length }} 个模型</span
+            >
+            <span
+              v-if="pv.boundText"
+              class="border border-rule px-1.5 py-px text-xs/snug wrap-anywhere text-highlighted"
+              >正用于：{{ pv.boundText }}</span
+            >
+          </div>
+          <div class="flex flex-none flex-wrap items-center gap-2.5">
+            <USwitch
+              v-model="pv.provider.enabled"
+              :label="pv.provider.enabled ? '已启用' : '已停用'"
+            />
+            <UButton
+              type="button"
+              size="xs"
+              color="error"
+              variant="ghost"
+              :icon="icons.remove"
+              label="删除渠道"
+              class="shrink-0 whitespace-nowrap"
+              @click="requestRemoveProvider(pv.provider)"
+            />
+          </div>
+        </div>
 
-                <div class="provider-head-actions">
-                  <USwitch
-                    v-model="provider.enabled"
-                    :label="provider.enabled ? '已启用' : '已停用'"
-                  />
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    :icon="icons.remove"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="requestRemoveProvider(provider)"
-                  >
-                    删除渠道
-                  </UButton>
-                </div>
-              </div>
+        <div v-if="pv.alert" class="border-b border-default bg-(--ui-bg-bright) px-3.5 py-1.5">
+          <NoteLine tone="warning" flush>
+            {{ pv.alert.text }}
+            <template v-if="pv.alert.linkRouting" #actions>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.sliders"
+                :to="settingsRoute('routing')"
+                label="前往功能选用"
+              />
+            </template>
+          </NoteLine>
+        </div>
 
-              <!-- 占用拦截或停用提醒 -->
-              <div
-                v-if="
-                  blockedDeleteProviderId === provider.id &&
-                  getProviderBoundSlots(provider.id).length > 0
-                "
-                class="provider-alert-strip"
+        <div class="grid grid-cols-2 gap-x-3.5 gap-y-3 p-3.5 max-sm:grid-cols-1">
+          <UFormField label="渠道名称">
+            <UInput
+              v-model="pv.provider.name"
+              placeholder="例如：主力网关 / 本地 Ollama"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="接口地址（OpenAI 兼容）">
+            <UInput
+              v-model="pv.provider.baseUrl"
+              :placeholder="BASE_URL_PLACEHOLDER"
+              class="w-full font-mono"
+              @update:model-value="probe.clear(`${pv.provider.id}:`)"
+            />
+          </UFormField>
+          <UFormField label="API Key" class="col-span-full">
+            <template #hint>
+              <span class="text-xs" :class="pv.keyHintClass">{{ pv.keyHint }}</span>
+            </template>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <UInput
+                v-model="pv.provider.apiKey"
+                type="password"
+                :disabled="!hasMasterKey"
+                :placeholder="pv.keyPlaceholder"
+                class="min-w-0 flex-1 font-mono"
+                autocomplete="off"
+                @update:model-value="onApiKeyInput(pv.provider)"
+              />
+              <UCheckbox
+                v-if="pv.provider.hasApiKey"
+                :model-value="pv.provider.clearKey"
+                :disabled="!hasMasterKey"
+                label="清除已存密钥"
+                class="shrink-0"
+                @update:model-value="(val) => onClearKeyToggle(pv.provider, val)"
+              />
+            </div>
+          </UFormField>
+        </div>
+
+        <div class="flex flex-col gap-2.5 border-t border-default bg-default px-3.5 pt-3 pb-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-highlighted"
+            >
+              <UIcon
+                :name="icons.models"
+                class="inline-block size-3.5 flex-none text-muted"
+                aria-hidden="true"
+              />
+              <span>模型清单</span>
+              <span class="text-xs font-normal text-muted tabular-nums"
+                >（{{ pv.models.length }}）</span
               >
-                <NoteLine tone="warning" flush>
-                  该渠道下模型正被「{{
-                    formatSlotNames(getProviderBoundSlots(provider.id))
-                  }}」选用，须先解除绑定再删除。
-                  <template #actions>
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      :icon="icons.sliders"
-                      :to="settingsRoute('routing')"
-                    >
-                      前往功能选用
-                    </UButton>
-                  </template>
-                </NoteLine>
-              </div>
-              <div
-                v-else-if="!provider.enabled && getProviderBoundSlots(provider.id).length > 0"
-                class="provider-alert-strip"
-              >
-                <NoteLine tone="warning" flush>
-                  停用该渠道后，正选用的「{{
-                    formatSlotNames(getProviderBoundSlots(provider.id))
-                  }}」功能将暂停生效。
-                </NoteLine>
-              </div>
+            </div>
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.add"
+              :disabled="pv.models.length >= 64"
+              label="添加模型"
+              class="shrink-0 whitespace-nowrap"
+              @click="addModelRow(pv.provider)"
+            />
+          </div>
 
-              <!-- 渠道基础配置 -->
-              <div class="provider-fields">
-                <UFormField label="渠道名称">
+          <p
+            v-if="pv.models.length === 0"
+            class="m-0 border-t border-default pt-2.5 pb-1 text-[13px] text-muted"
+          >
+            该渠道暂无模型，点击「添加模型」登记对话或嵌入模型。
+          </p>
+
+          <div v-else class="flex flex-col">
+            <div
+              v-for="mv in pv.models"
+              :key="mv.model.id"
+              class="flex flex-col gap-1.5 border-t border-default py-2.5 last:pb-0.5"
+            >
+              <div class="model-row-main">
+                <UFormField label="模型名称" size="xs">
                   <UInput
-                    v-model="provider.name"
-                    placeholder="例如：主力网关 / 本地 Ollama"
+                    v-model="mv.model.model"
+                    size="sm"
+                    :placeholder="
+                      mv.model.kind === 'embedding' ? 'text-embedding-3-small' : 'gpt-4o-mini'
+                    "
+                    class="w-full font-mono"
+                    @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
+                  />
+                </UFormField>
+                <UFormField label="类型" size="xs">
+                  <USelect
+                    v-model="mv.model.kind"
+                    :items="MODEL_KIND_ITEMS"
+                    value-key="value"
+                    size="sm"
+                    :disabled="Boolean(mv.boundText)"
+                    aria-label="模型类型"
+                    class="w-full"
+                    @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
+                  />
+                </UFormField>
+                <UFormField label="展示别名（可选）" size="xs" class="model-col-alias">
+                  <UInput
+                    v-model="mv.model.label"
+                    size="sm"
+                    placeholder="例如：轻量快速"
                     class="w-full"
                   />
                 </UFormField>
-
-                <UFormField label="接口地址（OpenAI 兼容）">
-                  <UInput
-                    v-model="provider.baseUrl"
-                    :placeholder="BASE_URL_PLACEHOLDER"
-                    class="w-full font-mono"
-                    @update:model-value="clearProviderTestResults(provider.id)"
-                  />
-                </UFormField>
-
-                <UFormField label="API Key" class="provider-field-full">
-                  <template #hint>
-                    <span
-                      class="key-state-hint"
-                      :class="{
-                        'is-saved': hasMasterKey && provider.hasApiKey && !provider.clearKey,
-                        'is-clearing': !hasMasterKey || provider.clearKey,
-                      }"
-                    >
-                      {{
-                        !hasMasterKey
-                          ? '未配置主密钥，已禁用密钥输入'
-                          : provider.clearKey
-                            ? '保存后将清除已存密钥'
-                            : provider.hasApiKey
-                              ? '已保存密钥，留空保持不变'
-                              : '未设置（无需鉴权可留空）'
-                      }}
-                    </span>
-                  </template>
-                  <div class="key-input-row">
-                    <UInput
-                      v-model="provider.apiKey"
-                      type="password"
-                      :disabled="!hasMasterKey"
-                      :placeholder="
-                        !hasMasterKey
-                          ? '未配置主密钥，无法保存 API Key'
-                          : provider.hasApiKey && !provider.clearKey
-                            ? '留空保持已保存的 API Key 不变'
-                            : 'sk-...（无需鉴权可留空）'
-                      "
-                      class="min-w-0 flex-1 font-mono"
-                      autocomplete="off"
-                      @update:model-value="onApiKeyInput(provider)"
-                    />
-                    <UCheckbox
-                      v-if="provider.hasApiKey"
-                      :model-value="provider.clearKey"
-                      :disabled="!hasMasterKey"
-                      label="清除已存密钥"
-                      class="shrink-0"
-                      @update:model-value="(val) => onClearKeyToggle(provider, val === true)"
-                    />
-                  </div>
-                </UFormField>
-              </div>
-
-              <!-- 渠道内嵌模型清单 -->
-              <div class="provider-models">
-                <div class="models-subhead">
-                  <div class="models-subhead-title">
-                    <UIcon :name="icons.models" class="models-subhead-icon" aria-hidden="true" />
-                    <span>模型清单</span>
-                    <span class="models-count tabular-nums">（{{ provider.models.length }}）</span>
-                  </div>
+                <div class="model-row-actions inline-flex flex-wrap items-center gap-1.5 pb-px">
                   <UButton
                     type="button"
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
-                    :icon="icons.add"
-                    :disabled="provider.models.length >= 64"
+                    :icon="icons.activity"
+                    :loading="mv.testing"
+                    :disabled="!mv.canTest"
+                    label="测试连接"
                     class="shrink-0 whitespace-nowrap"
-                    @click="addModelRow(provider)"
-                  >
-                    添加模型
-                  </UButton>
-                </div>
-
-                <p v-if="provider.models.length === 0" class="models-empty">
-                  该渠道暂无模型，点击「添加模型」登记对话或嵌入模型。
-                </p>
-
-                <div v-else class="model-list">
-                  <div v-for="model in provider.models" :key="model.id" class="model-row">
-                    <div class="model-row-main">
-                      <UFormField label="模型名称" size="xs" class="model-col-name">
-                        <UInput
-                          v-model="model.model"
-                          size="sm"
-                          :placeholder="
-                            model.kind === 'embedding' ? 'text-embedding-3-small' : 'gpt-4o-mini'
-                          "
-                          class="w-full font-mono"
-                          @update:model-value="clearModelTestResult(provider.id, model.id)"
-                        />
-                      </UFormField>
-
-                      <UFormField label="类型" size="xs" class="model-col-kind">
-                        <USelect
-                          v-model="model.kind"
-                          :items="MODEL_KIND_ITEMS"
-                          value-key="value"
-                          size="sm"
-                          :disabled="getModelBoundSlots(provider.id, model.id).length > 0"
-                          aria-label="模型类型"
-                          class="w-full"
-                          @update:model-value="clearModelTestResult(provider.id, model.id)"
-                        />
-                      </UFormField>
-
-                      <UFormField label="展示别名（可选）" size="xs" class="model-col-alias">
-                        <UInput
-                          v-model="model.label"
-                          size="sm"
-                          placeholder="例如：轻量快速"
-                          class="w-full"
-                        />
-                      </UFormField>
-
-                      <div class="model-row-actions">
-                        <UButton
-                          type="button"
-                          size="sm"
-                          color="neutral"
-                          variant="outline"
-                          :icon="icons.activity"
-                          :loading="testingKey === modelTestKey(provider.id, model.id)"
-                          :disabled="!canTestModel(provider, model) || Boolean(testingKey)"
-                          class="shrink-0 whitespace-nowrap"
-                          @click="runModelTest(provider, model)"
-                        >
-                          测试连接
-                        </UButton>
-                        <UButton
-                          type="button"
-                          size="sm"
-                          color="error"
-                          variant="ghost"
-                          :icon="icons.remove"
-                          class="shrink-0 whitespace-nowrap"
-                          @click="removeModelRow(provider, model)"
-                        >
-                          删除
-                        </UButton>
-                      </div>
-                    </div>
-
-                    <p
-                      v-if="getModelBoundSlots(provider.id, model.id).length > 0"
-                      class="model-bound-note"
-                    >
-                      <UIcon :name="icons.sliders" class="inline-meta-icon" aria-hidden="true" />
-                      <span>
-                        正被「{{
-                          formatSlotNames(getModelBoundSlots(provider.id, model.id))
-                        }}」选用（解除绑定后可更改类型或删除）
-                      </span>
-                    </p>
-
-                    <p
-                      v-if="testResults[modelTestKey(provider.id, model.id)]"
-                      class="model-test-strip"
-                      :class="
-                        testResults[modelTestKey(provider.id, model.id)]!.ok ? 'is-ok' : 'is-err'
-                      "
-                      role="status"
-                    >
-                      <UIcon
-                        :name="
-                          testResults[modelTestKey(provider.id, model.id)]!.ok
-                            ? icons.checkCircle
-                            : icons.error
-                        "
-                        class="inline-meta-icon"
-                        aria-hidden="true"
-                      />
-                      <span class="tabular-nums">
-                        {{
-                          testResults[modelTestKey(provider.id, model.id)]!.ok
-                            ? `连接正常（${testResults[modelTestKey(provider.id, model.id)]!.latencyMs} ms${testResults[modelTestKey(provider.id, model.id)]!.dimensions ? `，${testResults[modelTestKey(provider.id, model.id)]!.dimensions} 维` : ''}）`
-                            : `连接失败：${testResults[modelTestKey(provider.id, model.id)]!.error ?? '未知原因'}`
-                        }}
-                      </span>
-                    </p>
-                  </div>
+                    @click="runModelTest(pv.provider, mv.model)"
+                  />
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="error"
+                    variant="ghost"
+                    :icon="icons.remove"
+                    label="删除"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="removeModelRow(pv.provider, mv.model)"
+                  />
                 </div>
               </div>
-            </section>
 
-            <div class="provider-list-footer">
-              <UButton
-                type="button"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.add"
-                :disabled="totalProviderCount >= 32"
-                @click="addProvider"
+              <p
+                v-if="mv.boundText"
+                class="m-0 flex items-start gap-[5px] text-xs/normal text-muted"
               >
-                新增渠道
-              </UButton>
-              <span class="footer-hint">
-                同一网关下的对话与嵌入模型可登记在同一渠道，共享接口地址与密钥。
-              </span>
+                <UIcon
+                  :name="icons.sliders"
+                  class="mt-0.5 inline-block size-3.5 flex-none"
+                  aria-hidden="true"
+                />
+                <span>正被「{{ mv.boundText }}」选用（解除绑定后可更改类型或删除）</span>
+              </p>
+
+              <p
+                v-if="mv.probe"
+                class="m-0 flex items-start gap-[5px] text-xs/normal wrap-anywhere"
+                :class="mv.probe.ok ? 'text-success' : 'text-error'"
+                role="status"
+              >
+                <UIcon
+                  :name="mv.probe.ok ? icons.checkCircle : icons.error"
+                  class="mt-0.5 inline-block size-3.5 flex-none"
+                  aria-hidden="true"
+                />
+                <span class="tabular-nums">{{ formatProbeMessage(mv.probe) }}</span>
+              </p>
             </div>
           </div>
-        </template>
-      </div>
-    </div>
+        </div>
+      </section>
 
-    <!-- 全宽吸底 SaveBar -->
-    <div
-      v-if="settingsQuery.data.value"
-      class="savebar-dock"
-      :class="{ 'is-idle': dirtyCount === 0 && !saving }"
-    >
-      <div class="savebar-dock-inner">
-        <SaveBar
-          always-show
-          :count="dirtyCount"
-          :changes="dirtyChanges"
-          :saving="saving"
-          :problem="validationProblem"
-          discard-label="重置"
-          save-label="保存更改"
-          @discard="discard"
+      <div class="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2 pt-1">
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :icon="icons.add"
+          :disabled="stats.total >= 32"
+          label="新增渠道"
+          @click="addProvider"
         />
+        <span class="text-xs text-muted"
+          >同一网关下的对话与嵌入模型可登记在同一渠道，共享接口地址与密钥。</span
+        >
       </div>
     </div>
+  </ModelSettingsShell>
 
-    <ConsequenceModal
-      :open="pendingDeleteProvider !== null"
-      :title="`删除渠道「${pendingDeleteProvider?.name.trim() || '未命名渠道'}」`"
-      :consequences="deleteProviderConsequences"
-      action="确认删除"
-      :action-icon="icons.remove"
-      @close="pendingDeleteProviderId = null"
-      @confirm="confirmRemoveProvider"
-    />
-  </form>
+  <ConsequenceModal
+    :open="pendingDeleteProvider !== null"
+    :title="`删除渠道「${pendingDeleteProvider?.name.trim() || '未命名渠道'}」`"
+    :consequences="deleteProviderConsequences"
+    action="确认删除"
+    :action-icon="icons.remove"
+    @close="pendingDeleteProviderId = null"
+    @confirm="confirmRemoveProvider"
+  />
 </template>
 
 <style scoped>
-.editor-pane {
-  --canvas-max: 880px;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg);
-}
-.editor-head {
-  flex: none;
-  padding: 16px 28px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.head-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.head-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 18rem;
-}
-.head-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.head-title-row h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--ui-text-highlighted);
-}
-.head-status-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 7px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-.status-sep {
-  color: var(--ui-border-accented);
-}
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.status-pill.is-ok {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-}
-.status-dot {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-}
-.head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-.editor-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px 28px 32px;
-}
-.page-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-
-.provider-list {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.provider-card {
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  min-width: 0;
-}
-.provider-card.is-disabled {
-  border-color: var(--ui-border);
-}
-.provider-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-}
-.provider-head-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  min-width: 0;
-  flex: 1 1 14rem;
-}
-.provider-head-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--ui-text-toned);
-}
-.provider-card.is-disabled .provider-head-icon {
-  color: var(--ui-text-dimmed);
-}
-.provider-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.provider-card.is-disabled .provider-title {
-  color: var(--ui-text-muted);
-}
-.provider-count {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.provider-bound-tag {
-  padding: 1px 6px;
-  border: 1px solid var(--ui-rule);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.provider-head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-.provider-alert-strip {
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-}
-.provider-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 14px;
-  padding: 14px;
-}
-.provider-field-full {
-  grid-column: 1 / -1;
-}
-.key-state-hint {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.key-state-hint.is-saved {
-  color: var(--ui-success);
-}
-.key-state-hint.is-clearing {
-  color: var(--ui-warning);
-}
-.key-input-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.provider-models {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px 14px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.models-subhead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.models-subhead-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.models-subhead-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
-.models-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-muted);
-}
-.models-empty {
-  margin: 0;
-  padding: 10px 0 4px;
-  border-top: 1px solid var(--ui-border);
-  font-size: 13px;
-  color: var(--ui-text-muted);
-}
-.model-list {
-  display: flex;
-  flex-direction: column;
-}
-.model-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 0;
-  border-top: 1px solid var(--ui-border);
-}
-.model-row:last-child {
-  padding-bottom: 2px;
-}
 .model-row-main {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) 7.5rem minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
 }
-.model-row-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-bottom: 1px;
-}
-.model-bound-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-.model-test-strip {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.model-test-strip.is-ok {
-  color: var(--ui-success);
-}
-.model-test-strip.is-err {
-  color: var(--ui-error);
-}
-.inline-meta-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
-}
-
-.provider-list-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-  padding-top: 4px;
-}
-.footer-hint {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-/* 全宽吸底 SaveBar 容器 */
-.savebar-dock {
-  flex: none;
-  border-top: 1px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-  padding-inline: 28px;
-}
-.savebar-dock-inner {
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.savebar-dock-inner :deep(.save-bar) {
-  position: static;
-  margin-top: 0;
-  border: 0;
-  background: transparent;
-}
-.savebar-dock-inner :deep(.save-main) {
-  padding-inline: 0;
-}
-.savebar-dock-inner :deep(.save-diff-wrap) {
-  padding-inline: 0;
-  background: transparent;
-}
-
 @media (max-width: 820px) {
   .model-row-main {
     grid-template-columns: minmax(0, 1fr) 7.5rem;
@@ -1408,52 +825,9 @@ function discard() {
     grid-column: 1 / -1;
   }
 }
-@media (max-height: 760px) {
-  .editor-head {
-    padding-top: 10px;
-    padding-bottom: 8px;
-  }
-  .head-title-row h1 {
-    font-size: 20px;
-  }
-  .editor-scroll {
-    padding-top: 14px;
-    padding-bottom: 24px;
-  }
-}
-@media (max-width: 767.98px) {
-  .editor-head {
-    padding: 12px 14px 10px;
-  }
-  .head-title-row h1 {
-    font-size: 19px;
-  }
-  .editor-scroll {
-    padding: 14px 14px 28px;
-  }
-  .savebar-dock {
-    padding-inline: 14px;
-  }
-}
-@media (max-width: 639.98px) {
-  .provider-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .status-sep {
-    display: none;
-  }
-  .head-status-line {
-    column-gap: 10px;
-  }
-}
 @media (max-width: 479.98px) {
   .model-row-main {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 639.98px), (max-height: 760px) {
-  .savebar-dock.is-idle {
-    display: none;
   }
 }
 </style>
