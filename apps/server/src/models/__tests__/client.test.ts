@@ -873,15 +873,17 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     // 再次调用命中缓存直接发 32768，单次即报错不再重试
     await expect(
       chatComplete(connZeroOut, [{ role: 'user', content: 'hi 2' }], { jsonMode: true }),
-    ).rejects.toMatchObject({ category: 'length_limit', retryable: false })
+    ).rejects.toMatchObject({ category: 'length_limit', retryable: false, outputChars: 0 })
     expect(zeroOutSeen).toEqual([undefined, 32_768, 32_768])
 
-    // 3b. 非 jsonMode 且正文为空（如连通探测思考耗尽）同样给出调低思考等级提示
+    // 3b. 非 jsonMode 且正文为空（如连通探测思考耗尽）同样给出调低思考等级提示并标记 outputChars = 0
     const plainZeroStub = await startStubServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(
         JSON.stringify({
-          choices: [{ message: { content: '' }, finish_reason: 'length' }],
+          choices: [
+            { message: { content: '<think>reasoning only</think>' }, finish_reason: 'length' },
+          ],
         }),
       )
     })
@@ -897,11 +899,12 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       (err: unknown) =>
         err instanceof ModelClientError &&
         err.category === 'length_limit' &&
+        err.outputChars === 0 &&
         err.message ===
           '对话模型思考耗尽输出上限且未产出正文（已输出 未知 token，请求上限 4096），建议调低该功能的思考等级',
     )
 
-    // 4. 显式传入 maxTokens 遇 length_limit（含流式无 usage）单次直接报错，有部分正文时保留截断说明
+    // 4. 显式传入 maxTokens 遇 length_limit（含流式无 usage）单次直接报错，有部分正文时保留截断说明与 outputChars
     let sseCalls = 0
     const sseNoUsageStub = await startStubServer((_req, res) => {
       sseCalls++
@@ -926,6 +929,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
       (err: unknown) =>
         err instanceof ModelClientError &&
         err.category === 'length_limit' &&
+        err.outputChars === 6 &&
         err.message === '对话模型输出达到长度上限被截断（已输出 未知 token，请求上限 4096）' &&
         err.rawDetail === 'finish_reason=length completion_tokens=unknown max_tokens=4096',
     )

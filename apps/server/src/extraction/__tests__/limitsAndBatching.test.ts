@@ -11,10 +11,13 @@ import {
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
   executeStandardBatchWithSplit,
+  MAX_STANDARD_SUBCALLS_PER_RUN,
   packStandardDreamPromptItems,
   STANDARD_CHANGED_CHAR_BUDGET,
+  STANDARD_EXPANDED_NEIGHBORS_MAX,
   STANDARD_MAX_SUGGESTIONS_PER_CALL,
   STANDARD_NEIGHBOR_CHAR_BUDGET,
+  STANDARD_NEIGHBOR_CHARS_PER_ITEM,
   STANDARD_TOTAL_CHAR_BUDGET,
 } from '../dream'
 import { extractEpisodeBatch } from '../extract'
@@ -98,14 +101,23 @@ describe('增量分批、默认输出窗与降级保护', () => {
     }
   })
 
-  it('dream standard 收缩单批条数并将邻居纳入总输入字符预算，超预算时优先降级为紧凑概要/摘录', () => {
+  it('dream standard 按子批缩放邻居预算、默认紧凑呈现（概要/大纲/300字摘录）且仅对高相似/直连 Top-2 展开正文', () => {
     expect(CHANGED_PER_CALL).toBe(8)
+    expect(MAX_STANDARD_SUBCALLS_PER_RUN).toBe(10)
     expect(STANDARD_CHANGED_CHAR_BUDGET).toBe(12_000)
     expect(STANDARD_NEIGHBOR_CHAR_BUDGET).toBe(8_000)
+    expect(STANDARD_NEIGHBOR_CHARS_PER_ITEM).toBe(1_600)
+    expect(STANDARD_EXPANDED_NEIGHBORS_MAX).toBe(2)
     expect(STANDARD_TOTAL_CHAR_BUDGET).toBe(20_000)
 
     const longBody = '部署架构与端口规则说明，需保留关键约定。'.repeat(80)
     expect(longBody.length).toBeGreaterThan(1_500)
+    const headedBody = [
+      '## 端口与地址',
+      '主节点监听 18920 端口，内部经反代转发。',
+      '## 回滚约束',
+      '发布前必须核对迁移版本号，禁止跳过校验。',
+    ].join('\n')
 
     const changedRows = Array.from({ length: 6 }, (_, i) =>
       makePromptSourceRow(`c-${i}`, `m-c0000${i}`, {
@@ -116,30 +128,51 @@ describe('增量分批、默认输出窗与降级保护', () => {
     const neighborRows = Array.from({ length: 15 }, (_, i) =>
       makePromptSourceRow(`n-${i}`, `m-n0000${i}`, {
         title: `邻居词条 ${i}`,
-        summary: i % 2 === 0 ? `第 ${i} 条邻居现行概要结论。` : null,
-        content: longBody,
+        summary: i % 3 === 0 ? `第 ${i} 条邻居现行概要结论。` : null,
+        content: i % 3 === 1 ? headedBody : longBody,
       }),
     )
 
-    const packed = packStandardDreamPromptItems(changedRows, neighborRows)
+    // 1. 仅指定前 3 条为高相似/直连展开候选：最多展开 Top-2，其余全部走紧凑模式
+    const packed = packStandardDreamPromptItems(changedRows, neighborRows, {
+      expandableNeighborIds: new Set(['n-0', 'n-1', 'n-2']),
+    })
     expect(packed.promptChanged).toHaveLength(6)
     expect(packed.neighborChars).toBeLessThanOrEqual(STANDARD_NEIGHBOR_CHAR_BUDGET)
     expect(packed.changedChars + packed.neighborChars).toBeLessThanOrEqual(
       STANDARD_TOTAL_CHAR_BUDGET,
     )
-    // 前几条完整保留，放不下完整摘录的邻居自动退为紧凑版，且绝不无上限塞满 15 条完整正文
-    expect(packed.compactNeighborCount).toBeGreaterThan(0)
-    expect(packed.promptNeighbors.length).toBeLessThan(15)
+    // n-0 与 n-1 展开正文，n-2 虽然在候选集中但超出 Top-2 封顶，退回紧凑模式
+    expect(packed.promptNeighbors[0]?.content.length).toBe(1_500)
+    expect(packed.promptNeighbors[1]?.content).toBe(headedBody)
+    expect(packed.promptNeighbors[1]?.truncated).toBe(false)
+    expect(packed.promptNeighbors[2]?.truncated).toBe(true)
+    expect(packed.promptNeighbors[2]?.content.length).toBeLessThanOrEqual(300)
+
     const compactWithSummary = packed.promptNeighbors.find(
-      (item) => item.truncated && item.content === '' && Boolean(item.summary),
+      (item) => item.id === 'n-3' && item.truncated && item.content === '' && Boolean(item.summary),
     )
     expect(compactWithSummary).toBeDefined()
+    const compactWithOutline = packed.promptNeighbors.find(
+      (item) => item.id === 'n-4' && item.truncated && item.content.includes('## 端口与地址'),
+    )
+    expect(compactWithOutline).toBeDefined()
     const compactExcerptOnly = packed.promptNeighbors.find(
-      (item) => item.truncated && item.content.length > 0 && item.content.length <= 240,
+      (item) =>
+        item.id === 'n-5' &&
+        item.truncated &&
+        item.content.length > 0 &&
+        item.content.length <= 300,
     )
     expect(compactExcerptOnly).toBeDefined()
 
-    // 无 summary 且原文虽 <=240 字但含多行空白被 inlineText 折叠时，紧凑邻居也应标记 truncated: true
+    // 2. 单条子批邻居预算封顶为 1 × 1,600（绝不独占 8,000）
+    const singleBatchPacked = packStandardDreamPromptItems(changedRows.slice(0, 1), neighborRows, {
+      expandableNeighborIds: new Set(['n-0', 'n-1']),
+    })
+    expect(singleBatchPacked.neighborChars).toBeLessThanOrEqual(STANDARD_NEIGHBOR_CHARS_PER_ITEM)
+
+    // 3. 无 summary 且原文虽 <=300 字但含多行空白被 inlineText 折叠时，紧凑邻居也应标记 truncated: true
     const multilinePacked = packStandardDreamPromptItems(
       changedRows.slice(0, 1),
       [
@@ -149,7 +182,7 @@ describe('增量分批、默认输出窗与降级保护', () => {
           content: '第一行内容\n\n        \n\n第二行内容',
         }),
       ],
-      { neighborBudget: 140 },
+      { neighborBudget: 160 },
     )
     expect(multilinePacked.promptNeighbors).toHaveLength(1)
     expect(multilinePacked.compactNeighborCount).toBe(1)
@@ -158,10 +191,11 @@ describe('增量分批、默认输出窗与降级保护', () => {
 
     const messages = buildStandardDreamMessages(packed.promptChanged, packed.promptNeighbors)
     expect(messages).toHaveLength(2)
-    expect(messages[1]?.content).toContain(`最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条`)
+    expect(messages[0]?.content).toContain(`最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条`)
+    expect(messages[1]?.content).not.toContain('输出篇幅要求')
   })
 
-  it('dream standard 命中 length_limit 或 context_length 时自动二分拆批，仅隔离真正失败的单条', async () => {
+  it('dream standard 命中可拆截断二分隔离，纯思考耗尽（outputChars=0）绝不拆批，且受单轮子调用上限约束', async () => {
     const items = ['m-234aa1', 'm-234aa2', 'm-234aa3', 'm-234aa4']
     const attempted: string[][] = []
     const succeeded: string[] = []
@@ -177,6 +211,7 @@ describe('增量分批、默认输出窗与降级保护', () => {
           throw new ModelClientError('对话模型输出达到长度上限被截断', {
             category: 'length_limit',
             retryable: false,
+            outputChars: 420,
           })
         }
         succeeded.push(...subBatch)
@@ -206,6 +241,58 @@ describe('增量分批、默认输出窗与降级保护', () => {
     expect(succeeded).toEqual(['m-234aa1', 'm-234aa2', 'm-234aa4'])
     expect(failed).toHaveLength(1)
     expect(failed[0]?.batch).toEqual(['m-234aa3'])
+
+    // 纯思考耗尽（outputChars === 0）绝不触发二分拆批，直接记录整批失败
+    const zeroOutCalls: string[][] = []
+    const zeroOutFailed: string[][] = []
+    let zeroOutSplits = 0
+    await executeStandardBatchWithSplit(
+      items,
+      async (subBatch) => {
+        zeroOutCalls.push([...subBatch])
+        throw new ModelClientError('思考耗尽输出上限且未产出正文', {
+          category: 'length_limit',
+          retryable: false,
+          outputChars: 0,
+        })
+      },
+      {
+        guard: new BatchResilienceGuard(10),
+        onSplit: () => {
+          zeroOutSplits++
+        },
+        onFailure: (subBatch) => zeroOutFailed.push([...subBatch]),
+      },
+    )
+    expect(zeroOutSplits).toBe(0)
+    expect(zeroOutCalls).toEqual([items])
+    expect(zeroOutFailed).toEqual([items])
+
+    // 共享子调用上限硬封顶：触顶后停止继续拆批与后续子批，防止调用次数雪崩放大
+    const bigBatch = ['m-1', 'm-2', 'm-3', 'm-4', 'm-5', 'm-6', 'm-7', 'm-8']
+    const budget = { used: 0, max: 3 }
+    const cappedCalls: string[][] = []
+    const cappedFailed: string[][] = []
+    await executeStandardBatchWithSplit(
+      bigBatch,
+      async (subBatch) => {
+        cappedCalls.push([...subBatch])
+        throw new ModelClientError('对话模型输出达到长度上限被截断', {
+          category: 'length_limit',
+          retryable: false,
+          outputChars: 200,
+        })
+      },
+      {
+        guard: new BatchResilienceGuard(10),
+        subcallBudget: budget,
+        onFailure: (subBatch) => cappedFailed.push([...subBatch]),
+      },
+    )
+    expect(budget.used).toBe(3)
+    expect(cappedCalls).toHaveLength(3)
+    // 第 3 次调用耗尽预算后直接落失败，不再继续二分或跑右半批
+    expect(cappedFailed).toEqual([['m-1', 'm-2']])
 
     // context_length 拆半后若左右两半均成功，则整批零失败
     const ctxSucceeded: string[] = []
@@ -257,7 +344,11 @@ describe('增量分批、默认输出窗与降级保护', () => {
       async (subBatch) => {
         abortAttempted.push([...subBatch])
         if (subBatch.length === 4) {
-          throw new ModelClientError('truncated', { category: 'length_limit', retryable: false })
+          throw new ModelClientError('truncated', {
+            category: 'length_limit',
+            retryable: false,
+            outputChars: 100,
+          })
         }
         controller.abort()
       },
@@ -413,13 +504,18 @@ describe('增量分批、默认输出窗与降级保护', () => {
     })
     closers.push(tidyStub.close)
 
-    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue({
+    const tidyConn = {
       baseUrl: tidyStub.baseUrl,
       model: 'test-chat',
       apiKey: null,
       enabled: true,
-      reasoningEffort: 'off',
-      taskReasoningEffort: { fast: 'off', organize: 'off' },
+      reasoningEffort: 'off' as const,
+      taskReasoningEffort: { fast: 'off' as const, organize: 'off' as const },
+    }
+    vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue(tidyConn)
+    vi.spyOn(modelStore, 'loadResolvedChatSlots').mockResolvedValue({
+      fast: tidyConn,
+      organize: tidyConn,
     })
 
     const targetRow = makePromptSourceRow('entry-1', 'm-234abc', {
