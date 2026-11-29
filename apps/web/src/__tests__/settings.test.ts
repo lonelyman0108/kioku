@@ -9,8 +9,10 @@ import keysSettings from '../components/KeysSettings.vue?raw'
 import {
   buildProvidersPayload,
   collectLibraryChanges,
+  findAffectedSlotsOnDisable,
   findBoundSlotsForModel,
   findBoundSlotsForProvider,
+  formatSlotNames,
   generateModelSlugId,
   validateProvidersDraft,
   type ProviderDraft,
@@ -23,9 +25,11 @@ import {
   encodeModelRef,
   resolveModelTarget,
   UNASSIGNED_MODEL_VALUE,
+  validateRoutingDraft,
 } from '../components/ModelRoutingSettings.vue'
 import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
+import modelSettingsShell from '../components/ModelSettingsShell.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
@@ -74,7 +78,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(backgroundTasksIndicator).toContain('modelUsageRoute')
     expect(organizeIndexRail).toContain('modelUsageRoute')
     expect(inboxPage).toContain('modelUsageRoute')
-    expect(modelSettings).toContain('modelUsageRoute')
+    expect(modelSettingsShell).toContain('modelUsageRoute')
   })
 
   it('KeysSettings 与 460px 编辑抽屉满足双栏纸墨布局、多维筛选与安全红线', () => {
@@ -106,19 +110,28 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(issuedModal).toContain(':close="false"')
   })
 
-  it('ModelSettings 拆为模型库、功能选用与定时计划三视图，采用 880px 纸墨画布、安全确认与吸底 SaveBar', () => {
+  it('ModelSettings 拆为模型库、功能选用与定时计划三视图，共享 880px 纸墨外壳、安全确认与吸底 SaveBar', () => {
+    // 共享外壳：统一 880px 画布、状态栏、调用与用量入口、吸底 SaveBar 与紧凑视口规则
+    expect(modelSettingsShell).toContain('--canvas-max: 880px')
+    expect(modelSettingsShell).toContain('<SaveBar')
+    expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
+    expect(modelSettingsShell).toContain('@media (max-height: 760px)')
+
+    // 三视图全部复用共享外壳，不再各自复制 SaveBar 外壳与样式
     expect(modelSettings).toContain('ModelLibrarySettings')
     expect(modelSettings).toContain('ModelRoutingSettings')
-    expect(modelSettings).toContain('--canvas-max: 880px')
+    expect(modelSettings).toContain('<ModelSettingsShell')
+    expect(modelSettings).not.toContain('.savebar-dock')
     expect(modelSettings).toContain('定时计划')
-    expect(modelSettings).toContain('<SaveBar')
     expect(modelSettings).toContain('formatHoursHuman')
     expect(modelSettings).toContain('formatNextRunHint')
     expect(modelSettings).toContain('api.runDream')
     expect(modelSettings).toContain("settingsRoute('routing')")
 
-    // 模型库视图：渠道卡片、清除已存密钥、主密钥门控、EmptyState、ConsequenceModal、行级测试与吸底 SaveBar
-    expect(modelLibrarySettings).toContain('--canvas-max: 880px')
+    // 模型库视图：渠道卡片、清除已存密钥、主密钥门控、EmptyState、ConsequenceModal、行级测试与契约校验
+    expect(modelLibrarySettings).toContain('<ModelSettingsShell')
+    expect(modelLibrarySettings).not.toContain('.savebar-dock')
+    expect(modelLibrarySettings).toContain('UpdateModelsSettingsRequest')
     expect(modelLibrarySettings).toContain('模型库')
     expect(modelLibrarySettings).toContain('<EmptyState')
     expect(modelLibrarySettings).toContain('<ConsequenceModal')
@@ -126,11 +139,11 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain(':disabled="!hasMasterKey"')
     expect(modelLibrarySettings).toContain('providerId: provider.id')
     expect(modelLibrarySettings).toContain('测试连接')
-    expect(modelLibrarySettings).toContain('<SaveBar')
-    expect(modelLibrarySettings).toContain('.savebar-dock.is-idle')
 
-    // 功能选用视图：三槽位配置、向量覆盖率与补齐取消、快速任务跟随/单独指定、思考等级与槽位探测
-    expect(modelRoutingSettings).toContain('--canvas-max: 880px')
+    // 功能选用视图：三槽位循环渲染、悬空引用阻断、向量覆盖率与补齐取消、快速任务跟随/单独指定、思考等级与槽位探测
+    expect(modelRoutingSettings).toContain('<ModelSettingsShell')
+    expect(modelRoutingSettings).not.toContain('.savebar-dock')
+    expect(modelRoutingSettings).toContain('validateRoutingDraft')
     expect(modelRoutingSettings).toContain('嵌入与向量索引')
     expect(modelRoutingSettings).toContain('快速任务')
     expect(modelRoutingSettings).toContain('深度整理')
@@ -141,8 +154,6 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelRoutingSettings).toContain('summary-block')
     expect(modelRoutingSettings).toContain('取消补齐')
     expect(modelRoutingSettings).toContain('测试当前配置')
-    expect(modelRoutingSettings).toContain('<SaveBar')
-    expect(modelRoutingSettings).toContain('.savebar-dock.is-idle')
   })
 
   it('模型库与功能选用纯逻辑：ID 生成、槽位占用检测、校验、变更摘要与下拉投影', () => {
@@ -259,6 +270,127 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
       '快速任务模型',
       '快速任务思考等级',
     ])
+
+    // 停用受影响槽位：organize 绑定且 fast 继承时同步提示「深度整理、快速任务」
+    const inheritBindings: ModelBindingsConfig = {
+      embedding: { modelRef: null },
+      fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'default' },
+      organize: { modelRef: { providerId: 'p_main', modelId: 'm_pro' }, reasoningEffort: 'high' },
+    }
+    expect(findAffectedSlotsOnDisable(inheritBindings, 'p_main')).toEqual(['organize', 'fast'])
+    expect(formatSlotNames(findAffectedSlotsOnDisable(inheritBindings, 'p_main'))).toBe(
+      '深度整理、快速任务',
+    )
+    expect(findAffectedSlotsOnDisable(bindings, 'p_main')).toEqual(['embedding', 'organize'])
+
+    // 契约驱动草稿校验：接口地址、空渠道名、空模型名、超长密钥、重复渠道 ID
+    expect(validateProvidersDraft([{ ...okDraft[0]!, name: '   ' }], bindings)).toContain(
+      '请填写渠道名称',
+    )
+    expect(
+      validateProvidersDraft([{ ...okDraft[0]!, baseUrl: 'ftp://example.com' }], bindings),
+    ).toContain('http:// 或 https://')
+    expect(
+      validateProvidersDraft(
+        [
+          {
+            ...okDraft[0]!,
+            models: [{ id: 'm_1', kind: 'chat_llm', model: '  ', label: '' }],
+          },
+        ],
+        bindings,
+      ),
+    ).toContain('第 1 个模型：请填写模型名称')
+    expect(
+      validateProvidersDraft(
+        [{ ...okDraft[0]!, clearKey: false, apiKey: 'k'.repeat(1025) }],
+        bindings,
+      ),
+    ).toContain('API Key 最多 1024 个字符')
+    expect(validateProvidersDraft([okDraft[0]!, { ...okDraft[0]! }], bindings)).toContain(
+      '渠道标识不能重复',
+    )
+
+    // SaveBar 变更标签唯一性：同渠道同名模型（不同别名或无别名）改动/移除绝不撞 key
+    const dupSaved: ModelProviderConfig[] = [
+      {
+        id: 'p_dup',
+        name: '统一网关',
+        baseUrl: 'https://api.example.com/v1',
+        hasApiKey: false,
+        enabled: true,
+        models: [
+          { id: 'm_a', kind: 'chat_llm', model: 'gpt-5', label: '快速档' },
+          { id: 'm_b', kind: 'chat_llm', model: 'gpt-5', label: '深度档' },
+          { id: 'm_c', kind: 'chat_llm', model: 'qwen3' },
+          { id: 'm_d', kind: 'chat_llm', model: 'qwen3' },
+        ],
+      },
+    ]
+    const dupDraft: ProviderDraft[] = [
+      {
+        id: 'p_dup',
+        name: '统一网关',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: '',
+        clearKey: false,
+        hasApiKey: false,
+        enabled: true,
+        models: [
+          { id: 'm_a', kind: 'chat_llm', model: 'gpt-5', label: '快速档改' },
+          { id: 'm_b', kind: 'chat_llm', model: 'gpt-5', label: '深度档改' },
+        ],
+      },
+    ]
+    const dupDiff = collectLibraryChanges(dupDraft, dupSaved)
+    const dupLabels = dupDiff.map((c) => c.label)
+    expect(new Set(dupLabels).size).toBe(dupLabels.length)
+    expect(dupLabels).toContain('统一网关 · 模型（gpt-5 · 快速档）')
+    expect(dupLabels).toContain('统一网关 · 模型（gpt-5 · 深度档）')
+    expect(dupLabels).toContain('统一网关 · 移除模型（qwen3 · 第 3 项）')
+    expect(dupLabels).toContain('统一网关 · 移除模型（qwen3 · 第 4 项）')
+
+    // 功能选用悬空引用校验：阻断保存并明确指出槽位名
+    expect(validateRoutingDraft(bindings, providers)).toBeNull()
+    expect(
+      validateRoutingDraft(
+        {
+          ...bindings,
+          embedding: { modelRef: { providerId: 'p_missing', modelId: 'm_x' } },
+        },
+        providers,
+      ),
+    ).toContain('嵌入与向量索引')
+    expect(
+      validateRoutingDraft(
+        {
+          ...bindings,
+          fast: {
+            mode: 'custom',
+            modelRef: { providerId: 'p_main', modelId: 'm_embed' },
+            reasoningEffort: 'low',
+          },
+          organize: {
+            modelRef: { providerId: 'p_main', modelId: 'm_gone' },
+            reasoningEffort: 'high',
+          },
+        },
+        providers,
+      ),
+    ).toContain('快速任务、深度整理')
+    expect(
+      validateRoutingDraft(
+        {
+          ...bindings,
+          fast: {
+            mode: 'inherit',
+            modelRef: { providerId: 'p_missing', modelId: 'm_ignored' },
+            reasoningEffort: 'default',
+          },
+        },
+        providers,
+      ),
+    ).toBeNull()
   })
 
   it('账号与登录设备与备份与迁移拆分独立，且满足安全确认、ARIA 语义与无套娃纸墨样式', () => {
@@ -287,7 +419,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
 
     expect(credentialsPage).toContain('route.query.new')
     expect(credentialsPage).toContain("newFlag !== '1'")
-    expect(backgroundTasksIndicator).toContain("settingsRoute('embed')")
+    expect(backgroundTasksIndicator).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain("settingsRoute('schedule')")
   })
 
@@ -327,11 +459,11 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(settingsPage).toContain('mobile-nav-count')
     expect(settingsPage).toContain('border-inline: 1px solid var(--ui-border-accented)')
 
-    // AccountDataSettings / ModelSettings / KeysSettings 响应式修复
+    // AccountDataSettings / ModelSettingsShell / KeysSettings 响应式修复
     expect(accountDataSettings).toContain('overflow-wrap: anywhere')
     expect(accountDataSettings).toContain('word-break: break-all')
-    expect(modelSettings).toContain('.savebar-dock.is-idle')
-    expect(modelSettings).toContain('@media (max-height: 760px)')
+    expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
+    expect(modelSettingsShell).toContain('@media (max-height: 760px)')
     expect(keysSettings).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
     expect(keysSettings).toContain('quick-connect-strip')
   })

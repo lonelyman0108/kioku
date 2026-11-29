@@ -29,8 +29,18 @@ const CREDENTIAL_SEARCH_LIMIT = 10
 
 export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
   { label: '设置 · 终端与密钥', icon: icons.terminal, to: settingsRoute('keys') },
-  { label: '设置 · 嵌入与索引', icon: icons.database, to: settingsRoute('embed') },
-  { label: '设置 · 对话与整理', icon: icons.sparkles, to: settingsRoute('chat') },
+  {
+    label: '设置 · 模型库',
+    suffix: '渠道与对话、嵌入模型',
+    icon: icons.models,
+    to: settingsRoute('models'),
+  },
+  {
+    label: '设置 · 功能选用',
+    suffix: '嵌入、快速任务、深度整理与思考等级',
+    icon: icons.sliders,
+    to: settingsRoute('routing'),
+  },
   { label: '设置 · 定时计划', icon: icons.clock, to: settingsRoute('schedule') },
   { label: '设置 · 账号与登录设备', icon: icons.account, to: settingsRoute('account') },
   { label: '设置 · 备份与迁移', icon: icons.archive, to: settingsRoute('transfer') },
