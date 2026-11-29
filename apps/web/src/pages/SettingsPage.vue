@@ -284,7 +284,9 @@ function selectSection(next: SettingsSection) {
               </nav>
             </template>
           </div>
-          <footer v-if="versionText" class="rail-foot-min font-mono">{{ versionText }}</footer>
+          <footer v-if="versionText" class="rail-foot-min font-mono" :title="versionText">
+            {{ versionText }}
+          </footer>
         </aside>
 
         <!-- 窄屏顶部紧凑水平可滚切换条 -->
@@ -484,6 +486,9 @@ function selectSection(next: SettingsSection) {
   border-top: 1px solid var(--ui-border);
   font-size: 12px;
   color: var(--ui-text-dimmed);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .settings-mobile-nav-wrap {
   display: none;
@@ -604,6 +609,11 @@ function selectSection(next: SettingsSection) {
     padding: 0 6px;
     gap: 4px;
     font-size: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .tree-item {
+    min-height: 36px;
   }
 }
 </style>

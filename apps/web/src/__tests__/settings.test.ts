@@ -110,12 +110,16 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(issuedModal).toContain(':close="false"')
   })
 
-  it('ModelSettings 拆为模型库、功能选用与定时计划三视图，共享 880px 纸墨外壳、安全确认与吸底 SaveBar', () => {
-    // 共享外壳：统一 880px 画布、状态栏、调用与用量入口、吸底 SaveBar 与紧凑视口规则
-    expect(modelSettingsShell).toContain('--canvas-max: 880px')
+  it('ModelSettings 拆为模型库、功能选用与定时计划三视图，共享 920px 左对齐纸墨外壳、安全确认与吸底 SaveBar', () => {
+    // 共享外壳：默认 920px 左对齐画布、容器查询、状态栏、调用与用量入口、吸底 SaveBar 与紧凑视口规则
+    expect(modelSettingsShell).toContain("canvasMax: '920px'")
+    expect(modelSettingsShell).toContain('--canvas-max: 920px')
+    expect(modelSettingsShell).toContain('container-name: settings-canvas')
+    expect(modelSettingsShell).not.toContain('mx-auto')
     expect(modelSettingsShell).toContain('<SaveBar')
+    expect(modelSettingsShell).toContain(':disable-discard-when-idle="true"')
     expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
-    expect(modelSettingsShell).toContain('@media (max-height: 760px)')
+    expect(modelSettingsShell).toContain('@media (min-width: 768px) and (max-height: 760px)')
 
     // 三视图全部复用共享外壳，不再各自复制 SaveBar 外壳与样式
     expect(modelSettings).toContain('ModelLibrarySettings')
@@ -452,19 +456,27 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(segmentedChoice).toContain('max-width: 100%')
     expect(segmentedChoice).toContain('@media (pointer: coarse)')
 
-    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标与 1841px 外翼边线
+    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标、触屏行高、版本省略与 1841px 外翼边线
     expect(settingsPage).toContain('onMounted')
     expect(settingsPage).toContain("inline: 'center'")
     expect(settingsPage).toContain('grid-template-columns: 184px minmax(0, 1fr)')
     expect(settingsPage).toContain('mobile-nav-count')
     expect(settingsPage).toContain('border-inline: 1px solid var(--ui-border-accented)')
+    expect(settingsPage).toContain('text-overflow: ellipsis')
+    expect(settingsPage).toContain('@media (pointer: coarse)')
 
-    // AccountDataSettings / ModelSettingsShell / KeysSettings 响应式修复
+    // AccountDataSettings / ModelSettingsShell / KeysSettings 响应式与左对齐修复
     expect(accountDataSettings).toContain('overflow-wrap: anywhere')
     expect(accountDataSettings).toContain('word-break: break-all')
+    expect(accountDataSettings).not.toContain('margin-inline: auto')
+    expect(accountDataSettings).not.toContain('min-height: 34px')
     expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
-    expect(modelSettingsShell).toContain('@media (max-height: 760px)')
+    expect(modelSettingsShell).toContain('@media (min-width: 768px) and (max-height: 760px)')
+    expect(modelSettingsShell).toContain('head-usage-link')
+    expect(keysSettings).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
     expect(keysSettings).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(keysSettings).toContain('head-authorize-btn')
+    expect(keysSettings).toContain('.revoked-summary')
     expect(keysSettings).toContain('quick-connect-strip')
   })
 })

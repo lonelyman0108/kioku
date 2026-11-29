@@ -104,8 +104,8 @@ const name = useId()
   }
   .segmented.compact .segment {
     height: auto;
-    min-height: 34px;
-    padding: 5px 10px;
+    min-height: 36px;
+    padding: 6px 10px;
   }
 }
 </style>

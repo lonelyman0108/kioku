@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import backgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue?raw'
@@ -5,6 +7,7 @@ import createMemoryModal from '../components/CreateMemoryModal.vue?raw'
 import credentialWorkbench from '../components/CredentialWorkbench.vue?raw'
 import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
 import entryLinksPanel from '../components/EntryLinksPanel.vue?raw'
+import hintComponent from '../components/Hint.vue?raw'
 import inlineCredentialCaptureModal from '../components/InlineCredentialCaptureModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
 import memoryEditor from '../components/MemoryEditor.vue?raw'
@@ -12,13 +15,17 @@ import memoryHistoryDrawer from '../components/MemoryHistoryDrawer.vue?raw'
 import memoryList from '../components/MemoryList.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
+import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import diffViewer from '../components/ui/DiffViewer.vue?raw'
 import saveBar from '../components/ui/SaveBar.vue?raw'
 import sectionHeading from '../components/ui/SectionHeading.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
+import { theme } from '../theme'
 import themeSource from '../theme.ts?raw'
+
+const mainCss = readFileSync(new URL('../assets/css/main.css', import.meta.url), 'utf8')
 
 const vueFiles = import.meta.glob<string>('../**/*.vue', {
   query: '?raw',
@@ -76,11 +83,52 @@ describe('全站界面样式一致性约束', () => {
     expect(quickCaptureModal).toContain('@media (max-width: 767.98px), (pointer: coarse)')
   })
 
-  it('SectionHeading 支持 compact 变体，EntryLinksPanel 紧凑态不再依赖失效 :deep 选择器', () => {
+  it('SectionHeading 支持 compact 变体与窄屏折行，EntryLinksPanel 紧凑态不再依赖失效 :deep 选择器', () => {
     expect(sectionHeading).toContain('compact?: boolean')
+    expect(sectionHeading).toContain('flex-wrap')
+    expect(sectionHeading).toContain('gap-y-2')
     expect(entryLinksPanel).toContain(':compact="compact"')
     expect(entryLinksPanel).not.toContain(':deep(.section-head)')
     expect(entryLinksPanel).not.toContain(':deep(.section-title)')
+  })
+
+  it('全局交互原语满足触控热区、Toast 避让、复选框反白与 SaveBar 限高防错位约束', () => {
+    // 控件触控热区、数字输入框 fixed 默认值与底部 Toast 避让
+    expect(theme.inputNumber.defaultVariants).toEqual({ fixed: true })
+    expect(theme.inputNumber.variants.size.sm).toContain('pointer-coarse:min-h-9')
+    expect(theme.input.variants.size.sm.base).toContain('pointer-coarse:min-h-9')
+    expect(theme.dropdownMenu.variants.size.sm.item).toContain('pointer-coarse:min-h-9')
+    expect(theme.commandPalette.variants.size.md.item).toContain('pointer-coarse:min-h-9')
+    const squareVariants = (
+      theme.button.compoundVariants as readonly Record<string, unknown>[]
+    ).filter((item) => item.square === true)
+    expect(squareVariants).toHaveLength(5)
+    for (const item of squareVariants) {
+      expect(String(item.class)).toContain('pointer-coarse:min-w-9')
+    }
+    expect(theme.switch.slots.container).toContain('pointer-coarse:min-h-9')
+    expect(theme.checkbox.slots.base).toContain('rounded-none')
+    expect(theme.checkbox.slots.container).toContain('pointer-coarse:min-h-9')
+    expect(theme.checkbox.slots.container).toContain('pointer-coarse:min-w-9')
+    expect(JSON.stringify(theme.toaster.compoundVariants)).toContain('bottom-16 max-sm:bottom-20')
+
+    // 选中行内复选框反白显色
+    expect(mainCss).toContain("[role='checkbox']")
+    expect(mainCss).toContain('--ui-primary: var(--ui-on-selected)')
+    expect(mainCss).toContain('--ui-rule: var(--ui-on-selected)')
+    expect(mainCss).toContain('--ui-text-inverted: var(--ui-selected)')
+
+    // Hint 与 SegmentedChoice 粗指针热区统一 36px
+    expect(hintComponent).toContain('pointer-coarse:size-9')
+    expect(segmentedChoice).not.toContain('min-height: 34px')
+
+    // SaveBar 限高、可选空闲禁用、窄屏报错独占整行与短屏不覆写横向内边距
+    expect(saveBar).toContain('max-height: min(32vh, 240px)')
+    expect(saveBar).toContain('disableDiscardWhenIdle')
+    expect(saveBar).toContain('.save-actions')
+    expect(saveBar).toContain('flex: 1 0 100%')
+    expect(saveBar).toContain(':where(.save-top:not(.has-extra)) .save-main')
+    expect(saveBar).toContain('padding-block: 7px')
   })
 
   it('全站 Vue 文件除任务进度环微标外不出现小于 12px 的字号，数字计数与统计不误用等宽字体', () => {

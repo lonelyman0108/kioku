@@ -212,7 +212,7 @@ async function confirmRevoke() {
             variant="outline"
             :icon="icons.shieldCheck"
             :to="{ name: 'authorize' }"
-            class="shrink-0 whitespace-nowrap"
+            class="head-authorize-btn shrink-0 whitespace-nowrap"
           >
             浏览器授权
           </UButton>
@@ -734,6 +734,8 @@ async function confirmRevoke() {
 <style scoped>
 .editor-pane {
   --canvas-max: 1320px;
+  container-type: inline-size;
+  container-name: keys-pane;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -795,9 +797,9 @@ async function confirmRevoke() {
   align-items: center;
   gap: 8px;
   flex: none;
+  max-width: 100%;
 }
 .editor-scroll {
-  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -812,6 +814,8 @@ async function confirmRevoke() {
   margin-inline: auto;
 }
 .read-main {
+  container-type: inline-size;
+  container-name: key-main;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -867,7 +871,10 @@ async function confirmRevoke() {
   padding-top: 20px;
   border-top: 1px solid var(--ui-border);
 }
-@container (min-width: 860px) {
+@container keys-pane (min-width: 916px) {
+  .head-actions :deep(.head-authorize-btn) {
+    display: none;
+  }
   .quick-connect-strip {
     display: none;
   }
@@ -910,6 +917,21 @@ async function confirmRevoke() {
 .filter-select {
   min-width: 8.25rem;
   flex: 0 1 auto;
+}
+@container key-main (max-width: 759.98px) {
+  .key-filter-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .filter-search-wrap {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
 }
 .filter-status-strip {
   display: flex;
@@ -1211,6 +1233,10 @@ async function confirmRevoke() {
 }
 
 @media (max-width: 767.98px) {
+  .editor-pane {
+    display: block;
+    overflow-y: auto;
+  }
   .editor-head {
     padding: 12px 14px 10px;
   }
@@ -1218,14 +1244,8 @@ async function confirmRevoke() {
     font-size: 19px;
   }
   .editor-scroll {
+    overflow: visible;
     padding: 14px 14px 32px;
-  }
-  .filter-search-wrap {
-    flex: 1 1 100%;
-  }
-  .filter-select {
-    flex: 1 1 calc(50% - 4px);
-    min-width: 0;
   }
   .key-ledger-row {
     flex-direction: column;
@@ -1262,7 +1282,8 @@ async function confirmRevoke() {
 }
 @media (pointer: coarse) {
   .quick-connect-toggle,
-  .rail-disclosure-toggle {
+  .rail-disclosure-toggle,
+  .revoked-summary {
     min-height: 36px;
   }
 }

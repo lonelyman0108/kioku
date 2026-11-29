@@ -257,6 +257,14 @@
   border-radius: 0;
 }
 
+/* 选中行内复选框反白显色，保证浅深色主题均具备高对比度 */
+:is(.is-selected, .entry-row.selected) [role='checkbox'] {
+  --ui-primary: var(--ui-on-selected);
+  --ui-rule: var(--ui-on-selected);
+  --ui-text-inverted: var(--ui-selected);
+  --ui-text-highlighted: var(--ui-on-selected);
+}
+
 /* 手机端表单控件保持不低于 16px，避免 iOS Safari 聚焦输入框时强制放大页面 */
 @media (max-width: 767.98px) {
   input:not([type='checkbox']):not([type='radio']):not([type='file']),

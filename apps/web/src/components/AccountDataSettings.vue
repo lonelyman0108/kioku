@@ -440,7 +440,7 @@ async function confirmKickOthers() {
 
 <style scoped>
 .editor-pane {
-  --canvas-max: 880px;
+  --canvas-max: 920px;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -462,7 +462,6 @@ async function confirmKickOthers() {
   gap: 10px 16px;
   width: 100%;
   max-width: var(--canvas-max);
-  margin-inline: auto;
 }
 .head-identity {
   display: flex;
@@ -502,6 +501,7 @@ async function confirmKickOthers() {
   align-items: center;
   gap: 8px;
   flex: none;
+  max-width: 100%;
 }
 .editor-scroll {
   flex: 1;
@@ -515,7 +515,6 @@ async function confirmKickOthers() {
   gap: 28px;
   width: 100%;
   max-width: var(--canvas-max);
-  margin-inline: auto;
 }
 .paper-section {
   display: flex;
@@ -630,6 +629,10 @@ async function confirmKickOthers() {
 }
 
 @media (max-width: 767.98px) {
+  .editor-pane {
+    display: block;
+    overflow-y: auto;
+  }
   .editor-head {
     padding: 12px 14px 10px;
   }
@@ -637,6 +640,7 @@ async function confirmKickOthers() {
     font-size: 19px;
   }
   .editor-scroll {
+    overflow: visible;
     padding: 14px 14px 32px;
   }
   .prop-row {
@@ -664,12 +668,6 @@ async function confirmKickOthers() {
   .device-action {
     align-self: flex-start;
     margin-left: 26px;
-  }
-}
-
-@media (pointer: coarse) {
-  .device-action {
-    min-height: 34px;
   }
 }
 </style>
