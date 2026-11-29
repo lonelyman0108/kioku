@@ -18,21 +18,20 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useViewport } from '../composables/useViewport'
 import { icons } from '../icons'
 import {
   formatModelCallPurpose,
   modelCallPurposeLabels,
   modelCallStatusLabels,
   modelCallSubStageLabels,
-  modelCallTriggerLabels,
   modelErrorCategoryLabels,
   modelKindLabels,
-  modelRetryAttemptKindLabels,
   modelUsageRangeLabels,
-  reasoningEffortLabels,
 } from '../labels'
 import {
   buildPaginationItems,
+  computeAxisLabelFlags,
   createFreePricingRule,
   findMatchingPricingPreset,
   formatBucketAxisLabel,
@@ -50,8 +49,10 @@ import {
 import { entryRoute } from '../routes'
 import { formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import ModelUsageLogDetailPanel from './ModelUsageLogDetailPanel.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
+import SaveBar from './ui/SaveBar.vue'
 
 type UsageSubTab = 'overview' | 'logs' | 'settings'
 type KindFilter = 'all' | ModelKind
@@ -88,7 +89,7 @@ const PREVIEW_HOURS_CHOICE_ITEMS = [
   { value: '6' as const, label: '6 小时' },
   { value: '24' as const, label: '24 小时' },
   { value: '72' as const, label: '72 小时' },
-  { value: 'none' as const, label: '手动关闭前持续开启' },
+  { value: 'none' as const, label: '手动关闭', title: '手动关闭前持续开启' },
 ]
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
@@ -96,6 +97,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const queryClient = useQueryClient()
+const viewport = useViewport()
 
 function queryString(raw: unknown): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw
@@ -159,7 +161,34 @@ const detailErrors = reactive<Record<string, string>>({})
 const openPreviews = ref<Set<string>>(new Set())
 
 const scrollHostRef = ref<HTMLElement | null>(null)
+const usageCanvasRef = ref<HTMLElement | null>(null)
 const logsSectionRef = ref<HTMLElement | null>(null)
+
+// 按实际内容区宽度决定调用日志采用紧凑卡片流还是高密表格
+const usageCanvasWidth = ref(
+  typeof window !== 'undefined'
+    ? window.innerWidth >= 1024
+      ? Math.max(320, window.innerWidth - 272)
+      : Math.max(300, window.innerWidth - 28)
+    : 1168,
+)
+
+watch(usageCanvasRef, (el, _prev, onCleanup) => {
+  if (!el) return
+  const syncWidth = () => {
+    const w = el.clientWidth
+    if (w > 0) usageCanvasWidth.value = w
+  }
+  syncWidth()
+  if (typeof ResizeObserver === 'undefined') return
+  const ro = new ResizeObserver(() => syncWidth())
+  ro.observe(el)
+  onCleanup(() => ro.disconnect())
+})
+
+const useCompactLogCards = computed(
+  () => viewport.value.width < 1024 || usageCanvasWidth.value < 920,
+)
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 watch(searchInput, (val) => {
@@ -358,17 +387,44 @@ const totalPricedCalls = computed(() => {
   return s.estimatedCosts.reduce((sum, item) => sum + item.pricedCalls, 0)
 })
 
-// ===== 趋势图纯 SVG 计算（零外部图表库、自动跟随纸墨浅/深色令牌） =====
-const SVG_W = 840
-const SVG_H = 212
-const PAD_L = 56
-const PAD_R = 16
-const PAD_T = 20
-const PAD_B = 30
-const PLOT_W = SVG_W - PAD_L - PAD_R
-const PLOT_H = SVG_H - PAD_T - PAD_B
+// ===== 趋势图纯 SVG 计算（零外部图表库、按容器实宽 1:1 渲染并跟随纸墨浅/深色令牌） =====
+const chartStageRef = ref<HTMLElement | null>(null)
+const chartStageWidth = ref(840)
+
+watch(chartStageRef, (el, _prev, onCleanup) => {
+  if (!el) return
+  const syncWidth = () => {
+    const w = el.clientWidth
+    if (w > 0) chartStageWidth.value = w
+  }
+  syncWidth()
+  if (typeof ResizeObserver === 'undefined') return
+  const ro = new ResizeObserver(() => syncWidth())
+  ro.observe(el)
+  onCleanup(() => ro.disconnect())
+})
+
+const svgW = computed(() => Math.max(260, Math.round(chartStageWidth.value)))
+const isCompactChart = computed(() => svgW.value < 520)
+const svgH = computed(() => (isCompactChart.value ? 184 : 212))
+const padL = computed(() => (isCompactChart.value ? 48 : 56))
+const padR = computed(() => (isCompactChart.value ? 18 : 20))
+const PAD_T = 18
+const PAD_B = 28
+const plotW = computed(() => Math.max(120, svgW.value - padL.value - padR.value))
+const plotH = computed(() => svgH.value - PAD_T - PAD_B)
 
 const hoveredBucketIdx = ref<number | null>(null)
+const selectedBucketIdx = ref<number | null>(null)
+
+watch(chartMetric, () => {
+  hoveredBucketIdx.value = null
+  selectedBucketIdx.value = null
+})
+
+function toggleSelectedBucket(idx: number) {
+  selectedBucketIdx.value = selectedBucketIdx.value === idx ? null : idx
+}
 
 const chartBuckets = computed(() => timeseries.value?.buckets ?? [])
 const chartGranularity = computed<'hour' | 'day'>(() => timeseries.value?.granularity ?? 'day')
@@ -411,9 +467,10 @@ const chartHasData = computed(() => chartMaxVal.value > 0)
 
 const chartYAxisTicks = computed(() => {
   const max = Math.max(1, chartMaxVal.value)
+  const height = plotH.value
   return [0, 0.5, 1].map((ratio) => {
     const value = max * ratio
-    const y = PAD_T + PLOT_H * (1 - ratio)
+    const y = PAD_T + height * (1 - ratio)
     let label: string
     if (chartMetric.value === 'tokens') {
       label = formatCompactTokens(value)
@@ -431,15 +488,17 @@ const chartBars = computed(() => {
   const count = list.length
   if (count === 0) return []
   const max = Math.max(1, chartMaxVal.value)
-  const step = PLOT_W / count
-  const barW = Math.max(4, Math.min(44, step * 0.56))
-  const maxLabels = count <= 10 ? count : 8
-  const labelStride = Math.max(1, Math.ceil(count / maxLabels))
+  const width = plotW.value
+  const height = plotH.value
+  const left = padL.value
+  const step = width / count
+  const barW = Math.max(3, Math.min(44, step * 0.58))
+  const labelFlags = computeAxisLabelFlags(count, width, isCompactChart.value ? 52 : 58)
 
   return list.map((b, idx) => {
-    const cx = PAD_L + step * idx + step / 2
+    const cx = left + step * idx + step / 2
     const x = cx - barW / 2
-    const showLabel = idx === 0 || idx === count - 1 || idx % labelStride === 0
+    const showLabel = Boolean(labelFlags[idx])
     const axisLabel = formatBucketAxisLabel(b.bucketStart, chartGranularity.value)
     const tooltipLabel = formatBucketTooltipLabel(b.bucketStart, chartGranularity.value)
 
@@ -447,17 +506,21 @@ const chartBars = computed(() => {
     let outputH = 0
     let singleH = 0
     let topY: number
+    let ariaSummary: string
 
     if (chartMetric.value === 'tokens') {
-      inputH = (b.promptTokens / max) * PLOT_H
-      outputH = (b.completionTokens / max) * PLOT_H
-      topY = PAD_T + PLOT_H - inputH - outputH
+      inputH = (b.promptTokens / max) * height
+      outputH = (b.completionTokens / max) * height
+      topY = PAD_T + height - inputH - outputH
+      ariaSummary = `${tooltipLabel}，输入 ${formatInteger(b.promptTokens)}，输出 ${formatInteger(b.completionTokens)} token`
     } else if (chartMetric.value === 'calls') {
-      singleH = (b.totalCalls / max) * PLOT_H
-      topY = PAD_T + PLOT_H - singleH
+      singleH = (b.totalCalls / max) * height
+      topY = PAD_T + height - singleH
+      ariaSummary = `${tooltipLabel}，${formatInteger(b.totalCalls)} 次调用`
     } else {
-      singleH = (bucketCostMicros(b) / max) * PLOT_H
-      topY = PAD_T + PLOT_H - singleH
+      singleH = (bucketCostMicros(b) / max) * height
+      topY = PAD_T + height - singleH
+      ariaSummary = `${tooltipLabel}，估算 ${formatCostMicros(bucketCostMicros(b), primaryChartCurrency.value)}`
     }
 
     return {
@@ -474,13 +537,15 @@ const chartBars = computed(() => {
       showLabel,
       axisLabel,
       tooltipLabel,
+      ariaSummary,
     }
   })
 })
 
-const hoveredBar = computed(() => {
-  if (hoveredBucketIdx.value === null) return null
-  return chartBars.value[hoveredBucketIdx.value] ?? null
+const activeBar = computed(() => {
+  const idx = hoveredBucketIdx.value ?? selectedBucketIdx.value
+  if (idx === null) return null
+  return chartBars.value[idx] ?? null
 })
 
 const chartHeadingText = computed(() => {
@@ -517,6 +582,7 @@ function selectRange(next: ModelUsageRange) {
   if (range.value === next) return
   range.value = next
   hoveredBucketIdx.value = null
+  selectedBucketIdx.value = null
   resetPagination(true)
 }
 
@@ -524,6 +590,7 @@ function selectKind(next: KindFilter) {
   if (kindFilter.value === next) return
   kindFilter.value = next
   hoveredBucketIdx.value = null
+  selectedBucketIdx.value = null
   resetPagination(true)
 }
 
@@ -734,37 +801,6 @@ async function copyRequestId(requestId: string) {
   }
 }
 
-function rowTtftPercent(item: ModelCallLogItem): number {
-  if (item.ttftMs === null || item.durationMs <= 0) return 0
-  return Math.max(4, Math.min(96, Math.round((item.ttftMs / item.durationMs) * 100)))
-}
-
-function rowTokenBreakdown(item: ModelCallLogItem) {
-  const prompt = item.promptTokens ?? 0
-  const completion = item.completionTokens ?? 0
-  const cached = Math.min(prompt, item.cachedPromptTokens ?? 0)
-  const plainInput = Math.max(0, prompt - cached)
-  const reasoning = Math.min(completion, item.reasoningTokens ?? 0)
-  const plainOutput = Math.max(0, completion - reasoning)
-  const sum = Math.max(1, cached + plainInput + reasoning + plainOutput)
-  const displayTotal = item.totalTokens ?? prompt + completion
-  const cacheRate = prompt > 0 && cached > 0 ? cached / prompt : null
-  return {
-    displayTotal,
-    prompt,
-    completion,
-    cached,
-    plainInput,
-    reasoning,
-    plainOutput,
-    cacheRate,
-    pctCache: (cached / sum) * 100,
-    pctInput: (plainInput / sum) * 100,
-    pctReasoning: (reasoning / sum) * 100,
-    pctOutput: (plainOutput / sum) * 100,
-  }
-}
-
 function statusBadgeLabel(item: ModelCallLogItem): string {
   const base =
     item.status === 'ok'
@@ -775,15 +811,6 @@ function statusBadgeLabel(item: ModelCallLogItem): string {
           ? modelErrorCategoryLabels[item.errorCategory]
           : modelCallStatusLabels.error
   return item.attemptCount > 1 ? `${base} ×${item.attemptCount}` : base
-}
-
-function formatAttemptTokens(attempt: {
-  promptTokens: number | null
-  completionTokens: number | null
-}): string {
-  if (attempt.promptTokens === null && attempt.completionTokens === null) return '—'
-  const total = (attempt.promptTokens ?? 0) + (attempt.completionTokens ?? 0)
-  return `${formatInteger(total)} token`
 }
 
 function formatBreakdownCost(stat: {
@@ -867,6 +894,49 @@ watch(
 function markConfigDirty() {
   configDirty.value = true
 }
+
+function discardConfig() {
+  const cfg = configQuery.data.value
+  if (!cfg) {
+    configDirty.value = false
+    return
+  }
+  retentionDaysDraft.value = cfg.retentionDays
+  capturePreviewDraft.value = cfg.capturePreview
+  previewHoursDraft.value = cfg.capturePreview && cfg.previewExpiresAt === null ? null : 24
+  previewPolicyTouched.value = false
+  pricingDraft.value = cfg.pricing.map(toDraftRow)
+  configDirty.value = false
+}
+
+const configDirtyCount = computed(() => {
+  if (!configDirty.value) return 0
+  const cfg = configQuery.data.value
+  if (!cfg) return 1
+  let count = 0
+  if (retentionDaysDraft.value !== cfg.retentionDays) count += 1
+  if (capturePreviewDraft.value !== cfg.capturePreview || previewPolicyTouched.value) count += 1
+  const pricingChanged =
+    pricingDraft.value.length !== cfg.pricing.length ||
+    pricingDraft.value.some((row, idx) => {
+      const base = cfg.pricing[idx]
+      if (!base) return true
+      const baseCached =
+        base.cachedInputPerMillion === null || base.cachedInputPerMillion === undefined
+          ? ''
+          : String(base.cachedInputPerMillion)
+      return (
+        row.model.trim() !== base.model ||
+        row.modelKind !== base.modelKind ||
+        row.currency !== base.currency ||
+        row.inputPerMillion.trim() !== String(base.inputPerMillion) ||
+        row.cachedInputPerMillion.trim() !== baseCached ||
+        row.outputPerMillion.trim() !== String(base.outputPerMillion ?? 0)
+      )
+    })
+  if (pricingChanged) count += 1
+  return Math.max(1, count)
+})
 
 function togglePreviewCapture() {
   capturePreviewDraft.value = !capturePreviewDraft.value
@@ -1098,7 +1168,7 @@ async function confirmPurgeLogs() {
 
 <template>
   <div class="usage-pane">
-    <!-- 吸顶页头 -->
+    <!-- 页头（窄屏随正文滚动，仅保留下方子标签吸顶） -->
     <header class="usage-head">
       <div class="head-main">
         <div class="head-identity">
@@ -1135,8 +1205,10 @@ async function confirmPurgeLogs() {
           </UButton>
         </div>
       </div>
+    </header>
 
-      <!-- 三子视图切换栏 -->
+    <!-- 三子视图切换栏（全设备吸顶） -->
+    <div class="subtabs-bar">
       <nav class="subtabs" role="tablist" aria-label="调用与用量视图">
         <button
           type="button"
@@ -1172,11 +1244,11 @@ async function confirmPurgeLogs() {
           <span>单价与保留设置</span>
         </button>
       </nav>
-    </header>
+    </div>
 
     <!-- 正文滚动纸面 -->
     <div ref="scrollHostRef" class="usage-scroll">
-      <div class="usage-canvas">
+      <div ref="usageCanvasRef" class="usage-canvas">
         <!-- ==================== TAB 1：用量总览 ==================== -->
         <section v-if="activeTab === 'overview'" class="tab-panel" aria-label="用量总览">
           <ReadFailureNote
@@ -1302,27 +1374,27 @@ async function confirmPurgeLogs() {
               </article>
             </div>
 
-            <!-- 全宽消耗趋势图（纯手写 SVG，无图表依赖） -->
+            <!-- 全宽消耗趋势图（纯手写 SVG，按容器实宽动态绘制，支持触屏与键盘点选） -->
             <div class="card-box">
               <div class="card-head">
                 <div class="card-head-title-wrap">
                   <span>{{ chartHeadingText }}</span>
-                  <span v-if="hoveredBar" class="chart-hover-readout tabular-nums">
-                    {{ hoveredBar.tooltipLabel }}：
+                  <span v-if="activeBar" class="chart-hover-readout tabular-nums">
+                    {{ activeBar.tooltipLabel }}：
                     <template v-if="chartMetric === 'tokens'">
-                      输入 {{ formatInteger(hoveredBar.bucket.promptTokens) }} · 输出
-                      {{ formatInteger(hoveredBar.bucket.completionTokens) }} token
+                      输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
+                      {{ formatInteger(activeBar.bucket.completionTokens) }} token
                     </template>
                     <template v-else-if="chartMetric === 'calls'">
-                      {{ formatInteger(hoveredBar.bucket.totalCalls) }} 次调用
+                      {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
                     </template>
                     <template v-else>
                       {{
-                        formatCostMicros(bucketCostMicros(hoveredBar.bucket), primaryChartCurrency)
+                        formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
                       }}
                     </template>
-                    <template v-if="hoveredBar.bucket.errorCalls > 0">
-                      · <strong class="tone-err">失败 {{ hoveredBar.bucket.errorCalls }} 次</strong>
+                    <template v-if="activeBar.bucket.errorCalls > 0">
+                      · <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
                     </template>
                   </span>
                 </div>
@@ -1336,131 +1408,145 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="chart-body">
-                <div v-if="timeseriesQuery.isPending.value" class="empty-cell">
-                  正在加载趋势数据…
-                </div>
-                <div v-else-if="!chartHasData" class="empty-cell">
-                  当前时间范围与筛选条件下暂无消耗数据。
-                </div>
-                <svg
-                  v-else
-                  class="trend-svg tabular-nums"
-                  :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
-                  role="img"
-                  aria-label="模型调用消耗趋势图"
-                  @mouseleave="hoveredBucketIdx = null"
-                >
-                  <!-- 网格横线与纵轴刻度 -->
-                  <g v-for="tick in chartYAxisTicks" :key="tick.ratio">
-                    <line
-                      :x1="PAD_L"
-                      :y1="tick.y"
-                      :x2="SVG_W - PAD_R"
-                      :y2="tick.y"
-                      class="svg-grid-line"
-                    />
-                    <text :x="PAD_L - 8" :y="tick.y + 4" text-anchor="end" class="svg-axis-label">
-                      {{ tick.label }}
-                    </text>
-                  </g>
-
-                  <!-- 柱形与交互热区 -->
-                  <g
-                    v-for="bar in chartBars"
-                    :key="bar.bucket.bucketStart"
-                    class="svg-bar-group"
-                    :class="{ 'is-hovered': hoveredBucketIdx === bar.idx }"
-                    @mouseenter="hoveredBucketIdx = bar.idx"
+                <div ref="chartStageRef" class="chart-stage">
+                  <div v-if="timeseriesQuery.isPending.value" class="empty-cell">
+                    正在加载趋势数据…
+                  </div>
+                  <div v-else-if="!chartHasData" class="empty-cell">
+                    当前时间范围与筛选条件下暂无消耗数据。
+                  </div>
+                  <svg
+                    v-else
+                    class="trend-svg tabular-nums"
+                    :viewBox="`0 0 ${svgW} ${svgH}`"
+                    :style="{ height: `${svgH}px` }"
+                    role="img"
+                    aria-label="模型调用消耗趋势图"
+                    @mouseleave="hoveredBucketIdx = null"
                   >
-                    <rect
-                      :x="PAD_L + bar.step * bar.idx"
-                      :y="PAD_T"
-                      :width="bar.step"
-                      :height="PLOT_H"
-                      class="svg-hit-zone"
-                    />
+                    <!-- 网格横线与纵轴刻度 -->
+                    <g v-for="tick in chartYAxisTicks" :key="tick.ratio">
+                      <line
+                        :x1="padL"
+                        :y1="tick.y"
+                        :x2="svgW - padR"
+                        :y2="tick.y"
+                        class="svg-grid-line"
+                      />
+                      <text :x="padL - 8" :y="tick.y + 4" text-anchor="end" class="svg-axis-label">
+                        {{ tick.label }}
+                      </text>
+                    </g>
 
-                    <template v-if="chartMetric === 'tokens'">
+                    <!-- 柱形与交互热区（支持悬停、点选与键盘聚焦查看读数） -->
+                    <g
+                      v-for="bar in chartBars"
+                      :key="bar.bucket.bucketStart"
+                      class="svg-bar-group"
+                      :class="{
+                        'is-hovered': hoveredBucketIdx === bar.idx || selectedBucketIdx === bar.idx,
+                        'is-selected': selectedBucketIdx === bar.idx,
+                      }"
+                      tabindex="0"
+                      role="button"
+                      :aria-label="bar.ariaSummary"
+                      :aria-pressed="selectedBucketIdx === bar.idx"
+                      @mouseenter="hoveredBucketIdx = bar.idx"
+                      @focus="selectedBucketIdx = bar.idx"
+                      @click="toggleSelectedBucket(bar.idx)"
+                      @keydown.enter.prevent="toggleSelectedBucket(bar.idx)"
+                      @keydown.space.prevent="toggleSelectedBucket(bar.idx)"
+                    >
                       <rect
-                        v-if="bar.inputH > 0"
-                        :x="bar.x"
-                        :y="PAD_T + PLOT_H - bar.inputH"
-                        :width="bar.barW"
-                        :height="bar.inputH"
-                        class="svg-bar-input"
-                      >
-                        <title>
-                          {{ bar.tooltipLabel }}：输入
-                          {{ formatInteger(bar.bucket.promptTokens) }} / 输出
-                          {{ formatInteger(bar.bucket.completionTokens) }} token
-                        </title>
-                      </rect>
+                        :x="padL + bar.step * bar.idx"
+                        :y="PAD_T"
+                        :width="bar.step"
+                        :height="plotH"
+                        class="svg-hit-zone"
+                      />
+
+                      <template v-if="chartMetric === 'tokens'">
+                        <rect
+                          v-if="bar.inputH > 0"
+                          :x="bar.x"
+                          :y="PAD_T + plotH - bar.inputH"
+                          :width="bar.barW"
+                          :height="bar.inputH"
+                          class="svg-bar-input"
+                        >
+                          <title>
+                            {{ bar.tooltipLabel }}：输入
+                            {{ formatInteger(bar.bucket.promptTokens) }} / 输出
+                            {{ formatInteger(bar.bucket.completionTokens) }} token
+                          </title>
+                        </rect>
+                        <rect
+                          v-if="bar.outputH > 0"
+                          :x="bar.x"
+                          :y="bar.topY"
+                          :width="bar.barW"
+                          :height="bar.outputH"
+                          class="svg-bar-output"
+                        >
+                          <title>
+                            {{ bar.tooltipLabel }}：输入
+                            {{ formatInteger(bar.bucket.promptTokens) }} / 输出
+                            {{ formatInteger(bar.bucket.completionTokens) }} token
+                          </title>
+                        </rect>
+                      </template>
                       <rect
-                        v-if="bar.outputH > 0"
+                        v-else-if="bar.singleH > 0"
                         :x="bar.x"
                         :y="bar.topY"
                         :width="bar.barW"
-                        :height="bar.outputH"
+                        :height="bar.singleH"
                         class="svg-bar-output"
                       >
                         <title>
-                          {{ bar.tooltipLabel }}：输入
-                          {{ formatInteger(bar.bucket.promptTokens) }} / 输出
-                          {{ formatInteger(bar.bucket.completionTokens) }} token
+                          {{ bar.tooltipLabel }}：{{
+                            chartMetric === 'calls'
+                              ? `${formatInteger(bar.bucket.totalCalls)} 次`
+                              : formatCostMicros(bucketCostMicros(bar.bucket), primaryChartCurrency)
+                          }}
                         </title>
                       </rect>
-                    </template>
-                    <rect
-                      v-else-if="bar.singleH > 0"
-                      :x="bar.x"
-                      :y="bar.topY"
-                      :width="bar.barW"
-                      :height="bar.singleH"
-                      class="svg-bar-output"
-                    >
-                      <title>
-                        {{ bar.tooltipLabel }}：{{
-                          chartMetric === 'calls'
-                            ? `${formatInteger(bar.bucket.totalCalls)} 次`
-                            : formatCostMicros(bucketCostMicros(bar.bucket), primaryChartCurrency)
-                        }}
-                      </title>
-                    </rect>
 
-                    <!-- 失败时段砖红微点 -->
-                    <rect
-                      v-if="bar.bucket.errorCalls > 0"
-                      :x="bar.cx - 4"
-                      :y="Math.max(4, bar.topY - 9)"
-                      width="8"
-                      height="4"
-                      class="svg-err-mark"
-                    >
-                      <title>{{ bar.tooltipLabel }}：失败 {{ bar.bucket.errorCalls }} 次</title>
-                    </rect>
+                      <!-- 失败时段砖红微点 -->
+                      <rect
+                        v-if="bar.bucket.errorCalls > 0"
+                        :x="bar.cx - 4"
+                        :y="Math.max(4, bar.topY - 9)"
+                        width="8"
+                        height="4"
+                        class="svg-err-mark"
+                      >
+                        <title>{{ bar.tooltipLabel }}：失败 {{ bar.bucket.errorCalls }} 次</title>
+                      </rect>
 
-                    <text
-                      v-if="bar.showLabel"
-                      :x="bar.cx"
-                      :y="SVG_H - 8"
-                      text-anchor="middle"
-                      class="svg-axis-label"
-                    >
-                      {{ bar.axisLabel }}
-                    </text>
-                  </g>
-                </svg>
+                      <text
+                        v-if="bar.showLabel"
+                        :x="bar.cx"
+                        :y="svgH - 8"
+                        text-anchor="middle"
+                        class="svg-axis-label"
+                      >
+                        {{ bar.axisLabel }}
+                      </text>
+                    </g>
+                  </svg>
+                </div>
               </div>
             </div>
 
-            <!-- 底部双栏拆解表 -->
+            <!-- 底部双栏拆解表（手机端自动切换无横滚双行摘要列表） -->
             <div class="two-col">
               <div class="card-box">
                 <div class="card-head">
                   <span>按记忆用途拆解</span>
                   <span class="card-head-hint">点击任意行前往日志筛选</span>
                 </div>
-                <div class="table-scroll is-borderless">
+                <div class="table-scroll is-borderless breakdown-table-wrap">
                   <table class="ledger-table is-compact">
                     <thead>
                       <tr>
@@ -1501,6 +1587,40 @@ async function confirmPurgeLogs() {
                     </tbody>
                   </table>
                 </div>
+
+                <div class="breakdown-mobile-list">
+                  <div v-if="!overview?.byPurpose.length" class="empty-cell">
+                    暂无按用途拆解数据
+                  </div>
+                  <button
+                    v-for="row in overview?.byPurpose ?? []"
+                    :key="`m-p:${row.purpose}`"
+                    type="button"
+                    class="breakdown-mobile-row tabular-nums"
+                    @click="jumpToPurposeLogs(row.purpose)"
+                  >
+                    <span class="bm-top">
+                      <strong class="bm-title">
+                        {{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}
+                      </strong>
+                      <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
+                    </span>
+                    <span class="bm-sub">
+                      <span>
+                        {{ formatInteger(row.totalCalls) }} 次
+                        <span v-if="row.errorCalls > 0" class="tone-err">
+                          ({{ row.errorCalls }} 错)
+                        </span>
+                      </span>
+                      <span>
+                        {{ formatCompactTokens(row.totalTokens) }} token（{{
+                          purposeShareText(row.totalTokens)
+                        }}）
+                      </span>
+                      <span>均耗 {{ formatDurationMs(row.avgDurationMs) }}</span>
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div class="card-box">
@@ -1508,7 +1628,7 @@ async function confirmPurgeLogs() {
                   <span>按模型与路由拆解</span>
                   <span class="card-head-hint">点击任意行按模型筛选</span>
                 </div>
-                <div class="table-scroll is-borderless">
+                <div class="table-scroll is-borderless breakdown-table-wrap">
                   <table class="ledger-table is-compact is-tight">
                     <thead>
                       <tr>
@@ -1551,6 +1671,37 @@ async function confirmPurgeLogs() {
                       </tr>
                     </tbody>
                   </table>
+                </div>
+
+                <div class="breakdown-mobile-list">
+                  <div v-if="!overview?.byModel.length" class="empty-cell">暂无按模型拆解数据</div>
+                  <button
+                    v-for="row in overview?.byModel ?? []"
+                    :key="`m-m:${row.modelKind}:${row.model}`"
+                    type="button"
+                    class="breakdown-mobile-row tabular-nums"
+                    @click="jumpToModelLogs(row.model)"
+                  >
+                    <span class="bm-top">
+                      <span class="bm-model-lead">
+                        <strong class="bm-model font-mono" :title="row.model">{{
+                          row.model
+                        }}</strong>
+                        <span class="status-tag">
+                          {{ row.modelKind === 'chat_llm' ? '对话' : '嵌入' }}
+                        </span>
+                      </span>
+                      <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
+                    </span>
+                    <span class="bm-sub">
+                      <span>{{ formatInteger(row.totalCalls) }} 次</span>
+                      <span>{{ formatCompactTokens(row.totalTokens) }} token</span>
+                      <span v-if="row.modelKind === 'chat_llm' && row.cacheHitRate !== null">
+                        缓存 {{ formatPercent(row.cacheHitRate, 0) }}
+                      </span>
+                      <span>均耗 {{ formatDurationMs(row.avgDurationMs) }}</span>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1674,7 +1825,156 @@ async function confirmPurgeLogs() {
           />
 
           <template v-else>
-            <div class="table-scroll">
+            <!-- 移动端与窄容器：全宽紧凑日志卡片列表 + 卡内 100% 宽度手风琴展开 -->
+            <div
+              v-if="useCompactLogCards"
+              class="log-card-list"
+              role="list"
+              aria-label="调用日志列表"
+            >
+              <div v-if="logsQuery.isPending.value" class="empty-cell">正在加载调用日志…</div>
+              <div v-else-if="!logsData?.items.length" class="empty-cell">
+                当前筛选条件下暂无调用记录。
+              </div>
+
+              <article
+                v-for="item in logsData?.items ?? []"
+                :key="item.id"
+                class="log-card"
+                :class="{ 'is-open': expandedRowIds.has(item.id) }"
+                role="listitem"
+              >
+                <div
+                  class="log-card-head"
+                  role="button"
+                  tabindex="0"
+                  :aria-expanded="expandedRowIds.has(item.id)"
+                  @click="toggleRowExpand(item)"
+                  @keydown.enter.prevent="toggleRowExpand(item)"
+                  @keydown.space.prevent="toggleRowExpand(item)"
+                >
+                  <div class="log-card-r1">
+                    <span class="log-card-r1-lead">
+                      <span
+                        class="status-tag tabular-nums"
+                        :class="{
+                          'is-ok': item.status === 'ok',
+                          'is-err': item.status === 'error',
+                          'is-muted': item.status === 'cancelled',
+                        }"
+                      >
+                        {{ statusBadgeLabel(item) }}
+                      </span>
+                      <span
+                        class="log-card-purpose"
+                        :title="formatModelCallPurpose(item.purpose, item.subStage)"
+                      >
+                        <span>{{ modelCallPurposeLabels[item.purpose] ?? item.purpose }}</span>
+                        <span v-if="item.subStage" class="stage-suffix">
+                          · {{ modelCallSubStageLabels[item.subStage] ?? item.subStage }}
+                        </span>
+                      </span>
+                    </span>
+
+                    <span class="log-card-r1-tail">
+                      <time
+                        class="log-card-time tabular-nums"
+                        :datetime="item.createdAt"
+                        :title="formatTime(item.createdAt)"
+                      >
+                        {{ formatLogShortTime(item.createdAt) }}
+                      </time>
+                      <UIcon
+                        :name="expandedRowIds.has(item.id) ? icons.chevronDown : icons.chevronRight"
+                        class="row-chevron-icon"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </div>
+
+                  <div class="log-card-r2">
+                    <span class="log-card-model font-mono" :title="item.requestedModel">
+                      {{ item.requestedModel }}
+                    </span>
+                    <span class="log-card-metrics tabular-nums">
+                      <span>{{ formatDurationMs(item.durationMs) }}</span>
+                      <template
+                        v-if="formatCostMicros(item.estimatedCostMicros, item.costCurrency) !== '—'"
+                      >
+                        <span class="metric-dot" aria-hidden="true">·</span>
+                        <span>{{
+                          formatCostMicros(item.estimatedCostMicros, item.costCurrency)
+                        }}</span>
+                      </template>
+                    </span>
+                  </div>
+
+                  <div class="log-card-r3 tabular-nums">
+                    <span class="log-card-tokens">
+                      <span v-if="item.usageStatus === 'missing'" class="tone-warn">
+                        未上报 token
+                      </span>
+                      <template v-else>
+                        <span>
+                          入
+                          {{ item.promptTokens !== null ? formatInteger(item.promptTokens) : '—'
+                          }}<span
+                            v-if="item.cachedPromptTokens && item.cachedPromptTokens > 0"
+                            class="tone-ok"
+                          >
+                            (缓 {{ formatInteger(item.cachedPromptTokens) }})
+                          </span>
+                        </span>
+                        <span class="metric-dot" aria-hidden="true">/</span>
+                        <span>
+                          出
+                          {{
+                            item.completionTokens !== null
+                              ? formatInteger(item.completionTokens)
+                              : '—'
+                          }}<span
+                            v-if="item.reasoningTokens && item.reasoningTokens > 0"
+                            class="tone-info"
+                          >
+                            +推 {{ formatInteger(item.reasoningTokens) }}
+                          </span>
+                        </span>
+                      </template>
+                    </span>
+
+                    <span v-if="item.entryShortIds.length > 0" class="log-card-refs font-mono">
+                      <RouterLink
+                        :to="entryRoute(item.entryShortIds[0]!)"
+                        class="status-tag is-info is-clickable"
+                        @click.stop
+                      >
+                        {{ item.entryShortIds[0] }}
+                      </RouterLink>
+                      <span v-if="item.entryShortIds.length > 1" class="text-muted-cell">
+                        +{{ item.entryShortIds.length - 1 }}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                <ModelUsageLogDetailPanel
+                  v-if="expandedRowIds.has(item.id)"
+                  :item="item"
+                  :detail="detailCache[item.id]"
+                  :loading="detailLoading[item.id]"
+                  :error="detailErrors[item.id]"
+                  :preview-open="openPreviews.has(item.id)"
+                  in-card
+                  @copy-request-id="copyRequestId"
+                  @filter-dream-run="filterByDreamRun"
+                  @filter-job="filterByJob"
+                  @toggle-preview="togglePreviewOpen(item.id)"
+                />
+              </article>
+            </div>
+
+            <!-- 宽桌面端：保留高密 10 列表 + 行内 sticky 全宽手风琴展开 -->
+            <div v-else class="table-scroll is-log-table">
               <table class="ledger-table is-compact is-tight">
                 <thead>
                   <tr>
@@ -1799,470 +2099,17 @@ async function confirmPurgeLogs() {
                     <!-- 精修版行内手风琴展开面板 -->
                     <tr v-if="expandedRowIds.has(item.id)" class="detail-row">
                       <td colspan="10">
-                        <div
-                          class="exp-panel"
-                          :class="{
-                            'is-err': item.status === 'error',
-                            'is-warn': item.status === 'ok' && item.usageStatus === 'missing',
-                          }"
-                        >
-                          <!-- 1. 按需异常 / 未上报说明横幅 -->
-                          <div v-if="item.status === 'error'" class="exp-banner is-err">
-                            <span>
-                              <strong>
-                                {{
-                                  item.errorCategory
-                                    ? modelErrorCategoryLabels[item.errorCategory]
-                                    : '调用失败'
-                                }}
-                                <template v-if="item.httpStatus">
-                                  （HTTP {{ item.httpStatus }}）
-                                </template>
-                              </strong>
-                              <template v-if="item.errorMessage"
-                                >：{{ item.errorMessage }}</template
-                              >
-                            </span>
-                            <span class="tabular-nums">总尝试 {{ item.attemptCount }} 次</span>
-                          </div>
-
-                          <div v-else-if="item.status === 'cancelled'" class="exp-banner is-warn">
-                            <span>
-                              <strong>调用已取消</strong>
-                              <template v-if="item.errorMessage"
-                                >：{{ item.errorMessage }}</template
-                              >
-                            </span>
-                            <span class="tabular-nums">总尝试 {{ item.attemptCount }} 次</span>
-                          </div>
-
-                          <div
-                            v-if="item.status === 'ok' && item.usageStatus === 'missing'"
-                            class="exp-banner is-warn"
-                          >
-                            <span>
-                              <strong>上游未上报 token 用量</strong>
-                              （未记为 0，不影响单次均耗统计）
-                            </span>
-                            <span class="tabular-nums">
-                              本地字符参考：输入 {{ formatInteger(item.inputChars) }} 字 / 输出
-                              {{ formatInteger(item.outputChars) }} 字（{{ item.inputCount }} 条）
-                            </span>
-                          </div>
-
-                          <!-- 2. 可视化双诊断条：耗时构成 + token 构成 -->
-                          <div class="diag-grid">
-                            <div class="diag-card">
-                              <div class="diag-head">
-                                <strong>耗时构成</strong>
-                                <span class="tabular-nums">
-                                  总计 {{ formatDurationMs(item.durationMs) }}
-                                  <template v-if="item.ttftMs !== null">
-                                    · 首字 {{ formatDurationMs(item.ttftMs) }}（{{
-                                      rowTtftPercent(item)
-                                    }}%）
-                                  </template>
-                                  <template v-else-if="item.isStream">
-                                    · {{ item.status === 'ok' ? '未记录首字' : '未达首字即中止' }}
-                                  </template>
-                                  <template v-else>· 非流式请求</template>
-                                </span>
-                              </div>
-                              <div class="diag-bar">
-                                <template v-if="item.ttftMs !== null">
-                                  <div
-                                    class="seg-ttft"
-                                    :style="{ width: `${rowTtftPercent(item)}%` }"
-                                  />
-                                  <div
-                                    class="seg-gen"
-                                    :style="{ width: `${100 - rowTtftPercent(item)}%` }"
-                                  />
-                                </template>
-                                <div
-                                  v-else
-                                  :class="item.status === 'error' ? 'seg-err' : 'seg-gen'"
-                                  style="width: 100%"
-                                />
-                              </div>
-                              <div class="diag-legend tabular-nums">
-                                <template v-if="item.ttftMs !== null">
-                                  <span>
-                                    <span class="legend-dot seg-ttft" aria-hidden="true" />
-                                    首字等待 {{ formatDurationMs(item.ttftMs) }}
-                                  </span>
-                                  <span>
-                                    <span class="legend-dot seg-gen" aria-hidden="true" />
-                                    生成传输
-                                    {{
-                                      formatDurationMs(Math.max(0, item.durationMs - item.ttftMs))
-                                    }}
-                                  </span>
-                                </template>
-                                <span v-else>
-                                  <span
-                                    class="legend-dot"
-                                    :class="item.status === 'error' ? 'seg-err' : 'seg-gen'"
-                                    aria-hidden="true"
-                                  />
-                                  端到端总耗时 {{ formatDurationMs(item.durationMs) }}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div class="diag-card">
-                              <template v-if="item.usageStatus === 'missing'">
-                                <div class="diag-head">
-                                  <strong>token 构成与费用</strong>
-                                  <span class="tone-warn">未上报</span>
-                                </div>
-                                <div class="diag-missing-note tabular-nums">
-                                  输入字符 {{ formatInteger(item.inputChars) }} 字 · 输出字符
-                                  {{ formatInteger(item.outputChars) }} 字 · 批内条数
-                                  {{ formatInteger(item.inputCount) }} · 估算费用 —
-                                </div>
-                              </template>
-                              <template v-else>
-                                <div class="diag-head">
-                                  <strong>token 构成与费用</strong>
-                                  <span class="tabular-nums">
-                                    合计
-                                    <strong>{{
-                                      formatInteger(rowTokenBreakdown(item).displayTotal)
-                                    }}</strong>
-                                    token · 估算
-                                    <strong>{{
-                                      formatCostMicros(item.estimatedCostMicros, item.costCurrency)
-                                    }}</strong>
-                                  </span>
-                                </div>
-                                <div class="diag-bar">
-                                  <div
-                                    v-if="rowTokenBreakdown(item).pctCache > 0"
-                                    class="seg-cache"
-                                    :style="{ width: `${rowTokenBreakdown(item).pctCache}%` }"
-                                  />
-                                  <div
-                                    v-if="rowTokenBreakdown(item).pctInput > 0"
-                                    class="seg-inp"
-                                    :style="{ width: `${rowTokenBreakdown(item).pctInput}%` }"
-                                  />
-                                  <div
-                                    v-if="rowTokenBreakdown(item).pctReasoning > 0"
-                                    class="seg-reason"
-                                    :style="{ width: `${rowTokenBreakdown(item).pctReasoning}%` }"
-                                  />
-                                  <div
-                                    v-if="rowTokenBreakdown(item).pctOutput > 0"
-                                    class="seg-out"
-                                    :style="{ width: `${rowTokenBreakdown(item).pctOutput}%` }"
-                                  />
-                                </div>
-                                <div class="diag-legend tabular-nums">
-                                  <span v-if="rowTokenBreakdown(item).cached > 0">
-                                    <span class="legend-dot seg-cache" aria-hidden="true" />
-                                    缓存命中 {{ formatInteger(rowTokenBreakdown(item).cached)
-                                    }}<template v-if="rowTokenBreakdown(item).cacheRate !== null"
-                                      >（{{
-                                        formatPercent(rowTokenBreakdown(item).cacheRate, 0)
-                                      }}）</template
-                                    >
-                                  </span>
-                                  <span>
-                                    <span class="legend-dot seg-inp" aria-hidden="true" />
-                                    普通输入 {{ formatInteger(rowTokenBreakdown(item).plainInput) }}
-                                  </span>
-                                  <span v-if="rowTokenBreakdown(item).reasoning > 0">
-                                    <span class="legend-dot seg-reason" aria-hidden="true" />
-                                    推理 {{ formatInteger(rowTokenBreakdown(item).reasoning) }}
-                                  </span>
-                                  <span v-if="item.completionTokens !== null">
-                                    <span class="legend-dot seg-out" aria-hidden="true" />
-                                    常规输出
-                                    {{ formatInteger(rowTokenBreakdown(item).plainOutput) }}
-                                  </span>
-                                </div>
-                              </template>
-                            </div>
-                          </div>
-
-                          <!-- 3. 两栏整齐结构化元数据 -->
-                          <div class="meta-grid">
-                            <div class="meta-card">
-                              <div class="meta-title">请求与路由</div>
-                              <div class="kv-row">
-                                <span class="kv-k">触发来源 / 用途</span>
-                                <span class="kv-v">
-                                  {{ modelCallTriggerLabels[item.triggerSource] }} ·
-                                  {{ formatModelCallPurpose(item.purpose, item.subStage) }}
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">模型路由</span>
-                                <span class="kv-v font-mono">
-                                  <span>{{ item.requestedModel }}</span>
-                                  <span
-                                    v-if="
-                                      item.responseModel &&
-                                      item.responseModel !== item.requestedModel
-                                    "
-                                    class="tone-warn"
-                                  >
-                                    → {{ item.responseModel }}
-                                  </span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">网关主机 / 协议</span>
-                                <span class="kv-v">
-                                  <span class="font-mono">{{ item.baseUrlHost }}</span>
-                                  <span>· {{ item.isStream ? '流式 SSE' : '非流式' }}</span>
-                                  <span v-if="item.finishReason" class="font-mono">
-                                    · {{ item.finishReason }}
-                                  </span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">思考等级</span>
-                                <span class="kv-v">
-                                  <span>
-                                    {{
-                                      item.reasoningEffort
-                                        ? reasoningEffortLabels[item.reasoningEffort]
-                                        : '不适用'
-                                    }}
-                                  </span>
-                                  <span v-if="item.reasoningFallback" class="status-tag is-warn">
-                                    已降级回退
-                                  </span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">上游 Request ID</span>
-                                <span class="kv-v">
-                                  <template v-if="detailLoading[item.id] && !detailCache[item.id]">
-                                    <span class="text-muted-cell">加载中…</span>
-                                  </template>
-                                  <template v-else-if="detailCache[item.id]?.upstreamRequestId">
-                                    <span class="font-mono">
-                                      {{ detailCache[item.id]!.upstreamRequestId }}
-                                    </span>
-                                    <UButton
-                                      type="button"
-                                      size="xs"
-                                      color="neutral"
-                                      variant="outline"
-                                      :icon="icons.copy"
-                                      @click.stop="
-                                        copyRequestId(detailCache[item.id]!.upstreamRequestId!)
-                                      "
-                                    >
-                                      复制
-                                    </UButton>
-                                  </template>
-                                  <span v-else class="text-muted-cell">—</span>
-                                </span>
-                              </div>
-                            </div>
-
-                            <div class="meta-card">
-                              <div class="meta-title">业务关联与定位</div>
-                              <div class="kv-row">
-                                <span class="kv-k">关联记忆</span>
-                                <span class="kv-v">
-                                  <template v-if="detailCache[item.id]?.entries.length">
-                                    <template
-                                      v-for="refEntry in detailCache[item.id]!.entries"
-                                      :key="refEntry.id"
-                                    >
-                                      <span
-                                        v-if="refEntry.deleted"
-                                        class="status-tag is-muted font-mono"
-                                        :title="refEntry.title ?? refEntry.shortId"
-                                      >
-                                        {{ refEntry.shortId }}（已删除）
-                                      </span>
-                                      <RouterLink
-                                        v-else
-                                        :to="entryRoute(refEntry.shortId)"
-                                        class="status-tag is-info is-clickable font-mono"
-                                        :title="refEntry.title ?? refEntry.shortId"
-                                        @click.stop
-                                      >
-                                        {{ refEntry.shortId }}
-                                      </RouterLink>
-                                    </template>
-                                  </template>
-                                  <template v-else-if="item.entryShortIds.length">
-                                    <RouterLink
-                                      v-for="sid in item.entryShortIds"
-                                      :key="sid"
-                                      :to="entryRoute(sid)"
-                                      class="status-tag is-info is-clickable font-mono"
-                                      @click.stop
-                                    >
-                                      {{ sid }}
-                                    </RouterLink>
-                                  </template>
-                                  <span v-else class="text-muted-cell">无关联记忆</span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">整理批次</span>
-                                <span class="kv-v">
-                                  <UButton
-                                    v-if="item.dreamRunId"
-                                    type="button"
-                                    size="xs"
-                                    color="neutral"
-                                    variant="outline"
-                                    :icon="icons.filter"
-                                    class="font-mono"
-                                    @click.stop="filterByDreamRun(item.dreamRunId!)"
-                                  >
-                                    筛选 {{ item.dreamRunId }}
-                                  </UButton>
-                                  <span v-else class="text-muted-cell">—</span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">后台任务</span>
-                                <span class="kv-v">
-                                  <UButton
-                                    v-if="item.jobId"
-                                    type="button"
-                                    size="xs"
-                                    color="neutral"
-                                    variant="outline"
-                                    :icon="icons.filter"
-                                    class="font-mono"
-                                    @click.stop="filterByJob(item.jobId!)"
-                                  >
-                                    筛选 {{ item.jobId }}
-                                  </UButton>
-                                  <span v-else class="text-muted-cell">—</span>
-                                </span>
-                              </div>
-                              <div class="kv-row">
-                                <span class="kv-k">输入规模</span>
-                                <span class="kv-v tabular-nums">
-                                  {{ formatInteger(item.inputCount) }} 条 · 输入
-                                  {{ formatInteger(item.inputChars) }} 字 / 输出
-                                  {{ formatInteger(item.outputChars) }} 字
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <p v-if="detailErrors[item.id]" class="detail-err-note" role="alert">
-                            {{ detailErrors[item.id] }}
-                          </p>
-
-                          <!-- 4. 重试 / 降级 / 扩容时间线（仅 attemptCount > 1 时展示） -->
-                          <div
-                            v-if="
-                              item.attemptCount > 1 &&
-                              detailCache[item.id]?.retryAttempts &&
-                              detailCache[item.id]!.retryAttempts!.length > 0
-                            "
-                            class="retry-box"
-                          >
-                            <div class="retry-head">
-                              <span>重试 / 降级 / 扩容时间线</span>
-                              <span class="retry-head-sub tabular-nums">
-                                共 {{ item.attemptCount }} 次尝试（token 已按实计累加）
-                              </span>
-                            </div>
-                            <div class="table-scroll is-borderless">
-                              <table class="ledger-table is-compact">
-                                <thead>
-                                  <tr>
-                                    <th>次序</th>
-                                    <th>类型</th>
-                                    <th>HTTP / 耗时</th>
-                                    <th>本次 token</th>
-                                    <th>说明</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  <tr
-                                    v-for="attempt in detailCache[item.id]!.retryAttempts!"
-                                    :key="attempt.attempt"
-                                  >
-                                    <td class="tabular-nums">#{{ attempt.attempt }}</td>
-                                    <td>
-                                      {{
-                                        modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind
-                                      }}
-                                    </td>
-                                    <td class="tabular-nums">
-                                      {{ attempt.httpStatus ?? '—' }} ·
-                                      {{ formatDurationMs(attempt.durationMs) }}
-                                    </td>
-                                    <td class="tabular-nums">
-                                      {{ formatAttemptTokens(attempt) }}
-                                    </td>
-                                    <td class="wrap-cell">
-                                      <template v-if="attempt.note">{{ attempt.note }}</template>
-                                      <template v-else-if="attempt.errorCategory">
-                                        {{ modelErrorCategoryLabels[attempt.errorCategory] }}
-                                      </template>
-                                      <template v-else>正常完成</template>
-                                    </td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-
-                          <!-- 5. 脱敏预览折叠区（仅存在 payloadPreview 时默认折叠显示） -->
-                          <div v-if="detailCache[item.id]?.payloadPreview" class="preview-box">
-                            <button
-                              type="button"
-                              class="preview-toggle"
-                              :aria-expanded="openPreviews.has(item.id)"
-                              @click.stop="togglePreviewOpen(item.id)"
-                            >
-                              <span class="preview-toggle-lead">
-                                <UIcon
-                                  :name="
-                                    openPreviews.has(item.id)
-                                      ? icons.chevronDown
-                                      : icons.chevronRight
-                                  "
-                                  class="row-chevron-icon"
-                                  aria-hidden="true"
-                                />
-                                <strong>脱敏内容预览</strong>
-                                <span class="preview-toggle-hint">
-                                  ≤ 2KB · 已清洗敏感串 · 不进入导出备份
-                                </span>
-                              </span>
-                              <span class="status-tag is-warn">
-                                {{
-                                  detailCache[item.id]!.payloadPreview!.truncated
-                                    ? '已截断'
-                                    : '排障预览'
-                                }}
-                              </span>
-                            </button>
-
-                            <div v-if="openPreviews.has(item.id)" class="preview-content">
-                              <div>
-                                <div class="preview-label">请求摘要（脱敏）</div>
-                                <pre class="preview-pre font-mono">{{
-                                  detailCache[item.id]!.payloadPreview!.inputPreview || '（空）'
-                                }}</pre>
-                              </div>
-                              <div>
-                                <div class="preview-label">响应摘要（脱敏）</div>
-                                <pre class="preview-pre font-mono">{{
-                                  detailCache[item.id]!.payloadPreview!.outputPreview || '（空）'
-                                }}</pre>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
+                        <ModelUsageLogDetailPanel
+                          :item="item"
+                          :detail="detailCache[item.id]"
+                          :loading="detailLoading[item.id]"
+                          :error="detailErrors[item.id]"
+                          :preview-open="openPreviews.has(item.id)"
+                          @copy-request-id="copyRequestId"
+                          @filter-dream-run="filterByDreamRun"
+                          @filter-job="filterByJob"
+                          @toggle-preview="togglePreviewOpen(item.id)"
+                        />
                       </td>
                     </tr>
                   </template>
@@ -2270,7 +2117,7 @@ async function confirmPurgeLogs() {
               </table>
             </div>
 
-            <!-- 传统页码分页底栏 -->
+            <!-- 传统页码分页底栏（手机端简化为「上一页 · 第 X / Y 页 · 下一页」） -->
             <div v-if="logsData" class="logs-pager tabular-nums">
               <div class="pager-summary">
                 <span>
@@ -2296,10 +2143,15 @@ async function confirmPurgeLogs() {
                   variant="outline"
                   :icon="icons.chevronLeft"
                   :disabled="logsData.page <= 1"
+                  class="pager-nav-btn shrink-0 whitespace-nowrap"
                   @click="goToPage(logsData.page - 1)"
                 >
                   上一页
                 </UButton>
+
+                <span class="pager-mobile-pos tabular-nums">
+                  第 {{ logsData.page }} / {{ logsData.totalPages }} 页
+                </span>
 
                 <div class="pager-numbers">
                   <template v-for="(item, idx) in paginationItems" :key="`${item}-${idx}`">
@@ -2326,6 +2178,7 @@ async function confirmPurgeLogs() {
                   variant="outline"
                   :trailing-icon="icons.chevronRight"
                   :disabled="logsData.page >= logsData.totalPages"
+                  class="pager-nav-btn shrink-0 whitespace-nowrap"
                   @click="goToPage(logsData.page + 1)"
                 >
                   下一页
@@ -2434,7 +2287,7 @@ async function confirmPurgeLogs() {
               </div>
             </div>
 
-            <!-- 右栏：本地模型单价表 -->
+            <!-- 右栏：本地模型单价表（移动端自动切换单模型卡片表单） -->
             <div class="card-box">
               <div class="card-head">
                 <span>本地模型单价表（每百万 token · 纯本地估算）</span>
@@ -2445,6 +2298,7 @@ async function confirmPurgeLogs() {
                     color="neutral"
                     variant="outline"
                     :icon="icons.sparkles"
+                    class="cfg-action-btn"
                     @click="fillReferencePresets"
                   >
                     填入参考价
@@ -2455,6 +2309,7 @@ async function confirmPurgeLogs() {
                     color="neutral"
                     variant="outline"
                     :icon="icons.eraser"
+                    class="cfg-action-btn"
                     @click="setAllLocalFree"
                   >
                     设为本地免费 (0)
@@ -2465,6 +2320,7 @@ async function confirmPurgeLogs() {
                     color="neutral"
                     variant="outline"
                     :icon="icons.add"
+                    class="cfg-action-btn"
                     @click="addPricingRow"
                   >
                     添加模型
@@ -2473,11 +2329,12 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="cfg-price-body">
-                <div class="table-scroll">
+                <!-- 桌面与平板：7 列弹性单价表 -->
+                <div class="table-scroll pricing-table-wrap">
                   <table class="ledger-table is-compact is-pricing">
                     <thead>
                       <tr>
-                        <th>模型名称</th>
+                        <th class="col-pricing-model">模型名称</th>
                         <th>类别</th>
                         <th>币种</th>
                         <th>输入</th>
@@ -2494,7 +2351,7 @@ async function confirmPurgeLogs() {
                         </td>
                       </tr>
                       <tr v-for="(row, idx) in pricingDraft" :key="row.key">
-                        <td>
+                        <td class="col-pricing-model">
                           <input
                             v-model="row.model"
                             type="text"
@@ -2571,6 +2428,7 @@ async function confirmPurgeLogs() {
                             color="neutral"
                             variant="ghost"
                             :icon="icons.remove"
+                            class="cfg-action-btn"
                             @click="removePricingRow(idx)"
                           >
                             删除
@@ -2579,6 +2437,111 @@ async function confirmPurgeLogs() {
                       </tr>
                     </tbody>
                   </table>
+                </div>
+
+                <!-- 手机端（<768px）：单模型卡片表单（控件高 36px 适配 16px 防缩放字号） -->
+                <div class="pricing-mobile-list">
+                  <div v-if="pricingDraft.length === 0" class="empty-cell">
+                    暂未配置模型单价，可点击上方「填入参考价」「设为本地免费 (0)」或「添加模型」。
+                  </div>
+                  <article
+                    v-for="(row, idx) in pricingDraft"
+                    :key="`mc:${row.key}`"
+                    class="pricing-card"
+                  >
+                    <div class="pricing-card-r1">
+                      <input
+                        v-model="row.model"
+                        type="text"
+                        class="pricing-card-input font-mono"
+                        placeholder="模型名称，如 gpt-4o-mini"
+                        aria-label="模型名称"
+                        @input="markConfigDirty"
+                      />
+                      <UButton
+                        type="button"
+                        size="sm"
+                        color="neutral"
+                        variant="ghost"
+                        :icon="icons.remove"
+                        class="shrink-0 whitespace-nowrap"
+                        @click="removePricingRow(idx)"
+                      >
+                        删除
+                      </UButton>
+                    </div>
+
+                    <div class="pricing-card-r2">
+                      <label class="pricing-field">
+                        <span class="pricing-field-label">类别</span>
+                        <select
+                          v-model="row.modelKind"
+                          class="pricing-card-select"
+                          aria-label="模型类别"
+                          @change="markConfigDirty"
+                        >
+                          <option value="chat_llm">对话</option>
+                          <option value="embedding">嵌入</option>
+                        </select>
+                      </label>
+                      <label class="pricing-field">
+                        <span class="pricing-field-label">币种</span>
+                        <select
+                          v-model="row.currency"
+                          class="pricing-card-select"
+                          aria-label="币种"
+                          @change="markConfigDirty"
+                        >
+                          <option value="USD">USD</option>
+                          <option value="CNY">CNY</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="pricing-card-r3">
+                      <label class="pricing-field">
+                        <span class="pricing-field-label">输入</span>
+                        <input
+                          v-model="row.inputPerMillion"
+                          type="number"
+                          step="any"
+                          min="0"
+                          class="pricing-card-input is-num tabular-nums"
+                          aria-label="每百万输入单价"
+                          @input="markConfigDirty"
+                        />
+                      </label>
+                      <label class="pricing-field">
+                        <span class="pricing-field-label">缓存</span>
+                        <input
+                          v-if="row.modelKind === 'chat_llm'"
+                          v-model="row.cachedInputPerMillion"
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="同输入"
+                          class="pricing-card-input is-num tabular-nums"
+                          aria-label="每百万缓存命中单价"
+                          @input="markConfigDirty"
+                        />
+                        <span v-else class="pricing-card-na">—</span>
+                      </label>
+                      <label class="pricing-field">
+                        <span class="pricing-field-label">输出</span>
+                        <input
+                          v-if="row.modelKind === 'chat_llm'"
+                          v-model="row.outputPerMillion"
+                          type="number"
+                          step="any"
+                          min="0"
+                          class="pricing-card-input is-num tabular-nums"
+                          aria-label="每百万输出单价"
+                          @input="markConfigDirty"
+                        />
+                        <span v-else class="pricing-card-na">—</span>
+                      </label>
+                    </div>
+                  </article>
                 </div>
 
                 <div class="cfg-save-foot">
@@ -2606,6 +2569,24 @@ async function confirmPurgeLogs() {
       </div>
     </div>
 
+    <!-- 单价与保留设置有未保存改动时底部吸底保存条 -->
+    <div
+      v-if="activeTab === 'settings' && (configDirty || savingConfig)"
+      class="usage-savebar-dock"
+    >
+      <div class="usage-savebar-inner">
+        <SaveBar
+          :count="configDirtyCount"
+          :saving="savingConfig"
+          submit-type="button"
+          discard-label="重置"
+          save-label="保存统计设置"
+          @discard="discardConfig"
+          @save="saveConfig"
+        />
+      </div>
+    </div>
+
     <ConsequenceModal
       :open="purgeOpen"
       title="清空全部模型调用日志"
@@ -2627,18 +2608,20 @@ async function confirmPurgeLogs() {
 
 <style scoped>
 .usage-pane {
+  --canvas-max: 1320px;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--ui-bg);
 }
 
 .usage-head {
   flex: none;
+  padding: 16px 28px 12px;
   background: var(--ui-bg);
-  border-bottom: 1px solid var(--ui-border);
 }
 
 .head-main {
@@ -2647,7 +2630,9 @@ async function confirmPurgeLogs() {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px 16px;
-  padding: 16px 28px 12px;
+  width: 100%;
+  max-width: var(--canvas-max);
+  margin-inline: auto;
 }
 
 .head-identity {
@@ -2677,14 +2662,25 @@ async function confirmPurgeLogs() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-/* 二级下划线 Tab */
+/* 二级下划线 Tab（全设备吸顶） */
+.subtabs-bar {
+  flex: none;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+
 .subtabs {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  padding: 0 28px;
+  width: 100%;
+  max-width: var(--canvas-max);
+  margin-inline: auto;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -2722,21 +2718,30 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-muted);
 }
 
-/* 滚动正文区 */
+/* 滚动正文区（启用容器查询，避免被左目录轨占宽后误判多栏） */
 .usage-scroll {
+  container-type: inline-size;
+  container-name: usage-scroll;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  padding: 20px 28px 48px;
 }
 
 .usage-canvas {
-  padding: 20px 28px 48px;
+  width: 100%;
+  max-width: var(--canvas-max);
+  min-width: 0;
+  margin-inline: auto;
 }
 
 .tab-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+  scroll-margin-top: 48px;
 }
 
 /* 语义文字色 */
@@ -2764,6 +2769,7 @@ async function confirmPurgeLogs() {
 }
 
 .kpi-card {
+  min-width: 0;
   border: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
   padding: 14px 16px;
@@ -2774,9 +2780,10 @@ async function confirmPurgeLogs() {
 
 .kpi-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 2px 8px;
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -2822,6 +2829,7 @@ async function confirmPurgeLogs() {
 
 /* 卡片盒 */
 .card-box {
+  min-width: 0;
   border: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
@@ -2845,6 +2853,7 @@ async function confirmPurgeLogs() {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px 14px;
+  min-width: 0;
 }
 
 .card-head-hint {
@@ -2863,10 +2872,14 @@ async function confirmPurgeLogs() {
   padding: 14px 16px;
 }
 
+.chart-stage {
+  width: 100%;
+  min-width: 0;
+}
+
 .trend-svg {
   display: block;
   width: 100%;
-  height: 212px;
 }
 
 .svg-grid-line {
@@ -2879,12 +2892,24 @@ async function confirmPurgeLogs() {
   fill: var(--ui-text-muted);
 }
 
+.svg-bar-group {
+  cursor: pointer;
+  outline: none;
+}
+
 .svg-hit-zone {
   fill: transparent;
 }
 
-.svg-bar-group.is-hovered .svg-hit-zone {
-  fill: color-mix(in srgb, var(--ui-bg-elevated) 55%, transparent);
+.svg-bar-group.is-hovered .svg-hit-zone,
+.svg-bar-group.is-selected .svg-hit-zone {
+  fill: color-mix(in srgb, var(--ui-bg-elevated) 60%, transparent);
+}
+
+.svg-bar-group:focus-visible .svg-hit-zone {
+  fill: color-mix(in srgb, var(--ui-bg-elevated) 70%, transparent);
+  stroke: var(--ui-rule);
+  stroke-width: 1;
 }
 
 .svg-bar-input {
@@ -2903,6 +2928,86 @@ async function confirmPurgeLogs() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+/* 总览底部手机端双行摘要列表 */
+.breakdown-mobile-list {
+  display: none;
+  flex-direction: column;
+}
+
+.breakdown-mobile-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.breakdown-mobile-row:last-child {
+  border-bottom: none;
+}
+
+.breakdown-mobile-row:hover {
+  background: var(--ui-bg-muted);
+}
+
+.bm-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.bm-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.bm-model-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.bm-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.bm-cost {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-toned);
+  white-space: nowrap;
+}
+
+.bm-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
 }
 
 /* 日志筛选工具栏 */
@@ -2997,6 +3102,7 @@ async function confirmPurgeLogs() {
   border: none;
   background: transparent;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--ui-text);
   outline: none;
 }
@@ -3068,10 +3174,149 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-highlighted);
 }
 
+/* 移动端与窄容器紧凑日志卡片流 */
+.log-card-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+
+.log-card {
+  min-width: 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.log-card:last-child {
+  border-bottom: none;
+}
+
+.log-card.is-open {
+  border-bottom-color: var(--ui-rule);
+}
+
+.log-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  cursor: pointer;
+  background: var(--ui-bg);
+}
+
+.log-card-head:hover,
+.log-card.is-open .log-card-head {
+  background: var(--ui-bg-muted);
+}
+
+.log-card-r1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-card-r1-lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.log-card-purpose {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+
+.log-card-r1-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.log-card-time {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+
+.log-card-r2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-card-model {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-text-toned);
+}
+
+.log-card-metrics {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+  white-space: nowrap;
+}
+
+.metric-dot {
+  color: var(--ui-border-accented);
+}
+
+.log-card-r3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.log-card-tokens {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.log-card-refs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
 /* 高密账本表格 */
 .table-scroll {
+  min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--ui-border);
+}
+
+.table-scroll.is-log-table {
+  container-type: inline-size;
+  container-name: log-table;
 }
 
 .table-scroll.is-borderless {
@@ -3124,15 +3369,15 @@ async function confirmPurgeLogs() {
 }
 
 .cell-ellipsis.is-model-sm {
-  max-width: 132px;
+  max-width: 156px;
 }
 
 .cell-ellipsis.is-model {
-  max-width: 148px;
+  max-width: 168px;
 }
 
 .cell-ellipsis.is-purpose {
-  max-width: 148px;
+  max-width: 152px;
 }
 
 .ledger-table tbody tr:last-child td {
@@ -3181,10 +3426,6 @@ async function confirmPurgeLogs() {
   font-size: 12px;
 }
 
-.wrap-cell {
-  white-space: normal;
-}
-
 .empty-cell {
   padding: 24px 12px;
   text-align: center;
@@ -3192,278 +3433,12 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-muted);
 }
 
-/* 行内手风琴展开面板 */
+/* 行内手风琴展开行宿主单元格 */
 .detail-row > td {
   padding: 0;
   white-space: normal;
   background: var(--ui-bg-bright);
   border-bottom: 1px solid var(--ui-rule);
-}
-
-.exp-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 14px 16px 16px 22px;
-  border-top: 1px dashed var(--ui-border-accented);
-  border-left: 3px solid var(--ui-rule);
-}
-
-.exp-panel.is-err {
-  border-left-color: var(--ui-error);
-}
-
-.exp-panel.is-warn {
-  border-left-color: var(--ui-warning);
-}
-
-.exp-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 12px;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.exp-banner.is-err {
-  border: 1px solid color-mix(in srgb, var(--ui-error) 40%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-error) 10%, var(--ui-bg));
-  color: var(--ui-error);
-}
-
-.exp-banner.is-warn {
-  border: 1px solid color-mix(in srgb, var(--ui-warning) 42%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-warning) 11%, var(--ui-bg));
-  color: var(--ui-warning);
-}
-
-/* 双诊断条 */
-.diag-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 14px;
-}
-
-.diag-card {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-
-.diag-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 10px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-.diag-head strong {
-  color: var(--ui-text-highlighted);
-}
-
-.diag-bar {
-  display: flex;
-  width: 100%;
-  height: 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-elevated);
-}
-
-.seg-ttft {
-  background: var(--ui-warning);
-}
-
-.seg-gen,
-.seg-out {
-  background: var(--ui-primary);
-}
-
-.seg-err {
-  background: var(--ui-error);
-}
-
-.seg-cache {
-  background: var(--ui-success);
-}
-
-.seg-inp {
-  background: var(--ui-border-accented);
-}
-
-.seg-reason {
-  background: var(--ui-info);
-}
-
-.diag-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-.legend-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 4px;
-  vertical-align: middle;
-}
-
-.diag-missing-note {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-/* 两栏结构化元数据 */
-.meta-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 14px;
-}
-
-.meta-card {
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-
-.meta-title {
-  padding-bottom: 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-
-.kv-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 4px 0;
-  border-bottom: 1px dashed var(--ui-border);
-  font-size: 12px;
-}
-
-.kv-row:last-child {
-  border-bottom: none;
-}
-
-.kv-k {
-  flex: none;
-  color: var(--ui-text-muted);
-}
-
-.kv-v {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  text-align: right;
-  word-break: break-all;
-}
-
-.detail-err-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ui-error);
-}
-
-/* 重试时间线 */
-.retry-box {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-
-.retry-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.retry-head-sub {
-  font-weight: 400;
-  color: var(--ui-text-muted);
-}
-
-/* 脱敏预览折叠区 */
-.preview-box {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-
-.preview-toggle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 12px;
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.preview-toggle:hover {
-  background: var(--ui-bg-elevated);
-}
-
-.preview-toggle-lead {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.preview-toggle-hint {
-  color: var(--ui-text-muted);
-}
-
-.preview-content {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--ui-border);
-}
-
-.preview-label {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-.preview-pre {
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 180px;
-  overflow-y: auto;
 }
 
 /* 传统页码分页底栏 */
@@ -3499,6 +3474,12 @@ async function confirmPurgeLogs() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.pager-mobile-pos {
+  display: none;
+  font-size: 12px;
+  color: var(--ui-text-toned);
 }
 
 .pager-numbers {
@@ -3539,7 +3520,7 @@ async function confirmPurgeLogs() {
 /* Tab 3：单价与保留设置 */
 .cfg-grid {
   display: grid;
-  grid-template-columns: minmax(300px, 0.84fr) minmax(0, 1.66fr);
+  grid-template-columns: minmax(320px, 0.84fr) minmax(0, 1.66fr);
   gap: 16px;
   align-items: start;
 }
@@ -3556,6 +3537,7 @@ async function confirmPurgeLogs() {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+  min-width: 0;
 }
 
 .cfg-block .cfg-row {
@@ -3601,6 +3583,7 @@ async function confirmPurgeLogs() {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   margin-top: 6px;
   padding: 9px 11px;
   border: 1px solid color-mix(in srgb, var(--ui-warning) 42%, var(--ui-border));
@@ -3614,6 +3597,7 @@ async function confirmPurgeLogs() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .preview-expire-note {
@@ -3631,7 +3615,12 @@ async function confirmPurgeLogs() {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
   padding: 12px 14px;
+}
+
+.col-pricing-model {
+  width: 100%;
 }
 
 .cell-input,
@@ -3645,12 +3634,88 @@ async function confirmPurgeLogs() {
 }
 
 .cell-input.is-model {
-  width: 148px;
+  width: 100%;
+  min-width: 180px;
 }
 
 .cell-input.is-num {
-  width: 62px;
+  width: 76px;
   text-align: right;
+}
+
+/* 手机端单模型单价卡片表单（<768px） */
+.pricing-mobile-list {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pricing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-bright);
+}
+
+.pricing-card-r1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pricing-card-r2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pricing-card-r3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pricing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pricing-field-label {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.pricing-card-input,
+.pricing-card-select {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg);
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.pricing-card-input.is-num {
+  text-align: right;
+}
+
+.pricing-card-na {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: 1px dashed var(--ui-border);
+  background: var(--ui-bg-muted);
+  font-size: 12px;
+  color: var(--ui-text-muted);
 }
 
 .cfg-save-foot {
@@ -3661,43 +3726,221 @@ async function confirmPurgeLogs() {
   gap: 10px 14px;
 }
 
-/* 响应式断点 */
-@media (max-width: 1120px) {
+/* Tab 3 底部吸底 SaveBar */
+.usage-savebar-dock {
+  flex: none;
+  border-top: 1px solid var(--ui-rule);
+  background: var(--ui-bg-muted);
+  padding-inline: 28px;
+}
+
+.usage-savebar-inner {
+  width: 100%;
+  max-width: var(--canvas-max);
+  margin-inline: auto;
+}
+
+.usage-savebar-inner :deep(.save-bar) {
+  position: static;
+  margin-top: 0;
+  border: 0;
+  background: transparent;
+}
+
+.usage-savebar-inner :deep(.save-main) {
+  padding-inline: 0;
+}
+
+/* 容器查询断点：基于正文区实宽响应，不受左侧目录轨误导 */
+@container usage-scroll (min-width: 1120px) {
+  .cell-ellipsis.is-model {
+    max-width: 240px;
+  }
+  .cell-ellipsis.is-purpose {
+    max-width: 180px;
+  }
+  .cell-ellipsis.is-model-sm {
+    max-width: 200px;
+  }
+}
+
+@container usage-scroll (min-width: 1260px) {
+  .cell-ellipsis.is-model {
+    max-width: 260px;
+  }
+  .cell-ellipsis.is-model-sm {
+    max-width: 240px;
+  }
+}
+
+@container usage-scroll (max-width: 1020px) {
+  .cfg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container usage-scroll (max-width: 900px) {
+  .two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cell-ellipsis.is-model-sm {
+    max-width: 280px;
+  }
+}
+
+@container usage-scroll (max-width: 840px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .cfg-grid {
-    grid-template-columns: 1fr;
+}
+
+/* 短屏笔记本收紧顶栏垂直占位 */
+@media (max-height: 760px) {
+  .usage-head {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .usage-scroll {
+    padding-top: 14px;
+    padding-bottom: 28px;
   }
 }
 
-@media (max-width: 960px) {
-  .two-col,
-  .diag-grid,
-  .meta-grid,
-  .preview-content {
-    grid-template-columns: 1fr;
+/* 平板与手机单价设置切换卡片表单 */
+@media (max-width: 767.98px) {
+  .pricing-table-wrap {
+    display: none;
+  }
+  .pricing-mobile-list {
+    display: flex;
   }
 }
 
+/* 手机端：头部随正文滚动、仅子标签吸顶、2×2 KPI、搜索满宽、简化分页 */
 @media (max-width: 639.98px) {
-  .head-main,
-  .subtabs,
-  .usage-canvas {
-    padding-inline: 14px;
+  .usage-pane {
+    display: block;
+    overflow-y: auto;
+  }
+  .usage-head {
+    padding: 8px 14px 6px;
+  }
+  .head-main {
+    gap: 6px;
+  }
+  .head-identity h1 {
+    font-size: 19px;
+  }
+  .subtabs-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 0 14px;
+  }
+  .subtab {
+    padding: 8px 10px;
+  }
+  .usage-scroll {
+    overflow: visible;
+    padding: 10px 14px 32px;
+  }
+  .tab-panel {
+    gap: 12px;
+  }
+  .card-head {
+    padding: 8px 12px;
+    gap: 6px 10px;
   }
   .kpi-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
-  .pill-btn,
-  .search-box {
-    height: 30px;
+  .kpi-card {
+    padding: 10px;
+    gap: 3px;
+  }
+  .kpi-meta-note {
+    display: none;
+  }
+  .kpi-val {
+    font-size: 19px;
+  }
+  .kpi-val.is-muted-val {
+    font-size: 15px;
+  }
+  .kpi-sub {
+    line-height: 1.4;
+  }
+  .chart-body {
+    padding: 10px 12px;
+  }
+  .breakdown-table-wrap {
+    display: none;
+  }
+  .breakdown-mobile-list {
+    display: flex;
+  }
+  .filter-right {
+    flex: 1 1 100%;
+    width: 100%;
   }
   .search-box {
     width: 100%;
+    height: 36px;
   }
-  .exp-panel {
+  .pager-numbers {
+    display: none;
+  }
+  .pager-mobile-pos {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+  .pager-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .cfg-sec {
     padding: 12px;
+  }
+  .cfg-price-body {
+    padding: 10px 12px;
+  }
+  .usage-savebar-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 12;
+    padding-inline: 14px;
+  }
+}
+
+/* 触屏粗指针统一保证交互热区高度 */
+@media (pointer: coarse) {
+  .subtab {
+    min-height: 38px;
+  }
+  .pill-btn {
+    height: auto;
+    min-height: 34px;
+    padding: 6px 10px;
+  }
+  .search-box {
+    min-height: 36px;
+    height: 36px;
+  }
+  .page-num-btn {
+    min-width: 36px;
+    height: 36px;
+  }
+  .pager-nav-btn {
+    min-height: 36px;
+  }
+  .cell-input,
+  .cell-select {
+    height: 34px;
+  }
+  .cfg-action-btn {
+    min-height: 34px;
   }
 }
 </style>

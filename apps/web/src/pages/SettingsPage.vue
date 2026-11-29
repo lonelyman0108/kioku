@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { versionLabel } from '@kioku/contracts'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { api } from '../api/endpoints'
@@ -162,17 +162,50 @@ useUnsavedChangesGuard(hasDirtyForm, {
       resolveSettingsSection(from.params.tab, from.params.sub, from.query.sub),
 })
 
+const mobileStripRef = ref<HTMLElement | null>(null)
+const mobileNavCanScrollRight = ref(false)
+let mobileNavResizeObserver: ResizeObserver | null = null
+
+function updateMobileNavFade() {
+  const el = mobileStripRef.value
+  if (!el) {
+    mobileNavCanScrollRight.value = false
+    return
+  }
+  mobileNavCanScrollRight.value = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
+}
+
+function scrollActiveMobileNav() {
+  void nextTick(() => {
+    const activeBtn = mobileStripRef.value?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' })
+    }
+    updateMobileNavFade()
+  })
+}
+
 watch(section, () => {
   modelsDirty.value = false
   usageDirty.value = false
   accountDirty.value = false
-  void nextTick(() => {
-    const activeBtn = mobileStripRef.value?.querySelector<HTMLElement>('[aria-current="page"]')
-    activeBtn?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  })
+  scrollActiveMobileNav()
 })
 
-const mobileStripRef = ref<HTMLElement | null>(null)
+onMounted(() => {
+  scrollActiveMobileNav()
+  const el = mobileStripRef.value
+  if (el && typeof ResizeObserver !== 'undefined') {
+    mobileNavResizeObserver = new ResizeObserver(() => updateMobileNavFade())
+    mobileNavResizeObserver.observe(el)
+    if (el.firstElementChild) mobileNavResizeObserver.observe(el.firstElementChild)
+  }
+})
+
+onBeforeUnmount(() => {
+  mobileNavResizeObserver?.disconnect()
+  mobileNavResizeObserver = null
+})
 
 function selectSection(next: SettingsSection) {
   if (next === section.value) return
@@ -223,28 +256,44 @@ function selectSection(next: SettingsSection) {
         </aside>
 
         <!-- 窄屏顶部紧凑水平可滚切换条 -->
-        <nav ref="mobileStripRef" class="settings-mobile-nav" aria-label="设置子页切换">
-          <div class="mobile-nav-track">
-            <button
-              v-for="item in flatNavItems"
-              :key="`m:${item.value}`"
-              type="button"
-              class="mobile-nav-item"
-              :class="{ 'is-active': section === item.value }"
-              :aria-current="section === item.value ? 'page' : undefined"
-              @click="selectSection(item.value)"
-            >
-              <UIcon :name="item.icon" class="mobile-nav-icon" aria-hidden="true" />
-              <span>{{ item.label }}</span>
-              <span
-                v-if="item.meta?.tone === 'warn' || item.meta?.tone === 'error'"
-                class="mobile-nav-dot"
-                :class="item.meta.tone === 'error' ? 'is-error' : 'is-warn'"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
-        </nav>
+        <div
+          class="settings-mobile-nav-wrap"
+          :class="{ 'has-right-fade': mobileNavCanScrollRight }"
+        >
+          <nav
+            ref="mobileStripRef"
+            class="settings-mobile-nav"
+            aria-label="设置子页切换"
+            @scroll="updateMobileNavFade"
+          >
+            <div class="mobile-nav-track">
+              <button
+                v-for="item in flatNavItems"
+                :key="`m:${item.value}`"
+                type="button"
+                class="mobile-nav-item"
+                :class="{ 'is-active': section === item.value }"
+                :aria-current="section === item.value ? 'page' : undefined"
+                @click="selectSection(item.value)"
+              >
+                <UIcon :name="item.icon" class="mobile-nav-icon" aria-hidden="true" />
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="item.meta?.tone === 'error'"
+                  class="mobile-nav-count tabular-nums"
+                  :aria-label="`${item.meta.text} 次失败`"
+                >
+                  {{ item.meta.text }}
+                </span>
+                <span
+                  v-else-if="item.meta?.tone === 'warn'"
+                  class="mobile-nav-dot is-warn"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+          </nav>
+        </div>
 
         <!-- 右侧设置详情工作面 -->
         <div class="settings-content">
@@ -400,14 +449,33 @@ function selectSection(next: SettingsSection) {
   font-size: 12px;
   color: var(--ui-text-dimmed);
 }
-.settings-mobile-nav {
+.settings-mobile-nav-wrap {
   display: none;
+  position: relative;
   flex: none;
+  min-width: 0;
+  border-bottom: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg-muted);
+}
+.settings-mobile-nav-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 28px;
+  background: linear-gradient(to left, var(--ui-bg-muted) 25%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.settings-mobile-nav-wrap.has-right-fade::after {
+  opacity: 1;
+}
+.settings-mobile-nav {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
 }
 .settings-mobile-nav::-webkit-scrollbar {
   display: none;
@@ -449,15 +517,21 @@ function selectSection(next: SettingsSection) {
 .mobile-nav-item.is-active .mobile-nav-icon {
   color: currentColor;
 }
+.mobile-nav-count {
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--ui-error) 40%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-error) 10%, var(--ui-bg));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ui-error);
+}
 .mobile-nav-dot {
   display: inline-block;
   flex: none;
   width: 6px;
   height: 6px;
   background: var(--ui-warning);
-}
-.mobile-nav-dot.is-error {
-  background: var(--ui-error);
 }
 .settings-content {
   display: flex;
@@ -468,6 +542,11 @@ function selectSection(next: SettingsSection) {
   overflow: hidden;
   background: var(--ui-bg);
 }
+@media (min-width: 1024px) and (max-width: 1199.98px) {
+  .settings-workspace {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+}
 @media (max-width: 1023.98px) {
   .settings-workspace {
     display: flex;
@@ -476,8 +555,19 @@ function selectSection(next: SettingsSection) {
   .settings-vnav {
     display: none;
   }
-  .settings-mobile-nav {
+  .settings-mobile-nav-wrap {
     display: block;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .mobile-nav-track {
+    padding: 0 6px;
+    gap: 0;
+  }
+  .mobile-nav-item {
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 12px;
   }
 }
 </style>

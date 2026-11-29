@@ -1376,8 +1376,12 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
       </div>
     </div>
 
-    <!-- 全宽吸底 SaveBar -->
-    <div v-if="settingsQuery.data.value" class="savebar-dock">
+    <!-- 全宽吸底 SaveBar（窄屏与低高度视口无改动时收起以释放编辑空间） -->
+    <div
+      v-if="settingsQuery.data.value"
+      class="savebar-dock"
+      :class="{ 'is-idle': activeDirtyCount === 0 && !saving }"
+    >
       <div class="savebar-dock-inner">
         <SaveBar
           always-show
@@ -1445,9 +1449,13 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 7px;
+  min-width: 0;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
+}
+.head-status-line code {
+  overflow-wrap: anywhere;
 }
 .status-sep {
   color: var(--ui-border-accented);
@@ -1873,6 +1881,19 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
     justify-content: flex-start;
   }
 }
+@media (max-height: 760px) {
+  .editor-head {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .head-title-row h1 {
+    font-size: 20px;
+  }
+  .editor-scroll {
+    padding-top: 14px;
+    padding-bottom: 24px;
+  }
+}
 @media (max-width: 767.98px) {
   .editor-head {
     padding: 12px 14px 10px;
@@ -1885,6 +1906,21 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
   }
   .savebar-dock {
     padding-inline: 14px;
+  }
+}
+@media (max-width: 639.98px) {
+  .status-sep {
+    display: none;
+  }
+  .head-status-line,
+  .summary-metrics,
+  .schedule-run-meta {
+    column-gap: 10px;
+  }
+}
+@media (max-width: 639.98px), (max-height: 760px) {
+  .savebar-dock.is-idle {
+    display: none;
   }
 }
 </style>

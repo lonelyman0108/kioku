@@ -321,3 +321,25 @@ export function formatEstimatedCostTotals(
   }
   return formatMultiCurrencyCost(byCurrency)
 }
+
+// 按实际绘图宽度动态抽稀横轴刻度：首尾优先保留，相邻标签间距不小于最小像素阈值
+export function computeAxisLabelFlags(count: number, plotWidth: number, minGapPx = 56): boolean[] {
+  if (count <= 0) return []
+  if (count === 1) return [true]
+  const safePlot = Math.max(1, plotWidth)
+  const step = safePlot / count
+  const stride = Math.max(1, Math.ceil(minGapPx / Math.max(1, step)))
+  const flags = Array.from({ length: count }, () => false)
+  let lastShown = 0
+  flags[0] = true
+  for (let i = stride; i < count - 1; i += stride) {
+    flags[i] = true
+    lastShown = i
+  }
+  const tailDist = (count - 1 - lastShown) * step
+  if (lastShown > 0 && tailDist < minGapPx * 0.85) {
+    flags[lastShown] = false
+  }
+  flags[count - 1] = true
+  return flags
+}
