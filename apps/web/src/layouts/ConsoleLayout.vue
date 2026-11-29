@@ -516,7 +516,7 @@ provide(LOGOUT, logout)
   .header-actions {
     gap: 4px;
   }
-  .header-actions > :deep(button) {
+  .header-actions > :deep(button:not(.task-trigger)) {
     gap: 3px;
     padding-inline: 6px;
   }

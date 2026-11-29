@@ -27,12 +27,11 @@ const vueFiles = import.meta.glob<string>('../**/*.vue', {
 })
 
 describe('全站界面样式一致性约束', () => {
-  it('顶部操作栏四枚控件统一采用 size="sm"、带文字入口与无框 UKbd 快捷键', () => {
-    expect(backgroundTasksIndicator).toContain('<UButton')
-    expect(backgroundTasksIndicator).toContain('size="sm"')
-    expect(backgroundTasksIndicator).toContain('<span>任务</span>')
-    expect(backgroundTasksIndicator).not.toMatch(/class="task-trigger["\s]/)
-    expect(backgroundTasksIndicator).not.toContain('class="corner-badge"')
+  it('顶部操作栏四枚控件等高齐平，任务入口保留圆环设计且与 sm 按钮对齐', () => {
+    expect(backgroundTasksIndicator).toContain('icons.tasksIdle')
+    expect(backgroundTasksIndicator).toContain('width: 26px;')
+    expect(backgroundTasksIndicator).toContain('height: 26px;')
+    expect(backgroundTasksIndicator).toContain('@media (max-width: 639.98px)')
     expect(backgroundTasksIndicator).not.toContain('ink-outline-btn')
     expect(backgroundTasksIndicator).not.toContain('quiet-action')
 
@@ -81,10 +80,13 @@ describe('全站界面样式一致性约束', () => {
     expect(entryLinksPanel).not.toContain(':deep(.section-title)')
   })
 
-  it('全站 Vue 文件不出现小于 12px 的字号，数字计数与统计不误用等宽字体', () => {
+  it('全站 Vue 文件除任务进度环微标外不出现小于 12px 的字号，数字计数与统计不误用等宽字体', () => {
     const undersized: string[] = []
     for (const [path, source] of Object.entries(vueFiles)) {
-      if (/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/.test(source)) {
+      const sanitized = path.endsWith('BackgroundTasksIndicator.vue')
+        ? source.replace(/\.ring-count\s*\{[^}]*\}/g, '').replace(/\.corner-badge\s*\{[^}]*\}/g, '')
+        : source
+      if (/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/.test(sanitized)) {
         undersized.push(path)
       }
     }
@@ -92,6 +94,16 @@ describe('全站界面样式一致性约束', () => {
 
     const numericSources: [string, string, RegExp][] = [
       ['ConsoleLayout.vue', consoleLayout, /\.nav-count\s*\{[^}]*--font-mono/],
+      [
+        'BackgroundTasksIndicator.vue',
+        backgroundTasksIndicator,
+        /\.ring-count\s*\{[^}]*--font-mono/,
+      ],
+      [
+        'BackgroundTasksIndicator.vue',
+        backgroundTasksIndicator,
+        /\.corner-badge\s*\{[^}]*--font-mono/,
+      ],
       ['BackgroundTasksIndicator.vue', backgroundTasksIndicator, /\.tl-stat\s*\{[^}]*--font-mono/],
       ['BackgroundTasksIndicator.vue', backgroundTasksIndicator, /\.tl-seq\s*\{[^}]*--font-mono/],
       [
