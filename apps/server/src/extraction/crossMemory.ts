@@ -33,10 +33,11 @@ import { MemoryError } from '../memory/errors'
 import {
   chatComplete,
   ModelClientError,
+  type ChatTaskKind,
   type ModelCallContext,
   type ModelConnection,
 } from '../models/client'
-import { loadResolvedModelForSlot } from '../models/store'
+import { loadResolvedChatSlots } from '../models/store'
 import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
 import { CaptureAbortedError } from './capture'
 import {
@@ -870,6 +871,17 @@ const TASK_ALLOWED_KINDS: Record<
   boot_trim: new Set(['adjust_boot_mode']),
 }
 
+const TASK_KIND_BY_MICRO_TASK: Record<
+  'cluster' | 'habit' | 'episode' | 'links' | 'boot_trim',
+  ChatTaskKind
+> = {
+  cluster: 'organize',
+  habit: 'organize',
+  episode: 'organize',
+  links: 'fast',
+  boot_trim: 'fast',
+}
+
 async function runSingleLlmMicroTask(
   conn: ModelConnection,
   messages: ReturnType<typeof buildClusterAuditMessages>,
@@ -877,6 +889,8 @@ async function runSingleLlmMicroTask(
   guard: BatchResilienceGuard,
   options: {
     allowedKinds: ReadonlySet<DreamSuggestionKind>
+    taskKind: ChatTaskKind
+    repairConn: ModelConnection
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
@@ -891,7 +905,7 @@ async function runSingleLlmMicroTask(
     jsonMode: true,
     timeoutMs: CROSS_TIMEOUT_MS,
     stream: true,
-    taskKind: 'organize',
+    taskKind: options.taskKind,
     maxRetries: options.maxRetries,
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
@@ -914,12 +928,12 @@ async function runSingleLlmMicroTask(
         messages,
         `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"suggestions":[...]}，没有建议时输出 {"suggestions":[]}。`,
       )
-      const repaired = await chatComplete(conn, repairMessages, {
+      const repaired = await chatComplete(options.repairConn, repairMessages, {
         temperature: 0,
         jsonMode: true,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
-        taskKind: 'organize',
+        taskKind: 'fast',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.callContext
@@ -953,7 +967,7 @@ async function runReconcileLocateCall(
     jsonMode: true,
     timeoutMs: CROSS_TIMEOUT_MS,
     stream: true,
-    taskKind: 'organize',
+    taskKind: 'fast',
     maxRetries: options.maxRetries,
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
@@ -979,7 +993,7 @@ async function runReconcileLocateCall(
         jsonMode: true,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
-        taskKind: 'organize',
+        taskKind: 'fast',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.callContext
@@ -998,6 +1012,7 @@ async function runReconcilePatchCall(
   messages: ReturnType<typeof buildReconcilePatchMessages>,
   guard: BatchResilienceGuard,
   options: {
+    repairConn: ModelConnection
     maxRetries: number
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
@@ -1031,12 +1046,12 @@ async function runReconcilePatchCall(
         messages,
         `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"needed":true,"old_text":"...","new_text":"...","change_summary":"...","reason":"..."} 或 {"needed":false}。`,
       )
-      const repaired = await chatComplete(conn, repairMessages, {
+      const repaired = await chatComplete(options.repairConn, repairMessages, {
         temperature: 0,
         jsonMode: true,
         timeoutMs: CROSS_TIMEOUT_MS,
         stream: true,
-        taskKind: 'organize',
+        taskKind: 'fast',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
         ...(options.callContext
@@ -1058,6 +1073,7 @@ export interface CrossMemoryCallMeta {
 }
 
 export interface CrossMemoryOptions {
+  fastConn?: ModelConnection | null | undefined
   scope?: DreamScope | undefined
   targetShortIds?: readonly string[] | undefined
   maxCalls?: number | undefined
@@ -1083,6 +1099,7 @@ export async function runCrossMemoryFunnel(
   conn: ModelConnection,
   options: CrossMemoryOptions = {},
 ): Promise<CrossMemoryRunOutput> {
+  const fastConn = options.fastConn ?? conn
   const scope: DreamScope =
     options.scope ?? (options.targetShortIds?.length ? 'incremental' : 'full_corpus')
   const maxCalls = Math.max(1, options.maxCalls ?? DEFAULT_MAX_CROSS_CALLS)
@@ -1858,15 +1875,21 @@ export async function runCrossMemoryFunnel(
         const locateMessages = buildReconcileLocateMessages(sourceItem, candItems)
 
         callsUsed++
-        const located = await runReconcileLocateCall(conn, locateMessages, allowedShortIds, guard, {
-          maxRetries: microTaskRetries,
-          retryBaseMs: options.retryBaseMs,
-          signal: options.signal,
-          callContext: makeCrossCallContext('reconcile_locate', taskRows),
-          onRetry: () => {
-            retriedCount++
+        const located = await runReconcileLocateCall(
+          fastConn,
+          locateMessages,
+          allowedShortIds,
+          guard,
+          {
+            maxRetries: microTaskRetries,
+            retryBaseMs: options.retryBaseMs,
+            signal: options.signal,
+            callContext: makeCrossCallContext('reconcile_locate', taskRows),
+            onRetry: () => {
+              retriedCount++
+            },
           },
-        })
+        )
 
         if (located.status === 'invalid') {
           failedTasks++
@@ -1923,6 +1946,7 @@ export async function runCrossMemoryFunnel(
                 hit.conflictReason,
               )
               const patchResult = await runReconcilePatchCall(conn, patchMessages, guard, {
+                repairConn: fastConn,
                 maxRetries: microTaskRetries,
                 retryBaseMs: options.retryBaseMs,
                 signal: options.signal,
@@ -2071,6 +2095,8 @@ export async function runCrossMemoryFunnel(
             const clusterMessages = buildClusterAuditMessages(promptItems)
             return runSingleLlmMicroTask(conn, clusterMessages, clusterCatalog, guard, {
               allowedKinds: TASK_ALLOWED_KINDS.cluster,
+              taskKind: 'organize',
+              repairConn: fastConn,
               maxRetries: microTaskRetries,
               retryBaseMs: options.retryBaseMs,
               signal: options.signal,
@@ -2131,8 +2157,12 @@ export async function runCrossMemoryFunnel(
         messages = buildBootAuditMessages(pinnedItems)
       }
 
-      return runSingleLlmMicroTask(conn, messages, catalog, guard, {
+      const taskKind = TASK_KIND_BY_MICRO_TASK[task.kind]
+      const activeConn = taskKind === 'fast' ? fastConn : conn
+      return runSingleLlmMicroTask(activeConn, messages, catalog, guard, {
         allowedKinds: TASK_ALLOWED_KINDS[task.kind],
+        taskKind,
+        repairConn: fastConn,
         maxRetries: microTaskRetries,
         retryBaseMs: options.retryBaseMs,
         signal: options.signal,
@@ -2282,10 +2312,11 @@ export async function runSingleCrossCheck(
     throw new MemoryError(400, '已过期的记忆不支持查重与关联，请先调整有效期')
   }
 
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
-  if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
+  const slots = await loadResolvedChatSlots(db, masterKey)
+  if (!slots.organize) throw new MemoryError(400, '尚未配置或启用对话模型')
 
-  const funnel = await runCrossMemoryFunnel(db, conn, {
+  const funnel = await runCrossMemoryFunnel(db, slots.organize, {
+    fastConn: slots.fast,
     scope: 'incremental',
     targetShortIds: [shortId],
     maxCalls: SINGLE_CROSS_MAX_CALLS,

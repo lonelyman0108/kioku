@@ -14,7 +14,7 @@ import { entries } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { buildUniqueSlugIndex, computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
-import { loadResolvedModelForSlot, markTidyCheckedVersion } from '../models/store'
+import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
 import { toPromptItem } from './dream'
 import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
@@ -67,8 +67,10 @@ export async function previewSingleTidy(
     throw new MemoryError(400, `当前正文超过 ${SINGLE_TIDY_CONTENT_LIMIT} 字，暂不支持单次规范整理`)
   }
 
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
+  const slots = await loadResolvedChatSlots(db, masterKey)
+  const conn = slots.organize
   if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
+  const repairConn = slots.fast ?? conn
 
   options.onStage?.('preclean', '正在执行结构检查与自动修复…')
   if (options.signal?.aborted) throw new CaptureAbortedError()
@@ -149,12 +151,12 @@ export async function previewSingleTidy(
         tidyMessages,
         buildRepairFeedback(evaluated),
       )
-      const repaired = await chatComplete(conn, repairMessages, {
+      const repaired = await chatComplete(repairConn, repairMessages, {
         temperature: 0,
         jsonMode: true,
         timeoutMs: SINGLE_TIDY_TIMEOUT_MS,
         stream: true,
-        taskKind: 'organize',
+        taskKind: 'fast',
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
         callContext: { ...tidyCallContext, subStage: 'repair_json' },
@@ -265,7 +267,11 @@ export async function previewSingleTidy(
       content: finalContent,
       topics: finalTopics,
       disclosure: finalDisclosure,
-      changeSummary: prop.proposedChangeSummary ?? '规范标题与正文结构，归档旧日志',
+      changeSummary:
+        prop.proposedChangeSummary ??
+        (finalContent === target.content
+          ? '规范标题、概要与元数据'
+          : '规范标题与正文结构，归档旧日志'),
       archivedNotes: prop.archivedNotes ?? [],
     },
     integrity,
