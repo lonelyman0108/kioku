@@ -1680,6 +1680,7 @@ export async function runDream(
 
     if (runMode === 'cross_memory') {
       const funnel = await runCrossMemoryFunnel(db, conn, {
+        fastConn: slots.fast,
         scope: options.scope,
         targetShortIds: targetShortIds ?? undefined,
         retryBaseMs: options.retryBaseMs,

@@ -780,7 +780,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
       mode: 'standard',
       retryBaseMs: 5,
     })
-    expect(orgEfforts).toEqual(['high', 'high'])
+    expect(orgEfforts).toEqual(['high', 'none'])
     expect(badRun.outcome).toBe('failed')
     expect(badRun.failedItems).toHaveLength(1)
     expect(badRun.failedItems[0]?.shortId).toBe(created.entry.shortId)
@@ -792,12 +792,21 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
       .where(eq(entries.id, created.entry.id))
     expect(rowAfterBad?.dreamCheckedVersion).toBe(0)
 
-    // 下次模型恢复合法 JSON 时，未推进水位的词条会自动被重新审阅并推进水位
+    // 常规巡检在冷却窗口内自动跳过未变更的失败词条，避免队首死循环；手动点名 targetShortIds 可穿透冷却重试
     fakeAi.setChatHandler(() => JSON.stringify({ suggestions: [] }))
+    const cooledRun = await runDream(database.db, masterKey, {
+      runId: 'std-cooled-skip',
+      trigger: 'manual',
+      mode: 'standard',
+    })
+    expect(cooledRun.outcome).toBe('skipped')
+    expect(cooledRun.considered).toBe(0)
+
     const okRun = await runDream(database.db, masterKey, {
       runId: 'std-recovered',
       trigger: 'manual',
       mode: 'standard',
+      targetShortIds: [created.entry.shortId],
     })
     expect(okRun.outcome).toBe('ok')
     expect(okRun.considered).toBe(1)
