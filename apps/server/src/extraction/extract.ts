@@ -17,12 +17,11 @@ export interface ExtractionOutcome {
   skippedReason?: string
 }
 
-const TRIVIAL_SINGLE_TURN_MIN_EFFECTIVE_CHARS = 8
-const TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS = 80
+const TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS = 24
 const TRIVIAL_NON_MEANINGFUL_RE = /[\s\p{P}\p{S}]+/gu
 const TRIVIAL_OUTER_PUNCT_RE = /^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu
 const TRIVIAL_ACK_UNIT =
-  '(?:thank\\s+you|got\\s+it|go\\s+ahead|no\\s+problem|sounds\\s+good|all\\s+good|looks\\s+good|makes\\s+sense|好的|好呀|好吧|好嘞|好哒|好|行吧|行|嗯+|哦+|噢+|啊+|收到|明白了|明白|了解|知道了|可以|没问题|谢谢你|谢谢|多谢|感谢|辛苦了|辛苦|不客气|拜拜|再见|请继续|继续吧|继续|你好|您好|嗨|哈喽|在吗|测试|okay|ok|yes|yep|yeah|yup|no|nope|sure|thanks|thx|ty|continue|hi|hello|hey|ping|test|lgtm|cool|nice|great|done)'
+  '(?:thank\\s+you|got\\s+it|no\\s+problem|sounds\\s+good|all\\s+good|looks\\s+good|makes\\s+sense|好的|好呀|好吧|好嘞|好哒|行吧|嗯+|哦+|噢+|啊+|收到|明白了|明白|了解|知道了|没问题|谢谢你|谢谢|多谢|感谢|辛苦了|辛苦|不客气|拜拜|再见|你好|您好|嗨|哈喽|在吗|okay|ok|sure|thanks|thx|ty|hi|hello|hey|lgtm|cool|nice|great)'
 const TRIVIAL_ACK_SEP = '[\\s,.!?;:~\'"`()\\[\\]{}，。！？；：、～…·—\\-_/\\\\]+'
 const TRIVIAL_ACK_TEXT_RE = new RegExp(
   `^${TRIVIAL_ACK_UNIT}(?:${TRIVIAL_ACK_SEP}${TRIVIAL_ACK_UNIT}){0,3}$`,
@@ -40,7 +39,7 @@ function isPureAckOrGreetingText(text: string): boolean {
   return TRIVIAL_ACK_TEXT_RE.test(cleaned)
 }
 
-// 聚批结算时若全桶仅含 1 轮且属极短无信息或纯确认/寒暄对话，则直接跳过以节省模型调用
+// 聚批结算时若全桶仅含 1 轮且属近空输入或纯礼貌寒暄短回复，则跳过以节省模型调用，避免误删简短中文偏好与指令
 export function isTrivialSingleTurnBucket(
   rows: readonly { userText: string; replyText: string }[],
 ): boolean {
@@ -48,13 +47,13 @@ export function isTrivialSingleTurnBucket(
   const turn = rows[0]!
   const userEffective = countEffectiveChars(turn.userText)
   const replyEffective = countEffectiveChars(turn.replyText)
-  if (userEffective + replyEffective < TRIVIAL_SINGLE_TURN_MIN_EFFECTIVE_CHARS) {
+  if (userEffective === 0 || (userEffective <= 2 && replyEffective <= 4)) {
     return true
   }
   if (isPureAckOrGreetingText(turn.userText)) {
     const replyNonWs = turn.replyText.replace(/\s+/g, '').length
     if (
-      replyNonWs < TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS &&
+      replyNonWs <= TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS &&
       !SUBSTANTIVE_REPLY_HINT_RE.test(turn.replyText)
     ) {
       return true

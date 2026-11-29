@@ -1701,4 +1701,68 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       { model: 'model-fast', taskKind: 'fast', subStage: 'links' },
     ])
   })
+
+  it('runCrossMemoryFunnel 遭遇队列超时中止信号时返回 failed/partial 而非 cancelled', async () => {
+    const organizeConn = {
+      baseUrl: 'http://127.0.0.1:18999/v1',
+      model: 'model-organize',
+      apiKey: null,
+    }
+    const entryA = makeEntryRow({
+      id: '85000000-0000-4000-8000-000000000001',
+      shortId: 'm-234tm1',
+      version: 2,
+      content: '## 代理配置\n- 端口 7891',
+    })
+    const entryB = makeEntryRow({
+      id: '85000000-0000-4000-8000-000000000002',
+      shortId: 'm-234tm2',
+      version: 2,
+      content: '## 代理配置\n- 端口 7890',
+    })
+
+    // 1. 尚无成功子任务即触发超时中止 -> outcome=failed
+    const { db: dbFail } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryB.id, sim: 0.9 }],
+    })
+    const failController = new AbortController()
+    failController.abort(new DOMException('整理任务执行超时', 'TimeoutError'))
+    const failOut = await runCrossMemoryFunnel(dbFail, organizeConn, {
+      scope: 'incremental',
+      maxCalls: 6,
+      signal: failController.signal,
+    })
+    expect(failOut.result.outcome).toBe('failed')
+    expect(failOut.result.error).toContain('超时')
+    expect(failOut.result.abortedReason).toContain('超时')
+
+    // 2. 首个子任务成功后触发超时中止 -> outcome=partial（同样不记为 cancelled）
+    vi.clearAllMocks()
+    mockDatabaseNow.mockResolvedValue(new Date('2026-11-27T01:00:00.000Z'))
+    const { db: dbPartial } = makeFakeFunnelDb({
+      allEntries: [entryA, entryB],
+      vectorPairs: [{ entry_a: entryA.id, entry_b: entryB.id, sim: 0.9 }],
+    })
+    const partialController = new AbortController()
+    mockChatComplete
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
+      .mockImplementationOnce(async () => {
+        partialController.abort(new DOMException('整理任务执行超时', 'TimeoutError'))
+        throw new Error('aborted')
+      })
+
+    const partialOut = await runCrossMemoryFunnel(dbPartial, organizeConn, {
+      scope: 'incremental',
+      maxCalls: 6,
+      signal: partialController.signal,
+    })
+    expect(partialOut.result.outcome).toBe('partial')
+    expect(partialOut.result.error).toContain('超时')
+    expect(partialOut.result.abortedReason).toContain('超时')
+  })
 })

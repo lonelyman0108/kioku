@@ -168,12 +168,13 @@ describe('整理提示词前缀稳定与免重写正文快路径', () => {
   it('evaluateTidyResponse 在省略或置空 content 时安全回退原文并保留完整性守卫', () => {
     const item = makePromptItem()
 
-    // 1. 省略 content，仅更新 summary 与 topics
+    // 1. 省略 content，仅更新 summary 与 topics（且正文未改写时自动清空误报的 archived_notes）
     const omittedRes = evaluateTidyResponse(
       JSON.stringify({
         needed: true,
         summary: '本地代理统一监听 7891 端口。',
         topics: ['network', 'proxy'],
+        archived_notes: ['误报已移除历史日志'],
         reason: '补齐现行概要并收敛主题标签',
       }),
       item,
@@ -184,6 +185,7 @@ describe('整理提示词前缀稳定与免重写正文快路径', () => {
       expect(omittedRes.proposal.proposedSummary).toBe('本地代理统一监听 7891 端口。')
       expect(omittedRes.proposal.proposedTopics).toEqual(['network', 'proxy'])
       expect(omittedRes.proposal.proposedChangeSummary).toBe('规范标题、概要与元数据')
+      expect(omittedRes.proposal.archivedNotes).toBeNull()
     }
 
     // 2. content 显式置为 null，仅更新 title 与 disclosure
@@ -337,6 +339,7 @@ describe('previewSingleTidy 槽位分流与免重写快路径', () => {
     expect(parsed.proposed.content).toContain('[[m-234ref]]')
     expect(parsed.proposed.content).toContain('{{cred:proxy-token}}')
     expect(parsed.proposed.summary).toBe('代理服务现行端口配置。')
+    expect(parsed.proposed.changeSummary).toBe('规范标题、正文结构与元数据')
     expect(mockChatComplete.mock.calls[1]?.[0]).toBe(organizeConn)
     expect(mockChatComplete.mock.calls[1]?.[2]).toMatchObject({ taskKind: 'fast' })
   })

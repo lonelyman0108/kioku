@@ -326,7 +326,7 @@ describe('extractEpisodeBatch 透传设备标识与终端名称', () => {
     )
   })
 
-  it('HTTP 层禁重试（maxRetries: 0），并跳过极短纯确认单轮桶且清空对应 turn_buffer（不误杀多轮桶）', async () => {
+  it('HTTP 层禁重试（maxRetries: 0），并跳过极短纯确认单轮桶且清空对应 turn_buffer（不误杀简短偏好、指令或多轮桶）', async () => {
     expect(isTrivialSingleTurnBucket([{ userText: '好的', replyText: '收到，随时告诉我。' }])).toBe(
       true,
     )
@@ -335,6 +335,27 @@ describe('extractEpisodeBatch 透传设备标识与终端名称', () => {
     ).toBe(true)
     expect(isTrivialSingleTurnBucket([{ userText: '继续', replyText: '行' }])).toBe(true)
     expect(isTrivialSingleTurnBucket([{ userText: '看下', replyText: '好的' }])).toBe(true)
+    expect(isTrivialSingleTurnBucket([{ userText: '   ', replyText: '有什么可以帮您？' }])).toBe(
+      true,
+    )
+    // 简短中文偏好与指令不可误杀
+    expect(isTrivialSingleTurnBucket([{ userText: '别用分号', replyText: '好的。' }])).toBe(false)
+    expect(isTrivialSingleTurnBucket([{ userText: '用 pnpm', replyText: '收到' }])).toBe(false)
+    expect(isTrivialSingleTurnBucket([{ userText: '用中文', replyText: '好的' }])).toBe(false)
+    // 行动/测试类短消息配较长诊断回复不可误杀
+    expect(
+      isTrivialSingleTurnBucket([
+        { userText: '测试', replyText: '测试失败：向量扩展版本不匹配，请升级至目标版本。' },
+      ]),
+    ).toBe(false)
+    expect(
+      isTrivialSingleTurnBucket([
+        {
+          userText: '好的',
+          replyText: '已完成全部迁移脚本校验，并同步更新了三份配置清单与监控阈值。',
+        },
+      ]),
+    ).toBe(false)
     expect(
       isTrivialSingleTurnBucket([
         { userText: '继续', replyText: '已完成迁移：\n```sql\nselect 1;\n```' },

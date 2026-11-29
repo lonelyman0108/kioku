@@ -268,10 +268,14 @@ export async function previewSingleTidy(
       topics: finalTopics,
       disclosure: finalDisclosure,
       changeSummary:
-        prop.proposedChangeSummary ??
-        (finalContent === target.content
-          ? '规范标题、概要与元数据'
-          : '规范标题与正文结构，归档旧日志'),
+        preCleanedFixes.length > 0 &&
+        finalContent !== target.content &&
+        prop.proposedChangeSummary === '规范标题、概要与元数据'
+          ? '规范标题、正文结构与元数据'
+          : (prop.proposedChangeSummary ??
+            (finalContent === target.content
+              ? '规范标题、概要与元数据'
+              : '规范标题与正文结构，归档旧日志')),
       archivedNotes: prop.archivedNotes ?? [],
     },
     integrity,

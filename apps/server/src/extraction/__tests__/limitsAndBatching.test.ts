@@ -18,6 +18,7 @@ import {
   STANDARD_MAX_SUGGESTIONS_PER_CALL,
   STANDARD_NEIGHBOR_CHAR_BUDGET,
   STANDARD_NEIGHBOR_CHARS_PER_ITEM,
+  STANDARD_NEIGHBOR_MIN_BUDGET,
   STANDARD_TOTAL_CHAR_BUDGET,
 } from '../dream'
 import { extractEpisodeBatch } from '../extract'
@@ -166,11 +167,15 @@ describe('增量分批、默认输出窗与降级保护', () => {
     )
     expect(compactExcerptOnly).toBeDefined()
 
-    // 2. 单条子批邻居预算封顶为 1 × 1,600（绝不独占 8,000）
+    // 2. 单条子批邻居预算保有保底 2,400（足以完整展开 1 条 1,500 字高相似邻居，又绝不独占 8,000）
     const singleBatchPacked = packStandardDreamPromptItems(changedRows.slice(0, 1), neighborRows, {
       expandableNeighborIds: new Set(['n-0', 'n-1']),
     })
-    expect(singleBatchPacked.neighborChars).toBeLessThanOrEqual(STANDARD_NEIGHBOR_CHARS_PER_ITEM)
+    expect(singleBatchPacked.neighborChars).toBeLessThanOrEqual(STANDARD_NEIGHBOR_MIN_BUDGET)
+    expect(singleBatchPacked.promptNeighbors[0]?.content.length).toBe(1_500)
+    expect(singleBatchPacked.promptNeighbors[1]?.content).toBe(headedBody)
+    expect(singleBatchPacked.promptNeighbors[1]?.truncated).toBe(false)
+    expect(STANDARD_NEIGHBOR_MIN_BUDGET).toBeGreaterThan(STANDARD_NEIGHBOR_CHARS_PER_ITEM)
 
     // 3. 无 summary 且原文虽 <=300 字但含多行空白被 inlineText 折叠时，紧凑邻居也应标记 truncated: true
     const multilinePacked = packStandardDreamPromptItems(
@@ -397,6 +402,20 @@ describe('增量分批、默认输出窗与降级保护', () => {
     ])
     expect(fallbackPicked).toEqual(['b', 'd'])
     expect(okResult).toEqual({ merged: ['b', 'd'] })
+
+    // 纯思考耗尽（outputChars=0）时不降级重试 Top-2，直接抛错避免重复浪费
+    let zeroOutputCalls = 0
+    await expect(
+      runClusterTaskWithTopTwoFallback(rows, edges, async () => {
+        zeroOutputCalls++
+        throw new ModelClientError('thinking exhausted', {
+          category: 'length_limit',
+          retryable: false,
+          outputChars: 0,
+        })
+      }),
+    ).rejects.toMatchObject({ category: 'length_limit', outputChars: 0 })
+    expect(zeroOutputCalls).toBe(1)
 
     // 仅 2 条时不降级直接抛错
     let pairCalls = 0

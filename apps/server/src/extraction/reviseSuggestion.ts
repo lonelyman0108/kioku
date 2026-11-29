@@ -286,7 +286,7 @@ function formatSourceEntry(
   if (entry.realms.length) tags.push(`realm=${entry.realms.join(',')}`)
   if (entry.projects.length) tags.push(`project=${entry.projects.join(',')}`)
   if (entry.runtimes.length) tags.push(`runtime=${entry.runtimes.join(',')}`)
-  if (entry.topics.length) tags.push(`topic=${entry.topics.join(',')}`)
+  if (entry.topics.length) tags.push(`topic=${entry.topics.map(escapeUntrustedBoundary).join(',')}`)
 
   const header = `### [${entry.shortId}] (${entry.kind}) ${escapeUntrustedBoundary(entry.title)}${tags.length ? ` | ${tags.join(' ')}` : ''}`
   const metaLines: string[] = []
@@ -321,11 +321,11 @@ export function buildReviseSuggestionMessages(context: ReviseContext): ChatMessa
   const draftMeta = [
     `建议类型：${context.kind}`,
     `原整理依据：${escapeUntrustedBoundary(inlineText(context.reason))}`,
-    `当前草稿标题：${draft.title !== null ? escapeUntrustedBoundary(draft.title) : '（未设）'}`,
-    `当前草稿概要：${draft.summary !== null ? escapeUntrustedBoundary(draft.summary) : '（无）'}`,
-    `当前草稿触发场景：${draft.disclosure !== null ? escapeUntrustedBoundary(draft.disclosure) : '（无）'}`,
-    `当前草稿变更说明：${draft.changeSummary !== null ? escapeUntrustedBoundary(draft.changeSummary) : '（无）'}`,
-    `当前草稿主题：${draft.topics.length ? draft.topics.join(', ') : '（无）'}`,
+    `当前草稿标题：${draft.title !== null ? escapeUntrustedBoundary(inlineText(draft.title)) : '（未设）'}`,
+    `当前草稿概要：${draft.summary !== null ? escapeUntrustedBoundary(inlineText(draft.summary)) : '（无）'}`,
+    `当前草稿触发场景：${draft.disclosure !== null ? escapeUntrustedBoundary(inlineText(draft.disclosure)) : '（无）'}`,
+    `当前草稿变更说明：${draft.changeSummary !== null ? escapeUntrustedBoundary(inlineText(draft.changeSummary)) : '（无）'}`,
+    `当前草稿主题：${draft.topics.length ? draft.topics.map(escapeUntrustedBoundary).join(', ') : '（无）'}`,
     `当前草稿环境：${draft.envs.length ? draft.envs.join(', ') : '（不限）'}`,
     `当前草稿场域：${draft.realms.length ? draft.realms.join(', ') : '（不限）'}`,
     `当前草稿项目：${draft.projects.length ? draft.projects.join(', ') : '（不限）'}`,

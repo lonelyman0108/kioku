@@ -64,7 +64,7 @@ const LEADING_MD_MARKER_RE = /^ {0,3}(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/
 const LEADING_HEADING_HASH_RE = /^#{1,6}\s+/
 const CODE_FENCE_OPEN_RE = /^ {0,3}```(?:json)?[ \t]*$/gim
 const UNTRUSTED_BOUNDARY_TAG_RE =
-  /<([\s/]*untrusted_(?:note|entry|instruction|draft|source)\b[^<>]*)(>?)/gi
+  /<([\s/\p{Cf}]*untrusted_(?:note|entry|instruction|draft|source)\b[^<>]*)(>?)/giu
 
 export type UntrustedBoundaryTag =
   | 'untrusted_note'
@@ -255,7 +255,9 @@ function formatCandidateHeader(candidate: CaptureCandidate, isPreferred: boolean
   if (isPreferred) tags.push('用户指定目标')
   if (candidate.isPinned) tags.push('常驻')
   if (candidate.projects.length) tags.push(`项目=${candidate.projects.join(',')}`)
-  if (candidate.topics.length) tags.push(`主题=${candidate.topics.join(',')}`)
+  if (candidate.topics.length) {
+    tags.push(`主题=${candidate.topics.map(escapeUntrustedBoundary).join(',')}`)
+  }
   tags.push(`相关度=${candidate.score.toFixed(2)}`)
 
   const lines = [
@@ -945,7 +947,7 @@ export function buildRefineMessages(input: {
     `场域（realms）：${target.realms?.length ? target.realms.join(', ') : '（不限）'}`,
     `项目（projects）：${target.projects.length ? target.projects.join(', ') : '（不限）'}`,
     `客户端（runtimes）：${target.runtimes?.length ? target.runtimes.join(', ') : '（不限）'}`,
-    `主题（topics）：${target.topics.length ? target.topics.join(', ') : '（无）'}`,
+    `主题（topics）：${target.topics.length ? target.topics.map(escapeUntrustedBoundary).join(', ') : '（无）'}`,
     target.headings.length
       ? `二级标题目录：${target.headings.map((h) => `「${escapeUntrustedBoundary(h)}」`).join('、')}`
       : '二级标题目录：无',

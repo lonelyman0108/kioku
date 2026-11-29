@@ -44,6 +44,7 @@ import {
   BatchResilienceGuard,
   hydrateDreamSuggestions,
   insertDreamProposal,
+  isTimeoutAbortSignal,
   suggestionFingerprint,
   toPromptItem,
   type DreamExecutionResult,
@@ -145,6 +146,7 @@ export async function runClusterTaskWithTopTwoFallback<T extends { id: string },
       rows.length > 2 &&
       err instanceof ModelClientError &&
       err.category === 'length_limit' &&
+      (err.outputChars ?? 1) > 0 &&
       !options.signal?.aborted &&
       !options.guard?.isAborted
     ) {
@@ -912,7 +914,9 @@ async function runSingleLlmMicroTask(
     ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
-      if (error.category === 'rate_limit') guard.recordRateLimit(error)
+      if (error.category === 'rate_limit' || error.category === 'server') {
+        guard.recordRateLimit(error)
+      }
     },
   })
   guard.recordSuccess()
@@ -974,7 +978,9 @@ async function runReconcileLocateCall(
     ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
-      if (error.category === 'rate_limit') guard.recordRateLimit(error)
+      if (error.category === 'rate_limit' || error.category === 'server') {
+        guard.recordRateLimit(error)
+      }
     },
   })
   guard.recordSuccess()
@@ -1032,7 +1038,9 @@ async function runReconcilePatchCall(
     ...(options.callContext ? { callContext: options.callContext } : {}),
     onRetry: ({ error }) => {
       options.onRetry()
-      if (error.category === 'rate_limit') guard.recordRateLimit(error)
+      if (error.category === 'rate_limit' || error.category === 'server') {
+        guard.recordRateLimit(error)
+      }
     },
   })
   guard.recordSuccess()
@@ -2241,6 +2249,23 @@ export async function runCrossMemoryFunnel(
   }
 
   if (options.signal?.aborted && !guard.isAborted) {
+    if (isTimeoutAbortSignal(options.signal)) {
+      const timeoutReason = '整理任务执行超时，已自动中止'
+      return {
+        result: {
+          outcome: succeededTasks > 0 ? 'partial' : 'failed',
+          considered,
+          suggested,
+          error: timeoutReason,
+          failedItems,
+          retriedCount,
+          abortedReason: timeoutReason,
+        },
+        insertedIds,
+        matchedPendingIds,
+        consideredNeighbors: consideredNeighborIds.size,
+      }
+    }
     return {
       result: {
         outcome: 'cancelled',

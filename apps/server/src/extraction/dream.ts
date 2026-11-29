@@ -6,6 +6,7 @@ import {
   extractLegacyRefs,
   extractMarkdownOutline,
   extractTargetShortIds,
+  findSecretMatches,
   lintEntryHygiene,
   MERGED_PROPOSED_LINKS_MAX,
   normalizeDreamRunParams,
@@ -73,6 +74,7 @@ import {
   canFlowRealmInto,
   evaluateDreamResponse,
   evaluateTidyResponse,
+  parseSecretWarnings,
   sameRealms,
   type DreamPromptItem,
   type ParsedDreamProposal,
@@ -86,6 +88,7 @@ const NEIGHBORS_PER_ITEM = 5
 export const STANDARD_CHANGED_CHAR_BUDGET = 12_000
 export const STANDARD_NEIGHBOR_CHAR_BUDGET = 8_000
 export const STANDARD_NEIGHBOR_CHARS_PER_ITEM = 1_600
+export const STANDARD_NEIGHBOR_MIN_BUDGET = 2_400
 export const STANDARD_EXPANDED_NEIGHBORS_MAX = 2
 export const STANDARD_TOTAL_CHAR_BUDGET = 20_000
 const ITEM_CONTENT_LIMIT = 1_500
@@ -804,7 +807,7 @@ export function packStandardDreamPromptItems(
 ): PackedStandardDreamItems {
   const scaledNeighborBudget = Math.min(
     STANDARD_NEIGHBOR_CHAR_BUDGET,
-    changedRows.length * STANDARD_NEIGHBOR_CHARS_PER_ITEM,
+    Math.max(STANDARD_NEIGHBOR_MIN_BUDGET, changedRows.length * STANDARD_NEIGHBOR_CHARS_PER_ITEM),
   )
   const neighborBudget = budgets.neighborBudget ?? scaledNeighborBudget
   const totalBudget = budgets.totalBudget ?? STANDARD_TOTAL_CHAR_BUDGET
@@ -1096,7 +1099,8 @@ async function findRelevantNeighbors(
     return { neighbors: linked.slice(0, MAX_NEIGHBORS_PER_CALL), expandableIds }
   }
 
-  // 优先叠加已有 pgvector 余弦近邻（cos >= 0.72），高相似（cos >= 0.80）可进入正文展开候选
+  // 优先叠加已有 pgvector 余弦近邻（cos >= 0.72），高相似（cos >= 0.80）排在普通双链之前优先占据 Top-2 正文展开槽
+  const highSimVectorNeighbors: EntryRow[] = []
   const vectorNeighbors: EntryRow[] = []
   const formalSeedIds = seedRows.filter((r) => r.kind === 'entry').map((r) => r.id)
   if (formalSeedIds.length) {
@@ -1131,17 +1135,21 @@ async function findRelevantNeighbors(
         const row = byId.get(id)
         if (!row) continue
         seen.add(row.id)
-        vectorNeighbors.push(row)
         if ((simById.get(id) ?? 0) >= HIGH_SIM_NEIGHBOR_THRESHOLD) {
           expandableIds.add(row.id)
+          highSimVectorNeighbors.push(row)
+        } else {
+          vectorNeighbors.push(row)
         }
       }
-      remaining = targetTotal - linked.length - vectorNeighbors.length
+      remaining =
+        targetTotal - linked.length - highSimVectorNeighbors.length - vectorNeighbors.length
     }
   }
+  const orderedBaseNeighbors = [...highSimVectorNeighbors, ...linked, ...vectorNeighbors]
   if (remaining <= 0) {
     return {
-      neighbors: [...linked, ...vectorNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
+      neighbors: orderedBaseNeighbors.slice(0, MAX_NEIGHBORS_PER_CALL),
       expandableIds,
     }
   }
@@ -1156,7 +1164,7 @@ async function findRelevantNeighbors(
   const terms = searchTerms(lex?.terms ?? []).slice(0, 24)
   if (!terms.length) {
     return {
-      neighbors: [...linked, ...vectorNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
+      neighbors: orderedBaseNeighbors.slice(0, MAX_NEIGHBORS_PER_CALL),
       expandableIds,
     }
   }
@@ -1181,7 +1189,7 @@ async function findRelevantNeighbors(
     .limit(remaining)
 
   return {
-    neighbors: [...linked, ...vectorNeighbors, ...ftsNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
+    neighbors: [...orderedBaseNeighbors, ...ftsNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
     expandableIds,
   }
 }
@@ -1313,6 +1321,15 @@ export function tryBuildDeterministicTidyProposal(
   if (plan.candidate.fixes.includes('rewrite_legacy_links')) {
     labels.push(`转换 ${plan.candidate.rewrites.length} 处旧路径为双链`)
   }
+  const secretMatches = findSecretMatches(plan.nextContent)
+  const secretWarnings = secretMatches.length
+    ? parseSecretWarnings(
+        secretMatches.map((m) => ({
+          label: `疑似${m.label}`,
+          snippet: m.match,
+        })),
+      )
+    : []
   const detail = labels.join('、') || '结构规范修复'
   return {
     kind: 'tidy',
@@ -1331,7 +1348,7 @@ export function tryBuildDeterministicTidyProposal(
     proposedRuntimes: null,
     proposedLinks: null,
     proposedBootMode: null,
-    secretWarnings: null,
+    secretWarnings: secretWarnings.length ? secretWarnings : null,
     reason: `仅命中确定性结构问题（${detail}），直接生成待确认规范建议`,
   }
 }
@@ -1362,11 +1379,15 @@ function isCooldownEligibleError(err: unknown): boolean {
     err.category !== 'auth' &&
     err.category !== 'not_found' &&
     err.category !== 'quota' &&
-    err.category !== 'cancelled'
+    err.category !== 'cancelled' &&
+    err.category !== 'rate_limit' &&
+    err.category !== 'server' &&
+    err.category !== 'network' &&
+    err.category !== 'stream_truncated'
   )
 }
 
-function isTimeoutAbortSignal(signal: AbortSignal | undefined): boolean {
+export function isTimeoutAbortSignal(signal: AbortSignal | undefined): boolean {
   return Boolean(
     signal?.aborted && signal.reason instanceof Error && signal.reason.name === 'TimeoutError',
   )
@@ -1800,7 +1821,7 @@ export async function runDream(
                   new Map([[row.id, row]]),
                 )
                 if (insertedId) totalSuggested++
-                newlyChecked.set(row.id, Math.max(newlyChecked.get(row.id) ?? 0, row.version))
+                // 仅生成待确认建议时不提前推进 tidy_checked_versions，待实际应用时再记录，避免非 tidy 更新顺延跳过脏词条
                 succeededCount++
                 totalSucceeded++
                 continue

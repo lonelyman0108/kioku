@@ -73,7 +73,6 @@ vi.mock('../../db/client', async (importOriginal) => {
 import {
   applyDreamFailedCooldownUpdate,
   DREAM_FAILED_COOLDOWN_MS,
-  isEntryInDreamCooldown,
   parseDreamFailedCooldown,
 } from '../../models/store'
 import { buildUniqueSlugIndex } from '../../memory/hygieneSweep'
@@ -322,13 +321,9 @@ describe('整理容错落库与单条查重部分失败告警', () => {
       baseNow,
     )
     expect(Object.keys(parsed)).toEqual(['active'])
-    expect(isEntryInDreamCooldown(parsed, 'active', 2, baseNow)).toBe(true)
-    // 词条版本递增后自动失效
-    expect(isEntryInDreamCooldown(parsed, 'active', 3, baseNow)).toBe(false)
-    // 过期后自动失效
-    expect(
-      isEntryInDreamCooldown(parsed, 'active', 2, Date.parse('2026-11-29T16:00:01.000Z')),
-    ).toBe(false)
+    expect(parsed.active?.version).toBe(2)
+    // 过期后再次解析会自动过滤
+    expect(parseDreamFailedCooldown(parsed, Date.parse('2026-11-29T16:00:01.000Z'))).toEqual({})
 
     // 新增失败项 + 清理成功项
     const updated = applyDreamFailedCooldownUpdate(parsed, {
@@ -438,6 +433,19 @@ describe('整理容错落库与单条查重部分失败告警', () => {
         slugIndex,
       ),
     ).toBeNull()
+    // 4. 确定性快路径若检测到明文密钥特征，仍填充脱敏后的 secretWarnings（不放行批量快速采纳）
+    const fakeToken = `kioku_${'TestDummySecretValue987654'}`
+    const secretProposal = tryBuildDeterministicTidyProposal(
+      {
+        ...deterministicRow,
+        content: `# 服务端部署规范\n\n临时记录密钥：${fakeToken}。`,
+      },
+      slugIndex,
+    )
+    expect(secretProposal).not.toBeNull()
+    expect(secretProposal?.secretWarnings?.length).toBeGreaterThan(0)
+    expect(secretProposal?.secretWarnings?.[0]?.maskedSnippet).toBeTruthy()
+    expect(secretProposal?.secretWarnings?.[0]?.maskedSnippet).not.toContain(fakeToken)
   })
 
   it('runDream 在 tidy 确定性快路径零模型入库、repair_json 下沉 fast 槽位、且 standard 0 字截断不拆批并写冷却', async () => {
@@ -460,7 +468,7 @@ describe('整理容错落库与单条查重部分失败告警', () => {
       fast: fastConn,
     }))
 
-    // 1. tidy 模式：确定性候选直接落 pending 建议并推进水位，全程 0 次 LLM 调用
+    // 1. tidy 模式：确定性候选直接落 pending 建议且不提前推进水位，全程 0 次 LLM 调用
     const detEntry = makeEntryRow({
       id: '55555555-5555-4555-8555-555555555555',
       shortId: 'm-234d01',
@@ -550,9 +558,7 @@ describe('整理容错落库与单条查重部分失败告警', () => {
     expect(tidyRes.suggested).toBe(1)
     expect(mockChatComplete).not.toHaveBeenCalled()
     expect(insertedProposals).toHaveLength(1)
-    expect(mockMergeTidyCheckedVersions).toHaveBeenCalledTimes(1)
-    const checkedArg = mockMergeTidyCheckedVersions.mock.calls[0]?.[1] as Map<string, number>
-    expect(checkedArg.get(detEntry.id)).toBe(detEntry.version)
+    expect(mockMergeTidyCheckedVersions).not.toHaveBeenCalled()
 
     // 2. standard 模式：repair_json 走 fast 槽位，且 outputChars=0 截断不二分并落冷却表
     vi.clearAllMocks()
@@ -704,5 +710,32 @@ describe('整理容错落库与单条查重部分失败告警', () => {
     })
     expect(timeoutRes.outcome).toBe('failed')
     expect(timeoutRes.abortedReason).toContain('超时')
+
+    // 2d. 瞬时网络/限流/服务端 5xx/流中断错误不写入 6 小时失败冷却表
+    vi.clearAllMocks()
+    mockLoadResolvedChatSlots.mockImplementation(async () => ({
+      organize: orgConn,
+      fast: fastConn,
+    }))
+    mockLoadDreamFailedCooldown.mockResolvedValue({})
+    mockUpdateDreamFailedCooldown.mockResolvedValue(undefined)
+    mockRecordDreamRun.mockResolvedValue(undefined)
+    mockChatComplete.mockRejectedValue(
+      new ModelClientError('上游服务过载', {
+        category: 'server',
+        status: 503,
+        retryable: true,
+      }),
+    )
+
+    const transientRes = await runDream(makeStandardDb([e1]), null, {
+      runId: 'std-transient-503',
+      trigger: 'manual',
+      mode: 'standard',
+      retryBaseMs: 1,
+      cooldownFallbackMs: 1,
+    })
+    expect(transientRes.outcome).toBe('failed')
+    expect(mockUpdateDreamFailedCooldown).not.toHaveBeenCalled()
   })
 })

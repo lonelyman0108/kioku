@@ -854,11 +854,11 @@ export async function startJobs(options: {
       if (!claimed) return
 
       const { task, runAbort } = claimed
-      const combinedSignal = AbortSignal.any([
-        stopController.signal,
-        runAbort.signal,
-        AbortSignal.timeout(DREAM_JOB_EXPIRE_SECONDS * 1000),
-      ])
+      const expireTimer = setTimeout(() => {
+        runAbort.abort(new DOMException('整理任务执行超时', 'TimeoutError'))
+      }, DREAM_JOB_EXPIRE_SECONDS * 1000)
+      expireTimer.unref?.()
+      const combinedSignal = AbortSignal.any([stopController.signal, runAbort.signal])
       const isLegacyAggregateScheduled =
         job.data?.trigger === 'scheduled' && job.data?.mode === undefined
       let fatalReason: string | null = null
@@ -917,6 +917,7 @@ export async function startJobs(options: {
             }
           }
         } finally {
+          clearTimeout(expireTimer)
           await withDreamLock(async () => {
             dreamAbortController = null
             dreamRunPromise = null

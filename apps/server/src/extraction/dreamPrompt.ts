@@ -1082,7 +1082,10 @@ export function evaluateTidyResponse(raw: string, target: DreamPromptItem): Tidy
     (proposedContent === target.content
       ? '规范标题、概要与元数据'
       : '规范标题与正文结构，归档旧日志')
-  const archivedNotes = parseArchivedNotes(rec.archived_notes ?? rec.archivedNotes)
+  const archivedNotes =
+    proposedContent === target.content
+      ? []
+      : parseArchivedNotes(rec.archived_notes ?? rec.archivedNotes)
   const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings)
   const reason =
     sanitizeDreamPlainField(rec.reason, MAX_REASON_CHARS) || '规范标题与结构并补充现行概要'

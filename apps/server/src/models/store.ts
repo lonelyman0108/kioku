@@ -30,7 +30,7 @@ import { asc, eq, inArray, sql } from 'drizzle-orm'
 
 import { decryptSecret, encryptSecret, type Sealed } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
-import type { Db, Tx } from '../db/client'
+import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
 import { MemoryError } from '../memory/errors'
 import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
@@ -1858,18 +1858,6 @@ export function parseDreamFailedCooldown(
   return out
 }
 
-export function isEntryInDreamCooldown(
-  cooldown: Readonly<Record<string, DreamFailedCooldownEntry>>,
-  entryId: string,
-  version: number,
-  nowMs = Date.now(),
-): boolean {
-  const item = cooldown[entryId]
-  if (!item || item.version !== version) return false
-  const retryAfterMs = Date.parse(item.retryAfter)
-  return Number.isFinite(retryAfterMs) && retryAfterMs > nowMs
-}
-
 export function applyDreamFailedCooldownUpdate(
   current: Readonly<Record<string, DreamFailedCooldownEntry>>,
   patch: {
@@ -1930,16 +1918,27 @@ export function applyDreamFailedCooldownUpdate(
   return { next, changed }
 }
 
+async function resolveStoreNowMs(db: Db | Tx, explicitNowMs?: number): Promise<number> {
+  if (explicitNowMs !== undefined) return explicitNowMs
+  if (typeof (db as { execute?: unknown }).execute === 'function') {
+    return (await databaseNow(db)).getTime()
+  }
+  return Date.now()
+}
+
 export async function loadDreamFailedCooldown(
   db: Db | Tx,
-  nowMs = Date.now(),
+  nowMs?: number,
 ): Promise<Record<string, DreamFailedCooldownEntry>> {
-  const [row] = await db
-    .select({ value: settings.value })
-    .from(settings)
-    .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
-    .limit(1)
-  return parseDreamFailedCooldown(row?.value, nowMs)
+  const [effectiveNowMs, [row]] = await Promise.all([
+    resolveStoreNowMs(db, nowMs),
+    db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+      .limit(1),
+  ])
+  return parseDreamFailedCooldown(row?.value, effectiveNowMs)
 }
 
 export async function updateDreamFailedCooldown(
@@ -1955,7 +1954,7 @@ export async function updateDreamFailedCooldown(
   const hasCleared = Boolean(patch.clearedIds?.length)
   if (!hasFailed && !hasCleared) return
 
-  await db.transaction(async (tx) => {
+  const runUpdate = async (tx: Tx, effectiveNowMs: number) => {
     let [row] = await tx
       .select({ value: settings.value })
       .from(settings)
@@ -1978,13 +1977,24 @@ export async function updateDreamFailedCooldown(
         ? Object.keys(row.value as Record<string, unknown>).length
         : 0
     const current = parseRawDreamFailedCooldown(row?.value)
-    const { next, changed } = applyDreamFailedCooldownUpdate(current, patch)
+    const { next, changed } = applyDreamFailedCooldownUpdate(current, {
+      ...patch,
+      nowMs: effectiveNowMs,
+    })
     if (!changed && Object.keys(current).length === rawCount) return
     await tx
       .update(settings)
       .set({ value: next, updatedAt: sql`now()` })
       .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
-  })
+  }
+
+  if (patch.nowMs === undefined && typeof (db as { execute?: unknown }).execute === 'function') {
+    await withTx(db, async (tx, txNow) => runUpdate(tx, txNow.getTime()))
+    return
+  }
+
+  const effectiveNowMs = patch.nowMs ?? Date.now()
+  await db.transaction(async (tx) => runUpdate(tx, effectiveNowMs))
 }
 
 // ---- 供主密钥启动校验与同步重封读取加密设置项 ----
