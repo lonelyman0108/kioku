@@ -43,6 +43,8 @@ const CLEANUP_EXPIRED = 'cleanup-expired'
 const DREAM_CRON = '41 * * * *'
 const CLEANUP_CRON = '17 * * * *'
 const EMBED_EXPIRE_SECONDS = 5 * 60
+const EXTRACT_EPISODE_RETRY_LIMIT = 2
+const DREAM_JOB_EXPIRE_SECONDS = 3600
 const DREAM_SINGLETON_KEY = 'dream'
 const DREAM_PENDING_WINDOW_MS = 15_000
 
@@ -235,8 +237,16 @@ export async function startJobs(options: {
     expireInSeconds: 3600,
     retryLimit: 0,
   })
-  await boss.createQueue(EXTRACT_EPISODE, { policy: 'stately' })
-  await boss.createQueue(DREAM, { policy: 'singleton', expireInSeconds: 3600, retryLimit: 0 })
+  await boss.createQueue(EXTRACT_EPISODE, {
+    policy: 'stately',
+    retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
+    retryBackoff: true,
+  })
+  await boss.createQueue(DREAM, {
+    policy: 'singleton',
+    expireInSeconds: DREAM_JOB_EXPIRE_SECONDS,
+    retryLimit: 0,
+  })
   await boss.createQueue(DREAM_CRON_QUEUE, {
     policy: 'singleton',
     expireInSeconds: 300,
@@ -614,7 +624,7 @@ export async function startJobs(options: {
         await boss.upsert(EXTRACT_EPISODE, target, {
           singletonKey: `${target.deviceKey}|${target.projectSlug}`,
           startAfter: delaySeconds,
-          retryLimit: 3,
+          retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
           retryBackoff: true,
         })
       } catch (err) {
@@ -844,7 +854,11 @@ export async function startJobs(options: {
       if (!claimed) return
 
       const { task, runAbort } = claimed
-      const combinedSignal = AbortSignal.any([stopController.signal, runAbort.signal])
+      const combinedSignal = AbortSignal.any([
+        stopController.signal,
+        runAbort.signal,
+        AbortSignal.timeout(DREAM_JOB_EXPIRE_SECONDS * 1000),
+      ])
       const isLegacyAggregateScheduled =
         job.data?.trigger === 'scheduled' && job.data?.mode === undefined
       let fatalReason: string | null = null

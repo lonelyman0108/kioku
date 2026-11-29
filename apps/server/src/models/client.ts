@@ -99,6 +99,7 @@ export class ModelClientError extends Error {
   readonly retryAfterMs: number | null
   readonly retryable: boolean
   readonly rawDetail: string
+  readonly outputChars?: number | undefined
 
   constructor(
     message: string,
@@ -108,6 +109,7 @@ export class ModelClientError extends Error {
       retryAfterMs?: number | null | undefined
       retryable: boolean
       rawDetail?: string | undefined
+      outputChars?: number | undefined
       cause?: unknown
     },
   ) {
@@ -118,6 +120,9 @@ export class ModelClientError extends Error {
     this.retryAfterMs = opts.retryAfterMs ?? null
     this.retryable = opts.retryable
     this.rawDetail = opts.rawDetail ?? message
+    if (opts.outputChars !== undefined) {
+      this.outputChars = opts.outputChars
+    }
   }
 }
 
@@ -1155,6 +1160,7 @@ function finalizeChatResult(
       status: diagnostic?.httpStatus ?? 200,
       retryable: false,
       rawDetail,
+      outputChars: content.length,
     })
   }
   return {
