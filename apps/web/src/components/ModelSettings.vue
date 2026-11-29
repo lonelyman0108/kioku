@@ -201,9 +201,10 @@ const scheduleValidationProblem = computed(() => validateDreamSchedules(schedule
 
 const toPayload = (d: DreamScheduleDraft, fallbackHours: number) => ({
   enabled: d.enabled,
-  intervalHours: isValidScheduleInterval(d.intervalHours)
-    ? Math.round(Number(d.intervalHours))
-    : fallbackHours,
+  intervalHours:
+    d.enabled && isValidScheduleInterval(d.intervalHours)
+      ? Math.round(Number(d.intervalHours))
+      : fallbackHours,
 })
 
 async function saveSchedule() {

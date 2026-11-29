@@ -158,7 +158,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain(':disabled="!hasMasterKey"')
     expect(modelLibrarySettings).toContain('providerId: provider.id')
     expect(modelLibrarySettings).toContain('测试连接')
-    expect(modelLibrarySettings).toContain('@container settings-canvas (min-width: 700px)')
+    expect(modelLibrarySettings).toContain('@container settings-canvas (min-width: 760px)')
     expect(modelLibrarySettings).toContain('model-table-head')
     expect(modelLibrarySettings).toContain('全部折叠')
     expect(modelLibrarySettings).toContain('全部展开')

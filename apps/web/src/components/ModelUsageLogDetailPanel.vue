@@ -315,8 +315,10 @@ function formatAttemptTokens(attempt: {
                   class="status-tag is-muted"
                   :title="refEntry.title ?? refEntry.shortId"
                 >
-                  <span class="font-mono">{{ refEntry.shortId }}</span
-                  >（已删除）
+                  <span>
+                    <span class="font-mono">{{ refEntry.shortId }}</span
+                    >（已删除）
+                  </span>
                 </span>
                 <RouterLink
                   v-else

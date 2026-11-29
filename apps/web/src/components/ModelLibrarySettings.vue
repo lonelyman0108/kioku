@@ -110,9 +110,10 @@ export function detectEmbeddingImpactOnProvider(
   if (!savedModel) return null
   if (!providerDraft.enabled) return 'disable'
   const draftModel = providerDraft.models.find((m) => m.id === embedRef.modelId)
+  if (!draftModel || draftModel.kind !== 'embedding') return null
   const baseUrlChanged =
     normalizeBaseUrl(providerDraft.baseUrl) !== normalizeBaseUrl(savedProvider.baseUrl)
-  const modelNameChanged = !draftModel || draftModel.model.trim() !== savedModel.model.trim()
+  const modelNameChanged = draftModel.model.trim() !== savedModel.model.trim()
   return baseUrlChanged || modelNameChanged ? 'rebuild' : null
 }
 
@@ -856,12 +857,12 @@ async function save() {
               :class="pv.provider.enabled ? 'text-toned' : 'text-dimmed'"
               aria-hidden="true"
             />
-            <h2
+            <span
               class="m-0 text-sm/snug font-semibold wrap-anywhere"
               :class="pv.provider.enabled ? 'text-highlighted' : 'text-muted'"
             >
               {{ pv.title }}
-            </h2>
+            </span>
             <span
               v-if="pv.isDraft"
               class="border border-accented bg-default px-1.5 py-px text-xs/snug whitespace-nowrap text-toned"
@@ -1242,10 +1243,10 @@ async function save() {
   align-items: center;
   gap: 6px;
 }
-@container settings-canvas (min-width: 700px) {
+@container settings-canvas (min-width: 760px) {
   .model-table-head {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(5.5rem, 0.8fr) 10.5rem;
+    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(6.5rem, 0.85fr) 11rem;
     gap: 8px;
     align-items: center;
     padding: 4px 0 6px;
@@ -1259,7 +1260,7 @@ async function save() {
     text-align: right;
   }
   .model-row-main {
-    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(5.5rem, 0.8fr) 10.5rem;
+    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(6.5rem, 0.85fr) 11rem;
     align-items: center;
   }
   .model-field-label {
