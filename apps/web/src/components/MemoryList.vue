@@ -647,6 +647,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               class="entry-row"
               :class="{
                 selected: item.shortId === selectedId,
+                'is-selected': item.shortId === selectedId,
                 'has-batch-check': batchMode && item.kind === 'entry',
                 'is-pinned': effectiveBootMode(item) === 'full',
                 'is-pinned-index': effectiveBootMode(item) === 'index',
@@ -662,21 +663,16 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               @keydown.enter.self="onRowClick(item)"
               @keydown.space.prevent.self="onRowClick(item)"
             >
-              <span
-                v-if="batchMode && item.kind === 'entry'"
-                class="batch-check"
-                aria-hidden="true"
-              >
-                <input
-                  type="checkbox"
-                  tabindex="-1"
-                  :checked="selectedBatchIds.includes(item.shortId)"
+              <label v-if="batchMode && item.kind === 'entry'" class="batch-check" @click.stop>
+                <UCheckbox
+                  :model-value="selectedBatchIds.includes(item.shortId)"
                   :disabled="
                     !selectedBatchIds.includes(item.shortId) && selectedBatchIds.length >= BATCH_MAX
                   "
-                  readonly
+                  :aria-label="`选择记忆「${item.title}」`"
+                  @update:model-value="toggleBatchItem(item)"
                 />
-              </span>
+              </label>
 
               <span class="row-main">
                 <span class="row-head">
@@ -1198,13 +1194,16 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 }
 .batch-check {
   display: inline-flex;
-  align-items: flex-start;
-  padding-top: 3px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
   flex: none;
+  cursor: pointer;
 }
-.batch-check input[type='checkbox'] {
-  pointer-events: none;
-  accent-color: var(--ui-primary);
+.entry-row.is-selected .batch-check :deep([role='checkbox']) {
+  --ui-primary: var(--ui-on-selected);
+  --ui-rule: var(--ui-on-selected);
+  --ui-text-inverted: var(--ui-selected);
 }
 .row-main {
   display: flex;
@@ -1384,6 +1383,11 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 @media (max-width: 767.98px), (pointer: coarse) {
   .mobile-rail-bar {
     min-height: 44px;
+  }
+  .batch-check {
+    width: 36px;
+    height: 36px;
+    margin: -8px -4px -8px -8px;
   }
   .chip {
     min-height: 32px;

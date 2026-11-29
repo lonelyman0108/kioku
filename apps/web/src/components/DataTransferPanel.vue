@@ -314,6 +314,25 @@ function toggleItem(key: string) {
   excludedKeys.value = next
 }
 
+const selectablePreviewItems = computed(() =>
+  (preview.value?.items ?? []).filter((i) => i.skippedReason === null),
+)
+
+const selectedSelectableCount = computed(
+  () => selectablePreviewItems.value.filter((i) => !excludedKeys.value.has(i.key)).length,
+)
+
+const itemsHeaderCheckState = computed<boolean | 'indeterminate'>(() => {
+  const total = selectablePreviewItems.value.length
+  if (total === 0 || selectedSelectableCount.value === 0) return false
+  if (selectedSelectableCount.value === total) return true
+  return 'indeterminate'
+})
+
+function onHeaderSelectAllChange(val: boolean | 'indeterminate') {
+  toggleAllItems(val === true)
+}
+
 function toggleAllItems(select: boolean) {
   if (!preview.value) return
   if (!select) {
@@ -763,9 +782,19 @@ const filteredPreviewItems = computed(() => {
             <div v-if="preview.items.length" class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="tabular-nums">
-                    勾选要导入的记忆（已选 {{ willImportEntriesCount }} 条）
-                  </span>
+                  <UCheckbox
+                    :model-value="itemsHeaderCheckState"
+                    :disabled="applyBusy || selectablePreviewItems.length === 0"
+                    size="sm"
+                    :label="`勾选要导入的记忆（已选 ${willImportEntriesCount} 条）`"
+                    class="preview-select-all tabular-nums"
+                    :ui="{
+                      root: 'items-center',
+                      wrapper: 'w-auto',
+                      label: 'text-xs text-muted cursor-pointer',
+                    }"
+                    @update:model-value="onHeaderSelectAllChange"
+                  />
                   <SegmentedChoice
                     v-if="previewIssueCount > 0"
                     v-model="previewFilter"
@@ -806,11 +835,13 @@ const filteredPreviewItems = computed(() => {
                   :class="{ muted: item.skippedReason !== null }"
                 >
                   <label class="row-check">
-                    <input
-                      type="checkbox"
-                      :checked="itemChecked(item.key)"
+                    <UCheckbox
+                      :model-value="itemChecked(item.key)"
                       :disabled="item.skippedReason !== null || applyBusy"
-                      @change="toggleItem(item.key)"
+                      :aria-label="`导入记忆 ${item.title}`"
+                      class="row-check-box"
+                      @click.stop
+                      @update:model-value="toggleItem(item.key)"
                     />
                     <div class="min-w-0 flex-1 space-y-1">
                       <div class="flex flex-wrap items-center gap-1.5">
@@ -907,11 +938,13 @@ const filteredPreviewItems = computed(() => {
                   :class="{ muted: cred.exists }"
                 >
                   <label class="row-check">
-                    <input
-                      type="checkbox"
-                      :checked="!cred.exists && credChecked(cred.slug)"
+                    <UCheckbox
+                      :model-value="!cred.exists && credChecked(cred.slug)"
                       :disabled="cred.exists || applyBusy"
-                      @change="toggleCred(cred.slug)"
+                      :aria-label="`导入凭据 ${cred.slug}`"
+                      class="row-check-box"
+                      @click.stop
+                      @update:model-value="toggleCred(cred.slug)"
                     />
                     <div class="min-w-0 flex-1">
                       <div class="flex flex-wrap items-center gap-2">
@@ -996,7 +1029,6 @@ const filteredPreviewItems = computed(() => {
   gap: 10px 16px;
   width: 100%;
   max-width: var(--canvas-max);
-  margin-inline: auto;
 }
 .head-identity {
   display: flex;
@@ -1033,6 +1065,7 @@ const filteredPreviewItems = computed(() => {
   align-items: center;
   gap: 8px;
   flex: none;
+  max-width: 100%;
 }
 .editor-scroll {
   flex: 1;
@@ -1046,7 +1079,6 @@ const filteredPreviewItems = computed(() => {
   gap: 28px;
   width: 100%;
   max-width: var(--canvas-max);
-  margin-inline: auto;
 }
 .paper-section {
   display: flex;
@@ -1198,9 +1230,13 @@ const filteredPreviewItems = computed(() => {
   padding: 10px 4px;
   cursor: pointer;
 }
-.row-check input[type='checkbox'] {
-  margin-top: 3px;
+.row-check-box {
+  margin-top: 2px;
   flex: none;
+}
+.preview-select-all {
+  display: inline-flex;
+  align-items: center;
 }
 .meta-pill {
   display: inline-flex;
@@ -1229,6 +1265,10 @@ const filteredPreviewItems = computed(() => {
 }
 
 @media (max-width: 767.98px) {
+  .editor-pane {
+    display: block;
+    overflow-y: auto;
+  }
   .editor-head {
     padding: 12px 14px 10px;
   }
@@ -1236,10 +1276,20 @@ const filteredPreviewItems = computed(() => {
     font-size: 19px;
   }
   .editor-scroll {
+    min-height: auto;
+    overflow-y: visible;
     padding: 14px 14px 32px;
   }
   .export-mode-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  .preview-select-all {
+    min-height: 36px;
+  }
+  .row-check {
+    min-height: 44px;
   }
 }
 </style>

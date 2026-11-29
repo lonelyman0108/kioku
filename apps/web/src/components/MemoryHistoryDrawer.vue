@@ -465,7 +465,8 @@ async function confirmRestore() {
     v-model:open="open"
     :title="props.entryTitle ? `版本历史 · ${props.entryTitle}` : '版本历史'"
     :ui="{
-      content: 'w-[95vw] max-w-[1640px] sm:max-w-[1640px] h-[90vh] max-h-[90vh] ring-2 ring-rule',
+      content: 'w-[95vw] max-w-[1640px] sm:max-w-[1640px] h-[90dvh] max-h-[90dvh] ring-1 ring-rule',
+      header: 'shrink-0',
       body: 'p-0 sm:p-0 flex-1 min-h-0 overflow-hidden flex flex-col',
     }"
   >
@@ -1556,6 +1557,29 @@ async function confirmRestore() {
   .ws-body {
     padding: 10px 12px 16px;
     gap: 10px;
+  }
+}
+@media (pointer: coarse) {
+  .timeline-select {
+    min-height: 44px;
+  }
+  .tl-pin-base {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    margin: 0 12px 10px;
+    padding: 4px 10px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .rail-source-filter :deep(.segment),
+  .ws-toolbar :deep(.segment) {
+    min-height: 36px;
+  }
+  .attr-card-toggle {
+    min-height: 36px;
   }
 }
 </style>

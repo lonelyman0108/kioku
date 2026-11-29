@@ -1753,14 +1753,14 @@ defineExpose({
                 class="link-check-item"
               >
                 <div class="link-check-label">
-                  <input
-                    type="checkbox"
-                    class="square-check"
-                    :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
-                    :checked="selectedLinkShortIds.includes(link.targetShortId)"
-                    :disabled="busy"
-                    @change="toggleProposedLink(link.targetShortId)"
-                  />
+                  <label class="link-check-hit" @click.stop>
+                    <UCheckbox
+                      :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
+                      :model-value="selectedLinkShortIds.includes(link.targetShortId)"
+                      :disabled="busy"
+                      @update:model-value="toggleProposedLink(link.targetShortId)"
+                    />
+                  </label>
                   <span class="link-check-body">
                     <span class="link-check-top">
                       <RouterLink
@@ -2134,51 +2134,71 @@ defineExpose({
                 <UIcon :name="icons.listChecks" class="partial-label-icon" aria-hidden="true" />
                 <span>分项应用</span>
               </span>
-              <label v-if="hasTitleChange" class="part-check">
-                <input
-                  v-model="parts.title"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="busy"
-                />
-                <span>规范标题</span>
-              </label>
-              <label v-if="hasSummaryChange" class="part-check">
-                <input
-                  v-model="parts.summary"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="busy"
-                />
-                <span>更新现行概要</span>
-              </label>
-              <label v-if="hasTopicsChange" class="part-check">
-                <input
-                  v-model="parts.topics"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="busy"
-                />
-                <span>收敛主题</span>
-              </label>
-              <label v-if="isProposedDisclosureNew" class="part-check">
-                <input
-                  v-model="parts.disclosure"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="busy"
-                />
-                <span>更新召回时机</span>
-              </label>
-              <label v-if="hasContentChange || hasArchivedNotes" class="part-check">
-                <input
-                  v-model="parts.content"
-                  type="checkbox"
-                  class="square-check"
-                  :disabled="busy"
-                />
-                <span>{{ hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文' }}</span>
-              </label>
+              <UCheckbox
+                v-if="hasTitleChange"
+                v-model="parts.title"
+                size="sm"
+                label="规范标题"
+                :disabled="busy"
+                class="part-check"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-[13px]/5 cursor-pointer',
+                }"
+              />
+              <UCheckbox
+                v-if="hasSummaryChange"
+                v-model="parts.summary"
+                size="sm"
+                label="更新现行概要"
+                :disabled="busy"
+                class="part-check"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-[13px]/5 cursor-pointer',
+                }"
+              />
+              <UCheckbox
+                v-if="hasTopicsChange"
+                v-model="parts.topics"
+                size="sm"
+                label="收敛主题"
+                :disabled="busy"
+                class="part-check"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-[13px]/5 cursor-pointer',
+                }"
+              />
+              <UCheckbox
+                v-if="isProposedDisclosureNew"
+                v-model="parts.disclosure"
+                size="sm"
+                label="更新召回时机"
+                :disabled="busy"
+                class="part-check"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-[13px]/5 cursor-pointer',
+                }"
+              />
+              <UCheckbox
+                v-if="hasContentChange || hasArchivedNotes"
+                v-model="parts.content"
+                size="sm"
+                :label="hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文'"
+                :disabled="busy"
+                class="part-check"
+                :ui="{
+                  root: 'items-center',
+                  wrapper: 'w-auto',
+                  label: 'text-[13px]/5 cursor-pointer',
+                }"
+              />
             </div>
 
             <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
@@ -2849,14 +2869,14 @@ defineExpose({
               class="link-check-item"
             >
               <div class="link-check-label">
-                <input
-                  type="checkbox"
-                  class="square-check"
-                  :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
-                  :checked="selectedLinkShortIds.includes(link.targetShortId)"
-                  :disabled="busy"
-                  @change="toggleProposedLink(link.targetShortId)"
-                />
+                <label class="link-check-hit" @click.stop>
+                  <UCheckbox
+                    :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
+                    :model-value="selectedLinkShortIds.includes(link.targetShortId)"
+                    :disabled="busy"
+                    @update:model-value="toggleProposedLink(link.targetShortId)"
+                  />
+                </label>
                 <span class="link-check-body">
                   <span class="link-check-top">
                     <RouterLink
@@ -2895,31 +2915,71 @@ defineExpose({
             <UIcon :name="icons.listChecks" class="partial-label-icon" aria-hidden="true" />
             <span>分项应用</span>
           </span>
-          <label v-if="hasTitleChange" class="part-check">
-            <input v-model="parts.title" type="checkbox" class="square-check" :disabled="busy" />
-            <span>规范标题</span>
-          </label>
-          <label v-if="hasSummaryChange" class="part-check">
-            <input v-model="parts.summary" type="checkbox" class="square-check" :disabled="busy" />
-            <span>更新现行概要</span>
-          </label>
-          <label v-if="hasTopicsChange" class="part-check">
-            <input v-model="parts.topics" type="checkbox" class="square-check" :disabled="busy" />
-            <span>收敛主题</span>
-          </label>
-          <label v-if="isProposedDisclosureNew" class="part-check">
-            <input
-              v-model="parts.disclosure"
-              type="checkbox"
-              class="square-check"
-              :disabled="busy"
-            />
-            <span>更新召回时机</span>
-          </label>
-          <label v-if="hasContentChange || hasArchivedNotes" class="part-check">
-            <input v-model="parts.content" type="checkbox" class="square-check" :disabled="busy" />
-            <span>{{ hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文' }}</span>
-          </label>
+          <UCheckbox
+            v-if="hasTitleChange"
+            v-model="parts.title"
+            size="sm"
+            label="规范标题"
+            :disabled="busy"
+            class="part-check"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'w-auto',
+              label: 'text-[13px]/5 cursor-pointer',
+            }"
+          />
+          <UCheckbox
+            v-if="hasSummaryChange"
+            v-model="parts.summary"
+            size="sm"
+            label="更新现行概要"
+            :disabled="busy"
+            class="part-check"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'w-auto',
+              label: 'text-[13px]/5 cursor-pointer',
+            }"
+          />
+          <UCheckbox
+            v-if="hasTopicsChange"
+            v-model="parts.topics"
+            size="sm"
+            label="收敛主题"
+            :disabled="busy"
+            class="part-check"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'w-auto',
+              label: 'text-[13px]/5 cursor-pointer',
+            }"
+          />
+          <UCheckbox
+            v-if="isProposedDisclosureNew"
+            v-model="parts.disclosure"
+            size="sm"
+            label="更新召回时机"
+            :disabled="busy"
+            class="part-check"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'w-auto',
+              label: 'text-[13px]/5 cursor-pointer',
+            }"
+          />
+          <UCheckbox
+            v-if="hasContentChange || hasArchivedNotes"
+            v-model="parts.content"
+            size="sm"
+            :label="hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文'"
+            :disabled="busy"
+            class="part-check"
+            :ui="{
+              root: 'items-center',
+              wrapper: 'w-auto',
+              label: 'text-[13px]/5 cursor-pointer',
+            }"
+          />
         </div>
 
         <!-- 旧标题 → 新标题前后对照 -->
@@ -3781,8 +3841,12 @@ defineExpose({
   align-items: flex-start;
   gap: 10px;
 }
-.link-check-label .square-check {
-  margin-top: 4px;
+.link-check-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-top: 2px;
   cursor: pointer;
 }
 .link-check-body {
@@ -3940,14 +4004,6 @@ defineExpose({
 .part-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--ui-text-highlighted);
-  cursor: pointer;
-}
-.square-check {
-  flex: none;
-  accent-color: var(--ui-primary);
-  cursor: pointer;
 }
 
 .summary-preview {
@@ -4633,8 +4689,15 @@ defineExpose({
   .action-kbd {
     display: none;
   }
-  .meta-preview-toggle {
+  .meta-preview-toggle,
+  .part-check,
+  .archived-summary {
     min-height: 36px;
+  }
+  .link-check-hit {
+    width: 36px;
+    height: 36px;
+    margin: -8px -4px -8px -8px;
   }
 }
 .secret-warn-list {
