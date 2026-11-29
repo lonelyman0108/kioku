@@ -2100,11 +2100,6 @@ onBeforeUnmount(() => {
   gap: 2px;
   margin-left: 2px;
 }
-@media (max-width: 767.98px), (pointer: coarse) {
-  .shortcut-hint {
-    display: none;
-  }
-}
 .secret-alert-box {
   display: flex;
   flex-direction: column;

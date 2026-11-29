@@ -52,7 +52,6 @@ export const icons = {
   refresh: 'i-lucide-refresh-cw',
   loader: 'i-lucide-loader-circle',
   stop: 'i-lucide-circle-stop',
-  tasksIdle: 'i-lucide-circle-dashed',
   heading: 'i-lucide-heading',
   cancel: 'i-lucide-x',
   check: 'i-lucide-check',

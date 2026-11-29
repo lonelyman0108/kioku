@@ -218,7 +218,7 @@ provide(LOGOUT, logout)
   <UDashboardGroup class="flex-col">
     <header class="shrink-0 border-b border-rule">
       <div class="console-header-inner flex h-13 items-stretch">
-        <RouterLink :to="{ name: 'memories' }" class="flex shrink-0 items-center">
+        <RouterLink :to="{ name: 'memories' }" class="console-brand flex shrink-0 items-center">
           <KiokuMark />
         </RouterLink>
 
@@ -502,6 +502,23 @@ provide(LOGOUT, logout)
   }
   .mobile-nav-trigger {
     display: inline-flex;
+  }
+}
+@media (max-width: 479.98px) {
+  .console-header-inner {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .console-brand :deep(svg) {
+    width: auto;
+    height: 24px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions > :deep(button) {
+    gap: 3px;
+    padding-inline: 6px;
   }
 }
 </style>

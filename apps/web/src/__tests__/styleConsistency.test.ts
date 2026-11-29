@@ -41,6 +41,7 @@ describe('全站界面样式一致性约束', () => {
     expect(consoleLayout).toContain('<UKbd value="j" variant="subtle" />')
     expect(consoleLayout).toMatch(/ref="accountButton"[\s\S]*?size="sm"/)
     expect(consoleLayout).toContain('drawer-account-action')
+    expect(consoleLayout).toContain('@media (max-width: 479.98px)')
   })
 
   it('整理页左栏与审校工作台统一使用 UButton，消除原生按钮混用', () => {
