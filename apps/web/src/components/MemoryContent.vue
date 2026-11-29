@@ -225,7 +225,9 @@ function onClick(event: MouseEvent) {
 }
 .kioku-markdown :deep(table) {
   display: block;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: collapse;
   line-height: 1.6;
 }
@@ -238,6 +240,12 @@ function onClick(event: MouseEvent) {
 .kioku-markdown :deep(th) {
   border-bottom-color: var(--ui-rule);
   font-weight: 600;
+  white-space: nowrap;
+}
+.kioku-markdown :deep(td) {
+  min-width: 6.5em;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .kioku-markdown :deep(a[href]) {
   text-decoration: underline;

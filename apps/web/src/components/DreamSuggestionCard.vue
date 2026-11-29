@@ -25,12 +25,14 @@ import {
   type DreamSuggestionView,
   type ReviseSuggestionRequest,
 } from '@kioku/contracts'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
+import { useViewport } from '../composables/useViewport'
 import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
 import {
@@ -54,7 +56,7 @@ import InlineCredentialCaptureModal, {
 } from './InlineCredentialCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
-import DiffViewer from './ui/DiffViewer.vue'
+import DiffViewer, { type DiffLayoutMode } from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
 import WikiText from './ui/WikiText.vue'
 
@@ -105,6 +107,17 @@ const emit = defineEmits<{
 
 const editing = ref(false)
 const isInspector = computed(() => props.layout === 'inspector')
+const viewport = useViewport()
+const isSmallPhone = computed(() => viewport.value.width < 640)
+const isCompactReview = computed(() => viewport.value.height <= 780 || viewport.value.width < 840)
+const diffLayout = ref<DiffLayoutMode>('unified')
+const inspectorDiffRef = ref<InstanceType<typeof DiffViewer> | null>(null)
+const isSplitDiffActive = computed(
+  () => diffLayout.value === 'split' && Boolean(inspectorDiffRef.value?.canSplit),
+)
+const metaPreviewOpen = ref(false)
+const reasonExpanded = ref(false)
+const secretDetailExpanded = ref(false)
 
 const syncState = computed<DreamSuggestionSyncState>(() => props.suggestion.syncState ?? 'fresh')
 const showSyncPill = computed(() => syncState.value !== 'fresh')
@@ -210,6 +223,9 @@ watch(
     parts.content = true
     selectedLinkShortIds.value = (props.suggestion.proposedLinks ?? []).map((l) => l.targetShortId)
     editing.value = false
+    metaPreviewOpen.value = false
+    reasonExpanded.value = false
+    secretDetailExpanded.value = false
     reviseInstruction.value = ''
     reviseBusy.value = false
     reviseError.value = null
@@ -1024,6 +1040,55 @@ const decisionFooterHint = computed(() => {
   return '支持 8 秒内撤销'
 })
 
+const compactDiffFirst = computed(
+  () => isCompactReview.value && effectiveProposedContent.value !== null && hasDiffChanges.value,
+)
+
+const metaPreviewItems = computed<string[]>(() => {
+  const labels: string[] = []
+  if (isMergeDuplicates.value) {
+    if (hasTitleChange.value && baseEntry.value) labels.push('合并标题')
+    if (hasTopicsChange.value && baseEntry.value) labels.push('主题')
+    if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
+    if (showScopeReview.value) labels.push('适用场景')
+    return labels
+  }
+  if (hasTitleChange.value && baseEntry.value && (!isTidy.value || parts.title)) {
+    labels.push('标题')
+  }
+  if (hasTopicsChange.value && baseEntry.value && (!isTidy.value || parts.topics)) {
+    labels.push('主题')
+  }
+  if (props.suggestion.proposedSummary?.trim() && (!isTidy.value || parts.summary)) {
+    labels.push('现行概要')
+  }
+  if (showScopeReview.value) labels.push('适用场景')
+  return labels
+})
+
+const hasMetaPreview = computed(() => metaPreviewItems.value.length > 0)
+
+const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const list: DropdownMenuItem[] = []
+  if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
+    list.push({
+      label: '编辑后应用',
+      icon: icons.edit,
+      disabled: props.busy || props.disabled || reviseBusy.value || isTargetDeleted.value,
+      onSelect: () => openEditor(),
+    })
+  }
+  if (canRecalculate.value || (!isMarkStale.value && !isLinkEntries.value)) {
+    list.push({
+      label: '忽略',
+      icon: icons.cancel,
+      disabled: props.busy || props.disabled || reviseBusy.value,
+      onSelect: () => emit('dismiss', props.suggestion.id),
+    })
+  }
+  return list.length ? [list] : []
+})
+
 defineExpose({
   isEditing: () => editing.value,
   isReviseBusy: () => reviseBusy.value,
@@ -1053,7 +1118,11 @@ defineExpose({
 
 <template>
   <!-- 全高审校台态（整理页右栏：顶部依据与护栏 + 中央宽幅变更对比 + 底部固定决断栏） -->
-  <div v-if="isInspector" class="workbench-shell" :class="{ 'is-fullscreen': fullscreen }">
+  <div
+    v-if="isInspector"
+    class="workbench-shell"
+    :class="{ 'is-fullscreen': fullscreen, 'is-split-diff': isSplitDiffActive }"
+  >
     <div v-if="showBack" class="mobile-back-bar">
       <UButton
         size="sm"
@@ -1165,7 +1234,11 @@ defineExpose({
 
           <h2 class="workbench-title">{{ displayTitle }}</h2>
 
-          <p class="workbench-reason">
+          <p
+            class="workbench-reason"
+            :class="{ 'is-clamped': isSmallPhone && !reasonExpanded }"
+            @click="isSmallPhone && (reasonExpanded = !reasonExpanded)"
+          >
             <span class="workbench-reason-label">
               <UIcon :name="icons.lightbulb" class="workbench-reason-icon" aria-hidden="true" />
               <span>整理依据：</span>
@@ -1233,7 +1306,7 @@ defineExpose({
         >
           检测到
           {{ suggestionSecretWarnings.length }} 处疑似明文凭据，建议改存托管凭据并用占位符替换。
-          <template #detail>
+          <template v-if="!isSmallPhone || secretDetailExpanded" #detail>
             <span class="secret-warn-list">
               <span
                 v-for="(w, idx) in suggestionSecretWarnings"
@@ -1249,6 +1322,16 @@ defineExpose({
             </span>
           </template>
           <template #actions>
+            <UButton
+              v-if="isSmallPhone"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="secretDetailExpanded ? icons.chevronUp : icons.chevronDown"
+              @click="secretDetailExpanded = !secretDetailExpanded"
+            >
+              {{ secretDetailExpanded ? '收起位置' : '查看位置' }}
+            </UButton>
             <UButton
               v-if="baseEntry && !isDistillEpisode"
               size="xs"
@@ -1749,95 +1832,140 @@ defineExpose({
               </template>
             </div>
 
-            <div v-if="hasTitleChange && baseEntry" class="title-compare">
-              <span class="compare-label">合并后标题</span>
-              <span class="compare-old">{{ baseEntry.title }}</span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">{{ suggestion.proposedTitle }}</span>
-            </div>
+            <DiffViewer
+              v-if="compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
+              ref="inspectorDiffRef"
+              v-model:layout="diffLayout"
+              :before="baseEntry?.content ?? ''"
+              :after="effectiveProposedContent"
+              :context="3"
+              :expand-step="10"
+              max-height="24rem"
+            />
 
-            <div v-if="hasTopicsChange && baseEntry" class="title-compare">
-              <span class="compare-label">主题收敛</span>
-              <span class="compare-old">
-                {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
-              </span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">
-                {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
-              </span>
-            </div>
-
-            <div v-if="suggestion.proposedSummary?.trim()" class="summary-preview">
-              <span class="summary-preview-label">
-                <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
-                <span>建议现行概要</span>
-              </span>
-              <p class="summary-preview-text">
-                <WikiText
-                  :text="suggestion.proposedSummary ?? ''"
-                  :titles="knownTitles"
-                  :mark-missing="false"
-                  compact
-                />
-              </p>
-            </div>
-
-            <div v-if="showScopeReview" class="scope-review">
-              <div class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
-                  <span>将写入场景</span>
+            <div
+              v-if="hasMetaPreview"
+              :class="compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open'"
+            >
+              <button
+                v-if="compactDiffFirst"
+                type="button"
+                class="meta-preview-toggle"
+                :aria-expanded="metaPreviewOpen"
+                @click="metaPreviewOpen = !metaPreviewOpen"
+              >
+                <span class="meta-preview-lead">
+                  <UIcon
+                    :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
+                    class="meta-preview-chevron"
+                    aria-hidden="true"
+                  />
+                  <span>元信息属性预览</span>
                 </span>
-                <div class="scope-review-chips">
-                  <template v-if="scopeTagGroups.length">
-                    <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                      <span class="scope-group-name">
-                        <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
-                        <span>{{ group.label }}</span>
-                      </span>
-                      <span
-                        v-for="val in group.items"
-                        :key="`${group.key}:${val}`"
-                        class="scope-chip"
-                      >
-                        {{ val }}
-                      </span>
-                    </span>
-                  </template>
-                  <span v-else class="scope-chip is-universal">
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
-                    <span>全局通用</span>
+                <span class="meta-preview-summary">{{ metaPreviewItems.join(' / ') }}</span>
+              </button>
+
+              <div
+                v-if="!compactDiffFirst || metaPreviewOpen"
+                :class="compactDiffFirst ? 'meta-preview-body' : 'meta-preview-stack'"
+              >
+                <div v-if="hasTitleChange && baseEntry" class="title-compare">
+                  <span class="compare-label">合并后标题</span>
+                  <span class="compare-old">{{ baseEntry.title }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">{{ suggestion.proposedTitle }}</span>
+                </div>
+
+                <div v-if="hasTopicsChange && baseEntry" class="title-compare">
+                  <span class="compare-label">主题收敛</span>
+                  <span class="compare-old">
+                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
                   </span>
-                  <span
-                    v-for="label in widenedScopeLabels"
-                    :key="`widen:${label}`"
-                    class="scope-chip is-widened"
-                  >
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
-                    <span>{{ label }}</span>
-                  </span>
-                  <span
-                    v-for="dev in sourceDeviceKeys"
-                    :key="`dev:${dev}`"
-                    class="scope-chip is-device"
-                  >
-                    <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
-                    <span>来源设备</span>
-                    <span class="font-mono">{{ dev }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">
+                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
                   </span>
                 </div>
-              </div>
-              <div v-if="effectiveDisclosure" class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
-                  <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
-                </span>
-                <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
+
+                <div v-if="suggestion.proposedSummary?.trim()" class="summary-preview">
+                  <span class="summary-preview-label">
+                    <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+                    <span>建议现行概要</span>
+                  </span>
+                  <p class="summary-preview-text">
+                    <WikiText
+                      :text="suggestion.proposedSummary ?? ''"
+                      :titles="knownTitles"
+                      :mark-missing="false"
+                      compact
+                    />
+                  </p>
+                </div>
+
+                <div v-if="showScopeReview" class="scope-review">
+                  <div class="scope-review-row">
+                    <span class="scope-review-label">
+                      <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+                      <span>将写入场景</span>
+                    </span>
+                    <div class="scope-review-chips">
+                      <template v-if="scopeTagGroups.length">
+                        <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
+                          <span class="scope-group-name">
+                            <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                            <span>{{ group.label }}</span>
+                          </span>
+                          <span
+                            v-for="val in group.items"
+                            :key="`${group.key}:${val}`"
+                            class="scope-chip"
+                          >
+                            {{ val }}
+                          </span>
+                        </span>
+                      </template>
+                      <span v-else class="scope-chip is-universal">
+                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <span>全局通用</span>
+                      </span>
+                      <span
+                        v-for="label in widenedScopeLabels"
+                        :key="`widen:${label}`"
+                        class="scope-chip is-widened"
+                      >
+                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <span>{{ label }}</span>
+                      </span>
+                      <span
+                        v-for="dev in sourceDeviceKeys"
+                        :key="`dev:${dev}`"
+                        class="scope-chip is-device"
+                      >
+                        <UIcon
+                          :name="icons.deviceDesktop"
+                          class="scope-chip-icon"
+                          aria-hidden="true"
+                        />
+                        <span class="scope-device-label">来源设备</span>
+                        <span class="scope-device-value font-mono">{{ dev }}</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div v-if="effectiveDisclosure" class="scope-review-row">
+                    <span class="scope-review-label">
+                      <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+                      <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+                    </span>
+                    <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
             <DiffViewer
-              v-if="effectiveProposedContent !== null && hasDiffChanges"
+              v-if="!compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
+              ref="inspectorDiffRef"
+              v-model:layout="diffLayout"
               :before="baseEntry?.content ?? ''"
               :after="effectiveProposedContent"
               :context="3"
@@ -1906,8 +2034,8 @@ defineExpose({
                     class="scope-chip is-device"
                   >
                     <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
-                    <span>来源设备</span>
-                    <span class="font-mono">{{ dev }}</span>
+                    <span class="scope-device-label">来源设备</span>
+                    <span class="scope-device-value font-mono">{{ dev }}</span>
                   </span>
                 </div>
               </div>
@@ -2053,110 +2181,160 @@ defineExpose({
               </label>
             </div>
 
-            <div
-              v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
-              class="title-compare"
-            >
-              <span class="compare-label">标题调整</span>
-              <span class="compare-old">{{ baseEntry.title }}</span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">{{ suggestion.proposedTitle }}</span>
-            </div>
-
-            <div
-              v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
-              class="title-compare"
-            >
-              <span class="compare-label">主题收敛</span>
-              <span class="compare-old">
-                {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
-              </span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">
-                {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
-              </span>
-            </div>
-
-            <div
-              v-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
-              class="summary-preview"
-            >
-              <span class="summary-preview-label">
-                <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
-                <span>建议现行概要</span>
-              </span>
-              <p class="summary-preview-text">
-                <WikiText
-                  :text="suggestion.proposedSummary ?? ''"
-                  :titles="knownTitles"
-                  :mark-missing="false"
-                  compact
-                />
-              </p>
-            </div>
-
-            <div v-if="showScopeReview" class="scope-review">
-              <div class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
-                  <span>将写入场景</span>
-                </span>
-                <div class="scope-review-chips">
-                  <template v-if="scopeTagGroups.length">
-                    <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                      <span class="scope-group-name">
-                        <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
-                        <span>{{ group.label }}</span>
-                      </span>
-                      <span
-                        v-for="val in group.items"
-                        :key="`${group.key}:${val}`"
-                        class="scope-chip"
-                      >
-                        {{ val }}
-                      </span>
-                    </span>
-                  </template>
-                  <span v-else class="scope-chip is-universal">
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
-                    <span>全局通用</span>
-                  </span>
-                  <span
-                    v-for="label in widenedScopeLabels"
-                    :key="`widen:${label}`"
-                    class="scope-chip is-widened"
-                  >
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
-                    <span>{{ label }}</span>
-                  </span>
-                  <span
-                    v-for="dev in sourceDeviceKeys"
-                    :key="`dev:${dev}`"
-                    class="scope-chip is-device"
-                  >
-                    <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
-                    <span>来源设备</span>
-                    <span class="font-mono">{{ dev }}</span>
-                  </span>
-                </div>
-              </div>
-              <div
-                v-if="effectiveDisclosure && (!isTidy || parts.disclosure)"
-                class="scope-review-row"
-              >
-                <span class="scope-review-label">
-                  <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
-                  <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
-                </span>
-                <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
-              </div>
-            </div>
-
             <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
               已跳过正文改动
             </p>
             <DiffViewer
-              v-else-if="effectiveProposedContent !== null && hasDiffChanges"
+              v-else-if="compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
+              ref="inspectorDiffRef"
+              v-model:layout="diffLayout"
+              :before="baseEntry?.content ?? ''"
+              :after="effectiveProposedContent"
+              :context="3"
+              :expand-step="10"
+              max-height="24rem"
+            />
+
+            <div
+              v-if="hasMetaPreview"
+              :class="compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open'"
+            >
+              <button
+                v-if="compactDiffFirst"
+                type="button"
+                class="meta-preview-toggle"
+                :aria-expanded="metaPreviewOpen"
+                @click="metaPreviewOpen = !metaPreviewOpen"
+              >
+                <span class="meta-preview-lead">
+                  <UIcon
+                    :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
+                    class="meta-preview-chevron"
+                    aria-hidden="true"
+                  />
+                  <span>元信息属性预览</span>
+                </span>
+                <span class="meta-preview-summary">{{ metaPreviewItems.join(' / ') }}</span>
+              </button>
+
+              <div
+                v-if="!compactDiffFirst || metaPreviewOpen"
+                :class="compactDiffFirst ? 'meta-preview-body' : 'meta-preview-stack'"
+              >
+                <div
+                  v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
+                  class="title-compare"
+                >
+                  <span class="compare-label">标题调整</span>
+                  <span class="compare-old">{{ baseEntry.title }}</span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">{{ suggestion.proposedTitle }}</span>
+                </div>
+
+                <div
+                  v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
+                  class="title-compare"
+                >
+                  <span class="compare-label">主题收敛</span>
+                  <span class="compare-old">
+                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
+                  </span>
+                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
+                  <span class="compare-new">
+                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
+                  class="summary-preview"
+                >
+                  <span class="summary-preview-label">
+                    <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+                    <span>建议现行概要</span>
+                  </span>
+                  <p class="summary-preview-text">
+                    <WikiText
+                      :text="suggestion.proposedSummary ?? ''"
+                      :titles="knownTitles"
+                      :mark-missing="false"
+                      compact
+                    />
+                  </p>
+                </div>
+
+                <div v-if="showScopeReview" class="scope-review">
+                  <div class="scope-review-row">
+                    <span class="scope-review-label">
+                      <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+                      <span>将写入场景</span>
+                    </span>
+                    <div class="scope-review-chips">
+                      <template v-if="scopeTagGroups.length">
+                        <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
+                          <span class="scope-group-name">
+                            <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                            <span>{{ group.label }}</span>
+                          </span>
+                          <span
+                            v-for="val in group.items"
+                            :key="`${group.key}:${val}`"
+                            class="scope-chip"
+                          >
+                            {{ val }}
+                          </span>
+                        </span>
+                      </template>
+                      <span v-else class="scope-chip is-universal">
+                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <span>全局通用</span>
+                      </span>
+                      <span
+                        v-for="label in widenedScopeLabels"
+                        :key="`widen:${label}`"
+                        class="scope-chip is-widened"
+                      >
+                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <span>{{ label }}</span>
+                      </span>
+                      <span
+                        v-for="dev in sourceDeviceKeys"
+                        :key="`dev:${dev}`"
+                        class="scope-chip is-device"
+                      >
+                        <UIcon
+                          :name="icons.deviceDesktop"
+                          class="scope-chip-icon"
+                          aria-hidden="true"
+                        />
+                        <span class="scope-device-label">来源设备</span>
+                        <span class="scope-device-value font-mono">{{ dev }}</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    v-if="effectiveDisclosure && (!isTidy || parts.disclosure)"
+                    class="scope-review-row"
+                  >
+                    <span class="scope-review-label">
+                      <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+                      <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+                    </span>
+                    <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <DiffViewer
+              v-if="
+                !compactDiffFirst &&
+                !(isTidy && hasContentChange && !parts.content) &&
+                effectiveProposedContent !== null &&
+                hasDiffChanges
+              "
+              ref="inspectorDiffRef"
+              v-model:layout="diffLayout"
               :before="baseEntry?.content ?? ''"
               :after="effectiveProposedContent"
               :context="3"
@@ -2215,6 +2393,11 @@ defineExpose({
             <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
           </div>
         </section>
+
+        <p v-if="isSmallPhone" class="mobile-decision-hint">
+          <UIcon :name="icons.history" class="decision-hint-icon" aria-hidden="true" />
+          <span>{{ decisionFooterHint }}</span>
+        </p>
       </div>
     </div>
 
@@ -2228,6 +2411,7 @@ defineExpose({
               :icon="primaryApplyIcon"
               :loading="busy"
               :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
+              class="shrink-0 whitespace-nowrap"
               @click="applyDirect"
             >
               <span>{{ primaryApplyLabel }}</span>
@@ -2239,40 +2423,97 @@ defineExpose({
                 aria-hidden="true"
               />
             </UButton>
-            <UButton
-              v-if="canRecalculate"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.refresh"
-              :disabled="busy || disabled || reviseBusy"
-              @click="emit('recalculate')"
-            >
-              仅重算此记忆
-            </UButton>
-            <UButton
-              v-if="!isMarkStale && !isLinkEntries"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.edit"
-              :disabled="busy || disabled || reviseBusy || isTargetDeleted"
-              @click="openEditor"
-            >
-              <span>编辑后应用</span>
-              <UKbd value="e" variant="subtle" class="action-kbd" aria-hidden="true" />
-            </UButton>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              :icon="icons.cancel"
-              :disabled="busy || disabled || reviseBusy"
-              @click="emit('dismiss', suggestion.id)"
-            >
-              <span>忽略</span>
-              <UKbd value="d" variant="subtle" class="action-kbd" aria-hidden="true" />
-            </UButton>
+            <template v-if="isSmallPhone">
+              <UButton
+                v-if="canRecalculate"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :disabled="busy || disabled || reviseBusy"
+                class="shrink-0 whitespace-nowrap"
+                @click="emit('recalculate')"
+              >
+                重算
+              </UButton>
+              <UButton
+                v-else-if="!isMarkStale && !isLinkEntries"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.edit"
+                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                class="shrink-0 whitespace-nowrap"
+                @click="openEditor"
+              >
+                编辑
+              </UButton>
+              <UButton
+                v-else
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.cancel"
+                :disabled="busy || disabled || reviseBusy"
+                class="shrink-0 whitespace-nowrap"
+                @click="emit('dismiss', suggestion.id)"
+              >
+                忽略
+              </UButton>
+              <UDropdownMenu
+                v-if="mobileMoreMenuItems.length"
+                :items="mobileMoreMenuItems"
+                :content="{ align: 'end', side: 'top' }"
+                :ui="{ content: 'min-w-40' }"
+              >
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  :trailing-icon="icons.chevronDown"
+                  aria-label="更多审校操作"
+                  class="shrink-0 whitespace-nowrap"
+                >
+                  更多
+                </UButton>
+              </UDropdownMenu>
+            </template>
+            <template v-else>
+              <UButton
+                v-if="canRecalculate"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :disabled="busy || disabled || reviseBusy"
+                @click="emit('recalculate')"
+              >
+                仅重算此记忆
+              </UButton>
+              <UButton
+                v-if="!isMarkStale && !isLinkEntries"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.edit"
+                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                @click="openEditor"
+              >
+                <span>编辑后应用</span>
+                <UKbd value="e" variant="subtle" class="action-kbd" aria-hidden="true" />
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.cancel"
+                :disabled="busy || disabled || reviseBusy"
+                @click="emit('dismiss', suggestion.id)"
+              >
+                <span>忽略</span>
+                <UKbd value="d" variant="subtle" class="action-kbd" aria-hidden="true" />
+              </UButton>
+            </template>
           </template>
           <template v-else>
             <UButton
@@ -2756,8 +2997,8 @@ defineExpose({
                 class="scope-chip is-device"
               >
                 <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
-                <span>来源设备</span>
-                <span class="font-mono">{{ dev }}</span>
+                <span class="scope-device-label">来源设备</span>
+                <span class="scope-device-value font-mono">{{ dev }}</span>
               </span>
             </div>
           </div>
@@ -3079,6 +3320,10 @@ defineExpose({
   width: 100%;
   max-width: 980px;
   margin-inline: auto;
+}
+.workbench-shell.is-split-diff .workbench-inner,
+.workbench-shell.is-split-diff .decision-bar-inner {
+  max-width: 1240px;
 }
 .workbench-shell.is-fullscreen .workbench-inner,
 .workbench-shell.is-fullscreen .decision-bar-inner {
@@ -3799,9 +4044,19 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 .scope-chip.is-device {
+  max-width: 100%;
+  flex-wrap: wrap;
   border-color: var(--ui-info);
   background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg-bright));
   color: var(--ui-info);
+}
+.scope-device-label {
+  flex: none;
+  white-space: nowrap;
+}
+.scope-device-value {
+  min-width: 0;
+  word-break: break-all;
 }
 .scope-chip.is-widened {
   border-color: var(--ui-warning);
@@ -4170,6 +4425,69 @@ defineExpose({
   padding-top: 4px;
 }
 
+.meta-preview-open,
+.meta-preview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.meta-preview-fold {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.meta-preview-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+}
+.meta-preview-toggle:hover {
+  background: var(--ui-bg-elevated);
+}
+.meta-preview-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.meta-preview-chevron {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ui-text-muted);
+}
+.meta-preview-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-muted);
+}
+.meta-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg-bright);
+}
+.mobile-decision-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
 @media (max-width: 1279.98px) {
   .workbench-scroll {
     padding: 16px 20px 24px;
@@ -4207,10 +4525,116 @@ defineExpose({
   .desktop-fullscreen-btn {
     display: none;
   }
+  .decision-pos {
+    display: none;
+  }
+}
+@media (max-height: 780px), (max-width: 767.98px) {
+  .workbench-scroll {
+    padding: 10px 16px 18px;
+  }
+  .workbench-inner {
+    gap: 8px;
+  }
+  .workbench-head {
+    gap: 5px;
+    padding-bottom: 8px;
+  }
+  .workbench-title {
+    font-size: 17px;
+    line-height: 1.3;
+  }
+  .workbench-reason {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .related-bar {
+    padding-top: 2px;
+    gap: 4px 6px;
+  }
+  .workbench-inner :deep(.note-line) {
+    padding: 4px 0;
+    gap: 4px 10px;
+  }
+  .workbench-inner :deep(.note-title) {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .secret-warn-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-top: 2px;
+  }
+  .guard-strip,
+  .impact-bar {
+    padding: 5px 10px;
+    gap: 4px 10px;
+  }
+  .involved-panel {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .involved-card {
+    padding: 6px 8px;
+  }
+  .workbench-delta {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .partial-row {
+    gap: 6px 12px;
+    padding: 4px 0 6px;
+  }
+  .workbench-decision-bar {
+    padding: 7px 16px;
+  }
+}
+@media (max-width: 639.98px) {
+  .workbench-scroll {
+    padding: 8px 12px 16px;
+  }
+  .workbench-inner {
+    gap: 6px;
+  }
+  .workbench-head {
+    gap: 4px;
+    padding-bottom: 6px;
+  }
+  .workbench-title {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  .workbench-reason.is-clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .workbench-decision-bar {
+    padding: 8px 12px;
+  }
+  .decision-bar-inner {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .decision-actions {
+    flex: 1;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .decision-meta {
+    display: none;
+  }
 }
 @media (pointer: coarse) {
   .action-kbd {
     display: none;
+  }
+  .meta-preview-toggle {
+    min-height: 36px;
   }
 }
 .secret-warn-list {

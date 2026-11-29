@@ -784,7 +784,8 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1841px) {
   .credentials-shell {
-    border-inline: 1px solid var(--ui-border-muted);
+    border-inline: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
   }
 }
 .rail-col {

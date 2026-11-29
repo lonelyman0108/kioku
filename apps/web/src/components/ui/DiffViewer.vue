@@ -103,7 +103,7 @@ const resolvedMaxHeightPx = ref<number | null>(null)
 let rootObserver: ResizeObserver | null = null
 let tableObserver: ResizeObserver | null = null
 
-const canSplit = computed(() => props.allowSplit && containerWidth.value >= 600)
+const canSplit = computed(() => props.allowSplit && containerWidth.value >= 740)
 const isSplit = computed(() => canSplit.value && activeLayout.value === 'split')
 // 极窄容器下合并旧/新行号列为单列，释放更多正文可读宽度
 const isCompactUnified = computed(() => !isSplit.value && containerWidth.value < 480)
@@ -819,9 +819,15 @@ defineExpose({
 }
 
 /* 窄容器下隐藏双栏切换，避免过窄断行 */
-@container (max-width: 599.98px) {
+@container (max-width: 739.98px) {
   .layout-switch {
     display: none;
+  }
+}
+@media (pointer: coarse) {
+  .gap-btn,
+  .diff-expand-footer {
+    min-height: 36px;
   }
 }
 </style>

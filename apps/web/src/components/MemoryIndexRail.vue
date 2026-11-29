@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EntryFacetsSummary, EntryTab, EntryTabCounts, PinnedGroup } from '@kioku/contracts'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { icons } from '../icons'
 import { entryTabIcons, entryTabLabels } from '../labels'
@@ -64,210 +64,246 @@ function toggleFacet(kind: 'project' | 'realm' | 'runtime', value: string) {
   else if (kind === 'realm') emit('update:realm', props.realm === value ? null : value)
   else emit('update:runtime', props.runtime === value ? null : value)
 }
+
+const railScrollRef = ref<HTMLElement | null>(null)
+const hasMoreBelow = ref(false)
+let railObserver: ResizeObserver | null = null
+
+function updateScrollCue() {
+  const el = railScrollRef.value
+  if (!el) {
+    hasMoreBelow.value = false
+    return
+  }
+  hasMoreBelow.value = el.scrollHeight - el.clientHeight - el.scrollTop > 4
+}
+
+onMounted(() => {
+  updateScrollCue()
+  if (railScrollRef.value && typeof ResizeObserver !== 'undefined') {
+    railObserver = new ResizeObserver(updateScrollCue)
+    railObserver.observe(railScrollRef.value)
+  }
+})
+
+watch(
+  () => [props.facets, props.counts],
+  () => {
+    requestAnimationFrame(updateScrollCue)
+  },
+  { deep: true },
+)
+
+onBeforeUnmount(() => {
+  railObserver?.disconnect()
+  railObserver = null
+})
 </script>
 
 <template>
   <aside class="index-rail" aria-label="记忆目录与库状态">
-    <div class="rail-scroll">
-      <nav class="tree-group" aria-label="记忆视图">
-        <button
-          type="button"
-          class="tree-item"
-          :class="{ 'is-active': tab === 'all' }"
-          :aria-current="tab === 'all' ? 'page' : undefined"
-          @click="selectTab('all')"
-        >
-          <span class="tree-item-lead">
-            <UIcon :name="entryTabIcons.all" class="tree-icon" aria-hidden="true" />
-            <span>{{ entryTabLabels.all }}</span>
-          </span>
-          <span v-if="counts?.all !== undefined" class="tree-count tabular-nums">
-            {{ counts.all }}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          class="tree-item"
-          :class="{ 'is-active': tab === 'pinned' && pinnedGroup === null }"
-          :aria-current="tab === 'pinned' && pinnedGroup === null ? 'page' : undefined"
-          title="实线轨对应列表中的常驻记忆"
-          @click="selectTab('pinned')"
-        >
-          <span class="tree-item-lead">
-            <span class="rail-swatch solid" aria-hidden="true" />
-            <UIcon :name="entryTabIcons.pinned" class="tree-icon" aria-hidden="true" />
-            <span>{{ entryTabLabels.pinned }}</span>
-          </span>
-          <span v-if="counts?.pinned !== undefined" class="tree-count tabular-nums">
-            {{ counts.pinned }}
-          </span>
-        </button>
-
-        <div class="tree-children" role="group" aria-label="常驻分层">
+    <div class="rail-scroll-wrap" :class="{ 'has-more-below': hasMoreBelow }">
+      <div ref="railScrollRef" class="rail-scroll" @scroll="updateScrollCue">
+        <nav class="tree-group" aria-label="记忆视图">
           <button
             type="button"
-            class="tree-item tree-child"
-            :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'global_full' }"
-            :aria-current="tab === 'pinned' && pinnedGroup === 'global_full' ? 'page' : undefined"
-            :title="
-              overChars > 0
-                ? `全局全文超出预算 ${overChars.toLocaleString()} 字，点击按字数降序查看`
-                : '无场景限定的全局全文常驻（默认上限 3,500 字）'
-            "
-            @click="selectPinnedSub('global_full')"
+            class="tree-item"
+            :class="{ 'is-active': tab === 'all' }"
+            :aria-current="tab === 'all' ? 'page' : undefined"
+            @click="selectTab('all')"
           >
-            <span>全局全文</span>
-            <span class="tree-child-right">
-              <span v-if="overChars > 0" class="over-chip tabular-nums">
-                超+{{ overChars.toLocaleString() }}
-              </span>
-              <span v-if="counts" class="tree-count tabular-nums">{{ globalFullCount }}</span>
+            <span class="tree-item-lead">
+              <UIcon :name="entryTabIcons.all" class="tree-icon" aria-hidden="true" />
+              <span>{{ entryTabLabels.all }}</span>
+            </span>
+            <span v-if="counts?.all !== undefined" class="tree-count tabular-nums">
+              {{ counts.all }}
             </span>
           </button>
 
           <button
             type="button"
-            class="tree-item tree-child"
-            :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'scoped_full' }"
-            :aria-current="tab === 'pinned' && pinnedGroup === 'scoped_full' ? 'page' : undefined"
-            title="带项目、环境、场域或客户端限定的全文常驻记忆"
-            @click="selectPinnedSub('scoped_full')"
+            class="tree-item"
+            :class="{ 'is-active': tab === 'pinned' && pinnedGroup === null }"
+            :aria-current="tab === 'pinned' && pinnedGroup === null ? 'page' : undefined"
+            title="实线轨对应列表中的常驻记忆"
+            @click="selectTab('pinned')"
           >
-            <span>场景全文</span>
-            <span v-if="counts" class="tree-count tabular-nums">{{ scopedFullCount }}</span>
+            <span class="tree-item-lead">
+              <span class="rail-swatch solid" aria-hidden="true" />
+              <UIcon :name="entryTabIcons.pinned" class="tree-icon" aria-hidden="true" />
+              <span>{{ entryTabLabels.pinned }}</span>
+            </span>
+            <span v-if="counts?.pinned !== undefined" class="tree-count tabular-nums">
+              {{ counts.pinned }}
+            </span>
+          </button>
+
+          <div class="tree-children" role="group" aria-label="常驻分层">
+            <button
+              type="button"
+              class="tree-item tree-child"
+              :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'global_full' }"
+              :aria-current="tab === 'pinned' && pinnedGroup === 'global_full' ? 'page' : undefined"
+              :title="
+                overChars > 0
+                  ? `全局全文超出预算 ${overChars.toLocaleString()} 字，点击按字数降序查看`
+                  : '无场景限定的全局全文常驻（默认上限 3,500 字）'
+              "
+              @click="selectPinnedSub('global_full')"
+            >
+              <span>全局全文</span>
+              <span class="tree-child-right">
+                <span v-if="overChars > 0" class="over-chip tabular-nums">
+                  超+{{ overChars.toLocaleString() }}
+                </span>
+                <span v-if="counts" class="tree-count tabular-nums">{{ globalFullCount }}</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="tree-item tree-child"
+              :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'scoped_full' }"
+              :aria-current="tab === 'pinned' && pinnedGroup === 'scoped_full' ? 'page' : undefined"
+              title="带项目、环境、场域或客户端限定的全文常驻记忆"
+              @click="selectPinnedSub('scoped_full')"
+            >
+              <span>场景全文</span>
+              <span v-if="counts" class="tree-count tabular-nums">{{ scopedFullCount }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="tree-item tree-child"
+              :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'index' }"
+              :aria-current="tab === 'pinned' && pinnedGroup === 'index' ? 'page' : undefined"
+              title="仅在启动目录槽注入标题与概要的长篇记忆"
+              @click="selectPinnedSub('index')"
+            >
+              <span>目录常驻</span>
+              <span v-if="counts" class="tree-count tabular-nums">{{ indexPinnedCount }}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="tree-item"
+            :class="{ 'is-active': tab === 'regular' }"
+            :aria-current="tab === 'regular' ? 'page' : undefined"
+            @click="selectTab('regular')"
+          >
+            <span class="tree-item-lead">
+              <UIcon :name="entryTabIcons.regular" class="tree-icon" aria-hidden="true" />
+              <span>{{ entryTabLabels.regular }}</span>
+            </span>
+            <span v-if="counts?.regular !== undefined" class="tree-count tabular-nums">
+              {{ counts.regular }}
+            </span>
           </button>
 
           <button
             type="button"
-            class="tree-item tree-child"
-            :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'index' }"
-            :aria-current="tab === 'pinned' && pinnedGroup === 'index' ? 'page' : undefined"
-            title="仅在启动目录槽注入标题与概要的长篇记忆"
-            @click="selectPinnedSub('index')"
+            class="tree-item"
+            :class="{ 'is-active': tab === 'episodes' }"
+            :aria-current="tab === 'episodes' ? 'page' : undefined"
+            title="虚线轨对应列表中的近期会话摘要"
+            @click="selectTab('episodes')"
           >
-            <span>目录常驻</span>
-            <span v-if="counts" class="tree-count tabular-nums">{{ indexPinnedCount }}</span>
+            <span class="tree-item-lead">
+              <span class="rail-swatch dashed" aria-hidden="true" />
+              <UIcon :name="entryTabIcons.episodes" class="tree-icon" aria-hidden="true" />
+              <span>{{ entryTabLabels.episodes }}</span>
+            </span>
+            <span v-if="counts?.episodes !== undefined" class="tree-count tabular-nums">
+              {{ counts.episodes }}
+            </span>
           </button>
-        </div>
 
-        <button
-          type="button"
-          class="tree-item"
-          :class="{ 'is-active': tab === 'regular' }"
-          :aria-current="tab === 'regular' ? 'page' : undefined"
-          @click="selectTab('regular')"
-        >
-          <span class="tree-item-lead">
-            <UIcon :name="entryTabIcons.regular" class="tree-icon" aria-hidden="true" />
-            <span>{{ entryTabLabels.regular }}</span>
-          </span>
-          <span v-if="counts?.regular !== undefined" class="tree-count tabular-nums">
-            {{ counts.regular }}
-          </span>
-        </button>
+          <button
+            type="button"
+            class="tree-item"
+            :class="{ 'is-active': tab === 'trash' }"
+            :aria-current="tab === 'trash' ? 'page' : undefined"
+            @click="selectTab('trash')"
+          >
+            <span class="tree-item-lead">
+              <UIcon :name="entryTabIcons.trash" class="tree-icon" aria-hidden="true" />
+              <span>{{ entryTabLabels.trash }}</span>
+            </span>
+            <span v-if="counts?.trash !== undefined" class="tree-count tabular-nums">
+              {{ counts.trash }}
+            </span>
+          </button>
+        </nav>
 
-        <button
-          type="button"
-          class="tree-item"
-          :class="{ 'is-active': tab === 'episodes' }"
-          :aria-current="tab === 'episodes' ? 'page' : undefined"
-          title="虚线轨对应列表中的近期会话摘要"
-          @click="selectTab('episodes')"
-        >
-          <span class="tree-item-lead">
-            <span class="rail-swatch dashed" aria-hidden="true" />
-            <UIcon :name="entryTabIcons.episodes" class="tree-icon" aria-hidden="true" />
-            <span>{{ entryTabLabels.episodes }}</span>
-          </span>
-          <span v-if="counts?.episodes !== undefined" class="tree-count tabular-nums">
-            {{ counts.episodes }}
-          </span>
-        </button>
+        <template v-if="hasSceneFacets">
+          <div class="rail-divider" aria-hidden="true" />
+          <div class="rail-section-title">常用场景直达</div>
 
-        <button
-          type="button"
-          class="tree-item"
-          :class="{ 'is-active': tab === 'trash' }"
-          :aria-current="tab === 'trash' ? 'page' : undefined"
-          @click="selectTab('trash')"
-        >
-          <span class="tree-item-lead">
-            <UIcon :name="entryTabIcons.trash" class="tree-icon" aria-hidden="true" />
-            <span>{{ entryTabLabels.trash }}</span>
-          </span>
-          <span v-if="counts?.trash !== undefined" class="tree-count tabular-nums">
-            {{ counts.trash }}
-          </span>
-        </button>
-      </nav>
-
-      <template v-if="hasSceneFacets">
-        <div class="rail-divider" aria-hidden="true" />
-        <div class="rail-section-title">常用场景直达</div>
-
-        <div class="facet-stack">
-          <div v-if="facets?.projects.length" class="facet-group">
-            <div class="facet-heading">
-              <UIcon :name="icons.project" class="facet-icon" aria-hidden="true" />
-              <span>项目</span>
+          <div class="facet-stack">
+            <div v-if="facets?.projects.length" class="facet-group">
+              <div class="facet-heading">
+                <UIcon :name="icons.project" class="facet-icon" aria-hidden="true" />
+                <span>项目</span>
+              </div>
+              <div class="facet-chips">
+                <button
+                  v-for="p in facets.projects.slice(0, 12)"
+                  :key="`p:${p}`"
+                  type="button"
+                  class="facet-chip font-mono"
+                  :class="{ 'is-active': project === p }"
+                  :aria-pressed="project === p"
+                  @click="toggleFacet('project', p)"
+                >
+                  {{ p }}
+                </button>
+              </div>
             </div>
-            <div class="facet-chips">
-              <button
-                v-for="p in facets.projects.slice(0, 12)"
-                :key="`p:${p}`"
-                type="button"
-                class="facet-chip font-mono"
-                :class="{ 'is-active': project === p }"
-                :aria-pressed="project === p"
-                @click="toggleFacet('project', p)"
-              >
-                {{ p }}
-              </button>
-            </div>
-          </div>
 
-          <div v-if="facets?.realms.length" class="facet-group">
-            <div class="facet-heading">
-              <UIcon :name="icons.realm" class="facet-icon" aria-hidden="true" />
-              <span>场域</span>
+            <div v-if="facets?.realms.length" class="facet-group">
+              <div class="facet-heading">
+                <UIcon :name="icons.realm" class="facet-icon" aria-hidden="true" />
+                <span>场域</span>
+              </div>
+              <div class="facet-chips">
+                <button
+                  v-for="r in facets.realms.slice(0, 8)"
+                  :key="`r:${r}`"
+                  type="button"
+                  class="facet-chip"
+                  :class="{ 'is-active': realm === r }"
+                  :aria-pressed="realm === r"
+                  @click="toggleFacet('realm', r)"
+                >
+                  {{ r }}
+                </button>
+              </div>
             </div>
-            <div class="facet-chips">
-              <button
-                v-for="r in facets.realms.slice(0, 8)"
-                :key="`r:${r}`"
-                type="button"
-                class="facet-chip"
-                :class="{ 'is-active': realm === r }"
-                :aria-pressed="realm === r"
-                @click="toggleFacet('realm', r)"
-              >
-                {{ r }}
-              </button>
+
+            <div v-if="facets?.runtimes?.length" class="facet-group">
+              <div class="facet-heading">
+                <UIcon :name="icons.terminal" class="facet-icon" aria-hidden="true" />
+                <span>客户端</span>
+              </div>
+              <div class="facet-chips">
+                <button
+                  v-for="rt in facets.runtimes.slice(0, 8)"
+                  :key="`rt:${rt}`"
+                  type="button"
+                  class="facet-chip"
+                  :class="{ 'is-active': runtime === rt }"
+                  :aria-pressed="runtime === rt"
+                  @click="toggleFacet('runtime', rt)"
+                >
+                  {{ runtimeName(rt) }}
+                </button>
+              </div>
             </div>
           </div>
-
-          <div v-if="facets?.runtimes?.length" class="facet-group">
-            <div class="facet-heading">
-              <UIcon :name="icons.terminal" class="facet-icon" aria-hidden="true" />
-              <span>客户端</span>
-            </div>
-            <div class="facet-chips">
-              <button
-                v-for="rt in facets.runtimes.slice(0, 8)"
-                :key="`rt:${rt}`"
-                type="button"
-                class="facet-chip"
-                :class="{ 'is-active': runtime === rt }"
-                :aria-pressed="runtime === rt"
-                @click="toggleFacet('runtime', rt)"
-              >
-                {{ runtimeName(rt) }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </template>
+        </template>
+      </div>
     </div>
 
     <div class="health-strip">
@@ -340,11 +376,27 @@ function toggleFacet(kind: 'project' | 'realm' | 'runtime', value: string) {
   min-height: 0;
   background: var(--ui-bg-muted);
 }
+.rail-scroll-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.rail-scroll-wrap.has-more-below::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 18px;
+  border-bottom: 1px solid var(--ui-rule);
+  background: linear-gradient(to bottom, transparent, var(--ui-bg-muted));
+  pointer-events: none;
+}
 .rail-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 8px 14px;
+  padding: 10px 8px 16px;
 }
 .tree-group {
   display: flex;
@@ -584,5 +636,25 @@ function toggleFacet(kind: 'project' | 'realm' | 'runtime', value: string) {
 .health-pending {
   font-weight: 600;
   color: var(--ui-error);
+}
+@media (pointer: coarse) {
+  .tree-item {
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+  .tree-child {
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+  .facet-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+  .health-link-row {
+    min-height: 36px;
+    padding: 6px 0;
+  }
 }
 </style>

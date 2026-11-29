@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useViewport } from '../composables/useViewport'
 import {
   computeStructuredDiff,
   diffEntrySnapshots,
@@ -137,6 +138,15 @@ watch(diffContext, (next) => {
 
 const listRef = ref<HTMLElement | null>(null)
 const diffViewerRef = ref<InstanceType<typeof DiffViewer> | null>(null)
+const viewport = useViewport()
+const isNarrowHistory = computed(() => viewport.value.width < 640)
+const attrExpanded = ref(false)
+const collapseAttrCard = computed(
+  () =>
+    isNarrowHistory.value &&
+    inspectorHasContentDiff.value &&
+    inspectorFieldChanges.value.length > 0,
+)
 
 const restoringItem = ref<EntryHistoryItem | null>(null)
 const restoring = ref(false)
@@ -287,6 +297,7 @@ function selectItem(item: EntryHistoryItem) {
     baseItemId.value = null
   }
   activeItemId.value = item.id
+  attrExpanded.value = false
   mobileDetailOpen.value = true
   if (!item.snapshot) {
     baseItemId.value = null
@@ -626,7 +637,7 @@ async function confirmRestore() {
                     color="neutral"
                     variant="ghost"
                     :icon="icons.back"
-                    class="mobile-back"
+                    class="mobile-back shrink-0 whitespace-nowrap"
                     @click="mobileDetailOpen = false"
                   >
                     时间线
@@ -847,11 +858,31 @@ async function confirmRestore() {
               <!-- 变更对比模式 -->
               <template v-else-if="inspectTab === 'diff' && inspectorAfter !== null">
                 <div v-if="inspectorFieldChanges.length" class="attr-card">
-                  <div class="attr-card-head">
+                  <button
+                    v-if="collapseAttrCard"
+                    type="button"
+                    class="attr-card-toggle"
+                    :aria-expanded="attrExpanded"
+                    @click="attrExpanded = !attrExpanded"
+                  >
+                    <span class="attr-card-toggle-lead">
+                      <UIcon
+                        :name="attrExpanded ? icons.chevronDown : icons.chevronRight"
+                        class="attr-card-icon"
+                        aria-hidden="true"
+                      />
+                      <UIcon :name="icons.sliders" class="attr-card-icon" aria-hidden="true" />
+                      <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
+                    </span>
+                    <span class="attr-card-toggle-hint">
+                      {{ inspectorFieldChanges.map((fc) => fc.label).join('、') }}
+                    </span>
+                  </button>
+                  <div v-else class="attr-card-head">
                     <UIcon :name="icons.sliders" class="attr-card-icon" aria-hidden="true" />
                     <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
                   </div>
-                  <table class="attr-table">
+                  <table v-if="!collapseAttrCard || attrExpanded" class="attr-table">
                     <thead>
                       <tr>
                         <th class="attr-col-name">属性</th>
@@ -1163,6 +1194,8 @@ async function confirmRestore() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .compare-picker-label {
   display: inline-flex;
@@ -1179,8 +1212,8 @@ async function confirmRestore() {
   height: 13px;
 }
 .compare-select {
-  min-width: 13rem;
-  max-width: 22rem;
+  min-width: 0;
+  width: min(100%, 22rem);
 }
 
 /* 右侧主审查区 */
@@ -1213,7 +1246,7 @@ async function confirmRestore() {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 14rem;
 }
 .commit-title {
   font-size: 15px;
@@ -1224,9 +1257,11 @@ async function confirmRestore() {
 }
 .commit-actions {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  flex: none;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 .commit-meta {
   display: flex;
@@ -1296,6 +1331,34 @@ async function confirmRestore() {
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-toned);
+}
+.attr-card-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  background: var(--ui-bg-muted);
+  font-size: 12px;
+  color: var(--ui-text-toned);
+  text-align: left;
+  cursor: pointer;
+}
+.attr-card-toggle-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-weight: 600;
+}
+.attr-card-toggle-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-muted);
 }
 .attr-card-icon {
   display: inline-block;
@@ -1425,7 +1488,7 @@ async function confirmRestore() {
 .mobile-back {
   display: none;
 }
-@container (max-width: 639.98px) {
+@container (max-width: 739.98px) {
   .split-toggle {
     display: none;
   }
@@ -1445,6 +1508,54 @@ async function confirmRestore() {
   }
   .mobile-back {
     display: inline-flex;
+  }
+  .ws-commit-bar {
+    padding: 10px 14px;
+  }
+  .commit-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .commit-title-wrap {
+    flex: none;
+    flex-wrap: wrap;
+  }
+  .commit-actions {
+    width: 100%;
+  }
+  .compare-picker {
+    display: flex;
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .compare-select {
+    flex: 1 1 10rem;
+    width: min(100%, 22rem);
+  }
+  .ws-toolbar {
+    padding: 6px 14px;
+  }
+  .ws-body {
+    padding: 12px 14px 20px;
+  }
+}
+@media (max-width: 639.98px) {
+  .ws-commit-bar {
+    gap: 4px;
+    padding: 8px 12px;
+  }
+  .commit-title {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .ws-toolbar {
+    padding: 5px 12px;
+    gap: 6px;
+  }
+  .ws-body {
+    padding: 10px 12px 16px;
+    gap: 10px;
   }
 }
 </style>
