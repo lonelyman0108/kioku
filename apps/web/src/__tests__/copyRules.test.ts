@@ -6,9 +6,10 @@ const ENGLISH_TERMS = /(?<![\w/`.])(disclosure|priority|secret|boot)(?![\w/:`])/
 const URI = /(?<![\w/`.])URI(?![\w`])/
 const ACCESS_KEY = /(?<![\w/`.])Keys?(?![\w`])/i
 
-// 上游模型接口的 API Key 字段仅在模型设置页中允许出现
+// 上游模型接口的 API Key 字段仅在模型设置相关组件中允许出现
 const UPSTREAM_KEYS: [file: string, names: RegExp][] = [
   ['/components/ModelSettings.vue', /API Key/g],
+  ['/components/ModelLibrarySettings.vue', /API Key/g],
 ]
 
 const BANNED: [RegExp, string][] = [

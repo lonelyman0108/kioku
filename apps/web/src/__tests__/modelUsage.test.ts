@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import {
   buildPaginationItems,
   computeAxisLabelFlags,
@@ -89,5 +90,11 @@ describe('模型调用用量格式化与分页辅助函数', () => {
 
     const wide7 = computeAxisLabelFlags(7, 1200, 58)
     expect(wide7).toEqual([true, true, true, true, true, true, true])
+  })
+
+  it('从模型库多渠道与历史调用收集全部对话与嵌入模型供定价表使用', () => {
+    expect(modelUsageSettings).toContain('for (const provider of ms?.providers ?? [])')
+    expect(modelUsageSettings).toContain('for (const item of provider.models)')
+    expect(modelUsageSettings).toContain('add(item.model, item.kind)')
   })
 })

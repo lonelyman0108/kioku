@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { versionLabel } from '@kioku/contracts'
+import {
+  versionLabel,
+  type ModelKind,
+  type ModelRef,
+  type ModelsSettingsResponse,
+} from '@kioku/contracts'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,8 +28,19 @@ const section = computed<SettingsSection>(() =>
   resolveSettingsSection(route.params.tab, route.params.sub, route.query.sub),
 )
 
-const isModelSection = (value: SettingsSection): value is 'embed' | 'chat' | 'schedule' =>
-  value === 'embed' || value === 'chat' || value === 'schedule'
+const isModelSection = (value: SettingsSection): value is 'models' | 'routing' | 'schedule' =>
+  value === 'models' || value === 'routing' || value === 'schedule'
+
+function isModelRefActive(
+  data: ModelsSettingsResponse,
+  ref: ModelRef | null,
+  kind: ModelKind,
+): boolean {
+  if (!ref) return false
+  const provider = data.providers.find((p) => p.id === ref.providerId)
+  if (!provider || !provider.enabled) return false
+  return provider.models.some((m) => m.id === ref.modelId && m.kind === kind)
+}
 
 // 与子视图共用查询缓存，用于左目录轨状态微标
 const keysQuery = useQuery({
@@ -57,20 +73,36 @@ const activeKeyCount = computed(() => {
   return items.filter((k) => !k.revokedAt).length
 })
 
-const embedMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
+const modelsLibraryMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
   const data = modelsQuery.data.value
   if (!data) return null
-  if (!data.embedding?.enabled) return { text: '未配置', tone: 'warn' }
-  const { total, embedded } = data.embeddingCoverage
-  if (total <= 0) return { text: '已启用', tone: 'ok' }
-  const pct = Math.round((embedded / total) * 100)
-  return { text: `${pct}%`, tone: pct >= 100 ? 'ok' : 'warn' }
+  const totalModels = data.providers.reduce((sum, provider) => sum + provider.models.length, 0)
+  if (totalModels <= 0) return { text: '未配置', tone: 'warn' }
+  return { text: String(totalModels), tone: 'muted' }
 })
 
-const chatMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
+const routingMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
   const data = modelsQuery.data.value
   if (!data) return null
-  return data.chatLlm?.enabled ? { text: '已启用', tone: 'ok' } : { text: '未配置', tone: 'warn' }
+  const embedReady =
+    Boolean(data.embedding?.enabled) ||
+    isModelRefActive(data, data.bindings.embedding.modelRef, 'embedding')
+  const organizeReady =
+    Boolean(data.chatLlm?.enabled) ||
+    isModelRefActive(data, data.bindings.organize.modelRef, 'chat_llm')
+  const fastReady =
+    data.bindings.fast.mode === 'inherit'
+      ? organizeReady
+      : isModelRefActive(data, data.bindings.fast.modelRef, 'chat_llm')
+  const readyCount = (embedReady ? 1 : 0) + (fastReady ? 1 : 0) + (organizeReady ? 1 : 0)
+  if (readyCount === 0) return { text: '未配置', tone: 'warn' }
+  const { total, embedded } = data.embeddingCoverage
+  if (embedReady && total > 0 && embedded < total) {
+    const pct = Math.round((embedded / total) * 100)
+    return { text: `索引 ${pct}%`, tone: 'warn' }
+  }
+  if (readyCount === 3) return { text: '3/3', tone: 'ok' }
+  return { text: `${readyCount}/3`, tone: 'muted' }
 })
 
 const scheduleMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
@@ -122,8 +154,8 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
     id: 'models',
     label: '模型与整理',
     items: [
-      { value: 'embed', label: '嵌入与索引', icon: icons.database, meta: embedMeta.value },
-      { value: 'chat', label: '对话与整理', icon: icons.sparkles, meta: chatMeta.value },
+      { value: 'models', label: '模型库', icon: icons.models, meta: modelsLibraryMeta.value },
+      { value: 'routing', label: '功能选用', icon: icons.sliders, meta: routingMeta.value },
       { value: 'schedule', label: '定时计划', icon: icons.clock, meta: scheduleMeta.value },
       { value: 'usage', label: '调用与用量', icon: icons.barChart, meta: usageMeta.value },
     ],
