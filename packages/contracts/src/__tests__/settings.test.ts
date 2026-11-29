@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  FAST_SLOT_MODES,
+  MODEL_SLOTS,
+  ModelBindingsConfig,
+  ModelProviderInput,
+  ModelsSettingsResponse,
+  TestModelRequest,
+  UpdateModelsSettingsRequest,
+} from '../settings'
+
+describe('模型库与功能选用契约', () => {
+  it('校验渠道与内嵌模型结构、唯一标识与地址规范化', () => {
+    expect(MODEL_SLOTS).toEqual(['embedding', 'fast', 'organize'])
+    expect(FAST_SLOT_MODES).toEqual(['inherit', 'custom'])
+
+    const parsed = ModelProviderInput.parse({
+      id: 'p_main',
+      name: '  主力网关  ',
+      baseUrl: 'https://api.example.com/v1///',
+      apiKey: 'sk-test-token',
+      models: [
+        { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-large' },
+        { id: 'm_fast', kind: 'chat_llm', model: 'gpt-4o-mini', label: '轻量快速' },
+      ],
+    })
+    expect(parsed.name).toBe('主力网关')
+    expect(parsed.baseUrl).toBe('https://api.example.com/v1')
+    expect(parsed.enabled).toBe(true)
+    expect(parsed.models).toHaveLength(2)
+
+    expect(
+      ModelProviderInput.safeParse({
+        id: 'p_dup',
+        name: '重复模型标识',
+        baseUrl: 'https://api.example.com/v1',
+        models: [
+          { id: 'm1', kind: 'chat_llm', model: 'a' },
+          { id: 'm1', kind: 'chat_llm', model: 'b' },
+        ],
+      }).success,
+    ).toBe(false)
+
+    expect(
+      UpdateModelsSettingsRequest.safeParse({
+        providers: [
+          { id: 'p1', name: '渠道一', baseUrl: 'https://a.example.com/v1', models: [] },
+          { id: 'p1', name: '渠道二', baseUrl: 'https://b.example.com/v1', models: [] },
+        ],
+      }).success,
+    ).toBe(false)
+  })
+
+  it('校验三槽位绑定、兼容投影与渠道测试参数', () => {
+    const bindings = ModelBindingsConfig.parse({
+      embedding: { modelRef: { providerId: 'p_main', modelId: 'm_embed' } },
+      fast: { modelRef: null, reasoningEffort: 'low' },
+      organize: {
+        modelRef: { providerId: 'p_main', modelId: 'm_pro' },
+        reasoningEffort: 'medium',
+      },
+    })
+    expect(bindings.fast.mode).toBe('inherit')
+    expect(bindings.fast.reasoningEffort).toBe('low')
+
+    const resp = ModelsSettingsResponse.parse({
+      providers: [
+        {
+          id: 'p_main',
+          name: '主力网关',
+          baseUrl: 'https://api.example.com/v1',
+          hasApiKey: true,
+          enabled: true,
+          models: [
+            { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-large' },
+            { id: 'm_pro', kind: 'chat_llm', model: 'gpt-5' },
+          ],
+        },
+      ],
+      bindings,
+      embedding: {
+        baseUrl: 'https://api.example.com/v1',
+        model: 'text-embedding-3-large',
+        hasApiKey: true,
+        enabled: true,
+      },
+      chatLlm: {
+        baseUrl: 'https://api.example.com/v1',
+        model: 'gpt-5',
+        hasApiKey: true,
+        enabled: true,
+        reasoningEffort: 'medium',
+        taskReasoningEffort: { fast: 'low', organize: 'medium' },
+      },
+      dream: { enabled: true, intervalHours: 24 },
+      embeddingCoverage: { total: 10, embedded: 10, model: 'text-embedding-3-large' },
+      hasMasterKey: true,
+    })
+    expect(resp.providers).toHaveLength(1)
+    expect(resp.bindings.organize.reasoningEffort).toBe('medium')
+
+    const testReq = TestModelRequest.parse({
+      kind: 'chat_llm',
+      baseUrl: 'https://api.example.com/v1/',
+      model: 'gpt-5',
+      useSavedKey: true,
+      providerId: 'p_main',
+      reasoningEffort: 'low',
+    })
+    expect(testReq.baseUrl).toBe('https://api.example.com/v1')
+    expect(testReq.providerId).toBe('p_main')
+  })
+})

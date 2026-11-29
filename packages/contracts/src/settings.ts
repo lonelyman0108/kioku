@@ -8,6 +8,12 @@ export const MODEL_KINDS = ['embedding', 'chat_llm'] as const
 export const ModelKind = z.enum(MODEL_KINDS)
 export type ModelKind = z.infer<typeof ModelKind>
 
+export const MODEL_SLOTS = ['embedding', 'fast', 'organize'] as const
+export type ModelSlot = (typeof MODEL_SLOTS)[number]
+
+export const FAST_SLOT_MODES = ['inherit', 'custom'] as const
+export type FastSlotMode = (typeof FAST_SLOT_MODES)[number]
+
 export const REASONING_EFFORTS = [
   'default',
   'off',
@@ -26,6 +32,33 @@ export const TaskReasoningEffort = z.object({
   organize: ReasoningEffort.optional(),
 })
 export type TaskReasoningEffort = z.infer<typeof TaskReasoningEffort>
+
+const ModelProviderId = z
+  .string()
+  .trim()
+  .min(1, '渠道标识不能为空')
+  .max(64, '渠道标识最多 64 个字符')
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, '渠道标识仅支持字母、数字、下划线与连字符')
+
+const ProviderModelId = z
+  .string()
+  .trim()
+  .min(1, '模型标识不能为空')
+  .max(64, '模型标识最多 64 个字符')
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, '模型标识仅支持字母、数字、下划线与连字符')
+
+const ProviderName = z
+  .string()
+  .trim()
+  .min(1, '请填写渠道名称')
+  .max(80, '渠道名称最多 80 个字符')
+  .regex(/^\P{Cc}*$/u, '渠道名称不能含控制字符')
+
+const ProviderModelLabel = z
+  .string()
+  .trim()
+  .max(80, '展示别名最多 80 个字符')
+  .regex(/^\P{Cc}*$/u, '展示别名不能含控制字符')
 
 const ModelBaseUrl = z
   .string()
@@ -46,6 +79,78 @@ const ModelName = z
   .regex(/^\P{Cc}*$/u, '模型名称不能含控制字符')
 
 const ModelApiKey = z.string().trim().max(1024, 'API Key 最多 1024 个字符')
+
+export const ModelRef = z.object({
+  providerId: ModelProviderId,
+  modelId: ProviderModelId,
+})
+export type ModelRef = z.infer<typeof ModelRef>
+
+export const ProviderModelItem = z.object({
+  id: ProviderModelId,
+  kind: ModelKind,
+  model: ModelName,
+  label: ProviderModelLabel.optional(),
+})
+export type ProviderModelItem = z.infer<typeof ProviderModelItem>
+
+export const ModelProviderConfig = z.object({
+  id: ModelProviderId,
+  name: z.string(),
+  baseUrl: z.string(),
+  hasApiKey: z.boolean(),
+  enabled: z.boolean(),
+  models: z.array(ProviderModelItem),
+})
+export type ModelProviderConfig = z.infer<typeof ModelProviderConfig>
+
+export const ModelProviderInput = z
+  .object({
+    id: ModelProviderId,
+    name: ProviderName,
+    baseUrl: ModelBaseUrl,
+    // undefined 表示保留原密钥，null 或空字符串表示清除密钥，非空字符串表示覆盖
+    apiKey: ModelApiKey.nullable().optional(),
+    enabled: z.boolean().default(true),
+    models: z.array(ProviderModelItem).max(64, '单个渠道最多配置 64 个模型'),
+  })
+  .refine(
+    (provider) => new Set(provider.models.map((m) => m.id)).size === provider.models.length,
+    '同一渠道下的模型标识不能重复',
+  )
+export type ModelProviderInput = z.infer<typeof ModelProviderInput>
+
+export const EmbeddingSlotBinding = z.object({
+  modelRef: ModelRef.nullable(),
+})
+export type EmbeddingSlotBinding = z.infer<typeof EmbeddingSlotBinding>
+
+export const FastSlotBinding = z.object({
+  mode: z.enum(FAST_SLOT_MODES).default('inherit'),
+  modelRef: ModelRef.nullable(),
+  reasoningEffort: ReasoningEffort.default('default'),
+})
+export type FastSlotBinding = z.infer<typeof FastSlotBinding>
+
+export const OrganizeSlotBinding = z.object({
+  modelRef: ModelRef.nullable(),
+  reasoningEffort: ReasoningEffort.default('default'),
+})
+export type OrganizeSlotBinding = z.infer<typeof OrganizeSlotBinding>
+
+export const ModelBindingsConfig = z.object({
+  embedding: EmbeddingSlotBinding,
+  fast: FastSlotBinding,
+  organize: OrganizeSlotBinding,
+})
+export type ModelBindingsConfig = z.infer<typeof ModelBindingsConfig>
+
+export const UpdateModelBindingsInput = z.object({
+  embedding: EmbeddingSlotBinding.optional(),
+  fast: FastSlotBinding.optional(),
+  organize: OrganizeSlotBinding.optional(),
+})
+export type UpdateModelBindingsInput = z.infer<typeof UpdateModelBindingsInput>
 
 export const ModelEndpointConfig = z.object({
   baseUrl: z.string(),
@@ -109,6 +214,9 @@ export const EmbeddingCoverage = z.object({
 export type EmbeddingCoverage = z.infer<typeof EmbeddingCoverage>
 
 export const ModelsSettingsResponse = z.object({
+  providers: z.array(ModelProviderConfig),
+  bindings: ModelBindingsConfig,
+  // 派生兼容投影：与 bindings.embedding / bindings.organize 保持同步
   embedding: ModelEndpointConfig.nullable(),
   chatLlm: ModelEndpointConfig.nullable(),
   dream: DreamSettingsConfig,
@@ -118,6 +226,12 @@ export const ModelsSettingsResponse = z.object({
 export type ModelsSettingsResponse = z.infer<typeof ModelsSettingsResponse>
 
 export const UpdateModelsSettingsRequest = z.object({
+  providers: z
+    .array(ModelProviderInput)
+    .max(32, '最多配置 32 个渠道')
+    .refine((list) => new Set(list.map((p) => p.id)).size === list.length, '渠道标识不能重复')
+    .optional(),
+  bindings: UpdateModelBindingsInput.optional(),
   embedding: ModelEndpointInput.nullable().optional(),
   chatLlm: ModelEndpointInput.nullable().optional(),
   dream: UpdateDreamSettingsInput.optional(),
@@ -130,6 +244,7 @@ export const TestModelRequest = z.object({
   model: ModelName,
   apiKey: ModelApiKey.optional(),
   useSavedKey: z.boolean().default(false),
+  providerId: ModelProviderId.optional(),
   reasoningEffort: ReasoningEffort.optional(),
 })
 export type TestModelRequest = z.infer<typeof TestModelRequest>
