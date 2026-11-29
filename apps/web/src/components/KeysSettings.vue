@@ -79,7 +79,8 @@ function resetFilter() {
   Object.assign(filter, createDefaultKeyFilter())
 }
 
-// 右侧接入辅助轨：客户端配置示例折叠与切换
+// 右侧接入辅助轨与窄屏快速接入摘要条：折叠与切换
+const quickConnectOpen = ref(false)
 const configExpanded = ref(false)
 const configTab = ref<'claude' | 'codex'>('claude')
 const configTabItems = [
@@ -223,6 +224,81 @@ async function confirmRevoke() {
       <div class="read-layout has-rail">
         <!-- 左侧主区：访问密钥筛选与纸墨清单 -->
         <div class="read-main">
+          <!-- 窄屏快速接入命令摘要条（宽屏双栏时右侧辅助轨直接可见，本条自动隐藏） -->
+          <section class="quick-connect-strip" aria-label="快速接入命令">
+            <div class="quick-connect-head">
+              <button
+                type="button"
+                class="quick-connect-toggle"
+                :aria-expanded="quickConnectOpen"
+                @click="quickConnectOpen = !quickConnectOpen"
+              >
+                <UIcon
+                  :name="quickConnectOpen ? icons.chevronDown : icons.chevronRight"
+                  class="rail-disclosure-icon"
+                  aria-hidden="true"
+                />
+                <UIcon :name="icons.terminal" class="rail-disclosure-icon" aria-hidden="true" />
+                <span class="quick-connect-title">快速接入命令</span>
+                <code class="quick-connect-preview font-mono">{{ loginCmd }}</code>
+              </button>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.copy"
+                class="shrink-0 whitespace-nowrap"
+                @click="copy(loginCmd, '已复制登录命令')"
+              >
+                复制命令
+              </UButton>
+            </div>
+            <div v-if="quickConnectOpen" class="quick-connect-body">
+              <div class="rail-code-block">
+                <div class="rail-code-head">
+                  <span class="rail-code-label">
+                    <UIcon :name="icons.terminal" class="rail-mini-icon" aria-hidden="true" />
+                    <span>命令行一键登录</span>
+                  </span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="icons.copy"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="copy(loginCmd, '已复制登录命令')"
+                  >
+                    复制
+                  </UButton>
+                </div>
+                <div class="rail-code-line">
+                  <code class="rail-code-val font-mono">{{ loginCmd }}</code>
+                </div>
+              </div>
+              <div class="rail-code-block">
+                <div class="rail-code-head">
+                  <span class="rail-code-label">
+                    <UIcon :name="icons.globe" class="rail-mini-icon" aria-hidden="true" />
+                    <span>MCP 端点</span>
+                  </span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="icons.copy"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="copy(mcpUrl, '已复制 MCP 地址')"
+                  >
+                    复制
+                  </UButton>
+                </div>
+                <div class="rail-code-line">
+                  <code class="rail-code-val font-mono">{{ mcpUrl }}</code>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="paper-section">
             <SectionHeading title="访问密钥" :icon="icons.keys" :level="2">
               <template #hint>
@@ -737,6 +813,54 @@ async function confirmRevoke() {
 }
 .read-main {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.quick-connect-strip {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.quick-connect-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.quick-connect-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 2px;
+  font-size: 12px;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+}
+.quick-connect-title {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.quick-connect-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.quick-connect-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-bg);
 }
 .read-rail {
   min-width: 0;
@@ -744,6 +868,9 @@ async function confirmRevoke() {
   border-top: 1px solid var(--ui-border);
 }
 @container (min-width: 860px) {
+  .quick-connect-strip {
+    display: none;
+  }
   .read-layout.has-rail {
     grid-template-columns: minmax(0, 1fr) 296px;
     gap: 28px;
@@ -1113,6 +1240,30 @@ async function confirmRevoke() {
     align-items: center;
     justify-content: space-between;
     width: 100%;
+  }
+}
+@media (max-width: 639.98px) {
+  .key-filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .filter-search-wrap {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .filter-select {
+    width: 100%;
+    min-width: 0;
+  }
+  .quick-connect-preview {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .quick-connect-toggle,
+  .rail-disclosure-toggle {
+    min-height: 36px;
   }
 }
 </style>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   buildPaginationItems,
+  computeAxisLabelFlags,
   createFreePricingRule,
   findMatchingPricingPreset,
   formatCompactTokens,
@@ -70,5 +71,23 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(buildPaginationItems(1, 12)).toEqual([1, 2, 3, 4, 'ellipsis', 12])
     expect(buildPaginationItems(6, 12)).toEqual([1, 'ellipsis', 5, 6, 7, 'ellipsis', 12])
     expect(buildPaginationItems(11, 12)).toEqual([1, 'ellipsis', 9, 10, 11, 12])
+  })
+
+  it('按容器实际绘图宽动态抽稀横轴标签且避免首尾碰撞', () => {
+    expect(computeAxisLabelFlags(0, 300)).toEqual([])
+    expect(computeAxisLabelFlags(1, 300)).toEqual([true])
+
+    const narrow24 = computeAxisLabelFlags(24, 240, 52)
+    expect(narrow24[0]).toBe(true)
+    expect(narrow24[23]).toBe(true)
+    const narrowShown = narrow24.flatMap((v, idx) => (v ? [idx] : []))
+    expect(narrowShown.length).toBeLessThanOrEqual(6)
+    for (let i = 1; i < narrowShown.length; i += 1) {
+      const gapPx = (narrowShown[i]! - narrowShown[i - 1]!) * (240 / 24)
+      expect(gapPx).toBeGreaterThanOrEqual(52 * 0.85)
+    }
+
+    const wide7 = computeAxisLabelFlags(7, 1200, 58)
+    expect(wide7).toEqual([true, true, true, true, true, true, true])
   })
 })

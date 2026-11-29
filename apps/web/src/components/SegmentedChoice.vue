@@ -41,19 +41,24 @@ const name = useId()
 <style scoped>
 .segmented {
   display: inline-flex;
-  flex: none;
+  flex-wrap: wrap;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   margin: 0;
-  padding: 0;
-  border: 1px solid var(--ui-border-accented);
+  padding: 1px 0 0 1px;
+  border: 0;
 }
 .segment {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: 29px;
+  max-width: 100%;
+  margin: -1px 0 0 -1px;
   padding: 0 10px;
+  border: 1px solid var(--ui-border-accented);
   font-size: 13px;
   line-height: 1;
   white-space: nowrap;
@@ -61,7 +66,7 @@ const name = useId()
   cursor: pointer;
 }
 .segmented.compact .segment {
-  height: 26px;
+  height: 27px;
   padding: 0 8px;
   font-size: 12px;
   gap: 4px;
@@ -72,13 +77,12 @@ const name = useId()
   width: 13px;
   height: 13px;
 }
-.segment + .segment {
-  border-left: 1px solid var(--ui-border-accented);
-}
 .segment:hover:not(.disabled):not(.on) {
   background: var(--ui-bg-muted);
 }
 .segment.on {
+  z-index: 1;
+  border-color: var(--ui-selected);
   background: var(--ui-selected);
   color: var(--ui-on-selected);
   font-weight: 500;
@@ -88,8 +92,20 @@ const name = useId()
   cursor: not-allowed;
 }
 .segment:has(input:focus-visible) {
-  z-index: 1;
+  z-index: 2;
   outline: 2px solid var(--ui-text-highlighted);
   outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .segment {
+    height: auto;
+    min-height: 36px;
+    padding: 6px 11px;
+  }
+  .segmented.compact .segment {
+    height: auto;
+    min-height: 34px;
+    padding: 5px 10px;
+  }
 }
 </style>

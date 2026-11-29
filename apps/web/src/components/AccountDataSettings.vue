@@ -357,14 +357,14 @@ async function confirmKickOthers() {
                   </p>
                   <p class="device-meta">
                     <code class="font-mono">{{ session.clientAddress ?? '未知地址' }}</code>
-                    <span aria-hidden="true">·</span>
+                    <span class="meta-sep" aria-hidden="true">·</span>
                     <span>
                       登录于
                       <time :datetime="session.createdAt" :title="formatTime(session.createdAt)">
                         {{ formatShort(session.createdAt) }}
                       </time>
                     </span>
-                    <span aria-hidden="true">·</span>
+                    <span class="meta-sep" aria-hidden="true">·</span>
                     <span>
                       最近活动
                       <time
@@ -384,7 +384,7 @@ async function confirmKickOthers() {
                 color="neutral"
                 variant="outline"
                 :icon="icons.logout"
-                class="shrink-0 whitespace-nowrap"
+                class="device-action shrink-0 whitespace-nowrap"
                 @click="logout"
               >
                 退出当前设备
@@ -395,7 +395,7 @@ async function confirmKickOthers() {
                 color="error"
                 variant="outline"
                 :icon="icons.logout"
-                class="shrink-0 whitespace-nowrap"
+                class="device-action shrink-0 whitespace-nowrap"
                 @click="requestRevokeSession(session, uaLabel)"
               >
                 下线
@@ -615,6 +615,10 @@ async function confirmKickOthers() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
+.device-meta code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
 .current-pill {
   padding: 0 5px;
   border: 1px solid var(--ui-success);
@@ -638,6 +642,34 @@ async function confirmKickOthers() {
   .prop-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .device-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .device-lead {
+    flex: none;
+    width: 100%;
+  }
+  .device-meta {
+    column-gap: 10px;
+  }
+  .meta-sep {
+    display: none;
+  }
+  .device-action {
+    align-self: flex-start;
+    margin-left: 26px;
+  }
+}
+
+@media (pointer: coarse) {
+  .device-action {
+    min-height: 34px;
   }
 }
 </style>

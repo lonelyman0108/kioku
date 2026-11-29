@@ -6,8 +6,10 @@ import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
 import issueKeyModal from '../components/IssueKeyModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
+import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
+import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
@@ -127,5 +129,50 @@ describe('设置页六子视图架构、安全交互与外壳收口', () => {
     expect(credentialsPage).toContain("newFlag !== '1'")
     expect(backgroundTasksIndicator).toContain("settingsRoute('embed')")
     expect(organizeIndexRail).toContain("settingsRoute('schedule')")
+  })
+
+  it('设置页与调用用量满足多设备容器查询、卡片降级、粗指针热区与宽屏对齐约束', () => {
+    // ModelUsageSettings：统一 1320px 居中轴、容器查询、动态 SVG、紧凑日志卡、移动端单价卡与吸底 SaveBar
+    expect(modelUsageSettings).toContain('--canvas-max: 1320px')
+    expect(modelUsageSettings).toContain('container-type: inline-size')
+    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1020px)')
+    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 900px)')
+    expect(modelUsageSettings).toContain('ResizeObserver')
+    expect(modelUsageSettings).toContain('computeAxisLabelFlags')
+    expect(modelUsageSettings).toContain('toggleSelectedBucket')
+    expect(modelUsageSettings).toContain('log-card-list')
+    expect(modelUsageSettings).toContain('pricing-mobile-list')
+    expect(modelUsageSettings).toContain('breakdown-mobile-list')
+    expect(modelUsageSettings).toContain("label: '手动关闭'")
+    expect(modelUsageSettings).toContain('<SaveBar')
+    expect(modelUsageSettings).toContain('@media (pointer: coarse)')
+    expect(modelUsageSettings).toContain('.ledger-table.is-compact.is-tight tr.detail-row > td')
+
+    // ModelUsageLogDetailPanel：桌面表格 sticky 100cqi 与容器查询单列、左对齐 KV、纵向重试时间线
+    expect(modelUsageLogDetailPanel).toContain('position: sticky')
+    expect(modelUsageLogDetailPanel).toContain('width: 100cqi')
+    expect(modelUsageLogDetailPanel).toContain('@container exp-panel')
+    expect(modelUsageLogDetailPanel).toContain('retry-timeline-list')
+    expect(modelUsageLogDetailPanel).toContain('justify-content: flex-start')
+
+    // SegmentedChoice：支持防溢出折行与粗指针热区
+    expect(segmentedChoice).toContain('flex-wrap: wrap')
+    expect(segmentedChoice).toContain('max-width: 100%')
+    expect(segmentedChoice).toContain('@media (pointer: coarse)')
+
+    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标与 1841px 外翼边线
+    expect(settingsPage).toContain('onMounted')
+    expect(settingsPage).toContain("inline: 'center'")
+    expect(settingsPage).toContain('grid-template-columns: 184px minmax(0, 1fr)')
+    expect(settingsPage).toContain('mobile-nav-count')
+    expect(settingsPage).toContain('border-inline: 1px solid var(--ui-border-accented)')
+
+    // AccountDataSettings / ModelSettings / KeysSettings 响应式修复
+    expect(accountDataSettings).toContain('overflow-wrap: anywhere')
+    expect(accountDataSettings).toContain('word-break: break-all')
+    expect(modelSettings).toContain('.savebar-dock.is-idle')
+    expect(modelSettings).toContain('@media (max-height: 760px)')
+    expect(keysSettings).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(keysSettings).toContain('quick-connect-strip')
   })
 })
