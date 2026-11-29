@@ -24,6 +24,7 @@ import {
   GUIDANCE,
   HOST_CONTEXT_LIMIT,
   hostOutput,
+  isTrivialRecallPrompt,
   projectQuery,
   PROMPT_SEMANTIC_TIMEOUT_MS,
 } from './lifecycle'
@@ -31,6 +32,7 @@ import {
 const SESSION_EPISODE_LIMIT = 3
 const SESSION_RELATED_LIMIT = 5
 const SESSION_RECENT_LIMIT = 5
+const SESSION_RECENT_WHEN_RELATED_FULL = 3
 const PROMPT_RECALL_LIMIT = 8
 
 function appendWithinLimit(base: string, extra: string, limit: number | undefined): string {
@@ -110,9 +112,13 @@ export async function handleLifecycleEvent(
       related.push(cand)
     }
 
+    const recentLimit =
+      related.length >= SESSION_RELATED_LIMIT
+        ? SESSION_RECENT_WHEN_RELATED_FULL
+        : SESSION_RECENT_LIMIT
     const dedupedRecent = recent
       .filter((item) => !relatedIds.has(item.shortId))
-      .slice(0, SESSION_RECENT_LIMIT)
+      .slice(0, recentLimit)
 
     const usedFullChars = measureBootEntriesChars(bootResult.entries)
     const catalogBudget = computeEffectiveCatalogBudget(limit, GUIDANCE.length, usedFullChars)
@@ -143,6 +149,12 @@ export async function handleLifecycleEvent(
   }
 
   if (event.event === 'prompt.submit') {
+    if (isTrivialRecallPrompt(event.prompt)) {
+      return {
+        hostOutput: { mode: 'none', value: null },
+        shortIds: [],
+      }
+    }
     const focus = synthesizeFocus(key, {
       project: event.project,
       env: event.env,

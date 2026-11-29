@@ -3,14 +3,22 @@ import { describe, expect, it } from 'vitest'
 
 import type { CredentialService } from '../../credential/service'
 import type { Deps, KeyPrincipal } from '../../http/env'
-import { GUIDANCE } from '../../lifecycle/lifecycle'
+import { GUIDANCE, isTrivialRecallPrompt } from '../../lifecycle/lifecycle'
 import { handleMcpRequest } from '../../mcp/server'
 import type { EntryService } from '../../memory/service'
-import { bootEntryChars, bootHeading, formatBootBlock, formatRecentBlock } from '../boot'
-import { formatRecallBlock } from '../recall'
+import {
+  BOOT_SUMMARY_CONTENT_MAX_CHARS,
+  bootEntryChars,
+  bootHeading,
+  formatBootBlock,
+  formatRecentBlock,
+  formatSummaryBlock,
+} from '../boot'
+import { formatRecallBlock, RECALL_LONG_ENTRY_CHARS } from '../recall'
 
 describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景露出', () => {
-  it('GUIDANCE 同时涵盖单机边界写入规范与主对话顺口纠偏指引', () => {
+  it('GUIDANCE 保持精简并涵盖单机边界写入规范与主对话顺口纠偏指引', () => {
+    expect(GUIDANCE.length).toBeLessThanOrEqual(420)
     expect(GUIDANCE).toContain('单机专属配置')
     expect(GUIDANCE).toContain('适用机器和前提')
     expect(GUIDANCE).toContain('避免泛化为全局规则')
@@ -19,6 +27,8 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(GUIDANCE).toContain('kioku_update')
     expect(GUIDANCE).toContain('patch')
     expect(GUIDANCE).toContain('change_summary')
+    expect(GUIDANCE).toContain('view="outline"')
+    expect(GUIDANCE).toContain('kioku_list_credentials')
   })
 
   it('formatBootBlock、formatRecentBlock 与 formatRecallBlock 清晰露出短 ID 与四维场景标签', () => {
@@ -140,6 +150,100 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(recalled).toContain(
       '- (0.86) m-678efg「本机代理设置」 [kioku, home-24, work, codex] · 更新 2026-10-05',
     )
+    expect(recalled).not.toContain('view="outline"')
+
+    // 长记忆（charCount >= RECALL_LONG_ENTRY_CHARS）标注字数并引导先读大纲，短记忆保持精简无提示
+    const longRecall = formatRecallBlock(
+      [
+        { ...candidates[0]!, charCount: RECALL_LONG_ENTRY_CHARS - 1 },
+        {
+          ...candidates[0]!,
+          entryId: '00000000-0000-4000-8000-000000000010',
+          shortId: 'm-789fgh',
+          title: '生产排错总览手册',
+          charCount: 3_420,
+        },
+      ],
+      'sess-2',
+    )
+    const recallLines = longRecall.split('\n')
+    expect(recallLines.find((line) => line.includes('m-678efg'))).not.toContain('view="outline"')
+    expect(recallLines.find((line) => line.includes('m-789fgh'))).toContain(
+      '（约 3.4k 字，建议先 view="outline"）',
+    )
+
+    // formatSummaryBlock 对单条超长会话摘要截断并保留短 ID，短摘要保持完整
+    const longSummaryBody = '完成数据库索引重建与查询压测验证，确认延迟回落至预期区间。'.repeat(15)
+    expect(longSummaryBody.length).toBeGreaterThan(BOOT_SUMMARY_CONTENT_MAX_CHARS)
+    const renderedSummary = formatSummaryBlock([
+      {
+        shortId: 'm-234ep1',
+        title: '短摘要会话',
+        content: '完成部署校验并关闭告警。',
+        createdAt: '2026-10-05T10:00:00Z',
+      },
+      {
+        shortId: 'm-234ep2',
+        title: '超长摘要会话',
+        content: longSummaryBody,
+        createdAt: '2026-10-04T10:00:00Z',
+      },
+    ])
+    const summaryLines = renderedSummary.split('\n')
+    const shortLine = summaryLines.find((line) => line.includes('[m-234ep1]')) ?? ''
+    const longLine = summaryLines.find((line) => line.includes('[m-234ep2]')) ?? ''
+    expect(shortLine).toContain('完成部署校验并关闭告警。')
+    expect(shortLine.endsWith('…')).toBe(false)
+    expect(longLine).toContain('[m-234ep2] 2026-10-04 超长摘要会话：')
+    expect(longLine.endsWith('…')).toBe(true)
+    const clippedBody = longLine.split('超长摘要会话：')[1] ?? ''
+    expect([...clippedBody].length).toBe(BOOT_SUMMARY_CONTENT_MAX_CHARS + 1)
+  })
+
+  it('isTrivialRecallPrompt 仅跳过纯确认、继续、寒暄或纯符号输入，不误伤短关键词与偏好', () => {
+    for (const trivial of [
+      '',
+      '   ',
+      '...',
+      '👍',
+      '？？？',
+      '继续',
+      '请继续',
+      '好的',
+      '好的，继续',
+      'ok',
+      'ok, go ahead!',
+      'continue',
+      'thanks!',
+      '收到',
+      '可以',
+      '嗯嗯',
+      'lgtm',
+      '你好',
+      'done',
+    ]) {
+      expect(isTrivialRecallPrompt(trivial), `应跳过：${JSON.stringify(trivial)}`).toBe(true)
+    }
+
+    for (const substantive of [
+      '别用分号',
+      '用 pnpm',
+      '用中文',
+      'pgvector',
+      '代理',
+      '端口',
+      '24',
+      '测试',
+      'test',
+      'm-234abc',
+      '继续查下代理端口问题',
+      '好的，帮我查下部署配置',
+      'ok check nginx 502',
+    ]) {
+      expect(isTrivialRecallPrompt(substantive), `不应跳过：${JSON.stringify(substantive)}`).toBe(
+        false,
+      )
+    }
   })
 
   it('MCP tools/list 对 kioku_create 与 kioku_update 清楚说明主机边界、envs 交集语义与主对话纠偏', async () => {

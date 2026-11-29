@@ -713,4 +713,80 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     expect(recent[1]!.updatedAt).toBe(midCreatedAt.toISOString())
     expect(recent[2]!.updatedAt).toBe(oldVerifiedAt.toISOString())
   })
+
+  it('recallEntries 在全文、向量与一跳双链路径均返回准确 charCount，并对长记忆输出大纲读取提示', async () => {
+    const masterKey = testMasterKey()
+    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+      baseUrl: fakeAi.baseUrl,
+      model: 'fake-embed-1024',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    const longNeighborContent = '## 排查步骤\n详细网关诊断与连接池参数说明。'.repeat(120)
+    const longNeighbor = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '长篇排错操作手册',
+        summary: '覆盖网关与连接池排错流程。',
+        content: longNeighborContent,
+      }),
+    )
+    const shortSeedContent = `极光编排调度故障 aurora-dispatch 排查入口，详见 [[${longNeighbor.entry.shortId}|完整排错手册]]。`
+    const shortSeed = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '极光编排调度故障 aurora-dispatch',
+        content: shortSeedContent,
+        projects: ['kioku'],
+        envs: ['mac'],
+      }),
+    )
+    const ftsOnlyContent = '极光编排调度故障 aurora-dispatch 仅全文命中备忘。'.repeat(70)
+    const ftsOnly = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '极光编排调度故障 aurora-dispatch 全文备忘',
+        content: ftsOnlyContent,
+      }),
+    )
+    await embedEntryIds(database.db, masterKey, [shortSeed.entry.id])
+
+    const hits = await recallEntries(
+      database.db,
+      masterKey,
+      consoleScope,
+      '极光编排调度故障 aurora-dispatch',
+      {
+        focus: { envs: ['mac'], realms: [], projects: ['kioku'], runtimes: [] },
+        limit: 5,
+      },
+    )
+    const seedHit = hits.find((c) => c.shortId === shortSeed.entry.shortId)
+    const ftsHit = hits.find((c) => c.shortId === ftsOnly.entry.shortId)
+    const linkedHit = hits.find((c) => c.shortId === longNeighbor.entry.shortId)
+    expect(seedHit?.via).toContain('semantic')
+    expect(seedHit?.charCount).toBe([...shortSeedContent].length)
+    expect(ftsHit?.via).toEqual(['fulltext'])
+    expect(ftsHit?.charCount).toBe([...ftsOnlyContent].length)
+    expect(linkedHit?.via).toContain('link')
+    expect(linkedHit?.charCount).toBe([...longNeighborContent].length)
+
+    const formatted = formatRecallBlock(hits)
+    const seedLine = formatted.split('\n').find((line) => line.includes(shortSeed.entry.shortId))
+    const ftsLine = formatted.split('\n').find((line) => line.includes(ftsOnly.entry.shortId))
+    const linkedLine = formatted
+      .split('\n')
+      .find((line) => line.includes(longNeighbor.entry.shortId))
+    expect(seedLine).not.toContain('view="outline"')
+    expect(ftsLine).toContain('view="outline"')
+    expect(linkedLine).toContain('view="outline"')
+  })
 })
