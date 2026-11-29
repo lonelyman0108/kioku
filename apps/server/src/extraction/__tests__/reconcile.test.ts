@@ -155,6 +155,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
         proposedRuntimes: null,
         proposedLinks: null,
         proposedBootMode: null,
+        proposedPatch: null,
         secretWarnings: null,
         reason: '已有待确认建议',
         fingerprint: row.fingerprint,
@@ -175,6 +176,23 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
           return {
             where: () => ({
               limit: () => Promise.resolve([options.singleTarget!]),
+            }),
+          }
+        }
+        if (projection && 'version' in projection && 'deletedAt' in projection) {
+          return {
+            where: () => ({
+              orderBy: () => ({
+                for: () =>
+                  Promise.resolve(
+                    options.allEntries.map((e) => ({
+                      id: e.id,
+                      shortId: e.shortId,
+                      version: e.version,
+                      deletedAt: e.deletedAt,
+                    })),
+                  ),
+              }),
             }),
           }
         }
@@ -208,11 +226,26 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
         }
       }
       if (table === dreamSuggestions) {
-        if (projection && 'fingerprint' in projection) {
+        if (projection && 'fingerprint' in projection && 'kind' in projection) {
           return Promise.resolve(existingRows)
+        }
+        if (projection && 'fingerprint' in projection && 'entryVersions' in projection) {
+          return {
+            where: () => Promise.resolve([]),
+          }
+        }
+        if (projection && 'id' in projection && !('kind' in projection)) {
+          return {
+            where: () => ({
+              limit: () => Promise.resolve([]),
+            }),
+          }
         }
         return {
           where: () => ({
+            for: () => ({
+              limit: () => Promise.resolve([]),
+            }),
             orderBy: () => ({
               limit: () => Promise.resolve(storedPending),
             }),
@@ -221,6 +254,12 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
       }
       return Promise.resolve([])
     },
+  })
+
+  const update = () => ({
+    set: () => ({
+      where: () => Promise.resolve([]),
+    }),
   })
 
   const insert = (table: unknown) => ({
@@ -250,6 +289,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
               proposedRuntimes: val.proposedRuntimes ?? null,
               proposedLinks: val.proposedLinks ?? null,
               proposedBootMode: val.proposedBootMode ?? null,
+              proposedPatch: val.proposedPatch ?? null,
               secretWarnings: val.secretWarnings ?? null,
               reason: val.reason,
               fingerprint: val.fingerprint,
@@ -267,6 +307,11 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
 
   const execute = (query: unknown) => {
     const text = sqlChunksToText(query).toLowerCase()
+    if (text.includes('micros')) {
+      return Promise.resolve([
+        { micros: String(BigInt(Date.parse('2026-11-27T02:00:00.000Z')) * 1000n) },
+      ])
+    }
     if (text.includes('row_number() over')) {
       return Promise.resolve(reconcileVectorRows)
     }
@@ -284,8 +329,16 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
     return Promise.resolve([])
   }
 
+  const dbObj = {
+    select,
+    insert,
+    update,
+    execute,
+    transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(dbObj),
+  }
+
   return {
-    db: { select, insert, execute } as unknown as Db,
+    db: dbObj as unknown as Db,
     insertedSuggestions,
   }
 }
@@ -1072,6 +1125,11 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
     expect(insertedSuggestions).toHaveLength(1)
     expect(insertedSuggestions[0]?.entryIds).toEqual([entryB.id])
     expect(insertedSuggestions[0]?.proposedContent).toBe('新值 7891，需更新。')
+    expect(insertedSuggestions[0]?.proposedPatch).toEqual({
+      sectionHeading: '',
+      oldText: '旧值 7890',
+      newText: '新值 7891',
+    })
     expect(out.consideredNeighbors).toBe(2)
   })
 

@@ -358,6 +358,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
         proposedRuntimes: null,
         proposedLinks: null,
         proposedBootMode: null,
+        proposedPatch: null,
         secretWarnings: [{ label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' }],
         reason: '规范化',
         fingerprint: 'fp-1',
@@ -409,6 +410,11 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
 
     const tx = {
       execute: async () => [{ micros: String(BigInt(now.getTime()) * 1000n) }],
+      update: () => ({
+        set: () => ({
+          where: async () => [],
+        }),
+      }),
       select: () => ({
         from: (table: unknown) => ({
           where: () => {

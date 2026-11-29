@@ -321,7 +321,17 @@ async function submitSingleTidy(stageToInbox: boolean) {
       open.value = false
     }
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '应用失败，请重试'
+    if (err instanceof ApiError && err.status === 409) {
+      error.value = err.message || '原记忆已有变动，请点击重试重新生成规范预览'
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
+        queryClient.invalidateQueries({ queryKey: ['entries'] }),
+        queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
+        queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
+      ])
+    } else {
+      error.value = err instanceof ApiError ? err.message : '应用失败，请重试'
+    }
   } finally {
     applying.value = false
     staging.value = false
@@ -337,12 +347,19 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
     const redirectSuffix = res.redirectedBacklinkCount
       ? `，并自动重定向 ${res.redirectedBacklinkCount} 条反链`
       : ''
-    toast.add({
-      title: res.entry
-        ? `已应用到「${res.entry.title}」${redirectSuffix}`
-        : `已应用建议${redirectSuffix}`,
-      color: 'success',
-    })
+    if (res.outcome === 'already_satisfied') {
+      toast.add({
+        title: res.entry ? `「${res.entry.title}」已满足，已自动归档` : '建议已满足，已自动归档',
+        color: 'neutral',
+      })
+    } else {
+      toast.add({
+        title: res.entry
+          ? `${res.outcome === 'rebased' ? '已安全重放并应用到' : '已应用到'}「${res.entry.title}」${redirectSuffix}`
+          : `已应用建议${redirectSuffix}`,
+        color: 'success',
+      })
+    }
     if (crossResult.value) {
       crossResult.value = {
         ...crossResult.value,
@@ -371,7 +388,31 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
           ])),
     ])
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '应用失败', color: 'error' })
+    if (err instanceof ApiError && err.status === 409) {
+      const code = err.code
+      toast.add({
+        title: err.message || '关联记忆或建议状态已变动，已刷新列表',
+        description:
+          code === 'version_conflict' ? '可点击右上角重新扫描以基于最新内容生成建议' : undefined,
+        color: 'warning',
+      })
+      if (
+        crossResult.value &&
+        (code === 'suggestion_already_decided' || code === 'entry_deleted')
+      ) {
+        crossResult.value = {
+          ...crossResult.value,
+          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
+        }
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
+        queryClient.invalidateQueries({ queryKey: ['entries'] }),
+        queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
+      ])
+    } else {
+      toast.add({ title: err instanceof ApiError ? err.message : '应用失败', color: 'error' })
+    }
   } finally {
     cardBusyId.value = null
   }
@@ -410,7 +451,18 @@ async function onDismissCrossSuggestion(id: string) {
       ]),
     ])
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '忽略失败', color: 'error' })
+    if (err instanceof ApiError && err.status === 409) {
+      toast.add({ title: err.message || '该建议已处理过', color: 'warning' })
+      if (crossResult.value) {
+        crossResult.value = {
+          ...crossResult.value,
+          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    } else {
+      toast.add({ title: err instanceof ApiError ? err.message : '忽略失败', color: 'error' })
+    }
   } finally {
     cardBusyId.value = null
   }

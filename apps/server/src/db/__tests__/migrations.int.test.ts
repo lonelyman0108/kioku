@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { sql } from 'drizzle-orm'
@@ -8,6 +9,9 @@ import { probeDatabase } from '../probe'
 import { openTestDatabase, testDatabaseUrl } from '../../testing/db'
 
 const migrationsFolder = fileURLToPath(new URL('../../../migrations', import.meta.url))
+const migration0006Path = fileURLToPath(
+  new URL('../../../migrations/0006_dream_suggestion_merge_and_patch.sql', import.meta.url),
+)
 
 const EXPECTED_TABLES = [
   'accounts',
@@ -156,6 +160,115 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
         and column_name = 'passkey_manual_only'
     `)
     expect([...dropped]).toHaveLength(0)
+  })
+
+  it('增量迁移 0006 新增 proposed_patch 列与单记忆待确认双链唯一索引，且历史合并脚本幂等', async () => {
+    const cols = await database.db.execute<{ column_name: string }>(sql`
+      select column_name
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'dream_suggestions'
+        and column_name = 'proposed_patch'
+    `)
+    expect([...cols]).toHaveLength(1)
+
+    const indexes = await database.db.execute<{ indexname: string; indexdef: string }>(sql`
+      select indexname, indexdef
+      from pg_indexes
+      where schemaname = 'public'
+        and tablename = 'dream_suggestions'
+        and indexname = 'dream_suggestions_pending_link_entries_uidx'
+    `)
+    const idx = [...indexes][0]
+    expect(idx?.indexname).toBe('dream_suggestions_pending_link_entries_uidx')
+    expect(idx?.indexdef).toContain('CREATE UNIQUE INDEX')
+    expect(idx?.indexdef).toContain("status = 'pending'")
+    expect(idx?.indexdef).toContain("kind = 'link_entries'")
+
+    // 在独立回滚事务内模拟历史重复单记忆 pending link_entries 行并重跑 0006 迁移合并语句，验证去重、上限 12 与理由截断
+    const migrationStatements = readFileSync(migration0006Path, 'utf8')
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const mergeStmt = migrationStatements[1]!
+    const targetId = '11111111-1111-4111-8111-111111111111'
+    const olderId = '22222222-2222-4222-8222-222222222221'
+    const newerId = '22222222-2222-4222-8222-222222222222'
+    const olderLinks = Array.from({ length: 8 }, (_, i) => ({
+      targetShortId: `m-old00${i}`,
+      targetTitle: `旧目标 ${i}`,
+      relation: '参考',
+      reason: `旧理由 ${i}`,
+    }))
+    // 包含一个与旧行重复但信息更简略的条目，验证保留完整性更高的条目，以及总数截断到 12
+    const newerLinks = [
+      { targetShortId: 'm-old000' },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        targetShortId: `m-new00${i}`,
+        targetTitle: `新目标 ${i}`,
+        reason: `新理由 ${i}`,
+      })),
+    ]
+    const longReasonA = '甲'.repeat(200)
+    const longReasonB = '乙'.repeat(200)
+
+    await expect(
+      database.db.transaction(async (tx) => {
+        await tx.execute(sql`DROP INDEX "dream_suggestions_pending_link_entries_uidx"`)
+        await tx.execute(sql`
+          INSERT INTO dream_suggestions (
+            id, kind, entry_ids, entry_versions, proposed_links, reason, fingerprint, status, created_at
+          ) VALUES (
+            ${olderId}::uuid,
+            'link_entries',
+            ARRAY[${targetId}::uuid],
+            ARRAY[1],
+            ${JSON.stringify(olderLinks)}::jsonb,
+            ${longReasonA},
+            'mig-test-fp-old',
+            'pending',
+            '2026-10-01T00:00:00Z'::timestamptz
+          ), (
+            ${newerId}::uuid,
+            'link_entries',
+            ARRAY[${targetId}::uuid],
+            ARRAY[1],
+            ${JSON.stringify(newerLinks)}::jsonb,
+            ${longReasonB},
+            'mig-test-fp-new',
+            'pending',
+            '2026-10-02T00:00:00Z'::timestamptz
+          )
+        `)
+
+        await tx.execute(sql.raw(mergeStmt))
+        // 再执行一次验证完全幂等
+        await tx.execute(sql.raw(mergeStmt))
+        await tx.execute(sql.raw(migrationStatements[2]!))
+
+        const remaining = await tx.execute<{
+          id: string
+          proposed_links: { targetShortId: string; relation?: string }[]
+          reason: string
+        }>(sql`
+          SELECT id, proposed_links, reason
+          FROM dream_suggestions
+          WHERE entry_ids = ARRAY[${targetId}::uuid]
+            AND kind = 'link_entries'
+            AND status = 'pending'
+        `)
+        const rows = [...remaining]
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.id).toBe(newerId)
+        expect(rows[0]!.proposed_links).toHaveLength(12)
+        const overlapped = rows[0]!.proposed_links.find((l) => l.targetShortId === 'm-old000')
+        expect(overlapped?.relation).toBe('参考')
+        expect(rows[0]!.reason.length).toBeLessThanOrEqual(300)
+        expect(rows[0]!.reason.startsWith(longReasonB)).toBe(true)
+
+        throw new Error('ROLLBACK_AFTER_ASSERT')
+      }),
+    ).rejects.toThrow('ROLLBACK_AFTER_ASSERT')
   })
 
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {

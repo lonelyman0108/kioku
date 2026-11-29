@@ -32,7 +32,7 @@ import {
   type ReviseSuggestionRequest,
   type RevisableDreamKind,
 } from '@kioku/contracts'
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
@@ -104,6 +104,7 @@ export interface ReviseContext {
   sourceEntries: readonly ReviseSourceEntry[]
   currentDraft: ReviseCurrentDraft
   originalProposedContent?: string | null | undefined
+  versionDrifted?: boolean | undefined
   instruction: string
 }
 
@@ -350,6 +351,12 @@ export function buildReviseSuggestionMessages(context: ReviseContext): ChatMessa
   const userPrompt = [
     '## 用户本次修改说明',
     `${instOpen}\n${normalizeLineEndings(context.instruction).trim()}\n${instClose}`,
+    ...(context.versionDrifted
+      ? [
+          '',
+          '注意：关联记忆在建议生成后已有更新，下方「关联来源 / 目标记忆上下文」已替换为当前最新版本。请以最新版本正文为准整合修改说明，并完整保留最新版本中新增或原有的全部双链与凭据占位符。',
+        ]
+      : []),
     '',
     '## 当前待修订建议草稿',
     draftMeta,
@@ -749,7 +756,7 @@ export async function reviseSuggestion(
     throw new MemoryError(404, '整理建议不存在')
   }
   if (suggestion.status !== 'pending') {
-    throw new MemoryError(409, '该整理建议已处理过')
+    throw new MemoryError(409, '该整理建议已处理过', 'suggestion_already_decided')
   }
   if (!isRevisableDreamKind(suggestion.kind)) {
     throw new MemoryError(400, '当前建议类型不支持按说明修订')
@@ -763,19 +770,21 @@ export async function reviseSuggestion(
 
   const byId = new Map(targetRows.map((row) => [row.id, row]))
   const orderedRows: EntryRow[] = []
+  let versionDrifted = false
 
   for (let i = 0; i < suggestion.entryIds.length; i++) {
     const id = suggestion.entryIds[i]!
     const expected = suggestion.entryVersions[i]!
     const current = byId.get(id)
     if (!current || current.deletedAt !== null) {
-      throw new MemoryError(409, '关联记忆已被删除，无法修订此建议')
+      throw new MemoryError(409, '关联记忆已被删除，无法修订此建议', 'entry_deleted')
     }
     if (current.version !== expected) {
-      throw new MemoryError(409, '关联记忆已在建议生成后被修改，请忽略或重新整理')
+      versionDrifted = true
     }
     orderedRows.push(current)
   }
+  const latestVersions = orderedRows.map((row) => row.version)
 
   const keepId =
     suggestion.keepId && byId.has(suggestion.keepId) ? suggestion.keepId : suggestion.entryIds[0]!
@@ -814,6 +823,7 @@ export async function reviseSuggestion(
     originalProposedContent: suggestion.proposedContent
       ? normalizeLineEndings(suggestion.proposedContent)
       : null,
+    versionDrifted,
     instruction: input.instruction,
   }
 
@@ -854,5 +864,12 @@ export async function reviseSuggestion(
     throw new MemoryError(422, '模型未返回有效的修订草稿，请重试')
   }
 
-  return buildRevisedSuggestionResult(context, parsed)
+  const result = buildRevisedSuggestionResult(context, parsed)
+  if (versionDrifted) {
+    await db
+      .update(dreamSuggestions)
+      .set({ entryVersions: latestVersions })
+      .where(and(eq(dreamSuggestions.id, suggestion.id), eq(dreamSuggestions.status, 'pending')))
+  }
+  return result
 }

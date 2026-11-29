@@ -56,6 +56,29 @@ export const ProposedLinkItem = z.object({
 })
 export type ProposedLinkItem = z.infer<typeof ProposedLinkItem>
 
+export const MERGED_PROPOSED_LINKS_MAX = 12
+
+export const ProposedSectionPatch = z.object({
+  sectionHeading: z.string().max(200),
+  oldText: z.string().min(1),
+  newText: z.string().min(1),
+})
+export type ProposedSectionPatch = z.infer<typeof ProposedSectionPatch>
+
+export const DREAM_SYNC_STATES = [
+  'fresh',
+  'replayable',
+  'already_satisfied',
+  'conflicted',
+  'target_deleted',
+] as const
+export const DreamSuggestionSyncState = z.enum(DREAM_SYNC_STATES)
+export type DreamSuggestionSyncState = z.infer<typeof DreamSuggestionSyncState>
+
+export const DREAM_APPLY_OUTCOMES = ['applied', 'rebased', 'already_satisfied'] as const
+export const DreamApplyOutcome = z.enum(DREAM_APPLY_OUTCOMES)
+export type DreamApplyOutcome = z.infer<typeof DreamApplyOutcome>
+
 export const DREAM_SECRET_WARNINGS_MAX = 8
 export const DREAM_SECRET_WARNING_LABEL_MAX = 64
 export const DREAM_SECRET_WARNING_LOCATION_MAX = 80
@@ -302,6 +325,7 @@ export const DreamSuggestionView = z.object({
   proposedBootMode: BootMode.nullable().optional(),
   secretWarnings: z.array(DreamSecretWarning).nullable().optional(),
   affectedBacklinkCount: z.number().int().min(0).optional(),
+  syncState: DreamSuggestionSyncState.optional(),
   reason: z.string(),
   status: DreamSuggestionStatus,
   createdAt: z.string(),
@@ -348,8 +372,48 @@ export const ApplySuggestionResponse = z.object({
     })
     .nullable(),
   redirectedBacklinkCount: z.number().int().min(0).optional(),
+  outcome: DreamApplyOutcome.optional(),
 })
 export type ApplySuggestionResponse = z.infer<typeof ApplySuggestionResponse>
+
+export const BatchApplySuggestionItem = z.object({
+  id: z.uuid(),
+  overrides: ApplySuggestionRequest.optional(),
+})
+export type BatchApplySuggestionItem = z.infer<typeof BatchApplySuggestionItem>
+
+export const BatchApplySuggestionsRequest = z.object({
+  items: z.array(BatchApplySuggestionItem).min(1).max(100),
+})
+export type BatchApplySuggestionsRequest = z.infer<typeof BatchApplySuggestionsRequest>
+
+export const BATCH_APPLY_ITEM_STATUSES = [
+  'applied',
+  'rebased',
+  'already_satisfied',
+  'failed',
+] as const
+export const BatchApplyItemStatus = z.enum(BATCH_APPLY_ITEM_STATUSES)
+export type BatchApplyItemStatus = z.infer<typeof BatchApplyItemStatus>
+
+export const BatchApplySuggestionResult = z.object({
+  id: z.uuid(),
+  status: BatchApplyItemStatus,
+  error: z.string().optional(),
+  code: z.string().optional(),
+  entry: ApplySuggestionResponse.shape.entry.optional(),
+  redirectedBacklinkCount: z.number().int().min(0).optional(),
+})
+export type BatchApplySuggestionResult = z.infer<typeof BatchApplySuggestionResult>
+
+export const BatchApplySuggestionsResponse = z.object({
+  results: z.array(BatchApplySuggestionResult),
+  appliedCount: z.number().int().min(0),
+  rebasedCount: z.number().int().min(0),
+  alreadySatisfiedCount: z.number().int().min(0),
+  failedCount: z.number().int().min(0),
+})
+export type BatchApplySuggestionsResponse = z.infer<typeof BatchApplySuggestionsResponse>
 
 export const TriggerDreamRequest = z.object({
   mode: DreamMode.default('standard'),

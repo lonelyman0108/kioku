@@ -9,6 +9,7 @@ import {
   type DreamMode,
   type DreamOutcome,
   type DreamSuggestionKind,
+  type DreamSuggestionSyncState,
   type DreamTrigger,
   type EntryActorKind,
   type EntryActorMeta,
@@ -204,6 +205,30 @@ export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
   distill_episode: icons.promote,
   update: icons.updateDoc,
   mark_stale: icons.stale,
+}
+
+export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> = {
+  fresh: '最新',
+  replayable: '可安全重放',
+  already_satisfied: '已满足',
+  conflicted: '原记忆已变更，需重算',
+  target_deleted: '原记忆已移入回收站',
+}
+
+export const dreamSyncStateShortLabels: Record<DreamSuggestionSyncState, string> = {
+  fresh: '最新',
+  replayable: '可安全重放',
+  already_satisfied: '已满足',
+  conflicted: '原记忆已变更',
+  target_deleted: '原记忆已删除',
+}
+
+export const dreamSyncStateIcons: Record<DreamSuggestionSyncState, string> = {
+  fresh: icons.check,
+  replayable: icons.refresh,
+  already_satisfied: icons.checkCircle,
+  conflicted: icons.warning,
+  target_deleted: icons.remove,
 }
 
 export const dreamModeLabels: Record<DreamMode, string> = {

@@ -29,6 +29,7 @@ import {
   type DreamSuggestionKind,
   type EntryKind,
   type ProposedLinkItem,
+  type ProposedSectionPatch,
 } from '@kioku/contracts'
 
 import { stripThinkTags, type ChatMessage } from '../models/client'
@@ -143,6 +144,7 @@ export interface ParsedDreamProposal {
   proposedRuntimes: string[] | null
   proposedLinks: ProposedLinkItem[] | null
   proposedBootMode: BootMode | null
+  proposedPatch?: ProposedSectionPatch | null | undefined
   secretWarnings?: DreamSecretWarning[] | null | undefined
   actionDiscriminator?: string | undefined
   reason: string

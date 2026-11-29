@@ -12,6 +12,7 @@ import type {
   EntryKind,
   EntrySnapshot,
   ProposedLinkItem,
+  ProposedSectionPatch,
   RuntimeFamily,
 } from '@kioku/contracts'
 import { sql } from 'drizzle-orm'
@@ -27,6 +28,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   vector,
 } from 'drizzle-orm/pg-core'
@@ -360,6 +362,7 @@ export const dreamSuggestions = pgTable(
     proposedRuntimes: text().array(),
     proposedLinks: jsonb().$type<ProposedLinkItem[] | null>(),
     proposedBootMode: text().$type<BootMode | null>(),
+    proposedPatch: jsonb().$type<ProposedSectionPatch | null>(),
     secretWarnings: jsonb().$type<DreamSecretWarning[] | null>(),
     reason: text().notNull(),
     fingerprint: text().notNull().unique(),
@@ -369,6 +372,11 @@ export const dreamSuggestions = pgTable(
   },
   (t) => [
     index('dream_suggestions_status_idx').on(t.status, t.createdAt),
+    uniqueIndex('dream_suggestions_pending_link_entries_uidx')
+      .on(sql`(${t.entryIds}[1])`)
+      .where(
+        sql`${t.status} = 'pending' and ${t.kind} = 'link_entries' and array_length(${t.entryIds}, 1) = 1`,
+      ),
     check(
       'dream_suggestions_kind_check',
       sql`${t.kind} in ('distill_episode', 'merge_duplicates', 'mark_stale', 'update', 'tidy', 'link_entries', 'adjust_boot_mode')`,
