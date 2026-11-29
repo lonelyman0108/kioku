@@ -168,17 +168,17 @@ export const theme = {
     variants: {
       size: {
         xs: {
-          base: 'px-1.5 py-0.5 text-xs/5 gap-1',
+          base: 'px-1.5 py-0.5 text-xs/5 gap-1 pointer-coarse:min-h-9',
           leadingIcon: 'size-3.5',
           trailingIcon: 'size-3.5',
         },
         sm: {
-          base: 'px-2 py-[3px] text-[13px]/5 gap-1 max-sm:py-[5px]',
+          base: 'px-2 py-[3px] text-[13px]/5 gap-1 max-sm:py-[5px] pointer-coarse:min-h-9',
           leadingIcon: 'size-4',
           trailingIcon: 'size-4',
         },
         md: {
-          base: 'px-2.5 py-[5px] text-[13px]/5 gap-1.5 max-sm:py-[7px]',
+          base: 'px-2.5 py-[5px] text-[13px]/5 gap-1.5 max-sm:py-[7px] pointer-coarse:min-h-9',
           leadingIcon: 'size-4',
           trailingIcon: 'size-4',
         },
@@ -399,7 +399,8 @@ export const theme = {
 
   modal: {
     slots: {
-      header: 'px-5 py-3 sm:px-5 min-h-0',
+      header: 'px-5 sm:px-5 py-3 pe-11 sm:pe-11 pointer-coarse:pe-12 min-h-0',
+      wrapper: 'min-w-0',
       body: 'p-5 sm:p-5',
       footer: 'px-5 py-3 sm:px-5',
       title: 'text-[15px]/6',
@@ -415,7 +416,8 @@ export const theme = {
     slots: {
       overlay: 'bg-scrim',
       content: 'ring-rule',
-      header: 'px-5 py-3 sm:px-5 min-h-0',
+      header: 'px-5 sm:px-5 py-3 pe-11 sm:pe-11 pointer-coarse:pe-12 min-h-0',
+      wrapper: 'min-w-0',
       body: 'p-5 sm:p-5',
       footer: 'px-5 py-3 sm:px-5',
       title: 'text-[15px]/6',

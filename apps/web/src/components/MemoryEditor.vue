@@ -1091,6 +1091,33 @@ const hasReadMetaStrip = computed(() => {
   if (!e) return false
   return Boolean(e.topics.length || e.disclosure || e.validTo || e.verifiedAt)
 })
+const mobileMetaExpanded = ref(false)
+const hasMobileFoldableMeta = computed(() => {
+  const e = entry.value
+  if (!e) return false
+  return Boolean(
+    e.topics.length > 3 ||
+    e.disclosure ||
+    latestChangeText.value ||
+    e.validTo ||
+    e.verifiedAt ||
+    ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0),
+  )
+})
+const mobileMetaFoldHint = computed(() => {
+  const e = entry.value
+  if (!e) return ''
+  const parts: string[] = []
+  if (e.topics.length > 3) parts.push(`另有 ${e.topics.length - 3} 个主题`)
+  if (e.disclosure) parts.push(e.kind === 'episode' ? '信号要点' : '召回时机')
+  if (latestChangeText.value) parts.push('近改')
+  if (e.validTo) parts.push('有效期')
+  if (e.verifiedAt) parts.push('已核实')
+  if ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0) {
+    parts.push('适用场景')
+  }
+  return parts.join(' · ')
+})
 const railHistoryOnly = computed(() => outline.value.length === 0 && !hasLinks.value)
 const railHistoryExpanded = ref(false)
 const railHistoryListId = useId()
@@ -1098,6 +1125,7 @@ const railHistoryListId = useId()
 watch(
   () => props.shortId,
   () => {
+    mobileMetaExpanded.value = false
     railHistoryExpanded.value = false
     inlineCaptureOpen.value = false
     clearInlineCaptureContext()
@@ -1616,8 +1644,51 @@ defineExpose({
       <ReadFailureNote :query="detailQuery" />
     </div>
     <template v-else>
-      <header class="editor-head">
-        <div class="head-main">
+      <header class="editor-head" :class="{ 'is-edit-bar': mode === 'edit' }">
+        <div v-if="mode === 'edit'" class="head-main is-edit-main">
+          <div class="edit-head-status">
+            <span class="edit-head-badge">
+              <UIcon :name="icons.edit" class="edit-head-icon" aria-hidden="true" />
+              <span>编辑中</span>
+            </span>
+            <span class="edit-head-dot" aria-hidden="true">·</span>
+            <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+            <span class="edit-head-dot" aria-hidden="true">·</span>
+            <span class="tabular-nums">版本 {{ entry.version }}</span>
+            <span v-if="entry.kind === 'episode'" class="pill status-episode">
+              <span class="rail-swatch dashed" aria-hidden="true" />
+              会话摘要
+            </span>
+            <span v-if="isDeleted" class="pill danger">
+              <UIcon :name="icons.remove" class="pill-icon" aria-hidden="true" />
+              <span>已在回收站</span>
+            </span>
+          </div>
+          <div class="head-actions">
+            <UButton
+              v-if="!showBack"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :icon="fullscreen ? icons.minimize : icons.maximize"
+              class="desktop-fullscreen-btn"
+              @click="emit('toggleFullscreen')"
+            >
+              {{ fullscreen ? '退出全屏' : '全屏' }}
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.cancel"
+              :disabled="saving"
+              @click="requestCancelEditing"
+            >
+              退出编辑
+            </UButton>
+          </div>
+        </div>
+        <div v-else class="head-main">
           <div class="head-identity">
             <div class="head-title-row">
               <h1 ref="titleEl" tabindex="-1">{{ entry.title }}</h1>
@@ -1895,6 +1966,7 @@ defineExpose({
               </template>
               <span class="status-sep" aria-hidden="true">·</span>
               <button
+                v-if="!isPhone"
                 type="button"
                 class="status-copy-id"
                 :title="`点击复制记忆短 ID：${entry.shortId}`"
@@ -1911,7 +1983,11 @@ defineExpose({
                 />
               </button>
             </div>
-            <div v-if="latestChangeText" class="head-change-line" :title="latestChangePlainText">
+            <div
+              v-if="latestChangeText && !isPhone"
+              class="head-change-line"
+              :title="latestChangePlainText"
+            >
               <span class="status-change-label">近改：</span>
               <WikiText
                 :text="latestChangeText"
@@ -1923,109 +1999,84 @@ defineExpose({
           </div>
 
           <div class="head-actions">
-            <template v-if="mode === 'read'">
-              <UButton
-                v-if="!isDeleted && entry.kind === 'episode'"
-                size="sm"
-                :icon="icons.promote"
-                :loading="quickBusy"
-                @click="promoteEpisode"
-              >
-                提炼为正式记忆
-              </UButton>
-              <UButton
-                v-if="!isDeleted"
-                size="sm"
-                :variant="entry.kind === 'episode' ? 'outline' : 'solid'"
-                :icon="icons.edit"
-                :disabled="quickBusy"
-                @click="startEditing"
-              >
-                编辑
-              </UButton>
-              <UDropdownMenu
-                v-if="!isDeleted && entry.kind === 'entry'"
-                :items="organizeMenuItems"
-                :content="{ align: 'end' }"
-                :ui="{ content: 'min-w-44' }"
-              >
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.tidy"
-                  :trailing-icon="icons.chevronDown"
-                  :disabled="!hasChatModel || quickBusy"
-                  :title="
-                    hasChatModel ? '按说明修订、规范此条或查重与关联' : '请先在设置中配置对话模型'
-                  "
-                >
-                  整理
-                </UButton>
-              </UDropdownMenu>
+            <UButton
+              v-if="!isDeleted && entry.kind === 'episode'"
+              size="sm"
+              :icon="icons.promote"
+              :loading="quickBusy"
+              @click="promoteEpisode"
+            >
+              提炼为正式记忆
+            </UButton>
+            <UButton
+              v-if="!isDeleted"
+              size="sm"
+              :variant="entry.kind === 'episode' ? 'outline' : 'solid'"
+              :icon="icons.edit"
+              :disabled="quickBusy"
+              @click="startEditing"
+            >
+              编辑
+            </UButton>
+            <UDropdownMenu
+              v-if="!isDeleted && entry.kind === 'entry'"
+              :items="organizeMenuItems"
+              :content="{ align: 'end' }"
+              :ui="{ content: 'min-w-44' }"
+            >
               <UButton
                 size="sm"
                 color="neutral"
                 variant="outline"
-                :icon="icons.history"
-                @click="openHistory()"
+                :icon="icons.tidy"
+                :trailing-icon="icons.chevronDown"
+                :disabled="!hasChatModel || quickBusy"
+                :title="
+                  hasChatModel ? '按说明修订、规范此条或查重与关联' : '请先在设置中配置对话模型'
+                "
               >
-                历史
+                整理
               </UButton>
-              <UButton
-                v-if="!showBack"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="fullscreen ? icons.minimize : icons.maximize"
-                class="desktop-fullscreen-btn"
-                @click="emit('toggleFullscreen')"
-              >
-                {{ fullscreen ? '退出全屏' : '全屏' }}
-              </UButton>
-              <UButton
-                v-if="isDeleted"
-                size="sm"
-                :icon="icons.undelete"
-                :loading="restoring"
-                @click="restoreFromTrash"
-              >
-                恢复
-              </UButton>
-              <UButton
-                size="sm"
-                color="error"
-                variant="outline"
-                :icon="icons.remove"
-                :disabled="quickBusy"
-                @click="((deleteModal = isDeleted ? 'permanent' : 'soft'), (deleteError = null))"
-              >
-                {{ isDeleted ? '彻底删除' : '删除' }}
-              </UButton>
-            </template>
-            <template v-else>
-              <UButton
-                v-if="!showBack"
-                size="sm"
-                color="neutral"
-                variant="ghost"
-                :icon="fullscreen ? icons.minimize : icons.maximize"
-                class="desktop-fullscreen-btn"
-                @click="emit('toggleFullscreen')"
-              >
-                {{ fullscreen ? '退出全屏' : '全屏' }}
-              </UButton>
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.cancel"
-                :disabled="saving"
-                @click="requestCancelEditing"
-              >
-                退出编辑
-              </UButton>
-            </template>
+            </UDropdownMenu>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.history"
+              @click="openHistory()"
+            >
+              历史
+            </UButton>
+            <UButton
+              v-if="!showBack"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="fullscreen ? icons.minimize : icons.maximize"
+              class="desktop-fullscreen-btn"
+              @click="emit('toggleFullscreen')"
+            >
+              {{ fullscreen ? '退出全屏' : '全屏' }}
+            </UButton>
+            <UButton
+              v-if="isDeleted"
+              size="sm"
+              :icon="icons.undelete"
+              :loading="restoring"
+              @click="restoreFromTrash"
+            >
+              恢复
+            </UButton>
+            <UButton
+              size="sm"
+              color="error"
+              variant="outline"
+              :icon="icons.remove"
+              :disabled="quickBusy"
+              @click="((deleteModal = isDeleted ? 'permanent' : 'soft'), (deleteError = null))"
+            >
+              {{ isDeleted ? '彻底删除' : '删除' }}
+            </UButton>
           </div>
         </div>
       </header>
@@ -2082,7 +2133,7 @@ defineExpose({
                   :maxlength="ENTRY_SUMMARY_MAX"
                   :ui="{ base: 'py-[5px] text-sm/5 resize-none' }"
                   placeholder="1–2 句概括当前结论，用于启动加载与列表预览"
-                  class="w-full"
+                  class="edit-summary-input w-full"
                 />
               </UFormField>
             </div>
@@ -2493,8 +2544,129 @@ defineExpose({
             :style="hasSideRail ? readLayoutStyle : undefined"
           >
             <div class="read-main">
+              <template v-if="isPhone">
+                <div
+                  v-if="entry.topics.length > 0 && !mobileMetaExpanded"
+                  class="mobile-topics-inline"
+                >
+                  <UIcon :name="icons.topic" class="meta-dt-icon text-muted" aria-hidden="true" />
+                  <span class="tag-row">
+                    <span v-for="topic in entry.topics.slice(0, 3)" :key="topic" class="meta-pill">
+                      {{ topic }}
+                    </span>
+                  </span>
+                </div>
+
+                <div v-if="hasMobileFoldableMeta" class="mobile-meta-fold">
+                  <button
+                    type="button"
+                    class="mobile-meta-toggle"
+                    :aria-expanded="mobileMetaExpanded"
+                    @click="mobileMetaExpanded = !mobileMetaExpanded"
+                  >
+                    <span class="mobile-meta-lead">
+                      <UIcon
+                        :name="mobileMetaExpanded ? icons.chevronDown : icons.chevronRight"
+                        class="attrs-chevron"
+                        aria-hidden="true"
+                      />
+                      <span>元信息详情</span>
+                    </span>
+                    <span class="mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
+                  </button>
+                  <dl v-if="mobileMetaExpanded" class="meta-strip is-mobile-panel">
+                    <div v-if="entry.kind === 'episode' || isDeleted">
+                      <dt>
+                        <UIcon :name="icons.sliders" class="meta-dt-icon" aria-hidden="true" />
+                        <span>场景</span>
+                      </dt>
+                      <dd>
+                        <span v-if="!scopeTags.length" class="text-muted">全局通用</span>
+                        <span v-else class="tag-row">
+                          <span v-for="tag in scopeTags" :key="tag" class="meta-pill">{{
+                            tag
+                          }}</span>
+                        </span>
+                      </dd>
+                    </div>
+                    <div v-if="entry.topics.length">
+                      <dt>
+                        <UIcon :name="icons.topic" class="meta-dt-icon" aria-hidden="true" />
+                        <span>主题</span>
+                      </dt>
+                      <dd class="tag-row">
+                        <span v-for="topic in entry.topics" :key="topic" class="meta-pill">{{
+                          topic
+                        }}</span>
+                      </dd>
+                    </div>
+                    <div v-if="entry.disclosure">
+                      <dt>
+                        <UIcon :name="icons.trigger" class="meta-dt-icon" aria-hidden="true" />
+                        <span>{{ entry.kind === 'episode' ? '信号要点' : '召回时机' }}</span>
+                      </dt>
+                      <dd>{{ entry.disclosure }}</dd>
+                    </div>
+                    <div v-if="latestChangeText">
+                      <dt>
+                        <UIcon :name="icons.history" class="meta-dt-icon" aria-hidden="true" />
+                        <span>近改</span>
+                      </dt>
+                      <dd>
+                        <WikiText
+                          :text="latestChangeText"
+                          :titles="resolvedTitles"
+                          compact
+                          @open="emit('open', $event)"
+                        />
+                      </dd>
+                    </div>
+                    <div v-if="entry.validTo">
+                      <dt>
+                        <UIcon :name="icons.clock" class="meta-dt-icon" aria-hidden="true" />
+                        <span>有效期</span>
+                      </dt>
+                      <dd :class="{ 'text-warning': expiredNow }">
+                        {{ formatTime(entry.validTo) }}
+                      </dd>
+                    </div>
+                    <div v-if="entry.verifiedAt">
+                      <dt>
+                        <UIcon :name="icons.shieldCheck" class="meta-dt-icon" aria-hidden="true" />
+                        <span>已核实</span>
+                      </dt>
+                      <dd :title="formatTime(entry.verifiedAt)">
+                        {{ formatRelative(entry.verifiedAt) }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <UIcon :name="icons.copy" class="meta-dt-icon" aria-hidden="true" />
+                        <span>短 ID</span>
+                      </dt>
+                      <dd>
+                        <button
+                          type="button"
+                          class="status-copy-id"
+                          :title="`点击复制记忆短 ID：${entry.shortId}`"
+                          :aria-label="`复制短 ID ${entry.shortId}`"
+                          @click="copyShortId"
+                        >
+                          <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+                          <UIcon
+                            :name="shortIdCopied ? icons.check : icons.copy"
+                            class="status-inline-icon"
+                            :class="{ 'is-copied': shortIdCopied }"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </template>
               <dl
-                v-if="hasReadMetaStrip || entry.kind === 'episode' || isDeleted"
+                v-else-if="hasReadMetaStrip || entry.kind === 'episode' || isDeleted"
                 class="meta-strip"
               >
                 <div v-if="entry.kind === 'episode' || isDeleted">
@@ -2884,7 +3056,7 @@ defineExpose({
   --canvas-max: 880px;
 }
 .editor-pane.is-editing {
-  --canvas-max: 1120px;
+  --canvas-max: 840px;
 }
 .editor-pane.is-editing.is-split {
   --canvas-max: 1560px;
@@ -2959,6 +3131,10 @@ defineExpose({
   padding: 16px 28px 14px;
   border-bottom: 1px solid var(--ui-border);
 }
+.editor-head.is-edit-bar {
+  padding: 6px 28px;
+  background: var(--ui-bg-muted);
+}
 .head-main {
   display: flex;
   flex-wrap: wrap;
@@ -2968,6 +3144,36 @@ defineExpose({
   width: 100%;
   max-width: var(--canvas-max);
   margin-inline: auto;
+}
+.head-main.is-edit-main {
+  align-items: center;
+  gap: 8px 16px;
+}
+.edit-head-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+}
+.edit-head-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+.edit-head-icon {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.edit-head-dot {
+  color: var(--ui-border-accented);
 }
 .head-identity {
   display: flex;
@@ -2996,13 +3202,13 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 7px;
+  gap: 4px 12px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
 .status-sep {
-  color: var(--ui-border-accented);
+  display: none;
 }
 .head-change-line {
   font-size: 12px;
@@ -3282,7 +3488,7 @@ defineExpose({
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-@container (min-width: 820px) {
+@container (min-width: 620px) {
   .edit-meta-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
     gap: 14px;
@@ -3738,6 +3944,55 @@ defineExpose({
   border-bottom: 1px solid var(--ui-border);
   font-size: 13px;
 }
+.mobile-topics-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.mobile-meta-fold {
+  margin-bottom: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.mobile-meta-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ui-text-highlighted);
+  text-align: left;
+  cursor: pointer;
+}
+.mobile-meta-toggle:hover {
+  background: var(--ui-bg-elevated);
+}
+.mobile-meta-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mobile-meta-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-muted);
+}
+.meta-strip.is-mobile-panel {
+  margin-bottom: 0;
+  padding: 10px;
+  border-top: 1px solid var(--ui-border);
+  border-bottom: 0;
+  background: var(--ui-bg);
+}
 .meta-strip > div {
   display: flex;
   align-items: flex-start;
@@ -4013,15 +4268,29 @@ defineExpose({
   padding-top: 6px;
   border-top: 1px solid var(--ui-border);
 }
+@media (max-height: 780px) {
+  .editor-scroll.is-editing {
+    padding-top: 10px;
+  }
+  .edit-stack {
+    gap: 8px;
+  }
+  .attrs-toggle {
+    padding: 6px 12px;
+  }
+  .edit-summary-input :deep(textarea) {
+    max-height: 46px;
+  }
+}
 @media (max-width: 1023.98px) {
   .editor-head {
     padding: 12px 16px;
   }
+  .editor-head.is-edit-bar {
+    padding: 6px 16px;
+  }
   .head-status-line {
     gap: 6px 12px;
-  }
-  .status-sep {
-    display: none;
   }
   .editor-scroll {
     padding: 14px 16px 24px;
@@ -4055,6 +4324,19 @@ defineExpose({
   .mobile-bar-actions {
     display: inline-flex;
   }
+  .editor-head {
+    padding: 8px 14px;
+  }
+  .head-identity {
+    gap: 4px;
+  }
+  .head-title-row h1 {
+    font-size: 19px;
+    line-height: 1.35;
+  }
+  .head-status-line {
+    gap: 4px 8px;
+  }
   .editor-head .head-actions {
     display: none;
   }
@@ -4064,10 +4346,18 @@ defineExpose({
   .editor-scroll {
     flex: none;
     overflow: visible;
-    padding: 12px 14px 20px;
+    padding: 8px 14px 20px;
+  }
+  .editor-scroll :deep(.note-line) {
+    margin-bottom: 10px;
+    padding: 4px 0;
   }
   .editor-scroll.is-editing {
     padding-bottom: 0;
+  }
+  .summary-block {
+    margin-bottom: 10px;
+    padding: 8px 10px;
   }
   .edit-toolbar .toolbar-right {
     display: none;
@@ -4076,13 +4366,28 @@ defineExpose({
     font-size: 16px;
   }
   .inline-chip {
+    max-width: 11.5rem;
     height: auto;
     min-height: 32px;
-    padding: 4px 9px;
+    padding: 4px 8px;
   }
   .status-copy-id,
   .status-history-link {
     min-height: 28px;
+  }
+}
+@media (pointer: coarse) {
+  .inline-chip {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 9px;
+  }
+  .status-copy-id,
+  .status-history-link,
+  .attrs-toggle,
+  .mobile-meta-toggle,
+  .outline-btn {
+    min-height: 36px;
   }
 }
 </style>

@@ -428,10 +428,35 @@ describe('记忆布局、随手记与图标清单', () => {
       dreamSuggestionCard.indexOf('@media (max-width: 767.98px)'),
     )
 
-    expect(diffViewer).toContain('containerWidth.value >= 600')
-    expect(diffViewer).toContain('max-width: 599.98px')
+    expect(diffViewer).toContain('containerWidth.value >= 740')
+    expect(diffViewer).toContain('max-width: 739.98px')
     expect(diffViewer).toContain('canSplit')
     expect(memoryHistoryDrawer).toContain('diffViewerRef?.canSplit')
+    expect(memoryHistoryDrawer).toContain('mobile-back shrink-0 whitespace-nowrap')
+    expect(memoryHistoryDrawer).toContain('flex: 1 1 14rem')
+    expect(memoryHistoryDrawer).toContain('width: min(100%, 22rem)')
+
+    expect(themeSource).toContain('pe-11 sm:pe-11')
+    expect(themeSource).toContain('pointer-coarse:min-h-9')
+    expect(consoleLayout).toContain('@media (min-width: 1841px)')
+    expect(consoleLayout).toContain('max-width: 6.5rem')
+
+    expect(memoryEditor).toContain('is-edit-bar')
+    expect(memoryEditor).toContain('@container (min-width: 620px)')
+    expect(memoryEditor).toContain('--canvas-max: 840px')
+    expect(memoryEditor).toContain('mobile-meta-fold')
+    expect(saveBar).toContain('@media (max-height: 780px)')
+    expect(memoryContent).toContain('white-space: nowrap')
+    expect(memoryContent).toContain('min-width: 6.5em')
+    expect(memoryIndexRail).toContain('has-more-below')
+    expect(memoryIndexRail).toContain('@media (pointer: coarse)')
+
+    expect(inboxPage).toContain('@media (max-width: 1023.98px)')
+    expect(dreamSuggestionCard).toContain('is-split-diff')
+    expect(dreamSuggestionCard).toContain('max-width: 1240px')
+    expect(dreamSuggestionCard).toContain('meta-preview-fold')
+    expect(dreamSuggestionCard).toContain('mobileMoreMenuItems')
+    expect(dreamSuggestionCard).toContain('scope-device-label')
 
     expect(credentialsPage).toContain('max-width: 1840px')
     expect(settingsPage).toContain('max-width: 1840px')

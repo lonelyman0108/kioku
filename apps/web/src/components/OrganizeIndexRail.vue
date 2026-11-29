@@ -1079,4 +1079,10 @@ function onRetryFromPopover() {
   width: 13px;
   height: 13px;
 }
+@media (pointer: coarse) {
+  .tree-item {
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+}
 </style>

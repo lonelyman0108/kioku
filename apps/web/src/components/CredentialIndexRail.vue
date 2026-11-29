@@ -249,4 +249,10 @@ function toggleRealm(next: string) {
 .tree-item.is-active .tree-count {
   color: var(--ui-text-toned);
 }
+@media (pointer: coarse) {
+  .tree-item {
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+}
 </style>

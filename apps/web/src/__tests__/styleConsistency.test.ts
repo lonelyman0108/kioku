@@ -32,6 +32,9 @@ describe('全站界面样式一致性约束', () => {
     expect(backgroundTasksIndicator).toContain('width: 26px;')
     expect(backgroundTasksIndicator).toContain('height: 26px;')
     expect(backgroundTasksIndicator).toContain('@media (max-width: 639.98px)')
+    expect(backgroundTasksIndicator).toContain('@media (pointer: coarse)')
+    expect(backgroundTasksIndicator).toContain('width: 36px;')
+    expect(backgroundTasksIndicator).toContain('height: 36px;')
     expect(backgroundTasksIndicator).not.toContain('ink-outline-btn')
     expect(backgroundTasksIndicator).not.toContain('quiet-action')
 

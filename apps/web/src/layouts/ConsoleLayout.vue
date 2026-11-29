@@ -216,7 +216,7 @@ provide(LOGOUT, logout)
 
 <template>
   <UDashboardGroup class="flex-col">
-    <header class="shrink-0 border-b border-rule">
+    <header class="console-header shrink-0 border-b border-rule">
       <div class="console-header-inner flex h-13 items-stretch">
         <RouterLink :to="{ name: 'memories' }" class="console-brand flex shrink-0 items-center">
           <KiokuMark />
@@ -394,19 +394,34 @@ provide(LOGOUT, logout)
       <template #empty>{{ searching ? '搜索中' : '暂无匹配' }}</template>
     </UDashboardSearch>
 
-    <main class="flex min-h-0 flex-1">
+    <main class="console-main flex min-h-0 flex-1">
       <RouterView />
     </main>
   </UDashboardGroup>
 </template>
 
 <style scoped>
+.console-header,
+.console-main {
+  background: var(--ui-bg);
+}
 .console-header-inner {
   width: 100%;
   max-width: 1840px;
   margin-inline: auto;
   gap: 24px;
   padding-inline: 32px;
+}
+@media (min-width: 1841px) {
+  .console-header,
+  .console-main {
+    background: var(--ui-bg-muted);
+  }
+  .console-header-inner {
+    padding-inline: 16px;
+    border-inline: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
+  }
 }
 .desktop-nav {
   display: flex;
@@ -481,6 +496,11 @@ provide(LOGOUT, logout)
   }
   .capture-kbd {
     display: none;
+  }
+}
+@media (max-width: 960px) {
+  .account-trigger {
+    max-width: 6.5rem;
   }
 }
 @media (pointer: coarse) {

@@ -1146,6 +1146,12 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     height: 30px;
   }
 }
+@media (pointer: coarse) {
+  .task-trigger {
+    width: 36px;
+    height: 36px;
+  }
+}
 
 .idle-icon {
   display: inline-block;
@@ -1324,6 +1330,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 .issue-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding-top: 2px;
@@ -1556,6 +1563,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 .history-fold-btn:hover {
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
+}
+@media (pointer: coarse) {
+  .history-fold-btn {
+    min-height: 36px;
+  }
 }
 .history-fold-lead {
   display: inline-flex;

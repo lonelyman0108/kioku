@@ -50,52 +50,54 @@ watch(
 
 <template>
   <div v-if="props.alwaysShow || props.count > 0 || props.saving" class="save-bar">
-    <div v-if="$slots.extra" class="save-extra">
-      <slot name="extra" />
-    </div>
-    <div class="save-main">
-      <span class="save-status" role="status">
-        <template v-if="props.count > 0">
-          <UIcon :name="icons.unsaved" class="save-icon" aria-hidden="true" />
-          <span class="save-count tabular-nums">{{ props.count }} 项未保存</span>
-        </template>
-        <span v-else class="save-idle">暂无未保存改动</span>
-      </span>
-      <UButton
-        v-if="props.changes?.length"
-        type="button"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        :icon="showDiff ? icons.chevronUp : icons.chevronDown"
-        :aria-expanded="showDiff"
-        @click="showDiff = !showDiff"
-        >{{ showDiff ? '收起变更' : '查看变更' }}</UButton
-      >
-      <span v-if="props.problem" class="save-problem">{{ props.problem }}</span>
-      <span class="save-gap" />
-      <UButton
-        type="button"
-        color="neutral"
-        variant="ghost"
-        :icon="icons.undelete"
-        :disabled="props.saving"
-        @click="emit('discard')"
-        >{{ props.discardLabel }}</UButton
-      >
-      <UButton
-        :type="props.submitType"
-        color="primary"
-        :icon="icons.save"
-        :loading="props.saving"
-        :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
-        @click="props.submitType === 'button' ? emit('save') : undefined"
-      >
-        {{ props.saveLabel }}
-        <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
-          <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
+    <div class="save-top" :class="{ 'has-extra': Boolean($slots.extra) }">
+      <div v-if="$slots.extra" class="save-extra">
+        <slot name="extra" />
+      </div>
+      <div class="save-main">
+        <span class="save-status" role="status">
+          <template v-if="props.count > 0">
+            <UIcon :name="icons.unsaved" class="save-icon" aria-hidden="true" />
+            <span class="save-count tabular-nums">{{ props.count }} 项未保存</span>
+          </template>
+          <span v-else class="save-idle">暂无未保存改动</span>
         </span>
-      </UButton>
+        <UButton
+          v-if="props.changes?.length"
+          type="button"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          :icon="showDiff ? icons.chevronUp : icons.chevronDown"
+          :aria-expanded="showDiff"
+          @click="showDiff = !showDiff"
+          >{{ showDiff ? '收起变更' : '查看变更' }}</UButton
+        >
+        <span v-if="props.problem" class="save-problem">{{ props.problem }}</span>
+        <span class="save-gap" />
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          :icon="icons.undelete"
+          :disabled="props.saving"
+          @click="emit('discard')"
+          >{{ props.discardLabel }}</UButton
+        >
+        <UButton
+          :type="props.submitType"
+          color="primary"
+          :icon="icons.save"
+          :loading="props.saving"
+          :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
+          @click="props.submitType === 'button' ? emit('save') : undefined"
+        >
+          {{ props.saveLabel }}
+          <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
+            <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
+          </span>
+        </UButton>
+      </div>
     </div>
     <div v-if="showDiff && (props.changes?.length || $slots.diff)" class="save-diff-wrap">
       <ul v-if="props.changes?.length" class="save-diff">
@@ -170,6 +172,37 @@ watch(
 @media (max-width: 767.98px), (pointer: coarse) {
   .save-kbd {
     display: none;
+  }
+}
+@media (max-height: 780px) and (min-width: 768px) {
+  .save-bar {
+    margin-top: 10px;
+  }
+  .save-top.has-extra {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 6px 12px;
+  }
+  .save-top.has-extra .save-extra {
+    flex: 1 1 14rem;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+    background: transparent;
+  }
+  .save-top.has-extra .save-main {
+    flex: 0 1 auto;
+    gap: 8px;
+    padding: 0;
+  }
+  .save-top.has-extra .save-gap {
+    display: none;
+  }
+  .save-top:not(.has-extra) .save-main {
+    gap: 8px;
+    padding: 7px 14px;
   }
 }
 @media (max-width: 767.98px) {

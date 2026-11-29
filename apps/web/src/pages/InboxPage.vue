@@ -2151,7 +2151,8 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1841px) {
   .organize-layout {
-    border-inline: 1px solid var(--ui-border-muted);
+    border-inline: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
   }
 }
 .rail-col {
@@ -2214,6 +2215,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 1023.98px) {
+  .queue-breakdown {
+    display: none;
+  }
 }
 .queue-head-right {
   display: inline-flex;

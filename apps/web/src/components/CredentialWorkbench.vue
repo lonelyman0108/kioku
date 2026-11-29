@@ -24,6 +24,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { confirmDiscard, hasUnsavedChanges } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
+import { useViewport } from '../composables/useViewport'
 import {
   applyRevealedValuesToEditRows,
   buildCredentialUpdateFields,
@@ -86,6 +87,8 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const copy = useCopy()
+const viewport = useViewport()
+const isPhone = computed(() => viewport.value.width < 768)
 
 // 明文与已显露机密严格只放组件局部 ref，切换凭据或卸载立即清空，绝不进查询缓存
 const plainValues = ref<Record<string, string>>({})
@@ -913,6 +916,17 @@ defineExpose({
       <div v-if="mode === 'read' && credential" class="mobile-bar-actions">
         <UButton
           size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="icons.copy"
+          :title="`复制占位符：${placeholderOf(credential.slug)}`"
+          class="shrink-0 whitespace-nowrap"
+          @click="copy(placeholderOf(credential.slug))"
+        >
+          复制占位符
+        </UButton>
+        <UButton
+          size="xs"
           :icon="icons.edit"
           :disabled="!hasMasterKey"
           class="shrink-0 whitespace-nowrap"
@@ -931,6 +945,9 @@ defineExpose({
           删除
         </UButton>
       </div>
+      <span v-else-if="mode !== 'read'" class="mobile-bar-title">
+        {{ mode === 'new' ? '新建凭据' : `编辑 · ${credential?.slug ?? ''}` }}
+      </span>
     </div>
 
     <!-- 阅读态 -->
@@ -1558,7 +1575,7 @@ defineExpose({
                             : '输入字段值'
                       "
                       :aria-label="`${row.label || row.name || '字段'}值`"
-                      class="flex-1 font-mono"
+                      class="min-w-0 flex-1 font-mono"
                       autocomplete="off"
                       spellcheck="false"
                     />
@@ -1651,6 +1668,11 @@ defineExpose({
             {{ formError }}
           </NoteLine>
 
+          <p v-if="isPhone" class="mobile-encrypt-note">
+            <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
+            <span>所有字段值均加密存储，非敏感字段仅在阅读与编辑时受控读取。</span>
+          </p>
+
           <SaveBar
             :count="saveBarCount"
             :saving="formSaving"
@@ -1663,7 +1685,7 @@ defineExpose({
             @discard="requestCancelForm"
             @save="submitForm"
           >
-            <template #extra>
+            <template v-if="!isPhone" #extra>
               <div class="save-encrypt-note">
                 <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
                 <span>所有字段值均加密存储，非敏感字段仅在阅读与编辑时受控读取。</span>
@@ -1693,17 +1715,26 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 14px;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
 .mobile-bar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
+}
+.mobile-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
 }
 .editor-head {
   flex: none;
@@ -1746,13 +1777,13 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 7px;
+  gap: 4px 12px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
 .status-sep {
-  color: var(--ui-border-accented);
+  display: none;
 }
 .head-actions {
   display: flex;
@@ -2119,6 +2150,10 @@ defineExpose({
   white-space: nowrap;
 }
 .kv-val-mask {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   letter-spacing: 0.16em;
   color: var(--ui-text-dimmed);
   user-select: none;
@@ -2205,7 +2240,19 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.mobile-encrypt-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--ui-text-muted);
 }
 .save-encrypt-icon {
@@ -2213,8 +2260,47 @@ defineExpose({
   flex: none;
   width: 13px;
   height: 13px;
+  margin-top: 2px;
+}
+@container (max-width: 560px) {
+  .form-row-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kv-clean-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .edit-field-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .edit-field-key-col {
+    grid-column: 1;
+    grid-row: 1;
+    padding-top: 0;
+  }
+  .edit-field-ops-col {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 0;
+  }
+  .edit-field-val-col {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 @media (max-width: 767.98px) {
+  .editor-pane {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mobile-back-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 6px 10px;
+  }
   .editor-head {
     padding: 12px 14px 10px;
   }
@@ -2224,15 +2310,29 @@ defineExpose({
   .head-actions {
     display: none;
   }
+  .editor-pane.is-editing .editor-head {
+    display: none;
+  }
   .editor-scroll {
-    padding: 14px 14px 28px;
+    flex: none;
+    overflow: visible;
+    padding: 12px 14px 20px;
   }
-  .form-row-2 {
-    grid-template-columns: minmax(0, 1fr);
+  .editor-scroll.is-editing {
+    padding-bottom: 0;
   }
-  .kv-clean-row,
-  .edit-field-row {
-    grid-template-columns: minmax(0, 1fr);
+}
+@media (pointer: coarse) {
+  .inline-chip {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 9px;
+  }
+  .status-copy-id {
+    min-height: 36px;
+    padding: 4px 6px;
+  }
+  .kv-ops {
     gap: 6px;
   }
 }

@@ -1390,4 +1390,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     padding: 4px 9px;
   }
 }
+@media (pointer: coarse) {
+  .chip {
+    min-height: 36px;
+    padding: 4px 10px;
+  }
+}
 </style>
