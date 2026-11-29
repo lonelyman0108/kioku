@@ -163,24 +163,9 @@ const DEFAULT_RETRY_MAX_MS = 30_000
 const RETRY_AFTER_MAX_MS = 60_000
 const REASONING_CACHE_TTL_MS = 3_600_000
 const REASONING_CACHE_MAX_SIZE = 128
-const DEFAULT_REASONING_BONUS_THRESHOLD = 1_000
-const DEFAULT_REASONING_MAX_TOKENS_BONUS = 4_000
-const DEFAULT_REASONING_MAX_TOKENS_CAP = 16_384
-const AUTO_EXPAND_MAX_TOKENS_CAP = 16_384
+const DEFAULT_FALLBACK_MAX_TOKENS = 32_768
 const MIN_UPSTREAM_MAX_TOKENS_CAP = 256
 const MAX_UPSTREAM_MAX_TOKENS_CAP = 131_072
-
-const REASONING_MAX_TOKENS_BONUS: Record<
-  'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max',
-  number
-> = {
-  minimal: 1_000,
-  low: 2_000,
-  medium: 4_000,
-  high: 8_000,
-  xhigh: 12_000,
-  max: 16_000,
-}
 
 const STREAM_OPTIONS_EXPLICIT_RE = /stream_options|include_usage/i
 const STREAM_UNSUPPORTED_RE = /\bstream(?:ing)?\b|流式/i
@@ -192,6 +177,8 @@ const OTHER_PARAM_NAMED_RE =
   /\b(?:max_tokens|max_completion_tokens|response_format|messages|tools|tool_choice|top_p|presence_penalty|frequency_penalty|seed|stop|stream_options|include_usage)\b/i
 const MAX_TOKENS_CONTEXT_RE =
   /\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b|output\s+tokens?|completion\s+tokens?|最大输出|输出.*上限/i
+const MAX_TOKENS_REQUIRED_RE =
+  /(?:\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b[^.;\n]{0,40}(?:is\s+(?:a\s+)?)?(?:required|missing|must\s+be\s+(?:specified|provided|set)|cannot\s+be\s+(?:null|empty)|必填|不能为空)|(?:missing|require[ds]?|must\s+(?:specify|provide|set)|please\s+(?:specify|provide)|缺少|必须指定|需指定)[^.;\n]{0,40}\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b)/i
 const MAX_COMPLETION_TOKENS_HINT_RE = /\bmax_completion_tokens\b/i
 const MAX_TOKENS_UNSUPPORTED_RE =
   /max_completion_tokens|unsupported\s+(?:parameter|field)[^.\n]*\bmax_tokens\b|\bmax_tokens\b[^.\n]*(?:is\s+)?not\s+supported|unknown\s+(?:field|parameter)[^.\n]*\bmax_tokens\b/i
@@ -258,38 +245,15 @@ function extractUpstreamMaxTokensCap(detail: string, sentMaxTokens: number): num
   return null
 }
 
-function computeInitialMaxTokens(
-  baseMaxTokens: number,
-  effectiveEffort: ReasoningEffort,
-  includeReasoning: boolean,
-): number {
-  if (includeReasoning && effectiveEffort in REASONING_MAX_TOKENS_BONUS) {
-    return (
-      baseMaxTokens +
-      REASONING_MAX_TOKENS_BONUS[effectiveEffort as keyof typeof REASONING_MAX_TOKENS_BONUS]
-    )
-  }
-  if (
-    (effectiveEffort === 'default' || !includeReasoning) &&
-    baseMaxTokens >= DEFAULT_REASONING_BONUS_THRESHOLD
-  ) {
-    if (baseMaxTokens >= DEFAULT_REASONING_MAX_TOKENS_CAP) return baseMaxTokens
-    return Math.min(
-      DEFAULT_REASONING_MAX_TOKENS_CAP,
-      baseMaxTokens + DEFAULT_REASONING_MAX_TOKENS_BONUS,
-    )
-  }
-  return baseMaxTokens
-}
-
 const TRANSIENT_PAYLOAD_ERROR_RE =
   /rate.?limit|too many requests|overloaded|gateway timeout|temporarily unavailable|try again|service unavailable|bad gateway/i
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524])
 const LEADING_THINK_BLOCK_RE = /^\s*(?:<think\b[^>]*>[\s\S]*?<\/think>\s*)+/i
 
-// 进程内缓存上游参数兼容性探测结果，避免批处理逐条撞 400
+// 进程内缓存上游参数兼容性探测结果，避免批处理逐条撞 400 或反复触发静默小上限截断
 const reasoningUnsupportedCache = new Map<string, number>()
 const maxCompletionTokensCache = new Map<string, number>()
+const maxTokensRequiredCache = new Map<string, number>()
 const upstreamMaxTokensCapCache = new Map<string, { cap: number; expiresAt: number }>()
 const streamOptionsUnsupportedCache = new Map<string, number>()
 
@@ -301,54 +265,50 @@ function reasoningCacheKey(baseUrl: string, model: string, effort: ReasoningEffo
   return `${modelEndpointCacheKey(baseUrl, model)}\0${effort}`
 }
 
+function isTimedFlagCached(cache: Map<string, number>, key: string): boolean {
+  const expiresAt = cache.get(key)
+  if (expiresAt === undefined) return false
+  if (expiresAt <= Date.now()) {
+    cache.delete(key)
+    return false
+  }
+  return true
+}
+
+function markTimedFlagCached(cache: Map<string, number>, key: string): void {
+  if (!cache.has(key) && cache.size >= REASONING_CACHE_MAX_SIZE) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, Date.now() + REASONING_CACHE_TTL_MS)
+}
+
 function isReasoningCachedUnsupported(
   baseUrl: string,
   model: string,
   effort: ReasoningEffort,
 ): boolean {
-  const key = reasoningCacheKey(baseUrl, model, effort)
-  const expiresAt = reasoningUnsupportedCache.get(key)
-  if (expiresAt === undefined) return false
-  if (expiresAt <= Date.now()) {
-    reasoningUnsupportedCache.delete(key)
-    return false
-  }
-  return true
+  return isTimedFlagCached(reasoningUnsupportedCache, reasoningCacheKey(baseUrl, model, effort))
 }
 
 function markReasoningUnsupported(baseUrl: string, model: string, effort: ReasoningEffort): void {
-  const key = reasoningCacheKey(baseUrl, model, effort)
-  if (
-    !reasoningUnsupportedCache.has(key) &&
-    reasoningUnsupportedCache.size >= REASONING_CACHE_MAX_SIZE
-  ) {
-    const oldest = reasoningUnsupportedCache.keys().next().value
-    if (oldest !== undefined) reasoningUnsupportedCache.delete(oldest)
-  }
-  reasoningUnsupportedCache.set(key, Date.now() + REASONING_CACHE_TTL_MS)
+  markTimedFlagCached(reasoningUnsupportedCache, reasoningCacheKey(baseUrl, model, effort))
 }
 
 function isMaxCompletionTokensCached(baseUrl: string, model: string): boolean {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  const expiresAt = maxCompletionTokensCache.get(key)
-  if (expiresAt === undefined) return false
-  if (expiresAt <= Date.now()) {
-    maxCompletionTokensCache.delete(key)
-    return false
-  }
-  return true
+  return isTimedFlagCached(maxCompletionTokensCache, modelEndpointCacheKey(baseUrl, model))
 }
 
 function markUsesMaxCompletionTokens(baseUrl: string, model: string): void {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  if (
-    !maxCompletionTokensCache.has(key) &&
-    maxCompletionTokensCache.size >= REASONING_CACHE_MAX_SIZE
-  ) {
-    const oldest = maxCompletionTokensCache.keys().next().value
-    if (oldest !== undefined) maxCompletionTokensCache.delete(oldest)
-  }
-  maxCompletionTokensCache.set(key, Date.now() + REASONING_CACHE_TTL_MS)
+  markTimedFlagCached(maxCompletionTokensCache, modelEndpointCacheKey(baseUrl, model))
+}
+
+function isMaxTokensRequiredCached(baseUrl: string, model: string): boolean {
+  return isTimedFlagCached(maxTokensRequiredCache, modelEndpointCacheKey(baseUrl, model))
+}
+
+function markMaxTokensRequired(baseUrl: string, model: string): void {
+  markTimedFlagCached(maxTokensRequiredCache, modelEndpointCacheKey(baseUrl, model))
 }
 
 function getCachedUpstreamMaxTokensCap(baseUrl: string, model: string): number | null {
@@ -374,32 +334,25 @@ function markUpstreamMaxTokensCap(baseUrl: string, model: string, cap: number): 
   upstreamMaxTokensCapCache.set(key, { cap, expiresAt: Date.now() + REASONING_CACHE_TTL_MS })
 }
 
+function resolveFallbackMaxTokens(baseUrl: string, model: string): number {
+  const cachedCap = getCachedUpstreamMaxTokensCap(baseUrl, model)
+  return cachedCap !== null
+    ? Math.min(cachedCap, DEFAULT_FALLBACK_MAX_TOKENS)
+    : DEFAULT_FALLBACK_MAX_TOKENS
+}
+
 function isStreamOptionsCachedUnsupported(baseUrl: string, model: string): boolean {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  const expiresAt = streamOptionsUnsupportedCache.get(key)
-  if (expiresAt === undefined) return false
-  if (expiresAt <= Date.now()) {
-    streamOptionsUnsupportedCache.delete(key)
-    return false
-  }
-  return true
+  return isTimedFlagCached(streamOptionsUnsupportedCache, modelEndpointCacheKey(baseUrl, model))
 }
 
 function markStreamOptionsUnsupported(baseUrl: string, model: string): void {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  if (
-    !streamOptionsUnsupportedCache.has(key) &&
-    streamOptionsUnsupportedCache.size >= REASONING_CACHE_MAX_SIZE
-  ) {
-    const oldest = streamOptionsUnsupportedCache.keys().next().value
-    if (oldest !== undefined) streamOptionsUnsupportedCache.delete(oldest)
-  }
-  streamOptionsUnsupportedCache.set(key, Date.now() + REASONING_CACHE_TTL_MS)
+  markTimedFlagCached(streamOptionsUnsupportedCache, modelEndpointCacheKey(baseUrl, model))
 }
 
 export function clearModelCompatibilityCaches(): void {
   reasoningUnsupportedCache.clear()
   maxCompletionTokensCache.clear()
+  maxTokensRequiredCache.clear()
   upstreamMaxTokensCapCache.clear()
   streamOptionsUnsupportedCache.clear()
 }
@@ -1186,10 +1139,15 @@ function finalizeChatResult(
     const reportedTokens = usage.completionTokens
     const sentMaxTokens = diagnostic?.sentMaxTokens
     const hasUsageInfo = reportedTokens !== null || sentMaxTokens !== undefined
-    const message = hasUsageInfo
-      ? `对话模型输出达到长度上限被截断（已输出 ${reportedTokens ?? '未知'} token，请求上限 ${sentMaxTokens ?? '未指定'}）`
-      : '对话模型输出达到长度上限被截断'
-    const rawDetail = `finish_reason=length completion_tokens=${reportedTokens ?? 'unknown'} max_tokens=${sentMaxTokens ?? 'unset'}`
+    const usageSuffix = hasUsageInfo
+      ? `（已输出 ${reportedTokens ?? '未知'} token，请求上限 ${sentMaxTokens ?? '未指定'}）`
+      : ''
+    const message = !content
+      ? `对话模型思考耗尽输出上限且未产出正文${usageSuffix}，建议调低该功能的思考等级`
+      : `对话模型输出达到长度上限被截断${usageSuffix}`
+    const rawDetail = !content
+      ? `finish_reason=length output_chars=0 completion_tokens=${reportedTokens ?? 'unknown'} max_tokens=${sentMaxTokens ?? 'unset'}`
+      : `finish_reason=length completion_tokens=${reportedTokens ?? 'unknown'} max_tokens=${sentMaxTokens ?? 'unset'}`
     throw new ModelClientError(message, {
       category: 'length_limit',
       status: diagnostic?.httpStatus ?? 200,
@@ -1560,7 +1518,7 @@ interface AcceptedCallback {
   speculativeStreamOptions?: boolean | undefined
 }
 
-// 调用 OpenAI 兼容 /chat/completions 接口；支持思考等级透传与降级、流式用量请求降级、输出上限自适应、截断自动扩容与流式保活
+// 调用 OpenAI 兼容 /chat/completions 接口；支持思考等级透传与降级、流式用量请求降级、输出上限按需兜底与流式保活
 export async function chatComplete(
   conn: ModelConnection,
   messages: readonly ChatMessage[],
@@ -1590,8 +1548,8 @@ export async function chatComplete(
   let lastAttemptIsStream = Boolean(options.stream)
   let lastAttemptIncludedReasoning = effectiveEffort !== 'default'
 
-  let expandedMaxTokens: number | undefined
-  let hasExpandedOnLength = false
+  let fallbackMaxTokens: number | undefined
+  let hasRetriedMissingMaxTokens = false
 
   const recordOutcome = (err: ModelClientError | null): void => {
     const usage = usageAcc.snapshot()
@@ -1679,16 +1637,7 @@ export async function chatComplete(
             body.reasoning_effort = effectiveEffort === 'off' ? 'none' : effectiveEffort
           }
 
-          let sentMaxTokens: number | undefined
-          if (flags.overrideMaxTokens !== undefined) {
-            sentMaxTokens = flags.overrideMaxTokens
-          } else if (options.maxTokens !== undefined) {
-            sentMaxTokens = computeInitialMaxTokens(
-              options.maxTokens,
-              effectiveEffort,
-              flags.includeReasoning,
-            )
-          }
+          let sentMaxTokens = flags.overrideMaxTokens ?? options.maxTokens
           if (sentMaxTokens !== undefined) {
             const cachedCap = getCachedUpstreamMaxTokensCap(conn.baseUrl, conn.model)
             if (cachedCap !== null) {
@@ -1769,6 +1718,32 @@ export async function chatComplete(
               if (flags.includeTemperature && TEMPERATURE_UNSUPPORTED_RE.test(errorText)) {
                 recordDowngrade('移除 temperature 降级重试')
                 return send({ ...flags, includeTemperature: false }, downgradesLeft - 1, onAccepted)
+              }
+              if (sentMaxTokens === undefined && MAX_TOKENS_REQUIRED_RE.test(errorText)) {
+                const fallbackCap = resolveFallbackMaxTokens(conn.baseUrl, conn.model)
+                const wantsMct =
+                  !flags.useMaxCompletionTokens && MAX_COMPLETION_TOKENS_HINT_RE.test(errorText)
+                const nextAccepted: AcceptedCallback[] = [
+                  ...onAccepted,
+                  { fn: () => markMaxTokensRequired(conn.baseUrl, conn.model) },
+                  ...(wantsMct
+                    ? [{ fn: () => markUsesMaxCompletionTokens(conn.baseUrl, conn.model) }]
+                    : []),
+                ]
+                recordDowngrade(
+                  wantsMct
+                    ? `上游要求输出上限，补发 max_completion_tokens=${fallbackCap} 重试`
+                    : `上游要求输出上限，补发 ${fallbackCap} 重试`,
+                )
+                return send(
+                  {
+                    ...flags,
+                    overrideMaxTokens: fallbackCap,
+                    ...(wantsMct ? { useMaxCompletionTokens: true } : {}),
+                  },
+                  downgradesLeft - 1,
+                  nextAccepted,
+                )
               }
               const parsedCap =
                 sentMaxTokens !== undefined
@@ -1886,50 +1861,57 @@ export async function chatComplete(
           })
         }
 
+        const initialOverrideMaxTokens =
+          fallbackMaxTokens ??
+          (options.maxTokens === undefined && isMaxTokensRequiredCached(conn.baseUrl, conn.model)
+            ? resolveFallbackMaxTokens(conn.baseUrl, conn.model)
+            : undefined)
+        const initialOnAccepted: AcceptedCallback[] =
+          fallbackMaxTokens !== undefined
+            ? [{ fn: () => markMaxTokensRequired(conn.baseUrl, conn.model) }]
+            : []
         const initialFlags: ChatSendFlags = {
           useStream: Boolean(options.stream),
           includeStreamUsage: initialIncludeStreamUsage,
           includeReasoning: initialIncludeReasoning,
           includeTemperature: true,
           useMaxCompletionTokens: initialUseMaxCompletionTokens,
-          overrideMaxTokens: expandedMaxTokens,
+          overrideMaxTokens: initialOverrideMaxTokens,
         }
 
         try {
-          return await send(initialFlags)
+          return await send(initialFlags, 5, initialOnAccepted)
         } catch (err) {
           if (
             err instanceof ModelClientError &&
             err.category === 'length_limit' &&
-            !hasExpandedOnLength &&
+            !hasRetriedMissingMaxTokens &&
             !options.signal?.aborted &&
-            lastSentMaxTokens !== undefined &&
-            lastSentMaxTokens < AUTO_EXPAND_MAX_TOKENS_CAP
+            options.maxTokens === undefined &&
+            lastSentMaxTokens === undefined
           ) {
-            const cachedCap = getCachedUpstreamMaxTokensCap(conn.baseUrl, conn.model)
-            if (cachedCap === null || lastSentMaxTokens < cachedCap) {
-              const doubled = Math.min(AUTO_EXPAND_MAX_TOKENS_CAP, lastSentMaxTokens * 2)
-              const nextLimit = cachedCap !== null ? Math.min(doubled, cachedCap) : doubled
-              if (nextLimit > lastSentMaxTokens) {
-                hasExpandedOnLength = true
-                expandedMaxTokens = nextLimit
-                retryAttempts.push({
-                  attempt: attemptCount,
-                  kind: 'expand',
-                  httpStatus: err.status ?? lastHttpStatus,
-                  errorCategory: err.category,
-                  durationMs: Math.max(0, Date.now() - lastAttemptStart),
-                  promptTokens: lastAttemptUsage.promptTokens,
-                  completionTokens: lastAttemptUsage.completionTokens,
-                  note: `输出截断，上限扩容至 ${expandedMaxTokens}`,
-                })
-                options.onRetry?.({ attempt: 1, delayMs: 0, error: err })
-                const baseRetryFlags = lastAcceptedFlags ?? initialFlags
-                return send({
-                  ...baseRetryFlags,
-                  overrideMaxTokens: expandedMaxTokens,
-                })
-              }
+            const fallbackCap = resolveFallbackMaxTokens(conn.baseUrl, conn.model)
+            if (
+              lastAttemptUsage.completionTokens === null ||
+              lastAttemptUsage.completionTokens < fallbackCap
+            ) {
+              hasRetriedMissingMaxTokens = true
+              fallbackMaxTokens = fallbackCap
+              retryAttempts.push({
+                attempt: attemptCount,
+                kind: 'expand',
+                httpStatus: err.status ?? lastHttpStatus,
+                errorCategory: err.category,
+                durationMs: Math.max(0, Date.now() - lastAttemptStart),
+                promptTokens: lastAttemptUsage.promptTokens,
+                completionTokens: lastAttemptUsage.completionTokens,
+                note: `未传输出上限但触发截断，补发 ${fallbackCap} 重试`,
+              })
+              options.onRetry?.({ attempt: 1, delayMs: 0, error: err })
+              const baseRetryFlags = lastAcceptedFlags ?? initialFlags
+              return send({ ...baseRetryFlags, overrideMaxTokens: fallbackCap }, 5, [
+                { fn: () => markMaxTokensRequired(conn.baseUrl, conn.model) },
+              ])
             }
           }
           throw err
@@ -1978,12 +1960,8 @@ export async function testModelConnection(
         dimensions: vec?.length ?? EMBEDDING_DIMENSIONS,
       }
     }
-    const effort = resolveEffectiveReasoningEffort(conn, {})
-    // 默认档位给 256 防止轻度思考模型连通测试截断；显式 high 档位叠加 +8000 后控制在 8192 内
-    const probeMaxTokens = effort === 'high' ? 192 : 256
     await chatComplete(conn, [{ role: 'user', content: 'Reply with OK.' }], {
       temperature: 0,
-      maxTokens: probeMaxTokens,
       timeoutMs: 25_000,
       maxRetries: 0,
       allowReasoningFallback: false,
@@ -2005,7 +1983,6 @@ export async function testModelConnection(
           [{ role: 'user', content: 'Reply with OK.' }],
           {
             temperature: 0,
-            maxTokens: 256,
             timeoutMs: 15_000,
             maxRetries: 0,
             allowReasoningFallback: false,

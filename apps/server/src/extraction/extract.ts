@@ -85,7 +85,6 @@ export async function extractEpisodeBatch(
   const result = await chatComplete(conn, messages, {
     temperature: 0.2,
     jsonMode: true,
-    maxTokens: 1_800,
     stream: true,
     timeoutMs: 90_000,
     taskKind: 'fast',
@@ -102,7 +101,6 @@ export async function extractEpisodeBatch(
     const retryResult = await chatComplete(conn, repairMessages, {
       temperature: 0,
       jsonMode: true,
-      maxTokens: 1_800,
       stream: true,
       timeoutMs: 90_000,
       taskKind: 'fast',

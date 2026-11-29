@@ -82,7 +82,7 @@ describe('planCapture 单条按说明微调执行链路', () => {
     })
   })
 
-  it('调用 chatComplete 使用按正文长度计算的充裕输出预算并返回正文与元信息修订方案', async () => {
+  it('调用 chatComplete 默认不注入 maxTokens 并返回正文与元信息修订方案', async () => {
     const longContent = `## 代理端口\n- 本地代理监听 127.0.0.1:7890\n${'补充说明。'.repeat(700)}\n- 引用 {{cred:proxy-token}} 与 [[m-234abc]]`
     mockChatComplete.mockResolvedValueOnce({
       content: JSON.stringify({
@@ -127,7 +127,7 @@ describe('planCapture 单条按说明微调执行链路', () => {
     expect(options.taskKind).toBe('organize')
     expect(options.jsonMode).toBe(true)
     expect(options.stream).toBe(true)
-    expect(options.maxTokens).toBe(Math.ceil(longContent.length * 1.6) + 2_000)
+    expect(options.maxTokens).toBeUndefined()
   })
 
   it('目标不存在返回 404，未配置对话模型返回 400，超时返 504、取消抛 CaptureAbortedError，超长整篇覆写返 422', async () => {
