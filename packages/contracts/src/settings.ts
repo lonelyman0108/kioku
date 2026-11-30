@@ -51,8 +51,8 @@ const ProviderName = z
 const ProviderModelLabel = z
   .string()
   .trim()
-  .max(80, '展示别名最多 80 个字符')
-  .regex(/^\P{Cc}*$/u, '展示别名不能含控制字符')
+  .max(80, '显示名称最多 80 个字符')
+  .regex(/^\P{Cc}*$/u, '显示名称不能含控制字符')
 
 const ModelBaseUrl = z
   .string()

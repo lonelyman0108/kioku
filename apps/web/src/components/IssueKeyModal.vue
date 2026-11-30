@@ -21,6 +21,7 @@ import { envDisplayName } from '../labels'
 import { RUNTIME_OPTIONS } from '../runtimes'
 import { formatRelative } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import RuntimeIcon from './RuntimeIcon.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 
@@ -451,7 +452,18 @@ function closeOnce() {
               :items="RUNTIME_OPTIONS"
               value-key="value"
               class="w-full"
-            />
+            >
+              <template #leading>
+                <RuntimeIcon :family="form.runtimeFamily" :size="15" class="text-toned" />
+              </template>
+              <template #item-leading="{ item }">
+                <RuntimeIcon
+                  :family="item.value"
+                  :size="15"
+                  class="self-center text-toned group-data-highlighted:not-group-data-disabled:text-highlighted"
+                />
+              </template>
+            </USelect>
           </UFormField>
 
           <div class="space-y-1.5">

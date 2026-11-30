@@ -13,6 +13,7 @@ import {
   createDefaultKeyFilter,
   filterActiveKeys,
   hasActiveKeyFilter,
+  KEY_FILTER_ALL,
   pruneStaleKeyFilter,
   type KeyFilterState,
 } from '../keyFilters'
@@ -20,8 +21,8 @@ import { envDisplayName } from '../labels'
 import { formatRelative, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
 import IssueKeyModal from './IssueKeyModal.vue'
+import RuntimeIcon from './RuntimeIcon.vue'
 import RuntimeLabel from './RuntimeLabel.vue'
-import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -80,20 +81,8 @@ function resetFilter() {
   Object.assign(filter, createDefaultKeyFilter())
 }
 
-// 右侧接入辅助轨与窄屏快速接入摘要条：折叠与切换
+// 窄屏快速接入摘要条折叠状态
 const quickConnectOpen = ref(false)
-const configExpanded = ref(false)
-const configTab = ref<'claude' | 'codex'>('claude')
-const configTabItems = [
-  { value: 'claude' as const, label: 'Claude Code' },
-  { value: 'codex' as const, label: 'Codex' },
-]
-const configSnippet = computed(() => {
-  if (configTab.value === 'claude') {
-    return `claude mcp add --transport http kioku ${mcpUrl.value} \\\n  --header "Authorization: Bearer <访问密钥>"`
-  }
-  return `[mcp_servers.kioku]\nurl = "${mcpUrl.value}"\nbearer_token_env_var = "KIOKU_ACCESS_KEY"`
-})
 
 // 签发 / 编辑 460px 右滑抽屉
 const modalOpen = ref(false)
@@ -330,8 +319,32 @@ async function confirmRevoke() {
                 value-key="value"
                 size="sm"
                 aria-label="按客户端类型筛选"
-                class="filter-select"
-              />
+                class="filter-select filter-select-runtime"
+              >
+                <template #leading>
+                  <UIcon
+                    v-if="filter.runtime === KEY_FILTER_ALL"
+                    :name="icons.terminal"
+                    class="k-icon-14 k-icon-muted"
+                    aria-hidden="true"
+                  />
+                  <RuntimeIcon v-else :family="filter.runtime" :size="14" class="text-toned" />
+                </template>
+                <template #item-leading="{ item }">
+                  <UIcon
+                    v-if="item.value === KEY_FILTER_ALL"
+                    :name="icons.terminal"
+                    class="k-icon-14 k-icon-muted self-center group-data-highlighted:not-group-data-disabled:text-highlighted"
+                    aria-hidden="true"
+                  />
+                  <RuntimeIcon
+                    v-else
+                    :family="item.value"
+                    :size="14"
+                    class="self-center text-toned group-data-highlighted:not-group-data-disabled:text-highlighted"
+                  />
+                </template>
+              </USelect>
               <USelect
                 v-model="filter.env"
                 :items="filterOptions.envs"
@@ -537,7 +550,7 @@ async function confirmRevoke() {
         </section>
       </div>
 
-      <!-- 右侧辅助轨（窄屏自动下沉）：接入地址、浏览器授权与示例 -->
+      <!-- 右侧辅助轨（窄屏自动下沉）：接入地址与浏览器授权 -->
       <aside class="k-read-rail keys-rail" aria-label="接入终端">
         <div class="rail-sections">
           <section class="rail-section">
@@ -606,44 +619,6 @@ async function confirmRevoke() {
             >
               输入确认码授权
             </UButton>
-          </section>
-
-          <section class="k-card rail-disclosure">
-            <button
-              type="button"
-              class="rail-disclosure-toggle"
-              :aria-expanded="configExpanded"
-              @click="configExpanded = !configExpanded"
-            >
-              <UIcon
-                :name="configExpanded ? icons.chevronDown : icons.chevronRight"
-                class="k-icon-13 k-icon-muted"
-                aria-hidden="true"
-              />
-              <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>客户端配置示例</span>
-            </button>
-            <div v-if="configExpanded" class="rail-disclosure-body">
-              <div class="rail-snippet-bar">
-                <SegmentedChoice
-                  v-model="configTab"
-                  :items="configTabItems"
-                  label="客户端配置示例"
-                  compact
-                />
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.copy"
-                  class="shrink-0 whitespace-nowrap"
-                  @click="copy(configSnippet, { success: '已复制配置示例' })"
-                >
-                  复制
-                </UButton>
-              </div>
-              <pre class="k-code-box">{{ configSnippet }}</pre>
-            </div>
           </section>
         </div>
       </aside>
@@ -823,13 +798,16 @@ async function confirmRevoke() {
   min-width: 10rem;
 }
 .filter-select {
-  min-width: 8.25rem;
+  min-width: 8.5rem;
   flex: 0 1 auto;
+}
+.filter-select-runtime {
+  min-width: 10.5rem;
 }
 @container key-main (max-width: 759.98px) {
   .key-filter-bar {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
   .filter-search-wrap {
@@ -1010,39 +988,6 @@ async function confirmRevoke() {
   line-height: 1.55;
   color: var(--ui-text-muted);
 }
-.rail-disclosure {
-  background: var(--ui-bg-muted);
-}
-.rail-disclosure-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  text-align: left;
-  cursor: pointer;
-}
-.rail-disclosure-toggle:hover {
-  background: var(--ui-bg-elevated);
-}
-.rail-disclosure-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.rail-snippet-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
 
 @media (max-width: 767.98px) {
   .key-ledger-row {
@@ -1059,26 +1004,12 @@ async function confirmRevoke() {
     justify-content: space-between;
     width: 100%;
   }
-  .key-filter-bar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .filter-search-wrap {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-  .filter-select {
-    width: 100%;
-    min-width: 0;
-  }
   .quick-connect-preview {
     display: none;
   }
 }
 @media (pointer: coarse) {
   .quick-connect-toggle,
-  .rail-disclosure-toggle,
   .revoked-summary {
     min-height: 36px;
   }

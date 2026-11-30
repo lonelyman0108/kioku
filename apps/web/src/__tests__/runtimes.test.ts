@@ -36,6 +36,8 @@ describe('运行时选项与图标', () => {
     )
     expect(labelHtml).toContain('Antigravity')
     expect(labelHtml).toContain('<svg')
+    expect(labelHtml).toContain('M19.94 20.59')
+    expect(labelHtml).not.toContain('M12 2.5L21 20.5')
 
     const zcodeHtml = await renderToString(
       createSSRApp({ render: () => h(RuntimeLabel, { family: 'zcode', size: 16 }) }),

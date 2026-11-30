@@ -161,9 +161,7 @@ export function findInvalidProviderIds(
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const [, pIdx] = issue.path
-      if (typeof pIdx === 'number' && drafts[pIdx]) {
-        invalid.add(drafts[pIdx].id)
-      }
+      if (typeof pIdx === 'number' && drafts[pIdx]) invalid.add(drafts[pIdx].id)
     }
     const idCounts = countBy(drafts, (p) => p.id)
     for (const p of drafts) {
@@ -338,6 +336,10 @@ const MODEL_KIND_ITEMS: { value: ModelKind; label: string }[] = [
   { value: 'chat_llm', label: '对话' },
   { value: 'embedding', label: '嵌入' },
 ]
+const MODEL_PLACEHOLDERS: Record<ModelKind, { id: string; label: string }> = {
+  chat_llm: { id: '例如：gpt-6.2-sol', label: '例如：GPT 6.2 Sol' },
+  embedding: { id: '例如：text-embedding-3-small', label: '例如：Text Embedding 3 Small' },
+}
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const draftProviders = ref<ProviderDraft[]>([])
@@ -545,7 +547,7 @@ const providerViews = computed(() =>
           ? '保存后将清除已存密钥'
           : keepKey
             ? '已保存密钥，留空保持不变'
-            : '未设置（无需鉴权可留空）',
+            : '未设置，无需鉴权可留空',
       keyHintClass:
         noKey || provider.clearKey
           ? 'text-warning'
@@ -556,7 +558,7 @@ const providerViews = computed(() =>
         ? '未配置主密钥，无法保存 API Key'
         : keepKey
           ? '留空保持已保存的 API Key 不变'
-          : 'sk-...（无需鉴权可留空）',
+          : 'sk-...',
       models: provider.models.map((model) => {
         const key = `${provider.id}:${model.id}`
         const modelBound = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
@@ -1017,10 +1019,10 @@ async function save() {
 
             <div v-else class="flex flex-col">
               <div class="model-table-head" aria-hidden="true">
-                <span>模型名称</span>
+                <span>模型 ID</span>
                 <span>类型</span>
-                <span>展示别名</span>
-                <span>功能占用</span>
+                <span>显示名称</span>
+                <span>关联功能</span>
                 <span class="model-head-actions">操作</span>
               </div>
               <div
@@ -1030,14 +1032,12 @@ async function save() {
               >
                 <div class="model-row-main">
                   <div class="model-cell">
-                    <span class="model-field-label">模型名称</span>
+                    <span class="model-field-label">模型 ID</span>
                     <UInput
                       v-model="mv.model.model"
                       size="sm"
-                      aria-label="模型名称"
-                      :placeholder="
-                        mv.model.kind === 'embedding' ? 'text-embedding-3-small' : 'gpt-4o-mini'
-                      "
+                      aria-label="模型 ID"
+                      :placeholder="MODEL_PLACEHOLDERS[mv.model.kind].id"
                       class="w-full font-mono"
                       @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
                     />
@@ -1056,12 +1056,12 @@ async function save() {
                     />
                   </div>
                   <div class="model-cell model-cell-alias">
-                    <span class="model-field-label">展示别名（可选）</span>
+                    <span class="model-field-label">显示名称</span>
                     <UInput
                       v-model="mv.model.label"
                       size="sm"
-                      aria-label="展示别名"
-                      placeholder="例如：轻量快速"
+                      aria-label="显示名称"
+                      :placeholder="MODEL_PLACEHOLDERS[mv.model.kind].label"
                       class="w-full"
                     />
                   </div>
@@ -1069,7 +1069,7 @@ async function save() {
                     class="model-cell model-cell-usage"
                     :class="{ 'is-empty': mv.boundSlots.length === 0 }"
                   >
-                    <span class="model-field-label">功能占用</span>
+                    <span class="model-field-label">关联功能</span>
                     <div
                       v-if="mv.boundSlots.length > 0"
                       class="model-usage-list"
@@ -1079,7 +1079,7 @@ async function save() {
                         MODEL_SLOT_LABELS[slot]
                       }}</span>
                     </div>
-                    <span v-else class="text-xs text-dimmed">未占用</span>
+                    <span v-else class="text-xs text-dimmed">未使用</span>
                   </div>
                   <div class="model-row-actions">
                     <UButton
@@ -1100,7 +1100,7 @@ async function save() {
                       :title="`正被「${mv.boundText}」选用，解除绑定后可更改类型或删除`"
                     >
                       <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
-                      <span>已绑定</span>
+                      <span>使用中</span>
                     </span>
                     <UButton
                       v-else
