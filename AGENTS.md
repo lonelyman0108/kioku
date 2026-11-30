@@ -10,6 +10,7 @@
 - 提交与 PR 标题：`<emoji> <type>(<scope>): <中文主题>`，首行 ≤ 72 字符；类型表见 CONTRIBUTING.md「提交规范」。钩子会拦下不合规的提交。
 - **不加任何署名 trailer**（Co-authored-by 等）。原因：规范禁止，钩子与 CI 两道都拦。
 - 注释只讲代码本身，不写需求号、阶段号、验收号这类流程编号；这些编号只留在 `docs/` 的过程文档。`scripts/lint/comments.sh` 会检查。
+- 单文件与组件样式行数遵循只减不增棘轮（`scripts/lint/file-size.sh`，不限制全仓总行数）：新建生产代码单文件不超过 1,000 行、`.vue` `<style>` 总计不超过 250 行；既有超限文件在 `scripts/lint/file-size.allowlist` 中只允许收紧（`--tighten`）或移除，禁止净增。新增前端业务单测不再使用 `?raw` 源码正则绑死 `.vue` 结构（`?raw` 仅留给规范门禁测试）。
 - 提交前跑 `scripts/check.sh`（纯文档改动可用 `--quick`），结果写进 PR 的「验证」节。
 - PR 的 CI 通过后先做代码审查（`/code-review`），确认的问题修掉、CI 重新通过后才合并。原因：维护者要求，CI 只保证测试通过，不保证设计和安全没有问题。
 - 一次性的进度写进 `docs/plans/` 的计划文档，不写进本文件。

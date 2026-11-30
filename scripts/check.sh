@@ -22,6 +22,9 @@ tracked() {
 step 注释中的流程编号
 scripts/lint/comments.sh
 
+step 单文件与组件样式行数棘轮
+scripts/lint/file-size.sh
+
 step shellcheck
 need shellcheck "brew install shellcheck / apt-get install shellcheck"
 tracked '*.sh' '.githooks/*' ':!:*.conf'
