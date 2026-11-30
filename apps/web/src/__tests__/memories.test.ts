@@ -194,7 +194,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(settingsPage).toContain('margin-inline: auto')
     expect(quickCaptureModal).toContain('max-w-5xl')
     expect(hygieneSweepDrawer).toContain('max-w-[960px]')
-    expect(createMemoryModal).toContain('attrs-collapse')
+    expect(createMemoryModal).toContain('k-disclosure')
+    expect(createMemoryModal).toContain('attrs-toggle')
   })
 
   it('列表保留最近变更副行与分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
