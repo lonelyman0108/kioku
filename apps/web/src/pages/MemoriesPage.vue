@@ -431,7 +431,7 @@ function onKeydown(event: KeyboardEvent) {
     if (isTextInputTarget(event.target)) return
     if (editing) {
       event.preventDefault()
-      editorRef.value?.exitEditing()
+      void editorRef.value?.exitEditing()
       return
     }
     if (isFullscreen.value) {

@@ -685,7 +685,7 @@ async function confirmRestore() {
                       :items="compareBaseOptions"
                       value-key="value"
                       size="xs"
-                      aria-label="选择对比基准版本"
+                      aria-label="对比基准版本"
                       class="compare-select"
                       @update:model-value="onSelectCompareBase"
                     />

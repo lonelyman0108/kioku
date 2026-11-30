@@ -38,7 +38,11 @@ import EmptyState from '../components/ui/EmptyState.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
-import { confirmDiscard, useUnsavedChangesGuard } from '../composables/unsavedChanges'
+import {
+  confirmDiscard,
+  confirmDiscardDraft,
+  useUnsavedChangesGuard,
+} from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { icons } from '../icons'
@@ -448,44 +452,39 @@ function discardActiveCardDraft() {
   activeCardDirty.value = false
 }
 
-function confirmSwitchAway(): boolean {
+async function confirmSwitchAway(): Promise<boolean> {
   if (cardRef.value?.isReviseBusy()) return false
-  const hasDraft = activeCardDirty.value || Boolean(cardRef.value?.hasUnsavedDraft())
-  if (!hasDraft) return true
-  if (activeCardDirty.value) {
-    if (!confirmDiscard()) return false
-  } else if (!window.confirm('有未保存的改动，离开后将丢失。确定离开？')) {
-    return false
-  }
+  if (!activeCardDirty.value && !cardRef.value?.hasUnsavedDraft()) return true
+  const ok = activeCardDirty.value ? await confirmDiscard() : await confirmDiscardDraft()
+  if (!ok || cardRef.value?.isReviseBusy()) return false
   discardActiveCardDraft()
   return true
 }
 
-function setScopeFilter(next: OrganizeScopeFilter) {
+async function setScopeFilter(next: OrganizeScopeFilter) {
   if (next === scopeFilter.value && kindFilter.value === 'all') {
     railOpen.value = false
     return
   }
-  if (!confirmSwitchAway()) return
+  if (!(await confirmSwitchAway())) return
   railOpen.value = false
   scopeFilter.value = next
   kindFilter.value = 'all'
 }
 
-function setKindFilter(next: KindFilter) {
+async function setKindFilter(next: KindFilter) {
   if (next === kindFilter.value && scopeFilter.value === 'all') {
     railOpen.value = false
     return
   }
-  if (!confirmSwitchAway()) return
+  if (!(await confirmSwitchAway())) return
   railOpen.value = false
   kindFilter.value = next
   if (next !== 'all') scopeFilter.value = 'all'
 }
 
-function resetFilter() {
-  if (!isFiltered.value) return
-  if (!confirmSwitchAway()) return
+async function resetFilter() {
+  if (!isFiltered.value || !(await confirmSwitchAway())) return
   scopeFilter.value = 'all'
   kindFilter.value = 'all'
 }
@@ -613,9 +612,8 @@ function relatedTotalCount(id: string): number {
   return siblings ? siblings.length + 1 : 0
 }
 
-function selectRelatedSuggestion(id: string) {
-  if (id === selectedId.value) return
-  if (!confirmSwitchAway()) return
+async function selectRelatedSuggestion(id: string) {
+  if (id === selectedId.value || !(await confirmSwitchAway())) return
   if (!orderedVisibleItems.value.some((item) => item.id === id)) {
     scopeFilter.value = 'all'
     kindFilter.value = 'all'
@@ -648,14 +646,13 @@ const activeCardBusyOrEditing = computed(() =>
   Boolean(cardRef.value?.isEditing() || cardRef.value?.isReviseBusy()),
 )
 
-function selectSuggestion(id: string) {
-  if (id === selectedId.value) return
-  if (!confirmSwitchAway()) return
+async function selectSuggestion(id: string) {
+  if (id === selectedId.value || !(await confirmSwitchAway())) return
   selectedId.value = id
 }
 
-function backToQueue() {
-  if (!confirmSwitchAway()) return
+async function backToQueue() {
+  if (!(await confirmSwitchAway())) return
   selectedId.value = null
 }
 
@@ -1424,7 +1421,7 @@ function hasOpenOverlay(): boolean {
   return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
 }
 
-function stepSuggestion(delta: -1 | 1) {
+async function stepSuggestion(delta: -1 | 1) {
   if (busyId.value || batchBusy.value || batchDismissBusy.value) return
   const list = orderedVisibleItems.value
   if (!list.length) return
@@ -1439,7 +1436,7 @@ function stepSuggestion(delta: -1 | 1) {
         : currentIndex - 1
   const target = list[nextIndex]
   if (target && target.id !== selectedId.value) {
-    if (!confirmSwitchAway()) return
+    if (!(await confirmSwitchAway())) return
     selectedId.value = target.id
     scrollSelectedRowIntoView(target.id)
   }
@@ -1452,9 +1449,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (editing) {
       event.preventDefault()
-      if (cardRef.value?.canCloseEditor()) {
-        cardRef.value.requestCloseEditor()
-      }
+      if (cardRef.value?.canCloseEditor()) void cardRef.value.requestCloseEditor()
       return
     }
     if (isTextInputTarget(event.target)) return
@@ -1463,7 +1458,7 @@ function onKeydown(event: KeyboardEvent) {
       fullscreen.value = false
     } else if (isPhone.value && selectedId.value) {
       event.preventDefault()
-      backToQueue()
+      void backToQueue()
     }
     return
   }
@@ -1475,7 +1470,7 @@ function onKeydown(event: KeyboardEvent) {
   if (key === 'j' || key === 'k') {
     if (!orderedVisibleItems.value.length) return
     event.preventDefault()
-    stepSuggestion(key === 'j' ? 1 : -1)
+    void stepSuggestion(key === 'j' ? 1 : -1)
     return
   }
 

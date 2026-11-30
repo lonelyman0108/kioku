@@ -641,7 +641,7 @@ const previewFilterOptions = computed(() => [
       <SectionHeading title="导出备份" :icon="icons.fileDown" :level="2" />
       <p class="section-lead">导出全部未删除记忆，可选附带口令加密的托管凭据。</p>
 
-      <div class="export-mode-grid" role="radiogroup" aria-label="选择导出格式">
+      <div class="export-mode-grid" role="radiogroup" aria-label="导出格式">
         <button
           v-for="card in exportModeCards"
           :key="card.value"
@@ -875,7 +875,7 @@ const previewFilterOptions = computed(() => [
                   <UInput
                     v-model="loreToken"
                     :type="showLoreToken ? 'text' : 'password'"
-                    placeholder="选填（未开启鉴权可留空）"
+                    placeholder="选填，未开启鉴权可留空"
                     autocomplete="off"
                     class="min-w-0 flex-1 font-mono"
                   />

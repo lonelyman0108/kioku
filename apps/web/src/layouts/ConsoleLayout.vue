@@ -11,7 +11,11 @@ import { api } from '../api/endpoints'
 import BackgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue'
 import KiokuMark from '../components/KiokuMark.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
-import { confirmDiscard, hasUnsavedChanges } from '../composables/unsavedChanges'
+import {
+  confirmDiscard,
+  DISCARD_LOGOUT_OPTIONS,
+  hasUnsavedChanges,
+} from '../composables/unsavedChanges'
 import { COLOR_PREFERENCES, useColorPreference } from '../composables/useColorPreference'
 import { useConsoleSearch } from '../composables/useConsoleSearch'
 import { LOGOUT } from '../composables/useLogout'
@@ -204,25 +208,32 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
   ...(versionText.value ? [[{ type: 'label' as const, label: versionText.value }]] : []),
 ])
 
+let logoutPending = false
 async function logout() {
-  const hadUnsaved = hasUnsavedChanges.value
-  if (!confirmDiscard()) return
+  if (logoutPending) return
+  logoutPending = true
   try {
-    await api.logout()
-  } catch (err) {
-    if (!(err instanceof ApiError && err.status === 401)) {
-      hasUnsavedChanges.value = hadUnsaved
-      toast.add({
-        title: err instanceof ApiError ? err.message : '退出失败，请重试',
-        color: 'error',
-      })
-      return
+    const hadUnsaved = hasUnsavedChanges.value
+    if (!(await confirmDiscard(DISCARD_LOGOUT_OPTIONS))) return
+    try {
+      await api.logout()
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        hasUnsavedChanges.value = hadUnsaved
+        toast.add({
+          title: err instanceof ApiError ? err.message : '退出失败，请重试',
+          color: 'error',
+        })
+        return
+      }
     }
+    loggingOut = true
+    queryClient.clear()
+    queryClient.setQueryData(ME_KEY, null)
+    await router.replace({ name: 'login' })
+  } finally {
+    logoutPending = false
   }
-  loggingOut = true
-  queryClient.clear()
-  queryClient.setQueryData(ME_KEY, null)
-  await router.replace({ name: 'login' })
 }
 provide(LOGOUT, logout)
 </script>

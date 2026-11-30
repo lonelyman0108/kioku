@@ -297,7 +297,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
 
     const chatItems = buildModelSelectItems(providers, 'chat_llm', bindings.fast.modelRef)
     expect(chatItems.map((i) => i.label)).toEqual([
-      '不启用',
+      '未启用',
       '主力网关 / 主力推理（gpt-5）',
       '备用本地 / qwen3:8b（所属渠道已停用）',
     ])

@@ -158,19 +158,20 @@ const selectedCred = computed<CredentialMeta | null>(() => {
 // URL ?new=1 触发新建态（受 hasMasterKey 守卫）并立即清理查询参数，防止刷新重复触发或误清当前脏态
 watch(
   [() => route.query.new, () => me.data.value],
-  ([rawNew, meData]) => {
+  async ([rawNew, meData]) => {
     const newFlag = typeof rawNew === 'string' ? rawNew.trim() : ''
     if ((newFlag !== '1' && newFlag !== 'true') || !meData) return
     if (meData.hasMasterKey) {
       const nextKind = routeNewKind.value
       const alreadySameNew = mode.value === 'new' && newFormInitialKind.value === nextKind
-      if (!alreadySameNew && (!formDirty.value || confirmDiscard())) {
+      if (!alreadySameNew && (!formDirty.value || (await confirmDiscard()))) {
+        if (route.name !== 'credentials') return
         formDirty.value = false
         newFormInitialKind.value = nextKind
         mode.value = 'new'
       }
     }
-    void router.replace(withQuery({ new: null, kind: null }))
+    if (route.name === 'credentials') void router.replace(withQuery({ new: null, kind: null }))
   },
   { immediate: true },
 )
@@ -212,17 +213,18 @@ function onRealmFilterChange(next: string) {
   railOpen.value = false
 }
 
-function selectCredential(slug: string | null) {
-  if (formDirty.value && !confirmDiscard()) return
+async function selectCredential(slug: string | null) {
+  if (formDirty.value && !(await confirmDiscard())) return
   formDirty.value = false
   mode.value = 'read'
   void router.replace(withQuery({ id: slug, new: null, kind: null }))
 }
 
-function openCreate() {
+async function openCreate() {
   if (!hasMasterKey.value) return
   if (mode.value === 'new' && newFormInitialKind.value === 'secret') return
-  if (formDirty.value && !confirmDiscard()) return
+  if (formDirty.value && !(await confirmDiscard())) return
+  if (!hasMasterKey.value) return
   formDirty.value = false
   newFormInitialKind.value = 'secret'
   mode.value = 'new'
@@ -338,12 +340,12 @@ function onKeydown(event: KeyboardEvent) {
     if (isTextInputTarget(event.target)) return
     if (mode.value !== 'read') {
       event.preventDefault()
-      workbenchRef.value?.requestCancelForm()
+      void workbenchRef.value?.requestCancelForm()
       return
     }
     if (isPhone.value && selectedCred.value) {
       event.preventDefault()
-      selectCredential(null)
+      void selectCredential(null)
     }
     return
   }
@@ -370,7 +372,7 @@ function onKeydown(event: KeyboardEvent) {
           ? 0
           : currentIndex - 1
     const target = list[nextIndex]
-    if (target) selectCredential(target.slug)
+    if (target) void selectCredential(target.slug)
   }
 }
 

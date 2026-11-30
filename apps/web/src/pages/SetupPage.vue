@@ -386,7 +386,7 @@ async function submitAdmin() {
                   required
                 />
               </UFormField>
-              <UFormField label="新建的角色名" help="小写字母、数字和下划线">
+              <UFormField label="新建角色名" help="小写字母、数字和下划线">
                 <UInput
                   v-model="provision.role"
                   class="w-full font-mono"
@@ -394,7 +394,7 @@ async function submitAdmin() {
                   required
                 />
               </UFormField>
-              <UFormField label="新建的库名" help="小写字母、数字和下划线">
+              <UFormField label="新建库名" help="小写字母、数字和下划线">
                 <UInput
                   v-model="provision.database"
                   class="w-full font-mono"

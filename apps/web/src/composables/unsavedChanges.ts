@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, readonly, ref, watch, type Ref } from 'vue'
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -6,13 +6,91 @@ import {
   type RouteLocationNormalized,
 } from 'vue-router'
 
+export interface UnsavedConfirmOptions {
+  title?: string
+  detail?: string
+  confirmLabel?: string
+  cancelLabel?: string
+}
+
+export interface UnsavedConfirmDialogState {
+  open: boolean
+  title: string
+  detail: string
+  confirmLabel: string
+  cancelLabel: string
+}
+
+const DEFAULT_CONFIRM_OPTIONS: Required<UnsavedConfirmOptions> = {
+  title: '放弃未保存的修改？',
+  detail: '当前页面有未保存的改动，离开后将丢失。',
+  confirmLabel: '放弃并离开',
+  cancelLabel: '继续编辑',
+}
+
+export const DISCARD_EDIT: UnsavedConfirmOptions = {
+  title: '放弃未保存的编辑内容？',
+  detail: '退出编辑后当前未保存的改动将丢失。',
+  confirmLabel: '放弃修改',
+}
+
+export const DISCARD_DRAFT_OPTIONS: UnsavedConfirmOptions = {
+  title: '放弃未保存的草稿改动？',
+  detail: '取消编辑后当前草稿改动将丢失。',
+  confirmLabel: '放弃修改',
+}
+
+export const DISCARD_CAPTURE_DRAFT_OPTIONS: UnsavedConfirmOptions = {
+  title: '放弃已修改的正文内容？',
+  detail: '切换后当前对正文的修改将丢失。',
+  confirmLabel: '放弃修改',
+}
+
+export const DISCARD_LOGOUT_OPTIONS: UnsavedConfirmOptions = {
+  title: '放弃未保存修改并退出登录？',
+  detail: '当前页面有未保存的改动，退出登录后这些改动将丢失。',
+  confirmLabel: '放弃并退出',
+}
+
 // 管理界面里有没有没保存的修改。编辑器登记自己的状态，离开（切记忆、切页面、退出登录）前统一确认一次；
 // 确认过就清掉，同一次离开不会被不同的地方重复询问
 export const hasUnsavedChanges = ref(false)
 
-export function confirmDiscard(): boolean {
+const dialogState = reactive<UnsavedConfirmDialogState>({
+  open: false,
+  ...DEFAULT_CONFIRM_OPTIONS,
+})
+
+export const unsavedConfirmState = readonly(dialogState)
+export const isUnsavedConfirmOpen = computed(() => dialogState.open)
+
+let pendingResolve: ((confirmed: boolean) => void) | null = null
+
+export function resolveUnsavedConfirm(confirmed: boolean) {
+  const finish = pendingResolve
+  pendingResolve = null
+  dialogState.open = false
+  finish?.(confirmed)
+}
+
+// 直接唤起全局未保存确认弹窗（不读写 hasUnsavedChanges，供弹窗内草稿等局部场景使用）；
+// 已有确认弹窗打开时拒绝重入，避免重叠弹窗或排队误触发
+export function confirmDiscardDraft(options: UnsavedConfirmOptions = {}): Promise<boolean> {
+  if (pendingResolve || dialogState.open) return Promise.resolve(false)
+  dialogState.title = options.title ?? DEFAULT_CONFIRM_OPTIONS.title
+  dialogState.detail = options.detail ?? DEFAULT_CONFIRM_OPTIONS.detail
+  dialogState.confirmLabel = options.confirmLabel ?? DEFAULT_CONFIRM_OPTIONS.confirmLabel
+  dialogState.cancelLabel = options.cancelLabel ?? DEFAULT_CONFIRM_OPTIONS.cancelLabel
+  dialogState.open = true
+  return new Promise<boolean>((resolve) => {
+    pendingResolve = resolve
+  })
+}
+
+export async function confirmDiscard(options: UnsavedConfirmOptions = {}): Promise<boolean> {
   if (!hasUnsavedChanges.value) return true
-  if (!window.confirm('有未保存的改动，离开后将丢失。确定离开？')) return false
+  const confirmed = await confirmDiscardDraft(options)
+  if (!confirmed) return false
   hasUnsavedChanges.value = false
   return true
 }
@@ -29,7 +107,7 @@ export function useUnsavedChangesGuard(
 ) {
   const leaving = ref(false)
   watch(dirty, (d) => (hasUnsavedChanges.value = d && !leaving.value), { immediate: true })
-  const confirmLeave = () => leaving.value || confirmDiscard()
+  const confirmLeave = () => (leaving.value || !hasUnsavedChanges.value ? true : confirmDiscard())
   onBeforeRouteUpdate((to, from) =>
     !options.leavesOn || options.leavesOn(to, from) ? confirmLeave() : true,
   )
