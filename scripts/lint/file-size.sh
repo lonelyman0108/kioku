@@ -10,6 +10,11 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+if [ "$#" -gt 1 ]; then
+  echo "用法：$0 [--tighten|--report]" >&2
+  exit 2
+fi
+
 mode=check
 case "${1:-}" in
   "") ;;
@@ -53,38 +58,101 @@ exec perl -CSD -Mutf8 -e '
   sub count_vue_style_lines {
     my ($f) = @_;
     open my $fh, "<:raw", $f or die "无法读取 $f: $!\n";
-    my $in_style = 0;
+    local $/;
+    my $src = <$fh>;
+    close $fh or die "关闭 $f 失败: $!\n";
+    return 0 unless defined $src;
+    $src =~ s/\r\n/\n/g;
+
+    # 按 SFC 顶层块扫描，跳过 HTML 注释、<script> 与可嵌套 <template>，支持多行开标签与自闭合标签
     my $n = 0;
-    while (my $line = <$fh>) {
-      if (!$in_style) {
-        if ($line =~ /<style\b[^>]*>/i) {
-          if ($line !~ m{</style>}i) {
-            $in_style = 1;
-          }
-        }
-      } else {
-        if ($line =~ m{</style>}i) {
-          $in_style = 0;
-        } else {
-          $n++;
-        }
+    my $len = length($src);
+    my $pos = 0;
+    my $attr_re = qr/(?:"[^"]*"|\x27[^\x27]*\x27|[^>\x27"])*/s;
+
+    while ($pos < $len) {
+      my $lt = index($src, "<", $pos);
+      last if $lt < 0;
+      pos($src) = $lt;
+
+      if ($src =~ /\G<!--[\s\S]*?(?:-->|\z)/gc) {
+        $pos = pos($src);
+        next;
       }
+
+      if ($src =~ /\G<script\b($attr_re)>/gci) {
+        my $self_close = ($1 =~ m{/\s*$});
+        $pos = pos($src);
+        if (!$self_close && $src =~ m{</script\s*>}gci) {
+          $pos = pos($src);
+        } elsif (!$self_close) {
+          last;
+        }
+        next;
+      }
+
+      if ($src =~ /\G<template\b($attr_re)>/gci) {
+        my $self_close = ($1 =~ m{/\s*$});
+        $pos = pos($src);
+        if (!$self_close) {
+          my $depth = 1;
+          while ($depth > 0 && $src =~ /(<!--[\s\S]*?(?:-->|\z)|<template\b($attr_re)>|<\/template\s*>)/gci) {
+            my $tok = $1;
+            my $attrs = $2;
+            if ($tok =~ /^<!--/) {
+              next;
+            } elsif ($tok =~ /^<\/template/i) {
+              $depth--;
+            } elsif (!($attrs =~ m{/\s*$})) {
+              $depth++;
+            }
+          }
+          $pos = pos($src) // $len;
+        }
+        next;
+      }
+
+      if ($src =~ /\G<style\b($attr_re)>/gci) {
+        my $self_close = ($1 =~ m{/\s*$});
+        my $body_start = pos($src);
+        if ($self_close) {
+          $pos = $body_start;
+          next;
+        }
+        if ($src =~ m{</style\s*>}gci) {
+          my $body_end = $-[0];
+          $pos = pos($src);
+          my $body = substr($src, $body_start, $body_end - $body_start);
+          $body =~ s/^[ \t]*\n//;
+          $body =~ s/\n[ \t]*$//;
+          if ($body ne "") {
+            $n += ($body =~ tr/\n//) + 1;
+          }
+        } else {
+          last;
+        }
+        next;
+      }
+
+      $pos = $lt + 1;
     }
-    close $fh;
+
     return $n;
   }
 
   # 读取白名单：<rule> <max_lines> <path>
   my %allow;
   my @allow_order;
+  my $old_allow_text = "";
   if (-f $allowlist_path) {
     open my $afh, "<:utf8", $allowlist_path or die "无法读取 $allowlist_path: $!\n";
     my $ln = 0;
     while (my $line = <$afh>) {
+      $old_allow_text .= $line;
       $ln++;
       $line =~ s/\r?\n$//;
       next if $line =~ /^\s*(?:#.*)?$/;
-      if ($line =~ /^\s*(file|vue-style)\s+(\d+)\s+(\S+)\s*$/) {
+      if ($line =~ /^\s*(file|vue-style)\s+(\d+)\s+(.+?)\s*$/) {
         my ($rule, $limit, $path) = ($1, int($2), $3);
         my $key = "$rule\t$path";
         die "$allowlist_path:$ln: 重复条目 $rule $path\n" if exists $allow{$key};
@@ -94,7 +162,7 @@ exec perl -CSD -Mutf8 -e '
         die "$allowlist_path:$ln: 格式错误，应为 <file|vue-style> <行数> <路径>\n";
       }
     }
-    close $afh;
+    close $afh or die "关闭 $allowlist_path 失败: $!\n";
   }
 
   # 扫描 git 跟踪与未忽略的新建生产文件
@@ -104,7 +172,7 @@ exec perl -CSD -Mutf8 -e '
       or die "无法执行 git ls-files: $!\n";
     local $/ = "\0";
     @tracked = <$gfh>;
-    close $gfh;
+    close $gfh or die "git ls-files 执行失败\n";
   }
   my %seen;
   my %actual_file;
@@ -123,18 +191,13 @@ exec perl -CSD -Mutf8 -e '
   if ($mode eq "tighten") {
     my @kept_file;
     my @kept_style;
-    my $changed = 0;
     for my $entry (@allow_order) {
       my ($rule, $path) = @$entry;
       my $old = $allow{"$rule\t$path"};
       my $cur = $rule eq "file" ? $actual_file{$path} : $actual_style{$path};
       my $cap = $rule eq "file" ? $max_file : $max_style;
-      if (!defined $cur || $cur <= $cap) {
-        $changed = 1;
-        next;
-      }
+      next if !defined $cur || $cur <= $cap;
       my $next_limit = $cur < $old ? $cur : $old;
-      $changed = 1 if $next_limit != $old;
       if ($rule eq "file") {
         push @kept_file, [$next_limit, $path];
       } else {
@@ -144,21 +207,27 @@ exec perl -CSD -Mutf8 -e '
     @kept_file = sort { $b->[0] <=> $a->[0] || $a->[1] cmp $b->[1] } @kept_file;
     @kept_style = sort { $b->[0] <=> $a->[0] || $a->[1] cmp $b->[1] } @kept_style;
 
-    open my $out, ">:utf8", $allowlist_path or die "无法写入 $allowlist_path: $!\n";
-    print $out "# 单文件与 Vue 组件样式行数棘轮白名单（只允许调小或删除，禁止新增或放大）。\n";
-    print $out "# 默认硬上限：生产代码单文件 <= $max_file 行，Vue 组件 <style> 总计 <= $max_style 行。\n";
-    print $out "# 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。\n\n";
+    my $next_text = "";
+    $next_text .= "# 单文件与 Vue 组件样式行数棘轮白名单（只允许调小或删除，禁止新增或放大）。\n";
+    $next_text .= "# 默认硬上限：生产代码单文件 <= $max_file 行，Vue 组件 <style> 总计 <= $max_style 行。\n";
+    $next_text .= "# 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。\n";
     if (@kept_file) {
-      print $out "# 生产单文件 > $max_file 行\n";
-      printf $out "file %d %s\n", $_->[0], $_->[1] for @kept_file;
-      print $out "\n";
+      $next_text .= "\n# 生产单文件 > $max_file 行\n";
+      $next_text .= sprintf("file %d %s\n", $_->[0], $_->[1]) for @kept_file;
     }
     if (@kept_style) {
-      print $out "# Vue 组件 <style> > $max_style 行\n";
-      printf $out "vue-style %d %s\n", $_->[0], $_->[1] for @kept_style;
+      $next_text .= "\n# Vue 组件 <style> > $max_style 行\n";
+      $next_text .= sprintf("vue-style %d %s\n", $_->[0], $_->[1]) for @kept_style;
     }
-    close $out;
-    print $changed ? "已收紧 $allowlist_path\n" : "$allowlist_path 已是最紧状态\n";
+
+    if ($next_text ne $old_allow_text) {
+      open my $out, ">:utf8", $allowlist_path or die "无法写入 $allowlist_path: $!\n";
+      print $out $next_text;
+      close $out or die "关闭 $allowlist_path 失败: $!\n";
+      print "已收紧 $allowlist_path\n";
+    } else {
+      print "$allowlist_path 已是最紧状态\n";
+    }
     exit 0;
   }
 
