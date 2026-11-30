@@ -40,7 +40,7 @@ import { useMarkdownSyncScroll } from '../composables/useMarkdownSyncScroll'
 import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { formatCredentialPlaceholder, maskSecretSnippet, replaceMatchAtRange } from '../credentials'
+import { formatCredentialPlaceholder, replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import {
@@ -98,6 +98,7 @@ import MemoryContent from './MemoryContent.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
+import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from './SingleTidyDrawer.vue'
 import DiffViewer from './ui/DiffViewer.vue'
@@ -1689,14 +1690,14 @@ defineExpose({
 
 <template>
   <article
-    class="editor-pane"
+    class="k-pane editor-pane"
     :class="{
       'is-editing': mode === 'edit',
       'is-split': mode === 'edit' && editView === 'split',
       'is-single-col': mode === 'read' && !isRailActive,
     }"
   >
-    <div v-if="showBack" class="mobile-back-bar">
+    <div v-if="showBack" class="k-mobile-back mobile-back-bar">
       <UButton
         v-if="mode === 'edit' && isPhone"
         size="sm"
@@ -1789,11 +1790,11 @@ defineExpose({
       <ReadFailureNote :query="detailQuery" />
     </div>
     <template v-else>
-      <header class="editor-head" :class="{ 'is-edit-bar': mode === 'edit' }">
+      <header class="k-pane-head editor-head" :class="{ 'is-edit-bar': mode === 'edit' }">
         <div v-if="mode === 'edit'" class="head-main is-edit-main">
           <div class="edit-head-status">
             <span class="edit-head-badge">
-              <UIcon :name="icons.edit" class="edit-head-icon" aria-hidden="true" />
+              <UIcon :name="icons.edit" class="k-icon-13" aria-hidden="true" />
               <span>编辑中</span>
             </span>
             <span class="edit-head-dot" aria-hidden="true">·</span>
@@ -1807,19 +1808,19 @@ defineExpose({
               <code class="status-id-code font-mono">{{ entry.shortId }}</code>
               <UIcon
                 :name="shortIdCopied ? icons.check : icons.copy"
-                class="status-inline-icon"
-                :class="{ 'is-copied': shortIdCopied }"
+                class="k-icon-12"
+                :class="{ 'text-success': shortIdCopied }"
                 aria-hidden="true"
               />
             </button>
             <span class="edit-head-dot" aria-hidden="true">·</span>
             <span class="tabular-nums">版本 {{ entry.version }}</span>
-            <span v-if="entry.kind === 'episode'" class="pill status-episode">
+            <span v-if="entry.kind === 'episode'" class="k-tag is-info">
               <span class="rail-swatch dashed" aria-hidden="true" />
               会话摘要
             </span>
-            <span v-if="isDeleted" class="pill danger">
-              <UIcon :name="icons.remove" class="pill-icon" aria-hidden="true" />
+            <span v-if="isDeleted" class="k-tag is-err">
+              <UIcon :name="icons.remove" class="k-icon-12" aria-hidden="true" />
               <span>已在回收站</span>
             </span>
           </div>
@@ -1851,12 +1852,12 @@ defineExpose({
           <div class="head-identity">
             <div class="head-title-row">
               <h1 ref="titleEl" tabindex="-1">{{ entry.title }}</h1>
-              <span v-if="entry.kind === 'episode'" class="pill status-episode">
+              <span v-if="entry.kind === 'episode'" class="k-tag is-info">
                 <span class="rail-swatch dashed" aria-hidden="true" />
                 会话摘要
               </span>
-              <span v-if="isDeleted" class="pill danger">
-                <UIcon :name="icons.remove" class="pill-icon" aria-hidden="true" />
+              <span v-if="isDeleted" class="k-tag is-err">
+                <UIcon :name="icons.remove" class="k-icon-12" aria-hidden="true" />
                 <span>已在回收站</span>
               </span>
             </div>
@@ -1893,17 +1894,25 @@ defineExpose({
                     <UIcon
                       v-else
                       :name="icons.bookOpen"
-                      class="inline-chip-icon"
+                      class="k-icon-12 k-icon-muted"
                       aria-hidden="true"
                     />
                     <span>{{ bootModeLabels[entryBootMode] }}</span>
-                    <UIcon :name="icons.chevronDown" class="inline-chip-caret" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.chevronDown"
+                      class="k-icon-12 inline-chip-caret"
+                      aria-hidden="true"
+                    />
                   </button>
                   <template #content>
-                    <div class="pin-popover">
-                      <div class="pin-popover-head">
+                    <div class="k-popover">
+                      <div class="k-popover-head">
                         <span class="pin-popover-title">
-                          <UIcon :name="icons.pin" class="pin-title-icon" aria-hidden="true" />
+                          <UIcon
+                            :name="icons.pin"
+                            class="k-icon-14 k-icon-muted"
+                            aria-hidden="true"
+                          />
                           <span>启动加载方式</span>
                         </span>
                         <span class="text-xs text-muted tabular-nums">
@@ -1911,15 +1920,15 @@ defineExpose({
                         </span>
                       </div>
 
-                      <div class="pin-popover-body">
+                      <div class="k-popover-body">
                         <div class="pin-mode-list" role="radiogroup" aria-label="选择启动加载方式">
                           <button
                             v-for="modeOpt in BOOT_MODES"
                             :key="modeOpt"
                             type="button"
                             role="radio"
-                            class="pin-mode-card"
-                            :class="{ active: pinDraft.bootMode === modeOpt }"
+                            class="k-mode-card"
+                            :class="{ 'is-active': pinDraft.bootMode === modeOpt }"
                             :aria-checked="pinDraft.bootMode === modeOpt"
                             :disabled="quickBusy"
                             @click="pinDraft.bootMode = modeOpt"
@@ -1928,7 +1937,7 @@ defineExpose({
                               <span class="pin-mode-name">
                                 <UIcon
                                   :name="bootModeIcons[modeOpt]"
-                                  class="pin-mode-icon"
+                                  class="k-icon-14"
                                   aria-hidden="true"
                                 />
                                 <span>{{ bootModeLabels[modeOpt] }}</span>
@@ -1936,7 +1945,7 @@ defineExpose({
                               <UIcon
                                 v-if="pinDraft.bootMode === modeOpt"
                                 :name="icons.check"
-                                class="pin-mode-check"
+                                class="k-icon-14"
                                 aria-hidden="true"
                               />
                             </span>
@@ -1956,7 +1965,7 @@ defineExpose({
                           <label for="pin-summary-input" class="pin-field-label">
                             <UIcon
                               :name="icons.summary"
-                              class="field-label-icon"
+                              class="k-icon-13 k-icon-muted"
                               aria-hidden="true"
                             />
                             <span>现行概要</span>
@@ -1974,7 +1983,7 @@ defineExpose({
                           />
                         </div>
 
-                        <div v-if="pinDraft.bootMode !== 'none'" class="pin-scope-box">
+                        <div v-if="pinDraft.bootMode !== 'none'" class="k-disclosure">
                           <button
                             type="button"
                             class="pin-scope-toggle"
@@ -1984,7 +1993,7 @@ defineExpose({
                             <span class="pin-scope-lead">
                               <UIcon
                                 :name="icons.sliders"
-                                class="pin-scope-icon"
+                                class="k-icon-13 k-icon-muted"
                                 aria-hidden="true"
                               />
                               <span>确认适用场景</span>
@@ -1993,11 +2002,14 @@ defineExpose({
                               :name="
                                 pinDraft.scopeExpanded ? icons.chevronDown : icons.chevronRight
                               "
-                              class="attrs-chevron"
+                              class="k-icon-14 k-icon-muted"
                               aria-hidden="true"
                             />
                           </button>
-                          <div v-if="pinDraft.scopeExpanded" class="pin-scope-body">
+                          <div
+                            v-if="pinDraft.scopeExpanded"
+                            class="k-disclosure-body pin-scope-body"
+                          >
                             <SceneScopePicker
                               v-model="pinDraft.scope"
                               :facets="facets"
@@ -2007,7 +2019,7 @@ defineExpose({
                         </div>
                       </div>
 
-                      <div class="pin-popover-foot">
+                      <div class="k-popover-foot">
                         <UButton
                           size="xs"
                           color="neutral"
@@ -2047,24 +2059,32 @@ defineExpose({
                   >
                     <UIcon
                       :name="scopeTags.length ? icons.sliders : icons.globe"
-                      class="inline-chip-icon"
+                      class="k-icon-12 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span class="inline-chip-text">{{ inlineScopeText }}</span>
-                    <UIcon :name="icons.chevronDown" class="inline-chip-caret" aria-hidden="true" />
+                    <span class="k-truncate">{{ inlineScopeText }}</span>
+                    <UIcon
+                      :name="icons.chevronDown"
+                      class="k-icon-12 inline-chip-caret"
+                      aria-hidden="true"
+                    />
                   </button>
                   <template #content>
-                    <div class="pin-popover">
-                      <div class="pin-popover-head">
+                    <div class="k-popover">
+                      <div class="k-popover-head">
                         <span class="pin-popover-title">
-                          <UIcon :name="icons.sliders" class="pin-title-icon" aria-hidden="true" />
+                          <UIcon
+                            :name="icons.sliders"
+                            class="k-icon-14 k-icon-muted"
+                            aria-hidden="true"
+                          />
                           <span>适用场景</span>
                         </span>
                         <span class="text-xs text-muted">
                           {{ scopeDraftCount ? '已限定场景' : '全局通用' }}
                         </span>
                       </div>
-                      <div class="pin-popover-body">
+                      <div class="k-popover-body">
                         <SceneScopePicker
                           v-model="scopeDraft"
                           :facets="facets"
@@ -2074,7 +2094,7 @@ defineExpose({
                           {{ scopeDraftWarnings.map((w) => w.message).join('；') }}
                         </NoteLine>
                       </div>
-                      <div class="pin-popover-foot">
+                      <div class="k-popover-foot">
                         <UButton
                           size="xs"
                           color="neutral"
@@ -2117,7 +2137,7 @@ defineExpose({
               <template v-if="mode === 'read' && pendingSuggestionCount > 0">
                 <span class="status-sep" aria-hidden="true">·</span>
                 <RouterLink :to="{ name: 'organize' }" class="text-primary status-history-link">
-                  <UIcon :name="icons.listChecks" class="status-inline-icon" aria-hidden="true" />
+                  <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
                   <span>待确认建议（{{ pendingSuggestionCount }}）</span>
                 </RouterLink>
               </template>
@@ -2133,8 +2153,8 @@ defineExpose({
                 <code class="status-id-code font-mono">{{ entry.shortId }}</code>
                 <UIcon
                   :name="shortIdCopied ? icons.check : icons.copy"
-                  class="status-inline-icon"
-                  :class="{ 'is-copied': shortIdCopied }"
+                  class="k-icon-12"
+                  :class="{ 'text-success': shortIdCopied }"
                   aria-hidden="true"
                 />
               </button>
@@ -2237,7 +2257,11 @@ defineExpose({
         </div>
       </header>
 
-      <div ref="editorScrollRef" class="editor-scroll" :class="{ 'is-editing': mode === 'edit' }">
+      <div
+        ref="editorScrollRef"
+        class="k-pane-scroll editor-scroll"
+        :class="{ 'is-editing': mode === 'edit' }"
+      >
         <ReadFailureNote v-if="detailQuery.isError.value" :query="detailQuery" />
 
         <NoteLine v-if="expiredNow" tone="warning">
@@ -2308,7 +2332,11 @@ defineExpose({
               <UFormField label="标题">
                 <template #label>
                   <span class="field-label">
-                    <UIcon :name="icons.heading" class="field-label-icon" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.heading"
+                      class="k-icon-13 k-icon-muted"
+                      aria-hidden="true"
+                    />
                     <span>标题</span>
                   </span>
                 </template>
@@ -2334,7 +2362,11 @@ defineExpose({
               <UFormField label="现行概要（可选）">
                 <template #label>
                   <span class="field-label">
-                    <UIcon :name="icons.summary" class="field-label-icon" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.summary"
+                      class="k-icon-13 k-icon-muted"
+                      aria-hidden="true"
+                    />
                     <span>现行概要（可选）</span>
                   </span>
                 </template>
@@ -2352,7 +2384,7 @@ defineExpose({
             </div>
 
             <!-- 可折叠属性与场景区：默认收起以释放首屏正文空间 -->
-            <div class="attrs-collapse">
+            <div class="k-disclosure">
               <button
                 type="button"
                 class="attrs-toggle"
@@ -2362,21 +2394,25 @@ defineExpose({
                 <span class="attrs-toggle-lead">
                   <UIcon
                     :name="attrsOpen ? icons.chevronDown : icons.chevronRight"
-                    class="attrs-chevron"
+                    class="k-icon-14 k-icon-muted"
                     aria-hidden="true"
                   />
-                  <UIcon :name="icons.sliders" class="attrs-icon" aria-hidden="true" />
+                  <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                   <span>属性与场景</span>
                 </span>
                 <span class="attrs-summary">{{ editAttrsSummary }}</span>
               </button>
 
-              <div v-if="attrsOpen" class="attrs-body space-y-4">
+              <div v-if="attrsOpen" class="k-disclosure-body attrs-body space-y-4">
                 <div class="grid gap-3 sm:grid-cols-2">
                   <UFormField label="主题">
                     <template #label>
                       <span class="field-label">
-                        <UIcon :name="icons.topic" class="field-label-icon" aria-hidden="true" />
+                        <UIcon
+                          :name="icons.topic"
+                          class="k-icon-13 k-icon-muted"
+                          aria-hidden="true"
+                        />
                         <span>主题</span>
                       </span>
                     </template>
@@ -2390,7 +2426,11 @@ defineExpose({
                   <UFormField label="启动加载方式">
                     <template #label>
                       <span class="field-label">
-                        <UIcon :name="icons.pin" class="field-label-icon" aria-hidden="true" />
+                        <UIcon
+                          :name="icons.pin"
+                          class="k-icon-13 k-icon-muted"
+                          aria-hidden="true"
+                        />
                         <span>启动加载方式</span>
                       </span>
                     </template>
@@ -2445,38 +2485,7 @@ defineExpose({
               </template>
             </NoteLine>
 
-            <div v-if="secretMatches.length" class="secret-alert-box" role="status">
-              <p class="secret-alert-head">
-                <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-                <span>
-                  正文疑似包含 {{ secretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-                </span>
-              </p>
-              <ul class="secret-match-list">
-                <li
-                  v-for="(m, idx) in secretMatches"
-                  :key="`${m.start}-${idx}`"
-                  class="secret-match-row"
-                >
-                  <span class="secret-match-info">
-                    <span class="secret-match-label">{{ m.label }}</span>
-                    <code class="secret-match-snippet font-mono">{{
-                      maskSecretSnippet(m.match)
-                    }}</code>
-                  </span>
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.credentials"
-                    @click="openCaptureForMatch(m)"
-                  >
-                    转存为凭据并替换
-                  </UButton>
-                </li>
-              </ul>
-            </div>
+            <SecretAlertBox :matches="secretMatches" @capture="openCaptureForMatch" />
 
             <div class="edit-toolbar">
               <UPopover v-model:open="linkPickerOpen">
@@ -2507,7 +2516,7 @@ defineExpose({
                       >
                         <button
                           type="button"
-                          class="flex w-full items-center gap-2 px-1.5 py-1.5 text-left hover:bg-elevated"
+                          class="link-picker-item flex w-full items-center gap-2 px-1.5 py-1.5 text-left hover:bg-elevated"
                           :title="`${item.title}（${item.shortId}）`"
                           @click="insertWikiLink(item.shortId)"
                         >
@@ -2652,7 +2661,7 @@ defineExpose({
               <div v-show="editView !== 'preview'" class="workbench-pane pane-source">
                 <div class="pane-head">
                   <span class="pane-head-lead">
-                    <UIcon :name="icons.code" class="pane-head-icon" aria-hidden="true" />
+                    <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
                     <span>Markdown 源码</span>
                   </span>
                   <span class="pane-head-meta tabular-nums">
@@ -2679,10 +2688,10 @@ defineExpose({
               <div v-if="editView !== 'edit'" class="workbench-pane pane-preview">
                 <div class="pane-head">
                   <span class="pane-head-lead">
-                    <UIcon :name="icons.reveal" class="pane-head-icon" aria-hidden="true" />
+                    <UIcon :name="icons.reveal" class="k-icon-13" aria-hidden="true" />
                     <span>排版预览</span>
                   </span>
-                  <span v-if="duplicateLeadingHeadingHidden" class="pane-h1-hint">
+                  <span v-if="duplicateLeadingHeadingHidden" class="k-truncate pane-h1-hint">
                     已隐藏与标题重复的首行一级标题
                   </span>
                 </div>
@@ -2753,7 +2762,7 @@ defineExpose({
         <!-- 阅读模式 -->
         <template v-else>
           <div
-            class="read-layout"
+            class="k-read-layout"
             :class="{ 'has-rail': hasSideRail, 'is-resizing': railResizing }"
             :style="hasSideRail ? readLayoutStyle : undefined"
           >
@@ -2763,15 +2772,15 @@ defineExpose({
                   v-if="entry.topics.length > 0 && !mobileMetaExpanded"
                   class="mobile-topics-inline"
                 >
-                  <UIcon :name="icons.topic" class="meta-dt-icon text-muted" aria-hidden="true" />
+                  <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                   <span class="tag-row">
-                    <span v-for="topic in entry.topics.slice(0, 3)" :key="topic" class="meta-pill">
+                    <span v-for="topic in entry.topics.slice(0, 3)" :key="topic" class="k-tag">
                       {{ topic }}
                     </span>
                   </span>
                 </div>
 
-                <div v-if="hasMobileFoldableMeta" class="mobile-meta-fold">
+                <div v-if="hasMobileFoldableMeta" class="k-disclosure mobile-meta-fold">
                   <button
                     type="button"
                     class="mobile-meta-toggle"
@@ -2781,49 +2790,47 @@ defineExpose({
                     <span class="mobile-meta-lead">
                       <UIcon
                         :name="mobileMetaExpanded ? icons.chevronDown : icons.chevronRight"
-                        class="attrs-chevron"
+                        class="k-icon-14 k-icon-muted"
                         aria-hidden="true"
                       />
                       <span>元信息详情</span>
                     </span>
-                    <span class="mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
+                    <span class="k-truncate mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
                   </button>
                   <dl v-if="mobileMetaExpanded" class="meta-strip is-mobile-panel">
                     <div v-if="entry.kind === 'episode' || isDeleted">
                       <dt>
-                        <UIcon :name="icons.sliders" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
                         <span>场景</span>
                       </dt>
                       <dd>
                         <span v-if="!scopeTags.length" class="text-muted">全局通用</span>
                         <span v-else class="tag-row">
-                          <span v-for="tag in scopeTags" :key="tag" class="meta-pill">{{
-                            tag
-                          }}</span>
+                          <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
                         </span>
                       </dd>
                     </div>
                     <div v-if="entry.topics.length">
                       <dt>
-                        <UIcon :name="icons.topic" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
                         <span>主题</span>
                       </dt>
                       <dd class="tag-row">
-                        <span v-for="topic in entry.topics" :key="topic" class="meta-pill">{{
+                        <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
                           topic
                         }}</span>
                       </dd>
                     </div>
                     <div v-if="entry.disclosure">
                       <dt>
-                        <UIcon :name="icons.trigger" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
                         <span>{{ entry.kind === 'episode' ? '信号要点' : '召回时机' }}</span>
                       </dt>
                       <dd>{{ entry.disclosure }}</dd>
                     </div>
                     <div v-if="latestChangeText">
                       <dt>
-                        <UIcon :name="icons.history" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.history" class="k-icon-12" aria-hidden="true" />
                         <span>最近变更</span>
                       </dt>
                       <dd>
@@ -2837,7 +2844,7 @@ defineExpose({
                     </div>
                     <div v-if="entry.validTo">
                       <dt>
-                        <UIcon :name="icons.clock" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
                         <span>有效期</span>
                       </dt>
                       <dd :class="{ 'text-warning': expiredNow }">
@@ -2846,7 +2853,7 @@ defineExpose({
                     </div>
                     <div v-if="entry.verifiedAt">
                       <dt>
-                        <UIcon :name="icons.shieldCheck" class="meta-dt-icon" aria-hidden="true" />
+                        <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
                         <span>已核实</span>
                       </dt>
                       <dd :title="formatTime(entry.verifiedAt)">
@@ -2862,44 +2869,44 @@ defineExpose({
               >
                 <div v-if="entry.kind === 'episode' || isDeleted">
                   <dt>
-                    <UIcon :name="icons.sliders" class="meta-dt-icon" aria-hidden="true" />
+                    <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
                     <span>场景</span>
                   </dt>
                   <dd>
                     <span v-if="!scopeTags.length" class="text-muted">全局通用</span>
                     <span v-else class="tag-row">
-                      <span v-for="tag in scopeTags" :key="tag" class="meta-pill">{{ tag }}</span>
+                      <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
                     </span>
                   </dd>
                 </div>
                 <div v-if="entry.topics.length">
                   <dt>
-                    <UIcon :name="icons.topic" class="meta-dt-icon" aria-hidden="true" />
+                    <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
                     <span>主题</span>
                   </dt>
                   <dd class="tag-row">
-                    <span v-for="topic in entry.topics" :key="topic" class="meta-pill">{{
+                    <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
                       topic
                     }}</span>
                   </dd>
                 </div>
                 <div v-if="entry.disclosure">
                   <dt>
-                    <UIcon :name="icons.trigger" class="meta-dt-icon" aria-hidden="true" />
+                    <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
                     <span>{{ entry.kind === 'episode' ? '信号要点' : '召回时机' }}</span>
                   </dt>
                   <dd>{{ entry.disclosure }}</dd>
                 </div>
                 <div v-if="entry.validTo">
                   <dt>
-                    <UIcon :name="icons.clock" class="meta-dt-icon" aria-hidden="true" />
+                    <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
                     <span>有效期</span>
                   </dt>
                   <dd :class="{ 'text-warning': expiredNow }">{{ formatTime(entry.validTo) }}</dd>
                 </div>
                 <div v-if="entry.verifiedAt">
                   <dt>
-                    <UIcon :name="icons.shieldCheck" class="meta-dt-icon" aria-hidden="true" />
+                    <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
                     <span>已核实</span>
                   </dt>
                   <dd :title="formatTime(entry.verifiedAt)">
@@ -2908,12 +2915,16 @@ defineExpose({
                 </div>
               </dl>
 
-              <section v-if="entry.summary?.trim()" class="summary-block" aria-label="现行概要">
+              <section
+                v-if="entry.summary?.trim()"
+                class="k-callout summary-block"
+                aria-label="现行概要"
+              >
                 <span class="summary-label">
-                  <UIcon :name="icons.summary" class="summary-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                   <span>现行概要</span>
                 </span>
-                <p class="summary-text">
+                <p>
                   <WikiText
                     :text="entry.summary ?? ''"
                     :titles="resolvedTitles"
@@ -2957,15 +2968,19 @@ defineExpose({
 
               <!-- 窄容器下在正文下方纵向呈现近期演进与双链 -->
               <div class="read-below-only">
-                <details v-if="recentHistory.length" class="recent-evolution">
+                <details v-if="recentHistory.length" class="k-disclosure recent-evolution">
                   <summary class="evolution-summary">
                     <span class="evolution-title">
                       <UIcon
                         :name="icons.chevronRight"
-                        class="evolution-chevron"
+                        class="k-icon-14 k-icon-muted evolution-chevron"
                         aria-hidden="true"
                       />
-                      <UIcon :name="icons.history" class="evolution-icon" aria-hidden="true" />
+                      <UIcon
+                        :name="icons.history"
+                        class="k-icon-14 k-icon-muted"
+                        aria-hidden="true"
+                      />
                       <span>近期演进（近 {{ recentHistory.length }} 条）</span>
                     </span>
                   </summary>
@@ -2995,7 +3010,7 @@ defineExpose({
                         <span class="evolution-body">
                           <UIcon
                             :name="eventTypeIcons[ev.eventType]"
-                            class="evolution-event-icon"
+                            class="k-icon-13 k-icon-muted evolution-event-icon"
                             aria-hidden="true"
                           />
                           <span class="evolution-text">
@@ -3022,9 +3037,15 @@ defineExpose({
             </div>
 
             <!-- 宽屏右侧弹性可拖拽辅助轨（@container >= 960px 显示） -->
-            <aside v-if="hasSideRail" ref="readRailRef" class="read-rail" aria-label="文档辅助导航">
+            <aside
+              v-if="hasSideRail"
+              ref="readRailRef"
+              class="k-read-rail"
+              aria-label="文档辅助导航"
+            >
               <div
-                class="rail-splitter"
+                class="k-splitter rail-splitter"
+                :class="{ 'is-resizing': railResizing }"
                 role="separator"
                 aria-orientation="vertical"
                 aria-label="拖动调节右侧辅助栏宽度"
@@ -3046,10 +3067,14 @@ defineExpose({
               </span>
               <div class="rail-scroll">
                 <section v-if="outline.length" class="rail-section">
-                  <h2 class="rail-heading">
-                    <UIcon :name="icons.bookOpen" class="rail-heading-icon" aria-hidden="true" />
+                  <h2 class="k-rail-heading">
+                    <UIcon
+                      :name="icons.bookOpen"
+                      class="k-icon-13 k-icon-muted"
+                      aria-hidden="true"
+                    />
                     <span>小节目录</span>
-                    <span class="rail-heading-count tabular-nums">{{ outline.length }}</span>
+                    <span class="k-count">{{ outline.length }}</span>
                   </h2>
                   <ol class="outline-list">
                     <li v-for="(sec, idx) in outline" :key="`${idx}-${sec.heading}`">
@@ -3059,8 +3084,8 @@ defineExpose({
                         :title="sec.preview || sec.heading"
                         @click="jumpToSection(sec.heading, idx)"
                       >
-                        <span class="outline-title">{{ sec.displayHeading }}</span>
-                        <span class="outline-chars tabular-nums">{{ sec.charCount }}</span>
+                        <span class="k-truncate">{{ sec.displayHeading }}</span>
+                        <span class="k-count">{{ sec.charCount }}</span>
                       </button>
                     </li>
                   </ol>
@@ -3077,13 +3102,17 @@ defineExpose({
 
                 <section
                   v-if="railHistory.length"
-                  :class="railHistoryOnly ? 'rail-section' : 'rail-history-disclosure'"
+                  :class="railHistoryOnly ? 'rail-section' : 'k-disclosure rail-history-disclosure'"
                 >
                   <div v-if="railHistoryOnly" class="rail-heading-row">
-                    <h2 class="rail-heading">
-                      <UIcon :name="icons.history" class="rail-heading-icon" aria-hidden="true" />
+                    <h2 class="k-rail-heading">
+                      <UIcon
+                        :name="icons.history"
+                        class="k-icon-13 k-icon-muted"
+                        aria-hidden="true"
+                      />
                       <span>近期演进</span>
-                      <span class="rail-heading-count tabular-nums">{{ railHistory.length }}</span>
+                      <span class="k-count">{{ railHistory.length }}</span>
                     </h2>
                     <button
                       type="button"
@@ -3103,13 +3132,17 @@ defineExpose({
                     >
                       <UIcon
                         :name="icons.chevronRight"
-                        class="rail-disclosure-chevron"
+                        class="k-icon-13 k-icon-muted rail-disclosure-chevron"
                         :class="{ 'is-open': railHistoryExpanded }"
                         aria-hidden="true"
                       />
-                      <UIcon :name="icons.history" class="rail-heading-icon" aria-hidden="true" />
+                      <UIcon
+                        :name="icons.history"
+                        class="k-icon-13 k-icon-muted"
+                        aria-hidden="true"
+                      />
                       <span>近期演进</span>
-                      <span class="rail-heading-count tabular-nums">{{ railHistory.length }}</span>
+                      <span class="k-count">{{ railHistory.length }}</span>
                     </button>
                     <button
                       type="button"
@@ -3121,7 +3154,7 @@ defineExpose({
                   </div>
                   <div
                     v-if="railHistoryOnly || railHistoryExpanded"
-                    :class="{ 'rail-disclosure-body': !railHistoryOnly }"
+                    :class="{ 'k-disclosure-body rail-disclosure-body': !railHistoryOnly }"
                   >
                     <ol :id="railHistoryListId" class="rail-history-list">
                       <li v-for="ev in railHistory" :key="ev.id">
@@ -3145,7 +3178,7 @@ defineExpose({
                           <span class="rail-history-body">
                             <UIcon
                               :name="eventTypeIcons[ev.eventType]"
-                              class="rail-history-icon"
+                              class="k-icon-12 k-icon-muted rail-history-icon"
                               aria-hidden="true"
                             />
                             <span class="rail-history-text">
@@ -3236,11 +3269,6 @@ defineExpose({
 <style scoped>
 .editor-pane {
   --canvas-max: 1320px;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
 }
 .editor-pane.is-single-col {
   --canvas-max: 880px;
@@ -3250,18 +3278,6 @@ defineExpose({
 }
 .editor-pane.is-editing.is-split {
   --canvas-max: 1560px;
-}
-.mobile-back-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .mobile-bar-actions {
   display: none;
@@ -3296,30 +3312,8 @@ defineExpose({
   border-color: var(--ui-border-accented);
   color: var(--ui-text-highlighted);
 }
-.inline-chip-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
-.inline-chip-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .inline-chip-caret {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
   color: var(--ui-text-dimmed);
-}
-.editor-head {
-  flex: none;
-  padding: 16px 28px 14px;
-  border-bottom: 1px solid var(--ui-border);
 }
 .editor-head.is-edit-bar {
   padding: 6px 28px;
@@ -3356,12 +3350,6 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.edit-head-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .edit-head-dot {
   color: var(--ui-border-accented);
 }
@@ -3383,6 +3371,7 @@ defineExpose({
   font-size: 22px;
   font-weight: 500;
   line-height: 1.35;
+  color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
 }
 .head-title-row h1:focus {
@@ -3440,42 +3429,6 @@ defineExpose({
   font-size: 12px;
   letter-spacing: 0.01em;
 }
-.status-inline-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.status-inline-icon.is-copied {
-  color: var(--ui-success);
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.45;
-  white-space: nowrap;
-}
-.pill.status-episode {
-  border-color: var(--ui-info);
-  background: var(--ui-bg);
-  color: var(--ui-info);
-}
-.pill.danger {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.pill-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .rail-swatch {
   display: inline-block;
   flex: none;
@@ -3491,32 +3444,6 @@ defineExpose({
 .rail-swatch.dashed {
   background: repeating-linear-gradient(to bottom, var(--ui-info) 0 3px, transparent 3px 6px);
 }
-.pin-popover {
-  display: flex;
-  flex-direction: column;
-  width: min(26rem, calc(100vw - 2rem));
-  max-height: min(75vh, calc(var(--reka-popover-content-available-height, 75vh) - 12px));
-}
-.pin-popover-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px 8px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.pin-popover-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
-}
-.pin-popover-body > * {
-  flex-shrink: 0;
-}
 .pin-popover-title {
   display: inline-flex;
   align-items: center;
@@ -3525,37 +3452,10 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.pin-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
 .pin-mode-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.pin-mode-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.pin-mode-card:hover {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
-.pin-mode-card.active {
-  border-color: var(--ui-rule);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
 }
 .pin-mode-head {
   display: flex;
@@ -3570,23 +3470,11 @@ defineExpose({
   font-size: 13px;
   font-weight: 500;
 }
-.pin-mode-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-.pin-mode-check {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .pin-mode-desc {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.pin-mode-card.active .pin-mode-desc {
+.k-mode-card.is-active .pin-mode-desc {
   color: var(--ui-on-selected-muted);
 }
 .pin-field-label {
@@ -3601,17 +3489,6 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-.field-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
-.pin-scope-box {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .pin-scope-toggle {
   display: flex;
@@ -3629,25 +3506,8 @@ defineExpose({
   align-items: center;
   gap: 5px;
 }
-.pin-scope-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .pin-scope-body {
   padding: 10px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.pin-popover-foot {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 8px 16px 12px;
-  border-top: 1px solid var(--ui-border);
 }
 .head-actions {
   display: flex;
@@ -3657,10 +3517,6 @@ defineExpose({
 }
 .editor-scroll {
   container-type: inline-size;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 28px 28px;
 }
 .editor-scroll.is-editing {
   padding-bottom: 0;
@@ -3696,10 +3552,6 @@ defineExpose({
   line-height: 1.5;
   color: var(--ui-warning);
 }
-.attrs-collapse {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-}
 .attrs-toggle {
   display: flex;
   flex-wrap: wrap;
@@ -3722,22 +3574,12 @@ defineExpose({
   gap: 6px;
   font-weight: 500;
 }
-.attrs-chevron,
-.attrs-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
 .attrs-summary {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
 .attrs-body {
   padding: 12px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .change-note-bar {
   display: flex;
@@ -3790,12 +3632,6 @@ defineExpose({
   font-weight: 500;
   color: var(--ui-text-toned);
 }
-.pane-head-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .pane-head-meta {
   font-size: 12px;
   color: var(--ui-text-dimmed);
@@ -3803,9 +3639,6 @@ defineExpose({
 .pane-h1-hint {
   font-size: 12px;
   color: var(--ui-warning);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .source-input {
   display: flex;
@@ -3867,71 +3700,13 @@ defineExpose({
     height: 100%;
   }
 }
-/* 阅读态主栏与宽屏右侧弹性可拖拽辅助轨，整体居中收束在画布宽度内 */
-.read-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.read-layout.is-resizing {
-  user-select: none;
-  cursor: col-resize;
-}
 .read-main {
   min-width: 0;
 }
-.read-rail {
-  display: none;
-}
 @container (min-width: 960px) {
-  .read-layout.has-rail {
-    grid-template-columns: minmax(0, 1fr) var(--rail-width, clamp(296px, 28cqi, 360px));
-    gap: 28px;
-    align-items: start;
-  }
-  .read-layout.has-rail .read-rail {
-    position: sticky;
-    top: 0;
-    max-height: var(--rail-max-height, calc(100vh - 16rem));
-    display: flex;
-    flex-direction: column;
-    border-left: 1px solid var(--ui-border);
-  }
-  .read-layout.has-rail .read-below-only {
+  .k-read-layout.has-rail .read-below-only {
     display: none;
   }
-}
-.rail-splitter {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -5px;
-  z-index: 15;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.rail-splitter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 2px;
-  background: var(--ui-rule);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.rail-splitter:hover::after,
-.rail-splitter:focus-visible::after,
-.read-layout.is-resizing .rail-splitter::after {
-  opacity: 1;
-}
-.rail-splitter:focus-visible {
-  outline: 0;
 }
 .rail-width-badge {
   position: absolute;
@@ -3964,15 +3739,6 @@ defineExpose({
   flex-direction: column;
   gap: 8px;
 }
-.rail-heading-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-dimmed);
-}
-.rail-history-disclosure {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-}
 .rail-disclosure-head {
   display: flex;
   align-items: center;
@@ -3993,11 +3759,6 @@ defineExpose({
   cursor: pointer;
 }
 .rail-disclosure-chevron {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
   transition: transform 0.12s ease;
 }
 .rail-disclosure-chevron.is-open {
@@ -4005,8 +3766,6 @@ defineExpose({
 }
 .rail-disclosure-body {
   padding: 2px 10px 6px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .rail-heading-row {
   display: flex;
@@ -4016,26 +3775,10 @@ defineExpose({
   padding-bottom: 4px;
   border-bottom: 1px solid var(--ui-rule);
 }
-.rail-heading-row .rail-heading {
+.rail-heading-row .k-rail-heading {
+  width: auto;
   padding-bottom: 0;
   border-bottom: 0;
-}
-.rail-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--ui-rule);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.rail-heading-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
 }
 .rail-more-link {
   flex: none;
@@ -4066,19 +3809,8 @@ defineExpose({
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
-.outline-btn:hover .outline-chars {
+.outline-btn:hover .k-count {
   color: var(--ui-text-muted);
-}
-.outline-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.outline-chars {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
 }
 .rail-history-btn {
   display: flex;
@@ -4107,12 +3839,7 @@ defineExpose({
   gap: 5px;
 }
 .rail-history-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
   margin-top: 3px;
-  color: var(--ui-text-muted);
 }
 .rail-history-text {
   min-width: 0;
@@ -4142,8 +3869,6 @@ defineExpose({
 }
 .mobile-meta-fold {
   margin-bottom: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .mobile-meta-toggle {
   display: flex;
@@ -4170,10 +3895,6 @@ defineExpose({
   white-space: nowrap;
 }
 .mobile-meta-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ui-text-muted);
 }
 .meta-strip.is-mobile-panel {
@@ -4201,28 +3922,13 @@ defineExpose({
 .meta-strip dd {
   line-height: 20px;
 }
-.meta-dt-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .tag-row {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
 }
-.meta-pill {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  line-height: 1.5;
-}
 .summary-block {
   margin-bottom: 18px;
-  padding: 10px 14px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
 }
 .summary-label {
   display: flex;
@@ -4233,51 +3939,16 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.summary-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.summary-text {
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
 .recent-evolution {
   margin-top: 24px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .evolution-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-  list-style: none;
-  cursor: pointer;
-}
-.evolution-summary::-webkit-details-marker {
-  display: none;
 }
 .evolution-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.evolution-chevron,
-.evolution-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
 }
 .evolution-chevron {
   transition: transform 0.12s ease;
@@ -4316,12 +3987,7 @@ defineExpose({
   gap: 6px;
 }
 .evolution-event-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   margin-top: 3px;
-  color: var(--ui-text-muted);
 }
 .evolution-text {
   min-width: 0;
@@ -4336,65 +4002,6 @@ defineExpose({
   align-items: center;
   gap: 8px;
   padding-bottom: 4px;
-}
-.secret-alert-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-warning);
-  border-left-width: 3px;
-  background: var(--ui-bg-muted);
-}
-.secret-alert-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--ui-warning);
-}
-.secret-alert-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-}
-.secret-match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.secret-match-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
-}
-.secret-match-info {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.secret-match-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-match-snippet {
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
 }
 .cred-picker-pop {
   display: flex;
@@ -4453,7 +4060,7 @@ defineExpose({
   padding-top: 6px;
   border-top: 1px solid var(--ui-border);
 }
-@media (max-height: 780px) {
+@media (max-height: 760px) {
   .editor-scroll.is-editing {
     padding-top: 10px;
   }
@@ -4464,12 +4071,12 @@ defineExpose({
     padding: 6px 12px;
   }
 }
-@media (min-width: 768px) and (max-height: 780px) {
+@media (min-width: 768px) and (max-height: 760px) {
   .edit-summary-input :deep(textarea) {
     max-height: 46px;
   }
 }
-@media (max-width: 1023.98px) {
+@media (min-width: 768px) and (max-width: 1279.98px) {
   .editor-head {
     padding: 12px 16px;
   }
@@ -4504,15 +4111,9 @@ defineExpose({
     position: sticky;
     top: 0;
     z-index: 20;
-    height: auto;
-    min-height: 44px;
-    padding: 6px 12px;
   }
   .mobile-bar-actions {
     display: inline-flex;
-  }
-  .editor-head {
-    padding: 8px 14px;
   }
   .head-identity {
     gap: 4px;
@@ -4577,11 +4178,19 @@ defineExpose({
   .pin-scope-toggle,
   .cred-field-chip,
   .cred-picker-main,
+  .link-picker-item,
+  .evolution-summary,
   .rail-disclosure-toggle {
     min-height: 36px;
   }
   .cred-picker-main {
     align-items: center;
+  }
+  .rail-more-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-inline: 4px;
   }
 }
 </style>

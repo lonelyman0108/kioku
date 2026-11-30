@@ -339,7 +339,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
         >
           目录
         </UButton>
-        <span class="mobile-view-label tabular-nums" :title="viewContextLabel">
+        <span class="k-truncate mobile-view-label tabular-nums" :title="viewContextLabel">
           {{ viewContextLabel }}
         </span>
       </div>
@@ -413,10 +413,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
         </UButton>
 
         <template #content>
-          <div class="filter-popover">
-            <div class="popover-head">
+          <div class="k-popover">
+            <div class="k-popover-head">
               <span class="popover-title">
-                <UIcon :name="icons.filter" class="popover-title-icon" aria-hidden="true" />
+                <UIcon :name="icons.filter" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                 <span>多维筛选</span>
               </span>
               <UButton
@@ -431,117 +431,119 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               </UButton>
             </div>
 
-            <div class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.projectScope" class="facet-icon" aria-hidden="true" />
-                <span>归属范围</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="opt in PROJECT_SCOPE_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  class="chip"
-                  :class="{ active: projectScope === opt.value }"
-                  @click="emit('update:projectScope', toggleValue(projectScope, opt.value))"
-                >
-                  {{ opt.label }}
-                </button>
+            <div class="k-popover-body">
+              <div class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.projectScope" class="k-icon-13" aria-hidden="true" />
+                  <span>归属范围</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="opt in PROJECT_SCOPE_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="k-chip"
+                    :class="{ 'is-active': projectScope === opt.value }"
+                    @click="emit('update:projectScope', toggleValue(projectScope, opt.value))"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="facets?.topics.length" class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.topic" class="facet-icon" aria-hidden="true" />
-                <span>主题</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="t in facets.topics"
-                  :key="`t:${t}`"
-                  type="button"
-                  class="chip"
-                  :class="{ active: topic === t }"
-                  @click="emit('update:topic', toggleValue(topic, t))"
-                >
-                  {{ t }}
-                </button>
+              <div v-if="facets?.topics.length" class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
+                  <span>主题</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="t in facets.topics"
+                    :key="`t:${t}`"
+                    type="button"
+                    class="k-chip"
+                    :class="{ 'is-active': topic === t }"
+                    @click="emit('update:topic', toggleValue(topic, t))"
+                  >
+                    {{ t }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="facets?.projects.length" class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.project" class="facet-icon" aria-hidden="true" />
-                <span>项目</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="p in facets.projects"
-                  :key="`p:${p}`"
-                  type="button"
-                  class="chip font-mono"
-                  :class="{ active: project === p }"
-                  @click="emit('update:project', toggleValue(project, p))"
-                >
-                  {{ p }}
-                </button>
+              <div v-if="facets?.projects.length" class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.project" class="k-icon-13" aria-hidden="true" />
+                  <span>项目</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="p in facets.projects"
+                    :key="`p:${p}`"
+                    type="button"
+                    class="k-chip font-mono"
+                    :class="{ 'is-active': project === p }"
+                    @click="emit('update:project', toggleValue(project, p))"
+                  >
+                    {{ p }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="facets?.runtimes?.length" class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.terminal" class="facet-icon" aria-hidden="true" />
-                <span>客户端</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="rt in facets.runtimes"
-                  :key="`rt:${rt}`"
-                  type="button"
-                  class="chip"
-                  :class="{ active: runtime === rt }"
-                  @click="emit('update:runtime', toggleValue(runtime, rt))"
-                >
-                  {{ runtimeName(rt) }}
-                </button>
+              <div v-if="facets?.runtimes?.length" class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
+                  <span>客户端</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="rt in facets.runtimes"
+                    :key="`rt:${rt}`"
+                    type="button"
+                    class="k-chip"
+                    :class="{ 'is-active': runtime === rt }"
+                    @click="emit('update:runtime', toggleValue(runtime, rt))"
+                  >
+                    {{ runtimeName(rt) }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="facets?.envs.length" class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.env" class="facet-icon" aria-hidden="true" />
-                <span>环境</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="e in facets.envs"
-                  :key="`e:${e}`"
-                  type="button"
-                  class="chip"
-                  :class="{ active: env === e }"
-                  @click="emit('update:env', toggleValue(env, e))"
-                >
-                  {{ envDisplayName(e) }}
-                </button>
+              <div v-if="facets?.envs.length" class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
+                  <span>环境</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="e in facets.envs"
+                    :key="`e:${e}`"
+                    type="button"
+                    class="k-chip"
+                    :class="{ 'is-active': env === e }"
+                    @click="emit('update:env', toggleValue(env, e))"
+                  >
+                    {{ envDisplayName(e) }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div v-if="facets?.realms.length" class="facet-group">
-              <span class="facet-label">
-                <UIcon :name="icons.realm" class="facet-icon" aria-hidden="true" />
-                <span>场域</span>
-              </span>
-              <div class="facet-chips">
-                <button
-                  v-for="r in facets.realms"
-                  :key="`r:${r}`"
-                  type="button"
-                  class="chip"
-                  :class="{ active: realm === r }"
-                  @click="emit('update:realm', toggleValue(realm, r))"
-                >
-                  {{ r }}
-                </button>
+              <div v-if="facets?.realms.length" class="facet-group">
+                <span class="facet-label">
+                  <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
+                  <span>场域</span>
+                </span>
+                <div class="facet-chips">
+                  <button
+                    v-for="r in facets.realms"
+                    :key="`r:${r}`"
+                    type="button"
+                    class="k-chip"
+                    :class="{ 'is-active': realm === r }"
+                    @click="emit('update:realm', toggleValue(realm, r))"
+                  >
+                    {{ r }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -563,7 +565,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 
     <!-- 上下文薄条：视图计数、清除筛选与低噪批量整理开关 -->
     <div class="list-meta-bar">
-      <span class="meta-summary tabular-nums">{{ viewContextLabel }}</span>
+      <span class="k-truncate tabular-nums">{{ viewContextLabel }}</span>
       <div class="meta-right">
         <UButton
           v-if="hasFilters || search.trim() || pinnedGroup !== null"
@@ -591,15 +593,15 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     <!-- 仅在存在激活筛选时显示可移除条件条 -->
     <div v-if="activeFilters.length" class="active-filters-bar">
       <span v-for="pill in activeFilters" :key="pill.key" class="active-pill" :title="pill.label">
-        <UIcon :name="pill.icon" class="pill-dim-icon" aria-hidden="true" />
-        <span class="active-pill-text">{{ pill.label }}</span>
+        <UIcon :name="pill.icon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+        <span class="k-truncate active-pill-text">{{ pill.label }}</span>
         <button
           type="button"
           class="pill-remove"
           :aria-label="`移除${pill.label}`"
           @click="removeFilter(pill.key)"
         >
-          <UIcon :name="icons.cancel" class="pill-remove-icon" aria-hidden="true" />
+          <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
         </button>
       </span>
     </div>
@@ -608,7 +610,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     <div v-if="pinnedWatermark?.globalOverCap" class="pinned-overcap-wrap">
       <div class="pinned-overcap-banner" role="status">
         <div class="overcap-body">
-          <UIcon :name="icons.warning" class="overcap-icon" aria-hidden="true" />
+          <UIcon :name="icons.warning" class="k-icon-13 text-warning" aria-hidden="true" />
           <p
             class="overcap-text tabular-nums"
             :title="`全局全文已超出 ${GLOBAL_FULL_CHAR_CAP.toLocaleString()} 字预算上限（当前 ${pinnedWatermark.globalChars.toLocaleString()} 字），建议改为目录常驻或补充场景限定`"
@@ -655,7 +657,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               :tabindex="isBatchIneligible(item) ? -1 : 0"
               class="entry-row"
               :class="{
-                selected: !isBatchIneligible(item) && item.shortId === selectedId,
                 'is-selected': !isBatchIneligible(item) && item.shortId === selectedId,
                 'has-batch-check': batchMode && item.kind === 'entry',
                 'is-batch-disabled': isBatchIneligible(item),
@@ -716,7 +717,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                     >
                       <UIcon
                         :name="effectiveBootMode(item) === 'index' ? icons.bookmark : icons.pin"
-                        class="sub-status-icon"
+                        class="k-icon-11"
                         aria-hidden="true"
                       />
                       <span>{{ rowBootStatusLabel(item) }}</span>
@@ -736,18 +737,14 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                   </template>
                   <template v-else-if="item.kind === 'episode'">
                     <span class="sub-status is-episode">
-                      <UIcon
-                        :name="icons.messageSquare"
-                        class="sub-status-icon"
-                        aria-hidden="true"
-                      />
+                      <UIcon :name="icons.messageSquare" class="k-icon-11" aria-hidden="true" />
                       <span>{{ batchMode ? '摘要 · 不可选' : '摘要' }}</span>
                     </span>
                   </template>
                   <template v-if="isExpired(item.validTo)">
                     <span v-if="hasRowLeadingMeta(item)" class="sub-dot" aria-hidden="true">·</span>
                     <span class="sub-status is-warn">
-                      <UIcon :name="icons.clock" class="sub-status-icon" aria-hidden="true" />
+                      <UIcon :name="icons.clock" class="k-icon-11" aria-hidden="true" />
                       <span>已过期</span>
                     </span>
                   </template>
@@ -904,6 +901,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 <style scoped>
 .list-pane {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -926,10 +924,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   min-width: 0;
 }
 .mobile-view-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -938,7 +932,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
@@ -953,25 +948,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-size: 12px;
   line-height: 1.35;
 }
-.filter-popover {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: min(26rem, calc(100vw - 2rem));
-  max-height: min(70vh, calc(var(--reka-popover-content-available-height, 70vh) - 12px));
-  overflow-y: auto;
-  padding: 14px 16px;
-}
-.filter-popover > * {
-  flex-shrink: 0;
-}
-.popover-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ui-border);
-}
 .popover-title {
   display: inline-flex;
   align-items: center;
@@ -979,13 +955,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-size: 13px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
-}
-.popover-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
 }
 .facet-group {
   display: flex;
@@ -999,36 +968,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.facet-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .facet-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.chip:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.chip.active {
-  border-color: var(--ui-selected);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
 }
 .list-meta-bar {
   flex: none;
@@ -1042,12 +985,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   background: var(--ui-bg-muted);
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.meta-summary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .meta-right {
   display: inline-flex;
@@ -1077,19 +1014,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-size: 12px;
   color: var(--ui-text-highlighted);
 }
-.active-pill-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pill-dim-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
 .pill-remove {
   display: inline-flex;
   align-items: center;
@@ -1100,12 +1024,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 }
 .pill-remove:hover {
   color: var(--ui-error);
-}
-.pill-remove-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .pinned-overcap-wrap {
   flex: none;
@@ -1131,13 +1049,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-.overcap-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-warning);
 }
 .overcap-text {
   margin: 0;
@@ -1199,8 +1110,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   opacity: 0.52;
   cursor: not-allowed;
 }
-.entry-row.selected,
-.entry-row.selected:hover {
+.entry-row.is-selected,
+.entry-row.is-selected:hover {
   background: var(--ui-selected);
   color: var(--ui-on-selected);
   border-bottom-color: var(--ui-selected);
@@ -1213,17 +1124,17 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   --wiki-chip-hover-icon: var(--ui-on-selected);
   --wiki-chip-missing-fg: var(--ui-on-selected-muted);
 }
-.entry-row.selected.is-pinned::before {
+.entry-row.is-selected.is-pinned::before {
   background: var(--ui-on-selected);
 }
-.entry-row.selected.is-pinned-index::before {
+.entry-row.is-selected.is-pinned-index::before {
   background: repeating-linear-gradient(
     to bottom,
     var(--ui-on-selected-muted) 0 4px,
     transparent 4px 7px
   );
 }
-.entry-row.selected.is-episode::before {
+.entry-row.is-selected.is-episode::before {
   background: repeating-linear-gradient(
     to bottom,
     var(--ui-on-selected-muted) 0 5px,
@@ -1261,7 +1172,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   line-height: 1.45;
   color: var(--ui-text-highlighted);
 }
-.entry-row.selected .row-title {
+.entry-row.is-selected .row-title {
   color: var(--ui-on-selected);
 }
 .row-time {
@@ -1270,7 +1181,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   color: var(--ui-text-dimmed);
   white-space: nowrap;
 }
-.entry-row.selected .row-time {
+.entry-row.is-selected .row-time {
   color: var(--ui-on-selected-muted);
 }
 .row-sub {
@@ -1284,7 +1195,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
-.entry-row.selected .row-sub {
+.entry-row.is-selected .row-sub {
   color: var(--ui-on-selected-muted);
 }
 .sub-chars {
@@ -1296,17 +1207,17 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   color: var(--ui-warning);
   font-weight: 500;
 }
-.entry-row.selected .sub-chars {
+.entry-row.is-selected .sub-chars {
   color: var(--ui-on-selected-muted);
 }
-.entry-row.selected .sub-chars.is-warn {
+.entry-row.is-selected .sub-chars.is-warn {
   color: var(--ui-on-selected);
 }
 .sub-dot {
   flex: none;
   color: var(--ui-border-accented);
 }
-.entry-row.selected .sub-dot {
+.entry-row.is-selected .sub-dot {
   color: var(--ui-on-selected-muted);
 }
 .sub-status {
@@ -1318,12 +1229,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.sub-status-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
-}
 .sub-status.is-index {
   color: var(--ui-text-toned);
 }
@@ -1333,10 +1238,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 .sub-status.is-warn {
   color: var(--ui-warning);
 }
-.entry-row.selected .sub-status,
-.entry-row.selected .sub-status.is-index,
-.entry-row.selected .sub-status.is-episode,
-.entry-row.selected .sub-status.is-warn {
+.entry-row.is-selected .sub-status,
+.entry-row.is-selected .sub-status.is-index,
+.entry-row.is-selected .sub-status.is-episode,
+.entry-row.is-selected .sub-status.is-warn {
   color: var(--ui-on-selected);
 }
 .row-disclosure {
@@ -1355,7 +1260,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   color: var(--ui-text-toned);
   font-weight: 500;
 }
-.entry-row.selected .sub-change-prefix {
+.entry-row.is-selected .sub-change-prefix {
   color: var(--ui-on-selected);
 }
 .row-tags {
@@ -1380,7 +1285,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   font-family: var(--font-mono);
   color: var(--ui-text-toned);
 }
-.entry-row.selected .row-tag {
+.entry-row.is-selected .row-tag {
   border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
   background: transparent;
   color: var(--ui-on-selected-muted);
@@ -1422,16 +1327,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     height: 36px;
     margin: -8px -4px -8px -8px;
   }
-  .chip {
-    min-height: 32px;
-    padding: 4px 9px;
-  }
 }
 @media (pointer: coarse) {
-  .chip {
-    min-height: 36px;
-    padding: 4px 10px;
-  }
   .active-pill {
     min-height: 36px;
     padding: 0 2px 0 8px;

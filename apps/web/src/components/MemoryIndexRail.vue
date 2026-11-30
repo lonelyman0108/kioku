@@ -101,29 +101,29 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="index-rail" aria-label="记忆目录与库状态">
+  <aside class="k-index-rail" aria-label="记忆目录与库状态">
     <div class="rail-scroll-wrap" :class="{ 'has-more-below': hasMoreBelow }">
-      <div ref="railScrollRef" class="rail-scroll" @scroll="updateScrollCue">
+      <div ref="railScrollRef" class="k-rail-scroll" @scroll="updateScrollCue">
         <nav class="tree-group" aria-label="记忆视图">
           <button
             type="button"
-            class="tree-item"
+            class="k-tree-item"
             :class="{ 'is-active': tab === 'all' }"
             :aria-current="tab === 'all' ? 'page' : undefined"
             @click="selectTab('all')"
           >
             <span class="tree-item-lead">
-              <UIcon :name="entryTabIcons.all" class="tree-icon" aria-hidden="true" />
+              <UIcon :name="entryTabIcons.all" class="k-icon-14 k-icon-muted" aria-hidden="true" />
               <span>{{ entryTabLabels.all }}</span>
             </span>
-            <span v-if="counts?.all !== undefined" class="tree-count tabular-nums">
+            <span v-if="counts?.all !== undefined" class="k-count">
               {{ counts.all }}
             </span>
           </button>
 
           <button
             type="button"
-            class="tree-item"
+            class="k-tree-item"
             :class="{ 'is-active': tab === 'pinned' && pinnedGroup === null }"
             :aria-current="tab === 'pinned' && pinnedGroup === null ? 'page' : undefined"
             title="会话启动时自动加载的常驻记忆"
@@ -131,10 +131,14 @@ onBeforeUnmount(() => {
           >
             <span class="tree-item-lead">
               <span class="rail-swatch solid" aria-hidden="true" />
-              <UIcon :name="entryTabIcons.pinned" class="tree-icon" aria-hidden="true" />
+              <UIcon
+                :name="entryTabIcons.pinned"
+                class="k-icon-14 k-icon-muted"
+                aria-hidden="true"
+              />
               <span>{{ entryTabLabels.pinned }}</span>
             </span>
-            <span v-if="counts?.pinned !== undefined" class="tree-count tabular-nums">
+            <span v-if="counts?.pinned !== undefined" class="k-count">
               {{ counts.pinned }}
             </span>
           </button>
@@ -142,7 +146,7 @@ onBeforeUnmount(() => {
           <div class="tree-children" role="group" aria-label="常驻分层">
             <button
               type="button"
-              class="tree-item tree-child"
+              class="k-tree-item tree-child"
               :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'global_full' }"
               :aria-current="tab === 'pinned' && pinnedGroup === 'global_full' ? 'page' : undefined"
               :title="
@@ -157,54 +161,58 @@ onBeforeUnmount(() => {
                 <span v-if="overChars > 0" class="over-chip tabular-nums">
                   超+{{ overChars.toLocaleString() }}
                 </span>
-                <span v-if="counts" class="tree-count tabular-nums">{{ globalFullCount }}</span>
+                <span v-if="counts" class="k-count">{{ globalFullCount }}</span>
               </span>
             </button>
 
             <button
               type="button"
-              class="tree-item tree-child"
+              class="k-tree-item tree-child"
               :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'scoped_full' }"
               :aria-current="tab === 'pinned' && pinnedGroup === 'scoped_full' ? 'page' : undefined"
               title="带项目、环境、场域或客户端限定的全文常驻记忆"
               @click="selectPinnedSub('scoped_full')"
             >
               <span>场景全文</span>
-              <span v-if="counts" class="tree-count tabular-nums">{{ scopedFullCount }}</span>
+              <span v-if="counts" class="k-count">{{ scopedFullCount }}</span>
             </button>
 
             <button
               type="button"
-              class="tree-item tree-child"
+              class="k-tree-item tree-child"
               :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'index' }"
               :aria-current="tab === 'pinned' && pinnedGroup === 'index' ? 'page' : undefined"
               title="仅在目录常驻区注入标题与概要的长篇记忆"
               @click="selectPinnedSub('index')"
             >
               <span>目录常驻</span>
-              <span v-if="counts" class="tree-count tabular-nums">{{ indexPinnedCount }}</span>
+              <span v-if="counts" class="k-count">{{ indexPinnedCount }}</span>
             </button>
           </div>
 
           <button
             type="button"
-            class="tree-item"
+            class="k-tree-item"
             :class="{ 'is-active': tab === 'regular' }"
             :aria-current="tab === 'regular' ? 'page' : undefined"
             @click="selectTab('regular')"
           >
             <span class="tree-item-lead">
-              <UIcon :name="entryTabIcons.regular" class="tree-icon" aria-hidden="true" />
+              <UIcon
+                :name="entryTabIcons.regular"
+                class="k-icon-14 k-icon-muted"
+                aria-hidden="true"
+              />
               <span>{{ entryTabLabels.regular }}</span>
             </span>
-            <span v-if="counts?.regular !== undefined" class="tree-count tabular-nums">
+            <span v-if="counts?.regular !== undefined" class="k-count">
               {{ counts.regular }}
             </span>
           </button>
 
           <button
             type="button"
-            class="tree-item"
+            class="k-tree-item"
             :class="{ 'is-active': tab === 'episodes' }"
             :aria-current="tab === 'episodes' ? 'page' : undefined"
             title="近期会话自动抽取的摘要"
@@ -212,39 +220,47 @@ onBeforeUnmount(() => {
           >
             <span class="tree-item-lead">
               <span class="rail-swatch dashed" aria-hidden="true" />
-              <UIcon :name="entryTabIcons.episodes" class="tree-icon" aria-hidden="true" />
+              <UIcon
+                :name="entryTabIcons.episodes"
+                class="k-icon-14 k-icon-muted"
+                aria-hidden="true"
+              />
               <span>{{ entryTabLabels.episodes }}</span>
             </span>
-            <span v-if="counts?.episodes !== undefined" class="tree-count tabular-nums">
+            <span v-if="counts?.episodes !== undefined" class="k-count">
               {{ counts.episodes }}
             </span>
           </button>
 
           <button
             type="button"
-            class="tree-item"
+            class="k-tree-item"
             :class="{ 'is-active': tab === 'trash' }"
             :aria-current="tab === 'trash' ? 'page' : undefined"
             @click="selectTab('trash')"
           >
             <span class="tree-item-lead">
-              <UIcon :name="entryTabIcons.trash" class="tree-icon" aria-hidden="true" />
+              <UIcon
+                :name="entryTabIcons.trash"
+                class="k-icon-14 k-icon-muted"
+                aria-hidden="true"
+              />
               <span>{{ entryTabLabels.trash }}</span>
             </span>
-            <span v-if="counts?.trash !== undefined" class="tree-count tabular-nums">
+            <span v-if="counts?.trash !== undefined" class="k-count">
               {{ counts.trash }}
             </span>
           </button>
         </nav>
 
         <template v-if="hasSceneFacets">
-          <div class="rail-divider" aria-hidden="true" />
-          <div class="rail-section-title">常用场景直达</div>
+          <div class="k-rail-divider" aria-hidden="true" />
+          <div class="k-rail-section-title">常用场景直达</div>
 
           <div class="facet-stack">
             <div v-if="facets?.projects.length" class="facet-group">
               <div class="facet-heading">
-                <UIcon :name="icons.project" class="facet-icon" aria-hidden="true" />
+                <UIcon :name="icons.project" class="k-icon-12" aria-hidden="true" />
                 <span>项目</span>
               </div>
               <div class="facet-chips">
@@ -252,19 +268,19 @@ onBeforeUnmount(() => {
                   v-for="p in facets.projects.slice(0, 12)"
                   :key="`p:${p}`"
                   type="button"
-                  class="facet-chip font-mono"
+                  class="k-chip font-mono"
                   :class="{ 'is-active': project === p }"
                   :aria-pressed="project === p"
                   @click="toggleFacet('project', p)"
                 >
-                  {{ p }}
+                  <span class="k-truncate">{{ p }}</span>
                 </button>
               </div>
             </div>
 
             <div v-if="facets?.realms.length" class="facet-group">
               <div class="facet-heading">
-                <UIcon :name="icons.realm" class="facet-icon" aria-hidden="true" />
+                <UIcon :name="icons.realm" class="k-icon-12" aria-hidden="true" />
                 <span>场域</span>
               </div>
               <div class="facet-chips">
@@ -272,19 +288,19 @@ onBeforeUnmount(() => {
                   v-for="r in facets.realms.slice(0, 8)"
                   :key="`r:${r}`"
                   type="button"
-                  class="facet-chip"
+                  class="k-chip"
                   :class="{ 'is-active': realm === r }"
                   :aria-pressed="realm === r"
                   @click="toggleFacet('realm', r)"
                 >
-                  {{ r }}
+                  <span class="k-truncate">{{ r }}</span>
                 </button>
               </div>
             </div>
 
             <div v-if="facets?.runtimes?.length" class="facet-group">
               <div class="facet-heading">
-                <UIcon :name="icons.terminal" class="facet-icon" aria-hidden="true" />
+                <UIcon :name="icons.terminal" class="k-icon-12" aria-hidden="true" />
                 <span>客户端</span>
               </div>
               <div class="facet-chips">
@@ -292,12 +308,12 @@ onBeforeUnmount(() => {
                   v-for="rt in facets.runtimes.slice(0, 8)"
                   :key="`rt:${rt}`"
                   type="button"
-                  class="facet-chip"
+                  class="k-chip"
                   :class="{ 'is-active': runtime === rt }"
                   :aria-pressed="runtime === rt"
                   @click="toggleFacet('runtime', rt)"
                 >
-                  {{ runtimeName(rt) }}
+                  <span class="k-truncate">{{ runtimeName(rt) }}</span>
                 </button>
               </div>
             </div>
@@ -321,7 +337,7 @@ onBeforeUnmount(() => {
           <span class="health-label">
             <UIcon
               :name="overChars > 0 ? icons.warning : icons.gauge"
-              class="health-icon"
+              class="k-icon-13 k-icon-muted health-icon"
               :class="{ 'is-warn': overChars > 0 }"
               aria-hidden="true"
             />
@@ -346,7 +362,7 @@ onBeforeUnmount(() => {
 
       <RouterLink v-if="pendingInboxCount > 0" :to="{ name: 'organize' }" class="health-link-row">
         <span class="health-label">
-          <UIcon :name="icons.listChecks" class="health-icon" aria-hidden="true" />
+          <UIcon :name="icons.listChecks" class="k-icon-13 k-icon-muted" aria-hidden="true" />
           <span>待确认建议</span>
         </span>
         <span class="health-pending tabular-nums">{{ pendingInboxCount }} 条</span>
@@ -367,15 +383,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.index-rail {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  background: var(--ui-bg-muted);
-}
 .rail-scroll-wrap {
   position: relative;
   display: flex;
@@ -392,65 +399,16 @@ onBeforeUnmount(() => {
   background: linear-gradient(to bottom, transparent, var(--ui-bg-muted));
   pointer-events: none;
 }
-.rail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 8px 16px;
-}
 .tree-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.tree-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
-  border-left: 2px solid transparent;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ui-text-toned);
-  text-align: left;
-  cursor: pointer;
-}
-.tree-item:hover {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.tree-item.is-active {
-  border-left-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-  font-weight: 600;
 }
 .tree-item-lead {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-}
-.tree-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
-.tree-item.is-active .tree-icon {
-  color: var(--ui-text-highlighted);
-}
-.tree-count {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.tree-item.is-active .tree-count {
-  color: var(--ui-text-toned);
 }
 .tree-children {
   display: flex;
@@ -464,6 +422,8 @@ onBeforeUnmount(() => {
   min-height: 26px;
   padding: 3px 6px;
   font-size: 12px;
+}
+.tree-child:not(:hover):not(.is-active) {
   color: var(--ui-text-muted);
 }
 .tree-child-right {
@@ -493,17 +453,6 @@ onBeforeUnmount(() => {
 .rail-swatch.dashed {
   background: repeating-linear-gradient(to bottom, var(--ui-info) 0 3px, transparent 3px 6px);
 }
-.rail-divider {
-  height: 1px;
-  margin: 10px 6px;
-  background: var(--ui-border);
-}
-.rail-section-title {
-  padding: 2px 8px 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-dimmed);
-}
 .facet-stack {
   display: flex;
   flex-direction: column;
@@ -522,38 +471,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.facet-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .facet-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-.facet-chip {
-  max-width: 100%;
-  padding: 1px 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.facet-chip:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.facet-chip.is-active {
-  border-color: var(--ui-selected);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
 }
 .health-strip {
   flex: none;
@@ -587,13 +508,6 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--ui-text-muted);
-}
-.health-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   color: var(--ui-text-muted);
 }
 .health-icon.is-warn {
@@ -638,19 +552,9 @@ onBeforeUnmount(() => {
   color: var(--ui-error);
 }
 @media (pointer: coarse) {
-  .tree-item {
-    min-height: 36px;
-    padding: 6px 8px;
-  }
   .tree-child {
     min-height: 36px;
     padding: 6px 8px;
-  }
-  .facet-chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    padding: 4px 10px;
   }
   .health-budget-btn {
     min-height: 36px;
