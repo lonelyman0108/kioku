@@ -74,7 +74,7 @@ import {
   latestInboxFailureTimestamp,
   shouldShowInboxFailureBanner,
 } from '../taskCenter'
-import { formatRelative, formatTime } from '../time'
+import { formatRelative, formatScheduleInterval, formatTime } from '../time'
 import {
   readStoredString,
   subscribeStoredString,
@@ -121,6 +121,7 @@ const data = computed(() => inboxQuery.data.value ?? null)
 const items = computed(() => data.value?.items ?? [])
 const tidyPendingCount = computed(() => data.value?.tidyPendingCount ?? 0)
 const state = computed(() => data.value?.dreamState ?? null)
+const organizeModel = computed(() => data.value?.organizeModel ?? null)
 const progress = computed(() => state.value?.progress ?? null)
 const latestRun = computed(() => state.value?.recentRuns[0] ?? null)
 const latestFailureRun = computed(() => findLatestInboxFailureRun(state.value))
@@ -222,7 +223,8 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       icon: icons.sparkles,
       enabled: sc?.standard.enabled ?? s?.enabled ?? false,
       intervalHours: sc?.standard.intervalHours ?? s?.intervalHours ?? 24,
-      lastRunAt: sc?.standard.lastRunAt ?? null,
+      lastRunAt: sc?.standard.lastRunAt ?? s?.lastRunAt ?? null,
+      nextRunAt: sc?.standard.nextRunAt ?? null,
     },
     {
       mode: 'cross_memory',
@@ -231,6 +233,7 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       enabled: sc?.crossMemory.enabled ?? false,
       intervalHours: sc?.crossMemory.intervalHours ?? 168,
       lastRunAt: sc?.crossMemory.lastRunAt ?? null,
+      nextRunAt: sc?.crossMemory.nextRunAt ?? null,
     },
     {
       mode: 'tidy',
@@ -239,6 +242,7 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       enabled: sc?.tidy.enabled ?? false,
       intervalHours: sc?.tidy.intervalHours ?? 72,
       lastRunAt: sc?.tidy.lastRunAt ?? null,
+      nextRunAt: sc?.tidy.nextRunAt ?? null,
     },
   ]
 })
@@ -252,13 +256,6 @@ const scheduleSummaryText = computed(() => {
   }
   return `定时已开 ${enabled.length} 项`
 })
-
-function formatScheduleInterval(hours: number): string {
-  if (hours >= 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天`
-  }
-  return `每 ${hours} 小时`
-}
 
 // ---- 风险等级判定与队列摘要文本 ----
 const baseEntryOf = baseEntryOfSuggestion
@@ -1554,6 +1551,7 @@ onBeforeUnmount(() => {
         :has-chat-model="hasChatModel"
         :me-loaded="Boolean(me.data.value)"
         :state="state"
+        :organize-model="organizeModel"
         :schedule-items="scheduleItems"
         :schedule-summary-text="scheduleSummaryText"
         :running-stage-label="runningStageLabel"

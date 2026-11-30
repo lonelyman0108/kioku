@@ -2,7 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import {
   earliestValidTo,
+  estimateNextDreamRunAt,
   formatRelative,
+  formatScheduledTime,
+  formatScheduleInterval,
   formatShort,
   formatShortRange,
   fromLocalInput,
@@ -91,5 +94,34 @@ describe('有效到', () => {
     )
     expect(formatShortRange(['2027-01-02T01:00:00Z', 'invalid'], newYearNow)).toBe('01-02 09:00')
     expect(formatShortRange(['invalid'], newYearNow)).toBeNull()
+  })
+
+  it('统一定时周期与计划时间格式化（消除每 1 天与每天分叉，按本地日历输出今日/明日/周几）', () => {
+    expect(formatScheduleInterval(0)).toBe('')
+    expect(formatScheduleInterval(6)).toBe('每 6 小时')
+    expect(formatScheduleInterval(12)).toBe('每 12 小时')
+    expect(formatScheduleInterval(24)).toBe('每 24 小时')
+    expect(formatScheduleInterval(36)).toBe('每 36 小时')
+    expect(formatScheduleInterval(48)).toBe('每 2 天')
+    expect(formatScheduleInterval(72)).toBe('每 3 天')
+    expect(formatScheduleInterval(168)).toBe('每 7 天')
+
+    // 固定东八区：2026-11-30 为周一
+    const now = new Date('2026-11-30T07:30:00.000Z') // 本地 2026-11-30 15:30（周一）
+    expect(formatScheduledTime('2026-11-30T08:41:00.000Z', now)).toBe('今日 16:41')
+    expect(formatScheduledTime('2026-12-01T01:41:00.000Z', now)).toBe('明日 09:41')
+    expect(formatScheduledTime('2026-12-04T20:41:00.000Z', now)).toBe('周六 04:41')
+    expect(formatScheduledTime('2026-12-07T00:41:00.000Z', now)).toBe('12-07 08:41')
+    expect(formatScheduledTime('2026-11-30T07:00:00.000Z', now)).toBe('即将执行')
+    expect(formatScheduledTime('invalid', now)).toBe('')
+
+    // 草稿预估与服务端 :41 巡检节拍一致
+    expect(estimateNextDreamRunAt(null, 24, now)).toBe('2026-11-30T07:41:00.000Z')
+    expect(estimateNextDreamRunAt('2026-11-30T06:50:00.000Z', 24, now)).toBe(
+      '2026-12-01T07:41:00.000Z',
+    )
+    expect(estimateNextDreamRunAt('2026-11-30T07:41:00.000Z', 1, now)).toBe(
+      '2026-11-30T08:41:00.000Z',
+    )
   })
 })

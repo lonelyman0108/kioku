@@ -42,6 +42,7 @@ import modelSettings from '../components/ModelSettings.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopover from '../components/OrganizeStatusPopover.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
@@ -88,7 +89,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain('api.purgeModelUsage')
 
     expect(backgroundTasksIndicator).toContain('modelUsageRoute')
-    expect(organizeIndexRail).toContain('modelUsageRoute')
+    expect(organizeStatusPopover).toContain('modelUsageRoute')
     expect(inboxPage).toContain('modelUsageRoute')
     expect(settingsPaneShell).toContain('modelUsageRoute')
   })
@@ -608,7 +609,8 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(credentialsPage).toContain('route.query.new')
     expect(credentialsPage).toContain("newFlag !== '1'")
     expect(backgroundTasksIndicator).toContain("settingsRoute('routing')")
-    expect(organizeIndexRail).toContain("settingsRoute('schedule')")
+    expect(organizeStatusPopover).toContain("settingsRoute('schedule')")
+    expect(organizeStatusPopover).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain('前往功能选用')
     expect(organizeIndexRail).not.toContain('前往模型设置')

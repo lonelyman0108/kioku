@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import type { DreamFailedItem, DreamMode, DreamState, DreamSuggestionKind } from '@kioku/contracts'
+import type {
+  DreamFailedItem,
+  DreamMode,
+  DreamState,
+  DreamSuggestionKind,
+  OrganizeModelSummary,
+} from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
 
 import { icons } from '../icons'
-import { dreamKindIcons, dreamKindLabels, dreamModeLabels, dreamOutcomeLabels } from '../labels'
-import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
+import { dreamKindIcons, dreamKindLabels } from '../labels'
+import { settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
+import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
 
 export type OrganizeScopeFilter = 'all' | 'review' | 'safe'
 
@@ -22,6 +29,7 @@ export interface OrganizeScheduleItem {
   enabled: boolean
   intervalHours: number
   lastRunAt: string | null
+  nextRunAt: string | null
 }
 
 const props = withDefaults(
@@ -36,6 +44,7 @@ const props = withDefaults(
     hasChatModel: boolean
     meLoaded: boolean
     state: DreamState | null
+    organizeModel?: OrganizeModelSummary | null
     scheduleItems: readonly OrganizeScheduleItem[]
     scheduleSummaryText: string
     runningStageLabel: string
@@ -57,7 +66,7 @@ const props = withDefaults(
     tidyMenuItems: DropdownMenuItem[][]
     inDrawer?: boolean
   }>(),
-  { inDrawer: false },
+  { organizeModel: null, inDrawer: false },
 )
 
 const emit = defineEmits<{
@@ -86,15 +95,7 @@ watch(
 )
 
 const progress = computed(() => props.state?.progress ?? null)
-const latestRun = computed(() => props.state?.recentRuns[0] ?? null)
 const hasEnabledSchedule = computed(() => props.scheduleItems.some((item) => item.enabled))
-
-function formatScheduleInterval(hours: number): string {
-  if (hours >= 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天`
-  }
-  return `每 ${hours} 小时`
-}
 
 function selectScope(next: OrganizeScopeFilter) {
   emit('update:scopeFilter', next)
@@ -107,11 +108,6 @@ function selectKind(kind: DreamSuggestionKind) {
 function openFailureDetailsPopover() {
   failedDetailsOpen.value = true
   statusPopoverOpen.value = true
-}
-
-function onRetryFromPopover() {
-  statusPopoverOpen.value = false
-  emit('retryFailed')
 }
 </script>
 
@@ -477,7 +473,7 @@ function onRetryFromPopover() {
         </div>
       </template>
 
-      <!-- 定时与运行记录 Popover（所有状态均可打开查看） -->
+      <!-- 运行详情 Popover（所有状态均可打开查看） -->
       <UPopover
         v-model:open="statusPopoverOpen"
         :content="{ side: 'top', align: 'start', sideOffset: 6 }"
@@ -486,166 +482,33 @@ function onRetryFromPopover() {
           size="xs"
           color="neutral"
           variant="outline"
-          :icon="icons.calendarClock"
-          :trailing-icon="icons.chevronUp"
+          :icon="icons.activity"
+          :trailing-icon="statusPopoverOpen ? icons.chevronDown : icons.chevronUp"
           :aria-expanded="statusPopoverOpen"
+          :ui="{ trailingIcon: 'ms-auto' }"
           block
           class="justify-start gap-1.5 px-2 py-1"
         >
-          定时与运行记录
+          运行详情
         </UButton>
 
         <template #content>
-          <div class="k-popover status-popover">
-            <div class="k-popover-head">
-              <span class="popover-title">
-                <UIcon
-                  :name="icons.calendarClock"
-                  class="k-icon-14 k-icon-muted"
-                  aria-hidden="true"
-                />
-                <span>整理状态与定时</span>
-              </span>
-              <span class="k-tag popover-state" :class="{ 'is-active': state?.running }">
-                {{ state?.running ? '整理中' : '空闲' }}
-              </span>
-            </div>
-
-            <div class="k-popover-body">
-              <ul class="popover-schedules tabular-nums" aria-label="定时整理日程">
-                <li v-for="sched in scheduleItems" :key="sched.mode" class="popover-sched-row">
-                  <span class="popover-sched-name">
-                    <UIcon :name="sched.icon" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>{{ sched.label }}</span>
-                  </span>
-                  <span class="popover-sched-val" :class="{ 'is-enabled': sched.enabled }">
-                    {{ sched.enabled ? formatScheduleInterval(sched.intervalHours) : '已关闭' }}
-                  </span>
-                </li>
-              </ul>
-
-              <dl class="kv-list tabular-nums">
-                <dt>待规范记忆</dt>
-                <dd>{{ tidyPendingCount }} 条</dd>
-                <dt>对话模型</dt>
-                <dd>{{ hasChatModel ? '已启用' : '未配置' }}</dd>
-                <dt>上次整理</dt>
-                <dd>
-                  <span v-if="state?.running">正在整理…</span>
-                  <template v-else-if="state?.lastRunAt">
-                    {{ formatRelative(state.lastRunAt) }}
-                    <template v-if="state.lastOutcome">
-                      （{{ dreamOutcomeLabels[state.lastOutcome] }}）
-                    </template>
-                  </template>
-                  <span v-else>尚未执行过</span>
-                </dd>
-                <template v-if="latestRun">
-                  <dt>最近批次</dt>
-                  <dd>
-                    {{ dreamModeLabels[latestRun.mode ?? 'standard'] }} · 评估
-                    {{ latestRun.considered }} 条，生成 {{ latestRun.suggested }} 条
-                    <template v-if="latestRun.retriedCount">
-                      （重试 {{ latestRun.retriedCount }} 次）
-                    </template>
-                  </dd>
-                </template>
-              </dl>
-
-              <p
-                v-if="!state?.running && state?.lastError"
-                class="k-guard popover-error"
-                :class="
-                  state.lastOutcome === 'partial' || state.lastOutcome === 'cancelled'
-                    ? 'is-warn'
-                    : 'is-err'
-                "
-              >
-                <UIcon
-                  :name="
-                    state.lastOutcome === 'partial' || state.lastOutcome === 'cancelled'
-                      ? icons.warning
-                      : icons.error
-                  "
-                  class="k-icon-14 popover-error-icon"
-                  aria-hidden="true"
-                />
-                <span>
-                  {{
-                    state.lastOutcome === 'partial' || state.lastOutcome === 'cancelled'
-                      ? state.lastError
-                      : `错误：${state.lastError}`
-                  }}
-                </span>
-              </p>
-
-              <div v-if="!state?.running && latestFailedItems.length > 0" class="popover-failures">
-                <div class="failures-head tabular-nums">
-                  <span>失败明细（{{ latestFailedItems.length }} 条）</span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="link"
-                    :icon="failedDetailsOpen ? icons.chevronDown : icons.chevronRight"
-                    class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
-                    :aria-expanded="failedDetailsOpen"
-                    @click="failedDetailsOpen = !failedDetailsOpen"
-                  >
-                    {{ failedDetailsOpen ? '收起' : '展开' }}
-                  </UButton>
-                </div>
-
-                <ul v-if="failedDetailsOpen" class="failures-list">
-                  <li v-for="item in latestFailedItems" :key="item.shortId" class="failure-row">
-                    <div class="failure-top">
-                      <RouterLink
-                        :to="entryRoute(item.shortId)"
-                        class="k-truncate failure-title text-primary font-medium"
-                        :title="item.title ? `${item.title}（${item.shortId}）` : item.shortId"
-                        @click="statusPopoverOpen = false"
-                      >
-                        {{ item.title || item.shortId }}
-                      </RouterLink>
-                    </div>
-                    <p class="failure-reason">{{ item.reason }}</p>
-                  </li>
-                </ul>
-
-                <UButton
-                  v-if="hasChatModel && latestRetryableShortIds.length > 0"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.refresh"
-                  :loading="retryFailedBusy"
-                  :disabled="retryFailedDisabled"
-                  block
-                  @click="onRetryFromPopover"
-                >
-                  仅重试失败项（{{ latestRetryableShortIds.length }} 条）
-                </UButton>
-              </div>
-            </div>
-
-            <div class="k-popover-foot status-popover-foot">
-              <RouterLink
-                :to="modelUsageRoute()"
-                class="popover-foot-link text-primary"
-                @click="statusPopoverOpen = false"
-              >
-                <UIcon :name="icons.barChart" class="k-icon-13" aria-hidden="true" />
-                <span>查看调用与用量</span>
-              </RouterLink>
-              <RouterLink
-                :to="settingsRoute('schedule')"
-                class="popover-foot-link text-primary"
-                @click="statusPopoverOpen = false"
-              >
-                <UIcon :name="icons.clock" class="k-icon-13" aria-hidden="true" />
-                <span>管理定时计划</span>
-              </RouterLink>
-            </div>
-          </div>
+          <OrganizeStatusPopover
+            v-model:failed-details-open="failedDetailsOpen"
+            :state="state"
+            :organize-model="organizeModel"
+            :has-chat-model="hasChatModel"
+            :me-loaded="meLoaded"
+            :tidy-pending-count="tidyPendingCount"
+            :schedule-items="scheduleItems"
+            :progress-percent="progressPercent"
+            :latest-failed-items="latestFailedItems"
+            :latest-retryable-short-ids="latestRetryableShortIds"
+            :retry-failed-busy="retryFailedBusy"
+            :retry-failed-disabled="retryFailedDisabled"
+            @close="statusPopoverOpen = false"
+            @retry-failed="emit('retryFailed')"
+          />
         </template>
       </UPopover>
     </div>
@@ -801,154 +664,5 @@ function onRetryFromPopover() {
   display: flex;
   align-items: center;
   gap: 5px;
-}
-
-/* 调度与运行底账 Popover */
-.status-popover {
-  width: min(20rem, calc(100vw - 2rem));
-  background: var(--ui-bg-bright);
-}
-.popover-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.popover-schedules {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 12px;
-}
-.popover-sched-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.popover-sched-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-text-toned);
-}
-.popover-sched-val {
-  color: var(--ui-text-muted);
-}
-.popover-sched-val.is-enabled {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.popover-state {
-  color: var(--ui-text-muted);
-}
-.popover-state.is-active {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.kv-list {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 14px;
-  font-size: 13px;
-}
-.kv-list dt {
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.kv-list dd {
-  text-align: right;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.popover-error {
-  align-items: flex-start;
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 6px 8px;
-  overflow-wrap: anywhere;
-}
-.popover-error-icon {
-  margin-top: 2px;
-}
-.popover-failures {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--ui-border);
-}
-.failures-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.failures-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
-  padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.failures-list > * {
-  flex-shrink: 0;
-}
-.failure-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.failure-row:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-.failure-top {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-.failure-title {
-  font-size: 12px;
-}
-.failure-reason {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-muted);
-  overflow-wrap: anywhere;
-}
-.status-popover-foot {
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.popover-foot-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-@media (pointer: coarse) {
-  .failure-title {
-    display: block;
-    min-height: 36px;
-    padding-block: 9px;
-  }
-  .popover-foot-link {
-    min-height: 36px;
-    padding-block: 6px;
-  }
 }
 </style>

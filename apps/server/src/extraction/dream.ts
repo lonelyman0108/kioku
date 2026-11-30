@@ -56,10 +56,12 @@ import { abortableSleep, chatComplete, ModelClientError, type ChatMessage } from
 import {
   loadDreamFailedCooldown,
   loadDreamState,
+  loadModelCatalog,
   loadResolvedChatSlots,
   loadTidyCheckedVersions,
   mergeTidyCheckedVersions,
   recordDreamRun,
+  resolveCatalogSlot,
   updateDreamFailedCooldown,
   type DreamFailedCooldownEntry,
   type DreamRuntimeMeta,
@@ -67,6 +69,7 @@ import {
 import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
 import { inlineText } from '../recall/text'
 import { runCrossMemoryFunnel } from './crossMemory'
+import { isModeScheduleDue, summarizeOrganizeModel } from './dreamSchedule'
 import {
   buildDreamMessages,
   buildSemanticRepairMessages,
@@ -1192,17 +1195,6 @@ async function findRelevantNeighbors(
     neighbors: [...orderedBaseNeighbors, ...ftsNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
     expandableIds,
   }
-}
-
-function isModeScheduleDue(
-  schedule: { enabled: boolean; intervalHours: number; lastRunAt: string | null },
-  now: Date,
-): boolean {
-  if (!schedule.enabled) return false
-  if (!schedule.lastRunAt) return true
-  const last = Date.parse(schedule.lastRunAt)
-  if (Number.isNaN(last)) return true
-  return now.getTime() - last >= schedule.intervalHours * 3600_000
 }
 
 export async function getDueScheduledDreamModes(db: Db, now = new Date()): Promise<DreamMode[]> {
@@ -2542,7 +2534,7 @@ export async function loadInbox(
   embeddingBackfill?: EmbeddingBackfillState,
   runtime?: DreamRuntimeMeta,
 ): Promise<InboxResponse> {
-  const [rows, dreamState, tidyPendingCount] = await Promise.all([
+  const [rows, dreamState, tidyPendingCount, catalog] = await Promise.all([
     db
       .select()
       .from(dreamSuggestions)
@@ -2551,6 +2543,7 @@ export async function loadInbox(
       .limit(INBOX_ITEMS_LIMIT),
     loadDreamState(db, running, progress, runtime),
     countTidyPending(db),
+    loadModelCatalog(db),
   ])
 
   const items = await hydrateDreamSuggestions(db, rows)
@@ -2560,6 +2553,7 @@ export async function loadInbox(
     pendingCount: items.length,
     tidyPendingCount,
     dreamState,
+    organizeModel: summarizeOrganizeModel(resolveCatalogSlot(catalog, 'organize')),
     ...(embeddingBackfill ? { embeddingBackfill } : {}),
   }
 }
