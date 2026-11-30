@@ -1,170 +1,190 @@
-# 部署与运维
+# Deployment & Operations
 
-服务端镜像同时托管管理界面，加上带 `pgvector` 与中文分词（`zhparser`）的 PostgreSQL，一共两个容器。配置项见文末。
+The Kioku server image bundles and serves the Web Console directly. Paired with PostgreSQL equipped with `pgvector` and Chinese full-text segmentation (`zhparser`), a full deployment runs in just two containers. See the [Configuration Reference](#configuration-reference) at the end for all environment variables.
 
-## 启动
+## Startup
 
-### 用发布的镜像
+### Using Published Images
 
-不用克隆仓库，找一个目录放 `compose.yaml` 与 `.env`：
+No repository clone is needed—place `compose.yaml` and `.env` in a dedicated directory:
 
 ```bash
 mkdir kioku && cd kioku
 curl -fsSLO https://raw.githubusercontent.com/lonelyman0108/kioku/main/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/lonelyman0108/kioku/main/.env.example
-# 按 .env 里的注释生成密码与主密钥
+# Generate passwords and the master key following the comments in .env
 docker compose up -d
 ```
 
-镜像发布在 GHCR（`ghcr.io/lonelyman0108/kioku`、`ghcr.io/lonelyman0108/kioku-postgres`），Docker Hub 上同名（`lonelyman0108/kioku`、`lonelyman0108/kioku-postgres`）：拉 GHCR 慢时把 `compose.yaml` 里两处 `ghcr.io/` 去掉即可。版本由 `.env` 的 `KIOKU_TAG` 决定，两个镜像用同一个标签：
+Images are published to GHCR (`ghcr.io/lonelyman0108/kioku`, `ghcr.io/lonelyman0108/kioku-postgres`) and mirrored under the same names on Docker Hub (`lonelyman0108/kioku`, `lonelyman0108/kioku-postgres`). If GHCR pulls are slow, remove the two `ghcr.io/` prefixes in `compose.yaml`. Both images share the tag controlled by `KIOKU_TAG` in `.env`:
 
-| 标签 | 内容 |
+| Tag | Meaning |
 |---|---|
-| `latest` | 最新的正式版（默认） |
-| `X.Y.Z` | 某个版本，固定不变；生产环境建议写成它，升级时自己改 |
-| `X.Y` | 这个小版本里最新的正式版 |
-| `edge` | main 上最新的、通过了 CI 的提交，不保证稳定 |
-| `sha-<短提交>` | main 上的某个提交，固定不变；跟着 `edge` 部署时用它回滚 |
+| `latest` | Highest stable release (default) |
+| `X.Y.Z` | Pinned immutable release; recommended for production upgrades |
+| `X.Y` | Latest stable patch within the `X.Y` minor series |
+| `edge` | Latest CI-passing commit on `main`; stability not guaranteed |
+| `sha-<short-sha>` | Immutable commit build from `main`; use for rolling back `edge` deployments |
 
-`latest` 只跟最高的正式版：补发旧系列的修复版（例如 `0.2.0` 之后的 `0.1.5`）只更新 `0.1`。预发布版（如 `0.1.0-rc.1`）只有它本身这一个标签，不会变成 `latest`。两个镜像都有 `linux/amd64` 与 `linux/arm64`。
+`latest` always tracks the highest stable release: maintenance patches for an older minor series (e.g., `0.1.5` released after `0.2.0`) only update `0.1`. Pre-releases (such as `0.1.0-rc.1`) publish only their exact tag and never advance `latest`. Both images support `linux/amd64` and `linux/arm64`.
 
-### 从源码构建
+### Building from Source
 
-改了代码、或者想自己构建镜像时，在仓库根目录用 `docker-compose.build.yml`：
+When modifying code or building images locally, use `docker-compose.build.yml` from the repository root:
 
 ```bash
 git clone https://github.com/lonelyman0108/kioku && cd kioku
-cp .env.example .env      # 按注释生成密码与主密钥
+cp .env.example .env      # Generate passwords and master key per comments
 docker compose -f docker-compose.build.yml up -d --build
 ```
 
-两个 compose 文件的项目名与卷名相同，在仓库根目录换用另一个时数据照旧。本文下面的命令按 `compose.yaml` 写；从源码构建的在 `docker compose` 后面加 `-f docker-compose.build.yml`，`pull` 换成 `build`。
+Both compose files share the same project name (`kioku`) and volume names (`pgdata`, `kioku-data`), so switching between prebuilt and source-built images preserves existing data. The commands below assume `compose.yaml`; for source builds, add `-f docker-compose.build.yml` after `docker compose` and replace `pull` with `build`.
 
-### 访问与初始化
+### Access & Initial Setup
 
-启动前在 `.env` 里定下 `KIOKU_COOKIE_SECURE`：经 HTTPS 访问时保持 `true`；只在局域网用 `http://` 地址访问时改成 `false`，否则浏览器不保存登录 Cookie，登录后会一直回到登录页（`http://localhost` 例外，浏览器把它当安全地址）。
+Before starting, confirm `KIOKU_COOKIE_SECURE` in `.env`: keep `true` when serving over HTTPS; set `false` only when accessing the console over plain `http://` on a LAN, otherwise browsers reject the login cookie and redirect back to the login page (`http://localhost` is exempt because browsers treat it as a secure context).
 
-打开 `http://<主机>:18920`，首次进入初始化页。初始化要填初始化码：服务启动时打印在日志里（`docker compose logs kioku` 里「Kioku 初始化码」那一行；也可以在 `.env` 里用 `KIOKU_SETUP_CODE` 自己指定），确认数据库后建好唯一管理员账号。之后在「设置 › 连接与终端」签发访问密钥，或运行 `npx @kioku-memory/cli` 走浏览器授权：
+Open `http://<host>:18920` (for example, `http://127.0.0.1:18920`) to reach the initial setup page. Enter the setup code printed in the server logs (`docker compose logs kioku`, or configure a fixed `KIOKU_SETUP_CODE` in `.env`), confirm the database, and create the sole administrator account. Afterward, issue access keys under **Settings › Terminals & Keys**, or run `npx @kioku-memory/cli` to authorize via the browser:
 
-- MCP：`http://<主机>:18920/v1/mcp`（Streamable HTTP，`Authorization: Bearer <访问密钥>`）
-- 生命周期钩子：`POST /v1/lifecycle/event`；其他接口见 `/v1/openapi.json`
+- MCP: `http://<host>:18920/v1/mcp` (Streamable HTTP, `Authorization: Bearer <access-key>`)
+- Lifecycle hook: `POST /v1/lifecycle/event`; full HTTP contract at `/v1/openapi.json`
 
-## 初始化与数据库
+## Database Initialization & Connection Pooling
 
-数据库有两种给法：
+Kioku accepts database configuration in two ways:
 
-- **预先配好**：设环境变量 `DATABASE_URL`（两个 compose 文件都是这样，`db` 容器首次启动时建好应用角色、库和扩展）。初始化页的第一步只显示这个连接（密码只显示已填）和检查结果，标明来自环境变量、不能修改，确认后建管理员账号。
-- **在初始化页填**：不设 `DATABASE_URL`，服务照样启动，只提供初始化页（其余接口回 503）。第一步填主机、端口、库名、用户名、密码与 SSL 模式，先「检查」再「保存并接入」：服务当场接上（迁移、启动后台任务），不用重启。连接保存在数据目录的 `kioku.json`（权限 600），之后在界面上不能再改，要改就编辑这个文件或改设环境变量再重启；环境变量优先于文件。
+- **Preconfigured (`DATABASE_URL`)**: Set the `DATABASE_URL` environment variable (default in both compose files, where the `db` container creates the application role, database, and extensions on first boot). Step 1 of the setup page displays the connection summary (with the password masked as configured) and validation checks as read-only from the environment; confirm to create the administrator account.
+- **Configured via the Setup Page**: Without `DATABASE_URL`, the server still starts and serves only setup endpoints (all other endpoints return `503`). Step 1 prompts for host, port, database name, username, password, and SSL mode (`disable`, `require`, `verify-full`). Run **Check**, then **Save & Connect**: Kioku connects, runs migrations, and starts background queues immediately without requiring a restart. The connection is written to `<KIOKU_DATA_DIR>/kioku.json` (mode `600`) and can no longer be edited in the UI; to change it later, edit `kioku.json` or set `DATABASE_URL` and restart (`DATABASE_URL` takes precedence over `kioku.json`).
 
-检查的内容：能否连上（失败时只给类别：无法连接、认证失败、超时、库不存在等）；单人自托管不启用行级安全，普通应用角色与超级用户均可接入；库里必须已安装 `vector` 与 `zhparser` 两个扩展；若库里是旧架构（V2 基线之前）的表结构则拒绝接入，须清空或新建空库；只执行过迁移、还没有账号的库显示「空的 Kioku 库」，照常初始化；有非 Kioku 表时给出提醒。
+**What the database check validates:**
 
-手上只有超级用户时，可选「用超级用户创建」：填超级用户账号密码、要建的应用角色名和库名，Kioku 会建一个 `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE` 的应用角色（随机密码）、建库并安装两个扩展，随后只保存应用角色的连接；超级用户密码不保存、不进日志。服务器上没有这两个扩展时用 Kioku 的 PostgreSQL 镜像（`docker/postgres`），或者自行安装 `pgvector` 与 `zhparser`。
+- Connectivity (errors expose only a safe failure category—unreachable, auth failed, timeout, missing database, etc.—never connection strings or raw driver details).
+- Single-owner self-hosted Kioku does not use Row-Level Security (RLS), so both standard application roles and superusers are accepted.
+- Both `vector` (`pgvector`) and `zhparser` extensions must be installed in the target database.
+- Databases containing legacy pre-baseline schemas (`pre_baseline`, prior to `0000_baseline`) are rejected; wipe or create an empty database instead.
+- A database that has already run baseline migrations but has no account appears as an empty Kioku database and initializes normally; unrelated tables produce a warning notice.
 
-数据目录由 `KIOKU_DATA_DIR` 指定，镜像里是 `/data`。在初始化页填数据库时要把它挂成持久的卷（两个 compose 文件里的 `kioku-data`），否则重建容器后连接丢失、又回到初始化页。
+**Provisioning with a superuser:** If you only have superuser credentials on an existing PostgreSQL server, choose the superuser provisioning option in setup and specify the target application role and database names. Kioku creates a `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE` application role with a random password, creates the database, installs `vector` and `zhparser`, and saves only the application role's connection. Superuser credentials are never stored or logged. If your PostgreSQL server lacks these extensions, use the `kioku-postgres` image (`docker/postgres`) or install `pgvector` and `zhparser` on the host.
 
-配好的数据库（环境变量或 `kioku.json`）启动时连不上：连不上、超时、认证失败、库不存在这类瞬时故障，服务照样启动，按退避自动重试（5 秒起，最多隔 60 秒），接上后自动切换为完整服务。这期间 `/v1/health` 回 503，管理界面显示「数据库不可用」和原因类别，不进初始化页，也不生成初始化码。无法自动恢复的问题直接拒绝启动并在日志写明原因：缺扩展、旧架构库结构、未知新迁移、主密钥不匹配。
+**PgBouncer & SSL compatibility:** `postgres.js` connection options deliberately omit extra startup parameters so Kioku works cleanly behind connection poolers such as PgBouncer (read-only probes apply `set local statement_timeout` inside a transaction rather than as a session startup parameter). For `pg-boss` background queues, `sslmode=require` is translated to `{ rejectUnauthorized: false }` so `node-postgres` matches standard `libpq` / `postgres.js` semantics instead of treating `require` as `verify-full`.
 
-初始化码只在等人初始化时生成：没有配置数据库，或者接上之后还没有账号。随机生成的码有 130 位熵，每次启动换一个，打印在日志里；建好账号后作废。码错时按客户端限流（同一客户端 15 分钟最多 5 次，IPv6 按 `/64` 算一个客户端），不设全实例上限。需要固定码（例如自动化部署）时设 `KIOKU_SETUP_CODE`，至少 16 个字符（如 `openssl rand -hex 16`）。
+**Persistent data directory (`KIOKU_DATA_DIR`):** Defaults to `/data` inside the container (`kioku-data` volume in compose). When configuring the database through the setup page, mount this directory persistently; otherwise recreating the container loses `kioku.json` and returns to setup.
 
-脚本化初始化：设好 `DATABASE_URL` 与 `KIOKU_SETUP_CODE`，服务起来后直接调接口建唯一账号，返回 201 即完成（初始化码放在请求体里，不放路径）：
+**Startup retry vs. fatal errors:** If a configured database (`DATABASE_URL` or `kioku.json`) encounters transient startup failures (unreachable, timeout, authentication failure, missing database), Kioku stays alive and retries with exponential backoff (starting at 5 seconds, capped at 60 seconds), promoting automatically to full service once connected. While retrying, `/v1/health` returns `503` and the console displays the Database Unavailable page with the failure category (never opening setup or generating a setup code). Unrecoverable conditions—missing extensions, legacy pre-baseline schema, unknown newer migrations, or master key mismatch—fail fast on startup (`FatalStartupError`) with an explicit reason in the logs.
+
+**Setup code & scripted setup:** A setup code is generated only when setup is pending (no database configured or no administrator account yet). Randomly generated codes carry 130 bits of entropy, rotate on every restart, and are invalidated immediately after account creation. Invalid attempts are rate-limited per client (up to 5 attempts per 15 minutes; IPv6 clients are grouped by `/64`) with no global instance cap. For automated deployments, set `KIOKU_SETUP_CODE` to a fixed string of 16–128 characters after stripping whitespace and hyphens (for example, `openssl rand -hex 16`).
+
+For scripted initialization, configure `DATABASE_URL` and `KIOKU_SETUP_CODE`, start the service, and post directly to `/v1/setup` (putting the setup code in the JSON body, never the URL; HTTP `201` indicates completion; `locale` is optional and accepts `en`, `zh-CN`, or `zh-TW`):
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:18920/v1/setup \
   -H 'content-type: application/json' \
-  -d "{\"setupCode\":\"$KIOKU_SETUP_CODE\",\"username\":\"admin\",\"displayName\":\"管理员\",\"password\":\"<至少 10 位>\"}"
+  -d "{\"setupCode\":\"$KIOKU_SETUP_CODE\",\"username\":\"admin\",\"displayName\":\"Admin\",\"password\":\"<at least 10 chars>\",\"locale\":\"en\"}"
 ```
 
-## HTTPS 与反向代理
+## HTTPS & Reverse Proxy
 
-对外提供服务时在前面加 HTTPS 反向代理，`KIOKU_COOKIE_SECURE` 保持 `true`，`KIOKU_TRUSTED_PROXIES` 设为代理层数（一层就是 `1`），登录限流才能获取真实的客户端地址。同时在 `.env` 里设 `KIOKU_BIND=127.0.0.1`，端口只给本机代理访问：否则外部可以绕过代理直连并伪造 `X-Forwarded-For`。是否发 HSTS 由代理决定，服务本身不发。
+When exposing Kioku outside localhost (for example at `https://kioku.example.com`), place an HTTPS reverse proxy in front:
 
-## 模型配置
+- Keep `KIOKU_COOKIE_SECURE=true`.
+- Set `KIOKU_TRUSTED_PROXIES` to the exact number of trusted proxy hops in front of Kioku (e.g., `1` for a single reverse proxy; Kioku reads client IPs from the right side of `X-Forwarded-For`) so login rate-limiting tracks real client addresses.
+- Set `KIOKU_BIND=127.0.0.1` in `.env` so the container port is reachable only by the local proxy and external callers cannot bypass the proxy to spoof `X-Forwarded-For`.
+- Configure HSTS on the reverse proxy if desired; Kioku does not emit HSTS headers itself.
 
-在「设置 › 模型」里配置至多两个 OpenAI 兼容端点，未配置时系统依然可以纯中文全文（BM25）正常运行：
+## Language & Internationalization
 
-- **嵌入模型**：固定 1024 维，点「测试连通」可校验接口与维度。更换或停用嵌入模型时，服务端会自动清空旧模型的向量并在后台补齐新向量；也可以手动点击「补齐向量」。
-- **对话模型**：用于后台会话摘要抽取（`extract-episode`）与记忆整理建议（`dream`），以及控制定时整理开关和间隔（1–168 小时）。
+Kioku supports three locales across the Web Console, HTTP/MCP/Presence endpoints, background organization prompts, `kioku-ctl`, and the CLI/plugins: `en` (English), `zh-CN` (Simplified Chinese), and `zh-TW` (Traditional Chinese).
 
-保存上游模型的 API Key 依赖服务端配置 `KIOKU_MASTER_KEY`（加密存放在 `settings` 表）。
+- **Instance default language:** Persisted in the database (`settings` key `locale`), editable in **Settings › Account & Sessions** or set during `POST /v1/setup`. When no value is stored in the database yet, the server falls back to `KIOKU_LOCALE` (or `KIOKU_LANG`). This default governs background jobs (session summary extraction, scheduled/on-demand organization) and requests without an `Accept-Language` header.
+- **Per-request override:** HTTP, MCP, and lifecycle requests honor the standard `Accept-Language` header automatically (sent by both the Web Console and `kioku` CLI/plugins).
 
-## 运维自检
+## Model Configuration
 
-在服务端容器里运行 `kioku-ctl status` 可只读检查数据库连接、角色、`vector` 与 `zhparser` 扩展、待执行迁移以及主密钥是否与库内加密数据匹配（加 `--json` 输出结构化结果，不含密码与密钥）：
+OpenAI-compatible providers and models are configured under **Settings › Model Library**, **Routing**, **Schedule**, and **Usage**. Without any models configured, Kioku continues to work fully using PostgreSQL full-text search (`kioku_zh` BM25).
+
+- **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Changing or disabling the embedding model clears vectors from the previous model and runs background backfill automatically (manual backfill is also available).
+- **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).
+- Saving provider API keys requires `KIOKU_MASTER_KEY` (stored encrypted in `settings`).
+
+## Operations Self-Check
+
+Run `kioku-ctl status` inside the server container for a read-only check of database connectivity, role, `vector` and `zhparser` extensions, pending migrations, and whether `KIOKU_MASTER_KEY` can decrypt all sealed records (pass `--json` for structured output; passwords and secrets are never printed):
 
 ```bash
 docker compose exec kioku kioku-ctl status
 ```
 
-## 导出、备份与清理
+## Export, Backup & Cleanup
 
-- **记忆导出**：在「设置 › 账号与数据」可将全部未删除记忆导出为 JSON 或 Markdown 文件，用于本地归档或迁移；导出文件不包含托管凭据明文值。
-- **整库备份与恢复**：使用 PostgreSQL 原生 `pg_dump` / `pg_restore` 备份整个实例，并将 `.env` 中的 `KIOKU_MASTER_KEY` 与数据库备份分开妥善保管（丢失主密钥将无法解密库中的托管凭据与模型 API Key）：
+- **Backup & Migration (Web Console):** Under **Settings › Backup & Migration**, export all active memories to JSON or Markdown. JSON exports can optionally include managed credentials encrypted with a user-supplied passphrase (AES-256-GCM). Two-step preview-and-apply import supports both Kioku backups and external Lore exports (file upload or URL) without overwriting existing records.
+- **Full Database Backup & Restore:** Use native PostgreSQL `pg_dump` / `pg_restore` to snapshot the entire instance, and store `KIOKU_MASTER_KEY` separately from database dumps (losing the master key permanently prevents decrypting managed credentials and saved model API keys):
 
 ```bash
 mkdir -p ~/kioku-backup
 docker compose exec db pg_dump -U postgres -Fc kioku > ~/kioku-backup/kioku-$(date +%F-%H%M%S).dump
 ```
 
-- **自动清理**：后台任务每小时自动清理过期登录会话、过期浏览器授权申请、闲置超过 24 小时的对话轮次缓冲、移入回收站超过 30 天的记忆，以及已处理超过 30 天的整理建议。
+- **Automatic Cleanup:** An hourly background job purges expired login sessions, expired browser authorization grants, turn buffers idle for over 24 hours, trashed memories older than 30 days, resolved organization suggestions older than 30 days, and expired model call logs / daily usage aggregates per retention settings.
 
-## 升级与回滚
+## Upgrades & Rollbacks
 
-### 升级
+### Upgrading
 
-先做一份整库快照（回滚用），再换新版本镜像，启动时自动执行前向迁移。迁移只向前：旧版本镜像遇到库里有不认识的新迁移时会拒绝启动。此外，V2 扁平基线（`0000_baseline`）不兼容旧版多圈表结构，跨大架构升级须在空库重新初始化。
+Take a full database backup before upgrading, then switch image tags. Forward migrations run automatically on startup. Migrations are forward-only: an older server image refuses to start against a database containing unknown newer migrations. In addition, the flat V2 baseline (`0000_baseline`) is incompatible with legacy pre-baseline schemas and requires initializing against an empty database.
 
-用 `latest` 等可变标签时，先在 `http://<主机>:18920/v1/health` 记下当前版本号；跟着 `edge` 部署时记下镜像提交：
+If you track mutable tags like `latest`, record the current version from `http://<host>:18920/v1/health` first. When tracking `edge`, record the running image commit:
 
 ```bash
 docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$(docker compose images -q kioku)"
 ```
 
-然后拉取并重启：
+Then pull and restart:
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-从源码构建的拉取新代码后执行 `docker compose -f docker-compose.build.yml up -d --build`。
+For source builds, pull the latest commits and run `docker compose -f docker-compose.build.yml up -d --build`.
 
-### 回滚
+### Rolling Back
 
-停掉服务，将已迁移的库改名留底，建一个空库恢复升级前的快照，再把 `.env` 的 `KIOKU_TAG` 改回升级前的版本号（或 `edge` 对应的 `sha-<前7位>`）后启动。不要直接往已升级的库里 `pg_restore --clean`（新增表和函数不会删掉，会干扰下次迁移）：
+Stop Kioku, rename the migrated database aside, create a fresh empty database owned by `kioku`, restore the pre-upgrade dump, set `KIOKU_TAG` in `.env` back to the prior version (or `sha-<7-char>` for `edge`), and start Kioku. Do **not** run `pg_restore --clean` into an already-upgraded database (newly added tables and functions remain behind and can break future migrations):
 
 ```bash
 docker compose stop kioku
 docker compose exec db psql -U postgres -c 'ALTER DATABASE kioku RENAME TO kioku_upgraded'
 docker compose exec db createdb -U postgres -O kioku kioku
-docker compose exec -T db pg_restore -U postgres --exit-on-error -d kioku < ~/kioku-backup/<升级前的快照>.dump
+docker compose exec -T db pg_restore -U postgres --exit-on-error -d kioku < ~/kioku-backup/<pre-upgrade-snapshot>.dump
 docker compose up -d
 ```
 
-确认旧版本运行正常后再删掉留底库（`docker compose exec db dropdb -U postgres kioku_upgraded`）。
+Once the previous version is verified healthy, drop the preserved database (`docker compose exec db dropdb -U postgres kioku_upgraded`).
 
-## 轮换主密钥
+## Master Key Rotation
 
-单人实例密文规模小，主密钥轮换在服务端启动阶段**同步完成**（覆盖托管凭据 `credentials` 与 `settings` 中的模型 API Key）：
+Because single-owner instances have a small ciphertext footprint, master key rotation runs **synchronously on startup** before serving traffic (covering all managed `credentials` and encrypted model API keys in `settings`):
 
-1. 把当前主密钥移到 `.env` 的 `KIOKU_MASTER_KEY_PREVIOUS`，生成新密钥（`openssl rand -base64 32`）填入 `KIOKU_MASTER_KEY`。
-2. 重启服务（`docker compose up -d`）。服务启动时会在对外提供流量前将全部旧密钥包裹的数据密钥同步重封为新密钥，并在日志输出 `主密钥轮换完成：重封凭据 X 条、模型设置 Y 项`。
-3. 确认启动成功且 `kioku-ctl status` 报告就绪后，从 `.env` 删除 `KIOKU_MASTER_KEY_PREVIOUS` 并再次重启，另行妥善保存新主密钥。
+1. Move the current key to `KIOKU_MASTER_KEY_PREVIOUS` in `.env`, generate a new key (`openssl rand -base64 32`), and set `KIOKU_MASTER_KEY`.
+2. Restart the service (`docker compose up -d`). Before accepting traffic, Kioku re-wraps every data key sealed under the previous master key with the new master key and logs the rotation summary.
+3. Confirm startup succeeded and `kioku-ctl status` reports healthy, then remove `KIOKU_MASTER_KEY_PREVIOUS` from `.env`, restart once more, and store the new master key securely offline.
 
-未完成重封就提前去掉旧主密钥时，服务会在启动校验阶段拒绝启动并提示保留 `KIOKU_MASTER_KEY_PREVIOUS`。
+Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes causes startup verification to fail fast and instruct keeping `KIOKU_MASTER_KEY_PREVIOUS`.
 
-## 配置项
+## Configuration Reference
 
-| 名称 | 默认值 | 说明 |
+| Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | 选填 | PostgreSQL 连接串，优先于数据目录的 `kioku.json`。两者皆空时只提供初始化页 |
-| `KIOKU_DATA_DIR` | `apps/server/.data`（镜像里 `/data`） | 数据目录，初始化页保存的数据库连接（`kioku.json`）放在这里；`kioku-ctl status` 没设 `DATABASE_URL` 时也从这里读 |
-| `KIOKU_SETUP_CODE` | 随机生成 | 固定的初始化码（去掉空白与连字符后 16 到 128 个字符，更短时拒绝启动）。不设时待初始化实例每次启动随机生成并打印在日志里 |
-| `KIOKU_MASTER_KEY` | 空 | 32 字节随机数的 base64（`openssl rand -base64 32`）。用于加密托管凭据值及嵌入/对话模型 API Key，不配置时这两项不可用 |
-| `KIOKU_MASTER_KEY_PREVIOUS` | 空 | 仅在轮换主密钥期间配置：旧主密钥，重启完成同步重封后移除 |
-| `KIOKU_COOKIE_SECURE` | `true` | 登录 Cookie 是否仅走 HTTPS。浏览器在 `localhost` 也接受；用局域网 HTTP 地址访问时设为 `false` |
-| `KIOKU_TRUSTED_PROXIES` | `0` | 前方受信反向代理层数（0–10）。按层数从 `X-Forwarded-For` 右侧取客户端地址；无代理时保持 `0` |
-| `KIOKU_BIND` | `0.0.0.0` | 只用于 compose 文件：端口发布地址。放在反向代理后面时设为 `127.0.0.1` |
-| `KIOKU_TAG` | `latest` | 只用于 `compose.yaml`：两个镜像的标签 |
-| `PORT` | `18920` | 监听端口 |
-| `KIOKU_WEB_DIR` | `apps/web/dist` | 管理界面构建产物目录；目录不存在时只提供 API |
-| `KIOKU_MIGRATIONS_DIR` | `apps/server/migrations` | 数据库迁移目录 |
+| `DATABASE_URL` | Optional | PostgreSQL connection string; takes precedence over `<KIOKU_DATA_DIR>/kioku.json`. When both are unset, Kioku serves only the setup page |
+| `KIOKU_DATA_DIR` | `apps/server/.data` (`/data` in image) | Data directory storing `kioku.json` when configured via setup; also read by `kioku-ctl status` when `DATABASE_URL` is unset |
+| `KIOKU_LOCALE` | `zh-CN` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LANG` is also recognized as a fallback) when no locale is saved in the database yet |
+| `KIOKU_SETUP_CODE` | Random | Fixed setup code (16–128 characters after stripping whitespace and hyphens; shorter values fail startup). When unset, a fresh code is generated on each startup and logged while setup is pending |
+| `KIOKU_MASTER_KEY` | Empty | Base64-encoded 32-byte key (`openssl rand -base64 32`) used to encrypt managed credential values and upstream model API keys. Without it, those features are disabled |
+| `KIOKU_MASTER_KEY_PREVIOUS` | Empty | Previous master key, set only during master key rotation (or when restoring a pre-rotation backup); remove after synchronous re-wrapping succeeds |
+| `KIOKU_COOKIE_SECURE` | `true` | Marks login cookies `Secure` (HTTPS only; browsers exempt `localhost`). Set to `false` only for plain-HTTP LAN access |
+| `KIOKU_TRUSTED_PROXIES` | `0` | Number of trusted reverse proxy hops in front of Kioku (`0`–`10`). Client IP is extracted from the right side of `X-Forwarded-For`; keep `0` when exposed directly |
+| `KIOKU_BIND` | `0.0.0.0` | Compose-only bind address for publishing port `18920`. Set to `127.0.0.1` behind a reverse proxy |
+| `KIOKU_TAG` | `latest` | Compose-only image tag applied to both `kioku` and `kioku-postgres` in `compose.yaml` |
+| `PORT` | `18920` | HTTP listen port |
+| `KIOKU_WEB_DIR` | `apps/web/dist` | Built Web Console assets directory; when missing, Kioku serves the API only |
+| `KIOKU_MIGRATIONS_DIR` | `apps/server/migrations` | Database migration files directory |

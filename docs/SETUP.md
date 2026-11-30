@@ -1,17 +1,17 @@
-# Kioku 平台与环境设置
+# Kioku Platform & Repository Setup
 
-平台设置一改，就在同一个 PR 里更新本文。这里只写密钥的**名字**和用途，不写值。
+Whenever platform settings change, update this document in the same PR. Record only secret **names** and purposes here—never secret values.
 
-## 仓库设置
+## Repository Settings
 
-| 项 | 值 |
+| Setting | Value |
 |---|---|
-| 托管 | GitHub，公开仓库，Apache-2.0 |
-| 合并方式 | 只允许 squash，默认标题取 PR 标题、正文取 PR 描述；合并后自动删除分支 |
-| Auto-merge | 开启（`scripts/pr.sh` 用 `gh pr merge --auto`） |
-| Actions 令牌权限 | 默认只读；`release.yml` 自行声明 `contents: write`，推镜像的 job（`images.yml`）声明 `packages: write` |
+| Hosting | GitHub, public repository, Apache-2.0 |
+| Merge strategy | Squash only; default commit title from PR title and body from PR description; auto-delete head branches after merge |
+| Auto-merge | Enabled (`scripts/pr.sh` uses `gh pr merge --auto`) |
+| Actions token permissions | Read-only by default; `release.yml` requests `contents: write`, and `images.yml` requests `packages: write` |
 
-`main` 的规则集，重建时用一条命令设好（`gate` 是 `ci.yml` 里唯一 job 的检查名）：
+Ruleset for `main` (`gate` is the single required status check job in `ci.yml`):
 
 ```bash
 gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'
@@ -26,9 +26,9 @@ gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'
 JSON
 ```
 
-规则集 `main` 已于 2026-10-26 创建并生效。仓库若改回私有，规则集需要 GitHub Pro 才生效；不生效时 `scripts/pr.sh` 会检测到没有必需检查而不预约自动合并。
+The `main` ruleset was created and activated on 2026-10-26. If the repository is ever switched back to private, GitHub Pro is required for rulesets to remain active; when inactive, `scripts/pr.sh` detects the absence of required checks and skips enabling auto-merge.
 
-受保护标签：规则集 `release-tags`，匹配 `refs/tags/v*`，禁止创建、更新、删除和强推，仓库管理员（RepositoryRole 5）可绕过，也就是只有维护者能打版本 tag：
+Protected release tags: ruleset `release-tags`, matching `refs/tags/v*`, blocking creation, update, deletion, and force-push except for repository admins (`RepositoryRole` 5), ensuring only maintainers can publish version tags:
 
 ```bash
 gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'
@@ -39,63 +39,63 @@ gh api repos/{owner}/{repo}/rulesets -X POST --input - <<'JSON'
 JSON
 ```
 
-合并选项（一次设好）：
+Merge options (one-time configuration):
 
 ```bash
 gh api -X PATCH repos/{owner}/{repo} -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false \
   -F allow_auto_merge=true -F delete_branch_on_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
 ```
 
-## Secrets 与 Variables
+## Secrets & Variables
 
-| 名字 | 级别 | 用途 | 使用位置 |
+| Name | Scope | Purpose | Used By |
 |---|---|---|---|
-| `DOCKERHUB_USERNAME` | 仓库 secret，可选 | Docker Hub 的用户名，推 `docker.io/lonelyman0108/*` 镜像时登录；和下一项都配了才推 Docker Hub，否则只推 GHCR | `images.yml`（经 `release.yml`、`edge.yml` 传入） |
-| `DOCKERHUB_TOKEN` | 仓库 secret，可选 | Docker Hub 的访问令牌（Read & Write），和上面的用户名一起登录 | 同上 |
+| `DOCKERHUB_USERNAME` | Repo secret (optional) | Docker Hub username for publishing `docker.io/lonelyman0108/*` images; pushes to Docker Hub only when paired with `DOCKERHUB_TOKEN`, otherwise GHCR only | `images.yml` (passed via `release.yml` and `edge.yml`) |
+| `DOCKERHUB_TOKEN` | Repo secret (optional) | Docker Hub access token (Read & Write) paired with `DOCKERHUB_USERNAME` | Same as above |
 
-GHCR 不需要额外 secret，用 workflow 的 `GITHUB_TOKEN`（`packages: write`）。`release-page.sh` 只用 `github.token`。
+GHCR requires no extra secret—it uses the workflow `GITHUB_TOKEN` (`packages: write`). `release-page.sh` uses `github.token` only.
 
-## Runner
+## Runners
 
-| workflow | runs-on | 说明 |
+| Workflow | `runs-on` | Notes |
 |---|---|---|
-| `ci.yml` | `ubuntu-24.04` | 必需检查 `gate` |
-| `release.yml` | `ubuntu-24.04` | 推送 `v*` tag 触发；门禁之后调 `images.yml` |
-| `edge.yml` | — | main 上 push 触发的 CI 成功后（`workflow_run`）触发，只调 `images.yml` 推 `edge` 与 `sha-<短提交>` |
-| `images.yml` | `ubuntu-24.04`、`ubuntu-24.04-arm` | 只被调用；amd64 与 arm64 各在原生 runner 上构建（公开仓库免费），合并清单在 `ubuntu-24.04` |
+| `ci.yml` | `ubuntu-24.04` | Required status check `gate` |
+| `release.yml` | `ubuntu-24.04` | Triggered on `v*` tag push; invokes `images.yml` after the gate passes |
+| `edge.yml` | — | Triggered via `workflow_run` after `ci.yml` succeeds on `main`; invokes `images.yml` to publish `edge` and `sha-<short-sha>` |
+| `images.yml` | `ubuntu-24.04`, `ubuntu-24.04-arm` | Reusable workflow only; builds `amd64` and `arm64` natively (free for public repos) and merges manifests on `ubuntu-24.04` |
 
-## 部署位置
+## Deployment Registries
 
-| 镜像 | GHCR | Docker Hub |
+| Image | GHCR | Docker Hub |
 |---|---|---|
-| 服务端 | `ghcr.io/lonelyman0108/kioku` | `docker.io/lonelyman0108/kioku` |
-| 数据库 | `ghcr.io/lonelyman0108/kioku-postgres` | `docker.io/lonelyman0108/kioku-postgres` |
+| Server | `ghcr.io/lonelyman0108/kioku` | `docker.io/lonelyman0108/kioku` |
+| Database | `ghcr.io/lonelyman0108/kioku-postgres` | `docker.io/lonelyman0108/kioku-postgres` |
 
-- GHCR 包的可见性：两个包第一次推上去后，在 Package settings 里改成 Public（默认私有，`compose.yaml` 不登录拉不到）；包页面的仓库关联靠清单里的 `org.opencontainers.image.source` 注解。
-- 拉镜像的 compose：根目录 `compose.yaml`（镜像标签由 `.env` 的 `KIOKU_TAG` 决定）；从源码构建的是 `docker-compose.build.yml`。
-- 镜像仓库的命名空间写死在 `images.yml` 的 `env`（`GHCR`、`DOCKERHUB`）与 `compose.yaml`。
+- **GHCR package visibility:** After the first push of each package, switch visibility to Public in Package settings (packages default to private, which prevents unauthenticated pulls from `compose.yaml`). Package-to-repository linking relies on the `org.opencontainers.image.source` manifest annotation.
+- **Compose files:** Root `compose.yaml` pulls published images (tag controlled by `KIOKU_TAG` in `.env`); `docker-compose.build.yml` builds locally from source.
+- Registry namespaces are defined in `images.yml` (`GHCR`, `DOCKERHUB`) and `compose.yaml`.
 
-## 本机凭据
+## Local Credentials
 
-| 来源 | 用途 |
+| Source | Purpose |
 |---|---|
-| `gh auth login` 的登录状态 | `scripts/pr.sh` 开 PR、预约合并 |
+| `gh auth login` session | Opening PRs and scheduling auto-merge via `scripts/pr.sh` |
 
-## 本地测试环境
+## Local Test Environment
 
-CI 的测试库由 `scripts/ci/` 里的脚本自己起；本地跑完整测试时，下面这些要自己起。里面只有测试数据，没有真实凭据。
+CI provisions its own test databases via scripts in `scripts/ci/`. When running the full integration suite locally, start the development PostgreSQL container first (it contains test data only, never real credentials):
 
-| 用途 | 启动 | 环境变量 |
+| Purpose | Start Command | Environment Variable |
 |---|---|---|
-| 集成测试的数据库 | `docker compose -f docker-compose.dev.yml up -d --build` | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@localhost:55432/kioku`。没设时集成测试跳过；测试会清空整个库 |
+| Integration test database | `docker compose -f docker-compose.dev.yml up -d --build` | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@localhost:55432/kioku` (integration tests skip locally when unset; test runs wipe the database) |
 
-## 重建步骤
+## Rebuild Steps
 
-1. 从备份或任意 clone 恢复仓库并推送到新的 GitHub 仓库。
-2. 按上文设置合并选项和两条规则集。
-3. 克隆后运行 `scripts/bootstrap.sh`，再跑 `scripts/check.sh`。
+1. Restore the repository from a backup or any clone and push to the new GitHub repository.
+2. Apply the merge options and both rulesets (`main` and `release-tags`) documented above.
+3. Clone locally, run `scripts/bootstrap.sh`, and verify with `scripts/check.sh`.
 
-## 演练记录
+## Drill Log
 
-| 日期 | 内容 | 结果 |
+| Date | Scope | Result |
 |---|---|---|

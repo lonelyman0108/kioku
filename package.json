@@ -1,5 +1,6 @@
 {
   "name": "kioku",
+  "description": "Self-hosted long-term memory and managed credentials service for coding agents and personal assistants.",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.2.2",
