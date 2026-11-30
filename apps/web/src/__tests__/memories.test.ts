@@ -183,12 +183,12 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(consoleLayout).toContain('console-header-inner')
     expect(memoriesPage).toContain('<WorkbenchShell')
     expect(layoutCss).toMatch(/\.k-workbench-3col\s*\{[^}]*margin-inline:\s*auto/)
-    expect(credentialsPage).toContain('credentials-shell')
-    expect(credentialsPage).toContain('margin-inline: auto')
-    expect(inboxPage).toContain('216px var(--queue-width, 336px) minmax(0, 1fr)')
+    expect(credentialsPage).toContain('<WorkbenchShell')
+    expect(credentialsPage).toContain('kioku:credentials-list-width')
+    expect(inboxPage).toContain('<WorkbenchShell')
+    expect(inboxPage).toContain('kioku:organize-queue-width')
     expect(inboxPage).toContain('<OrganizeIndexRail')
-    expect(inboxPage).toContain('pane-splitter')
-    expect(inboxPage).toContain('margin-inline: auto')
+    expect(workbenchShell).toContain('k-splitter')
     expect(settingsPage).toContain('settings-workspace')
     expect(settingsPage).toContain('settings-vnav')
     expect(settingsPage).toContain('margin-inline: auto')
@@ -221,6 +221,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryHistoryDrawer).toContain('viewport.value.width < 768')
     expect(memoryHistoryDrawer).toContain('@media (max-width: 767.98px)')
     expect(singleTidyDrawer).not.toContain('ring-1 ring-rule')
+    expect(hygieneSweepDrawer).not.toContain('ring-1 ring-rule')
     expect(memoryHistoryDrawer).toContain('diffEntrySnapshots')
     expect(memoryHistoryDrawer).toContain('formatActorLabel')
     expect(memoryHistoryDrawer).toContain('item.snapshot != null')
@@ -443,7 +444,7 @@ describe('记忆布局、随手记与图标清单', () => {
 
     expect(inboxPage).toContain('compactRail')
     expect(inboxPage).toContain('isPhone')
-    expect(inboxPage).toContain('is-fullscreen')
+    expect(inboxPage).toContain(':fullscreen="isFullscreen"')
     expect(inboxPage).toContain('toggleFullscreen')
     expect(inboxPage).toContain('max-width: 1279.98px')
     expect(inboxPage).toContain('max-width: 767.98px')
@@ -451,10 +452,13 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(dreamSuggestionCard).toContain('toggleFullscreen')
     expect(dreamSuggestionCard).toContain('退出全屏')
     expect(dreamSuggestionCard).toContain('decision-bar-inner')
+    expect(dreamSuggestionCard).toContain('@container (max-width: 640px)')
+    expect(dreamSuggestionCard).toContain('k-kbd-hint')
+    expect(dreamSuggestionCard).toContain('<SecretAlertBox')
+    expect(dreamSuggestionCard).not.toContain('max-width: 960px')
+    expect(dreamSuggestionCard).not.toContain('max-width: 639.98px')
+    expect(dreamSuggestionCard).not.toContain('max-height: 780px')
     expect(dreamSuggestionCard.indexOf('@media (max-width: 1279.98px)')).toBeLessThan(
-      dreamSuggestionCard.indexOf('@media (max-width: 960px)'),
-    )
-    expect(dreamSuggestionCard.indexOf('@media (max-width: 960px)')).toBeLessThan(
       dreamSuggestionCard.indexOf('@media (max-width: 767.98px)'),
     )
 
@@ -481,14 +485,16 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryIndexRail).toContain('has-more-below')
     expect(memoryIndexRail).toContain('@media (pointer: coarse)')
 
-    expect(inboxPage).toContain('@media (max-width: 1023.98px)')
+    expect(inboxPage).not.toContain('1023.98px')
+    expect(inboxPage).toContain('min-height: 44px')
     expect(dreamSuggestionCard).toContain('is-split-diff')
     expect(dreamSuggestionCard).toContain('max-width: 1240px')
     expect(dreamSuggestionCard).toContain('meta-preview-fold')
     expect(dreamSuggestionCard).toContain('mobileMoreMenuItems')
     expect(dreamSuggestionCard).toContain('scope-device-label')
 
-    expect(credentialsPage).toContain('max-width: 1840px')
+    expect(layoutCss).toContain('max-width: 1840px')
+    expect(credentialsPage).toContain('<WorkbenchShell')
     expect(settingsPage).toContain('max-width: 1840px')
   })
 

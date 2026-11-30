@@ -33,7 +33,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
+import { replaceMatchAtRange } from '../credentials'
 import { isTitleOnlyTidy } from '../diff'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -63,6 +63,7 @@ import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
+import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer, {
   readSessionDiffLayout,
@@ -120,8 +121,8 @@ const emit = defineEmits<{
 const editing = ref(false)
 const isInspector = computed(() => props.layout === 'inspector')
 const viewport = useViewport()
-const isSmallPhone = computed(() => viewport.value.width < 640)
-const isCompactReview = computed(() => viewport.value.height <= 780 || viewport.value.width < 840)
+const isSmallPhone = computed(() => viewport.value.width < 768)
+const isCompactReview = computed(() => viewport.value.height <= 760 || viewport.value.width < 840)
 const diffLayout = ref<DiffLayoutMode>(readSessionDiffLayout('unified'))
 watch(diffLayout, (mode) => {
   writeSessionDiffLayout(mode)
@@ -161,6 +162,21 @@ const riskBadge = computed(() => {
   }
   return { label: '须逐条核对', icon: icons.reveal }
 })
+
+const riskTagClass = computed(() => {
+  if (props.riskLevel === 'high') return 'is-err'
+  if (props.riskLevel === 'safe') return 'is-ok'
+  return 'is-warn'
+})
+
+const syncStateTagClasses: Record<DreamSuggestionSyncState, string> = {
+  fresh: '',
+  replayable: 'is-info',
+  already_satisfied: 'is-ok',
+  conflicted: 'is-warn',
+  target_deleted: 'is-err',
+}
+const syncTagClass = computed(() => syncStateTagClasses[syncState.value])
 
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
@@ -1323,10 +1339,10 @@ defineExpose({
   <!-- 全高审校台态（整理页右栏：顶部依据与护栏 + 中央宽幅变更对比 + 底部固定决断栏） -->
   <div
     v-if="isInspector"
-    class="workbench-shell"
+    class="k-pane workbench-shell"
     :class="{ 'is-fullscreen': fullscreen, 'is-split-diff': isSplitDiffActive }"
   >
-    <div v-if="showBack" class="mobile-back-bar">
+    <div v-if="showBack" class="k-mobile-back mobile-back-bar">
       <UButton
         size="sm"
         color="neutral"
@@ -1408,35 +1424,35 @@ defineExpose({
       </div>
     </div>
 
-    <div ref="workbenchScrollRef" class="workbench-scroll">
+    <div ref="workbenchScrollRef" class="k-pane-scroll workbench-scroll">
       <div class="workbench-inner">
         <header class="workbench-head">
           <div class="workbench-head-top">
             <div class="workbench-badges">
-              <span class="kind-tag" :class="`is-${riskLevel}`">
+              <span class="k-tag pill-strong" :class="riskTagClass">
                 <UIcon
                   :name="dreamKindIcons[suggestion.kind]"
-                  class="kind-tag-icon"
+                  class="k-icon-13"
                   aria-hidden="true"
                 />
                 <span>{{ dreamKindLabels[suggestion.kind] }}</span>
               </span>
-              <span class="risk-pill" :class="`is-${riskLevel}`">
-                <UIcon :name="riskBadge.icon" class="risk-pill-icon" aria-hidden="true" />
+              <span class="k-tag pill-strong" :class="riskTagClass">
+                <UIcon :name="riskBadge.icon" class="k-icon-12" aria-hidden="true" />
                 <span>{{ riskBadge.label }}</span>
               </span>
-              <span v-if="showSyncPill" class="sync-pill" :class="`is-${syncState}`">
+              <span v-if="showSyncPill" class="k-tag pill-strong" :class="syncTagClass">
                 <UIcon
                   :name="dreamSyncStateIcons[syncState]"
-                  class="sync-pill-icon"
+                  class="k-icon-12"
                   aria-hidden="true"
                 />
                 <span>{{ dreamSyncStateLabels[syncState] }}</span>
               </span>
-              <span v-if="baseEntry?.isPinned" class="keep-tag">
+              <span v-if="baseEntry?.isPinned" class="k-tag is-neutral">
                 <UIcon
                   :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-                  class="keep-tag-icon"
+                  class="k-icon-11"
                   aria-hidden="true"
                 />
                 <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
@@ -1485,7 +1501,7 @@ defineExpose({
             @click="isSmallPhone && (reasonExpanded = !reasonExpanded)"
           >
             <span class="workbench-reason-label">
-              <UIcon :name="icons.lightbulb" class="workbench-reason-icon" aria-hidden="true" />
+              <UIcon :name="icons.lightbulb" class="k-icon-14" aria-hidden="true" />
               <span>整理依据：</span>
             </span>
             <WikiText
@@ -1498,7 +1514,7 @@ defineExpose({
 
           <div v-if="relatedSuggestions.length > 0" class="related-bar">
             <span class="related-bar-label tabular-nums">
-              <UIcon :name="icons.layers" class="related-bar-icon" aria-hidden="true" />
+              <UIcon :name="icons.layers" class="k-icon-12" aria-hidden="true" />
               <span>同记忆另有 {{ relatedSuggestions.length }} 条待确认：</span>
             </span>
             <div class="related-chips">
@@ -1560,7 +1576,7 @@ defineExpose({
               >
                 <span class="secret-warn-label">{{ w.label }}</span>
                 <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                <code v-if="w.maskedSnippet" class="secret-warn-code font-mono">
+                <code v-if="w.maskedSnippet" class="k-tag font-mono">
                   {{ w.maskedSnippet }}
                 </code>
               </span>
@@ -1612,11 +1628,14 @@ defineExpose({
         <!-- 完整性护栏 / 改动影响条 -->
         <div
           v-if="integrity"
-          class="guard-strip tabular-nums"
-          :class="{
-            'is-alert': hasLostRefs || (!isTidy && integrity.severeShrink),
-            'is-warn': !hasLostRefs && isTidy && integrity.severeShrink,
-          }"
+          class="k-guard guard-strip tabular-nums"
+          :class="
+            hasLostRefs || (!isTidy && integrity.severeShrink)
+              ? 'is-err'
+              : !hasLostRefs && isTidy && integrity.severeShrink
+                ? 'is-warn'
+                : 'is-ok'
+          "
         >
           <span class="guard-status">
             <UIcon
@@ -1627,7 +1646,7 @@ defineExpose({
                     ? icons.warning
                     : icons.check
               "
-              class="guard-icon"
+              class="k-icon-14 guard-icon"
               aria-hidden="true"
             />
             <span>{{ integrityMessage }}</span>
@@ -1645,12 +1664,12 @@ defineExpose({
         </div>
         <div
           v-else-if="nonContentImpactNote"
-          class="impact-bar"
-          :class="{ 'is-warn': isMarkStale }"
+          class="k-guard impact-bar"
+          :class="isMarkStale ? 'is-err' : 'is-ok'"
         >
           <UIcon
             :name="isMarkStale ? icons.warning : icons.shieldCheck"
-            class="impact-icon"
+            class="k-icon-14 impact-icon"
             aria-hidden="true"
           />
           <span>{{ nonContentImpactNote }}</span>
@@ -1659,17 +1678,17 @@ defineExpose({
         <!-- 涉及记忆（多条或会话摘要提炼时呈现可跳转卡片） -->
         <section
           v-if="suggestion.entries.length > 1 || isDistillEpisode"
-          class="involved-panel"
+          class="k-card involved-panel"
           aria-label="涉及记忆"
         >
           <div class="involved-panel-head">
             <span class="sub-eyebrow">
-              <UIcon :name="icons.file" class="sub-eyebrow-icon" aria-hidden="true" />
+              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
               <span class="tabular-nums">涉及记忆（{{ suggestion.entries.length }} 条）</span>
             </span>
           </div>
           <ul class="involved-grid">
-            <li v-for="entry in suggestion.entries" :key="entry.id" class="involved-card">
+            <li v-for="entry in suggestion.entries" :key="entry.id" class="k-card involved-card">
               <div class="involved-card-top">
                 <RouterLink
                   :to="entryRoute(entry.shortId)"
@@ -1678,12 +1697,12 @@ defineExpose({
                 >
                   {{ entry.title }}
                 </RouterLink>
-                <span v-if="entry.id === suggestion.keepId" class="keep-tag is-keep">
-                  <UIcon :name="icons.check" class="keep-tag-icon" aria-hidden="true" />
+                <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
+                  <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
                   <span>保留目标</span>
                 </span>
-                <span v-else-if="isMergeDuplicates" class="keep-tag is-archive">
-                  <UIcon :name="icons.merge" class="keep-tag-icon" aria-hidden="true" />
+                <span v-else-if="isMergeDuplicates" class="k-tag is-err">
+                  <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
                   <span>待并入</span>
                 </span>
               </div>
@@ -1692,14 +1711,14 @@ defineExpose({
                 <span class="text-xs text-muted tabular-nums">
                   {{ entry.content.length.toLocaleString() }} 字
                 </span>
-                <span v-if="entry.deviceKey" class="keep-tag">
-                  <UIcon :name="icons.deviceDesktop" class="keep-tag-icon" aria-hidden="true" />
+                <span v-if="entry.deviceKey" class="k-tag is-neutral">
+                  <UIcon :name="icons.deviceDesktop" class="k-icon-11" aria-hidden="true" />
                   <span class="font-mono">{{ entry.deviceKey }}</span>
                 </span>
-                <span v-if="entry.isPinned" class="keep-tag">
+                <span v-if="entry.isPinned" class="k-tag is-neutral">
                   <UIcon
                     :name="bootModeIcons[effectiveBootMode(entry)]"
-                    class="keep-tag-icon"
+                    class="k-icon-11"
                     aria-hidden="true"
                   />
                   <span>常驻</span>
@@ -1709,12 +1728,12 @@ defineExpose({
           </ul>
         </section>
 
-        <section class="workbench-delta" aria-label="建议改动详情">
+        <section class="k-card workbench-delta" aria-label="建议改动详情">
           <div class="section-eyebrow">
             <span class="eyebrow-lead">
               <UIcon
                 :name="editing ? icons.edit : dreamKindIcons[suggestion.kind]"
-                class="eyebrow-icon"
+                class="k-icon-14"
                 aria-hidden="true"
               />
               <span>{{ deltaSectionTitle }}</span>
@@ -1732,7 +1751,7 @@ defineExpose({
             <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
               <div class="revise-preview-head">
                 <span class="revise-preview-lead">
-                  <UIcon :name="icons.sparkles" class="revise-preview-icon" aria-hidden="true" />
+                  <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                   <span>已按说明修订草稿</span>
                 </span>
                 <UButton
@@ -1803,7 +1822,11 @@ defineExpose({
               <UFormField label="标题">
                 <template #label>
                   <span class="field-label">
-                    <UIcon :name="icons.heading" class="field-label-icon" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.heading"
+                      class="k-icon-13 k-icon-muted"
+                      aria-hidden="true"
+                    />
                     <span>标题</span>
                   </span>
                 </template>
@@ -1812,7 +1835,7 @@ defineExpose({
               <UFormField label="主题">
                 <template #label>
                   <span class="field-label">
-                    <UIcon :name="icons.topic" class="field-label-icon" aria-hidden="true" />
+                    <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                     <span>主题</span>
                   </span>
                 </template>
@@ -1827,7 +1850,7 @@ defineExpose({
             <UFormField label="现行概要（可选）">
               <template #label>
                 <span class="field-label">
-                  <UIcon :name="icons.summary" class="field-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                   <span>现行概要（可选）</span>
                 </span>
               </template>
@@ -1840,43 +1863,11 @@ defineExpose({
                 class="w-full"
               />
             </UFormField>
-            <div v-if="editSecretMatches.length" class="secret-alert-box" role="status">
-              <p class="secret-alert-head">
-                <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-                <span>
-                  正文疑似包含
-                  {{ editSecretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-                </span>
-              </p>
-              <ul class="secret-match-list">
-                <li
-                  v-for="(m, idx) in editSecretMatches"
-                  :key="`${m.start}-${idx}`"
-                  class="secret-match-row"
-                >
-                  <span class="secret-match-info">
-                    <span class="secret-match-label">{{ m.label }}</span>
-                    <code class="secret-match-snippet font-mono">{{
-                      maskSecretSnippet(m.match)
-                    }}</code>
-                  </span>
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.credentials"
-                    @click="openEditSecretCapture(m)"
-                  >
-                    转存为凭据并替换
-                  </UButton>
-                </li>
-              </ul>
-            </div>
+            <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
             <UFormField label="正文">
               <template #label>
                 <span class="field-label">
-                  <UIcon :name="icons.file" class="field-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                   <span>正文</span>
                 </span>
               </template>
@@ -1901,7 +1892,7 @@ defineExpose({
               <UFormField label="启动加载方式">
                 <template #label>
                   <span class="field-label">
-                    <UIcon :name="icons.pin" class="field-label-icon" aria-hidden="true" />
+                    <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                     <span>启动加载方式</span>
                   </span>
                 </template>
@@ -1926,12 +1917,12 @@ defineExpose({
           <!-- 调整启动加载 -->
           <template v-else-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode">
             <div class="boot-transition">
-              <div class="boot-state-col">
+              <div class="k-card boot-state-col">
                 <span class="boot-state-kicker">变更前</span>
                 <span class="boot-state-name">
                   <UIcon
                     :name="bootModeIcons[currentBootMode]"
-                    class="boot-state-icon"
+                    class="k-icon-16 k-icon-muted boot-state-icon"
                     aria-hidden="true"
                   />
                   <span>{{ bootModeLabels[currentBootMode] }}</span>
@@ -1945,14 +1936,14 @@ defineExpose({
                 </span>
               </div>
               <div class="boot-arrow-mid" aria-hidden="true">
-                <UIcon :name="icons.inherits" class="transition-arrow" aria-hidden="true" />
+                <UIcon :name="icons.inherits" class="k-icon-16" aria-hidden="true" />
               </div>
-              <div class="boot-state-col is-target">
+              <div class="k-card boot-state-col is-target">
                 <span class="boot-state-kicker">变更后</span>
                 <span class="boot-state-name">
                   <UIcon
                     :name="bootModeIcons[suggestion.proposedBootMode]"
-                    class="boot-state-icon"
+                    class="k-icon-16 k-icon-muted boot-state-icon"
                     aria-hidden="true"
                   />
                   <span>{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
@@ -1968,7 +1959,7 @@ defineExpose({
               class="summary-change"
             >
               <span class="sub-eyebrow">
-                <UIcon :name="icons.summary" class="sub-eyebrow-icon" aria-hidden="true" />
+                <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                 <span>附带现行概要变更</span>
               </span>
               <div class="summary-diff-grid">
@@ -2003,11 +1994,11 @@ defineExpose({
 
             <div v-if="suggestion.proposedBootMode === 'index'" class="summary-change">
               <span class="sub-eyebrow">
-                <UIcon :name="icons.bookmark" class="sub-eyebrow-icon" aria-hidden="true" />
+                <UIcon :name="icons.bookmark" class="k-icon-13" aria-hidden="true" />
                 <span>启动目录条目预览</span>
               </span>
               <div
-                class="index-preview-line tabular-nums"
+                class="k-card index-preview-line tabular-nums"
                 :title="`${baseEntry.title}（${baseEntry.shortId}）`"
               >
                 <strong class="index-preview-title">{{ baseEntry.title }}</strong>
@@ -2053,9 +2044,7 @@ defineExpose({
                       >
                         {{ link.targetTitle || link.targetShortId }}
                       </RouterLink>
-                      <span v-if="link.relation" class="link-relation-tag">{{
-                        link.relation
-                      }}</span>
+                      <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
                       <span v-if="link.anchorHeading" class="text-xs text-muted">
                         小节：{{ link.anchorHeading }}
                       </span>
@@ -2075,10 +2064,10 @@ defineExpose({
 
             <div class="link-write-preview">
               <span class="sub-eyebrow">
-                <UIcon :name="icons.code" class="sub-eyebrow-icon" aria-hidden="true" />
+                <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
                 <span>写入预览</span>
               </span>
-              <pre v-if="selectedProposedLinks.length" class="link-preview-code">{{
+              <pre v-if="selectedProposedLinks.length" class="k-code-box link-preview-code">{{
                 selectedProposedLinks
                   .map((l) => {
                     const label = l.relation?.trim() || l.targetTitle?.trim() || ''
@@ -2098,14 +2087,14 @@ defineExpose({
           <template v-else-if="isMergeDuplicates">
             <div v-if="baseEntry && mergedSourceEntries.length" class="structure-strip">
               <span class="strip-role">保留目标</span>
-              <span class="strip-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+              <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
                 {{ baseEntry.title }}
               </span>
-              <UIcon :name="icons.back" class="compare-arrow" aria-hidden="true" />
+              <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
               <span class="strip-role">并入来源</span>
               <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
                 <span v-if="idx > 0" class="text-muted">、</span>
-                <span class="strip-old" :title="`${src.title}（${src.shortId}）`">
+                <span class="k-compare-old" :title="`${src.title}（${src.shortId}）`">
                   {{ src.title }}
                 </span>
               </template>
@@ -2125,7 +2114,7 @@ defineExpose({
             <div
               v-if="hasMetaPreview"
               :class="[
-                compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open',
+                compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
                 { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
               ]"
             >
@@ -2139,48 +2128,67 @@ defineExpose({
                 <span class="meta-preview-lead">
                   <UIcon
                     :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
-                    class="meta-preview-chevron"
+                    class="k-icon-13 k-icon-muted"
                     aria-hidden="true"
                   />
                   <span>元信息属性预览</span>
                 </span>
-                <span class="meta-preview-summary">{{ metaPreviewItems.join(' / ') }}</span>
+                <span class="k-truncate meta-preview-summary">{{
+                  metaPreviewItems.join(' / ')
+                }}</span>
               </button>
 
               <div
                 v-if="!compactDiffFirst || metaPreviewOpen"
-                :class="compactDiffFirst ? 'meta-preview-body' : 'meta-preview-stack'"
+                :class="
+                  compactDiffFirst ? 'k-disclosure-body meta-preview-body' : 'meta-preview-stack'
+                "
               >
-                <div v-if="hasTitleChange && baseEntry" class="title-compare">
+                <div v-if="hasTitleChange && baseEntry" class="k-compare-strip title-compare">
                   <span class="compare-label">合并后标题</span>
-                  <span class="compare-old">{{ baseEntry.title }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">{{ suggestion.proposedTitle }}</span>
+                  <span class="k-compare-old">{{ baseEntry.title }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
                 </div>
 
-                <div v-if="hasTopicsChange && baseEntry" class="title-compare">
+                <div v-if="hasTopicsChange && baseEntry" class="k-compare-strip title-compare">
                   <span class="compare-label">主题收敛</span>
-                  <span class="compare-old">
+                  <span class="k-compare-old">
                     {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
                   </span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">
                     {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
                   </span>
                 </div>
 
-                <div v-if="isClearingSummary && baseEntry" class="title-compare">
+                <div v-if="isClearingSummary && baseEntry" class="k-compare-strip title-compare">
                   <span class="compare-label">现行概要</span>
-                  <span class="compare-old">{{ baseEntry.summary }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">将清空概要</span>
+                  <span class="k-compare-old">{{ baseEntry.summary }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">将清空概要</span>
                 </div>
-                <div v-else-if="suggestion.proposedSummary?.trim()" class="summary-preview">
+                <div
+                  v-else-if="suggestion.proposedSummary?.trim()"
+                  class="k-callout summary-preview"
+                >
                   <span class="summary-preview-label">
-                    <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+                    <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                     <span>建议现行概要</span>
                   </span>
-                  <p class="summary-preview-text">
+                  <p class="m-0">
                     <WikiText
                       :text="suggestion.proposedSummary ?? ''"
                       :titles="knownTitles"
@@ -2192,58 +2200,60 @@ defineExpose({
 
                 <div
                   v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-                  class="title-compare"
+                  class="k-compare-strip title-compare"
                 >
                   <span class="compare-label">启动加载</span>
-                  <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
+                  <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">{{
+                    bootModeLabels[suggestion.proposedBootMode]
+                  }}</span>
                 </div>
 
-                <div v-if="showScopeReview" class="scope-review">
+                <div v-if="showScopeReview" class="k-card scope-review">
                   <div class="scope-review-row">
                     <span class="scope-review-label">
-                      <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+                      <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
                       <span>将写入场景</span>
                     </span>
                     <div class="scope-review-chips">
                       <template v-if="scopeTagGroups.length">
                         <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
                           <span class="scope-group-name">
-                            <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                            <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
                             <span>{{ group.label }}</span>
                           </span>
                           <span
                             v-for="val in group.items"
                             :key="`${group.key}:${val}`"
-                            class="scope-chip"
+                            class="k-tag scope-chip"
                           >
                             {{ val }}
                           </span>
                         </span>
                       </template>
-                      <span v-else class="scope-chip is-universal">
-                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                      <span v-else class="k-tag is-neutral scope-chip-universal">
+                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                         <span>全局通用</span>
                       </span>
                       <span
                         v-for="label in widenedScopeLabels"
                         :key="`widen:${label}`"
-                        class="scope-chip is-widened"
+                        class="k-tag is-warn"
                       >
-                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                         <span>{{ label }}</span>
                       </span>
                       <span
                         v-for="dev in sourceDeviceKeys"
                         :key="`dev:${dev}`"
-                        class="scope-chip is-device"
+                        class="k-tag is-info scope-chip-device"
                       >
-                        <UIcon
-                          :name="icons.deviceDesktop"
-                          class="scope-chip-icon"
-                          aria-hidden="true"
-                        />
+                        <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
                         <span class="scope-device-label">来源设备</span>
                         <span class="scope-device-value font-mono">{{ dev }}</span>
                       </span>
@@ -2251,7 +2261,7 @@ defineExpose({
                   </div>
                   <div v-if="effectiveDisclosure" class="scope-review-row">
                     <span class="scope-review-label">
-                      <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+                      <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
                       <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
                     </span>
                     <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
@@ -2276,14 +2286,14 @@ defineExpose({
           <template v-else-if="isDistillEpisode">
             <div v-if="suggestion.proposedTitle" class="structure-strip">
               <span class="strip-role">新记忆标题</span>
-              <span class="strip-new">{{ suggestion.proposedTitle }}</span>
+              <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
             </div>
-            <div v-if="suggestion.proposedSummary?.trim()" class="summary-preview">
+            <div v-if="suggestion.proposedSummary?.trim()" class="k-callout summary-preview">
               <span class="summary-preview-label">
-                <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+                <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                 <span>建议现行概要</span>
               </span>
-              <p class="summary-preview-text">
+              <p class="m-0">
                 <WikiText
                   :text="suggestion.proposedSummary ?? ''"
                   :titles="knownTitles"
@@ -2292,46 +2302,46 @@ defineExpose({
                 />
               </p>
             </div>
-            <div v-if="showScopeReview" class="scope-review">
+            <div v-if="showScopeReview" class="k-card scope-review">
               <div class="scope-review-row">
                 <span class="scope-review-label">
-                  <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+                  <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
                   <span>将写入场景</span>
                 </span>
                 <div class="scope-review-chips">
                   <template v-if="scopeTagGroups.length">
                     <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
                       <span class="scope-group-name">
-                        <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                        <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
                         <span>{{ group.label }}</span>
                       </span>
                       <span
                         v-for="val in group.items"
                         :key="`${group.key}:${val}`"
-                        class="scope-chip"
+                        class="k-tag scope-chip"
                       >
                         {{ val }}
                       </span>
                     </span>
                   </template>
-                  <span v-else class="scope-chip is-universal">
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                  <span v-else class="k-tag is-neutral scope-chip-universal">
+                    <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                     <span>全局通用</span>
                   </span>
                   <span
                     v-for="label in widenedScopeLabels"
                     :key="`widen:${label}`"
-                    class="scope-chip is-widened"
+                    class="k-tag is-warn"
                   >
-                    <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                    <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                     <span>{{ label }}</span>
                   </span>
                   <span
                     v-for="dev in sourceDeviceKeys"
                     :key="`dev:${dev}`"
-                    class="scope-chip is-device"
+                    class="k-tag is-info scope-chip-device"
                   >
-                    <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
+                    <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
                     <span class="scope-device-label">来源设备</span>
                     <span class="scope-device-value font-mono">{{ dev }}</span>
                   </span>
@@ -2339,30 +2349,30 @@ defineExpose({
               </div>
               <div v-if="sourceEpisodeProvenance" class="scope-review-row">
                 <span class="scope-review-label">
-                  <UIcon :name="icons.history" class="scope-review-icon" aria-hidden="true" />
+                  <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
                   <span>聚合来源</span>
                 </span>
                 <div class="scope-review-chips tabular-nums">
-                  <span class="scope-chip">
+                  <span class="k-tag scope-chip">
                     来自 {{ sourceEpisodeProvenance.episodeCount }} 条会话摘要
                   </span>
-                  <span v-if="sourceEpisodeProvenance.projects.length" class="scope-chip">
+                  <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">
                     涉及项目 {{ sourceEpisodeProvenance.projects.join('、') }}
                   </span>
-                  <span v-if="sourceEpisodeProvenance.dateRange" class="scope-chip">
+                  <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
                     {{ sourceEpisodeProvenance.dateRange }}
                   </span>
                 </div>
               </div>
               <div v-if="distillBootMode" class="scope-review-row">
                 <span class="scope-review-label">
-                  <UIcon :name="icons.pin" class="scope-review-icon" aria-hidden="true" />
+                  <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
                   <span>建议启动加载</span>
                 </span>
-                <span class="scope-chip is-boot">
+                <span class="k-tag is-ok">
                   <UIcon
                     :name="bootModeIcons[distillBootMode]"
-                    class="scope-chip-icon"
+                    class="k-icon-12"
                     aria-hidden="true"
                   />
                   <span>{{ bootModeLabels[distillBootMode] }}</span>
@@ -2370,11 +2380,15 @@ defineExpose({
               </div>
               <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
                 <span class="scope-review-label">
-                  <UIcon :name="icons.topic" class="scope-review-icon" aria-hidden="true" />
+                  <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
                   <span>主题</span>
                 </span>
                 <div class="scope-review-chips">
-                  <span v-for="tag in effectiveTopics" :key="`topic:${tag}`" class="scope-chip">
+                  <span
+                    v-for="tag in effectiveTopics"
+                    :key="`topic:${tag}`"
+                    class="k-tag scope-chip"
+                  >
                     {{ tag }}
                   </span>
                 </div>
@@ -2384,13 +2398,13 @@ defineExpose({
                 class="scope-review-row"
               >
                 <span class="scope-review-label">
-                  <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
                   <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
                 </span>
                 <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
               </div>
             </div>
-            <pre v-if="suggestion.proposedContent" class="preview-box">{{
+            <pre v-if="suggestion.proposedContent" class="k-code-box preview-box">{{
               suggestion.proposedContent
             }}</pre>
           </template>
@@ -2399,25 +2413,27 @@ defineExpose({
           <template v-else-if="isMarkStale">
             <div v-if="baseEntry" class="structure-strip tabular-nums">
               <span class="strip-role">
-                <UIcon :name="icons.remove" class="strip-role-icon is-danger" aria-hidden="true" />
+                <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
                 <span>待移入回收站</span>
               </span>
-              <span class="strip-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+              <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
                 {{ baseEntry.title }}
               </span>
               <span class="text-xs text-muted"
                 >{{ baseEntry.content.length.toLocaleString() }} 字</span
               >
-              <span v-if="baseEntry.isPinned" class="keep-tag">
+              <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
                 <UIcon
                   :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-                  class="keep-tag-icon"
+                  class="k-icon-11"
                   aria-hidden="true"
                 />
                 <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
               </span>
             </div>
-            <pre v-if="baseEntry?.content" class="preview-box">{{ baseEntry.content }}</pre>
+            <pre v-if="baseEntry?.content" class="k-code-box preview-box">{{
+              baseEntry.content
+            }}</pre>
           </template>
 
           <!-- 规范与精简 / 更新记忆内容 -->
@@ -2429,7 +2445,7 @@ defineExpose({
               aria-label="分项应用选择"
             >
               <span class="partial-label">
-                <UIcon :name="icons.listChecks" class="partial-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
                 <span>分项应用</span>
               </span>
               <UCheckbox
@@ -2521,7 +2537,7 @@ defineExpose({
             <div
               v-if="hasMetaPreview"
               :class="[
-                compactDiffFirst ? 'meta-preview-fold' : 'meta-preview-open',
+                compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
                 { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
               ]"
             >
@@ -2535,60 +2551,76 @@ defineExpose({
                 <span class="meta-preview-lead">
                   <UIcon
                     :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
-                    class="meta-preview-chevron"
+                    class="k-icon-13 k-icon-muted"
                     aria-hidden="true"
                   />
                   <span>元信息属性预览</span>
                 </span>
-                <span class="meta-preview-summary">{{ metaPreviewItems.join(' / ') }}</span>
+                <span class="k-truncate meta-preview-summary">{{
+                  metaPreviewItems.join(' / ')
+                }}</span>
               </button>
 
               <div
                 v-if="!compactDiffFirst || metaPreviewOpen"
-                :class="compactDiffFirst ? 'meta-preview-body' : 'meta-preview-stack'"
+                :class="
+                  compactDiffFirst ? 'k-disclosure-body meta-preview-body' : 'meta-preview-stack'
+                "
               >
                 <div
                   v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
-                  class="title-compare"
+                  class="k-compare-strip title-compare"
                 >
                   <span class="compare-label">标题调整</span>
-                  <span class="compare-old">{{ baseEntry.title }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">{{ suggestion.proposedTitle }}</span>
+                  <span class="k-compare-old">{{ baseEntry.title }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
                 </div>
 
                 <div
                   v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
-                  class="title-compare"
+                  class="k-compare-strip title-compare"
                 >
                   <span class="compare-label">主题收敛</span>
-                  <span class="compare-old">
+                  <span class="k-compare-old">
                     {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
                   </span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">
                     {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
                   </span>
                 </div>
 
                 <div
                   v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
-                  class="title-compare"
+                  class="k-compare-strip title-compare"
                 >
                   <span class="compare-label">现行概要</span>
-                  <span class="compare-old">{{ baseEntry.summary }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">将清空概要</span>
+                  <span class="k-compare-old">{{ baseEntry.summary }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">将清空概要</span>
                 </div>
                 <div
                   v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
-                  class="summary-preview"
+                  class="k-callout summary-preview"
                 >
                   <span class="summary-preview-label">
-                    <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+                    <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                     <span>建议现行概要</span>
                   </span>
-                  <p class="summary-preview-text">
+                  <p class="m-0">
                     <WikiText
                       :text="suggestion.proposedSummary ?? ''"
                       :titles="knownTitles"
@@ -2600,58 +2632,60 @@ defineExpose({
 
                 <div
                   v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-                  class="title-compare"
+                  class="k-compare-strip title-compare"
                 >
                   <span class="compare-label">启动加载</span>
-                  <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-                  <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-                  <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
+                  <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">{{
+                    bootModeLabels[suggestion.proposedBootMode]
+                  }}</span>
                 </div>
 
-                <div v-if="showScopeReview" class="scope-review">
+                <div v-if="showScopeReview" class="k-card scope-review">
                   <div class="scope-review-row">
                     <span class="scope-review-label">
-                      <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+                      <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
                       <span>将写入场景</span>
                     </span>
                     <div class="scope-review-chips">
                       <template v-if="scopeTagGroups.length">
                         <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
                           <span class="scope-group-name">
-                            <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                            <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
                             <span>{{ group.label }}</span>
                           </span>
                           <span
                             v-for="val in group.items"
                             :key="`${group.key}:${val}`"
-                            class="scope-chip"
+                            class="k-tag scope-chip"
                           >
                             {{ val }}
                           </span>
                         </span>
                       </template>
-                      <span v-else class="scope-chip is-universal">
-                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                      <span v-else class="k-tag is-neutral scope-chip-universal">
+                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                         <span>全局通用</span>
                       </span>
                       <span
                         v-for="label in widenedScopeLabels"
                         :key="`widen:${label}`"
-                        class="scope-chip is-widened"
+                        class="k-tag is-warn"
                       >
-                        <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                         <span>{{ label }}</span>
                       </span>
                       <span
                         v-for="dev in sourceDeviceKeys"
                         :key="`dev:${dev}`"
-                        class="scope-chip is-device"
+                        class="k-tag is-info scope-chip-device"
                       >
-                        <UIcon
-                          :name="icons.deviceDesktop"
-                          class="scope-chip-icon"
-                          aria-hidden="true"
-                        />
+                        <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
                         <span class="scope-device-label">来源设备</span>
                         <span class="scope-device-value font-mono">{{ dev }}</span>
                       </span>
@@ -2662,7 +2696,7 @@ defineExpose({
                     class="scope-review-row"
                   >
                     <span class="scope-review-label">
-                      <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+                      <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
                       <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
                     </span>
                     <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
@@ -2693,14 +2727,20 @@ defineExpose({
             v-if="
               hasArchivedNotes && (editing ? draft.applyArchivedNotes : !isTidy || parts.content)
             "
-            class="archived-notes"
+            class="k-disclosure archived-notes"
           >
-            <summary class="archived-summary">
-              <UIcon :name="icons.chevronRight" class="archived-chevron" aria-hidden="true" />
-              <UIcon :name="icons.history" class="archived-icon" aria-hidden="true" />
-              <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+            <summary>
+              <span class="archived-summary-lead">
+                <UIcon
+                  :name="icons.chevronRight"
+                  class="k-icon-13 k-icon-muted archived-chevron"
+                  aria-hidden="true"
+                />
+                <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+                <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+              </span>
             </summary>
-            <ul class="archived-list">
+            <ul class="k-disclosure-body archived-list">
               <li v-for="(item, idx) in suggestion.archivedNotes" :key="idx">
                 <span v-if="item.occurredAt" class="archived-date font-mono">
                   {{ formatShort(item.occurredAt) }}
@@ -2765,13 +2805,13 @@ defineExpose({
               @click="applyDirect"
             >
               <span>{{ primaryApplyLabel }}</span>
-              <UKbd
+              <span
                 v-if="riskLevel !== 'high' && !isTargetDeleted"
-                value="a"
-                variant="solid"
-                class="action-kbd"
+                class="k-kbd-hint"
                 aria-hidden="true"
-              />
+              >
+                <UKbd value="a" variant="solid" />
+              </span>
             </UButton>
             <template v-if="isSmallPhone">
               <UButton
@@ -2850,7 +2890,9 @@ defineExpose({
                 @click="openEditor"
               >
                 <span>编辑后应用</span>
-                <UKbd value="e" variant="subtle" class="action-kbd" aria-hidden="true" />
+                <span class="k-kbd-hint" aria-hidden="true">
+                  <UKbd value="e" variant="subtle" />
+                </span>
               </UButton>
               <UButton
                 size="sm"
@@ -2861,7 +2903,9 @@ defineExpose({
                 @click="emit('dismiss', suggestion.id)"
               >
                 <span>忽略</span>
-                <UKbd value="d" variant="subtle" class="action-kbd" aria-hidden="true" />
+                <span class="k-kbd-hint" aria-hidden="true">
+                  <UKbd value="d" variant="subtle" />
+                </span>
               </UButton>
             </template>
           </template>
@@ -2884,7 +2928,9 @@ defineExpose({
               @click="requestCloseEditor"
             >
               <span>取消编辑</span>
-              <UKbd value="escape" variant="subtle" class="action-kbd" aria-hidden="true" />
+              <span class="k-kbd-hint" aria-hidden="true">
+                <UKbd value="escape" variant="subtle" />
+              </span>
             </UButton>
           </template>
         </div>
@@ -2897,11 +2943,11 @@ defineExpose({
   </div>
 
   <!-- 独立卡片态（用于单条深度查重抽屉等场景） -->
-  <article v-else class="suggestion-card">
+  <article v-else class="k-card suggestion-card">
     <header class="card-head">
       <div class="card-head-main">
-        <span class="kind-tag">
-          <UIcon :name="dreamKindIcons[suggestion.kind]" class="kind-tag-icon" aria-hidden="true" />
+        <span class="k-tag pill-strong is-card-kind">
+          <UIcon :name="dreamKindIcons[suggestion.kind]" class="k-icon-13" aria-hidden="true" />
           <span>{{ dreamKindLabels[suggestion.kind] }}</span>
         </span>
         <span
@@ -2910,14 +2956,14 @@ defineExpose({
         >
           {{ displayTitle }}
         </span>
-        <span v-if="showSyncPill" class="sync-pill" :class="`is-${syncState}`">
-          <UIcon :name="dreamSyncStateIcons[syncState]" class="sync-pill-icon" aria-hidden="true" />
+        <span v-if="showSyncPill" class="k-tag pill-strong" :class="syncTagClass">
+          <UIcon :name="dreamSyncStateIcons[syncState]" class="k-icon-12" aria-hidden="true" />
           <span>{{ dreamSyncStateLabels[syncState] }}</span>
         </span>
-        <span v-if="baseEntry?.isPinned" class="keep-tag">
+        <span v-if="baseEntry?.isPinned" class="k-tag is-neutral">
           <UIcon
             :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-            class="keep-tag-icon"
+            class="k-icon-11"
             aria-hidden="true"
           />
           <span>常驻</span>
@@ -2944,7 +2990,7 @@ defineExpose({
           <span v-for="(w, idx) in suggestionSecretWarnings" :key="idx" class="secret-warn-item">
             <span class="secret-warn-label">{{ w.label }}</span>
             <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-            <code v-if="w.maskedSnippet" class="secret-warn-code font-mono">
+            <code v-if="w.maskedSnippet" class="k-tag font-mono">
               {{ w.maskedSnippet }}
             </code>
           </span>
@@ -2984,12 +3030,12 @@ defineExpose({
     </NoteLine>
 
     <!-- 唯一亮纸核心变更区 -->
-    <div class="card-delta-surface">
+    <div class="k-card card-delta-surface">
       <div v-if="editing" class="edit-box">
         <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
           <div class="revise-preview-head">
             <span class="revise-preview-lead">
-              <UIcon :name="icons.sparkles" class="revise-preview-icon" aria-hidden="true" />
+              <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>已按说明修订草稿</span>
             </span>
             <UButton
@@ -3055,7 +3101,7 @@ defineExpose({
           <UFormField label="标题">
             <template #label>
               <span class="field-label">
-                <UIcon :name="icons.heading" class="field-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.heading" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>标题</span>
               </span>
             </template>
@@ -3064,7 +3110,7 @@ defineExpose({
           <UFormField label="主题">
             <template #label>
               <span class="field-label">
-                <UIcon :name="icons.topic" class="field-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>主题</span>
               </span>
             </template>
@@ -3079,7 +3125,7 @@ defineExpose({
         <UFormField label="现行概要（可选）">
           <template #label>
             <span class="field-label">
-              <UIcon :name="icons.summary" class="field-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>现行概要（可选）</span>
             </span>
           </template>
@@ -3092,40 +3138,11 @@ defineExpose({
             class="w-full"
           />
         </UFormField>
-        <div v-if="editSecretMatches.length" class="secret-alert-box" role="status">
-          <p class="secret-alert-head">
-            <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-            <span>
-              正文疑似包含 {{ editSecretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-            </span>
-          </p>
-          <ul class="secret-match-list">
-            <li
-              v-for="(m, idx) in editSecretMatches"
-              :key="`${m.start}-${idx}`"
-              class="secret-match-row"
-            >
-              <span class="secret-match-info">
-                <span class="secret-match-label">{{ m.label }}</span>
-                <code class="secret-match-snippet font-mono">{{ maskSecretSnippet(m.match) }}</code>
-              </span>
-              <UButton
-                type="button"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.credentials"
-                @click="openEditSecretCapture(m)"
-              >
-                转存为凭据并替换
-              </UButton>
-            </li>
-          </ul>
-        </div>
+        <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
         <UFormField label="正文">
           <template #label>
             <span class="field-label">
-              <UIcon :name="icons.file" class="field-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>正文</span>
             </span>
           </template>
@@ -3146,7 +3163,7 @@ defineExpose({
           <UFormField label="启动加载方式">
             <template #label>
               <span class="field-label">
-                <UIcon :name="icons.pin" class="field-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>启动加载方式</span>
               </span>
             </template>
@@ -3172,27 +3189,27 @@ defineExpose({
         <!-- 标记过时记忆 -->
         <div v-if="baseEntry" class="structure-strip tabular-nums">
           <span class="strip-role">
-            <UIcon :name="icons.remove" class="strip-role-icon is-danger" aria-hidden="true" />
+            <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
             <span>待移入回收站</span>
           </span>
-          <span class="strip-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+          <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
             {{ baseEntry.title }}
           </span>
           <span class="text-xs text-muted">{{ baseEntry.content.length.toLocaleString() }} 字</span>
-          <span v-if="baseEntry.isPinned" class="keep-tag">
+          <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
             <UIcon
               :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-              class="keep-tag-icon"
+              class="k-icon-11"
               aria-hidden="true"
             />
             <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
           </span>
         </div>
-        <div class="impact-bar is-warn">
-          <UIcon :name="icons.warning" class="impact-icon" aria-hidden="true" />
+        <div class="k-guard impact-bar is-err">
+          <UIcon :name="icons.warning" class="k-icon-14 impact-icon" aria-hidden="true" />
           <span>移入回收站后不再参与召回</span>
         </div>
-        <pre v-if="baseEntry?.content" class="preview-box">{{ baseEntry.content }}</pre>
+        <pre v-if="baseEntry?.content" class="k-code-box preview-box">{{ baseEntry.content }}</pre>
       </template>
 
       <template v-else>
@@ -3202,14 +3219,14 @@ defineExpose({
           class="structure-strip"
         >
           <span class="strip-role">保留目标</span>
-          <span class="strip-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+          <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
             {{ baseEntry.title }}
           </span>
-          <UIcon :name="icons.back" class="compare-arrow" aria-hidden="true" />
+          <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
           <span class="strip-role">并入来源</span>
           <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
             <span v-if="idx > 0" class="text-muted">、</span>
-            <span class="strip-old" :title="`${src.title}（${src.shortId}）`">
+            <span class="k-compare-old" :title="`${src.title}（${src.shortId}）`">
               {{ src.title }}
             </span>
           </template>
@@ -3218,22 +3235,18 @@ defineExpose({
         <!-- 启动加载前后对照 -->
         <div
           v-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode"
-          class="title-compare"
+          class="k-compare-strip title-compare"
         >
           <span class="compare-label">启动加载调整</span>
-          <span class="compare-old compare-mode">
-            <UIcon
-              :name="bootModeIcons[currentBootMode]"
-              class="compare-mode-icon"
-              aria-hidden="true"
-            />
+          <span class="k-compare-old compare-mode">
+            <UIcon :name="bootModeIcons[currentBootMode]" class="k-icon-13" aria-hidden="true" />
             <span>{{ bootModeLabels[currentBootMode] }}</span>
           </span>
-          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-          <span class="compare-new compare-mode">
+          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+          <span class="k-compare-new compare-mode">
             <UIcon
               :name="bootModeIcons[suggestion.proposedBootMode]"
-              class="compare-mode-icon"
+              class="k-icon-13"
               aria-hidden="true"
             />
             <span>{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
@@ -3243,7 +3256,7 @@ defineExpose({
         <!-- 补全双链清单 -->
         <div v-if="isLinkEntries && suggestion.proposedLinks?.length" class="card-links-wrap">
           <span class="sub-eyebrow">
-            <UIcon :name="icons.links" class="sub-eyebrow-icon" aria-hidden="true" />
+            <UIcon :name="icons.links" class="k-icon-13" aria-hidden="true" />
             <span>建议追加的双链</span>
           </span>
           <ul class="link-checklist">
@@ -3274,7 +3287,7 @@ defineExpose({
                     >
                       {{ link.targetTitle || link.targetShortId }}
                     </RouterLink>
-                    <span v-if="link.relation" class="link-relation-tag">{{ link.relation }}</span>
+                    <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
                     <span v-if="link.anchorHeading" class="text-xs text-muted">
                       小节：{{ link.anchorHeading }}
                     </span>
@@ -3296,7 +3309,7 @@ defineExpose({
         <!-- 规范与精简分项勾选 -->
         <div v-if="showPartialChecks" class="partial-row" role="group" aria-label="分项应用选择">
           <span class="partial-label">
-            <UIcon :name="icons.listChecks" class="partial-label-icon" aria-hidden="true" />
+            <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
             <span>分项应用</span>
           </span>
           <UCheckbox
@@ -3372,20 +3385,26 @@ defineExpose({
         </div>
 
         <!-- 旧标题 → 新标题前后对照 -->
-        <div v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)" class="title-compare">
+        <div
+          v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
+          class="k-compare-strip title-compare"
+        >
           <span class="compare-label">标题调整</span>
-          <span class="compare-old">{{ baseEntry.title }}</span>
-          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-          <span class="compare-new">{{ suggestion.proposedTitle }}</span>
+          <span class="k-compare-old">{{ baseEntry.title }}</span>
+          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+          <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
         </div>
 
-        <div v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)" class="title-compare">
+        <div
+          v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
+          class="k-compare-strip title-compare"
+        >
           <span class="compare-label">主题收敛</span>
-          <span class="compare-old">
+          <span class="k-compare-old">
             {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
           </span>
-          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-          <span class="compare-new">
+          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+          <span class="k-compare-new">
             {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
           </span>
         </div>
@@ -3393,22 +3412,22 @@ defineExpose({
         <!-- 建议现行概要预览 -->
         <div
           v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
-          class="title-compare"
+          class="k-compare-strip title-compare"
         >
           <span class="compare-label">现行概要</span>
-          <span class="compare-old">{{ baseEntry.summary }}</span>
-          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-          <span class="compare-new">将清空概要</span>
+          <span class="k-compare-old">{{ baseEntry.summary }}</span>
+          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+          <span class="k-compare-new">将清空概要</span>
         </div>
         <div
           v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
-          class="summary-preview"
+          class="k-callout summary-preview"
         >
           <span class="summary-preview-label">
-            <UIcon :name="icons.summary" class="summary-preview-icon" aria-hidden="true" />
+            <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
             <span>建议现行概要</span>
           </span>
-          <p class="summary-preview-text">
+          <p class="m-0">
             <WikiText
               :text="suggestion.proposedSummary ?? ''"
               :titles="knownTitles"
@@ -3420,51 +3439,55 @@ defineExpose({
 
         <div
           v-if="!isAdjustBootMode && hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-          class="title-compare"
+          class="k-compare-strip title-compare"
         >
           <span class="compare-label">启动加载</span>
-          <span class="compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-          <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-          <span class="compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
+          <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
+          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+          <span class="k-compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
         </div>
 
         <!-- 非编辑审阅态适用场景、来源设备与触发场景 -->
-        <div v-if="showScopeReview" class="scope-review">
+        <div v-if="showScopeReview" class="k-card scope-review">
           <div class="scope-review-row">
             <span class="scope-review-label">
-              <UIcon :name="icons.sliders" class="scope-review-icon" aria-hidden="true" />
+              <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
               <span>将写入场景</span>
             </span>
             <div class="scope-review-chips">
               <template v-if="scopeTagGroups.length">
                 <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
                   <span class="scope-group-name">
-                    <UIcon :name="group.icon" class="scope-chip-icon" aria-hidden="true" />
+                    <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
                     <span>{{ group.label }}</span>
                   </span>
-                  <span v-for="val in group.items" :key="`${group.key}:${val}`" class="scope-chip">
+                  <span
+                    v-for="val in group.items"
+                    :key="`${group.key}:${val}`"
+                    class="k-tag scope-chip"
+                  >
                     {{ val }}
                   </span>
                 </span>
               </template>
-              <span v-else class="scope-chip is-universal">
-                <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+              <span v-else class="k-tag is-neutral scope-chip-universal">
+                <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                 <span>全局通用</span>
               </span>
               <span
                 v-for="label in widenedScopeLabels"
                 :key="`widen:${label}`"
-                class="scope-chip is-widened"
+                class="k-tag is-warn"
               >
-                <UIcon :name="icons.globe" class="scope-chip-icon" aria-hidden="true" />
+                <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
                 <span>{{ label }}</span>
               </span>
               <span
                 v-for="dev in sourceDeviceKeys"
                 :key="`dev:${dev}`"
-                class="scope-chip is-device"
+                class="k-tag is-info scope-chip-device"
               >
-                <UIcon :name="icons.deviceDesktop" class="scope-chip-icon" aria-hidden="true" />
+                <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
                 <span class="scope-device-label">来源设备</span>
                 <span class="scope-device-value font-mono">{{ dev }}</span>
               </span>
@@ -3472,49 +3495,45 @@ defineExpose({
           </div>
           <div v-if="sourceEpisodeProvenance" class="scope-review-row">
             <span class="scope-review-label">
-              <UIcon :name="icons.history" class="scope-review-icon" aria-hidden="true" />
+              <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
               <span>聚合来源</span>
             </span>
             <div class="scope-review-chips tabular-nums">
-              <span class="scope-chip">
+              <span class="k-tag scope-chip">
                 来自 {{ sourceEpisodeProvenance.episodeCount }} 条会话摘要
               </span>
-              <span v-if="sourceEpisodeProvenance.projects.length" class="scope-chip">
+              <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">
                 涉及项目 {{ sourceEpisodeProvenance.projects.join('、') }}
               </span>
-              <span v-if="sourceEpisodeProvenance.dateRange" class="scope-chip">
+              <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
                 {{ sourceEpisodeProvenance.dateRange }}
               </span>
             </div>
           </div>
           <div v-if="distillBootMode" class="scope-review-row">
             <span class="scope-review-label">
-              <UIcon :name="icons.pin" class="scope-review-icon" aria-hidden="true" />
+              <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
               <span>建议启动加载</span>
             </span>
-            <span class="scope-chip is-boot">
-              <UIcon
-                :name="bootModeIcons[distillBootMode]"
-                class="scope-chip-icon"
-                aria-hidden="true"
-              />
+            <span class="k-tag is-ok">
+              <UIcon :name="bootModeIcons[distillBootMode]" class="k-icon-12" aria-hidden="true" />
               <span>{{ bootModeLabels[distillBootMode] }}</span>
             </span>
           </div>
           <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
             <span class="scope-review-label">
-              <UIcon :name="icons.topic" class="scope-review-icon" aria-hidden="true" />
+              <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
               <span>主题</span>
             </span>
             <div class="scope-review-chips">
-              <span v-for="tag in effectiveTopics" :key="`topic:${tag}`" class="scope-chip">
+              <span v-for="tag in effectiveTopics" :key="`topic:${tag}`" class="k-tag scope-chip">
                 {{ tag }}
               </span>
             </div>
           </div>
           <div v-if="effectiveDisclosure && (!isTidy || parts.disclosure)" class="scope-review-row">
             <span class="scope-review-label">
-              <UIcon :name="icons.trigger" class="scope-review-icon" aria-hidden="true" />
+              <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
               <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
             </span>
             <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
@@ -3533,21 +3552,28 @@ defineExpose({
           :expand-step="10"
           max-height="22rem"
         />
-        <pre v-else-if="isDistillEpisode && suggestion.proposedContent" class="preview-box">{{
-          suggestion.proposedContent
-        }}</pre>
+        <pre
+          v-else-if="isDistillEpisode && suggestion.proposedContent"
+          class="k-code-box preview-box"
+          >{{ suggestion.proposedContent }}</pre>
       </template>
 
       <details
         v-if="hasArchivedNotes && (editing ? draft.applyArchivedNotes : !isTidy || parts.content)"
-        class="archived-notes"
+        class="k-disclosure archived-notes"
       >
-        <summary class="archived-summary">
-          <UIcon :name="icons.chevronRight" class="archived-chevron" aria-hidden="true" />
-          <UIcon :name="icons.history" class="archived-icon" aria-hidden="true" />
-          <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+        <summary>
+          <span class="archived-summary-lead">
+            <UIcon
+              :name="icons.chevronRight"
+              class="k-icon-13 k-icon-muted archived-chevron"
+              aria-hidden="true"
+            />
+            <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+            <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+          </span>
         </summary>
-        <ul class="archived-list">
+        <ul class="k-disclosure-body archived-list">
           <li v-for="(item, idx) in suggestion.archivedNotes" :key="idx">
             <span v-if="item.occurredAt" class="archived-date font-mono">
               {{ formatShort(item.occurredAt) }}
@@ -3599,7 +3625,7 @@ defineExpose({
     <!-- 弱化整理的 AI 理由行 -->
     <p class="card-reason">
       <span class="card-reason-prefix">
-        <UIcon :name="icons.lightbulb" class="card-reason-icon" aria-hidden="true" />
+        <UIcon :name="icons.lightbulb" class="k-icon-13" aria-hidden="true" />
         <span>整理依据：</span>
       </span>
       <WikiText :text="suggestion.reason" :titles="knownTitles" :mark-missing="false" compact />
@@ -3607,7 +3633,7 @@ defineExpose({
 
     <div v-if="suggestion.entries.length > 1" class="card-affected">
       <span class="sub-eyebrow">
-        <UIcon :name="icons.file" class="sub-eyebrow-icon" aria-hidden="true" />
+        <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
         <span>涉及记忆</span>
       </span>
       <ul class="card-affected-list">
@@ -3620,24 +3646,24 @@ defineExpose({
             {{ entry.title }}
           </RouterLink>
           <span class="text-xs text-muted">{{ entryKindLabels[entry.kind] }}</span>
-          <span v-if="entry.deviceKey" class="keep-tag">
-            <UIcon :name="icons.deviceDesktop" class="keep-tag-icon" aria-hidden="true" />
+          <span v-if="entry.deviceKey" class="k-tag is-neutral">
+            <UIcon :name="icons.deviceDesktop" class="k-icon-11" aria-hidden="true" />
             <span class="font-mono">{{ entry.deviceKey }}</span>
           </span>
-          <span v-if="entry.isPinned" class="keep-tag">
+          <span v-if="entry.isPinned" class="k-tag is-neutral">
             <UIcon
               :name="bootModeIcons[effectiveBootMode(entry)]"
-              class="keep-tag-icon"
+              class="k-icon-11"
               aria-hidden="true"
             />
             <span>常驻</span>
           </span>
-          <span v-if="entry.id === suggestion.keepId" class="keep-tag">
-            <UIcon :name="icons.check" class="keep-tag-icon" aria-hidden="true" />
+          <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
+            <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
             <span>保留目标</span>
           </span>
-          <span v-else-if="isMergeDuplicates" class="keep-tag">
-            <UIcon :name="icons.merge" class="keep-tag-icon" aria-hidden="true" />
+          <span v-else-if="isMergeDuplicates" class="k-tag is-err">
+            <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
             <span>待并入</span>
           </span>
         </li>
@@ -3658,18 +3684,21 @@ defineExpose({
     <!-- 完整性护栏条 -->
     <div
       v-if="integrity"
-      class="guard-strip tabular-nums"
-      :class="{
-        'is-alert': hasLostRefs || (!isTidy && integrity.severeShrink),
-        'is-warn': !hasLostRefs && isTidy && integrity.severeShrink,
-      }"
+      class="k-guard guard-strip tabular-nums"
+      :class="
+        hasLostRefs || (!isTidy && integrity.severeShrink)
+          ? 'is-err'
+          : !hasLostRefs && isTidy && integrity.severeShrink
+            ? 'is-warn'
+            : 'is-ok'
+      "
     >
       <span class="guard-status">
         <UIcon
           :name="
             hasLostRefs ? icons.shieldAlert : integrity.severeShrink ? icons.warning : icons.check
           "
-          class="guard-icon"
+          class="k-icon-14 guard-icon"
           aria-hidden="true"
         />
         {{ integrityMessage }}
@@ -3771,22 +3800,9 @@ defineExpose({
 <style scoped>
 /* ---- 全高审校台态（整理页右栏） ---- */
 .workbench-shell {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
   background: var(--ui-bg-bright);
 }
 .mobile-back-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
 .mobile-back-nav {
@@ -3826,10 +3842,7 @@ defineExpose({
   color: var(--ui-text-toned);
 }
 .workbench-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 28px 28px;
+  container-type: inline-size;
 }
 .workbench-inner {
   display: flex;
@@ -3879,8 +3892,8 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 .workbench-title {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 500;
   line-height: 1.35;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
@@ -3891,7 +3904,8 @@ defineExpose({
   color: var(--ui-text-toned);
   overflow-wrap: anywhere;
 }
-.workbench-reason-label {
+.workbench-reason-label,
+.card-reason-prefix {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -3899,80 +3913,12 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.workbench-reason-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-.risk-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
+.pill-strong {
   font-weight: 500;
-  color: var(--ui-text-muted);
 }
-.risk-pill.is-high {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 7%, var(--ui-bg-bright));
-  color: var(--ui-error);
-}
-.risk-pill.is-medium {
-  border-color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-bg-bright));
-  color: var(--ui-warning);
-}
-.risk-pill.is-safe {
-  border-color: var(--ui-success);
-  background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-bg-bright));
-  color: var(--ui-success);
-}
-.risk-pill-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.sync-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-}
-.sync-pill.is-replayable {
-  border-color: var(--ui-info);
-  background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg-bright));
-  color: var(--ui-info);
-}
-.sync-pill.is-already_satisfied {
-  border-color: var(--ui-success);
-  background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-bg-bright));
-  color: var(--ui-success);
-}
-.sync-pill.is-conflicted {
-  border-color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-bg-bright));
-  color: var(--ui-warning);
-}
-.sync-pill.is-target_deleted {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 8%, var(--ui-bg-bright));
-  color: var(--ui-error);
-}
-.sync-pill-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
+.pill-strong.is-card-kind {
+  border-color: var(--ui-rule);
+  color: var(--ui-text-highlighted);
 }
 .related-bar {
   display: flex;
@@ -3988,12 +3934,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-muted);
-}
-.related-bar-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .related-chips {
   display: flex;
@@ -4020,30 +3960,17 @@ defineExpose({
   color: var(--ui-error);
 }
 .impact-bar {
-  display: flex;
   align-items: flex-start;
+  flex-wrap: nowrap;
   gap: 7px;
-  padding: 7px 11px;
-  border: 1px solid var(--ui-border-accented);
-  border-left: 3px solid var(--ui-success);
-  background: var(--ui-bg);
   font-size: 13px;
   line-height: 1.55;
-  color: var(--ui-text-toned);
-}
-.impact-bar.is-warn {
-  border-color: var(--ui-error);
-  border-left-width: 3px;
-  background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
-  color: var(--ui-error);
 }
 .involved-panel {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .involved-panel-head {
   display: flex;
@@ -4060,9 +3987,7 @@ defineExpose({
   flex-direction: column;
   gap: 4px;
   padding: 8px 10px;
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
-  min-width: 0;
 }
 .involved-card-top {
   display: flex;
@@ -4081,9 +4006,7 @@ defineExpose({
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
-  min-width: 0;
 }
 .workbench-decision-bar {
   flex: none;
@@ -4106,9 +4029,6 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.action-kbd {
-  margin-left: 2px;
 }
 .decision-meta {
   display: flex;
@@ -4136,12 +4056,6 @@ defineExpose({
   align-items: center;
   gap: 6px;
 }
-.eyebrow-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .sub-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -4149,12 +4063,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-muted);
-}
-.sub-eyebrow-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 
 /* 启动加载前后对比 */
@@ -4169,8 +4077,6 @@ defineExpose({
   flex-direction: column;
   gap: 4px;
   padding: 12px 14px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .boot-state-col.is-target {
   border-color: var(--ui-rule);
@@ -4189,13 +4095,6 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.boot-state-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--ui-text-muted);
-}
 .boot-state-col.is-target .boot-state-icon {
   color: var(--ui-warning);
 }
@@ -4209,12 +4108,6 @@ defineExpose({
   align-items: center;
   justify-content: center;
   color: var(--ui-text-muted);
-}
-.transition-arrow {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
 }
 
 /* 概要对照与启动目录预览 */
@@ -4255,8 +4148,6 @@ defineExpose({
 }
 .index-preview-line {
   padding: 9px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
   font-size: 14px;
   line-height: 1.6;
   color: var(--ui-text-toned);
@@ -4268,7 +4159,8 @@ defineExpose({
 }
 
 /* 双链清单（铺在亮纸面，以细线分隔） */
-.card-links-wrap {
+.card-links-wrap,
+.link-write-preview {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4307,33 +4199,17 @@ defineExpose({
   gap: 4px 8px;
   font-size: 14px;
 }
-.link-relation-tag {
-  padding: 0 6px;
-  border: 1px solid var(--ui-info);
-  background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg-bright));
-  font-size: 12px;
-  color: var(--ui-info);
-}
 .link-reason {
   font-size: 13px;
   line-height: 1.55;
   color: var(--ui-text-toned);
 }
-.link-write-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .link-preview-code {
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border-accented);
+  border-color: var(--ui-border-accented);
   background: var(--ui-diff-add-bg);
-  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--ui-text-highlighted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* 合并与标题对照 */
@@ -4356,69 +4232,18 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.strip-role-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.strip-role-icon.is-danger {
-  color: var(--ui-error);
-}
-.strip-old {
-  color: var(--ui-text-muted);
-  text-decoration: line-through;
-  overflow-wrap: anywhere;
-}
-.strip-new {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-
-.title-compare {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding: 8px 12px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
 .compare-label {
   flex: none;
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.compare-old {
-  color: var(--ui-text-muted);
-  text-decoration: line-through;
-  overflow-wrap: anywhere;
 }
 .compare-mode {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-.compare-mode-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .compare-arrow {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   color: var(--ui-text-dimmed);
-}
-.compare-new {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
 }
 
 /* 规范与精简分项勾选 */
@@ -4439,12 +4264,6 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.partial-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .part-check {
   display: inline-flex;
   align-items: center;
@@ -4454,6 +4273,7 @@ defineExpose({
   padding: 8px 12px;
   border-left: 2px solid var(--ui-success);
   background: var(--ui-diff-add-bg);
+  line-height: 1.6;
 }
 .summary-preview-label {
   display: inline-flex;
@@ -4463,26 +4283,12 @@ defineExpose({
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.summary-preview-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.summary-preview-text {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
 
 .scope-review {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .scope-review-row {
   display: flex;
@@ -4500,12 +4306,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-muted);
-}
-.scope-review-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .scope-review-chips {
   display: flex;
@@ -4529,26 +4329,16 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 .scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.5;
   color: var(--ui-text-highlighted);
 }
-.scope-chip.is-universal {
+.scope-chip-universal {
   border-style: dashed;
-  color: var(--ui-text-muted);
 }
-.scope-chip.is-device {
+.scope-chip-device {
   max-width: 100%;
   flex-wrap: wrap;
-  border-color: var(--ui-info);
-  background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg-bright));
-  color: var(--ui-info);
+  white-space: normal;
 }
 .scope-device-label {
   flex: none;
@@ -4557,22 +4347,6 @@ defineExpose({
 .scope-device-value {
   min-width: 0;
   word-break: break-all;
-}
-.scope-chip.is-widened {
-  border-color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-bg-bright));
-  color: var(--ui-warning);
-}
-.scope-chip.is-boot {
-  border-color: var(--ui-success);
-  background: color-mix(in srgb, var(--ui-success) 10%, var(--ui-bg-bright));
-  color: var(--ui-success);
-}
-.scope-chip-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .scope-disclosure-text {
   min-width: 0;
@@ -4592,13 +4366,10 @@ defineExpose({
   max-height: 22rem;
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid var(--ui-border-accented);
+  border-color: var(--ui-border-accented);
   background: var(--ui-bg);
-  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.65;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .edit-box {
@@ -4647,13 +4418,6 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.revise-preview-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .revise-preview-reason {
   font-size: 13px;
   line-height: 1.55;
@@ -4665,39 +4429,11 @@ defineExpose({
   align-items: center;
   gap: 5px;
 }
-.field-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 
-.archived-notes {
-  border-top: 1px solid var(--ui-border);
-  padding-top: 10px;
-  font-size: 13px;
-}
-.archived-summary {
+.archived-summary-lead {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  list-style: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.archived-summary::-webkit-details-marker {
-  display: none;
-}
-.archived-chevron,
-.archived-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
 }
 .archived-chevron {
   transition: transform 150ms ease;
@@ -4709,7 +4445,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
+  font-size: 13px;
 }
 .archived-list li {
   display: flex;
@@ -4732,85 +4468,31 @@ defineExpose({
   align-items: center;
   gap: 6px;
 }
-.keep-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-muted);
-}
-.keep-tag.is-keep {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-}
-.keep-tag.is-archive {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.keep-tag-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
-}
 
 /* 完整性护栏 */
-.guard-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  padding: 7px 11px;
-  border: 1px solid var(--ui-border-accented);
-  border-left: 3px solid var(--ui-success);
-  background: var(--ui-bg);
-  font-size: 12px;
-}
 .guard-status {
   display: inline-flex;
   align-items: flex-start;
   gap: 5px;
   font-weight: 500;
+}
+.guard-strip.is-ok .guard-status {
   color: var(--ui-success);
 }
 .guard-meta {
   color: var(--ui-text-muted);
 }
-.guard-strip.is-warn {
-  border-color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 6%, var(--ui-bg));
-}
-.guard-strip.is-warn .guard-status {
-  color: var(--ui-warning);
-}
-.guard-strip.is-alert {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
-}
-.guard-strip.is-alert .guard-status,
-.guard-strip.is-alert .guard-meta {
-  color: var(--ui-error);
+.guard-strip.is-err .guard-meta {
+  color: inherit;
 }
 .guard-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
   margin-top: 2px;
 }
 .impact-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
   margin-top: 3px;
-  color: var(--ui-success);
 }
-.impact-bar.is-warn .impact-icon {
-  color: var(--ui-error);
+.impact-bar.is-ok .impact-icon {
+  color: var(--ui-success);
 }
 
 /* ---- 独立卡片态 ---- */
@@ -4819,8 +4501,7 @@ defineExpose({
   flex-direction: column;
   gap: 12px;
   padding: 14px 18px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
+  border-color: var(--ui-border-accented);
 }
 .card-head {
   display: flex;
@@ -4836,34 +4517,6 @@ defineExpose({
   gap: 8px;
   min-width: 0;
 }
-.kind-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-rule);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.kind-tag.is-high {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.kind-tag.is-medium {
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-}
-.kind-tag.is-safe {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-}
-.kind-tag-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .card-target-title {
   font-size: 15px;
   font-weight: 600;
@@ -4871,11 +4524,11 @@ defineExpose({
   overflow-wrap: anywhere;
 }
 .card-delta-surface {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
 }
 .card-reason {
@@ -4883,20 +4536,6 @@ defineExpose({
   line-height: 1.6;
   color: var(--ui-text-toned);
   overflow-wrap: anywhere;
-}
-.card-reason-prefix {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  vertical-align: text-bottom;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-.card-reason-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .card-affected {
   display: flex;
@@ -4937,10 +4576,6 @@ defineExpose({
   border-left-width: 3px;
   background: color-mix(in srgb, var(--ui-warning) 5%, var(--ui-bg-bright));
 }
-.meta-preview-fold {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-}
 .meta-preview-toggle {
   display: flex;
   align-items: center;
@@ -4965,18 +4600,7 @@ defineExpose({
   font-weight: 500;
   white-space: nowrap;
 }
-.meta-preview-chevron {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .meta-preview-summary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ui-text-muted);
 }
 .meta-preview-body {
@@ -4984,33 +4608,30 @@ defineExpose({
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border-top: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
 }
-@media (max-width: 1279.98px) {
-  .fullscreen-top-bar {
-    padding: 6px 20px;
-  }
-  .workbench-scroll {
-    padding: 16px 20px 24px;
-  }
-  .workbench-decision-bar {
-    padding: 10px 20px;
-  }
+.secret-warn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
 }
-@media (max-width: 960px) {
-  .fullscreen-top-bar {
-    padding: 6px 16px;
-  }
-  .workbench-scroll {
-    padding: 14px 16px 24px;
-  }
-  .workbench-decision-bar {
-    padding: 10px 16px;
-  }
-  .action-kbd {
-    display: none;
-  }
+.secret-warn-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.secret-warn-label {
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+.secret-warn-loc {
+  color: var(--ui-text-muted);
+}
+
+@container (max-width: 640px) {
   .boot-transition {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -5026,28 +4647,24 @@ defineExpose({
     gap: 4px;
   }
 }
-@media (max-width: 767.98px) {
-  .desktop-fullscreen-btn {
-    display: none;
+@media (max-width: 1279.98px) {
+  .fullscreen-top-bar {
+    padding: 6px 20px;
   }
-  .decision-pos {
-    display: none;
+  .workbench-scroll {
+    padding: 16px 20px 24px;
+  }
+  .workbench-decision-bar {
+    padding: 10px 20px;
   }
 }
-@media (max-height: 780px), (max-width: 767.98px) {
-  .workbench-scroll {
-    padding: 10px 16px 18px;
-  }
+@media (max-height: 760px), (max-width: 767.98px) {
   .workbench-inner {
     gap: 8px;
   }
   .workbench-head {
     gap: 5px;
     padding-bottom: 8px;
-  }
-  .workbench-title {
-    font-size: 17px;
-    line-height: 1.3;
   }
   .workbench-reason {
     font-size: 13px;
@@ -5095,7 +4712,21 @@ defineExpose({
     padding: 7px 16px;
   }
 }
-@media (max-width: 639.98px) {
+@media (min-width: 768px) and (max-height: 760px) {
+  .workbench-scroll {
+    padding: 10px 16px 18px;
+  }
+  .workbench-title {
+    font-size: 19px;
+    line-height: 1.3;
+  }
+}
+@media (max-width: 767.98px) {
+  .desktop-fullscreen-btn,
+  .decision-pos,
+  .decision-meta {
+    display: none;
+  }
   .workbench-scroll {
     padding: 8px 12px 16px;
   }
@@ -5107,7 +4738,7 @@ defineExpose({
     padding-bottom: 6px;
   }
   .workbench-title {
-    font-size: 16px;
+    font-size: 18px;
     line-height: 1.3;
   }
   .workbench-reason.is-clamped {
@@ -5130,23 +4761,11 @@ defineExpose({
     gap: 6px;
     min-width: 0;
   }
-  .decision-meta {
-    display: none;
-  }
 }
 @media (pointer: coarse) {
-  .action-kbd {
-    display: none;
-  }
   .meta-preview-toggle,
   .part-check {
     min-height: 36px;
-  }
-  .archived-summary {
-    display: flex;
-    width: 100%;
-    min-height: 36px;
-    padding-block: 4px;
   }
   .link-target-link,
   .involved-card-link,
@@ -5160,91 +4779,5 @@ defineExpose({
     height: 36px;
     margin: -8px -4px -8px -8px;
   }
-}
-.secret-warn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-}
-.secret-warn-item {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-.secret-warn-label {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-warn-loc {
-  color: var(--ui-text-muted);
-}
-.secret-warn-code {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-}
-.secret-alert-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-warning);
-  border-left-width: 3px;
-  background: var(--ui-bg-muted);
-}
-.secret-alert-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--ui-warning);
-}
-.secret-alert-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-}
-.secret-match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.secret-match-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
-}
-.secret-match-info {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.secret-match-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-match-snippet {
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
 }
 </style>
