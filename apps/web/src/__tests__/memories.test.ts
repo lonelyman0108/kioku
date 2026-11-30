@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import endpointsSource from '../api/endpoints.ts?raw'
@@ -239,7 +241,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(dreamSuggestionCard).toContain('title-compare')
     expect(dreamSuggestionCard).toContain('guard-strip')
     expect(dreamSuggestionCard).toContain('workbench-decision-bar')
-    expect(dreamSuggestionCard).toContain('支持 8 秒内撤销')
+    expect(dreamSuggestionCard).not.toContain('支持 8 秒内撤销')
+    expect(dreamSuggestionCard).not.toContain('decisionFooterHint')
     expect(dreamSuggestionCard).toContain('规范标题')
     expect(dreamSuggestionCard).toContain('整理依据')
     expect(dreamSuggestionCard).not.toContain('原有完整内容保留在版本历史中')
@@ -391,7 +394,12 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain("preferredEditView.value === 'split' && !canSplitEdit.value")
     expect(memoryEditor).toContain('.source-input :deep(textarea) {\n    font-size: 16px;\n  }')
     expect(memoryEditor).toContain('mobile-change-note-field')
-    expect(saveBar).toContain('@media (max-width: 767.98px), (pointer: coarse)')
+    expect(saveBar).toContain('k-kbd-hint')
+    const primitivesCss = readFileSync(
+      new URL('../assets/css/primitives.css', import.meta.url),
+      'utf8',
+    )
+    expect(primitivesCss).toContain('@media (max-width: 767.98px), (pointer: coarse)')
     expect(diffViewer).toContain('isCompactUnified')
     expect(diffViewer).toContain('col-w-ln-compact')
     expect(dreamSuggestionCard).toContain('mobile-back-nav')
@@ -439,13 +447,13 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(themeSource).toContain('pe-11 sm:pe-11')
     expect(themeSource).toContain('pointer-coarse:min-h-9')
     expect(consoleLayout).toContain('@media (min-width: 1841px)')
-    expect(consoleLayout).toContain('max-width: 6.5rem')
+    expect(consoleLayout).toContain('max-width: 7.5rem')
 
     expect(memoryEditor).toContain('is-edit-bar')
     expect(memoryEditor).toContain('@container (min-width: 620px)')
     expect(memoryEditor).toContain('--canvas-max: 840px')
     expect(memoryEditor).toContain('mobile-meta-fold')
-    expect(saveBar).toContain('@media (max-height: 780px)')
+    expect(saveBar).toContain('@media (max-height: 760px)')
     expect(memoryContent).toContain('white-space: nowrap')
     expect(memoryContent).toContain('min-width: 6.5em')
     expect(memoryIndexRail).toContain('has-more-below')
@@ -499,7 +507,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoriesPage).toContain('isArrowNav && (isFullscreen.value')
 
     expect(sceneScopePicker).toContain('isImeComposing')
-    expect(sceneScopePicker).toContain('scope-custom-add')
+    expect(sceneScopePicker).toContain('k-slug-add')
     expect(sceneScopePicker).toContain('添加')
 
     expect(createMemoryModal).toContain('<ConsequenceModal')

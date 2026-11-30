@@ -727,12 +727,11 @@ async function save() {
               {{ form.showPlain ? '隐藏' : '显示' }}
             </UButton>
           </div>
-          <p class="text-xs text-muted">所有字段值均加密存储，关闭弹窗后自动清空输入缓存。</p>
         </div>
 
         <NoteLine tone="success" flush :icon="icons.checkCircle">
           保存后将使用占位符 <code class="font-mono">{{ placeholderPreview }}</code
-          >，当前草稿完整保留。
+          >。
         </NoteLine>
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>

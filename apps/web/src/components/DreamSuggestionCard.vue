@@ -1050,21 +1050,21 @@ const nonContentImpactNote = computed<string | null>(() => {
   if (isAdjustBootMode.value && baseEntry.value && props.suggestion.proposedBootMode) {
     const chars = baseEntry.value.content.length.toLocaleString()
     if (currentBootMode.value === 'full' && props.suggestion.proposedBootMode === 'index') {
-      return `正文完整保留，启动加载由全文（${chars} 字）降为目录索引`
+      return `启动加载由全文（${chars} 字）降为目录索引`
     }
-    return '正文完整保留，仅调整启动加载方式'
+    return '仅调整启动加载方式'
   }
   if (isLinkEntries.value) {
-    return `追加已选的 ${selectedLinkShortIds.value.length} 条双链，不改写其余正文`
+    return `将追加已选的 ${selectedLinkShortIds.value.length} 条双链`
   }
   if (isMarkStale.value) {
-    return '移入回收站后不再参与召回，可随时从回收站恢复'
+    return '移入回收站后不再参与召回'
   }
   if (isDistillEpisode.value) {
     if (distillBootMode.value) {
-      return `新建 1 条${bootModeLabels[distillBootMode.value]}正式记忆，原会话摘要将移入回收站（可随时恢复）`
+      return `新建 1 条${bootModeLabels[distillBootMode.value]}正式记忆，原会话摘要将移入回收站`
     }
-    return '新建 1 条正式记忆，原会话摘要将移入回收站（可随时恢复）'
+    return '新建 1 条正式记忆，原会话摘要将移入回收站'
   }
   return null
 })
@@ -1210,13 +1210,6 @@ function applyEdited() {
   )
   submitApplyWithSecretCheck(props.suggestion.id, body, 'edited')
 }
-
-const decisionFooterHint = computed(() => {
-  if (isMergeDuplicates.value) return '待并入记忆移入回收站，不支持一键撤销'
-  if (isMarkStale.value) return '移入后可随时在回收站恢复'
-  if (isDistillEpisode.value) return '原会话摘要移入回收站，可随时恢复'
-  return '支持 8 秒内撤销'
-})
 
 // 存在场景放宽、疑似明文告警或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
 const hasHighRiskMetaChange = computed(
@@ -1726,9 +1719,8 @@ defineExpose({
               />
               <span>{{ deltaSectionTitle }}</span>
             </span>
-            <span v-if="editing" class="eyebrow-sub">修改仅对本次写入生效</span>
             <span
-              v-else-if="isLinkEntries && suggestion.proposedLinks?.length"
+              v-if="!editing && isLinkEntries && suggestion.proposedLinks?.length"
               class="tabular-nums"
             >
               已选 {{ selectedLinkShortIds.length }} / {{ suggestion.proposedLinks.length }} 条
@@ -2756,11 +2748,6 @@ defineExpose({
             <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
           </div>
         </section>
-
-        <p v-if="isSmallPhone" class="mobile-decision-hint">
-          <UIcon :name="icons.history" class="decision-hint-icon" aria-hidden="true" />
-          <span>{{ decisionFooterHint }}</span>
-        </p>
       </div>
     </div>
 
@@ -2902,14 +2889,8 @@ defineExpose({
           </template>
         </div>
 
-        <div class="decision-meta tabular-nums">
-          <span v-if="position && totalCount" class="decision-pos">
-            第 {{ position }} / {{ totalCount }} 条
-          </span>
-          <span class="decision-hint">
-            <UIcon :name="icons.history" class="decision-hint-icon" aria-hidden="true" />
-            <span>{{ decisionFooterHint }}</span>
-          </span>
+        <div v-if="position && totalCount" class="decision-meta tabular-nums">
+          <span class="decision-pos"> 第 {{ position }} / {{ totalCount }} 条 </span>
         </div>
       </div>
     </footer>
@@ -3209,7 +3190,7 @@ defineExpose({
         </div>
         <div class="impact-bar is-warn">
           <UIcon :name="icons.warning" class="impact-icon" aria-hidden="true" />
-          <span>移入回收站后不再参与召回，可随时从回收站恢复</span>
+          <span>移入回收站后不再参与召回</span>
         </div>
         <pre v-if="baseEntry?.content" class="preview-box">{{ baseEntry.content }}</pre>
       </template>
@@ -4141,17 +4122,6 @@ defineExpose({
   font-weight: 500;
   color: var(--ui-text-toned);
 }
-.decision-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.decision-hint-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .section-eyebrow {
   display: flex;
   align-items: center;
@@ -4171,9 +4141,6 @@ defineExpose({
   flex: none;
   width: 14px;
   height: 14px;
-}
-.eyebrow-sub {
-  font-weight: 400;
 }
 .sub-eyebrow {
   display: inline-flex;
@@ -5019,13 +4986,6 @@ defineExpose({
   padding: 10px;
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg-bright);
-}
-.mobile-decision-hint {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 @media (max-width: 1279.98px) {
   .fullscreen-top-bar {

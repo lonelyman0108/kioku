@@ -2707,7 +2707,7 @@ defineExpose({
                 v-model="form.changeSummary"
                 size="sm"
                 :maxlength="CHANGE_SUMMARY_MAX"
-                placeholder="简述本次改动原因，留空可直接保存"
+                placeholder="简述本次改动原因"
                 class="w-full"
               />
             </UFormField>
@@ -2732,7 +2732,7 @@ defineExpose({
                     v-model="form.changeSummary"
                     size="sm"
                     :maxlength="CHANGE_SUMMARY_MAX"
-                    placeholder="可选：简述本次改动原因，留空可直接保存"
+                    placeholder="可选：简述本次改动原因"
                     class="flex-1"
                   />
                 </div>
@@ -3203,7 +3203,7 @@ defineExpose({
         :consequences="
           deleteModal === 'permanent'
             ? ['正文、历史记录与关联链接将被永久清除，无法恢复。']
-            : ['移入回收站后不再参与召回与启动加载。', '可随时在回收站中恢复。']
+            : ['移入回收站后不再参与召回与启动加载。']
         "
         :action="deleteModal === 'permanent' ? '彻底删除' : '移入回收站'"
         :action-icon="icons.remove"

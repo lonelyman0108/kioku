@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
             :rows="9"
             autoresize
             :maxrows="18"
-            placeholder="支持 Markdown、[[m-xxxxxx]] 双链与 {{cred:slug}} 凭据占位符"
+            placeholder="输入正文内容，可用 [[m-xxxxxx]] 关联记忆或 {{cred:slug}} 引用凭据"
             aria-label="正文（Markdown）"
             class="w-full font-mono"
           />
@@ -598,7 +598,7 @@ onBeforeUnmount(() => {
   <ConsequenceModal
     :open="discardConfirmOpen"
     title="放弃未保存的新建记忆？"
-    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失，不会写入服务器。']"
+    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失。']"
     action="放弃并关闭"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"

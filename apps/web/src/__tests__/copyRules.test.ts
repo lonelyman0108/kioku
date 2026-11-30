@@ -84,6 +84,13 @@ const BANNED: [RegExp, string][] = [
     '去掉显而易见的冗余交互提示',
   ],
   [/（(?:点击|由|仅)[^）]*）/, '括号仅放计数、单位或快捷键，不塞机制或交互说明'],
+  [/支持\s*\d+\s*秒内撤销/, '不写临时撤销窗口时长'],
+  [/可随时(?:从|在)?回收站中?恢复/, '不写回收站可恢复安抚废话'],
+  [/所有字段值均加密存储/, '不重复炫耀加密存储机制'],
+  [/不会写入(?:服务器|记忆)/, '不写放弃草稿后的冗余免责提示'],
+  [/确认后才写入记忆/, '不写机械流程预告'],
+  [/预览确认后再写入/, '不写机械流程预告'],
+  [/支持\s*Markdown/, '不写「支持 Markdown」自夸'],
   [ENGLISH_TERMS, '使用中文产品术语'],
   [ACCESS_KEY, '写「访问密钥」；上游模型字段名只在 ModelLibrarySettings.vue 中允许'],
   [/(?<![\w/`.])domains?(?![\w`])/i, '不再使用 domain'],
@@ -272,6 +279,15 @@ describe('界面文字', () => {
 const item = { label: 'Dream', title: 'URI', placeholder: 'Secret Key' }
 const el = document.createElement('span')
 el.title = 'Token'
+const notes = [
+  '支持 8 秒内撤销',
+  '可随时在回收站中恢复',
+  '所有字段值均加密存储',
+  '不会写入服务器',
+  '确认后才写入记忆',
+  '预览确认后再写入',
+  '支持 Markdown 编写',
+]
 </script>
 <template>
   <ConsequenceModal action="手工清空" action-label="安全重放" />
@@ -290,6 +306,13 @@ el.title = 'Token'
     expect(hits.some((h) => h.includes('重置全部'))).toBe(true)
     expect(hits.some((h) => h.includes('暂无槽位'))).toBe(true)
     expect(hits.some((h) => h.includes('点击任意行查看'))).toBe(true)
+    expect(hits.some((h) => h.includes('支持 8 秒内撤销'))).toBe(true)
+    expect(hits.some((h) => h.includes('可随时在回收站中恢复'))).toBe(true)
+    expect(hits.some((h) => h.includes('所有字段值均加密存储'))).toBe(true)
+    expect(hits.some((h) => h.includes('不会写入服务器'))).toBe(true)
+    expect(hits.some((h) => h.includes('确认后才写入记忆'))).toBe(true)
+    expect(hits.some((h) => h.includes('预览确认后再写入'))).toBe(true)
+    expect(hits.some((h) => h.includes('支持 Markdown 编写'))).toBe(true)
   })
 
   it('不再出现淘汰的写法', () => {

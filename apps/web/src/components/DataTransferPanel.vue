@@ -763,7 +763,7 @@ const previewFilterOptions = computed(() => [
               />
             </template>
           </SectionHeading>
-          <p class="section-lead">预览确认后再写入，不覆盖现有数据。</p>
+          <p class="section-lead">导入不覆盖现有数据。</p>
 
           <!-- 步骤 1：选择来源 -->
           <template v-if="!preview">
@@ -794,15 +794,10 @@ const previewFilterOptions = computed(() => [
                       : '点击或拖入 Kioku 备份文件（.json）'
                   }}
                 </span>
-                <span class="file-drop-sub">
-                  <template v-if="kiokuBundle">
-                    共 {{ kiokuBundle.entries.length }} 条记忆<template
-                      v-if="kiokuHasEncryptedCreds"
-                    >
-                      · 含加密凭据</template
-                    >
-                  </template>
-                  <template v-else>导入前将生成变更预览清单，可逐项勾选并设置冲突策略</template>
+                <span v-if="kiokuBundle" class="file-drop-sub">
+                  共 {{ kiokuBundle.entries.length }} 条记忆<template v-if="kiokuHasEncryptedCreds">
+                    · 含加密凭据</template
+                  >
                 </span>
               </button>
 
@@ -883,7 +878,7 @@ const previewFilterOptions = computed(() => [
                         : '点击或拖入 Lore 导出文件（.json）'
                     }}
                   </span>
-                  <span class="file-drop-sub">支持 Lore JSON 导出，仅读取记忆内容</span>
+                  <span class="file-drop-sub">仅读取记忆内容</span>
                 </button>
               </div>
 

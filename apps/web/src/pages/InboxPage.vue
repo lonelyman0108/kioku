@@ -921,7 +921,6 @@ function openCrossMemoryConfirm() {
     consequences: [
       '将对全部活跃记忆扫描重复合并、缺失双链与常驻结构，会触发多轮模型调用并耗时数分钟。',
       '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-      '执行期间可随时在整理页或顶部导航栏取消。',
     ],
   })
 }
@@ -937,7 +936,6 @@ function openFullTidyConfirm() {
     consequences: [
       `将逐条对全部 ${count} 条待规范记忆执行标题规范、概要补全与旧日志归档，会触发多轮模型调用。`,
       '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-      '执行期间可随时在整理页或顶部导航栏取消。',
     ],
   })
 }
@@ -1373,13 +1371,8 @@ function requestBatchApplyAllSafeConfirm() {
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
   const consequences = [
     `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条安全快批建议。`,
-    '仅包含无明文告警、无实质正文改写的低风险建议，改动均保留在各记忆的版本历史中。',
+    '仅包含无明文告警、无实质正文改写的低风险建议。',
   ]
-  if (chosen.length > BATCH_APPLY_CHUNK_SIZE) {
-    consequences.push(
-      `共 ${chosen.length} 条建议将按每批 ${BATCH_APPLY_CHUNK_SIZE} 条自动分批依次提交。`,
-    )
-  }
   pendingActionConfirm.value = {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
@@ -1784,7 +1777,6 @@ onBeforeUnmount(() => {
                 <UIcon :name="icons.lock" class="group-icon" aria-hidden="true" />
                 <span>须逐条核对（{{ visibleReviewItems.length }}）</span>
               </span>
-              <span class="queue-group-hint">逐条审校</span>
             </div>
 
             <ul class="queue-list">
@@ -2411,10 +2403,6 @@ onBeforeUnmount(() => {
   flex: none;
   width: 13px;
   height: 13px;
-}
-.queue-group-hint {
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
 }
 .queue-group-actions {
   display: inline-flex;

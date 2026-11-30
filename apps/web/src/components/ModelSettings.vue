@@ -275,11 +275,6 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
     @save="saveSchedule"
     @discard="discard"
   >
-    <template #status>
-      <span class="status-sep" aria-hidden="true">·</span>
-      <span>生成的建议均进入整理页待确认</span>
-    </template>
-
     <template #actions>
       <UButton
         size="sm"
@@ -308,9 +303,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
 
     <section class="paper-section">
       <SectionHeading title="自动整理周期" :icon="icons.clock" :level="2" />
-      <p class="section-lead">
-        三种整理各自独立计时；生成的建议均进入整理页待确认列表，确认后才写入记忆。
-      </p>
+      <p class="section-lead">三种整理各自独立计时，生成的建议进入整理页待确认。</p>
 
       <div class="schedule-list flex flex-col">
         <div
