@@ -284,23 +284,16 @@ export function parseEpisodeSignals(raw: string | null | undefined): EpisodeSign
     .split(/\s*\|\s*|\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean)
+  const splitItems = (body: string) =>
+    body
+      .split(EPISODE_ITEM_SEP)
+      .map((x) => x.trim())
+      .filter(Boolean)
   for (const seg of segments) {
     if (seg.startsWith(EPISODE_DIRECTIVES_PREFIX)) {
-      const body = seg.slice(EPISODE_DIRECTIVES_PREFIX.length)
-      directives.push(
-        ...body
-          .split(EPISODE_ITEM_SEP)
-          .map((x) => x.trim())
-          .filter(Boolean),
-      )
+      directives.push(...splitItems(seg.slice(EPISODE_DIRECTIVES_PREFIX.length)))
     } else if (seg.startsWith(EPISODE_FACTS_PREFIX)) {
-      const body = seg.slice(EPISODE_FACTS_PREFIX.length)
-      facts.push(
-        ...body
-          .split(EPISODE_ITEM_SEP)
-          .map((x) => x.trim())
-          .filter(Boolean),
-      )
+      facts.push(...splitItems(seg.slice(EPISODE_FACTS_PREFIX.length)))
     }
   }
   return {
@@ -576,6 +569,7 @@ export type EntryListQuery = z.infer<typeof EntryListQuery>
 
 export const EntryFacetsSummary = z.object({
   projects: z.array(z.string()),
+  projectCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   envs: z.array(z.string()),
   realms: z.array(z.string()),
   runtimes: z.array(z.string()).optional(),

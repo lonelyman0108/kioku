@@ -156,12 +156,12 @@ const hasVersionDrift = computed(() => hasSuggestionVersionDrift(props.suggestio
 
 const riskBadge = computed(() => {
   if (props.riskLevel === 'high') {
-    return { label: '高风险 · 须核对', icon: icons.lock }
+    return { label: '高风险 · 逐条核对', icon: icons.lock }
   }
   if (props.riskLevel === 'safe') {
-    return { label: '安全快批', icon: icons.shieldCheck }
+    return { label: '可批量应用', icon: icons.shieldCheck }
   }
-  return { label: '须逐条核对', icon: icons.reveal }
+  return { label: '逐条核对', icon: icons.reveal }
 })
 
 const riskTagClass = computed(() => {

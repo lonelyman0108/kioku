@@ -2,7 +2,7 @@ import type { DreamSuggestionView } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { partitionCrossSuggestions } from '../components/SingleTidyDrawer.vue'
-import { formatActorLabel, resolveActorDisplay } from '../labels'
+import { entryTabLabels, eventTypeLabels, formatActorLabel, resolveActorDisplay } from '../labels'
 
 function makeSuggestion(id: string, shortIds: string[]): DreamSuggestionView {
   return {
@@ -42,6 +42,14 @@ function makeSuggestion(id: string, shortIds: string[]): DreamSuggestionView {
     decidedAt: null,
   }
 }
+
+describe('导航视图与事件标签规范', () => {
+  it('记忆顶层全部标签对称使用「全部记忆」，历史回滚事件使用「还原」', () => {
+    expect(entryTabLabels.all).toBe('全部记忆')
+    expect(eventTypeLabels.restore).toBe('还原')
+    expect(eventTypeLabels.undelete).toBe('恢复')
+  })
+})
 
 describe('操作来源兜底解析', () => {
   it('将 tidy:single 解析为本人 · 规范整理并归入 self 分组', () => {

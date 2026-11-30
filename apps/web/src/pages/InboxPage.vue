@@ -257,7 +257,7 @@ const scheduleSummaryText = computed(() => {
   if (enabled.length === 0) return '定时关闭'
   if (enabled.length === 1) {
     const only = enabled[0]!
-    return `${only.label} 每 ${only.intervalHours}h`
+    return `${only.label} ${formatScheduleInterval(only.intervalHours)}`
   }
   return `定时已开 ${enabled.length} 项`
 })
@@ -337,7 +337,7 @@ function queueImpactText(s: DreamSuggestionView): string {
     const base = baseEntryOf(s)!
     const fromLabel = bootModeLabels[effectiveBootMode(base)]
     const toLabel = bootModeLabels[s.proposedBootMode]
-    return `${fromLabel} → ${toLabel}${hasSummaryDiff(s) ? ' · 补概要' : ''}`
+    return `${fromLabel} → ${toLabel}${hasSummaryDiff(s) ? ' · 补全概要' : ''}`
   }
   if (s.kind === 'link_entries') {
     const count = s.proposedLinks?.length ?? 0
@@ -528,12 +528,12 @@ const orderedVisibleItems = computed(() => [...visibleReviewItems.value, ...visi
 
 const queueHeading = computed(() => {
   if (kindFilter.value !== 'all') return dreamKindLabels[kindFilter.value]
-  if (scopeFilter.value === 'review') return '须逐条核对'
-  if (scopeFilter.value === 'safe') return '安全快批'
-  return '全部待确认'
+  if (scopeFilter.value === 'review') return '逐条核对'
+  if (scopeFilter.value === 'safe') return '可批量应用'
+  return '全部建议'
 })
 
-// ---- 选中建议与安全快批勾选 ----
+// ---- 选中建议与可批量应用勾选 ----
 const selectedId = ref<string | null>(parseIdQuery(route.query.id))
 const selectedSafeIds = ref<string[]>([])
 const cardRef = ref<InstanceType<typeof DreamSuggestionCard> | null>(null)
@@ -1016,7 +1016,7 @@ async function cancelDream() {
   }
 }
 
-// ---- 应用、8 秒撤销、乐观移除与批量安全快批 ----
+// ---- 应用、8 秒撤销、乐观移除与批量应用 ----
 const busyId = ref<string | null>(null)
 const batchBusy = ref(false)
 const batchDismissBusy = ref(false)
@@ -1272,8 +1272,8 @@ function requestBatchDismissConfirm() {
   pendingActionConfirm.value = {
     kind: 'batch_dismiss',
     tone: 'error',
-    title: `批量忽略 ${chosen.length} 条安全快批建议？`,
-    action: `确认忽略（${chosen.length} 条）`,
+    title: `批量忽略 ${chosen.length} 条已选建议？`,
+    action: `忽略建议（${chosen.length} 条）`,
     icon: icons.cancel,
     consequences: [
       `将忽略已选的 ${chosen.length} 条待确认建议，对应记忆内容保持不变。`,
@@ -1286,14 +1286,14 @@ function requestBatchApplyAllSafeConfirm() {
   const chosen = visibleSafeItems.value.filter(isSafeForBatch)
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
   const consequences = [
-    `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条安全快批建议。`,
+    `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条可批量应用建议。`,
     '仅包含无明文告警、无实质正文改写的低风险建议。',
   ]
   pendingActionConfirm.value = {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
-    title: `应用全部 ${chosen.length} 条安全快批建议？`,
-    action: `全部应用（${chosen.length} 条）`,
+    title: `应用全部 ${chosen.length} 条可批量应用建议？`,
+    action: `批量应用（${chosen.length} 条）`,
     icon: icons.listChecks,
     targets: [...chosen],
     consequences,
@@ -1639,7 +1639,7 @@ onBeforeUnmount(() => {
             v-if="!isFiltered && items.length > 0"
             class="k-truncate queue-breakdown tabular-nums"
           >
-            核对 {{ allReviewCount }} · 快批 {{ allSafeCount }}
+            核对 {{ allReviewCount }} · 可批量 {{ allSafeCount }}
           </span>
         </template>
       </ListFilterBar>
@@ -1668,12 +1668,12 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else-if="orderedVisibleItems.length > 0">
-          <!-- 组 1：须逐条核对（无批量勾选框，防高风险盲点误操作） -->
+          <!-- 组 1：逐条核对（无批量勾选框，防高风险盲点误操作） -->
           <div v-if="visibleReviewItems.length > 0" class="queue-group">
             <div class="queue-group-head">
               <span class="queue-group-title is-risk tabular-nums">
                 <UIcon :name="icons.lock" class="k-icon-13" aria-hidden="true" />
-                <span>须逐条核对（{{ visibleReviewItems.length }}）</span>
+                <span>逐条核对（{{ visibleReviewItems.length }}）</span>
               </span>
             </div>
 
@@ -1752,12 +1752,12 @@ onBeforeUnmount(() => {
             </ul>
           </div>
 
-          <!-- 组 2：安全快批（仅放行 isSafeForBatch 项，复选框与主选按钮解耦避免嵌套交互控件） -->
+          <!-- 组 2：可批量应用（仅放行 isSafeForBatch 项，复选框与主选按钮解耦避免嵌套交互控件） -->
           <div v-if="visibleSafeItems.length > 0" class="queue-group">
             <div class="queue-group-head">
               <span class="queue-group-title is-safe tabular-nums">
                 <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-                <span>安全快批（{{ visibleSafeItems.length }}）</span>
+                <span>可批量应用（{{ visibleSafeItems.length }}）</span>
               </span>
               <div class="queue-group-actions">
                 <UButton
@@ -1798,7 +1798,7 @@ onBeforeUnmount(() => {
                 <label class="q-checkbox-hit" @click.stop>
                   <UCheckbox
                     class="q-checkbox"
-                    :aria-label="`选择安全快批项「${targetTitleOf(s)}」`"
+                    :aria-label="`选择可批量应用项「${targetTitleOf(s)}」`"
                     :model-value="selectedSafeIds.includes(s.id)"
                     :disabled="batchBusy || batchDismissBusy || activeCardBusyOrEditing"
                     @update:model-value="toggleSafeRow(s.id)"
@@ -1888,10 +1888,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 底部安全快批操作条 -->
+      <!-- 底部批量应用操作条 -->
       <footer v-if="selectedSafeItems.length > 0" class="queue-batch-bar">
         <div class="batch-bar-top tabular-nums">
-          <span>已选 {{ selectedSafeItems.length }} 条安全快批项</span>
+          <span>已选 {{ selectedSafeItems.length }} 条可批量项</span>
           <UButton
             size="xs"
             color="neutral"
@@ -1912,7 +1912,7 @@ onBeforeUnmount(() => {
             class="flex-1 min-w-0 whitespace-nowrap"
             @click="batchApplySafe()"
           >
-            批量应用安全项（{{ selectedSafeItems.length }}）
+            批量应用（{{ selectedSafeItems.length }}）
           </UButton>
           <UButton
             size="xs"
@@ -2335,7 +2335,7 @@ onBeforeUnmount(() => {
   color: var(--ui-text-muted);
 }
 
-/* 队列底部安全快批条 */
+/* 队列底部批量操作条 */
 .queue-batch-bar {
   flex: none;
   display: flex;

@@ -38,7 +38,7 @@ export const entryKindLabels: Record<EntryKind, string> = {
 }
 
 export const entryTabLabels: Record<EntryTab, string> = {
-  all: '全部',
+  all: '全部记忆',
   pinned: '常驻',
   regular: '按需',
   episodes: '近期摘要',
@@ -68,7 +68,7 @@ export const eventTypeLabels: Record<EntryEventType, string> = {
   update: '修改',
   delete: '删除',
   undelete: '恢复',
-  restore: '恢复历史版本',
+  restore: '还原',
   archive_note: '历史归档',
 }
 

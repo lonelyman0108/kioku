@@ -1,8 +1,98 @@
+<script lang="ts">
+import { RUNTIME_FAMILIES } from '@kioku/contracts'
+
+import { runtimeName } from '../runtimes'
+
+export const SCENE_PROJECT_FOLD_THRESHOLD = 8
+export const SCENE_PROJECT_TOP_LIMIT = 6
+
+export interface ScenePickerOptionSlice {
+  visible: string[]
+  hiddenCount: number
+  canFold: boolean
+}
+
+function dedupeOrdered(lists: readonly (readonly string[])[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const list of lists) {
+    for (const raw of list) {
+      const slug = raw.trim().toLowerCase()
+      if (!slug || seen.has(slug)) continue
+      seen.add(slug)
+      out.push(slug)
+    }
+  }
+  return out
+}
+
+// 项目候选按「已选优先 + 后端活跃度顺序」排列；超过 8 项默认展示已选与前 6 常用项，输入时跨全量即时联想过滤
+export function buildSceneProjectView(
+  selected: readonly string[],
+  facetProjects: readonly string[],
+  query: string,
+  expanded: boolean,
+): ScenePickerOptionSlice {
+  const ordered = dedupeOrdered([selected, facetProjects])
+  const q = query.trim().toLowerCase()
+  if (q) {
+    return {
+      visible: ordered.filter((slug) => slug.includes(q)),
+      hiddenCount: 0,
+      canFold: false,
+    }
+  }
+
+  const canFold = ordered.length > SCENE_PROJECT_FOLD_THRESHOLD
+  if (!canFold || expanded) {
+    return { visible: ordered, hiddenCount: 0, canFold }
+  }
+
+  const selectedSet = new Set(dedupeOrdered([selected]))
+  const topPopular = dedupeOrdered([facetProjects]).slice(0, SCENE_PROJECT_TOP_LIMIT)
+  const visible = dedupeOrdered([[...selectedSet], topPopular])
+  const hiddenCount = Math.max(0, ordered.length - visible.length)
+  return {
+    visible,
+    hiddenCount,
+    canFold: hiddenCount > 0,
+  }
+}
+
+// 客户端候选默认仅展示已选与库内已用客户端，其余内置客户端收至「展开全部客户端」，输入时同步联想过滤
+export function buildSceneRuntimeView(
+  selected: readonly string[],
+  usedRuntimes: readonly string[],
+  query: string,
+  expanded: boolean,
+): ScenePickerOptionSlice {
+  const defaultList = dedupeOrdered([selected, usedRuntimes])
+  const allList = dedupeOrdered([selected, usedRuntimes, RUNTIME_FAMILIES])
+  const q = query.trim().toLowerCase()
+  if (q) {
+    return {
+      visible: allList.filter((rt) => rt.includes(q) || runtimeName(rt).toLowerCase().includes(q)),
+      hiddenCount: 0,
+      canFold: false,
+    }
+  }
+
+  const canFold = allList.length > defaultList.length
+  if (!canFold || expanded) {
+    return { visible: allList, hiddenCount: 0, canFold }
+  }
+  return {
+    visible: defaultList,
+    hiddenCount: allList.length - defaultList.length,
+    canFold: true,
+  }
+}
+</script>
+
 <script setup lang="ts">
 import {
   BUILTIN_ENVS,
   normalizeSlugList,
-  RUNTIME_FAMILIES,
   SceneSlug,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
@@ -11,7 +101,6 @@ import { computed, reactive, ref, watch } from 'vue'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
-import { runtimeName } from '../runtimes'
 import RuntimeIcon from './RuntimeIcon.vue'
 
 export interface SceneScopeValue {
@@ -39,6 +128,9 @@ const hasAnyScope = computed(
     props.modelValue.runtimes.length > 0,
 )
 const expanded = ref(hasAnyScope.value)
+const projectsExpanded = ref(false)
+const runtimesExpanded = ref(false)
+
 watch(hasAnyScope, (any) => {
   if (any) expanded.value = true
 })
@@ -54,19 +146,26 @@ const realmChoices = computed(() =>
     ...props.modelValue.realms,
   ]),
 )
-const projectChoices = computed(() =>
-  normalizeSlugList([...(props.facets?.projects ?? []), ...props.modelValue.projects]),
-)
-const runtimeChoices = computed(() =>
-  normalizeSlugList([
-    ...RUNTIME_FAMILIES,
-    ...(props.facets?.runtimes ?? []),
-    ...props.modelValue.runtimes,
-  ]),
-)
 
 const draft = reactive({ env: '', realm: '', project: '', runtime: '' })
 const draftError = ref<string | null>(null)
+
+const projectView = computed(() =>
+  buildSceneProjectView(
+    props.modelValue.projects,
+    props.facets?.projects ?? [],
+    draft.project,
+    projectsExpanded.value,
+  ),
+)
+const runtimeView = computed(() =>
+  buildSceneRuntimeView(
+    props.modelValue.runtimes,
+    props.facets?.runtimes ?? [],
+    draft.runtime,
+    runtimesExpanded.value,
+  ),
+)
 
 watch(
   () => [draft.env, draft.realm, draft.project, draft.runtime],
@@ -82,10 +181,13 @@ function patch(key: keyof SceneScopeValue, list: string[]) {
   })
 }
 
-function toggle(key: keyof SceneScopeValue, slug: string) {
+function toggle(key: keyof SceneScopeValue, slug: string, clearInputKey?: 'project' | 'runtime') {
   if (props.disabled) return
   const current = props.modelValue[key]
   patch(key, current.includes(slug) ? current.filter((v) => v !== slug) : [...current, slug])
+  if (clearInputKey && draft[clearInputKey].trim()) {
+    draft[clearInputKey] = ''
+  }
 }
 
 function addCustom(
@@ -256,26 +358,39 @@ function setUniversal() {
         </span>
         <div class="scope-chips">
           <UButton
-            v-for="slug in projectChoices"
+            v-for="slug in projectView.visible"
             :key="slug"
             type="button"
             size="xs"
             :color="modelValue.projects.includes(slug) ? 'primary' : 'neutral'"
             :variant="modelValue.projects.includes(slug) ? 'solid' : 'outline'"
             :disabled="disabled"
-            @click="toggle('projects', slug)"
+            @mousedown.prevent
+            @click="toggle('projects', slug, 'project')"
           >
             {{ slug }}
+          </UButton>
+          <UButton
+            v-if="projectView.canFold"
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :disabled="disabled"
+            :aria-expanded="projectsExpanded"
+            @mousedown.prevent
+            @click="projectsExpanded = !projectsExpanded"
+          >
+            {{ projectsExpanded ? '收起' : `展开其余 ${projectView.hiddenCount} 个` }}
           </UButton>
           <span class="k-slug-add">
             <UInput
               v-model="draft.project"
               size="xs"
-              placeholder="项目名"
-              class="w-28"
+              placeholder="筛选或添加项目"
+              class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'projects', 'project')"
-              @blur="addCustom('projects', 'project')"
             />
             <UButton
               type="button"
@@ -300,27 +415,40 @@ function setUniversal() {
         </span>
         <div class="scope-chips">
           <UButton
-            v-for="rt in runtimeChoices"
+            v-for="rt in runtimeView.visible"
             :key="rt"
             type="button"
             size="xs"
             :color="modelValue.runtimes.includes(rt) ? 'primary' : 'neutral'"
             :variant="modelValue.runtimes.includes(rt) ? 'solid' : 'outline'"
             :disabled="disabled"
-            @click="toggle('runtimes', rt)"
+            @mousedown.prevent
+            @click="toggle('runtimes', rt, 'runtime')"
           >
             <RuntimeIcon :family="rt" :size="12" />
             <span>{{ runtimeName(rt) }}</span>
+          </UButton>
+          <UButton
+            v-if="runtimeView.canFold"
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :disabled="disabled"
+            :aria-expanded="runtimesExpanded"
+            @mousedown.prevent
+            @click="runtimesExpanded = !runtimesExpanded"
+          >
+            {{ runtimesExpanded ? '收起客户端' : '展开全部客户端' }}
           </UButton>
           <span class="k-slug-add">
             <UInput
               v-model="draft.runtime"
               size="xs"
-              placeholder="自定义客户端"
-              class="w-28"
+              placeholder="筛选或添加客户端"
+              class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'runtimes', 'runtime')"
-              @blur="addCustom('runtimes', 'runtime')"
             />
             <UButton
               type="button"

@@ -1719,6 +1719,100 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     }
   })
 
+  it('facets.projects 按关联记忆条数降序、最近更新时间降序、名称升序排列并附带 projectCounts（排除回收站）', async () => {
+    const masterKey = testMasterKey()
+    const app = createTestApp(database, { masterKey })
+    const { cookie } = await createOwnerSession(database)
+    const credSvc = new CredentialService(database.db, masterKey)
+    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    const emptyRes = EntryListResponse.parse(
+      await (await app.request('/v1/console/entries', { headers: { cookie } })).json(),
+    )
+    expect(emptyRes.facets.projects).toEqual([])
+    expect(emptyRes.facets.projectCounts).toEqual({})
+
+    const created = await Promise.all([
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'z1', content: 'c', projects: ['zeta-app'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'z2', content: 'c', projects: ['zeta-app'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'z3', content: 'c', projects: ['zeta-app'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'mn1', content: 'c', projects: ['mid-newer'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'mn2', content: 'c', projects: ['mid-newer'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'mo1', content: 'c', projects: ['mid-older'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'mo2', content: 'c', projects: ['mid-older'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'at1', content: 'c', projects: ['alpha-tie'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'bt1', content: 'c', projects: ['beta-tie'] }),
+      ),
+      entrySvc.create(
+        consoleScope,
+        entryInput({ title: 'del', content: 'c', projects: ['deleted-only', 'alpha-tie'] }),
+      ),
+    ])
+
+    const setUpdatedAt = (shortId: string, iso: string) =>
+      database.db
+        .update(entries)
+        .set({ updatedAt: new Date(iso) })
+        .where(eq(entries.shortId, shortId))
+
+    await setUpdatedAt(created[0].entry.shortId, '2026-11-01T00:00:00Z')
+    await setUpdatedAt(created[1].entry.shortId, '2026-11-01T01:00:00Z')
+    await setUpdatedAt(created[2].entry.shortId, '2026-11-01T02:00:00Z')
+    await setUpdatedAt(created[3].entry.shortId, '2026-11-02T00:00:00Z')
+    await setUpdatedAt(created[4].entry.shortId, '2026-11-20T12:00:00Z')
+    await setUpdatedAt(created[5].entry.shortId, '2026-11-02T00:00:00Z')
+    await setUpdatedAt(created[6].entry.shortId, '2026-11-10T12:00:00Z')
+    await setUpdatedAt(created[7].entry.shortId, '2026-11-05T00:00:00Z')
+    await setUpdatedAt(created[8].entry.shortId, '2026-11-05T00:00:00Z')
+
+    await entrySvc.remove(consoleScope, created[9].entry.shortId)
+
+    const res = EntryListResponse.parse(
+      await (await app.request('/v1/console/entries', { headers: { cookie } })).json(),
+    )
+    expect(res.facets.projects).toEqual([
+      'zeta-app',
+      'mid-newer',
+      'mid-older',
+      'alpha-tie',
+      'beta-tie',
+    ])
+    expect(res.facets.projectCounts).toEqual({
+      'zeta-app': 3,
+      'mid-newer': 2,
+      'mid-older': 2,
+      'alpha-tie': 1,
+      'beta-tie': 1,
+    })
+  })
+
   it('OpenAPI 文档可正常生成并包含结构预清洗与历史查询路由', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })

@@ -15,6 +15,7 @@ import {
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
   ENTRY_TITLE_NEW_MAX,
+  EntryFacetsSummary,
   EntryListQuery,
   extractMarkdownHeadings,
   extractMarkdownOutline,
@@ -540,5 +541,34 @@ describe('entries contracts', () => {
         ['## 网络代理', '- 本地环境', '  - 代理端口：7891', '  - 备注：新配置'].join('\n'),
       )
     }
+  })
+
+  it('EntryFacetsSummary 向后兼容省略 projectCounts 并校验非负整数项目计数', () => {
+    const legacy = EntryFacetsSummary.parse({
+      projects: ['kioku', 'ferry'],
+      envs: ['mac'],
+      realms: ['work'],
+      topics: ['postgres'],
+    })
+    expect(legacy.projectCounts).toBeUndefined()
+
+    const withCounts = EntryFacetsSummary.parse({
+      projects: ['kioku', 'ferry'],
+      projectCounts: { kioku: 12, ferry: 0 },
+      envs: ['mac'],
+      realms: ['work'],
+      topics: ['postgres'],
+    })
+    expect(withCounts.projectCounts).toEqual({ kioku: 12, ferry: 0 })
+
+    expect(
+      EntryFacetsSummary.safeParse({
+        projects: ['kioku'],
+        projectCounts: { kioku: -1 },
+        envs: [],
+        realms: [],
+        topics: [],
+      }).success,
+    ).toBe(false)
   })
 })

@@ -114,7 +114,7 @@ function openFailureDetailsPopover() {
 <template>
   <aside class="k-index-rail" aria-label="整理目录与运行状态">
     <div class="k-rail-scroll">
-      <nav class="tree-group" aria-label="待确认视图">
+      <nav class="k-tree-group" aria-label="待确认视图">
         <button
           type="button"
           class="k-tree-item"
@@ -122,64 +122,64 @@ function openFailureDetailsPopover() {
           :aria-current="kindFilter === 'all' && scopeFilter === 'all' ? 'page' : undefined"
           @click="selectScope('all')"
         >
-          <span class="tree-item-lead">
+          <span class="k-tree-lead">
             <UIcon :name="icons.layers" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span>全部待确认</span>
+            <span class="k-truncate">全部建议</span>
           </span>
           <span class="k-count">{{ totalCount }}</span>
         </button>
 
-        <button
-          type="button"
-          class="k-tree-item"
-          :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'review' }"
-          :aria-current="kindFilter === 'all' && scopeFilter === 'review' ? 'page' : undefined"
-          title="含合并重复、移入回收站、正文变动或存在完整性提示的建议，须逐条核对"
-          @click="selectScope('review')"
-        >
-          <span class="tree-item-lead">
-            <span class="risk-swatch is-review" aria-hidden="true" />
-            <UIcon :name="icons.lock" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span>须逐条核对</span>
-          </span>
-          <span
-            class="k-count"
-            :class="{
-              'is-hot': reviewCount > 0 && !(kindFilter === 'all' && scopeFilter === 'review'),
-            }"
+        <div class="k-tree-branch" role="group" aria-label="审核方式">
+          <button
+            type="button"
+            class="k-tree-item k-tree-l1 k-edge-mark is-edge-review"
+            :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'review' }"
+            :aria-current="kindFilter === 'all' && scopeFilter === 'review' ? 'page' : undefined"
+            title="含合并重复、移入回收站、正文变动或存在完整性提示的建议"
+            @click="selectScope('review')"
           >
-            {{ reviewCount }}
-          </span>
-        </button>
+            <span class="k-tree-lead">
+              <UIcon :name="icons.lock" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span class="k-truncate">逐条核对</span>
+            </span>
+            <span
+              class="k-count"
+              :class="{
+                'is-hot': reviewCount > 0 && !(kindFilter === 'all' && scopeFilter === 'review'),
+              }"
+            >
+              {{ reviewCount }}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          class="k-tree-item"
-          :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'safe' }"
-          :aria-current="kindFilter === 'all' && scopeFilter === 'safe' ? 'page' : undefined"
-          title="无引用缺失的标题/概要规范、启动加载调整与双链补全建议，支持批量安全应用"
-          @click="selectScope('safe')"
-        >
-          <span class="tree-item-lead">
-            <span class="risk-swatch is-safe" aria-hidden="true" />
-            <UIcon :name="icons.shieldCheck" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span>安全快批</span>
-          </span>
-          <span
-            class="k-count"
-            :class="{
-              'is-safe': safeCount > 0 && !(kindFilter === 'all' && scopeFilter === 'safe'),
-            }"
+          <button
+            type="button"
+            class="k-tree-item k-tree-l1 k-edge-mark is-edge-batch"
+            :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'safe' }"
+            :aria-current="kindFilter === 'all' && scopeFilter === 'safe' ? 'page' : undefined"
+            title="无引用缺失的标题与概要规范、启动加载调整与双链补全建议，支持批量应用"
+            @click="selectScope('safe')"
           >
-            {{ safeCount }}
-          </span>
-        </button>
+            <span class="k-tree-lead">
+              <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span class="k-truncate">可批量应用</span>
+            </span>
+            <span
+              class="k-count"
+              :class="{
+                'is-safe': safeCount > 0 && !(kindFilter === 'all' && scopeFilter === 'safe'),
+              }"
+            >
+              {{ safeCount }}
+            </span>
+          </button>
+        </div>
       </nav>
 
       <template v-if="nonZeroKinds.length > 0">
         <div class="k-rail-divider" aria-hidden="true" />
         <div class="k-rail-section-title">建议类型</div>
-        <nav class="tree-group" aria-label="按建议类型筛选">
+        <nav class="k-tree-group" aria-label="按建议类型筛选">
           <button
             v-for="item in nonZeroKinds"
             :key="item.kind"
@@ -189,7 +189,7 @@ function openFailureDetailsPopover() {
             :aria-current="kindFilter === item.kind ? 'page' : undefined"
             @click="selectKind(item.kind)"
           >
-            <span class="tree-item-lead">
+            <span class="k-tree-lead">
               <UIcon
                 :name="dreamKindIcons[item.kind]"
                 class="k-icon-14 k-icon-muted"
@@ -256,7 +256,7 @@ function openFailureDetailsPopover() {
               variant="outline"
               :icon="icons.tidy"
               :disabled="tidyMenuDisabled"
-              title="逐条规范标题、补概要并归档旧日志"
+              title="逐条规范标题、补全概要并归档旧日志"
               block
               class="justify-start gap-1.5 px-2 py-1"
             >
@@ -283,7 +283,7 @@ function openFailureDetailsPopover() {
             :icon="icons.tidy"
             :disabled="tidySingleDisabled"
             :title="
-              tidyPendingCount > 0 ? '逐条规范标题、补概要并归档旧日志' : '当前暂无待规范记忆'
+              tidyPendingCount > 0 ? '逐条规范标题、补全概要并归档旧日志' : '当前暂无待规范记忆'
             "
             block
             class="justify-start gap-1.5 px-2 py-1"
@@ -431,7 +431,7 @@ function openFailureDetailsPopover() {
             class="flex-1 justify-start gap-1.5 px-2 py-1"
             @click="emit('retryFailed')"
           >
-            仅重试（{{ latestRetryableShortIds.length }}）
+            重试失败项（{{ latestRetryableShortIds.length }}）
           </UButton>
           <UButton
             v-if="latestFailedItems.length > 0"
@@ -442,7 +442,7 @@ function openFailureDetailsPopover() {
             class="py-1"
             @click="openFailureDetailsPopover"
           >
-            明细
+            查看详情
           </UButton>
         </div>
       </template>
@@ -450,18 +450,18 @@ function openFailureDetailsPopover() {
       <!-- 空闲摘要态 -->
       <template v-else>
         <div class="status-row">
-          <span class="status-label">
+          <span class="status-label">自动整理</span>
+          <span class="status-val-group tabular-nums">
             <span
               class="status-sq"
               :class="hasEnabledSchedule ? 'is-on' : 'is-off'"
               aria-hidden="true"
             />
-            <span>自动整理</span>
+            <span class="k-truncate status-val">{{ scheduleSummaryText }}</span>
           </span>
-          <span class="k-truncate status-val tabular-nums">{{ scheduleSummaryText }}</span>
         </div>
         <div class="status-row">
-          <span class="status-label">最近评估</span>
+          <span class="status-label">上次整理</span>
           <span
             v-if="state?.lastRunAt"
             class="k-truncate status-val tabular-nums"
@@ -516,17 +516,6 @@ function openFailureDetailsPopover() {
 </template>
 
 <style scoped>
-.tree-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tree-item-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
 .k-count.is-hot {
   font-weight: 600;
   color: var(--ui-error);
@@ -534,18 +523,6 @@ function openFailureDetailsPopover() {
 .k-count.is-safe {
   font-weight: 500;
   color: var(--ui-success);
-}
-.risk-swatch {
-  display: inline-block;
-  flex: none;
-  width: 3px;
-  height: 11px;
-}
-.risk-swatch.is-review {
-  background: var(--ui-error);
-}
-.risk-swatch.is-safe {
-  background: var(--ui-success);
 }
 .rail-actions {
   display: flex;
@@ -643,6 +620,13 @@ function openFailureDetailsPopover() {
 }
 .status-sq.is-off {
   background: var(--ui-text-dimmed);
+}
+.status-val-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
 }
 .status-val {
   color: var(--ui-text-toned);
