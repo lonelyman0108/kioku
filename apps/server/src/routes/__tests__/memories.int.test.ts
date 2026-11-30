@@ -714,6 +714,8 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const preview = BootPreviewResponse.parse(await previewRes.json())
     expect(preview.keyName).toBe('Work Claude')
     expect(preview.hostLimit).toBe(9_500)
+    expect(preview.rendered.length).toBe(preview.totalRenderedChars)
+    expect(preview.rendered).toContain(globalShort.entry.title)
     expect(preview.expanded.map((e) => e.shortId)).toEqual([globalShort.entry.shortId])
     expect(preview.indexed.map((e) => e.shortId)).toEqual([indexDoc.entry.shortId])
     expect(preview.excluded.find((e) => e.shortId === scopedRuntime.entry.shortId)?.reason).toBe(

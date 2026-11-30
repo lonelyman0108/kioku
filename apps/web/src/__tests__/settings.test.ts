@@ -42,6 +42,7 @@ import modelSettings from '../components/ModelSettings.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopover from '../components/OrganizeStatusPopover.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
@@ -88,7 +89,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain('api.purgeModelUsage')
 
     expect(backgroundTasksIndicator).toContain('modelUsageRoute')
-    expect(organizeIndexRail).toContain('modelUsageRoute')
+    expect(organizeStatusPopover).toContain('modelUsageRoute')
     expect(inboxPage).toContain('modelUsageRoute')
     expect(settingsPaneShell).toContain('modelUsageRoute')
   })
@@ -176,7 +177,13 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain('shouldGuideToRouting')
     expect(modelLibrarySettings).toContain('toggleRevealApiKey')
     expect(modelLibrarySettings).toContain('<span>使用中</span>')
-    expect(modelLibrarySettings).toContain('已绑定')
+    expect(modelLibrarySettings).not.toContain('<span>已绑定</span>')
+    expect(modelLibrarySettings).not.toContain('功能占用')
+    expect(modelLibrarySettings).not.toContain('未占用')
+    expect(modelLibrarySettings).toContain('模型 ID')
+    expect(modelLibrarySettings).toContain('显示名称')
+    expect(modelLibrarySettings).toContain('关联功能')
+    expect(modelLibrarySettings).toContain('未使用')
     expect(modelLibrarySettings).toContain('scrollIntoView')
 
     // 功能选用视图：嵌入→深度整理→快速任务顺序、悬空引用阻断、三态嵌入提示、思考等级联动禁用与槽位探测
@@ -297,7 +304,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
 
     const chatItems = buildModelSelectItems(providers, 'chat_llm', bindings.fast.modelRef)
     expect(chatItems.map((i) => i.label)).toEqual([
-      '不启用',
+      '未启用',
       '主力网关 / 主力推理（gpt-5）',
       '备用本地 / qwen3:8b（所属渠道已停用）',
     ])
@@ -345,7 +352,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
         ],
         bindings,
       ),
-    ).toContain('第 1 个模型：请填写模型名称')
+    ).toContain('第 1 个模型：请填写模型 ID')
     expect(
       validateProvidersDraft(
         [{ ...okDraft[0]!, clearKey: false, apiKey: 'k'.repeat(1025) }],
@@ -608,7 +615,8 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(credentialsPage).toContain('route.query.new')
     expect(credentialsPage).toContain("newFlag !== '1'")
     expect(backgroundTasksIndicator).toContain("settingsRoute('routing')")
-    expect(organizeIndexRail).toContain("settingsRoute('schedule')")
+    expect(organizeStatusPopover).toContain("settingsRoute('schedule')")
+    expect(organizeStatusPopover).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain("settingsRoute('routing')")
     expect(organizeIndexRail).toContain('前往功能选用')
     expect(organizeIndexRail).not.toContain('前往模型设置')
@@ -690,7 +698,8 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(keysSettings).toContain('<SettingsPaneShell')
     expect(keysSettings).toContain('canvas-max="1320px"')
     expect(keysSettings).not.toContain('margin-inline: auto')
-    expect(keysSettings).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
+    expect(keysSettings).not.toContain('客户端配置示例')
+    expect(keysSettings).not.toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
     expect(keysSettings).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
     expect(keysSettings).toContain('head-authorize-btn')
     expect(keysSettings).toContain('.revoked-summary')

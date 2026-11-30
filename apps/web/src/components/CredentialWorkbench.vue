@@ -22,7 +22,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import { confirmDiscard, hasUnsavedChanges } from '../composables/unsavedChanges'
+import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import {
   applyRevealedValuesToEditRows,
@@ -920,12 +920,12 @@ function reloadLatestForEdit() {
   void initEditForm(props.credential)
 }
 
-function dismissExternalUpdateNotice() {
-  externalUpdateNotice.value = false
-}
+const dismissExternalUpdateNotice = () => (externalUpdateNotice.value = false)
 
-function requestCancelForm() {
-  if (isFormDirty.value && !confirmDiscard()) return
+async function requestCancelForm() {
+  if (formSaving.value) return
+  if (isFormDirty.value && !(await confirmDiscard(DISCARD_EDIT))) return
+  if (formSaving.value || props.mode === 'read') return
   externalUpdateNotice.value = false
   clearFormSensitiveValues(true)
   clearLocalSecrets()
@@ -1119,7 +1119,7 @@ defineExpose({
                     </div>
 
                     <div class="k-popover-body">
-                      <div class="pin-mode-list" role="radiogroup" aria-label="选择允许场域策略">
+                      <div class="pin-mode-list" role="radiogroup" aria-label="允许场域策略">
                         <button
                           type="button"
                           role="radio"
@@ -1559,7 +1559,7 @@ defineExpose({
             <SegmentedChoice
               :model-value="form.kind"
               :items="TEMPLATE_OPTIONS"
-              label="选择凭据类型模板"
+              label="凭据类型模板"
               @update:model-value="switchTemplateKind"
             />
           </div>
@@ -1774,7 +1774,7 @@ defineExpose({
               <SegmentedChoice
                 v-model="form.scopeMode"
                 :items="FORM_SCOPE_OPTIONS"
-                label="允许场域模式"
+                label="允许场域策略"
               />
               <div v-if="form.scopeMode === 'scoped'" class="realm-chip-row">
                 <UButton

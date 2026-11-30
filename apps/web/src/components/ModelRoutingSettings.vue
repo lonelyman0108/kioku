@@ -62,7 +62,7 @@ export function formatModelDisplay(
   ref: ModelRef | null,
   expectedKind: ModelKind,
 ): string {
-  if (!ref) return '不启用'
+  if (!ref) return '未启用'
   const resolved = resolveModelTarget(providers, ref, expectedKind)
   return resolved
     ? formatProviderModelLabel(resolved.provider, resolved.model)
@@ -74,7 +74,7 @@ export function buildModelSelectItems(
   kind: ModelKind,
   currentRef: ModelRef | null,
 ): { value: string; label: string }[] {
-  const items = [{ value: UNASSIGNED_MODEL_VALUE, label: '不启用' }]
+  const items = [{ value: UNASSIGNED_MODEL_VALUE, label: '未启用' }]
   const seen = new Set([UNASSIGNED_MODEL_VALUE])
   for (const provider of providers) {
     for (const model of provider.models) {
@@ -111,7 +111,7 @@ export function validateRoutingDraft(
     .filter(([, ref, kind]) => ref && !resolveModelTarget(providers, ref, kind))
     .map(([label]) => label)
   return broken.length
-    ? `「${broken.join('、')}」存在未找到的模型引用，请重新选择或改为不启用`
+    ? `「${broken.join('、')}」存在未找到的模型引用，请重新选择或改为未启用`
     : null
 }
 
@@ -153,7 +153,7 @@ export function resolveSlotEffortState(
     if (!draft.organize.modelRef) {
       return {
         disabled: true,
-        reason: '当前未选用深度整理对话模型，选用模型后可调整思考等级。',
+        reason: '未启用深度整理对话模型，启用后可调整思考等级。',
       }
     }
     return { disabled: false, reason: null }
@@ -162,7 +162,7 @@ export function resolveSlotEffortState(
     if (!draft.fast.modelRef) {
       return {
         disabled: true,
-        reason: '未选用快速任务对话模型，选用模型后可调整思考等级。',
+        reason: '未启用快速任务对话模型，启用后可调整思考等级。',
       }
     }
     return { disabled: false, reason: null }
@@ -170,7 +170,7 @@ export function resolveSlotEffortState(
   if (!draft.organize.modelRef) {
     return {
       disabled: true,
-      reason: '当前跟随深度整理，请先在上方为深度整理选用模型，或切换为单独指定模型。',
+      reason: '当前跟随深度整理，请先在上方启用深度整理对话模型，或切换为单独指定模型。',
     }
   }
   if (!organizeTarget) {
@@ -273,7 +273,7 @@ const SLOT_DEFS: readonly {
     title: '深度整理',
     icon: icons.sparkles,
     kind: 'chat_llm',
-    lead: '用于增量整理、规范整理、查重与关联与按说明修订建议；不配置时基础存储、双链与检索仍完整可用。',
+    lead: '用于增量整理、规范整理、查重与关联，以及按说明修订；未启用时基础存储、双链与检索仍完整可用。',
   },
   {
     id: 'fast',
@@ -281,7 +281,7 @@ const SLOT_DEFS: readonly {
     icon: icons.trigger,
     kind: 'chat_llm',
     lead: '用于会话摘要抽取、随手记规划等轻量任务；可跟随深度整理，也可单独指定更轻快的模型并降低思考等级。',
-    effortHintExtra: '轻量任务建议关闭或选低档位。',
+    effortHintExtra: '轻量任务建议关闭或选低等级。',
   },
 ]
 
@@ -355,7 +355,7 @@ const slotPanels = computed(() =>
       ready,
       hasModels: providers.value.some((p) => p.models.some((m) => m.kind === meta.kind)),
       emptyModelText: `模型库中尚未添加${kindWord}模型。`,
-      selectLabel: `选用${kindWord}模型`,
+      selectLabel: `${kindWord}模型`,
       disabledEffect: meta.id === 'embedding' ? '向量索引' : meta.title,
       showSelector,
       modelRef,
@@ -569,7 +569,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
         variant="outline"
         :icon="icons.models"
         :to="settingsRoute('models')"
-        label="管理模型库"
+        label="模型库"
         class="shrink-0 whitespace-nowrap"
       />
     </template>
@@ -615,7 +615,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             <template v-if="!resolvedOrganizeTarget.provider.enabled">（所属渠道已停用）</template>
           </span>
           <span v-else class="text-warning">{{
-            draft.organize.modelRef ? '深度整理所选模型未找到' : '深度整理尚未绑定对话模型'
+            draft.organize.modelRef ? '深度整理所选模型未找到' : '深度整理未启用对话模型'
           }}</span>
         </div>
       </template>
@@ -663,7 +663,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           tone="neutral"
           flush
         >
-          当前为「单独指定模型」且设为「不启用」，会话摘要抽取与随手记规划等快速任务将暂停，不会自动回退到深度整理模型。
+          当前为「单独指定模型」且设为「未启用」，会话摘要抽取与随手记规划等快速任务将暂停，不会自动回退到深度整理模型。
         </NoteLine>
 
         <NoteLine v-if="slot.target && !slot.target.provider.enabled" tone="warning" flush>
@@ -718,8 +718,8 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             <UIcon :name="icons.gauge" class="k-icon-13 k-icon-muted" aria-hidden="true" />
             <span>{{
               slot.effortWire
-                ? `思考档位：${reasoningEffortLabels[slot.effort]}（${slot.effortWire}）`
-                : '跟随模型默认'
+                ? `${reasoningEffortLabels[slot.effort]}（${slot.effortWire}）`
+                : reasoningEffortLabels[slot.effort]
             }}</span>
           </span>
         </div>

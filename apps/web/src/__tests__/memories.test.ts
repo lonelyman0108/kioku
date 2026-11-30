@@ -20,6 +20,7 @@ import memoryList from '../components/MemoryList.vue?raw'
 import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
 import modelSettings from '../components/ModelSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopover from '../components/OrganizeStatusPopover.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
 import secretAlertBox from '../components/SecretAlertBox.vue?raw'
@@ -294,7 +295,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(inboxPage).toContain('redirectedBacklinkCount')
     expect(inboxPage).toContain('link_entries')
     expect(inboxPage).toContain('adjust_boot_mode')
-    expect(organizeIndexRail).toContain('popover-schedules')
+    expect(organizeStatusPopover).toContain('popover-schedules')
 
     expect(dreamSuggestionCard).toContain('affectedBacklinkCount')
     expect(dreamSuggestionCard).toContain('proposedLinks')

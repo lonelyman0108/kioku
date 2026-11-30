@@ -316,7 +316,13 @@ export const theme = {
     defaultVariants: { fixed: true },
   },
   select: {
-    slots: { content: 'ring-rule', item: popupItem },
+    slots: {
+      content:
+        'w-auto min-w-(--reka-select-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
+      item: popupItem,
+      itemLabel: 'text-clip whitespace-normal wrap-break-word',
+      itemDescription: 'text-clip whitespace-normal wrap-break-word',
+    },
     variants: {
       size: {
         xs: { ...fieldSizes.xs, ...menuSizes.xs },
@@ -334,7 +340,13 @@ export const theme = {
     defaultVariants: { fixed: true },
   },
   selectMenu: {
-    slots: { content: 'ring-rule', item: popupItem },
+    slots: {
+      content:
+        'w-auto min-w-(--reka-combobox-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
+      item: popupItem,
+      itemLabel: 'text-clip whitespace-normal wrap-break-word',
+      itemDescription: 'text-clip whitespace-normal wrap-break-word',
+    },
     variants: {
       size: {
         xs: { ...fieldSizes.xs, ...menuSizes.xs },

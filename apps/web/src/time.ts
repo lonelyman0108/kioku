@@ -1,4 +1,49 @@
 const pad = (n: number) => String(n).padStart(2, '0')
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
+const HOUR_MS = 3_600_000
+const DREAM_CRON_OFFSET_MS = 41 * 60_000
+
+// 统一定时整理周期文案：24 小时内及整 24 小时展示为小时，超过 24 小时的整天展示为天
+export function formatScheduleInterval(hours: number): string {
+  if (!Number.isFinite(hours) || hours < 1) return ''
+  if (hours > 24 && hours % 24 === 0) {
+    return `每 ${hours / 24} 天`
+  }
+  return `每 ${hours} 小时`
+}
+
+// 格式化计划执行时间：当日/次日/一周内按本地日历展示「今日/明日/周几 HH:mm」，更远回落到短日期
+export function formatScheduledTime(iso: string, now: Date = new Date()): string {
+  const target = new Date(iso)
+  if (Number.isNaN(target.getTime())) return ''
+  if (target.getTime() < now.getTime()) return '即将执行'
+  const clock = `${pad(target.getHours())}:${pad(target.getMinutes())}`
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
+  const dayDiff = Math.round((targetStart - todayStart) / 86_400_000)
+  if (dayDiff === 0) return `今日 ${clock}`
+  if (dayDiff === 1) return `明日 ${clock}`
+  if (dayDiff > 1 && dayDiff < 7) return `${WEEKDAYS[target.getDay()]!} ${clock}`
+  return formatShort(iso, now)
+}
+
+// 与后端每小时第 41 分巡检节拍保持一致，用于定时计划页编辑未保存草稿时实时预估
+export function estimateNextDreamRunAt(
+  lastRunAt: string | null,
+  intervalHours: number,
+  now: Date = new Date(),
+): string | null {
+  if (!Number.isFinite(intervalHours) || intervalHours < 1) return null
+  const nowMs = now.getTime()
+  if (!Number.isFinite(nowMs)) return null
+  const lastMs = lastRunAt ? Date.parse(lastRunAt) : Number.NaN
+  const targetMs = Number.isFinite(lastMs)
+    ? Math.max(nowMs, lastMs + intervalHours * HOUR_MS)
+    : nowMs
+  const hourStart = Math.floor(targetMs / HOUR_MS) * HOUR_MS
+  const candidate = hourStart + DREAM_CRON_OFFSET_MS
+  return new Date(candidate >= targetMs ? candidate : candidate + HOUR_MS).toISOString()
+}
 
 // 本地日期，例如 2026-10-31
 export const localDate = (d: Date) =>

@@ -35,6 +35,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import {
+  cancelUnsavedConfirm,
+  confirmDiscardDraft,
+  DISCARD_CAPTURE_DRAFT_OPTIONS,
+  isUnsavedConfirmOpen,
+} from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
@@ -250,11 +256,17 @@ async function focusInput() {
   }
 }
 
+const CAPTURE_CONFIRM_OPTIONS = {
+  ...DISCARD_CAPTURE_DRAFT_OPTIONS,
+  scope: Symbol('quick-capture'),
+}
+
 watch(
   open,
   async (visible) => {
     if (!visible) {
       abortPending()
+      cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
       plainConfirmOpen.value = false
       discardConfirmOpen.value = false
       captureModalOpen.value = false
@@ -642,10 +654,8 @@ function applyPlanResponse(res: CapturePlanResponse) {
   }
 }
 
-function confirmDiscardCustomDraft(): boolean {
-  if (!hasCustomDraft.value) return true
-  return window.confirm('已修改正文内容，切换后将放弃当前改动。确定继续？')
-}
+const confirmDiscardCustomDraft = () =>
+  !hasCustomDraft.value ? Promise.resolve(true) : confirmDiscardDraft(CAPTURE_CONFIRM_OPTIONS)
 
 async function runCapturePlan(targetId?: string) {
   const text = rawText.value.trim()
@@ -712,45 +722,31 @@ function cancelLoading() {
   step.value = loadingReturnStep
 }
 
-function requestClose() {
-  if (
-    applyBusy.value ||
+const hasNestedModal = computed(
+  () =>
     captureModalOpen.value ||
     plainConfirmOpen.value ||
-    discardConfirmOpen.value
-  ) {
-    return
-  }
-  if (step.value === 'loading') {
-    cancelLoading()
-    return
-  }
+    discardConfirmOpen.value ||
+    isUnsavedConfirmOpen.value,
+)
+function requestClose() {
+  if (applyBusy.value || hasNestedModal.value) return
+  if (step.value === 'loading') return cancelLoading()
   if (hasUnsavedDraft.value) {
     discardConfirmOpen.value = true
     return
   }
   open.value = false
 }
-
-function onModalOpenChange(next: boolean) {
-  if (!next) {
-    requestClose()
-    return
-  }
-  open.value = true
-}
-
-function onClosePrevent() {
-  requestClose()
-}
-
+const onModalOpenChange = (next: boolean) => (next ? (open.value = true) : requestClose())
+const onClosePrevent = () => requestClose()
 function confirmDiscardAndClose() {
   discardConfirmOpen.value = false
   open.value = false
 }
 
-function backToInput() {
-  if (!confirmDiscardCustomDraft()) return
+async function backToInput() {
+  if (!(await confirmDiscardCustomDraft()) || !open.value || applyBusy.value) return
   error.value = null
   versionConflict.value = false
   editingDiff.value = false
@@ -766,10 +762,10 @@ function applyLocalAppend(content: string, heading: string | null) {
   selectedSection.value = res.matchedHeading ?? END_SECTION
 }
 
-function selectCandidate(cand: CaptureCandidate) {
+async function selectCandidate(cand: CaptureCandidate) {
   if (applyBusy.value) return
   if (viewAction.value !== 'create' && targetShortId.value === cand.shortId) return
-  if (!confirmDiscardCustomDraft()) return
+  if (!(await confirmDiscardCustomDraft()) || !open.value || applyBusy.value) return
 
   if (plan.value && plan.value.targetShortId === cand.shortId && plan.value.action !== 'create') {
     restorePlanTargetState(plan.value)
@@ -792,17 +788,21 @@ function selectCandidate(cand: CaptureCandidate) {
   reason.value = `已切换目标「${cand.title}」，将在文档末尾直接追加。`
 }
 
-function onSectionChange(value: string) {
+async function onSectionChange(value: string) {
   if (applyBusy.value || editingDiff.value || !beforeContent.value) return
-  if (!confirmDiscardCustomDraft()) return
+  if (!(await confirmDiscardCustomDraft()) || !open.value || applyBusy.value || editingDiff.value) {
+    return
+  }
+  if (!beforeContent.value) return
   const heading = value === END_SECTION ? null : value
   applyLocalAppend(beforeContent.value, heading)
   reason.value = heading ? `将在「${heading}」小节末尾直接追加。` : '将在文档末尾直接追加。'
 }
 
-function switchToAppend() {
+async function switchToAppend() {
   if (applyBusy.value || !targetShortId.value) return
-  if (!confirmDiscardCustomDraft()) return
+  if (!(await confirmDiscardCustomDraft()) || !open.value || applyBusy.value) return
+  if (!targetShortId.value) return
   viewAction.value = 'update'
   manualAppendActive.value = true
   editingDiff.value = false
@@ -812,9 +812,9 @@ function switchToAppend() {
   reason.value = `已切换为文末追加至「${targetTitle.value}」。`
 }
 
-function switchToCreate() {
+async function switchToCreate() {
   if (applyBusy.value) return
-  if (!confirmDiscardCustomDraft()) return
+  if (!(await confirmDiscardCustomDraft()) || !open.value || applyBusy.value) return
   viewAction.value = 'create'
   patchKind.value = 'create'
   patchHeading.value = null
@@ -1011,9 +1011,7 @@ function onModalKeydown(event: KeyboardEvent) {
     event.defaultPrevented ||
     isImeComposing(event) ||
     !open.value ||
-    captureModalOpen.value ||
-    plainConfirmOpen.value ||
-    discardConfirmOpen.value ||
+    hasNestedModal.value ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
     event.altKey ||
@@ -1041,6 +1039,7 @@ function onModalKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onBeforeUnmount(() => {
   abortPending()
+  cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
   captureTarget.value = null
   window.removeEventListener('keydown', onModalKeydown)
 })
@@ -1055,14 +1054,7 @@ onBeforeUnmount(() => {
         ? `针对「${targetEntry.title}」生成单轮修订方案`
         : '自动匹配并归并至既有记忆'
     "
-    :dismissible="
-      !applyBusy &&
-      step !== 'loading' &&
-      !captureModalOpen &&
-      !plainConfirmOpen &&
-      !discardConfirmOpen &&
-      !hasUnsavedDraft
-    "
+    :dismissible="!applyBusy && step !== 'loading' && !hasNestedModal && !hasUnsavedDraft"
     :close="!applyBusy"
     :ui="{
       content: step === 'preview' ? 'w-[92vw] max-w-5xl sm:max-w-5xl' : 'max-w-2xl sm:max-w-2xl',

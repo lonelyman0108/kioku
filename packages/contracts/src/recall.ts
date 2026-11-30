@@ -304,6 +304,7 @@ export const BootPreviewResponse = z.object({
   globalUsedChars: z.number().int(),
   globalCapChars: z.number().int(),
   totalRenderedChars: z.number().int(),
+  rendered: z.string(),
   expanded: z.array(BootPreviewExpandedItem),
   indexed: z.array(BootPreviewCatalogItem),
   demoted: z.array(BootPreviewCatalogItem),

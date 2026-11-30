@@ -38,7 +38,11 @@ import EmptyState from '../components/ui/EmptyState.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
-import { confirmDiscard, useUnsavedChangesGuard } from '../composables/unsavedChanges'
+import {
+  confirmDiscard,
+  confirmDiscardDraft,
+  useUnsavedChangesGuard,
+} from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { icons } from '../icons'
@@ -74,7 +78,7 @@ import {
   latestInboxFailureTimestamp,
   shouldShowInboxFailureBanner,
 } from '../taskCenter'
-import { formatRelative, formatTime } from '../time'
+import { formatRelative, formatScheduleInterval, formatTime } from '../time'
 import {
   readStoredString,
   subscribeStoredString,
@@ -121,6 +125,7 @@ const data = computed(() => inboxQuery.data.value ?? null)
 const items = computed(() => data.value?.items ?? [])
 const tidyPendingCount = computed(() => data.value?.tidyPendingCount ?? 0)
 const state = computed(() => data.value?.dreamState ?? null)
+const organizeModel = computed(() => data.value?.organizeModel ?? null)
 const progress = computed(() => state.value?.progress ?? null)
 const latestRun = computed(() => state.value?.recentRuns[0] ?? null)
 const latestFailureRun = computed(() => findLatestInboxFailureRun(state.value))
@@ -222,7 +227,8 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       icon: icons.sparkles,
       enabled: sc?.standard.enabled ?? s?.enabled ?? false,
       intervalHours: sc?.standard.intervalHours ?? s?.intervalHours ?? 24,
-      lastRunAt: sc?.standard.lastRunAt ?? null,
+      lastRunAt: sc?.standard.lastRunAt ?? s?.lastRunAt ?? null,
+      nextRunAt: sc?.standard.nextRunAt ?? null,
     },
     {
       mode: 'cross_memory',
@@ -231,6 +237,7 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       enabled: sc?.crossMemory.enabled ?? false,
       intervalHours: sc?.crossMemory.intervalHours ?? 168,
       lastRunAt: sc?.crossMemory.lastRunAt ?? null,
+      nextRunAt: sc?.crossMemory.nextRunAt ?? null,
     },
     {
       mode: 'tidy',
@@ -239,6 +246,7 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
       enabled: sc?.tidy.enabled ?? false,
       intervalHours: sc?.tidy.intervalHours ?? 72,
       lastRunAt: sc?.tidy.lastRunAt ?? null,
+      nextRunAt: sc?.tidy.nextRunAt ?? null,
     },
   ]
 })
@@ -252,13 +260,6 @@ const scheduleSummaryText = computed(() => {
   }
   return `定时已开 ${enabled.length} 项`
 })
-
-function formatScheduleInterval(hours: number): string {
-  if (hours >= 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天`
-  }
-  return `每 ${hours} 小时`
-}
 
 // ---- 风险等级判定与队列摘要文本 ----
 const baseEntryOf = baseEntryOfSuggestion
@@ -448,44 +449,39 @@ function discardActiveCardDraft() {
   activeCardDirty.value = false
 }
 
-function confirmSwitchAway(): boolean {
+async function confirmSwitchAway(): Promise<boolean> {
   if (cardRef.value?.isReviseBusy()) return false
-  const hasDraft = activeCardDirty.value || Boolean(cardRef.value?.hasUnsavedDraft())
-  if (!hasDraft) return true
-  if (activeCardDirty.value) {
-    if (!confirmDiscard()) return false
-  } else if (!window.confirm('有未保存的改动，离开后将丢失。确定离开？')) {
-    return false
-  }
+  if (!activeCardDirty.value && !cardRef.value?.hasUnsavedDraft()) return true
+  const ok = activeCardDirty.value ? await confirmDiscard() : await confirmDiscardDraft()
+  if (!ok || cardRef.value?.isReviseBusy()) return false
   discardActiveCardDraft()
   return true
 }
 
-function setScopeFilter(next: OrganizeScopeFilter) {
+async function setScopeFilter(next: OrganizeScopeFilter) {
   if (next === scopeFilter.value && kindFilter.value === 'all') {
     railOpen.value = false
     return
   }
-  if (!confirmSwitchAway()) return
+  if (!(await confirmSwitchAway())) return
   railOpen.value = false
   scopeFilter.value = next
   kindFilter.value = 'all'
 }
 
-function setKindFilter(next: KindFilter) {
+async function setKindFilter(next: KindFilter) {
   if (next === kindFilter.value && scopeFilter.value === 'all') {
     railOpen.value = false
     return
   }
-  if (!confirmSwitchAway()) return
+  if (!(await confirmSwitchAway())) return
   railOpen.value = false
   kindFilter.value = next
   if (next !== 'all') scopeFilter.value = 'all'
 }
 
-function resetFilter() {
-  if (!isFiltered.value) return
-  if (!confirmSwitchAway()) return
+async function resetFilter() {
+  if (!isFiltered.value || !(await confirmSwitchAway())) return
   scopeFilter.value = 'all'
   kindFilter.value = 'all'
 }
@@ -613,9 +609,8 @@ function relatedTotalCount(id: string): number {
   return siblings ? siblings.length + 1 : 0
 }
 
-function selectRelatedSuggestion(id: string) {
-  if (id === selectedId.value) return
-  if (!confirmSwitchAway()) return
+async function selectRelatedSuggestion(id: string) {
+  if (id === selectedId.value || !(await confirmSwitchAway())) return
   if (!orderedVisibleItems.value.some((item) => item.id === id)) {
     scopeFilter.value = 'all'
     kindFilter.value = 'all'
@@ -648,14 +643,13 @@ const activeCardBusyOrEditing = computed(() =>
   Boolean(cardRef.value?.isEditing() || cardRef.value?.isReviseBusy()),
 )
 
-function selectSuggestion(id: string) {
-  if (id === selectedId.value) return
-  if (!confirmSwitchAway()) return
+async function selectSuggestion(id: string) {
+  if (id === selectedId.value || !(await confirmSwitchAway())) return
   selectedId.value = id
 }
 
-function backToQueue() {
-  if (!confirmSwitchAway()) return
+async function backToQueue() {
+  if (!(await confirmSwitchAway())) return
   selectedId.value = null
 }
 
@@ -1411,21 +1405,19 @@ async function batchDismissSelected() {
 }
 
 // ---- 键盘快捷审校流（J/K 切换、A 应用非高风险、E 编辑、D 确认忽略、Esc 退出） ----
-function hasOpenOverlay(): boolean {
-  if (
+const isQueueBusy = () => Boolean(busyId.value || batchBusy.value || batchDismissBusy.value)
+const hasOpenOverlay = () =>
+  Boolean(
     sweepOpen.value ||
     railOpen.value ||
     recalcOpen.value ||
-    pendingDreamConfirm.value !== null ||
-    pendingActionConfirm.value !== null
-  ) {
-    return true
-  }
-  return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
-}
+    pendingDreamConfirm.value ||
+    pendingActionConfirm.value ||
+    document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'),
+  )
 
-function stepSuggestion(delta: -1 | 1) {
-  if (busyId.value || batchBusy.value || batchDismissBusy.value) return
+async function stepSuggestion(delta: -1 | 1) {
+  if (isQueueBusy()) return
   const list = orderedVisibleItems.value
   if (!list.length) return
   const currentIndex = activeIndex.value
@@ -1434,15 +1426,13 @@ function stepSuggestion(delta: -1 | 1) {
       ? currentIndex < 0
         ? 0
         : Math.min(list.length - 1, currentIndex + 1)
-      : currentIndex <= 0
-        ? 0
-        : currentIndex - 1
+      : Math.max(0, currentIndex - 1)
   const target = list[nextIndex]
-  if (target && target.id !== selectedId.value) {
-    if (!confirmSwitchAway()) return
-    selectedId.value = target.id
-    scrollSelectedRowIntoView(target.id)
-  }
+  if (!target || target.id === selectedId.value) return
+  if (!(await confirmSwitchAway())) return
+  if (isQueueBusy() || !orderedVisibleItems.value.some((s) => s.id === target.id)) return
+  selectedId.value = target.id
+  scrollSelectedRowIntoView(target.id)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -1452,9 +1442,7 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (editing) {
       event.preventDefault()
-      if (cardRef.value?.canCloseEditor()) {
-        cardRef.value.requestCloseEditor()
-      }
+      if (cardRef.value?.canCloseEditor()) void cardRef.value.requestCloseEditor()
       return
     }
     if (isTextInputTarget(event.target)) return
@@ -1463,7 +1451,7 @@ function onKeydown(event: KeyboardEvent) {
       fullscreen.value = false
     } else if (isPhone.value && selectedId.value) {
       event.preventDefault()
-      backToQueue()
+      void backToQueue()
     }
     return
   }
@@ -1475,7 +1463,7 @@ function onKeydown(event: KeyboardEvent) {
   if (key === 'j' || key === 'k') {
     if (!orderedVisibleItems.value.length) return
     event.preventDefault()
-    stepSuggestion(key === 'j' ? 1 : -1)
+    void stepSuggestion(key === 'j' ? 1 : -1)
     return
   }
 
@@ -1554,6 +1542,7 @@ onBeforeUnmount(() => {
         :has-chat-model="hasChatModel"
         :me-loaded="Boolean(me.data.value)"
         :state="state"
+        :organize-model="organizeModel"
         :schedule-items="scheduleItems"
         :schedule-summary-text="scheduleSummaryText"
         :running-stage-label="runningStageLabel"

@@ -16,6 +16,7 @@ import {
   TopicList,
 } from './entries'
 import { normalizeShortId, ShortId } from './links'
+import { ReasoningEffort } from './settings'
 
 export const DREAM_KINDS = [
   'distill_episode',
@@ -254,6 +255,7 @@ export const DreamModeScheduleState = z.object({
   enabled: z.boolean(),
   intervalHours: z.number().int(),
   lastRunAt: z.string().nullable(),
+  nextRunAt: z.string().nullable(),
 })
 export type DreamModeScheduleState = z.infer<typeof DreamModeScheduleState>
 
@@ -333,11 +335,22 @@ export const DreamSuggestionView = z.object({
 })
 export type DreamSuggestionView = z.infer<typeof DreamSuggestionView>
 
+export const OrganizeModelSummary = z.object({
+  configured: z.boolean(),
+  providerName: z.string().nullable(),
+  providerEnabled: z.boolean(),
+  model: z.string().nullable(),
+  label: z.string().nullable(),
+  reasoningEffort: ReasoningEffort,
+})
+export type OrganizeModelSummary = z.infer<typeof OrganizeModelSummary>
+
 export const InboxResponse = z.object({
   items: z.array(DreamSuggestionView),
   pendingCount: z.number().int(),
   tidyPendingCount: z.number().int().min(0),
   dreamState: DreamState,
+  organizeModel: OrganizeModelSummary,
   embeddingBackfill: EmbeddingBackfillState.optional(),
 })
 export type InboxResponse = z.infer<typeof InboxResponse>

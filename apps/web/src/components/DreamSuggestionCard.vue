@@ -31,6 +31,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { confirmDiscardDraft, DISCARD_DRAFT_OPTIONS } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { replaceMatchAtRange } from '../credentials'
@@ -691,14 +692,10 @@ function closeEditor() {
   showEditLatestDiff.value = false
 }
 
-function requestCloseEditor() {
+async function requestCloseEditor() {
   if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
-  if (
-    hasUnsavedDraft.value &&
-    !window.confirm('有未保存的草稿改动，取消编辑后将丢失。确定取消？')
-  ) {
-    return
-  }
+  if (hasUnsavedDraft.value && !(await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS))) return
+  if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
   closeEditor()
 }
 
@@ -1899,7 +1896,7 @@ defineExpose({
                 <SegmentedChoice
                   v-model="draft.bootMode"
                   :items="bootModeChoices"
-                  label="选择启动加载方式"
+                  label="启动加载方式"
                   compact
                 />
               </UFormField>
@@ -3170,7 +3167,7 @@ defineExpose({
             <SegmentedChoice
               v-model="draft.bootMode"
               :items="bootModeChoices"
-              label="选择启动加载方式"
+              label="启动加载方式"
               compact
             />
           </UFormField>

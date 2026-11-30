@@ -3875,7 +3875,6 @@ export class EntryService {
     const rendered = formatBootBlock(detailed.boot, GUIDANCE, {
       catalogBudget: effectiveCatalogBudget,
     })
-
     return {
       keyName,
       runtimeFamily: effectiveRuntime,
@@ -3888,6 +3887,7 @@ export class EntryService {
       globalUsedChars: detailed.globalUsedChars,
       globalCapChars: detailed.globalCapChars,
       totalRenderedChars: rendered.length,
+      rendered,
       expanded: detailed.expanded,
       indexed: detailed.indexed,
       demoted: detailed.demoted,

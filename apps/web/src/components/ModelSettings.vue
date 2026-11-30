@@ -50,7 +50,13 @@ import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
 import { modelUsageRoute, settingsRoute } from '../routes'
-import { formatRelative, formatTime } from '../time'
+import {
+  estimateNextDreamRunAt,
+  formatRelative,
+  formatScheduledTime,
+  formatScheduleInterval,
+  formatTime,
+} from '../time'
 import ModelLibrarySettings from './ModelLibrarySettings.vue'
 import ModelRoutingSettings, { resolveModelTarget } from './ModelRoutingSettings.vue'
 import SettingsPaneShell, { useModelsSettingsSync } from './SettingsPaneShell.vue'
@@ -127,25 +133,17 @@ const { settingsQuery, inboxQuery, saving, toast, queryClient, bindDirty, commit
     },
   })
 
-function formatHoursHuman(hours: number): string {
-  if (!Number.isFinite(hours) || hours < 1) return ''
-  if (hours === 12) return '每半天'
-  if (hours === 24) return '每天'
-  if (hours === 168) return '每周'
-  if (hours % 168 === 0) return `每 ${hours / 168} 周`
-  return hours > 24 && hours % 24 === 0 ? `每 ${hours / 24} 天` : `每 ${hours} 小时`
-}
+const formatHoursHuman = formatScheduleInterval
 
-function formatNextRunHint(lastRunAt: string | null, intervalHours: number): string | null {
-  const lastMs =
-    lastRunAt && Number.isFinite(intervalHours) && intervalHours >= 1 ? Date.parse(lastRunAt) : NaN
-  if (!Number.isFinite(lastMs)) return null
-  const diffMs = lastMs + intervalHours * 3_600_000 - now.value.getTime()
-  if (diffMs <= 60_000) return '即将执行'
-  const diffMin = Math.round(diffMs / 60_000)
-  if (diffMin < 60) return `约 ${diffMin} 分钟后`
-  const diffHours = Math.round(diffMin / 60)
-  return diffHours < 24 ? `约 ${diffHours} 小时后` : `约 ${Math.round(diffHours / 24)} 天后`
+function formatNextRunHint(
+  nextRunAt: string | null,
+  lastRunAt: string | null,
+  intervalHours: number,
+): { iso: string; text: string } | null {
+  const iso = nextRunAt ?? estimateNextDreamRunAt(lastRunAt, intervalHours, now.value)
+  if (!iso) return null
+  const text = formatScheduledTime(iso, now.value)
+  return text ? { iso, text } : null
 }
 
 const chatEnabled = computed(() => {
@@ -158,18 +156,28 @@ const chatEnabled = computed(() => {
 })
 
 const scheduleRows = computed(() => {
+  const saved = settingsQuery.data.value
   const state = inboxQuery?.data.value?.dreamState ?? null
   return SCHEDULE_DEFS.map((def) => {
     const draft = dreamDraft[def.key]
+    const savedDraft = saved ? readSaved(saved, def) : null
     const latestRun =
       (state?.recentRuns ?? []).find((r) => (r.mode ?? 'standard') === def.mode) ?? null
+    const scheduleState = state?.schedules?.[def.key] ?? null
     const scheduledAt =
       def.key === 'standard'
-        ? (state?.schedules?.standard.lastRunAt ?? state?.lastRunAt ?? null)
-        : (state?.schedules?.[def.key].lastRunAt ?? null)
+        ? (scheduleState?.lastRunAt ?? state?.lastRunAt ?? null)
+        : (scheduleState?.lastRunAt ?? null)
     const lastAt = scheduledAt ?? latestRun?.createdAt ?? null
-    const nextHint =
-      draft.enabled && chatEnabled.value ? formatNextRunHint(lastAt, draft.intervalHours) : null
+    const matchesSaved =
+      savedDraft !== null &&
+      draft.enabled === savedDraft.enabled &&
+      draft.intervalHours === savedDraft.intervalHours
+    const serverNextRunAt = matchesSaved ? (scheduleState?.nextRunAt ?? null) : null
+    const nextRun =
+      draft.enabled && chatEnabled.value && state !== null
+        ? formatNextRunHint(serverNextRunAt, scheduledAt, draft.intervalHours)
+        : null
     const runSummary = latestRun
       ? `（${dreamOutcomeLabels[latestRun.outcome]}${latestRun.suggested > 0 ? `，新增 ${latestRun.suggested} 条建议` : ''}）`
       : ''
@@ -177,7 +185,7 @@ const scheduleRows = computed(() => {
       latestRun?.id && latestRun.id !== latestRun.createdAt
         ? modelUsageRoute({ dreamRunId: latestRun.id })
         : null
-    return { ...def, def, draft, latestRun, latestRunLogRoute, runSummary, lastAt, nextHint }
+    return { ...def, def, draft, latestRun, latestRunLogRoute, runSummary, lastAt, nextRun }
   })
 })
 
@@ -193,7 +201,8 @@ const scheduleStatusPill = computed(() => ({
 const scheduleDirtyChanges = computed<SaveBarChange[]>(() => {
   const saved = settingsQuery.data.value
   if (!saved) return []
-  const fmt = (d: DreamScheduleDraft) => (d.enabled ? `每 ${d.intervalHours} 小时` : '已关闭')
+  const fmt = (d: DreamScheduleDraft) =>
+    d.enabled ? formatScheduleInterval(d.intervalHours) : '已关闭'
   return scheduleRows.value.flatMap((row) => {
     const base = readSaved(saved, row.def)
     const changed =
@@ -343,9 +352,15 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 }}</span>
               </template>
               <span v-else>上次：尚未运行</span>
-              <template v-if="row.nextHint">
+              <template v-if="row.nextRun">
                 <span class="status-sep" aria-hidden="true">·</span>
-                <span>预计下次：{{ row.nextHint }}</span>
+                <span>
+                  预计下次：<time
+                    :datetime="row.nextRun.iso"
+                    :title="formatTime(row.nextRun.iso)"
+                    >{{ row.nextRun.text }}</time
+                  >
+                </span>
               </template>
               <template v-if="row.latestRunLogRoute">
                 <span class="status-sep" aria-hidden="true">·</span>

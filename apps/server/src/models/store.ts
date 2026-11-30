@@ -29,6 +29,7 @@ import { decryptSecret, encryptSecret, type Sealed } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
+import { enrichDreamSchedules } from '../extraction/dreamSchedule'
 import { MemoryError } from '../memory/errors'
 import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
 import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
@@ -1078,16 +1079,15 @@ export async function loadDreamState(
   progress: DreamProgress | null = null,
   runtime?: DreamRuntimeMeta,
 ): Promise<DreamState> {
-  const [row] = await db
-    .select()
-    .from(settings)
-    .where(eq(settings.key, DREAM_STATE_SETTING_KEY))
-    .limit(1)
+  const [[row], now] = await Promise.all([
+    db.select().from(settings).where(eq(settings.key, DREAM_STATE_SETTING_KEY)).limit(1),
+    databaseNow(db),
+  ])
   const stored = parseStoredDreamState(row?.value)
   return {
     enabled: stored.enabled,
     intervalHours: stored.intervalHours,
-    schedules: stored.schedules,
+    schedules: enrichDreamSchedules(stored.schedules, now),
     lastRunAt: stored.lastRunAt,
     lastOutcome: stored.lastOutcome,
     lastError: stored.lastError,

@@ -12,6 +12,7 @@ import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
+import RuntimeIcon from './RuntimeIcon.vue'
 
 export interface SceneScopeValue {
   envs: string[]
@@ -308,7 +309,8 @@ function setUniversal() {
             :disabled="disabled"
             @click="toggle('runtimes', rt)"
           >
-            {{ runtimeName(rt) }}
+            <RuntimeIcon :family="rt" :size="12" />
+            <span>{{ runtimeName(rt) }}</span>
           </UButton>
           <span class="k-slug-add">
             <UInput

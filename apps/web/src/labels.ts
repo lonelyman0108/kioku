@@ -288,7 +288,7 @@ export const reasoningEffortDescriptions: Record<ReasoningEffort, string> = {
   low: '轻量思考，平衡响应速度与准确度',
   medium: '中等思考，适合日常增量与规范整理',
   high: '深度思考，适合查重与关联及复杂规范',
-  xhigh: '超高深度思考，供支持超高档位的推理模型使用',
+  xhigh: '超高深度思考，供支持超高思考等级的推理模型使用',
   max: '最高推理预算，耗时与开销最高，建议仅在深度整理时按需选用',
 }
 

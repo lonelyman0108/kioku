@@ -1097,7 +1097,7 @@ async function confirmPurgeLogs() {
       <SegmentedChoice
         v-model="kindModel"
         :items="KIND_CHOICE_ITEMS"
-        label="模型类别筛选"
+        label="模型类型筛选"
         compact
       />
 
@@ -1596,7 +1596,7 @@ async function confirmPurgeLogs() {
                   <thead>
                     <tr>
                       <th>模型</th>
-                      <th>类别</th>
+                      <th>类型</th>
                       <th>次数</th>
                       <th>token</th>
                       <th>缓存率</th>
@@ -1752,7 +1752,7 @@ async function confirmPurgeLogs() {
                   color="neutral"
                   variant="link"
                   :icon="icons.cancel"
-                  aria-label="清空搜索词"
+                  aria-label="清除搜索"
                   @click="searchInput = ''"
                 />
               </template>
@@ -2286,7 +2286,7 @@ async function confirmPurgeLogs() {
                   <thead>
                     <tr>
                       <th class="col-pricing-model">模型名称</th>
-                      <th>类别</th>
+                      <th>类型</th>
                       <th>币种</th>
                       <th>输入</th>
                       <th>缓存命中</th>
@@ -2315,8 +2315,8 @@ async function confirmPurgeLogs() {
                           :items="PRICING_KIND_ITEMS"
                           value-key="value"
                           size="sm"
-                          aria-label="模型类别"
-                          class="w-[5.25rem]"
+                          aria-label="模型类型"
+                          class="w-[6.25rem]"
                         />
                       </td>
                       <td>
@@ -2326,7 +2326,7 @@ async function confirmPurgeLogs() {
                           value-key="value"
                           size="sm"
                           aria-label="币种"
-                          class="w-[5.25rem]"
+                          class="w-[6.25rem]"
                         />
                       </td>
                       <td>
@@ -2416,13 +2416,13 @@ async function confirmPurgeLogs() {
 
                   <div class="pricing-card-r2">
                     <div class="pricing-field">
-                      <span class="pricing-field-label">类别</span>
+                      <span class="pricing-field-label">类型</span>
                       <USelect
                         v-model="row.modelKind"
                         :items="PRICING_KIND_ITEMS"
                         value-key="value"
                         size="md"
-                        aria-label="模型类别"
+                        aria-label="模型类型"
                         class="w-full"
                       />
                     </div>

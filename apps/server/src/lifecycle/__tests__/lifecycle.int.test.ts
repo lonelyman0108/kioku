@@ -352,6 +352,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     })
     expect(preview.runtimeFamily).toBe('custom-ide')
     expect(preview.hostLimit).toBe(9_500)
+    expect(preview.rendered.length).toBe(preview.totalRenderedChars)
     expect(preview.usedCatalogChars).toBeLessThanOrEqual(preview.catalogBudget)
   })
 

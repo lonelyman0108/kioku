@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import dreamSuggestionCardSource from '../components/DreamSuggestionCard.vue?raw'
 import organizeIndexRailSource from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopoverSource from '../components/OrganizeStatusPopover.vue?raw'
 import {
   BATCH_APPLY_CHUNK_SIZE,
   buildEditedSuggestionPayload,
@@ -475,7 +476,10 @@ describe('手工编辑基线版本、合并保高位常驻与工作台状态安�
     expect(dreamSuggestionCardSource).toContain('buildEditedSuggestionPayload')
     expect(dreamSuggestionCardSource).not.toContain('@click="closeEditor"')
 
-    expect(organizeIndexRailSource).toContain('.failure-title')
-    expect(organizeIndexRailSource).toContain('.popover-foot-link')
+    expect(organizeIndexRailSource).toContain('<OrganizeStatusPopover')
+    expect(organizeIndexRailSource).toContain('运行详情')
+    expect(organizeStatusPopoverSource).toContain('.failure-title')
+    expect(organizeStatusPopoverSource).toContain('.popover-foot-link')
+    expect(organizeStatusPopoverSource).toContain('w-[min(24.75rem,calc(100vw-2rem))]')
   })
 })

@@ -42,6 +42,17 @@ describe('模型库与功能选用契约', () => {
       }).success,
     ).toBe(false)
 
+    const tooLongLabel = ModelProviderInput.safeParse({
+      id: 'p_label',
+      name: '超长显示名称测试',
+      baseUrl: 'https://api.example.com/v1',
+      models: [{ id: 'm1', kind: 'chat_llm', model: 'gpt-6.2-sol', label: 'a'.repeat(81) }],
+    })
+    expect(tooLongLabel.success).toBe(false)
+    if (!tooLongLabel.success) {
+      expect(tooLongLabel.error.issues[0]?.message).toBe('显示名称最多 80 个字符')
+    }
+
     expect(
       UpdateModelsSettingsRequest.safeParse({
         providers: [

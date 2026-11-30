@@ -754,7 +754,7 @@ const drawerDescription = computed(() =>
               </span>
             </div>
 
-            <div class="partial-bar" role="group" aria-label="选择要应用的规范改动">
+            <div class="partial-bar" role="group" aria-label="要应用的规范改动">
               <span class="strip-label">
                 <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
                 <span>勾选需要应用的改动</span>

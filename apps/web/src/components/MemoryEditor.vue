@@ -31,6 +31,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import {
   confirmDiscard,
+  DISCARD_EDIT,
   hasUnsavedChanges,
   useUnsavedChangesGuard,
 } from '../composables/unsavedChanges'
@@ -485,10 +486,14 @@ function cancelEditing() {
   editorSelection.value = { start: 0, end: 0, text: '' }
 }
 
-function requestCancelEditing() {
-  if (dirty.value && !confirmDiscard()) return
+async function exitEditing(): Promise<boolean> {
+  if (mode.value !== 'edit' || saving.value) return false
+  if (dirty.value && !(await confirmDiscard(DISCARD_EDIT))) return false
+  if (mode.value !== 'edit' || saving.value) return false
   cancelEditing()
+  return true
 }
+const requestCancelEditing = () => void exitEditing()
 
 const saving = ref(false)
 async function save(overrideExpectedVersion?: number) {
@@ -1679,12 +1684,7 @@ const titleEl = ref<HTMLElement | null>(null)
 defineExpose({
   focusTitle: () => titleEl.value?.focus(),
   isEditing: () => mode.value === 'edit',
-  exitEditing: () => {
-    if (mode.value !== 'edit' || saving.value) return false
-    if (dirty.value && !confirmDiscard()) return false
-    cancelEditing()
-    return true
-  },
+  exitEditing,
 })
 </script>
 
@@ -1921,7 +1921,7 @@ defineExpose({
                       </div>
 
                       <div class="k-popover-body">
-                        <div class="pin-mode-list" role="radiogroup" aria-label="选择启动加载方式">
+                        <div class="pin-mode-list" role="radiogroup" aria-label="启动加载方式">
                           <button
                             v-for="modeOpt in BOOT_MODES"
                             :key="modeOpt"
