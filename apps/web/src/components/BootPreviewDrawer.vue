@@ -166,7 +166,7 @@ function resetOverrides() {
     title="终端启动加载预览"
     description="模拟指定终端与场景在会话开始时的常驻加载结果"
     :ui="{
-      content: 'w-[94vw] max-w-5xl sm:max-w-5xl max-h-[88dvh] ring-1 ring-rule',
+      content: 'w-[94vw] max-w-5xl sm:max-w-5xl max-h-[88dvh]',
       header: 'shrink-0',
       body: 'p-0 sm:p-0 flex-1 min-h-0 overflow-hidden flex flex-col',
     }"
@@ -236,8 +236,8 @@ function resetOverrides() {
             <span class="quick-label">快捷项目</span>
             <button
               type="button"
-              class="q-chip"
-              :class="{ active: !projectInput.trim() }"
+              class="k-chip q-chip"
+              :class="{ 'is-active': !projectInput.trim() }"
               @click="projectInput = ''"
             >
               无项目
@@ -246,8 +246,8 @@ function resetOverrides() {
               v-for="proj in projectSuggestions"
               :key="proj"
               type="button"
-              class="q-chip font-mono"
-              :class="{ active: projectInput.trim().toLowerCase() === proj }"
+              class="k-chip q-chip font-mono"
+              :class="{ 'is-active': projectInput.trim().toLowerCase() === proj }"
               @click="projectInput = projectInput.trim().toLowerCase() === proj ? '' : proj"
             >
               {{ proj }}
@@ -321,7 +321,7 @@ function resetOverrides() {
             <section class="stats-strip" aria-label="启动加载预算计量">
               <div class="stat-cell">
                 <span class="stat-label">
-                  <UIcon :name="icons.pin" class="stat-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
                   <span>全文展开</span>
                 </span>
                 <strong class="stat-value tabular-nums">
@@ -339,7 +339,7 @@ function resetOverrides() {
 
               <div class="stat-cell">
                 <span class="stat-label">
-                  <UIcon :name="icons.globe" class="stat-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.globe" class="k-icon-13" aria-hidden="true" />
                   <span>全局通用占比</span>
                 </span>
                 <strong class="stat-value tabular-nums">
@@ -351,7 +351,7 @@ function resetOverrides() {
 
               <div class="stat-cell">
                 <span class="stat-label">
-                  <UIcon :name="icons.bookmark" class="stat-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.bookmark" class="k-icon-13" aria-hidden="true" />
                   <span>目录常驻区</span>
                 </span>
                 <strong class="stat-value tabular-nums">
@@ -365,7 +365,7 @@ function resetOverrides() {
 
               <div class="stat-cell">
                 <span class="stat-label">
-                  <UIcon :name="icons.gauge" class="stat-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.gauge" class="k-icon-13" aria-hidden="true" />
                   <span>预计注入总量</span>
                 </span>
                 <strong class="stat-value tabular-nums">
@@ -386,19 +386,19 @@ function resetOverrides() {
 
             <div class="focus-bar">
               <span class="focus-label">
-                <UIcon :name="icons.targetExact" class="focus-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.targetExact" class="k-icon-13" aria-hidden="true" />
                 <span>生效焦点</span>
               </span>
-              <span v-if="preview.focus.projects.length" class="focus-tag font-mono">
+              <span v-if="preview.focus.projects.length" class="k-tag focus-tag font-mono">
                 项目:{{ preview.focus.projects.join('、') }}
               </span>
-              <span v-if="preview.focus.runtimes.length" class="focus-tag">
+              <span v-if="preview.focus.runtimes.length" class="k-tag focus-tag">
                 客户端:{{ preview.focus.runtimes.map(runtimeName).join('、') }}
               </span>
-              <span v-if="preview.focus.envs.length" class="focus-tag">
+              <span v-if="preview.focus.envs.length" class="k-tag focus-tag">
                 环境:{{ preview.focus.envs.map(envDisplayName).join('、') }}
               </span>
-              <span v-if="preview.focus.realms.length" class="focus-tag">
+              <span v-if="preview.focus.realms.length" class="k-tag focus-tag">
                 场域:{{ preview.focus.realms.join('、') }}
               </span>
               <span
@@ -418,7 +418,11 @@ function resetOverrides() {
             <section class="result-section">
               <div class="section-head">
                 <h3 class="section-title">
-                  <UIcon :name="icons.pin" class="section-title-icon" aria-hidden="true" />
+                  <UIcon
+                    :name="icons.pin"
+                    class="k-icon-14 k-icon-muted section-title-icon"
+                    aria-hidden="true"
+                  />
                   <span>全文展开（{{ preview.expanded.length }} 条）</span>
                 </h3>
                 <span class="section-note">会话启动直接写入上下文正文</span>
@@ -429,7 +433,7 @@ function resetOverrides() {
                 title="暂无全文展开的常驻记忆"
                 description="当前终端与场景下未命中全文常驻记忆。"
               />
-              <ul v-else class="item-list">
+              <ul v-else class="k-card item-list">
                 <li v-for="item in preview.expanded" :key="item.shortId">
                   <button
                     type="button"
@@ -440,10 +444,10 @@ function resetOverrides() {
                     <div class="item-main">
                       <span class="item-title">{{ item.title }}</span>
                       <div class="item-sub">
-                        <span class="item-badge" :class="`is-${item.bucket}`">
+                        <span class="k-tag item-badge" :class="`is-${item.bucket}`">
                           <UIcon
                             :name="bootBucketIcons[item.bucket]"
-                            class="item-badge-icon"
+                            class="k-icon-12"
                             aria-hidden="true"
                           />
                           <span>{{ bootBucketLabels[item.bucket] }}</span>
@@ -451,17 +455,21 @@ function resetOverrides() {
                         <span
                           v-for="p in item.projects"
                           :key="`p:${p}`"
-                          class="scope-pill font-mono"
+                          class="k-tag is-neutral font-mono"
                         >
                           项目:{{ p }}
                         </span>
-                        <span v-for="rt in item.runtimes" :key="`rt:${rt}`" class="scope-pill">
+                        <span
+                          v-for="rt in item.runtimes"
+                          :key="`rt:${rt}`"
+                          class="k-tag is-neutral"
+                        >
                           客户端:{{ runtimeName(rt) }}
                         </span>
-                        <span v-for="e in item.envs" :key="`e:${e}`" class="scope-pill">
+                        <span v-for="e in item.envs" :key="`e:${e}`" class="k-tag is-neutral">
                           环境:{{ envDisplayName(e) }}
                         </span>
-                        <span v-for="r in item.realms" :key="`r:${r}`" class="scope-pill">
+                        <span v-for="r in item.realms" :key="`r:${r}`" class="k-tag is-neutral">
                           场域:{{ r }}
                         </span>
                       </div>
@@ -478,7 +486,11 @@ function resetOverrides() {
             <section class="result-section">
               <div class="section-head">
                 <h3 class="section-title">
-                  <UIcon :name="icons.bookmark" class="section-title-icon" aria-hidden="true" />
+                  <UIcon
+                    :name="icons.bookmark"
+                    class="k-icon-14 k-icon-muted section-title-icon"
+                    aria-hidden="true"
+                  />
                   <span>目录常驻（{{ preview.indexed.length }} 条）</span>
                 </h3>
                 <span class="section-note">仅占目录常驻区，按需读取全文</span>
@@ -486,7 +498,7 @@ function resetOverrides() {
               <p v-if="!preview.indexed.length" class="empty-inline">
                 当前场景下暂无设为目录常驻的记忆。
               </p>
-              <ul v-else class="item-list">
+              <ul v-else class="k-card item-list">
                 <li v-for="item in preview.indexed" :key="item.shortId">
                   <button
                     type="button"
@@ -497,9 +509,11 @@ function resetOverrides() {
                     <div class="item-main">
                       <span class="item-title">{{ item.title }}</span>
                       <div class="item-sub">
-                        <span v-if="item.summary" class="item-summary">{{ item.summary }}</span>
+                        <span v-if="item.summary" class="k-truncate item-summary">{{
+                          item.summary
+                        }}</span>
                         <span v-else class="item-warn">
-                          <UIcon :name="icons.warning" class="item-warn-icon" aria-hidden="true" />
+                          <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
                           <span>缺少现行概要</span>
                         </span>
                       </div>
@@ -516,14 +530,18 @@ function resetOverrides() {
             <section v-if="preview.demoted.length" class="result-section">
               <div class="section-head">
                 <h3 class="section-title is-warn">
-                  <UIcon :name="icons.warning" class="section-title-icon" aria-hidden="true" />
+                  <UIcon
+                    :name="icons.warning"
+                    class="k-icon-14 k-icon-muted section-title-icon"
+                    aria-hidden="true"
+                  />
                   <span>超限降级为目录（{{ preview.demoted.length }} 条）</span>
                 </h3>
                 <span class="section-note">
                   单条超 2,400 字或超出预算与全局 50% 上限时自动降级，建议改为目录常驻并补充概要
                 </span>
               </div>
-              <ul class="item-list">
+              <ul class="k-card item-list">
                 <li v-for="item in preview.demoted" :key="item.shortId">
                   <button
                     type="button"
@@ -534,15 +552,17 @@ function resetOverrides() {
                     <div class="item-main">
                       <span class="item-title">{{ item.title }}</span>
                       <div class="item-sub">
-                        <span class="item-badge is-warn">
+                        <span class="k-tag is-warn">
                           <UIcon
                             :name="bootOmitReasonIcons[item.reason]"
-                            class="item-badge-icon"
+                            class="k-icon-12"
                             aria-hidden="true"
                           />
                           <span>{{ bootOmitReasonLabels[item.reason] }}</span>
                         </span>
-                        <span v-if="item.summary" class="item-summary">{{ item.summary }}</span>
+                        <span v-if="item.summary" class="k-truncate item-summary">{{
+                          item.summary
+                        }}</span>
                       </div>
                     </div>
                     <span class="item-chars tabular-nums">
@@ -561,8 +581,16 @@ function resetOverrides() {
               >
                 <summary class="excluded-summary">
                   <span class="section-title">
-                    <UIcon :name="icons.chevronRight" class="excluded-chevron" aria-hidden="true" />
-                    <UIcon :name="icons.hide" class="section-title-icon" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.chevronRight"
+                      class="k-icon-14 k-icon-muted excluded-chevron"
+                      aria-hidden="true"
+                    />
+                    <UIcon
+                      :name="icons.hide"
+                      class="k-icon-14 k-icon-muted section-title-icon"
+                      aria-hidden="true"
+                    />
                     <span>本次未加载的常驻记忆（{{ preview.excluded.length }} 条）</span>
                   </span>
                   <span class="section-note">已被场景隔离、场域权限或有效期排除</span>
@@ -570,7 +598,7 @@ function resetOverrides() {
                 <p v-if="!preview.excluded.length" class="empty-inline">
                   全部常驻记忆均命中了当前终端与场景。
                 </p>
-                <ul v-else class="item-list mt-2">
+                <ul v-else class="k-card item-list mt-2">
                   <li v-for="item in preview.excluded" :key="item.shortId">
                     <button
                       type="button"
@@ -582,17 +610,17 @@ function resetOverrides() {
                         <span class="item-title">{{ item.title }}</span>
                         <div class="item-sub">
                           <span
-                            class="item-badge"
-                            :class="item.reason === 'realm_forbidden' ? 'is-error' : ''"
+                            class="k-tag"
+                            :class="item.reason === 'realm_forbidden' ? 'is-err' : ''"
                           >
                             <UIcon
                               :name="bootExcludeReasonIcons[item.reason]"
-                              class="item-badge-icon"
+                              class="k-icon-12"
                               aria-hidden="true"
                             />
                             <span>{{ bootExcludeReasonLabels[item.reason] }}</span>
                           </span>
-                          <span class="item-summary">{{ item.detail }}</span>
+                          <span class="k-truncate item-summary">{{ item.detail }}</span>
                         </div>
                       </div>
                       <span class="item-mode">{{ bootModeLabels[item.bootMode] }}</span>
@@ -610,6 +638,7 @@ function resetOverrides() {
 
 <style scoped>
 .preview-shell {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -654,25 +683,6 @@ function resetOverrides() {
   font-size: 12px;
   color: var(--ui-text-muted);
   margin-right: 4px;
-}
-.q-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.q-chip:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.q-chip.active {
-  border-color: var(--ui-selected);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
 }
 .advanced-grid {
   display: grid;
@@ -721,12 +731,6 @@ function resetOverrides() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.stat-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .stat-value {
   font-size: 15px;
   font-weight: 600;
@@ -772,17 +776,7 @@ function resetOverrides() {
   font-weight: 500;
   color: var(--ui-text-muted);
 }
-.focus-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .focus-tag {
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
   color: var(--ui-text-highlighted);
 }
 .result-section {
@@ -806,13 +800,6 @@ function resetOverrides() {
   font-size: 14px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
-}
-.section-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
 }
 .section-title.is-warn {
   color: var(--ui-warning);
@@ -839,11 +826,6 @@ function resetOverrides() {
   display: none;
 }
 .excluded-chevron {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
   transition: transform 0.12s ease;
 }
 .excluded-details[open] .excluded-chevron {
@@ -857,7 +839,6 @@ function resetOverrides() {
 .item-list {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--ui-border);
 }
 .item-list li {
   border-bottom: 1px solid var(--ui-border-muted);
@@ -899,47 +880,12 @@ function resetOverrides() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.item-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
-.item-badge-icon,
-.item-warn-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .item-badge.is-exact {
   border-color: var(--ui-rule);
   color: var(--ui-text-highlighted);
   font-weight: 500;
 }
-.item-badge.is-warn {
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-}
-.item-badge.is-error {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.scope-pill {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border);
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
 .item-summary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: min(34rem, 100%);
 }
 .item-warn {
@@ -955,7 +901,7 @@ function resetOverrides() {
   color: var(--ui-text-muted);
   white-space: nowrap;
 }
-@media (max-width: 900px) {
+@container (max-width: 760px) {
   .stats-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -985,6 +931,10 @@ function resetOverrides() {
   }
 }
 @media (max-width: 767.98px) {
+  .controls-bar,
+  .preview-scroll {
+    padding-inline: 14px;
+  }
   .ctrl-key,
   .ctrl-project {
     flex-basis: 100%;
@@ -1000,12 +950,6 @@ function resetOverrides() {
     flex: none;
     white-space: nowrap;
   }
-}
-@media (max-width: 639.98px) {
-  .controls-bar,
-  .preview-scroll {
-    padding-inline: 14px;
-  }
   .stats-strip {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1018,10 +962,6 @@ function resetOverrides() {
   }
 }
 @media (pointer: coarse) {
-  .q-chip {
-    min-height: 36px;
-    padding: 4px 10px;
-  }
   .excluded-summary {
     min-height: 36px;
     padding-block: 6px;

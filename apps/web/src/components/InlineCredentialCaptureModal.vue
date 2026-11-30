@@ -499,8 +499,8 @@ async function save() {
     @update:open="(v) => !saving && (open = v)"
   >
     <template #title>
-      <span class="modal-title">
-        <UIcon :name="icons.shieldCheck" class="modal-title-icon" aria-hidden="true" />
+      <span class="k-modal-title">
+        <UIcon :name="icons.shieldCheck" class="k-icon-16 k-icon-muted" aria-hidden="true" />
         <span>{{ title }}</span>
       </span>
     </template>
@@ -612,7 +612,7 @@ async function save() {
               >
                 {{ realm }}
               </UButton>
-              <div class="custom-realm-row">
+              <div class="k-slug-add">
                 <UInput
                   v-model="customRealm"
                   size="xs"
@@ -705,7 +705,7 @@ async function save() {
             autocomplete="off"
             spellcheck="false"
           />
-          <div v-else class="value-input-row">
+          <div v-else class="k-input-row">
             <UInput
               id="inline-capture-value"
               v-model="form.value"
@@ -727,12 +727,11 @@ async function save() {
               {{ form.showPlain ? '隐藏' : '显示' }}
             </UButton>
           </div>
-          <p class="text-xs text-muted">所有字段值均加密存储，关闭弹窗后自动清空输入缓存。</p>
         </div>
 
         <NoteLine tone="success" flush :icon="icons.checkCircle">
           保存后将使用占位符 <code class="font-mono">{{ placeholderPreview }}</code
-          >，当前草稿完整保留。
+          >。
         </NoteLine>
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -763,24 +762,13 @@ async function save() {
 </template>
 
 <style scoped>
-.modal-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.modal-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--ui-text-muted);
-}
 .field-caption {
   font-size: 13px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.scope-row {
+.scope-row,
+.value-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -793,31 +781,13 @@ async function save() {
   align-items: center;
   gap: 6px;
 }
-.custom-realm-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-}
 .custom-realm-input {
   width: 9rem;
   max-width: 100%;
 }
-.value-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .inline-check {
   display: inline-flex;
   align-items: center;
-}
-.value-input-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .foot-row {
   display: flex;

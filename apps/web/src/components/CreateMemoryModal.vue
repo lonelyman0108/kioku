@@ -21,7 +21,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
+import { replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels } from '../labels'
@@ -34,6 +34,7 @@ import InlineCredentialCaptureModal, {
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
+import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 
@@ -357,7 +358,7 @@ onBeforeUnmount(() => {
           <UFormField label="标题">
             <template #label>
               <span class="field-label">
-                <UIcon :name="icons.heading" class="field-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.heading" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>标题</span>
               </span>
             </template>
@@ -383,7 +384,7 @@ onBeforeUnmount(() => {
           <UFormField label="主题">
             <template #label>
               <span class="field-label">
-                <UIcon :name="icons.topic" class="field-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>主题</span>
               </span>
             </template>
@@ -394,7 +395,7 @@ onBeforeUnmount(() => {
         <UFormField label="现行概要（可选）" help="1–2 句概括当前结论，用于启动加载与列表预览">
           <template #label>
             <span class="field-label">
-              <UIcon :name="icons.summary" class="field-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>现行概要（可选）</span>
             </span>
           </template>
@@ -410,40 +411,12 @@ onBeforeUnmount(() => {
           />
         </UFormField>
 
-        <div v-if="secretMatches.length" class="secret-alert-box" role="status">
-          <p class="secret-alert-head">
-            <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-            <span>
-              正文疑似包含 {{ secretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-            </span>
-          </p>
-          <ul class="secret-match-list">
-            <li
-              v-for="(m, idx) in secretMatches"
-              :key="`${m.start}-${idx}`"
-              class="secret-match-row"
-            >
-              <span class="secret-match-info">
-                <span class="secret-match-label">{{ m.label }}</span>
-                <code class="secret-match-snippet font-mono">{{ maskSecretSnippet(m.match) }}</code>
-              </span>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.credentials"
-                @click="openReplaceSecret(m)"
-              >
-                转存为凭据并替换
-              </UButton>
-            </li>
-          </ul>
-        </div>
+        <SecretAlertBox :matches="secretMatches" @capture="openReplaceSecret" />
 
         <div class="space-y-1.5">
           <div class="content-head">
             <span class="content-label">
-              <UIcon :name="icons.file" class="field-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>正文（Markdown）</span>
             </span>
             <div class="content-head-actions">
@@ -473,7 +446,7 @@ onBeforeUnmount(() => {
             :rows="9"
             autoresize
             :maxrows="18"
-            placeholder="支持 Markdown、[[m-xxxxxx]] 双链与 {{cred:slug}} 凭据占位符"
+            placeholder="输入正文内容，可用 [[m-xxxxxx]] 关联记忆或 {{cred:slug}} 引用凭据"
             aria-label="正文（Markdown）"
             class="w-full font-mono"
           />
@@ -486,7 +459,7 @@ onBeforeUnmount(() => {
         <div class="space-y-1.5">
           <div class="flex flex-wrap items-center gap-3">
             <span class="content-label">
-              <UIcon :name="icons.pin" class="field-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>启动加载</span>
             </span>
             <SegmentedChoice
@@ -515,7 +488,7 @@ onBeforeUnmount(() => {
         </NoteLine>
 
         <!-- 默认折叠的高级属性与场景，首屏直接展示核心编辑与创建按钮 -->
-        <div class="attrs-collapse">
+        <div class="k-disclosure">
           <button
             type="button"
             class="attrs-toggle"
@@ -525,16 +498,16 @@ onBeforeUnmount(() => {
             <span class="attrs-toggle-lead">
               <UIcon
                 :name="attrsOpen ? icons.chevronDown : icons.chevronRight"
-                class="attrs-icon"
+                class="k-icon-14 k-icon-muted"
                 aria-hidden="true"
               />
-              <UIcon :name="icons.sliders" class="attrs-icon" aria-hidden="true" />
+              <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
               <span>适用场景与有效期</span>
             </span>
             <span class="attrs-summary">{{ attrsSummary }}</span>
           </button>
 
-          <div v-if="attrsOpen" class="attrs-body space-y-4">
+          <div v-if="attrsOpen" class="k-disclosure-body attrs-body space-y-4">
             <UFormField label="适用场景">
               <SceneScopePicker v-model="scope" :facets="facets" />
             </UFormField>
@@ -574,7 +547,7 @@ onBeforeUnmount(() => {
             @click="submit"
           >
             创建
-            <span class="shortcut-hint" aria-hidden="true">
+            <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
             </span>
@@ -598,7 +571,7 @@ onBeforeUnmount(() => {
   <ConsequenceModal
     :open="discardConfirmOpen"
     title="放弃未保存的新建记忆？"
-    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失，不会写入服务器。']"
+    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失。']"
     action="放弃并关闭"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
@@ -631,76 +604,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
 }
-.secret-alert-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-warning);
-  border-left-width: 3px;
-  background: var(--ui-bg-muted);
-}
-.secret-alert-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--ui-warning);
-}
-.secret-alert-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-}
-.secret-match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.secret-match-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
-}
-.secret-match-info {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.secret-match-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-match-snippet {
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
-}
 .field-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-.field-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
 }
 .content-label {
   display: inline-flex;
@@ -717,10 +624,6 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-bright);
-}
-.attrs-collapse {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .attrs-toggle {
   display: flex;
@@ -744,38 +647,18 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-weight: 500;
 }
-.attrs-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
 .attrs-summary {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
 .attrs-body {
   padding: 12px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .create-footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 100%;
-}
-.shortcut-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .shortcut-hint {
-    display: none;
-  }
 }
 @media (pointer: coarse) {
   .attrs-toggle {

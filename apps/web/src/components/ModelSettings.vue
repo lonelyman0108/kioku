@@ -53,7 +53,7 @@ import { modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import ModelLibrarySettings from './ModelLibrarySettings.vue'
 import ModelRoutingSettings, { resolveModelTarget } from './ModelRoutingSettings.vue'
-import ModelSettingsShell, { useModelsSettingsSync } from './ModelSettingsShell.vue'
+import SettingsPaneShell, { useModelsSettingsSync } from './SettingsPaneShell.vue'
 import NoteLine from './ui/NoteLine.vue'
 import type { SaveBarChange } from './ui/SaveBar.vue'
 import SectionHeading from './ui/SectionHeading.vue'
@@ -263,9 +263,11 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
 <template>
   <ModelLibrarySettings v-if="section === 'models'" v-model:dirty="dirtyModel" />
   <ModelRoutingSettings v-else-if="section === 'routing'" v-model:dirty="dirtyModel" />
-  <ModelSettingsShell
+  <SettingsPaneShell
     v-else
     title="定时计划"
+    has-save-bar
+    show-usage-link
     :status-pill="scheduleStatusPill"
     :query="settingsQuery"
     :dirty-changes="scheduleDirtyChanges"
@@ -275,11 +277,6 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
     @save="saveSchedule"
     @discard="discard"
   >
-    <template #status>
-      <span class="status-sep" aria-hidden="true">·</span>
-      <span>生成的建议均进入整理页待确认</span>
-    </template>
-
     <template #actions>
       <UButton
         size="sm"
@@ -306,11 +303,9 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
       </template>
     </NoteLine>
 
-    <section class="paper-section">
+    <section class="k-section">
       <SectionHeading title="自动整理周期" :icon="icons.clock" :level="2" />
-      <p class="section-lead">
-        三种整理各自独立计时；生成的建议均进入整理页待确认列表，确认后才写入记忆。
-      </p>
+      <p class="section-lead">三种整理各自独立计时，生成的建议进入整理页待确认。</p>
 
       <div class="schedule-list flex flex-col">
         <div
@@ -323,7 +318,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             <div class="inline-flex items-center gap-1.5">
               <UIcon
                 :name="row.icon"
-                class="inline-block size-3.5 flex-none"
+                class="k-icon-14"
                 :class="row.draft.enabled ? 'text-toned' : 'text-dimmed'"
                 aria-hidden="true"
               />
@@ -335,7 +330,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             </div>
             <p class="m-0 text-xs text-muted">{{ row.desc }}</p>
             <p
-              class="mt-0.5 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-dimmed max-sm:gap-x-2.5"
+              class="mt-0.5 mb-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-dimmed max-md:gap-x-2.5"
             >
               <template v-if="row.lastAt">
                 <span>
@@ -358,11 +353,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                   :to="row.latestRunLogRoute"
                   class="inline-flex items-center gap-1 text-xs text-primary"
                 >
-                  <UIcon
-                    :name="icons.barChart"
-                    class="inline-block size-3 flex-none"
-                    aria-hidden="true"
-                  />
+                  <UIcon :name="icons.barChart" class="k-icon-12" aria-hidden="true" />
                   <span>查看调用与用量</span>
                 </RouterLink>
               </template>
@@ -403,7 +394,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
         </div>
       </div>
     </section>
-  </ModelSettingsShell>
+  </SettingsPaneShell>
 </template>
 
 <style scoped>

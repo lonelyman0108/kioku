@@ -426,7 +426,6 @@ function closeOnce() {
       content: 'max-w-[460px] sm:max-w-[460px]',
       header: 'shrink-0',
       body: 'p-0 sm:p-0',
-      footer: 'px-5 py-3 sm:px-5',
     }"
     @update:open="onSlideoverOpenChange"
     @close:prevent="requestClose"
@@ -434,7 +433,7 @@ function closeOnce() {
     <template #body>
       <div class="drawer-sections">
         <!-- 基本资料 -->
-        <section class="drawer-section">
+        <section class="k-drawer-section drawer-sec">
           <h3 class="drawer-sec-title">基本资料</h3>
           <UFormField label="名称">
             <UInput
@@ -457,7 +456,7 @@ function closeOnce() {
 
           <div class="space-y-1.5">
             <p class="section-caption">
-              <UIcon :name="icons.env" class="section-caption-icon" aria-hidden="true" />
+              <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
               <span>终端环境</span>
             </p>
             <div class="slug-chip-bar">
@@ -465,18 +464,17 @@ function closeOnce() {
                 v-for="slug in normalizeSlugList([...BUILTIN_ENVS, ...form.envs])"
                 :key="slug"
                 type="button"
-                size="xs"
+                size="sm"
                 :color="form.envs.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.envs.includes(slug) ? 'solid' : 'outline'"
-                class="slug-chip-btn"
                 @click="toggleEnv(slug)"
               >
                 {{ envDisplayName(slug) }}
               </UButton>
-              <div class="custom-slug-row">
+              <div class="k-slug-add custom-slug-row">
                 <UInput
                   v-model="customEnv"
-                  size="xs"
+                  size="sm"
                   placeholder="如 home-24"
                   aria-label="自定义终端环境"
                   :color="customEnvError ? 'error' : undefined"
@@ -486,12 +484,12 @@ function closeOnce() {
                 />
                 <UButton
                   type="button"
-                  size="xs"
+                  size="sm"
                   color="neutral"
                   variant="outline"
                   :icon="icons.add"
                   :disabled="!customEnv.trim()"
-                  class="custom-slug-btn shrink-0 whitespace-nowrap"
+                  class="shrink-0 whitespace-nowrap"
                   @click="addEnv"
                 >
                   添加
@@ -509,12 +507,12 @@ function closeOnce() {
         </section>
 
         <!-- 权限范围 -->
-        <section class="drawer-section">
+        <section class="k-drawer-section drawer-sec">
           <h3 class="drawer-sec-title">权限范围</h3>
 
           <div class="realm-mode-field">
             <p class="section-caption">
-              <UIcon :name="icons.realm" class="section-caption-icon" aria-hidden="true" />
+              <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
               <span>允许场域边界</span>
             </p>
             <SegmentedChoice
@@ -531,18 +529,17 @@ function closeOnce() {
                   v-for="slug in realmChoices"
                   :key="slug"
                   type="button"
-                  size="xs"
+                  size="sm"
                   :color="form.allowedRealms.includes(slug) ? 'primary' : 'neutral'"
                   :variant="form.allowedRealms.includes(slug) ? 'solid' : 'outline'"
-                  class="slug-chip-btn"
                   @click="toggleRealm(slug)"
                 >
                   {{ slug }}
                 </UButton>
-                <div class="custom-slug-row">
+                <div class="k-slug-add custom-slug-row">
                   <UInput
                     v-model="customRealm"
-                    size="xs"
+                    size="sm"
                     placeholder="新增场域"
                     aria-label="自定义允许场域"
                     :color="customRealmError ? 'error' : undefined"
@@ -552,12 +549,12 @@ function closeOnce() {
                   />
                   <UButton
                     type="button"
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :icon="icons.add"
                     :disabled="!customRealm.trim()"
-                    class="custom-slug-btn shrink-0 whitespace-nowrap"
+                    class="shrink-0 whitespace-nowrap"
                     @click="addRealm"
                   >
                     添加
@@ -578,7 +575,7 @@ function closeOnce() {
 
           <div class="space-y-1.5">
             <p class="section-caption">
-              <UIcon :name="icons.focus" class="section-caption-icon" aria-hidden="true" />
+              <UIcon :name="icons.focus" class="k-icon-13" aria-hidden="true" />
               <span>启动默认场域（可选）</span>
             </p>
             <div class="slug-chip-bar">
@@ -586,18 +583,17 @@ function closeOnce() {
                 v-for="slug in focusRealmOptions"
                 :key="`focus:${slug}`"
                 type="button"
-                size="xs"
+                size="sm"
                 :color="form.focusRealms.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.focusRealms.includes(slug) ? 'solid' : 'outline'"
-                class="slug-chip-btn"
                 @click="toggleFocusRealm(slug)"
               >
                 {{ slug }}
               </UButton>
-              <div class="custom-slug-row">
+              <div class="k-slug-add custom-slug-row">
                 <UInput
                   v-model="customFocusRealm"
-                  size="xs"
+                  size="sm"
                   placeholder="新增默认场域"
                   aria-label="自定义启动默认场域"
                   :color="customFocusRealmError ? 'error' : undefined"
@@ -607,12 +603,12 @@ function closeOnce() {
                 />
                 <UButton
                   type="button"
-                  size="xs"
+                  size="sm"
                   color="neutral"
                   variant="outline"
                   :icon="icons.add"
                   :disabled="!customFocusRealm.trim()"
-                  class="custom-slug-btn shrink-0 whitespace-nowrap"
+                  class="shrink-0 whitespace-nowrap"
                   @click="addFocusRealm"
                 >
                   添加
@@ -668,7 +664,7 @@ function closeOnce() {
         </section>
 
         <!-- 密钥安全（仅编辑现有密钥时展示） -->
-        <section v-if="editing" class="drawer-section">
+        <section v-if="editing" class="k-drawer-section drawer-sec">
           <h3 class="drawer-sec-title">密钥安全</h3>
           <div class="security-row">
             <div class="min-w-0">
@@ -741,8 +737,8 @@ function closeOnce() {
         <NoteLine tone="warning">
           明文访问密钥仅显示这一次，关闭后无法再次查看，请立即复制保存。
         </NoteLine>
-        <div class="secret-row">
-          <code class="secret-code">{{ issued.key }}</code>
+        <div class="k-secret-box">
+          <code class="k-secret-code">{{ issued.key }}</code>
           <UButton
             size="sm"
             color="neutral"
@@ -766,7 +762,7 @@ function closeOnce() {
   <ConsequenceModal
     :open="discardConfirmOpen"
     title="放弃未保存的密钥配置？"
-    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失，不会写入服务器。']"
+    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失。']"
     action="放弃并关闭"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
@@ -779,14 +775,9 @@ function closeOnce() {
   display: flex;
   flex-direction: column;
 }
-.drawer-section {
-  display: flex;
-  flex-direction: column;
+.drawer-sec {
   gap: 12px;
-  padding: 16px 20px;
-}
-.drawer-section + .drawer-section {
-  border-top: 1px solid var(--ui-border);
+  padding-block: 16px;
 }
 .drawer-sec-title {
   margin: 0;
@@ -801,12 +792,6 @@ function closeOnce() {
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-muted);
-}
-.section-caption-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .realm-mode-field {
   display: flex;
@@ -824,19 +809,11 @@ function closeOnce() {
   gap: 6px;
 }
 .custom-slug-row {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
-  max-width: 100%;
 }
 .custom-slug-input {
   width: 8.5rem;
   max-width: 100%;
-}
-.custom-slug-input :deep(input),
-.slug-chip-btn,
-.custom-slug-btn {
-  min-height: 26px;
 }
 .switch-stack {
   display: flex;
@@ -865,30 +842,7 @@ function closeOnce() {
   padding-top: 10px;
   border-top: 1px solid var(--ui-border);
 }
-.secret-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
-.secret-code {
-  min-width: 0;
-  flex: 1;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  word-break: break-all;
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .custom-slug-input :deep(input),
-  .slug-chip-btn,
-  .custom-slug-btn {
-    min-height: 36px;
-  }
-}
-@media (max-width: 639.98px) {
+@media (max-width: 767.98px) {
   .realm-mode-choice {
     width: 100%;
   }

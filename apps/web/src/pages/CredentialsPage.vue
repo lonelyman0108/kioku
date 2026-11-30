@@ -13,6 +13,7 @@ import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
+import WorkbenchShell from '../components/WorkbenchShell.vue'
 import {
   confirmDiscard,
   hasUnsavedChanges,
@@ -322,125 +323,6 @@ async function confirmDelete() {
   }
 }
 
-// ---- 可拖动分隔栏（严格对齐 MemoriesPage.vue） ----
-const INDEX_RAIL_WIDTH = 216
-const LIST_WIDTH_STORAGE_KEY = 'kioku:credentials-list-width'
-const LIST_WIDTH_DEFAULT = 336
-const LIST_WIDTH_MIN = 280
-const LIST_WIDTH_MIN_COMPACT = 256
-const LIST_WIDTH_MAX = 520
-const DETAIL_MIN_WIDTH = 520
-const DETAIL_MIN_WIDTH_COMPACT = 480
-
-function readStoredListWidth(): number {
-  try {
-    const raw = Number(window.localStorage.getItem(LIST_WIDTH_STORAGE_KEY))
-    if (Number.isFinite(raw) && raw >= LIST_WIDTH_MIN_COMPACT && raw <= LIST_WIDTH_MAX) {
-      return Math.round(raw)
-    }
-  } catch {
-    // 存储受限时退回默认宽度
-  }
-  return LIST_WIDTH_DEFAULT
-}
-
-function saveListWidth(width: number) {
-  try {
-    window.localStorage.setItem(LIST_WIDTH_STORAGE_KEY, String(Math.round(width)))
-  } catch {
-    // 忽略存储写入异常
-  }
-}
-
-const layoutRef = ref<HTMLElement | null>(null)
-const storedListWidth = ref<number>(readStoredListWidth())
-const containerWidth = ref<number>(0)
-const resizing = ref(false)
-let layoutObserver: ResizeObserver | null = null
-
-const activeRailWidth = computed(() => (compactRail.value ? 0 : INDEX_RAIL_WIDTH))
-const listMinWidth = computed(() =>
-  viewport.value.width < 1024 ? LIST_WIDTH_MIN_COMPACT : LIST_WIDTH_MIN,
-)
-const detailMinWidth = computed(() =>
-  viewport.value.width < 1024 ? DETAIL_MIN_WIDTH_COMPACT : DETAIL_MIN_WIDTH,
-)
-const maxAllowedWidth = computed(() => {
-  const viewportFallback = Math.min(viewport.value.width, 1840)
-  const effectiveContainer = containerWidth.value > 0 ? containerWidth.value : viewportFallback
-  return Math.max(
-    listMinWidth.value,
-    Math.min(LIST_WIDTH_MAX, effectiveContainer - activeRailWidth.value - detailMinWidth.value),
-  )
-})
-const effectiveListWidth = computed(() =>
-  Math.max(listMinWidth.value, Math.min(storedListWidth.value, maxAllowedWidth.value)),
-)
-
-let dragStartX = 0
-let dragStartWidth = LIST_WIDTH_DEFAULT
-
-function onPointerMove(event: PointerEvent) {
-  if (!resizing.value) return
-  storedListWidth.value = Math.round(
-    Math.max(
-      listMinWidth.value,
-      Math.min(maxAllowedWidth.value, dragStartWidth + (event.clientX - dragStartX)),
-    ),
-  )
-}
-
-function stopResize() {
-  if (!resizing.value) return
-  resizing.value = false
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', stopResize)
-  window.removeEventListener('pointercancel', stopResize)
-  window.removeEventListener('blur', stopResize)
-  saveListWidth(storedListWidth.value)
-}
-
-function startResize(event: PointerEvent) {
-  if (isPhone.value || event.button !== 0) return
-  event.preventDefault()
-  dragStartX = event.clientX
-  dragStartWidth = effectiveListWidth.value
-  resizing.value = true
-  window.addEventListener('pointermove', onPointerMove)
-  window.addEventListener('pointerup', stopResize)
-  window.addEventListener('pointercancel', stopResize)
-  window.addEventListener('blur', stopResize)
-}
-
-function resetListWidth() {
-  storedListWidth.value = LIST_WIDTH_DEFAULT
-  saveListWidth(LIST_WIDTH_DEFAULT)
-}
-
-function onSplitterKeydown(event: KeyboardEvent) {
-  if (isPhone.value) return
-  const step = event.shiftKey ? 40 : 16
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    storedListWidth.value = Math.max(listMinWidth.value, effectiveListWidth.value - step)
-    saveListWidth(storedListWidth.value)
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    storedListWidth.value = Math.min(maxAllowedWidth.value, effectiveListWidth.value + step)
-    saveListWidth(storedListWidth.value)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    resetListWidth()
-  }
-}
-
-watch(isPhone, (phone) => {
-  if (phone) stopResize()
-})
-watch(compactRail, (compact) => {
-  if (!compact) railOpen.value = false
-})
-
 function onKeydown(event: KeyboardEvent) {
   if (
     event.defaultPrevented ||
@@ -494,36 +376,30 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  if (layoutRef.value && typeof ResizeObserver !== 'undefined') {
-    containerWidth.value = layoutRef.value.clientWidth
-    layoutObserver = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width
-      if (w !== undefined) containerWidth.value = Math.round(w)
-    })
-    layoutObserver.observe(layoutRef.value)
-  }
 })
 
 onBeforeUnmount(() => {
-  stopResize()
-  layoutObserver?.disconnect()
-  layoutObserver = null
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
 <template>
-  <div
-    ref="layoutRef"
-    class="credentials-shell"
-    :class="{
-      'has-selection': hasSelection,
-      'is-resizing': resizing,
-    }"
-    :style="!isPhone ? { '--list-width': `${effectiveListWidth}px` } : undefined"
+  <WorkbenchShell
+    v-model:rail-open="railOpen"
+    storage-key="kioku:credentials-list-width"
+    :default-width="336"
+    :min-width="280"
+    :compact-min-width="256"
+    :max-width="520"
+    :main-min-width="520"
+    :compact-main-min-width="480"
+    :mobile-pane="hasSelection ? 'main' : 'list'"
+    rail-title="凭据筛选"
+    splitter-label="拖动调节列表与详情宽度"
+    list-label="凭据清单"
+    main-label="凭据详情"
   >
-    <!-- 左目录轨 -->
-    <div class="rail-col">
+    <template #rail>
       <CredentialIndexRail
         :kind-filter="kindFilter"
         :realm-filter="realmFilter"
@@ -532,10 +408,9 @@ onBeforeUnmount(() => {
         @update:kind-filter="onKindFilterChange"
         @update:realm-filter="onRealmFilterChange"
       />
-    </div>
+    </template>
 
-    <!-- 中间清单 -->
-    <section class="list-col" aria-label="凭据清单">
+    <template #list>
       <header class="list-head" :class="{ 'has-rail-toggle': compactRail }">
         <UButton
           v-if="compactRail"
@@ -634,13 +509,13 @@ onBeforeUnmount(() => {
             <span class="row-line-1">
               <UIcon
                 :name="credentialKindIcons[item.kind]"
-                class="row-kind-icon"
+                class="k-icon-14 k-icon-muted"
                 aria-hidden="true"
               />
-              <span class="row-name">{{ item.label }}</span>
+              <span class="k-truncate row-name">{{ item.label }}</span>
             </span>
             <span class="row-line-2">
-              <span class="row-slug font-mono">{{ item.slug }}</span>
+              <span class="k-truncate font-mono">{{ item.slug }}</span>
               <span aria-hidden="true">·</span>
               <span :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }">
                 {{
@@ -683,26 +558,9 @@ onBeforeUnmount(() => {
           </EmptyState>
         </div>
       </div>
-    </section>
+    </template>
 
-    <!-- 右工作台 -->
-    <section class="detail-col" aria-label="凭据详情">
-      <div
-        v-if="!isPhone"
-        class="pane-splitter"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="拖动调节列表与详情宽度"
-        :aria-valuenow="effectiveListWidth"
-        :aria-valuemin="listMinWidth"
-        :aria-valuemax="maxAllowedWidth"
-        tabindex="0"
-        title="拖动调节宽度，双击恢复默认"
-        @pointerdown="startResize"
-        @dblclick="resetListWidth"
-        @keydown="onSplitterKeydown"
-      />
-
+    <template #main>
       <CredentialWorkbench
         v-if="mode === 'new' || selectedCred"
         ref="workbenchRef"
@@ -725,7 +583,7 @@ onBeforeUnmount(() => {
         @dirty-change="(d) => (formDirty = d)"
       />
 
-      <div v-else class="detail-empty">
+      <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.credentials"
           title="选择或新建一条凭据"
@@ -736,29 +594,7 @@ onBeforeUnmount(() => {
           </template>
         </EmptyState>
       </div>
-    </section>
-
-    <!-- 窄屏左抽屉 -->
-    <USlideover
-      v-model:open="railOpen"
-      side="left"
-      title="凭据筛选"
-      :ui="{
-        content: 'max-w-72 sm:max-w-72',
-        body: 'p-0 sm:p-0 flex flex-col min-h-0 overflow-hidden',
-      }"
-    >
-      <template #body>
-        <CredentialIndexRail
-          :kind-filter="kindFilter"
-          :realm-filter="realmFilter"
-          :items="items"
-          :known-realms="knownRealms"
-          @update:kind-filter="onKindFilterChange"
-          @update:realm-filter="onRealmFilterChange"
-        />
-      </template>
-    </USlideover>
+    </template>
 
     <ConsequenceModal
       :open="deleting !== null"
@@ -771,52 +607,17 @@ onBeforeUnmount(() => {
       @confirm="confirmDelete"
       @close="deleting = null"
     />
-  </div>
+  </WorkbenchShell>
 </template>
 
 <style scoped>
-.credentials-shell {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: 216px var(--list-width, 336px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  width: 100%;
-  max-width: 1840px;
-  margin-inline: auto;
-  min-width: 0;
-  min-height: 0;
-}
-.credentials-shell.is-resizing {
-  user-select: none;
-  cursor: col-resize;
-}
-@media (min-width: 1841px) {
-  .credentials-shell {
-    border-inline: 1px solid var(--ui-border-accented);
-    background: var(--ui-bg);
-  }
-}
-.rail-col {
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-}
-.list-col {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-}
 .list-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 46px;
-  padding: 7px 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
@@ -865,13 +666,16 @@ onBeforeUnmount(() => {
   gap: 3px;
   width: 100%;
   padding: 11px 12px 11px 13px;
-  border-bottom: 1px solid var(--ui-border);
+  border-bottom: 1px solid var(--ui-border-muted);
   border-left: 3px solid transparent;
   text-align: left;
   cursor: pointer;
 }
-.cred-row:hover {
-  background: var(--ui-bg-elevated);
+.cred-row:hover:not(.is-selected) {
+  background: var(--ui-bg-muted);
+}
+.cred-row:focus-visible {
+  outline-offset: -2px;
 }
 .cred-row.is-scoped {
   border-left-color: var(--ui-info);
@@ -880,10 +684,14 @@ onBeforeUnmount(() => {
   border-left-color: var(--ui-warning);
 }
 .cred-row.is-selected {
+  border-bottom-color: var(--ui-selected);
   background: var(--ui-selected);
   color: var(--ui-on-selected);
 }
-.cred-row.is-selected .row-kind-icon {
+.cred-row.is-selected:focus-visible {
+  outline-color: var(--ui-on-selected);
+}
+.cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected);
 }
 .cred-row.is-selected .row-line-2 {
@@ -895,20 +703,9 @@ onBeforeUnmount(() => {
   gap: 7px;
   min-width: 0;
 }
-.row-kind-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
 .row-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
 }
 .row-line-2 {
@@ -921,82 +718,7 @@ onBeforeUnmount(() => {
   line-height: 1.4;
   color: var(--ui-text-muted);
 }
-.row-slug {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .list-empty {
   padding: 24px 16px;
-}
-.detail-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg);
-}
-.detail-empty {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-.pane-splitter {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -5px;
-  z-index: 15;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.pane-splitter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: var(--ui-rule);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.pane-splitter:hover::after,
-.pane-splitter:focus-visible::after,
-.credentials-shell.is-resizing .pane-splitter::after {
-  opacity: 1;
-}
-.pane-splitter:focus-visible {
-  outline: 0;
-}
-@media (max-width: 1279.98px) {
-  .credentials-shell {
-    grid-template-columns: var(--list-width, 288px) minmax(0, 1fr);
-    max-width: none;
-  }
-  .rail-col {
-    display: none;
-  }
-}
-@media (max-width: 767.98px) {
-  .credentials-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pane-splitter {
-    display: none;
-  }
-  .list-col {
-    border-right: 0;
-  }
-  .credentials-shell.has-selection .list-col {
-    display: none;
-  }
-  .credentials-shell:not(.has-selection) .detail-col {
-    display: none;
-  }
 }
 </style>

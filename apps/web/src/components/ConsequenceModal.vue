@@ -37,11 +37,11 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
     @update:open="(v) => !v && !busy && emit('close')"
   >
     <template #title>
-      <span class="modal-title">
+      <span class="k-modal-title">
         <UIcon
           :name="titleIcon ?? (tone === 'error' ? icons.warning : actionIcon)"
-          class="modal-title-icon"
-          :class="{ 'is-error': tone === 'error' }"
+          class="k-icon-16"
+          :class="tone === 'error' ? 'text-error' : 'k-icon-muted'"
           aria-hidden="true"
         />
         <span>{{ title }}</span>
@@ -73,21 +73,6 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
 </template>
 
 <style scoped>
-.modal-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.modal-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--ui-text-muted);
-}
-.modal-title-icon.is-error {
-  color: var(--ui-error);
-}
 .consequences {
   display: grid;
   gap: 4px;

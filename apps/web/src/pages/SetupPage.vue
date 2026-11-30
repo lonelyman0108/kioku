@@ -227,13 +227,13 @@ async function submitAdmin() {
           <li :class="{ on: step === 'database', done: step === 'admin' }">
             <UIcon
               :name="step === 'admin' ? icons.checkCircle : icons.database"
-              class="step-icon"
+              class="k-icon-14 step-icon"
               aria-hidden="true"
             />
             <span>1 数据库</span>
           </li>
           <li :class="{ on: step === 'admin' }">
-            <UIcon :name="icons.account" class="step-icon" aria-hidden="true" />
+            <UIcon :name="icons.account" class="k-icon-14 step-icon" aria-hidden="true" />
             <span>2 账号</span>
           </li>
         </ol>
@@ -287,7 +287,7 @@ async function submitAdmin() {
                 <UInput v-model="connection.username" class="w-full" autocomplete="off" required />
               </UFormField>
               <UFormField label="密码">
-                <div class="secret-input-row">
+                <div class="k-input-row">
                   <UInput
                     v-model="connection.password"
                     :type="showConnectionPassword ? 'text' : 'password'"
@@ -357,7 +357,7 @@ async function submitAdmin() {
                 <UInput v-model="provision.username" class="w-full" autocomplete="off" required />
               </UFormField>
               <UFormField label="超级用户密码">
-                <div class="secret-input-row">
+                <div class="k-input-row">
                   <UInput
                     v-model="provision.password"
                     :type="showProvisionPassword ? 'text' : 'password'"
@@ -432,7 +432,7 @@ async function submitAdmin() {
               <span class="check-label">{{ row.label }}</span>
               <span class="check-value">{{ row.value }}</span>
               <span class="check-verdict" :class="VERDICT_CLASSES[row.verdict]">
-                <UIcon :name="VERDICT_ICONS[row.verdict]" class="verdict-icon" aria-hidden="true" />
+                <UIcon :name="VERDICT_ICONS[row.verdict]" class="k-icon-14" aria-hidden="true" />
                 <span>{{ VERDICT_NAMES[row.verdict] }}</span>
               </span>
               <p v-if="row.detail" class="check-detail">{{ row.detail }}</p>
@@ -484,7 +484,7 @@ async function submitAdmin() {
             <UInput v-model="admin.displayName" size="lg" class="w-full" />
           </UFormField>
           <UFormField label="密码" name="password" help="至少 10 位">
-            <div class="secret-input-row">
+            <div class="k-input-row">
               <UInput
                 v-model="admin.password"
                 size="lg"
@@ -535,12 +535,6 @@ async function submitAdmin() {
   align-items: center;
   gap: 4px;
 }
-.step-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .steps .done .step-icon {
   color: var(--ui-success);
 }
@@ -560,11 +554,6 @@ async function submitAdmin() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.secret-input-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .checks {
   margin-top: 4px;
@@ -591,18 +580,12 @@ async function submitAdmin() {
   gap: 4px;
   font-size: 13px;
 }
-.verdict-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .check-detail {
   grid-column: 2 / -1;
   color: var(--ui-text-muted);
   font-size: 13px;
 }
-@media (max-width: 639.98px) {
+@media (max-width: 767.98px) {
   .fields {
     grid-template-columns: minmax(0, 1fr);
   }

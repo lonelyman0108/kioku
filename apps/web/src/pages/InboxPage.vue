@@ -37,6 +37,7 @@ import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleT
 import EmptyState from '../components/ui/EmptyState.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
+import WorkbenchShell from '../components/WorkbenchShell.vue'
 import { confirmDiscard, useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
@@ -295,6 +296,19 @@ function isSafeForBatch(s: DreamSuggestionView): boolean {
 
 function riskLevelOf(s: DreamSuggestionView): SuggestionRiskLevel {
   return suggestionRiskLevel(s)
+}
+
+function riskTagClass(level: SuggestionRiskLevel): string {
+  if (level === 'high') return 'is-err'
+  if (level === 'medium') return 'is-warn'
+  return 'is-ok'
+}
+
+const syncStateTagClass: Record<string, string> = {
+  replayable: 'is-info',
+  already_satisfied: 'is-ok',
+  conflicted: 'is-warn',
+  target_deleted: 'is-err',
 }
 
 function contentDeltaInfo(s: DreamSuggestionView): {
@@ -674,63 +688,6 @@ function scrollSelectedRowIntoView(id: string) {
   })
 }
 
-// ---- 三栏/双栏队列拖拽调宽与全屏审校（与记忆页 216px | 336px | 1fr 像素对齐） ----
-const layoutRef = ref<HTMLElement | null>(null)
-const INDEX_RAIL_WIDTH = 216
-const QUEUE_WIDTH_STORAGE_KEY = 'kioku:organize-queue-width'
-const QUEUE_WIDTH_DEFAULT = 336
-const QUEUE_WIDTH_MIN = 280
-const QUEUE_WIDTH_MIN_COMPACT = 256
-const QUEUE_WIDTH_MAX = 480
-const REVIEW_MIN_WIDTH = 520
-const REVIEW_MIN_WIDTH_COMPACT = 480
-
-function readStoredQueueWidth(): number {
-  try {
-    const raw = Number(window.localStorage.getItem(QUEUE_WIDTH_STORAGE_KEY))
-    if (Number.isFinite(raw) && raw >= QUEUE_WIDTH_MIN_COMPACT && raw <= QUEUE_WIDTH_MAX) {
-      return Math.round(raw)
-    }
-  } catch {
-    // 隐私模式或存储受限时退回默认宽度
-  }
-  return QUEUE_WIDTH_DEFAULT
-}
-
-function saveQueueWidth(width: number) {
-  try {
-    window.localStorage.setItem(QUEUE_WIDTH_STORAGE_KEY, String(Math.round(width)))
-  } catch {
-    // 忽略存储写入异常
-  }
-}
-
-const storedQueueWidth = ref<number>(readStoredQueueWidth())
-const containerWidth = ref<number>(0)
-const resizing = ref(false)
-let layoutObserver: ResizeObserver | null = null
-
-const activeRailWidth = computed(() => (compactRail.value ? 0 : INDEX_RAIL_WIDTH))
-const queueMinWidth = computed(() =>
-  viewport.value.width < 1024 ? QUEUE_WIDTH_MIN_COMPACT : QUEUE_WIDTH_MIN,
-)
-const reviewMinWidth = computed(() =>
-  viewport.value.width < 1024 ? REVIEW_MIN_WIDTH_COMPACT : REVIEW_MIN_WIDTH,
-)
-
-const maxAllowedQueueWidth = computed(() => {
-  const viewportFallback = Math.min(viewport.value.width, 1840)
-  const effectiveContainer = containerWidth.value > 0 ? containerWidth.value : viewportFallback
-  return Math.max(
-    queueMinWidth.value,
-    Math.min(QUEUE_WIDTH_MAX, effectiveContainer - activeRailWidth.value - reviewMinWidth.value),
-  )
-})
-
-const effectiveQueueWidth = computed(() =>
-  Math.max(queueMinWidth.value, Math.min(storedQueueWidth.value, maxAllowedQueueWidth.value)),
-)
-
 const isFullscreen = computed(
   () => Boolean(activeSuggestion.value) && fullscreen.value && !isPhone.value,
 )
@@ -740,70 +697,8 @@ function toggleFullscreen() {
   fullscreen.value = !fullscreen.value
 }
 
-let dragStartX = 0
-let dragStartWidth = QUEUE_WIDTH_DEFAULT
-
-function onPointerMove(event: PointerEvent) {
-  if (!resizing.value) return
-  storedQueueWidth.value = Math.round(
-    Math.max(
-      queueMinWidth.value,
-      Math.min(maxAllowedQueueWidth.value, dragStartWidth + (event.clientX - dragStartX)),
-    ),
-  )
-}
-
-function stopResize() {
-  if (!resizing.value) return
-  resizing.value = false
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', stopResize)
-  window.removeEventListener('pointercancel', stopResize)
-  window.removeEventListener('blur', stopResize)
-  saveQueueWidth(storedQueueWidth.value)
-}
-
-function startResize(event: PointerEvent) {
-  if (isPhone.value || isFullscreen.value || event.button !== 0) return
-  event.preventDefault()
-  dragStartX = event.clientX
-  dragStartWidth = effectiveQueueWidth.value
-  resizing.value = true
-  window.addEventListener('pointermove', onPointerMove)
-  window.addEventListener('pointerup', stopResize)
-  window.addEventListener('pointercancel', stopResize)
-  window.addEventListener('blur', stopResize)
-}
-
-function resetQueueWidth() {
-  storedQueueWidth.value = QUEUE_WIDTH_DEFAULT
-  saveQueueWidth(QUEUE_WIDTH_DEFAULT)
-}
-
-function onSplitterKeydown(event: KeyboardEvent) {
-  if (isPhone.value || isFullscreen.value) return
-  const step = event.shiftKey ? 40 : 16
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    storedQueueWidth.value = Math.max(queueMinWidth.value, effectiveQueueWidth.value - step)
-    saveQueueWidth(storedQueueWidth.value)
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    storedQueueWidth.value = Math.min(maxAllowedQueueWidth.value, effectiveQueueWidth.value + step)
-    saveQueueWidth(storedQueueWidth.value)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    resetQueueWidth()
-  }
-}
-
-watch([isPhone, isFullscreen], ([phone, fs]) => {
-  if (phone || fs) stopResize()
+watch(isPhone, (phone) => {
   if (phone) fullscreen.value = false
-})
-
-watch(compactRail, (compact) => {
-  if (!compact) railOpen.value = false
 })
 
 watch(activeSuggestion, (curr) => {
@@ -921,7 +816,6 @@ function openCrossMemoryConfirm() {
     consequences: [
       '将对全部活跃记忆扫描重复合并、缺失双链与常驻结构，会触发多轮模型调用并耗时数分钟。',
       '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-      '执行期间可随时在整理页或顶部导航栏取消。',
     ],
   })
 }
@@ -937,7 +831,6 @@ function openFullTidyConfirm() {
     consequences: [
       `将逐条对全部 ${count} 条待规范记忆执行标题规范、概要补全与旧日志归档，会触发多轮模型调用。`,
       '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-      '执行期间可随时在整理页或顶部导航栏取消。',
     ],
   })
 }
@@ -1373,13 +1266,8 @@ function requestBatchApplyAllSafeConfirm() {
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
   const consequences = [
     `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条安全快批建议。`,
-    '仅包含无明文告警、无实质正文改写的低风险建议，改动均保留在各记忆的版本历史中。',
+    '仅包含无明文告警、无实质正文改写的低风险建议。',
   ]
-  if (chosen.length > BATCH_APPLY_CHUNK_SIZE) {
-    consequences.push(
-      `共 ${chosen.length} 条建议将按每批 ${BATCH_APPLY_CHUNK_SIZE} 条自动分批依次提交。`,
-    )
-  }
   pendingActionConfirm.value = {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
@@ -1627,39 +1515,34 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  if (layoutRef.value && typeof ResizeObserver !== 'undefined') {
-    containerWidth.value = layoutRef.value.clientWidth
-    layoutObserver = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width
-      if (w !== undefined) containerWidth.value = Math.round(w)
-    })
-    layoutObserver.observe(layoutRef.value)
-  }
 })
 
 onBeforeUnmount(() => {
   stopDismissSync()
   stopTasksClearSync()
-  stopResize()
-  layoutObserver?.disconnect()
-  layoutObserver = null
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
 <template>
-  <div
-    ref="layoutRef"
-    class="organize-layout"
-    :class="{
-      'has-selection': Boolean(activeSuggestion),
-      'is-fullscreen': isFullscreen,
-      'is-resizing': resizing,
-    }"
-    :style="!isFullscreen && !isPhone ? { '--queue-width': `${effectiveQueueWidth}px` } : undefined"
+  <WorkbenchShell
+    v-model:rail-open="railOpen"
+    storage-key="kioku:organize-queue-width"
+    :default-width="336"
+    :min-width="280"
+    :compact-min-width="256"
+    :max-width="480"
+    :main-min-width="520"
+    :compact-main-min-width="480"
+    :fullscreen="isFullscreen"
+    :mobile-pane="activeSuggestion ? 'main' : 'list'"
+    rail-title="目录与调度"
+    splitter-label="拖动调节队列与审校台宽度"
+    list-label="待确认建议队列"
+    main-label="建议审校工作台"
+    main-surface="bright"
   >
-    <!-- 左栏 216px：目录、发起整理与运行底账（同记忆页左侧等宽对齐） -->
-    <div class="rail-col">
+    <template #rail="{ inDrawer, closeRail }">
       <OrganizeIndexRail
         :scope-filter="scopeFilter"
         :kind-filter="kindFilter"
@@ -1690,20 +1573,20 @@ onBeforeUnmount(() => {
         :cancelling-dream="cancellingDream"
         :queued-count="queuedCount"
         :tidy-menu-items="tidyMenuItems"
+        :in-drawer="inDrawer"
         @update:scope-filter="setScopeFilter"
         @update:kind-filter="setKindFilter"
-        @run-standard="triggerDream({ mode: 'standard' })"
+        @run-standard="(inDrawer && closeRail(), triggerDream({ mode: 'standard' }))"
         @run-tidy-single="openFullTidyConfirm"
         @run-cross-memory="openCrossMemoryConfirm"
-        @open-sweep="sweepOpen = true"
+        @open-sweep="(inDrawer && closeRail(), (sweepOpen = true))"
         @cancel-dream="cancelDream"
         @retry-failed="triggerRetryFailed"
         @dismiss-failure="dismissFailureBanner"
       />
-    </div>
+    </template>
 
-    <!-- 中栏 336px（可拖拽）：待确认队列（严格分「须逐条核对」与「安全快批」两组） -->
-    <section class="queue-col" aria-label="待确认建议队列">
+    <template #list>
       <header class="queue-head">
         <div class="queue-head-left">
           <UButton
@@ -1717,12 +1600,15 @@ onBeforeUnmount(() => {
             目录
           </UButton>
           <span
-            class="queue-title tabular-nums"
+            class="k-truncate queue-title tabular-nums"
             :title="`${queueHeading} · ${orderedVisibleItems.length}`"
           >
             {{ queueHeading }} · {{ orderedVisibleItems.length }}
           </span>
-          <span v-if="!isFiltered && items.length > 0" class="queue-breakdown tabular-nums">
+          <span
+            v-if="!isFiltered && items.length > 0"
+            class="k-truncate queue-breakdown tabular-nums"
+          >
             核对 {{ allReviewCount }} · 快批 {{ allSafeCount }}
           </span>
         </div>
@@ -1781,10 +1667,9 @@ onBeforeUnmount(() => {
           <div v-if="visibleReviewItems.length > 0" class="queue-group">
             <div class="queue-group-head">
               <span class="queue-group-title is-risk tabular-nums">
-                <UIcon :name="icons.lock" class="group-icon" aria-hidden="true" />
+                <UIcon :name="icons.lock" class="k-icon-13" aria-hidden="true" />
                 <span>须逐条核对（{{ visibleReviewItems.length }}）</span>
               </span>
-              <span class="queue-group-hint">逐条审校</span>
             </div>
 
             <ul class="queue-list">
@@ -1809,17 +1694,17 @@ onBeforeUnmount(() => {
                   >
                     <UIcon
                       :name="isHighRisk(s) ? icons.lock : icons.reveal"
-                      class="q-mark-icon"
+                      class="k-icon-11"
                       aria-hidden="true"
                     />
                   </span>
 
                   <span class="q-body">
                     <span class="q-head">
-                      <span class="q-kind" :class="`is-${riskLevelOf(s)}`">
+                      <span class="k-tag q-kind" :class="riskTagClass(riskLevelOf(s))">
                         <UIcon
                           :name="dreamKindIcons[s.kind]"
-                          class="q-kind-icon"
+                          class="k-icon-12"
                           aria-hidden="true"
                         />
                         <span>{{ dreamKindLabels[s.kind] }}</span>
@@ -1829,25 +1714,28 @@ onBeforeUnmount(() => {
                       </time>
                     </span>
                     <span class="q-title">{{ targetTitleOf(s) }}</span>
-                    <span class="q-impact tabular-nums">{{ queueImpactText(s) }}</span>
+                    <span class="k-truncate q-impact tabular-nums">{{ queueImpactText(s) }}</span>
                     <span
                       v-if="
                         relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')
                       "
                       class="q-meta-tags"
                     >
-                      <span v-if="relatedTotalCount(s.id) >= 2" class="q-meta-tag tabular-nums">
-                        <UIcon :name="icons.layers" class="q-meta-icon" aria-hidden="true" />
+                      <span
+                        v-if="relatedTotalCount(s.id) >= 2"
+                        class="k-tag q-meta-tag tabular-nums"
+                      >
+                        <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
                         <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
                       </span>
                       <span
                         v-if="s.syncState && s.syncState !== 'fresh'"
-                        class="q-meta-tag"
-                        :class="`is-sync-${s.syncState}`"
+                        class="k-tag q-meta-tag"
+                        :class="syncStateTagClass[s.syncState]"
                       >
                         <UIcon
                           :name="dreamSyncStateIcons[s.syncState]"
-                          class="q-meta-icon"
+                          class="k-icon-11"
                           aria-hidden="true"
                         />
                         <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
@@ -1863,7 +1751,7 @@ onBeforeUnmount(() => {
           <div v-if="visibleSafeItems.length > 0" class="queue-group">
             <div class="queue-group-head">
               <span class="queue-group-title is-safe tabular-nums">
-                <UIcon :name="icons.shieldCheck" class="group-icon" aria-hidden="true" />
+                <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
                 <span>安全快批（{{ visibleSafeItems.length }}）</span>
               </span>
               <div class="queue-group-actions">
@@ -1919,12 +1807,8 @@ onBeforeUnmount(() => {
                   @click="selectSuggestion(s.id)"
                 >
                   <span class="q-head">
-                    <span class="q-kind is-safe">
-                      <UIcon
-                        :name="dreamKindIcons[s.kind]"
-                        class="q-kind-icon"
-                        aria-hidden="true"
-                      />
+                    <span class="k-tag is-ok q-kind">
+                      <UIcon :name="dreamKindIcons[s.kind]" class="k-icon-12" aria-hidden="true" />
                       <span>{{ dreamKindLabels[s.kind] }}</span>
                     </span>
                     <time class="q-time" :datetime="s.createdAt" :title="formatTime(s.createdAt)">
@@ -1932,23 +1816,23 @@ onBeforeUnmount(() => {
                     </time>
                   </span>
                   <span class="q-title">{{ targetTitleOf(s) }}</span>
-                  <span class="q-impact tabular-nums">{{ queueImpactText(s) }}</span>
+                  <span class="k-truncate q-impact tabular-nums">{{ queueImpactText(s) }}</span>
                   <span
                     v-if="relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')"
                     class="q-meta-tags"
                   >
-                    <span v-if="relatedTotalCount(s.id) >= 2" class="q-meta-tag tabular-nums">
-                      <UIcon :name="icons.layers" class="q-meta-icon" aria-hidden="true" />
+                    <span v-if="relatedTotalCount(s.id) >= 2" class="k-tag q-meta-tag tabular-nums">
+                      <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
                       <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
                     </span>
                     <span
                       v-if="s.syncState && s.syncState !== 'fresh'"
-                      class="q-meta-tag"
-                      :class="`is-sync-${s.syncState}`"
+                      class="k-tag q-meta-tag"
+                      :class="syncStateTagClass[s.syncState]"
                     >
                       <UIcon
                         :name="dreamSyncStateIcons[s.syncState]"
-                        class="q-meta-icon"
+                        class="k-icon-11"
                         aria-hidden="true"
                       />
                       <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
@@ -2017,26 +1901,9 @@ onBeforeUnmount(() => {
           </UButton>
         </div>
       </footer>
-    </section>
+    </template>
 
-    <!-- 右栏 1fr：全高审校台（或空态整理底账） -->
-    <section class="review-col" aria-label="建议审校工作台">
-      <div
-        v-if="!isFullscreen && !isPhone"
-        class="pane-splitter"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="拖动调节队列与审校台宽度"
-        :aria-valuenow="effectiveQueueWidth"
-        :aria-valuemin="queueMinWidth"
-        :aria-valuemax="maxAllowedQueueWidth"
-        tabindex="0"
-        title="拖动调节宽度，双击恢复默认"
-        @pointerdown="startResize"
-        @dblclick="resetQueueWidth"
-        @keydown="onSplitterKeydown"
-      />
-
+    <template #main>
       <DreamSuggestionCard
         v-if="activeSuggestion"
         :key="`${activeSuggestion.id}:${cardResetSeq}`"
@@ -2120,15 +1987,19 @@ onBeforeUnmount(() => {
           </EmptyState>
 
           <div v-if="state" class="ledger-summary-grid">
-            <div class="ledger-summary-card">
+            <div class="k-card ledger-summary-card">
               <div class="summary-card-head">
-                <UIcon :name="icons.calendarClock" class="summary-card-icon" aria-hidden="true" />
+                <UIcon
+                  :name="icons.calendarClock"
+                  class="k-icon-14 k-icon-muted"
+                  aria-hidden="true"
+                />
                 <span>定时整理日程</span>
               </div>
               <ul class="summary-list tabular-nums">
                 <li v-for="sched in scheduleItems" :key="sched.mode" class="summary-row">
                   <span class="summary-row-lead">
-                    <UIcon :name="sched.icon" class="summary-row-icon" aria-hidden="true" />
+                    <UIcon :name="sched.icon" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                     <span>{{ sched.label }}</span>
                   </span>
                   <span class="summary-row-val" :class="{ 'is-enabled': sched.enabled }">
@@ -2138,14 +2009,14 @@ onBeforeUnmount(() => {
               </ul>
             </div>
 
-            <div class="ledger-summary-card">
+            <div class="k-card ledger-summary-card">
               <div class="summary-card-head is-split">
                 <span class="summary-card-title">
-                  <UIcon :name="icons.history" class="summary-card-icon" aria-hidden="true" />
+                  <UIcon :name="icons.history" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                   <span>最近运行记录</span>
                 </span>
                 <RouterLink :to="modelUsageRoute()" class="summary-head-link text-primary">
-                  <UIcon :name="icons.barChart" class="summary-row-icon" aria-hidden="true" />
+                  <UIcon :name="icons.barChart" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                   <span>查看调用与用量</span>
                 </RouterLink>
               </div>
@@ -2153,7 +2024,7 @@ onBeforeUnmount(() => {
                 <li v-for="run in state.recentRuns.slice(0, 4)" :key="run.id" class="summary-row">
                   <span class="summary-row-lead">
                     <span>{{ dreamModeLabels[run.mode ?? 'standard'] }}</span>
-                    <span class="summary-outcome">{{ dreamOutcomeLabels[run.outcome] }}</span>
+                    <span class="k-tag is-neutral">{{ dreamOutcomeLabels[run.outcome] }}</span>
                   </span>
                   <span class="summary-row-val" :title="formatTime(run.createdAt)">
                     评估 {{ run.considered }} · 建议 {{ run.suggested }} ·
@@ -2166,62 +2037,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-    </section>
-
-    <!-- 窄屏左侧目录与调度抽屉 -->
-    <USlideover
-      v-model:open="railOpen"
-      side="left"
-      title="目录与调度"
-      :ui="{
-        content: 'max-w-72 sm:max-w-72',
-        body: 'p-0 sm:p-0 flex flex-col min-h-0 overflow-hidden',
-      }"
-    >
-      <template #body>
-        <OrganizeIndexRail
-          :scope-filter="scopeFilter"
-          :kind-filter="kindFilter"
-          :total-count="items.length"
-          :review-count="allReviewCount"
-          :safe-count="allSafeCount"
-          :non-zero-kinds="nonZeroKinds"
-          :tidy-pending-count="tidyPendingCount"
-          :has-chat-model="hasChatModel"
-          :me-loaded="Boolean(me.data.value)"
-          :state="state"
-          :schedule-items="scheduleItems"
-          :schedule-summary-text="scheduleSummaryText"
-          :running-stage-label="runningStageLabel"
-          :running-mode-icon="runningModeIcon"
-          :progress-percent="progressPercent"
-          :show-failure-banner="showFailureBanner"
-          :latest-failed-items="latestFailedItems"
-          :latest-retryable-short-ids="latestRetryableShortIds"
-          :standard-busy="standardBusy"
-          :standard-label="standardLabel"
-          :standard-disabled="standardDisabled"
-          :tidy-single-disabled="tidySingleDisabled"
-          :tidy-menu-disabled="tidyMenuDisabled"
-          :cross-memory-disabled="crossMemoryDisabled"
-          :retry-failed-busy="retryFailedBusy"
-          :retry-failed-disabled="retryFailedDisabled"
-          :cancelling-dream="cancellingDream"
-          :queued-count="queuedCount"
-          :tidy-menu-items="tidyMenuItems"
-          in-drawer
-          @update:scope-filter="setScopeFilter"
-          @update:kind-filter="setKindFilter"
-          @run-standard="((railOpen = false), triggerDream({ mode: 'standard' }))"
-          @run-tidy-single="openFullTidyConfirm"
-          @run-cross-memory="openCrossMemoryConfirm"
-          @open-sweep="((railOpen = false), (sweepOpen = true))"
-          @cancel-dream="cancelDream"
-          @retry-failed="triggerRetryFailed"
-          @dismiss-failure="dismissFailureBanner"
-        />
-      </template>
-    </USlideover>
+    </template>
 
     <HygieneSweepDrawer v-model:open="sweepOpen" />
     <SingleTidyDrawer
@@ -2259,55 +2075,10 @@ onBeforeUnmount(() => {
       @confirm="confirmInboxAction"
       @close="pendingActionConfirm = null"
     />
-  </div>
+  </WorkbenchShell>
 </template>
 
 <style scoped>
-.organize-layout {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: 216px var(--queue-width, 336px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  width: 100%;
-  max-width: 1840px;
-  margin-inline: auto;
-  min-width: 0;
-  min-height: 0;
-}
-.organize-layout.is-resizing {
-  user-select: none;
-  cursor: col-resize;
-}
-@media (min-width: 1841px) {
-  .organize-layout {
-    border-inline: 1px solid var(--ui-border-accented);
-    background: var(--ui-bg);
-  }
-}
-.rail-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-}
-.queue-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-}
-.review-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg-bright);
-}
-
 /* ---- 中栏顶部上下文条与队列 ---- */
 .queue-head {
   flex: none;
@@ -2315,7 +2086,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 10px 6px 12px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg);
@@ -2330,29 +2101,13 @@ onBeforeUnmount(() => {
   display: none;
 }
 .queue-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
-  white-space: nowrap;
 }
 .queue-breakdown {
   font-size: 12px;
   color: var(--ui-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@media (max-width: 1023.98px) {
-  .queue-head {
-    gap: 6px;
-    padding: 6px 8px 6px 10px;
-  }
-  .queue-group-head {
-    padding: 6px 10px;
-  }
 }
 .queue-head-right {
   display: inline-flex;
@@ -2406,16 +2161,6 @@ onBeforeUnmount(() => {
 .queue-group-title.is-safe {
   color: var(--ui-success);
 }
-.group-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.queue-group-hint {
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
 .queue-group-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2442,7 +2187,7 @@ onBeforeUnmount(() => {
 .queue-item-btn {
   cursor: pointer;
 }
-.queue-item:hover {
+.queue-item:hover:not(.is-selected) {
   background: var(--ui-bg-muted);
 }
 .queue-item-btn:focus-visible,
@@ -2492,12 +2237,6 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-on-selected);
 }
-.q-mark-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
-}
 .q-checkbox-hit {
   display: inline-flex;
   align-items: center;
@@ -2527,39 +2266,12 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .q-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
   font-weight: 500;
-  line-height: 1.45;
-  color: var(--ui-text-toned);
-}
-.q-kind.is-high {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.q-kind.is-medium {
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-}
-.q-kind.is-safe {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
 }
 .queue-item.is-selected .q-kind {
   border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
   background: color-mix(in srgb, var(--ui-on-selected) 14%, transparent);
   color: var(--ui-on-selected);
-}
-.q-kind-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .q-time {
   flex: none;
@@ -2588,9 +2300,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.45;
   color: var(--ui-text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .queue-item.is-selected .q-impact {
   color: var(--ui-on-selected-muted);
@@ -2602,43 +2311,10 @@ onBeforeUnmount(() => {
   gap: 5px;
   margin-top: 2px;
 }
-.q-meta-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-muted);
-}
-.q-meta-tag.is-sync-replayable {
-  border-color: var(--ui-info);
-  color: var(--ui-info);
-}
-.q-meta-tag.is-sync-already_satisfied {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-}
-.q-meta-tag.is-sync-conflicted {
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-}
-.q-meta-tag.is-sync-target_deleted {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
 .queue-item.is-selected .q-meta-tag {
   border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
   background: color-mix(in srgb, var(--ui-on-selected) 12%, transparent);
   color: var(--ui-on-selected);
-}
-.q-meta-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
 }
 
 .queue-empty {
@@ -2692,37 +2368,6 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-/* ---- 拖拽分隔线（同记忆页） ---- */
-.pane-splitter {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -5px;
-  z-index: 15;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.pane-splitter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: var(--ui-rule);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.pane-splitter:hover::after,
-.pane-splitter:focus-visible::after,
-.organize-layout.is-resizing .pane-splitter::after {
-  opacity: 1;
-}
-.pane-splitter:focus-visible {
-  outline: 0;
-}
-
 /* ---- 空态右栏：整理底账 ---- */
 .empty-workbench {
   flex: 1;
@@ -2750,7 +2395,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
-  border: 1px solid var(--ui-border-accented);
+  border-color: var(--ui-border-accented);
   background: var(--ui-bg-bright);
 }
 .summary-card-head {
@@ -2778,13 +2423,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 400;
 }
-.summary-card-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
 .summary-list {
   display: flex;
   flex-direction: column;
@@ -2803,19 +2441,6 @@ onBeforeUnmount(() => {
   gap: 6px;
   color: var(--ui-text-toned);
 }
-.summary-row-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
-.summary-outcome {
-  padding: 0 4px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
 .summary-row-val {
   color: var(--ui-text-muted);
   text-align: right;
@@ -2829,22 +2454,13 @@ onBeforeUnmount(() => {
   color: var(--ui-text-muted);
 }
 
-.organize-layout.is-fullscreen {
-  grid-template-columns: minmax(0, 1fr);
-}
-.organize-layout.is-fullscreen .rail-col,
-.organize-layout.is-fullscreen .queue-col {
-  display: none;
-}
-
-/* ---- 平板与窄窗 < 1280px 降级为双栏（队列 + 审校台）+ 左目录抽屉 ---- */
+/* ---- 平板与窄窗 < 1280px 显露左目录按钮并收敛顶栏间距 ---- */
 @media (max-width: 1279.98px) {
-  .organize-layout {
-    grid-template-columns: var(--queue-width, 288px) minmax(0, 1fr);
-    max-width: none;
+  .queue-head {
+    gap: 6px;
   }
-  .rail-col {
-    display: none;
+  .queue-group-head {
+    padding: 6px 10px;
   }
   .mobile-rail-btn {
     display: inline-flex;
@@ -2852,29 +2468,8 @@ onBeforeUnmount(() => {
   .queue-breakdown {
     display: none;
   }
-  .organize-layout.is-fullscreen {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
-/* ---- 手机 < 768px 降级为单栏切换 ---- */
-@media (max-width: 767.98px) {
-  .organize-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pane-splitter {
-    display: none;
-  }
-  .queue-col {
-    border-right: 0;
-  }
-  .organize-layout.has-selection .queue-col {
-    display: none;
-  }
-  .organize-layout:not(.has-selection) .review-col {
-    display: none;
-  }
-}
 @media (max-width: 767.98px), (pointer: coarse) {
   .q-checkbox-hit {
     width: 36px;

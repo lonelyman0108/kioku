@@ -30,6 +30,7 @@ import MemoryIndexRail from '../components/MemoryIndexRail.vue'
 import MemoryList from '../components/MemoryList.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import WorkbenchShell from '../components/WorkbenchShell.vue'
 import { useDebounced } from '../composables/useDebounced'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
@@ -151,135 +152,14 @@ const bootPreviewOpen = ref(false)
 const railOpen = ref(false)
 const captureDraft = ref('')
 const fullscreen = ref(false)
-const layoutRef = ref<HTMLElement | null>(null)
 const listRef = ref<InstanceType<typeof MemoryList> | null>(null)
 const editorRef = ref<InstanceType<typeof MemoryEditor> | null>(null)
 const viewport = useViewport()
 const isPhone = computed(() => viewport.value.width < 768)
-const compactRail = computed(() => viewport.value.width < 1280)
-
-const INDEX_RAIL_WIDTH = 216
-const LIST_WIDTH_STORAGE_KEY = 'kioku:memories-list-width'
-const LIST_WIDTH_DEFAULT = 336
-const LIST_WIDTH_MIN = 280
-const LIST_WIDTH_MIN_COMPACT = 256
-const LIST_WIDTH_MAX = 520
-const DETAIL_MIN_WIDTH = 520
-const DETAIL_MIN_WIDTH_COMPACT = 480
-
-function readStoredListWidth(): number {
-  try {
-    const raw = Number(window.localStorage.getItem(LIST_WIDTH_STORAGE_KEY))
-    if (Number.isFinite(raw) && raw >= LIST_WIDTH_MIN_COMPACT && raw <= LIST_WIDTH_MAX) {
-      return Math.round(raw)
-    }
-  } catch {
-    // 隐私模式或存储受限时退回默认宽度
-  }
-  return LIST_WIDTH_DEFAULT
-}
-
-function saveListWidth(width: number) {
-  try {
-    window.localStorage.setItem(LIST_WIDTH_STORAGE_KEY, String(Math.round(width)))
-  } catch {
-    // 忽略存储写入异常
-  }
-}
-
-const storedListWidth = ref<number>(readStoredListWidth())
-const containerWidth = ref<number>(0)
-const resizing = ref(false)
-let layoutObserver: ResizeObserver | null = null
-
-const activeRailWidth = computed(() => (compactRail.value ? 0 : INDEX_RAIL_WIDTH))
-const listMinWidth = computed(() =>
-  viewport.value.width < 1024 ? LIST_WIDTH_MIN_COMPACT : LIST_WIDTH_MIN,
-)
-const detailMinWidth = computed(() =>
-  viewport.value.width < 1024 ? DETAIL_MIN_WIDTH_COMPACT : DETAIL_MIN_WIDTH,
-)
-
-const maxAllowedWidth = computed(() => {
-  const viewportFallback = Math.min(viewport.value.width, 1840)
-  const effectiveContainer = containerWidth.value > 0 ? containerWidth.value : viewportFallback
-  return Math.max(
-    listMinWidth.value,
-    Math.min(LIST_WIDTH_MAX, effectiveContainer - activeRailWidth.value - detailMinWidth.value),
-  )
-})
-
-const effectiveListWidth = computed(() =>
-  Math.max(listMinWidth.value, Math.min(storedListWidth.value, maxAllowedWidth.value)),
-)
-
 const isFullscreen = computed(() => Boolean(selectedId.value) && fullscreen.value && !isPhone.value)
 
-let dragStartX = 0
-let dragStartWidth = LIST_WIDTH_DEFAULT
-
-function onPointerMove(event: PointerEvent) {
-  if (!resizing.value) return
-  const next = Math.round(
-    Math.max(
-      listMinWidth.value,
-      Math.min(maxAllowedWidth.value, dragStartWidth + (event.clientX - dragStartX)),
-    ),
-  )
-  storedListWidth.value = next
-}
-
-function stopResize() {
-  if (!resizing.value) return
-  resizing.value = false
-  window.removeEventListener('pointermove', onPointerMove)
-  window.removeEventListener('pointerup', stopResize)
-  window.removeEventListener('pointercancel', stopResize)
-  window.removeEventListener('blur', stopResize)
-  saveListWidth(storedListWidth.value)
-}
-
-function startResize(event: PointerEvent) {
-  if (isPhone.value || isFullscreen.value || event.button !== 0) return
-  event.preventDefault()
-  dragStartX = event.clientX
-  dragStartWidth = effectiveListWidth.value
-  resizing.value = true
-  window.addEventListener('pointermove', onPointerMove)
-  window.addEventListener('pointerup', stopResize)
-  window.addEventListener('pointercancel', stopResize)
-  window.addEventListener('blur', stopResize)
-}
-
-function resetListWidth() {
-  storedListWidth.value = LIST_WIDTH_DEFAULT
-  saveListWidth(LIST_WIDTH_DEFAULT)
-}
-
-function onSplitterKeydown(event: KeyboardEvent) {
-  if (isPhone.value || isFullscreen.value) return
-  const step = event.shiftKey ? 40 : 16
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    storedListWidth.value = Math.max(listMinWidth.value, effectiveListWidth.value - step)
-    saveListWidth(storedListWidth.value)
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    storedListWidth.value = Math.min(maxAllowedWidth.value, effectiveListWidth.value + step)
-    saveListWidth(storedListWidth.value)
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    resetListWidth()
-  }
-}
-
-watch([isPhone, isFullscreen], ([phone, fs]) => {
-  if (phone || fs) stopResize()
+watch(isPhone, (phone) => {
   if (phone) fullscreen.value = false
-})
-
-watch(compactRail, (compact) => {
-  if (!compact) railOpen.value = false
 })
 
 // 平板双栏与桌面三栏默认保持右侧展开：未选中记忆且真实列表就绪、无地址栏弹窗参数时自动定位首条
@@ -590,35 +470,29 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  if (layoutRef.value && typeof ResizeObserver !== 'undefined') {
-    containerWidth.value = layoutRef.value.clientWidth
-    layoutObserver = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width
-      if (w !== undefined) containerWidth.value = Math.round(w)
-    })
-    layoutObserver.observe(layoutRef.value)
-  }
 })
 onBeforeUnmount(() => {
-  stopResize()
-  layoutObserver?.disconnect()
-  layoutObserver = null
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
 <template>
-  <div
-    ref="layoutRef"
-    class="memories-layout"
-    :class="{
-      'has-selection': Boolean(selectedId),
-      'is-fullscreen': isFullscreen,
-      'is-resizing': resizing,
-    }"
-    :style="!isFullscreen && !isPhone ? { '--list-width': `${effectiveListWidth}px` } : undefined"
+  <WorkbenchShell
+    v-model:rail-open="railOpen"
+    storage-key="kioku:memories-list-width"
+    :default-width="336"
+    :min-width="280"
+    :compact-min-width="256"
+    :max-width="520"
+    :main-min-width="520"
+    :compact-main-min-width="480"
+    :fullscreen="isFullscreen"
+    :mobile-pane="selectedId ? 'main' : 'list'"
+    rail-title="目录与状态"
+    splitter-label="拖动调节列表与详情宽度"
+    main-label="记忆详情"
   >
-    <div class="rail-col">
+    <template #rail="{ closeRail }">
       <MemoryIndexRail
         :tab="tab"
         :pinned-group="pinnedGroup"
@@ -633,11 +507,11 @@ onBeforeUnmount(() => {
         @update:project="(v) => setFilter('project', v)"
         @update:realm="(v) => setFilter('realm', v)"
         @update:runtime="(v) => setFilter('runtime', v)"
-        @preview-boot="bootPreviewOpen = true"
+        @preview-boot="(closeRail(), (bootPreviewOpen = true))"
       />
-    </div>
+    </template>
 
-    <div class="list-col">
+    <template #list>
       <MemoryList
         ref="listRef"
         :tab="tab"
@@ -676,25 +550,9 @@ onBeforeUnmount(() => {
         @reset-filters="resetAllFilters"
         @batch-organize="onBatchOrganize"
       />
-    </div>
+    </template>
 
-    <section class="detail-col" aria-label="记忆详情">
-      <div
-        v-if="!isFullscreen && !isPhone"
-        class="pane-splitter"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="拖动调节列表与详情宽度"
-        :aria-valuenow="effectiveListWidth"
-        :aria-valuemin="listMinWidth"
-        :aria-valuemax="maxAllowedWidth"
-        tabindex="0"
-        title="拖动调节宽度，双击恢复默认"
-        @pointerdown="startResize"
-        @dblclick="resetListWidth"
-        @keydown="onSplitterKeydown"
-      />
-
+    <template #main>
       <MemoryEditor
         v-if="selectedId"
         :key="selectedId"
@@ -710,7 +568,7 @@ onBeforeUnmount(() => {
         @toggle-fullscreen="toggleFullscreen"
         @back="select(null)"
       />
-      <div v-else class="detail-empty">
+      <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.memories"
           title="选择或新建一条记忆"
@@ -730,36 +588,7 @@ onBeforeUnmount(() => {
           </template>
         </EmptyState>
       </div>
-    </section>
-
-    <USlideover
-      v-model:open="railOpen"
-      side="left"
-      title="目录与状态"
-      :ui="{
-        content: 'max-w-72 sm:max-w-72',
-        body: 'p-0 sm:p-0 flex flex-col min-h-0 overflow-hidden',
-      }"
-    >
-      <template #body>
-        <MemoryIndexRail
-          :tab="tab"
-          :pinned-group="pinnedGroup"
-          :project="project"
-          :realm="realm"
-          :runtime="runtime"
-          :facets="facets"
-          :counts="counts"
-          :pending-inbox-count="pendingInboxCount"
-          @update:tab="setTab"
-          @update:pinned-group="setPinnedGroup"
-          @update:project="(v) => setFilter('project', v)"
-          @update:realm="(v) => setFilter('realm', v)"
-          @update:runtime="(v) => setFilter('runtime', v)"
-          @preview-boot="((railOpen = false), (bootPreviewOpen = true))"
-        />
-      </template>
-    </USlideover>
+    </template>
 
     <CreateMemoryModal
       v-model:open="createOpen"
@@ -790,7 +619,6 @@ onBeforeUnmount(() => {
           ? [
               `将对所选 ${pendingBatch.shortIds.length} 条记忆调用对话模型执行${pendingBatch.mode === 'tidy' ? '逐条规范整理' : '查重与关联'}。`,
               '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-              '执行期间可随时在整理页或顶部导航栏取消。',
             ]
           : []
       "
@@ -801,119 +629,5 @@ onBeforeUnmount(() => {
       @confirm="confirmBatchOrganize"
       @close="((pendingBatch = null), (batchError = null))"
     />
-  </div>
+  </WorkbenchShell>
 </template>
-
-<style scoped>
-.memories-layout {
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: 216px var(--list-width, 336px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  width: 100%;
-  max-width: 1840px;
-  margin-inline: auto;
-  min-width: 0;
-  min-height: 0;
-}
-.memories-layout.is-resizing {
-  user-select: none;
-  cursor: col-resize;
-}
-@media (min-width: 1841px) {
-  .memories-layout {
-    border-inline: 1px solid var(--ui-border-accented);
-    background: var(--ui-bg);
-  }
-}
-.rail-col {
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-}
-.list-col {
-  min-width: 0;
-  min-height: 0;
-  border-right: 1px solid var(--ui-border-accented);
-}
-.detail-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg);
-}
-.detail-empty {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-.memories-layout.is-fullscreen {
-  grid-template-columns: minmax(0, 1fr);
-}
-.memories-layout.is-fullscreen .rail-col,
-.memories-layout.is-fullscreen .list-col {
-  display: none;
-}
-.pane-splitter {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -5px;
-  z-index: 15;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.pane-splitter::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 3px;
-  width: 2px;
-  background: var(--ui-rule);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.pane-splitter:hover::after,
-.pane-splitter:focus-visible::after,
-.memories-layout.is-resizing .pane-splitter::after {
-  opacity: 1;
-}
-.pane-splitter:focus-visible {
-  outline: 0;
-}
-@media (max-width: 1279.98px) {
-  .memories-layout {
-    grid-template-columns: var(--list-width, 288px) minmax(0, 1fr);
-    max-width: none;
-  }
-  .rail-col {
-    display: none;
-  }
-  .memories-layout.is-fullscreen {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 767.98px) {
-  .memories-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pane-splitter {
-    display: none;
-  }
-  .list-col {
-    border-right: 0;
-  }
-  .memories-layout.has-selection .list-col {
-    display: none;
-  }
-  .memories-layout:not(.has-selection) .detail-col {
-    display: none;
-  }
-}
-</style>

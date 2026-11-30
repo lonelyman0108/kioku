@@ -22,6 +22,7 @@ import ConsequenceModal from './ConsequenceModal.vue'
 import IssueKeyModal from './IssueKeyModal.vue'
 import RuntimeLabel from './RuntimeLabel.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
+import SettingsPaneShell from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
@@ -180,479 +181,472 @@ async function confirmRevoke() {
 </script>
 
 <template>
-  <article class="editor-pane">
-    <header class="editor-head">
-      <div class="head-main">
-        <div class="head-identity">
-          <div class="head-title-row">
-            <h1>终端与密钥</h1>
+  <SettingsPaneShell title="终端与密钥" canvas-max="1320px" stack-class="" class="keys-pane">
+    <template #status>
+      <span class="tabular-nums">{{ activeKeys.length }} 个有效访问密钥</span>
+      <span class="status-sep" aria-hidden="true">·</span>
+      <span class="tabular-nums">{{ credentialKeyCount }} 个允许解析凭据</span>
+      <template v-if="revokedKeys.length > 0">
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span class="tabular-nums">{{ revokedKeys.length }} 个已吊销</span>
+      </template>
+    </template>
+
+    <template #actions>
+      <UButton size="sm" :icon="icons.add" class="shrink-0 whitespace-nowrap" @click="openIssue">
+        签发访问密钥
+      </UButton>
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        :icon="icons.shieldCheck"
+        :to="{ name: 'authorize' }"
+        class="head-authorize-btn shrink-0 whitespace-nowrap"
+      >
+        浏览器授权
+      </UButton>
+    </template>
+
+    <div class="k-read-layout has-rail keys-read-layout">
+      <!-- 左侧主区：访问密钥筛选与纸墨清单 -->
+      <div class="read-main">
+        <!-- 窄屏快速接入命令摘要条（宽屏双栏时右侧辅助轨直接可见，本条自动隐藏） -->
+        <section class="k-card quick-connect-strip" aria-label="快速接入命令">
+          <div class="quick-connect-head">
+            <button
+              type="button"
+              class="quick-connect-toggle"
+              :aria-expanded="quickConnectOpen"
+              @click="quickConnectOpen = !quickConnectOpen"
+            >
+              <UIcon
+                :name="quickConnectOpen ? icons.chevronDown : icons.chevronRight"
+                class="k-icon-13 k-icon-muted"
+                aria-hidden="true"
+              />
+              <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span class="quick-connect-title">快速接入命令</span>
+              <code class="k-truncate quick-connect-preview font-mono">{{ loginCmd }}</code>
+            </button>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.copy"
+              class="shrink-0 whitespace-nowrap"
+              @click="copy(loginCmd, { success: '已复制登录命令' })"
+            >
+              复制命令
+            </UButton>
           </div>
-          <div class="head-status-line">
-            <span class="tabular-nums">{{ activeKeys.length }} 个有效访问密钥</span>
-            <span class="status-sep" aria-hidden="true">·</span>
-            <span class="tabular-nums">{{ credentialKeyCount }} 个允许解析凭据</span>
-            <template v-if="revokedKeys.length > 0">
-              <span class="status-sep" aria-hidden="true">·</span>
-              <span class="tabular-nums">{{ revokedKeys.length }} 个已吊销</span>
-            </template>
-          </div>
-        </div>
-        <div class="head-actions">
-          <UButton
-            size="sm"
-            :icon="icons.add"
-            class="shrink-0 whitespace-nowrap"
-            @click="openIssue"
-          >
-            签发访问密钥
-          </UButton>
-          <UButton
-            size="sm"
-            color="neutral"
-            variant="outline"
-            :icon="icons.shieldCheck"
-            :to="{ name: 'authorize' }"
-            class="head-authorize-btn shrink-0 whitespace-nowrap"
-          >
-            浏览器授权
-          </UButton>
-        </div>
-      </div>
-    </header>
-
-    <div class="editor-scroll">
-      <div class="read-layout has-rail">
-        <!-- 左侧主区：访问密钥筛选与纸墨清单 -->
-        <div class="read-main">
-          <!-- 窄屏快速接入命令摘要条（宽屏双栏时右侧辅助轨直接可见，本条自动隐藏） -->
-          <section class="quick-connect-strip" aria-label="快速接入命令">
-            <div class="quick-connect-head">
-              <button
-                type="button"
-                class="quick-connect-toggle"
-                :aria-expanded="quickConnectOpen"
-                @click="quickConnectOpen = !quickConnectOpen"
-              >
-                <UIcon
-                  :name="quickConnectOpen ? icons.chevronDown : icons.chevronRight"
-                  class="rail-disclosure-icon"
-                  aria-hidden="true"
-                />
-                <UIcon :name="icons.terminal" class="rail-disclosure-icon" aria-hidden="true" />
-                <span class="quick-connect-title">快速接入命令</span>
-                <code class="quick-connect-preview font-mono">{{ loginCmd }}</code>
-              </button>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.copy"
-                class="shrink-0 whitespace-nowrap"
-                @click="copy(loginCmd, { success: '已复制登录命令' })"
-              >
-                复制命令
-              </UButton>
-            </div>
-            <div v-if="quickConnectOpen" class="quick-connect-body">
-              <div class="rail-code-block">
-                <div class="rail-code-head">
-                  <span class="rail-code-label">
-                    <UIcon :name="icons.terminal" class="rail-mini-icon" aria-hidden="true" />
-                    <span>命令行一键登录</span>
-                  </span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.copy"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="copy(loginCmd, { success: '已复制登录命令' })"
-                  >
-                    复制
-                  </UButton>
-                </div>
-                <div class="rail-code-line">
-                  <code class="rail-code-val font-mono">{{ loginCmd }}</code>
-                </div>
-              </div>
-              <div class="rail-code-block">
-                <div class="rail-code-head">
-                  <span class="rail-code-label">
-                    <UIcon :name="icons.globe" class="rail-mini-icon" aria-hidden="true" />
-                    <span>MCP 端点</span>
-                  </span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.copy"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
-                  >
-                    复制
-                  </UButton>
-                </div>
-                <div class="rail-code-line">
-                  <code class="rail-code-val font-mono">{{ mcpUrl }}</code>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="paper-section">
-            <SectionHeading title="访问密钥" :icon="icons.keys" :level="2">
-              <template #hint>
-                <span class="section-count tabular-nums">
-                  {{
-                    filterActive
-                      ? `${filteredKeys.length} / ${activeKeys.length}`
-                      : activeKeys.length
-                  }}
-                </span>
-              </template>
-            </SectionHeading>
-
-            <ReadFailureNote v-if="keysQuery.isError.value" :query="keysQuery" />
-
-            <div v-if="keysQuery.isPending.value" class="space-y-2">
-              <USkeleton v-for="n in 3" :key="n" class="h-14 w-full" />
-            </div>
-
-            <template v-else-if="activeKeys.length">
-              <!-- 多维即时筛选条 -->
-              <div class="key-filter-bar" role="search" aria-label="筛选访问密钥">
-                <div class="filter-search-wrap">
-                  <UInput
-                    v-model="filter.q"
-                    size="sm"
-                    :icon="icons.search"
-                    placeholder="搜索名称或前缀…"
-                    aria-label="按名称或前缀搜索访问密钥"
-                    class="w-full"
-                  >
-                    <template v-if="filter.q" #trailing>
-                      <UButton
-                        :icon="icons.cancel"
-                        size="xs"
-                        color="neutral"
-                        variant="link"
-                        aria-label="清空搜索词"
-                        @click="filter.q = ''"
-                      />
-                    </template>
-                  </UInput>
-                </div>
-
-                <USelect
-                  v-model="filter.runtime"
-                  :items="filterOptions.runtimes"
-                  value-key="value"
-                  size="sm"
-                  aria-label="按客户端类型筛选"
-                  class="filter-select"
-                />
-                <USelect
-                  v-model="filter.env"
-                  :items="filterOptions.envs"
-                  value-key="value"
-                  size="sm"
-                  aria-label="按终端环境筛选"
-                  class="filter-select"
-                />
-                <USelect
-                  v-model="filter.realm"
-                  :items="filterOptions.realms"
-                  value-key="value"
-                  size="sm"
-                  aria-label="按场域边界筛选"
-                  class="filter-select"
-                />
-                <USelect
-                  v-model="filter.permission"
-                  :items="filterOptions.permissions"
-                  value-key="value"
-                  size="sm"
-                  aria-label="按权限筛选"
-                  class="filter-select"
-                />
-              </div>
-
-              <div v-if="filterActive" class="filter-status-strip">
-                <span class="tabular-nums">
-                  匹配 {{ filteredKeys.length }} / 共 {{ activeKeys.length }} 个
+          <div v-if="quickConnectOpen" class="quick-connect-body">
+            <div class="rail-code-block">
+              <div class="rail-code-head">
+                <span class="rail-code-label">
+                  <UIcon :name="icons.terminal" class="k-icon-12" aria-hidden="true" />
+                  <span>命令行一键登录</span>
                 </span>
                 <UButton
                   size="xs"
                   color="neutral"
                   variant="ghost"
-                  :icon="icons.filterX"
+                  :icon="icons.copy"
                   class="shrink-0 whitespace-nowrap"
+                  @click="copy(loginCmd, { success: '已复制登录命令' })"
+                >
+                  复制
+                </UButton>
+              </div>
+              <code class="k-code-box rail-code-val">{{ loginCmd }}</code>
+            </div>
+            <div class="rail-code-block">
+              <div class="rail-code-head">
+                <span class="rail-code-label">
+                  <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
+                  <span>MCP 端点</span>
+                </span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.copy"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
+                >
+                  复制
+                </UButton>
+              </div>
+              <code class="k-code-box rail-code-val">{{ mcpUrl }}</code>
+            </div>
+          </div>
+        </section>
+
+        <section class="k-section keys-section">
+          <SectionHeading title="访问密钥" :icon="icons.keys" :level="2">
+            <template #hint>
+              <span class="k-count">
+                {{
+                  filterActive ? `${filteredKeys.length} / ${activeKeys.length}` : activeKeys.length
+                }}
+              </span>
+            </template>
+          </SectionHeading>
+
+          <ReadFailureNote v-if="keysQuery.isError.value" :query="keysQuery" />
+
+          <div v-if="keysQuery.isPending.value" class="space-y-2">
+            <USkeleton v-for="n in 3" :key="n" class="h-14 w-full" />
+          </div>
+
+          <template v-else-if="activeKeys.length">
+            <!-- 多维即时筛选条 -->
+            <div class="key-filter-bar" role="search" aria-label="筛选访问密钥">
+              <div class="filter-search-wrap">
+                <UInput
+                  v-model="filter.q"
+                  size="sm"
+                  :icon="icons.search"
+                  placeholder="搜索名称或前缀…"
+                  aria-label="按名称或前缀搜索访问密钥"
+                  class="w-full"
+                >
+                  <template v-if="filter.q" #trailing>
+                    <UButton
+                      :icon="icons.cancel"
+                      size="xs"
+                      color="neutral"
+                      variant="link"
+                      aria-label="清空搜索词"
+                      @click="filter.q = ''"
+                    />
+                  </template>
+                </UInput>
+              </div>
+
+              <USelect
+                v-model="filter.runtime"
+                :items="filterOptions.runtimes"
+                value-key="value"
+                size="sm"
+                aria-label="按客户端类型筛选"
+                class="filter-select"
+              />
+              <USelect
+                v-model="filter.env"
+                :items="filterOptions.envs"
+                value-key="value"
+                size="sm"
+                aria-label="按终端环境筛选"
+                class="filter-select"
+              />
+              <USelect
+                v-model="filter.realm"
+                :items="filterOptions.realms"
+                value-key="value"
+                size="sm"
+                aria-label="按场域边界筛选"
+                class="filter-select"
+              />
+              <USelect
+                v-model="filter.permission"
+                :items="filterOptions.permissions"
+                value-key="value"
+                size="sm"
+                aria-label="按权限筛选"
+                class="filter-select"
+              />
+            </div>
+
+            <div v-if="filterActive" class="filter-status-strip">
+              <span class="tabular-nums">
+                匹配 {{ filteredKeys.length }} / 共 {{ activeKeys.length }} 个
+              </span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.filterX"
+                class="shrink-0 whitespace-nowrap"
+                @click="resetFilter"
+              >
+                清除筛选
+              </UButton>
+            </div>
+
+            <ul v-if="filteredKeys.length" class="key-ledger-list" aria-label="有效访问密钥列表">
+              <li v-for="item in filteredKeys" :key="item.id" class="key-ledger-row">
+                <div class="key-ledger-main">
+                  <div class="key-ledger-top">
+                    <span class="key-ledger-name">{{ item.name }}</span>
+                    <RuntimeLabel :family="item.runtimeFamily" :size="13" class="key-runtime" />
+                    <code class="key-prefix font-mono">{{ item.prefix }}</code>
+                  </div>
+
+                  <div class="tag-list">
+                    <span v-for="e in item.envs" :key="`e:${e}`" class="k-tag">
+                      <UIcon :name="icons.env" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                      <span>{{ envDisplayName(e) }}</span>
+                    </span>
+                    <span v-if="item.allowedRealms === null" class="k-tag is-neutral"
+                      >不限场域</span
+                    >
+                    <span v-else-if="!item.allowedRealms.length" class="k-tag">
+                      <UIcon :name="icons.lock" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                      <span>仅通用</span>
+                    </span>
+                    <span v-for="r in item.allowedRealms ?? []" :key="`r:${r}`" class="k-tag">
+                      <UIcon
+                        :name="icons.realm"
+                        class="k-icon-12 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>场域:{{ r }}</span>
+                    </span>
+                    <span
+                      v-for="f in item.focusRealms ?? []"
+                      :key="`f:${f}`"
+                      class="k-tag is-neutral tag-focus"
+                    >
+                      <UIcon
+                        :name="icons.focus"
+                        class="k-icon-12 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>聚焦:{{ f }}</span>
+                    </span>
+                    <span class="k-tag is-neutral">
+                      <UIcon
+                        :name="item.canWrite ? icons.edit : icons.reveal"
+                        class="k-icon-12 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>{{ item.canWrite ? '读写' : '只读' }}</span>
+                    </span>
+                    <span v-if="item.canResolveCredentials" class="k-tag">
+                      <UIcon
+                        :name="icons.credentials"
+                        class="k-icon-12 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>解析凭据</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="key-ledger-aside">
+                  <time
+                    v-if="item.lastUsedAt"
+                    class="key-last-used"
+                    :datetime="item.lastUsedAt"
+                    :title="formatTime(item.lastUsedAt)"
+                  >
+                    {{ formatRelative(item.lastUsedAt) }}
+                  </time>
+                  <span v-else class="key-last-used">尚未使用</span>
+
+                  <div class="row-actions">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :icon="icons.edit"
+                      class="shrink-0 whitespace-nowrap"
+                      @click="openEdit(item)"
+                    >
+                      编辑
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :icon="icons.rotate"
+                      class="shrink-0 whitespace-nowrap"
+                      @click="requestRotate(item)"
+                    >
+                      轮换
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      :icon="icons.revoked"
+                      class="shrink-0 whitespace-nowrap"
+                      @click="requestRevoke(item)"
+                    >
+                      吊销
+                    </UButton>
+                  </div>
+                </div>
+              </li>
+            </ul>
+
+            <EmptyState
+              v-else
+              :icon="icons.filterX"
+              title="暂无匹配的访问密钥"
+              description="调整筛选条件或清除筛选后查看全部有效访问密钥。"
+            >
+              <template #actions>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.filterX"
                   @click="resetFilter"
                 >
                   清除筛选
                 </UButton>
-              </div>
-
-              <ul v-if="filteredKeys.length" class="key-ledger-list" aria-label="有效访问密钥列表">
-                <li v-for="item in filteredKeys" :key="item.id" class="key-ledger-row">
-                  <div class="key-ledger-main">
-                    <div class="key-ledger-top">
-                      <span class="key-ledger-name">{{ item.name }}</span>
-                      <RuntimeLabel :family="item.runtimeFamily" :size="13" class="key-runtime" />
-                      <code class="key-prefix font-mono">{{ item.prefix }}</code>
-                    </div>
-
-                    <div class="tag-list">
-                      <span v-for="e in item.envs" :key="`e:${e}`" class="tag">
-                        <UIcon :name="icons.env" class="tag-icon" aria-hidden="true" />
-                        <span>{{ envDisplayName(e) }}</span>
-                      </span>
-                      <span v-if="item.allowedRealms === null" class="tag tag-muted">不限场域</span>
-                      <span v-else-if="!item.allowedRealms.length" class="tag">
-                        <UIcon :name="icons.lock" class="tag-icon" aria-hidden="true" />
-                        <span>仅通用</span>
-                      </span>
-                      <span v-for="r in item.allowedRealms ?? []" :key="`r:${r}`" class="tag">
-                        <UIcon :name="icons.realm" class="tag-icon" aria-hidden="true" />
-                        <span>场域:{{ r }}</span>
-                      </span>
-                      <span
-                        v-for="f in item.focusRealms ?? []"
-                        :key="`f:${f}`"
-                        class="tag tag-focus"
-                      >
-                        <UIcon :name="icons.focus" class="tag-icon" aria-hidden="true" />
-                        <span>聚焦:{{ f }}</span>
-                      </span>
-                      <span class="tag tag-muted">
-                        <UIcon
-                          :name="item.canWrite ? icons.edit : icons.reveal"
-                          class="tag-icon"
-                          aria-hidden="true"
-                        />
-                        <span>{{ item.canWrite ? '读写' : '只读' }}</span>
-                      </span>
-                      <span v-if="item.canResolveCredentials" class="tag">
-                        <UIcon :name="icons.credentials" class="tag-icon" aria-hidden="true" />
-                        <span>解析凭据</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="key-ledger-aside">
-                    <time
-                      v-if="item.lastUsedAt"
-                      class="key-last-used"
-                      :datetime="item.lastUsedAt"
-                      :title="formatTime(item.lastUsedAt)"
-                    >
-                      {{ formatRelative(item.lastUsedAt) }}
-                    </time>
-                    <span v-else class="key-last-used">尚未使用</span>
-
-                    <div class="row-actions">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        :icon="icons.edit"
-                        class="shrink-0 whitespace-nowrap"
-                        @click="openEdit(item)"
-                      >
-                        编辑
-                      </UButton>
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        :icon="icons.rotate"
-                        class="shrink-0 whitespace-nowrap"
-                        @click="requestRotate(item)"
-                      >
-                        轮换
-                      </UButton>
-                      <UButton
-                        size="xs"
-                        color="error"
-                        variant="ghost"
-                        :icon="icons.revoked"
-                        class="shrink-0 whitespace-nowrap"
-                        @click="requestRevoke(item)"
-                      >
-                        吊销
-                      </UButton>
-                    </div>
-                  </div>
-                </li>
-              </ul>
-
-              <EmptyState
-                v-else
-                :icon="icons.filterX"
-                title="暂无匹配的访问密钥"
-                description="调整筛选条件或清除筛选后查看全部有效访问密钥。"
-              >
-                <template #actions>
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.filterX"
-                    @click="resetFilter"
-                  >
-                    清除筛选
-                  </UButton>
-                </template>
-              </EmptyState>
-            </template>
-
-            <EmptyState
-              v-else-if="!keysQuery.isError.value"
-              :icon="icons.keys"
-              title="暂无访问密钥"
-              description="签发访问密钥或通过命令行发起浏览器授权，以接入编码工具。"
-            >
-              <template #actions>
-                <UButton size="sm" :icon="icons.add" @click="openIssue">签发访问密钥</UButton>
               </template>
             </EmptyState>
+          </template>
 
-            <details v-if="revokedKeys.length" class="revoked-details">
-              <summary class="revoked-summary">
-                <UIcon :name="icons.chevronRight" class="revoked-chevron" aria-hidden="true" />
-                <UIcon :name="icons.revoked" class="revoked-icon" aria-hidden="true" />
-                <span>已吊销的访问密钥（{{ revokedKeys.length }} 个）</span>
-              </summary>
-              <ul class="revoked-list">
-                <li v-for="item in revokedKeys" :key="item.id" class="revoked-row">
-                  <span>
-                    {{ item.name }}（<code class="font-mono">{{ item.prefix }}</code
-                    >）
-                  </span>
-                  <time v-if="item.revokedAt" :datetime="item.revokedAt">
-                    吊销于 {{ formatTime(item.revokedAt) }}
-                  </time>
-                </li>
-              </ul>
-            </details>
+          <EmptyState
+            v-else-if="!keysQuery.isError.value"
+            :icon="icons.keys"
+            title="暂无访问密钥"
+            description="签发访问密钥或通过命令行发起浏览器授权，以接入编码工具。"
+          >
+            <template #actions>
+              <UButton size="sm" :icon="icons.add" @click="openIssue">签发访问密钥</UButton>
+            </template>
+          </EmptyState>
+
+          <details v-if="revokedKeys.length" class="revoked-details">
+            <summary class="revoked-summary">
+              <UIcon
+                :name="icons.chevronRight"
+                class="k-icon-13 revoked-chevron"
+                aria-hidden="true"
+              />
+              <UIcon :name="icons.revoked" class="k-icon-13" aria-hidden="true" />
+              <span>已吊销的访问密钥（{{ revokedKeys.length }} 个）</span>
+            </summary>
+            <ul class="revoked-list">
+              <li v-for="item in revokedKeys" :key="item.id" class="revoked-row">
+                <span>
+                  {{ item.name }}（<code class="font-mono">{{ item.prefix }}</code
+                  >）
+                </span>
+                <time v-if="item.revokedAt" :datetime="item.revokedAt">
+                  吊销于 {{ formatTime(item.revokedAt) }}
+                </time>
+              </li>
+            </ul>
+          </details>
+        </section>
+      </div>
+
+      <!-- 右侧辅助轨（窄屏自动下沉）：接入地址、浏览器授权与示例 -->
+      <aside class="k-read-rail keys-rail" aria-label="接入终端">
+        <div class="rail-sections">
+          <section class="rail-section">
+            <h2 class="k-rail-heading">
+              <UIcon :name="icons.plug" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span>接入地址</span>
+            </h2>
+
+            <div class="rail-code-block">
+              <div class="rail-code-head">
+                <span class="rail-code-label">
+                  <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
+                  <span>MCP 端点</span>
+                </span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.copy"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
+                >
+                  复制
+                </UButton>
+              </div>
+              <code class="k-code-box rail-code-val">{{ mcpUrl }}</code>
+            </div>
+
+            <div class="rail-code-block">
+              <div class="rail-code-head">
+                <span class="rail-code-label">
+                  <UIcon :name="icons.terminal" class="k-icon-12" aria-hidden="true" />
+                  <span>命令行一键登录</span>
+                </span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.copy"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="copy(loginCmd, { success: '已复制登录命令' })"
+                >
+                  复制
+                </UButton>
+              </div>
+              <code class="k-code-box rail-code-val">{{ loginCmd }}</code>
+            </div>
+          </section>
+
+          <section class="rail-section">
+            <h2 class="k-rail-heading">
+              <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span>浏览器授权</span>
+            </h2>
+            <p class="rail-help">
+              在终端运行 <code class="font-mono">kioku login</code> 后，输入 8
+              位确认码并核对终端信息即可批准接入。
+            </p>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.shieldCheck"
+              :to="{ name: 'authorize' }"
+              block
+            >
+              输入确认码授权
+            </UButton>
+          </section>
+
+          <section class="k-card rail-disclosure">
+            <button
+              type="button"
+              class="rail-disclosure-toggle"
+              :aria-expanded="configExpanded"
+              @click="configExpanded = !configExpanded"
+            >
+              <UIcon
+                :name="configExpanded ? icons.chevronDown : icons.chevronRight"
+                class="k-icon-13 k-icon-muted"
+                aria-hidden="true"
+              />
+              <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+              <span>客户端配置示例</span>
+            </button>
+            <div v-if="configExpanded" class="rail-disclosure-body">
+              <div class="rail-snippet-bar">
+                <SegmentedChoice
+                  v-model="configTab"
+                  :items="configTabItems"
+                  label="客户端配置示例"
+                  compact
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="icons.copy"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="copy(configSnippet, { success: '已复制配置示例' })"
+                >
+                  复制
+                </UButton>
+              </div>
+              <pre class="k-code-box">{{ configSnippet }}</pre>
+            </div>
           </section>
         </div>
-
-        <!-- 右侧辅助轨（窄屏自动下沉）：接入地址、浏览器授权与示例 -->
-        <aside class="read-rail" aria-label="接入终端">
-          <div class="rail-sections">
-            <section class="rail-section">
-              <h2 class="rail-heading">
-                <UIcon :name="icons.plug" class="rail-heading-icon" aria-hidden="true" />
-                <span>接入地址</span>
-              </h2>
-
-              <div class="rail-code-block">
-                <div class="rail-code-head">
-                  <span class="rail-code-label">
-                    <UIcon :name="icons.globe" class="rail-mini-icon" aria-hidden="true" />
-                    <span>MCP 端点</span>
-                  </span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.copy"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
-                  >
-                    复制
-                  </UButton>
-                </div>
-                <div class="rail-code-line">
-                  <code class="rail-code-val font-mono">{{ mcpUrl }}</code>
-                </div>
-              </div>
-
-              <div class="rail-code-block">
-                <div class="rail-code-head">
-                  <span class="rail-code-label">
-                    <UIcon :name="icons.terminal" class="rail-mini-icon" aria-hidden="true" />
-                    <span>命令行一键登录</span>
-                  </span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.copy"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="copy(loginCmd, { success: '已复制登录命令' })"
-                  >
-                    复制
-                  </UButton>
-                </div>
-                <div class="rail-code-line">
-                  <code class="rail-code-val font-mono">{{ loginCmd }}</code>
-                </div>
-              </div>
-            </section>
-
-            <section class="rail-section">
-              <h2 class="rail-heading">
-                <UIcon :name="icons.shieldCheck" class="rail-heading-icon" aria-hidden="true" />
-                <span>浏览器授权</span>
-              </h2>
-              <p class="rail-help">
-                在终端运行 <code class="font-mono">kioku login</code> 后，输入 8
-                位确认码并核对终端信息即可批准接入。
-              </p>
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.shieldCheck"
-                :to="{ name: 'authorize' }"
-                block
-              >
-                输入确认码授权
-              </UButton>
-            </section>
-
-            <section class="rail-disclosure">
-              <button
-                type="button"
-                class="rail-disclosure-toggle"
-                :aria-expanded="configExpanded"
-                @click="configExpanded = !configExpanded"
-              >
-                <UIcon
-                  :name="configExpanded ? icons.chevronDown : icons.chevronRight"
-                  class="rail-disclosure-icon"
-                  aria-hidden="true"
-                />
-                <UIcon :name="icons.terminal" class="rail-disclosure-icon" aria-hidden="true" />
-                <span>客户端配置示例</span>
-              </button>
-              <div v-if="configExpanded" class="rail-disclosure-body">
-                <div class="rail-snippet-bar">
-                  <SegmentedChoice
-                    v-model="configTab"
-                    :items="configTabItems"
-                    label="客户端配置示例"
-                    compact
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.copy"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="copy(configSnippet, { success: '已复制配置示例' })"
-                  >
-                    复制
-                  </UButton>
-                </div>
-                <pre class="rail-pre font-mono">{{ configSnippet }}</pre>
-              </div>
-            </section>
-          </div>
-        </aside>
-      </div>
+      </aside>
     </div>
 
     <IssueKeyModal
@@ -692,8 +686,8 @@ async function confirmRevoke() {
           <NoteLine tone="warning">
             旧访问密钥已吊销，新明文密钥仅显示这一次，请立即复制并更新客户端配置。
           </NoteLine>
-          <div class="secret-row">
-            <code class="secret-code">{{ rotatedSecret.key }}</code>
+          <div class="k-secret-box">
+            <code class="k-secret-code">{{ rotatedSecret.key }}</code>
             <UButton
               size="sm"
               color="neutral"
@@ -728,90 +722,16 @@ async function confirmRevoke() {
       @confirm="confirmRevoke"
       @close="revoking = null"
     />
-  </article>
+  </SettingsPaneShell>
 </template>
 
 <style scoped>
-.editor-pane {
-  --canvas-max: 1320px;
+.keys-pane {
   container-type: inline-size;
   container-name: keys-pane;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg);
 }
-.editor-head {
-  flex: none;
-  padding: 16px 28px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.head-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.head-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 18rem;
-}
-.head-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.head-title-row h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--ui-text-highlighted);
-}
-.head-status-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 7px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-.status-sep {
-  color: var(--ui-border-accented);
-}
-.head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  max-width: 100%;
-}
-.editor-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px 28px 36px;
-}
-.read-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
+.keys-read-layout {
+  margin-inline: 0;
 }
 .read-main {
   container-type: inline-size;
@@ -821,8 +741,10 @@ async function confirmRevoke() {
   flex-direction: column;
   gap: 14px;
 }
+.keys-section {
+  gap: 12px;
+}
 .quick-connect-strip {
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
 .quick-connect-head {
@@ -851,10 +773,6 @@ async function confirmRevoke() {
 }
 .quick-connect-preview {
   flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -866,41 +784,31 @@ async function confirmRevoke() {
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
-.read-rail {
+.keys-rail {
+  display: block;
   min-width: 0;
   padding-top: 20px;
   border-top: 1px solid var(--ui-border);
 }
 @container keys-pane (min-width: 916px) {
-  .head-actions :deep(.head-authorize-btn) {
-    display: none;
-  }
+  .keys-pane :deep(.head-authorize-btn),
   .quick-connect-strip {
     display: none;
   }
-  .read-layout.has-rail {
+  .keys-read-layout.has-rail {
     grid-template-columns: minmax(0, 1fr) 296px;
     gap: 28px;
     align-items: start;
   }
-  .read-layout.has-rail .read-rail {
+  .keys-read-layout.has-rail .keys-rail {
     position: sticky;
     top: 0;
+    max-height: none;
     padding-top: 0;
     padding-left: 20px;
     border-top: 0;
     border-left: 1px solid var(--ui-border);
   }
-}
-.paper-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.section-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-dimmed);
 }
 
 /* 多维筛选条 */
@@ -998,31 +906,8 @@ async function confirmRevoke() {
   align-items: center;
   gap: 4px;
 }
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
-.tag-muted {
-  border-color: var(--ui-border);
-  color: var(--ui-text-muted);
-}
 .tag-focus {
   border-style: dashed;
-  color: var(--ui-text-muted);
-}
-.tag-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
 }
 .key-ledger-aside {
   display: flex;
@@ -1062,13 +947,6 @@ async function confirmRevoke() {
 .revoked-summary::marker {
   content: '';
 }
-.revoked-chevron,
-.revoked-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .revoked-chevron {
   transition: transform 0.15s ease;
 }
@@ -1102,25 +980,6 @@ async function confirmRevoke() {
   flex-direction: column;
   gap: 10px;
 }
-.rail-heading {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  padding-bottom: 5px;
-  border-bottom: 1px solid var(--ui-rule);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.rail-heading-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .rail-code-block {
   display: flex;
   flex-direction: column;
@@ -1139,23 +998,11 @@ async function confirmRevoke() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.rail-mini-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.rail-code-line {
-  padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-}
 .rail-code-val {
   display: block;
-  font-size: 12px;
+  padding: 6px 8px;
   line-height: 1.45;
   color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
 }
 .rail-help {
   margin: 0;
@@ -1164,7 +1011,6 @@ async function confirmRevoke() {
   color: var(--ui-text-muted);
 }
 .rail-disclosure {
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
 .rail-disclosure-toggle {
@@ -1182,13 +1028,6 @@ async function confirmRevoke() {
 .rail-disclosure-toggle:hover {
   background: var(--ui-bg-elevated);
 }
-.rail-disclosure-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
 .rail-disclosure-body {
   display: flex;
   flex-direction: column;
@@ -1204,49 +1043,8 @@ async function confirmRevoke() {
   justify-content: space-between;
   gap: 6px;
 }
-.rail-pre {
-  margin: 0;
-  padding: 8px 9px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.secret-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
-.secret-code {
-  min-width: 0;
-  flex: 1;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  word-break: break-all;
-}
 
 @media (max-width: 767.98px) {
-  .editor-pane {
-    display: block;
-    overflow-y: auto;
-  }
-  .editor-head {
-    padding: 12px 14px 10px;
-  }
-  .head-title-row h1 {
-    font-size: 19px;
-  }
-  .editor-scroll {
-    overflow: visible;
-    padding: 14px 14px 32px;
-  }
   .key-ledger-row {
     flex-direction: column;
     gap: 10px;
@@ -1261,8 +1059,6 @@ async function confirmRevoke() {
     justify-content: space-between;
     width: 100%;
   }
-}
-@media (max-width: 639.98px) {
   .key-filter-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

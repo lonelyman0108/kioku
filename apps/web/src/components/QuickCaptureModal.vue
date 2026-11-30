@@ -36,7 +36,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useSession } from '../composables/useSession'
-import { maskSecretSnippet, replaceMatchAtRange } from '../credentials'
+import { replaceMatchAtRange } from '../credentials'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
@@ -48,6 +48,7 @@ import InlineCredentialCaptureModal, {
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
+import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -796,9 +797,7 @@ function onSectionChange(value: string) {
   if (!confirmDiscardCustomDraft()) return
   const heading = value === END_SECTION ? null : value
   applyLocalAppend(beforeContent.value, heading)
-  reason.value = heading
-    ? `将在「${heading}」小节末尾直接追加，不改动其他段落。`
-    : '将在文档末尾直接追加，不改动其他段落。'
+  reason.value = heading ? `将在「${heading}」小节末尾直接追加。` : '将在文档末尾直接追加。'
 }
 
 function switchToAppend() {
@@ -810,7 +809,7 @@ function switchToAppend() {
   error.value = null
   versionConflict.value = false
   applyLocalAppend(beforeContent.value, null)
-  reason.value = `已切换为文末安全追加至「${targetTitle.value}」，原有正文保持不变。`
+  reason.value = `已切换为文末追加至「${targetTitle.value}」。`
 }
 
 function switchToCreate() {
@@ -822,7 +821,7 @@ function switchToCreate() {
   editingDiff.value = false
   error.value = null
   versionConflict.value = false
-  reason.value = '已切换为新建独立记忆，确认下方预填信息后即可保存。'
+  reason.value = '已切换为新建独立记忆。'
 }
 
 async function undoMerge(
@@ -1080,7 +1079,7 @@ onBeforeUnmount(() => {
           :title="`${targetEntry.title}（${targetEntry.shortId}）`"
         >
           <span class="refine-target-lead">
-            <UIcon :name="icons.file" class="refine-target-icon" aria-hidden="true" />
+            <UIcon :name="icons.file" class="k-icon-14 k-icon-muted" aria-hidden="true" />
             <strong class="refine-target-title">{{ targetEntry.title }}</strong>
           </span>
         </div>
@@ -1090,7 +1089,7 @@ onBeforeUnmount(() => {
           name="text"
           :help="
             isRefineMode
-              ? '用一句话说明要补充的适用前提、修改的内容或要调整的场景标签，预览确认后再写入'
+              ? '用一句话说明要补充的适用前提、修改的内容或要调整的场景标签'
               : '无需先填标题或分类，可直接输入习惯、约定或事实更新'
           "
         >
@@ -1112,36 +1111,12 @@ onBeforeUnmount(() => {
           />
         </UFormField>
 
-        <div v-if="inputSecretMatches.length" class="secret-alert-box is-danger" role="status">
-          <p class="secret-alert-head">
-            <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-            <span>
-              检测到
-              {{ inputSecretMatches.length }} 处疑似明文凭据，建议先转存为托管凭据并用占位符替换
-            </span>
-          </p>
-          <ul class="secret-match-list">
-            <li
-              v-for="(m, idx) in inputSecretMatches"
-              :key="`${m.start}-${idx}`"
-              class="secret-match-row"
-            >
-              <span class="secret-match-info">
-                <span class="secret-match-label">{{ m.label }}</span>
-                <code class="secret-match-snippet font-mono">{{ maskSecretSnippet(m.match) }}</code>
-              </span>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.credentials"
-                @click="openInlineCapture('input', m)"
-              >
-                转存为凭据
-              </UButton>
-            </li>
-          </ul>
-        </div>
+        <SecretAlertBox
+          :matches="inputSecretMatches"
+          tone="danger"
+          action-label="转存为凭据"
+          @capture="(m) => openInlineCapture('input', m)"
+        />
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
       </div>
@@ -1151,22 +1126,18 @@ onBeforeUnmount(() => {
         <p class="loading-title">
           <UIcon
             :name="hasChatModel ? icons.sparkles : icons.search"
-            class="loading-title-icon"
+            class="k-icon-15 k-icon-muted"
             aria-hidden="true"
           />
           <span>{{ loadingHint }}</span>
         </p>
-        <p class="text-xs text-muted">核对双链与凭据占位符，仅调整命中段落</p>
         <UProgress animation="carousel" size="xs" class="max-w-52" />
       </div>
 
       <!-- 预览与确认阶段 -->
       <div v-else-if="plan" class="space-y-3.5">
         <NoteLine v-if="plan.mode === 'manual'" tone="warning" flush>
-          {{
-            plan.fallbackReason ??
-            '当前未配置对话模型，已切换为直接追加至小节或文末，原有正文不变。'
-          }}
+          {{ plan.fallbackReason ?? '当前未配置对话模型，已切换为直接追加至小节或文末。' }}
         </NoteLine>
 
         <!-- 方案横幅 -->
@@ -1179,12 +1150,8 @@ onBeforeUnmount(() => {
         >
           <div class="plan-banner-head">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <span class="plan-kind-tag">
-                <UIcon
-                  :name="PATCH_KIND_ICONS[patchKind]"
-                  class="plan-kind-icon"
-                  aria-hidden="true"
-                />
+              <span class="k-tag plan-kind-tag">
+                <UIcon :name="PATCH_KIND_ICONS[patchKind]" class="k-icon-12" aria-hidden="true" />
                 <span>{{ patchBadgeText }}</span>
               </span>
               <strong
@@ -1214,23 +1181,23 @@ onBeforeUnmount(() => {
               v-for="cand in candidates"
               :key="cand.shortId"
               type="button"
-              class="cand-btn"
-              :class="{ active: viewAction !== 'create' && targetShortId === cand.shortId }"
+              class="k-chip cand-btn"
+              :class="{ 'is-active': viewAction !== 'create' && targetShortId === cand.shortId }"
               :disabled="applyBusy"
               :title="`${cand.title}（${cand.shortId}）`"
               @click="selectCandidate(cand)"
             >
-              <span class="cand-title">{{ cand.title }}</span>
-              <span class="cand-score tabular-nums">{{ cand.score.toFixed(2) }}</span>
+              <span class="k-truncate cand-title">{{ cand.title }}</span>
+              <span class="k-count cand-score">{{ cand.score.toFixed(2) }}</span>
             </button>
             <button
               type="button"
-              class="cand-btn"
-              :class="{ active: viewAction === 'create' }"
+              class="k-chip cand-btn"
+              :class="{ 'is-active': viewAction === 'create' }"
               :disabled="applyBusy"
               @click="switchToCreate"
             >
-              <UIcon :name="icons.add" class="cand-icon" aria-hidden="true" />
+              <UIcon :name="icons.add" class="k-icon-13" aria-hidden="true" />
               存为新记忆
             </button>
           </div>
@@ -1269,39 +1236,12 @@ onBeforeUnmount(() => {
             />
           </UFormField>
 
-          <div v-if="editSecretMatches.length" class="secret-alert-box" role="status">
-            <p class="secret-alert-head">
-              <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-              <span>
-                正文疑似包含
-                {{ editSecretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-              </span>
-            </p>
-            <ul class="secret-match-list">
-              <li
-                v-for="(m, idx) in editSecretMatches"
-                :key="`${m.start}-${idx}`"
-                class="secret-match-row"
-              >
-                <span class="secret-match-info">
-                  <span class="secret-match-label">{{ m.label }}</span>
-                  <code class="secret-match-snippet font-mono">{{
-                    maskSecretSnippet(m.match)
-                  }}</code>
-                </span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.credentials"
-                  :disabled="applyBusy"
-                  @click="openInlineCapture('create', m)"
-                >
-                  转存为凭据
-                </UButton>
-              </li>
-            </ul>
-          </div>
+          <SecretAlertBox
+            :matches="editSecretMatches"
+            action-label="转存为凭据"
+            :disabled="applyBusy"
+            @capture="(m) => openInlineCapture('create', m)"
+          />
 
           <UFormField label="正文（Markdown）" name="content">
             <UTextarea
@@ -1322,7 +1262,7 @@ onBeforeUnmount(() => {
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-3">
               <span class="section-label section-label-inline">
-                <UIcon :name="icons.pin" class="section-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
                 <span>启动加载</span>
               </span>
               <SegmentedChoice
@@ -1358,13 +1298,13 @@ onBeforeUnmount(() => {
 
         <!-- 分支：无需重复（noop） -->
         <template v-else-if="viewAction === 'noop'">
-          <div class="noop-preview">
+          <div class="k-card noop-preview">
             <div
-              class="noop-preview-head"
+              class="k-card-head noop-preview-head"
               :title="targetShortId ? `${targetTitle}（${targetShortId}）` : undefined"
             >
               <span class="noop-preview-title">
-                <UIcon :name="icons.file" class="noop-preview-icon" aria-hidden="true" />
+                <UIcon :name="icons.file" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                 <span>原记忆内容</span>
               </span>
               <span v-if="targetTitle" class="truncate text-xs text-muted">{{ targetTitle }}</span>
@@ -1380,7 +1320,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <div v-if="showSectionPicker" class="section-picker-row">
             <label for="capture-section" class="section-label section-label-inline">
-              <UIcon :name="icons.listPlus" class="section-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.listPlus" class="k-icon-13" aria-hidden="true" />
               <span>插入位置</span>
             </label>
             <USelect
@@ -1400,13 +1340,13 @@ onBeforeUnmount(() => {
           <!-- 完整性校验条 -->
           <div
             v-if="integrity && showGuardStrip"
-            class="guard-strip"
-            :class="{ 'is-alert': Boolean(integrityWarning) }"
+            class="k-guard tabular-nums"
+            :class="integrityWarning ? 'is-err' : 'is-ok'"
           >
             <span class="guard-status">
               <UIcon
                 :name="integrityWarning ? icons.warning : icons.check"
-                class="guard-icon"
+                class="k-icon-14"
                 aria-hidden="true"
               />
               {{ integrityWarning ?? '双链与凭据引用完整' }}
@@ -1425,39 +1365,12 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <div v-if="editSecretMatches.length" class="secret-alert-box" role="status">
-            <p class="secret-alert-head">
-              <UIcon :name="icons.shieldAlert" class="secret-alert-icon" aria-hidden="true" />
-              <span>
-                正文疑似包含
-                {{ editSecretMatches.length }} 处明文凭据，建议改存托管凭据并用占位符替换
-              </span>
-            </p>
-            <ul class="secret-match-list">
-              <li
-                v-for="(m, idx) in editSecretMatches"
-                :key="`${m.start}-${idx}`"
-                class="secret-match-row"
-              >
-                <span class="secret-match-info">
-                  <span class="secret-match-label">{{ m.label }}</span>
-                  <code class="secret-match-snippet font-mono">{{
-                    maskSecretSnippet(m.match)
-                  }}</code>
-                </span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.credentials"
-                  :disabled="applyBusy"
-                  @click="openInlineCapture('draft', m)"
-                >
-                  转存为凭据
-                </UButton>
-              </li>
-            </ul>
-          </div>
+          <SecretAlertBox
+            :matches="editSecretMatches"
+            action-label="转存为凭据"
+            :disabled="applyBusy"
+            @capture="(m) => openInlineCapture('draft', m)"
+          />
 
           <!-- 可选元信息变更预览与编辑 -->
           <div v-if="hasMetaChanges || editingMeta" class="meta-revision-box">
@@ -1476,7 +1389,7 @@ onBeforeUnmount(() => {
                 }"
               />
               <span v-else class="section-label section-label-inline">
-                <UIcon :name="icons.sliders" class="section-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
                 <span>调整元信息</span>
               </span>
               <UButton
@@ -1546,9 +1459,9 @@ onBeforeUnmount(() => {
               <div v-for="item in metaChanges" :key="item.key" class="meta-diff-row">
                 <dt class="meta-diff-label">{{ item.label }}</dt>
                 <dd class="meta-diff-val">
-                  <span class="meta-before">{{ item.before }}</span>
-                  <UIcon :name="icons.inherits" class="meta-arrow" aria-hidden="true" />
-                  <span class="meta-after">{{ item.after }}</span>
+                  <span class="k-compare-old">{{ item.before }}</span>
+                  <UIcon :name="icons.inherits" class="k-icon-12 meta-arrow" aria-hidden="true" />
+                  <span class="k-compare-new">{{ item.after }}</span>
                 </dd>
               </div>
             </dl>
@@ -1672,7 +1585,7 @@ onBeforeUnmount(() => {
             @click="runCapturePlan()"
           >
             {{ isRefineMode ? '生成修订方案' : hasChatModel ? '匹配归并方案' : '检索候选目标' }}
-            <span class="shortcut-hint" aria-hidden="true">
+            <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
             </span>
@@ -1722,7 +1635,7 @@ onBeforeUnmount(() => {
             @click="confirmCreate"
           >
             确认新建记忆
-            <span class="shortcut-hint" aria-hidden="true">
+            <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
             </span>
@@ -1814,7 +1727,7 @@ onBeforeUnmount(() => {
             @click="confirmMerge"
           >
             {{ isRefineMode ? '确认应用修订' : '确认归并' }}
-            <span v-if="!integrityWarning" class="shortcut-hint" aria-hidden="true">
+            <span v-if="!integrityWarning" class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
             </span>
@@ -1856,8 +1769,8 @@ onBeforeUnmount(() => {
     :title="isRefineMode ? '放弃当前修订草稿？' : '放弃当前随手记内容？'"
     :consequences="[
       step === 'preview'
-        ? '关闭后已生成的方案预览与已修改内容将被丢弃，不会写入记忆。'
-        : '关闭后当前输入的内容将被丢弃，不会保存。',
+        ? '关闭后已生成的方案预览与已修改内容将被丢弃。'
+        : '关闭后当前输入的内容将被丢弃。',
     ]"
     action="放弃并关闭"
     :action-icon="icons.cancel"
@@ -1885,13 +1798,6 @@ onBeforeUnmount(() => {
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.loading-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--ui-text-muted);
-}
 .plan-banner {
   display: flex;
   flex-direction: column;
@@ -1903,11 +1809,9 @@ onBeforeUnmount(() => {
 }
 .plan-banner.is-create {
   border-left-color: var(--ui-info);
-  background: var(--ui-bg-muted);
 }
 .plan-banner.is-noop {
   border-left-color: var(--ui-warning);
-  background: var(--ui-bg-muted);
 }
 .plan-banner-head {
   display: flex;
@@ -1917,23 +1821,10 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .plan-kind-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-rule);
-  background: var(--ui-bg);
-  font-size: 12px;
+  border-color: var(--ui-rule);
   font-weight: 600;
-  line-height: 1.45;
   color: var(--ui-text-highlighted);
-}
-.plan-kind-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 .plan-target-title {
   font-size: 14px;
@@ -1961,12 +1852,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
 }
-.section-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .candidate-bar {
   display: flex;
   flex-direction: column;
@@ -1977,51 +1862,11 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px;
 }
-.cand-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 3px 9px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.cand-btn:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.cand-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-.cand-btn.active {
-  border-color: var(--ui-selected);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
-}
 .cand-title {
   max-width: 15rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.cand-score {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.cand-btn.active .cand-score {
+.cand-btn.is-active .cand-score {
   color: var(--ui-on-selected-muted);
-}
-.cand-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .section-picker-row {
   display: flex;
@@ -2029,39 +1874,17 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
 }
-.guard-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  padding: 6px 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-}
 .guard-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   font-weight: 500;
+}
+.k-guard.is-ok .guard-status {
   color: var(--ui-success);
 }
-.guard-meta {
+.k-guard.is-ok .guard-meta {
   color: var(--ui-text-muted);
-}
-.guard-strip.is-alert {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
-}
-.guard-strip.is-alert .guard-status,
-.guard-strip.is-alert .guard-meta {
-  color: var(--ui-error);
-}
-.guard-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
 }
 .diff-toolbar {
   display: flex;
@@ -2090,13 +1913,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-.refine-target-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
 }
 .refine-target-title {
   font-size: 14px;
@@ -2150,22 +1966,8 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-width: 0;
 }
-.meta-before {
-  color: var(--ui-text-muted);
-  text-decoration: line-through;
-  overflow-wrap: anywhere;
-}
 .meta-arrow {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
   color: var(--ui-text-dimmed);
-}
-.meta-after {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
 }
 .meta-change-note {
   padding-top: 6px;
@@ -2192,30 +1994,16 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .noop-preview {
-  border: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
 .noop-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 13px;
+  font-weight: 500;
 }
 .noop-preview-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 500;
-}
-.noop-preview-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
 }
 .noop-preview-scroll {
   max-height: 18rem;
@@ -2239,90 +2027,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
 }
-.shortcut-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-}
-.secret-alert-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-warning);
-  border-left-width: 3px;
-  background: var(--ui-bg-muted);
-}
-.secret-alert-box.is-danger {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
-}
-.secret-alert-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--ui-warning);
-}
-.secret-alert-box.is-danger .secret-alert-head {
-  color: var(--ui-error);
-}
-.secret-alert-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-}
-.secret-match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.secret-match-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
-}
-.secret-match-info {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.secret-match-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-match-snippet {
-  padding: 0 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .shortcut-hint {
-    display: none;
-  }
-}
 @media (pointer: coarse) {
   .meta-adopt-toggle {
     min-height: 36px;
-  }
-  .cand-btn {
-    min-height: 36px;
-    padding: 5px 10px;
   }
 }
 </style>

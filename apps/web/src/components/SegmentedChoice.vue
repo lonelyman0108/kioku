@@ -32,7 +32,7 @@ const name = useId()
         :disabled="item.disabled"
         @change="model = item.value"
       />
-      <UIcon v-if="item.icon" :name="item.icon" class="seg-icon" aria-hidden="true" />
+      <UIcon v-if="item.icon" :name="item.icon" class="k-icon-13" aria-hidden="true" />
       <span>{{ item.label }}</span>
     </label>
   </fieldset>
@@ -54,7 +54,7 @@ const name = useId()
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 29px;
+  height: 30px;
   max-width: 100%;
   margin: -1px 0 0 -1px;
   padding: 0 10px;
@@ -66,16 +66,10 @@ const name = useId()
   cursor: pointer;
 }
 .segmented.compact .segment {
-  height: 27px;
+  height: 26px;
   padding: 0 8px;
   font-size: 12px;
   gap: 4px;
-}
-.seg-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .segment:hover:not(.disabled):not(.on) {
   background: var(--ui-bg-muted);

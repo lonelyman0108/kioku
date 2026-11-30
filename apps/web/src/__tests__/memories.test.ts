@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import endpointsSource from '../api/endpoints.ts?raw'
@@ -20,7 +22,9 @@ import modelSettings from '../components/ModelSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
+import secretAlertBox from '../components/SecretAlertBox.vue?raw'
 import singleTidyDrawer from '../components/SingleTidyDrawer.vue?raw'
+import workbenchShell from '../components/WorkbenchShell.vue?raw'
 import diffViewer from '../components/ui/DiffViewer.vue?raw'
 import emptyState from '../components/ui/EmptyState.vue?raw'
 import noteLine from '../components/ui/NoteLine.vue?raw'
@@ -35,6 +39,9 @@ import inboxPage from '../pages/InboxPage.vue?raw'
 import memoriesPage from '../pages/MemoriesPage.vue?raw'
 import settingsPage from '../pages/SettingsPage.vue?raw'
 import themeSource from '../theme.ts?raw'
+
+const layoutCss = readFileSync(new URL('../assets/css/layout.css', import.meta.url), 'utf8')
+const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
 
 const vueSources = import.meta.glob<string>('../**/*.{vue,ts}', {
   query: '?raw',
@@ -58,11 +65,15 @@ describe('记忆布局、随手记与图标清单', () => {
   })
 
   it('记忆页采用默认三栏工作台、可拖动分隔栏与全屏切换，并支持编辑态键盘保护与筛选互斥', () => {
-    expect(memoriesPage).toContain('216px var(--list-width, 336px) minmax(0, 1fr)')
+    expect(memoriesPage).toContain('<WorkbenchShell')
+    expect(memoriesPage).toContain('kioku:memories-list-width')
+    expect(memoriesPage).toContain(':fullscreen="isFullscreen"')
     expect(memoriesPage).toContain('<MemoryIndexRail')
-    expect(memoriesPage).toContain('role="separator"')
-    expect(memoriesPage).toContain('pane-splitter')
-    expect(memoriesPage).toContain('is-fullscreen')
+    expect(workbenchShell).toContain('k-workbench-3col')
+    expect(workbenchShell).toContain('role="separator"')
+    expect(workbenchShell).toContain('k-splitter')
+    expect(workbenchShell).toContain('is-fullscreen')
+    expect(layoutCss).toContain('216px var(--list-width, 336px) minmax(0, 1fr)')
     expect(memoriesPage).toContain('exitEditing')
     expect(memoriesPage).toContain('<QuickCaptureModal')
     expect(memoriesPage).toContain('projectScope')
@@ -95,10 +106,14 @@ describe('记忆布局、随手记与图标清单', () => {
   it('新建与随手记弹窗不用表单隐式提交，随手记支持明文安全默认反转、无模型追加、乐观锁撤销与 409 恢复', () => {
     expect(createMemoryModal).not.toContain('<form')
     expect(createMemoryModal).toContain('findSecretMatches')
+    expect(createMemoryModal).toContain('<SecretAlertBox')
     expect(createMemoryModal).toContain('<InlineCredentialCaptureModal')
     expect(quickCaptureModal).not.toContain('<form')
     expect(quickCaptureModal).toContain('findSecretMatches')
+    expect(quickCaptureModal).toContain('<SecretAlertBox')
     expect(quickCaptureModal).toContain('<InlineCredentialCaptureModal')
+    expect(secretAlertBox).toContain('maskSecretSnippet')
+    expect(secretAlertBox).toContain('is-danger')
     expect(quickCaptureModal).toContain('<ConsequenceModal')
     expect(quickCaptureModal).toContain('仍以明文发送')
     expect(quickCaptureModal).toContain('转存为凭据')
@@ -124,12 +139,14 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('useMarkdownSyncScroll')
     expect(memoryEditor).toContain('EDIT_VIEW_OPTIONS')
     expect(memoryEditor).toContain('<DiffViewer')
-    expect(memoryEditor).toContain('height: 36px')
+    expect(memoryEditor).toContain('k-mobile-back')
+    expect(layoutCss).toMatch(/\.k-mobile-back\s*\{[^}]*min-height:\s*44px/)
     expect(memoryEditor).toContain('rail-swatch solid')
     expect(memoryEditor).toContain('rail-swatch dashed')
     expect(memoryEditor).toContain('isEditing')
     expect(memoryEditor).toContain('exitEditing')
     expect(memoryEditor).toContain('findSecretMatches')
+    expect(memoryEditor).toContain('<SecretAlertBox')
     expect(memoryEditor).toContain('<InlineCredentialCaptureModal')
     expect(memoryEditor).toContain('转存选中内容')
     expect(memoryEditor).toContain('新建凭据并插入')
@@ -164,19 +181,22 @@ describe('记忆布局、随手记与图标清单', () => {
 
   it('宽屏采用居中画布对齐，整理页与记忆页保持同构三栏工作台，设置采用双栏侧边导航结构，弹窗与抽屉幅面匹配内容密度', () => {
     expect(consoleLayout).toContain('console-header-inner')
-    expect(memoriesPage).toContain('margin-inline: auto')
-    expect(credentialsPage).toContain('credentials-shell')
-    expect(credentialsPage).toContain('margin-inline: auto')
-    expect(inboxPage).toContain('216px var(--queue-width, 336px) minmax(0, 1fr)')
+    expect(memoriesPage).toContain('<WorkbenchShell')
+    expect(layoutCss).toMatch(/\.k-workbench-3col\s*\{[^}]*margin-inline:\s*auto/)
+    expect(credentialsPage).toContain('<WorkbenchShell')
+    expect(credentialsPage).toContain('kioku:credentials-list-width')
+    expect(inboxPage).toContain('<WorkbenchShell')
+    expect(inboxPage).toContain('kioku:organize-queue-width')
     expect(inboxPage).toContain('<OrganizeIndexRail')
-    expect(inboxPage).toContain('pane-splitter')
-    expect(inboxPage).toContain('margin-inline: auto')
+    expect(workbenchShell).toContain('k-splitter')
     expect(settingsPage).toContain('settings-workspace')
     expect(settingsPage).toContain('settings-vnav')
-    expect(settingsPage).toContain('margin-inline: auto')
+    expect(settingsPage).toContain('k-frame-1840')
+    expect(layoutCss).toMatch(/\.k-frame-1840\s*\{[^}]*margin-inline:\s*auto/)
     expect(quickCaptureModal).toContain('max-w-5xl')
     expect(hygieneSweepDrawer).toContain('max-w-[960px]')
-    expect(createMemoryModal).toContain('attrs-collapse')
+    expect(createMemoryModal).toContain('k-disclosure')
+    expect(createMemoryModal).toContain('attrs-toggle')
   })
 
   it('列表保留最近变更副行与分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
@@ -192,10 +212,17 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('is-single-col')
     expect(memoryEditor).toContain('editBootWarnings')
     expect(bootPreviewDrawer).toContain('api.previewBoot')
-    expect(bootPreviewDrawer).toContain('ring-1 ring-rule')
+    expect(bootPreviewDrawer).not.toContain('ring-1 ring-rule')
+    expect(bootPreviewDrawer).toContain('@container (max-width: 760px)')
+    expect(themeSource).toContain("fullscreen: { false: { content: 'ring-rule' } }")
+    expect(themeSource).toContain("content: 'ring-rule'")
 
     expect(memoryHistoryDrawer).toContain('max-w-[1640px]')
-    expect(memoryHistoryDrawer).toContain('ring-1 ring-rule')
+    expect(memoryHistoryDrawer).not.toContain('ring-1 ring-rule')
+    expect(memoryHistoryDrawer).toContain('viewport.value.width < 768')
+    expect(memoryHistoryDrawer).toContain('@media (max-width: 767.98px)')
+    expect(singleTidyDrawer).not.toContain('ring-1 ring-rule')
+    expect(hygieneSweepDrawer).not.toContain('ring-1 ring-rule')
     expect(memoryHistoryDrawer).toContain('diffEntrySnapshots')
     expect(memoryHistoryDrawer).toContain('formatActorLabel')
     expect(memoryHistoryDrawer).toContain('item.snapshot != null')
@@ -239,7 +266,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(dreamSuggestionCard).toContain('title-compare')
     expect(dreamSuggestionCard).toContain('guard-strip')
     expect(dreamSuggestionCard).toContain('workbench-decision-bar')
-    expect(dreamSuggestionCard).toContain('支持 8 秒内撤销')
+    expect(dreamSuggestionCard).not.toContain('支持 8 秒内撤销')
+    expect(dreamSuggestionCard).not.toContain('decisionFooterHint')
     expect(dreamSuggestionCard).toContain('规范标题')
     expect(dreamSuggestionCard).toContain('整理依据')
     expect(dreamSuggestionCard).not.toContain('原有完整内容保留在版本历史中')
@@ -391,7 +419,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain("preferredEditView.value === 'split' && !canSplitEdit.value")
     expect(memoryEditor).toContain('.source-input :deep(textarea) {\n    font-size: 16px;\n  }')
     expect(memoryEditor).toContain('mobile-change-note-field')
-    expect(saveBar).toContain('@media (max-width: 767.98px), (pointer: coarse)')
+    expect(saveBar).toContain('k-kbd-hint')
+    expect(primitivesCss).toContain('@media (max-width: 767.98px), (pointer: coarse)')
     expect(diffViewer).toContain('isCompactUnified')
     expect(diffViewer).toContain('col-w-ln-compact')
     expect(dreamSuggestionCard).toContain('mobile-back-nav')
@@ -405,15 +434,18 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(consoleLayout).toContain('mobile-nav-trigger')
     expect(consoleLayout).not.toContain('max-[1120px]:hidden')
 
-    expect(memoriesPage).toContain('compactRail')
     expect(memoriesPage).toContain('isPhone')
-    expect(memoriesPage).toContain('max-width: 1279.98px')
-    expect(memoriesPage).toContain('max-width: 767.98px')
+    expect(workbenchShell).toContain('compactRail')
+    expect(workbenchShell).toContain('isPhone')
+    expect(workbenchShell).toContain('max-width: 1279.98px')
+    expect(workbenchShell).toContain('max-width: 767.98px')
+    expect(layoutCss).toContain('max-width: 1279.98px')
+    expect(layoutCss).toContain('max-width: 767.98px')
     expect(memoryList).toContain('max-width: 1279.98px')
 
     expect(inboxPage).toContain('compactRail')
     expect(inboxPage).toContain('isPhone')
-    expect(inboxPage).toContain('is-fullscreen')
+    expect(inboxPage).toContain(':fullscreen="isFullscreen"')
     expect(inboxPage).toContain('toggleFullscreen')
     expect(inboxPage).toContain('max-width: 1279.98px')
     expect(inboxPage).toContain('max-width: 767.98px')
@@ -421,10 +453,13 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(dreamSuggestionCard).toContain('toggleFullscreen')
     expect(dreamSuggestionCard).toContain('退出全屏')
     expect(dreamSuggestionCard).toContain('decision-bar-inner')
+    expect(dreamSuggestionCard).toContain('@container (max-width: 640px)')
+    expect(dreamSuggestionCard).toContain('k-kbd-hint')
+    expect(dreamSuggestionCard).toContain('<SecretAlertBox')
+    expect(dreamSuggestionCard).not.toContain('max-width: 960px')
+    expect(dreamSuggestionCard).not.toContain('max-width: 639.98px')
+    expect(dreamSuggestionCard).not.toContain('max-height: 780px')
     expect(dreamSuggestionCard.indexOf('@media (max-width: 1279.98px)')).toBeLessThan(
-      dreamSuggestionCard.indexOf('@media (max-width: 960px)'),
-    )
-    expect(dreamSuggestionCard.indexOf('@media (max-width: 960px)')).toBeLessThan(
       dreamSuggestionCard.indexOf('@media (max-width: 767.98px)'),
     )
 
@@ -439,27 +474,29 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(themeSource).toContain('pe-11 sm:pe-11')
     expect(themeSource).toContain('pointer-coarse:min-h-9')
     expect(consoleLayout).toContain('@media (min-width: 1841px)')
-    expect(consoleLayout).toContain('max-width: 6.5rem')
+    expect(consoleLayout).toContain('max-width: 7.5rem')
 
     expect(memoryEditor).toContain('is-edit-bar')
     expect(memoryEditor).toContain('@container (min-width: 620px)')
     expect(memoryEditor).toContain('--canvas-max: 840px')
     expect(memoryEditor).toContain('mobile-meta-fold')
-    expect(saveBar).toContain('@media (max-height: 780px)')
+    expect(saveBar).toContain('@media (max-height: 760px)')
     expect(memoryContent).toContain('white-space: nowrap')
     expect(memoryContent).toContain('min-width: 6.5em')
     expect(memoryIndexRail).toContain('has-more-below')
     expect(memoryIndexRail).toContain('@media (pointer: coarse)')
 
-    expect(inboxPage).toContain('@media (max-width: 1023.98px)')
+    expect(inboxPage).not.toContain('1023.98px')
+    expect(inboxPage).toContain('min-height: 44px')
     expect(dreamSuggestionCard).toContain('is-split-diff')
     expect(dreamSuggestionCard).toContain('max-width: 1240px')
     expect(dreamSuggestionCard).toContain('meta-preview-fold')
     expect(dreamSuggestionCard).toContain('mobileMoreMenuItems')
     expect(dreamSuggestionCard).toContain('scope-device-label')
 
-    expect(credentialsPage).toContain('max-width: 1840px')
-    expect(settingsPage).toContain('max-width: 1840px')
+    expect(layoutCss).toContain('max-width: 1840px')
+    expect(credentialsPage).toContain('<WorkbenchShell')
+    expect(settingsPage).toContain('k-frame-1840')
   })
 
   it('记忆工作台、单条整理、随手记与外壳满足冲突恢复、防丢稿、IME 保护与触控热区闭环', () => {
@@ -469,12 +506,18 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('以最新版本覆写保存')
     expect(memoryEditor).toContain('overwriteWithLatestVersion')
     expect(memoryEditor).toContain('editorScrollWidth.value >= 640')
-    expect(memoryEditor).toContain('@media (min-width: 768px) and (max-height: 780px)')
+    expect(memoryEditor).toContain('@media (min-width: 768px) and (max-height: 760px)')
     expect(memoryEditor).toContain('selectionchange')
     expect(memoryEditor).toContain('.pin-scope-toggle')
     expect(memoryEditor).toContain('.cred-field-chip')
     expect(memoryEditor).toContain('.cred-picker-main')
     expect(memoryEditor).toContain('.rail-disclosure-toggle')
+    expect(memoryEditor).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.link-picker-item/)
+    expect(memoryEditor).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.evolution-summary/)
+    expect(memoryEditor).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.rail-more-link/)
+    expect(memoryEditor).toMatch(
+      /\.head-title-row h1\s*\{[^}]*color:\s*var\(--ui-text-highlighted\)/,
+    )
     expect(memoryEditor).not.toContain('.editor-pane.is-editing .editor-head {\n    display: none;')
 
     // SingleTidyDrawer：拆分加载与提交错误、脏态关闭确认、清空字段预览与护栏同步
@@ -499,7 +542,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoriesPage).toContain('isArrowNav && (isFullscreen.value')
 
     expect(sceneScopePicker).toContain('isImeComposing')
-    expect(sceneScopePicker).toContain('scope-custom-add')
+    expect(sceneScopePicker).toContain('k-slug-add')
     expect(sceneScopePicker).toContain('添加')
 
     expect(createMemoryModal).toContain('<ConsequenceModal')
@@ -509,6 +552,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryList).toContain('active-pill-text')
     expect(memoryList).toContain('batchEligibleCount')
     expect(memoryList).toContain('is-batch-disabled')
+    expect(memoryList).toContain('is-selected')
+    expect(memoryList).toContain('min-height: 44px')
     expect(memoryList).toContain('摘要 · 不可选')
 
     expect(memoryHistoryDrawer).toContain('tone="primary"')
@@ -519,6 +564,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryHistoryDrawer).toContain('@media (hover: none), (pointer: coarse)')
     expect(memoryHistoryDrawer).toContain('.ws-rail .rail-source-filter.segmented :deep(.segment)')
 
+    expect(memoryIndexRail).toContain('k-tree-item')
+    expect(layoutCss).toMatch(/\.k-tree-item:hover \.k-count\s*\{[^}]*var\(--ui-text-muted\)/)
     expect(memoryIndexRail).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.health-budget-btn/)
     expect(entryLinksPanel).toContain('@media (pointer: coarse)')
 
@@ -528,7 +575,10 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(quickCaptureModal).toContain('<SegmentedChoice')
     expect(quickCaptureModal).toContain('resetMetaFromCandidate')
     expect(quickCaptureModal).not.toContain('<USwitch')
-    expect(quickCaptureModal).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.cand-btn/)
+    expect(quickCaptureModal).toContain('k-chip cand-btn')
+    expect(primitivesCss).toMatch(
+      /@media \(pointer: coarse\)[\s\S]*?\.k-chip[\s\S]*?min-height:\s*36px/,
+    )
 
     expect(consoleLayout).toContain('<QuickCaptureModal')
     expect(consoleLayout).toContain('captureRoute')

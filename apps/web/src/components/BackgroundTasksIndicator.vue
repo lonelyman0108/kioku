@@ -278,9 +278,9 @@ function clearHistory() {
 
 function outcomeTone(outcome: DreamOutcome): string {
   if (outcome === 'ok') return 'is-ok'
-  if (outcome === 'failed') return 'is-error'
-  if (outcome === 'partial') return 'is-warning'
-  return 'is-muted'
+  if (outcome === 'failed') return 'is-err'
+  if (outcome === 'partial') return 'is-warn'
+  return 'is-neutral'
 }
 
 function outcomeTagText(item: TaskHistoryItem): string {
@@ -704,7 +704,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               : icons.error
             : icons.tasksIdle
         "
-        class="idle-icon"
+        class="k-icon-15 idle-icon"
         :class="{
           'is-error': unreadFailedCount > 0 && !unreadOnlyPartial,
           'is-warning': unreadFailedCount > 0 && unreadOnlyPartial,
@@ -719,7 +719,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     <template #body>
       <div class="drawer-shell tabular-nums">
         <!-- 异常任务置顶区块，无未处理异常时整块隐藏 -->
-        <section v-if="pinnedIssues.length > 0" class="drawer-section" aria-label="异常任务">
+        <section v-if="pinnedIssues.length > 0" class="k-drawer-section" aria-label="异常任务">
           <div class="section-head">
             <h3 class="section-title is-error">异常任务（{{ pinnedIssues.length }}）</h3>
           </div>
@@ -733,7 +733,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             >
               <div class="issue-top">
                 <span class="issue-name">{{ item.title }}</span>
-                <span class="status-tag" :class="outcomeTone(item.outcome)">
+                <span class="k-tag" :class="outcomeTone(item.outcome)">
                   {{ outcomeTagText(item) }}
                 </span>
                 <time
@@ -816,7 +816,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         </section>
 
         <!-- 记忆整理顺序队列区块 -->
-        <section class="drawer-section" aria-label="记忆整理">
+        <section class="k-drawer-section" aria-label="记忆整理">
           <div class="section-head">
             <h3 class="section-title">记忆整理</h3>
             <div class="section-meta-right">
@@ -913,7 +913,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     <span class="tl-seq">#{{ idx + 1 }}</span>
                     <span>{{ dreamModeLabels[q.mode] }}</span>
                   </div>
-                  <p class="tl-sub is-truncate">
+                  <p class="tl-sub k-truncate">
                     {{ q.trigger === 'scheduled' ? '定时触发' : '手动发起' }} ·
                     {{ formatDreamTaskScope(q.mode, q.params, q.targetCount) }}
                   </p>
@@ -936,7 +936,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         </section>
 
         <!-- 向量索引状态与补齐区块 -->
-        <section class="drawer-section" aria-label="向量索引">
+        <section class="k-drawer-section" aria-label="向量索引">
           <div class="section-head">
             <h3 class="section-title">向量索引</h3>
           </div>
@@ -1044,7 +1044,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         </section>
 
         <!-- 近期记录（默认折叠，点击展开） -->
-        <section class="drawer-section" aria-label="近期记录">
+        <section class="k-drawer-section" aria-label="近期记录">
           <button
             type="button"
             class="history-fold-btn"
@@ -1054,7 +1054,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             <span class="history-fold-lead">
               <UIcon
                 :name="historyExpanded ? icons.chevronDown : icons.chevronRight"
-                class="fold-icon"
+                class="k-icon-13"
                 aria-hidden="true"
               />
               <span>近期记录（{{ archivedHistory.length }}）</span>
@@ -1080,13 +1080,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 <div class="archived-main">
                   <div class="archived-top">
                     <span class="archived-title">{{ item.title }}</span>
-                    <span v-if="item.trigger === 'scheduled'" class="status-tag is-muted">
-                      定时
-                    </span>
-                    <span class="status-tag" :class="outcomeTone(item.outcome)">
+                    <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral"> 定时 </span>
+                    <span class="k-tag" :class="outcomeTone(item.outcome)">
                       {{ outcomeTagText(item) }}
                     </span>
-                    <span v-if="item.retriedByRunId" class="status-tag is-muted">已重试</span>
+                    <span v-if="item.retriedByRunId" class="k-tag is-neutral">已重试</span>
                     <time
                       class="item-time"
                       :datetime="item.finishedAt"
@@ -1206,10 +1204,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 
 .idle-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
   color: currentColor;
 }
 .idle-icon.is-error {
@@ -1269,15 +1263,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   display: flex;
   flex-direction: column;
   min-height: 100%;
-}
-.drawer-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 18px;
-}
-.drawer-section + .drawer-section {
-  border-top: 1px solid var(--ui-border);
 }
 .section-head {
   display: flex;
@@ -1388,30 +1373,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   padding-top: 2px;
 }
 
-.status-tag {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
-.status-tag.is-ok {
-  border-color: var(--ui-success);
-  color: var(--ui-success);
-}
-.status-tag.is-warning {
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-}
-.status-tag.is-error {
-  border-color: var(--ui-error);
-  color: var(--ui-error);
-}
-.status-tag.is-muted {
-  border-color: var(--ui-border);
-  color: var(--ui-text-muted);
-}
 .item-time {
   margin-left: auto;
   font-size: 12px;
@@ -1507,11 +1468,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-muted);
   overflow-wrap: anywhere;
 }
-.tl-sub.is-truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .tl-queued-info {
   min-width: 0;
   flex: 1;
@@ -1557,13 +1513,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   width: 35%;
   background: var(--ui-rule);
   animation: kioku-indeterminate 1.4s ease-in-out infinite;
-}
-
-.fold-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 
 /* 向量索引极简单行栏 */

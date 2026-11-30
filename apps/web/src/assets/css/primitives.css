@@ -1,0 +1,177 @@
+/* 通用界面原语：图标尺寸、截断、语义标签、筛选胶囊、快捷键提示、弹窗标题与数字计数 */
+@layer components {
+  .k-icon-11,
+  .k-icon-12,
+  .k-icon-13,
+  .k-icon-14,
+  .k-icon-15,
+  .k-icon-16 {
+    display: inline-block;
+    flex: none;
+  }
+
+  .k-icon-11 {
+    width: 11px;
+    height: 11px;
+  }
+
+  .k-icon-12 {
+    width: 12px;
+    height: 12px;
+  }
+
+  .k-icon-13 {
+    width: 13px;
+    height: 13px;
+  }
+
+  .k-icon-14 {
+    width: 14px;
+    height: 14px;
+  }
+
+  .k-icon-15 {
+    width: 15px;
+    height: 15px;
+  }
+
+  .k-icon-16 {
+    width: 16px;
+    height: 16px;
+  }
+
+  .k-icon-muted {
+    color: var(--ui-text-muted);
+  }
+
+  .k-truncate {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .k-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ui-text-toned);
+    white-space: nowrap;
+  }
+
+  .k-tag.is-ok {
+    border-color: color-mix(in srgb, var(--ui-success) 45%, var(--ui-border));
+    background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-bg));
+    color: var(--ui-success);
+  }
+
+  .k-tag.is-warn {
+    border-color: color-mix(in srgb, var(--ui-warning) 45%, var(--ui-border));
+    background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-bg));
+    color: var(--ui-warning);
+  }
+
+  .k-tag.is-err {
+    border-color: color-mix(in srgb, var(--ui-error) 45%, var(--ui-border));
+    background: color-mix(in srgb, var(--ui-error) 8%, var(--ui-bg));
+    color: var(--ui-error);
+  }
+
+  .k-tag.is-info {
+    border-color: color-mix(in srgb, var(--ui-info) 45%, var(--ui-border));
+    background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg));
+    color: var(--ui-info);
+  }
+
+  .k-tag.is-neutral {
+    border-color: var(--ui-border);
+    background: transparent;
+    color: var(--ui-text-muted);
+  }
+
+  .k-tag.is-clickable {
+    cursor: pointer;
+  }
+
+  .k-tag.is-clickable:hover {
+    border-color: var(--ui-rule);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ui-text-toned);
+    cursor: pointer;
+  }
+
+  .k-chip:hover:not(:disabled):not(.is-active) {
+    border-color: var(--ui-rule);
+    background: var(--ui-bg-muted);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-chip:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .k-chip.is-active {
+    border-color: var(--ui-selected);
+    background: var(--ui-selected);
+    color: var(--ui-on-selected);
+  }
+
+  .k-kbd-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 2px;
+  }
+
+  .k-modal-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .k-count {
+    flex: none;
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text-dimmed);
+  }
+
+  @media (max-width: 767.98px), (pointer: coarse) {
+    .k-kbd-hint {
+      display: none;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .k-tag.is-clickable {
+      min-height: 36px;
+      padding: 0 10px;
+    }
+
+    .k-chip {
+      min-height: 36px;
+      padding: 6px 10px;
+    }
+  }
+}

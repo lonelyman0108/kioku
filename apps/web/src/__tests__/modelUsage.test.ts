@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs'
+
 import type { ModelUsageConfigResponse } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
+import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
+
+const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
 import {
   buildPaginationItems,
   collectKnownModelNames,
@@ -459,15 +464,28 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(modelUsageSettings).toContain('log-card-toggle')
     expect(modelUsageSettings).toContain('log-card-refs-bar')
 
-    // 断点、字号、Tab 键盘漫游、拆解行语义与可点击标签 36px 触控热区
+    // 断点、字号、Tab 键盘漫游、拆解行语义、Nuxt UI 表单迁移与可点击标签/KPI 36px 触控热区
+    expect(modelUsageSettings).toContain('<SettingsPaneShell')
+    expect(settingsPaneShell).toContain('font-size: 22px;')
     expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
-    expect(modelUsageSettings).toContain('font-size: 22px;')
+    expect(modelUsageSettings).not.toContain('max-width: 639.98px')
+    expect(modelUsageSettings).not.toContain('<input')
+    expect(modelUsageSettings).not.toContain('<select')
+    expect(modelUsageSettings).not.toContain('type="number"')
+    expect(modelUsageSettings.match(/inputmode="decimal"/g)).toHaveLength(6)
+    expect(modelUsageSettings).toContain('<USelect')
     expect(modelUsageSettings).toContain(':aria-controls="subpanelId(')
     expect(modelUsageSettings).toContain('role="tabpanel"')
     expect(modelUsageSettings).toContain('onSubtabKeydown')
     expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToPurposeLogs(row.purpose)"')
     expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToModelLogs(row.model)"')
-    expect(modelUsageSettings).toMatch(/\.status-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/)
+    expect(modelUsageSettings).toContain('k-tag is-info is-clickable')
+    expect(primitivesCss).toMatch(
+      /@media \(pointer: coarse\)[\s\S]*?\.k-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/,
+    )
+    expect(modelUsageSettings).toMatch(
+      /@media \(pointer: coarse\)[\s\S]*?\.inline-err-link,\s*\.kpi-action-link\s*\{[\s\S]*?min-height:\s*36px/,
+    )
 
     // 移除内置参考价与本地免费按钮，保存后刷新用量查询与详情缓存
     expect(modelUsageSettings).not.toContain('填入参考价')
@@ -492,7 +510,7 @@ describe('模型调用用量格式化与分页辅助函数', () => {
       "queryClient.invalidateQueries({ queryKey: ['model-usage-logs'] })",
     )
 
-    // 详情面板仅对短 ID 使用等宽字体，并补可点击状态标签 36px 触控热区
+    // 详情面板仅对短 ID 使用等宽字体，并复用公共可点击状态标签 36px 触控热区
     expect(modelUsageLogDetailPanel).not.toContain('kv-action-btn font-mono')
     expect(modelUsageLogDetailPanel).toContain(
       '>筛选 <span class="font-mono">{{ item.dreamRunId }}</span>',
@@ -500,8 +518,6 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(modelUsageLogDetailPanel).toContain(
       '>筛选 <span class="font-mono">{{ item.jobId }}</span>',
     )
-    expect(modelUsageLogDetailPanel).toMatch(
-      /\.status-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/,
-    )
+    expect(modelUsageLogDetailPanel).toContain('k-tag is-info is-clickable')
   })
 })

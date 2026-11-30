@@ -114,10 +114,7 @@ function onClick(event: MouseEvent) {
 .kioku-markdown :deep(> :first-child) {
   margin-top: 0;
 }
-.kioku-markdown :deep(h1),
-.kioku-markdown :deep(h2),
-.kioku-markdown :deep(h3),
-.kioku-markdown :deep(h4) {
+.kioku-markdown :deep(:is(h1, h2, h3, h4)) {
   font-weight: 600;
   line-height: 1.5;
 }
@@ -131,26 +128,18 @@ function onClick(event: MouseEvent) {
   font-size: 16px;
   scroll-margin-top: 16px;
 }
-.kioku-markdown :deep(h3),
-.kioku-markdown :deep(h4) {
+.kioku-markdown :deep(:is(h3, h4)) {
   margin: 18px 0 6px;
   font-size: 15px;
 }
-.kioku-markdown :deep(p),
-.kioku-markdown :deep(ul),
-.kioku-markdown :deep(ol),
-.kioku-markdown :deep(pre),
-.kioku-markdown :deep(blockquote),
-.kioku-markdown :deep(table),
-.kioku-markdown :deep(details) {
+.kioku-markdown :deep(:is(p, ul, ol, pre, blockquote, table, details)) {
   margin: 0 0 12px;
 }
 .kioku-markdown :deep(li) {
   position: relative;
   padding-left: 20px;
 }
-.kioku-markdown :deep(li > ul),
-.kioku-markdown :deep(li > ol) {
+.kioku-markdown :deep(li > :is(ul, ol)) {
   margin-bottom: 0;
 }
 .kioku-markdown :deep(ul > li)::before {
@@ -188,13 +177,10 @@ function onClick(event: MouseEvent) {
   line-height: 2.13;
   color: var(--ui-text-muted);
 }
-.kioku-markdown :deep(strong),
-.kioku-markdown :deep(b) {
+.kioku-markdown :deep(:is(strong, b)) {
   font-weight: 600;
 }
-.kioku-markdown :deep(em),
-.kioku-markdown :deep(i) {
-  font-style: normal;
+.kioku-markdown :deep(:is(em, i)) {
   -webkit-text-emphasis: filled dot;
   text-emphasis: filled dot;
   -webkit-text-emphasis-position: under right;
@@ -231,8 +217,7 @@ function onClick(event: MouseEvent) {
   border-collapse: collapse;
   line-height: 1.6;
 }
-.kioku-markdown :deep(th),
-.kioku-markdown :deep(td) {
+.kioku-markdown :deep(:is(th, td)) {
   padding: 5px 12px 5px 0;
   border-bottom: 1px solid var(--ui-border);
   text-align: left;
@@ -294,8 +279,7 @@ function onClick(event: MouseEvent) {
 .kioku-markdown :deep(details > :last-child) {
   margin-bottom: 0;
 }
-.kioku-markdown :deep(a.kioku-wikilink),
-.kioku-markdown :deep(a.kioku-wikilink[href]) {
+.kioku-markdown :deep(a.kioku-wikilink) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -311,8 +295,7 @@ function onClick(event: MouseEvent) {
   vertical-align: -1px;
   cursor: pointer;
 }
-.kioku-markdown :deep(a.kioku-wikilink:hover),
-.kioku-markdown :deep(a.kioku-wikilink[href]:hover) {
+.kioku-markdown :deep(a.kioku-wikilink:hover) {
   border-color: var(--ui-rule);
   background: var(--ui-bg-elevated);
   text-decoration: none;
@@ -331,8 +314,7 @@ function onClick(event: MouseEvent) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.kioku-markdown :deep(a.kioku-wikilink-missing),
-.kioku-markdown :deep(a.kioku-wikilink-missing[href]) {
+.kioku-markdown :deep(a.kioku-wikilink-missing) {
   border-style: dashed;
   color: var(--ui-text-muted);
 }

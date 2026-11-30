@@ -247,31 +247,31 @@ function selectSection(next: SettingsSection) {
 
 <template>
   <div class="settings-page">
-    <div class="settings-shell">
+    <div class="k-frame-1840 settings-shell">
       <div class="settings-workspace">
         <!-- 宽屏左侧 216px 目录轨 -->
-        <aside class="settings-vnav" aria-label="设置目录">
-          <div class="rail-scroll">
+        <aside class="k-index-rail settings-vnav" aria-label="设置目录">
+          <div class="k-rail-scroll">
             <template v-for="(group, idx) in navGroups" :key="group.id">
-              <div v-if="idx > 0" class="rail-divider" aria-hidden="true" />
-              <div class="rail-group-label">{{ group.label }}</div>
+              <div v-if="idx > 0" class="k-rail-divider" aria-hidden="true" />
+              <div class="k-rail-section-title">{{ group.label }}</div>
               <nav class="tree-list" :aria-label="group.label">
                 <button
                   v-for="item in group.items"
                   :key="item.value"
                   type="button"
-                  class="tree-item"
+                  class="k-tree-item"
                   :class="{ 'is-active': section === item.value }"
                   :aria-current="section === item.value ? 'page' : undefined"
                   @click="selectSection(item.value)"
                 >
                   <span class="tree-lead">
-                    <UIcon :name="item.icon" class="tree-icon" aria-hidden="true" />
-                    <span class="tree-label">{{ item.label }}</span>
+                    <UIcon :name="item.icon" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+                    <span class="k-truncate">{{ item.label }}</span>
                   </span>
                   <span
                     v-if="item.meta"
-                    class="tree-meta tabular-nums"
+                    class="k-count tree-meta"
                     :class="{
                       'is-ok': item.meta.tone === 'ok',
                       'is-warn': item.meta.tone === 'warn',
@@ -310,7 +310,7 @@ function selectSection(next: SettingsSection) {
                 :aria-current="section === item.value ? 'page' : undefined"
                 @click="selectSection(item.value)"
               >
-                <UIcon :name="item.icon" class="mobile-nav-icon" aria-hidden="true" />
+                <UIcon :name="item.icon" class="k-icon-14 mobile-nav-icon" aria-hidden="true" />
                 <span>{{ item.label }}</span>
                 <span
                   v-if="item.meta?.tone === 'error'"
@@ -358,19 +358,12 @@ function selectSection(next: SettingsSection) {
 .settings-shell {
   display: flex;
   flex: 1 1 auto;
-  width: 100%;
-  max-width: 1840px;
   min-width: 0;
   min-height: 0;
-  margin-inline: auto;
 }
 @media (min-width: 1841px) {
   .settings-page {
     background: var(--ui-bg-muted);
-  }
-  .settings-shell {
-    border-inline: 1px solid var(--ui-border-accented);
-    background: var(--ui-bg);
   }
 }
 .settings-workspace {
@@ -383,59 +376,12 @@ function selectSection(next: SettingsSection) {
   min-height: 0;
 }
 .settings-vnav {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--ui-bg-muted);
   border-right: 1px solid var(--ui-border-accented);
-}
-.rail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 8px;
-}
-.rail-group-label {
-  padding: 4px 8px 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-dimmed);
-}
-.rail-divider {
-  height: 1px;
-  margin: 10px 6px;
-  background: var(--ui-border);
 }
 .tree-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
-}
-.tree-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  min-height: 31px;
-  padding: 4px 8px;
-  border-left: 2px solid transparent;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ui-text-toned);
-  text-align: left;
-  cursor: pointer;
-}
-.tree-item:hover {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.tree-item.is-active {
-  border-left-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-  font-weight: 600;
 }
 .tree-lead {
   display: inline-flex;
@@ -444,39 +390,13 @@ function selectSection(next: SettingsSection) {
   min-width: 0;
   overflow: hidden;
 }
-.tree-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
-.tree-item.is-active .tree-icon {
-  color: var(--ui-text-highlighted);
-}
-.tree-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tree-meta {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.tree-item.is-active .tree-meta {
-  color: var(--ui-text-toned);
-}
-.tree-meta.is-ok,
-.tree-item.is-active .tree-meta.is-ok {
+.tree-meta.is-ok {
   color: var(--ui-success);
 }
-.tree-meta.is-warn,
-.tree-item.is-active .tree-meta.is-warn {
+.tree-meta.is-warn {
   color: var(--ui-warning);
 }
-.tree-meta.is-error,
-.tree-item.is-active .tree-meta.is-error {
+.tree-meta.is-error {
   color: var(--ui-error);
   font-weight: 600;
 }
@@ -549,10 +469,6 @@ function selectSection(next: SettingsSection) {
   font-weight: 600;
 }
 .mobile-nav-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
   color: var(--ui-text-muted);
 }
 .mobile-nav-item.is-active .mobile-nav-icon {
@@ -609,11 +525,6 @@ function selectSection(next: SettingsSection) {
     padding: 0 6px;
     gap: 4px;
     font-size: 12px;
-  }
-}
-@media (pointer: coarse) {
-  .tree-item {
-    min-height: 36px;
   }
 }
 </style>

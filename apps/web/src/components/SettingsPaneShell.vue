@@ -137,66 +137,82 @@ export function useModelsSettingsSync(options: {
 </script>
 
 <script setup lang="ts">
+import { ref as vueRef } from 'vue'
+
 import { icons } from '../icons'
 import { modelUsageRoute } from '../routes'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar from './ui/SaveBar.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title: string
     statusPill?: { text: string; ok: boolean } | null
-    query: ModelSettingsQueryState
-    dirtyChanges: readonly SaveBarChange[]
-    saving: boolean
+    query?: ModelSettingsQueryState | null
+    hasSaveBar?: boolean
+    showSaveBar?: boolean
+    saveBarIdle?: boolean
+    dirtyChanges?: readonly SaveBarChange[]
+    saving?: boolean
     problem?: string | null
     skeletonClass?: string
     stackClass?: string
     canvasMax?: string
+    containerName?: string
+    showUsageLink?: boolean
   }>(),
   {
     statusPill: null,
+    query: null,
+    hasSaveBar: false,
+    showSaveBar: true,
+    saveBarIdle: false,
+    dirtyChanges: () => [],
+    saving: false,
     problem: null,
     skeletonClass: 'h-28 w-full',
     stackClass: 'gap-6',
     canvasMax: '920px',
+    containerName: 'settings-canvas',
+    showUsageLink: false,
   },
 )
 const emit = defineEmits<{ save: []; discard: [] }>()
+
+const scrollEl = vueRef<HTMLElement | null>(null)
+defineExpose({ scrollEl })
+
+function onSubmit() {
+  if (props.hasSaveBar) emit('save')
+}
 </script>
 
 <template>
-  <form
-    class="editor-pane flex min-h-0 min-w-0 flex-1 flex-col bg-default"
+  <component
+    :is="hasSaveBar ? 'form' : 'article'"
+    class="k-pane settings-pane"
     :style="{ '--canvas-max': canvasMax }"
-    @submit.prevent="emit('save')"
+    @submit.prevent="onSubmit"
   >
-    <header
-      class="editor-head flex-none border-b border-default bg-default px-7 pt-4 pb-3.5 max-md:px-3.5 max-md:pt-3 max-md:pb-2.5"
-    >
-      <div
-        class="canvas-inner flex w-full max-w-(--canvas-max) flex-wrap items-start justify-between gap-x-4 gap-y-2.5"
-      >
-        <div class="flex min-w-0 flex-[1_1_18rem] flex-col gap-1.5">
-          <h1 class="m-0 text-[22px]/snug font-medium text-highlighted max-md:text-[19px]/snug">
-            {{ title }}
-          </h1>
-          <div
-            class="flex min-w-0 flex-wrap items-center gap-x-[7px] gap-y-1 text-xs/normal text-muted max-sm:gap-x-2.5"
-          >
+    <header class="k-pane-head pane-head" :class="{ 'has-tabs': Boolean($slots.tabs) }">
+      <div class="pane-inner head-main">
+        <div class="head-identity">
+          <h1 class="pane-title">{{ title }}</h1>
+          <div v-if="statusPill || $slots.status" class="head-status">
             <span
               v-if="statusPill"
-              class="inline-flex h-[22px] items-center gap-[5px] border bg-(--ui-bg-bright) px-[7px] text-xs/none font-medium whitespace-nowrap"
-              :class="statusPill.ok ? 'border-success text-success' : 'border-accented text-muted'"
+              class="k-tag status-pill"
+              :class="statusPill.ok ? 'is-ok' : 'is-neutral'"
             >
-              <span class="inline-block size-1.5 flex-none bg-current" aria-hidden="true" />
+              <span class="status-pill-dot" aria-hidden="true" />
               <span class="tabular-nums">{{ statusPill.text }}</span>
             </span>
             <slot name="status" />
           </div>
         </div>
-        <div class="head-actions flex max-w-full flex-none flex-wrap items-center gap-2">
+        <div v-if="showUsageLink || $slots.actions" class="head-actions">
           <UButton
+            v-if="showUsageLink"
             size="sm"
             color="neutral"
             variant="ghost"
@@ -210,28 +226,33 @@ const emit = defineEmits<{ save: []; discard: [] }>()
       </div>
     </header>
 
-    <div
-      class="editor-scroll min-h-0 flex-1 overflow-y-auto px-7 pt-5 pb-8 max-md:px-3.5 max-md:pt-3.5 max-md:pb-7"
-    >
-      <div
-        class="canvas-inner page-stack flex w-full max-w-(--canvas-max) flex-col"
-        :class="stackClass"
-      >
-        <ReadFailureNote v-if="query.isError.value" :query="query" />
-        <slot name="before" />
-        <div v-if="query.isPending.value" class="space-y-4">
-          <USkeleton v-for="n in 3" :key="n" :class="skeletonClass" />
-        </div>
-        <template v-else-if="query.data.value"><slot /></template>
+    <div v-if="$slots.tabs" class="pane-tabs-bar">
+      <div class="pane-inner">
+        <slot name="tabs" />
       </div>
     </div>
 
     <div
-      v-if="query.data.value"
-      class="savebar-dock flex-none border-t border-rule bg-muted px-7 max-md:px-3.5"
+      ref="scrollEl"
+      class="k-pane-scroll pane-scroll"
+      :style="containerName !== 'settings-canvas' ? { containerName } : undefined"
+    >
+      <div class="pane-inner pane-stack" :class="stackClass">
+        <ReadFailureNote v-if="query?.isError.value" :query="query" />
+        <slot name="before" />
+        <div v-if="query?.isPending.value" class="space-y-4">
+          <USkeleton v-for="n in 3" :key="n" :class="skeletonClass" />
+        </div>
+        <template v-else-if="!query || query.data.value"><slot /></template>
+      </div>
+    </div>
+
+    <div
+      v-if="hasSaveBar && (!query || query.data.value)"
+      class="k-savebar-dock"
       :class="{ 'is-idle': dirtyChanges.length === 0 && !saving && !problem }"
     >
-      <div class="canvas-inner savebar-dock-inner w-full max-w-(--canvas-max)">
+      <div class="pane-inner savebar-dock-inner">
         <SaveBar
           always-show
           :disable-discard-when-idle="true"
@@ -245,29 +266,95 @@ const emit = defineEmits<{ save: []; discard: [] }>()
         />
       </div>
     </div>
-  </form>
+    <div
+      v-else-if="$slots.savebar && showSaveBar"
+      class="k-savebar-dock"
+      :class="{ 'is-idle': saveBarIdle }"
+    >
+      <div class="pane-inner savebar-dock-inner">
+        <slot name="savebar" />
+      </div>
+    </div>
+  </component>
 </template>
 
 <style scoped>
-.editor-pane {
-  --canvas-max: 920px;
+.pane-head.has-tabs {
+  border-bottom: 0;
+}
+.pane-inner {
+  width: 100%;
+  max-width: var(--canvas-max);
+}
+.head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.head-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.pane-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ui-text-highlighted);
+}
+.head-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+.status-pill {
+  min-height: 22px;
+  font-weight: 500;
+}
+.status-pill-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
 }
 .head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
   max-width: 100%;
 }
-.editor-scroll {
+.pane-tabs-bar {
+  flex: none;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+.pane-scroll {
   container-type: inline-size;
   container-name: settings-canvas;
 }
-.editor-pane :deep(.status-sep) {
-  color: var(--ui-border-accented);
-}
-.page-stack :deep(.paper-section) {
+.pane-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  min-width: 0;
 }
-.page-stack :deep(.section-lead) {
+.settings-pane :deep(.status-sep) {
+  color: var(--ui-border-accented);
+}
+.pane-stack :deep(.section-lead) {
   margin: -4px 0 0;
   font-size: 12px;
   line-height: 1.55;
@@ -285,42 +372,32 @@ const emit = defineEmits<{ save: []; discard: [] }>()
   background: transparent;
 }
 @media (min-width: 768px) and (max-height: 760px) {
-  .editor-head {
-    padding-block: 10px 8px;
-  }
-  .editor-head h1 {
+  .pane-title {
     font-size: 20px;
-  }
-  .editor-scroll {
-    padding-block: 14px 24px;
   }
 }
 @media (max-width: 767.98px) {
-  .editor-pane {
-    display: flex;
-    flex-direction: column;
+  .settings-pane {
     overflow-y: auto;
   }
-  .editor-scroll {
+  .pane-title {
+    font-size: 19px;
+  }
+  .head-status {
+    column-gap: 10px;
+  }
+  .pane-tabs-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 0 14px;
+  }
+  .pane-scroll {
     flex: 1 0 auto;
     overflow: visible;
   }
-  .head-actions :deep(.head-usage-link) {
-    display: none;
-  }
-  .savebar-dock {
-    position: sticky;
-    bottom: 0;
-    z-index: 12;
-  }
-}
-@media (max-width: 639.98px) {
-  .editor-pane :deep(.status-sep) {
-    display: none;
-  }
-}
-@media (max-width: 767.98px), (max-height: 760px) {
-  .savebar-dock.is-idle {
+  .head-actions :deep(.head-usage-link),
+  .settings-pane :deep(.status-sep) {
     display: none;
   }
 }

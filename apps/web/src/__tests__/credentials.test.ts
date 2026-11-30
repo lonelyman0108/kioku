@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
 import createMemoryModal from '../components/CreateMemoryModal.vue?raw'
@@ -8,6 +10,7 @@ import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
 import inlineCaptureModal from '../components/InlineCredentialCaptureModal.vue?raw'
 import memoryEditor from '../components/MemoryEditor.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
+import workbenchShell from '../components/WorkbenchShell.vue?raw'
 import {
   applyRevealedValuesToEditRows,
   buildCredentialUpdateFields,
@@ -31,11 +34,19 @@ import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
 import { findSecretMatches } from '../secretHint'
 
+const layoutCss = readFileSync(new URL('../assets/css/layout.css', import.meta.url), 'utf8')
+
 describe('凭据管理界面与安全边界约束', () => {
   it('采用三栏纸墨工作台、阅读态与编辑态分离且不使用 form 隐式提交', () => {
     expect(credentialsPage).not.toContain('VaultConnection')
     expect(credentialsPage).not.toContain('PlaintextSaveModal')
-    expect(credentialsPage).toContain('216px var(--list-width, 336px) minmax(0, 1fr)')
+    expect(credentialsPage).toContain('<WorkbenchShell')
+    expect(credentialsPage).toContain('kioku:credentials-list-width')
+    expect(credentialsPage).toContain('min-height: 44px')
+    expect(credentialsPage).toContain('border-bottom-color: var(--ui-selected)')
+    expect(credentialsPage).toContain('outline-offset: -2px')
+    expect(workbenchShell).toContain('k-workbench-3col')
+    expect(layoutCss).toContain('216px var(--list-width, 336px) minmax(0, 1fr)')
     expect(credentialsPage).toContain('<CredentialIndexRail')
     expect(credentialsPage).toContain('<CredentialWorkbench')
     expect(credentialsPage).toContain('<ConsequenceModal')
@@ -50,9 +61,9 @@ describe('凭据管理界面与安全边界约束', () => {
     expect(credentialIndexRail).toContain('CREDENTIAL_REALM_UNSCOPED')
     expect(credentialWorkbench).toContain('<CredentialReadRail')
     expect(credentialWorkbench).toContain('<SaveBar')
-    expect(credentialWorkbench).toContain('所有字段值均加密存储')
+    expect(credentialWorkbench).not.toContain('所有字段值均加密存储')
     expect(credentialWorkbench).toContain('@container (max-width: 560px)')
-    expect(credentialWorkbench).toContain('mobile-encrypt-note')
+    expect(credentialWorkbench).not.toContain('mobile-encrypt-note')
     expect(credentialWorkbench).toContain('@media (pointer: coarse)')
     expect(credentialWorkbench).not.toContain('仅机密字段加密')
     expect(credentialWorkbench).not.toContain('<form')
