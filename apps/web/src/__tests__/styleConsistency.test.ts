@@ -80,6 +80,7 @@ describe('全站界面样式一致性约束', () => {
     expect(themeSource).toContain('text-inverted/80')
 
     expect(dreamSuggestionCard).toContain('<UKbd')
+    expect(dreamSuggestionCard).toContain('k-kbd-hint')
     expect(dreamSuggestionCard).not.toContain('action-kbd is-outline')
     expect(dreamSuggestionCard).toContain('@media (pointer: coarse)')
 

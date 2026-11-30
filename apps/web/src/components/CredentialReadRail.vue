@@ -67,8 +67,8 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   <div class="cred-rail-stack">
     <!-- 命令行注入与占位符 -->
     <section class="rail-section">
-      <h2 class="rail-heading">
-        <UIcon :name="icons.terminal" class="rail-heading-icon" aria-hidden="true" />
+      <h2 class="k-rail-heading">
+        <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
         <span>命令行注入</span>
       </h2>
 
@@ -86,9 +86,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             复制
           </UButton>
         </div>
-        <div class="rail-code-line">
-          <code class="rail-code-val">{{ defaultPlaceholder }}</code>
-        </div>
+        <code class="k-code-box rail-code-val">{{ defaultPlaceholder }}</code>
       </div>
 
       <div class="rail-code-block">
@@ -105,12 +103,12 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             复制
           </UButton>
         </div>
-        <pre class="rail-pre">{{ runCommand }}</pre>
+        <pre class="k-code-box">{{ runCommand }}</pre>
       </div>
     </section>
 
     <!-- 被引用记忆 -->
-    <section class="rail-history-disclosure">
+    <section class="k-disclosure">
       <div class="rail-disclosure-head">
         <button
           type="button"
@@ -121,17 +119,17 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
         >
           <UIcon
             :name="icons.chevronRight"
-            class="rail-disclosure-chevron"
+            class="k-icon-13 k-icon-muted rail-disclosure-chevron"
             :class="{ 'is-open': refsExpanded }"
             aria-hidden="true"
           />
-          <UIcon :name="icons.memories" class="rail-heading-icon" aria-hidden="true" />
+          <UIcon :name="icons.memories" class="k-icon-13 k-icon-muted" aria-hidden="true" />
           <span>被引用记忆</span>
-          <span class="rail-heading-count tabular-nums">{{ references.length }}</span>
+          <span class="k-count">{{ references.length }}</span>
         </button>
       </div>
 
-      <div v-if="refsExpanded" :id="refsListId" class="rail-disclosure-body">
+      <div v-if="refsExpanded" :id="refsListId" class="k-disclosure-body rail-disclosure-body">
         <div v-if="referencesLoading" class="space-y-1.5 py-1">
           <USkeleton class="h-8 w-full" />
           <USkeleton class="h-8 w-4/5" />
@@ -146,14 +144,14 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
               @click="openMemory(refItem.shortId)"
             >
               <span class="ref-top">
-                <span class="ref-title">{{ refItem.title }}</span>
-                <span class="ref-id font-mono">{{ refItem.shortId }}</span>
+                <span class="k-truncate ref-title">{{ refItem.title }}</span>
+                <span class="rail-mono-meta font-mono">{{ refItem.shortId }}</span>
               </span>
               <span class="ref-sub">
                 <span
                   v-for="tag in formatRefFields(refItem.fields)"
                   :key="tag"
-                  class="ref-field-chip font-mono"
+                  class="k-tag font-mono"
                 >
                   {{ tag }}
                 </span>
@@ -168,12 +166,12 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
 
     <!-- 访问范围与信息 -->
     <section class="rail-section">
-      <h2 class="rail-heading">
-        <UIcon :name="icons.shieldCheck" class="rail-heading-icon" aria-hidden="true" />
+      <h2 class="k-rail-heading">
+        <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
         <span>访问范围与信息</span>
       </h2>
 
-      <div class="rail-history-disclosure">
+      <div class="k-disclosure">
         <div class="rail-disclosure-head">
           <button
             type="button"
@@ -184,11 +182,11 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
           >
             <UIcon
               :name="icons.chevronRight"
-              class="rail-disclosure-chevron"
+              class="k-icon-13 k-icon-muted rail-disclosure-chevron"
               :class="{ 'is-open': keysExpanded }"
               aria-hidden="true"
             />
-            <span class="scope-summary-text tabular-nums">
+            <span class="k-truncate tabular-nums">
               {{
                 matchedKeys.length > 0
                   ? `${matchedKeys.length} 个访问密钥有权解析此凭据`
@@ -198,12 +196,12 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
           </button>
         </div>
 
-        <div v-if="keysExpanded" :id="keysListId" class="rail-disclosure-body">
+        <div v-if="keysExpanded" :id="keysListId" class="k-disclosure-body rail-disclosure-body">
           <ul v-if="matchedKeys.length" class="key-list">
             <li v-for="k in matchedKeys" :key="k.id" class="key-item">
               <div class="key-top">
-                <span class="key-name">{{ k.name }}</span>
-                <span class="key-prefix font-mono">{{ k.prefix }}</span>
+                <span class="k-truncate key-name">{{ k.name }}</span>
+                <span class="rail-mono-meta font-mono">{{ k.prefix }}</span>
               </div>
               <div class="key-meta">
                 <span>{{ runtimeName(k.runtimeFamily) }}</span>
@@ -260,29 +258,6 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   flex-direction: column;
   gap: 8px;
 }
-.rail-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--ui-rule);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.rail-heading-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
-}
-.rail-heading-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-dimmed);
-}
 .rail-code-block {
   display: flex;
   flex-direction: column;
@@ -296,40 +271,16 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.rail-code-line {
-  padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-}
 .rail-code-val {
   display: block;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.45;
+  padding: 6px 8px;
   color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.rail-pre {
-  margin: 0;
-  padding: 8px 9px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .rail-empty {
   margin: 0;
   font-size: 12px;
   line-height: 1.55;
   color: var(--ui-text-muted);
-}
-.rail-history-disclosure {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .rail-disclosure-head {
   display: flex;
@@ -351,11 +302,6 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   cursor: pointer;
 }
 .rail-disclosure-chevron {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
   transition: transform 0.12s ease;
 }
 .rail-disclosure-chevron.is-open {
@@ -366,15 +312,9 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   flex-direction: column;
   gap: 6px;
   padding: 6px 10px 8px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
-.scope-summary-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ref-list {
+.ref-list,
+.key-list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -407,41 +347,23 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
 }
 .ref-title {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.ref-id {
+.rail-mono-meta {
   flex: none;
   font-size: 12px;
   color: var(--ui-text-dimmed);
 }
-.ref-sub {
+.ref-sub,
+.key-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.ref-field-chip {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-toned);
-}
-.key-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .key-item {
   display: flex;
@@ -460,26 +382,9 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
   gap: 6px;
 }
 .key-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
-}
-.key-prefix {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.key-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 .rail-link-foot {
   display: flex;

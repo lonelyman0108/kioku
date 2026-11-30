@@ -989,14 +989,14 @@ defineExpose({
 
 <template>
   <article
-    class="editor-pane"
+    class="k-pane editor-pane"
     :class="{
       'is-single-col': mode !== 'read',
       'is-editing': mode !== 'read',
     }"
   >
     <!-- 手机端返回栏 -->
-    <div v-if="showBack" class="mobile-back-bar">
+    <div v-if="showBack" class="k-mobile-back mobile-back-bar">
       <UButton
         v-if="mode !== 'read'"
         size="sm"
@@ -1053,14 +1053,14 @@ defineExpose({
           删除
         </UButton>
       </div>
-      <span v-else-if="mode !== 'read'" class="mobile-bar-title">
+      <span v-else-if="mode !== 'read'" class="k-truncate mobile-bar-title">
         {{ mode === 'new' ? '新建凭据' : `编辑 · ${credential?.slug ?? ''}` }}
       </span>
     </div>
 
     <!-- 阅读态 -->
     <template v-if="mode === 'read' && credential">
-      <header class="editor-head">
+      <header class="k-pane-head editor-head">
         <div class="head-main">
           <div class="head-identity">
             <div class="head-title-row">
@@ -1071,7 +1071,7 @@ defineExpose({
               <span class="inline-badge">
                 <UIcon
                   :name="credentialKindIcons[credential.kind]"
-                  class="inline-badge-icon"
+                  class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
                 <span>{{ credentialKindLabels[credential.kind] }}</span>
@@ -1092,17 +1092,25 @@ defineExpose({
                 >
                   <UIcon
                     :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
-                    class="inline-chip-icon"
+                    class="k-icon-12 k-icon-muted"
                     aria-hidden="true"
                   />
-                  <span class="inline-chip-text">{{ inlineScopeLabel }}</span>
-                  <UIcon :name="icons.chevronDown" class="inline-chip-caret" aria-hidden="true" />
+                  <span class="k-truncate">{{ inlineScopeLabel }}</span>
+                  <UIcon
+                    :name="icons.chevronDown"
+                    class="k-icon-12 inline-chip-caret"
+                    aria-hidden="true"
+                  />
                 </button>
                 <template #content>
-                  <div class="pin-popover">
-                    <div class="pin-popover-head">
+                  <div class="k-popover">
+                    <div class="k-popover-head">
                       <span class="pin-popover-title">
-                        <UIcon :name="icons.sliders" class="pin-title-icon" aria-hidden="true" />
+                        <UIcon
+                          :name="icons.sliders"
+                          class="k-icon-14 k-icon-muted"
+                          aria-hidden="true"
+                        />
                         <span>允许场域</span>
                       </span>
                       <span class="text-xs text-muted">
@@ -1110,30 +1118,26 @@ defineExpose({
                       </span>
                     </div>
 
-                    <div class="pin-popover-body">
+                    <div class="k-popover-body">
                       <div class="pin-mode-list" role="radiogroup" aria-label="选择允许场域策略">
                         <button
                           type="button"
                           role="radio"
-                          class="pin-mode-card"
-                          :class="{ active: scopeDraft.scoped }"
+                          class="k-mode-card"
+                          :class="{ 'is-active': scopeDraft.scoped }"
                           :aria-checked="scopeDraft.scoped"
                           :disabled="scopeSaving"
                           @click="scopeDraft.scoped = true"
                         >
                           <span class="pin-mode-head">
                             <span class="pin-mode-name">
-                              <UIcon
-                                :name="icons.sliders"
-                                class="pin-mode-icon"
-                                aria-hidden="true"
-                              />
+                              <UIcon :name="icons.sliders" class="k-icon-14" aria-hidden="true" />
                               <span>限定场域</span>
                             </span>
                             <UIcon
                               v-if="scopeDraft.scoped"
                               :name="icons.check"
-                              class="pin-mode-check"
+                              class="k-icon-14"
                               aria-hidden="true"
                             />
                           </span>
@@ -1145,21 +1149,21 @@ defineExpose({
                         <button
                           type="button"
                           role="radio"
-                          class="pin-mode-card"
-                          :class="{ active: !scopeDraft.scoped }"
+                          class="k-mode-card"
+                          :class="{ 'is-active': !scopeDraft.scoped }"
                           :aria-checked="!scopeDraft.scoped"
                           :disabled="scopeSaving"
                           @click="scopeDraft.scoped = false"
                         >
                           <span class="pin-mode-head">
                             <span class="pin-mode-name">
-                              <UIcon :name="icons.globe" class="pin-mode-icon" aria-hidden="true" />
+                              <UIcon :name="icons.globe" class="k-icon-14" aria-hidden="true" />
                               <span>不限场域</span>
                             </span>
                             <UIcon
                               v-if="!scopeDraft.scoped"
                               :name="icons.check"
-                              class="pin-mode-check"
+                              class="k-icon-14"
                               aria-hidden="true"
                             />
                           </span>
@@ -1187,7 +1191,7 @@ defineExpose({
                           >
                             {{ r }}
                           </UButton>
-                          <div class="custom-realm-row">
+                          <div class="k-slug-add">
                             <UInput
                               v-model="scopeCustomRealm"
                               size="xs"
@@ -1230,7 +1234,7 @@ defineExpose({
                       </p>
                     </div>
 
-                    <div class="pin-popover-foot">
+                    <div class="k-popover-foot">
                       <UButton
                         size="xs"
                         color="neutral"
@@ -1271,7 +1275,7 @@ defineExpose({
                 <code class="status-id-code font-mono">{{ credential.slug }}</code>
                 <UIcon
                   :name="slugCopied ? icons.check : icons.copy"
-                  class="status-inline-icon"
+                  class="k-icon-12 status-inline-icon"
                   :class="{ 'is-copied': slugCopied }"
                   aria-hidden="true"
                 />
@@ -1310,29 +1314,25 @@ defineExpose({
         </div>
       </header>
 
-      <div class="editor-scroll">
-        <div class="read-layout has-rail">
+      <div class="k-pane-scroll editor-scroll">
+        <div class="k-read-layout has-rail cred-read-layout">
           <div class="read-main">
             <NoteLine v-if="!hasMasterKey" tone="warning">
               未配置主密钥 KIOKU_MASTER_KEY，无法创建或读取加密凭据。
             </NoteLine>
 
-            <section
-              v-if="credential.description?.trim()"
-              class="summary-block"
-              aria-label="用途说明"
-            >
+            <section v-if="credential.description?.trim()" class="k-callout" aria-label="用途说明">
               <span class="summary-label">
-                <UIcon :name="icons.file" class="summary-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
                 <span>用途说明</span>
               </span>
-              <p class="summary-text">{{ credential.description }}</p>
+              <p class="m-0">{{ credential.description }}</p>
             </section>
 
-            <section class="paper-section" aria-label="凭据字段">
+            <section class="k-section" aria-label="凭据字段">
               <SectionHeading title="凭据字段" :icon="icons.keys">
                 <template #hint>
-                  <span class="sec-count tabular-nums">{{ displayFields.length }}</span>
+                  <span class="k-count">{{ displayFields.length }}</span>
                 </template>
                 <template v-if="secretFieldList.length > 0 && hasMasterKey" #actions>
                   <UButton
@@ -1361,7 +1361,7 @@ defineExpose({
                       }}</span>
                       <span
                         v-if="field.name === credential.primaryField && displayFields.length > 1"
-                        class="default-pill"
+                        class="k-tag"
                       >
                         默认
                       </span>
@@ -1379,7 +1379,7 @@ defineExpose({
                         v-else-if="
                           field.multiline || (plainValues[field.name] ?? '').includes('\n')
                         "
-                        class="kv-val-pre"
+                        class="k-code-box kv-val-pre"
                         >{{ plainValues[field.name] ?? '—' }}</pre>
                       <span
                         v-else
@@ -1396,7 +1396,7 @@ defineExpose({
                           v-if="
                             field.multiline || (revealedSecrets[field.name] ?? '').includes('\n')
                           "
-                          class="kv-val-pre"
+                          class="k-code-box kv-val-pre"
                           >{{ revealedSecrets[field.name] }}</pre>
                         <span
                           v-else
@@ -1463,7 +1463,7 @@ defineExpose({
           </div>
 
           <!-- 宽屏右侧 296px 辅助轨 -->
-          <aside class="read-rail" aria-label="凭据辅助信息">
+          <aside class="k-read-rail" aria-label="凭据辅助信息">
             <div class="rail-scroll">
               <CredentialReadRail
                 :credential="credential"
@@ -1481,7 +1481,7 @@ defineExpose({
 
     <!-- 新建 / 编辑复合凭据流 -->
     <template v-else-if="mode === 'new' || (mode === 'edit' && credential)">
-      <header class="editor-head">
+      <header class="k-pane-head editor-head">
         <div class="head-main">
           <div class="head-identity">
             <div class="head-title-row">
@@ -1491,7 +1491,7 @@ defineExpose({
               <span class="inline-badge">
                 <UIcon
                   :name="credentialKindIcons[credential.kind]"
-                  class="inline-badge-icon"
+                  class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
                 <span>{{ credentialKindLabels[credential.kind] }}</span>
@@ -1519,7 +1519,7 @@ defineExpose({
         </div>
       </header>
 
-      <div class="editor-scroll is-editing">
+      <div class="k-pane-scroll editor-scroll is-editing">
         <div class="form-stack">
           <NoteLine v-if="!hasMasterKey" tone="warning">
             未配置主密钥 KIOKU_MASTER_KEY，无法创建或保存加密凭据。
@@ -1564,7 +1564,7 @@ defineExpose({
             />
           </div>
 
-          <section class="paper-section" aria-label="基本信息">
+          <section class="k-section" aria-label="基本信息">
             <SectionHeading title="基本信息" :icon="icons.file" />
 
             <div class="form-row-2">
@@ -1610,7 +1610,7 @@ defineExpose({
             </UFormField>
           </section>
 
-          <section class="paper-section" aria-label="凭据字段">
+          <section class="k-section" aria-label="凭据字段">
             <SectionHeading title="凭据字段" :icon="icons.keys">
               <template #actions>
                 <UButton
@@ -1664,7 +1664,7 @@ defineExpose({
                           row.name.trim().toLowerCase() ===
                             form.primaryField.trim().toLowerCase() && formFields.length > 1
                         "
-                        class="default-pill"
+                        class="k-tag"
                       >
                         默认
                       </span>
@@ -1703,7 +1703,7 @@ defineExpose({
                     autocomplete="off"
                     spellcheck="false"
                   />
-                  <div v-else class="edit-val-inline">
+                  <div v-else class="k-input-row">
                     <UInput
                       v-model="row.value"
                       size="sm"
@@ -1767,7 +1767,7 @@ defineExpose({
             </p>
           </section>
 
-          <section class="paper-section" aria-label="允许场域">
+          <section class="k-section" aria-label="允许场域">
             <SectionHeading title="允许场域" :icon="icons.sliders" />
 
             <div class="scope-editor-row">
@@ -1791,7 +1791,7 @@ defineExpose({
                 >
                   {{ r }}
                 </UButton>
-                <div class="custom-realm-row">
+                <div class="k-slug-add">
                   <UInput
                     v-model="formCustomRealm"
                     size="xs"
@@ -1856,25 +1856,9 @@ defineExpose({
 <style scoped>
 .editor-pane {
   --canvas-max: 1320px;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
 }
 .editor-pane.is-single-col {
   --canvas-max: 880px;
-}
-.mobile-back-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
 }
 .mobile-bar-actions {
   display: inline-flex;
@@ -1883,19 +1867,9 @@ defineExpose({
   min-width: 0;
 }
 .mobile-bar-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
-}
-.editor-head {
-  flex: none;
-  padding: 16px 28px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .head-main {
   display: flex;
@@ -1960,13 +1934,6 @@ defineExpose({
   color: var(--ui-text-toned);
   white-space: nowrap;
 }
-.inline-badge-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
 .inline-chip {
   display: inline-flex;
   align-items: center;
@@ -1991,24 +1958,7 @@ defineExpose({
   border-color: var(--ui-rule);
   color: var(--ui-text-highlighted);
 }
-.inline-chip-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
-.inline-chip-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .inline-chip-caret {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
   color: var(--ui-text-dimmed);
 }
 .status-copy-id {
@@ -2035,28 +1985,8 @@ defineExpose({
   font-size: 12px;
   letter-spacing: 0.01em;
 }
-.status-inline-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .status-inline-icon.is-copied {
   color: var(--ui-success);
-}
-.pin-popover {
-  display: flex;
-  flex-direction: column;
-  width: min(25rem, calc(100vw - 2rem));
-  max-height: min(75vh, calc(var(--reka-popover-content-available-height, 75vh) - 12px));
-}
-.pin-popover-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px 8px;
-  border-bottom: 1px solid var(--ui-border);
 }
 .pin-popover-title {
   display: inline-flex;
@@ -2066,45 +1996,10 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.pin-title-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
-.pin-popover-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
-}
 .pin-mode-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.pin-mode-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.pin-mode-card:hover {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
-.pin-mode-card.active {
-  border-color: var(--ui-rule);
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
 }
 .pin-mode-head {
   display: flex;
@@ -2119,18 +2014,11 @@ defineExpose({
   font-size: 13px;
   font-weight: 500;
 }
-.pin-mode-icon,
-.pin-mode-check {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .pin-mode-desc {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.pin-mode-card.active .pin-mode-desc {
+.k-mode-card.is-active .pin-mode-desc {
   color: var(--ui-on-selected-muted);
 }
 .pin-scope-box {
@@ -2146,40 +2034,21 @@ defineExpose({
   font-weight: 500;
   color: var(--ui-text-muted);
 }
-.pin-popover-foot {
-  flex: none;
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding: 8px 16px 12px;
-  border-top: 1px solid var(--ui-border);
-}
 .editor-scroll {
   container-type: inline-size;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 28px 28px;
 }
 .editor-scroll.is-editing {
   padding-bottom: 0;
 }
-.read-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
+.cred-read-layout {
+  --rail-width: 296px;
+  --rail-max-height: calc(100vh - 14rem);
 }
 .read-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
-}
-.read-rail {
-  display: none;
 }
 .read-below-only {
   display: flex;
@@ -2188,20 +2057,7 @@ defineExpose({
   margin-top: 6px;
 }
 @container (min-width: 960px) {
-  .read-layout.has-rail {
-    grid-template-columns: minmax(0, 1fr) 296px;
-    gap: 28px;
-    align-items: start;
-  }
-  .read-layout.has-rail .read-rail {
-    position: sticky;
-    top: 0;
-    max-height: calc(100vh - 14rem);
-    display: flex;
-    flex-direction: column;
-    border-left: 1px solid var(--ui-border);
-  }
-  .read-layout.has-rail .read-below-only {
+  .cred-read-layout.has-rail .read-below-only {
     display: none;
   }
 }
@@ -2212,11 +2068,6 @@ defineExpose({
   padding-left: 20px;
   padding-right: 4px;
 }
-.summary-block {
-  padding: 10px 14px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
 .summary-label {
   display: flex;
   align-items: center;
@@ -2226,30 +2077,8 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.summary-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.summary-text {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.paper-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.sec-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-dimmed);
-}
-.kv-clean-list {
+.kv-clean-list,
+.edit-field-list {
   display: flex;
   flex-direction: column;
 }
@@ -2262,7 +2091,7 @@ defineExpose({
   border-bottom: 1px solid var(--ui-border);
 }
 .kv-clean-row:hover {
-  background: color-mix(in srgb, var(--ui-bg-elevated) 55%, transparent);
+  background: var(--ui-bg-muted);
 }
 .kv-label-col {
   display: flex;
@@ -2283,14 +2112,6 @@ defineExpose({
   font-size: 12px;
   color: var(--ui-text-dimmed);
   overflow-wrap: anywhere;
-}
-.default-pill {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: var(--ui-text-muted);
 }
 .kv-val-col {
   min-width: 0;
@@ -2314,14 +2135,7 @@ defineExpose({
   user-select: none;
 }
 .kv-val-pre {
-  margin: 0;
   padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
   word-break: break-all;
 }
 .kv-ops {
@@ -2348,10 +2162,6 @@ defineExpose({
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.edit-field-list {
-  display: flex;
-  flex-direction: column;
-}
 .edit-field-row {
   display: grid;
   grid-template-columns: 156px minmax(0, 1fr) auto;
@@ -2370,11 +2180,6 @@ defineExpose({
 .edit-field-val-col {
   min-width: 0;
 }
-.edit-val-inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .edit-field-ops-col {
   flex: none;
   padding-top: 2px;
@@ -2390,12 +2195,6 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.custom-realm-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
 }
 .custom-realm-input {
   width: 9rem;
@@ -2439,9 +2238,6 @@ defineExpose({
     top: 0;
     z-index: 20;
     padding: 6px 10px;
-  }
-  .editor-head {
-    padding: 12px 14px 10px;
   }
   .head-title-row h1 {
     font-size: 19px;

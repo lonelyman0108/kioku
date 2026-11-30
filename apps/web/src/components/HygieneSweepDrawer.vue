@@ -254,7 +254,7 @@ async function applySelected() {
     :dismissible="!applying"
     :close="!applying"
     :ui="{
-      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px] ring-1 ring-rule',
+      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px]',
       header: 'shrink-0',
     }"
     @update:open="(v) => !applying && (open = v)"
@@ -286,7 +286,7 @@ async function applySelected() {
         <div class="sweep-stats tabular-nums">
           <div class="stat-cell">
             <span class="stat-label">
-              <UIcon :name="icons.file" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
               <span>已扫描记忆</span>
             </span>
             <span class="stat-val">{{ report.totalScanned }} 条</span>
@@ -298,21 +298,21 @@ async function applySelected() {
             @click="jumpToSection(candidatesSectionRef)"
           >
             <span class="stat-label">
-              <UIcon :name="icons.shieldCheck" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
               <span>可自动修复</span>
             </span>
             <span class="stat-val">{{ candidates.length }} 条</span>
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
-              <UIcon :name="icons.shieldCheck" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
               <span>可自动修复</span>
             </span>
             <span class="stat-val">0 条</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">
-              <UIcon :name="icons.tidy" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.tidy" class="k-icon-13" aria-hidden="true" />
               <span>待规范标题</span>
             </span>
             <span class="stat-val" :class="{ 'text-warning': report.dirtyTitleCount > 0 }">
@@ -326,7 +326,7 @@ async function applySelected() {
             @click="jumpToSection(truncatedSectionRef ?? obsoleteSectionRef)"
           >
             <span class="stat-label">
-              <UIcon :name="icons.shieldAlert" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
               <span>异常标注</span>
             </span>
             <span
@@ -341,7 +341,7 @@ async function applySelected() {
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
-              <UIcon :name="icons.shieldAlert" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
               <span>异常标注</span>
             </span>
             <span class="stat-val">0 条</span>
@@ -353,14 +353,14 @@ async function applySelected() {
             @click="jumpToSection(brokenLinksSectionRef)"
           >
             <span class="stat-label">
-              <UIcon :name="icons.brokenLink" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
               <span>悬空断链</span>
             </span>
             <span class="stat-val text-warning">{{ brokenLinks.length }} 条</span>
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
-              <UIcon :name="icons.brokenLink" class="stat-label-icon" aria-hidden="true" />
+              <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
               <span>悬空断链</span>
             </span>
             <span class="stat-val">0 条</span>
@@ -408,7 +408,7 @@ async function applySelected() {
           <p v-if="applyError" class="text-sm text-error" role="alert">{{ applyError }}</p>
 
           <ul class="sweep-list">
-            <li v-for="item in candidates" :key="item.shortId" class="sweep-item">
+            <li v-for="item in candidates" :key="item.shortId" class="k-card sweep-item">
               <div class="sweep-item-head">
                 <div class="sweep-check">
                   <label class="sweep-check-hit" @click.stop>
@@ -429,8 +429,8 @@ async function applySelected() {
                   </RouterLink>
                 </div>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="item.isPinned" class="mini-pill">
-                    <UIcon :name="icons.pin" class="mini-pill-icon" aria-hidden="true" />
+                  <span v-if="item.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
                     <span>常驻</span>
                   </span>
                   <span>{{ item.beforeChars }} → {{ item.afterChars }} 字</span>
@@ -438,8 +438,12 @@ async function applySelected() {
               </div>
 
               <div class="fix-tags">
-                <span v-for="fix in item.fixes" :key="fix" class="fix-tag">
-                  <UIcon :name="hygieneFixIcons[fix]" class="fix-tag-icon" aria-hidden="true" />
+                <span v-for="fix in item.fixes" :key="fix" class="k-tag fix-tag">
+                  <UIcon
+                    :name="hygieneFixIcons[fix]"
+                    class="k-icon-12 k-icon-muted"
+                    aria-hidden="true"
+                  />
                   <span>{{ hygieneFixLabels[fix] }}</span>
                 </span>
                 <UButton
@@ -479,7 +483,11 @@ async function applySelected() {
                   :title="`${rw.raw} → ${rw.replacement}`"
                 >
                   <span class="font-mono text-muted">{{ rw.raw }}</span>
-                  <UIcon :name="icons.inherits" class="rewrite-arrow" aria-hidden="true" />
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-12 rewrite-arrow"
+                    aria-hidden="true"
+                  />
                   <span class="font-medium text-highlighted">
                     {{ rw.targetTitle || rw.replacement }}
                   </span>
@@ -487,7 +495,7 @@ async function applySelected() {
               </ul>
 
               <p v-if="item.unresolvedRefs.length" class="unresolved-note">
-                <UIcon :name="icons.warning" class="unresolved-icon" aria-hidden="true" />
+                <UIcon :name="icons.warning" class="k-icon-13 unresolved-icon" aria-hidden="true" />
                 <span
                   >以下旧引用未匹配到目标，已保留原文：{{ item.unresolvedRefs.join('、') }}</span
                 >
@@ -501,7 +509,11 @@ async function applySelected() {
           <SectionHeading title="疑似残缺记忆" :icon="icons.shieldAlert" :level="3" />
           <p class="text-xs text-muted">篇幅异常偏短，建议核对版本历史</p>
           <ul class="flag-list">
-            <li v-for="flag in suspectTruncated" :key="flag.shortId" class="flag-item is-error">
+            <li
+              v-for="flag in suspectTruncated"
+              :key="flag.shortId"
+              class="k-card flag-item is-error"
+            >
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(flag.shortId)"
@@ -512,8 +524,8 @@ async function applySelected() {
                   {{ flag.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="flag.isPinned" class="mini-pill">
-                    <UIcon :name="icons.pin" class="mini-pill-icon" aria-hidden="true" />
+                  <span v-if="flag.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
                     <span>常驻</span>
                   </span>
                   <span>{{ flag.charCount }} 字</span>
@@ -529,7 +541,11 @@ async function applySelected() {
           <SectionHeading title="疑似过时记忆" :icon="icons.stale" :level="3" />
           <p class="text-xs text-muted">阶段性或已停用，建议核实更新</p>
           <ul class="flag-list">
-            <li v-for="flag in suspectObsolete" :key="flag.shortId" class="flag-item is-warning">
+            <li
+              v-for="flag in suspectObsolete"
+              :key="flag.shortId"
+              class="k-card flag-item is-warning"
+            >
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(flag.shortId)"
@@ -540,8 +556,8 @@ async function applySelected() {
                   {{ flag.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="flag.isPinned" class="mini-pill">
-                    <UIcon :name="icons.pin" class="mini-pill-icon" aria-hidden="true" />
+                  <span v-if="flag.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
                     <span>常驻</span>
                   </span>
                   <span>{{ flag.charCount }} 字</span>
@@ -556,7 +572,7 @@ async function applySelected() {
           <SectionHeading title="悬空断链记忆" :icon="icons.brokenLink" :level="3" />
           <p class="text-xs text-muted">指向已删除或不存在的目标</p>
           <ul class="flag-list">
-            <li v-for="item in brokenLinks" :key="item.shortId" class="flag-item is-warning">
+            <li v-for="item in brokenLinks" :key="item.shortId" class="k-card flag-item is-warning">
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(item.shortId)"
@@ -567,8 +583,8 @@ async function applySelected() {
                   {{ item.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="item.isPinned" class="mini-pill">
-                    <UIcon :name="icons.pin" class="mini-pill-icon" aria-hidden="true" />
+                  <span v-if="item.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
                     <span>常驻</span>
                   </span>
                   <span>{{ item.targets.length }} 处断链</span>
@@ -632,12 +648,6 @@ async function applySelected() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.stat-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .stat-val {
   font-size: 15px;
   font-weight: 600;
@@ -671,8 +681,7 @@ async function applySelected() {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
+  border-color: var(--ui-border-accented);
 }
 .sweep-item-head,
 .flag-head {
@@ -708,20 +717,8 @@ async function applySelected() {
   color: var(--ui-text-muted);
 }
 .mini-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-rule);
-  font-size: 12px;
-  line-height: 1.35;
+  border-color: var(--ui-rule);
   color: var(--ui-text-highlighted);
-}
-.mini-pill-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
 }
 .fix-tags {
   display: flex;
@@ -729,21 +726,7 @@ async function applySelected() {
   gap: 5px;
 }
 .fix-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-muted);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-}
-.fix-tag-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
 }
 .rewrite-list {
   display: flex;
@@ -762,10 +745,6 @@ async function applySelected() {
   gap: 4px;
 }
 .rewrite-arrow {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
   color: var(--ui-text-dimmed);
 }
 .unresolved-note {
@@ -777,10 +756,6 @@ async function applySelected() {
   overflow-wrap: anywhere;
 }
 .unresolved-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   margin-top: 2px;
 }
 .flag-item {
@@ -788,9 +763,7 @@ async function applySelected() {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border: 1px solid var(--ui-border);
   border-left: 3px solid var(--ui-border-accented);
-  background: var(--ui-bg);
 }
 .flag-item.is-error {
   border-left-color: var(--ui-error);
