@@ -27,12 +27,6 @@ export const REASONING_EFFORTS = [
 export const ReasoningEffort = z.enum(REASONING_EFFORTS)
 export type ReasoningEffort = z.infer<typeof ReasoningEffort>
 
-export const TaskReasoningEffort = z.object({
-  fast: ReasoningEffort.optional(),
-  organize: ReasoningEffort.optional(),
-})
-export type TaskReasoningEffort = z.infer<typeof TaskReasoningEffort>
-
 const ModelProviderId = z
   .string()
   .trim()
@@ -152,27 +146,6 @@ export const UpdateModelBindingsInput = z.object({
 })
 export type UpdateModelBindingsInput = z.infer<typeof UpdateModelBindingsInput>
 
-export const ModelEndpointConfig = z.object({
-  baseUrl: z.string(),
-  model: z.string(),
-  hasApiKey: z.boolean(),
-  enabled: z.boolean(),
-  reasoningEffort: ReasoningEffort.optional(),
-  taskReasoningEffort: TaskReasoningEffort.optional(),
-})
-export type ModelEndpointConfig = z.infer<typeof ModelEndpointConfig>
-
-export const ModelEndpointInput = z.object({
-  baseUrl: ModelBaseUrl,
-  model: ModelName,
-  // undefined 表示保留原密钥，null 或空字符串表示清除密钥，非空字符串表示覆盖
-  apiKey: ModelApiKey.nullable().optional(),
-  enabled: z.boolean().default(true),
-  reasoningEffort: ReasoningEffort.optional(),
-  taskReasoningEffort: TaskReasoningEffort.nullable().optional(),
-})
-export type ModelEndpointInput = z.infer<typeof ModelEndpointInput>
-
 export const DREAM_INTERVAL_HOURS_MIN = 1
 export const DREAM_INTERVAL_HOURS_MAX = 720
 export const DEFAULT_DREAM_INTERVAL_HOURS = 24
@@ -216,9 +189,6 @@ export type EmbeddingCoverage = z.infer<typeof EmbeddingCoverage>
 export const ModelsSettingsResponse = z.object({
   providers: z.array(ModelProviderConfig),
   bindings: ModelBindingsConfig,
-  // 派生兼容投影：与 bindings.embedding / bindings.organize 保持同步
-  embedding: ModelEndpointConfig.nullable(),
-  chatLlm: ModelEndpointConfig.nullable(),
   dream: DreamSettingsConfig,
   embeddingCoverage: EmbeddingCoverage,
   hasMasterKey: z.boolean(),
@@ -232,21 +202,24 @@ export const UpdateModelsSettingsRequest = z.object({
     .refine((list) => new Set(list.map((p) => p.id)).size === list.length, '渠道标识不能重复')
     .optional(),
   bindings: UpdateModelBindingsInput.optional(),
-  embedding: ModelEndpointInput.nullable().optional(),
-  chatLlm: ModelEndpointInput.nullable().optional(),
   dream: UpdateDreamSettingsInput.optional(),
 })
 export type UpdateModelsSettingsRequest = z.infer<typeof UpdateModelsSettingsRequest>
 
-export const TestModelRequest = z.object({
-  kind: ModelKind,
-  baseUrl: ModelBaseUrl,
-  model: ModelName,
-  apiKey: ModelApiKey.optional(),
-  useSavedKey: z.boolean().default(false),
-  providerId: ModelProviderId.optional(),
-  reasoningEffort: ReasoningEffort.optional(),
-})
+export const TestModelRequest = z
+  .object({
+    kind: ModelKind,
+    baseUrl: ModelBaseUrl,
+    model: ModelName,
+    apiKey: ModelApiKey.optional(),
+    useSavedKey: z.boolean().default(false),
+    providerId: ModelProviderId.optional(),
+    reasoningEffort: ReasoningEffort.optional(),
+  })
+  .refine((req) => !req.useSavedKey || Boolean(req.apiKey) || Boolean(req.providerId), {
+    path: ['providerId'],
+    message: '复用已保存密钥时须指定渠道标识',
+  })
 export type TestModelRequest = z.infer<typeof TestModelRequest>
 
 export const TestModelResponse = z.object({

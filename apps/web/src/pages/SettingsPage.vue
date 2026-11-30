@@ -84,12 +84,8 @@ const modelsLibraryMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted'
 const routingMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | null>(() => {
   const data = modelsQuery.data.value
   if (!data) return null
-  const embedReady =
-    Boolean(data.embedding?.enabled) ||
-    isModelRefActive(data, data.bindings.embedding.modelRef, 'embedding')
-  const organizeReady =
-    Boolean(data.chatLlm?.enabled) ||
-    isModelRefActive(data, data.bindings.organize.modelRef, 'chat_llm')
+  const embedReady = isModelRefActive(data, data.bindings.embedding.modelRef, 'embedding')
+  const organizeReady = isModelRefActive(data, data.bindings.organize.modelRef, 'chat_llm')
   const fastReady =
     data.bindings.fast.mode === 'inherit'
       ? organizeReady

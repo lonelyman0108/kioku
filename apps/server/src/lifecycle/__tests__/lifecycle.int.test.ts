@@ -5,13 +5,13 @@ import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { turnBuffer } from '../../db/schema'
 import { EntryService } from '../../memory/service'
-import { CHAT_LLM_SETTING_KEY, EMBEDDING_SETTING_KEY, saveModelEndpoint } from '../../models/store'
 import {
   createTestApp,
   entryInput,
   issueTestApiKey,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -165,7 +165,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     expect(String(prompted.hostOutput.value)).toContain('pgvector 索引构建参数')
 
     // 3. turn.end 启用对话模型后写入缓冲表
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: 'https://api.example.com/v1',
       model: 'gpt-4o-mini',
       apiKey: 'sk-test',
@@ -388,7 +388,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     )
 
     try {
-      await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
         baseUrl: fakeServer.baseUrl,
         model: 'embed-test',
         apiKey: null,

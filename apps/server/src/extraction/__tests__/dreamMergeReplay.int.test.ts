@@ -22,13 +22,7 @@ import type { ConsolePrincipal } from '../../http/env'
 import type { Jobs } from '../../jobs/queue'
 import { MemoryError } from '../../memory/errors'
 import { EntryService } from '../../memory/service'
-import {
-  CHAT_LLM_SETTING_KEY,
-  EMBEDDING_SETTING_KEY,
-  loadTidyCheckedVersions,
-  markTidyCheckedVersion,
-  saveModelEndpoint,
-} from '../../models/store'
+import { loadTidyCheckedVersions, markTidyCheckedVersion } from '../../models/store'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -36,6 +30,7 @@ import {
   entryInput,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -945,7 +940,7 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
 
   it('reviseSuggestion 在原记忆版本前进时保持无状态不写库，须带 revisedEntryVersions 与编辑稿方可应用，软删记忆报 409 entry_deleted', async () => {
     const { masterKey, entrySvc } = makeEntryService()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1232,13 +1227,13 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
 
   it('跨记忆整理中 Task A 写入 link_entries 后内存同步阻断 Task B 重复调用，仅保留 1 条待确认双链建议', async () => {
     const { masterKey, entrySvc } = makeEntryService()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
       enabled: true,
     })
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed',
       apiKey: 'sk-embed',

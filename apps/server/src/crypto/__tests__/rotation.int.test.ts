@@ -15,15 +15,18 @@ import {
   fromSealedBuffer,
   loadModelCatalog,
   loadResolvedChatSlots,
-  loadResolvedModel,
   loadResolvedModelForSlot,
   loadSavedProviderApiKey,
   MODEL_PROVIDERS_SETTING_KEY,
   modelSettingAad,
   saveModelCatalog,
-  saveModelEndpoint,
 } from '../../models/store'
-import { openTestDatabase, resetDatabase, testDatabaseUrl } from '../../testing/db'
+import {
+  openTestDatabase,
+  resetDatabase,
+  saveTestModelEndpoint,
+  testDatabaseUrl,
+} from '../../testing/db'
 
 describe.skipIf(!testDatabaseUrl)('主密钥启动校验与同步重封轮换', () => {
   let database: Database
@@ -57,13 +60,13 @@ describe.skipIf(!testDatabaseUrl)('主密钥启动校验与同步重封轮换', 
       allowedRealms: ['work'],
     })
 
-    await saveModelEndpoint(database.db, oldRing, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, oldRing, 'embedding', {
       baseUrl: 'https://api.example.com/v1',
       model: 'text-embedding-3-small',
       apiKey: 'sk-embed-old',
       enabled: true,
     })
-    await saveModelEndpoint(database.db, oldRing, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, oldRing, 'chat_llm', {
       baseUrl: 'https://api.example.com/v1',
       model: 'gpt-4o-mini',
       apiKey: 'sk-chat-old',
@@ -93,8 +96,8 @@ describe.skipIf(!testDatabaseUrl)('主密钥启动校验与同步重封轮换', 
     expect(revealed.value).toBe('sk-secret-value-123')
     expect(revealed.fields).toEqual({ value: 'sk-secret-value-123', org: 'org-test' })
 
-    const resolvedEmbed = await loadResolvedModel(database.db, newOnlyRing, EMBEDDING_SETTING_KEY)
-    const resolvedChat = await loadResolvedModel(database.db, newOnlyRing, CHAT_LLM_SETTING_KEY)
+    const resolvedEmbed = await loadResolvedModelForSlot(database.db, newOnlyRing, 'embedding')
+    const resolvedChat = await loadResolvedModelForSlot(database.db, newOnlyRing, 'organize')
     expect(resolvedEmbed?.apiKey).toBe('sk-embed-old')
     expect(resolvedChat?.apiKey).toBe('sk-chat-old')
   })
@@ -227,5 +230,55 @@ describe.skipIf(!testDatabaseUrl)('主密钥启动校验与同步重封轮换', 
       'https://chat.example.com/v2',
     )
     expect(reused).toBe('sk-legacy-chat')
+  })
+
+  it('未迁移的老库遗留 embedding / chat_llm 行可直接经主密钥启动重封并在移除旧密钥后正常解密', async () => {
+    const oldBytes = randomBytes(32)
+    const newBytes = randomBytes(32)
+    const rotateRing: Keyring = { current: newBytes, previous: oldBytes }
+    const newOnlyRing: Keyring = { current: newBytes, previous: null }
+
+    const legacyEmbedSealed = fromSealedBuffer(
+      encryptSecret(oldBytes, 'sk-direct-embed', modelSettingAad(EMBEDDING_SETTING_KEY)),
+      keyIdOf(oldBytes),
+    )
+    const legacyChatSealed = fromSealedBuffer(
+      encryptSecret(oldBytes, 'sk-direct-chat', modelSettingAad(CHAT_LLM_SETTING_KEY)),
+      keyIdOf(oldBytes),
+    )
+    await database.db.insert(settings).values([
+      {
+        key: EMBEDDING_SETTING_KEY,
+        value: {
+          baseUrl: 'https://embed.example.com/v1',
+          model: 'embed-old',
+          enabled: true,
+          apiKey: legacyEmbedSealed,
+        },
+      },
+      {
+        key: CHAT_LLM_SETTING_KEY,
+        value: {
+          baseUrl: 'https://chat.example.com/v1',
+          model: 'chat-old',
+          enabled: true,
+          apiKey: legacyChatSealed,
+        },
+      },
+    ])
+
+    await expect(prepareMasterKey(database.db, rotateRing)).resolves.toEqual({
+      rewrappedCredentials: 0,
+      rewrappedSettings: 2,
+    })
+    await expect(prepareMasterKey(database.db, newOnlyRing)).resolves.toEqual({
+      rewrappedCredentials: 0,
+      rewrappedSettings: 0,
+    })
+
+    const embedConn = await loadResolvedModelForSlot(database.db, newOnlyRing, 'embedding')
+    const chatSlots = await loadResolvedChatSlots(database.db, newOnlyRing)
+    expect(embedConn?.apiKey).toBe('sk-direct-embed')
+    expect(chatSlots.organize?.apiKey).toBe('sk-direct-chat')
   })
 })

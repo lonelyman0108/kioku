@@ -119,7 +119,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 整理与建议 | 控制台会话 | `GET /v1/console/inbox`、`POST /v1/console/inbox/{id}/{apply,dismiss}`、`POST /v1/console/dream/run`（支持 `standard` / `tidy` / `cross_memory` 与 `targetShortIds` / `scope`） |
 | 托管凭据 | 控制台会话 / Bearer | `GET\|POST /v1/console/credentials`、`PATCH\|DELETE /v1/console/credentials/{id}`、`POST /v1/console/credentials/{id}/reveal`、`POST /v1/credentials/resolve`（Bearer） |
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
-| 模型与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/embedding/backfill`、`GET\|POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
+| 模型与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/embedding/backfill`、`POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
 | Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami` |
 

@@ -378,22 +378,23 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     expect(seenBodies.at(-1)?.reasoning_effort).toBeUndefined()
     expect(seenBodies.at(-1)?.max_tokens).toBe(1_000)
 
-    // 2. 任务覆盖：fast=off 传 none；organize=high 传 high；未传 maxTokens 均不注入输出上限
-    const connWithOverrides = {
+    // 2. 单次调用选项覆盖连接级思考等级：off 传 none；high 传 high；未传 maxTokens 均不注入输出上限
+    const baseConn = {
       baseUrl: okStub.baseUrl,
       model: 'm-reason',
       apiKey: null,
       reasoningEffort: 'low' as const,
-      taskReasoningEffort: { fast: 'off' as const, organize: 'high' as const },
     }
-    await chatComplete(connWithOverrides, [{ role: 'user', content: 'hi' }], {
+    await chatComplete(baseConn, [{ role: 'user', content: 'hi' }], {
       taskKind: 'fast',
+      reasoningEffort: 'off',
     })
     expect(seenBodies.at(-1)?.reasoning_effort).toBe('none')
     expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()
 
-    await chatComplete(connWithOverrides, [{ role: 'user', content: 'hi' }], {
+    await chatComplete(baseConn, [{ role: 'user', content: 'hi' }], {
       taskKind: 'organize',
+      reasoningEffort: 'high',
     })
     expect(seenBodies.at(-1)?.reasoning_effort).toBe('high')
     expect(seenBodies.at(-1)?.max_tokens).toBeUndefined()

@@ -15,10 +15,6 @@ export const CREDENTIAL_KINDS = ['secret', 'login', 'api', 'database', 'ssh'] as
 export const CredentialKind = z.enum(CREDENTIAL_KINDS).meta({ id: 'CredentialKind' })
 export type CredentialKind = z.infer<typeof CredentialKind>
 
-export const CREDENTIAL_PROVIDERS = ['builtin', 'bitwarden', '1password'] as const
-export const CredentialProvider = z.enum(CREDENTIAL_PROVIDERS).meta({ id: 'CredentialProvider' })
-export type CredentialProvider = z.infer<typeof CredentialProvider>
-
 export const CREDENTIAL_LABEL_MAX = 64
 export const CREDENTIAL_FIELD_LABEL_MAX = 64
 export const CREDENTIAL_DESCRIPTION_MAX = 500
@@ -26,7 +22,6 @@ export const CREDENTIAL_VALUE_MAX = 16_384
 export const CREDENTIAL_FIELDS_MAX = 32
 export const CREDENTIAL_RESOLVE_MAX = 32
 export const CREDENTIAL_PURPOSE_MAX = 200
-export const CREDENTIAL_EXTERNAL_REF_MAX = 512
 
 export const CredentialSlug = z
   .string()
@@ -185,8 +180,6 @@ export const CredentialMeta = z
     kind: CredentialKind,
     primaryField: CredentialFieldName,
     fieldMeta: z.array(CredentialFieldMeta),
-    provider: CredentialProvider,
-    externalRef: z.string().nullable(),
     allowedRealms: z.array(z.string()).nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),

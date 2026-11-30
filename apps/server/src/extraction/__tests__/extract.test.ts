@@ -18,8 +18,6 @@ vi.mock('../../models/store', () => {
     apiKey: 'test-key',
   }))
   return {
-    CHAT_LLM_SETTING_KEY: 'chat_llm',
-    loadResolvedModel: mockResolvedChat,
     loadResolvedModelForSlot: mockResolvedChat,
   }
 })

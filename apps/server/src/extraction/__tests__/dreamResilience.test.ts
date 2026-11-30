@@ -33,7 +33,6 @@ vi.mock('../../models/store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/store')>()
   return {
     ...actual,
-    loadResolvedModel: mockLoadResolvedModel,
     loadResolvedModelForSlot: mockLoadResolvedModel,
     loadResolvedChatSlots: async (...args: unknown[]) => {
       if (
@@ -167,7 +166,7 @@ describe('整理容错落库与单条查重部分失败告警', () => {
     mockRecordDreamRun.mockResolvedValue(undefined)
   })
 
-  it('loadResolvedModel 抛错时 runDream 仍通过 recordDreamRun 落库失败状态', async () => {
+  it('loadResolvedModelForSlot 抛错时 runDream 仍通过 recordDreamRun 落库失败状态', async () => {
     mockLoadResolvedModel.mockRejectedValueOnce(new Error('无法解密已保存的对话模型密钥'))
     mockRecordDreamRun.mockResolvedValueOnce(undefined)
 

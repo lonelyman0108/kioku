@@ -52,7 +52,7 @@ import { dreamOutcomeLabels } from '../labels'
 import { modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import ModelLibrarySettings from './ModelLibrarySettings.vue'
-import ModelRoutingSettings from './ModelRoutingSettings.vue'
+import ModelRoutingSettings, { resolveModelTarget } from './ModelRoutingSettings.vue'
 import ModelSettingsShell, { useModelsSettingsSync } from './ModelSettingsShell.vue'
 import NoteLine from './ui/NoteLine.vue'
 import type { SaveBarChange } from './ui/SaveBar.vue'
@@ -148,7 +148,14 @@ function formatNextRunHint(lastRunAt: string | null, intervalHours: number): str
   return diffHours < 24 ? `约 ${diffHours} 小时后` : `约 ${Math.round(diffHours / 24)} 天后`
 }
 
-const chatEnabled = computed(() => Boolean(settingsQuery.data.value?.chatLlm?.enabled))
+const chatEnabled = computed(() => {
+  const data = settingsQuery.data.value
+  if (!data) return false
+  return Boolean(
+    resolveModelTarget(data.providers, data.bindings.organize.modelRef, 'chat_llm')?.provider
+      .enabled,
+  )
+})
 
 const scheduleRows = computed(() => {
   const state = inboxQuery?.data.value?.dreamState ?? null

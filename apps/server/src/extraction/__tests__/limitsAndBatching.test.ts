@@ -458,7 +458,6 @@ describe('增量分批、默认输出窗与降级保护', () => {
       apiKey: null,
       enabled: true,
       reasoningEffort: 'off',
-      taskReasoningEffort: { fast: 'off', organize: 'off' },
     })
 
     // 构造极简链式假数据库，验证 extractEpisodeBatch 透传给 chatComplete 的参数
@@ -529,7 +528,6 @@ describe('增量分批、默认输出窗与降级保护', () => {
       apiKey: null,
       enabled: true,
       reasoningEffort: 'off' as const,
-      taskReasoningEffort: { fast: 'off' as const, organize: 'off' as const },
     }
     vi.spyOn(modelStore, 'loadResolvedModelForSlot').mockResolvedValue(tidyConn)
     vi.spyOn(modelStore, 'loadResolvedChatSlots').mockResolvedValue({

@@ -25,7 +25,6 @@ import { embedEntryIds, getEmbeddingCoverage } from '../../embedding/worker'
 import type { Deps, KeyPrincipal } from '../../http/env'
 import { cleanupExpired } from '../../jobs/cleanup'
 import { EntryService } from '../../memory/service'
-import { CHAT_LLM_SETTING_KEY, EMBEDDING_SETTING_KEY, saveModelEndpoint } from '../../models/store'
 import { recallEntries } from '../../recall/recall'
 import {
   consoleHeaders,
@@ -35,6 +34,7 @@ import {
   issueTestApiKey,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -68,7 +68,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('turn.end 跳过 cron/subagent，空维度落盘为空串并抽取 14 天有效会话摘要', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -188,7 +188,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('去抖窗口内原访问密钥被轮换或吊销时，抽取出的会话摘要仍保留原场域隔离而不降级为通用词条', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -276,7 +276,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('runDream 生成全部 4 类整理建议并按指纹去重，控制台可应用（含编辑覆盖与版本冲突检测）与忽略', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -458,7 +458,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('Dream tidy 模式按完整正文规范脏标题并归档历史说明，同时拦截丢失双链或凭据的草案', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -598,7 +598,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('Dream tidy 模式支持 3 路受控并发、全量批次、单条失败容错与进度回调，且返回待规范存量计数', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -724,13 +724,13 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('修复静默吞错：standard 坏 JSON 不推进水位、extract 坏 JSON 不删 turn_buffer，且支持 1 次语义纠错', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
       enabled: true,
-      reasoningEffort: 'low',
-      taskReasoningEffort: { fast: 'off', organize: 'high' },
+      fastReasoningEffort: 'off',
+      organizeReasoningEffort: 'high',
     })
 
     const credSvc = new CredentialService(database.db, masterKey)
@@ -819,7 +819,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('tidy 支持完整性丢链 1 次定向纠错、429 降并发共享退避，以及 401 鉴权错整批熔断', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1037,7 +1037,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
     expect(inboxOverTopics.tidyPendingCount).toBe(2)
 
     // 额外写入两条带共享高频主题 docker 的词条，验证批量 tidy 透传高频词表并收敛 topics 与 disclosure 后不再反复排队
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1269,7 +1269,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('跨记忆查重簇与增量整理严格拒绝合并 envs、projects 或 runtimes 互斥的高相似词条（含传递桥接防护）', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1415,7 +1415,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('跨记忆四阶段整理覆盖长文查重、反链自动重定向、场域硬边界、补全双链、会话对账与启动降级', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1724,7 +1724,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('编辑页单条主动规范整理支持 SSE 与 JSON 预览、乐观锁 409、转存待处理与直接应用', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1866,7 +1866,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('单条查重与关联端点以当前记忆为锚点并返回可即时审核的建议', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -1941,7 +1941,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('审查回归：阻断模型空 realms 放宽场域、截断词条整篇覆写、跨场域合并事务防线，并支持 adjust_boot_mode 编辑覆盖与同版本重复暂存', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -2133,7 +2133,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('手动取消整理任务时立即中止并记录为 cancelled，保留已生成建议且支持取消接口', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -2272,13 +2272,13 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('三槽会话分拣按 focusRealms 归因、仅对含信号摘要触发定向向量化、绝不污染日常召回且过期自动回收', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
       enabled: true,
     })
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed-1024',
       apiKey: 'sk-embed',
@@ -2497,13 +2497,13 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('跨记忆整理支持同场域跨会话重复偏好拾遗、驳回防复发、并入既有习惯与事实向量对账', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
       enabled: true,
     })
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed-1024',
       apiKey: 'sk-embed',
@@ -2930,7 +2930,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('已审阅记忆经单条规范、结构检查与反链重定向后不再重进增量整理，未审阅记忆规范后仍保留重检', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
@@ -3076,7 +3076,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
 
   it('单条查重两阶段关联对账可局部修订超长旧记忆并持续在抽屉可见，采纳后不破坏其他小节且顺延水位', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',

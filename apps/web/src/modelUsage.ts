@@ -8,8 +8,6 @@ import type {
 
 export interface KnownModelsSource {
   providers?: readonly { models: readonly { model: string; kind: ModelKind }[] }[] | null
-  chatLlm?: { model?: string | null } | null
-  embedding?: { model?: string | null } | null
 }
 
 export interface KnownModelUsageItem {
@@ -37,8 +35,6 @@ export function collectKnownModels(
       add(item.model, item.kind)
     }
   }
-  add(modelsSettings?.chatLlm?.model, 'chat_llm')
-  add(modelsSettings?.embedding?.model, 'embedding')
 
   for (const item of usageByModel ?? []) {
     add(item.model, item.modelKind)

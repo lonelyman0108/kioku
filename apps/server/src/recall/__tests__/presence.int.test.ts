@@ -7,13 +7,13 @@ import { embedEntryIds } from '../../embedding/worker'
 import type { Database } from '../../db/client'
 import { entries } from '../../db/schema'
 import { EntryService } from '../../memory/service'
-import { EMBEDDING_SETTING_KEY, saveModelEndpoint } from '../../models/store'
 import {
   createTestApp,
   entryInput,
   issueTestApiKey,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -178,7 +178,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('recall 结合 pgvector + BM25、温和场景加减分、1-hop 双链扩散与 allowed_realms 边界', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed-1024',
       apiKey: 'sk-test',
@@ -599,7 +599,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('混合检索中尚未完成异步嵌入的新词条不承受 0.35 混合折损，仍可按全文立即召回', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed-1024',
       apiKey: 'sk-test',
@@ -716,7 +716,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('recallEntries 在全文、向量与一跳双链路径均返回准确 charCount，并对长记忆输出大纲读取提示', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-embed-1024',
       apiKey: 'sk-test',

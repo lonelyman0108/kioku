@@ -17,8 +17,6 @@ function makeCred(
     kind: 'secret',
     primaryField: 'value',
     fieldMeta: [{ name: 'value', label: '值', secret: true }],
-    provider: 'builtin',
-    externalRef: null,
     allowedRealms: ['work'],
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',

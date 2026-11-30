@@ -52,7 +52,7 @@ describe('模型库与功能选用契约', () => {
     ).toBe(false)
   })
 
-  it('校验三槽位绑定、兼容投影与渠道测试参数', () => {
+  it('校验三槽位绑定与渠道测试参数', () => {
     const bindings = ModelBindingsConfig.parse({
       embedding: { modelRef: { providerId: 'p_main', modelId: 'm_embed' } },
       fast: { modelRef: null, reasoningEffort: 'low' },
@@ -79,20 +79,6 @@ describe('模型库与功能选用契约', () => {
         },
       ],
       bindings,
-      embedding: {
-        baseUrl: 'https://api.example.com/v1',
-        model: 'text-embedding-3-large',
-        hasApiKey: true,
-        enabled: true,
-      },
-      chatLlm: {
-        baseUrl: 'https://api.example.com/v1',
-        model: 'gpt-5',
-        hasApiKey: true,
-        enabled: true,
-        reasoningEffort: 'medium',
-        taskReasoningEffort: { fast: 'low', organize: 'medium' },
-      },
       dream: { enabled: true, intervalHours: 24 },
       embeddingCoverage: { total: 10, embedded: 10, model: 'text-embedding-3-large' },
       hasMasterKey: true,
@@ -110,5 +96,14 @@ describe('模型库与功能选用契约', () => {
     })
     expect(testReq.baseUrl).toBe('https://api.example.com/v1')
     expect(testReq.providerId).toBe('p_main')
+
+    expect(
+      TestModelRequest.safeParse({
+        kind: 'chat_llm',
+        baseUrl: 'https://api.example.com/v1',
+        model: 'gpt-5',
+        useSavedKey: true,
+      }).success,
+    ).toBe(false)
   })
 })
