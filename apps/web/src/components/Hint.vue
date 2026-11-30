@@ -15,7 +15,7 @@ withDefaults(defineProps<{ label?: string }>(), { label: '说明' })
       <UIcon :name="icons.info" class="inline-block size-3.5 shrink-0" aria-hidden="true" />
     </button>
     <template #content>
-      <div class="max-w-xs p-3 text-sm text-default"><slot /></div>
+      <div class="max-w-[min(20rem,calc(100vw-1.5rem))] p-3 text-sm text-default"><slot /></div>
     </template>
   </UPopover>
 </template>

@@ -442,7 +442,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(workbenchShell).toContain('max-width: 767.98px')
     expect(layoutCss).toContain('max-width: 1279.98px')
     expect(layoutCss).toContain('max-width: 767.98px')
-    expect(memoryList).toContain('max-width: 1279.98px')
+    expect(memoryList).toContain('<ListFilterBar')
 
     expect(inboxPage).toContain('compactRail')
     expect(inboxPage).toContain('isPhone')
@@ -488,7 +488,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryIndexRail).toContain('@media (pointer: coarse)')
 
     expect(inboxPage).not.toContain('1023.98px')
-    expect(inboxPage).toContain('min-height: 44px')
+    expect(inboxPage).toContain('<ListFilterBar')
     expect(dreamSuggestionCard).toContain('is-split-diff')
     expect(dreamSuggestionCard).toContain('max-width: 1240px')
     expect(dreamSuggestionCard).toContain('meta-preview-fold')
@@ -550,11 +550,11 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(createMemoryModal).toContain('hasUnsavedDraft')
     expect(createMemoryModal).toContain('create-footer')
 
-    expect(memoryList).toContain('active-pill-text')
+    expect(memoryList).toContain('k-filter-pill-text')
     expect(memoryList).toContain('batchEligibleCount')
     expect(memoryList).toContain('is-batch-disabled')
     expect(memoryList).toContain('is-selected')
-    expect(memoryList).toContain('min-height: 44px')
+    expect(memoryList).toContain('<ListFilterBar')
     expect(memoryList).toContain('摘要 · 不可选')
 
     expect(memoryHistoryDrawer).toContain('tone="primary"')

@@ -2,7 +2,9 @@ import type { ApiKeyView } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildActiveKeyFilterPills,
   buildKeyFilterOptions,
+  countActiveKeyDimensionFilters,
   countMatchingCredentials,
   createDefaultKeyFilter,
   filterActiveKeys,
@@ -189,6 +191,42 @@ describe('访问密钥多维筛选', () => {
       permission: 'all',
       q: '',
     })
+  })
+
+  it('统计已选维度数量并生成可单条移除的筛选标签', () => {
+    const base = createDefaultKeyFilter()
+    expect(countActiveKeyDimensionFilters(base)).toBe(0)
+    expect(buildActiveKeyFilterPills(base)).toEqual([])
+
+    // 仅输入搜索词不计入多维筛选角标
+    expect(countActiveKeyDimensionFilters({ ...base, q: 'mbp' })).toBe(0)
+    expect(buildActiveKeyFilterPills({ ...base, q: 'mbp' })).toEqual([])
+
+    const active = {
+      runtime: 'claudecode',
+      env: 'mac',
+      realm: KEY_REALM_UNRESTRICTED,
+      permission: 'credentials' as const,
+      q: '',
+    }
+    expect(countActiveKeyDimensionFilters(active)).toBe(4)
+    expect(buildActiveKeyFilterPills(active)).toEqual([
+      { key: 'runtime', label: '客户端：Claude Code', runtimeFamily: 'claudecode' },
+      { key: 'env', label: '环境：macOS' },
+      { key: 'realm', label: '场域：不限场域' },
+      { key: 'permission', label: '权限：可解析凭据' },
+    ])
+
+    expect(
+      buildActiveKeyFilterPills({
+        ...base,
+        realm: KEY_REALM_GENERIC,
+        permission: 'readonly',
+      }),
+    ).toEqual([
+      { key: 'realm', label: '场域：仅通用' },
+      { key: 'permission', label: '权限：只读' },
+    ])
   })
 })
 

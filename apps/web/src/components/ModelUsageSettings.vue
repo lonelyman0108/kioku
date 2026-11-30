@@ -1743,6 +1743,7 @@ async function confirmPurgeLogs() {
               :icon="icons.search"
               placeholder="搜索模型、用途、短 ID 或批次…"
               aria-label="搜索调用日志"
+              :ui="{ base: searchInput ? 'text-[13px]/5 pe-8' : 'text-[13px]/5' }"
               class="log-search-input"
             >
               <template v-if="searchInput" #trailing>
@@ -1762,23 +1763,24 @@ async function confirmPurgeLogs() {
 
         <!-- 激活筛选芯片条 -->
         <div v-if="activeFilterChips.length > 0" class="active-chips">
-          <span class="chips-label">当前筛选：</span>
+          <span class="text-muted">当前筛选：</span>
           <button
             v-for="chip in activeFilterChips"
             :key="chip.key"
             type="button"
-            class="k-tag is-info is-clickable"
+            class="k-filter-pill is-clickable"
             @click="clearFilterKey(chip.key)"
           >
-            <span>{{ chip.label }}</span>
-            <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
+            <span class="k-truncate k-filter-pill-text">{{ chip.label }}</span>
+            <UIcon :name="icons.cancel" class="k-icon-12 k-filter-pill-x" aria-hidden="true" />
           </button>
           <UButton
             type="button"
             size="xs"
             color="neutral"
-            variant="link"
-            class="p-0"
+            variant="ghost"
+            :icon="icons.filterX"
+            class="shrink-0 whitespace-nowrap"
             @click="clearAllActiveFilters"
           >
             清除筛选
@@ -2893,9 +2895,6 @@ async function confirmPurgeLogs() {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-}
-.chips-label {
-  color: var(--ui-text-muted);
 }
 
 /* 移动端与窄容器紧凑日志卡片流 */

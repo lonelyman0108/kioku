@@ -136,6 +136,97 @@
     color: var(--ui-on-selected);
   }
 
+  .k-chip.is-active .k-count {
+    color: var(--ui-on-selected-muted);
+  }
+
+  .k-filter-badge {
+    padding: 0 4px;
+    background: var(--ui-selected);
+    color: var(--ui-on-selected);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+  }
+
+  .k-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 22px;
+    padding: 1px 6px;
+    border: 1px solid var(--ui-rule);
+    background: var(--ui-bg-elevated);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-filter-pill.is-clickable {
+    cursor: pointer;
+  }
+
+  .k-filter-pill.is-clickable:hover {
+    background: var(--ui-bg-muted);
+  }
+
+  .k-filter-pill-text {
+    min-width: 0;
+  }
+
+  .k-filter-pill-remove,
+  .k-filter-pill-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    color: var(--ui-text-muted);
+  }
+
+  .k-filter-pill-remove {
+    cursor: pointer;
+  }
+
+  .k-filter-pill-remove:hover,
+  .k-filter-pill.is-clickable:hover .k-filter-pill-x {
+    color: var(--ui-error);
+  }
+
+  .k-micro-tabs {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .k-micro-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 0 1px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-text-muted);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .k-micro-tab:hover:not(.is-active) {
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-micro-tab.is-active {
+    border-bottom-color: var(--ui-rule);
+    font-weight: 600;
+    color: var(--ui-text-highlighted);
+  }
+
   .k-kbd-hint {
     display: inline-flex;
     align-items: center;
@@ -172,6 +263,24 @@
     .k-chip {
       min-height: 36px;
       padding: 6px 10px;
+    }
+
+    .k-filter-pill {
+      min-height: 36px;
+      padding: 0 2px 0 8px;
+    }
+
+    .k-filter-pill.is-clickable {
+      padding: 0 8px;
+    }
+
+    .k-filter-pill-remove {
+      min-width: 36px;
+      min-height: 36px;
+    }
+
+    .k-micro-tab {
+      min-height: 36px;
     }
   }
 }

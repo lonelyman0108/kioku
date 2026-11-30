@@ -11,6 +11,7 @@ import ConsequenceModal from '../components/ConsequenceModal.vue'
 import CredentialIndexRail from '../components/CredentialIndexRail.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import ListFilterBar from '../components/ui/ListFilterBar.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
@@ -149,6 +150,32 @@ const filterSummary = computed(() => {
   else if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(realmFilter.value)
   return parts.join(' · ')
 })
+
+const activeFilterPills = computed(() => {
+  const pills: { key: 'kind' | 'realm'; label: string; icon: string }[] = []
+  if (kindFilter.value !== 'all') {
+    pills.push({
+      key: 'kind',
+      label: `类型：${credentialKindLabels[kindFilter.value]}`,
+      icon: credentialKindIcons[kindFilter.value],
+    })
+  }
+  if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
+    const realmText =
+      realmFilter.value === CREDENTIAL_REALM_UNSCOPED
+        ? '不限场域'
+        : realmFilter.value === CREDENTIAL_REALM_EMPTY
+          ? '仅无场域'
+          : realmFilter.value
+    pills.push({ key: 'realm', label: `场域：${realmText}`, icon: icons.realm })
+  }
+  return pills
+})
+
+function removeFilterPill(key: 'kind' | 'realm') {
+  if (key === 'kind') kindFilter.value = 'all'
+  else realmFilter.value = CREDENTIAL_REALM_ALL
+}
 
 const selectedCred = computed<CredentialMeta | null>(() => {
   if (!routeSlug.value) return null
@@ -414,71 +441,61 @@ onBeforeUnmount(() => {
     </template>
 
     <template #list>
-      <header class="list-head" :class="{ 'has-rail-toggle': compactRail }">
-        <UButton
-          v-if="compactRail"
-          size="sm"
-          color="neutral"
-          variant="outline"
-          :icon="icons.panelLeft"
-          class="shrink-0 whitespace-nowrap"
-          @click="railOpen = true"
-        >
-          筛选
-        </UButton>
-
-        <div class="search-wrap">
-          <UInput
-            id="credentials-search"
-            v-model="searchInput"
-            name="q"
-            type="text"
-            size="sm"
-            :icon="icons.search"
-            placeholder="搜索名称、标识或说明…"
-            aria-label="搜索凭据"
-            :ui="{ base: searchInput ? 'text-[13px]/5 pe-8' : 'text-[13px]/5' }"
-            class="w-full"
+      <ListFilterBar
+        v-model="searchInput"
+        input-id="credentials-search"
+        placeholder="搜索名称、标识或说明…"
+        input-aria-label="搜索凭据"
+        bar-aria-label="凭据筛选与新建"
+        :rail-toggle="compactRail"
+        :show-clear="isFiltered"
+        :show-pills="activeFilterPills.length > 0"
+        @open-rail="railOpen = true"
+        @clear="resetFilters"
+      >
+        <template #actions>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :icon="icons.add"
+            :disabled="!hasMasterKey"
+            class="lfb-action-btn shrink-0"
+            @click="openCreate"
           >
-            <template v-if="searchInput" #trailing>
-              <UButton
-                :icon="icons.cancel"
-                size="xs"
-                color="neutral"
-                variant="link"
-                aria-label="清除搜索"
-                @click="searchInput = ''"
-              />
-            </template>
-          </UInput>
-        </div>
+            新建
+          </UButton>
+        </template>
 
-        <UButton
-          size="sm"
-          :icon="icons.add"
-          :disabled="!hasMasterKey"
-          class="shrink-0 whitespace-nowrap"
-          @click="openCreate"
-        >
-          新建
-        </UButton>
-      </header>
+        <template #meta>
+          <span
+            class="k-truncate subbar-summary tabular-nums"
+            :title="`${filterSummary} · ${filteredItems.length}`"
+          >
+            {{ filterSummary }} · <strong>{{ filteredItems.length }}</strong>
+          </span>
+        </template>
 
-      <div class="list-subbar">
-        <span class="subbar-summary tabular-nums">
-          {{ filterSummary }} · <strong>{{ filteredItems.length }}</strong>
-        </span>
-        <UButton
-          v-if="isFiltered"
-          size="xs"
-          color="neutral"
-          variant="link"
-          class="p-0"
-          @click="resetFilters"
-        >
-          清除筛选
-        </UButton>
-      </div>
+        <template #pills>
+          <span
+            v-for="pill in activeFilterPills"
+            :key="pill.key"
+            class="k-filter-pill"
+            :title="pill.label"
+          >
+            <UIcon :name="pill.icon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+            <span class="k-truncate k-filter-pill-text">{{ pill.label }}</span>
+            <button
+              type="button"
+              class="k-filter-pill-remove"
+              :aria-label="`移除${pill.label}`"
+              @click="removeFilterPill(pill.key)"
+            >
+              <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
+            </button>
+          </span>
+        </template>
+      </ListFilterBar>
 
       <div class="list-scroll">
         <div v-if="!hasMasterKey" class="px-3 pt-2">
@@ -549,7 +566,7 @@ onBeforeUnmount(() => {
                 size="sm"
                 color="neutral"
                 variant="outline"
-                :icon="icons.restore"
+                :icon="icons.filterX"
                 @click="resetFilters"
               >
                 清除筛选
@@ -614,43 +631,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.list-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 6px 10px 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.search-wrap {
-  flex: 1 1 0%;
-  min-width: 0;
-}
-@container (max-width: 320px) {
-  .list-head.has-rail-toggle {
-    flex-wrap: wrap;
-    justify-content: space-between;
-  }
-  .list-head.has-rail-toggle .search-wrap {
-    order: 2;
-    flex: 1 0 100%;
-  }
-}
-.list-subbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
 .subbar-summary strong {
   color: var(--ui-text-highlighted);
 }

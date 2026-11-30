@@ -1324,7 +1324,7 @@ onBeforeUnmount(() => {
               value-key="value"
               size="sm"
               :disabled="applyBusy || editingDiff"
-              class="min-w-60"
+              class="min-w-44 max-w-full flex-1"
               @update:model-value="(v) => onSectionChange(String(v ?? END_SECTION))"
             />
           </div>

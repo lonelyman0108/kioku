@@ -4,11 +4,11 @@
 
 # 生产单文件 > 1000 行
 file 4780 apps/web/src/components/DreamSuggestionCard.vue
-file 4196 apps/web/src/components/MemoryEditor.vue
+file 4194 apps/web/src/components/MemoryEditor.vue
 file 3897 apps/server/src/memory/service.ts
-file 3460 apps/web/src/components/ModelUsageSettings.vue
+file 3459 apps/web/src/components/ModelUsageSettings.vue
 file 2559 apps/server/src/extraction/dream.ts
-file 2469 apps/web/src/pages/InboxPage.vue
+file 2466 apps/web/src/pages/InboxPage.vue
 file 2406 apps/server/src/extraction/crossMemory.ts
 file 2274 apps/web/src/components/CredentialWorkbench.vue
 file 2028 apps/server/src/models/client.ts
@@ -21,23 +21,21 @@ file 1473 apps/server/src/routes/modelUsage.ts
 file 1439 packages/contracts/src/entries.ts
 file 1363 apps/server/src/extraction/dreamPrompt.ts
 file 1342 apps/web/src/components/SingleTidyDrawer.vue
-file 1341 apps/web/src/components/MemoryList.vue
 file 1316 apps/web/src/components/DataTransferPanel.vue
 file 1268 apps/web/src/components/ModelLibrarySettings.vue
-file 1017 apps/web/src/components/KeysSettings.vue
+file 1145 apps/web/src/components/MemoryList.vue
 file 1003 apps/server/src/jobs/queue.ts
 
 # Vue 组件 <style> > 250 行
 vue-style 982 apps/web/src/components/DreamSuggestionCard.vue
-vue-style 927 apps/web/src/components/ModelUsageSettings.vue
-vue-style 926 apps/web/src/components/MemoryEditor.vue
+vue-style 924 apps/web/src/components/ModelUsageSettings.vue
+vue-style 920 apps/web/src/components/MemoryEditor.vue
 vue-style 538 apps/web/src/components/MemoryHistoryDrawer.vue
 vue-style 522 apps/web/src/components/BackgroundTasksIndicator.vue
-vue-style 439 apps/web/src/components/MemoryList.vue
 vue-style 417 apps/web/src/components/CredentialWorkbench.vue
-vue-style 398 apps/web/src/pages/InboxPage.vue
+vue-style 357 apps/web/src/pages/InboxPage.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
-vue-style 313 apps/web/src/components/KeysSettings.vue
+vue-style 301 apps/web/src/components/MemoryList.vue
 vue-style 285 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue
 vue-style 252 apps/web/src/components/QuickCaptureModal.vue

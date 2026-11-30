@@ -113,6 +113,9 @@ const fieldFocus = fieldColors.map((color) => ({
 
 // 弹出层（下拉、弹窗、抽屉）用一圈墨线和页面分开
 const popupItem = 'before:inset-0 data-disabled:opacity-60'
+const popupItemText = 'min-w-0 text-clip whitespace-normal wrap-break-word'
+const popupItemTrailing = 'shrink-0 self-center'
+const popupMaxWidth = 'max-w-[min(24rem,calc(100vw-1rem))]'
 const menuSizes = {
   xs: {
     label: 'p-1 text-xs gap-1',
@@ -317,11 +320,12 @@ export const theme = {
   },
   select: {
     slots: {
-      content:
-        'w-auto min-w-(--reka-select-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
+      base: 'max-w-full min-w-0',
+      content: `w-auto min-w-(--reka-select-trigger-width) ${popupMaxWidth} ring-rule`,
       item: popupItem,
-      itemLabel: 'text-clip whitespace-normal wrap-break-word',
-      itemDescription: 'text-clip whitespace-normal wrap-break-word',
+      itemLabel: popupItemText,
+      itemDescription: popupItemText,
+      itemTrailing: popupItemTrailing,
     },
     variants: {
       size: {
@@ -341,11 +345,12 @@ export const theme = {
   },
   selectMenu: {
     slots: {
-      content:
-        'w-auto min-w-(--reka-combobox-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
+      base: 'max-w-full min-w-0',
+      content: `w-auto min-w-(--reka-combobox-trigger-width) ${popupMaxWidth} ring-rule`,
       item: popupItem,
-      itemLabel: 'text-clip whitespace-normal wrap-break-word',
-      itemDescription: 'text-clip whitespace-normal wrap-break-word',
+      itemLabel: popupItemText,
+      itemDescription: popupItemText,
+      itemTrailing: popupItemTrailing,
     },
     variants: {
       size: {
@@ -363,16 +368,42 @@ export const theme = {
     compoundVariants: [...fieldAffixes, ...fieldFocus],
     defaultVariants: { fixed: true },
   },
+  inputMenu: {
+    slots: {
+      root: 'max-w-full min-w-0',
+      content: `w-auto min-w-(--reka-combobox-trigger-width) ${popupMaxWidth} ring-rule`,
+      item: popupItem,
+      itemLabel: popupItemText,
+      itemDescription: popupItemText,
+      itemTrailing: popupItemTrailing,
+      tagsItem: 'ring ring-inset ring-accented bg-transparent',
+    },
+    variants: {
+      size: {
+        xs: { ...fieldSizes.xs, ...menuSizes.xs },
+        sm: { ...fieldSizes.sm, ...menuSizes.sm },
+        md: { ...fieldSizes.md, ...menuSizes.md },
+        lg: { ...fieldSizes.lg, ...menuSizes.lg },
+        xl: { ...fieldSizes.xl, ...menuSizes.xl },
+      },
+      variant: fieldVariants,
+    },
+    compoundVariants: [...fieldAffixes, ...fieldFocus],
+    defaultVariants: { fixed: true },
+  },
   dropdownMenu: {
     slots: {
-      content: 'ring-rule',
+      content: `w-auto ${popupMaxWidth} ring-rule`,
       item: popupItem,
-      label: 'font-medium text-muted',
+      label: `font-medium text-muted ${popupItemText}`,
+      itemLabel: popupItemText,
+      itemDescription: popupItemText,
+      itemTrailing: popupItemTrailing,
       separator: 'mx-0 my-0',
     },
     variants: { size: menuSizes },
   },
-  popover: { slots: { content: 'ring-rule' } },
+  popover: { slots: { content: 'ring-rule max-w-[calc(100vw-1rem)]' } },
   tooltip: {
     slots: {
       content: 'ring-rule h-auto min-h-6 max-w-[346px] py-1 text-sm/5 select-text',

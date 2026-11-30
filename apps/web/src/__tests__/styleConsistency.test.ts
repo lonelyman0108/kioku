@@ -1,8 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs'
 
+import dropdownMenuDefaultTheme from '#build/ui/dropdown-menu'
+import inputMenuDefaultTheme from '#build/ui/input-menu'
+import popoverDefaultTheme from '#build/ui/popover'
+import selectDefaultTheme from '#build/ui/select'
+import selectMenuDefaultTheme from '#build/ui/select-menu'
+import { tv } from '@nuxt/ui/utils/tv'
 import { describe, expect, it } from 'vitest'
 
 import backgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue?raw'
+import bootProjectCombobox from '../components/BootProjectCombobox.vue?raw'
 import createMemoryModal from '../components/CreateMemoryModal.vue?raw'
 import credentialWorkbench from '../components/CredentialWorkbench.vue?raw'
 import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
@@ -18,6 +25,7 @@ import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import diffViewer from '../components/ui/DiffViewer.vue?raw'
+import listFilterBar from '../components/ui/ListFilterBar.vue?raw'
 import saveBar from '../components/ui/SaveBar.vue?raw'
 import sectionHeading from '../components/ui/SectionHeading.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
@@ -277,5 +285,149 @@ describe('全站界面样式一致性约束', () => {
     for (const [name, source, pattern] of numericSources) {
       expect(source, `${name} 数字类不应使用 --font-mono`).not.toMatch(pattern)
     }
+  })
+
+  it('全局下拉与弹层合并主题严防锁宽截断、触发器挤压及原生下拉回潮', () => {
+    const sizes = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+
+    const selectTv = tv({ extend: tv(selectDefaultTheme), ...theme.select } as Parameters<
+      typeof tv
+    >[0])
+    const selectMenuTv = tv({
+      extend: tv(selectMenuDefaultTheme),
+      ...theme.selectMenu,
+    } as Parameters<typeof tv>[0])
+    const inputMenuTv = tv({
+      extend: tv(inputMenuDefaultTheme),
+      ...theme.inputMenu,
+    } as Parameters<typeof tv>[0])
+    const dropdownMenuTv = tv({
+      extend: tv(dropdownMenuDefaultTheme),
+      ...theme.dropdownMenu,
+    } as Parameters<typeof tv>[0])
+    const popoverTv = tv({
+      extend: tv(popoverDefaultTheme),
+      ...theme.popover,
+    } as Parameters<typeof tv>[0])
+
+    type SlotMap = Record<string, () => string>
+    const resolveSlots = (fn: unknown, props?: Record<string, unknown>): SlotMap =>
+      (fn as (p?: Record<string, unknown>) => SlotMap)(props)
+
+    for (const size of sizes) {
+      for (const [name, ui] of [
+        ['select', resolveSlots(selectTv, { size })],
+        ['selectMenu', resolveSlots(selectMenuTv, { size })],
+        ['inputMenu', resolveSlots(inputMenuTv, { size })],
+      ] as const) {
+        const content = ui.content!()
+        expect(content, `${name}(${size}) 不应锁死触发器宽度`).not.toMatch(
+          /(?:^|\s)w-\(--reka-[\w-]+-trigger-width\)/,
+        )
+        expect(content, `${name}(${size}) 不应把 max-w 绑死在 available-width`).not.toMatch(
+          /max-w-\[[^\]]*--reka-select-content-available-width/,
+        )
+        expect(content, `${name}(${size}) 应允许内容自适应展开`).toMatch(/(?:^|\s)w-auto(?:\s|$)/)
+        expect(content, `${name}(${size}) 应以触发器宽为下限`).toMatch(
+          /(?:^|\s)min-w-\(--reka-[\w-]+-trigger-width\)/,
+        )
+        expect(content, `${name}(${size}) 应受视口上限保护`).toContain(
+          'max-w-[min(24rem,calc(100vw-1rem))]',
+        )
+        expect(content, `${name}(${size}) 应使用纸墨描边`).toContain('ring-rule')
+
+        for (const [slotName, cls] of [
+          ['itemLabel', ui.itemLabel!()],
+          ['itemDescription', ui.itemDescription!()],
+        ] as const) {
+          expect(cls, `${name}.${slotName}(${size}) 不应截断`).not.toMatch(
+            /(?:^|\s)truncate(?:\s|$)/,
+          )
+          expect(cls, `${name}.${slotName}(${size}) 应允许折行`).toContain('whitespace-normal')
+          expect(cls, `${name}.${slotName}(${size}) 应允许长词断行`).toContain('wrap-break-word')
+          expect(cls, `${name}.${slotName}(${size}) 应具备 min-w-0`).toContain('min-w-0')
+        }
+
+        const trailing = ui.itemTrailing!()
+        expect(trailing, `${name}.itemTrailing(${size}) 应禁止挤压`).toContain('shrink-0')
+        expect(trailing, `${name}.itemTrailing(${size}) 应垂直居中`).toContain('self-center')
+      }
+
+      const selectBase = resolveSlots(selectTv, { size }).base!()
+      expect(selectBase).toContain('max-w-full')
+      expect(selectBase).toContain('min-w-0')
+
+      const selectMenuBase = resolveSlots(selectMenuTv, { size }).base!()
+      expect(selectMenuBase).toContain('max-w-full')
+      expect(selectMenuBase).toContain('min-w-0')
+
+      const inputMenuRoot = resolveSlots(inputMenuTv, { size }).root!()
+      expect(inputMenuRoot).toContain('max-w-full')
+      expect(inputMenuRoot).toContain('min-w-0')
+
+      const dm = resolveSlots(dropdownMenuTv, { size })
+      expect(dm.content!()).toContain('w-auto')
+      expect(dm.content!()).toContain('max-w-[min(24rem,calc(100vw-1rem))]')
+      expect(dm.content!()).toContain('ring-rule')
+      for (const [slotName, cls] of [
+        ['label', dm.label!()],
+        ['itemLabel', dm.itemLabel!()],
+        ['itemDescription', dm.itemDescription!()],
+      ] as const) {
+        expect(cls, `dropdownMenu.${slotName}(${size}) 不应截断`).not.toMatch(
+          /(?:^|\s)truncate(?:\s|$)/,
+        )
+        expect(cls, `dropdownMenu.${slotName}(${size}) 应允许折行`).toContain('whitespace-normal')
+      }
+      expect(dm.itemTrailing!()).toContain('shrink-0')
+      expect(dm.itemTrailing!()).toContain('self-center')
+    }
+
+    const popContent = resolveSlots(popoverTv).content!()
+    expect(popContent).toContain('ring-rule')
+    expect(popContent).toContain('max-w-[calc(100vw-1rem)]')
+
+    // 全仓源码静态拦截：禁止原生 select 与固定死宽下拉内容
+    const nativeSelects: string[] = []
+    const fixedWidthPopups: string[] = []
+    const popupOpenTagRe =
+      /<U(?:DropdownMenu|Select|SelectMenu|InputMenu)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gs
+    const fixedContentUiRe = /:ui="\{[^"]*content:\s*'(?:[^']*\s)?w-(?:\d+|\[)/
+    for (const [path, source] of Object.entries(vueFiles)) {
+      const stripped = source.replace(/<!--[\s\S]*?-->/g, '')
+      if (/<select\b/i.test(stripped)) {
+        nativeSelects.push(path)
+      }
+      for (const m of stripped.matchAll(popupOpenTagRe)) {
+        if (fixedContentUiRe.test(m[0])) {
+          fixedWidthPopups.push(path)
+          break
+        }
+      }
+    }
+    expect(nativeSelects).toEqual([])
+    expect(fixedWidthPopups).toEqual([])
+
+    // BootProjectCombobox 必须经 UPopover Teleport 托管弹层，禁止本地绝对定位菜单
+    expect(bootProjectCombobox).toContain('<UPopover')
+    expect(bootProjectCombobox).not.toMatch(/\.combo-menu\s*\{[^}]*position:\s*absolute/)
+
+    // KeysSettings 禁止横排多下拉，统一收敛为单筛选弹层与共享筛选标签
+    expect(keysSettings).not.toContain('<USelect')
+    expect(keysSettings).toContain('<UPopover')
+    expect(keysSettings).toContain('k-filter-pill')
+    expect(keysSettings).toContain('aria-label="清除搜索"')
+
+    // 共享 ListFilterBar 与 .k-filter-pill 保持统一高度、无障碍标签与触屏热区
+    expect(listFilterBar).toContain('min-height: 40px;')
+    expect(listFilterBar).toContain('min-height: 30px;')
+    expect(listFilterBar).toContain('min-height: 44px;')
+    expect(listFilterBar).toContain('aria-label="清除搜索"')
+    expect(listFilterBar).toContain('icons.filterX')
+    const primitivesCss = sharedCssEntries.find(([name]) => name === 'primitives.css')?.[1] ?? ''
+    expect(primitivesCss).toContain('.k-filter-pill')
+    expect(primitivesCss).toContain('.k-micro-tab')
+    expect(organizeIndexRail).not.toContain("content: 'w-56'")
+    expect(hintComponent).toContain('max-w-[min(20rem,calc(100vw-1.5rem))]')
   })
 })
