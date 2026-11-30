@@ -25,7 +25,7 @@ export const RUNTIME_HINTS: Record<RuntimeFamily, string> = {
   dsh: 'Cordis 插件 · MCP',
   zcode: '命令钩子 · MCP',
   openclaw: '记忆插件 · 工具转发',
-  hermes: '内存 Provider · 工具转发',
+  hermes: '记忆插件 · 工具转发',
   mcp: '仅标准 MCP 工具',
   generic: '自定义客户端接入',
 }

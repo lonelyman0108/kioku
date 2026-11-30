@@ -984,7 +984,7 @@ const syncBanner = computed<{
     return {
       tone: 'neutral',
       icon: icons.refresh,
-      text: '原记忆已有其他变动，此建议与最新内容兼容，可安全重放应用。',
+      text: '原记忆已有其他变动，此建议与最新内容兼容，可兼容应用。',
     }
   }
   if (syncState.value === 'already_satisfied') {
@@ -1272,7 +1272,7 @@ const editDriftNotice = computed(() => {
     return '原记忆自建议生成后已有变动，编辑态仅建议调整启动加载与概要；若需修改正文请前往原记忆编辑。'
   }
   if (syncState.value === 'replayable') {
-    return '原记忆自建议生成后已有变动：仅修改标题、概要或属性时会自动保留最新正文并安全重放；若改动正文将以当前内容覆盖最新记忆。'
+    return '原记忆自建议生成后已有变动：仅修改标题、概要或属性时会自动保留最新正文并兼容应用；若改动正文将以当前内容覆盖最新记忆。'
   }
   return '原记忆自建议生成后已有变动，当前草稿正文基于旧版本生成；保存并应用将以当前编辑正文覆盖最新记忆，请先核对对比或载入最新原正文。'
 })

@@ -81,7 +81,7 @@ watch(
 )
 
 const keyOptions = computed(() => [
-  { value: NONE_KEY, label: '不限访问密钥（仅按场景模拟）' },
+  { value: NONE_KEY, label: '不限访问密钥' },
   ...activeKeys.value.map((k) => ({
     value: k.id,
     label: `${k.name} · ${runtimeName(k.runtimeFamily)}`,
@@ -255,12 +255,12 @@ function resetOverrides() {
           </div>
 
           <div v-if="advancedOpen" class="advanced-grid">
-            <UFormField label="客户端覆盖（支持自定义标识）" :error="runtimeError">
+            <UFormField label="客户端覆盖" :error="runtimeError">
               <UInput
                 v-model="runtimeInput"
                 size="xs"
                 :icon="icons.terminal"
-                placeholder="留空沿用所选密钥"
+                placeholder="留空沿用所选密钥，支持自定义标识"
                 list="boot-preview-runtimes"
                 class="w-full"
               />
@@ -340,18 +340,19 @@ function resetOverrides() {
               <div class="stat-cell">
                 <span class="stat-label">
                   <UIcon :name="icons.globe" class="stat-label-icon" aria-hidden="true" />
-                  <span>全局通用占比（上限 50%）</span>
+                  <span>全局通用占比</span>
                 </span>
                 <strong class="stat-value tabular-nums">
                   {{ preview.globalUsedChars.toLocaleString() }}
                   <span class="stat-cap">/ {{ preview.globalCapChars.toLocaleString() }} 字</span>
                 </strong>
+                <span class="stat-sub">上限 50%</span>
               </div>
 
               <div class="stat-cell">
                 <span class="stat-label">
                   <UIcon :name="icons.bookmark" class="stat-label-icon" aria-hidden="true" />
-                  <span>独立目录槽</span>
+                  <span>目录常驻区</span>
                 </span>
                 <strong class="stat-value tabular-nums">
                   {{ preview.usedCatalogChars.toLocaleString() }}
@@ -365,7 +366,7 @@ function resetOverrides() {
               <div class="stat-cell">
                 <span class="stat-label">
                   <UIcon :name="icons.gauge" class="stat-label-icon" aria-hidden="true" />
-                  <span>预计总渲染（含指南与目录）</span>
+                  <span>预计注入总量</span>
                 </span>
                 <strong class="stat-value tabular-nums">
                   {{ preview.totalRenderedChars.toLocaleString() }} 字
@@ -376,8 +377,8 @@ function resetOverrides() {
                 <span class="stat-sub">
                   {{
                     preview.runtimeFamily
-                      ? `客户端：${runtimeName(preview.runtimeFamily)}`
-                      : '未限定客户端上限'
+                      ? `含指南与目录 · 客户端：${runtimeName(preview.runtimeFamily)}`
+                      : '含指南与目录 · 未限定客户端上限'
                   }}
                 </span>
               </div>
@@ -409,7 +410,7 @@ function resetOverrides() {
                 "
                 class="text-xs text-muted"
               >
-                全局通用（无特定项目、环境或客户端限定）
+                全局通用
               </span>
             </div>
 
@@ -480,7 +481,7 @@ function resetOverrides() {
                   <UIcon :name="icons.bookmark" class="section-title-icon" aria-hidden="true" />
                   <span>目录常驻（{{ preview.indexed.length }} 条）</span>
                 </h3>
-                <span class="section-note">仅占摘要目录槽，按需读取全文</span>
+                <span class="section-note">仅占目录常驻区，按需读取全文</span>
               </div>
               <p v-if="!preview.indexed.length" class="empty-inline">
                 当前场景下暂无设为目录常驻的记忆。
@@ -519,8 +520,7 @@ function resetOverrides() {
                   <span>超限降级为目录（{{ preview.demoted.length }} 条）</span>
                 </h3>
                 <span class="section-note">
-                  单条超 2,400 字或超出预算与全局 50%
-                  上限时自动降级，点击记忆可改为目录常驻并补充概要
+                  单条超 2,400 字或超出预算与全局 50% 上限时自动降级，建议改为目录常驻并补充概要
                 </span>
               </div>
               <ul class="item-list">

@@ -185,7 +185,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
   [{ type: 'label', label: displayName.value, description: me.data.value?.username }],
   [
     {
-      label: '账号与数据',
+      label: '账号与登录设备',
       icon: icons.account,
       to: settingsRoute('account'),
     },
@@ -375,7 +375,7 @@ provide(LOGOUT, logout)
                       class="inline-block size-4 shrink-0 text-muted"
                       aria-hidden="true"
                     />
-                    <span>账号与数据</span>
+                    <span>账号与登录设备</span>
                   </RouterLink>
                   <button
                     type="button"

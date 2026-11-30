@@ -134,7 +134,7 @@ export function classifyEmbeddingBindingChange(
     return {
       kind: 'disable',
       tone: 'warning',
-      text: '停用嵌入模型并保存后，将立即取消补齐并清空现有向量索引（仅保留全文检索）。',
+      text: '停用嵌入模型并保存后，将立即取消补齐并清空现有向量索引，仅保留全文检索。',
     }
   }
   return {
@@ -248,11 +248,10 @@ import NoteLine from './ui/NoteLine.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
 const FAST_MODE_ITEMS: readonly { value: FastSlotMode; label: string }[] = [
-  { value: 'inherit', label: '跟随深度整理（默认）' },
+  { value: 'inherit', label: '跟随深度整理' },
   { value: 'custom', label: '单独指定模型' },
 ]
-const REASONING_HINT_BASE =
-  '透传 OpenAI 兼容接口的 reasoning_effort 参数（none / minimal / low / medium / high / xhigh / max）；选「跟随默认」不注入该字段。'
+const REASONING_HINT_BASE = '按所选思考等级调节模型推理深度；选「跟随默认」时不额外指定。'
 
 const SLOT_DEFS: readonly {
   id: ModelSlot
@@ -275,7 +274,7 @@ const SLOT_DEFS: readonly {
     icon: icons.sparkles,
     kind: 'chat_llm',
     lead: '用于增量整理、规范整理、查重与关联与按说明修订建议；不配置时基础存储、双链与检索仍完整可用。',
-    effortHintExtra: '更改后可点击「测试当前配置」验证支持性。',
+    effortHintExtra: '更改后可通过「测试当前配置」验证支持性。',
   },
   {
     id: 'fast',
@@ -291,7 +290,7 @@ const reasoningSelectItems = REASONING_EFFORTS.map((value) => ({
   value,
   label: reasoningEffortWireValues[value]
     ? `${reasoningEffortLabels[value]} · ${reasoningEffortWireValues[value]}`
-    : `${reasoningEffortLabels[value]}（不注入参数）`,
+    : reasoningEffortLabels[value],
 }))
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
@@ -391,7 +390,7 @@ const slotPanels = computed(() =>
 
 const statusPill = computed(() => {
   const ready = slotPanels.value.filter((s) => s.ready).length
-  return { text: `已就绪 ${ready} / 3 槽位`, ok: ready > 0 }
+  return { text: `已就绪 ${ready} / 3 项`, ok: ready > 0 }
 })
 
 const coverageInfo = computed(() => {
@@ -456,8 +455,8 @@ function formatSlotTest(
   if (slot === 'embedding' || !res.probedEffort) return formatProbeMessage(res)
   const suffix =
     res.probedEffort === 'default'
-      ? ' · 不注入思考参数'
-      : ` · 思考等级：${reasoningEffortLabels[res.probedEffort]} (${reasoningEffortWireValues[res.probedEffort]})`
+      ? ' · 思考等级：跟随默认'
+      : ` · 思考等级：${reasoningEffortLabels[res.probedEffort]}（${reasoningEffortWireValues[res.probedEffort]}）`
   return formatProbeMessage(res, suffix)
 }
 
@@ -599,7 +598,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           v-if="draft.fast.mode === 'inherit'"
           class="flex flex-wrap items-center gap-x-1.5 gap-y-1 border border-default bg-muted px-3 py-2 text-[13px]/normal wrap-anywhere"
         >
-          <span class="text-muted">当前解析模型：</span>
+          <span class="text-muted">当前实际使用：</span>
           <span v-if="resolvedOrganizeTarget" class="text-highlighted">
             {{ resolvedOrganizeTarget.provider.name }} /
             <code class="font-mono">{{ resolvedOrganizeTarget.model.model }}</code>
@@ -703,7 +702,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             @update:model-value="(val) => updateSlotEffort(slot.id, val as ReasoningEffort)"
           />
           <span
-            class="inline-flex min-h-[30px] items-center gap-1.5 border border-accented bg-muted px-[9px] py-1 font-mono text-xs/snug text-toned"
+            class="inline-flex min-h-[30px] items-center gap-1.5 border border-accented bg-muted px-[9px] py-1 text-xs/snug text-toned"
             :class="{ 'opacity-60': slot.effortDisabled }"
           >
             <UIcon
@@ -712,7 +711,9 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
               aria-hidden="true"
             />
             <span>{{
-              slot.effortWire ? `reasoning_effort = "${slot.effortWire}"` : '不注入思考参数'
+              slot.effortWire
+                ? `思考档位：${reasoningEffortLabels[slot.effort]}（${slot.effortWire}）`
+                : '跟随模型默认'
             }}</span>
           </span>
         </div>

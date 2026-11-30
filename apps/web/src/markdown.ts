@@ -620,7 +620,7 @@ function markCredentials(root: DocumentFragment, { bySlug, byRef, href }: Creden
         badge.dataset.credentialMissing = '1'
         badge.dataset.credentialSlug = ref.slug
         badge.dataset.credentialField = ref.field ?? ''
-        badge.title = '凭据或字段缺失，点击就地补建'
+        badge.title = '凭据或字段缺失，就地补建'
         badge.setAttribute('aria-label', `补建缺失凭据 ${display}`)
         badge.textContent = display
         replacement.append(badge)

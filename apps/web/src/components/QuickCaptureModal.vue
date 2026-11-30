@@ -643,7 +643,7 @@ function applyPlanResponse(res: CapturePlanResponse) {
 
 function confirmDiscardCustomDraft(): boolean {
   if (!hasCustomDraft.value) return true
-  return window.confirm('已手动修改正文内容，切换后将放弃当前改动。确定继续？')
+  return window.confirm('已修改正文内容，切换后将放弃当前改动。确定继续？')
 }
 
 async function runCapturePlan(targetId?: string) {
@@ -1208,7 +1208,7 @@ onBeforeUnmount(() => {
 
         <!-- 候选目标切换 chips（全局随手记显示，单条微调锁定当前词条） -->
         <div v-if="!isRefineMode && candidates.length" class="candidate-bar">
-          <span class="section-label">候选目标（点击可切换归并对象）</span>
+          <span class="section-label">候选目标</span>
           <div class="candidate-chips">
             <button
               v-for="cand in candidates"
@@ -1561,7 +1561,7 @@ onBeforeUnmount(() => {
           <div class="space-y-1.5">
             <div class="diff-toolbar">
               <span class="section-label">
-                {{ editingDiff ? '手动修改正文' : '变更预览（行级对比）' }}
+                {{ editingDiff ? '编辑正文' : '变更预览' }}
               </span>
               <div class="diff-toolbar-actions">
                 <UButton
@@ -1583,7 +1583,7 @@ onBeforeUnmount(() => {
                   :disabled="applyBusy"
                   @click="editingDiff = !editingDiff"
                 >
-                  {{ editingDiff ? '返回对比视图' : '手动编辑' }}
+                  {{ editingDiff ? '返回对比视图' : '编辑' }}
                 </UButton>
               </div>
             </div>
@@ -1856,7 +1856,7 @@ onBeforeUnmount(() => {
     :title="isRefineMode ? '放弃当前修订草稿？' : '放弃当前随手记内容？'"
     :consequences="[
       step === 'preview'
-        ? '关闭后已生成的方案预览与手动修改内容将被丢弃，不会写入记忆。'
+        ? '关闭后已生成的方案预览与已修改内容将被丢弃，不会写入记忆。'
         : '关闭后当前输入的内容将被丢弃，不会保存。',
     ]"
     action="放弃并关闭"

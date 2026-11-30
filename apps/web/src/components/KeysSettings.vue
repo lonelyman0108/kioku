@@ -248,7 +248,7 @@ async function confirmRevoke() {
                 variant="outline"
                 :icon="icons.copy"
                 class="shrink-0 whitespace-nowrap"
-                @click="copy(loginCmd, '已复制登录命令')"
+                @click="copy(loginCmd, { success: '已复制登录命令' })"
               >
                 复制命令
               </UButton>
@@ -266,7 +266,7 @@ async function confirmRevoke() {
                     variant="ghost"
                     :icon="icons.copy"
                     class="shrink-0 whitespace-nowrap"
-                    @click="copy(loginCmd, '已复制登录命令')"
+                    @click="copy(loginCmd, { success: '已复制登录命令' })"
                   >
                     复制
                   </UButton>
@@ -287,7 +287,7 @@ async function confirmRevoke() {
                     variant="ghost"
                     :icon="icons.copy"
                     class="shrink-0 whitespace-nowrap"
-                    @click="copy(mcpUrl, '已复制 MCP 地址')"
+                    @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
                   >
                     复制
                   </UButton>
@@ -389,7 +389,7 @@ async function confirmRevoke() {
                   class="shrink-0 whitespace-nowrap"
                   @click="resetFilter"
                 >
-                  清空筛选
+                  清除筛选
                 </UButton>
               </div>
 
@@ -490,7 +490,7 @@ async function confirmRevoke() {
                 v-else
                 :icon="icons.filterX"
                 title="暂无匹配的访问密钥"
-                description="调整筛选条件或清空筛选后查看全部有效访问密钥。"
+                description="调整筛选条件或清除筛选后查看全部有效访问密钥。"
               >
                 <template #actions>
                   <UButton
@@ -500,7 +500,7 @@ async function confirmRevoke() {
                     :icon="icons.filterX"
                     @click="resetFilter"
                   >
-                    清空筛选
+                    清除筛选
                   </UButton>
                 </template>
               </EmptyState>
@@ -559,7 +559,7 @@ async function confirmRevoke() {
                     variant="ghost"
                     :icon="icons.copy"
                     class="shrink-0 whitespace-nowrap"
-                    @click="copy(mcpUrl, '已复制 MCP 地址')"
+                    @click="copy(mcpUrl, { success: '已复制 MCP 地址' })"
                   >
                     复制
                   </UButton>
@@ -581,7 +581,7 @@ async function confirmRevoke() {
                     variant="ghost"
                     :icon="icons.copy"
                     class="shrink-0 whitespace-nowrap"
-                    @click="copy(loginCmd, '已复制登录命令')"
+                    @click="copy(loginCmd, { success: '已复制登录命令' })"
                   >
                     复制
                   </UButton>
@@ -642,7 +642,7 @@ async function confirmRevoke() {
                     variant="ghost"
                     :icon="icons.copy"
                     class="shrink-0 whitespace-nowrap"
-                    @click="copy(configSnippet, '已复制配置示例')"
+                    @click="copy(configSnippet, { success: '已复制配置示例' })"
                   >
                     复制
                   </UButton>
@@ -700,7 +700,7 @@ async function confirmRevoke() {
               variant="outline"
               :icon="icons.copy"
               class="shrink-0 whitespace-nowrap"
-              @click="copy(rotatedSecret.key, '已复制新访问密钥')"
+              @click="copy(rotatedSecret.key, { success: '已复制新访问密钥' })"
             >
               复制
             </UButton>

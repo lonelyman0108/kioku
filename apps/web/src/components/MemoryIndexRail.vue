@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
             class="tree-item"
             :class="{ 'is-active': tab === 'pinned' && pinnedGroup === null }"
             :aria-current="tab === 'pinned' && pinnedGroup === null ? 'page' : undefined"
-            title="实线轨对应列表中的常驻记忆"
+            title="会话启动时自动加载的常驻记忆"
             @click="selectTab('pinned')"
           >
             <span class="tree-item-lead">
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
               :aria-current="tab === 'pinned' && pinnedGroup === 'global_full' ? 'page' : undefined"
               :title="
                 overChars > 0
-                  ? `全局全文超出预算 ${overChars.toLocaleString()} 字，点击按字数降序查看`
+                  ? `全局全文超出预算 ${overChars.toLocaleString()} 字，按字数降序查看`
                   : '无场景限定的全局全文常驻（默认上限 3,500 字）'
               "
               @click="selectPinnedSub('global_full')"
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
               class="tree-item tree-child"
               :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'index' }"
               :aria-current="tab === 'pinned' && pinnedGroup === 'index' ? 'page' : undefined"
-              title="仅在启动目录槽注入标题与概要的长篇记忆"
+              title="仅在目录常驻区注入标题与概要的长篇记忆"
               @click="selectPinnedSub('index')"
             >
               <span>目录常驻</span>
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
             class="tree-item"
             :class="{ 'is-active': tab === 'episodes' }"
             :aria-current="tab === 'episodes' ? 'page' : undefined"
-            title="虚线轨对应列表中的近期会话摘要"
+            title="近期会话自动抽取的摘要"
             @click="selectTab('episodes')"
           >
             <span class="tree-item-lead">
@@ -312,8 +312,8 @@ onBeforeUnmount(() => {
         class="health-budget-btn"
         :title="
           overChars > 0
-            ? `全局全文超出预算 ${overChars.toLocaleString()} 字，点击定位全局全文常驻记忆`
-            : '点击筛选全局全文常驻记忆（默认上限 3,500 字）'
+            ? `全局全文超出预算 ${overChars.toLocaleString()} 字，查看全局全文常驻记忆`
+            : '全局全文常驻记忆（默认上限 3,500 字）'
         "
         @click="focusGlobalFull"
       >

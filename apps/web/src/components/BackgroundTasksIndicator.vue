@@ -24,6 +24,7 @@ import {
   isActiveTaskIssue,
   isAfterWatermark,
   isCascadeAbortedRun,
+  isPlainCancelReason,
   latestFailedTimestamp,
   mergeTaskHistory,
   parseDismissedIssueKeys,
@@ -341,7 +342,7 @@ function notifyDreamRunCompletion(run: DreamRunSummary) {
         run.suggested > 0
           ? `${modeLabel}已取消，已保留 ${run.suggested} 条待确认建议`
           : `${modeLabel}已取消`,
-      ...(run.abortedReason && run.abortedReason !== '已手动取消'
+      ...(run.abortedReason && !isPlainCancelReason(run.abortedReason)
         ? { description: run.abortedReason }
         : {}),
       color: 'neutral',
@@ -797,7 +798,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   :to="taskUsageRoute(item)"
                   @click="open = false"
                 >
-                  调用明细
+                  调用与用量
                 </UButton>
                 <UButton
                   size="xs"
@@ -1113,7 +1114,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     :to="taskUsageRoute(item)"
                     @click="open = false"
                   >
-                    调用明细
+                    调用与用量
                   </UButton>
                   <UButton
                     v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
@@ -1142,7 +1143,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     :open="clearQueueConfirmOpen"
     title="清空全部等待中的整理任务？"
     :consequences="[
-      `将移出当前排队的 ${queuedCount} 项整理任务，移出后需手动重新发起。`,
+      `将移出当前排队的 ${queuedCount} 项整理任务，移出后如需执行请重新发起。`,
       '正在执行中的任务不受影响，已生成的待确认建议也会保留。',
     ]"
     action="清空队列"

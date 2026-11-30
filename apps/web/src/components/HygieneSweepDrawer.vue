@@ -488,7 +488,9 @@ async function applySelected() {
 
               <p v-if="item.unresolvedRefs.length" class="unresolved-note">
                 <UIcon :name="icons.warning" class="unresolved-icon" aria-hidden="true" />
-                <span>未匹配到的旧引用（保留原文）：{{ item.unresolvedRefs.join('、') }}</span>
+                <span
+                  >以下旧引用未匹配到目标，已保留原文：{{ item.unresolvedRefs.join('、') }}</span
+                >
               </p>
             </li>
           </ul>

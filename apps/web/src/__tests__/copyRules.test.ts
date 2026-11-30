@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'vue/compiler-sfc'
 
-// 界面文字禁用词检查：避免把内部字段名、口语或废弃术语写进界面
+// 界面文字禁用词检查：避免把内部字段名、口语、实现黑话或废弃术语写进界面
 const ENGLISH_TERMS = /(?<![\w/`.])(disclosure|priority|secret|boot)(?![\w/:`])/i
 const URI = /(?<![\w/`.])URI(?![\w`])/
 const ACCESS_KEY = /(?<![\w/`.])Keys?(?![\w`])/i
+const ALL_REALMS = /全部场域/
 
-// 上游模型接口的 API Key 字段仅在模型库设置组件中允许出现
+// 上游模型接口的 API Key 字段仅在模型库设置组件与模型配置契约中允许出现
 const UPSTREAM_KEYS: [file: string, names: RegExp][] = [
   ['/components/ModelLibrarySettings.vue', /API Key/g],
+  ['/packages/contracts/src/settings.ts', /API Key/g],
 ]
+
+// 密钥筛选下拉中的「全部场域」为全选占位项，与下方「不限场域」并列区分
+const FILTER_ALL_REALMS: [file: string, names: RegExp][] = [['/keyFilters.ts', /全部场域/g]]
 
 const BANNED: [RegExp, string][] = [
   [/读得到|读不到|看得到|看不到/, '不讲权限逻辑：写「可见」「有权读取」「无权读取」，或者不写'],
@@ -24,15 +29,18 @@ const BANNED: [RegExp, string][] = [
   [/删不掉|用不了|没做成|占着|放不下|读不出|存不成|列不出|解不开|去看看/, '口语，换成产品用语'],
   [/策展/, '写「记忆」'],
   [/词条/, '界面可见文案写「记忆」'],
+  [/节点/, '不再使用「节点」'],
+  [/坐标/, '写「短 ID」'],
   [/宿主/, '写「客户端」'],
   [/主人/, '写「本人」或「所有者」'],
   [/待审/, '写「待确认」'],
   [/待处理/, '统一使用「整理」「整理页」「待确认建议」'],
   [/触发场景/, '正式记忆写「召回时机」，会话摘要写「信号要点」'],
-  [/查重\/关联/, '写「查重与关联」'],
-  [/预清洗/, '写「结构检查」或「自动修复」'],
+  [/查重\/关联|跨记忆查重与关联/, '写「查重与关联」'],
+  [/预清洗|结构体检/, '写「结构检查」或「自动修复」'],
   [/脏标题|待规范存量|历史流水账/, '使用中性产品用语（标题、待规范记忆、旧日志）'],
   [/所有环境|全部通用/, '写「全局通用」'],
+  [ALL_REALMS, '权限与范围语义写「不限场域」（筛选下拉全选占位项除外）'],
   [/按说明微调/, '写「按说明修订」'],
   [/反向链接/, '写「反链」'],
   [/撤销删除/, '写「恢复」'],
@@ -45,12 +53,43 @@ const BANNED: [RegExp, string][] = [
   [URI, '界面正文不使用 URI'],
   [/情节/, '写「会话」或「会话摘要」'],
   [/画像/, '写「本人」'],
+  [/手工/, '统一禁用「手工」（与自动/定时对照时写「手动」，无对照时省略）'],
+  [/槽位|目录槽/, '改用「功能选用」「项」「使用中」「目录常驻区」'],
+  [/快照/, '写「当时内容」「历史正文」，计价说明不写「快照」'],
+  [/安全重放/, '写「可兼容应用」「兼容应用」「已自动合并并应用」'],
+  [/分片/, '写「自动分批」「后续批次」'],
+  [/重封/, '写「将加密导入」'],
+  [/底账/, '写「定时与运行记录」'],
+  [/受控读取/, '写「仅在查看或编辑时读取非敏感字段」'],
+  [/脱敏/, '写「排障内容预览」「已隐藏密钥与凭据」'],
+  [/回溯/, '不再使用「回溯」'],
+  [/透传/, '使用自然产品语言，不写「透传」'],
+  [/已有密文/, '回填的是解密后的明文值，写「加载已有值」'],
+  [/内存\s*Provider/i, '写「记忆插件 · 工具转发」'],
+  [/reasoning_effort/i, '界面不直译底层协议字段 reasoning_effort'],
+  [/清空筛选|重置筛选|重置全部/, '清除筛选按钮统一写「清除筛选」'],
+  [/查看用量与日志|查看调用日志/, '统一用量入口称谓为「查看调用与用量」或「调用与用量」'],
+  [/近改/, '写「最近变更」'],
+  [/渲染预览|预计总渲染/, '写「排版预览」「预计注入总量」'],
+  [
+    /回退探测|流式中断|上下文超长|退避重试|参数降级/,
+    '使用产品用语（兼容重试、输出中断、内容超出长度限制、自动重试、降级参数重试）',
+  ],
+  [/日汇总表|明细表/, '不暴露数据库表名，写「按日汇总」「调用明细」'],
+  [/本地单价|本地模型|纯本地估算|本地字符参考/, '不把服务端配置或估算误称为「本地」'],
+  [/已激活筛选/, '写「当前筛选」'],
+  [/橙色标记|实线轨|虚线轨|浅墨输入|深墨输出|砖红微点/, '不用颜色名或线型描述视觉编码'],
+  [
+    /点击(?:任意行|展开|切换|可切换|可查看|修改|直接调整|定位|复制|筛选|就地补建)|悬停查看/,
+    '去掉显而易见的冗余交互提示',
+  ],
+  [/（(?:点击|由|仅)[^）]*）/, '括号仅放计数、单位或快捷键，不塞机制或交互说明'],
   [ENGLISH_TERMS, '使用中文产品术语'],
   [ACCESS_KEY, '写「访问密钥」；上游模型字段名只在 ModelLibrarySettings.vue 中允许'],
   [/(?<![\w/`.])domains?(?![\w`])/i, '不再使用 domain'],
   [/(?<![\w/`.])Dream(?![\w`])/i, '写「整理」'],
   [/(?<![\w/`.])Bots?(?![\w`])/i, '写「机器人」'],
-  [/(?<![\w/`.])(?<!API )Token(?![\w`])/, '写「令牌」'],
+  [/(?<![\w/`.])(?<!API )Token(?![\w`])/, '写「令牌」（外部 Lore 导入的 API Token 除外）'],
 ]
 
 const VISIBLE_ATTRS = new Set([
@@ -63,21 +102,64 @@ const VISIBLE_ATTRS = new Set([
   'alt',
   'header',
   'aria-label',
+  'action',
+  'action-label',
+  'save-label',
+  'discard-label',
+  'empty-text',
+  'subtitle',
+  'consequences',
 ])
 
-const sources = import.meta.glob<string>('../**/*.{vue,ts}', {
+const normalizeAttr = (name: string) => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)
+
+// 捕获 <script> 与 .ts 中常见界面属性与 DOM 提示里的纯英文文案（跳过样式表与 TS 联合类型标注）
+const SCRIPT_UI_PROPERTY =
+  /(?:^|[{,\s])(?:label|title|description|placeholder|help|text|subtitle|emptyText|actionLabel|saveLabel|discardLabel|hint|message)\s*:\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|"([^"\\]*(?:\\.[^"\\]*)*)"|`([^`\\]*(?:\\.[^`\\]*)*)`)(?!\s*\|)/g
+
+const SCRIPT_UI_DOM_ASSIGN =
+  /(?:\.(?:title|textContent)\s*=|setAttribute\(\s*['"](?:aria-label|title)['"]\s*,)\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|"([^"\\]*(?:\\.[^"\\]*)*)"|`([^`\\]*(?:\\.[^`\\]*)*)`)/g
+
+const webSources = import.meta.glob<string>('../**/*.{vue,ts}', {
   query: '?raw',
   import: 'default',
   eager: true,
 })
 
-function scriptFragments(source: string): { line: number; text: string }[] {
+const contractSources = import.meta.glob<string>('../../../../packages/contracts/src/**/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+function scriptFragments(
+  path: string,
+  source: string,
+  lineOffset = 0,
+): { line: number; text: string }[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
+  const scanEnglishUi = !path.endsWith('/theme.ts')
   return code.split('\n').flatMap((raw, i) => {
-    const fragments = raw
-      .replace(/(^|\s)\/\/.*$/, '')
-      .match(/[^<>"'`={}]*[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef][^<>"'`={}]*/g)
-    return (fragments ?? []).map((text) => ({ line: i + 1, text }))
+    const stripped = raw.replace(/(^|\s)\/\/.*$/, '').replace(/\$\{[^}]*\}/g, '…')
+    const out: { line: number; text: string }[] = []
+    const fragments = stripped.match(
+      /[^<>"'`={}]*[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef][^<>"'`={}]*/g,
+    )
+    for (const text of fragments ?? []) {
+      out.push({ line: lineOffset + i + 1, text })
+    }
+    if (scanEnglishUi) {
+      for (const re of [SCRIPT_UI_PROPERTY, SCRIPT_UI_DOM_ASSIGN]) {
+        re.lastIndex = 0
+        for (const m of stripped.matchAll(re)) {
+          const val = (m[1] ?? m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '…')
+          if (val && !/[\u4e00-\u9fa5]/.test(val)) {
+            out.push({ line: lineOffset + i + 1, text: val })
+          }
+        }
+      }
+    }
+    return out
   })
 }
 
@@ -111,10 +193,14 @@ function templateText(source: string): { line: number; text: string }[] {
       for (const text of literals(node.content.content ?? '')) add(node, text)
     }
     for (const prop of node.props ?? []) {
-      if (prop.type === 6 && prop.value && VISIBLE_ATTRS.has(prop.name)) {
+      if (prop.type === 6 && prop.value && VISIBLE_ATTRS.has(normalizeAttr(prop.name))) {
         add(node, prop.value.content)
       }
-      if (prop.type === 7 && prop.name === 'bind' && VISIBLE_ATTRS.has(prop.arg?.content ?? '')) {
+      if (
+        prop.type === 7 &&
+        prop.name === 'bind' &&
+        VISIBLE_ATTRS.has(normalizeAttr(prop.arg?.content ?? ''))
+      ) {
         for (const text of literals(prop.exp?.content ?? '')) add(node, text)
       }
     }
@@ -125,33 +211,90 @@ function templateText(source: string): { line: number; text: string }[] {
 }
 
 function visibleText(path: string, source: string) {
-  if (!path.endsWith('.vue')) return scriptFragments(source)
-  const script = source.slice(0, source.indexOf('<template>'))
-  return [...scriptFragments(script), ...templateText(source)]
+  if (!path.endsWith('.vue')) return scriptFragments(path, source)
+  const { descriptor } = parse(source)
+  const scriptTexts: { line: number; text: string }[] = []
+  if (descriptor.script) {
+    scriptTexts.push(
+      ...scriptFragments(path, descriptor.script.content, descriptor.script.loc.start.line - 1),
+    )
+  }
+  if (descriptor.scriptSetup) {
+    scriptTexts.push(
+      ...scriptFragments(
+        path,
+        descriptor.scriptSetup.content,
+        descriptor.scriptSetup.loc.start.line - 1,
+      ),
+    )
+  }
+  return [...scriptTexts, ...templateText(source)]
+}
+
+function findViolations(path: string, source: string): string[] {
+  const upstreamKey = UPSTREAM_KEYS.find(([file]) => path.endsWith(file))?.[1]
+  const filterAllRealms = FILTER_ALL_REALMS.find(([file]) => path.endsWith(file))?.[1]
+  const found: string[] = []
+  for (const { line, text } of visibleText(path, source)) {
+    for (const [pattern, hint] of BANNED) {
+      let checked = text
+      if (pattern === ACCESS_KEY && upstreamKey) checked = checked.replace(upstreamKey, '')
+      if (pattern === ALL_REALMS && filterAllRealms) checked = checked.replace(filterAllRealms, '')
+      if (pattern.test(checked)) {
+        found.push(`${path}:${line} ${hint}：${text.trim().slice(0, 60)}`)
+      }
+    }
+  }
+  return found
 }
 
 describe('界面文字', () => {
-  const files = Object.entries(sources).filter(
-    ([path]) => !path.includes('.test.') && !path.includes('__tests__') && !path.endsWith('.d.ts'),
-  )
+  const filterProd = (entries: [string, string][]) =>
+    entries.filter(
+      ([path]) =>
+        !path.includes('.test.') && !path.includes('__tests__') && !path.endsWith('.d.ts'),
+    )
 
-  it('扫到了全部界面文件', () => {
-    expect(files.length).toBeGreaterThan(25)
-    expect(files.filter(([path]) => path.endsWith('.vue')).length).toBeGreaterThan(15)
+  const webFiles = filterProd(Object.entries(webSources))
+  const contractFiles = filterProd(Object.entries(contractSources))
+  const files = [...webFiles, ...contractFiles]
+
+  it('扫到了全部界面文件与契约文案文件', () => {
+    expect(webFiles.length).toBeGreaterThan(25)
+    expect(webFiles.filter(([path]) => path.endsWith('.vue')).length).toBeGreaterThan(15)
+    expect(contractFiles.length).toBeGreaterThan(5)
+  })
+
+  it('扫描器覆盖自定义组件文案 prop 与脚本中的纯英文禁用词', () => {
+    const vueSample = `
+<script setup lang="ts">
+const item = { label: 'Dream', title: 'URI', placeholder: 'Secret Key' }
+const el = document.createElement('span')
+el.title = 'Token'
+</script>
+<template>
+  <ConsequenceModal action="手工清空" action-label="安全重放" />
+  <SaveBar save-label="保存快照" discard-label="重置全部" />
+  <DiffViewer empty-text="暂无槽位" />
+  <PageHead subtitle="点击任意行查看" />
+</template>`
+    const hits = findViolations('/sample.vue', vueSample)
+    expect(hits.some((h) => h.includes('Dream'))).toBe(true)
+    expect(hits.some((h) => h.includes('URI'))).toBe(true)
+    expect(hits.some((h) => h.includes('Secret Key'))).toBe(true)
+    expect(hits.some((h) => h.includes('Token'))).toBe(true)
+    expect(hits.some((h) => h.includes('手工清空'))).toBe(true)
+    expect(hits.some((h) => h.includes('安全重放'))).toBe(true)
+    expect(hits.some((h) => h.includes('保存快照'))).toBe(true)
+    expect(hits.some((h) => h.includes('重置全部'))).toBe(true)
+    expect(hits.some((h) => h.includes('暂无槽位'))).toBe(true)
+    expect(hits.some((h) => h.includes('点击任意行查看'))).toBe(true)
   })
 
   it('不再出现淘汰的写法', () => {
     const found: string[] = []
     for (const [path, source] of files) {
-      const upstream = UPSTREAM_KEYS.find(([file]) => path.endsWith(file))?.[1]
-      for (const { line, text } of visibleText(path, source)) {
-        for (const [pattern, hint] of BANNED) {
-          const checked = pattern === ACCESS_KEY && upstream ? text.replace(upstream, '') : text
-          if (pattern.test(checked)) {
-            found.push(`${path}:${line} ${hint}：${text.trim().slice(0, 60)}`)
-          }
-        }
-      }
+      found.push(...findViolations(path, source))
     }
     expect(found).toEqual([])
   })

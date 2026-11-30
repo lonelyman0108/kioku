@@ -509,8 +509,8 @@ const providerViews = computed(() =>
       alerts.push({
         text:
           otherAffected.length > 0
-            ? `停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引（仅保留全文检索），同时「${formatSlotNames(otherAffected)}」功能将暂停生效。`
-            : '停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引（仅保留全文检索）。',
+            ? `停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引，仅保留全文检索；同时「${formatSlotNames(otherAffected)}」功能将暂停生效。`
+            : '停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引，仅保留全文检索。',
         linkRouting: false,
       })
     } else if (embeddingImpact === 'rebuild') {
@@ -795,7 +795,7 @@ async function save() {
         Key；无需鉴权的本地服务仍可填写接口地址与模型。
       </NoteLine>
       <NoteLine v-if="showRoutingGuide" tone="neutral" flush>
-        已保存可用模型渠道，但各功能槽位尚未绑定模型；前往功能选用分配后即可生效。
+        已保存可用模型渠道，但功能选用尚未绑定模型；前往功能选用分配后即可生效。
         <template #actions>
           <UButton
             size="xs"
@@ -812,7 +812,7 @@ async function save() {
     <EmptyState
       v-if="providerViews.length === 0"
       title="尚未添加模型渠道"
-      description="先添加一个 OpenAI 兼容的模型渠道并登记对话或嵌入模型，再前往功能选用为各槽位绑定模型。"
+      description="先添加一个 OpenAI 兼容的模型渠道并登记对话或嵌入模型，再前往功能选用绑定对应模型。"
       :icon="icons.models"
     >
       <template #actions>
@@ -899,7 +899,7 @@ async function save() {
                 class="inline-block size-3.5 flex-none"
                 aria-hidden="true"
               />
-              <span>槽位占用中</span>
+              <span>使用中</span>
             </span>
             <UButton
               v-else

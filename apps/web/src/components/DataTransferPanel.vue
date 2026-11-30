@@ -573,7 +573,7 @@ const conflictOptions = computed(() => {
     { value: 'skip' as const, label: '跳过已存在', icon: icons.skip, disabled },
     {
       value: 'reallocate' as const,
-      label: '分配新短 ID（自动改写双链）',
+      label: '分配新短 ID',
       icon: icons.links,
       disabled,
     },
@@ -800,7 +800,7 @@ const previewFilterOptions = computed(() => [
                       v-if="kiokuHasEncryptedCreds"
                     >
                       · 含加密凭据</template
-                    >（点击或拖入新文件可重新选择）
+                    >
                   </template>
                   <template v-else>导入前将生成变更预览清单，可逐项勾选并设置冲突策略</template>
                 </span>
@@ -966,14 +966,19 @@ const previewFilterOptions = computed(() => [
               <span v-else-if="preview.hasEncryptedCredentials" class="meta-pill">未导入凭据</span>
             </div>
 
-            <div v-if="hasShortIdConflicts" class="flex flex-wrap items-center gap-3">
-              <span class="text-xs text-muted">短 ID 已存在时：</span>
-              <SegmentedChoice
-                v-model="conflictStrategy"
-                :items="conflictOptions"
-                label="短 ID 冲突策略"
-                compact
-              />
+            <div v-if="hasShortIdConflicts" class="space-y-1">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="text-xs text-muted">短 ID 已存在时：</span>
+                <SegmentedChoice
+                  v-model="conflictStrategy"
+                  :items="conflictOptions"
+                  label="短 ID 冲突策略"
+                  compact
+                />
+              </div>
+              <p class="text-xs text-muted">
+                选择「分配新短 ID」时将自动改写导入记忆中的相关双链。
+              </p>
             </div>
 
             <!-- 记忆预览列表 -->
@@ -1056,7 +1061,7 @@ const previewFilterOptions = computed(() => [
                         </span>
                         <span v-if="item.kind === 'episode'" class="meta-pill">
                           <UIcon :name="icons.messageSquare" class="pill-icon" aria-hidden="true" />
-                          <span>近期摘要</span>
+                          <span>会话摘要</span>
                         </span>
                         <span v-if="item.skippedReason" class="meta-pill warn">
                           <UIcon :name="icons.revoked" class="pill-icon" aria-hidden="true" />
@@ -1070,8 +1075,8 @@ const previewFilterOptions = computed(() => [
                           <span>
                             {{
                               conflictStrategy === 'skip'
-                                ? '短 ID 已存在（将跳过）'
-                                : '短 ID 已存在（将重分配）'
+                                ? '短 ID 冲突 · 跳过'
+                                : '短 ID 冲突 · 重分配'
                             }}
                           </span>
                         </span>
@@ -1080,7 +1085,7 @@ const previewFilterOptions = computed(() => [
                           class="meta-pill warn"
                         >
                           <UIcon :name="icons.warning" class="pill-icon" aria-hidden="true" />
-                          <span>已有同名记忆（默认跳过）</span>
+                          <span>已有同名 · 跳过</span>
                         </span>
                         <span v-if="item.secretHintLabels.length" class="meta-pill warn">
                           <UIcon :name="icons.shieldAlert" class="pill-icon" aria-hidden="true" />
@@ -1125,10 +1130,13 @@ const previewFilterOptions = computed(() => [
 
             <!-- 凭据元数据预览（绝不显示明文） -->
             <div v-if="preview.credentials.length" class="space-y-2 border-t border-default pt-3">
-              <p class="cred-preview-heading">
-                <UIcon :name="icons.credentials" class="cred-preview-icon" aria-hidden="true" />
-                <span>加密凭据预览（仅显示元数据，已存在项自动跳过）</span>
-              </p>
+              <div class="space-y-0.5">
+                <p class="cred-preview-heading">
+                  <UIcon :name="icons.credentials" class="cred-preview-icon" aria-hidden="true" />
+                  <span>加密凭据预览</span>
+                </p>
+                <p class="text-xs text-muted">仅显示元数据，已存在项自动跳过。</p>
+              </div>
               <ul class="preview-list">
                 <li
                   v-for="cred in preview.credentials"
@@ -1151,11 +1159,11 @@ const previewFilterOptions = computed(() => [
                         <span class="text-sm">{{ cred.label }}</span>
                         <span v-if="cred.exists" class="meta-pill warn">
                           <UIcon :name="icons.revoked" class="pill-icon" aria-hidden="true" />
-                          <span>已存在（将跳过）</span>
+                          <span>已存在 · 跳过</span>
                         </span>
                         <span v-else class="meta-pill">
                           <UIcon :name="icons.lock" class="pill-icon" aria-hidden="true" />
-                          <span>将重封写入</span>
+                          <span>将加密导入</span>
                         </span>
                         <span v-for="r in cred.allowedRealms ?? []" :key="r" class="meta-pill">
                           场域:{{ r }}
