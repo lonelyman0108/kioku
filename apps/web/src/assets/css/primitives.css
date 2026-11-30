@@ -67,25 +67,25 @@
 
   .k-tag.is-ok {
     border-color: color-mix(in srgb, var(--ui-success) 45%, var(--ui-border));
-    background: color-mix(in srgb, var(--ui-success) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-success) 8%, var(--ui-bg));
     color: var(--ui-success);
   }
 
   .k-tag.is-warn {
     border-color: color-mix(in srgb, var(--ui-warning) 45%, var(--ui-border));
-    background: color-mix(in srgb, var(--ui-warning) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-bg));
     color: var(--ui-warning);
   }
 
   .k-tag.is-err {
     border-color: color-mix(in srgb, var(--ui-error) 45%, var(--ui-border));
-    background: color-mix(in srgb, var(--ui-error) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-error) 8%, var(--ui-bg));
     color: var(--ui-error);
   }
 
   .k-tag.is-info {
     border-color: color-mix(in srgb, var(--ui-info) 45%, var(--ui-border));
-    background: color-mix(in srgb, var(--ui-info) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-info) 8%, var(--ui-bg));
     color: var(--ui-info);
   }
 
@@ -119,7 +119,7 @@
     cursor: pointer;
   }
 
-  .k-chip:hover:not(:disabled) {
+  .k-chip:hover:not(:disabled):not(.is-active) {
     border-color: var(--ui-rule);
     background: var(--ui-bg-muted);
     color: var(--ui-text-highlighted);

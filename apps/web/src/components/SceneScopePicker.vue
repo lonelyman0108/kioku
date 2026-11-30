@@ -151,7 +151,6 @@ function setUniversal() {
           限定场景
         </UButton>
       </div>
-      <span v-if="!expanded" class="text-xs text-muted">不限场景</span>
     </div>
 
     <div v-if="expanded" class="scope-grid">

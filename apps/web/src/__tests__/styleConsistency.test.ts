@@ -147,17 +147,32 @@ describe('全站界面样式一致性约束', () => {
   it('公共组件样式层与全部 Vue 文件严守纸墨零阴影、零硬编码与字号约束', () => {
     expect(sharedCssEntries.length).toBeGreaterThanOrEqual(4)
 
+    const isWrappedInLayerComponents = (stripped: string): boolean => {
+      const text = stripped.trim()
+      const head = /^@layer\s+components\s*\{/.exec(text)
+      if (!head || !text.endsWith('}')) return false
+      let depth = 0
+      for (let i = head[0].length - 1; i < text.length; i++) {
+        if (text[i] === '{') depth++
+        else if (text[i] === '}') {
+          depth--
+          if (depth === 0) return i === text.length - 1
+        }
+      }
+      return false
+    }
+
     const violations: string[] = []
     for (const [name, raw] of sharedCssEntries) {
       const css = raw.replace(/\/\*[\s\S]*?\*\//g, '')
-      if (!css.includes('@layer components')) {
-        violations.push(`${name}: 缺少 @layer components 包裹`)
+      if (!isWrappedInLayerComponents(css)) {
+        violations.push(`${name}: 未完整包裹在单个 @layer components { ... } 块内`)
       }
       if (/#[0-9a-f]{3,8}\b/i.test(css)) {
         violations.push(`${name}: 出现十六进制硬编码色值`)
       }
-      if (/\b(?:rgba?|hsla?)\s*\(/i.test(css)) {
-        violations.push(`${name}: 出现 rgb()/hsl() 硬编码色值`)
+      if (/(?<![-\w])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/i.test(css)) {
+        violations.push(`${name}: 出现硬编码函数色值`)
       }
       if (
         /PingFang|Microsoft YaHei|Noto Sans|SF Mono|Menlo|Consolas|-apple-system|BlinkMacSystemFont/i.test(
@@ -166,22 +181,22 @@ describe('全站界面样式一致性约束', () => {
       ) {
         violations.push(`${name}: 出现硬编码字体名`)
       }
-      for (const m of css.matchAll(/font-family\s*:\s*([^;]+)/gi)) {
+      for (const m of css.matchAll(/(?<![-\w])font-family\s*:\s*([^;{}]+)/gi)) {
         const val = m[1]!.trim()
         if (!/^(?:var\(--font-[\w-]+\)|inherit)$/.test(val)) {
           violations.push(`${name}: font-family 未使用字体变量 (${val})`)
         }
       }
-      if (/\bbox-shadow\s*:/i.test(css)) {
+      if (/(?<![-\w])box-shadow\s*:/i.test(css)) {
         violations.push(`${name}: 出现禁止的 box-shadow`)
       }
-      for (const m of css.matchAll(/\bborder-[\w-]*radius\s*:\s*([^;]+)/gi)) {
+      for (const m of css.matchAll(/(?<![-\w])border-[\w-]*radius\s*:\s*([^;{}]+)/gi)) {
         const val = m[1]!.trim()
         if (!/^0(?:px|rem|em|%)?$/.test(val)) {
           violations.push(`${name}: 出现非零 border-radius (${val})`)
         }
       }
-      if (/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/i.test(css)) {
+      if (/(?<![-\w])font-size\s*:\s*(?:[0-9]|1[01])(?:\.\d+)?px/i.test(css)) {
         violations.push(`${name}: 出现小于 12px 的字号`)
       }
       if (/!\s*important\b/i.test(css)) {
@@ -192,7 +207,8 @@ describe('全站界面样式一致性约束', () => {
 
     const shadowedVueFiles: string[] = []
     for (const [path, source] of Object.entries(vueFiles)) {
-      if (/\bbox-shadow\s*:/i.test(source)) {
+      const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '')
+      if (/(?<![-\w])box-shadow\s*:/i.test(stripped)) {
         shadowedVueFiles.push(path)
       }
     }

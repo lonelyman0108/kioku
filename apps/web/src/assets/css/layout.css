@@ -52,7 +52,7 @@
 
   .k-splitter:hover::after,
   .k-splitter:focus-visible::after,
-  .is-resizing .k-splitter::after {
+  .k-splitter.is-resizing::after {
     opacity: 1;
   }
 
