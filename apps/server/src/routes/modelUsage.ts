@@ -17,6 +17,7 @@ import {
   type ModelCostCurrency,
   type ModelErrorCategory,
   type ModelKind,
+  type ModelPricingRule,
   type ModelUsageCostTotal,
   type ModelUsageGranularity,
   type ModelUsageModelStat,
@@ -33,6 +34,7 @@ import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { MemoryError } from '../memory/errors'
 import {
+  estimateCallCostMicros,
   loadModelUsageConfig,
   saveModelUsageConfig,
   toPublicModelUsageConfig,
@@ -62,7 +64,7 @@ const overviewRoute = createRoute({
   method: 'get',
   path: '/console/models/usage/overview',
   tags: ['model-usage'],
-  summary: '获取指定时间窗内的模型调用量、token、耗时、费用与分类汇总',
+  summary: '获取指定时间窗内的模型调用量、token、耗时、按当前单价实时估算的费用与分类汇总',
   request: { query: ModelUsageOverviewQuery },
   responses: { 200: jsonResponse('调用量总览', ModelUsageOverviewResponse), ...errors },
 })
@@ -89,7 +91,7 @@ const logDetailRoute = createRoute({
   method: 'get',
   path: '/console/models/usage/logs/{id}',
   tags: ['model-usage'],
-  summary: '获取单条模型调用日志详情（含重试时间线、关联记忆与脱敏预览）',
+  summary: '获取单条模型调用日志详情（含重试时间线、关联记忆与内容预览）',
   request: { params: LogIdParams },
   responses: { 200: jsonResponse('调用日志详情', ModelCallLogDetail), ...errors },
 })
@@ -98,7 +100,7 @@ const getConfigRoute = createRoute({
   method: 'get',
   path: '/console/models/usage/config',
   tags: ['model-usage'],
-  summary: '读取调用日志保留期、脱敏预览开关与本地模型单价配置',
+  summary: '读取调用日志保留期、内容预览开关与模型单价配置',
   responses: { 200: jsonResponse('统计与单价配置', ModelUsageConfigResponse), ...errors },
 })
 
@@ -106,7 +108,7 @@ const putConfigRoute = createRoute({
   method: 'put',
   path: '/console/models/usage/config',
   tags: ['model-usage'],
-  summary: '保存调用日志保留期、脱敏预览开关与本地模型单价配置',
+  summary: '保存调用日志保留期、内容预览开关与模型单价配置',
   request: { body: jsonBody(UpdateModelUsageConfigRequest) },
   responses: { 200: jsonResponse('更新后的配置', ModelUsageConfigResponse), ...errors },
 })
@@ -115,7 +117,7 @@ const purgeRoute = createRoute({
   method: 'post',
   path: '/console/models/usage/purge',
   tags: ['model-usage'],
-  summary: '手工清理历史模型调用日志与日汇总',
+  summary: '清空调用日志与按日汇总',
   request: {
     body: {
       required: false,
@@ -177,6 +179,105 @@ function toNullableInt(val: unknown): number | null {
 function computeRate(numerator: number, denominator: number): number | null {
   if (denominator <= 0) return null
   return Number(Math.min(1, Math.max(0, numerator / denominator)).toFixed(4))
+}
+
+type CurrencyCostAcc = Map<ModelCostCurrency, { amountMicros: number; pricedCalls: number }>
+
+function addCurrencyCost(
+  acc: CurrencyCostAcc,
+  currency: ModelCostCurrency,
+  amountMicros: number,
+  pricedCalls: number,
+): void {
+  if (pricedCalls <= 0) return
+  const prev = acc.get(currency)
+  if (prev) {
+    prev.amountMicros = Math.min(Number.MAX_SAFE_INTEGER, prev.amountMicros + amountMicros)
+    prev.pricedCalls += pricedCalls
+  } else {
+    acc.set(currency, { amountMicros, pricedCalls })
+  }
+}
+
+function toCostList(acc: CurrencyCostAcc): ModelUsageCostTotal[] {
+  return [...acc.entries()]
+    .map(([currency, v]) => ({
+      currency,
+      amountMicros: v.amountMicros,
+      pricedCalls: v.pricedCalls,
+    }))
+    .sort((a, b) => a.currency.localeCompare(b.currency))
+}
+
+const logHasPromptExpr = sql<boolean>`${modelCallLogs.promptTokens} is not null`
+const logHasCompletionExpr = sql<boolean>`${modelCallLogs.completionTokens} is not null`
+const logHasTotalExpr = sql<boolean>`${modelCallLogs.totalTokens} is not null`
+const logClampedCachedExpr = sql<string>`coalesce(sum(least(greatest(0, coalesce(${modelCallLogs.promptTokens}, 0)), greatest(0, coalesce(${modelCallLogs.cachedPromptTokens}, 0)))), 0)`
+const dailyClampedCachedExpr = sql<string>`coalesce(sum(least(greatest(0, ${modelUsageDaily.promptTokens}), greatest(0, ${modelUsageDaily.cachedPromptTokens}))), 0)`
+const dailyEmbedTokensExpr = sql<string>`coalesce(sum(greatest(0, case when ${modelUsageDaily.promptTokens} > 0 then ${modelUsageDaily.promptTokens} else ${modelUsageDaily.totalTokens} end)), 0)`
+
+function estimateLogGroupCost(
+  pricing: readonly ModelPricingRule[],
+  group: {
+    modelKind: ModelKind
+    requestedModel: string
+    responseModel: string | null
+    hasPrompt: boolean
+    hasCompletion: boolean
+    hasTotal: boolean
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+    clampedCachedPromptTokens: number
+  },
+) {
+  return estimateCallCostMicros(pricing, {
+    modelKind: group.modelKind,
+    requestedModel: group.requestedModel,
+    responseModel: group.responseModel,
+    promptTokens: group.hasPrompt ? group.promptTokens : null,
+    completionTokens: group.hasCompletion ? group.completionTokens : null,
+    totalTokens: group.hasTotal ? group.totalTokens : null,
+    cachedPromptTokens: group.hasPrompt ? group.clampedCachedPromptTokens : null,
+  })
+}
+
+function estimateDailyGroupCost(
+  pricing: readonly ModelPricingRule[],
+  group: {
+    modelKind: ModelKind
+    requestedModel: string
+    usageReportedCalls: number
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+    embedTokens: number
+    clampedCachedPromptTokens: number
+  },
+) {
+  if (group.usageReportedCalls <= 0) {
+    return { estimatedCostMicros: null, costCurrency: null }
+  }
+  if (group.modelKind === 'embedding') {
+    return estimateCallCostMicros(pricing, {
+      modelKind: 'embedding',
+      requestedModel: group.requestedModel,
+      responseModel: null,
+      promptTokens: group.embedTokens,
+      completionTokens: null,
+      totalTokens: group.embedTokens,
+      cachedPromptTokens: null,
+    })
+  }
+  return estimateCallCostMicros(pricing, {
+    modelKind: 'chat_llm',
+    requestedModel: group.requestedModel,
+    responseModel: null,
+    promptTokens: group.promptTokens,
+    completionTokens: group.completionTokens,
+    totalTokens: group.totalTokens,
+    cachedPromptTokens: group.clampedCachedPromptTokens,
+  })
 }
 
 function summarizeCostList(costs: readonly ModelUsageCostTotal[]): {
@@ -281,10 +382,25 @@ function buildEmptyBucketKeys(
 function toLogListItem(
   row: Omit<
     typeof modelCallLogs.$inferSelect,
-    'payloadPreview' | 'retryAttempts' | 'entryIds' | 'upstreamRequestId'
+    | 'payloadPreview'
+    | 'retryAttempts'
+    | 'entryIds'
+    | 'upstreamRequestId'
+    | 'estimatedCostMicros'
+    | 'costCurrency'
   >,
   hasPreview: boolean,
+  pricing: readonly ModelPricingRule[],
 ): ModelCallLogItem {
+  const cost = estimateCallCostMicros(pricing, {
+    modelKind: row.modelKind,
+    requestedModel: row.requestedModel,
+    responseModel: row.responseModel,
+    promptTokens: row.promptTokens,
+    completionTokens: row.completionTokens,
+    totalTokens: row.totalTokens,
+    cachedPromptTokens: row.cachedPromptTokens,
+  })
   return {
     id: row.id,
     modelKind: row.modelKind,
@@ -316,8 +432,8 @@ function toLogListItem(
     inputCount: row.inputCount,
     inputChars: row.inputChars,
     outputChars: row.outputChars,
-    estimatedCostMicros: row.estimatedCostMicros,
-    costCurrency: row.costCurrency,
+    estimatedCostMicros: cost.estimatedCostMicros,
+    costCurrency: cost.costCurrency,
     entryShortIds: row.entryShortIds ?? [],
     dreamRunId: row.dreamRunId,
     jobId: row.jobId,
@@ -378,93 +494,48 @@ export function modelUsageRoutes(deps: Deps) {
           }),
         )
 
-        const [summaryRows, costRows, purposeRows, modelRows] = await Promise.all([
-          deps.db
-            .select({
-              totalCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
-              okCalls: sql<string>`coalesce(sum(${modelUsageDaily.okCount}), 0)`,
-              errorCalls: sql<string>`coalesce(sum(${modelUsageDaily.errorCount}), 0)`,
-              cancelledCalls: sql<string>`coalesce(sum(${modelUsageDaily.cancelledCount}), 0)`,
-              usageReportedCalls: sql<string>`coalesce(sum(${modelUsageDaily.usageReportedCount}), 0)`,
-              promptTokens: sql<string>`coalesce(sum(${modelUsageDaily.promptTokens}), 0)`,
-              completionTokens: sql<string>`coalesce(sum(${modelUsageDaily.completionTokens}), 0)`,
-              cachedPromptTokens: sql<string>`coalesce(sum(${modelUsageDaily.cachedPromptTokens}), 0)`,
-              cacheWriteTokens: sql<string>`coalesce(sum(${modelUsageDaily.cacheWriteTokens}), 0)`,
-              reasoningTokens: sql<string>`coalesce(sum(${modelUsageDaily.reasoningTokens}), 0)`,
-              totalTokens: sql<string>`coalesce(sum(${modelUsageDaily.totalTokens}), 0)`,
-              totalDurationMs: sql<string>`coalesce(sum(${modelUsageDaily.totalDurationMs}), 0)`,
-            })
-            .from(modelUsageDaily)
-            .where(dailyWhere),
-          deps.db
-            .select({
-              currency: modelUsageDaily.costCurrency,
-              amountMicros: sql<string>`coalesce(sum(${modelUsageDaily.estimatedCostMicros}), 0)`,
-              pricedCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
-            })
-            .from(modelUsageDaily)
-            .where(and(dailyWhere, sql`${modelUsageDaily.costCurrency} in ('USD', 'CNY')`))
-            .groupBy(modelUsageDaily.costCurrency),
-          deps.db
-            .select({
-              purpose: modelUsageDaily.purpose,
-              costCurrency: modelUsageDaily.costCurrency,
-              totalCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
-              errorCalls: sql<string>`coalesce(sum(${modelUsageDaily.errorCount}), 0)`,
-              promptTokens: sql<string>`coalesce(sum(${modelUsageDaily.promptTokens}), 0)`,
-              completionTokens: sql<string>`coalesce(sum(${modelUsageDaily.completionTokens}), 0)`,
-              totalTokens: sql<string>`coalesce(sum(${modelUsageDaily.totalTokens}), 0)`,
-              totalDurationMs: sql<string>`coalesce(sum(${modelUsageDaily.totalDurationMs}), 0)`,
-              estimatedCostMicros: sql<string>`coalesce(sum(${modelUsageDaily.estimatedCostMicros}), 0)`,
-            })
-            .from(modelUsageDaily)
-            .where(dailyWhere)
-            .groupBy(modelUsageDaily.purpose, modelUsageDaily.costCurrency),
-          deps.db
-            .select({
-              modelKind: modelUsageDaily.modelKind,
-              model: modelUsageDaily.requestedModel,
-              costCurrency: modelUsageDaily.costCurrency,
-              totalCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
-              errorCalls: sql<string>`coalesce(sum(${modelUsageDaily.errorCount}), 0)`,
-              promptTokens: sql<string>`coalesce(sum(${modelUsageDaily.promptTokens}), 0)`,
-              completionTokens: sql<string>`coalesce(sum(${modelUsageDaily.completionTokens}), 0)`,
-              cachedPromptTokens: sql<string>`coalesce(sum(${modelUsageDaily.cachedPromptTokens}), 0)`,
-              totalTokens: sql<string>`coalesce(sum(${modelUsageDaily.totalTokens}), 0)`,
-              totalDurationMs: sql<string>`coalesce(sum(${modelUsageDaily.totalDurationMs}), 0)`,
-              estimatedCostMicros: sql<string>`coalesce(sum(${modelUsageDaily.estimatedCostMicros}), 0)`,
-            })
-            .from(modelUsageDaily)
-            .where(dailyWhere)
-            .groupBy(
-              modelUsageDaily.modelKind,
-              modelUsageDaily.requestedModel,
-              modelUsageDaily.costCurrency,
-            ),
-        ])
+        // 忽略历史残存的 cost_currency 分裂行，按模型与用途合并后依据当前单价实时估算
+        const dailyRows = await deps.db
+          .select({
+            modelKind: modelUsageDaily.modelKind,
+            model: modelUsageDaily.requestedModel,
+            purpose: modelUsageDaily.purpose,
+            totalCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
+            okCalls: sql<string>`coalesce(sum(${modelUsageDaily.okCount}), 0)`,
+            errorCalls: sql<string>`coalesce(sum(${modelUsageDaily.errorCount}), 0)`,
+            cancelledCalls: sql<string>`coalesce(sum(${modelUsageDaily.cancelledCount}), 0)`,
+            usageReportedCalls: sql<string>`coalesce(sum(${modelUsageDaily.usageReportedCount}), 0)`,
+            promptTokens: sql<string>`coalesce(sum(${modelUsageDaily.promptTokens}), 0)`,
+            completionTokens: sql<string>`coalesce(sum(${modelUsageDaily.completionTokens}), 0)`,
+            cachedPromptTokens: sql<string>`coalesce(sum(${modelUsageDaily.cachedPromptTokens}), 0)`,
+            clampedCachedPromptTokens: dailyClampedCachedExpr,
+            embedTokens: dailyEmbedTokensExpr,
+            cacheWriteTokens: sql<string>`coalesce(sum(${modelUsageDaily.cacheWriteTokens}), 0)`,
+            reasoningTokens: sql<string>`coalesce(sum(${modelUsageDaily.reasoningTokens}), 0)`,
+            totalTokens: sql<string>`coalesce(sum(${modelUsageDaily.totalTokens}), 0)`,
+            totalDurationMs: sql<string>`coalesce(sum(${modelUsageDaily.totalDurationMs}), 0)`,
+          })
+          .from(modelUsageDaily)
+          .where(dailyWhere)
+          .groupBy(
+            modelUsageDaily.modelKind,
+            modelUsageDaily.requestedModel,
+            modelUsageDaily.purpose,
+          )
 
-        const s = summaryRows[0]
-        const totalCalls = toInt(s?.totalCalls)
-        const okCalls = toInt(s?.okCalls)
-        const errorCalls = toInt(s?.errorCalls)
-        const cancelledCalls = toInt(s?.cancelledCalls)
-        const usageReportedCalls = toInt(s?.usageReportedCalls)
-        const promptTokens = toInt(s?.promptTokens)
-        const completionTokens = toInt(s?.completionTokens)
-        const cachedPromptTokens = toInt(s?.cachedPromptTokens)
-        const cacheWriteTokens = toInt(s?.cacheWriteTokens)
-        const reasoningTokens = toInt(s?.reasoningTokens)
-        const totalTokens = toInt(s?.totalTokens)
-        const totalDurationMs = toInt(s?.totalDurationMs)
-
-        const estimatedCosts: ModelUsageCostTotal[] = costRows
-          .filter((r) => r.currency === 'USD' || r.currency === 'CNY')
-          .map((r) => ({
-            currency: r.currency as ModelCostCurrency,
-            amountMicros: toInt(r.amountMicros),
-            pricedCalls: toInt(r.pricedCalls),
-          }))
-          .sort((a, b) => a.currency.localeCompare(b.currency))
+        let totalCalls = 0
+        let okCalls = 0
+        let errorCalls = 0
+        let cancelledCalls = 0
+        let usageReportedCalls = 0
+        let promptTokens = 0
+        let completionTokens = 0
+        let cachedPromptTokens = 0
+        let cacheWriteTokens = 0
+        let reasoningTokens = 0
+        let totalTokens = 0
+        let totalDurationMs = 0
+        const summaryCosts: CurrencyCostAcc = new Map()
 
         const purposeAgg = new Map<
           ModelCallPurpose,
@@ -475,51 +546,9 @@ export function modelUsageRoutes(deps: Deps) {
             completionTokens: number
             totalTokens: number
             totalDurationMs: number
-            costs: ModelUsageCostTotal[]
+            costs: CurrencyCostAcc
           }
         >()
-        for (const row of purposeRows) {
-          let item = purposeAgg.get(row.purpose)
-          if (!item) {
-            item = {
-              totalCalls: 0,
-              errorCalls: 0,
-              promptTokens: 0,
-              completionTokens: 0,
-              totalTokens: 0,
-              totalDurationMs: 0,
-              costs: [],
-            }
-            purposeAgg.set(row.purpose, item)
-          }
-          const calls = toInt(row.totalCalls)
-          item.totalCalls += calls
-          item.errorCalls += toInt(row.errorCalls)
-          item.promptTokens += toInt(row.promptTokens)
-          item.completionTokens += toInt(row.completionTokens)
-          item.totalTokens += toInt(row.totalTokens)
-          item.totalDurationMs += toInt(row.totalDurationMs)
-          if (row.costCurrency === 'USD' || row.costCurrency === 'CNY') {
-            item.costs.push({
-              currency: row.costCurrency,
-              amountMicros: toInt(row.estimatedCostMicros),
-              pricedCalls: calls,
-            })
-          }
-        }
-        const byPurpose: ModelUsagePurposeStat[] = [...purposeAgg.entries()]
-          .map(([purpose, v]) => ({
-            purpose,
-            totalCalls: v.totalCalls,
-            errorCalls: v.errorCalls,
-            promptTokens: v.promptTokens,
-            completionTokens: v.completionTokens,
-            totalTokens: v.totalTokens,
-            avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
-            ...summarizeCostList(v.costs),
-          }))
-          .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
-
         const modelAgg = new Map<
           string,
           {
@@ -532,14 +561,63 @@ export function modelUsageRoutes(deps: Deps) {
             cachedPromptTokens: number
             totalTokens: number
             totalDurationMs: number
-            costs: ModelUsageCostTotal[]
+            costs: CurrencyCostAcc
           }
         >()
-        for (const row of modelRows) {
-          const key = `${row.modelKind}\0${row.model}`
-          let item = modelAgg.get(key)
-          if (!item) {
-            item = {
+
+        for (const row of dailyRows) {
+          const calls = toInt(row.totalCalls)
+          const ok = toInt(row.okCalls)
+          const err = toInt(row.errorCalls)
+          const cancelled = toInt(row.cancelledCalls)
+          const reported = toInt(row.usageReportedCalls)
+          const pTokens = toInt(row.promptTokens)
+          const cTokens = toInt(row.completionTokens)
+          const cachedTokens = toInt(row.cachedPromptTokens)
+          const clampedCached = toInt(row.clampedCachedPromptTokens)
+          const embedTokens = toInt(row.embedTokens)
+          const cWrite = toInt(row.cacheWriteTokens)
+          const rTokens = toInt(row.reasoningTokens)
+          const tTokens = toInt(row.totalTokens)
+          const durMs = toInt(row.totalDurationMs)
+
+          totalCalls += calls
+          okCalls += ok
+          errorCalls += err
+          cancelledCalls += cancelled
+          usageReportedCalls += reported
+          promptTokens += pTokens
+          completionTokens += cTokens
+          cachedPromptTokens += cachedTokens
+          cacheWriteTokens += cWrite
+          reasoningTokens += rTokens
+          totalTokens += tTokens
+          totalDurationMs += durMs
+
+          let purposeItem = purposeAgg.get(row.purpose)
+          if (!purposeItem) {
+            purposeItem = {
+              totalCalls: 0,
+              errorCalls: 0,
+              promptTokens: 0,
+              completionTokens: 0,
+              totalTokens: 0,
+              totalDurationMs: 0,
+              costs: new Map(),
+            }
+            purposeAgg.set(row.purpose, purposeItem)
+          }
+          purposeItem.totalCalls += calls
+          purposeItem.errorCalls += err
+          purposeItem.promptTokens += pTokens
+          purposeItem.completionTokens += cTokens
+          purposeItem.totalTokens += tTokens
+          purposeItem.totalDurationMs += durMs
+
+          const modelKey = `${row.modelKind}\0${row.model}`
+          let modelItem = modelAgg.get(modelKey)
+          if (!modelItem) {
+            modelItem = {
               modelKind: row.modelKind,
               model: row.model,
               totalCalls: 0,
@@ -549,26 +627,54 @@ export function modelUsageRoutes(deps: Deps) {
               cachedPromptTokens: 0,
               totalTokens: 0,
               totalDurationMs: 0,
-              costs: [],
+              costs: new Map(),
             }
-            modelAgg.set(key, item)
+            modelAgg.set(modelKey, modelItem)
           }
-          const calls = toInt(row.totalCalls)
-          item.totalCalls += calls
-          item.errorCalls += toInt(row.errorCalls)
-          item.promptTokens += toInt(row.promptTokens)
-          item.completionTokens += toInt(row.completionTokens)
-          item.cachedPromptTokens += toInt(row.cachedPromptTokens)
-          item.totalTokens += toInt(row.totalTokens)
-          item.totalDurationMs += toInt(row.totalDurationMs)
-          if (row.costCurrency === 'USD' || row.costCurrency === 'CNY') {
-            item.costs.push({
-              currency: row.costCurrency,
-              amountMicros: toInt(row.estimatedCostMicros),
-              pricedCalls: calls,
-            })
+          modelItem.totalCalls += calls
+          modelItem.errorCalls += err
+          modelItem.promptTokens += pTokens
+          modelItem.completionTokens += cTokens
+          modelItem.cachedPromptTokens += cachedTokens
+          modelItem.totalTokens += tTokens
+          modelItem.totalDurationMs += durMs
+
+          const cost = estimateDailyGroupCost(config.pricing, {
+            modelKind: row.modelKind,
+            requestedModel: row.model,
+            usageReportedCalls: reported,
+            promptTokens: pTokens,
+            completionTokens: cTokens,
+            totalTokens: tTokens,
+            embedTokens,
+            clampedCachedPromptTokens: clampedCached,
+          })
+          if (cost.estimatedCostMicros !== null && cost.costCurrency !== null) {
+            addCurrencyCost(summaryCosts, cost.costCurrency, cost.estimatedCostMicros, reported)
+            addCurrencyCost(
+              purposeItem.costs,
+              cost.costCurrency,
+              cost.estimatedCostMicros,
+              reported,
+            )
+            addCurrencyCost(modelItem.costs, cost.costCurrency, cost.estimatedCostMicros, reported)
           }
         }
+
+        const estimatedCosts = toCostList(summaryCosts)
+        const byPurpose: ModelUsagePurposeStat[] = [...purposeAgg.entries()]
+          .map(([purpose, v]) => ({
+            purpose,
+            totalCalls: v.totalCalls,
+            errorCalls: v.errorCalls,
+            promptTokens: v.promptTokens,
+            completionTokens: v.completionTokens,
+            totalTokens: v.totalTokens,
+            avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
+            ...summarizeCostList(toCostList(v.costs)),
+          }))
+          .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
+
         const byModel: ModelUsageModelStat[] = [...modelAgg.values()]
           .map((v) => ({
             modelKind: v.modelKind,
@@ -581,7 +687,7 @@ export function modelUsageRoutes(deps: Deps) {
             cacheHitRate: computeRate(v.cachedPromptTokens, v.promptTokens),
             totalTokens: v.totalTokens,
             avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
-            ...summarizeCostList(v.costs),
+            ...summarizeCostList(toCostList(v.costs)),
           }))
           .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
 
@@ -618,103 +724,55 @@ export function modelUsageRoutes(deps: Deps) {
         )
       }
 
-      const [summaryRows, costRows, purposeRows, modelRows] = await Promise.all([
-        deps.db
-          .select({
-            totalCalls: sql<string>`count(*)`,
-            okCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'ok')`,
-            errorCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'error')`,
-            cancelledCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'cancelled')`,
-            usageReportedCalls: sql<string>`count(*) filter (where ${modelCallLogs.usageStatus} <> 'missing')`,
-            promptTokens: sql<string>`coalesce(sum(${modelCallLogs.promptTokens}), 0)`,
-            completionTokens: sql<string>`coalesce(sum(${modelCallLogs.completionTokens}), 0)`,
-            cachedPromptTokens: sql<string>`coalesce(sum(${modelCallLogs.cachedPromptTokens}), 0)`,
-            cacheWriteTokens: sql<string>`coalesce(sum(${modelCallLogs.cacheWriteTokens}), 0)`,
-            reasoningTokens: sql<string>`coalesce(sum(${modelCallLogs.reasoningTokens}), 0)`,
-            totalTokens: sql<string>`coalesce(sum(${modelCallLogs.totalTokens}), 0)`,
-            totalDurationMs: sql<string>`coalesce(sum(${modelCallLogs.durationMs}), 0)`,
-          })
-          .from(modelCallLogs)
-          .where(logsWhere),
-        deps.db
-          .select({
-            currency: modelCallLogs.costCurrency,
-            amountMicros: sql<string>`coalesce(sum(${modelCallLogs.estimatedCostMicros}), 0)`,
-            pricedCalls: sql<string>`count(*)`,
-          })
-          .from(modelCallLogs)
-          .where(
-            and(
-              logsWhere,
-              sql`${modelCallLogs.costCurrency} is not null and ${modelCallLogs.estimatedCostMicros} is not null`,
-            ),
-          )
-          .groupBy(modelCallLogs.costCurrency),
-        deps.db
-          .select({
-            purpose: modelCallLogs.purpose,
-            costCurrency: modelCallLogs.costCurrency,
-            totalCalls: sql<string>`count(*)`,
-            errorCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'error')`,
-            promptTokens: sql<string>`coalesce(sum(${modelCallLogs.promptTokens}), 0)`,
-            completionTokens: sql<string>`coalesce(sum(${modelCallLogs.completionTokens}), 0)`,
-            totalTokens: sql<string>`coalesce(sum(${modelCallLogs.totalTokens}), 0)`,
-            totalDurationMs: sql<string>`coalesce(sum(${modelCallLogs.durationMs}), 0)`,
-            estimatedCostMicros: sql<string>`coalesce(sum(${modelCallLogs.estimatedCostMicros}), 0)`,
-            pricedCalls: sql<string>`count(*) filter (where ${modelCallLogs.estimatedCostMicros} is not null)`,
-          })
-          .from(modelCallLogs)
-          .where(logsWhere)
-          .groupBy(modelCallLogs.purpose, modelCallLogs.costCurrency),
-        deps.db
-          .select({
-            modelKind: modelCallLogs.modelKind,
-            model: modelCallLogs.requestedModel,
-            costCurrency: modelCallLogs.costCurrency,
-            totalCalls: sql<string>`count(*)`,
-            errorCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'error')`,
-            promptTokens: sql<string>`coalesce(sum(${modelCallLogs.promptTokens}), 0)`,
-            completionTokens: sql<string>`coalesce(sum(${modelCallLogs.completionTokens}), 0)`,
-            cachedPromptTokens: sql<string>`coalesce(sum(${modelCallLogs.cachedPromptTokens}), 0)`,
-            totalTokens: sql<string>`coalesce(sum(${modelCallLogs.totalTokens}), 0)`,
-            totalDurationMs: sql<string>`coalesce(sum(${modelCallLogs.durationMs}), 0)`,
-            estimatedCostMicros: sql<string>`coalesce(sum(${modelCallLogs.estimatedCostMicros}), 0)`,
-            pricedCalls: sql<string>`count(*) filter (where ${modelCallLogs.estimatedCostMicros} is not null)`,
-          })
-          .from(modelCallLogs)
-          .where(logsWhere)
-          .groupBy(
-            modelCallLogs.modelKind,
-            modelCallLogs.requestedModel,
-            modelCallLogs.costCurrency,
-          ),
-      ])
-
-      const s = summaryRows[0]
-      const totalCalls = toInt(s?.totalCalls)
-      const okCalls = toInt(s?.okCalls)
-      const errorCalls = toInt(s?.errorCalls)
-      const cancelledCalls = toInt(s?.cancelledCalls)
-      const usageReportedCalls = toInt(s?.usageReportedCalls)
-      const promptTokens = toInt(s?.promptTokens)
-      const completionTokens = toInt(s?.completionTokens)
-      const cachedPromptTokens = toInt(s?.cachedPromptTokens)
-      const cacheWriteTokens = toInt(s?.cacheWriteTokens)
-      const reasoningTokens = toInt(s?.reasoningTokens)
-      const totalTokens = toInt(s?.totalTokens)
-      const totalDurationMs = toInt(s?.totalDurationMs)
-
-      const estimatedCosts: ModelUsageCostTotal[] = costRows
-        .filter(
-          (r): r is { currency: ModelCostCurrency; amountMicros: string; pricedCalls: string } =>
-            r.currency === 'USD' || r.currency === 'CNY',
+      // 按计费口径分组聚合，逐行截断 cached_prompt_tokens 防止跨行溢出，再按当前单价实时估算
+      const logGroups = await deps.db
+        .select({
+          modelKind: modelCallLogs.modelKind,
+          requestedModel: modelCallLogs.requestedModel,
+          responseModel: modelCallLogs.responseModel,
+          purpose: modelCallLogs.purpose,
+          hasPrompt: logHasPromptExpr,
+          hasCompletion: logHasCompletionExpr,
+          hasTotal: logHasTotalExpr,
+          totalCalls: sql<string>`count(*)`,
+          okCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'ok')`,
+          errorCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'error')`,
+          cancelledCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'cancelled')`,
+          usageReportedCalls: sql<string>`count(*) filter (where ${modelCallLogs.usageStatus} <> 'missing')`,
+          promptTokens: sql<string>`coalesce(sum(${modelCallLogs.promptTokens}), 0)`,
+          completionTokens: sql<string>`coalesce(sum(${modelCallLogs.completionTokens}), 0)`,
+          cachedPromptTokens: sql<string>`coalesce(sum(${modelCallLogs.cachedPromptTokens}), 0)`,
+          clampedCachedPromptTokens: logClampedCachedExpr,
+          cacheWriteTokens: sql<string>`coalesce(sum(${modelCallLogs.cacheWriteTokens}), 0)`,
+          reasoningTokens: sql<string>`coalesce(sum(${modelCallLogs.reasoningTokens}), 0)`,
+          totalTokens: sql<string>`coalesce(sum(${modelCallLogs.totalTokens}), 0)`,
+          totalDurationMs: sql<string>`coalesce(sum(${modelCallLogs.durationMs}), 0)`,
+        })
+        .from(modelCallLogs)
+        .where(logsWhere)
+        .groupBy(
+          modelCallLogs.modelKind,
+          modelCallLogs.requestedModel,
+          modelCallLogs.responseModel,
+          modelCallLogs.purpose,
+          logHasPromptExpr,
+          logHasCompletionExpr,
+          logHasTotalExpr,
         )
-        .map((r) => ({
-          currency: r.currency,
-          amountMicros: toInt(r.amountMicros),
-          pricedCalls: toInt(r.pricedCalls),
-        }))
-        .sort((a, b) => a.currency.localeCompare(b.currency))
+
+      let totalCalls = 0
+      let okCalls = 0
+      let errorCalls = 0
+      let cancelledCalls = 0
+      let usageReportedCalls = 0
+      let promptTokens = 0
+      let completionTokens = 0
+      let cachedPromptTokens = 0
+      let cacheWriteTokens = 0
+      let reasoningTokens = 0
+      let totalTokens = 0
+      let totalDurationMs = 0
+      const summaryCosts: CurrencyCostAcc = new Map()
 
       const purposeAgg = new Map<
         ModelCallPurpose,
@@ -725,51 +783,9 @@ export function modelUsageRoutes(deps: Deps) {
           completionTokens: number
           totalTokens: number
           totalDurationMs: number
-          costs: ModelUsageCostTotal[]
+          costs: CurrencyCostAcc
         }
       >()
-      for (const row of purposeRows) {
-        let item = purposeAgg.get(row.purpose)
-        if (!item) {
-          item = {
-            totalCalls: 0,
-            errorCalls: 0,
-            promptTokens: 0,
-            completionTokens: 0,
-            totalTokens: 0,
-            totalDurationMs: 0,
-            costs: [],
-          }
-          purposeAgg.set(row.purpose, item)
-        }
-        item.totalCalls += toInt(row.totalCalls)
-        item.errorCalls += toInt(row.errorCalls)
-        item.promptTokens += toInt(row.promptTokens)
-        item.completionTokens += toInt(row.completionTokens)
-        item.totalTokens += toInt(row.totalTokens)
-        item.totalDurationMs += toInt(row.totalDurationMs)
-        const priced = toInt(row.pricedCalls)
-        if (priced > 0 && (row.costCurrency === 'USD' || row.costCurrency === 'CNY')) {
-          item.costs.push({
-            currency: row.costCurrency,
-            amountMicros: toInt(row.estimatedCostMicros),
-            pricedCalls: priced,
-          })
-        }
-      }
-      const byPurpose: ModelUsagePurposeStat[] = [...purposeAgg.entries()]
-        .map(([purpose, v]) => ({
-          purpose,
-          totalCalls: v.totalCalls,
-          errorCalls: v.errorCalls,
-          promptTokens: v.promptTokens,
-          completionTokens: v.completionTokens,
-          totalTokens: v.totalTokens,
-          avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
-          ...summarizeCostList(v.costs),
-        }))
-        .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
-
       const modelAgg = new Map<
         string,
         {
@@ -782,16 +798,64 @@ export function modelUsageRoutes(deps: Deps) {
           cachedPromptTokens: number
           totalTokens: number
           totalDurationMs: number
-          costs: ModelUsageCostTotal[]
+          costs: CurrencyCostAcc
         }
       >()
-      for (const row of modelRows) {
-        const key = `${row.modelKind}\0${row.model}`
-        let item = modelAgg.get(key)
-        if (!item) {
-          item = {
+
+      for (const row of logGroups) {
+        const calls = toInt(row.totalCalls)
+        const ok = toInt(row.okCalls)
+        const err = toInt(row.errorCalls)
+        const cancelled = toInt(row.cancelledCalls)
+        const reported = toInt(row.usageReportedCalls)
+        const pTokens = toInt(row.promptTokens)
+        const cTokens = toInt(row.completionTokens)
+        const cachedTokens = toInt(row.cachedPromptTokens)
+        const clampedCached = toInt(row.clampedCachedPromptTokens)
+        const cWrite = toInt(row.cacheWriteTokens)
+        const rTokens = toInt(row.reasoningTokens)
+        const tTokens = toInt(row.totalTokens)
+        const durMs = toInt(row.totalDurationMs)
+
+        totalCalls += calls
+        okCalls += ok
+        errorCalls += err
+        cancelledCalls += cancelled
+        usageReportedCalls += reported
+        promptTokens += pTokens
+        completionTokens += cTokens
+        cachedPromptTokens += cachedTokens
+        cacheWriteTokens += cWrite
+        reasoningTokens += rTokens
+        totalTokens += tTokens
+        totalDurationMs += durMs
+
+        let purposeItem = purposeAgg.get(row.purpose)
+        if (!purposeItem) {
+          purposeItem = {
+            totalCalls: 0,
+            errorCalls: 0,
+            promptTokens: 0,
+            completionTokens: 0,
+            totalTokens: 0,
+            totalDurationMs: 0,
+            costs: new Map(),
+          }
+          purposeAgg.set(row.purpose, purposeItem)
+        }
+        purposeItem.totalCalls += calls
+        purposeItem.errorCalls += err
+        purposeItem.promptTokens += pTokens
+        purposeItem.completionTokens += cTokens
+        purposeItem.totalTokens += tTokens
+        purposeItem.totalDurationMs += durMs
+
+        const modelKey = `${row.modelKind}\0${row.requestedModel}`
+        let modelItem = modelAgg.get(modelKey)
+        if (!modelItem) {
+          modelItem = {
             modelKind: row.modelKind,
-            model: row.model,
+            model: row.requestedModel,
             totalCalls: 0,
             errorCalls: 0,
             promptTokens: 0,
@@ -799,26 +863,51 @@ export function modelUsageRoutes(deps: Deps) {
             cachedPromptTokens: 0,
             totalTokens: 0,
             totalDurationMs: 0,
-            costs: [],
+            costs: new Map(),
           }
-          modelAgg.set(key, item)
+          modelAgg.set(modelKey, modelItem)
         }
-        item.totalCalls += toInt(row.totalCalls)
-        item.errorCalls += toInt(row.errorCalls)
-        item.promptTokens += toInt(row.promptTokens)
-        item.completionTokens += toInt(row.completionTokens)
-        item.cachedPromptTokens += toInt(row.cachedPromptTokens)
-        item.totalTokens += toInt(row.totalTokens)
-        item.totalDurationMs += toInt(row.totalDurationMs)
-        const priced = toInt(row.pricedCalls)
-        if (priced > 0 && (row.costCurrency === 'USD' || row.costCurrency === 'CNY')) {
-          item.costs.push({
-            currency: row.costCurrency,
-            amountMicros: toInt(row.estimatedCostMicros),
-            pricedCalls: priced,
-          })
+        modelItem.totalCalls += calls
+        modelItem.errorCalls += err
+        modelItem.promptTokens += pTokens
+        modelItem.completionTokens += cTokens
+        modelItem.cachedPromptTokens += cachedTokens
+        modelItem.totalTokens += tTokens
+        modelItem.totalDurationMs += durMs
+
+        const cost = estimateLogGroupCost(config.pricing, {
+          modelKind: row.modelKind,
+          requestedModel: row.requestedModel,
+          responseModel: row.responseModel,
+          hasPrompt: Boolean(row.hasPrompt),
+          hasCompletion: Boolean(row.hasCompletion),
+          hasTotal: Boolean(row.hasTotal),
+          promptTokens: pTokens,
+          completionTokens: cTokens,
+          totalTokens: tTokens,
+          clampedCachedPromptTokens: clampedCached,
+        })
+        if (cost.estimatedCostMicros !== null && cost.costCurrency !== null) {
+          addCurrencyCost(summaryCosts, cost.costCurrency, cost.estimatedCostMicros, calls)
+          addCurrencyCost(purposeItem.costs, cost.costCurrency, cost.estimatedCostMicros, calls)
+          addCurrencyCost(modelItem.costs, cost.costCurrency, cost.estimatedCostMicros, calls)
         }
       }
+
+      const estimatedCosts = toCostList(summaryCosts)
+      const byPurpose: ModelUsagePurposeStat[] = [...purposeAgg.entries()]
+        .map(([purpose, v]) => ({
+          purpose,
+          totalCalls: v.totalCalls,
+          errorCalls: v.errorCalls,
+          promptTokens: v.promptTokens,
+          completionTokens: v.completionTokens,
+          totalTokens: v.totalTokens,
+          avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
+          ...summarizeCostList(toCostList(v.costs)),
+        }))
+        .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
+
       const byModel: ModelUsageModelStat[] = [...modelAgg.values()]
         .map((v) => ({
           modelKind: v.modelKind,
@@ -831,7 +920,7 @@ export function modelUsageRoutes(deps: Deps) {
           cacheHitRate: computeRate(v.cachedPromptTokens, v.promptTokens),
           totalTokens: v.totalTokens,
           avgDurationMs: v.totalCalls > 0 ? Math.round(v.totalDurationMs / v.totalCalls) : null,
-          ...summarizeCostList(v.costs),
+          ...summarizeCostList(toCostList(v.costs)),
         }))
         .sort((a, b) => b.totalTokens - a.totalTokens || b.totalCalls - a.totalCalls)
 
@@ -892,7 +981,7 @@ export function modelUsageRoutes(deps: Deps) {
         cachedPromptTokens: number
         reasoningTokens: number
         totalTokens: number
-        costs: ModelUsageCostTotal[]
+        costs: CurrencyCostAcc
       }
 
       const bucketKeys = buildEmptyBucketKeys(fromDate, toDate, granularity)
@@ -906,7 +995,7 @@ export function modelUsageRoutes(deps: Deps) {
           cachedPromptTokens: 0,
           reasoningTokens: 0,
           totalTokens: 0,
-          costs: [],
+          costs: new Map(),
         })
       }
 
@@ -923,38 +1012,60 @@ export function modelUsageRoutes(deps: Deps) {
         const rows = await deps.db
           .select({
             dayUtc: modelUsageDaily.dayUtc,
-            costCurrency: modelUsageDaily.costCurrency,
+            modelKind: modelUsageDaily.modelKind,
+            model: modelUsageDaily.requestedModel,
             totalCalls: sql<string>`coalesce(sum(${modelUsageDaily.callCount}), 0)`,
             errorCalls: sql<string>`coalesce(sum(${modelUsageDaily.errorCount}), 0)`,
+            usageReportedCalls: sql<string>`coalesce(sum(${modelUsageDaily.usageReportedCount}), 0)`,
             promptTokens: sql<string>`coalesce(sum(${modelUsageDaily.promptTokens}), 0)`,
             completionTokens: sql<string>`coalesce(sum(${modelUsageDaily.completionTokens}), 0)`,
             cachedPromptTokens: sql<string>`coalesce(sum(${modelUsageDaily.cachedPromptTokens}), 0)`,
+            clampedCachedPromptTokens: dailyClampedCachedExpr,
+            embedTokens: dailyEmbedTokensExpr,
             reasoningTokens: sql<string>`coalesce(sum(${modelUsageDaily.reasoningTokens}), 0)`,
             totalTokens: sql<string>`coalesce(sum(${modelUsageDaily.totalTokens}), 0)`,
-            estimatedCostMicros: sql<string>`coalesce(sum(${modelUsageDaily.estimatedCostMicros}), 0)`,
           })
           .from(modelUsageDaily)
           .where(dailyWhere)
-          .groupBy(modelUsageDaily.dayUtc, modelUsageDaily.costCurrency)
+          .groupBy(
+            modelUsageDaily.dayUtc,
+            modelUsageDaily.modelKind,
+            modelUsageDaily.requestedModel,
+          )
 
         for (const row of rows) {
           const key = `${row.dayUtc}T00:00:00.000Z`
           const target = accMap.get(key)
           if (!target) continue
           const calls = toInt(row.totalCalls)
+          const reported = toInt(row.usageReportedCalls)
+          const pTokens = toInt(row.promptTokens)
+          const cTokens = toInt(row.completionTokens)
+          const cachedTokens = toInt(row.cachedPromptTokens)
+          const clampedCached = toInt(row.clampedCachedPromptTokens)
+          const embedTokens = toInt(row.embedTokens)
+          const tTokens = toInt(row.totalTokens)
+
           target.totalCalls += calls
           target.errorCalls += toInt(row.errorCalls)
-          target.promptTokens += toInt(row.promptTokens)
-          target.completionTokens += toInt(row.completionTokens)
-          target.cachedPromptTokens += toInt(row.cachedPromptTokens)
+          target.promptTokens += pTokens
+          target.completionTokens += cTokens
+          target.cachedPromptTokens += cachedTokens
           target.reasoningTokens += toInt(row.reasoningTokens)
-          target.totalTokens += toInt(row.totalTokens)
-          if (row.costCurrency === 'USD' || row.costCurrency === 'CNY') {
-            target.costs.push({
-              currency: row.costCurrency,
-              amountMicros: toInt(row.estimatedCostMicros),
-              pricedCalls: calls,
-            })
+          target.totalTokens += tTokens
+
+          const cost = estimateDailyGroupCost(config.pricing, {
+            modelKind: row.modelKind,
+            requestedModel: row.model,
+            usageReportedCalls: reported,
+            promptTokens: pTokens,
+            completionTokens: cTokens,
+            totalTokens: tTokens,
+            embedTokens,
+            clampedCachedPromptTokens: clampedCached,
+          })
+          if (cost.estimatedCostMicros !== null && cost.costCurrency !== null) {
+            addCurrencyCost(target.costs, cost.costCurrency, cost.estimatedCostMicros, reported)
           }
         }
       } else {
@@ -967,38 +1078,65 @@ export function modelUsageRoutes(deps: Deps) {
         const rows = await deps.db
           .select({
             bucketStart: bucketExpr,
-            costCurrency: modelCallLogs.costCurrency,
+            modelKind: modelCallLogs.modelKind,
+            requestedModel: modelCallLogs.requestedModel,
+            responseModel: modelCallLogs.responseModel,
+            hasPrompt: logHasPromptExpr,
+            hasCompletion: logHasCompletionExpr,
+            hasTotal: logHasTotalExpr,
             totalCalls: sql<string>`count(*)`,
             errorCalls: sql<string>`count(*) filter (where ${modelCallLogs.status} = 'error')`,
             promptTokens: sql<string>`coalesce(sum(${modelCallLogs.promptTokens}), 0)`,
             completionTokens: sql<string>`coalesce(sum(${modelCallLogs.completionTokens}), 0)`,
             cachedPromptTokens: sql<string>`coalesce(sum(${modelCallLogs.cachedPromptTokens}), 0)`,
+            clampedCachedPromptTokens: logClampedCachedExpr,
             reasoningTokens: sql<string>`coalesce(sum(${modelCallLogs.reasoningTokens}), 0)`,
             totalTokens: sql<string>`coalesce(sum(${modelCallLogs.totalTokens}), 0)`,
-            estimatedCostMicros: sql<string>`coalesce(sum(${modelCallLogs.estimatedCostMicros}), 0)`,
-            pricedCalls: sql<string>`count(*) filter (where ${modelCallLogs.estimatedCostMicros} is not null)`,
           })
           .from(modelCallLogs)
           .where(logsWhere)
-          .groupBy(bucketExpr, modelCallLogs.costCurrency)
+          .groupBy(
+            bucketExpr,
+            modelCallLogs.modelKind,
+            modelCallLogs.requestedModel,
+            modelCallLogs.responseModel,
+            logHasPromptExpr,
+            logHasCompletionExpr,
+            logHasTotalExpr,
+          )
 
         for (const row of rows) {
           const target = accMap.get(row.bucketStart)
           if (!target) continue
-          target.totalCalls += toInt(row.totalCalls)
+          const calls = toInt(row.totalCalls)
+          const pTokens = toInt(row.promptTokens)
+          const cTokens = toInt(row.completionTokens)
+          const cachedTokens = toInt(row.cachedPromptTokens)
+          const clampedCached = toInt(row.clampedCachedPromptTokens)
+          const tTokens = toInt(row.totalTokens)
+
+          target.totalCalls += calls
           target.errorCalls += toInt(row.errorCalls)
-          target.promptTokens += toInt(row.promptTokens)
-          target.completionTokens += toInt(row.completionTokens)
-          target.cachedPromptTokens += toInt(row.cachedPromptTokens)
+          target.promptTokens += pTokens
+          target.completionTokens += cTokens
+          target.cachedPromptTokens += cachedTokens
           target.reasoningTokens += toInt(row.reasoningTokens)
-          target.totalTokens += toInt(row.totalTokens)
-          const priced = toInt(row.pricedCalls)
-          if (priced > 0 && (row.costCurrency === 'USD' || row.costCurrency === 'CNY')) {
-            target.costs.push({
-              currency: row.costCurrency,
-              amountMicros: toInt(row.estimatedCostMicros),
-              pricedCalls: priced,
-            })
+          target.totalTokens += tTokens
+
+          const cost = estimateLogGroupCost(config.pricing, {
+            modelKind: row.modelKind,
+            requestedModel: row.requestedModel,
+            responseModel: row.responseModel,
+            hasPrompt: Boolean(row.hasPrompt),
+            hasCompletion: Boolean(row.hasCompletion),
+            hasTotal: Boolean(row.hasTotal),
+            promptTokens: pTokens,
+            completionTokens: cTokens,
+            totalTokens: tTokens,
+            clampedCachedPromptTokens: clampedCached,
+          })
+          if (cost.estimatedCostMicros !== null && cost.costCurrency !== null) {
+            addCurrencyCost(target.costs, cost.costCurrency, cost.estimatedCostMicros, calls)
           }
         }
       }
@@ -1014,7 +1152,7 @@ export function modelUsageRoutes(deps: Deps) {
           cachedPromptTokens: acc.cachedPromptTokens,
           reasoningTokens: acc.reasoningTokens,
           totalTokens: acc.totalTokens,
-          ...summarizeCostList(acc.costs),
+          ...summarizeCostList(toCostList(acc.costs)),
         }
       })
 
@@ -1031,10 +1169,13 @@ export function modelUsageRoutes(deps: Deps) {
     })
     .openapi(logsRoute, async (c) => {
       const query = c.req.valid('query')
-      const dbNow = await databaseNow(deps.db)
+      const [dbNow, config] = await Promise.all([
+        databaseNow(deps.db),
+        loadModelUsageConfig(deps.db),
+      ])
       const parsedBefore = query.before ? new Date(query.before) : null
       if (parsedBefore && Number.isNaN(parsedBefore.getTime())) {
-        throw new MemoryError(400, '快照时间格式无效')
+        throw new MemoryError(400, '分页截止时间格式无效')
       }
       // JS Date 精度到毫秒，向上补齐 1ms 避免同毫秒内微秒级新行在首页被漏掉
       const snapshotBefore = parsedBefore ?? new Date(dbNow.getTime() + 1)
@@ -1131,8 +1272,6 @@ export function modelUsageRoutes(deps: Deps) {
             inputCount: modelCallLogs.inputCount,
             inputChars: modelCallLogs.inputChars,
             outputChars: modelCallLogs.outputChars,
-            estimatedCostMicros: modelCallLogs.estimatedCostMicros,
-            costCurrency: modelCallLogs.costCurrency,
             entryShortIds: modelCallLogs.entryShortIds,
             dreamRunId: modelCallLogs.dreamRunId,
             jobId: modelCallLogs.jobId,
@@ -1152,7 +1291,7 @@ export function modelUsageRoutes(deps: Deps) {
 
       return c.json(
         {
-          items: rows.map((r) => toLogListItem(r, Boolean(r.hasPreview))),
+          items: rows.map((r) => toLogListItem(r, Boolean(r.hasPreview), config.pricing)),
           total,
           page,
           pageSize,
@@ -1164,11 +1303,11 @@ export function modelUsageRoutes(deps: Deps) {
     })
     .openapi(logDetailRoute, async (c) => {
       const { id } = c.req.valid('param')
-      const [row] = await deps.db
-        .select()
-        .from(modelCallLogs)
-        .where(eq(modelCallLogs.id, id))
-        .limit(1)
+      const [rows, config] = await Promise.all([
+        deps.db.select().from(modelCallLogs).where(eq(modelCallLogs.id, id)).limit(1),
+        loadModelUsageConfig(deps.db),
+      ])
+      const row = rows[0]
       if (!row) throw new MemoryError(404, '调用日志不存在')
 
       const entryIds = row.entryIds ?? []
@@ -1239,7 +1378,7 @@ export function modelUsageRoutes(deps: Deps) {
 
       return c.json(
         {
-          ...toLogListItem(row, row.payloadPreview !== null),
+          ...toLogListItem(row, row.payloadPreview !== null, config.pricing),
           upstreamRequestId: row.upstreamRequestId,
           retryAttempts: row.retryAttempts,
           entryIds,

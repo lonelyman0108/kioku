@@ -121,7 +121,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     }
   })
 
-  it('配置读写、单价快照计费、脱敏预览默认关闭与开启自动过期均正常工作', async () => {
+  it('配置读写、按当前单价实时估算、内容预览默认关闭与开启自动过期均正常工作', async () => {
     const defaultCfgRes = await app.request('/v1/console/models/usage/config', {
       headers: consoleHeaders(cookie),
     })
@@ -147,7 +147,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     expect(list1.items[0]?.estimatedCostMicros).toBeNull()
     expect(list1.items[0]?.baseUrlHost).toBe('api.example.com')
 
-    // 2. 配置单价、保留期 7 天并开启 24 小时脱敏预览
+    // 2. 配置单价、保留期 7 天并开启 24 小时内容预览
     const putRes = await app.request('/v1/console/models/usage/config', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
@@ -214,28 +214,44 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     })
     const list2 = ModelCallLogListResponse.parse(await list2Res.json())
     expect(list2.items).toHaveLength(4)
-    const pricedChat = list2.items.find((i) => i.estimatedCostMicros === 371)
-    expect(pricedChat).toBeDefined()
-    expect(pricedChat?.costCurrency).toBe('USD')
-    expect(pricedChat?.hasPreview).toBe(true)
+    // 配价前的历史日志与新日志均按当前单价实时估算
+    const chatItems = list2.items.filter((i) => i.modelKind === 'chat_llm')
+    expect(chatItems).toHaveLength(3)
+    for (const item of chatItems) {
+      expect(item.estimatedCostMicros).toBe(371)
+      expect(item.costCurrency).toBe('USD')
+    }
+    const embedItem = list2.items.find((i) => i.modelKind === 'embedding')
+    expect(embedItem?.estimatedCostMicros).toBe(1_000)
+    expect(embedItem?.costCurrency).toBe('CNY')
 
-    const detailRes = await app.request(`/v1/console/models/usage/logs/${pricedChat!.id}`, {
+    const previewedChat = chatItems.find((i) => i.hasPreview)
+    expect(previewedChat).toBeDefined()
+
+    const detailRes = await app.request(`/v1/console/models/usage/logs/${previewedChat!.id}`, {
       headers: consoleHeaders(cookie),
     })
     expect(detailRes.status).toBe(200)
     const detail = ModelCallLogDetail.parse(await detailRes.json())
+    expect(detail.estimatedCostMicros).toBe(371)
+    expect(detail.costCurrency).toBe('USD')
     expect(detail.payloadPreview).not.toBeNull()
     expect(detail.payloadPreview?.inputPreview).not.toContain('secret-token-12345678')
     expect(detail.payloadPreview?.inputPreview).not.toContain('sk-proj-abcdef')
     expect(detail.payloadPreview?.inputPreview).toContain('Bearer [REDACTED]')
 
-    // 验证日汇总表合并了同 key 的 2 条付费 chat 调用（callCount=2, estimatedCostMicros=742）
+    // 写入端不落盘静态计费结果；日汇总统一空币种合并同日全部 3 条 chat 调用，不裂行
+    const rawLogs = await database.db.select().from(modelCallLogs)
+    for (const row of rawLogs) {
+      expect(row.estimatedCostMicros).toBeNull()
+      expect(row.costCurrency).toBeNull()
+    }
     const dailyRows = await database.db.select().from(modelUsageDaily)
-    const usdRow = dailyRows.find(
-      (r) => r.requestedModel === 'gpt-4o-mini' && r.costCurrency === 'USD',
-    )
-    expect(usdRow?.callCount).toBe(2)
-    expect(usdRow?.estimatedCostMicros).toBe(742)
+    const chatDailyRows = dailyRows.filter((r) => r.requestedModel === 'gpt-4o-mini')
+    expect(chatDailyRows).toHaveLength(1)
+    expect(chatDailyRows[0]?.costCurrency).toBe('')
+    expect(chatDailyRows[0]?.callCount).toBe(3)
+    expect(chatDailyRows[0]?.estimatedCostMicros).toBe(0)
 
     // 验证已过期的 previewExpiresAt 在重新开启 capturePreview=true（不传 previewHours）时会被清零并立即生效
     const pastIso = new Date(Date.now() - 3_600_000).toISOString()
@@ -488,7 +504,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     )
     expect(ModelCallLogListResponse.parse(await qRes.json()).items).toHaveLength(1)
 
-    // 5. 传统页码分页 + before 快照防重复（翻页期间新写入的日志不会挤入快照页）
+    // 5. 传统页码分页 + before 截止时间防重复（翻页期间新写入的日志不会挤入当前页）
     const p1Res = await app.request('/v1/console/models/usage/logs?page=1&pageSize=2', {
       headers: consoleHeaders(cookie),
     })
@@ -532,7 +548,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     const snapshotIds = [...p1.items.map((i) => i.id), ...p2.items.map((i) => i.id)]
     expect(new Set(snapshotIds).size).toBe(3)
 
-    // 不带 before 刷新快照：可看到新增的第 4 条记录
+    // 不带 before 刷新分页边界：可看到新增的第 4 条记录
     const freshRes = await app.request('/v1/console/models/usage/logs?page=1&pageSize=2', {
       headers: consoleHeaders(cookie),
     })
@@ -648,7 +664,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     expect(remainingDaily).toHaveLength(1)
     expect(remainingDaily[0]?.dayUtc).toBe(recentDay)
 
-    // 手工 purge：beforeDays=1 清掉 2 天前的记录，不传则清空全部
+    // 清空调用日志：beforeDays=1 清掉 2 天前的记录，不传则清空全部
     const partialPurgeRes = await app.request('/v1/console/models/usage/purge', {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
@@ -720,5 +736,455 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
       completionTokens: 3,
       totalTokens: 15,
     })
+  })
+
+  it('实时按当前单价估算历史明细与日汇总：支持补配单价、改价换币、删价回退、多币种、零单价与 missing 边界', async () => {
+    // 先在无任何单价配置的情况下写入多类明细记录
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'gpt-4o-mini',
+        responseModel: 'gpt-4o-mini-2024-07-18',
+        context: { purpose: 'dream_standard', triggerSource: 'console' },
+        promptTokens: 1_000,
+        cachedPromptTokens: 250,
+        completionTokens: 400,
+        totalTokens: 1_400,
+      }),
+    )
+    // cachedPromptTokens > promptTokens 的异常行：必须逐行截断至 100，不能跨行溢出到上一行
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'gpt-4o-mini',
+        responseModel: 'gpt-4o-mini-2024-07-18',
+        context: { purpose: 'dream_standard', triggerSource: 'console' },
+        promptTokens: 100,
+        cachedPromptTokens: 500,
+        completionTokens: 50,
+        totalTokens: 150,
+      }),
+    )
+    // usageStatus=missing：不得参与计价，也不得产出 0 费用
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'gpt-4o-mini',
+        responseModel: null,
+        context: { purpose: 'single_tidy', triggerSource: 'console' },
+        status: 'error',
+        httpStatus: 502,
+        errorCategory: 'server',
+        usageStatus: 'missing',
+        promptTokens: null,
+        completionTokens: null,
+        totalTokens: null,
+        cachedPromptTokens: null,
+        cacheWriteTokens: null,
+        reasoningTokens: null,
+      }),
+    )
+    // usageStatus=partial（仅上报输入，付费模型缺输出）：不得伪造局部费用
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'gpt-4o-mini',
+        responseModel: 'gpt-4o-mini-2024-07-18',
+        context: { purpose: 'capture_plan', triggerSource: 'console' },
+        usageStatus: 'partial',
+        promptTokens: 1_000,
+        completionTokens: null,
+        totalTokens: 1_000,
+        cachedPromptTokens: 0,
+      }),
+    )
+    // 网关别名回退匹配 responseModel（且大小写不同）
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'gateway-alias',
+        responseModel: 'GPT-4O-MINI',
+        context: { purpose: 'dream_standard', triggerSource: 'console' },
+        promptTokens: 1_000,
+        cachedPromptTokens: 0,
+        completionTokens: 1_000,
+        totalTokens: 2_000,
+      }),
+    )
+    // 嵌入模型（CNY 币种）
+    recorder.record(
+      makeTelemetry({
+        modelKind: 'embedding',
+        requestedModel: 'bge-m3',
+        responseModel: 'bge-m3',
+        context: { purpose: 'embed_entry', triggerSource: 'system' },
+        taskKind: null,
+        isStream: false,
+        ttftMs: null,
+        reasoningEffort: null,
+        promptTokens: 2_000,
+        completionTokens: null,
+        totalTokens: 2_000,
+        cachedPromptTokens: null,
+        cacheWriteTokens: null,
+        reasoningTokens: null,
+      }),
+    )
+    // 单价 0 模型（验证返回 0 且带币种，而非 null）
+    recorder.record(
+      makeTelemetry({
+        requestedModel: 'zero-priced',
+        responseModel: null,
+        context: { purpose: 'model_test', triggerSource: 'console' },
+        promptTokens: 1_000,
+        cachedPromptTokens: 0,
+        completionTokens: 500,
+        totalTokens: 1_500,
+      }),
+    )
+    await recorder.flush()
+
+    // 插入 60 天前历史日汇总：含历史残留的多币种分裂行、全 missing 行、以及仅 totalTokens 的嵌入行
+    const now = await databaseNow(database.db)
+    const day60Ago = new Date(now.getTime() - 60 * 86_400_000).toISOString().slice(0, 10)
+    await database.db.insert(modelUsageDaily).values([
+      {
+        dayUtc: day60Ago,
+        modelKind: 'chat_llm',
+        requestedModel: 'gpt-4o-mini',
+        purpose: 'dream_standard',
+        costCurrency: '',
+        callCount: 2,
+        okCount: 2,
+        errorCount: 0,
+        cancelledCount: 0,
+        usageReportedCount: 2,
+        promptTokens: 2_000,
+        completionTokens: 1_000,
+        cachedPromptTokens: 500,
+        totalTokens: 3_000,
+        totalDurationMs: 2_000,
+        estimatedCostMicros: 0,
+      },
+      {
+        dayUtc: day60Ago,
+        modelKind: 'chat_llm',
+        requestedModel: 'gpt-4o-mini',
+        purpose: 'dream_standard',
+        costCurrency: 'USD',
+        callCount: 3,
+        okCount: 3,
+        errorCount: 0,
+        cancelledCount: 0,
+        usageReportedCount: 3,
+        promptTokens: 3_000,
+        completionTokens: 1_000,
+        cachedPromptTokens: 500,
+        totalTokens: 4_000,
+        totalDurationMs: 3_000,
+        // 历史静态旧值必须被查询阶段忽略
+        estimatedCostMicros: 999_999,
+      },
+      {
+        dayUtc: day60Ago,
+        modelKind: 'chat_llm',
+        requestedModel: 'gpt-4o-mini',
+        purpose: 'single_tidy',
+        costCurrency: '',
+        callCount: 4,
+        okCount: 0,
+        errorCount: 4,
+        cancelledCount: 0,
+        usageReportedCount: 0,
+        promptTokens: 0,
+        completionTokens: 0,
+        cachedPromptTokens: 0,
+        totalTokens: 0,
+        totalDurationMs: 800,
+        estimatedCostMicros: 0,
+      },
+      {
+        dayUtc: day60Ago,
+        modelKind: 'embedding',
+        requestedModel: 'bge-m3',
+        purpose: 'embed_entry',
+        costCurrency: '',
+        callCount: 2,
+        okCount: 2,
+        errorCount: 0,
+        cancelledCount: 0,
+        usageReportedCount: 2,
+        promptTokens: 0,
+        completionTokens: 0,
+        cachedPromptTokens: 0,
+        totalTokens: 4_000,
+        totalDurationMs: 200,
+        estimatedCostMicros: 0,
+      },
+    ])
+
+    const getJson = async <T>(path: string, parse: (input: unknown) => T): Promise<T> => {
+      const res = await app.request(path, { headers: consoleHeaders(cookie) })
+      expect(res.status, path).toBe(200)
+      return parse(await res.json())
+    }
+
+    // 未配置单价前，所有端点（含历史残留 USD 日汇总行）均返回未计价
+    const [ov24Empty, ts24Empty, logsEmpty, ov90Empty, ts90Empty] = await Promise.all([
+      getJson('/v1/console/models/usage/overview?range=24h', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=24h', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/logs?pageSize=20', (j) =>
+        ModelCallLogListResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/overview?range=90d', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=90d', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+    ])
+
+    expect(ov24Empty.source).toBe('logs')
+    expect(ov24Empty.summary.estimatedCosts).toEqual([])
+    expect(ts24Empty.buckets.every((b) => b.estimatedCostMicros === null)).toBe(true)
+    expect(logsEmpty.items.every((i) => i.estimatedCostMicros === null)).toBe(true)
+    expect(ov90Empty.source).toBe('daily')
+    expect(ov90Empty.summary.estimatedCosts).toEqual([])
+    expect(
+      ts90Empty.buckets.find((b) => b.bucketStart === `${day60Ago}T00:00:00.000Z`)
+        ?.estimatedCostMicros,
+    ).toBeNull()
+
+    const firstChatLog = logsEmpty.items.find(
+      (i) =>
+        i.requestedModel === 'gpt-4o-mini' &&
+        i.promptTokens === 1_000 &&
+        i.completionTokens === 400,
+    )!
+    const zeroPricedLog = logsEmpty.items.find((i) => i.requestedModel === 'zero-priced')!
+    const missingLog = logsEmpty.items.find((i) => i.usageStatus === 'missing')!
+
+    const detailEmpty = await getJson(`/v1/console/models/usage/logs/${firstChatLog.id}`, (j) =>
+      ModelCallLogDetail.parse(j),
+    )
+    expect(detailEmpty.estimatedCostMicros).toBeNull()
+    expect(detailEmpty.costCurrency).toBeNull()
+
+    // 配置多币种与零单价（故意使用不同大小写），历史明细与日汇总立刻出准确费用
+    const setPriceRes = await app.request('/v1/console/models/usage/config', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        pricing: [
+          {
+            modelKind: 'chat_llm',
+            model: 'GPT-4o-Mini',
+            currency: 'USD',
+            inputPerMillion: 1,
+            cachedInputPerMillion: 0.5,
+            outputPerMillion: 2,
+          },
+          {
+            modelKind: 'embedding',
+            model: 'BGE-M3',
+            currency: 'CNY',
+            inputPerMillion: 0.5,
+          },
+          {
+            modelKind: 'chat_llm',
+            model: 'Zero-Priced',
+            currency: 'CNY',
+            inputPerMillion: 0,
+            outputPerMillion: 0,
+          },
+        ],
+      }),
+    })
+    expect(setPriceRes.status).toBe(200)
+
+    const [ov24Priced, ts24Priced, logsPriced, detailPriced, zeroDetail, missingDetail] =
+      await Promise.all([
+        getJson('/v1/console/models/usage/overview?range=24h', (j) =>
+          ModelUsageOverviewResponse.parse(j),
+        ),
+        getJson('/v1/console/models/usage/timeseries?range=24h', (j) =>
+          ModelUsageTimeseriesResponse.parse(j),
+        ),
+        getJson('/v1/console/models/usage/logs?pageSize=20', (j) =>
+          ModelCallLogListResponse.parse(j),
+        ),
+        getJson(`/v1/console/models/usage/logs/${firstChatLog.id}`, (j) =>
+          ModelCallLogDetail.parse(j),
+        ),
+        getJson(`/v1/console/models/usage/logs/${zeroPricedLog.id}`, (j) =>
+          ModelCallLogDetail.parse(j),
+        ),
+        getJson(`/v1/console/models/usage/logs/${missingLog.id}`, (j) =>
+          ModelCallLogDetail.parse(j),
+        ),
+      ])
+
+    // row1: 750*1 + 250*0.5 + 400*2 = 1675 USD
+    // row2(cached clamped 500->100): 0*1 + 100*0.5 + 50*2 = 150 USD
+    // gateway-alias(fallback responseModel GPT-4O-MINI): 1000*1 + 1000*2 = 3000 USD
+    // bge-m3: 2000*0.5 = 1000 CNY；zero-priced: 0 CNY
+    // missing 与 partial 均不计价
+    expect(ov24Priced.summary.estimatedCosts).toEqual([
+      { currency: 'CNY', amountMicros: 1_000, pricedCalls: 2 },
+      { currency: 'USD', amountMicros: 4_825, pricedCalls: 3 },
+    ])
+    expect(ov24Priced.byModel.find((m) => m.model === 'gpt-4o-mini')).toMatchObject({
+      estimatedCostMicros: 1_825,
+      costCurrency: 'USD',
+    })
+    expect(ov24Priced.byModel.find((m) => m.model === 'gateway-alias')).toMatchObject({
+      estimatedCostMicros: 3_000,
+      costCurrency: 'USD',
+    })
+    expect(ov24Priced.byModel.find((m) => m.model === 'bge-m3')).toMatchObject({
+      estimatedCostMicros: 1_000,
+      costCurrency: 'CNY',
+    })
+    expect(ov24Priced.byModel.find((m) => m.model === 'zero-priced')).toMatchObject({
+      estimatedCostMicros: 0,
+      costCurrency: 'CNY',
+    })
+    expect(ov24Priced.byPurpose.find((p) => p.purpose === 'single_tidy')).toMatchObject({
+      estimatedCostMicros: null,
+      costCurrency: null,
+    })
+    expect(ov24Priced.byPurpose.find((p) => p.purpose === 'capture_plan')).toMatchObject({
+      estimatedCostMicros: null,
+      costCurrency: null,
+    })
+
+    // timeseries 明细路径与 overview 完全一致
+    const ts24UsdTotal = ts24Priced.buckets.reduce(
+      (sum, b) => sum + (b.estimatedCosts?.find((c) => c.currency === 'USD')?.amountMicros ?? 0),
+      0,
+    )
+    const ts24CnyTotal = ts24Priced.buckets.reduce(
+      (sum, b) => sum + (b.estimatedCosts?.find((c) => c.currency === 'CNY')?.amountMicros ?? 0),
+      0,
+    )
+    expect(ts24UsdTotal).toBe(4_825)
+    expect(ts24CnyTotal).toBe(1_000)
+
+    expect(detailPriced.estimatedCostMicros).toBe(1_675)
+    expect(detailPriced.costCurrency).toBe('USD')
+    expect(zeroDetail.estimatedCostMicros).toBe(0)
+    expect(zeroDetail.costCurrency).toBe('CNY')
+    expect(missingDetail.estimatedCostMicros).toBeNull()
+    expect(missingDetail.costCurrency).toBeNull()
+    expect(
+      logsPriced.items.find((i) => i.usageStatus === 'partial')?.estimatedCostMicros,
+    ).toBeNull()
+
+    // 长周期 90d 走 model_usage_daily：合并 day60 的 '' 与 'USD' 两行，忽略旧 999_999，跳过全 missing 行
+    const [ov90Priced, ts90Priced] = await Promise.all([
+      getJson('/v1/console/models/usage/overview?range=90d', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=90d', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+    ])
+    expect(ov90Priced.source).toBe('daily')
+    // day60 gpt-4o-mini: (5000-1000)*1 + 1000*0.5 + 2000*2 = 8500 USD (5 calls)
+    // day60 bge-m3 (prompt=0 回退 total=4000): 4000*0.5 = 2000 CNY (2 calls)
+    // day60 single_tidy (usageReportedCount=0): 不计价
+    const day60Bucket = ts90Priced.buckets.find(
+      (b) => b.bucketStart === `${day60Ago}T00:00:00.000Z`,
+    )
+    expect(day60Bucket?.estimatedCosts).toEqual([
+      { currency: 'CNY', amountMicros: 2_000, pricedCalls: 2 },
+      { currency: 'USD', amountMicros: 8_500, pricedCalls: 5 },
+    ])
+    expect(ov90Priced.byPurpose.find((p) => p.purpose === 'single_tidy')).toMatchObject({
+      estimatedCostMicros: null,
+      costCurrency: null,
+    })
+
+    // 修改单价并切换币种（USD -> CNY，且省略 cachedInputPerMillion 回退 inputPerMillion），历史立刻重算
+    const updatePriceRes = await app.request('/v1/console/models/usage/config', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        pricing: [
+          {
+            modelKind: 'chat_llm',
+            model: 'gpt-4o-mini',
+            currency: 'CNY',
+            inputPerMillion: 10,
+            outputPerMillion: 20,
+          },
+          {
+            modelKind: 'embedding',
+            model: 'bge-m3',
+            currency: 'CNY',
+            inputPerMillion: 0.5,
+          },
+        ],
+      }),
+    })
+    expect(updatePriceRes.status).toBe(200)
+
+    const [ov24Repriced, detailRepriced, ts90Repriced] = await Promise.all([
+      getJson('/v1/console/models/usage/overview?range=24h', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson(`/v1/console/models/usage/logs/${firstChatLog.id}`, (j) =>
+        ModelCallLogDetail.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=90d', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+    ])
+
+    // row1: 1000*10 + 400*20 = 18000 CNY；row2: 100*10 + 50*20 = 2000 CNY；alias: 1000*10 + 1000*20 = 30000 CNY；bge-m3: 1000 CNY
+    expect(detailRepriced.estimatedCostMicros).toBe(18_000)
+    expect(detailRepriced.costCurrency).toBe('CNY')
+    expect(ov24Repriced.summary.estimatedCosts).toEqual([
+      { currency: 'CNY', amountMicros: 51_000, pricedCalls: 4 },
+    ])
+    // day60: gpt-4o-mini (5000*10 + 2000*20 = 90000) + bge-m3 (2000) = 92000 CNY
+    const day60Repriced = ts90Repriced.buckets.find(
+      (b) => b.bucketStart === `${day60Ago}T00:00:00.000Z`,
+    )
+    expect(day60Repriced?.estimatedCosts).toEqual([
+      { currency: 'CNY', amountMicros: 92_000, pricedCalls: 7 },
+    ])
+
+    // 删除全部单价后，所有端点立刻回退为未计价
+    const clearPriceRes = await app.request('/v1/console/models/usage/config', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ pricing: [] }),
+    })
+    expect(clearPriceRes.status).toBe(200)
+
+    const [ov24Cleared, ov90Cleared, ts24Cleared, ts90Cleared, detailCleared] = await Promise.all([
+      getJson('/v1/console/models/usage/overview?range=24h', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/overview?range=90d', (j) =>
+        ModelUsageOverviewResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=24h', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+      getJson('/v1/console/models/usage/timeseries?range=90d', (j) =>
+        ModelUsageTimeseriesResponse.parse(j),
+      ),
+      getJson(`/v1/console/models/usage/logs/${firstChatLog.id}`, (j) =>
+        ModelCallLogDetail.parse(j),
+      ),
+    ])
+
+    expect(ov24Cleared.summary.estimatedCosts).toEqual([])
+    expect(ov90Cleared.summary.estimatedCosts).toEqual([])
+    expect(ts24Cleared.buckets.every((b) => b.estimatedCostMicros === null)).toBe(true)
+    expect(ts90Cleared.buckets.every((b) => b.estimatedCostMicros === null)).toBe(true)
+    expect(detailCleared.estimatedCostMicros).toBeNull()
+    expect(detailCleared.costCurrency).toBeNull()
   })
 })
