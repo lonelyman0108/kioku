@@ -1,6 +1,43 @@
+<script lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
+
+import { COLOR_PREFERENCES, type ColorPreference } from '../composables/useColorPreference'
+import { icons } from '../icons'
+import { settingsRoute } from '../routes'
+
+export function buildUserMenuGroups(options: {
+  displayName: string
+  username?: string | undefined
+  currentTheme: string
+  onSelectTheme: (value: ColorPreference) => void
+  onLogout: () => void
+}): DropdownMenuItem[][] {
+  return [
+    [{ type: 'label', label: options.displayName, description: options.username }],
+    [
+      {
+        label: '账号与登录设备',
+        icon: icons.account,
+        to: settingsRoute('account'),
+      },
+    ],
+    [
+      { type: 'label', label: '主题' },
+      ...COLOR_PREFERENCES.map((option): DropdownMenuItem => ({
+        type: 'checkbox',
+        label: option.label,
+        icon: option.icon,
+        checked: options.currentTheme === option.value,
+        onSelect: () => options.onSelectTheme(option.value),
+      })),
+    ],
+    [{ label: '退出登录', icon: icons.logout, onSelect: options.onLogout }],
+  ]
+}
+</script>
+
 <script setup lang="ts">
-import { versionLabel } from '@kioku/contracts'
-import type { CommandPaletteItem, DropdownMenuItem } from '@nuxt/ui'
+import type { CommandPaletteItem } from '@nuxt/ui'
 import { useKbd, useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
@@ -17,14 +54,13 @@ import {
   DISCARD_LOGOUT_OPTIONS,
   hasUnsavedChanges,
 } from '../composables/unsavedChanges'
-import { COLOR_PREFERENCES, useColorPreference } from '../composables/useColorPreference'
+import { useColorPreference } from '../composables/useColorPreference'
 import { useConsoleSearch } from '../composables/useConsoleSearch'
 import { LOGOUT } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
-import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { queryClient } from '../query'
-import { captureRoute, entryRoute, settingsRoute } from '../routes'
+import { captureRoute, entryRoute } from '../routes'
 
 const router = useRouter()
 const route = useRoute()
@@ -184,32 +220,16 @@ const { term: searchTerm, loading: searching, groups: searchGroups } = useConsol
 
 const colorPreference = useColorPreference()
 const displayName = computed(() => me.data.value?.displayName ?? '')
-const versionText = computed(() =>
-  me.data.value?.version ? `Kioku ${versionLabel(me.data.value.version)}` : null,
-)
 
-const userMenu = computed<DropdownMenuItem[][]>(() => [
-  [{ type: 'label', label: displayName.value, description: me.data.value?.username }],
-  [
-    {
-      label: '账号与登录设备',
-      icon: icons.account,
-      to: settingsRoute('account'),
-    },
-  ],
-  [
-    { type: 'label', label: '主题' },
-    ...COLOR_PREFERENCES.map((option): DropdownMenuItem => ({
-      type: 'checkbox',
-      label: option.label,
-      icon: option.icon,
-      checked: colorPreference.current() === option.value,
-      onSelect: () => colorPreference.set(option.value),
-    })),
-  ],
-  [{ label: '退出登录', icon: icons.logout, onSelect: () => void logout() }],
-  ...(versionText.value ? [[{ type: 'label' as const, label: versionText.value }]] : []),
-])
+const userMenu = computed<DropdownMenuItem[][]>(() =>
+  buildUserMenuGroups({
+    displayName: displayName.value,
+    username: me.data.value?.username,
+    currentTheme: colorPreference.current(),
+    onSelectTheme: (value) => colorPreference.set(value),
+    onLogout: () => void logout(),
+  }),
+)
 
 let logoutPending = false
 async function logout() {
@@ -371,14 +391,18 @@ provide(LOGOUT, logout)
                   </div>
                 </div>
                 <div class="border-t border-default pt-3">
-                  <p class="flex items-center gap-2 pb-1 text-sm font-medium" :title="displayName">
-                    <UIcon
-                      :name="icons.account"
-                      class="k-icon-16 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span class="truncate">{{ displayName }}</span>
-                  </p>
+                  <div class="space-y-0.5 pb-2">
+                    <p class="truncate text-sm font-semibold text-highlighted" :title="displayName">
+                      {{ displayName }}
+                    </p>
+                    <p
+                      v-if="me.data.value?.username"
+                      class="truncate font-mono text-xs text-muted"
+                      :title="me.data.value.username"
+                    >
+                      {{ me.data.value.username }}
+                    </p>
+                  </div>
                   <RouterLink
                     :to="settingsRoute('account')"
                     class="drawer-account-action flex w-full items-center gap-2 text-left text-sm/6 transition-colors"
@@ -399,7 +423,6 @@ provide(LOGOUT, logout)
                     <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
                     <span>退出登录</span>
                   </button>
-                  <p v-if="versionText" class="pt-2 text-xs text-muted">{{ versionText }}</p>
                 </div>
               </div>
             </template>

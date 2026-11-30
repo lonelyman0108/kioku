@@ -76,6 +76,8 @@ export const MeResponse = z.object({
   hasEmbeddingModel: z.boolean(),
   hasChatModel: z.boolean(),
   version: z.string(),
+  commit: z.string().nullable().optional(),
+  builtAt: z.string().nullable().optional(),
 })
 export type MeResponse = z.infer<typeof MeResponse>
 export const Me = MeResponse

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
-  versionLabel,
+  COMMIT_SHA,
+  formatBuildInfoText,
+  parseVersionDisplay,
   type ModelKind,
   type ModelRef,
   type ModelsSettingsResponse,
@@ -16,9 +18,11 @@ import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
+import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
+import { formatTime } from '../time'
 
 const route = useRoute()
 const router = useRouter()
@@ -174,9 +178,35 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
 
 const flatNavItems = computed(() => navGroups.value.flatMap((group) => group.items))
 
-const versionText = computed(() =>
-  me.data.value?.version ? `Kioku ${versionLabel(me.data.value.version)}` : null,
-)
+const copy = useCopy()
+const versionPopoverOpen = ref(false)
+const versionDisplay = computed(() => {
+  const raw = me.data.value?.version?.trim()
+  return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
+})
+const fullCommit = computed(() => {
+  const raw = me.data.value?.commit?.trim()
+  return raw && COMMIT_SHA.test(raw) ? raw.toLowerCase() : null
+})
+const builtAtIso = computed(() => me.data.value?.builtAt?.trim() || null)
+const builtAtText = computed(() => {
+  const iso = builtAtIso.value
+  if (!iso) return null
+  return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
+})
+
+function copyBuildInfo() {
+  const raw = me.data.value?.version?.trim()
+  if (!raw) return
+  void copy(
+    formatBuildInfoText({
+      version: raw,
+      commit: me.data.value?.commit,
+      builtAt: me.data.value?.builtAt,
+    }),
+    { success: '已复制构建信息' },
+  )
+}
 
 const modelsDirty = ref(false)
 const usageDirty = ref(false)
@@ -284,8 +314,104 @@ function selectSection(next: SettingsSection) {
               </nav>
             </template>
           </div>
-          <footer v-if="versionText" class="rail-foot-min font-mono" :title="versionText">
-            {{ versionText }}
+          <footer v-if="versionDisplay" class="rail-foot-min">
+            <UPopover
+              v-model:open="versionPopoverOpen"
+              :content="{ side: 'top', align: 'start', sideOffset: 6 }"
+            >
+              <button
+                type="button"
+                class="version-trigger"
+                :title="versionDisplay.fullVersion"
+                aria-label="查看构建版本信息"
+                :aria-expanded="versionPopoverOpen"
+              >
+                <span class="inline-flex min-w-0 items-center gap-1.5">
+                  <span class="version-primary font-mono">{{ versionDisplay.primary }}</span>
+                  <span
+                    v-if="versionDisplay.badge"
+                    class="k-tag version-badge font-mono"
+                    :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                  >
+                    {{ versionDisplay.badge }}
+                  </span>
+                </span>
+                <UIcon :name="icons.info" class="k-icon-13 version-info-icon" aria-hidden="true" />
+              </button>
+
+              <template #content>
+                <div class="k-popover w-[min(21rem,calc(100vw-2rem))]">
+                  <div class="k-popover-head">
+                    <span
+                      class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
+                    >
+                      <UIcon :name="icons.info" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+                      <span>构建信息</span>
+                    </span>
+                    <span
+                      v-if="versionDisplay.badge"
+                      class="k-tag font-mono"
+                      :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                    >
+                      {{ versionDisplay.badge }}
+                    </span>
+                  </div>
+                  <div class="k-popover-body">
+                    <dl class="m-0 flex flex-col gap-2">
+                      <div
+                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                      >
+                        <dt class="text-xs whitespace-nowrap text-muted">版本</dt>
+                        <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
+                          {{ versionDisplay.fullVersion }}
+                        </dd>
+                      </div>
+                      <div
+                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                      >
+                        <dt class="text-xs whitespace-nowrap text-muted">提交</dt>
+                        <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
+                          <span
+                            v-if="versionDisplay.shortCommit"
+                            :title="fullCommit ?? versionDisplay.shortCommit"
+                          >
+                            {{ versionDisplay.shortCommit }}
+                          </span>
+                          <span v-else class="text-muted">—</span>
+                        </dd>
+                      </div>
+                      <div
+                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                      >
+                        <dt class="text-xs whitespace-nowrap text-muted">构建时间</dt>
+                        <dd class="m-0 min-w-0 wrap-anywhere text-highlighted tabular-nums">
+                          <time
+                            v-if="builtAtIso && builtAtText"
+                            :datetime="builtAtIso"
+                            :title="builtAtIso"
+                          >
+                            {{ builtAtText }}
+                          </time>
+                          <span v-else class="text-muted">—</span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div class="k-popover-foot">
+                    <UButton
+                      type="button"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :icon="icons.copy"
+                      @click="copyBuildInfo"
+                    >
+                      复制构建信息
+                    </UButton>
+                  </div>
+                </div>
+              </template>
+            </UPopover>
           </footer>
         </aside>
 
@@ -402,13 +528,53 @@ function selectSection(next: SettingsSection) {
 }
 .rail-foot-min {
   flex: none;
-  padding: 10px 14px;
   border-top: 1px solid var(--ui-border);
+}
+.version-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--ui-text-dimmed);
-  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+}
+.version-trigger:hover,
+.version-trigger[aria-expanded='true'] {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+.version-trigger:focus-visible {
+  outline: 2px solid var(--ui-rule);
+  outline-offset: -2px;
+}
+.version-primary {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.version-badge {
+  flex: none;
+  min-height: 18px;
+  padding: 0 5px;
+  line-height: 1.3;
+}
+.version-info-icon {
+  color: var(--ui-text-dimmed);
+}
+.version-trigger:hover .version-info-icon,
+.version-trigger[aria-expanded='true'] .version-info-icon {
+  color: var(--ui-text-muted);
+}
+@media (pointer: coarse) {
+  .version-trigger {
+    min-height: 36px;
+  }
 }
 .settings-mobile-nav-wrap {
   display: none;

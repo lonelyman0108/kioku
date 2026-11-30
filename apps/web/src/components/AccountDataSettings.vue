@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import {
   ChangePasswordRequest,
+  COMMIT_SHA,
   DISPLAY_NAME_MAX,
   DisplayName,
+  formatBuildInfoText,
+  parseVersionDisplay,
   type SessionItem,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
@@ -11,6 +14,7 @@ import { computed, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useCopy } from '../composables/useCopy'
 import { useLogout } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
 import { icons } from '../icons'
@@ -26,6 +30,35 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
 const logout = useLogout()
+const copy = useCopy()
+
+const versionDisplay = computed(() => {
+  const raw = me.data.value?.version?.trim()
+  return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
+})
+const fullCommit = computed(() => {
+  const raw = me.data.value?.commit?.trim()
+  return raw && COMMIT_SHA.test(raw) ? raw.toLowerCase() : null
+})
+const builtAtIso = computed(() => me.data.value?.builtAt?.trim() || null)
+const builtAtText = computed(() => {
+  const iso = builtAtIso.value
+  if (!iso) return null
+  return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
+})
+
+function copyBuildInfo() {
+  const raw = me.data.value?.version?.trim()
+  if (!raw) return
+  void copy(
+    formatBuildInfoText({
+      version: raw,
+      commit: me.data.value?.commit,
+      builtAt: me.data.value?.builtAt,
+    }),
+    { success: '已复制构建信息' },
+  )
+}
 
 // 账号资料
 const displayName = ref('')
@@ -459,6 +492,62 @@ async function confirmKickOthers() {
       </ul>
     </section>
 
+    <!-- 服务版本 -->
+    <section v-if="versionDisplay" class="k-section">
+      <SectionHeading title="服务版本" :icon="icons.info" :level="2">
+        <template #actions>
+          <UButton
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.copy"
+            class="shrink-0 whitespace-nowrap"
+            @click="copyBuildInfo"
+          >
+            复制构建信息
+          </UButton>
+        </template>
+      </SectionHeading>
+      <dl class="prop-list">
+        <div class="prop-row">
+          <dt class="prop-dt">当前版本</dt>
+          <dd class="prop-dd version-value-row">
+            <code class="version-full font-mono">{{ versionDisplay.fullVersion }}</code>
+            <span
+              v-if="versionDisplay.badge && versionDisplay.badge !== versionDisplay.shortCommit"
+              class="k-tag font-mono"
+              :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
+            >
+              {{ versionDisplay.badge }}
+            </span>
+          </dd>
+        </div>
+        <div class="prop-row">
+          <dt class="prop-dt">提交</dt>
+          <dd class="prop-dd">
+            <code
+              v-if="versionDisplay.shortCommit"
+              class="version-full font-mono"
+              :title="fullCommit ?? versionDisplay.shortCommit"
+            >
+              {{ versionDisplay.shortCommit }}
+            </code>
+            <span v-else class="text-muted">—</span>
+          </dd>
+        </div>
+        <div class="prop-row">
+          <dt class="prop-dt">构建时间</dt>
+          <dd class="prop-dd tabular-nums">
+            <time v-if="builtAtIso && builtAtText" :datetime="builtAtIso" :title="builtAtIso">
+              {{ builtAtText }}
+            </time>
+            <span v-else class="text-muted">—</span>
+          </dd>
+        </div>
+      </dl>
+    </section>
+
     <ConsequenceModal
       :open="revokingSession !== null"
       :title="`下线设备「${revokingSession?.uaLabel ?? ''}」？`"
@@ -522,6 +611,17 @@ async function confirmKickOthers() {
   font-size: 14px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
+}
+.version-value-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.version-full {
+  font-size: 13px;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
 }
 .profile-inline-form {
   display: flex;

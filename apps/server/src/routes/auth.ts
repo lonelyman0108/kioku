@@ -33,7 +33,7 @@ import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { loadModelFlags } from '../models/store'
-import { VERSION } from '../version'
+import { BUILD } from '../version'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -111,7 +111,9 @@ async function buildMe(deps: Deps, account: { id: string; username: string; disp
     hasMasterKey: Boolean(deps.masterKey),
     hasEmbeddingModel: flags.hasEmbeddingModel,
     hasChatModel: flags.hasChatModel,
-    version: VERSION,
+    version: BUILD.version,
+    commit: BUILD.commit,
+    builtAt: BUILD.builtAt,
   }
 }
 
