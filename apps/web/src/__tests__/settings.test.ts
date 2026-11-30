@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import type { ModelBindingsConfig, ModelProviderConfig } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
@@ -37,15 +39,17 @@ import {
 import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
 import { validateDreamSchedules } from '../components/ModelSettings.vue'
 import modelSettings from '../components/ModelSettings.vue?raw'
-import modelSettingsShell from '../components/ModelSettingsShell.vue?raw'
 import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
 import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
+import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
 import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
 import settingsPage from '../pages/SettingsPage.vue?raw'
+
+const layoutCss = readFileSync(new URL('../assets/css/layout.css', import.meta.url), 'utf8')
 
 function extractTagBlock(source: string, marker: string, closingTag: string): string {
   const start = source.indexOf(marker)
@@ -86,7 +90,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(backgroundTasksIndicator).toContain('modelUsageRoute')
     expect(organizeIndexRail).toContain('modelUsageRoute')
     expect(inboxPage).toContain('modelUsageRoute')
-    expect(modelSettingsShell).toContain('modelUsageRoute')
+    expect(settingsPaneShell).toContain('modelUsageRoute')
   })
 
   it('KeysSettings 与 460px 编辑抽屉满足双栏纸墨布局、多维筛选与安全红线', () => {
@@ -120,19 +124,23 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
 
   it('ModelSettings 拆为模型库、功能选用与定时计划三视图，共享 920px 左对齐纸墨外壳、安全确认与吸底 SaveBar', () => {
     // 共享外壳：默认 920px 左对齐画布、容器查询、状态栏、调用与用量入口、吸底 SaveBar 与紧凑视口规则
-    expect(modelSettingsShell).toContain("canvasMax: '920px'")
-    expect(modelSettingsShell).toContain('--canvas-max: 920px')
-    expect(modelSettingsShell).toContain('container-name: settings-canvas')
-    expect(modelSettingsShell).not.toContain('mx-auto')
-    expect(modelSettingsShell).toContain('<SaveBar')
-    expect(modelSettingsShell).toContain(':disable-discard-when-idle="true"')
-    expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
-    expect(modelSettingsShell).toContain('@media (min-width: 768px) and (max-height: 760px)')
+    expect(settingsPaneShell).toContain("canvasMax: '920px'")
+    expect(settingsPaneShell).toContain('k-pane')
+    expect(settingsPaneShell).toContain('k-savebar-dock')
+    expect(layoutCss).toContain('--canvas-max: 920px')
+    expect(settingsPaneShell).toContain('container-name: settings-canvas')
+    expect(settingsPaneShell).not.toContain('mx-auto')
+    expect(settingsPaneShell).not.toContain('margin-inline: auto')
+    expect(settingsPaneShell).toContain('<SaveBar')
+    expect(settingsPaneShell).toContain(':disable-discard-when-idle="true"')
+    expect(layoutCss).toContain('.k-savebar-dock.is-idle')
+    expect(layoutCss).toContain('@media (min-width: 768px) and (max-height: 760px)')
+    expect(settingsPaneShell).toContain('@media (min-width: 768px) and (max-height: 760px)')
 
     // 三视图全部复用共享外壳，不再各自复制 SaveBar 外壳与样式
     expect(modelSettings).toContain('ModelLibrarySettings')
     expect(modelSettings).toContain('ModelRoutingSettings')
-    expect(modelSettings).toContain('<ModelSettingsShell')
+    expect(modelSettings).toContain('<SettingsPaneShell')
     expect(modelSettings).toContain(':status-pill="scheduleStatusPill"')
     expect(modelSettings).not.toContain('.savebar-dock')
     expect(modelSettings).toContain('定时计划')
@@ -147,7 +155,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelSettings).toContain('validateDreamSchedules')
 
     // 模型库视图：1060px 宽画布、单行表头容器查询、可折叠渠道卡片、嵌入清空向量警示、首次配置引导、显隐切换与安全确认
-    expect(modelLibrarySettings).toContain('<ModelSettingsShell')
+    expect(modelLibrarySettings).toContain('<SettingsPaneShell')
     expect(modelLibrarySettings).toContain('canvas-max="1060px"')
     expect(modelLibrarySettings).not.toContain('.savebar-dock')
     expect(modelLibrarySettings).toContain('UpdateModelsSettingsRequest')
@@ -172,7 +180,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain('scrollIntoView')
 
     // 功能选用视图：嵌入→深度整理→快速任务顺序、悬空引用阻断、三态嵌入提示、思考等级联动禁用与槽位探测
-    expect(modelRoutingSettings).toContain('<ModelSettingsShell')
+    expect(modelRoutingSettings).toContain('<SettingsPaneShell')
     expect(modelRoutingSettings).not.toContain('.savebar-dock')
     expect(modelRoutingSettings).toContain('validateRoutingDraft')
     expect(modelRoutingSettings).toContain('嵌入与向量索引')
@@ -610,9 +618,12 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
   })
 
   it('设置页与调用用量满足多设备容器查询、卡片降级、粗指针热区与宽屏对齐约束', () => {
-    // ModelUsageSettings：统一 1320px 居中轴、容器查询、动态 SVG、紧凑日志卡、移动端单价卡与吸底 SaveBar
-    expect(modelUsageSettings).toContain('--canvas-max: 1320px')
-    expect(modelUsageSettings).toContain('container-type: inline-size')
+    // ModelUsageSettings：复用 SettingsPaneShell 1320px 左对齐画布、容器查询、动态 SVG、紧凑日志卡、移动端单价卡与吸底 SaveBar
+    expect(modelUsageSettings).toContain('<SettingsPaneShell')
+    expect(modelUsageSettings).toContain('canvas-max="1320px"')
+    expect(modelUsageSettings).toContain('container-name="usage-scroll"')
+    expect(modelUsageSettings).not.toContain('margin-inline: auto')
+    expect(settingsPaneShell).toContain('container-type: inline-size')
     expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
     expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 900px)')
     expect(modelUsageSettings).toContain('ResizeObserver')
@@ -624,7 +635,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain("label: '手动关闭'")
     expect(modelUsageSettings).toContain('<SaveBar')
     expect(modelUsageSettings).toContain('@media (pointer: coarse)')
-    expect(modelUsageSettings).toContain('.ledger-table.is-compact.is-tight tr.detail-row > td')
+    expect(modelUsageSettings).toContain('.k-table.is-compact.is-tight tr.detail-row > td')
 
     // ModelUsageLogDetailPanel：桌面表格 sticky 100cqi 与容器查询单列、左对齐 KV、纵向重试时间线
     expect(modelUsageLogDetailPanel).toContain('position: sticky')
@@ -638,23 +649,47 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(segmentedChoice).toContain('max-width: 100%')
     expect(segmentedChoice).toContain('@media (pointer: coarse)')
 
-    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标、触屏行高、版本省略与 1841px 外翼边线
+    // SettingsPage：挂载自动滚至当前项、1024-1199 窄轨、768 紧凑项、错误计数徽标、公共左轨触控行高、版本省略与 1841px 外翼边线
     expect(settingsPage).toContain('onMounted')
     expect(settingsPage).toContain("inline: 'center'")
     expect(settingsPage).toContain('grid-template-columns: 184px minmax(0, 1fr)')
     expect(settingsPage).toContain('mobile-nav-count')
-    expect(settingsPage).toContain('border-inline: 1px solid var(--ui-border-accented)')
+    expect(settingsPage).toContain('k-frame-1840')
+    expect(settingsPage).toContain('k-tree-item')
+    expect(layoutCss).toContain('border-inline: 1px solid var(--ui-border-accented)')
+    expect(layoutCss).toMatch(
+      /@media \(pointer: coarse\)[\s\S]*?\.k-tree-item[\s\S]*?min-height:\s*36px/,
+    )
     expect(settingsPage).toContain('text-overflow: ellipsis')
-    expect(settingsPage).toContain('@media (pointer: coarse)')
 
-    // AccountDataSettings / ModelSettingsShell / KeysSettings 响应式与左对齐修复
+    // 全部设置子页统一接入 SettingsPaneShell 左对齐与控件等高约束
+    expect(accountDataSettings).toContain('<SettingsPaneShell')
     expect(accountDataSettings).toContain('overflow-wrap: anywhere')
     expect(accountDataSettings).toContain('word-break: break-all')
     expect(accountDataSettings).not.toContain('margin-inline: auto')
     expect(accountDataSettings).not.toContain('min-height: 34px')
-    expect(modelSettingsShell).toContain('.savebar-dock.is-idle')
-    expect(modelSettingsShell).toContain('@media (min-width: 768px) and (max-height: 760px)')
-    expect(modelSettingsShell).toContain('head-usage-link')
+    const profileFormBlock = extractTagBlock(
+      accountDataSettings,
+      '<form class="profile-inline-form"',
+      '</form>',
+    )
+    expect(profileFormBlock).not.toContain('size="sm"')
+
+    expect(dataTransferPanel).toContain('<SettingsPaneShell')
+    expect(dataTransferPanel).not.toContain('margin-inline: auto')
+    expect(dataTransferPanel).not.toContain('--canvas-max: 880px')
+
+    const apiKeyRevealBlock = extractTagBlock(
+      modelLibrarySettings,
+      'v-model="pv.provider.apiKey"',
+      '</UFormField>',
+    )
+    expect(apiKeyRevealBlock).not.toContain('size="sm"')
+
+    expect(settingsPaneShell).toContain('head-usage-link')
+    expect(keysSettings).toContain('<SettingsPaneShell')
+    expect(keysSettings).toContain('canvas-max="1320px"')
+    expect(keysSettings).not.toContain('margin-inline: auto')
     expect(keysSettings).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
     expect(keysSettings).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
     expect(keysSettings).toContain('head-authorize-btn')
