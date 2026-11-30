@@ -191,7 +191,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(workbenchShell).toContain('k-splitter')
     expect(settingsPage).toContain('settings-workspace')
     expect(settingsPage).toContain('settings-vnav')
-    expect(settingsPage).toContain('margin-inline: auto')
+    expect(settingsPage).toContain('k-frame-1840')
+    expect(layoutCss).toMatch(/\.k-frame-1840\s*\{[^}]*margin-inline:\s*auto/)
     expect(quickCaptureModal).toContain('max-w-5xl')
     expect(hygieneSweepDrawer).toContain('max-w-[960px]')
     expect(createMemoryModal).toContain('k-disclosure')
@@ -495,7 +496,7 @@ describe('记忆布局、随手记与图标清单', () => {
 
     expect(layoutCss).toContain('max-width: 1840px')
     expect(credentialsPage).toContain('<WorkbenchShell')
-    expect(settingsPage).toContain('max-width: 1840px')
+    expect(settingsPage).toContain('k-frame-1840')
   })
 
   it('记忆工作台、单条整理、随手记与外壳满足冲突恢复、防丢稿、IME 保护与触控热区闭环', () => {
