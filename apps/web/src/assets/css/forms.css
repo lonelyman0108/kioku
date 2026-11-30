@@ -1,0 +1,58 @@
+/* 通用表单辅助布局：输入框联排操作、自定义标识追加、一次性密文盒与属性前后对比条 */
+@layer components {
+  .k-input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .k-slug-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+
+  .k-secret-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--ui-rule);
+    background: var(--ui-bg-muted);
+  }
+
+  .k-secret-code {
+    min-width: 0;
+    flex: 1;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    word-break: break-all;
+  }
+
+  .k-compare-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--ui-rule);
+    background: var(--ui-bg-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .k-compare-old {
+    color: var(--ui-text-muted);
+    text-decoration: line-through;
+    overflow-wrap: anywhere;
+  }
+
+  .k-compare-new {
+    font-weight: 600;
+    color: var(--ui-text-highlighted);
+    overflow-wrap: anywhere;
+  }
+}

@@ -230,7 +230,7 @@ provide(LOGOUT, logout)
 <template>
   <UDashboardGroup class="flex-col">
     <header class="console-header shrink-0 border-b border-rule">
-      <div class="console-header-inner flex h-13 items-stretch">
+      <div class="console-header-inner k-frame-1840 flex h-13 items-stretch">
         <RouterLink :to="{ name: 'memories' }" class="console-brand flex shrink-0 items-center">
           <KiokuMark />
         </RouterLink>
@@ -244,7 +244,7 @@ provide(LOGOUT, logout)
             :aria-current="isCurrent(item) ? 'page' : undefined"
             class="nav-link flex items-center gap-1.5 whitespace-nowrap"
           >
-            <UIcon :name="item.icon" class="nav-icon" aria-hidden="true" />
+            <UIcon :name="item.icon" class="k-icon-16 nav-icon" aria-hidden="true" />
             {{ item.label }}
             <span v-if="item.count" class="nav-count tabular-nums">
               {{ item.count }}<span class="sr-only"> 条待确认</span>
@@ -268,7 +268,7 @@ provide(LOGOUT, logout)
             @click="openQuickCapture"
           >
             <template #trailing>
-              <span class="capture-kbd" aria-hidden="true">
+              <span class="k-kbd-hint capture-kbd" aria-hidden="true">
                 <UKbd value="meta" variant="subtle" />
                 <UKbd value="j" variant="subtle" />
               </span>
@@ -332,7 +332,7 @@ provide(LOGOUT, logout)
                   class="drawer-link flex items-center gap-2 py-2 text-[15px]/6 aria-[current=page]:font-semibold"
                   @click="navOpen = false"
                 >
-                  <UIcon :name="item.icon" class="nav-icon" aria-hidden="true" />
+                  <UIcon :name="item.icon" class="k-icon-16 nav-icon" aria-hidden="true" />
                   {{ item.label }}
                   <span v-if="item.count" class="nav-count tabular-nums">
                     {{ item.count }}<span class="sr-only"> 条待确认</span>
@@ -360,7 +360,7 @@ provide(LOGOUT, logout)
                   <p class="flex items-center gap-2 pb-1 text-sm font-medium" :title="displayName">
                     <UIcon
                       :name="icons.account"
-                      class="inline-block size-4 shrink-0 text-muted"
+                      class="k-icon-16 k-icon-muted"
                       aria-hidden="true"
                     />
                     <span class="truncate">{{ displayName }}</span>
@@ -372,7 +372,7 @@ provide(LOGOUT, logout)
                   >
                     <UIcon
                       :name="icons.account"
-                      class="inline-block size-4 shrink-0 text-muted"
+                      class="k-icon-16 k-icon-muted"
                       aria-hidden="true"
                     />
                     <span>账号与登录设备</span>
@@ -382,11 +382,7 @@ provide(LOGOUT, logout)
                     class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
                     @click="logout"
                   >
-                    <UIcon
-                      :name="icons.logout"
-                      class="inline-block size-4 shrink-0 text-muted"
-                      aria-hidden="true"
-                    />
+                    <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
                     <span>退出登录</span>
                   </button>
                   <p v-if="versionText" class="pt-2 text-xs text-muted">{{ versionText }}</p>
@@ -426,9 +422,6 @@ provide(LOGOUT, logout)
   background: var(--ui-bg);
 }
 .console-header-inner {
-  width: 100%;
-  max-width: 1840px;
-  margin-inline: auto;
   gap: 24px;
   padding-inline: 32px;
 }
@@ -439,8 +432,6 @@ provide(LOGOUT, logout)
   }
   .console-header-inner {
     padding-inline: 16px;
-    border-inline: 1px solid var(--ui-border-accented);
-    background: var(--ui-bg);
   }
 }
 .desktop-nav {
@@ -459,20 +450,26 @@ provide(LOGOUT, logout)
   max-width: 12rem;
 }
 .nav-link {
+  position: relative;
   padding-inline: 10px;
 }
-.nav-link:hover {
-  box-shadow: inset 0 -1px 0 var(--ui-text-highlighted);
+.nav-link:hover::after,
+.nav-link[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--ui-text-highlighted);
+  pointer-events: none;
 }
 .nav-link[aria-current='page'] {
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 var(--ui-text-highlighted);
+}
+.nav-link[aria-current='page']::after {
+  height: 2px;
 }
 .nav-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
   color: var(--ui-text-dimmed);
 }
 .nav-link[aria-current='page'] .nav-icon,
@@ -486,9 +483,6 @@ provide(LOGOUT, logout)
   color: var(--ui-error);
 }
 .capture-kbd {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
   margin-left: 4px;
 }
 .drawer-link {
@@ -527,18 +521,8 @@ provide(LOGOUT, logout)
     padding-inline: 8px;
   }
   .account-trigger {
-    max-width: 8.5rem;
+    max-width: 7.5rem;
   }
-  .capture-kbd {
-    display: none;
-  }
-}
-@media (max-width: 960px) {
-  .account-trigger {
-    max-width: 6.5rem;
-  }
-}
-@media (pointer: coarse) {
   .capture-kbd {
     display: none;
   }

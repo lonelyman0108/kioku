@@ -157,7 +157,7 @@ function setUniversal() {
     <div v-if="expanded" class="scope-grid">
       <div class="scope-row">
         <span class="scope-label">
-          <UIcon :name="icons.env" class="scope-label-icon" aria-hidden="true" />
+          <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
           <span>环境</span>
         </span>
         <div class="scope-field">
@@ -174,7 +174,7 @@ function setUniversal() {
             >
               {{ envDisplayName(slug) }}
             </UButton>
-            <span class="scope-custom-add">
+            <span class="k-slug-add">
               <UInput
                 v-model="draft.env"
                 size="xs"
@@ -207,7 +207,7 @@ function setUniversal() {
 
       <div class="scope-row">
         <span class="scope-label">
-          <UIcon :name="icons.realm" class="scope-label-icon" aria-hidden="true" />
+          <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
           <span>场域</span>
         </span>
         <div class="scope-chips">
@@ -223,7 +223,7 @@ function setUniversal() {
           >
             {{ slug }}
           </UButton>
-          <span class="scope-custom-add">
+          <span class="k-slug-add">
             <UInput
               v-model="draft.realm"
               size="xs"
@@ -251,7 +251,7 @@ function setUniversal() {
 
       <div class="scope-row">
         <span class="scope-label">
-          <UIcon :name="icons.project" class="scope-label-icon" aria-hidden="true" />
+          <UIcon :name="icons.project" class="k-icon-13" aria-hidden="true" />
           <span>项目</span>
         </span>
         <div class="scope-chips">
@@ -267,7 +267,7 @@ function setUniversal() {
           >
             {{ slug }}
           </UButton>
-          <span class="scope-custom-add">
+          <span class="k-slug-add">
             <UInput
               v-model="draft.project"
               size="xs"
@@ -295,7 +295,7 @@ function setUniversal() {
 
       <div class="scope-row">
         <span class="scope-label">
-          <UIcon :name="icons.terminal" class="scope-label-icon" aria-hidden="true" />
+          <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
           <span>客户端</span>
         </span>
         <div class="scope-chips">
@@ -311,7 +311,7 @@ function setUniversal() {
           >
             {{ runtimeName(rt) }}
           </UButton>
-          <span class="scope-custom-add">
+          <span class="k-slug-add">
             <UInput
               v-model="draft.runtime"
               size="xs"
@@ -344,9 +344,11 @@ function setUniversal() {
 
 <style scoped>
 .scope-picker {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
 }
 .scope-head {
   display: flex;
@@ -381,12 +383,6 @@ function setUniversal() {
   color: var(--ui-text-muted);
   white-space: nowrap;
 }
-.scope-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .scope-field {
   display: flex;
   flex-direction: column;
@@ -399,15 +395,18 @@ function setUniversal() {
   align-items: center;
   gap: 4px;
 }
-.scope-custom-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-}
 .scope-hint {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
+}
+@container (max-width: 420px) {
+  .scope-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .scope-label {
+    padding-top: 0;
+  }
 }
 </style>

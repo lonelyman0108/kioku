@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
@@ -15,6 +15,7 @@ import memoryHistoryDrawer from '../components/MemoryHistoryDrawer.vue?raw'
 import memoryList from '../components/MemoryList.vue?raw'
 import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
+import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import diffViewer from '../components/ui/DiffViewer.vue?raw'
 import saveBar from '../components/ui/SaveBar.vue?raw'
@@ -25,7 +26,12 @@ import inboxPage from '../pages/InboxPage.vue?raw'
 import { theme } from '../theme'
 import themeSource from '../theme.ts?raw'
 
-const mainCss = readFileSync(new URL('../assets/css/main.css', import.meta.url), 'utf8')
+const cssDir = new URL('../assets/css/', import.meta.url)
+const mainCss = readFileSync(new URL('main.css', cssDir), 'utf8')
+const sharedCssEntries: [string, string][] = readdirSync(cssDir)
+  .filter((name) => name.endsWith('.css') && name !== 'main.css')
+  .sort()
+  .map((name) => [name, readFileSync(new URL(name, cssDir), 'utf8')])
 
 const vueFiles = import.meta.glob<string>('../**/*.vue', {
   query: '?raw',
@@ -119,9 +125,15 @@ describe('全站界面样式一致性约束', () => {
     expect(mainCss).toContain('--ui-rule: var(--ui-on-selected)')
     expect(mainCss).toContain('--ui-text-inverted: var(--ui-selected)')
 
-    // Hint 与 SegmentedChoice 粗指针热区统一 36px
+    // Hint 与 SegmentedChoice 粗指针热区统一 36px，常规/紧凑高度分别对齐 Nuxt UI md/sm
     expect(hintComponent).toContain('pointer-coarse:size-9')
+    expect(segmentedChoice).toContain('height: 30px;')
+    expect(segmentedChoice).toContain('height: 26px;')
     expect(segmentedChoice).not.toContain('min-height: 34px')
+
+    // SceneScopePicker 窄容器内单列堆叠，防止手机弹窗横向挤压
+    expect(sceneScopePicker).toContain('container-type: inline-size')
+    expect(sceneScopePicker).toContain('@container (max-width: 420px)')
 
     // SaveBar 限高、可选空闲禁用、窄屏报错独占整行与短屏不覆写横向内边距
     expect(saveBar).toContain('max-height: min(32dvh, 240px)')
@@ -130,6 +142,61 @@ describe('全站界面样式一致性约束', () => {
     expect(saveBar).toContain('flex: 1 0 100%')
     expect(saveBar).toContain(':where(.save-top:not(.has-extra)) .save-main')
     expect(saveBar).toContain('padding-block: 7px')
+  })
+
+  it('公共组件样式层与全部 Vue 文件严守纸墨零阴影、零硬编码与字号约束', () => {
+    expect(sharedCssEntries.length).toBeGreaterThanOrEqual(4)
+
+    const violations: string[] = []
+    for (const [name, raw] of sharedCssEntries) {
+      const css = raw.replace(/\/\*[\s\S]*?\*\//g, '')
+      if (!css.includes('@layer components')) {
+        violations.push(`${name}: 缺少 @layer components 包裹`)
+      }
+      if (/#[0-9a-f]{3,8}\b/i.test(css)) {
+        violations.push(`${name}: 出现十六进制硬编码色值`)
+      }
+      if (/\b(?:rgba?|hsla?)\s*\(/i.test(css)) {
+        violations.push(`${name}: 出现 rgb()/hsl() 硬编码色值`)
+      }
+      if (
+        /PingFang|Microsoft YaHei|Noto Sans|SF Mono|Menlo|Consolas|-apple-system|BlinkMacSystemFont/i.test(
+          css,
+        )
+      ) {
+        violations.push(`${name}: 出现硬编码字体名`)
+      }
+      for (const m of css.matchAll(/font-family\s*:\s*([^;]+)/gi)) {
+        const val = m[1]!.trim()
+        if (!/^(?:var\(--font-[\w-]+\)|inherit)$/.test(val)) {
+          violations.push(`${name}: font-family 未使用字体变量 (${val})`)
+        }
+      }
+      if (/\bbox-shadow\s*:/i.test(css)) {
+        violations.push(`${name}: 出现禁止的 box-shadow`)
+      }
+      for (const m of css.matchAll(/\bborder-[\w-]*radius\s*:\s*([^;]+)/gi)) {
+        const val = m[1]!.trim()
+        if (!/^0(?:px|rem|em|%)?$/.test(val)) {
+          violations.push(`${name}: 出现非零 border-radius (${val})`)
+        }
+      }
+      if (/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/i.test(css)) {
+        violations.push(`${name}: 出现小于 12px 的字号`)
+      }
+      if (/!\s*important\b/i.test(css)) {
+        violations.push(`${name}: 出现禁止的 !important`)
+      }
+    }
+    expect(violations).toEqual([])
+
+    const shadowedVueFiles: string[] = []
+    for (const [path, source] of Object.entries(vueFiles)) {
+      if (/\bbox-shadow\s*:/i.test(source)) {
+        shadowedVueFiles.push(path)
+      }
+    }
+    expect(shadowedVueFiles).toEqual([])
   })
 
   it('全站 Vue 文件统一使用 UCheckbox，不再残留原生 checkbox 或 2px 弹层粗边', () => {

@@ -59,7 +59,7 @@ watch(
       <div class="save-main">
         <span class="save-status" role="status">
           <template v-if="props.count > 0">
-            <UIcon :name="icons.unsaved" class="save-icon" aria-hidden="true" />
+            <UIcon :name="icons.unsaved" class="k-icon-16 save-icon" aria-hidden="true" />
             <span class="save-count tabular-nums">{{ props.count }} 项未保存</span>
           </template>
           <span v-else class="save-idle">暂无未保存改动</span>
@@ -96,7 +96,7 @@ watch(
             @click="props.submitType === 'button' ? emit('save') : undefined"
           >
             {{ props.saveLabel }}
-            <span v-if="shortcutKeys.length" class="save-kbd" aria-hidden="true">
+            <span v-if="shortcutKeys.length" class="k-kbd-hint" aria-hidden="true">
               <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
             </span>
           </UButton>
@@ -113,7 +113,7 @@ watch(
           <span class="diff-label">{{ c.label }}</span>
           <span class="diff-values tabular-nums"
             ><span class="diff-before">{{ c.before }}</span>
-            <UIcon :name="icons.inherits" class="diff-arrow" aria-hidden="true" />
+            <UIcon :name="icons.inherits" class="k-icon-12 diff-arrow" aria-hidden="true" />
             <span class="diff-after">{{ c.after }}</span></span
           >
         </li>
@@ -159,10 +159,6 @@ watch(
   color: var(--ui-text-muted);
 }
 .save-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
   color: var(--ui-warning);
 }
 .save-problem {
@@ -179,18 +175,7 @@ watch(
   flex: none;
   max-width: 100%;
 }
-.save-kbd {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .save-kbd {
-    display: none;
-  }
-}
-@media (max-height: 780px) and (min-width: 768px) {
+@media (max-height: 760px) and (min-width: 768px) {
   .save-bar {
     margin-top: 10px;
   }
@@ -229,8 +214,6 @@ watch(
     gap: 8px;
     padding: 8px 12px;
   }
-}
-@media (max-width: 639.98px) {
   .save-gap {
     display: none;
   }
@@ -298,9 +281,6 @@ watch(
   text-decoration: line-through;
 }
 .diff-arrow {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
   color: var(--ui-text-dimmed);
 }
 .diff-after {

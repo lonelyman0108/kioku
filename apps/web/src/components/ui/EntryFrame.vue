@@ -48,7 +48,7 @@ defineProps<{ wide?: boolean }>()
   border-top: 1px solid var(--ui-rule);
   background: var(--ui-bg-muted);
 }
-@media (max-width: 639.98px) {
+@media (max-width: 767.98px) {
   .entry-main {
     padding: 32px 20px 40px;
   }

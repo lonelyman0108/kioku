@@ -1,5 +1,9 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
+@import './primitives.css';
+@import './layout.css';
+@import './surfaces.css';
+@import './forms.css';
 
 @theme static {
   /* 只用系统字体栈：不打包字体，不向第三方请求 */
@@ -161,9 +165,9 @@
 
   --ui-primary: var(--ui-color-primary-100);
   --ui-bg: #14181b;
-  --ui-bg-bright: #181d21;
-  --ui-bg-muted: #191e21;
-  --ui-bg-elevated: #20262a;
+  --ui-bg-bright: #1c2226;
+  --ui-bg-muted: #171c1f;
+  --ui-bg-elevated: #22282d;
   --ui-bg-accented: #2b3135;
   --ui-bg-inverted: #e3e4dd;
   --ui-text-dimmed: #8f9491;
