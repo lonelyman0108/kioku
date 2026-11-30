@@ -8,64 +8,45 @@ import {
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useViewport } from '../composables/useViewport'
 import {
-  computeStructuredDiff,
-  diffEntrySnapshots,
-  type SnapshotFieldChange,
-  type StructuredDiff,
-} from '../diff'
+  availableHistoryChangeTypes,
+  buildCompareBaseOptions,
+  computeHistoryMetaMap,
+  countHistoryNatures,
+  filterHistoryItems,
+  formatHistoryActorLabel,
+  HISTORY_DIFF_CONTEXTS,
+  HISTORY_DIFF_LAYOUTS,
+  HISTORY_INSPECT_TABS,
+  historyEventTypeLabel,
+  historyItemTimestamp,
+  historyItemVersion,
+  historySummaryText,
+  plainHistoryWikiText,
+  resolveHistoryInspector,
+  type HistoryFilterState,
+  type HistoryInspectTab,
+} from '../historyTimeline'
 import { icons } from '../icons'
-import {
-  bootModeLabels,
-  entryFieldLabel,
-  eventTypeIcons,
-  eventTypeLabels,
-  formatActorLabel,
-  resolveActorDisplay,
-  type ActorFilterGroup,
-} from '../labels'
-import { splitWikiLinks, type WikiLinkTargets } from '../markdown'
+import { bootModeLabels, eventTypeIcons } from '../labels'
+import type { WikiLinkTargets } from '../markdown'
 import { entryRoute } from '../routes'
 import { formatRelative, formatShort, formatTime } from '../time'
 import { readStoredEnum, UI_STORAGE_KEYS, writeStoredString } from '../uiState'
 import ConsequenceModal from './ConsequenceModal.vue'
 import MemoryContent from './MemoryContent.vue'
+import MemoryHistoryTimeline from './MemoryHistoryTimeline.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer, { type DiffContextMode, type DiffLayoutMode } from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import WikiText from './ui/WikiText.vue'
-
-type SourceFilter = 'all' | ActorFilterGroup
-type InspectTab = 'diff' | 'snapshot'
-
-const SOURCE_FILTER_OPTIONS: { value: SourceFilter; label: string; icon: string }[] = [
-  { value: 'all', label: '全部', icon: icons.layers },
-  { value: 'self', label: '本人', icon: icons.account },
-  { value: 'agent', label: 'Agent', icon: icons.bot },
-  { value: 'dream', label: '整理', icon: icons.sparkles },
-]
-
-const INSPECT_TAB_OPTIONS: { value: InspectTab; label: string; icon: string }[] = [
-  { value: 'diff', label: '对比', icon: icons.compare },
-  { value: 'snapshot', label: '当时内容', icon: icons.file },
-]
-
-const DIFF_LAYOUT_OPTIONS: { value: DiffLayoutMode; label: string; icon: string }[] = [
-  { value: 'unified', label: '单栏', icon: icons.unifiedDiff },
-  { value: 'split', label: '双栏', icon: icons.splitPane },
-]
-
-const DIFF_CONTEXT_OPTIONS: { value: DiffContextMode; label: string; icon: string }[] = [
-  { value: 'folded', label: '折叠', icon: icons.foldVertical },
-  { value: 'full', label: '全文', icon: icons.unfoldVertical },
-]
 
 const props = withDefaults(
   defineProps<{
@@ -110,16 +91,18 @@ const snapshotWikiLinks = computed<WikiLinkTargets>(() => {
   for (const [sid, title] of Object.entries(linkedTitles.value ?? {})) {
     if (title) byShortId.set(sid, { title })
   }
-  return {
-    byShortId,
-    href: (sid) => router.resolve(entryRoute(sid)).href,
-  }
+  return { byShortId, href: (sid) => router.resolve(entryRoute(sid)).href }
 })
-const searchInput = ref('')
-const sourceFilter = ref<SourceFilter>('all')
+
+const filter = reactive<HistoryFilterState>({
+  query: '',
+  nature: 'all',
+  source: 'all',
+  changeType: 'all',
+})
 const activeItemId = ref<number | null>(null)
 const baseItemId = ref<number | null>(null)
-const inspectTab = ref<InspectTab>('diff')
+const inspectTab = ref<HistoryInspectTab>('diff')
 const diffLayout = ref<DiffLayoutMode>(
   readStoredEnum(UI_STORAGE_KEYS.historyDiffLayout, DIFF_LAYOUT_MODES, 'unified'),
 )
@@ -128,153 +111,61 @@ const diffContext = ref<DiffContextMode>(
 )
 const mobileDetailOpen = ref(false)
 
-watch(diffLayout, (next) => {
-  writeStoredString(UI_STORAGE_KEYS.historyDiffLayout, next)
-})
+watch(diffLayout, (next) => writeStoredString(UI_STORAGE_KEYS.historyDiffLayout, next))
+watch(diffContext, (next) => writeStoredString(UI_STORAGE_KEYS.historyDiffContext, next))
 
-watch(diffContext, (next) => {
-  writeStoredString(UI_STORAGE_KEYS.historyDiffContext, next)
-})
-
-const listRef = ref<HTMLElement | null>(null)
+const timelineRef = ref<InstanceType<typeof MemoryHistoryTimeline> | null>(null)
 const diffViewerRef = ref<InstanceType<typeof DiffViewer> | null>(null)
 const viewport = useViewport()
 const isNarrowHistory = computed(() => viewport.value.width < 768)
 const attrExpanded = ref(false)
-const collapseAttrCard = computed(
-  () =>
-    isNarrowHistory.value &&
-    inspectorHasContentDiff.value &&
-    inspectorFieldChanges.value.length > 0,
-)
 
 const restoringItem = ref<EntryHistoryItem | null>(null)
 const restoring = ref(false)
 const restoreError = ref<string | null>(null)
+const restoringVersion = computed(() =>
+  restoringItem.value ? historyItemVersion(restoringItem.value) : null,
+)
 
-function itemVersion(item: EntryHistoryItem): number | null {
-  if (item.eventType === 'archive_note') return null
-  return item.version ?? item.snapshot?.version ?? null
-}
+const metaMap = computed(() => computeHistoryMetaMap(items.value))
+const natureCounts = computed(() => countHistoryNatures(items.value))
+const availableChangeTypes = computed(() => availableHistoryChangeTypes(items.value, metaMap.value))
 
-function itemTimestamp(item: EntryHistoryItem): string {
-  return item.occurredAt ?? item.createdAt
-}
-
-interface ComputedItemMeta {
-  previousItemId: number | null
-  previousSnapshot: EntrySnapshot | null
-  fieldChanges: SnapshotFieldChange[]
-  diff: StructuredDiff
-  hasContentDiff: boolean
-}
-
-// 预计算每条带快照记录与前一个快照的结构化差异，供搜索过滤、时间线增删计数与右侧展示共用
-const metaMap = computed(() => {
-  const map = new Map<number, ComputedItemMeta>()
-  const list = items.value
-  for (let i = 0; i < list.length; i++) {
-    const curr = list[i]!
-    if (!curr.snapshot) continue
-    let prevItemId: number | null = null
-    let prevSnap: EntrySnapshot | null = null
-    for (let j = i + 1; j < list.length; j++) {
-      if (list[j]?.snapshot) {
-        prevItemId = list[j]!.id
-        prevSnap = list[j]!.snapshot!
-        break
-      }
-    }
-    const fieldChanges = diffEntrySnapshots(prevSnap, curr.snapshot)
-    const diff = computeStructuredDiff(prevSnap ? prevSnap.content : null, curr.snapshot.content)
-    map.set(curr.id, {
-      previousItemId: prevItemId,
-      previousSnapshot: prevSnap,
-      fieldChanges,
-      diff,
-      hasContentDiff: diff.addedCount > 0 || diff.removedCount > 0,
-    })
+watch(
+  () => natureCounts.value.archiveCount,
+  (count) => {
+    if (count === 0 && filter.nature !== 'all') filter.nature = 'all'
+  },
+)
+watch(availableChangeTypes, (list) => {
+  if (filter.changeType !== 'all' && !list.some((opt) => opt.value === filter.changeType)) {
+    filter.changeType = 'all'
   }
-  return map
 })
 
-function summaryTextOf(item: EntryHistoryItem): string {
-  const explicit = item.changeSummary?.trim()
-  if (explicit) return explicit
-  const fields = item.diffMeta?.changedFields ?? []
-  if (fields.length > 0) {
-    return `${eventTypeLabels[item.eventType]}：${fields.map(entryFieldLabel).join('、')}`
-  }
-  return eventTypeLabels[item.eventType]
-}
-
-function plainWikiText(text: string): string {
-  const titles = linkedTitles.value
-  return splitWikiLinks(text)
-    .map((seg) => {
-      if (!seg.link) return seg.text
-      const { shortId, alias } = seg.link
-      const resolved = titles && Object.hasOwn(titles, shortId) ? titles[shortId] : null
-      return alias ?? resolved ?? shortId
-    })
-    .join('')
-}
-
-function charDeltaText(item: EntryHistoryItem): string | null {
-  const meta = item.diffMeta
-  if (!meta) return null
-  const delta = meta.contentCharsAfter - meta.contentCharsBefore
-  if (delta === 0) return null
-  return delta > 0 ? `+${delta} 字` : `−${Math.abs(delta)} 字`
-}
-
-const filteredItems = computed(() => {
-  const q = searchInput.value.trim().toLowerCase()
-  const filter = sourceFilter.value
-  return items.value.filter((item) => {
-    const actor = resolveActorDisplay(item.actor, item.actorMeta)
-    if (filter !== 'all' && actor.group !== filter) return false
-    if (!q) return true
-    if (item.changeSummary?.toLowerCase().includes(q)) return true
-    if (item.changeSummary && plainWikiText(item.changeSummary).toLowerCase().includes(q)) {
-      return true
-    }
-    if (item.snapshot?.title.toLowerCase().includes(q)) return true
-    if (actor.label.toLowerCase().includes(q)) return true
-    if (eventTypeLabels[item.eventType].toLowerCase().includes(q)) return true
-    const computedMeta = metaMap.value.get(item.id)
-    if (computedMeta) {
-      if (
-        computedMeta.fieldChanges.some(
-          (fc) =>
-            fc.label.toLowerCase().includes(q) ||
-            fc.before.toLowerCase().includes(q) ||
-            fc.after.toLowerCase().includes(q),
-        )
-      ) {
-        return true
-      }
-      if (
-        computedMeta.diff.lines.some(
-          (line) => line.kind !== 'same' && line.text.toLowerCase().includes(q),
-        )
-      ) {
-        return true
-      }
-    }
-    return false
-  })
-})
-
+const resolveText = (text: string) => plainHistoryWikiText(text, linkedTitles.value)
+const filteredItems = computed(() =>
+  filterHistoryItems(items.value, metaMap.value, filter, resolveText),
+)
 const snapshotItems = computed(() =>
   items.value.filter(
     (item): item is EntryHistoryItem & { snapshot: EntrySnapshot } => item.snapshot != null,
   ),
 )
-
 const hasActiveHistoryFilter = computed(
-  () => searchInput.value.trim().length > 0 || sourceFilter.value !== 'all',
+  () =>
+    filter.query.trim().length > 0 ||
+    filter.nature !== 'all' ||
+    filter.source !== 'all' ||
+    filter.changeType !== 'all',
 )
+
+function clearAllFilters() {
+  filter.query = ''
+  filter.nature = 'all'
+  filter.source = 'all'
+  filter.changeType = 'all'
+}
 
 const activeItem = computed<EntryHistoryItem | null>(() => {
   const pool = hasActiveHistoryFilter.value ? filteredItems.value : items.value
@@ -284,20 +175,9 @@ const activeItem = computed<EntryHistoryItem | null>(() => {
   }
   return pool[0] ?? null
 })
-
-function canPinBase(item: EntryHistoryItem): boolean {
-  return Boolean(
-    item.snapshot &&
-    activeItem.value?.snapshot &&
-    item.id !== activeItem.value.id &&
-    item.id !== activeMeta.value?.previousItemId,
-  )
-}
-
 const activeMeta = computed(() =>
   activeItem.value ? metaMap.value.get(activeItem.value.id) : null,
 )
-
 const customBaseItem = computed<(EntryHistoryItem & { snapshot: EntrySnapshot }) | null>(() => {
   if (baseItemId.value === null || !activeItem.value?.snapshot) return null
   if (baseItemId.value === activeItem.value.id) return null
@@ -331,30 +211,15 @@ function togglePinBase(item: EntryHistoryItem) {
   mobileDetailOpen.value = true
 }
 
-const compareBaseOptions = computed<{ value: string; label: string }[]>(() => {
-  const curr = activeItem.value
-  if (!curr?.snapshot) return []
-  const prev = activeMeta.value?.previousSnapshot ?? null
-  const prevItemId = activeMeta.value?.previousItemId ?? null
-  const opts: { value: string; label: string }[] = [
-    {
-      value: 'prev',
-      label: prev ? `上一版（版本 ${prev.version}）` : '初始创建（无上一版）',
-    },
-  ]
-  for (const cand of snapshotItems.value) {
-    if (cand.id === curr.id) continue
-    if (prevItemId !== null && cand.id === prevItemId) continue
-    const summary = plainWikiText(summaryTextOf(cand))
-    const shortSummary = summary.length > 16 ? `${summary.slice(0, 16)}…` : summary
-    opts.push({
-      value: String(cand.id),
-      label: `版本 ${cand.snapshot.version} · ${formatRelative(itemTimestamp(cand))}（${shortSummary}）`,
-    })
-  }
-  return opts
-})
-
+const compareBaseOptions = computed(() =>
+  buildCompareBaseOptions(
+    activeItem.value,
+    activeMeta.value,
+    snapshotItems.value,
+    formatRelative,
+    resolveText,
+  ),
+)
 const selectedBaseValue = computed(() =>
   customBaseItem.value ? String(customBaseItem.value.id) : 'prev',
 )
@@ -372,38 +237,18 @@ function onSelectCompareBase(raw: string | number | null | undefined) {
   }
 }
 
-const inspectorBeforeSnapshot = computed<EntrySnapshot | null>(() => {
-  if (customBaseItem.value) return customBaseItem.value.snapshot
-  return activeMeta.value?.previousSnapshot ?? null
-})
-
-const inspectorBefore = computed<string | null>(
-  () => inspectorBeforeSnapshot.value?.content ?? null,
+const inspector = computed(() =>
+  resolveHistoryInspector(activeItem.value, activeMeta.value, customBaseItem.value),
 )
-
-const inspectorAfter = computed<string | null>(() => activeItem.value?.snapshot?.content ?? null)
-
-const inspectorFieldChanges = computed<SnapshotFieldChange[]>(() => {
-  if (customBaseItem.value && activeItem.value?.snapshot) {
-    return diffEntrySnapshots(customBaseItem.value.snapshot, activeItem.value.snapshot)
-  }
-  return activeMeta.value?.fieldChanges ?? []
-})
-
 const inspectorCanShowDiff = computed(
-  () => inspectTab.value === 'diff' && inspectorAfter.value !== null,
+  () => inspectTab.value === 'diff' && inspector.value.after !== null,
 )
-
-const inspectorHasContentDiff = computed(() => {
-  if (customBaseItem.value && activeItem.value?.snapshot) {
-    return (
-      customBaseItem.value.snapshot.content.replace(/\r\n/g, '\n') !==
-      activeItem.value.snapshot.content.replace(/\r\n/g, '\n')
-    )
-  }
-  return Boolean(activeMeta.value?.hasContentDiff)
-})
-
+const collapseAttrCard = computed(
+  () =>
+    isNarrowHistory.value &&
+    inspector.value.hasContentDiff &&
+    inspector.value.fieldChanges.length > 0,
+)
 const inspectorSnapshot = computed<EntrySnapshot | null>(() => activeItem.value?.snapshot ?? null)
 
 const appliedFocusId = ref<number | null>(null)
@@ -416,20 +261,16 @@ watch(
       const target = list.find((item) => item.id === targetId)
       if (target) {
         appliedFocusId.value = targetId
-        searchInput.value = ''
-        sourceFilter.value = 'all'
+        clearAllFilters()
         baseItemId.value = null
         activeItemId.value = target.id
         mobileDetailOpen.value = true
         await nextTick()
-        const rowEl = listRef.value?.querySelector<HTMLElement>(`[data-history-id="${target.id}"]`)
-        rowEl?.scrollIntoView({ block: 'nearest' })
+        timelineRef.value?.scrollToEvent(target.id)
         return
       }
     }
-    if (activeItemId.value === null && list[0]) {
-      activeItemId.value = list[0].id
-    }
+    if (activeItemId.value === null && list[0]) activeItemId.value = list[0].id
   },
   { immediate: true },
 )
@@ -440,15 +281,14 @@ watch(open, (visible) => {
     activeItemId.value = null
     inspectTab.value = 'diff'
     mobileDetailOpen.value = false
-    searchInput.value = ''
-    sourceFilter.value = 'all'
+    clearAllFilters()
     appliedFocusId.value = null
   }
 })
 
 async function confirmRestore() {
   const target = restoringItem.value
-  const version = target ? itemVersion(target) : null
+  const version = target ? historyItemVersion(target) : null
   if (!target || version === null || restoring.value) return
   restoring.value = true
   restoreError.value = null
@@ -458,7 +298,7 @@ async function confirmRestore() {
       expectedVersion: props.currentVersion,
     })
     restoringItem.value = null
-    toast.add({ title: `已恢复到版本 ${version}`, color: 'success' })
+    toast.add({ title: `已还原至版本 ${version}`, color: 'success' })
     void queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] })
     emit('restored', detail)
     open.value = false
@@ -467,7 +307,7 @@ async function confirmRestore() {
       void queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] })
       void queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] })
     }
-    restoreError.value = err instanceof ApiError ? err.message : '恢复失败，请重试'
+    restoreError.value = err instanceof ApiError ? err.message : '还原失败，请重试'
   } finally {
     restoring.value = false
   }
@@ -488,159 +328,43 @@ async function confirmRestore() {
       <div v-if="history.isError.value" class="p-6">
         <ReadFailureNote :query="history" />
       </div>
-      <div v-else-if="history.isPending.value" class="p-6 space-y-3">
+      <div v-else-if="history.isPending.value" class="space-y-3 p-6">
         <USkeleton v-for="n in 4" :key="n" class="h-14 w-full" />
       </div>
       <div v-else-if="!items.length" class="p-6">
-        <EmptyState title="暂无历史记录" />
+        <EmptyState title="暂无版本历史" />
       </div>
 
-      <!-- 独立 Master-Detail 变更审查工作台：彻底与底层阅读器隔离开 -->
       <div v-else class="history-workspace" :class="{ 'mobile-detail': mobileDetailOpen }">
-        <!-- 左轨：紧凑版本时间线与筛选 -->
-        <aside class="ws-rail" aria-label="版本时间线">
-          <div class="rail-controls">
-            <UInput
-              v-model="searchInput"
-              size="sm"
-              :icon="icons.search"
-              placeholder="搜索说明、标题或改动行"
-              aria-label="搜索历史记录"
-              class="w-full"
-            >
-              <template v-if="searchInput" #trailing>
-                <UButton
-                  :icon="icons.cancel"
-                  size="xs"
-                  color="neutral"
-                  variant="link"
-                  aria-label="清除历史搜索"
-                  @click="searchInput = ''"
-                />
-              </template>
-            </UInput>
-            <SegmentedChoice
-              v-model="sourceFilter"
-              :items="SOURCE_FILTER_OPTIONS"
-              label="按操作来源筛选"
-              compact
-              class="rail-source-filter"
-            />
-          </div>
+        <MemoryHistoryTimeline
+          ref="timelineRef"
+          v-model:search="filter.query"
+          v-model:nature="filter.nature"
+          v-model:source="filter.source"
+          v-model:change-type="filter.changeType"
+          class="ws-rail-pane"
+          :items="filteredItems"
+          :total-count="natureCounts.total"
+          :version-count="natureCounts.versionCount"
+          :archive-count="natureCounts.archiveCount"
+          :meta-map="metaMap"
+          :linked-titles="linkedTitles"
+          :current-version="currentVersion"
+          :is-deleted="isDeleted"
+          :focus-event-id="focusEventId"
+          :active-item-id="activeItem?.id ?? null"
+          :active-previous-item-id="activeMeta?.previousItemId ?? null"
+          :active-has-snapshot="Boolean(activeItem?.snapshot)"
+          :custom-base-item-id="customBaseItem?.id ?? null"
+          :available-change-types="availableChangeTypes"
+          @select="selectItem"
+          @toggle-pin-base="togglePinBase"
+          @clear-filters="clearAllFilters"
+        />
 
-          <div v-if="!filteredItems.length" class="rail-empty">
-            <p class="text-xs text-muted">暂无匹配的历史记录</p>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.restore"
-              @click="((searchInput = ''), (sourceFilter = 'all'))"
-            >
-              清除筛选
-            </UButton>
-          </div>
-
-          <ol v-else ref="listRef" class="timeline-list">
-            <li
-              v-for="item in filteredItems"
-              :key="item.id"
-              :data-history-id="item.id"
-              class="timeline-item"
-              :class="{
-                active: activeItem?.id === item.id,
-                'is-base': customBaseItem?.id === item.id,
-                'is-archive': item.eventType === 'archive_note',
-                'is-focused': focusEventId === item.id,
-              }"
-            >
-              <button type="button" class="timeline-select" @click="selectItem(item)">
-                <div class="tl-top">
-                  <span class="tl-badges">
-                    <UIcon
-                      :name="eventTypeIcons[item.eventType]"
-                      class="k-icon-12 k-icon-muted tl-event-icon"
-                      aria-hidden="true"
-                    />
-                    <span v-if="itemVersion(item) !== null" class="tl-ver font-mono">
-                      版本 {{ itemVersion(item) }}
-                    </span>
-                    <span v-else class="k-tag is-neutral tl-archive-tag">历史归档</span>
-                    <span
-                      v-if="itemVersion(item) === currentVersion && !isDeleted"
-                      class="k-tag tl-curr"
-                    >
-                      当前
-                    </span>
-                    <span v-if="customBaseItem?.id === item.id" class="k-tag is-info">基准</span>
-                  </span>
-                  <time
-                    class="tl-time"
-                    :datetime="itemTimestamp(item)"
-                    :title="formatTime(itemTimestamp(item))"
-                  >
-                    {{ formatRelative(itemTimestamp(item)) }}
-                  </time>
-                </div>
-
-                <p class="tl-summary">
-                  <WikiText
-                    :text="summaryTextOf(item)"
-                    :titles="linkedTitles"
-                    :interactive="false"
-                    compact
-                  />
-                </p>
-              </button>
-
-              <div class="tl-footer-bar">
-                <div class="tl-foot" @click="selectItem(item)">
-                  <span class="k-truncate">{{ formatActorLabel(item.actor, item.actorMeta) }}</span>
-                  <span
-                    v-if="metaMap.get(item.id)?.hasContentDiff"
-                    class="tl-diff-stat tabular-nums"
-                  >
-                    <span v-if="metaMap.get(item.id)!.diff.addedCount" class="stat-add">
-                      +{{ metaMap.get(item.id)!.diff.addedCount }}
-                    </span>
-                    <span v-if="metaMap.get(item.id)!.diff.removedCount" class="stat-del">
-                      −{{ metaMap.get(item.id)!.diff.removedCount }}
-                    </span>
-                  </span>
-                  <span v-else-if="metaMap.get(item.id)?.fieldChanges.length" class="tl-meta-only">
-                    属性 {{ metaMap.get(item.id)!.fieldChanges.length }} 项
-                  </span>
-                </div>
-
-                <!-- 独立操作槽位放置对比基准按钮，避免悬停时遮挡增删统计并在触屏常显 -->
-                <button
-                  v-if="canPinBase(item)"
-                  type="button"
-                  class="tl-pin-base"
-                  :class="{ 'is-pinned': customBaseItem?.id === item.id }"
-                  :aria-label="
-                    customBaseItem?.id === item.id
-                      ? `取消版本 ${item.snapshot!.version} 作为对比基准`
-                      : `将版本 ${item.snapshot!.version} 设为对比基准`
-                  "
-                  @click.stop="togglePinBase(item)"
-                >
-                  <UIcon
-                    :name="customBaseItem?.id === item.id ? icons.cancel : icons.compare"
-                    class="k-icon-11"
-                    aria-hidden="true"
-                  />
-                  <span>{{ customBaseItem?.id === item.id ? '取消基准' : '设为基准' }}</span>
-                </button>
-              </div>
-            </li>
-          </ol>
-        </aside>
-
-        <!-- 右侧主区：宽屏 Git 风格变更审查器 -->
         <section class="ws-main" aria-label="变更详情">
           <div v-if="!activeItem" class="p-6">
-            <EmptyState title="请选择左侧历史记录" />
+            <EmptyState title="请选择左侧版本记录" />
           </div>
 
           <template v-else>
@@ -664,7 +388,7 @@ async function confirmRestore() {
                     </template>
                     <WikiText
                       v-else
-                      :text="summaryTextOf(activeItem)"
+                      :text="historySummaryText(activeItem)"
                       :titles="linkedTitles"
                       @open="openLinkedEntry"
                     />
@@ -676,7 +400,9 @@ async function confirmRestore() {
                     v-if="activeItem.snapshot && compareBaseOptions.length > 1"
                     class="compare-picker"
                   >
-                    <span class="compare-picker-label">
+                    <span
+                      class="inline-flex flex-none items-center gap-1 text-xs whitespace-nowrap text-muted"
+                    >
                       <UIcon :name="icons.compare" class="k-icon-13" aria-hidden="true" />
                       <span>对比基准</span>
                     </span>
@@ -686,6 +412,7 @@ async function confirmRestore() {
                       value-key="value"
                       size="xs"
                       aria-label="对比基准版本"
+                      :content="{ align: 'end', sideOffset: 6 }"
                       class="compare-select"
                       @update:model-value="onSelectCompareBase"
                     />
@@ -695,9 +422,10 @@ async function confirmRestore() {
                       color="neutral"
                       variant="ghost"
                       :icon="icons.cancel"
+                      class="shrink-0 whitespace-nowrap"
                       @click="baseItemId = null"
                     >
-                      切回上一版
+                      重置基准
                     </UButton>
                   </div>
 
@@ -709,20 +437,21 @@ async function confirmRestore() {
                     "
                     size="xs"
                     :icon="icons.restore"
+                    class="shrink-0 whitespace-nowrap"
                     @click="((restoringItem = activeItem), (restoreError = null))"
                   >
-                    恢复此版本
+                    还原此版本
                   </UButton>
                 </div>
               </div>
 
-              <div class="commit-meta">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <template v-if="customBaseItem && activeItem.snapshot">
-                  <span class="font-medium">跨版本累计变动</span>
+                  <span class="font-medium">跨版本变更</span>
                   <span>·</span>
                   <span>
                     目标变更：<WikiText
-                      :text="summaryTextOf(activeItem)"
+                      :text="historySummaryText(activeItem)"
                       :titles="linkedTitles"
                       compact
                       @open="openLinkedEntry"
@@ -730,8 +459,11 @@ async function confirmRestore() {
                   </span>
                 </template>
                 <template v-else>
-                  <span v-if="itemVersion(activeItem) !== null" class="font-mono font-medium">
-                    版本 {{ itemVersion(activeItem) }}
+                  <span
+                    v-if="historyItemVersion(activeItem) !== null"
+                    class="font-mono font-medium"
+                  >
+                    版本 {{ historyItemVersion(activeItem) }}
                   </span>
                   <span v-else class="k-tag is-neutral">
                     <UIcon
@@ -742,27 +474,26 @@ async function confirmRestore() {
                     />
                     <span>历史归档</span>
                   </span>
-                  <span v-if="activeItem.eventType !== 'archive_note'" class="commit-event-type">
+                  <span
+                    v-if="activeItem.eventType !== 'archive_note'"
+                    class="inline-flex items-center gap-1"
+                  >
                     <UIcon
                       :name="eventTypeIcons[activeItem.eventType]"
                       class="k-icon-12"
                       aria-hidden="true"
                     />
-                    <span>{{ eventTypeLabels[activeItem.eventType] }}</span>
+                    <span>{{ historyEventTypeLabel(activeItem.eventType) }}</span>
                   </span>
                   <span>·</span>
-                  <span>{{ formatActorLabel(activeItem.actor, activeItem.actorMeta) }}</span>
+                  <span>{{ formatHistoryActorLabel(activeItem.actor, activeItem.actorMeta) }}</span>
                   <span>·</span>
                   <time
-                    :datetime="itemTimestamp(activeItem)"
-                    :title="formatTime(itemTimestamp(activeItem))"
+                    :datetime="historyItemTimestamp(activeItem)"
+                    :title="formatTime(historyItemTimestamp(activeItem))"
                   >
-                    {{ formatTime(itemTimestamp(activeItem)) }}
+                    {{ formatTime(historyItemTimestamp(activeItem)) }}
                   </time>
-                  <template v-if="charDeltaText(activeItem)">
-                    <span>·</span>
-                    <span class="tabular-nums">{{ charDeltaText(activeItem) }}</span>
-                  </template>
                   <template
                     v-if="activeItem.occurredAt && activeItem.occurredAt !== activeItem.createdAt"
                   >
@@ -773,20 +504,19 @@ async function confirmRestore() {
               </div>
             </header>
 
-            <!-- 审查工具栏（图标 + 精简短词） -->
-            <div v-if="inspectorAfter !== null" class="ws-toolbar">
-              <div class="toolbar-group">
+            <div v-if="inspector.after !== null" class="ws-toolbar">
+              <div class="flex flex-wrap items-center gap-2">
                 <SegmentedChoice
                   v-model="inspectTab"
-                  :items="INSPECT_TAB_OPTIONS"
+                  :items="HISTORY_INSPECT_TABS"
                   label="审查视图"
                   compact
                 />
-                <template v-if="inspectorCanShowDiff && inspectorHasContentDiff">
+                <template v-if="inspectorCanShowDiff && inspector.hasContentDiff">
                   <SegmentedChoice
                     v-if="diffViewerRef?.canSplit"
                     v-model="diffLayout"
-                    :items="DIFF_LAYOUT_OPTIONS"
+                    :items="HISTORY_DIFF_LAYOUTS"
                     label="对比排版方式"
                     compact
                     class="split-toggle"
@@ -794,7 +524,7 @@ async function confirmRestore() {
                   <SegmentedChoice
                     v-if="diffViewerRef?.canToggleContext"
                     v-model="diffContext"
-                    :items="DIFF_CONTEXT_OPTIONS"
+                    :items="HISTORY_DIFF_CONTEXTS"
                     label="上下文显示模式"
                     compact
                   />
@@ -814,14 +544,18 @@ async function confirmRestore() {
               <div
                 v-if="
                   inspectorCanShowDiff &&
-                  inspectorHasContentDiff &&
+                  inspector.hasContentDiff &&
                   (diffViewerRef?.hunkCount ?? 0) > 0
                 "
-                class="toolbar-group"
+                class="flex flex-wrap items-center gap-2"
               >
-                <span class="toolbar-stat tabular-nums">
-                  <span class="stat-add">+{{ diffViewerRef?.addedCount ?? 0 }}</span>
-                  <span class="stat-del">−{{ diffViewerRef?.removedCount ?? 0 }}</span>
+                <span class="toolbar-stat inline-flex items-center gap-1.5 text-xs tabular-nums">
+                  <span class="font-semibold text-success">
+                    +{{ diffViewerRef?.addedCount ?? 0 }}
+                  </span>
+                  <span class="font-semibold text-error">
+                    −{{ diffViewerRef?.removedCount ?? 0 }}
+                  </span>
                   <span class="text-muted">
                     · {{ (diffViewerRef?.focusedHunk ?? 0) + 1 }}/{{
                       diffViewerRef?.hunkCount ?? 0
@@ -852,17 +586,20 @@ async function confirmRestore() {
               </div>
             </div>
 
-            <!-- 右侧滚动内容区 -->
             <div class="ws-body">
-              <!-- 纯历史归档说明（无快照） -->
-              <div v-if="inspectorAfter === null && activeItem" class="k-callout archive-note-card">
-                <div class="archive-note-title">
+              <div
+                v-if="inspector.after === null && activeItem"
+                class="k-callout flex flex-col gap-2 border border-accented border-l-[3px] border-l-rule px-4 py-3.5"
+              >
+                <div
+                  class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-highlighted"
+                >
                   <UIcon :name="icons.history" class="k-icon-14" aria-hidden="true" />
                   <span>历史归档记录</span>
                 </div>
                 <p>
                   <WikiText
-                    :text="summaryTextOf(activeItem)"
+                    :text="historySummaryText(activeItem)"
                     :titles="linkedTitles"
                     @open="openLinkedEntry"
                   />
@@ -870,17 +607,16 @@ async function confirmRestore() {
                 <p class="text-xs text-muted">该记录由旧日志归档而来，未保留完整历史正文。</p>
               </div>
 
-              <!-- 变更对比模式 -->
-              <template v-else-if="inspectTab === 'diff' && inspectorAfter !== null">
-                <div v-if="inspectorFieldChanges.length" class="k-card attr-card">
+              <template v-else-if="inspectTab === 'diff' && inspector.after !== null">
+                <div v-if="inspector.fieldChanges.length" class="k-card detail-card">
                   <button
                     v-if="collapseAttrCard"
                     type="button"
-                    class="attr-card-toggle"
+                    class="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 bg-muted px-3 py-1.5 text-left text-xs text-toned"
                     :aria-expanded="attrExpanded"
                     @click="attrExpanded = !attrExpanded"
                   >
-                    <span class="attr-card-toggle-lead">
+                    <span class="inline-flex flex-none items-center gap-1.5 font-semibold">
                       <UIcon
                         :name="attrExpanded ? icons.chevronDown : icons.chevronRight"
                         class="k-icon-13 k-icon-muted"
@@ -891,30 +627,33 @@ async function confirmRestore() {
                         class="k-icon-13 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
+                      <span>属性变更（{{ inspector.fieldChanges.length }} 项）</span>
                     </span>
-                    <span class="k-truncate attr-card-toggle-hint">
-                      {{ inspectorFieldChanges.map((fc) => fc.label).join('、') }}
+                    <span class="k-truncate text-muted">
+                      {{ inspector.fieldChanges.map((fc) => fc.label).join('、') }}
                     </span>
                   </button>
-                  <div v-else class="attr-card-head">
+                  <div
+                    v-else
+                    class="flex items-center gap-1.5 border-b border-default bg-muted px-3 py-1.5 text-xs font-semibold text-toned"
+                  >
                     <UIcon
                       :name="icons.sliders"
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
+                    <span>属性变更（{{ inspector.fieldChanges.length }} 项）</span>
                   </div>
                   <table v-if="!collapseAttrCard || attrExpanded" class="attr-table">
                     <thead>
                       <tr>
                         <th class="attr-col-name">属性</th>
-                        <th>改前</th>
-                        <th>改后</th>
+                        <th>变更前</th>
+                        <th>变更后</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="fc in inspectorFieldChanges" :key="fc.field">
+                      <tr v-for="fc in inspector.fieldChanges" :key="fc.field">
                         <td class="attr-name">{{ fc.label }}</td>
                         <td>
                           <span class="attr-del">{{ fc.before }}</span>
@@ -928,33 +667,39 @@ async function confirmRestore() {
                 </div>
 
                 <DiffViewer
-                  v-if="inspectorHasContentDiff"
+                  v-if="inspector.hasContentDiff"
                   ref="diffViewerRef"
                   v-model:layout="diffLayout"
                   v-model:context-mode="diffContext"
-                  :before="inspectorBefore"
-                  :after="inspectorAfter"
+                  :before="inspector.before"
+                  :after="inspector.after"
                   :show-toolbar="false"
                   :context="3"
                   :expand-step="10"
                 />
-                <p v-else-if="inspectorFieldChanges.length" class="diff-empty-note">
-                  本次仅调整属性，正文未改动。
+                <p v-else class="border border-default bg-muted px-3.5 py-3 text-[13px] text-muted">
+                  {{ inspector.emptyNote }}
                 </p>
-                <p v-else class="diff-empty-note">两版本属性与正文完全一致。</p>
               </template>
 
-              <!-- 完整快照预览模式 -->
-              <div v-else-if="inspectorSnapshot" class="k-card snapshot-card">
-                <div class="k-card-head snapshot-head">
+              <div v-else-if="inspectorSnapshot" class="k-card detail-card">
+                <div class="k-card-head items-baseline text-sm font-normal">
                   <span class="font-medium">{{ inspectorSnapshot.title }}</span>
-                  <span class="font-mono text-xs text-muted">
-                    版本 {{ inspectorSnapshot.version }} ·
-                    {{ bootModeLabels[effectiveBootMode(inspectorSnapshot)] }}
+                  <span
+                    class="inline-flex flex-none items-center gap-1.5 text-xs text-muted tabular-nums"
+                  >
+                    <span class="font-mono">版本 {{ inspectorSnapshot.version }}</span>
+                    <span>·</span>
+                    <span>{{ bootModeLabels[effectiveBootMode(inspectorSnapshot)] }}</span>
+                    <span>·</span>
+                    <span>{{ inspectorSnapshot.content.length.toLocaleString() }} 字</span>
                   </span>
                 </div>
-                <div v-if="inspectorSnapshot.summary?.trim()" class="k-callout snapshot-summary">
-                  <span class="snapshot-summary-label">
+                <div
+                  v-if="inspectorSnapshot.summary?.trim()"
+                  class="k-callout mx-3.5 mt-3 px-3 py-2 text-[13px] leading-relaxed"
+                >
+                  <span class="mb-0.5 flex items-center gap-1.5 text-xs text-muted">
                     <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                     <span>现行概要</span>
                   </span>
@@ -966,7 +711,7 @@ async function confirmRestore() {
                     />
                   </p>
                 </div>
-                <div class="snapshot-body">
+                <div class="px-4.5 py-3.5">
                   <MemoryContent
                     width="full"
                     :content="
@@ -990,12 +735,12 @@ async function confirmRestore() {
   <ConsequenceModal
     :open="restoringItem !== null"
     tone="primary"
-    title="恢复此历史版本？"
+    :title="`还原至版本 ${restoringVersion ?? ''}？`"
     :consequences="[
-      `将以版本 ${restoringItem ? (itemVersion(restoringItem) ?? '') : ''} 的标题、现行概要、正文与场景覆盖当前内容。`,
-      '此次恢复会记为一次新版本，现有内容仍保留在历史记录中。',
+      `将以版本 ${restoringVersion ?? ''} 的标题、现行概要、正文与场景覆盖当前内容。`,
+      '此次还原会记为一次新版本，现有内容仍保留在版本历史中。',
     ]"
-    action="确认恢复"
+    action="还原此版本"
     :action-icon="icons.restore"
     :busy="restoring"
     :error="restoreError"
@@ -1013,228 +758,6 @@ async function confirmRestore() {
   overflow: hidden;
   background: var(--ui-bg);
 }
-.ws-rail {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border-right: 1px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-}
-.rail-controls {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.rail-source-filter {
-  width: 100%;
-}
-.ws-rail .rail-source-filter.segmented :deep(.segment) {
-  flex: 1;
-  justify-content: center;
-  padding-inline: 6px;
-}
-.rail-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 24px 14px;
-}
-.timeline-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.timeline-item {
-  position: relative;
-  border-bottom: 1px solid var(--ui-border);
-  border-left: 3px solid transparent;
-}
-.timeline-item:not(.active):hover {
-  background: var(--ui-bg-elevated);
-}
-.timeline-item.is-archive {
-  border-left-color: var(--ui-border-accented);
-}
-.timeline-item.is-focused {
-  border-left-color: var(--ui-warning);
-}
-.timeline-item.is-base {
-  border-left-color: var(--ui-info);
-  background: color-mix(in srgb, var(--ui-info) 6%, var(--ui-bg-muted));
-}
-.timeline-item.active {
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
-  border-left-color: var(--ui-on-selected);
-  border-bottom-color: var(--ui-selected);
-  --wiki-chip-bg: transparent;
-  --wiki-chip-fg: var(--ui-on-selected);
-  --wiki-chip-border: var(--ui-on-selected-muted);
-  --wiki-chip-icon: var(--ui-on-selected-muted);
-  --wiki-chip-hover-border: var(--ui-on-selected);
-  --wiki-chip-hover-bg: transparent;
-  --wiki-chip-hover-icon: var(--ui-on-selected);
-  --wiki-chip-missing-fg: var(--ui-on-selected-muted);
-}
-.timeline-select {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 10px 12px 4px;
-  text-align: left;
-  cursor: pointer;
-}
-.tl-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-}
-.tl-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.tl-ver {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.tl-curr {
-  border-color: var(--ui-rule);
-  background: transparent;
-  color: var(--ui-text-highlighted);
-}
-.tl-time {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.tl-summary {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ui-text-highlighted);
-}
-.tl-footer-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 12px 9px;
-}
-.tl-foot {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-}
-.tl-diff-stat {
-  display: inline-flex;
-  gap: 4px;
-  flex: none;
-  font-size: 12px;
-}
-.tl-meta-only {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.stat-add {
-  color: var(--ui-success);
-  font-weight: 600;
-}
-.stat-del {
-  color: var(--ui-error);
-  font-weight: 600;
-}
-.timeline-item.active .tl-ver,
-.timeline-item.active .tl-summary,
-.timeline-item.active .tl-curr,
-.timeline-item.active .stat-add,
-.timeline-item.active .stat-del {
-  color: var(--ui-on-selected);
-}
-.timeline-item.active .tl-curr {
-  border-color: var(--ui-on-selected);
-}
-.timeline-item.active .tl-event-icon,
-.timeline-item.active .tl-time,
-.timeline-item.active .tl-foot,
-.timeline-item.active .tl-meta-only,
-.timeline-item.active .tl-archive-tag {
-  color: var(--ui-on-selected-muted);
-}
-.timeline-item.active .tl-archive-tag {
-  border-color: color-mix(in srgb, var(--ui-on-selected) 40%, transparent);
-}
-.tl-pin-base {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-toned);
-  opacity: 0;
-  pointer-events: none;
-  cursor: pointer;
-  transition: opacity 120ms ease;
-}
-.timeline-item:hover .tl-pin-base,
-.timeline-item:focus-within .tl-pin-base,
-.tl-pin-base.is-pinned {
-  opacity: 1;
-  pointer-events: auto;
-}
-.tl-pin-base:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.tl-pin-base.is-pinned {
-  border-color: var(--ui-info);
-  color: var(--ui-info);
-}
-.compare-picker {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-.compare-picker-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.compare-select {
-  min-width: 0;
-  width: min(100%, 22rem);
-}
-
-/* 右侧主审查区 */
 .ws-main {
   container-type: inline-size;
   display: flex;
@@ -1281,18 +804,19 @@ async function confirmRestore() {
   min-width: 0;
   flex: 0 1 auto;
 }
-.commit-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.commit-event-type {
+.compare-picker {
   display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.compare-select {
+  width: clamp(10.5rem, 20cqi, 16rem);
+  min-width: 10.5rem;
+  max-width: 100%;
+  flex: 0 1 auto;
 }
 .ws-toolbar {
   flex: none;
@@ -1304,18 +828,6 @@ async function confirmRestore() {
   padding: 8px 18px;
   border-bottom: 1px solid var(--ui-rule);
   background: var(--ui-bg-muted);
-}
-.toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.toolbar-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
 }
 .ws-body {
   flex: 1;
@@ -1329,45 +841,9 @@ async function confirmRestore() {
 .ws-body > * {
   flex-shrink: 0;
 }
-.attr-card,
-.snapshot-card {
+.detail-card {
   border-color: var(--ui-border-accented);
   background: var(--ui-bg-bright);
-}
-.attr-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-toned);
-}
-.attr-card-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  text-align: left;
-  cursor: pointer;
-}
-.attr-card-toggle-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-weight: 600;
-}
-.attr-card-toggle-hint {
-  color: var(--ui-text-muted);
 }
 .attr-table {
   width: 100%;
@@ -1411,51 +887,6 @@ async function confirmRestore() {
   color: var(--ui-success);
   font-weight: 500;
 }
-.diff-empty-note {
-  padding: 12px 14px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 13px;
-  color: var(--ui-text-muted);
-}
-.archive-note-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--ui-border-accented);
-  border-left: 3px solid var(--ui-rule);
-}
-.archive-note-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.snapshot-head {
-  align-items: baseline;
-  font-size: 14px;
-  font-weight: 400;
-}
-.snapshot-summary {
-  margin: 12px 14px 0;
-  padding: 8px 12px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-.snapshot-summary-label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 2px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.snapshot-body {
-  padding: 14px 18px;
-}
 .mobile-back {
   display: none;
 }
@@ -1468,10 +899,8 @@ async function confirmRestore() {
   .history-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ws-main {
-    display: none;
-  }
-  .history-workspace.mobile-detail .ws-rail {
+  .ws-main,
+  .history-workspace.mobile-detail .ws-rail-pane {
     display: none;
   }
   .history-workspace.mobile-detail .ws-main {
@@ -1502,12 +931,14 @@ async function confirmRestore() {
   }
   .compare-picker {
     display: flex;
+    flex-wrap: wrap;
     flex: 1 1 100%;
     width: 100%;
   }
   .compare-select {
     flex: 1 1 10rem;
-    width: min(100%, 22rem);
+    width: auto;
+    min-width: 10rem;
   }
   .ws-toolbar {
     padding: 5px 12px;
@@ -1518,28 +949,8 @@ async function confirmRestore() {
     gap: 10px;
   }
 }
-@media (hover: none), (pointer: coarse) {
-  .tl-pin-base {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
 @media (pointer: coarse) {
-  .timeline-select {
-    min-height: 44px;
-  }
-  .tl-pin-base {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 36px;
-    padding: 4px 10px;
-  }
-  .ws-rail .rail-source-filter.segmented :deep(.segment),
   .ws-toolbar :deep(.segment) {
-    min-height: 36px;
-  }
-  .attr-card-toggle {
     min-height: 36px;
   }
 }

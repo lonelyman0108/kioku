@@ -696,6 +696,7 @@ async function applySelected() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 .sweep-check-hit {
@@ -711,8 +712,10 @@ async function applySelected() {
 }
 .sweep-meta {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
   font-size: 12px;
   color: var(--ui-text-muted);
 }

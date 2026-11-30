@@ -177,6 +177,16 @@ function removeFilterPill(key: 'kind' | 'realm') {
   else realmFilter.value = CREDENTIAL_REALM_ALL
 }
 
+function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
+  if (realms === null) return { text: '不限场域' }
+  if (!realms.length) return { text: '仅无场域' }
+  if (realms.length <= 2) return { text: realms.join(' · '), title: realms.join(' · ') }
+  return {
+    text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
+    title: realms.join(' · '),
+  }
+}
+
 const selectedCred = computed<CredentialMeta | null>(() => {
   if (!routeSlug.value) return null
   return items.value.find((item) => item.slug === routeSlug.value) ?? null
@@ -535,16 +545,13 @@ onBeforeUnmount(() => {
               <span class="k-truncate row-name">{{ item.label }}</span>
             </span>
             <span class="row-line-2">
-              <span class="k-truncate font-mono">{{ item.slug }}</span>
-              <span aria-hidden="true">·</span>
-              <span :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }">
-                {{
-                  item.allowedRealms === null
-                    ? '不限场域'
-                    : item.allowedRealms.length
-                      ? item.allowedRealms.join(' · ')
-                      : '仅无场域'
-                }}
+              <span class="k-truncate row-slug font-mono" :title="item.slug">{{ item.slug }}</span>
+              <span
+                class="row-realms"
+                :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
+                :title="formatRowRealms(item.allowedRealms).title"
+              >
+                {{ formatRowRealms(item.allowedRealms).text }}
               </span>
             </span>
           </button>
@@ -693,13 +700,27 @@ onBeforeUnmount(() => {
 }
 .row-line-2 {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   padding-left: 21px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--ui-text-muted);
+}
+.row-slug {
+  flex: 1 1 0;
+}
+.row-realms {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
 }
 .list-empty {
   padding: 24px 16px;

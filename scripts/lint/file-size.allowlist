@@ -14,9 +14,8 @@ file 2274 apps/web/src/components/CredentialWorkbench.vue
 file 2028 apps/server/src/models/client.ts
 file 2027 apps/web/src/components/QuickCaptureModal.vue
 file 1774 apps/server/src/models/store.ts
-file 1679 apps/web/src/components/BackgroundTasksIndicator.vue
+file 1673 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1590 apps/server/src/extraction/capture.ts
-file 1546 apps/web/src/components/MemoryHistoryDrawer.vue
 file 1473 apps/server/src/routes/modelUsage.ts
 file 1439 packages/contracts/src/entries.ts
 file 1363 apps/server/src/extraction/dreamPrompt.ts
@@ -30,12 +29,11 @@ file 1003 apps/server/src/jobs/queue.ts
 vue-style 982 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 924 apps/web/src/components/ModelUsageSettings.vue
 vue-style 920 apps/web/src/components/MemoryEditor.vue
-vue-style 538 apps/web/src/components/MemoryHistoryDrawer.vue
-vue-style 522 apps/web/src/components/BackgroundTasksIndicator.vue
+vue-style 501 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 417 apps/web/src/components/CredentialWorkbench.vue
 vue-style 357 apps/web/src/pages/InboxPage.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
 vue-style 301 apps/web/src/components/MemoryList.vue
-vue-style 285 apps/web/src/components/ui/DiffViewer.vue
+vue-style 270 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue
 vue-style 252 apps/web/src/components/QuickCaptureModal.vue

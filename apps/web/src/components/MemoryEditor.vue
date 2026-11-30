@@ -42,6 +42,7 @@ import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { formatCredentialPlaceholder, replaceMatchAtRange } from '../credentials'
+import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import {
@@ -52,7 +53,6 @@ import {
   envDisplayName,
   eventTypeIcons,
   eventTypeLabels,
-  formatActorLabel,
 } from '../labels'
 import {
   splitWikiLinks,
@@ -1213,10 +1213,10 @@ const outline = computed(() =>
   })),
 )
 const recentHistory = computed(() => detail.value?.recentHistory ?? [])
-const railHistory = computed(() => recentHistory.value.slice(0, 3))
+const railHistory = computed(() => compactRailHistory(recentHistory.value, 3))
 const latestActorLabel = computed(() => {
   const latest = recentHistory.value[0]
-  return latest ? formatActorLabel(latest.actor, latest.actorMeta) : null
+  return latest ? formatHistoryActorLabel(latest.actor, latest.actorMeta) : null
 })
 const latestChangeText = computed(() => {
   const explicit = entry.value?.lastChangeSummary?.trim()
@@ -3003,7 +3003,7 @@ defineExpose({
                             版本 {{ ev.version }}
                           </span>
                           <span v-else>{{ eventTypeLabels[ev.eventType] }}</span>
-                          <span>{{ formatActorLabel(ev.actor, ev.actorMeta) }}</span>
+                          <span>{{ formatHistoryActorLabel(ev.actor, ev.actorMeta) }}</span>
                           <time
                             :datetime="ev.occurredAt ?? ev.createdAt"
                             :title="formatTime(ev.occurredAt ?? ev.createdAt)"

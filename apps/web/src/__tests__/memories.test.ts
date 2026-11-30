@@ -224,15 +224,15 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryHistoryDrawer).toContain('@media (max-width: 767.98px)')
     expect(singleTidyDrawer).not.toContain('ring-1 ring-rule')
     expect(hygieneSweepDrawer).not.toContain('ring-1 ring-rule')
-    expect(memoryHistoryDrawer).toContain('diffEntrySnapshots')
-    expect(memoryHistoryDrawer).toContain('formatActorLabel')
+    expect(memoryHistoryDrawer).toContain('resolveHistoryInspector')
+    expect(memoryHistoryDrawer).toContain('formatHistoryActorLabel')
     expect(memoryHistoryDrawer).toContain('item.snapshot != null')
     expect(memoryHistoryDrawer).toContain('previousItemId')
     expect(memoryHistoryDrawer).toContain('对比基准')
-    expect(memoryHistoryDrawer).toContain('设为基准')
+    expect(memoryHistoryDrawer).toContain('<MemoryHistoryTimeline')
     expect(memoryHistoryDrawer).not.toContain('选入对比')
     expect(memoryHistoryDrawer).not.toMatch(/font-size:\s*1[01](?:\.\d+)?px/)
-    expect(memoryHistoryDrawer).toContain('属性变动')
+    expect(memoryHistoryDrawer).toContain('属性变更')
     expect(memoryHistoryDrawer).toContain('<DiffViewer')
 
     expect(diffViewer).toContain('computeStructuredDiff')
@@ -470,7 +470,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryHistoryDrawer).toContain('diffViewerRef?.canSplit')
     expect(memoryHistoryDrawer).toContain('mobile-back shrink-0 whitespace-nowrap')
     expect(memoryHistoryDrawer).toContain('flex: 1 1 14rem')
-    expect(memoryHistoryDrawer).toContain('width: min(100%, 22rem)')
+    expect(memoryHistoryDrawer).toContain('clamp(10.5rem, 20cqi, 16rem)')
 
     expect(themeSource).toContain('pe-11 sm:pe-11')
     expect(themeSource).toContain('pointer-coarse:min-h-9')
@@ -558,12 +558,10 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryList).toContain('摘要 · 不可选')
 
     expect(memoryHistoryDrawer).toContain('tone="primary"')
-    expect(memoryHistoryDrawer).toContain(
-      '.timeline-item.active {\n  background: var(--ui-selected);',
-    )
-    expect(memoryHistoryDrawer).toContain('tl-footer-bar')
-    expect(memoryHistoryDrawer).toContain('@media (hover: none), (pointer: coarse)')
-    expect(memoryHistoryDrawer).toContain('.ws-rail .rail-source-filter.segmented :deep(.segment)')
+    expect(memoryHistoryDrawer).toContain('还原此版本')
+    expect(memoryHistoryDrawer).toContain('重置基准')
+    expect(memoryHistoryDrawer).toContain(':content="{ align: \'end\', sideOffset: 6 }"')
+    expect(memoryHistoryDrawer).not.toContain('charDeltaText')
 
     expect(memoryIndexRail).toContain('k-tree-item')
     expect(layoutCss).toMatch(/\.k-tree-item:hover \.k-count\s*\{[^}]*var\(--ui-text-muted\)/)

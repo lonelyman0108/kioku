@@ -179,23 +179,33 @@ function onRetryClick() {
             <div class="flex items-center justify-between gap-2 text-muted">
               <span
                 v-if="state?.running && activeRunningMode === sched.mode"
-                class="font-medium text-info"
+                class="min-w-0 font-medium text-info"
               >
                 本次：进行中<template v-if="progress && progress.total > 0">
                   · {{ progressPercent }}%</template
                 >
               </span>
-              <span v-else-if="sched.lastRunAt" :title="formatTime(sched.lastRunAt)">
+              <span
+                v-else-if="sched.lastRunAt"
+                class="min-w-0"
+                :title="formatTime(sched.lastRunAt)"
+              >
                 上次：{{ formatRelative(sched.lastRunAt, now) }}
               </span>
-              <span v-else>上次：尚未执行</span>
+              <span v-else class="min-w-0">上次：尚未执行</span>
 
-              <span v-if="!sched.enabled">未开启定时</span>
-              <span v-else-if="!hasActiveOrganizeModel" class="text-warning">待启用对话模型</span>
-              <span v-else-if="sched.nextRunAt" :title="formatTime(sched.nextRunAt)">
+              <span v-if="!sched.enabled" class="shrink-0">未开启定时</span>
+              <span v-else-if="!hasActiveOrganizeModel" class="shrink-0 text-warning">
+                待启用对话模型
+              </span>
+              <span
+                v-else-if="sched.nextRunAt"
+                class="shrink-0"
+                :title="formatTime(sched.nextRunAt)"
+              >
                 下次：{{ formatScheduledTime(sched.nextRunAt, now) }}
               </span>
-              <span v-else>—</span>
+              <span v-else class="shrink-0">—</span>
             </div>
           </li>
         </ul>
@@ -302,7 +312,7 @@ function onRetryClick() {
               </span>
             </div>
             <div class="flex items-center justify-between gap-2 text-muted">
-              <span>
+              <span class="min-w-0">
                 评估 {{ run.considered }} · 建议 {{ run.suggested
                 }}<template v-if="run.failedItems?.length">
                   · 失败 {{ run.failedItems.length }}</template
