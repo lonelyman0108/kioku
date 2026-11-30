@@ -471,6 +471,8 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(modelUsageSettings).not.toContain('max-width: 639.98px')
     expect(modelUsageSettings).not.toContain('<input')
     expect(modelUsageSettings).not.toContain('<select')
+    expect(modelUsageSettings).not.toContain('type="number"')
+    expect(modelUsageSettings.match(/inputmode="decimal"/g)).toHaveLength(6)
     expect(modelUsageSettings).toContain('<USelect')
     expect(modelUsageSettings).toContain(':aria-controls="subpanelId(')
     expect(modelUsageSettings).toContain('role="tabpanel"')

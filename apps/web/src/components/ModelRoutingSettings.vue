@@ -746,7 +746,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             <div class="mb-0.5 inline-flex items-center gap-[5px] text-xs font-semibold text-muted">
               <UIcon
                 :name="coverageInfo.icon"
-                class="k-icon-14 summary-label-icon"
+                class="k-icon-14"
                 :class="coverageInfo.iconClass"
                 aria-hidden="true"
               />

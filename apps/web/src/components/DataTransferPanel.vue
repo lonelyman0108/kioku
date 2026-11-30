@@ -648,7 +648,7 @@ const previewFilterOptions = computed(() => [
           type="button"
           role="radio"
           class="k-mode-card mode-option"
-          :class="{ 'is-active': exportMode === card.value, 'is-disabled': card.disabled }"
+          :class="{ 'is-active': exportMode === card.value }"
           :disabled="card.disabled || exporting !== null"
           :aria-checked="exportMode === card.value"
           @click="exportMode = card.value"

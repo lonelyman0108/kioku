@@ -1078,7 +1078,6 @@ async function confirmPurgeLogs() {
     title="调用与用量"
     canvas-max="1320px"
     container-name="usage-scroll"
-    scroll-class="usage-scroll"
     stack-class=""
     :show-save-bar="activeTab === 'settings' && Boolean(configQuery.data.value)"
     :save-bar-idle="!configDirty && !savingConfig && !configValidationProblem"
@@ -2317,7 +2316,7 @@ async function confirmPurgeLogs() {
                           value-key="value"
                           size="sm"
                           aria-label="模型类别"
-                          class="pricing-select"
+                          class="w-[5.25rem]"
                         />
                       </td>
                       <td>
@@ -2327,15 +2326,14 @@ async function confirmPurgeLogs() {
                           value-key="value"
                           size="sm"
                           aria-label="币种"
-                          class="pricing-select"
+                          class="w-[5.25rem]"
                         />
                       </td>
                       <td>
                         <UInput
                           v-model="row.inputPerMillion"
-                          type="number"
-                          step="any"
-                          min="0"
+                          type="text"
+                          inputmode="decimal"
                           size="sm"
                           aria-label="每百万输入单价"
                           class="pricing-num-input tabular-nums"
@@ -2346,9 +2344,8 @@ async function confirmPurgeLogs() {
                         <UInput
                           v-if="row.modelKind === 'chat_llm'"
                           v-model="row.cachedInputPerMillion"
-                          type="number"
-                          step="any"
-                          min="0"
+                          type="text"
+                          inputmode="decimal"
                           size="sm"
                           placeholder="同输入"
                           aria-label="每百万缓存命中单价"
@@ -2361,9 +2358,8 @@ async function confirmPurgeLogs() {
                         <UInput
                           v-if="row.modelKind === 'chat_llm'"
                           v-model="row.outputPerMillion"
-                          type="number"
-                          step="any"
-                          min="0"
+                          type="text"
+                          inputmode="decimal"
                           size="sm"
                           aria-label="每百万输出单价"
                           class="pricing-num-input tabular-nums"
@@ -2448,9 +2444,8 @@ async function confirmPurgeLogs() {
                       <span class="pricing-field-label">输入</span>
                       <UInput
                         v-model="row.inputPerMillion"
-                        type="number"
-                        step="any"
-                        min="0"
+                        type="text"
+                        inputmode="decimal"
                         size="md"
                         aria-label="每百万输入单价"
                         class="w-full tabular-nums"
@@ -2462,9 +2457,8 @@ async function confirmPurgeLogs() {
                       <UInput
                         v-if="row.modelKind === 'chat_llm'"
                         v-model="row.cachedInputPerMillion"
-                        type="number"
-                        step="any"
-                        min="0"
+                        type="text"
+                        inputmode="decimal"
                         size="md"
                         placeholder="同输入"
                         aria-label="每百万缓存命中单价"
@@ -2478,9 +2472,8 @@ async function confirmPurgeLogs() {
                       <UInput
                         v-if="row.modelKind === 'chat_llm'"
                         v-model="row.outputPerMillion"
-                        type="number"
-                        step="any"
-                        min="0"
+                        type="text"
+                        inputmode="decimal"
                         size="md"
                         aria-label="每百万输出单价"
                         class="w-full tabular-nums"
@@ -3265,9 +3258,6 @@ async function confirmPurgeLogs() {
 .pricing-model-input {
   width: 100%;
   min-width: 180px;
-}
-.pricing-select {
-  width: 4.75rem;
 }
 .pricing-num-input {
   width: 76px;

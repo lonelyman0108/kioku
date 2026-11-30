@@ -159,7 +159,6 @@ const props = withDefaults(
     stackClass?: string
     canvasMax?: string
     containerName?: string
-    scrollClass?: string
     showUsageLink?: boolean
   }>(),
   {
@@ -175,7 +174,6 @@ const props = withDefaults(
     stackClass: 'gap-6',
     canvasMax: '920px',
     containerName: 'settings-canvas',
-    scrollClass: '',
     showUsageLink: false,
   },
 )
@@ -237,7 +235,6 @@ function onSubmit() {
     <div
       ref="scrollEl"
       class="k-pane-scroll pane-scroll"
-      :class="scrollClass"
       :style="containerName !== 'settings-canvas' ? { containerName } : undefined"
     >
       <div class="pane-inner pane-stack" :class="stackClass">
