@@ -215,6 +215,7 @@ function onRealmFilterChange(next: string) {
 
 async function selectCredential(slug: string | null) {
   if (formDirty.value && !(await confirmDiscard())) return
+  if (route.name !== 'credentials') return
   formDirty.value = false
   mode.value = 'read'
   void router.replace(withQuery({ id: slug, new: null, kind: null }))
@@ -224,7 +225,7 @@ async function openCreate() {
   if (!hasMasterKey.value) return
   if (mode.value === 'new' && newFormInitialKind.value === 'secret') return
   if (formDirty.value && !(await confirmDiscard())) return
-  if (!hasMasterKey.value) return
+  if (route.name !== 'credentials' || !hasMasterKey.value) return
   formDirty.value = false
   newFormInitialKind.value = 'secret'
   mode.value = 'new'

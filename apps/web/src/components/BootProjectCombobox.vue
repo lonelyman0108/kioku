@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -18,6 +18,7 @@ const rootRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const open = ref(false)
 const filtering = ref(false)
+const composing = ref(false)
 const highlightedIndex = ref(-1)
 const listboxId = useId()
 
@@ -65,7 +66,32 @@ function clearValue() {
   inputRef.value?.focus()
 }
 
+function scrollHighlightedIntoView() {
+  void nextTick(() => {
+    const id = activeOptionId.value
+    if (!id || typeof document === 'undefined') return
+    document.getElementById(id)?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function onCompositionStart() {
+  composing.value = true
+}
+
+function onCompositionEnd(event: CompositionEvent) {
+  composing.value = false
+  onInput(event)
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (!open.value) return
+  const next = event.relatedTarget as Node | null
+  if (next && rootRef.value?.contains(next)) return
+  closeMenu()
+}
+
 function onInput(event: Event) {
+  if (composing.value) return
   model.value = (event.target as HTMLInputElement).value
   filtering.value = true
   if (!open.value) open.value = true
@@ -79,10 +105,12 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     if (!open.value) {
       openMenu(false)
+      scrollHighlightedIntoView()
       return
     }
     if (!options.value.length) return
     highlightedIndex.value = (highlightedIndex.value + 1) % options.value.length
+    scrollHighlightedIntoView()
     return
   }
 
@@ -90,11 +118,13 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     if (!open.value) {
       openMenu(false)
+      scrollHighlightedIntoView()
       return
     }
     if (!options.value.length) return
     highlightedIndex.value =
       highlightedIndex.value <= 0 ? options.value.length - 1 : highlightedIndex.value - 1
+    scrollHighlightedIntoView()
     return
   }
 
@@ -147,7 +177,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="project-combo" :class="{ 'is-open': open }">
+  <div ref="rootRef" class="project-combo" :class="{ 'is-open': open }" @focusout="onFocusOut">
     <div class="combo-box">
       <span class="combo-lead" aria-hidden="true">
         <UIcon :name="icons.project" class="k-icon-14 k-icon-muted" />
@@ -157,6 +187,7 @@ onBeforeUnmount(() => {
         type="text"
         class="combo-input"
         :value="model"
+        maxlength="128"
         placeholder="无项目 · 搜索或输入项目名"
         autocomplete="off"
         spellcheck="false"
@@ -167,6 +198,8 @@ onBeforeUnmount(() => {
         :aria-controls="listboxId"
         :aria-activedescendant="activeOptionId"
         @focus="openMenu(false)"
+        @compositionstart="onCompositionStart"
+        @compositionend="onCompositionEnd"
         @input="onInput"
         @keydown="onKeydown"
       />
@@ -293,9 +326,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 2px);
   left: 0;
   z-index: 50;
-  min-width: 100%;
-  width: max-content;
-  max-width: min(22rem, calc(100vw - 2rem));
+  width: 100%;
   max-height: 240px;
   overflow-y: auto;
   border: 1px solid var(--ui-rule);

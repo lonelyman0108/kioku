@@ -11,6 +11,7 @@ export interface UnsavedConfirmOptions {
   detail?: string
   confirmLabel?: string
   cancelLabel?: string
+  scope?: symbol
 }
 
 export interface UnsavedConfirmDialogState {
@@ -21,7 +22,7 @@ export interface UnsavedConfirmDialogState {
   cancelLabel: string
 }
 
-const DEFAULT_CONFIRM_OPTIONS: Required<UnsavedConfirmOptions> = {
+const DEFAULT_CONFIRM_OPTIONS: Required<Omit<UnsavedConfirmOptions, 'scope'>> = {
   title: '放弃未保存的修改？',
   detail: '当前页面有未保存的改动，离开后将丢失。',
   confirmLabel: '放弃并离开',
@@ -65,12 +66,21 @@ export const unsavedConfirmState = readonly(dialogState)
 export const isUnsavedConfirmOpen = computed(() => dialogState.open)
 
 let pendingResolve: ((confirmed: boolean) => void) | null = null
+let pendingScope: symbol | undefined
 
 export function resolveUnsavedConfirm(confirmed: boolean) {
   const finish = pendingResolve
   pendingResolve = null
+  pendingScope = undefined
   dialogState.open = false
   finish?.(confirmed)
+}
+
+// 供外层弹窗关闭、守卫卸载或会话失效时收口挂起中的确认弹窗，避免悬空或阻塞 401 跳登录
+export function cancelUnsavedConfirm(scope?: symbol) {
+  if (!pendingResolve && !dialogState.open) return
+  if (scope !== undefined && pendingScope !== scope) return
+  resolveUnsavedConfirm(false)
 }
 
 // 直接唤起全局未保存确认弹窗（不读写 hasUnsavedChanges，供弹窗内草稿等局部场景使用）；
@@ -81,6 +91,7 @@ export function confirmDiscardDraft(options: UnsavedConfirmOptions = {}): Promis
   dialogState.detail = options.detail ?? DEFAULT_CONFIRM_OPTIONS.detail
   dialogState.confirmLabel = options.confirmLabel ?? DEFAULT_CONFIRM_OPTIONS.confirmLabel
   dialogState.cancelLabel = options.cancelLabel ?? DEFAULT_CONFIRM_OPTIONS.cancelLabel
+  pendingScope = options.scope
   dialogState.open = true
   return new Promise<boolean>((resolve) => {
     pendingResolve = resolve
@@ -134,6 +145,7 @@ export function useUnsavedChangesGuard(
     stopAfterEach()
     stopOnError()
     window.removeEventListener('beforeunload', onBeforeUnload)
+    cancelUnsavedConfirm()
     hasUnsavedChanges.value = false
   })
   return { leaving }

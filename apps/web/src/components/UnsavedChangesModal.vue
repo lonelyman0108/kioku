@@ -1,7 +1,17 @@
 <script setup lang="ts">
 // 全局未保存修改确认弹窗：由 unsavedChanges 单例驱动，不用 <form> 防止误回车放弃修改
-import { resolveUnsavedConfirm, unsavedConfirmState } from '../composables/unsavedChanges'
+import { onBeforeUnmount } from 'vue'
+
+import {
+  cancelUnsavedConfirm,
+  resolveUnsavedConfirm,
+  unsavedConfirmState,
+} from '../composables/unsavedChanges'
 import { icons } from '../icons'
+
+onBeforeUnmount(() => {
+  cancelUnsavedConfirm()
+})
 </script>
 
 <template>

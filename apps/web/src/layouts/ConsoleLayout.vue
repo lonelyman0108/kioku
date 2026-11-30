@@ -12,6 +12,7 @@ import BackgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue
 import KiokuMark from '../components/KiokuMark.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import {
+  cancelUnsavedConfirm,
   confirmDiscard,
   DISCARD_LOGOUT_OPTIONS,
   hasUnsavedChanges,
@@ -79,7 +80,9 @@ watch(
   (m) => {
     if (m === null) {
       quickCaptureOpen.value = false
+      cancelUnsavedConfirm()
       if (!loggingOut) {
+        hasUnsavedChanges.value = false
         void router.replace({ name: 'login', query: { next: route.fullPath } })
       }
     }

@@ -1405,21 +1405,19 @@ async function batchDismissSelected() {
 }
 
 // ---- 键盘快捷审校流（J/K 切换、A 应用非高风险、E 编辑、D 确认忽略、Esc 退出） ----
-function hasOpenOverlay(): boolean {
-  if (
+const isQueueBusy = () => Boolean(busyId.value || batchBusy.value || batchDismissBusy.value)
+const hasOpenOverlay = () =>
+  Boolean(
     sweepOpen.value ||
     railOpen.value ||
     recalcOpen.value ||
-    pendingDreamConfirm.value !== null ||
-    pendingActionConfirm.value !== null
-  ) {
-    return true
-  }
-  return Boolean(document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'))
-}
+    pendingDreamConfirm.value ||
+    pendingActionConfirm.value ||
+    document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]'),
+  )
 
 async function stepSuggestion(delta: -1 | 1) {
-  if (busyId.value || batchBusy.value || batchDismissBusy.value) return
+  if (isQueueBusy()) return
   const list = orderedVisibleItems.value
   if (!list.length) return
   const currentIndex = activeIndex.value
@@ -1428,15 +1426,13 @@ async function stepSuggestion(delta: -1 | 1) {
       ? currentIndex < 0
         ? 0
         : Math.min(list.length - 1, currentIndex + 1)
-      : currentIndex <= 0
-        ? 0
-        : currentIndex - 1
+      : Math.max(0, currentIndex - 1)
   const target = list[nextIndex]
-  if (target && target.id !== selectedId.value) {
-    if (!(await confirmSwitchAway())) return
-    selectedId.value = target.id
-    scrollSelectedRowIntoView(target.id)
-  }
+  if (!target || target.id === selectedId.value) return
+  if (!(await confirmSwitchAway())) return
+  if (isQueueBusy() || !orderedVisibleItems.value.some((s) => s.id === target.id)) return
+  selectedId.value = target.id
+  scrollSelectedRowIntoView(target.id)
 }
 
 function onKeydown(event: KeyboardEvent) {

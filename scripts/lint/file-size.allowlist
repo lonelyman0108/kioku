@@ -8,11 +8,11 @@ file 4196 apps/web/src/components/MemoryEditor.vue
 file 3897 apps/server/src/memory/service.ts
 file 3460 apps/web/src/components/ModelUsageSettings.vue
 file 2559 apps/server/src/extraction/dream.ts
-file 2473 apps/web/src/pages/InboxPage.vue
+file 2469 apps/web/src/pages/InboxPage.vue
 file 2406 apps/server/src/extraction/crossMemory.ts
 file 2274 apps/web/src/components/CredentialWorkbench.vue
-file 2029 apps/web/src/components/QuickCaptureModal.vue
 file 2028 apps/server/src/models/client.ts
+file 2027 apps/web/src/components/QuickCaptureModal.vue
 file 1774 apps/server/src/models/store.ts
 file 1679 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1590 apps/server/src/extraction/capture.ts

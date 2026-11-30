@@ -67,16 +67,13 @@ watch(
 )
 
 watch(env, (val) => {
-  if (!val) customEnvMode.value = false
-  else if (!props.envSuggestions.includes(val)) customEnvMode.value = true
+  if (val && !props.envSuggestions.includes(val)) customEnvMode.value = true
 })
 watch(realm, (val) => {
-  if (!val) customRealmMode.value = false
-  else if (!props.realmSuggestions.includes(val)) customRealmMode.value = true
+  if (val && !props.realmSuggestions.includes(val)) customRealmMode.value = true
 })
 watch(runtime, (val) => {
-  if (!val) customRuntimeMode.value = false
-  else if (!props.runtimeSuggestions.includes(val)) customRuntimeMode.value = true
+  if (val && !props.runtimeSuggestions.includes(val)) customRuntimeMode.value = true
 })
 
 const keyOptions = computed<KeySelectItem[]>(() => [
@@ -300,11 +297,16 @@ function onClearOverrides() {
                 />
               </template>
               <template #item-leading="{ item }">
-                <RuntimeIcon v-if="item.runtimeFamily" :family="item.runtimeFamily" :size="14" />
+                <RuntimeIcon
+                  v-if="item.runtimeFamily"
+                  :family="item.runtimeFamily"
+                  :size="14"
+                  class="self-center"
+                />
                 <UIcon
                   v-else
                   :name="icons.terminal"
-                  class="k-icon-14 k-icon-muted"
+                  class="k-icon-14 k-icon-muted self-center"
                   aria-hidden="true"
                 />
               </template>

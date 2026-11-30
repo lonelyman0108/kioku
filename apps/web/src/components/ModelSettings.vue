@@ -175,7 +175,7 @@ const scheduleRows = computed(() => {
       draft.intervalHours === savedDraft.intervalHours
     const serverNextRunAt = matchesSaved ? (scheduleState?.nextRunAt ?? null) : null
     const nextRun =
-      draft.enabled && chatEnabled.value
+      draft.enabled && chatEnabled.value && state !== null
         ? formatNextRunHint(serverNextRunAt, scheduledAt, draft.intervalHours)
         : null
     const runSummary = latestRun

@@ -36,6 +36,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import {
+  cancelUnsavedConfirm,
   confirmDiscardDraft,
   DISCARD_CAPTURE_DRAFT_OPTIONS,
   isUnsavedConfirmOpen,
@@ -255,11 +256,17 @@ async function focusInput() {
   }
 }
 
+const CAPTURE_CONFIRM_OPTIONS = {
+  ...DISCARD_CAPTURE_DRAFT_OPTIONS,
+  scope: Symbol('quick-capture'),
+}
+
 watch(
   open,
   async (visible) => {
     if (!visible) {
       abortPending()
+      cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
       plainConfirmOpen.value = false
       discardConfirmOpen.value = false
       captureModalOpen.value = false
@@ -647,9 +654,8 @@ function applyPlanResponse(res: CapturePlanResponse) {
   }
 }
 
-async function confirmDiscardCustomDraft(): Promise<boolean> {
-  return !hasCustomDraft.value || confirmDiscardDraft(DISCARD_CAPTURE_DRAFT_OPTIONS)
-}
+const confirmDiscardCustomDraft = () =>
+  !hasCustomDraft.value ? Promise.resolve(true) : confirmDiscardDraft(CAPTURE_CONFIRM_OPTIONS)
 
 async function runCapturePlan(targetId?: string) {
   const text = rawText.value.trim()
@@ -723,7 +729,6 @@ const hasNestedModal = computed(
     discardConfirmOpen.value ||
     isUnsavedConfirmOpen.value,
 )
-
 function requestClose() {
   if (applyBusy.value || hasNestedModal.value) return
   if (step.value === 'loading') return cancelLoading()
@@ -733,14 +738,8 @@ function requestClose() {
   }
   open.value = false
 }
-
-function onModalOpenChange(next: boolean) {
-  if (!next) return requestClose()
-  open.value = true
-}
-
+const onModalOpenChange = (next: boolean) => (next ? (open.value = true) : requestClose())
 const onClosePrevent = () => requestClose()
-
 function confirmDiscardAndClose() {
   discardConfirmOpen.value = false
   open.value = false
@@ -1012,9 +1011,7 @@ function onModalKeydown(event: KeyboardEvent) {
     event.defaultPrevented ||
     isImeComposing(event) ||
     !open.value ||
-    captureModalOpen.value ||
-    plainConfirmOpen.value ||
-    discardConfirmOpen.value ||
+    hasNestedModal.value ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
     event.altKey ||
@@ -1042,6 +1039,7 @@ function onModalKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onBeforeUnmount(() => {
   abortPending()
+  cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
   captureTarget.value = null
   window.removeEventListener('keydown', onModalKeydown)
 })

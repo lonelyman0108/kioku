@@ -5,7 +5,7 @@ import {
   RUNTIME_FAMILIES,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
-import { useQuery } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 
 import { api } from '../api/endpoints'
@@ -95,6 +95,7 @@ const previewQuery = useQuery({
   queryKey: computed(() => ['boot-preview', previewPayload.value] as const),
   queryFn: ({ queryKey: [, body] }) => api.previewBoot(body),
   enabled: computed(() => open.value && !keysQuery.isPending.value),
+  placeholderData: keepPreviousData,
   staleTime: 0,
 })
 

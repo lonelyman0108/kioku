@@ -142,7 +142,10 @@ function onRetryClick() {
             </span>
           </div>
         </template>
-        <p v-else-if="organizeModel === null && !meLoaded" class="m-0 text-xs text-dimmed">
+        <p
+          v-else-if="organizeModel === null && (state === null || !meLoaded)"
+          class="m-0 text-xs text-dimmed"
+        >
           正在读取模型配置…
         </p>
         <p v-else class="m-0 text-xs text-dimmed">未配置对话模型</p>
@@ -261,7 +264,7 @@ function onRetryClick() {
         </ul>
 
         <UButton
-          v-if="hasChatModel && latestRetryableShortIds.length > 0"
+          v-if="hasActiveOrganizeModel && latestRetryableShortIds.length > 0"
           size="xs"
           color="neutral"
           variant="outline"

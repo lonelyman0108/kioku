@@ -513,5 +513,6 @@ describe('终端启动加载预览子组件渲染', () => {
     expect(unlimitedHtml).toContain('不限场域')
     expect(unlimitedHtml).toContain('无客户端上限')
     expect(unlimitedHtml).toContain('无上限')
+    expect(unlimitedHtml).toContain('maxlength="128"')
   })
 })

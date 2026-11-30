@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  cancelUnsavedConfirm,
   confirmDiscard,
   confirmDiscardDraft,
   DISCARD_EDIT,
@@ -89,5 +90,29 @@ describe('未保存修改页面内确认机制', () => {
     resolveUnsavedConfirm(true)
     await expect(first).resolves.toBe(true)
     expect(isUnsavedConfirmOpen.value).toBe(false)
+  })
+
+  it('cancelUnsavedConfirm 按 scope 精准收口局部确认，无 scope 时收口任意挂起弹窗', async () => {
+    const scopeA = Symbol('a')
+    const scopeB = Symbol('b')
+
+    const scoped = confirmDiscardDraft({ title: '随手记草稿', scope: scopeA })
+    expect(isUnsavedConfirmOpen.value).toBe(true)
+
+    cancelUnsavedConfirm(scopeB)
+    expect(isUnsavedConfirmOpen.value).toBe(true)
+
+    cancelUnsavedConfirm(scopeA)
+    await expect(scoped).resolves.toBe(false)
+    expect(isUnsavedConfirmOpen.value).toBe(false)
+
+    hasUnsavedChanges.value = true
+    const globalConfirm = confirmDiscard()
+    expect(isUnsavedConfirmOpen.value).toBe(true)
+
+    cancelUnsavedConfirm()
+    await expect(globalConfirm).resolves.toBe(false)
+    expect(isUnsavedConfirmOpen.value).toBe(false)
+    expect(hasUnsavedChanges.value).toBe(true)
   })
 })
