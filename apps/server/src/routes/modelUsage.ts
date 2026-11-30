@@ -214,7 +214,7 @@ const logHasCompletionExpr = sql<boolean>`${modelCallLogs.completionTokens} is n
 const logHasTotalExpr = sql<boolean>`${modelCallLogs.totalTokens} is not null`
 const logClampedCachedExpr = sql<string>`coalesce(sum(least(greatest(0, coalesce(${modelCallLogs.promptTokens}, 0)), greatest(0, coalesce(${modelCallLogs.cachedPromptTokens}, 0)))), 0)`
 const dailyClampedCachedExpr = sql<string>`coalesce(sum(least(greatest(0, ${modelUsageDaily.promptTokens}), greatest(0, ${modelUsageDaily.cachedPromptTokens}))), 0)`
-const dailyEmbedTokensExpr = sql<string>`coalesce(sum(greatest(0, case when ${modelUsageDaily.promptTokens} > 0 then ${modelUsageDaily.promptTokens} else ${modelUsageDaily.totalTokens} end)), 0)`
+const dailyEmbedTokensExpr = sql<string>`coalesce(sum(greatest(0, ${modelUsageDaily.promptTokens}, ${modelUsageDaily.totalTokens})), 0)`
 
 function estimateLogGroupCost(
   pricing: readonly ModelPricingRule[],

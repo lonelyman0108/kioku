@@ -482,6 +482,7 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     )
     expect(modelUsageSettings).toContain('<div class="chart-meta-bar">')
     expect(modelUsageSettings).toContain('<div class="chart-legend">')
+    expect(modelUsageSettings).toContain("cachedInputPerMillion: ''")
     expect(modelUsageSettings).toContain(
       "queryClient.invalidateQueries({ queryKey: ['model-usage-overview'] })",
     )

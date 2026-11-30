@@ -109,6 +109,7 @@ const VISIBLE_ATTRS = new Set([
   'empty-text',
   'subtitle',
   'consequences',
+  'fallback',
 ])
 
 const normalizeAttr = (name: string) => name.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)

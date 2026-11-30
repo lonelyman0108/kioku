@@ -85,7 +85,7 @@ const PAGE_SIZE_CHOICE_ITEMS = [
 ]
 const RETENTION_CHOICE_ITEMS = [
   { value: '7' as const, label: '7 天' },
-  { value: '30' as const, label: '30 天（默认）' },
+  { value: '30' as const, label: '30 天' },
   { value: '90' as const, label: '90 天' },
 ]
 const PREVIEW_HOURS_CHOICE_ITEMS = [
@@ -975,7 +975,7 @@ function addPricingRow() {
     modelKind: 'chat_llm',
     currency: 'USD',
     inputPerMillion: '0',
-    cachedInputPerMillion: '0',
+    cachedInputPerMillion: '',
     outputPerMillion: '0',
   })
 }
@@ -1341,22 +1341,25 @@ async function confirmPurgeLogs() {
                     </span>
                   </div>
 
-                  <span v-if="activeBar" class="chart-hover-readout tabular-nums">
-                    {{ activeBar.tooltipLabel }}：
-                    <template v-if="chartMetric === 'tokens'">
-                      输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
-                      {{ formatInteger(activeBar.bucket.completionTokens) }} token
-                    </template>
-                    <template v-else-if="chartMetric === 'calls'">
-                      {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
-                    </template>
-                    <template v-else>
-                      {{
-                        formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
-                      }}
-                    </template>
-                    <template v-if="activeBar.bucket.errorCalls > 0">
-                      · <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
+                  <span class="chart-hover-readout tabular-nums" aria-live="polite">
+                    <template v-if="activeBar">
+                      {{ activeBar.tooltipLabel }}：
+                      <template v-if="chartMetric === 'tokens'">
+                        输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
+                        {{ formatInteger(activeBar.bucket.completionTokens) }} token
+                      </template>
+                      <template v-else-if="chartMetric === 'calls'">
+                        {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
+                      </template>
+                      <template v-else>
+                        {{
+                          formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
+                        }}
+                      </template>
+                      <template v-if="activeBar.bucket.errorCalls > 0">
+                        ·
+                        <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
+                      </template>
                     </template>
                   </span>
                 </div>
@@ -2852,9 +2855,19 @@ async function confirmPurgeLogs() {
 }
 
 .chart-hover-readout {
+  flex: 1 1 280px;
+  min-height: 18px;
+  line-height: 18px;
+  text-align: right;
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-toned);
+}
+
+@media (max-width: 767.98px) {
+  .chart-hover-readout {
+    text-align: left;
+  }
 }
 
 .chart-body {
