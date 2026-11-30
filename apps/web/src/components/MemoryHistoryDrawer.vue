@@ -139,7 +139,7 @@ watch(diffContext, (next) => {
 const listRef = ref<HTMLElement | null>(null)
 const diffViewerRef = ref<InstanceType<typeof DiffViewer> | null>(null)
 const viewport = useViewport()
-const isNarrowHistory = computed(() => viewport.value.width < 640)
+const isNarrowHistory = computed(() => viewport.value.width < 768)
 const attrExpanded = ref(false)
 const collapseAttrCard = computed(
   () =>
@@ -479,7 +479,7 @@ async function confirmRestore() {
     v-model:open="open"
     :title="props.entryTitle ? `版本历史 · ${props.entryTitle}` : '版本历史'"
     :ui="{
-      content: 'w-[95vw] max-w-[1640px] sm:max-w-[1640px] h-[90dvh] max-h-[90dvh] ring-1 ring-rule',
+      content: 'w-[95vw] max-w-[1640px] sm:max-w-[1640px] h-[90dvh] max-h-[90dvh]',
       header: 'shrink-0',
       body: 'p-0 sm:p-0 flex-1 min-h-0 overflow-hidden flex flex-col',
     }"
@@ -559,17 +559,20 @@ async function confirmRestore() {
                   <span class="tl-badges">
                     <UIcon
                       :name="eventTypeIcons[item.eventType]"
-                      class="tl-event-icon"
+                      class="k-icon-12 k-icon-muted tl-event-icon"
                       aria-hidden="true"
                     />
                     <span v-if="itemVersion(item) !== null" class="tl-ver font-mono">
                       版本 {{ itemVersion(item) }}
                     </span>
-                    <span v-else class="tl-archive-tag">历史归档</span>
-                    <span v-if="itemVersion(item) === currentVersion && !isDeleted" class="tl-curr">
+                    <span v-else class="k-tag is-neutral tl-archive-tag">历史归档</span>
+                    <span
+                      v-if="itemVersion(item) === currentVersion && !isDeleted"
+                      class="k-tag tl-curr"
+                    >
                       当前
                     </span>
-                    <span v-if="customBaseItem?.id === item.id" class="tl-base-badge">基准</span>
+                    <span v-if="customBaseItem?.id === item.id" class="k-tag is-info">基准</span>
                   </span>
                   <time
                     class="tl-time"
@@ -592,7 +595,7 @@ async function confirmRestore() {
 
               <div class="tl-footer-bar">
                 <div class="tl-foot" @click="selectItem(item)">
-                  <span class="tl-actor">{{ formatActorLabel(item.actor, item.actorMeta) }}</span>
+                  <span class="k-truncate">{{ formatActorLabel(item.actor, item.actorMeta) }}</span>
                   <span
                     v-if="metaMap.get(item.id)?.hasContentDiff"
                     class="tl-diff-stat tabular-nums"
@@ -624,7 +627,7 @@ async function confirmRestore() {
                 >
                   <UIcon
                     :name="customBaseItem?.id === item.id ? icons.cancel : icons.compare"
-                    class="tl-pin-icon"
+                    class="k-icon-11"
                     aria-hidden="true"
                   />
                   <span>{{ customBaseItem?.id === item.id ? '取消基准' : '设为基准' }}</span>
@@ -674,7 +677,7 @@ async function confirmRestore() {
                     class="compare-picker"
                   >
                     <span class="compare-picker-label">
-                      <UIcon :name="icons.compare" class="compare-picker-icon" aria-hidden="true" />
+                      <UIcon :name="icons.compare" class="k-icon-13" aria-hidden="true" />
                       <span>对比基准</span>
                     </span>
                     <USelect
@@ -730,11 +733,11 @@ async function confirmRestore() {
                   <span v-if="itemVersion(activeItem) !== null" class="font-mono font-medium">
                     版本 {{ itemVersion(activeItem) }}
                   </span>
-                  <span v-else class="tl-archive-tag">
+                  <span v-else class="k-tag is-neutral">
                     <UIcon
                       v-if="activeItem.eventType === 'archive_note'"
                       :name="eventTypeIcons[activeItem.eventType]"
-                      class="commit-event-icon"
+                      class="k-icon-12"
                       aria-hidden="true"
                     />
                     <span>历史归档</span>
@@ -742,7 +745,7 @@ async function confirmRestore() {
                   <span v-if="activeItem.eventType !== 'archive_note'" class="commit-event-type">
                     <UIcon
                       :name="eventTypeIcons[activeItem.eventType]"
-                      class="commit-event-icon"
+                      class="k-icon-12"
                       aria-hidden="true"
                     />
                     <span>{{ eventTypeLabels[activeItem.eventType] }}</span>
@@ -852,12 +855,12 @@ async function confirmRestore() {
             <!-- 右侧滚动内容区 -->
             <div class="ws-body">
               <!-- 纯历史归档说明（无快照） -->
-              <div v-if="inspectorAfter === null && activeItem" class="archive-note-card">
+              <div v-if="inspectorAfter === null && activeItem" class="k-callout archive-note-card">
                 <div class="archive-note-title">
-                  <UIcon :name="icons.history" class="archive-note-icon" aria-hidden="true" />
+                  <UIcon :name="icons.history" class="k-icon-14" aria-hidden="true" />
                   <span>历史归档记录</span>
                 </div>
-                <p class="archive-note-text">
+                <p>
                   <WikiText
                     :text="summaryTextOf(activeItem)"
                     :titles="linkedTitles"
@@ -869,7 +872,7 @@ async function confirmRestore() {
 
               <!-- 变更对比模式 -->
               <template v-else-if="inspectTab === 'diff' && inspectorAfter !== null">
-                <div v-if="inspectorFieldChanges.length" class="attr-card">
+                <div v-if="inspectorFieldChanges.length" class="k-card attr-card">
                   <button
                     v-if="collapseAttrCard"
                     type="button"
@@ -880,18 +883,26 @@ async function confirmRestore() {
                     <span class="attr-card-toggle-lead">
                       <UIcon
                         :name="attrExpanded ? icons.chevronDown : icons.chevronRight"
-                        class="attr-card-icon"
+                        class="k-icon-13 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <UIcon :name="icons.sliders" class="attr-card-icon" aria-hidden="true" />
+                      <UIcon
+                        :name="icons.sliders"
+                        class="k-icon-13 k-icon-muted"
+                        aria-hidden="true"
+                      />
                       <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
                     </span>
-                    <span class="attr-card-toggle-hint">
+                    <span class="k-truncate attr-card-toggle-hint">
                       {{ inspectorFieldChanges.map((fc) => fc.label).join('、') }}
                     </span>
                   </button>
                   <div v-else class="attr-card-head">
-                    <UIcon :name="icons.sliders" class="attr-card-icon" aria-hidden="true" />
+                    <UIcon
+                      :name="icons.sliders"
+                      class="k-icon-13 k-icon-muted"
+                      aria-hidden="true"
+                    />
                     <span>属性变动（{{ inspectorFieldChanges.length }} 项）</span>
                   </div>
                   <table v-if="!collapseAttrCard || attrExpanded" class="attr-table">
@@ -934,17 +945,17 @@ async function confirmRestore() {
               </template>
 
               <!-- 完整快照预览模式 -->
-              <div v-else-if="inspectorSnapshot" class="snapshot-card">
-                <div class="snapshot-head">
+              <div v-else-if="inspectorSnapshot" class="k-card snapshot-card">
+                <div class="k-card-head snapshot-head">
                   <span class="font-medium">{{ inspectorSnapshot.title }}</span>
                   <span class="font-mono text-xs text-muted">
                     版本 {{ inspectorSnapshot.version }} ·
                     {{ bootModeLabels[effectiveBootMode(inspectorSnapshot)] }}
                   </span>
                 </div>
-                <div v-if="inspectorSnapshot.summary?.trim()" class="snapshot-summary">
+                <div v-if="inspectorSnapshot.summary?.trim()" class="k-callout snapshot-summary">
                   <span class="snapshot-summary-label">
-                    <UIcon :name="icons.summary" class="snapshot-summary-icon" aria-hidden="true" />
+                    <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                     <span>现行概要</span>
                   </span>
                   <p>
@@ -1091,38 +1102,14 @@ async function confirmRestore() {
   align-items: center;
   gap: 5px;
 }
-.tl-event-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
 .tl-ver {
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.tl-archive-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
 .tl-curr {
-  padding: 0 5px;
-  border: 1px solid var(--ui-rule);
-  font-size: 12px;
-  line-height: 1.4;
-}
-.tl-base-badge {
-  padding: 0 5px;
-  border: 1px solid var(--ui-info);
-  color: var(--ui-info);
-  font-size: 12px;
-  line-height: 1.4;
+  border-color: var(--ui-rule);
+  background: transparent;
+  color: var(--ui-text-highlighted);
 }
 .tl-time {
   font-size: 12px;
@@ -1156,12 +1143,6 @@ async function confirmRestore() {
   font-size: 12px;
   color: var(--ui-text-muted);
   cursor: pointer;
-}
-.tl-actor {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .tl-diff-stat {
   display: inline-flex;
@@ -1232,12 +1213,6 @@ async function confirmRestore() {
   border-color: var(--ui-info);
   color: var(--ui-info);
 }
-.tl-pin-icon {
-  display: inline-block;
-  flex: none;
-  width: 11px;
-  height: 11px;
-}
 .compare-picker {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1253,12 +1228,6 @@ async function confirmRestore() {
   font-size: 12px;
   color: var(--ui-text-muted);
   white-space: nowrap;
-}
-.compare-picker-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .compare-select {
   min-width: 0;
@@ -1325,12 +1294,6 @@ async function confirmRestore() {
   align-items: center;
   gap: 4px;
 }
-.commit-event-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
 .ws-toolbar {
   flex: none;
   display: flex;
@@ -1366,8 +1329,9 @@ async function confirmRestore() {
 .ws-body > * {
   flex-shrink: 0;
 }
-.attr-card {
-  border: 1px solid var(--ui-border-accented);
+.attr-card,
+.snapshot-card {
+  border-color: var(--ui-border-accented);
   background: var(--ui-bg-bright);
 }
 .attr-card-head {
@@ -1403,17 +1367,6 @@ async function confirmRestore() {
   font-weight: 600;
 }
 .attr-card-toggle-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ui-text-muted);
-}
-.attr-card-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   color: var(--ui-text-muted);
 }
 .attr-table {
@@ -1472,7 +1425,6 @@ async function confirmRestore() {
   padding: 14px 16px;
   border: 1px solid var(--ui-border-accented);
   border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
 }
 .archive-note-title {
   display: inline-flex;
@@ -1482,40 +1434,16 @@ async function confirmRestore() {
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.archive-note-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-.archive-note-text {
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--ui-text-highlighted);
-}
-.snapshot-card {
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-}
 .snapshot-head {
-  display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
   font-size: 14px;
+  font-weight: 400;
 }
 .snapshot-summary {
   margin: 12px 14px 0;
   padding: 8px 12px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
   font-size: 13px;
   line-height: 1.6;
-  overflow-wrap: anywhere;
 }
 .snapshot-summary-label {
   display: flex;
@@ -1524,12 +1452,6 @@ async function confirmRestore() {
   margin-bottom: 2px;
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.snapshot-summary-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
 }
 .snapshot-body {
   padding: 14px 18px;
@@ -1542,7 +1464,7 @@ async function confirmRestore() {
     display: none;
   }
 }
-@media (max-width: 839.98px) {
+@media (max-width: 767.98px) {
   .history-workspace {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1559,7 +1481,8 @@ async function confirmRestore() {
     display: inline-flex;
   }
   .ws-commit-bar {
-    padding: 10px 14px;
+    gap: 4px;
+    padding: 8px 12px;
   }
   .commit-top {
     flex-direction: column;
@@ -1569,6 +1492,10 @@ async function confirmRestore() {
   .commit-title-wrap {
     flex: none;
     flex-wrap: wrap;
+  }
+  .commit-title {
+    font-size: 14px;
+    line-height: 1.4;
   }
   .commit-actions {
     width: 100%;
@@ -1581,22 +1508,6 @@ async function confirmRestore() {
   .compare-select {
     flex: 1 1 10rem;
     width: min(100%, 22rem);
-  }
-  .ws-toolbar {
-    padding: 6px 14px;
-  }
-  .ws-body {
-    padding: 12px 14px 20px;
-  }
-}
-@media (max-width: 639.98px) {
-  .ws-commit-bar {
-    gap: 4px;
-    padding: 8px 12px;
-  }
-  .commit-title {
-    font-size: 14px;
-    line-height: 1.4;
   }
   .ws-toolbar {
     padding: 5px 12px;

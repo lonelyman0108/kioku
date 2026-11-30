@@ -45,7 +45,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
     <section v-if="outboundLinks.length" class="links-section">
       <SectionHeading title="出链" :icon="icons.promote" :level="3" :compact="compact">
         <template #hint>
-          <span class="links-count tabular-nums">{{ outboundLinks.length }}</span>
+          <span class="k-count">{{ outboundLinks.length }}</span>
         </template>
       </SectionHeading>
       <ul class="links-list">
@@ -57,7 +57,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
             @click="emit('open', item.shortId)"
           >
             <span class="link-head">
-              <span class="link-title">{{ item.title }}</span>
+              <span class="k-truncate link-title">{{ item.title }}</span>
               <span v-if="!compact" class="link-meta">{{ entryKindLabels[item.kind] }}</span>
             </span>
             <span v-if="item.relation || item.contextSnippet" class="link-context">
@@ -81,7 +81,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
     <section v-if="backlinks.length" class="links-section">
       <SectionHeading title="反链" :icon="icons.backlink" :level="3" :compact="compact">
         <template #hint>
-          <span class="links-count tabular-nums">{{ backlinks.length }}</span>
+          <span class="k-count">{{ backlinks.length }}</span>
         </template>
       </SectionHeading>
       <ul class="links-list">
@@ -93,7 +93,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
             @click="emit('open', item.shortId)"
           >
             <span class="link-head">
-              <span class="link-title">{{ item.title }}</span>
+              <span class="k-truncate link-title">{{ item.title }}</span>
               <span v-if="!compact" class="link-meta">{{ entryKindLabels[item.kind] }}</span>
             </span>
             <span v-if="item.relation || item.contextSnippet" class="link-context">
@@ -136,11 +136,6 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   flex-direction: column;
   gap: 6px;
 }
-.links-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-dimmed);
-}
 .links-list {
   border-top: 1px solid var(--ui-border);
 }
@@ -170,10 +165,6 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   min-width: 0;
 }
 .link-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ui-text-highlighted);
 }
 .link-meta {

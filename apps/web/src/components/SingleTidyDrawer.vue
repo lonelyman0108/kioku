@@ -604,7 +604,7 @@ const drawerDescription = computed(() =>
     :dismissible="!isBusy && !discardConfirmOpen && !hasUnsavedState"
     :close="!isBusy"
     :ui="{
-      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px] ring-1 ring-rule',
+      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px]',
       header: 'shrink-0',
     }"
     @update:open="onSlideoverOpenChange"
@@ -617,7 +617,7 @@ const drawerDescription = computed(() =>
             <span class="progress-title">
               <UIcon
                 :name="mode === 'tidy' ? icons.tidy : icons.links"
-                class="progress-icon"
+                class="k-icon-15 k-icon-muted"
                 aria-hidden="true"
               />
               <span>{{ stageMessage || '正在执行整理…' }}</span>
@@ -741,18 +741,22 @@ const drawerDescription = computed(() =>
 
             <div v-if="tidyResult.preCleanedFixes.length" class="fix-strip">
               <span class="strip-label">
-                <UIcon :name="icons.shieldCheck" class="strip-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
                 <span>已同步自动修复</span>
               </span>
-              <span v-for="fix in tidyResult.preCleanedFixes" :key="fix" class="fix-pill">
-                <UIcon :name="hygieneFixIcons[fix]" class="fix-pill-icon" aria-hidden="true" />
+              <span v-for="fix in tidyResult.preCleanedFixes" :key="fix" class="k-tag">
+                <UIcon
+                  :name="hygieneFixIcons[fix]"
+                  class="k-icon-12 k-icon-muted"
+                  aria-hidden="true"
+                />
                 <span>{{ hygieneFixLabels[fix] }}</span>
               </span>
             </div>
 
             <div class="partial-bar" role="group" aria-label="选择要应用的规范改动">
               <span class="strip-label">
-                <UIcon :name="icons.listChecks" class="strip-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
                 <span>勾选需要应用的改动</span>
               </span>
               <div class="partial-checks">
@@ -837,44 +841,44 @@ const drawerDescription = computed(() =>
               </div>
             </div>
 
-            <div v-if="hasTitleChange && parts.title" class="title-compare">
+            <div v-if="hasTitleChange && parts.title" class="k-compare-strip">
               <span class="strip-label">标题调整</span>
-              <span class="compare-old">{{ tidyResult.before.title }}</span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">{{ tidyResult.proposed.title }}</span>
+              <span class="k-compare-old">{{ tidyResult.before.title }}</span>
+              <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+              <span class="k-compare-new">{{ tidyResult.proposed.title }}</span>
             </div>
 
-            <div v-if="hasSummaryChange && parts.summary" class="summary-box">
+            <div v-if="hasSummaryChange && parts.summary" class="k-callout summary-box">
               <template v-if="tidyResult.proposed.summary?.trim()">
                 <span class="strip-label">
-                  <UIcon :name="icons.summary" class="strip-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                   <span>建议现行概要</span>
                 </span>
                 <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
               </template>
               <template v-else>
                 <span class="strip-label">
-                  <UIcon :name="icons.summary" class="strip-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                   <span>将清空现行概要</span>
                 </span>
                 <p v-if="tidyResult.before.summary?.trim()" class="summary-cleared">
-                  <span class="compare-old">{{ tidyResult.before.summary }}</span>
+                  <span class="k-compare-old">{{ tidyResult.before.summary }}</span>
                 </p>
               </template>
             </div>
 
-            <div v-if="hasTopicsChange && parts.topics" class="title-compare">
+            <div v-if="hasTopicsChange && parts.topics" class="k-compare-strip">
               <span class="strip-label">
-                <UIcon :name="icons.topic" class="strip-label-icon" aria-hidden="true" />
+                <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
                 <span>主题收敛</span>
               </span>
-              <span class="compare-old">
+              <span class="k-compare-old">
                 {{
                   tidyResult.before.topics.length ? tidyResult.before.topics.join('、') : '未设主题'
                 }}
               </span>
-              <UIcon :name="icons.inherits" class="compare-arrow" aria-hidden="true" />
-              <span class="compare-new">
+              <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+              <span class="k-compare-new">
                 {{
                   tidyResult.proposed.topics.length
                     ? tidyResult.proposed.topics.join('、')
@@ -883,32 +887,31 @@ const drawerDescription = computed(() =>
               </span>
             </div>
 
-            <div v-if="hasDisclosureChange && parts.disclosure" class="summary-box">
+            <div v-if="hasDisclosureChange && parts.disclosure" class="k-callout summary-box">
               <template v-if="tidyResult.proposed.disclosure?.trim()">
                 <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="strip-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
                   <span>建议召回时机</span>
                 </span>
                 <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
               </template>
               <template v-else>
                 <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="strip-label-icon" aria-hidden="true" />
+                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
                   <span>将清空召回时机</span>
                 </span>
                 <p v-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
-                  <span class="compare-old">{{ tidyResult.before.disclosure }}</span>
+                  <span class="k-compare-old">{{ tidyResult.before.disclosure }}</span>
                 </p>
               </template>
             </div>
 
             <div
               v-if="hasContentChange && parts.content"
-              class="guard-strip tabular-nums"
-              :class="{
-                'is-alert': hasMissingRefs,
-                'is-warn': !hasMissingRefs && tidyResult.integrity.severeShrink,
-              }"
+              class="k-guard tabular-nums"
+              :class="
+                hasMissingRefs ? 'is-err' : tidyResult.integrity.severeShrink ? 'is-warn' : 'is-ok'
+              "
             >
               <span class="guard-status">
                 <UIcon
@@ -919,7 +922,7 @@ const drawerDescription = computed(() =>
                         ? icons.warning
                         : icons.check
                   "
-                  class="guard-icon"
+                  class="k-icon-14"
                   aria-hidden="true"
                 />
                 {{
@@ -953,16 +956,20 @@ const drawerDescription = computed(() =>
 
             <details
               v-if="hasArchivedNotes && parts.content && parts.archivedNotes"
-              class="archived-box"
+              class="k-disclosure archived-box"
             >
               <summary class="archived-head">
-                <UIcon :name="icons.chevronRight" class="archived-chevron" aria-hidden="true" />
-                <UIcon :name="icons.history" class="archived-icon" aria-hidden="true" />
+                <UIcon
+                  :name="icons.chevronRight"
+                  class="k-icon-13 k-icon-muted archived-chevron"
+                  aria-hidden="true"
+                />
+                <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>
                   将写入版本历史的归档说明（{{ tidyResult.proposed.archivedNotes.length }} 条）
                 </span>
               </summary>
-              <ul class="archived-list">
+              <ul class="k-disclosure-body archived-list">
                 <li v-for="(item, idx) in tidyResult.proposed.archivedNotes" :key="idx">
                   <span v-if="item.occurredAt" class="archived-date font-mono">
                     {{ formatShort(item.occurredAt) }}
@@ -978,13 +985,13 @@ const drawerDescription = computed(() =>
         <template v-else-if="mode === 'cross_check' && crossResult">
           <div class="cross-meta tabular-nums">
             <span class="cross-meta-summary">
-              <UIcon :name="icons.links" class="cross-meta-icon" aria-hidden="true" />
+              <UIcon :name="icons.links" class="k-icon-14 k-icon-muted" aria-hidden="true" />
               <span>
                 已比对 {{ crossResult.consideredNeighbors }} 条相邻记忆，本次新发现
                 {{ crossResult.createdCount }} 条建议
               </span>
-              <span v-if="relatedCrossSuggestions.length > 0" class="cross-meta-related">
-                <UIcon :name="icons.updateDoc" class="cross-meta-related-icon" aria-hidden="true" />
+              <span v-if="relatedCrossSuggestions.length > 0" class="k-tag">
+                <UIcon :name="icons.updateDoc" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                 <span>含 {{ relatedCrossSuggestions.length }} 条关联记忆修订建议</span>
               </span>
             </span>
@@ -1028,9 +1035,7 @@ const drawerDescription = computed(() =>
               <div v-if="relatedCrossSuggestions.length" class="cross-group-head">
                 <SectionHeading title="当前记忆建议" :icon="icons.links" :level="3">
                   <template #hint>
-                    <span class="cross-group-count tabular-nums">
-                      （{{ directCrossSuggestions.length }} 条）
-                    </span>
+                    <span class="k-count"> （{{ directCrossSuggestions.length }} 条） </span>
                   </template>
                 </SectionHeading>
               </div>
@@ -1052,9 +1057,7 @@ const drawerDescription = computed(() =>
               <div class="cross-group-head">
                 <SectionHeading title="关联记忆修订建议" :icon="icons.updateDoc" :level="3">
                   <template #hint>
-                    <span class="cross-group-count tabular-nums">
-                      （{{ relatedCrossSuggestions.length }} 条）
-                    </span>
+                    <span class="k-count"> （{{ relatedCrossSuggestions.length }} 条） </span>
                   </template>
                 </SectionHeading>
                 <p class="cross-group-desc">
@@ -1169,13 +1172,6 @@ const drawerDescription = computed(() =>
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.progress-icon {
-  display: inline-block;
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--ui-text-muted);
-}
 .reason-line {
   font-size: 14px;
   line-height: 1.6;
@@ -1199,29 +1195,6 @@ const drawerDescription = computed(() =>
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.strip-label-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.fix-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-}
-.fix-pill-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
 .partial-checks {
   display: flex;
   flex-wrap: wrap;
@@ -1231,114 +1204,40 @@ const drawerDescription = computed(() =>
   display: inline-flex;
   align-items: center;
 }
-.title-compare {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding: 8px 12px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
-  font-size: 14px;
-}
-.compare-old {
-  color: var(--ui-text-muted);
-  text-decoration: line-through;
-}
 .compare-arrow {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
   color: var(--ui-text-dimmed);
-}
-.compare-new {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
 }
 .summary-box {
   padding: 8px 12px;
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg-muted);
 }
-.summary-text {
-  margin-top: 2px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ui-text-highlighted);
-}
+.summary-text,
 .summary-cleared {
   margin-top: 2px;
   font-size: 13px;
   line-height: 1.6;
-}
-.guard-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  padding: 6px 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
 }
 .guard-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   font-weight: 500;
+}
+.k-guard.is-ok .guard-status {
   color: var(--ui-success);
 }
-.guard-meta {
+.k-guard.is-ok .guard-meta,
+.k-guard.is-warn .guard-meta {
   color: var(--ui-text-muted);
 }
-.guard-strip.is-warn {
-  border-color: var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning) 6%, var(--ui-bg));
-}
-.guard-strip.is-warn .guard-status {
-  color: var(--ui-warning);
-}
-.guard-strip.is-alert {
-  border-color: var(--ui-error);
-  background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
-}
-.guard-strip.is-alert .guard-status,
-.guard-strip.is-alert .guard-meta {
-  color: var(--ui-error);
-}
-.guard-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 .archived-box {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
   font-size: 13px;
 }
 .archived-head {
-  display: flex;
-  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
   gap: 5px;
-  list-style: none;
   padding: 7px 12px;
-  font-size: 12px;
-  font-weight: 500;
   color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.archived-head::-webkit-details-marker {
-  display: none;
-}
-.archived-chevron,
-.archived-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ui-text-muted);
 }
 .archived-chevron {
   transition: transform 150ms ease;
@@ -1351,8 +1250,6 @@ const drawerDescription = computed(() =>
   flex-direction: column;
   gap: 6px;
   padding: 8px 12px 10px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
 }
 .archived-date {
   margin-right: 8px;
@@ -1377,30 +1274,6 @@ const drawerDescription = computed(() =>
   align-items: center;
   gap: 6px 8px;
 }
-.cross-meta-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-text-muted);
-}
-.cross-meta-related {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-}
-.cross-meta-related-icon {
-  display: inline-block;
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ui-text-muted);
-}
 .cross-groups {
   display: flex;
   flex-direction: column;
@@ -1415,11 +1288,6 @@ const drawerDescription = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.cross-group-count {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-muted);
 }
 .cross-group-desc {
   font-size: 13px;
@@ -1467,8 +1335,7 @@ const drawerDescription = computed(() =>
   color: var(--ui-text-toned);
 }
 @media (pointer: coarse) {
-  .part-check,
-  .archived-head {
+  .part-check {
     min-height: 36px;
   }
 }

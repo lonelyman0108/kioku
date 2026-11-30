@@ -85,8 +85,13 @@ describe('全站界面样式一致性约束', () => {
 
     expect(saveBar).toContain('<UKbd')
     expect(createMemoryModal).toContain('<UKbd value="meta" variant="solid" />')
+    expect(createMemoryModal).toContain('k-kbd-hint')
     expect(quickCaptureModal).toContain('<UKbd value="meta" variant="solid" />')
-    expect(quickCaptureModal).toContain('@media (max-width: 767.98px), (pointer: coarse)')
+    expect(quickCaptureModal).toContain('k-kbd-hint')
+    const primitivesCss = sharedCssEntries.find(([name]) => name === 'primitives.css')?.[1] ?? ''
+    expect(primitivesCss).toMatch(
+      /@media \(max-width: 767\.98px\), \(pointer: coarse\)[\s\S]*?\.k-kbd-hint[\s\S]*?display:\s*none/,
+    )
   })
 
   it('SectionHeading 支持 compact 变体与窄屏折行，EntryLinksPanel 紧凑态不再依赖失效 :deep 选择器', () => {
