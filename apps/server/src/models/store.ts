@@ -12,8 +12,6 @@ import {
   type DreamRunSummary,
   type DreamState,
   type ModelBindingsConfig,
-  type ModelEndpointConfig,
-  type ModelEndpointInput,
   type ModelKind,
   type ModelProviderConfig,
   type ModelProviderInput,
@@ -22,7 +20,6 @@ import {
   type ProviderModelItem,
   type QueuedDreamTask,
   type ReasoningEffort,
-  type TaskReasoningEffort,
   type UpdateDreamSettingsInput,
   type UpdateModelBindingsInput,
 } from '@kioku/contracts'
@@ -66,13 +63,18 @@ export interface SealedJson {
 
 const REASONING_EFFORT_SET: ReadonlySet<string> = new Set(REASONING_EFFORTS)
 
+interface LegacyTaskReasoningEffort {
+  fast?: ReasoningEffort | undefined
+  organize?: ReasoningEffort | undefined
+}
+
 export interface StoredModelEndpoint {
   baseUrl: string
   model: string
   enabled: boolean
   apiKey?: SealedJson | null
   reasoningEffort?: ReasoningEffort | undefined
-  taskReasoningEffort?: TaskReasoningEffort | undefined
+  taskReasoningEffort?: LegacyTaskReasoningEffort | undefined
 }
 
 export interface StoredModelProvider {
@@ -95,7 +97,6 @@ export interface ResolvedModelEndpoint {
   enabled: boolean
   apiKey: string | null
   reasoningEffort?: ReasoningEffort | undefined
-  taskReasoningEffort?: TaskReasoningEffort | undefined
   onCallRecord?: ((event: ModelCallTelemetryEvent) => void) | undefined
 }
 
@@ -270,7 +271,7 @@ function parseReasoningEffort(raw: unknown): ReasoningEffort | undefined {
     : undefined
 }
 
-function parseTaskReasoningEffort(raw: unknown): TaskReasoningEffort | undefined {
+function parseTaskReasoningEffort(raw: unknown): LegacyTaskReasoningEffort | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const rec = raw as Record<string, unknown>
   const fast = parseReasoningEffort(rec.fast)
@@ -600,44 +601,6 @@ export function toPublicModelProviders(
   }))
 }
 
-function buildCompatTaskReasoningEffort(
-  bindings: ModelBindingsConfig,
-): TaskReasoningEffort | undefined {
-  const fast = bindings.fast.reasoningEffort
-  const organize = bindings.organize.reasoningEffort
-  if (fast === organize) return undefined
-  return { fast, organize }
-}
-
-export function deriveCompatEndpoints(catalog: StoredModelCatalog): {
-  embedding: ModelEndpointConfig | null
-  chatLlm: ModelEndpointConfig | null
-} {
-  const emb = resolveCatalogSlot(catalog, 'embedding')
-  const org = resolveCatalogSlot(catalog, 'organize')
-  const taskEffort = buildCompatTaskReasoningEffort(catalog.bindings)
-  return {
-    embedding: emb
-      ? {
-          baseUrl: emb.provider.baseUrl,
-          model: emb.model.model,
-          hasApiKey: Boolean(emb.provider.apiKey),
-          enabled: emb.enabled,
-        }
-      : null,
-    chatLlm: org
-      ? {
-          baseUrl: org.provider.baseUrl,
-          model: org.model.model,
-          hasApiKey: Boolean(org.provider.apiKey),
-          enabled: org.enabled,
-          reasoningEffort: catalog.bindings.organize.reasoningEffort,
-          ...(taskEffort !== undefined ? { taskReasoningEffort: taskEffort } : {}),
-        }
-      : null,
-  }
-}
-
 export function validateCatalogReferences(
   providers: readonly StoredModelProvider[],
   bindings: ModelBindingsConfig,
@@ -898,294 +861,6 @@ export async function loadSavedProviderApiKey(
   }
   if (!provider.apiKey) return null
   return openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id))
-}
-
-export function toPublicModelEndpoint(
-  stored: StoredModelEndpoint | null,
-): ModelEndpointConfig | null {
-  if (!stored) return null
-  return {
-    baseUrl: stored.baseUrl,
-    model: stored.model,
-    hasApiKey: Boolean(stored.apiKey),
-    enabled: stored.enabled,
-    ...(stored.reasoningEffort !== undefined ? { reasoningEffort: stored.reasoningEffort } : {}),
-    ...(stored.taskReasoningEffort !== undefined
-      ? { taskReasoningEffort: stored.taskReasoningEffort }
-      : {}),
-  }
-}
-
-function storedEndpointFromCatalog(
-  catalog: StoredModelCatalog,
-  key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-): StoredModelEndpoint | null {
-  const slot: ModelSlot = key === EMBEDDING_SETTING_KEY ? 'embedding' : 'organize'
-  const resolved = resolveCatalogSlot(catalog, slot)
-  if (!resolved) return null
-  const apiKey = resolved.provider.apiKey
-    ? {
-        ...resolved.provider.apiKey,
-        aad: resolved.provider.apiKey.aad ?? providerSettingAad(resolved.provider.id),
-      }
-    : null
-  if (key === EMBEDDING_SETTING_KEY) {
-    return {
-      baseUrl: resolved.provider.baseUrl,
-      model: resolved.model.model,
-      enabled: resolved.enabled,
-      apiKey,
-    }
-  }
-  const taskReasoningEffort = buildCompatTaskReasoningEffort(catalog.bindings)
-  return {
-    baseUrl: resolved.provider.baseUrl,
-    model: resolved.model.model,
-    enabled: resolved.enabled,
-    apiKey,
-    reasoningEffort: catalog.bindings.organize.reasoningEffort,
-    ...(taskReasoningEffort !== undefined ? { taskReasoningEffort } : {}),
-  }
-}
-
-export async function loadStoredModel(
-  db: Db | Tx,
-  key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-): Promise<StoredModelEndpoint | null> {
-  const catalog = await loadModelCatalog(db)
-  return storedEndpointFromCatalog(catalog, key)
-}
-
-export async function loadResolvedModel(
-  db: Db | Tx,
-  masterKey: MasterKey | null,
-  key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-  recorder?: ModelCallRecorder | null,
-): Promise<ResolvedModelEndpoint | null> {
-  if (key === EMBEDDING_SETTING_KEY) {
-    return loadResolvedModelForSlot(db, masterKey, 'embedding', recorder)
-  }
-  const catalog = await loadModelCatalog(db)
-  const resolved = resolveCatalogSlot(catalog, 'organize')
-  if (!resolved || !resolved.enabled) return null
-  const apiKey = resolved.provider.apiKey
-    ? openApiKey(masterKey, resolved.provider.apiKey, providerSettingAad(resolved.provider.id))
-    : null
-  const activeRecorder = recorder !== undefined ? recorder : getModelCallRecorder(db)
-  const taskReasoningEffort = buildCompatTaskReasoningEffort(catalog.bindings)
-  return {
-    baseUrl: resolved.provider.baseUrl,
-    model: resolved.model.model,
-    enabled: true,
-    apiKey,
-    reasoningEffort: catalog.bindings.organize.reasoningEffort,
-    ...(taskReasoningEffort !== undefined ? { taskReasoningEffort } : {}),
-    ...(activeRecorder ? { onCallRecord: activeRecorder.handler } : {}),
-  }
-}
-
-export async function loadSavedModelApiKey(
-  db: Db | Tx,
-  masterKey: MasterKey | null,
-  key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-  requestBaseUrl: string,
-): Promise<string | null> {
-  const catalog = await loadModelCatalog(db)
-  const slot: ModelSlot = key === EMBEDDING_SETTING_KEY ? 'embedding' : 'organize'
-  const resolved = resolveCatalogSlot(catalog, slot)
-  if (!resolved) return null
-  if (!isSameOrigin(requestBaseUrl, resolved.provider.baseUrl)) {
-    throw new MemoryError(400, '接口地址与已保存渠道不同源，无法复用已保存密钥')
-  }
-  if (!resolved.provider.apiKey) return null
-  return openApiKey(masterKey, resolved.provider.apiKey, providerSettingAad(resolved.provider.id))
-}
-
-function isProviderReferencedByOtherSlots(
-  bindings: ModelBindingsConfig,
-  providerId: string,
-  excludeKey: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-): boolean {
-  if (
-    excludeKey !== EMBEDDING_SETTING_KEY &&
-    bindings.embedding.modelRef?.providerId === providerId
-  ) {
-    return true
-  }
-  if (
-    excludeKey !== CHAT_LLM_SETTING_KEY &&
-    bindings.organize.modelRef?.providerId === providerId
-  ) {
-    return true
-  }
-  if (bindings.fast.mode === 'custom' && bindings.fast.modelRef?.providerId === providerId) {
-    return true
-  }
-  return false
-}
-
-function isProviderReferencedByAnySlot(bindings: ModelBindingsConfig, providerId: string): boolean {
-  return (
-    bindings.embedding.modelRef?.providerId === providerId ||
-    bindings.organize.modelRef?.providerId === providerId ||
-    (bindings.fast.mode === 'custom' && bindings.fast.modelRef?.providerId === providerId)
-  )
-}
-
-function pickDedicatedProviderId(
-  providers: readonly StoredModelProvider[],
-  bindings: ModelBindingsConfig,
-  preferredId: string,
-): string {
-  const existing = providers.find((p) => p.id === preferredId)
-  if (!existing || !isProviderReferencedByAnySlot(bindings, preferredId)) {
-    return preferredId
-  }
-  let suffix = 1
-  while (providers.some((p) => p.id === `${preferredId}_${suffix}`)) {
-    suffix++
-  }
-  return `${preferredId}_${suffix}`
-}
-
-export async function saveModelEndpoint(
-  db: Db | Tx,
-  masterKey: MasterKey | null,
-  key: typeof EMBEDDING_SETTING_KEY | typeof CHAT_LLM_SETTING_KEY,
-  input: ModelEndpointInput | null,
-): Promise<{ previous: StoredModelEndpoint | null; next: StoredModelEndpoint | null }> {
-  const out = await db.transaction(async (tx) => {
-    const previousCatalog = await lockAndLoadCatalog(tx)
-    const previous = storedEndpointFromCatalog(previousCatalog, key)
-    const nextProviders: StoredModelProvider[] = previousCatalog.providers.map((p) => ({
-      ...p,
-      models: [...p.models],
-    }))
-    const nextBindings: ModelBindingsConfig = {
-      embedding: { modelRef: previousCatalog.bindings.embedding.modelRef },
-      fast: { ...previousCatalog.bindings.fast },
-      organize: { ...previousCatalog.bindings.organize },
-    }
-
-    if (input === null) {
-      if (key === EMBEDDING_SETTING_KEY) {
-        nextBindings.embedding = { modelRef: null }
-      } else {
-        nextBindings.organize = { ...nextBindings.organize, modelRef: null }
-      }
-      await persistCatalogAndCleanupLegacy(tx, nextProviders, nextBindings)
-      return { previous, next: null }
-    }
-
-    const kind: ModelKind = key === EMBEDDING_SETTING_KEY ? 'embedding' : 'chat_llm'
-    const currentRef =
-      key === EMBEDDING_SETTING_KEY
-        ? nextBindings.embedding.modelRef
-        : nextBindings.organize.modelRef
-    const currentProviderIdx = currentRef
-      ? nextProviders.findIndex((p) => p.id === currentRef.providerId)
-      : -1
-    const currentProvider = currentProviderIdx >= 0 ? nextProviders[currentProviderIdx]! : null
-    const canEditInPlace =
-      currentProvider !== null &&
-      currentRef !== null &&
-      !isProviderReferencedByOtherSlots(nextBindings, currentProvider.id, key) &&
-      currentProvider.models.length === 1 &&
-      currentProvider.models[0]?.id === currentRef.modelId
-
-    let targetRef: ModelRef
-    if (canEditInPlace) {
-      let nextApiKey: SealedJson | null = currentProvider.apiKey ?? null
-      if (input.apiKey !== undefined) {
-        if (input.apiKey === null || input.apiKey.trim() === '') {
-          nextApiKey = null
-        } else {
-          nextApiKey = sealApiKey(
-            masterKey,
-            input.apiKey.trim(),
-            providerSettingAad(currentProvider.id),
-          )
-        }
-      }
-      const existingModel = currentProvider.models[0]!
-      nextProviders[currentProviderIdx] = {
-        ...currentProvider,
-        baseUrl: normalizeBaseUrl(input.baseUrl),
-        enabled: input.enabled,
-        apiKey: nextApiKey,
-        models: [
-          {
-            id: existingModel.id,
-            kind,
-            model: input.model,
-            ...(existingModel.label ? { label: existingModel.label } : {}),
-          },
-        ],
-      }
-      targetRef = currentRef
-    } else {
-      const preferredId = key === EMBEDDING_SETTING_KEY ? 'p_embedding' : 'p_chat'
-      const providerId = pickDedicatedProviderId(nextProviders, nextBindings, preferredId)
-      const modelId = key === EMBEDDING_SETTING_KEY ? 'm_embedding' : 'm_chat'
-      let nextApiKey: SealedJson | null = previous?.apiKey ?? null
-      if (input.apiKey !== undefined) {
-        if (input.apiKey === null || input.apiKey.trim() === '') {
-          nextApiKey = null
-        } else {
-          nextApiKey = sealApiKey(masterKey, input.apiKey.trim(), providerSettingAad(providerId))
-        }
-      }
-      const nextProvider: StoredModelProvider = {
-        id: providerId,
-        name: key === EMBEDDING_SETTING_KEY ? '嵌入渠道' : '对话渠道',
-        baseUrl: normalizeBaseUrl(input.baseUrl),
-        enabled: input.enabled,
-        apiKey: nextApiKey,
-        models: [{ id: modelId, kind, model: input.model }],
-      }
-      const replaceIdx = nextProviders.findIndex((p) => p.id === providerId)
-      if (replaceIdx >= 0) {
-        nextProviders[replaceIdx] = nextProvider
-      } else {
-        nextProviders.push(nextProvider)
-      }
-      targetRef = { providerId, modelId }
-    }
-
-    if (key === EMBEDDING_SETTING_KEY) {
-      nextBindings.embedding = { modelRef: targetRef }
-    } else {
-      const nextReasoningEffort =
-        input.reasoningEffort !== undefined ? input.reasoningEffort : previous?.reasoningEffort
-      let nextTaskReasoningEffort: TaskReasoningEffort | undefined
-      if (input.taskReasoningEffort === null) {
-        nextTaskReasoningEffort = undefined
-      } else if (input.taskReasoningEffort !== undefined) {
-        nextTaskReasoningEffort = parseTaskReasoningEffort(input.taskReasoningEffort)
-      } else {
-        nextTaskReasoningEffort = previous?.taskReasoningEffort
-      }
-      const organizeEffort = nextTaskReasoningEffort?.organize ?? nextReasoningEffort ?? 'default'
-      const fastEffort = nextTaskReasoningEffort?.fast ?? nextReasoningEffort ?? 'default'
-      nextBindings.organize = {
-        modelRef: targetRef,
-        reasoningEffort: organizeEffort,
-      }
-      nextBindings.fast = {
-        ...nextBindings.fast,
-        reasoningEffort: fastEffort,
-      }
-    }
-
-    validateCatalogReferences(nextProviders, nextBindings)
-    await persistCatalogAndCleanupLegacy(tx, nextProviders, nextBindings)
-
-    const nextCatalog: StoredModelCatalog = { providers: nextProviders, bindings: nextBindings }
-    return { previous, next: storedEndpointFromCatalog(nextCatalog, key) }
-  })
-
-  if (key === CHAT_LLM_SETTING_KEY) clearReasoningFallbackCache()
-  return out
 }
 
 export async function loadModelFlags(

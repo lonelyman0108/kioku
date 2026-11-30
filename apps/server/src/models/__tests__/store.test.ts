@@ -8,7 +8,6 @@ import type { Db } from '../../db/client'
 import { MemoryError } from '../../memory/errors'
 import {
   CHAT_LLM_SETTING_KEY,
-  deriveCompatEndpoints,
   didEmbeddingEffectiveConfigChange,
   EMBEDDING_SETTING_KEY,
   emptyModelBindings,
@@ -19,9 +18,7 @@ import {
   loadModelCatalog,
   loadModelFlags,
   loadResolvedChatSlots,
-  loadResolvedModel,
   loadResolvedModelForSlot,
-  loadSavedModelApiKey,
   loadSavedProviderApiKey,
   MODEL_BINDINGS_SETTING_KEY,
   MODEL_PROVIDERS_SETTING_KEY,
@@ -33,7 +30,6 @@ import {
   synthesizeCatalogFromLegacy,
   validateCatalogReferences,
   type SealedJson,
-  type StoredModelCatalog,
   type StoredModelEndpoint,
   type StoredModelProvider,
 } from '../store'
@@ -332,7 +328,7 @@ describe('模型库与三槽位纯单元测试', () => {
     })
   })
 
-  describe('槽位解析、兼容投影与嵌入变更检测', () => {
+  describe('槽位解析与嵌入变更检测', () => {
     it('loadModelCatalog 纯只读读取遗留行不触发写库，且各槽位解析与同源测连正确工作', async () => {
       const mk = makeMasterKey()
       const legacyChatSealed = fromSealedBuffer(
@@ -365,20 +361,12 @@ describe('模型库与三槽位纯单元测试', () => {
       expect(slots.fast?.apiKey).toBe('sk-legacy-chat')
       expect(slots.fast?.reasoningEffort).toBe('off')
 
-      // 向后兼容 loadResolvedModel 返回 organize + taskReasoningEffort
-      const compatConn = await loadResolvedModel(db, mk, CHAT_LLM_SETTING_KEY, null)
-      expect(compatConn?.reasoningEffort).toBe('high')
-      expect(compatConn?.taskReasoningEffort).toEqual({ fast: 'off', organize: 'high' })
-
       // 同源测连复用已存密文（含历史 AAD）成功，异源拒绝
       await expect(
         loadSavedProviderApiKey(db, mk, 'p_chat', 'https://api.example.com/v2'),
       ).resolves.toBe('sk-legacy-chat')
       await expect(
         loadSavedProviderApiKey(db, mk, 'p_chat', 'https://attacker.example.com/v1'),
-      ).rejects.toThrow('接口地址与已保存渠道不同源，无法复用已保存密钥')
-      await expect(
-        loadSavedModelApiKey(db, mk, CHAT_LLM_SETTING_KEY, 'https://attacker.example.com/v1'),
       ).rejects.toThrow('接口地址与已保存渠道不同源，无法复用已保存密钥')
     })
 
@@ -436,17 +424,6 @@ describe('模型库与三槽位纯单元测试', () => {
       expect(await loadModelFlags(db)).toEqual({
         hasEmbeddingModel: false,
         hasChatModel: false,
-      })
-
-      const compat = deriveCompatEndpoints({ providers, bindings } satisfies StoredModelCatalog)
-      expect(compat.embedding).toBeNull()
-      expect(compat.chatLlm).toEqual({
-        baseUrl: 'https://org.example.com/v1',
-        model: 'deep-model',
-        hasApiKey: true,
-        enabled: false,
-        reasoningEffort: 'xhigh',
-        taskReasoningEffort: { fast: 'minimal', organize: 'xhigh' },
       })
     })
 

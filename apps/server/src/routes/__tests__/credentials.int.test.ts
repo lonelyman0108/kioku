@@ -156,8 +156,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     const meta = CredentialMeta.parse(await createRes.json())
     expect(meta.kind).toBe('database')
     expect(meta.primaryField).toBe('url')
-    expect(meta.provider).toBe('builtin')
-    expect(meta.externalRef).toBeNull()
     expect(meta.fieldMeta.map((f) => `${f.name}:${f.secret ? 's' : 'p'}`)).toEqual([
       'url:s',
       'host:p',
@@ -181,7 +179,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       kind: dbRow!.kind,
       primaryField: dbRow!.primaryField,
       fieldMeta: dbRow!.fieldMeta,
-      externalRef: dbRow!.externalRef,
     })
     expect(nonCipherColumns).not.toContain('pg.prod.internal')
     expect(nonCipherColumns).not.toContain('svc_app')
@@ -432,8 +429,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       kind: 'secret',
       primaryField: 'value',
       fieldMeta: [],
-      provider: 'builtin',
-      externalRef: null,
       allowedRealms: ['work'],
       ciphertext: legacySealed.ciphertext,
       wrappedKey: legacySealed.wrappedKey,

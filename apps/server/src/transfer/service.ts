@@ -743,8 +743,6 @@ export async function applyTransferImport(
           kind: prepared.kind,
           primaryField: prepared.primaryField,
           fieldMeta: prepared.fieldMeta,
-          provider: 'builtin',
-          externalRef: null,
           allowedRealms: cred.allowedRealms ?? null,
           ciphertext: sealed.ciphertext,
           wrappedKey: sealed.wrappedKey,

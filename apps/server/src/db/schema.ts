@@ -3,7 +3,6 @@ import type {
   BootMode,
   CredentialFieldMeta,
   CredentialKind,
-  CredentialProvider,
   DreamSecretWarning,
   DreamSuggestionKind,
   DreamSuggestionStatus,
@@ -309,7 +308,7 @@ export const credentials = pgTable(
       .$type<CredentialFieldMeta[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    provider: text().$type<CredentialProvider>().notNull().default('builtin'),
+    provider: text().notNull().default('builtin'),
     externalRef: text(),
     allowedRealms: text().array(),
     ciphertext: bytea().notNull(),

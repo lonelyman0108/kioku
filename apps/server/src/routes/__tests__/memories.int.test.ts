@@ -17,7 +17,6 @@ import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entries } from '../../db/schema'
 import { EntryService } from '../../memory/service'
-import { CHAT_LLM_SETTING_KEY, saveModelEndpoint } from '../../models/store'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -26,6 +25,7 @@ import {
   issueTestApiKey,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -1184,7 +1184,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
 
   it('覆盖 insert_under_heading、replace 与版本恢复、noop、create、targetShortId 及 mode=append', async () => {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-capture-test',
@@ -1531,7 +1531,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     expect(matchedNoModelPlan.integrity?.intact).toBe(true)
 
     // 2. 对话模型返回无法解析的非 JSON 文本 -> 降级为 manual
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-test',
@@ -1560,7 +1560,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     const { port } = brokenServer.address() as AddressInfo
 
     try {
-      await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+      await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
         baseUrl: `http://127.0.0.1:${port}/v1`,
         model: 'broken-chat',
         apiKey: 'sk-broken',
@@ -1685,7 +1685,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     try {
-      await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+      await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
         baseUrl: `http://127.0.0.1:${port}/v1`,
         model: 'slow-chat',
         apiKey: 'sk-slow',

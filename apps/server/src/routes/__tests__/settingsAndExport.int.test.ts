@@ -94,19 +94,31 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        embedding: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'embed-model-a',
-          apiKey: 'sk-embed-secret',
-          enabled: true,
-        },
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'chat-model-a',
-          apiKey: 'sk-chat-secret',
-          enabled: true,
-          reasoningEffort: 'medium',
-          taskReasoningEffort: { fast: 'off', organize: 'xhigh' },
+        providers: [
+          {
+            id: 'p_embed',
+            name: '嵌入渠道',
+            baseUrl: fakeAi.baseUrl,
+            apiKey: 'sk-embed-secret',
+            enabled: true,
+            models: [{ id: 'm_embed', kind: 'embedding', model: 'embed-model-a' }],
+          },
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            apiKey: 'sk-chat-secret',
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'chat-model-a' }],
+          },
+        ],
+        bindings: {
+          embedding: { modelRef: { providerId: 'p_embed', modelId: 'm_embed' } },
+          fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'off' },
+          organize: {
+            modelRef: { providerId: 'p_chat', modelId: 'm_chat' },
+            reasoningEffort: 'xhigh',
+          },
         },
         dream: {
           enabled: true,
@@ -118,10 +130,8 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     })
     expect(put1.status).toBe(200)
     const body1 = ModelsSettingsResponse.parse(await put1.json())
-    expect(body1.embedding?.hasApiKey).toBe(true)
-    expect(body1.chatLlm?.hasApiKey).toBe(true)
-    expect(body1.chatLlm?.reasoningEffort).toBe('xhigh')
-    expect(body1.chatLlm?.taskReasoningEffort).toEqual({ fast: 'off', organize: 'xhigh' })
+    expect(body1.providers.find((p) => p.id === 'p_embed')?.hasApiKey).toBe(true)
+    expect(body1.providers.find((p) => p.id === 'p_chat')?.hasApiKey).toBe(true)
     expect(body1.bindings.fast.reasoningEffort).toBe('off')
     expect(body1.bindings.organize.reasoningEffort).toBe('xhigh')
     expect(body1.dream).toEqual({
@@ -193,7 +203,19 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
       model: 'embed-model-a',
     })
 
-    // 2. 测试模型连通性（复用已保存的加密 API Key）
+    // 2. 测试模型连通性（复用已保存的加密 API Key 须指定渠道标识）
+    const missingProviderTest = await app.request('/v1/console/settings/models/test', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        kind: 'embedding',
+        baseUrl: fakeAi.baseUrl,
+        model: 'embed-model-a',
+        useSavedKey: true,
+      }),
+    })
+    expect(missingProviderTest.status).toBe(400)
+
     const testEmbed = await app.request('/v1/console/settings/models/test', {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
@@ -202,6 +224,7 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
         baseUrl: fakeAi.baseUrl,
         model: 'embed-model-a',
         useSavedKey: true,
+        providerId: 'p_embed',
       }),
     })
     expect(testEmbed.status).toBe(200)
@@ -217,6 +240,7 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
         baseUrl: fakeAi.baseUrl,
         model: 'chat-model-a',
         useSavedKey: true,
+        providerId: 'p_chat',
         reasoningEffort: 'high',
       }),
     })
@@ -225,35 +249,46 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     const lastChatReq = fakeAi.requests.filter((r) => r.path.endsWith('/chat/completions')).at(-1)
     expect((lastChatReq?.body as Record<string, unknown>)?.reasoning_effort).toBe('high')
 
-    // 清除按任务覆盖
+    // 重置思考等级为跟随默认
     const clearOverride = await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'chat-model-a',
-          enabled: true,
-          reasoningEffort: 'default',
-          taskReasoningEffort: null,
+        bindings: {
+          fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'default' },
+          organize: {
+            modelRef: { providerId: 'p_chat', modelId: 'm_chat' },
+            reasoningEffort: 'default',
+          },
         },
       }),
     })
     expect(clearOverride.status).toBe(200)
     const clearedBody = ModelsSettingsResponse.parse(await clearOverride.json())
-    expect(clearedBody.chatLlm?.reasoningEffort).toBe('default')
-    expect(clearedBody.chatLlm?.taskReasoningEffort).toBeUndefined()
+    expect(clearedBody.bindings.fast.reasoningEffort).toBe('default')
+    expect(clearedBody.bindings.organize.reasoningEffort).toBe('default')
 
     // 3. 切换嵌入模型名：必须清空旧向量并再次触发回填
     const put2 = await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        embedding: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'embed-model-b',
-          enabled: true,
-        },
+        providers: [
+          {
+            id: 'p_embed',
+            name: '嵌入渠道',
+            baseUrl: fakeAi.baseUrl,
+            enabled: true,
+            models: [{ id: 'm_embed', kind: 'embedding', model: 'embed-model-b' }],
+          },
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'chat-model-a' }],
+          },
+        ],
       }),
     })
     expect(put2.status).toBe(200)
@@ -270,8 +305,10 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     expect(RebuildEmbeddingsResponse.parse(await backfillRes.json()).queued).toBe(1)
 
     // 4. 导出 JSON 与 Markdown：包含记忆与占位符，绝对不包含真实凭据明文
-    const jsonExport = await app.request('/v1/console/export?format=json', {
-      headers: { cookie },
+    const jsonExport = await app.request('/v1/console/export', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ format: 'json', includeCredentials: false }),
     })
     expect(jsonExport.status).toBe(200)
     const jsonText = await jsonExport.text()
@@ -279,8 +316,10 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     expect(jsonText).toContain('{{cred:aws-key}}')
     expect(jsonText).not.toContain('AKIA_SUPER_SECRET_NEVER_EXPORT')
 
-    const mdExport = await app.request('/v1/console/export?format=markdown', {
-      headers: { cookie },
+    const mdExport = await app.request('/v1/console/export', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ format: 'markdown', includeCredentials: false }),
     })
     expect(mdExport.status).toBe(200)
     const mdText = await mdExport.text()
@@ -335,16 +374,26 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
 
-    // 1. 仅保存启用 chatLlm（未携带 dream）：应自动开启 standard 增量整理（24h）
+    // 1. 仅保存启用深度整理对话模型（未携带 dream）：应自动开启 standard 增量整理（24h）
     const enableRes = await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'chat-model-first',
-          apiKey: 'sk-first',
-          enabled: true,
+        providers: [
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            apiKey: 'sk-first',
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'chat-model-first' }],
+          },
+        ],
+        bindings: {
+          organize: {
+            modelRef: { providerId: 'p_chat', modelId: 'm_chat' },
+            reasoningEffort: 'default',
+          },
         },
       }),
     })
@@ -364,27 +413,35 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     expect(disableDreamRes.status).toBe(200)
     expect(ModelsSettingsResponse.parse(await disableDreamRes.json()).dream.enabled).toBe(false)
 
-    // 3. 之后停用再重新启用 chatLlm（不带 dream）：不得违背用户显式关闭设置
+    // 3. 之后停用再重新启用对话渠道（不带 dream）：不得违背用户显式关闭设置
     await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'chat-model-first',
-          enabled: false,
-        },
+        providers: [
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            enabled: false,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'chat-model-first' }],
+          },
+        ],
       }),
     })
     const reEnableRes = await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'chat-model-first',
-          enabled: true,
-        },
+        providers: [
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'chat-model-first' }],
+          },
+        ],
       }),
     })
     expect(reEnableRes.status).toBe(200)
@@ -419,11 +476,15 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
       method: 'PUT',
       headers: consoleHeaders(legacyCookie, true),
       body: JSON.stringify({
-        chatLlm: {
-          baseUrl: fakeAi.baseUrl,
-          model: 'legacy-chat',
-          enabled: true,
-        },
+        providers: [
+          {
+            id: 'p_chat',
+            name: '对话渠道',
+            baseUrl: fakeAi.baseUrl,
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'legacy-chat' }],
+          },
+        ],
       }),
     })
     expect(legacyReEnable.status).toBe(200)

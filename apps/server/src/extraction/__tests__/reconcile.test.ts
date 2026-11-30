@@ -16,7 +16,6 @@ vi.mock('../../models/store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/store')>()
   return {
     ...actual,
-    loadResolvedModel: mockLoadResolvedModel,
     loadResolvedModelForSlot: mockLoadResolvedModel,
     loadResolvedChatSlots: (...args: unknown[]) => mockLoadResolvedChatSlots(...args),
   }
@@ -967,7 +966,6 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
         model: 'test-chat',
         apiKey: null,
         reasoningEffort: 'off',
-        taskReasoningEffort: { fast: 'off', organize: 'off' },
       },
       { scope: 'incremental', targetShortIds: [entryA.shortId], maxCalls: 6 },
     )
@@ -1045,7 +1043,6 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
         model: 'test-chat',
         apiKey: null,
         reasoningEffort: 'off',
-        taskReasoningEffort: { fast: 'off', organize: 'off' },
       },
       { scope: 'incremental', targetShortIds: [entryA.shortId], maxCalls: 6 },
     )
@@ -1125,7 +1122,6 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
         model: 'test-chat',
         apiKey: null,
         reasoningEffort: 'off',
-        taskReasoningEffort: { fast: 'off', organize: 'off' },
       },
       { scope: 'incremental', targetShortIds: [entryA.shortId], maxCalls: 2 },
     )
@@ -1149,7 +1145,6 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       model: 'test-chat',
       apiKey: null,
       reasoningEffort: 'off' as const,
-      taskReasoningEffort: { fast: 'off' as const, organize: 'off' as const },
     }
 
     // 1. maxCalls=1：reconcile 需要至少 2 次调用被跳过，额度留给只需 1 次调用的 links
@@ -1255,7 +1250,6 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       model: 'test-chat',
       apiKey: null,
       reasoningEffort: 'off' as const,
-      taskReasoningEffort: { fast: 'off' as const, organize: 'off' as const },
     }
 
     // 1. 向量阶段仅返回不合法的窄->宽目标被过滤（vecAddedCount === 0）时，必须触发 FTS 兜底召回合格候选

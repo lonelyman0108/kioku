@@ -1,8 +1,7 @@
-import { createRoute, z } from '@hono/zod-openapi'
+import { createRoute } from '@hono/zod-openapi'
 import {
   CancelTaskResponse,
   ErrorResponse,
-  ExportFormat,
   ModelsSettingsResponse,
   RebuildEmbeddingsResponse,
   TestModelRequest,
@@ -17,24 +16,15 @@ import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
 import {
-  CHAT_LLM_SETTING_KEY,
-  deriveCompatEndpoints,
   didEmbeddingEffectiveConfigChange,
-  EMBEDDING_SETTING_KEY,
-  hasCatalogChatConfig,
-  isCatalogChatEnabled,
   loadDreamState,
   loadModelCatalog,
-  loadSavedModelApiKey,
   loadSavedProviderApiKey,
   saveModelCatalog,
-  saveModelEndpoint,
   shouldAutoEnableDream,
-  summarizeModelSlot,
   toPublicModelProviders,
   updateDreamConfig,
 } from '../models/store'
-import { exportTransferBundle } from '../transfer/service'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -83,30 +73,15 @@ const cancelBackfillRoute = createRoute({
   responses: { 200: jsonResponse('取消结果', CancelTaskResponse), ...errors },
 })
 
-const exportRoute = createRoute({
-  method: 'get',
-  path: '/console/export',
-  tags: ['settings'],
-  summary: '导出全部未删除记忆为 JSON 或 Markdown 文件（不含任何加密凭据值）',
-  request: { query: z.object({ format: ExportFormat.default('json') }) },
-  responses: {
-    200: { description: '导出的记忆文件内容' },
-    ...errors,
-  },
-})
-
 async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> {
   const [catalog, dreamState, embeddingCoverage] = await Promise.all([
     loadModelCatalog(deps.db),
     loadDreamState(deps.db),
     getEmbeddingCoverage(deps.db, deps.masterKey),
   ])
-  const compat = deriveCompatEndpoints(catalog)
   return {
     providers: toPublicModelProviders(catalog.providers),
     bindings: catalog.bindings,
-    embedding: compat.embedding,
-    chatLlm: compat.chatLlm,
     dream: {
       enabled: dreamState.enabled,
       intervalHours: dreamState.intervalHours,
@@ -143,10 +118,6 @@ export function settingsRoutes(deps: Deps) {
     .openapi(putModelsRoute, async (c) => {
       const body = c.req.valid('json')
       const hasCatalogPatch = body.providers !== undefined || body.bindings !== undefined
-      const hasLegacyPatch = body.embedding !== undefined || body.chatLlm !== undefined
-      if (hasCatalogPatch && hasLegacyPatch) {
-        throw new MemoryError(400, '不能同时提交新版模型库配置与旧版端点配置')
-      }
 
       let triggerBackfill = false
       let chatNewlyEnabled = false
@@ -167,44 +138,6 @@ export function settingsRoutes(deps: Deps) {
         }
         hadPreviousChatConfig = saved.hadPreviousChatConfig
         chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled
-      } else if (hasLegacyPatch) {
-        const legacySaved = await deps.db.transaction(async (tx) => {
-          const beforeCatalog = await loadModelCatalog(tx)
-          const beforeEmbedding = summarizeModelSlot(beforeCatalog, 'embedding')
-          const beforeChatEnabled = isCatalogChatEnabled(beforeCatalog)
-          const hadPrevious = hasCatalogChatConfig(beforeCatalog)
-
-          if (body.embedding !== undefined) {
-            await saveModelEndpoint(tx, deps.masterKey, EMBEDDING_SETTING_KEY, body.embedding)
-          }
-          if (body.chatLlm !== undefined) {
-            await saveModelEndpoint(tx, deps.masterKey, CHAT_LLM_SETTING_KEY, body.chatLlm)
-          }
-
-          const afterCatalog = await loadModelCatalog(tx)
-          const afterEmbedding = summarizeModelSlot(afterCatalog, 'embedding')
-          const afterChatEnabled = isCatalogChatEnabled(afterCatalog)
-          return {
-            beforeEmbedding,
-            afterEmbedding,
-            beforeChatEnabled,
-            afterChatEnabled,
-            hadPrevious,
-          }
-        })
-
-        hadPreviousChatConfig = legacySaved.hadPrevious
-        if (
-          didEmbeddingEffectiveConfigChange(legacySaved.beforeEmbedding, legacySaved.afterEmbedding)
-        ) {
-          await deps.jobs?.cancelEmbeddingBackfill?.()
-          await purgeStaleEmbeddings(
-            deps.db,
-            resolveKeepEmbeddingModel(legacySaved.beforeEmbedding, legacySaved.afterEmbedding),
-          )
-          if (legacySaved.afterEmbedding?.enabled) triggerBackfill = true
-        }
-        chatNewlyEnabled = !legacySaved.beforeChatEnabled && legacySaved.afterChatEnabled
       }
 
       if (body.dream !== undefined) {
@@ -227,17 +160,15 @@ export function settingsRoutes(deps: Deps) {
       const body = c.req.valid('json')
       let apiKey: string | null = body.apiKey?.trim() || null
       if (!apiKey && body.useSavedKey) {
-        if (body.providerId) {
-          apiKey = await loadSavedProviderApiKey(
-            deps.db,
-            deps.masterKey,
-            body.providerId,
-            body.baseUrl,
-          )
-        } else {
-          const key = body.kind === 'embedding' ? EMBEDDING_SETTING_KEY : CHAT_LLM_SETTING_KEY
-          apiKey = await loadSavedModelApiKey(deps.db, deps.masterKey, key, body.baseUrl)
+        if (!body.providerId) {
+          throw new MemoryError(400, '复用已保存密钥时须指定渠道标识')
         }
+        apiKey = await loadSavedProviderApiKey(
+          deps.db,
+          deps.masterKey,
+          body.providerId,
+          body.baseUrl,
+        )
       }
       const result = await testModelConnection(body.kind, {
         baseUrl: body.baseUrl,
@@ -265,16 +196,5 @@ export function settingsRoutes(deps: Deps) {
     .openapi(cancelBackfillRoute, async (c) => {
       const cancelled = (await deps.jobs?.cancelEmbeddingBackfill?.()) ?? false
       return c.json({ cancelled }, 200)
-    })
-    .openapi(exportRoute, async (c) => {
-      const { format } = c.req.valid('query')
-      const exported = await exportTransferBundle(deps.db, deps.masterKey, {
-        format,
-        includeCredentials: false,
-      })
-      c.header('Content-Type', exported.contentType)
-      c.header('Content-Disposition', `attachment; filename="${exported.filename}"`)
-      c.header('Cache-Control', 'no-store')
-      return c.body(exported.body, 200)
     })
 }

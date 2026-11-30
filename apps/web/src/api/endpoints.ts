@@ -57,7 +57,6 @@ import {
   type EntryHistoryQuery,
   type EntryListQuery,
   type ExportDataRequest,
-  type ExportFormat,
   type HygieneSweepApplyRequest,
   type ImportApplyRequest,
   type ImportPreviewRequest,
@@ -443,7 +442,6 @@ export const api = {
       schema: PurgeModelUsageResponse,
     }),
 
-  exportData: (format: ExportFormat) => download('GET', `/console/export?format=${format}`),
   exportBundle: (body: ExportDataRequest) => download('POST', '/console/export', body),
   previewImport: (body: ImportPreviewRequest, signal?: AbortSignal) =>
     request('POST', '/console/import/preview', { body, schema: ImportPreviewResponse, signal }),

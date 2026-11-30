@@ -8,7 +8,6 @@ import type {
   ModelRetryAttempt,
   ModelUsageStatus,
   ReasoningEffort,
-  TaskReasoningEffort,
   TestModelResponse,
 } from '@kioku/contracts'
 
@@ -73,7 +72,6 @@ export interface ModelConnection {
   model: string
   apiKey: string | null
   reasoningEffort?: ReasoningEffort | undefined
-  taskReasoningEffort?: TaskReasoningEffort | undefined
   onCallRecord?: ((event: ModelCallTelemetryEvent) => void) | undefined
 }
 
@@ -374,13 +372,10 @@ export function stripThinkTags(text: string): string {
 }
 
 export function resolveEffectiveReasoningEffort(
-  conn: Pick<ModelConnection, 'reasoningEffort' | 'taskReasoningEffort'>,
-  options: Pick<ChatCompleteOptions, 'reasoningEffort' | 'taskKind'>,
+  conn: Pick<ModelConnection, 'reasoningEffort'>,
+  options: Pick<ChatCompleteOptions, 'reasoningEffort'>,
 ): ReasoningEffort {
   if (options.reasoningEffort !== undefined) return options.reasoningEffort
-  if (options.taskKind && conn.taskReasoningEffort?.[options.taskKind] !== undefined) {
-    return conn.taskReasoningEffort[options.taskKind]!
-  }
   return conn.reasoningEffort ?? 'default'
 }
 
@@ -2001,7 +1996,7 @@ export async function testModelConnection(
     ) {
       try {
         await chatComplete(
-          { ...conn, reasoningEffort: 'default', taskReasoningEffort: undefined },
+          { ...conn, reasoningEffort: 'default' },
           [{ role: 'user', content: 'Reply with OK.' }],
           {
             temperature: 0,

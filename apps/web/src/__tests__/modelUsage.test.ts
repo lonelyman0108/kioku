@@ -95,12 +95,11 @@ describe('模型调用用量格式化与分页辅助函数', () => {
           ],
         },
       ],
-      chatLlm: { model: 'deepseek-chat' },
-      embedding: { model: 'TEXT-EMBEDDING-3-SMALL' },
     }
     const usageByModel = [
-      { model: 'claude-sonnet-4-6', modelKind: 'chat_llm' as const },
       { model: 'deepseek-chat', modelKind: 'chat_llm' as const },
+      { model: 'claude-sonnet-4-6', modelKind: 'chat_llm' as const },
+      { model: 'TEXT-EMBEDDING-3-SMALL', modelKind: 'embedding' as const },
     ]
 
     expect(collectKnownModels(modelsSettings, usageByModel)).toEqual([

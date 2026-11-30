@@ -33,7 +33,6 @@ vi.mock('../../models/store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../models/store')>()
   return {
     ...actual,
-    loadResolvedModel: mockLoadResolvedModel,
     loadResolvedModelForSlot: mockLoadResolvedModel,
     loadResolvedChatSlots: async (...args: unknown[]) => {
       if (

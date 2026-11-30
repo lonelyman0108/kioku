@@ -177,9 +177,16 @@ describe('wire-compatible contracts', () => {
 
     expect(
       UpdateModelsSettingsRequest.parse({
-        embedding: { baseUrl: 'https://api.example.com/v1/', model: 'text-embedding-3-small' },
+        providers: [
+          {
+            id: 'p_embed',
+            name: '嵌入渠道',
+            baseUrl: 'https://api.example.com/v1/',
+            models: [{ id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-small' }],
+          },
+        ],
         dream: { enabled: true, intervalHours: 24 },
-      }).embedding?.baseUrl,
+      }).providers?.[0]?.baseUrl,
     ).toBe('https://api.example.com/v1')
 
     expect(versionLabel('1.2.3')).toBe('v1.2.3')

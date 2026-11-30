@@ -7,17 +7,16 @@ import { dreamSuggestions, entries, entryEvents, settings } from '../../db/schem
 import { suggestionFingerprint } from '../../extraction/dream'
 import {
   carryForwardTidyCheckedVersions,
-  CHAT_LLM_SETTING_KEY,
   loadTidyCheckedVersions,
   markTidyCheckedVersion,
   mergeTidyCheckedVersions,
-  saveModelEndpoint,
   TIDY_CHECKED_SETTING_KEY,
 } from '../../models/store'
 import {
   entryInput,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -170,7 +169,7 @@ describe.skipIf(!testDatabaseUrl)('整理水位顺延与 tidy_checked_versions �
 
   it('previewSingleTidy 无改动登记规范水位，applySingleTidy 顺延已检水位并写入 tidy:single 来源', async () => {
     const { masterKey, entrySvc } = createService()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',

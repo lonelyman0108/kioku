@@ -393,6 +393,15 @@ const statusPill = computed(() => {
   return { text: `已就绪 ${ready} / 3 项`, ok: ready > 0 }
 })
 
+const savedEmbeddingEnabled = computed(() => {
+  const data = settingsQuery.data.value
+  if (!data) return false
+  return Boolean(
+    resolveModelTarget(data.providers, data.bindings.embedding.modelRef, 'embedding')?.provider
+      .enabled,
+  )
+})
+
 const coverageInfo = computed(() => {
   const coverage = settingsQuery.data.value?.embeddingCoverage ?? null
   if (!coverage) return null
@@ -784,7 +793,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             variant="outline"
             :icon="icons.refresh"
             :loading="backfillBusy === 'rebuild'"
-            :disabled="!settingsQuery.data.value?.embedding?.enabled || dirtyChanges.length > 0"
+            :disabled="!savedEmbeddingEnabled || dirtyChanges.length > 0"
             :label="coverageInfo.missing > 0 ? `补齐索引（${coverageInfo.missing}）` : '复核索引'"
             class="shrink-0 whitespace-nowrap"
             @click="handleBackfillAction('rebuild')"

@@ -14,13 +14,7 @@ import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { embedEntryIds } from '../../embedding/worker'
 import { EntryService } from '../../memory/service'
-import {
-  CHAT_LLM_SETTING_KEY,
-  EMBEDDING_SETTING_KEY,
-  recordDreamRun,
-  saveModelEndpoint,
-  updateDreamConfig,
-} from '../../models/store'
+import { recordDreamRun, updateDreamConfig } from '../../models/store'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -28,6 +22,7 @@ import {
   entryInput,
   openTestDatabase,
   resetDatabase,
+  saveTestModelEndpoint,
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
@@ -105,14 +100,14 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
 
   async function bootStack(opts: { enableEmbedding?: boolean } = {}) {
     const masterKey = testMasterKey()
-    await saveModelEndpoint(database.db, masterKey, CHAT_LLM_SETTING_KEY, {
+    await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
       model: 'fake-chat',
       apiKey: 'sk-chat',
       enabled: true,
     })
     if (opts.enableEmbedding) {
-      await saveModelEndpoint(database.db, masterKey, EMBEDDING_SETTING_KEY, {
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
         baseUrl: fakeAi.baseUrl,
         model: 'fake-embed-1024',
         apiKey: 'sk-embed',

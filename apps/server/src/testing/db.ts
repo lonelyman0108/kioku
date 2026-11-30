@@ -1,7 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
-import { CreateEntryRequest } from '@kioku/contracts'
+import {
+  CreateEntryRequest,
+  type ModelKind,
+  type ModelProviderInput,
+  type ReasoningEffort,
+} from '@kioku/contracts'
 import { sql } from 'drizzle-orm'
 
 import { createApp } from '../app'
@@ -9,11 +14,12 @@ import { generateApiKey } from '../auth/keys'
 import { hashPassword } from '../auth/password'
 import { createSession, SESSION_COOKIE } from '../auth/session'
 import { resetLoginLimitsForTest } from '../auth/rateLimit'
-import type { Keyring } from '../crypto/keyring'
-import { connect, type Database } from '../db/client'
+import type { Keyring, MasterKey } from '../crypto/keyring'
+import { connect, type Database, type Db, type Tx } from '../db/client'
 import { runMigrations } from '../db/migrate'
 import { accounts, apiKeys } from '../db/schema'
 import type { Deps } from '../http/env'
+import { loadModelCatalog, saveModelCatalog } from '../models/store'
 import { testWorkers, workerDatabaseUrl } from './workers'
 
 // 集成测试共用：需要真实 PostgreSQL。本地设置 KIOKU_TEST_DATABASE_URL；CI 未设置直接失败
@@ -116,6 +122,63 @@ export function consoleHeaders(cookie: string, withJson = false): Record<string,
     'sec-fetch-site': 'same-origin',
     ...(withJson ? { 'content-type': 'application/json' } : {}),
   }
+}
+
+export interface TestModelEndpointInput {
+  baseUrl: string
+  model: string
+  apiKey?: string | null | undefined
+  enabled?: boolean | undefined
+  reasoningEffort?: ReasoningEffort | undefined
+  fastReasoningEffort?: ReasoningEffort | undefined
+  organizeReasoningEffort?: ReasoningEffort | undefined
+}
+
+export async function saveTestModelEndpoint(
+  db: Db | Tx,
+  masterKey: MasterKey | null,
+  kind: ModelKind,
+  input: TestModelEndpointInput,
+): Promise<void> {
+  const existing = await loadModelCatalog(db)
+  const providerId = kind === 'embedding' ? 'p_embedding' : 'p_chat'
+  const modelId = kind === 'embedding' ? 'm_embedding' : 'm_chat'
+  const otherProviders: ModelProviderInput[] = existing.providers
+    .filter((p) => p.id !== providerId)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      enabled: p.enabled,
+      models: p.models,
+    }))
+  const nextProvider: ModelProviderInput = {
+    id: providerId,
+    name: kind === 'embedding' ? '嵌入渠道' : '对话渠道',
+    baseUrl: input.baseUrl,
+    ...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
+    enabled: input.enabled ?? true,
+    models: [{ id: modelId, kind, model: input.model }],
+  }
+  const ref = { providerId, modelId }
+  const bindings =
+    kind === 'embedding'
+      ? { embedding: { modelRef: ref } }
+      : {
+          organize: {
+            modelRef: ref,
+            reasoningEffort: input.organizeReasoningEffort ?? input.reasoningEffort ?? 'default',
+          },
+          fast: {
+            mode: 'inherit' as const,
+            modelRef: null,
+            reasoningEffort: input.fastReasoningEffort ?? input.reasoningEffort ?? 'default',
+          },
+        }
+  await saveModelCatalog(db, masterKey, {
+    providers: [...otherProviders, nextProvider],
+    bindings,
+  })
 }
 
 export { databaseNow } from '../db/client'
