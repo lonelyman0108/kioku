@@ -16,6 +16,7 @@ import { splitWikiLinks } from '../markdown'
 import type { ReadState } from '../query'
 import { runtimeName } from '../runtimes'
 import { formatRelative, formatTime, isExpired } from '../time'
+import RuntimeIcon from './RuntimeIcon.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import WikiText from './ui/WikiText.vue'
@@ -147,19 +148,12 @@ const activeFilters = computed<ActiveFilterPill[]>(() => {
     })
   }
   if (props.topic) pills.push({ key: 'topic', label: `主题：${props.topic}`, icon: icons.topic })
-  if (props.project) {
+  if (props.project)
     pills.push({ key: 'project', label: `项目：${props.project}`, icon: icons.project })
-  }
-  if (props.runtime) {
-    pills.push({
-      key: 'runtime',
-      label: `客户端：${runtimeName(props.runtime)}`,
-      icon: icons.terminal,
-    })
-  }
-  if (props.env) {
+  if (props.runtime)
+    pills.push({ key: 'runtime', label: `客户端：${runtimeName(props.runtime)}`, icon: '' })
+  if (props.env)
     pills.push({ key: 'env', label: `环境：${envDisplayName(props.env)}`, icon: icons.env })
-  }
   if (props.realm) pills.push({ key: 'realm', label: `场域：${props.realm}`, icon: icons.realm })
   return pills
 })
@@ -188,9 +182,8 @@ interface RowTag {
 function rowTags(item: EntryListItem): RowTag[] {
   const tags: RowTag[] = []
   for (const p of item.projects) tags.push({ key: `p:${p}`, label: p, kind: 'proj' })
-  for (const rt of item.runtimes) {
+  for (const rt of item.runtimes)
     tags.push({ key: `rt:${rt}`, label: runtimeName(rt), kind: 'scope' })
-  }
   for (const e of item.envs) tags.push({ key: `e:${e}`, label: envDisplayName(e), kind: 'scope' })
   for (const r of item.realms) tags.push({ key: `r:${r}`, label: r, kind: 'scope' })
   if (tags.length > 0) return tags.slice(0, 3)
@@ -503,7 +496,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                     :class="{ 'is-active': runtime === rt }"
                     @click="emit('update:runtime', toggleValue(runtime, rt))"
                   >
-                    {{ runtimeName(rt) }}
+                    <RuntimeIcon :family="rt" :size="12" />
+                    <span>{{ runtimeName(rt) }}</span>
                   </button>
                 </div>
               </div>
@@ -593,7 +587,13 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
     <!-- 仅在存在激活筛选时显示可移除条件条 -->
     <div v-if="activeFilters.length" class="active-filters-bar">
       <span v-for="pill in activeFilters" :key="pill.key" class="active-pill" :title="pill.label">
-        <UIcon :name="pill.icon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+        <RuntimeIcon
+          v-if="pill.key === 'runtime' && runtime"
+          :family="runtime"
+          :size="12"
+          class="k-icon-muted"
+        />
+        <UIcon v-else :name="pill.icon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
         <span class="k-truncate active-pill-text">{{ pill.label }}</span>
         <button
           type="button"

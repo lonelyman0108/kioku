@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { icons } from '../icons'
 import { entryTabIcons, entryTabLabels } from '../labels'
 import { runtimeName } from '../runtimes'
+import RuntimeIcon from './RuntimeIcon.vue'
 
 const GLOBAL_FULL_CHAR_CAP = 3_500
 
@@ -313,6 +314,7 @@ onBeforeUnmount(() => {
                   :aria-pressed="runtime === rt"
                   @click="toggleFacet('runtime', rt)"
                 >
+                  <RuntimeIcon :family="rt" :size="12" />
                   <span class="k-truncate">{{ runtimeName(rt) }}</span>
                 </button>
               </div>

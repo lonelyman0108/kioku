@@ -8,8 +8,8 @@ import { buildKiokuRunCommand, canKeyAccessCredential } from '../credentials'
 import { icons } from '../icons'
 import { placeholderOf } from '../placeholders'
 import { entryRoute, settingsRoute } from '../routes'
-import { runtimeName } from '../runtimes'
 import { formatRelative, formatTime } from '../time'
+import RuntimeLabel from './RuntimeLabel.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -204,7 +204,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
                 <span class="rail-mono-meta font-mono">{{ k.prefix }}</span>
               </div>
               <div class="key-meta">
-                <span>{{ runtimeName(k.runtimeFamily) }}</span>
+                <RuntimeLabel :family="k.runtimeFamily" :size="12" />
                 <span>·</span>
                 <span class="font-mono">
                   {{ k.allowedRealms === null ? '不限场域' : k.allowedRealms.join('、') }}
