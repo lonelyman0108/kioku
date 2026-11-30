@@ -16,6 +16,7 @@ import { splitWikiLinks } from '../markdown'
 import type { ReadState } from '../query'
 import { runtimeName } from '../runtimes'
 import { formatRelative, formatTime, isExpired } from '../time'
+import MemoryFilterPopover from './MemoryFilterPopover.vue'
 import RuntimeIcon from './RuntimeIcon.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ListFilterBar from './ui/ListFilterBar.vue'
@@ -128,11 +129,6 @@ function exitBatchMode() {
   selectedBatchIds.value = []
 }
 
-const PROJECT_SCOPE_OPTIONS: { value: ProjectScope; label: string }[] = [
-  { value: 'unassigned', label: '无项目归属' },
-  { value: 'assigned', label: '已关联项目' },
-]
-
 interface ActiveFilterPill {
   key: 'projectScope' | 'topic' | 'project' | 'runtime' | 'env' | 'realm'
   label: string
@@ -160,10 +156,6 @@ const activeFilters = computed<ActiveFilterPill[]>(() => {
 })
 
 const hasFilters = computed(() => activeFilters.value.length > 0)
-
-function toggleValue<T extends string>(current: T | null, next: T): T | null {
-  return current === next ? null : next
-}
 
 function removeFilter(key: ActiveFilterPill['key']) {
   if (key === 'projectScope') emit('update:projectScope', null)
@@ -350,141 +342,28 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           </UButton>
 
           <template #content>
-            <div class="k-popover">
-              <div class="k-popover-head">
-                <span class="k-popover-title">
-                  <UIcon :name="icons.filter" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                  <span>多维筛选</span>
-                </span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.filterX"
-                  :disabled="!hasFilters"
-                  @click="emit('clearFilters')"
-                >
-                  清除筛选
-                </UButton>
-              </div>
-
-              <div class="k-popover-body">
-                <div class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.projectScope" class="k-icon-13" aria-hidden="true" />
-                    <span>归属范围</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="opt in PROJECT_SCOPE_OPTIONS"
-                      :key="opt.value"
-                      type="button"
-                      class="k-chip"
-                      :class="{ 'is-active': projectScope === opt.value }"
-                      @click="emit('update:projectScope', toggleValue(projectScope, opt.value))"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="facets?.topics.length" class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-                    <span>主题</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="t in facets.topics"
-                      :key="`t:${t}`"
-                      type="button"
-                      class="k-chip"
-                      :class="{ 'is-active': topic === t }"
-                      @click="emit('update:topic', toggleValue(topic, t))"
-                    >
-                      {{ t }}
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="facets?.projects.length" class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.project" class="k-icon-13" aria-hidden="true" />
-                    <span>项目</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="p in facets.projects"
-                      :key="`p:${p}`"
-                      type="button"
-                      class="k-chip font-mono"
-                      :class="{ 'is-active': project === p }"
-                      @click="emit('update:project', toggleValue(project, p))"
-                    >
-                      {{ p }}
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="facets?.runtimes?.length" class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
-                    <span>客户端</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="rt in facets.runtimes"
-                      :key="`rt:${rt}`"
-                      type="button"
-                      class="k-chip"
-                      :class="{ 'is-active': runtime === rt }"
-                      @click="emit('update:runtime', toggleValue(runtime, rt))"
-                    >
-                      <RuntimeIcon :family="rt" :size="12" />
-                      <span>{{ runtimeName(rt) }}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="facets?.envs.length" class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
-                    <span>环境</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="e in facets.envs"
-                      :key="`e:${e}`"
-                      type="button"
-                      class="k-chip"
-                      :class="{ 'is-active': env === e }"
-                      @click="emit('update:env', toggleValue(env, e))"
-                    >
-                      {{ envDisplayName(e) }}
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="facets?.realms.length" class="k-facet-group">
-                  <span class="k-facet-label">
-                    <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
-                    <span>场域</span>
-                  </span>
-                  <div class="k-facet-chips">
-                    <button
-                      v-for="r in facets.realms"
-                      :key="`r:${r}`"
-                      type="button"
-                      class="k-chip"
-                      :class="{ 'is-active': realm === r }"
-                      @click="emit('update:realm', toggleValue(realm, r))"
-                    >
-                      {{ r }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <MemoryFilterPopover
+              :open="filterOpen"
+              :project-scope="projectScope"
+              :topic="topic"
+              :project="project"
+              :runtime="runtime"
+              :env="env"
+              :realm="realm"
+              :topics="facets?.topics ?? []"
+              :projects="facets?.projects ?? []"
+              :runtimes="facets?.runtimes ?? []"
+              :envs="facets?.envs ?? []"
+              :realms="facets?.realms ?? []"
+              :has-filters="hasFilters"
+              @update:project-scope="(v) => emit('update:projectScope', v)"
+              @update:topic="(v) => emit('update:topic', v)"
+              @update:project="(v) => emit('update:project', v)"
+              @update:runtime="(v) => emit('update:runtime', v)"
+              @update:env="(v) => emit('update:env', v)"
+              @update:realm="(v) => emit('update:realm', v)"
+              @clear="emit('clearFilters')"
+            />
           </template>
         </UPopover>
 
@@ -899,24 +778,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 .entry-row:focus-visible {
   outline-offset: -2px;
 }
-.entry-row.is-pinned::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--ui-rule);
-}
-.entry-row.is-pinned-index::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: repeating-linear-gradient(to bottom, var(--ui-rule) 0 4px, transparent 4px 7px);
-}
+.entry-row.is-pinned::before,
+.entry-row.is-pinned-index::before,
 .entry-row.is-episode::before {
   content: '';
   position: absolute;
@@ -924,6 +787,14 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   top: 0;
   bottom: 0;
   width: 3px;
+}
+.entry-row.is-pinned::before {
+  background: var(--ui-rule);
+}
+.entry-row.is-pinned-index::before {
+  background: repeating-linear-gradient(to bottom, var(--ui-rule) 0 4px, transparent 4px 7px);
+}
+.entry-row.is-episode::before {
   background: repeating-linear-gradient(to bottom, var(--ui-info) 0 5px, transparent 5px 9px);
 }
 .entry-row:hover {
@@ -988,6 +859,9 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   gap: 8px;
 }
 .row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

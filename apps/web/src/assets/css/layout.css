@@ -79,6 +79,10 @@
   }
 
   .k-rail-section-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
     padding: 2px 8px 6px;
     font-size: 12px;
     font-weight: 600;
@@ -91,7 +95,22 @@
     background: var(--ui-border);
   }
 
+  .k-tree-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .k-tree-lead {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
   .k-tree-item {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -119,17 +138,116 @@
 
   .k-tree-item.is-active {
     border-left-color: var(--ui-rule);
-    background: var(--ui-bg-elevated);
-    color: var(--ui-text-highlighted);
+    background: var(--ui-selected);
+    color: var(--ui-on-selected);
     font-weight: 600;
+    --ui-success: var(--color-moss-300);
+    --ui-warning: var(--color-ochre-300);
+    --ui-error: var(--color-brick-300);
+    --ui-info: var(--color-lake-300);
   }
 
-  .k-tree-item.is-active .k-count {
-    color: var(--ui-text-toned);
+  .k-tree-item.is-active:hover {
+    background: var(--ui-selected);
+    color: var(--ui-on-selected);
+  }
+
+  .k-tree-item.is-active .k-count,
+  .k-tree-item.is-active:hover .k-count {
+    color: var(--ui-on-selected-muted);
   }
 
   .k-tree-item.is-active .k-icon-muted {
-    color: var(--ui-text-highlighted);
+    color: var(--ui-on-selected);
+  }
+
+  /* 一级条目下的二级子树容器：引导线对准一级图标中心 */
+  .k-tree-branch {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 2px 0 4px 16px;
+    padding-left: 6px;
+    border-left: 1px solid var(--ui-border-accented);
+  }
+
+  .k-tree-l1 {
+    min-height: 28px;
+    padding: 4px 7px;
+    font-size: 12.5px;
+  }
+
+  /* 二级条目下的三级子树容器：引导线对准二级图标中心 */
+  .k-tree-l2-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 1px 0 3px 15px;
+    padding-left: 6px;
+    border-left: 1px solid var(--ui-border);
+  }
+
+  .k-tree-l2 {
+    min-height: 26px;
+    padding: 3px 7px;
+    font-size: 12px;
+    color: var(--ui-text-muted);
+  }
+
+  /* 贴行左外缘 3px 语义边条（不占文档流宽度，保证各层级文字严格对齐） */
+  .k-edge-mark::before {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: 3px;
+    bottom: 3px;
+    width: 3px;
+    pointer-events: none;
+  }
+
+  .k-tree-item.k-edge-mark.is-active {
+    border-left-color: transparent;
+  }
+
+  .is-edge-solid::before {
+    background: var(--ui-rule);
+  }
+
+  .is-edge-index::before {
+    background: repeating-linear-gradient(to bottom, var(--ui-rule) 0 4px, transparent 4px 7px);
+  }
+
+  .is-edge-episode::before {
+    background: repeating-linear-gradient(to bottom, var(--ui-info) 0 4px, transparent 4px 7px);
+  }
+
+  .is-edge-review::before {
+    background: var(--ui-error);
+  }
+
+  .is-edge-batch::before {
+    background: var(--ui-success);
+  }
+
+  .k-tree-item.is-active.is-edge-solid::before {
+    background: var(--ui-on-selected);
+  }
+
+  .k-tree-item.is-active.is-edge-index::before,
+  .k-tree-item.is-active.is-edge-episode::before {
+    background: repeating-linear-gradient(
+      to bottom,
+      var(--ui-on-selected-muted) 0 4px,
+      transparent 4px 7px
+    );
+  }
+
+  .k-tree-item.is-active.is-edge-review::before {
+    background: var(--color-brick-300);
+  }
+
+  .k-tree-item.is-active.is-edge-batch::before {
+    background: var(--color-moss-300);
   }
 
   .k-pane {
@@ -294,6 +412,12 @@
     .k-tree-item {
       min-height: 36px;
       padding: 6px 8px;
+    }
+
+    .k-tree-l1,
+    .k-tree-l2 {
+      min-height: 36px;
+      padding: 6px 7px;
     }
   }
 }

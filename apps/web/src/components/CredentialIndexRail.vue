@@ -1,6 +1,70 @@
+<script lang="ts">
+export const CREDENTIAL_REALM_FOLD_THRESHOLD = 8
+export const CREDENTIAL_REALM_TOP_LIMIT = 6
+
+export interface RealmCountItem {
+  realm: string
+  count: number
+}
+
+export interface CredentialRealmSlice {
+  all: RealmCountItem[]
+  visible: RealmCountItem[]
+  hiddenCount: number
+  canFold: boolean
+}
+
+// 统计场域条数并按条数降序、名称升序排列；超过 8 项默认收敛为前 6 项（保留当前选中项可见）
+export function buildCredentialRealmSlice(
+  items: readonly { allowedRealms: readonly string[] | null }[],
+  knownRealms: readonly string[],
+  activeRealm: string,
+  expanded: boolean,
+): CredentialRealmSlice {
+  const map = new Map<string, number>()
+  for (const realm of knownRealms) {
+    map.set(realm, 0)
+  }
+  for (const item of items) {
+    if (!item.allowedRealms?.length) continue
+    for (const realm of item.allowedRealms) {
+      map.set(realm, (map.get(realm) ?? 0) + 1)
+    }
+  }
+  const all = [...map.entries()]
+    .map(([realm, count]) => ({ realm, count }))
+    .sort((a, b) => b.count - a.count || (a.realm < b.realm ? -1 : a.realm > b.realm ? 1 : 0))
+
+  const canFold = all.length > CREDENTIAL_REALM_FOLD_THRESHOLD
+  if (!canFold || expanded) {
+    return { all, visible: all, hiddenCount: 0, canFold }
+  }
+
+  const top = all.slice(0, CREDENTIAL_REALM_TOP_LIMIT)
+  let visible = top
+  if (activeRealm && !top.some((entry) => entry.realm === activeRealm)) {
+    const picked = all.find((entry) => entry.realm === activeRealm)
+    if (picked) {
+      visible = [
+        picked,
+        ...all
+          .filter((entry) => entry.realm !== activeRealm)
+          .slice(0, CREDENTIAL_REALM_TOP_LIMIT - 1),
+      ]
+    }
+  }
+  return {
+    all,
+    visible,
+    hiddenCount: Math.max(0, all.length - visible.length),
+    canFold,
+  }
+}
+</script>
+
 <script setup lang="ts">
 import type { CredentialKind, CredentialMeta } from '@kioku/contracts'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import {
   CREDENTIAL_REALM_ALL,
@@ -22,6 +86,8 @@ const emit = defineEmits<{
   'update:realmFilter': [value: string]
 }>()
 
+const realmsExpanded = ref(false)
+
 const totalCount = computed(() => props.items.length)
 
 const countByKind = computed<Record<CredentialKind, number>>(() => {
@@ -38,19 +104,14 @@ const countByKind = computed<Record<CredentialKind, number>>(() => {
   return counts
 })
 
-const realmCounts = computed(() => {
-  const map = new Map<string, number>()
-  for (const realm of props.knownRealms) {
-    map.set(realm, 0)
-  }
-  for (const item of props.items) {
-    if (!item.allowedRealms?.length) continue
-    for (const realm of item.allowedRealms) {
-      map.set(realm, (map.get(realm) ?? 0) + 1)
-    }
-  }
-  return [...map.entries()].map(([realm, count]) => ({ realm, count }))
-})
+const realmSlice = computed(() =>
+  buildCredentialRealmSlice(
+    props.items,
+    props.knownRealms,
+    props.realmFilter,
+    realmsExpanded.value,
+  ),
+)
 
 const unscopedCount = computed(
   () => props.items.filter((item) => item.allowedRealms === null).length,
@@ -75,8 +136,7 @@ function toggleRealm(next: string) {
 <template>
   <aside class="k-index-rail" aria-label="凭据筛选目录">
     <div class="k-rail-scroll">
-      <div class="k-rail-section-title">类型</div>
-      <nav class="tree-group" aria-label="按凭据类型筛选">
+      <nav class="k-tree-group" aria-label="按凭据类型筛选">
         <button
           type="button"
           class="k-tree-item"
@@ -86,39 +146,44 @@ function toggleRealm(next: string) {
           "
           @click="selectKind('all')"
         >
-          <span class="tree-item-lead">
+          <span class="k-tree-lead">
             <UIcon :name="icons.credentials" class="k-icon-14 k-icon-muted" aria-hidden="true" />
             <span class="k-truncate">全部凭据</span>
           </span>
           <span class="k-count">{{ totalCount }}</span>
         </button>
 
-        <button
-          v-for="kind in CREDENTIAL_KIND_ORDER"
-          :key="kind"
-          type="button"
-          class="k-tree-item"
-          :class="{ 'is-active': kindFilter === kind }"
-          :aria-current="kindFilter === kind ? 'page' : undefined"
-          @click="selectKind(kind)"
-        >
-          <span class="tree-item-lead">
-            <UIcon
-              :name="credentialKindIcons[kind]"
-              class="k-icon-14 k-icon-muted"
-              aria-hidden="true"
-            />
-            <span class="k-truncate">{{ credentialKindLabels[kind] }}</span>
-          </span>
-          <span class="k-count">{{ countByKind[kind] }}</span>
-        </button>
+        <div class="k-tree-branch" role="group" aria-label="凭据类型">
+          <button
+            v-for="kind in CREDENTIAL_KIND_ORDER"
+            :key="kind"
+            type="button"
+            class="k-tree-item k-tree-l1"
+            :class="{ 'is-active': kindFilter === kind }"
+            :aria-current="kindFilter === kind ? 'page' : undefined"
+            @click="selectKind(kind)"
+          >
+            <span class="k-tree-lead">
+              <UIcon
+                :name="credentialKindIcons[kind]"
+                class="k-icon-13 k-icon-muted"
+                aria-hidden="true"
+              />
+              <span class="k-truncate">{{ credentialKindLabels[kind] }}</span>
+            </span>
+            <span class="k-count">{{ countByKind[kind] }}</span>
+          </button>
+        </div>
       </nav>
 
       <div class="k-rail-divider" aria-hidden="true" />
-      <div class="k-rail-section-title">场域</div>
-      <nav class="tree-group" aria-label="按允许场域筛选">
+      <div class="k-rail-section-title">
+        <span>场域</span>
+        <span v-if="realmSlice.all.length > 0" class="k-count">{{ realmSlice.all.length }}</span>
+      </div>
+      <nav class="k-tree-group" aria-label="按允许场域筛选">
         <button
-          v-for="entry in realmCounts"
+          v-for="entry in realmSlice.visible"
           :key="entry.realm"
           type="button"
           class="k-tree-item"
@@ -126,11 +191,30 @@ function toggleRealm(next: string) {
           :aria-pressed="realmFilter === entry.realm"
           @click="toggleRealm(entry.realm)"
         >
-          <span class="tree-item-lead">
+          <span class="k-tree-lead">
             <UIcon :name="icons.realm" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate font-mono">{{ entry.realm }}</span>
+            <span class="k-truncate font-mono realm-slug">{{ entry.realm }}</span>
           </span>
           <span class="k-count">{{ entry.count }}</span>
+        </button>
+
+        <button
+          v-if="realmSlice.canFold"
+          type="button"
+          class="k-tree-item realm-more-btn"
+          :aria-expanded="realmsExpanded"
+          @click="realmsExpanded = !realmsExpanded"
+        >
+          <span class="k-tree-lead">
+            <UIcon
+              :name="realmsExpanded ? icons.chevronUp : icons.chevronDown"
+              class="k-icon-14 k-icon-muted"
+              aria-hidden="true"
+            />
+            <span class="k-truncate">
+              {{ realmsExpanded ? '收起场域' : `更多场域（${realmSlice.hiddenCount}）` }}
+            </span>
+          </span>
         </button>
 
         <button
@@ -140,7 +224,7 @@ function toggleRealm(next: string) {
           :aria-pressed="realmFilter === CREDENTIAL_REALM_UNSCOPED"
           @click="toggleRealm(CREDENTIAL_REALM_UNSCOPED)"
         >
-          <span class="tree-item-lead">
+          <span class="k-tree-lead">
             <UIcon :name="icons.globe" class="k-icon-14 k-icon-muted" aria-hidden="true" />
             <span class="k-truncate">不限场域</span>
           </span>
@@ -155,9 +239,9 @@ function toggleRealm(next: string) {
           :aria-pressed="realmFilter === CREDENTIAL_REALM_EMPTY"
           @click="toggleRealm(CREDENTIAL_REALM_EMPTY)"
         >
-          <span class="tree-item-lead">
+          <span class="k-tree-lead">
             <UIcon :name="icons.lock" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">仅无场域</span>
+            <span class="k-truncate">未限定场域</span>
           </span>
           <span class="k-count">{{ genericOnlyCount }}</span>
         </button>
@@ -167,16 +251,10 @@ function toggleRealm(next: string) {
 </template>
 
 <style scoped>
-.tree-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.realm-slug {
+  font-size: 12.5px;
 }
-.tree-item-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  overflow: hidden;
+.realm-more-btn {
+  color: var(--ui-text-muted);
 }
 </style>

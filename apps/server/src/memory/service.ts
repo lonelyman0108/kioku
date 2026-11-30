@@ -133,6 +133,7 @@ import {
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
 import { MemoryError } from './errors'
+import { loadConsoleCountsAndFacets } from './facets'
 import {
   applyHygieneSweep as runHygieneSweepApply,
   carryForwardDreamCheckedVersion,
@@ -1444,67 +1445,7 @@ export class EntryService {
     counts: EntryTabCounts
     facets: EntryFacetsSummary
   }> {
-    const [countRow] = await this.db
-      .select({
-        all: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.deletedAt} is null)::int`,
-        pinned: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = true and ${entries.deletedAt} is null)::int`,
-        regular: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = false and ${entries.deletedAt} is null)::int`,
-        episodes: sql<number>`count(*) filter (where ${entries.kind} = 'episode' and ${entries.deletedAt} is null)::int`,
-        trash: sql<number>`count(*) filter (where ${entries.deletedAt} is not null)::int`,
-        pinnedChars: sql<number>`coalesce(sum(char_length(${entries.content}) + char_length(${entries.title})) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = true and ${entries.deletedAt} is null), 0)::int`,
-        globalFullPinnedCount: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.bootMode} = 'full' and ${entries.deletedAt} is null and cardinality(${entries.envs}) = 0 and cardinality(${entries.realms}) = 0 and cardinality(${entries.projects}) = 0 and cardinality(${entries.runtimes}) = 0)::int`,
-        globalFullPinnedChars: sql<number>`coalesce(sum(char_length(${entries.content}) + char_length(${entries.title})) filter (where ${entries.kind} = 'entry' and ${entries.bootMode} = 'full' and ${entries.deletedAt} is null and cardinality(${entries.envs}) = 0 and cardinality(${entries.realms}) = 0 and cardinality(${entries.projects}) = 0 and cardinality(${entries.runtimes}) = 0), 0)::int`,
-        scopedFullPinnedCount: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.bootMode} = 'full' and ${entries.deletedAt} is null and (cardinality(${entries.envs}) > 0 or cardinality(${entries.realms}) > 0 or cardinality(${entries.projects}) > 0 or cardinality(${entries.runtimes}) > 0))::int`,
-        indexPinnedCount: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.bootMode} = 'index' and ${entries.deletedAt} is null)::int`,
-      })
-      .from(entries)
-
-    const [facetRow] = await this.db.execute<{
-      projects: string[] | null
-      envs: string[] | null
-      realms: string[] | null
-      runtimes: string[] | null
-      topics: string[] | null
-    }>(sql`
-      select
-        (select array_agg(distinct v order by v) from entries, unnest(projects) v where deleted_at is null) as projects,
-        (select array_agg(distinct v order by v) from entries, unnest(envs) v where deleted_at is null) as envs,
-        (select array_agg(distinct v order by v) from entries, unnest(realms) v where deleted_at is null) as realms,
-        (select array_agg(distinct v order by v) from entries, unnest(runtimes) v where deleted_at is null) as runtimes,
-        (
-          select array_agg(t.v order by t.cnt desc, t.v asc)
-          from (
-            select v, count(distinct id)::int as cnt
-            from entries, unnest(topics) v
-            where deleted_at is null
-            group by v
-            order by count(distinct id) desc, v asc
-            limit 48
-          ) t
-        ) as topics
-    `)
-
-    return {
-      counts: {
-        all: countRow?.all ?? 0,
-        pinned: countRow?.pinned ?? 0,
-        regular: countRow?.regular ?? 0,
-        episodes: countRow?.episodes ?? 0,
-        trash: countRow?.trash ?? 0,
-        pinnedChars: countRow?.pinnedChars ?? 0,
-        globalFullPinnedCount: countRow?.globalFullPinnedCount ?? 0,
-        globalFullPinnedChars: countRow?.globalFullPinnedChars ?? 0,
-        scopedFullPinnedCount: countRow?.scopedFullPinnedCount ?? 0,
-        indexPinnedCount: countRow?.indexPinnedCount ?? 0,
-      },
-      facets: {
-        projects: facetRow?.projects ?? [],
-        envs: facetRow?.envs ?? [],
-        realms: facetRow?.realms ?? [],
-        runtimes: facetRow?.runtimes ?? [],
-        topics: facetRow?.topics ?? [],
-      },
-    }
+    return loadConsoleCountsAndFacets(this.db)
   }
 
   async listConsole(scope: AccessScope, query: EntryListQuery): Promise<EntryListResponse> {
