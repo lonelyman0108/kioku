@@ -19,10 +19,23 @@ export interface InlineDiffPart {
   text: string
 }
 
+export interface DiffHunkRange {
+  index: number
+  start: number
+  end: number
+}
+
+export interface DiffHunkRect {
+  index: number
+  top: number
+  bottom: number
+}
+
 export interface NumberedDiffLine extends DiffLine {
   index: number
   oldLine: number | null
   newLine: number | null
+  hunkIndex: number
   parts: InlineDiffPart[]
 }
 
@@ -32,6 +45,7 @@ export interface StructuredDiff {
   addedCount: number
   removedCount: number
   hunkStarts: number[]
+  hunks: readonly DiffHunkRange[]
 }
 
 export interface DiffVisibleChunk {
@@ -52,8 +66,15 @@ export type DiffDisplayChunk = DiffVisibleChunk | DiffGapChunk
 
 export interface SplitDiffPair {
   index: number
+  hunkIndex: number
   left: NumberedDiffLine | null
   right: NumberedDiffLine | null
+}
+
+export interface MarkedDiffRow<T> {
+  item: T
+  isStart: boolean
+  isEnd: boolean
 }
 
 export interface SnapshotFieldChange {
@@ -152,15 +173,23 @@ export function computeStructuredDiff(before: string | null, after: string): Str
   let addedCount = 0
   let removedCount = 0
   const hunkStarts: number[] = []
-  let inChange = false
+  const hunks: DiffHunkRange[] = []
+  let activeHunk: DiffHunkRange | null = null
 
   const lines: NumberedDiffLine[] = rawLines.map((line, index) => {
     const isChange = line.kind !== 'same'
-    if (isChange && !inChange) {
-      hunkStarts.push(index)
-      inChange = true
-    } else if (!isChange) {
-      inChange = false
+    let hunkIndex = -1
+    if (isChange) {
+      if (!activeHunk) {
+        hunkStarts.push(index)
+        activeHunk = { index: hunks.length, start: index, end: index + 1 }
+        hunks.push(activeHunk)
+      } else {
+        activeHunk.end = index + 1
+      }
+      hunkIndex = activeHunk.index
+    } else {
+      activeHunk = null
     }
     if (line.kind === 'add') addedCount++
     else if (line.kind === 'remove') removedCount++
@@ -172,6 +201,7 @@ export function computeStructuredDiff(before: string | null, after: string): Str
       index,
       oldLine: oldLn,
       newLine: newLn,
+      hunkIndex,
       parts: line.text ? [{ kind: 'same', text: line.text }] : [],
     }
   })
@@ -197,7 +227,7 @@ export function computeStructuredDiff(before: string | null, after: string): Str
     }
   }
 
-  return { lines, complete, addedCount, removedCount, hunkStarts }
+  return { lines, complete, addedCount, removedCount, hunkStarts, hunks }
 }
 
 export function findNearestMarkdownHeading(
@@ -299,7 +329,7 @@ export function buildSplitDiffPairs(
   while (i < end) {
     const line = lines[i]!
     if (line.kind === 'same') {
-      out.push({ index: line.index, left: line, right: line })
+      out.push({ index: line.index, hunkIndex: -1, left: line, right: line })
       i++
       continue
     }
@@ -312,12 +342,101 @@ export function buildSplitDiffPairs(
     for (let r = 0; r < rows; r++) {
       out.push({
         index: r === 0 ? firstIdx : (dels[r]?.index ?? adds[r]?.index ?? firstIdx),
+        hunkIndex: dels[r]?.hunkIndex ?? adds[r]?.hunkIndex ?? line.hunkIndex,
         left: dels[r] ?? null,
         right: adds[r] ?? null,
       })
     }
   }
   return out
+}
+
+const SCROLL_EDGE_EPSILON = 2
+const FOCUS_LINE_RATIO = 0.3
+
+function distanceToFocusLine(rect: DiffHunkRect, anchorY: number): number {
+  if (anchorY < rect.top) return rect.top - anchorY
+  if (anchorY > rect.bottom) return anchorY - rect.bottom
+  return 0
+}
+
+// 按视口几何位置解析当前应聚焦的变更块下标：触顶锁首块、触底且末块可见锁可见最末块，常规按上部焦线判定
+export function resolveActiveHunkFromGeometry(
+  hunkRects: readonly DiffHunkRect[],
+  viewportTop: number,
+  viewportHeight: number,
+  scrollTop: number,
+  maxScroll: number,
+): number {
+  if (!hunkRects.length) return -1
+  if (scrollTop <= SCROLL_EDGE_EPSILON) {
+    return hunkRects[0]!.index
+  }
+
+  const safeHeight = Math.max(0, viewportHeight)
+  const viewportBottom = viewportTop + safeHeight
+  const isVisible = (rect: DiffHunkRect) => rect.bottom > viewportTop && rect.top < viewportBottom
+
+  if (maxScroll > 0 && maxScroll - scrollTop <= SCROLL_EDGE_EPSILON) {
+    const last = hunkRects[hunkRects.length - 1]!
+    if (isVisible(last)) {
+      return last.index
+    }
+  }
+
+  const anchorY = viewportTop + safeHeight * FOCUS_LINE_RATIO
+  const covering = hunkRects.find((rect) => rect.top <= anchorY && rect.bottom >= anchorY)
+  if (covering) return covering.index
+
+  let bestVisible: DiffHunkRect | null = null
+  let bestVisibleDist = Number.POSITIVE_INFINITY
+  for (const rect of hunkRects) {
+    if (!isVisible(rect)) continue
+    const dist = distanceToFocusLine(rect, anchorY)
+    if (dist < bestVisibleDist) {
+      bestVisibleDist = dist
+      bestVisible = rect
+    }
+  }
+  if (bestVisible) return bestVisible.index
+
+  let latestPassed: DiffHunkRect | null = null
+  for (const rect of hunkRects) {
+    if (rect.bottom <= anchorY) {
+      if (!latestPassed || rect.bottom > latestPassed.bottom) {
+        latestPassed = rect
+      }
+    }
+  }
+  if (latestPassed) return latestPassed.index
+
+  return hunkRects[0]!.index
+}
+
+// 为连续变更行标注块首与块尾，单栏与双栏统一据此绘制整块上下边界
+export function markHunkBoundaries<T extends { hunkIndex: number }>(
+  rows: readonly T[],
+): MarkedDiffRow<T>[] {
+  return rows.map((item, idx) => ({
+    item,
+    isStart: item.hunkIndex >= 0 && rows[idx - 1]?.hunkIndex !== item.hunkIndex,
+    isEnd: item.hunkIndex >= 0 && rows[idx + 1]?.hunkIndex !== item.hunkIndex,
+  }))
+}
+
+export function formatHunkJumpAnnouncement(
+  prev: number,
+  next: number,
+  total: number,
+  delta: number,
+): string {
+  if (delta > 0 && next < prev) {
+    return `第 ${next + 1} 处，共 ${total} 处（已回到第 1 处）`
+  }
+  if (delta < 0 && next > prev) {
+    return `第 ${next + 1} 处，共 ${total} 处（已回到第 ${total} 处）`
+  }
+  return `第 ${next + 1} 处，共 ${total} 处`
 }
 
 export function diffWithStatus(

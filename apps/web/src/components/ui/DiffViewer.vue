@@ -48,9 +48,14 @@ import {
   buildSplitDiffPairs,
   computeStructuredDiff,
   expandDiffGap,
+  markHunkBoundaries,
+  type DiffGapChunk,
   type InlineDiffPart,
+  type MarkedDiffRow,
   type NumberedDiffLine,
+  type SplitDiffPair,
 } from '../../diff'
+import { useDiffHunkSync } from '../../composables/useDiffHunkSync'
 import { icons } from '../../icons'
 import SegmentedChoice from '../SegmentedChoice.vue'
 
@@ -65,6 +70,7 @@ const props = withDefaults(
     allowSplit?: boolean
     maxHeight?: string
     emptyText?: string
+    syncFocusOnScroll?: boolean
   }>(),
   {
     context: 3,
@@ -74,6 +80,7 @@ const props = withDefaults(
     allowSplit: true,
     maxHeight: undefined,
     emptyText: '正文未改动',
+    syncFocusOnScroll: true,
   },
 )
 
@@ -111,13 +118,13 @@ const LAYOUT_OPTIONS = [
 const CONTEXT_OPTIONS = [
   {
     value: 'folded' as const,
-    label: '折叠',
+    label: '精简',
     icon: icons.foldVertical,
     title: '折叠未改动上下文并保持紧凑高度',
   },
   {
     value: 'full' as const,
-    label: '全文',
+    label: '完整',
     icon: icons.unfoldVertical,
     title: '展开全部未改动行与完整高度',
   },
@@ -151,6 +158,30 @@ const isSplit = computed(() => canSplit.value && activeLayout.value === 'split')
 const isCompactUnified = computed(() => !isSplit.value && containerWidth.value < 480)
 
 const isHeightClamped = computed(() => activeContext.value === 'folded' && Boolean(props.maxHeight))
+const syncEnabled = computed(
+  () => props.syncFocusOnScroll && hasChanges.value && structured.value.hunks.length > 0,
+)
+
+const hunkSync = useDiffHunkSync({
+  enabled: syncEnabled,
+  isHeightClamped,
+  focusedHunk,
+  getRootEl: () => rootRef.value,
+  getScrollEl: () => scrollRef.value,
+  getTableEl: () => tableRef.value,
+  rebindSources: [
+    scrollRef,
+    tableRef,
+    activeContext,
+    isSplit,
+    () => props.before,
+    () => props.after,
+    () => props.maxHeight,
+    visibleMask,
+    tableHeight,
+  ],
+})
+const { pulsingHunk, liveAnnouncement } = hunkSync
 
 function measureMaxHeightPx() {
   if (!props.maxHeight) {
@@ -204,6 +235,7 @@ onMounted(() => {
     rootObserver.observe(rootRef.value)
   }
   measureMaxHeightPx()
+  hunkSync.rebind()
 })
 
 watch(
@@ -256,7 +288,10 @@ function gapRangeText(start: number, end: number): string {
 function resetVisibility(resetFocus = true) {
   visibleMask.value = [...defaultMask.value]
   manualExpanded.value = false
-  if (resetFocus) focusedHunk.value = 0
+  if (resetFocus) {
+    focusedHunk.value = 0
+    hunkSync.clearFeedback()
+  }
 }
 
 watch([() => props.before, () => props.after, () => props.context], () => resetVisibility(true), {
@@ -273,7 +308,35 @@ const chunks = computed(() =>
   buildDiffDisplayChunks(structured.value.lines, visibleMask.value, activeContext.value === 'full'),
 )
 
-const focusedLineIndex = computed(() => structured.value.hunkStarts[focusedHunk.value] ?? -1)
+type DisplayChunk =
+  | DiffGapChunk
+  | {
+      kind: 'visible'
+      start: number
+      end: number
+      splitRows: MarkedDiffRow<SplitDiffPair>[]
+      unifiedRows: MarkedDiffRow<NumberedDiffLine>[]
+    }
+
+const displayChunks = computed<DisplayChunk[]>(() =>
+  chunks.value.map((chunk) => {
+    if (chunk.kind === 'gap') return chunk
+    if (isSplit.value) {
+      return {
+        ...chunk,
+        splitRows: markHunkBoundaries(
+          buildSplitDiffPairs(structured.value.lines, chunk.start, chunk.end),
+        ),
+        unifiedRows: [],
+      }
+    }
+    return {
+      ...chunk,
+      splitRows: [],
+      unifiedRows: markHunkBoundaries(structured.value.lines.slice(chunk.start, chunk.end)),
+    }
+  }),
+)
 
 async function expandGap(start: number, end: number, direction: 'up' | 'down' | 'all') {
   const next = expandDiffGap(visibleMask.value, start, end, direction, props.expandStep)
@@ -284,7 +347,7 @@ async function expandGap(start: number, end: number, direction: 'up' | 'down' | 
     activeContext.value = 'full'
     return
   }
-  // 带高度上限的卡片手工展开完所有省略段后，若此时并未超出高度，则同步到「全文」态避免出现无效点击
+  // 带高度上限的卡片手动展开完所有省略段后，若此时并未超出高度，则同步到完整态避免出现无效点击
   await nextTick()
   measureMaxHeightPx()
   const actualHeight = tableRef.value?.scrollHeight ?? tableHeight.value
@@ -298,55 +361,22 @@ function resetExpansion() {
   resetVisibility(false)
 }
 
-function findScrollableContainer(el: HTMLElement | null): HTMLElement | null {
-  if (!el) return null
-  if (el.scrollHeight > el.clientHeight + 1) return el
-  let cur = el.parentElement
-  while (cur) {
-    if (cur.scrollHeight > cur.clientHeight + 1 && typeof getComputedStyle === 'function') {
-      const overflowY = getComputedStyle(cur).overflowY
-      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
-        return cur
-      }
-    }
-    cur = cur.parentElement
+function onHunkRowClick(hunkIndex: number) {
+  hunkSync.selectHunkOnClick(hunkIndex)
+}
+
+function hunkRowClass(hunkIndex: number, isStart: boolean, isEnd: boolean) {
+  if (hunkIndex < 0 || hunkIndex !== focusedHunk.value) return undefined
+  return {
+    'is-hunk-active': true,
+    'is-hunk-start': isStart,
+    'is-hunk-end': isEnd,
+    'is-hunk-pulse': pulsingHunk.value === hunkIndex,
   }
-  return null
 }
 
 function jumpHunk(delta: number) {
-  const starts = structured.value.hunkStarts
-  if (!starts.length) return
-  focusedHunk.value = (focusedHunk.value + delta + starts.length) % starts.length
-  const targetIdx = starts[focusedHunk.value]!
-  const row = rootRef.value?.querySelector<HTMLElement>(`tr[data-line-idx="${targetIdx}"]`)
-  if (!row) return
-  // 优先仅滚动 .diff-scroll 内部，避免把外层对比工具栏滚出视口
-  const scroller = findScrollableContainer(scrollRef.value)
-  if (!scroller) return
-  const scrollerRect = scroller.getBoundingClientRect()
-  const rowRect = row.getBoundingClientRect()
-  const targetTop = computeDiffScrollTargetTop({
-    scrollTop: scroller.scrollTop,
-    scrollHeight: scroller.scrollHeight,
-    clientHeight: scroller.clientHeight,
-    rowTop: rowRect.top,
-    rowHeight: rowRect.height,
-    containerTop: scrollerRect.top,
-  })
-  if (typeof scroller.scrollTo === 'function') {
-    scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
-  } else {
-    scroller.scrollTop = targetTop
-  }
-}
-
-function splitPairsOf(start: number, end: number) {
-  return buildSplitDiffPairs(structured.value.lines, start, end)
-}
-
-function sliceLines(start: number, end: number): NumberedDiffLine[] {
-  return structured.value.lines.slice(start, end)
+  hunkSync.jumpToHunk(delta, structured.value.hunks.length, computeDiffScrollTargetTop)
 }
 
 function partClass(part: InlineDiffPart): string | undefined {
@@ -358,7 +388,7 @@ function partClass(part: InlineDiffPart): string | undefined {
 defineExpose({
   jumpHunk,
   resetExpansion,
-  hunkCount: computed(() => structured.value.hunkStarts.length),
+  hunkCount: computed(() => structured.value.hunks.length),
   addedCount: computed(() => structured.value.addedCount),
   removedCount: computed(() => structured.value.removedCount),
   focusedHunk: computed(() => focusedHunk.value),
@@ -371,6 +401,7 @@ defineExpose({
 
 <template>
   <div ref="rootRef" class="diff-root">
+    <span class="sr-only" aria-live="polite" aria-atomic="true">{{ liveAnnouncement }}</span>
     <div v-if="showToolbar && hasChanges" class="diff-toolbar">
       <div class="toolbar-group">
         <SegmentedChoice
@@ -435,7 +466,7 @@ defineExpose({
     </div>
 
     <p v-if="!structured.complete" class="diff-incomplete-note">
-      <UIcon :name="icons.warning" class="diff-note-icon" aria-hidden="true" />
+      <UIcon :name="icons.warning" class="k-icon-14" aria-hidden="true" />
       <span>改动跨度较大，已按整段增删展示。</span>
     </p>
 
@@ -471,7 +502,7 @@ defineExpose({
 
         <tbody>
           <template
-            v-for="(chunk, chunkIdx) in chunks"
+            v-for="(chunk, chunkIdx) in displayChunks"
             :key="`${chunk.kind}-${chunk.start}-${chunkIdx}`"
           >
             <!-- 可交互折叠区间：支持向上/向下按需多看上下文，无需离开对比视图 -->
@@ -485,7 +516,7 @@ defineExpose({
                       class="gap-btn"
                       @click="expandGap(chunk.start, chunk.end, 'down')"
                     >
-                      <UIcon :name="icons.chevronsDown" class="gap-icon" aria-hidden="true" />
+                      <UIcon :name="icons.chevronsDown" class="k-icon-13" aria-hidden="true" />
                       <span>向下 {{ expandStep }} 行</span>
                     </button>
                     <button
@@ -493,7 +524,7 @@ defineExpose({
                       class="gap-btn"
                       @click="expandGap(chunk.start, chunk.end, 'all')"
                     >
-                      <UIcon :name="icons.unfoldVertical" class="gap-icon" aria-hidden="true" />
+                      <UIcon :name="icons.unfoldVertical" class="k-icon-13" aria-hidden="true" />
                       <span>展开 {{ chunk.count }} 行</span>
                     </button>
                     <button
@@ -502,7 +533,7 @@ defineExpose({
                       class="gap-btn"
                       @click="expandGap(chunk.start, chunk.end, 'up')"
                     >
-                      <UIcon :name="icons.chevronsUp" class="gap-icon" aria-hidden="true" />
+                      <UIcon :name="icons.chevronsUp" class="k-icon-13" aria-hidden="true" />
                       <span>向上 {{ expandStep }} 行</span>
                     </button>
                   </div>
@@ -519,23 +550,31 @@ defineExpose({
             <!-- 左右双栏 Split -->
             <template v-else-if="isSplit">
               <tr
-                v-for="pair in splitPairsOf(chunk.start, chunk.end)"
-                :key="`${pair.index}-${pair.left?.oldLine ?? 'n'}-${pair.right?.newLine ?? 'n'}`"
-                :data-line-idx="pair.index"
-                :class="{ 'row-focus': pair.index === focusedLineIndex }"
+                v-for="row in chunk.splitRows"
+                :key="`${row.item.index}-${row.item.left?.oldLine ?? 'n'}-${row.item.right?.newLine ?? 'n'}`"
+                :data-line-idx="row.item.index"
+                :data-hunk-idx="row.item.hunkIndex >= 0 ? row.item.hunkIndex : undefined"
+                :class="hunkRowClass(row.item.hunkIndex, row.isStart, row.isEnd)"
+                @click="onHunkRowClick(row.item.hunkIndex)"
               >
                 <td
                   class="cell-ln tabular-nums"
-                  :class="pair.left ? `cell-${pair.left.kind}` : 'cell-pad'"
+                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
                 >
-                  {{ pair.left?.oldLine ?? '' }}
+                  {{ row.item.left?.oldLine ?? '' }}
                 </td>
-                <td class="cell-sign" :class="pair.left ? `cell-${pair.left.kind}` : 'cell-pad'">
-                  {{ pair.left?.kind === 'remove' ? '−' : '' }}
+                <td
+                  class="cell-sign"
+                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
+                >
+                  {{ row.item.left?.kind === 'remove' ? '−' : '' }}
                 </td>
-                <td class="cell-code" :class="pair.left ? `cell-${pair.left.kind}` : 'cell-pad'">
-                  <template v-if="pair.left && pair.left.parts.length">
-                    <template v-for="(part, pIdx) in pair.left.parts" :key="pIdx">
+                <td
+                  class="cell-code"
+                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
+                >
+                  <template v-if="row.item.left && row.item.left.parts.length">
+                    <template v-for="(part, pIdx) in row.item.left.parts" :key="pIdx">
                       <mark v-if="partClass(part)" :class="partClass(part)">{{ part.text }}</mark>
                       <template v-else>{{ part.text }}</template>
                     </template>
@@ -545,16 +584,22 @@ defineExpose({
 
                 <td
                   class="cell-ln split-mid tabular-nums"
-                  :class="pair.right ? `cell-${pair.right.kind}` : 'cell-pad'"
+                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
                 >
-                  {{ pair.right?.newLine ?? '' }}
+                  {{ row.item.right?.newLine ?? '' }}
                 </td>
-                <td class="cell-sign" :class="pair.right ? `cell-${pair.right.kind}` : 'cell-pad'">
-                  {{ pair.right?.kind === 'add' ? '+' : '' }}
+                <td
+                  class="cell-sign"
+                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
+                >
+                  {{ row.item.right?.kind === 'add' ? '+' : '' }}
                 </td>
-                <td class="cell-code" :class="pair.right ? `cell-${pair.right.kind}` : 'cell-pad'">
-                  <template v-if="pair.right && pair.right.parts.length">
-                    <template v-for="(part, pIdx) in pair.right.parts" :key="pIdx">
+                <td
+                  class="cell-code"
+                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
+                >
+                  <template v-if="row.item.right && row.item.right.parts.length">
+                    <template v-for="(part, pIdx) in row.item.right.parts" :key="pIdx">
                       <mark v-if="partClass(part)" :class="partClass(part)">{{ part.text }}</mark>
                       <template v-else>{{ part.text }}</template>
                     </template>
@@ -567,26 +612,31 @@ defineExpose({
             <!-- 单栏 Unified -->
             <template v-else>
               <tr
-                v-for="line in sliceLines(chunk.start, chunk.end)"
-                :key="line.index"
-                :data-line-idx="line.index"
-                :class="[`row-${line.kind}`, { 'row-focus': line.index === focusedLineIndex }]"
+                v-for="row in chunk.unifiedRows"
+                :key="row.item.index"
+                :data-line-idx="row.item.index"
+                :data-hunk-idx="row.item.hunkIndex >= 0 ? row.item.hunkIndex : undefined"
+                :class="[
+                  `row-${row.item.kind}`,
+                  hunkRowClass(row.item.hunkIndex, row.isStart, row.isEnd),
+                ]"
+                @click="onHunkRowClick(row.item.hunkIndex)"
               >
                 <template v-if="isCompactUnified">
                   <td class="cell-ln cell-ln-compact tabular-nums">
-                    {{ line.newLine ?? line.oldLine ?? '' }}
+                    {{ row.item.newLine ?? row.item.oldLine ?? '' }}
                   </td>
                 </template>
                 <template v-else>
-                  <td class="cell-ln tabular-nums">{{ line.oldLine ?? '' }}</td>
-                  <td class="cell-ln tabular-nums">{{ line.newLine ?? '' }}</td>
+                  <td class="cell-ln tabular-nums">{{ row.item.oldLine ?? '' }}</td>
+                  <td class="cell-ln tabular-nums">{{ row.item.newLine ?? '' }}</td>
                 </template>
                 <td class="cell-sign">
-                  {{ line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : '' }}
+                  {{ row.item.kind === 'add' ? '+' : row.item.kind === 'remove' ? '−' : '' }}
                 </td>
                 <td class="cell-code">
-                  <template v-if="line.parts.length">
-                    <template v-for="(part, pIdx) in line.parts" :key="pIdx">
+                  <template v-if="row.item.parts.length">
+                    <template v-for="(part, pIdx) in row.item.parts" :key="pIdx">
                       <mark v-if="partClass(part)" :class="partClass(part)">{{ part.text }}</mark>
                       <template v-else>{{ part.text }}</template>
                     </template>
@@ -609,7 +659,7 @@ defineExpose({
     >
       <UIcon
         :name="activeContext === 'folded' ? icons.unfoldVertical : icons.foldVertical"
-        class="gap-icon"
+        class="k-icon-13"
         aria-hidden="true"
       />
       <span v-if="activeContext === 'folded'" class="tabular-nums">
@@ -628,10 +678,12 @@ defineExpose({
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-bright);
 }
-.diff-toolbar {
+:is(.diff-toolbar, .toolbar-group, .gap-bar) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+}
+.diff-toolbar {
   justify-content: space-between;
   gap: 6px 10px;
   padding: 6px 10px;
@@ -639,9 +691,6 @@ defineExpose({
   background: var(--ui-bg-muted);
 }
 .toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
 }
 .diff-stats {
@@ -650,12 +699,7 @@ defineExpose({
   gap: 5px;
   font-size: 12px;
 }
-.stat-add {
-  color: var(--ui-success);
-  font-weight: 600;
-}
-.stat-del {
-  color: var(--ui-error);
+:is(.stat-add, .stat-del, .is-hunk-active .cell-ln, .gap-anchor) {
   font-weight: 600;
 }
 .stat-hunks {
@@ -671,12 +715,6 @@ defineExpose({
   background: var(--ui-bg-muted);
   font-size: 12px;
   color: var(--ui-warning);
-}
-.diff-note-icon {
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
 }
 .diff-empty {
   padding: 12px;
@@ -694,6 +732,9 @@ defineExpose({
   font-size: 12.5px;
   line-height: 1.65;
 }
+.diff-table tbody td {
+  vertical-align: top;
+}
 .col-w-ln {
   width: 44px;
 }
@@ -706,15 +747,16 @@ defineExpose({
 .col-w-sign-compact {
   width: 16px;
 }
+:is(.cell-ln, .cell-sign) {
+  user-select: none;
+}
 .cell-ln {
+  --diff-cell-bg: var(--ui-bg-muted);
   padding: 1px 8px 1px 4px;
   border-right: 1px solid var(--ui-border-muted);
-  background: var(--ui-bg-muted);
   text-align: right;
-  vertical-align: top;
   font-size: 12px;
   color: var(--ui-text-dimmed);
-  user-select: none;
 }
 .cell-ln-compact {
   padding-inline: 2px 4px;
@@ -722,13 +764,10 @@ defineExpose({
 .cell-sign {
   padding: 1px 0;
   text-align: center;
-  vertical-align: top;
   font-weight: 700;
-  user-select: none;
 }
 .cell-code {
   padding: 1px 10px 1px 6px;
-  vertical-align: top;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ui-text-toned);
@@ -737,85 +776,92 @@ defineExpose({
   border-left: 1px solid var(--ui-border-accented);
 }
 
-/* 单栏行态着色 */
-.row-add td {
-  background: var(--ui-diff-add-bg);
+/* 单栏行态与双栏单元格合并着色 */
+:is(.cell-ln, .cell-pad, .cell-add, .cell-remove),
+:is(.row-add, .row-remove) td {
+  background: var(--diff-cell-bg);
 }
-.row-add .cell-ln {
-  background: var(--ui-diff-add-gutter);
+:is(.row-add td, .cell-add) {
+  --diff-cell-bg: var(--ui-diff-add-bg);
+}
+:is(.row-add .cell-ln, .cell-ln.cell-add) {
+  --diff-cell-bg: var(--ui-diff-add-gutter);
   border-right-color: var(--ui-diff-add-mark);
+}
+:is(.stat-add, .row-add .cell-ln, .cell-ln.cell-add, .row-add .cell-sign, .cell-sign.cell-add) {
   color: var(--ui-success);
 }
-.row-add .cell-sign {
-  color: var(--ui-success);
-}
-.row-add .cell-code {
+:is(.row-add .cell-code, .cell-code.cell-add) {
   color: var(--ui-text-highlighted);
 }
-.row-remove td {
-  background: var(--ui-diff-del-bg);
+:is(.row-remove td, .cell-remove) {
+  --diff-cell-bg: var(--ui-diff-del-bg);
 }
-.row-remove .cell-ln {
-  background: var(--ui-diff-del-gutter);
+:is(.row-remove .cell-ln, .cell-ln.cell-remove) {
+  --diff-cell-bg: var(--ui-diff-del-gutter);
   border-right-color: var(--ui-diff-del-mark);
+}
+:is(
+  .stat-del,
+  .row-remove .cell-ln,
+  .cell-ln.cell-remove,
+  .row-remove .cell-sign,
+  .cell-sign.cell-remove
+) {
   color: var(--ui-error);
 }
-.row-remove .cell-sign {
-  color: var(--ui-error);
-}
-.row-remove .cell-code {
-  color: var(--ui-text);
-}
-
-/* 双栏单元格态着色 */
-.cell-add {
-  background: var(--ui-diff-add-bg);
-}
-.cell-ln.cell-add {
-  background: var(--ui-diff-add-gutter);
-  border-right-color: var(--ui-diff-add-mark);
-  color: var(--ui-success);
-}
-.cell-sign.cell-add {
-  color: var(--ui-success);
-}
-.cell-code.cell-add {
-  color: var(--ui-text-highlighted);
-}
-.cell-remove {
-  background: var(--ui-diff-del-bg);
-}
-.cell-ln.cell-remove {
-  background: var(--ui-diff-del-gutter);
-  border-right-color: var(--ui-diff-del-mark);
-  color: var(--ui-error);
-}
-.cell-sign.cell-remove {
-  color: var(--ui-error);
-}
-.cell-code.cell-remove {
+:is(.row-remove .cell-code, .cell-code.cell-remove) {
   color: var(--ui-text);
 }
 .cell-pad {
-  background: var(--ui-bg-muted);
+  --diff-cell-bg: var(--ui-bg-muted);
 }
 
 /* 行内词级高亮（去掉破坏中文的删除线） */
-.diff-mark-add {
+:is(.diff-mark-add, .diff-mark-del) {
   padding: 0 1px;
-  background: var(--ui-diff-add-mark);
   color: var(--ui-text-highlighted);
+}
+.diff-mark-add {
+  background: var(--ui-diff-add-mark);
   font-weight: 600;
 }
 .diff-mark-del {
-  padding: 0 1px;
   background: var(--ui-diff-del-mark);
-  color: var(--ui-text-highlighted);
 }
 
-/* 当前跳转聚焦改动点 */
-.row-focus > td:first-child {
-  border-left: 3px solid var(--ui-rule);
+/* 变更块整块湖蓝持续高亮与跳转到达脉冲（非聚焦预留 3px 透明左轨防抖动） */
+:where(.diff-table tbody tr:not(.row-gap)) > td:first-child {
+  border-left: 3px solid transparent;
+}
+.is-hunk-active > td:first-child {
+  border-left-color: var(--ui-info);
+}
+.is-hunk-start > td {
+  border-top: 1px solid var(--ui-info);
+}
+.is-hunk-end > td {
+  border-bottom: 1px solid var(--ui-info);
+}
+.is-hunk-pulse > td {
+  animation: diff-hunk-arrive 650ms ease-out;
+}
+@keyframes diff-hunk-arrive {
+  0% {
+    background-color: color-mix(
+      in srgb,
+      var(--ui-info) 22%,
+      var(--diff-cell-bg, var(--ui-bg-bright))
+    );
+  }
+  100% {
+    background-color: var(--diff-cell-bg, var(--ui-bg-bright));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-hunk-pulse > td {
+    animation: none;
+  }
 }
 
 /* 可交互上下文展开条 */
@@ -826,9 +872,6 @@ defineExpose({
   background: var(--ui-diff-hunk-bg);
 }
 .gap-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
   padding: 4px 10px;
@@ -860,19 +903,12 @@ defineExpose({
   background: var(--ui-selected);
   color: var(--ui-on-selected);
 }
-.gap-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
 .gap-context {
   font-size: 12px;
   color: var(--ui-text-muted);
   overflow-wrap: anywhere;
 }
 .gap-anchor {
-  font-weight: 600;
   color: var(--ui-diff-hunk-fg);
 }
 .diff-expand-footer {
@@ -901,8 +937,7 @@ defineExpose({
   }
 }
 @media (pointer: coarse) {
-  .gap-btn,
-  .diff-expand-footer {
+  :is(.gap-btn, .diff-expand-footer) {
     min-height: 36px;
   }
 }
