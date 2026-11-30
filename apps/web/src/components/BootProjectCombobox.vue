@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -15,6 +15,8 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true })
 
 const rootRef = ref<HTMLElement | null>(null)
+const anchorRef = ref<HTMLElement | null>(null)
+const menuRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const open = ref(false)
 const filtering = ref(false)
@@ -31,6 +33,25 @@ const activeOptionId = computed(() =>
     ? `${listboxId}-opt-${highlightedIndex.value}`
     : undefined,
 )
+
+const popoverContent = {
+  align: 'start' as const,
+  side: 'bottom' as const,
+  sideOffset: 4,
+  collisionPadding: 8,
+  onOpenAutoFocus: (event: Event) => event.preventDefault(),
+  onCloseAutoFocus: (event: Event) => event.preventDefault(),
+  onInteractOutside: (event: Event) => {
+    const target = event.target as Node | null
+    if (target && rootRef.value?.contains(target)) {
+      event.preventDefault()
+    }
+  },
+  onEscapeKeyDown: (event: Event) => {
+    event.preventDefault()
+    closeMenu()
+  },
+}
 
 function openMenu(enableFilter: boolean) {
   open.value = true
@@ -86,7 +107,7 @@ function onCompositionEnd(event: CompositionEvent) {
 function onFocusOut(event: FocusEvent) {
   if (!open.value) return
   const next = event.relatedTarget as Node | null
-  if (next && rootRef.value?.contains(next)) return
+  if (next && (rootRef.value?.contains(next) || menuRef.value?.contains(next))) return
   closeMenu()
 }
 
@@ -144,19 +165,10 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return
-  const target = event.target as Node | null
-  if (target && rootRef.value?.contains(target)) return
-  closeMenu()
-}
-
 watch(open, (isOpen) => {
-  if (typeof document === 'undefined') return
-  if (isOpen) {
-    document.addEventListener('pointerdown', onDocumentPointerDown)
-  } else {
-    document.removeEventListener('pointerdown', onDocumentPointerDown)
+  if (!isOpen) {
+    filtering.value = false
+    highlightedIndex.value = -1
   }
 })
 
@@ -168,17 +180,11 @@ watch(options, (list) => {
     highlightedIndex.value = 0
   }
 })
-
-onBeforeUnmount(() => {
-  if (typeof document !== 'undefined') {
-    document.removeEventListener('pointerdown', onDocumentPointerDown)
-  }
-})
 </script>
 
 <template>
   <div ref="rootRef" class="project-combo" :class="{ 'is-open': open }" @focusout="onFocusOut">
-    <div class="combo-box">
+    <div ref="anchorRef" class="combo-box">
       <span class="combo-lead" aria-hidden="true">
         <UIcon :name="icons.project" class="k-icon-14 k-icon-muted" />
       </span>
@@ -229,30 +235,42 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="open" :id="listboxId" class="combo-menu" role="listbox" aria-label="项目候选">
-      <button
-        v-for="(option, index) in options"
-        :id="`${listboxId}-opt-${index}`"
-        :key="`${option.kind}:${option.value}`"
-        type="button"
-        role="option"
-        class="combo-opt"
-        :class="{
-          'is-selected': option.selected,
-          'is-highlighted': index === highlightedIndex && !option.selected,
-        }"
-        :aria-selected="option.selected"
-        @mouseenter="highlightedIndex = index"
-        @mousedown.prevent
-        @click="selectOption(option)"
-      >
-        <span class="combo-opt-label" :class="{ 'font-mono': option.kind !== 'none' }">
-          <template v-if="option.kind === 'custom'">使用项目 {{ option.label }}</template>
-          <template v-else>{{ option.label }}</template>
-        </span>
-        <span class="combo-opt-meta">{{ option.meta }}</span>
-      </button>
-    </div>
+    <UPopover
+      v-model:open="open"
+      :reference="anchorRef ?? undefined"
+      :content="popoverContent"
+      :ui="{
+        content:
+          'p-0 w-auto min-w-(--reka-popover-trigger-width) max-w-[min(24rem,calc(100vw-1rem))]',
+      }"
+    >
+      <template #content>
+        <div :id="listboxId" ref="menuRef" class="combo-menu" role="listbox" aria-label="项目候选">
+          <button
+            v-for="(option, index) in options"
+            :id="`${listboxId}-opt-${index}`"
+            :key="`${option.kind}:${option.value}`"
+            type="button"
+            role="option"
+            class="combo-opt"
+            :class="{
+              'is-selected': option.selected,
+              'is-highlighted': index === highlightedIndex && !option.selected,
+            }"
+            :aria-selected="option.selected"
+            @mouseenter="highlightedIndex = index"
+            @mousedown.prevent
+            @click="selectOption(option)"
+          >
+            <span class="combo-opt-label" :class="{ 'font-mono': option.kind !== 'none' }">
+              <template v-if="option.kind === 'custom'">使用项目 {{ option.label }}</template>
+              <template v-else>{{ option.label }}</template>
+            </span>
+            <span class="combo-opt-meta">{{ option.meta }}</span>
+          </button>
+        </div>
+      </template>
+    </UPopover>
   </div>
 </template>
 
@@ -322,14 +340,8 @@ onBeforeUnmount(() => {
   border-left: 1px solid var(--ui-border-muted);
 }
 .combo-menu {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: 0;
-  z-index: 50;
-  width: 100%;
-  max-height: 240px;
+  max-height: min(15rem, calc(var(--reka-popover-content-available-height, 15rem) - 8px));
   overflow-y: auto;
-  border: 1px solid var(--ui-rule);
   background: var(--ui-bg-bright);
 }
 .combo-opt {
@@ -360,9 +372,9 @@ onBeforeUnmount(() => {
 }
 .combo-opt-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .combo-opt-meta {
   flex: none;

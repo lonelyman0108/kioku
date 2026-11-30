@@ -55,4 +55,39 @@
     color: var(--ui-text-highlighted);
     overflow-wrap: anywhere;
   }
+
+  /*
+   * 行内下拉触发器尺寸约定：
+   * - 不在不定宽 inline-flex 容器内对下拉触发器写 width: min(100%, ...)；
+   * - 行内触发器最小宽度不低于最长默认文案宽与左右图标留白之和，贴右边缘时传 align: 'end'；
+   * - 多维离散筛选统一收入单一筛选弹层，不在筛选条内横排多个下拉框。
+   */
+  .k-popover-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-facet-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .k-facet-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--ui-text-muted);
+  }
+
+  .k-facet-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
 }

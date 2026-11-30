@@ -248,7 +248,7 @@ function openFailureDetailsPopover() {
             v-if="tidyPendingCount > 10"
             :items="tidyMenuItems"
             :content="{ align: 'start', side: inDrawer ? 'bottom' : 'right', sideOffset: 6 }"
-            :ui="{ content: 'w-56' }"
+            :ui="{ content: 'min-w-52' }"
           >
             <UButton
               size="xs"

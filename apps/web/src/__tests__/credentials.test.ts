@@ -42,7 +42,7 @@ describe('凭据管理界面与安全边界约束', () => {
     expect(credentialsPage).not.toContain('PlaintextSaveModal')
     expect(credentialsPage).toContain('<WorkbenchShell')
     expect(credentialsPage).toContain('kioku:credentials-list-width')
-    expect(credentialsPage).toContain('min-height: 44px')
+    expect(credentialsPage).toContain('<ListFilterBar')
     expect(credentialsPage).toContain('border-bottom-color: var(--ui-selected)')
     expect(credentialsPage).toContain('outline-offset: -2px')
     expect(workbenchShell).toContain('k-workbench-3col')
@@ -148,13 +148,13 @@ describe('凭据管理界面与安全边界约束', () => {
     expect(inlineCaptureModal).toContain('customRealmError')
     expect(inlineCaptureModal).toContain('isImeComposing')
 
-    // 凭据页键盘护栏、重复新建不误清脏态、窄中栏容器查询折行搜索框
+    // 凭据页键盘护栏、重复新建不误清脏态、统一列表筛选栏与激活筛选条件条
     expect(credentialsPage).toContain('isImeComposing')
     expect(credentialsPage).toContain('isTextInputTarget')
     expect(credentialsPage).toContain('if (isPhone.value && hasSelection.value) return')
     expect(credentialsPage).toContain('alreadySameNew')
-    expect(credentialsPage).toContain('@container (max-width: 320px)')
-    expect(credentialsPage).toContain('.list-head.has-rail-toggle')
+    expect(credentialsPage).toContain('<ListFilterBar')
+    expect(credentialsPage).toContain('k-filter-pill')
   })
 })
 

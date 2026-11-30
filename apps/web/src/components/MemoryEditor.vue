@@ -2499,15 +2499,17 @@ defineExpose({
                   插入双链
                 </UButton>
                 <template #content>
-                  <div class="w-72 space-y-2 p-2.5">
-                    <UInput
-                      v-model="linkQueryInput"
-                      size="xs"
-                      :icon="icons.search"
-                      placeholder="按标题或短 ID 查找"
-                      class="w-full"
-                    />
-                    <ul class="max-h-52 divide-y divide-default overflow-y-auto text-sm">
+                  <div class="k-popover picker-pop">
+                    <div class="k-popover-head picker-pop-head">
+                      <UInput
+                        v-model="linkQueryInput"
+                        size="xs"
+                        :icon="icons.search"
+                        placeholder="按标题或短 ID 查找"
+                        class="w-full"
+                      />
+                    </div>
+                    <ul class="k-popover-body picker-pop-list divide-y divide-default text-sm">
                       <li
                         v-for="item in (linkMatches.data.value?.items ?? []).filter(
                           (x) => x.shortId !== entry?.shortId,
@@ -2545,15 +2547,17 @@ defineExpose({
                   插入凭据
                 </UButton>
                 <template #content>
-                  <div class="cred-picker-pop">
-                    <UInput
-                      v-model="credQuery"
-                      size="xs"
-                      :icon="icons.search"
-                      placeholder="按名称、标识或字段查找"
-                      class="w-full"
-                    />
-                    <ul class="cred-picker-list">
+                  <div class="k-popover picker-pop">
+                    <div class="k-popover-head picker-pop-head">
+                      <UInput
+                        v-model="credQuery"
+                        size="xs"
+                        :icon="icons.search"
+                        placeholder="按名称、标识或字段查找"
+                        class="w-full"
+                      />
+                    </div>
+                    <ul class="k-popover-body picker-pop-list">
                       <li
                         v-for="cred in filteredCredentials"
                         :key="cred.id"
@@ -2599,7 +2603,7 @@ defineExpose({
                         {{ credQuery.trim() ? '暂无匹配凭据' : '暂无凭据' }}
                       </li>
                     </ul>
-                    <div class="cred-picker-foot">
+                    <div class="k-popover-foot picker-pop-foot">
                       <UButton
                         type="button"
                         size="xs"
@@ -4003,18 +4007,16 @@ defineExpose({
   gap: 8px;
   padding-bottom: 4px;
 }
-.cred-picker-pop {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.picker-pop {
   width: min(21rem, calc(100vw - 2rem));
+}
+.picker-pop-head,
+.picker-pop-foot {
   padding: 10px;
 }
-.cred-picker-list {
-  max-height: 15rem;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
+.picker-pop-list {
+  gap: 0;
+  padding: 6px 10px;
 }
 .cred-picker-item {
   padding: 6px 2px;
@@ -4055,10 +4057,6 @@ defineExpose({
 .cred-field-chip:hover {
   border-color: var(--ui-rule);
   color: var(--ui-text-highlighted);
-}
-.cred-picker-foot {
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
 }
 @media (max-height: 760px) {
   .editor-scroll.is-editing {

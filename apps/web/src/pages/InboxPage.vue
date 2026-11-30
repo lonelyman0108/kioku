@@ -35,6 +35,7 @@ import OrganizeIndexRail, {
 } from '../components/OrganizeIndexRail.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import ListFilterBar from '../components/ui/ListFilterBar.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
@@ -390,6 +391,7 @@ function parseIdQuery(raw: unknown): string | null {
 
 const kindFilter = ref<KindFilter>(parseKindQuery(route.query.kind))
 const scopeFilter = ref<OrganizeScopeFilter>('all')
+const searchInput = ref('')
 
 const allReviewCount = computed(() => items.value.filter((s) => !isSafeForBatch(s)).length)
 const allSafeCount = computed(() => items.value.filter(isSafeForBatch).length)
@@ -484,21 +486,38 @@ async function resetFilter() {
   if (!isFiltered.value || !(await confirmSwitchAway())) return
   scopeFilter.value = 'all'
   kindFilter.value = 'all'
+  searchInput.value = ''
 }
 
-const isFiltered = computed(() => kindFilter.value !== 'all' || scopeFilter.value !== 'all')
+const isFiltered = computed(
+  () =>
+    kindFilter.value !== 'all' || scopeFilter.value !== 'all' || searchInput.value.trim() !== '',
+)
 
 const filteredItems = computed(() => {
+  let list = items.value
   if (kindFilter.value !== 'all') {
-    return items.value.filter((item) => item.kind === kindFilter.value)
+    list = list.filter((item) => item.kind === kindFilter.value)
+  } else if (scopeFilter.value === 'review') {
+    list = list.filter((item) => !isSafeForBatch(item))
+  } else if (scopeFilter.value === 'safe') {
+    list = list.filter(isSafeForBatch)
   }
-  if (scopeFilter.value === 'review') {
-    return items.value.filter((item) => !isSafeForBatch(item))
-  }
-  if (scopeFilter.value === 'safe') {
-    return items.value.filter(isSafeForBatch)
-  }
-  return items.value
+  const q = searchInput.value.trim().toLowerCase()
+  if (!q) return list
+  return list.filter((item) => {
+    const hay = [
+      targetTitleOf(item),
+      dreamKindLabels[item.kind],
+      queueImpactText(item),
+      item.reason ?? '',
+      item.proposedChangeSummary ?? '',
+      ...item.entries.map((e) => `${e.shortId} ${e.title}`),
+    ]
+      .join(' ')
+      .toLowerCase()
+    return hay.includes(q)
+  })
 })
 
 const visibleReviewItems = computed(() =>
@@ -614,6 +633,7 @@ async function selectRelatedSuggestion(id: string) {
   if (!orderedVisibleItems.value.some((item) => item.id === id)) {
     scopeFilter.value = 'all'
     kindFilter.value = 'all'
+    searchInput.value = ''
   }
   selectedId.value = id
   scrollSelectedRowIntoView(id)
@@ -1576,18 +1596,32 @@ onBeforeUnmount(() => {
     </template>
 
     <template #list>
-      <header class="queue-head">
-        <div class="queue-head-left">
+      <ListFilterBar
+        v-model="searchInput"
+        input-id="inbox-search"
+        placeholder="筛选建议标题、类型或摘要…"
+        input-aria-label="筛选待确认建议"
+        bar-aria-label="建议列表筛选与刷新"
+        rail-toggle
+        :show-clear="isFiltered"
+        @open-rail="railOpen = true"
+        @clear="resetFilter"
+      >
+        <template #actions>
           <UButton
             size="xs"
             color="neutral"
-            variant="outline"
-            :icon="icons.menu"
-            class="mobile-rail-btn shrink-0 whitespace-nowrap"
-            @click="railOpen = true"
+            variant="ghost"
+            :icon="icons.refresh"
+            :loading="inboxQuery.isFetching.value && !state?.running"
+            class="lfb-action-btn shrink-0"
+            @click="inboxQuery.refetch()"
           >
-            目录
+            刷新
           </UButton>
+        </template>
+
+        <template #meta>
           <span
             class="k-truncate queue-title tabular-nums"
             :title="`${queueHeading} · ${orderedVisibleItems.length}`"
@@ -1600,33 +1634,8 @@ onBeforeUnmount(() => {
           >
             核对 {{ allReviewCount }} · 快批 {{ allSafeCount }}
           </span>
-        </div>
-
-        <div class="queue-head-right">
-          <UButton
-            v-if="isFiltered"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :icon="icons.filterX"
-            class="shrink-0 whitespace-nowrap"
-            @click="resetFilter"
-          >
-            全部
-          </UButton>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :icon="icons.refresh"
-            :loading="inboxQuery.isFetching.value && !state?.running"
-            class="shrink-0 whitespace-nowrap"
-            @click="inboxQuery.refetch()"
-          >
-            刷新
-          </UButton>
-        </div>
-      </header>
+        </template>
+      </ListFilterBar>
 
       <div v-if="inboxQuery.isError.value || (me.data.value && !hasChatModel)" class="queue-notes">
         <ReadFailureNote v-if="inboxQuery.isError.value" :query="inboxQuery" />
@@ -1834,11 +1843,33 @@ onBeforeUnmount(() => {
         </template>
 
         <div v-else-if="!inboxQuery.isError.value" class="queue-empty">
-          <UIcon :name="icons.checkCircle" class="queue-empty-icon" aria-hidden="true" />
-          <p class="queue-empty-title">暂无待确认建议</p>
-          <p class="queue-empty-desc">可在目录中发起增量整理、规范整理、查重与关联或结构检查。</p>
+          <UIcon
+            :name="isFiltered && items.length > 0 ? icons.search : icons.checkCircle"
+            class="queue-empty-icon"
+            aria-hidden="true"
+          />
+          <p class="queue-empty-title">
+            {{ isFiltered && items.length > 0 ? '暂无匹配的待确认建议' : '暂无待确认建议' }}
+          </p>
+          <p class="queue-empty-desc">
+            {{
+              isFiltered && items.length > 0
+                ? '可调整关键词或清除筛选条件。'
+                : '可在目录中发起增量整理、规范整理、查重与关联或结构检查。'
+            }}
+          </p>
           <UButton
-            v-if="compactRail"
+            v-if="isFiltered && items.length > 0"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.filterX"
+            @click="resetFilter"
+          >
+            清除筛选
+          </UButton>
+          <UButton
+            v-else-if="compactRail"
             size="xs"
             color="neutral"
             variant="outline"
@@ -2068,41 +2099,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ---- 中栏顶部上下文条与队列 ---- */
-.queue-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px 10px 6px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.queue-head-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.mobile-rail-btn {
-  display: none;
-}
+/* ---- 中栏队列 ---- */
 .queue-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
 .queue-breakdown {
   font-size: 12px;
   color: var(--ui-text-muted);
-}
-.queue-head-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
 }
 .queue-notes {
   flex: none;
@@ -2443,16 +2448,10 @@ onBeforeUnmount(() => {
   color: var(--ui-text-muted);
 }
 
-/* ---- 平板与窄窗 < 1280px 显露左目录按钮并收敛顶栏间距 ---- */
+/* ---- 平板与窄窗 < 1280px 收敛顶栏间距 ---- */
 @media (max-width: 1279.98px) {
-  .queue-head {
-    gap: 6px;
-  }
   .queue-group-head {
     padding: 6px 10px;
-  }
-  .mobile-rail-btn {
-    display: inline-flex;
   }
   .queue-breakdown {
     display: none;
