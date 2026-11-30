@@ -1,5 +1,17 @@
 import { z } from 'zod'
 
+import { LocaleSchema } from './i18n'
+
+export const LocaleSettingsResponse = z.object({
+  locale: LocaleSchema,
+})
+export type LocaleSettingsResponse = z.infer<typeof LocaleSettingsResponse>
+
+export const UpdateLocaleSettingsRequest = z.object({
+  locale: LocaleSchema,
+})
+export type UpdateLocaleSettingsRequest = z.infer<typeof UpdateLocaleSettingsRequest>
+
 export const EXPORT_FORMATS = ['json', 'markdown'] as const
 export const ExportFormat = z.enum(EXPORT_FORMATS)
 export type ExportFormat = z.infer<typeof ExportFormat>

@@ -2,10 +2,12 @@ import { createRoute } from '@hono/zod-openapi'
 import {
   CancelTaskResponse,
   ErrorResponse,
+  LocaleSettingsResponse,
   ModelsSettingsResponse,
   RebuildEmbeddingsResponse,
   TestModelRequest,
   TestModelResponse,
+  UpdateLocaleSettingsRequest,
   UpdateModelsSettingsRequest,
 } from '@kioku/contracts'
 
@@ -13,6 +15,7 @@ import { countMissingEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
 import {
@@ -71,6 +74,23 @@ const cancelBackfillRoute = createRoute({
   tags: ['settings'],
   summary: '取消当前正在排队或执行中的向量补齐任务',
   responses: { 200: jsonResponse('取消结果', CancelTaskResponse), ...errors },
+})
+
+const getLocaleRoute = createRoute({
+  method: 'get',
+  path: '/console/settings/locale',
+  tags: ['settings'],
+  summary: '读取实例默认语言设置',
+  responses: { 200: jsonResponse('实例默认语言', LocaleSettingsResponse), ...errors },
+})
+
+const putLocaleRoute = createRoute({
+  method: 'put',
+  path: '/console/settings/locale',
+  tags: ['settings'],
+  summary: '更新实例默认语言设置',
+  request: { body: jsonBody(UpdateLocaleSettingsRequest) },
+  responses: { 200: jsonResponse('更新后的实例默认语言', LocaleSettingsResponse), ...errors },
 })
 
 async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> {
@@ -161,7 +181,7 @@ export function settingsRoutes(deps: Deps) {
       let apiKey: string | null = body.apiKey?.trim() || null
       if (!apiKey && body.useSavedKey) {
         if (!body.providerId) {
-          throw new MemoryError(400, '复用已保存密钥时须指定渠道标识')
+          throw new MemoryError(400, t(localeOf(c), 'settings.providerIdRequired'))
         }
         apiKey = await loadSavedProviderApiKey(
           deps.db,
@@ -184,7 +204,7 @@ export function settingsRoutes(deps: Deps) {
     .openapi(backfillRoute, async (c) => {
       const coverage = await getEmbeddingCoverage(deps.db, deps.masterKey)
       if (!coverage.model) {
-        return c.json({ error: '尚未配置或启用嵌入模型' }, 400)
+        return c.json({ error: t(localeOf(c), 'settings.embeddingNotConfigured') }, 400)
       }
       const missing = await countMissingEmbeddings(deps.db, coverage.model)
       if (missing === 0) {
@@ -196,5 +216,14 @@ export function settingsRoutes(deps: Deps) {
     .openapi(cancelBackfillRoute, async (c) => {
       const cancelled = (await deps.jobs?.cancelEmbeddingBackfill?.()) ?? false
       return c.json({ cancelled }, 200)
+    })
+    .openapi(getLocaleRoute, async (c) => {
+      const locale = await loadInstanceLocale(deps.db)
+      return c.json({ locale }, 200)
+    })
+    .openapi(putLocaleRoute, async (c) => {
+      const { locale } = c.req.valid('json')
+      const saved = await saveInstanceLocale(deps.db, locale)
+      return c.json({ locale: saved }, 200)
     })
 }

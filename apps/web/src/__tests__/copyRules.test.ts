@@ -549,6 +549,71 @@ function findDreamOutcomeOverrideViolations(path: string, source: string): strin
   return found
 }
 
+const BANNED_ZH_TW: [RegExp, string][] = [
+  [/你/, '不用第二人稱：寫「目前帳號」或省略'],
+  [/我已/, '不使用第一人稱「我」'],
+  [/……/, '省略號統一使用單個「…」，不使用六點「……」'],
+  [/讀得到|讀不到|看得到|看不到/, '不講權限邏輯：寫「可見」「有權讀取」「無權讀取」，或省略'],
+  [/詞條|词条/, '介面可見文案寫「記憶」'],
+  [/節點|节点/, '不再使用「節點」'],
+  [/座標|坐标/, '寫「短 ID」'],
+  [/宿主/, '寫「用戶端」'],
+  [/待審|待审/, '寫「待確認」'],
+  [/分區|分区/, '不再使用「分區」'],
+  [/槽位/, '不使用內部術語「槽位」'],
+  [/快照/, '歷史正文不使用「快照」'],
+  [/脫敏|脱敏/, '不使用「脫敏」'],
+  [/回溯/, '不再使用「回溯」'],
+  [/透傳|透传/, '不使用「透傳」'],
+  [/策展/, '寫「記憶」'],
+]
+
+const BANNED_EN: [RegExp, string][] = [
+  [/……/, 'Use single ellipsis "…" instead of six-dot "……"'],
+  [/(?<![\w/`.])URI(?![\w`])/, 'Use URL instead of URI in UI copy'],
+  [/(?<![\w/`.])Dream(?![\w`])/i, 'Use Organize instead of internal term Dream in UI copy'],
+]
+
+const NATIVE_LOCALE_NAME_VALUES = new Set(['简体中文', '繁體中文'])
+
+function findZhTwViolations(path: string, source: string): string[] {
+  const found: string[] = []
+  for (const { line, text } of scriptChineseStrings(source)) {
+    for (const [pattern, hint] of BANNED_ZH_TW) {
+      if (pattern.test(text)) {
+        found.push(`${path}:${line} ${hint}：${text.trim().slice(0, 60)}`)
+      }
+    }
+  }
+  return found
+}
+
+function findEnViolations(path: string, source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
+  const found: string[] = []
+  code.split('\n').forEach((raw, i) => {
+    const stripped = raw.replace(/(^|\s)\/\/.*$/, '')
+    // 跳过 import 语句，仅检查词典值字面量
+    if (/^\s*import\b/.test(stripped)) return
+    const colonIdx = stripped.indexOf(':')
+    const valuePart = colonIdx >= 0 ? stripped.slice(colonIdx + 1) : stripped
+    SCRIPT_STRING_LITERAL.lastIndex = 0
+    for (const m of valuePart.matchAll(SCRIPT_STRING_LITERAL)) {
+      const val = m[1] ?? m[2] ?? m[3] ?? ''
+      if (!val || NATIVE_LOCALE_NAME_VALUES.has(val)) continue
+      if (/[\u4e00-\u9fff]/.test(val)) {
+        found.push(`${path}:${i + 1} 英文词典残留未翻译中文：${val.trim().slice(0, 60)}`)
+      }
+      for (const [pattern, hint] of BANNED_EN) {
+        if (pattern.test(val)) {
+          found.push(`${path}:${i + 1} ${hint}：${val.trim().slice(0, 60)}`)
+        }
+      }
+    }
+  })
+  return found
+}
+
 describe('界面文字', () => {
   const filterProd = (entries: [string, string][]) =>
     entries.filter(
@@ -556,14 +621,26 @@ describe('界面文字', () => {
         !path.includes('.test.') && !path.includes('__tests__') && !path.endsWith('.d.ts'),
     )
 
+  const isZhTwCatalog = (path: string) => path.includes('/i18n/messages/zh-TW/')
+  const isEnCatalog = (path: string) => path.includes('/i18n/messages/en/')
+  const isContractI18n = (path: string) => path.endsWith('/packages/contracts/src/i18n.ts')
+
   const webFiles = filterProd(Object.entries(webSources))
   const contractFiles = filterProd(Object.entries(contractSources))
   const files = [...webFiles, ...contractFiles]
 
-  it('扫到了全部界面文件与契约文案文件', () => {
+  const zhCnFiles = files.filter(
+    ([path]) => !isZhTwCatalog(path) && !isEnCatalog(path) && !isContractI18n(path),
+  )
+  const zhTwFiles = webFiles.filter(([path]) => isZhTwCatalog(path))
+  const enFiles = webFiles.filter(([path]) => isEnCatalog(path))
+
+  it('扫到了全部界面文件、多语言词典与契约文案文件', () => {
     expect(webFiles.length).toBeGreaterThan(25)
     expect(webFiles.filter(([path]) => path.endsWith('.vue')).length).toBeGreaterThan(15)
     expect(contractFiles.length).toBeGreaterThan(5)
+    expect(zhTwFiles.length).toBeGreaterThanOrEqual(5)
+    expect(enFiles.length).toBeGreaterThanOrEqual(5)
   })
 
   it('扫描器覆盖自定义组件文案 prop、口语黑话与脚本中的纯英文禁用词', () => {
@@ -705,7 +782,7 @@ const modalCfg = { action: '确认忽略' }
 
   it('不再出现淘汰的写法', () => {
     const found: string[] = []
-    for (const [path, source] of files) {
+    for (const [path, source] of zhCnFiles) {
       found.push(...findViolations(path, source))
     }
     expect(found).toEqual([])
@@ -713,8 +790,36 @@ const modalCfg = { action: '确认忽略' }
 
   it('中文可见文案统一使用全角括号与全角冒号', () => {
     const found: string[] = []
-    for (const [path, source] of files) {
+    for (const [path, source] of [...zhCnFiles, ...zhTwFiles]) {
       found.push(...findHalfwidthPunctuationViolations(path, source))
+    }
+    expect(found).toEqual([])
+  })
+
+  it('繁中词典遵守禁用第二人称、省略号与术语规范', () => {
+    const sample = `export const m = { a: '你可以看看……', b: '這是詞條' }`
+    const sampleHits = findZhTwViolations('/sample-tw.ts', sample)
+    expect(sampleHits.some((h) => h.includes('第二人稱'))).toBe(true)
+    expect(sampleHits.some((h) => h.includes('省略號'))).toBe(true)
+    expect(sampleHits.some((h) => h.includes('記憶'))).toBe(true)
+
+    const found: string[] = []
+    for (const [path, source] of zhTwFiles) {
+      found.push(...findZhTwViolations(path, source))
+    }
+    expect(found).toEqual([])
+  })
+
+  it('英文词典无残留中文与内部黑话', () => {
+    const sample = `export const m = { a: 'Run Dream now', b: 'Open URI', c: '仍有中文' }`
+    const sampleHits = findEnViolations('/sample-en.ts', sample)
+    expect(sampleHits.some((h) => h.includes('Organize'))).toBe(true)
+    expect(sampleHits.some((h) => h.includes('URL'))).toBe(true)
+    expect(sampleHits.some((h) => h.includes('残留未翻译中文'))).toBe(true)
+
+    const found: string[] = []
+    for (const [path, source] of enFiles) {
+      found.push(...findEnViolations(path, source))
     }
     expect(found).toEqual([])
   })

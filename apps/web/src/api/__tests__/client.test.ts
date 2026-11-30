@@ -188,7 +188,7 @@ describe('API 客户端', () => {
     await request('POST', '/circles/import', { body: form })
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(init.body).toBe(form)
-    expect(init.headers).toEqual({})
+    expect(init.headers).toEqual({ 'accept-language': 'zh-CN' })
   })
 
   it('下载：读出文件与服务端给的文件名，出错时照样是 ApiError', async () => {

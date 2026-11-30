@@ -24,6 +24,7 @@ import {
   ImportPreviewResponse,
   InboxResponse,
   IssuedApiKeyResponse,
+  LocaleSettingsResponse,
   MeResponse,
   ModelCallLogDetail,
   ModelCallLogListResponse,
@@ -76,11 +77,13 @@ import {
   type UpdateApiKeyRequest,
   type UpdateCredentialRequest,
   type UpdateEntryRequest,
+  type UpdateLocaleSettingsRequest,
   type UpdateModelUsageConfigRequest,
   type UpdateModelsSettingsRequest,
   type UpdateProfileRequest,
 } from '@kioku/contracts'
 
+import { t } from '../i18n'
 import { ApiError, download, request, requestRaw } from './client'
 
 async function streamSingleTidyPreview(
@@ -128,7 +131,7 @@ async function streamSingleTidyPreview(
       return
     }
     if (eventName === 'error') {
-      let msg = '单条规范整理失败'
+      let msg = t('common.singleTidyFailed')
       let status = 500
       try {
         const parsed = JSON.parse(data) as { error?: string; status?: number }
@@ -185,7 +188,7 @@ async function streamSingleTidyPreview(
   }
 
   if (!finalResult) {
-    throw new ApiError(502, '规范整理连接意外中断，未收到完整结果')
+    throw new ApiError(502, t('common.singleTidyDisconnected'))
   }
   return finalResult
 }
@@ -364,6 +367,10 @@ export const api = {
   deleteKey: (id: string) => request('DELETE', `/console/keys/${encodeURIComponent(id)}`),
 
   // 模型配置与数据导出
+  getLocaleSettings: () =>
+    request('GET', '/console/settings/locale', { schema: LocaleSettingsResponse }),
+  updateLocaleSettings: (body: UpdateLocaleSettingsRequest) =>
+    request('PUT', '/console/settings/locale', { body, schema: LocaleSettingsResponse }),
   modelsSettings: () =>
     request('GET', '/console/settings/models', { schema: ModelsSettingsResponse }),
   saveModelsSettings: (body: UpdateModelsSettingsRequest) =>

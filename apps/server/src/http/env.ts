@@ -1,4 +1,4 @@
-import type { DatabaseCheck, RuntimeFamily } from '@kioku/contracts'
+import type { DatabaseCheck, Locale, RuntimeFamily } from '@kioku/contracts'
 
 import type { SetupGate } from '../auth/setupCode'
 import type { MasterKey } from '../crypto/keyring'
@@ -54,5 +54,6 @@ export interface AppEnv {
   Variables: {
     console: ConsolePrincipal
     key: KeyPrincipal
+    locale: Locale
   }
 }

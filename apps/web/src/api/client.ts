@@ -1,6 +1,8 @@
 import { DATABASE_UNAVAILABLE_CODE } from '@kioku/contracts'
 import type { z } from 'zod'
 
+import { activeLocale, t } from '../i18n'
+
 // 后端返回的业务错误统一是 { error }；这里把状态码和提示一起带出来，页面按状态码决定怎么处理。
 // payload 是原样的错误体，有的错误另带字段（词条写入的 EntryWriteError 带疑似敏感位置），由调用方按契约解析
 export class ApiError extends Error {
@@ -23,7 +25,7 @@ export class ApiError extends Error {
 
 // 读取失败时显示的文字：服务端给了说明就用它。没有说明时（网络错误、响应格式不符）用 fallback，
 // 一页上读好几样的地方传具体的说法，免得几处都只写「读取失败」分不清是哪一样
-export function readFailure(error: unknown, fallback = '读取失败'): string {
+export function readFailure(error: unknown, fallback = t('common.readFailed')): string {
   return error instanceof ApiError ? error.message : fallback
 }
 
@@ -31,7 +33,7 @@ export function readFailure(error: unknown, fallback = '读取失败'): string {
 // 只有这种值得再试。原来的错误放在 cause 里
 export class NetworkError extends Error {
   constructor(cause: unknown) {
-    super('网络连接失败', { cause })
+    super(t('common.networkFailed'), { cause })
     this.name = 'NetworkError'
   }
 }
@@ -89,6 +91,9 @@ async function send(method: string, path: string, options: RequestOptions<unknow
   const form = options.body instanceof FormData
   // 请求先在外面拼好：序列化请求体出的错是程序的问题，不能算成网络错误
   const headers: Record<string, string> = { ...(options.headers ?? {}) }
+  if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept-language')) {
+    headers['accept-language'] = activeLocale.value
+  }
   if (options.body !== undefined && !form && !('content-type' in headers)) {
     headers['content-type'] = 'application/json'
   }
@@ -115,7 +120,11 @@ async function send(method: string, path: string, options: RequestOptions<unknow
     if (res.status === 401 && !SESSION_PATHS.includes(path)) onUnauthorized?.()
     const payload = (await res.json().catch(() => null)) as { error?: string; code?: string } | null
     if (res.status === 503 && payload?.code === DATABASE_UNAVAILABLE_CODE) onDatabaseUnavailable?.()
-    throw new ApiError(res.status, payload?.error ?? `请求失败：HTTP ${res.status}`, payload)
+    throw new ApiError(
+      res.status,
+      payload?.error ?? t('common.requestFailedHttp', { status: res.status }),
+      payload,
+    )
   }
   return res
 }

@@ -15,6 +15,7 @@ import {
   SetupDatabaseProvisionRequest,
   SetupRequest,
   SetupStatusResponse,
+  type Locale,
 } from '@kioku/contracts'
 import { count, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
@@ -40,6 +41,7 @@ import { accounts } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { AppEnv, Deps, SetupHost } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale, saveInstanceLocale } from '../i18n'
 import { loadModelFlags } from '../models/store'
 import { ActivationError, SetupBusyError } from '../setupErrors'
 import { BUILD } from '../version'
@@ -130,12 +132,20 @@ function verifySetupCode(
   return c.json({ error: '初始化码不正确', code: SETUP_CODE_INVALID }, 403)
 }
 
-export function setupStatusRoutes(host: SetupHost, needsSetup: () => Promise<boolean>) {
+export function setupStatusRoutes(
+  host: SetupHost,
+  needsSetup: () => Promise<boolean>,
+  loadLocale?: () => Promise<Locale>,
+) {
   return router().openapi(statusRoute, async (c) => {
     const db = host.database()
+    const [needs, locale] = await Promise.all([
+      needsSetup(),
+      db.state === 'ready' && loadLocale ? loadLocale() : Promise.resolve(undefined),
+    ])
     return c.json(
       {
-        needsSetup: await needsSetup(),
+        needsSetup: needs,
         database: {
           state: db.state,
           source: db.source,
@@ -143,6 +153,7 @@ export function setupStatusRoutes(host: SetupHost, needsSetup: () => Promise<boo
           summary: db.url ? summarize(db.url) : null,
         },
         masterKey: host.masterKey,
+        ...(locale !== undefined ? { locale } : {}),
       },
       200,
     )
@@ -264,13 +275,17 @@ export function setupRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
 
   if (deps.setup) {
-    app.route('/', setupStatusRoutes(deps.setup, needsSetup))
+    app.route(
+      '/',
+      setupStatusRoutes(deps.setup, needsSetup, () => loadInstanceLocale(deps.db)),
+    )
     app.route('/', setupDatabaseRoutes(deps.setup, trustedProxies, needsSetup))
   } else {
-    app.openapi(statusRoute, async (c) =>
-      c.json(
+    app.openapi(statusRoute, async (c) => {
+      const [needs, locale] = await Promise.all([needsSetup(), loadInstanceLocale(deps.db)])
+      return c.json(
         {
-          needsSetup: await needsSetup(),
+          needsSetup: needs,
           database: {
             state: 'ready' as const,
             source: 'env' as const,
@@ -278,10 +293,11 @@ export function setupRoutes(deps: Deps) {
             summary: null,
           },
           masterKey: Boolean(deps.masterKey),
+          locale,
         },
         200,
-      ),
-    )
+      )
+    })
   }
 
   app.openapi(setupRoute, async (c) => {
@@ -303,6 +319,9 @@ export function setupRoutes(deps: Deps) {
           passwordHash,
         })
         .returning()
+      if (body.locale) {
+        await saveInstanceLocale(tx, body.locale)
+      }
       const sessionToken = await createSession(tx, account!.id, {
         clientAddress: clientAddress(c, trustedProxies),
         userAgent: truncateUserAgent(c.req.header('user-agent')),
@@ -334,7 +353,10 @@ export function setupRoutes(deps: Deps) {
       maxAge: DEVICE_TTL_SECONDS,
     })
 
-    const flags = await loadModelFlags(deps.db)
+    const [flags, locale] = await Promise.all([
+      loadModelFlags(deps.db),
+      body.locale ? Promise.resolve(body.locale) : loadInstanceLocale(deps.db),
+    ])
     return c.json(
       {
         id: created.account.id,
@@ -343,6 +365,7 @@ export function setupRoutes(deps: Deps) {
         hasMasterKey: Boolean(deps.masterKey),
         hasEmbeddingModel: flags.hasEmbeddingModel,
         hasChatModel: flags.hasChatModel,
+        locale,
         version: BUILD.version,
         commit: BUILD.commit,
         builtAt: BUILD.builtAt,

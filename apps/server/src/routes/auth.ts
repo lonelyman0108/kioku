@@ -32,6 +32,7 @@ import { accounts, sessions } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale } from '../i18n'
 import { loadModelFlags } from '../models/store'
 import { BUILD } from '../version'
 
@@ -103,7 +104,7 @@ const deleteSessionRoute = createRoute({
 })
 
 async function buildMe(deps: Deps, account: { id: string; username: string; displayName: string }) {
-  const flags = await loadModelFlags(deps.db)
+  const [flags, locale] = await Promise.all([loadModelFlags(deps.db), loadInstanceLocale(deps.db)])
   return {
     id: account.id,
     username: account.username,
@@ -111,6 +112,7 @@ async function buildMe(deps: Deps, account: { id: string; username: string; disp
     hasMasterKey: Boolean(deps.masterKey),
     hasEmbeddingModel: flags.hasEmbeddingModel,
     hasChatModel: flags.hasChatModel,
+    locale,
     version: BUILD.version,
     commit: BUILD.commit,
     builtAt: BUILD.builtAt,

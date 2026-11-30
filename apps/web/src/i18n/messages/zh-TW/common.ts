@@ -1,0 +1,38 @@
+import type { zhCNCommonMessages } from '../zh-CN/common'
+
+export const zhTWCommonMessages = {
+  'common.readFailed': '讀取失敗',
+  'common.networkFailed': '網路連線失敗',
+  'common.requestFailedHttp': '請求失敗：HTTP {status}',
+  'common.singleTidyFailed': '單條規範整理失敗',
+  'common.singleTidyDisconnected': '規範整理連線意外中斷，未收到完整結果',
+  'common.save': '儲存',
+  'common.saving': '儲存中…',
+  'common.cancel': '取消',
+  'common.delete': '刪除',
+  'common.close': '關閉',
+  'common.retry': '重試',
+  'common.refresh': '重新整理',
+  'common.copy': '複製',
+  'common.copied': '已複製',
+  'common.loading': '載入中…',
+  'common.search': '搜尋',
+  'common.clearFilters': '清除篩選',
+  'common.unknown': '未知',
+  'common.none': '無',
+
+  'nav.memories': '記憶',
+  'nav.organize': '整理',
+  'nav.credentials': '憑證',
+  'nav.settings': '設定',
+
+  'locale.label': '語言',
+  'locale.system': '跟隨瀏覽器',
+  'locale.systemWithCurrent': '跟隨瀏覽器（{current}）',
+  'locale.zhCN': '简体中文',
+  'locale.zhTW': '繁體中文',
+  'locale.en': 'English',
+  'locale.instanceLabel': '執行個體預設語言',
+  'locale.instanceDescription': '用於背景整理、工作階段摘要與未指定語言的用戶端請求',
+  'locale.saved': '執行個體預設語言已更新',
+} as const satisfies Record<keyof typeof zhCNCommonMessages, string>

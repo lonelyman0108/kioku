@@ -1,13 +1,15 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
+import { formatFirstIssue, type Locale } from '@kioku/contracts'
 import { getPath } from 'hono/utils/url'
 
 import type { AppEnv } from './env'
 
-// 请求校验失败时给调用方的提示：第一条问题。测试台按步骤校验请求体时也用它，返回和 REST 相同的错误
-export function firstIssue(error: { issues: { path: PropertyKey[]; message: string }[] }): string {
-  const issue = error.issues[0]
-  const where = issue?.path.length ? `${issue.path.map(String).join('.')}：` : ''
-  return `${where}${issue?.message ?? '请求格式错误'}`
+// 请求校验失败时给调用方的提示：第一条问题
+export function firstIssue(
+  error: { issues: { path: PropertyKey[]; message: string }[] },
+  locale?: Locale,
+): string {
+  return formatFirstIssue(error, locale)
 }
 
 // 所有路由共用：请求校验失败时统一返回 { error }，第一条问题作为提示。
@@ -19,7 +21,9 @@ export function router(options: { collapseSlashes?: boolean } = {}) {
       ? { getPath: (request: Request) => getPath(request).replace(/\/{2,}/g, '/') }
       : {}),
     defaultHook: (result, c) => {
-      if (!result.success) return c.json({ error: firstIssue(result.error) }, 400)
+      if (!result.success) {
+        return c.json({ error: firstIssue(result.error, c.get('locale') ?? 'zh-CN') }, 400)
+      }
     },
   })
 }

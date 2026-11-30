@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { DisplayName, Password, Username } from './auth'
+import { LocaleSchema } from './i18n'
 
 export const DATABASE_UNAVAILABLE_CODE = 'database_unavailable'
 export const SETUP_CODE_INVALID = 'setup_code_invalid'
@@ -138,6 +139,7 @@ export const SetupStatusResponse = z.object({
     summary: DatabaseSummary.nullable(),
   }),
   masterKey: z.boolean(),
+  locale: LocaleSchema.optional(),
 })
 export type SetupStatusResponse = z.infer<typeof SetupStatusResponse>
 export const SetupStatus = SetupStatusResponse
@@ -149,6 +151,7 @@ export const SetupRequest = z.object({
   username: Username,
   displayName: DisplayName,
   password: Password,
+  locale: LocaleSchema.optional(),
   spaceName: z.string().max(64).optional(),
   circleName: z.string().max(64).optional(),
 })

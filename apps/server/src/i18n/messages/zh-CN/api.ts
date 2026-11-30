@@ -1,0 +1,30 @@
+export const zhCNApiMessages = {
+  'http.badRequest': '请求格式错误',
+  'http.payloadTooLarge': '请求体过大',
+  'http.unsupportedMediaType': '请求体类型（Content-Type）错误',
+  'http.invalidRequest': '请求不合法',
+  'http.internalError': '服务内部错误',
+  'http.notFound': '接口不存在',
+  'http.dbNotConfigured': '数据库尚未配置',
+  'http.dbUnavailable': '数据库暂时无法连接',
+
+  'auth.unauthorized': '未登录',
+  'auth.invalidCredentials': '用户名或密码不正确',
+  'auth.tooManyLoginAttempts': '登录失败次数过多，请稍后再试',
+  'auth.accountNotFound': '账号不存在',
+  'auth.tooManyPasswordAttempts': '密码校验失败次数过多，请稍后再试',
+  'auth.invalidCurrentPassword': '当前密码不正确',
+  'auth.sessionNotFound': '会话不存在',
+  'auth.csrfBlocked': '跨站请求已拒绝',
+  'auth.invalidApiKey': '访问密钥无效',
+  'auth.retryAfterSeconds': '请在 {seconds} 秒后重试',
+
+  'setup.alreadyCompleted': '已完成初始化',
+  'setup.codeLimited': '初始化码错误次数过多，请稍后重试',
+  'setup.codeInvalid': '初始化码不正确',
+  'setup.dbAlreadyConfigured': '数据库已配置',
+  'setup.dbCheckFailed': '数据库未通过检查',
+
+  'settings.providerIdRequired': '复用已保存密钥时须指定渠道标识',
+  'settings.embeddingNotConfigured': '尚未配置或启用嵌入模型',
+} as const
