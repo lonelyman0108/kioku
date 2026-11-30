@@ -12,6 +12,7 @@ import MemoryIndexRail, { buildRailProjectSlice } from '../components/MemoryInde
 import OrganizeIndexRail from '../components/OrganizeIndexRail.vue'
 import ProjectPickerPopover, {
   filterProjectPickerItems,
+  resolvePickerHighlight,
   stepPickerHighlight,
 } from '../components/ProjectPickerPopover.vue'
 import SceneScopePicker, {
@@ -130,6 +131,18 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
     expect(stepPickerHighlight(-1, 1, 3)).toBe(0)
     expect(stepPickerHighlight(-1, -1, 3)).toBe(2)
     expect(stepPickerHighlight(0, 1, 0)).toBe(-1)
+
+    // 打开时已选中非首位项，一旦输入搜索词且新结果长度超过原索引，高亮必须重置到首项 0
+    const many = [
+      { slug: 'kioku', count: 38 },
+      { slug: 'kioku-plugins', count: 12 },
+      { slug: 'kioku-cli', count: 9 },
+      { slug: 'kioku-docs', count: 5 },
+    ]
+    expect(resolvePickerHighlight(many, '', 'kioku-docs')).toBe(3)
+    expect(resolvePickerHighlight(many, 'kioku', 'kioku-docs')).toBe(0)
+    expect(resolvePickerHighlight([], 'missing', 'kioku-docs')).toBe(-1)
+    expect(resolvePickerHighlight(many, '', null)).toBe(0)
   })
 
   it('MemoryIndexRail 渲染真实三级包含树、3px 边条类与项目 Top 5 + 更多项目触发器，且移除芯片云', async () => {
@@ -513,6 +526,8 @@ describe('全站多维筛选弹层与场景选择器长列表折叠', () => {
     })
     expect(html).toContain('展开其余 2 个')
     expect(html).toContain('展开全部客户端')
+    expect(html).toContain('placeholder="筛选或添加项目"')
+    expect(html).toContain('placeholder="筛选或添加客户端"')
     expect(html).toContain('zeta-hot')
     expect(html).not.toContain('>router<')
   })

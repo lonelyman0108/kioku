@@ -209,18 +209,6 @@ function addCustom(
   draft[inputKey] = ''
 }
 
-function onCustomBlur(
-  event: FocusEvent,
-  key: 'envs' | 'realms' | 'projects' | 'runtimes',
-  inputKey: 'env' | 'realm' | 'project' | 'runtime',
-) {
-  const next = event.relatedTarget as HTMLElement | null
-  const current = (event.target ?? event.currentTarget) as HTMLElement | null
-  // 焦点移至同行候选标签时跳过自动补入，避免把联想过滤词误写为新标签
-  if (next && current?.closest('.scope-chips')?.contains(next)) return
-  addCustom(key, inputKey)
-}
-
 function onCustomEnter(
   event: KeyboardEvent,
   key: 'envs' | 'realms' | 'projects' | 'runtimes',
@@ -296,7 +284,7 @@ function setUniversal() {
                 class="w-28"
                 :disabled="disabled"
                 @keydown.enter="onCustomEnter($event, 'envs', 'env')"
-                @blur="onCustomBlur($event, 'envs', 'env')"
+                @blur="addCustom('envs', 'env')"
               />
               <UButton
                 type="button"
@@ -345,7 +333,7 @@ function setUniversal() {
               class="w-24"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'realms', 'realm')"
-              @blur="onCustomBlur($event, 'realms', 'realm')"
+              @blur="addCustom('realms', 'realm')"
             />
             <UButton
               type="button"
@@ -403,7 +391,6 @@ function setUniversal() {
               class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'projects', 'project')"
-              @blur="onCustomBlur($event, 'projects', 'project')"
             />
             <UButton
               type="button"
@@ -458,11 +445,10 @@ function setUniversal() {
             <UInput
               v-model="draft.runtime"
               size="xs"
-              placeholder="自定义客户端"
-              class="w-28"
+              placeholder="筛选或添加客户端"
+              class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'runtimes', 'runtime')"
-              @blur="onCustomBlur($event, 'runtimes', 'runtime')"
             />
             <UButton
               type="button"

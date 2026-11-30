@@ -212,7 +212,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryIndexRail).toContain('health-budget-btn')
     expect(memoryIndexRail).toContain('预览终端加载')
     expect(memoriesPage).toContain('<BootPreviewDrawer')
-    expect(sceneScopePicker).toContain('自定义客户端')
+    expect(sceneScopePicker).toContain('筛选或添加客户端')
     expect(memoryEditor).toContain('pinPopoverOpen')
     expect(memoryEditor).toContain('scopePopoverOpen')
     expect(memoryEditor).toContain('is-single-col')

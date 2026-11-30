@@ -20,6 +20,21 @@ export function stepPickerHighlight(current: number, delta: 1 | -1, length: numb
   if (current < 0 || current >= length) return delta > 0 ? 0 : length - 1
   return (current + delta + length) % length
 }
+
+// 计算弹层打开或关键词变化时的默认高亮索引：输入搜索词时始终落到首个匹配项，空词时定位当前选中项
+export function resolvePickerHighlight(
+  items: readonly ProjectRailItem[],
+  query: string,
+  selected: string | null,
+): number {
+  if (!items.length) return -1
+  if (query.trim()) return 0
+  if (selected) {
+    const idx = items.findIndex((item) => item.slug === selected)
+    if (idx >= 0) return idx
+  }
+  return 0
+}
 </script>
 
 <script setup lang="ts">
@@ -127,12 +142,15 @@ watch(open, async (isOpen) => {
     return
   }
   query.value = ''
-  const selectedIdx = props.selected
-    ? props.projects.findIndex((item) => item.slug === props.selected)
-    : -1
-  highlightedIndex.value = selectedIdx >= 0 ? selectedIdx : props.projects.length > 0 ? 0 : -1
+  highlightedIndex.value = resolvePickerHighlight(props.projects, '', props.selected)
   await nextTick()
   inputRef.value?.focus()
+  scrollHighlightedIntoView()
+})
+
+watch(query, (nextQuery) => {
+  if (!open.value) return
+  highlightedIndex.value = resolvePickerHighlight(filteredItems.value, nextQuery, props.selected)
   scrollHighlightedIntoView()
 })
 
