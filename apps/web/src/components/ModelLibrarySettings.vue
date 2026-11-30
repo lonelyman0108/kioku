@@ -325,11 +325,11 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
 import ConsequenceModal from './ConsequenceModal.vue'
-import ModelSettingsShell, {
+import SettingsPaneShell, {
   formatProbeMessage,
   useModelProbe,
   useModelsSettingsSync,
-} from './ModelSettingsShell.vue'
+} from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
 
@@ -736,9 +736,11 @@ async function save() {
 </script>
 
 <template>
-  <ModelSettingsShell
+  <SettingsPaneShell
     title="模型库"
     canvas-max="1060px"
+    has-save-bar
+    show-usage-link
     :status-pill="statusPill"
     :query="settingsQuery"
     :dirty-changes="dirtyChanges"
@@ -831,8 +833,8 @@ async function save() {
         v-for="pv in providerViews"
         :key="pv.provider.id"
         :ref="(el) => setProviderSectionRef(pv.provider.id, el)"
-        class="min-w-0 border bg-default"
-        :class="pv.provider.enabled ? 'border-accented' : 'border-default'"
+        class="k-card"
+        :class="pv.provider.enabled ? 'border-accented' : ''"
         :aria-label="pv.title"
       >
         <div
@@ -848,12 +850,12 @@ async function save() {
           >
             <UIcon
               :name="pv.expanded ? icons.chevronDown : icons.chevronRight"
-              class="inline-block size-4 flex-none text-muted"
+              class="k-icon-16 k-icon-muted"
               aria-hidden="true"
             />
             <UIcon
               :name="icons.plug"
-              class="inline-block size-[15px] flex-none"
+              class="k-icon-15"
               :class="pv.provider.enabled ? 'text-toned' : 'text-dimmed'"
               aria-hidden="true"
             />
@@ -863,14 +865,10 @@ async function save() {
             >
               {{ pv.title }}
             </span>
-            <span
-              v-if="pv.isDraft"
-              class="border border-accented bg-default px-1.5 py-px text-xs/snug whitespace-nowrap text-toned"
-              >草稿</span
-            >
+            <span v-if="pv.isDraft" class="k-tag">草稿</span>
             <code
               v-if="pv.baseUrlDisplay"
-              class="provider-head-url font-mono text-xs/snug text-muted"
+              class="k-truncate max-w-[min(100%,24rem)] font-mono text-xs/snug text-muted"
               :title="pv.baseUrlDisplay"
               >{{ pv.baseUrlDisplay }}</code
             >
@@ -880,7 +878,7 @@ async function save() {
             <span
               v-for="slot in pv.boundSlots"
               :key="slot"
-              class="border border-rule bg-default px-1.5 py-px text-xs/snug whitespace-nowrap text-highlighted"
+              class="k-tag border-rule text-highlighted"
               >{{ MODEL_SLOT_LABELS[slot] }}</span
             >
           </button>
@@ -891,14 +889,10 @@ async function save() {
             />
             <span
               v-if="pv.boundSlots.length > 0"
-              class="inline-flex items-center gap-1 border border-default bg-default px-1.5 py-0.5 text-xs whitespace-nowrap text-muted"
+              class="k-tag is-neutral bg-default"
               :title="`正被「${pv.boundText}」选用，前往功能选用解除绑定后可删除`"
             >
-              <UIcon
-                :name="icons.lock"
-                class="inline-block size-3.5 flex-none"
-                aria-hidden="true"
-              />
+              <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
               <span>使用中</span>
             </span>
             <UButton
@@ -958,7 +952,7 @@ async function save() {
               <template #hint>
                 <span class="text-xs" :class="pv.keyHintClass">{{ pv.keyHint }}</span>
               </template>
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+              <div class="k-input-row flex-wrap gap-x-2.5 gap-y-2">
                 <UInput
                   v-model="pv.provider.apiKey"
                   :type="pv.showApiKey ? 'text' : 'password'"
@@ -970,7 +964,6 @@ async function save() {
                 />
                 <UButton
                   type="button"
-                  size="sm"
                   color="neutral"
                   variant="outline"
                   :icon="pv.showApiKey ? icons.hide : icons.reveal"
@@ -998,15 +991,9 @@ async function save() {
               <div
                 class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-highlighted"
               >
-                <UIcon
-                  :name="icons.models"
-                  class="inline-block size-3.5 flex-none text-muted"
-                  aria-hidden="true"
-                />
+                <UIcon :name="icons.models" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                 <span>模型清单</span>
-                <span class="text-xs font-normal text-muted tabular-nums"
-                  >（{{ pv.models.length }}）</span
-                >
+                <span class="k-count">（{{ pv.models.length }}）</span>
               </div>
               <UButton
                 type="button"
@@ -1088,12 +1075,9 @@ async function save() {
                       class="model-usage-list"
                       title="解除绑定后可更改类型或删除"
                     >
-                      <span
-                        v-for="slot in mv.boundSlots"
-                        :key="slot"
-                        class="border border-accented bg-muted px-1.5 py-px text-xs/snug whitespace-nowrap text-toned"
-                        >{{ MODEL_SLOT_LABELS[slot] }}</span
-                      >
+                      <span v-for="slot in mv.boundSlots" :key="slot" class="k-tag bg-muted">{{
+                        MODEL_SLOT_LABELS[slot]
+                      }}</span>
                     </div>
                     <span v-else class="text-xs text-dimmed">未占用</span>
                   </div>
@@ -1112,14 +1096,10 @@ async function save() {
                     />
                     <span
                       v-if="mv.boundSlots.length > 0"
-                      class="inline-flex items-center gap-1 border border-default bg-muted px-2 py-1 text-xs whitespace-nowrap text-muted"
+                      class="k-tag is-neutral min-h-[26px] bg-muted px-2"
                       :title="`正被「${mv.boundText}」选用，解除绑定后可更改类型或删除`"
                     >
-                      <UIcon
-                        :name="icons.lock"
-                        class="inline-block size-3.5 flex-none"
-                        aria-hidden="true"
-                      />
+                      <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
                       <span>已绑定</span>
                     </span>
                     <UButton
@@ -1144,7 +1124,7 @@ async function save() {
                 >
                   <UIcon
                     :name="mv.probe.ok ? icons.checkCircle : icons.error"
-                    class="mt-0.5 inline-block size-3.5 flex-none"
+                    class="k-icon-14 mt-0.5"
                     aria-hidden="true"
                   />
                   <span class="tabular-nums">{{ formatProbeMessage(mv.probe) }}</span>
@@ -1168,7 +1148,7 @@ async function save() {
         />
       </div>
     </div>
-  </ModelSettingsShell>
+  </SettingsPaneShell>
 
   <ConsequenceModal
     :open="pendingDeleteProvider !== null"
@@ -1185,12 +1165,6 @@ async function save() {
 .provider-head-toggle {
   cursor: pointer;
   padding: 2px 0;
-}
-.provider-head-url {
-  max-width: min(100%, 24rem);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .provider-fields-grid {
   display: grid;

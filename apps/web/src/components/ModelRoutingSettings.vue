@@ -238,11 +238,11 @@ import { icons } from '../icons'
 import { reasoningEffortDescriptions, reasoningEffortWireValues } from '../labels'
 import { settingsRoute } from '../routes'
 import Hint from './Hint.vue'
-import ModelSettingsShell, {
+import SettingsPaneShell, {
   formatProbeMessage,
   useModelProbe,
   useModelsSettingsSync,
-} from './ModelSettingsShell.vue'
+} from './SettingsPaneShell.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SectionHeading from './ui/SectionHeading.vue'
@@ -537,8 +537,10 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
 </script>
 
 <template>
-  <ModelSettingsShell
+  <SettingsPaneShell
     title="功能选用"
+    has-save-bar
+    show-usage-link
     :status-pill="statusPill"
     :query="settingsQuery"
     :dirty-changes="dirtyChanges"
@@ -572,7 +574,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
       />
     </template>
 
-    <section v-for="slot in slotPanels" :key="slot.id" class="paper-section">
+    <section v-for="slot in slotPanels" :key="slot.id" class="k-section">
       <SectionHeading :title="slot.title" :icon="slot.icon" :level="2">
         <template #actions>
           <span class="text-xs whitespace-nowrap" :class="slot.stateClass">{{
@@ -604,7 +606,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
         </UFormField>
         <div
           v-if="draft.fast.mode === 'inherit'"
-          class="flex flex-wrap items-center gap-x-1.5 gap-y-1 border border-default bg-muted px-3 py-2 text-[13px]/normal wrap-anywhere"
+          class="k-card flex flex-wrap items-center gap-x-1.5 gap-y-1 bg-muted px-3 py-2 text-[13px]/normal wrap-anywhere"
         >
           <span class="text-muted">当前实际使用：</span>
           <span v-if="resolvedOrganizeTarget" class="text-highlighted">
@@ -644,7 +646,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           />
           <p
             v-if="slot.target"
-            class="mt-1.5 mb-0 flex flex-wrap items-center gap-x-[7px] gap-y-1 text-xs/normal wrap-anywhere text-muted max-sm:gap-x-2.5"
+            class="mt-1.5 mb-0 flex flex-wrap items-center gap-x-[7px] gap-y-1 text-xs/normal wrap-anywhere text-muted max-md:gap-x-2.5"
           >
             <span>渠道：{{ slot.target.provider.name }}</span>
             <span class="status-sep" aria-hidden="true">·</span>
@@ -710,14 +712,10 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             @update:model-value="(val) => updateSlotEffort(slot.id, val as ReasoningEffort)"
           />
           <span
-            class="inline-flex min-h-[30px] items-center gap-1.5 border border-accented bg-muted px-[9px] py-1 text-xs/snug text-toned"
+            class="k-tag min-h-[30px] gap-1.5 bg-muted px-[9px] py-1"
             :class="{ 'opacity-60': slot.effortDisabled }"
           >
-            <UIcon
-              :name="icons.gauge"
-              class="inline-block size-[13px] flex-none text-muted"
-              aria-hidden="true"
-            />
+            <UIcon :name="icons.gauge" class="k-icon-13 k-icon-muted" aria-hidden="true" />
             <span>{{
               slot.effortWire
                 ? `思考档位：${reasoningEffortLabels[slot.effort]}（${slot.effortWire}）`
@@ -748,13 +746,13 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             <div class="mb-0.5 inline-flex items-center gap-[5px] text-xs font-semibold text-muted">
               <UIcon
                 :name="coverageInfo.icon"
-                class="summary-label-icon inline-block size-3.5 flex-none"
+                class="k-icon-14"
                 :class="coverageInfo.iconClass"
                 aria-hidden="true"
               />
               <span>{{ coverageInfo.running ? '向量索引补齐中' : '向量索引覆盖率' }}</span>
             </div>
-            <div class="flex flex-wrap items-baseline gap-1.5 max-sm:gap-x-2.5">
+            <div class="flex flex-wrap items-baseline gap-1.5 max-md:gap-x-2.5">
               <strong class="text-lg font-semibold text-highlighted tabular-nums">{{
                 coverageInfo.figure
               }}</strong>
@@ -810,5 +808,5 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
         </p>
       </section>
     </section>
-  </ModelSettingsShell>
+  </SettingsPaneShell>
 </template>
