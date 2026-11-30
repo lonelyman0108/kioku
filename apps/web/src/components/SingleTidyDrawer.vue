@@ -1233,6 +1233,7 @@ const drawerDescription = computed(() =>
   font-size: 13px;
 }
 .archived-head {
+  flex-wrap: nowrap;
   justify-content: flex-start;
   gap: 5px;
   padding: 7px 12px;

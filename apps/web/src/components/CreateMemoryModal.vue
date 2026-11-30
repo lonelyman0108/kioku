@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
         </NoteLine>
 
         <!-- 默认折叠的高级属性与场景，首屏直接展示核心编辑与创建按钮 -->
-        <div class="k-disclosure attrs-collapse">
+        <div class="k-disclosure">
           <button
             type="button"
             class="attrs-toggle"
