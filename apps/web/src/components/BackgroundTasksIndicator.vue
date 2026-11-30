@@ -731,10 +731,17 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               class="issue-item"
               :class="{ 'is-partial': item.outcome === 'partial' }"
             >
-              <div class="issue-top">
-                <span class="issue-name">{{ item.title }}</span>
-                <span class="k-tag" :class="outcomeTone(item.outcome)">
-                  {{ outcomeTagText(item) }}
+              <div class="issue-top flex min-w-0 items-center justify-between gap-2">
+                <span class="flex min-w-0 flex-1 items-center gap-1.5">
+                  <span
+                    class="k-truncate text-[13px] font-semibold text-highlighted"
+                    :title="item.title"
+                  >
+                    {{ item.title }}
+                  </span>
+                  <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
+                    {{ outcomeTagText(item) }}
+                  </span>
                 </span>
                 <time
                   class="item-time"
@@ -1078,13 +1085,21 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             <ul v-if="archivedHistory.length > 0" class="archived-list">
               <li v-for="item in archivedHistory" :key="item.key" class="archived-item">
                 <div class="archived-main">
-                  <div class="archived-top">
-                    <span class="archived-title">{{ item.title }}</span>
-                    <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral"> 定时 </span>
-                    <span class="k-tag" :class="outcomeTone(item.outcome)">
-                      {{ outcomeTagText(item) }}
+                  <div class="archived-top flex min-w-0 items-center justify-between gap-2">
+                    <span class="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span class="k-truncate font-medium text-highlighted" :title="item.title">
+                        {{ item.title }}
+                      </span>
+                      <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral shrink-0">
+                        定时
+                      </span>
+                      <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
+                        {{ outcomeTagText(item) }}
+                      </span>
+                      <span v-if="item.retriedByRunId" class="k-tag is-neutral shrink-0">
+                        已重试
+                      </span>
                     </span>
-                    <span v-if="item.retriedByRunId" class="k-tag is-neutral">已重试</span>
                     <time
                       class="item-time"
                       :datetime="item.finishedAt"
@@ -1313,17 +1328,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 .issue-item.is-partial {
   border-left-color: var(--ui-warning);
 }
-.issue-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.issue-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
 .issue-reason {
   font-size: 12px;
   line-height: 1.5;
@@ -1374,7 +1378,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 
 .item-time {
-  margin-left: auto;
+  flex: none;
   font-size: 12px;
   color: var(--ui-text-dimmed);
   white-space: nowrap;
@@ -1626,16 +1630,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-}
-.archived-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.archived-title {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
 }
 .archived-summary {
   line-height: 1.5;
