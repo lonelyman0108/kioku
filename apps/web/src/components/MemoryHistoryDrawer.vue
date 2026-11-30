@@ -281,6 +281,9 @@ watch(open, (visible) => {
     activeItemId.value = null
     inspectTab.value = 'diff'
     mobileDetailOpen.value = false
+    attrExpanded.value = false
+    restoringItem.value = null
+    restoreError.value = null
     clearAllFilters()
     appliedFocusId.value = null
   }
@@ -536,7 +539,7 @@ async function confirmRestore() {
                     :icon="icons.foldVertical"
                     @click="diffViewerRef?.resetExpansion()"
                   >
-                    重新折叠
+                    重新收起
                   </UButton>
                 </template>
               </div>

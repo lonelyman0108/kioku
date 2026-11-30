@@ -174,9 +174,9 @@ function summarizeDreamRun(run: DreamState['recentRuns'][number]): string {
     return run.error?.trim() || '当前无可整理项'
   }
   const bits: string[] = []
-  if (run.suggested > 0) bits.push(`新增 ${run.suggested} 条建议`)
-  else bits.push('无新增建议')
   if (run.considered > 0) bits.push(`核查 ${run.considered} 条`)
+  if (run.suggested > 0) bits.push(`生成 ${run.suggested} 条建议`)
+  else bits.push('无新增建议')
   if (run.failedItems?.length) bits.push(`失败 ${run.failedItems.length} 条`)
   return bits.join(' · ')
 }

@@ -540,7 +540,7 @@ async function confirmRevoke() {
                     >
                     <span v-else-if="!item.allowedRealms.length" class="k-tag">
                       <UIcon :name="icons.lock" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                      <span>仅通用</span>
+                      <span>仅通用记忆</span>
                     </span>
                     <span v-for="r in item.allowedRealms ?? []" :key="`r:${r}`" class="k-tag">
                       <UIcon
@@ -548,7 +548,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>场域:{{ r }}</span>
+                      <span>场域：{{ r }}</span>
                     </span>
                     <span
                       v-for="f in item.focusRealms ?? []"
@@ -560,7 +560,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>聚焦:{{ f }}</span>
+                      <span>聚焦：{{ f }}</span>
                     </span>
                     <span class="k-tag is-neutral">
                       <UIcon
@@ -754,7 +754,7 @@ async function confirmRevoke() {
         `旧访问密钥（${rotatingTarget?.prefix ?? ''}）将立即失效，正在使用该密钥的终端将断开连接。`,
         '新访问密钥沿用原有权限范围与允许场域，明文仅在确认后显示一次。',
       ]"
-      action="确认轮换"
+      action="轮换密钥"
       :action-icon="icons.rotate"
       :busy="rotateBusy"
       :error="rotateError"
@@ -792,7 +792,7 @@ async function confirmRevoke() {
       </template>
       <template #footer>
         <div class="flex w-full justify-end">
-          <UButton :icon="icons.check" @click="rotatedSecret = null">我已保存</UButton>
+          <UButton :icon="icons.check" @click="rotatedSecret = null">已保存，关闭</UButton>
         </div>
       </template>
     </UModal>
@@ -804,7 +804,7 @@ async function confirmRevoke() {
         '使用该访问密钥的终端与插件将立即失去访问权限。',
         '吊销后不可恢复，如需继续接入请重新签发。',
       ]"
-      action="确认吊销"
+      action="吊销密钥"
       :action-icon="icons.revoked"
       :busy="revokeBusy"
       :error="revokeError"

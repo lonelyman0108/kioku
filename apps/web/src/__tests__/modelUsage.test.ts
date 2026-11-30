@@ -197,12 +197,12 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     previewDraft.capturePreview = true
     previewDraft.previewHours = null
     expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([
-      { label: '排障内容预览', before: '已关闭', after: '已开启（手动关闭）' },
+      { label: '排障内容预览', before: '已关闭', after: '已开启（不自动关闭）' },
     ])
     previewDraft.capturePreview = false
     expect(collectModelUsageConfigChanges(previewDraft, snapshot)).toEqual([])
 
-    // 已开启手动关闭的快照：改时长后改回手动关闭归零
+    // 已开启不自动关闭的快照：改时长后改回不自动关闭归零
     const openSnap = createModelUsageConfigSnapshot({
       ...serverCfg,
       capturePreview: true,
@@ -214,7 +214,7 @@ describe('模型调用用量格式化与分页辅助函数', () => {
       previewHours: 72,
     }
     expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([
-      { label: '排障预览自动关闭时长', before: '手动关闭', after: '72 小时' },
+      { label: '排障预览自动关闭时长', before: '不自动关闭', after: '72 小时' },
     ])
     openDraft.previewHours = null
     expect(collectModelUsageConfigChanges(openDraft, openSnap)).toEqual([])
@@ -286,13 +286,13 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     const addChanges = collectModelUsageConfigChanges(addDraft, snapshot)
     expect(addChanges).toEqual([
       {
-        label: '新增单价 · deepseek-chat',
-        before: '无',
+        label: '添加单价 · deepseek-chat',
+        before: '—',
         after: '对话 · CNY 输入 2 / 缓存 0.2 / 输出 3',
       },
       {
-        label: '新增单价（第 4 行）',
-        before: '无',
+        label: '添加单价（第 4 行）',
+        before: '—',
         after: '未填写模型名称（对话 · USD 输入 0 / 缓存 0 / 输出 0）',
       },
     ])

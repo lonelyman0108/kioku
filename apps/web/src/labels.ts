@@ -253,8 +253,8 @@ export const dreamTriggerLabels: Record<DreamTrigger, string> = {
 
 export const dreamOutcomeLabels: Record<DreamOutcome, string> = {
   ok: '完成',
-  partial: '部分完成',
-  skipped: '跳过',
+  partial: '部分失败',
+  skipped: '无变更',
   cancelled: '已取消',
   failed: '失败',
 }

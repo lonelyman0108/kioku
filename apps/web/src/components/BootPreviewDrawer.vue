@@ -171,7 +171,7 @@ function resetDefaults() {
           :icon="icons.restore"
           @click="resetDefaults"
         >
-          恢复默认
+          重置默认
         </UButton>
         <UButton
           size="xs"

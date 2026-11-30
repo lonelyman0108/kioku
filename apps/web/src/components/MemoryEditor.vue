@@ -262,15 +262,15 @@ const dirtyChanges = computed<SaveBarChange[]>(() => {
   const list: SaveBarChange[] = []
   const normTitle = form.title.trim()
   if (normTitle !== e.title) {
-    list.push({ label: '标题', before: e.title || '（空）', after: normTitle || '（空）' })
+    list.push({ label: '标题', before: e.title || '未设置', after: normTitle || '已清空' })
   }
   const normSummary = form.summary.replace(/[\r\n]+/g, ' ').trim()
   const baseSummary = e.summary?.trim() ?? ''
   if (normSummary !== baseSummary) {
     list.push({
       label: '现行概要',
-      before: baseSummary || '（空）',
-      after: normSummary || '（空）',
+      before: baseSummary || '未设置',
+      after: normSummary || '已清空',
     })
   }
   if (form.content !== e.content) {
@@ -285,8 +285,8 @@ const dirtyChanges = computed<SaveBarChange[]>(() => {
   if (normDisclosure !== baseDisclosure) {
     list.push({
       label: e.kind === 'episode' ? '信号要点' : '召回时机',
-      before: baseDisclosure || '（空）',
-      after: normDisclosure || '（空）',
+      before: baseDisclosure || '未设置',
+      after: normDisclosure || '已清空',
     })
   }
   const baseBootMode = effectiveBootMode(e)
@@ -300,8 +300,8 @@ const dirtyChanges = computed<SaveBarChange[]>(() => {
   if (!sameList(form.topics, e.topics)) {
     list.push({
       label: '主题',
-      before: e.topics.join('、') || '（无）',
-      after: normalizeSlugList(form.topics).join('、') || '（无）',
+      before: e.topics.join('、') || '未设置',
+      after: normalizeSlugList(form.topics).join('、') || '已清空',
     })
   }
   if (!sameList(scope.value.envs, e.envs)) {
@@ -538,7 +538,7 @@ async function save(overrideExpectedVersion?: number) {
     if (err instanceof ApiError && err.status === 409) {
       saveConflict.value = true
       toast.add({
-        title: err.message || '记忆已被更新，请先加载最新或以最新版本覆写保存',
+        title: err.message || '记忆已被更新，请先加载最新或以最新版本覆盖保存',
         color: 'warning',
       })
       scrollConflictIntoView()
@@ -1615,10 +1615,10 @@ const scopeTags = computed(() => {
   const e = entry.value
   if (!e) return []
   return [
-    ...e.envs.map((v) => `环境:${envDisplayName(v)}`),
-    ...e.realms.map((v) => `场域:${v}`),
-    ...e.projects.map((v) => `项目:${v}`),
-    ...e.runtimes.map((v) => `客户端:${runtimeName(v)}`),
+    ...e.envs.map((v) => `环境：${envDisplayName(v)}`),
+    ...e.realms.map((v) => `场域：${v}`),
+    ...e.projects.map((v) => `项目：${v}`),
+    ...e.runtimes.map((v) => `客户端：${runtimeName(v)}`),
   ]
 })
 
@@ -2149,7 +2149,7 @@ defineExpose({
                 :aria-label="`复制短 ID ${entry.shortId}`"
                 @click="copyShortId"
               >
-                <span class="status-id-prefix">ID:</span>
+                <span class="status-id-prefix">ID：</span>
                 <code class="status-id-code font-mono">{{ entry.shortId }}</code>
                 <UIcon
                   :name="shortIdCopied ? icons.check : icons.copy"
@@ -2279,11 +2279,11 @@ defineExpose({
                 </template>
                 <template v-else-if="latestServerDetail">
                   该记忆已更新至版本 {{ latestServerDetail.entry.version }}（当前草稿基于版本
-                  {{ entry.version }}），请加载最新或以最新版本覆写保存。
+                  {{ entry.version }}），请加载最新或以最新版本覆盖保存。
                 </template>
                 <template v-else>
                   保存发生版本冲突（当前草稿基于版本
-                  {{ entry.version }}），请先刷新最新版本后再选择加载或覆写。
+                  {{ entry.version }}），请先刷新最新版本后再选择加载或覆盖保存。
                 </template>
                 <template #actions>
                   <UButton
@@ -2322,7 +2322,7 @@ defineExpose({
                     "
                     @click="overwriteWithLatestVersion"
                   >
-                    以最新版本覆写保存
+                    以最新版本覆盖保存
                   </UButton>
                 </template>
               </NoteLine>
@@ -2505,7 +2505,7 @@ defineExpose({
                         v-model="linkQueryInput"
                         size="xs"
                         :icon="icons.search"
-                        placeholder="按标题或短 ID 查找"
+                        placeholder="搜索标题或短 ID…"
                         class="w-full"
                       />
                     </div>
@@ -2553,7 +2553,7 @@ defineExpose({
                         v-model="credQuery"
                         size="xs"
                         :icon="icons.search"
-                        placeholder="按名称、标识或字段查找"
+                        placeholder="搜索名称、标识或字段…"
                         class="w-full"
                       />
                     </div>
@@ -2631,7 +2631,7 @@ defineExpose({
                 :title="
                   hasSelectedText
                     ? '将当前选中文本转存为托管凭据并原地替换为占位符'
-                    : '先在正文选中一段敏感文本再点击转存'
+                    : '先在正文选中一段敏感文本再转存'
                 "
                 @mousedown.prevent
                 @click="openCaptureForSelection"
@@ -2732,7 +2732,7 @@ defineExpose({
               :changes="dirtyChanges"
               always-show
               submit-type="button"
-              discard-label="取消"
+              discard-label="放弃"
               :save-shortcut="SAVE_SHORTCUT_KEYS"
               @discard="requestCancelEditing"
               @save="save()"

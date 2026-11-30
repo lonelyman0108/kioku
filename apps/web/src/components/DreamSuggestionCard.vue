@@ -664,7 +664,7 @@ function loadLatestBaseContent() {
   const base = baseEntry.value
   if (!base) return
   draft.content = base.content
-  toast.add({ title: '已载入原记忆最新正文', color: 'neutral' })
+  toast.add({ title: '已加载原记忆最新正文', color: 'neutral' })
 }
 
 function discardDraft() {
@@ -1011,13 +1011,13 @@ const syncBanner = computed<{
     let text = '原记忆自建议生成后已有变动，直接应用可能冲突；可核对后重试或忽略。'
     if (canRecalculate.value && isRevisableKind.value) {
       text =
-        '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「仅重算此记忆」、按说明修订或忽略。'
+        '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「仅重算此记忆」、按说明修订或忽略。'
     } else if (canRecalculate.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「仅重算此记忆」或忽略。'
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「仅重算此记忆」或忽略。'
     } else if (isRevisableKind.value && hasChatModel.value) {
       text = '原记忆自建议生成后已有变动，直接应用可能冲突；可按说明修订、编辑核对或忽略。'
     } else if (!isMarkStale.value && !isLinkEntries.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可点击「编辑后应用」核对或忽略。'
+      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「编辑后应用」核对或忽略。'
     }
     return {
       tone: 'warning',
@@ -1036,9 +1036,9 @@ const syncBanner = computed<{
 })
 
 const primaryApplyLabel = computed(() => {
-  if (isAlreadySatisfied.value) return '确认归档'
-  if (isMarkStale.value) return '确认移入回收站'
-  if (isMergeDuplicates.value) return '确认合并'
+  if (isAlreadySatisfied.value) return '归档建议'
+  if (isMarkStale.value) return '移入回收站'
+  if (isMergeDuplicates.value) return '合并重复'
   if (isLinkEntries.value) return `应用所选（${selectedLinkShortIds.value.length} 条）`
   return isInspector.value ? '应用改动' : '应用'
 })
@@ -1280,7 +1280,7 @@ const editDriftNotice = computed(() => {
   if (syncState.value === 'replayable') {
     return '原记忆自建议生成后已有变动：仅修改标题、概要或属性时会自动保留最新正文并兼容应用；若改动正文将以当前内容覆盖最新记忆。'
   }
-  return '原记忆自建议生成后已有变动，当前草稿正文基于旧版本生成；保存并应用将以当前编辑正文覆盖最新记忆，请先核对对比或载入最新原正文。'
+  return '原记忆自建议生成后已有变动，当前草稿正文基于旧版本生成；保存并应用将以当前编辑正文覆盖最新记忆，请先核对对比或加载最新原正文。'
 })
 
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
@@ -1793,7 +1793,7 @@ defineExpose({
                   :disabled="busy || disabled || reviseBusy"
                   @click="loadLatestBaseContent"
                 >
-                  载入最新原正文
+                  加载最新原正文
                 </UButton>
                 <UButton
                   size="xs"
@@ -1970,7 +1970,7 @@ defineExpose({
                       :mark-missing="false"
                       compact
                     />
-                    <template v-else>暂无</template>
+                    <template v-else>未设置</template>
                   </span>
                 </div>
                 <div class="summary-row">
@@ -1983,7 +1983,7 @@ defineExpose({
                       :mark-missing="false"
                       compact
                     />
-                    <template v-else>将清空概要</template>
+                    <template v-else>已清空</template>
                   </span>
                 </div>
               </div>
@@ -2155,7 +2155,7 @@ defineExpose({
                 <div v-if="hasTopicsChange && baseEntry" class="k-compare-strip title-compare">
                   <span class="compare-label">主题收敛</span>
                   <span class="k-compare-old">
-                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
+                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
                   </span>
                   <UIcon
                     :name="icons.inherits"
@@ -2163,7 +2163,7 @@ defineExpose({
                     aria-hidden="true"
                   />
                   <span class="k-compare-new">
-                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
+                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
                   </span>
                 </div>
 
@@ -2175,7 +2175,7 @@ defineExpose({
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">将清空概要</span>
+                  <span class="k-compare-new">已清空</span>
                 </div>
                 <div
                   v-else-if="suggestion.proposedSummary?.trim()"
@@ -2584,7 +2584,7 @@ defineExpose({
                 >
                   <span class="compare-label">主题收敛</span>
                   <span class="k-compare-old">
-                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
+                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
                   </span>
                   <UIcon
                     :name="icons.inherits"
@@ -2592,7 +2592,7 @@ defineExpose({
                     aria-hidden="true"
                   />
                   <span class="k-compare-new">
-                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
+                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
                   </span>
                 </div>
 
@@ -2607,7 +2607,7 @@ defineExpose({
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">将清空概要</span>
+                  <span class="k-compare-new">已清空</span>
                 </div>
                 <div
                   v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
@@ -2924,7 +2924,7 @@ defineExpose({
               :disabled="busy || disabled || reviseBusy"
               @click="requestCloseEditor"
             >
-              <span>取消编辑</span>
+              <span>退出编辑</span>
               <span class="k-kbd-hint" aria-hidden="true">
                 <UKbd value="escape" variant="subtle" />
               </span>
@@ -3072,7 +3072,7 @@ defineExpose({
               :disabled="busy || disabled || reviseBusy"
               @click="loadLatestBaseContent"
             >
-              载入最新原正文
+              加载最新原正文
             </UButton>
             <UButton
               size="xs"
@@ -3398,11 +3398,11 @@ defineExpose({
         >
           <span class="compare-label">主题收敛</span>
           <span class="k-compare-old">
-            {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设主题' }}
+            {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
           </span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
           <span class="k-compare-new">
-            {{ effectiveTopics.length ? effectiveTopics.join('、') : '清空主题' }}
+            {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
           </span>
         </div>
 
@@ -3414,7 +3414,7 @@ defineExpose({
           <span class="compare-label">现行概要</span>
           <span class="k-compare-old">{{ baseEntry.summary }}</span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">将清空概要</span>
+          <span class="k-compare-new">已清空</span>
         </div>
         <div
           v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
@@ -3764,7 +3764,7 @@ defineExpose({
           :disabled="busy || disabled || reviseBusy"
           @click="requestCloseEditor"
         >
-          取消编辑
+          退出编辑
         </UButton>
       </template>
     </footer>
@@ -3783,10 +3783,10 @@ defineExpose({
   <ConsequenceModal
     :open="pendingSecretConfirm !== null"
     tone="error"
-    title="确认含疑似明文凭据并应用？"
+    title="仍应用含疑似明文凭据的建议？"
     :title-icon="icons.shieldAlert"
     :consequences="secretConfirmConsequences"
-    action="仍确认应用"
+    action="仍以明文应用"
     :action-icon="icons.warning"
     :busy="busy"
     @confirm="confirmSecretApply"

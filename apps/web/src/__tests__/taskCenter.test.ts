@@ -316,17 +316,17 @@ describe('taskCenter', () => {
     expect(latestFailedTimestamp(merged)).toBe(tPartial3)
 
     const item1 = merged.find((item) => item.id === 'p-1')
-    expect(item1?.summary).toBe('无新增建议 · 核查 4 条 · 失败 1 条')
+    expect(item1?.summary).toBe('核查 4 条 · 无新增建议 · 失败 1 条')
     expect(item1?.errorDetail).toBe(
       '本批 4 条中 2 条失败：m-234xyz（对话模型输出达到长度上限被截断）',
     )
 
     const item2 = merged.find((item) => item.id === 'p-2')
-    expect(item2?.summary).toBe('新增 2 条建议 · 核查 5 条 · 失败 1 条')
+    expect(item2?.summary).toBe('核查 5 条 · 生成 2 条建议 · 失败 1 条')
     expect(item2?.errorDetail).toBe('测试词条：对话模型输出达到长度上限被截断')
 
     const item3 = merged.find((item) => item.id === 'p-3')
-    expect(item3?.summary).toBe('新增 1 条建议 · 核查 6 条')
+    expect(item3?.summary).toBe('核查 6 条 · 生成 1 条建议')
     expect(item3?.errorDetail).toBe('连续触发上游限流，提前停止')
   })
 

@@ -109,16 +109,16 @@ export function buildKeyOptionDescription(key: ApiKeyView): string {
 
 export function buildKeyTraits(key: ApiKeyView | null): string[] {
   if (!key) return ['不限场域', '无客户端上限']
-  const traits: string[] = [`客户端:${runtimeName(key.runtimeFamily)}`]
-  if (key.envs.length) traits.push(`环境:${key.envs.map(envDisplayName).join('/')}`)
+  const traits: string[] = [`客户端：${runtimeName(key.runtimeFamily)}`]
+  if (key.envs.length) traits.push(`环境：${key.envs.map(envDisplayName).join('/')}`)
   if (key.allowedRealms === null) {
-    traits.push('允许:不限场域')
+    traits.push('允许：不限场域')
   } else if (key.allowedRealms.length > 0) {
-    traits.push(`允许:${key.allowedRealms.join('/')}`)
+    traits.push(`允许：${key.allowedRealms.join('/')}`)
   } else {
-    traits.push('允许:仅通用')
+    traits.push('允许：仅通用记忆')
   }
-  if (key.focusRealms?.length) traits.push(`聚焦:${key.focusRealms.join('/')}`)
+  if (key.focusRealms?.length) traits.push(`聚焦：${key.focusRealms.join('/')}`)
   return traits
 }
 
@@ -157,12 +157,12 @@ export function buildDifferentialScopeTags(
   bucket?: BootBucket,
 ): ScopeTagView[] {
   const tags: ScopeTagView[] = []
-  for (const p of item.projects) tags.push({ key: `p:${p}`, text: `项目:${p}`, mono: true })
+  for (const p of item.projects) tags.push({ key: `p:${p}`, text: `项目：${p}`, mono: true })
   for (const rt of item.runtimes) {
-    tags.push({ key: `rt:${rt}`, text: `客户端:${runtimeName(rt)}` })
+    tags.push({ key: `rt:${rt}`, text: `客户端：${runtimeName(rt)}` })
   }
-  for (const e of item.envs) tags.push({ key: `e:${e}`, text: `环境:${envDisplayName(e)}` })
-  for (const r of item.realms) tags.push({ key: `r:${r}`, text: `场域:${r}` })
+  for (const e of item.envs) tags.push({ key: `e:${e}`, text: `环境：${envDisplayName(e)}` })
+  for (const r of item.realms) tags.push({ key: `r:${r}`, text: `场域：${r}` })
   if (!tags.length && bucket && bucket !== 'global') {
     tags.push({ key: 'global', text: '全局通用' })
   }

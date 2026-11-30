@@ -103,7 +103,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(keysSettings).toContain('.key-ledger-main {\n    flex: none;\n    width: 100%;')
     // 轮换先经过 ConsequenceModal 二次确认，再展示不可误关的一次性明文弹窗
     expect(keysSettings).toContain('confirmRotate')
-    expect(keysSettings).toContain('确认轮换')
+    expect(keysSettings).toContain('轮换密钥')
     const rotatedModal = extractTagBlock(
       keysSettings,
       ':open="rotatedSecret !== null"',
@@ -169,7 +169,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain('测试连接')
     expect(modelLibrarySettings).toContain('@container settings-canvas (min-width: 760px)')
     expect(modelLibrarySettings).toContain('model-table-head')
-    expect(modelLibrarySettings).toContain('全部折叠')
+    expect(modelLibrarySettings).toContain('全部收起')
     expect(modelLibrarySettings).toContain('全部展开')
     expect(modelLibrarySettings).toContain('detectEmbeddingImpactOnProvider')
     expect(modelLibrarySettings).toContain('清空全库现有向量索引')
@@ -607,7 +607,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
   })
 
   it('全局外壳与跳转入口对齐：移动端账号入口、搜索占位提示、凭据新建查询参数与子页直达链接', () => {
-    expect(consoleLayout).toContain('placeholder="搜索记忆、凭据或跳转页面"')
+    expect(consoleLayout).toContain('placeholder="搜索记忆、凭据或跳转页面…"')
     expect(consoleLayout).toContain("settingsRoute('account')")
     const accountEntries = consoleLayout.match(/账号与登录设备/g) ?? []
     expect(accountEntries.length).toBeGreaterThanOrEqual(2)
@@ -640,7 +640,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain('log-card-list')
     expect(modelUsageSettings).toContain('pricing-mobile-list')
     expect(modelUsageSettings).toContain('breakdown-mobile-list')
-    expect(modelUsageSettings).toContain("label: '手动关闭'")
+    expect(modelUsageSettings).toContain("label: '不自动关闭'")
     expect(modelUsageSettings).toContain('<SaveBar')
     expect(modelUsageSettings).toContain('@media (pointer: coarse)')
     expect(modelUsageSettings).toContain('.k-table.is-compact.is-tight tr.detail-row > td')

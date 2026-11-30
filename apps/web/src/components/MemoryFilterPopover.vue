@@ -7,7 +7,7 @@ import { runtimeName } from '../runtimes'
 export const MEMORY_FILTER_FOLD_LIMIT = 10
 
 export const MEMORY_PROJECT_SCOPE_OPTIONS: readonly { value: ProjectScope; label: string }[] = [
-  { value: 'unassigned', label: '无项目归属' },
+  { value: 'unassigned', label: '无项目' },
   { value: 'assigned', label: '已关联项目' },
 ]
 

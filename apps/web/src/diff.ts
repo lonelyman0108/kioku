@@ -552,12 +552,12 @@ export function diffEntrySnapshots(
   }
 
   if (prev.title !== curr.title) {
-    push('title', prev.title || '（空）', curr.title || '（空）')
+    push('title', prev.title || '未设置', curr.title || '已清空')
   }
   const prevSummary = prev.summary?.trim() ?? ''
   const currSummary = curr.summary?.trim() ?? ''
   if (prevSummary !== currSummary) {
-    push('summary', prevSummary || '（空）', currSummary || '（空）')
+    push('summary', prevSummary || '未设置', currSummary || '已清空')
   }
   if (prev.bootMode !== undefined || curr.bootMode !== undefined) {
     const prevMode = effectiveBootMode(prev)
@@ -571,7 +571,7 @@ export function diffEntrySnapshots(
   const prevDisclosure = prev.disclosure?.trim() ?? ''
   const currDisclosure = curr.disclosure?.trim() ?? ''
   if (prevDisclosure !== currDisclosure) {
-    push('disclosure', prevDisclosure || '（空）', currDisclosure || '（空）')
+    push('disclosure', prevDisclosure || '未设置', currDisclosure || '已清空')
   }
   if (prev.kind !== curr.kind) {
     push('kind', entryKindLabels[prev.kind], entryKindLabels[curr.kind])
@@ -580,7 +580,7 @@ export function diffEntrySnapshots(
   const prevTopics = normalizeSlugList(prev.topics)
   const currTopics = normalizeSlugList(curr.topics)
   if (prevTopics.join('\n') !== currTopics.join('\n')) {
-    push('topics', formatList(prevTopics, '（无）'), formatList(currTopics, '（无）'))
+    push('topics', formatList(prevTopics, '未设置'), formatList(currTopics, '已清空'))
   }
 
   const prevEnvs = normalizeSlugList(prev.envs)

@@ -543,10 +543,10 @@ onBeforeUnmount(() => {
             :icon="icons.check"
             :loading="saving"
             :disabled="!canSubmit"
-            :title="`创建记忆（${submitShortcut}）`"
+            :title="`新建记忆（${submitShortcut}）`"
             @click="submit"
           >
-            创建
+            新建记忆
             <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />

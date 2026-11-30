@@ -37,7 +37,7 @@ export const DISCARD_EDIT: UnsavedConfirmOptions = {
 
 export const DISCARD_DRAFT_OPTIONS: UnsavedConfirmOptions = {
   title: '放弃未保存的草稿改动？',
-  detail: '取消编辑后当前草稿改动将丢失。',
+  detail: '退出编辑后当前草稿改动将丢失。',
   confirmLabel: '放弃修改',
 }
 

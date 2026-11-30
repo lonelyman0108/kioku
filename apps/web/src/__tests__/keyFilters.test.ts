@@ -224,7 +224,7 @@ describe('访问密钥多维筛选', () => {
         permission: 'readonly',
       }),
     ).toEqual([
-      { key: 'realm', label: '场域：仅通用' },
+      { key: 'realm', label: '场域：仅通用记忆' },
       { key: 'permission', label: '权限：只读' },
     ])
   })

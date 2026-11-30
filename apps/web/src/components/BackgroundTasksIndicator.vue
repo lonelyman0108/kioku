@@ -284,8 +284,6 @@ function outcomeTone(outcome: DreamOutcome): string {
 }
 
 function outcomeTagText(item: TaskHistoryItem): string {
-  if (item.outcome === 'skipped') return '无变更'
-  if (item.outcome === 'partial') return '部分失败'
   return dreamOutcomeLabels[item.outcome]
 }
 
@@ -304,7 +302,7 @@ function isRerunButtonDisabled(item: TaskHistoryItem): boolean {
 function retryButtonLabel(item: TaskHistoryItem): string {
   if (item.source === 'backfill' && backfillRunning.value) return '补齐进行中'
   if (item.source === 'dream' && item.outcome === 'partial' && item.failedItems?.length) {
-    return `重试失败项 (${item.failedItems.length})`
+    return `重试失败项（${item.failedItems.length}）`
   }
   return '立即重试'
 }
@@ -361,7 +359,7 @@ function notifyDreamRunCompletion(run: DreamRunSummary) {
     toast.add({
       title:
         run.suggested > 0
-          ? `${modeLabel}部分完成，生成 ${run.suggested} 条待确认建议`
+          ? `${modeLabel}部分失败，已生成 ${run.suggested} 条待确认建议`
           : `${modeLabel}部分失败`,
       ...(errReason ? { description: errReason } : {}),
       color: 'warning',
@@ -526,13 +524,13 @@ async function removeQueuedTask(jobId: string, modeLabel: string) {
   try {
     const res = await api.removeQueuedDream(jobId)
     if (res.removed) {
-      toast.add({ title: `已移出等待任务：${modeLabel}`, color: 'neutral' })
+      toast.add({ title: `已移除等待任务：${modeLabel}`, color: 'neutral' })
     } else {
-      toast.add({ title: '该任务已开始执行或已被移出', color: 'neutral' })
+      toast.add({ title: '该任务已开始执行或已被移除', color: 'neutral' })
     }
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '移出队列失败', color: 'error' })
+    toast.add({ title: err instanceof ApiError ? err.message : '移除队列任务失败', color: 'error' })
   } finally {
     removingQueueId.value = null
   }
@@ -935,7 +933,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   class="shrink-0"
                   @click="removeQueuedTask(q.id, dreamModeLabels[q.mode])"
                 >
-                  移出
+                  移除
                 </UButton>
               </div>
             </div>
@@ -1050,7 +1048,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
           </template>
         </section>
 
-        <!-- 近期记录（默认折叠，点击展开） -->
+        <!-- 近期记录（默认收起） -->
         <section class="k-drawer-section" aria-label="近期记录">
           <button
             type="button"
@@ -1156,7 +1154,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     :open="clearQueueConfirmOpen"
     title="清空全部等待中的整理任务？"
     :consequences="[
-      `将移出当前排队的 ${queuedCount} 项整理任务，移出后如需执行请重新发起。`,
+      `将移除当前排队的 ${queuedCount} 项整理任务，移除后如需执行请重新发起。`,
       '正在执行中的任务不受影响，已生成的待确认建议也会保留。',
     ]"
     action="清空队列"

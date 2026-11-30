@@ -99,7 +99,7 @@ const knownRealms = computed(() => collectKnownRealms(existingItems.value, [], p
 
 const MODE_OPTIONS: { value: 'new' | 'append'; label: string; icon: string }[] = [
   { value: 'new', label: '新建凭据', icon: icons.add },
-  { value: 'append', label: '附加到已有凭据', icon: icons.listPlus },
+  { value: 'append', label: '追加至已有', icon: icons.listPlus },
 ]
 
 const SCOPE_OPTIONS: { value: 'scoped' | 'unscoped'; label: string }[] = [
@@ -616,7 +616,7 @@ async function save() {
                 <UInput
                   v-model="customRealm"
                   size="xs"
-                  placeholder="新增场域"
+                  placeholder="添加场域"
                   aria-label="自定义允许场域"
                   :color="customRealmError ? 'error' : undefined"
                   class="custom-realm-input"

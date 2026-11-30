@@ -248,7 +248,7 @@ defineExpose({ effectiveListWidth, isPhone, compactRail })
         :aria-valuemin="listMinWidth"
         :aria-valuemax="maxAllowedWidth"
         tabindex="0"
-        title="拖动调节宽度，双击恢复默认"
+        title="拖动调节宽度，双击重置默认"
         @pointerdown="startResize"
         @dblclick="resetListWidth"
         @keydown="onSplitterKeydown"

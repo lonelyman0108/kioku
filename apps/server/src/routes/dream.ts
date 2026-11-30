@@ -366,7 +366,7 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         targetRun.outcome !== 'partial' &&
         targetRun.outcome !== 'cancelled'
       ) {
-        throw new MemoryError(400, '仅失败、部分完成或已取消的整理记录支持重试')
+        throw new MemoryError(400, '仅失败、部分失败或已取消的整理记录支持重试')
       }
 
       const retrySpec = buildRetryOptions(targetRun, body.scope)

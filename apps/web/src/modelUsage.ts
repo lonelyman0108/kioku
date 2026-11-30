@@ -360,7 +360,7 @@ function formatNormalizedPricing(item: NormalizedPricing): string {
 }
 
 function formatPreviewHoursLabel(hours: number | null): string {
-  return hours === null ? '手动关闭' : `${hours} 小时`
+  return hours === null ? '不自动关闭' : `${hours} 小时`
 }
 
 export function createModelUsageConfigSnapshot(
@@ -560,9 +560,9 @@ export function collectModelUsageConfigChanges(
     } else if (!matchedDraft.has(di)) {
       changes.push({
         label: draftItem.model
-          ? `新增单价 · ${formatModelTag(draftItem)}`
-          : `新增单价（第 ${di + 1} 行）`,
-        before: '无',
+          ? `添加单价 · ${formatModelTag(draftItem)}`
+          : `添加单价（第 ${di + 1} 行）`,
+        before: '—',
         after: draftItem.model
           ? formatNormalizedPricing(draftItem)
           : `未填写模型名称（${formatNormalizedPricing(draftItem)}）`,

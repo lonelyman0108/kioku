@@ -64,11 +64,6 @@ const modelShowSecondaryCode = computed(() =>
   ),
 )
 
-function runOutcomeLabel(outcome: DreamOutcome): string {
-  if (outcome === 'partial') return '部分失败'
-  return dreamOutcomeLabels[outcome]
-}
-
 function runOutcomeTone(outcome: DreamOutcome): string {
   if (outcome === 'ok') return 'is-ok'
   if (outcome === 'partial') return 'is-warn'
@@ -111,7 +106,7 @@ function onRetryClick() {
             class="model-link shrink-0 text-xs text-primary"
             @click="emit('close')"
           >
-            {{ organizeModel?.configured ? '功能选用' : '前往选用' }}
+            前往功能选用
           </RouterLink>
         </div>
 
@@ -192,7 +187,7 @@ function onRetryClick() {
               >
                 上次：{{ formatRelative(sched.lastRunAt, now) }}
               </span>
-              <span v-else class="min-w-0">上次：尚未执行</span>
+              <span v-else class="min-w-0">上次：尚未运行</span>
 
               <span v-if="!sched.enabled" class="shrink-0">未开启定时</span>
               <span v-else-if="!hasActiveOrganizeModel" class="shrink-0 text-warning">
@@ -308,14 +303,15 @@ function onRetryClick() {
                 </span>
               </span>
               <span class="k-tag compact-tag" :class="runOutcomeTone(run.outcome)">
-                {{ runOutcomeLabel(run.outcome) }}
+                {{ dreamOutcomeLabels[run.outcome] }}
               </span>
             </div>
             <div class="flex items-center justify-between gap-2 text-muted">
               <span class="min-w-0">
-                评估 {{ run.considered }} · 建议 {{ run.suggested
-                }}<template v-if="run.failedItems?.length">
-                  · 失败 {{ run.failedItems.length }}</template
+                核查 {{ run.considered }} 条 · 生成 {{ run.suggested }} 条建议<template
+                  v-if="run.failedItems?.length"
+                >
+                  · 失败 {{ run.failedItems.length }} 条</template
                 >
               </span>
               <time
@@ -328,7 +324,7 @@ function onRetryClick() {
             </div>
           </li>
         </ul>
-        <p v-else class="m-0 text-xs text-dimmed">尚未执行过自动或手动整理</p>
+        <p v-else class="m-0 text-xs text-dimmed">尚未运行</p>
       </section>
     </div>
 
