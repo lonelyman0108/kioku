@@ -688,6 +688,9 @@ onBeforeUnmount(() => {
   background: var(--ui-selected);
   color: var(--ui-on-selected);
 }
+.cred-row.is-selected:focus-visible {
+  outline-color: var(--ui-on-selected);
+}
 .cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected);
 }

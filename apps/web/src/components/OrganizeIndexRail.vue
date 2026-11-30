@@ -930,6 +930,7 @@ function onRetryFromPopover() {
   overflow-wrap: anywhere;
 }
 .status-popover-foot {
+  align-items: center;
   justify-content: space-between;
   font-size: 12px;
   color: var(--ui-text-muted);

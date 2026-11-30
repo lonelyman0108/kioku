@@ -2729,7 +2729,7 @@ defineExpose({
             "
             class="k-disclosure archived-notes"
           >
-            <summary class="archived-summary">
+            <summary>
               <span class="archived-summary-lead">
                 <UIcon
                   :name="icons.chevronRight"
@@ -3562,7 +3562,7 @@ defineExpose({
         v-if="hasArchivedNotes && (editing ? draft.applyArchivedNotes : !isTidy || parts.content)"
         class="k-disclosure archived-notes"
       >
-        <summary class="archived-summary">
+        <summary>
           <span class="archived-summary-lead">
             <UIcon
               :name="icons.chevronRight"
