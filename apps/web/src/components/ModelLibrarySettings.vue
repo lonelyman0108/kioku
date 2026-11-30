@@ -517,7 +517,7 @@ const providerViews = computed(() =>
       })
     } else if (embeddingImpact === 'rebuild') {
       alerts.push({
-        text: '修改嵌入渠道接口地址或已绑定嵌入模型名称后，保存会清空旧向量索引并按新配置后台重算。',
+        text: '修改嵌入渠道接口地址或使用中的嵌入模型 ID 后，保存会清空旧向量索引并按新配置后台重算。',
         linkRouting: false,
       })
     } else if (affected.length > 0) {

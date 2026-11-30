@@ -68,9 +68,9 @@ const ModelBaseUrl = z
 const ModelName = z
   .string()
   .trim()
-  .min(1, '请填写模型名称')
-  .max(200, '模型名称最多 200 个字符')
-  .regex(/^\P{Cc}*$/u, '模型名称不能含控制字符')
+  .min(1, '请填写模型 ID')
+  .max(200, '模型 ID 最多 200 个字符')
+  .regex(/^\P{Cc}*$/u, '模型 ID 不能含控制字符')
 
 const ModelApiKey = z.string().trim().max(1024, 'API Key 最多 1024 个字符')
 

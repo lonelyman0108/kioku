@@ -3,15 +3,15 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 4783 apps/web/src/components/DreamSuggestionCard.vue
+file 4780 apps/web/src/components/DreamSuggestionCard.vue
 file 4196 apps/web/src/components/MemoryEditor.vue
 file 3897 apps/server/src/memory/service.ts
 file 3460 apps/web/src/components/ModelUsageSettings.vue
 file 2559 apps/server/src/extraction/dream.ts
-file 2478 apps/web/src/pages/InboxPage.vue
+file 2473 apps/web/src/pages/InboxPage.vue
 file 2406 apps/server/src/extraction/crossMemory.ts
 file 2274 apps/web/src/components/CredentialWorkbench.vue
-file 2035 apps/web/src/components/QuickCaptureModal.vue
+file 2029 apps/web/src/components/QuickCaptureModal.vue
 file 2028 apps/server/src/models/client.ts
 file 1774 apps/server/src/models/store.ts
 file 1679 apps/web/src/components/BackgroundTasksIndicator.vue
@@ -24,7 +24,7 @@ file 1342 apps/web/src/components/SingleTidyDrawer.vue
 file 1341 apps/web/src/components/MemoryList.vue
 file 1316 apps/web/src/components/DataTransferPanel.vue
 file 1268 apps/web/src/components/ModelLibrarySettings.vue
-file 1086 apps/web/src/components/KeysSettings.vue
+file 1017 apps/web/src/components/KeysSettings.vue
 file 1003 apps/server/src/jobs/queue.ts
 
 # Vue 组件 <style> > 250 行
@@ -36,9 +36,8 @@ vue-style 522 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 439 apps/web/src/components/MemoryList.vue
 vue-style 417 apps/web/src/components/CredentialWorkbench.vue
 vue-style 398 apps/web/src/pages/InboxPage.vue
-vue-style 357 apps/web/src/components/KeysSettings.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
-vue-style 333 apps/web/src/components/BootPreviewDrawer.vue
+vue-style 313 apps/web/src/components/KeysSettings.vue
 vue-style 285 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue
 vue-style 252 apps/web/src/components/QuickCaptureModal.vue

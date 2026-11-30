@@ -321,6 +321,7 @@ export const theme = {
         'w-auto min-w-(--reka-select-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
       item: popupItem,
       itemLabel: 'text-clip whitespace-normal wrap-break-word',
+      itemDescription: 'text-clip whitespace-normal wrap-break-word',
     },
     variants: {
       size: {
@@ -344,6 +345,7 @@ export const theme = {
         'w-auto min-w-(--reka-combobox-trigger-width) max-w-[min(24rem,calc(100vw-1rem))] ring-rule',
       item: popupItem,
       itemLabel: 'text-clip whitespace-normal wrap-break-word',
+      itemDescription: 'text-clip whitespace-normal wrap-break-word',
     },
     variants: {
       size: {

@@ -53,10 +53,6 @@ const realm = defineModel<string>('realm', { required: true })
 const runtime = defineModel<string>('runtime', { required: true })
 const advancedOpen = defineModel<boolean>('advancedOpen', { required: true })
 
-const selectUi = {
-  content: 'w-auto min-w-(--reka-select-trigger-width) max-w-[min(24rem,calc(100vw-1rem))]',
-}
-
 const customEnvMode = ref(false)
 const customRealmMode = ref(false)
 const customRuntimeMode = ref(false)
@@ -199,14 +195,7 @@ function onClearOverrides() {
   <aside class="sidebar-stack" aria-label="模拟条件与预算仪表盘">
     <div class="controls-block">
       <UFormField label="访问密钥">
-        <USelect
-          v-model="keyId"
-          :items="keyOptions"
-          value-key="value"
-          size="sm"
-          class="w-full"
-          :ui="selectUi"
-        >
+        <USelect v-model="keyId" :items="keyOptions" value-key="value" size="sm" class="w-full">
           <template #leading>
             <RuntimeIcon
               v-if="selectedKey?.runtimeFamily"
@@ -259,7 +248,6 @@ function onClearOverrides() {
               :icon="icons.env"
               size="xs"
               class="w-full"
-              :ui="selectUi"
             />
             <UInput
               v-if="customEnvMode"
@@ -279,7 +267,6 @@ function onClearOverrides() {
               :icon="icons.realm"
               size="xs"
               class="w-full"
-              :ui="selectUi"
             />
             <UInput
               v-if="customRealmMode"
@@ -298,7 +285,6 @@ function onClearOverrides() {
               value-key="value"
               size="xs"
               class="w-full"
-              :ui="selectUi"
             >
               <template #leading>
                 <RuntimeIcon

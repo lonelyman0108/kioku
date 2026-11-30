@@ -1,6 +1,6 @@
 import type { ApiKeyView, BootPreviewResponse } from '@kioku/contracts'
 import { describe, expect, it, vi } from 'vitest'
-import { createSSRApp, defineComponent, h } from 'vue'
+import { createSSRApp, h, type SetupContext } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 vi.mock('@nuxt/ui/composables', () => ({
@@ -202,72 +202,38 @@ function makeSamplePreview(overrides: Partial<BootPreviewResponse> = {}): BootPr
 }
 
 function registerUiStubs(app: ReturnType<typeof createSSRApp>) {
-  app.component(
-    'UIcon',
-    defineComponent({
-      props: { name: String },
-      setup(props) {
-        return () => h('span', { 'data-icon': props.name })
-      },
-    }),
+  type SlotCtx = Pick<SetupContext, 'slots'>
+  app.component('UIcon', (props: { name?: string }) => h('span', { 'data-icon': props.name }))
+  app.component('UButton', (props: { icon?: string }, { slots }: SlotCtx) =>
+    h('button', { type: 'button', 'data-icon': props.icon }, slots.default?.()),
   )
-  app.component(
-    'UButton',
-    defineComponent({
-      props: { icon: String },
-      setup(props, { slots }) {
-        return () => h('button', { type: 'button', 'data-icon': props.icon }, slots.default?.())
-      },
-    }),
+  app.component('USkeleton', () => h('div', { 'data-skeleton': 'true' }))
+  app.component('UFormField', (props: { label?: string; error?: string }, { slots }: SlotCtx) =>
+    h('div', { 'data-field': props.label }, [
+      props.label ? h('label', props.label) : null,
+      slots.default?.(),
+    ]),
   )
-  app.component(
-    'USkeleton',
-    defineComponent({
-      setup() {
-        return () => h('div', { 'data-skeleton': 'true' })
-      },
-    }),
-  )
-  app.component(
-    'UFormField',
-    defineComponent({
-      props: { label: String, error: String },
-      setup(props, { slots }) {
-        return () =>
-          h('div', { 'data-field': props.label }, [
-            props.label ? h('label', props.label) : null,
-            slots.default?.(),
-          ])
-      },
-    }),
-  )
-  app.component(
-    'UInput',
-    defineComponent({
-      props: { modelValue: String, placeholder: String },
-      setup(props) {
-        return () => h('input', { value: props.modelValue, placeholder: props.placeholder })
-      },
-    }),
+  app.component('UInput', (props: { modelValue?: string; placeholder?: string }) =>
+    h('input', { value: props.modelValue, placeholder: props.placeholder }),
   )
   app.component(
     'USelect',
-    defineComponent({
-      props: { items: Array, modelValue: String },
-      setup(props, { slots }) {
-        const list = (props.items ?? []) as Array<Record<string, unknown>>
-        return () =>
-          h('div', { 'data-select': 'true' }, [
-            h('div', { 'data-slot': 'leading' }, slots.leading?.({ modelValue: props.modelValue })),
-            ...list.map((item, index) =>
-              h('div', { 'data-slot': 'item', key: String(item.value ?? index) }, [
-                slots['item-leading']?.({ item, index }),
-                h('span', String(item.label ?? '')),
-              ]),
-            ),
-          ])
-      },
-    }),
+    (
+      props: { items?: Array<Record<string, unknown>>; modelValue?: string },
+      { slots }: SlotCtx,
+    ) => {
+      const list = props.items ?? []
+      return h('div', { 'data-select': 'true' }, [
+        h('div', { 'data-slot': 'leading' }, slots.leading?.({ modelValue: props.modelValue })),
+        ...list.map((item, index) =>
+          h('div', { 'data-slot': 'item', key: String(item.value ?? index) }, [
+            slots['item-leading']?.({ item, index }),
+            h('span', String(item.label ?? '')),
+          ]),
+        ),
+      ])
+    },
   )
 }
 

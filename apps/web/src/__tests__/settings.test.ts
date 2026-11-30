@@ -352,7 +352,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
         ],
         bindings,
       ),
-    ).toContain('第 1 个模型：请填写模型名称')
+    ).toContain('第 1 个模型：请填写模型 ID')
     expect(
       validateProvidersDraft(
         [{ ...okDraft[0]!, clearKey: false, apiKey: 'k'.repeat(1025) }],

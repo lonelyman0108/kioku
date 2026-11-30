@@ -155,6 +155,7 @@ function resetDefaults() {
     :ui="{
       content: 'w-[94vw] max-w-[1040px] sm:max-w-[1040px] h-[min(44rem,86dvh)] max-h-[86dvh]',
       header: 'shrink-0 flex items-center justify-between gap-3 py-2.5 px-4 sm:px-4 pe-11 sm:pe-11',
+      close: 'top-4 end-3',
       wrapper: 'min-w-0 flex-1',
       body: 'p-0 sm:p-0 flex-1 min-h-0 overflow-hidden flex flex-col',
     }"
