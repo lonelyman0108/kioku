@@ -3316,7 +3316,7 @@ export class EntryService {
           if (!patched.ok) {
             throw new MemoryError(
               409,
-              '关联记忆的对应小节已变动，无法安全重放，请忽略或重新整理',
+              '关联记忆的对应小节已变动，无法自动兼容应用，请忽略或重新整理',
               'version_conflict',
             )
           }
@@ -3328,12 +3328,12 @@ export class EntryService {
           ) {
             throw new MemoryError(
               409,
-              '重放补丁后引用完整性校验未通过，请忽略或重新整理',
+              '应用补丁后引用完整性校验未通过，请忽略或重新整理',
               'version_conflict',
             )
           }
           if (patched.content.length > ENTRY_CONTENT_MAX) {
-            throw new MemoryError(400, `重放补丁后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`)
+            throw new MemoryError(400, `应用补丁后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`)
           }
           content = patched.content
         } else if (

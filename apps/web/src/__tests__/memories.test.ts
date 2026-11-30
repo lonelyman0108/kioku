@@ -179,8 +179,8 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(createMemoryModal).toContain('attrs-collapse')
   })
 
-  it('列表保留近改副行与分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
-    expect(memoryList).toContain('近改：')
+  it('列表保留最近变更副行与分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
+    expect(memoryList).toContain('最近变更：')
     expect(memoryList).toContain('GLOBAL_FULL_CHAR_CAP')
     expect(memoryList).toContain('facets?.runtimes')
     expect(memoryIndexRail).toContain('health-budget-btn')
@@ -465,7 +465,7 @@ describe('记忆布局、随手记与图标清单', () => {
   it('记忆工作台、单条整理、随手记与外壳满足冲突恢复、防丢稿、IME 保护与触控热区闭环', () => {
     // MemoryEditor：409 版本冲突恢复、手机端双态短 ID 复制、短屏概要保护、640px 分栏阈值、触屏选区缓存与粗指针热区
     expect(memoryEditor).toContain('latestServerDetail')
-    expect(memoryEditor).toContain('加载最新（放弃草稿）')
+    expect(memoryEditor).toContain('放弃草稿并加载最新')
     expect(memoryEditor).toContain('以最新版本覆写保存')
     expect(memoryEditor).toContain('overwriteWithLatestVersion')
     expect(memoryEditor).toContain('editorScrollWidth.value >= 640')
@@ -535,7 +535,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(consoleLayout).toContain('isImeComposing')
     expect(consoleLayout).toContain('isTextInputTarget')
     expect(consoleLayout).toContain(".drawer-link[aria-current='page']")
-    expect(consoleLayout).not.toMatch(/:name="icons\.settings"[\s\S]*?账号与数据/)
+    expect(consoleLayout).not.toMatch(/:name="icons\.settings"[\s\S]*?账号与登录设备/)
   })
 
   it('界面中引用的全部 icons.* 均已在 icons.ts 注册，且没有直接写死未打包的 i-lucide-*', () => {

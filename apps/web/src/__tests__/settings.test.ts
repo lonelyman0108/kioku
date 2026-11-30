@@ -93,7 +93,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(keysSettings).toContain('read-layout has-rail')
     expect(keysSettings).toContain('key-filter-bar')
     expect(keysSettings).toContain('pruneStaleKeyFilter')
-    expect(keysSettings).toContain('清空筛选')
+    expect(keysSettings).toContain('清除筛选')
     expect(keysSettings).toContain('v-if="revokedKeys.length"')
     expect(keysSettings).toContain('.key-ledger-main {\n    flex: none;\n    width: 100%;')
     // 轮换先经过 ConsequenceModal 二次确认，再展示不可误关的一次性明文弹窗
@@ -167,7 +167,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelLibrarySettings).toContain('清空旧向量索引并按新配置后台重算')
     expect(modelLibrarySettings).toContain('shouldGuideToRouting')
     expect(modelLibrarySettings).toContain('toggleRevealApiKey')
-    expect(modelLibrarySettings).toContain('槽位占用中')
+    expect(modelLibrarySettings).toContain('<span>使用中</span>')
     expect(modelLibrarySettings).toContain('已绑定')
     expect(modelLibrarySettings).toContain('scrollIntoView')
 
@@ -184,7 +184,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelRoutingSettings).toContain('classifyEmbeddingBindingChange')
     expect(modelRoutingSettings).toContain('resolveSlotEffortState')
     expect(modelRoutingSettings).toContain(':disabled="slot.effortDisabled"')
-    expect(modelRoutingSettings).toContain('跟随深度整理（默认）')
+    expect(modelRoutingSettings).toContain("label: '跟随深度整理'")
     expect(modelRoutingSettings).toContain('单独指定模型')
     expect(modelRoutingSettings).toContain('所属渠道已停用')
     expect(modelRoutingSettings).toContain('前往模型库添加')
@@ -593,7 +593,7 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
   it('全局外壳与跳转入口对齐：移动端账号入口、搜索占位提示、凭据新建查询参数与子页直达链接', () => {
     expect(consoleLayout).toContain('placeholder="搜索记忆、凭据或跳转页面"')
     expect(consoleLayout).toContain("settingsRoute('account')")
-    const accountEntries = consoleLayout.match(/账号与数据/g) ?? []
+    const accountEntries = consoleLayout.match(/账号与登录设备/g) ?? []
     expect(accountEntries.length).toBeGreaterThanOrEqual(2)
 
     expect(credentialsPage).toContain('route.query.new')

@@ -458,7 +458,7 @@ function closeOnce() {
           <div class="space-y-1.5">
             <p class="section-caption">
               <UIcon :name="icons.env" class="section-caption-icon" aria-hidden="true" />
-              <span>终端环境（系统名或自定义主机标识）</span>
+              <span>终端环境</span>
             </p>
             <div class="slug-chip-bar">
               <UButton
@@ -749,7 +749,7 @@ function closeOnce() {
             variant="outline"
             :icon="icons.copy"
             class="shrink-0 whitespace-nowrap"
-            @click="copy(issued.key, '已复制访问密钥')"
+            @click="copy(issued.key, { success: '已复制访问密钥' })"
           >
             复制
           </UButton>

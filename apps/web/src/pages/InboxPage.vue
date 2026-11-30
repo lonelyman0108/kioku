@@ -254,7 +254,7 @@ const scheduleSummaryText = computed(() => {
 
 function formatScheduleInterval(hours: number): string {
   if (hours >= 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天（${hours}h）`
+    return `每 ${hours / 24} 天`
   }
   return `每 ${hours} 小时`
 }
@@ -948,7 +948,7 @@ const tidyMenuItems = computed<DropdownMenuItem[][]>(() => {
   if (count > 10) {
     const req10: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit: 10 }
     list.push({
-      label: '本批 10 条（常驻优先）',
+      label: '本批 10 条 · 常驻优先',
       icon: icons.tidy,
       disabled: isDreamRequestDisabled(req10),
       onSelect: () => {
@@ -960,7 +960,7 @@ const tidyMenuItems = computed<DropdownMenuItem[][]>(() => {
   if (count > 20) {
     const req20: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit: 20 }
     list.push({
-      label: '本批 20 条（常驻优先）',
+      label: '本批 20 条 · 常驻优先',
       icon: icons.tidy,
       disabled: isDreamRequestDisabled(req20),
       onSelect: () => {
@@ -1236,7 +1236,7 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
       showInboxActionToast({
         title:
           res.outcome === 'rebased'
-            ? `已安全重放并应用到「${title}」（版本 ${version}）`
+            ? `已自动合并并应用到「${title}」（版本 ${version}）`
             : `已应用到「${title}」（版本 ${version}）`,
         color: 'success',
         duration: 8000,
@@ -1377,7 +1377,7 @@ function requestBatchApplyAllSafeConfirm() {
   ]
   if (chosen.length > BATCH_APPLY_CHUNK_SIZE) {
     consequences.push(
-      `共 ${chosen.length} 条建议将按每批 ${BATCH_APPLY_CHUNK_SIZE} 条自动分片依次提交。`,
+      `共 ${chosen.length} 条建议将按每批 ${BATCH_APPLY_CHUNK_SIZE} 条自动分批依次提交。`,
     )
   }
   pendingActionConfirm.value = {
@@ -1456,7 +1456,7 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       const satisfied = res.alreadySatisfiedCount
       const failedTotal = res.failedCount + chunked.remainingCount
       const errMsg =
-        chunked.abortedError instanceof ApiError ? chunked.abortedError.message : '后续分片请求中断'
+        chunked.abortedError instanceof ApiError ? chunked.abortedError.message : '后续批次请求中断'
       const parts: string[] = []
       if (written > 0) parts.push(`应用 ${written} 条`)
       if (satisfied > 0) parts.push(`已满足归档 ${satisfied} 条`)
@@ -2146,7 +2146,7 @@ onBeforeUnmount(() => {
                 </span>
                 <RouterLink :to="modelUsageRoute()" class="summary-head-link text-primary">
                   <UIcon :name="icons.barChart" class="summary-row-icon" aria-hidden="true" />
-                  <span>查看用量与日志</span>
+                  <span>查看调用与用量</span>
                 </RouterLink>
               </div>
               <ul v-if="state.recentRuns.length" class="summary-list tabular-nums">
@@ -2156,7 +2156,7 @@ onBeforeUnmount(() => {
                     <span class="summary-outcome">{{ dreamOutcomeLabels[run.outcome] }}</span>
                   </span>
                   <span class="summary-row-val" :title="formatTime(run.createdAt)">
-                    评 {{ run.considered }} 生 {{ run.suggested }} ·
+                    评估 {{ run.considered }} · 建议 {{ run.suggested }} ·
                     {{ formatRelative(run.createdAt) }}
                   </span>
                 </li>

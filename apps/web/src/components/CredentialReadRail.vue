@@ -209,7 +209,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
                 <span>{{ runtimeName(k.runtimeFamily) }}</span>
                 <span>·</span>
                 <span class="font-mono">
-                  {{ k.allowedRealms === null ? '全部场域' : k.allowedRealms.join('、') }}
+                  {{ k.allowedRealms === null ? '不限场域' : k.allowedRealms.join('、') }}
                 </span>
               </div>
             </li>

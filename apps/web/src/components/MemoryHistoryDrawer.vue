@@ -54,7 +54,7 @@ const SOURCE_FILTER_OPTIONS: { value: SourceFilter; label: string; icon: string 
 
 const INSPECT_TAB_OPTIONS: { value: InspectTab; label: string; icon: string }[] = [
   { value: 'diff', label: '对比', icon: icons.compare },
-  { value: 'snapshot', label: '快照', icon: icons.file },
+  { value: 'snapshot', label: '当时内容', icon: icons.file },
 ]
 
 const DIFF_LAYOUT_OPTIONS: { value: DiffLayoutMode; label: string; icon: string }[] = [
@@ -537,7 +537,7 @@ async function confirmRestore() {
               :icon="icons.restore"
               @click="((searchInput = ''), (sourceFilter = 'all'))"
             >
-              重置筛选
+              清除筛选
             </UButton>
           </div>
 
@@ -864,7 +864,7 @@ async function confirmRestore() {
                     @open="openLinkedEntry"
                   />
                 </p>
-                <p class="text-xs text-muted">该记录由旧日志归档而来，不含独立正文快照。</p>
+                <p class="text-xs text-muted">该记录由旧日志归档而来，未保留完整历史正文。</p>
               </div>
 
               <!-- 变更对比模式 -->

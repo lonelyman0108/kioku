@@ -356,7 +356,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                     class="inline-block size-3 flex-none"
                     aria-hidden="true"
                   />
-                  <span>查看调用日志</span>
+                  <span>查看调用与用量</span>
                 </RouterLink>
               </template>
             </p>

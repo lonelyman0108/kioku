@@ -218,7 +218,7 @@ export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
 
 export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> = {
   fresh: '最新',
-  replayable: '可安全重放',
+  replayable: '可兼容应用',
   already_satisfied: '已满足',
   conflicted: '原记忆已变更，需重算',
   target_deleted: '原记忆已移入回收站',
@@ -226,7 +226,7 @@ export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> = {
 
 export const dreamSyncStateShortLabels: Record<DreamSuggestionSyncState, string> = {
   fresh: '最新',
-  replayable: '可安全重放',
+  replayable: '兼容应用',
   already_satisfied: '已满足',
   conflicted: '原记忆已变更',
   target_deleted: '原记忆已删除',
@@ -282,14 +282,14 @@ export const reasoningEffortWireValues: Record<ReasoningEffort, string | null> =
 }
 
 export const reasoningEffortDescriptions: Record<ReasoningEffort, string> = {
-  default: '不向接口注入 reasoning_effort 参数，沿用服务端默认策略，兼容非推理模型',
-  off: '关闭思考链（发送 reasoning_effort: "none"），响应最快，适合随手记与会话摘要',
-  minimal: '极少量思考（发送 reasoning_effort: "minimal"），仅做最基础校验',
-  low: '轻量思考（发送 reasoning_effort: "low"），平衡响应速度与准确度',
-  medium: '中等思考（发送 reasoning_effort: "medium"），适合日常增量与规范整理',
-  high: '深度思考（发送 reasoning_effort: "high"），适合查重与关联及复杂规范',
-  xhigh: '超高深度思考（发送 reasoning_effort: "xhigh"），供支持超高档位的推理模型使用',
-  max: '最高推理预算（发送 reasoning_effort: "max"），耗时与开销最高，建议仅在深度整理时按需选用',
+  default: '不额外指定思考等级，沿用模型默认策略，兼容非推理模型',
+  off: '关闭思考链，响应最快，适合随手记与会话摘要',
+  minimal: '极少量思考，仅做最基础校验',
+  low: '轻量思考，平衡响应速度与准确度',
+  medium: '中等思考，适合日常增量与规范整理',
+  high: '深度思考，适合查重与关联及复杂规范',
+  xhigh: '超高深度思考，供支持超高档位的推理模型使用',
+  max: '最高推理预算，耗时与开销最高，建议仅在深度整理时按需选用',
 }
 
 export const bootModeLabels: Record<BootMode, string> = {
@@ -442,7 +442,7 @@ export const modelCallSubStageLabels: Record<ModelCallSubStage, string> = {
   boot_trim: '常驻巡检',
   reconcile_locate: '摘要定位',
   reconcile_patch: '摘要对账',
-  fallback_probe: '回退探测',
+  fallback_probe: '兼容重试',
 }
 
 export const modelCallTriggerLabels: Record<ModelCallTriggerSource, string> = {
@@ -471,20 +471,20 @@ export const modelErrorCategoryLabels: Record<ModelErrorCategory, string> = {
   quota: '额度不足',
   rate_limit: '触发限流',
   timeout: '请求超时',
-  stream_truncated: '流式中断',
+  stream_truncated: '输出中断',
   network: '网络中断',
   server: '上游服务异常',
   not_found: '模型不存在',
   bad_request: '参数不兼容',
-  context_length: '上下文超长',
+  context_length: '内容超出长度限制',
   length_limit: '输出超长截断',
   cancelled: '已取消',
   unknown: '未知错误',
 }
 
 export const modelRetryAttemptKindLabels: Record<ModelRetryAttemptKind, string> = {
-  retry: '退避重试',
-  downgrade: '参数降级',
+  retry: '自动重试',
+  downgrade: '降级参数重试',
   expand: '放宽输出上限',
 }
 

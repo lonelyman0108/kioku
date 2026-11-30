@@ -53,7 +53,11 @@ function parseRetentionDays(raw: unknown): ModelUsageRetentionDays {
   return DEFAULT_MODEL_USAGE_RETENTION_DAYS
 }
 
-function normalizePricingRules(raw: unknown): ModelPricingRule[] {
+function normalizePricingModelKey(model: string): string {
+  return model.trim().toLowerCase()
+}
+
+export function normalizePricingRules(raw: unknown): ModelPricingRule[] {
   if (!Array.isArray(raw)) return []
   const byKey = new Map<string, ModelPricingRule>()
   for (const item of raw) {
@@ -62,7 +66,7 @@ function normalizePricingRules(raw: unknown): ModelPricingRule[] {
     if (!parsed.success) continue
     const rule = parsed.data
     if (!MODEL_KIND_SET.has(rule.modelKind) || !CURRENCY_SET.has(rule.currency)) continue
-    const key = `${rule.modelKind}\0${rule.model}`
+    const key = `${rule.modelKind}\0${normalizePricingModelKey(rule.model)}`
     byKey.set(key, {
       modelKind: rule.modelKind,
       model: rule.model,
@@ -311,18 +315,26 @@ export function findPricingRule(
   requestedModel: string,
   responseModel: string | null,
 ): ModelPricingRule | null {
-  for (const rule of pricing) {
-    if (rule.modelKind === modelKind && rule.model === requestedModel) return rule
-  }
-  if (responseModel && responseModel !== requestedModel) {
+  const requestedKey = normalizePricingModelKey(requestedModel)
+  if (requestedKey) {
     for (const rule of pricing) {
-      if (rule.modelKind === modelKind && rule.model === responseModel) return rule
+      if (rule.modelKind === modelKind && normalizePricingModelKey(rule.model) === requestedKey) {
+        return rule
+      }
+    }
+  }
+  const responseKey = responseModel ? normalizePricingModelKey(responseModel) : ''
+  if (responseKey && responseKey !== requestedKey) {
+    for (const rule of pricing) {
+      if (rule.modelKind === modelKind && normalizePricingModelKey(rule.model) === responseKey) {
+        return rule
+      }
     }
   }
   return null
 }
 
-// 以 BigInt 定点运算按调用时点单价快照计算微元费用（10^-6 币种单位），避免浮点累计误差
+// 以 BigInt 定点运算按当前单价实时估算微元费用（10^-6 币种单位），避免浮点累计误差
 export function estimateCallCostMicros(
   pricing: readonly ModelPricingRule[],
   input: {
@@ -581,15 +593,6 @@ export class ModelCallRecorder {
         const e = item.event
         const purpose: ModelCallPurpose = e.context?.purpose ?? 'model_test'
         const triggerSource = e.context?.triggerSource ?? 'system'
-        const cost = estimateCallCostMicros(config.pricing, {
-          modelKind: e.modelKind,
-          requestedModel: e.requestedModel,
-          responseModel: e.responseModel,
-          promptTokens: e.promptTokens,
-          completionTokens: e.completionTokens,
-          totalTokens: e.totalTokens,
-          cachedPromptTokens: e.cachedPromptTokens,
-        })
 
         const entryIds = e.context?.entryIds?.length ? [...new Set(e.context.entryIds)] : null
         const entryShortIds = e.context?.entryShortIds?.length
@@ -631,8 +634,9 @@ export class ModelCallRecorder {
           inputCount: Math.max(0, e.inputCount),
           inputChars: Math.max(0, e.inputChars),
           outputChars: Math.max(0, e.outputChars),
-          estimatedCostMicros: cost.estimatedCostMicros,
-          costCurrency: cost.costCurrency,
+          // 费用在查询时按当前模型单价实时估算，写入端不落盘静态计费结果
+          estimatedCostMicros: null,
+          costCurrency: null,
           entryIds,
           entryShortIds,
           dreamRunId: e.context?.dreamRunId ?? null,
@@ -642,8 +646,8 @@ export class ModelCallRecorder {
           createdAt: now,
         })
 
-        // 同一批内先按日汇总主键预聚合，避免单条批量 UPSERT 冲突同一行触发 PG 报错
-        const currencyKey = cost.costCurrency ?? ''
+        // 同一批内先按日汇总主键预聚合，且统一以空币种与 0 费用落盘，避免同日改价裂成多行
+        const currencyKey = ''
         const dailyKey = `${dayUtc}\0${e.modelKind}\0${e.requestedModel}\0${purpose}\0${currencyKey}`
         let agg = dailyMap.get(dailyKey)
         if (!agg) {
@@ -681,7 +685,6 @@ export class ModelCallRecorder {
         agg.reasoningTokens += e.reasoningTokens ?? 0
         agg.totalTokens += e.totalTokens ?? 0
         agg.totalDurationMs += Math.max(0, Math.round(e.durationMs))
-        agg.estimatedCostMicros += cost.estimatedCostMicros ?? 0
       }
 
       if (logRows.length) {

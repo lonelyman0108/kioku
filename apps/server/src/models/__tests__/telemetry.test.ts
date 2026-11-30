@@ -7,9 +7,12 @@ import {
   decimalRateToScaledBigInt,
   estimateCallCostMicros,
   extractBaseUrlHost,
+  findPricingRule,
   getModelCallRecorder,
   isPreviewCaptureActive,
   ModelCallRecorder,
+  normalizePricingRules,
+  parseStoredModelUsageConfig,
   redactSecrets,
   sanitizeErrorMessage,
   type StoredModelUsageConfig,
@@ -246,7 +249,7 @@ describe('模型遥测脱敏、定价与缓冲隔离', () => {
       }),
     ).toEqual({ estimatedCostMicros: null, costCurrency: null })
 
-    // 本地免费模型（单价 0）返回 0
+    // 单价为 0 时仍返回 0（属于已计价，而非 null）
     expect(
       estimateCallCostMicros(pricing, {
         modelKind: 'chat_llm',
@@ -271,6 +274,125 @@ describe('模型遥测脱敏、定价与缓冲隔离', () => {
         cachedPromptTokens: null,
       }),
     ).toEqual({ estimatedCostMicros: null, costCurrency: null })
+  })
+
+  it('定价规则去重与匹配大小写不敏感，并保留用户输入的展示大小写', () => {
+    const normalized = normalizePricingRules([
+      {
+        modelKind: 'chat_llm',
+        model: '  GPT-4o  ',
+        currency: 'USD',
+        inputPerMillion: 2.5,
+        outputPerMillion: 10,
+      },
+      {
+        modelKind: 'chat_llm',
+        model: 'gpt-4o',
+        currency: 'CNY',
+        inputPerMillion: 18,
+        outputPerMillion: 72,
+      },
+      {
+        modelKind: 'chat_llm',
+        model: 'Claude-Sonnet-4-6',
+        currency: 'USD',
+        inputPerMillion: 3,
+        outputPerMillion: 15,
+      },
+      {
+        modelKind: 'embedding',
+        model: 'GPT-4o',
+        currency: 'USD',
+        inputPerMillion: 0.1,
+      },
+      {
+        modelKind: 'chat_llm',
+        model: 'Zero-Priced',
+        currency: 'CNY',
+        inputPerMillion: 0,
+        outputPerMillion: 0,
+      },
+    ])
+
+    expect(normalized).toEqual([
+      {
+        modelKind: 'chat_llm',
+        model: 'gpt-4o',
+        currency: 'CNY',
+        inputPerMillion: 18,
+        outputPerMillion: 72,
+      },
+      {
+        modelKind: 'chat_llm',
+        model: 'Claude-Sonnet-4-6',
+        currency: 'USD',
+        inputPerMillion: 3,
+        outputPerMillion: 15,
+      },
+      {
+        modelKind: 'embedding',
+        model: 'GPT-4o',
+        currency: 'USD',
+        inputPerMillion: 0.1,
+      },
+      {
+        modelKind: 'chat_llm',
+        model: 'Zero-Priced',
+        currency: 'CNY',
+        inputPerMillion: 0,
+        outputPerMillion: 0,
+      },
+    ])
+
+    const parsed = parseStoredModelUsageConfig({
+      retentionDays: 30,
+      capturePreview: false,
+      pricing: [
+        { modelKind: 'chat_llm', model: 'DeepSeek-Chat', currency: 'CNY', inputPerMillion: 2 },
+        { modelKind: 'chat_llm', model: 'deepseek-chat', currency: 'CNY', inputPerMillion: 4 },
+      ],
+    })
+    expect(parsed.pricing).toHaveLength(1)
+    expect(parsed.pricing[0]?.model).toBe('deepseek-chat')
+    expect(parsed.pricing[0]?.inputPerMillion).toBe(4)
+
+    // requestedModel 大小写与前后空白不敏感
+    expect(findPricingRule(normalized, 'chat_llm', '  CLAUDE-SONNET-4-6 ', null)?.model).toBe(
+      'Claude-Sonnet-4-6',
+    )
+    // 网关别名回退 responseModel 同样大小写不敏感
+    expect(
+      findPricingRule(normalized, 'chat_llm', 'gateway-alias', 'claude-sonnet-4-6')?.model,
+    ).toBe('Claude-Sonnet-4-6')
+    // 不同 modelKind 互不串扰
+    expect(findPricingRule(normalized, 'embedding', 'gpt-4o', null)?.currency).toBe('USD')
+    expect(findPricingRule(normalized, 'chat_llm', 'GPT-4O', null)?.currency).toBe('CNY')
+
+    // cachedInputPerMillion 缺省回退 inputPerMillion，且按大小写不敏感命中
+    expect(
+      estimateCallCostMicros(normalized, {
+        modelKind: 'chat_llm',
+        requestedModel: 'claude-sonnet-4-6',
+        responseModel: null,
+        promptTokens: 1_000,
+        completionTokens: 200,
+        totalTokens: 1_200,
+        cachedPromptTokens: 400,
+      }),
+    ).toEqual({ estimatedCostMicros: 6_000, costCurrency: 'USD' })
+
+    // 单价 0 在大小写不同情况下仍返回 0 与对应币种
+    expect(
+      estimateCallCostMicros(normalized, {
+        modelKind: 'chat_llm',
+        requestedModel: 'zero-priced',
+        responseModel: null,
+        promptTokens: 500,
+        completionTokens: 100,
+        totalTokens: 600,
+        cachedPromptTokens: 0,
+      }),
+    ).toEqual({ estimatedCostMicros: 0, costCurrency: 'CNY' })
   })
 
   it('isPreviewCaptureActive 正确处理自动到期时间', () => {

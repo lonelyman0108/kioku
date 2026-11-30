@@ -1091,7 +1091,7 @@ defineExpose({
                   :class="{ 'is-scoped': credential.allowedRealms !== null }"
                   :disabled="scopeSaving"
                   :aria-expanded="scopePopoverOpen"
-                  title="点击直接调整允许场域"
+                  title="调整允许场域"
                 >
                   <UIcon
                     :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
@@ -1266,7 +1266,7 @@ defineExpose({
               <button
                 type="button"
                 class="status-copy-id"
-                :title="`点击复制凭据标识：${credential.slug}`"
+                :title="`复制凭据标识：${credential.slug}`"
                 :aria-label="`复制凭据标识 ${credential.slug}`"
                 @click="copySlug"
               >
@@ -1603,7 +1603,7 @@ defineExpose({
                 />
               </UFormField>
 
-              <UFormField v-else label="标识（只读）">
+              <UFormField v-else label="标识">
                 <UInput :model-value="form.slug" disabled class="w-full font-mono" />
               </UFormField>
             </div>
@@ -1630,7 +1630,7 @@ defineExpose({
                   :loading="formLoadingSecrets"
                   @click="loadAllSecretsForEdit"
                 >
-                  加载已有密文
+                  加载已有值
                 </UButton>
                 <UButton
                   size="xs"
@@ -1740,7 +1740,7 @@ defineExpose({
                       :aria-pressed="row.showPlain"
                       :title="
                         row.existingUnloaded && !row.value
-                          ? '输入新值或先点击「加载已有密文」后可切换显示'
+                          ? '输入新值或先通过「加载已有值」回填后可切换显示'
                           : undefined
                       "
                       class="shrink-0 whitespace-nowrap"
@@ -1774,7 +1774,7 @@ defineExpose({
               留空的可选字段保存时自动忽略；所有字段值均加密存储。
             </p>
             <p v-else class="text-xs text-muted">
-              未修改的机密字段留空即保持原值不变；点击上方「加载已有密文」可回填后编辑。
+              未修改的机密字段留空即保持原值不变；可通过上方「加载已有值」回填后编辑。
             </p>
           </section>
 
@@ -1848,7 +1848,7 @@ defineExpose({
 
           <p v-if="isPhone" class="mobile-encrypt-note">
             <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
-            <span>所有字段值均加密存储，非敏感字段仅在阅读与编辑时受控读取。</span>
+            <span>所有字段值均加密存储，仅在查看或编辑时读取非敏感字段。</span>
           </p>
 
           <SaveBar
@@ -1866,7 +1866,7 @@ defineExpose({
             <template v-if="!isPhone" #extra>
               <div class="save-encrypt-note">
                 <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
-                <span>所有字段值均加密存储，非敏感字段仅在阅读与编辑时受控读取。</span>
+                <span>所有字段值均加密存储，仅在查看或编辑时读取非敏感字段。</span>
               </div>
             </template>
           </SaveBar>

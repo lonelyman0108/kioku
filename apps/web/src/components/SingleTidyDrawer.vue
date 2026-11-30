@@ -470,7 +470,7 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
     } else {
       toast.add({
         title: res.entry
-          ? `${res.outcome === 'rebased' ? '已安全重放并应用到' : '已应用到'}「${res.entry.title}」${redirectSuffix}`
+          ? `${res.outcome === 'rebased' ? '已自动合并并应用到' : '已应用到'}「${res.entry.title}」${redirectSuffix}`
           : `已应用建议${redirectSuffix}`,
         color: 'success',
       })

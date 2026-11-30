@@ -156,7 +156,7 @@ type EditViewMode = 'edit' | 'split' | 'preview'
 const EDIT_VIEW_OPTIONS: { value: EditViewMode; label: string; icon: string; title: string }[] = [
   { value: 'edit', label: '编辑', icon: icons.edit, title: '源码编辑' },
   { value: 'split', label: '分栏', icon: icons.splitPane, title: '源码与预览左右分栏' },
-  { value: 'preview', label: '预览', icon: icons.reveal, title: '渲染预览' },
+  { value: 'preview', label: '预览', icon: icons.reveal, title: '排版预览' },
 ]
 
 const viewport = useViewport()
@@ -1250,7 +1250,7 @@ const mobileMetaFoldHint = computed(() => {
   const parts: string[] = []
   if (e.topics.length > 3) parts.push(`另有 ${e.topics.length - 3} 个主题`)
   if (e.disclosure) parts.push(e.kind === 'episode' ? '信号要点' : '召回时机')
-  if (latestChangeText.value) parts.push('近改')
+  if (latestChangeText.value) parts.push('最近变更')
   if (e.validTo) parts.push('有效期')
   if (e.verifiedAt) parts.push('已核实')
   if ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0) {
@@ -1800,7 +1800,7 @@ defineExpose({
             <button
               type="button"
               class="status-copy-id"
-              :title="`点击复制记忆短 ID：${entry.shortId}`"
+              :title="`复制短 ID：${entry.shortId}`"
               :aria-label="`复制短 ID ${entry.shortId}`"
               @click="copyShortId"
             >
@@ -1878,7 +1878,7 @@ defineExpose({
                     }"
                     :disabled="quickBusy"
                     :aria-expanded="pinPopoverOpen"
-                    title="点击直接调整启动加载方式"
+                    title="调整启动加载方式"
                   >
                     <span
                       v-if="entryBootMode === 'full'"
@@ -1959,7 +1959,7 @@ defineExpose({
                               class="field-label-icon"
                               aria-hidden="true"
                             />
-                            <span>现行概要（用于启动目录行）</span>
+                            <span>现行概要</span>
                           </label>
                           <UTextarea
                             id="pin-summary-input"
@@ -2042,9 +2042,7 @@ defineExpose({
                     :disabled="quickBusy"
                     :aria-expanded="scopePopoverOpen"
                     :title="
-                      scopeTags.length
-                        ? `适用场景：${scopeTags.join('、')}（点击修改）`
-                        : '当前为全局通用（点击限定适用场景）'
+                      scopeTags.length ? `适用场景：${scopeTags.join('、')}` : '当前为全局通用'
                     "
                   >
                     <UIcon
@@ -2127,7 +2125,7 @@ defineExpose({
               <button
                 type="button"
                 class="status-copy-id"
-                :title="`点击复制记忆短 ID：${entry.shortId}`"
+                :title="`复制短 ID：${entry.shortId}`"
                 :aria-label="`复制短 ID ${entry.shortId}`"
                 @click="copyShortId"
               >
@@ -2146,7 +2144,7 @@ defineExpose({
               class="head-change-line"
               :title="latestChangePlainText"
             >
-              <span class="status-change-label">近改：</span>
+              <span class="status-change-label">最近变更：</span>
               <WikiText
                 :text="latestChangeText"
                 :titles="resolvedTitles"
@@ -2285,7 +2283,7 @@ defineExpose({
                     :disabled="saving"
                     @click="loadLatestAndDiscardDraft"
                   >
-                    加载最新（放弃草稿）
+                    放弃草稿并加载最新
                   </UButton>
                   <UButton
                     v-if="!latestServerDetail?.entry.deletedAt"
@@ -2682,7 +2680,7 @@ defineExpose({
                 <div class="pane-head">
                   <span class="pane-head-lead">
                     <UIcon :name="icons.reveal" class="pane-head-icon" aria-hidden="true" />
-                    <span>渲染预览</span>
+                    <span>排版预览</span>
                   </span>
                   <span v-if="duplicateLeadingHeadingHidden" class="pane-h1-hint">
                     已隐藏与标题重复的首行一级标题
@@ -2826,7 +2824,7 @@ defineExpose({
                     <div v-if="latestChangeText">
                       <dt>
                         <UIcon :name="icons.history" class="meta-dt-icon" aria-hidden="true" />
-                        <span>近改</span>
+                        <span>最近变更</span>
                       </dt>
                       <dd>
                         <WikiText
@@ -2927,7 +2925,7 @@ defineExpose({
               <NoteLine v-if="!isDeleted && missingCredentialRefs.length" tone="warning">
                 正文引用了
                 {{ missingCredentialRefs.length }}
-                处未找到的凭据或字段，点击正文中的橙色标记可就地补建。
+                处未找到的凭据或字段，可在正文中就地补建或由右侧处理。
                 <template #actions>
                   <UButton
                     size="xs"
@@ -2970,7 +2968,6 @@ defineExpose({
                       <UIcon :name="icons.history" class="evolution-icon" aria-hidden="true" />
                       <span>近期演进（近 {{ recentHistory.length }} 条）</span>
                     </span>
-                    <span class="evolution-hint">点击定位历史版本</span>
                   </summary>
                   <ol class="evolution-list">
                     <li v-for="ev in recentHistory" :key="ev.id">
@@ -4287,11 +4284,6 @@ defineExpose({
 }
 .recent-evolution[open] .evolution-chevron {
   transform: rotate(90deg);
-}
-.evolution-hint {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-text-muted);
 }
 .evolution-list {
   border-top: 1px solid var(--ui-border);

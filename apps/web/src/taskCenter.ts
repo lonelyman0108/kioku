@@ -87,6 +87,12 @@ export function splitTaskHistory(
   return { issues, recent }
 }
 
+const PLAIN_CANCEL_REASON = /^已(?:手动)?取消$/
+
+export function isPlainCancelReason(reason: string | null | undefined): boolean {
+  return Boolean(reason && PLAIN_CANCEL_REASON.test(reason.trim()))
+}
+
 export function isCascadeAbortedRun(
   run: Pick<DreamRunSummary, 'outcome' | 'abortedReason'>,
 ): boolean {
@@ -125,7 +131,7 @@ export function formatDreamTaskScope(
     if (params?.all) return '全部待规范记忆'
     const count = params?.limit ?? targetCount
     if (count && count > 0) {
-      return params?.pinnedFirst === false ? `本批 ${count} 条` : `本批 ${count} 条（常驻优先）`
+      return params?.pinnedFirst === false ? `本批 ${count} 条` : `本批 ${count} 条 · 常驻优先`
     }
     return '待规范记忆批次'
   }
@@ -161,7 +167,8 @@ function summarizeDreamRun(run: DreamState['recentRuns'][number]): string {
   }
   if (run.outcome === 'cancelled') {
     if (run.suggested > 0) return `已取消 · 已保留 ${run.suggested} 条待确认建议`
-    return run.abortedReason?.trim() || '已手动取消'
+    const reason = run.abortedReason?.trim()
+    return !reason || isPlainCancelReason(reason) ? '已取消' : reason
   }
   if (run.outcome === 'skipped') {
     return run.error?.trim() || '当前无可整理项'
@@ -179,7 +186,7 @@ function summarizeBackfillRun(run: EmbeddingBackfillRunSummary): string {
     return run.error?.trim() || '向量补齐执行失败'
   }
   if (run.outcome === 'cancelled') {
-    return run.updated > 0 ? `已取消 · 已更新 ${run.updated} 条索引` : '已手动取消'
+    return run.updated > 0 ? `已取消 · 已更新 ${run.updated} 条索引` : '已取消'
   }
   if (run.updated > 0) {
     return run.model ? `更新 ${run.updated} 条索引 · ${run.model}` : `更新 ${run.updated} 条索引`

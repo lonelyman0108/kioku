@@ -686,7 +686,7 @@ async function save() {
             <UCheckbox
               v-model="form.secret"
               size="sm"
-              label="机密字段（默认隐藏）"
+              label="设为机密字段"
               class="inline-check"
               :ui="{
                 root: 'items-center',

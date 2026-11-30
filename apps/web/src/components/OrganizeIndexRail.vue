@@ -91,7 +91,7 @@ const hasEnabledSchedule = computed(() => props.scheduleItems.some((item) => ite
 
 function formatScheduleInterval(hours: number): string {
   if (hours >= 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天（${hours}h）`
+    return `每 ${hours / 24} 天`
   }
   return `每 ${hours} 小时`
 }
@@ -471,7 +471,7 @@ function onRetryFromPopover() {
         </div>
       </template>
 
-      <!-- 调度与运行底账 Popover（所有状态均可打开查看） -->
+      <!-- 定时与运行记录 Popover（所有状态均可打开查看） -->
       <UPopover
         v-model:open="statusPopoverOpen"
         :content="{ side: 'top', align: 'start', sideOffset: 6 }"
@@ -486,7 +486,7 @@ function onRetryFromPopover() {
           block
           class="justify-start gap-1.5 px-2 py-1"
         >
-          调度与运行底账
+          定时与运行记录
         </UButton>
 
         <template #content>
@@ -620,7 +620,7 @@ function onRetryFromPopover() {
                 @click="statusPopoverOpen = false"
               >
                 <UIcon :name="icons.barChart" class="popover-foot-icon" aria-hidden="true" />
-                <span>查看用量与日志</span>
+                <span>查看调用与用量</span>
               </RouterLink>
               <RouterLink
                 :to="settingsRoute('schedule')"

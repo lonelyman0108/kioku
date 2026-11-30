@@ -270,7 +270,7 @@ function subtitleTitle(item: EntryListItem): string | undefined {
   const sub = rowSubtitle(item)
   if (!sub) return undefined
   const resolved = resolveWikiPlainText(sub.text)
-  return sub.isChange ? `近改：${resolved}` : resolved
+  return sub.isChange ? `最近变更：${resolved}` : resolved
 }
 
 const pinnedWatermark = computed(() => {
@@ -427,7 +427,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                 :disabled="!hasFilters"
                 @click="emit('clearFilters')"
               >
-                重置全部
+                清除筛选
               </UButton>
             </div>
 
@@ -760,7 +760,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                     >
                     <span class="row-disclosure" :title="subtitleTitle(item)">
                       <span v-if="rowSubtitle(item)!.isChange" class="sub-change-prefix"
-                        >近改：</span
+                        >最近变更：</span
                       ><WikiText
                         :text="rowSubtitle(item)!.text"
                         :titles="linkedTitles"
@@ -841,7 +841,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :icon="icons.restore"
             @click="emit('resetFilters')"
           >
-            重置筛选
+            清除筛选
           </UButton>
           <UButton size="sm" :icon="icons.capture" @click="emit('capture')">随手记</UButton>
         </template>

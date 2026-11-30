@@ -32,11 +32,10 @@ import {
 } from '../labels'
 import {
   buildPaginationItems,
+  collectKnownModelNames,
   collectModelUsageConfigChanges,
   computeAxisLabelFlags,
-  createFreePricingRule,
   createModelUsageConfigSnapshot,
-  findMatchingPricingPreset,
   formatBucketAxisLabel,
   formatBucketTooltipLabel,
   formatCompactTokens,
@@ -46,8 +45,6 @@ import {
   formatInteger,
   formatLogShortTime,
   formatPercent,
-  MODEL_PRICING_PRESETS,
-  PRICING_PRESET_REFERENCE_DATE,
   validatePricingDraft,
   type ModelUsageConfigSnapshot,
   type PricingDraftRowInput,
@@ -88,14 +85,14 @@ const PAGE_SIZE_CHOICE_ITEMS = [
 ]
 const RETENTION_CHOICE_ITEMS = [
   { value: '7' as const, label: '7 天' },
-  { value: '30' as const, label: '30 天（默认）' },
+  { value: '30' as const, label: '30 天' },
   { value: '90' as const, label: '90 天' },
 ]
 const PREVIEW_HOURS_CHOICE_ITEMS = [
   { value: '6' as const, label: '6 小时' },
   { value: '24' as const, label: '24 小时' },
   { value: '72' as const, label: '72 小时' },
-  { value: 'none' as const, label: '手动关闭', title: '手动关闭前持续开启' },
+  { value: 'none' as const, label: '手动关闭' },
 ]
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
@@ -140,6 +137,7 @@ function parseInitialTab(query: typeof route.query): UsageSubTab {
 
 const SUBTAB_ORDER: readonly UsageSubTab[] = ['overview', 'logs', 'settings']
 const tabIdPrefix = useId()
+const pricingModelDatalistId = `${tabIdPrefix}-pricing-models`
 const subtabId = (tab: UsageSubTab) => `${tabIdPrefix}-tab-${tab}`
 const subpanelId = (tab: UsageSubTab) => `${tabIdPrefix}-panel-${tab}`
 const subtabButtons = reactive<Partial<Record<UsageSubTab, HTMLButtonElement | null>>>({})
@@ -392,7 +390,7 @@ const subtitleText = computed(() => {
     parts.push(`token 上报覆盖率 ${formatPercent(usageCoverageRate.value)}${missingPart}`)
   }
   if (overview.value?.source === 'daily') {
-    parts.push('长周期自动读取日汇总表')
+    parts.push('按日汇总')
   }
   return parts.join(' · ')
 })
@@ -410,7 +408,7 @@ const logsTabBadge = computed(() => {
 const totalCostText = computed(() => {
   const s = summary.value
   if (!s) return '—'
-  return formatEstimatedCostTotals(s.estimatedCosts) ?? '未配置单价'
+  return formatEstimatedCostTotals(s.estimatedCosts) ?? '—'
 })
 
 const totalPricedCalls = computed(() => {
@@ -581,12 +579,9 @@ const activeBar = computed(() => {
 })
 
 const chartHeadingText = computed(() => {
-  if (chartMetric.value === 'tokens') return '消耗趋势（浅墨输入 · 深墨输出 · 砖红微点为失败时段）'
-  if (chartMetric.value === 'calls') return '调用次数趋势（砖红微点为失败时段）'
-  if (hasMultiCurrency.value) {
-    return `估算费用趋势（仅展示主币种 ${primaryChartCurrency.value}，总览卡片已分币种列示）`
-  }
-  return '估算费用趋势（按本地单价快照统计）'
+  if (chartMetric.value === 'tokens') return 'token 消耗趋势'
+  if (chartMetric.value === 'calls') return '调用次数趋势'
+  return '估算费用趋势'
 })
 
 // ===== 刷新与筛选交互 =====
@@ -826,7 +821,7 @@ async function copyRequestId(requestId: string) {
     await navigator.clipboard.writeText(requestId)
     toast.add({ title: `已复制 Request ID：${requestId}`, color: 'success' })
   } catch {
-    toast.add({ title: '复制失败，请手动选中复制', color: 'error' })
+    toast.add({ title: '复制失败，请选中后复制', color: 'error' })
   }
 }
 
@@ -973,10 +968,6 @@ function discardConfig() {
   if (cfg) syncConfigFromServer(cfg)
 }
 
-function togglePreviewCapture() {
-  capturePreviewDraft.value = !capturePreviewDraft.value
-}
-
 function addPricingRow() {
   pricingDraft.value.push({
     key: nextRowKey(),
@@ -984,7 +975,7 @@ function addPricingRow() {
     modelKind: 'chat_llm',
     currency: 'USD',
     inputPerMillion: '0',
-    cachedInputPerMillion: '0',
+    cachedInputPerMillion: '',
     outputPerMillion: '0',
   })
 }
@@ -993,116 +984,9 @@ function removePricingRow(idx: number) {
   pricingDraft.value.splice(idx, 1)
 }
 
-function collectKnownModels(): { model: string; modelKind: ModelKind }[] {
-  const seen = new Set<string>()
-  const result: { model: string; modelKind: ModelKind }[] = []
-  const add = (model: string | null | undefined, modelKind: ModelKind) => {
-    const clean = model?.trim()
-    if (!clean) return
-    const key = `${modelKind}:${clean.toLowerCase()}`
-    if (seen.has(key)) return
-    seen.add(key)
-    result.push({ model: clean, modelKind })
-  }
-
-  const ms = modelsSettingsQuery.data.value
-  for (const provider of ms?.providers ?? []) {
-    for (const item of provider.models) {
-      add(item.model, item.kind)
-    }
-  }
-  add(ms?.chatLlm?.model, 'chat_llm')
-  add(ms?.embedding?.model, 'embedding')
-
-  for (const item of overview.value?.byModel ?? []) {
-    add(item.model, item.modelKind)
-  }
-  return result
-}
-
-function fillReferencePresets() {
-  const existingKeys = new Set(
-    pricingDraft.value.map((r) => `${r.modelKind}:${r.model.trim().toLowerCase()}`),
-  )
-  let updated = 0
-
-  // 1. 先为现有草稿行按模型名填入匹配的参考价
-  for (const row of pricingDraft.value) {
-    const matched = findMatchingPricingPreset(row.model, row.modelKind)
-    if (!matched) continue
-    const nextCurrency = matched.rule.currency
-    const nextInput = String(matched.rule.inputPerMillion)
-    const nextCached =
-      matched.rule.cachedInputPerMillion === null ||
-      matched.rule.cachedInputPerMillion === undefined
-        ? ''
-        : String(matched.rule.cachedInputPerMillion)
-    const nextOutput = String(matched.rule.outputPerMillion ?? 0)
-    if (
-      row.currency !== nextCurrency ||
-      String(row.inputPerMillion) !== nextInput ||
-      String(row.cachedInputPerMillion) !== nextCached ||
-      String(row.outputPerMillion) !== nextOutput
-    ) {
-      row.currency = nextCurrency
-      row.inputPerMillion = nextInput
-      row.cachedInputPerMillion = nextCached
-      row.outputPerMillion = nextOutput
-      updated += 1
-    }
-  }
-
-  // 2. 再检查已配置/已调用但未在表中的模型，命中参考价的自动补入
-  for (const known of collectKnownModels()) {
-    const key = `${known.modelKind}:${known.model.toLowerCase()}`
-    if (existingKeys.has(key)) continue
-    const matched = findMatchingPricingPreset(known.model, known.modelKind)
-    if (!matched) continue
-    pricingDraft.value.push(
-      toDraftRow({
-        ...matched.rule,
-        model: known.model,
-      }),
-    )
-    existingKeys.add(key)
-    updated += 1
-  }
-
-  // 3. 若表仍为空，则填入常用对话与嵌入参考价模板供直接编辑
-  if (pricingDraft.value.length === 0) {
-    const defaults = MODEL_PRICING_PRESETS.filter((p) =>
-      ['deepseek-chat', 'gpt-4o-mini', 'text-embedding-3-small'].includes(p.rule.model),
-    )
-    pricingDraft.value = defaults.map((p) => toDraftRow(p.rule))
-    updated = pricingDraft.value.length
-  }
-
-  toast.add({
-    title:
-      updated > 0
-        ? `已按参考价（${PRICING_PRESET_REFERENCE_DATE}）更新 ${updated} 项，保存后生效`
-        : '当前表中未命中新的内置参考价，请直接填写实际单价',
-    color: 'neutral',
-  })
-}
-
-function setAllLocalFree() {
-  if (pricingDraft.value.length === 0) {
-    const known = collectKnownModels()
-    if (known.length > 0) {
-      pricingDraft.value = known.map((k) => toDraftRow(createFreePricingRule(k.model, k.modelKind)))
-    } else {
-      pricingDraft.value = [toDraftRow(createFreePricingRule('local-model', 'chat_llm'))]
-    }
-  } else {
-    for (const row of pricingDraft.value) {
-      row.inputPerMillion = '0'
-      row.cachedInputPerMillion = row.modelKind === 'chat_llm' ? '0' : ''
-      row.outputPerMillion = '0'
-    }
-  }
-  toast.add({ title: '已将单价设为本地免费（0），点击保存生效', color: 'neutral' })
-}
+const knownModelNames = computed(() =>
+  collectKnownModelNames(modelsSettingsQuery.data.value, overview.value?.byModel),
+)
 
 async function saveConfig() {
   if (savingConfig.value || !configDirty.value) return
@@ -1132,10 +1016,19 @@ async function saveConfig() {
       : 24
     syncConfigFromServer(saved, savedPreviewHours)
     queryClient.setQueryData(['model-usage-config'], saved)
-    toast.add({ title: '统计与单价设置已保存', color: 'success' })
+    for (const key of Object.keys(detailCache)) {
+      delete detailCache[key]
+    }
+    collapseAllRows()
+    toast.add({ title: '单价与保留设置已保存', color: 'success' })
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['model-usage-overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['model-usage-timeseries'] }),
+      queryClient.invalidateQueries({ queryKey: ['model-usage-logs'] }),
+    ])
   } catch (err) {
     toast.add({
-      title: err instanceof ApiError ? err.message : '保存统计设置失败',
+      title: err instanceof ApiError ? err.message : '保存单价与保留设置失败',
       color: 'error',
     })
   } finally {
@@ -1355,7 +1248,7 @@ async function confirmPurgeLogs() {
                     overview?.source === 'daily' ? '平均响应耗时' : '响应耗时（P95）'
                   }}</span>
                   <span class="kpi-meta-note">
-                    {{ overview?.source === 'daily' ? '日汇总统计' : '明细统计' }}
+                    {{ overview?.source === 'daily' ? '按日汇总' : '按调用明细' }}
                   </span>
                 </div>
                 <div class="kpi-val">
@@ -1371,7 +1264,7 @@ async function confirmPurgeLogs() {
                 </div>
                 <div class="kpi-sub">
                   <template v-if="overview?.source === 'daily'">
-                    当前周期读取日汇总表，仅统计平均耗时
+                    超出明细保留期，仅统计平均耗时
                   </template>
                   <template v-else-if="summary && summary.totalCalls > 0">
                     均值 {{ formatDurationMs(summary.avgDurationMs) }} · 流式首字
@@ -1384,17 +1277,16 @@ async function confirmPurgeLogs() {
               <article class="kpi-card">
                 <div class="kpi-label">
                   <span>估算费用</span>
-                  <span class="kpi-meta-note">本地单价</span>
                 </div>
-                <div class="kpi-val" :class="{ 'is-muted-val': totalCostText === '未配置单价' }">
+                <div class="kpi-val">
                   {{ totalCostText }}
                 </div>
                 <div class="kpi-sub kpi-sub-cost">
                   <span v-if="summary && totalPricedCalls > 0">
                     已计费 {{ formatInteger(totalPricedCalls) }} /
-                    {{ formatInteger(summary.totalCalls) }} 次 · 按调用时点快照
+                    {{ formatInteger(summary.totalCalls) }} 次
                   </span>
-                  <span v-else>配置本地单价后自动估算新调用费用</span>
+                  <span v-else>暂未配置单价</span>
                   <button
                     type="button"
                     class="kpi-action-link text-primary"
@@ -1409,27 +1301,7 @@ async function confirmPurgeLogs() {
             <!-- 全宽消耗趋势图（纯手写 SVG，按容器实宽动态绘制，支持触屏与键盘点选） -->
             <div class="card-box">
               <div class="card-head">
-                <div class="card-head-title-wrap">
-                  <span>{{ chartHeadingText }}</span>
-                  <span v-if="activeBar" class="chart-hover-readout tabular-nums">
-                    {{ activeBar.tooltipLabel }}：
-                    <template v-if="chartMetric === 'tokens'">
-                      输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
-                      {{ formatInteger(activeBar.bucket.completionTokens) }} token
-                    </template>
-                    <template v-else-if="chartMetric === 'calls'">
-                      {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
-                    </template>
-                    <template v-else>
-                      {{
-                        formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
-                      }}
-                    </template>
-                    <template v-if="activeBar.bucket.errorCalls > 0">
-                      · <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
-                    </template>
-                  </span>
-                </div>
+                <span>{{ chartHeadingText }}</span>
 
                 <SegmentedChoice
                   v-model="chartMetric"
@@ -1440,6 +1312,58 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="chart-body">
+                <div class="chart-meta-bar">
+                  <div class="chart-legend">
+                    <template v-if="chartMetric === 'tokens'">
+                      <span class="chart-legend-item">
+                        <span class="chart-legend-swatch is-input" aria-hidden="true" />
+                        <span>输入</span>
+                      </span>
+                      <span class="chart-legend-item">
+                        <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                        <span>输出</span>
+                      </span>
+                    </template>
+                    <span v-else-if="chartMetric === 'calls'" class="chart-legend-item">
+                      <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                      <span>调用次数</span>
+                    </span>
+                    <span v-else class="chart-legend-item">
+                      <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                      <span>估算费用</span>
+                      <span v-if="hasMultiCurrency" class="chart-legend-note">
+                        主币种 {{ primaryChartCurrency }}
+                      </span>
+                    </span>
+                    <span class="chart-legend-item">
+                      <span class="chart-legend-swatch is-err" aria-hidden="true" />
+                      <span>含失败调用</span>
+                    </span>
+                  </div>
+
+                  <span class="chart-hover-readout tabular-nums" aria-live="polite">
+                    <template v-if="activeBar">
+                      {{ activeBar.tooltipLabel }}：
+                      <template v-if="chartMetric === 'tokens'">
+                        输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
+                        {{ formatInteger(activeBar.bucket.completionTokens) }} token
+                      </template>
+                      <template v-else-if="chartMetric === 'calls'">
+                        {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
+                      </template>
+                      <template v-else>
+                        {{
+                          formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
+                        }}
+                      </template>
+                      <template v-if="activeBar.bucket.errorCalls > 0">
+                        ·
+                        <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
+                      </template>
+                    </template>
+                  </span>
+                </div>
+
                 <div ref="chartStageRef" class="chart-stage">
                   <div v-if="timeseriesQuery.isPending.value" class="empty-cell">
                     正在加载趋势数据…
@@ -1544,7 +1468,7 @@ async function confirmPurgeLogs() {
                         </title>
                       </rect>
 
-                      <!-- 失败时段砖红微点 -->
+                      <!-- 失败时段标记 -->
                       <rect
                         v-if="bar.bucket.errorCalls > 0"
                         :x="bar.cx - 4"
@@ -1575,8 +1499,7 @@ async function confirmPurgeLogs() {
             <div class="two-col">
               <div class="card-box">
                 <div class="card-head">
-                  <span>按记忆用途拆解</span>
-                  <span class="card-head-hint">点击任意行前往日志筛选</span>
+                  <span>按用途拆解</span>
                 </div>
                 <div class="table-scroll is-borderless breakdown-table-wrap">
                   <table class="ledger-table is-compact">
@@ -1660,8 +1583,7 @@ async function confirmPurgeLogs() {
 
               <div class="card-box">
                 <div class="card-head">
-                  <span>按模型与路由拆解</span>
-                  <span class="card-head-hint">点击任意行按模型筛选</span>
+                  <span>按模型拆解</span>
                 </div>
                 <div class="table-scroll is-borderless breakdown-table-wrap">
                   <table class="ledger-table is-compact is-tight">
@@ -1835,7 +1757,7 @@ async function confirmPurgeLogs() {
 
           <!-- 激活筛选芯片条 -->
           <div v-if="activeFilterChips.length > 0" class="active-chips">
-            <span class="chips-label">已激活筛选：</span>
+            <span class="chips-label">当前筛选：</span>
             <button
               v-for="chip in activeFilterChips"
               :key="chip.key"
@@ -1854,7 +1776,7 @@ async function confirmPurgeLogs() {
               class="p-0"
               @click="clearAllActiveFilters"
             >
-              清空筛选
+              清除筛选
             </UButton>
           </div>
 
@@ -2247,50 +2169,43 @@ async function confirmPurgeLogs() {
           <ReadFailureNote
             v-if="configQuery.isError.value"
             :query="configQuery"
-            fallback="读取统计与单价设置失败"
+            fallback="读取单价与保留设置失败"
           />
 
           <div v-else class="cfg-grid">
-            <!-- 左栏：保留期、脱敏预览与手工清空 -->
+            <!-- 左栏：保留期、排障内容预览与清空日志 -->
             <div class="card-box">
               <div class="card-head">
-                <span>保留期与隐私策略</span>
+                <span>日志保留与预览</span>
               </div>
 
               <div class="cfg-sec">
                 <div class="cfg-block">
-                  <div class="cfg-label">调用明细保留期（由定时清理每小时分批回收）</div>
+                  <div class="cfg-label">调用明细保留期</div>
                   <SegmentedChoice
                     v-model="retentionDaysModel"
                     :items="RETENTION_CHOICE_ITEMS"
                     label="调用明细保留期"
                     compact
                   />
-                  <p class="cfg-desc">
-                    日汇总表固定保留 365 天，明细超期回收后仍支持 90 天与长期趋势统计。
-                  </p>
+                  <p class="cfg-desc">超期明细会自动清理；按日汇总保留 365 天，不影响长期趋势。</p>
                 </div>
 
                 <div class="cfg-block cfg-divider">
                   <div class="cfg-row">
                     <div class="cfg-row-copy">
-                      <div class="cfg-label">记录脱敏内容预览（仅排障临时开启）</div>
+                      <div class="cfg-label">排障内容预览</div>
                       <p class="cfg-desc">
-                        默认关闭，零正文落库；开启后仅截断保存 ≤
-                        2KB，入库前自动清洗鉴权与私钥串，且绝不进入导出备份。
+                        默认关闭，不记录请求与响应内容；仅建议排障时临时开启，开启后仅保留前
+                        2KB，自动隐藏密钥与凭据，不进入备份导出。
                       </p>
                     </div>
-                    <UButton
-                      type="button"
-                      size="sm"
-                      :color="capturePreviewDraft ? 'primary' : 'neutral'"
-                      :variant="capturePreviewDraft ? 'solid' : 'outline'"
-                      :icon="capturePreviewDraft ? icons.reveal : icons.hide"
-                      class="shrink-0 whitespace-nowrap"
-                      @click="togglePreviewCapture"
-                    >
-                      {{ capturePreviewDraft ? '当前：已开启' : '当前：已关闭' }}
-                    </UButton>
+                    <div class="preview-switch-wrap">
+                      <span class="preview-switch-state" :class="{ 'is-on': capturePreviewDraft }">
+                        {{ capturePreviewDraft ? '已开启' : '已关闭' }}
+                      </span>
+                      <USwitch v-model="capturePreviewDraft" aria-label="排障内容预览" />
+                    </div>
                   </div>
 
                   <div v-if="capturePreviewDraft" class="preview-expire-box">
@@ -2307,9 +2222,7 @@ async function confirmPurgeLogs() {
                       v-if="configQuery.data.value?.previewExpiresAt && !previewPolicyDirty"
                       class="preview-expire-note tabular-nums"
                     >
-                      当前预计自动关闭时间：{{
-                        formatTime(configQuery.data.value.previewExpiresAt)
-                      }}
+                      将于 {{ formatTime(configQuery.data.value.previewExpiresAt) }} 自动关闭
                     </p>
                   </div>
                 </div>
@@ -2317,8 +2230,8 @@ async function confirmPurgeLogs() {
                 <div class="cfg-block cfg-divider">
                   <div class="cfg-row">
                     <div class="cfg-row-copy">
-                      <div class="cfg-label tone-err">手工清空调用日志</div>
-                      <p class="cfg-desc">立即清空已保存的全部调用明细与日汇总记录，不可恢复。</p>
+                      <div class="cfg-label tone-err">清空调用日志</div>
+                      <p class="cfg-desc">立即清空全部调用记录与汇总统计，不可恢复。</p>
                     </div>
                     <UButton
                       type="button"
@@ -2334,40 +2247,21 @@ async function confirmPurgeLogs() {
                         }
                       "
                     >
-                      清空历史日志
+                      清空全部日志
                     </UButton>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- 右栏：本地模型单价表（移动端自动切换单模型卡片表单） -->
+            <!-- 右栏：模型单价表（移动端自动切换单模型卡片表单） -->
             <div class="card-box">
               <div class="card-head">
-                <span>本地模型单价表（每百万 token · 纯本地估算）</span>
+                <div class="card-head-title-wrap">
+                  <span>模型单价</span>
+                  <span class="card-head-unit">每百万 token</span>
+                </div>
                 <div class="cfg-head-actions">
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.sparkles"
-                    class="cfg-action-btn"
-                    @click="fillReferencePresets"
-                  >
-                    填入参考价
-                  </UButton>
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.eraser"
-                    class="cfg-action-btn"
-                    @click="setAllLocalFree"
-                  >
-                    设为本地免费 (0)
-                  </UButton>
                   <UButton
                     type="button"
                     size="xs"
@@ -2383,6 +2277,10 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="cfg-price-body">
+                <datalist :id="pricingModelDatalistId">
+                  <option v-for="name in knownModelNames" :key="name" :value="name" />
+                </datalist>
+
                 <!-- 桌面与平板：7 列弹性单价表 -->
                 <div class="table-scroll pricing-table-wrap">
                   <table class="ledger-table is-compact is-pricing">
@@ -2399,16 +2297,14 @@ async function confirmPurgeLogs() {
                     </thead>
                     <tbody>
                       <tr v-if="pricingDraft.length === 0">
-                        <td colspan="7" class="empty-cell">
-                          暂未配置模型单价，可点击上方「填入参考价」「设为本地免费
-                          (0)」或「添加模型」。
-                        </td>
+                        <td colspan="7" class="empty-cell">暂未配置模型单价</td>
                       </tr>
                       <tr v-for="(row, idx) in pricingDraft" :key="row.key">
                         <td class="col-pricing-model">
                           <input
                             v-model="row.model"
                             type="text"
+                            :list="pricingModelDatalistId"
                             class="cell-input is-model font-mono"
                             placeholder="如 gpt-4o-mini"
                             aria-label="模型名称"
@@ -2481,9 +2377,7 @@ async function confirmPurgeLogs() {
 
                 <!-- 手机端（<768px）：单模型卡片表单（控件高 36px 适配 16px 防缩放字号） -->
                 <div class="pricing-mobile-list">
-                  <div v-if="pricingDraft.length === 0" class="empty-cell">
-                    暂未配置模型单价，可点击上方「填入参考价」「设为本地免费 (0)」或「添加模型」。
-                  </div>
+                  <div v-if="pricingDraft.length === 0" class="empty-cell">暂未配置模型单价</div>
                   <article
                     v-for="(row, idx) in pricingDraft"
                     :key="`mc:${row.key}`"
@@ -2493,6 +2387,7 @@ async function confirmPurgeLogs() {
                       <input
                         v-model="row.model"
                         type="text"
+                        :list="pricingModelDatalistId"
                         class="pricing-card-input font-mono"
                         placeholder="模型名称，如 gpt-4o-mini"
                         aria-label="模型名称"
@@ -2579,11 +2474,7 @@ async function confirmPurgeLogs() {
                 </div>
 
                 <div class="cfg-save-foot">
-                  <p class="cfg-desc">
-                    修改单价仅对保存后新产生的调用生效，不回溯改写历史快照（内置参考价基准：{{
-                      PRICING_PRESET_REFERENCE_DATE
-                    }}）。
-                  </p>
+                  <p class="cfg-desc">缓存命中留空时默认与输入同价，费用按当前单价实时估算。</p>
                 </div>
               </div>
             </div>
@@ -2608,7 +2499,7 @@ async function confirmPurgeLogs() {
           :problem="configValidationProblem"
           submit-type="button"
           discard-label="重置"
-          save-label="保存统计设置"
+          save-label="保存更改"
           @discard="discardConfig"
           @save="saveConfig"
         />
@@ -2617,10 +2508,10 @@ async function confirmPurgeLogs() {
 
     <ConsequenceModal
       :open="purgeOpen"
-      title="清空全部模型调用日志"
+      title="清空全部调用日志"
       :consequences="[
-        '永久删除已记录的全部模型调用明细与排障预览内容',
-        '永久删除历史日汇总表记录，清空后趋势图与累计统计归零',
+        '永久删除全部调用记录与排障内容预览',
+        '清空按日汇总统计，趋势图与累计数据归零',
         '仅清理调用日志，不影响已保存的记忆、凭据或模型配置',
       ]"
       action="确认清空"
@@ -2855,12 +2746,6 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-highlighted);
 }
 
-.kpi-val.is-muted-val {
-  font-size: 18px;
-  font-weight: 500;
-  color: var(--ui-text-muted);
-}
-
 .kpi-sub {
   font-size: 12px;
   line-height: 1.5;
@@ -2910,20 +2795,79 @@ async function confirmPurgeLogs() {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 14px;
+  gap: 6px 10px;
   min-width: 0;
 }
 
-.card-head-hint {
+.card-head-unit {
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-muted);
 }
 
+.chart-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 8px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-legend-swatch {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
+
+.chart-legend-swatch.is-input {
+  background: var(--ui-border-accented);
+}
+
+.chart-legend-swatch.is-primary {
+  background: var(--ui-primary);
+}
+
+.chart-legend-swatch.is-err {
+  width: 8px;
+  height: 4px;
+  background: var(--ui-error);
+}
+
+.chart-legend-note {
+  color: var(--ui-text-dimmed);
+}
+
 .chart-hover-readout {
+  flex: 1 1 280px;
+  min-height: 18px;
+  line-height: 18px;
+  text-align: right;
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-toned);
+}
+
+@media (max-width: 767.98px) {
+  .chart-hover-readout {
+    text-align: left;
+  }
 }
 
 .chart-body {
@@ -3661,6 +3605,24 @@ async function confirmPurgeLogs() {
   color: var(--ui-text-muted);
 }
 
+.preview-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.preview-switch-state {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+
+.preview-switch-state.is-on {
+  color: var(--ui-text-highlighted);
+  font-weight: 500;
+}
+
 .preview-expire-box {
   display: flex;
   flex-direction: column;
@@ -3980,9 +3942,6 @@ async function confirmPurgeLogs() {
   }
   .kpi-val {
     font-size: 19px;
-  }
-  .kpi-val.is-muted-val {
-    font-size: 15px;
   }
   .kpi-sub {
     line-height: 1.4;

@@ -17,6 +17,7 @@ import {
   formatDreamTaskScope,
   isActiveTaskIssue,
   isCascadeAbortedRun,
+  isPlainCancelReason,
   isTaskIssueOutcome,
   latestFailedTimestamp,
   latestInboxFailureTimestamp,
@@ -592,7 +593,7 @@ describe('taskCenter', () => {
     expect(formatDreamTaskScope('standard')).toBe('近期会话摘要与新记忆')
     expect(formatDreamTaskScope('tidy', { all: true })).toBe('全部待规范记忆')
     expect(formatDreamTaskScope('tidy', { limit: 20, pinnedFirst: true })).toBe(
-      '本批 20 条（常驻优先）',
+      '本批 20 条 · 常驻优先',
     )
     expect(formatDreamTaskScope('cross_memory', { scope: 'full_corpus' })).toBe('全库范围')
     expect(formatDreamTaskScope('tidy', { targetShortIds: ['m-234abc', 'm-345xyz'] })).toBe(
@@ -648,6 +649,9 @@ describe('taskCenter', () => {
 
     expect(isCascadeAbortedRun(cascadeRun1)).toBe(true)
     expect(isCascadeAbortedRun({ outcome: 'cancelled', abortedReason: '已手动取消' })).toBe(false)
+    expect(isPlainCancelReason('已取消')).toBe(true)
+    expect(isPlainCancelReason('已手动取消')).toBe(true)
+    expect(isPlainCancelReason('连续限流中止')).toBe(false)
 
     const cascadedState = makeDreamState({
       lastRunAt: tFail,
