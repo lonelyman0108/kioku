@@ -390,15 +390,19 @@ describe('全站界面样式一致性约束', () => {
     // 全仓源码静态拦截：禁止原生 select 与固定死宽下拉内容
     const nativeSelects: string[] = []
     const fixedWidthPopups: string[] = []
-    const fixedContentRe =
-      /<U(?:DropdownMenu|Select|SelectMenu|InputMenu)\b[^>]*:ui="\{[^"]*content:\s*'(?:[^']*\s)?w-(?:\d+|\[)/s
+    const popupOpenTagRe =
+      /<U(?:DropdownMenu|Select|SelectMenu|InputMenu)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gs
+    const fixedContentUiRe = /:ui="\{[^"]*content:\s*'(?:[^']*\s)?w-(?:\d+|\[)/
     for (const [path, source] of Object.entries(vueFiles)) {
       const stripped = source.replace(/<!--[\s\S]*?-->/g, '')
       if (/<select\b/i.test(stripped)) {
         nativeSelects.push(path)
       }
-      if (fixedContentRe.test(stripped)) {
-        fixedWidthPopups.push(path)
+      for (const m of stripped.matchAll(popupOpenTagRe)) {
+        if (fixedContentUiRe.test(m[0])) {
+          fixedWidthPopups.push(path)
+          break
+        }
       }
     }
     expect(nativeSelects).toEqual([])

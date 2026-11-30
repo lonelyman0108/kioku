@@ -1,8 +1,66 @@
+<script lang="ts">
+import { isImeComposing, isTextInputTarget } from '../../keyboard'
+
+export interface SlashShortcutTarget {
+  offsetParent: Element | null
+}
+
+export interface SlashShortcutDocument {
+  querySelectorAll(selector: string): ArrayLike<{ contains(node: unknown): boolean }>
+  querySelector(selector: string): unknown
+}
+
+export function shouldCaptureSlashShortcut(
+  event: Pick<
+    KeyboardEvent,
+    | 'defaultPrevented'
+    | 'key'
+    | 'metaKey'
+    | 'ctrlKey'
+    | 'altKey'
+    | 'isComposing'
+    | 'keyCode'
+    | 'target'
+  >,
+  root: SlashShortcutTarget | null,
+  enabled: boolean,
+  doc: SlashShortcutDocument | null = typeof document !== 'undefined' ? document : null,
+): boolean {
+  if (
+    !enabled ||
+    event.defaultPrevented ||
+    event.key !== '/' ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    isImeComposing(event as KeyboardEvent) ||
+    isTextInputTarget(event.target)
+  ) {
+    return false
+  }
+  if (!root || root.offsetParent === null) return false
+  if (doc) {
+    const dialogs = doc.querySelectorAll('[role="dialog"], [role="alertdialog"]')
+    const topDialog = dialogs.length > 0 ? dialogs[dialogs.length - 1] : null
+    if (topDialog && !topDialog.contains(root)) return false
+    if (doc.querySelector('[data-reka-popper-content-wrapper]')) return false
+  }
+  return true
+}
+
+export function resolveFilterEscapeAction(
+  event: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode'>,
+  modelValue: string,
+): 'clear' | 'blur' | 'ignore' {
+  if (event.key !== 'Escape' || isImeComposing(event as KeyboardEvent)) return 'ignore'
+  return modelValue ? 'clear' : 'blur'
+}
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { icons } from '../../icons'
-import { isImeComposing, isTextInputTarget } from '../../keyboard'
 
 const props = withDefaults(
   defineProps<{
@@ -59,10 +117,11 @@ function clearSearch() {
 }
 
 function onInputKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || isImeComposing(event)) return
+  const action = resolveFilterEscapeAction(event, props.modelValue)
+  if (action === 'ignore') return
   event.preventDefault()
   event.stopPropagation()
-  if (props.modelValue) {
+  if (action === 'clear') {
     emit('update:modelValue', '')
     return
   }
@@ -70,25 +129,7 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (
-    !props.slashShortcut ||
-    event.defaultPrevented ||
-    event.key !== '/' ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.altKey ||
-    isImeComposing(event) ||
-    isTextInputTarget(event.target)
-  ) {
-    return
-  }
-  const root = rootRef.value
-  if (!root || root.offsetParent === null) return
-  if (typeof document !== 'undefined') {
-    const openDialog = document.querySelector('[role="dialog"]')
-    if (openDialog && !openDialog.contains(root)) return
-    if (document.querySelector('[data-reka-popper-content-wrapper]')) return
-  }
+  if (!shouldCaptureSlashShortcut(event, rootRef.value, props.slashShortcut)) return
   event.preventDefault()
   inputRef.value?.focus()
   inputRef.value?.select()

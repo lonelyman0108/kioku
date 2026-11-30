@@ -8,7 +8,7 @@ file 4194 apps/web/src/components/MemoryEditor.vue
 file 3897 apps/server/src/memory/service.ts
 file 3459 apps/web/src/components/ModelUsageSettings.vue
 file 2559 apps/server/src/extraction/dream.ts
-file 2468 apps/web/src/pages/InboxPage.vue
+file 2466 apps/web/src/pages/InboxPage.vue
 file 2406 apps/server/src/extraction/crossMemory.ts
 file 2274 apps/web/src/components/CredentialWorkbench.vue
 file 2028 apps/server/src/models/client.ts
@@ -33,7 +33,7 @@ vue-style 920 apps/web/src/components/MemoryEditor.vue
 vue-style 538 apps/web/src/components/MemoryHistoryDrawer.vue
 vue-style 522 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 417 apps/web/src/components/CredentialWorkbench.vue
-vue-style 366 apps/web/src/pages/InboxPage.vue
+vue-style 357 apps/web/src/pages/InboxPage.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
 vue-style 301 apps/web/src/components/MemoryList.vue
 vue-style 285 apps/web/src/components/ui/DiffViewer.vue

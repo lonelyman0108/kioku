@@ -578,6 +578,13 @@ watch(
 
     const allValid = new Set(list.map((i) => i.id))
     if (selectedId.value && !allValid.has(selectedId.value)) {
+      const stillExists = items.value.some((i) => i.id === selectedId.value)
+      if (
+        stillExists &&
+        (activeCardDirty.value || cardRef.value?.hasUnsavedDraft() || cardRef.value?.isReviseBusy())
+      ) {
+        return
+      }
       selectedId.value = !phone ? (list[0]?.id ?? null) : null
       return
     }
@@ -610,7 +617,7 @@ const activeIndex = computed(() =>
   orderedVisibleItems.value.findIndex((item) => item.id === selectedId.value),
 )
 const activeSuggestion = computed<DreamSuggestionView | null>(() =>
-  activeIndex.value >= 0 ? (orderedVisibleItems.value[activeIndex.value] ?? null) : null,
+  selectedId.value ? (items.value.find((item) => item.id === selectedId.value) ?? null) : null,
 )
 const relatedSuggestionsMap = computed(() => buildRelatedSuggestionsMap(items.value))
 const relatedSuggestionsForActive = computed(() => {
@@ -1623,7 +1630,7 @@ onBeforeUnmount(() => {
 
         <template #meta>
           <span
-            class="k-truncate queue-title tabular-nums"
+            class="k-truncate font-semibold text-highlighted tabular-nums"
             :title="`${queueHeading} · ${orderedVisibleItems.length}`"
           >
             {{ queueHeading }} · {{ orderedVisibleItems.length }}
@@ -2100,15 +2107,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* ---- 中栏队列 ---- */
-.queue-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.queue-breakdown {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
 .queue-notes {
   flex: none;
   display: flex;
