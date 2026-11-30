@@ -24,7 +24,6 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { confirmDiscard, hasUnsavedChanges } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
-import { useViewport } from '../composables/useViewport'
 import {
   applyRevealedValuesToEditRows,
   buildCredentialUpdateFields,
@@ -88,8 +87,6 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const copy = useCopy()
-const viewport = useViewport()
-const isPhone = computed(() => viewport.value.width < 768)
 
 // 明文与已显露机密严格只放组件局部 ref，切换凭据或卸载立即清空，绝不进查询缓存
 const plainValues = ref<Record<string, string>>({})
@@ -1490,25 +1487,20 @@ defineExpose({
             <div class="head-title-row">
               <h1>{{ mode === 'new' ? '新建凭据' : `编辑凭据 · ${credential!.slug}` }}</h1>
             </div>
-            <div class="head-status-line">
-              <template v-if="mode === 'new'">
-                <span>选择类型模板并填写字段，所有字段值均加密存储</span>
-              </template>
-              <template v-else-if="credential">
-                <span class="inline-badge">
-                  <UIcon
-                    :name="credentialKindIcons[credential.kind]"
-                    class="inline-badge-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{{ credentialKindLabels[credential.kind] }}</span>
-                </span>
-                <span class="status-sep" aria-hidden="true">·</span>
-                <span>
-                  标识 <code class="status-id-code font-mono">{{ credential.slug }}</code>
-                  创建后不可修改
-                </span>
-              </template>
+            <div v-if="mode === 'edit' && credential" class="head-status-line">
+              <span class="inline-badge">
+                <UIcon
+                  :name="credentialKindIcons[credential.kind]"
+                  class="inline-badge-icon"
+                  aria-hidden="true"
+                />
+                <span>{{ credentialKindLabels[credential.kind] }}</span>
+              </span>
+              <span class="status-sep" aria-hidden="true">·</span>
+              <span>
+                标识 <code class="status-id-code font-mono">{{ credential.slug }}</code>
+                创建后不可修改
+              </span>
             </div>
           </div>
 
@@ -1770,10 +1762,7 @@ defineExpose({
               </div>
             </div>
 
-            <p v-if="mode === 'new'" class="text-xs text-muted">
-              留空的可选字段保存时自动忽略；所有字段值均加密存储。
-            </p>
-            <p v-else class="text-xs text-muted">
+            <p v-if="mode === 'edit'" class="text-xs text-muted">
               未修改的机密字段留空即保持原值不变；可通过上方「加载已有值」回填后编辑。
             </p>
           </section>
@@ -1846,11 +1835,6 @@ defineExpose({
             {{ formError }}
           </NoteLine>
 
-          <p v-if="isPhone" class="mobile-encrypt-note">
-            <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
-            <span>所有字段值均加密存储，仅在查看或编辑时读取非敏感字段。</span>
-          </p>
-
           <SaveBar
             :count="saveBarCount"
             :saving="formSaving"
@@ -1862,14 +1846,7 @@ defineExpose({
             :save-label="mode === 'new' ? '保存凭据' : '保存更改'"
             @discard="requestCancelForm"
             @save="submitForm"
-          >
-            <template v-if="!isPhone" #extra>
-              <div class="save-encrypt-note">
-                <UIcon :name="icons.lock" class="save-encrypt-icon" aria-hidden="true" />
-                <span>所有字段值均加密存储，仅在查看或编辑时读取非敏感字段。</span>
-              </div>
-            </template>
-          </SaveBar>
+          />
         </div>
       </div>
     </template>
@@ -2423,32 +2400,6 @@ defineExpose({
 .custom-realm-input {
   width: 9rem;
   max-width: 100%;
-}
-.save-encrypt-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.mobile-encrypt-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--ui-text-muted);
-}
-.save-encrypt-icon {
-  display: inline-block;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  margin-top: 2px;
 }
 @container (max-width: 560px) {
   .form-row-2 {

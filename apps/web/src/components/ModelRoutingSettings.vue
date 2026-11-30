@@ -127,7 +127,7 @@ export function classifyEmbeddingBindingChange(
     return {
       kind: 'enable',
       tone: 'neutral',
-      text: '保存后将自动为现有记忆建立向量索引（无需清理旧向量）。',
+      text: '保存后将自动为现有记忆建立向量索引。',
     }
   }
   if (savedRef && !draftRef) {
@@ -274,7 +274,6 @@ const SLOT_DEFS: readonly {
     icon: icons.sparkles,
     kind: 'chat_llm',
     lead: '用于增量整理、规范整理、查重与关联与按说明修订建议；不配置时基础存储、双链与检索仍完整可用。',
-    effortHintExtra: '更改后可通过「测试当前配置」验证支持性。',
   },
   {
     id: 'fast',
@@ -768,8 +767,6 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
                   >缺失 {{ coverageInfo.missing }} 条</span
                 >
               </template>
-              <span class="status-sep" aria-hidden="true">·</span>
-              <span class="text-xs text-muted">停用嵌入模型后仍保留全文检索</span>
             </div>
           </div>
 

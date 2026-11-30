@@ -523,7 +523,8 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     })
     expect(enableNotice?.kind).toBe('enable')
     expect(enableNotice?.tone).toBe('neutral')
-    expect(enableNotice?.text).toContain('无需清理旧向量')
+    expect(enableNotice?.text).toContain('建立向量索引')
+    expect(enableNotice?.text).not.toContain('清理旧向量')
     const switchNotice = classifyEmbeddingBindingChange(
       { providerId: 'p_main', modelId: 'm_embed' },
       { providerId: 'p_main', modelId: 'm_embed_2' },

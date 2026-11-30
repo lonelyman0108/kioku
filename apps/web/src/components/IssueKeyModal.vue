@@ -766,7 +766,7 @@ function closeOnce() {
   <ConsequenceModal
     :open="discardConfirmOpen"
     title="放弃未保存的密钥配置？"
-    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失，不会写入服务器。']"
+    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失。']"
     action="放弃并关闭"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"

@@ -590,7 +590,7 @@ async function onDismissCrossSuggestion(id: string) {
 const drawerTitle = computed(() => (props.mode === 'tidy' ? '规范此条记忆' : '查重与关联'))
 const drawerDescription = computed(() =>
   props.mode === 'tidy'
-    ? `对「${props.entryTitle}」执行结构检查与单条规范重构，确认后才写入记忆`
+    ? `对「${props.entryTitle}」执行结构检查与单条规范重构`
     : `以「${props.entryTitle}」为锚点检视相似重复、事实冲突与缺失双链`,
 )
 </script>

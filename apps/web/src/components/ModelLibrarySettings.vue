@@ -687,7 +687,7 @@ const deleteProviderConsequences = computed<string[]>(() => {
     `将从模型库草稿中移除渠道「${t.name.trim() || '未命名渠道'}」及其下 ${t.models.length} 个模型配置。`,
     t.hasApiKey
       ? '已加密保存的渠道 API Key 将在点击底部「保存更改」后一并清除。'
-      : '点击底部「保存更改」后生效，保存前仍可通过「重置」恢复。',
+      : '点击底部「保存更改」后生效。',
   ]
 })
 
@@ -1155,7 +1155,7 @@ async function save() {
         </div>
       </section>
 
-      <div class="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2 pt-1">
+      <div class="pt-1">
         <UButton
           type="button"
           size="sm"
@@ -1166,9 +1166,6 @@ async function save() {
           label="新增渠道"
           @click="addProvider"
         />
-        <span class="text-xs text-muted"
-          >同一网关下的对话与嵌入模型可登记在同一渠道，共享接口地址与密钥。</span
-        >
       </div>
     </div>
   </ModelSettingsShell>

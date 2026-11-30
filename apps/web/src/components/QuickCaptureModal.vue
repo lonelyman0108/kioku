@@ -796,9 +796,7 @@ function onSectionChange(value: string) {
   if (!confirmDiscardCustomDraft()) return
   const heading = value === END_SECTION ? null : value
   applyLocalAppend(beforeContent.value, heading)
-  reason.value = heading
-    ? `将在「${heading}」小节末尾直接追加，不改动其他段落。`
-    : '将在文档末尾直接追加，不改动其他段落。'
+  reason.value = heading ? `将在「${heading}」小节末尾直接追加。` : '将在文档末尾直接追加。'
 }
 
 function switchToAppend() {
@@ -810,7 +808,7 @@ function switchToAppend() {
   error.value = null
   versionConflict.value = false
   applyLocalAppend(beforeContent.value, null)
-  reason.value = `已切换为文末安全追加至「${targetTitle.value}」，原有正文保持不变。`
+  reason.value = `已切换为文末追加至「${targetTitle.value}」。`
 }
 
 function switchToCreate() {
@@ -822,7 +820,7 @@ function switchToCreate() {
   editingDiff.value = false
   error.value = null
   versionConflict.value = false
-  reason.value = '已切换为新建独立记忆，确认下方预填信息后即可保存。'
+  reason.value = '已切换为新建独立记忆。'
 }
 
 async function undoMerge(
@@ -1090,7 +1088,7 @@ onBeforeUnmount(() => {
           name="text"
           :help="
             isRefineMode
-              ? '用一句话说明要补充的适用前提、修改的内容或要调整的场景标签，预览确认后再写入'
+              ? '用一句话说明要补充的适用前提、修改的内容或要调整的场景标签'
               : '无需先填标题或分类，可直接输入习惯、约定或事实更新'
           "
         >
@@ -1156,17 +1154,13 @@ onBeforeUnmount(() => {
           />
           <span>{{ loadingHint }}</span>
         </p>
-        <p class="text-xs text-muted">核对双链与凭据占位符，仅调整命中段落</p>
         <UProgress animation="carousel" size="xs" class="max-w-52" />
       </div>
 
       <!-- 预览与确认阶段 -->
       <div v-else-if="plan" class="space-y-3.5">
         <NoteLine v-if="plan.mode === 'manual'" tone="warning" flush>
-          {{
-            plan.fallbackReason ??
-            '当前未配置对话模型，已切换为直接追加至小节或文末，原有正文不变。'
-          }}
+          {{ plan.fallbackReason ?? '当前未配置对话模型，已切换为直接追加至小节或文末。' }}
         </NoteLine>
 
         <!-- 方案横幅 -->
@@ -1856,8 +1850,8 @@ onBeforeUnmount(() => {
     :title="isRefineMode ? '放弃当前修订草稿？' : '放弃当前随手记内容？'"
     :consequences="[
       step === 'preview'
-        ? '关闭后已生成的方案预览与已修改内容将被丢弃，不会写入记忆。'
-        : '关闭后当前输入的内容将被丢弃，不会保存。',
+        ? '关闭后已生成的方案预览与已修改内容将被丢弃。'
+        : '关闭后当前输入的内容将被丢弃。',
     ]"
     action="放弃并关闭"
     :action-icon="icons.cancel"

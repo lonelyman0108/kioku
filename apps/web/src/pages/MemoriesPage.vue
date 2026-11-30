@@ -790,7 +790,6 @@ onBeforeUnmount(() => {
           ? [
               `将对所选 ${pendingBatch.shortIds.length} 条记忆调用对话模型执行${pendingBatch.mode === 'tidy' ? '逐条规范整理' : '查重与关联'}。`,
               '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-              '执行期间可随时在整理页或顶部导航栏取消。',
             ]
           : []
       "
