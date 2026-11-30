@@ -132,6 +132,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   const pulseSeq = ref(0)
   const liveAnnouncement = ref('')
 
+  let disposed = false
   let boundHost: HTMLElement | null = null
   let resizeObserver: ResizeObserver | null = null
   const observedEls = new Set<HTMLElement>()
@@ -163,6 +164,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function lockProgrammaticScroll(targetHunk: number) {
+    if (disposed) return
     cancelPendingFrame()
     if (lockTimer !== null) {
       clearTimeout(lockTimer)
@@ -175,6 +177,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function clearFeedback() {
+    pulseSeq.value++
     clearPulseTimer()
     pulsingHunk.value = null
     liveAnnouncement.value = ''
@@ -182,18 +185,20 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   async function triggerPulse(hunkIndex: number) {
+    if (disposed) return
     clearPulseTimer()
     pulseSeq.value++
     const seq = pulseSeq.value
     if (pulsingHunk.value === hunkIndex) {
       pulsingHunk.value = null
       await nextTick()
-      if (pulseSeq.value !== seq) return
+      if (disposed || pulseSeq.value !== seq) return
       void options.getRootEl()?.offsetWidth
     }
+    if (disposed || pulseSeq.value !== seq) return
     pulsingHunk.value = hunkIndex
     pulseTimer = setTimeout(() => {
-      if (pulseSeq.value === seq) {
+      if (!disposed && pulseSeq.value === seq) {
         pulsingHunk.value = null
       }
       pulseTimer = null
@@ -201,7 +206,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function selectHunkOnClick(hunkIndex: number) {
-    if (hunkIndex < 0) return
+    if (disposed || hunkIndex < 0) return
     if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
       const sel = window.getSelection()
       if (sel && !sel.isCollapsed && sel.toString().length > 0) return
@@ -211,7 +216,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function syncNow() {
-    if (!options.enabled.value) return
+    if (disposed || !options.enabled.value) return
     if (lockedHunk !== null) return
     const host = boundHost
     const root = options.getRootEl()
@@ -235,7 +240,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function onScroll() {
-    if (!options.enabled.value) return
+    if (disposed || !options.enabled.value) return
     if (lockedHunk !== null) return
     if (rafId !== null) return
     if (typeof requestAnimationFrame === 'function') {
@@ -295,7 +300,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
     }
     if (!resizeObserver) {
       resizeObserver = new ResizeObserver(() => {
-        if (!options.enabled.value) return
+        if (disposed || !options.enabled.value) return
         const nextHost = resolveDiffScrollHost(options.getScrollEl(), options.isHeightClamped.value)
         if (nextHost !== boundHost) {
           rebind()
@@ -317,15 +322,17 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   }
 
   function unbind() {
+    pulseSeq.value++
     detachHost()
     clearPulseTimer()
+    pulsingHunk.value = null
     resizeObserver?.disconnect()
     resizeObserver = null
     observedEls.clear()
   }
 
   function rebind(): HTMLElement | null {
-    if (!options.enabled.value) {
+    if (disposed || !options.enabled.value) {
       unbind()
       return null
     }
@@ -346,7 +353,7 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
     totalHunks: number,
     computeScrollTop: DiffScrollTargetCalculator,
   ) {
-    if (totalHunks <= 0) return
+    if (disposed || totalHunks <= 0) return
     const prev = options.focusedHunk.value
     const next = (((prev + delta) % totalHunks) + totalHunks) % totalHunks
     options.focusedHunk.value = next
@@ -391,24 +398,27 @@ export function useDiffHunkSync(options: UseDiffHunkSyncOptions): UseDiffHunkSyn
   watch(
     () => options.enabled.value,
     async (isEnabled) => {
-      if (!isEnabled) {
+      if (disposed || !isEnabled) {
         unbind()
         return
       }
       await nextTick()
+      if (disposed || !options.enabled.value) return
       rebind()
     },
     { immediate: true },
   )
 
   watch([() => options.isHeightClamped.value, ...(options.rebindSources ?? [])], async () => {
-    if (!options.enabled.value) return
+    if (disposed || !options.enabled.value) return
     await nextTick()
+    if (disposed || !options.enabled.value) return
     rebind()
   })
 
   if (getCurrentScope()) {
     onScopeDispose(() => {
+      disposed = true
       unbind()
     })
   }

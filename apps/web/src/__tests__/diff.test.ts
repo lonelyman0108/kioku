@@ -617,6 +617,22 @@ describe('视口几何活跃变更块判定', () => {
       { index: 1, top: 720, bottom: 780 },
     ]
     expect(resolveActiveHunkFromGeometry(allBelow, 100, 400, 40, 1200)).toBe(0)
+
+    // 单块场景在视口内外均稳定返回块 0
+    expect(
+      resolveActiveHunkFromGeometry([{ index: 0, top: 150, bottom: 260 }], 100, 400, 80, 500),
+    ).toBe(0)
+    expect(
+      resolveActiveHunkFromGeometry([{ index: 0, top: -200, bottom: -120 }], 100, 400, 300, 500),
+    ).toBe(0)
+
+    // 跨满屏超长块（top < viewportTop 且 bottom > viewportBottom）覆盖焦线并稳定命中
+    const giantHunk = [
+      { index: 0, top: -400, bottom: -320 },
+      { index: 1, top: -60, bottom: 720 },
+      { index: 2, top: 780, bottom: 840 },
+    ]
+    expect(resolveActiveHunkFromGeometry(giantHunk, 100, 400, 500, 1200)).toBe(1)
   })
 })
 
@@ -739,6 +755,7 @@ describe('useDiffHunkSync 滚动同步、程序滚动锁与用户打断解锁', 
     const frameQueue = new Map<number, FrameRequestCallback>()
     let nextFrameId = 1
     let resizeCallback: (() => void) | null = null
+    let resizeObserverCreated = 0
 
     vi.stubGlobal('getComputedStyle', (el: MockElement) => ({ overflowY: el.overflowY }))
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -753,6 +770,7 @@ describe('useDiffHunkSync 滚动同步、程序滚动锁与用户打断解锁', 
       'ResizeObserver',
       class {
         constructor(cb: () => void) {
+          resizeObserverCreated++
           resizeCallback = cb
         }
         observe() {}
@@ -779,6 +797,7 @@ describe('useDiffHunkSync 滚动同步、程序滚动锁与用户打断解锁', 
       },
       pendingFrameCount: () => frameQueue.size,
       triggerResize: () => resizeCallback?.(),
+      resizeObserverCount: () => resizeObserverCreated,
     }
   }
 
@@ -1035,5 +1054,82 @@ describe('useDiffHunkSync 滚动同步、程序滚动锁与用户打断解锁', 
     expect(focusedHunk.value).toBe(0)
 
     scope.stop()
+  })
+
+  it('在 nextTick 兑现前销毁作用域时不会重新绑定监听或泄漏 ResizeObserver', async () => {
+    const dom = installDomMocks()
+    const host = createMockElement({
+      scrollHeight: 1200,
+      clientHeight: 300,
+      overflowY: 'auto',
+    })
+    const enabled = ref(true)
+    const isHeightClamped = ref(true)
+    const focusedHunk = ref(0)
+    const scope = effectScope()
+    const sync = scope.run(() =>
+      useDiffHunkSync({
+        enabled,
+        isHeightClamped,
+        focusedHunk,
+        getRootEl: () => host as unknown as HTMLElement,
+        getScrollEl: () => host as unknown as HTMLElement,
+      }),
+    )!
+
+    // 同步立即停止作用域，此时 immediate watch 尚在等待 nextTick
+    scope.stop()
+    await nextTick()
+    await nextTick()
+
+    expect(sync.getBoundHost()).toBeNull()
+    expect(host.listeners.get('scroll') ?? []).toEqual([])
+    expect(dom.resizeObserverCount()).toBe(0)
+    // 即使手动再次调用 rebind 也不得复活已销毁实例
+    expect(sync.rebind()).toBeNull()
+    expect(host.listeners.get('scroll') ?? []).toEqual([])
+  })
+
+  it('triggerPulse 同块重播等待 nextTick 期间调用 clearFeedback 或销毁作用域时取消脉冲且不残留定时器', async () => {
+    vi.useFakeTimers()
+    installDomMocks()
+    const host = createMockElement({
+      scrollHeight: 1200,
+      clientHeight: 300,
+      overflowY: 'auto',
+    })
+    const enabled = ref(true)
+    const isHeightClamped = ref(true)
+    const focusedHunk = ref(0)
+    const scope = effectScope()
+    const sync = scope.run(() =>
+      useDiffHunkSync({
+        enabled,
+        isHeightClamped,
+        focusedHunk,
+        getRootEl: () => host as unknown as HTMLElement,
+        getScrollEl: () => host as unknown as HTMLElement,
+      }),
+    )!
+
+    await nextTick()
+    // 场景一：同块重播等待 nextTick 期间切换内容（clearFeedback）应取消在途脉冲
+    await sync.triggerPulse(1)
+    expect(sync.pulsingHunk.value).toBe(1)
+    const pendingReplay = sync.triggerPulse(1)
+    expect(sync.pulsingHunk.value).toBeNull()
+    sync.clearFeedback()
+    await pendingReplay
+    expect(sync.pulsingHunk.value).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+
+    // 场景二：同块重播等待 nextTick 期间销毁作用域（scope.stop）应取消在途脉冲且不残留定时器
+    await sync.triggerPulse(2)
+    expect(sync.pulsingHunk.value).toBe(2)
+    const replayBeforeDispose = sync.triggerPulse(2)
+    scope.stop()
+    await replayBeforeDispose
+    expect(sync.pulsingHunk.value).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

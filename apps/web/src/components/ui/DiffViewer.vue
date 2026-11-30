@@ -177,7 +177,7 @@ const hunkSync = useDiffHunkSync({
     () => props.before,
     () => props.after,
     () => props.maxHeight,
-    () => visibleMask.value.length,
+    visibleMask,
     tableHeight,
   ],
 })
