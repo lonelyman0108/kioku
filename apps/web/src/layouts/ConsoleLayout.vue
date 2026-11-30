@@ -435,7 +435,7 @@ provide(LOGOUT, logout)
       v-model:search-term="searchTerm"
       :groups="searchGroups"
       :loading="searching"
-      placeholder="搜索记忆、凭据或跳转页面"
+      placeholder="搜索记忆、凭据或跳转页面…"
     >
       <template #empty>{{ searching ? '搜索中' : '暂无匹配' }}</template>
     </UDashboardSearch>

@@ -10,19 +10,19 @@ file 3459 apps/web/src/components/ModelUsageSettings.vue
 file 2559 apps/server/src/extraction/dream.ts
 file 2466 apps/web/src/pages/InboxPage.vue
 file 2406 apps/server/src/extraction/crossMemory.ts
-file 2274 apps/web/src/components/CredentialWorkbench.vue
+file 2267 apps/web/src/components/CredentialWorkbench.vue
 file 2028 apps/server/src/models/client.ts
 file 2027 apps/web/src/components/QuickCaptureModal.vue
 file 1774 apps/server/src/models/store.ts
-file 1673 apps/web/src/components/BackgroundTasksIndicator.vue
+file 1671 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1590 apps/server/src/extraction/capture.ts
 file 1473 apps/server/src/routes/modelUsage.ts
 file 1433 packages/contracts/src/entries.ts
 file 1363 apps/server/src/extraction/dreamPrompt.ts
-file 1342 apps/web/src/components/SingleTidyDrawer.vue
+file 1341 apps/web/src/components/SingleTidyDrawer.vue
 file 1316 apps/web/src/components/DataTransferPanel.vue
-file 1268 apps/web/src/components/ModelLibrarySettings.vue
-file 1019 apps/web/src/components/MemoryList.vue
+file 1266 apps/web/src/components/ModelLibrarySettings.vue
+file 1017 apps/web/src/components/MemoryList.vue
 file 1003 apps/server/src/jobs/queue.ts
 
 # Vue 组件 <style> > 250 行

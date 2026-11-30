@@ -469,7 +469,7 @@ function openFailureDetailsPopover() {
           >
             {{ formatRelative(state.lastRunAt) }}
           </span>
-          <span v-else class="k-truncate status-val">尚未整理</span>
+          <span v-else class="k-truncate status-val">尚未运行</span>
         </div>
       </template>
 

@@ -75,7 +75,7 @@ const KIND_CHOICE_ITEMS = [
   { value: 'embedding' as const, label: '嵌入' },
 ]
 const METRIC_CHOICE_ITEMS = [
-  { value: 'tokens' as const, label: 'token' },
+  { value: 'tokens' as const, label: 'Token 用量' },
   { value: 'calls' as const, label: '调用次数' },
   { value: 'cost' as const, label: '估算费用' },
 ]
@@ -93,7 +93,7 @@ const PREVIEW_HOURS_CHOICE_ITEMS = [
   { value: '6' as const, label: '6 小时' },
   { value: '24' as const, label: '24 小时' },
   { value: '72' as const, label: '72 小时' },
-  { value: 'none' as const, label: '手动关闭' },
+  { value: 'none' as const, label: '不自动关闭' },
 ]
 const PRICING_KIND_ITEMS = [
   { value: 'chat_llm' as const, label: '对话' },
@@ -1542,7 +1542,7 @@ async function confirmPurgeLogs() {
                       <td class="tabular-nums">
                         {{ formatInteger(row.totalCalls) }}
                         <span v-if="row.errorCalls > 0" class="tone-err">
-                          ({{ row.errorCalls }} 错)
+                          （失败 {{ row.errorCalls }} 次）
                         </span>
                       </td>
                       <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
@@ -1573,7 +1573,7 @@ async function confirmPurgeLogs() {
                     <span>
                       {{ formatInteger(row.totalCalls) }} 次
                       <span v-if="row.errorCalls > 0" class="tone-err">
-                        ({{ row.errorCalls }} 错)
+                        （失败 {{ row.errorCalls }} 次）
                       </span>
                     </span>
                     <span>
@@ -1702,7 +1702,7 @@ async function confirmPurgeLogs() {
               :aria-pressed="quickPill === 'error'"
               @click="selectQuickPill('error')"
             >
-              <span>仅失败</span>
+              <span>失败</span>
               <span v-if="summary && summary.errorCalls > 0" class="pill-err-num tabular-nums">
                 {{ formatInteger(summary.errorCalls) }}
               </span>
@@ -1714,7 +1714,7 @@ async function confirmPurgeLogs() {
               :aria-pressed="quickPill === 'slow'"
               @click="selectQuickPill('slow')"
             >
-              慢请求 (&gt;3s)
+              慢请求（&gt; 3 秒）
             </button>
             <button
               type="button"
@@ -1723,7 +1723,7 @@ async function confirmPurgeLogs() {
               :aria-pressed="quickPill === 'retried'"
               @click="selectQuickPill('retried')"
             >
-              发生重试
+              含重试
             </button>
             <button
               type="button"
@@ -1886,18 +1886,18 @@ async function confirmPurgeLogs() {
                       </span>
                       <template v-else>
                         <span>
-                          入
+                          输入
                           {{ item.promptTokens !== null ? formatInteger(item.promptTokens) : '—'
                           }}<span
                             v-if="item.cachedPromptTokens && item.cachedPromptTokens > 0"
                             class="tone-ok"
                           >
-                            (缓 {{ formatInteger(item.cachedPromptTokens) }})
+                            （缓存 {{ formatInteger(item.cachedPromptTokens) }}）
                           </span>
                         </span>
-                        <span class="metric-dot" aria-hidden="true">/</span>
+                        <span class="metric-dot" aria-hidden="true">·</span>
                         <span>
-                          出
+                          输出
                           {{
                             item.completionTokens !== null
                               ? formatInteger(item.completionTokens)
@@ -1906,7 +1906,7 @@ async function confirmPurgeLogs() {
                             v-if="item.reasoningTokens && item.reasoningTokens > 0"
                             class="tone-info"
                           >
-                            +推 {{ formatInteger(item.reasoningTokens) }}
+                            （推理 {{ formatInteger(item.reasoningTokens) }}）
                           </span>
                         </span>
                       </template>
@@ -2023,7 +2023,7 @@ async function confirmPurgeLogs() {
                           v-if="item.cachedPromptTokens && item.cachedPromptTokens > 0"
                           class="tone-ok"
                         >
-                          ({{ formatInteger(item.cachedPromptTokens) }})
+                          （{{ formatInteger(item.cachedPromptTokens) }}）
                         </span>
                       </template>
                       <span v-else class="text-muted-cell">—</span>
@@ -2379,7 +2379,7 @@ async function confirmPurgeLogs() {
                           class="shrink-0 whitespace-nowrap"
                           @click="removePricingRow(idx)"
                         >
-                          删除
+                          移除
                         </UButton>
                       </td>
                     </tr>
@@ -2412,7 +2412,7 @@ async function confirmPurgeLogs() {
                       class="shrink-0 whitespace-nowrap"
                       @click="removePricingRow(idx)"
                     >
-                      删除
+                      移除
                     </UButton>
                   </div>
 
@@ -2515,13 +2515,13 @@ async function confirmPurgeLogs() {
 
   <ConsequenceModal
     :open="purgeOpen"
-    title="清空全部调用日志"
+    title="清空全部调用日志？"
     :consequences="[
       '永久删除全部调用记录与排障内容预览',
       '清空按日汇总统计，趋势图与累计数据归零',
       '仅清理调用日志，不影响已保存的记忆、凭据或模型配置',
     ]"
-    action="确认清空"
+    action="清空日志"
     :action-icon="icons.remove"
     tone="error"
     :busy="purging"

@@ -420,7 +420,7 @@ const metaChanges = computed<MetaDiffRow[]>(() => {
     list.push({
       key: 'title',
       label: '标题',
-      before: metaBaseline.title || '（无）',
+      before: metaBaseline.title || '未设置',
       after: normTitle,
     })
   }
@@ -429,8 +429,8 @@ const metaChanges = computed<MetaDiffRow[]>(() => {
     list.push({
       key: 'summary',
       label: '现行概要',
-      before: metaBaseline.summary.trim() || '（无）',
-      after: normSummary || '（清空）',
+      before: metaBaseline.summary.trim() || '未设置',
+      after: normSummary || '已清空',
     })
   }
   const normDisclosure = metaDraft.disclosure.trim()
@@ -438,8 +438,8 @@ const metaChanges = computed<MetaDiffRow[]>(() => {
     list.push({
       key: 'disclosure',
       label: '召回时机',
-      before: metaBaseline.disclosure.trim() || '（无）',
-      after: normDisclosure || '（清空）',
+      before: metaBaseline.disclosure.trim() || '未设置',
+      after: normDisclosure || '已清空',
     })
   }
   if (!sameList(metaScope.value.envs, metaBaseline.envs)) {
@@ -842,17 +842,17 @@ async function undoMerge(
     void queryClient.invalidateQueries({ queryKey: ['entry-history', shortId] })
     void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     toast.add({
-      title: `已撤销对「${title}」的修改，恢复至版本 ${prevVersion}`,
+      title: `已撤销对「${title}」的修改，还原至版本 ${prevVersion}`,
       color: 'success',
     })
   } catch (err) {
     toast.add({
       title:
         err instanceof ApiError && err.status === 409
-          ? `「${title}」已被其他修改更新，无法自动撤销，请在版本历史中手动恢复`
+          ? `「${title}」已被其他修改更新，无法自动撤销，请在版本历史中手动还原`
           : err instanceof ApiError
             ? err.message
-            : '撤销失败，请在版本历史中手动恢复',
+            : '撤销失败，请在版本历史中手动还原',
       color: err instanceof ApiError && err.status === 409 ? 'warning' : 'error',
     })
   } finally {
@@ -1096,8 +1096,8 @@ onBeforeUnmount(() => {
             :maxlength="CAPTURE_TEXT_MAX"
             :placeholder="
               isRefineMode
-                ? '例如：补充说明仅适用于家里 home-24 主机，收紧环境标签为 home-24，并更新现行概要……'
-                : '例如：方案对比结论优先用 Markdown 表格呈现，列清取舍与代价……'
+                ? '例如：补充说明仅适用于家里 home-24 主机，收紧环境标签为 home-24，并更新现行概要…'
+                : '例如：方案对比结论优先用 Markdown 表格呈现，列清取舍与代价…'
             "
             class="w-full"
           />
@@ -1190,7 +1190,7 @@ onBeforeUnmount(() => {
               @click="switchToCreate"
             >
               <UIcon :name="icons.add" class="k-icon-13" aria-hidden="true" />
-              存为新记忆
+              新建记忆
             </button>
           </div>
         </div>
@@ -1623,10 +1623,10 @@ onBeforeUnmount(() => {
             :icon="icons.check"
             :loading="applyBusy"
             :disabled="!canConfirmCreate"
-            :title="`确认新建记忆（${submitShortcut}）`"
+            :title="`新建记忆（${submitShortcut}）`"
             @click="confirmCreate"
           >
-            确认新建记忆
+            新建记忆
             <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
@@ -1714,11 +1714,11 @@ onBeforeUnmount(() => {
             :title="
               integrityWarning
                 ? undefined
-                : `${isRefineMode ? '确认应用修订' : '确认归并'}（${submitShortcut}）`
+                : `${isRefineMode ? '应用修订' : '归并更新'}（${submitShortcut}）`
             "
             @click="confirmMerge"
           >
-            {{ isRefineMode ? '确认应用修订' : '确认归并' }}
+            {{ isRefineMode ? '应用修订' : '归并更新' }}
             <span v-if="!integrityWarning" class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
@@ -1749,7 +1749,7 @@ onBeforeUnmount(() => {
         ? '继续发送会将明文提交至已配置的对话模型接口，并可能随草稿写入记忆正文。'
         : '继续操作可能将明文随草稿写入记忆正文，建议先转存为托管凭据。',
     ]"
-    action="确认以明文继续"
+    action="仍以明文继续"
     :action-icon="icons.warning"
     tone="error"
     @confirm="confirmSendPlaintext"

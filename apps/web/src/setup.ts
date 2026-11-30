@@ -29,7 +29,7 @@ const FAILURE_HINTS: Record<DatabaseFailure, string> = {
   timeout: '检查网络与防火墙。',
   auth_failed: '检查用户名与密码。',
   not_allowed: '服务器的 pg_hba.conf 未放行此地址、用户与库的组合。',
-  database_missing: '先建库，或者改用「用超级用户创建」。',
+  database_missing: '先建库，或者改用「自动建库」。',
   permission_denied: '此角色没有这个库的 CONNECT 权限。',
   ssl_unsupported: '把 SSL 改为 disable，或者在服务器上开启 SSL。',
   ssl_failed: '检查服务器证书；自签证书选 require。',
@@ -58,7 +58,7 @@ const PROBLEM_HINTS: Record<
   (p: DatabaseProblem) => string
 > = {
   extension_not_installed: (p) =>
-    `需要超级用户在这个库里执行 CREATE EXTENSION ${p.extension ?? ''}，或者改用「用超级用户创建」。`,
+    `需要超级用户在这个库里执行 CREATE EXTENSION ${p.extension ?? ''}，或者改用「自动建库」。`,
   extension_missing: () =>
     '需要 Kioku 的 PostgreSQL 镜像，或者在服务器上自行安装 pgvector 与 zhparser。',
   pre_baseline: () => '当前版本不兼容旧架构的库结构，请清空或改用空库后再接入。',

@@ -162,7 +162,7 @@ describe('快照属性变动对比', () => {
     expect(changes.find((c) => c.field === 'summary')).toEqual({
       field: 'summary',
       label: '现行概要',
-      before: '（空）',
+      before: '未设置',
       after: '一条简明概要',
     })
     expect(changes.find((c) => c.field === 'envs')).toEqual({

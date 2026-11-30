@@ -42,7 +42,7 @@ import type { AppEnv, Deps, SetupHost } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { loadModelFlags } from '../models/store'
 import { ActivationError, SetupBusyError } from '../setupErrors'
-import { VERSION } from '../version'
+import { BUILD } from '../version'
 
 const statusRoute = createRoute({
   method: 'get',
@@ -343,7 +343,9 @@ export function setupRoutes(deps: Deps) {
         hasMasterKey: Boolean(deps.masterKey),
         hasEmbeddingModel: flags.hasEmbeddingModel,
         hasChatModel: flags.hasChatModel,
-        version: VERSION,
+        version: BUILD.version,
+        commit: BUILD.commit,
+        builtAt: BUILD.builtAt,
       },
       201,
     )

@@ -51,7 +51,7 @@ describe('浏览器授权与一次性访问密钥弹窗约束', () => {
     expect(authorizePage).toContain('<SegmentedChoice')
     expect(authorizePage).toContain('不限场域')
     expect(authorizePage).toContain('限定场域')
-    expect(authorizePage).toContain('仅通用')
+    expect(authorizePage).toContain('仅通用记忆')
     expect(authorizePage).toContain('knownRealms')
     expect(authorizePage).toContain('允许解析托管凭据')
     expect(authorizePage).not.toContain('允许解析凭据值')

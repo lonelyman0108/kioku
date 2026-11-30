@@ -137,7 +137,7 @@ const exportModeCards = computed(() => [
   {
     value: 'encrypted' as const,
     title: '加密备份（JSON）',
-    desc: '同时导出托管凭据，需口令解密恢复',
+    desc: '同时导出托管凭据，需口令解密导入',
     icon: icons.fileLock,
     disabled: !hasMasterKey.value,
   },
@@ -771,7 +771,7 @@ const previewFilterOptions = computed(() => [
             <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
             <span class="file-drop-title">
               {{
-                kiokuFileName ? `已选文件：${kiokuFileName}` : '点击或拖入 Kioku 备份文件（.json）'
+                kiokuFileName ? `已选文件：${kiokuFileName}` : '选择或拖入 Kioku 备份文件（.json）'
               }}
             </span>
             <span v-if="kiokuBundle" class="file-drop-sub">
@@ -853,7 +853,7 @@ const previewFilterOptions = computed(() => [
               <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
               <span class="file-drop-title">
                 {{
-                  loreFileName ? `已选文件：${loreFileName}` : '点击或拖入 Lore 导出文件（.json）'
+                  loreFileName ? `已选文件：${loreFileName}` : '选择或拖入 Lore 导出文件（.json）'
                 }}
               </span>
               <span class="file-drop-sub">仅读取记忆内容</span>
@@ -875,7 +875,7 @@ const previewFilterOptions = computed(() => [
                   <UInput
                     v-model="loreToken"
                     :type="showLoreToken ? 'text' : 'password'"
-                    placeholder="选填，未开启鉴权可留空"
+                    placeholder="可选，未开启鉴权可留空"
                     autocomplete="off"
                     class="min-w-0 flex-1 font-mono"
                   />
@@ -997,7 +997,7 @@ const previewFilterOptions = computed(() => [
                 :disabled="applyBusy || !hasCheckedVisibleItem"
                 @click="toggleAllItems(false)"
               >
-                {{ previewFilter === 'all' ? '全部取消' : '取消当前筛选' }}
+                {{ previewFilter === 'all' ? '全部取消' : '取消勾选当前项' }}
               </UButton>
             </div>
           </div>
@@ -1066,16 +1066,16 @@ const previewFilterOptions = computed(() => [
                     class="flex flex-wrap gap-1"
                   >
                     <span v-for="p in item.projects" :key="`p-${p}`" class="k-tag">
-                      项目:{{ p }}
+                      项目：{{ p }}
                     </span>
                     <span v-for="e in item.envs" :key="`e-${e}`" class="k-tag">
-                      环境:{{ envDisplayName(e) }}
+                      环境：{{ envDisplayName(e) }}
                     </span>
                     <span v-for="r in item.realms" :key="`r-${r}`" class="k-tag">
-                      场域:{{ r }}
+                      场域：{{ r }}
                     </span>
                     <span v-for="rt in item.runtimes" :key="`rt-${rt}`" class="k-tag">
-                      客户端:{{ runtimeName(rt) }}
+                      客户端：{{ runtimeName(rt) }}
                     </span>
                     <span v-for="t in item.topics" :key="`t-${t}`" class="k-tag"> #{{ t }} </span>
                   </div>
@@ -1127,7 +1127,7 @@ const previewFilterOptions = computed(() => [
                       <span>将加密导入</span>
                     </span>
                     <span v-for="r in cred.allowedRealms ?? []" :key="r" class="k-tag">
-                      场域:{{ r }}
+                      场域：{{ r }}
                     </span>
                   </div>
                   <p v-if="cred.description" class="text-xs text-muted">
@@ -1159,7 +1159,7 @@ const previewFilterOptions = computed(() => [
             :disabled="!canApply"
             @click="runApply"
           >
-            确认导入（{{ willImportEntriesCount }} 条记忆<template v-if="willImportCredsCount > 0">
+            导入（{{ willImportEntriesCount }} 条记忆<template v-if="willImportCredsCount > 0">
               + {{ willImportCredsCount }} 条凭据</template
             >）
           </UButton>

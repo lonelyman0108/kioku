@@ -53,7 +53,7 @@ const step = ref<Step>('code')
 const realmModeOptions = [
   { value: 'all' as const, label: '不限场域' },
   { value: 'scoped' as const, label: '限定场域' },
-  { value: 'generic' as const, label: '仅通用' },
+  { value: 'generic' as const, label: '仅通用记忆' },
 ]
 
 const codeInput = ref('')
@@ -597,7 +597,7 @@ async function deny() {
                   <UInput
                     v-model="customRealm"
                     size="xs"
-                    placeholder="新增场域"
+                    placeholder="添加场域"
                     aria-label="自定义允许场域"
                     :color="customRealmError ? 'error' : undefined"
                     class="w-36"
@@ -622,7 +622,7 @@ async function deny() {
                 {{ customRealmError }}
               </p>
               <p v-if="!allowedRealms.length" class="text-xs text-muted">
-                未勾选具体场域时等效于「仅通用」，仅可访问未限定场域的通用记忆。
+                未勾选具体场域时等效于「仅通用记忆」，仅可访问未限定场域的通用记忆。
               </p>
             </div>
             <p v-else-if="realmMode === 'generic'" class="text-xs text-muted">
@@ -649,7 +649,7 @@ async function deny() {
                 <UInput
                   v-model="customFocusRealm"
                   size="xs"
-                  placeholder="新增默认场域"
+                  placeholder="添加默认场域"
                   aria-label="自定义启动默认场域"
                   :color="customFocusRealmError ? 'error' : undefined"
                   class="w-36"

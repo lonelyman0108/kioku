@@ -329,7 +329,7 @@ function setUniversal() {
             <UInput
               v-model="draft.realm"
               size="xs"
-              placeholder="新增场域"
+              placeholder="添加场域"
               class="w-24"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'realms', 'realm')"

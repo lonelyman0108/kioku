@@ -508,8 +508,7 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
       const code = err.code
       toast.add({
         title: err.message || '关联记忆或建议状态已变动，已刷新列表',
-        description:
-          code === 'version_conflict' ? '可点击右上角重新扫描以基于最新内容生成建议' : undefined,
+        description: code === 'version_conflict' ? '可重新扫描以基于最新内容生成建议' : undefined,
         color: 'warning',
       })
       if (
@@ -1025,7 +1024,7 @@ const drawerDescription = computed(() =>
             "
             :description="
               crossResult.warnings?.length
-                ? '已完成的检查未发现重复或缺失双链，可稍后点击重新扫描补查未完成项。'
+                ? '已完成的检查未发现重复或缺失双链，可稍后重新扫描补查未完成项。'
                 : '该记忆与相邻记忆界限清晰，暂无需合并、更新或补全双链。'
             "
           />
@@ -1134,7 +1133,7 @@ const drawerDescription = computed(() =>
           ]
         : [
             '本次已生成的规范整理预览尚未应用或暂存，关闭后预览结果将被丢弃。',
-            '如需稍后统一核对，可先点击「暂存至整理」。',
+            '如需稍后统一核对，可先暂存至整理。',
           ]
     "
     action="放弃并关闭"

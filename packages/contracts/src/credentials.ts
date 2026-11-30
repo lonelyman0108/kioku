@@ -107,9 +107,9 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
   {
     secret: {
       kind: 'secret',
-      label: '通用密文',
+      label: '通用单值',
       defaultPrimaryField: 'value',
-      fields: [{ name: 'value', label: '值', secret: true }],
+      fields: [{ name: 'value', label: '凭据值', secret: true }],
     },
     login: {
       kind: 'login',
@@ -124,12 +124,12 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
     },
     api: {
       kind: 'api',
-      label: 'API / 服务凭据',
+      label: 'API 凭据',
       defaultPrimaryField: 'token',
       fields: [
         { name: 'endpoint', label: '接口地址', secret: false },
         { name: 'token', label: '访问令牌', secret: true },
-        { name: 'api_secret', label: '密钥', secret: true },
+        { name: 'api_secret', label: '签名密钥', secret: true },
       ],
     },
     database: {
@@ -147,7 +147,7 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
     },
     ssh: {
       kind: 'ssh',
-      label: 'SSH / 密钥对',
+      label: 'SSH 密钥',
       defaultPrimaryField: 'private_key',
       fields: [
         { name: 'host', label: '主机', secret: false },

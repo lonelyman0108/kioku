@@ -88,7 +88,7 @@ const SCHEDULE_DEFS = [
     key: 'tidy',
     mode: 'tidy',
     label: '规范整理',
-    desc: '批量规范标题、补概要并归档旧日志',
+    desc: '批量规范标题、补全概要并归档旧日志',
     icon: icons.tidy,
     fallback: DEFAULT_TIDY_INTERVAL_HOURS,
   },
@@ -293,7 +293,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
         variant="outline"
         :icon="icons.listChecks"
         :to="{ name: 'organize' }"
-        label="前往整理页"
+        label="前往整理"
         class="shrink-0 whitespace-nowrap"
       />
     </template>

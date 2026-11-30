@@ -15,7 +15,7 @@ const target = computed(() => retryTarget(route.query.next))
 const retrying = ref(false)
 // 上一次重试还是连不上的时间：守卫转回这一页时地址不变，不说一声看起来像没反应
 const failedAt = ref<string | null>(null)
-// 接口通了、页面文件加载不到（多半是刚升级，这个页面记着的文件名已经不在了）：再重试也一样，要整页重新载入
+// 接口通了、页面文件加载不到（多半是刚升级，这个页面记着的文件名已经不在了）：再重试也一样，要整页刷新
 const assetsFailed = ref(false)
 
 async function retry() {
@@ -33,10 +33,10 @@ const reload = () => window.location.assign(target.value)
     <template v-if="assetsFailed">
       <SectionHeading title="页面文件已更新" :level="1" :icon="icons.fileWarning" />
       <div class="mt-3 space-y-2">
-        <p>服务可能已升级，当前页面的文件已失效。重新载入后回到之前的页面。</p>
-        <p class="text-muted">重新载入后仍然失败时，请检查服务进程与反向代理的状态。</p>
+        <p>服务可能已升级，当前页面的文件已失效。刷新页面后回到之前的页面。</p>
+        <p class="text-muted">刷新页面后仍然失败时，请检查服务进程与反向代理的状态。</p>
       </div>
-      <UButton class="mt-5" size="lg" block :icon="icons.refresh" @click="reload">重新载入</UButton>
+      <UButton class="mt-5" size="lg" block :icon="icons.refresh" @click="reload">刷新页面</UButton>
     </template>
     <template v-else>
       <SectionHeading title="无法连接到服务" :level="1" :icon="icons.serverOff" />

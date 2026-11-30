@@ -146,7 +146,7 @@ const filterSummary = computed(() => {
     kindFilter.value === 'all' ? '全部凭据' : credentialKindLabels[kindFilter.value],
   ]
   if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) parts.push('不限场域')
-  else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push('仅无场域')
+  else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push('未限定场域')
   else if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(realmFilter.value)
   return parts.join(' · ')
 })
@@ -165,7 +165,7 @@ const activeFilterPills = computed(() => {
       realmFilter.value === CREDENTIAL_REALM_UNSCOPED
         ? '不限场域'
         : realmFilter.value === CREDENTIAL_REALM_EMPTY
-          ? '仅无场域'
+          ? '未限定场域'
           : realmFilter.value
     pills.push({ key: 'realm', label: `场域：${realmText}`, icon: icons.realm })
   }
@@ -179,7 +179,7 @@ function removeFilterPill(key: 'kind' | 'realm') {
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
   if (realms === null) return { text: '不限场域' }
-  if (!realms.length) return { text: '仅无场域' }
+  if (!realms.length) return { text: '未限定场域' }
   if (realms.length <= 2) return { text: realms.join(' · '), title: realms.join(' · ') }
   return {
     text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
@@ -627,7 +627,7 @@ onBeforeUnmount(() => {
       :open="deleting !== null"
       :title="`删除凭据 ${deleting?.slug ?? ''}？`"
       :consequences="deleteConsequences"
-      action="确认删除"
+      action="删除凭据"
       :action-icon="icons.remove"
       :busy="deleteBusy"
       :error="deleteError"

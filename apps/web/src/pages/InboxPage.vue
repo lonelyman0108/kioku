@@ -1105,17 +1105,17 @@ async function undoAppliedSuggestion(
       queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
     ])
     showInboxActionToast({
-      title: `已撤销对「${title}」的应用，恢复至版本 ${previousVersion}`,
+      title: `已撤销对「${title}」的应用，还原至版本 ${previousVersion}`,
       color: 'success',
     })
   } catch (err) {
     showInboxActionToast({
       title:
         err instanceof ApiError && err.status === 409
-          ? `「${title}」已有其他更新，无法自动撤销，请在版本历史中手动恢复`
+          ? `「${title}」已有其他更新，无法自动撤销，请在版本历史中手动还原`
           : err instanceof ApiError
             ? err.message
-            : '撤销失败，请在版本历史中手动恢复',
+            : '撤销失败，请在版本历史中手动还原',
       color: err instanceof ApiError && err.status === 409 ? 'warning' : 'error',
     })
   } finally {
@@ -1255,7 +1255,7 @@ function requestDismissConfirm(s: DreamSuggestionView) {
     kind: 'dismiss_single',
     tone: 'error',
     title: '忽略此条整理建议？',
-    action: '确认忽略',
+    action: '忽略建议',
     icon: icons.cancel,
     suggestionId: s.id,
     consequences: [
@@ -2054,12 +2054,12 @@ onBeforeUnmount(() => {
                     <span class="k-tag is-neutral">{{ dreamOutcomeLabels[run.outcome] }}</span>
                   </span>
                   <span class="summary-row-val" :title="formatTime(run.createdAt)">
-                    评估 {{ run.considered }} · 建议 {{ run.suggested }} ·
+                    核查 {{ run.considered }} 条 · 生成 {{ run.suggested }} 条建议 ·
                     {{ formatRelative(run.createdAt) }}
                   </span>
                 </li>
               </ul>
-              <p v-else class="summary-empty">尚未执行过自动或手动整理。</p>
+              <p v-else class="summary-empty">尚未运行。</p>
             </div>
           </div>
         </div>
@@ -2083,7 +2083,7 @@ onBeforeUnmount(() => {
       :title="pendingDreamConfirm?.title ?? ''"
       :title-icon="pendingDreamConfirm?.icon"
       :consequences="pendingDreamConfirm?.consequences ?? []"
-      :action="pendingDreamConfirm?.action ?? '确认'"
+      :action="pendingDreamConfirm?.action ?? '开始整理'"
       :action-icon="pendingDreamConfirm?.icon"
       :busy="triggeringMode !== null"
       :error="dreamConfirmError"
@@ -2096,7 +2096,7 @@ onBeforeUnmount(() => {
       :title="pendingActionConfirm?.title ?? ''"
       :title-icon="pendingActionConfirm?.icon"
       :consequences="pendingActionConfirm?.consequences ?? []"
-      :action="pendingActionConfirm?.action ?? '确认'"
+      :action="pendingActionConfirm?.action ?? '执行操作'"
       :action-icon="pendingActionConfirm?.icon"
       :busy="actionConfirmBusy"
       @confirm="confirmInboxAction"

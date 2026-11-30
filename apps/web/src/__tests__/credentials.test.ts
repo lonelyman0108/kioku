@@ -119,7 +119,7 @@ describe('凭据管理界面与安全边界约束', () => {
     // 窗口聚焦刷新不覆盖未保存编辑表单，提供非破坏提示条
     expect(credentialWorkbench).toContain('externalUpdateNotice')
     expect(credentialWorkbench).toContain('if (isFormDirty.value || externalUpdateNotice.value)')
-    expect(credentialWorkbench).toContain('载入最新内容')
+    expect(credentialWorkbench).toContain('加载最新内容')
     expect(credentialWorkbench).toContain('忽略提示')
 
     // 阅读态明文允许换行不截断，掩码仍单行省略

@@ -68,7 +68,7 @@ const issued = ref<IssuedApiKeyResponse | null>(null)
 const realmModeOptions = [
   { value: 'all' as const, label: '不限场域' },
   { value: 'scoped' as const, label: '限定场域' },
-  { value: 'generic' as const, label: '仅通用' },
+  { value: 'generic' as const, label: '仅通用记忆' },
 ]
 
 // 仅在开启「允许解析托管凭据」且抽屉打开时共享凭据元数据缓存，计算一行统计
@@ -552,7 +552,7 @@ function closeOnce() {
                   <UInput
                     v-model="customRealm"
                     size="sm"
-                    placeholder="新增场域"
+                    placeholder="添加场域"
                     aria-label="自定义允许场域"
                     :color="customRealmError ? 'error' : undefined"
                     class="custom-slug-input"
@@ -577,7 +577,7 @@ function closeOnce() {
                 {{ customRealmError }}
               </p>
               <p v-if="!form.allowedRealms.length" class="text-xs text-muted">
-                未勾选具体场域时等效于「仅通用」，仅可访问未限定场域的通用记忆。
+                未勾选具体场域时等效于「仅通用记忆」，仅可访问未限定场域的通用记忆。
               </p>
             </div>
             <p v-else-if="form.realmMode === 'generic'" class="text-xs text-muted">
@@ -606,7 +606,7 @@ function closeOnce() {
                 <UInput
                   v-model="customFocusRealm"
                   size="sm"
-                  placeholder="新增默认场域"
+                  placeholder="添加默认场域"
                   aria-label="自定义启动默认场域"
                   :color="customFocusRealmError ? 'error' : undefined"
                   class="custom-slug-input"
@@ -766,7 +766,7 @@ function closeOnce() {
     </template>
     <template #footer>
       <div class="flex w-full justify-end">
-        <UButton :icon="icons.check" @click="closeOnce">我已保存</UButton>
+        <UButton :icon="icons.check" @click="closeOnce">已保存，关闭</UButton>
       </div>
     </template>
   </UModal>

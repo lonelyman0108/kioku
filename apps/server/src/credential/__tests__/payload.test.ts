@@ -18,7 +18,7 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(legacy).toEqual({
       kind: 'secret',
       primaryField: 'value',
-      fieldMeta: [{ name: 'value', label: '值', secret: true }],
+      fieldMeta: [{ name: 'value', label: '凭据值', secret: true }],
       payload: {
         value: 'secret-only',
         fields: { value: 'secret-only' },

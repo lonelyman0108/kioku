@@ -493,15 +493,11 @@ function formatAttemptTokens(attempt: {
       <div v-if="previewOpen" class="k-disclosure-body preview-content">
         <div class="preview-col">
           <div class="preview-label">请求摘要</div>
-          <pre class="k-code-box preview-pre">{{
-            detail.payloadPreview.inputPreview || '（空）'
-          }}</pre>
+          <pre class="k-code-box preview-pre">{{ detail.payloadPreview.inputPreview || '—' }}</pre>
         </div>
         <div class="preview-col">
           <div class="preview-label">响应摘要</div>
-          <pre class="k-code-box preview-pre">{{
-            detail.payloadPreview.outputPreview || '（空）'
-          }}</pre>
+          <pre class="k-code-box preview-pre">{{ detail.payloadPreview.outputPreview || '—' }}</pre>
         </div>
       </div>
     </details>

@@ -250,7 +250,7 @@ export function collectLibraryChanges(
   const add = (label: string, before: string, after: string) =>
     changes.push({ label, before, after })
   const pushDiff = (label: string, before: string, after: string) => {
-    if (before !== after) add(label, before || '（空）', after || '（空）')
+    if (before !== after) add(label, before || '未设置', after || '已清空')
   }
   const savedById = new Map(savedList.map((p) => [p.id, p]))
   const draftById = new Map(drafts.map((p) => [p.id, p]))
@@ -269,7 +269,7 @@ export function collectLibraryChanges(
         ? `${rawName}（${i + 1}）`
         : rawName
       : `新渠道 ${i + 1}`
-    if (!saved) return add(`新增渠道 · ${displayName}`, '无', `${draft.models.length} 个模型`)
+    if (!saved) return add(`新建渠道 · ${displayName}`, '—', `${draft.models.length} 个模型`)
 
     const prefix = `${displayName} · `
     pushDiff(`${prefix}名称`, saved.name, draft.name.trim())
@@ -687,9 +687,7 @@ const deleteProviderConsequences = computed<string[]>(() => {
   if (!t) return []
   return [
     `将从模型库草稿中移除渠道「${t.name.trim() || '未命名渠道'}」及其下 ${t.models.length} 个模型配置。`,
-    t.hasApiKey
-      ? '已加密保存的渠道 API Key 将在点击底部「保存更改」后一并清除。'
-      : '点击底部「保存更改」后生效。',
+    t.hasApiKey ? '已加密保存的渠道 API Key 将在保存更改后一并清除。' : '保存更改后生效。',
   ]
 })
 
@@ -768,7 +766,7 @@ async function save() {
         color="neutral"
         variant="outline"
         :icon="allProvidersExpanded ? icons.foldVertical : icons.unfoldVertical"
-        :label="allProvidersExpanded ? '全部折叠' : '全部展开'"
+        :label="allProvidersExpanded ? '全部收起' : '全部展开'"
         class="shrink-0 whitespace-nowrap"
         @click="toggleAllProvidersExpanded"
       />
@@ -778,7 +776,7 @@ async function save() {
         variant="outline"
         :icon="icons.sliders"
         :to="settingsRoute('routing')"
-        label="功能选用"
+        label="前往功能选用"
         class="shrink-0 whitespace-nowrap"
       />
       <UButton
@@ -787,7 +785,7 @@ async function save() {
         color="primary"
         :icon="icons.add"
         :disabled="stats.total >= 32"
-        label="新增渠道"
+        label="新建渠道"
         class="shrink-0 whitespace-nowrap"
         @click="addProvider"
       />
@@ -824,7 +822,7 @@ async function save() {
           type="button"
           color="primary"
           :icon="icons.add"
-          label="新增渠道"
+          label="新建渠道"
           @click="addProvider"
         />
       </template>
@@ -1014,7 +1012,7 @@ async function save() {
               v-if="pv.models.length === 0"
               class="m-0 border-t border-default pt-2.5 pb-1 text-[13px] text-muted"
             >
-              该渠道暂无模型，点击「添加模型」登记对话或嵌入模型。
+              该渠道暂无模型，添加模型以登记对话或嵌入模型。
             </p>
 
             <div v-else class="flex flex-col">
@@ -1109,7 +1107,7 @@ async function save() {
                       color="error"
                       variant="ghost"
                       :icon="icons.remove"
-                      label="删除"
+                      label="移除"
                       class="shrink-0 whitespace-nowrap"
                       @click="removeModelRow(pv.provider, mv.model)"
                     />
@@ -1143,7 +1141,7 @@ async function save() {
           variant="outline"
           :icon="icons.add"
           :disabled="stats.total >= 32"
-          label="新增渠道"
+          label="新建渠道"
           @click="addProvider"
         />
       </div>
@@ -1152,9 +1150,9 @@ async function save() {
 
   <ConsequenceModal
     :open="pendingDeleteProvider !== null"
-    :title="`删除渠道「${pendingDeleteProvider?.name.trim() || '未命名渠道'}」`"
+    :title="`删除渠道「${pendingDeleteProvider?.name.trim() || '未命名渠道'}」？`"
     :consequences="deleteProviderConsequences"
-    action="确认删除"
+    action="删除渠道"
     :action-icon="icons.remove"
     @close="pendingDeleteProviderId = null"
     @confirm="confirmRemoveProvider"

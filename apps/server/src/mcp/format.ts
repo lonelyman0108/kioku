@@ -216,11 +216,11 @@ export function formatBrowseResponse(res: EntryBrowseResponse): string {
 }
 
 const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
-  secret: '通用密文',
+  secret: '通用单值',
   login: '账号与密码',
-  api: 'API / 服务',
+  api: 'API 凭据',
   database: '数据库连接',
-  ssh: 'SSH / 密钥对',
+  ssh: 'SSH 密钥',
 }
 
 export function formatCredentialMetadataList(items: readonly CredentialMeta[]): string {

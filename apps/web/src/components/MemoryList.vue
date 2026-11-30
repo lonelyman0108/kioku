@@ -140,7 +140,7 @@ const activeFilters = computed<ActiveFilterPill[]>(() => {
   if (props.projectScope) {
     pills.push({
       key: 'projectScope',
-      label: `归属：${props.projectScope === 'unassigned' ? '无项目归属' : '已关联项目'}`,
+      label: `归属：${props.projectScope === 'unassigned' ? '无项目' : '已关联项目'}`,
       icon: icons.projectScope,
     })
   }
@@ -447,7 +447,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           class="shrink-0 whitespace-nowrap p-0"
           @click="emit('update:pinnedGroup', 'global_full')"
         >
-          看这 {{ pinnedWatermark.globalCount }} 条
+          查看这 {{ pinnedWatermark.globalCount }} 条
         </UButton>
         <UButton
           v-else
@@ -596,9 +596,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                     :key="tag.key"
                     class="row-tag"
                     :class="`is-${tag.kind}`"
-                    :title="
-                      tag.kind === 'topic' ? `主题标签：${tag.label}（不限定适用场景）` : undefined
-                    "
+                    :title="tag.kind === 'topic' ? `主题标签：${tag.label}` : undefined"
                   >
                     <template v-if="tag.kind === 'topic'">#{{ tag.label }}</template>
                     <template v-else>{{ tag.label }}</template>
@@ -671,7 +669,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :icon="icons.restore"
             @click="emit('update:pinnedGroup', null)"
           >
-            显示全部常驻
+            查看全部常驻
           </UButton>
         </template>
         <template v-else-if="tab === 'all'" #actions>

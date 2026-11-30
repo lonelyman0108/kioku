@@ -428,7 +428,7 @@ defineExpose({
           :icon="icons.foldVertical"
           @click="resetExpansion"
         >
-          重新折叠
+          重新收起
         </UButton>
       </div>
 

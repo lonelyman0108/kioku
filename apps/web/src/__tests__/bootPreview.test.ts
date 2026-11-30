@@ -274,7 +274,7 @@ describe('终端启动加载预览模型计算', () => {
     expect(groups[0]!.label).toBe('当前场景命中')
     expect(groups[0]!.capChars).toBeNull()
     expect(groups[0]!.items[0]!.scopeTags).toEqual([
-      { key: 'p:kioku', text: '项目:kioku', mono: true },
+      { key: 'p:kioku', text: '项目：kioku', mono: true },
     ])
     expect(groups[2]!.label).toBe('全局通用')
     expect(groups[2]!.capChars).toBe(3_500)
@@ -311,10 +311,10 @@ describe('终端启动加载预览模型计算', () => {
       'Claude Code · 环境 macOS · 允许 work/personal · 聚焦 personal',
     )
     expect(buildKeyTraits(key)).toEqual([
-      '客户端:Claude Code',
-      '环境:macOS',
-      '允许:work/personal',
-      '聚焦:personal',
+      '客户端：Claude Code',
+      '环境：macOS',
+      '允许：work/personal',
+      '聚焦：personal',
     ])
     expect(buildKeyTraits(null)).toEqual(['不限场域', '无客户端上限'])
 
@@ -335,7 +335,7 @@ describe('终端启动加载预览模型计算', () => {
     expect(sceneSlugError('INVALID SLUG!')).toBeTruthy()
     expect(
       buildDifferentialScopeTags({ projects: [], runtimes: ['agy'], envs: [], realms: [] }),
-    ).toEqual([{ key: 'rt:agy', text: '客户端:Antigravity' }])
+    ).toEqual([{ key: 'rt:agy', text: '客户端：Antigravity' }])
   })
 })
 
@@ -476,9 +476,9 @@ describe('终端启动加载预览子组件渲染', () => {
     // 访问密钥与客户端覆盖两个 USelect 的 #leading 均渲染了 RuntimeIcon
     expect(scopedHtml.match(/class="runtime-icon"/g)?.length).toBeGreaterThanOrEqual(2)
     expect(scopedHtml).toContain('Claude Code · 主力 Mac')
-    expect(scopedHtml).toContain('客户端:Claude Code')
-    expect(scopedHtml).toContain('允许:work/personal')
-    expect(scopedHtml).toContain('聚焦:personal')
+    expect(scopedHtml).toContain('客户端：Claude Code')
+    expect(scopedHtml).toContain('允许：work/personal')
+    expect(scopedHtml).toContain('聚焦：personal')
     expect(scopedHtml).toContain('所选场域不在该密钥允许范围内，已自动回退')
     expect(scopedHtml).toContain('Antigravity')
 

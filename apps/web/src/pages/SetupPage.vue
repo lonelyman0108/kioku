@@ -56,8 +56,8 @@ const admin = reactive({
 type Mode = 'fill' | 'provision'
 const mode = ref<Mode>('fill')
 const MODES = [
-  { value: 'fill' as const, label: '填写连接', icon: icons.database },
-  { value: 'provision' as const, label: '用超级用户创建', icon: icons.sparkles },
+  { value: 'fill' as const, label: '连接现有库', icon: icons.database },
+  { value: 'provision' as const, label: '自动建库', icon: icons.sparkles },
 ]
 const connection = reactive({
   host: '127.0.0.1',

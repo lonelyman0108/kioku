@@ -314,7 +314,7 @@ const inlineScopeLabel = computed(() => {
   const cred = props.credential
   if (!cred) return '不限场域'
   if (cred.allowedRealms === null) return '不限场域'
-  if (!cred.allowedRealms.length) return '仅无场域'
+  if (!cred.allowedRealms.length) return '未限定场域'
   return `限定场域：${cred.allowedRealms.join('、')}`
 })
 
@@ -734,29 +734,22 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   const plan = editUpdatePlan.value
   const list: SaveBarChange[] = []
 
-  if (form.label.trim() !== cred.label) {
-    list.push({ label: '名称', before: cred.label, after: form.label.trim() || '（空）' })
+  const nextLabel = form.label.trim()
+  if (nextLabel !== cred.label) {
+    list.push({ label: '名称', before: cred.label || '未设置', after: nextLabel || '已清空' })
   }
   const nextDesc = form.description.trim()
   const prevDesc = cred.description?.trim() ?? ''
   if (nextDesc !== prevDesc) {
-    list.push({ label: '用途说明', before: prevDesc || '（空）', after: nextDesc || '（空）' })
+    list.push({ label: '用途说明', before: prevDesc || '未设置', after: nextDesc || '已清空' })
   }
   if (!sameRealms(formRealmsValue.value, cred.allowedRealms)) {
+    const scopeText = (v: string[] | null) =>
+      v === null ? '不限场域' : v.length ? v.join('、') : '未限定场域'
     list.push({
       label: '允许场域',
-      before:
-        cred.allowedRealms === null
-          ? '不限场域'
-          : cred.allowedRealms.length
-            ? cred.allowedRealms.join('、')
-            : '仅无场域',
-      after:
-        formRealmsValue.value === null
-          ? '不限场域'
-          : formRealmsValue.value.length
-            ? formRealmsValue.value.join('、')
-            : '仅无场域',
+      before: scopeText(cred.allowedRealms),
+      after: scopeText(formRealmsValue.value),
     })
   }
   if (plan.primaryField !== cred.primaryField) {
@@ -1195,7 +1188,7 @@ defineExpose({
                             <UInput
                               v-model="scopeCustomRealm"
                               size="xs"
-                              placeholder="新增场域"
+                              placeholder="添加场域"
                               aria-label="自定义允许场域"
                               :color="scopeCustomRealmError ? 'error' : undefined"
                               class="custom-realm-input"
@@ -1271,7 +1264,7 @@ defineExpose({
                 :aria-label="`复制凭据标识 ${credential.slug}`"
                 @click="copySlug"
               >
-                <span class="status-id-prefix">标识:</span>
+                <span class="status-id-prefix">标识：</span>
                 <code class="status-id-code font-mono">{{ credential.slug }}</code>
                 <UIcon
                   :name="slugCopied ? icons.check : icons.copy"
@@ -1343,7 +1336,7 @@ defineExpose({
                     :loading="revealingAll"
                     @click="toggleAllSecrets"
                   >
-                    {{ allSecretsShown ? '全部隐藏' : '显示全部' }}
+                    {{ allSecretsShown ? '全部隐藏' : '全部显示' }}
                   </UButton>
                 </template>
               </SectionHeading>
@@ -1540,7 +1533,7 @@ defineExpose({
                 :disabled="formSaving"
                 @click="reloadLatestForEdit"
               >
-                载入最新内容
+                加载最新内容
               </UButton>
               <UButton
                 size="xs"
@@ -1795,7 +1788,7 @@ defineExpose({
                   <UInput
                     v-model="formCustomRealm"
                     size="xs"
-                    placeholder="新增场域"
+                    placeholder="添加场域"
                     aria-label="自定义允许场域"
                     :color="formCustomRealmError ? 'error' : undefined"
                     class="custom-realm-input"
@@ -1842,7 +1835,7 @@ defineExpose({
             :changes="mode === 'edit' ? editDirtyChanges : undefined"
             always-show
             submit-type="button"
-            discard-label="取消"
+            discard-label="放弃"
             :save-label="mode === 'new' ? '保存凭据' : '保存更改'"
             @discard="requestCancelForm"
             @save="submitForm"

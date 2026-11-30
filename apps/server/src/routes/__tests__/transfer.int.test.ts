@@ -688,7 +688,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     expect(legacyMeta.kind).toBe('secret')
     expect(legacyMeta.primaryField).toBe('value')
     expect(legacyMeta.fieldMeta).toEqual([
-      { name: 'value', label: '值', secret: true },
+      { name: 'value', label: '凭据值', secret: true },
       { name: 'webhook', secret: true },
     ])
     expect(await credSvcB.reveal(legacyMeta.id)).toEqual({

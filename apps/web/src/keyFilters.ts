@@ -69,7 +69,7 @@ export function buildActiveKeyFilterPills(filter: KeyFilterState): ActiveKeyFilt
       filter.realm === KEY_REALM_UNRESTRICTED
         ? '不限场域'
         : filter.realm === KEY_REALM_GENERIC
-          ? '仅通用'
+          ? '仅通用记忆'
           : filter.realm
     pills.push({
       key: 'realm',
@@ -193,8 +193,8 @@ export function buildKeyFilterOptions(keys: readonly ApiKeyView[]): {
     },
     {
       value: KEY_REALM_GENERIC,
-      label: genericCount > 0 ? `仅通用（${genericCount}）` : '仅通用',
-      shortLabel: '仅通用',
+      label: genericCount > 0 ? `仅通用记忆（${genericCount}）` : '仅通用记忆',
+      shortLabel: '仅通用记忆',
       count: genericCount,
     },
     ...[...realmCounts.entries()]

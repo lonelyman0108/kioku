@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
           class="tab-count tabular-nums"
           :class="{ 'is-warn': tab.warn }"
         >
-          ({{ tab.count }})
+          {{ tab.count }}
         </span>
       </button>
     </div>

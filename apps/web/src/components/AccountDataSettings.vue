@@ -555,7 +555,7 @@ async function confirmKickOthers() {
         `来自 ${revokingSession?.session.clientAddress ?? '未知地址'} 的登录会话将立即失效，须重新输入密码登录。`,
         '已签发的访问密钥不受影响。',
       ]"
-      action="确认下线"
+      action="下线此设备"
       :action-icon="icons.logout"
       :busy="revokeBusy"
       :error="revokeError"
@@ -570,7 +570,7 @@ async function confirmKickOthers() {
         `除当前设备外的 ${otherSessions.length} 个登录会话将立即失效，须重新输入密码登录。`,
         '已签发的访问密钥不受影响。',
       ]"
-      action="确认全部下线"
+      action="下线其余设备"
       :action-icon="icons.logout"
       :busy="kickOthersBusy"
       :error="kickOthersError"
