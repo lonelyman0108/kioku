@@ -271,9 +271,10 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': projectScope === opt.value }"
+              :title="opt.label"
               @click="emit('update:projectScope', toggleValue(projectScope, opt.value))"
             >
-              {{ opt.label }}
+              <span class="k-truncate">{{ opt.label }}</span>
             </button>
           </div>
         </div>
@@ -290,9 +291,10 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': topic === topicItem }"
+              :title="topicItem"
               @click="emit('update:topic', toggleValue(topic, topicItem))"
             >
-              {{ topicItem }}
+              <span class="k-truncate">{{ topicItem }}</span>
             </button>
             <button
               v-if="view.topics.canFold"
@@ -322,9 +324,10 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip font-mono"
               :class="{ 'is-active': project === p }"
+              :title="p"
               @click="emit('update:project', toggleValue(project, p))"
             >
-              {{ p }}
+              <span class="k-truncate">{{ p }}</span>
             </button>
             <button
               v-if="view.projects.canFold"
@@ -354,10 +357,11 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': runtime === rt }"
+              :title="runtimeName(rt)"
               @click="emit('update:runtime', toggleValue(runtime, rt))"
             >
               <RuntimeIcon :family="rt" :size="12" />
-              <span>{{ runtimeName(rt) }}</span>
+              <span class="k-truncate">{{ runtimeName(rt) }}</span>
             </button>
           </div>
         </div>
@@ -374,9 +378,10 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': env === e }"
+              :title="envDisplayName(e)"
               @click="emit('update:env', toggleValue(env, e))"
             >
-              {{ envDisplayName(e) }}
+              <span class="k-truncate">{{ envDisplayName(e) }}</span>
             </button>
           </div>
         </div>
@@ -393,9 +398,10 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': realm === r }"
+              :title="r"
               @click="emit('update:realm', toggleValue(realm, r))"
             >
-              {{ r }}
+              <span class="k-truncate">{{ r }}</span>
             </button>
           </div>
         </div>

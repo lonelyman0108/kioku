@@ -43,6 +43,7 @@ export const enOrganizeCardMessages = {
   'organize.card.proposedBootMode': 'Suggested boot mode',
   'organize.card.proposedDisclosure': 'Suggested recall hint',
   'organize.card.disclosure': 'Recall hint',
+  'organize.card.retrievalAndTopics': 'Retrieval & topics',
 
   'organize.card.syncReplayable':
     'The original memory changed, but this suggestion remains compatible and can be applied cleanly.',
@@ -117,6 +118,10 @@ export const enOrganizeCardMessages = {
 
   'organize.card.involvedAria': 'Involved memories',
   'organize.card.involvedCount': 'Involved memories ({count})',
+  'organize.card.deviceCountOne': '1 device',
+  'organize.card.deviceCount': '{count} devices',
+  'organize.card.expandMoreSources': 'Show {more} more ({total} total)',
+  'organize.card.collapseSources': 'Collapse list',
   'organize.card.keepTarget': 'Keep target',
   'organize.card.toMerge': 'To merge',
   'organize.card.mergeSource': 'Merge source',

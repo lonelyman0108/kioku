@@ -1623,7 +1623,6 @@ onBeforeUnmount(() => {
                 <span>{{ ti('groupReviewHeading', { count: visibleReviewItems.length }) }}</span>
               </span>
             </div>
-
             <ul class="queue-list">
               <li v-for="s in visibleReviewItems" :key="s.id" :data-suggestion-id="s.id">
                 <button
@@ -1648,10 +1647,13 @@ onBeforeUnmount(() => {
                       aria-hidden="true"
                     />
                   </span>
-
                   <span class="q-body">
                     <span class="q-head">
-                      <span class="k-tag q-kind" :class="riskTagClass(riskLevelOf(s))">
+                      <span
+                        class="k-tag q-kind"
+                        :class="riskTagClass(riskLevelOf(s))"
+                        :title="dreamKindLabels[s.kind]"
+                      >
                         <UIcon
                           :name="dreamKindIcons[s.kind]"
                           class="k-icon-12"
@@ -1737,7 +1739,6 @@ onBeforeUnmount(() => {
                 </UButton>
               </div>
             </div>
-
             <ul class="queue-list">
               <li
                 v-for="s in visibleSafeItems"
@@ -1755,7 +1756,6 @@ onBeforeUnmount(() => {
                     @update:model-value="toggleSafeRow(s.id)"
                   />
                 </label>
-
                 <button
                   type="button"
                   class="q-body q-body-btn"
@@ -1763,7 +1763,7 @@ onBeforeUnmount(() => {
                   @click="selectSuggestion(s.id)"
                 >
                   <span class="q-head">
-                    <span class="k-tag is-ok q-kind">
+                    <span class="k-tag is-ok q-kind" :title="dreamKindLabels[s.kind]">
                       <UIcon :name="dreamKindIcons[s.kind]" class="k-icon-12" aria-hidden="true" />
                       <span>{{ dreamKindLabels[s.kind] }}</span>
                     </span>

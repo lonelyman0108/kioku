@@ -76,8 +76,10 @@ import {
 } from '../transfer'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
+import TransferCredentialPreviewList from './TransferCredentialPreviewList.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SectionHeading from './ui/SectionHeading.vue'
+import TopicTagList from './ui/TopicTagList.vue'
 
 type TransferKey = keyof typeof zhCNSettingsTransferMessages extends `settings.transfer.${infer K}`
   ? K
@@ -597,12 +599,11 @@ const shortIdConflictTag = computed(() =>
 )
 const secretHintText = (labels: readonly string[]) =>
   tt('secretHint', { labels: labels.join(tt('inlineSeparator')) })
-const previewItemTags = (item: TransferPreviewItem): string[] => [
+const previewScopeItems = (item: TransferPreviewItem): string[] => [
   ...item.projects.map((name) => tt('tagProject', { name })),
   ...item.envs.map((e) => tt('tagEnv', { name: envDisplayName(e) })),
   ...item.realms.map((name) => tt('tagRealm', { name })),
   ...item.runtimes.map((rt) => tt('tagRuntime', { name: runtimeName(rt) })),
-  ...item.topics.map((topic) => `#${topic}`),
 ]
 const visBtnProps = (shown: boolean, hideKey: TransferKey, showKey: TransferKey) => ({
   type: 'button' as const,
@@ -795,7 +796,7 @@ const previewSummaryStats = computed(() => {
             @drop.prevent="onFileDrop('kioku', $event)"
           >
             <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
-            <span class="file-drop-title">
+            <span class="file-drop-title" :title="kiokuFileName || undefined">
               {{
                 kiokuFileName ? tt('selectedFile', { name: kiokuFileName }) : tt('dropKiokuFile')
               }}
@@ -873,7 +874,7 @@ const previewSummaryStats = computed(() => {
               @drop.prevent="onFileDrop('lore', $event)"
             >
               <UIcon :name="icons.upload" class="file-drop-icon" aria-hidden="true" />
-              <span class="file-drop-title">
+              <span class="file-drop-title" :title="loreFileName || undefined">
                 {{ loreFileName ? tt('selectedFile', { name: loreFileName }) : tt('dropLoreFile') }}
               </span>
               <span class="file-drop-sub">{{ tt('loreFileHint') }}</span>
@@ -1035,8 +1036,12 @@ const previewSummaryStats = computed(() => {
                 />
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="font-medium">{{ item.title }}</span>
-                    <code class="font-mono text-xs text-muted">{{ item.sourceRef }}</code>
+                    <span class="min-w-0 font-medium wrap-anywhere">{{ item.title }}</span>
+                    <code
+                      class="min-w-0 font-mono text-xs text-muted wrap-anywhere"
+                      :title="item.sourceRef"
+                      >{{ item.sourceRef }}</code
+                    >
                     <span v-if="effectiveBootMode(item) !== 'none'" class="k-tag tag-pinned">
                       <UIcon
                         :name="effectiveBootMode(item) === 'full' ? icons.pin : icons.bookmark"
@@ -1045,11 +1050,15 @@ const previewSummaryStats = computed(() => {
                       />
                       <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                     </span>
-                    <span v-if="item.kind === 'episode'" class="k-tag">
+                    <span v-if="item.kind === 'episode'" class="k-meta-kv text-muted">
                       <UIcon :name="icons.messageSquare" class="k-icon-11" aria-hidden="true" />
                       <span>{{ tt('episodeTag') }}</span>
                     </span>
-                    <span v-if="item.skippedReason" class="k-tag is-warn">
+                    <span
+                      v-if="item.skippedReason"
+                      class="k-tag is-warn"
+                      :title="tt('skippedTag', { reason: item.skippedReason })"
+                    >
                       <UIcon :name="icons.revoked" class="k-icon-11" aria-hidden="true" />
                       <span>{{ tt('skippedTag', { reason: item.skippedReason }) }}</span>
                     </span>
@@ -1061,15 +1070,24 @@ const previewSummaryStats = computed(() => {
                       <UIcon :name="icons.warning" class="k-icon-11" aria-hidden="true" />
                       <span>{{ tt('conflictSameTitle') }}</span>
                     </span>
-                    <span v-if="item.secretHintLabels.length" class="k-tag is-warn">
+                    <span
+                      v-if="item.secretHintLabels.length"
+                      class="k-tag is-warn"
+                      :title="secretHintText(item.secretHintLabels)"
+                    >
                       <UIcon :name="icons.shieldAlert" class="k-icon-11" aria-hidden="true" />
                       <span>{{ secretHintText(item.secretHintLabels) }}</span>
                     </span>
                   </div>
-                  <div v-if="previewItemTags(item).length" class="flex flex-wrap gap-1">
-                    <span v-for="tag in previewItemTags(item)" :key="tag" class="k-tag">{{
-                      tag
-                    }}</span>
+                  <div
+                    v-if="previewScopeItems(item).length || item.topics.length"
+                    class="flex flex-wrap items-center gap-x-2 gap-y-1"
+                  >
+                    <template v-for="(seg, idx) in previewScopeItems(item)" :key="seg">
+                      <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
+                      <span class="k-meta-kv text-toned" :title="seg">{{ seg }}</span>
+                    </template>
+                    <TopicTagList v-if="item.topics.length" :topics="item.topics" />
                   </div>
                   <p v-if="item.contentPreview" class="truncate text-xs text-muted">
                     {{ item.contentPreview }}
@@ -1081,53 +1099,12 @@ const previewSummaryStats = computed(() => {
           <p v-else class="preview-empty">{{ tt('emptyFiltered') }}</p>
         </div>
 
-        <!-- 凭据元数据预览（绝不显示明文） -->
-        <div v-if="preview.credentials.length" class="space-y-2 border-t border-default pt-3">
-          <div class="space-y-0.5">
-            <p class="cred-preview-heading">
-              <UIcon :name="icons.credentials" class="k-icon-13" aria-hidden="true" />
-              <span>{{ tt('credPreviewHeading') }}</span>
-            </p>
-            <p class="text-xs text-muted">{{ tt('credPreviewLead') }}</p>
-          </div>
-          <ul class="preview-list">
-            <li
-              v-for="cred in preview.credentials"
-              :key="cred.slug"
-              class="preview-row"
-              :class="{ muted: cred.exists }"
-            >
-              <label class="row-check">
-                <UCheckbox
-                  :model-value="!cred.exists && credChecked(cred.slug)"
-                  :disabled="cred.exists || applyBusy"
-                  :aria-label="tt('importCredAria', { slug: cred.slug })"
-                  class="row-check-box"
-                  @click.stop
-                  @update:model-value="toggleCred(cred.slug)"
-                />
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <code class="font-mono text-xs font-medium">{{ cred.slug }}</code>
-                    <span class="text-sm">{{ cred.label }}</span>
-                    <span v-if="cred.exists" class="k-tag is-warn">
-                      <UIcon :name="icons.revoked" class="k-icon-11" aria-hidden="true" />
-                      <span>{{ tt('credExistsTag') }}</span>
-                    </span>
-                    <span v-else class="k-tag">
-                      <UIcon :name="icons.lock" class="k-icon-11" aria-hidden="true" />
-                      <span>{{ tt('credWillImportTag') }}</span>
-                    </span>
-                    <span v-for="r in cred.allowedRealms ?? []" :key="r" class="k-tag">
-                      {{ tt('tagRealm', { name: r }) }}
-                    </span>
-                  </div>
-                  <p v-if="cred.description" class="text-xs text-muted">{{ cred.description }}</p>
-                </div>
-              </label>
-            </li>
-          </ul>
-        </div>
+        <TransferCredentialPreviewList
+          :credentials="preview.credentials"
+          :busy="applyBusy"
+          :is-checked="credChecked"
+          @toggle="toggleCred"
+        />
 
         <p v-if="applyError" class="text-sm text-error" role="alert">{{ applyError }}</p>
 
@@ -1218,18 +1195,13 @@ const previewSummaryStats = computed(() => {
   color: var(--ui-text-muted);
 }
 .file-drop-title {
+  max-width: 100%;
   font-size: 14px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
 }
 .file-drop-sub {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.cred-preview-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   font-size: 12px;
   color: var(--ui-text-muted);
 }

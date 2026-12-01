@@ -41,6 +41,7 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.proposedBootMode': '建议启动加载',
   'organize.card.proposedDisclosure': '建议召回时机',
   'organize.card.disclosure': '召回时机',
+  'organize.card.retrievalAndTopics': '检索与分类',
 
   'organize.card.syncReplayable': '原记忆已有其他变动，此建议与最新内容兼容，可兼容应用。',
   'organize.card.syncAlreadySatisfied':
@@ -109,6 +110,10 @@ export const zhCNOrganizeCardMessages = {
 
   'organize.card.involvedAria': '涉及记忆',
   'organize.card.involvedCount': '涉及记忆（{count} 条）',
+  'organize.card.deviceCountOne': '1 台设备',
+  'organize.card.deviceCount': '{count} 台设备',
+  'organize.card.expandMoreSources': '展开其余 {more} 条（共 {total} 条）',
+  'organize.card.collapseSources': '收起清单',
   'organize.card.keepTarget': '保留目标',
   'organize.card.toMerge': '待并入',
   'organize.card.mergeSource': '并入来源',
