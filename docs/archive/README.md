@@ -14,7 +14,7 @@
 
 ## V2 扁平单人架构（2026-11-25 起）
 
-自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 9 份）：
+自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 10 份）：
 
 | 文件 | 标题 | 状态 | 范围与合入说明 |
 |---|---|---|---|
@@ -27,6 +27,7 @@
 | [2026-11-29-model-library-decoupling-and-cost-reduction.md](plans/2026-11-29-model-library-decoupling-and-cost-reduction.md) | 模型库解耦与整理降耗计划 | 已完成 | 模型库/三槽位功能选用解耦、整理熔断降耗与寒暄召回过滤（#218–#220） |
 | [2026-11-30-code-cleanup-and-css-consolidation.md](plans/2026-11-30-code-cleanup-and-css-consolidation.md) | 代码清理、防膨胀护栏与 Scoped CSS 精细收口计划 | 已完成 | 死代码清理、单文件与样式行数棘轮门禁、全站 Scoped CSS 精细收口（#225–#230） |
 | [2026-12-01-global-i18n-support.md](plans/2026-12-01-global-i18n-support.md) | 全局多语言支持（简中 / 繁中 / 英文）与插件同步计划 | 已完成 | 全栈与 `kioku-plugins` 三语支持、公开文档切为英文默认与三语静态门禁（#238） |
+| [2026-12-01-episode-pipeline-and-backlog.md](plans/2026-12-01-episode-pipeline-and-backlog.md) | 会话摘要全链路治理与整理积压清零计划 | 已完成 | `agy` 插件去重、同 Session 滚动摘要与迁移 `0008`、整理装批与自动追赶、记忆页同构子树与整理观测（`kioku-plugins#58`、#240–#242） |
 
 ## V1 / 记忆圈历史阶段（2026-10-26 – 2026-11-24）
 

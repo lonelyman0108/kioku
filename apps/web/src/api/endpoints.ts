@@ -36,6 +36,7 @@ import {
   PurgeModelUsageResponse,
   RebuildEmbeddingsResponse,
   RemoveQueuedDreamResponse,
+  ReorganizeSuggestionsResponse,
   RevealCredentialResponse,
   ReviseSuggestionResponse,
   SessionsResponse,
@@ -66,6 +67,7 @@ import {
   type ModelUsageOverviewQuery,
   type ModelUsageTimeseriesQuery,
   type PurgeModelUsageRequest,
+  type ReorganizeSuggestionsRequest,
   type RestoreEntryRequest,
   type RetryDreamRunRequest,
   type RevealCredentialRequest,
@@ -307,6 +309,11 @@ export const api = {
     request('POST', '/console/inbox/batch-apply', {
       body,
       schema: BatchApplySuggestionsResponse,
+    }),
+  reorganizeSuggestions: (body: ReorganizeSuggestionsRequest) =>
+    request('POST', '/console/inbox/reorganize', {
+      body,
+      schema: ReorganizeSuggestionsResponse,
     }),
   dismissSuggestion: (id: string) =>
     request('POST', `/console/inbox/${encodeURIComponent(id)}/dismiss`),

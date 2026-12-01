@@ -226,4 +226,20 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': '尚未執行。',
   'organize.inbox.actionStartOrganize': '開始整理',
   'organize.inbox.actionProceed': '執行操作',
+  'organize.inbox.reorganizeAll': '重新整理全部',
+  'organize.inbox.confirmReorganizeAllTitle': '重新整理全部 {count} 條待確認建議？',
+  'organize.inbox.confirmReorganizeAllConsequence1':
+    '將移除目前全部 {count} 條待確認建議，並依現行語言與模型重新發起整理。',
+  'organize.inbox.confirmReorganizeAllConsequence2':
+    '原有記憶內容保持不變，重新產生的新建議將回到待確認佇列。',
+  'organize.inbox.actionStartReorganize': '開始重新整理',
+  'organize.inbox.toastReorganizeStarted': '已移除 {count} 條待確認建議並開始重新整理',
+  'organize.inbox.toastReorganizeSingleStarted': '已移除此條建議並開始重新整理',
+  'organize.inbox.toastReorganizeQueued': '已移除 {count} 條待確認建議，重新整理已加入佇列',
+  'organize.inbox.toastReorganizeSingleQueued': '已移除此條建議，重新整理已加入佇列',
+  'organize.inbox.toastReorganizeCleanedOnly': '已移除 {count} 條失效待確認建議',
+  'organize.inbox.toastReorganizeNone': '目前暫無可重新整理的待確認建議',
+  'organize.inbox.toastReorganizeDeferred':
+    '已移除 {count} 條待確認建議，整理佇列已滿，相關記憶已保留待整理',
+  'organize.inbox.toastReorganizeFailed': '重新整理失敗',
 } as const satisfies Record<keyof typeof zhCNOrganizeInboxMessages, string>

@@ -1,0 +1,826 @@
+import { createHash } from 'node:crypto'
+
+import {
+  DEFAULT_LOCALE,
+  MERGED_PROPOSED_LINKS_MAX,
+  normalizeShortId,
+  type DreamSuggestionKind,
+  type Locale,
+  type ProposedLinkItem,
+  type ReorganizeSuggestionsRequest,
+  type ReorganizeSuggestionsResponse,
+} from '@kioku/contracts'
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+
+import { stillValidSql } from '../access/scope'
+import { withTx, type Db } from '../db/client'
+import { dreamSuggestions, entries, entryLinks } from '../db/schema'
+import { t } from '../i18n'
+import type { Jobs } from '../jobs/queue'
+import { MemoryError } from '../memory/errors'
+import { isModelSlotEnabled } from '../models/store'
+import { clipChars } from '../recall/recall'
+import type { ParsedDreamProposal } from './dreamPrompt'
+
+type EntryRow = typeof entries.$inferSelect
+
+const MAX_MERGED_REASON_CHARS = 300
+const RECONCILE_DISC_RE = /^reconcile:(m-[2-9a-hjkmnp-tv-z]{6,8}):v(\d+)$/
+const FROM_DISC_RE = /^from:(m-[2-9a-hjkmnp-tv-z]{6,8})$/
+const SUPERSEDE_VERSION_SCAN_SPAN = 50
+const REORGANIZE_STANDARD_TARGET_LIMIT = 120
+const REORGANIZE_TARGET_CHUNK_MAX = 200
+
+export interface InsertDreamProposalOptions {
+  forceRegenerate?: boolean | undefined
+}
+
+export function suggestionFingerprint(
+  kind: DreamSuggestionKind,
+  entryIds: readonly string[],
+  entryVersions: readonly number[],
+  discriminator?: string,
+): string {
+  const pairs = entryIds.map((id, i) => `${id}:${entryVersions[i]!}`).sort()
+  const suffix = discriminator ? `|${discriminator}` : ''
+  return createHash('sha256')
+    .update(`${kind}|${pairs.join(',')}${suffix}`)
+    .digest('hex')
+}
+
+function linkItemCompleteness(item: ProposedLinkItem): number {
+  let score = 0
+  if (item.targetTitle?.trim()) score += 1
+  if (item.relation?.trim()) score += 1
+  if (item.anchorHeading?.trim()) score += 1
+  if (item.reason?.trim()) score += 1
+  return score
+}
+
+function normalizeProposedLink(item: ProposedLinkItem): ProposedLinkItem | null {
+  const targetShortId = normalizeShortId(item.targetShortId)
+  if (!targetShortId) return null
+  const targetTitle = item.targetTitle?.trim() || undefined
+  const relation = item.relation?.trim() || undefined
+  const anchorHeading = item.anchorHeading?.trim() || undefined
+  const reason = item.reason?.trim() || undefined
+  return {
+    targetShortId,
+    ...(targetTitle ? { targetTitle } : {}),
+    ...(relation ? { relation } : {}),
+    ...(anchorHeading ? { anchorHeading } : {}),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+function mergeTwoLinkItems(
+  existing: ProposedLinkItem,
+  incoming: ProposedLinkItem,
+): ProposedLinkItem {
+  const primary =
+    linkItemCompleteness(incoming) > linkItemCompleteness(existing) ? incoming : existing
+  const secondary = primary === incoming ? existing : incoming
+  const targetShortId = normalizeShortId(primary.targetShortId)
+  const targetTitle = primary.targetTitle?.trim() || secondary.targetTitle?.trim() || undefined
+  const relation = primary.relation?.trim() || secondary.relation?.trim() || undefined
+  const anchorHeading =
+    primary.anchorHeading?.trim() || secondary.anchorHeading?.trim() || undefined
+  const reason = primary.reason?.trim() || secondary.reason?.trim() || undefined
+  return {
+    targetShortId,
+    ...(targetTitle ? { targetTitle } : {}),
+    ...(relation ? { relation } : {}),
+    ...(anchorHeading ? { anchorHeading } : {}),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+export function mergeProposedLinks(
+  existing: readonly ProposedLinkItem[],
+  incoming: readonly ProposedLinkItem[],
+  persistedSet: ReadonlySet<string>,
+  selfShortId: string,
+  limit = MERGED_PROPOSED_LINKS_MAX,
+): { merged: ProposedLinkItem[]; addedAny: boolean } {
+  const selfNorm = normalizeShortId(selfShortId)
+  const existingOrder: string[] = []
+  const byTarget = new Map<string, ProposedLinkItem>()
+
+  for (const raw of existing) {
+    const item = normalizeProposedLink(raw)
+    if (!item || item.targetShortId === selfNorm || persistedSet.has(item.targetShortId)) continue
+    const prev = byTarget.get(item.targetShortId)
+    if (prev) {
+      byTarget.set(item.targetShortId, mergeTwoLinkItems(prev, item))
+    } else {
+      byTarget.set(item.targetShortId, item)
+      existingOrder.push(item.targetShortId)
+    }
+  }
+
+  const incomingDedup: ProposedLinkItem[] = []
+  const incomingByTarget = new Map<string, ProposedLinkItem>()
+  for (const raw of incoming) {
+    const item = normalizeProposedLink(raw)
+    if (!item || item.targetShortId === selfNorm || persistedSet.has(item.targetShortId)) continue
+    const prev = incomingByTarget.get(item.targetShortId)
+    if (prev) {
+      incomingByTarget.set(item.targetShortId, mergeTwoLinkItems(prev, item))
+    } else {
+      incomingByTarget.set(item.targetShortId, item)
+      incomingDedup.push(item)
+    }
+  }
+
+  const cappedOrder = existingOrder.slice(0, limit)
+  const existingKeys = new Set(cappedOrder)
+  let addedAny = false
+
+  for (const rawItem of incomingDedup) {
+    const item = incomingByTarget.get(rawItem.targetShortId)!
+    if (existingKeys.has(item.targetShortId)) {
+      byTarget.set(item.targetShortId, mergeTwoLinkItems(byTarget.get(item.targetShortId)!, item))
+      continue
+    }
+    if (cappedOrder.length >= limit) continue
+    byTarget.set(item.targetShortId, item)
+    cappedOrder.push(item.targetShortId)
+    existingKeys.add(item.targetShortId)
+    addedAny = true
+  }
+
+  return {
+    merged: cappedOrder.map((sid) => byTarget.get(sid)!),
+    addedAny,
+  }
+}
+
+export function mergeSuggestionReasons(
+  existing: string,
+  incoming: string,
+  maxChars = MAX_MERGED_REASON_CHARS,
+): string {
+  const parts: string[] = []
+  const seen = new Set<string>()
+  for (const raw of [existing, incoming]) {
+    for (const segment of raw.split('；')) {
+      const clean = segment.trim()
+      if (!clean || seen.has(clean)) continue
+      seen.add(clean)
+      parts.push(clean)
+    }
+  }
+  const joined = parts.join('；')
+  return clipChars(joined || incoming.trim() || existing.trim(), maxChars)
+}
+
+function matchesSameSourceUpdate(
+  existingRow: { entryIds: string[]; entryVersions: number[]; fingerprint: string },
+  incomingDiscriminator: string | undefined,
+): boolean {
+  const matches = (disc?: string) =>
+    existingRow.fingerprint ===
+    suggestionFingerprint('update', existingRow.entryIds, existingRow.entryVersions, disc)
+
+  if (!incomingDiscriminator) return matches()
+  if (matches(incomingDiscriminator)) return true
+
+  const reconcileMatch = RECONCILE_DISC_RE.exec(incomingDiscriminator)
+  if (reconcileMatch) {
+    const sourceSid = reconcileMatch[1]!
+    const sourceVer = Number(reconcileMatch[2]!)
+    if (matches(`from:${sourceSid}`)) return true
+    const minVer = Math.max(1, sourceVer - SUPERSEDE_VERSION_SCAN_SPAN)
+    for (let v = sourceVer + 5; v >= minVer; v--) {
+      if (v !== sourceVer && matches(`reconcile:${sourceSid}:v${v}`)) return true
+    }
+    return false
+  }
+
+  const fromMatch = FROM_DISC_RE.exec(incomingDiscriminator)
+  if (fromMatch) {
+    const sourceSid = fromMatch[1]!
+    for (let v = 1; v <= SUPERSEDE_VERSION_SCAN_SPAN; v++) {
+      if (matches(`reconcile:${sourceSid}:v${v}`)) return true
+    }
+  }
+  return false
+}
+
+export async function insertDreamProposal(
+  db: Db,
+  prop: ParsedDreamProposal,
+  rowById: ReadonlyMap<string, Pick<EntryRow, 'id' | 'version'>>,
+  options?: InsertDreamProposalOptions,
+): Promise<string | null> {
+  const versions = prop.entryIds.map((id) => rowById.get(id)?.version)
+  if (versions.some((v) => v === undefined)) return null
+  const concreteVersions = versions as number[]
+  const forceRegenerate = options?.forceRegenerate === true
+
+  return withTx(db, async (tx, now) => {
+    const uniqueEntryIds = [...new Set(prop.entryIds)].sort()
+    const lockedEntries = await tx
+      .select({
+        id: entries.id,
+        shortId: entries.shortId,
+        version: entries.version,
+        deletedAt: entries.deletedAt,
+      })
+      .from(entries)
+      .where(inArray(entries.id, uniqueEntryIds))
+      .orderBy(asc(entries.id))
+      .for('update')
+    const lockedById = new Map(lockedEntries.map((r) => [r.id, r]))
+    if (
+      prop.entryIds.some((id, idx) => {
+        const row = lockedById.get(id)
+        return !row || row.deletedAt !== null || row.version !== concreteVersions[idx]
+      })
+    ) {
+      return null
+    }
+
+    // 单目标补全双链：按最新落库双链去重并收敛至唯一 pending 行；forceRegenerate 时整体替换旧内容与理由
+    if (prop.kind === 'link_entries' && prop.entryIds.length === 1) {
+      const targetId = prop.entryIds[0]!
+      const lockedTarget = lockedById.get(targetId)!
+      const persistedRows = await tx
+        .select({ targetShortId: entryLinks.targetShortId })
+        .from(entryLinks)
+        .where(eq(entryLinks.sourceEntryId, targetId))
+      const persistedSet = new Set(persistedRows.map((r) => normalizeShortId(r.targetShortId)))
+
+      const { merged: incomingOnly } = mergeProposedLinks(
+        [],
+        prop.proposedLinks ?? [],
+        persistedSet,
+        lockedTarget.shortId,
+        MERGED_PROPOSED_LINKS_MAX,
+      )
+      if (!incomingOnly.length) return null
+
+      const [existingPending] = await tx
+        .select()
+        .from(dreamSuggestions)
+        .where(
+          and(
+            eq(dreamSuggestions.status, 'pending'),
+            eq(dreamSuggestions.kind, 'link_entries'),
+            sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
+            sql`${dreamSuggestions.entryIds}[1] = ${targetId}::uuid`,
+          ),
+        )
+        .orderBy(asc(dreamSuggestions.id))
+        .for('update')
+        .limit(1)
+
+      if (existingPending) {
+        if (forceRegenerate) {
+          const nextReason = clipChars(prop.reason.trim(), MAX_MERGED_REASON_CHARS)
+          const nextDisc = `links:${incomingOnly
+            .map((l) => l.targetShortId)
+            .sort()
+            .join(',')}`
+          const candidateFp = suggestionFingerprint(
+            'link_entries',
+            [targetId],
+            [lockedTarget.version],
+            nextDisc,
+          )
+          let nextFingerprint = existingPending.fingerprint
+          if (candidateFp !== existingPending.fingerprint) {
+            const [fpCollision] = await tx
+              .select({ id: dreamSuggestions.id, status: dreamSuggestions.status })
+              .from(dreamSuggestions)
+              .where(
+                and(
+                  eq(dreamSuggestions.fingerprint, candidateFp),
+                  ne(dreamSuggestions.id, existingPending.id),
+                ),
+              )
+              .for('update')
+              .limit(1)
+            if (fpCollision) {
+              if (fpCollision.status === 'applied') return null
+              await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, fpCollision.id))
+            }
+            nextFingerprint = candidateFp
+          }
+
+          await tx
+            .update(dreamSuggestions)
+            .set({
+              entryVersions: [lockedTarget.version],
+              proposedLinks: incomingOnly,
+              proposedChangeSummary: prop.proposedChangeSummary,
+              secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+              reason: nextReason,
+              fingerprint: nextFingerprint,
+              createdAt: now,
+            })
+            .where(eq(dreamSuggestions.id, existingPending.id))
+          return existingPending.id
+        }
+
+        const { merged, addedAny } = mergeProposedLinks(
+          existingPending.proposedLinks ?? [],
+          incomingOnly,
+          persistedSet,
+          lockedTarget.shortId,
+          MERGED_PROPOSED_LINKS_MAX,
+        )
+        if (!addedAny || !merged.length) return null
+
+        const mergedReason = mergeSuggestionReasons(existingPending.reason, prop.reason)
+        const mergedDisc = `links:${merged
+          .map((l) => l.targetShortId)
+          .sort()
+          .join(',')}`
+        const candidateFp = suggestionFingerprint(
+          'link_entries',
+          [targetId],
+          [lockedTarget.version],
+          mergedDisc,
+        )
+        let nextFingerprint = existingPending.fingerprint
+        if (candidateFp !== existingPending.fingerprint) {
+          const [fpCollision] = await tx
+            .select({ id: dreamSuggestions.id })
+            .from(dreamSuggestions)
+            .where(
+              and(
+                eq(dreamSuggestions.fingerprint, candidateFp),
+                ne(dreamSuggestions.id, existingPending.id),
+              ),
+            )
+            .limit(1)
+          if (!fpCollision) {
+            nextFingerprint = candidateFp
+          }
+        }
+
+        await tx
+          .update(dreamSuggestions)
+          .set({
+            entryVersions: [lockedTarget.version],
+            proposedLinks: merged,
+            reason: mergedReason,
+            fingerprint: nextFingerprint,
+            createdAt: now,
+          })
+          .where(eq(dreamSuggestions.id, existingPending.id))
+        return existingPending.id
+      }
+
+      const freshDisc = `links:${incomingOnly
+        .map((l) => l.targetShortId)
+        .sort()
+        .join(',')}`
+      const freshFp = suggestionFingerprint(
+        'link_entries',
+        [targetId],
+        [lockedTarget.version],
+        freshDisc,
+      )
+      const [existingFreshFp] = await tx
+        .select({ id: dreamSuggestions.id, status: dreamSuggestions.status })
+        .from(dreamSuggestions)
+        .where(eq(dreamSuggestions.fingerprint, freshFp))
+        .for('update')
+        .limit(1)
+      if (existingFreshFp) {
+        if (!forceRegenerate || existingFreshFp.status === 'applied') return null
+        await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, existingFreshFp.id))
+      }
+
+      const inserted = await tx
+        .insert(dreamSuggestions)
+        .values({
+          kind: 'link_entries',
+          entryIds: [targetId],
+          entryVersions: [lockedTarget.version],
+          keepId: null,
+          proposedTitle: null,
+          proposedSummary: null,
+          proposedContent: null,
+          proposedDisclosure: null,
+          proposedChangeSummary: prop.proposedChangeSummary,
+          archivedNotes: null,
+          proposedTopics: null,
+          proposedEnvs: null,
+          proposedRealms: null,
+          proposedProjects: null,
+          proposedRuntimes: null,
+          proposedLinks: incomingOnly,
+          proposedBootMode: null,
+          proposedPatch: null,
+          secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+          reason: clipChars(prop.reason.trim(), MAX_MERGED_REASON_CHARS),
+          fingerprint: freshFp,
+          status: 'pending',
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({ id: dreamSuggestions.id })
+      return inserted[0]?.id ?? null
+    }
+
+    const fingerprint = suggestionFingerprint(
+      prop.kind,
+      prop.entryIds,
+      concreteVersions,
+      prop.actionDiscriminator,
+    )
+    const sameFpQuery = tx
+      .select({ id: dreamSuggestions.id, status: dreamSuggestions.status })
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.fingerprint, fingerprint))
+    const [existingSameFp] = forceRegenerate
+      ? await sameFpQuery.for('update').limit(1)
+      : await sameFpQuery.limit(1)
+    if (existingSameFp) {
+      if (!forceRegenerate || existingSameFp.status === 'applied') return null
+      await tx.delete(dreamSuggestions).where(eq(dreamSuggestions.id, existingSameFp.id))
+    }
+
+    // 同目标互斥建议写入前自动清理旧 pending，避免跨版本或异方向建议同时堆积
+    if (prop.entryIds.length === 1) {
+      const targetId = prop.entryIds[0]!
+      if (prop.kind === 'adjust_boot_mode' || prop.kind === 'tidy' || prop.kind === 'mark_stale') {
+        const obsoleteWhere = and(
+          eq(dreamSuggestions.status, 'pending'),
+          eq(dreamSuggestions.kind, prop.kind),
+          sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
+          sql`${dreamSuggestions.entryIds}[1] = ${targetId}::uuid`,
+        )
+        if (forceRegenerate) {
+          await tx.delete(dreamSuggestions).where(obsoleteWhere)
+        } else {
+          await tx
+            .update(dreamSuggestions)
+            .set({ status: 'rejected', decidedAt: now })
+            .where(obsoleteWhere)
+        }
+      } else if (prop.kind === 'update') {
+        const pendingUpdatesQuery = tx
+          .select({
+            id: dreamSuggestions.id,
+            entryIds: dreamSuggestions.entryIds,
+            entryVersions: dreamSuggestions.entryVersions,
+            fingerprint: dreamSuggestions.fingerprint,
+          })
+          .from(dreamSuggestions)
+          .where(
+            and(
+              eq(dreamSuggestions.status, 'pending'),
+              eq(dreamSuggestions.kind, 'update'),
+              sql`array_length(${dreamSuggestions.entryIds}, 1) = 1`,
+              sql`${dreamSuggestions.entryIds}[1] = ${targetId}::uuid`,
+            ),
+          )
+        const pendingUpdates = forceRegenerate
+          ? await pendingUpdatesQuery.orderBy(asc(dreamSuggestions.id)).for('update')
+          : await pendingUpdatesQuery
+        const supersededIds = pendingUpdates
+          .filter((row) => matchesSameSourceUpdate(row, prop.actionDiscriminator))
+          .map((row) => row.id)
+        if (supersededIds.length) {
+          if (forceRegenerate) {
+            await tx.delete(dreamSuggestions).where(inArray(dreamSuggestions.id, supersededIds))
+          } else {
+            await tx
+              .update(dreamSuggestions)
+              .set({ status: 'rejected', decidedAt: now })
+              .where(inArray(dreamSuggestions.id, supersededIds))
+          }
+        }
+      }
+    }
+
+    const inserted = await tx
+      .insert(dreamSuggestions)
+      .values({
+        kind: prop.kind,
+        entryIds: prop.entryIds,
+        entryVersions: concreteVersions,
+        keepId: prop.keepId,
+        proposedTitle: prop.proposedTitle,
+        proposedSummary: prop.proposedSummary,
+        proposedContent: prop.proposedContent,
+        proposedDisclosure: prop.proposedDisclosure,
+        proposedChangeSummary: prop.proposedChangeSummary,
+        archivedNotes: prop.archivedNotes,
+        proposedTopics: prop.proposedTopics,
+        proposedEnvs: prop.proposedEnvs,
+        proposedRealms: prop.proposedRealms,
+        proposedProjects: prop.proposedProjects,
+        proposedRuntimes: prop.proposedRuntimes,
+        proposedLinks: prop.proposedLinks,
+        proposedBootMode: prop.proposedBootMode,
+        proposedPatch: prop.proposedPatch ?? null,
+        secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
+        reason: prop.reason,
+        fingerprint,
+        status: 'pending',
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .returning({ id: dreamSuggestions.id })
+    return inserted[0]?.id ?? null
+  })
+}
+
+export interface ExistingSuggestionsIndex {
+  fingerprints: Set<string>
+  pendingByFingerprint: Map<string, string>
+  pendingLinksByEntryId: Map<string, Set<string>>
+  updateRecords: { entryId: string; version: number; fingerprint: string }[]
+  distillRecords: {
+    entryIds: string[]
+    entryVersions: number[]
+    entryIdSet: Set<string>
+    fingerprint: string
+  }[]
+}
+
+export async function loadExistingCrossSuggestions(
+  db: Db,
+  options?: { bypassRejected?: boolean | undefined },
+): Promise<ExistingSuggestionsIndex> {
+  const bypassRejected = options?.bypassRejected === true
+  const baseQuery = db
+    .select({
+      id: dreamSuggestions.id,
+      status: dreamSuggestions.status,
+      fingerprint: dreamSuggestions.fingerprint,
+      kind: dreamSuggestions.kind,
+      entryIds: dreamSuggestions.entryIds,
+      entryVersions: dreamSuggestions.entryVersions,
+      proposedLinks: dreamSuggestions.proposedLinks,
+    })
+    .from(dreamSuggestions)
+  const rows = bypassRejected
+    ? await baseQuery.where(ne(dreamSuggestions.status, 'rejected'))
+    : await baseQuery
+
+  const fingerprints = new Set<string>()
+  const pendingByFingerprint = new Map<string, string>()
+  const pendingLinksByEntryId = new Map<string, Set<string>>()
+  const updateRecords: ExistingSuggestionsIndex['updateRecords'] = []
+  const distillRecords: ExistingSuggestionsIndex['distillRecords'] = []
+
+  for (const r of rows) {
+    fingerprints.add(r.fingerprint)
+    if (r.status === 'pending') {
+      pendingByFingerprint.set(r.fingerprint, r.id)
+      if (r.kind === 'link_entries' && r.entryIds.length === 1 && r.proposedLinks?.length) {
+        const entryId = r.entryIds[0]!
+        let set = pendingLinksByEntryId.get(entryId)
+        if (!set) {
+          set = new Set()
+          pendingLinksByEntryId.set(entryId, set)
+        }
+        for (const link of r.proposedLinks) {
+          const sid = normalizeShortId(link.targetShortId)
+          if (sid) set.add(sid)
+        }
+      }
+    }
+    if (r.kind === 'update' && r.entryIds.length === 1 && r.entryVersions.length === 1) {
+      updateRecords.push({
+        entryId: r.entryIds[0]!,
+        version: r.entryVersions[0]!,
+        fingerprint: r.fingerprint,
+      })
+    } else if (
+      r.kind === 'distill_episode' &&
+      r.entryIds.length > 0 &&
+      r.entryIds.length === r.entryVersions.length
+    ) {
+      distillRecords.push({
+        entryIds: r.entryIds,
+        entryVersions: r.entryVersions,
+        entryIdSet: new Set(r.entryIds),
+        fingerprint: r.fingerprint,
+      })
+    }
+  }
+
+  return {
+    fingerprints,
+    pendingByFingerprint,
+    pendingLinksByEntryId,
+    updateRecords,
+    distillRecords,
+  }
+}
+
+function chunkItems<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size))
+  }
+  return out
+}
+
+export async function reorganizePendingSuggestions(
+  deps: { db: Db; jobs: Jobs | null },
+  input: ReorganizeSuggestionsRequest,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<ReorganizeSuggestionsResponse> {
+  // 入口前置校验：模型未启用或后台队列不可用时直接返回错误，绝不删完待确认建议才报错
+  const organizeEnabled = await isModelSlotEnabled(deps.db, 'organize')
+  if (!organizeEnabled) {
+    throw new MemoryError(400, t(locale, 'agent.dream.chatModelDisabled'))
+  }
+  if (!deps.jobs) {
+    throw new MemoryError(400, t(locale, 'agent.dream.jobsDisabled'))
+  }
+
+  const requestedIds = input.suggestionIds ? [...new Set(input.suggestionIds)] : null
+
+  const txResult = await withTx(deps.db, async (tx, now) => {
+    const initialSuggestions = await tx
+      .select({
+        id: dreamSuggestions.id,
+        kind: dreamSuggestions.kind,
+        entryIds: dreamSuggestions.entryIds,
+      })
+      .from(dreamSuggestions)
+      .where(
+        requestedIds
+          ? and(eq(dreamSuggestions.status, 'pending'), inArray(dreamSuggestions.id, requestedIds))
+          : eq(dreamSuggestions.status, 'pending'),
+      )
+
+    if (!initialSuggestions.length) {
+      return {
+        deletedCount: 0,
+        rewoundCount: 0,
+        standardShortIds: [] as string[],
+        tidyShortIds: [] as string[],
+        crossShortIds: [] as string[],
+      }
+    }
+
+    // 严格遵守全局无环锁序：先按 entries.id ASC 锁活跃源条目，再按 dream_suggestions.id ASC 锁待确认建议
+    const sortedEntryIds = [...new Set(initialSuggestions.flatMap((row) => row.entryIds))].sort()
+    const lockedActiveEntries = sortedEntryIds.length
+      ? await tx
+          .select({
+            id: entries.id,
+            shortId: entries.shortId,
+            kind: entries.kind,
+            version: entries.version,
+            dreamCheckedVersion: entries.dreamCheckedVersion,
+          })
+          .from(entries)
+          .where(
+            and(inArray(entries.id, sortedEntryIds), isNull(entries.deletedAt), stillValidSql(now)),
+          )
+          .orderBy(asc(entries.id))
+          .for('update')
+      : []
+
+    const activeById = new Map(lockedActiveEntries.map((row) => [row.id, row]))
+    const candidateSuggestionIds = initialSuggestions.map((row) => row.id).sort()
+    const lockedSuggestions = await tx
+      .select({
+        id: dreamSuggestions.id,
+        kind: dreamSuggestions.kind,
+        entryIds: dreamSuggestions.entryIds,
+      })
+      .from(dreamSuggestions)
+      .where(
+        and(
+          inArray(dreamSuggestions.id, candidateSuggestionIds),
+          eq(dreamSuggestions.status, 'pending'),
+        ),
+      )
+      .orderBy(asc(dreamSuggestions.id))
+      .for('update')
+
+    if (!lockedSuggestions.length) {
+      return {
+        deletedCount: 0,
+        rewoundCount: 0,
+        standardShortIds: [] as string[],
+        tidyShortIds: [] as string[],
+        crossShortIds: [] as string[],
+      }
+    }
+
+    const standardEntries = new Map<string, (typeof lockedActiveEntries)[number]>()
+    const tidyShortSet = new Set<string>()
+    const crossShortSet = new Set<string>()
+
+    for (const sug of lockedSuggestions) {
+      for (const entryId of sug.entryIds) {
+        const entry = activeById.get(entryId)
+        if (!entry) continue
+        if (sug.kind === 'tidy') {
+          if (entry.kind === 'entry') tidyShortSet.add(entry.shortId)
+        } else if (
+          sug.kind === 'merge_duplicates' ||
+          sug.kind === 'mark_stale' ||
+          sug.kind === 'adjust_boot_mode'
+        ) {
+          crossShortSet.add(entry.shortId)
+        } else {
+          standardEntries.set(entry.id, entry)
+        }
+      }
+    }
+
+    // 物理删除目标 pending 建议，绝不标为 rejected 避免跨会话重复偏好拾遗误抑制
+    const lockedIds = lockedSuggestions.map((row) => row.id)
+    const deletedRows = await tx
+      .delete(dreamSuggestions)
+      .where(and(inArray(dreamSuggestions.id, lockedIds), eq(dreamSuggestions.status, 'pending')))
+      .returning({ id: dreamSuggestions.id })
+
+    // 对 standard 组已审源条目回退水位，确保即使入队受限或中途取消仍留在增量待整理池中
+    const rewindIds = [...standardEntries.values()]
+      .filter((entry) => entry.dreamCheckedVersion >= entry.version)
+      .map((entry) => entry.id)
+      .sort()
+
+    let rewoundCount = 0
+    if (rewindIds.length > 0) {
+      const rewoundRows = await tx
+        .update(entries)
+        .set({ dreamCheckedVersion: sql`greatest(0, ${entries.version} - 1)` })
+        .where(
+          and(
+            inArray(entries.id, rewindIds),
+            sql`${entries.dreamCheckedVersion} >= ${entries.version}`,
+          ),
+        )
+        .returning({ id: entries.id })
+      rewoundCount = rewoundRows.length
+    }
+
+    return {
+      deletedCount: deletedRows.length,
+      rewoundCount,
+      standardShortIds: [...standardEntries.values()].map((entry) => entry.shortId).sort(),
+      tidyShortIds: [...tidyShortSet].sort(),
+      crossShortIds: [...crossShortSet].sort(),
+    }
+  })
+
+  if (txResult.deletedCount === 0) {
+    return { deletedCount: 0, rewoundCount: 0, enqueued: [] }
+  }
+
+  const enqueued: ReorganizeSuggestionsResponse['enqueued'] = []
+
+  if (txResult.standardShortIds.length > 0) {
+    const result =
+      txResult.standardShortIds.length <= REORGANIZE_STANDARD_TARGET_LIMIT
+        ? await deps.jobs.enqueueDream({
+            mode: 'standard',
+            targetShortIds: txResult.standardShortIds,
+            forceRegenerate: true,
+            locale,
+          })
+        : await deps.jobs.enqueueDream({
+            mode: 'standard',
+            all: true,
+            forceRegenerate: true,
+            locale,
+          })
+    enqueued.push({
+      mode: 'standard',
+      targetCount: txResult.standardShortIds.length,
+      result,
+    })
+  }
+
+  for (const chunk of chunkItems(txResult.tidyShortIds, REORGANIZE_TARGET_CHUNK_MAX)) {
+    const result = await deps.jobs.enqueueDream({
+      mode: 'tidy',
+      targetShortIds: chunk,
+      forceRegenerate: true,
+      locale,
+    })
+    enqueued.push({ mode: 'tidy', targetCount: chunk.length, result })
+  }
+
+  for (const chunk of chunkItems(txResult.crossShortIds, REORGANIZE_TARGET_CHUNK_MAX)) {
+    const result = await deps.jobs.enqueueDream({
+      mode: 'cross_memory',
+      targetShortIds: chunk,
+      forceRegenerate: true,
+      locale,
+    })
+    enqueued.push({ mode: 'cross_memory', targetCount: chunk.length, result })
+  }
+
+  return {
+    deletedCount: txResult.deletedCount,
+    rewoundCount: txResult.rewoundCount,
+    enqueued,
+  }
+}

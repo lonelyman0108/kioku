@@ -1,8 +1,13 @@
-import type {
-  DreamMode,
-  DreamRunParams,
-  DreamScope,
-  StandardPendingSummary,
+import {
+  dreamTaskSignature,
+  normalizeDreamRunParams,
+  type DreamMode,
+  type DreamRunParams,
+  type DreamScope,
+  type DreamTrigger,
+  type Locale,
+  type QueuedDreamTask,
+  type StandardPendingSummary,
 } from '@kioku/contracts'
 import { sql } from 'drizzle-orm'
 
@@ -67,6 +72,66 @@ export function resolveDreamTargetCount(
     return params.limit
   }
   return undefined
+}
+
+export interface DreamJobData {
+  trigger: DreamTrigger
+  mode?: DreamMode | undefined
+  isCatchup?: boolean | undefined
+  scope?: DreamScope | undefined
+  limit?: number | undefined
+  all?: boolean | undefined
+  pinnedFirst?: boolean | undefined
+  targetShortIds?: string[] | undefined
+  forceRegenerate?: boolean | undefined
+  targetCount?: number | undefined
+  locale?: Locale | undefined
+}
+
+export interface TrackedDreamTask {
+  id: string
+  mode: DreamMode
+  trigger: DreamTrigger
+  isCatchup?: boolean | undefined
+  params?: DreamRunParams | undefined
+  targetCount?: number | undefined
+  enqueuedAt: string
+  signature: string
+}
+
+export function toQueuedDreamTask(task: TrackedDreamTask): QueuedDreamTask {
+  return {
+    id: task.id,
+    mode: task.mode,
+    trigger: task.trigger,
+    ...(task.params ? { params: task.params } : {}),
+    ...(task.targetCount !== undefined ? { targetCount: task.targetCount } : {}),
+    enqueuedAt: task.enqueuedAt,
+  }
+}
+
+export function trackedTaskFromJobData(
+  id: string,
+  data: DreamJobData | null | undefined,
+  enqueuedAt: string,
+): TrackedDreamTask {
+  const mode: DreamMode =
+    data?.mode === 'tidy' || data?.mode === 'cross_memory' ? data.mode : 'standard'
+  const trigger: DreamTrigger = data?.trigger === 'scheduled' ? 'scheduled' : 'manual'
+  const params = normalizeDreamRunParams(
+    trigger === 'scheduled' && data ? { ...data, forceRegenerate: undefined } : data,
+  )
+  const targetCount = resolveDreamTargetCount(mode, params, data?.targetCount)
+  return {
+    id,
+    mode,
+    trigger,
+    ...(data?.isCatchup ? { isCatchup: true } : {}),
+    ...(params ? { params } : {}),
+    ...(targetCount !== undefined ? { targetCount } : {}),
+    enqueuedAt,
+    signature: dreamTaskSignature({ mode, ...params }),
+  }
 }
 
 export interface DreamQueueCheckItem {

@@ -62,6 +62,7 @@ import { runtimeName } from '../runtimes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import { formatRelative, formatShort, formatShortRange, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import DreamSuggestionLinksList from './DreamSuggestionLinksList.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
@@ -81,6 +82,7 @@ const props = withDefaults(
     suggestion: DreamSuggestionView
     busy: boolean
     disabled?: boolean
+    reorganizing?: boolean
     layout?: 'card' | 'inspector'
     riskLevel?: 'high' | 'medium' | 'safe'
     position?: number
@@ -97,6 +99,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
+    reorganizing: false,
     layout: 'card',
     riskLevel: 'medium',
     position: 0,
@@ -119,6 +122,7 @@ const emit = defineEmits<{
   dirtyChange: [dirty: boolean]
   selectRelated: [id: string]
   recalculate: []
+  reorganize: [id: string]
 }>()
 
 const editing = ref(false)
@@ -160,9 +164,6 @@ const fmtNum = (n: number) => n.toLocaleString(intlLocale.value)
 const titleWithId = (title: string, shortId: string) =>
   t('organize.card.titleWithId', { title, shortId })
 const charCountText = (len: number) => t('organize.card.charCount', { count: fmtNum(len) })
-const selectLinkAria = (link: { targetTitle?: string | null; targetShortId: string }) =>
-  t('organize.card.selectLinkAria', { target: link.targetTitle || link.targetShortId })
-const anchorSectionText = (heading: string) => t('organize.card.anchorSection', { heading })
 const partCheckUi = {
   root: 'items-center',
   wrapper: 'w-auto',
@@ -1295,8 +1296,33 @@ const editDriftNotice = computed(() => {
   return t('organize.card.editDriftConflicted')
 })
 
+async function requestReorganize() {
+  if (
+    !hasChatModel.value ||
+    props.busy ||
+    props.disabled ||
+    reviseBusy.value ||
+    props.reorganizing
+  ) {
+    return
+  }
+  if (hasUnsavedDraft.value) {
+    const ok = await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS)
+    if (!ok || reviseBusy.value) return
+    discardDraft()
+  }
+  emit('reorganize', props.suggestion.id)
+}
+
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const list: DropdownMenuItem[] = []
+  list.push({
+    label: t('organize.card.reorganize'),
+    icon: icons.refresh,
+    disabled:
+      !hasChatModel.value || props.busy || props.disabled || reviseBusy.value || props.reorganizing,
+    onSelect: () => void requestReorganize(),
+  })
   if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
     list.push({
       label: t('organize.card.deltaEdit'),
@@ -1322,7 +1348,6 @@ const vt = computed(() => {
   const delta = lengthDelta.value
   const prov = sourceEpisodeProvenance.value
   const sep = t('organize.card.listSep')
-  const colon = t('organize.card.colon')
   const backlinks = props.suggestion.affectedBacklinkCount ?? 0
   const secrets = suggestionSecretWarnings.value.length
   return {
@@ -1386,13 +1411,6 @@ const vt = computed(() => {
         ? t('organize.card.bootFullInjectDetail', { chars: fmtNum(base.content.length) })
         : bootModeDescriptions[currentBootMode.value],
     idxChars: base ? t('organize.card.charsParen', { count: fmtNum(base.content.length) }) : '',
-    linkCode: selectedProposedLinks.value
-      .map((l) => {
-        const label = l.relation?.trim() || l.targetTitle?.trim() || ''
-        const wiki = label ? `[[${l.targetShortId}|${label}]]` : `[[${l.targetShortId}]]`
-        return `+ - ${wiki}${l.reason?.trim() ? `${colon}${l.reason.trim()}` : ''}`
-      })
-      .join('\n'),
   }
 })
 
@@ -1420,6 +1438,7 @@ defineExpose({
   openEditor,
   closeEditor,
   requestCloseEditor,
+  requestReorganize,
   discardDraft,
 })
 </script>
@@ -2090,62 +2109,14 @@ defineExpose({
 
           <!-- 补全双链 -->
           <template v-else-if="isLinkEntries && suggestion.proposedLinks?.length">
-            <ul class="link-checklist">
-              <li
-                v-for="link in suggestion.proposedLinks"
-                :key="link.targetShortId"
-                class="link-check-item"
-              >
-                <div class="link-check-label">
-                  <label class="link-check-hit" @click.stop>
-                    <UCheckbox
-                      :aria-label="selectLinkAria(link)"
-                      :model-value="selectedLinkShortIds.includes(link.targetShortId)"
-                      :disabled="busy"
-                      @update:model-value="toggleProposedLink(link.targetShortId)"
-                    />
-                  </label>
-                  <span class="link-check-body">
-                    <span class="link-check-top">
-                      <RouterLink
-                        :to="entryRoute(link.targetShortId)"
-                        class="link-target-link text-primary font-medium"
-                        :title="
-                          link.targetTitle
-                            ? titleWithId(link.targetTitle, link.targetShortId)
-                            : link.targetShortId
-                        "
-                      >
-                        {{ link.targetTitle || link.targetShortId }}
-                      </RouterLink>
-                      <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
-                      <span v-if="link.anchorHeading" class="text-xs text-muted">{{
-                        anchorSectionText(link.anchorHeading)
-                      }}</span>
-                    </span>
-                    <p v-if="link.reason" class="link-reason">
-                      <WikiText
-                        :text="link.reason"
-                        :titles="knownTitles"
-                        :mark-missing="false"
-                        compact
-                      />
-                    </p>
-                  </span>
-                </div>
-              </li>
-            </ul>
-
-            <div class="link-write-preview">
-              <span class="sub-eyebrow">
-                <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.writePreview') }}</span>
-              </span>
-              <pre v-if="selectedProposedLinks.length" class="k-code-box link-preview-code">{{
-                vt.linkCode
-              }}</pre>
-              <p v-else class="skip-content-note">{{ t('organize.card.noLinksSelectedNote') }}</p>
-            </div>
+            <DreamSuggestionLinksList
+              :links="suggestion.proposedLinks"
+              :selected-short-ids="selectedLinkShortIds"
+              :known-titles="knownTitles"
+              :busy="busy"
+              show-write-preview
+              @toggle="toggleProposedLink"
+            />
           </template>
 
           <!-- 合并重复记忆 -->
@@ -2907,10 +2878,22 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.refresh"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="busy || disabled || reviseBusy || reorganizing"
                 @click="emit('recalculate')"
               >
                 {{ t('organize.card.recalculateOnly') }}
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :loading="reorganizing"
+                :disabled="!hasChatModel || busy || disabled || reviseBusy || reorganizing"
+                :title="!hasChatModel ? t('organize.card.reorganizeNeedModel') : undefined"
+                @click="requestReorganize"
+              >
+                {{ t('organize.card.reorganize') }}
               </UButton>
               <UButton
                 v-if="!isMarkStale && !isLinkEntries"
@@ -3286,57 +3269,15 @@ defineExpose({
         </div>
 
         <!-- 补全双链清单 -->
-        <div v-if="isLinkEntries && suggestion.proposedLinks?.length" class="card-links-wrap">
-          <span class="sub-eyebrow">
-            <UIcon :name="icons.links" class="k-icon-13" aria-hidden="true" />
-            <span>{{ t('organize.card.deltaLinks') }}</span>
-          </span>
-          <ul class="link-checklist">
-            <li
-              v-for="link in suggestion.proposedLinks"
-              :key="link.targetShortId"
-              class="link-check-item"
-            >
-              <div class="link-check-label">
-                <label class="link-check-hit" @click.stop>
-                  <UCheckbox
-                    :aria-label="selectLinkAria(link)"
-                    :model-value="selectedLinkShortIds.includes(link.targetShortId)"
-                    :disabled="busy"
-                    @update:model-value="toggleProposedLink(link.targetShortId)"
-                  />
-                </label>
-                <span class="link-check-body">
-                  <span class="link-check-top">
-                    <RouterLink
-                      :to="entryRoute(link.targetShortId)"
-                      class="link-target-link text-primary font-medium"
-                      :title="
-                        link.targetTitle
-                          ? titleWithId(link.targetTitle, link.targetShortId)
-                          : link.targetShortId
-                      "
-                    >
-                      {{ link.targetTitle || link.targetShortId }}
-                    </RouterLink>
-                    <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
-                    <span v-if="link.anchorHeading" class="text-xs text-muted">{{
-                      anchorSectionText(link.anchorHeading)
-                    }}</span>
-                  </span>
-                  <p v-if="link.reason" class="link-reason">
-                    <WikiText
-                      :text="link.reason"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                  </p>
-                </span>
-              </div>
-            </li>
-          </ul>
-        </div>
+        <DreamSuggestionLinksList
+          v-if="isLinkEntries && suggestion.proposedLinks?.length"
+          :links="suggestion.proposedLinks"
+          :selected-short-ids="selectedLinkShortIds"
+          :known-titles="knownTitles"
+          :busy="busy"
+          show-header
+          @toggle="toggleProposedLink"
+        />
 
         <!-- 规范与精简分项勾选 -->
         <div
@@ -4155,60 +4096,6 @@ defineExpose({
   color: var(--ui-text-highlighted);
 }
 
-/* 双链清单（铺在亮纸面，以细线分隔） */
-.card-links-wrap,
-.link-write-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.link-checklist {
-  border-top: 1px solid var(--ui-border);
-}
-.link-check-item {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-.link-check-label {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.link-check-hit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  margin-top: 2px;
-  cursor: pointer;
-}
-.link-check-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-.link-check-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 14px;
-}
-.link-reason {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ui-text-toned);
-}
-.link-preview-code {
-  border-color: var(--ui-border-accented);
-  background: var(--ui-diff-add-bg);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ui-text-highlighted);
-}
-
 /* 合并与标题对照 */
 .structure-strip {
   display: flex;
@@ -4764,17 +4651,11 @@ defineExpose({
   .part-check {
     min-height: 36px;
   }
-  .link-target-link,
   .involved-card-link,
   .card-affected-link {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
-  }
-  .link-check-hit {
-    width: 36px;
-    height: 36px;
-    margin: -8px -4px -8px -8px;
   }
 }
 </style>

@@ -393,6 +393,10 @@ const EXACT_CONTRACT_MESSAGES: Readonly<Record<string, LocalizedTuple>> = {
   ],
   运行时不能重复: ['執行環境不可重複', 'Duplicate runtime family'],
   请输入修订说明: ['請輸入修訂說明', 'Please enter a revision instruction'],
+  'suggestionIds 与 all 二选一': [
+    'suggestionIds 與 all 須二選一',
+    'Specify either suggestionIds or all=true',
+  ],
   '标签只能包含小写字母、数字、中文、._-，长度 1 到 64 个字符': [
     '標籤僅可包含小寫字母、數字、中文與 ._-，長度 1 到 64 個字元',
     'Tag must be 1–64 characters using lowercase letters, digits, CJK characters, or ._-',

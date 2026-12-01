@@ -76,6 +76,7 @@ import {
   type ReconcileSourceItem,
 } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import { loadExistingCrossSuggestions } from './reorganizeSuggestions'
 import { countDistinctHabitSessions } from './rollingEpisode'
 
 export { countDistinctHabitSessions }
@@ -188,81 +189,6 @@ function shareAny(a: readonly string[], b: readonly string[]): number {
     if (set.has(v)) count++
   }
   return count
-}
-
-interface ExistingSuggestionsIndex {
-  fingerprints: Set<string>
-  pendingByFingerprint: Map<string, string>
-  pendingLinksByEntryId: Map<string, Set<string>>
-  updateRecords: { entryId: string; version: number; fingerprint: string }[]
-  distillRecords: {
-    entryIds: string[]
-    entryVersions: number[]
-    entryIdSet: Set<string>
-    fingerprint: string
-  }[]
-}
-
-async function loadExistingSuggestions(db: Db): Promise<ExistingSuggestionsIndex> {
-  const rows = await db
-    .select({
-      id: dreamSuggestions.id,
-      status: dreamSuggestions.status,
-      fingerprint: dreamSuggestions.fingerprint,
-      kind: dreamSuggestions.kind,
-      entryIds: dreamSuggestions.entryIds,
-      entryVersions: dreamSuggestions.entryVersions,
-      proposedLinks: dreamSuggestions.proposedLinks,
-    })
-    .from(dreamSuggestions)
-  const fingerprints = new Set<string>()
-  const pendingByFingerprint = new Map<string, string>()
-  const pendingLinksByEntryId = new Map<string, Set<string>>()
-  const updateRecords: ExistingSuggestionsIndex['updateRecords'] = []
-  const distillRecords: ExistingSuggestionsIndex['distillRecords'] = []
-  for (const r of rows) {
-    fingerprints.add(r.fingerprint)
-    if (r.status === 'pending') {
-      pendingByFingerprint.set(r.fingerprint, r.id)
-      if (r.kind === 'link_entries' && r.entryIds.length === 1 && r.proposedLinks?.length) {
-        const entryId = r.entryIds[0]!
-        let set = pendingLinksByEntryId.get(entryId)
-        if (!set) {
-          set = new Set()
-          pendingLinksByEntryId.set(entryId, set)
-        }
-        for (const link of r.proposedLinks) {
-          const sid = normalizeShortId(link.targetShortId)
-          if (sid) set.add(sid)
-        }
-      }
-    }
-    if (r.kind === 'update' && r.entryIds.length === 1 && r.entryVersions.length === 1) {
-      updateRecords.push({
-        entryId: r.entryIds[0]!,
-        version: r.entryVersions[0]!,
-        fingerprint: r.fingerprint,
-      })
-    } else if (
-      r.kind === 'distill_episode' &&
-      r.entryIds.length > 0 &&
-      r.entryIds.length === r.entryVersions.length
-    ) {
-      distillRecords.push({
-        entryIds: r.entryIds,
-        entryVersions: r.entryVersions,
-        entryIdSet: new Set(r.entryIds),
-        fingerprint: r.fingerprint,
-      })
-    }
-  }
-  return {
-    fingerprints,
-    pendingByFingerprint,
-    pendingLinksByEntryId,
-    updateRecords,
-    distillRecords,
-  }
 }
 
 export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
@@ -1047,6 +973,7 @@ export interface CrossMemoryOptions {
   fastConn?: ModelConnection | null | undefined
   scope?: DreamScope | undefined
   targetShortIds?: readonly string[] | undefined
+  forceRegenerate?: boolean | undefined
   maxCalls?: number | undefined
   retryBaseMs?: number | undefined
   cooldownFallbackMs?: number | undefined
@@ -1099,6 +1026,7 @@ export async function runCrossMemoryFunnel(
   const targetShortSet = options.targetShortIds?.length
     ? new Set(options.targetShortIds.map(normalizeShortId))
     : null
+  const bypassRejected = Boolean(targetShortSet?.size && options.forceRegenerate)
 
   const now = await databaseNow(db)
   const allActive = await db
@@ -1155,7 +1083,7 @@ export async function runCrossMemoryFunnel(
       db,
       formalEntries.map((r) => r.id),
     ),
-    loadExistingSuggestions(db),
+    loadExistingCrossSuggestions(db, { bypassRejected }),
   ])
   const existingFingerprints = existingSuggestions.fingerprints
 
@@ -1987,7 +1915,9 @@ export async function runCrossMemoryFunnel(
                     actionDiscriminator: task.actionDiscriminator,
                     reason: patchResult.patch.reason,
                   }
-                  const id = await insertDreamProposal(db, proposal, byId)
+                  const id = await insertDreamProposal(db, proposal, byId, {
+                    forceRegenerate: bypassRejected,
+                  })
                   if (id) {
                     insertedIds.push(id)
                     suggested++
@@ -2183,7 +2113,9 @@ export async function runCrossMemoryFunnel(
             }
             normalizedProp = { ...prop, actionDiscriminator: task.clusterDiscriminator }
           }
-          const id = await insertDreamProposal(db, normalizedProp, byId)
+          const id = await insertDreamProposal(db, normalizedProp, byId, {
+            forceRegenerate: bypassRejected,
+          })
           if (id) {
             insertedIds.push(id)
             suggested++

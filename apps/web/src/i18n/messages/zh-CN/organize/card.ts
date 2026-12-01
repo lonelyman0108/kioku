@@ -131,6 +131,8 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.decisionBarAria': '审校操作',
   'organize.card.recalculateShort': '重算',
   'organize.card.recalculateOnly': '仅重算此记忆',
+  'organize.card.reorganize': '重新整理',
+  'organize.card.reorganizeNeedModel': '请先在设置中启用对话模型',
   'organize.card.editShort': '编辑',
   'organize.card.dismiss': '忽略',
   'organize.card.moreActionsAria': '更多审校操作',

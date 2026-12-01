@@ -6,7 +6,6 @@ import {
   type DreamEnqueueStatus,
   type DreamMode,
   type DreamProgress,
-  type DreamRunParams,
   type DreamScope,
   type DreamTrigger,
   type EmbeddingBackfillRunSummary,
@@ -29,6 +28,10 @@ import {
   planScheduledDreamRuns,
   resolveDreamTargetCount,
   scheduledOptionsForMode,
+  toQueuedDreamTask,
+  trackedTaskFromJobData,
+  type DreamJobData,
+  type TrackedDreamTask,
 } from '../extraction/dreamCatchup'
 import { extractEpisodeBatch } from '../extraction/extract'
 import { safeLoadInstanceLocale } from '../extraction/prompt'
@@ -113,6 +116,7 @@ export interface DreamEnqueueOptions {
   all?: boolean | undefined
   pinnedFirst?: boolean | undefined
   targetShortIds?: string[] | undefined
+  forceRegenerate?: boolean | undefined
   targetCount?: number | undefined
   locale?: Locale | undefined
 }
@@ -155,63 +159,6 @@ export interface Jobs {
   clearDreamQueue?(): Promise<number>
   triggerScheduledDreamProbe?(): Promise<number>
   enqueueCleanup(): Promise<boolean>
-}
-
-interface DreamJobData {
-  trigger: DreamTrigger
-  mode?: DreamMode | undefined
-  isCatchup?: boolean | undefined
-  scope?: DreamScope | undefined
-  limit?: number | undefined
-  all?: boolean | undefined
-  pinnedFirst?: boolean | undefined
-  targetShortIds?: string[] | undefined
-  targetCount?: number | undefined
-  locale?: Locale | undefined
-}
-
-interface TrackedDreamTask {
-  id: string
-  mode: DreamMode
-  trigger: DreamTrigger
-  isCatchup?: boolean | undefined
-  params?: DreamRunParams | undefined
-  targetCount?: number | undefined
-  enqueuedAt: string
-  signature: string
-}
-
-function toQueuedDreamTask(task: TrackedDreamTask): QueuedDreamTask {
-  return {
-    id: task.id,
-    mode: task.mode,
-    trigger: task.trigger,
-    ...(task.params ? { params: task.params } : {}),
-    ...(task.targetCount !== undefined ? { targetCount: task.targetCount } : {}),
-    enqueuedAt: task.enqueuedAt,
-  }
-}
-
-function trackedTaskFromJobData(
-  id: string,
-  data: DreamJobData | null | undefined,
-  enqueuedAt: string,
-): TrackedDreamTask {
-  const mode: DreamMode =
-    data?.mode === 'tidy' || data?.mode === 'cross_memory' ? data.mode : 'standard'
-  const trigger: DreamTrigger = data?.trigger === 'scheduled' ? 'scheduled' : 'manual'
-  const params = normalizeDreamRunParams(data)
-  const targetCount = resolveDreamTargetCount(mode, params, data?.targetCount)
-  return {
-    id,
-    mode,
-    trigger,
-    ...(data?.isCatchup ? { isCatchup: true } : {}),
-    ...(params ? { params } : {}),
-    ...(targetCount !== undefined ? { targetCount } : {}),
-    enqueuedAt,
-    signature: dreamTaskSignature({ mode, ...params }),
-  }
 }
 
 export async function startJobs(options: {
@@ -399,7 +346,9 @@ export async function startJobs(options: {
 
       const mode: DreamMode =
         opts?.mode === 'tidy' || opts?.mode === 'cross_memory' ? opts.mode : 'standard'
-      const params = normalizeDreamRunParams(opts)
+      const params = normalizeDreamRunParams(
+        trigger === 'scheduled' && opts ? { ...opts, forceRegenerate: undefined } : opts,
+      )
       const signature = dreamTaskSignature({ mode, ...params })
 
       const existingTasks = activeDream ? [activeDream, ...dreamQueue] : dreamQueue
@@ -441,6 +390,7 @@ export async function startJobs(options: {
         ...(params?.all !== undefined ? { all: params.all } : {}),
         ...(params?.pinnedFirst !== undefined ? { pinnedFirst: params.pinnedFirst } : {}),
         ...(params?.targetShortIds?.length ? { targetShortIds: params.targetShortIds } : {}),
+        ...(params?.forceRegenerate ? { forceRegenerate: true } : {}),
         ...(targetCount !== undefined ? { targetCount } : {}),
         ...(opts?.locale ? { locale: opts.locale } : {}),
       }
@@ -904,6 +854,7 @@ export async function startJobs(options: {
               all: task.params?.all,
               pinnedFirst: task.params?.pinnedFirst,
               targetShortIds: task.params?.targetShortIds,
+              forceRegenerate: task.trigger === 'manual' && task.params?.forceRegenerate === true,
               signal: combinedSignal,
               onProgress,
             })

@@ -16,19 +16,26 @@ import {
   DeviceTokenResponse,
   DREAM_KINDS,
   DreamEntrySnapshot,
+  DreamRunParams,
   DreamSuggestionView,
+  dreamTaskSignature,
+  formatFirstIssue,
   HealthResponse,
   LifecycleEventRequest,
   MERGED_PROPOSED_LINKS_MAX,
+  normalizeDreamRunParams,
   ProposedSectionPatch,
   RecallRequest,
   RebuildEmbeddingsResponse,
+  ReorganizeSuggestionsRequest,
+  ReorganizeSuggestionsResponse,
   REVISABLE_DREAM_KINDS,
   ReviseSuggestionRequest,
   ReviseSuggestionResponse,
   ResolveCredentialsRequest,
   RotateApiKeyRequest,
   SetupRequest,
+  TriggerDreamRequest,
   UnavailableHealthResponse,
   UpdateModelsSettingsRequest,
   versionLabel,
@@ -460,5 +467,63 @@ describe('wire-compatible contracts', () => {
     })
     expect(batchRes.results).toHaveLength(3)
     expect(batchRes.alreadySatisfiedCount).toBe(1)
+  })
+
+  it('validates forceRegenerate params, task signatures, and reorganize suggestion contracts', () => {
+    expect(TriggerDreamRequest.parse({ mode: 'standard' }).forceRegenerate).toBeUndefined()
+    expect(
+      TriggerDreamRequest.parse({
+        mode: 'tidy',
+        targetShortIds: ['m-234abc'],
+        forceRegenerate: true,
+      }).forceRegenerate,
+    ).toBe(true)
+    expect(DreamRunParams.parse({ forceRegenerate: true }).forceRegenerate).toBe(true)
+
+    expect(normalizeDreamRunParams({ forceRegenerate: false })).toBeUndefined()
+    expect(normalizeDreamRunParams({ forceRegenerate: true })).toEqual({ forceRegenerate: true })
+    expect(
+      dreamTaskSignature({ mode: 'standard', targetShortIds: ['m-234abc'], forceRegenerate: true }),
+    ).not.toBe(
+      dreamTaskSignature({
+        mode: 'standard',
+        targetShortIds: ['m-234abc'],
+        forceRegenerate: false,
+      }),
+    )
+    expect(dreamTaskSignature({ mode: 'standard', forceRegenerate: false })).toBe(
+      dreamTaskSignature({ mode: 'standard' }),
+    )
+
+    const idA = '00000000-0000-4000-8000-000000000010'
+    expect(ReorganizeSuggestionsRequest.parse({ all: true })).toEqual({ all: true })
+    expect(ReorganizeSuggestionsRequest.parse({ suggestionIds: [idA] })).toEqual({
+      suggestionIds: [idA],
+    })
+    const emptyErr = ReorganizeSuggestionsRequest.safeParse({})
+    expect(emptyErr.success).toBe(false)
+    if (!emptyErr.success) {
+      expect(formatFirstIssue(emptyErr.error, 'en')).toContain('suggestionIds')
+      expect(formatFirstIssue(emptyErr.error, 'zh-TW')).toContain('二選一')
+    }
+    expect(ReorganizeSuggestionsRequest.safeParse({ all: false }).success).toBe(false)
+    expect(
+      ReorganizeSuggestionsRequest.safeParse({ all: true, suggestionIds: [idA] }).success,
+    ).toBe(false)
+    expect(ReorganizeSuggestionsRequest.safeParse({ suggestionIds: [] }).success).toBe(false)
+
+    const res = ReorganizeSuggestionsResponse.parse({
+      deletedCount: 2,
+      rewoundCount: 1,
+      enqueued: [
+        {
+          mode: 'standard',
+          targetCount: 1,
+          result: { started: true, status: 'started', position: 0, jobId: 'job-1', runId: 'job-1' },
+        },
+      ],
+    })
+    expect(res.deletedCount).toBe(2)
+    expect(res.enqueued).toHaveLength(1)
   })
 })

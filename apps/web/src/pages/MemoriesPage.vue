@@ -495,7 +495,11 @@ async function confirmBatchOrganize() {
       }
       return
     }
-    const res = await api.runDream({ mode: pending.mode, targetShortIds: pending.shortIds })
+    const res = await api.runDream({
+      mode: pending.mode,
+      targetShortIds: pending.shortIds,
+      forceRegenerate: true,
+    })
     if (res.started) {
       const startedKey =
         pending.mode === 'tidy'
@@ -645,6 +649,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
 })
+
+defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
 </script>
 
 <template>
