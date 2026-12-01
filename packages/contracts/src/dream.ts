@@ -161,7 +161,7 @@ export const DREAM_QUEUE_LIMIT = 5
 
 export const DreamRunParams = z.object({
   scope: DreamScope.optional(),
-  limit: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
   all: z.boolean().optional(),
   pinnedFirst: z.boolean().optional(),
   targetShortIds: z.array(ShortId).min(1).max(200).optional(),
@@ -251,11 +251,25 @@ export const QueuedDreamTask = z.object({
 })
 export type QueuedDreamTask = z.infer<typeof QueuedDreamTask>
 
+export const StandardPendingSummary = z.object({
+  total: z.number().int().min(0),
+  entries: z.number().int().min(0),
+  episodes: z.number().int().min(0),
+  cooldown: z.number().int().min(0),
+})
+export type StandardPendingSummary = z.infer<typeof StandardPendingSummary>
+
+export const DREAM_CATCHUP_PAUSED_REASONS = ['failed', 'limit_24h', 'cooldown'] as const
+export const DreamCatchupPausedReason = z.enum(DREAM_CATCHUP_PAUSED_REASONS)
+export type DreamCatchupPausedReason = z.infer<typeof DreamCatchupPausedReason>
+
 export const DreamModeScheduleState = z.object({
   enabled: z.boolean(),
   intervalHours: z.number().int(),
   lastRunAt: z.string().nullable(),
   nextRunAt: z.string().nullable(),
+  catchupActive: z.boolean().optional(),
+  catchupPausedReason: DreamCatchupPausedReason.nullable().optional(),
 })
 export type DreamModeScheduleState = z.infer<typeof DreamModeScheduleState>
 
@@ -349,6 +363,7 @@ export const InboxResponse = z.object({
   items: z.array(DreamSuggestionView),
   pendingCount: z.number().int(),
   tidyPendingCount: z.number().int().min(0),
+  standardPending: StandardPendingSummary.optional(),
   dreamState: DreamState,
   organizeModel: OrganizeModelSummary,
   embeddingBackfill: EmbeddingBackfillState.optional(),
@@ -432,7 +447,7 @@ export type BatchApplySuggestionsResponse = z.infer<typeof BatchApplySuggestions
 export const TriggerDreamRequest = z.object({
   mode: DreamMode.default('standard'),
   scope: DreamScope.optional(),
-  limit: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
   all: z.boolean().optional(),
   pinnedFirst: z.boolean().optional(),
   targetShortIds: z.array(ShortId).min(1).max(200).optional(),

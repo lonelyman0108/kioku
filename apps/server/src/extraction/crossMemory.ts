@@ -52,6 +52,7 @@ import {
   toPromptItem,
   type DreamExecutionResult,
 } from './dream'
+import { advanceDreamCheckedVersions } from './dreamBatch'
 import {
   buildBootAuditMessages,
   buildClusterAuditMessages,
@@ -1119,7 +1120,7 @@ export async function runCrossMemoryFunnel(
       : formalEntries.filter((r) => r.version > r.dreamCheckedVersion)
   const seedEpisodes: EntryRow[] = targetShortSet
     ? activeEpisodes.filter((r) => targetShortSet.has(r.shortId))
-    : activeEpisodes.filter((r) => scope === 'full_corpus' || r.version > r.dreamCheckedVersion)
+    : activeEpisodes.filter((r) => r.version > r.dreamCheckedVersion)
 
   const habitSourceEpisodes = targetShortSet ? seedEpisodes : activeEpisodes
   const habitCutoffMs = now.getTime() - HABIT_WINDOW_MS
@@ -1257,7 +1258,7 @@ export async function runCrossMemoryFunnel(
     }
   }
 
-  // 构建 6 类有序 Micro-Task 队列（优先级：高相似查重簇 > 跨会话重复偏好拾遗 > 近期 episode 反向对账 > 关联事实对账 > 缺失双链与断链 > 全文常驻减肥）
+  // 构建有序 Micro-Task 队列（优先级：高相似查重簇 > 跨会话重复偏好拾遗 > 关联事实对账 > 未审摘要兜底 > 缺失双链与断链 > 全文常驻减肥）
   type MicroTask =
     | { kind: 'cluster'; stage: string; rows: EntryRow[] }
     | {
@@ -1498,76 +1499,6 @@ export async function runCrossMemoryFunnel(
     }
   }
 
-  // Task C：近期 episode 反向对账与吸收（带 facts 信号且有向量的摘要优先使用信号向量召回常青目标；仅含偏好且已建信号向量的单次摘要交由 Task E 跨会话克制把关）
-  const directiveOnlySeedIds = seedEpisodes
-    .filter((ep) => {
-      if (habitClusteredEpisodeIds.has(ep.id)) return false
-      const sig = parseEpisodeSignals(ep.disclosure)
-      return sig.directives.length > 0 && sig.facts.length === 0
-    })
-    .map((ep) => ep.id)
-  const embeddedDirectiveOnlyIds = new Set<string>()
-  if (directiveOnlySeedIds.length) {
-    const embCheck = await db
-      .select({ entryId: entryEmbeddings.entryId })
-      .from(entryEmbeddings)
-      .where(inArray(entryEmbeddings.entryId, directiveOnlySeedIds))
-    for (const r of embCheck) embeddedDirectiveOnlyIds.add(r.entryId)
-  }
-
-  const taskCEpisodes = seedEpisodes
-    .filter((ep) => {
-      const sig = parseEpisodeSignals(ep.disclosure)
-      if (habitClusteredEpisodeIds.has(ep.id) && sig.facts.length === 0) return false
-      if (embeddedDirectiveOnlyIds.has(ep.id)) return false
-      return true
-    })
-    .slice(0, 6)
-  const factEpisodeIds = taskCEpisodes
-    .filter((ep) => parseEpisodeSignals(ep.disclosure).facts.length > 0)
-    .map((ep) => ep.id)
-  const episodeVectorNeighbors = await findEpisodeFormalVectorNeighbors(db, factEpisodeIds, now)
-
-  for (const ep of taskCEpisodes) {
-    const sameRealmEntries = formalEntries.filter((e) => canFlowRealmInto(e.realms, ep.realms))
-    const vecMap = episodeVectorNeighbors.get(ep.id)
-    const rankedFts = await findRankedFtsCandidates(db, ep, new Set([ep.id]), 8)
-    const ftsRank = new Map(rankedFts.map((id, i) => [id, 10 - i]))
-    const epProjects = normalizeSlugList(
-      ep.projectSlug ? [ep.projectSlug, ...ep.projects] : ep.projects,
-    )
-    const scoredTargets = sameRealmEntries
-      .map((entry) => {
-        const vecSim = vecMap?.get(entry.id) ?? 0
-        const ftsScore = ftsRank.get(entry.id) ?? 0
-        const base = (vecSim > 0 ? vecSim * 18 : 0) + ftsScore
-        if (base <= 0) return { entry, score: 0 }
-        let s = base
-        if (epProjects.length && shareAny(entry.projects, epProjects) > 0) s += 6
-        if (entry.bootMode === 'full') s += 2
-        else if (entry.bootMode === 'index') s += 1
-        return { entry, score: s }
-      })
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, EPISODE_TARGETS_MAX)
-      .map((x) => x.entry)
-
-    if (
-      !scoredTargets.length &&
-      existingFingerprints.has(suggestionFingerprint('distill_episode', [ep.id], [ep.version]))
-    ) {
-      continue
-    }
-
-    tasks.push({
-      kind: 'episode',
-      stage: t(locale, 'agent.dream.crossStageEpisode'),
-      episode: ep,
-      targets: scoredTargets,
-    })
-  }
-
   // 关联事实对账（reconcile）：针对近期更新的基准记忆，按双向双链 > 向量近邻 > 同项目/FTS 召回候选并执行两阶段局部补丁
   for (const seed of reconcileSeeds) {
     const disc = reconcileActionDiscriminator(seed.shortId, seed.version)
@@ -1701,6 +1632,71 @@ export async function runCrossMemoryFunnel(
         seed,
         candidates,
         actionDiscriminator: disc,
+      })
+    }
+  }
+
+  // 仅对显式指定或尚未被常规整理审阅的摘要做兜底对账（排在 reconcile 之后、上限 3 条，避免饿死正式记忆对账与补链）
+  if (seedEpisodes.length) {
+    const directiveOnlySeedIds = seedEpisodes
+      .filter((ep) => {
+        if (habitClusteredEpisodeIds.has(ep.id)) return false
+        const sig = parseEpisodeSignals(ep.disclosure)
+        return sig.directives.length > 0 && sig.facts.length === 0
+      })
+      .map((ep) => ep.id)
+    const embeddedDirectiveOnlyIds = new Set<string>()
+    if (directiveOnlySeedIds.length) {
+      const embCheck = await db
+        .select({ entryId: entryEmbeddings.entryId })
+        .from(entryEmbeddings)
+        .where(inArray(entryEmbeddings.entryId, directiveOnlySeedIds))
+      for (const r of embCheck) embeddedDirectiveOnlyIds.add(r.entryId)
+    }
+    const episodeFallbackSeeds = seedEpisodes
+      .filter((ep) => {
+        const sig = parseEpisodeSignals(ep.disclosure)
+        return (
+          !(habitClusteredEpisodeIds.has(ep.id) && sig.facts.length === 0) &&
+          !embeddedDirectiveOnlyIds.has(ep.id)
+        )
+      })
+      .slice(0, 3)
+    const factEpisodeIds = episodeFallbackSeeds
+      .filter((ep) => parseEpisodeSignals(ep.disclosure).facts.length > 0)
+      .map((ep) => ep.id)
+    const episodeVectorNeighbors = await findEpisodeFormalVectorNeighbors(db, factEpisodeIds, now)
+    for (const ep of episodeFallbackSeeds) {
+      const sameRealmEntries = formalEntries.filter((e) => canFlowRealmInto(e.realms, ep.realms))
+      const vecMap = episodeVectorNeighbors.get(ep.id)
+      const rankedFts = await findRankedFtsCandidates(db, ep, new Set([ep.id]), 8)
+      const ftsRank = new Map(rankedFts.map((id, i) => [id, 10 - i]))
+      const epProjects = normalizeSlugList(
+        ep.projectSlug ? [ep.projectSlug, ...ep.projects] : ep.projects,
+      )
+      const scoredTargets = sameRealmEntries
+        .map((entry) => {
+          const base = (vecMap?.get(entry.id) ?? 0) * 18 + (ftsRank.get(entry.id) ?? 0)
+          if (base <= 0) return { entry, score: 0 }
+          const projBonus = epProjects.length && shareAny(entry.projects, epProjects) > 0 ? 6 : 0
+          const bootBonus = entry.bootMode === 'full' ? 2 : entry.bootMode === 'index' ? 1 : 0
+          return { entry, score: base + projBonus + bootBonus }
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, EPISODE_TARGETS_MAX)
+        .map((x) => x.entry)
+      if (
+        !scoredTargets.length &&
+        existingFingerprints.has(suggestionFingerprint('distill_episode', [ep.id], [ep.version]))
+      ) {
+        continue
+      }
+      tasks.push({
+        kind: 'episode',
+        stage: t(locale, 'agent.dream.crossStageEpisode'),
+        episode: ep,
+        targets: scoredTargets,
       })
     }
   }
@@ -2203,6 +2199,7 @@ export async function runCrossMemoryFunnel(
             )
           }
         }
+        if (task.kind === 'episode') await advanceDreamCheckedVersions(db, [task.episode])
         succeededTasks++
       }
     } catch (err) {

@@ -45,7 +45,7 @@ export const zhCNAgentPromptMessages = {
     '1. "distill_episode"：把 1 条或多条有长期价值的会话摘要（episode）提炼为一条永久正式记忆。须提供 target_short_ids、title（简短稳定、禁日期）、content、reason，推荐提供 summary（1–2 句现行结论）、change_summary、disclosure、topics（1–5 个简洁粗粒度分类标签）、envs、realms、projects、runtimes；若属跨项目的通用规则可显式传 projects: []（跨环境可传 envs: []），但严禁放宽 realms；仅当属简短、高频生效的核心工作流铁律时可额外提供 proposed_boot_mode: "full"（其余省略或 "none"）。',
     '2. "merge_duplicates"：合并 2 条以上内容高度重叠且 realms 一致的正式记忆（entry）。须提供 target_short_ids、keep_short_id、title、content、reason，推荐提供 summary、change_summary、disclosure、topics（主动收敛为 1–5 个核心分类标签，不要把旧标签全数堆砌）、envs、realms、projects、runtimes。不得合并被截断或仅互补的独立主题页。',
     '3. "mark_stale"：某条正式记忆已被更新的记忆推翻或明显过时失效。须提供 target_short_ids（1 条）与 reason。',
-    '4. "update"：根据更新的会话摘要或关联邻居记忆（含双链邻居间的事实矛盾），对某条现有正式记忆做具体事实补充或修正。须提供 target_short_ids（1 条）、content、reason；基于较新记忆的事实对另一条旧记忆提 update 时必须填 source_short_id 标明事实来源短 ID；推荐提供 title、summary、change_summary、disclosure、topics、envs、realms、projects、runtimes。',
+    '4. "update"：根据更新的会话摘要或关联邻居记忆（含双链邻居间的事实矛盾），对某条现有正式记忆做具体事实补充或修正。须提供 target_short_ids（1 条）、content、reason；无论基于会话摘要还是关联记忆，提 update 时均必须填 source_short_id 标明事实来源短 ID；推荐提供 title、summary、change_summary、disclosure、topics、envs、realms、projects、runtimes。',
     '5. "link_entries"：为互补主题或存在明显上下游依赖、却尚未互链的正式记忆补充双链。须提供 target_short_ids（1 条待追加双链的词条）、links（数组，每项含 target_short_id、relation、可选 anchor_heading、可选 reason）与 reason。',
     '6. "adjust_boot_mode"：某条常驻词条过长或属参考手册，建议调整其启动加载层级（full -> index 或 none）。须提供 target_short_ids（1 条）、proposed_boot_mode（"none"|"index"|"full"）、reason；改为 index 时强烈建议同步给出 summary（1–2 句现行概要）。',
     '',
@@ -59,7 +59,8 @@ export const zhCNAgentPromptMessages = {
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（realms 严禁放宽）。',
     '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。',
     '- secret_warnings 严禁原样输出完整明文密码或密钥，必须打码或仅标注所在小节。',
-    '- 输出篇幅要求：单次调用最多输出 5 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），其余次要调整留待后续批次。',
+    '- 单次偏好克制：对于仅含偏好指令（directives）、无新事实（facts）且未推翻既有正式记忆的单条会话摘要，不要急于单条提炼（distill_episode），交由跨会话习惯聚簇确认重复出现后再沉淀。',
+    '- 输出篇幅要求：单次调用最多输出 5 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），忽略次要措辞调整，只保留高价值建议。',
   ].join('\n'),
 
   'agent.prompt.clusterAuditSystem': [
@@ -185,7 +186,7 @@ export const zhCNAgentPromptMessages = {
   'agent.prompt.dreamNeighborsHeading':
     '## 相关已有记忆（含向量近邻、全文相关与双链邻居，供查重、补双链与矛盾核对参考）',
   'agent.prompt.standardOutputLimitHint':
-    '## 输出篇幅要求\n单次调用最多输出 {max} 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），其余次要调整留待后续批次。',
+    '## 输出篇幅要求\n单次调用最多输出 {max} 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），忽略次要措辞调整，只保留高价值建议。',
   'agent.prompt.clusterAuditHeading':
     '## 高相似记忆簇（共 {count} 条，请判断重复合并、事实矛盾或互补互链）',
   'agent.prompt.linkAuditCoreHeading': '## 核心记忆',

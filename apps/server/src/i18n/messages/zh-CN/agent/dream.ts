@@ -9,11 +9,13 @@ export const zhCNAgentDreamMessages = {
 
   'agent.dream.queueDeferredByManual': '已有手动整理任务在排队或执行中，已顺延定时整理',
   'agent.dream.queueDuplicate': '已有相同的整理任务正在执行或排队中',
+  'agent.dream.queueCoveredByAll': '已有追平全部整理任务正在执行或排队中，无需重复发起常规整理',
   'agent.dream.queueFull': '整理等待队列已满（最多 {limit} 项），请稍后再试',
   'agent.dream.queueEnqueueFailed': '整理任务入队失败，请稍后重试',
   'agent.dream.manualCancel': '已手动取消',
   'agent.dream.timeoutAbort': '任务执行超时，已自动中止',
   'agent.dream.dreamTimeoutAbort': '整理任务执行超时，已自动中止',
+  'agent.dream.softWallPaused': '已达单次整理时间上限并保存当前进度，剩余项将在后续整理中继续处理',
   'agent.dream.taskAborted': '任务已中止',
   'agent.dream.upstreamUnavailable': '上游模型服务不可用',
   'agent.dream.queueAbortedByUpstream': '因前序任务触发上游故障已中止：{reason}',

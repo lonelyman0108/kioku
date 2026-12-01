@@ -6,13 +6,13 @@
 
 ## 状态总览
 
-更新于 2026-12-01：阶段 1（`kioku-plugins#58`）已合并；阶段 2（服务端源头去重与同 Session 滚动摘要）已完成实现与全量本地门禁验证，待开 PR 审阅合并后推进阶段 3 与阶段 4。
+更新于 2026-12-01：阶段 1（`kioku-plugins#58`）与阶段 2（`kioku#240`）已合并；阶段 3（整理引擎吞吐、信号向量近邻与自动追赶）已完成实现与全量本地门禁验证，待开 PR 审阅合并后推进阶段 4。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · 插件源头去重（`kioku-plugins`） | 3/3 | 已完成 | `agy` 插件 `Stop` 钩子按 `(userStep, replyStep, user, reply)` 签名去重并拦截异常终止，`kioku-plugins#58` CI 全绿并已合入 |
-| 2 · 服务端源头去重与同 Session 滚动摘要 | 8/8 | 进行中（待审查合并） | 迁移 `0008`、全桶安全拆组、跨 flush/内存去重、同 Session 24h/12h 滚动重写、并发锁序与 Task E 精确会话计数已通过全量门禁并开启 PR |
-| 3 · 整理引擎吞吐、信号向量近邻与自动追赶 | 0/6 | 未开始 | SQL 同场域装批与权重动态装批、HNSW `CROSS JOIN LATERAL` 近邻召回、独立持久化追赶限流、Task C 收简与过期摘要清理上线 |
+| 2 · 服务端源头去重与同 Session 滚动摘要 | 8/8 | 已完成 | 迁移 `0008`、全桶安全拆组、跨 flush/内存去重、同 Session 24h/12h 滚动重写、并发锁序与 Task E 精确会话计数，`kioku#240` CI 全绿并已合入 |
+| 3 · 整理引擎吞吐、信号向量近邻与自动追赶 | 6/6 | 进行中（待审查合并） | SQL 两步同场域装批与权重动态装批、HNSW `CROSS JOIN LATERAL` 信号向量近邻召回、独立持久化追赶限流与手动 `limit`/`all` 追平、Task C 收简与过期摘要无环锁序清理已通过全量门禁并开启 PR |
 | 4 · 记忆页同构子树与整理页可观测性 | 0/5 | 未开始 | 记忆左轨同构「近期摘要 → 待整理 / 已整理」、`stillValidSql()` 全口径对齐、单条「标记已整理」控制台端点与整理页可观测性上线 |
 
 ## 决策摘要
@@ -61,12 +61,12 @@
 
 ### 阶段 3 · 整理引擎吞吐、信号向量近邻与自动追赶
 
-- [ ] 拆分 `dreamBatch.ts`：SQL 两步同场域装批防自旋 + 权重化动态装批（`entry=2, episode=1, maxWeight=16`）
-- [ ] 拆分 `dreamNeighbors.ts`：`withTx` 内启用 HNSW `iterative_scan` 并以 `CROSS JOIN LATERAL` 补齐 formal 与 episode 信号向量近邻召回，强化 `update` 必输出 `source_short_id`
-- [ ] 拆分 `dreamCatchup.ts`：`settings.dream_state` 持久化独立 `standardCatchupTimestamps` 与 `catchupPausedByFailure`，冷却改距上次完成 ≥ 30 分钟，45 分钟软墙不误触发失败熔断
-- [ ] 收简 `crossMemory.ts` Task C 职责（仅 `targetShortIds` 或 `version > dreamCheckedVersion` 兜底）并推进水位
-- [ ] 完善 `cleanup.ts` 过期摘要清理（全局锁序下清向量、`DELETE` 失效 pending 建议、满 30 天物理删，顺带裁剪 `tidy_checked_versions` 与 `dream_failed_cooldown` 过期键）
-- [ ] 补齐阶段 3 单测与集成测试，通过全量 `scripts/check.sh` 与 `--tighten`
+- [x] 拆分 `dreamBatch.ts`：SQL 两步同场域装批防自旋 + 权重化动态装批（`entry=2, episode=1, maxWeight=16`）、动态建议上限、单 SQL `unnest` 水位推进与大思考批零输出一次拆批
+- [x] 拆分 `dreamNeighbors.ts`：`withTx` 内启用 HNSW `iterative_scan` 并以 `CROSS JOIN LATERAL` 补齐 formal 与 episode 信号向量近邻召回、轮询防饥饿、去 `projects` FTS 兜底，并强化三语 `update` 必输出 `source_short_id` 与单次 `directives` 克制规则
+- [x] 拆分 `dreamCatchup.ts` 与 `dreamSchedule.ts`：`settings.dream_state` 持久化独立 `standardCatchupTimestamps` 与 `catchupPausedByFailure`，冷却改距上次完成 ≥ 30 分钟，`recordDreamRuns` 仅非定向有效完成推进时钟，手动 `limit`/`all` 与 45 分钟软墙不误触发失败熔断，并补齐队列包容去重与 `standardPending` 计数
+- [x] 收简 `crossMemory.ts` Task C 职责（仅 `targetShortIds` 或 `version > dreamCheckedVersion` 兜底、上限降至 3 并排在 `reconcile` 之后）并在成功后条件推进水位
+- [x] 完善 `cleanup.ts` 过期摘要清理（全局无环锁序下 `DELETE` 失效 pending 建议禁标 `rejected`、清向量、满 30 天物理删，顺带裁剪 `tidy_checked_versions` 与 `dream_failed_cooldown` 过期键）
+- [x] 补齐阶段 3 单测与集成测试，通过全量 `scripts/check.sh` 与 `--tighten`（`dream.ts` 净减 423 行、`store.ts` 净减 248 行、`crossMemory.ts` 净减 3 行、`queue.ts` 降至 994 行移出白名单）
 
 ### 阶段 4 · 记忆页同构子树与整理页可观测性
 
@@ -82,7 +82,8 @@
 |---|---|---|---|
 | 2026-12-01 | 计划建立 | 对齐全链路红队评审约束清单 | 已建档 |
 | 2026-12-01 | 阶段 1 插件去重 | `kioku-plugins` `scripts/check.sh` + CI 12/12 | 全部通过，`kioku-plugins#58` 已合并 |
-| 2026-12-01 | 阶段 2 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 316/316、`@kioku/web` 305/305 共 671 项测试全绿） |
+| 2026-12-01 | 阶段 2 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 316/316、`@kioku/web` 305/305 共 671 项测试全绿），`kioku#240` 已合并 |
+| 2026-12-01 | 阶段 3 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、`--tighten`、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 329/329、`@kioku/web` 305/305 共 684 项测试全绿，0 跳过） |
 
 ## 阻塞项
 
@@ -95,3 +96,4 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-12-01 | 建立全生命周期 4 阶段治理计划；同步记录阶段 1 合入状态，并完成阶段 2 全部实现与全量门禁验证 |
+| 2026-12-01 | 同步记录阶段 2（`kioku#240`）合入状态；完成阶段 3 整理引擎吞吐、信号向量近邻、自动追赶、Task C 收简与过期摘要清理及全量门禁验证 |

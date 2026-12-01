@@ -1484,14 +1484,8 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       ],
     })
 
-    // 依次覆盖：cluster(+repair)、habit(+repair)、episode(+repair)、reconcile_locate(+repair)、reconcile_patch(+repair)、links(+repair)、boot_trim(+repair)
+    // 依次覆盖：cluster(+repair)、habit(+repair)、reconcile_locate(+repair)、reconcile_patch(+repair)、episode(+repair)、links(+repair)、boot_trim(+repair)
     mockChatComplete
-      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
-      .mockResolvedValueOnce({
-        content: JSON.stringify({ suggestions: [] }),
-        promptTokens: 50,
-        completionTokens: 10,
-      })
       .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
       .mockResolvedValueOnce({
         content: JSON.stringify({ suggestions: [] }),
@@ -1542,6 +1536,12 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
         promptTokens: 50,
         completionTokens: 10,
       })
+      .mockResolvedValueOnce({ content: '{broken', promptTokens: 50, completionTokens: 10 })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 50,
+        completionTokens: 10,
+      })
 
     const out = await runCrossMemoryFunnel(db, organizeConn, {
       fastConn,
@@ -1564,11 +1564,11 @@ describe('跨记忆关联对账两阶段执行与抽屉可见性', () => {
       { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
       { model: 'model-organize', taskKind: 'organize', subStage: 'habit' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
-      { model: 'model-organize', taskKind: 'organize', subStage: 'episode' },
-      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'reconcile_locate' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
       { model: 'model-organize', taskKind: 'organize', subStage: 'reconcile_patch' },
+      { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
+      { model: 'model-organize', taskKind: 'organize', subStage: 'episode' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'links' },
       { model: 'model-fast', taskKind: 'fast', subStage: 'repair_json' },

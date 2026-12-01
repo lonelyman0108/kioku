@@ -586,7 +586,8 @@ describe('整理容错落库与单条查重部分失败告警', () => {
 
     const makeStandardDb = (batchRows: EntryRow[]) => {
       let entriesSelectCount = 0
-      return {
+      const execute = async () => []
+      const fakeDb = {
         select: () => ({
           from: (table: unknown) => {
             if (table === entries) {
@@ -598,7 +599,16 @@ describe('整理容错落库与单条查重部分失败告警', () => {
                 return {
                   where: () => ({
                     orderBy: () => ({
-                      limit: async () => batchRows,
+                      limit: async () => (batchRows.length ? [batchRows[0]] : []),
+                    }),
+                  }),
+                }
+              }
+              if (entriesSelectCount === 3) {
+                return {
+                  where: () => ({
+                    orderBy: () => ({
+                      limit: async () => batchRows.slice(1),
                     }),
                   }),
                 }
@@ -625,9 +635,13 @@ describe('整理容错落库与单条查重部分失败告警', () => {
             return { where: async () => [] }
           },
         }),
-        execute: async () => [],
+        execute,
         update: () => ({ set: () => ({ where: async () => [] }) }),
       } as unknown as Db
+      mockWithTx.mockImplementation(async (_db: unknown, fn: (tx: unknown, now: Date) => unknown) =>
+        fn(fakeDb, new Date('2026-11-29T10:00:00.000Z')),
+      )
+      return fakeDb
     }
 
     // 2a. 主调用坏 JSON -> repair_json 走 fastConn 且 taskKind='fast'
