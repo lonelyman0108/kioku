@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
+import { t } from '../i18n'
 import { renderMarkdown, type CredentialLinks, type WikiLinkTargets } from '../markdown'
 
 const props = withDefaults(
@@ -95,6 +96,7 @@ function onClick(event: MouseEvent) {
     ref="rootRef"
     class="kioku-markdown"
     :class="`width-${width}`"
+    :style="{ '--cred-badge-label': JSON.stringify(t('memories.content.credBadge')) }"
     @click="onClick"
     v-html="html"
   />
@@ -341,7 +343,7 @@ function onClick(event: MouseEvent) {
   background: var(--ui-bg-elevated);
 }
 .kioku-markdown :deep(.kioku-cred)::before {
-  content: '凭据';
+  content: var(--cred-badge-label);
   margin-right: 6px;
   padding: 0 5px;
   background: var(--ui-bg-inverted);

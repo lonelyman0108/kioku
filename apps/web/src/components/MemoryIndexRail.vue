@@ -55,6 +55,7 @@ export function buildRailProjectSlice(
 import type { EntryFacetsSummary, EntryTab, EntryTabCounts, PinnedGroup } from '@kioku/contracts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { entryTabIcons, entryTabLabels } from '../labels'
 import ProjectPickerPopover from './ProjectPickerPopover.vue'
@@ -149,10 +150,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="k-index-rail" aria-label="记忆目录与库状态">
+  <aside class="k-index-rail" :aria-label="t('memories.rail.ariaLabel')">
     <div class="rail-scroll-wrap" :class="{ 'has-more-below': hasMoreBelow }">
       <div ref="railScrollRef" class="k-rail-scroll" @scroll="updateScrollCue">
-        <nav class="k-tree-group" aria-label="记忆视图">
+        <nav class="k-tree-group" :aria-label="t('memories.rail.viewsAria')">
           <button
             type="button"
             class="k-tree-item"
@@ -169,13 +170,13 @@ onBeforeUnmount(() => {
             </span>
           </button>
 
-          <div class="k-tree-branch" role="group" aria-label="正式记忆分类">
+          <div class="k-tree-branch" role="group" :aria-label="t('memories.rail.formalGroupAria')">
             <button
               type="button"
               class="k-tree-item k-tree-l1 k-edge-mark is-edge-solid"
               :class="{ 'is-active': tab === 'pinned' && pinnedGroup === null }"
               :aria-current="tab === 'pinned' && pinnedGroup === null ? 'page' : undefined"
-              title="会话启动时自动加载的常驻记忆"
+              :title="t('memories.rail.pinnedTooltip')"
               @click="selectTab('pinned')"
             >
               <span class="k-tree-lead">
@@ -191,7 +192,11 @@ onBeforeUnmount(() => {
               </span>
             </button>
 
-            <div class="k-tree-l2-group" role="group" aria-label="常驻分层">
+            <div
+              class="k-tree-l2-group"
+              role="group"
+              :aria-label="t('memories.rail.pinnedTiersAria')"
+            >
               <button
                 type="button"
                 class="k-tree-item k-tree-l2"
@@ -201,15 +206,17 @@ onBeforeUnmount(() => {
                 "
                 :title="
                   overChars > 0
-                    ? `全局全文超出预算 ${overChars.toLocaleString()} 字，按字数降序查看`
-                    : '无场景限定的全局全文常驻（默认上限 3,500 字）'
+                    ? t('memories.rail.globalFullOverTooltip', {
+                        over: overChars.toLocaleString(),
+                      })
+                    : t('memories.rail.globalFullTooltip')
                 "
                 @click="selectPinnedSub('global_full')"
               >
-                <span>全局全文</span>
+                <span>{{ t('memories.list.pinnedGlobalFull') }}</span>
                 <span class="tree-child-right">
                   <span v-if="overChars > 0" class="over-chip tabular-nums">
-                    超+{{ overChars.toLocaleString() }}
+                    {{ t('memories.rail.overChip', { over: overChars.toLocaleString() }) }}
                   </span>
                   <span v-if="counts" class="k-count">{{ globalFullCount }}</span>
                 </span>
@@ -222,10 +229,10 @@ onBeforeUnmount(() => {
                 :aria-current="
                   tab === 'pinned' && pinnedGroup === 'scoped_full' ? 'page' : undefined
                 "
-                title="带项目、环境、场域或客户端限定的全文常驻记忆"
+                :title="t('memories.rail.scopedFullTooltip')"
                 @click="selectPinnedSub('scoped_full')"
               >
-                <span>场景全文</span>
+                <span>{{ t('memories.list.pinnedScopedFull') }}</span>
                 <span v-if="counts" class="k-count">{{ scopedFullCount }}</span>
               </button>
 
@@ -234,10 +241,10 @@ onBeforeUnmount(() => {
                 class="k-tree-item k-tree-l2 k-edge-mark is-edge-index"
                 :class="{ 'is-active': tab === 'pinned' && pinnedGroup === 'index' }"
                 :aria-current="tab === 'pinned' && pinnedGroup === 'index' ? 'page' : undefined"
-                title="仅在目录常驻区注入标题与概要的长篇记忆"
+                :title="t('memories.rail.indexTooltip')"
                 @click="selectPinnedSub('index')"
               >
-                <span>目录常驻</span>
+                <span>{{ t('memories.list.pinnedIndex') }}</span>
                 <span v-if="counts" class="k-count">{{ indexPinnedCount }}</span>
               </button>
             </div>
@@ -268,7 +275,7 @@ onBeforeUnmount(() => {
             class="k-tree-item k-edge-mark is-edge-episode"
             :class="{ 'is-active': tab === 'episodes' }"
             :aria-current="tab === 'episodes' ? 'page' : undefined"
-            title="近期会话自动抽取的摘要"
+            :title="t('memories.rail.episodesTooltip')"
             @click="selectTab('episodes')"
           >
             <span class="k-tree-lead">
@@ -308,10 +315,10 @@ onBeforeUnmount(() => {
         <template v-if="projectSlice.all.length > 0">
           <div class="k-rail-divider" aria-hidden="true" />
           <div class="k-rail-section-title">
-            <span>项目</span>
+            <span>{{ t('memories.rail.projectsHeading') }}</span>
             <span class="k-count">{{ projectSlice.all.length }}</span>
           </div>
-          <nav class="k-tree-group" aria-label="按项目筛选">
+          <nav class="k-tree-group" :aria-label="t('memories.rail.projectsAria')">
             <button
               v-for="item in projectSlice.visible"
               :key="`p:${item.slug}`"
@@ -345,8 +352,8 @@ onBeforeUnmount(() => {
         class="health-budget-btn"
         :title="
           overChars > 0
-            ? `全局全文超出预算 ${overChars.toLocaleString()} 字，查看全局全文常驻记忆`
-            : '全局全文常驻记忆（默认上限 3,500 字）'
+            ? t('memories.rail.budgetOverTooltip', { over: overChars.toLocaleString() })
+            : t('memories.rail.budgetTooltip')
         "
         @click="focusGlobalFull"
       >
@@ -358,7 +365,7 @@ onBeforeUnmount(() => {
               :class="{ 'is-warn': overChars > 0 }"
               aria-hidden="true"
             />
-            <span>全局常驻预算</span>
+            <span>{{ t('memories.rail.globalBudgetLabel') }}</span>
           </span>
           <span class="health-val tabular-nums" :class="{ 'is-warn': overChars > 0 }">
             {{
@@ -380,9 +387,11 @@ onBeforeUnmount(() => {
       <RouterLink v-if="pendingInboxCount > 0" :to="{ name: 'organize' }" class="health-link-row">
         <span class="health-label">
           <UIcon :name="icons.listChecks" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-          <span>待确认建议</span>
+          <span>{{ t('memories.rail.pendingSuggestions') }}</span>
         </span>
-        <span class="health-pending tabular-nums">{{ pendingInboxCount }} 条</span>
+        <span class="health-pending tabular-nums">
+          {{ t('memories.rail.pendingCount', { count: pendingInboxCount }) }}
+        </span>
       </RouterLink>
 
       <UButton
@@ -393,7 +402,7 @@ onBeforeUnmount(() => {
         block
         @click="emit('previewBoot')"
       >
-        预览终端加载
+        {{ t('memories.rail.previewBoot') }}
       </UButton>
     </div>
   </aside>

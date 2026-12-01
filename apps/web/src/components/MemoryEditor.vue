@@ -12,6 +12,7 @@ import {
   extractMarkdownOutline,
   hasDuplicateLeadingHeading,
   lintEntryHygiene,
+  localizeContractMessage,
   normalizeSlugList,
   PINNED_FULL_SOFT_WARN_CHARS,
   stripDuplicateLeadingHeading,
@@ -43,6 +44,7 @@ import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { formatCredentialPlaceholder, replaceMatchAtRange } from '../credentials'
 import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
+import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import {
@@ -154,12 +156,27 @@ const detailQuery = useQuery({
 })
 
 type EditViewMode = 'edit' | 'split' | 'preview'
+type EditorKey = {
+  [K in WebMessageKey]: K extends `memories.editor.${infer S}` ? S : never
+}[WebMessageKey]
+type CreateKey = {
+  [K in WebMessageKey]: K extends `memories.create.${infer S}` ? S : never
+}[WebMessageKey]
+const te = (k: EditorKey, p?: Record<string, string | number>) => t(`memories.editor.${k}`, p)
+const tc = (k: CreateKey, p?: Record<string, string | number>) => t(`memories.create.${k}`, p)
+const okToast = (k: EditorKey, p?: Record<string, string | number>) =>
+  toast.add({ title: te(k, p), color: 'success' })
+const errToast = (err: unknown, k: EditorKey) =>
+  toast.add({ title: err instanceof ApiError ? err.message : te(k), color: 'error' })
 
-const EDIT_VIEW_OPTIONS: { value: EditViewMode; label: string; icon: string; title: string }[] = [
-  { value: 'edit', label: '编辑', icon: icons.edit, title: '源码编辑' },
-  { value: 'split', label: '分栏', icon: icons.splitPane, title: '源码与预览左右分栏' },
-  { value: 'preview', label: '预览', icon: icons.reveal, title: '排版预览' },
+const EDIT_VIEW_SPECS: readonly [EditViewMode, EditorKey, string, EditorKey][] = [
+  ['edit', 'viewEdit', icons.edit, 'viewEditTitle'],
+  ['split', 'viewSplit', icons.splitPane, 'viewSplitTitle'],
+  ['preview', 'viewPreview', icons.reveal, 'viewPreviewTitle'],
 ]
+const EDIT_VIEW_OPTIONS = computed(() =>
+  EDIT_VIEW_SPECS.map(([value, lk, icon, tk]) => ({ value, label: te(lk), icon, title: te(tk) })),
+)
 
 const viewport = useViewport()
 const isPhone = computed(() => viewport.value.width < 768)
@@ -168,15 +185,13 @@ const canSplitEdit = computed(
   () => !isPhone.value && (editorScrollWidth.value === 0 || editorScrollWidth.value >= 640),
 )
 const visibleEditViewOptions = computed(() =>
-  canSplitEdit.value ? EDIT_VIEW_OPTIONS : EDIT_VIEW_OPTIONS.filter((opt) => opt.value !== 'split'),
+  canSplitEdit.value
+    ? EDIT_VIEW_OPTIONS.value
+    : EDIT_VIEW_OPTIONS.value.filter((opt) => opt.value !== 'split'),
 )
 
-const BOOT_MODE_OPTIONS: { value: BootMode; label: string; icon: string }[] = BOOT_MODES.map(
-  (value) => ({
-    value,
-    label: bootModeLabels[value],
-    icon: bootModeIcons[value],
-  }),
+const BOOT_MODE_OPTIONS = computed(() =>
+  BOOT_MODES.map((value) => ({ value, label: bootModeLabels[value], icon: bootModeIcons[value] })),
 )
 
 const detail = ref<EntryDetailResponse | null>(null)
@@ -234,6 +249,22 @@ const scope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtime
 
 const validToInput = (iso: string | null) => (iso ? toLocalInput(iso) : '')
 
+const copyScope = (s: SceneScopeValue): SceneScopeValue => ({
+  envs: [...s.envs],
+  realms: [...s.realms],
+  projects: [...s.projects],
+  runtimes: [...s.runtimes],
+})
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
+const sameScope = (a: SceneScopeValue, b: SceneScopeValue) =>
+  sameList(a.envs, b.envs) &&
+  sameList(a.realms, b.realms) &&
+  sameList(a.projects, b.projects) &&
+  sameList(a.runtimes, b.runtimes)
+const scopeTotal = (s: SceneScopeValue) =>
+  s.envs.length + s.realms.length + s.projects.length + s.runtimes.length
+
 function loadDetail(next: EntryDetailResponse) {
   detail.value = next
   const e = next.entry
@@ -245,100 +276,108 @@ function loadDetail(next: EntryDetailResponse) {
   form.bootMode = effectiveBootMode(e)
   form.topics = [...e.topics]
   form.validTo = validToInput(e.validTo)
-  scope.value = {
-    envs: [...e.envs],
-    realms: [...e.realms],
-    projects: [...e.projects],
-    runtimes: [...e.runtimes],
-  }
+  scope.value = copyScope(e)
 }
 
-const sameList = (a: readonly string[], b: readonly string[]) =>
-  normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
+function localizeIssue(issues: readonly { message: string }[], fallback: WebMessageKey): string {
+  const msg = issues[0]?.message
+  return msg ? localizeContractMessage(msg, activeLocale.value) : t(fallback)
+}
+
+function lintBootWarnings(
+  title: string,
+  content: string,
+  summary: string,
+  bootMode: BootMode,
+  sc: SceneScopeValue,
+  onlyOversized = false,
+) {
+  return lintEntryHygiene({ title, content, summary, bootMode, ...sc })
+    .filter((w) =>
+      onlyOversized
+        ? w.code === 'pinned_oversized'
+        : w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary',
+    )
+    .map((w) => ({
+      code: w.code,
+      message:
+        w.code === 'pinned_oversized'
+          ? te('warnPinnedOversized', { count: content.length, limit: PINNED_FULL_SOFT_WARN_CHARS })
+          : bootMode === 'index'
+            ? te('warnIndexMissingSummary')
+            : te('warnFullMissingSummary', { count: content.length }),
+    }))
+}
 
 const dirtyChanges = computed<SaveBarChange[]>(() => {
   const e = entry.value
   if (!e || mode.value !== 'edit') return []
   const list: SaveBarChange[] = []
+  const sep = te('listSep')
+  const unset = te('unset')
+  const cleared = te('cleared')
+  const unlimited = te('unlimited')
+  const push = (label: string, before: string, after: string) => list.push({ label, before, after })
   const normTitle = form.title.trim()
   if (normTitle !== e.title) {
-    list.push({ label: '标题', before: e.title || '未设置', after: normTitle || '已清空' })
+    push(t('memories.create.fieldTitle'), e.title || unset, normTitle || cleared)
   }
   const normSummary = form.summary.replace(/[\r\n]+/g, ' ').trim()
   const baseSummary = e.summary?.trim() ?? ''
   if (normSummary !== baseSummary) {
-    list.push({
-      label: '现行概要',
-      before: baseSummary || '未设置',
-      after: normSummary || '已清空',
-    })
+    push(te('fieldSummary'), baseSummary || unset, normSummary || cleared)
   }
   if (form.content !== e.content) {
-    list.push({
-      label: '正文',
-      before: `${e.content.length} 字`,
-      after: `${form.content.length} 字`,
-    })
+    push(
+      te('fieldContent'),
+      te('charCount', { count: e.content.length }),
+      te('charCount', { count: form.content.length }),
+    )
   }
   const normDisclosure = form.disclosure.trim()
   const baseDisclosure = e.disclosure?.trim() ?? ''
   if (normDisclosure !== baseDisclosure) {
-    list.push({
-      label: e.kind === 'episode' ? '信号要点' : '召回时机',
-      before: baseDisclosure || '未设置',
-      after: normDisclosure || '已清空',
-    })
+    push(disclosureLabel.value, baseDisclosure || unset, normDisclosure || cleared)
   }
   const baseBootMode = effectiveBootMode(e)
   if (form.bootMode !== baseBootMode) {
-    list.push({
-      label: '启动加载',
-      before: bootModeLabels[baseBootMode],
-      after: bootModeLabels[form.bootMode],
-    })
+    push(
+      t('memories.create.fieldBootMode'),
+      bootModeLabels[baseBootMode],
+      bootModeLabels[form.bootMode],
+    )
   }
   if (!sameList(form.topics, e.topics)) {
-    list.push({
-      label: '主题',
-      before: e.topics.join('、') || '未设置',
-      after: normalizeSlugList(form.topics).join('、') || '已清空',
-    })
+    push(
+      t('memories.create.fieldTopics'),
+      e.topics.join(sep) || unset,
+      normalizeSlugList(form.topics).join(sep) || cleared,
+    )
   }
-  if (!sameList(scope.value.envs, e.envs)) {
-    list.push({
-      label: '环境',
-      before: e.envs.map(envDisplayName).join('、') || '不限',
-      after: normalizeSlugList(scope.value.envs).map(envDisplayName).join('、') || '不限',
-    })
-  }
-  if (!sameList(scope.value.realms, e.realms)) {
-    list.push({
-      label: '场域',
-      before: e.realms.join('、') || '不限',
-      after: normalizeSlugList(scope.value.realms).join('、') || '不限',
-    })
-  }
-  if (!sameList(scope.value.projects, e.projects)) {
-    list.push({
-      label: '项目',
-      before: e.projects.join('、') || '不限',
-      after: normalizeSlugList(scope.value.projects).join('、') || '不限',
-    })
-  }
-  if (!sameList(scope.value.runtimes, e.runtimes)) {
-    list.push({
-      label: '客户端',
-      before: e.runtimes.map(runtimeName).join('、') || '不限',
-      after: normalizeSlugList(scope.value.runtimes).map(runtimeName).join('、') || '不限',
-    })
+  const scopePairs: [WebMessageKey, readonly string[], readonly string[], (v: string) => string][] =
+    [
+      ['memories.scope.env', scope.value.envs, e.envs, envDisplayName],
+      ['memories.scope.realm', scope.value.realms, e.realms, (v) => v],
+      ['memories.scope.project', scope.value.projects, e.projects, (v) => v],
+      ['memories.scope.runtime', scope.value.runtimes, e.runtimes, runtimeName],
+    ]
+  for (const [lk, next, prev, fmt] of scopePairs) {
+    if (!sameList(next, prev)) {
+      push(
+        t(lk),
+        prev.map(fmt).join(sep) || unlimited,
+        normalizeSlugList(next).map(fmt).join(sep) || unlimited,
+      )
+    }
   }
   if (form.validTo !== validToInput(e.validTo)) {
     const nextIso = form.validTo ? fromLocalInput(form.validTo) : null
-    list.push({
-      label: '有效期',
-      before: e.validTo ? formatShort(e.validTo) : '长期有效',
-      after: nextIso ? formatShort(nextIso) : '长期有效',
-    })
+    const perm = te('permanentValid')
+    push(
+      te('fieldValidTo'),
+      e.validTo ? formatShort(e.validTo) : perm,
+      nextIso ? formatShort(nextIso) : perm,
+    )
   }
   return list
 })
@@ -382,19 +421,11 @@ const now = useNow(30_000)
 const expiredNow = computed(() => Boolean(entry.value && isExpired(entry.value.validTo, now.value)))
 const isDeleted = computed(() => Boolean(entry.value?.deletedAt))
 const secretMatches = computed(() => (mode.value === 'edit' ? findSecretMatches(form.content) : []))
-const editBootWarnings = computed(() => {
-  if (mode.value !== 'edit' || entry.value?.kind !== 'entry') return []
-  return lintEntryHygiene({
-    title: form.title,
-    content: form.content,
-    summary: form.summary,
-    bootMode: form.bootMode,
-    envs: scope.value.envs,
-    realms: scope.value.realms,
-    projects: scope.value.projects,
-    runtimes: scope.value.runtimes,
-  }).filter((w) => w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary')
-})
+const editBootWarnings = computed(() =>
+  mode.value === 'edit' && entry.value?.kind === 'entry'
+    ? lintBootWarnings(form.title, form.content, form.summary, form.bootMode, scope.value)
+    : [],
+)
 const titleHint = computed(() =>
   mode.value === 'edit'
     ? analyzeTitleHint(form.title, form.content)
@@ -411,39 +442,37 @@ function splitTitleToChangeSummary() {
 const validationProblem = computed(() => {
   if (mode.value !== 'edit') return null
   const titleCheck = EntryTitle.safeParse(form.title)
-  if (!titleCheck.success) return titleCheck.error.issues[0]?.message ?? '标题格式有误'
+  if (!titleCheck.success)
+    return localizeIssue(titleCheck.error.issues, 'memories.create.invalidTitle')
   if (form.summary.trim()) {
     const summaryCheck = EntrySummary.safeParse(form.summary)
-    if (!summaryCheck.success) return summaryCheck.error.issues[0]?.message ?? '现行概要格式有误'
+    if (!summaryCheck.success)
+      return localizeIssue(summaryCheck.error.issues, 'memories.create.invalidSummary')
   }
   if (form.changeSummary.trim()) {
     const changeCheck = ChangeSummary.safeParse(form.changeSummary)
-    if (!changeCheck.success) return changeCheck.error.issues[0]?.message ?? '变更说明格式有误'
+    if (!changeCheck.success)
+      return localizeIssue(changeCheck.error.issues, 'memories.editor.invalidChangeNote')
   }
-  if (!form.content.trim()) return '正文不能为空'
-  if (form.topics.length > TOPICS_MAX) return `主题标签最多 ${TOPICS_MAX} 个`
-  for (const t of form.topics) {
-    const parsed = TopicTag.safeParse(t)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '主题标签格式有误'
+  if (!form.content.trim()) return te('contentRequired')
+  if (form.topics.length > TOPICS_MAX) return tc('topicsTooMany', { max: TOPICS_MAX })
+  for (const tag of form.topics) {
+    const parsed = TopicTag.safeParse(tag)
+    if (!parsed.success) return localizeIssue(parsed.error.issues, 'memories.create.invalidTopic')
   }
   if (form.validTo && form.validTo !== validToInput(entry.value?.validTo ?? null)) {
-    if (validToTooSoon(form.validTo)) return '有效期须晚于当前时间至少 1 分钟'
+    if (validToTooSoon(form.validTo)) return tc('validToTooSoon')
   }
   return null
 })
 
 const saveBarProblem = computed(() => {
   if (validationProblem.value) return validationProblem.value
-  if (hasVersionConflict.value) {
-    if (latestServerDetail.value?.entry.deletedAt) {
-      return `已移入回收站（版本 ${latestServerDetail.value.entry.version}），无法覆盖保存`
-    }
-    if (latestServerDetail.value) {
-      return `已有新版本（版本 ${latestServerDetail.value.entry.version}），请先在上方处理冲突`
-    }
-    return '保存发生版本冲突，请先在上方处理冲突'
-  }
-  return null
+  if (!hasVersionConflict.value) return null
+  const remote = latestServerDetail.value
+  if (remote?.entry.deletedAt) return te('conflictDeletedBar', { version: remote.entry.version })
+  if (remote) return te('conflictNewerBar', { version: remote.entry.version })
+  return te('conflictGenericBar')
 })
 
 function scrollConflictIntoView() {
@@ -531,20 +560,17 @@ async function save(overrideExpectedVersion?: number) {
     mode.value = 'read'
     attrsOpen.value = false
     editorSelection.value = { start: 0, end: 0, text: '' }
-    toast.add({ title: '已保存', color: 'success' })
+    okToast('toastSaved')
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('changed', updated)
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       saveConflict.value = true
-      toast.add({
-        title: err.message || '记忆已被更新，请先加载最新或以最新版本覆盖保存',
-        color: 'warning',
-      })
+      toast.add({ title: err.message || te('toastConflict'), color: 'warning' })
       scrollConflictIntoView()
       void detailQuery.refetch()
     } else {
-      toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
+      errToast(err, 'toastSaveFailed')
     }
   } finally {
     saving.value = false
@@ -565,17 +591,15 @@ async function loadLatestAndDiscardDraft() {
     target = refetched.data ?? null
   }
   if (!target) {
-    toast.add({ title: '拉取最新版本失败，请稍后重试', color: 'error' })
+    toast.add({ title: te('toastFetchLatestFailed'), color: 'error' })
     return
   }
   saveConflict.value = false
   loadDetail(target)
   attrsOpen.value = false
   editorSelection.value = { start: 0, end: 0, text: '' }
-  if (target.entry.deletedAt) {
-    mode.value = 'read'
-  }
-  toast.add({ title: `已加载最新版本（版本 ${target.entry.version}）`, color: 'neutral' })
+  if (target.entry.deletedAt) mode.value = 'read'
+  toast.add({ title: te('toastLoadedLatest', { version: target.entry.version }), color: 'neutral' })
 }
 
 async function overwriteWithLatestVersion() {
@@ -589,11 +613,11 @@ async function overwriteWithLatestVersion() {
     }
   }
   if (!target) {
-    toast.add({ title: '尚未获取到最新版本号，请先刷新最新版本', color: 'warning' })
+    toast.add({ title: te('toastNoLatestVersion'), color: 'warning' })
     return
   }
   if (target.entry.deletedAt) {
-    toast.add({ title: '该记忆已移入回收站，无法覆盖保存', color: 'error' })
+    toast.add({ title: te('toastConflictDeleted'), color: 'error' })
     return
   }
   await save(target.entry.version)
@@ -617,37 +641,25 @@ watch(pinPopoverOpen, (visible) => {
   scopePopoverOpen.value = false
   pinBaseVersion.value = current.version
   const currentMode = effectiveBootMode(current)
-  const overSoftCap = current.content.length > PINNED_FULL_SOFT_WARN_CHARS
-  pinDraft.recommendedIndex = currentMode === 'none' && overSoftCap
+  pinDraft.recommendedIndex =
+    currentMode === 'none' && current.content.length > PINNED_FULL_SOFT_WARN_CHARS
   pinDraft.bootMode = pinDraft.recommendedIndex ? 'index' : currentMode
   pinDraft.summary = current.summary ?? ''
-  pinDraft.scope = {
-    envs: [...current.envs],
-    realms: [...current.realms],
-    projects: [...current.projects],
-    runtimes: [...current.runtimes],
-  }
-  pinDraft.scopeExpanded =
-    current.envs.length > 0 ||
-    current.realms.length > 0 ||
-    current.projects.length > 0 ||
-    current.runtimes.length > 0
+  pinDraft.scope = copyScope(current)
+  pinDraft.scopeExpanded = scopeTotal(current) > 0
 })
 
-const pinDraftWarnings = computed(() => {
-  const current = entry.value
-  if (!pinPopoverOpen.value || !current) return []
-  return lintEntryHygiene({
-    title: current.title,
-    content: current.content,
-    summary: pinDraft.summary,
-    bootMode: pinDraft.bootMode,
-    envs: pinDraft.scope.envs,
-    realms: pinDraft.scope.realms,
-    projects: pinDraft.scope.projects,
-    runtimes: pinDraft.scope.runtimes,
-  }).filter((w) => w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary')
-})
+const pinDraftWarnings = computed(() =>
+  pinPopoverOpen.value && entry.value
+    ? lintBootWarnings(
+        entry.value.title,
+        entry.value.content,
+        pinDraft.summary,
+        pinDraft.bootMode,
+        pinDraft.scope,
+      )
+    : [],
+)
 
 const pinDraftDirty = computed(() => {
   const current = entry.value
@@ -659,13 +671,7 @@ const pinDraftDirty = computed(() => {
   ) {
     return true
   }
-  if (pinDraft.bootMode !== 'none') {
-    if (!sameList(pinDraft.scope.envs, current.envs)) return true
-    if (!sameList(pinDraft.scope.realms, current.realms)) return true
-    if (!sameList(pinDraft.scope.projects, current.projects)) return true
-    if (!sameList(pinDraft.scope.runtimes, current.runtimes)) return true
-  }
-  return false
+  return pinDraft.bootMode !== 'none' && !sameScope(pinDraft.scope, current)
 })
 
 async function applyPinDraft() {
@@ -676,7 +682,7 @@ async function applyPinDraft() {
     const parsed = EntrySummary.safeParse(pinDraft.summary)
     if (!parsed.success) {
       toast.add({
-        title: parsed.error.issues[0]?.message ?? '现行概要格式有误',
+        title: localizeIssue(parsed.error.issues, 'memories.create.invalidSummary'),
         color: 'error',
       })
       return
@@ -686,32 +692,21 @@ async function applyPinDraft() {
   try {
     const summaryChanged =
       editingSummary && (pinDraft.summary.trim() || '') !== (current.summary?.trim() || '')
-    const includeScope = pinDraft.bootMode !== 'none'
     const updated = await api.updateEntry(current.shortId, {
       expectedVersion: pinBaseVersion.value ?? current.version,
       bootMode: pinDraft.bootMode,
       isPinned: pinDraft.bootMode !== 'none',
-      ...(includeScope
-        ? {
-            envs: pinDraft.scope.envs,
-            realms: pinDraft.scope.realms,
-            projects: pinDraft.scope.projects,
-            runtimes: pinDraft.scope.runtimes,
-          }
-        : {}),
+      ...(pinDraft.bootMode !== 'none' ? pinDraft.scope : {}),
       ...(summaryChanged ? { summary: pinDraft.summary.trim() || null } : {}),
     })
     queryClient.setQueryData(queryKey.value, updated)
     loadDetail(updated)
     pinPopoverOpen.value = false
-    toast.add({
-      title: `已设为${bootModeLabels[effectiveBootMode(updated.entry)]}`,
-      color: 'success',
-    })
+    okToast('toastBootModeUpdated', { mode: bootModeLabels[effectiveBootMode(updated.entry)] })
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('changed', updated)
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '更新失败', color: 'error' })
+    errToast(err, 'toastUpdateFailed')
     if (err instanceof ApiError && err.status === 409) {
       pinPopoverOpen.value = false
       void detailQuery.refetch()
@@ -731,60 +726,41 @@ watch(scopePopoverOpen, (visible) => {
   if (!visible || !current) return
   pinPopoverOpen.value = false
   scopeBaseVersion.value = current.version
-  scopeDraft.value = {
-    envs: [...current.envs],
-    realms: [...current.realms],
-    projects: [...current.projects],
-    runtimes: [...current.runtimes],
-  }
+  scopeDraft.value = copyScope(current)
 })
 
-const scopeDraftCount = computed(
-  () =>
-    scopeDraft.value.envs.length +
-    scopeDraft.value.realms.length +
-    scopeDraft.value.projects.length +
-    scopeDraft.value.runtimes.length,
+const scopeDraftCount = computed(() => scopeTotal(scopeDraft.value))
+
+const scopeDraftWarnings = computed(() =>
+  scopePopoverOpen.value && entry.value
+    ? lintBootWarnings(
+        entry.value.title,
+        entry.value.content,
+        entry.value.summary ?? '',
+        effectiveBootMode(entry.value),
+        scopeDraft.value,
+        true,
+      )
+    : [],
 )
 
-const scopeDraftWarnings = computed(() => {
-  const current = entry.value
-  if (!scopePopoverOpen.value || !current) return []
-  return lintEntryHygiene({
-    title: current.title,
-    content: current.content,
-    summary: current.summary ?? '',
-    bootMode: effectiveBootMode(current),
-    envs: scopeDraft.value.envs,
-    realms: scopeDraft.value.realms,
-    projects: scopeDraft.value.projects,
-    runtimes: scopeDraft.value.runtimes,
-  }).filter((w) => w.code === 'pinned_oversized')
-})
-
-const scopeDraftDirty = computed(() => {
-  const current = entry.value
-  if (!current) return false
-  return (
-    !sameList(scopeDraft.value.envs, current.envs) ||
-    !sameList(scopeDraft.value.realms, current.realms) ||
-    !sameList(scopeDraft.value.projects, current.projects) ||
-    !sameList(scopeDraft.value.runtimes, current.runtimes)
-  )
-})
+const scopeDraftDirty = computed(() =>
+  Boolean(entry.value && !sameScope(scopeDraft.value, entry.value)),
+)
 
 const inlineScopeText = computed(() => {
   const e = entry.value
-  if (!e) return '全局通用'
+  if (!e) return t('memories.scope.global')
   const parts = [
     ...e.projects,
     ...e.runtimes.map(runtimeName),
     ...e.envs.map(envDisplayName),
     ...e.realms,
   ]
-  if (!parts.length) return '全局通用'
-  if (parts.length <= 3) return parts.join(' · ')
-  return `${parts.slice(0, 3).join(' · ')} +${parts.length - 3}`
+  if (!parts.length) return t('memories.scope.global')
+  return parts.length <= 3
+    ? parts.join(' · ')
+    : `${parts.slice(0, 3).join(' · ')} +${parts.length - 3}`
 })
 
 async function applyScopeDraft() {
@@ -794,19 +770,16 @@ async function applyScopeDraft() {
   try {
     const updated = await api.updateEntry(current.shortId, {
       expectedVersion: scopeBaseVersion.value ?? current.version,
-      envs: scopeDraft.value.envs,
-      realms: scopeDraft.value.realms,
-      projects: scopeDraft.value.projects,
-      runtimes: scopeDraft.value.runtimes,
+      ...scopeDraft.value,
     })
     queryClient.setQueryData(queryKey.value, updated)
     loadDetail(updated)
     scopePopoverOpen.value = false
-    toast.add({ title: '已更新适用场景', color: 'success' })
+    okToast('toastScopeUpdated')
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('changed', updated)
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '更新场景失败', color: 'error' })
+    errToast(err, 'toastScopeFailed')
     if (err instanceof ApiError && err.status === 409) {
       scopePopoverOpen.value = false
       void detailQuery.refetch()
@@ -827,11 +800,11 @@ async function promoteEpisode() {
     })
     queryClient.setQueryData(queryKey.value, updated)
     loadDetail(updated)
-    toast.add({ title: '已提炼为正式记忆', color: 'success' })
+    okToast('toastPromoted')
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('changed', updated)
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '提炼失败', color: 'error' })
+    errToast(err, 'toastPromoteFailed')
   } finally {
     quickBusy.value = false
   }
@@ -853,13 +826,10 @@ async function confirmDelete() {
     deleteModal.value = null
     leaving.value = true
     hasUnsavedChanges.value = false
-    toast.add({
-      title: kind === 'permanent' ? '已彻底删除' : '已移入回收站',
-      color: 'success',
-    })
+    okToast(kind === 'permanent' ? 'toastDeletedPermanent' : 'toastMovedToTrash')
     emit('deleted', current.shortId, kind === 'permanent')
   } catch (err) {
-    deleteError.value = err instanceof ApiError ? err.message : '删除失败'
+    deleteError.value = err instanceof ApiError ? err.message : te('toastDeleteFailed')
   } finally {
     deleteBusy.value = false
   }
@@ -875,11 +845,11 @@ async function restoreFromTrash() {
     const updated = await api.restoreEntry(current.shortId, {})
     queryClient.setQueryData(queryKey.value, updated)
     loadDetail(updated)
-    toast.add({ title: '已恢复', color: 'success' })
+    okToast('toastRecovered')
     void queryClient.invalidateQueries({ queryKey: ['entry-history', current.shortId] })
     emit('restored', updated)
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '恢复失败', color: 'error' })
+    errToast(err, 'toastRecoverFailed')
   } finally {
     restoring.value = false
   }
@@ -1015,8 +985,6 @@ interface InlineCaptureContext {
   targetCredentialId: string | null
   lockTarget: boolean
   preserveDefaultRef: boolean
-  title: string
-  actionLabel: string
 }
 
 function createEmptyInlineCapture(): InlineCaptureContext {
@@ -1031,13 +999,30 @@ function createEmptyInlineCapture(): InlineCaptureContext {
     targetCredentialId: null,
     lockTarget: false,
     preserveDefaultRef: false,
-    title: '转存为托管凭据',
-    actionLabel: '保存并替换',
   }
 }
 
 const inlineCaptureOpen = ref(false)
 const inlineCapture = ref<InlineCaptureContext>(createEmptyInlineCapture())
+
+const inlineCaptureUi = computed(() => {
+  const ctx = inlineCapture.value
+  if (ctx.purpose === 'match') {
+    return { title: tc('captureReplaceTitle'), action: tc('captureReplaceAction') }
+  }
+  if (ctx.purpose === 'selection') {
+    return { title: te('captureSelectionTitle'), action: te('captureSelectionAction') }
+  }
+  if (ctx.purpose === 'missing') {
+    const ref = ctx.initialField ? `${ctx.initialSlug}#${ctx.initialField}` : ctx.initialSlug
+    const key =
+      ctx.initialMode === 'append' && ctx.initialField
+        ? 'captureMissingFieldTitle'
+        : 'captureMissingCredTitle'
+    return { title: te(key, { ref }), action: te('captureMissingAction') }
+  }
+  return { title: te('captureInsertTitle'), action: tc('captureInsertAction') }
+})
 
 function clearInlineCaptureContext() {
   inlineCapture.value = createEmptyInlineCapture()
@@ -1049,18 +1034,10 @@ watch(inlineCaptureOpen, (visible) => {
 
 function openCaptureForMatch(match: SecretMatch) {
   inlineCapture.value = {
+    ...createEmptyInlineCapture(),
     purpose: 'match',
     match,
-    selectionRange: null,
     initialValue: match.match,
-    initialSlug: '',
-    initialField: null,
-    initialMode: 'new',
-    targetCredentialId: null,
-    lockTarget: false,
-    preserveDefaultRef: false,
-    title: '转存为托管凭据并替换',
-    actionLabel: '保存并替换',
   }
   inlineCaptureOpen.value = true
 }
@@ -1073,26 +1050,18 @@ function openCaptureForSelection() {
   const trimmed = validCached ? sel.text.trim() : ''
   if (!trimmed) {
     editorSelection.value = { start: 0, end: 0, text: '' }
-    toast.add({ title: '请先在正文选中一段敏感文本', color: 'neutral' })
+    toast.add({ title: te('toastSelectSensitive'), color: 'neutral' })
     return
   }
   const leading = sel.text.indexOf(trimmed)
   const start = sel.start + Math.max(0, leading)
   const end = start + trimmed.length
-  const detected = findSecretMatches(trimmed)[0] ?? null
   inlineCapture.value = {
+    ...createEmptyInlineCapture(),
     purpose: 'selection',
-    match: detected,
+    match: findSecretMatches(trimmed)[0] ?? null,
     selectionRange: { start, end },
     initialValue: trimmed,
-    initialSlug: '',
-    initialField: null,
-    initialMode: 'new',
-    targetCredentialId: null,
-    lockTarget: false,
-    preserveDefaultRef: false,
-    title: '转存选中内容为托管凭据',
-    actionLabel: '保存并替换选中内容',
   }
   inlineCaptureOpen.value = true
 }
@@ -1100,20 +1069,7 @@ function openCaptureForSelection() {
 function openCaptureToInsert() {
   credPickerOpen.value = false
   credQuery.value = ''
-  inlineCapture.value = {
-    purpose: 'insert',
-    match: null,
-    selectionRange: null,
-    initialValue: '',
-    initialSlug: '',
-    initialField: null,
-    initialMode: 'new',
-    targetCredentialId: null,
-    lockTarget: false,
-    preserveDefaultRef: false,
-    title: '新建托管凭据并插入',
-    actionLabel: '保存并插入',
-  }
+  inlineCapture.value = createEmptyInlineCapture()
   inlineCaptureOpen.value = true
 }
 
@@ -1133,35 +1089,22 @@ async function openMissingCredentialCapture(refItem: { slug: string; field: stri
   const existing = items.find((c) => c.slug === refItem.slug) ?? null
   if (existing && refItem.field) {
     inlineCapture.value = {
+      ...createEmptyInlineCapture(),
       purpose: 'missing',
-      match: null,
-      selectionRange: null,
-      initialValue: '',
       initialSlug: existing.slug,
       initialField: refItem.field,
       initialMode: 'append',
       targetCredentialId: existing.id,
       lockTarget: true,
-      preserveDefaultRef: false,
-      title: `补建凭据字段 ${existing.slug}#${refItem.field}`,
-      actionLabel: '保存并补建',
     }
   } else {
     inlineCapture.value = {
+      ...createEmptyInlineCapture(),
       purpose: 'missing',
-      match: null,
-      selectionRange: null,
-      initialValue: '',
       initialSlug: refItem.slug,
       initialField: refItem.field,
-      initialMode: 'new',
-      targetCredentialId: null,
       lockTarget: true,
       preserveDefaultRef: refItem.field === null,
-      title: refItem.field
-        ? `补建缺失凭据 ${refItem.slug}#${refItem.field}`
-        : `补建缺失凭据 ${refItem.slug}`,
-      actionLabel: '保存并补建',
     }
   }
   inlineCaptureOpen.value = true
@@ -1171,18 +1114,21 @@ function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
   const ctx = inlineCapture.value
   if (ctx.purpose === 'match' && ctx.match) {
     form.content = replaceMatchAtRange(form.content, ctx.match, payload.placeholder)
-    toast.add({ title: `已转存并替换为 ${payload.placeholder}`, color: 'success' })
+    toast.add({
+      title: tc('toastReplaced', { placeholder: payload.placeholder }),
+      color: 'success',
+    })
   } else if (ctx.purpose === 'selection' && ctx.selectionRange) {
     const { start, end } = ctx.selectionRange
     form.content = `${form.content.slice(0, start)}${payload.placeholder}${form.content.slice(end)}`
     editorSelection.value = { start: 0, end: 0, text: '' }
-    toast.add({ title: `已替换为 ${payload.placeholder}`, color: 'success' })
+    okToast('toastReplacedSelection', { placeholder: payload.placeholder })
   } else if (ctx.purpose === 'insert') {
     insertAtCursor(payload.placeholder)
-    toast.add({ title: `已插入 ${payload.placeholder}`, color: 'success' })
+    okToast('toastInsertedCred', { placeholder: payload.placeholder })
   } else if (ctx.purpose === 'missing') {
     void queryClient.invalidateQueries({ queryKey: ['entry'] })
-    toast.add({ title: `已补建凭据 ${payload.slug}`, color: 'success' })
+    okToast('toastCreatedMissingCred', { slug: payload.slug })
   }
   clearInlineCaptureContext()
 }
@@ -1254,14 +1200,13 @@ const mobileMetaFoldHint = computed(() => {
   const e = entry.value
   if (!e) return ''
   const parts: string[] = []
-  if (e.topics.length > 3) parts.push(`另有 ${e.topics.length - 3} 个主题`)
-  if (e.disclosure) parts.push(e.kind === 'episode' ? '信号要点' : '召回时机')
-  if (latestChangeText.value) parts.push('最近变更')
-  if (e.validTo) parts.push('有效期')
-  if (e.verifiedAt) parts.push('已核实')
-  if ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0) {
-    parts.push('适用场景')
-  }
+  if (e.topics.length > 3) parts.push(te('moreTopics', { count: e.topics.length - 3 }))
+  if (e.disclosure) parts.push(disclosureLabel.value)
+  if (latestChangeText.value) parts.push(te('latestChange'))
+  if (e.validTo) parts.push(te('fieldValidTo'))
+  if (e.verifiedAt) parts.push(te('verified'))
+  if ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0)
+    parts.push(tc('fieldScope'))
   return parts.join(' · ')
 })
 const railHistoryOnly = computed(() => outline.value.length === 0 && !hasLinks.value)
@@ -1462,30 +1407,21 @@ function openRefine() {
   refineOpen.value = true
 }
 
-const organizeMenuItems = computed<DropdownMenuItem[][]>(() => {
-  if (!hasChatModel.value) {
-    return [[{ type: 'label', label: '请先在设置中配置对话模型' }]]
-  }
-  return [
-    [
-      {
-        label: '按说明修订',
-        icon: icons.sparkles,
-        onSelect: () => openRefine(),
-      },
-      {
-        label: '规范此条',
-        icon: icons.tidy,
-        onSelect: () => openOrganize('tidy'),
-      },
-      {
-        label: '查重与关联',
-        icon: icons.links,
-        onSelect: () => openOrganize('cross_check'),
-      },
-    ],
-  ]
-})
+const organizeMenuItems = computed<DropdownMenuItem[][]>(() =>
+  !hasChatModel.value
+    ? [[{ type: 'label', label: te('needChatModel') }]]
+    : [
+        [
+          { label: te('actionRevise'), icon: icons.sparkles, onSelect: () => openRefine() },
+          { label: te('actionTidy'), icon: icons.tidy, onSelect: () => openOrganize('tidy') },
+          {
+            label: te('actionCrossCheck'),
+            icon: icons.links,
+            onSelect: () => openOrganize('cross_check'),
+          },
+        ],
+      ],
+)
 
 // 手机端阅读态顶栏「更多」菜单，将次级操作收拢释放首屏空间
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
@@ -1494,20 +1430,16 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const primaryGroup: DropdownMenuItem[] = []
   if (!isDeleted.value && e.kind === 'episode') {
     primaryGroup.push({
-      label: '提炼为正式记忆',
+      label: te('promoteEpisode'),
       icon: icons.promote,
       disabled: quickBusy.value,
       onSelect: () => void promoteEpisode(),
     })
   }
-  primaryGroup.push({
-    label: '历史',
-    icon: icons.history,
-    onSelect: () => openHistory(),
-  })
+  primaryGroup.push({ label: te('history'), icon: icons.history, onSelect: () => openHistory() })
   if (isDeleted.value) {
     primaryGroup.push({
-      label: '恢复',
+      label: te('recover'),
       icon: icons.undelete,
       disabled: restoring.value,
       onSelect: () => void restoreFromTrash(),
@@ -1515,7 +1447,7 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   }
   const dangerGroup: DropdownMenuItem[] = [
     {
-      label: isDeleted.value ? '彻底删除' : '删除',
+      label: isDeleted.value ? te('deletePermanent') : t('common.delete'),
       icon: icons.remove,
       color: 'error',
       disabled: quickBusy.value,
@@ -1615,29 +1547,23 @@ const scopeTags = computed(() => {
   const e = entry.value
   if (!e) return []
   return [
-    ...e.envs.map((v) => `环境：${envDisplayName(v)}`),
-    ...e.realms.map((v) => `场域：${v}`),
-    ...e.projects.map((v) => `项目：${v}`),
-    ...e.runtimes.map((v) => `客户端：${runtimeName(v)}`),
+    ...e.envs.map((v) => te('scopeTagEnv', { value: envDisplayName(v) })),
+    ...e.realms.map((v) => te('scopeTagRealm', { value: v })),
+    ...e.projects.map((v) => te('scopeTagProject', { value: v })),
+    ...e.runtimes.map((v) => te('scopeTagRuntime', { value: runtimeName(v) })),
   ]
 })
 
 const editAttrsSummary = computed(() => {
   const parts: string[] = []
-  if (entry.value?.kind === 'entry') {
-    parts.push(bootModeLabels[form.bootMode])
-  }
-  if (form.topics.length) parts.push(`${form.topics.length} 个主题`)
-  const scopeCount =
-    scope.value.envs.length +
-    scope.value.realms.length +
-    scope.value.projects.length +
-    scope.value.runtimes.length
-  parts.push(scopeCount > 0 ? `${scopeCount} 项场景限定` : '全局通用')
+  if (entry.value?.kind === 'entry') parts.push(bootModeLabels[form.bootMode])
+  if (form.topics.length) parts.push(te('topicCount', { count: form.topics.length }))
+  const scopeCount = scopeTotal(scope.value)
+  parts.push(scopeCount > 0 ? tc('scopeCount', { count: scopeCount }) : t('memories.scope.global'))
   if (form.disclosure.trim()) {
-    parts.push(entry.value?.kind === 'episode' ? '已设信号要点' : '已设召回时机')
+    parts.push(entry.value?.kind === 'episode' ? te('signalsSet') : tc('recallCueSet'))
   }
-  if (form.validTo) parts.push('已设有效期')
+  if (form.validTo) parts.push(tc('validToSet'))
   return parts.join(' · ')
 })
 
@@ -1680,6 +1606,72 @@ onBeforeUnmount(() => {
   }
 })
 
+const disclosureLabel = computed(() =>
+  entry.value?.kind === 'episode' ? te('fieldSignals') : te('fieldRecallCue'),
+)
+const disclosureOptionalLabel = computed(() =>
+  entry.value?.kind === 'episode' ? te('fieldSignalsOptional') : tc('fieldRecallCueOptional'),
+)
+const organizeTitle = computed(() =>
+  hasChatModel.value ? te('organizeTitle') : te('needChatModel'),
+)
+const fullscreenLabel = computed(() => (props.fullscreen ? te('exitFullscreen') : te('fullscreen')))
+const versionText = computed(() =>
+  entry.value ? te('version', { version: entry.value.version }) : '',
+)
+const shortIdTitle = computed(() =>
+  entry.value ? te('copyShortIdTitle', { id: entry.value.shortId }) : '',
+)
+const shortIdAria = computed(() =>
+  entry.value ? te('copyShortIdAria', { id: entry.value.shortId }) : '',
+)
+const approxChars = (n: number) => te('approxChars', { count: n.toLocaleString(intlLocale.value) })
+const joinWarn = (list: readonly { message: string }[]) =>
+  list.map((w) => w.message).join(te('semicolonSep'))
+const scopeTooltip = computed(() =>
+  scopeTags.value.length
+    ? te('scopeTooltip', { scope: scopeTags.value.join(te('listSep')) })
+    : te('scopeTooltipGlobal'),
+)
+const updatedText = computed(() => {
+  const e = entry.value
+  if (!e) return ''
+  const time = formatRelative(e.updatedAt)
+  return latestActorLabel.value
+    ? te('updatedBy', { time, actor: latestActorLabel.value })
+    : te('updatedAt', { time })
+})
+const sourceStatsText = computed(() =>
+  te('sourceStats', {
+    lines: sourceLineCount.value,
+    chars: form.content.length.toLocaleString(intlLocale.value),
+  }),
+)
+const conflictNoticeText = computed(() => {
+  const e = entry.value
+  if (!e) return ''
+  const remote = latestServerDetail.value
+  if (remote?.entry.deletedAt) return te('conflictDeletedNotice', { version: remote.entry.version })
+  if (remote) return te('conflictNewerNotice', { latest: remote.entry.version, base: e.version })
+  return te('conflictGenericNotice', { base: e.version })
+})
+const selectionCaptureTitle = computed(() =>
+  hasSelectedText.value ? te('captureSelectionTooltip') : te('captureSelectionDisabledTooltip'),
+)
+const deleteModalCopy = computed(() =>
+  deleteModal.value === 'permanent'
+    ? {
+        title: te('deletePermanentTitle'),
+        consequence: te('deletePermanentConsequence'),
+        action: te('deletePermanent'),
+      }
+    : {
+        title: te('deleteSoftTitle'),
+        consequence: te('deleteSoftConsequence'),
+        action: te('moveToTrash'),
+      },
+)
+
 const titleEl = ref<HTMLElement | null>(null)
 defineExpose({
   focusTitle: () => titleEl.value?.focus(),
@@ -1708,7 +1700,7 @@ defineExpose({
         class="shrink-0 whitespace-nowrap"
         @click="requestCancelEditing"
       >
-        退出编辑
+        {{ te('exitEditing') }}
       </UButton>
       <UButton
         v-else
@@ -1719,7 +1711,7 @@ defineExpose({
         class="shrink-0 whitespace-nowrap"
         @click="emit('back')"
       >
-        返回列表
+        {{ te('backToList') }}
       </UButton>
 
       <div v-if="entry" class="mobile-bar-actions">
@@ -1733,7 +1725,7 @@ defineExpose({
             class="shrink-0 whitespace-nowrap"
             @click="startEditing"
           >
-            编辑
+            {{ te('viewEdit') }}
           </UButton>
           <UDropdownMenu
             v-if="!isDeleted && entry.kind === 'entry'"
@@ -1748,12 +1740,10 @@ defineExpose({
               :icon="icons.tidy"
               :trailing-icon="icons.chevronDown"
               :disabled="!hasChatModel || quickBusy"
-              :title="
-                hasChatModel ? '按说明修订、规范此条或查重与关联' : '请先在设置中配置对话模型'
-              "
+              :title="organizeTitle"
               class="shrink-0 whitespace-nowrap"
             >
-              整理
+              {{ te('organize') }}
             </UButton>
           </UDropdownMenu>
           <UDropdownMenu
@@ -1766,10 +1756,10 @@ defineExpose({
               color="neutral"
               variant="outline"
               :trailing-icon="icons.chevronDown"
-              aria-label="更多操作"
+              :aria-label="te('moreActionsAria')"
               class="shrink-0 whitespace-nowrap"
             >
-              更多
+              {{ te('more') }}
             </UButton>
           </UDropdownMenu>
         </template>
@@ -1777,7 +1767,7 @@ defineExpose({
           v-else
           v-model="editView"
           :items="visibleEditViewOptions"
-          label="编辑区视图模式"
+          :label="te('viewModeAria')"
           compact
         />
       </div>
@@ -1795,14 +1785,14 @@ defineExpose({
           <div class="edit-head-status">
             <span class="edit-head-badge">
               <UIcon :name="icons.edit" class="k-icon-13" aria-hidden="true" />
-              <span>编辑中</span>
+              <span>{{ te('editingBadge') }}</span>
             </span>
             <span class="edit-head-dot" aria-hidden="true">·</span>
             <button
               type="button"
               class="status-copy-id"
-              :title="`复制短 ID：${entry.shortId}`"
-              :aria-label="`复制短 ID ${entry.shortId}`"
+              :title="shortIdTitle"
+              :aria-label="shortIdAria"
               @click="copyShortId"
             >
               <code class="status-id-code font-mono">{{ entry.shortId }}</code>
@@ -1814,14 +1804,14 @@ defineExpose({
               />
             </button>
             <span class="edit-head-dot" aria-hidden="true">·</span>
-            <span class="tabular-nums">版本 {{ entry.version }}</span>
+            <span class="tabular-nums">{{ versionText }}</span>
             <span v-if="entry.kind === 'episode'" class="k-tag is-info">
               <span class="rail-swatch dashed" aria-hidden="true" />
-              会话摘要
+              {{ te('episodeTag') }}
             </span>
             <span v-if="isDeleted" class="k-tag is-err">
               <UIcon :name="icons.remove" class="k-icon-12" aria-hidden="true" />
-              <span>已在回收站</span>
+              <span>{{ te('inTrashTag') }}</span>
             </span>
           </div>
           <div class="head-actions">
@@ -1834,7 +1824,7 @@ defineExpose({
               class="desktop-fullscreen-btn"
               @click="emit('toggleFullscreen')"
             >
-              {{ fullscreen ? '退出全屏' : '全屏' }}
+              {{ fullscreenLabel }}
             </UButton>
             <UButton
               size="sm"
@@ -1844,7 +1834,7 @@ defineExpose({
               :disabled="saving"
               @click="requestCancelEditing"
             >
-              退出编辑
+              {{ te('exitEditing') }}
             </UButton>
           </div>
         </div>
@@ -1854,11 +1844,11 @@ defineExpose({
               <h1 ref="titleEl" tabindex="-1">{{ entry.title }}</h1>
               <span v-if="entry.kind === 'episode'" class="k-tag is-info">
                 <span class="rail-swatch dashed" aria-hidden="true" />
-                会话摘要
+                {{ te('episodeTag') }}
               </span>
               <span v-if="isDeleted" class="k-tag is-err">
                 <UIcon :name="icons.remove" class="k-icon-12" aria-hidden="true" />
-                <span>已在回收站</span>
+                <span>{{ te('inTrashTag') }}</span>
               </span>
             </div>
 
@@ -1879,7 +1869,7 @@ defineExpose({
                     }"
                     :disabled="quickBusy"
                     :aria-expanded="pinPopoverOpen"
-                    title="调整启动加载方式"
+                    :title="te('adjustBootModeTitle')"
                   >
                     <span
                       v-if="entryBootMode === 'full'"
@@ -1913,15 +1903,19 @@ defineExpose({
                             class="k-icon-14 k-icon-muted"
                             aria-hidden="true"
                           />
-                          <span>启动加载方式</span>
+                          <span>{{ t('memories.create.bootModeAria') }}</span>
                         </span>
                         <span class="text-xs text-muted tabular-nums">
-                          约 {{ entry.content.length.toLocaleString() }} 字
+                          {{ approxChars(entry.content.length) }}
                         </span>
                       </div>
 
                       <div class="k-popover-body">
-                        <div class="pin-mode-list" role="radiogroup" aria-label="启动加载方式">
+                        <div
+                          class="pin-mode-list"
+                          role="radiogroup"
+                          :aria-label="t('memories.create.bootModeAria')"
+                        >
                           <button
                             v-for="modeOpt in BOOT_MODES"
                             :key="modeOpt"
@@ -1954,11 +1948,11 @@ defineExpose({
                         </div>
 
                         <p v-if="pinDraft.recommendedIndex" class="text-xs text-muted">
-                          正文超过 1,200 字，已默认推荐目录常驻。
+                          {{ te('recommendIndexHint') }}
                         </p>
 
                         <NoteLine v-if="pinDraftWarnings.length" tone="warning" flush>
-                          {{ pinDraftWarnings.map((w) => w.message).join('；') }}
+                          {{ joinWarn(pinDraftWarnings) }}
                         </NoteLine>
 
                         <div v-if="pinDraft.bootMode === 'index'" class="space-y-1">
@@ -1968,7 +1962,7 @@ defineExpose({
                               class="k-icon-13 k-icon-muted"
                               aria-hidden="true"
                             />
-                            <span>现行概要</span>
+                            <span>{{ te('fieldSummary') }}</span>
                           </label>
                           <UTextarea
                             id="pin-summary-input"
@@ -1978,7 +1972,7 @@ defineExpose({
                             :maxrows="3"
                             :maxlength="ENTRY_SUMMARY_MAX"
                             :disabled="quickBusy"
-                            placeholder="1–2 句概括当前结论，便于会话启动判断是否展开全文"
+                            :placeholder="te('pinSummaryPlaceholder')"
                             class="w-full"
                           />
                         </div>
@@ -1996,7 +1990,7 @@ defineExpose({
                                 class="k-icon-13 k-icon-muted"
                                 aria-hidden="true"
                               />
-                              <span>确认适用场景</span>
+                              <span>{{ te('confirmScope') }}</span>
                             </span>
                             <UIcon
                               :name="
@@ -2027,7 +2021,7 @@ defineExpose({
                           :disabled="quickBusy"
                           @click="pinPopoverOpen = false"
                         >
-                          取消
+                          {{ t('common.cancel') }}
                         </UButton>
                         <UButton
                           size="xs"
@@ -2036,7 +2030,7 @@ defineExpose({
                           :disabled="!pinDraftDirty"
                           @click="applyPinDraft"
                         >
-                          保存设置
+                          {{ te('saveSettings') }}
                         </UButton>
                       </div>
                     </div>
@@ -2053,9 +2047,7 @@ defineExpose({
                     class="inline-chip"
                     :disabled="quickBusy"
                     :aria-expanded="scopePopoverOpen"
-                    :title="
-                      scopeTags.length ? `适用场景：${scopeTags.join('、')}` : '当前为全局通用'
-                    "
+                    :title="scopeTooltip"
                   >
                     <UIcon
                       :name="scopeTags.length ? icons.sliders : icons.globe"
@@ -2078,10 +2070,10 @@ defineExpose({
                             class="k-icon-14 k-icon-muted"
                             aria-hidden="true"
                           />
-                          <span>适用场景</span>
+                          <span>{{ t('memories.create.fieldScope') }}</span>
                         </span>
                         <span class="text-xs text-muted">
-                          {{ scopeDraftCount ? '已限定场景' : '全局通用' }}
+                          {{ scopeDraftCount ? te('scopeScoped') : t('memories.scope.global') }}
                         </span>
                       </div>
                       <div class="k-popover-body">
@@ -2091,7 +2083,7 @@ defineExpose({
                           :disabled="quickBusy"
                         />
                         <NoteLine v-if="scopeDraftWarnings.length" tone="warning" flush>
-                          {{ scopeDraftWarnings.map((w) => w.message).join('；') }}
+                          {{ joinWarn(scopeDraftWarnings) }}
                         </NoteLine>
                       </div>
                       <div class="k-popover-foot">
@@ -2102,7 +2094,7 @@ defineExpose({
                           :disabled="quickBusy"
                           @click="scopePopoverOpen = false"
                         >
-                          取消
+                          {{ t('common.cancel') }}
                         </UButton>
                         <UButton
                           size="xs"
@@ -2111,7 +2103,7 @@ defineExpose({
                           :disabled="!scopeDraftDirty"
                           @click="applyScopeDraft"
                         >
-                          保存场景
+                          {{ te('saveScope') }}
                         </UButton>
                       </div>
                     </div>
@@ -2121,35 +2113,33 @@ defineExpose({
                 <span class="status-sep" aria-hidden="true">·</span>
               </template>
 
-              <span class="tabular-nums">版本 {{ entry.version }}</span>
+              <span class="tabular-nums">{{ versionText }}</span>
               <span class="status-sep" aria-hidden="true">·</span>
               <time :datetime="entry.updatedAt" :title="formatTime(entry.updatedAt)">
-                {{ formatRelative(entry.updatedAt) }}更新<template v-if="latestActorLabel"
-                  >（{{ latestActorLabel }}）</template
-                >
+                {{ updatedText }}
               </time>
               <template v-if="entry.isPinned">
                 <span class="status-sep" aria-hidden="true">·</span>
-                <span class="tabular-nums">
-                  约 {{ (entry.content.length + entry.title.length).toLocaleString() }} 字
-                </span>
+                <span class="tabular-nums">{{
+                  approxChars(entry.content.length + entry.title.length)
+                }}</span>
               </template>
               <template v-if="mode === 'read' && pendingSuggestionCount > 0">
                 <span class="status-sep" aria-hidden="true">·</span>
                 <RouterLink :to="{ name: 'organize' }" class="text-primary status-history-link">
                   <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
-                  <span>待确认建议（{{ pendingSuggestionCount }}）</span>
+                  <span>{{ te('pendingSuggestions', { count: pendingSuggestionCount }) }}</span>
                 </RouterLink>
               </template>
               <span class="status-sep" aria-hidden="true">·</span>
               <button
                 type="button"
                 class="status-copy-id"
-                :title="`复制短 ID：${entry.shortId}`"
-                :aria-label="`复制短 ID ${entry.shortId}`"
+                :title="shortIdTitle"
+                :aria-label="shortIdAria"
                 @click="copyShortId"
               >
-                <span class="status-id-prefix">ID：</span>
+                <span class="status-id-prefix">{{ te('idPrefix') }}</span>
                 <code class="status-id-code font-mono">{{ entry.shortId }}</code>
                 <UIcon
                   :name="shortIdCopied ? icons.check : icons.copy"
@@ -2164,7 +2154,7 @@ defineExpose({
               class="head-change-line"
               :title="latestChangePlainText"
             >
-              <span class="status-change-label">最近变更：</span>
+              <span class="status-change-label">{{ te('latestChangePrefix') }}</span>
               <WikiText
                 :text="latestChangeText"
                 :titles="resolvedTitles"
@@ -2182,7 +2172,7 @@ defineExpose({
               :loading="quickBusy"
               @click="promoteEpisode"
             >
-              提炼为正式记忆
+              {{ te('promoteEpisode') }}
             </UButton>
             <UButton
               v-if="!isDeleted"
@@ -2192,7 +2182,7 @@ defineExpose({
               :disabled="quickBusy"
               @click="startEditing"
             >
-              编辑
+              {{ te('viewEdit') }}
             </UButton>
             <UDropdownMenu
               v-if="!isDeleted && entry.kind === 'entry'"
@@ -2207,11 +2197,9 @@ defineExpose({
                 :icon="icons.tidy"
                 :trailing-icon="icons.chevronDown"
                 :disabled="!hasChatModel || quickBusy"
-                :title="
-                  hasChatModel ? '按说明修订、规范此条或查重与关联' : '请先在设置中配置对话模型'
-                "
+                :title="organizeTitle"
               >
-                整理
+                {{ te('organize') }}
               </UButton>
             </UDropdownMenu>
             <UButton
@@ -2221,7 +2209,7 @@ defineExpose({
               :icon="icons.history"
               @click="openHistory()"
             >
-              历史
+              {{ te('history') }}
             </UButton>
             <UButton
               v-if="!showBack"
@@ -2232,7 +2220,7 @@ defineExpose({
               class="desktop-fullscreen-btn"
               @click="emit('toggleFullscreen')"
             >
-              {{ fullscreen ? '退出全屏' : '全屏' }}
+              {{ fullscreenLabel }}
             </UButton>
             <UButton
               v-if="isDeleted"
@@ -2241,7 +2229,7 @@ defineExpose({
               :loading="restoring"
               @click="restoreFromTrash"
             >
-              恢复
+              {{ te('recover') }}
             </UButton>
             <UButton
               size="sm"
@@ -2251,7 +2239,7 @@ defineExpose({
               :disabled="quickBusy"
               @click="((deleteModal = isDeleted ? 'permanent' : 'soft'), (deleteError = null))"
             >
-              {{ isDeleted ? '彻底删除' : '删除' }}
+              {{ isDeleted ? te('deletePermanent') : t('common.delete') }}
             </UButton>
           </div>
         </div>
@@ -2265,7 +2253,7 @@ defineExpose({
         <ReadFailureNote v-if="detailQuery.isError.value" :query="detailQuery" />
 
         <NoteLine v-if="expiredNow" tone="warning">
-          该记忆已于 {{ formatShort(entry.validTo!) }} 过期，不再参与召回与启动加载。
+          {{ te('expiredNotice', { time: formatShort(entry.validTo!) }) }}
         </NoteLine>
 
         <!-- 编辑模式 -->
@@ -2273,18 +2261,7 @@ defineExpose({
           <div class="edit-stack">
             <div v-if="hasVersionConflict" ref="conflictNoteRef">
               <NoteLine :tone="saveConflict ? 'error' : 'warning'" flush>
-                <template v-if="latestServerDetail?.entry.deletedAt">
-                  该记忆已在其他位置移入回收站（版本
-                  {{ latestServerDetail.entry.version }}），当前草稿无法覆盖保存。
-                </template>
-                <template v-else-if="latestServerDetail">
-                  该记忆已更新至版本 {{ latestServerDetail.entry.version }}（当前草稿基于版本
-                  {{ entry.version }}），请加载最新或以最新版本覆盖保存。
-                </template>
-                <template v-else>
-                  保存发生版本冲突（当前草稿基于版本
-                  {{ entry.version }}），请先刷新最新版本后再选择加载或覆盖保存。
-                </template>
+                {{ conflictNoticeText }}
                 <template #actions>
                   <UButton
                     v-if="!latestServerDetail"
@@ -2296,7 +2273,7 @@ defineExpose({
                     :disabled="saving"
                     @click="detailQuery.refetch()"
                   >
-                    刷新最新版本
+                    {{ te('refreshLatest') }}
                   </UButton>
                   <UButton
                     size="xs"
@@ -2307,7 +2284,7 @@ defineExpose({
                     :disabled="saving"
                     @click="loadLatestAndDiscardDraft"
                   >
-                    放弃草稿并加载最新
+                    {{ te('discardAndLoadLatest') }}
                   </UButton>
                   <UButton
                     v-if="!latestServerDetail?.entry.deletedAt"
@@ -2322,14 +2299,14 @@ defineExpose({
                     "
                     @click="overwriteWithLatestVersion"
                   >
-                    以最新版本覆盖保存
+                    {{ te('overwriteWithLatest') }}
                   </UButton>
                 </template>
               </NoteLine>
             </div>
 
             <div class="edit-meta-grid">
-              <UFormField label="标题">
+              <UFormField :label="t('memories.create.fieldTitle')">
                 <template #label>
                   <span class="field-label">
                     <UIcon
@@ -2337,7 +2314,7 @@ defineExpose({
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>标题</span>
+                    <span>{{ t('memories.create.fieldTitle') }}</span>
                   </span>
                 </template>
                 <UInput v-model="form.title" :maxlength="ENTRY_TITLE_MAX" class="w-full" />
@@ -2353,13 +2330,13 @@ defineExpose({
                       :icon="icons.split"
                       @click="splitTitleToChangeSummary"
                     >
-                      拆出至变更说明
+                      {{ te('splitTitleToNote') }}
                     </UButton>
                   </div>
                 </template>
               </UFormField>
 
-              <UFormField label="现行概要（可选）">
+              <UFormField :label="t('memories.create.fieldSummaryOptional')">
                 <template #label>
                   <span class="field-label">
                     <UIcon
@@ -2367,7 +2344,7 @@ defineExpose({
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>现行概要（可选）</span>
+                    <span>{{ t('memories.create.fieldSummaryOptional') }}</span>
                   </span>
                 </template>
                 <UTextarea
@@ -2377,7 +2354,7 @@ defineExpose({
                   :maxrows="3"
                   :maxlength="ENTRY_SUMMARY_MAX"
                   :ui="{ base: 'py-[5px] text-sm/5 resize-none' }"
-                  placeholder="1–2 句概括当前结论，用于启动加载与列表预览"
+                  :placeholder="t('memories.create.summaryHelp')"
                   class="edit-summary-input w-full"
                 />
               </UFormField>
@@ -2398,14 +2375,14 @@ defineExpose({
                     aria-hidden="true"
                   />
                   <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                  <span>属性与场景</span>
+                  <span>{{ te('attrsToggle') }}</span>
                 </span>
                 <span class="attrs-summary">{{ editAttrsSummary }}</span>
               </button>
 
               <div v-if="attrsOpen" class="k-disclosure-body attrs-body space-y-4">
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <UFormField label="主题">
+                  <UFormField :label="t('memories.create.fieldTopics')">
                     <template #label>
                       <span class="field-label">
                         <UIcon
@@ -2413,17 +2390,17 @@ defineExpose({
                           class="k-icon-13 k-icon-muted"
                           aria-hidden="true"
                         />
-                        <span>主题</span>
+                        <span>{{ t('memories.create.fieldTopics') }}</span>
                       </span>
                     </template>
                     <UInputTags
                       v-model="form.topics"
                       add-on-blur
-                      placeholder="输入后回车"
+                      :placeholder="t('memories.create.topicsPlaceholder')"
                       class="w-full"
                     />
                   </UFormField>
-                  <UFormField label="启动加载方式">
+                  <UFormField :label="t('memories.create.bootModeAria')">
                     <template #label>
                       <span class="field-label">
                         <UIcon
@@ -2431,33 +2408,31 @@ defineExpose({
                           class="k-icon-13 k-icon-muted"
                           aria-hidden="true"
                         />
-                        <span>启动加载方式</span>
+                        <span>{{ t('memories.create.bootModeAria') }}</span>
                       </span>
                     </template>
                     <SegmentedChoice
                       v-if="entry.kind === 'entry'"
                       v-model="form.bootMode"
                       :items="BOOT_MODE_OPTIONS"
-                      label="启动加载方式"
+                      :label="t('memories.create.bootModeAria')"
                     />
-                    <span v-else class="text-xs text-muted">会话摘要不支持设为启动加载</span>
+                    <span v-else class="text-xs text-muted">{{ te('episodeNoBootMode') }}</span>
                     <template v-if="entry.kind === 'entry'" #help>
                       <span>{{ bootModeDescriptions[form.bootMode] }}</span>
                     </template>
                   </UFormField>
                 </div>
 
-                <UFormField label="适用场景">
+                <UFormField :label="t('memories.create.fieldScope')">
                   <SceneScopePicker v-model="scope" :facets="facets" />
                 </UFormField>
 
                 <div class="grid gap-3 sm:grid-cols-2">
-                  <UFormField
-                    :label="entry.kind === 'episode' ? '信号要点（可选）' : '召回时机（可选）'"
-                  >
+                  <UFormField :label="disclosureOptionalLabel">
                     <UInput v-model="form.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
                   </UFormField>
-                  <UFormField label="有效期（可选）">
+                  <UFormField :label="t('memories.create.fieldValidToOptional')">
                     <UInput
                       v-model="form.validTo"
                       type="datetime-local"
@@ -2471,7 +2446,7 @@ defineExpose({
             </div>
 
             <NoteLine v-if="editBootWarnings.length" tone="warning">
-              {{ editBootWarnings.map((w) => w.message).join('；') }}
+              {{ joinWarn(editBootWarnings) }}
               <template v-if="editBootWarnings.some((w) => w.code === 'pinned_oversized')" #actions>
                 <UButton
                   size="xs"
@@ -2480,7 +2455,7 @@ defineExpose({
                   :icon="icons.bookmark"
                   @click="form.bootMode = 'index'"
                 >
-                  改为目录常驻
+                  {{ t('memories.create.switchToIndex') }}
                 </UButton>
               </template>
             </NoteLine>
@@ -2496,7 +2471,7 @@ defineExpose({
                   variant="outline"
                   :icon="icons.links"
                 >
-                  插入双链
+                  {{ te('insertLink') }}
                 </UButton>
                 <template #content>
                   <div class="k-popover picker-pop">
@@ -2505,7 +2480,7 @@ defineExpose({
                         v-model="linkQueryInput"
                         size="xs"
                         :icon="icons.search"
-                        placeholder="搜索标题或短 ID…"
+                        :placeholder="te('linkSearchPlaceholder')"
                         class="w-full"
                       />
                     </div>
@@ -2519,7 +2494,12 @@ defineExpose({
                         <button
                           type="button"
                           class="link-picker-item flex w-full items-center gap-2 px-1.5 py-1.5 text-left hover:bg-elevated"
-                          :title="`${item.title}（${item.shortId}）`"
+                          :title="
+                            t('memories.links.itemTitle', {
+                              title: item.title,
+                              shortId: item.shortId,
+                            })
+                          "
                           @click="insertWikiLink(item.shortId)"
                         >
                           <span class="truncate">{{ item.title }}</span>
@@ -2529,7 +2509,7 @@ defineExpose({
                         v-if="!linkMatches.isPending.value && !linkMatches.data.value?.items.length"
                         class="py-3 text-center text-xs text-muted"
                       >
-                        暂无匹配记忆
+                        {{ te('noMatchingMemories') }}
                       </li>
                     </ul>
                   </div>
@@ -2544,7 +2524,7 @@ defineExpose({
                   variant="outline"
                   :icon="icons.credentials"
                 >
-                  插入凭据
+                  {{ te('insertCred') }}
                 </UButton>
                 <template #content>
                   <div class="k-popover picker-pop">
@@ -2553,7 +2533,7 @@ defineExpose({
                         v-model="credQuery"
                         size="xs"
                         :icon="icons.search"
-                        placeholder="搜索名称、标识或字段…"
+                        :placeholder="te('credSearchPlaceholder')"
                         class="w-full"
                       />
                     </div>
@@ -2577,7 +2557,11 @@ defineExpose({
                             :key="field.name"
                             type="button"
                             class="cred-field-chip"
-                            :title="`插入 ${formatCredentialPlaceholder(cred, field.name)}`"
+                            :title="
+                              te('insertCredFieldTitle', {
+                                placeholder: formatCredentialPlaceholder(cred, field.name),
+                              })
+                            "
                             @click="
                               insertCredentialPlaceholder(
                                 formatCredentialPlaceholder(cred, field.name),
@@ -2600,7 +2584,7 @@ defineExpose({
                         v-if="!credentialsList.isPending.value && !filteredCredentials.length"
                         class="py-3 text-center text-xs text-muted"
                       >
-                        {{ credQuery.trim() ? '暂无匹配凭据' : '暂无凭据' }}
+                        {{ credQuery.trim() ? te('noMatchingCreds') : te('noCreds') }}
                       </li>
                     </ul>
                     <div class="k-popover-foot picker-pop-foot">
@@ -2613,7 +2597,7 @@ defineExpose({
                         class="w-full justify-center"
                         @click="openCaptureToInsert"
                       >
-                        新建凭据并插入
+                        {{ t('memories.create.insertNewCred') }}
                       </UButton>
                     </div>
                   </div>
@@ -2628,15 +2612,11 @@ defineExpose({
                 variant="outline"
                 :icon="icons.lock"
                 :disabled="!hasSelectedText"
-                :title="
-                  hasSelectedText
-                    ? '将当前选中文本转存为托管凭据并原地替换为占位符'
-                    : '先在正文选中一段敏感文本再转存'
-                "
+                :title="selectionCaptureTitle"
                 @mousedown.prevent
                 @click="openCaptureForSelection"
               >
-                转存选中内容
+                {{ te('captureSelection') }}
               </UButton>
 
               <div class="toolbar-right">
@@ -2650,12 +2630,12 @@ defineExpose({
                   :aria-pressed="syncScroll"
                   @click="syncScroll = !syncScroll"
                 >
-                  同步滚动
+                  {{ te('syncScroll') }}
                 </UButton>
                 <SegmentedChoice
                   v-model="editView"
                   :items="visibleEditViewOptions"
-                  label="编辑区视图模式"
+                  :label="te('viewModeAria')"
                   compact
                 />
               </div>
@@ -2666,11 +2646,9 @@ defineExpose({
                 <div class="pane-head">
                   <span class="pane-head-lead">
                     <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
-                    <span>Markdown 源码</span>
+                    <span>{{ te('markdownSource') }}</span>
                   </span>
-                  <span class="pane-head-meta tabular-nums">
-                    {{ sourceLineCount }} 行 · {{ form.content.length.toLocaleString() }} 字
-                  </span>
+                  <span class="pane-head-meta tabular-nums">{{ sourceStatsText }}</span>
                 </div>
                 <UTextarea
                   ref="contentRef"
@@ -2680,7 +2658,7 @@ defineExpose({
                   :autoresize="editView === 'edit'"
                   :maxrows="editView === 'edit' ? 36 : undefined"
                   class="source-input w-full font-mono"
-                  aria-label="正文"
+                  :aria-label="te('fieldContent')"
                   @select="syncEditorSelection(true)"
                   @mouseup="syncEditorSelection()"
                   @keyup="syncEditorSelection()"
@@ -2693,10 +2671,10 @@ defineExpose({
                 <div class="pane-head">
                   <span class="pane-head-lead">
                     <UIcon :name="icons.reveal" class="k-icon-13" aria-hidden="true" />
-                    <span>排版预览</span>
+                    <span>{{ te('viewPreviewTitle') }}</span>
                   </span>
                   <span v-if="duplicateLeadingHeadingHidden" class="k-truncate pane-h1-hint">
-                    已隐藏与标题重复的首行一级标题
+                    {{ te('duplicateH1Hidden') }}
                   </span>
                 </div>
                 <div ref="previewScrollRef" class="preview-scroll">
@@ -2714,13 +2692,17 @@ defineExpose({
               </div>
             </div>
 
-            <UFormField v-if="isPhone" label="变更说明（可选）" class="mobile-change-note-field">
+            <UFormField
+              v-if="isPhone"
+              :label="te('changeNoteOptional')"
+              class="mobile-change-note-field"
+            >
               <UInput
                 id="entry-change-summary"
                 v-model="form.changeSummary"
                 size="sm"
                 :maxlength="CHANGE_SUMMARY_MAX"
-                placeholder="简述本次改动原因"
+                :placeholder="te('changeNotePlaceholder')"
                 class="w-full"
               />
             </UFormField>
@@ -2732,20 +2714,22 @@ defineExpose({
               :changes="dirtyChanges"
               always-show
               submit-type="button"
-              discard-label="放弃"
+              :discard-label="te('discard')"
               :save-shortcut="SAVE_SHORTCUT_KEYS"
               @discard="requestCancelEditing"
               @save="save()"
             >
               <template v-if="!isPhone" #extra>
                 <div class="change-note-bar">
-                  <label for="entry-change-summary" class="change-note-label">变更说明</label>
+                  <label for="entry-change-summary" class="change-note-label">{{
+                    te('changeNote')
+                  }}</label>
                   <UInput
                     id="entry-change-summary"
                     v-model="form.changeSummary"
                     size="sm"
                     :maxlength="CHANGE_SUMMARY_MAX"
-                    placeholder="可选：简述本次改动原因"
+                    :placeholder="te('changeNotePlaceholderOptional')"
                     class="flex-1"
                   />
                 </div>
@@ -2797,7 +2781,7 @@ defineExpose({
                         class="k-icon-14 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>元信息详情</span>
+                      <span>{{ te('metaDetails') }}</span>
                     </span>
                     <span class="k-truncate mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
                   </button>
@@ -2805,10 +2789,12 @@ defineExpose({
                     <div v-if="entry.kind === 'episode' || isDeleted">
                       <dt>
                         <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
-                        <span>场景</span>
+                        <span>{{ te('metaScope') }}</span>
                       </dt>
                       <dd>
-                        <span v-if="!scopeTags.length" class="text-muted">全局通用</span>
+                        <span v-if="!scopeTags.length" class="text-muted">{{
+                          t('memories.scope.global')
+                        }}</span>
                         <span v-else class="tag-row">
                           <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
                         </span>
@@ -2817,7 +2803,7 @@ defineExpose({
                     <div v-if="entry.topics.length">
                       <dt>
                         <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
-                        <span>主题</span>
+                        <span>{{ t('memories.create.fieldTopics') }}</span>
                       </dt>
                       <dd class="tag-row">
                         <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
@@ -2828,14 +2814,14 @@ defineExpose({
                     <div v-if="entry.disclosure">
                       <dt>
                         <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ entry.kind === 'episode' ? '信号要点' : '召回时机' }}</span>
+                        <span>{{ disclosureLabel }}</span>
                       </dt>
                       <dd>{{ entry.disclosure }}</dd>
                     </div>
                     <div v-if="latestChangeText">
                       <dt>
                         <UIcon :name="icons.history" class="k-icon-12" aria-hidden="true" />
-                        <span>最近变更</span>
+                        <span>{{ te('latestChange') }}</span>
                       </dt>
                       <dd>
                         <WikiText
@@ -2849,7 +2835,7 @@ defineExpose({
                     <div v-if="entry.validTo">
                       <dt>
                         <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
-                        <span>有效期</span>
+                        <span>{{ te('fieldValidTo') }}</span>
                       </dt>
                       <dd :class="{ 'text-warning': expiredNow }">
                         {{ formatTime(entry.validTo) }}
@@ -2858,7 +2844,7 @@ defineExpose({
                     <div v-if="entry.verifiedAt">
                       <dt>
                         <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
-                        <span>已核实</span>
+                        <span>{{ te('verified') }}</span>
                       </dt>
                       <dd :title="formatTime(entry.verifiedAt)">
                         {{ formatRelative(entry.verifiedAt) }}
@@ -2874,10 +2860,12 @@ defineExpose({
                 <div v-if="entry.kind === 'episode' || isDeleted">
                   <dt>
                     <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
-                    <span>场景</span>
+                    <span>{{ te('metaScope') }}</span>
                   </dt>
                   <dd>
-                    <span v-if="!scopeTags.length" class="text-muted">全局通用</span>
+                    <span v-if="!scopeTags.length" class="text-muted">{{
+                      t('memories.scope.global')
+                    }}</span>
                     <span v-else class="tag-row">
                       <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
                     </span>
@@ -2886,7 +2874,7 @@ defineExpose({
                 <div v-if="entry.topics.length">
                   <dt>
                     <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
-                    <span>主题</span>
+                    <span>{{ t('memories.create.fieldTopics') }}</span>
                   </dt>
                   <dd class="tag-row">
                     <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
@@ -2897,21 +2885,21 @@ defineExpose({
                 <div v-if="entry.disclosure">
                   <dt>
                     <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ entry.kind === 'episode' ? '信号要点' : '召回时机' }}</span>
+                    <span>{{ disclosureLabel }}</span>
                   </dt>
                   <dd>{{ entry.disclosure }}</dd>
                 </div>
                 <div v-if="entry.validTo">
                   <dt>
                     <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
-                    <span>有效期</span>
+                    <span>{{ te('fieldValidTo') }}</span>
                   </dt>
                   <dd :class="{ 'text-warning': expiredNow }">{{ formatTime(entry.validTo) }}</dd>
                 </div>
                 <div v-if="entry.verifiedAt">
                   <dt>
                     <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
-                    <span>已核实</span>
+                    <span>{{ te('verified') }}</span>
                   </dt>
                   <dd :title="formatTime(entry.verifiedAt)">
                     {{ formatRelative(entry.verifiedAt) }}
@@ -2922,11 +2910,11 @@ defineExpose({
               <section
                 v-if="entry.summary?.trim()"
                 class="k-callout summary-block"
-                aria-label="现行概要"
+                :aria-label="te('fieldSummary')"
               >
                 <span class="summary-label">
                   <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>现行概要</span>
+                  <span>{{ te('fieldSummary') }}</span>
                 </span>
                 <p>
                   <WikiText
@@ -2938,9 +2926,7 @@ defineExpose({
               </section>
 
               <NoteLine v-if="!isDeleted && missingCredentialRefs.length" tone="warning">
-                正文引用了
-                {{ missingCredentialRefs.length }}
-                处未找到的凭据或字段，可在正文中就地补建或由右侧处理。
+                {{ te('missingCredsNotice', { count: missingCredentialRefs.length }) }}
                 <template #actions>
                   <UButton
                     size="xs"
@@ -2954,7 +2940,7 @@ defineExpose({
                       })
                     "
                   >
-                    补建缺失凭据
+                    {{ te('createMissingCred') }}
                   </UButton>
                 </template>
               </NoteLine>
@@ -2985,7 +2971,7 @@ defineExpose({
                         class="k-icon-14 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>近期演进（近 {{ recentHistory.length }} 条）</span>
+                      <span>{{ te('recentEvolutionCount', { count: recentHistory.length }) }}</span>
                     </span>
                   </summary>
                   <ol class="evolution-list">
@@ -3000,7 +2986,7 @@ defineExpose({
                       >
                         <span class="evolution-meta">
                           <span v-if="ev.version !== null" class="font-mono">
-                            版本 {{ ev.version }}
+                            {{ te('version', { version: ev.version }) }}
                           </span>
                           <span v-else>{{ eventTypeLabels[ev.eventType] }}</span>
                           <span>{{ formatHistoryActorLabel(ev.actor, ev.actorMeta) }}</span>
@@ -3045,19 +3031,19 @@ defineExpose({
               v-if="hasSideRail"
               ref="readRailRef"
               class="k-read-rail"
-              aria-label="文档辅助导航"
+              :aria-label="te('sideRailAria')"
             >
               <div
                 class="k-splitter rail-splitter"
                 :class="{ 'is-resizing': railResizing }"
                 role="separator"
                 aria-orientation="vertical"
-                aria-label="拖动调节右侧辅助栏宽度"
+                :aria-label="te('railSplitterAria')"
                 :aria-valuenow="ariaRailWidth"
                 :aria-valuemin="RAIL_WIDTH_MIN"
                 :aria-valuemax="maxRailWidth"
                 tabindex="0"
-                title="拖动调节宽度，双击恢复自适应"
+                :title="te('railSplitterTitle')"
                 @pointerdown="startRailResize"
                 @dblclick="resetRailWidth"
                 @keydown="onRailSplitterKeydown"
@@ -3077,7 +3063,7 @@ defineExpose({
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>小节目录</span>
+                    <span>{{ te('outlineHeading') }}</span>
                     <span class="k-count">{{ outline.length }}</span>
                   </h2>
                   <ol class="outline-list">
@@ -3115,7 +3101,7 @@ defineExpose({
                         class="k-icon-13 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>近期演进</span>
+                      <span>{{ te('recentEvolution') }}</span>
                       <span class="k-count">{{ railHistory.length }}</span>
                     </h2>
                     <button
@@ -3123,7 +3109,7 @@ defineExpose({
                       class="text-primary rail-more-link"
                       @click="openHistory()"
                     >
-                      全部历史
+                      {{ te('allHistory') }}
                     </button>
                   </div>
                   <div v-else class="rail-disclosure-head">
@@ -3145,7 +3131,7 @@ defineExpose({
                         class="k-icon-13 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>近期演进</span>
+                      <span>{{ te('recentEvolution') }}</span>
                       <span class="k-count">{{ railHistory.length }}</span>
                     </button>
                     <button
@@ -3153,7 +3139,7 @@ defineExpose({
                       class="text-primary rail-more-link"
                       @click="openHistory()"
                     >
-                      全部历史
+                      {{ te('allHistory') }}
                     </button>
                   </div>
                   <div
@@ -3171,9 +3157,9 @@ defineExpose({
                           @keydown.space.prevent.self="openHistory(ev.id)"
                         >
                           <span class="rail-history-meta">
-                            <span v-if="ev.version !== null" class="font-mono"
-                              >版本 {{ ev.version }}</span
-                            >
+                            <span v-if="ev.version !== null" class="font-mono">
+                              {{ te('version', { version: ev.version }) }}
+                            </span>
                             <span v-else>{{ eventTypeLabels[ev.eventType] }}</span>
                             <time :datetime="ev.occurredAt ?? ev.createdAt">
                               {{ formatRelative(ev.occurredAt ?? ev.createdAt) }}
@@ -3236,13 +3222,9 @@ defineExpose({
 
       <ConsequenceModal
         :open="deleteModal !== null"
-        :title="deleteModal === 'permanent' ? '彻底删除这条记忆？' : '移入回收站？'"
-        :consequences="
-          deleteModal === 'permanent'
-            ? ['正文、历史记录与关联链接将被永久清除，无法恢复。']
-            : ['移入回收站后不再参与召回与启动加载。']
-        "
-        :action="deleteModal === 'permanent' ? '彻底删除' : '移入回收站'"
+        :title="deleteModalCopy.title"
+        :consequences="[deleteModalCopy.consequence]"
+        :action="deleteModalCopy.action"
         :action-icon="icons.remove"
         :busy="deleteBusy"
         :error="deleteError"
@@ -3262,8 +3244,8 @@ defineExpose({
         :preserve-default-ref="inlineCapture.preserveDefaultRef"
         :default-realms="mode === 'edit' ? scope.realms : (entry.realms ?? [])"
         silent-success-toast
-        :title="inlineCapture.title"
-        :action-label="inlineCapture.actionLabel"
+        :title="inlineCaptureUi.title"
+        :action-label="inlineCaptureUi.action"
         @saved="onInlineCredentialSaved"
       />
     </template>

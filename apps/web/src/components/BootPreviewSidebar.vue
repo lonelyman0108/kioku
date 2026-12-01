@@ -2,6 +2,7 @@
 import type { ApiKeyView, BootPreviewResponse } from '@kioku/contracts'
 import { computed, ref, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
@@ -79,8 +80,8 @@ watch(runtime, (val) => {
 const keyOptions = computed<KeySelectItem[]>(() => [
   {
     value: NONE_KEY,
-    label: '不限访问密钥',
-    description: '无场域与客户端上限限制',
+    label: t('memories.boot.unlimitedKey'),
+    description: t('memories.boot.unlimitedKeyDesc'),
     runtimeFamily: null,
   },
   ...props.keys.map((k) => ({
@@ -94,28 +95,28 @@ const keyOptions = computed<KeySelectItem[]>(() => [
 const keyTraits = computed(() => buildKeyTraits(props.selectedKey))
 
 const envOptions = computed(() => [
-  { value: DEFAULT_OVERRIDE, label: '沿用默认' },
+  { value: DEFAULT_OVERRIDE, label: t('memories.boot.followDefault') },
   ...props.envSuggestions.map((slug) => ({
     value: slug,
     label: envDisplayName(slug) === slug ? slug : `${envDisplayName(slug)} · ${slug}`,
   })),
-  { value: CUSTOM_OVERRIDE, label: '自定义环境' },
+  { value: CUSTOM_OVERRIDE, label: t('memories.boot.customEnv') },
 ])
 
 const realmOptions = computed(() => [
-  { value: DEFAULT_OVERRIDE, label: '沿用默认' },
+  { value: DEFAULT_OVERRIDE, label: t('memories.boot.followDefault') },
   ...props.realmSuggestions.map((slug) => ({ value: slug, label: slug })),
-  { value: CUSTOM_OVERRIDE, label: '自定义场域' },
+  { value: CUSTOM_OVERRIDE, label: t('memories.boot.customRealm') },
 ])
 
 const runtimeOptions = computed<RuntimeSelectItem[]>(() => [
-  { value: DEFAULT_OVERRIDE, label: '沿用默认', runtimeFamily: null },
+  { value: DEFAULT_OVERRIDE, label: t('memories.boot.followDefault'), runtimeFamily: null },
   ...props.runtimeSuggestions.map((slug) => ({
     value: slug,
     label: runtimeName(slug),
     runtimeFamily: slug,
   })),
-  { value: CUSTOM_OVERRIDE, label: '自定义客户端', runtimeFamily: null },
+  { value: CUSTOM_OVERRIDE, label: t('memories.boot.customRuntime'), runtimeFamily: null },
 ])
 
 const envSelectValue = computed({
@@ -189,9 +190,9 @@ function onClearOverrides() {
 </script>
 
 <template>
-  <aside class="sidebar-stack" aria-label="模拟条件与预算仪表盘">
+  <aside class="sidebar-stack" :aria-label="t('memories.boot.sidebarAria')">
     <div class="controls-block">
-      <UFormField label="访问密钥">
+      <UFormField :label="t('memories.boot.fieldKey')">
         <USelect v-model="keyId" :items="keyOptions" value-key="value" size="sm" class="w-full">
           <template #leading>
             <RuntimeIcon
@@ -211,7 +212,7 @@ function onClearOverrides() {
         </div>
       </UFormField>
 
-      <UFormField label="当前项目">
+      <UFormField :label="t('memories.boot.fieldProject')">
         <BootProjectCombobox v-model="project" :projects="projectSuggestions" />
       </UFormField>
 
@@ -224,7 +225,7 @@ function onClearOverrides() {
         >
           <span class="override-toggle-main">
             <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span>场景覆盖</span>
+            <span>{{ t('memories.boot.overridesToggle') }}</span>
             <span v-if="overrideCount > 0" class="override-count tabular-nums">
               {{ overrideCount }}
             </span>
@@ -237,7 +238,7 @@ function onClearOverrides() {
         </button>
 
         <div v-if="advancedOpen" class="override-body">
-          <UFormField label="环境" :error="envError">
+          <UFormField :label="t('memories.boot.fieldEnv')" :error="envError">
             <USelect
               v-model="envSelectValue"
               :items="envOptions"
@@ -250,13 +251,13 @@ function onClearOverrides() {
               v-if="customEnvMode"
               v-model="env"
               size="xs"
-              placeholder="例如 home-24"
-              aria-label="自定义环境标识"
+              :placeholder="t('memories.boot.customEnvPlaceholder')"
+              :aria-label="t('memories.boot.customEnvAria')"
               class="mt-1.5 w-full"
             />
           </UFormField>
 
-          <UFormField label="场域焦点" :error="realmError">
+          <UFormField :label="t('memories.boot.fieldRealmFocus')" :error="realmError">
             <USelect
               v-model="realmSelectValue"
               :items="realmOptions"
@@ -269,13 +270,13 @@ function onClearOverrides() {
               v-if="customRealmMode"
               v-model="realm"
               size="xs"
-              placeholder="例如 work / ops"
-              aria-label="自定义场域标识"
+              :placeholder="t('memories.boot.customRealmPlaceholder')"
+              :aria-label="t('memories.boot.customRealmAria')"
               class="mt-1.5 w-full"
             />
           </UFormField>
 
-          <UFormField label="客户端" :error="runtimeError">
+          <UFormField :label="t('memories.boot.fieldRuntime')" :error="runtimeError">
             <USelect
               v-model="runtimeSelectValue"
               :items="runtimeOptions"
@@ -315,15 +316,15 @@ function onClearOverrides() {
               v-if="customRuntimeMode"
               v-model="runtime"
               size="xs"
-              placeholder="输入自定义客户端标识"
-              aria-label="自定义客户端标识"
+              :placeholder="t('memories.boot.customRuntimePlaceholder')"
+              :aria-label="t('memories.boot.customRuntimeAria')"
               class="mt-1.5 w-full"
             />
           </UFormField>
 
           <span v-if="realmBlocked" class="k-tag is-err realm-warn">
             <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
-            <span>所选场域不在该密钥允许范围内，已自动回退</span>
+            <span>{{ t('memories.boot.realmBlockedWarn') }}</span>
           </span>
 
           <div class="override-foot">
@@ -337,7 +338,7 @@ function onClearOverrides() {
               "
               @click="onClearOverrides"
             >
-              清除覆盖
+              {{ t('memories.boot.clearOverrides') }}
             </UButton>
           </div>
         </div>

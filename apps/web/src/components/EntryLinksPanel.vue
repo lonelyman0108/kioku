@@ -3,6 +3,7 @@ import type { EntryLinkNeighbor } from '@kioku/contracts'
 import { computed } from 'vue'
 
 import { icons } from '../icons'
+import { t } from '../i18n'
 import { entryKindLabels } from '../labels'
 import SectionHeading from './ui/SectionHeading.vue'
 import WikiText from './ui/WikiText.vue'
@@ -43,7 +44,12 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
 <template>
   <div v-if="outboundLinks.length || backlinks.length" class="links-panel" :class="{ compact }">
     <section v-if="outboundLinks.length" class="links-section">
-      <SectionHeading title="出链" :icon="icons.promote" :level="3" :compact="compact">
+      <SectionHeading
+        :title="t('memories.links.outbound')"
+        :icon="icons.promote"
+        :level="3"
+        :compact="compact"
+      >
         <template #hint>
           <span class="k-count">{{ outboundLinks.length }}</span>
         </template>
@@ -53,7 +59,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
           <button
             type="button"
             class="link-row"
-            :title="`${item.title}（${item.shortId}）`"
+            :title="t('memories.links.itemTitle', { title: item.title, shortId: item.shortId })"
             @click="emit('open', item.shortId)"
           >
             <span class="link-head">
@@ -79,7 +85,12 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
     </section>
 
     <section v-if="backlinks.length" class="links-section">
-      <SectionHeading title="反链" :icon="icons.backlink" :level="3" :compact="compact">
+      <SectionHeading
+        :title="t('memories.links.backlinks')"
+        :icon="icons.backlink"
+        :level="3"
+        :compact="compact"
+      >
         <template #hint>
           <span class="k-count">{{ backlinks.length }}</span>
         </template>
@@ -89,7 +100,7 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
           <button
             type="button"
             class="link-row"
-            :title="`${item.title}（${item.shortId}）`"
+            :title="t('memories.links.itemTitle', { title: item.title, shortId: item.shortId })"
             @click="emit('open', item.shortId)"
           >
             <span class="link-head">

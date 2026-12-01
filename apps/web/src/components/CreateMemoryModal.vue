@@ -8,8 +8,10 @@ import {
   ENTRY_TITLE_NEW_MAX,
   EntrySummary,
   lintEntryHygiene,
+  localizeContractMessage,
   NewEntryTitle,
   normalizeSlugList,
+  PINNED_FULL_SOFT_WARN_CHARS,
   TOPICS_MAX,
   TopicTag,
   type BootMode,
@@ -22,6 +24,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { replaceMatchAtRange } from '../credentials'
+import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels } from '../labels'
@@ -76,17 +79,19 @@ const captureTarget = ref<SecretMatch | null>(null)
 const captureMode = ref<'replace' | 'insert'>('replace')
 const discardConfirmOpen = ref(false)
 
-const CONTENT_TAB_OPTIONS: { value: 'edit' | 'preview'; label: string; icon: string }[] = [
-  { value: 'edit', label: '编辑', icon: icons.edit },
-  { value: 'preview', label: '预览', icon: icons.reveal },
-]
+const CONTENT_TAB_OPTIONS = computed<{ value: 'edit' | 'preview'; label: string; icon: string }[]>(
+  () => [
+    { value: 'edit', label: t('memories.create.tabEdit'), icon: icons.edit },
+    { value: 'preview', label: t('memories.create.tabPreview'), icon: icons.reveal },
+  ],
+)
 
-const BOOT_MODE_OPTIONS: { value: BootMode; label: string; icon: string }[] = BOOT_MODES.map(
-  (value) => ({
+const BOOT_MODE_OPTIONS = computed<{ value: BootMode; label: string; icon: string }[]>(() =>
+  BOOT_MODES.map((value) => ({
     value,
     label: bootModeLabels[value],
     icon: bootModeIcons[value],
-  }),
+  })),
 )
 
 const { getKbdKey } = useKbd()
@@ -102,9 +107,13 @@ const attrsSummary = computed(() => {
     scope.value.realms.length +
     scope.value.projects.length +
     scope.value.runtimes.length
-  parts.push(scopeCount > 0 ? `${scopeCount} 项场景限定` : '全局通用')
-  if (form.disclosure.trim()) parts.push('已设召回时机')
-  if (form.validTo) parts.push('已设有效期')
+  parts.push(
+    scopeCount > 0
+      ? t('memories.create.scopeCount', { count: scopeCount })
+      : t('memories.scope.global'),
+  )
+  if (form.disclosure.trim()) parts.push(t('memories.create.recallCueSet'))
+  if (form.validTo) parts.push(t('memories.create.validToSet'))
   return parts.join(' · ')
 })
 
@@ -227,10 +236,16 @@ function openInsertNewCredential() {
 function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
   if (captureMode.value === 'replace' && captureTarget.value) {
     form.content = replaceMatchAtRange(form.content, captureTarget.value, payload.placeholder)
-    toast.add({ title: `已转存并替换为 ${payload.placeholder}`, color: 'success' })
+    toast.add({
+      title: t('memories.create.toastReplaced', { placeholder: payload.placeholder }),
+      color: 'success',
+    })
   } else {
     insertSnippetAtCursor(payload.placeholder)
-    toast.add({ title: `已新建凭据并插入 ${payload.placeholder}`, color: 'success' })
+    toast.add({
+      title: t('memories.create.toastInserted', { placeholder: payload.placeholder }),
+      color: 'success',
+    })
   }
   captureTarget.value = null
 }
@@ -244,7 +259,20 @@ const bootWarnings = computed(() =>
     realms: scope.value.realms,
     projects: scope.value.projects,
     runtimes: scope.value.runtimes,
-  }).filter((w) => w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary'),
+  })
+    .filter((w) => w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary')
+    .map((w) => ({
+      code: w.code,
+      message:
+        w.code === 'pinned_oversized'
+          ? t('memories.editor.warnPinnedOversized', {
+              count: form.content.length,
+              limit: PINNED_FULL_SOFT_WARN_CHARS,
+            })
+          : form.bootMode === 'index'
+            ? t('memories.editor.warnIndexMissingSummary')
+            : t('memories.editor.warnFullMissingSummary', { count: form.content.length }),
+    })),
 )
 const titleHint = computed(() => analyzeTitleHint(form.title, form.content, 'create'))
 
@@ -254,28 +282,39 @@ function applyCleanTitle() {
   form.title = split.cleanTitle
 }
 
+function localizeIssue(issues: readonly { message: string }[], fallbackKey: WebMessageKey): string {
+  const msg = issues[0]?.message
+  return msg ? localizeContractMessage(msg, activeLocale.value) : t(fallbackKey)
+}
+
 const validationProblem = computed(() => {
   if (form.title.trim()) {
     const parsed = NewEntryTitle.safeParse(form.title)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '标题格式有误'
+    if (!parsed.success) return localizeIssue(parsed.error.issues, 'memories.create.invalidTitle')
   }
   if (form.summary.trim()) {
     const parsed = EntrySummary.safeParse(form.summary)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '现行概要格式有误'
+    if (!parsed.success) return localizeIssue(parsed.error.issues, 'memories.create.invalidSummary')
   }
   if (form.disclosure.trim()) {
     const parsed = Disclosure.safeParse(form.disclosure)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '召回时机格式有误'
+    if (!parsed.success) {
+      return localizeIssue(parsed.error.issues, 'memories.create.invalidRecallCue')
+    }
   }
   if (form.content.length > ENTRY_CONTENT_MAX) {
-    return `正文最多 ${ENTRY_CONTENT_MAX.toLocaleString()} 字`
+    return t('memories.create.contentTooLong', {
+      max: ENTRY_CONTENT_MAX.toLocaleString(intlLocale.value),
+    })
   }
-  if (form.topics.length > TOPICS_MAX) return `主题标签最多 ${TOPICS_MAX} 个`
+  if (form.topics.length > TOPICS_MAX) {
+    return t('memories.create.topicsTooMany', { max: TOPICS_MAX })
+  }
   for (const tag of form.topics) {
     const parsed = TopicTag.safeParse(tag)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '主题标签格式有误'
+    if (!parsed.success) return localizeIssue(parsed.error.issues, 'memories.create.invalidTopic')
   }
-  if (form.validTo && validToTooSoon(form.validTo)) return '有效期须晚于当前时间至少 1 分钟'
+  if (form.validTo && validToTooSoon(form.validTo)) return t('memories.create.validToTooSoon')
   return null
 })
 
@@ -306,7 +345,7 @@ async function submit() {
     open.value = false
     emit('created', detail)
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '新建失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('memories.create.failed')
   } finally {
     saving.value = false
   }
@@ -345,7 +384,7 @@ onBeforeUnmount(() => {
 <template>
   <UModal
     :open="open"
-    title="新建记忆"
+    :title="t('memories.create.title')"
     :dismissible="!saving && !captureModalOpen && !discardConfirmOpen && !hasUnsavedDraft"
     :close="!saving"
     :ui="{ content: 'max-w-3xl sm:max-w-3xl' }"
@@ -355,11 +394,11 @@ onBeforeUnmount(() => {
     <template #body>
       <div class="space-y-4">
         <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="标题">
+          <UFormField :label="t('memories.create.fieldTitle')">
             <template #label>
               <span class="field-label">
                 <UIcon :name="icons.heading" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>标题</span>
+                <span>{{ t('memories.create.fieldTitle') }}</span>
               </span>
             </template>
             <UInput v-model="form.title" :maxlength="ENTRY_TITLE_NEW_MAX" class="w-full" />
@@ -375,28 +414,36 @@ onBeforeUnmount(() => {
                   :icon="icons.split"
                   @click="applyCleanTitle"
                 >
-                  精简为短标题
+                  {{ t('memories.create.trimTitle') }}
                 </UButton>
               </div>
-              <span v-else>留空时自动提取正文首个标题或短 ID</span>
+              <span v-else>{{ t('memories.create.titleHelp') }}</span>
             </template>
           </UFormField>
-          <UFormField label="主题">
+          <UFormField :label="t('memories.create.fieldTopics')">
             <template #label>
               <span class="field-label">
                 <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>主题</span>
+                <span>{{ t('memories.create.fieldTopics') }}</span>
               </span>
             </template>
-            <UInputTags v-model="form.topics" add-on-blur placeholder="输入后回车" class="w-full" />
+            <UInputTags
+              v-model="form.topics"
+              add-on-blur
+              :placeholder="t('memories.create.topicsPlaceholder')"
+              class="w-full"
+            />
           </UFormField>
         </div>
 
-        <UFormField label="现行概要（可选）" help="1–2 句概括当前结论，用于启动加载与列表预览">
+        <UFormField
+          :label="t('memories.create.fieldSummaryOptional')"
+          :help="t('memories.create.summaryHelp')"
+        >
           <template #label>
             <span class="field-label">
               <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>现行概要（可选）</span>
+              <span>{{ t('memories.create.fieldSummaryOptional') }}</span>
             </span>
           </template>
           <UTextarea
@@ -406,7 +453,7 @@ onBeforeUnmount(() => {
             :maxrows="3"
             :maxlength="ENTRY_SUMMARY_MAX"
             :ui="{ base: 'py-[5px] text-sm/5 resize-none' }"
-            placeholder="例如：生产环境统一使用 Docker Compose 部署，反向代理监听本机回环端口。"
+            :placeholder="t('memories.create.summaryPlaceholder')"
             class="w-full"
           />
         </UFormField>
@@ -417,7 +464,7 @@ onBeforeUnmount(() => {
           <div class="content-head">
             <span class="content-label">
               <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>正文（Markdown）</span>
+              <span>{{ t('memories.create.fieldContentMarkdown') }}</span>
             </span>
             <div class="content-head-actions">
               <UButton
@@ -429,12 +476,12 @@ onBeforeUnmount(() => {
                 :icon="icons.credentials"
                 @click="openInsertNewCredential"
               >
-                新建凭据并插入
+                {{ t('memories.create.insertNewCred') }}
               </UButton>
               <SegmentedChoice
                 v-model="contentTab"
                 :items="CONTENT_TAB_OPTIONS"
-                label="正文编辑与预览切换"
+                :label="t('memories.create.contentTabAria')"
                 compact
               />
             </div>
@@ -446,13 +493,13 @@ onBeforeUnmount(() => {
             :rows="9"
             autoresize
             :maxrows="18"
-            placeholder="输入正文内容，可用 [[m-xxxxxx]] 关联记忆或 {{cred:slug}} 引用凭据"
-            aria-label="正文（Markdown）"
+            :placeholder="t('memories.create.contentPlaceholder')"
+            :aria-label="t('memories.create.fieldContentMarkdown')"
             class="w-full font-mono"
           />
           <div v-else class="create-preview-box">
             <MemoryContent v-if="form.content.trim()" width="full" :content="form.content" />
-            <p v-else class="text-xs text-muted">尚未填写正文内容</p>
+            <p v-else class="text-xs text-muted">{{ t('memories.create.previewEmpty') }}</p>
           </div>
         </div>
 
@@ -460,12 +507,12 @@ onBeforeUnmount(() => {
           <div class="flex flex-wrap items-center gap-3">
             <span class="content-label">
               <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>启动加载</span>
+              <span>{{ t('memories.create.fieldBootMode') }}</span>
             </span>
             <SegmentedChoice
               v-model="form.bootMode"
               :items="BOOT_MODE_OPTIONS"
-              label="启动加载方式"
+              :label="t('memories.create.bootModeAria')"
               compact
             />
           </div>
@@ -473,7 +520,7 @@ onBeforeUnmount(() => {
         </div>
 
         <NoteLine v-if="bootWarnings.length" tone="warning">
-          {{ bootWarnings.map((w) => w.message).join('；') }}
+          {{ bootWarnings.map((w) => w.message).join(t('memories.editor.semicolonSep')) }}
           <template v-if="bootWarnings.some((w) => w.code === 'pinned_oversized')" #actions>
             <UButton
               size="xs"
@@ -482,7 +529,7 @@ onBeforeUnmount(() => {
               :icon="icons.bookmark"
               @click="form.bootMode = 'index'"
             >
-              改为目录常驻
+              {{ t('memories.create.switchToIndex') }}
             </UButton>
           </template>
         </NoteLine>
@@ -502,21 +549,24 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
               <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-              <span>适用场景与有效期</span>
+              <span>{{ t('memories.create.attrsToggle') }}</span>
             </span>
             <span class="attrs-summary">{{ attrsSummary }}</span>
           </button>
 
           <div v-if="attrsOpen" class="k-disclosure-body attrs-body space-y-4">
-            <UFormField label="适用场景">
+            <UFormField :label="t('memories.create.fieldScope')">
               <SceneScopePicker v-model="scope" :facets="facets" />
             </UFormField>
 
             <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="召回时机（可选）" help="简述何时需要召回此记忆">
+              <UFormField
+                :label="t('memories.create.fieldRecallCueOptional')"
+                :help="t('memories.create.recallCueHelp')"
+              >
                 <UInput v-model="form.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
               </UFormField>
-              <UFormField label="有效期（可选）">
+              <UFormField :label="t('memories.create.fieldValidToOptional')">
                 <UInput
                   v-model="form.validTo"
                   type="datetime-local"
@@ -537,16 +587,16 @@ onBeforeUnmount(() => {
         </p>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" :disabled="saving" @click="requestClose">
-            取消
+            {{ t('common.cancel') }}
           </UButton>
           <UButton
             :icon="icons.check"
             :loading="saving"
             :disabled="!canSubmit"
-            :title="`新建记忆（${submitShortcut}）`"
+            :title="t('memories.create.submitTitle', { shortcut: submitShortcut })"
             @click="submit"
           >
-            新建记忆
+            {{ t('memories.create.title') }}
             <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
@@ -563,16 +613,24 @@ onBeforeUnmount(() => {
     :initial-match="captureTarget"
     :default-realms="scope.realms"
     silent-success-toast
-    :title="captureMode === 'replace' ? '转存为托管凭据并替换' : '新建凭据并插入'"
-    :action-label="captureMode === 'replace' ? '保存并替换' : '保存并插入'"
+    :title="
+      captureMode === 'replace'
+        ? t('memories.create.captureReplaceTitle')
+        : t('memories.create.insertNewCred')
+    "
+    :action-label="
+      captureMode === 'replace'
+        ? t('memories.create.captureReplaceAction')
+        : t('memories.create.captureInsertAction')
+    "
     @saved="onInlineCredentialSaved"
   />
 
   <ConsequenceModal
     :open="discardConfirmOpen"
-    title="放弃未保存的新建记忆？"
-    :consequences="['关闭后当前填写的标题、正文与属性草稿将丢失。']"
-    action="放弃并关闭"
+    :title="t('memories.create.discardTitle')"
+    :consequences="[t('memories.create.discardConsequence')]"
+    :action="t('memories.create.discardAction')"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
     @close="discardConfirmOpen = false"
