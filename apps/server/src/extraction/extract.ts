@@ -4,12 +4,13 @@ import { resolveAllowedRealmsWithFocus } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
+import { t } from '../i18n'
 import type { EntryService } from '../memory/service'
 import { chatComplete } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
 import type { BufferedBucket } from './buffer'
-import { buildEpisodeMessages, evaluateEpisodeResponse } from './prompt'
 import { buildSemanticRepairMessages } from './dreamPrompt'
+import { buildEpisodeMessages, evaluateEpisodeResponse, safeLoadInstanceLocale } from './prompt'
 
 export interface ExtractionOutcome {
   turns: number
@@ -21,7 +22,7 @@ const TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS = 24
 const TRIVIAL_NON_MEANINGFUL_RE = /[\s\p{P}\p{S}]+/gu
 const TRIVIAL_OUTER_PUNCT_RE = /^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu
 const TRIVIAL_ACK_UNIT =
-  '(?:thank\\s+you|got\\s+it|no\\s+problem|sounds\\s+good|all\\s+good|looks\\s+good|makes\\s+sense|好的|好呀|好吧|好嘞|好哒|行吧|嗯+|哦+|噢+|啊+|收到|明白了|明白|了解|知道了|没问题|谢谢你|谢谢|多谢|感谢|辛苦了|辛苦|不客气|拜拜|再见|你好|您好|嗨|哈喽|在吗|okay|ok|sure|thanks|thx|ty|hi|hello|hey|lgtm|cool|nice|great)'
+  '(?:thank\\s+you|got\\s+it|no\\s+problem|sounds\\s+good|all\\s+good|looks\\s+good|makes\\s+sense|好的|好呀|好吧|好嘞|好哒|行吧|嗯+|哦+|噢+|啊+|收到|明白了|明白|了解|瞭解|知道了|没问题|沒問題|谢谢你|谢谢|謝謝你|謝謝|多谢|多謝|感谢|感謝|辛苦了|辛苦|不客气|不客氣|拜拜|再见|再見|你好|您好|嗨|哈喽|哈囉|在吗|在嗎|okay|ok|sure|thanks|thx|ty|hi|hello|hey|lgtm|cool|nice|great)'
 const TRIVIAL_ACK_SEP = '[\\s,.!?;:~\'"`()\\[\\]{}，。！？；：、～…·—\\-_/\\\\]+'
 const TRIVIAL_ACK_TEXT_RE = new RegExp(
   `^${TRIVIAL_ACK_UNIT}(?:${TRIVIAL_ACK_SEP}${TRIVIAL_ACK_UNIT}){0,3}$`,
@@ -126,12 +127,17 @@ export async function extractEpisodeBatch(
     return { turns: rows.length, createdShortId: null, skippedReason: 'key_missing' }
   }
 
+  const locale = await safeLoadInstanceLocale(db)
   const deviceName = keyRow.name?.trim() ?? ''
-  const messages = buildEpisodeMessages(rows, {
-    ...(bucket.projectSlug ? { projectSlug: bucket.projectSlug } : {}),
-    ...(bucket.deviceKey ? { deviceKey: bucket.deviceKey } : {}),
-    ...(deviceName ? { deviceName } : {}),
-  })
+  const messages = buildEpisodeMessages(
+    rows,
+    {
+      ...(bucket.projectSlug ? { projectSlug: bucket.projectSlug } : {}),
+      ...(bucket.deviceKey ? { deviceKey: bucket.deviceKey } : {}),
+      ...(deviceName ? { deviceName } : {}),
+    },
+    locale,
+  )
 
   const baseCallContext = {
     purpose: 'extract_episode' as const,
@@ -150,11 +156,12 @@ export async function extractEpisodeBatch(
     ...(signal ? { signal } : {}),
     callContext: baseCallContext,
   })
-  let evaluated = evaluateEpisodeResponse(result.content)
+  let evaluated = evaluateEpisodeResponse(result.content, locale)
   if (evaluated.status === 'invalid' && !signal?.aborted) {
     const repairMessages = buildSemanticRepairMessages(
       messages,
-      `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"title":"简短标题","summary":"摘要","facts":[],"directives":[]}；若无可记录结论则输出 {"title":"","summary":"","facts":[],"directives":[]}。`,
+      t(locale, 'agent.prompt.episodeRepairFeedback', { reason: evaluated.reason }),
+      locale,
     )
     const retryResult = await chatComplete(conn, repairMessages, {
       temperature: 0,
@@ -166,12 +173,12 @@ export async function extractEpisodeBatch(
       ...(signal ? { signal } : {}),
       callContext: { ...baseCallContext, subStage: 'repair_json' },
     })
-    evaluated = evaluateEpisodeResponse(retryResult.content)
+    evaluated = evaluateEpisodeResponse(retryResult.content, locale)
   }
 
   // 解析仍失败时保留 turn_buffer 并抛错交由队列重试，避免丢弃未消费对话轮次
   if (evaluated.status === 'invalid') {
-    throw new Error(`会话摘要模型输出无效：${evaluated.reason}`)
+    throw new Error(t(locale, 'agent.dream.extractInvalidOutput', { reason: evaluated.reason }))
   }
 
   await db

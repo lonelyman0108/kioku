@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import {
   applyMarkdownSectionPatch,
   checkCaptureIntegrity,
+  DEFAULT_LOCALE,
   extractMarkdownOutline,
   extractMarkdownSection,
   normalizeShortId,
@@ -14,6 +15,7 @@ import {
   type DreamProgress,
   type DreamScope,
   type DreamSuggestionKind,
+  type Locale,
   type ModelCallTriggerSource,
   type SingleCrossCheckResponse,
 } from '@kioku/contracts'
@@ -29,6 +31,7 @@ import {
   entryEmbeddings,
   entryLinks,
 } from '../db/schema'
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import {
   chatComplete,
@@ -71,6 +74,7 @@ import {
   type ReconcileCandidateItem,
   type ReconcileSourceItem,
 } from './dreamPrompt'
+import { safeLoadInstanceLocale } from './prompt'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -852,13 +856,14 @@ function toClusterPromptItem(
   row: EntryRow,
   outbound: ReadonlySet<string> | undefined,
   perItemLimit: number,
+  locale: Locale = DEFAULT_LOCALE,
 ): DreamPromptItem {
   const base = toPromptItem(row, perItemLimit, outbound ? [...outbound] : [])
   const overCap = row.content.length > perItemLimit
   return {
     ...base,
     bootMode: row.bootMode,
-    ...(overCap ? { outline: buildOutlineSummary(row.content), truncated: true } : {}),
+    ...(overCap ? { outline: buildOutlineSummary(row.content, locale), truncated: true } : {}),
   }
 }
 
@@ -884,7 +889,98 @@ const TASK_KIND_BY_MICRO_TASK: Record<
   boot_trim: 'fast',
 }
 
-async function runSingleLlmMicroTask(
+async function chatCrossJson(
+  conn: ModelConnection,
+  messages: ReturnType<typeof buildClusterAuditMessages>,
+  guard: BatchResilienceGuard,
+  options: {
+    temperature: number
+    taskKind: ChatTaskKind
+    maxRetries: number
+    retryBaseMs?: number | undefined
+    signal?: AbortSignal | undefined
+    callContext?: ModelCallContext | undefined
+    onRetry?: (() => void) | undefined
+  },
+) {
+  const res = await chatComplete(conn, messages, {
+    temperature: options.temperature,
+    jsonMode: true,
+    timeoutMs: CROSS_TIMEOUT_MS,
+    stream: true,
+    taskKind: options.taskKind,
+    maxRetries: options.maxRetries,
+    ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.callContext ? { callContext: options.callContext } : {}),
+    ...(options.onRetry
+      ? {
+          onRetry: ({ error }: { error: ModelClientError }) => {
+            options.onRetry!()
+            if (error.category === 'rate_limit' || error.category === 'server') {
+              guard.recordRateLimit(error)
+            }
+          },
+        }
+      : {}),
+  })
+  guard.recordSuccess()
+  return res.content
+}
+
+async function runCrossCallWithRepair<T extends { status: 'invalid'; reason: string } | object>(
+  conn: ModelConnection,
+  repairConn: ModelConnection,
+  messages: ReturnType<typeof buildClusterAuditMessages>,
+  guard: BatchResilienceGuard,
+  options: {
+    temperature: number
+    taskKind: ChatTaskKind
+    maxRetries: number
+    retryBaseMs?: number | undefined
+    signal?: AbortSignal | undefined
+    callContext?: ModelCallContext | undefined
+    locale: Locale
+    onRetry: () => void
+  },
+  evaluate: (raw: string) => T,
+  repairKey:
+    | 'agent.prompt.repairSuggestionsFeedback'
+    | 'agent.prompt.repairReconcileLocateFeedback'
+    | 'agent.prompt.repairReconcilePatchFeedback',
+): Promise<T> {
+  const raw = await chatCrossJson(conn, messages, guard, options)
+  let evaluated = evaluate(raw)
+  if (
+    'status' in evaluated &&
+    evaluated.status === 'invalid' &&
+    !options.signal?.aborted &&
+    !guard.isAborted
+  ) {
+    await guard.waitIfCooling(options.signal)
+    if (!options.signal?.aborted && !guard.isAborted) {
+      options.onRetry()
+      const repairMessages = buildSemanticRepairMessages(
+        messages,
+        t(options.locale, repairKey, { reason: evaluated.reason }),
+        options.locale,
+      )
+      const repaired = await chatCrossJson(repairConn, repairMessages, guard, {
+        temperature: 0,
+        taskKind: 'fast',
+        maxRetries: 0,
+        signal: options.signal,
+        callContext: options.callContext
+          ? { ...options.callContext, subStage: 'repair_json' }
+          : undefined,
+      })
+      evaluated = evaluate(repaired)
+    }
+  }
+  return evaluated
+}
+
+function runSingleLlmMicroTask(
   conn: ModelConnection,
   messages: ReturnType<typeof buildClusterAuditMessages>,
   catalog: ReadonlyMap<string, DreamPromptItem>,
@@ -897,63 +993,26 @@ async function runSingleLlmMicroTask(
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
     callContext?: ModelCallContext | undefined
+    locale: Locale
     onRetry: () => void
   },
-): Promise<
-  { status: 'ok'; proposals: ParsedDreamProposal[] } | { status: 'invalid'; reason: string }
-> {
-  const res = await chatComplete(conn, messages, {
-    temperature: 0.15,
-    jsonMode: true,
-    timeoutMs: CROSS_TIMEOUT_MS,
-    stream: true,
-    taskKind: options.taskKind,
-    maxRetries: options.maxRetries,
-    ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.callContext ? { callContext: options.callContext } : {}),
-    onRetry: ({ error }) => {
-      options.onRetry()
-      if (error.category === 'rate_limit' || error.category === 'server') {
-        guard.recordRateLimit(error)
-      }
-    },
-  })
-  guard.recordSuccess()
-
-  let evaluated = evaluateDreamResponse(res.content, catalog, {
-    allowedKinds: options.allowedKinds,
-  })
-  if (evaluated.status === 'invalid' && !options.signal?.aborted && !guard.isAborted) {
-    await guard.waitIfCooling(options.signal)
-    if (!options.signal?.aborted && !guard.isAborted) {
-      options.onRetry()
-      const repairMessages = buildSemanticRepairMessages(
-        messages,
-        `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"suggestions":[...]}，没有建议时输出 {"suggestions":[]}。`,
-      )
-      const repaired = await chatComplete(options.repairConn, repairMessages, {
-        temperature: 0,
-        jsonMode: true,
-        timeoutMs: CROSS_TIMEOUT_MS,
-        stream: true,
-        taskKind: 'fast',
-        maxRetries: 0,
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.callContext
-          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
-          : {}),
-      })
-      guard.recordSuccess()
-      evaluated = evaluateDreamResponse(repaired.content, catalog, {
+) {
+  return runCrossCallWithRepair(
+    conn,
+    options.repairConn,
+    messages,
+    guard,
+    { ...options, temperature: 0.15 },
+    (raw) =>
+      evaluateDreamResponse(raw, catalog, {
         allowedKinds: options.allowedKinds,
-      })
-    }
-  }
-  return evaluated
+        locale: options.locale,
+      }),
+    'agent.prompt.repairSuggestionsFeedback',
+  )
 }
 
-async function runReconcileLocateCall(
+function runReconcileLocateCall(
   conn: ModelConnection,
   messages: ReturnType<typeof buildReconcileLocateMessages>,
   allowedShortIds: ReadonlySet<string>,
@@ -963,57 +1022,22 @@ async function runReconcileLocateCall(
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
     callContext?: ModelCallContext | undefined
+    locale: Locale
     onRetry: () => void
   },
 ) {
-  const res = await chatComplete(conn, messages, {
-    temperature: 0.1,
-    jsonMode: true,
-    timeoutMs: CROSS_TIMEOUT_MS,
-    stream: true,
-    taskKind: 'fast',
-    maxRetries: options.maxRetries,
-    ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.callContext ? { callContext: options.callContext } : {}),
-    onRetry: ({ error }) => {
-      options.onRetry()
-      if (error.category === 'rate_limit' || error.category === 'server') {
-        guard.recordRateLimit(error)
-      }
-    },
-  })
-  guard.recordSuccess()
-
-  let evaluated = parseReconcileLocateResponse(res.content, allowedShortIds)
-  if (evaluated.status === 'invalid' && !options.signal?.aborted && !guard.isAborted) {
-    await guard.waitIfCooling(options.signal)
-    if (!options.signal?.aborted && !guard.isAborted) {
-      options.onRetry()
-      const repairMessages = buildSemanticRepairMessages(
-        messages,
-        `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"conflicts":[...]}，无冲突时输出 {"conflicts":[]}。`,
-      )
-      const repaired = await chatComplete(conn, repairMessages, {
-        temperature: 0,
-        jsonMode: true,
-        timeoutMs: CROSS_TIMEOUT_MS,
-        stream: true,
-        taskKind: 'fast',
-        maxRetries: 0,
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.callContext
-          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
-          : {}),
-      })
-      guard.recordSuccess()
-      evaluated = parseReconcileLocateResponse(repaired.content, allowedShortIds)
-    }
-  }
-  return evaluated
+  return runCrossCallWithRepair(
+    conn,
+    conn,
+    messages,
+    guard,
+    { ...options, temperature: 0.1, taskKind: 'fast' },
+    (raw) => parseReconcileLocateResponse(raw, allowedShortIds, options.locale),
+    'agent.prompt.repairReconcileLocateFeedback',
+  )
 }
 
-async function runReconcilePatchCall(
+function runReconcilePatchCall(
   conn: ModelConnection,
   messages: ReturnType<typeof buildReconcilePatchMessages>,
   guard: BatchResilienceGuard,
@@ -1023,54 +1047,19 @@ async function runReconcilePatchCall(
     retryBaseMs?: number | undefined
     signal?: AbortSignal | undefined
     callContext?: ModelCallContext | undefined
+    locale: Locale
     onRetry: () => void
   },
 ) {
-  const res = await chatComplete(conn, messages, {
-    temperature: 0.1,
-    jsonMode: true,
-    timeoutMs: CROSS_TIMEOUT_MS,
-    stream: true,
-    taskKind: 'organize',
-    maxRetries: options.maxRetries,
-    ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.callContext ? { callContext: options.callContext } : {}),
-    onRetry: ({ error }) => {
-      options.onRetry()
-      if (error.category === 'rate_limit' || error.category === 'server') {
-        guard.recordRateLimit(error)
-      }
-    },
-  })
-  guard.recordSuccess()
-
-  let evaluated = parseReconcilePatchResponse(res.content)
-  if (evaluated.status === 'invalid' && !options.signal?.aborted && !guard.isAborted) {
-    await guard.waitIfCooling(options.signal)
-    if (!options.signal?.aborted && !guard.isAborted) {
-      options.onRetry()
-      const repairMessages = buildSemanticRepairMessages(
-        messages,
-        `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"needed":true,"old_text":"...","new_text":"...","change_summary":"...","reason":"..."} 或 {"needed":false}。`,
-      )
-      const repaired = await chatComplete(options.repairConn, repairMessages, {
-        temperature: 0,
-        jsonMode: true,
-        timeoutMs: CROSS_TIMEOUT_MS,
-        stream: true,
-        taskKind: 'fast',
-        maxRetries: 0,
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(options.callContext
-          ? { callContext: { ...options.callContext, subStage: 'repair_json' } }
-          : {}),
-      })
-      guard.recordSuccess()
-      evaluated = parseReconcilePatchResponse(repaired.content)
-    }
-  }
-  return evaluated
+  return runCrossCallWithRepair(
+    conn,
+    options.repairConn,
+    messages,
+    guard,
+    { ...options, temperature: 0.1, taskKind: 'organize' },
+    (raw) => parseReconcilePatchResponse(raw, options.locale),
+    'agent.prompt.repairReconcilePatchFeedback',
+  )
 }
 
 export interface CrossMemoryCallMeta {
@@ -1090,6 +1079,7 @@ export interface CrossMemoryOptions {
   signal?: AbortSignal | undefined
   onProgress?: ((progress: DreamProgress) => void) | undefined
   callMeta?: CrossMemoryCallMeta | undefined
+  locale?: Locale | undefined
 }
 
 interface CrossMemoryRunOutput {
@@ -1097,6 +1087,26 @@ interface CrossMemoryRunOutput {
   insertedIds: string[]
   matchedPendingIds: string[]
   consideredNeighbors: number
+}
+
+function emptySkippedCrossOutput(
+  matchedPendingIds: string[] = [],
+  consideredNeighbors = 0,
+): CrossMemoryRunOutput {
+  return {
+    result: {
+      outcome: 'skipped',
+      considered: 0,
+      suggested: 0,
+      error: null,
+      failedItems: [],
+      retriedCount: 0,
+      abortedReason: null,
+    },
+    insertedIds: [],
+    matchedPendingIds,
+    consideredNeighbors,
+  }
 }
 
 // 四阶段漏斗跨记忆整理引擎：
@@ -1107,6 +1117,7 @@ export async function runCrossMemoryFunnel(
   conn: ModelConnection,
   options: CrossMemoryOptions = {},
 ): Promise<CrossMemoryRunOutput> {
+  const locale = options.locale ?? (await safeLoadInstanceLocale(db))
   const fastConn = options.fastConn ?? conn
   const scope: DreamScope =
     options.scope ?? (options.targetShortIds?.length ? 'incremental' : 'full_corpus')
@@ -1148,20 +1159,7 @@ export async function runCrossMemoryFunnel(
     .slice(0, HABIT_CANDIDATES_MAX)
 
   if (!seedFormal.length && !seedEpisodes.length && habitCandidateEpisodes.length < 2) {
-    return {
-      result: {
-        outcome: 'skipped',
-        considered: 0,
-        suggested: 0,
-        error: null,
-        failedItems: [],
-        retriedCount: 0,
-        abortedReason: null,
-      },
-      insertedIds: [],
-      matchedPendingIds: [],
-      consideredNeighbors: 0,
-    }
+    return emptySkippedCrossOutput()
   }
 
   // Stage 1：零 LLM 候选图构建（对账种子独立按种子分区取 Top-12 近邻，避免被全库高相似大簇配额饿死）
@@ -1360,7 +1358,11 @@ export async function runCrossMemoryFunnel(
         if (b.id !== a.id && b.content.length <= perItemLimit) peers.add(b.id)
       }
     }
-    tasks.push({ kind: 'cluster', stage: '查重与冲突审阅', rows: cluster })
+    tasks.push({
+      kind: 'cluster',
+      stage: t(locale, 'agent.dream.crossStageCluster'),
+      rows: cluster,
+    })
   }
 
   // Task E：同场域跨会话重复偏好拾遗（≥ 2 次独立会话触发，优先匹配既有习惯词条，已应用/驳回后按稳定簇指纹彻底抑制复发）
@@ -1493,7 +1495,7 @@ export async function runCrossMemoryFunnel(
           firstDate && lastDate
             ? firstDate === lastDate
               ? firstDate
-              : `${firstDate} 至 ${lastDate}`
+              : t(locale, 'agent.dream.dateRange', { start: firstDate, end: lastDate })
             : null
         const devices = [
           ...new Set(
@@ -1502,10 +1504,10 @@ export async function runCrossMemoryFunnel(
         ]
         const distinctSessions = countDistinctHabitSessions(clusterRows)
 
-        for (const t of scoredTargets) consideredNeighborIds.add(t.id)
+        for (const row of scoredTargets) consideredNeighborIds.add(row.id)
         tasks.push({
           kind: 'habit',
-          stage: '跨会话偏好拾遗',
+          stage: t(locale, 'agent.dream.crossStageHabit'),
           episodes: clusterRows,
           targets: scoredTargets,
           realms: clusterRealms,
@@ -1587,7 +1589,7 @@ export async function runCrossMemoryFunnel(
 
     tasks.push({
       kind: 'episode',
-      stage: '会话摘要对账',
+      stage: t(locale, 'agent.dream.crossStageEpisode'),
       episode: ep,
       targets: scoredTargets,
     })
@@ -1647,7 +1649,11 @@ export async function runCrossMemoryFunnel(
     })
     for (const item of sortedLinkNeighbors) {
       const hint =
-        item.out && item.inb ? '双向双链邻居' : item.out ? '已建出链邻居' : '反向引用邻居'
+        item.out && item.inb
+          ? t(locale, 'agent.dream.relBidirectional')
+          : item.out
+            ? t(locale, 'agent.dream.relOutbound')
+            : t(locale, 'agent.dream.relInbound')
       tryAddCandidate(item.row, hint)
     }
 
@@ -1670,7 +1676,10 @@ export async function runCrossMemoryFunnel(
       for (const item of vecEntries) {
         if (candidates.length >= RECONCILE_CANDIDATES_PER_SEED) break
         const sameProj = seed.projects.length > 0 && shareAny(seed.projects, item.row.projects) > 0
-        if (tryAddCandidate(item.row, sameProj ? '同项目向量近邻' : '向量语义近邻')) {
+        const vecHint = sameProj
+          ? t(locale, 'agent.dream.relSameProjVec')
+          : t(locale, 'agent.dream.relVec')
+        if (tryAddCandidate(item.row, vecHint)) {
           vecAddedCount++
         }
       }
@@ -1695,7 +1704,7 @@ export async function runCrossMemoryFunnel(
         })
       for (const item of ftsRows) {
         if (candidates.length >= RECONCILE_CANDIDATES_PER_SEED) break
-        tryAddCandidate(item.row, '全文相关记忆')
+        tryAddCandidate(item.row, t(locale, 'agent.dream.relFts'))
       }
     }
 
@@ -1708,14 +1717,14 @@ export async function runCrossMemoryFunnel(
         )
       for (const other of sameProjectRecent) {
         if (candidates.length >= RECONCILE_CANDIDATES_PER_SEED) break
-        tryAddCandidate(other, '同项目近期记忆')
+        tryAddCandidate(other, t(locale, 'agent.dream.relSameProjRecent'))
       }
     }
 
     if (candidates.length > 0) {
       tasks.push({
         kind: 'reconcile',
-        stage: '关联事实对账',
+        stage: t(locale, 'agent.dream.crossStageReconcile'),
         seed,
         candidates,
         actionDiscriminator: disc,
@@ -1753,7 +1762,7 @@ export async function runCrossMemoryFunnel(
   for (const item of linkTaskCandidates) {
     tasks.push({
       kind: 'links',
-      stage: '双链关联巡检',
+      stage: t(locale, 'agent.dream.crossStageLinks'),
       seed: item.seed,
       candidates: item.candidates,
       broken: item.broken,
@@ -1777,29 +1786,20 @@ export async function runCrossMemoryFunnel(
           ),
       )
       if (unchecked.length) {
-        tasks.push({ kind: 'boot_trim', stage: '常驻层巡检', rows: unchecked })
+        tasks.push({
+          kind: 'boot_trim',
+          stage: t(locale, 'agent.dream.crossStageBootTrim'),
+          rows: unchecked,
+        })
       }
     }
   }
 
   if (!tasks.length) {
-    return {
-      result: {
-        outcome: 'skipped',
-        considered: 0,
-        suggested: 0,
-        error: null,
-        failedItems: [],
-        retriedCount: 0,
-        abortedReason: null,
-      },
-      insertedIds: [],
-      matchedPendingIds,
-      consideredNeighbors: consideredNeighborIds.size,
-    }
+    return emptySkippedCrossOutput(matchedPendingIds, consideredNeighborIds.size)
   }
 
-  const guard = new BatchResilienceGuard(options.cooldownFallbackMs)
+  const guard = new BatchResilienceGuard(options.cooldownFallbackMs, locale)
   const failedItems: DreamFailedItem[] = []
   const failedShortSet = new Set<string>()
   const insertedIds: string[] = []
@@ -1880,7 +1880,7 @@ export async function runCrossMemoryFunnel(
         )
         const candByShortId = new Map(task.candidates.map((c) => [c.row.shortId, c.row]))
         const allowedShortIds = new Set(candByShortId.keys())
-        const locateMessages = buildReconcileLocateMessages(sourceItem, candItems)
+        const locateMessages = buildReconcileLocateMessages(sourceItem, candItems, locale)
 
         callsUsed++
         const located = await runReconcileLocateCall(
@@ -1893,6 +1893,7 @@ export async function runCrossMemoryFunnel(
             retryBaseMs: options.retryBaseMs,
             signal: options.signal,
             callContext: makeCrossCallContext('reconcile_locate', taskRows),
+            locale,
             onRetry: () => {
               retriedCount++
             },
@@ -1952,6 +1953,7 @@ export async function runCrossMemoryFunnel(
                 matchedHeading,
                 sectionContent,
                 hit.conflictReason,
+                locale,
               )
               const patchResult = await runReconcilePatchCall(conn, patchMessages, guard, {
                 repairConn: fastConn,
@@ -1959,6 +1961,7 @@ export async function runCrossMemoryFunnel(
                 retryBaseMs: options.retryBaseMs,
                 signal: options.signal,
                 callContext: makeCrossCallContext('reconcile_patch', [task.seed, target]),
+                locale,
                 onRetry: () => {
                   retriedCount++
                 },
@@ -2096,11 +2099,11 @@ export async function runCrossMemoryFunnel(
               Math.floor(CLUSTER_TOTAL_CHAR_BUDGET / Math.max(1, clusterRows.length)),
             )
             const promptItems = clusterRows.map((r) =>
-              toClusterPromptItem(r, coveredLinkTargetsByEntryId.get(r.id), perItemLimit),
+              toClusterPromptItem(r, coveredLinkTargetsByEntryId.get(r.id), perItemLimit, locale),
             )
             const clusterCatalog = new Map<string, DreamPromptItem>()
             for (const p of promptItems) clusterCatalog.set(p.shortId, p)
-            const clusterMessages = buildClusterAuditMessages(promptItems)
+            const clusterMessages = buildClusterAuditMessages(promptItems, locale)
             return runSingleLlmMicroTask(conn, clusterMessages, clusterCatalog, guard, {
               allowedKinds: TASK_ALLOWED_KINDS.cluster,
               taskKind: 'organize',
@@ -2109,6 +2112,7 @@ export async function runCrossMemoryFunnel(
               retryBaseMs: options.retryBaseMs,
               signal: options.signal,
               callContext: makeCrossCallContext('cluster', clusterRows),
+              locale,
               onRetry: () => {
                 retriedCount++
               },
@@ -2130,19 +2134,19 @@ export async function runCrossMemoryFunnel(
       if (task.kind === 'habit') {
         const epItems = task.episodes.map((r) => toPromptItem(r, 1_500))
         const targetItems = task.targets.map((r) =>
-          toClusterPromptItem(r, linkMaps.outboundByEntryId.get(r.id), 4_000),
+          toClusterPromptItem(r, linkMaps.outboundByEntryId.get(r.id), 4_000, locale),
         )
         for (const p of epItems) catalog.set(p.shortId, p)
         for (const p of targetItems) catalog.set(p.shortId, p)
-        messages = buildHabitDistillMessages(epItems, targetItems, task.provenance)
+        messages = buildHabitDistillMessages(epItems, targetItems, task.provenance, locale)
       } else if (task.kind === 'episode') {
         const epItem = toPromptItem(task.episode, 3_000)
         const targetItems = task.targets.map((r) =>
-          toClusterPromptItem(r, linkMaps.outboundByEntryId.get(r.id), 4_000),
+          toClusterPromptItem(r, linkMaps.outboundByEntryId.get(r.id), 4_000, locale),
         )
         catalog.set(epItem.shortId, epItem)
         for (const p of targetItems) catalog.set(p.shortId, p)
-        messages = buildEpisodeReconcileMessages(epItem, targetItems)
+        messages = buildEpisodeReconcileMessages(epItem, targetItems, locale)
       } else if (task.kind === 'links') {
         const seedItem: DreamPromptItem = {
           ...toPromptItem(task.seed, LINK_SEED_CONTENT_LIMIT),
@@ -2155,14 +2159,14 @@ export async function runCrossMemoryFunnel(
         }))
         catalog.set(seedItem.shortId, seedItem)
         for (const c of candItems) catalog.set(c.shortId, c)
-        messages = buildLinkAuditMessages(seedItem, candItems, task.broken)
+        messages = buildLinkAuditMessages(seedItem, candItems, task.broken, locale)
       } else {
         const pinnedItems = task.rows.map((r) => ({
           ...toPromptItem(r, 2_000),
           bootMode: r.bootMode,
         }))
         for (const p of pinnedItems) catalog.set(p.shortId, p)
-        messages = buildBootAuditMessages(pinnedItems)
+        messages = buildBootAuditMessages(pinnedItems, locale)
       }
 
       const taskKind = TASK_KIND_BY_MICRO_TASK[task.kind]
@@ -2175,6 +2179,7 @@ export async function runCrossMemoryFunnel(
         retryBaseMs: options.retryBaseMs,
         signal: options.signal,
         callContext: makeCrossCallContext(task.kind, taskRows),
+        locale,
         onRetry: () => {
           retriedCount++
         },
@@ -2249,32 +2254,17 @@ export async function runCrossMemoryFunnel(
   }
 
   if (options.signal?.aborted && !guard.isAborted) {
-    if (isTimeoutAbortSignal(options.signal)) {
-      const timeoutReason = '整理任务执行超时，已自动中止'
-      return {
-        result: {
-          outcome: succeededTasks > 0 ? 'partial' : 'failed',
-          considered,
-          suggested,
-          error: timeoutReason,
-          failedItems,
-          retriedCount,
-          abortedReason: timeoutReason,
-        },
-        insertedIds,
-        matchedPendingIds,
-        consideredNeighbors: consideredNeighborIds.size,
-      }
-    }
+    const isTimeout = isTimeoutAbortSignal(options.signal)
+    const timeoutReason = isTimeout ? t(locale, 'agent.dream.dreamTimeoutAbort') : null
     return {
       result: {
-        outcome: 'cancelled',
+        outcome: isTimeout ? (succeededTasks > 0 ? 'partial' : 'failed') : 'cancelled',
         considered,
         suggested,
-        error: null,
+        error: timeoutReason,
         failedItems,
         retriedCount,
-        abortedReason: '已手动取消',
+        abortedReason: timeoutReason ?? t(locale, 'agent.dream.manualCancel'),
       },
       insertedIds,
       matchedPendingIds,
@@ -2285,7 +2275,7 @@ export async function runCrossMemoryFunnel(
   const abortedReason =
     guard.abortedReason ??
     guard.queueFatalReason(succeededTasks) ??
-    (options.signal?.aborted ? '任务已中止' : null)
+    (options.signal?.aborted ? t(locale, 'agent.dream.taskAborted') : null)
   const fatalAbort = guard.isQueueFatalAbort(succeededTasks)
   let outcome: DreamOutcome = 'ok'
   let error: string | null = null
@@ -2294,8 +2284,12 @@ export async function runCrossMemoryFunnel(
     error =
       abortedReason ??
       (failedItems.length
-        ? `${failedItems[0]!.shortId}：${failedItems[0]!.reason}`.slice(0, 400)
-        : '跨记忆整理部分任务失败')
+        ? t(locale, 'agent.dream.runFailuresSingle', {
+            prefix: '',
+            shortId: failedItems[0]!.shortId,
+            reason: failedItems[0]!.reason,
+          }).slice(0, 400)
+        : t(locale, 'agent.dream.crossPartialFailed'))
   }
 
   return {
@@ -2320,25 +2314,26 @@ export async function runSingleCrossCheck(
   db: Db,
   masterKey: MasterKey | null,
   rawShortId: string,
-  options: { signal?: AbortSignal | undefined } = {},
+  options: { signal?: AbortSignal | undefined; locale?: Locale | undefined } = {},
 ): Promise<SingleCrossCheckResponse> {
+  const locale = options.locale ?? (await safeLoadInstanceLocale(db))
   const shortId = normalizeShortId(rawShortId)
   const [target] = await db
     .select()
     .from(entries)
     .where(and(eq(entries.shortId, shortId), isNull(entries.deletedAt)))
     .limit(1)
-  if (!target) throw new MemoryError(404, '记忆不存在或已移入回收站')
+  if (!target) throw new MemoryError(404, t(locale, 'agent.dream.entryNotFoundOrDeleted'))
   if (target.kind !== 'entry') {
-    throw new MemoryError(400, '会话摘要不支持直接查重与关联，请先提炼为正式记忆')
+    throw new MemoryError(400, t(locale, 'agent.dream.singleCrossEpisodeUnsupported'))
   }
   const now = await databaseNow(db)
   if (target.validTo !== null && target.validTo <= now) {
-    throw new MemoryError(400, '已过期的记忆不支持查重与关联，请先调整有效期')
+    throw new MemoryError(400, t(locale, 'agent.dream.singleCrossExpiredUnsupported'))
   }
 
   const slots = await loadResolvedChatSlots(db, masterKey)
-  if (!slots.organize) throw new MemoryError(400, '尚未配置或启用对话模型')
+  if (!slots.organize) throw new MemoryError(400, t(locale, 'agent.dream.chatModelDisabled'))
 
   const funnel = await runCrossMemoryFunnel(db, slots.organize, {
     fastConn: slots.fast,
@@ -2346,6 +2341,7 @@ export async function runSingleCrossCheck(
     targetShortIds: [shortId],
     maxCalls: SINGLE_CROSS_MAX_CALLS,
     signal: options.signal,
+    locale,
     callMeta: {
       purpose: 'single_cross_check',
       triggerSource: 'console',
@@ -2353,10 +2349,13 @@ export async function runSingleCrossCheck(
   })
 
   if (options.signal?.aborted) {
-    throw new CaptureAbortedError()
+    throw new CaptureAbortedError(locale)
   }
   if (funnel.result.outcome === 'failed' && funnel.result.error) {
-    throw new MemoryError(502, `查重与关联失败：${funnel.result.error}`)
+    throw new MemoryError(
+      502,
+      t(locale, 'agent.dream.singleCrossFailed', { error: funnel.result.error }),
+    )
   }
 
   const warnings: string[] = []
@@ -2373,7 +2372,7 @@ export async function runSingleCrossCheck(
       addWarning(item.reason)
     }
     if (warnings.length === 0) {
-      addWarning(funnel.result.error ?? '部分关联检查未完成')
+      addWarning(funnel.result.error ?? t(locale, 'agent.dream.crossPartialWarning'))
     }
   }
 

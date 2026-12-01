@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import {
   applyMarkdownSectionPatch,
   checkCaptureIntegrity,
+  DEFAULT_LOCALE,
   extractLegacyRefs,
   extractMarkdownOutline,
   extractTargetShortIds,
@@ -26,6 +27,7 @@ import {
   type DreamTrigger,
   type EmbeddingBackfillState,
   type InboxResponse,
+  type Locale,
   type ProposedLinkItem,
 } from '@kioku/contracts'
 import {
@@ -47,6 +49,7 @@ import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db } from '../db/client'
 import { dreamSuggestions, entries, entryLinks } from '../db/schema'
+import { t } from '../i18n'
 import {
   buildUniqueSlugIndex,
   computeDeterministicFixes,
@@ -82,6 +85,7 @@ import {
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from './dreamPrompt'
+import { safeLoadInstanceLocale } from './prompt'
 
 const MAX_CALLS_PER_RUN = 4
 export const MAX_STANDARD_SUBCALLS_PER_RUN = 10
@@ -312,54 +316,21 @@ function matchesSameSourceUpdate(
   existingRow: { entryIds: string[]; entryVersions: number[]; fingerprint: string },
   incomingDiscriminator: string | undefined,
 ): boolean {
-  if (!incomingDiscriminator) {
-    return (
-      existingRow.fingerprint ===
-      suggestionFingerprint('update', existingRow.entryIds, existingRow.entryVersions)
-    )
-  }
-  if (
+  const matches = (disc?: string) =>
     existingRow.fingerprint ===
-    suggestionFingerprint(
-      'update',
-      existingRow.entryIds,
-      existingRow.entryVersions,
-      incomingDiscriminator,
-    )
-  ) {
-    return true
-  }
+    suggestionFingerprint('update', existingRow.entryIds, existingRow.entryVersions, disc)
+
+  if (!incomingDiscriminator) return matches()
+  if (matches(incomingDiscriminator)) return true
 
   const reconcileMatch = RECONCILE_DISC_RE.exec(incomingDiscriminator)
   if (reconcileMatch) {
     const sourceSid = reconcileMatch[1]!
     const sourceVer = Number(reconcileMatch[2]!)
-    if (
-      existingRow.fingerprint ===
-      suggestionFingerprint(
-        'update',
-        existingRow.entryIds,
-        existingRow.entryVersions,
-        `from:${sourceSid}`,
-      )
-    ) {
-      return true
-    }
+    if (matches(`from:${sourceSid}`)) return true
     const minVer = Math.max(1, sourceVer - SUPERSEDE_VERSION_SCAN_SPAN)
-    const maxVer = sourceVer + 5
-    for (let v = maxVer; v >= minVer; v--) {
-      if (v === sourceVer) continue
-      if (
-        existingRow.fingerprint ===
-        suggestionFingerprint(
-          'update',
-          existingRow.entryIds,
-          existingRow.entryVersions,
-          `reconcile:${sourceSid}:v${v}`,
-        )
-      ) {
-        return true
-      }
+    for (let v = sourceVer + 5; v >= minVer; v--) {
+      if (v !== sourceVer && matches(`reconcile:${sourceSid}:v${v}`)) return true
     }
     return false
   }
@@ -368,20 +339,9 @@ function matchesSameSourceUpdate(
   if (fromMatch) {
     const sourceSid = fromMatch[1]!
     for (let v = 1; v <= SUPERSEDE_VERSION_SCAN_SPAN; v++) {
-      if (
-        existingRow.fingerprint ===
-        suggestionFingerprint(
-          'update',
-          existingRow.entryIds,
-          existingRow.entryVersions,
-          `reconcile:${sourceSid}:v${v}`,
-        )
-      ) {
-        return true
-      }
+      if (matches(`reconcile:${sourceSid}:v${v}`)) return true
     }
   }
-
   return false
 }
 
@@ -645,9 +605,14 @@ export class BatchResilienceGuard {
   fatalCategory: FatalUpstreamCategory | null = null
   abortedReason: string | null = null
   private readonly cooldownFallbackMs: number
+  private readonly locale: Locale
 
-  constructor(cooldownFallbackMs = RATE_LIMIT_COOLDOWN_FALLBACK_MS) {
+  constructor(
+    cooldownFallbackMs = RATE_LIMIT_COOLDOWN_FALLBACK_MS,
+    locale: Locale = DEFAULT_LOCALE,
+  ) {
     this.cooldownFallbackMs = cooldownFallbackMs
+    this.locale = locale
   }
 
   get isThrottled(): boolean {
@@ -698,7 +663,9 @@ export class BatchResilienceGuard {
       this.consecutiveQuotaErrors++
       if (this.consecutiveQuotaErrors >= QUOTA_CIRCUIT_BREAKER_THRESHOLD) {
         this.fatalCategory ??= 'quota'
-        this.abortedReason ??= `连续 ${this.consecutiveQuotaErrors} 次触发上游额度不足，已中止剩余批次`
+        this.abortedReason ??= t(this.locale, 'agent.dream.quotaCircuitBreak', {
+          count: this.consecutiveQuotaErrors,
+        })
       }
       return
     }
@@ -706,7 +673,9 @@ export class BatchResilienceGuard {
       this.consecutiveQuotaErrors = 0
       this.consecutiveLengthOrTimeoutErrors++
       if (this.consecutiveLengthOrTimeoutErrors >= LENGTH_OR_TIMEOUT_CIRCUIT_BREAKER_THRESHOLD) {
-        this.abortedReason ??= `连续 ${this.consecutiveLengthOrTimeoutErrors} 次触发输出截断或请求超时，已中止剩余批次`
+        this.abortedReason ??= t(this.locale, 'agent.dream.lengthTimeoutCircuitBreak', {
+          count: this.consecutiveLengthOrTimeoutErrors,
+        })
       }
       return
     }
@@ -871,17 +840,23 @@ export function packStandardDreamPromptItems(
 export function buildStandardDreamMessages(
   promptChanged: readonly DreamPromptItem[],
   promptNeighbors: readonly DreamPromptItem[],
+  locale: Locale = DEFAULT_LOCALE,
 ): ChatMessage[] {
-  const base = buildDreamMessages(promptChanged, promptNeighbors)
-  const hint = `## 输出篇幅要求\n单次调用最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），其余次要调整留待后续批次。`
+  const base = buildDreamMessages(promptChanged, promptNeighbors, locale)
+  const hint = t(locale, 'agent.prompt.standardOutputLimitHint', {
+    max: STANDARD_MAX_SUGGESTIONS_PER_CALL,
+  })
   if (base[0]?.role === 'system') {
+    const sys = base[0].content
     if (
-      base[0].content.includes('输出篇幅要求') ||
-      base[0].content.includes(`最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条`)
+      sys.includes('输出篇幅要求') ||
+      sys.includes('輸出篇幅要求') ||
+      sys.includes('Output budget') ||
+      sys.includes(`最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条`)
     ) {
       return base
     }
-    return [{ role: 'system', content: `${base[0].content}\n\n${hint}` }, ...base.slice(1)]
+    return [{ role: 'system', content: `${sys}\n\n${hint}` }, ...base.slice(1)]
   }
   return [{ role: 'system', content: hint }, ...base]
 }
@@ -1246,6 +1221,7 @@ export interface RunDreamOptions {
   cooldownFallbackMs?: number | undefined
   signal?: AbortSignal | undefined
   onProgress?: ((progress: DreamProgress) => void) | undefined
+  locale?: Locale | undefined
 }
 
 export interface TidyCandidateRow {
@@ -1272,6 +1248,7 @@ export interface TidyCandidateRow {
 export function tryBuildDeterministicTidyProposal(
   row: TidyCandidateRow,
   slugIndex: ReadonlyMap<string, TargetEntry>,
+  locale: Locale = DEFAULT_LOCALE,
 ): ParsedDreamProposal | null {
   if (!row.summary?.trim()) return null
   if (row.bootMode !== 'full' && !row.disclosure?.trim()) return null
@@ -1308,21 +1285,28 @@ export function tryBuildDeterministicTidyProposal(
   if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) return null
 
   const labels: string[] = []
-  if (plan.candidate.fixes.includes('strip_duplicate_heading')) labels.push('去除重复首行标题')
-  if (plan.candidate.fixes.includes('strip_legacy_glossary')) labels.push('清理旧关键词汇总行')
+  if (plan.candidate.fixes.includes('strip_duplicate_heading')) {
+    labels.push(t(locale, 'agent.dream.detFixDupHeading'))
+  }
+  if (plan.candidate.fixes.includes('strip_legacy_glossary')) {
+    labels.push(t(locale, 'agent.dream.detFixLegacyGlossary'))
+  }
   if (plan.candidate.fixes.includes('rewrite_legacy_links')) {
-    labels.push(`转换 ${plan.candidate.rewrites.length} 处旧路径为双链`)
+    labels.push(
+      t(locale, 'agent.dream.detFixLegacyLinks', { count: plan.candidate.rewrites.length }),
+    )
   }
   const secretMatches = findSecretMatches(plan.nextContent)
   const secretWarnings = secretMatches.length
     ? parseSecretWarnings(
         secretMatches.map((m) => ({
-          label: `疑似${m.label}`,
+          label: t(locale, 'agent.dream.detSuspectedSecret', { label: m.label }),
           snippet: m.match,
         })),
       )
     : []
-  const detail = labels.join('、') || '结构规范修复'
+  const detail =
+    labels.join(t(locale, 'agent.dream.listSep')) || t(locale, 'agent.dream.detFixFallback')
   return {
     kind: 'tidy',
     entryIds: [row.id],
@@ -1331,7 +1315,7 @@ export function tryBuildDeterministicTidyProposal(
     proposedSummary: null,
     proposedContent: plan.nextContent,
     proposedDisclosure: null,
-    proposedChangeSummary: `结构检查：${detail}`,
+    proposedChangeSummary: t(locale, 'agent.dream.detChangeSummary', { detail }),
     archivedNotes: null,
     proposedTopics: null,
     proposedEnvs: null,
@@ -1341,7 +1325,7 @@ export function tryBuildDeterministicTidyProposal(
     proposedLinks: null,
     proposedBootMode: null,
     secretWarnings: secretWarnings.length ? secretWarnings : null,
-    reason: `仅命中确定性结构问题（${detail}），直接生成待确认规范建议`,
+    reason: t(locale, 'agent.dream.detReason', { detail }),
   }
 }
 
@@ -1554,38 +1538,62 @@ function formatRunFailures(
   failures: readonly { shortId: string; reason: string }[],
   partial: boolean,
   abortedReason: string | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
-  const abortPrefix = abortedReason ? `${abortedReason}；` : ''
+  const abortPrefix = abortedReason ? `${abortedReason}${t(locale, 'agent.dream.semiSep')}` : ''
   if (!failures.length) {
-    return (abortedReason ?? '整理未完成').slice(0, 400)
+    return (abortedReason ?? t(locale, 'agent.dream.runIncomplete')).slice(0, 400)
   }
   const preview = failures
     .slice(0, 3)
-    .map((f) => `${f.shortId}（${f.reason.slice(0, 60)}）`)
-    .join('、')
-  const suffix = failures.length > 3 ? ` 等 ${failures.length} 条` : ''
-  if (partial) {
-    return `${abortPrefix}本批 ${total} 条中 ${failures.length} 条失败：${preview}${suffix}`.slice(
-      0,
-      400,
+    .map((f) =>
+      t(locale, 'agent.dream.runFailurePreviewItem', {
+        shortId: f.shortId,
+        reason: f.reason.slice(0, 60),
+      }),
     )
+    .join(t(locale, 'agent.dream.listSep'))
+  const suffix =
+    failures.length > 3 ? t(locale, 'agent.dream.runFailuresMore', { count: failures.length }) : ''
+  if (partial) {
+    return t(locale, 'agent.dream.runFailuresPartial', {
+      prefix: abortPrefix,
+      total,
+      failed: failures.length,
+      preview,
+      suffix,
+    }).slice(0, 400)
   }
   if (failures.length === 1) {
-    return `${abortPrefix}${failures[0]!.shortId}：${failures[0]!.reason}`.slice(0, 400)
+    return t(locale, 'agent.dream.runFailuresSingle', {
+      prefix: abortPrefix,
+      shortId: failures[0]!.shortId,
+      reason: failures[0]!.reason,
+    }).slice(0, 400)
   }
-  return `${abortPrefix}本批 ${failures.length} 条均失败：${preview}${suffix}`.slice(0, 400)
+  return t(locale, 'agent.dream.runFailuresAll', {
+    prefix: abortPrefix,
+    failed: failures.length,
+    preview,
+    suffix,
+  }).slice(0, 400)
 }
 
-function buildTidyRepairHint(evaluated: {
-  reason: string
-  missingLinks?: string[] | undefined
-  missingCreds?: string[] | undefined
-}): string {
+function buildTidyRepairHint(
+  evaluated: {
+    reason: string
+    missingLinks?: string[] | undefined
+    missingCreds?: string[] | undefined
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
   if (missing.length) {
-    return `上次生成的正文遗漏了原文必须保留的引用标记：${missing.join('、')}。请完整保留所有双链与凭据占位符并重新输出单个合法 JSON 对象。`
+    return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
+      refs: missing.join(t(locale, 'agent.dream.listSep')),
+    })
   }
-  return `上次输出解析失败（${evaluated.reason}）。请严格只输出单个符合要求的合法 JSON 对象，不要包含任何额外说明。`
+  return t(locale, 'agent.prompt.repairTidyInvalidFeedback', { reason: evaluated.reason })
 }
 
 // 统一后台整理：standard 扫描增量变动；tidy 并发规范单条结构；cross_memory 执行四阶段跨记忆查重、补双链与常驻巡检
@@ -1594,6 +1602,7 @@ export async function runDream(
   masterKey: MasterKey | null,
   options: RunDreamOptions,
 ): Promise<DreamExecutionResult> {
+  const locale = options.locale ?? (await safeLoadInstanceLocale(db))
   const runMode: DreamMode =
     options.mode === 'tidy' || options.mode === 'cross_memory' ? options.mode : 'standard'
   const targetShortIds = options.targetShortIds?.length
@@ -1637,54 +1646,53 @@ export async function runDream(
     (options.retryBaseMs !== undefined
       ? Math.min(RATE_LIMIT_COOLDOWN_FALLBACK_MS, options.retryBaseMs * 5)
       : RATE_LIMIT_COOLDOWN_FALLBACK_MS)
-  const guard = new BatchResilienceGuard(effectiveCooldownFallbackMs)
+  const guard = new BatchResilienceGuard(effectiveCooldownFallbackMs, locale)
   const resolveAbortedReason = (): string | null =>
     guard.abortedReason ??
     (isTimeoutAbortSignal(options.signal)
-      ? '任务执行超时，已自动中止'
+      ? t(locale, 'agent.dream.timeoutAbort')
       : options.signal?.aborted
-        ? '任务已中止'
+        ? t(locale, 'agent.dream.taskAborted')
         : null)
-  const finishSignalAbort = (mode: DreamMode, succeeded: number) => {
-    if (isTimeoutAbortSignal(options.signal)) {
-      return finish({
-        mode,
-        outcome: succeeded > 0 ? 'partial' : 'failed',
-        considered: totalConsidered,
-        suggested: totalSuggested,
-        error: '整理任务执行超时，已自动中止',
-        failedItems,
-        retriedCount,
-        abortedReason: '任务执行超时，已自动中止',
-      })
-    }
-    return finish({
+  const finishEmpty = (mode: DreamMode, outcome: 'skipped' | 'ok', error: string | null = null) =>
+    finish({
       mode,
-      outcome: 'cancelled',
+      outcome,
       considered: totalConsidered,
       suggested: totalSuggested,
-      error: null,
-      failedItems,
+      error,
+      failedItems: [],
       retriedCount,
-      abortedReason: '已手动取消',
+      abortedReason: null,
     })
-  }
+  const finishSignalAbort = (mode: DreamMode, succeeded: number) =>
+    isTimeoutAbortSignal(options.signal)
+      ? finish({
+          mode,
+          outcome: succeeded > 0 ? 'partial' : 'failed',
+          considered: totalConsidered,
+          suggested: totalSuggested,
+          error: t(locale, 'agent.dream.dreamTimeoutAbort'),
+          failedItems,
+          retriedCount,
+          abortedReason: t(locale, 'agent.dream.timeoutAbort'),
+        })
+      : finish({
+          mode,
+          outcome: 'cancelled',
+          considered: totalConsidered,
+          suggested: totalSuggested,
+          error: null,
+          failedItems,
+          retriedCount,
+          abortedReason: t(locale, 'agent.dream.manualCancel'),
+        })
 
   try {
     const slots = await loadResolvedChatSlots(db, masterKey)
     const conn = slots.organize
-    if (!conn) {
-      return finish({
-        mode: runMode,
-        outcome: 'skipped',
-        considered: 0,
-        suggested: 0,
-        error: '未配置对话模型',
-        failedItems: [],
-        retriedCount: 0,
-        abortedReason: null,
-      })
-    }
+    if (!conn)
+      return finishEmpty(runMode, 'skipped', t(locale, 'agent.dream.chatModelNotConfigured'))
     const repairConn = slots.fast ?? conn
 
     const dreamTriggerSource: 'scheduled' | 'console' =
@@ -1700,6 +1708,7 @@ export async function runDream(
         cooldownFallbackMs: options.cooldownFallbackMs,
         signal: options.signal,
         onProgress: options.onProgress,
+        locale,
         callMeta: {
           purpose: 'dream_cross_memory',
           triggerSource: dreamTriggerSource,
@@ -1725,18 +1734,7 @@ export async function runDream(
           ? selection.candidates
           : selection.candidates.slice(0, batchLimit)
 
-      if (!selected.length) {
-        return finish({
-          mode: 'tidy',
-          outcome: 'skipped',
-          considered: 0,
-          suggested: 0,
-          error: null,
-          failedItems: [],
-          retriedCount: 0,
-          abortedReason: null,
-        })
-      }
+      if (!selected.length) return finishEmpty('tidy', 'skipped')
 
       const newlyChecked = new Map<string, number>()
       const staleIds = new Set<string>()
@@ -1805,7 +1803,7 @@ export async function runDream(
             const row = selected[cursor++]!
             totalConsidered++
             try {
-              const deterministicProp = tryBuildDeterministicTidyProposal(row, slugIndex)
+              const deterministicProp = tryBuildDeterministicTidyProposal(row, slugIndex, locale)
               if (deterministicProp) {
                 const insertedId = await insertDreamProposal(
                   db,
@@ -1820,7 +1818,7 @@ export async function runDream(
               }
 
               const promptItem = toPromptItem(row, TIDY_CONTENT_LIMIT)
-              const tidyMessages = buildTidyMessages(promptItem, frequentTopics)
+              const tidyMessages = buildTidyMessages(promptItem, frequentTopics, locale)
               const tidyCallContext = {
                 purpose: 'dream_tidy' as const,
                 triggerSource: dreamTriggerSource,
@@ -1848,14 +1846,15 @@ export async function runDream(
               })
               guard.recordSuccess()
 
-              let evaluated = evaluateTidyResponse(res.content, promptItem)
+              let evaluated = evaluateTidyResponse(res.content, promptItem, locale)
               if (evaluated.status === 'invalid' && !options.signal?.aborted && !guard.isAborted) {
                 await guard.waitIfCooling(options.signal)
                 if (!options.signal?.aborted && !guard.isAborted) {
                   retriedCount++
                   const repairMessages = buildSemanticRepairMessages(
                     tidyMessages,
-                    buildTidyRepairHint(evaluated),
+                    buildTidyRepairHint(evaluated, locale),
+                    locale,
                   )
                   const repairedRes = await chatComplete(repairConn, repairMessages, {
                     temperature: 0,
@@ -1868,7 +1867,7 @@ export async function runDream(
                     callContext: { ...tidyCallContext, subStage: 'repair_json' },
                   })
                   guard.recordSuccess()
-                  evaluated = evaluateTidyResponse(repairedRes.content, promptItem)
+                  evaluated = evaluateTidyResponse(repairedRes.content, promptItem, locale)
                 }
               }
 
@@ -1926,18 +1925,7 @@ export async function runDream(
       }
 
       const abortedReason = resolveAbortedReason()
-      if (failures.length === 0 && !abortedReason) {
-        return finish({
-          mode: 'tidy',
-          outcome: 'ok',
-          considered: totalConsidered,
-          suggested: totalSuggested,
-          error: null,
-          failedItems: [],
-          retriedCount,
-          abortedReason: null,
-        })
-      }
+      if (failures.length === 0 && !abortedReason) return finishEmpty('tidy', 'ok')
 
       const partial = succeededCount > 0
       const fatalAbort = guard.isQueueFatalAbort(succeededCount)
@@ -1946,7 +1934,7 @@ export async function runDream(
         outcome: partial ? 'partial' : 'failed',
         considered: totalConsidered,
         suggested: totalSuggested,
-        error: formatRunFailures(totalConsidered, failures, partial, abortedReason),
+        error: formatRunFailures(totalConsidered, failures, partial, abortedReason, locale),
         failedItems,
         retriedCount,
         abortedReason: abortedReason ?? guard.queueFatalReason(succeededCount),
@@ -2087,6 +2075,7 @@ export async function runDream(
             const dreamMessages = buildStandardDreamMessages(
               packed.promptChanged,
               packed.promptNeighbors,
+              locale,
             )
 
             const standardCallContext = {
@@ -2117,7 +2106,7 @@ export async function runDream(
             })
             guard.recordSuccess()
 
-            let evaluated = evaluateDreamResponse(res.content, catalog, { changedShortIds })
+            let evaluated = evaluateDreamResponse(res.content, catalog, { changedShortIds, locale })
             if (
               evaluated.status === 'invalid' &&
               !options.signal?.aborted &&
@@ -2134,7 +2123,8 @@ export async function runDream(
                 subcallBudget.used++
                 const repairMessages = buildSemanticRepairMessages(
                   dreamMessages,
-                  `上次输出解析失败（${evaluated.reason}）。请严格只输出单个合法 JSON 对象：{"suggestions":[...]}，没有建议时输出 {"suggestions":[]}。`,
+                  t(locale, 'agent.prompt.repairSuggestionsFeedback', { reason: evaluated.reason }),
+                  locale,
                 )
                 const repairedRes = await chatComplete(repairConn, repairMessages, {
                   temperature: 0,
@@ -2147,7 +2137,10 @@ export async function runDream(
                   callContext: { ...standardCallContext, subStage: 'repair_json' },
                 })
                 guard.recordSuccess()
-                evaluated = evaluateDreamResponse(repairedRes.content, catalog, { changedShortIds })
+                evaluated = evaluateDreamResponse(repairedRes.content, catalog, {
+                  changedShortIds,
+                  locale,
+                })
               }
             }
 
@@ -2238,30 +2231,10 @@ export async function runDream(
 
     const abortedReason = resolveAbortedReason()
     if (totalConsidered === 0 && failedItems.length === 0 && !abortedReason) {
-      return finish({
-        mode: 'standard',
-        outcome: 'skipped',
-        considered: 0,
-        suggested: 0,
-        error: null,
-        failedItems: [],
-        retriedCount,
-        abortedReason: null,
-      })
+      return finishEmpty('standard', 'skipped')
     }
 
-    if (failedItems.length === 0 && !abortedReason) {
-      return finish({
-        mode: 'standard',
-        outcome: 'ok',
-        considered: totalConsidered,
-        suggested: totalSuggested,
-        error: null,
-        failedItems: [],
-        retriedCount,
-        abortedReason: null,
-      })
-    }
+    if (failedItems.length === 0 && !abortedReason) return finishEmpty('standard', 'ok')
 
     const partial = succeededBatches > 0
     const fatalAbort = guard.isQueueFatalAbort(succeededBatches)
@@ -2270,7 +2243,7 @@ export async function runDream(
       outcome: partial ? 'partial' : 'failed',
       considered: totalConsidered,
       suggested: totalSuggested,
-      error: formatRunFailures(totalConsidered, standardFailures, partial, abortedReason),
+      error: formatRunFailures(totalConsidered, standardFailures, partial, abortedReason, locale),
       failedItems,
       retriedCount,
       abortedReason: abortedReason ?? guard.queueFatalReason(succeededBatches),

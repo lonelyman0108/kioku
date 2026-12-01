@@ -1,12 +1,16 @@
 import {
+  DEFAULT_LOCALE,
   normalizeProjectSlug,
   type LifecycleEventRequest,
   type LifecycleEventResponse,
+  type Locale,
+  type RecallCandidate,
 } from '@kioku/contracts'
 
 import { hasExclusiveSceneConflict, synthesizeFocus } from '../access/scope'
 import { bufferTurn } from '../extraction/buffer'
 import type { Deps, KeyPrincipal } from '../http/env'
+import { t } from '../i18n'
 import {
   BOOT_CHAR_BUDGET,
   compileBoot,
@@ -21,7 +25,7 @@ import {
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import {
   CONTEXT_RESERVE,
-  GUIDANCE,
+  getGuidance,
   HOST_CONTEXT_LIMIT,
   hostOutput,
   isTrivialRecallPrompt,
@@ -42,17 +46,28 @@ function appendWithinLimit(base: string, extra: string, limit: number | undefine
   return joined
 }
 
+export function formatProjectCatalog(
+  related: readonly RecallCandidate[],
+  sessionId?: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (!related.length) return ''
+  return `${t(locale, 'agent.recall.projectCatalogHeading')}\n\n${formatRecallBlock(related, sessionId, locale)}`
+}
+
 export async function handleLifecycleEvent(
   deps: Deps,
   key: KeyPrincipal,
   event: LifecycleEventRequest,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<LifecycleEventResponse> {
   if (event.event === 'session.start') {
+    const guidance = getGuidance(locale)
     const effectiveRuntime = event.runtime ?? key.runtimeFamily
     const limit = HOST_CONTEXT_LIMIT[effectiveRuntime] ?? HOST_CONTEXT_LIMIT[key.runtimeFamily]
     const budget = Math.min(
       BOOT_CHAR_BUDGET,
-      limit ? Math.max(limit - GUIDANCE.length - CONTEXT_RESERVE, 1_000) : BOOT_CHAR_BUDGET,
+      limit ? Math.max(limit - guidance.length - CONTEXT_RESERVE, 1_000) : BOOT_CHAR_BUDGET,
     )
     const focus = synthesizeFocus(key, {
       project: event.project,
@@ -69,6 +84,7 @@ export async function handleLifecycleEvent(
       deviceKey,
       projectSlug,
       episodeLimit: SESSION_EPISODE_LIMIT,
+      locale,
     })
 
     const bootedIds = bootResult.entries.map((e) => e.shortId)
@@ -80,6 +96,7 @@ export async function handleLifecycleEvent(
       loadProjectScopedEntries(deps.db, key, focus, {
         limit: SESSION_RELATED_LIMIT,
         excludeShortIds: bootMentionedIds,
+        locale,
       }),
       pQuery
         ? recallEntries(deps.db, deps.masterKey, key, pQuery, {
@@ -87,6 +104,7 @@ export async function handleLifecycleEvent(
             limit: Math.min(32, SESSION_RELATED_LIMIT * 2 + bootMentionedSet.size),
             useSemantic: false,
             includeLinks: false,
+            locale,
           }).then((list) =>
             list
               .filter(
@@ -120,15 +138,13 @@ export async function handleLifecycleEvent(
       .filter((item) => !relatedIds.has(item.shortId))
       .slice(0, recentLimit)
 
-    const usedFullChars = measureBootEntriesChars(bootResult.entries)
-    const catalogBudget = computeEffectiveCatalogBudget(limit, GUIDANCE.length, usedFullChars)
+    const usedFullChars = measureBootEntriesChars(bootResult.entries, locale)
+    const catalogBudget = computeEffectiveCatalogBudget(limit, guidance.length, usedFullChars)
 
-    let context = formatBootBlock(bootResult, GUIDANCE, { catalogBudget })
-    const summaryBlock = formatSummaryBlock(bootResult.episodes)
-    const relatedBlock = related.length
-      ? `## 当前项目相关记忆\n\n${formatRecallBlock(related, event.sessionId)}`
-      : ''
-    const recentBlock = formatRecentBlock(dedupedRecent)
+    let context = formatBootBlock(bootResult, guidance, { catalogBudget, locale })
+    const summaryBlock = formatSummaryBlock(bootResult.episodes, { locale })
+    const relatedBlock = formatProjectCatalog(related, event.sessionId, locale)
+    const recentBlock = formatRecentBlock(dedupedRecent, locale)
 
     context = appendWithinLimit(context, summaryBlock, limit)
     context = appendWithinLimit(context, relatedBlock, limit)
@@ -165,13 +181,14 @@ export async function handleLifecycleEvent(
       focus,
       limit: PROMPT_RECALL_LIMIT,
       semanticTimeoutMs: PROMPT_SEMANTIC_TIMEOUT_MS,
+      locale,
       callContext: {
         purpose: 'recall_prompt',
         triggerSource: 'agent_lifecycle',
         apiKeyId: key.keyId,
       },
     })
-    const block = formatRecallBlock(candidates, event.sessionId)
+    const block = formatRecallBlock(candidates, event.sessionId, locale)
     return {
       hostOutput: hostOutput(key.runtimeFamily, 'prompt.submit', block),
       shortIds: candidates.map((c) => c.shortId),
