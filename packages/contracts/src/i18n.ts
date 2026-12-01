@@ -346,6 +346,15 @@ type LocalizedTuple = readonly [zhTW: string, en: string]
 
 const EXACT_CONTRACT_MESSAGES: Readonly<Record<string, LocalizedTuple>> = {
   请求格式错误: ['請求格式錯誤', 'Invalid request format'],
+  私钥块: ['私鑰區塊', 'Private key block'],
+  'AWS 访问凭证': ['AWS 存取憑證', 'AWS access key'],
+  'GitHub 令牌': ['GitHub 權杖', 'GitHub token'],
+  'Slack 令牌': ['Slack 權杖', 'Slack token'],
+  'OpenAI / 服务密钥': ['OpenAI / 服務金鑰', 'OpenAI / service key'],
+  'Anthropic 密钥': ['Anthropic 金鑰', 'Anthropic key'],
+  'Kioku 访问密钥': ['Kioku 存取金鑰', 'Kioku access key'],
+  数据库连接串: ['資料庫連線字串', 'Database connection URL'],
+  'Bearer JWT 令牌': ['Bearer JWT 權杖', 'Bearer JWT token'],
   '用户名只能包含小写字母、数字和 _.-，长度 2 到 32 位': [
     '使用者名稱僅可包含小寫字母、數字與 _.-，長度 2 到 32 個字元',
     'Username must be 2–32 characters using lowercase letters, digits, or _.-',

@@ -61,11 +61,14 @@ function copyBuildInfo() {
   const raw = me.data.value?.version?.trim()
   if (!raw) return
   void copy(
-    formatBuildInfoText({
-      version: raw,
-      commit: me.data.value?.commit,
-      builtAt: me.data.value?.builtAt,
-    }),
+    formatBuildInfoText(
+      {
+        version: raw,
+        commit: me.data.value?.commit,
+        builtAt: me.data.value?.builtAt,
+      },
+      locale.value,
+    ),
     { success: t('settings.account.buildInfoCopied') },
   )
 }
@@ -77,7 +80,7 @@ const localeQuery = useQuery({
   staleTime: 30_000,
 })
 const instanceLocale = computed<Locale>(
-  () => localeQuery.data.value?.locale ?? me.data.value?.locale ?? 'zh-CN',
+  () => localeQuery.data.value?.locale ?? me.data.value?.locale ?? 'en',
 )
 const instanceLocaleBusy = ref(false)
 

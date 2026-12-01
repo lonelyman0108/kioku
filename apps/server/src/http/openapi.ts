@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi'
 import { formatFirstIssue, type Locale } from '@kioku/contracts'
 import { getPath } from 'hono/utils/url'
 
+import { localeOf } from '../i18n'
 import type { AppEnv } from './env'
 
 // 请求校验失败时给调用方的提示：第一条问题
@@ -22,7 +23,7 @@ export function router(options: { collapseSlashes?: boolean } = {}) {
       : {}),
     defaultHook: (result, c) => {
       if (!result.success) {
-        return c.json({ error: firstIssue(result.error, c.get('locale') ?? 'zh-CN') }, 400)
+        return c.json({ error: firstIssue(result.error, localeOf(c)) }, 400)
       }
     },
   })

@@ -1,14 +1,14 @@
 import type { zhCNSettingsPageMessages } from '../../zh-CN/settings/page'
 
 export const enSettingsPageMessages = {
-  'settings.page.unconfigured': 'Unconfigured',
+  'settings.page.unconfigured': 'Not set',
   'settings.page.indexProgress': 'Indexed {pct}%',
   'settings.page.groupConnect': 'Connect',
   'settings.page.groupModels': 'Models & Organize',
   'settings.page.groupAccount': 'Account & Data',
   'settings.page.navKeys': 'Clients & Keys',
-  'settings.page.navModels': 'Model Library',
-  'settings.page.navRouting': 'Model Routing',
+  'settings.page.navModels': 'Models',
+  'settings.page.navRouting': 'Routing',
   'settings.page.navSchedule': 'Schedules',
   'settings.page.navUsage': 'Usage & Logs',
   'settings.page.navAccount': 'Account & Sessions',

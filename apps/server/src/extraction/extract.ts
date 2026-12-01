@@ -155,6 +155,7 @@ export async function extractEpisodeBatch(
     maxRetries: 0,
     ...(signal ? { signal } : {}),
     callContext: baseCallContext,
+    locale,
   })
   let evaluated = evaluateEpisodeResponse(result.content, locale)
   if (evaluated.status === 'invalid' && !signal?.aborted) {
@@ -172,6 +173,7 @@ export async function extractEpisodeBatch(
       maxRetries: 0,
       ...(signal ? { signal } : {}),
       callContext: { ...baseCallContext, subStage: 'repair_json' },
+      locale,
     })
     evaluated = evaluateEpisodeResponse(retryResult.content, locale)
   }

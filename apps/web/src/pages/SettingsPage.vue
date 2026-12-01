@@ -20,7 +20,7 @@ import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
-import { t } from '../i18n'
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
 import { formatTime } from '../time'
@@ -225,11 +225,14 @@ function copyBuildInfo() {
   const raw = me.data.value?.version?.trim()
   if (!raw) return
   void copy(
-    formatBuildInfoText({
-      version: raw,
-      commit: me.data.value?.commit,
-      builtAt: me.data.value?.builtAt,
-    }),
+    formatBuildInfoText(
+      {
+        version: raw,
+        commit: me.data.value?.commit,
+        builtAt: me.data.value?.builtAt,
+      },
+      activeLocale.value,
+    ),
     { success: t('settings.page.buildInfoCopied') },
   )
 }

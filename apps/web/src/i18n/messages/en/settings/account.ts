@@ -3,7 +3,7 @@ import type { zhCNSettingsAccountMessages } from '../../zh-CN/settings/account'
 export const enSettingsAccountMessages = {
   'settings.account.title': 'Account & Sessions',
   'settings.account.usernameStatus': 'Username: ',
-  'settings.account.sessionCount': '{count} signed-in sessions',
+  'settings.account.sessionCount': 'Signed-in sessions: {count}',
   'settings.account.kickOthers': 'Sign out other devices',
 
   'settings.account.profileSection': 'Account Profile',

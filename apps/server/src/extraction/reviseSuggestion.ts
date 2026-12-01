@@ -833,7 +833,7 @@ export async function reviseSuggestion(
     }
   }
 
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize', undefined, locale)
   if (!conn) {
     throw new MemoryError(400, t(locale, 'agent.dream.chatModelDisabled'))
   }
@@ -876,6 +876,7 @@ export async function reviseSuggestion(
         entryIds: orderedRows.map((r) => r.id),
         entryShortIds: orderedRows.map((r) => r.shortId),
       },
+      locale,
     })
     rawContent = res.content
   } catch (err) {

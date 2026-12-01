@@ -177,7 +177,7 @@ Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes causes startup
 |---|---|---|
 | `DATABASE_URL` | Optional | PostgreSQL connection string; takes precedence over `<KIOKU_DATA_DIR>/kioku.json`. When both are unset, Kioku serves only the setup page |
 | `KIOKU_DATA_DIR` | `apps/server/.data` (`/data` in image) | Data directory storing `kioku.json` when configured via setup; also read by `kioku-ctl status` when `DATABASE_URL` is unset |
-| `KIOKU_LOCALE` | `zh-CN` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LANG` is also recognized as a fallback) when no locale is saved in the database yet |
+| `KIOKU_LOCALE` | `en` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LANG` is also recognized as a fallback) when no locale is saved in the database yet |
 | `KIOKU_SETUP_CODE` | Random | Fixed setup code (16–128 characters after stripping whitespace and hyphens; shorter values fail startup). When unset, a fresh code is generated on each startup and logged while setup is pending |
 | `KIOKU_MASTER_KEY` | Empty | Base64-encoded 32-byte key (`openssl rand -base64 32`) used to encrypt managed credential values and upstream model API keys. Without it, those features are disabled |
 | `KIOKU_MASTER_KEY_PREVIOUS` | Empty | Previous master key, set only during master key rotation (or when restoring a pre-rotation backup); remove after synchronous re-wrapping succeeds |

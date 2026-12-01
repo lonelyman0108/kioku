@@ -44,7 +44,7 @@ import {
   isUnsavedConfirmOpen,
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
-import { replaceMatchAtRange } from '../credentials'
+import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
 import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -996,18 +996,9 @@ function openOriginalEntry() {
 }
 
 function onModalKeydown(event: KeyboardEvent) {
-  if (
-    event.defaultPrevented ||
-    isImeComposing(event) ||
-    !open.value ||
-    hasNestedModal.value ||
-    !(event.metaKey || event.ctrlKey) ||
-    event.shiftKey ||
-    event.altKey ||
-    event.key !== 'Enter'
-  ) {
+  if (event.defaultPrevented || isImeComposing(event) || !open.value || hasNestedModal.value) return
+  if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key !== 'Enter')
     return
-  }
   if (step.value === 'input') {
     if (!rawText.value.trim()) return
     event.preventDefault()
@@ -1066,25 +1057,31 @@ const uiCopy = computed(() => {
     guardCreds: intg
       ? t('memories.capture.guardCreds', { before: intg.credsBefore, after: intg.credsAfter })
       : '',
-    plainTitle: chat
-      ? t('memories.capture.plainConfirmTitleLlm')
-      : t('memories.capture.plainConfirmTitleSearch'),
+    plainTitle: t(
+      chat ? 'memories.capture.plainConfirmTitleLlm' : 'memories.capture.plainConfirmTitleSearch',
+    ),
     plainConsequences: [
       t('memories.capture.plainConfirmDetected', {
         count: inputSecretMatches.value.length,
-        labels: inputSecretMatches.value.map((m) => m.label).join(t('memories.capture.listSep')),
+        labels: inputSecretMatches.value
+          .map((m) => localizeSecretMatchLabel(m.label))
+          .join(t('memories.capture.listSep')),
       }),
-      chat
-        ? t('memories.capture.plainConfirmLlmConsequence')
-        : t('memories.capture.plainConfirmSearchConsequence'),
+      t(
+        chat
+          ? 'memories.capture.plainConfirmLlmConsequence'
+          : 'memories.capture.plainConfirmSearchConsequence',
+      ),
     ],
-    discardTitle: refine
-      ? t('memories.capture.discardTitleRefine')
-      : t('memories.capture.discardTitleCapture'),
+    discardTitle: t(
+      refine ? 'memories.capture.discardTitleRefine' : 'memories.capture.discardTitleCapture',
+    ),
     discardConsequences: [
-      step.value === 'preview'
-        ? t('memories.capture.discardPreviewConsequence')
-        : t('memories.capture.discardInputConsequence'),
+      t(
+        step.value === 'preview'
+          ? 'memories.capture.discardPreviewConsequence'
+          : 'memories.capture.discardInputConsequence',
+      ),
     ],
   }
 })

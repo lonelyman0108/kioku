@@ -631,19 +631,22 @@ export class EntryService {
         createdAt: now,
       })
 
-      const warnings = lintEntryHygiene({
-        title: row.title,
-        content: row.content,
-        summary: row.summary,
-        isPinned: row.isPinned,
-        bootMode: row.bootMode,
-        envs: row.envs,
-        realms: row.realms,
-        projects: row.projects,
-        runtimes: row.runtimes,
-        topics: row.topics,
-        isUpdate: false,
-      })
+      const warnings = lintEntryHygiene(
+        {
+          title: row.title,
+          content: row.content,
+          summary: row.summary,
+          isPinned: row.isPinned,
+          bootMode: row.bootMode,
+          envs: row.envs,
+          realms: row.realms,
+          projects: row.projects,
+          runtimes: row.runtimes,
+          topics: row.topics,
+          isUpdate: false,
+        },
+        locale,
+      )
       return this.hydrateDetail(tx, scope, row, warnings, locale)
     })
 
@@ -850,22 +853,25 @@ export class EntryService {
         ])
       }
 
-      const warnings = lintEntryHygiene({
-        title: updated.title,
-        content: updated.content,
-        summary: updated.summary,
-        isPinned: updated.isPinned,
-        bootMode: updated.bootMode,
-        envs: updated.envs,
-        realms: updated.realms,
-        projects: updated.projects,
-        runtimes: updated.runtimes,
-        topics: updated.topics,
-        isUpdate: true,
-        contentChanged,
-        changeSummary: explicitChangeSummary,
-        previousContent: existing.content,
-      })
+      const warnings = lintEntryHygiene(
+        {
+          title: updated.title,
+          content: updated.content,
+          summary: updated.summary,
+          isPinned: updated.isPinned,
+          bootMode: updated.bootMode,
+          envs: updated.envs,
+          realms: updated.realms,
+          projects: updated.projects,
+          runtimes: updated.runtimes,
+          topics: updated.topics,
+          isUpdate: true,
+          contentChanged,
+          changeSummary: explicitChangeSummary,
+          previousContent: existing.content,
+        },
+        locale,
+      )
       return { detail: await this.hydrateDetail(tx, scope, updated, warnings, locale), shouldEmbed }
     })
 
@@ -3480,7 +3486,7 @@ export class EntryService {
           )
         const stagedReason =
           cleanOptionalText(input.reason) ?? t(locale, 'memory.singleTidyStagedReason')
-        const sanitizedWarnings = parseSecretWarnings(input.secretWarnings)
+        const sanitizedWarnings = parseSecretWarnings(input.secretWarnings, locale)
         const stagedSecretWarnings = sanitizedWarnings.length ? sanitizedWarnings : null
         const [staged] = await tx
           .insert(dreamSuggestions)

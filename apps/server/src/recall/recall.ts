@@ -69,13 +69,17 @@ export async function embedQuery(
   query: string,
   timeoutMs = 10_000,
   callContext?: ModelCallContext,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<QueryVector | null> {
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding').catch(() => null)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding', undefined, locale).catch(
+    () => null,
+  )
   if (!conn) return null
   try {
     const [vector] = await embedTexts(conn, [normalizeQuery(query)], {
       timeoutMs,
       callContext: callContext ?? { purpose: 'recall_api', triggerSource: 'system' },
+      locale,
     })
     return vector ? { model: conn.model, vector } : null
   } catch (err) {
@@ -170,6 +174,10 @@ export async function recallEntries(
   const query = normalizeQuery(rawQuery)
   if (!query) return []
 
+  const limit = options.limit ?? DEFAULT_RECALL_LIMIT
+  const minScore = options.minScore ?? DEFAULT_MIN_SCORE
+  const locale = options.locale ?? DEFAULT_LOCALE
+
   const semantic =
     options.useSemantic === false
       ? null
@@ -179,11 +187,8 @@ export async function recallEntries(
           query,
           options.semanticTimeoutMs ?? 10_000,
           options.callContext,
+          locale,
         )
-
-  const limit = options.limit ?? DEFAULT_RECALL_LIMIT
-  const minScore = options.minScore ?? DEFAULT_MIN_SCORE
-  const locale = options.locale ?? DEFAULT_LOCALE
 
   return withTx(db, async (tx, now) => {
     const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!

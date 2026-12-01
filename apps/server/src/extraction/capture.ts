@@ -1302,7 +1302,7 @@ async function planRefineCapture(
 
   if (options.signal?.aborted) throw new CaptureAbortedError(locale)
 
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize')
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'organize', undefined, locale)
   if (!conn) {
     throw new MemoryError(400, t(locale, 'agent.dream.chatModelDisabled'))
   }
@@ -1328,6 +1328,7 @@ async function planRefineCapture(
         entryIds: [row.id],
         entryShortIds: [row.shortId],
       },
+      locale,
     })
     rawContent = result.content
   } catch (err) {
@@ -1490,7 +1491,7 @@ export async function planCapture(
 
   let conn: ResolvedModelEndpoint | null
   try {
-    conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
+    conn = await loadResolvedModelForSlot(db, masterKey, 'fast', undefined, locale)
   } catch (err) {
     if (options.signal?.aborted) throw new CaptureAbortedError(locale)
     console.warn(
@@ -1543,6 +1544,7 @@ export async function planCapture(
             }
           : {}),
       },
+      locale,
     })
     rawContent = result.content
   } catch (err) {

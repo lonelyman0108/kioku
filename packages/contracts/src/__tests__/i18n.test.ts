@@ -26,6 +26,7 @@ import {
   EntryTitle,
   ExportDataRequest,
   ExportPassphrase,
+  formatBuildInfoText,
   formatFirstIssue,
   getCredentialFieldLabel,
   getCredentialKindLabel,
@@ -35,6 +36,7 @@ import {
   ImportSource,
   KeyName,
   KiokuExportBundle,
+  lintEntryHygiene,
   LOCALE_NATIVE_NAMES,
   LOCALE_PREFERENCES,
   LocaleSchema,
@@ -463,5 +465,73 @@ describe('增量 locale 契约字段向后兼容', () => {
     }
     expect(WhoAmIResponse.parse(baseWhoami).locale).toBeUndefined()
     expect(WhoAmIResponse.parse({ ...baseWhoami, locale: 'zh-CN' }).locale).toBe('zh-CN')
+  })
+
+  it('lintEntryHygiene 按语言返回全部 11 类告警且英文不含汉字', () => {
+    const noisyTitle =
+      '主机分工与部署偏好（2026-10-21 迁移至新节点；2026-10-30 调整编排与网络结构）'
+    const noisyInput = {
+      title: noisyTitle,
+      content: [
+        `# ${noisyTitle}`,
+        '',
+        '## 变更记录',
+        '- 2026-10-01 初始建立',
+        '- 2026-10-15 调整结构',
+        '- 2026-10-21 完成迁移，参见 infra://hosts/db',
+        '详情'.repeat(800),
+        'Glossary keywords: host, docker',
+      ].join('\n'),
+      summary: '',
+      bootMode: 'full' as const,
+      topics: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'],
+      isUpdate: true,
+      contentChanged: true,
+      changeSummary: '',
+      previousContent: `[[m-234abc]] {{cred:prod-db}} ${'y'.repeat(6000)}`,
+    }
+
+    const zhCN = lintEntryHygiene(noisyInput, 'zh-CN')
+    const zhTW = lintEntryHygiene(noisyInput, 'zh-TW')
+    const en = lintEntryHygiene(noisyInput, 'en')
+    expect(zhCN.length).toBe(11)
+    expect(zhTW.map((w) => w.code)).toEqual(zhCN.map((w) => w.code))
+    expect(en.map((w) => w.code)).toEqual(zhCN.map((w) => w.code))
+    for (const w of en) {
+      expect(HAS_CJK_RE.test(w.message), `hygiene ${w.code}`).toBe(false)
+    }
+
+    const indexEn = lintEntryHygiene({ title: 'Guide', content: 'Body', bootMode: 'index' }, 'en')
+    expect(indexEn.some((w) => w.code === 'pinned_missing_summary')).toBe(true)
+    expect(HAS_CJK_RE.test(indexEn[0]!.message)).toBe(false)
+  })
+
+  it('formatBuildInfoText 与 SecretMatch 标签支持三语本地化', () => {
+    const info = { version: '1.2.0', commit: 'abcdef123456', builtAt: '2026-12-01T00:00:00Z' }
+    expect(formatBuildInfoText(info, 'zh-CN')).toContain('提交：abcdef123456')
+    expect(formatBuildInfoText(info, 'zh-CN')).toContain('构建时间：2026-12-01T00:00:00Z')
+    expect(formatBuildInfoText(info, 'zh-TW')).toContain('建置時間：2026-12-01T00:00:00Z')
+    const enInfo = formatBuildInfoText(info, 'en')
+    expect(enInfo).toContain('Commit: abcdef123456')
+    expect(enInfo).toContain('Built: 2026-12-01T00:00:00Z')
+    expect(HAS_CJK_RE.test(enInfo)).toBe(false)
+
+    for (const label of [
+      '私钥块',
+      'AWS 访问凭证',
+      'GitHub 令牌',
+      'Slack 令牌',
+      'OpenAI / 服务密钥',
+      'Anthropic 密钥',
+      'Kioku 访问密钥',
+      '数据库连接串',
+      'Bearer JWT 令牌',
+    ]) {
+      const enLabel = localizeContractMessage(label, 'en')
+      const twLabel = localizeContractMessage(label, 'zh-TW')
+      expect(enLabel).not.toBe(label)
+      expect(HAS_CJK_RE.test(enLabel), `secret label ${label}`).toBe(false)
+      expect(twLabel.length).toBeGreaterThan(0)
+    }
   })
 })

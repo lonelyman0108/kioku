@@ -80,7 +80,7 @@ export async function previewSingleTidy(
     )
   }
 
-  const slots = await loadResolvedChatSlots(db, masterKey)
+  const slots = await loadResolvedChatSlots(db, masterKey, undefined, earlyLocale)
   const conn = slots.organize
   if (!conn) throw new MemoryError(400, t(earlyLocale, 'agent.dream.chatModelDisabled'))
   const repairConn = slots.fast ?? conn
@@ -145,6 +145,7 @@ export async function previewSingleTidy(
       maxRetries: 1,
       ...(options.signal ? { signal: options.signal } : {}),
       callContext: tidyCallContext,
+      locale,
     })
     rawContent = res.content
   } catch (err) {
@@ -177,6 +178,7 @@ export async function previewSingleTidy(
         maxRetries: 0,
         ...(options.signal ? { signal: options.signal } : {}),
         callContext: { ...tidyCallContext, subStage: 'repair_json' },
+        locale,
       })
       options.onStage?.('verify', t(locale, 'agent.dream.singleTidyStageReverify'))
       evaluated = evaluateTidyResponse(repaired.content, promptItem, locale)

@@ -35,7 +35,7 @@ import { api } from '../api/endpoints'
 import { confirmDiscardDraft, DISCARD_DRAFT_OPTIONS } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { replaceMatchAtRange } from '../credentials'
+import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
 import { isTitleOnlyTidy } from '../diff'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -1116,7 +1116,7 @@ function submitApplyWithSecretCheck(
       id,
       body,
       count: editSecretMatches.value.length,
-      labels: [...new Set(editSecretMatches.value.map((m) => m.label))],
+      labels: [...new Set(editSecretMatches.value.map((m) => localizeSecretMatchLabel(m.label)))],
     }
     return
   } else if (

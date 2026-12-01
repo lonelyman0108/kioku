@@ -913,6 +913,7 @@ async function chatCrossJson(
     ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.callContext ? { callContext: options.callContext } : {}),
+    locale: guard.locale,
     ...(options.onRetry
       ? {
           onRetry: ({ error }: { error: ModelClientError }) => {
@@ -2332,7 +2333,7 @@ export async function runSingleCrossCheck(
     throw new MemoryError(400, t(locale, 'agent.dream.singleCrossExpiredUnsupported'))
   }
 
-  const slots = await loadResolvedChatSlots(db, masterKey)
+  const slots = await loadResolvedChatSlots(db, masterKey, undefined, locale)
   if (!slots.organize) throw new MemoryError(400, t(locale, 'agent.dream.chatModelDisabled'))
 
   const funnel = await runCrossMemoryFunnel(db, slots.organize, {

@@ -14,7 +14,7 @@ export const zhTWMemoriesBootMessages = {
   'memories.boot.includesGuideUnlimited': '含指南與目錄 · 未限定用戶端上限',
   'memories.boot.fullExpanded': '全文展開',
   'memories.boot.fullBreakdownAria':
-    '全文展開占比：目前場景 {exact} 字，環境與場域 {context} 字，全域通用 {global} 字',
+    '全文展開佔比：目前場景 {exact} 字，環境與場域 {context} 字，全域通用 {global} 字',
   'memories.boot.globalCapHalf': '全域上限 50%',
   'memories.boot.bucketExactCount': '目前場景命中（{count}）',
   'memories.boot.bucketContextCount': '環境與場域（{count}）',

@@ -743,12 +743,18 @@ export async function loadResolvedModelForSlot(
   masterKey: MasterKey | null,
   slot: ModelSlot,
   recorder?: ModelCallRecorder | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<ResolvedModelEndpoint | null> {
   const catalog = await loadModelCatalog(db)
   const resolved = resolveCatalogSlot(catalog, slot)
   if (!resolved || !resolved.enabled) return null
   const apiKey = resolved.provider.apiKey
-    ? openApiKey(masterKey, resolved.provider.apiKey, providerSettingAad(resolved.provider.id))
+    ? openApiKey(
+        masterKey,
+        resolved.provider.apiKey,
+        providerSettingAad(resolved.provider.id),
+        locale,
+      )
     : null
   const activeRecorder = recorder !== undefined ? recorder : getModelCallRecorder(db)
   return {
@@ -767,6 +773,7 @@ export async function loadResolvedChatSlots(
   db: Db | Tx,
   masterKey: MasterKey | null,
   recorder?: ModelCallRecorder | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<ChatModelConnections> {
   const catalog = await loadModelCatalog(db)
   const activeRecorder = recorder !== undefined ? recorder : getModelCallRecorder(db)
@@ -774,7 +781,7 @@ export async function loadResolvedChatSlots(
   const openForProvider = (provider: StoredModelProvider): string | null => {
     if (decryptedByProvider.has(provider.id)) return decryptedByProvider.get(provider.id) ?? null
     const key = provider.apiKey
-      ? openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id))
+      ? openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id), locale)
       : null
     decryptedByProvider.set(provider.id, key)
     return key

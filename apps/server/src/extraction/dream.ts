@@ -9,6 +9,7 @@ import {
   extractTargetShortIds,
   findSecretMatches,
   lintEntryHygiene,
+  localizeContractMessage,
   MERGED_PROPOSED_LINKS_MAX,
   normalizeDreamRunParams,
   normalizeShortId,
@@ -605,7 +606,7 @@ export class BatchResilienceGuard {
   fatalCategory: FatalUpstreamCategory | null = null
   abortedReason: string | null = null
   private readonly cooldownFallbackMs: number
-  private readonly locale: Locale
+  readonly locale: Locale
 
   constructor(
     cooldownFallbackMs = RATE_LIMIT_COOLDOWN_FALLBACK_MS,
@@ -687,7 +688,7 @@ export class BatchResilienceGuard {
     while (!this.isAborted && !signal?.aborted) {
       const remaining = this.cooldownUntil - Date.now()
       if (remaining <= 0) break
-      await abortableSleep(remaining, signal)
+      await abortableSleep(remaining, signal, this.locale)
     }
   }
 }
@@ -1300,9 +1301,12 @@ export function tryBuildDeterministicTidyProposal(
   const secretWarnings = secretMatches.length
     ? parseSecretWarnings(
         secretMatches.map((m) => ({
-          label: t(locale, 'agent.dream.detSuspectedSecret', { label: m.label }),
+          label: t(locale, 'agent.dream.detSuspectedSecret', {
+            label: localizeContractMessage(m.label, locale),
+          }),
           snippet: m.match,
         })),
+        locale,
       )
     : []
   const detail =
@@ -1689,7 +1693,7 @@ export async function runDream(
         })
 
   try {
-    const slots = await loadResolvedChatSlots(db, masterKey)
+    const slots = await loadResolvedChatSlots(db, masterKey, undefined, locale)
     const conn = slots.organize
     if (!conn)
       return finishEmpty(runMode, 'skipped', t(locale, 'agent.dream.chatModelNotConfigured'))
@@ -1837,6 +1841,7 @@ export async function runDream(
                 ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
                 ...(options.signal ? { signal: options.signal } : {}),
                 callContext: tidyCallContext,
+                locale,
                 onRetry: ({ error }) => {
                   retriedCount++
                   if (error.category === 'rate_limit' || error.category === 'server') {
@@ -1865,6 +1870,7 @@ export async function runDream(
                     maxRetries: 0,
                     ...(options.signal ? { signal: options.signal } : {}),
                     callContext: { ...tidyCallContext, subStage: 'repair_json' },
+                    locale,
                   })
                   guard.recordSuccess()
                   evaluated = evaluateTidyResponse(repairedRes.content, promptItem, locale)
@@ -2097,6 +2103,7 @@ export async function runDream(
               ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
               ...(options.signal ? { signal: options.signal } : {}),
               callContext: standardCallContext,
+              locale,
               onRetry: ({ error }) => {
                 retriedCount++
                 if (error.category === 'rate_limit' || error.category === 'server') {
@@ -2135,6 +2142,7 @@ export async function runDream(
                   maxRetries: 0,
                   ...(options.signal ? { signal: options.signal } : {}),
                   callContext: { ...standardCallContext, subStage: 'repair_json' },
+                  locale,
                 })
                 guard.recordSuccess()
                 evaluated = evaluateDreamResponse(repairedRes.content, catalog, {
