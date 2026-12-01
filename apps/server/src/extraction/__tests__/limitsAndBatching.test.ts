@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { apiKeys, entries, settings, turnBuffer } from '../../db/schema'
 import { ModelClientError } from '../../models/client'
 import * as modelStore from '../../models/store'
 import { runClusterTaskWithTopTwoFallback, selectTopTwoClusterRows } from '../crossMemory'
@@ -460,20 +461,19 @@ describe('增量分批、默认输出窗与降级保护', () => {
       reasoningEffort: 'off',
     })
 
-    // 构造极简链式假数据库，验证 extractEpisodeBatch 透传给 chatComplete 的参数
-    let selectCall = 0
+    // 构造极简按表分发的假数据库，验证 extractEpisodeBatch 透传给 chatComplete 的参数
     const fakeExtractDb = {
       select: () => ({
-        from: () => ({
+        from: (table: unknown) => ({
           where: () => {
-            selectCall++
-            if (selectCall === 1) {
+            if (table === turnBuffer) {
               return {
                 orderBy: async () => [
                   {
                     id: 1,
                     keyId: 'k-1',
                     sessionId: 's-1',
+                    turnHash: null,
                     deviceKey: 'mac-dev',
                     projectSlug: 'kioku',
                     userText: '如何设置连接池？',
@@ -483,9 +483,26 @@ describe('增量分批、默认输出窗与降级保护', () => {
                 ],
               }
             }
-            return {
-              limit: async () => [{ name: 'Mac Dev', envs: ['mac'], allowedRealms: ['work'] }],
+            if (table === apiKeys) {
+              return Promise.resolve([
+                {
+                  id: 'k-1',
+                  name: 'Mac Dev',
+                  envs: ['mac'],
+                  allowedRealms: ['work'],
+                  focusRealms: null,
+                },
+              ])
             }
+            if (table === settings) {
+              return { limit: async () => [] }
+            }
+            if (table === entries) {
+              return Object.assign(Promise.resolve([]), {
+                orderBy: () => ({ limit: async () => [] }),
+              })
+            }
+            return Promise.resolve([])
           },
         }),
       }),

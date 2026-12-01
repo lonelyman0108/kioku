@@ -370,9 +370,9 @@ export async function insertDreamProposal(
       .for('update')
     const lockedById = new Map(lockedEntries.map((r) => [r.id, r]))
     if (
-      prop.entryIds.some((id) => {
+      prop.entryIds.some((id, idx) => {
         const row = lockedById.get(id)
-        return !row || row.deletedAt !== null
+        return !row || row.deletedAt !== null || row.version !== concreteVersions[idx]
       })
     ) {
       return null
@@ -1262,6 +1262,8 @@ export function tryBuildDeterministicTidyProposal(
     dreamCheckedVersion: 0,
     deviceKey: null,
     projectSlug: null,
+    sessionId: null,
+    episodeTurnHashes: null,
     deletedAt: null,
     createdAt: row.updatedAt,
     fts: null,

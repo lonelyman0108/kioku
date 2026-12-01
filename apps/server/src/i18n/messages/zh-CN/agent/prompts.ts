@@ -19,6 +19,23 @@ export const zhCNAgentPromptMessages = {
   'agent.prompt.episodeHeaderTerminal': '终端：{name}',
   'agent.prompt.episodeRepairFeedback':
     '上次输出解析失败（{reason}）。请严格只输出单个合法 JSON 对象：{"title":"简短标题","summary":"摘要","facts":[],"directives":[]}；若无可记录结论则输出 {"title":"","summary":"","facts":[],"directives":[]}。',
+  'agent.prompt.episodeRollingSystem': [
+    '你是编码会话摘要滚动更新与信号分拣助手。下面提供了同一会话此前已生成的摘要，以及该会话新产生的对话轮次。',
+    '请把已有摘要与新轮次整体融合、重新提炼为一份最新、简明客观的中文会话摘要，并合并保留值得跨会话沉淀的事实要点与用户流程偏好。',
+    '只输出单个 JSON 对象：{"title":"简短标题","summary":"2到5句整体概括截至目前的结论、关键改动、踩坑与待办","facts":["0到5条合并后仍有效的环境/架构/接口事实或踩坑要点，无则[]"],"directives":["0到5条合并后仍有效的用户流程偏好、协作习惯或纠偏要求，无则[]"]}。',
+    '规则：',
+    '- 必须整体重写并压缩至 500 字以内，严禁在旧摘要末尾按时间流水账追加；已被新进展推翻或完成的旧过程应直接替换为当前结论。',
+    '- 若本次新增轮次仅是寒暄、纯确认、重复信息，没有任何值得补充或修订的新结论与信号，返回 {"title":"","summary":"","facts":[],"directives":[]}（系统会原样保留旧摘要）。',
+    '- 合并 facts 与 directives 时务必保留已有摘要中仍有效的条目，再补充新确认条目并去重，每槽最多 5 条；切勿把一次性具体任务指令写入 directives。',
+    '- 不要编造内容，不要写入明文密码、API Key 或令牌；summary 中的 {{cred:...}} 占位符原样保留。',
+    '- 涉及单机配置、本机路径、端口、局域网 IP、硬件差异或特定机器开关时，必须在 title、summary 与 facts 中明确注明适用设备、主机或前提条件，不得泛化为通用系统或全局配置。',
+  ].join('\n'),
+  'agent.prompt.episodeRollingExistingHeading': '=== 已有会话摘要（同一会话此前轮次） ===',
+  'agent.prompt.episodeRollingExistingTitle': '标题：{title}',
+  'agent.prompt.episodeRollingExistingSummary': '摘要：{summary}',
+  'agent.prompt.episodeRollingExistingFacts': '已有事实：{items}',
+  'agent.prompt.episodeRollingExistingDirectives': '已有偏好：{items}',
+  'agent.prompt.episodeRollingNewTurnsHeading': '=== 本次新增对话轮次 ===',
 
   'agent.prompt.dreamSystem': [
     '你是 Kioku 记忆整理助手。请审阅给出的记忆词条（entry）与近期会话摘要（episode），只在确实值得整理时提出少量高价值建议。',

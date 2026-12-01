@@ -329,6 +329,7 @@ export const enApiMessages = {
   'memory.browseKindEntry': 'Memories',
   'memory.browseUngrouped': 'General / Ungrouped',
   'memory.autoExtractEpisodeSummary': 'Auto-extracted session summary',
+  'memory.autoUpdateEpisodeSummary': 'Auto-updated session summary',
   'memory.batchTxAborted': 'Batch apply transaction failed and was rolled back',
   'memory.suggestionNotFound': 'Suggestion not found',
   'memory.suggestionAlreadyDecided': 'This suggestion has already been processed',

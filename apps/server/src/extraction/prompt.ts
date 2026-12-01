@@ -22,6 +22,19 @@ export interface BufferedTurnItem {
   sessionId?: string | undefined
 }
 
+export interface EpisodePromptContext {
+  projectSlug?: string | undefined
+  deviceKey?: string | undefined
+  deviceName?: string | undefined
+}
+
+export interface RollingEpisodeAnchorPrompt {
+  title: string
+  summary: string
+  facts: readonly string[]
+  directives: readonly string[]
+}
+
 export interface ParsedEpisodeSummary {
   title: string
   summary: string
@@ -33,12 +46,31 @@ export async function safeLoadInstanceLocale(db: Db): Promise<Locale> {
   return loadInstanceLocale(db).catch(() => getEnvDefaultLocale())
 }
 
-export function buildEpisodeMessages(
+function buildContextHeader(context: EpisodePromptContext, locale: Locale): string {
+  const headerParts: string[] = []
+  const projectSlug = context.projectSlug?.trim() ?? ''
+  if (projectSlug) {
+    headerParts.push(t(locale, 'agent.prompt.episodeHeaderProject', { slug: projectSlug }))
+  }
+  const deviceKey = context.deviceKey?.trim() ?? ''
+  const deviceName = context.deviceName?.trim() ?? ''
+  if (deviceKey && deviceName && deviceName !== deviceKey) {
+    headerParts.push(
+      t(locale, 'agent.prompt.episodeHeaderDeviceNamed', { key: deviceKey, name: deviceName }),
+    )
+  } else if (deviceKey) {
+    headerParts.push(t(locale, 'agent.prompt.episodeHeaderDevice', { key: deviceKey }))
+  } else if (deviceName) {
+    headerParts.push(t(locale, 'agent.prompt.episodeHeaderTerminal', { name: deviceName }))
+  }
+  return headerParts.length ? `${headerParts.join(' · ')}\n\n` : ''
+}
+
+function packRecentTurns(
   turns: readonly BufferedTurnItem[],
-  context: { projectSlug?: string; deviceKey?: string; deviceName?: string },
-  locale: Locale = DEFAULT_LOCALE,
-): ChatMessage[] {
-  // 按最新轮次优先保留，总长不超过 MAX_TRANSCRIPT_CHARS
+  budgetChars: number,
+  locale: Locale,
+): Array<{ sessionId: string; block: string }> {
   const kept: Array<{ sessionId: string; block: string }> = []
   let chars = 0
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -46,10 +78,20 @@ export function buildEpisodeMessages(
     const user = clipChars(inlineText(turn.userText), MAX_USER_CHARS)
     const reply = clipChars(inlineText(turn.replyText), MAX_REPLY_CHARS)
     const block = t(locale, 'agent.prompt.episodeTurn', { user, reply })
-    if (chars + block.length + 2 > MAX_TRANSCRIPT_CHARS && kept.length > 0) break
+    if (chars + block.length + 2 > budgetChars && kept.length > 0) break
     kept.unshift({ sessionId: turn.sessionId?.trim() ?? '', block })
     chars += block.length + 2
   }
+  return kept
+}
+
+export function buildEpisodeMessages(
+  turns: readonly BufferedTurnItem[],
+  context: EpisodePromptContext,
+  locale: Locale = DEFAULT_LOCALE,
+): ChatMessage[] {
+  // 按最新轮次优先保留，总长不超过 MAX_TRANSCRIPT_CHARS
+  const kept = packRecentTurns(turns, MAX_TRANSCRIPT_CHARS, locale)
 
   // 同桶混入多个 sessionId 时显式标注会话边界，交替出现的同一会话沿用原编号，空白 sessionId 单独标注
   const distinctSessions = new Set(kept.map((item) => item.sessionId).filter(Boolean))
@@ -77,27 +119,56 @@ export function buildEpisodeMessages(
     for (const item of kept) blocks.push(item.block)
   }
 
-  const headerParts: string[] = []
-  const projectSlug = context.projectSlug?.trim() ?? ''
-  if (projectSlug) {
-    headerParts.push(t(locale, 'agent.prompt.episodeHeaderProject', { slug: projectSlug }))
-  }
-  const deviceKey = context.deviceKey?.trim() ?? ''
-  const deviceName = context.deviceName?.trim() ?? ''
-  if (deviceKey && deviceName && deviceName !== deviceKey) {
-    headerParts.push(
-      t(locale, 'agent.prompt.episodeHeaderDeviceNamed', { key: deviceKey, name: deviceName }),
-    )
-  } else if (deviceKey) {
-    headerParts.push(t(locale, 'agent.prompt.episodeHeaderDevice', { key: deviceKey }))
-  } else if (deviceName) {
-    headerParts.push(t(locale, 'agent.prompt.episodeHeaderTerminal', { name: deviceName }))
-  }
-  const header = headerParts.length ? `${headerParts.join(' · ')}\n\n` : ''
+  const header = buildContextHeader(context, locale)
 
   return [
     { role: 'system', content: t(locale, 'agent.prompt.episodeSystem') },
     { role: 'user', content: `${header}${blocks.join('\n\n')}` },
+  ]
+}
+
+// 构造同会话滚动重写提示词：将已有摘要与新增轮次一并交给快速模型整体重写压缩，避免尾部流水账追加
+export function buildRollingEpisodeMessages(
+  anchor: RollingEpisodeAnchorPrompt,
+  turns: readonly BufferedTurnItem[],
+  context: EpisodePromptContext,
+  locale: Locale = DEFAULT_LOCALE,
+): ChatMessage[] {
+  const sep = t(locale, 'agent.dream.semiSep')
+  const existingLines: string[] = [
+    t(locale, 'agent.prompt.episodeRollingExistingHeading'),
+    t(locale, 'agent.prompt.episodeRollingExistingTitle', {
+      title: clipChars(inlineText(anchor.title), ENTRY_TITLE_MAX),
+    }),
+    t(locale, 'agent.prompt.episodeRollingExistingSummary', {
+      summary: clipChars(anchor.summary.trim(), MAX_SUMMARY_CHARS),
+    }),
+  ]
+  if (anchor.facts.length > 0) {
+    existingLines.push(
+      t(locale, 'agent.prompt.episodeRollingExistingFacts', {
+        items: anchor.facts.join(sep),
+      }),
+    )
+  }
+  if (anchor.directives.length > 0) {
+    existingLines.push(
+      t(locale, 'agent.prompt.episodeRollingExistingDirectives', {
+        items: anchor.directives.join(sep),
+      }),
+    )
+  }
+
+  const header = buildContextHeader(context, locale)
+  const existingBlock = existingLines.join('\n')
+  const turnsHeading = t(locale, 'agent.prompt.episodeRollingNewTurnsHeading')
+  const prefix = `${header}${existingBlock}\n\n${turnsHeading}\n\n`
+  const remainingBudget = Math.max(2_000, MAX_TRANSCRIPT_CHARS - prefix.length)
+  const kept = packRecentTurns(turns, remainingBudget, locale)
+
+  return [
+    { role: 'system', content: t(locale, 'agent.prompt.episodeRollingSystem') },
+    { role: 'user', content: `${prefix}${kept.map((item) => item.block).join('\n\n')}` },
   ]
 }
 

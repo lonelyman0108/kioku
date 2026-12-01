@@ -5,29 +5,63 @@ import type { Db, Tx } from '../db/client'
 import { turnBuffer } from '../db/schema'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { isModelSlotEnabled } from '../models/store'
+import {
+  computeTurnHash,
+  extractionSingletonKey,
+  hasConsumedSessionTurnHash,
+  hasRecentTurnHash,
+  lockEpisodeSession,
+  normalizeSessionId,
+} from './rollingEpisode'
+
+export { extractionSingletonKey }
 
 export const BATCH_TURNS = 10
 export const IDLE_SECONDS = 10 * 60
 export const MAX_BUFFERED_TURNS = 100
+export const MAX_SCOPE_BUFFERED_TURNS = 500
 export const BUFFER_IDLE_HOURS = 24
 
 export interface BufferedBucket {
   deviceKey: string
   projectSlug: string
+  sessionId?: string | undefined
 }
 
-async function trimBucket(tx: Tx, deviceKey: string, projectSlug: string): Promise<number> {
-  const inBucket = and(eq(turnBuffer.deviceKey, deviceKey), eq(turnBuffer.projectSlug, projectSlug))
+async function trimBucket(
+  tx: Tx,
+  deviceKey: string,
+  projectSlug: string,
+  sessionId: string,
+): Promise<number> {
+  const inSessionBucket = and(
+    eq(turnBuffer.deviceKey, deviceKey),
+    eq(turnBuffer.projectSlug, projectSlug),
+    eq(turnBuffer.sessionId, sessionId),
+  )
   await tx.execute(sql`
     delete from ${turnBuffer}
-    where ${inBucket} and ${turnBuffer.id} <= (
+    where ${inSessionBucket} and ${turnBuffer.id} <= (
       select ${turnBuffer.id} from ${turnBuffer}
-      where ${inBucket}
+      where ${inSessionBucket}
       order by ${turnBuffer.id} desc
       offset ${MAX_BUFFERED_TURNS}
       limit 1
     )`)
-  const [row] = await tx.select({ n: count() }).from(turnBuffer).where(inBucket)
+
+  // 单 (deviceKey, projectSlug) 总量保护帽，防止异常随机 sessionId 刷爆缓冲表
+  const inScope = and(eq(turnBuffer.deviceKey, deviceKey), eq(turnBuffer.projectSlug, projectSlug))
+  await tx.execute(sql`
+    delete from ${turnBuffer}
+    where ${inScope} and ${turnBuffer.id} <= (
+      select ${turnBuffer.id} from ${turnBuffer}
+      where ${inScope}
+      order by ${turnBuffer.id} desc
+      offset ${MAX_SCOPE_BUFFERED_TURNS}
+      limit 1
+    )`)
+
+  const [row] = await tx.select({ n: count() }).from(turnBuffer).where(inSessionBucket)
   return row?.n ?? 0
 }
 
@@ -35,7 +69,7 @@ export function extractionDelaySeconds(bufferedCount: number): number {
   return bufferedCount >= BATCH_TURNS ? 0 : IDLE_SECONDS
 }
 
-// 缓冲对话轮次供后台摘要抽取；未启用快速任务模型或 cron/subagent 上下文直接跳过
+// 缓冲对话轮次供后台摘要抽取；未启用快速任务模型、cron/subagent 或命中去重防线时直接跳过
 export async function bufferTurn(
   deps: Deps,
   key: KeyPrincipal,
@@ -50,34 +84,81 @@ export async function bufferTurn(
 
   const deviceKey = (input.deviceKey ?? '').trim()
   const projectSlug = normalizeProjectSlug(input.project) ?? ''
+  const sessionId = normalizeSessionId(input.sessionId)
+  const turnHash = computeTurnHash(input.user, input.reply)
+
+  if (hasRecentTurnHash(deviceKey, projectSlug, sessionId, turnHash)) {
+    return false
+  }
 
   const buffered = await deps.db.transaction(async (tx) => {
+    await lockEpisodeSession(tx, deviceKey, projectSlug, sessionId)
+
+    if (hasRecentTurnHash(deviceKey, projectSlug, sessionId, turnHash)) {
+      return null
+    }
+
+    const [dupInBuffer] = await tx
+      .select({ id: turnBuffer.id })
+      .from(turnBuffer)
+      .where(
+        and(
+          eq(turnBuffer.deviceKey, deviceKey),
+          eq(turnBuffer.projectSlug, projectSlug),
+          eq(turnBuffer.sessionId, sessionId),
+          eq(turnBuffer.turnHash, turnHash),
+        ),
+      )
+      .limit(1)
+    if (dupInBuffer) return null
+
+    if (sessionId) {
+      const alreadyConsumed = await hasConsumedSessionTurnHash(
+        tx,
+        deviceKey,
+        projectSlug,
+        sessionId,
+        turnHash,
+      )
+      if (alreadyConsumed) return null
+    }
+
     await tx.insert(turnBuffer).values({
       keyId: key.keyId,
       deviceKey,
       projectSlug,
-      sessionId: input.sessionId,
+      sessionId,
+      turnHash,
       userText: input.user,
       replyText: input.reply,
     })
-    return trimBucket(tx, deviceKey, projectSlug)
+    return trimBucket(tx, deviceKey, projectSlug, sessionId)
   })
 
-  await deps.jobs?.enqueueExtraction({ deviceKey, projectSlug }, extractionDelaySeconds(buffered))
+  if (buffered === null) return false
+
+  await deps.jobs?.enqueueExtraction(
+    { deviceKey, projectSlug, sessionId },
+    extractionDelaySeconds(buffered),
+  )
   return true
 }
 
 export async function pruneIdleTurnBuffers(db: Db): Promise<number> {
   const [row] = await db.execute<{ removed: number }>(sql`
     with idle as (
-      select ${turnBuffer.deviceKey} as device_key, ${turnBuffer.projectSlug} as project_slug
+      select ${turnBuffer.deviceKey} as device_key,
+             ${turnBuffer.projectSlug} as project_slug,
+             ${turnBuffer.sessionId} as session_id
       from ${turnBuffer}
-      group by ${turnBuffer.deviceKey}, ${turnBuffer.projectSlug}
+      group by ${turnBuffer.deviceKey}, ${turnBuffer.projectSlug}, ${turnBuffer.sessionId}
       having max(${turnBuffer.createdAt}) < now() - make_interval(hours => ${BUFFER_IDLE_HOURS}::int)
     ),
     gone as (
       delete from ${turnBuffer} t using idle
-      where t.device_key = idle.device_key and t.project_slug = idle.project_slug
+      where t.device_key = idle.device_key
+        and t.project_slug = idle.project_slug
+        and t.session_id = idle.session_id
       returning 1
     )
     select count(*)::int as removed from gone`)

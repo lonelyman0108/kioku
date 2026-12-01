@@ -313,6 +313,44 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     ])
   })
 
+  it('增量迁移 0008 新增会话滚动摘要列、turn_hash 与非唯一局部索引（含软删行）', async () => {
+    const cols = await database.db.execute<{
+      table_name: string
+      column_name: string
+      is_nullable: string
+    }>(sql`
+      select table_name, column_name, is_nullable
+      from information_schema.columns
+      where table_schema = 'public'
+        and (
+          (table_name = 'entries' and column_name in ('session_id', 'episode_turn_hashes'))
+          or (table_name = 'turn_buffer' and column_name = 'turn_hash')
+        )
+      order by table_name, column_name
+    `)
+    expect([...cols]).toEqual([
+      { table_name: 'entries', column_name: 'episode_turn_hashes', is_nullable: 'YES' },
+      { table_name: 'entries', column_name: 'session_id', is_nullable: 'YES' },
+      { table_name: 'turn_buffer', column_name: 'turn_hash', is_nullable: 'YES' },
+    ])
+
+    const indexes = await database.db.execute<{ indexname: string; indexdef: string }>(sql`
+      select indexname, indexdef
+      from pg_indexes
+      where schemaname = 'public'
+        and tablename = 'entries'
+        and indexname = 'entries_episodes_session_idx'
+    `)
+    const idx = [...indexes][0]
+    expect(idx?.indexname).toBe('entries_episodes_session_idx')
+    expect(idx?.indexdef).toContain('CREATE INDEX')
+    expect(idx?.indexdef).not.toContain('CREATE UNIQUE INDEX')
+    expect(idx?.indexdef).toContain('device_key, project_slug, session_id, updated_at DESC')
+    expect(idx?.indexdef).toContain("kind = 'episode'")
+    expect(idx?.indexdef).toContain('session_id IS NOT NULL')
+    expect(idx?.indexdef).not.toContain('deleted_at IS NULL')
+  })
+
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {
     const result = await probeDatabase(testDatabaseUrl!, migrationsFolder)
     expect(result.ready).toBe(true)

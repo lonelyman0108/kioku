@@ -22,7 +22,7 @@ import type { MasterKey } from '../crypto/keyring'
 import { loggableError, postgresOptions, type Db } from '../db/client'
 import { runBackfillEmbeddings, runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
 import { EMBED_BATCH } from '../embedding/worker'
-import type { BufferedBucket } from '../extraction/buffer'
+import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
 import { getDueScheduledDreamModes, runDream } from '../extraction/dream'
 import { extractEpisodeBatch } from '../extraction/extract'
 import { safeLoadInstanceLocale } from '../extraction/prompt'
@@ -622,7 +622,7 @@ export async function startJobs(options: {
     enqueueExtraction: async (target, delaySeconds) => {
       try {
         await boss.upsert(EXTRACT_EPISODE, target, {
-          singletonKey: `${target.deviceKey}|${target.projectSlug}`,
+          singletonKey: extractionSingletonKey(target),
           startAfter: delaySeconds,
           retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
           retryBackoff: true,

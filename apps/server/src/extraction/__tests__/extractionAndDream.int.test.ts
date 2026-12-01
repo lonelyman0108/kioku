@@ -2314,13 +2314,13 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
       .set({ focusRealms: ['work'] })
       .where(eq(apiKeys.id, issued.id))
 
-    // 缓冲跨 2 个 sessionId 的轮次
+    // 缓冲同一会话的 2 轮对话，验证三槽分拣、focusRealms 归因与信号定向向量化
     await database.db.insert(turnBuffer).values([
       {
         keyId: issued.id,
         deviceKey: 'dev-mac',
         projectSlug: 'kioku',
-        sessionId: 'sess-1',
+        sessionId: 'sess-alpha',
         userText: '以后提代码记得拆分成独立 PR，合并完删分支',
         replyText: '收到，会按职责拆分 PR 并清理分支。',
       },
@@ -2328,17 +2328,17 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
         keyId: issued.id,
         deviceKey: 'dev-mac',
         projectSlug: 'kioku',
-        sessionId: 'sess-2',
+        sessionId: 'sess-alpha',
         userText: '本地测试 PG 端口是 55432',
         replyText: '已记录。',
       },
     ])
 
-    let seenSessionBoundary = false
+    let seenBothTurns = false
     fakeAi.setChatHandler((messages) => {
       const userText = messages[1]?.content ?? ''
-      if (userText.includes('--- 会话 1 ---') && userText.includes('--- 会话 2 ---')) {
-        seenSessionBoundary = true
+      if (userText.includes('独立 PR') && userText.includes('55432')) {
+        seenBothTurns = true
       }
       return JSON.stringify({
         title: '提交拆 PR 习惯与测试端口',
@@ -2354,7 +2354,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
     })
     expect(outcome.turns).toBe(2)
     expect(outcome.createdShortId).toBeTruthy()
-    expect(seenSessionBoundary).toBe(true)
+    expect(seenBothTurns).toBe(true)
 
     const epDetail = await entrySvc.get(consoleScope, outcome.createdShortId!)
     expect(epDetail.entry.kind).toBe('episode')
