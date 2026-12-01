@@ -165,6 +165,7 @@ export const DreamRunParams = z.object({
   all: z.boolean().optional(),
   pinnedFirst: z.boolean().optional(),
   targetShortIds: z.array(ShortId).min(1).max(200).optional(),
+  forceRegenerate: z.boolean().optional(),
 })
 export type DreamRunParams = z.infer<typeof DreamRunParams>
 
@@ -176,6 +177,7 @@ export function normalizeDreamRunParams(
         all?: boolean | undefined
         pinnedFirst?: boolean | undefined
         targetShortIds?: readonly string[] | undefined
+        forceRegenerate?: boolean | undefined
       }
     | null
     | undefined,
@@ -190,6 +192,7 @@ export function normalizeDreamRunParams(
     ...(input.all !== undefined ? { all: input.all } : {}),
     ...(input.pinnedFirst !== undefined ? { pinnedFirst: input.pinnedFirst } : {}),
     ...(targetShortIds?.length ? { targetShortIds } : {}),
+    ...(input.forceRegenerate ? { forceRegenerate: true } : {}),
   }
   return Object.keys(params).length > 0 ? params : undefined
 }
@@ -201,6 +204,7 @@ export function dreamTaskSignature(input: {
   all?: boolean | undefined
   pinnedFirst?: boolean | undefined
   targetShortIds?: readonly string[] | undefined
+  forceRegenerate?: boolean | undefined
 }): string {
   const mode: DreamMode =
     input.mode === 'tidy' || input.mode === 'cross_memory' ? input.mode : 'standard'
@@ -208,6 +212,7 @@ export function dreamTaskSignature(input: {
     ? [...new Set(input.targetShortIds.map(normalizeShortId))].sort()
     : []
   const all = Boolean(input.all)
+  const force = Boolean(input.forceRegenerate)
   const scope =
     mode === 'cross_memory'
       ? (input.scope ?? (ids.length ? 'incremental' : 'full_corpus'))
@@ -221,7 +226,7 @@ export function dreamTaskSignature(input: {
       : input.limit !== undefined
         ? String(input.limit)
         : ''
-  return `${mode}|scope=${scope}|limit=${limit}|all=${all ? '1' : '0'}|pin=${pinnedFirst ? '1' : '0'}|ids=${ids.join(',')}`
+  return `${mode}|scope=${scope}|limit=${limit}|all=${all ? '1' : '0'}|pin=${pinnedFirst ? '1' : '0'}|force=${force ? '1' : '0'}|ids=${ids.join(',')}`
 }
 
 export const DreamRunSummary = z.object({
@@ -451,6 +456,7 @@ export const TriggerDreamRequest = z.object({
   all: z.boolean().optional(),
   pinnedFirst: z.boolean().optional(),
   targetShortIds: z.array(ShortId).min(1).max(200).optional(),
+  forceRegenerate: z.boolean().optional(),
 })
 export type TriggerDreamRequest = z.infer<typeof TriggerDreamRequest>
 
@@ -467,6 +473,34 @@ export const TriggerDreamResponse = z.object({
   reason: z.string().nullable().optional(),
 })
 export type TriggerDreamResponse = z.infer<typeof TriggerDreamResponse>
+
+export const ReorganizeSuggestionsRequest = z
+  .object({
+    suggestionIds: z.array(z.uuid()).min(1).max(200).optional(),
+    all: z.boolean().optional(),
+  })
+  .refine(
+    (data) => {
+      const hasAll = data.all === true
+      const hasIds = Array.isArray(data.suggestionIds) && data.suggestionIds.length > 0
+      return hasAll !== hasIds
+    },
+    { message: 'suggestionIds 与 all 二选一' },
+  )
+export type ReorganizeSuggestionsRequest = z.infer<typeof ReorganizeSuggestionsRequest>
+
+export const ReorganizeSuggestionsResponse = z.object({
+  deletedCount: z.number().int().min(0),
+  rewoundCount: z.number().int().min(0),
+  enqueued: z.array(
+    z.object({
+      mode: DreamMode,
+      targetCount: z.number().int().min(0),
+      result: TriggerDreamResponse,
+    }),
+  ),
+})
+export type ReorganizeSuggestionsResponse = z.infer<typeof ReorganizeSuggestionsResponse>
 
 export const RemoveQueuedDreamResponse = z.object({
   removed: z.boolean(),

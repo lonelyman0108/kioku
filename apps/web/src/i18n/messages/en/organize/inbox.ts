@@ -241,4 +241,22 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': 'Never run.',
   'organize.inbox.actionStartOrganize': 'Start organize',
   'organize.inbox.actionProceed': 'Proceed',
+  'organize.inbox.reorganizeAll': 'Reorganize all',
+  'organize.inbox.confirmReorganizeAllTitle': 'Reorganize all {count} pending suggestions?',
+  'organize.inbox.confirmReorganizeAllConsequence1':
+    'Removes all {count} pending suggestions and runs organization again using the current language and model.',
+  'organize.inbox.confirmReorganizeAllConsequence2':
+    'Existing memories remain unchanged, and newly generated suggestions will return to the pending queue.',
+  'organize.inbox.actionStartReorganize': 'Start reorganizing',
+  'organize.inbox.toastReorganizeStarted':
+    'Removed {count} pending suggestions and started reorganizing',
+  'organize.inbox.toastReorganizeSingleStarted': 'Removed suggestion and started reorganizing',
+  'organize.inbox.toastReorganizeQueued':
+    'Removed {count} pending suggestions; reorganization queued',
+  'organize.inbox.toastReorganizeSingleQueued': 'Removed suggestion; reorganization queued',
+  'organize.inbox.toastReorganizeCleanedOnly': 'Removed {count} obsolete pending suggestions',
+  'organize.inbox.toastReorganizeNone': 'No pending suggestions to reorganize',
+  'organize.inbox.toastReorganizeDeferred':
+    'Removed {count} pending suggestions; queue is full and related memories remain pending',
+  'organize.inbox.toastReorganizeFailed': 'Failed to reorganize',
 } as const satisfies Record<keyof typeof zhCNOrganizeInboxMessages, string>

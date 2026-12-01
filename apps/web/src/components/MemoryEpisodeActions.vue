@@ -112,6 +112,7 @@ async function organizeNow() {
     const res = await api.runDream({
       mode: 'standard',
       targetShortIds: [props.detail.entry.shortId],
+      forceRegenerate: true,
     })
     if (res.started) {
       toast.add({

@@ -20,6 +20,8 @@ export const enSettingsAccountMessages = {
   'settings.account.instanceLanguageHint':
     'Default language for background organization, summaries, and agent context when clients do not specify one.',
   'settings.account.instanceLanguageSaved': 'Instance default language updated',
+  'settings.account.instanceLanguagePendingHint':
+    '{count} pending suggestions can be reorganized on the Organize page',
 
   'settings.account.passwordSection': 'Change Password',
   'settings.account.currentPassword': 'Current password',

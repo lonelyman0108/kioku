@@ -16,6 +16,7 @@ export const zhCNSettingsAccountMessages = {
   'settings.account.instanceLanguage': '服务默认语言',
   'settings.account.instanceLanguageHint': '用于后台整理、会话摘要与未指定语言的客户端上下文。',
   'settings.account.instanceLanguageSaved': '服务默认语言已更新',
+  'settings.account.instanceLanguagePendingHint': '现有 {count} 条待确认建议可在整理页重新整理',
 
   'settings.account.passwordSection': '修改密码',
   'settings.account.currentPassword': '当前密码',

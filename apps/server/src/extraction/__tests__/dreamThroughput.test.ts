@@ -247,6 +247,24 @@ describe('整理引擎权重装批、动态建议上限、近邻交错、追赶�
       softWallMs: STANDARD_DRAIN_SOFT_WALL_MS,
       plannedTotal: 113,
     })
+
+    // 100–120 条定向 targetShortIds 放宽至最高 30 轮调用且匹配子调用预算，避免 20 批截断
+    const targets100 = Array.from({ length: 100 }, (_, i) => `m-234a${String(i).padStart(2, '2')}`)
+    expect(resolveStandardRunPlan({ targetShortIds: targets100 }, 100)).toEqual({
+      maxCalls: 25,
+      maxSubcalls: STANDARD_DRAIN_MAX_SUBCALLS,
+      itemLimit: undefined,
+      softWallMs: undefined,
+      plannedTotal: 100,
+    })
+    const targets120 = Array.from({ length: 120 }, (_, i) => `m-234b${String(i).padStart(2, '2')}`)
+    expect(resolveStandardRunPlan({ targetShortIds: targets120 }, 120)).toEqual({
+      maxCalls: STANDARD_DRAIN_MAX_CALLS,
+      maxSubcalls: STANDARD_DRAIN_MAX_SUBCALLS,
+      itemLimit: undefined,
+      softWallMs: undefined,
+      plannedTotal: 120,
+    })
   })
 
   it('interleaveSeedHitsRoundRobin 保证每个种子获得 Top-1 邻居且 buildSeedFtsText 对摘要剔除 projects', () => {

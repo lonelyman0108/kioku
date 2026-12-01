@@ -8,7 +8,6 @@ let latestInboxToastId: string | null = null
 import {
   DREAM_KINDS,
   DREAM_QUEUE_LIMIT,
-  effectiveBootMode,
   type ApplySuggestionRequest,
   type DreamMode,
   type DreamSuggestionKind,
@@ -32,6 +31,7 @@ import OrganizeIndexRail, {
   type OrganizeKindOption,
   type OrganizeScopeFilter,
 } from '../components/OrganizeIndexRail.vue'
+import OrganizeReorganizeAllAction from '../components/OrganizeReorganizeAllAction.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
 import ListFilterBar from '../components/ui/ListFilterBar.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
@@ -48,7 +48,6 @@ import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import {
-  bootModeLabels,
   dreamKindIcons,
   dreamKindLabels,
   dreamModeLabels,
@@ -60,9 +59,7 @@ import {
   BATCH_APPLY_CHUNK_SIZE,
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
-  computeSuggestionIntegrity,
   formatBatchApplyToast,
-  hasSecretWarnings,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
@@ -74,8 +71,11 @@ import {
   buildOrganizeScheduleItems,
   buildStandardMenuItems,
   buildTidyMenuItems,
+  formatReorganizeToast,
+  formatSuggestionQueueImpact,
   hasDreamRequestConflict,
   resolveStandardTriggerStatus,
+  suggestionTargetTitle,
 } from '../organizeTriggers'
 import { entryRoute, settingsRoute } from '../routes'
 import {
@@ -244,28 +244,8 @@ const scheduleSummaryText = computed(() => {
 
 // ---- 风险等级判定与队列摘要文本 ----
 const baseEntryOf = baseEntryOfSuggestion
-
-function targetTitleOf(s: DreamSuggestionView): string {
-  const base = baseEntryOf(s)
-  if (s.kind === 'distill_episode') {
-    return s.proposedTitle?.trim() || base?.title || ti('untitledMemory')
-  }
-  return base?.title || s.proposedTitle?.trim() || ti('untitledMemory')
-}
-
-function hasSummaryDiff(s: DreamSuggestionView): boolean {
-  const proposed = s.proposedSummary
-  if (proposed === undefined || proposed === null) return false
-  const base = baseEntryOf(s)
-  return proposed.trim() !== (base?.summary?.trim() ?? '')
-}
-
-function hasTitleDiff(s: DreamSuggestionView): boolean {
-  if (s.kind === 'distill_episode') return false
-  const base = baseEntryOf(s)
-  const proposed = s.proposedTitle?.trim() ?? ''
-  return Boolean(proposed && base && proposed !== base.title)
-}
+const targetTitleOf = suggestionTargetTitle
+const queueImpactText = formatSuggestionQueueImpact
 
 function isHighRisk(s: DreamSuggestionView): boolean {
   return isHighRiskSuggestion(s)
@@ -291,73 +271,6 @@ const syncStateTagClass: Record<string, string> = {
   already_satisfied: 'is-ok',
   conflicted: 'is-warn',
   target_deleted: 'is-err',
-}
-
-function contentDeltaInfo(s: DreamSuggestionView): {
-  changed: boolean
-  pct: number
-  label: string | null
-} {
-  const base = baseEntryOf(s)
-  const next = s.proposedContent
-  if (!base || next === null || next === base.content) {
-    return { changed: false, pct: 0, label: null }
-  }
-  const before = base.content.length
-  const after = next.length
-  if (before === 0) return { changed: true, pct: 0, label: ti('deltaAdjustBody') }
-  const pct = Math.round(((after - before) / before) * 100)
-  if (pct <= -5) return { changed: true, pct, label: ti('deltaShrinkPct', { pct: Math.abs(pct) }) }
-  if (pct >= 5) return { changed: true, pct, label: ti('deltaExpandPct', { pct }) }
-  return { changed: true, pct, label: ti('deltaAdjustBody') }
-}
-
-function queueImpactText(s: DreamSuggestionView): string {
-  if (s.kind === 'adjust_boot_mode' && baseEntryOf(s) && s.proposedBootMode) {
-    const base = baseEntryOf(s)!
-    return ti(hasSummaryDiff(s) ? 'impactBootModeWithSummary' : 'impactBootMode', {
-      from: bootModeLabels[effectiveBootMode(base)],
-      to: bootModeLabels[s.proposedBootMode],
-    })
-  }
-  if (s.kind === 'link_entries') {
-    const count = s.proposedLinks?.length ?? 0
-    const first = s.proposedLinks?.[0]
-    const title = first?.targetTitle || first?.targetShortId || ''
-    if (!title) return ti('impactLinksBare', { count })
-    return count > 1 ? ti('impactLinksMany', { count, title }) : ti('impactLinksOne', { title })
-  }
-  if (s.kind === 'merge_duplicates') {
-    const backlinks = s.affectedBacklinkCount ?? 0
-    return backlinks > 0
-      ? ti('impactMergeWithBacklinks', { count: s.entries.length, backlinks })
-      : ti('impactMerge', { count: s.entries.length })
-  }
-  if (s.kind === 'distill_episode') {
-    return s.proposedContent
-      ? ti('impactDistillWithChars', {
-          count: s.entries.length,
-          chars: s.proposedContent.length.toLocaleString(),
-        })
-      : ti('impactDistill', { count: s.entries.length })
-  }
-  if (s.kind === 'mark_stale') return s.reason || ti('impactMarkStale')
-  if (hasSecretWarnings(s)) return ti('impactSecretWarnings', { count: s.secretWarnings!.length })
-  const integ = computeSuggestionIntegrity(s)
-  if (integ && (integ.missingLinks.length > 0 || integ.missingCreds.length > 0)) {
-    return ti('impactMissingRefs')
-  }
-  const body = contentDeltaInfo(s)
-  if (integ?.severeShrink) return ti('impactSevereShrink', { pct: Math.abs(body.pct) })
-  const bits: string[] = []
-  if (hasTitleDiff(s)) bits.push(ti(s.kind === 'tidy' ? 'impactTidyTitle' : 'impactUpdateTitle'))
-  if (body.label) bits.push(body.label)
-  if (hasSummaryDiff(s)) bits.push(ti('impactUpdateSummary'))
-  if (s.archivedNotes?.length)
-    bits.push(ti('impactArchiveNotes', { count: s.archivedNotes.length }))
-  return bits.length
-    ? bits.join(' · ')
-    : ti(s.kind === 'tidy' ? 'impactTidyFallback' : 'impactUpdateFallback')
 }
 
 // ---- 左侧筛选与分组队列（scopeFilter 与 kindFilter 互斥单轴） ----
@@ -963,6 +876,7 @@ async function cancelDream() {
 
 // ---- 应用、8 秒撤销、乐观移除与批量应用 ----
 const busyId = ref<string | null>(null)
+const reorganizingId = ref<string | null>(null)
 const batchBusy = ref(false)
 const batchDismissBusy = ref(false)
 const undoingKeys = new Set<string>()
@@ -1069,7 +983,7 @@ async function undoAppliedSuggestion(
 }
 
 async function onApply(id: string, body: ApplySuggestionRequest) {
-  if (busyId.value || batchBusy.value || batchDismissBusy.value) return
+  if (actionConfirmBusy.value) return
   const suggestion = items.value.find((item) => item.id === id)
   busyId.value = id
   try {
@@ -1160,7 +1074,7 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
 }
 
 async function onDismiss(id: string) {
-  if (busyId.value || batchBusy.value || batchDismissBusy.value) return
+  if (busyId.value || batchBusy.value || batchDismissBusy.value || reorganizingId.value) return
   busyId.value = id
   try {
     await api.dismissSuggestion(id)
@@ -1177,6 +1091,38 @@ async function onDismiss(id: string) {
   }
 }
 
+async function onReorganizeSingle(id: string) {
+  if (
+    busyId.value ||
+    batchBusy.value ||
+    batchDismissBusy.value ||
+    reorganizingId.value ||
+    !hasChatModel.value
+  ) {
+    return
+  }
+  reorganizingId.value = id
+  try {
+    const res = await api.reorganizeSuggestions({ suggestionIds: [id] })
+    if (res.deletedCount > 0) advanceAfterRemoving(id)
+    showInboxActionToast(formatReorganizeToast(res, true))
+    await queryClient.invalidateQueries({ queryKey: ['inbox'] })
+  } catch (err) {
+    showInboxActionToast({
+      title: err instanceof ApiError ? err.message : ti('toastReorganizeFailed'),
+      color: 'error',
+    })
+  } finally {
+    reorganizingId.value = null
+  }
+}
+
+function onReorganizedAll() {
+  selectedSafeIds.value = []
+  activeCardDirty.value = false
+  selectedId.value = null
+}
+
 interface PendingInboxActionConfirm {
   kind: 'dismiss_single' | 'batch_dismiss' | 'batch_apply_all_safe'
   tone: 'error' | 'primary'
@@ -1190,7 +1136,11 @@ interface PendingInboxActionConfirm {
 
 const pendingActionConfirm = ref<PendingInboxActionConfirm | null>(null)
 const actionConfirmBusy = computed(
-  () => busyId.value !== null || batchBusy.value || batchDismissBusy.value,
+  () =>
+    busyId.value !== null ||
+    reorganizingId.value !== null ||
+    batchBusy.value ||
+    batchDismissBusy.value,
 )
 
 function requestDismissConfirm(s: DreamSuggestionView) {
@@ -1257,13 +1207,7 @@ async function confirmInboxAction() {
 
 async function batchApplySafe(targets: readonly DreamSuggestionView[] = selectedSafeItems.value) {
   const chosen = orderSafeBatchItems(targets.filter(isSafeForBatch))
-  if (
-    batchBusy.value ||
-    batchDismissBusy.value ||
-    busyId.value ||
-    activeCardBusyOrEditing.value ||
-    !chosen.length
-  ) {
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) {
     return
   }
   batchBusy.value = true
@@ -1337,13 +1281,7 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
 
 async function batchDismissSelected() {
   const chosen = selectedSafeItems.value
-  if (
-    batchBusy.value ||
-    batchDismissBusy.value ||
-    busyId.value ||
-    activeCardBusyOrEditing.value ||
-    !chosen.length
-  ) {
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) {
     return
   }
   batchDismissBusy.value = true
@@ -1376,7 +1314,8 @@ async function batchDismissSelected() {
 }
 
 // ---- 键盘快捷审校流（J/K 切换、A 应用非高风险、E 编辑、D 确认忽略、Esc 退出） ----
-const isQueueBusy = () => Boolean(busyId.value || batchBusy.value || batchDismissBusy.value)
+const isQueueBusy = () =>
+  Boolean(busyId.value || reorganizingId.value || batchBusy.value || batchDismissBusy.value)
 const hasOpenOverlay = () =>
   Boolean(
     sweepOpen.value ||
@@ -1460,12 +1399,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 
   if (key === 'd') {
-    if (
-      !busyId.value &&
-      !batchBusy.value &&
-      !batchDismissBusy.value &&
-      !cardRef.value?.isReviseBusy()
-    ) {
+    if (!actionConfirmBusy.value && !cardRef.value?.isReviseBusy()) {
       event.preventDefault()
       requestDismissConfirm(current)
     }
@@ -1588,6 +1522,16 @@ onBeforeUnmount(() => {
           >
             {{ ti('queueBreakdown', { review: allReviewCount, safe: allSafeCount }) }}
           </span>
+        </template>
+
+        <template #meta-actions>
+          <OrganizeReorganizeAllAction
+            :pending-count="data?.pendingCount ?? items.length"
+            :has-chat-model="hasChatModel"
+            :disabled="actionConfirmBusy || activeCardBusyOrEditing"
+            :before-open="confirmSwitchAway"
+            @reorganized="onReorganizedAll"
+          />
         </template>
       </ListFilterBar>
 
@@ -1729,7 +1673,12 @@ onBeforeUnmount(() => {
                   variant="outline"
                   :icon="icons.listChecks"
                   :loading="batchBusy"
-                  :disabled="batchDismissBusy || busyId !== null || activeCardBusyOrEditing"
+                  :disabled="
+                    batchDismissBusy ||
+                    busyId !== null ||
+                    reorganizingId !== null ||
+                    activeCardBusyOrEditing
+                  "
                   class="shrink-0 whitespace-nowrap"
                   @click="requestBatchApplyAllSafeConfirm"
                 >
@@ -1855,7 +1804,12 @@ onBeforeUnmount(() => {
             size="xs"
             :icon="icons.listChecks"
             :loading="batchBusy"
-            :disabled="busyId !== null || batchDismissBusy || activeCardBusyOrEditing"
+            :disabled="
+              busyId !== null ||
+              reorganizingId !== null ||
+              batchDismissBusy ||
+              activeCardBusyOrEditing
+            "
             class="flex-1 min-w-0 whitespace-nowrap"
             @click="batchApplySafe()"
           >
@@ -1867,7 +1821,9 @@ onBeforeUnmount(() => {
             variant="outline"
             :icon="icons.cancel"
             :loading="batchDismissBusy"
-            :disabled="batchBusy || busyId !== null || activeCardBusyOrEditing"
+            :disabled="
+              batchBusy || busyId !== null || reorganizingId !== null || activeCardBusyOrEditing
+            "
             class="shrink-0 whitespace-nowrap"
             @click="requestBatchDismissConfirm"
           >
@@ -1893,8 +1849,12 @@ onBeforeUnmount(() => {
         :has-next="activeIndex >= 0 && activeIndex < orderedVisibleItems.length - 1"
         :related-suggestions="relatedSuggestionsForActive"
         :busy="busyId === activeSuggestion.id"
+        :reorganizing="reorganizingId === activeSuggestion.id"
         :disabled="
-          batchBusy || batchDismissBusy || (busyId !== null && busyId !== activeSuggestion.id)
+          batchBusy ||
+          batchDismissBusy ||
+          (busyId !== null && busyId !== activeSuggestion.id) ||
+          (reorganizingId !== null && reorganizingId !== activeSuggestion.id)
         "
         @apply="onApply"
         @dismiss="onDismiss"
@@ -1905,6 +1865,7 @@ onBeforeUnmount(() => {
         @dirty-change="activeCardDirty = $event"
         @select-related="selectRelatedSuggestion"
         @recalculate="activeSuggestion && openRecalculate(activeSuggestion)"
+        @reorganize="onReorganizeSingle"
       />
 
       <OrganizeEmptyWorkbench

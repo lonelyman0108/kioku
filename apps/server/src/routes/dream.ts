@@ -11,6 +11,8 @@ import {
   InboxResponse,
   normalizeShortId,
   RemoveQueuedDreamResponse,
+  ReorganizeSuggestionsRequest,
+  ReorganizeSuggestionsResponse,
   RetryDreamRunRequest,
   ReviseSuggestionRequest,
   ReviseSuggestionResponse,
@@ -22,6 +24,7 @@ import {
 } from '@kioku/contracts'
 
 import { loadInbox } from '../extraction/dream'
+import { reorganizePendingSuggestions } from '../extraction/reorganizeSuggestions'
 import { reviseSuggestion } from '../extraction/reviseSuggestion'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
@@ -66,6 +69,15 @@ const batchApplyRoute = createRoute({
   summary: '批量应用安全快批整理建议（按目标记忆分组在事务内顺次安全应用并合并向量化触发）',
   request: { body: jsonBody(BatchApplySuggestionsRequest) },
   responses: { 200: jsonResponse('批量应用结果', BatchApplySuggestionsResponse), ...errors },
+})
+
+const reorganizeRoute = createRoute({
+  method: 'post',
+  path: '/console/inbox/reorganize',
+  tags: ['dream'],
+  summary: '移除指定或全部待确认建议并按原建议类型重新触发对应整理任务',
+  request: { body: jsonBody(ReorganizeSuggestionsRequest) },
+  responses: { 200: jsonResponse('重新整理结果', ReorganizeSuggestionsResponse), ...errors },
 })
 
 const dismissRoute = createRoute({
@@ -175,6 +187,9 @@ function buildRetryOptions(
         ...(mode === 'tidy' && run.params?.pinnedFirst !== undefined
           ? { pinnedFirst: run.params.pinnedFirst }
           : {}),
+        ...(run.trigger === 'manual' && run.params?.forceRegenerate
+          ? { forceRegenerate: true }
+          : {}),
       },
     }
   }
@@ -189,6 +204,9 @@ function buildRetryOptions(
         ...(run.params.all !== undefined ? { all: run.params.all } : {}),
         ...(run.params.pinnedFirst !== undefined ? { pinnedFirst: run.params.pinnedFirst } : {}),
         ...(run.params.targetShortIds?.length ? { targetShortIds: run.params.targetShortIds } : {}),
+        ...(run.trigger === 'manual' && run.params.forceRegenerate
+          ? { forceRegenerate: true }
+          : {}),
       },
     }
   }
@@ -252,6 +270,10 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
     .openapi(batchApplyRoute, async (c) => {
       const body = c.req.valid('json')
       return c.json(await entries.applySuggestionsBatch(body, localeOf(c)), 200)
+    })
+    .openapi(reorganizeRoute, async (c) => {
+      const body = c.req.valid('json')
+      return c.json(await reorganizePendingSuggestions(deps, body, localeOf(c)), 200)
     })
     .openapi(dismissRoute, async (c) => {
       await entries.dismissSuggestion(c.req.valid('param').id, localeOf(c))

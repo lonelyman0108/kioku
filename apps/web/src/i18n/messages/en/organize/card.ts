@@ -139,6 +139,8 @@ export const enOrganizeCardMessages = {
   'organize.card.decisionBarAria': 'Review actions',
   'organize.card.recalculateShort': 'Recalculate',
   'organize.card.recalculateOnly': 'Recalculate memory',
+  'organize.card.reorganize': 'Reorganize',
+  'organize.card.reorganizeNeedModel': 'Enable a chat model in Settings first',
   'organize.card.editShort': 'Edit',
   'organize.card.dismiss': 'Dismiss',
   'organize.card.moreActionsAria': 'More review actions',

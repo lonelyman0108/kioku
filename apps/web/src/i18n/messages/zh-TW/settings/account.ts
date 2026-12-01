@@ -18,6 +18,7 @@ export const zhTWSettingsAccountMessages = {
   'settings.account.instanceLanguage': '服務預設語言',
   'settings.account.instanceLanguageHint': '用於背景整理、工作階段摘要與未指定語言的用戶端上下文。',
   'settings.account.instanceLanguageSaved': '服務預設語言已更新',
+  'settings.account.instanceLanguagePendingHint': '現有 {count} 條待確認建議可在整理頁重新整理',
 
   'settings.account.passwordSection': '修改密碼',
   'settings.account.currentPassword': '目前密碼',
