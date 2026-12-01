@@ -306,3 +306,13 @@ pg-boss 运行 5 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 
 - **词表与表达禁用门禁**：自动扫描 `apps/web/src/**/*.{vue,ts}` 与 `packages/contracts/src/**/*.ts` 的全部模板可见文本、组件可见属性与脚本字符串，拦截所有淘汰术语、口语与黑话、单字电报缩写、同义动词混用（`载入`、`覆写`、`恢复默认`、`恢复此版本`、`恢复至版本`、`取消当前筛选`、`仅无场域`）、第一/二人称、六点省略号 `……`、英文小时缩写 `每 Nh` 与冗余点击/机制括号提示。
 - **结构级静态门禁**：基于 Vue SFC AST 强制校验：① 可见中文文案禁用半角括号 `()` 与半角冒号 `:`（排除正则、协议、代码/型号白名单）；② 全部 `<ConsequenceModal>` 的标题须以全角 `？` 结尾，且 `action` 禁止为裸 `确认 / 确定` 或 `确认 + 动词`；③ 整理运行结果单一真源（禁用 `部分完成` 与在 `labels.ts` 之外局部覆写状态映射）；④ 按钮文案不出现裸名词 `明细` 与词序颠倒的 `显示全部` / `全部折叠`。
+
+### 8.2 全局多语言支持（`en` / `zh-CN` / `zh-TW`）
+
+Kioku 与 `kioku-plugins` 全局支持**英文（`en`，默认）**、**简体中文（`zh-CN`）**与**繁體中文（`zh-TW`）**，零新增运行依赖：
+
+- **共享契约（`packages/contracts/src/i18n.ts`）**：统一语言归一化（`zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` → `zh-TW`，`zh`/`zh-CN`/`zh-SG`/`zh-Hans` → `zh-CN`，`en*` → `en`）、`Accept-Language` 权重解析、`formatFirstIssue` / `localizeContractMessage` 校验错误本地化及凭据/建议标签多语映射。
+- **服务端（`apps/server/src/i18n/`）**：请求级按 `Accept-Language` 覆盖，否则回退实例默认语言（零 DDL 存于 `settings` 表键 `locale`，兜底 `KIOKU_LOCALE` / `KIOKU_LANG` / 生产默认 `en`）；覆盖全部 HTTP 错误、SSE 进度、MCP 工具说明与格式化输出、在场引擎（`<kioku-boot>` / `<recall>` 引导与繁中寒暄过滤）、后台抽取与整理 LLM 提示词以及 `kioku-ctl`（`--lang` / 环境变量）。`GET/PUT /v1/console/settings/locale` 供控制台调整实例默认语言，初始化页（`POST /v1/setup`）同步写入当前选择语言。
+- **管理界面（`apps/web/src/i18n/`）**：响应式 `useI18n`（`localStorage` 键 `kioku.locale`，默认 `system` 跟随浏览器并回退 `en`），联动 `@nuxt/ui/locale`（`en` / `zh_cn` / `zh_tw`）、`<html lang>`、`document.title` 与请求头 `Accept-Language`；在登录/初始化/授权等未登录页右上角（`LocaleSwitch.vue`）、用户菜单与「设置 › 账号与登录设备」提供切换入口，并在设置中分离维护「界面语言」与「服务默认语言」。
+- **插件与命令行（`kioku-plugins`）**：`@kioku-memory/core` 零依赖 `lib/i18n.mjs` 同步至全部 9 个 JS 插件，Python Hermes 对应 `plugins/hermes/i18n.py`；优先级 `--lang` > `KIOKU_LANG` / `KIOKU_LOCALE` > `<configDir>/config.json`（由 `kioku lang` 与 TUI `[L]` 快捷键维护）> `LC_ALL` / `LC_MESSAGES` / `LANG` > 系统区域（兜底 `en`），全部出站请求自动附带 `Accept-Language`。
+- **文档与对外清单**：两仓根 `README.md`、子包与各插件 `README.md`、`package.json` 及插件市场清单默认提供英文，根部附 `English | 简体中文 | 繁體中文` 切换链接与 `README.zh-CN.md` / `README.zh-TW.md`。

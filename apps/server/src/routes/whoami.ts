@@ -5,6 +5,7 @@ import { requireKey } from '../auth/middleware'
 import { accounts } from '../db/schema'
 import type { Deps } from '../http/env'
 import { jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale } from '../i18n'
 
 const route = createRoute({
   method: 'get',
@@ -23,10 +24,10 @@ export function whoamiRoutes(deps: Deps) {
   app.use('/whoami', requireKey(deps))
   return app.openapi(route, async (c) => {
     const key = c.get('key')
-    const [owner] = await deps.db
-      .select({ displayName: accounts.displayName })
-      .from(accounts)
-      .limit(1)
+    const [[owner], locale] = await Promise.all([
+      deps.db.select({ displayName: accounts.displayName }).from(accounts).limit(1),
+      loadInstanceLocale(deps.db),
+    ])
     return c.json(
       {
         accountName: owner?.displayName ?? 'Owner',
@@ -46,6 +47,7 @@ export function whoamiRoutes(deps: Deps) {
           name: key.name,
           runtimeFamily: key.runtimeFamily,
         },
+        locale,
         primaryCircle: {
           slug: 'default',
           name: 'Kioku',

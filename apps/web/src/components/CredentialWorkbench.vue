@@ -7,6 +7,9 @@ import {
   CredentialSlug,
   defaultFieldMetaForKind,
   defaultPrimaryFieldForKind,
+  getCredentialFieldLabel,
+  getCredentialKindLabel,
+  localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type ApiKeyView,
@@ -33,14 +36,10 @@ import {
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
+import { activeLocale, t, WEB_MESSAGES, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import {
-  CREDENTIAL_KIND_ORDER,
-  credentialFieldLabel,
-  credentialKindIcons,
-  credentialKindLabels,
-} from '../labels'
+import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from '../labels'
 import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
 import CredentialReadRail from './CredentialReadRail.vue'
@@ -67,12 +66,7 @@ const props = withDefaults(
     referencesError?: boolean
     showBack?: boolean
   }>(),
-  {
-    initialKind: 'secret',
-    referencesLoading: false,
-    referencesError: false,
-    showBack: false,
-  },
+  { initialKind: 'secret', referencesLoading: false, referencesError: false, showBack: false },
 )
 
 const emit = defineEmits<{
@@ -87,6 +81,86 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const copy = useCopy()
+
+type CredSubKey = {
+  [K in WebMessageKey]: K extends `credentials.${infer R}` ? R : never
+}[WebMessageKey]
+const ct = (k: CredSubKey, p?: Record<string, string | number>) => t(`credentials.${k}`, p)
+const errMsg = (err: unknown, k: CredSubKey) => (err instanceof ApiError ? err.message : ct(k))
+const kindLabel = (kind: CredentialKind) => getCredentialKindLabel(kind, activeLocale.value)
+const localizeIssue = (issue: string | undefined, fallback: CredSubKey) =>
+  issue ? localizeContractMessage(issue, activeLocale.value) : ct(fallback)
+
+function localizedFieldLabel(kind: CredentialKind, name: string, explicit?: string): string {
+  const clean = explicit?.trim()
+  const loc = getCredentialFieldLabel(kind, name, activeLocale.value)
+  if (!clean) return loc !== name ? loc : credentialFieldLabel(kind, name)
+  return loc !== name &&
+    (['zh-CN', 'zh-TW', 'en'] as const).some(
+      (l) => clean === getCredentialFieldLabel(kind, name, l),
+    )
+    ? loc
+    : clean
+}
+
+function localizeEditRowError(msg: string | null): string | null {
+  if (!msg || activeLocale.value === 'zh-CN') return msg
+  const zh = WEB_MESSAGES['zh-CN']
+  for (const k of [
+    'validation.plainLoading',
+    'validation.fieldKeyInvalid',
+    'validation.atLeastOneField',
+  ] as const) {
+    if (msg === zh[`credentials.${k}`]) return ct(k)
+  }
+  if (
+    msg === zh['credentials.validation.maxFields'].replace('{max}', String(CREDENTIAL_FIELDS_MAX))
+  ) {
+    return ct('validation.maxFields', { max: CREDENTIAL_FIELDS_MAX })
+  }
+  for (const k of ['validation.duplicateFieldKey', 'validation.missingNewFieldValue'] as const) {
+    const [pre = '', suf = ''] = zh[`credentials.${k}`].split('{name}')
+    if (msg.startsWith(pre) && msg.endsWith(suf)) {
+      return ct(k, { name: msg.slice(pre.length, msg.length - suf.length) })
+    }
+  }
+  return localizeContractMessage(msg, activeLocale.value)
+}
+
+function omitKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...obj }
+  delete next[key]
+  return next
+}
+
+function toggleRealmIn(target: { allowedRealms: string[] }, realm: string) {
+  target.allowedRealms = target.allowedRealms.includes(realm)
+    ? target.allowedRealms.filter((r) => r !== realm)
+    : normalizeSlugList([...target.allowedRealms, realm])
+}
+
+function commitCustomRealm(
+  input: { value: string },
+  errRef: { value: string | null },
+  target: { allowedRealms: string[] },
+): boolean {
+  const raw = input.value.trim()
+  if (!raw) {
+    errRef.value = null
+    return true
+  }
+  const parsed = SceneSlug.safeParse(raw)
+  if (!parsed.success) {
+    errRef.value = localizeIssue(parsed.error.issues[0]?.message, 'validation.realmInvalid')
+    return false
+  }
+  if (!target.allowedRealms.includes(parsed.data)) {
+    target.allowedRealms = normalizeSlugList([...target.allowedRealms, parsed.data])
+  }
+  input.value = ''
+  errRef.value = null
+  return true
+}
 
 // 明文与已显露机密严格只放组件局部 ref，切换凭据或卸载立即清空，绝不进查询缓存
 const plainValues = ref<Record<string, string>>({})
@@ -121,9 +195,7 @@ function clearLocalSecrets() {
 const slugCopied = ref(false)
 let slugCopyTimer: ReturnType<typeof setTimeout> | null = null
 async function copySlug() {
-  if (!props.credential) return
-  const ok = await copy(props.credential.slug)
-  if (!ok) return
+  if (!props.credential || !(await copy(props.credential.slug))) return
   slugCopied.value = true
   if (slugCopyTimer) clearTimeout(slugCopyTimer)
   slugCopyTimer = setTimeout(() => {
@@ -136,8 +208,9 @@ async function copySlug() {
 const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
   const cred = props.credential
   if (!cred) return []
-  if (cred.fieldMeta.length) return cred.fieldMeta
-  return [{ name: cred.primaryField || 'value', secret: true }]
+  return cred.fieldMeta.length
+    ? cred.fieldMeta
+    : [{ name: cred.primaryField || 'value', secret: true }]
 })
 
 const secretFieldList = computed(() => displayFields.value.filter((f) => f.secret))
@@ -149,9 +222,7 @@ const allSecretsShown = computed(
 )
 
 async function loadPlainFieldsFor(cred: CredentialMeta) {
-  if (!props.hasMasterKey) return
-  const hasPlain = cred.fieldMeta.some((f) => !f.secret)
-  if (!hasPlain) return
+  if (!props.hasMasterKey || !cred.fieldMeta.some((f) => !f.secret)) return
   const seq = ++revealSeq
   plainLoading.value = true
   revealError.value = null
@@ -161,7 +232,7 @@ async function loadPlainFieldsFor(cred: CredentialMeta) {
     plainValues.value = { ...(res.fields ?? {}) }
   } catch (err) {
     if (seq !== revealSeq) return
-    revealError.value = err instanceof ApiError ? err.message : '读取非敏感字段失败'
+    revealError.value = errMsg(err, 'error.loadPlainFailed')
   } finally {
     if (seq === revealSeq) plainLoading.value = false
   }
@@ -172,13 +243,9 @@ async function toggleSecretField(fieldName: string) {
   if (!cred || !props.hasMasterKey) return
   if (Object.hasOwn(revealedSecrets.value, fieldName)) {
     secretRevealSeq++
-    const next = { ...revealedSecrets.value }
-    delete next[fieldName]
-    revealedSecrets.value = next
+    revealedSecrets.value = omitKey(revealedSecrets.value, fieldName)
     if (revealingFields.value[fieldName]) {
-      const nextLoading = { ...revealingFields.value }
-      delete nextLoading[fieldName]
-      revealingFields.value = nextLoading
+      revealingFields.value = omitKey(revealingFields.value, fieldName)
     }
     return
   }
@@ -195,12 +262,10 @@ async function toggleSecretField(fieldName: string) {
     }
   } catch (err) {
     if (rSeq !== revealSeq || sSeq !== secretRevealSeq) return
-    revealError.value = err instanceof ApiError ? err.message : '读取机密字段失败'
+    revealError.value = errMsg(err, 'error.loadSecretFailed')
   } finally {
     if (rSeq === revealSeq && sSeq === secretRevealSeq && revealingFields.value[fieldName]) {
-      const nextLoading = { ...revealingFields.value }
-      delete nextLoading[fieldName]
-      revealingFields.value = nextLoading
+      revealingFields.value = omitKey(revealingFields.value, fieldName)
     }
   }
 }
@@ -231,7 +296,7 @@ async function toggleAllSecrets() {
     revealedSecrets.value = next
   } catch (err) {
     if (rSeq !== revealSeq || sSeq !== secretRevealSeq) return
-    revealError.value = err instanceof ApiError ? err.message : '读取机密字段失败'
+    revealError.value = errMsg(err, 'error.loadSecretFailed')
   } finally {
     if (rSeq === revealSeq && sSeq === secretRevealSeq) revealingAll.value = false
   }
@@ -243,14 +308,10 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   if (!cred || !props.hasMasterKey) return
   const rSeq = revealSeq
   const cSeq = ++copySeq
-  if (!field.secret && Object.hasOwn(plainValues.value, field.name)) {
+  const cached = field.secret ? revealedSecrets.value : plainValues.value
+  if (Object.hasOwn(cached, field.name)) {
     copyingField.value = null
-    await copy(plainValues.value[field.name]!)
-    return
-  }
-  if (field.secret && Object.hasOwn(revealedSecrets.value, field.name)) {
-    copyingField.value = null
-    await copy(revealedSecrets.value[field.name]!)
+    await copy(cached[field.name]!)
     return
   }
   copyingField.value = field.name
@@ -258,29 +319,59 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   try {
     const res = await api.revealCredential(cred.id, { field: field.name })
     if (rSeq !== revealSeq || cSeq !== copySeq) return
-    if (res.value !== undefined) {
-      await copy(res.value)
-    }
+    if (res.value !== undefined) await copy(res.value)
   } catch (err) {
     if (rSeq !== revealSeq || cSeq !== copySeq) return
-    revealError.value = err instanceof ApiError ? err.message : '复制字段值失败'
+    revealError.value = errMsg(err, 'error.copyFieldFailed')
   } finally {
     if (cSeq === copySeq) copyingField.value = null
   }
 }
 
+const copyPlaceholderTitle = (cred: CredentialMeta, fieldName?: string) =>
+  ct('action.copyPlaceholderTitle', {
+    placeholder: fieldName
+      ? formatCredentialPlaceholder(cred, fieldName)
+      : placeholderOf(cred.slug),
+  })
+
+const readRailProps = computed(() => ({
+  credential: props.credential!,
+  references: props.references,
+  referencesLoading: props.referencesLoading,
+  referencesError: props.referencesError,
+  apiKeys: props.apiKeys,
+}))
+
+function fieldDisplayText(field: CredentialFieldMeta): string {
+  if (field.secret) return revealedSecrets.value[field.name] ?? ''
+  return hasPlainFields.value ? (plainValues.value[field.name] ?? '—') : '—'
+}
+
+function fieldDisplayTitle(field: CredentialFieldMeta): string | undefined {
+  return (
+    (field.secret ? revealedSecrets.value[field.name] : plainValues.value[field.name]) ?? undefined
+  )
+}
+
+function isFieldMultiline(field: CredentialFieldMeta): boolean {
+  const val =
+    (field.secret ? revealedSecrets.value[field.name] : plainValues.value[field.name]) ?? ''
+  return Boolean(field.multiline) || val.includes('\n')
+}
+
+const isPrimaryFormRow = (row: FormFieldRow) =>
+  formFields.value.length > 1 &&
+  row.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase()
+
 function copyFieldRef(fieldName: string) {
-  if (!props.credential) return
-  void copy(formatCredentialPlaceholder(props.credential, fieldName))
+  if (props.credential) void copy(formatCredentialPlaceholder(props.credential, fieldName))
 }
 
 // 阅读态行内允许场域直改 Popover
 const scopePopoverOpen = ref(false)
 const scopeSaving = ref(false)
-const scopeDraft = reactive({
-  scoped: false,
-  allowedRealms: [] as string[],
-})
+const scopeDraft = reactive({ scoped: false, allowedRealms: [] as string[] })
 const scopeCustomRealm = ref('')
 const scopeCustomRealmError = ref<string | null>(null)
 
@@ -292,11 +383,9 @@ watch(scopePopoverOpen, (visible) => {
   scopeCustomRealm.value = ''
   scopeCustomRealmError.value = null
 })
-
 watch(scopeCustomRealm, () => {
   scopeCustomRealmError.value = null
 })
-
 watch(
   () => scopeDraft.scoped,
   (scoped) => {
@@ -312,10 +401,9 @@ function sameRealms(a: readonly string[] | null, b: readonly string[] | null): b
 
 const inlineScopeLabel = computed(() => {
   const cred = props.credential
-  if (!cred) return '不限场域'
-  if (cred.allowedRealms === null) return '不限场域'
-  if (!cred.allowedRealms.length) return '未限定场域'
-  return `限定场域：${cred.allowedRealms.join('、')}`
+  if (!cred || cred.allowedRealms === null) return ct('realm.unscoped')
+  if (!cred.allowedRealms.length) return ct('realm.empty')
+  return ct('scope.inlineScoped', { realms: cred.allowedRealms.join(ct('listSep')) })
 })
 
 const scopeRealmChoices = computed(() =>
@@ -324,10 +412,11 @@ const scopeRealmChoices = computed(() =>
 const scopeDraftPreviewRealms = computed(() =>
   scopeDraft.scoped ? normalizeSlugList(scopeDraft.allowedRealms) : null,
 )
-const scopeDraftDirty = computed(() => {
-  if (!props.credential) return false
-  return !sameRealms(scopeDraftPreviewRealms.value, props.credential.allowedRealms)
-})
+const scopeDraftDirty = computed(
+  () =>
+    Boolean(props.credential) &&
+    !sameRealms(scopeDraftPreviewRealms.value, props.credential!.allowedRealms),
+)
 const scopeDraftInvalid = computed(() => scopeDraft.scoped && scopeDraft.allowedRealms.length === 0)
 const scopeDraftMatchedKeyCount = computed(
   () =>
@@ -335,32 +424,15 @@ const scopeDraftMatchedKeyCount = computed(
       canKeyAccessCredential(k, { allowedRealms: scopeDraftPreviewRealms.value }),
     ).length,
 )
+const scopeDraftHint = computed(() => {
+  if (scopeDraftInvalid.value) return ct('scope.selectAtLeastOne')
+  const count = scopeDraftMatchedKeyCount.value
+  return count === 1 ? ct('scope.matchedKeysOne') : ct('scope.matchedKeysMany', { count })
+})
 
-function toggleScopeDraftRealm(realm: string) {
-  scopeDraft.allowedRealms = scopeDraft.allowedRealms.includes(realm)
-    ? scopeDraft.allowedRealms.filter((r) => r !== realm)
-    : normalizeSlugList([...scopeDraft.allowedRealms, realm])
-}
-
-function addScopeDraftRealm(): boolean {
-  const raw = scopeCustomRealm.value.trim()
-  if (!raw) {
-    scopeCustomRealmError.value = null
-    return true
-  }
-  const parsed = SceneSlug.safeParse(raw)
-  if (!parsed.success) {
-    scopeCustomRealmError.value =
-      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
-    return false
-  }
-  if (!scopeDraft.allowedRealms.includes(parsed.data)) {
-    scopeDraft.allowedRealms = normalizeSlugList([...scopeDraft.allowedRealms, parsed.data])
-  }
-  scopeCustomRealm.value = ''
-  scopeCustomRealmError.value = null
-  return true
-}
+const toggleScopeDraftRealm = (realm: string) => toggleRealmIn(scopeDraft, realm)
+const addScopeDraftRealm = () =>
+  commitCustomRealm(scopeCustomRealm, scopeCustomRealmError, scopeDraft)
 
 function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
   if (isImeComposing(event)) return
@@ -379,13 +451,10 @@ async function applyScopeDraft() {
       allowedRealms: scopeDraftPreviewRealms.value,
     })
     scopePopoverOpen.value = false
-    toast.add({ title: '已更新允许场域', color: 'success' })
+    toast.add({ title: ct('toast.realmsUpdated'), color: 'success' })
     emit('updated', updated)
   } catch (err) {
-    toast.add({
-      title: err instanceof ApiError ? err.message : '更新允许场域失败',
-      color: 'error',
-    })
+    toast.add({ title: errMsg(err, 'error.updateRealmsFailed'), color: 'error' })
   } finally {
     scopeSaving.value = false
   }
@@ -393,19 +462,34 @@ async function applyScopeDraft() {
 
 // ---- 新建 / 编辑复合凭据表单 ----
 
-const TEMPLATE_OPTIONS = CREDENTIAL_KIND_ORDER.map((kind) => ({
-  value: kind,
-  label: credentialKindLabels[kind],
-  icon: credentialKindIcons[kind],
-}))
-
-const FORM_SCOPE_OPTIONS: { value: 'scoped' | 'unscoped'; label: string }[] = [
-  { value: 'scoped', label: '限定场域' },
-  { value: 'unscoped', label: '不限场域' },
-]
+const templateOptions = computed(() =>
+  CREDENTIAL_KIND_ORDER.map((kind) => ({
+    value: kind,
+    label: kindLabel(kind),
+    icon: credentialKindIcons[kind],
+  })),
+)
+const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
+  { value: 'scoped', label: ct('scope.scoped') },
+  { value: 'unscoped', label: ct('realm.unscoped') },
+])
 
 let nextRowUid = 1
 const makeRowUid = () => `f-${nextRowUid++}`
+const makeFieldRow = (overrides: Partial<FormFieldRow> = {}): FormFieldRow => ({
+  uid: makeRowUid(),
+  name: '',
+  label: '',
+  secret: true,
+  multiline: false,
+  preset: false,
+  existingKey: null,
+  existingUnloaded: false,
+  originalPlainValue: null,
+  value: '',
+  showPlain: false,
+  ...overrides,
+})
 
 const form = reactive({
   kind: 'secret' as CredentialKind,
@@ -427,7 +511,6 @@ const externalUpdateNotice = ref(false)
 watch(formCustomRealm, () => {
   formCustomRealmError.value = null
 })
-
 watch(
   () => form.scopeMode,
   (mode) => {
@@ -441,9 +524,7 @@ function clearFormSensitiveValues(dropRows = false) {
     row.originalPlainValue = null
     row.showPlain = false
   }
-  if (dropRows) {
-    formFields.value = []
-  }
+  if (dropRows) formFields.value = []
 }
 
 function buildRowsForTemplate(
@@ -451,43 +532,44 @@ function buildRowsForTemplate(
   preservedValues: ReadonlyMap<string, string> = new Map(),
   customRows: readonly FormFieldRow[] = [],
 ): FormFieldRow[] {
-  const metaList = defaultFieldMetaForKind(kind)
-  const presetRows: FormFieldRow[] = metaList.map((meta) => ({
-    uid: makeRowUid(),
-    name: meta.name,
-    label: meta.label ?? credentialFieldLabel(kind, meta.name),
-    secret: meta.secret,
-    multiline: Boolean(meta.multiline),
-    preset: true,
-    existingKey: null,
-    existingUnloaded: false,
-    originalPlainValue: null,
-    value: preservedValues.get(meta.name) ?? '',
-    showPlain: false,
-  }))
+  const presetRows = defaultFieldMetaForKind(kind).map((meta) =>
+    makeFieldRow({
+      name: meta.name,
+      secret: meta.secret,
+      multiline: Boolean(meta.multiline),
+      preset: true,
+      value: preservedValues.get(meta.name) ?? '',
+    }),
+  )
   const presetNames = new Set(presetRows.map((r) => r.name))
-  const keptCustom = customRows
-    .filter((r) => !presetNames.has(r.name))
-    .map((r) => ({ ...r, uid: makeRowUid() }))
-  return [...presetRows, ...keptCustom]
+  return [
+    ...presetRows,
+    ...customRows.filter((r) => !presetNames.has(r.name)).map((r) => ({ ...r, uid: makeRowUid() })),
+  ]
+}
+
+function resetFormTransient() {
+  formCustomRealm.value = ''
+  formCustomRealmError.value = null
+  formError.value = null
+  externalUpdateNotice.value = false
 }
 
 function initNewForm(kind: CredentialKind) {
   clearFormSensitiveValues(true)
   clearLocalSecrets()
-  form.kind = kind
-  form.label = ''
-  form.slug = ''
-  form.slugTouched = false
-  form.description = ''
-  form.primaryField = defaultPrimaryFieldForKind(kind)
-  form.scopeMode = 'unscoped'
-  form.allowedRealms = []
+  Object.assign(form, {
+    kind,
+    label: '',
+    slug: '',
+    slugTouched: false,
+    description: '',
+    primaryField: defaultPrimaryFieldForKind(kind),
+    scopeMode: 'unscoped',
+    allowedRealms: [],
+  })
   formFields.value = buildRowsForTemplate(kind)
-  formCustomRealm.value = ''
-  formCustomRealmError.value = null
-  formError.value = null
-  externalUpdateNotice.value = false
+  resetFormTransient()
 }
 
 async function loadPlainFieldsForEdit(cred: CredentialMeta) {
@@ -503,7 +585,7 @@ async function loadPlainFieldsForEdit(cred: CredentialMeta) {
   } catch (err) {
     if (seq !== revealSeq) return
     plainLoadFailed.value = true
-    formError.value = err instanceof ApiError ? err.message : '读取非敏感字段失败'
+    formError.value = errMsg(err, 'error.loadPlainFailed')
   } finally {
     if (seq === revealSeq) plainLoading.value = false
   }
@@ -513,37 +595,34 @@ async function initEditForm(cred: CredentialMeta) {
   clearFormSensitiveValues(true)
   clearLocalSecrets()
   scopePopoverOpen.value = false
-  form.kind = cred.kind
-  form.label = cred.label
-  form.slug = cred.slug
-  form.slugTouched = true
-  form.description = cred.description ?? ''
-  form.primaryField = cred.primaryField
-  form.scopeMode = cred.allowedRealms !== null ? 'scoped' : 'unscoped'
-  form.allowedRealms = [...(cred.allowedRealms ?? [])]
-  formCustomRealm.value = ''
-  formCustomRealmError.value = null
-  formError.value = null
-  externalUpdateNotice.value = false
+  Object.assign(form, {
+    kind: cred.kind,
+    label: cred.label,
+    slug: cred.slug,
+    slugTouched: true,
+    description: cred.description ?? '',
+    primaryField: cred.primaryField,
+    scopeMode: cred.allowedRealms !== null ? 'scoped' : 'unscoped',
+    allowedRealms: [...(cred.allowedRealms ?? [])],
+  })
+  resetFormTransient()
 
   const metaList = cred.fieldMeta.length
     ? cred.fieldMeta
     : [{ name: cred.primaryField || 'value', secret: true }]
 
   // 所有已有字段统一以未回填态初始化，仅在受控读取回填后才标记为已加载，杜绝加载中或失败保存时误删
-  formFields.value = metaList.map((meta) => ({
-    uid: makeRowUid(),
-    name: meta.name,
-    label: credentialFieldLabel(cred.kind, meta.name, meta.label),
-    secret: meta.secret,
-    multiline: Boolean(meta.multiline),
-    preset: true,
-    existingKey: meta.name,
-    existingUnloaded: true,
-    originalPlainValue: null,
-    value: '',
-    showPlain: false,
-  }))
+  formFields.value = metaList.map((meta) =>
+    makeFieldRow({
+      name: meta.name,
+      label: meta.label ?? '',
+      secret: meta.secret,
+      multiline: Boolean(meta.multiline),
+      preset: true,
+      existingKey: meta.name,
+      existingUnloaded: true,
+    }),
+  )
 
   // 进入编辑态仅加载非机密字段回填，机密字段默认保持留空不覆盖
   if (props.hasMasterKey && metaList.some((m) => !m.secret)) {
@@ -570,7 +649,7 @@ async function loadAllSecretsForEdit() {
     plainLoadFailed.value = false
   } catch (err) {
     if (seq !== revealSeq) return
-    formError.value = err instanceof ApiError ? err.message : '加载机密字段失败'
+    formError.value = errMsg(err, 'error.loadSecretsFailed')
   } finally {
     if (seq === revealSeq) formLoadingSecrets.value = false
   }
@@ -591,9 +670,7 @@ function switchTemplateKind(nextKind: CredentialKind) {
 
 function onFormLabelInput(val: string) {
   form.label = val
-  if (props.mode === 'new' && !form.slugTouched) {
-    form.slug = deriveCredentialSlug(val)
-  }
+  if (props.mode === 'new' && !form.slugTouched) form.slug = deriveCredentialSlug(val)
 }
 
 function onFormSlugInput(val: string) {
@@ -602,20 +679,7 @@ function onFormSlugInput(val: string) {
 }
 
 function addCustomField() {
-  if (formFields.value.length >= CREDENTIAL_FIELDS_MAX) return
-  formFields.value.push({
-    uid: makeRowUid(),
-    name: '',
-    label: '',
-    secret: true,
-    multiline: false,
-    preset: false,
-    existingKey: null,
-    existingUnloaded: false,
-    originalPlainValue: null,
-    value: '',
-    showPlain: false,
-  })
+  if (formFields.value.length < CREDENTIAL_FIELDS_MAX) formFields.value.push(makeFieldRow())
 }
 
 function removeFormField(uid: string) {
@@ -633,7 +697,7 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
   const isPrimary = Boolean(cleanName && cleanName === form.primaryField)
   const mainGroup: DropdownMenuItem[] = [
     {
-      label: isPrimary ? '当前为默认引用' : '设为默认引用',
+      label: isPrimary ? ct('fieldMenu.isDefaultRef') : ct('fieldMenu.setDefaultRef'),
       icon: icons.check,
       disabled: !cleanName || isPrimary,
       onSelect: () => {
@@ -641,7 +705,7 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
       },
     },
     {
-      label: row.secret ? '改为默认展示' : '改为默认隐藏',
+      label: row.secret ? ct('fieldMenu.makePlain') : ct('fieldMenu.makeSecret'),
       icon: row.secret ? icons.reveal : icons.lock,
       onSelect: () => {
         row.secret = !row.secret
@@ -649,7 +713,7 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
       },
     },
     {
-      label: row.multiline ? '改为单行输入' : '改为多行输入',
+      label: row.multiline ? ct('fieldMenu.makeSingleline') : ct('fieldMenu.makeMultiline'),
       icon: icons.file,
       onSelect: () => {
         row.multiline = !row.multiline
@@ -661,7 +725,7 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
     mainGroup,
     [
       {
-        label: '移除字段',
+        label: ct('fieldMenu.removeField'),
         icon: icons.remove,
         color: 'error',
         onSelect: () => removeFormField(row.uid),
@@ -670,51 +734,49 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
   ]
 }
 
-function onEditFieldValueInput(row: FormFieldRow) {
-  if (row.existingUnloaded && !row.value) {
-    row.showPlain = false
+function fieldValuePlaceholder(row: FormFieldRow): string {
+  if (row.existingUnloaded && !row.secret && plainLoading.value) {
+    return ct('form.fieldLoadingPlaceholder')
   }
+  return row.existingUnloaded
+    ? ct('form.fieldKeepExistingPlaceholder')
+    : ct('form.fieldValuePlaceholder')
 }
 
-function toggleFormRealm(realm: string) {
-  form.allowedRealms = form.allowedRealms.includes(realm)
-    ? form.allowedRealms.filter((r) => r !== realm)
-    : normalizeSlugList([...form.allowedRealms, realm])
+function fieldValueAria(row: FormFieldRow): string {
+  const field = row.label
+    ? localizedFieldLabel(form.kind, row.name, row.label)
+    : row.name || ct('form.fieldFallbackName')
+  return ct('form.fieldValueAria', { field })
 }
 
-function addFormCustomRealm(): boolean {
-  const raw = formCustomRealm.value.trim()
-  if (!raw) {
-    formCustomRealmError.value = null
-    return true
-  }
-  const parsed = SceneSlug.safeParse(raw)
-  if (!parsed.success) {
-    formCustomRealmError.value =
-      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
-    return false
-  }
-  if (!form.allowedRealms.includes(parsed.data)) {
-    form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.data])
-  }
-  formCustomRealm.value = ''
-  formCustomRealmError.value = null
-  return true
+const onEditFieldValueInput = (row: FormFieldRow) => {
+  if (row.existingUnloaded && !row.value) row.showPlain = false
 }
+const toggleFormRealm = (realm: string) => toggleRealmIn(form, realm)
+const addFormCustomRealm = () => commitCustomRealm(formCustomRealm, formCustomRealmError, form)
 
 const formRealmChoices = computed(() =>
   normalizeSlugList([...props.knownRealms, ...form.allowedRealms]),
 )
-
 const formRealmsValue = computed(() =>
   form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
 )
-
 const formMatchedKeyCount = computed(
   () =>
     props.apiKeys.filter((k) => canKeyAccessCredential(k, { allowedRealms: formRealmsValue.value }))
       .length,
 )
+const formScopeHint = computed(() => {
+  const count = formMatchedKeyCount.value
+  if (form.scopeMode !== 'scoped') return ct('scope.formUnscopedHint', { count })
+  const realms = form.allowedRealms.length
+    ? form.allowedRealms.join(ct('listSep'))
+    : ct('scope.selectedRealmsPlaceholder')
+  return count === 1
+    ? ct('scope.formScopedHintOne', { realms })
+    : ct('scope.formScopedHintMany', { realms, count })
+})
 
 const editUpdatePlan = computed(() =>
   props.mode === 'edit' && props.credential
@@ -722,7 +784,7 @@ const editUpdatePlan = computed(() =>
         props.credential,
         formFields.value,
         form.primaryField,
-        credentialFieldLabel,
+        localizedFieldLabel,
       )
     : null,
 )
@@ -733,104 +795,96 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   const cred = props.credential
   const plan = editUpdatePlan.value
   const list: SaveBarChange[] = []
+  const push = (label: CredSubKey, before: string, after: string) =>
+    list.push({ label: ct(label), before, after })
+  const unset = ct('diff.unset')
+  const cleared = ct('diff.cleared')
 
   const nextLabel = form.label.trim()
-  if (nextLabel !== cred.label) {
-    list.push({ label: '名称', before: cred.label || '未设置', after: nextLabel || '已清空' })
-  }
+  if (nextLabel !== cred.label) push('form.nameLabel', cred.label || unset, nextLabel || cleared)
   const nextDesc = form.description.trim()
   const prevDesc = cred.description?.trim() ?? ''
-  if (nextDesc !== prevDesc) {
-    list.push({ label: '用途说明', before: prevDesc || '未设置', after: nextDesc || '已清空' })
-  }
+  if (nextDesc !== prevDesc) push('form.descriptionLabel', prevDesc || unset, nextDesc || cleared)
   if (!sameRealms(formRealmsValue.value, cred.allowedRealms)) {
     const scopeText = (v: string[] | null) =>
-      v === null ? '不限场域' : v.length ? v.join('、') : '未限定场域'
-    list.push({
-      label: '允许场域',
-      before: scopeText(cred.allowedRealms),
-      after: scopeText(formRealmsValue.value),
-    })
+      v === null ? ct('realm.unscoped') : v.length ? v.join(ct('listSep')) : ct('realm.empty')
+    push('scope.heading', scopeText(cred.allowedRealms), scopeText(formRealmsValue.value))
   }
   if (plan.primaryField !== cred.primaryField) {
-    list.push({ label: '默认引用字段', before: cred.primaryField, after: plan.primaryField })
+    push('diff.primaryField', cred.primaryField, plan.primaryField)
   }
   if (plan.touchedFieldCount > 0) {
-    list.push({
-      label: '凭据字段',
-      before: `${cred.fieldMeta.length} 个字段`,
-      after: `变动 ${plan.touchedFieldCount} 项`,
-    })
+    const fc = cred.fieldMeta.length
+    const tc = plan.touchedFieldCount
+    push(
+      'form.fieldsHeading',
+      fc === 1 ? ct('diff.fieldCountOne') : ct('diff.fieldCountMany', { count: fc }),
+      tc === 1 ? ct('diff.touchedCountOne') : ct('diff.touchedCountMany', { count: tc }),
+    )
   }
-
   return list
 })
 
-const newHasInput = computed(() => {
-  if (props.mode !== 'new') return false
-  return Boolean(
-    form.label.trim() ||
-    form.slug.trim() ||
-    form.description.trim() ||
-    formFields.value.some((r) => r.value.length > 0 || (!r.preset && r.name.trim())),
-  )
-})
-
+const newHasInput = computed(
+  () =>
+    props.mode === 'new' &&
+    Boolean(
+      form.label.trim() ||
+      form.slug.trim() ||
+      form.description.trim() ||
+      formFields.value.some((r) => r.value.length > 0 || (!r.preset && r.name.trim())),
+    ),
+)
 const isFormDirty = computed(() =>
   props.mode === 'edit'
     ? editDirtyChanges.value.length > 0
     : props.mode === 'new' && newHasInput.value,
 )
-
-watch(
-  isFormDirty,
-  (dirty) => {
-    emit('dirtyChange', dirty)
-  },
-  { immediate: true },
-)
+watch(isFormDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true })
 
 const formValidationProblem = computed(() => {
   if (props.mode === 'read') return null
-  if (!props.hasMasterKey) return '未配置主密钥 KIOKU_MASTER_KEY，无法保存加密凭据'
-  if (!form.label.trim()) return '请填写凭据名称'
+  if (!props.hasMasterKey) return ct('validation.noMasterKeySave')
+  if (!form.label.trim()) return ct('validation.labelRequired')
   if (props.mode === 'new') {
     const slugCheck = CredentialSlug.safeParse(form.slug)
-    if (!slugCheck.success) return slugCheck.error.issues[0]?.message ?? '标识格式有误'
+    if (!slugCheck.success) {
+      return localizeIssue(slugCheck.error.issues[0]?.message, 'validation.slugInvalid')
+    }
   }
-  if (form.scopeMode === 'scoped' && !form.allowedRealms.length) {
-    return '请至少选择一个允许场域，或切换为不限场域'
-  }
-
+  if (form.scopeMode === 'scoped' && !form.allowedRealms.length)
+    return ct('validation.realmRequired')
   if (props.mode === 'edit') {
-    return validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value })
+    return localizeEditRowError(
+      validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value }),
+    )
   }
 
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
-
   for (const row of formFields.value) {
     const cleanName = row.name.trim().toLowerCase()
     const hasVal = row.value.length > 0
-    if (!hasVal && row.preset) continue
-    if (!hasVal && !cleanName) continue
+    if (!hasVal && (row.preset || !cleanName)) continue
     const nameCheck = CredentialFieldName.safeParse(cleanName)
-    if (!nameCheck.success) return nameCheck.error.issues[0]?.message ?? '字段键名格式有误'
-    if (!hasVal) return `请填写自定义字段 ${cleanName} 的值`
-    if (seenNames.has(cleanName)) return `字段键名 ${cleanName} 重复`
+    if (!nameCheck.success) {
+      return localizeIssue(nameCheck.error.issues[0]?.message, 'validation.fieldKeyInvalid')
+    }
+    if (!hasVal) return ct('validation.missingCustomFieldValue', { name: cleanName })
+    if (seenNames.has(cleanName)) return ct('validation.duplicateFieldKey', { name: cleanName })
     seenNames.add(cleanName)
     effectiveFieldCount++
   }
-
-  if (effectiveFieldCount === 0) return '请至少保留一个非空凭据字段'
-  if (effectiveFieldCount > CREDENTIAL_FIELDS_MAX) return `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`
+  if (effectiveFieldCount === 0) return ct('validation.atLeastOneField')
+  if (effectiveFieldCount > CREDENTIAL_FIELDS_MAX) {
+    return ct('validation.maxFields', { max: CREDENTIAL_FIELDS_MAX })
+  }
   return null
 })
 
 const saveBarCount = computed(() => {
   if (props.mode === 'edit') return editDirtyChanges.value.length
-  if (props.mode === 'new') return formValidationProblem.value ? (newHasInput.value ? 1 : 0) : 1
-  return 0
+  return props.mode === 'new' && (!formValidationProblem.value || newHasInput.value) ? 1 : 0
 })
 
 async function submitForm() {
@@ -854,7 +908,7 @@ async function submitForm() {
         fieldsPayload[cleanName] = row.value
         fieldMeta.push({
           name: cleanName,
-          label: row.label.trim() || credentialFieldLabel(form.kind, cleanName),
+          label: row.label.trim() || localizedFieldLabel(form.kind, cleanName),
           secret: row.secret,
           ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
         })
@@ -875,7 +929,7 @@ async function submitForm() {
       })
       clearFormSensitiveValues(true)
       hasUnsavedChanges.value = false
-      toast.add({ title: `已保存凭据 ${created.slug}`, color: 'success' })
+      toast.add({ title: ct('toast.saved', { slug: created.slug }), color: 'success' })
       emit('saved', created, true)
       return
     }
@@ -898,10 +952,10 @@ async function submitForm() {
     clearFormSensitiveValues(true)
     externalUpdateNotice.value = false
     hasUnsavedChanges.value = false
-    toast.add({ title: `已更新凭据 ${updated.slug}`, color: 'success' })
+    toast.add({ title: ct('toast.updated', { slug: updated.slug }), color: 'success' })
     emit('saved', updated, false)
   } catch (err) {
-    formError.value = err instanceof ApiError ? err.message : '保存凭据失败，请重试'
+    formError.value = errMsg(err, 'error.saveFailed')
   } finally {
     formSaving.value = false
   }
@@ -928,12 +982,7 @@ async function requestCancelForm() {
 watch(
   () => [props.mode, props.credential?.id, props.credential?.updatedAt, props.initialKind] as const,
   ([nextMode, nextId, nextUpdatedAt, nextInitKind], prev) => {
-    const [prevMode, prevId, prevUpdatedAt, prevInitKind] = prev ?? [
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]
+    const [prevMode, prevId, prevUpdatedAt, prevInitKind] = prev ?? []
     scopePopoverOpen.value = false
     if (nextMode === 'new') {
       externalUpdateNotice.value = false
@@ -951,15 +1000,11 @@ watch(
       }
       externalUpdateNotice.value = false
       void initEditForm(props.credential)
-    } else if (nextMode === 'read' && props.credential) {
-      externalUpdateNotice.value = false
-      clearFormSensitiveValues(true)
-      clearLocalSecrets()
-      void loadPlainFieldsFor(props.credential)
     } else {
       externalUpdateNotice.value = false
       clearFormSensitiveValues(true)
       clearLocalSecrets()
+      if (nextMode === 'read' && props.credential) void loadPlainFieldsFor(props.credential)
     }
   },
   { immediate: true },
@@ -974,10 +1019,7 @@ onBeforeUnmount(() => {
   }
 })
 
-defineExpose({
-  isDirty: () => isFormDirty.value,
-  requestCancelForm,
-})
+defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 </script>
 
 <template>
@@ -1000,7 +1042,7 @@ defineExpose({
         class="shrink-0 whitespace-nowrap"
         @click="requestCancelForm"
       >
-        {{ mode === 'new' ? '返回列表' : '退出编辑' }}
+        {{ mode === 'new' ? ct('action.backToList') : ct('action.exitEdit') }}
       </UButton>
       <UButton
         v-else
@@ -1011,7 +1053,7 @@ defineExpose({
         class="shrink-0 whitespace-nowrap"
         @click="emit('back')"
       >
-        返回列表
+        {{ ct('action.backToList') }}
       </UButton>
 
       <div v-if="mode === 'read' && credential" class="mobile-bar-actions">
@@ -1020,11 +1062,11 @@ defineExpose({
           color="neutral"
           variant="outline"
           :icon="icons.copy"
-          :title="`复制占位符：${placeholderOf(credential.slug)}`"
+          :title="copyPlaceholderTitle(credential)"
           class="shrink-0 whitespace-nowrap"
           @click="copy(placeholderOf(credential.slug))"
         >
-          复制占位符
+          {{ ct('action.copyPlaceholder') }}
         </UButton>
         <UButton
           size="xs"
@@ -1033,7 +1075,7 @@ defineExpose({
           class="shrink-0 whitespace-nowrap"
           @click="emit('enterEdit')"
         >
-          编辑
+          {{ ct('action.edit') }}
         </UButton>
         <UButton
           size="xs"
@@ -1043,11 +1085,15 @@ defineExpose({
           class="shrink-0 whitespace-nowrap"
           @click="emit('requestDelete')"
         >
-          删除
+          {{ t('common.delete') }}
         </UButton>
       </div>
       <span v-else-if="mode !== 'read'" class="k-truncate mobile-bar-title">
-        {{ mode === 'new' ? '新建凭据' : `编辑 · ${credential?.slug ?? ''}` }}
+        {{
+          mode === 'new'
+            ? ct('action.newCredential')
+            : ct('form.mobileEditTitle', { slug: credential?.slug ?? '' })
+        }}
       </span>
     </div>
 
@@ -1067,7 +1113,7 @@ defineExpose({
                   class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
-                <span>{{ credentialKindLabels[credential.kind] }}</span>
+                <span>{{ kindLabel(credential.kind) }}</span>
               </span>
 
               <UPopover
@@ -1081,7 +1127,7 @@ defineExpose({
                   :class="{ 'is-scoped': credential.allowedRealms !== null }"
                   :disabled="scopeSaving"
                   :aria-expanded="scopePopoverOpen"
-                  title="调整允许场域"
+                  :title="ct('scope.adjustTitle')"
                 >
                   <UIcon
                     :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
@@ -1104,15 +1150,19 @@ defineExpose({
                           class="k-icon-14 k-icon-muted"
                           aria-hidden="true"
                         />
-                        <span>允许场域</span>
+                        <span>{{ ct('scope.heading') }}</span>
                       </span>
                       <span class="text-xs text-muted">
-                        {{ scopeDraft.scoped ? '已限定场域' : '不限场域' }}
+                        {{ scopeDraft.scoped ? ct('scope.statusScoped') : ct('realm.unscoped') }}
                       </span>
                     </div>
 
                     <div class="k-popover-body">
-                      <div class="pin-mode-list" role="radiogroup" aria-label="允许场域策略">
+                      <div
+                        class="pin-mode-list"
+                        role="radiogroup"
+                        :aria-label="ct('scope.policyLabel')"
+                      >
                         <button
                           type="button"
                           role="radio"
@@ -1125,7 +1175,7 @@ defineExpose({
                           <span class="pin-mode-head">
                             <span class="pin-mode-name">
                               <UIcon :name="icons.sliders" class="k-icon-14" aria-hidden="true" />
-                              <span>限定场域</span>
+                              <span>{{ ct('scope.scoped') }}</span>
                             </span>
                             <UIcon
                               v-if="scopeDraft.scoped"
@@ -1134,9 +1184,7 @@ defineExpose({
                               aria-hidden="true"
                             />
                           </span>
-                          <span class="pin-mode-desc">
-                            仅与所选场域有交集且开启凭据解析权限的访问密钥可用。
-                          </span>
+                          <span class="pin-mode-desc">{{ ct('scope.scopedDesc') }}</span>
                         </button>
 
                         <button
@@ -1151,7 +1199,7 @@ defineExpose({
                           <span class="pin-mode-head">
                             <span class="pin-mode-name">
                               <UIcon :name="icons.globe" class="k-icon-14" aria-hidden="true" />
-                              <span>不限场域</span>
+                              <span>{{ ct('realm.unscoped') }}</span>
                             </span>
                             <UIcon
                               v-if="!scopeDraft.scoped"
@@ -1160,14 +1208,12 @@ defineExpose({
                               aria-hidden="true"
                             />
                           </span>
-                          <span class="pin-mode-desc">
-                            仅未限定场域且开启凭据解析权限的访问密钥可用。
-                          </span>
+                          <span class="pin-mode-desc">{{ ct('scope.unscopedDesc') }}</span>
                         </button>
                       </div>
 
                       <div v-if="scopeDraft.scoped" class="pin-scope-box">
-                        <span class="pin-scope-label">选择允许访问的场域</span>
+                        <span class="pin-scope-label">{{ ct('scope.selectRealmsLabel') }}</span>
                         <div class="realm-chip-row">
                           <UButton
                             v-for="r in scopeRealmChoices"
@@ -1188,8 +1234,8 @@ defineExpose({
                             <UInput
                               v-model="scopeCustomRealm"
                               size="xs"
-                              placeholder="添加场域"
-                              aria-label="自定义允许场域"
+                              :placeholder="ct('scope.addRealmPlaceholder')"
+                              :aria-label="ct('scope.customRealmAria')"
                               :color="scopeCustomRealmError ? 'error' : undefined"
                               class="custom-realm-input"
                               :disabled="scopeSaving"
@@ -1206,7 +1252,7 @@ defineExpose({
                               class="shrink-0 whitespace-nowrap"
                               @click="addScopeDraftRealm"
                             >
-                              添加
+                              {{ ct('action.add') }}
                             </UButton>
                           </div>
                         </div>
@@ -1219,11 +1265,7 @@ defineExpose({
                         class="text-xs tabular-nums"
                         :class="scopeDraftInvalid ? 'text-error' : 'text-muted'"
                       >
-                        {{
-                          scopeDraftInvalid
-                            ? '请至少选择一个场域，或切换为「不限场域」。'
-                            : `当前配置下，共有 ${scopeDraftMatchedKeyCount} 个访问密钥有权解析此凭据。`
-                        }}
+                        {{ scopeDraftHint }}
                       </p>
                     </div>
 
@@ -1235,7 +1277,7 @@ defineExpose({
                         :disabled="scopeSaving"
                         @click="scopePopoverOpen = false"
                       >
-                        取消
+                        {{ t('common.cancel') }}
                       </UButton>
                       <UButton
                         size="xs"
@@ -1244,7 +1286,7 @@ defineExpose({
                         :disabled="!scopeDraftDirty || scopeDraftInvalid"
                         @click="applyScopeDraft"
                       >
-                        保存场域
+                        {{ ct('scope.saveRealms') }}
                       </UButton>
                     </div>
                   </div>
@@ -1253,18 +1295,18 @@ defineExpose({
 
               <span class="status-sep" aria-hidden="true">·</span>
               <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
-                {{ formatRelative(credential.updatedAt) }}更新
+                {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
               </time>
               <span class="status-sep" aria-hidden="true">·</span>
 
               <button
                 type="button"
                 class="status-copy-id"
-                :title="`复制凭据标识：${credential.slug}`"
-                :aria-label="`复制凭据标识 ${credential.slug}`"
+                :title="ct('read.copySlugTitle', { slug: credential.slug })"
+                :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
                 @click="copySlug"
               >
-                <span class="status-id-prefix">标识：</span>
+                <span class="status-id-prefix">{{ ct('read.slugPrefix') }}</span>
                 <code class="status-id-code font-mono">{{ credential.slug }}</code>
                 <UIcon
                   :name="slugCopied ? icons.check : icons.copy"
@@ -1283,7 +1325,7 @@ defineExpose({
               :disabled="!hasMasterKey"
               @click="emit('enterEdit')"
             >
-              编辑
+              {{ ct('action.edit') }}
             </UButton>
             <UButton
               size="sm"
@@ -1292,7 +1334,7 @@ defineExpose({
               :icon="icons.copy"
               @click="copy(placeholderOf(credential.slug))"
             >
-              复制占位符
+              {{ ct('action.copyPlaceholder') }}
             </UButton>
             <UButton
               size="sm"
@@ -1301,7 +1343,7 @@ defineExpose({
               :icon="icons.remove"
               @click="emit('requestDelete')"
             >
-              删除
+              {{ t('common.delete') }}
             </UButton>
           </div>
         </div>
@@ -1310,20 +1352,22 @@ defineExpose({
       <div class="k-pane-scroll editor-scroll">
         <div class="k-read-layout has-rail cred-read-layout">
           <div class="read-main">
-            <NoteLine v-if="!hasMasterKey" tone="warning">
-              未配置主密钥 KIOKU_MASTER_KEY，无法创建或读取加密凭据。
-            </NoteLine>
+            <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
 
-            <section v-if="credential.description?.trim()" class="k-callout" aria-label="用途说明">
+            <section
+              v-if="credential.description?.trim()"
+              class="k-callout"
+              :aria-label="ct('form.descriptionLabel')"
+            >
               <span class="summary-label">
                 <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-                <span>用途说明</span>
+                <span>{{ ct('form.descriptionLabel') }}</span>
               </span>
               <p class="m-0">{{ credential.description }}</p>
             </section>
 
-            <section class="k-section" aria-label="凭据字段">
-              <SectionHeading title="凭据字段" :icon="icons.keys">
+            <section class="k-section" :aria-label="ct('form.fieldsHeading')">
+              <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
                 <template #hint>
                   <span class="k-count">{{ displayFields.length }}</span>
                 </template>
@@ -1336,71 +1380,47 @@ defineExpose({
                     :loading="revealingAll"
                     @click="toggleAllSecrets"
                   >
-                    {{ allSecretsShown ? '全部隐藏' : '全部显示' }}
+                    {{ allSecretsShown ? ct('read.hideAll') : ct('read.showAll') }}
                   </UButton>
                 </template>
               </SectionHeading>
 
-              <NoteLine v-if="revealError" tone="error" flush>
-                {{ revealError }}
-              </NoteLine>
+              <NoteLine v-if="revealError" tone="error" flush>{{ revealError }}</NoteLine>
 
               <div class="kv-clean-list">
                 <div v-for="field in displayFields" :key="field.name" class="kv-clean-row">
                   <div class="kv-label-col">
                     <span class="kv-label-top">
                       <span>{{
-                        credentialFieldLabel(credential.kind, field.name, field.label)
+                        localizedFieldLabel(credential.kind, field.name, field.label)
                       }}</span>
                       <span
                         v-if="field.name === credential.primaryField && displayFields.length > 1"
                         class="k-tag"
                       >
-                        默认
+                        {{ ct('field.defaultTag') }}
                       </span>
                     </span>
                     <span class="kv-label-key font-mono">{{ field.name }}</span>
                   </div>
 
                   <div class="kv-val-col">
-                    <template v-if="!field.secret">
-                      <USkeleton
-                        v-if="plainLoading && !(field.name in plainValues)"
-                        class="h-4 w-44"
-                      />
-                      <pre
-                        v-else-if="
-                          field.multiline || (plainValues[field.name] ?? '').includes('\n')
-                        "
-                        class="k-code-box kv-val-pre"
-                        >{{ plainValues[field.name] ?? '—' }}</pre>
-                      <span
-                        v-else
-                        class="kv-val-text"
-                        :title="plainValues[field.name] ?? undefined"
-                      >
-                        {{ hasPlainFields ? (plainValues[field.name] ?? '—') : '—' }}
-                      </span>
-                    </template>
-
-                    <template v-else>
-                      <template v-if="field.name in revealedSecrets">
-                        <pre
-                          v-if="
-                            field.multiline || (revealedSecrets[field.name] ?? '').includes('\n')
-                          "
-                          class="k-code-box kv-val-pre"
-                          >{{ revealedSecrets[field.name] }}</pre>
-                        <span
-                          v-else
-                          class="kv-val-text"
-                          :title="revealedSecrets[field.name] ?? undefined"
-                        >
-                          {{ revealedSecrets[field.name] }}
-                        </span>
-                      </template>
-                      <span v-else class="kv-val-mask" aria-label="已隐藏">••••••••••••</span>
-                    </template>
+                    <USkeleton
+                      v-if="!field.secret && plainLoading && !(field.name in plainValues)"
+                      class="h-4 w-44"
+                    />
+                    <span
+                      v-else-if="field.secret && !(field.name in revealedSecrets)"
+                      class="kv-val-mask"
+                      :aria-label="ct('read.hiddenAria')"
+                      >••••••••••••</span
+                    >
+                    <pre v-else-if="isFieldMultiline(field)" class="k-code-box kv-val-pre">{{
+                      fieldDisplayText(field)
+                    }}</pre>
+                    <span v-else class="kv-val-text" :title="fieldDisplayTitle(field)">
+                      {{ fieldDisplayText(field) }}
+                    </span>
                   </div>
 
                   <div class="kv-ops">
@@ -1414,7 +1434,7 @@ defineExpose({
                       :disabled="!hasMasterKey"
                       @click="toggleSecretField(field.name)"
                     >
-                      {{ field.name in revealedSecrets ? '隐藏' : '显示' }}
+                      {{ field.name in revealedSecrets ? ct('action.hide') : ct('action.show') }}
                     </UButton>
                     <UButton
                       size="xs"
@@ -1425,17 +1445,17 @@ defineExpose({
                       :disabled="!hasMasterKey"
                       @click="copyFieldValue(field)"
                     >
-                      复制
+                      {{ t('common.copy') }}
                     </UButton>
                     <UButton
                       size="xs"
                       color="neutral"
                       variant="ghost"
                       :icon="icons.linkChain"
-                      :title="`复制占位符：${formatCredentialPlaceholder(credential, field.name)}`"
+                      :title="copyPlaceholderTitle(credential, field.name)"
                       @click="copyFieldRef(field.name)"
                     >
-                      引用
+                      {{ ct('action.copyRef') }}
                     </UButton>
                   </div>
                 </div>
@@ -1444,28 +1464,14 @@ defineExpose({
 
             <!-- 窄容器下辅助轨自然下沉 -->
             <div class="read-below-only">
-              <CredentialReadRail
-                :credential="credential"
-                :references="references"
-                :references-loading="referencesLoading"
-                :references-error="referencesError"
-                :api-keys="apiKeys"
-                :show-delete="false"
-              />
+              <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
             </div>
           </div>
 
           <!-- 宽屏右侧 296px 辅助轨 -->
-          <aside class="k-read-rail" aria-label="凭据辅助信息">
+          <aside class="k-read-rail" :aria-label="ct('read.auxRailAria')">
             <div class="rail-scroll">
-              <CredentialReadRail
-                :credential="credential"
-                :references="references"
-                :references-loading="referencesLoading"
-                :references-error="referencesError"
-                :api-keys="apiKeys"
-                :show-delete="false"
-              />
+              <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
             </div>
           </aside>
         </div>
@@ -1478,7 +1484,13 @@ defineExpose({
         <div class="head-main">
           <div class="head-identity">
             <div class="head-title-row">
-              <h1>{{ mode === 'new' ? '新建凭据' : `编辑凭据 · ${credential!.slug}` }}</h1>
+              <h1>
+                {{
+                  mode === 'new'
+                    ? ct('action.newCredential')
+                    : ct('form.editTitle', { slug: credential!.slug })
+                }}
+              </h1>
             </div>
             <div v-if="mode === 'edit' && credential" class="head-status-line">
               <span class="inline-badge">
@@ -1487,12 +1499,13 @@ defineExpose({
                   class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
-                <span>{{ credentialKindLabels[credential.kind] }}</span>
+                <span>{{ kindLabel(credential.kind) }}</span>
               </span>
               <span class="status-sep" aria-hidden="true">·</span>
               <span>
-                标识 <code class="status-id-code font-mono">{{ credential.slug }}</code>
-                创建后不可修改
+                {{ ct('form.slugImmutableBefore')
+                }}<code class="status-id-code font-mono">{{ credential.slug }}</code
+                >{{ ct('form.slugImmutableAfter') }}
               </span>
             </div>
           </div>
@@ -1506,7 +1519,7 @@ defineExpose({
               :disabled="formSaving"
               @click="requestCancelForm"
             >
-              {{ mode === 'new' ? '返回' : '退出编辑' }}
+              {{ mode === 'new' ? ct('action.back') : ct('action.exitEdit') }}
             </UButton>
           </div>
         </div>
@@ -1514,16 +1527,14 @@ defineExpose({
 
       <div class="k-pane-scroll editor-scroll is-editing">
         <div class="form-stack">
-          <NoteLine v-if="!hasMasterKey" tone="warning">
-            未配置主密钥 KIOKU_MASTER_KEY，无法创建或保存加密凭据。
-          </NoteLine>
+          <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('form.noMasterKey') }}</NoteLine>
 
           <NoteLine
             v-if="mode === 'edit' && externalUpdateNotice && credential"
             tone="warning"
             flush
           >
-            该凭据已在后台更新，当前未保存的修改已保留。
+            {{ ct('form.externalUpdateNotice') }}
             <template #actions>
               <UButton
                 size="xs"
@@ -1533,7 +1544,7 @@ defineExpose({
                 :disabled="formSaving"
                 @click="reloadLatestForEdit"
               >
-                加载最新内容
+                {{ ct('form.reloadLatest') }}
               </UButton>
               <UButton
                 size="xs"
@@ -1543,7 +1554,7 @@ defineExpose({
                 :disabled="formSaving"
                 @click="dismissExternalUpdateNotice"
               >
-                忽略提示
+                {{ ct('form.dismissNotice') }}
               </UButton>
             </template>
           </NoteLine>
@@ -1551,21 +1562,21 @@ defineExpose({
           <div v-if="mode === 'new'" class="template-picker-wrap">
             <SegmentedChoice
               :model-value="form.kind"
-              :items="TEMPLATE_OPTIONS"
-              label="凭据类型模板"
+              :items="templateOptions"
+              :label="ct('form.templateLabel')"
               @update:model-value="switchTemplateKind"
             />
           </div>
 
-          <section class="k-section" aria-label="基本信息">
-            <SectionHeading title="基本信息" :icon="icons.file" />
+          <section class="k-section" :aria-label="ct('form.basicHeading')">
+            <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
 
             <div class="form-row-2">
-              <UFormField label="名称" required>
+              <UFormField :label="ct('form.nameLabel')" required>
                 <UInput
                   :model-value="form.label"
                   :maxlength="CREDENTIAL_LABEL_MAX"
-                  placeholder="例如：生产主库连接"
+                  :placeholder="ct('form.namePlaceholder')"
                   class="w-full"
                   @update:model-value="(v) => onFormLabelInput(String(v ?? ''))"
                 />
@@ -1573,14 +1584,14 @@ defineExpose({
 
               <UFormField
                 v-if="mode === 'new'"
-                label="标识"
+                :label="ct('form.slugLabel')"
                 required
-                help="用于 {{cred:标识}} 引用，小写字母、数字和 ._-，创建后不可修改"
+                :help="ct('form.slugHelp')"
               >
                 <UInput
                   :model-value="form.slug"
                   maxlength="64"
-                  placeholder="例如：prod-pg-main"
+                  :placeholder="ct('form.slugPlaceholder')"
                   class="w-full font-mono"
                   autocomplete="off"
                   spellcheck="false"
@@ -1588,23 +1599,26 @@ defineExpose({
                 />
               </UFormField>
 
-              <UFormField v-else label="标识">
+              <UFormField v-else :label="ct('form.slugLabel')">
                 <UInput :model-value="form.slug" disabled class="w-full font-mono" />
               </UFormField>
             </div>
 
-            <UFormField label="用途说明（可选）" help="简述用途，便于检索和客户端识别，不含敏感值">
+            <UFormField
+              :label="ct('form.descriptionOptionalLabel')"
+              :help="ct('form.descriptionHelp')"
+            >
               <UInput
                 v-model="form.description"
                 :maxlength="CREDENTIAL_DESCRIPTION_MAX"
-                placeholder="例如：只读排查与迁移脚本使用"
+                :placeholder="ct('form.descriptionPlaceholder')"
                 class="w-full"
               />
             </UFormField>
           </section>
 
-          <section class="k-section" aria-label="凭据字段">
-            <SectionHeading title="凭据字段" :icon="icons.keys">
+          <section class="k-section" :aria-label="ct('form.fieldsHeading')">
+            <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
               <template #actions>
                 <UButton
                   v-if="mode === 'edit' && hasUnloadedSecretRows && hasMasterKey"
@@ -1615,7 +1629,7 @@ defineExpose({
                   :loading="formLoadingSecrets"
                   @click="loadAllSecretsForEdit"
                 >
-                  加载已有值
+                  {{ ct('form.loadExistingValues') }}
                 </UButton>
                 <UButton
                   size="xs"
@@ -1625,13 +1639,13 @@ defineExpose({
                   :disabled="formFields.length >= CREDENTIAL_FIELDS_MAX"
                   @click="addCustomField"
                 >
-                  添加自定义字段
+                  {{ ct('form.addCustomField') }}
                 </UButton>
               </template>
             </SectionHeading>
 
             <NoteLine v-if="mode === 'edit' && plainLoadFailed && credential" tone="warning" flush>
-              未能回填部分非敏感字段，已自动保留原值且不会在保存时清除。
+              {{ ct('form.plainLoadFailedNotice') }}
               <template v-if="hasMasterKey" #actions>
                 <UButton
                   size="xs"
@@ -1641,7 +1655,7 @@ defineExpose({
                   :loading="plainLoading"
                   @click="loadPlainFieldsForEdit(credential)"
                 >
-                  重试读取
+                  {{ ct('form.retryLoadPlain') }}
                 </UButton>
               </template>
             </NoteLine>
@@ -1651,16 +1665,10 @@ defineExpose({
                 <div class="edit-field-key-col">
                   <div v-if="row.preset || row.existingKey" class="kv-label-col">
                     <span class="kv-label-top">
-                      <span>{{ row.label || credentialFieldLabel(form.kind, row.name) }}</span>
-                      <span
-                        v-if="
-                          row.name.trim().toLowerCase() ===
-                            form.primaryField.trim().toLowerCase() && formFields.length > 1
-                        "
-                        class="k-tag"
-                      >
-                        默认
-                      </span>
+                      <span>{{ localizedFieldLabel(form.kind, row.name, row.label) }}</span>
+                      <span v-if="isPrimaryFormRow(row)" class="k-tag">{{
+                        ct('field.defaultTag')
+                      }}</span>
                     </span>
                     <span class="kv-label-key font-mono">{{ row.name }}</span>
                   </div>
@@ -1669,8 +1677,8 @@ defineExpose({
                     v-model="row.name"
                     size="sm"
                     maxlength="64"
-                    placeholder="字段键名"
-                    aria-label="自定义字段键名"
+                    :placeholder="ct('form.fieldKeyPlaceholder')"
+                    :aria-label="ct('form.customFieldKeyAria')"
                     class="w-full font-mono"
                     autocomplete="off"
                     spellcheck="false"
@@ -1684,14 +1692,8 @@ defineExpose({
                     :rows="3"
                     autoresize
                     :maxrows="10"
-                    :placeholder="
-                      row.existingUnloaded && !row.secret && plainLoading
-                        ? '正在读取字段值…'
-                        : row.existingUnloaded
-                          ? '留空保持原值'
-                          : '输入字段值'
-                    "
-                    :aria-label="`${row.label || row.name || '字段'}值`"
+                    :placeholder="fieldValuePlaceholder(row)"
+                    :aria-label="fieldValueAria(row)"
                     class="w-full font-mono"
                     autocomplete="off"
                     spellcheck="false"
@@ -1701,14 +1703,8 @@ defineExpose({
                       v-model="row.value"
                       size="sm"
                       :type="row.secret && !row.showPlain ? 'password' : 'text'"
-                      :placeholder="
-                        row.existingUnloaded && !row.secret && plainLoading
-                          ? '正在读取字段值…'
-                          : row.existingUnloaded
-                            ? '留空保持原值'
-                            : '输入字段值'
-                      "
-                      :aria-label="`${row.label || row.name || '字段'}值`"
+                      :placeholder="fieldValuePlaceholder(row)"
+                      :aria-label="fieldValueAria(row)"
                       class="min-w-0 flex-1 font-mono"
                       autocomplete="off"
                       spellcheck="false"
@@ -1725,13 +1721,13 @@ defineExpose({
                       :aria-pressed="row.showPlain"
                       :title="
                         row.existingUnloaded && !row.value
-                          ? '输入新值或先通过「加载已有值」回填后可切换显示'
+                          ? ct('form.unloadedSecretRevealTitle')
                           : undefined
                       "
                       class="shrink-0 whitespace-nowrap"
                       @click="row.showPlain = !row.showPlain"
                     >
-                      {{ row.showPlain ? '隐藏' : '显示' }}
+                      {{ row.showPlain ? ct('action.hide') : ct('action.show') }}
                     </UButton>
                   </div>
                 </div>
@@ -1748,26 +1744,24 @@ defineExpose({
                       variant="ghost"
                       :trailing-icon="icons.chevronDown"
                     >
-                      选项
+                      {{ ct('form.fieldOptions') }}
                     </UButton>
                   </UDropdownMenu>
                 </div>
               </div>
             </div>
 
-            <p v-if="mode === 'edit'" class="text-xs text-muted">
-              未修改的机密字段留空即保持原值不变；可通过上方「加载已有值」回填后编辑。
-            </p>
+            <p v-if="mode === 'edit'" class="text-xs text-muted">{{ ct('form.editSecretHint') }}</p>
           </section>
 
-          <section class="k-section" aria-label="允许场域">
-            <SectionHeading title="允许场域" :icon="icons.sliders" />
+          <section class="k-section" :aria-label="ct('scope.heading')">
+            <SectionHeading :title="ct('scope.heading')" :icon="icons.sliders" />
 
             <div class="scope-editor-row">
               <SegmentedChoice
                 v-model="form.scopeMode"
-                :items="FORM_SCOPE_OPTIONS"
-                label="允许场域策略"
+                :items="formScopeOptions"
+                :label="ct('scope.policyLabel')"
               />
               <div v-if="form.scopeMode === 'scoped'" class="realm-chip-row">
                 <UButton
@@ -1788,8 +1782,8 @@ defineExpose({
                   <UInput
                     v-model="formCustomRealm"
                     size="xs"
-                    placeholder="添加场域"
-                    aria-label="自定义允许场域"
+                    :placeholder="ct('scope.addRealmPlaceholder')"
+                    :aria-label="ct('scope.customRealmAria')"
                     :color="formCustomRealmError ? 'error' : undefined"
                     class="custom-realm-input"
                     @keydown.enter="onCustomSlugEnter($event, addFormCustomRealm)"
@@ -1805,7 +1799,7 @@ defineExpose({
                     class="shrink-0 whitespace-nowrap"
                     @click="addFormCustomRealm"
                   >
-                    添加
+                    {{ ct('action.add') }}
                   </UButton>
                 </div>
               </div>
@@ -1815,18 +1809,10 @@ defineExpose({
               {{ formCustomRealmError }}
             </p>
 
-            <p class="text-xs text-muted tabular-nums">
-              {{
-                form.scopeMode === 'scoped'
-                  ? `保存后，允许访问 ${form.allowedRealms.length ? form.allowedRealms.join('、') : '所选场域'} 的 ${formMatchedKeyCount} 个访问密钥有权解析此凭据。`
-                  : `保存后，仅未限定场域且开启凭据解析权限的访问密钥有权解析此凭据（当前 ${formMatchedKeyCount} 个）。`
-              }}
-            </p>
+            <p class="text-xs text-muted tabular-nums">{{ formScopeHint }}</p>
           </section>
 
-          <NoteLine v-if="formError" tone="error" flush>
-            {{ formError }}
-          </NoteLine>
+          <NoteLine v-if="formError" tone="error" flush>{{ formError }}</NoteLine>
 
           <SaveBar
             :count="saveBarCount"
@@ -1835,8 +1821,8 @@ defineExpose({
             :changes="mode === 'edit' ? editDirtyChanges : undefined"
             always-show
             submit-type="button"
-            discard-label="放弃"
-            :save-label="mode === 'new' ? '保存凭据' : '保存更改'"
+            :discard-label="ct('action.discard')"
+            :save-label="mode === 'new' ? ct('action.saveCredential') : ct('action.saveChanges')"
             @discard="requestCancelForm"
             @save="submitForm"
           />

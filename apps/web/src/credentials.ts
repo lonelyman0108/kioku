@@ -2,6 +2,7 @@ import {
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_TEMPLATES,
   CredentialFieldName,
+  localizeContractMessage,
   normalizeSlugList,
   type ApiKeyView,
   type CredentialFieldMeta,
@@ -10,6 +11,7 @@ import {
   type SecretMatch,
 } from '@kioku/contracts'
 
+import { activeLocale, t, type WebMessageKey } from './i18n'
 import { placeholderOf } from './placeholders'
 
 // 左侧场域筛选哨兵值，避开合法场域标识字符集，防止与真实场域重名
@@ -61,14 +63,16 @@ export function validateCredentialEditRows(
   rows: readonly EditableCredentialFieldRow[],
   options: { plainLoading: boolean },
 ): string | null {
-  if (options.plainLoading) return '正在读取非敏感字段，请稍候保存'
+  if (options.plainLoading) return t('credentialsHelper.plainLoading')
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
 
   for (const row of rows) {
     if (row.existingKey) {
       if (!row.existingUnloaded && !row.value.length) continue
-      if (seenNames.has(row.existingKey)) return `字段键名 ${row.existingKey} 重复`
+      if (seenNames.has(row.existingKey)) {
+        return t('credentialsHelper.duplicateField', { name: row.existingKey })
+      }
       seenNames.add(row.existingKey)
       effectiveFieldCount++
       continue
@@ -77,15 +81,22 @@ export function validateCredentialEditRows(
     const hasVal = row.value.length > 0
     if (!cleanName && !hasVal) continue
     const nameCheck = CredentialFieldName.safeParse(cleanName)
-    if (!nameCheck.success) return nameCheck.error.issues[0]?.message ?? '字段键名格式有误'
-    if (!hasVal) return `请填写新增字段 ${cleanName} 的值`
-    if (seenNames.has(cleanName)) return `字段键名 ${cleanName} 重复`
+    if (!nameCheck.success) {
+      const rawMsg = nameCheck.error.issues[0]?.message
+      return rawMsg
+        ? localizeContractMessage(rawMsg, activeLocale.value)
+        : t('credentialsHelper.invalidFieldName')
+    }
+    if (!hasVal) return t('credentialsHelper.missingNewFieldValue', { name: cleanName })
+    if (seenNames.has(cleanName)) return t('credentialsHelper.duplicateField', { name: cleanName })
     seenNames.add(cleanName)
     effectiveFieldCount++
   }
 
-  if (effectiveFieldCount === 0) return '请至少保留一个非空凭据字段'
-  if (effectiveFieldCount > CREDENTIAL_FIELDS_MAX) return `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`
+  if (effectiveFieldCount === 0) return t('credentialsHelper.emptyFields')
+  if (effectiveFieldCount > CREDENTIAL_FIELDS_MAX) {
+    return t('credentialsHelper.maxFields', { max: CREDENTIAL_FIELDS_MAX })
+  }
   return null
 }
 
@@ -188,22 +199,38 @@ export function canKeyAccessCredential(
 
 const ZH_SLUG_HINTS: readonly [string, string][] = [
   ['生产', 'prod'],
+  ['生產', 'prod'],
   ['预发', 'staging'],
+  ['預發', 'staging'],
   ['测试', 'test'],
+  ['測試', 'test'],
   ['开发', 'dev'],
+  ['開發', 'dev'],
   ['数据库', 'db'],
+  ['資料庫', 'db'],
   ['主库', 'pg-main'],
+  ['主庫', 'pg-main'],
   ['缓存', 'redis'],
+  ['快取', 'redis'],
   ['网关', 'gateway'],
+  ['閘道', 'gateway'],
   ['令牌', 'token'],
+  ['權杖', 'token'],
   ['账号', 'account'],
+  ['帳號', 'account'],
   ['密码', 'pass'],
+  ['密碼', 'pass'],
   ['密钥', 'key'],
+  ['金鑰', 'key'],
   ['接口', 'api'],
+  ['介面', 'api'],
   ['服务', 'service'],
+  ['服務', 'service'],
   ['个人', 'personal'],
+  ['個人', 'personal'],
   ['工作', 'work'],
   ['跳板机', 'bastion'],
+  ['跳板機', 'bastion'],
 ]
 
 export function deriveCredentialSlug(label: string): string {
@@ -260,6 +287,23 @@ function suggestDatabaseSlug(rawUrl: string): string {
   return 'database-url'
 }
 
+const SECRET_MATCH_LABEL_KEYS: Readonly<Record<string, WebMessageKey>> = {
+  私钥块: 'credentialsHelper.secretMatch.privateKey',
+  'AWS 访问凭证': 'credentialsHelper.secretMatch.awsAccess',
+  'GitHub 令牌': 'credentialsHelper.secretMatch.githubToken',
+  'Slack 令牌': 'credentialsHelper.secretMatch.slackToken',
+  'OpenAI / 服务密钥': 'credentialsHelper.secretMatch.openaiKey',
+  'Anthropic 密钥': 'credentialsHelper.secretMatch.anthropicKey',
+  'Kioku 访问密钥': 'credentialsHelper.secretMatch.kiokuKey',
+  数据库连接串: 'credentialsHelper.secretMatch.databaseUrl',
+  'Bearer JWT 令牌': 'credentialsHelper.secretMatch.bearerJwt',
+}
+
+export function localizeSecretMatchLabel(label: string): string {
+  const key = SECRET_MATCH_LABEL_KEYS[label]
+  return key ? t(key) : label
+}
+
 export function suggestCapturePreset(
   match: SecretMatch | null,
   rawValue = '',
@@ -278,46 +322,46 @@ export function suggestCapturePreset(
   }
 
   let baseSlug: string
-  let label = match.label
+  let label = localizeSecretMatchLabel(match.label)
   let multiline = match.match.includes('\n')
 
   switch (match.label) {
     case '私钥块':
       baseSlug = 'ssh-private-key'
-      label = 'SSH 私钥'
+      label = t('credentialsHelper.preset.privateKey')
       multiline = true
       break
     case '数据库连接串':
       baseSlug = suggestDatabaseSlug(match.match)
-      label = '数据库连接'
+      label = t('credentialsHelper.preset.databaseUrl')
       break
     case 'GitHub 令牌':
       baseSlug = 'github-token'
-      label = 'GitHub 令牌'
+      label = t('credentialsHelper.preset.githubToken')
       break
     case 'AWS 访问凭证':
       baseSlug = 'aws-access'
-      label = 'AWS 访问凭证'
+      label = t('credentialsHelper.preset.awsAccess')
       break
     case 'Slack 令牌':
       baseSlug = 'slack-token'
-      label = 'Slack 令牌'
+      label = t('credentialsHelper.preset.slackToken')
       break
     case 'OpenAI / 服务密钥':
       baseSlug = 'openai-service'
-      label = 'OpenAI 服务凭据'
+      label = t('credentialsHelper.preset.openaiService')
       break
     case 'Anthropic 密钥':
       baseSlug = 'anthropic-service'
-      label = 'Anthropic 服务凭据'
+      label = t('credentialsHelper.preset.anthropicService')
       break
     case 'Kioku 访问密钥':
       baseSlug = 'kioku-service'
-      label = 'Kioku 服务凭据'
+      label = t('credentialsHelper.preset.kiokuService')
       break
     case 'Bearer JWT 令牌':
       baseSlug = 'service-jwt'
-      label = '接口认证令牌'
+      label = t('credentialsHelper.preset.bearerJwt')
       break
     default:
       baseSlug = deriveCredentialSlug(match.label) || 'service-cred'

@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 
 import { api } from '../api/endpoints'
 import { useDebounced } from '../composables/useDebounced'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import BootPreviewInspectPane from './BootPreviewInspectPane.vue'
 import BootPreviewSidebar from './BootPreviewSidebar.vue'
@@ -101,7 +102,7 @@ const previewQuery = useQuery({
 
 const preview = computed(() => previewQuery.data.value ?? null)
 const focusSummary = computed(() =>
-  preview.value ? formatFocusSummary(preview.value.focus) : '模拟会话启动时的常驻记忆加载结果',
+  preview.value ? formatFocusSummary(preview.value.focus) : t('memories.boot.defaultDescription'),
 )
 
 const projectSuggestions = computed(() => props.facets?.projects ?? [])
@@ -151,7 +152,7 @@ function resetDefaults() {
 <template>
   <UModal
     v-model:open="open"
-    title="预览终端加载"
+    :title="t('memories.boot.drawerTitle')"
     :description="focusSummary"
     :ui="{
       content: 'w-[94vw] max-w-[1040px] sm:max-w-[1040px] h-[min(44rem,86dvh)] max-h-[86dvh]',
@@ -171,7 +172,7 @@ function resetDefaults() {
           :icon="icons.restore"
           @click="resetDefaults"
         >
-          重置默认
+          {{ t('memories.boot.resetDefaults') }}
         </UButton>
         <UButton
           size="xs"
@@ -181,7 +182,7 @@ function resetDefaults() {
           :loading="previewQuery.isFetching.value"
           @click="previewQuery.refetch()"
         >
-          刷新
+          {{ t('common.refresh') }}
         </UButton>
       </div>
     </template>

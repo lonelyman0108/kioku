@@ -1,76 +1,122 @@
 import {
+  DEFAULT_LOCALE,
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
+  getCredentialKindLabel,
+  localizeContractMessage,
   stripDuplicateLeadingHeading,
   type BootMode,
-  type CredentialKind,
   type CredentialMeta,
   type EntryBrowseResponse,
   type EntryDetailResponse,
   type EntryHistoryResponse,
+  type Locale,
 } from '@kioku/contracts'
 
+import { t, type ServerMessageKey } from '../i18n'
 import { clipChars, inlineText } from '../recall/text'
 
-export const TOOL_INTERNAL_ERROR = '服务内部错误，请稍后重试'
+export function getToolInternalError(locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, 'agent.mcp.internalError')
+}
+
+export const TOOL_INTERNAL_ERROR = getToolInternalError(DEFAULT_LOCALE)
 
 const OUTLINE_HINT_MIN_CHARS = 4_000
 
-const BOOT_MODE_TEXT: Record<BootMode, string> = {
-  none: '按需召回',
-  index: '目录常驻',
-  full: '全文常驻',
+const BOOT_MODE_KEYS: Record<BootMode, ServerMessageKey> = {
+  none: 'agent.mcp.bootMode.none',
+  index: 'agent.mcp.bootMode.index',
+  full: 'agent.mcp.bootMode.full',
 }
 
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  create: '创建',
-  update: '修改',
-  delete: '移入回收站',
-  undelete: '恢复生效',
-  restore: '恢复版本',
-  archive_note: '历史归档',
+const EVENT_TYPE_KEYS: Record<string, ServerMessageKey> = {
+  create: 'agent.mcp.eventType.create',
+  update: 'agent.mcp.eventType.update',
+  delete: 'agent.mcp.eventType.delete',
+  undelete: 'agent.mcp.eventType.undelete',
+  restore: 'agent.mcp.eventType.restore',
+  archive_note: 'agent.mcp.eventType.archive_note',
+}
+
+function eventTypeLabel(eventType: string, locale: Locale): string {
+  const key = EVENT_TYPE_KEYS[eventType]
+  return key ? t(locale, key) : eventType
 }
 
 export interface FormatEntryDetailOptions {
   view?: 'full' | 'outline' | undefined
   section?: string | undefined
+  locale?: Locale | undefined
 }
 
 export function formatEntryDetail(
   detail: EntryDetailResponse,
   options: FormatEntryDetailOptions = {},
 ): string {
+  const locale = options.locale ?? DEFAULT_LOCALE
   const { entry, outboundLinks, backlinks, credentialRefs, recentHistory, warnings } = detail
   const updatedDate = entry.updatedAt.slice(0, 10)
-  const verifiedPart = entry.verifiedAt ? `（核实：${entry.verifiedAt.slice(0, 10)}）` : ''
+  const verifiedPart = entry.verifiedAt
+    ? t(locale, 'agent.mcp.detail.verifiedPart', { date: entry.verifiedAt.slice(0, 10) })
+    : ''
   const bootMode = effectiveBootMode(entry)
+  const kindLabel = t(
+    locale,
+    entry.kind === 'episode' ? 'agent.mcp.kind.episode' : 'agent.mcp.kind.entry',
+  )
   const lines: string[] = [
     `# ${inlineText(entry.title)} (${entry.shortId})`,
-    `类型：${entry.kind === 'episode' ? '会话摘要' : '正式记忆'} | 启动加载：${BOOT_MODE_TEXT[bootMode]} | 版本：v${entry.version} | 更新：${updatedDate}${verifiedPart}`,
+    t(locale, 'agent.mcp.detail.metaLine', {
+      kind: kindLabel,
+      bootMode: t(locale, BOOT_MODE_KEYS[bootMode]),
+      version: entry.version,
+      updated: updatedDate,
+      verified: verifiedPart,
+    }),
   ]
   if (entry.lastChangeSummary) {
     const historyHint =
-      recentHistory && recentHistory.length > 1
-        ? `（另有历史记录，需追溯时调用 kioku_history）`
-        : ''
-    lines.push(`最近变更：${inlineText(entry.lastChangeSummary)}${historyHint}`)
-  } else if (recentHistory && recentHistory.length > 1) {
+      recentHistory && recentHistory.length > 1 ? t(locale, 'agent.mcp.detail.historyHint') : ''
     lines.push(
-      `历史记录：共记录近期 ${recentHistory.length} 条以上变更，需追溯时调用 kioku_history`,
+      t(locale, 'agent.mcp.detail.lastChange', {
+        summary: inlineText(entry.lastChangeSummary),
+        hint: historyHint,
+      }),
     )
+  } else if (recentHistory && recentHistory.length > 1) {
+    lines.push(t(locale, 'agent.mcp.detail.historySummary', { count: recentHistory.length }))
   }
-  if (entry.summary) lines.push(`现行概要：${inlineText(entry.summary)}`)
+  if (entry.summary) {
+    lines.push(t(locale, 'agent.mcp.detail.summary', { summary: inlineText(entry.summary) }))
+  }
 
   const meta: string[] = []
-  if (entry.projects.length) meta.push(`项目：${entry.projects.join(', ')}`)
-  if (entry.envs.length) meta.push(`环境：${entry.envs.join(', ')}`)
-  if (entry.realms.length) meta.push(`场域：${entry.realms.join(', ')}`)
-  if (entry.runtimes.length) meta.push(`客户端：${entry.runtimes.join(', ')}`)
-  if (entry.topics.length) meta.push(`主题：${entry.topics.join(', ')}`)
-  if (entry.validTo) meta.push(`有效期至：${entry.validTo}`)
+  if (entry.projects.length) {
+    meta.push(t(locale, 'agent.mcp.detail.metaProjects', { value: entry.projects.join(', ') }))
+  }
+  if (entry.envs.length) {
+    meta.push(t(locale, 'agent.mcp.detail.metaEnvs', { value: entry.envs.join(', ') }))
+  }
+  if (entry.realms.length) {
+    meta.push(t(locale, 'agent.mcp.detail.metaRealms', { value: entry.realms.join(', ') }))
+  }
+  if (entry.runtimes.length) {
+    meta.push(t(locale, 'agent.mcp.detail.metaRuntimes', { value: entry.runtimes.join(', ') }))
+  }
+  if (entry.topics.length) {
+    meta.push(t(locale, 'agent.mcp.detail.metaTopics', { value: entry.topics.join(', ') }))
+  }
+  if (entry.validTo) {
+    meta.push(t(locale, 'agent.mcp.detail.metaValidTo', { value: entry.validTo }))
+  }
   if (meta.length) lines.push(meta.join(' | '))
-  if (entry.disclosure) lines.push(`触发场景：${inlineText(entry.disclosure)}`)
+  if (entry.disclosure) {
+    lines.push(
+      t(locale, 'agent.mcp.detail.disclosure', { disclosure: inlineText(entry.disclosure) }),
+    )
+  }
 
   const cleanContent = stripDuplicateLeadingHeading(entry.title, entry.content)
 
@@ -80,20 +126,35 @@ export function formatEntryDetail(
       lines.push('', matched.content)
     } else {
       const outline = extractMarkdownOutline(cleanContent)
+      const listSep = t(locale, 'agent.mcp.detail.listSep')
       const available = outline.length
-        ? outline.map((s) => `「${s.heading}」`).join('、')
-        : '（正文暂无二级小节）'
-      lines.push('', `未找到小节「${inlineText(options.section)}」。可用小节：${available}`)
+        ? outline
+            .map((s) => t(locale, 'agent.mcp.detail.sectionQuote', { heading: s.heading }))
+            .join(listSep)
+        : t(locale, 'agent.mcp.detail.noSections')
+      lines.push(
+        '',
+        t(locale, 'agent.mcp.detail.sectionNotFound', {
+          section: inlineText(options.section),
+          available,
+        }),
+      )
     }
   } else if (options.view === 'outline') {
     const outline = extractMarkdownOutline(cleanContent)
-    lines.push('', `## 正文大纲（全文共 ${cleanContent.length} 字）`)
+    lines.push('', t(locale, 'agent.mcp.detail.outlineHeading', { chars: cleanContent.length }))
     if (outline.length) {
       for (const sec of outline) {
         const preview = sec.preview ? ` — ${inlineText(sec.preview)}` : ''
-        lines.push(`- ${sec.heading}（${sec.charCount} 字）${preview}`)
+        lines.push(
+          t(locale, 'agent.mcp.detail.outlineItem', {
+            heading: sec.heading,
+            chars: sec.charCount,
+            preview,
+          }),
+        )
       }
-      lines.push('', '提示：如需读取某一节，可传 `section: "<小节标题>"` 调用 kioku_get。')
+      lines.push('', t(locale, 'agent.mcp.detail.outlineTip'))
     } else {
       lines.push(clipChars(cleanContent, 500))
     }
@@ -101,42 +162,65 @@ export function formatEntryDetail(
     if (cleanContent.length >= OUTLINE_HINT_MIN_CHARS) {
       const outline = extractMarkdownOutline(cleanContent)
       if (outline.length >= 2) {
-        lines.push(
-          '',
-          `小节目录：${outline.map((s) => `${s.heading}(${s.charCount}字)`).join(' / ')}`,
-        )
+        const items = outline
+          .map((s) =>
+            t(locale, 'agent.mcp.detail.sectionDirItem', {
+              heading: s.heading,
+              chars: s.charCount,
+            }),
+          )
+          .join(' / ')
+        lines.push('', t(locale, 'agent.mcp.detail.sectionDirLine', { items }))
       }
     }
     lines.push('', cleanContent)
   }
 
   if (outboundLinks.length || backlinks.length) {
-    lines.push('', '## 关联记忆')
+    lines.push('', t(locale, 'agent.mcp.detail.linksHeading'))
     for (const link of outboundLinks) {
-      const rel = link.relation ? `（${inlineText(link.relation)}）` : ''
-      lines.push(`- 出链：[[${link.shortId}]] ${inlineText(link.title)}${rel}`)
+      const rel = link.relation
+        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: inlineText(link.relation) })
+        : ''
+      lines.push(
+        t(locale, 'agent.mcp.detail.outboundLine', {
+          shortId: link.shortId,
+          title: inlineText(link.title),
+          rel,
+        }),
+      )
     }
     for (const link of backlinks) {
-      const rel = link.relation ? `（${inlineText(link.relation)}）` : ''
-      lines.push(`- 反链：[[${link.shortId}]] ${inlineText(link.title)}${rel}`)
+      const rel = link.relation
+        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: inlineText(link.relation) })
+        : ''
+      lines.push(
+        t(locale, 'agent.mcp.detail.backlinkLine', {
+          shortId: link.shortId,
+          title: inlineText(link.title),
+          rel,
+        }),
+      )
     }
   }
 
   if (credentialRefs.length) {
-    lines.push('', '## 正文引用的凭据占位符')
+    lines.push('', t(locale, 'agent.mcp.detail.credRefsHeading'))
     for (const ref of credentialRefs) {
       const token = ref.field ? `{{cred:${ref.slug}#${ref.field}}}` : `{{cred:${ref.slug}}}`
       const status = ref.available
-        ? `可用（${ref.label ? `${inlineText(ref.label)}，` : ''}经 kioku run 注入）`
-        : '不可用或当前密钥无权访问'
-      lines.push(`- ${token}：${status}`)
+        ? ref.label
+          ? t(locale, 'agent.mcp.detail.credAvailableWithLabel', { label: inlineText(ref.label) })
+          : t(locale, 'agent.mcp.detail.credAvailableNoLabel')
+        : t(locale, 'agent.mcp.detail.credUnavailable')
+      lines.push(t(locale, 'agent.mcp.detail.credLine', { token, status }))
     }
   }
 
   if (warnings?.length) {
-    lines.push('', '## 结构建议（非阻断，已保存）')
+    lines.push('', t(locale, 'agent.mcp.detail.warningsHeading'))
     for (const w of warnings) {
-      lines.push(`- [${w.code}] ${w.message}`)
+      lines.push(`- [${w.code}] ${localizeContractMessage(w.message, locale)}`)
     }
   }
 
@@ -147,63 +231,114 @@ export function formatEntryHistory(
   targetLabel: string,
   res: EntryHistoryResponse,
   requestedVersion?: number,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
   if (!res.items.length) {
     return requestedVersion !== undefined
-      ? `${targetLabel} 未找到版本 v${requestedVersion} 的历史记录。`
-      : `${targetLabel} 暂无历史记录。`
+      ? t(locale, 'agent.mcp.history.versionNotFound', {
+          target: targetLabel,
+          version: requestedVersion,
+        })
+      : t(locale, 'agent.mcp.history.empty', { target: targetLabel })
   }
+
+  const systemActor = t(locale, 'agent.mcp.history.systemActor')
 
   if (requestedVersion !== undefined) {
     const item = res.items[0]!
     const time = (item.occurredAt ?? item.createdAt).slice(0, 19).replace('T', ' ')
-    const actor = item.actorMeta?.label ?? '系统'
+    const actor = item.actorMeta?.label ?? systemActor
     const lines = [
-      `# ${targetLabel} · 历史版本 v${requestedVersion}`,
-      `时间：${time} | 操作：${EVENT_TYPE_LABELS[item.eventType] ?? item.eventType} | 来源：${actor}`,
+      t(locale, 'agent.mcp.history.snapshotHeading', {
+        target: targetLabel,
+        version: requestedVersion,
+      }),
+      t(locale, 'agent.mcp.history.snapshotMeta', {
+        time,
+        action: eventTypeLabel(item.eventType, locale),
+        actor,
+      }),
     ]
-    if (item.changeSummary) lines.push(`变更说明：${inlineText(item.changeSummary)}`)
+    if (item.changeSummary) {
+      lines.push(
+        t(locale, 'agent.mcp.history.changeSummary', { text: inlineText(item.changeSummary) }),
+      )
+    }
     if (item.snapshot) {
-      lines.push(`标题：${inlineText(item.snapshot.title)}`)
-      if (item.snapshot.summary) lines.push(`现行概要：${inlineText(item.snapshot.summary)}`)
+      lines.push(t(locale, 'agent.mcp.history.title', { title: inlineText(item.snapshot.title) }))
+      if (item.snapshot.summary) {
+        lines.push(
+          t(locale, 'agent.mcp.detail.summary', { summary: inlineText(item.snapshot.summary) }),
+        )
+      }
       lines.push('', item.snapshot.content)
     }
     return lines.join('\n')
   }
 
-  const lines: string[] = [`# ${targetLabel} · 变更历史（共 ${res.items.length} 条）`, '']
+  const lines: string[] = [
+    t(locale, 'agent.mcp.history.timelineHeading', {
+      target: targetLabel,
+      count: res.items.length,
+    }),
+    '',
+  ]
   for (const item of res.items) {
     const time = (item.occurredAt ?? item.createdAt).slice(0, 10)
-    const ver = item.version !== null && item.version !== undefined ? `v${item.version}` : '归档'
-    const kind = EVENT_TYPE_LABELS[item.eventType] ?? item.eventType
-    const actor = item.actorMeta?.label ?? '系统'
+    const ver =
+      item.version !== null && item.version !== undefined
+        ? `v${item.version}`
+        : t(locale, 'agent.mcp.history.archivedLabel')
+    const kind = eventTypeLabel(item.eventType, locale)
+    const actor = item.actorMeta?.label ?? systemActor
     let detail = item.changeSummary ? inlineText(item.changeSummary) : ''
     if (!detail && item.diffMeta) {
       const delta = item.diffMeta.contentCharsAfter - item.diffMeta.contentCharsBefore
-      const deltaText = delta === 0 ? '' : delta > 0 ? `（+${delta} 字）` : `（${delta} 字）`
+      const deltaText =
+        delta === 0
+          ? ''
+          : delta > 0
+            ? t(locale, 'agent.mcp.history.deltaPos', { delta })
+            : t(locale, 'agent.mcp.history.deltaNeg', { delta })
       detail = item.diffMeta.changedFields.length
-        ? `改动字段：${item.diffMeta.changedFields.join(', ')}${deltaText}`
-        : `正文变动${deltaText}`
+        ? t(locale, 'agent.mcp.history.changedFields', {
+            fields: item.diffMeta.changedFields.join(', '),
+            delta: deltaText,
+          })
+        : t(locale, 'agent.mcp.history.contentChanged', { delta: deltaText })
     }
     const suffix = detail ? ` — ${clipChars(detail, 140)}` : ''
-    lines.push(`- ${ver} · ${time} · ${kind}（${actor}）${suffix}`)
+    lines.push(t(locale, 'agent.mcp.history.timelineItem', { ver, time, kind, actor, suffix }))
   }
-  lines.push('', '提示：如需查看某一版本的完整快照，传 `version: <版本号>` 调用 kioku_history。')
+  lines.push('', t(locale, 'agent.mcp.history.tip'))
   return lines.join('\n')
 }
 
-export function formatBrowseResponse(res: EntryBrowseResponse): string {
-  if (!res.groups.length) return '暂无匹配的记忆。'
+export function formatBrowseResponse(
+  res: EntryBrowseResponse,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (!res.groups.length) return t(locale, 'agent.mcp.browse.empty')
   const lines: string[] = []
   for (const group of res.groups) {
-    lines.push(`## ${inlineText(group.label)}（${group.count}）`)
+    lines.push(
+      t(locale, 'agent.mcp.browse.groupHeading', {
+        label: inlineText(group.label),
+        count: group.count,
+      }),
+    )
     for (const item of group.items) {
       const mode = effectiveBootMode(item)
-      const pin = mode === 'full' ? ' [全文常驻]' : mode === 'index' ? ' [目录常驻]' : ''
+      const pin =
+        mode === 'full'
+          ? t(locale, 'agent.mcp.browse.pinFull')
+          : mode === 'index'
+            ? t(locale, 'agent.mcp.browse.pinIndex')
+            : ''
       const updated = item.updatedAt ? ` · ${item.updatedAt.slice(0, 10)}` : ''
       const chars =
         item.contentLength && item.contentLength >= 1000
-          ? ` · ${(item.contentLength / 1000).toFixed(1)}k字`
+          ? t(locale, 'agent.mcp.browse.charsK', { k: (item.contentLength / 1000).toFixed(1) })
           : ''
       const desc = item.summary?.trim() || item.disclosure?.trim() || ''
       const note = desc ? ` — ${clipChars(inlineText(desc), 100)}` : ''
@@ -211,42 +346,46 @@ export function formatBrowseResponse(res: EntryBrowseResponse): string {
     }
     lines.push('')
   }
-  if (res.truncated) lines.push('结果已截断，可加筛选条件进一步缩小范围。')
+  if (res.truncated) lines.push(t(locale, 'agent.mcp.browse.truncated'))
   return lines.join('\n').trim()
 }
 
-const CREDENTIAL_KIND_LABELS: Record<CredentialKind, string> = {
-  secret: '通用单值',
-  login: '账号与密码',
-  api: 'API 凭据',
-  database: '数据库连接',
-  ssh: 'SSH 密钥',
-}
-
-export function formatCredentialMetadataList(items: readonly CredentialMeta[]): string {
-  if (!items.length) return '无可用凭据。'
-  const lines: string[] = ['## 可用凭据清单（仅元数据）', '']
+export function formatCredentialMetadataList(
+  items: readonly CredentialMeta[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (!items.length) return t(locale, 'agent.mcp.cred.empty')
+  const listSep = t(locale, 'agent.mcp.detail.listSep')
+  const lines: string[] = [t(locale, 'agent.mcp.cred.heading'), '']
   for (const item of items) {
-    const kindLabel = CREDENTIAL_KIND_LABELS[item.kind] ?? item.kind
+    const kindLabel = getCredentialKindLabel(item.kind, locale)
     const desc = item.description ? ` — ${inlineText(item.description)}` : ''
-    const realms = item.allowedRealms?.length ? ` [场域: ${item.allowedRealms.join(', ')}]` : ''
-    lines.push(`- \`${item.slug}\`（${inlineText(item.label)} · ${kindLabel}）${realms}${desc}`)
+    const realms = item.allowedRealms?.length
+      ? t(locale, 'agent.mcp.cred.realmsBadge', { realms: item.allowedRealms.join(', ') })
+      : ''
+    lines.push(
+      t(locale, 'agent.mcp.cred.itemLine', {
+        slug: item.slug,
+        label: inlineText(item.label),
+        kind: kindLabel,
+        realms,
+        desc,
+      }),
+    )
     if (item.fieldMeta.length) {
       const fieldSummary = item.fieldMeta
         .map((field) => {
-          const level = field.secret ? '机密' : '明文'
-          const primary = field.name === item.primaryField ? '，默认' : ''
-          return `\`${field.name}\`（${level}${primary}）`
+          const level = t(locale, field.secret ? 'agent.mcp.cred.secret' : 'agent.mcp.cred.plain')
+          const primary =
+            field.name === item.primaryField ? t(locale, 'agent.mcp.cred.primarySuffix') : ''
+          return t(locale, 'agent.mcp.cred.fieldItem', { name: field.name, level, primary })
         })
-        .join('、')
-      lines.push(`  - 可用字段：${fieldSummary}`)
+        .join(listSep)
+      lines.push(t(locale, 'agent.mcp.cred.availableFields', { fields: fieldSummary }))
     } else {
-      lines.push(`  - 默认字段：\`${item.primaryField}\``)
+      lines.push(t(locale, 'agent.mcp.cred.defaultField', { field: item.primaryField }))
     }
   }
-  lines.push(
-    '',
-    '提示：全部字段值均加密托管，不可通过 MCP 读取；执行命令时请用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错），记忆正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
-  )
+  lines.push('', t(locale, 'agent.mcp.cred.tip'))
   return lines.join('\n')
 }

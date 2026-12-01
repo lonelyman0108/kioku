@@ -5,7 +5,12 @@ import {
   DISPLAY_NAME_MAX,
   DisplayName,
   formatBuildInfoText,
+  LOCALE_NATIVE_NAMES,
+  localizeContractMessage,
   parseVersionDisplay,
+  SUPPORTED_LOCALES,
+  type Locale,
+  type LocalePreference,
   type SessionItem,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
@@ -17,13 +22,17 @@ import { api } from '../api/endpoints'
 import { useCopy } from '../composables/useCopy'
 import { useLogout } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
+import { useI18n } from '../i18n'
 import { icons } from '../icons'
 import { formatRelative, formatShort, formatTime } from '../time'
 import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
 import ConsequenceModal from './ConsequenceModal.vue'
+import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SectionHeading from './ui/SectionHeading.vue'
+
+const LOCALE_SETTINGS_KEY = ['locale-settings'] as const
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const toast = useToast()
@@ -31,6 +40,7 @@ const queryClient = useQueryClient()
 const { me } = useSession()
 const logout = useLogout()
 const copy = useCopy()
+const { t, locale, preference: localePreference, setPreference } = useI18n()
 
 const versionDisplay = computed(() => {
   const raw = me.data.value?.version?.trim()
@@ -51,13 +61,68 @@ function copyBuildInfo() {
   const raw = me.data.value?.version?.trim()
   if (!raw) return
   void copy(
-    formatBuildInfoText({
-      version: raw,
-      commit: me.data.value?.commit,
-      builtAt: me.data.value?.builtAt,
-    }),
-    { success: '已复制构建信息' },
+    formatBuildInfoText(
+      {
+        version: raw,
+        commit: me.data.value?.commit,
+        builtAt: me.data.value?.builtAt,
+      },
+      locale.value,
+    ),
+    { success: t('settings.account.buildInfoCopied') },
   )
+}
+
+// 语言与区域
+const localeQuery = useQuery({
+  queryKey: LOCALE_SETTINGS_KEY,
+  queryFn: () => api.getLocaleSettings(),
+  staleTime: 30_000,
+})
+const instanceLocale = computed<Locale>(
+  () => localeQuery.data.value?.locale ?? me.data.value?.locale ?? 'en',
+)
+const instanceLocaleBusy = ref(false)
+
+const displayLocaleOptions = computed(() => [
+  { value: 'system' as const, label: t('locale.system') },
+  ...SUPPORTED_LOCALES.map((code) => ({
+    value: code as LocalePreference,
+    label: LOCALE_NATIVE_NAMES[code],
+  })),
+])
+
+const instanceLocaleOptions = computed(() =>
+  SUPPORTED_LOCALES.map((code) => ({
+    value: code,
+    label: LOCALE_NATIVE_NAMES[code],
+    disabled: instanceLocaleBusy.value || localeQuery.isPending.value,
+  })),
+)
+
+function onDisplayLocaleChange(next: LocalePreference) {
+  setPreference(next)
+}
+
+async function onInstanceLocaleChange(next: Locale) {
+  if (instanceLocaleBusy.value || next === instanceLocale.value) return
+  instanceLocaleBusy.value = true
+  try {
+    const saved = await api.updateLocaleSettings({ locale: next })
+    queryClient.setQueryData(LOCALE_SETTINGS_KEY, saved)
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: LOCALE_SETTINGS_KEY }),
+      queryClient.invalidateQueries({ queryKey: ME_KEY }),
+    ])
+    toast.add({ title: t('settings.account.instanceLanguageSaved'), color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof ApiError ? err.message : t('settings.account.saveFailed'),
+      color: 'error',
+    })
+  } finally {
+    instanceLocaleBusy.value = false
+  }
 }
 
 // 账号资料
@@ -92,9 +157,12 @@ async function saveProfile() {
     displayName.value = updated.displayName
     syncedDisplayName.value = updated.displayName
     queryClient.setQueryData(ME_KEY, updated)
-    toast.add({ title: '显示名已更新', color: 'success' })
+    toast.add({ title: t('settings.account.displayNameUpdated'), color: 'success' })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
+    toast.add({
+      title: err instanceof ApiError ? err.message : t('settings.account.saveFailed'),
+      color: 'error',
+    })
   } finally {
     profileBusy.value = false
   }
@@ -157,7 +225,10 @@ async function changePassword() {
     newPassword: passwordForm.newPassword,
   })
   if (!parsed.success) {
-    passwordError.value = parsed.error.issues[0]?.message ?? '请检查密码格式'
+    const issueMsg = parsed.error.issues[0]?.message
+    passwordError.value = issueMsg
+      ? localizeContractMessage(issueMsg, locale.value)
+      : t('settings.account.passwordCheckFormat')
     return
   }
   passwordBusy.value = true
@@ -165,10 +236,11 @@ async function changePassword() {
   try {
     await api.changePassword(parsed.data)
     resetPasswordForm()
-    toast.add({ title: '密码已更新，其余登录设备已自动下线', color: 'success' })
+    toast.add({ title: t('settings.account.passwordUpdated'), color: 'success' })
     void queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
   } catch (err) {
-    passwordError.value = err instanceof ApiError ? err.message : '修改密码失败'
+    passwordError.value =
+      err instanceof ApiError ? err.message : t('settings.account.passwordUpdateFailed')
   } finally {
     passwordBusy.value = false
   }
@@ -218,10 +290,13 @@ async function confirmRevokeSession() {
   try {
     await api.revokeSession(target.session.id)
     revokingSession.value = null
-    toast.add({ title: `已下线设备「${target.uaLabel}」`, color: 'success' })
+    toast.add({
+      title: t('settings.account.revokedDeviceToast', { device: target.uaLabel }),
+      color: 'success',
+    })
     void queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
   } catch (err) {
-    revokeError.value = err instanceof ApiError ? err.message : '操作失败'
+    revokeError.value = err instanceof ApiError ? err.message : t('settings.account.actionFailed')
   } finally {
     revokeBusy.value = false
   }
@@ -246,9 +321,15 @@ async function confirmKickOthers() {
     await queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
     if (failed === 0) {
       kickOthersOpen.value = false
-      toast.add({ title: `已下线其余 ${succeeded} 台设备`, color: 'success' })
+      toast.add({
+        title: t('settings.account.kickedOthersToast', { count: succeeded }),
+        color: 'success',
+      })
     } else {
-      kickOthersError.value = `已下线 ${succeeded} 台，仍有 ${failed} 台未能下线，请重试`
+      kickOthersError.value = t('settings.account.kickedOthersPartialError', {
+        succeeded,
+        failed,
+      })
     }
   } finally {
     kickOthersBusy.value = false
@@ -257,13 +338,16 @@ async function confirmKickOthers() {
 </script>
 
 <template>
-  <SettingsPaneShell title="账号与登录设备" stack-class="gap-7">
+  <SettingsPaneShell :title="t('settings.account.title')" stack-class="gap-7">
     <template #status>
       <span v-if="me.data.value">
-        用户名：<code class="font-mono">{{ me.data.value.username }}</code>
+        {{ t('settings.account.usernameStatus')
+        }}<code class="font-mono">{{ me.data.value.username }}</code>
       </span>
       <span v-if="me.data.value" class="status-sep" aria-hidden="true">·</span>
-      <span class="tabular-nums">{{ sessions.length }} 台已登录设备</span>
+      <span class="tabular-nums">{{
+        t('settings.account.sessionCount', { count: sessions.length })
+      }}</span>
     </template>
 
     <template v-if="otherSessions.length > 0" #actions>
@@ -275,22 +359,28 @@ async function confirmKickOthers() {
         class="shrink-0 whitespace-nowrap"
         @click="((kickOthersOpen = true), (kickOthersError = null))"
       >
-        下线其他设备
+        {{ t('settings.account.kickOthers') }}
       </UButton>
     </template>
 
     <!-- 账号资料 -->
     <section class="k-section">
-      <SectionHeading title="账号资料" :icon="icons.account" :level="2" />
+      <SectionHeading
+        :title="t('settings.account.profileSection')"
+        :icon="icons.account"
+        :level="2"
+      />
       <dl class="prop-list">
         <div class="prop-row">
-          <dt class="prop-dt">用户名</dt>
+          <dt class="prop-dt">{{ t('settings.account.username') }}</dt>
           <dd class="prop-dd">
             <span class="username-static font-mono">{{ me.data.value?.username ?? '—' }}</span>
           </dd>
         </div>
         <div class="prop-row">
-          <dt class="prop-dt"><label for="account-display-name">显示名</label></dt>
+          <dt class="prop-dt">
+            <label for="account-display-name">{{ t('settings.account.displayName') }}</label>
+          </dt>
           <dd class="prop-dd">
             <form class="profile-inline-form" @submit.prevent="saveProfile">
               <UInput
@@ -306,7 +396,7 @@ async function confirmKickOthers() {
                 :disabled="!profileDirty || !profileValid"
                 class="shrink-0 whitespace-nowrap"
               >
-                保存
+                {{ t('common.save') }}
               </UButton>
             </form>
           </dd>
@@ -314,17 +404,67 @@ async function confirmKickOthers() {
       </dl>
     </section>
 
+    <!-- 语言与区域 -->
+    <section class="k-section">
+      <SectionHeading
+        :title="t('settings.account.languageSection')"
+        :icon="icons.globe"
+        :level="2"
+      />
+      <ReadFailureNote v-if="localeQuery.isError.value" :query="localeQuery" />
+      <dl class="prop-list">
+        <div class="prop-row prop-row-top">
+          <dt class="prop-dt prop-dt-top">{{ t('settings.account.displayLanguage') }}</dt>
+          <dd class="prop-dd space-y-1.5">
+            <SegmentedChoice
+              :model-value="localePreference"
+              :items="displayLocaleOptions"
+              :label="t('settings.account.displayLanguage')"
+              compact
+              @update:model-value="onDisplayLocaleChange"
+            />
+            <p class="prop-note">{{ t('settings.account.displayLanguageHint') }}</p>
+          </dd>
+        </div>
+        <div class="prop-row prop-row-top">
+          <dt class="prop-dt prop-dt-top">{{ t('settings.account.instanceLanguage') }}</dt>
+          <dd class="prop-dd space-y-1.5">
+            <div class="locale-control-row">
+              <USkeleton v-if="localeQuery.isPending.value" class="h-7 w-52" />
+              <SegmentedChoice
+                v-else
+                :model-value="instanceLocale"
+                :items="instanceLocaleOptions"
+                :label="t('settings.account.instanceLanguage')"
+                compact
+                @update:model-value="onInstanceLocaleChange"
+              />
+              <span v-if="instanceLocaleBusy" class="locale-saving">
+                <UIcon :name="icons.loader" class="k-icon-12 animate-spin" aria-hidden="true" />
+                <span>{{ t('common.saving') }}</span>
+              </span>
+            </div>
+            <p class="prop-note">{{ t('settings.account.instanceLanguageHint') }}</p>
+          </dd>
+        </div>
+      </dl>
+    </section>
+
     <!-- 修改密码 -->
     <section class="k-section">
-      <SectionHeading title="修改密码" :icon="icons.lock" :level="2" />
+      <SectionHeading
+        :title="t('settings.account.passwordSection')"
+        :icon="icons.lock"
+        :level="2"
+      />
       <form class="space-y-4" @submit.prevent="changePassword">
         <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="当前密码">
+          <UFormField :label="t('settings.account.currentPassword')">
             <div class="k-input-row">
               <UInput
                 v-model="passwordForm.currentPassword"
                 :type="showCurrentPassword ? 'text' : 'password'"
-                placeholder="输入当前密码"
+                :placeholder="t('settings.account.currentPasswordPlaceholder')"
                 autocomplete="current-password"
                 class="min-w-0 flex-1"
               />
@@ -334,21 +474,28 @@ async function confirmKickOthers() {
                 variant="outline"
                 :icon="showCurrentPassword ? icons.hide : icons.reveal"
                 :aria-pressed="showCurrentPassword"
-                :aria-label="showCurrentPassword ? '隐藏当前密码' : '显示当前密码'"
+                :aria-label="
+                  showCurrentPassword
+                    ? t('settings.account.hideCurrentPassword')
+                    : t('settings.account.showCurrentPassword')
+                "
                 class="shrink-0 whitespace-nowrap"
                 @click="showCurrentPassword = !showCurrentPassword"
               >
-                {{ showCurrentPassword ? '隐藏' : '显示' }}
+                {{ showCurrentPassword ? t('settings.account.hide') : t('settings.account.show') }}
               </UButton>
             </div>
           </UFormField>
           <div class="hidden sm:block" aria-hidden="true" />
-          <UFormField label="新密码" help="至少 10 位">
+          <UFormField
+            :label="t('settings.account.newPassword')"
+            :help="t('settings.account.newPasswordHelp')"
+          >
             <div class="k-input-row">
               <UInput
                 v-model="passwordForm.newPassword"
                 :type="showNewPassword ? 'text' : 'password'"
-                placeholder="输入新密码"
+                :placeholder="t('settings.account.newPasswordPlaceholder')"
                 autocomplete="new-password"
                 class="min-w-0 flex-1"
               />
@@ -358,23 +505,27 @@ async function confirmKickOthers() {
                 variant="outline"
                 :icon="showNewPassword ? icons.hide : icons.reveal"
                 :aria-pressed="showNewPassword"
-                :aria-label="showNewPassword ? '隐藏新密码' : '显示新密码'"
+                :aria-label="
+                  showNewPassword
+                    ? t('settings.account.hideNewPassword')
+                    : t('settings.account.showNewPassword')
+                "
                 class="shrink-0 whitespace-nowrap"
                 @click="showNewPassword = !showNewPassword"
               >
-                {{ showNewPassword ? '隐藏' : '显示' }}
+                {{ showNewPassword ? t('settings.account.hide') : t('settings.account.show') }}
               </UButton>
             </div>
           </UFormField>
           <UFormField
-            label="确认新密码"
-            :error="passwordMismatch ? '两次输入的新密码不一致' : undefined"
+            :label="t('settings.account.confirmPassword')"
+            :error="passwordMismatch ? t('settings.account.passwordMismatch') : undefined"
           >
             <div class="k-input-row">
               <UInput
                 v-model="passwordForm.confirmPassword"
                 :type="showConfirmPassword ? 'text' : 'password'"
-                placeholder="再次输入新密码"
+                :placeholder="t('settings.account.confirmPasswordPlaceholder')"
                 autocomplete="new-password"
                 class="min-w-0 flex-1"
               />
@@ -384,11 +535,15 @@ async function confirmKickOthers() {
                 variant="outline"
                 :icon="showConfirmPassword ? icons.hide : icons.reveal"
                 :aria-pressed="showConfirmPassword"
-                :aria-label="showConfirmPassword ? '隐藏确认新密码' : '显示确认新密码'"
+                :aria-label="
+                  showConfirmPassword
+                    ? t('settings.account.hideConfirmPassword')
+                    : t('settings.account.showConfirmPassword')
+                "
                 class="shrink-0 whitespace-nowrap"
                 @click="showConfirmPassword = !showConfirmPassword"
               >
-                {{ showConfirmPassword ? '隐藏' : '显示' }}
+                {{ showConfirmPassword ? t('settings.account.hide') : t('settings.account.show') }}
               </UButton>
             </div>
           </UFormField>
@@ -402,7 +557,7 @@ async function confirmKickOthers() {
             :loading="passwordBusy"
             :disabled="!passwordReady"
           >
-            更新密码
+            {{ t('settings.account.updatePassword') }}
           </UButton>
           <UButton
             v-if="passwordDirty"
@@ -414,7 +569,7 @@ async function confirmKickOthers() {
             :disabled="passwordBusy"
             @click="resetPasswordForm"
           >
-            重置
+            {{ t('settings.account.reset') }}
           </UButton>
         </div>
       </form>
@@ -422,7 +577,11 @@ async function confirmKickOthers() {
 
     <!-- 登录设备 -->
     <section class="k-section">
-      <SectionHeading title="登录设备" :icon="icons.currentDevice" :level="2">
+      <SectionHeading
+        :title="t('settings.account.devicesSection')"
+        :icon="icons.currentDevice"
+        :level="2"
+      >
         <template #hint>
           <span class="k-count">{{ sessions.length }}</span>
         </template>
@@ -444,20 +603,24 @@ async function confirmKickOthers() {
             <div class="min-w-0 space-y-0.5">
               <p class="device-title">
                 <span :title="session.userAgent ?? undefined">{{ uaLabel }}</span>
-                <span v-if="session.current" class="k-tag is-ok">当前设备</span>
+                <span v-if="session.current" class="k-tag is-ok">{{
+                  t('settings.account.currentDevice')
+                }}</span>
               </p>
               <p class="device-meta">
-                <code class="font-mono">{{ session.clientAddress ?? '未知地址' }}</code>
+                <code class="font-mono">{{
+                  session.clientAddress ?? t('settings.account.unknownAddress')
+                }}</code>
                 <span class="meta-sep" aria-hidden="true">·</span>
                 <span>
-                  登录于
+                  {{ t('settings.account.signedInAt') }}
                   <time :datetime="session.createdAt" :title="formatTime(session.createdAt)">
                     {{ formatShort(session.createdAt) }}
                   </time>
                 </span>
                 <span class="meta-sep" aria-hidden="true">·</span>
                 <span>
-                  最近活动
+                  {{ t('settings.account.lastActive') }}
                   <time :datetime="session.lastActiveAt" :title="formatTime(session.lastActiveAt)">
                     {{ formatRelative(session.lastActiveAt) }}
                   </time>
@@ -475,7 +638,7 @@ async function confirmKickOthers() {
             class="device-action shrink-0 whitespace-nowrap"
             @click="logout"
           >
-            退出当前设备
+            {{ t('settings.account.logoutCurrent') }}
           </UButton>
           <UButton
             v-else
@@ -486,7 +649,7 @@ async function confirmKickOthers() {
             class="device-action shrink-0 whitespace-nowrap"
             @click="requestRevokeSession(session, uaLabel)"
           >
-            下线
+            {{ t('settings.account.revokeDevice') }}
           </UButton>
         </li>
       </ul>
@@ -494,7 +657,7 @@ async function confirmKickOthers() {
 
     <!-- 服务版本 -->
     <section v-if="versionDisplay" class="k-section">
-      <SectionHeading title="服务版本" :icon="icons.info" :level="2">
+      <SectionHeading :title="t('settings.account.versionSection')" :icon="icons.info" :level="2">
         <template #actions>
           <UButton
             type="button"
@@ -505,13 +668,13 @@ async function confirmKickOthers() {
             class="shrink-0 whitespace-nowrap"
             @click="copyBuildInfo"
           >
-            复制构建信息
+            {{ t('settings.account.copyBuildInfo') }}
           </UButton>
         </template>
       </SectionHeading>
       <dl class="prop-list">
         <div class="prop-row">
-          <dt class="prop-dt">当前版本</dt>
+          <dt class="prop-dt">{{ t('settings.account.currentVersion') }}</dt>
           <dd class="prop-dd version-value-row">
             <code class="version-full font-mono">{{ versionDisplay.fullVersion }}</code>
             <span
@@ -524,7 +687,7 @@ async function confirmKickOthers() {
           </dd>
         </div>
         <div class="prop-row">
-          <dt class="prop-dt">提交</dt>
+          <dt class="prop-dt">{{ t('settings.account.commit') }}</dt>
           <dd class="prop-dd">
             <code
               v-if="versionDisplay.shortCommit"
@@ -537,7 +700,7 @@ async function confirmKickOthers() {
           </dd>
         </div>
         <div class="prop-row">
-          <dt class="prop-dt">构建时间</dt>
+          <dt class="prop-dt">{{ t('settings.account.builtAt') }}</dt>
           <dd class="prop-dd tabular-nums">
             <time v-if="builtAtIso && builtAtText" :datetime="builtAtIso" :title="builtAtIso">
               {{ builtAtText }}
@@ -550,12 +713,14 @@ async function confirmKickOthers() {
 
     <ConsequenceModal
       :open="revokingSession !== null"
-      :title="`下线设备「${revokingSession?.uaLabel ?? ''}」？`"
+      :title="t('settings.account.revokeOneTitle', { device: revokingSession?.uaLabel ?? '' })"
       :consequences="[
-        `来自 ${revokingSession?.session.clientAddress ?? '未知地址'} 的登录会话将立即失效，须重新输入密码登录。`,
-        '已签发的访问密钥不受影响。',
+        t('settings.account.revokeOneConsequence1', {
+          address: revokingSession?.session.clientAddress ?? t('settings.account.unknownAddress'),
+        }),
+        t('settings.account.revokeConsequenceKeysSafe'),
       ]"
-      action="下线此设备"
+      :action="t('settings.account.revokeOneAction')"
       :action-icon="icons.logout"
       :busy="revokeBusy"
       :error="revokeError"
@@ -565,12 +730,12 @@ async function confirmKickOthers() {
 
     <ConsequenceModal
       :open="kickOthersOpen"
-      :title="`下线其余 ${otherSessions.length} 台登录设备？`"
+      :title="t('settings.account.kickOthersTitle', { count: otherSessions.length })"
       :consequences="[
-        `除当前设备外的 ${otherSessions.length} 个登录会话将立即失效，须重新输入密码登录。`,
-        '已签发的访问密钥不受影响。',
+        t('settings.account.kickOthersConsequence1', { count: otherSessions.length }),
+        t('settings.account.revokeConsequenceKeysSafe'),
       ]"
-      action="下线其余设备"
+      :action="t('settings.account.kickOthersAction')"
       :action-icon="icons.logout"
       :busy="kickOthersBusy"
       :error="kickOthersError"
@@ -588,12 +753,15 @@ async function confirmKickOthers() {
 }
 .prop-row {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--ui-border);
   font-size: 14px;
+}
+.prop-row-top {
+  align-items: start;
 }
 .prop-row:last-child {
   border-bottom: 0;
@@ -603,9 +771,31 @@ async function confirmKickOthers() {
   color: var(--ui-text-muted);
   white-space: nowrap;
 }
+.prop-dt-top {
+  padding-top: 4px;
+}
 .prop-dd {
   margin: 0;
   min-width: 0;
+}
+.prop-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+.locale-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.locale-saving {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
 }
 .username-static {
   font-size: 14px;

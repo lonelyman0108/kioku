@@ -18,7 +18,7 @@ defineProps<{ groups: Property[][] }>()
         v-for="item in group"
         :key="item.key"
         class="grid items-baseline gap-x-2.5 py-0.5 text-sm/6"
-        :class="item.stacked ? 'grid-cols-1' : 'grid-cols-[3.75rem_minmax(0,1fr)]'"
+        :class="item.stacked ? 'grid-cols-1' : 'grid-cols-[5.5rem_minmax(0,1fr)]'"
       >
         <dt class="text-xs/6 whitespace-nowrap text-muted">{{ item.label }}</dt>
         <dd class="min-w-0 wrap-anywhere">

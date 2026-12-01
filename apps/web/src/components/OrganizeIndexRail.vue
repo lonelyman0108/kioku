@@ -9,8 +9,9 @@ import type {
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
-import { dreamKindIcons, dreamKindLabels } from '../labels'
+import { dreamKindIcons, dreamKindLabels, dreamModeLabels } from '../labels'
 import { settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
@@ -96,6 +97,17 @@ watch(
 
 const progress = computed(() => props.state?.progress ?? null)
 const hasEnabledSchedule = computed(() => props.scheduleItems.some((item) => item.enabled))
+const progressSummaryText = computed(() => {
+  const p = progress.value
+  const base = p
+    ? p.failed > 0
+      ? t('organize.rail.progressSuggestedWithFailed', { suggested: p.suggested, failed: p.failed })
+      : t('organize.rail.progressSuggested', { suggested: p.suggested })
+    : t('organize.rail.progressPreparing')
+  return props.queuedCount > 0
+    ? `${base}${t('organize.rail.progressQueuedSuffix', { queued: props.queuedCount })}`
+    : base
+})
 
 function selectScope(next: OrganizeScopeFilter) {
   emit('update:scopeFilter', next)
@@ -112,9 +124,9 @@ function openFailureDetailsPopover() {
 </script>
 
 <template>
-  <aside class="k-index-rail" aria-label="整理目录与运行状态">
+  <aside class="k-index-rail" :aria-label="t('organize.rail.ariaLabel')">
     <div class="k-rail-scroll">
-      <nav class="k-tree-group" aria-label="待确认视图">
+      <nav class="k-tree-group" :aria-label="t('organize.rail.viewsAriaLabel')">
         <button
           type="button"
           class="k-tree-item"
@@ -124,23 +136,27 @@ function openFailureDetailsPopover() {
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.layers" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">全部建议</span>
+            <span class="k-truncate">{{ t('organize.rail.allSuggestions') }}</span>
           </span>
           <span class="k-count">{{ totalCount }}</span>
         </button>
 
-        <div class="k-tree-branch" role="group" aria-label="审核方式">
+        <div
+          class="k-tree-branch"
+          role="group"
+          :aria-label="t('organize.rail.reviewModeAriaLabel')"
+        >
           <button
             type="button"
             class="k-tree-item k-tree-l1 k-edge-mark is-edge-review"
             :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'review' }"
             :aria-current="kindFilter === 'all' && scopeFilter === 'review' ? 'page' : undefined"
-            title="含合并重复、移入回收站、正文变动或存在完整性提示的建议"
+            :title="t('organize.rail.reviewTitle')"
             @click="selectScope('review')"
           >
             <span class="k-tree-lead">
               <UIcon :name="icons.lock" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span class="k-truncate">逐条核对</span>
+              <span class="k-truncate">{{ t('organize.rail.review') }}</span>
             </span>
             <span
               class="k-count"
@@ -157,12 +173,12 @@ function openFailureDetailsPopover() {
             class="k-tree-item k-tree-l1 k-edge-mark is-edge-batch"
             :class="{ 'is-active': kindFilter === 'all' && scopeFilter === 'safe' }"
             :aria-current="kindFilter === 'all' && scopeFilter === 'safe' ? 'page' : undefined"
-            title="无引用缺失的标题与概要规范、启动加载调整与双链补全建议，支持批量应用"
+            :title="t('organize.rail.batchableTitle')"
             @click="selectScope('safe')"
           >
             <span class="k-tree-lead">
               <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span class="k-truncate">可批量应用</span>
+              <span class="k-truncate">{{ t('organize.rail.batchable') }}</span>
             </span>
             <span
               class="k-count"
@@ -178,8 +194,8 @@ function openFailureDetailsPopover() {
 
       <template v-if="nonZeroKinds.length > 0">
         <div class="k-rail-divider" aria-hidden="true" />
-        <div class="k-rail-section-title">建议类型</div>
-        <nav class="k-tree-group" aria-label="按建议类型筛选">
+        <div class="k-rail-section-title">{{ t('organize.rail.suggestionKinds') }}</div>
+        <nav class="k-tree-group" :aria-label="t('organize.rail.filterByKindAriaLabel')">
           <button
             v-for="item in nonZeroKinds"
             :key="item.kind"
@@ -203,7 +219,7 @@ function openFailureDetailsPopover() {
       </template>
 
       <div class="k-rail-divider" aria-hidden="true" />
-      <div class="k-rail-section-title">发起整理</div>
+      <div class="k-rail-section-title">{{ t('organize.rail.startOrganize') }}</div>
       <div class="rail-actions">
         <template v-if="meLoaded && !hasChatModel">
           <UButton
@@ -215,7 +231,7 @@ function openFailureDetailsPopover() {
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('openSweep')"
           >
-            结构检查
+            {{ t('organize.actions.hygieneCheck') }}
           </UButton>
           <UButton
             size="xs"
@@ -226,7 +242,7 @@ function openFailureDetailsPopover() {
             block
             class="justify-start gap-1.5 px-2 py-1"
           >
-            前往功能选用
+            {{ t('organize.actions.goToRouting') }}
           </UButton>
         </template>
         <template v-else>
@@ -241,7 +257,7 @@ function openFailureDetailsPopover() {
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runStandard')"
           >
-            {{ standardLabel || '增量整理' }}
+            {{ standardLabel || dreamModeLabels.standard }}
           </UButton>
 
           <UDropdownMenu
@@ -256,11 +272,11 @@ function openFailureDetailsPopover() {
               variant="outline"
               :icon="icons.tidy"
               :disabled="tidyMenuDisabled"
-              title="逐条规范标题、补全概要并归档旧日志"
+              :title="t('organize.rail.tidyTooltip')"
               block
               class="justify-start gap-1.5 px-2 py-1"
             >
-              <span>规范整理</span>
+              <span>{{ dreamModeLabels.tidy }}</span>
               <template #trailing>
                 <span class="rail-action-right ms-auto">
                   <span class="k-tag is-warn pending-chip tabular-nums">{{
@@ -283,13 +299,15 @@ function openFailureDetailsPopover() {
             :icon="icons.tidy"
             :disabled="tidySingleDisabled"
             :title="
-              tidyPendingCount > 0 ? '逐条规范标题、补全概要并归档旧日志' : '当前暂无待规范记忆'
+              tidyPendingCount > 0
+                ? t('organize.rail.tidyTooltip')
+                : t('organize.rail.tidyEmptyTooltip')
             "
             block
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runTidySingle')"
           >
-            <span>规范整理</span>
+            <span>{{ dreamModeLabels.tidy }}</span>
             <template v-if="tidyPendingCount > 0" #trailing>
               <span class="k-tag is-warn pending-chip ms-auto tabular-nums">
                 {{ tidyPendingCount }}
@@ -303,12 +321,12 @@ function openFailureDetailsPopover() {
             variant="outline"
             :icon="icons.links"
             :disabled="crossMemoryDisabled"
-            title="全库扫描重复合并、补全双链与常驻巡检"
+            :title="t('organize.rail.crossMemoryTooltip')"
             block
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runCrossMemory')"
           >
-            查重与关联
+            {{ dreamModeLabels.cross_memory }}
           </UButton>
 
           <UButton
@@ -316,12 +334,12 @@ function openFailureDetailsPopover() {
             color="neutral"
             variant="outline"
             :icon="icons.shieldCheck"
-            title="不消耗模型，检查并清理重复标题、旧引用与悬空断链"
+            :title="t('organize.rail.hygieneTooltip')"
             block
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('openSweep')"
           >
-            结构检查
+            {{ t('organize.actions.hygieneCheck') }}
           </UButton>
         </template>
       </div>
@@ -343,7 +361,7 @@ function openFailureDetailsPopover() {
         v-if="state?.running"
         class="rail-progress-edge"
         role="progressbar"
-        aria-label="整理进度"
+        :aria-label="t('organize.rail.progressAriaLabel')"
         aria-valuemin="0"
         aria-valuemax="100"
         :aria-valuenow="progressPercent"
@@ -362,18 +380,7 @@ function openFailureDetailsPopover() {
             {{ progress.processed }} / {{ progress.total }}
           </span>
         </div>
-        <p class="status-sub tabular-nums">
-          <template v-if="progress">
-            已生成 {{ progress.suggested }} 条<template v-if="progress.failed > 0"
-              >，失败 {{ progress.failed }} 条</template
-            ><template v-if="queuedCount > 0"> · 等待 {{ queuedCount }} 项</template>
-          </template>
-          <template v-else
-            >正在准备候选记忆…<template v-if="queuedCount > 0">
-              · 等待 {{ queuedCount }} 项</template
-            ></template
-          >
-        </p>
+        <p class="status-sub tabular-nums">{{ progressSummaryText }}</p>
         <div class="status-btn-row">
           <UButton
             size="xs"
@@ -384,7 +391,7 @@ function openFailureDetailsPopover() {
             class="flex-1 justify-start gap-1.5 px-2 py-1"
             @click="emit('cancelDream')"
           >
-            取消整理
+            {{ t('organize.actions.cancelOrganize') }}
           </UButton>
         </div>
       </template>
@@ -403,19 +410,19 @@ function openFailureDetailsPopover() {
               aria-hidden="true"
             />
             <span v-if="latestFailedItems.length > 0">
-              上次 {{ latestFailedItems.length }} 条失败
+              {{ t('organize.rail.lastRunFailedCount', { count: latestFailedItems.length }) }}
             </span>
-            <span v-else>上次整理异常</span>
+            <span v-else>{{ t('organize.rail.lastRunError') }}</span>
           </span>
           <UButton
             size="xs"
             color="neutral"
             variant="link"
             class="shrink-0 p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
-            aria-label="关闭失败提示"
+            :aria-label="t('organize.rail.dismissFailureAriaLabel')"
             @click="emit('dismissFailure')"
           >
-            关闭
+            {{ t('common.close') }}
           </UButton>
         </div>
         <p v-if="state?.lastError" class="status-sub is-clamp">{{ state.lastError }}</p>
@@ -431,7 +438,7 @@ function openFailureDetailsPopover() {
             class="flex-1 justify-start gap-1.5 px-2 py-1"
             @click="emit('retryFailed')"
           >
-            重试失败项（{{ latestRetryableShortIds.length }}）
+            {{ t('organize.actions.retryFailedCount', { count: latestRetryableShortIds.length }) }}
           </UButton>
           <UButton
             v-if="latestFailedItems.length > 0"
@@ -442,7 +449,7 @@ function openFailureDetailsPopover() {
             class="py-1"
             @click="openFailureDetailsPopover"
           >
-            查看详情
+            {{ t('organize.actions.viewDetails') }}
           </UButton>
         </div>
       </template>
@@ -450,7 +457,7 @@ function openFailureDetailsPopover() {
       <!-- 空闲摘要态 -->
       <template v-else>
         <div class="status-row">
-          <span class="status-label">自动整理</span>
+          <span class="status-label">{{ t('organize.rail.autoOrganize') }}</span>
           <span class="status-val-group tabular-nums">
             <span
               class="status-sq"
@@ -461,7 +468,7 @@ function openFailureDetailsPopover() {
           </span>
         </div>
         <div class="status-row">
-          <span class="status-label">上次整理</span>
+          <span class="status-label">{{ t('organize.rail.lastOrganize') }}</span>
           <span
             v-if="state?.lastRunAt"
             class="k-truncate status-val tabular-nums"
@@ -469,7 +476,7 @@ function openFailureDetailsPopover() {
           >
             {{ formatRelative(state.lastRunAt) }}
           </span>
-          <span v-else class="k-truncate status-val">尚未运行</span>
+          <span v-else class="k-truncate status-val">{{ t('organize.status.neverRun') }}</span>
         </div>
       </template>
 
@@ -489,7 +496,7 @@ function openFailureDetailsPopover() {
           block
           class="justify-start gap-1.5 px-2 py-1"
         >
-          运行详情
+          {{ t('organize.popover.title') }}
         </UButton>
 
         <template #content>

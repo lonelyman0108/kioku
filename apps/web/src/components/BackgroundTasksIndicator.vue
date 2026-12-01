@@ -12,6 +12,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels } from '../labels'
 import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
@@ -77,20 +78,15 @@ const dismissedIssueKeys = ref<Set<string>>(
   parseDismissedIssueKeys(readStoredString(UI_STORAGE_KEYS.tasksDismissedIssueIds)),
 )
 
-const stopClearedSync = subscribeStoredString(UI_STORAGE_KEYS.tasksClearedBefore, (value) => {
-  clearedBefore.value = value
-})
-const stopAckSync = subscribeStoredString(UI_STORAGE_KEYS.tasksAckErrorAt, (value) => {
-  ackErrorAt.value = value
-})
-const stopDismissedSync = subscribeStoredString(UI_STORAGE_KEYS.tasksDismissedIssueIds, (value) => {
-  dismissedIssueKeys.value = parseDismissedIssueKeys(value)
-})
-onBeforeUnmount(() => {
-  stopClearedSync()
-  stopAckSync()
-  stopDismissedSync()
-})
+const stops = [
+  subscribeStoredString(UI_STORAGE_KEYS.tasksClearedBefore, (v) => (clearedBefore.value = v)),
+  subscribeStoredString(UI_STORAGE_KEYS.tasksAckErrorAt, (v) => (ackErrorAt.value = v)),
+  subscribeStoredString(
+    UI_STORAGE_KEYS.tasksDismissedIssueIds,
+    (v) => (dismissedIssueKeys.value = parseDismissedIssueKeys(v)),
+  ),
+]
+onBeforeUnmount(() => stops.forEach((stop) => stop()))
 
 // 仅在抽屉打开时按需读取模型与向量覆盖率，复用于模型设置页缓存
 const modelsSettingsQuery = useQuery({
@@ -140,44 +136,46 @@ const overallProgress = computed(() =>
   computeOverallProgress(props.dreamState, props.embeddingBackfill),
 )
 const ringDashArray = computed(() => {
-  if (overallProgress.value === null) {
-    return `${(RING_CIRCUMFERENCE * 0.28).toFixed(2)} ${RING_CIRCUMFERENCE.toFixed(2)}`
-  }
-  const len = (overallProgress.value / 100) * RING_CIRCUMFERENCE
-  return `${len.toFixed(2)} ${RING_CIRCUMFERENCE.toFixed(2)}`
+  const ratio = overallProgress.value === null ? 0.28 : overallProgress.value / 100
+  return `${(ratio * RING_CIRCUMFERENCE).toFixed(2)} ${RING_CIRCUMFERENCE.toFixed(2)}`
 })
+
+type TaskKey =
+  Extract<WebMessageKey, `organize.tasks.${string}`> extends `organize.tasks.${infer K}` ? K : never
+const tt = (k: TaskKey, params?: Record<string, string | number>) =>
+  t(`organize.tasks.${k}`, params)
 
 const activeDreamMode = computed(
   () => dreamProgress.value?.mode ?? activeDreamTask.value?.mode ?? 'standard',
 )
 const dreamModeLabel = computed(() => dreamModeLabels[activeDreamMode.value])
 const activeDreamTriggerLabel = computed(() =>
-  activeDreamTask.value?.trigger === 'scheduled' ? '定时触发' : '手动发起',
+  tt(activeDreamTask.value?.trigger === 'scheduled' ? 'triggerScheduled' : 'triggerManual'),
 )
 const dreamStageText = computed(() => {
-  if (dreamProgress.value?.stage) return `${dreamProgress.value.stage}中`
-  if (dreamProgress.value && dreamProgress.value.total > 0) return `${dreamModeLabel.value}中`
-  return '准备中…'
+  if (dreamProgress.value?.stage) return tt('stageInProgress', { stage: dreamProgress.value.stage })
+  if (dreamProgress.value && dreamProgress.value.total > 0) {
+    return tt('modeInProgress', { mode: dreamModeLabel.value })
+  }
+  return tt('preparing')
 })
 const dreamPercent = computed(() => {
   const p = dreamProgress.value
-  if (!p || p.total <= 0) return null
-  return Math.min(100, Math.round((p.processed / p.total) * 100))
+  return p && p.total > 0 ? Math.min(100, Math.round((p.processed / p.total) * 100)) : null
 })
 
 const dreamQueueSummaryText = computed(() => {
   if (dreamRunning.value && queuedCount.value > 0) {
-    return `1 项进行中 · ${queuedCount.value} 项等待`
+    return tt('queueSummaryRunningAndQueued', { queued: queuedCount.value })
   }
-  if (dreamRunning.value) return '1 项进行中'
-  if (queuedCount.value > 0) return `${queuedCount.value} 项等待`
-  return '空闲'
+  if (dreamRunning.value) return tt('queueSummaryRunning')
+  if (queuedCount.value > 0) return tt('queueSummaryQueued', { queued: queuedCount.value })
+  return t('organize.status.idle')
 })
 
 const backfillPercent = computed(() => {
   const b = props.embeddingBackfill
-  if (!b || b.total <= 0) return null
-  return Math.min(100, Math.round((b.processed / b.total) * 100))
+  return b && b.total > 0 ? Math.min(100, Math.round((b.processed / b.total) * 100)) : null
 })
 
 const triggerTooltip = computed(() => {
@@ -185,22 +183,21 @@ const triggerTooltip = computed(() => {
   if (activeCount.value > 0) {
     parts.push(
       overallProgress.value !== null
-        ? `${activeCount.value} 项进行中（${overallProgress.value}%）`
-        : `${activeCount.value} 项进行中`,
+        ? tt('tooltipRunningPercent', { count: activeCount.value, percent: overallProgress.value })
+        : tt('tooltipRunning', { count: activeCount.value }),
     )
   }
-  if (queuedCount.value > 0) {
-    parts.push(`${queuedCount.value} 项等待`)
-  }
+  if (queuedCount.value > 0) parts.push(tt('queueSummaryQueued', { queued: queuedCount.value }))
   if (unreadFailedCount.value > 0) {
     parts.push(
       unreadOnlyPartial.value && unreadFailedCount.value === 1
-        ? '最近一次整理部分失败'
-        : `有 ${unreadFailedCount.value} 条异常未查看`,
+        ? tt('tooltipPartialFailure')
+        : tt('tooltipUnreadIssues', { count: unreadFailedCount.value }),
     )
   }
-  if (parts.length === 0) return '后台任务：空闲'
-  return `后台任务：${parts.join(' · ')}`
+  return parts.length === 0
+    ? tt('tooltipIdle')
+    : tt('tooltipSummary', { summary: parts.join(' · ') })
 })
 
 function advanceWatermark(target: typeof ackErrorAt, storageKey: string, candidate: string | null) {
@@ -264,47 +261,53 @@ function hiddenFailedCount(item: TaskHistoryItem): number {
 }
 
 function toggleFailedItemsExpand(key: string) {
-  expandedFailedKeys.value = {
-    ...expandedFailedKeys.value,
-    [key]: !expandedFailedKeys.value[key],
-  }
+  expandedFailedKeys.value = { ...expandedFailedKeys.value, [key]: !expandedFailedKeys.value[key] }
 }
 
 function clearHistory() {
-  const newest = archivedHistory.value[0]?.finishedAt ?? null
-  if (!newest) return
-  advanceWatermark(clearedBefore, UI_STORAGE_KEYS.tasksClearedBefore, newest)
+  advanceWatermark(
+    clearedBefore,
+    UI_STORAGE_KEYS.tasksClearedBefore,
+    archivedHistory.value[0]?.finishedAt ?? null,
+  )
 }
 
-function outcomeTone(outcome: DreamOutcome): string {
-  if (outcome === 'ok') return 'is-ok'
-  if (outcome === 'failed') return 'is-err'
-  if (outcome === 'partial') return 'is-warn'
-  return 'is-neutral'
+const OUTCOME_TONES: Record<DreamOutcome, string> = {
+  ok: 'is-ok',
+  failed: 'is-err',
+  partial: 'is-warn',
+  skipped: 'is-neutral',
+  cancelled: 'is-neutral',
 }
+const outcomeTone = (outcome: DreamOutcome) => OUTCOME_TONES[outcome]
+const outcomeTagText = (item: TaskHistoryItem) => dreamOutcomeLabels[item.outcome]
 
-function outcomeTagText(item: TaskHistoryItem): string {
-  return dreamOutcomeLabels[item.outcome]
-}
-
-function isRetryButtonDisabled(item: TaskHistoryItem): boolean {
-  if (retryingKey.value && retryingKey.value !== item.key) return true
-  if (item.source === 'backfill' && (backfillRunning.value || startingBackfill.value)) return true
-  return false
-}
-
-function isRerunButtonDisabled(item: TaskHistoryItem): boolean {
-  if (retryingKey.value) return true
-  if (item.source === 'backfill' && (backfillRunning.value || startingBackfill.value)) return true
-  return false
-}
+const isBackfillBusy = (item: TaskHistoryItem) =>
+  item.source === 'backfill' && (backfillRunning.value || startingBackfill.value)
+const isRetryButtonDisabled = (item: TaskHistoryItem) =>
+  Boolean(retryingKey.value && retryingKey.value !== item.key) || isBackfillBusy(item)
+const isRerunButtonDisabled = (item: TaskHistoryItem) =>
+  Boolean(retryingKey.value) || isBackfillBusy(item)
 
 function retryButtonLabel(item: TaskHistoryItem): string {
-  if (item.source === 'backfill' && backfillRunning.value) return '补齐进行中'
+  if (item.source === 'backfill' && backfillRunning.value) return tt('backfillRunningBtn')
   if (item.source === 'dream' && item.outcome === 'partial' && item.failedItems?.length) {
-    return `重试失败项（${item.failedItems.length}）`
+    return t('organize.actions.retryFailedCount', { count: item.failedItems.length })
   }
-  return '立即重试'
+  return tt('retryNow')
+}
+
+function makeOrganizeToastActions() {
+  if (route.name === 'organize') return undefined
+  return [
+    {
+      label: tt('goToOrganize'),
+      icon: icons.listChecks,
+      color: 'neutral' as const,
+      variant: 'outline' as const,
+      onClick: () => void router.push({ name: 'organize' }),
+    },
+  ]
 }
 
 function taskUsageRoute(item: TaskHistoryItem) {
@@ -319,70 +322,58 @@ function taskUsageRoute(item: TaskHistoryItem) {
   })
 }
 
-function notifyDreamRunCompletion(run: DreamRunSummary) {
-  const modeLabel = run.mode ? dreamModeLabels[run.mode] : '记忆整理'
-  const onOrganize = route.name === 'organize'
-  const organizeAction = !onOrganize
-    ? [
-        {
-          label: '前往整理',
-          icon: icons.listChecks,
-          color: 'neutral' as const,
-          variant: 'outline' as const,
-          onClick: () => void router.push({ name: 'organize' }),
-        },
-      ]
-    : undefined
+const TOAST_COLORS: Record<DreamOutcome, 'error' | 'warning' | 'success' | 'neutral'> = {
+  ok: 'success',
+  partial: 'warning',
+  failed: 'error',
+  skipped: 'neutral',
+  cancelled: 'neutral',
+}
 
+function notifyError(err: unknown, fallback: TaskKey) {
+  toast.add({ title: err instanceof ApiError ? err.message : tt(fallback), color: 'error' })
+}
+
+function notifyDreamRunCompletion(run: DreamRunSummary) {
+  const mode = run.mode ? dreamModeLabels[run.mode] : tt('memoryOrganize')
+  const actions = makeOrganizeToastActions()
+  let title = tt('toastDreamSkipped', { mode })
+  let description: string | undefined
+  let showActions = false
   if (run.outcome === 'cancelled') {
-    toast.add({
-      title:
-        run.suggested > 0
-          ? `${modeLabel}已取消，已保留 ${run.suggested} 条待确认建议`
-          : `${modeLabel}已取消`,
-      ...(run.abortedReason && !isPlainCancelReason(run.abortedReason)
-        ? { description: run.abortedReason }
-        : {}),
-      color: 'neutral',
-      orientation: 'horizontal',
-      ...(run.suggested > 0 && organizeAction ? { actions: organizeAction } : {}),
-    })
+    title =
+      run.suggested > 0
+        ? tt('toastDreamCancelledWithSuggested', { mode, count: run.suggested })
+        : tt('toastDreamCancelled', { mode })
+    if (run.abortedReason && !isPlainCancelReason(run.abortedReason))
+      description = run.abortedReason
+    showActions = run.suggested > 0
   } else if (run.outcome === 'failed') {
-    toast.add({
-      title: run.error ? `${modeLabel}失败：${run.error}` : `${modeLabel}失败`,
-      color: 'error',
-      orientation: 'horizontal',
-      ...(organizeAction ? { actions: organizeAction } : {}),
-    })
+    title = run.error
+      ? tt('toastDreamFailedWithError', { mode, error: run.error })
+      : tt('toastDreamFailed', { mode })
+    showActions = true
   } else if (run.outcome === 'partial') {
-    const errReason = run.error?.trim() || run.failedItems?.[0]?.reason?.trim()
-    toast.add({
-      title:
-        run.suggested > 0
-          ? `${modeLabel}部分失败，已生成 ${run.suggested} 条待确认建议`
-          : `${modeLabel}部分失败`,
-      ...(errReason ? { description: errReason } : {}),
-      color: 'warning',
-      orientation: 'horizontal',
-      ...(organizeAction ? { actions: organizeAction } : {}),
-    })
-  } else if (run.outcome === 'skipped') {
-    toast.add({
-      title: `${modeLabel}完成，当前无可整理项`,
-      color: 'neutral',
-      orientation: 'horizontal',
-    })
-  } else {
-    toast.add({
-      title:
-        run.suggested > 0
-          ? `${modeLabel}完成，生成 ${run.suggested} 条待确认建议`
-          : `${modeLabel}完成，暂无新增建议`,
-      color: 'success',
-      orientation: 'horizontal',
-      ...(run.suggested > 0 && organizeAction ? { actions: organizeAction } : {}),
-    })
+    title =
+      run.suggested > 0
+        ? tt('toastDreamPartialWithSuggested', { mode, count: run.suggested })
+        : tt('toastDreamPartial', { mode })
+    description = run.error?.trim() || run.failedItems?.[0]?.reason?.trim()
+    showActions = true
+  } else if (run.outcome === 'ok') {
+    title =
+      run.suggested > 0
+        ? tt('toastDreamDoneWithSuggested', { mode, count: run.suggested })
+        : tt('toastDreamDoneEmpty', { mode })
+    showActions = run.suggested > 0
   }
+  toast.add({
+    title,
+    ...(description ? { description } : {}),
+    color: TOAST_COLORS[run.outcome],
+    orientation: 'horizontal',
+    ...(showActions && actions ? { actions } : {}),
+  })
 }
 
 // 按 recentRuns 增量推送每条新完成记录，结合时间水位防止游标掉出保留窗或批量积压时轰炸提示
@@ -407,48 +398,31 @@ watch(
     let cascadeAbortedCount = 0
     const directRuns: DreamRunSummary[] = []
     for (const run of newRuns) {
-      if (isCascadeAbortedRun(run)) {
-        cascadeAbortedCount++
-        continue
-      }
-      directRuns.push(run)
+      if (isCascadeAbortedRun(run)) cascadeAbortedCount++
+      else directRuns.push(run)
     }
     if (directRuns.length > 3) {
       const suggestedTotal = directRuns.reduce((sum, run) => sum + run.suggested, 0)
       const failedCount = directRuns.filter((run) => run.outcome === 'failed').length
       const partialCount = directRuns.filter((run) => run.outcome === 'partial').length
-      const onOrganize = route.name === 'organize'
+      const actions = makeOrganizeToastActions()
       const descBits: string[] = []
-      if (suggestedTotal > 0) descBits.push(`新增 ${suggestedTotal} 条待确认建议`)
-      if (failedCount > 0) descBits.push(`${failedCount} 项失败`)
-      if (partialCount > 0) descBits.push(`${partialCount} 项部分失败`)
+      if (suggestedTotal > 0) descBits.push(tt('toastBatchSuggested', { count: suggestedTotal }))
+      if (failedCount > 0) descBits.push(tt('toastBatchFailed', { count: failedCount }))
+      if (partialCount > 0) descBits.push(tt('toastBatchPartial', { count: partialCount }))
       toast.add({
-        title: `已完成 ${directRuns.length} 项后台整理`,
+        title: tt('toastBatchDone', { count: directRuns.length }),
         ...(descBits.length ? { description: descBits.join(' · ') } : {}),
         color: failedCount > 0 ? 'error' : partialCount > 0 ? 'warning' : 'success',
         orientation: 'horizontal',
-        ...(!onOrganize
-          ? {
-              actions: [
-                {
-                  label: '前往整理',
-                  icon: icons.listChecks,
-                  color: 'neutral' as const,
-                  variant: 'outline' as const,
-                  onClick: () => void router.push({ name: 'organize' }),
-                },
-              ],
-            }
-          : {}),
+        ...(actions ? { actions } : {}),
       })
     } else {
-      for (const run of directRuns) {
-        notifyDreamRunCompletion(run)
-      }
+      for (const run of directRuns) notifyDreamRunCompletion(run)
     }
     if (cascadeAbortedCount > 0) {
       toast.add({
-        title: `上游故障已中止后续 ${cascadeAbortedCount} 项等待任务`,
+        title: tt('toastCascadeAborted', { count: cascadeAbortedCount }),
         color: 'error',
         orientation: 'horizontal',
       })
@@ -479,21 +453,23 @@ watch(
         toast.add({
           title:
             bf.lastUpdatedCount > 0
-              ? `向量补齐已取消，已更新 ${bf.lastUpdatedCount} 条索引`
-              : '向量补齐已取消',
+              ? tt('toastBackfillCancelledWithCount', { count: bf.lastUpdatedCount })
+              : tt('toastBackfillCancelled'),
           color: 'neutral',
         })
       } else if (bf.lastOutcome === 'failed') {
         toast.add({
-          title: bf.lastError ? `向量补齐失败：${bf.lastError}` : '向量补齐失败',
+          title: bf.lastError
+            ? tt('toastBackfillFailedWithError', { error: bf.lastError })
+            : tt('toastBackfillFailed'),
           color: 'error',
         })
       } else if (bf.lastOutcome === 'ok') {
         toast.add({
           title:
             bf.lastUpdatedCount > 0
-              ? `向量补齐完成，已更新 ${bf.lastUpdatedCount} 条索引`
-              : '向量索引已是最新状态',
+              ? tt('toastBackfillDoneWithCount', { count: bf.lastUpdatedCount })
+              : tt('toastBackfillUpToDate'),
           color: 'success',
         })
       }
@@ -507,12 +483,10 @@ async function cancelDream() {
   cancellingDream.value = true
   try {
     const res = await api.cancelDream()
-    if (!res.cancelled) {
-      toast.add({ title: '当前没有可取消的整理任务', color: 'neutral' })
-    }
+    if (!res.cancelled) toast.add({ title: tt('toastNoCancelDream'), color: 'neutral' })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '取消整理失败', color: 'error' })
+    notifyError(err, 'toastCancelDreamFailed')
   } finally {
     cancellingDream.value = false
   }
@@ -523,14 +497,15 @@ async function removeQueuedTask(jobId: string, modeLabel: string) {
   removingQueueId.value = jobId
   try {
     const res = await api.removeQueuedDream(jobId)
-    if (res.removed) {
-      toast.add({ title: `已移除等待任务：${modeLabel}`, color: 'neutral' })
-    } else {
-      toast.add({ title: '该任务已开始执行或已被移除', color: 'neutral' })
-    }
+    toast.add({
+      title: res.removed
+        ? tt('toastQueueRemoved', { mode: modeLabel })
+        : tt('toastQueueAlreadyStarted'),
+      color: 'neutral',
+    })
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '移除队列任务失败', color: 'error' })
+    notifyError(err, 'toastQueueRemoveFailed')
   } finally {
     removingQueueId.value = null
   }
@@ -549,14 +524,14 @@ async function confirmClearQueue() {
   try {
     const res = await api.clearDreamQueue()
     clearQueueConfirmOpen.value = false
-    if (res.removed > 0) {
-      toast.add({ title: `已清空 ${res.removed} 项等待任务`, color: 'neutral' })
-    } else {
-      toast.add({ title: '当前没有等待中的整理任务', color: 'neutral' })
-    }
+    toast.add({
+      title:
+        res.removed > 0 ? tt('toastQueueCleared', { count: res.removed }) : tt('toastQueueEmpty'),
+      color: 'neutral',
+    })
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    clearQueueError.value = err instanceof ApiError ? err.message : '清空队列失败'
+    clearQueueError.value = err instanceof ApiError ? err.message : tt('toastQueueClearFailed')
   } finally {
     clearingQueue.value = false
   }
@@ -567,18 +542,20 @@ async function startBackfill() {
   startingBackfill.value = true
   try {
     const res = await api.backfillEmbeddings()
-    if (res.queued > 0) {
-      toast.add({ title: `已开始补齐 ${res.queued} 条向量索引`, color: 'success' })
-    } else {
-      toast.add({ title: '向量索引已是最新状态', color: 'neutral' })
-    }
+    toast.add({
+      title:
+        res.queued > 0
+          ? tt('toastBackfillStarted', { count: res.queued })
+          : tt('toastBackfillUpToDate'),
+      color: res.queued > 0 ? 'success' : 'neutral',
+    })
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
       queryClient.invalidateQueries({ queryKey: ['models-settings'] }),
     ])
     return res.queued > 0
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '触发向量补齐失败', color: 'error' })
+    notifyError(err, 'toastBackfillStartFailed')
     return false
   } finally {
     startingBackfill.value = false
@@ -590,13 +567,11 @@ async function cancelBackfill() {
   cancellingBackfill.value = true
   try {
     const res = await api.cancelEmbeddingBackfill()
-    if (!res.cancelled) {
-      toast.add({ title: '当前没有可取消的向量补齐任务', color: 'neutral' })
-    }
+    if (!res.cancelled) toast.add({ title: tt('toastNoCancelBackfill'), color: 'neutral' })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '取消补齐失败', color: 'error' })
+    notifyError(err, 'toastCancelBackfillFailed')
   } finally {
     cancellingBackfill.value = false
   }
@@ -608,9 +583,8 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   try {
     if (item.source === 'backfill') {
       const started = await startBackfill()
-      if (started && isActiveTaskIssue(item, dismissedIssueKeys.value)) {
+      if (started && isActiveTaskIssue(item, dismissedIssueKeys.value))
         persistDismissedKey(item.key)
-      }
       return
     }
     const targetScope =
@@ -619,7 +593,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     if (res.started) {
       if (res.status === 'queued') {
         toast.add({
-          title: `已加入整理队列，当前排第 ${res.position ?? 1} 位`,
+          title: tt('toastQueuedAtPosition', { position: res.position ?? 1 }),
           description: item.title,
           color: 'success',
         })
@@ -627,17 +601,17 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         toast.add({
           title:
             targetScope === 'failed_only' && item.failedItems?.length
-              ? `已开始重试失败项（${item.failedItems.length} 条）`
-              : `已重新发起${item.title}`,
+              ? tt('toastRetryFailedStarted', { count: item.failedItems.length })
+              : tt('toastRerunStarted', { title: item.title }),
           color: 'success',
         })
       }
     } else {
-      toast.add({ title: res.reason ?? '当前无法重新发起该任务', color: 'neutral' })
+      toast.add({ title: res.reason ?? tt('toastRerunUnavailable'), color: 'neutral' })
     }
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '重试任务失败', color: 'error' })
+    notifyError(err, 'toastRetryFailed')
   } finally {
     retryingKey.value = null
   }
@@ -648,7 +622,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   <USlideover
     v-model:open="open"
     side="right"
-    title="后台任务"
+    :title="tt('drawerTitle')"
     :dismissible="!clearQueueConfirmOpen && !clearingQueue"
     :ui="{ content: 'max-w-[26.5rem] sm:max-w-[26.5rem]', body: 'p-0 sm:p-0' }"
   >
@@ -717,9 +691,15 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     <template #body>
       <div class="drawer-shell tabular-nums">
         <!-- 异常任务置顶区块，无未处理异常时整块隐藏 -->
-        <section v-if="pinnedIssues.length > 0" class="k-drawer-section" aria-label="异常任务">
+        <section
+          v-if="pinnedIssues.length > 0"
+          class="k-drawer-section"
+          :aria-label="tt('issuesSectionAria')"
+        >
           <div class="section-head">
-            <h3 class="section-title is-error">异常任务（{{ pinnedIssues.length }}）</h3>
+            <h3 class="section-title is-error">
+              {{ tt('issuesHeading', { count: pinnedIssues.length }) }}
+            </h3>
           </div>
 
           <div class="issue-list">
@@ -759,7 +739,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   <RouterLink
                     :to="entryRoute(fi.shortId)"
                     class="issue-id-link"
-                    :title="fi.title ? `${fi.title}（${fi.shortId}）` : fi.shortId"
+                    :title="
+                      fi.title
+                        ? t('organize.common.titleWithId', { title: fi.title, shortId: fi.shortId })
+                        : fi.shortId
+                    "
                     @click="open = false"
                   >
                     {{ fi.shortId }}
@@ -777,8 +761,8 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 >
                   {{
                     hiddenFailedCount(item) > 0
-                      ? `展开其余 ${hiddenFailedCount(item)} 项`
-                      : '收起明细'
+                      ? tt('expandRemainingFailed', { count: hiddenFailedCount(item) })
+                      : tt('collapseDetails')
                   }}
                 </UButton>
               </div>
@@ -803,7 +787,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   :to="taskUsageRoute(item)"
                   @click="open = false"
                 >
-                  调用与用量
+                  {{ t('organize.popover.usageLink') }}
                 </UButton>
                 <UButton
                   size="xs"
@@ -813,7 +797,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   :disabled="retryingKey === item.key"
                   @click="dismissIssue(item)"
                 >
-                  忽略
+                  {{ tt('dismiss') }}
                 </UButton>
               </div>
             </article>
@@ -821,9 +805,9 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         </section>
 
         <!-- 记忆整理顺序队列区块 -->
-        <section class="k-drawer-section" aria-label="记忆整理">
+        <section class="k-drawer-section" :aria-label="tt('memoryOrganize')">
           <div class="section-head">
-            <h3 class="section-title">记忆整理</h3>
+            <h3 class="section-title">{{ tt('memoryOrganize') }}</h3>
             <div class="section-meta-right">
               <span class="section-hint">{{ dreamQueueSummaryText }}</span>
               <UButton
@@ -835,13 +819,13 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 :loading="clearingQueue"
                 @click="requestClearQueue"
               >
-                {{ clearingQueue ? '清空中…' : '清空队列' }}
+                {{ clearingQueue ? tt('clearingQueue') : tt('clearQueue') }}
               </UButton>
             </div>
           </div>
 
           <p v-if="!dreamRunning && queuedCount === 0" class="section-empty-line">
-            当前没有进行中或等待中的整理任务。
+            {{ tt('noOrganizeTasks') }}
           </p>
 
           <div v-else class="tl-list">
@@ -856,20 +840,22 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   <span v-if="dreamProgress && dreamProgress.total > 0" class="tl-stat">
                     {{ dreamProgress.processed }}/{{ dreamProgress.total }} · {{ dreamPercent }}%
                   </span>
-                  <span v-else class="tl-stat">准备中…</span>
+                  <span v-else class="tl-stat">{{ tt('preparing') }}</span>
                 </div>
 
                 <p class="tl-sub">
                   {{ activeDreamTriggerLabel }} · {{ dreamStageText
-                  }}<template v-if="dreamProgress && dreamProgress.suggested > 0">
-                    · 已生成 {{ dreamProgress.suggested }} 条</template
-                  >
+                  }}{{
+                    dreamProgress && dreamProgress.suggested > 0
+                      ? tt('suggestedSuffix', { count: dreamProgress.suggested })
+                      : ''
+                  }}
                 </p>
 
                 <div
                   class="progress-track"
                   role="progressbar"
-                  aria-label="整理任务进度"
+                  :aria-label="tt('dreamProgressAria')"
                   aria-valuemin="0"
                   aria-valuemax="100"
                   :aria-valuenow="dreamPercent ?? undefined"
@@ -891,7 +877,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     :to="{ name: 'organize' }"
                     @click="open = false"
                   >
-                    前往整理
+                    {{ tt('goToOrganize') }}
                   </UButton>
                   <UButton
                     size="xs"
@@ -901,7 +887,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     :loading="cancellingDream"
                     @click="cancelDream"
                   >
-                    {{ cancellingDream ? '取消中…' : '取消' }}
+                    {{ cancellingDream ? tt('cancelling') : t('common.cancel') }}
                   </UButton>
                 </div>
               </div>
@@ -919,8 +905,8 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     <span>{{ dreamModeLabels[q.mode] }}</span>
                   </div>
                   <p class="tl-sub k-truncate">
-                    {{ q.trigger === 'scheduled' ? '定时触发' : '手动发起' }} ·
-                    {{ formatDreamTaskScope(q.mode, q.params, q.targetCount) }}
+                    {{ tt(q.trigger === 'scheduled' ? 'triggerScheduled' : 'triggerManual') }}
+                    · {{ formatDreamTaskScope(q.mode, q.params, q.targetCount) }}
                   </p>
                 </div>
                 <UButton
@@ -933,7 +919,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   class="shrink-0"
                   @click="removeQueuedTask(q.id, dreamModeLabels[q.mode])"
                 >
-                  移除
+                  {{ tt('remove') }}
                 </UButton>
               </div>
             </div>
@@ -941,29 +927,27 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         </section>
 
         <!-- 向量索引状态与补齐区块 -->
-        <section class="k-drawer-section" aria-label="向量索引">
+        <section class="k-drawer-section" :aria-label="tt('vectorSection')">
           <div class="section-head">
-            <h3 class="section-title">向量索引</h3>
+            <h3 class="section-title">{{ tt('vectorSection') }}</h3>
           </div>
 
           <div v-if="backfillRunning" class="tl-body is-active">
             <div class="tl-top">
-              <span class="tl-title">正在补齐索引</span>
+              <span class="tl-title">{{ tt('backfillActiveTitle') }}</span>
               <span v-if="embeddingBackfill && embeddingBackfill.total > 0" class="tl-stat">
                 {{ embeddingBackfill.processed }}/{{ embeddingBackfill.total }} ·
                 {{ backfillPercent }}%
               </span>
-              <span v-else class="tl-stat">准备中…</span>
+              <span v-else class="tl-stat">{{ tt('preparing') }}</span>
             </div>
 
-            <p class="tl-sub">
-              {{ embeddingBackfill?.model || '正在为缺失向量的记忆建立检索索引' }}
-            </p>
+            <p class="tl-sub">{{ embeddingBackfill?.model || tt('backfillActiveFallback') }}</p>
 
             <div
               class="progress-track"
               role="progressbar"
-              aria-label="向量补齐进度"
+              :aria-label="tt('backfillProgressAria')"
               aria-valuemin="0"
               aria-valuemax="100"
               :aria-valuenow="backfillPercent ?? undefined"
@@ -985,7 +969,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 :loading="cancellingBackfill"
                 @click="cancelBackfill"
               >
-                {{ cancellingBackfill ? '取消中…' : '取消' }}
+                {{ cancellingBackfill ? tt('cancelling') : t('common.cancel') }}
               </UButton>
             </div>
           </div>
@@ -1001,7 +985,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               v-if="modelsSettingsQuery.isPending.value && !modelsSettingsQuery.data.value"
               class="vec-skeleton"
               role="status"
-              aria-label="正在加载向量索引状态"
+              :aria-label="tt('loadingVectorAria')"
             >
               <USkeleton class="h-9 w-full" />
             </div>
@@ -1011,10 +995,12 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               class="vec-inline-row"
             >
               <span class="vec-summary">
-                <strong class="vec-ratio">
-                  {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
-                </strong>
-                <span class="vec-missing">缺 {{ missingEmbeddings }} 条</span>
+                <strong class="vec-ratio"
+                  >{{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}</strong
+                >
+                <span class="vec-missing">{{
+                  tt('missingEmbeddings', { count: missingEmbeddings })
+                }}</span>
               </span>
               <UButton
                 size="xs"
@@ -1024,32 +1010,32 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 :loading="startingBackfill"
                 @click="startBackfill"
               >
-                补齐
+                {{ tt('backfillAction') }}
               </UButton>
             </div>
 
             <p v-else-if="embeddingCoverage?.model" class="section-empty-line">
-              <span class="vec-ratio">
-                {{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}
-              </span>
-              · 已全部完成索引
+              <span class="vec-ratio"
+                >{{ embeddingCoverage.embedded }}/{{ embeddingCoverage.total }}</span
+              >
+              {{ tt('allIndexedSuffix') }}
             </p>
 
             <div v-else-if="modelsSettingsQuery.data.value" class="vec-unconfigured">
-              <span class="section-empty-line">尚未启用嵌入模型</span>
+              <span class="section-empty-line">{{ tt('noEmbeddingModel') }}</span>
               <RouterLink
                 :to="settingsRoute('routing')"
                 class="text-primary text-xs vec-settings-link"
                 @click="open = false"
               >
-                功能选用
+                {{ tt('routingLink') }}
               </RouterLink>
             </div>
           </template>
         </section>
 
         <!-- 近期记录（默认收起） -->
-        <section class="k-drawer-section" aria-label="近期记录">
+        <section class="k-drawer-section" :aria-label="tt('historySectionAria')">
           <button
             type="button"
             class="history-fold-btn"
@@ -1062,9 +1048,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 class="k-icon-13"
                 aria-hidden="true"
               />
-              <span>近期记录（{{ archivedHistory.length }}）</span>
+              <span>{{ tt('historyHeading', { count: archivedHistory.length }) }}</span>
             </span>
-            <span class="history-fold-hint">{{ historyExpanded ? '收起' : '展开' }}</span>
+            <span class="history-fold-hint">{{
+              historyExpanded ? t('organize.actions.collapse') : t('organize.actions.expand')
+            }}</span>
           </button>
 
           <div v-if="historyExpanded" class="archived-wrap">
@@ -1076,7 +1064,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                 :icon="icons.eraser"
                 @click="clearHistory"
               >
-                清空记录
+                {{ tt('clearHistory') }}
               </UButton>
             </div>
 
@@ -1089,13 +1077,13 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                         {{ item.title }}
                       </span>
                       <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral shrink-0">
-                        定时
+                        {{ t('organize.trigger.scheduled') }}
                       </span>
                       <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
                         {{ outcomeTagText(item) }}
                       </span>
                       <span v-if="item.retriedByRunId" class="k-tag is-neutral shrink-0">
-                        已重试
+                        {{ tt('retriedTag') }}
                       </span>
                     </span>
                     <time
@@ -1125,7 +1113,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     :to="taskUsageRoute(item)"
                     @click="open = false"
                   >
-                    调用与用量
+                    {{ t('organize.popover.usageLink') }}
                   </UButton>
                   <UButton
                     v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
@@ -1137,13 +1125,13 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                     :disabled="isRerunButtonDisabled(item)"
                     @click="retryHistoryItem(item, 'full')"
                   >
-                    重新发起
+                    {{ tt('rerun') }}
                   </UButton>
                 </div>
               </li>
             </ul>
 
-            <p v-else class="section-empty-line">暂无近期记录。</p>
+            <p v-else class="section-empty-line">{{ tt('noHistory') }}</p>
           </div>
         </section>
       </div>
@@ -1152,12 +1140,12 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 
   <ConsequenceModal
     :open="clearQueueConfirmOpen"
-    title="清空全部等待中的整理任务？"
+    :title="tt('clearQueueModalTitle')"
     :consequences="[
-      `将移除当前排队的 ${queuedCount} 项整理任务，移除后如需执行请重新发起。`,
-      '正在执行中的任务不受影响，已生成的待确认建议也会保留。',
+      tt('clearQueueConsequence1', { count: queuedCount }),
+      tt('clearQueueConsequence2'),
     ]"
-    action="清空队列"
+    :action="tt('clearQueue')"
     :action-icon="icons.eraser"
     :busy="clearingQueue"
     :error="clearQueueError"

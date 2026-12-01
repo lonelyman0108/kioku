@@ -9,6 +9,7 @@ import type {
 import { computed } from 'vue'
 
 import { useNow } from '../composables/useNow'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels, reasoningEffortLabels } from '../labels'
 import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
@@ -84,29 +85,36 @@ function onRetryClick() {
         class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
       >
         <UIcon :name="icons.activity" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-        <span>运行详情</span>
+        <span>{{ t('organize.popover.title') }}</span>
       </span>
       <span class="k-tag tabular-nums" :class="state?.running ? 'is-info' : 'is-neutral'">
         <template v-if="state?.running">
-          整理中<template v-if="progress && progress.total > 0"> {{ progressPercent }}%</template>
+          {{
+            progress && progress.total > 0
+              ? t('organize.popover.runningPercent', { percent: progressPercent })
+              : t('organize.popover.running')
+          }}
         </template>
-        <template v-else>空闲</template>
+        <template v-else>{{ t('organize.status.idle') }}</template>
       </span>
     </div>
 
     <div class="k-popover-body">
-      <section class="model-card flex flex-col gap-1.5" aria-label="当前整理对话模型">
+      <section
+        class="model-card flex flex-col gap-1.5"
+        :aria-label="t('organize.popover.currentModel')"
+      >
         <div class="flex items-center justify-between gap-2">
           <span class="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-muted">
             <UIcon :name="icons.models" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-            <span>当前整理对话模型</span>
+            <span>{{ t('organize.popover.currentModel') }}</span>
           </span>
           <RouterLink
             :to="settingsRoute('routing')"
             class="model-link shrink-0 text-xs text-primary"
             @click="emit('close')"
           >
-            前往功能选用
+            {{ t('organize.actions.goToRouting') }}
           </RouterLink>
         </div>
 
@@ -127,13 +135,17 @@ function onRetryClick() {
           </div>
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
             <span v-if="organizeModel.providerName" class="k-truncate">
-              渠道：{{ organizeModel.providerName }}
+              {{ t('organize.popover.provider', { name: organizeModel.providerName }) }}
             </span>
             <span v-if="!organizeModel.providerEnabled" class="k-tag is-err compact-tag">
-              所属渠道已停用
+              {{ t('organize.popover.providerDisabled') }}
             </span>
             <span class="k-tag is-neutral compact-tag">
-              思考等级：{{ reasoningEffortLabels[organizeModel.reasoningEffort] }}
+              {{
+                t('organize.popover.reasoningEffort', {
+                  effort: reasoningEffortLabels[organizeModel.reasoningEffort],
+                })
+              }}
             </span>
           </div>
         </template>
@@ -141,23 +153,28 @@ function onRetryClick() {
           v-else-if="organizeModel === null && (state === null || !meLoaded)"
           class="m-0 text-xs text-dimmed"
         >
-          正在读取模型配置…
+          {{ t('organize.popover.loadingModel') }}
         </p>
-        <p v-else class="m-0 text-xs text-dimmed">未配置对话模型</p>
+        <p v-else class="m-0 text-xs text-dimmed">{{ t('organize.popover.noChatModel') }}</p>
       </section>
 
-      <section class="flex flex-col gap-1.5" aria-label="定时排期与待规范">
+      <section class="flex flex-col gap-1.5" :aria-label="t('organize.popover.scheduleAndPending')">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-muted">定时排期与待规范</span>
+          <span class="text-xs font-semibold text-muted">{{
+            t('organize.popover.scheduleAndPending')
+          }}</span>
           <span
             class="k-tag compact-tag tabular-nums"
             :class="tidyPendingCount > 0 ? 'is-warn' : 'is-neutral'"
           >
-            待规范 {{ tidyPendingCount }} 条
+            {{ t('organize.popover.pendingTidyCount', { count: tidyPendingCount }) }}
           </span>
         </div>
 
-        <ul class="popover-schedules popover-list tabular-nums" aria-label="定时整理日程">
+        <ul
+          class="popover-schedules popover-list tabular-nums"
+          :aria-label="t('organize.popover.schedulesAriaLabel')"
+        >
           <li v-for="sched in scheduleItems" :key="sched.mode" class="popover-list-item">
             <div class="flex items-center justify-between gap-2">
               <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-highlighted">
@@ -168,7 +185,11 @@ function onRetryClick() {
                 class="shrink-0"
                 :class="sched.enabled ? 'font-semibold text-success' : 'text-dimmed'"
               >
-                {{ sched.enabled ? formatScheduleInterval(sched.intervalHours) : '已关闭' }}
+                {{
+                  sched.enabled
+                    ? formatScheduleInterval(sched.intervalHours)
+                    : t('organize.status.disabled')
+                }}
               </span>
             </div>
             <div class="flex items-center justify-between gap-2 text-muted">
@@ -176,29 +197,39 @@ function onRetryClick() {
                 v-if="state?.running && activeRunningMode === sched.mode"
                 class="min-w-0 font-medium text-info"
               >
-                本次：进行中<template v-if="progress && progress.total > 0">
-                  · {{ progressPercent }}%</template
-                >
+                {{
+                  progress && progress.total > 0
+                    ? t('organize.popover.thisRunRunningPercent', { percent: progressPercent })
+                    : t('organize.popover.thisRunRunning')
+                }}
               </span>
               <span
                 v-else-if="sched.lastRunAt"
                 class="min-w-0"
                 :title="formatTime(sched.lastRunAt)"
               >
-                上次：{{ formatRelative(sched.lastRunAt, now) }}
+                {{
+                  t('organize.popover.lastRunAt', { time: formatRelative(sched.lastRunAt, now) })
+                }}
               </span>
-              <span v-else class="min-w-0">上次：尚未运行</span>
+              <span v-else class="min-w-0">{{ t('organize.popover.lastRunNever') }}</span>
 
-              <span v-if="!sched.enabled" class="shrink-0">未开启定时</span>
+              <span v-if="!sched.enabled" class="shrink-0">{{
+                t('organize.popover.scheduleOff')
+              }}</span>
               <span v-else-if="!hasActiveOrganizeModel" class="shrink-0 text-warning">
-                待启用对话模型
+                {{ t('organize.popover.awaitingChatModel') }}
               </span>
               <span
                 v-else-if="sched.nextRunAt"
                 class="shrink-0"
                 :title="formatTime(sched.nextRunAt)"
               >
-                下次：{{ formatScheduledTime(sched.nextRunAt, now) }}
+                {{
+                  t('organize.popover.nextRunAt', {
+                    time: formatScheduledTime(sched.nextRunAt, now),
+                  })
+                }}
               </span>
               <span v-else class="shrink-0">—</span>
             </div>
@@ -228,7 +259,7 @@ function onRetryClick() {
           {{
             state.lastOutcome === 'partial' || state.lastOutcome === 'cancelled'
               ? state.lastError
-              : `错误：${state.lastError}`
+              : t('organize.popover.errorPrefix', { error: state.lastError })
           }}
         </span>
       </p>
@@ -238,7 +269,9 @@ function onRetryClick() {
         class="popover-failures flex flex-col gap-2 pt-2"
       >
         <div class="flex items-center justify-between gap-2 text-xs text-muted tabular-nums">
-          <span>失败明细（{{ latestFailedItems.length }} 条）</span>
+          <span>{{
+            t('organize.popover.failedDetailsCount', { count: latestFailedItems.length })
+          }}</span>
           <UButton
             size="xs"
             color="neutral"
@@ -248,7 +281,7 @@ function onRetryClick() {
             :aria-expanded="failedDetailsOpen"
             @click="failedDetailsOpen = !failedDetailsOpen"
           >
-            {{ failedDetailsOpen ? '收起' : '展开' }}
+            {{ failedDetailsOpen ? t('organize.actions.collapse') : t('organize.actions.expand') }}
           </UButton>
         </div>
 
@@ -258,7 +291,11 @@ function onRetryClick() {
               <RouterLink
                 :to="entryRoute(item.shortId)"
                 class="k-truncate failure-title text-xs font-medium text-primary"
-                :title="item.title ? `${item.title}（${item.shortId}）` : item.shortId"
+                :title="
+                  item.title
+                    ? t('organize.common.titleWithId', { title: item.title, shortId: item.shortId })
+                    : item.shortId
+                "
                 @click="emit('close')"
               >
                 {{ item.title || item.shortId }}
@@ -279,15 +316,17 @@ function onRetryClick() {
           block
           @click="onRetryClick"
         >
-          仅重试失败项（{{ latestRetryableShortIds.length }} 条）
+          {{ t('organize.popover.retryFailedOnly', { count: latestRetryableShortIds.length }) }}
         </UButton>
       </div>
 
-      <section class="flex flex-col gap-1.5" aria-label="近期运行记录">
+      <section class="flex flex-col gap-1.5" :aria-label="t('organize.popover.recentRuns')">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-muted">近期运行记录</span>
+          <span class="text-xs font-semibold text-muted">{{
+            t('organize.popover.recentRuns')
+          }}</span>
           <span v-if="recentRuns.length > 0" class="text-xs text-dimmed tabular-nums">
-            近 {{ recentRuns.length }} 条
+            {{ t('organize.popover.recentRunsCount', { count: recentRuns.length }) }}
           </span>
         </div>
 
@@ -299,7 +338,11 @@ function onRetryClick() {
                   {{ dreamModeLabels[run.mode ?? 'standard'] }}
                 </span>
                 <span class="k-tag is-neutral compact-tag">
-                  {{ run.trigger === 'scheduled' ? '定时' : '手动' }}
+                  {{
+                    run.trigger === 'scheduled'
+                      ? t('organize.trigger.scheduled')
+                      : t('organize.trigger.manual')
+                  }}
                 </span>
               </span>
               <span class="k-tag compact-tag" :class="runOutcomeTone(run.outcome)">
@@ -308,11 +351,18 @@ function onRetryClick() {
             </div>
             <div class="flex items-center justify-between gap-2 text-muted">
               <span class="min-w-0">
-                核查 {{ run.considered }} 条 · 生成 {{ run.suggested }} 条建议<template
-                  v-if="run.failedItems?.length"
-                >
-                  · 失败 {{ run.failedItems.length }} 条</template
-                >
+                {{
+                  run.failedItems?.length
+                    ? t('organize.popover.runSummaryWithFailed', {
+                        considered: run.considered,
+                        suggested: run.suggested,
+                        failed: run.failedItems.length,
+                      })
+                    : t('organize.popover.runSummary', {
+                        considered: run.considered,
+                        suggested: run.suggested,
+                      })
+                }}
               </span>
               <time
                 class="shrink-0 text-dimmed"
@@ -324,7 +374,7 @@ function onRetryClick() {
             </div>
           </li>
         </ul>
-        <p v-else class="m-0 text-xs text-dimmed">尚未运行</p>
+        <p v-else class="m-0 text-xs text-dimmed">{{ t('organize.status.neverRun') }}</p>
       </section>
     </div>
 
@@ -335,7 +385,7 @@ function onRetryClick() {
         @click="emit('close')"
       >
         <UIcon :name="icons.clock" class="k-icon-13" aria-hidden="true" />
-        <span>定时计划</span>
+        <span>{{ t('organize.popover.scheduleLink') }}</span>
       </RouterLink>
       <RouterLink
         :to="modelUsageRoute()"
@@ -343,7 +393,7 @@ function onRetryClick() {
         @click="emit('close')"
       >
         <UIcon :name="icons.barChart" class="k-icon-13" aria-hidden="true" />
-        <span>调用与用量</span>
+        <span>{{ t('organize.popover.usageLink') }}</span>
       </RouterLink>
     </div>
   </div>

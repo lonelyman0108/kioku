@@ -7,8 +7,11 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { setDatabaseUnavailableHandler, setUnauthorizedHandler } from './api/client'
 import App from './App.vue'
+import { syncDocumentLocale } from './i18n'
 import { ME_KEY, queryClient } from './query'
 import { installGuards, routes, setupLost } from './routes'
+
+syncDocumentLocale()
 
 const router = createRouter({ history: createWebHistory(), routes })
 installGuards(router)

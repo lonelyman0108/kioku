@@ -1,4 +1,4 @@
-import { DATABASE_FAILURE_NAMES } from '@kioku/contracts'
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 import { count, DrizzleQueryError, sql } from 'drizzle-orm'
 import postgres from 'postgres'
 
@@ -6,10 +6,12 @@ import { createApp } from './app'
 import type { Config } from './config'
 import { prepareMasterKey } from './crypto/rotation'
 import { connect, errorText, type Database } from './db/client'
+import { databaseFailureLabel } from './db/labels'
 import { MigrationStateError, runMigrations } from './db/migrate'
 import { failureOf } from './db/probe'
 import { accounts } from './db/schema'
 import type { SetupHost } from './http/env'
+import { t } from './i18n'
 import { startJobs, type Jobs } from './jobs/queue'
 import { ModelCallRecorder } from './models/telemetry'
 
@@ -29,36 +31,40 @@ export class StartupError extends Error {
   constructor(
     readonly step: Step,
     override readonly cause: unknown,
+    locale: Locale = DEFAULT_LOCALE,
   ) {
-    super(`启动失败：${step}`)
+    super(t(locale, 'setup.startupFailed', { step }))
   }
 }
 
 const isDatabaseError = (err: unknown) =>
   err instanceof DrizzleQueryError || err instanceof postgres.PostgresError
 
-export function startupText(err: StartupError): string {
+export function startupText(err: StartupError, locale: Locale = DEFAULT_LOCALE): string {
   const { step, cause } = err
   const own = cause instanceof Error && !isDatabaseError(cause) && !('code' in cause)
   switch (step) {
     case 'connect':
-      return `无法连接数据库：${DATABASE_FAILURE_NAMES[failureOf(cause)]}`
+      return t(locale, 'setup.connectFailed', {
+        reason: databaseFailureLabel(failureOf(cause), locale),
+      })
     case 'migrate':
-      return cause instanceof MigrationStateError
-        ? cause.message
-        : '执行数据库迁移失败，原因见服务日志'
+      return cause instanceof MigrationStateError ? cause.message : t(locale, 'setup.migrateFailed')
     case 'master_key':
-      return own ? cause.message : `核对主密钥失败：${errorText(cause)}`
+      return own
+        ? cause.message
+        : t(locale, 'setup.masterKeyCheckFailed', { detail: errorText(cause, locale) })
     case 'jobs':
-      return '启动后台任务失败，原因见服务日志'
+      return t(locale, 'setup.jobsStartFailed')
   }
 }
 
 export async function startService(
   config: Config,
   url: string,
-  extra: { setup?: SetupHost } = {},
+  extra: { setup?: SetupHost; locale?: Locale } = {},
 ): Promise<Service> {
+  const locale = extra.locale ?? DEFAULT_LOCALE
   const database = connect(url)
   let jobs: Service['jobs'] | null = null
   let modelCallRecorder: ModelCallRecorder | null = null
@@ -66,13 +72,15 @@ export async function startService(
     try {
       return await fn()
     } catch (err) {
-      throw new StartupError(name, err)
+      throw new StartupError(name, err, locale)
     }
   }
   try {
     await step('connect', () => database.db.execute(sql`select 1`))
-    await step('migrate', () => runMigrations(database, config.migrationsFolder))
-    const rotated = await step('master_key', () => prepareMasterKey(database.db, config.masterKey))
+    await step('migrate', () => runMigrations(database, config.migrationsFolder, locale))
+    const rotated = await step('master_key', () =>
+      prepareMasterKey(database.db, config.masterKey, locale),
+    )
     if (rotated.rewrappedCredentials + rotated.rewrappedSettings > 0) {
       console.log(
         `主密钥轮换完成：重封凭据 ${rotated.rewrappedCredentials} 条、模型设置 ${rotated.rewrappedSettings} 项`,

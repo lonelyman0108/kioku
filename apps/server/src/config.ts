@@ -1,8 +1,11 @@
 import { fileURLToPath } from 'node:url'
 
+import type { Locale } from '@kioku/contracts'
+
 import { parseMasterKey } from './crypto/envelope'
 import { keyIdOf, type Keyring } from './crypto/keyring'
 import { resolveDatabaseUrl, type ResolvedDatabase } from './dataDir'
+import { getEnvDefaultLocale, t } from './i18n'
 
 export interface Config {
   port: number
@@ -20,22 +23,25 @@ export interface Config {
 }
 
 // 迁移目录相对本文件所在目录的上一级解析：src/config.ts 与打包后的 dist/index.mjs 都在 apps/server 下一层
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+export function loadConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  locale: Locale = getEnvDefaultLocale(env),
+): Config {
   // 默认是仓库里的 apps/server/.data（已在 .gitignore 里）；镜像里是 /data
   const dataDir = env.KIOKU_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url))
   return {
     port: Number(env.PORT ?? 18920),
-    database: resolveDatabaseUrl(env, dataDir),
+    database: resolveDatabaseUrl(env, dataDir, locale),
     dataDir,
-    setupCode: parseSetupCode(env.KIOKU_SETUP_CODE),
+    setupCode: parseSetupCode(env.KIOKU_SETUP_CODE, locale),
     migrationsFolder:
       env.KIOKU_MIGRATIONS_DIR ?? fileURLToPath(new URL('../migrations', import.meta.url)),
     // 浏览器只在 HTTPS 或 localhost 下接受 Secure Cookie；用局域网 HTTP 地址访问时设为 false
     cookieSecure: env.KIOKU_COOKIE_SECURE !== 'false',
     // 生成：openssl rand -base64 32。丢失后已有的 secret 无法解密
-    masterKey: parseMasterKeys(env.KIOKU_MASTER_KEY, env.KIOKU_MASTER_KEY_PREVIOUS),
+    masterKey: parseMasterKeys(env.KIOKU_MASTER_KEY, env.KIOKU_MASTER_KEY_PREVIOUS, locale),
     // 前面有几层受信任的反向代理；没有代理时保持 0，否则 X-Forwarded-For 可以伪造
-    trustedProxies: parseTrustedProxies(env.KIOKU_TRUSTED_PROXIES),
+    trustedProxies: parseTrustedProxies(env.KIOKU_TRUSTED_PROXIES, locale),
     // 默认取仓库里 apps/web/dist：src/config.ts 与 dist/index.mjs 都在 apps/server 下一层
     webDir: env.KIOKU_WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   }
@@ -46,25 +52,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 function parseMasterKeys(
   current: string | undefined,
   previous: string | undefined,
+  locale: Locale,
 ): Keyring | null {
   if (!current) {
-    if (previous) throw new Error('配置了 KIOKU_MASTER_KEY_PREVIOUS，却没有配置 KIOKU_MASTER_KEY')
+    if (previous) throw new Error(t(locale, 'config.previousMasterKeyWithoutCurrent'))
     return null
   }
-  const key = parseMasterKey(current)
+  const key = parseMasterKey(current, locale)
   if (!previous) return { current: key, previous: null }
-  const old = parseMasterKey(previous)
+  const old = parseMasterKey(previous, locale)
   if (keyIdOf(old) === keyIdOf(key)) {
-    throw new Error('KIOKU_MASTER_KEY_PREVIOUS 和 KIOKU_MASTER_KEY 是同一把密钥')
+    throw new Error(t(locale, 'config.sameMasterKeys'))
   }
   return { current: key, previous: old }
 }
 
-function parseTrustedProxies(value: string | undefined): number {
+function parseTrustedProxies(value: string | undefined, locale: Locale): number {
   if (value === undefined || value === '') return 0
   const n = Number(value)
   if (!Number.isInteger(n) || n < 0 || n > 10) {
-    throw new Error('KIOKU_TRUSTED_PROXIES 应为 0 到 10 之间的整数（前面受信任的反向代理层数）')
+    throw new Error(t(locale, 'config.invalidTrustedProxies'))
   }
   return n
 }
@@ -74,12 +81,12 @@ export function normalizeSetupCode(value: string): string {
   return value.replace(/[\s-]/g, '').toUpperCase()
 }
 
-function parseSetupCode(value: string | undefined): string | null {
+function parseSetupCode(value: string | undefined, locale: Locale): string | null {
   if (value === undefined || value === '') return null
   const length = normalizeSetupCode(value).length
   // 码短了能猜：初始化页对外开着时，防猜只靠码本身的强度
   if (length < 16 || length > 128) {
-    throw new Error('KIOKU_SETUP_CODE 去掉空白与连字符后应为 16 到 128 个字符')
+    throw new Error(t(locale, 'config.invalidSetupCode'))
   }
   return value
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { filterProjectOptions, type ProjectComboboxOption } from './bootPreviewModel'
@@ -194,11 +195,11 @@ watch(options, (list) => {
         class="combo-input"
         :value="model"
         maxlength="128"
-        placeholder="无项目 · 搜索或输入项目名"
+        :placeholder="t('memories.boot.projectPlaceholder')"
         autocomplete="off"
         spellcheck="false"
         role="combobox"
-        aria-label="当前项目"
+        :aria-label="t('memories.boot.fieldProject')"
         aria-autocomplete="list"
         :aria-expanded="open"
         :aria-controls="listboxId"
@@ -213,7 +214,7 @@ watch(options, (list) => {
         v-if="model.trim()"
         type="button"
         class="combo-btn"
-        aria-label="清除项目"
+        :aria-label="t('memories.boot.clearProjectAria')"
         @mousedown.prevent
         @click="clearValue"
       >
@@ -222,7 +223,9 @@ watch(options, (list) => {
       <button
         type="button"
         class="combo-btn combo-toggle"
-        :aria-label="open ? '收起项目列表' : '展开项目列表'"
+        :aria-label="
+          t(open ? 'memories.boot.collapseProjectsAria' : 'memories.boot.expandProjectsAria')
+        "
         :aria-expanded="open"
         @mousedown.prevent
         @click="toggleMenu"
@@ -245,7 +248,13 @@ watch(options, (list) => {
       }"
     >
       <template #content>
-        <div :id="listboxId" ref="menuRef" class="combo-menu" role="listbox" aria-label="项目候选">
+        <div
+          :id="listboxId"
+          ref="menuRef"
+          class="combo-menu"
+          role="listbox"
+          :aria-label="t('memories.boot.projectOptionsAria')"
+        >
           <button
             v-for="(option, index) in options"
             :id="`${listboxId}-opt-${index}`"
@@ -263,7 +272,9 @@ watch(options, (list) => {
             @click="selectOption(option)"
           >
             <span class="combo-opt-label" :class="{ 'font-mono': option.kind !== 'none' }">
-              <template v-if="option.kind === 'custom'">使用项目 {{ option.label }}</template>
+              <template v-if="option.kind === 'custom'">
+                {{ t('memories.boot.useCustomProject', { name: option.label }) }}
+              </template>
               <template v-else>{{ option.label }}</template>
             </span>
             <span class="combo-opt-meta">{{ option.meta }}</span>

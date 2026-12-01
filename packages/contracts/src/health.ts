@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { DEFAULT_LOCALE, type Locale } from './i18n'
+
 export const API_GENERATION = 3 as const
 
 export const HealthResponse = z.object({
@@ -140,16 +142,29 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
   }
 }
 
-export function formatBuildInfoText(info: {
-  version: string
-  commit?: string | null | undefined
-  builtAt?: string | null | undefined
-}): string {
+export function formatBuildInfoText(
+  info: {
+    version: string
+    commit?: string | null | undefined
+    builtAt?: string | null | undefined
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   const display = parseVersionDisplay(info.version, info.commit)
   const lines = [display.fullVersion ? `Kioku ${display.fullVersion}` : 'Kioku']
   const commit = normalizeCommit(info.commit) ?? display.shortCommit
-  if (commit) lines.push(`提交：${commit}`)
+  if (commit) {
+    lines.push(locale === 'en' ? `Commit: ${commit}` : `提交：${commit}`)
+  }
   const builtAt = info.builtAt?.trim()
-  if (builtAt) lines.push(`构建时间：${builtAt}`)
+  if (builtAt) {
+    lines.push(
+      locale === 'en'
+        ? `Built: ${builtAt}`
+        : locale === 'zh-TW'
+          ? `建置時間：${builtAt}`
+          : `构建时间：${builtAt}`,
+    )
+  }
   return lines.join('\n')
 }

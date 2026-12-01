@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { normalizeSlugList, SceneSlug, SceneSlugList } from './entries'
+import { LocaleSchema } from './i18n'
 
 export const DISPLAY_NAME_MAX = 64
 export const KEY_NAME_MAX = 64
@@ -75,6 +76,7 @@ export const MeResponse = z.object({
   hasMasterKey: z.boolean(),
   hasEmbeddingModel: z.boolean(),
   hasChatModel: z.boolean(),
+  locale: LocaleSchema.optional(),
   version: z.string(),
   commit: z.string().nullable().optional(),
   builtAt: z.string().nullable().optional(),
@@ -185,6 +187,7 @@ export const WhoAmIResponse = z.object({
   accountName: z.string(),
   key: WhoAmIKey,
   client: WhoAmIClient,
+  locale: LocaleSchema.optional(),
   primaryCircle: z
     .object({
       slug: z.string(),

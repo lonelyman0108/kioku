@@ -26,6 +26,7 @@ import { streamSSE } from 'hono/streaming'
 
 import { logInternalError } from '../db/client'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
 
@@ -177,35 +178,46 @@ const singleCrossCheckRoute = createRoute({
 export function memoryRoutes(entries: EntryService) {
   return router()
     .openapi(listRoute, async (c) =>
-      c.json(await entries.listConsole(c.get('console'), c.req.valid('query')), 200),
+      c.json(await entries.listConsole(c.get('console'), c.req.valid('query'), localeOf(c)), 200),
     )
     .openapi(createRouteDef, async (c) =>
-      c.json(await entries.create(c.get('console'), c.req.valid('json')), 201),
+      c.json(await entries.create(c.get('console'), c.req.valid('json'), localeOf(c)), 201),
     )
     .openapi(captureRoute, async (c) =>
       c.json(
         await entries.planCapture(c.get('console'), c.req.valid('json'), {
           signal: c.req.raw.signal,
+          locale: localeOf(c),
         }),
         200,
       ),
     )
-    .openapi(hygienePreviewRoute, async (c) => c.json(await entries.previewHygieneSweep(), 200))
+    .openapi(hygienePreviewRoute, async (c) =>
+      c.json(await entries.previewHygieneSweep(localeOf(c)), 200),
+    )
     .openapi(hygieneApplyRoute, async (c) =>
-      c.json(await entries.applyHygieneSweep(c.req.valid('json')), 200),
+      c.json(await entries.applyHygieneSweep(c.req.valid('json'), localeOf(c)), 200),
     )
     .openapi(bootPreviewRoute, async (c) =>
-      c.json(await entries.previewBoot(c.req.valid('json')), 200),
+      c.json(await entries.previewBoot(c.req.valid('json'), localeOf(c)), 200),
     )
     .openapi(detailRoute, async (c) =>
       c.json(
-        await entries.get(c.get('console'), c.req.valid('param').shortId, { includeDeleted: true }),
+        await entries.get(c.get('console'), c.req.valid('param').shortId, {
+          includeDeleted: true,
+          locale: localeOf(c),
+        }),
         200,
       ),
     )
     .openapi(updateRoute, async (c) =>
       c.json(
-        await entries.update(c.get('console'), c.req.valid('param').shortId, c.req.valid('json')),
+        await entries.update(
+          c.get('console'),
+          c.req.valid('param').shortId,
+          c.req.valid('json'),
+          localeOf(c),
+        ),
         200,
       ),
     )
@@ -214,22 +226,34 @@ export function memoryRoutes(entries: EntryService) {
       await entries.remove(c.get('console'), c.req.valid('param').shortId, {
         ...(permanent !== undefined ? { permanent } : {}),
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        locale: localeOf(c),
       })
       return c.body(null, 204)
     })
     .openapi(restoreRoute, async (c) =>
       c.json(
-        await entries.restore(c.get('console'), c.req.valid('param').shortId, c.req.valid('json')),
+        await entries.restore(
+          c.get('console'),
+          c.req.valid('param').shortId,
+          c.req.valid('json'),
+          localeOf(c),
+        ),
         200,
       ),
     )
     .openapi(historyRoute, async (c) =>
       c.json(
-        await entries.history(c.get('console'), c.req.valid('param').shortId, c.req.valid('query')),
+        await entries.history(
+          c.get('console'),
+          c.req.valid('param').shortId,
+          c.req.valid('query'),
+          localeOf(c),
+        ),
         200,
       ),
     )
     .openapi(singleTidyPreviewRoute, async (c) => {
+      const locale = localeOf(c)
       const { shortId } = c.req.valid('param')
       const accept = c.req.header('accept') ?? ''
       if (accept.includes('text/event-stream')) {
@@ -247,6 +271,7 @@ export function memoryRoutes(entries: EntryService) {
           try {
             const result = await entries.previewSingleTidy(shortId, {
               signal: controller.signal,
+              locale,
               onStage: (stage, message) => {
                 void stream
                   .writeSSE({ event: 'stage', data: JSON.stringify({ stage, message }) })
@@ -261,7 +286,8 @@ export function memoryRoutes(entries: EntryService) {
               if (!(err instanceof MemoryError)) {
                 logInternalError('单条规范整理 SSE 失败', err)
               }
-              const message = err instanceof MemoryError ? err.message : '单条规范整理失败'
+              const message =
+                err instanceof MemoryError ? err.message : t(locale, 'memory.singleTidyFailed')
               const status = err instanceof MemoryError ? err.status : 500
               await stream
                 .writeSSE({
@@ -278,6 +304,7 @@ export function memoryRoutes(entries: EntryService) {
       }
       const preview = await entries.previewSingleTidy(shortId, {
         signal: c.req.raw.signal,
+        locale,
       })
       return c.json(SingleTidyPreviewResponse.parse(preview), 200)
     })
@@ -287,6 +314,7 @@ export function memoryRoutes(entries: EntryService) {
           c.get('console'),
           c.req.valid('param').shortId,
           c.req.valid('json'),
+          localeOf(c),
         ),
         200,
       ),
@@ -295,6 +323,7 @@ export function memoryRoutes(entries: EntryService) {
       c.json(
         await entries.crossCheckEntry(c.req.valid('param').shortId, {
           signal: c.req.raw.signal,
+          locale: localeOf(c),
         }),
         200,
       ),

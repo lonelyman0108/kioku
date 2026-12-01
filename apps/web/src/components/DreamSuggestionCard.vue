@@ -13,6 +13,7 @@ import {
   EntryTitle,
   extractCredentialPlaceholders,
   extractTargetShortIds,
+  localizeContractMessage,
   mergeFallbackTopics,
   normalizeSlugList,
   REVISABLE_DREAM_KINDS,
@@ -34,8 +35,9 @@ import { api } from '../api/endpoints'
 import { confirmDiscardDraft, DISCARD_DRAFT_OPTIONS } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { replaceMatchAtRange } from '../credentials'
+import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
 import { isTitleOnlyTidy } from '../diff'
+import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import {
@@ -154,14 +156,28 @@ const isConflicted = computed(() => syncState.value === 'conflicted')
 const isAlreadySatisfied = computed(() => syncState.value === 'already_satisfied')
 const hasVersionDrift = computed(() => hasSuggestionVersionDrift(props.suggestion))
 
+const fmtNum = (n: number) => n.toLocaleString(intlLocale.value)
+const titleWithId = (title: string, shortId: string) =>
+  t('organize.card.titleWithId', { title, shortId })
+const charCountText = (len: number) => t('organize.card.charCount', { count: fmtNum(len) })
+const selectLinkAria = (link: { targetTitle?: string | null; targetShortId: string }) =>
+  t('organize.card.selectLinkAria', { target: link.targetTitle || link.targetShortId })
+const anchorSectionText = (heading: string) => t('organize.card.anchorSection', { heading })
+const partCheckUi = {
+  root: 'items-center',
+  wrapper: 'w-auto',
+  label:
+    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
+}
+
 const riskBadge = computed(() => {
   if (props.riskLevel === 'high') {
-    return { label: '高风险 · 逐条核对', icon: icons.lock }
+    return { label: t('organize.card.riskHigh'), icon: icons.lock }
   }
   if (props.riskLevel === 'safe') {
-    return { label: '可批量应用', icon: icons.shieldCheck }
+    return { label: t('organize.card.riskSafe'), icon: icons.shieldCheck }
   }
-  return { label: '逐条核对', icon: icons.reveal }
+  return { label: t('organize.card.riskMedium'), icon: icons.reveal }
 })
 
 const riskTagClass = computed(() => {
@@ -225,10 +241,12 @@ const mergedSourceEntries = computed(() => {
 })
 
 const displayTitle = computed(() => {
-  if (props.suggestion.kind === 'distill_episode') {
-    return props.suggestion.proposedTitle?.trim() || baseEntry.value?.title || '未命名记忆'
-  }
-  return baseEntry.value?.title || props.suggestion.proposedTitle?.trim() || '未命名记忆'
+  const proposed = props.suggestion.proposedTitle?.trim()
+  const base = baseEntry.value?.title
+  const fallback = t('organize.card.untitledMemory')
+  return props.suggestion.kind === 'distill_episode'
+    ? proposed || base || fallback
+    : base || proposed || fallback
 })
 
 const knownTitles = computed<ReadonlyMap<string, { title: string }> | null>(() => {
@@ -377,13 +395,13 @@ const widenedScopeLabels = computed<string[]>(() => {
     ? normalizeSlugList(s.entries.flatMap((e) => e.runtimes))
     : base.runtimes
   if (s.proposedProjects !== null && s.proposedProjects.length === 0 && baseProjects.length > 0) {
-    labels.push('已放宽：不限项目')
+    labels.push(t('organize.card.widenedProjects'))
   }
   if (s.proposedEnvs !== null && s.proposedEnvs.length === 0 && baseEnvs.length > 0) {
-    labels.push('已放宽：不限环境')
+    labels.push(t('organize.card.widenedEnvs'))
   }
   if (s.proposedRuntimes !== null && s.proposedRuntimes.length === 0 && baseRuntimes.length > 0) {
-    labels.push('已放宽：不限客户端')
+    labels.push(t('organize.card.widenedRuntimes'))
   }
   return labels
 })
@@ -444,40 +462,29 @@ interface ScopeTagGroup {
 }
 
 const scopeTagGroups = computed<ScopeTagGroup[]>(() => {
-  const groups: ScopeTagGroup[] = []
-  if (effectiveScope.value.envs.length) {
-    groups.push({
+  const s = effectiveScope.value
+  const defs: ScopeTagGroup[] = [
+    {
       key: 'envs',
-      label: '环境',
+      label: t('organize.card.scopeEnv'),
       icon: icons.env,
-      items: effectiveScope.value.envs.map((slug) => envDisplayName(slug)),
-    })
-  }
-  if (effectiveScope.value.projects.length) {
-    groups.push({
+      items: s.envs.map(envDisplayName),
+    },
+    {
       key: 'projects',
-      label: '项目',
+      label: t('organize.card.scopeProject'),
       icon: icons.project,
-      items: effectiveScope.value.projects,
-    })
-  }
-  if (effectiveScope.value.realms.length) {
-    groups.push({
-      key: 'realms',
-      label: '场域',
-      icon: icons.realm,
-      items: effectiveScope.value.realms,
-    })
-  }
-  if (effectiveScope.value.runtimes.length) {
-    groups.push({
+      items: s.projects,
+    },
+    { key: 'realms', label: t('organize.card.scopeRealm'), icon: icons.realm, items: s.realms },
+    {
       key: 'runtimes',
-      label: '客户端',
+      label: t('organize.card.scopeRuntime'),
       icon: icons.terminal,
-      items: effectiveScope.value.runtimes.map((slug) => runtimeName(slug)),
-    })
-  }
-  return groups
+      items: s.runtimes.map(runtimeName),
+    },
+  ]
+  return defs.filter((g) => g.items.length > 0)
 })
 
 const hasBootModeChange = computed(() => {
@@ -511,11 +518,13 @@ const showScopeReview = computed(() => {
     sourceDeviceKeys.value.length > 0
   )
 })
-const bootModeChoices = BOOT_MODES.map((value) => ({
-  value,
-  label: bootModeLabels[value],
-  icon: bootModeIcons[value],
-}))
+const bootModeChoices = computed(() =>
+  BOOT_MODES.map((value) => ({
+    value,
+    label: bootModeLabels[value],
+    icon: bootModeIcons[value],
+  })),
+)
 
 const selectedProposedLinks = computed(() =>
   (props.suggestion.proposedLinks ?? []).filter((l) =>
@@ -664,7 +673,7 @@ function loadLatestBaseContent() {
   const base = baseEntry.value
   if (!base) return
   draft.content = base.content
-  toast.add({ title: '已加载原记忆最新正文', color: 'neutral' })
+  toast.add({ title: t('organize.card.toastLoadedLatest'), color: 'neutral' })
 }
 
 function discardDraft() {
@@ -704,7 +713,7 @@ function cancelRevise() {
   abortRevise()
   reviseBusy.value = false
   reviseError.value = null
-  toast.add({ title: '已取消按说明修订', color: 'neutral' })
+  toast.add({ title: t('organize.card.toastCancelledRevise'), color: 'neutral' })
 }
 
 async function scrollToRevisePreview() {
@@ -780,12 +789,12 @@ async function submitRevise() {
     showRevisedDiff.value = true
     showEditLatestDiff.value = false
     reviseInstruction.value = ''
-    toast.add({ title: '已生成修订草稿，请核对预览后保存应用', color: 'success' })
+    toast.add({ title: t('organize.card.toastRevisedDraft'), color: 'success' })
     void scrollToRevisePreview()
   } catch (err) {
     if (reviseController !== controller) return
     if (err instanceof Error && err.name === 'AbortError') return
-    reviseError.value = err instanceof ApiError ? err.message : '按说明修订失败，请重试'
+    reviseError.value = err instanceof ApiError ? err.message : t('organize.card.reviseFailed')
   } finally {
     if (reviseController === controller) {
       reviseController = null
@@ -880,29 +889,33 @@ function onEditSecretSaved(payload: InlineCredentialSavedPayload) {
   captureTarget.value = null
   if (!target) return
   draft.content = replaceMatchAtRange(draft.content, target, payload.placeholder)
-  toast.add({ title: `已转存并替换为 ${payload.placeholder}`, color: 'success' })
+  toast.add({
+    title: t('organize.card.toastSecretReplaced', { placeholder: payload.placeholder }),
+    color: 'success',
+  })
 }
 
 const editValidationProblem = computed(() => {
   if (!editing.value) return null
-  if (draft.title.trim()) {
-    const check = EntryTitle.safeParse(draft.title)
-    if (!check.success) return check.error.issues[0]?.message ?? '标题格式有误'
+  const checks: [
+    string,
+    { safeParse: (v: string) => { success: boolean; error?: { issues: { message: string }[] } } },
+    WebMessageKey,
+  ][] = [
+    [draft.title, EntryTitle, 'organize.card.invalidTitle'],
+    [draft.summary, EntrySummary, 'organize.card.invalidSummary'],
+    [draft.disclosure, Disclosure, 'organize.card.invalidDisclosure'],
+    [draft.changeSummary, ChangeSummary, 'organize.card.invalidChangeSummary'],
+  ]
+  for (const [val, schema, fallback] of checks) {
+    if (!val.trim()) continue
+    const res = schema.safeParse(val)
+    if (!res.success) {
+      const msg = res.error?.issues[0]?.message
+      return msg ? localizeContractMessage(msg, activeLocale.value) : t(fallback)
+    }
   }
-  if (draft.summary.trim()) {
-    const check = EntrySummary.safeParse(draft.summary)
-    if (!check.success) return check.error.issues[0]?.message ?? '现行概要格式有误'
-  }
-  if (draft.disclosure.trim()) {
-    const check = Disclosure.safeParse(draft.disclosure)
-    if (!check.success) return check.error.issues[0]?.message ?? '召回时机格式有误'
-  }
-  if (draft.changeSummary.trim()) {
-    const check = ChangeSummary.safeParse(draft.changeSummary)
-    if (!check.success) return check.error.issues[0]?.message ?? '变更说明格式有误'
-  }
-  if (!draft.content.trim()) return '正文不能为空'
-  return null
+  return draft.content.trim() ? null : t('organize.card.emptyContent')
 })
 
 const hasLostRefs = computed(() =>
@@ -952,16 +965,21 @@ const showCredsMetric = computed(() =>
 const integrityMessage = computed(() => {
   const check = integrity.value
   if (!check) return null
+  const sep = t('organize.card.listSep')
   const missing: string[] = []
-  if (check.missingLinks.length) missing.push(`缺失双链 ${check.missingLinks.join('、')}`)
-  if (check.missingCreds.length) missing.push(`缺失凭据占位符 ${check.missingCreds.join('、')}`)
-  if (missing.length) return missing.join('；')
+  if (check.missingLinks.length) {
+    missing.push(t('organize.card.integrityMissingLinks', { links: check.missingLinks.join(sep) }))
+  }
+  if (check.missingCreds.length) {
+    missing.push(t('organize.card.integrityMissingCreds', { creds: check.missingCreds.join(sep) }))
+  }
+  if (missing.length) return missing.join(t('organize.card.clauseSep'))
   if (check.severeShrink) {
     return isTidy.value
-      ? '正文篇幅缩减较大，请核对已归档历史说明与对比内容'
-      : '正文篇幅显著缩减，请核对变更对比'
+      ? t('organize.card.integritySevereShrinkTidy')
+      : t('organize.card.integritySevereShrink')
   }
-  return '双链与凭据引用完整'
+  return t('organize.card.integrityIntact')
 })
 
 const hasDiffChanges = computed(() => {
@@ -994,53 +1012,42 @@ const syncBanner = computed<{
   text: string
 } | null>(() => {
   if (syncState.value === 'replayable') {
-    return {
-      tone: 'neutral',
-      icon: icons.refresh,
-      text: '原记忆已有其他变动，此建议与最新内容兼容，可兼容应用。',
-    }
+    return { tone: 'neutral', icon: icons.refresh, text: t('organize.card.syncReplayable') }
   }
   if (syncState.value === 'already_satisfied') {
     return {
       tone: 'success',
       icon: icons.checkCircle,
-      text: '原记忆已包含此建议的预期改动，确认后将直接归档，不产生新版本。',
+      text: t('organize.card.syncAlreadySatisfied'),
     }
   }
   if (syncState.value === 'conflicted') {
-    let text = '原记忆自建议生成后已有变动，直接应用可能冲突；可核对后重试或忽略。'
+    let text = t('organize.card.syncConflictedDefault')
     if (canRecalculate.value && isRevisableKind.value) {
-      text =
-        '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「仅重算此记忆」、按说明修订或忽略。'
+      text = t('organize.card.syncConflictedRecalcAndRevise')
     } else if (canRecalculate.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「仅重算此记忆」或忽略。'
+      text = t('organize.card.syncConflictedRecalcOnly')
     } else if (isRevisableKind.value && hasChatModel.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可按说明修订、编辑核对或忽略。'
+      text = t('organize.card.syncConflictedReviseOrEdit')
     } else if (!isMarkStale.value && !isLinkEntries.value) {
-      text = '原记忆自建议生成后已有变动，直接应用可能冲突；可使用「编辑后应用」核对或忽略。'
+      text = t('organize.card.syncConflictedEditOnly')
     }
-    return {
-      tone: 'warning',
-      icon: icons.warning,
-      text,
-    }
+    return { tone: 'warning', icon: icons.warning, text }
   }
   if (syncState.value === 'target_deleted') {
-    return {
-      tone: 'error',
-      icon: icons.remove,
-      text: '关联记忆已移入回收站，无法应用此建议，可直接忽略。',
-    }
+    return { tone: 'error', icon: icons.remove, text: t('organize.card.syncTargetDeleted') }
   }
   return null
 })
 
 const primaryApplyLabel = computed(() => {
-  if (isAlreadySatisfied.value) return '归档建议'
-  if (isMarkStale.value) return '移入回收站'
-  if (isMergeDuplicates.value) return '合并重复'
-  if (isLinkEntries.value) return `应用所选（${selectedLinkShortIds.value.length} 条）`
-  return isInspector.value ? '应用改动' : '应用'
+  if (isAlreadySatisfied.value) return t('organize.card.applyArchive')
+  if (isMarkStale.value) return t('organize.card.applyMoveToTrash')
+  if (isMergeDuplicates.value) return t('organize.card.applyMerge')
+  if (isLinkEntries.value) {
+    return t('organize.card.applySelectedLinks', { count: selectedLinkShortIds.value.length })
+  }
+  return isInspector.value ? t('organize.card.applyChanges') : t('organize.card.apply')
 })
 
 const primaryApplyIcon = computed(() =>
@@ -1048,36 +1055,39 @@ const primaryApplyIcon = computed(() =>
 )
 
 const deltaSectionTitle = computed(() => {
-  if (editing.value) return '编辑后应用'
-  if (isAdjustBootMode.value) return '启动加载变更'
-  if (isLinkEntries.value) return '建议追加的双链'
-  if (isMergeDuplicates.value) return '合并结构与正文变更对比'
-  if (isTidy.value) return '规范精简变更对比'
-  if (isDistillEpisode.value) return '提炼为正式记忆'
-  if (isMarkStale.value) return '移入回收站核对'
-  return '正文更新对比'
+  if (editing.value) return t('organize.card.deltaEdit')
+  if (isAdjustBootMode.value) return t('organize.card.deltaBoot')
+  if (isLinkEntries.value) return t('organize.card.deltaLinks')
+  if (isMergeDuplicates.value) return t('organize.card.deltaMerge')
+  if (isTidy.value) return t('organize.card.deltaTidy')
+  if (isDistillEpisode.value) return t('organize.card.deltaDistill')
+  if (isMarkStale.value) return t('organize.card.deltaMarkStale')
+  return t('organize.card.deltaUpdate')
 })
 
 const nonContentImpactNote = computed<string | null>(() => {
   if (integrity.value) return null
   if (isAdjustBootMode.value && baseEntry.value && props.suggestion.proposedBootMode) {
-    const chars = baseEntry.value.content.length.toLocaleString()
+    const chars = fmtNum(baseEntry.value.content.length)
     if (currentBootMode.value === 'full' && props.suggestion.proposedBootMode === 'index') {
-      return `启动加载由全文（${chars} 字）降为目录索引`
+      return t('organize.card.impactBootDowngrade', { chars })
     }
-    return '仅调整启动加载方式'
+    return t('organize.card.impactBootOnly')
   }
   if (isLinkEntries.value) {
-    return `将追加已选的 ${selectedLinkShortIds.value.length} 条双链`
+    const count = selectedLinkShortIds.value.length
+    return count === 1
+      ? t('organize.card.impactLinksOne')
+      : t('organize.card.impactLinks', { count })
   }
-  if (isMarkStale.value) {
-    return '移入回收站后不再参与召回'
-  }
+  if (isMarkStale.value) return t('organize.card.impactMarkStale')
   if (isDistillEpisode.value) {
     if (distillBootMode.value) {
-      return `新建 1 条${bootModeLabels[distillBootMode.value]}正式记忆，原会话摘要将移入回收站`
+      return t('organize.card.impactDistillWithBoot', {
+        bootMode: bootModeLabels[distillBootMode.value],
+      })
     }
-    return '新建 1 条正式记忆，原会话摘要将移入回收站'
+    return t('organize.card.impactDistill')
   }
   return null
 })
@@ -1106,7 +1116,7 @@ function submitApplyWithSecretCheck(
       id,
       body,
       count: editSecretMatches.value.length,
-      labels: [...new Set(editSecretMatches.value.map((m) => m.label))],
+      labels: [...new Set(editSecretMatches.value.map((m) => localizeSecretMatchLabel(m.label)))],
     }
     return
   } else if (
@@ -1136,11 +1146,15 @@ function confirmSecretApply() {
 const secretConfirmConsequences = computed<string[]>(() => {
   const pending = pendingSecretConfirm.value
   if (!pending) return []
-  const labelText = pending.labels.length ? `（${pending.labels.join('、')}）` : ''
-  return [
-    `检测到 ${pending.count} 处疑似明文凭据${labelText}，继续应用将把明文写入记忆。`,
-    '建议先转存为托管凭据并用占位符替换，避免凭据明文滞留在正文中。',
-  ]
+  const labels = pending.labels.join(t('organize.card.listSep'))
+  const first = labels
+    ? pending.count === 1
+      ? t('organize.card.secretConfirmConsequence1LabeledOne', { labels })
+      : t('organize.card.secretConfirmConsequence1Labeled', { count: pending.count, labels })
+    : pending.count === 1
+      ? t('organize.card.secretConfirmConsequence1One')
+      : t('organize.card.secretConfirmConsequence1', { count: pending.count })
+  return [first, t('organize.card.secretConfirmConsequence2')]
 })
 
 function applyDirect() {
@@ -1168,11 +1182,11 @@ function applyDirect() {
         changeSummary = s.proposedChangeSummary.trim()
       } else {
         const appliedLabels: string[] = []
-        if (applyTitle) appliedLabels.push('规范标题')
-        if (applySummary) appliedLabels.push('更新现行概要')
-        if (applyTopics) appliedLabels.push('收敛主题')
-        if (applyDisclosure) appliedLabels.push('更新召回时机')
-        if (appliedLabels.length) changeSummary = appliedLabels.join('并')
+        if (applyTitle) appliedLabels.push(t('organize.card.partTitle'))
+        if (applySummary) appliedLabels.push(t('organize.card.partSummary'))
+        if (applyTopics) appliedLabels.push(t('organize.card.partTopics'))
+        if (applyDisclosure) appliedLabels.push(t('organize.card.partDisclosure'))
+        if (appliedLabels.length) changeSummary = appliedLabels.join(t('organize.card.changeJoin'))
       }
       const body: ApplySuggestionRequest = {
         title: applyTitle ? s.proposedTitle!.trim() : base.title,
@@ -1243,29 +1257,31 @@ const compactDiffFirst = computed(
 const metaPreviewItems = computed<string[]>(() => {
   const labels: string[] = []
   if (isMergeDuplicates.value) {
-    if (hasTitleChange.value && baseEntry.value) labels.push('合并标题')
-    if (hasTopicsChange.value && baseEntry.value) labels.push('主题')
-    if (isClearingSummary.value) labels.push('将清空概要')
-    else if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
-    if (hasBootModeChange.value) labels.push('启动加载')
-    if (showScopeReview.value) labels.push('适用场景')
-    if (showScopeReview.value && effectiveDisclosure.value) labels.push('召回时机')
+    if (hasTitleChange.value && baseEntry.value) labels.push(t('organize.card.metaMergedTitle'))
+    if (hasTopicsChange.value && baseEntry.value) labels.push(t('organize.card.fieldTopics'))
+    if (isClearingSummary.value) labels.push(t('organize.card.metaClearingSummary'))
+    else if (props.suggestion.proposedSummary?.trim()) labels.push(t('organize.card.summaryLabel'))
+    if (hasBootModeChange.value) labels.push(t('organize.card.bootModeLabel'))
+    if (showScopeReview.value) labels.push(t('organize.card.fieldScope'))
+    if (showScopeReview.value && effectiveDisclosure.value) {
+      labels.push(t('organize.card.disclosure'))
+    }
     return labels
   }
   if (hasTitleChange.value && baseEntry.value && (!isTidy.value || parts.title)) {
-    labels.push('标题')
+    labels.push(t('organize.card.fieldTitle'))
   }
   if (hasTopicsChange.value && baseEntry.value && (!isTidy.value || parts.topics)) {
-    labels.push('主题')
+    labels.push(t('organize.card.fieldTopics'))
   }
   if (!isTidy.value || parts.summary) {
-    if (isClearingSummary.value) labels.push('将清空概要')
-    else if (props.suggestion.proposedSummary?.trim()) labels.push('现行概要')
+    if (isClearingSummary.value) labels.push(t('organize.card.metaClearingSummary'))
+    else if (props.suggestion.proposedSummary?.trim()) labels.push(t('organize.card.summaryLabel'))
   }
-  if (hasBootModeChange.value) labels.push('启动加载')
-  if (showScopeReview.value) labels.push('适用场景')
+  if (hasBootModeChange.value) labels.push(t('organize.card.bootModeLabel'))
+  if (showScopeReview.value) labels.push(t('organize.card.fieldScope'))
   if (showScopeReview.value && effectiveDisclosure.value && (!isTidy.value || parts.disclosure)) {
-    labels.push('召回时机')
+    labels.push(t('organize.card.disclosure'))
   }
   return labels
 })
@@ -1274,20 +1290,16 @@ const hasMetaPreview = computed(() => metaPreviewItems.value.length > 0)
 
 const editDriftNotice = computed(() => {
   if (!hasVersionDrift.value || revisedReason.value !== null) return null
-  if (isAdjustBootMode.value) {
-    return '原记忆自建议生成后已有变动，编辑态仅建议调整启动加载与概要；若需修改正文请前往原记忆编辑。'
-  }
-  if (syncState.value === 'replayable') {
-    return '原记忆自建议生成后已有变动：仅修改标题、概要或属性时会自动保留最新正文并兼容应用；若改动正文将以当前内容覆盖最新记忆。'
-  }
-  return '原记忆自建议生成后已有变动，当前草稿正文基于旧版本生成；保存并应用将以当前编辑正文覆盖最新记忆，请先核对对比或加载最新原正文。'
+  if (isAdjustBootMode.value) return t('organize.card.editDriftBootMode')
+  if (syncState.value === 'replayable') return t('organize.card.editDriftReplayable')
+  return t('organize.card.editDriftConflicted')
 })
 
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const list: DropdownMenuItem[] = []
   if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
     list.push({
-      label: '编辑后应用',
+      label: t('organize.card.deltaEdit'),
       icon: icons.edit,
       disabled: props.busy || props.disabled || reviseBusy.value || isTargetDeleted.value,
       onSelect: () => openEditor(),
@@ -1295,13 +1307,93 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   }
   if (canRecalculate.value || (!isMarkStale.value && !isLinkEntries.value)) {
     list.push({
-      label: '忽略',
+      label: t('organize.card.dismiss'),
       icon: icons.cancel,
       disabled: props.busy || props.disabled || reviseBusy.value,
       onSelect: () => emit('dismiss', props.suggestion.id),
     })
   }
   return list.length ? [list] : []
+})
+
+const vt = computed(() => {
+  const base = baseEntry.value
+  const check = integrity.value
+  const delta = lengthDelta.value
+  const prov = sourceEpisodeProvenance.value
+  const sep = t('organize.card.listSep')
+  const colon = t('organize.card.colon')
+  const backlinks = props.suggestion.affectedBacklinkCount ?? 0
+  const secrets = suggestionSecretWarnings.value.length
+  return {
+    backlinks:
+      backlinks === 1
+        ? t('organize.card.backlinkRedirectNoticeOne')
+        : t('organize.card.backlinkRedirectNotice', { count: backlinks }),
+    secrets:
+      secrets === 1
+        ? t('organize.card.secretWarningBannerOne')
+        : t('organize.card.secretWarningBanner', { count: secrets }),
+    pos: t('organize.card.positionOfTotal', { position: props.position, total: props.totalCount }),
+    openOrig: base
+      ? t('organize.card.openOriginalTitle', { title: base.title, shortId: base.shortId })
+      : '',
+    related: t('organize.card.relatedSameMemory', { count: props.relatedSuggestions.length }),
+    links: check
+      ? t('organize.card.guardLinks', { before: check.linksBefore, after: check.linksAfter })
+      : '',
+    creds: check
+      ? t('organize.card.guardCreds', { before: check.credsBefore, after: check.credsAfter })
+      : '',
+    len: delta
+      ? t('organize.card.guardLength', {
+          before: fmtNum(delta.before),
+          after: fmtNum(delta.after),
+          delta: delta.deltaText,
+        })
+      : '',
+    involved: t('organize.card.involvedCount', { count: props.suggestion.entries.length }),
+    selLinks: t('organize.card.selectedLinksCount', {
+      selected: selectedLinkShortIds.value.length,
+      total: props.suggestion.proposedLinks?.length ?? 0,
+    }),
+    topicsOld: base?.topics.length ? base.topics.join(sep) : t('organize.card.unset'),
+    topicsNew: effectiveTopics.value.length
+      ? effectiveTopics.value.join(sep)
+      : t('organize.card.cleared'),
+    disclosure: isProposedDisclosureNew.value
+      ? t('organize.card.proposedDisclosure')
+      : t('organize.card.disclosure'),
+    provEps: prov ? t('organize.card.provenanceEpisodes', { count: prov.episodeCount }) : '',
+    provProj: prov?.projects.length
+      ? t('organize.card.provenanceProjects', { projects: prov.projects.join(sep) })
+      : '',
+    archived: t('organize.card.archivedNotesSummary', {
+      count: props.suggestion.archivedNotes?.length ?? 0,
+    }),
+    partBody: hasArchivedNotes.value
+      ? t('organize.card.partContentWithArchive')
+      : t('organize.card.partContent'),
+    revDiff: showRevisedDiff.value ? t('organize.card.hideDiff') : t('organize.card.showDiff'),
+    latDiff: showEditLatestDiff.value
+      ? t('organize.card.hideDiff')
+      : t('organize.card.compareLatestBody'),
+    secLoc: secretDetailExpanded.value
+      ? t('organize.card.hideSecretLocations')
+      : t('organize.card.viewSecretLocations'),
+    bootCur:
+      currentBootMode.value === 'full' && base
+        ? t('organize.card.bootFullInjectDetail', { chars: fmtNum(base.content.length) })
+        : bootModeDescriptions[currentBootMode.value],
+    idxChars: base ? t('organize.card.charsParen', { count: fmtNum(base.content.length) }) : '',
+    linkCode: selectedProposedLinks.value
+      .map((l) => {
+        const label = l.relation?.trim() || l.targetTitle?.trim() || ''
+        const wiki = label ? `[[${l.targetShortId}|${label}]]` : `[[${l.targetShortId}]]`
+        return `+ - ${wiki}${l.reason?.trim() ? `${colon}${l.reason.trim()}` : ''}`
+      })
+      .join('\n'),
+  }
 })
 
 defineExpose({
@@ -1348,7 +1440,7 @@ defineExpose({
         class="shrink-0 whitespace-nowrap"
         @click="emit('back')"
       >
-        返回队列
+        {{ t('organize.card.backToQueue') }}
       </UButton>
       <div v-if="position && totalCount" class="mobile-back-nav">
         <UButton
@@ -1361,7 +1453,7 @@ defineExpose({
           class="shrink-0 whitespace-nowrap"
           @click="emit('prev')"
         >
-          上一条
+          {{ t('organize.card.prev') }}
         </UButton>
         <span class="mobile-back-pos tabular-nums">{{ position }} / {{ totalCount }}</span>
         <UButton
@@ -1374,7 +1466,7 @@ defineExpose({
           class="shrink-0 whitespace-nowrap"
           @click="emit('next')"
         >
-          下一条
+          {{ t('organize.card.next') }}
         </UButton>
       </div>
     </div>
@@ -1389,10 +1481,10 @@ defineExpose({
           class="shrink-0 whitespace-nowrap"
           @click="emit('toggleFullscreen')"
         >
-          退出全屏
+          {{ t('organize.card.exitFullscreen') }}
         </UButton>
         <div v-if="position && totalCount" class="fullscreen-top-nav">
-          <span class="fullscreen-pos tabular-nums">第 {{ position }} / {{ totalCount }} 条</span>
+          <span class="fullscreen-pos tabular-nums">{{ vt.pos }}</span>
           <template v-if="totalCount > 1">
             <UButton
               size="xs"
@@ -1403,7 +1495,7 @@ defineExpose({
               class="shrink-0 whitespace-nowrap"
               @click="emit('prev')"
             >
-              上一条
+              {{ t('organize.card.prev') }}
             </UButton>
             <UButton
               size="xs"
@@ -1414,7 +1506,7 @@ defineExpose({
               class="shrink-0 whitespace-nowrap"
               @click="emit('next')"
             >
-              下一条
+              {{ t('organize.card.next') }}
             </UButton>
           </template>
         </div>
@@ -1464,10 +1556,10 @@ defineExpose({
                 variant="outline"
                 :icon="icons.promote"
                 :to="entryRoute(baseEntry.shortId)"
-                :title="`打开原记忆：${baseEntry.title}（${baseEntry.shortId}）`"
+                :title="vt.openOrig"
                 class="shrink-0 whitespace-nowrap"
               >
-                查看原记忆
+                {{ t('organize.card.viewOriginal') }}
               </UButton>
               <UButton
                 v-if="!showBack && !fullscreen"
@@ -1478,7 +1570,7 @@ defineExpose({
                 class="desktop-fullscreen-btn shrink-0 whitespace-nowrap"
                 @click="emit('toggleFullscreen')"
               >
-                全屏
+                {{ t('organize.card.fullscreen') }}
               </UButton>
               <time
                 class="workbench-time"
@@ -1499,7 +1591,7 @@ defineExpose({
           >
             <span class="workbench-reason-label">
               <UIcon :name="icons.lightbulb" class="k-icon-14" aria-hidden="true" />
-              <span>整理依据：</span>
+              <span>{{ t('organize.card.reasonLabel') }}</span>
             </span>
             <WikiText
               :text="suggestion.reason"
@@ -1512,7 +1604,7 @@ defineExpose({
           <div v-if="relatedSuggestions.length > 0" class="related-bar">
             <span class="related-bar-label tabular-nums">
               <UIcon :name="icons.layers" class="k-icon-12" aria-hidden="true" />
-              <span>同记忆另有 {{ relatedSuggestions.length }} 条待确认：</span>
+              <span>{{ vt.related }}</span>
             </span>
             <div class="related-chips">
               <UButton
@@ -1550,9 +1642,7 @@ defineExpose({
           tone="warning"
           flush
         >
-          另有
-          {{ suggestion.affectedBacklinkCount }}
-          条记忆引用了待合并记忆，应用合并时会自动将反链重定向至保留目标。
+          {{ vt.backlinks }}
         </NoteLine>
 
         <!-- 整理发现的疑似明文凭据告警 -->
@@ -1562,8 +1652,7 @@ defineExpose({
           flush
           :icon="icons.shieldAlert"
         >
-          检测到
-          {{ suggestionSecretWarnings.length }} 处疑似明文凭据，建议改存托管凭据并用占位符替换。
+          {{ vt.secrets }}
           <template v-if="!isSmallPhone || secretDetailExpanded" #detail>
             <span class="secret-warn-list">
               <span
@@ -1588,7 +1677,7 @@ defineExpose({
               :icon="secretDetailExpanded ? icons.chevronUp : icons.chevronDown"
               @click="secretDetailExpanded = !secretDetailExpanded"
             >
-              {{ secretDetailExpanded ? '收起位置' : '查看位置' }}
+              {{ vt.secLoc }}
             </UButton>
             <UButton
               v-if="baseEntry && !isDistillEpisode"
@@ -1598,7 +1687,7 @@ defineExpose({
               :icon="icons.edit"
               :to="entryRoute(baseEntry.shortId)"
             >
-              前往编辑并转存
+              {{ t('organize.card.editAndSaveSecret') }}
             </UButton>
             <UButton
               v-else-if="!editing && !isMarkStale && !isLinkEntries"
@@ -1608,7 +1697,7 @@ defineExpose({
               :icon="icons.edit"
               @click="openEditor"
             >
-              编辑并替换
+              {{ t('organize.card.editAndReplace') }}
             </UButton>
             <UButton
               size="xs"
@@ -1617,7 +1706,7 @@ defineExpose({
               :icon="icons.credentials"
               :to="{ name: 'credentials', query: { new: '1' } }"
             >
-              新建凭据
+              {{ t('organize.card.newCredential') }}
             </UButton>
           </template>
         </NoteLine>
@@ -1648,16 +1737,9 @@ defineExpose({
             />
             <span>{{ integrityMessage }}</span>
           </span>
-          <span v-if="showLinksMetric" class="guard-meta">
-            双链 {{ integrity.linksBefore }} → {{ integrity.linksAfter }}
-          </span>
-          <span v-if="showCredsMetric" class="guard-meta">
-            凭据占位符 {{ integrity.credsBefore }} → {{ integrity.credsAfter }}
-          </span>
-          <span v-if="lengthDelta" class="guard-meta">
-            篇幅 {{ lengthDelta.before.toLocaleString() }} →
-            {{ lengthDelta.after.toLocaleString() }} 字（{{ lengthDelta.deltaText }}）
-          </span>
+          <span v-if="showLinksMetric" class="guard-meta">{{ vt.links }}</span>
+          <span v-if="showCredsMetric" class="guard-meta">{{ vt.creds }}</span>
+          <span v-if="lengthDelta" class="guard-meta">{{ vt.len }}</span>
         </div>
         <div
           v-else-if="nonContentImpactNote"
@@ -1676,12 +1758,12 @@ defineExpose({
         <section
           v-if="suggestion.entries.length > 1 || isDistillEpisode"
           class="k-card involved-panel"
-          aria-label="涉及记忆"
+          :aria-label="t('organize.card.involvedAria')"
         >
           <div class="involved-panel-head">
             <span class="sub-eyebrow">
               <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-              <span class="tabular-nums">涉及记忆（{{ suggestion.entries.length }} 条）</span>
+              <span class="tabular-nums">{{ vt.involved }}</span>
             </span>
           </div>
           <ul class="involved-grid">
@@ -1690,24 +1772,24 @@ defineExpose({
                 <RouterLink
                   :to="entryRoute(entry.shortId)"
                   class="involved-card-link text-primary font-medium"
-                  :title="`${entry.title}（${entry.shortId}）`"
+                  :title="titleWithId(entry.title, entry.shortId)"
                 >
                   {{ entry.title }}
                 </RouterLink>
                 <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
                   <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
-                  <span>保留目标</span>
+                  <span>{{ t('organize.card.keepTarget') }}</span>
                 </span>
                 <span v-else-if="isMergeDuplicates" class="k-tag is-err">
                   <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
-                  <span>待并入</span>
+                  <span>{{ t('organize.card.toMerge') }}</span>
                 </span>
               </div>
               <div class="involved-meta">
                 <span class="text-xs text-muted">{{ entryKindLabels[entry.kind] }}</span>
-                <span class="text-xs text-muted tabular-nums">
-                  {{ entry.content.length.toLocaleString() }} 字
-                </span>
+                <span class="text-xs text-muted tabular-nums">{{
+                  charCountText(entry.content.length)
+                }}</span>
                 <span v-if="entry.deviceKey" class="k-tag is-neutral">
                   <UIcon :name="icons.deviceDesktop" class="k-icon-11" aria-hidden="true" />
                   <span class="font-mono">{{ entry.deviceKey }}</span>
@@ -1718,14 +1800,14 @@ defineExpose({
                     class="k-icon-11"
                     aria-hidden="true"
                   />
-                  <span>常驻</span>
+                  <span>{{ t('organize.card.pinnedTag') }}</span>
                 </span>
               </div>
             </li>
           </ul>
         </section>
 
-        <section class="k-card workbench-delta" aria-label="建议改动详情">
+        <section class="k-card workbench-delta" :aria-label="t('organize.card.deltaAria')">
           <div class="section-eyebrow">
             <span class="eyebrow-lead">
               <UIcon
@@ -1739,7 +1821,7 @@ defineExpose({
               v-if="!editing && isLinkEntries && suggestion.proposedLinks?.length"
               class="tabular-nums"
             >
-              已选 {{ selectedLinkShortIds.length }} / {{ suggestion.proposedLinks.length }} 条
+              {{ vt.selLinks }}
             </span>
           </div>
 
@@ -1749,7 +1831,7 @@ defineExpose({
               <div class="revise-preview-head">
                 <span class="revise-preview-lead">
                   <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>已按说明修订草稿</span>
+                  <span>{{ t('organize.card.revisedDraftHeading') }}</span>
                 </span>
                 <UButton
                   size="xs"
@@ -1758,7 +1840,7 @@ defineExpose({
                   :icon="showRevisedDiff ? icons.chevronUp : icons.compare"
                   @click="showRevisedDiff = !showRevisedDiff"
                 >
-                  {{ showRevisedDiff ? '收起对比' : '查看对比' }}
+                  {{ vt.revDiff }}
                 </UButton>
               </div>
               <p class="revise-preview-reason">
@@ -1779,7 +1861,7 @@ defineExpose({
                 :context="3"
                 :expand-step="10"
                 max-height="18rem"
-                empty-text="正文无变更，已更新草稿属性"
+                :empty-text="t('organize.card.reviseDiffEmpty')"
               />
             </div>
             <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
@@ -1793,7 +1875,7 @@ defineExpose({
                   :disabled="busy || disabled || reviseBusy"
                   @click="loadLatestBaseContent"
                 >
-                  加载最新原正文
+                  {{ t('organize.card.loadLatestBody') }}
                 </UButton>
                 <UButton
                   size="xs"
@@ -1802,7 +1884,7 @@ defineExpose({
                   :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
                   @click="showEditLatestDiff = !showEditLatestDiff"
                 >
-                  {{ showEditLatestDiff ? '收起对比' : '对比最新原正文' }}
+                  {{ vt.latDiff }}
                 </UButton>
               </template>
             </NoteLine>
@@ -1813,10 +1895,10 @@ defineExpose({
               :context="3"
               :expand-step="10"
               max-height="16rem"
-              empty-text="当前编辑正文与原记忆最新正文一致"
+              :empty-text="t('organize.card.latestDiffEmpty')"
             />
             <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="标题">
+              <UFormField :label="t('organize.card.fieldTitle')">
                 <template #label>
                   <span class="field-label">
                     <UIcon
@@ -1824,31 +1906,31 @@ defineExpose({
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>标题</span>
+                    <span>{{ t('organize.card.fieldTitle') }}</span>
                   </span>
                 </template>
                 <UInput v-model="draft.title" :maxlength="ENTRY_TITLE_MAX" class="w-full" />
               </UFormField>
-              <UFormField label="主题">
+              <UFormField :label="t('organize.card.fieldTopics')">
                 <template #label>
                   <span class="field-label">
                     <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>主题</span>
+                    <span>{{ t('organize.card.fieldTopics') }}</span>
                   </span>
                 </template>
                 <UInputTags
                   v-model="draft.topics"
                   add-on-blur
-                  placeholder="输入后回车"
+                  :placeholder="t('organize.card.topicsPlaceholder')"
                   class="w-full"
                 />
               </UFormField>
             </div>
-            <UFormField label="现行概要（可选）">
+            <UFormField :label="t('organize.card.fieldSummaryOptional')">
               <template #label>
                 <span class="field-label">
                   <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>现行概要（可选）</span>
+                  <span>{{ t('organize.card.fieldSummaryOptional') }}</span>
                 </span>
               </template>
               <UTextarea
@@ -1861,20 +1943,20 @@ defineExpose({
               />
             </UFormField>
             <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
-            <UFormField label="正文">
+            <UFormField :label="t('organize.card.fieldContent')">
               <template #label>
                 <span class="field-label">
                   <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>正文</span>
+                  <span>{{ t('organize.card.fieldContent') }}</span>
                 </span>
               </template>
               <UTextarea v-model="draft.content" :rows="8" autoresize class="w-full font-mono" />
             </UFormField>
             <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="召回时机（可选）">
+              <UFormField :label="t('organize.card.fieldDisclosureOptional')">
                 <UInput v-model="draft.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
               </UFormField>
-              <UFormField label="变更说明（可选）">
+              <UFormField :label="t('organize.card.fieldChangeSummaryOptional')">
                 <UInput
                   v-model="draft.changeSummary"
                   :maxlength="CHANGE_SUMMARY_MAX"
@@ -1882,28 +1964,28 @@ defineExpose({
                 />
               </UFormField>
             </div>
-            <UFormField label="适用场景">
+            <UFormField :label="t('organize.card.fieldScope')">
               <SceneScopePicker v-model="draftScope" />
             </UFormField>
             <div class="flex flex-wrap items-center gap-6">
-              <UFormField label="启动加载方式">
+              <UFormField :label="t('organize.card.fieldBootMode')">
                 <template #label>
                   <span class="field-label">
                     <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>启动加载方式</span>
+                    <span>{{ t('organize.card.fieldBootMode') }}</span>
                   </span>
                 </template>
                 <SegmentedChoice
                   v-model="draft.bootMode"
                   :items="bootModeChoices"
-                  label="启动加载方式"
+                  :label="t('organize.card.fieldBootMode')"
                   compact
                 />
               </UFormField>
               <USwitch
                 v-if="hasArchivedNotes"
                 v-model="draft.applyArchivedNotes"
-                label="将剥离的历史说明写入版本历史"
+                :label="t('organize.card.archiveNotesSwitch')"
               />
             </div>
             <p v-if="editValidationProblem" class="text-xs text-error" role="alert">
@@ -1915,7 +1997,7 @@ defineExpose({
           <template v-else-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode">
             <div class="boot-transition">
               <div class="k-card boot-state-col">
-                <span class="boot-state-kicker">变更前</span>
+                <span class="boot-state-kicker">{{ t('organize.card.beforeChange') }}</span>
                 <span class="boot-state-name">
                   <UIcon
                     :name="bootModeIcons[currentBootMode]"
@@ -1924,19 +2006,13 @@ defineExpose({
                   />
                   <span>{{ bootModeLabels[currentBootMode] }}</span>
                 </span>
-                <span class="boot-state-detail tabular-nums">
-                  {{
-                    currentBootMode === 'full'
-                      ? `每次会话全量注入 ${baseEntry.content.length.toLocaleString()} 字`
-                      : bootModeDescriptions[currentBootMode]
-                  }}
-                </span>
+                <span class="boot-state-detail tabular-nums">{{ vt.bootCur }}</span>
               </div>
               <div class="boot-arrow-mid" aria-hidden="true">
                 <UIcon :name="icons.inherits" class="k-icon-16" aria-hidden="true" />
               </div>
               <div class="k-card boot-state-col is-target">
-                <span class="boot-state-kicker">变更后</span>
+                <span class="boot-state-kicker">{{ t('organize.card.afterChange') }}</span>
                 <span class="boot-state-name">
                   <UIcon
                     :name="bootModeIcons[suggestion.proposedBootMode]"
@@ -1957,11 +2033,11 @@ defineExpose({
             >
               <span class="sub-eyebrow">
                 <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                <span>附带现行概要变更</span>
+                <span>{{ t('organize.card.attachedSummaryChange') }}</span>
               </span>
               <div class="summary-diff-grid">
                 <div class="summary-row">
-                  <span class="summary-tag">原概要</span>
+                  <span class="summary-tag">{{ t('organize.card.originalSummary') }}</span>
                   <span class="summary-old">
                     <WikiText
                       v-if="baseEntry.summary?.trim()"
@@ -1970,11 +2046,11 @@ defineExpose({
                       :mark-missing="false"
                       compact
                     />
-                    <template v-else>未设置</template>
+                    <template v-else>{{ t('organize.card.unset') }}</template>
                   </span>
                 </div>
                 <div class="summary-row">
-                  <span class="summary-tag">建议概要</span>
+                  <span class="summary-tag">{{ t('organize.card.proposedSummaryShort') }}</span>
                   <span class="summary-new">
                     <WikiText
                       v-if="!isClearingSummary"
@@ -1983,7 +2059,7 @@ defineExpose({
                       :mark-missing="false"
                       compact
                     />
-                    <template v-else>已清空</template>
+                    <template v-else>{{ t('organize.card.cleared') }}</template>
                   </span>
                 </div>
               </div>
@@ -1992,16 +2068,17 @@ defineExpose({
             <div v-if="suggestion.proposedBootMode === 'index'" class="summary-change">
               <span class="sub-eyebrow">
                 <UIcon :name="icons.bookmark" class="k-icon-13" aria-hidden="true" />
-                <span>启动目录条目预览</span>
+                <span>{{ t('organize.card.indexPreviewHeading') }}</span>
               </span>
               <div
                 class="k-card index-preview-line tabular-nums"
-                :title="`${baseEntry.title}（${baseEntry.shortId}）`"
+                :title="titleWithId(baseEntry.title, baseEntry.shortId)"
               >
                 <strong class="index-preview-title">{{ baseEntry.title }}</strong>
-                <span>（{{ baseEntry.content.length.toLocaleString() }} 字）</span>
+                <span>{{ vt.idxChars }}</span>
                 <template v-if="indexPreviewSummary"
-                  >：<WikiText
+                  >{{ t('organize.card.colon')
+                  }}<WikiText
                     :text="indexPreviewSummary"
                     :titles="knownTitles"
                     :mark-missing="false"
@@ -2022,7 +2099,7 @@ defineExpose({
                 <div class="link-check-label">
                   <label class="link-check-hit" @click.stop>
                     <UCheckbox
-                      :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
+                      :aria-label="selectLinkAria(link)"
                       :model-value="selectedLinkShortIds.includes(link.targetShortId)"
                       :disabled="busy"
                       @update:model-value="toggleProposedLink(link.targetShortId)"
@@ -2035,16 +2112,16 @@ defineExpose({
                         class="link-target-link text-primary font-medium"
                         :title="
                           link.targetTitle
-                            ? `${link.targetTitle}（${link.targetShortId}）`
+                            ? titleWithId(link.targetTitle, link.targetShortId)
                             : link.targetShortId
                         "
                       >
                         {{ link.targetTitle || link.targetShortId }}
                       </RouterLink>
                       <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
-                      <span v-if="link.anchorHeading" class="text-xs text-muted">
-                        小节：{{ link.anchorHeading }}
-                      </span>
+                      <span v-if="link.anchorHeading" class="text-xs text-muted">{{
+                        anchorSectionText(link.anchorHeading)
+                      }}</span>
                     </span>
                     <p v-if="link.reason" class="link-reason">
                       <WikiText
@@ -2062,36 +2139,27 @@ defineExpose({
             <div class="link-write-preview">
               <span class="sub-eyebrow">
                 <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
-                <span>写入预览</span>
+                <span>{{ t('organize.card.writePreview') }}</span>
               </span>
               <pre v-if="selectedProposedLinks.length" class="k-code-box link-preview-code">{{
-                selectedProposedLinks
-                  .map((l) => {
-                    const label = l.relation?.trim() || l.targetTitle?.trim() || ''
-                    const wiki = label
-                      ? `[[${l.targetShortId}|${label}]]`
-                      : `[[${l.targetShortId}]]`
-                    const reason = l.reason?.trim() ? `：${l.reason.trim()}` : ''
-                    return `+ - ${wiki}${reason}`
-                  })
-                  .join('\n')
+                vt.linkCode
               }}</pre>
-              <p v-else class="skip-content-note">尚未勾选双链项，至少勾选 1 条后可应用。</p>
+              <p v-else class="skip-content-note">{{ t('organize.card.noLinksSelectedNote') }}</p>
             </div>
           </template>
 
           <!-- 合并重复记忆 -->
           <template v-else-if="isMergeDuplicates">
             <div v-if="baseEntry && mergedSourceEntries.length" class="structure-strip">
-              <span class="strip-role">保留目标</span>
-              <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+              <span class="strip-role">{{ t('organize.card.keepTarget') }}</span>
+              <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
                 {{ baseEntry.title }}
               </span>
               <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
-              <span class="strip-role">并入来源</span>
+              <span class="strip-role">{{ t('organize.card.mergeSource') }}</span>
               <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
-                <span v-if="idx > 0" class="text-muted">、</span>
-                <span class="k-compare-old" :title="`${src.title}（${src.shortId}）`">
+                <span v-if="idx > 0" class="text-muted">{{ t('organize.card.listSep') }}</span>
+                <span class="k-compare-old" :title="titleWithId(src.title, src.shortId)">
                   {{ src.title }}
                 </span>
               </template>
@@ -2128,7 +2196,7 @@ defineExpose({
                     class="k-icon-13 k-icon-muted"
                     aria-hidden="true"
                   />
-                  <span>元信息属性预览</span>
+                  <span>{{ t('organize.card.metaPreviewToggle') }}</span>
                 </span>
                 <span class="k-truncate meta-preview-summary">{{
                   metaPreviewItems.join(' / ')
@@ -2142,7 +2210,7 @@ defineExpose({
                 "
               >
                 <div v-if="hasTitleChange && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">合并后标题</span>
+                  <span class="compare-label">{{ t('organize.card.mergedTitleCompare') }}</span>
                   <span class="k-compare-old">{{ baseEntry.title }}</span>
                   <UIcon
                     :name="icons.inherits"
@@ -2153,29 +2221,25 @@ defineExpose({
                 </div>
 
                 <div v-if="hasTopicsChange && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">主题收敛</span>
-                  <span class="k-compare-old">
-                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
-                  </span>
+                  <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
+                  <span class="k-compare-old">{{ vt.topicsOld }}</span>
                   <UIcon
                     :name="icons.inherits"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">
-                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
-                  </span>
+                  <span class="k-compare-new">{{ vt.topicsNew }}</span>
                 </div>
 
                 <div v-if="isClearingSummary && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">现行概要</span>
+                  <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
                   <span class="k-compare-old">{{ baseEntry.summary }}</span>
                   <UIcon
                     :name="icons.inherits"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">已清空</span>
+                  <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
                 </div>
                 <div
                   v-else-if="suggestion.proposedSummary?.trim()"
@@ -2183,7 +2247,7 @@ defineExpose({
                 >
                   <span class="summary-preview-label">
                     <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                    <span>建议现行概要</span>
+                    <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
                   </span>
                   <p class="m-0">
                     <WikiText
@@ -2199,7 +2263,7 @@ defineExpose({
                   v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
                   class="k-compare-strip title-compare"
                 >
-                  <span class="compare-label">启动加载</span>
+                  <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
                   <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
                   <UIcon
                     :name="icons.inherits"
@@ -2215,7 +2279,7 @@ defineExpose({
                   <div class="scope-review-row">
                     <span class="scope-review-label">
                       <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                      <span>将写入场景</span>
+                      <span>{{ t('organize.card.scopeToWrite') }}</span>
                     </span>
                     <div class="scope-review-chips">
                       <template v-if="scopeTagGroups.length">
@@ -2235,7 +2299,7 @@ defineExpose({
                       </template>
                       <span v-else class="k-tag is-neutral scope-chip-universal">
                         <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>全局通用</span>
+                        <span>{{ t('organize.card.scopeGlobal') }}</span>
                       </span>
                       <span
                         v-for="label in widenedScopeLabels"
@@ -2251,7 +2315,9 @@ defineExpose({
                         class="k-tag is-info scope-chip-device"
                       >
                         <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                        <span class="scope-device-label">来源设备</span>
+                        <span class="scope-device-label">{{
+                          t('organize.card.sourceDevice')
+                        }}</span>
                         <span class="scope-device-value font-mono">{{ dev }}</span>
                       </span>
                     </div>
@@ -2259,7 +2325,7 @@ defineExpose({
                   <div v-if="effectiveDisclosure" class="scope-review-row">
                     <span class="scope-review-label">
                       <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+                      <span>{{ vt.disclosure }}</span>
                     </span>
                     <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
                   </div>
@@ -2282,13 +2348,13 @@ defineExpose({
           <!-- 提炼会话摘要 -->
           <template v-else-if="isDistillEpisode">
             <div v-if="suggestion.proposedTitle" class="structure-strip">
-              <span class="strip-role">新记忆标题</span>
+              <span class="strip-role">{{ t('organize.card.newMemoryTitle') }}</span>
               <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
             </div>
             <div v-if="suggestion.proposedSummary?.trim()" class="k-callout summary-preview">
               <span class="summary-preview-label">
                 <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                <span>建议现行概要</span>
+                <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
               </span>
               <p class="m-0">
                 <WikiText
@@ -2303,7 +2369,7 @@ defineExpose({
               <div class="scope-review-row">
                 <span class="scope-review-label">
                   <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                  <span>将写入场景</span>
+                  <span>{{ t('organize.card.scopeToWrite') }}</span>
                 </span>
                 <div class="scope-review-chips">
                   <template v-if="scopeTagGroups.length">
@@ -2323,7 +2389,7 @@ defineExpose({
                   </template>
                   <span v-else class="k-tag is-neutral scope-chip-universal">
                     <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                    <span>全局通用</span>
+                    <span>{{ t('organize.card.scopeGlobal') }}</span>
                   </span>
                   <span
                     v-for="label in widenedScopeLabels"
@@ -2339,7 +2405,7 @@ defineExpose({
                     class="k-tag is-info scope-chip-device"
                   >
                     <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                    <span class="scope-device-label">来源设备</span>
+                    <span class="scope-device-label">{{ t('organize.card.sourceDevice') }}</span>
                     <span class="scope-device-value font-mono">{{ dev }}</span>
                   </span>
                 </div>
@@ -2347,15 +2413,13 @@ defineExpose({
               <div v-if="sourceEpisodeProvenance" class="scope-review-row">
                 <span class="scope-review-label">
                   <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
-                  <span>聚合来源</span>
+                  <span>{{ t('organize.card.provenanceLabel') }}</span>
                 </span>
                 <div class="scope-review-chips tabular-nums">
-                  <span class="k-tag scope-chip">
-                    来自 {{ sourceEpisodeProvenance.episodeCount }} 条会话摘要
-                  </span>
-                  <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">
-                    涉及项目 {{ sourceEpisodeProvenance.projects.join('、') }}
-                  </span>
+                  <span class="k-tag scope-chip">{{ vt.provEps }}</span>
+                  <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">{{
+                    vt.provProj
+                  }}</span>
                   <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
                     {{ sourceEpisodeProvenance.dateRange }}
                   </span>
@@ -2364,7 +2428,7 @@ defineExpose({
               <div v-if="distillBootMode" class="scope-review-row">
                 <span class="scope-review-label">
                   <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-                  <span>建议启动加载</span>
+                  <span>{{ t('organize.card.proposedBootMode') }}</span>
                 </span>
                 <span class="k-tag is-ok">
                   <UIcon
@@ -2378,7 +2442,7 @@ defineExpose({
               <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
                 <span class="scope-review-label">
                   <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-                  <span>主题</span>
+                  <span>{{ t('organize.card.fieldTopics') }}</span>
                 </span>
                 <div class="scope-review-chips">
                   <span
@@ -2396,7 +2460,7 @@ defineExpose({
               >
                 <span class="scope-review-label">
                   <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+                  <span>{{ vt.disclosure }}</span>
                 </span>
                 <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
               </div>
@@ -2411,14 +2475,12 @@ defineExpose({
             <div v-if="baseEntry" class="structure-strip tabular-nums">
               <span class="strip-role">
                 <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
-                <span>待移入回收站</span>
+                <span>{{ t('organize.card.pendingTrashRole') }}</span>
               </span>
-              <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+              <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
                 {{ baseEntry.title }}
               </span>
-              <span class="text-xs text-muted"
-                >{{ baseEntry.content.length.toLocaleString() }} 字</span
-              >
+              <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
               <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
                 <UIcon
                   :name="bootModeIcons[effectiveBootMode(baseEntry)]"
@@ -2439,86 +2501,61 @@ defineExpose({
               v-if="showPartialChecks"
               class="partial-row"
               role="group"
-              aria-label="分项应用选择"
+              :aria-label="t('organize.card.partialGroupAria')"
             >
               <span class="partial-label">
                 <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
-                <span>分项应用</span>
+                <span>{{ t('organize.card.partialLabel') }}</span>
               </span>
               <UCheckbox
                 v-if="hasTitleChange"
                 v-model="parts.title"
                 size="sm"
-                label="规范标题"
+                :label="t('organize.card.partTitle')"
                 :disabled="busy"
                 class="part-check"
-                :ui="{
-                  root: 'items-center',
-                  wrapper: 'w-auto',
-                  label:
-                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-                }"
+                :ui="partCheckUi"
               />
               <UCheckbox
                 v-if="hasSummaryChange"
                 v-model="parts.summary"
                 size="sm"
-                label="更新现行概要"
+                :label="t('organize.card.partSummary')"
                 :disabled="busy"
                 class="part-check"
-                :ui="{
-                  root: 'items-center',
-                  wrapper: 'w-auto',
-                  label:
-                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-                }"
+                :ui="partCheckUi"
               />
               <UCheckbox
                 v-if="hasTopicsChange"
                 v-model="parts.topics"
                 size="sm"
-                label="收敛主题"
+                :label="t('organize.card.partTopics')"
                 :disabled="busy"
                 class="part-check"
-                :ui="{
-                  root: 'items-center',
-                  wrapper: 'w-auto',
-                  label:
-                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-                }"
+                :ui="partCheckUi"
               />
               <UCheckbox
                 v-if="isProposedDisclosureNew"
                 v-model="parts.disclosure"
                 size="sm"
-                label="更新召回时机"
+                :label="t('organize.card.partDisclosure')"
                 :disabled="busy"
                 class="part-check"
-                :ui="{
-                  root: 'items-center',
-                  wrapper: 'w-auto',
-                  label:
-                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-                }"
+                :ui="partCheckUi"
               />
               <UCheckbox
                 v-if="hasContentChange || hasArchivedNotes"
                 v-model="parts.content"
                 size="sm"
-                :label="hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文'"
+                :label="vt.partBody"
                 :disabled="busy"
                 class="part-check"
-                :ui="{
-                  root: 'items-center',
-                  wrapper: 'w-auto',
-                  label:
-                    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-                }"
+                :ui="partCheckUi"
               />
             </div>
 
             <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
-              已跳过正文改动
+              {{ t('organize.card.skippedContentNote') }}
             </p>
             <DiffViewer
               v-else-if="compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
@@ -2551,7 +2588,7 @@ defineExpose({
                     class="k-icon-13 k-icon-muted"
                     aria-hidden="true"
                   />
-                  <span>元信息属性预览</span>
+                  <span>{{ t('organize.card.metaPreviewToggle') }}</span>
                 </span>
                 <span class="k-truncate meta-preview-summary">{{
                   metaPreviewItems.join(' / ')
@@ -2568,7 +2605,7 @@ defineExpose({
                   v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
                   class="k-compare-strip title-compare"
                 >
-                  <span class="compare-label">标题调整</span>
+                  <span class="compare-label">{{ t('organize.card.titleCompare') }}</span>
                   <span class="k-compare-old">{{ baseEntry.title }}</span>
                   <UIcon
                     :name="icons.inherits"
@@ -2582,32 +2619,28 @@ defineExpose({
                   v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
                   class="k-compare-strip title-compare"
                 >
-                  <span class="compare-label">主题收敛</span>
-                  <span class="k-compare-old">
-                    {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
-                  </span>
+                  <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
+                  <span class="k-compare-old">{{ vt.topicsOld }}</span>
                   <UIcon
                     :name="icons.inherits"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">
-                    {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
-                  </span>
+                  <span class="k-compare-new">{{ vt.topicsNew }}</span>
                 </div>
 
                 <div
                   v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
                   class="k-compare-strip title-compare"
                 >
-                  <span class="compare-label">现行概要</span>
+                  <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
                   <span class="k-compare-old">{{ baseEntry.summary }}</span>
                   <UIcon
                     :name="icons.inherits"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
-                  <span class="k-compare-new">已清空</span>
+                  <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
                 </div>
                 <div
                   v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
@@ -2615,7 +2648,7 @@ defineExpose({
                 >
                   <span class="summary-preview-label">
                     <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                    <span>建议现行概要</span>
+                    <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
                   </span>
                   <p class="m-0">
                     <WikiText
@@ -2631,7 +2664,7 @@ defineExpose({
                   v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
                   class="k-compare-strip title-compare"
                 >
-                  <span class="compare-label">启动加载</span>
+                  <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
                   <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
                   <UIcon
                     :name="icons.inherits"
@@ -2647,7 +2680,7 @@ defineExpose({
                   <div class="scope-review-row">
                     <span class="scope-review-label">
                       <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                      <span>将写入场景</span>
+                      <span>{{ t('organize.card.scopeToWrite') }}</span>
                     </span>
                     <div class="scope-review-chips">
                       <template v-if="scopeTagGroups.length">
@@ -2667,7 +2700,7 @@ defineExpose({
                       </template>
                       <span v-else class="k-tag is-neutral scope-chip-universal">
                         <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>全局通用</span>
+                        <span>{{ t('organize.card.scopeGlobal') }}</span>
                       </span>
                       <span
                         v-for="label in widenedScopeLabels"
@@ -2683,7 +2716,9 @@ defineExpose({
                         class="k-tag is-info scope-chip-device"
                       >
                         <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                        <span class="scope-device-label">来源设备</span>
+                        <span class="scope-device-label">{{
+                          t('organize.card.sourceDevice')
+                        }}</span>
                         <span class="scope-device-value font-mono">{{ dev }}</span>
                       </span>
                     </div>
@@ -2694,7 +2729,7 @@ defineExpose({
                   >
                     <span class="scope-review-label">
                       <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+                      <span>{{ vt.disclosure }}</span>
                     </span>
                     <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
                   </div>
@@ -2734,7 +2769,7 @@ defineExpose({
                   aria-hidden="true"
                 />
                 <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+                <span>{{ vt.archived }}</span>
               </span>
             </summary>
             <ul class="k-disclosure-body archived-list">
@@ -2755,8 +2790,8 @@ defineExpose({
                 size="sm"
                 :maxlength="REVISE_INSTRUCTION_MAX"
                 :disabled="busy || disabled || reviseBusy"
-                placeholder="输入一句修订说明，如：仅限家里 home-24 主机，收紧环境标签"
-                aria-label="修订说明"
+                :placeholder="t('organize.card.revisePlaceholder')"
+                :aria-label="t('organize.card.reviseAria')"
                 class="revise-input"
                 @keydown="onReviseKeydown"
               />
@@ -2769,7 +2804,7 @@ defineExpose({
                 :disabled="busy || disabled || reviseBusy || !reviseInstruction.trim()"
                 @click="submitRevise"
               >
-                按说明修订
+                {{ t('organize.card.reviseAction') }}
               </UButton>
               <UButton
                 v-if="reviseBusy"
@@ -2779,7 +2814,7 @@ defineExpose({
                 :icon="icons.cancel"
                 @click="cancelRevise"
               >
-                取消修订
+                {{ t('organize.card.cancelRevise') }}
               </UButton>
             </div>
             <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
@@ -2788,7 +2823,7 @@ defineExpose({
       </div>
     </div>
 
-    <footer class="workbench-decision-bar" aria-label="审校操作">
+    <footer class="workbench-decision-bar" :aria-label="t('organize.card.decisionBarAria')">
       <div class="decision-bar-inner">
         <div class="decision-actions">
           <template v-if="!editing">
@@ -2821,7 +2856,7 @@ defineExpose({
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('recalculate')"
               >
-                重算
+                {{ t('organize.card.recalculateShort') }}
               </UButton>
               <UButton
                 v-else-if="!isMarkStale && !isLinkEntries"
@@ -2833,7 +2868,7 @@ defineExpose({
                 class="shrink-0 whitespace-nowrap"
                 @click="openEditor"
               >
-                编辑
+                {{ t('organize.card.editShort') }}
               </UButton>
               <UButton
                 v-else
@@ -2845,7 +2880,7 @@ defineExpose({
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('dismiss', suggestion.id)"
               >
-                忽略
+                {{ t('organize.card.dismiss') }}
               </UButton>
               <UDropdownMenu
                 v-if="mobileMoreMenuItems.length"
@@ -2858,10 +2893,10 @@ defineExpose({
                   color="neutral"
                   variant="outline"
                   :trailing-icon="icons.chevronDown"
-                  aria-label="更多审校操作"
+                  :aria-label="t('organize.card.moreActionsAria')"
                   class="shrink-0 whitespace-nowrap"
                 >
-                  更多
+                  {{ t('organize.card.more') }}
                 </UButton>
               </UDropdownMenu>
             </template>
@@ -2875,7 +2910,7 @@ defineExpose({
                 :disabled="busy || disabled || reviseBusy"
                 @click="emit('recalculate')"
               >
-                仅重算此记忆
+                {{ t('organize.card.recalculateOnly') }}
               </UButton>
               <UButton
                 v-if="!isMarkStale && !isLinkEntries"
@@ -2886,7 +2921,7 @@ defineExpose({
                 :disabled="busy || disabled || reviseBusy || isTargetDeleted"
                 @click="openEditor"
               >
-                <span>编辑后应用</span>
+                <span>{{ t('organize.card.deltaEdit') }}</span>
                 <span class="k-kbd-hint" aria-hidden="true">
                   <UKbd value="e" variant="subtle" />
                 </span>
@@ -2899,7 +2934,7 @@ defineExpose({
                 :disabled="busy || disabled || reviseBusy"
                 @click="emit('dismiss', suggestion.id)"
               >
-                <span>忽略</span>
+                <span>{{ t('organize.card.dismiss') }}</span>
                 <span class="k-kbd-hint" aria-hidden="true">
                   <UKbd value="d" variant="subtle" />
                 </span>
@@ -2914,7 +2949,7 @@ defineExpose({
               :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
               @click="applyEdited"
             >
-              保存并应用
+              {{ t('organize.card.saveAndApply') }}
             </UButton>
             <UButton
               size="sm"
@@ -2924,7 +2959,7 @@ defineExpose({
               :disabled="busy || disabled || reviseBusy"
               @click="requestCloseEditor"
             >
-              <span>退出编辑</span>
+              <span>{{ t('organize.card.exitEdit') }}</span>
               <span class="k-kbd-hint" aria-hidden="true">
                 <UKbd value="escape" variant="subtle" />
               </span>
@@ -2933,7 +2968,7 @@ defineExpose({
         </div>
 
         <div v-if="position && totalCount" class="decision-meta tabular-nums">
-          <span class="decision-pos"> 第 {{ position }} / {{ totalCount }} 条 </span>
+          <span class="decision-pos">{{ vt.pos }}</span>
         </div>
       </div>
     </footer>
@@ -2949,7 +2984,7 @@ defineExpose({
         </span>
         <span
           class="card-target-title"
-          :title="baseEntry ? `${displayTitle}（${baseEntry.shortId}）` : displayTitle"
+          :title="baseEntry ? titleWithId(displayTitle, baseEntry.shortId) : displayTitle"
         >
           {{ displayTitle }}
         </span>
@@ -2963,7 +2998,7 @@ defineExpose({
             class="k-icon-11"
             aria-hidden="true"
           />
-          <span>常驻</span>
+          <span>{{ t('organize.card.pinnedTag') }}</span>
         </span>
       </div>
       <time
@@ -2981,7 +3016,7 @@ defineExpose({
 
     <!-- 整理发现的疑似明文凭据告警 -->
     <NoteLine v-if="suggestionSecretWarnings.length" tone="warning" flush :icon="icons.shieldAlert">
-      检测到 {{ suggestionSecretWarnings.length }} 处疑似明文凭据，建议改存托管凭据并用占位符替换。
+      {{ vt.secrets }}
       <template #detail>
         <span class="secret-warn-list">
           <span v-for="(w, idx) in suggestionSecretWarnings" :key="idx" class="secret-warn-item">
@@ -3002,7 +3037,7 @@ defineExpose({
           :icon="icons.edit"
           :to="entryRoute(baseEntry.shortId)"
         >
-          前往编辑并转存
+          {{ t('organize.card.editAndSaveSecret') }}
         </UButton>
         <UButton
           v-else-if="!editing && !isMarkStale && !isLinkEntries"
@@ -3012,7 +3047,7 @@ defineExpose({
           :icon="icons.edit"
           @click="openEditor"
         >
-          编辑并替换
+          {{ t('organize.card.editAndReplace') }}
         </UButton>
         <UButton
           size="xs"
@@ -3021,7 +3056,7 @@ defineExpose({
           :icon="icons.credentials"
           :to="{ name: 'credentials', query: { new: '1' } }"
         >
-          新建凭据
+          {{ t('organize.card.newCredential') }}
         </UButton>
       </template>
     </NoteLine>
@@ -3033,7 +3068,7 @@ defineExpose({
           <div class="revise-preview-head">
             <span class="revise-preview-lead">
               <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>已按说明修订草稿</span>
+              <span>{{ t('organize.card.revisedDraftHeading') }}</span>
             </span>
             <UButton
               size="xs"
@@ -3042,7 +3077,7 @@ defineExpose({
               :icon="showRevisedDiff ? icons.chevronUp : icons.compare"
               @click="showRevisedDiff = !showRevisedDiff"
             >
-              {{ showRevisedDiff ? '收起对比' : '查看对比' }}
+              {{ vt.revDiff }}
             </UButton>
           </div>
           <p class="revise-preview-reason">
@@ -3058,7 +3093,7 @@ defineExpose({
             :context="3"
             :expand-step="10"
             max-height="16rem"
-            empty-text="正文无变更，已更新草稿属性"
+            :empty-text="t('organize.card.reviseDiffEmpty')"
           />
         </div>
         <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
@@ -3072,7 +3107,7 @@ defineExpose({
               :disabled="busy || disabled || reviseBusy"
               @click="loadLatestBaseContent"
             >
-              加载最新原正文
+              {{ t('organize.card.loadLatestBody') }}
             </UButton>
             <UButton
               size="xs"
@@ -3081,7 +3116,7 @@ defineExpose({
               :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
               @click="showEditLatestDiff = !showEditLatestDiff"
             >
-              {{ showEditLatestDiff ? '收起对比' : '对比最新原正文' }}
+              {{ vt.latDiff }}
             </UButton>
           </template>
         </NoteLine>
@@ -3092,38 +3127,38 @@ defineExpose({
           :context="3"
           :expand-step="10"
           max-height="16rem"
-          empty-text="当前编辑正文与原记忆最新正文一致"
+          :empty-text="t('organize.card.latestDiffEmpty')"
         />
         <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="标题">
+          <UFormField :label="t('organize.card.fieldTitle')">
             <template #label>
               <span class="field-label">
                 <UIcon :name="icons.heading" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>标题</span>
+                <span>{{ t('organize.card.fieldTitle') }}</span>
               </span>
             </template>
             <UInput v-model="draft.title" :maxlength="ENTRY_TITLE_MAX" class="w-full" />
           </UFormField>
-          <UFormField label="主题">
+          <UFormField :label="t('organize.card.fieldTopics')">
             <template #label>
               <span class="field-label">
                 <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>主题</span>
+                <span>{{ t('organize.card.fieldTopics') }}</span>
               </span>
             </template>
             <UInputTags
               v-model="draft.topics"
               add-on-blur
-              placeholder="输入后回车"
+              :placeholder="t('organize.card.topicsPlaceholder')"
               class="w-full"
             />
           </UFormField>
         </div>
-        <UFormField label="现行概要（可选）">
+        <UFormField :label="t('organize.card.fieldSummaryOptional')">
           <template #label>
             <span class="field-label">
               <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>现行概要（可选）</span>
+              <span>{{ t('organize.card.fieldSummaryOptional') }}</span>
             </span>
           </template>
           <UTextarea
@@ -3136,45 +3171,45 @@ defineExpose({
           />
         </UFormField>
         <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
-        <UFormField label="正文">
+        <UFormField :label="t('organize.card.fieldContent')">
           <template #label>
             <span class="field-label">
               <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>正文</span>
+              <span>{{ t('organize.card.fieldContent') }}</span>
             </span>
           </template>
           <UTextarea v-model="draft.content" :rows="8" autoresize class="w-full font-mono" />
         </UFormField>
         <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="召回时机（可选）">
+          <UFormField :label="t('organize.card.fieldDisclosureOptional')">
             <UInput v-model="draft.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
           </UFormField>
-          <UFormField label="变更说明（可选）">
+          <UFormField :label="t('organize.card.fieldChangeSummaryOptional')">
             <UInput v-model="draft.changeSummary" :maxlength="CHANGE_SUMMARY_MAX" class="w-full" />
           </UFormField>
         </div>
-        <UFormField label="适用场景">
+        <UFormField :label="t('organize.card.fieldScope')">
           <SceneScopePicker v-model="draftScope" />
         </UFormField>
         <div class="flex flex-wrap items-center gap-6">
-          <UFormField label="启动加载方式">
+          <UFormField :label="t('organize.card.fieldBootMode')">
             <template #label>
               <span class="field-label">
                 <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>启动加载方式</span>
+                <span>{{ t('organize.card.fieldBootMode') }}</span>
               </span>
             </template>
             <SegmentedChoice
               v-model="draft.bootMode"
               :items="bootModeChoices"
-              label="启动加载方式"
+              :label="t('organize.card.fieldBootMode')"
               compact
             />
           </UFormField>
           <USwitch
             v-if="hasArchivedNotes"
             v-model="draft.applyArchivedNotes"
-            label="将剥离的历史说明写入版本历史"
+            :label="t('organize.card.archiveNotesSwitch')"
           />
         </div>
         <p v-if="editValidationProblem" class="text-xs text-error" role="alert">
@@ -3187,12 +3222,12 @@ defineExpose({
         <div v-if="baseEntry" class="structure-strip tabular-nums">
           <span class="strip-role">
             <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
-            <span>待移入回收站</span>
+            <span>{{ t('organize.card.pendingTrashRole') }}</span>
           </span>
-          <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+          <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
             {{ baseEntry.title }}
           </span>
-          <span class="text-xs text-muted">{{ baseEntry.content.length.toLocaleString() }} 字</span>
+          <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
           <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
             <UIcon
               :name="bootModeIcons[effectiveBootMode(baseEntry)]"
@@ -3204,7 +3239,7 @@ defineExpose({
         </div>
         <div class="k-guard impact-bar is-err">
           <UIcon :name="icons.warning" class="k-icon-14 impact-icon" aria-hidden="true" />
-          <span>移入回收站后不再参与召回</span>
+          <span>{{ t('organize.card.impactMarkStale') }}</span>
         </div>
         <pre v-if="baseEntry?.content" class="k-code-box preview-box">{{ baseEntry.content }}</pre>
       </template>
@@ -3215,15 +3250,15 @@ defineExpose({
           v-if="isMergeDuplicates && baseEntry && mergedSourceEntries.length"
           class="structure-strip"
         >
-          <span class="strip-role">保留目标</span>
-          <span class="k-compare-new" :title="`${baseEntry.title}（${baseEntry.shortId}）`">
+          <span class="strip-role">{{ t('organize.card.keepTarget') }}</span>
+          <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
             {{ baseEntry.title }}
           </span>
           <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="strip-role">并入来源</span>
+          <span class="strip-role">{{ t('organize.card.mergeSource') }}</span>
           <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
-            <span v-if="idx > 0" class="text-muted">、</span>
-            <span class="k-compare-old" :title="`${src.title}（${src.shortId}）`">
+            <span v-if="idx > 0" class="text-muted">{{ t('organize.card.listSep') }}</span>
+            <span class="k-compare-old" :title="titleWithId(src.title, src.shortId)">
               {{ src.title }}
             </span>
           </template>
@@ -3234,7 +3269,7 @@ defineExpose({
           v-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode"
           class="k-compare-strip title-compare"
         >
-          <span class="compare-label">启动加载调整</span>
+          <span class="compare-label">{{ t('organize.card.bootModeAdjust') }}</span>
           <span class="k-compare-old compare-mode">
             <UIcon :name="bootModeIcons[currentBootMode]" class="k-icon-13" aria-hidden="true" />
             <span>{{ bootModeLabels[currentBootMode] }}</span>
@@ -3254,7 +3289,7 @@ defineExpose({
         <div v-if="isLinkEntries && suggestion.proposedLinks?.length" class="card-links-wrap">
           <span class="sub-eyebrow">
             <UIcon :name="icons.links" class="k-icon-13" aria-hidden="true" />
-            <span>建议追加的双链</span>
+            <span>{{ t('organize.card.deltaLinks') }}</span>
           </span>
           <ul class="link-checklist">
             <li
@@ -3265,7 +3300,7 @@ defineExpose({
               <div class="link-check-label">
                 <label class="link-check-hit" @click.stop>
                   <UCheckbox
-                    :aria-label="`选择关联「${link.targetTitle || link.targetShortId}」`"
+                    :aria-label="selectLinkAria(link)"
                     :model-value="selectedLinkShortIds.includes(link.targetShortId)"
                     :disabled="busy"
                     @update:model-value="toggleProposedLink(link.targetShortId)"
@@ -3278,16 +3313,16 @@ defineExpose({
                       class="link-target-link text-primary font-medium"
                       :title="
                         link.targetTitle
-                          ? `${link.targetTitle}（${link.targetShortId}）`
+                          ? titleWithId(link.targetTitle, link.targetShortId)
                           : link.targetShortId
                       "
                     >
                       {{ link.targetTitle || link.targetShortId }}
                     </RouterLink>
                     <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
-                    <span v-if="link.anchorHeading" class="text-xs text-muted">
-                      小节：{{ link.anchorHeading }}
-                    </span>
+                    <span v-if="link.anchorHeading" class="text-xs text-muted">{{
+                      anchorSectionText(link.anchorHeading)
+                    }}</span>
                   </span>
                   <p v-if="link.reason" class="link-reason">
                     <WikiText
@@ -3304,80 +3339,60 @@ defineExpose({
         </div>
 
         <!-- 规范与精简分项勾选 -->
-        <div v-if="showPartialChecks" class="partial-row" role="group" aria-label="分项应用选择">
+        <div
+          v-if="showPartialChecks"
+          class="partial-row"
+          role="group"
+          :aria-label="t('organize.card.partialGroupAria')"
+        >
           <span class="partial-label">
             <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
-            <span>分项应用</span>
+            <span>{{ t('organize.card.partialLabel') }}</span>
           </span>
           <UCheckbox
             v-if="hasTitleChange"
             v-model="parts.title"
             size="sm"
-            label="规范标题"
+            :label="t('organize.card.partTitle')"
             :disabled="busy"
             class="part-check"
-            :ui="{
-              root: 'items-center',
-              wrapper: 'w-auto',
-              label:
-                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-            }"
+            :ui="partCheckUi"
           />
           <UCheckbox
             v-if="hasSummaryChange"
             v-model="parts.summary"
             size="sm"
-            label="更新现行概要"
+            :label="t('organize.card.partSummary')"
             :disabled="busy"
             class="part-check"
-            :ui="{
-              root: 'items-center',
-              wrapper: 'w-auto',
-              label:
-                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-            }"
+            :ui="partCheckUi"
           />
           <UCheckbox
             v-if="hasTopicsChange"
             v-model="parts.topics"
             size="sm"
-            label="收敛主题"
+            :label="t('organize.card.partTopics')"
             :disabled="busy"
             class="part-check"
-            :ui="{
-              root: 'items-center',
-              wrapper: 'w-auto',
-              label:
-                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-            }"
+            :ui="partCheckUi"
           />
           <UCheckbox
             v-if="isProposedDisclosureNew"
             v-model="parts.disclosure"
             size="sm"
-            label="更新召回时机"
+            :label="t('organize.card.partDisclosure')"
             :disabled="busy"
             class="part-check"
-            :ui="{
-              root: 'items-center',
-              wrapper: 'w-auto',
-              label:
-                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-            }"
+            :ui="partCheckUi"
           />
           <UCheckbox
             v-if="hasContentChange || hasArchivedNotes"
             v-model="parts.content"
             size="sm"
-            :label="hasArchivedNotes ? '精简正文并归档历史说明' : '精简正文'"
+            :label="vt.partBody"
             :disabled="busy"
             class="part-check"
-            :ui="{
-              root: 'items-center',
-              wrapper: 'w-auto',
-              label:
-                'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-            }"
+            :ui="partCheckUi"
           />
         </div>
 
@@ -3386,7 +3401,7 @@ defineExpose({
           v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
           class="k-compare-strip title-compare"
         >
-          <span class="compare-label">标题调整</span>
+          <span class="compare-label">{{ t('organize.card.titleCompare') }}</span>
           <span class="k-compare-old">{{ baseEntry.title }}</span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
           <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
@@ -3396,14 +3411,10 @@ defineExpose({
           v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
           class="k-compare-strip title-compare"
         >
-          <span class="compare-label">主题收敛</span>
-          <span class="k-compare-old">
-            {{ baseEntry.topics.length ? baseEntry.topics.join('、') : '未设置' }}
-          </span>
+          <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
+          <span class="k-compare-old">{{ vt.topicsOld }}</span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">
-            {{ effectiveTopics.length ? effectiveTopics.join('、') : '已清空' }}
-          </span>
+          <span class="k-compare-new">{{ vt.topicsNew }}</span>
         </div>
 
         <!-- 建议现行概要预览 -->
@@ -3411,10 +3422,10 @@ defineExpose({
           v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
           class="k-compare-strip title-compare"
         >
-          <span class="compare-label">现行概要</span>
+          <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
           <span class="k-compare-old">{{ baseEntry.summary }}</span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">已清空</span>
+          <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
         </div>
         <div
           v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
@@ -3422,7 +3433,7 @@ defineExpose({
         >
           <span class="summary-preview-label">
             <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-            <span>建议现行概要</span>
+            <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
           </span>
           <p class="m-0">
             <WikiText
@@ -3438,7 +3449,7 @@ defineExpose({
           v-if="!isAdjustBootMode && hasBootModeChange && baseEntry && suggestion.proposedBootMode"
           class="k-compare-strip title-compare"
         >
-          <span class="compare-label">启动加载</span>
+          <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
           <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
           <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
           <span class="k-compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
@@ -3449,7 +3460,7 @@ defineExpose({
           <div class="scope-review-row">
             <span class="scope-review-label">
               <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-              <span>将写入场景</span>
+              <span>{{ t('organize.card.scopeToWrite') }}</span>
             </span>
             <div class="scope-review-chips">
               <template v-if="scopeTagGroups.length">
@@ -3469,7 +3480,7 @@ defineExpose({
               </template>
               <span v-else class="k-tag is-neutral scope-chip-universal">
                 <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                <span>全局通用</span>
+                <span>{{ t('organize.card.scopeGlobal') }}</span>
               </span>
               <span
                 v-for="label in widenedScopeLabels"
@@ -3485,7 +3496,7 @@ defineExpose({
                 class="k-tag is-info scope-chip-device"
               >
                 <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                <span class="scope-device-label">来源设备</span>
+                <span class="scope-device-label">{{ t('organize.card.sourceDevice') }}</span>
                 <span class="scope-device-value font-mono">{{ dev }}</span>
               </span>
             </div>
@@ -3493,15 +3504,13 @@ defineExpose({
           <div v-if="sourceEpisodeProvenance" class="scope-review-row">
             <span class="scope-review-label">
               <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
-              <span>聚合来源</span>
+              <span>{{ t('organize.card.provenanceLabel') }}</span>
             </span>
             <div class="scope-review-chips tabular-nums">
-              <span class="k-tag scope-chip">
-                来自 {{ sourceEpisodeProvenance.episodeCount }} 条会话摘要
-              </span>
-              <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">
-                涉及项目 {{ sourceEpisodeProvenance.projects.join('、') }}
-              </span>
+              <span class="k-tag scope-chip">{{ vt.provEps }}</span>
+              <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">{{
+                vt.provProj
+              }}</span>
               <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
                 {{ sourceEpisodeProvenance.dateRange }}
               </span>
@@ -3510,7 +3519,7 @@ defineExpose({
           <div v-if="distillBootMode" class="scope-review-row">
             <span class="scope-review-label">
               <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-              <span>建议启动加载</span>
+              <span>{{ t('organize.card.proposedBootMode') }}</span>
             </span>
             <span class="k-tag is-ok">
               <UIcon :name="bootModeIcons[distillBootMode]" class="k-icon-12" aria-hidden="true" />
@@ -3520,7 +3529,7 @@ defineExpose({
           <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
             <span class="scope-review-label">
               <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-              <span>主题</span>
+              <span>{{ t('organize.card.fieldTopics') }}</span>
             </span>
             <div class="scope-review-chips">
               <span v-for="tag in effectiveTopics" :key="`topic:${tag}`" class="k-tag scope-chip">
@@ -3531,7 +3540,7 @@ defineExpose({
           <div v-if="effectiveDisclosure && (!isTidy || parts.disclosure)" class="scope-review-row">
             <span class="scope-review-label">
               <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-              <span>{{ isProposedDisclosureNew ? '建议召回时机' : '召回时机' }}</span>
+              <span>{{ vt.disclosure }}</span>
             </span>
             <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
           </div>
@@ -3539,7 +3548,7 @@ defineExpose({
 
         <!-- 正文对比 / 预览 -->
         <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
-          已跳过正文改动
+          {{ t('organize.card.skippedContentNote') }}
         </p>
         <DiffViewer
           v-else-if="effectiveProposedContent !== null && hasDiffChanges"
@@ -3567,7 +3576,7 @@ defineExpose({
               aria-hidden="true"
             />
             <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-            <span>将写入版本历史的归档说明（{{ suggestion.archivedNotes!.length }} 条）</span>
+            <span>{{ vt.archived }}</span>
           </span>
         </summary>
         <ul class="k-disclosure-body archived-list">
@@ -3588,8 +3597,8 @@ defineExpose({
             size="sm"
             :maxlength="REVISE_INSTRUCTION_MAX"
             :disabled="busy || disabled || reviseBusy"
-            placeholder="输入一句修订说明，如：仅限家里 home-24 主机，收紧环境标签"
-            aria-label="修订说明"
+            :placeholder="t('organize.card.revisePlaceholder')"
+            :aria-label="t('organize.card.reviseAria')"
             class="revise-input"
             @keydown="onReviseKeydown"
           />
@@ -3602,7 +3611,7 @@ defineExpose({
             :disabled="busy || disabled || reviseBusy || !reviseInstruction.trim()"
             @click="submitRevise"
           >
-            按说明修订
+            {{ t('organize.card.reviseAction') }}
           </UButton>
           <UButton
             v-if="reviseBusy"
@@ -3612,7 +3621,7 @@ defineExpose({
             :icon="icons.cancel"
             @click="cancelRevise"
           >
-            取消修订
+            {{ t('organize.card.cancelRevise') }}
           </UButton>
         </div>
         <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
@@ -3623,7 +3632,7 @@ defineExpose({
     <p class="card-reason">
       <span class="card-reason-prefix">
         <UIcon :name="icons.lightbulb" class="k-icon-13" aria-hidden="true" />
-        <span>整理依据：</span>
+        <span>{{ t('organize.card.reasonLabel') }}</span>
       </span>
       <WikiText :text="suggestion.reason" :titles="knownTitles" :mark-missing="false" compact />
     </p>
@@ -3631,14 +3640,14 @@ defineExpose({
     <div v-if="suggestion.entries.length > 1" class="card-affected">
       <span class="sub-eyebrow">
         <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-        <span>涉及记忆</span>
+        <span>{{ t('organize.card.involvedAria') }}</span>
       </span>
       <ul class="card-affected-list">
         <li v-for="entry in suggestion.entries" :key="entry.id">
           <RouterLink
             :to="entryRoute(entry.shortId)"
             class="card-affected-link text-primary"
-            :title="`${entry.title}（${entry.shortId}）`"
+            :title="titleWithId(entry.title, entry.shortId)"
           >
             {{ entry.title }}
           </RouterLink>
@@ -3653,15 +3662,15 @@ defineExpose({
               class="k-icon-11"
               aria-hidden="true"
             />
-            <span>常驻</span>
+            <span>{{ t('organize.card.pinnedTag') }}</span>
           </span>
           <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
             <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
-            <span>保留目标</span>
+            <span>{{ t('organize.card.keepTarget') }}</span>
           </span>
           <span v-else-if="isMergeDuplicates" class="k-tag is-err">
             <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
-            <span>待并入</span>
+            <span>{{ t('organize.card.toMerge') }}</span>
           </span>
         </li>
       </ul>
@@ -3673,9 +3682,7 @@ defineExpose({
       tone="warning"
       flush
     >
-      另有
-      {{ suggestion.affectedBacklinkCount }}
-      条记忆引用了待合并记忆，应用合并时会自动将反链重定向至保留目标。
+      {{ vt.backlinks }}
     </NoteLine>
 
     <!-- 完整性护栏条 -->
@@ -3700,16 +3707,9 @@ defineExpose({
         />
         {{ integrityMessage }}
       </span>
-      <span v-if="showLinksMetric" class="guard-meta">
-        双链 {{ integrity.linksBefore }} → {{ integrity.linksAfter }}
-      </span>
-      <span v-if="showCredsMetric" class="guard-meta">
-        凭据占位符 {{ integrity.credsBefore }} → {{ integrity.credsAfter }}
-      </span>
-      <span v-if="lengthDelta" class="guard-meta">
-        篇幅 {{ lengthDelta.before.toLocaleString() }} →
-        {{ lengthDelta.after.toLocaleString() }} 字（{{ lengthDelta.deltaText }}）
-      </span>
+      <span v-if="showLinksMetric" class="guard-meta">{{ vt.links }}</span>
+      <span v-if="showCredsMetric" class="guard-meta">{{ vt.creds }}</span>
+      <span v-if="lengthDelta" class="guard-meta">{{ vt.len }}</span>
     </div>
 
     <footer class="card-actions">
@@ -3733,7 +3733,7 @@ defineExpose({
           :disabled="busy || disabled || reviseBusy || isTargetDeleted"
           @click="openEditor"
         >
-          编辑后应用
+          {{ t('organize.card.deltaEdit') }}
         </UButton>
         <UButton
           size="sm"
@@ -3743,7 +3743,7 @@ defineExpose({
           :disabled="busy || disabled || reviseBusy"
           @click="emit('dismiss', suggestion.id)"
         >
-          忽略
+          {{ t('organize.card.dismiss') }}
         </UButton>
       </template>
       <template v-else>
@@ -3754,7 +3754,7 @@ defineExpose({
           :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
           @click="applyEdited"
         >
-          保存并应用
+          {{ t('organize.card.saveAndApply') }}
         </UButton>
         <UButton
           size="sm"
@@ -3764,7 +3764,7 @@ defineExpose({
           :disabled="busy || disabled || reviseBusy"
           @click="requestCloseEditor"
         >
-          退出编辑
+          {{ t('organize.card.exitEdit') }}
         </UButton>
       </template>
     </footer>
@@ -3776,17 +3776,17 @@ defineExpose({
     :initial-match="captureTarget"
     :default-realms="draftScope.realms"
     silent-success-toast
-    title="转存为托管凭据并替换"
-    action-label="保存并替换"
+    :title="t('organize.card.captureModalTitle')"
+    :action-label="t('organize.card.captureModalAction')"
     @saved="onEditSecretSaved"
   />
   <ConsequenceModal
     :open="pendingSecretConfirm !== null"
     tone="error"
-    title="仍应用含疑似明文凭据的建议？"
+    :title="t('organize.card.secretConfirmTitle')"
     :title-icon="icons.shieldAlert"
     :consequences="secretConfirmConsequences"
-    action="仍以明文应用"
+    :action="t('organize.card.secretConfirmAction')"
     :action-icon="icons.warning"
     :busy="busy"
     @confirm="confirmSecretApply"

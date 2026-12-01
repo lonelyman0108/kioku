@@ -1,25 +1,37 @@
-# 文档索引
+# Documentation Index
 
-| 文档 | 说明 |
+## User-Facing Documentation (English Default)
+
+| Document | Description |
 |---|---|
-| [design.md](design.md) | 总体设计：12 张扁平表、在场引擎、托管凭据、接入协议、界面用语 |
-| [deploy.md](deploy.md) | 部署与运维：反向代理、数据库初始化、升级与回滚、主密钥轮换、配置项 |
-| [SETUP.md](SETUP.md) | 仓库与平台设置、secrets 名字、runner label、部署位置、重建步骤 |
-| [plans/PLAN.md](plans/PLAN.md) | 计划模板：新主题复制一份改名，全生命周期持续勾选 |
-| [adr/0000-template.md](adr/0000-template.md) | ADR 模板：长期决策，每篇一屏以内 |
+| [../README.md](../README.md) | Project overview, core capabilities, quick start, client integration, and development (English default) |
+| [../README.zh-CN.md](../README.zh-CN.md) | Project overview & quick start in Simplified Chinese (简体中文) |
+| [../README.zh-TW.md](../README.zh-TW.md) | Project overview & quick start in Traditional Chinese (繁體中文) |
+| [deploy.md](deploy.md) | Deployment & operations: Docker images, source builds, reverse proxy, database & PgBouncer, language (`KIOKU_LOCALE`), models, backup/migration, upgrades & rollbacks, master key rotation, configuration reference |
+| [SETUP.md](SETUP.md) | Repository & GitHub platform configuration, secrets, runners, container registries, local test database, and rebuild steps |
 
-## 哪个问题以哪份为准
+## Internal Architecture, Plans & Contributor Docs (in Chinese)
 
-| 问题 | 以哪份为准 |
+> Note: Internal design specifications, Architecture Decision Records (ADRs), working plans, and contributor/agent guidelines are authored in Simplified Chinese.
+
+| Document | Description |
 |---|---|
-| 这个项目是什么、怎么跑 | `README.md` |
-| 怎么部署、备份、升级 | `docs/deploy.md` |
-| 人怎么提交、开 PR、发版 | `CONTRIBUTING.md` |
-| agent 怎么干活、有哪些禁区和坑 | `AGENTS.md`（`CLAUDE.md` 只引用它） |
-| 平台和机器怎么设置、怎么重建 | `docs/SETUP.md` |
-| 为什么这样设计 | `docs/adr/NNNN-*.md` |
-| 正在推进的计划和进度 | `docs/plans/<主题>.md` |
-| 每个版本改了什么 | `CHANGELOG.md` 与 GitHub Release |
-| 总体设计 | `docs/design.md` |
+| [design.md](design.md) | System architecture & design specification: 12 flat tables, Presence Engine, managed credentials, integration protocols, and UI copy rules *(in Chinese)* |
+| [plans/PLAN.md](plans/PLAN.md) | Plan template: copy and rename for a new workstream, tracking progress across its lifecycle *(in Chinese)* |
+| [adr/0000-template.md](adr/0000-template.md) | ADR template for long-term architectural decisions, kept within one screen *(in Chinese)* |
 
-已完成或被取代的文档用 `git mv` 移到 `docs/archive/`，第一行注明归档日期和原因。
+## Source of Truth by Question
+
+| Question | Source of Truth |
+|---|---|
+| What is Kioku and how do I run it? | [`README.md`](../README.md) ([简体中文](../README.zh-CN.md) · [繁體中文](../README.zh-TW.md)) |
+| How do I deploy, configure, back up, upgrade, or rotate keys? | [`docs/deploy.md`](deploy.md) |
+| How are GitHub settings, secrets, runners, and registries configured? | [`docs/SETUP.md`](SETUP.md) |
+| How do humans commit, open PRs, and cut releases? | [`CONTRIBUTING.md`](../CONTRIBUTING.md) *(in Chinese)* |
+| How do agents work in this repo, and what are the guardrails and pitfalls? | [`AGENTS.md`](../AGENTS.md) (`CLAUDE.md` only references it) *(in Chinese)* |
+| What is the overall system design? | [`docs/design.md`](design.md) *(in Chinese)* |
+| Why was a long-term architectural decision made? | `docs/adr/NNNN-*.md` *(in Chinese)* |
+| What are the active plans and current progress? | `docs/plans/<topic>.md` *(in Chinese)* |
+| What changed in each release? | [`CHANGELOG.md`](../CHANGELOG.md) & GitHub Releases |
+
+Completed or superseded documents are moved to `docs/archive/` with `git mv`, noting the archive date and reason on the first line.

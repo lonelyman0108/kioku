@@ -16,6 +16,7 @@ import {
   type HistoryNatureFilter,
   type HistorySourceFilter,
 } from '../historyTimeline'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { eventTypeIcons } from '../labels'
 import { formatRelative, formatTime } from '../time'
@@ -59,14 +60,40 @@ const popoverFilterCount = computed(
 
 const showPillsRow = computed(() => search.value.trim().length > 0 || popoverFilterCount.value > 0)
 
+const SOURCE_LABEL_KEYS: Record<HistorySourceFilter, WebMessageKey> = {
+  all: 'memories.history.all',
+  self: 'memories.history.sourceSelf',
+  agent: 'memories.history.sourceAgent',
+  dream: 'memories.history.sourceOrganize',
+}
+
+const CHANGE_TYPE_LABEL_KEYS: Record<HistoryChangeType, WebMessageKey> = {
+  content_update: 'memories.history.typeContentUpdate',
+  meta_only: 'memories.history.typeMetaOnly',
+  create: 'memories.history.typeCreate',
+  restore: 'memories.history.typeRestore',
+  lifecycle: 'memories.history.typeLifecycle',
+  archive: 'memories.history.typeArchive',
+}
+
+const sourceOptions = computed(() =>
+  HISTORY_SOURCE_OPTIONS.map((opt) => ({ ...opt, label: t(SOURCE_LABEL_KEYS[opt.value]) })),
+)
+const changeTypeLabel = (kind: HistoryChangeType) => t(CHANGE_TYPE_LABEL_KEYS[kind])
+
 const activeSourceMeta = computed(() =>
   source.value === 'all'
     ? null
-    : (HISTORY_SOURCE_OPTIONS.find((opt) => opt.value === source.value) ?? null),
+    : (sourceOptions.value.find((opt) => opt.value === source.value) ?? null),
 )
 
 const activeChangeTypeMeta = computed(() =>
-  changeType.value === 'all' ? null : HISTORY_CHANGE_TYPE_META[changeType.value],
+  changeType.value === 'all'
+    ? null
+    : {
+        icon: HISTORY_CHANGE_TYPE_META[changeType.value].icon,
+        label: changeTypeLabel(changeType.value),
+      },
 )
 
 function selectNature(next: HistoryNatureFilter) {
@@ -118,12 +145,12 @@ defineExpose({ scrollToEvent })
 </script>
 
 <template>
-  <aside class="ws-rail" aria-label="版本时间线">
+  <aside class="ws-rail" :aria-label="t('memories.history.timelineAria')">
     <ListFilterBar
       v-model="search"
-      placeholder="筛选说明、标题或变更行…"
-      input-aria-label="筛选版本历史"
-      bar-aria-label="筛选版本历史"
+      :placeholder="t('memories.history.filterPlaceholder')"
+      :input-aria-label="t('memories.history.filterAria')"
+      :bar-aria-label="t('memories.history.filterAria')"
       :show-pills="showPillsRow"
       @clear="emit('clearFilters')"
     >
@@ -137,7 +164,7 @@ defineExpose({ scrollToEvent })
             :aria-expanded="filterOpen"
             class="lfb-action-btn shrink-0"
           >
-            <span>筛选</span>
+            <span>{{ t('memories.history.filterButton') }}</span>
             <span v-if="popoverFilterCount > 0" class="k-filter-badge">
               {{ popoverFilterCount }}
             </span>
@@ -148,7 +175,7 @@ defineExpose({ scrollToEvent })
               <div class="k-popover-head">
                 <span class="k-popover-title">
                   <UIcon :name="icons.filter" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                  <span>筛选记录</span>
+                  <span>{{ t('memories.history.filterTitle') }}</span>
                 </span>
                 <UButton
                   size="xs"
@@ -158,7 +185,7 @@ defineExpose({ scrollToEvent })
                   :disabled="popoverFilterCount === 0"
                   @click="clearPopoverFilters"
                 >
-                  清除筛选
+                  {{ t('common.clearFilters') }}
                 </UButton>
               </div>
 
@@ -166,11 +193,11 @@ defineExpose({ scrollToEvent })
                 <div class="k-facet-group">
                   <span class="k-facet-label">
                     <UIcon :name="icons.account" class="k-icon-13" aria-hidden="true" />
-                    <span>操作来源</span>
+                    <span>{{ t('memories.history.filterSource') }}</span>
                   </span>
                   <div class="k-facet-chips">
                     <button
-                      v-for="opt in HISTORY_SOURCE_OPTIONS"
+                      v-for="opt in sourceOptions"
                       :key="opt.value"
                       type="button"
                       class="k-chip"
@@ -186,7 +213,7 @@ defineExpose({ scrollToEvent })
                 <div v-if="availableChangeTypes.length > 0" class="k-facet-group">
                   <span class="k-facet-label">
                     <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                    <span>变更类型</span>
+                    <span>{{ t('memories.history.filterType') }}</span>
                   </span>
                   <div class="k-facet-chips">
                     <button
@@ -195,7 +222,7 @@ defineExpose({ scrollToEvent })
                       :class="{ 'is-active': changeType === 'all' }"
                       @click="selectChangeType('all')"
                     >
-                      <span>全部</span>
+                      <span>{{ t('memories.history.all') }}</span>
                     </button>
                     <button
                       v-for="opt in availableChangeTypes"
@@ -206,7 +233,7 @@ defineExpose({ scrollToEvent })
                       @click="selectChangeType(opt.value)"
                     >
                       <UIcon :name="opt.icon" class="k-icon-12" aria-hidden="true" />
-                      <span>{{ opt.label }}</span>
+                      <span>{{ changeTypeLabel(opt.value) }}</span>
                       <span class="k-count">{{ opt.count }}</span>
                     </button>
                   </div>
@@ -218,7 +245,12 @@ defineExpose({ scrollToEvent })
       </template>
 
       <template #meta>
-        <div v-if="archiveCount > 0" class="k-micro-tabs" role="tablist" aria-label="记录分类">
+        <div
+          v-if="archiveCount > 0"
+          class="k-micro-tabs"
+          role="tablist"
+          :aria-label="t('memories.history.natureAria')"
+        >
           <button
             type="button"
             role="tab"
@@ -227,7 +259,7 @@ defineExpose({ scrollToEvent })
             :aria-selected="nature === 'all'"
             @click="selectNature('all')"
           >
-            <span>全部</span>
+            <span>{{ t('memories.history.all') }}</span>
             <span class="k-count">{{ totalCount }}</span>
           </button>
           <button
@@ -238,7 +270,7 @@ defineExpose({ scrollToEvent })
             :aria-selected="nature === 'version'"
             @click="selectNature('version')"
           >
-            <span>版本</span>
+            <span>{{ t('memories.history.natureVersion') }}</span>
             <span class="k-count">{{ versionCount }}</span>
           </button>
           <button
@@ -249,21 +281,27 @@ defineExpose({ scrollToEvent })
             :aria-selected="nature === 'archive'"
             @click="selectNature('archive')"
           >
-            <span>归档</span>
+            <span>{{ t('memories.history.natureArchive') }}</span>
             <span class="k-count">{{ archiveCount }}</span>
           </button>
         </div>
-        <span v-else class="k-truncate tabular-nums">共 {{ totalCount }} 条记录</span>
+        <span v-else class="k-truncate tabular-nums">
+          {{ t('memories.history.totalRecords', { count: totalCount }) }}
+        </span>
       </template>
 
       <template #pills>
         <span v-if="activeSourceMeta" class="k-filter-pill">
           <UIcon :name="activeSourceMeta.icon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-          <span class="k-truncate k-filter-pill-text">来源：{{ activeSourceMeta.label }}</span>
+          <span class="k-truncate k-filter-pill-text">
+            {{ t('memories.history.pillSource', { label: activeSourceMeta.label }) }}
+          </span>
           <button
             type="button"
             class="k-filter-pill-remove"
-            :aria-label="`移除来源筛选：${activeSourceMeta.label}`"
+            :aria-label="
+              t('memories.history.removeSourceFilter', { label: activeSourceMeta.label })
+            "
             @click="source = 'all'"
           >
             <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
@@ -276,11 +314,15 @@ defineExpose({ scrollToEvent })
             class="k-icon-12 k-icon-muted"
             aria-hidden="true"
           />
-          <span class="k-truncate k-filter-pill-text">类型：{{ activeChangeTypeMeta.label }}</span>
+          <span class="k-truncate k-filter-pill-text">
+            {{ t('memories.history.pillType', { label: activeChangeTypeMeta.label }) }}
+          </span>
           <button
             type="button"
             class="k-filter-pill-remove"
-            :aria-label="`移除类型筛选：${activeChangeTypeMeta.label}`"
+            :aria-label="
+              t('memories.history.removeTypeFilter', { label: activeChangeTypeMeta.label })
+            "
             @click="changeType = 'all'"
           >
             <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
@@ -289,7 +331,7 @@ defineExpose({ scrollToEvent })
 
         <div class="ml-auto inline-flex flex-none items-center gap-1">
           <span class="text-xs whitespace-nowrap text-muted tabular-nums">
-            匹配 {{ items.length }} / 共 {{ totalCount }} 条
+            {{ t('memories.history.matchCount', { matched: items.length, total: totalCount }) }}
           </span>
           <UButton
             size="xs"
@@ -299,14 +341,14 @@ defineExpose({ scrollToEvent })
             class="shrink-0 whitespace-nowrap"
             @click="emit('clearFilters')"
           >
-            清除筛选
+            {{ t('common.clearFilters') }}
           </UButton>
         </div>
       </template>
     </ListFilterBar>
 
     <div v-if="!items.length" class="flex flex-col items-center gap-2 px-3.5 py-6">
-      <p class="text-xs text-muted">暂无匹配的版本记录</p>
+      <p class="text-xs text-muted">{{ t('memories.history.emptyFiltered') }}</p>
       <UButton
         size="xs"
         color="neutral"
@@ -314,7 +356,7 @@ defineExpose({ scrollToEvent })
         :icon="icons.filterX"
         @click="emit('clearFilters')"
       >
-        清除筛选
+        {{ t('common.clearFilters') }}
       </UButton>
     </div>
 
@@ -340,16 +382,20 @@ defineExpose({ scrollToEvent })
                 aria-hidden="true"
               />
               <span v-if="historyItemVersion(item) !== null" class="tl-ver font-mono">
-                版本 {{ historyItemVersion(item) }}
+                {{ t('memories.history.versionTag', { version: historyItemVersion(item)! }) }}
               </span>
-              <span v-else class="k-tag is-neutral tl-archive-tag">历史归档</span>
+              <span v-else class="k-tag is-neutral tl-archive-tag">
+                {{ t('memories.history.archiveBadge') }}
+              </span>
               <span
                 v-if="historyItemVersion(item) === currentVersion && !isDeleted"
                 class="k-tag tl-curr"
               >
-                当前
+                {{ t('memories.history.currentTag') }}
               </span>
-              <span v-if="customBaseItemId === item.id" class="k-tag is-info">基准</span>
+              <span v-if="customBaseItemId === item.id" class="k-tag is-info">
+                {{ t('memories.history.baseTag') }}
+              </span>
             </span>
             <time
               class="tl-time"
@@ -391,7 +437,11 @@ defineExpose({ scrollToEvent })
               </span>
             </span>
             <span v-else-if="metaMap.get(item.id)?.fieldChanges.length" class="tl-meta-only">
-              属性 {{ metaMap.get(item.id)!.fieldChanges.length }} 项
+              {{
+                t('memories.history.metaFieldsCount', {
+                  count: metaMap.get(item.id)!.fieldChanges.length,
+                })
+              }}
             </span>
 
             <button
@@ -401,8 +451,8 @@ defineExpose({ scrollToEvent })
               :class="{ 'is-pinned': customBaseItemId === item.id }"
               :aria-label="
                 customBaseItemId === item.id
-                  ? `取消版本 ${item.snapshot!.version} 作为对比基准`
-                  : `将版本 ${item.snapshot!.version} 设为对比基准`
+                  ? t('memories.history.unpinBaseAria', { version: item.snapshot!.version })
+                  : t('memories.history.pinBaseAria', { version: item.snapshot!.version })
               "
               @click.stop="emit('togglePinBase', item)"
             >
@@ -411,7 +461,13 @@ defineExpose({ scrollToEvent })
                 class="k-icon-11"
                 aria-hidden="true"
               />
-              <span>{{ customBaseItemId === item.id ? '取消基准' : '设为基准' }}</span>
+              <span>
+                {{
+                  customBaseItemId === item.id
+                    ? t('memories.history.unpinBase')
+                    : t('memories.history.pinBase')
+                }}
+              </span>
             </button>
           </div>
         </div>

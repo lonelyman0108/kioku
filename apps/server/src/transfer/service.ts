@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import {
   bootModeToPinned,
   buildSearchTags,
+  DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
   deriveEntryTitle,
   detectSecretPrefixes,
@@ -23,6 +24,7 @@ import {
   type ImportPreviewResponse,
   type ImportSource,
   type KiokuExportBundle,
+  type Locale,
 } from '@kioku/contracts'
 import { asc, desc, eq, isNull } from 'drizzle-orm'
 
@@ -32,6 +34,7 @@ import { encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
 import { withTx, type Db } from '../db/client'
 import { credentials, entries, entryEvents } from '../db/schema'
+import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
 import { syncEntryLinks } from '../memory/links'
@@ -147,8 +150,9 @@ function rewriteLoreReferences(
 function openCredentialForExport(
   masterKey: MasterKey,
   row: typeof credentials.$inferSelect,
+  locale: Locale = DEFAULT_LOCALE,
 ): ExportedCredentialRecord {
-  const payload = openCredentialPayload(masterKey, row)
+  const payload = openCredentialPayload(masterKey, row, locale)
   return {
     slug: row.slug,
     label: row.label,
@@ -166,6 +170,7 @@ export async function exportTransferBundle(
   db: Db,
   masterKey: MasterKey | null,
   request: ExportDataRequest,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ contentType: string; filename: string; body: string }> {
   const rows = await db
     .select()
@@ -177,21 +182,54 @@ export async function exportTransferBundle(
   const stamp = exportedAt.slice(0, 10)
 
   if (request.format === 'markdown') {
-    const sections: string[] = [`# Kioku 记忆导出（${stamp}）`, '', `共 ${rows.length} 条。`, '']
+    const sections: string[] = [
+      t(locale, 'transfer.mdExportTitle', { date: stamp }),
+      '',
+      t(locale, 'transfer.mdExportCount', { count: rows.length }),
+      '',
+    ]
     for (const row of rows) {
+      const kindLabel =
+        row.kind === 'episode'
+          ? t(locale, 'memory.browseKindEpisode')
+          : row.bootMode === 'full'
+            ? t(locale, 'memory.bootModeFull')
+            : row.bootMode === 'index'
+              ? t(locale, 'memory.bootModeIndex')
+              : t(locale, 'memory.browseKindEntry')
       const meta: string[] = [
-        `短 ID：\`${row.shortId}\``,
-        `类型：${row.kind === 'episode' ? '会话摘要' : row.bootMode === 'full' ? '全文常驻' : row.bootMode === 'index' ? '目录常驻' : '正式记忆'}`,
+        t(locale, 'transfer.mdMetaShortId', { shortId: row.shortId }),
+        t(locale, 'transfer.mdMetaKind', { kind: kindLabel }),
       ]
-      if (row.projects.length) meta.push(`项目：${row.projects.join(', ')}`)
-      if (row.envs.length) meta.push(`环境：${row.envs.join(', ')}`)
-      if (row.realms.length) meta.push(`场域：${row.realms.join(', ')}`)
-      if (row.runtimes.length) meta.push(`客户端：${row.runtimes.join(', ')}`)
-      if (row.topics.length) meta.push(`主题：${row.topics.join(', ')}`)
-      if (row.disclosure) {
-        meta.push(`${row.kind === 'episode' ? '信号要点' : '召回时机'}：${row.disclosure}`)
+      if (row.projects.length) {
+        meta.push(t(locale, 'transfer.mdMetaProjects', { items: row.projects.join(', ') }))
       }
-      if (row.validTo) meta.push(`有效期至：${row.validTo.toISOString()}`)
+      if (row.envs.length) {
+        meta.push(t(locale, 'transfer.mdMetaEnvs', { items: row.envs.join(', ') }))
+      }
+      if (row.realms.length) {
+        meta.push(t(locale, 'transfer.mdMetaRealms', { items: row.realms.join(', ') }))
+      }
+      if (row.runtimes.length) {
+        meta.push(t(locale, 'transfer.mdMetaRuntimes', { items: row.runtimes.join(', ') }))
+      }
+      if (row.topics.length) {
+        meta.push(t(locale, 'transfer.mdMetaTopics', { items: row.topics.join(', ') }))
+      }
+      if (row.disclosure) {
+        meta.push(
+          t(
+            locale,
+            row.kind === 'episode' ? 'transfer.mdMetaSignals' : 'transfer.mdMetaDisclosure',
+            {
+              text: row.disclosure,
+            },
+          ),
+        )
+      }
+      if (row.validTo) {
+        meta.push(t(locale, 'transfer.mdMetaValidTo', { date: row.validTo.toISOString() }))
+      }
       sections.push(`## ${row.title} (${row.shortId})`)
       sections.push('')
       sections.push(`> ${meta.join(' · ')}`)
@@ -211,13 +249,13 @@ export async function exportTransferBundle(
   let encryptedCredentials: KiokuExportBundle['encryptedCredentials'] = null
   if (request.includeCredentials) {
     if (!masterKey) {
-      throw new MemoryError(400, '尚未配置 KIOKU_MASTER_KEY，无法导出加密凭据')
+      throw new MemoryError(400, t(locale, 'transfer.exportMasterKeyRequired'))
     }
     if (!request.passphrase) {
-      throw new MemoryError(400, '导出加密凭据必须填写加密口令')
+      throw new MemoryError(400, t(locale, 'transfer.exportPassphraseRequired'))
     }
     const credRows = await db.select().from(credentials).orderBy(asc(credentials.slug))
-    const records = credRows.map((row) => openCredentialForExport(masterKey, row))
+    const records = credRows.map((row) => openCredentialForExport(masterKey, row, locale))
     encryptedCredentials = await encryptExportCredentials(records, request.passphrase)
   }
 
@@ -263,6 +301,7 @@ export async function exportTransferBundle(
 async function resolveSource(
   source: ImportSource,
   signal?: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{
   sourceKind: 'kioku' | 'lore'
   exportedAt: string | null
@@ -279,9 +318,13 @@ async function resolveSource(
 
     if (hasEncryptedCredentials && source.includeCredentials) {
       if (!source.passphrase) {
-        throw new MemoryError(400, '请输入备份文件的解密口令以预览或导入托管凭据')
+        throw new MemoryError(400, t(locale, 'transfer.importPassphraseRequired'))
       }
-      creds = await decryptExportCredentials(bundle.encryptedCredentials!, source.passphrase)
+      creds = await decryptExportCredentials(
+        bundle.encryptedCredentials!,
+        source.passphrase,
+        locale,
+      )
       credentialsDecrypted = true
     }
 
@@ -334,8 +377,8 @@ async function resolveSource(
   const rawBackup =
     source.kind === 'lore-file'
       ? source.backup
-      : await fetchLoreBackup({ url: source.url, token: source.token }, signal)
-  const parsed = parseLoreToEntries(rawBackup)
+      : await fetchLoreBackup({ url: source.url, token: source.token }, signal, undefined, locale)
+  const parsed = parseLoreToEntries(rawBackup, locale)
 
   return {
     sourceKind: 'lore',
@@ -376,8 +419,9 @@ export async function previewTransferImport(
   masterKey: MasterKey | null,
   source: ImportSource,
   signal?: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<ImportPreviewResponse> {
-  const resolved = await resolveSource(source, signal)
+  const resolved = await resolveSource(source, signal, locale)
 
   const [existingEntries, existingCreds] = await Promise.all([
     db
@@ -477,8 +521,9 @@ export async function applyTransferImport(
   jobs: Jobs | null | undefined,
   request: ImportApplyRequest,
   signal?: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<ImportApplyResponse> {
-  const resolved = await resolveSource(request.source, signal)
+  const resolved = await resolveSource(request.source, signal, locale)
   const excludedKeys = new Set(request.excludeKeys)
   const excludedCreds = new Set(request.excludeCredentialSlugs)
 
@@ -488,7 +533,7 @@ export async function applyTransferImport(
     resolved.credentials.length > 0
 
   if (wantsCredentials && !masterKey) {
-    throw new MemoryError(400, '当前实例未配置 KIOKU_MASTER_KEY，无法写入导入的加密凭据')
+    throw new MemoryError(400, t(locale, 'transfer.importMasterKeyRequired'))
   }
 
   const outcome = await withTx(db, async (tx, now) => {
@@ -689,7 +734,10 @@ export async function applyTransferImport(
           entryId: fresh.id,
           eventType: 'create',
           actor,
-          changeSummary: resolved.sourceKind === 'lore' ? '从 Lore 导入' : '从 Kioku 备份导入',
+          changeSummary:
+            resolved.sourceKind === 'lore'
+              ? t(locale, 'transfer.importedFromLore')
+              : t(locale, 'transfer.importedFromKioku'),
           snapshot: {
             kind: fresh.kind,
             title: fresh.title,
@@ -727,13 +775,16 @@ export async function applyTransferImport(
           continue
         }
         const id = randomUUID()
-        const prepared = prepareCredentialWrite({
-          kind: cred.kind,
-          primaryField: cred.primaryField,
-          fieldMeta: cred.fieldMeta,
-          value: cred.value,
-          fields: cred.fields,
-        })
+        const prepared = prepareCredentialWrite(
+          {
+            kind: cred.kind,
+            primaryField: cred.primaryField,
+            fieldMeta: cred.fieldMeta,
+            value: cred.value,
+            fields: cred.fields,
+          },
+          locale,
+        )
         const sealed = encryptSecret(key, JSON.stringify(prepared.payload), credentialAad(id))
         await tx.insert(credentials).values({
           id,

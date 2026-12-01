@@ -1,12 +1,10 @@
 import { createRoute } from '@hono/zod-openapi'
 import {
-  DATABASE_FAILURE_NAMES,
   DATABASE_UNAVAILABLE_CODE,
   DatabaseConnected,
   DatabaseSetupError,
   ErrorResponse,
   MeResponse,
-  PROVISION_PROBLEM_NAMES,
   SETUP_CODE_INVALID,
   SETUP_CODE_LIMITED,
   SetupDatabaseApplyRequest,
@@ -15,6 +13,7 @@ import {
   SetupDatabaseProvisionRequest,
   SetupRequest,
   SetupStatusResponse,
+  type Locale,
 } from '@kioku/contracts'
 import { count, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
@@ -29,6 +28,7 @@ import {
 import { hashPassword } from '../auth/password'
 import { createSession, SESSION_COOKIE, SESSION_TTL_MS, truncateUserAgent } from '../auth/session'
 import type { Db } from '../db/client'
+import { databaseFailureLabel, provisionProblemLabel } from '../db/labels'
 import {
   connectionUrl,
   probeDatabase,
@@ -40,6 +40,7 @@ import { accounts } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { AppEnv, Deps, SetupHost } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { loadModelFlags } from '../models/store'
 import { ActivationError, SetupBusyError } from '../setupErrors'
 import { BUILD } from '../version'
@@ -120,22 +121,31 @@ function verifySetupCode(
   trustedProxies: number,
   setupCode: string,
 ): Response | null {
+  const locale = localeOf(c)
   const client = clientIdentity(c, trustedProxies).key
   const result = host.gate.verify(setupCode, client)
   if (result === 'ok') return null
-  if (result === 'closed') return c.json({ error: '已完成初始化' }, 409)
+  if (result === 'closed') return c.json({ error: t(locale, 'setup.alreadyCompleted') }, 409)
   if (result === 'limited') {
-    return c.json({ error: '初始化码错误次数过多，请稍后重试', code: SETUP_CODE_LIMITED }, 429)
+    return c.json({ error: t(locale, 'setup.codeLimited'), code: SETUP_CODE_LIMITED }, 429)
   }
-  return c.json({ error: '初始化码不正确', code: SETUP_CODE_INVALID }, 403)
+  return c.json({ error: t(locale, 'setup.codeInvalid'), code: SETUP_CODE_INVALID }, 403)
 }
 
-export function setupStatusRoutes(host: SetupHost, needsSetup: () => Promise<boolean>) {
+export function setupStatusRoutes(
+  host: SetupHost,
+  needsSetup: () => Promise<boolean>,
+  loadLocale?: () => Promise<Locale>,
+) {
   return router().openapi(statusRoute, async (c) => {
     const db = host.database()
+    const [needs, locale] = await Promise.all([
+      needsSetup(),
+      db.state === 'ready' && loadLocale ? loadLocale() : Promise.resolve(undefined),
+    ])
     return c.json(
       {
-        needsSetup: await needsSetup(),
+        needsSetup: needs,
         database: {
           state: db.state,
           source: db.source,
@@ -143,6 +153,7 @@ export function setupStatusRoutes(host: SetupHost, needsSetup: () => Promise<boo
           summary: db.url ? summarize(db.url) : null,
         },
         masterKey: host.masterKey,
+        ...(locale !== undefined ? { locale } : {}),
       },
       200,
     )
@@ -157,22 +168,27 @@ export function setupDatabaseRoutes(
   const app = router()
 
   app.openapi(checkRoute, async (c) => {
+    const locale = localeOf(c)
     const body = c.req.valid('json')
     if (host.database().state === 'unavailable') {
-      return c.json({ error: '数据库暂时无法连接', code: DATABASE_UNAVAILABLE_CODE }, 503)
+      return c.json(
+        { error: t(locale, 'http.dbUnavailable'), code: DATABASE_UNAVAILABLE_CODE },
+        503,
+      )
     }
-    if (!(await needsSetup())) return c.json({ error: '已完成初始化' }, 409)
+    if (!(await needsSetup())) return c.json({ error: t(locale, 'setup.alreadyCompleted') }, 409)
     const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
     if (denied) return denied as never
     const url = connectionUrl(body.connection)
-    const check = await probeDatabase(url, host.migrationsFolder)
+    const check = await probeDatabase(url, host.migrationsFolder, locale)
     return c.json(check, 200)
   })
 
   app.openapi(applyRoute, async (c) => {
+    const locale = localeOf(c)
     const body = c.req.valid('json')
     if (host.database().state !== 'missing') {
-      return c.json({ error: '数据库已配置' }, 409)
+      return c.json({ error: t(locale, 'setup.dbAlreadyConfigured') }, 409)
     }
     const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
     if (denied) return denied as never
@@ -180,15 +196,15 @@ export function setupDatabaseRoutes(
     const url = connectionUrl(body.connection)
     try {
       const check = await host.exclusive(async () => {
-        const result = await probeDatabase(url, host.migrationsFolder)
+        const result = await probeDatabase(url, host.migrationsFolder, locale)
         if (!result.ready) return result
-        await host.activate(url)
+        await host.activate(url, locale)
         return result
-      })
+      }, locale)
       if (!check.ready) {
         return c.json(
           {
-            error: '数据库未通过检查',
+            error: t(locale, 'setup.dbCheckFailed'),
             check,
             ...(check.failure ? { failure: check.failure } : {}),
           },
@@ -198,7 +214,7 @@ export function setupDatabaseRoutes(
       return c.json({ summary: summarize(url)!, check }, 200)
     } catch (err) {
       if (err instanceof SetupBusyError) {
-        return c.json({ error: err.message }, 409)
+        return c.json({ error: t(locale, 'setup.busy') }, 409)
       }
       if (err instanceof ActivationError) {
         return c.json({ error: err.message }, 422)
@@ -208,9 +224,10 @@ export function setupDatabaseRoutes(
   })
 
   app.openapi(provisionRoute, async (c) => {
+    const locale = localeOf(c)
     const body = c.req.valid('json')
     if (host.database().state !== 'missing') {
-      return c.json({ error: '数据库已配置' }, 409)
+      return c.json({ error: t(locale, 'setup.dbAlreadyConfigured') }, 409)
     }
     const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
     if (denied) return denied as never
@@ -223,8 +240,8 @@ export function setupDatabaseRoutes(
           database: body.database,
         })
         try {
-          const check = await probeDatabase(provisioned.url, host.migrationsFolder)
-          await host.activate(provisioned.url)
+          const check = await probeDatabase(provisioned.url, host.migrationsFolder, locale)
+          await host.activate(provisioned.url, locale)
           return { url: provisioned.url, check }
         } catch (err) {
           if (err instanceof ActivationError) {
@@ -232,14 +249,18 @@ export function setupDatabaseRoutes(
           }
           throw err
         }
-      })
+      }, locale)
       return c.json({ summary: summarize(result.url)!, check: result.check }, 200)
     } catch (err) {
-      if (err instanceof SetupBusyError) return c.json({ error: err.message }, 409)
+      if (err instanceof SetupBusyError) return c.json({ error: t(locale, 'setup.busy') }, 409)
       if (err instanceof ProvisionError) {
+        const problemText = provisionProblemLabel(err.problem, locale)
         const reason = err.detail.failure
-          ? `${PROVISION_PROBLEM_NAMES[err.problem]}：${DATABASE_FAILURE_NAMES[err.detail.failure]}`
-          : PROVISION_PROBLEM_NAMES[err.problem]
+          ? t(locale, 'setup.provisionReason', {
+              problem: problemText,
+              failure: databaseFailureLabel(err.detail.failure, locale),
+            })
+          : problemText
         return c.json(
           {
             error: reason,
@@ -264,13 +285,17 @@ export function setupRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
 
   if (deps.setup) {
-    app.route('/', setupStatusRoutes(deps.setup, needsSetup))
+    app.route(
+      '/',
+      setupStatusRoutes(deps.setup, needsSetup, () => loadInstanceLocale(deps.db)),
+    )
     app.route('/', setupDatabaseRoutes(deps.setup, trustedProxies, needsSetup))
   } else {
-    app.openapi(statusRoute, async (c) =>
-      c.json(
+    app.openapi(statusRoute, async (c) => {
+      const [needs, locale] = await Promise.all([needsSetup(), loadInstanceLocale(deps.db)])
+      return c.json(
         {
-          needsSetup: await needsSetup(),
+          needsSetup: needs,
           database: {
             state: 'ready' as const,
             source: 'env' as const,
@@ -278,10 +303,11 @@ export function setupRoutes(deps: Deps) {
             summary: null,
           },
           masterKey: Boolean(deps.masterKey),
+          locale,
         },
         200,
-      ),
-    )
+      )
+    })
   }
 
   app.openapi(setupRoute, async (c) => {
@@ -303,6 +329,9 @@ export function setupRoutes(deps: Deps) {
           passwordHash,
         })
         .returning()
+      if (body.locale) {
+        await saveInstanceLocale(tx, body.locale)
+      }
       const sessionToken = await createSession(tx, account!.id, {
         clientAddress: clientAddress(c, trustedProxies),
         userAgent: truncateUserAgent(c.req.header('user-agent')),
@@ -310,7 +339,7 @@ export function setupRoutes(deps: Deps) {
       return { account: account!, sessionToken }
     })
 
-    if (!created) return c.json({ error: '已完成初始化' }, 409)
+    if (!created) return c.json({ error: t(localeOf(c), 'setup.alreadyCompleted') }, 409)
     deps.setup?.gate.close()
 
     const cookieOpts = {
@@ -334,7 +363,10 @@ export function setupRoutes(deps: Deps) {
       maxAge: DEVICE_TTL_SECONDS,
     })
 
-    const flags = await loadModelFlags(deps.db)
+    const [flags, locale] = await Promise.all([
+      loadModelFlags(deps.db),
+      body.locale ? Promise.resolve(body.locale) : loadInstanceLocale(deps.db),
+    ])
     return c.json(
       {
         id: created.account.id,
@@ -343,6 +375,7 @@ export function setupRoutes(deps: Deps) {
         hasMasterKey: Boolean(deps.masterKey),
         hasEmbeddingModel: flags.hasEmbeddingModel,
         hasChatModel: flags.hasChatModel,
+        locale,
         version: BUILD.version,
         commit: BUILD.commit,
         builtAt: BUILD.builtAt,

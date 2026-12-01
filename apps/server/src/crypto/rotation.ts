@@ -1,7 +1,9 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
 
 import type { Db } from '../db/client'
 import { credentials } from '../db/schema'
+import { t } from '../i18n'
 import {
   fromSealedBuffer,
   listSealedModelSettings,
@@ -27,11 +29,14 @@ function identifyKey(
   return null
 }
 
-function formatProblems(problems: Map<string, number>, hasKey: boolean): string {
-  const details = [...problems.entries()].map(([label, n]) => `${label} ${n} 条`).join('、')
+function formatProblems(problems: Map<string, number>, hasKey: boolean, locale: Locale): string {
+  const sep = locale === 'en' ? ', ' : '、'
+  const details = [...problems.entries()]
+    .map(([label, count]) => t(locale, 'crypto.problemCount', { label, count }))
+    .join(sep)
   return hasKey
-    ? `KIOKU_MASTER_KEY 无法解开库中已加密的数据（${details}）；请确认主密钥配置正确，轮换期间保留 KIOKU_MASTER_KEY_PREVIOUS`
-    : `库中有加密数据（${details}），但未配置 KIOKU_MASTER_KEY`
+    ? t(locale, 'crypto.masterKeyCannotDecrypt', { details })
+    : t(locale, 'crypto.masterKeyMissingForEncrypted', { details })
 }
 
 export interface MasterKeyPrepareResult {
@@ -43,11 +48,13 @@ async function inspectAndRotate(
   db: Db,
   masterKey: MasterKey | null,
   write: boolean,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<MasterKeyPrepareResult> {
   const ring = masterKey ? keyringOf(masterKey) : null
   const currentId = ring ? keyIdOf(ring.current) : null
   const problems = new Map<string, number>()
   const recordProblem = (label: string) => problems.set(label, (problems.get(label) ?? 0) + 1)
+  const credLabel = t(locale, 'crypto.labelCredential')
 
   let rewrappedCredentials = 0
   let rewrappedSettings = 0
@@ -62,13 +69,13 @@ async function inspectAndRotate(
 
   for (const row of credRows) {
     if (!ring || !currentId) {
-      recordProblem('托管凭据')
+      recordProblem(credLabel)
       continue
     }
     const aad = credentialAad(row.id)
     const which = identifyKey(ring, row.wrappedKey, aad)
     if (!which) {
-      recordProblem('托管凭据')
+      recordProblem(credLabel)
       continue
     }
     if (write && which === 'previous' && ring.previous) {
@@ -83,7 +90,7 @@ async function inspectAndRotate(
     }
   }
 
-  const settingRows = await listSealedModelSettings(db)
+  const settingRows = await listSealedModelSettings(db, locale)
   for (const item of settingRows) {
     if (!ring || !currentId) {
       recordProblem(item.label)
@@ -116,7 +123,7 @@ async function inspectAndRotate(
   }
 
   if (problems.size) {
-    throw new Error(formatProblems(problems, Boolean(ring)))
+    throw new Error(formatProblems(problems, Boolean(ring), locale))
   }
 
   return { rewrappedCredentials, rewrappedSettings }
@@ -126,11 +133,16 @@ async function inspectAndRotate(
 export async function prepareMasterKey(
   db: Db,
   masterKey: MasterKey | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<MasterKeyPrepareResult> {
-  return inspectAndRotate(db, masterKey, true)
+  return inspectAndRotate(db, masterKey, true, locale)
 }
 
 // 只读核对（供命令行 status 诊断使用，不改库）
-export async function checkMasterKey(db: Db, masterKey: MasterKey | null): Promise<void> {
-  await inspectAndRotate(db, masterKey, false)
+export async function checkMasterKey(
+  db: Db,
+  masterKey: MasterKey | null,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<void> {
+  await inspectAndRotate(db, masterKey, false, locale)
 }

@@ -1,5 +1,6 @@
 import {
   CREDENTIAL_PLACEHOLDER_PREFIX,
+  DEFAULT_LOCALE,
   ENTRY_CONTENT_MAX,
   extractLegacyRefs,
   hasDuplicateLeadingHeading,
@@ -18,11 +19,13 @@ import {
   type HygieneSweepFlag,
   type HygieneSweepPreviewResponse,
   type HygieneSweepRewrite,
+  type Locale,
 } from '@kioku/contracts'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 
 import { withTx, type Db } from '../db/client'
 import { entries, entryEvents, entryLinks } from '../db/schema'
+import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { carryForwardTidyCheckedVersions, type TidyCheckedVersionTransition } from '../models/store'
 import { clipChars } from '../recall/text'
@@ -310,7 +313,10 @@ function toSnapshot(row: EntryRow): EntrySnapshot {
   }
 }
 
-export async function previewHygieneSweep(db: Db): Promise<HygieneSweepPreviewResponse> {
+export async function previewHygieneSweep(
+  db: Db,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<HygieneSweepPreviewResponse> {
   const rows = await db
     .select()
     .from(entries)
@@ -336,7 +342,7 @@ export async function previewHygieneSweep(db: Db): Promise<HygieneSweepPreviewRe
         title: row.title,
         isPinned: row.isPinned,
         charCount: row.content.length,
-        reason: '标题较长但正文不足 220 字，疑似曾被单次简短更新覆盖主体，建议人工核对',
+        reason: t(locale, 'hygiene.suspectTruncatedReason'),
       })
     }
   }
@@ -408,6 +414,7 @@ export async function applyHygieneSweep(
   db: Db,
   jobs: Jobs | null | undefined,
   request: HygieneSweepApplyRequest = {},
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<HygieneSweepApplyResponse> {
   const allowSet = request.shortIds?.length
     ? new Set(request.shortIds.map((s) => s.toLowerCase()))
@@ -435,12 +442,19 @@ export async function applyHygieneSweep(
       }
 
       const labels: string[] = []
-      if (plan.candidate.fixes.includes('strip_duplicate_heading')) labels.push('去除重复首行标题')
-      if (plan.candidate.fixes.includes('strip_legacy_glossary')) labels.push('清理旧关键词汇总行')
-      if (plan.candidate.fixes.includes('rewrite_legacy_links')) {
-        labels.push(`转换 ${plan.candidate.rewrites.length} 处旧路径为双链`)
+      if (plan.candidate.fixes.includes('strip_duplicate_heading')) {
+        labels.push(t(locale, 'hygiene.fixStripDuplicateHeading'))
       }
-      const changeSummary = `结构检查：${labels.join('、')}`
+      if (plan.candidate.fixes.includes('strip_legacy_glossary')) {
+        labels.push(t(locale, 'hygiene.fixStripLegacyGlossary'))
+      }
+      if (plan.candidate.fixes.includes('rewrite_legacy_links')) {
+        labels.push(
+          t(locale, 'hygiene.fixRewriteLegacyLinks', { count: plan.candidate.rewrites.length }),
+        )
+      }
+      const sep = locale === 'en' ? ', ' : '、'
+      const changeSummary = t(locale, 'hygiene.changeSummary', { details: labels.join(sep) })
       const diffMeta: EntryDiffMeta = {
         changedFields: ['content'],
         contentCharsBefore: row.content.length,

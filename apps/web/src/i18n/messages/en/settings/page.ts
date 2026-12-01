@@ -1,0 +1,26 @@
+import type { zhCNSettingsPageMessages } from '../../zh-CN/settings/page'
+
+export const enSettingsPageMessages = {
+  'settings.page.unconfigured': 'Not set',
+  'settings.page.indexProgress': 'Indexed {pct}%',
+  'settings.page.groupConnect': 'Connect',
+  'settings.page.groupModels': 'Models & Organize',
+  'settings.page.groupAccount': 'Account & Data',
+  'settings.page.navKeys': 'Clients & Keys',
+  'settings.page.navModels': 'Models',
+  'settings.page.navRouting': 'Routing',
+  'settings.page.navSchedule': 'Schedules',
+  'settings.page.navUsage': 'Usage & Logs',
+  'settings.page.navAccount': 'Account & Sessions',
+  'settings.page.navTransfer': 'Backup & Migration',
+  'settings.page.buildInfoCopied': 'Build info copied',
+  'settings.page.navAria': 'Settings navigation',
+  'settings.page.versionAria': 'View build version info',
+  'settings.page.buildInfoTitle': 'Build Info',
+  'settings.page.buildVersion': 'Version',
+  'settings.page.buildCommit': 'Commit',
+  'settings.page.buildTime': 'Built',
+  'settings.page.copyBuildInfo': 'Copy build info',
+  'settings.page.mobileNavAria': 'Settings sections',
+  'settings.page.errorCallsAria': '{count} failed',
+} as const satisfies Record<keyof typeof zhCNSettingsPageMessages, string>

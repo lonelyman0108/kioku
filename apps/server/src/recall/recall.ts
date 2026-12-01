@@ -1,10 +1,17 @@
-import type { EntryKind, RecallCandidate, RecallVia } from '@kioku/contracts'
+import {
+  DEFAULT_LOCALE,
+  type EntryKind,
+  type Locale,
+  type RecallCandidate,
+  type RecallVia,
+} from '@kioku/contracts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { hasOverlap, readableEntrySql, type AccessScope, type SceneFocus } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
+import { t } from '../i18n'
 import { expandOneHopNeighbors } from '../memory/links'
 import { embedTexts, type ModelCallContext } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
@@ -35,6 +42,7 @@ export interface RecallOptions {
   semanticTimeoutMs?: number
   includeLinks?: boolean
   callContext?: ModelCallContext | undefined
+  locale?: Locale | undefined
 }
 
 export interface QueryVector {
@@ -61,13 +69,17 @@ export async function embedQuery(
   query: string,
   timeoutMs = 10_000,
   callContext?: ModelCallContext,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<QueryVector | null> {
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding').catch(() => null)
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding', undefined, locale).catch(
+    () => null,
+  )
   if (!conn) return null
   try {
     const [vector] = await embedTexts(conn, [normalizeQuery(query)], {
       timeoutMs,
       callContext: callContext ?? { purpose: 'recall_api', triggerSource: 'system' },
+      locale,
     })
     return vector ? { model: conn.model, vector } : null
   } catch (err) {
@@ -85,6 +97,7 @@ export function computeSceneDelta(
     runtimes: readonly string[]
   },
   focus: SceneFocus,
+  locale: Locale = DEFAULT_LOCALE,
 ): { delta: number; matchedCues: string[] } {
   let boost = 0
   let exclusivePenalty = 0
@@ -94,26 +107,26 @@ export function computeSceneDelta(
   if (entry.projects.length && focus.projects.length) {
     if (hasOverlap(entry.projects, focus.projects)) {
       boost += 0.16
-      matchedCues.push(`项目:${focus.projects[0]}`)
+      matchedCues.push(t(locale, 'agent.recall.cueProject', { value: focus.projects[0]! }))
     } else {
       projectPenalty = -0.06
     }
   }
 
   const exclusiveDims: {
-    label: string
+    key: 'agent.recall.cueEnv' | 'agent.recall.cueRealm' | 'agent.recall.cueRuntime'
     entryVals: readonly string[]
     focusVals: readonly string[]
   }[] = [
-    { label: '环境', entryVals: entry.envs, focusVals: focus.envs },
-    { label: '场域', entryVals: entry.realms, focusVals: focus.realms },
-    { label: '客户端', entryVals: entry.runtimes, focusVals: focus.runtimes },
+    { key: 'agent.recall.cueEnv', entryVals: entry.envs, focusVals: focus.envs },
+    { key: 'agent.recall.cueRealm', entryVals: entry.realms, focusVals: focus.realms },
+    { key: 'agent.recall.cueRuntime', entryVals: entry.runtimes, focusVals: focus.runtimes },
   ]
   for (const dim of exclusiveDims) {
     if (!dim.entryVals.length || !dim.focusVals.length) continue
     if (hasOverlap(dim.entryVals, dim.focusVals)) {
       boost += 0.1
-      matchedCues.push(`${dim.label}:${dim.focusVals[0]}`)
+      matchedCues.push(t(locale, dim.key, { value: dim.focusVals[0]! }))
     } else {
       exclusivePenalty -= 0.12
     }
@@ -161,6 +174,10 @@ export async function recallEntries(
   const query = normalizeQuery(rawQuery)
   if (!query) return []
 
+  const limit = options.limit ?? DEFAULT_RECALL_LIMIT
+  const minScore = options.minScore ?? DEFAULT_MIN_SCORE
+  const locale = options.locale ?? DEFAULT_LOCALE
+
   const semantic =
     options.useSemantic === false
       ? null
@@ -170,10 +187,8 @@ export async function recallEntries(
           query,
           options.semanticTimeoutMs ?? 10_000,
           options.callContext,
+          locale,
         )
-
-  const limit = options.limit ?? DEFAULT_RECALL_LIMIT
-  const minScore = options.minScore ?? DEFAULT_MIN_SCORE
 
   return withTx(db, async (tx, now) => {
     const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!
@@ -368,7 +383,7 @@ export async function recallEntries(
         ? WEIGHT_SEMANTIC * h.semantic + WEIGHT_FULLTEXT * h.fulltext
         : h.fulltext
       const pinBoost = h.row.isPinned ? PINNED_MICRO_BOOST : 0
-      const scene = computeSceneDelta(h.row, options.focus)
+      const scene = computeSceneDelta(h.row, options.focus, locale)
       const scenePart = sBase >= RELEVANCE_FLOOR ? scene.delta : 0
       const score = Number(Math.max(0, sBase + pinBoost + scenePart).toFixed(4))
 
@@ -424,8 +439,12 @@ export async function recallEntries(
             if (!existing.linkRelation && n.linkRelation) existing.linkRelation = n.linkRelation
             if (linkScore > existing.score) existing.score = linkScore
           } else {
-            const relSuffix = n.linkRelation ? `（${inlineText(n.linkRelation)}）` : ''
-            const cues = [`关联自 [[${n.viaSeedShortId}]]${relSuffix}`]
+            const relSuffix = n.linkRelation
+              ? t(locale, 'agent.recall.cueLinkRelation', { relation: inlineText(n.linkRelation) })
+              : ''
+            const cues = [
+              t(locale, 'agent.recall.cueLinked', { shortId: n.viaSeedShortId, rel: relSuffix }),
+            ]
             if (n.summary) {
               cues.push(clipChars(inlineText(n.summary), 100))
             } else if (n.disclosure) {
@@ -471,18 +490,22 @@ export async function recallEntries(
 export function formatRecallBlock(
   candidates: readonly RecallCandidate[],
   sessionId?: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
   if (!candidates.length) return ''
+  const sep = t(locale, 'agent.recall.cueSep')
   const lines = candidates.map((c) => {
     const score = c.score.toFixed(2)
-    const label = `${c.shortId}${titleSuffix(c.shortId, c.title)}`
+    const label = `${c.shortId}${titleSuffix(c.shortId, c.title, locale)}`
     const tags = [...c.projects, ...c.envs, ...c.realms, ...c.runtimes]
     const scopeHint = tags.length ? ` [${tags.join(', ')}]` : ''
-    const updated = c.updatedAt ? ` · 更新 ${c.updatedAt.slice(0, 10)}` : ''
-    const cue = c.cues.length ? ` — ${clipChars(c.cues.join('；'), 160)}` : ''
+    const updated = c.updatedAt
+      ? t(locale, 'agent.recall.recallUpdated', { date: c.updatedAt.slice(0, 10) })
+      : ''
+    const cue = c.cues.length ? ` — ${clipChars(c.cues.join(sep), 160)}` : ''
     const sizeHint =
       c.charCount !== undefined && c.charCount >= RECALL_LONG_ENTRY_CHARS
-        ? `（约 ${(c.charCount / 1000).toFixed(1)}k 字，建议先 view="outline"）`
+        ? t(locale, 'agent.recall.recallLongHint', { k: (c.charCount / 1000).toFixed(1) })
         : ''
     return `- (${score}) ${label}${scopeHint}${updated}${cue}${sizeHint}`
   })

@@ -7,6 +7,7 @@ import { api } from '../api/endpoints'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
 import { ME_KEY } from '../composables/useSession'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { queryClient } from '../query'
 
@@ -33,7 +34,7 @@ async function submit() {
         : '/'
     await router.replace(next)
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '登录失败'
+    error.value = err instanceof ApiError ? err.message : t('auth.login.failed')
   } finally {
     submitting.value = false
   }
@@ -42,9 +43,9 @@ async function submit() {
 
 <template>
   <EntryFrame>
-    <SectionHeading title="登录" :level="1" :icon="icons.lock" />
+    <SectionHeading :title="t('auth.login.title')" :level="1" :icon="icons.lock" />
     <form class="mt-4 space-y-4" @submit.prevent="submit">
-      <UFormField label="用户名">
+      <UFormField :label="t('auth.login.username')">
         <UInput
           v-model="state.username"
           size="lg"
@@ -53,7 +54,7 @@ async function submit() {
           required
         />
       </UFormField>
-      <UFormField label="密码">
+      <UFormField :label="t('auth.login.password')">
         <UInput
           v-model="state.password"
           size="lg"
@@ -71,9 +72,9 @@ async function submit() {
         />
         <span>{{ error }}</span>
       </p>
-      <UButton type="submit" size="lg" block :icon="icons.logIn" :loading="submitting"
-        >登录</UButton
-      >
+      <UButton type="submit" size="lg" block :icon="icons.logIn" :loading="submitting">{{
+        t('auth.login.submit')
+      }}</UButton>
     </form>
   </EntryFrame>
 </template>

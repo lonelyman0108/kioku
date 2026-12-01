@@ -6,6 +6,7 @@ import {
   MeResponse,
   SessionsResponse,
   UpdateProfileRequest,
+  type Locale,
 } from '@kioku/contracts'
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -32,6 +33,7 @@ import { accounts, sessions } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { loadInstanceLocale, localeOf, t } from '../i18n'
 import { loadModelFlags } from '../models/store'
 import { BUILD } from '../version'
 
@@ -103,7 +105,7 @@ const deleteSessionRoute = createRoute({
 })
 
 async function buildMe(deps: Deps, account: { id: string; username: string; displayName: string }) {
-  const flags = await loadModelFlags(deps.db)
+  const [flags, locale] = await Promise.all([loadModelFlags(deps.db), loadInstanceLocale(deps.db)])
   return {
     id: account.id,
     username: account.username,
@@ -111,6 +113,7 @@ async function buildMe(deps: Deps, account: { id: string; username: string; disp
     hasMasterKey: Boolean(deps.masterKey),
     hasEmbeddingModel: flags.hasEmbeddingModel,
     hasChatModel: flags.hasChatModel,
+    locale,
     version: BUILD.version,
     commit: BUILD.commit,
     builtAt: BUILD.builtAt,
@@ -142,6 +145,7 @@ async function verifyGuarded(options: {
   clientKey: string
   gateClient: string | null
   trustedDevice: boolean
+  locale: Locale
 }): Promise<VerifyGuardResult> {
   const limit = reserveLoginAttempt(options.username, options.clientKey, {
     trustedDevice: options.trustedDevice,
@@ -159,7 +163,7 @@ async function verifyGuarded(options: {
         options.passwordHash
           ? verifyPassword(options.password, options.passwordHash)
           : padMissingAccount(startedAt),
-      { global: Boolean(options.passwordHash) },
+      { global: Boolean(options.passwordHash), locale: options.locale },
     )
   } catch (err) {
     refundLoginAttempt(options.username, options.clientKey)
@@ -182,6 +186,7 @@ export function authRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
 
   app.openapi(loginRoute, async (c) => {
+    const locale = localeOf(c)
     const { username, password } = c.req.valid('json')
     const identity = clientIdentity(c, trustedProxies)
     const [account] = await deps.db
@@ -198,16 +203,17 @@ export function authRoutes(deps: Deps) {
       clientKey: identity.key,
       gateClient: identity.identified ? identity.key : null,
       trustedDevice,
+      locale,
     })
     if (verdict.status === 'limited') {
       c.header('Retry-After', String(verdict.retryAfterSeconds))
-      return c.json({ error: '登录失败次数过多，请稍后再试' }, 429)
+      return c.json({ error: t(locale, 'auth.tooManyLoginAttempts') }, 429)
     }
     if (verdict.status === 'busy') {
       return c.json({ error: verdict.message }, 429)
     }
     if (verdict.status === 'failed' || !account) {
-      return c.json({ error: '用户名或密码不正确' }, 401)
+      return c.json({ error: t(locale, 'auth.invalidCredentials') }, 401)
     }
 
     const sessionToken = await createSession(deps.db, account.id, {
@@ -258,7 +264,7 @@ export function authRoutes(deps: Deps) {
       .from(accounts)
       .where(eq(accounts.id, accountId))
       .limit(1)
-    if (!account) return c.json({ error: '账号不存在' }, 401)
+    if (!account) return c.json({ error: t(localeOf(c), 'auth.accountNotFound') }, 401)
     return c.json(await buildMe(deps, account), 200)
   })
 
@@ -270,11 +276,12 @@ export function authRoutes(deps: Deps) {
       .set({ displayName })
       .where(eq(accounts.id, accountId))
       .returning()
-    if (!updated) return c.json({ error: '账号不存在' }, 401)
+    if (!updated) return c.json({ error: t(localeOf(c), 'auth.accountNotFound') }, 401)
     return c.json(await buildMe(deps, updated), 200)
   })
 
   app.openapi(passwordRoute, async (c) => {
+    const locale = localeOf(c)
     const { accountId, sessionId } = c.get('console')
     const { currentPassword, newPassword } = c.req.valid('json')
     const identity = clientIdentity(c, trustedProxies)
@@ -283,7 +290,7 @@ export function authRoutes(deps: Deps) {
       .from(accounts)
       .where(eq(accounts.id, accountId))
       .limit(1)
-    if (!account) return c.json({ error: '账号不存在' }, 401)
+    if (!account) return c.json({ error: t(locale, 'auth.accountNotFound') }, 401)
 
     const gateClient = identity.identified ? identity.key : null
     const trustedDevice = await isTrustedDevice(deps.db, getCookie(c, DEVICE_COOKIE), account)
@@ -294,17 +301,20 @@ export function authRoutes(deps: Deps) {
       clientKey: identity.key,
       gateClient,
       trustedDevice,
+      locale,
     })
     if (verdict.status === 'limited') {
       c.header('Retry-After', String(verdict.retryAfterSeconds))
-      return c.json({ error: '密码校验失败次数过多，请稍后再试' }, 429)
+      return c.json({ error: t(locale, 'auth.tooManyPasswordAttempts') }, 429)
     }
     if (verdict.status === 'busy') return c.json({ error: verdict.message }, 429)
-    if (verdict.status === 'failed') return c.json({ error: '当前密码不正确' }, 401)
+    if (verdict.status === 'failed') {
+      return c.json({ error: t(locale, 'auth.invalidCurrentPassword') }, 401)
+    }
 
     let nextHash: string
     try {
-      nextHash = await withPasswordGate(gateClient, () => hashPassword(newPassword))
+      nextHash = await withPasswordGate(gateClient, () => hashPassword(newPassword), { locale })
     } catch (err) {
       if (err instanceof PasswordGateBusy) return c.json({ error: err.message }, 429)
       throw err
@@ -358,7 +368,7 @@ export function authRoutes(deps: Deps) {
       .delete(sessions)
       .where(and(eq(sessions.id, id), eq(sessions.accountId, accountId)))
       .returning({ id: sessions.id })
-    if (!deleted.length) return c.json({ error: '会话不存在' }, 404)
+    if (!deleted.length) return c.json({ error: t(localeOf(c), 'auth.sessionNotFound') }, 404)
     if (id === sessionId) deleteCookie(c, SESSION_COOKIE, { path: '/' })
     return c.body(null, 204)
   })

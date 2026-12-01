@@ -1,0 +1,198 @@
+export const zhCNAgentMcpMessages = {
+  'agent.mcp.getUnsupported': '不支持 GET 订阅',
+  'agent.mcp.internalError': '服务内部错误，请稍后重试',
+  'agent.mcp.searchEmpty': '未召回到相关记忆。',
+  'agent.mcp.deleted': '已将 {id} 移入回收站。',
+
+  'agent.mcp.bootMode.none': '按需召回',
+  'agent.mcp.bootMode.index': '目录常驻',
+  'agent.mcp.bootMode.full': '全文常驻',
+
+  'agent.mcp.eventType.create': '创建',
+  'agent.mcp.eventType.update': '修改',
+  'agent.mcp.eventType.delete': '移入回收站',
+  'agent.mcp.eventType.undelete': '恢复生效',
+  'agent.mcp.eventType.restore': '恢复版本',
+  'agent.mcp.eventType.archive_note': '历史归档',
+
+  'agent.mcp.kind.entry': '正式记忆',
+  'agent.mcp.kind.episode': '会话摘要',
+
+  'agent.mcp.detail.verifiedPart': '（核实：{date}）',
+  'agent.mcp.detail.metaLine':
+    '类型：{kind} | 启动加载：{bootMode} | 版本：v{version} | 更新：{updated}{verified}',
+  'agent.mcp.detail.historyHint': '（另有历史记录，需追溯时调用 kioku_history）',
+  'agent.mcp.detail.lastChange': '最近变更：{summary}{hint}',
+  'agent.mcp.detail.historySummary':
+    '历史记录：共记录近期 {count} 条以上变更，需追溯时调用 kioku_history',
+  'agent.mcp.detail.summary': '现行概要：{summary}',
+  'agent.mcp.detail.metaProjects': '项目：{value}',
+  'agent.mcp.detail.metaEnvs': '环境：{value}',
+  'agent.mcp.detail.metaRealms': '场域：{value}',
+  'agent.mcp.detail.metaRuntimes': '客户端：{value}',
+  'agent.mcp.detail.metaTopics': '主题：{value}',
+  'agent.mcp.detail.metaValidTo': '有效期至：{value}',
+  'agent.mcp.detail.disclosure': '触发场景：{disclosure}',
+  'agent.mcp.detail.noSections': '（正文暂无二级小节）',
+  'agent.mcp.detail.sectionQuote': '「{heading}」',
+  'agent.mcp.detail.listSep': '、',
+  'agent.mcp.detail.sectionNotFound': '未找到小节「{section}」。可用小节：{available}',
+  'agent.mcp.detail.outlineHeading': '## 正文大纲（全文共 {chars} 字）',
+  'agent.mcp.detail.outlineItem': '- {heading}（{chars} 字）{preview}',
+  'agent.mcp.detail.outlineTip':
+    '提示：如需读取某一节，可传 `section: "<小节标题>"` 调用 kioku_get。',
+  'agent.mcp.detail.sectionDirLine': '小节目录：{items}',
+  'agent.mcp.detail.sectionDirItem': '{heading}({chars}字)',
+  'agent.mcp.detail.linksHeading': '## 关联记忆',
+  'agent.mcp.detail.linkRelation': '（{relation}）',
+  'agent.mcp.detail.outboundLine': '- 出链：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.backlinkLine': '- 反链：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.credRefsHeading': '## 正文引用的凭据占位符',
+  'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，经 kioku run 注入）',
+  'agent.mcp.detail.credAvailableNoLabel': '可用（经 kioku run 注入）',
+  'agent.mcp.detail.credUnavailable': '不可用或当前密钥无权访问',
+  'agent.mcp.detail.credLine': '- {token}：{status}',
+  'agent.mcp.detail.warningsHeading': '## 结构建议（非阻断，已保存）',
+
+  'agent.mcp.history.versionNotFound': '{target} 未找到版本 v{version} 的历史记录。',
+  'agent.mcp.history.empty': '{target} 暂无历史记录。',
+  'agent.mcp.history.systemActor': '系统',
+  'agent.mcp.history.snapshotHeading': '# {target} · 历史版本 v{version}',
+  'agent.mcp.history.snapshotMeta': '时间：{time} | 操作：{action} | 来源：{actor}',
+  'agent.mcp.history.changeSummary': '变更说明：{text}',
+  'agent.mcp.history.title': '标题：{title}',
+  'agent.mcp.history.timelineHeading': '# {target} · 变更历史（共 {count} 条）',
+  'agent.mcp.history.archivedLabel': '归档',
+  'agent.mcp.history.deltaPos': '（+{delta} 字）',
+  'agent.mcp.history.deltaNeg': '（{delta} 字）',
+  'agent.mcp.history.changedFields': '改动字段：{fields}{delta}',
+  'agent.mcp.history.contentChanged': '正文变动{delta}',
+  'agent.mcp.history.timelineItem': '- {ver} · {time} · {kind}（{actor}）{suffix}',
+  'agent.mcp.history.tip':
+    '提示：如需查看某一版本的完整快照，传 `version: <版本号>` 调用 kioku_history。',
+
+  'agent.mcp.browse.empty': '暂无匹配的记忆。',
+  'agent.mcp.browse.groupHeading': '## {label}（{count}）',
+  'agent.mcp.browse.pinFull': ' [全文常驻]',
+  'agent.mcp.browse.pinIndex': ' [目录常驻]',
+  'agent.mcp.browse.charsK': ' · {k}k字',
+  'agent.mcp.browse.truncated': '结果已截断，可加筛选条件进一步缩小范围。',
+
+  'agent.mcp.cred.empty': '无可用凭据。',
+  'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
+  'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
+  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.secret': '机密',
+  'agent.mcp.cred.plain': '明文',
+  'agent.mcp.cred.primarySuffix': '，默认',
+  'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
+  'agent.mcp.cred.availableFields': '  - 可用字段：{fields}',
+  'agent.mcp.cred.defaultField': '  - 默认字段：`{field}`',
+  'agent.mcp.cred.tip':
+    '提示：全部字段值均加密托管，不可通过 MCP 读取；执行命令时请用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错），记忆正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+
+  'agent.mcp.patch.kind':
+    '局部补丁方式：replace（精确替换片段）、insert_under_heading（插入到二级小节末）、append（文末追加）',
+  'agent.mcp.patch.oldText': 'kind=replace 时待替换的原正文片段（须唯一匹配）',
+  'agent.mcp.patch.newText': 'kind=replace 时的替换后片段',
+  'agent.mcp.patch.heading': 'kind=insert_under_heading 时的二级小节标题',
+  'agent.mcp.patch.text': 'kind=insert_under_heading 或 append 时要写入的文本',
+
+  'agent.mcp.tool.boot.desc': '加载当前终端透镜对应的常驻记忆与近期会话摘要',
+  'agent.mcp.tool.boot.project': '当前项目标识',
+  'agent.mcp.tool.boot.deviceKey': '当前设备标识',
+  'agent.mcp.tool.boot.env': '临时环境焦点覆盖，如 mac、win、linux',
+  'agent.mcp.tool.boot.realm': '临时场域焦点覆盖（仅影响启动聚焦，不放宽密钥授权边界）',
+  'agent.mcp.tool.boot.runtime': '临时客户端标识覆盖，支持自定义客户端名',
+
+  'agent.mcp.tool.search.desc':
+    '按混合检索（向量 + 加权中文全文 + 场景亲和 + 一跳双链）召回记忆线索',
+  'agent.mcp.tool.search.query': '查询语句或关键词',
+  'agent.mcp.tool.search.limit': '返回条数，默认 10',
+  'agent.mcp.tool.search.env': '临时环境焦点覆盖，如 mac、win、linux',
+  'agent.mcp.tool.search.realm': '临时场域焦点覆盖（仅影响排序，不放宽密钥授权边界）',
+  'agent.mcp.tool.search.project': '临时项目焦点覆盖',
+  'agent.mcp.tool.search.runtime': '临时客户端焦点覆盖',
+
+  'agent.mcp.tool.get.desc':
+    '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间、双链邻居与凭据状态；支持先看大纲或按二级小节直取',
+  'agent.mcp.tool.get.id': '记忆短 ID（如 m-234abc）或精确标题',
+  'agent.mcp.tool.get.view': '视图模式：full（默认返回全文）或 outline（仅返回概要与二级小节目录）',
+  'agent.mcp.tool.get.section': '仅读取指定的二级小节（## 标题），适合超长手册按需提取',
+
+  'agent.mcp.tool.history.desc':
+    '读取单条记忆的语义化变更时间线，或按 version 查阅特定历史版本快照（默认不返回大快照，节省上下文）',
+  'agent.mcp.tool.history.id': '记忆短 ID（如 m-234abc）或精确标题',
+  'agent.mcp.tool.history.limit': '返回最近条数，默认 10',
+  'agent.mcp.tool.history.version': '指定版本号时返回该版本的完整快照正文',
+
+  'agent.mcp.tool.browse.desc':
+    '按项目、环境、场域、客户端、主题或类型分组浏览可见记忆目录（含更新时间与体量）',
+  'agent.mcp.tool.browse.groupBy': '分组维度，默认 project',
+  'agent.mcp.tool.browse.kind': '按类型过滤：entry 或 episode',
+  'agent.mcp.tool.browse.topic': '按主题标签过滤',
+  'agent.mcp.tool.browse.project': '按项目过滤',
+  'agent.mcp.tool.browse.env': '按环境过滤',
+  'agent.mcp.tool.browse.realm': '按场域过滤',
+  'agent.mcp.tool.browse.runtime': '按客户端过滤',
+  'agent.mcp.tool.browse.pinnedOnly': '仅看常驻启动加载词条',
+  'agent.mcp.tool.browse.query': '按标题或短 ID 关键词过滤',
+  'agent.mcp.tool.browse.limit': '最多返回条数',
+
+  'agent.mcp.tool.create.desc':
+    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因，单机特例须写清适用主机与前提避免泛化，支持 [[m-xxxxxx|语境]] 双链与 {{cred:<slug>}} 占位符',
+  'agent.mcp.tool.create.title':
+    '简短稳定的主题名（建议 ≤24 字，上限 80 字），严禁写入日期或变更日志',
+  'agent.mcp.tool.create.summary': '1–2 句现行结论摘要（≤300 字），供启动加载目录与检索速览',
+  'agent.mcp.tool.create.content':
+    'Markdown 正文（维护现行状态与长期原因，单机配置/本机路径或有前提条件的结论须写明适用主机与前提，无需在首行重复标题）',
+  'agent.mcp.tool.create.changeSummary': '初始建立背景说明（单行，写入版本历史）',
+  'agent.mcp.tool.create.topics': '主题标签列表',
+  'agent.mcp.tool.create.envs':
+    '适用环境或主机标识，除系统名（如 ["mac", "linux", "win"]）外亦支持自定义主机标识（如 ["home-24"]）；envs 按交集匹配，专属单机隔离时仅标主机标识、勿同时混标通用系统名',
+  'agent.mcp.tool.create.realms':
+    '适用场域，如 ["work"]；不限场域的密钥省略表示通用，限定场域的密钥省略此字段时自动继承当前默认场域（不可显式传空数组）',
+  'agent.mcp.tool.create.projects': '适用项目标识列表',
+  'agent.mcp.tool.create.runtimes': '适用客户端标识列表（支持自定义客户端标识）',
+  'agent.mcp.tool.create.bootMode':
+    '启动加载方式：full（全文常驻，仅放极简跨会话铁律，建议 ≤1200 字）、index（目录常驻，适合长篇参考手册，会话启动仅展示摘要行）、none（按需召回，默认）',
+  'agent.mcp.tool.create.isPinned':
+    '兼容参数：true 等价于 boot_mode=full，false 等价于 none；同时传入时以 boot_mode 为准',
+  'agent.mcp.tool.create.disclosure':
+    '何时需要想起此条的简短说明（单机或有前提条件的结论应标明适用主机与前提）',
+  'agent.mcp.tool.create.validTo': '过期时间（ISO 8601 带时区），留空长期有效',
+
+  'agent.mcp.tool.update.desc':
+    '修改已有记忆的现行状态、概要或元数据；也适用于主对话中根据用户纠偏收紧记忆适用范围或修正前提，优先使用 patch 局部补丁以免误覆盖主体，同步调整 envs/projects/disclosure 并填写 change_summary 记录变更原因',
+  'agent.mcp.tool.update.id': '记忆短 ID（如 m-234abc）或精确标题',
+  'agent.mcp.tool.update.expectedVersion': '期望版本号（乐观锁）',
+  'agent.mcp.tool.update.title': '稳定短主题名（建议 ≤24 字），严禁写入日期或变更日志',
+  'agent.mcp.tool.update.summary': '1–2 句现行结论摘要（传入 null 清空）',
+  'agent.mcp.tool.update.content':
+    '整篇替换正文（与 patch 互斥）；维护现行状态与原因，不堆砌历史流水账',
+  'agent.mcp.tool.update.patch':
+    '局部补丁更新（与 content 互斥），修改长文档优先使用以避免误删无关段落',
+  'agent.mcp.tool.update.changeSummary':
+    '本次改了什么及原因（单行），写入版本历史并在召回/列表中展示',
+  'agent.mcp.tool.update.verified': '设为 true 刷新事实最近核实时间',
+  'agent.mcp.tool.update.topics': '覆盖主题标签列表',
+  'agent.mcp.tool.update.envs':
+    '覆盖适用环境或主机标识列表（支持 mac/linux/win 与自定义主机标识如 home-24；交集匹配，单机隔离仅标主机标识）',
+  'agent.mcp.tool.update.realms': '覆盖适用场域列表',
+  'agent.mcp.tool.update.projects': '覆盖适用项目列表',
+  'agent.mcp.tool.update.runtimes': '覆盖适用客户端列表（支持自定义客户端标识）',
+  'agent.mcp.tool.update.bootMode':
+    '修改启动加载方式：full（全文常驻，仅放极简跨会话铁律）、index（目录常驻，仅注入摘要目录行）、none（按需召回）',
+  'agent.mcp.tool.update.isPinned':
+    '兼容参数：设为 true 标为常驻，false 取消常驻；同时传入时以 boot_mode 为准',
+  'agent.mcp.tool.update.disclosure': '触发场景说明（传入 null 清空）',
+  'agent.mcp.tool.update.validTo': '过期时间（ISO 8601 带时区，传入 null 改为长期有效）',
+
+  'agent.mcp.tool.delete.desc': '软删除一条记忆（移入回收站，可在管理界面恢复）',
+  'agent.mcp.tool.delete.id': '记忆短 ID（如 m-234abc）或精确标题',
+  'agent.mcp.tool.delete.expectedVersion': '期望版本号',
+  'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
+
+  'agent.mcp.tool.listCredentials.desc':
+    '列出当前访问密钥允许使用的凭据标识、类型、可用字段名（含明文/机密标注）与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
+} as const

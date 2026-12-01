@@ -3,43 +3,79 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import endpointsSource from '../api/endpoints.ts?raw'
-import accountDataSettings from '../components/AccountDataSettings.vue?raw'
-import bootPreviewDrawer from '../components/BootPreviewDrawer.vue?raw'
-import consequenceModal from '../components/ConsequenceModal.vue?raw'
-import createMemoryModal from '../components/CreateMemoryModal.vue?raw'
-import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
-import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
-import entryLinksPanel from '../components/EntryLinksPanel.vue?raw'
-import hygieneSweepDrawer from '../components/HygieneSweepDrawer.vue?raw'
-import keysSettings from '../components/KeysSettings.vue?raw'
-import memoryContent from '../components/MemoryContent.vue?raw'
-import memoryEditor from '../components/MemoryEditor.vue?raw'
-import memoryHistoryDrawer from '../components/MemoryHistoryDrawer.vue?raw'
-import memoryIndexRail from '../components/MemoryIndexRail.vue?raw'
-import memoryList from '../components/MemoryList.vue?raw'
-import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
-import modelSettings from '../components/ModelSettings.vue?raw'
-import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
-import organizeStatusPopover from '../components/OrganizeStatusPopover.vue?raw'
-import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
-import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
-import secretAlertBox from '../components/SecretAlertBox.vue?raw'
-import singleTidyDrawer from '../components/SingleTidyDrawer.vue?raw'
-import workbenchShell from '../components/WorkbenchShell.vue?raw'
-import diffViewer from '../components/ui/DiffViewer.vue?raw'
-import emptyState from '../components/ui/EmptyState.vue?raw'
-import noteLine from '../components/ui/NoteLine.vue?raw'
-import saveBar from '../components/ui/SaveBar.vue?raw'
-import shortIdLine from '../components/ui/ShortIdLine.vue?raw'
-import wikiText from '../components/ui/WikiText.vue?raw'
+import accountDataSettingsRaw from '../components/AccountDataSettings.vue?raw'
+import bootPreviewDrawerRaw from '../components/BootPreviewDrawer.vue?raw'
+import consequenceModalRaw from '../components/ConsequenceModal.vue?raw'
+import createMemoryModalRaw from '../components/CreateMemoryModal.vue?raw'
+import dataTransferPanelRaw from '../components/DataTransferPanel.vue?raw'
+import dreamSuggestionCardRaw from '../components/DreamSuggestionCard.vue?raw'
+import entryLinksPanelRaw from '../components/EntryLinksPanel.vue?raw'
+import hygieneSweepDrawerRaw from '../components/HygieneSweepDrawer.vue?raw'
+import keysSettingsRaw from '../components/KeysSettings.vue?raw'
+import memoryContentRaw from '../components/MemoryContent.vue?raw'
+import memoryEditorRaw from '../components/MemoryEditor.vue?raw'
+import memoryHistoryDrawerRaw from '../components/MemoryHistoryDrawer.vue?raw'
+import memoryIndexRailRaw from '../components/MemoryIndexRail.vue?raw'
+import memoryListRaw from '../components/MemoryList.vue?raw'
+import modelRoutingSettingsRaw from '../components/ModelRoutingSettings.vue?raw'
+import modelSettingsRaw from '../components/ModelSettings.vue?raw'
+import organizeIndexRailRaw from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopoverRaw from '../components/OrganizeStatusPopover.vue?raw'
+import quickCaptureModalRaw from '../components/QuickCaptureModal.vue?raw'
+import sceneScopePickerRaw from '../components/SceneScopePicker.vue?raw'
+import secretAlertBoxRaw from '../components/SecretAlertBox.vue?raw'
+import singleTidyDrawerRaw from '../components/SingleTidyDrawer.vue?raw'
+import workbenchShellRaw from '../components/WorkbenchShell.vue?raw'
+import diffViewerRaw from '../components/ui/DiffViewer.vue?raw'
+import emptyStateRaw from '../components/ui/EmptyState.vue?raw'
+import noteLineRaw from '../components/ui/NoteLine.vue?raw'
+import saveBarRaw from '../components/ui/SaveBar.vue?raw'
+import shortIdLineRaw from '../components/ui/ShortIdLine.vue?raw'
+import wikiTextRaw from '../components/ui/WikiText.vue?raw'
 import consoleSearch from '../composables/useConsoleSearch.ts?raw'
 import { icons } from '../icons'
-import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
-import credentialsPage from '../pages/CredentialsPage.vue?raw'
-import inboxPage from '../pages/InboxPage.vue?raw'
-import memoriesPage from '../pages/MemoriesPage.vue?raw'
-import settingsPage from '../pages/SettingsPage.vue?raw'
+import consoleLayoutRaw from '../layouts/ConsoleLayout.vue?raw'
+import credentialsPageRaw from '../pages/CredentialsPage.vue?raw'
+import inboxPageRaw from '../pages/InboxPage.vue?raw'
+import memoriesPageRaw from '../pages/MemoriesPage.vue?raw'
+import settingsPageRaw from '../pages/SettingsPage.vue?raw'
 import themeSource from '../theme.ts?raw'
+import { resolveRawI18n } from './i18nTestUtils'
+
+const accountDataSettings = resolveRawI18n(accountDataSettingsRaw)
+const bootPreviewDrawer = resolveRawI18n(bootPreviewDrawerRaw)
+const consequenceModal = resolveRawI18n(consequenceModalRaw)
+const createMemoryModal = resolveRawI18n(createMemoryModalRaw)
+const dataTransferPanel = resolveRawI18n(dataTransferPanelRaw)
+const dreamSuggestionCard = resolveRawI18n(dreamSuggestionCardRaw)
+const entryLinksPanel = resolveRawI18n(entryLinksPanelRaw)
+const hygieneSweepDrawer = resolveRawI18n(hygieneSweepDrawerRaw)
+const keysSettings = resolveRawI18n(keysSettingsRaw)
+const memoryContent = resolveRawI18n(memoryContentRaw)
+const memoryEditor = resolveRawI18n(memoryEditorRaw)
+const memoryHistoryDrawer = resolveRawI18n(memoryHistoryDrawerRaw)
+const memoryIndexRail = resolveRawI18n(memoryIndexRailRaw)
+const memoryList = resolveRawI18n(memoryListRaw)
+const modelRoutingSettings = resolveRawI18n(modelRoutingSettingsRaw)
+const modelSettings = resolveRawI18n(modelSettingsRaw)
+const organizeIndexRail = resolveRawI18n(organizeIndexRailRaw)
+const organizeStatusPopover = resolveRawI18n(organizeStatusPopoverRaw)
+const quickCaptureModal = resolveRawI18n(quickCaptureModalRaw)
+const sceneScopePicker = resolveRawI18n(sceneScopePickerRaw)
+const secretAlertBox = resolveRawI18n(secretAlertBoxRaw)
+const singleTidyDrawer = resolveRawI18n(singleTidyDrawerRaw)
+const workbenchShell = resolveRawI18n(workbenchShellRaw)
+const diffViewer = resolveRawI18n(diffViewerRaw)
+const emptyState = resolveRawI18n(emptyStateRaw)
+const noteLine = resolveRawI18n(noteLineRaw)
+const saveBar = resolveRawI18n(saveBarRaw)
+const shortIdLine = resolveRawI18n(shortIdLineRaw)
+const wikiText = resolveRawI18n(wikiTextRaw)
+const consoleLayout = resolveRawI18n(consoleLayoutRaw)
+const credentialsPage = resolveRawI18n(credentialsPageRaw)
+const inboxPage = resolveRawI18n(inboxPageRaw)
+const memoriesPage = resolveRawI18n(memoriesPageRaw)
+const settingsPage = resolveRawI18n(settingsPageRaw)
 
 const layoutCss = readFileSync(new URL('../assets/css/layout.css', import.meta.url), 'utf8')
 const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
@@ -254,9 +290,9 @@ describe('记忆布局、随手记与图标清单', () => {
 
   it('整理页采用同构三栏审校工作台、双组风险分区队列、可批量应用、结构检查抽屉与 8 秒撤销，且消除逐卡免责套话', () => {
     expect(organizeIndexRail).toContain('结构检查')
-    expect(organizeIndexRail).toContain('规范整理')
-    expect(organizeIndexRail).toContain('增量整理')
-    expect(organizeIndexRail).toContain('查重与关联')
+    expect(organizeIndexRail).toContain('dreamModeLabels.tidy')
+    expect(organizeIndexRail).toContain('dreamModeLabels.standard')
+    expect(organizeIndexRail).toContain('dreamModeLabels.cross_memory')
     expect(organizeIndexRail).toContain('全部建议')
     expect(organizeIndexRail).toContain('逐条核对')
     expect(organizeIndexRail).toContain('可批量应用')

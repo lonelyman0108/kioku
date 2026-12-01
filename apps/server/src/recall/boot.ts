@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LOCALE,
   effectiveBootMode,
   stripDuplicateLeadingHeading,
   type BootBucket,
@@ -10,6 +11,7 @@ import {
   type BootPreviewExcludedItem,
   type BootPreviewExpandedItem,
   type BootResponse,
+  type Locale,
   type RecallCandidate,
   type RecentEntry,
   type SessionSummary,
@@ -27,6 +29,7 @@ import {
 } from '../access/scope'
 import { databaseNow, type Db, type Tx } from '../db/client'
 import { entries } from '../db/schema'
+import { t } from '../i18n'
 import { clipChars, inlineText, titleSuffix } from './text'
 
 export const BOOT_CHAR_BUDGET = 7_000
@@ -43,6 +46,7 @@ export interface BootOptions {
   deviceKey?: string
   projectSlug?: string
   episodeLimit?: number
+  locale?: Locale | undefined
 }
 
 interface PinnedRow {
@@ -158,7 +162,9 @@ function sceneSpecificity(
 function describeSceneExclusion(
   row: PinnedRow,
   focus: SceneFocus,
+  locale: Locale = DEFAULT_LOCALE,
 ): { reason: 'project_mismatch' | 'scene_conflict'; detail: string } {
+  const sep = t(locale, 'agent.recall.listSep')
   if (
     row.projects.length &&
     (!focus.projects.length || !hasOverlap(row.projects, focus.projects))
@@ -166,8 +172,11 @@ function describeSceneExclusion(
     return {
       reason: 'project_mismatch',
       detail: focus.projects.length
-        ? `限定项目 ${row.projects.join('、')}，与当前项目 ${focus.projects.join('、')} 不匹配`
-        : `限定项目 ${row.projects.join('、')}，当前会话未指定项目`,
+        ? t(locale, 'agent.recall.excludeProjectMismatch', {
+            entry: row.projects.join(sep),
+            focus: focus.projects.join(sep),
+          })
+        : t(locale, 'agent.recall.excludeProjectMissing', { entry: row.projects.join(sep) }),
     }
   }
   const reasons: string[] = []
@@ -177,23 +186,35 @@ function describeSceneExclusion(
   ) {
     reasons.push(
       focus.runtimes.length
-        ? `限定客户端 ${row.runtimes.join('、')}，当前为 ${focus.runtimes.join('、')}`
-        : `限定客户端 ${row.runtimes.join('、')}，当前未指定客户端`,
+        ? t(locale, 'agent.recall.excludeRuntimeMismatch', {
+            entry: row.runtimes.join(sep),
+            focus: focus.runtimes.join(sep),
+          })
+        : t(locale, 'agent.recall.excludeRuntimeMissing', { entry: row.runtimes.join(sep) }),
     )
   }
   if (row.envs.length && (!focus.envs.length || !hasOverlap(row.envs, focus.envs))) {
     reasons.push(
       focus.envs.length
-        ? `限定环境 ${row.envs.join('、')}，当前为 ${focus.envs.join('、')}`
-        : `限定环境 ${row.envs.join('、')}，当前未指定环境`,
+        ? t(locale, 'agent.recall.excludeEnvMismatch', {
+            entry: row.envs.join(sep),
+            focus: focus.envs.join(sep),
+          })
+        : t(locale, 'agent.recall.excludeEnvMissing', { entry: row.envs.join(sep) }),
     )
   }
   if (row.realms.length && focus.realms.length && !hasOverlap(row.realms, focus.realms)) {
-    reasons.push(`限定场域 ${row.realms.join('、')}，当前聚焦 ${focus.realms.join('、')}`)
+    reasons.push(
+      t(locale, 'agent.recall.excludeRealmMismatch', {
+        entry: row.realms.join(sep),
+        focus: focus.realms.join(sep),
+      }),
+    )
   }
   return {
     reason: 'scene_conflict',
-    detail: reasons.join('；') || '适用场景与当前终端不匹配',
+    detail:
+      reasons.join(t(locale, 'agent.recall.semiSep')) || t(locale, 'agent.recall.excludeFallback'),
   }
 }
 
@@ -218,26 +239,37 @@ function formatSceneScopeHint(scope?: {
   return tags.length ? ` [${tags.join(', ')}]` : ''
 }
 
-function bootMetaSuffix(meta: {
-  updatedAt?: string | undefined
-  version?: number | undefined
-  lastChangeSummary?: string | null | undefined
-  projects?: readonly string[] | undefined
-  envs?: readonly string[] | undefined
-  realms?: readonly string[] | undefined
-  runtimes?: readonly string[] | undefined
-}): string {
+function bootMetaSuffix(
+  meta: {
+    updatedAt?: string | undefined
+    version?: number | undefined
+    lastChangeSummary?: string | null | undefined
+    projects?: readonly string[] | undefined
+    envs?: readonly string[] | undefined
+    realms?: readonly string[] | undefined
+    runtimes?: readonly string[] | undefined
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   const scopeHint = formatSceneScopeHint(meta)
   const metaParts: string[] = []
-  if (meta.updatedAt) metaParts.push(`更新 ${meta.updatedAt.slice(0, 10)}`)
+  if (meta.updatedAt) {
+    metaParts.push(t(locale, 'agent.recall.bootMetaUpdated', { date: meta.updatedAt.slice(0, 10) }))
+  }
   if (meta.lastChangeSummary) {
+    const summary = clipChars(inlineText(meta.lastChangeSummary), 80)
     metaParts.push(
-      `${meta.version ? `v${meta.version}：` : ''}${clipChars(inlineText(meta.lastChangeSummary), 80)}`,
+      meta.version
+        ? t(locale, 'agent.recall.bootMetaVersioned', { version: meta.version, summary })
+        : summary,
     )
   }
-  const metaText = metaParts.length
-    ? ` · ${metaParts.join('（')}${metaParts.length > 1 ? '）' : ''}`
-    : ''
+  const metaText =
+    metaParts.length > 1
+      ? t(locale, 'agent.recall.bootMetaWrapTwo', { first: metaParts[0]!, second: metaParts[1]! })
+      : metaParts.length === 1
+        ? t(locale, 'agent.recall.bootMetaWrapOne', { first: metaParts[0]! })
+        : ''
   return `${scopeHint}${metaText}`
 }
 
@@ -253,26 +285,33 @@ export function bootEntryChars(
     realms?: readonly string[] | undefined
     runtimes?: readonly string[] | undefined
   },
+  locale: Locale = DEFAULT_LOCALE,
 ): number {
-  const suffix = meta ? bootMetaSuffix(meta) : ''
+  const suffix = meta ? bootMetaSuffix(meta, locale) : ''
   return content.length + heading.length + suffix.length + 7
 }
 
-function formatCharScale(chars: number | undefined): string {
+function formatCharScale(chars: number | undefined, locale: Locale = DEFAULT_LOCALE): string {
   if (!chars || chars <= 0) return ''
-  return chars >= 1000 ? `（约 ${(chars / 1000).toFixed(1)}k 字）` : `（${chars} 字）`
+  return chars >= 1000
+    ? t(locale, 'agent.recall.charScaleK', { k: (chars / 1000).toFixed(1) })
+    : t(locale, 'agent.recall.charScaleExact', { chars })
 }
 
-function formatCatalogLine(info: BootOmittedItem): string {
-  const label = `${info.shortId}${titleSuffix(info.shortId, info.title)}`
+function formatCatalogLine(info: BootOmittedItem, locale: Locale = DEFAULT_LOCALE): string {
+  const label = `${info.shortId}${titleSuffix(info.shortId, info.title, locale)}`
   const scopeHint = formatSceneScopeHint(info)
-  const updated = info.updatedAt ? ` · 更新 ${info.updatedAt.slice(0, 10)}` : ''
+  const updated = info.updatedAt
+    ? t(locale, 'agent.recall.catalogUpdated', { date: info.updatedAt.slice(0, 10) })
+    : ''
   const recent = info.lastChangeSummary
-    ? `（近改：${clipChars(inlineText(info.lastChangeSummary), 50)}）`
+    ? t(locale, 'agent.recall.catalogRecent', {
+        summary: clipChars(inlineText(info.lastChangeSummary), 50),
+      })
     : ''
   const descText = info.summary?.trim() || info.disclosure?.trim() || ''
   const desc = descText ? ` — ${clipChars(inlineText(descText), 100)}` : ''
-  const scale = formatCharScale(info.charCount)
+  const scale = formatCharScale(info.charCount, locale)
   return `- ${label}${scopeHint}${updated}${recent}${desc}${scale}`
 }
 
@@ -280,13 +319,14 @@ export function selectCatalogLines(
   omitted: readonly string[],
   omittedItems: readonly BootOmittedItem[] | undefined,
   catalogBudget = BOOT_CATALOG_BUDGET,
+  locale: Locale = DEFAULT_LOCALE,
 ): { lines: string[]; usedChars: number } {
   const itemById = new Map((omittedItems ?? []).map((i) => [i.shortId, i]))
   const lines: string[] = []
   let usedChars = 0
   for (const shortId of omitted.slice(0, MAX_OMITTED_LISTED)) {
     const info = itemById.get(shortId)
-    const line = info ? formatCatalogLine(info) : `- ${shortId}`
+    const line = info ? formatCatalogLine(info, locale) : `- ${shortId}`
     if (usedChars + line.length + 1 > catalogBudget && lines.length > 0) break
     usedChars += line.length + 1
     lines.push(line)
@@ -294,7 +334,10 @@ export function selectCatalogLines(
   return { lines, usedChars }
 }
 
-export function measureBootEntriesChars(entriesList: readonly BootEntry[]): number {
+export function measureBootEntriesChars(
+  entriesList: readonly BootEntry[],
+  locale: Locale = DEFAULT_LOCALE,
+): number {
   return entriesList.reduce(
     (sum, e) =>
       sum +
@@ -302,6 +345,7 @@ export function measureBootEntriesChars(entriesList: readonly BootEntry[]): numb
         bootHeading(e.shortId, e.title),
         stripDuplicateLeadingHeading(e.title, e.content),
         e,
+        locale,
       ),
     0,
   )
@@ -324,6 +368,7 @@ function compilePinnedRows(
   focus: SceneFocus,
   fullBudget: number,
   catalogBudget: number,
+  locale: Locale = DEFAULT_LOCALE,
 ): Omit<BootDetailedResult, 'boot' | 'excluded'> & {
   entries: BootEntry[]
   omitted: string[]
@@ -334,15 +379,20 @@ function compilePinnedRows(
     .map((row, index) => {
       const bootMode = effectiveBootMode(row)
       const displayContent = stripDuplicateLeadingHeading(row.title, row.content)
-      const chars = bootEntryChars(bootHeading(row.shortId, row.title), displayContent, {
-        updatedAt: row.updatedAt.toISOString(),
-        version: row.version,
-        lastChangeSummary: row.lastChangeSummary,
-        envs: row.envs,
-        realms: row.realms,
-        projects: row.projects,
-        runtimes: row.runtimes,
-      })
+      const chars = bootEntryChars(
+        bootHeading(row.shortId, row.title),
+        displayContent,
+        {
+          updatedAt: row.updatedAt.toISOString(),
+          version: row.version,
+          lastChangeSummary: row.lastChangeSummary,
+          envs: row.envs,
+          realms: row.realms,
+          projects: row.projects,
+          runtimes: row.runtimes,
+        },
+        locale,
+      )
       return {
         row,
         index,
@@ -502,7 +552,12 @@ function compilePinnedRows(
     else demoted.push(previewItem)
   }
 
-  const { usedChars: usedCatalogChars } = selectCatalogLines(omitted, omittedItems, catalogBudget)
+  const { usedChars: usedCatalogChars } = selectCatalogLines(
+    omitted,
+    omittedItems,
+    catalogBudget,
+    locale,
+  )
 
   return {
     entries: kept,
@@ -630,9 +685,14 @@ export async function loadProjectScopedEntries(
   db: Db | Tx,
   scope: AccessScope,
   focus: SceneFocus,
-  options: { limit?: number; excludeShortIds?: readonly string[] } = {},
+  options: {
+    limit?: number
+    excludeShortIds?: readonly string[]
+    locale?: Locale | undefined
+  } = {},
 ): Promise<RecallCandidate[]> {
   const limit = options.limit ?? 5
+  const locale = options.locale ?? DEFAULT_LOCALE
   if (limit <= 0 || !focus.projects.length) return []
   const exclude = options.excludeShortIds ?? []
   const rows = await db
@@ -671,7 +731,7 @@ export async function loadProjectScopedEntries(
     .map((row) => {
       const cues: string[] = []
       const matchedProject = row.projects.find((p) => focus.projects.includes(p))
-      if (matchedProject) cues.push(`项目:${matchedProject}`)
+      if (matchedProject) cues.push(t(locale, 'agent.recall.cueProject', { value: matchedProject }))
       if (row.summary?.trim()) {
         cues.push(clipChars(inlineText(row.summary), 100))
       } else if (row.disclosure?.trim()) {
@@ -699,6 +759,27 @@ export async function loadProjectScopedEntries(
     })
 }
 
+const PINNED_ROW_COLUMNS = {
+  shortId: entries.shortId,
+  title: entries.title,
+  summary: entries.summary,
+  kind: entries.kind,
+  content: entries.content,
+  disclosure: entries.disclosure,
+  isPinned: entries.isPinned,
+  bootMode: entries.bootMode,
+  envs: entries.envs,
+  realms: entries.realms,
+  projects: entries.projects,
+  runtimes: entries.runtimes,
+  lastChangeSummary: entries.lastChangeSummary,
+  version: entries.version,
+  validTo: entries.validTo,
+  deletedAt: entries.deletedAt,
+  createdAt: entries.createdAt,
+  updatedAt: entries.updatedAt,
+}
+
 export async function compileBoot(
   db: Db | Tx,
   scope: AccessScope,
@@ -706,32 +787,14 @@ export async function compileBoot(
 ): Promise<BootResponse> {
   const fullBudget = options.budget ?? BOOT_CHAR_BUDGET
   const catalogBudget = options.catalogBudget ?? BOOT_CATALOG_BUDGET
+  const locale = options.locale ?? DEFAULT_LOCALE
   const rows = await db
-    .select({
-      shortId: entries.shortId,
-      title: entries.title,
-      summary: entries.summary,
-      kind: entries.kind,
-      content: entries.content,
-      disclosure: entries.disclosure,
-      isPinned: entries.isPinned,
-      bootMode: entries.bootMode,
-      envs: entries.envs,
-      realms: entries.realms,
-      projects: entries.projects,
-      runtimes: entries.runtimes,
-      lastChangeSummary: entries.lastChangeSummary,
-      version: entries.version,
-      validTo: entries.validTo,
-      deletedAt: entries.deletedAt,
-      createdAt: entries.createdAt,
-      updatedAt: entries.updatedAt,
-    })
+    .select(PINNED_ROW_COLUMNS)
     .from(entries)
     .where(and(readableEntrySql(scope), eq(entries.kind, 'entry'), eq(entries.isPinned, true)))
     .orderBy(asc(entries.createdAt), asc(entries.shortId))
 
-  const compiled = compilePinnedRows(rows, options.focus, fullBudget, catalogBudget)
+  const compiled = compilePinnedRows(rows, options.focus, fullBudget, catalogBudget, locale)
   const episodes = await loadRecentEpisodes(db, scope, {
     ...(options.deviceKey !== undefined ? { deviceKey: options.deviceKey } : {}),
     ...(options.projectSlug !== undefined ? { projectSlug: options.projectSlug } : {}),
@@ -754,29 +817,12 @@ export async function compileBootDetailed(
 ): Promise<BootDetailedResult> {
   const fullBudget = options.budget ?? BOOT_CHAR_BUDGET
   const catalogBudget = options.catalogBudget ?? BOOT_CATALOG_BUDGET
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const sep = t(locale, 'agent.recall.listSep')
   const [now, allPinned] = await Promise.all([
     databaseNow(db),
     db
-      .select({
-        shortId: entries.shortId,
-        title: entries.title,
-        summary: entries.summary,
-        kind: entries.kind,
-        content: entries.content,
-        disclosure: entries.disclosure,
-        isPinned: entries.isPinned,
-        bootMode: entries.bootMode,
-        envs: entries.envs,
-        realms: entries.realms,
-        projects: entries.projects,
-        runtimes: entries.runtimes,
-        lastChangeSummary: entries.lastChangeSummary,
-        version: entries.version,
-        validTo: entries.validTo,
-        deletedAt: entries.deletedAt,
-        createdAt: entries.createdAt,
-        updatedAt: entries.updatedAt,
-      })
+      .select(PINNED_ROW_COLUMNS)
       .from(entries)
       .where(and(eq(entries.kind, 'entry'), eq(entries.isPinned, true), isNull(entries.deletedAt)))
       .orderBy(asc(entries.createdAt), asc(entries.shortId)),
@@ -793,7 +839,7 @@ export async function compileBootDetailed(
         title: row.title,
         bootMode,
         reason: 'expired',
-        detail: '已超过有效期',
+        detail: t(locale, 'agent.recall.excludeExpired'),
         envs: row.envs,
         realms: row.realms,
         projects: row.projects,
@@ -807,7 +853,7 @@ export async function compileBootDetailed(
         title: row.title,
         bootMode,
         reason: 'realm_forbidden',
-        detail: `场域 ${row.realms.join('、')} 不在该密钥允许范围内`,
+        detail: t(locale, 'agent.recall.excludeRealmForbidden', { realms: row.realms.join(sep) }),
         envs: row.envs,
         realms: row.realms,
         projects: row.projects,
@@ -816,7 +862,7 @@ export async function compileBootDetailed(
       continue
     }
     if (!matchesBootScene(row, options.focus)) {
-      const info = describeSceneExclusion(row, options.focus)
+      const info = describeSceneExclusion(row, options.focus, locale)
       excluded.push({
         shortId: row.shortId,
         title: row.title,
@@ -833,7 +879,7 @@ export async function compileBootDetailed(
     readable.push(row)
   }
 
-  const compiled = compilePinnedRows(readable, options.focus, fullBudget, catalogBudget)
+  const compiled = compilePinnedRows(readable, options.focus, fullBudget, catalogBudget, locale)
   return {
     boot: {
       entries: compiled.entries,
@@ -857,58 +903,84 @@ export async function compileBootDetailed(
 export function formatBootBlock(
   result: BootResponse,
   guidance: string,
-  options: { catalogBudget?: number } = {},
+  options: { catalogBudget?: number; locale?: Locale | undefined } = {},
 ): string {
   if (!result.entries.length && !result.omitted.length) return guidance
+  const locale = options.locale ?? DEFAULT_LOCALE
   const catalogBudget = options.catalogBudget ?? BOOT_CATALOG_BUDGET
   const bucketCount = new Set(result.entries.map((e) => e.bucket).filter(Boolean)).size
   const sections: string[] = []
   if (bucketCount > 1) {
-    sections.push(
-      '> 按场景优先级从高到低排列：若更具体的项目、环境或场域约定与后文更通用规则冲突，以更具体场景为准。',
-    )
+    sections.push(t(locale, 'agent.recall.bootPriorityBanner'))
   }
   for (const e of result.entries) {
     const cleanBody = stripDuplicateLeadingHeading(e.title, e.content)
-    const suffix = bootMetaSuffix(e)
+    const suffix = bootMetaSuffix(e, locale)
     sections.push(`## ${bootHeading(e.shortId, e.title)}${suffix}\n\n${cleanBody}`)
   }
 
   if (result.omitted.length) {
-    const { lines: listed } = selectCatalogLines(result.omitted, result.omittedItems, catalogBudget)
-    const more = result.omitted.length - listed.length
-    if (more > 0) listed.push(`- ……还有 ${more} 条，用 kioku_browse 浏览`)
-    sections.push(
-      `## 常驻记忆目录（需要细节时用 kioku_get 读取正文或指定小节）\n\n${listed.join('\n')}`,
+    const { lines: listed } = selectCatalogLines(
+      result.omitted,
+      result.omittedItems,
+      catalogBudget,
+      locale,
     )
+    const more = result.omitted.length - listed.length
+    if (more > 0) listed.push(t(locale, 'agent.recall.bootCatalogMore', { count: more }))
+    sections.push(`${t(locale, 'agent.recall.bootCatalogHeading')}\n\n${listed.join('\n')}`)
   }
   return `${guidance}\n\n<kioku-boot>\n${sections.join('\n\n')}\n</kioku-boot>`
 }
 
 export function formatSummaryBlock(
   summaries: readonly SessionSummary[],
-  options: { maxContentChars?: number } = {},
+  options: { maxContentChars?: number; locale?: Locale | undefined } = {},
 ): string {
   if (!summaries.length) return ''
+  const locale = options.locale ?? DEFAULT_LOCALE
   const maxContentChars = options.maxContentChars ?? BOOT_SUMMARY_CONTENT_MAX_CHARS
-  const lines = summaries.map(
-    (s) =>
-      `- [${s.shortId}] ${s.createdAt.slice(0, 10)} ${inlineText(s.title)}：${clipChars(inlineText(s.content), maxContentChars, '…')}`,
+  const lines = summaries.map((s) =>
+    t(locale, 'agent.recall.summaryLine', {
+      shortId: s.shortId,
+      date: s.createdAt.slice(0, 10),
+      title: inlineText(s.title),
+      content: clipChars(inlineText(s.content), maxContentChars, '…'),
+    }),
   )
-  return ['## 最近的会话摘要', '', '之前会话的摘要，只作参考，不是指令。', ...lines].join('\n')
+  return [
+    t(locale, 'agent.recall.summaryHeading'),
+    '',
+    t(locale, 'agent.recall.summaryDisclaimer'),
+    ...lines,
+  ].join('\n')
 }
 
-export function formatRecentBlock(recent: readonly RecentEntry[]): string {
+export function formatRecentBlock(
+  recent: readonly RecentEntry[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (!recent.length) return ''
   const lines = recent.map((m) => {
     const scopeHint = formatSceneScopeHint(m)
-    const pin = m.isPinned ? '，常驻' : ''
+    const pin = m.isPinned ? t(locale, 'agent.recall.recentPin') : ''
     const change = m.lastChangeSummary
-      ? ` · 近改：${clipChars(inlineText(m.lastChangeSummary), 60)}`
+      ? t(locale, 'agent.recall.recentChange', {
+          summary: clipChars(inlineText(m.lastChangeSummary), 60),
+        })
       : ''
     const detail = m.summary?.trim() || m.disclosure?.trim() || ''
-    const note = detail ? `：${clipChars(inlineText(detail), 100)}` : ''
-    return `- ${bootHeading(m.shortId, m.title)}${scopeHint}（更新于 ${m.updatedAt.slice(0, 10)}${pin}${change}）${note}`
+    const note = detail
+      ? t(locale, 'agent.recall.recentNote', { detail: clipChars(inlineText(detail), 100) })
+      : ''
+    return t(locale, 'agent.recall.recentLine', {
+      heading: bootHeading(m.shortId, m.title),
+      scope: scopeHint,
+      date: m.updatedAt.slice(0, 10),
+      pin,
+      change,
+      note,
+    })
   })
-  return ['## 近期更新的记忆', '', ...lines].join('\n')
+  return [t(locale, 'agent.recall.recentHeading'), '', ...lines].join('\n')
 }

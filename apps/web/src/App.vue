@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { zh_cn } from '@nuxt/ui/locale'
-
 import UnsavedChangesModal from './components/UnsavedChangesModal.vue'
+import { nuxtUiLocale } from './i18n'
 </script>
 
 <template>
-  <!-- 组件自带的文案（搜索框的提示、关闭按钮、空列表等）用中文；通知贴底居中并默认收拢叠层，避免遮挡右侧操作按钮 -->
-  <UApp :locale="zh_cn" :toaster="{ position: 'bottom-center', expand: false, max: 3 }">
+  <!-- 组件自带文案随当前界面语言切换；通知贴底居中并默认收拢叠层，避免遮挡右侧操作按钮 -->
+  <UApp :locale="nuxtUiLocale" :toaster="{ position: 'bottom-center', expand: false, max: 3 }">
     <RouterView />
     <UnsavedChangesModal />
   </UApp>

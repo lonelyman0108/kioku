@@ -6,6 +6,8 @@ import type {
   ModelUsageRetentionDays,
 } from '@kioku/contracts'
 
+import { t } from './i18n'
+
 export interface KnownModelsSource {
   providers?: readonly { models: readonly { model: string; kind: ModelKind }[] }[] | null
 }
@@ -346,21 +348,36 @@ function pricingCanonicalKey(item: Pick<NormalizedPricing, 'model' | 'modelKind'
   return lower ? `${item.modelKind}:${lower}` : null
 }
 
-function formatRateText(rate: ParsedRate, nullLabel = '同输入'): string {
+function formatRateText(rate: ParsedRate, nullLabel = t('modelUsageHelper.sameAsInput')): string {
   if (!rate.valid) return rate.raw
   return rate.value === null ? nullLabel : String(rate.value)
 }
 
 function formatNormalizedPricing(item: NormalizedPricing): string {
-  const kindLabel = item.modelKind === 'embedding' ? '嵌入' : '对话'
+  const kind =
+    item.modelKind === 'embedding'
+      ? t('modelUsageHelper.kindEmbedding')
+      : t('modelUsageHelper.kindChat')
   if (item.modelKind === 'embedding') {
-    return `${kindLabel} · ${item.currency} 输入 ${formatRateText(item.input, '0')}`
+    return t('modelUsageHelper.pricingEmbedding', {
+      kind,
+      currency: item.currency,
+      input: formatRateText(item.input, '0'),
+    })
   }
-  return `${kindLabel} · ${item.currency} 输入 ${formatRateText(item.input, '0')} / 缓存 ${formatRateText(item.cached, '同输入')} / 输出 ${formatRateText(item.output, '0')}`
+  return t('modelUsageHelper.pricingChat', {
+    kind,
+    currency: item.currency,
+    input: formatRateText(item.input, '0'),
+    cached: formatRateText(item.cached, t('modelUsageHelper.sameAsInput')),
+    output: formatRateText(item.output, '0'),
+  })
 }
 
 function formatPreviewHoursLabel(hours: number | null): string {
-  return hours === null ? '不自动关闭' : `${hours} 小时`
+  return hours === null
+    ? t('modelUsageHelper.previewNeverClose')
+    : t('modelUsageHelper.previewHours', { hours })
 }
 
 export function createModelUsageConfigSnapshot(
@@ -386,24 +403,27 @@ export function validatePricingDraft(
   rows: readonly PricingDraftRowInput[],
 ): PricingDraftValidationResult {
   if (rows.length > MAX_PRICING_RULES) {
-    return { rules: [], error: `单价表最多配置 ${MAX_PRICING_RULES} 条规则` }
+    return { rules: [], error: t('modelUsageHelper.error.maxRules', { max: MAX_PRICING_RULES }) }
   }
   const rules: ModelPricingRule[] = []
   const seenKeys = new Set<string>()
   for (const row of rows) {
     const model = row.model.trim()
     if (!model) {
-      return { rules: [], error: '单价表中存在空的模型名称，请补全或删除该行' }
+      return { rules: [], error: t('modelUsageHelper.error.emptyModel') }
     }
     if (model.length > MAX_MODEL_NAME_LENGTH) {
-      return { rules: [], error: `模型名称最多 ${MAX_MODEL_NAME_LENGTH} 个字符` }
+      return {
+        rules: [],
+        error: t('modelUsageHelper.error.modelTooLong', { max: MAX_MODEL_NAME_LENGTH }),
+      }
     }
     if (CONTROL_CHAR_RE.test(model)) {
-      return { rules: [], error: `模型 ${model} 的名称不能含控制字符` }
+      return { rules: [], error: t('modelUsageHelper.error.controlChars', { model }) }
     }
     const dedup = `${row.modelKind}:${model.toLowerCase()}`
     if (seenKeys.has(dedup)) {
-      return { rules: [], error: `单价表中存在重复模型：${model}` }
+      return { rules: [], error: t('modelUsageHelper.error.duplicateModel', { model }) }
     }
     seenKeys.add(dedup)
 
@@ -421,7 +441,7 @@ export function validatePricingDraft(
       outputRate === null ||
       (row.modelKind === 'chat_llm' && cachedText && cachedRate === null)
     ) {
-      return { rules: [], error: `模型 ${model} 的单价须为 0 至 100,000 之间的数字` }
+      return { rules: [], error: t('modelUsageHelper.error.invalidRate', { model }) }
     }
 
     rules.push({
@@ -444,21 +464,25 @@ export function collectModelUsageConfigChanges(
 
   if (draft.retentionDays !== snapshot.retentionDays) {
     changes.push({
-      label: '调用明细保留期',
-      before: `${snapshot.retentionDays} 天`,
-      after: `${draft.retentionDays} 天`,
+      label: t('modelUsageHelper.change.retentionLabel'),
+      before: t('modelUsageHelper.change.days', { days: snapshot.retentionDays }),
+      after: t('modelUsageHelper.change.days', { days: draft.retentionDays }),
     })
   }
 
   if (draft.capturePreview !== snapshot.capturePreview) {
     changes.push({
-      label: '排障内容预览',
+      label: t('modelUsageHelper.change.previewLabel'),
       before: snapshot.capturePreview
-        ? `已开启（${formatPreviewHoursLabel(snapshot.previewHours)}）`
-        : '已关闭',
+        ? t('modelUsageHelper.change.previewEnabled', {
+            duration: formatPreviewHoursLabel(snapshot.previewHours),
+          })
+        : t('modelUsageHelper.change.previewDisabled'),
       after: draft.capturePreview
-        ? `已开启（${formatPreviewHoursLabel(draft.previewHours)}）`
-        : '已关闭',
+        ? t('modelUsageHelper.change.previewEnabled', {
+            duration: formatPreviewHoursLabel(draft.previewHours),
+          })
+        : t('modelUsageHelper.change.previewDisabled'),
     })
   } else if (
     draft.capturePreview &&
@@ -466,7 +490,7 @@ export function collectModelUsageConfigChanges(
     draft.previewHours !== snapshot.previewHours
   ) {
     changes.push({
-      label: '排障预览自动关闭时长',
+      label: t('modelUsageHelper.change.previewHoursLabel'),
       before: formatPreviewHoursLabel(snapshot.previewHours),
       after: formatPreviewHoursLabel(draft.previewHours),
     })
@@ -487,7 +511,13 @@ export function collectModelUsageConfigChanges(
   const formatModelTag = (item: NormalizedPricing) => {
     const kinds = kindsByModel.get(item.model.toLowerCase())
     if (kinds && kinds.size > 1) {
-      return `${item.model}（${item.modelKind === 'embedding' ? '嵌入' : '对话'}）`
+      return t('modelUsageHelper.change.modelWithKind', {
+        model: item.model,
+        kind:
+          item.modelKind === 'embedding'
+            ? t('modelUsageHelper.kindEmbedding')
+            : t('modelUsageHelper.kindChat'),
+      })
     }
     return item.model
   }
@@ -536,9 +566,9 @@ export function collectModelUsageConfigChanges(
     if (matchedSaved.has(si)) continue
     const savedItem = savedList[si]!
     changes.push({
-      label: `移除单价 · ${formatModelTag(savedItem)}`,
+      label: t('modelUsageHelper.change.removePricing', { model: formatModelTag(savedItem) }),
       before: formatNormalizedPricing(savedItem),
-      after: '已移除',
+      after: t('modelUsageHelper.change.removed'),
     })
   }
 
@@ -549,7 +579,7 @@ export function collectModelUsageConfigChanges(
       const savedItem = savedList[savedIdx]!
       const includeName = savedItem.model !== draftItem.model
       changes.push({
-        label: `单价 · ${formatModelTag(savedItem)}`,
+        label: t('modelUsageHelper.change.updatePricing', { model: formatModelTag(savedItem) }),
         before: includeName
           ? `${savedItem.model} · ${formatNormalizedPricing(savedItem)}`
           : formatNormalizedPricing(savedItem),
@@ -560,12 +590,14 @@ export function collectModelUsageConfigChanges(
     } else if (!matchedDraft.has(di)) {
       changes.push({
         label: draftItem.model
-          ? `添加单价 · ${formatModelTag(draftItem)}`
-          : `添加单价（第 ${di + 1} 行）`,
+          ? t('modelUsageHelper.change.addPricing', { model: formatModelTag(draftItem) })
+          : t('modelUsageHelper.change.addPricingRow', { row: di + 1 }),
         before: '—',
         after: draftItem.model
           ? formatNormalizedPricing(draftItem)
-          : `未填写模型名称（${formatNormalizedPricing(draftItem)}）`,
+          : t('modelUsageHelper.change.missingModelName', {
+              pricing: formatNormalizedPricing(draftItem),
+            }),
       })
     }
   }
@@ -574,6 +606,14 @@ export function collectModelUsageConfigChanges(
   return changes.map((item) => {
     const count = labelCounts.get(item.label) ?? 0
     labelCounts.set(item.label, count + 1)
-    return count === 0 ? item : { ...item, label: `${item.label}（${count + 1}）` }
+    return count === 0
+      ? item
+      : {
+          ...item,
+          label: t('modelUsageHelper.change.duplicateIndex', {
+            label: item.label,
+            index: count + 1,
+          }),
+        }
   })
 }

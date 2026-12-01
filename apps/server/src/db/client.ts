@@ -1,8 +1,10 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 import { DrizzleQueryError, sql } from 'drizzle-orm'
 import type { PgTransactionConfig } from 'drizzle-orm/pg-core'
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
+import { t } from '../i18n'
 import { transactionMoment } from './moment'
 import { microsOf } from './paging'
 import * as schema from './schema'
@@ -102,10 +104,14 @@ export function logInternalError(where: string, err: unknown): void {
   console.error(where, loggableError(err))
 }
 
-export function errorText(err: unknown): string {
+export function errorText(err: unknown, locale: Locale = DEFAULT_LOCALE): string {
   const lost = connectionCause(err)
-  if (lost) return lost.message ? `数据库连接断开：${lost.message}` : '数据库连接断开'
-  if (err instanceof DrizzleQueryError) return pgMessage(err) ?? '数据库出错'
+  if (lost) {
+    return lost.message
+      ? t(locale, 'setup.dbDisconnectedWithReason', { reason: lost.message })
+      : t(locale, 'setup.dbDisconnected')
+  }
+  if (err instanceof DrizzleQueryError) return pgMessage(err) ?? t(locale, 'setup.dbError')
   return err instanceof Error ? err.message : String(err)
 }
 

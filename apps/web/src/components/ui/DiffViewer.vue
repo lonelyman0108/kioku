@@ -56,6 +56,7 @@ import {
   type SplitDiffPair,
 } from '../../diff'
 import { useDiffHunkSync } from '../../composables/useDiffHunkSync'
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 import SegmentedChoice from '../SegmentedChoice.vue'
 
@@ -79,10 +80,12 @@ const props = withDefaults(
     showToolbar: true,
     allowSplit: true,
     maxHeight: undefined,
-    emptyText: '正文未改动',
+    emptyText: undefined,
     syncFocusOnScroll: true,
   },
 )
+
+const resolvedEmptyText = computed(() => props.emptyText ?? t('ui.diff.emptyBody'))
 
 const layout = defineModel<DiffLayoutMode>('layout')
 const contextMode = defineModel<DiffContextMode>('contextMode')
@@ -110,25 +113,35 @@ const activeContext = computed<DiffContextMode>({
   },
 })
 
-const LAYOUT_OPTIONS = [
-  { value: 'unified' as const, label: '单栏', icon: icons.unifiedDiff, title: '单栏合并对比' },
-  { value: 'split' as const, label: '双栏', icon: icons.splitPane, title: '左右双栏对比' },
-]
+const LAYOUT_OPTIONS = computed(() => [
+  {
+    value: 'unified' as const,
+    label: t('ui.diff.layoutUnified'),
+    icon: icons.unifiedDiff,
+    title: t('ui.diff.layoutUnifiedTitle'),
+  },
+  {
+    value: 'split' as const,
+    label: t('ui.diff.layoutSplit'),
+    icon: icons.splitPane,
+    title: t('ui.diff.layoutSplitTitle'),
+  },
+])
 
-const CONTEXT_OPTIONS = [
+const CONTEXT_OPTIONS = computed(() => [
   {
     value: 'folded' as const,
-    label: '精简',
+    label: t('ui.diff.contextFolded'),
     icon: icons.foldVertical,
-    title: '折叠未改动上下文并保持紧凑高度',
+    title: t('ui.diff.contextFoldedTitle'),
   },
   {
     value: 'full' as const,
-    label: '完整',
+    label: t('ui.diff.contextFull'),
     icon: icons.unfoldVertical,
-    title: '展开全部未改动行与完整高度',
+    title: t('ui.diff.contextFullTitle'),
   },
-]
+])
 
 const structured = computed(() => computeStructuredDiff(props.before, props.after))
 const hasChanges = computed(
@@ -282,7 +295,9 @@ function gapRangeText(start: number, end: number): string {
   const last = structured.value.lines[end - 1]
   const from = first?.newLine ?? first?.oldLine ?? start + 1
   const to = last?.newLine ?? last?.oldLine ?? end
-  return from === to ? `第 ${from} 行未改动` : `第 ${from}–${to} 行未改动`
+  return from === to
+    ? t('ui.diff.gapSingleLine', { line: from })
+    : t('ui.diff.gapLineRange', { from, to })
 }
 
 function resetVisibility(resetFocus = true) {
@@ -408,7 +423,7 @@ defineExpose({
           v-if="allowSplit"
           v-model="activeLayout"
           :items="LAYOUT_OPTIONS"
-          label="对比排版方式"
+          :label="t('ui.diff.layoutAria')"
           compact
           class="layout-switch"
         />
@@ -416,7 +431,7 @@ defineExpose({
           v-if="canToggleContext"
           v-model="activeContext"
           :items="CONTEXT_OPTIONS"
-          label="上下文折叠模式"
+          :label="t('ui.diff.contextAria')"
           compact
         />
         <UButton
@@ -428,7 +443,7 @@ defineExpose({
           :icon="icons.foldVertical"
           @click="resetExpansion"
         >
-          重新收起
+          {{ t('ui.diff.refold') }}
         </UButton>
       </div>
 
@@ -437,7 +452,12 @@ defineExpose({
           <span class="stat-add">+{{ structured.addedCount }}</span>
           <span class="stat-del">−{{ structured.removedCount }}</span>
           <span v-if="structured.hunkStarts.length" class="stat-hunks">
-            · {{ focusedHunk + 1 }}/{{ structured.hunkStarts.length }} 处
+            {{
+              t('ui.diff.hunkProgress', {
+                current: focusedHunk + 1,
+                total: structured.hunkStarts.length,
+              })
+            }}
           </span>
         </span>
         <template v-if="structured.hunkStarts.length > 1">
@@ -449,7 +469,7 @@ defineExpose({
             :icon="icons.up"
             @click="jumpHunk(-1)"
           >
-            上一处
+            {{ t('ui.diff.prevHunk') }}
           </UButton>
           <UButton
             type="button"
@@ -459,7 +479,7 @@ defineExpose({
             :icon="icons.down"
             @click="jumpHunk(1)"
           >
-            下一处
+            {{ t('ui.diff.nextHunk') }}
           </UButton>
         </template>
       </div>
@@ -467,10 +487,10 @@ defineExpose({
 
     <p v-if="!structured.complete" class="diff-incomplete-note">
       <UIcon :name="icons.warning" class="k-icon-14" aria-hidden="true" />
-      <span>改动跨度较大，已按整段增删展示。</span>
+      <span>{{ t('ui.diff.incompleteNote') }}</span>
     </p>
 
-    <p v-if="!hasChanges" class="diff-empty">{{ emptyText }}</p>
+    <p v-if="!hasChanges" class="diff-empty">{{ resolvedEmptyText }}</p>
 
     <div
       v-else
@@ -517,7 +537,7 @@ defineExpose({
                       @click="expandGap(chunk.start, chunk.end, 'down')"
                     >
                       <UIcon :name="icons.chevronsDown" class="k-icon-13" aria-hidden="true" />
-                      <span>向下 {{ expandStep }} 行</span>
+                      <span>{{ t('ui.diff.expandDown', { count: expandStep }) }}</span>
                     </button>
                     <button
                       type="button"
@@ -525,7 +545,7 @@ defineExpose({
                       @click="expandGap(chunk.start, chunk.end, 'all')"
                     >
                       <UIcon :name="icons.unfoldVertical" class="k-icon-13" aria-hidden="true" />
-                      <span>展开 {{ chunk.count }} 行</span>
+                      <span>{{ t('ui.diff.expandAll', { count: chunk.count }) }}</span>
                     </button>
                     <button
                       v-if="chunk.end < structured.lines.length && chunk.count > expandStep"
@@ -534,7 +554,7 @@ defineExpose({
                       @click="expandGap(chunk.start, chunk.end, 'up')"
                     >
                       <UIcon :name="icons.chevronsUp" class="k-icon-13" aria-hidden="true" />
-                      <span>向上 {{ expandStep }} 行</span>
+                      <span>{{ t('ui.diff.expandUp', { count: expandStep }) }}</span>
                     </button>
                   </div>
                   <span class="gap-context">
@@ -663,9 +683,9 @@ defineExpose({
         aria-hidden="true"
       />
       <span v-if="activeContext === 'folded'" class="tabular-nums">
-        展开完整对比（共 {{ structured.lines.length }} 行）
+        {{ t('ui.diff.expandFull', { count: structured.lines.length }) }}
       </span>
-      <span v-else>收起对比视图</span>
+      <span v-else>{{ t('ui.diff.collapseView') }}</span>
     </button>
   </div>
 </template>

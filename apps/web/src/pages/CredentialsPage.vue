@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { CREDENTIAL_KINDS, type CredentialKind, type CredentialMeta } from '@kioku/contracts'
+import {
+  CREDENTIAL_KINDS,
+  getCredentialKindLabel,
+  type CredentialKind,
+  type CredentialMeta,
+} from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -28,9 +33,10 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
-import { credentialKindIcons, credentialKindLabels } from '../labels'
+import { credentialKindIcons } from '../labels'
 
 const route = useRoute()
 const router = useRouter()
@@ -143,10 +149,12 @@ const isFiltered = computed(
 
 const filterSummary = computed(() => {
   const parts: string[] = [
-    kindFilter.value === 'all' ? '全部凭据' : credentialKindLabels[kindFilter.value],
+    kindFilter.value === 'all'
+      ? t('credentials.filter.all')
+      : getCredentialKindLabel(kindFilter.value, activeLocale.value),
   ]
-  if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) parts.push('不限场域')
-  else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push('未限定场域')
+  if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) parts.push(t('credentials.realm.unscoped'))
+  else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push(t('credentials.realm.empty'))
   else if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(realmFilter.value)
   return parts.join(' · ')
 })
@@ -156,18 +164,24 @@ const activeFilterPills = computed(() => {
   if (kindFilter.value !== 'all') {
     pills.push({
       key: 'kind',
-      label: `类型：${credentialKindLabels[kindFilter.value]}`,
+      label: t('credentials.filter.pillKind', {
+        kind: getCredentialKindLabel(kindFilter.value, activeLocale.value),
+      }),
       icon: credentialKindIcons[kindFilter.value],
     })
   }
   if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
     const realmText =
       realmFilter.value === CREDENTIAL_REALM_UNSCOPED
-        ? '不限场域'
+        ? t('credentials.realm.unscoped')
         : realmFilter.value === CREDENTIAL_REALM_EMPTY
-          ? '未限定场域'
+          ? t('credentials.realm.empty')
           : realmFilter.value
-    pills.push({ key: 'realm', label: `场域：${realmText}`, icon: icons.realm })
+    pills.push({
+      key: 'realm',
+      label: t('credentials.filter.pillRealm', { realm: realmText }),
+      icon: icons.realm,
+    })
   }
   return pills
 })
@@ -178,8 +192,8 @@ function removeFilterPill(key: 'kind' | 'realm') {
 }
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
-  if (realms === null) return { text: '不限场域' }
-  if (!realms.length) return { text: '未限定场域' }
+  if (realms === null) return { text: t('credentials.realm.unscoped') }
+  if (!realms.length) return { text: t('credentials.realm.empty') }
   if (realms.length <= 2) return { text: realms.join(' · '), title: realms.join(' · ') }
   return {
     text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
@@ -316,18 +330,25 @@ function openDeleteModal() {
 const deleteConsequences = computed(() => {
   const target = deleting.value
   if (!target) return []
-  const list = [`加密保存的凭据 ${target.slug} 及其全部字段将被永久删除，无法恢复。`]
+  const list = [t('credentials.deleteModal.consequencePermanent', { slug: target.slug })]
   if (references.value.length > 0 && target.id === selectedCred.value?.id) {
-    const refIds = references.value
+    const ids = references.value
       .slice(0, 5)
       .map((r) => r.shortId)
-      .join('、')
-    const more = references.value.length > 5 ? ' 等' : ''
-    list.push(
-      `当前有 ${references.value.length} 条记忆引用了此凭据（${refIds}${more}），删除后这些引用将失效。`,
-    )
+      .join(t('credentials.listSep'))
+    if (references.value.length > 5) {
+      list.push(
+        t('credentials.deleteModal.consequenceRefsMore', { count: references.value.length, ids }),
+      )
+    } else if (references.value.length === 1) {
+      list.push(t('credentials.deleteModal.consequenceRefsOne', { ids }))
+    } else {
+      list.push(
+        t('credentials.deleteModal.consequenceRefsMany', { count: references.value.length, ids }),
+      )
+    }
   } else {
-    list.push('引用该占位符的记忆与命令行调用将无法再解析到值。')
+    list.push(t('credentials.deleteModal.consequenceUnresolved'))
   }
   return list
 })
@@ -351,13 +372,17 @@ async function confirmDelete() {
     formDirty.value = false
     hasUnsavedChanges.value = false
     mode.value = 'read'
-    toast.add({ title: `已删除凭据 ${target.slug}`, color: 'success' })
+    toast.add({
+      title: t('credentials.deleteModal.deletedToast', { slug: target.slug }),
+      color: 'success',
+    })
     void queryClient.invalidateQueries({ queryKey: ['credentials'] })
     void queryClient.removeQueries({ queryKey: ['credential-references', target.id], exact: true })
     await router.replace(withQuery({ id: nextItem ? nextItem.slug : null, new: null }))
     leaving.value = false
   } catch (err) {
-    deleteError.value = err instanceof ApiError ? err.message : '删除失败'
+    deleteError.value =
+      err instanceof ApiError ? err.message : t('credentials.deleteModal.deleteFailed')
   } finally {
     deleteBusy.value = false
   }
@@ -434,10 +459,10 @@ onBeforeUnmount(() => {
     :main-min-width="520"
     :compact-main-min-width="480"
     :mobile-pane="hasSelection ? 'main' : 'list'"
-    rail-title="凭据筛选"
-    splitter-label="拖动调节列表与详情宽度"
-    list-label="凭据清单"
-    main-label="凭据详情"
+    :rail-title="t('credentials.shell.railTitle')"
+    :splitter-label="t('credentials.shell.splitterLabel')"
+    :list-label="t('credentials.shell.listLabel')"
+    :main-label="t('credentials.shell.mainLabel')"
   >
     <template #rail>
       <CredentialIndexRail
@@ -454,9 +479,9 @@ onBeforeUnmount(() => {
       <ListFilterBar
         v-model="searchInput"
         input-id="credentials-search"
-        placeholder="搜索名称、标识或说明…"
-        input-aria-label="搜索凭据"
-        bar-aria-label="凭据筛选与新建"
+        :placeholder="t('credentials.list.searchPlaceholder')"
+        :input-aria-label="t('credentials.list.searchAriaLabel')"
+        :bar-aria-label="t('credentials.list.barAriaLabel')"
         :rail-toggle="compactRail"
         :show-clear="isFiltered"
         :show-pills="activeFilterPills.length > 0"
@@ -473,7 +498,7 @@ onBeforeUnmount(() => {
             class="lfb-action-btn shrink-0"
             @click="openCreate"
           >
-            新建
+            {{ t('credentials.action.new') }}
           </UButton>
         </template>
 
@@ -498,7 +523,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="k-filter-pill-remove"
-              :aria-label="`移除${pill.label}`"
+              :aria-label="t('credentials.filter.removePillAria', { label: pill.label })"
               @click="removeFilterPill(pill.key)"
             >
               <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
@@ -510,7 +535,7 @@ onBeforeUnmount(() => {
       <div class="list-scroll">
         <div v-if="!hasMasterKey" class="px-3 pt-2">
           <NoteLine tone="warning" flush>
-            未配置主密钥 KIOKU_MASTER_KEY，无法创建或读取加密凭据。
+            {{ t('credentials.noMasterKeyRead') }}
           </NoteLine>
         </div>
 
@@ -560,11 +585,11 @@ onBeforeUnmount(() => {
         <div v-else class="list-empty">
           <EmptyState
             :icon="icons.credentials"
-            :title="isFiltered ? '暂无匹配的凭据' : '暂无凭据'"
+            :title="
+              isFiltered ? t('credentials.empty.filteredTitle') : t('credentials.empty.listTitle')
+            "
             :description="
-              isFiltered
-                ? '可调整左侧筛选条件或搜索词。'
-                : '新建凭据后，可在记忆正文里插入占位符，避免明文密码进入上下文。'
+              isFiltered ? t('credentials.empty.filteredDesc') : t('credentials.empty.listDesc')
             "
           >
             <template #actions>
@@ -576,10 +601,10 @@ onBeforeUnmount(() => {
                 :icon="icons.filterX"
                 @click="resetFilters"
               >
-                清除筛选
+                {{ t('common.clearFilters') }}
               </UButton>
               <UButton v-else-if="hasMasterKey" size="sm" :icon="icons.add" @click="openCreate">
-                新建凭据
+                {{ t('credentials.action.newCredential') }}
               </UButton>
             </template>
           </EmptyState>
@@ -613,11 +638,13 @@ onBeforeUnmount(() => {
       <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.credentials"
-          title="选择或新建一条凭据"
-          description="从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，记忆正文只写占位符。"
+          :title="t('credentials.empty.selectTitle')"
+          :description="t('credentials.empty.selectDesc')"
         >
           <template v-if="hasMasterKey" #actions>
-            <UButton size="sm" :icon="icons.add" @click="openCreate">新建凭据</UButton>
+            <UButton size="sm" :icon="icons.add" @click="openCreate">
+              {{ t('credentials.action.newCredential') }}
+            </UButton>
           </template>
         </EmptyState>
       </div>
@@ -625,9 +652,9 @@ onBeforeUnmount(() => {
 
     <ConsequenceModal
       :open="deleting !== null"
-      :title="`删除凭据 ${deleting?.slug ?? ''}？`"
+      :title="t('credentials.deleteModal.title', { slug: deleting?.slug ?? '' })"
       :consequences="deleteConsequences"
-      action="删除凭据"
+      :action="t('credentials.deleteModal.action')"
       :action-icon="icons.remove"
       :busy="deleteBusy"
       :error="deleteError"

@@ -1,4 +1,5 @@
 import {
+  localizeContractMessage,
   SceneSlug,
   type ApiKeyView,
   type BootBucket,
@@ -8,6 +9,7 @@ import {
   type BootPreviewResponse,
 } from '@kioku/contracts'
 
+import { activeLocale, t } from '../i18n'
 import { bootBucketIcons, envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
 
@@ -20,22 +22,42 @@ export type BootPreviewTab = 'expanded' | 'indexed' | 'demoted' | 'excluded' | '
 export const BOOT_BUCKET_ORDER: readonly BootBucket[] = ['exact', 'context', 'global']
 
 export const PREVIEW_BUCKET_LABELS: Record<BootBucket, string> = {
-  exact: '当前场景命中',
-  context: '环境与场域',
-  global: '全局通用',
+  get exact() {
+    return t('bootPreview.bucket.exact')
+  },
+  get context() {
+    return t('bootPreview.bucket.context')
+  },
+  get global() {
+    return t('bootPreview.bucket.global')
+  },
 }
 
 export const PREVIEW_OMIT_LABELS: Record<BootOmitReason, string> = {
-  index: '目录常驻',
-  oversized: '单条超限转目录',
-  budget: '超预算转目录',
+  get index() {
+    return t('bootPreview.omit.index')
+  },
+  get oversized() {
+    return t('bootPreview.omit.oversized')
+  },
+  get budget() {
+    return t('bootPreview.omit.budget')
+  },
 }
 
 export const PREVIEW_EXCLUDE_LABELS: Record<BootExcludeReason, string> = {
-  realm_forbidden: '场域不匹配',
-  scene_conflict: '场景冲突',
-  project_mismatch: '项目不符',
-  expired: '已过期',
+  get realm_forbidden() {
+    return t('bootPreview.exclude.realm_forbidden')
+  },
+  get scene_conflict() {
+    return t('bootPreview.exclude.scene_conflict')
+  },
+  get project_mismatch() {
+    return t('bootPreview.exclude.project_mismatch')
+  },
+  get expired() {
+    return t('bootPreview.exclude.expired')
+  },
 }
 
 export interface ScopeTagView {
@@ -90,45 +112,62 @@ export function sceneSlugError(raw: string): string | undefined {
   if (!trimmed) return undefined
   const parsed = SceneSlug.safeParse(trimmed)
   if (parsed.success) return undefined
-  return parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
+  const rawMsg = parsed.error.issues[0]?.message
+  return rawMsg
+    ? localizeContractMessage(rawMsg, activeLocale.value)
+    : t('bootPreview.sceneSlugError')
 }
 
 export function buildKeyOptionDescription(key: ApiKeyView): string {
   const parts: string[] = [runtimeName(key.runtimeFamily)]
-  if (key.envs.length) parts.push(`环境 ${key.envs.map(envDisplayName).join('/')}`)
-  if (key.allowedRealms === null) {
-    parts.push('不限场域')
-  } else if (key.allowedRealms.length > 0) {
-    parts.push(`允许 ${key.allowedRealms.join('/')}`)
-  } else {
-    parts.push('仅通用记忆')
+  if (key.envs.length) {
+    parts.push(t('bootPreview.optEnv', { value: key.envs.map(envDisplayName).join('/') }))
   }
-  if (key.focusRealms?.length) parts.push(`聚焦 ${key.focusRealms.join('/')}`)
+  if (key.allowedRealms === null) {
+    parts.push(t('keyFilters.realm.unrestricted'))
+  } else if (key.allowedRealms.length > 0) {
+    parts.push(t('bootPreview.optAllowedRealms', { value: key.allowedRealms.join('/') }))
+  } else {
+    parts.push(t('keyFilters.realm.generic'))
+  }
+  if (key.focusRealms?.length) {
+    parts.push(t('bootPreview.optFocusRealms', { value: key.focusRealms.join('/') }))
+  }
   return parts.join(' · ')
 }
 
 export function buildKeyTraits(key: ApiKeyView | null): string[] {
-  if (!key) return ['不限场域', '无客户端上限']
-  const traits: string[] = [`客户端：${runtimeName(key.runtimeFamily)}`]
-  if (key.envs.length) traits.push(`环境：${key.envs.map(envDisplayName).join('/')}`)
-  if (key.allowedRealms === null) {
-    traits.push('允许：不限场域')
-  } else if (key.allowedRealms.length > 0) {
-    traits.push(`允许：${key.allowedRealms.join('/')}`)
-  } else {
-    traits.push('允许：仅通用记忆')
+  if (!key) return [t('keyFilters.realm.unrestricted'), t('bootPreview.traitNoHostLimit')]
+  const traits: string[] = [t('bootPreview.traitClient', { value: runtimeName(key.runtimeFamily) })]
+  if (key.envs.length) {
+    traits.push(t('bootPreview.traitEnv', { value: key.envs.map(envDisplayName).join('/') }))
   }
-  if (key.focusRealms?.length) traits.push(`聚焦：${key.focusRealms.join('/')}`)
+  if (key.allowedRealms === null) {
+    traits.push(t('bootPreview.traitAllowedAll'))
+  } else if (key.allowedRealms.length > 0) {
+    traits.push(t('bootPreview.traitAllowedScoped', { value: key.allowedRealms.join('/') }))
+  } else {
+    traits.push(t('bootPreview.traitAllowedGeneric'))
+  }
+  if (key.focusRealms?.length) {
+    traits.push(t('bootPreview.traitFocus', { value: key.focusRealms.join('/') }))
+  }
   return traits
 }
 
 export function formatFocusSummary(focus: BootPreviewResponse['focus']): string {
   const parts: string[] = []
-  if (focus.projects.length) parts.push(`项目 ${focus.projects.join('/')}`)
+  if (focus.projects.length) {
+    parts.push(t('bootPreview.focusProject', { value: focus.projects.join('/') }))
+  }
   if (focus.runtimes.length) parts.push(focus.runtimes.map(runtimeName).join('/'))
   if (focus.envs.length) parts.push(focus.envs.map(envDisplayName).join('/'))
-  if (focus.realms.length) parts.push(`场域 ${focus.realms.join('/')}`)
-  return parts.length ? `生效焦点：${parts.join(' · ')}` : '生效焦点：全局通用'
+  if (focus.realms.length) {
+    parts.push(t('bootPreview.focusRealm', { value: focus.realms.join('/') }))
+  }
+  return parts.length
+    ? t('bootPreview.focusSummary', { value: parts.join(' · ') })
+    : t('bootPreview.focusGlobal')
 }
 
 export function countActiveOverrides(overrides: {
@@ -157,14 +196,20 @@ export function buildDifferentialScopeTags(
   bucket?: BootBucket,
 ): ScopeTagView[] {
   const tags: ScopeTagView[] = []
-  for (const p of item.projects) tags.push({ key: `p:${p}`, text: `项目：${p}`, mono: true })
-  for (const rt of item.runtimes) {
-    tags.push({ key: `rt:${rt}`, text: `客户端：${runtimeName(rt)}` })
+  for (const p of item.projects) {
+    tags.push({ key: `p:${p}`, text: t('bootPreview.tagProject', { value: p }), mono: true })
   }
-  for (const e of item.envs) tags.push({ key: `e:${e}`, text: `环境：${envDisplayName(e)}` })
-  for (const r of item.realms) tags.push({ key: `r:${r}`, text: `场域：${r}` })
+  for (const rt of item.runtimes) {
+    tags.push({ key: `rt:${rt}`, text: t('bootPreview.tagClient', { value: runtimeName(rt) }) })
+  }
+  for (const e of item.envs) {
+    tags.push({ key: `e:${e}`, text: t('bootPreview.tagEnv', { value: envDisplayName(e) }) })
+  }
+  for (const r of item.realms) {
+    tags.push({ key: `r:${r}`, text: t('bootPreview.tagRealm', { value: r }) })
+  }
   if (!tags.length && bucket && bucket !== 'global') {
-    tags.push({ key: 'global', text: '全局通用' })
+    tags.push({ key: 'global', text: t('bootPreview.bucket.global') })
   }
   return tags
 }
@@ -258,12 +303,13 @@ export function filterProjectOptions(
   const q = trimmedQuery.toLowerCase()
   const cur = currentValue.trim().toLowerCase()
   const options: ProjectComboboxOption[] = []
+  const noneLabel = t('bootPreview.project.none')
 
-  if (!q || '无项目'.includes(q)) {
+  if (!q || noneLabel.toLowerCase().includes(q)) {
     options.push({
       value: '',
-      label: '无项目',
-      meta: '不限定项目',
+      label: noneLabel,
+      meta: t('bootPreview.project.noneMeta'),
       kind: 'none',
       selected: cur === '',
     })
@@ -277,7 +323,7 @@ export function filterProjectOptions(
       options.push({
         value: project,
         label: project,
-        meta: '已有项目',
+        meta: t('bootPreview.project.presetMeta'),
         kind: 'preset',
         selected: cur === lower,
       })
@@ -288,7 +334,7 @@ export function filterProjectOptions(
     options.push({
       value: trimmedQuery,
       label: trimmedQuery,
-      meta: '自定义项目',
+      meta: t('bootPreview.project.customMeta'),
       kind: 'custom',
       selected: cur === q,
     })

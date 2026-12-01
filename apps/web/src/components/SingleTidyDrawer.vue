@@ -39,6 +39,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { formatShort } from '../time'
@@ -86,6 +87,12 @@ const cardBusyId = ref<string | null>(null)
 const dirtyCardIds = ref<Set<string>>(new Set())
 const discardConfirmOpen = ref(false)
 
+const PART_CHECK_UI = {
+  root: 'items-center',
+  wrapper: 'w-auto',
+  label: 'text-[13px]/5 cursor-pointer',
+}
+
 const parts = reactive({
   title: true,
   summary: true,
@@ -116,12 +123,14 @@ function resetState() {
   dirtyCardIds.value = new Set()
   discardConfirmOpen.value = false
   stageMessage.value = ''
-  parts.title = true
-  parts.summary = true
-  parts.topics = true
-  parts.disclosure = true
-  parts.content = true
-  parts.archivedNotes = true
+  Object.assign(parts, {
+    title: true,
+    summary: true,
+    topics: true,
+    disclosure: true,
+    content: true,
+    archivedNotes: true,
+  })
 }
 
 function onCardDirtyChange(id: string, isDirty: boolean) {
@@ -183,7 +192,7 @@ async function runAction() {
 
   try {
     if (props.mode === 'tidy') {
-      stageMessage.value = '正在准备规范整理…'
+      stageMessage.value = t('memories.tidy.stagePreparing')
       const res = await api.previewSingleTidy(props.shortId, {
         signal,
         onStage: (_stage, msg) => {
@@ -197,7 +206,7 @@ async function runAction() {
         }
       }
     } else {
-      stageMessage.value = '正在检索相似记忆、双链邻居与断链并交由模型核查…'
+      stageMessage.value = t('memories.tidy.stageCrossChecking')
       const res = await api.crossCheckEntry(props.shortId, signal)
       if (!signal.aborted) {
         crossResult.value = res
@@ -213,7 +222,7 @@ async function runAction() {
     }
   } catch (err) {
     if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
-    loadError.value = err instanceof ApiError ? err.message : '执行整理失败，请稍后重试'
+    loadError.value = err instanceof ApiError ? err.message : t('memories.tidy.runFailed')
   } finally {
     if (controller?.signal === signal) {
       controller = null
@@ -245,44 +254,59 @@ function cancelRun() {
   open.value = false
 }
 
-const hasTitleChange = computed(
-  () =>
-    Boolean(tidyResult.value) &&
-    tidyResult.value!.proposed.title !== tidyResult.value!.before.title,
-)
-const hasSummaryChange = computed(
-  () =>
-    Boolean(tidyResult.value) &&
-    (tidyResult.value!.proposed.summary ?? '') !== (tidyResult.value!.before.summary ?? ''),
-)
-const hasTopicsChange = computed(() => {
-  if (!tidyResult.value) return false
-  const before = normalizeSlugList(tidyResult.value.before.topics)
-  const proposed = normalizeSlugList(tidyResult.value.proposed.topics)
-  return before.length !== proposed.length || before.some((v, i) => v !== proposed[i])
+const tidyDiff = computed(() => {
+  const r = tidyResult.value
+  if (!r) {
+    return {
+      title: false,
+      summary: false,
+      topics: false,
+      disclosure: false,
+      content: false,
+      archived: false,
+      missingRefs: false,
+      showLinks: false,
+      showCreds: false,
+    }
+  }
+  const bt = normalizeSlugList(r.before.topics)
+  const pt = normalizeSlugList(r.proposed.topics)
+  const intg = r.integrity
+  const missingRefs = intg.missingLinks.length > 0 || intg.missingCreds.length > 0
+  const normal = intg.intact && !intg.severeShrink && !missingRefs
+  return {
+    title: r.proposed.title !== r.before.title,
+    summary: (r.proposed.summary ?? '') !== (r.before.summary ?? ''),
+    topics: bt.length !== pt.length || bt.some((v, i) => v !== pt[i]),
+    disclosure: (r.proposed.disclosure?.trim() ?? '') !== (r.before.disclosure?.trim() ?? ''),
+    content: r.proposed.content !== r.before.content,
+    archived: r.proposed.archivedNotes.length > 0,
+    missingRefs,
+    showLinks: !normal || intg.linksBefore > 0 || intg.linksAfter > 0,
+    showCreds: !normal || intg.credsBefore > 0 || intg.credsAfter > 0,
+  }
 })
-const hasDisclosureChange = computed(
-  () =>
-    Boolean(tidyResult.value) &&
-    (tidyResult.value!.proposed.disclosure?.trim() ?? '') !==
-      (tidyResult.value!.before.disclosure?.trim() ?? ''),
-)
-const hasContentChange = computed(
-  () =>
-    Boolean(tidyResult.value) &&
-    tidyResult.value!.proposed.content !== tidyResult.value!.before.content,
-)
-const hasArchivedNotes = computed(() => Boolean(tidyResult.value?.proposed.archivedNotes.length))
+const hasTitleChange = computed(() => tidyDiff.value.title)
+const hasSummaryChange = computed(() => tidyDiff.value.summary)
+const hasTopicsChange = computed(() => tidyDiff.value.topics)
+const hasDisclosureChange = computed(() => tidyDiff.value.disclosure)
+const hasContentChange = computed(() => tidyDiff.value.content)
+const hasArchivedNotes = computed(() => tidyDiff.value.archived)
+const hasMissingRefs = computed(() => tidyDiff.value.missingRefs)
+const showLinksMeta = computed(() => tidyDiff.value.showLinks)
+const showCredsMeta = computed(() => tidyDiff.value.showCreds)
 
-const anySelected = computed(
-  () =>
-    (hasTitleChange.value && parts.title) ||
-    (hasSummaryChange.value && parts.summary) ||
-    (hasTopicsChange.value && parts.topics) ||
-    (hasDisclosureChange.value && parts.disclosure) ||
-    (hasContentChange.value && parts.content) ||
-    (hasArchivedNotes.value && parts.content && parts.archivedNotes),
-)
+const anySelected = computed(() => {
+  const d = tidyDiff.value
+  return (
+    (d.title && parts.title) ||
+    (d.summary && parts.summary) ||
+    (d.topics && parts.topics) ||
+    (d.disclosure && parts.disclosure) ||
+    (d.content && parts.content) ||
+    (d.archived && parts.content && parts.archivedNotes)
+  )
+})
 
 const lengthDelta = computed(() => {
   const res = tidyResult.value
@@ -295,41 +319,6 @@ const lengthDelta = computed(() => {
   return { before, after, text: `${sign}${Math.abs(pct)}%` }
 })
 
-const hasMissingRefs = computed(() =>
-  Boolean(
-    tidyResult.value &&
-    (tidyResult.value.integrity.missingLinks.length > 0 ||
-      tidyResult.value.integrity.missingCreds.length > 0),
-  ),
-)
-
-const isGuardNormal = computed(() =>
-  Boolean(
-    tidyResult.value &&
-    tidyResult.value.integrity.intact &&
-    !tidyResult.value.integrity.severeShrink &&
-    !hasMissingRefs.value,
-  ),
-)
-
-const showLinksMeta = computed(() =>
-  Boolean(
-    tidyResult.value &&
-    (!isGuardNormal.value ||
-      tidyResult.value.integrity.linksBefore > 0 ||
-      tidyResult.value.integrity.linksAfter > 0),
-  ),
-)
-
-const showCredsMeta = computed(() =>
-  Boolean(
-    tidyResult.value &&
-    (!isGuardNormal.value ||
-      tidyResult.value.integrity.credsBefore > 0 ||
-      tidyResult.value.integrity.credsAfter > 0),
-  ),
-)
-
 async function refreshBaseVersion() {
   const res = tidyResult.value
   if (!res || refreshingVersion.value || applying.value || staging.value) return
@@ -338,7 +327,7 @@ async function refreshBaseVersion() {
     const latest = await api.entry(props.shortId)
     queryClient.setQueryData(['entry', props.shortId], latest)
     if (latest.entry.deletedAt) {
-      submitError.value = '原记忆已移入回收站，无法应用规范整理'
+      submitError.value = t('memories.tidy.entryDeletedError')
       submitConflict.value = false
       submitDeleted.value = true
       return
@@ -359,11 +348,12 @@ async function refreshBaseVersion() {
     submitError.value = null
     submitConflict.value = false
     toast.add({
-      title: `已刷新至最新版本（版本 ${latest.entry.version}），核对后可直接提交`,
+      title: t('memories.tidy.refreshedVersionToast', { version: latest.entry.version }),
       color: 'neutral',
     })
   } catch (err) {
-    submitError.value = err instanceof ApiError ? err.message : '刷新最新版本失败，请稍后重试'
+    submitError.value =
+      err instanceof ApiError ? err.message : t('memories.tidy.refreshVersionFailed')
   } finally {
     refreshingVersion.value = false
   }
@@ -390,15 +380,15 @@ async function submitSingleTidy(stageToInbox: boolean) {
     const nextContent = applyContent ? res.proposed.content : res.before.content
     const applyArchived = parts.content && parts.archivedNotes && hasArchivedNotes.value
     const effectiveChangeSummary = applyContent
-      ? res.proposed.changeSummary || '主动规范标题与结构'
+      ? res.proposed.changeSummary || t('memories.tidy.summaryTitleAndStructure')
       : [
-          applyTitle ? '规范标题' : '',
-          applySummary ? '更新现行概要' : '',
-          applyTopics ? '收敛主题' : '',
-          applyDisclosure ? '更新召回时机' : '',
+          applyTitle ? t('memories.tidy.partTitle') : '',
+          applySummary ? t('memories.tidy.partSummaryUpdate') : '',
+          applyTopics ? t('memories.tidy.partTopics') : '',
+          applyDisclosure ? t('memories.tidy.partRecallCueUpdate') : '',
         ]
           .filter(Boolean)
-          .join('并') || '主动规范记忆'
+          .join(t('memories.tidy.summaryJoiner')) || t('memories.tidy.summaryFallback')
     const out = await api.applySingleTidy(props.shortId, {
       expectedVersion: res.baseVersion,
       title: nextTitle,
@@ -414,7 +404,7 @@ async function submitSingleTidy(stageToInbox: boolean) {
       ...(res.secretWarnings?.length ? { secretWarnings: res.secretWarnings } : {}),
     })
     if (stageToInbox) {
-      toast.add({ title: '已暂存至整理，可稍后统一确认', color: 'success' })
+      toast.add({ title: t('memories.tidy.stagedToast'), color: 'success' })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
         queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
@@ -422,7 +412,7 @@ async function submitSingleTidy(stageToInbox: boolean) {
       emit('staged')
       open.value = false
     } else if (out.entry) {
-      toast.add({ title: '已应用规范整理', color: 'success' })
+      toast.add({ title: t('memories.tidy.appliedToast'), color: 'success' })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['entries'] }),
         queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
@@ -435,8 +425,7 @@ async function submitSingleTidy(stageToInbox: boolean) {
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       submitConflict.value = true
-      submitError.value =
-        err.message || '原记忆已有变动，当前规范预览基于旧版本，可刷新版本后重新提交'
+      submitError.value = err.message || t('memories.tidy.versionConflictError')
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
         queryClient.invalidateQueries({ queryKey: ['entries'] }),
@@ -445,7 +434,8 @@ async function submitSingleTidy(stageToInbox: boolean) {
       ])
     } else {
       submitConflict.value = false
-      submitError.value = err instanceof ApiError ? err.message : '应用失败，请重试'
+      submitError.value =
+        err instanceof ApiError ? err.message : t('memories.tidy.applyFailedRetry')
     }
   } finally {
     applying.value = false
@@ -459,21 +449,27 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
   cardBusyId.value = id
   try {
     const res = await api.applySuggestion(id, body)
-    const redirectSuffix = res.redirectedBacklinkCount
-      ? `，并自动重定向 ${res.redirectedBacklinkCount} 条反链`
-      : ''
     if (res.outcome === 'already_satisfied') {
       toast.add({
-        title: res.entry ? `「${res.entry.title}」已满足，已自动归档` : '建议已满足，已自动归档',
+        title: res.entry
+          ? t('memories.tidy.suggestionAlreadySatisfiedEntry', { title: res.entry.title })
+          : t('memories.tidy.suggestionAlreadySatisfied'),
         color: 'neutral',
       })
     } else {
-      toast.add({
-        title: res.entry
-          ? `${res.outcome === 'rebased' ? '已自动合并并应用到' : '已应用到'}「${res.entry.title}」${redirectSuffix}`
-          : `已应用建议${redirectSuffix}`,
-        color: 'success',
-      })
+      const count = res.redirectedBacklinkCount ?? 0
+      const key = res.entry
+        ? res.outcome === 'rebased'
+          ? count
+            ? 'memories.tidy.suggestionRebasedEntryRedirected'
+            : 'memories.tidy.suggestionRebasedEntry'
+          : count
+            ? 'memories.tidy.suggestionAppliedEntryRedirected'
+            : 'memories.tidy.suggestionAppliedEntry'
+        : count
+          ? 'memories.tidy.suggestionAppliedRedirected'
+          : 'memories.tidy.suggestionApplied'
+      toast.add({ title: t(key, { title: res.entry?.title ?? '', count }), color: 'success' })
     }
     if (crossResult.value) {
       crossResult.value = {
@@ -507,8 +503,8 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
     if (err instanceof ApiError && err.status === 409) {
       const code = err.code
       toast.add({
-        title: err.message || '关联记忆或建议状态已变动，已刷新列表',
-        description: code === 'version_conflict' ? '可重新扫描以基于最新内容生成建议' : undefined,
+        title: err.message || t('memories.tidy.crossConflictToast'),
+        description: code === 'version_conflict' ? t('memories.tidy.crossConflictDesc') : undefined,
         color: 'warning',
       })
       if (
@@ -527,7 +523,10 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
         queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
       ])
     } else {
-      toast.add({ title: err instanceof ApiError ? err.message : '应用失败', color: 'error' })
+      toast.add({
+        title: err instanceof ApiError ? err.message : t('memories.tidy.applyFailed'),
+        color: 'error',
+      })
     }
   } finally {
     cardBusyId.value = null
@@ -546,7 +545,7 @@ async function onDismissCrossSuggestion(id: string) {
   cardBusyId.value = id
   try {
     await api.dismissSuggestion(id)
-    toast.add({ title: '已忽略建议', color: 'neutral' })
+    toast.add({ title: t('memories.tidy.dismissedToast'), color: 'neutral' })
     if (crossResult.value) {
       crossResult.value = {
         ...crossResult.value,
@@ -569,7 +568,7 @@ async function onDismissCrossSuggestion(id: string) {
     ])
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
-      toast.add({ title: err.message || '该建议已处理过', color: 'warning' })
+      toast.add({ title: err.message || t('memories.tidy.alreadyDecidedToast'), color: 'warning' })
       if (crossResult.value) {
         crossResult.value = {
           ...crossResult.value,
@@ -579,19 +578,129 @@ async function onDismissCrossSuggestion(id: string) {
       clearCardDirty(id)
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     } else {
-      toast.add({ title: err instanceof ApiError ? err.message : '忽略失败', color: 'error' })
+      toast.add({
+        title: err instanceof ApiError ? err.message : t('memories.tidy.dismissFailed'),
+        color: 'error',
+      })
     }
   } finally {
     cardBusyId.value = null
   }
 }
 
-const drawerTitle = computed(() => (props.mode === 'tidy' ? '规范此条记忆' : '查重与关联'))
+const drawerTitle = computed(() =>
+  props.mode === 'tidy' ? t('memories.tidy.drawerTitleTidy') : t('memories.tidy.drawerTitleCross'),
+)
 const drawerDescription = computed(() =>
   props.mode === 'tidy'
-    ? `对「${props.entryTitle}」执行结构检查与单条规范重构`
-    : `以「${props.entryTitle}」为锚点检视相似重复、事实冲突与缺失双链`,
+    ? t('memories.tidy.drawerDescTidy', { title: props.entryTitle })
+    : t('memories.tidy.drawerDescCross', { title: props.entryTitle }),
 )
+
+const crossGroupsList = computed(() => {
+  const groups: {
+    key: string
+    items: DreamSuggestionView[]
+    showHead: boolean
+    title: string
+    icon: string
+    desc?: string
+  }[] = []
+  const hasRelated = relatedCrossSuggestions.value.length > 0
+  if (directCrossSuggestions.value.length) {
+    groups.push({
+      key: 'direct',
+      items: directCrossSuggestions.value,
+      showHead: hasRelated,
+      title: t('memories.tidy.crossDirectHeading'),
+      icon: icons.links,
+    })
+  }
+  if (hasRelated) {
+    groups.push({
+      key: 'related',
+      items: relatedCrossSuggestions.value,
+      showHead: true,
+      title: t('memories.tidy.crossRelatedHeading'),
+      icon: icons.updateDoc,
+      desc: t('memories.tidy.crossRelatedDesc'),
+    })
+  }
+  return groups
+})
+
+type TidyPartKey = keyof typeof parts
+const partChecks = computed<{ key: TidyPartKey; label: string }[]>(() => {
+  const res = tidyResult.value
+  if (!res) return []
+  return [
+    hasTitleChange.value && { key: 'title' as const, label: t('memories.tidy.partTitle') },
+    hasSummaryChange.value && {
+      key: 'summary' as const,
+      label: res.proposed.summary?.trim()
+        ? t('memories.tidy.partSummaryUpdate')
+        : t('memories.tidy.partSummaryClear'),
+    },
+    hasTopicsChange.value && { key: 'topics' as const, label: t('memories.tidy.partTopics') },
+    hasDisclosureChange.value && {
+      key: 'disclosure' as const,
+      label: res.proposed.disclosure?.trim()
+        ? t('memories.tidy.partRecallCueUpdate')
+        : t('memories.tidy.partRecallCueClear'),
+    },
+    hasContentChange.value && { key: 'content' as const, label: t('memories.tidy.partContent') },
+    hasArchivedNotes.value &&
+      parts.content && {
+        key: 'archivedNotes' as const,
+        label: t('memories.tidy.partArchivedNotes', { count: res.proposed.archivedNotes.length }),
+      },
+  ].filter((x): x is { key: TidyPartKey; label: string } => Boolean(x))
+})
+
+const guardCopy = computed(() => {
+  const intg = tidyResult.value?.integrity
+  const d = lengthDelta.value
+  return {
+    status: hasMissingRefs.value
+      ? t('memories.tidy.guardMissingRefs')
+      : intg?.severeShrink
+        ? t('memories.tidy.guardSevereShrink')
+        : t('memories.tidy.guardIntact'),
+    links: intg
+      ? t('memories.tidy.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
+      : '',
+    creds: intg
+      ? t('memories.tidy.guardCreds', { before: intg.credsBefore, after: intg.credsAfter })
+      : '',
+    length: d
+      ? t('memories.tidy.guardLength', {
+          before: d.before.toLocaleString(),
+          after: d.after.toLocaleString(),
+          delta: d.text,
+        })
+      : '',
+  }
+})
+
+const crossCopy = computed(() => {
+  const res = crossResult.value
+  const hasWarn = Boolean(res?.warnings?.length)
+  return {
+    summary: res
+      ? t('memories.tidy.crossSummary', {
+          neighbors: res.consideredNeighbors,
+          created: res.createdCount,
+        })
+      : '',
+    relatedTag: t('memories.tidy.crossRelatedTag', { count: relatedCrossSuggestions.value.length }),
+    emptyTitle: hasWarn
+      ? t('memories.tidy.crossEmptyPartialTitle')
+      : t('memories.tidy.crossEmptyCleanTitle'),
+    emptyDesc: hasWarn
+      ? t('memories.tidy.crossEmptyPartialDesc')
+      : t('memories.tidy.crossEmptyCleanDesc'),
+  }
+})
 </script>
 
 <template>
@@ -619,7 +728,7 @@ const drawerDescription = computed(() =>
                 class="k-icon-15 k-icon-muted"
                 aria-hidden="true"
               />
-              <span>{{ stageMessage || '正在执行整理…' }}</span>
+              <span>{{ stageMessage || t('memories.tidy.stageRunning') }}</span>
             </span>
             <UButton
               size="xs"
@@ -628,7 +737,7 @@ const drawerDescription = computed(() =>
               :icon="icons.cancel"
               @click="cancelRun"
             >
-              取消
+              {{ t('common.cancel') }}
             </UButton>
           </div>
           <USkeleton class="h-10 w-full" />
@@ -645,7 +754,7 @@ const drawerDescription = computed(() =>
               :icon="icons.refresh"
               @click="runAction"
             >
-              重试
+              {{ t('common.retry') }}
             </UButton>
           </template>
         </NoteLine>
@@ -665,7 +774,7 @@ const drawerDescription = computed(() =>
                 :disabled="applying || staging"
                 @click="refreshBaseVersion"
               >
-                刷新版本
+                {{ t('memories.tidy.refreshVersion') }}
               </UButton>
               <UButton
                 v-else-if="!submitDeleted"
@@ -677,7 +786,7 @@ const drawerDescription = computed(() =>
                 :disabled="applying || staging || refreshingVersion || !anySelected"
                 @click="submitSingleTidy(lastSubmitStage)"
               >
-                重新提交
+                {{ t('memories.tidy.resubmit') }}
               </UButton>
             </template>
           </NoteLine>
@@ -687,8 +796,7 @@ const drawerDescription = computed(() =>
             flush
             :icon="icons.shieldAlert"
           >
-            检测到
-            {{ tidyResult.secretWarnings.length }} 处疑似明文凭据，建议改存托管凭据并用占位符替换。
+            {{ t('memories.tidy.plainCredWarning', { count: tidyResult.secretWarnings.length }) }}
             <template #detail>
               <span class="secret-warn-list">
                 <span
@@ -712,7 +820,7 @@ const drawerDescription = computed(() =>
                 :icon="icons.edit"
                 @click="openEditorForSecrets"
               >
-                前往编辑并转存
+                {{ t('memories.tidy.editAndSaveCred') }}
               </UButton>
               <UButton
                 size="xs"
@@ -722,7 +830,7 @@ const drawerDescription = computed(() =>
                 :to="{ name: 'credentials', query: { new: '1' } }"
                 @click="open = false"
               >
-                新建凭据
+                {{ t('memories.tidy.newCred') }}
               </UButton>
             </template>
           </NoteLine>
@@ -731,7 +839,7 @@ const drawerDescription = computed(() =>
             v-if="!tidyResult.needed"
             :icon="icons.shieldCheck"
             tone="success"
-            title="当前记忆结构良好"
+            :title="t('memories.tidy.alreadyCleanTitle')"
             :description="tidyResult.reason"
           />
 
@@ -741,7 +849,7 @@ const drawerDescription = computed(() =>
             <div v-if="tidyResult.preCleanedFixes.length" class="fix-strip">
               <span class="strip-label">
                 <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-                <span>已同步自动修复</span>
+                <span>{{ t('memories.tidy.preCleanedLabel') }}</span>
               </span>
               <span v-for="fix in tidyResult.preCleanedFixes" :key="fix" class="k-tag">
                 <UIcon
@@ -753,95 +861,27 @@ const drawerDescription = computed(() =>
               </span>
             </div>
 
-            <div class="partial-bar" role="group" aria-label="要应用的规范改动">
+            <div class="partial-bar" role="group" :aria-label="t('memories.tidy.selectPartsAria')">
               <span class="strip-label">
                 <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
-                <span>勾选需要应用的改动</span>
+                <span>{{ t('memories.tidy.selectPartsLabel') }}</span>
               </span>
               <div class="partial-checks">
                 <UCheckbox
-                  v-if="hasTitleChange"
-                  v-model="parts.title"
+                  v-for="item in partChecks"
+                  :key="item.key"
+                  v-model="parts[item.key]"
                   size="sm"
-                  label="规范标题"
+                  :label="item.label"
                   :disabled="applying || staging || refreshingVersion"
                   class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
-                />
-                <UCheckbox
-                  v-if="hasSummaryChange"
-                  v-model="parts.summary"
-                  size="sm"
-                  :label="tidyResult.proposed.summary?.trim() ? '更新现行概要' : '清空现行概要'"
-                  :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
-                />
-                <UCheckbox
-                  v-if="hasTopicsChange"
-                  v-model="parts.topics"
-                  size="sm"
-                  label="收敛主题"
-                  :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
-                />
-                <UCheckbox
-                  v-if="hasDisclosureChange"
-                  v-model="parts.disclosure"
-                  size="sm"
-                  :label="tidyResult.proposed.disclosure?.trim() ? '更新召回时机' : '清空召回时机'"
-                  :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
-                />
-                <UCheckbox
-                  v-if="hasContentChange"
-                  v-model="parts.content"
-                  size="sm"
-                  label="规范正文"
-                  :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
-                />
-                <UCheckbox
-                  v-if="hasArchivedNotes && parts.content"
-                  v-model="parts.archivedNotes"
-                  size="sm"
-                  :label="`将剥离的 ${tidyResult.proposed.archivedNotes.length} 条历史说明记入版本历史`"
-                  :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
-                  :ui="{
-                    root: 'items-center',
-                    wrapper: 'w-auto',
-                    label: 'text-[13px]/5 cursor-pointer',
-                  }"
+                  :ui="PART_CHECK_UI"
                 />
               </div>
             </div>
 
             <div v-if="hasTitleChange && parts.title" class="k-compare-strip">
-              <span class="strip-label">标题调整</span>
+              <span class="strip-label">{{ t('memories.tidy.compareTitleLabel') }}</span>
               <span class="k-compare-old">{{ tidyResult.before.title }}</span>
               <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
               <span class="k-compare-new">{{ tidyResult.proposed.title }}</span>
@@ -851,14 +891,14 @@ const drawerDescription = computed(() =>
               <template v-if="tidyResult.proposed.summary?.trim()">
                 <span class="strip-label">
                   <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>建议现行概要</span>
+                  <span>{{ t('memories.tidy.proposedSummaryLabel') }}</span>
                 </span>
                 <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
               </template>
               <template v-else>
                 <span class="strip-label">
                   <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>将清空现行概要</span>
+                  <span>{{ t('memories.tidy.clearSummaryLabel') }}</span>
                 </span>
                 <p v-if="tidyResult.before.summary?.trim()" class="summary-cleared">
                   <span class="k-compare-old">{{ tidyResult.before.summary }}</span>
@@ -869,19 +909,21 @@ const drawerDescription = computed(() =>
             <div v-if="hasTopicsChange && parts.topics" class="k-compare-strip">
               <span class="strip-label">
                 <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-                <span>主题收敛</span>
+                <span>{{ t('memories.tidy.compareTopicsLabel') }}</span>
               </span>
               <span class="k-compare-old">
                 {{
-                  tidyResult.before.topics.length ? tidyResult.before.topics.join('、') : '未设主题'
+                  tidyResult.before.topics.length
+                    ? tidyResult.before.topics.join(t('memories.tidy.listSep'))
+                    : t('memories.tidy.topicsUnset')
                 }}
               </span>
               <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
               <span class="k-compare-new">
                 {{
                   tidyResult.proposed.topics.length
-                    ? tidyResult.proposed.topics.join('、')
-                    : '清空主题'
+                    ? tidyResult.proposed.topics.join(t('memories.tidy.listSep'))
+                    : t('memories.tidy.topicsCleared')
                 }}
               </span>
             </div>
@@ -890,14 +932,14 @@ const drawerDescription = computed(() =>
               <template v-if="tidyResult.proposed.disclosure?.trim()">
                 <span class="strip-label">
                   <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>建议召回时机</span>
+                  <span>{{ t('memories.tidy.proposedRecallCueLabel') }}</span>
                 </span>
                 <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
               </template>
               <template v-else>
                 <span class="strip-label">
                   <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>将清空召回时机</span>
+                  <span>{{ t('memories.tidy.clearRecallCueLabel') }}</span>
                 </span>
                 <p v-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
                   <span class="k-compare-old">{{ tidyResult.before.disclosure }}</span>
@@ -924,24 +966,11 @@ const drawerDescription = computed(() =>
                   class="k-icon-14"
                   aria-hidden="true"
                 />
-                {{
-                  hasMissingRefs
-                    ? '检测到双链或凭据引用缺失，请核对下方对比'
-                    : tidyResult.integrity.severeShrink
-                      ? '正文篇幅缩减较大，请核对已归档历史说明与下方对比'
-                      : '双链与凭据占位符完整'
-                }}
+                {{ guardCopy.status }}
               </span>
-              <span v-if="showLinksMeta" class="guard-meta">
-                双链 {{ tidyResult.integrity.linksBefore }} → {{ tidyResult.integrity.linksAfter }}
-              </span>
-              <span v-if="showCredsMeta" class="guard-meta">
-                凭据 {{ tidyResult.integrity.credsBefore }} → {{ tidyResult.integrity.credsAfter }}
-              </span>
-              <span v-if="lengthDelta" class="guard-meta">
-                篇幅 {{ lengthDelta.before.toLocaleString() }} →
-                {{ lengthDelta.after.toLocaleString() }} 字（{{ lengthDelta.text }}）
-              </span>
+              <span v-if="showLinksMeta" class="guard-meta">{{ guardCopy.links }}</span>
+              <span v-if="showCredsMeta" class="guard-meta">{{ guardCopy.creds }}</span>
+              <span v-if="lengthDelta" class="guard-meta">{{ guardCopy.length }}</span>
             </div>
 
             <DiffViewer
@@ -965,7 +994,11 @@ const drawerDescription = computed(() =>
                 />
                 <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>
-                  将写入版本历史的归档说明（{{ tidyResult.proposed.archivedNotes.length }} 条）
+                  {{
+                    t('memories.tidy.archivedNotesHeading', {
+                      count: tidyResult.proposed.archivedNotes.length,
+                    })
+                  }}
                 </span>
               </summary>
               <ul class="k-disclosure-body archived-list">
@@ -985,13 +1018,10 @@ const drawerDescription = computed(() =>
           <div class="cross-meta tabular-nums">
             <span class="cross-meta-summary">
               <UIcon :name="icons.links" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-              <span>
-                已比对 {{ crossResult.consideredNeighbors }} 条相邻记忆，本次新发现
-                {{ crossResult.createdCount }} 条建议
-              </span>
+              <span>{{ crossCopy.summary }}</span>
               <span v-if="relatedCrossSuggestions.length > 0" class="k-tag">
                 <UIcon :name="icons.updateDoc" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                <span>含 {{ relatedCrossSuggestions.length }} 条关联记忆修订建议</span>
+                <span>{{ crossCopy.relatedTag }}</span>
               </span>
             </span>
             <UButton
@@ -1002,14 +1032,14 @@ const drawerDescription = computed(() =>
               :disabled="cardBusyId !== null"
               @click="runAction"
             >
-              重新扫描
+              {{ t('memories.tidy.rescan') }}
             </UButton>
           </div>
 
           <NoteLine v-if="crossResult.warnings?.length" tone="warning" flush>
-            部分关联检查未完成，结果可能不完整。
+            {{ t('memories.tidy.crossPartialWarning') }}
             <template #detail>
-              {{ crossResult.warnings.join('；') }}
+              {{ crossResult.warnings.join(t('memories.tidy.warnSep')) }}
             </template>
           </NoteLine>
 
@@ -1017,55 +1047,25 @@ const drawerDescription = computed(() =>
             v-if="!crossResult.suggestions.length"
             :icon="crossResult.warnings?.length ? icons.warning : icons.shieldCheck"
             :tone="crossResult.warnings?.length ? 'neutral' : 'success'"
-            :title="
-              crossResult.warnings?.length
-                ? '部分关联检查未完成，暂未发现可处理建议'
-                : '未发现需要处理的重复或缺失关联'
-            "
-            :description="
-              crossResult.warnings?.length
-                ? '已完成的检查未发现重复或缺失双链，可稍后重新扫描补查未完成项。'
-                : '该记忆与相邻记忆界限清晰，暂无需合并、更新或补全双链。'
-            "
+            :title="crossCopy.emptyTitle"
+            :description="crossCopy.emptyDesc"
           />
 
           <div v-else class="cross-groups">
-            <section v-if="directCrossSuggestions.length" class="cross-group">
-              <div v-if="relatedCrossSuggestions.length" class="cross-group-head">
-                <SectionHeading title="当前记忆建议" :icon="icons.links" :level="3">
+            <section v-for="group in crossGroupsList" :key="group.key" class="cross-group">
+              <div v-if="group.showHead" class="cross-group-head">
+                <SectionHeading :title="group.title" :icon="group.icon" :level="3">
                   <template #hint>
-                    <span class="k-count"> （{{ directCrossSuggestions.length }} 条） </span>
+                    <span class="k-count">
+                      {{ t('memories.tidy.countInParens', { count: group.items.length }) }}
+                    </span>
                   </template>
                 </SectionHeading>
+                <p v-if="group.desc" class="cross-group-desc">{{ group.desc }}</p>
               </div>
               <div class="space-y-4">
                 <DreamSuggestionCard
-                  v-for="item in directCrossSuggestions"
-                  :key="item.id"
-                  :suggestion="item"
-                  :busy="cardBusyId === item.id"
-                  :disabled="cardBusyId !== null && cardBusyId !== item.id"
-                  @apply="onApplyCrossSuggestion"
-                  @dismiss="onDismissCrossSuggestion"
-                  @dirty-change="(d) => onCardDirtyChange(item.id, d)"
-                />
-              </div>
-            </section>
-
-            <section v-if="relatedCrossSuggestions.length" class="cross-group">
-              <div class="cross-group-head">
-                <SectionHeading title="关联记忆修订建议" :icon="icons.updateDoc" :level="3">
-                  <template #hint>
-                    <span class="k-count"> （{{ relatedCrossSuggestions.length }} 条） </span>
-                  </template>
-                </SectionHeading>
-                <p class="cross-group-desc">
-                  由当前记忆比对发现，确认后将作用于对应关联记忆，不会修改当前记忆。
-                </p>
-              </div>
-              <div class="space-y-4">
-                <DreamSuggestionCard
-                  v-for="item in relatedCrossSuggestions"
+                  v-for="item in group.items"
                   :key="item.id"
                   :suggestion="item"
                   :busy="cardBusyId === item.id"
@@ -1094,7 +1094,7 @@ const drawerDescription = computed(() =>
           :disabled="applying || staging || refreshingVersion"
           @click="runAction"
         >
-          重新生成
+          {{ t('memories.tidy.regenerate') }}
         </UButton>
         <div class="foot-actions">
           <UButton
@@ -1106,7 +1106,7 @@ const drawerDescription = computed(() =>
             :disabled="applying || refreshingVersion || !anySelected"
             @click="submitSingleTidy(true)"
           >
-            暂存至整理
+            {{ t('memories.tidy.stageToOrganize') }}
           </UButton>
           <UButton
             size="sm"
@@ -1115,7 +1115,7 @@ const drawerDescription = computed(() =>
             :disabled="staging || refreshingVersion || !anySelected"
             @click="submitSingleTidy(false)"
           >
-            应用改动
+            {{ t('memories.tidy.applyChanges') }}
           </UButton>
         </div>
       </div>
@@ -1124,19 +1124,15 @@ const drawerDescription = computed(() =>
 
   <ConsequenceModal
     :open="discardConfirmOpen"
-    :title="hasDirtyCards ? '放弃未保存的建议修改？' : '关闭规范整理预览？'"
+    :title="
+      hasDirtyCards ? t('memories.tidy.discardCardsTitle') : t('memories.tidy.discardPreviewTitle')
+    "
     :consequences="
       hasDirtyCards
-        ? [
-            '当前抽屉中存在尚未保存或应用的建议修改，关闭后编辑草稿将被丢弃。',
-            '尚未确认的建议仍会保留在整理页，可稍后继续核对。',
-          ]
-        : [
-            '本次已生成的规范整理预览尚未应用或暂存，关闭后预览结果将被丢弃。',
-            '如需稍后统一核对，可先暂存至整理。',
-          ]
+        ? [t('memories.tidy.discardCardsLine1'), t('memories.tidy.discardCardsLine2')]
+        : [t('memories.tidy.discardPreviewLine1'), t('memories.tidy.discardPreviewLine2')]
     "
-    action="放弃并关闭"
+    :action="t('memories.tidy.discardAction')"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
     @close="discardConfirmOpen = false"

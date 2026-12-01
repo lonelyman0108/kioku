@@ -5,6 +5,7 @@ import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
+import { getEnvDefaultLocale, loadInstanceLocale } from '../i18n'
 import { embedTexts } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
 import { buildEmbeddingText, embeddingContentHash } from './text'
@@ -60,7 +61,8 @@ export async function embedEntryIds(
   callMeta?: EmbedCallMeta,
 ): Promise<number> {
   if (!entryIds.length) return 0
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding')
+  const locale = await loadInstanceLocale(db).catch(() => getEnvDefaultLocale())
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding', undefined, locale)
   if (!conn) return 0
 
   const uniqueIds = [...new Set(entryIds)]
@@ -127,6 +129,7 @@ export async function embedEntryIds(
             entryShortIds: chunk.map((c) => c.shortId),
             ...(callMeta?.jobId ? { jobId: callMeta.jobId } : {}),
           },
+          locale,
         },
       )
     } catch (err) {

@@ -1,7 +1,10 @@
 <script lang="ts">
+import type { LocalePreference } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
+import { buildLocaleMenuItems } from '../components/LocaleSwitch.vue'
 import { COLOR_PREFERENCES, type ColorPreference } from '../composables/useColorPreference'
+import { localePreference, setLocalePreference, t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
 
@@ -10,19 +13,23 @@ export function buildUserMenuGroups(options: {
   username?: string | undefined
   currentTheme: string
   onSelectTheme: (value: ColorPreference) => void
+  currentLocale?: LocalePreference
+  onSelectLocale?: (value: LocalePreference) => void
   onLogout: () => void
 }): DropdownMenuItem[][] {
+  const currentLocale = options.currentLocale ?? localePreference.value
+  const onSelectLocale = options.onSelectLocale ?? setLocalePreference
   return [
     [{ type: 'label', label: options.displayName, description: options.username }],
     [
       {
-        label: '账号与登录设备',
+        label: t('layout.accountAndDevices'),
         icon: icons.account,
         to: settingsRoute('account'),
       },
     ],
     [
-      { type: 'label', label: '主题' },
+      { type: 'label', label: t('theme.label') },
       ...COLOR_PREFERENCES.map((option): DropdownMenuItem => ({
         type: 'checkbox',
         label: option.label,
@@ -31,7 +38,11 @@ export function buildUserMenuGroups(options: {
         onSelect: () => options.onSelectTheme(option.value),
       })),
     ],
-    [{ label: '退出登录', icon: icons.logout, onSelect: options.onLogout }],
+    [
+      { type: 'label', label: t('locale.label') },
+      ...buildLocaleMenuItems(currentLocale, onSelectLocale),
+    ],
+    [{ label: t('layout.logout'), icon: icons.logout, onSelect: options.onLogout }],
   ]
 }
 </script>
@@ -47,6 +58,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import BackgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue'
 import KiokuMark from '../components/KiokuMark.vue'
+import { LOCALE_PREFERENCE_OPTIONS } from '../components/LocaleSwitch.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import {
   cancelUnsavedConfirm,
@@ -185,22 +197,27 @@ interface NavItem {
 }
 
 const navItems = computed<NavItem[]>(() => [
-  { label: '记忆', icon: icons.memories, to: { name: 'memories' }, routeName: 'memories' },
   {
-    label: '整理',
+    label: t('nav.memories'),
+    icon: icons.memories,
+    to: { name: 'memories' },
+    routeName: 'memories',
+  },
+  {
+    label: t('nav.organize'),
     icon: icons.listChecks,
     to: { name: 'organize' },
     routeName: 'organize',
     count: inboxBadge.value,
   },
   {
-    label: '凭据',
+    label: t('nav.credentials'),
     icon: icons.credentials,
     to: { name: 'credentials' },
     routeName: 'credentials',
   },
   {
-    label: '设置',
+    label: t('nav.settings'),
     icon: icons.settings,
     to: settingsRoute('keys'),
     routeName: 'settings',
@@ -227,6 +244,8 @@ const userMenu = computed<DropdownMenuItem[][]>(() =>
     username: me.data.value?.username,
     currentTheme: colorPreference.current(),
     onSelectTheme: (value) => colorPreference.set(value),
+    currentLocale: localePreference.value,
+    onSelectLocale: (value) => setLocalePreference(value),
     onLogout: () => void logout(),
   }),
 )
@@ -244,7 +263,7 @@ async function logout() {
       if (!(err instanceof ApiError && err.status === 401)) {
         hasUnsavedChanges.value = hadUnsaved
         toast.add({
-          title: err instanceof ApiError ? err.message : '退出失败，请重试',
+          title: err instanceof ApiError ? err.message : t('layout.logoutFailed'),
           color: 'error',
         })
         return
@@ -269,19 +288,23 @@ provide(LOGOUT, logout)
           <KiokuMark />
         </RouterLink>
 
-        <nav class="desktop-nav shrink-0 items-stretch" aria-label="主导航">
+        <nav class="desktop-nav shrink-0 items-stretch" :aria-label="t('layout.mainNavAria')">
           <RouterLink
             v-for="item in navItems"
             :key="item.routeName"
             :to="item.to"
-            :title="item.count ? `${item.label}（${item.count} 条待确认建议）` : undefined"
+            :title="
+              item.count
+                ? t('layout.navPendingTitle', { label: item.label, count: item.count })
+                : undefined
+            "
             :aria-current="isCurrent(item) ? 'page' : undefined"
             class="nav-link flex items-center gap-1.5 whitespace-nowrap"
           >
             <UIcon :name="item.icon" class="k-icon-16 nav-icon" aria-hidden="true" />
             {{ item.label }}
             <span v-if="item.count" class="nav-count tabular-nums">
-              {{ item.count }}<span class="sr-only"> 条待确认</span>
+              {{ item.count }}<span class="sr-only">{{ t('layout.pendingSrOnly') }}</span>
             </span>
           </RouterLink>
         </nav>
@@ -296,8 +319,8 @@ provide(LOGOUT, logout)
             color="primary"
             variant="outline"
             :icon="icons.capture"
-            label="随手记"
-            :title="`记录一条习惯、约定或事实更新，自动归并至既有记忆（${captureShortcut}）`"
+            :label="t('common.quickCapture')"
+            :title="t('layout.quickCaptureTitle', { shortcut: captureShortcut })"
             class="shrink-0 whitespace-nowrap"
             @click="openQuickCapture"
           >
@@ -310,8 +333,8 @@ provide(LOGOUT, logout)
           </UButton>
           <UDashboardSearchButton
             size="sm"
-            label="搜索"
-            aria-label="搜索"
+            :label="t('common.search')"
+            :aria-label="t('common.search')"
             color="neutral"
             class="shrink-0 whitespace-nowrap"
             :ui="{
@@ -334,7 +357,7 @@ provide(LOGOUT, logout)
                 color="neutral"
                 variant="ghost"
                 class="account-trigger min-w-0"
-                aria-label="账号菜单"
+                :aria-label="t('layout.accountMenuAria')"
               />
             </UDropdownMenu>
           </div>
@@ -342,26 +365,30 @@ provide(LOGOUT, logout)
           <USlideover
             v-model:open="navOpen"
             side="left"
-            title="导航"
+            :title="t('layout.navDrawerTitle')"
             :content="{ onCloseAutoFocus: focusAfterNavClosed }"
             :ui="{ content: 'max-w-72 sm:max-w-72', body: 'p-0 sm:p-0' }"
           >
             <UButton
               size="sm"
               :icon="icons.menu"
-              label="导航"
+              :label="t('layout.navDrawerTitle')"
               color="neutral"
               variant="ghost"
               class="mobile-nav-trigger shrink-0 whitespace-nowrap"
-              aria-label="打开导航"
+              :aria-label="t('layout.openNavAria')"
             />
             <template #body>
-              <nav class="border-b border-default px-5 py-2" aria-label="主导航">
+              <nav class="border-b border-default px-5 py-2" :aria-label="t('layout.mainNavAria')">
                 <RouterLink
                   v-for="item in navItems"
                   :key="item.routeName"
                   :to="item.to"
-                  :title="item.count ? `${item.label}（${item.count} 条待确认建议）` : undefined"
+                  :title="
+                    item.count
+                      ? t('layout.navPendingTitle', { label: item.label, count: item.count })
+                      : undefined
+                  "
                   :aria-current="isCurrent(item) ? 'page' : undefined"
                   class="drawer-link flex items-center gap-2 py-2 text-[15px]/6 aria-[current=page]:font-semibold"
                   @click="navOpen = false"
@@ -369,13 +396,13 @@ provide(LOGOUT, logout)
                   <UIcon :name="item.icon" class="k-icon-16 nav-icon" aria-hidden="true" />
                   {{ item.label }}
                   <span v-if="item.count" class="nav-count tabular-nums">
-                    {{ item.count }}<span class="sr-only"> 条待确认</span>
+                    {{ item.count }}<span class="sr-only">{{ t('layout.pendingSrOnly') }}</span>
                   </span>
                 </RouterLink>
               </nav>
               <div class="space-y-4 px-5 py-4">
                 <div>
-                  <p class="pb-1.5 text-xs text-muted">主题</p>
+                  <p class="pb-1.5 text-xs text-muted">{{ t('theme.label') }}</p>
                   <div class="flex flex-wrap gap-1">
                     <UButton
                       v-for="option in COLOR_PREFERENCES"
@@ -387,6 +414,22 @@ provide(LOGOUT, logout)
                       size="sm"
                       :aria-pressed="colorPreference.current() === option.value"
                       @click="colorPreference.set(option.value)"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <p class="pb-1.5 text-xs text-muted">{{ t('locale.label') }}</p>
+                  <div class="flex flex-wrap gap-1">
+                    <UButton
+                      v-for="option in LOCALE_PREFERENCE_OPTIONS"
+                      :key="option.value"
+                      :icon="option.icon"
+                      :label="option.label"
+                      :variant="localePreference === option.value ? 'solid' : 'subtle'"
+                      :color="localePreference === option.value ? 'primary' : 'neutral'"
+                      size="sm"
+                      :aria-pressed="localePreference === option.value"
+                      @click="setLocalePreference(option.value)"
                     />
                   </div>
                 </div>
@@ -413,7 +456,7 @@ provide(LOGOUT, logout)
                       class="k-icon-16 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>账号与登录设备</span>
+                    <span>{{ t('layout.accountAndDevices') }}</span>
                   </RouterLink>
                   <button
                     type="button"
@@ -421,7 +464,7 @@ provide(LOGOUT, logout)
                     @click="logout"
                   >
                     <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
-                    <span>退出登录</span>
+                    <span>{{ t('layout.logout') }}</span>
                   </button>
                 </div>
               </div>
@@ -435,9 +478,11 @@ provide(LOGOUT, logout)
       v-model:search-term="searchTerm"
       :groups="searchGroups"
       :loading="searching"
-      placeholder="搜索记忆、凭据或跳转页面…"
+      :placeholder="t('layout.searchPlaceholder')"
     >
-      <template #empty>{{ searching ? '搜索中' : '暂无匹配' }}</template>
+      <template #empty>{{
+        searching ? t('layout.searching') : t('layout.searchNoMatch')
+      }}</template>
     </UDashboardSearch>
 
     <QuickCaptureModal

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { readFailure, retryable } from '../../api/client'
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 import type { ReadState } from '../../query'
 import NoteLine from './NoteLine.vue'
@@ -20,7 +21,8 @@ const stale = computed(() => props.query.data.value != null && again.value)
 
 <template>
   <NoteLine :tone="stale ? 'warning' : 'error'">
-    {{ stale ? '刷新失败：' : '' }}{{ readFailure(query.error.value, fallback) }}
+    {{ stale ? t('ui.readFailure.refreshPrefix') : ''
+    }}{{ readFailure(query.error.value, fallback) }}
     <template v-if="again" #actions>
       <UButton
         :icon="icons.refresh"
@@ -29,7 +31,7 @@ const stale = computed(() => props.query.data.value != null && again.value)
         variant="outline"
         :loading="query.isFetching.value"
         @click="query.refetch()"
-        >重试</UButton
+        >{{ t('common.retry') }}</UButton
       >
     </template>
   </NoteLine>

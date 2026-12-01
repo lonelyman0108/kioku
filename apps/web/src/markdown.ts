@@ -2,6 +2,7 @@ import { extractWikiLinks, WIKI_LINK_REGEX } from '@kioku/contracts'
 import DOMPurify from 'dompurify'
 import { Marked, Tokenizer, type Token, type Tokens } from 'marked'
 
+import { t } from './i18n'
 import { splitPlaceholders } from './placeholders'
 
 // 记忆正文是 Markdown，须经过转义与白名单清洗：
@@ -609,8 +610,8 @@ function markCredentials(root: DocumentFragment, { bySlug, byRef, href }: Creden
         link.href = href(ref.slug)
         link.dataset.credential = ref.slug
         if (ref.field) link.dataset.credentialField = ref.field
-        link.title = found?.label ? `凭据：${found.label}` : `凭据：${display}`
-        link.setAttribute('aria-label', `凭据 ${display}`)
+        link.title = t('markdown.credTitle', { label: found?.label || display })
+        link.setAttribute('aria-label', t('markdown.credAria', { display }))
         link.textContent = display
         replacement.append(link)
       } else {
@@ -620,8 +621,8 @@ function markCredentials(root: DocumentFragment, { bySlug, byRef, href }: Creden
         badge.dataset.credentialMissing = '1'
         badge.dataset.credentialSlug = ref.slug
         badge.dataset.credentialField = ref.field ?? ''
-        badge.title = '凭据或字段缺失，就地补建'
-        badge.setAttribute('aria-label', `补建缺失凭据 ${display}`)
+        badge.title = t('markdown.credMissingTitle')
+        badge.setAttribute('aria-label', t('markdown.credMissingAria', { display }))
         badge.textContent = display
         replacement.append(badge)
       }
@@ -677,7 +678,9 @@ function markWikiLinks(root: DocumentFragment, targets: WikiLinkTargets) {
         targets.byShortId && !resolved ? 'kioku-wikilink kioku-wikilink-missing' : 'kioku-wikilink'
       link.href = targets.href(shortId)
       link.dataset.shortId = shortId
-      link.title = resolved ? `${resolved.title}（${shortId}）` : shortId
+      link.title = resolved
+        ? t('markdown.wikiLinkTitle', { title: resolved.title, shortId })
+        : shortId
       const label = document.createElement('span')
       label.className = 'kioku-wikilink-label'
       label.textContent = alias ?? resolved?.title ?? shortId

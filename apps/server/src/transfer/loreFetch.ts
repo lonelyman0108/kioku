@@ -1,3 +1,6 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
+
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 // 由服务端向 Lore 拉取导出（GET /api/backup?action=export）。Token 不保存、不进日志，不跟随重定向
@@ -9,21 +12,21 @@ export interface LoreFetchLimits {
   timeoutMs: number
 }
 
-export function loreExportUrl(address: string): URL {
+export function loreExportUrl(address: string, locale: Locale = DEFAULT_LOCALE): URL {
   let base: URL
   try {
     base = new URL(address.trim())
   } catch {
-    throw new MemoryError(400, 'Lore 地址不是合法的网址')
+    throw new MemoryError(400, t(locale, 'transfer.loreInvalidUrl'))
   }
   if (base.protocol !== 'http:' && base.protocol !== 'https:') {
-    throw new MemoryError(400, 'Lore 地址只支持 http 与 https')
+    throw new MemoryError(400, t(locale, 'transfer.loreHttpOnly'))
   }
   if (base.username || base.password) {
-    throw new MemoryError(400, 'Lore 地址不能包含账号密码，API Token 请单独填写')
+    throw new MemoryError(400, t(locale, 'transfer.loreNoBasicAuth'))
   }
   if (/[?#]/.test(base.href)) {
-    throw new MemoryError(400, 'Lore 地址不能包含查询或片段，填写到服务根路径即可')
+    throw new MemoryError(400, t(locale, 'transfer.loreNoQueryOrHash'))
   }
   const root = base.href.endsWith('/') ? base.href : `${base.href}/`
   return new URL('api/backup?action=export', root)
@@ -49,8 +52,9 @@ export async function fetchLoreBackup(
   source: { url: string; token: string },
   signal?: AbortSignal,
   limits: LoreFetchLimits = { maxBytes: LORE_FETCH_MAX_BYTES, timeoutMs: LORE_FETCH_TIMEOUT_MS },
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<unknown> {
-  const url = loreExportUrl(source.url)
+  const url = loreExportUrl(source.url, locale)
   const fail = (kind: string, message: string) => {
     console.warn('拉取 Lore 导出失败', { host: url.host, kind })
     return new MemoryError(400, message)
@@ -58,10 +62,10 @@ export async function fetchLoreBackup(
   const timeout = AbortSignal.timeout(limits.timeoutMs)
   const failed = () =>
     timeout.aborted
-      ? fail('timeout', `${limits.timeoutMs / 1000} 秒内未能拉取完 Lore 的导出`)
+      ? fail('timeout', t(locale, 'transfer.loreTimeout', { seconds: limits.timeoutMs / 1000 }))
       : signal?.aborted
-        ? fail('aborted', '请求已断开')
-        : fail('network', '无法连接 Lore，或连接中途断开')
+        ? fail('aborted', t(locale, 'transfer.loreAborted'))
+        : fail('network', t(locale, 'transfer.loreNetworkError'))
 
   let res: Response
   try {
@@ -77,12 +81,12 @@ export async function fetchLoreBackup(
   if (!res.ok) {
     await res.body?.cancel().catch(() => {})
     if (res.status >= 300 && res.status < 400) {
-      throw fail('redirect', 'Lore 返回了重定向，此处不跟随，请填写重定向后的地址')
+      throw fail('redirect', t(locale, 'transfer.loreRedirect'))
     }
     if (res.status === 401 || res.status === 403) {
-      throw fail('unauthorized', 'Lore 拒绝了此 API Token')
+      throw fail('unauthorized', t(locale, 'transfer.loreUnauthorized'))
     }
-    throw fail('status', `Lore 返回了错误（HTTP ${res.status}）`)
+    throw fail('status', t(locale, 'transfer.loreHttpError', { status: res.status }))
   }
 
   let body: Buffer | null
@@ -94,13 +98,13 @@ export async function fetchLoreBackup(
   if (!body) {
     throw fail(
       'tooLarge',
-      `Lore 导出超过 ${limits.maxBytes / 1024 / 1024} MB 上限，导出时请勿包含召回事件`,
+      t(locale, 'transfer.loreTooLarge', { maxMb: limits.maxBytes / 1024 / 1024 }),
     )
   }
 
   try {
     return JSON.parse(body.toString('utf8'))
   } catch {
-    throw fail('json', 'Lore 返回的不是 JSON，请确认地址填写到服务根路径')
+    throw fail('json', t(locale, 'transfer.loreNotJson'))
   }
 }

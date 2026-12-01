@@ -92,12 +92,14 @@ export function buildSceneRuntimeView(
 <script setup lang="ts">
 import {
   BUILTIN_ENVS,
+  localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
 import { computed, reactive, ref, watch } from 'vue'
 
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
@@ -148,7 +150,13 @@ const realmChoices = computed(() =>
 )
 
 const draft = reactive({ env: '', realm: '', project: '', runtime: '' })
-const draftError = ref<string | null>(null)
+const draftErrorIssue = ref<{ issue?: string } | null>(null)
+const draftError = computed(() => {
+  if (!draftErrorIssue.value) return null
+  return draftErrorIssue.value.issue
+    ? localizeContractMessage(draftErrorIssue.value.issue, activeLocale.value)
+    : t('memories.scope.invalidTag')
+})
 
 const projectView = computed(() =>
   buildSceneProjectView(
@@ -170,7 +178,7 @@ const runtimeView = computed(() =>
 watch(
   () => [draft.env, draft.realm, draft.project, draft.runtime],
   () => {
-    draftError.value = null
+    draftErrorIssue.value = null
   },
 )
 
@@ -199,10 +207,10 @@ function addCustom(
   if (!raw) return
   const parsed = SceneSlug.safeParse(raw)
   if (!parsed.success) {
-    draftError.value = parsed.error.issues[0]?.message ?? '标签格式有误'
+    draftErrorIssue.value = { issue: parsed.error.issues[0]?.message }
     return
   }
-  draftError.value = null
+  draftErrorIssue.value = null
   if (!props.modelValue[key].includes(parsed.data)) {
     patch(key, [...props.modelValue[key], parsed.data])
   }
@@ -222,7 +230,7 @@ function onCustomEnter(
 function setUniversal() {
   if (props.disabled) return
   expanded.value = false
-  draftError.value = null
+  draftErrorIssue.value = null
   emit('update:modelValue', { envs: [], realms: [], projects: [], runtimes: [] })
 }
 </script>
@@ -240,7 +248,7 @@ function setUniversal() {
           :disabled="disabled"
           @click="setUniversal"
         >
-          全局通用
+          {{ t('memories.scope.global') }}
         </UButton>
         <UButton
           type="button"
@@ -251,7 +259,7 @@ function setUniversal() {
           :disabled="disabled"
           @click="expanded = true"
         >
-          限定场景
+          {{ t('memories.scope.scoped') }}
         </UButton>
       </div>
     </div>
@@ -260,7 +268,7 @@ function setUniversal() {
       <div class="scope-row">
         <span class="scope-label">
           <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
-          <span>环境</span>
+          <span>{{ t('memories.scope.env') }}</span>
         </span>
         <div class="scope-field">
           <div class="scope-chips">
@@ -280,7 +288,7 @@ function setUniversal() {
               <UInput
                 v-model="draft.env"
                 size="xs"
-                placeholder="如 home-24"
+                :placeholder="t('memories.scope.envPlaceholder')"
                 class="w-28"
                 :disabled="disabled"
                 @keydown.enter="onCustomEnter($event, 'envs', 'env')"
@@ -296,21 +304,18 @@ function setUniversal() {
                 @mousedown.prevent
                 @click="addCustom('envs', 'env')"
               >
-                添加
+                {{ t('memories.scope.add') }}
               </UButton>
             </span>
           </div>
-          <p class="scope-hint">
-            可填系统名（mac、linux、win）或自定义主机标识（如
-            home-24）。多标签按任一命中；单机专用记忆若需隔离，仅标主机标识。
-          </p>
+          <p class="scope-hint">{{ t('memories.scope.envHint') }}</p>
         </div>
       </div>
 
       <div class="scope-row">
         <span class="scope-label">
           <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
-          <span>场域</span>
+          <span>{{ t('memories.scope.realm') }}</span>
         </span>
         <div class="scope-chips">
           <UButton
@@ -329,7 +334,7 @@ function setUniversal() {
             <UInput
               v-model="draft.realm"
               size="xs"
-              placeholder="添加场域"
+              :placeholder="t('memories.scope.realmPlaceholder')"
               class="w-24"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'realms', 'realm')"
@@ -345,7 +350,7 @@ function setUniversal() {
               @mousedown.prevent
               @click="addCustom('realms', 'realm')"
             >
-              添加
+              {{ t('memories.scope.add') }}
             </UButton>
           </span>
         </div>
@@ -354,7 +359,7 @@ function setUniversal() {
       <div class="scope-row">
         <span class="scope-label">
           <UIcon :name="icons.project" class="k-icon-13" aria-hidden="true" />
-          <span>项目</span>
+          <span>{{ t('memories.scope.project') }}</span>
         </span>
         <div class="scope-chips">
           <UButton
@@ -381,13 +386,17 @@ function setUniversal() {
             @mousedown.prevent
             @click="projectsExpanded = !projectsExpanded"
           >
-            {{ projectsExpanded ? '收起' : `展开其余 ${projectView.hiddenCount} 个` }}
+            {{
+              projectsExpanded
+                ? t('memories.scope.collapse')
+                : t('memories.scope.expandProjects', { count: projectView.hiddenCount })
+            }}
           </UButton>
           <span class="k-slug-add">
             <UInput
               v-model="draft.project"
               size="xs"
-              placeholder="筛选或添加项目"
+              :placeholder="t('memories.scope.projectPlaceholder')"
               class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'projects', 'project')"
@@ -402,7 +411,7 @@ function setUniversal() {
               @mousedown.prevent
               @click="addCustom('projects', 'project')"
             >
-              添加
+              {{ t('memories.scope.add') }}
             </UButton>
           </span>
         </div>
@@ -411,7 +420,7 @@ function setUniversal() {
       <div class="scope-row">
         <span class="scope-label">
           <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
-          <span>客户端</span>
+          <span>{{ t('memories.scope.runtime') }}</span>
         </span>
         <div class="scope-chips">
           <UButton
@@ -439,13 +448,17 @@ function setUniversal() {
             @mousedown.prevent
             @click="runtimesExpanded = !runtimesExpanded"
           >
-            {{ runtimesExpanded ? '收起客户端' : '展开全部客户端' }}
+            {{
+              runtimesExpanded
+                ? t('memories.scope.collapseRuntimes')
+                : t('memories.scope.expandAllRuntimes')
+            }}
           </UButton>
           <span class="k-slug-add">
             <UInput
               v-model="draft.runtime"
               size="xs"
-              placeholder="筛选或添加客户端"
+              :placeholder="t('memories.scope.runtimePlaceholder')"
               class="w-32"
               :disabled="disabled"
               @keydown.enter="onCustomEnter($event, 'runtimes', 'runtime')"
@@ -460,7 +473,7 @@ function setUniversal() {
               @mousedown.prevent
               @click="addCustom('runtimes', 'runtime')"
             >
-              添加
+              {{ t('memories.scope.add') }}
             </UButton>
           </span>
         </div>

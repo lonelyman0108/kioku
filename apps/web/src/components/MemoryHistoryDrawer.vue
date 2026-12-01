@@ -21,9 +21,6 @@ import {
   countHistoryNatures,
   filterHistoryItems,
   formatHistoryActorLabel,
-  HISTORY_DIFF_CONTEXTS,
-  HISTORY_DIFF_LAYOUTS,
-  HISTORY_INSPECT_TABS,
   historyEventTypeLabel,
   historyItemTimestamp,
   historyItemVersion,
@@ -33,6 +30,7 @@ import {
   type HistoryFilterState,
   type HistoryInspectTab,
 } from '../historyTimeline'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { bootModeLabels, eventTypeIcons } from '../labels'
 import type { WikiLinkTargets } from '../markdown'
@@ -81,6 +79,26 @@ const history = useQuery({
 
 const DIFF_LAYOUT_MODES: readonly DiffLayoutMode[] = ['unified', 'split']
 const DIFF_CONTEXT_MODES: readonly DiffContextMode[] = ['folded', 'full']
+
+const choice = <T extends string>(value: T, key: WebMessageKey, icon: string) => ({
+  value,
+  label: t(key),
+  icon,
+})
+const toolbarChoices = computed(() => ({
+  tabs: [
+    choice('diff', 'memories.history.tabDiff', icons.compare),
+    choice('snapshot', 'memories.history.tabContent', icons.file),
+  ],
+  layouts: [
+    choice('unified', 'memories.history.layoutUnified', icons.unifiedDiff),
+    choice('split', 'memories.history.layoutSplit', icons.splitPane),
+  ],
+  contexts: [
+    choice('folded', 'memories.history.contextCompact', icons.foldVertical),
+    choice('full', 'memories.history.contextFull', icons.unfoldVertical),
+  ],
+}))
 
 const items = computed(() => history.data.value?.items ?? [])
 const linkedTitles = computed(() =>
@@ -161,10 +179,7 @@ const hasActiveHistoryFilter = computed(
 )
 
 function clearAllFilters() {
-  filter.query = ''
-  filter.nature = 'all'
-  filter.source = 'all'
-  filter.changeType = 'all'
+  Object.assign(filter, { query: '', nature: 'all', source: 'all', changeType: 'all' })
 }
 
 const activeItem = computed<EntryHistoryItem | null>(() => {
@@ -251,6 +266,42 @@ const collapseAttrCard = computed(
 )
 const inspectorSnapshot = computed<EntrySnapshot | null>(() => activeItem.value?.snapshot ?? null)
 
+const uiCopy = computed(() => {
+  const item = activeItem.value
+  const ver = item ? historyItemVersion(item) : null
+  const snap = inspectorSnapshot.value
+  const viewer = diffViewerRef.value
+  const sep = t('memories.history.listSep')
+  return {
+    modalTitle: props.entryTitle
+      ? t('memories.history.drawerTitleWithEntry', { title: props.entryTitle })
+      : t('memories.history.drawerTitle'),
+    crossVersion:
+      customBaseItem.value && item?.snapshot
+        ? t('memories.history.crossVersionTitle', {
+            from: customBaseItem.value.snapshot.version,
+            to: item.snapshot.version,
+          })
+        : '',
+    attrTitle: t('memories.history.attrChangesTitle', {
+      count: inspector.value.fieldChanges.length,
+    }),
+    attrSummary: inspector.value.fieldChanges.map((fc) => fc.label).join(sep),
+    hunkProgress: t('memories.history.hunkProgress', {
+      current: (viewer?.focusedHunk ?? 0) + 1,
+      total: viewer?.hunkCount ?? 0,
+    }),
+    charCount: snap
+      ? t('memories.history.charCount', { count: snap.content.length.toLocaleString() })
+      : '',
+    activeVersion: ver !== null ? t('memories.history.versionTag', { version: ver }) : null,
+    occurredAt:
+      item?.occurredAt && item.occurredAt !== item.createdAt
+        ? t('memories.history.occurredAt', { time: formatShort(item.occurredAt) })
+        : null,
+  }
+})
+
 const appliedFocusId = ref<number | null>(null)
 
 watch(
@@ -276,17 +327,12 @@ watch(
 )
 
 watch(open, (visible) => {
-  if (!visible) {
-    baseItemId.value = null
-    activeItemId.value = null
-    inspectTab.value = 'diff'
-    mobileDetailOpen.value = false
-    attrExpanded.value = false
-    restoringItem.value = null
-    restoreError.value = null
-    clearAllFilters()
-    appliedFocusId.value = null
-  }
+  if (visible) return
+  baseItemId.value = activeItemId.value = appliedFocusId.value = null
+  inspectTab.value = 'diff'
+  mobileDetailOpen.value = attrExpanded.value = false
+  restoringItem.value = restoreError.value = null
+  clearAllFilters()
 })
 
 async function confirmRestore() {
@@ -301,7 +347,7 @@ async function confirmRestore() {
       expectedVersion: props.currentVersion,
     })
     restoringItem.value = null
-    toast.add({ title: `已还原至版本 ${version}`, color: 'success' })
+    toast.add({ title: t('memories.history.restoredToast', { version }), color: 'success' })
     void queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] })
     emit('restored', detail)
     open.value = false
@@ -310,7 +356,7 @@ async function confirmRestore() {
       void queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] })
       void queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] })
     }
-    restoreError.value = err instanceof ApiError ? err.message : '还原失败，请重试'
+    restoreError.value = err instanceof ApiError ? err.message : t('memories.history.restoreFailed')
   } finally {
     restoring.value = false
   }
@@ -320,7 +366,7 @@ async function confirmRestore() {
 <template>
   <UModal
     v-model:open="open"
-    :title="props.entryTitle ? `版本历史 · ${props.entryTitle}` : '版本历史'"
+    :title="uiCopy.modalTitle"
     :ui="{
       content: 'w-[95vw] max-w-[1640px] sm:max-w-[1640px] h-[90dvh] max-h-[90dvh]',
       header: 'shrink-0',
@@ -335,7 +381,7 @@ async function confirmRestore() {
         <USkeleton v-for="n in 4" :key="n" class="h-14 w-full" />
       </div>
       <div v-else-if="!items.length" class="p-6">
-        <EmptyState title="暂无版本历史" />
+        <EmptyState :title="t('memories.history.empty')" />
       </div>
 
       <div v-else class="history-workspace" :class="{ 'mobile-detail': mobileDetailOpen }">
@@ -365,9 +411,9 @@ async function confirmRestore() {
           @clear-filters="clearAllFilters"
         />
 
-        <section class="ws-main" aria-label="变更详情">
+        <section class="ws-main" :aria-label="t('memories.history.detailAria')">
           <div v-if="!activeItem" class="p-6">
-            <EmptyState title="请选择左侧版本记录" />
+            <EmptyState :title="t('memories.history.selectPrompt')" />
           </div>
 
           <template v-else>
@@ -382,13 +428,10 @@ async function confirmRestore() {
                     class="mobile-back shrink-0 whitespace-nowrap"
                     @click="mobileDetailOpen = false"
                   >
-                    时间线
+                    {{ t('memories.history.backToTimeline') }}
                   </UButton>
                   <h3 class="commit-title">
-                    <template v-if="customBaseItem && activeItem.snapshot">
-                      版本 {{ customBaseItem.snapshot.version }} → 版本
-                      {{ activeItem.snapshot.version }}
-                    </template>
+                    <template v-if="uiCopy.crossVersion">{{ uiCopy.crossVersion }}</template>
                     <WikiText
                       v-else
                       :text="historySummaryText(activeItem)"
@@ -407,14 +450,14 @@ async function confirmRestore() {
                       class="inline-flex flex-none items-center gap-1 text-xs whitespace-nowrap text-muted"
                     >
                       <UIcon :name="icons.compare" class="k-icon-13" aria-hidden="true" />
-                      <span>对比基准</span>
+                      <span>{{ t('memories.history.compareBaseLabel') }}</span>
                     </span>
                     <USelect
                       :model-value="selectedBaseValue"
                       :items="compareBaseOptions"
                       value-key="value"
                       size="xs"
-                      aria-label="对比基准版本"
+                      :aria-label="t('memories.history.compareBaseAria')"
                       :content="{ align: 'end', sideOffset: 6 }"
                       class="compare-select"
                       @update:model-value="onSelectCompareBase"
@@ -428,7 +471,7 @@ async function confirmRestore() {
                       class="shrink-0 whitespace-nowrap"
                       @click="baseItemId = null"
                     >
-                      重置基准
+                      {{ t('memories.history.resetBase') }}
                     </UButton>
                   </div>
 
@@ -443,17 +486,18 @@ async function confirmRestore() {
                     class="shrink-0 whitespace-nowrap"
                     @click="((restoringItem = activeItem), (restoreError = null))"
                   >
-                    还原此版本
+                    {{ t('memories.history.restoreAction') }}
                   </UButton>
                 </div>
               </div>
 
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 <template v-if="customBaseItem && activeItem.snapshot">
-                  <span class="font-medium">跨版本变更</span>
+                  <span class="font-medium">{{ t('memories.history.crossVersionBadge') }}</span>
                   <span>·</span>
                   <span>
-                    目标变更：<WikiText
+                    {{ t('memories.history.targetChangePrefix')
+                    }}<WikiText
                       :text="historySummaryText(activeItem)"
                       :titles="linkedTitles"
                       compact
@@ -462,11 +506,8 @@ async function confirmRestore() {
                   </span>
                 </template>
                 <template v-else>
-                  <span
-                    v-if="historyItemVersion(activeItem) !== null"
-                    class="font-mono font-medium"
-                  >
-                    版本 {{ historyItemVersion(activeItem) }}
+                  <span v-if="uiCopy.activeVersion" class="font-mono font-medium">
+                    {{ uiCopy.activeVersion }}
                   </span>
                   <span v-else class="k-tag is-neutral">
                     <UIcon
@@ -475,7 +516,7 @@ async function confirmRestore() {
                       class="k-icon-12"
                       aria-hidden="true"
                     />
-                    <span>历史归档</span>
+                    <span>{{ t('memories.history.archiveBadge') }}</span>
                   </span>
                   <span
                     v-if="activeItem.eventType !== 'archive_note'"
@@ -497,11 +538,9 @@ async function confirmRestore() {
                   >
                     {{ formatTime(historyItemTimestamp(activeItem)) }}
                   </time>
-                  <template
-                    v-if="activeItem.occurredAt && activeItem.occurredAt !== activeItem.createdAt"
-                  >
+                  <template v-if="uiCopy.occurredAt">
                     <span>·</span>
-                    <span>原记录时间 {{ formatShort(activeItem.occurredAt) }}</span>
+                    <span>{{ uiCopy.occurredAt }}</span>
                   </template>
                 </template>
               </div>
@@ -511,24 +550,24 @@ async function confirmRestore() {
               <div class="flex flex-wrap items-center gap-2">
                 <SegmentedChoice
                   v-model="inspectTab"
-                  :items="HISTORY_INSPECT_TABS"
-                  label="审查视图"
+                  :items="toolbarChoices.tabs"
+                  :label="t('memories.history.inspectViewLabel')"
                   compact
                 />
                 <template v-if="inspectorCanShowDiff && inspector.hasContentDiff">
                   <SegmentedChoice
                     v-if="diffViewerRef?.canSplit"
                     v-model="diffLayout"
-                    :items="HISTORY_DIFF_LAYOUTS"
-                    label="对比排版方式"
+                    :items="toolbarChoices.layouts"
+                    :label="t('memories.history.diffLayoutLabel')"
                     compact
                     class="split-toggle"
                   />
                   <SegmentedChoice
                     v-if="diffViewerRef?.canToggleContext"
                     v-model="diffContext"
-                    :items="HISTORY_DIFF_CONTEXTS"
-                    label="上下文显示模式"
+                    :items="toolbarChoices.contexts"
+                    :label="t('memories.history.diffContextLabel')"
                     compact
                   />
                   <UButton
@@ -539,7 +578,7 @@ async function confirmRestore() {
                     :icon="icons.foldVertical"
                     @click="diffViewerRef?.resetExpansion()"
                   >
-                    重新收起
+                    {{ t('memories.history.refoldContext') }}
                   </UButton>
                 </template>
               </div>
@@ -559,12 +598,7 @@ async function confirmRestore() {
                   <span class="font-semibold text-error">
                     −{{ diffViewerRef?.removedCount ?? 0 }}
                   </span>
-                  <span class="text-muted">
-                    · {{ (diffViewerRef?.focusedHunk ?? 0) + 1 }}/{{
-                      diffViewerRef?.hunkCount ?? 0
-                    }}
-                    处
-                  </span>
+                  <span class="text-muted">· {{ uiCopy.hunkProgress }}</span>
                 </span>
                 <template v-if="(diffViewerRef?.hunkCount ?? 0) > 1">
                   <UButton
@@ -574,7 +608,7 @@ async function confirmRestore() {
                     :icon="icons.up"
                     @click="diffViewerRef?.jumpHunk(-1)"
                   >
-                    上一处
+                    {{ t('memories.history.prevHunk') }}
                   </UButton>
                   <UButton
                     size="xs"
@@ -583,7 +617,7 @@ async function confirmRestore() {
                     :icon="icons.down"
                     @click="diffViewerRef?.jumpHunk(1)"
                   >
-                    下一处
+                    {{ t('memories.history.nextHunk') }}
                   </UButton>
                 </template>
               </div>
@@ -598,7 +632,7 @@ async function confirmRestore() {
                   class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-highlighted"
                 >
                   <UIcon :name="icons.history" class="k-icon-14" aria-hidden="true" />
-                  <span>历史归档记录</span>
+                  <span>{{ t('memories.history.archiveCardTitle') }}</span>
                 </div>
                 <p>
                   <WikiText
@@ -607,7 +641,7 @@ async function confirmRestore() {
                     @open="openLinkedEntry"
                   />
                 </p>
-                <p class="text-xs text-muted">该记录由旧日志归档而来，未保留完整历史正文。</p>
+                <p class="text-xs text-muted">{{ t('memories.history.archiveCardDesc') }}</p>
               </div>
 
               <template v-else-if="inspectTab === 'diff' && inspector.after !== null">
@@ -630,11 +664,9 @@ async function confirmRestore() {
                         class="k-icon-13 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>属性变更（{{ inspector.fieldChanges.length }} 项）</span>
+                      <span>{{ uiCopy.attrTitle }}</span>
                     </span>
-                    <span class="k-truncate text-muted">
-                      {{ inspector.fieldChanges.map((fc) => fc.label).join('、') }}
-                    </span>
+                    <span class="k-truncate text-muted">{{ uiCopy.attrSummary }}</span>
                   </button>
                   <div
                     v-else
@@ -645,14 +677,14 @@ async function confirmRestore() {
                       class="k-icon-13 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span>属性变更（{{ inspector.fieldChanges.length }} 项）</span>
+                    <span>{{ uiCopy.attrTitle }}</span>
                   </div>
                   <table v-if="!collapseAttrCard || attrExpanded" class="attr-table">
                     <thead>
                       <tr>
-                        <th class="attr-col-name">属性</th>
-                        <th>变更前</th>
-                        <th>变更后</th>
+                        <th class="attr-col-name">{{ t('memories.history.attrColField') }}</th>
+                        <th>{{ t('memories.history.attrColBefore') }}</th>
+                        <th>{{ t('memories.history.attrColAfter') }}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -691,11 +723,13 @@ async function confirmRestore() {
                   <span
                     class="inline-flex flex-none items-center gap-1.5 text-xs text-muted tabular-nums"
                   >
-                    <span class="font-mono">版本 {{ inspectorSnapshot.version }}</span>
+                    <span class="font-mono">
+                      {{ t('memories.history.versionTag', { version: inspectorSnapshot.version }) }}
+                    </span>
                     <span>·</span>
                     <span>{{ bootModeLabels[effectiveBootMode(inspectorSnapshot)] }}</span>
                     <span>·</span>
-                    <span>{{ inspectorSnapshot.content.length.toLocaleString() }} 字</span>
+                    <span>{{ uiCopy.charCount }}</span>
                   </span>
                 </div>
                 <div
@@ -704,7 +738,7 @@ async function confirmRestore() {
                 >
                   <span class="mb-0.5 flex items-center gap-1.5 text-xs text-muted">
                     <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                    <span>现行概要</span>
+                    <span>{{ t('memories.history.summaryHeading') }}</span>
                   </span>
                   <p>
                     <WikiText
@@ -738,12 +772,12 @@ async function confirmRestore() {
   <ConsequenceModal
     :open="restoringItem !== null"
     tone="primary"
-    :title="`还原至版本 ${restoringVersion ?? ''}？`"
+    :title="t('memories.history.restoreConfirmTitle', { version: restoringVersion ?? '' })"
     :consequences="[
-      `将以版本 ${restoringVersion ?? ''} 的标题、现行概要、正文与场景覆盖当前内容。`,
-      '此次还原会记为一次新版本，现有内容仍保留在版本历史中。',
+      t('memories.history.restoreConfirmOverwrite', { version: restoringVersion ?? '' }),
+      t('memories.history.restoreConfirmNewVersion'),
     ]"
-    action="还原此版本"
+    :action="t('memories.history.restoreAction')"
     :action-icon="icons.restore"
     :busy="restoring"
     :error="restoreError"

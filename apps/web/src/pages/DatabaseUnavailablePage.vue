@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DATABASE_FAILURE_NAMES, DATABASE_SOURCE_NAMES, type SetupStatus } from '@kioku/contracts'
+import type { SetupStatus } from '@kioku/contracts'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -7,9 +7,10 @@ import { api } from '../api/endpoints'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import PropertyList from '../components/ui/PropertyList.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { setupLost } from '../routes'
-import { lockedHint } from '../setup'
+import { databaseFailureName, databaseSourceName, lockedHint } from '../setup'
 import { formatTime } from '../time'
 import { retryTarget } from '../unavailable'
 
@@ -32,12 +33,12 @@ const facts = computed(() => {
   return [
     [
       ...(db.source
-        ? [{ key: 'source', label: '来源', value: DATABASE_SOURCE_NAMES[db.source] }]
+        ? [{ key: 'source', label: t('setup.fact.source'), value: databaseSourceName(db.source) }]
         : []),
       {
         key: 'failure',
-        label: '原因',
-        value: db.failure ? DATABASE_FAILURE_NAMES[db.failure] : '未知',
+        label: t('auth.dbUnavailable.reasonLabel'),
+        value: db.failure ? databaseFailureName(db.failure) : t('common.unknown'),
       },
     ],
   ]
@@ -71,20 +72,20 @@ onBeforeUnmount(() => {
 
 <template>
   <EntryFrame>
-    <SectionHeading title="数据库不可用" :level="1" :icon="icons.databaseZap" />
+    <SectionHeading :title="t('auth.dbUnavailable.title')" :level="1" :icon="icons.databaseZap" />
     <div class="mt-3 space-y-3">
-      <p>服务暂时无法连接数据库，正在自动重试。连接恢复后回到之前的页面。</p>
+      <p>{{ t('auth.dbUnavailable.description') }}</p>
       <PropertyList v-if="facts.length" :groups="facts" />
       <p v-if="status?.database.source" class="text-muted">
-        持续无法连接时，检查数据库是否在运行，或者{{ lockedHint(status.database.source) }}
+        {{ t('auth.dbUnavailable.troubleshoot', { hint: lockedHint(status.database.source) }) }}
       </p>
     </div>
     <UButton class="mt-5" size="lg" block :icon="icons.refresh" :loading="checking" @click="check">
-      重新检查
+      {{ t('auth.dbUnavailable.recheck') }}
     </UButton>
     <p v-if="checkedAt" class="mt-2 flex items-center gap-1.5 text-muted" role="status">
       <UIcon :name="icons.clock" class="inline-block size-3.5 shrink-0" aria-hidden="true" />
-      <span>最近检查：{{ formatTime(checkedAt) }}</span>
+      <span>{{ t('auth.dbUnavailable.lastChecked', { time: formatTime(checkedAt) }) }}</span>
     </p>
   </EntryFrame>
 </template>

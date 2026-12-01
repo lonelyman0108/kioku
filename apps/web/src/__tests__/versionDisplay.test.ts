@@ -1,11 +1,17 @@
 import { formatBuildInfoText, parseVersionDisplay } from '@kioku/contracts'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import { buildUserMenuGroups } from '../layouts/ConsoleLayout.vue'
 
+afterEach(() => {
+  syncLocaleFromStorage()
+})
+
 describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
-  it('顶栏用户菜单收口为身份头、账号与登录设备、主题、退出登录 4 组且不含版本号', () => {
+  it('顶栏用户菜单包含身份头、账号与登录设备、主题、语言、退出登录 5 组且不含版本号', () => {
     const onSelectTheme = vi.fn()
+    const onSelectLocale = vi.fn()
     const onLogout = vi.fn()
 
     const groups = buildUserMenuGroups({
@@ -13,10 +19,12 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
       username: 'owner',
       currentTheme: 'dark',
       onSelectTheme,
+      currentLocale: 'system',
+      onSelectLocale,
       onLogout,
     })
 
-    expect(groups).toHaveLength(4)
+    expect(groups).toHaveLength(5)
     expect(groups[0]).toEqual([{ type: 'label', label: '林木', description: 'owner' }])
     expect(groups[1]?.map((item) => item.label)).toEqual(['账号与登录设备'])
 
@@ -29,12 +37,71 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     lightItem?.onSelect?.(new Event('select'))
     expect(onSelectTheme).toHaveBeenCalledWith('light')
 
-    expect(groups[3]?.map((item) => item.label)).toEqual(['退出登录'])
-    groups[3]?.[0]?.onSelect?.(new Event('select'))
+    const localeGroup = groups[3] ?? []
+    expect(localeGroup[0]).toEqual({ type: 'label', label: '语言' })
+    expect(localeGroup.slice(1).map((item) => item.label)).toEqual([
+      '跟随系统',
+      '简体中文',
+      '繁體中文',
+      'English',
+    ])
+    const systemLocaleItem = localeGroup.find((item) => item.label === '跟随系统')
+    const enLocaleItem = localeGroup.find((item) => item.label === 'English')
+    expect(systemLocaleItem?.checked).toBe(true)
+    expect(enLocaleItem?.checked).toBe(false)
+    enLocaleItem?.onSelect?.(new Event('select'))
+    expect(onSelectLocale).toHaveBeenCalledWith('en')
+
+    expect(groups[4]?.map((item) => item.label)).toEqual(['退出登录'])
+    groups[4]?.[0]?.onSelect?.(new Event('select'))
     expect(onLogout).toHaveBeenCalledTimes(1)
 
     const allLabels = groups.flat().map((item) => item.label ?? '')
     expect(allLabels.some((label) => /kioku|v\d|edge|dirty/i.test(label))).toBe(false)
+  })
+
+  it('顶栏用户菜单在英文与繁中下同步本地化，同时保留语言原生名称', () => {
+    setLocalePreference('en')
+    const enGroups = buildUserMenuGroups({
+      displayName: 'Owner',
+      username: 'owner',
+      currentTheme: 'system',
+      onSelectTheme: vi.fn(),
+      currentLocale: 'en',
+      onSelectLocale: vi.fn(),
+      onLogout: vi.fn(),
+    })
+    expect(enGroups[1]?.[0]?.label).toBe('Account & devices')
+    expect(enGroups[2]?.[0]?.label).toBe('Theme')
+    expect(enGroups[3]?.[0]?.label).toBe('Language')
+    expect(enGroups[3]?.slice(1).map((item) => item.label)).toEqual([
+      'System',
+      '简体中文',
+      '繁體中文',
+      'English',
+    ])
+    expect(enGroups[4]?.[0]?.label).toBe('Sign out')
+
+    setLocalePreference('zh-TW')
+    const twGroups = buildUserMenuGroups({
+      displayName: 'Owner',
+      username: 'owner',
+      currentTheme: 'light',
+      onSelectTheme: vi.fn(),
+      currentLocale: 'zh-TW',
+      onSelectLocale: vi.fn(),
+      onLogout: vi.fn(),
+    })
+    expect(twGroups[1]?.[0]?.label).toBe('帳號與登入裝置')
+    expect(twGroups[2]?.[0]?.label).toBe('主題')
+    expect(twGroups[3]?.[0]?.label).toBe('語言')
+    expect(twGroups[3]?.slice(1).map((item) => item.label)).toEqual([
+      '跟隨系統',
+      '简体中文',
+      '繁體中文',
+      'English',
+    ])
+    expect(twGroups[4]?.[0]?.label).toBe('登出')
   })
 
   it('窄轨版本展示与构建信息复制文案保持一致', () => {

@@ -1,4 +1,9 @@
-import { API_GENERATION, DATABASE_UNAVAILABLE_CODE } from '@kioku/contracts'
+import {
+  API_GENERATION,
+  DATABASE_UNAVAILABLE_CODE,
+  parseAcceptLanguage,
+  type Locale,
+} from '@kioku/contracts'
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
@@ -8,9 +13,10 @@ import { requireConsole } from './auth/middleware'
 import { CredentialService } from './credential/service'
 import { logInternalError } from './db/client'
 import { CaptureAbortedError } from './extraction/capture'
-import type { Deps, SetupHost } from './http/env'
+import type { AppEnv, Deps, SetupHost } from './http/env'
 import { router } from './http/openapi'
 import { isApiPath, mountWeb } from './http/web'
+import { getEnvDefaultLocale, loadInstanceLocale, localeOf, t, type ServerMessageKey } from './i18n'
 import { MemoryError } from './memory/errors'
 import { EntryService } from './memory/service'
 import { authRoutes } from './routes/auth'
@@ -29,25 +35,23 @@ import { transferRoutes } from './routes/transfer'
 import { whoamiRoutes } from './routes/whoami'
 import { VERSION } from './version'
 
-const REQUEST_ERRORS: Partial<Record<number, string>> = {
-  400: '请求格式错误',
-  413: '请求体过大',
-  415: '请求体类型（Content-Type）错误',
+const REQUEST_ERROR_KEYS: Partial<Record<number, ServerMessageKey>> = {
+  400: 'http.badRequest',
+  413: 'http.payloadTooLarge',
+  415: 'http.unsupportedMediaType',
 }
 const BODY_HEADERS = ['content-type', 'content-length', 'content-encoding']
 
-function requestError(c: Context, err: HTTPException): Response {
+function requestError(c: Context<AppEnv>, err: HTTPException): Response {
   const headers = new Headers(err.getResponse().headers)
   for (const name of BODY_HEADERS) headers.delete(name)
-  return c.json(
-    { error: REQUEST_ERRORS[err.status] ?? '请求不合法' },
-    { status: err.status, headers },
-  )
+  const key = REQUEST_ERROR_KEYS[err.status] ?? 'http.invalidRequest'
+  return c.json({ error: t(localeOf(c), key) }, { status: err.status, headers })
 }
 
 type App = ReturnType<typeof router>
 
-function shell(): App {
+function shell(loadFallbackLocale: () => Promise<Locale>): App {
   const app = router({ collapseSlashes: true })
   app.use(
     '*',
@@ -65,6 +69,23 @@ function shell(): App {
       },
     }),
   )
+  const attachLocale = async (c: Context<AppEnv>, next: () => Promise<void>) => {
+    const fromHeader = parseAcceptLanguage(c.req.header('accept-language'))
+    if (fromHeader) {
+      c.set('locale', fromHeader)
+    } else {
+      let fallback: Locale
+      try {
+        fallback = await loadFallbackLocale()
+      } catch {
+        fallback = getEnvDefaultLocale()
+      }
+      c.set('locale', fallback)
+    }
+    await next()
+  }
+  app.use('/v1', attachLocale)
+  app.use('/v1/*', attachLocale)
   app.use('/v1/*', sameOriginForCookies)
   return app
 }
@@ -85,10 +106,12 @@ function finish(app: App, webDir: string | undefined): void {
     }
     if (err instanceof HTTPException && err.status < 500) return requestError(c, err)
     logInternalError('接口内部错误', err)
-    return c.json({ error: '服务内部错误' }, 500)
+    return c.json({ error: t(localeOf(c), 'http.internalError') }, 500)
   })
   app.notFound((c) =>
-    isApiPath(c.req.path) ? c.json({ error: '接口不存在' }, 404) : c.text('404 Not Found', 404),
+    isApiPath(c.req.path)
+      ? c.json({ error: t(localeOf(c), 'http.notFound') }, 404)
+      : c.text('404 Not Found', 404),
   )
   if (webDir && !mountWeb(app, webDir)) {
     console.warn(`没有找到管理界面的构建产物：${webDir}，只提供 API`)
@@ -96,7 +119,7 @@ function finish(app: App, webDir: string | undefined): void {
 }
 
 export function createApp(deps: Deps) {
-  const app = shell()
+  const app = shell(() => loadInstanceLocale(deps.db))
   const credentials = new CredentialService(deps.db, deps.masterKey)
   const entries = new EntryService(deps.db, deps.masterKey, credentials, deps.jobs)
 
@@ -138,7 +161,7 @@ export function createSetupApp(options: {
   webDir?: string
 }) {
   const { host, trustedProxies } = options
-  const app = shell()
+  const app = shell(() => Promise.resolve(getEnvDefaultLocale()))
   const needsSetup = () => Promise.resolve(host.database().state === 'missing')
 
   app.get('/v1/health', (c) =>
@@ -154,7 +177,10 @@ export function createSetupApp(options: {
   app.all('/v1/*', (c) =>
     c.json(
       {
-        error: host.database().state === 'missing' ? '数据库尚未配置' : '数据库暂时无法连接',
+        error: t(
+          localeOf(c),
+          host.database().state === 'missing' ? 'http.dbNotConfigured' : 'http.dbUnavailable',
+        ),
         code: DATABASE_UNAVAILABLE_CODE,
       },
       503,

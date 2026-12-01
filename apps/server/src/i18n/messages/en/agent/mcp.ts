@@ -1,0 +1,214 @@
+import type { zhCNAgentMcpMessages } from '../../zh-CN/agent/mcp'
+
+export const enAgentMcpMessages = {
+  'agent.mcp.getUnsupported': 'GET subscriptions are not supported',
+  'agent.mcp.internalError': 'Internal server error; please try again later',
+  'agent.mcp.searchEmpty': 'No relevant memories found.',
+  'agent.mcp.deleted': 'Moved {id} to trash.',
+
+  'agent.mcp.bootMode.none': 'On-demand',
+  'agent.mcp.bootMode.index': 'Index pinned',
+  'agent.mcp.bootMode.full': 'Full pinned',
+
+  'agent.mcp.eventType.create': 'Created',
+  'agent.mcp.eventType.update': 'Updated',
+  'agent.mcp.eventType.delete': 'Moved to trash',
+  'agent.mcp.eventType.undelete': 'Recovered',
+  'agent.mcp.eventType.restore': 'Restored version',
+  'agent.mcp.eventType.archive_note': 'Archived note',
+
+  'agent.mcp.kind.entry': 'Formal memory',
+  'agent.mcp.kind.episode': 'Session summary',
+
+  'agent.mcp.detail.verifiedPart': ' (verified: {date})',
+  'agent.mcp.detail.metaLine':
+    'Kind: {kind} | Boot mode: {bootMode} | Version: v{version} | Updated: {updated}{verified}',
+  'agent.mcp.detail.historyHint': ' (more history available via kioku_history)',
+  'agent.mcp.detail.lastChange': 'Last change: {summary}{hint}',
+  'agent.mcp.detail.historySummary':
+    'History: {count}+ recent changes recorded; call kioku_history to inspect',
+  'agent.mcp.detail.summary': 'Summary: {summary}',
+  'agent.mcp.detail.metaProjects': 'Projects: {value}',
+  'agent.mcp.detail.metaEnvs': 'Envs: {value}',
+  'agent.mcp.detail.metaRealms': 'Realms: {value}',
+  'agent.mcp.detail.metaRuntimes': 'Clients: {value}',
+  'agent.mcp.detail.metaTopics': 'Topics: {value}',
+  'agent.mcp.detail.metaValidTo': 'Valid until: {value}',
+  'agent.mcp.detail.disclosure': 'Recall cue: {disclosure}',
+  'agent.mcp.detail.noSections': '(no level-2 sections in content)',
+  'agent.mcp.detail.sectionQuote': '"{heading}"',
+  'agent.mcp.detail.listSep': ', ',
+  'agent.mcp.detail.sectionNotFound':
+    'Section "{section}" not found. Available sections: {available}',
+  'agent.mcp.detail.outlineHeading': '## Content Outline ({chars} chars total)',
+  'agent.mcp.detail.outlineItem': '- {heading} ({chars} chars){preview}',
+  'agent.mcp.detail.outlineTip':
+    'Tip: pass `section: "<heading>"` to kioku_get to read a specific section.',
+  'agent.mcp.detail.sectionDirLine': 'Sections: {items}',
+  'agent.mcp.detail.sectionDirItem': '{heading} ({chars} chars)',
+  'agent.mcp.detail.linksHeading': '## Linked Memories',
+  'agent.mcp.detail.linkRelation': ' ({relation})',
+  'agent.mcp.detail.outboundLine': '- Outbound: [[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.backlinkLine': '- Backlink: [[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.credRefsHeading': '## Referenced Credential Placeholders',
+  'agent.mcp.detail.credAvailableWithLabel': 'available ({label}, inject via kioku run)',
+  'agent.mcp.detail.credAvailableNoLabel': 'available (inject via kioku run)',
+  'agent.mcp.detail.credUnavailable': 'unavailable or not permitted for this API key',
+  'agent.mcp.detail.credLine': '- {token}: {status}',
+  'agent.mcp.detail.warningsHeading': '## Structure Notes (non-blocking, saved)',
+
+  'agent.mcp.history.versionNotFound': 'No history found for {target} version v{version}.',
+  'agent.mcp.history.empty': 'No history found for {target}.',
+  'agent.mcp.history.systemActor': 'System',
+  'agent.mcp.history.snapshotHeading': '# {target} · Version v{version}',
+  'agent.mcp.history.snapshotMeta': 'Time: {time} | Action: {action} | Source: {actor}',
+  'agent.mcp.history.changeSummary': 'Change note: {text}',
+  'agent.mcp.history.title': 'Title: {title}',
+  'agent.mcp.history.timelineHeading': '# {target} · Change History ({count})',
+  'agent.mcp.history.archivedLabel': 'Archived',
+  'agent.mcp.history.deltaPos': ' (+{delta} chars)',
+  'agent.mcp.history.deltaNeg': ' ({delta} chars)',
+  'agent.mcp.history.changedFields': 'Changed fields: {fields}{delta}',
+  'agent.mcp.history.contentChanged': 'Content changed{delta}',
+  'agent.mcp.history.timelineItem': '- {ver} · {time} · {kind} ({actor}){suffix}',
+  'agent.mcp.history.tip':
+    'Tip: pass `version: <number>` to kioku_history to view the full snapshot of a specific version.',
+
+  'agent.mcp.browse.empty': 'No matching memories found.',
+  'agent.mcp.browse.groupHeading': '## {label} ({count})',
+  'agent.mcp.browse.pinFull': ' [full pinned]',
+  'agent.mcp.browse.pinIndex': ' [index pinned]',
+  'agent.mcp.browse.charsK': ' · {k}k chars',
+  'agent.mcp.browse.truncated': 'Results truncated; add filters to narrow the list.',
+
+  'agent.mcp.cred.empty': 'No available credentials.',
+  'agent.mcp.cred.heading': '## Available Credentials (Metadata Only)',
+  'agent.mcp.cred.realmsBadge': ' [realms: {realms}]',
+  'agent.mcp.cred.itemLine': '- `{slug}` ({label} · {kind}){realms}{desc}',
+  'agent.mcp.cred.secret': 'secret',
+  'agent.mcp.cred.plain': 'plain',
+  'agent.mcp.cred.primarySuffix': ', default',
+  'agent.mcp.cred.fieldItem': '`{name}` ({level}{primary})',
+  'agent.mcp.cred.availableFields': '  - Available fields: {fields}',
+  'agent.mcp.cred.defaultField': '  - Default field: `{field}`',
+  'agent.mcp.cred.tip':
+    'Tip: all credential values are encrypted and cannot be read via MCP; run commands with `kioku run -e VAR=<slug> -- <command>` (default field) or `kioku run -e VAR=<slug>#<field> -- <command>` (named field; unknown fields fail immediately), and reference `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` in memory content.',
+
+  'agent.mcp.patch.kind':
+    'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
+  'agent.mcp.patch.oldText': 'Exact snippet to replace when kind=replace (must match uniquely)',
+  'agent.mcp.patch.newText': 'Replacement snippet when kind=replace',
+  'agent.mcp.patch.heading': 'Level-2 section heading when kind=insert_under_heading',
+  'agent.mcp.patch.text': 'Text to write when kind=insert_under_heading or append',
+
+  'agent.mcp.tool.boot.desc':
+    'Load pinned memories and recent session summaries for the current terminal lens',
+  'agent.mcp.tool.boot.project': 'Current project slug',
+  'agent.mcp.tool.boot.deviceKey': 'Current device identifier',
+  'agent.mcp.tool.boot.env': 'Temporary environment focus override, e.g. mac, win, linux',
+  'agent.mcp.tool.boot.realm':
+    'Temporary realm focus override (affects boot focus only; never widens API key authorization)',
+  'agent.mcp.tool.boot.runtime':
+    'Temporary client identifier override (custom client names supported)',
+
+  'agent.mcp.tool.search.desc':
+    'Recall memory leads via hybrid search (vector + weighted full-text + scope affinity + one-hop wiki links)',
+  'agent.mcp.tool.search.query': 'Search query or keywords',
+  'agent.mcp.tool.search.limit': 'Maximum results to return (default 10)',
+  'agent.mcp.tool.search.env': 'Temporary environment focus override, e.g. mac, win, linux',
+  'agent.mcp.tool.search.realm':
+    'Temporary realm focus override (affects ranking only; never widens API key authorization)',
+  'agent.mcp.tool.search.project': 'Temporary project focus override',
+  'agent.mcp.tool.search.runtime': 'Temporary client focus override',
+
+  'agent.mcp.tool.get.desc':
+    'Read memory content, summary, update time, linked neighbors, and credential availability by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',
+  'agent.mcp.tool.get.id': 'Memory short ID (e.g. m-234abc) or exact title',
+  'agent.mcp.tool.get.view':
+    'View mode: full (default full content) or outline (summary and level-2 section outline only)',
+  'agent.mcp.tool.get.section':
+    'Read only the specified level-2 section (## heading), ideal for large manuals',
+
+  'agent.mcp.tool.history.desc':
+    'Read a memory semantic change timeline, or inspect a specific historical snapshot by version (omits large snapshots by default to save context)',
+  'agent.mcp.tool.history.id': 'Memory short ID (e.g. m-234abc) or exact title',
+  'agent.mcp.tool.history.limit': 'Number of recent events to return (default 10)',
+  'agent.mcp.tool.history.version':
+    'When provided, return the full snapshot content for that version',
+
+  'agent.mcp.tool.browse.desc':
+    'Browse visible memory directory grouped by project, env, realm, client, topic, or kind (with update times and sizes)',
+  'agent.mcp.tool.browse.groupBy': 'Grouping dimension (default project)',
+  'agent.mcp.tool.browse.kind': 'Filter by kind: entry or episode',
+  'agent.mcp.tool.browse.topic': 'Filter by topic tag',
+  'agent.mcp.tool.browse.project': 'Filter by project',
+  'agent.mcp.tool.browse.env': 'Filter by environment',
+  'agent.mcp.tool.browse.realm': 'Filter by realm',
+  'agent.mcp.tool.browse.runtime': 'Filter by client',
+  'agent.mcp.tool.browse.pinnedOnly': 'Only include boot-pinned memories',
+  'agent.mcp.tool.browse.query': 'Filter by title or short ID keyword',
+  'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
+
+  'agent.mcp.tool.create.desc':
+    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale, state the host and preconditions for machine-specific setups to avoid over-generalizing, and use [[m-xxxxxx|context]] wiki links and {{cred:<slug>}} placeholders',
+  'agent.mcp.tool.create.title':
+    'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
+  'agent.mcp.tool.create.summary':
+    '1-2 sentence current summary (<=300 chars) for boot indexes and search previews',
+  'agent.mcp.tool.create.content':
+    'Markdown content (maintain current state and lasting rationale; for single-host setups, local paths, or conditional rules, specify the host and preconditions; do not repeat the title on the first line)',
+  'agent.mcp.tool.create.changeSummary':
+    'Initial creation context (single line, recorded in version history)',
+  'agent.mcp.tool.create.topics': 'List of topic tags',
+  'agent.mcp.tool.create.envs':
+    'Applicable environments or host identifiers, supporting OS names (e.g. ["mac", "linux", "win"]) and custom host slugs (e.g. ["home-24"]); envs match by overlap, so for single-host isolation tag only the host slug without mixing in a generic OS name',
+  'agent.mcp.tool.create.realms':
+    'Applicable realms, e.g. ["work"]; unrestricted keys omit for global scope, while realm-scoped keys inherit default realms when omitted (cannot pass an explicit empty array)',
+  'agent.mcp.tool.create.projects': 'List of applicable project slugs',
+  'agent.mcp.tool.create.runtimes':
+    'List of applicable client identifiers (custom names supported)',
+  'agent.mcp.tool.create.bootMode':
+    'Boot loading mode: full (inject full content at session start; reserve for concise cross-session core rules, <=1200 chars), index (inject summary line only, ideal for long references), none (on-demand recall, default)',
+  'agent.mcp.tool.create.isPinned':
+    'Legacy alias: true maps to boot_mode=full, false maps to none; boot_mode takes precedence when both are provided',
+  'agent.mcp.tool.create.disclosure':
+    'Brief recall cue describing when to remember this entry (include host and preconditions for single-machine or conditional rules)',
+  'agent.mcp.tool.create.validTo':
+    'Expiration timestamp (ISO 8601 with timezone); omit for no expiry',
+
+  'agent.mcp.tool.update.desc':
+    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, adjust envs/projects/disclosure together, and provide change_summary',
+  'agent.mcp.tool.update.id': 'Memory short ID (e.g. m-234abc) or exact title',
+  'agent.mcp.tool.update.expectedVersion': 'Expected version number (optimistic lock)',
+  'agent.mcp.tool.update.title':
+    'Stable short topic title (recommended <=24 chars); never include dates or changelogs',
+  'agent.mcp.tool.update.summary': '1-2 sentence current summary (pass null to clear)',
+  'agent.mcp.tool.update.content':
+    'Full content replacement (mutually exclusive with patch); keep current state and rationale without historical logs',
+  'agent.mcp.tool.update.patch':
+    'Local patch update (mutually exclusive with content); preferred for long documents to avoid dropping unrelated sections',
+  'agent.mcp.tool.update.changeSummary':
+    'What changed and why (single line), stored in version history and shown in recall/listings',
+  'agent.mcp.tool.update.verified': 'Set to true to refresh the last-verified timestamp',
+  'agent.mcp.tool.update.topics': 'Replace list of topic tags',
+  'agent.mcp.tool.update.envs':
+    'Replace applicable environments or host identifiers (mac/linux/win or custom host slugs like home-24; overlap match, use host slug alone for single-host isolation)',
+  'agent.mcp.tool.update.realms': 'Replace list of applicable realms',
+  'agent.mcp.tool.update.projects': 'Replace list of applicable projects',
+  'agent.mcp.tool.update.runtimes': 'Replace list of applicable clients (custom names supported)',
+  'agent.mcp.tool.update.bootMode':
+    'Change boot loading mode: full (concise cross-session core rules), index (summary index line only), none (on-demand recall)',
+  'agent.mcp.tool.update.isPinned':
+    'Legacy alias: true pins as full, false unpins to none; boot_mode takes precedence when both are provided',
+  'agent.mcp.tool.update.disclosure': 'Recall cue description (pass null to clear)',
+  'agent.mcp.tool.update.validTo':
+    'Expiration timestamp (ISO 8601 with timezone; pass null to make permanent)',
+
+  'agent.mcp.tool.delete.desc': 'Soft-delete a memory (moves to trash; recoverable in console)',
+  'agent.mcp.tool.delete.id': 'Memory short ID (e.g. m-234abc) or exact title',
+  'agent.mcp.tool.delete.expectedVersion': 'Expected version number',
+  'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
+
+  'agent.mcp.tool.listCredentials.desc':
+    'List credential slugs, kinds, available field names (marked plain/secret), and descriptions permitted for this API key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
+} as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

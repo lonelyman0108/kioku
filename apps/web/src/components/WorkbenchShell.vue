@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
 
 import { useViewport } from '../composables/useViewport'
+import { t } from '../i18n'
 
 const INDEX_RAIL_WIDTH = 216
 
@@ -34,13 +35,17 @@ const props = withDefaults(
     compactMainMinWidth: 480,
     fullscreen: false,
     mobilePane: 'list',
-    railTitle: '目录与筛选',
-    splitterLabel: '拖动调节列表与详情宽度',
+    railTitle: undefined,
+    splitterLabel: undefined,
     listLabel: undefined,
-    mainLabel: '详情',
+    mainLabel: undefined,
     mainSurface: 'default',
   },
 )
+
+const resolvedRailTitle = computed(() => props.railTitle ?? t('ui.workbench.railTitle'))
+const resolvedSplitterLabel = computed(() => props.splitterLabel ?? t('ui.workbench.splitterLabel'))
+const resolvedMainLabel = computed(() => props.mainLabel ?? t('ui.workbench.mainLabel'))
 
 const emit = defineEmits<{
   'update:listWidth': [width: number]
@@ -235,7 +240,7 @@ defineExpose({ effectiveListWidth, isPhone, compactRail })
     <section
       class="wb-main-col"
       :class="{ 'is-bright': mainSurface === 'bright' }"
-      :aria-label="mainLabel"
+      :aria-label="resolvedMainLabel"
     >
       <div
         v-if="!isFullscreen && !isPhone"
@@ -243,12 +248,12 @@ defineExpose({ effectiveListWidth, isPhone, compactRail })
         :class="{ 'is-resizing': resizing }"
         role="separator"
         aria-orientation="vertical"
-        :aria-label="splitterLabel"
+        :aria-label="resolvedSplitterLabel"
         :aria-valuenow="effectiveListWidth"
         :aria-valuemin="listMinWidth"
         :aria-valuemax="maxAllowedWidth"
         tabindex="0"
-        title="拖动调节宽度，双击重置默认"
+        :title="t('ui.workbench.splitterTitle')"
         @pointerdown="startResize"
         @dblclick="resetListWidth"
         @keydown="onSplitterKeydown"
@@ -259,7 +264,7 @@ defineExpose({ effectiveListWidth, isPhone, compactRail })
     <USlideover
       v-model:open="railOpen"
       side="left"
-      :title="railTitle"
+      :title="resolvedRailTitle"
       :ui="{
         content: 'max-w-72 sm:max-w-72',
         body: 'p-0 sm:p-0 flex flex-col min-h-0 overflow-hidden',

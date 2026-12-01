@@ -1,10 +1,5 @@
 import {
-  DATABASE_FAILURE_NAMES,
-  DATABASE_PROBLEM_NAMES,
-  DATABASE_SOURCE_NAMES,
   DatabaseSetupError,
-  EXISTING_DATA_NAMES,
-  EXTENSION_STATE_NAMES,
   type DatabaseCheck,
   type DatabaseFailure,
   type DatabaseProblem,
@@ -12,37 +7,112 @@ import {
   type DatabaseSource,
   type DatabaseSslMode,
   type DatabaseSummary,
+  type ExistingData,
+  type ExtensionState,
 } from '@kioku/contracts'
 
 import { ApiError } from './api/client'
 import type { Property } from './components/ui/PropertyList.vue'
+import { t, type WebMessageKey } from './i18n'
 
 export const SSL_MODE_ITEMS: { value: DatabaseSslMode; label: string }[] = [
-  { value: 'disable', label: 'disable（不加密）' },
-  { value: 'require', label: 'require（加密，不校验证书）' },
-  { value: 'verify-full', label: 'verify-full（加密并校验证书）' },
+  {
+    value: 'disable',
+    get label() {
+      return t('setup.ssl.disable')
+    },
+  },
+  {
+    value: 'require',
+    get label() {
+      return t('setup.ssl.require')
+    },
+  },
+  {
+    value: 'verify-full',
+    get label() {
+      return t('setup.ssl.verifyFull')
+    },
+  },
 ]
 
-const FAILURE_HINTS: Record<DatabaseFailure, string> = {
-  unreachable: '检查主机与端口，以及数据库是否在运行。',
-  host_not_found: '检查主机名。',
-  timeout: '检查网络与防火墙。',
-  auth_failed: '检查用户名与密码。',
-  not_allowed: '服务器的 pg_hba.conf 未放行此地址、用户与库的组合。',
-  database_missing: '先建库，或者改用「自动建库」。',
-  permission_denied: '此角色没有这个库的 CONNECT 权限。',
-  ssl_unsupported: '把 SSL 改为 disable，或者在服务器上开启 SSL。',
-  ssl_failed: '检查服务器证书；自签证书选 require。',
-  busy: '稍后重试。',
-  unknown: '原因见服务日志。',
+const FAILURE_NAME_KEYS: Readonly<Record<DatabaseFailure, WebMessageKey>> = {
+  unreachable: 'setup.failureName.unreachable',
+  host_not_found: 'setup.failureName.host_not_found',
+  timeout: 'setup.failureName.timeout',
+  auth_failed: 'setup.failureName.auth_failed',
+  not_allowed: 'setup.failureName.not_allowed',
+  database_missing: 'setup.failureName.database_missing',
+  permission_denied: 'setup.failureName.permission_denied',
+  ssl_unsupported: 'setup.failureName.ssl_unsupported',
+  ssl_failed: 'setup.failureName.ssl_failed',
+  busy: 'setup.failureName.busy',
+  unknown: 'setup.failureName.unknown',
+}
+
+const FAILURE_HINT_KEYS: Readonly<Record<DatabaseFailure, WebMessageKey>> = {
+  unreachable: 'setup.failureHint.unreachable',
+  host_not_found: 'setup.failureHint.host_not_found',
+  timeout: 'setup.failureHint.timeout',
+  auth_failed: 'setup.failureHint.auth_failed',
+  not_allowed: 'setup.failureHint.not_allowed',
+  database_missing: 'setup.failureHint.database_missing',
+  permission_denied: 'setup.failureHint.permission_denied',
+  ssl_unsupported: 'setup.failureHint.ssl_unsupported',
+  ssl_failed: 'setup.failureHint.ssl_failed',
+  busy: 'setup.failureHint.busy',
+  unknown: 'setup.failureHint.unknown',
+}
+
+const SOURCE_NAME_KEYS: Readonly<Record<DatabaseSource, WebMessageKey>> = {
+  env: 'setup.source.env',
+  file: 'setup.source.file',
+}
+
+const EXTENSION_STATE_KEYS: Readonly<Record<ExtensionState, WebMessageKey>> = {
+  installed: 'setup.extensionState.installed',
+  available: 'setup.extensionState.available',
+  missing: 'setup.extensionState.missing',
+}
+
+const EXISTING_DATA_KEYS: Readonly<Record<ExistingData, WebMessageKey>> = {
+  empty: 'setup.existing.empty',
+  migrated: 'setup.existing.migrated',
+  kioku: 'setup.existing.kioku',
+  pre_baseline: 'setup.existing.pre_baseline',
+  newer: 'setup.existing.newer',
+}
+
+const PROBLEM_NAME_KEYS: Readonly<Record<DatabaseProblemCode, WebMessageKey>> = {
+  connection: 'setup.problemName.connection',
+  extension_not_installed: 'setup.problemName.extension_not_installed',
+  extension_missing: 'setup.problemName.extension_missing',
+  pre_baseline: 'setup.problemName.pre_baseline',
+  newer: 'setup.problemName.newer',
+  insufficient_privilege: 'setup.problemName.insufficient_privilege',
+  inspect_failed: 'setup.problemName.inspect_failed',
+}
+
+export function databaseFailureName(failure: DatabaseFailure): string {
+  return t(FAILURE_NAME_KEYS[failure])
+}
+
+export function databaseSourceName(source: DatabaseSource): string {
+  return t(SOURCE_NAME_KEYS[source])
 }
 
 export type CheckVerdict = 'passed' | 'notice' | 'blocked'
 
 export const VERDICT_NAMES: Record<CheckVerdict, string> = {
-  passed: '通过',
-  notice: '提醒',
-  blocked: '未通过',
+  get passed() {
+    return t('setup.verdict.passed')
+  },
+  get notice() {
+    return t('setup.verdict.notice')
+  },
+  get blocked() {
+    return t('setup.verdict.blocked')
+  },
 }
 
 export interface CheckRow {
@@ -53,30 +123,37 @@ export interface CheckRow {
   detail?: string
 }
 
-const PROBLEM_HINTS: Record<
-  Exclude<DatabaseProblemCode, 'connection'>,
-  (p: DatabaseProblem) => string
-> = {
-  extension_not_installed: (p) =>
-    `需要超级用户在这个库里执行 CREATE EXTENSION ${p.extension ?? ''}，或者改用「自动建库」。`,
-  extension_missing: () =>
-    '需要 Kioku 的 PostgreSQL 镜像，或者在服务器上自行安装 pgvector 与 zhparser。',
-  pre_baseline: () => '当前版本不兼容旧架构的库结构，请清空或改用空库后再接入。',
-  newer: () => '请使用匹配该库迁移版本的服务端启动。',
-  insufficient_privilege: () =>
-    '库里已有别的角色建的表，当前角色无权读取。改用这些表的所有者连接，或者换一个专用的库。',
-  inspect_failed: () => '原因见服务日志。',
+function problemHint(problem: DatabaseProblem): string {
+  switch (problem.code) {
+    case 'extension_not_installed':
+      return t('setup.problemHint.extension_not_installed', { extension: problem.extension ?? '' })
+    case 'extension_missing':
+      return t('setup.problemHint.extension_missing')
+    case 'pre_baseline':
+      return t('setup.problemHint.pre_baseline')
+    case 'newer':
+      return t('setup.problemHint.newer')
+    case 'insufficient_privilege':
+      return t('setup.problemHint.insufficient_privilege')
+    case 'inspect_failed':
+      return t('setup.problemHint.inspect_failed')
+    case 'connection':
+      return t('setup.failureHint.unknown')
+  }
 }
 
 function existingRow(check: DatabaseCheck): Pick<CheckRow, 'value' | 'verdict' | 'detail'> {
   if (check.existing === 'kioku' && check.accounts) {
     return {
-      value: `${EXISTING_DATA_NAMES.kioku}（${check.accounts} 个账号）`,
+      value: t('setup.existing.kiokuWithAccounts', {
+        label: t(EXISTING_DATA_KEYS.kioku),
+        count: check.accounts,
+      }),
       verdict: 'notice',
-      detail: '将接入已有实例，接入后用已有账号登录。',
+      detail: t('setup.existing.kiokuNotice'),
     }
   }
-  return { value: EXISTING_DATA_NAMES[check.existing!], verdict: 'passed' }
+  return { value: t(EXISTING_DATA_KEYS[check.existing!]), verdict: 'passed' }
 }
 
 export function checkRows(check: DatabaseCheck): CheckRow[] {
@@ -84,10 +161,10 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
     return [
       {
         key: 'connection',
-        label: '连接',
-        value: DATABASE_FAILURE_NAMES[check.failure],
+        label: t('setup.row.connection'),
+        value: databaseFailureName(check.failure),
         verdict: 'blocked',
-        detail: FAILURE_HINTS[check.failure],
+        detail: t(FAILURE_HINT_KEYS[check.failure]),
       },
     ]
   }
@@ -96,15 +173,22 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
     found
       ? {
           verdict: 'blocked' as const,
-          detail: PROBLEM_HINTS[found.code as keyof typeof PROBLEM_HINTS](found),
+          detail: problemHint(found),
         }
       : { verdict: 'passed' as const }
 
-  const rows: CheckRow[] = [{ key: 'connection', label: '连接', value: '成功', verdict: 'passed' }]
+  const rows: CheckRow[] = [
+    {
+      key: 'connection',
+      label: t('setup.row.connection'),
+      value: t('setup.row.connectionOk'),
+      verdict: 'passed',
+    },
+  ]
   if (check.role) {
     rows.push({
       key: 'role',
-      label: '角色',
+      label: t('setup.row.role'),
       value: check.role.name,
       verdict: 'passed',
     })
@@ -112,8 +196,8 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
   for (const { name, state } of check.extensions) {
     rows.push({
       key: `extension-${name}`,
-      label: `扩展 ${name}`,
-      value: EXTENSION_STATE_NAMES[state],
+      label: t('setup.row.extension', { name }),
+      value: t(EXTENSION_STATE_KEYS[state]),
       ...verdictOf(problem((p) => p.extension === name)),
     })
   }
@@ -121,9 +205,9 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
     const found = problem((p) => p.code === 'pre_baseline' || p.code === 'newer')
     rows.push({
       key: 'existing',
-      label: '已有数据',
+      label: t('setup.row.existing'),
       ...(found
-        ? { value: EXISTING_DATA_NAMES[check.existing], ...verdictOf(found) }
+        ? { value: t(EXISTING_DATA_KEYS[check.existing]), ...verdictOf(found) }
         : existingRow(check)),
     })
   }
@@ -131,18 +215,18 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
   if (access) {
     rows.push({
       key: 'access',
-      label: '读取库',
-      value: DATABASE_PROBLEM_NAMES[access.code],
+      label: t('setup.row.access'),
+      value: t(PROBLEM_NAME_KEYS[access.code]),
       ...verdictOf(access),
     })
   }
   if (check.unrelatedTables > 0) {
     rows.push({
       key: 'unrelated',
-      label: '其他表',
-      value: `${check.unrelatedTables} 张`,
+      label: t('setup.row.unrelated'),
+      value: t('setup.row.unrelatedCount', { count: check.unrelatedTables }),
       verdict: 'notice',
-      detail: '库里有不是 Kioku 建的表。建议给 Kioku 用专用的库。',
+      detail: t('setup.row.unrelatedDetail'),
     })
   }
   return rows
@@ -154,21 +238,25 @@ export function summaryFacts(
 ): Property[][] {
   return [
     [
-      ...(source ? [{ key: 'source', label: '来源', value: DATABASE_SOURCE_NAMES[source] }] : []),
-      { key: 'host', label: '主机', value: summary.host },
-      { key: 'port', label: '端口', value: summary.port },
-      { key: 'database', label: '库名', value: summary.database },
-      { key: 'username', label: '用户名', value: summary.username },
-      { key: 'password', label: '密码', value: summary.passwordSet ? '已填' : '未填' },
-      { key: 'ssl', label: 'SSL', value: summary.ssl },
+      ...(source
+        ? [{ key: 'source', label: t('setup.fact.source'), value: databaseSourceName(source) }]
+        : []),
+      { key: 'host', label: t('setup.fact.host'), value: summary.host },
+      { key: 'port', label: t('setup.fact.port'), value: summary.port },
+      { key: 'database', label: t('setup.fact.database'), value: summary.database },
+      { key: 'username', label: t('setup.fact.username'), value: summary.username },
+      {
+        key: 'password',
+        label: t('setup.fact.password'),
+        value: summary.passwordSet ? t('setup.fact.passwordSet') : t('setup.fact.passwordUnset'),
+      },
+      { key: 'ssl', label: t('setup.fact.ssl'), value: summary.ssl },
     ],
   ]
 }
 
 export function lockedHint(source: DatabaseSource): string {
-  return source === 'env'
-    ? '修改环境变量 DATABASE_URL 后重启服务。'
-    : '修改数据目录里的 kioku.json 后重启服务。'
+  return source === 'env' ? t('setup.lockedHint.env') : t('setup.lockedHint.file')
 }
 
 export function setupFailure(

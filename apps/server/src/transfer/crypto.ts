@@ -1,8 +1,14 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
 
-import { ExportedCredentialRecord, type EncryptedCredentialsBundle } from '@kioku/contracts'
+import {
+  DEFAULT_LOCALE,
+  ExportedCredentialRecord,
+  type EncryptedCredentialsBundle,
+  type Locale,
+} from '@kioku/contracts'
 import { z } from 'zod'
 
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 const AAD = Buffer.from('kioku-export-credentials-v2', 'utf8') // lint-comments: allow
@@ -61,6 +67,7 @@ export async function encryptExportCredentials(
 export async function decryptExportCredentials(
   bundle: EncryptedCredentialsBundle,
   passphrase: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<ExportedCredentialRecord[]> {
   const salt = Buffer.from(bundle.salt, 'base64')
   const iv = Buffer.from(bundle.iv, 'base64')
@@ -68,7 +75,7 @@ export async function decryptExportCredentials(
   const ciphertext = Buffer.from(bundle.ciphertext, 'base64')
 
   if (salt.length < 8 || iv.length !== IV_BYTES || tag.length !== TAG_BYTES) {
-    throw new MemoryError(400, '导出文件中的加密凭据结构无效')
+    throw new MemoryError(400, t(locale, 'transfer.invalidEncryptedStructure'))
   }
 
   let raw: string
@@ -80,19 +87,19 @@ export async function decryptExportCredentials(
     const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()])
     raw = plain.toString('utf8')
   } catch {
-    throw new MemoryError(400, '加密口令不正确，或凭据密文已损坏')
+    throw new MemoryError(400, t(locale, 'transfer.wrongPassphraseOrCorrupt'))
   }
 
   let json: unknown
   try {
     json = JSON.parse(raw)
   } catch {
-    throw new MemoryError(400, '解密后的凭据数据格式有误')
+    throw new MemoryError(400, t(locale, 'transfer.invalidDecryptedFormat'))
   }
 
   const parsed = PayloadSchema.safeParse(json)
   if (!parsed.success) {
-    throw new MemoryError(400, '解密后的凭据记录不符合格式要求')
+    throw new MemoryError(400, t(locale, 'transfer.invalidDecryptedRecords'))
   }
   return parsed.data.credentials
 }

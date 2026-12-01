@@ -2,47 +2,48 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import {
-  COMMIT_SHA,
-  DATABASE_FAILURE_NAMES,
-  DATABASE_SOURCE_NAMES,
-  databaseProblemText,
-  EXISTING_DATA_NAMES,
-  EXTENSION_STATE_NAMES,
-  versionLabel,
-} from '@kioku/contracts'
+import { COMMIT_SHA, DEFAULT_LOCALE, versionLabel, type Locale } from '@kioku/contracts'
 
 import { loadConfig, type Config } from '../../config'
 import { keyIdOf } from '../../crypto/keyring'
 import { checkMasterKey } from '../../crypto/rotation'
 import { connect } from '../../db/client'
+import {
+  databaseFailureLabel,
+  databaseProblemLabel,
+  databaseSourceLabel,
+  existingDataLabel,
+  extensionStateLabel,
+  isDatabaseFailure,
+  isExistingData,
+  isExtensionState,
+} from '../../db/labels'
 import { pendingMigrations } from '../../db/migrate'
 import { probeDatabase, summarize } from '../../db/probe'
+import { t, type ServerMessageKey } from '../../i18n'
 import { BUILD } from '../../version'
-import { DATABASE_ENV_HELP, runCli, UsageError } from '../common'
+import {
+  detectCliEnvLocale,
+  extractLocaleOption,
+  getDatabaseEnvHelp,
+  runCli,
+  UsageError,
+} from '../common'
 import { dim, formatRows, green, red, renderStrataBox, yellow } from '../format'
 
 type WebUiState = 'served' | 'missing' | 'off'
 
-const WEB_UI_NAMES: Record<WebUiState, string> = {
-  served: '已托管',
-  missing: '未找到构建产物',
-  off: '未配置目录',
+const WEB_UI_KEYS: Record<WebUiState, ServerMessageKey> = {
+  served: 'cli.statusWebUiServed',
+  missing: 'cli.statusWebUiMissing',
+  off: 'cli.statusWebUiOff',
 }
 
-export const STATUS_HELP = `检查服务端配置、数据库连接、扩展、迁移与主密钥状态（只读，不修改数据库）。
+export function getStatusHelp(locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, 'cli.statusHelp', { databaseEnvHelp: getDatabaseEnvHelp(locale) })
+}
 
-用法：kioku-ctl status [--json]
-
-  --json       输出结构化 JSON（不含任何密码或密钥明文）
-  -h, --help   显示帮助
-
-环境变量：
-${DATABASE_ENV_HELP}
-  KIOKU_MASTER_KEY           主密钥
-  KIOKU_MASTER_KEY_PREVIOUS  轮换期间的旧主密钥
-
-退出码：0 数据库与主密钥均就绪；1 未配置、无法连接、存在阻断问题、有待执行迁移或主密钥不匹配；2 参数错误`
+export const STATUS_HELP = getStatusHelp(DEFAULT_LOCALE)
 
 function parseStatusOptions(argv: string[]) {
   try {
@@ -87,10 +88,13 @@ export interface StatusReport {
   webUi: WebUiState | null
 }
 
-export async function collectStatus(): Promise<StatusReport> {
+export async function collectStatus(
+  locale: Locale = DEFAULT_LOCALE,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<StatusReport> {
   let config: Config
   try {
-    config = loadConfig()
+    config = loadConfig(env, locale)
   } catch (err) {
     return {
       ready: false,
@@ -144,8 +148,8 @@ export async function collectStatus(): Promise<StatusReport> {
   }
 
   const summary = summarize(config.database.url)
-  const probe = await probeDatabase(config.database.url, config.migrationsFolder)
-  const problems = probe.problems.map((p) => databaseProblemText(p, probe.failure))
+  const probe = await probeDatabase(config.database.url, config.migrationsFolder, locale)
+  const problems = probe.problems.map((p) => databaseProblemLabel(p, probe.failure, locale))
 
   let pending: number | null = null
   let matched: boolean | null = null
@@ -161,7 +165,7 @@ export async function collectStatus(): Promise<StatusReport> {
     try {
       pending = await pendingMigrations(database.db, config.migrationsFolder)
       try {
-        await checkMasterKey(database.db, config.masterKey)
+        await checkMasterKey(database.db, config.masterKey, locale)
         matched = true
       } catch (err) {
         matched = false
@@ -204,14 +208,19 @@ export async function collectStatus(): Promise<StatusReport> {
   }
 }
 
-function renderReport(report: StatusReport): string {
+export function renderReport(report: StatusReport, locale: Locale = DEFAULT_LOCALE): string {
   const out = process.stdout
   const badge = versionLabel(report.version)
+  const boxTitle = t(locale, 'cli.statusBoxTitle')
   if (report.configError) {
-    return renderStrataBox('Kioku · 状态检查', [red(`配置错误：${report.configError}`, out)], {
-      stream: out,
-      badge,
-    })
+    return renderStrataBox(
+      boxTitle,
+      [red(t(locale, 'cli.statusConfigError', { error: report.configError }), out)],
+      {
+        stream: out,
+        badge,
+      },
+    )
   }
 
   const db = report.database!
@@ -220,66 +229,84 @@ function renderReport(report: StatusReport): string {
 
   const commitText =
     report.commit && COMMIT_SHA.test(report.commit) ? ` (${report.commit.slice(0, 7)})` : ''
-  rows.push(['版本', `${badge}${commitText}`])
-  if (report.webUi) rows.push(['管理界面', WEB_UI_NAMES[report.webUi]])
+  rows.push([t(locale, 'cli.statusRowVersion'), `${badge}${commitText}`])
+  if (report.webUi)
+    rows.push([t(locale, 'cli.statusRowWebUi'), t(locale, WEB_UI_KEYS[report.webUi])])
 
   if (!db.configured) {
-    rows.push(['数据库', yellow('尚未配置（将启动初始化页）', out)])
+    rows.push([
+      t(locale, 'cli.statusRowDatabase'),
+      yellow(t(locale, 'cli.statusDbNotConfigured'), out),
+    ])
   } else {
     const sourceLabel =
       db.source === 'env' || db.source === 'file'
-        ? DATABASE_SOURCE_NAMES[db.source]
+        ? databaseSourceLabel(db.source, locale)
         : (db.source ?? '')
     const host = db.summary
       ? `${db.summary.host}:${db.summary.port}/${db.summary.database}`
-      : '未知'
-    rows.push(['数据库', `${host} ${dim(`(${sourceLabel})`, out)}`])
+      : t(locale, 'cli.statusUnknown')
+    rows.push([t(locale, 'cli.statusRowDatabase'), `${host} ${dim(`(${sourceLabel})`, out)}`])
     if (db.failure) {
-      const text =
-        DATABASE_FAILURE_NAMES[db.failure as keyof typeof DATABASE_FAILURE_NAMES] ?? db.failure
-      rows.push(['连接状态', red(text, out)])
+      const text = isDatabaseFailure(db.failure)
+        ? databaseFailureLabel(db.failure, locale)
+        : db.failure
+      rows.push([t(locale, 'cli.statusRowConnection'), red(text, out)])
     } else {
-      rows.push(['连接状态', db.ready ? green('正常', out) : red('存在阻断问题', out)])
+      rows.push([
+        t(locale, 'cli.statusRowConnection'),
+        db.ready
+          ? green(t(locale, 'cli.statusConnOk'), out)
+          : red(t(locale, 'cli.statusConnBlocked'), out),
+      ])
     }
     if (db.role) {
-      rows.push(['角色', `${db.role.name}${db.role.superuser ? '（超级用户）' : ''}`])
+      rows.push([
+        t(locale, 'cli.statusRowRole'),
+        `${db.role.name}${db.role.superuser ? t(locale, 'cli.statusSuperuserSuffix') : ''}`,
+      ])
     }
     if (db.extensions.length) {
       const extText = db.extensions
         .map((e) => {
-          const stateText =
-            EXTENSION_STATE_NAMES[e.state as keyof typeof EXTENSION_STATE_NAMES] ?? e.state
+          const stateText = isExtensionState(e.state)
+            ? extensionStateLabel(e.state, locale)
+            : e.state
           return `${e.name}: ${stateText}`
         })
-        .join('，')
-      rows.push(['扩展', extText])
+        .join(t(locale, 'cli.extJoiner'))
+      rows.push([t(locale, 'cli.statusRowExtensions'), extText])
     }
     if (db.existing) {
-      const text =
-        EXISTING_DATA_NAMES[db.existing as keyof typeof EXISTING_DATA_NAMES] ?? db.existing
-      rows.push(['库结构', text])
+      const text = isExistingData(db.existing)
+        ? existingDataLabel(db.existing, locale)
+        : db.existing
+      rows.push([t(locale, 'cli.statusRowSchema'), text])
     }
     if (db.pendingMigrations !== null) {
       rows.push([
-        '待执行迁移',
+        t(locale, 'cli.statusRowPendingMigrations'),
         db.pendingMigrations === 0
-          ? green('0（已是最新）', out)
-          : yellow(`${db.pendingMigrations} 个`, out),
+          ? green(t(locale, 'cli.statusMigrationsUpToDate'), out)
+          : yellow(t(locale, 'cli.statusMigrationsPending', { count: db.pendingMigrations }), out),
       ])
     }
-    if (db.accounts !== null) rows.push(['账号数', String(db.accounts)])
+    if (db.accounts !== null) rows.push([t(locale, 'cli.statusRowAccounts'), String(db.accounts)])
   }
 
   if (!mk.configured) {
-    rows.push(['主密钥', yellow('未配置（无法保存加密凭据或模型 API Key）', out)])
+    rows.push([
+      t(locale, 'cli.statusRowMasterKey'),
+      yellow(t(locale, 'cli.statusMasterKeyNotConfigured'), out),
+    ])
   } else {
     const state =
       mk.matched === true
-        ? green('已匹配', out)
+        ? green(t(locale, 'cli.statusMasterKeyMatched'), out)
         : mk.matched === false
-          ? red('不匹配', out)
-          : '已配置'
-    rows.push(['主密钥', `${state} ${dim(`(${mk.currentId})`, out)}`])
+          ? red(t(locale, 'cli.statusMasterKeyMismatched'), out)
+          : t(locale, 'cli.statusMasterKeyConfigured')
+    rows.push([t(locale, 'cli.statusRowMasterKey'), `${state} ${dim(`(${mk.currentId})`, out)}`])
   }
 
   const lines: (string | { divider: true })[] = [...formatRows(rows, { stream: out })]
@@ -289,23 +316,45 @@ function renderReport(report: StatusReport): string {
     if (mk.error) lines.push(red(`× ${mk.error}`, out))
   }
   lines.push({ divider: true })
-  lines.push(report.ready ? green('状态就绪', out) : red('尚未就绪', out))
+  lines.push(
+    report.ready
+      ? green(t(locale, 'cli.statusReady'), out)
+      : red(t(locale, 'cli.statusNotReady'), out),
+  )
 
-  return renderStrataBox('Kioku · 状态检查', lines, { stream: out, badge })
+  return renderStrataBox(boxTitle, lines, { stream: out, badge })
 }
 
-export function runStatus(argv: string[]): Promise<number> {
-  return runCli('status', async () => {
-    const opts = parseStatusOptions(argv)
+export function runStatus(
+  argv: string[],
+  initialLocale?: Locale,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  let locale = initialLocale ?? detectCliEnvLocale(env)
+  let args: string[]
+  try {
+    const extracted = extractLocaleOption(argv, env, initialLocale)
+    locale = extracted.locale
+    args = extracted.args
+  } catch (err) {
+    if (err instanceof UsageError) {
+      console.error(`${err.message}\n\n${getStatusHelp(locale)}`)
+      return Promise.resolve(2)
+    }
+    console.error(err instanceof Error ? err.message : err)
+    return Promise.resolve(1)
+  }
+  return runCli(getStatusHelp(locale), async () => {
+    const opts = parseStatusOptions(args)
     if (opts.help) {
-      console.log(STATUS_HELP)
+      console.log(getStatusHelp(locale))
       return 0
     }
-    const report = await collectStatus()
+    const report = await collectStatus(locale, env)
     if (opts.json) {
       console.log(JSON.stringify(report, null, 2))
     } else {
-      console.log(renderReport(report))
+      console.log(renderReport(report, locale))
     }
     return report.ready ? 0 : 1
   })

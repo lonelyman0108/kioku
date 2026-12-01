@@ -2,6 +2,8 @@ import type { Context } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { createMiddleware } from 'hono/factory'
 
+import type { AppEnv } from '../http/env'
+import { localeOf, t } from '../i18n'
 import { SESSION_COOKIE } from './session'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -9,9 +11,9 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 // 只有带会话 Cookie 的写请求才可能被跨站伪造，要求它来自同源页面；
 // 带 Bearer Key 的请求不依赖 Cookie，不检查。
 // 优先看浏览器的 Sec-Fetch-Site；没有时比对 Origin 与 Host（反向代理后 URL 的协议可能变，主机名不变）。
-export const sameOriginForCookies = createMiddleware(async (c, next) => {
+export const sameOriginForCookies = createMiddleware<AppEnv>(async (c, next) => {
   if (SAFE_METHODS.has(c.req.method) || !getCookie(c, SESSION_COOKIE)) return next()
-  if (!isSameOrigin(c)) return c.json({ error: '跨站请求被拒绝' }, 403)
+  if (!isSameOrigin(c)) return c.json({ error: t(localeOf(c), 'auth.csrfBlocked') }, 403)
   return next()
 })
 

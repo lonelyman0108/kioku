@@ -9,11 +9,18 @@ import type {
   EmbeddingBackfillState,
 } from '@kioku/contracts'
 
+import { t } from './i18n'
 import { icons } from './icons'
 import { dreamModeLabels } from './labels'
 
 export const TASK_HISTORY_LIMIT = 20
 export const CASCADE_ABORT_REASON_PREFIX = '因前序任务触发上游故障已中止'
+const CASCADE_ABORT_PREFIXES = [
+  CASCADE_ABORT_REASON_PREFIX,
+  '因前序任務觸發上游故障已中止',
+  'Aborted due to upstream failure',
+  'Cancelled due to upstream failure',
+] as const
 const DISMISSED_ISSUES_LIMIT = 60
 
 export type TaskSource = 'dream' | 'backfill'
@@ -87,7 +94,7 @@ export function splitTaskHistory(
   return { issues, recent }
 }
 
-const PLAIN_CANCEL_REASON = /^已(?:手动)?取消$/
+const PLAIN_CANCEL_REASON = /^(?:已(?:手动|手動)?取消|(?:manually )?cancell?ed)$/i
 
 export function isPlainCancelReason(reason: string | null | undefined): boolean {
   return Boolean(reason && PLAIN_CANCEL_REASON.test(reason.trim()))
@@ -96,9 +103,10 @@ export function isPlainCancelReason(reason: string | null | undefined): boolean 
 export function isCascadeAbortedRun(
   run: Pick<DreamRunSummary, 'outcome' | 'abortedReason'>,
 ): boolean {
+  const reason = run.abortedReason
   return (
     run.outcome === 'cancelled' &&
-    Boolean(run.abortedReason?.startsWith(CASCADE_ABORT_REASON_PREFIX))
+    Boolean(reason && CASCADE_ABORT_PREFIXES.some((prefix) => reason.startsWith(prefix)))
   )
 }
 
@@ -126,19 +134,23 @@ export function formatDreamTaskScope(
   targetCount?: number,
 ): string {
   const targeted = params?.targetShortIds?.length ?? 0
-  if (targeted > 0) return `指定 ${targeted} 条记忆重试`
+  if (targeted > 0) return t('taskCenter.scope.targetedRetry', { count: targeted })
   if (mode === 'tidy') {
-    if (params?.all) return '全部待规范记忆'
+    if (params?.all) return t('taskCenter.scope.tidyAll')
     const count = params?.limit ?? targetCount
     if (count && count > 0) {
-      return params?.pinnedFirst === false ? `本批 ${count} 条` : `本批 ${count} 条 · 常驻优先`
+      return params?.pinnedFirst === false
+        ? t('taskCenter.scope.tidyBatch', { count })
+        : t('taskCenter.scope.tidyBatchPinnedFirst', { count })
     }
-    return '待规范记忆批次'
+    return t('taskCenter.scope.tidyDefault')
   }
   if (mode === 'cross_memory') {
-    return params?.scope === 'incremental' ? '增量范围' : '全库范围'
+    return params?.scope === 'incremental'
+      ? t('taskCenter.scope.crossIncremental')
+      : t('taskCenter.scope.crossFull')
   }
-  return '近期会话摘要与新记忆'
+  return t('taskCenter.scope.standard')
 }
 
 function dreamIconFor(mode: DreamMode | undefined): string {
@@ -153,7 +165,7 @@ function resolveDreamErrorDetail(run: DreamState['recentRuns'][number]): string 
   const firstFailed = run.failedItems?.find((item) => item.reason.trim().length > 0)
   if (firstFailed) {
     const label = firstFailed.title.trim() || firstFailed.shortId
-    return `${label}：${firstFailed.reason.trim()}`
+    return t('taskCenter.failedItemDetail', { label, reason: firstFailed.reason.trim() })
   }
   if (isTaskIssueOutcome(run.outcome)) {
     return run.abortedReason?.trim() || null
@@ -163,35 +175,43 @@ function resolveDreamErrorDetail(run: DreamState['recentRuns'][number]): string 
 
 function summarizeDreamRun(run: DreamState['recentRuns'][number]): string {
   if (run.outcome === 'failed') {
-    return resolveDreamErrorDetail(run) || '执行过程中遇到错误'
+    return resolveDreamErrorDetail(run) || t('taskCenter.dream.failedDefault')
   }
   if (run.outcome === 'cancelled') {
-    if (run.suggested > 0) return `已取消 · 已保留 ${run.suggested} 条待确认建议`
+    if (run.suggested > 0) {
+      return t('taskCenter.dream.cancelledWithSuggestions', { count: run.suggested })
+    }
     const reason = run.abortedReason?.trim()
-    return !reason || isPlainCancelReason(reason) ? '已取消' : reason
+    return !reason || isPlainCancelReason(reason) ? t('taskCenter.dream.cancelled') : reason
   }
   if (run.outcome === 'skipped') {
-    return run.error?.trim() || '当前无可整理项'
+    return run.error?.trim() || t('taskCenter.dream.skippedDefault')
   }
   const bits: string[] = []
-  if (run.considered > 0) bits.push(`核查 ${run.considered} 条`)
-  if (run.suggested > 0) bits.push(`生成 ${run.suggested} 条建议`)
-  else bits.push('无新增建议')
-  if (run.failedItems?.length) bits.push(`失败 ${run.failedItems.length} 条`)
+  if (run.considered > 0) bits.push(t('taskCenter.dream.considered', { count: run.considered }))
+  if (run.suggested > 0) bits.push(t('taskCenter.dream.suggested', { count: run.suggested }))
+  else bits.push(t('taskCenter.dream.noNewSuggestions'))
+  if (run.failedItems?.length) {
+    bits.push(t('taskCenter.dream.failedItems', { count: run.failedItems.length }))
+  }
   return bits.join(' · ')
 }
 
 function summarizeBackfillRun(run: EmbeddingBackfillRunSummary): string {
   if (run.outcome === 'failed') {
-    return run.error?.trim() || '向量补齐执行失败'
+    return run.error?.trim() || t('taskCenter.backfill.failedDefault')
   }
   if (run.outcome === 'cancelled') {
-    return run.updated > 0 ? `已取消 · 已更新 ${run.updated} 条索引` : '已取消'
+    return run.updated > 0
+      ? t('taskCenter.backfill.cancelledWithUpdated', { count: run.updated })
+      : t('taskCenter.dream.cancelled')
   }
   if (run.updated > 0) {
-    return run.model ? `更新 ${run.updated} 条索引 · ${run.model}` : `更新 ${run.updated} 条索引`
+    return run.model
+      ? t('taskCenter.backfill.updatedWithModel', { count: run.updated, model: run.model })
+      : t('taskCenter.backfill.updated', { count: run.updated })
   }
-  return '索引已是最新状态'
+  return t('taskCenter.backfill.upToDate')
 }
 
 function timestampMs(iso: string | null | undefined): number {
@@ -262,15 +282,15 @@ export function mergeTaskHistory(
         id: fallback.id,
         source: 'dream',
         mode: 'standard',
-        title: '记忆整理',
+        title: t('taskCenter.dream.fallbackTitle'),
         icon: icons.sparkles,
         trigger: fallback.trigger,
         outcome: fallback.outcome,
         summary:
           fallback.outcome === 'partial'
-            ? '部分整理未完成'
+            ? t('taskCenter.dream.fallbackPartial')
             : fallback.outcome === 'ok'
-              ? '整理完成'
+              ? t('taskCenter.dream.fallbackOk')
               : summarizeDreamRun(fallback),
         error: fallback.error,
         errorDetail: resolveDreamErrorDetail(fallback),
@@ -290,7 +310,7 @@ export function mergeTaskHistory(
         key,
         id: run.id,
         source: 'backfill',
-        title: '向量索引补齐',
+        title: t('taskCenter.backfill.title'),
         icon: icons.database,
         trigger: 'manual',
         outcome: run.outcome,
@@ -320,7 +340,7 @@ export function mergeTaskHistory(
         key,
         id: fallback.id,
         source: 'backfill',
-        title: '向量索引补齐',
+        title: t('taskCenter.backfill.title'),
         icon: icons.database,
         trigger: 'manual',
         outcome: fallback.outcome,

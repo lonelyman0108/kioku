@@ -1,10 +1,13 @@
 import {
   KiokuExportBundle,
+  localizeContractMessage,
   LORE_BACKUP_FORMAT,
   LORE_BACKUP_TABLES,
   TRANSFER_UPLOAD_MAX_BYTES,
   type LoreBackupUpload,
 } from '@kioku/contracts'
+
+import { activeLocale, t } from './i18n'
 
 export class TransferFileError extends Error {}
 
@@ -18,16 +21,16 @@ function formatSize(bytes: number): string {
 export function trimLoreBackup(raw: unknown): LoreBackupUpload {
   const data = raw as { format?: unknown; created_at?: unknown; tables?: unknown } | null
   if (data?.format !== LORE_BACKUP_FORMAT) {
-    throw new TransferFileError('不是 Lore 的导出文件')
+    throw new TransferFileError(t('transferHelper.notLoreFile'))
   }
   if (typeof data.created_at !== 'string') {
-    throw new TransferFileError('导出文件缺少导出时间')
+    throw new TransferFileError(t('transferHelper.missingCreatedAt'))
   }
   const from = (data.tables ?? {}) as Record<string, unknown>
   const rowsOf = (table: string): Record<string, unknown>[] => {
     const rows = from[table]
     if (!Array.isArray(rows)) {
-      throw new TransferFileError(`导出文件缺少 ${table} 表`)
+      throw new TransferFileError(t('transferHelper.missingTable', { table }))
     }
     return rows as Record<string, unknown>[]
   }
@@ -50,13 +53,16 @@ export async function readLoreBackupFile(file: File): Promise<LoreBackupUpload> 
   try {
     raw = JSON.parse(await file.text())
   } catch {
-    throw new TransferFileError('无法读取此文件，或文件不是合法 JSON')
+    throw new TransferFileError(t('transferHelper.invalidJson'))
   }
   const trimmed = trimLoreBackup(raw)
   const size = new TextEncoder().encode(JSON.stringify(trimmed)).length
   if (size > TRANSFER_UPLOAD_MAX_BYTES) {
     throw new TransferFileError(
-      `裁剪后仍有 ${formatSize(size)}，超过 ${formatSize(TRANSFER_UPLOAD_MAX_BYTES)} 上限`,
+      t('transferHelper.trimmedTooLarge', {
+        size: formatSize(size),
+        limit: formatSize(TRANSFER_UPLOAD_MAX_BYTES),
+      }),
     )
   }
   return trimmed
@@ -68,19 +74,25 @@ export async function readKiokuBackupFile(file: File): Promise<{
 }> {
   if (file.size > TRANSFER_UPLOAD_MAX_BYTES) {
     throw new TransferFileError(
-      `文件大小 ${formatSize(file.size)} 超过 ${formatSize(TRANSFER_UPLOAD_MAX_BYTES)} 上限`,
+      t('transferHelper.fileTooLarge', {
+        size: formatSize(file.size),
+        limit: formatSize(TRANSFER_UPLOAD_MAX_BYTES),
+      }),
     )
   }
   let raw: unknown
   try {
     raw = JSON.parse(await file.text())
   } catch {
-    throw new TransferFileError('无法读取此文件，或文件不是合法 JSON')
+    throw new TransferFileError(t('transferHelper.invalidJson'))
   }
   const parsed = KiokuExportBundle.safeParse(raw)
   if (!parsed.success) {
-    const detail = parsed.error.issues[0]?.message ?? '格式不符合 Kioku 导出文件规范'
-    throw new TransferFileError(`文件校验失败：${detail}`)
+    const rawDetail = parsed.error.issues[0]?.message
+    const detail = rawDetail
+      ? localizeContractMessage(rawDetail, activeLocale.value)
+      : t('transferHelper.invalidKiokuFormat')
+    throw new TransferFileError(t('transferHelper.validationFailed', { detail }))
   }
   return {
     bundle: parsed.data,

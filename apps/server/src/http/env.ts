@@ -1,4 +1,4 @@
-import type { DatabaseCheck, RuntimeFamily } from '@kioku/contracts'
+import type { DatabaseCheck, Locale, RuntimeFamily } from '@kioku/contracts'
 
 import type { SetupGate } from '../auth/setupCode'
 import type { MasterKey } from '../crypto/keyring'
@@ -16,8 +16,8 @@ export interface SetupHost {
     url: string | null
     check: DatabaseCheck | null
   }
-  exclusive<T>(fn: () => Promise<T>): Promise<T>
-  activate(url: string): Promise<'switched'>
+  exclusive<T>(fn: () => Promise<T>, locale?: Locale): Promise<T>
+  activate(url: string, locale?: Locale): Promise<'switched'>
 }
 
 export interface Deps {
@@ -54,5 +54,6 @@ export interface AppEnv {
   Variables: {
     console: ConsolePrincipal
     key: KeyPrincipal
+    locale: Locale
   }
 }

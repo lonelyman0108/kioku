@@ -2,55 +2,61 @@
 
 <h1 align="center">Kioku · 記憶</h1>
 
-<p align="center"><b>给 Coding Agent 与个人助理的自托管长期记忆和托管凭据服务。</b></p>
+<p align="center"><b>Self-hosted long-term memory and managed credentials service for coding agents and personal assistants.</b></p>
 
 <p align="center">
-跨终端、跨项目、跨客户端共享同一套扁平记忆库；<br>
-按当前设备与场域自动装配上下文，把秘密锁在上下文之外。
+Share one flat memory store across terminals, projects, and AI clients;<br>
+assemble context automatically for the active device and realm while keeping secrets out of context.
 </p>
+
+<div align="center">
+
+English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
+
+</div>
 
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2A2B26?style=flat-square" alt="Apache-2.0"></a>
-<img src="https://img.shields.io/badge/self--hosted-2_containers-2A2B26?style=flat-square" alt="自托管，两个容器">
+<img src="https://img.shields.io/badge/self--hosted-2_containers-2A2B26?style=flat-square" alt="Self-hosted, 2 containers">
 <img src="https://img.shields.io/badge/PostgreSQL-pgvector_·_zhparser-2A2B26?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
 </p>
 
 <p align="center">
-<a href="#快速开始">快速开始</a> ·
-<a href="#接入">接入</a> ·
-<a href="docs/design.md">设计</a> ·
-<a href="docs/deploy.md">部署与运维</a> ·
-<a href="https://github.com/lonelyman0108/kioku-plugins">插件</a>
+<a href="#quick-start">Quick Start</a> ·
+<a href="#connect">Connect</a> ·
+<a href="docs/design.md">Design</a> ·
+<a href="docs/deploy.md">Deploy &amp; Operations</a> ·
+<a href="https://github.com/lonelyman0108/kioku-plugins">Plugins</a>
 </p>
 
-## 核心能力
+## Core Capabilities
 
-- **扁平短 ID 与双向双链。** 每条记忆由服务端分配全局唯一、不可变的无歧义 Base30 短 ID（`m-xxxxxx`），无需先编造目录树；正文用 `[[m-xxxxxx]]` 建立双链，召回时沿双链做一跳语境扩散。
-- **四维在场引擎（Presence Engine）。** 记忆直接标记 `envs`、`realms`、`projects`、`runtimes` 四维场景标签：会话启动时按当前终端环境自动去冲突编译常驻记忆，并附带同设备同项目的近期会话摘要；每轮召回融合 1024 维 pgvector 向量语义、PostgreSQL `kioku_zh` 中文分词 BM25、场景亲和加减分与一跳双链（未配置嵌入模型时自动降级纯全文）。
-- **服务端静态硬边界。** 访问密钥（`api_keys`）独立限定 `allowed_realms`、读写与凭据权限，在检索前由服务端硬过滤，而不是靠提示词约束；限定场域的密钥访问凭据时严格执行失败即拒绝（fail-closed）。
-- **密码不进上下文（Muse 风格托管凭据）。** 密码与令牌以 AES-256-GCM 信封加密独立存放在 `credentials` 表，记忆正文只写 `{{cred:<slug>}}`；Agent 只见元数据，执行命令时经 `kioku run` 一次性原子注入子进程环境变量。
-- **自动摘要与审阅式整理。** 后台从 `turn.end` 提炼会话摘要，定期或手动巡检提出「提炼摘要、合并重复、标记过时、更新内容、规范精简、补全双链、调整常驻」七类建议；不静默篡改记忆，在管理界面「整理」页确认后才按版本校验落库。
-- **极简 3+1 管理界面与零外联自托管。** 纸墨零圆角控制台仅设「记忆 / 整理 / 凭据 / 设置」四项主导航，支持版本历史回滚与 JSON / Markdown 导出；服务端与 PostgreSQL 两个容器，不向第三方请求字体与图标。
+- **Flat Short IDs & Bidirectional Links.** The server assigns every memory a globally unique, immutable Base30 short ID (`m-xxxxxx`)—no upfront folder hierarchy required. Link memories in Markdown with `[[m-xxxxxx]]`; recall expands 1-hop context across linked entries.
+- **4D Presence Engine.** Tag memories directly with `envs`, `realms`, `projects`, and `runtimes`. On session start, Kioku compiles conflict-free pinned memories (`full` and `index` boot modes with separate budgets) for the active terminal environment alongside recent session summaries for the same device and project. Per-turn recall blends 1024-dim pgvector semantic search, PostgreSQL `kioku_zh` BM25 full-text search (automatically falling back to pure full-text when no embedding model is configured), scene affinity scoring, and 1-hop link expansion.
+- **Server-Side Static Hard Boundaries.** Each access key (`api_keys`) scopes `allowed_realms`, read/write capabilities, and credential resolution permissions. Boundaries are enforced server-side before retrieval rather than relying on prompts; realm-scoped keys enforce strict fail-closed access control on credentials.
+- **Secrets Out of Context (Muse-Style Managed Credentials).** Passwords, API tokens, database connections, and SSH keys are stored separately in `credentials` with AES-256-GCM envelope encryption. Memory bodies reference only `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}`; agents see metadata only, while `kioku run` atomically resolves and injects values into subprocess environment variables at execution time.
+- **Automatic Summaries & Review-First Organization.** Background jobs extract session summaries from `turn.end` events and run scheduled or on-demand sweeps (Standard, Tidy, Cross-Memory) producing seven suggestion types: distill summary, merge duplicates, mark stale, update content, tidy & refine, link memories, and adjust pinned mode. Memories are never silently mutated—changes are reviewed on the **Organize** page and applied with version checks.
+- **Minimal 3+1 Console, Global i18n & Zero-External-Asset Self-Hosting.** A zero-radius paper-and-ink console with four primary sections (**Memories / Organize / Credentials / Settings**), full version history with restore, JSON/Markdown backup (including optional passphrase-encrypted credentials and Lore migration), and trilingual support (`en`, `zh-CN`, `zh-TW`) across the entire stack. Runs in two containers (Server + PostgreSQL) with zero third-party font or icon requests.
 
-## 快速开始
+## Quick Start
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/lonelyman0108/kioku/main/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/lonelyman0108/kioku/main/.env.example   # 按注释生成密码与主密钥
+curl -fsSL -o .env https://raw.githubusercontent.com/lonelyman0108/kioku/main/.env.example   # Generate passwords and master key per comments
 docker compose up -d
 ```
 
-打开 `http://127.0.0.1:18920`，输入日志里的初始化码（`docker compose logs kioku`），创建实例账号即可开始使用。需要局域网 HTTP 访问、HTTPS 反向代理、从源码构建或主密钥轮换时，先看 [部署与运维](docs/deploy.md)。
+Open `http://127.0.0.1:18920`, enter the setup code printed in the server logs (`docker compose logs kioku`), and create the sole administrator account to get started. For LAN HTTP access, HTTPS reverse proxy setup, building from source, default language (`KIOKU_LOCALE`), or master key rotation, see [Deploy & Operations](docs/deploy.md).
 
-## 接入
+## Connect
 
 ```bash
 npx @kioku-memory/cli
 ```
 
-不带参数即可进入交互式向导：扫描本机已安装的 Coding Agent，选定后打开浏览器 `/authorize` 页面输入确认码批准，命令行为各工具写好配置，访问密钥明文全程不经过浏览器。
+Running with no arguments launches an interactive wizard that detects installed coding agents, opens `/authorize` in your browser to approve with a confirmation code, and writes client configs automatically—plaintext access keys never pass through the browser.
 
-| 平台 | 启动加载 | 每轮召回 | 会话摘要 | MCP 记忆工具 |
+| Platform | Boot Load | Per-Turn Recall | Session Summary | MCP Memory Tools |
 |---|:-:|:-:|:-:|:-:|
 | Claude Code | ● | ● | ● | ● |
 | Codex | ● | ● | ● | ● |
@@ -62,26 +68,34 @@ npx @kioku-memory/cli
 | OpenClaw | ● | ● | ● | ● |
 | DeepSeek Harness | ● | ● | ● | ● |
 | ZCode | ● | ● | ● | ● |
-| 任意 MCP 客户端 | — | — | — | ● |
+| Any MCP Client | — | — | — | ● |
 
-各平台插件与 `kioku run` 命令行维护在 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端点为 `/v1/mcp`（Streamable HTTP，提供 `kioku_boot`、`kioku_search`、`kioku_get`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials` 八个工具），完整 HTTP 契约见 `/v1/openapi.json`。
+Platform plugins and the `kioku` / `kioku run` CLI are maintained in [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins). The MCP endpoint is `/v1/mcp` (Streamable HTTP), exposing 9 tools: `kioku_boot`, `kioku_search`, `kioku_get`, `kioku_history`, `kioku_browse`, `kioku_create`, `kioku_update`, `kioku_delete`, and `kioku_list_credentials`. See `/v1/openapi.json` for the complete HTTP contract.
 
-## 开发
+## Internationalization
+
+Kioku supports **English (`en`)**, **Simplified Chinese (`zh-CN`)**, and **Traditional Chinese (`zh-TW`)** end to end:
+
+- **Web Console:** Detects browser language automatically and lets you switch anytime from the auth pages, user menu, or **Settings › Account & Sessions**.
+- **Server, MCP, Presence & Background Jobs:** Per-request responses honor `Accept-Language`; background summary extraction, organization prompts, and clients without a language header use the instance default language (configurable via `KIOKU_LOCALE` or **Settings › Account & Sessions**).
+- **CLI & Plugins:** Supports `--lang`, `kioku lang`, `KIOKU_LANG` / `KIOKU_LOCALE`, and interactive TUI language switching, forwarding `Accept-Language` on every request to keep server responses aligned.
+
+## Development
 
 ```bash
 scripts/bootstrap.sh && pnpm install
-pnpm dev                      # 后端 18920，管理界面 5173
-scripts/check.sh              # 门禁，与 CI 一致
+pnpm dev                      # Server on 18920, Web Console on 5173
+scripts/check.sh              # Local gate matching CI
 ```
 
-| 目录 | 内容 |
+| Directory | Contents |
 |---|---|
-| `apps/server` | 后端：Node 22 + Hono + zod-openapi + Drizzle + pg-boss（12 张扁平表） |
-| `apps/web` | 管理界面：Vue 3 + Nuxt UI 4（3+1 工作台，由后端托管） |
-| `packages/contracts` | 前后端共用的 zod 契约与纯工具函数 |
+| `apps/server` | Backend: Node 22 + Hono + zod-openapi + Drizzle + pg-boss (12 flat tables) |
+| `apps/web` | Web Console: Vue 3 + Nuxt UI 4 (3+1 workspace, served by the backend) |
+| `packages/contracts` | Shared zod schemas and pure utilities for server and web |
 
-规范见 [CONTRIBUTING.md](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md)，文档索引见 [docs/README.md](docs/README.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for contributor and agent conventions, [docs/README.md](docs/README.md) for the documentation index, and [CHANGELOG.md](CHANGELOG.md) for release history.
 
-## 许可证
+## License
 
-[Apache-2.0](LICENSE)。部分算法与设计灵感源自 [Lore](https://github.com/FFatTiger/lore)（MIT），声明见 [NOTICE](NOTICE)。
+[Apache-2.0](LICENSE). Selected algorithms and design ideas are inspired by [Lore](https://github.com/FFatTiger/lore) (MIT); see [NOTICE](NOTICE).

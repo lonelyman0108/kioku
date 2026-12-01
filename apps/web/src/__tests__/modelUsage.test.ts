@@ -3,8 +3,12 @@ import { readFileSync } from 'node:fs'
 import type { ModelUsageConfigResponse } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
-import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
+import modelUsageLogDetailPanelRaw from '../components/ModelUsageLogDetailPanel.vue?raw'
+import modelUsageSettingsRaw from '../components/ModelUsageSettings.vue?raw'
+import { resolveRawI18n } from './i18nTestUtils'
+
+const modelUsageLogDetailPanel = resolveRawI18n(modelUsageLogDetailPanelRaw)
+const modelUsageSettings = resolveRawI18n(modelUsageSettingsRaw)
 import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
 
 const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
@@ -512,11 +516,11 @@ describe('模型调用用量格式化与分页辅助函数', () => {
 
     // 详情面板仅对短 ID 使用等宽字体，并复用公共可点击状态标签 36px 触控热区
     expect(modelUsageLogDetailPanel).not.toContain('kv-action-btn font-mono')
-    expect(modelUsageLogDetailPanel).toContain(
-      '>筛选 <span class="font-mono">{{ item.dreamRunId }}</span>',
+    expect(modelUsageLogDetailPanel).toMatch(
+      />筛选\s+<span class="font-mono">\{\{ item\.dreamRunId \}\}<\/span>/,
     )
-    expect(modelUsageLogDetailPanel).toContain(
-      '>筛选 <span class="font-mono">{{ item.jobId }}</span>',
+    expect(modelUsageLogDetailPanel).toMatch(
+      />筛选\s+<span class="font-mono">\{\{ item\.jobId \}\}<\/span>/,
     )
     expect(modelUsageLogDetailPanel).toContain('k-tag is-info is-clickable')
   })

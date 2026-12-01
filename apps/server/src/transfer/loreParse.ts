@@ -1,9 +1,11 @@
 import {
   bootModeToPinned,
   CREDENTIAL_PLACEHOLDER_PREFIX,
+  DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   ENTRY_CONTENT_MAX,
   firstMarkdownHeading,
+  localizeContractMessage,
   LORE_BACKUP_FORMAT,
   normalizeProjectSlug,
   normalizeSlugList,
@@ -13,9 +15,11 @@ import {
   TOPICS_MAX,
   TopicTag,
   type BootMode,
+  type Locale,
 } from '@kioku/contracts'
 import { z } from 'zod'
 
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 const MAX_ROWS = 200_000
@@ -71,30 +75,57 @@ const BackupSchema = z.object({
   ),
 })
 
-function invalid(detail: string): MemoryError {
-  return new MemoryError(400, `Lore 导出的内容有误：${detail}`)
+function invalid(detail: string, locale: Locale): MemoryError {
+  return new MemoryError(400, t(locale, 'transfer.loreInvalidContent', { detail }))
 }
 
-function describeIssue(err: z.ZodError): string {
+function localizeLoreIssueMessage(message: string, locale: Locale): string {
+  if (locale === 'zh-CN') return message
+  if (message === '不能包含空字符') return t(locale, 'transfer.loreNoNullChar')
+  if (message === '时间格式不正确') return t(locale, 'transfer.loreInvalidTime')
+  if (message === '时间在未来') return t(locale, 'transfer.loreFutureTime')
+  if (message === '缺少这张表') return t(locale, 'transfer.loreMissingTable')
+  if (message === `超过 ${MAX_ROWS} 行`)
+    return t(locale, 'transfer.loreTooManyRows', { max: MAX_ROWS })
+  if (message === '缺少 tables') return t(locale, 'transfer.loreMissingTables')
+  return localizeContractMessage(message, locale)
+}
+
+function describeIssue(err: z.ZodError, locale: Locale): string {
   const issue = err.issues[0]
-  if (!issue) return '格式无效'
+  if (!issue) return t(locale, 'transfer.loreInvalidFormat')
   const path = issue.path.length ? `${issue.path.join('.')} ` : ''
-  return `${path}${issue.message}`
+  return `${path}${localizeLoreIssueMessage(issue.message, locale)}`
 }
 
-function rowsOf<T>(table: string, rows: unknown[], schema: z.ZodType<T>): T[] {
+function rowsOf<T>(table: string, rows: unknown[], schema: z.ZodType<T>, locale: Locale): T[] {
   return rows.map((row, i) => {
     const parsed = schema.safeParse(row)
-    if (!parsed.success) throw invalid(`${table} 第 ${i + 1} 行 ${describeIssue(parsed.error)}`)
+    if (!parsed.success) {
+      throw invalid(
+        t(locale, 'transfer.loreRowError', {
+          table,
+          row: i + 1,
+          detail: describeIssue(parsed.error, locale),
+        }),
+        locale,
+      )
+    }
     return parsed.data
   })
 }
 
-function uniqueBy<T>(table: string, rows: T[], keyOf: (row: T) => string): Map<string, T> {
+function uniqueBy<T>(
+  table: string,
+  rows: T[],
+  keyOf: (row: T) => string,
+  locale: Locale,
+): Map<string, T> {
   const seen = new Map<string, T>()
   rows.forEach((row, i) => {
     const key = keyOf(row)
-    if (seen.has(key)) throw invalid(`${table} 第 ${i + 1} 行与前面重复`)
+    if (seen.has(key))
+      throw invalid(t(locale, 'transfer.loreRowDuplicate', { table, row: i + 1 }), locale)
     seen.set(key, row)
   })
   return seen
@@ -200,22 +231,38 @@ export interface ParsedLoreResult {
   entries: ParsedLoreEntry[]
 }
 
-export function parseLoreToEntries(raw: unknown): ParsedLoreResult {
+export function parseLoreToEntries(
+  raw: unknown,
+  locale: Locale = DEFAULT_LOCALE,
+): ParsedLoreResult {
   if ((raw as { format?: unknown } | null)?.format !== LORE_BACKUP_FORMAT) {
-    throw new MemoryError(400, '不是 Lore 的导出文件')
+    throw new MemoryError(400, t(locale, 'transfer.loreNotExportFile'))
   }
   const backup = BackupSchema.safeParse(raw)
-  if (!backup.success) throw invalid(describeIssue(backup.error))
+  if (!backup.success) throw invalid(describeIssue(backup.error, locale), locale)
   const { tables } = backup.data
 
-  const nodes = uniqueBy('nodes', rowsOf('nodes', tables.nodes, NodeRow), (n) => n.uuid)
-  const edges = uniqueBy('edges', rowsOf('edges', tables.edges, EdgeRow), (e) => e.id)
-  const paths = uniqueBy('paths', rowsOf('paths', tables.paths, PathRow), (p) =>
-    JSON.stringify([p.domain, p.path]),
+  const nodes = uniqueBy(
+    'nodes',
+    rowsOf('nodes', tables.nodes, NodeRow, locale),
+    (n) => n.uuid,
+    locale,
   )
-  const memories = rowsOf('memories', tables.memories, MemoryRow)
+  const edges = uniqueBy(
+    'edges',
+    rowsOf('edges', tables.edges, EdgeRow, locale),
+    (e) => e.id,
+    locale,
+  )
+  const paths = uniqueBy(
+    'paths',
+    rowsOf('paths', tables.paths, PathRow, locale),
+    (p) => JSON.stringify([p.domain, p.path]),
+    locale,
+  )
+  const memories = rowsOf('memories', tables.memories, MemoryRow, locale)
   // 校验旧版导出表结构兼容性，但不再将无向量时代的 glossary_keywords 灌入 entries.topics
-  rowsOf('glossary_keywords', tables.glossary_keywords, KeywordRow)
+  rowsOf('glossary_keywords', tables.glossary_keywords, KeywordRow, locale)
 
   const currentByNode = new Map<string, { content: string | null; at: number; id: bigint }>()
   for (const m of memories) {
@@ -248,9 +295,9 @@ export function parseLoreToEntries(raw: unknown): ParsedLoreResult {
 
     let skippedReason: string | null = null
     if (!content.trim()) {
-      skippedReason = '节点正文为空'
+      skippedReason = t(locale, 'transfer.loreEmptyContent')
     } else if (content.length > ENTRY_CONTENT_MAX) {
-      skippedReason = `正文超过 ${ENTRY_CONTENT_MAX} 字上限`
+      skippedReason = t(locale, 'transfer.loreContentTooLong', { max: ENTRY_CONTENT_MAX })
     }
 
     const heading = content ? firstMarkdownHeading(content) : null
