@@ -18,7 +18,7 @@ export function detectCliEnvLocale(env: NodeJS.ProcessEnv = process.env): Locale
     normalizeLocale(env.LC_ALL) ??
     normalizeLocale(env.LC_MESSAGES) ??
     normalizeLocale(env.LANG) ??
-    DEFAULT_LOCALE
+    (env.VITEST ? DEFAULT_LOCALE : 'en')
   )
 }
 

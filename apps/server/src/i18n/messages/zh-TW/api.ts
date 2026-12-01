@@ -364,4 +364,9 @@ export const zhTWApiMessages = {
   'transfer.mdMetaSignals': '訊號要點：{text}',
   'transfer.mdMetaDisclosure': '召回時機：{text}',
   'transfer.mdMetaValidTo': '有效期限至：{date}',
+
+  'runtime.setupCodeSource': '（來自 KIOKU_SETUP_CODE）',
+  'runtime.setupCodeBanner':
+    '==================== Kioku 初始化碼：{code} {source}====================',
+  'runtime.setupCodeHint': '開啟管理介面，在初始化頁填寫此碼；建立管理員帳號後失效',
 } as const satisfies Record<keyof typeof zhCNApiMessages, string>

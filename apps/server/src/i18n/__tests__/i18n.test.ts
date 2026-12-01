@@ -82,8 +82,9 @@ describe('服务端多语言词典与核心函数', () => {
     )
   })
 
-  it('getEnvDefaultLocale 按 KIOKU_LOCALE > KIOKU_LANG > zh-CN 优先级解析', () => {
-    expect(getEnvDefaultLocale({})).toBe('zh-CN')
+  it('getEnvDefaultLocale 按 KIOKU_LOCALE > KIOKU_LANG > 生产默认 en（测试默认 zh-CN）解析', () => {
+    expect(getEnvDefaultLocale({})).toBe('en')
+    expect(getEnvDefaultLocale({ VITEST: 'true' })).toBe('zh-CN')
     expect(getEnvDefaultLocale({ KIOKU_LANG: 'en_US.UTF-8' })).toBe('en')
     expect(getEnvDefaultLocale({ KIOKU_LOCALE: 'zh-TW', KIOKU_LANG: 'en' })).toBe('zh-TW')
     expect(getEnvDefaultLocale({ KIOKU_LOCALE: 'ja-JP', KIOKU_LANG: 'zh_HK' })).toBe('zh-TW')

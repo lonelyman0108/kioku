@@ -1456,7 +1456,8 @@ export function classifyModelError(err: unknown, locale: Locale = DEFAULT_LOCALE
       err.name === 'TimeoutError' ||
       err.name === 'AbortError' ||
       err.message.includes('超时') ||
-      /timeout/i.test(err.message)
+      err.message.includes('逾時') ||
+      /timed?\s*out/i.test(err.message)
     ) {
       return t(locale, 'agent.dream.captureModelTimeout')
     }

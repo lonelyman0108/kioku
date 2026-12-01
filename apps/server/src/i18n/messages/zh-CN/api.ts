@@ -361,4 +361,9 @@ export const zhCNApiMessages = {
   'transfer.mdMetaSignals': '信号要点：{text}',
   'transfer.mdMetaDisclosure': '召回时机：{text}',
   'transfer.mdMetaValidTo': '有效期至：{date}',
+
+  'runtime.setupCodeSource': '（来自 KIOKU_SETUP_CODE）',
+  'runtime.setupCodeBanner':
+    '==================== Kioku 初始化码：{code} {source}====================',
+  'runtime.setupCodeHint': '打开管理界面，在初始化页填写这个码；建好管理员账号之后作废',
 } as const

@@ -427,4 +427,10 @@ export const enApiMessages = {
   'transfer.mdMetaSignals': 'Signals: {text}',
   'transfer.mdMetaDisclosure': 'Recall hint: {text}',
   'transfer.mdMetaValidTo': 'Valid until: {date}',
+
+  'runtime.setupCodeSource': '(from KIOKU_SETUP_CODE) ',
+  'runtime.setupCodeBanner':
+    '==================== Kioku Setup Code: {code} {source}====================',
+  'runtime.setupCodeHint':
+    'Open the web console and enter this code on the setup page; it expires once the owner account is created.',
 } as const satisfies Record<keyof typeof zhCNApiMessages, string>

@@ -51,8 +51,9 @@ describe('kioku-ctl 三语词典与参数解析', () => {
     }
   })
 
-  it('环境变量按 KIOKU_LOCALE > KIOKU_LANG > LC_ALL > LC_MESSAGES > LANG > zh-CN 解析', () => {
-    expect(detectCliEnvLocale({})).toBe('zh-CN')
+  it('环境变量按 KIOKU_LOCALE > KIOKU_LANG > LC_ALL > LC_MESSAGES > LANG > 生产默认 en（测试默认 zh-CN）解析', () => {
+    expect(detectCliEnvLocale({})).toBe('en')
+    expect(detectCliEnvLocale({ VITEST: 'true' })).toBe('zh-CN')
     expect(detectCliEnvLocale({ LANG: 'en_US.UTF-8' })).toBe('en')
     expect(detectCliEnvLocale({ LANG: 'en_US.UTF-8', LC_MESSAGES: 'zh_TW.UTF-8' })).toBe('zh-TW')
     expect(
@@ -75,7 +76,8 @@ describe('kioku-ctl 三语词典与参数解析', () => {
         KIOKU_LOCALE: 'zh-HK',
       }),
     ).toBe('zh-TW')
-    expect(detectCliEnvLocale({ LANG: 'fr_FR.UTF-8' })).toBe('zh-CN')
+    expect(detectCliEnvLocale({ LANG: 'fr_FR.UTF-8' })).toBe('en')
+    expect(detectCliEnvLocale({ LANG: 'fr_FR.UTF-8', VITEST: 'true' })).toBe('zh-CN')
   })
 
   it('extractLocaleOption 与 resolveCliLocale 正确处理 --lang / --locale 及错误提示', () => {

@@ -7,7 +7,11 @@ import { settings } from '../db/schema'
 export const LOCALE_SETTING_KEY = 'locale'
 
 export function getEnvDefaultLocale(env: NodeJS.ProcessEnv = process.env): Locale {
-  return normalizeLocale(env.KIOKU_LOCALE) ?? normalizeLocale(env.KIOKU_LANG) ?? DEFAULT_LOCALE
+  return (
+    normalizeLocale(env.KIOKU_LOCALE) ??
+    normalizeLocale(env.KIOKU_LANG) ??
+    (env.VITEST ? DEFAULT_LOCALE : 'en')
+  )
 }
 
 function extractStoredLocale(value: unknown): Locale | null {

@@ -72,10 +72,10 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     const opened = gate.isOpen
     const code = gate.open()
     if (opened) return
-    const source = config.setupCode ? '（来自 KIOKU_SETUP_CODE）' : ''
+    const source = config.setupCode ? t(runtimeLocale, 'runtime.setupCodeSource') : ''
     log('')
-    log(`==================== Kioku 初始化码：${code} ${source}====================`)
-    log('打开管理界面，在初始化页填写这个码；建好管理员账号之后作废')
+    log(t(runtimeLocale, 'runtime.setupCodeBanner', { code, source }))
+    log(t(runtimeLocale, 'runtime.setupCodeHint'))
     log('')
   }
 

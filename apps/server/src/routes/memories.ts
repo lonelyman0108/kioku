@@ -187,6 +187,7 @@ export function memoryRoutes(entries: EntryService) {
       c.json(
         await entries.planCapture(c.get('console'), c.req.valid('json'), {
           signal: c.req.raw.signal,
+          locale: localeOf(c),
         }),
         200,
       ),
@@ -270,6 +271,7 @@ export function memoryRoutes(entries: EntryService) {
           try {
             const result = await entries.previewSingleTidy(shortId, {
               signal: controller.signal,
+              locale,
               onStage: (stage, message) => {
                 void stream
                   .writeSSE({ event: 'stage', data: JSON.stringify({ stage, message }) })
@@ -302,6 +304,7 @@ export function memoryRoutes(entries: EntryService) {
       }
       const preview = await entries.previewSingleTidy(shortId, {
         signal: c.req.raw.signal,
+        locale,
       })
       return c.json(SingleTidyPreviewResponse.parse(preview), 200)
     })
@@ -320,6 +323,7 @@ export function memoryRoutes(entries: EntryService) {
       c.json(
         await entries.crossCheckEntry(c.req.valid('param').shortId, {
           signal: c.req.raw.signal,
+          locale: localeOf(c),
         }),
         200,
       ),

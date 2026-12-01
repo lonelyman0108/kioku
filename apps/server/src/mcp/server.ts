@@ -210,7 +210,7 @@ export function createKiokuMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const detail = await entries.get(key, args.id)
+        const detail = await entries.get(key, args.id, { locale })
         const text = formatEntryDetail(detail, {
           view: args.view,
           section: args.section,
@@ -279,11 +279,16 @@ export function createKiokuMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const res = await entries.history(key, args.id, {
-          limit: args.limit ?? 10,
-          ...(args.version !== undefined ? { version: args.version } : {}),
-          includeSnapshots: args.version !== undefined,
-        })
+        const res = await entries.history(
+          key,
+          args.id,
+          {
+            limit: args.limit ?? 10,
+            ...(args.version !== undefined ? { version: args.version } : {}),
+            includeSnapshots: args.version !== undefined,
+          },
+          locale,
+        )
         return {
           text: formatEntryHistory(args.id, res, args.version, locale),
           structuredContent: res,
@@ -333,7 +338,7 @@ export function createKiokuMcpServer(
           },
           locale,
         )
-        const res = await entries.browse(key, parsed)
+        const res = await entries.browse(key, parsed, locale)
         return { text: formatBrowseResponse(res, locale), structuredContent: res }
       }, locale),
   )
@@ -400,7 +405,7 @@ export function createKiokuMcpServer(
           },
           locale,
         )
-        const created = await entries.create(key, parsed)
+        const created = await entries.create(key, parsed, locale)
         return { text: formatEntryDetail(created, { locale }), structuredContent: created }
       }, locale),
   )
@@ -509,7 +514,7 @@ export function createKiokuMcpServer(
           },
           locale,
         )
-        const updated = await entries.update(key, args.id, parsed)
+        const updated = await entries.update(key, args.id, parsed, locale)
         return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
       }, locale),
   )
@@ -545,6 +550,7 @@ export function createKiokuMcpServer(
             ? { expectedVersion: args.expected_version }
             : {}),
           ...(changeSummary !== undefined ? { changeSummary } : {}),
+          locale,
         })
         return {
           text: t(locale, 'agent.mcp.deleted', { id: args.id }),

@@ -247,14 +247,14 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
     .openapi(applyRoute, async (c) => {
       const { id } = c.req.valid('param')
       const body = c.req.valid('json')
-      return c.json(await entries.applySuggestion(id, body), 200)
+      return c.json(await entries.applySuggestion(id, body, localeOf(c)), 200)
     })
     .openapi(batchApplyRoute, async (c) => {
       const body = c.req.valid('json')
-      return c.json(await entries.applySuggestionsBatch(body), 200)
+      return c.json(await entries.applySuggestionsBatch(body, localeOf(c)), 200)
     })
     .openapi(dismissRoute, async (c) => {
-      await entries.dismissSuggestion(c.req.valid('param').id)
+      await entries.dismissSuggestion(c.req.valid('param').id, localeOf(c))
       return c.body(null, 204)
     })
     .openapi(reviseRoute, async (c) => {

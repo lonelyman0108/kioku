@@ -117,7 +117,7 @@ import {
 import type { KeyPrincipal } from '../http/env'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
-import { CONTEXT_RESERVE, GUIDANCE, HOST_CONTEXT_LIMIT } from '../lifecycle/lifecycle'
+import { CONTEXT_RESERVE, getGuidance, HOST_CONTEXT_LIMIT } from '../lifecycle/lifecycle'
 import {
   carryForwardTidyCheckedVersions,
   markTidyCheckedVersion,
@@ -3635,7 +3635,7 @@ export class EntryService {
 
   async crossCheckEntry(
     shortId: string,
-    options?: { signal?: AbortSignal | undefined },
+    options?: { signal?: AbortSignal | undefined; locale?: Locale | undefined },
   ): Promise<SingleCrossCheckResponse> {
     return runSingleCrossCheck(this.db, this.masterKey, shortId, options)
   }
@@ -3683,19 +3683,21 @@ export class EntryService {
       (effectiveRuntime ? HOST_CONTEXT_LIMIT[effectiveRuntime] : undefined) ??
       (keyRuntime ? HOST_CONTEXT_LIMIT[keyRuntime] : undefined) ??
       null
+    const guidance = getGuidance(locale)
     const fullBudget = Math.min(
       BOOT_CHAR_BUDGET,
-      hostLimit ? Math.max(hostLimit - GUIDANCE.length - CONTEXT_RESERVE, 1_000) : BOOT_CHAR_BUDGET,
+      hostLimit ? Math.max(hostLimit - guidance.length - CONTEXT_RESERVE, 1_000) : BOOT_CHAR_BUDGET,
     )
 
     const detailed = await compileBootDetailed(this.db, targetScope, {
       focus,
       budget: fullBudget,
       catalogBudget: BOOT_CATALOG_BUDGET,
+      locale,
     })
     const effectiveCatalogBudget = computeEffectiveCatalogBudget(
       hostLimit,
-      GUIDANCE.length,
+      guidance.length,
       detailed.usedFullChars,
     )
     const { usedChars: usedCatalogChars } = selectCatalogLines(
@@ -3703,8 +3705,9 @@ export class EntryService {
       detailed.boot.omittedItems,
       effectiveCatalogBudget,
     )
-    const rendered = formatBootBlock(detailed.boot, GUIDANCE, {
+    const rendered = formatBootBlock(detailed.boot, guidance, {
       catalogBudget: effectiveCatalogBudget,
+      locale,
     })
     return {
       keyName,
