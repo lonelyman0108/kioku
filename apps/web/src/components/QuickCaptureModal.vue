@@ -16,8 +16,10 @@ import {
   EntryTitle,
   extractMarkdownHeadings,
   lintEntryHygiene,
+  localizeContractMessage,
   NewEntryTitle,
   normalizeSlugList,
+  PINNED_FULL_SOFT_WARN_CHARS,
   TOPICS_MAX,
   TopicTag,
   type BootMode,
@@ -43,6 +45,7 @@ import {
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { replaceMatchAtRange } from '../credentials'
+import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
@@ -61,12 +64,12 @@ import NoteLine from './ui/NoteLine.vue'
 
 const END_SECTION = '__end__'
 
-const PATCH_KIND_LABELS: Record<CapturePatchKind, string> = {
-  insert_under_heading: '小节插入',
-  append: '文末追加',
-  replace: '局部替换',
-  create: '新建记忆',
-  noop: '无需重复',
+const PATCH_KIND_KEYS: Record<CapturePatchKind, WebMessageKey> = {
+  insert_under_heading: 'memories.capture.patchInsertHeading',
+  append: 'memories.capture.patchAppend',
+  replace: 'memories.capture.patchReplace',
+  create: 'memories.capture.patchCreate',
+  noop: 'memories.capture.patchNoop',
 }
 
 const PATCH_KIND_ICONS: Record<CapturePatchKind, string> = {
@@ -199,52 +202,40 @@ function abortPending() {
   }
 }
 
+const emptyScope = (): SceneScopeValue => ({ envs: [], realms: [], projects: [], runtimes: [] })
+
 function resetState(prefill: string) {
   abortPending()
   step.value = 'input'
   rawText.value = prefill
-  plan.value = null
-  error.value = null
-  versionConflict.value = false
-  loadingHint.value = ''
+  plan.value = error.value = patchHeading.value = targetShortId.value = targetVersion.value = null
+  planProposedChangeSummary.value = captureTarget.value = null
+  versionConflict.value = manualAppendActive.value = editingDiff.value = applyBusy.value = false
+  editingMeta.value = plainConfirmOpen.value = discardConfirmOpen.value = false
+  captureModalOpen.value = false
+  loadingHint.value = reason.value = beforeContent.value = draftContent.value = ''
+  baselineDraft.value = ''
   viewAction.value = 'update'
   patchKind.value = 'append'
-  patchHeading.value = null
-  reason.value = ''
-  targetShortId.value = null
-  targetVersion.value = null
-  beforeContent.value = ''
-  draftContent.value = ''
-  baselineDraft.value = ''
-  manualAppendActive.value = false
   selectedSection.value = END_SECTION
-  editingDiff.value = false
-  applyBusy.value = false
   adoptMeta.value = true
-  editingMeta.value = false
-  planProposedChangeSummary.value = null
-  metaBaseline.title = props.targetEntry?.title ?? ''
-  metaBaseline.summary = ''
-  metaBaseline.disclosure = ''
-  metaBaseline.envs = []
-  metaBaseline.realms = []
-  metaBaseline.projects = []
-  metaBaseline.runtimes = []
-  metaDraft.title = props.targetEntry?.title ?? ''
-  metaDraft.summary = ''
-  metaDraft.disclosure = ''
-  metaDraft.changeSummary = ''
-  metaScope.value = { envs: [], realms: [], projects: [], runtimes: [] }
-  createForm.title = ''
-  createForm.content = ''
-  createForm.disclosure = ''
-  createForm.topics = []
-  createForm.bootMode = 'none'
-  createScope.value = { envs: [], realms: [], projects: [], runtimes: [] }
-  plainConfirmOpen.value = false
-  discardConfirmOpen.value = false
-  captureModalOpen.value = false
-  captureTarget.value = null
+  const initTitle = props.targetEntry?.title ?? ''
+  Object.assign(metaBaseline, {
+    title: initTitle,
+    summary: '',
+    disclosure: '',
+    ...emptyScope(),
+  })
+  Object.assign(metaDraft, { title: initTitle, summary: '', disclosure: '', changeSummary: '' })
+  metaScope.value = emptyScope()
+  Object.assign(createForm, {
+    title: '',
+    content: '',
+    disclosure: '',
+    topics: [],
+    bootMode: 'none' as BootMode,
+  })
+  createScope.value = emptyScope()
 }
 
 async function focusInput() {
@@ -307,8 +298,11 @@ const targetHeadings = computed(() => {
 })
 
 const sectionOptions = computed(() => [
-  ...targetHeadings.value.map((h) => ({ label: `## ${h}（小节末）`, value: h })),
-  { label: '文档末尾', value: END_SECTION },
+  ...targetHeadings.value.map((h) => ({
+    label: t('memories.capture.sectionEndOption', { heading: h }),
+    value: h,
+  })),
+  { label: t('memories.capture.docEndOption'), value: END_SECTION },
 ])
 
 const showSectionPicker = computed(
@@ -319,11 +313,10 @@ const showSectionPicker = computed(
 )
 
 const patchBadgeText = computed(() => {
-  const base = PATCH_KIND_LABELS[patchKind.value]
-  if (patchKind.value === 'insert_under_heading' && patchHeading.value) {
-    return `${base} · ${patchHeading.value}`
-  }
-  return base
+  const base = t(PATCH_KIND_KEYS[patchKind.value])
+  return patchKind.value === 'insert_under_heading' && patchHeading.value
+    ? `${base} · ${patchHeading.value}`
+    : base
 })
 
 const hasCustomDraft = computed(
@@ -356,7 +349,10 @@ function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
   } else {
     draftContent.value = replaceMatchAtRange(draftContent.value, target.match, payload.placeholder)
   }
-  toast.add({ title: `已转存并替换为 ${payload.placeholder}`, color: 'success' })
+  toast.add({
+    title: t('memories.capture.credReplacedToast', { placeholder: payload.placeholder }),
+    color: 'success',
+  })
 }
 
 function requestRunCapturePlan() {
@@ -383,11 +379,16 @@ const integrity = computed<CaptureIntegrity | null>(() => {
 const integrityWarning = computed(() => {
   const check = integrity.value
   if (!check || (check.intact && !check.severeShrink)) return null
+  const sep = t('memories.capture.listSep')
   const parts: string[] = []
-  if (check.missingLinks.length) parts.push(`缺失双链 ${check.missingLinks.join('、')}`)
-  if (check.missingCreds.length) parts.push(`缺失凭据占位符 ${check.missingCreds.join('、')}`)
-  if (check.severeShrink) parts.push('正文篇幅显著缩减')
-  return parts.join('；') || '检测到引用完整性异常，建议核对或改为文末追加'
+  if (check.missingLinks.length) {
+    parts.push(t('memories.capture.missingLinks', { list: check.missingLinks.join(sep) }))
+  }
+  if (check.missingCreds.length) {
+    parts.push(t('memories.capture.missingCreds', { list: check.missingCreds.join(sep) }))
+  }
+  if (check.severeShrink) parts.push(t('memories.capture.severeShrink'))
+  return parts.join(t('memories.capture.warnSep')) || t('memories.capture.integrityFallback')
 })
 
 const showGuardStrip = computed(() => {
@@ -415,12 +416,16 @@ interface MetaDiffRow {
 const metaChanges = computed<MetaDiffRow[]>(() => {
   if (step.value !== 'preview' || viewAction.value !== 'update') return []
   const list: MetaDiffRow[] = []
+  const sep = t('memories.capture.listSep')
+  const unset = t('memories.capture.valueUnset')
+  const cleared = t('memories.capture.valueCleared')
+  const anyVal = t('memories.capture.valueUnlimited')
   const normTitle = metaDraft.title.trim()
   if (normTitle && normTitle !== metaBaseline.title) {
     list.push({
       key: 'title',
-      label: '标题',
-      before: metaBaseline.title || '未设置',
+      label: t('memories.capture.fieldTitle'),
+      before: metaBaseline.title || unset,
       after: normTitle,
     })
   }
@@ -428,52 +433,37 @@ const metaChanges = computed<MetaDiffRow[]>(() => {
   if (normSummary !== metaBaseline.summary.trim()) {
     list.push({
       key: 'summary',
-      label: '现行概要',
-      before: metaBaseline.summary.trim() || '未设置',
-      after: normSummary || '已清空',
+      label: t('memories.capture.fieldSummary'),
+      before: metaBaseline.summary.trim() || unset,
+      after: normSummary || cleared,
     })
   }
   const normDisclosure = metaDraft.disclosure.trim()
   if (normDisclosure !== metaBaseline.disclosure.trim()) {
     list.push({
       key: 'disclosure',
-      label: '召回时机',
-      before: metaBaseline.disclosure.trim() || '未设置',
-      after: normDisclosure || '已清空',
+      label: t('memories.capture.fieldRecallCue'),
+      before: metaBaseline.disclosure.trim() || unset,
+      after: normDisclosure || cleared,
     })
   }
-  if (!sameList(metaScope.value.envs, metaBaseline.envs)) {
+  const pushScope = (
+    key: keyof SceneScopeValue,
+    labelKey: WebMessageKey,
+    fmt: (v: string) => string = (v) => v,
+  ) => {
+    if (sameList(metaScope.value[key], metaBaseline[key])) return
     list.push({
-      key: 'envs',
-      label: '环境',
-      before: metaBaseline.envs.map(envDisplayName).join('、') || '不限',
-      after: normalizeSlugList(metaScope.value.envs).map(envDisplayName).join('、') || '不限',
+      key,
+      label: t(labelKey),
+      before: metaBaseline[key].map(fmt).join(sep) || anyVal,
+      after: normalizeSlugList(metaScope.value[key]).map(fmt).join(sep) || anyVal,
     })
   }
-  if (!sameList(metaScope.value.realms, metaBaseline.realms)) {
-    list.push({
-      key: 'realms',
-      label: '场域',
-      before: metaBaseline.realms.join('、') || '不限',
-      after: normalizeSlugList(metaScope.value.realms).join('、') || '不限',
-    })
-  }
-  if (!sameList(metaScope.value.projects, metaBaseline.projects)) {
-    list.push({
-      key: 'projects',
-      label: '项目',
-      before: metaBaseline.projects.join('、') || '不限',
-      after: normalizeSlugList(metaScope.value.projects).join('、') || '不限',
-    })
-  }
-  if (!sameList(metaScope.value.runtimes, metaBaseline.runtimes)) {
-    list.push({
-      key: 'runtimes',
-      label: '客户端',
-      before: metaBaseline.runtimes.map(runtimeName).join('、') || '不限',
-      after: normalizeSlugList(metaScope.value.runtimes).map(runtimeName).join('、') || '不限',
-    })
-  }
+  pushScope('envs', 'memories.capture.fieldEnvs', envDisplayName)
+  pushScope('realms', 'memories.capture.fieldRealms')
+  pushScope('projects', 'memories.capture.fieldProjects')
+  pushScope('runtimes', 'memories.capture.fieldRuntimes', runtimeName)
   return list
 })
 
@@ -489,29 +479,36 @@ const hasDiffChanges = computed(
 
 const hasAnyUpdateChanges = computed(() => hasDiffChanges.value || hasEffectiveMetaAdoption.value)
 
+const contractMsg = (msg: string | undefined, fallback: WebMessageKey) =>
+  msg ? localizeContractMessage(msg, activeLocale.value) : t(fallback)
+
 const mergeValidationProblem = computed(() => {
   if (viewAction.value !== 'update') return null
-  if (!draftContent.value.trim()) return '正文不能为空'
+  if (!draftContent.value.trim()) return t('memories.capture.contentRequired')
   if (draftContent.value.length > ENTRY_CONTENT_MAX) {
-    return `正文最多 ${ENTRY_CONTENT_MAX} 个字符`
+    return t('memories.capture.contentTooLong', { max: ENTRY_CONTENT_MAX })
   }
   if (hasEffectiveMetaAdoption.value || editingMeta.value) {
     if (metaDraft.title.trim() !== metaBaseline.title) {
-      const parsed = EntryTitle.safeParse(metaDraft.title)
-      if (!parsed.success) return parsed.error.issues[0]?.message ?? '标题格式有误'
+      const p = EntryTitle.safeParse(metaDraft.title)
+      if (!p.success)
+        return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidTitle')
     }
     if (metaDraft.summary.trim()) {
-      const parsed = EntrySummary.safeParse(metaDraft.summary)
-      if (!parsed.success) return parsed.error.issues[0]?.message ?? '现行概要格式有误'
+      const p = EntrySummary.safeParse(metaDraft.summary)
+      if (!p.success)
+        return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidSummary')
     }
     if (metaDraft.disclosure.trim()) {
-      const parsed = Disclosure.safeParse(metaDraft.disclosure)
-      if (!parsed.success) return parsed.error.issues[0]?.message ?? '召回时机格式有误'
+      const p = Disclosure.safeParse(metaDraft.disclosure)
+      if (!p.success)
+        return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidRecallCue')
     }
   }
   if (metaDraft.changeSummary.trim()) {
-    const parsed = ChangeSummary.safeParse(metaDraft.changeSummary)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '变更说明格式有误'
+    const p = ChangeSummary.safeParse(metaDraft.changeSummary)
+    if (!p.success)
+      return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidChangeNote')
   }
   return null
 })
@@ -519,21 +516,24 @@ const mergeValidationProblem = computed(() => {
 const createValidationProblem = computed(() => {
   if (viewAction.value !== 'create') return null
   if (createForm.title.trim()) {
-    const parsed = NewEntryTitle.safeParse(createForm.title)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '标题格式有误'
+    const p = NewEntryTitle.safeParse(createForm.title)
+    if (!p.success) return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidTitle')
   }
   if (createForm.disclosure.trim()) {
-    const parsed = Disclosure.safeParse(createForm.disclosure)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '召回时机格式有误'
+    const p = Disclosure.safeParse(createForm.disclosure)
+    if (!p.success)
+      return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidRecallCue')
   }
-  if (!createForm.content.trim()) return '正文不能为空'
+  if (!createForm.content.trim()) return t('memories.capture.contentRequired')
   if (createForm.content.length > ENTRY_CONTENT_MAX) {
-    return `正文最多 ${ENTRY_CONTENT_MAX} 个字符`
+    return t('memories.capture.contentTooLong', { max: ENTRY_CONTENT_MAX })
   }
-  if (createForm.topics.length > TOPICS_MAX) return `主题标签最多 ${TOPICS_MAX} 个`
+  if (createForm.topics.length > TOPICS_MAX) {
+    return t('memories.capture.topicsTooMany', { max: TOPICS_MAX })
+  }
   for (const tag of createForm.topics) {
-    const parsed = TopicTag.safeParse(tag)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '主题标签格式有误'
+    const p = TopicTag.safeParse(tag)
+    if (!p.success) return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidTopic')
   }
   return null
 })
@@ -558,19 +558,22 @@ const canConfirmCreate = computed(
 )
 
 function resetMetaFromCandidate(cand: CaptureCandidate | null) {
-  metaBaseline.title = cand?.title ?? props.targetEntry?.title ?? ''
-  metaBaseline.summary = cand?.summary ?? ''
-  metaBaseline.disclosure = cand?.disclosure ?? ''
-  metaBaseline.envs = normalizeSlugList(cand?.envs)
-  metaBaseline.realms = normalizeSlugList(cand?.realms)
-  metaBaseline.projects = normalizeSlugList(cand?.projects)
-  metaBaseline.runtimes = normalizeSlugList(cand?.runtimes)
-
-  metaDraft.title = metaBaseline.title
-  metaDraft.summary = metaBaseline.summary
-  metaDraft.disclosure = metaBaseline.disclosure
+  Object.assign(metaBaseline, {
+    title: cand?.title ?? props.targetEntry?.title ?? '',
+    summary: cand?.summary ?? '',
+    disclosure: cand?.disclosure ?? '',
+    envs: normalizeSlugList(cand?.envs),
+    realms: normalizeSlugList(cand?.realms),
+    projects: normalizeSlugList(cand?.projects),
+    runtimes: normalizeSlugList(cand?.runtimes),
+  })
+  Object.assign(metaDraft, {
+    title: metaBaseline.title,
+    summary: metaBaseline.summary,
+    disclosure: metaBaseline.disclosure,
+    changeSummary: '',
+  })
   planProposedChangeSummary.value = null
-  metaDraft.changeSummary = ''
   metaScope.value = {
     envs: [...metaBaseline.envs],
     realms: [...metaBaseline.realms],
@@ -607,33 +610,15 @@ function restorePlanTargetState(res: CapturePlanResponse) {
   resetMetaFromCandidate(targetCand)
 
   metaDraft.title = res.proposedTitle ?? metaBaseline.title
-  metaDraft.summary =
-    res.proposedSummary !== undefined && res.proposedSummary !== null
-      ? res.proposedSummary
-      : metaBaseline.summary
-  metaDraft.disclosure =
-    res.proposedDisclosure !== undefined && res.proposedDisclosure !== null
-      ? res.proposedDisclosure
-      : metaBaseline.disclosure
+  metaDraft.summary = res.proposedSummary ?? metaBaseline.summary
+  metaDraft.disclosure = res.proposedDisclosure ?? metaBaseline.disclosure
   planProposedChangeSummary.value = res.proposedChangeSummary ?? null
   metaDraft.changeSummary = res.proposedChangeSummary ?? ''
   metaScope.value = {
-    envs:
-      res.proposedEnvs !== undefined && res.proposedEnvs !== null
-        ? [...res.proposedEnvs]
-        : [...metaBaseline.envs],
-    realms:
-      res.proposedRealms !== undefined && res.proposedRealms !== null
-        ? [...res.proposedRealms]
-        : [...metaBaseline.realms],
-    projects:
-      res.proposedProjects !== undefined && res.proposedProjects !== null
-        ? [...res.proposedProjects]
-        : [...metaBaseline.projects],
-    runtimes:
-      res.proposedRuntimes !== undefined && res.proposedRuntimes !== null
-        ? [...res.proposedRuntimes]
-        : [...metaBaseline.runtimes],
+    envs: [...(res.proposedEnvs ?? metaBaseline.envs)],
+    realms: [...(res.proposedRealms ?? metaBaseline.realms)],
+    projects: [...(res.proposedProjects ?? metaBaseline.projects)],
+    runtimes: [...(res.proposedRuntimes ?? metaBaseline.runtimes)],
   }
 }
 
@@ -641,11 +626,13 @@ function applyPlanResponse(res: CapturePlanResponse) {
   plan.value = res
   restorePlanTargetState(res)
 
-  createForm.title = res.proposedNew.title
-  createForm.content = res.proposedNew.content
-  createForm.disclosure = res.proposedNew.disclosure ?? ''
-  createForm.topics = [...res.proposedNew.topics]
-  createForm.bootMode = res.proposedNew.isPinned ? 'full' : 'none'
+  Object.assign(createForm, {
+    title: res.proposedNew.title,
+    content: res.proposedNew.content,
+    disclosure: res.proposedNew.disclosure ?? '',
+    topics: [...res.proposedNew.topics],
+    bootMode: res.proposedNew.isPinned ? ('full' as const) : ('none' as const),
+  })
   createScope.value = {
     envs: [...res.proposedNew.envs],
     realms: [...res.proposedNew.realms],
@@ -666,12 +653,12 @@ async function runCapturePlan(targetId?: string) {
   const effectiveTargetId = targetId ?? props.targetEntry?.shortId
   loadingReturnStep = step.value === 'preview' ? 'preview' : 'input'
   loadingHint.value = isRefineMode.value
-    ? '正在按说明生成修订方案'
+    ? t('memories.capture.loadingRefine')
     : targetId
-      ? '正在按所选目标重新生成修改方案'
+      ? t('memories.capture.loadingRetarget')
       : hasChatModel.value
-        ? '正在检索相关记忆并生成归并方案'
-        : '正在检索候选目标记忆'
+        ? t('memories.capture.loadingMatchLlm')
+        : t('memories.capture.loadingMatchManual')
   error.value = null
   versionConflict.value = false
   step.value = 'loading'
@@ -696,8 +683,8 @@ async function runCapturePlan(targetId?: string) {
       err instanceof ApiError
         ? err.message
         : isRefineMode.value
-          ? '生成修订方案失败，请重试'
-          : '匹配失败，请重试'
+          ? t('memories.capture.planRefineFailed')
+          : t('memories.capture.planMatchFailed')
     step.value = loadingReturnStep
   }
 }
@@ -785,7 +772,7 @@ async function selectCandidate(cand: CaptureCandidate) {
   versionConflict.value = false
   resetMetaFromCandidate(cand)
   applyLocalAppend(cand.content, null)
-  reason.value = `已切换目标「${cand.title}」，将在文档末尾直接追加。`
+  reason.value = t('memories.capture.reasonSwitchedTarget', { title: cand.title })
 }
 
 async function onSectionChange(value: string) {
@@ -796,7 +783,9 @@ async function onSectionChange(value: string) {
   if (!beforeContent.value) return
   const heading = value === END_SECTION ? null : value
   applyLocalAppend(beforeContent.value, heading)
-  reason.value = heading ? `将在「${heading}」小节末尾直接追加。` : '将在文档末尾直接追加。'
+  reason.value = heading
+    ? t('memories.capture.reasonAppendHeading', { heading })
+    : t('memories.capture.reasonAppendEnd')
 }
 
 async function switchToAppend() {
@@ -809,7 +798,7 @@ async function switchToAppend() {
   error.value = null
   versionConflict.value = false
   applyLocalAppend(beforeContent.value, null)
-  reason.value = `已切换为文末追加至「${targetTitle.value}」。`
+  reason.value = t('memories.capture.reasonSwitchedAppend', { title: targetTitle.value })
 }
 
 async function switchToCreate() {
@@ -821,7 +810,7 @@ async function switchToCreate() {
   editingDiff.value = false
   error.value = null
   versionConflict.value = false
-  reason.value = '已切换为新建独立记忆。'
+  reason.value = t('memories.capture.reasonSwitchedCreate')
 }
 
 async function undoMerge(
@@ -842,17 +831,17 @@ async function undoMerge(
     void queryClient.invalidateQueries({ queryKey: ['entry-history', shortId] })
     void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     toast.add({
-      title: `已撤销对「${title}」的修改，还原至版本 ${prevVersion}`,
+      title: t('memories.capture.undoSuccessToast', { title, version: prevVersion }),
       color: 'success',
     })
   } catch (err) {
     toast.add({
       title:
         err instanceof ApiError && err.status === 409
-          ? `「${title}」已被其他修改更新，无法自动撤销，请在版本历史中手动还原`
+          ? t('memories.capture.undoConflictToast', { title })
           : err instanceof ApiError
             ? err.message
-            : '撤销失败，请在版本历史中手动还原',
+            : t('memories.capture.undoFailedToast'),
       color: err instanceof ApiError && err.status === 409 ? 'warning' : 'error',
     })
   } finally {
@@ -878,7 +867,7 @@ async function confirmMerge() {
   const changeSummaryText =
     metaDraft.changeSummary.trim() ||
     planProposedChangeSummary.value?.trim() ||
-    (refining ? '按说明修订记忆' : '')
+    (refining ? t('memories.capture.defaultRefineChangeNote') : '')
   if (changeSummaryText) {
     payload.changeSummary = changeSummaryText
   }
@@ -914,15 +903,15 @@ async function confirmMerge() {
     emit('applied', updated)
     toast.add({
       title: refining
-        ? `已修订「${updated.entry.title}」（版本 ${mergedVersion}）`
-        : `已归并至「${updated.entry.title}」（版本 ${mergedVersion}）`,
+        ? t('memories.capture.refinedToast', { title: updated.entry.title, version: mergedVersion })
+        : t('memories.capture.mergedToast', { title: updated.entry.title, version: mergedVersion }),
       color: 'success',
       duration: 8000,
       actions: [
         ...(!refining
           ? [
               {
-                label: '查看记忆',
+                label: t('memories.capture.viewMemory'),
                 icon: icons.promote,
                 color: 'neutral' as const,
                 variant: 'outline' as const,
@@ -931,7 +920,7 @@ async function confirmMerge() {
             ]
           : []),
         {
-          label: '撤销',
+          label: t('memories.capture.undo'),
           icon: icons.undelete,
           color: 'neutral',
           variant: 'outline',
@@ -942,14 +931,14 @@ async function confirmMerge() {
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       versionConflict.value = true
-      error.value = '目标记忆已更新，当前预览版本已过期。'
+      error.value = t('memories.capture.versionConflictError')
     } else {
       error.value =
         err instanceof ApiError
           ? err.message
           : refining
-            ? '应用修订失败，请重试'
-            : '归并失败，请重试'
+            ? t('memories.capture.applyRefineFailed')
+            : t('memories.capture.applyMergeFailed')
     }
   } finally {
     applyBusy.value = false
@@ -979,12 +968,12 @@ async function confirmCreate() {
     open.value = false
     emit('created', detail)
     toast.add({
-      title: `已新建正式记忆「${detail.entry.title}」`,
+      title: t('memories.capture.createdToast', { title: detail.entry.title }),
       color: 'success',
       duration: 6000,
       actions: [
         {
-          label: '查看记忆',
+          label: t('memories.capture.viewMemory'),
           icon: icons.promote,
           color: 'neutral',
           variant: 'outline',
@@ -993,7 +982,7 @@ async function confirmCreate() {
       ],
     })
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '新建失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('memories.capture.createFailed')
   } finally {
     applyBusy.value = false
   }
@@ -1036,6 +1025,70 @@ function onModalKeydown(event: KeyboardEvent) {
   }
 }
 
+const titleWithId = (title: string, id: string) => t('memories.capture.titleWithId', { title, id })
+const shortcutTitle = (action: string) =>
+  t('memories.capture.shortcutTitle', { action, shortcut: submitShortcut.value })
+
+const uiCopy = computed(() => {
+  const refine = isRefineMode.value
+  const chat = hasChatModel.value
+  const intg = integrity.value
+  const inputAction = refine
+    ? t('memories.capture.submitRefine')
+    : chat
+      ? t('memories.capture.submitMatchLlm')
+      : t('memories.capture.submitMatchManual')
+  const mergeAction = refine ? t('memories.capture.applyRefine') : t('memories.capture.applyMerge')
+  return {
+    title: refine ? t('memories.capture.titleRefine') : t('memories.capture.titleCapture'),
+    desc:
+      refine && props.targetEntry
+        ? t('memories.capture.descRefine', { title: props.targetEntry.title })
+        : t('memories.capture.descCapture'),
+    inputLabel: refine
+      ? t('memories.capture.inputLabelRefine')
+      : t('memories.capture.inputLabelCapture'),
+    inputHelp: refine
+      ? t('memories.capture.inputHelpRefine')
+      : t('memories.capture.inputHelpCapture'),
+    inputPlaceholder: refine
+      ? t('memories.capture.inputPlaceholderRefine')
+      : t('memories.capture.inputPlaceholderCapture'),
+    inputAction,
+    mergeAction,
+    pinnedWarn: t('memories.capture.pinnedOversizedWarning', {
+      count: createForm.content.length,
+      limit: PINNED_FULL_SOFT_WARN_CHARS,
+    }),
+    guardLinks: intg
+      ? t('memories.capture.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
+      : '',
+    guardCreds: intg
+      ? t('memories.capture.guardCreds', { before: intg.credsBefore, after: intg.credsAfter })
+      : '',
+    plainTitle: chat
+      ? t('memories.capture.plainConfirmTitleLlm')
+      : t('memories.capture.plainConfirmTitleSearch'),
+    plainConsequences: [
+      t('memories.capture.plainConfirmDetected', {
+        count: inputSecretMatches.value.length,
+        labels: inputSecretMatches.value.map((m) => m.label).join(t('memories.capture.listSep')),
+      }),
+      chat
+        ? t('memories.capture.plainConfirmLlmConsequence')
+        : t('memories.capture.plainConfirmSearchConsequence'),
+    ],
+    discardTitle: refine
+      ? t('memories.capture.discardTitleRefine')
+      : t('memories.capture.discardTitleCapture'),
+    discardConsequences: [
+      step.value === 'preview'
+        ? t('memories.capture.discardPreviewConsequence')
+        : t('memories.capture.discardInputConsequence'),
+    ],
+  }
+})
+
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onBeforeUnmount(() => {
   abortPending()
@@ -1048,12 +1101,8 @@ onBeforeUnmount(() => {
 <template>
   <UModal
     :open="open"
-    :title="isRefineMode ? '按说明修订' : '随手记'"
-    :description="
-      isRefineMode && targetEntry
-        ? `针对「${targetEntry.title}」生成单轮修订方案`
-        : '自动匹配并归并至既有记忆'
-    "
+    :title="uiCopy.title"
+    :description="uiCopy.desc"
     :dismissible="!applyBusy && step !== 'loading' && !hasNestedModal && !hasUnsavedDraft"
     :close="!applyBusy"
     :ui="{
@@ -1068,7 +1117,7 @@ onBeforeUnmount(() => {
         <div
           v-if="isRefineMode && targetEntry"
           class="refine-target-bar"
-          :title="`${targetEntry.title}（${targetEntry.shortId}）`"
+          :title="titleWithId(targetEntry.title, targetEntry.shortId)"
         >
           <span class="refine-target-lead">
             <UIcon :name="icons.file" class="k-icon-14 k-icon-muted" aria-hidden="true" />
@@ -1076,15 +1125,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <UFormField
-          :label="isRefineMode ? '修订说明' : '记录内容'"
-          name="text"
-          :help="
-            isRefineMode
-              ? '用一句话说明要补充的适用前提、修改的内容或要调整的场景标签'
-              : '无需先填标题或分类，可直接输入习惯、约定或事实更新'
-          "
-        >
+        <UFormField :label="uiCopy.inputLabel" name="text" :help="uiCopy.inputHelp">
           <UTextarea
             id="capture-input"
             ref="inputRef"
@@ -1094,11 +1135,7 @@ onBeforeUnmount(() => {
             autoresize
             :maxrows="12"
             :maxlength="CAPTURE_TEXT_MAX"
-            :placeholder="
-              isRefineMode
-                ? '例如：补充说明仅适用于家里 home-24 主机，收紧环境标签为 home-24，并更新现行概要…'
-                : '例如：方案对比结论优先用 Markdown 表格呈现，列清取舍与代价…'
-            "
+            :placeholder="uiCopy.inputPlaceholder"
             class="w-full"
           />
         </UFormField>
@@ -1106,7 +1143,7 @@ onBeforeUnmount(() => {
         <SecretAlertBox
           :matches="inputSecretMatches"
           tone="danger"
-          action-label="转存为凭据"
+          :action-label="t('memories.capture.saveAsCred')"
           @capture="(m) => openInlineCapture('input', m)"
         />
 
@@ -1129,7 +1166,7 @@ onBeforeUnmount(() => {
       <!-- 预览与确认阶段 -->
       <div v-else-if="plan" class="space-y-3.5">
         <NoteLine v-if="plan.mode === 'manual'" tone="warning" flush>
-          {{ plan.fallbackReason ?? '当前未配置对话模型，已切换为直接追加至小节或文末。' }}
+          {{ plan.fallbackReason ?? t('memories.capture.manualFallbackNote') }}
         </NoteLine>
 
         <!-- 方案横幅 -->
@@ -1149,7 +1186,7 @@ onBeforeUnmount(() => {
               <strong
                 v-if="viewAction !== 'create' && targetTitle"
                 class="plan-target-title"
-                :title="targetShortId ? `${targetTitle}（${targetShortId}）` : targetTitle"
+                :title="targetShortId ? titleWithId(targetTitle, targetShortId) : targetTitle"
               >
                 {{ targetTitle }}
               </strong>
@@ -1159,7 +1196,7 @@ onBeforeUnmount(() => {
               class="plan-meta tabular-nums"
               :title="targetShortId ?? undefined"
             >
-              版本 {{ targetVersion }}
+              {{ t('memories.capture.versionTag', { version: targetVersion }) }}
             </span>
           </div>
           <p class="plan-reason">{{ reason }}</p>
@@ -1167,7 +1204,7 @@ onBeforeUnmount(() => {
 
         <!-- 候选目标切换 chips（全局随手记显示，单条微调锁定当前词条） -->
         <div v-if="!isRefineMode && candidates.length" class="candidate-bar">
-          <span class="section-label">候选目标</span>
+          <span class="section-label">{{ t('memories.capture.candidatesLabel') }}</span>
           <div class="candidate-chips">
             <button
               v-for="cand in candidates"
@@ -1176,7 +1213,7 @@ onBeforeUnmount(() => {
               class="k-chip cand-btn"
               :class="{ 'is-active': viewAction !== 'create' && targetShortId === cand.shortId }"
               :disabled="applyBusy"
-              :title="`${cand.title}（${cand.shortId}）`"
+              :title="titleWithId(cand.title, cand.shortId)"
               @click="selectCandidate(cand)"
             >
               <span class="k-truncate cand-title">{{ cand.title }}</span>
@@ -1190,7 +1227,7 @@ onBeforeUnmount(() => {
               @click="switchToCreate"
             >
               <UIcon :name="icons.add" class="k-icon-13" aria-hidden="true" />
-              新建记忆
+              {{ t('memories.capture.newMemory') }}
             </button>
           </div>
         </div>
@@ -1198,7 +1235,7 @@ onBeforeUnmount(() => {
         <!-- 分支：新建记忆 -->
         <template v-if="viewAction === 'create'">
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField label="标题" name="title">
+            <UFormField :label="t('memories.capture.fieldTitle')" name="title">
               <UInput
                 v-model="createForm.title"
                 name="title"
@@ -1207,18 +1244,18 @@ onBeforeUnmount(() => {
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="主题" name="topics">
+            <UFormField :label="t('memories.capture.fieldTopics')" name="topics">
               <UInputTags
                 v-model="createForm.topics"
                 add-on-blur
-                placeholder="输入后回车"
+                :placeholder="t('memories.capture.topicsPlaceholder')"
                 :disabled="applyBusy"
                 class="w-full"
               />
             </UFormField>
           </div>
 
-          <UFormField label="召回时机（可选）" name="disclosure">
+          <UFormField :label="t('memories.capture.fieldRecallCueOptional')" name="disclosure">
             <UInput
               v-model="createForm.disclosure"
               name="disclosure"
@@ -1230,12 +1267,12 @@ onBeforeUnmount(() => {
 
           <SecretAlertBox
             :matches="editSecretMatches"
-            action-label="转存为凭据"
+            :action-label="t('memories.capture.saveAsCred')"
             :disabled="applyBusy"
             @capture="(m) => openInlineCapture('create', m)"
           />
 
-          <UFormField label="正文（Markdown）" name="content">
+          <UFormField :label="t('memories.capture.fieldContentMarkdown')" name="content">
             <UTextarea
               v-model="createForm.content"
               name="content"
@@ -1247,7 +1284,7 @@ onBeforeUnmount(() => {
             />
           </UFormField>
 
-          <UFormField label="适用场景">
+          <UFormField :label="t('memories.capture.fieldScope')">
             <SceneScopePicker v-model="createScope" :facets="facets" :disabled="applyBusy" />
           </UFormField>
 
@@ -1255,12 +1292,12 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap items-center gap-3">
               <span class="section-label section-label-inline">
                 <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-                <span>启动加载</span>
+                <span>{{ t('memories.capture.startupLoadLabel') }}</span>
               </span>
               <SegmentedChoice
                 v-model="createForm.bootMode"
                 :items="BOOT_MODE_OPTIONS"
-                label="启动加载方式"
+                :label="t('memories.capture.startupLoadAria')"
                 compact
               />
             </div>
@@ -1268,7 +1305,7 @@ onBeforeUnmount(() => {
           </div>
 
           <NoteLine v-if="createBootWarnings.length" tone="warning" flush>
-            {{ createBootWarnings.map((w) => w.message).join('；') }}
+            {{ uiCopy.pinnedWarn }}
             <template #actions>
               <UButton
                 size="xs"
@@ -1278,7 +1315,7 @@ onBeforeUnmount(() => {
                 :disabled="applyBusy"
                 @click="createForm.bootMode = 'index'"
               >
-                改为目录常驻
+                {{ t('memories.capture.switchToIndexPinned') }}
               </UButton>
             </template>
           </NoteLine>
@@ -1293,11 +1330,11 @@ onBeforeUnmount(() => {
           <div class="k-card noop-preview">
             <div
               class="k-card-head noop-preview-head"
-              :title="targetShortId ? `${targetTitle}（${targetShortId}）` : undefined"
+              :title="targetShortId ? titleWithId(targetTitle, targetShortId) : undefined"
             >
               <span class="noop-preview-title">
                 <UIcon :name="icons.file" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                <span>原记忆内容</span>
+                <span>{{ t('memories.capture.originalContentHeading') }}</span>
               </span>
               <span v-if="targetTitle" class="truncate text-xs text-muted">{{ targetTitle }}</span>
             </div>
@@ -1313,12 +1350,12 @@ onBeforeUnmount(() => {
           <div v-if="showSectionPicker" class="section-picker-row">
             <label for="capture-section" class="section-label section-label-inline">
               <UIcon :name="icons.listPlus" class="k-icon-13" aria-hidden="true" />
-              <span>插入位置</span>
+              <span>{{ t('memories.capture.insertPositionLabel') }}</span>
             </label>
             <USelect
               id="capture-section"
               name="section"
-              aria-label="插入位置"
+              :aria-label="t('memories.capture.insertPositionLabel')"
               :model-value="selectedSection"
               :items="sectionOptions"
               value-key="value"
@@ -1341,25 +1378,25 @@ onBeforeUnmount(() => {
                 class="k-icon-14"
                 aria-hidden="true"
               />
-              {{ integrityWarning ?? '双链与凭据引用完整' }}
+              {{ integrityWarning ?? t('memories.capture.guardIntact') }}
             </span>
             <span
               v-if="integrityWarning || integrity.linksBefore > 0 || integrity.linksAfter > 0"
               class="guard-meta"
             >
-              双链 {{ integrity.linksBefore }} → {{ integrity.linksAfter }}
+              {{ uiCopy.guardLinks }}
             </span>
             <span
               v-if="integrityWarning || integrity.credsBefore > 0 || integrity.credsAfter > 0"
               class="guard-meta"
             >
-              凭据占位符 {{ integrity.credsBefore }} → {{ integrity.credsAfter }}
+              {{ uiCopy.guardCreds }}
             </span>
           </div>
 
           <SecretAlertBox
             :matches="editSecretMatches"
-            action-label="转存为凭据"
+            :action-label="t('memories.capture.saveAsCred')"
             :disabled="applyBusy"
             @capture="(m) => openInlineCapture('draft', m)"
           />
@@ -1372,7 +1409,7 @@ onBeforeUnmount(() => {
                 v-model="adoptMeta"
                 size="sm"
                 :disabled="applyBusy"
-                :label="`采纳元信息变更（${metaChanges.length} 项）`"
+                :label="t('memories.capture.adoptMetaChanges', { count: metaChanges.length })"
                 class="meta-adopt-toggle"
                 :ui="{
                   root: 'items-center',
@@ -1382,7 +1419,7 @@ onBeforeUnmount(() => {
               />
               <span v-else class="section-label section-label-inline">
                 <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                <span>调整元信息</span>
+                <span>{{ t('memories.capture.editMeta') }}</span>
               </span>
               <UButton
                 size="xs"
@@ -1392,12 +1429,14 @@ onBeforeUnmount(() => {
                 :disabled="applyBusy"
                 @click="toggleEditingMeta"
               >
-                {{ editingMeta ? '完成调整' : '调整元信息' }}
+                {{
+                  editingMeta ? t('memories.capture.doneEditMeta') : t('memories.capture.editMeta')
+                }}
               </UButton>
             </div>
 
             <div v-if="editingMeta" class="meta-edit-fields">
-              <UFormField label="标题" name="metaTitle">
+              <UFormField :label="t('memories.capture.fieldTitle')" name="metaTitle">
                 <UInput
                   v-model="metaDraft.title"
                   name="metaTitle"
@@ -1406,7 +1445,7 @@ onBeforeUnmount(() => {
                   class="w-full"
                 />
               </UFormField>
-              <UFormField label="现行概要（可选）" name="metaSummary">
+              <UFormField :label="t('memories.capture.fieldSummaryOptional')" name="metaSummary">
                 <UTextarea
                   v-model="metaDraft.summary"
                   name="metaSummary"
@@ -1419,7 +1458,10 @@ onBeforeUnmount(() => {
                 />
               </UFormField>
               <div class="grid gap-3 sm:grid-cols-2">
-                <UFormField label="召回时机（可选）" name="metaDisclosure">
+                <UFormField
+                  :label="t('memories.capture.fieldRecallCueOptional')"
+                  name="metaDisclosure"
+                >
                   <UInput
                     v-model="metaDraft.disclosure"
                     name="metaDisclosure"
@@ -1428,7 +1470,10 @@ onBeforeUnmount(() => {
                     class="w-full"
                   />
                 </UFormField>
-                <UFormField label="变更说明（可选）" name="metaChangeSummary">
+                <UFormField
+                  :label="t('memories.capture.fieldChangeNoteOptional')"
+                  name="metaChangeSummary"
+                >
                   <UInput
                     v-model="metaDraft.changeSummary"
                     name="metaChangeSummary"
@@ -1438,7 +1483,7 @@ onBeforeUnmount(() => {
                   />
                 </UFormField>
               </div>
-              <UFormField label="适用场景">
+              <UFormField :label="t('memories.capture.fieldScope')">
                 <SceneScopePicker v-model="metaScope" :facets="facets" :disabled="applyBusy" />
               </UFormField>
             </div>
@@ -1459,14 +1504,20 @@ onBeforeUnmount(() => {
             </dl>
 
             <p v-if="!editingMeta && metaDraft.changeSummary.trim()" class="meta-change-note">
-              变更说明：{{ metaDraft.changeSummary.trim() }}
+              {{
+                t('memories.capture.changeNotePreview', { note: metaDraft.changeSummary.trim() })
+              }}
             </p>
           </div>
 
           <div class="space-y-1.5">
             <div class="diff-toolbar">
               <span class="section-label">
-                {{ editingDiff ? '编辑正文' : '变更预览' }}
+                {{
+                  editingDiff
+                    ? t('memories.capture.editContentHeading')
+                    : t('memories.capture.diffPreviewHeading')
+                }}
               </span>
               <div class="diff-toolbar-actions">
                 <UButton
@@ -1478,7 +1529,7 @@ onBeforeUnmount(() => {
                   :disabled="applyBusy"
                   @click="toggleEditingMeta"
                 >
-                  调整元信息
+                  {{ t('memories.capture.editMeta') }}
                 </UButton>
                 <UButton
                   size="xs"
@@ -1488,7 +1539,11 @@ onBeforeUnmount(() => {
                   :disabled="applyBusy"
                   @click="editingDiff = !editingDiff"
                 >
-                  {{ editingDiff ? '返回对比视图' : '编辑' }}
+                  {{
+                    editingDiff
+                      ? t('memories.capture.backToDiff')
+                      : t('memories.capture.editContent')
+                  }}
                 </UButton>
               </div>
             </div>
@@ -1503,10 +1558,10 @@ onBeforeUnmount(() => {
               :maxrows="20"
               :disabled="applyBusy"
               class="w-full font-mono"
-              aria-label="修改后正文"
+              :aria-label="t('memories.capture.revisedContentAria')"
             />
             <p v-else-if="!hasDiffChanges && hasEffectiveMetaAdoption" class="meta-only-note">
-              正文无变更，确认后仅应用上方元信息调整。
+              {{ t('memories.capture.metaOnlyNote') }}
             </p>
             <DiffViewer
               v-else
@@ -1515,7 +1570,7 @@ onBeforeUnmount(() => {
               :context="3"
               :expand-step="10"
               max-height="26rem"
-              empty-text="正文无变更"
+              :empty-text="t('memories.capture.noContentDiff')"
             />
           </div>
 
@@ -1529,7 +1584,7 @@ onBeforeUnmount(() => {
               :icon="icons.refresh"
               @click="runCapturePlan(targetShortId ?? undefined)"
             >
-              {{ isRefineMode ? '重新生成' : '重新匹配' }}
+              {{ isRefineMode ? t('memories.capture.regenerate') : t('memories.capture.rematch') }}
             </UButton>
           </div>
         </template>
@@ -1551,11 +1606,13 @@ onBeforeUnmount(() => {
             :disabled="!rawText.trim()"
             @click="plainConfirmOpen = true"
           >
-            仍以明文发送
+            {{ t('memories.capture.sendPlaintextAnyway') }}
           </UButton>
         </div>
         <div class="foot-group">
-          <UButton color="neutral" variant="ghost" size="sm" @click="requestClose">取消</UButton>
+          <UButton color="neutral" variant="ghost" size="sm" @click="requestClose">
+            {{ t('common.cancel') }}
+          </UButton>
           <UButton
             v-if="inputSecretMatches.length"
             size="sm"
@@ -1564,8 +1621,8 @@ onBeforeUnmount(() => {
           >
             {{
               inputSecretMatches.length > 1
-                ? `转存为凭据（${inputSecretMatches.length} 处）`
-                : '转存为凭据'
+                ? t('memories.capture.saveAsCredCount', { count: inputSecretMatches.length })
+                : t('memories.capture.saveAsCred')
             }}
           </UButton>
           <UButton
@@ -1573,10 +1630,10 @@ onBeforeUnmount(() => {
             size="sm"
             :icon="isRefineMode ? icons.sparkles : hasChatModel ? icons.capture : icons.search"
             :disabled="!rawText.trim()"
-            :title="`${isRefineMode ? '生成修订方案' : hasChatModel ? '匹配归并方案' : '检索候选目标'}（${submitShortcut}）`"
+            :title="shortcutTitle(uiCopy.inputAction)"
             @click="runCapturePlan()"
           >
-            {{ isRefineMode ? '生成修订方案' : hasChatModel ? '匹配归并方案' : '检索候选目标' }}
+            {{ uiCopy.inputAction }}
             <span class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
@@ -1589,89 +1646,12 @@ onBeforeUnmount(() => {
       <div v-else-if="step === 'loading'" class="modal-foot is-end">
         <div class="foot-group">
           <UButton color="neutral" variant="outline" size="sm" @click="cancelLoading">
-            取消并返回
+            {{ t('memories.capture.cancelAndBack') }}
           </UButton>
         </div>
       </div>
 
-      <!-- 预览态底部：新建分支 -->
-      <div v-else-if="viewAction === 'create'" class="modal-foot">
-        <div class="foot-group">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :icon="icons.back"
-            :disabled="applyBusy"
-            @click="backToInput"
-          >
-            返回修改
-          </UButton>
-        </div>
-        <div class="foot-group">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :disabled="applyBusy"
-            @click="requestClose"
-          >
-            取消
-          </UButton>
-          <UButton
-            size="sm"
-            :icon="icons.check"
-            :loading="applyBusy"
-            :disabled="!canConfirmCreate"
-            :title="`新建记忆（${submitShortcut}）`"
-            @click="confirmCreate"
-          >
-            新建记忆
-            <span class="k-kbd-hint" aria-hidden="true">
-              <UKbd value="meta" variant="solid" />
-              <UKbd value="enter" variant="solid" />
-            </span>
-          </UButton>
-        </div>
-      </div>
-
-      <!-- 预览态底部：无需重复分支 -->
-      <div v-else-if="viewAction === 'noop'" class="modal-foot">
-        <div class="foot-group">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :icon="icons.back"
-            @click="backToInput"
-          >
-            返回修改
-          </UButton>
-          <UButton
-            v-if="!isRefineMode"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            :icon="icons.listEnd"
-            @click="switchToAppend"
-          >
-            仍要追加至文末
-          </UButton>
-        </div>
-        <div class="foot-group">
-          <UButton color="neutral" variant="ghost" size="sm" @click="open = false">关闭</UButton>
-          <UButton
-            v-if="!isRefineMode && targetShortId"
-            size="sm"
-            :icon="icons.promote"
-            @click="openOriginalEntry"
-          >
-            查看原记忆
-          </UButton>
-        </div>
-      </div>
-
-      <!-- 预览态底部：归并更新主路径 -->
+      <!-- 预览态底部（新建 / 无需重复 / 归并更新） -->
       <div v-else class="modal-foot">
         <div class="foot-group">
           <UButton
@@ -1679,21 +1659,29 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="sm"
             :icon="icons.back"
-            :disabled="applyBusy"
+            :disabled="viewAction !== 'noop' && applyBusy"
             @click="backToInput"
           >
-            返回修改
+            {{ t('memories.capture.backToEdit') }}
           </UButton>
           <UButton
-            v-if="!isRefineMode && (patchKind !== 'append' || !manualAppendActive)"
+            v-if="
+              !isRefineMode &&
+              (viewAction === 'noop' ||
+                (viewAction === 'update' && (patchKind !== 'append' || !manualAppendActive)))
+            "
             color="neutral"
             variant="outline"
             size="sm"
             :icon="icons.listEnd"
-            :disabled="applyBusy"
+            :disabled="viewAction !== 'noop' && applyBusy"
             @click="switchToAppend"
           >
-            改为文末追加
+            {{
+              viewAction === 'noop'
+                ? t('memories.capture.appendAnyway')
+                : t('memories.capture.switchToAppend')
+            }}
           </UButton>
         </div>
         <div class="foot-group">
@@ -1701,24 +1689,44 @@ onBeforeUnmount(() => {
             color="neutral"
             variant="ghost"
             size="sm"
-            :disabled="applyBusy"
-            @click="requestClose"
+            :disabled="viewAction !== 'noop' && applyBusy"
+            @click="viewAction === 'noop' ? (open = false) : requestClose()"
           >
-            取消
+            {{ viewAction === 'noop' ? t('common.close') : t('common.cancel') }}
           </UButton>
           <UButton
+            v-if="viewAction === 'create'"
+            size="sm"
+            :icon="icons.check"
+            :loading="applyBusy"
+            :disabled="!canConfirmCreate"
+            :title="shortcutTitle(t('memories.capture.newMemory'))"
+            @click="confirmCreate"
+          >
+            {{ t('memories.capture.newMemory') }}
+            <span class="k-kbd-hint" aria-hidden="true">
+              <UKbd value="meta" variant="solid" />
+              <UKbd value="enter" variant="solid" />
+            </span>
+          </UButton>
+          <UButton
+            v-else-if="viewAction === 'noop' && !isRefineMode && targetShortId"
+            size="sm"
+            :icon="icons.promote"
+            @click="openOriginalEntry"
+          >
+            {{ t('memories.capture.viewOriginalMemory') }}
+          </UButton>
+          <UButton
+            v-else-if="viewAction === 'update'"
             size="sm"
             :icon="icons.check"
             :loading="applyBusy"
             :disabled="!canConfirmMerge"
-            :title="
-              integrityWarning
-                ? undefined
-                : `${isRefineMode ? '应用修订' : '归并更新'}（${submitShortcut}）`
-            "
+            :title="integrityWarning ? undefined : shortcutTitle(uiCopy.mergeAction)"
             @click="confirmMerge"
           >
-            {{ isRefineMode ? '应用修订' : '归并更新' }}
+            {{ uiCopy.mergeAction }}
             <span v-if="!integrityWarning" class="k-kbd-hint" aria-hidden="true">
               <UKbd value="meta" variant="solid" />
               <UKbd value="enter" variant="solid" />
@@ -1735,21 +1743,16 @@ onBeforeUnmount(() => {
     :initial-match="captureTarget?.match ?? null"
     :default-realms="viewAction === 'create' ? createScope.realms : metaScope.realms"
     silent-success-toast
-    title="转存为托管凭据并替换"
-    action-label="保存并替换"
+    :title="t('memories.capture.inlineCredModalTitle')"
+    :action-label="t('memories.capture.inlineCredModalAction')"
     @saved="onInlineCredentialSaved"
   />
 
   <ConsequenceModal
     :open="plainConfirmOpen"
-    :title="hasChatModel ? '仍以明文发送给对话模型？' : '仍以明文继续检索？'"
-    :consequences="[
-      `当前输入检测到 ${inputSecretMatches.length} 处疑似明文凭据（${inputSecretMatches.map((m) => m.label).join('、')}）。`,
-      hasChatModel
-        ? '继续发送会将明文提交至已配置的对话模型接口，并可能随草稿写入记忆正文。'
-        : '继续操作可能将明文随草稿写入记忆正文，建议先转存为托管凭据。',
-    ]"
-    action="仍以明文继续"
+    :title="uiCopy.plainTitle"
+    :consequences="uiCopy.plainConsequences"
+    :action="t('memories.capture.plainConfirmAction')"
     :action-icon="icons.warning"
     tone="error"
     @confirm="confirmSendPlaintext"
@@ -1758,13 +1761,9 @@ onBeforeUnmount(() => {
 
   <ConsequenceModal
     :open="discardConfirmOpen"
-    :title="isRefineMode ? '放弃当前修订草稿？' : '放弃当前随手记内容？'"
-    :consequences="[
-      step === 'preview'
-        ? '关闭后已生成的方案预览与已修改内容将被丢弃。'
-        : '关闭后当前输入的内容将被丢弃。',
-    ]"
-    action="放弃并关闭"
+    :title="uiCopy.discardTitle"
+    :consequences="uiCopy.discardConsequences"
+    :action="t('memories.capture.discardAction')"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
     @close="discardConfirmOpen = false"

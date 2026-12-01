@@ -2,6 +2,7 @@
 import type { BootPreviewResponse } from '@kioku/contracts'
 import { computed } from 'vue'
 
+import { t } from '../i18n'
 import { runtimeName } from '../runtimes'
 import { computeBudgetMetrics } from './bootPreviewModel'
 
@@ -14,8 +15,8 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
 </script>
 
 <template>
-  <div class="budget-panel" aria-label="预算仪表盘">
-    <h4 class="block-title">预算仪表盘</h4>
+  <div class="budget-panel" :aria-label="t('memories.boot.budgetTitle')">
+    <h4 class="block-title">{{ t('memories.boot.budgetTitle') }}</h4>
 
     <div v-if="loading && !preview" class="space-y-3">
       <USkeleton class="h-14 w-full" />
@@ -26,7 +27,7 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
     <template v-else-if="preview && metrics">
       <div class="metric-card">
         <div class="metric-head">
-          <span class="metric-label">预计注入总量</span>
+          <span class="metric-label">{{ t('memories.boot.totalRendered') }}</span>
           <span
             v-if="metrics.hostPct !== null"
             class="k-tag tabular-nums"
@@ -34,29 +35,37 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
           >
             {{ metrics.hostPct }}%
           </span>
-          <span v-else class="k-tag is-neutral">无上限</span>
+          <span v-else class="k-tag is-neutral">{{ t('memories.boot.noLimit') }}</span>
         </div>
         <div class="metric-big tabular-nums">
           {{ preview.totalRenderedChars.toLocaleString() }}
           <span class="metric-cap">
-            {{ preview.hostLimit ? `/ ${preview.hostLimit.toLocaleString()} 字` : '字' }}
+            {{
+              preview.hostLimit
+                ? t('memories.boot.charsCapUnit', { cap: preview.hostLimit.toLocaleString() })
+                : t('memories.boot.charsUnit')
+            }}
           </span>
         </div>
         <span class="metric-sub">
           {{
             preview.runtimeFamily
-              ? `含指南与目录 · ${runtimeName(preview.runtimeFamily)}`
-              : '含指南与目录 · 未限定客户端上限'
+              ? t('memories.boot.includesGuideClient', {
+                  client: runtimeName(preview.runtimeFamily),
+                })
+              : t('memories.boot.includesGuideUnlimited')
           }}
         </span>
       </div>
 
       <div class="metric-card metric-divider">
         <div class="metric-head">
-          <span class="metric-label">全文展开</span>
+          <span class="metric-label">{{ t('memories.boot.fullExpanded') }}</span>
           <span class="legend-val tabular-nums">
             {{ preview.usedFullChars.toLocaleString() }}
-            <span class="legend-sub">/ {{ preview.fullBudget.toLocaleString() }} 字</span>
+            <span class="legend-sub">
+              {{ t('memories.boot.charsCapUnit', { cap: preview.fullBudget.toLocaleString() }) }}
+            </span>
           </span>
         </div>
 
@@ -64,7 +73,13 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
           <div
             class="seg-track"
             role="img"
-            :aria-label="`全文展开占比：当前场景 ${metrics.bucketChars.exact.toLocaleString()} 字，环境与场域 ${metrics.bucketChars.context.toLocaleString()} 字，全局通用 ${preview.globalUsedChars.toLocaleString()} 字`"
+            :aria-label="
+              t('memories.boot.fullBreakdownAria', {
+                exact: metrics.bucketChars.exact.toLocaleString(),
+                context: metrics.bucketChars.context.toLocaleString(),
+                global: preview.globalUsedChars.toLocaleString(),
+              })
+            "
           >
             <div class="seg-part is-exact" :style="{ width: `${metrics.segmentWidths.exact}%` }" />
             <div
@@ -78,22 +93,34 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
             />
           </div>
           <div class="cap-line" aria-hidden="true" />
-          <span class="cap-label tabular-nums" aria-hidden="true">全局上限 50%</span>
+          <span class="cap-label tabular-nums" aria-hidden="true">
+            {{ t('memories.boot.globalCapHalf') }}
+          </span>
         </div>
 
         <div class="bucket-legend">
           <div class="legend-row">
             <span class="swatch is-exact" aria-hidden="true" />
-            <span class="legend-name">当前场景命中（{{ metrics.bucketCounts.exact }}）</span>
+            <span class="legend-name">
+              {{ t('memories.boot.bucketExactCount', { count: metrics.bucketCounts.exact }) }}
+            </span>
             <span class="legend-val tabular-nums">
-              {{ metrics.bucketChars.exact.toLocaleString() }} 字
+              {{
+                t('memories.boot.charsCount', { count: metrics.bucketChars.exact.toLocaleString() })
+              }}
             </span>
           </div>
           <div class="legend-row">
             <span class="swatch is-context" aria-hidden="true" />
-            <span class="legend-name">环境与场域（{{ metrics.bucketCounts.context }}）</span>
+            <span class="legend-name">
+              {{ t('memories.boot.bucketContextCount', { count: metrics.bucketCounts.context }) }}
+            </span>
             <span class="legend-val tabular-nums">
-              {{ metrics.bucketChars.context.toLocaleString() }} 字
+              {{
+                t('memories.boot.charsCount', {
+                  count: metrics.bucketChars.context.toLocaleString(),
+                })
+              }}
             </span>
           </div>
           <div class="legend-row">
@@ -102,7 +129,9 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
               :class="{ 'is-warn': metrics.globalNearCap }"
               aria-hidden="true"
             />
-            <span class="legend-name">全局通用（{{ metrics.bucketCounts.global }}）</span>
+            <span class="legend-name">
+              {{ t('memories.boot.bucketGlobalCount', { count: metrics.bucketCounts.global }) }}
+            </span>
             <span class="legend-val tabular-nums">
               {{ preview.globalUsedChars.toLocaleString() }}
               <span class="legend-sub">/ {{ preview.globalCapChars.toLocaleString() }}</span>
@@ -113,10 +142,12 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
 
       <div class="metric-card metric-divider">
         <div class="metric-head">
-          <span class="metric-label">目录常驻区</span>
+          <span class="metric-label">{{ t('memories.boot.catalogSection') }}</span>
           <span class="legend-val tabular-nums">
             {{ preview.usedCatalogChars.toLocaleString() }}
-            <span class="legend-sub">/ {{ preview.catalogBudget.toLocaleString() }} 字</span>
+            <span class="legend-sub">
+              {{ t('memories.boot.charsCapUnit', { cap: preview.catalogBudget.toLocaleString() }) }}
+            </span>
           </span>
         </div>
         <div class="meter-track" aria-hidden="true">
@@ -127,7 +158,12 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
           />
         </div>
         <span class="metric-sub tabular-nums">
-          常驻 {{ preview.indexed.length }} 条 · 超限降级 {{ preview.demoted.length }} 条
+          {{
+            t('memories.boot.catalogSummary', {
+              indexed: preview.indexed.length,
+              demoted: preview.demoted.length,
+            })
+          }}
         </span>
       </div>
     </template>

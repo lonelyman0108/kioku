@@ -3,6 +3,7 @@ import type { BootPreviewResponse } from '@kioku/contracts'
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 import { useCopy } from '../composables/useCopy'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootExcludeReasonIcons, bootModeLabels, bootOmitReasonIcons } from '../labels'
 import type { ReadState } from '../query'
@@ -53,23 +54,38 @@ const renderedLineCount = computed(() => {
 const tabItems = computed(() => {
   const p = props.preview
   return [
-    { id: 'expanded' as const, label: '全文展开', count: p?.expanded.length ?? 0, warn: false },
-    { id: 'indexed' as const, label: '目录常驻', count: p?.indexed.length ?? 0, warn: false },
+    {
+      id: 'expanded' as const,
+      label: t('memories.boot.fullExpanded'),
+      count: p?.expanded.length ?? 0,
+      warn: false,
+    },
+    {
+      id: 'indexed' as const,
+      label: t('memories.boot.tabIndexed'),
+      count: p?.indexed.length ?? 0,
+      warn: false,
+    },
     {
       id: 'demoted' as const,
-      label: '超限降级',
+      label: t('memories.boot.tabDemoted'),
       count: p?.demoted.length ?? 0,
       warn: (p?.demoted.length ?? 0) > 0,
     },
-    { id: 'excluded' as const, label: '未加载', count: p?.excluded.length ?? 0, warn: false },
-    { id: 'raw' as const, label: '注入原文', count: null, warn: false },
+    {
+      id: 'excluded' as const,
+      label: t('memories.boot.tabExcluded'),
+      count: p?.excluded.length ?? 0,
+      warn: false,
+    },
+    { id: 'raw' as const, label: t('memories.boot.tabRaw'), count: null, warn: false },
   ]
 })
 
 async function copyRendered() {
   const text = props.preview?.rendered
   if (!text) return
-  const ok = await copy(text, { success: '已复制注入原文' })
+  const ok = await copy(text, { success: t('memories.boot.copiedRaw') })
   if (!ok) return
   justCopied.value = true
   if (copyResetTimer) clearTimeout(copyResetTimer)
@@ -84,8 +100,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="inspect-pane" aria-label="启动加载检查区">
-    <div class="tab-bar" role="tablist" aria-label="检查视图">
+  <section class="inspect-pane" :aria-label="t('memories.boot.inspectAria')">
+    <div class="tab-bar" role="tablist" :aria-label="t('memories.boot.tabsAria')">
       <button
         v-for="tab in tabItems"
         :key="tab.id"
@@ -122,22 +138,36 @@ onBeforeUnmount(() => {
             <EmptyState
               v-if="!expandedGroups.length"
               :icon="icons.terminal"
-              title="暂无全文展开的常驻记忆"
-              description="当前终端与场景下未命中全文常驻记忆。"
+              :title="t('memories.boot.emptyExpandedTitle')"
+              :description="t('memories.boot.emptyExpandedDesc')"
             />
             <div v-else class="flex flex-col gap-4">
               <section v-for="group in expandedGroups" :key="group.bucket" class="flex flex-col">
                 <div class="bucket-head">
                   <h3 class="bucket-title" :class="`is-${group.bucket}`">
                     <UIcon :name="group.icon" class="k-icon-14" aria-hidden="true" />
-                    <span>{{ group.label }}（{{ group.items.length }} 条）</span>
+                    <span>
+                      {{
+                        t('memories.boot.groupCount', {
+                          label: group.label,
+                          count: group.items.length,
+                        })
+                      }}
+                    </span>
                   </h3>
                   <span class="row-right tabular-nums">
-                    {{ group.sumChars.toLocaleString() }} 字 · {{ group.sumPct }}%<template
-                      v-if="group.capChars !== null"
-                    >
-                      / 上限 {{ group.capChars.toLocaleString() }} 字</template
-                    >
+                    {{
+                      group.capChars !== null
+                        ? t('memories.boot.groupMetricCapped', {
+                            chars: group.sumChars.toLocaleString(),
+                            pct: group.sumPct,
+                            cap: group.capChars.toLocaleString(),
+                          })
+                        : t('memories.boot.groupMetric', {
+                            chars: group.sumChars.toLocaleString(),
+                            pct: group.sumPct,
+                          })
+                    }}
                   </span>
                 </div>
                 <ul class="m-0 list-none p-0">
@@ -145,7 +175,12 @@ onBeforeUnmount(() => {
                     <button
                       type="button"
                       class="inspect-row is-expanded"
-                      :title="`${item.title}（${item.shortId}）`"
+                      :title="
+                        t('memories.list.itemTitleWithId', {
+                          title: item.title,
+                          id: item.shortId,
+                        })
+                      "
                       @click="emit('select', item.shortId)"
                     >
                       <div class="flex min-w-0 flex-col gap-1">
@@ -170,9 +205,11 @@ onBeforeUnmount(() => {
                           />
                         </div>
                         <span class="row-chars tabular-nums">
-                          {{ item.charCount.toLocaleString() }} 字<span class="row-pct"
-                            >{{ item.sharePct }}%</span
-                          >
+                          {{
+                            t('memories.boot.charsCount', {
+                              count: item.charCount.toLocaleString(),
+                            })
+                          }}<span class="row-pct">{{ item.sharePct }}%</span>
                         </span>
                       </div>
                     </button>
@@ -186,15 +223,20 @@ onBeforeUnmount(() => {
             <EmptyState
               v-if="!indexedRows.length"
               :icon="icons.bookmark"
-              title="暂无目录常驻记忆"
-              description="当前场景下暂无设为目录常驻的记忆。"
+              :title="t('memories.boot.emptyIndexedTitle')"
+              :description="t('memories.boot.emptyIndexedDesc')"
             />
             <ul v-else class="m-0 list-none p-0">
               <li v-for="item in indexedRows" :key="item.shortId" class="item-li">
                 <button
                   type="button"
                   class="inspect-row is-simple"
-                  :title="`${item.title}（${item.shortId}）`"
+                  :title="
+                    t('memories.list.itemTitleWithId', {
+                      title: item.title,
+                      id: item.shortId,
+                    })
+                  "
                   @click="emit('select', item.shortId)"
                 >
                   <div class="flex min-w-0 flex-col gap-1">
@@ -203,7 +245,7 @@ onBeforeUnmount(() => {
                     <div v-else class="row-tags">
                       <span class="k-tag is-warn">
                         <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
-                        <span>缺少现行概要</span>
+                        <span>{{ t('memories.boot.missingSummary') }}</span>
                       </span>
                     </div>
                     <div v-if="item.scopeTags.length" class="row-tags">
@@ -218,7 +260,7 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                   <span class="row-right pt-0.5 tabular-nums">
-                    {{ item.charCount.toLocaleString() }} 字
+                    {{ t('memories.boot.charsCount', { count: item.charCount.toLocaleString() }) }}
                   </span>
                 </button>
               </li>
@@ -229,20 +271,24 @@ onBeforeUnmount(() => {
             <EmptyState
               v-if="!demotedRows.length"
               :icon="icons.checkCircle"
-              title="无超限降级记忆"
-              description="当前配置下没有因超限降级的常驻记忆。"
+              :title="t('memories.boot.emptyDemotedTitle')"
+              :description="t('memories.boot.emptyDemotedDesc')"
             />
             <template v-else>
               <div class="k-guard is-warn mb-3">
-                单条正文超过 2,400 字，或超出全文预算与全局 50%
-                上限时自动转为目录常驻，需要正文时再按需读取。
+                {{ t('memories.boot.demotedNotice') }}
               </div>
               <ul class="m-0 list-none p-0">
                 <li v-for="item in demotedRows" :key="item.shortId" class="item-li">
                   <button
                     type="button"
                     class="inspect-row is-simple"
-                    :title="`${item.title}（${item.shortId}）`"
+                    :title="
+                      t('memories.list.itemTitleWithId', {
+                        title: item.title,
+                        id: item.shortId,
+                      })
+                    "
                     @click="emit('select', item.shortId)"
                   >
                     <div class="flex min-w-0 flex-col gap-1">
@@ -268,7 +314,9 @@ onBeforeUnmount(() => {
                       <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
                     </div>
                     <span class="row-right pt-0.5 tabular-nums">
-                      {{ item.charCount.toLocaleString() }} 字
+                      {{
+                        t('memories.boot.charsCount', { count: item.charCount.toLocaleString() })
+                      }}
                     </span>
                   </button>
                 </li>
@@ -280,15 +328,20 @@ onBeforeUnmount(() => {
             <EmptyState
               v-if="!preview.excluded.length"
               :icon="icons.checkCircle"
-              title="全部常驻记忆均已命中"
-              description="全部常驻记忆均命中了当前终端与场景。"
+              :title="t('memories.boot.emptyExcludedTitle')"
+              :description="t('memories.boot.emptyExcludedDesc')"
             />
             <ul v-else class="m-0 list-none p-0">
               <li v-for="item in preview.excluded" :key="item.shortId" class="item-li">
                 <button
                   type="button"
                   class="inspect-row is-simple"
-                  :title="`${item.title}（${item.shortId}）`"
+                  :title="
+                    t('memories.list.itemTitleWithId', {
+                      title: item.title,
+                      id: item.shortId,
+                    })
+                  "
                   @click="emit('select', item.shortId)"
                 >
                   <div class="flex min-w-0 flex-col gap-1">
@@ -325,15 +378,23 @@ onBeforeUnmount(() => {
               <div class="raw-bar">
                 <div class="raw-stats tabular-nums">
                   <span>
-                    预计注入总量：<strong
-                      >{{ preview.totalRenderedChars.toLocaleString() }} 字</strong
-                    >
+                    {{ t('memories.boot.rawTotalLabel')
+                    }}<strong>{{
+                      t('memories.boot.charsCount', {
+                        count: preview.totalRenderedChars.toLocaleString(),
+                      })
+                    }}</strong>
                     <template v-if="preview.hostLimit && metrics?.hostPct !== null">
-                      / {{ preview.hostLimit.toLocaleString() }} 字（{{ metrics?.hostPct }}%）
+                      {{
+                        t('memories.boot.rawHostLimit', {
+                          limit: preview.hostLimit.toLocaleString(),
+                          pct: metrics?.hostPct ?? 0,
+                        })
+                      }}
                     </template>
-                    <template v-else> · 无客户端上限</template>
+                    <template v-else>{{ t('memories.boot.rawNoHostLimit') }}</template>
                   </span>
-                  <span>共 {{ renderedLineCount }} 行</span>
+                  <span>{{ t('memories.boot.rawLineCount', { count: renderedLineCount }) }}</span>
                 </div>
                 <UButton
                   size="xs"
@@ -342,7 +403,7 @@ onBeforeUnmount(() => {
                   :icon="justCopied ? icons.check : icons.copy"
                   @click="copyRendered"
                 >
-                  {{ justCopied ? '已复制' : '复制原文' }}
+                  {{ justCopied ? t('common.copied') : t('memories.boot.copyRaw') }}
                 </UButton>
               </div>
               <pre class="k-code-box raw-pre">{{ preview.rendered }}</pre>

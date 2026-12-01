@@ -10,6 +10,7 @@ import {
 } from '@kioku/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootModeLabels, entryTabIcons, entryTabLabels, envDisplayName } from '../labels'
 import { splitWikiLinks } from '../markdown'
@@ -83,21 +84,12 @@ const canUseBatch = computed(
   () => props.hasChatModel && props.tab !== 'episodes' && props.tab !== 'trash',
 )
 
+const isBatchIneligible = (item: EntryListItem) => batchMode.value && item.kind !== 'entry'
+const toggleBatchMode = () => ((batchMode.value = !batchMode.value), (selectedBatchIds.value = []))
+const exitBatchMode = () => ((batchMode.value = false), (selectedBatchIds.value = []))
 watch(canUseBatch, (allowed) => {
-  if (!allowed) {
-    batchMode.value = false
-    selectedBatchIds.value = []
-  }
+  if (!allowed) exitBatchMode()
 })
-
-function isBatchIneligible(item: EntryListItem): boolean {
-  return batchMode.value && item.kind !== 'entry'
-}
-
-function toggleBatchMode() {
-  batchMode.value = !batchMode.value
-  selectedBatchIds.value = []
-}
 
 function toggleBatchItem(item: EntryListItem) {
   if (item.kind !== 'entry') return
@@ -106,27 +98,20 @@ function toggleBatchItem(item: EntryListItem) {
     selectedBatchIds.value = selectedBatchIds.value.filter((id) => id !== sid)
     return
   }
-  if (selectedBatchIds.value.length >= BATCH_MAX) return
-  selectedBatchIds.value = [...selectedBatchIds.value, sid]
+  if (selectedBatchIds.value.length < BATCH_MAX) {
+    selectedBatchIds.value = [...selectedBatchIds.value, sid]
+  }
 }
 
 function onRowClick(item: EntryListItem) {
-  if (batchMode.value) {
-    if (item.kind !== 'entry') return
-    toggleBatchItem(item)
-    return
-  }
-  emit('select', item.shortId)
+  if (!batchMode.value) return emit('select', item.shortId)
+  if (item.kind === 'entry') toggleBatchItem(item)
 }
 
 function submitBatch(mode: 'tidy' | 'cross_memory') {
-  if (selectedBatchIds.value.length < 2 || props.batchBusy) return
-  emit('batchOrganize', mode, [...selectedBatchIds.value])
-}
-
-function exitBatchMode() {
-  batchMode.value = false
-  selectedBatchIds.value = []
+  if (selectedBatchIds.value.length >= 2 && !props.batchBusy) {
+    emit('batchOrganize', mode, [...selectedBatchIds.value])
+  }
 }
 
 interface ActiveFilterPill {
@@ -137,21 +122,23 @@ interface ActiveFilterPill {
 
 const activeFilters = computed<ActiveFilterPill[]>(() => {
   const pills: ActiveFilterPill[] = []
+  const add = (key: ActiveFilterPill['key'], label: string, icon: string) =>
+    pills.push({ key, label, icon })
   if (props.projectScope) {
-    pills.push({
-      key: 'projectScope',
-      label: `归属：${props.projectScope === 'unassigned' ? '无项目' : '已关联项目'}`,
-      icon: icons.projectScope,
-    })
+    const k =
+      props.projectScope === 'unassigned'
+        ? 'memories.list.pillScopeUnassigned'
+        : 'memories.list.pillScopeAssigned'
+    add('projectScope', t(k), icons.projectScope)
   }
-  if (props.topic) pills.push({ key: 'topic', label: `主题：${props.topic}`, icon: icons.topic })
+  if (props.topic) add('topic', t('memories.list.pillTopic', { value: props.topic }), icons.topic)
   if (props.project)
-    pills.push({ key: 'project', label: `项目：${props.project}`, icon: icons.project })
+    add('project', t('memories.list.pillProject', { value: props.project }), icons.project)
   if (props.runtime)
-    pills.push({ key: 'runtime', label: `客户端：${runtimeName(props.runtime)}`, icon: '' })
+    add('runtime', t('memories.list.pillRuntime', { value: runtimeName(props.runtime) }), '')
   if (props.env)
-    pills.push({ key: 'env', label: `环境：${envDisplayName(props.env)}`, icon: icons.env })
-  if (props.realm) pills.push({ key: 'realm', label: `场域：${props.realm}`, icon: icons.realm })
+    add('env', t('memories.list.pillEnv', { value: envDisplayName(props.env) }), icons.env)
+  if (props.realm) add('realm', t('memories.list.pillRealm', { value: props.realm }), icons.realm)
   return pills
 })
 
@@ -183,18 +170,10 @@ function rowTags(item: EntryListItem): RowTag[] {
   return item.topics.slice(0, 2).map((t) => ({ key: `t:${t}`, label: t, kind: 'topic' as const }))
 }
 
-function isGlobalEntry(item: EntryListItem): boolean {
-  return (
-    item.envs.length === 0 &&
-    item.realms.length === 0 &&
-    item.projects.length === 0 &&
-    item.runtimes.length === 0
-  )
-}
+const isGlobalEntry = (item: EntryListItem) =>
+  !item.envs.length && !item.realms.length && !item.projects.length && !item.runtimes.length
 
-function entryBootChars(item: EntryListItem): number {
-  return (item.charCount ?? 0) + item.title.length
-}
+const entryBootChars = (item: EntryListItem) => (item.charCount ?? 0) + item.title.length
 
 const displayItems = computed<readonly EntryListItem[]>(() => {
   if (props.tab === 'pinned' && props.pinnedGroup === 'global_full' && !props.search.trim()) {
@@ -210,8 +189,11 @@ const batchEligibleCount = computed(
 function rowBootStatusLabel(item: EntryListItem): string {
   const mode = effectiveBootMode(item)
   if (props.tab !== 'pinned') return bootModeLabels[mode]
-  if (mode === 'index') return '目录常驻'
-  if (mode === 'full') return isGlobalEntry(item) ? '全局全文' : '场景全文'
+  if (mode === 'index') return t('memories.list.pinnedIndex')
+  if (mode === 'full')
+    return t(
+      isGlobalEntry(item) ? 'memories.list.pinnedGlobalFull' : 'memories.list.pinnedScopedFull',
+    )
   return bootModeLabels[mode]
 }
 
@@ -232,13 +214,9 @@ function rowSubtitle(item: EntryListItem): { isChange: boolean; text: string } |
   return null
 }
 
-function hasRowLeadingMeta(item: EntryListItem): boolean {
-  return item.isPinned || item.kind === 'episode'
-}
-
-function hasRowSub(item: EntryListItem): boolean {
-  return hasRowLeadingMeta(item) || isExpired(item.validTo) || rowSubtitle(item) !== null
-}
+const hasRowLeadingMeta = (item: EntryListItem) => item.isPinned || item.kind === 'episode'
+const hasRowSub = (item: EntryListItem) =>
+  hasRowLeadingMeta(item) || isExpired(item.validTo) || rowSubtitle(item) !== null
 
 function resolveWikiPlainText(text: string): string {
   const titles = props.linkedTitles
@@ -256,7 +234,7 @@ function subtitleTitle(item: EntryListItem): string | undefined {
   const sub = rowSubtitle(item)
   if (!sub) return undefined
   const resolved = resolveWikiPlainText(sub.text)
-  return sub.isChange ? `最近变更：${resolved}` : resolved
+  return sub.isChange ? t('memories.list.lastChangeTitle', { summary: resolved }) : resolved
 }
 
 const pinnedWatermark = computed(() => {
@@ -266,30 +244,87 @@ const pinnedWatermark = computed(() => {
   const overChars = Math.max(0, globalChars - GLOBAL_FULL_CHAR_CAP)
   return {
     globalCount,
-    globalChars,
-    overChars,
     globalOverCap: globalChars > GLOBAL_FULL_CHAR_CAP,
+    title: t('memories.list.overcapTitle', {
+      cap: GLOBAL_FULL_CHAR_CAP.toLocaleString(),
+      chars: globalChars.toLocaleString(),
+    }),
+    banner: t('memories.list.overcapBanner', { over: overChars.toLocaleString() }),
   }
 })
 
-const pinnedGroupLabel: Record<PinnedGroup, string> = {
-  global_full: '全局全文',
-  scoped_full: '场景全文',
-  index: '目录常驻',
-}
+const pinnedGroupText = (group: PinnedGroup) =>
+  t(
+    group === 'global_full'
+      ? 'memories.list.pinnedGlobalFull'
+      : group === 'scoped_full'
+        ? 'memories.list.pinnedScopedFull'
+        : 'memories.list.pinnedIndex',
+  )
 
 const viewContextLabel = computed(() => {
+  const suffix = props.hasNextPage ? '+' : ''
   if (props.tab === 'pinned' && props.pinnedGroup) {
-    return `${pinnedGroupLabel[props.pinnedGroup]} · ${props.items.length}${props.hasNextPage ? '+' : ''} 条`
+    return t('memories.list.contextCount', {
+      label: pinnedGroupText(props.pinnedGroup),
+      count: `${props.items.length}${suffix}`,
+    })
   }
-  const base = entryTabLabels[props.tab]
-  const loaded = props.items.length
+  const label = entryTabLabels[props.tab]
   const total = props.counts?.[props.tab]
   if (!props.search.trim() && !hasFilters.value && total !== undefined) {
-    return `${base} · ${total} 条`
+    return t('memories.list.contextCount', { label, count: total })
   }
-  return `${base} · 命中 ${loaded}${props.hasNextPage ? '+' : ''} 条`
+  return t('memories.list.contextMatched', { label, count: `${props.items.length}${suffix}` })
 })
+
+const emptyState = computed(() => {
+  if (props.search.trim() || hasFilters.value) {
+    return {
+      title: t('memories.list.emptyMatchedTitle'),
+      desc: t('memories.list.emptyMatchedDesc'),
+    }
+  }
+  if (props.tab === 'pinned' && props.pinnedGroup) {
+    return {
+      title: t('memories.list.emptyPinnedGroupTitle'),
+      desc: t('memories.list.emptyPinnedGroupDesc'),
+    }
+  }
+  const key =
+    props.tab === 'trash'
+      ? 'memories.list.emptyTrashTitle'
+      : props.tab === 'episodes'
+        ? 'memories.list.emptyEpisodesTitle'
+        : props.tab === 'pinned'
+          ? 'memories.list.emptyPinnedTitle'
+          : props.tab === 'regular'
+            ? 'memories.list.emptyRegularTitle'
+            : 'memories.list.emptyAllTitle'
+  return { title: t(key), desc: props.tab === 'all' ? t('memories.list.emptyAllDesc') : null }
+})
+
+const rowTitle = (item: EntryListItem) =>
+  isBatchIneligible(item)
+    ? t('memories.list.batchEpisodeDisabled')
+    : t('memories.list.itemTitleWithId', { title: item.title, id: item.shortId })
+
+const rowAriaSelected = (item: EntryListItem) =>
+  !batchMode.value
+    ? item.shortId === props.selectedId
+    : item.kind === 'entry'
+      ? selectedBatchIds.value.includes(item.shortId)
+      : undefined
+
+const charsTitle = (item: EntryListItem) =>
+  t(
+    isOversizedGlobalPinned(item)
+      ? 'memories.list.oversizedTitle'
+      : 'memories.list.totalCharsTitle',
+  )
+
+const rowCharsLabel = (item: EntryListItem) =>
+  t('memories.list.charCount', { count: entryBootChars(item).toLocaleString() })
 
 watch(
   () => props.selectedId,
@@ -297,12 +332,8 @@ watch(
     if (!sid) return
     await nextTick()
     const rows = listScrollRef.value?.querySelectorAll<HTMLElement>('.entry-row[data-short-id]')
-    if (!rows) return
-    for (const row of rows) {
-      if (row.dataset.shortId === sid) {
-        row.scrollIntoView({ block: 'nearest' })
-        break
-      }
+    for (const row of rows ?? []) {
+      if (row.dataset.shortId === sid) return row.scrollIntoView({ block: 'nearest' })
     }
   },
 )
@@ -311,13 +342,13 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 </script>
 
 <template>
-  <section class="list-pane" aria-label="记忆列表">
+  <section class="list-pane" :aria-label="t('memories.list.ariaLabel')">
     <ListFilterBar
       :model-value="search"
       input-id="memories-search"
-      placeholder="筛选当前列表…"
-      input-aria-label="筛选当前列表"
-      bar-aria-label="列表筛选与新建"
+      :placeholder="t('memories.list.searchPlaceholder')"
+      :input-aria-label="t('memories.list.searchAria')"
+      :bar-aria-label="t('memories.list.barAria')"
       rail-toggle
       :show-clear="hasFilters || Boolean(search.trim()) || pinnedGroup !== null"
       :show-pills="activeFilters.length > 0"
@@ -335,10 +366,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :aria-expanded="filterOpen"
             class="lfb-action-btn shrink-0"
           >
-            <span>筛选</span>
-            <span v-if="activeFilters.length" class="k-filter-badge">
-              {{ activeFilters.length }}
-            </span>
+            <span>{{ t('memories.list.filterBtn') }}</span>
+            <span v-if="activeFilters.length" class="k-filter-badge">{{
+              activeFilters.length
+            }}</span>
           </UButton>
 
           <template #content>
@@ -372,18 +403,18 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           color="neutral"
           variant="ghost"
           :icon="icons.add"
-          title="新建正式记忆"
+          :title="t('memories.list.createTitle')"
           class="lfb-action-btn shrink-0"
           @click="emit('create')"
         >
-          新建
+          {{ t('memories.list.createShort') }}
         </UButton>
       </template>
 
       <template #meta>
-        <span class="k-truncate tabular-nums" :title="viewContextLabel">
-          {{ viewContextLabel }}
-        </span>
+        <span class="k-truncate tabular-nums" :title="viewContextLabel">{{
+          viewContextLabel
+        }}</span>
       </template>
 
       <template #meta-actions>
@@ -396,7 +427,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           class="shrink-0 whitespace-nowrap"
           @click="toggleBatchMode"
         >
-          {{ batchMode ? '退出批量' : '批量整理' }}
+          {{ t(batchMode ? 'memories.list.exitBatch' : 'memories.list.enterBatch') }}
         </UButton>
       </template>
 
@@ -418,7 +449,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           <button
             type="button"
             class="k-filter-pill-remove"
-            :aria-label="`移除${pill.label}`"
+            :aria-label="t('memories.list.removeFilter', { label: pill.label })"
             @click="removeFilter(pill.key)"
           >
             <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
@@ -432,32 +463,22 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       <div class="pinned-overcap-banner" role="status">
         <div class="overcap-body">
           <UIcon :name="icons.warning" class="k-icon-13 text-warning" aria-hidden="true" />
-          <p
-            class="overcap-text tabular-nums"
-            :title="`全局全文已超出 ${GLOBAL_FULL_CHAR_CAP.toLocaleString()} 字预算上限（当前 ${pinnedWatermark.globalChars.toLocaleString()} 字），建议改为目录常驻或补充场景限定`"
-          >
-            全局全文超预算 +{{ pinnedWatermark.overChars.toLocaleString() }} 字
+          <p class="overcap-text tabular-nums" :title="pinnedWatermark.title">
+            {{ pinnedWatermark.banner }}
           </p>
         </div>
         <UButton
-          v-if="pinnedGroup !== 'global_full'"
           size="xs"
           color="neutral"
           variant="link"
           class="shrink-0 whitespace-nowrap p-0"
-          @click="emit('update:pinnedGroup', 'global_full')"
+          @click="emit('update:pinnedGroup', pinnedGroup !== 'global_full' ? 'global_full' : null)"
         >
-          查看这 {{ pinnedWatermark.globalCount }} 条
-        </UButton>
-        <UButton
-          v-else
-          size="xs"
-          color="neutral"
-          variant="link"
-          class="shrink-0 whitespace-nowrap p-0"
-          @click="emit('update:pinnedGroup', null)"
-        >
-          全部常驻
+          {{
+            pinnedGroup !== 'global_full'
+              ? t('memories.list.viewOvercapItems', { count: pinnedWatermark.globalCount })
+              : t('memories.list.allPinned')
+          }}
         </UButton>
       </div>
     </div>
@@ -471,7 +492,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
         <USkeleton v-for="n in 7" :key="n" class="h-16 w-full" />
       </div>
       <template v-else-if="displayItems.length">
-        <ul role="listbox" aria-label="记忆清单">
+        <ul role="listbox" :aria-label="t('memories.list.listboxAria')">
           <li v-for="item in displayItems" :key="item.shortId" role="none">
             <div
               role="option"
@@ -486,19 +507,9 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                 'is-episode': item.kind === 'episode' && !item.isPinned,
               }"
               :data-short-id="item.shortId"
-              :title="
-                isBatchIneligible(item)
-                  ? '会话摘要不支持批量整理，请先提炼为正式记忆'
-                  : `${item.title}（${item.shortId}）`
-              "
+              :title="rowTitle(item)"
               :aria-disabled="isBatchIneligible(item) ? 'true' : undefined"
-              :aria-selected="
-                batchMode
-                  ? item.kind === 'entry'
-                    ? selectedBatchIds.includes(item.shortId)
-                    : undefined
-                  : item.shortId === selectedId
-              "
+              :aria-selected="rowAriaSelected(item)"
               :aria-current="!batchMode && item.shortId === selectedId ? 'true' : undefined"
               @click="onRowClick(item)"
               @keydown.enter.self="onRowClick(item)"
@@ -547,26 +558,22 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                       v-if="tab === 'pinned'"
                       class="sub-chars tabular-nums"
                       :class="{ 'is-warn': isOversizedGlobalPinned(item) }"
-                      :title="
-                        isOversizedGlobalPinned(item)
-                          ? '单条超过 1,200 字建议上限，建议改为目录常驻或补充场景限定'
-                          : '记忆总字数（含标题与正文）'
-                      "
+                      :title="charsTitle(item)"
                     >
-                      {{ entryBootChars(item).toLocaleString() }} 字
+                      {{ rowCharsLabel(item) }}
                     </span>
                   </template>
-                  <template v-else-if="item.kind === 'episode'">
-                    <span class="sub-status is-episode">
-                      <UIcon :name="icons.messageSquare" class="k-icon-11" aria-hidden="true" />
-                      <span>{{ batchMode ? '摘要 · 不可选' : '摘要' }}</span>
-                    </span>
-                  </template>
+                  <span v-else-if="item.kind === 'episode'" class="sub-status is-episode">
+                    <UIcon :name="icons.messageSquare" class="k-icon-11" aria-hidden="true" />
+                    <span>{{
+                      t(batchMode ? 'memories.list.episodeIneligible' : 'memories.list.episodeTag')
+                    }}</span>
+                  </span>
                   <template v-if="isExpired(item.validTo)">
                     <span v-if="hasRowLeadingMeta(item)" class="sub-dot" aria-hidden="true">·</span>
                     <span class="sub-status is-warn">
                       <UIcon :name="icons.clock" class="k-icon-11" aria-hidden="true" />
-                      <span>已过期</span>
+                      <span>{{ t('memories.list.expired') }}</span>
                     </span>
                   </template>
                   <template v-if="rowSubtitle(item)">
@@ -577,8 +584,9 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                       >·</span
                     >
                     <span class="row-disclosure" :title="subtitleTitle(item)">
-                      <span v-if="rowSubtitle(item)!.isChange" class="sub-change-prefix"
-                        >最近变更：</span
+                      <span v-if="rowSubtitle(item)!.isChange" class="sub-change-prefix">{{
+                        t('memories.list.lastChangePrefix')
+                      }}</span
                       ><WikiText
                         :text="rowSubtitle(item)!.text"
                         :titles="linkedTitles"
@@ -596,10 +604,13 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
                     :key="tag.key"
                     class="row-tag"
                     :class="`is-${tag.kind}`"
-                    :title="tag.kind === 'topic' ? `主题标签：${tag.label}` : undefined"
+                    :title="
+                      tag.kind === 'topic'
+                        ? t('memories.list.topicTagTitle', { label: tag.label })
+                        : undefined
+                    "
                   >
-                    <template v-if="tag.kind === 'topic'">#{{ tag.label }}</template>
-                    <template v-else>{{ tag.label }}</template>
+                    {{ tag.kind === 'topic' ? `#${tag.label}` : tag.label }}
                   </span>
                 </span>
               </span>
@@ -616,7 +627,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :loading="fetchingNextPage"
             @click="emit('loadMore')"
           >
-            加载更多
+            {{ t('memories.list.loadMore') }}
           </UButton>
         </div>
       </template>
@@ -624,30 +635,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       <EmptyState
         v-else-if="!query.isError.value"
         :icon="search.trim() || hasFilters ? icons.search : entryTabIcons[tab]"
-        :title="
-          search.trim() || hasFilters
-            ? '暂无匹配记忆'
-            : tab === 'pinned' && pinnedGroup
-              ? '当前分组暂无常驻记忆'
-              : tab === 'trash'
-                ? '回收站为空'
-                : tab === 'episodes'
-                  ? '暂无近期摘要'
-                  : tab === 'pinned'
-                    ? '暂无常驻记忆'
-                    : tab === 'regular'
-                      ? '暂无按需记忆'
-                      : '暂无记忆'
-        "
-        :description="
-          search.trim() || hasFilters
-            ? '尝试调整关键词或清除筛选条件。'
-            : tab === 'pinned' && pinnedGroup
-              ? '该常驻分组下尚无记忆，可切换回全部常驻查看。'
-              : tab === 'all'
-                ? '使用随手记快速沉淀，或新建第一条正式记忆。'
-                : null
-        "
+        :title="emptyState.title"
+        :description="emptyState.desc"
       >
         <template v-if="search.trim() || hasFilters" #actions>
           <UButton
@@ -657,9 +646,11 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :icon="icons.filterX"
             @click="emit('resetFilters')"
           >
-            清除筛选
+            {{ t('common.clearFilters') }}
           </UButton>
-          <UButton size="sm" :icon="icons.capture" @click="emit('capture')">随手记</UButton>
+          <UButton size="sm" :icon="icons.capture" @click="emit('capture')">
+            {{ t('memories.page.quickCapture') }}
+          </UButton>
         </template>
         <template v-else-if="tab === 'pinned' && pinnedGroup" #actions>
           <UButton
@@ -669,11 +660,13 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :icon="icons.restore"
             @click="emit('update:pinnedGroup', null)"
           >
-            查看全部常驻
+            {{ t('memories.list.viewAllPinned') }}
           </UButton>
         </template>
         <template v-else-if="tab === 'all'" #actions>
-          <UButton size="sm" :icon="icons.capture" @click="emit('capture')">随手记</UButton>
+          <UButton size="sm" :icon="icons.capture" @click="emit('capture')">
+            {{ t('memories.page.quickCapture') }}
+          </UButton>
           <UButton
             size="sm"
             color="neutral"
@@ -681,15 +674,20 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             :icon="icons.add"
             @click="emit('create')"
           >
-            新建记忆
+            {{ t('memories.page.createMemory') }}
           </UButton>
         </template>
       </EmptyState>
     </div>
 
-    <div v-if="batchMode" class="batch-bar" role="region" aria-label="批量整理操作栏">
+    <div
+      v-if="batchMode"
+      class="batch-bar"
+      role="region"
+      :aria-label="t('memories.list.batchBarAria')"
+    >
       <span class="batch-status tabular-nums">
-        已选 {{ selectedBatchIds.length }} / {{ BATCH_MAX }} 条
+        {{ t('memories.list.batchSelected', { count: selectedBatchIds.length, max: BATCH_MAX }) }}
       </span>
       <div class="batch-actions">
         <UButton
@@ -701,7 +699,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           :disabled="selectedBatchIds.length < 2"
           @click="submitBatch('tidy')"
         >
-          规范所选
+          {{ t('memories.list.batchTidyBtn') }}
         </UButton>
         <UButton
           size="xs"
@@ -710,7 +708,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           :disabled="selectedBatchIds.length < 2"
           @click="submitBatch('cross_memory')"
         >
-          查重与关联
+          {{ t('memories.list.batchCrossBtn') }}
         </UButton>
       </div>
     </div>

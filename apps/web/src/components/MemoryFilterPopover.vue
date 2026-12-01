@@ -1,14 +1,28 @@
 <script lang="ts">
 import type { ProjectScope } from '@kioku/contracts'
 
+import { t } from '../i18n'
 import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
 
 export const MEMORY_FILTER_FOLD_LIMIT = 10
 
-export const MEMORY_PROJECT_SCOPE_OPTIONS: readonly { value: ProjectScope; label: string }[] = [
-  { value: 'unassigned', label: '无项目' },
-  { value: 'assigned', label: '已关联项目' },
+export const MEMORY_PROJECT_SCOPE_OPTIONS: readonly {
+  readonly value: ProjectScope
+  readonly label: string
+}[] = [
+  {
+    value: 'unassigned',
+    get label() {
+      return t('memories.filter.scopeUnassigned')
+    },
+  },
+  {
+    value: 'assigned',
+    get label() {
+      return t('memories.filter.scopeAssigned')
+    },
+  },
 ]
 
 export interface FoldableDimensionSlice {
@@ -204,7 +218,7 @@ function onSearchKeydown(event: KeyboardEvent) {
     <div class="k-popover-head">
       <span class="k-popover-title">
         <UIcon :name="icons.filter" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-        <span>多维筛选</span>
+        <span>{{ t('memories.filter.title') }}</span>
       </span>
       <UButton
         size="xs"
@@ -214,7 +228,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         :disabled="!hasFilters"
         @click="emit('clear')"
       >
-        清除筛选
+        {{ t('common.clearFilters') }}
       </UButton>
     </div>
 
@@ -225,17 +239,17 @@ function onSearchKeydown(event: KeyboardEvent) {
         v-model="query"
         type="text"
         class="mfp-search-input"
-        placeholder="筛选选项…"
+        :placeholder="t('memories.filter.searchPlaceholder')"
         autocomplete="off"
         spellcheck="false"
-        aria-label="筛选筛选项"
+        :aria-label="t('memories.filter.searchAria')"
         @keydown="onSearchKeydown"
       />
       <button
         v-if="query"
         type="button"
         class="mfp-search-clear"
-        aria-label="清除搜索"
+        :aria-label="t('memories.filter.clearSearchAria')"
         @mousedown.prevent
         @click="clearQuery"
       >
@@ -248,7 +262,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.projectScopes.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.projectScope" class="k-icon-13" aria-hidden="true" />
-            <span>归属范围</span>
+            <span>{{ t('memories.filter.groupScope') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
@@ -267,18 +281,18 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.topics.items.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-            <span>主题</span>
+            <span>{{ t('memories.filter.groupTopic') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
-              v-for="t in view.topics.items"
-              :key="`t:${t}`"
+              v-for="topicItem in view.topics.items"
+              :key="`t:${topicItem}`"
               type="button"
               class="k-chip"
-              :class="{ 'is-active': topic === t }"
-              @click="emit('update:topic', toggleValue(topic, t))"
+              :class="{ 'is-active': topic === topicItem }"
+              @click="emit('update:topic', toggleValue(topic, topicItem))"
             >
-              {{ t }}
+              {{ topicItem }}
             </button>
             <button
               v-if="view.topics.canFold"
@@ -287,7 +301,11 @@ function onSearchKeydown(event: KeyboardEvent) {
               :aria-expanded="topicsExpanded"
               @click="topicsExpanded = !topicsExpanded"
             >
-              {{ topicsExpanded ? '收起' : `展开其余 ${view.topics.hiddenCount} 项` }}
+              {{
+                topicsExpanded
+                  ? t('memories.filter.collapse')
+                  : t('memories.filter.expandRest', { count: view.topics.hiddenCount })
+              }}
             </button>
           </div>
         </div>
@@ -295,7 +313,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.projects.items.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.project" class="k-icon-13" aria-hidden="true" />
-            <span>项目</span>
+            <span>{{ t('memories.filter.groupProject') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
@@ -315,7 +333,11 @@ function onSearchKeydown(event: KeyboardEvent) {
               :aria-expanded="projectsExpanded"
               @click="projectsExpanded = !projectsExpanded"
             >
-              {{ projectsExpanded ? '收起' : `展开其余 ${view.projects.hiddenCount} 项` }}
+              {{
+                projectsExpanded
+                  ? t('memories.filter.collapse')
+                  : t('memories.filter.expandRest', { count: view.projects.hiddenCount })
+              }}
             </button>
           </div>
         </div>
@@ -323,7 +345,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.runtimes.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
-            <span>客户端</span>
+            <span>{{ t('memories.filter.groupRuntime') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
@@ -343,7 +365,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.envs.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
-            <span>环境</span>
+            <span>{{ t('memories.filter.groupEnv') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
@@ -362,7 +384,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         <div v-if="view.realms.length" class="k-facet-group">
           <span class="k-facet-label">
             <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
-            <span>场域</span>
+            <span>{{ t('memories.filter.groupRealm') }}</span>
           </span>
           <div class="k-facet-chips">
             <button
@@ -379,7 +401,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         </div>
       </template>
 
-      <p v-else class="mfp-empty">暂无匹配筛选项</p>
+      <p v-else class="mfp-empty">{{ t('memories.filter.empty') }}</p>
     </div>
   </div>
 </template>

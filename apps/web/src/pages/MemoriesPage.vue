@@ -34,6 +34,7 @@ import WorkbenchShell from '../components/WorkbenchShell.vue'
 import { useDebounced } from '../composables/useDebounced'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { entryRoute } from '../routes'
@@ -335,15 +336,18 @@ async function confirmBatchOrganize() {
   try {
     const res = await api.runDream({ mode: pending.mode, targetShortIds: pending.shortIds })
     if (res.started) {
-      const label = pending.mode === 'tidy' ? '规范整理' : '查重与关联'
+      const startedKey =
+        pending.mode === 'tidy'
+          ? 'memories.page.batchStartedTidy'
+          : 'memories.page.batchStartedCross'
       pendingBatch.value = null
       listRef.value?.exitBatchMode()
       toast.add({
-        title: `已发起所选 ${pending.shortIds.length} 条记忆的${label}任务`,
+        title: t(startedKey, { count: pending.shortIds.length }),
         color: 'success',
         actions: [
           {
-            label: '前往整理',
+            label: t('memories.page.goOrganize'),
             icon: icons.listChecks,
             color: 'neutral',
             variant: 'outline',
@@ -353,10 +357,10 @@ async function confirmBatchOrganize() {
       })
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     } else {
-      batchError.value = res.reason ?? '已有整理任务在执行中'
+      batchError.value = res.reason ?? t('memories.page.batchAlreadyRunning')
     }
   } catch (err) {
-    batchError.value = err instanceof ApiError ? err.message : '发起批量整理失败'
+    batchError.value = err instanceof ApiError ? err.message : t('memories.page.batchStartFailed')
   } finally {
     batchBusy.value = false
   }
@@ -488,9 +492,9 @@ onBeforeUnmount(() => {
     :compact-main-min-width="480"
     :fullscreen="isFullscreen"
     :mobile-pane="selectedId ? 'main' : 'list'"
-    rail-title="目录与状态"
-    splitter-label="拖动调节列表与详情宽度"
-    main-label="记忆详情"
+    :rail-title="t('memories.page.railTitle')"
+    :splitter-label="t('memories.page.splitterLabel')"
+    :main-label="t('memories.page.mainLabel')"
   >
     <template #rail="{ closeRail }">
       <MemoryIndexRail
@@ -571,11 +575,13 @@ onBeforeUnmount(() => {
       <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.memories"
-          title="选择或新建一条记忆"
-          description="从左侧目录与清单切换记忆，或直接使用随手记与新建沉淀内容。"
+          :title="t('memories.page.emptyTitle')"
+          :description="t('memories.page.emptyDescription')"
         >
           <template #actions>
-            <UButton size="sm" :icon="icons.capture" @click="openCapture()">随手记</UButton>
+            <UButton size="sm" :icon="icons.capture" @click="openCapture()">
+              {{ t('memories.page.quickCapture') }}
+            </UButton>
             <UButton
               size="sm"
               color="neutral"
@@ -583,7 +589,7 @@ onBeforeUnmount(() => {
               :icon="icons.add"
               @click="createOpen = true"
             >
-              新建记忆
+              {{ t('memories.page.createMemory') }}
             </UButton>
           </template>
         </EmptyState>
@@ -610,19 +616,29 @@ onBeforeUnmount(() => {
       tone="primary"
       :title="
         pendingBatch
-          ? `对所选 ${pendingBatch.shortIds.length} 条记忆发起${pendingBatch.mode === 'tidy' ? '规范整理' : '查重与关联'}？`
+          ? t(
+              pendingBatch.mode === 'tidy'
+                ? 'memories.page.batchTidyTitle'
+                : 'memories.page.batchCrossTitle',
+              { count: pendingBatch.shortIds.length },
+            )
           : ''
       "
       :title-icon="pendingBatch?.mode === 'tidy' ? icons.tidy : icons.links"
       :consequences="
         pendingBatch
           ? [
-              `将对所选 ${pendingBatch.shortIds.length} 条记忆调用对话模型执行${pendingBatch.mode === 'tidy' ? '逐条规范整理' : '查重与关联'}。`,
-              '整理结果仅写入待确认建议，不会直接修改现有记忆。',
+              t(
+                pendingBatch.mode === 'tidy'
+                  ? 'memories.page.batchTidyConsequence'
+                  : 'memories.page.batchCrossConsequence',
+                { count: pendingBatch.shortIds.length },
+              ),
+              t('memories.page.batchSafeConsequence'),
             ]
           : []
       "
-      action="开始整理"
+      :action="t('memories.page.batchAction')"
       :action-icon="pendingBatch?.mode === 'tidy' ? icons.tidy : icons.links"
       :busy="batchBusy"
       :error="batchError"

@@ -40,6 +40,7 @@ export function resolvePickerHighlight(
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 
@@ -174,7 +175,9 @@ watch(filteredItems, (list) => {
     >
       <span class="k-tree-lead">
         <UIcon :name="icons.search" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-        <span class="k-truncate">更多项目（{{ projects.length }}）</span>
+        <span class="k-truncate">
+          {{ t('memories.projectPicker.moreButton', { count: projects.length }) }}
+        </span>
       </span>
     </button>
 
@@ -187,11 +190,11 @@ watch(filteredItems, (list) => {
             v-model="query"
             type="text"
             class="picker-search-input"
-            placeholder="筛选项目名…"
+            :placeholder="t('memories.projectPicker.searchPlaceholder')"
             autocomplete="off"
             spellcheck="false"
             role="combobox"
-            aria-label="筛选项目"
+            :aria-label="t('memories.projectPicker.searchAria')"
             aria-autocomplete="list"
             :aria-expanded="open"
             :aria-controls="listboxId"
@@ -202,7 +205,7 @@ watch(filteredItems, (list) => {
             v-if="query"
             type="button"
             class="picker-clear-btn"
-            aria-label="清除搜索"
+            :aria-label="t('memories.filter.clearSearchAria')"
             @mousedown.prevent
             @click="clearQuery"
           >
@@ -215,7 +218,7 @@ watch(filteredItems, (list) => {
           :id="listboxId"
           class="picker-list"
           role="listbox"
-          aria-label="项目列表"
+          :aria-label="t('memories.projectPicker.listAria')"
         >
           <button
             v-for="(item, idx) in filteredItems"
@@ -241,7 +244,7 @@ watch(filteredItems, (list) => {
           </button>
         </div>
 
-        <div v-else class="picker-empty">暂无匹配项目</div>
+        <div v-else class="picker-empty">{{ t('memories.projectPicker.empty') }}</div>
       </div>
     </template>
   </UPopover>
