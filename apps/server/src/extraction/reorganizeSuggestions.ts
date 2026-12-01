@@ -546,9 +546,9 @@ export interface ExistingSuggestionsIndex {
 
 export async function loadExistingCrossSuggestions(
   db: Db,
-  options?: { bypassRejected?: boolean | undefined },
+  options?: { appliedOnly?: boolean | undefined },
 ): Promise<ExistingSuggestionsIndex> {
-  const bypassRejected = options?.bypassRejected === true
+  const appliedOnly = options?.appliedOnly === true
   const baseQuery = db
     .select({
       id: dreamSuggestions.id,
@@ -560,8 +560,8 @@ export async function loadExistingCrossSuggestions(
       proposedLinks: dreamSuggestions.proposedLinks,
     })
     .from(dreamSuggestions)
-  const rows = bypassRejected
-    ? await baseQuery.where(ne(dreamSuggestions.status, 'rejected'))
+  const rows = appliedOnly
+    ? await baseQuery.where(eq(dreamSuggestions.status, 'applied'))
     : await baseQuery
 
   const fingerprints = new Set<string>()

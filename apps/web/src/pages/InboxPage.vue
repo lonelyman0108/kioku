@@ -1526,7 +1526,7 @@ onBeforeUnmount(() => {
 
         <template #meta-actions>
           <OrganizeReorganizeAllAction
-            :pending-count="items.length"
+            :pending-count="data?.pendingCount ?? items.length"
             :has-chat-model="hasChatModel"
             :disabled="actionConfirmBusy || activeCardBusyOrEditing"
             :before-open="confirmSwitchAway"

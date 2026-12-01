@@ -263,6 +263,35 @@ describe('待确认建议重新整理、记忆页穿透与切换语言提示 UI'
     expect(disabledMount.html).toContain('请先在设置中启用对话模型')
     await disabledMount.exposed?.requestReorganize()
     expect(emitted).toEqual([])
+
+    // 重新整理进行中（reorganizing=true）：应用/编辑/重整操作及快捷键守卫全部锁定
+    emitted.length = 0
+    const reorganizingMount = await renderComponent<{
+      canApplyDirect: () => boolean
+      canOpenEditor: () => boolean
+      isEditing: () => boolean
+      openEditor: () => void
+      requestReorganize: () => Promise<void>
+    }>(
+      DreamSuggestionCard,
+      {
+        suggestion,
+        busy: false,
+        reorganizing: true,
+        layout: 'inspector',
+        onReorganize: (id: string) => emitted.push(id),
+      },
+      {
+        seedQueryCache: (qc) => qc.setQueryData(ME_KEY, makeMe(true)),
+      },
+    )
+    expect(reorganizingMount.exposed).not.toBeNull()
+    expect(reorganizingMount.exposed!.canApplyDirect()).toBe(false)
+    expect(reorganizingMount.exposed!.canOpenEditor()).toBe(false)
+    reorganizingMount.exposed!.openEditor()
+    expect(reorganizingMount.exposed!.isEditing()).toBe(false)
+    await reorganizingMount.exposed!.requestReorganize()
+    expect(emitted).toEqual([])
   })
 
   it('OrganizeReorganizeAllAction 按模型与待确认数量显隐，并经二次确认调用全部重新整理接口', async () => {

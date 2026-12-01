@@ -563,9 +563,8 @@ async function selectTidyCandidates(
   db: Db,
   pinnedFirst = true,
   targetShortIds: readonly string[] | null = null,
-  forceRegenerate = false,
+  skipAppliedOnly = false,
 ): Promise<TidyCandidateSelection> {
-  const skipAppliedOnly = Boolean(targetShortIds?.length && forceRegenerate)
   const [activeEntries, existingTidy, tidyChecked] = await Promise.all([
     db
       .select({
@@ -877,8 +876,9 @@ export async function runDream(
         Math.max(options.limit ?? DEFAULT_TIDY_BATCH_LIMIT, 1),
         MAX_TIDY_BATCH_LIMIT,
       )
+      const forceTidy = Boolean(targetShortIds?.length && forceRegenerate)
       const pinnedFirst = options.pinnedFirst !== false
-      const selection = await selectTidyCandidates(db, pinnedFirst, targetShortIds, forceRegenerate)
+      const selection = await selectTidyCandidates(db, pinnedFirst, targetShortIds, forceTidy)
       const selected =
         options.all || targetShortIds
           ? selection.candidates
@@ -959,7 +959,7 @@ export async function runDream(
                   db,
                   deterministicProp,
                   new Map([[row.id, row]]),
-                  { forceRegenerate },
+                  { forceRegenerate: forceTidy },
                 )
                 if (insertedId) totalSuggested++
                 // 仅生成待确认建议时不提前推进 tidy_checked_versions，待实际应用时再记录，避免非 tidy 更新顺延跳过脏词条
@@ -1039,7 +1039,7 @@ export async function runDream(
               } else {
                 const prop = evaluated.proposal
                 const insertedId = await insertDreamProposal(db, prop, new Map([[row.id, row]]), {
-                  forceRegenerate,
+                  forceRegenerate: forceTidy,
                 })
                 if (insertedId) totalSuggested++
                 succeededCount++

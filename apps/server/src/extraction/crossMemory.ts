@@ -1026,7 +1026,7 @@ export async function runCrossMemoryFunnel(
   const targetShortSet = options.targetShortIds?.length
     ? new Set(options.targetShortIds.map(normalizeShortId))
     : null
-  const bypassRejected = Boolean(targetShortSet?.size && options.forceRegenerate)
+  const appliedOnly = Boolean(targetShortSet?.size && options.forceRegenerate)
 
   const now = await databaseNow(db)
   const allActive = await db
@@ -1083,7 +1083,7 @@ export async function runCrossMemoryFunnel(
       db,
       formalEntries.map((r) => r.id),
     ),
-    loadExistingCrossSuggestions(db, { bypassRejected }),
+    loadExistingCrossSuggestions(db, { appliedOnly }),
   ])
   const existingFingerprints = existingSuggestions.fingerprints
 
@@ -1666,8 +1666,8 @@ export async function runCrossMemoryFunnel(
     })
   }
 
-  // Task D：常驻层减肥与防漂移巡检（跳过单条定向查重）
-  if (!targetShortSet || targetShortSet.size > 1) {
+  // Task D：常驻层减肥与防漂移巡检（跳过单条定向查重，显式重整仍放行）
+  if (!targetShortSet || targetShortSet.size > 1 || appliedOnly) {
     const oversizedPinned = seedFormal.filter(
       (r) => r.bootMode === 'full' && r.content.length > PINNED_FULL_SOFT_WARN_CHARS,
     )
@@ -1916,7 +1916,7 @@ export async function runCrossMemoryFunnel(
                     reason: patchResult.patch.reason,
                   }
                   const id = await insertDreamProposal(db, proposal, byId, {
-                    forceRegenerate: bypassRejected,
+                    forceRegenerate: appliedOnly,
                   })
                   if (id) {
                     insertedIds.push(id)
@@ -2114,7 +2114,7 @@ export async function runCrossMemoryFunnel(
             normalizedProp = { ...prop, actionDiscriminator: task.clusterDiscriminator }
           }
           const id = await insertDreamProposal(db, normalizedProp, byId, {
-            forceRegenerate: bypassRejected,
+            forceRegenerate: appliedOnly,
           })
           if (id) {
             insertedIds.push(id)

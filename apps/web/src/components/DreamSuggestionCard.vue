@@ -207,6 +207,9 @@ const showReviseBar = computed(
 
 const reviseInstruction = ref('')
 const reviseBusy = ref(false)
+const actionLocked = computed(
+  () => props.busy || props.disabled || reviseBusy.value || props.reorganizing,
+)
 const reviseError = ref<string | null>(null)
 const revisedReason = ref<string | null>(null)
 const revisedEntryVersions = ref<number[] | null>(null)
@@ -641,6 +644,7 @@ onBeforeUnmount(() => {
 })
 
 function openEditor() {
+  if (actionLocked.value) return
   const s = props.suggestion
   const base = baseEntry.value
   const preferLatestBaseContent =
@@ -694,7 +698,7 @@ function discardDraft() {
 }
 
 function closeEditor() {
-  if (props.busy || props.disabled || reviseBusy.value) return
+  if (actionLocked.value) return
   editing.value = false
   revisedReason.value = null
   revisedEntryVersions.value = null
@@ -703,9 +707,9 @@ function closeEditor() {
 }
 
 async function requestCloseEditor() {
-  if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
+  if (!editing.value || actionLocked.value) return
   if (hasUnsavedDraft.value && !(await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS))) return
-  if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
+  if (!editing.value || actionLocked.value) return
   closeEditor()
 }
 
@@ -1159,6 +1163,7 @@ const secretConfirmConsequences = computed<string[]>(() => {
 })
 
 function applyDirect() {
+  if (actionLocked.value) return
   const s = props.suggestion
   const base = baseEntry.value
   if (isLinkEntries.value) {
@@ -1214,7 +1219,7 @@ function applyDirect() {
 }
 
 function applyEdited() {
-  if (editValidationProblem.value) return
+  if (actionLocked.value || editValidationProblem.value) return
   const body = buildEditedSuggestionPayload(
     props.suggestion,
     {
@@ -1297,18 +1302,10 @@ const editDriftNotice = computed(() => {
 })
 
 async function requestReorganize() {
-  if (
-    !hasChatModel.value ||
-    props.busy ||
-    props.disabled ||
-    reviseBusy.value ||
-    props.reorganizing
-  ) {
-    return
-  }
+  if (!hasChatModel.value || actionLocked.value) return
   if (hasUnsavedDraft.value) {
     const ok = await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS)
-    if (!ok || reviseBusy.value) return
+    if (!ok || actionLocked.value) return
     discardDraft()
   }
   emit('reorganize', props.suggestion.id)
@@ -1319,15 +1316,14 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   list.push({
     label: t('organize.card.reorganize'),
     icon: icons.refresh,
-    disabled:
-      !hasChatModel.value || props.busy || props.disabled || reviseBusy.value || props.reorganizing,
+    disabled: !hasChatModel.value || actionLocked.value,
     onSelect: () => void requestReorganize(),
   })
   if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
     list.push({
       label: t('organize.card.deltaEdit'),
       icon: icons.edit,
-      disabled: props.busy || props.disabled || reviseBusy.value || isTargetDeleted.value,
+      disabled: actionLocked.value || isTargetDeleted.value,
       onSelect: () => openEditor(),
     })
   }
@@ -1335,7 +1331,7 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
     list.push({
       label: t('organize.card.dismiss'),
       icon: icons.cancel,
-      disabled: props.busy || props.disabled || reviseBusy.value,
+      disabled: actionLocked.value,
       onSelect: () => emit('dismiss', props.suggestion.id),
     })
   }
@@ -1419,21 +1415,14 @@ defineExpose({
   isReviseBusy: () => reviseBusy.value,
   hasUnsavedDraft: () => hasUnsavedDraft.value,
   canApplyDirect: () =>
-    !editing.value &&
-    !reviseBusy.value &&
-    !props.busy &&
-    !props.disabled &&
-    !isTargetDeleted.value &&
-    anyPartSelected.value,
+    !editing.value && !actionLocked.value && !isTargetDeleted.value && anyPartSelected.value,
   canOpenEditor: () =>
     !editing.value &&
-    !reviseBusy.value &&
-    !props.busy &&
-    !props.disabled &&
+    !actionLocked.value &&
     !isTargetDeleted.value &&
     !isMarkStale.value &&
     !isLinkEntries.value,
-  canCloseEditor: () => editing.value && !props.busy && !props.disabled && !reviseBusy.value,
+  canCloseEditor: () => editing.value && !actionLocked.value,
   applyDirect,
   openEditor,
   closeEditor,
@@ -2803,7 +2792,7 @@ defineExpose({
               :color="isMarkStale ? 'error' : 'primary'"
               :icon="primaryApplyIcon"
               :loading="busy"
-              :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
+              :disabled="actionLocked || isTargetDeleted || !anyPartSelected"
               class="shrink-0 whitespace-nowrap"
               @click="applyDirect"
             >
@@ -2823,7 +2812,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.refresh"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('recalculate')"
               >
@@ -2835,7 +2824,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.edit"
-                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                :disabled="actionLocked || isTargetDeleted"
                 class="shrink-0 whitespace-nowrap"
                 @click="openEditor"
               >
@@ -2847,7 +2836,7 @@ defineExpose({
                 color="neutral"
                 variant="ghost"
                 :icon="icons.cancel"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('dismiss', suggestion.id)"
               >
@@ -2878,7 +2867,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.refresh"
-                :disabled="busy || disabled || reviseBusy || reorganizing"
+                :disabled="actionLocked"
                 @click="emit('recalculate')"
               >
                 {{ t('organize.card.recalculateOnly') }}
@@ -2889,7 +2878,7 @@ defineExpose({
                 variant="outline"
                 :icon="icons.refresh"
                 :loading="reorganizing"
-                :disabled="!hasChatModel || busy || disabled || reviseBusy || reorganizing"
+                :disabled="!hasChatModel || actionLocked"
                 :title="!hasChatModel ? t('organize.card.reorganizeNeedModel') : undefined"
                 @click="requestReorganize"
               >
@@ -2901,7 +2890,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.edit"
-                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                :disabled="actionLocked || isTargetDeleted"
                 @click="openEditor"
               >
                 <span>{{ t('organize.card.deltaEdit') }}</span>
@@ -2914,7 +2903,7 @@ defineExpose({
                 color="neutral"
                 variant="ghost"
                 :icon="icons.cancel"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 @click="emit('dismiss', suggestion.id)"
               >
                 <span>{{ t('organize.card.dismiss') }}</span>
@@ -2929,7 +2918,7 @@ defineExpose({
               size="sm"
               :icon="icons.check"
               :loading="busy"
-              :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
+              :disabled="actionLocked || Boolean(editValidationProblem)"
               @click="applyEdited"
             >
               {{ t('organize.card.saveAndApply') }}
@@ -2939,7 +2928,7 @@ defineExpose({
               color="neutral"
               variant="ghost"
               :icon="icons.cancel"
-              :disabled="busy || disabled || reviseBusy"
+              :disabled="actionLocked"
               @click="requestCloseEditor"
             >
               <span>{{ t('organize.card.exitEdit') }}</span>
@@ -3660,7 +3649,7 @@ defineExpose({
           :color="isMarkStale ? 'error' : 'primary'"
           :icon="primaryApplyIcon"
           :loading="busy"
-          :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
+          :disabled="actionLocked || isTargetDeleted || !anyPartSelected"
           @click="applyDirect"
         >
           {{ primaryApplyLabel }}
@@ -3671,7 +3660,7 @@ defineExpose({
           color="neutral"
           variant="outline"
           :icon="icons.edit"
-          :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+          :disabled="actionLocked || isTargetDeleted"
           @click="openEditor"
         >
           {{ t('organize.card.deltaEdit') }}
@@ -3681,7 +3670,7 @@ defineExpose({
           color="neutral"
           variant="ghost"
           :icon="icons.cancel"
-          :disabled="busy || disabled || reviseBusy"
+          :disabled="actionLocked"
           @click="emit('dismiss', suggestion.id)"
         >
           {{ t('organize.card.dismiss') }}
@@ -3692,7 +3681,7 @@ defineExpose({
           size="sm"
           :icon="icons.check"
           :loading="busy"
-          :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
+          :disabled="actionLocked || Boolean(editValidationProblem)"
           @click="applyEdited"
         >
           {{ t('organize.card.saveAndApply') }}
@@ -3702,7 +3691,7 @@ defineExpose({
           color="neutral"
           variant="ghost"
           :icon="icons.cancel"
-          :disabled="busy || disabled || reviseBusy"
+          :disabled="actionLocked"
           @click="requestCloseEditor"
         >
           {{ t('organize.card.exitEdit') }}

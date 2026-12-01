@@ -1,4 +1,4 @@
-import { ReorganizeSuggestionsResponse } from '@kioku/contracts'
+import { PINNED_FULL_SOFT_WARN_CHARS, ReorganizeSuggestionsResponse } from '@kioku/contracts'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -769,11 +769,58 @@ describe.skipIf(!testDatabaseUrl)('待确认建议重新整理与显式 forceReg
     expect(mergeRows[0]!.status).toBe('pending')
     expect(mergeRows[0]!.proposedTitle).toBe('服务网关端口规范')
 
+    // 已有 pending 时：普通 cross_memory 不重复生成，但显式定向 forceRegenerate=true 可穿透 pending 刷新内容与语言
+    const crossNormalWithPending = await runDream(database.db, masterKey, {
+      runId: 'cross-normal-with-pending',
+      trigger: 'manual',
+      mode: 'cross_memory',
+      targetShortIds: [dupA.shortId, dupB.shortId],
+      locale: 'zh-CN',
+    })
+    expect(crossNormalWithPending.suggested).toBe(0)
+
+    fakeAi.setChatHandler((messages) => {
+      const userText = messages.find((m) => m.role === 'user')?.content ?? ''
+      if (userText.includes('## 高相似记忆簇')) {
+        return JSON.stringify({
+          suggestions: [
+            {
+              kind: 'merge_duplicates',
+              target_short_ids: [dupA.shortId, dupB.shortId],
+              keep_short_id: dupA.shortId,
+              title: '服务网关端口规范（重整刷新）',
+              content: '服务监听在 18920 端口，仅限本机回环并经反代暴露。',
+              reason: '显式重新整理后按新语言刷新合并建议',
+            },
+          ],
+        })
+      }
+      return JSON.stringify({ suggestions: [] })
+    })
+    const crossRefreshPending = await runDream(database.db, masterKey, {
+      runId: 'cross-refresh-pending',
+      trigger: 'manual',
+      mode: 'cross_memory',
+      targetShortIds: [dupA.shortId, dupB.shortId],
+      forceRegenerate: true,
+      locale: 'zh-CN',
+    })
+    expect(crossRefreshPending.outcome).toBe('ok')
+    expect(crossRefreshPending.suggested).toBe(1)
+    const refreshedMergeRows = await database.db
+      .select()
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.kind, 'merge_duplicates'))
+    expect(refreshedMergeRows).toHaveLength(1)
+    expect(refreshedMergeRows[0]!.id).not.toBe(mergeRows[0]!.id)
+    expect(refreshedMergeRows[0]!.status).toBe('pending')
+    expect(refreshedMergeRows[0]!.proposedTitle).toBe('服务网关端口规范（重整刷新）')
+
     // 若 merge_duplicates 已应用，即使 forceRegenerate=true 也不得触碰 applied 历史
     await database.db
       .update(dreamSuggestions)
       .set({ status: 'applied' })
-      .where(eq(dreamSuggestions.id, mergeRows[0]!.id))
+      .where(eq(dreamSuggestions.id, refreshedMergeRows[0]!.id))
     const crossAfterApplied = await runDream(database.db, masterKey, {
       runId: 'cross-after-applied',
       trigger: 'manual',
@@ -786,8 +833,104 @@ describe.skipIf(!testDatabaseUrl)('待确认建议重新整理与显式 forceReg
     const [appliedMerge] = await database.db
       .select()
       .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.id, mergeRows[0]!.id))
+      .where(eq(dreamSuggestions.id, refreshedMergeRows[0]!.id))
     expect(appliedMerge!.status).toBe('applied')
+  })
+
+  it('单条 adjust_boot_mode 重新整理后，cross_memory 定向 forceRegenerate=true 放行 Task D 重建常驻建议，常规单条查重仍跳过', async () => {
+    const { masterKey, entrySvc } = await setupEnv(true, false)
+    const oversizedContent = '这是一份冗长的历史参考清单，仅按需检索查阅。'.repeat(
+      Math.ceil((PINNED_FULL_SOFT_WARN_CHARS + 200) / 20),
+    )
+    const oversized = (
+      await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '超长全局参考清单',
+          content: oversizedContent,
+          bootMode: 'full',
+        }),
+      )
+    ).entry
+
+    const oldBootId = await seedSuggestion({
+      kind: 'adjust_boot_mode',
+      entryIds: [oversized.id],
+      entryVersions: [oversized.version],
+      discriminator: 'boot:index',
+      proposedBootMode: 'index',
+      reason: 'Old English boot trim reason',
+    })
+
+    const { jobs, enqueued } = makeFakeJobs()
+    const reorg = await reorganizePendingSuggestions(
+      { db: database.db, jobs },
+      { suggestionIds: [oldBootId] },
+      'zh-CN',
+    )
+    expect(reorg.deletedCount).toBe(1)
+    expect(enqueued).toEqual([
+      {
+        mode: 'cross_memory',
+        targetShortIds: [oversized.shortId],
+        forceRegenerate: true,
+        locale: 'zh-CN',
+      },
+    ])
+
+    let sawBootTrimPrompt = false
+    fakeAi.setChatHandler((messages) => {
+      const userText = messages.find((m) => m.role === 'user')?.content ?? ''
+      if (userText.includes('## 待审阅的全文常驻记忆')) {
+        sawBootTrimPrompt = true
+        return JSON.stringify({
+          suggestions: [
+            {
+              kind: 'adjust_boot_mode',
+              target_short_ids: [oversized.shortId],
+              proposed_boot_mode: 'index',
+              summary: '超长参考清单，按需查阅。',
+              reason: '全文常驻篇幅过大，建议降为目录常驻',
+            },
+          ],
+        })
+      }
+      return JSON.stringify({ suggestions: [] })
+    })
+
+    // 常规单条定向查重（未传 forceRegenerate）：保持跳过 Task D
+    const singleCheckNoForce = await runDream(database.db, masterKey, {
+      runId: 'single-check-skip-boot',
+      trigger: 'manual',
+      mode: 'cross_memory',
+      targetShortIds: [oversized.shortId],
+      locale: 'zh-CN',
+    })
+    expect(singleCheckNoForce.suggested).toBe(0)
+    expect(sawBootTrimPrompt).toBe(false)
+
+    // 显式重整（forceRegenerate=true）：放行单条 Task D 并重建中文待确认建议
+    const singleReorgRun = await runDream(database.db, masterKey, {
+      runId: 'single-reorg-boot-trim',
+      trigger: 'manual',
+      mode: 'cross_memory',
+      targetShortIds: [oversized.shortId],
+      forceRegenerate: true,
+      locale: 'zh-CN',
+    })
+    expect(singleReorgRun.outcome).toBe('ok')
+    expect(singleReorgRun.suggested).toBe(1)
+    expect(sawBootTrimPrompt).toBe(true)
+
+    const bootRows = await database.db
+      .select()
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.kind, 'adjust_boot_mode'))
+    expect(bootRows).toHaveLength(1)
+    expect(bootRows[0]!.id).not.toBe(oldBootId)
+    expect(bootRows[0]!.status).toBe('pending')
+    expect(bootRows[0]!.proposedBootMode).toBe('index')
+    expect(bootRows[0]!.reason).toBe('全文常驻篇幅过大，建议降为目录常驻')
   })
 
   it('重新整理物理 DELETE 提炼建议后，跨会话重复偏好拾遗（Task E）不会被误抑制', async () => {
