@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 
 import { useCopy } from '../composables/useCopy'
 import { buildKiokuRunCommand, canKeyAccessCredential } from '../credentials'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { placeholderOf } from '../placeholders'
 import { entryRoute, settingsRoute } from '../routes'
@@ -59,8 +60,15 @@ function openMemory(shortId: string) {
 }
 
 function formatRefFields(fields: readonly (string | null)[]): string[] {
-  return fields.map((f) => (f === null ? '默认' : `#${f}`))
+  return fields.map((f) => (f === null ? t('credentials.field.defaultTag') : `#${f}`))
 }
+
+const matchedKeysLabel = computed(() => {
+  const n = matchedKeys.value.length
+  if (n === 0) return t('credentials.readRail.noKeysCanResolve')
+  if (n === 1) return t('credentials.readRail.oneKeyCanResolve')
+  return t('credentials.readRail.keysCanResolve', { count: n })
+})
 </script>
 
 <template>
@@ -69,12 +77,12 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
     <section class="rail-section">
       <h2 class="k-rail-heading">
         <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-        <span>命令行注入</span>
+        <span>{{ t('credentials.readRail.cliHeading') }}</span>
       </h2>
 
       <div class="rail-code-block">
         <div class="rail-code-head">
-          <span>记忆占位符</span>
+          <span>{{ t('credentials.readRail.placeholderLabel') }}</span>
           <UButton
             size="xs"
             color="neutral"
@@ -83,7 +91,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             class="shrink-0 whitespace-nowrap"
             @click="copy(defaultPlaceholder)"
           >
-            复制
+            {{ t('common.copy') }}
           </UButton>
         </div>
         <code class="k-code-box rail-code-val">{{ defaultPlaceholder }}</code>
@@ -91,7 +99,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
 
       <div class="rail-code-block">
         <div class="rail-code-head">
-          <span>单行注入示例</span>
+          <span>{{ t('credentials.readRail.runCommandLabel') }}</span>
           <UButton
             size="xs"
             color="neutral"
@@ -100,7 +108,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             class="shrink-0 whitespace-nowrap"
             @click="copy(runCommand)"
           >
-            复制
+            {{ t('common.copy') }}
           </UButton>
         </div>
         <pre class="k-code-box">{{ runCommand }}</pre>
@@ -124,7 +132,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             aria-hidden="true"
           />
           <UIcon :name="icons.memories" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-          <span>被引用记忆</span>
+          <span>{{ t('credentials.readRail.referencesHeading') }}</span>
           <span class="k-count">{{ references.length }}</span>
         </button>
       </div>
@@ -134,13 +142,20 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
           <USkeleton class="h-8 w-full" />
           <USkeleton class="h-8 w-4/5" />
         </div>
-        <p v-else-if="referencesError" class="rail-empty">加载引用记录失败，请稍后重试。</p>
+        <p v-else-if="referencesError" class="rail-empty">
+          {{ t('credentials.readRail.referencesFailed') }}
+        </p>
         <ol v-else-if="references.length" class="ref-list">
           <li v-for="refItem in references" :key="refItem.id">
             <button
               type="button"
               class="ref-btn"
-              :title="`${refItem.title}（${refItem.shortId}）`"
+              :title="
+                t('credentials.readRail.refTitleTooltip', {
+                  title: refItem.title,
+                  shortId: refItem.shortId,
+                })
+              "
               @click="openMemory(refItem.shortId)"
             >
               <span class="ref-top">
@@ -160,7 +175,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
             </button>
           </li>
         </ol>
-        <p v-else class="rail-empty">暂无活跃记忆引用此凭据。</p>
+        <p v-else class="rail-empty">{{ t('credentials.readRail.referencesEmpty') }}</p>
       </div>
     </section>
 
@@ -168,7 +183,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
     <section class="rail-section">
       <h2 class="k-rail-heading">
         <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-        <span>访问范围与信息</span>
+        <span>{{ t('credentials.readRail.accessHeading') }}</span>
       </h2>
 
       <div class="k-disclosure">
@@ -186,13 +201,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
               :class="{ 'is-open': keysExpanded }"
               aria-hidden="true"
             />
-            <span class="k-truncate tabular-nums">
-              {{
-                matchedKeys.length > 0
-                  ? `${matchedKeys.length} 个访问密钥有权解析此凭据`
-                  : '暂无访问密钥有权解析此凭据'
-              }}
-            </span>
+            <span class="k-truncate tabular-nums">{{ matchedKeysLabel }}</span>
           </button>
         </div>
 
@@ -207,15 +216,19 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
                 <RuntimeLabel :family="k.runtimeFamily" :size="12" />
                 <span>·</span>
                 <span class="font-mono">
-                  {{ k.allowedRealms === null ? '不限场域' : k.allowedRealms.join('、') }}
+                  {{
+                    k.allowedRealms === null
+                      ? t('credentials.realm.unscoped')
+                      : k.allowedRealms.join(t('credentials.listSep'))
+                  }}
                 </span>
               </div>
             </li>
           </ul>
-          <p v-else class="rail-empty">可在设置中为对应场域的访问密钥开启「允许解析托管凭据」。</p>
+          <p v-else class="rail-empty">{{ t('credentials.readRail.noKeysHint') }}</p>
           <div class="rail-link-foot">
             <RouterLink :to="settingsRoute('keys')" class="text-primary rail-more-link">
-              管理访问密钥
+              {{ t('credentials.readRail.manageKeys') }}
             </RouterLink>
           </div>
         </div>
@@ -223,11 +236,11 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
 
       <dl class="info-list">
         <div class="info-row">
-          <dt>创建时间</dt>
+          <dt>{{ t('credentials.readRail.createdAt') }}</dt>
           <dd :title="formatTime(credential.createdAt)">{{ formatTime(credential.createdAt) }}</dd>
         </div>
         <div class="info-row">
-          <dt>更新时间</dt>
+          <dt>{{ t('credentials.readRail.updatedAt') }}</dt>
           <dd :title="formatTime(credential.updatedAt)">{{ formatTime(credential.updatedAt) }}</dd>
         </div>
       </dl>
@@ -240,7 +253,7 @@ function formatRefFields(fields: readonly (string | null)[]): string[] {
           :icon="icons.remove"
           @click="emit('requestDelete')"
         >
-          删除凭据
+          {{ t('credentials.deleteModal.action') }}
         </UButton>
       </div>
     </section>

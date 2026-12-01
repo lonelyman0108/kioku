@@ -63,7 +63,7 @@ export function buildCredentialRealmSlice(
 </script>
 
 <script setup lang="ts">
-import type { CredentialKind, CredentialMeta } from '@kioku/contracts'
+import { getCredentialKindLabel, type CredentialKind, type CredentialMeta } from '@kioku/contracts'
 import { computed, ref } from 'vue'
 
 import {
@@ -71,8 +71,11 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
-import { CREDENTIAL_KIND_ORDER, credentialKindIcons, credentialKindLabels } from '../labels'
+import { CREDENTIAL_KIND_ORDER, credentialKindIcons } from '../labels'
+
+const kindLabel = (kind: CredentialKind) => getCredentialKindLabel(kind, activeLocale.value)
 
 const props = defineProps<{
   kindFilter: 'all' | CredentialKind
@@ -134,9 +137,9 @@ function toggleRealm(next: string) {
 </script>
 
 <template>
-  <aside class="k-index-rail" aria-label="凭据筛选目录">
+  <aside class="k-index-rail" :aria-label="t('credentials.rail.ariaLabel')">
     <div class="k-rail-scroll">
-      <nav class="k-tree-group" aria-label="按凭据类型筛选">
+      <nav class="k-tree-group" :aria-label="t('credentials.rail.filterByKindAria')">
         <button
           type="button"
           class="k-tree-item"
@@ -148,12 +151,12 @@ function toggleRealm(next: string) {
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.credentials" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">全部凭据</span>
+            <span class="k-truncate">{{ t('credentials.filter.all') }}</span>
           </span>
           <span class="k-count">{{ totalCount }}</span>
         </button>
 
-        <div class="k-tree-branch" role="group" aria-label="凭据类型">
+        <div class="k-tree-branch" role="group" :aria-label="t('credentials.rail.kindsGroupAria')">
           <button
             v-for="kind in CREDENTIAL_KIND_ORDER"
             :key="kind"
@@ -169,7 +172,7 @@ function toggleRealm(next: string) {
                 class="k-icon-13 k-icon-muted"
                 aria-hidden="true"
               />
-              <span class="k-truncate">{{ credentialKindLabels[kind] }}</span>
+              <span class="k-truncate">{{ kindLabel(kind) }}</span>
             </span>
             <span class="k-count">{{ countByKind[kind] }}</span>
           </button>
@@ -178,10 +181,10 @@ function toggleRealm(next: string) {
 
       <div class="k-rail-divider" aria-hidden="true" />
       <div class="k-rail-section-title">
-        <span>场域</span>
+        <span>{{ t('credentials.rail.realmsHeading') }}</span>
         <span v-if="realmSlice.all.length > 0" class="k-count">{{ realmSlice.all.length }}</span>
       </div>
-      <nav class="k-tree-group" aria-label="按允许场域筛选">
+      <nav class="k-tree-group" :aria-label="t('credentials.rail.filterByRealmAria')">
         <button
           v-for="entry in realmSlice.visible"
           :key="entry.realm"
@@ -212,7 +215,11 @@ function toggleRealm(next: string) {
               aria-hidden="true"
             />
             <span class="k-truncate">
-              {{ realmsExpanded ? '收起场域' : `更多场域（${realmSlice.hiddenCount}）` }}
+              {{
+                realmsExpanded
+                  ? t('credentials.rail.collapseRealms')
+                  : t('credentials.rail.moreRealms', { count: realmSlice.hiddenCount })
+              }}
             </span>
           </span>
         </button>
@@ -226,7 +233,7 @@ function toggleRealm(next: string) {
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.globe" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">不限场域</span>
+            <span class="k-truncate">{{ t('credentials.realm.unscoped') }}</span>
           </span>
           <span class="k-count">{{ unscopedCount }}</span>
         </button>
@@ -241,7 +248,7 @@ function toggleRealm(next: string) {
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.lock" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">未限定场域</span>
+            <span class="k-truncate">{{ t('credentials.realm.empty') }}</span>
           </span>
           <span class="k-count">{{ genericOnlyCount }}</span>
         </button>

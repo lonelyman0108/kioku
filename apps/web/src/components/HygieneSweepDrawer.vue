@@ -11,6 +11,7 @@ import { computed, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { entryRoute } from '../routes'
@@ -147,7 +148,7 @@ async function togglePreviewDiff(item: HygieneSweepCandidate) {
     if (epoch !== previewEpoch || !open.value) return
     previewErrors.value = {
       ...previewErrors.value,
-      [sid]: err instanceof ApiError ? err.message : '加载对比预览失败',
+      [sid]: err instanceof ApiError ? err.message : t('organize.hygiene.previewLoadFailed'),
     }
   } finally {
     if (epoch === previewEpoch) {
@@ -222,8 +223,8 @@ async function applySelected() {
     const res = await api.applyHygieneSweep(payload)
     const summary =
       res.skipped > 0
-        ? `已修复 ${res.applied} 条记忆，跳过 ${res.skipped} 条`
-        : `已修复 ${res.applied} 条记忆`
+        ? t('organize.hygiene.appliedWithSkipped', { applied: res.applied, skipped: res.skipped })
+        : t('organize.hygiene.applied', { applied: res.applied })
     toast.add({ title: summary, color: res.applied > 0 ? 'success' : 'neutral' })
     selectionInitialized.value = false
     resetPreviewCache()
@@ -238,7 +239,7 @@ async function applySelected() {
     ])
     emit('applied')
   } catch (err) {
-    applyError.value = err instanceof ApiError ? err.message : '自动修复失败，请重试'
+    applyError.value = err instanceof ApiError ? err.message : t('organize.hygiene.applyFailed')
   } finally {
     applying.value = false
   }
@@ -249,8 +250,8 @@ async function applySelected() {
   <USlideover
     :open="open"
     side="right"
-    title="结构检查"
-    description="无需对话模型，检查并清理重复标题、旧引用与悬空断链"
+    :title="t('organize.hygiene.title')"
+    :description="t('organize.hygiene.description')"
     :dismissible="!applying"
     :close="!applying"
     :ui="{
@@ -268,7 +269,7 @@ async function applySelected() {
 
       <div v-else-if="report" class="sweep-body">
         <div class="sweep-head-row">
-          <span class="sweep-head-label">扫描概览</span>
+          <span class="sweep-head-label">{{ t('organize.hygiene.overview') }}</span>
           <UButton
             size="xs"
             color="neutral"
@@ -278,7 +279,7 @@ async function applySelected() {
             :disabled="applying"
             @click="refreshScan"
           >
-            重新扫描
+            {{ t('organize.hygiene.rescan') }}
           </UButton>
         </div>
 
@@ -287,9 +288,11 @@ async function applySelected() {
           <div class="stat-cell">
             <span class="stat-label">
               <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-              <span>已扫描记忆</span>
+              <span>{{ t('organize.hygiene.statScanned') }}</span>
             </span>
-            <span class="stat-val">{{ report.totalScanned }} 条</span>
+            <span class="stat-val">{{
+              t('organize.hygiene.countItems', { count: report.totalScanned })
+            }}</span>
           </div>
           <button
             v-if="candidates.length"
@@ -299,24 +302,26 @@ async function applySelected() {
           >
             <span class="stat-label">
               <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-              <span>可自动修复</span>
+              <span>{{ t('organize.hygiene.statFixable') }}</span>
             </span>
-            <span class="stat-val">{{ candidates.length }} 条</span>
+            <span class="stat-val">{{
+              t('organize.hygiene.countItems', { count: candidates.length })
+            }}</span>
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
               <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-              <span>可自动修复</span>
+              <span>{{ t('organize.hygiene.statFixable') }}</span>
             </span>
-            <span class="stat-val">0 条</span>
+            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">
               <UIcon :name="icons.tidy" class="k-icon-13" aria-hidden="true" />
-              <span>待规范标题</span>
+              <span>{{ t('organize.hygiene.statDirtyTitles') }}</span>
             </span>
             <span class="stat-val" :class="{ 'text-warning': report.dirtyTitleCount > 0 }">
-              {{ report.dirtyTitleCount }} 条
+              {{ t('organize.hygiene.countItems', { count: report.dirtyTitleCount }) }}
             </span>
           </div>
           <button
@@ -327,7 +332,7 @@ async function applySelected() {
           >
             <span class="stat-label">
               <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
-              <span>异常标注</span>
+              <span>{{ t('organize.hygiene.statAnomalies') }}</span>
             </span>
             <span
               class="stat-val"
@@ -336,15 +341,19 @@ async function applySelected() {
                 'text-warning': suspectTruncated.length === 0 && suspectObsolete.length > 0,
               }"
             >
-              {{ suspectTruncated.length + suspectObsolete.length }} 条
+              {{
+                t('organize.hygiene.countItems', {
+                  count: suspectTruncated.length + suspectObsolete.length,
+                })
+              }}
             </span>
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
               <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
-              <span>异常标注</span>
+              <span>{{ t('organize.hygiene.statAnomalies') }}</span>
             </span>
-            <span class="stat-val">0 条</span>
+            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
           </div>
           <button
             v-if="brokenLinks.length"
@@ -354,16 +363,18 @@ async function applySelected() {
           >
             <span class="stat-label">
               <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
-              <span>悬空断链</span>
+              <span>{{ t('organize.hygiene.statBrokenLinks') }}</span>
             </span>
-            <span class="stat-val text-warning">{{ brokenLinks.length }} 条</span>
+            <span class="stat-val text-warning">{{
+              t('organize.hygiene.countItems', { count: brokenLinks.length })
+            }}</span>
           </button>
           <div v-else class="stat-cell">
             <span class="stat-label">
               <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
-              <span>悬空断链</span>
+              <span>{{ t('organize.hygiene.statBrokenLinks') }}</span>
             </span>
-            <span class="stat-val">0 条</span>
+            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
           </div>
         </div>
 
@@ -371,17 +382,25 @@ async function applySelected() {
           v-if="isClean"
           :icon="icons.shieldCheck"
           tone="success"
-          :title="report.dirtyTitleCount > 0 ? '无需自动修复' : '记忆结构良好'"
+          :title="
+            report.dirtyTitleCount > 0
+              ? t('organize.hygiene.cleanNoAutoFixTitle')
+              : t('organize.hygiene.cleanAllGoodTitle')
+          "
           :description="
             report.dirtyTitleCount > 0
-              ? `未检测到可自动修复的结构问题；另有 ${report.dirtyTitleCount} 条记忆标题含日期或较长，可在整理页发起规范整理。`
-              : '未检测到可自动修复项，也未发现疑似残缺记忆。'
+              ? t('organize.hygiene.cleanNoAutoFixDesc', { count: report.dirtyTitleCount })
+              : t('organize.hygiene.cleanAllGoodDesc')
           "
         />
 
         <!-- 自动修复项 -->
         <section v-if="candidates.length" ref="candidatesSectionRef" class="sweep-section">
-          <SectionHeading title="自动修复项" :icon="icons.shieldCheck" :level="3">
+          <SectionHeading
+            :title="t('organize.hygiene.sectionAutoFix')"
+            :icon="icons.shieldCheck"
+            :level="3"
+          >
             <template #actions>
               <UButton
                 size="xs"
@@ -391,7 +410,9 @@ async function applySelected() {
                 :disabled="applying"
                 @click="toggleSelectAll"
               >
-                {{ allSelected ? '取消全选' : '全选' }}
+                {{
+                  allSelected ? t('organize.actions.deselectAll') : t('organize.actions.selectAll')
+                }}
               </UButton>
               <UButton
                 size="xs"
@@ -400,7 +421,7 @@ async function applySelected() {
                 :disabled="!selectedShortIds.length"
                 @click="applySelected"
               >
-                应用所选（{{ selectedShortIds.length }} 条）
+                {{ t('organize.hygiene.applySelected', { count: selectedShortIds.length }) }}
               </UButton>
             </template>
           </SectionHeading>
@@ -414,7 +435,7 @@ async function applySelected() {
                   <label class="sweep-check-hit" @click.stop>
                     <UCheckbox
                       :model-value="selectedShortIds.includes(item.shortId)"
-                      :aria-label="`选择 ${item.title}`"
+                      :aria-label="t('organize.hygiene.selectItemAria', { title: item.title })"
                       :disabled="applying"
                       @update:model-value="toggleCandidate(item.shortId)"
                     />
@@ -422,7 +443,12 @@ async function applySelected() {
                   <RouterLink
                     :to="entryRoute(item.shortId)"
                     class="sweep-item-link text-primary font-medium"
-                    :title="`${item.title}（${item.shortId}）`"
+                    :title="
+                      t('organize.common.titleWithId', {
+                        title: item.title,
+                        shortId: item.shortId,
+                      })
+                    "
                     @click="open = false"
                   >
                     {{ item.title }}
@@ -431,9 +457,14 @@ async function applySelected() {
                 <span class="sweep-meta tabular-nums">
                   <span v-if="item.isPinned" class="k-tag mini-pill">
                     <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>常驻</span>
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
                   </span>
-                  <span>{{ item.beforeChars }} → {{ item.afterChars }} 字</span>
+                  <span>{{
+                    t('organize.hygiene.charsDelta', {
+                      before: item.beforeChars,
+                      after: item.afterChars,
+                    })
+                  }}</span>
                 </span>
               </div>
 
@@ -457,7 +488,11 @@ async function applySelected() {
                   class="ml-auto"
                   @click="togglePreviewDiff(item)"
                 >
-                  {{ expandedPreviewIds.includes(item.shortId) ? '收起改动' : '预览改动' }}
+                  {{
+                    expandedPreviewIds.includes(item.shortId)
+                      ? t('organize.hygiene.hideDiff')
+                      : t('organize.hygiene.previewDiff')
+                  }}
                 </UButton>
               </div>
 
@@ -496,9 +531,11 @@ async function applySelected() {
 
               <p v-if="item.unresolvedRefs.length" class="unresolved-note">
                 <UIcon :name="icons.warning" class="k-icon-13 unresolved-icon" aria-hidden="true" />
-                <span
-                  >以下旧引用未匹配到目标，已保留原文：{{ item.unresolvedRefs.join('、') }}</span
-                >
+                <span>{{
+                  t('organize.hygiene.unresolvedRefs', {
+                    refs: item.unresolvedRefs.join(t('organize.hygiene.listSeparator')),
+                  })
+                }}</span>
               </p>
             </li>
           </ul>
@@ -506,8 +543,12 @@ async function applySelected() {
 
         <!-- 疑似残缺记忆 -->
         <section v-if="suspectTruncated.length" ref="truncatedSectionRef" class="sweep-section">
-          <SectionHeading title="疑似残缺记忆" :icon="icons.shieldAlert" :level="3" />
-          <p class="text-xs text-muted">篇幅异常偏短，建议核对版本历史</p>
+          <SectionHeading
+            :title="t('organize.hygiene.sectionTruncated')"
+            :icon="icons.shieldAlert"
+            :level="3"
+          />
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionTruncatedDesc') }}</p>
           <ul class="flag-list">
             <li
               v-for="flag in suspectTruncated"
@@ -518,7 +559,12 @@ async function applySelected() {
                 <RouterLink
                   :to="entryRoute(flag.shortId)"
                   class="text-primary font-medium"
-                  :title="`${flag.title}（${flag.shortId}）`"
+                  :title="
+                    t('organize.common.titleWithId', {
+                      title: flag.title,
+                      shortId: flag.shortId,
+                    })
+                  "
                   @click="open = false"
                 >
                   {{ flag.title }}
@@ -526,9 +572,9 @@ async function applySelected() {
                 <span class="sweep-meta tabular-nums">
                   <span v-if="flag.isPinned" class="k-tag mini-pill">
                     <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>常驻</span>
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
                   </span>
-                  <span>{{ flag.charCount }} 字</span>
+                  <span>{{ t('organize.hygiene.charCount', { count: flag.charCount }) }}</span>
                 </span>
               </div>
               <p class="flag-reason">{{ flag.reason }}</p>
@@ -538,8 +584,12 @@ async function applySelected() {
 
         <!-- 疑似过时记忆 -->
         <section v-if="suspectObsolete.length" ref="obsoleteSectionRef" class="sweep-section">
-          <SectionHeading title="疑似过时记忆" :icon="icons.stale" :level="3" />
-          <p class="text-xs text-muted">阶段性或已停用，建议核实更新</p>
+          <SectionHeading
+            :title="t('organize.hygiene.sectionObsolete')"
+            :icon="icons.stale"
+            :level="3"
+          />
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionObsoleteDesc') }}</p>
           <ul class="flag-list">
             <li
               v-for="flag in suspectObsolete"
@@ -550,7 +600,12 @@ async function applySelected() {
                 <RouterLink
                   :to="entryRoute(flag.shortId)"
                   class="text-primary font-medium"
-                  :title="`${flag.title}（${flag.shortId}）`"
+                  :title="
+                    t('organize.common.titleWithId', {
+                      title: flag.title,
+                      shortId: flag.shortId,
+                    })
+                  "
                   @click="open = false"
                 >
                   {{ flag.title }}
@@ -558,9 +613,9 @@ async function applySelected() {
                 <span class="sweep-meta tabular-nums">
                   <span v-if="flag.isPinned" class="k-tag mini-pill">
                     <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>常驻</span>
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
                   </span>
-                  <span>{{ flag.charCount }} 字</span>
+                  <span>{{ t('organize.hygiene.charCount', { count: flag.charCount }) }}</span>
                 </span>
               </div>
               <p class="flag-reason">{{ flag.reason }}</p>
@@ -569,15 +624,24 @@ async function applySelected() {
         </section>
         <!-- 悬空断链记忆 -->
         <section v-if="brokenLinks.length" ref="brokenLinksSectionRef" class="sweep-section">
-          <SectionHeading title="悬空断链记忆" :icon="icons.brokenLink" :level="3" />
-          <p class="text-xs text-muted">指向已删除或不存在的目标</p>
+          <SectionHeading
+            :title="t('organize.hygiene.sectionBrokenLinks')"
+            :icon="icons.brokenLink"
+            :level="3"
+          />
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionBrokenLinksDesc') }}</p>
           <ul class="flag-list">
             <li v-for="item in brokenLinks" :key="item.shortId" class="k-card flag-item is-warning">
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(item.shortId)"
                   class="text-primary font-medium"
-                  :title="`${item.title}（${item.shortId}）`"
+                  :title="
+                    t('organize.common.titleWithId', {
+                      title: item.title,
+                      shortId: item.shortId,
+                    })
+                  "
                   @click="open = false"
                 >
                   {{ item.title }}
@@ -585,25 +649,37 @@ async function applySelected() {
                 <span class="sweep-meta tabular-nums">
                   <span v-if="item.isPinned" class="k-tag mini-pill">
                     <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>常驻</span>
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
                   </span>
-                  <span>{{ item.targets.length }} 处断链</span>
+                  <span>{{
+                    t('organize.hygiene.brokenLinksCount', { count: item.targets.length })
+                  }}</span>
                 </span>
               </div>
               <p
                 class="flag-reason"
-                :title="item.targets.map((t) => `[[${t.targetShortId}]]`).join('；')"
+                :title="
+                  item.targets
+                    .map((target) => `[[${target.targetShortId}]]`)
+                    .join(t('organize.hygiene.semiSeparator'))
+                "
               >
                 {{
                   item.targets
-                    .map((t) =>
-                      t.status === 'deleted'
-                        ? t.targetTitle
-                          ? `「${t.targetTitle}」（已删除）`
-                          : `已删除目标（${t.targetShortId}）`
-                        : `目标不存在（${t.targetShortId}）`,
+                    .map((target) =>
+                      target.status === 'deleted'
+                        ? target.targetTitle
+                          ? t('organize.hygiene.brokenTargetDeletedTitled', {
+                              title: target.targetTitle,
+                            })
+                          : t('organize.hygiene.brokenTargetDeletedId', {
+                              shortId: target.targetShortId,
+                            })
+                        : t('organize.hygiene.brokenTargetMissingId', {
+                            shortId: target.targetShortId,
+                          }),
                     )
-                    .join('；')
+                    .join(t('organize.hygiene.semiSeparator'))
                 }}
               </p>
             </li>
