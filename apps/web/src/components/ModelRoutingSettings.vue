@@ -8,6 +8,7 @@ import type {
   ProviderModelItem,
 } from '@kioku/contracts'
 
+import { t } from '../i18n'
 import { reasoningEffortLabels } from '../labels'
 import type { SaveBarChange } from './ui/SaveBar.vue'
 
@@ -54,19 +55,29 @@ export function resolveModelTarget(
   return provider && model ? { provider, model } : null
 }
 
-const formatProviderModelLabel = (provider: ModelProviderConfig, model: ProviderModelItem) =>
-  `${provider.name} / ${model.label?.trim() ? `${model.label.trim()}（${model.model}）` : model.model}${provider.enabled ? '' : '（所属渠道已停用）'}`
+const formatProviderModelLabel = (provider: ModelProviderConfig, model: ProviderModelItem) => {
+  const modelPart = model.label?.trim()
+    ? t('settings.models.library.modelWithAlias', { label: model.label.trim(), id: model.model })
+    : model.model
+  const base = `${provider.name} / ${modelPart}`
+  return provider.enabled
+    ? base
+    : t('settings.models.routing.modelProviderDisabledSuffix', { base })
+}
 
 export function formatModelDisplay(
   providers: readonly ModelProviderConfig[],
   ref: ModelRef | null,
   expectedKind: ModelKind,
 ): string {
-  if (!ref) return '未启用'
+  if (!ref) return t('settings.models.routing.unassigned')
   const resolved = resolveModelTarget(providers, ref, expectedKind)
   return resolved
     ? formatProviderModelLabel(resolved.provider, resolved.model)
-    : `未找到模型（${ref.providerId} / ${ref.modelId}）`
+    : t('settings.models.routing.missingModelRef', {
+        providerId: ref.providerId,
+        modelId: ref.modelId,
+      })
 }
 
 export function buildModelSelectItems(
@@ -74,7 +85,7 @@ export function buildModelSelectItems(
   kind: ModelKind,
   currentRef: ModelRef | null,
 ): { value: string; label: string }[] {
-  const items = [{ value: UNASSIGNED_MODEL_VALUE, label: '未启用' }]
+  const items = [{ value: UNASSIGNED_MODEL_VALUE, label: t('settings.models.routing.unassigned') }]
   const seen = new Set([UNASSIGNED_MODEL_VALUE])
   for (const provider of providers) {
     for (const model of provider.models) {
@@ -91,7 +102,10 @@ export function buildModelSelectItems(
     if (!seen.has(encoded)) {
       items.push({
         value: encoded,
-        label: `未找到模型（${currentRef.providerId} / ${currentRef.modelId}）`,
+        label: t('settings.models.routing.missingModelRef', {
+          providerId: currentRef.providerId,
+          modelId: currentRef.modelId,
+        }),
       })
     }
   }
@@ -103,15 +117,21 @@ export function validateRoutingDraft(
   providers: readonly ModelProviderConfig[],
 ): string | null {
   const checks: [string, ModelRef | null, ModelKind][] = [
-    ['嵌入与向量索引', draft.embedding.modelRef, 'embedding'],
-    ['深度整理', draft.organize.modelRef, 'chat_llm'],
-    ['快速任务', draft.fast.mode === 'custom' ? draft.fast.modelRef : null, 'chat_llm'],
+    [t('settings.models.slot.embedding'), draft.embedding.modelRef, 'embedding'],
+    [t('settings.models.slot.organize'), draft.organize.modelRef, 'chat_llm'],
+    [
+      t('settings.models.slot.fast'),
+      draft.fast.mode === 'custom' ? draft.fast.modelRef : null,
+      'chat_llm',
+    ],
   ]
   const broken = checks
     .filter(([, ref, kind]) => ref && !resolveModelTarget(providers, ref, kind))
     .map(([label]) => label)
   return broken.length
-    ? `「${broken.join('、')}」存在未找到的模型引用，请重新选择或改为未启用`
+    ? t('settings.models.routing.brokenRefsError', {
+        slots: broken.join(t('settings.models.listSeparator')),
+      })
     : null
 }
 
@@ -127,20 +147,20 @@ export function classifyEmbeddingBindingChange(
     return {
       kind: 'enable',
       tone: 'neutral',
-      text: '保存后将自动为现有记忆建立向量索引。',
+      text: t('settings.models.routing.embeddingEnableNotice'),
     }
   }
   if (savedRef && !draftRef) {
     return {
       kind: 'disable',
       tone: 'warning',
-      text: '停用嵌入模型并保存后，将立即取消补齐并清空现有向量索引，仅保留全文检索。',
+      text: t('settings.models.routing.embeddingDisableNotice'),
     }
   }
   return {
     kind: 'switch',
     tone: 'warning',
-    text: '切换嵌入模型并保存后，将清理旧向量索引并按新模型后台重算。',
+    text: t('settings.models.routing.embeddingSwitchNotice'),
   }
 }
 
@@ -153,7 +173,7 @@ export function resolveSlotEffortState(
     if (!draft.organize.modelRef) {
       return {
         disabled: true,
-        reason: '未启用深度整理对话模型，启用后可调整思考等级。',
+        reason: t('settings.models.routing.effortDisabledOrganize'),
       }
     }
     return { disabled: false, reason: null }
@@ -162,7 +182,7 @@ export function resolveSlotEffortState(
     if (!draft.fast.modelRef) {
       return {
         disabled: true,
-        reason: '未启用快速任务对话模型，启用后可调整思考等级。',
+        reason: t('settings.models.routing.effortDisabledFast'),
       }
     }
     return { disabled: false, reason: null }
@@ -170,13 +190,13 @@ export function resolveSlotEffortState(
   if (!draft.organize.modelRef) {
     return {
       disabled: true,
-      reason: '当前跟随深度整理，请先在上方启用深度整理对话模型，或切换为单独指定模型。',
+      reason: t('settings.models.routing.effortDisabledInheritUnset'),
     }
   }
   if (!organizeTarget) {
     return {
       disabled: true,
-      reason: '深度整理所选模型未找到，请先在上方重新选择深度整理模型。',
+      reason: t('settings.models.routing.effortDisabledInheritMissing'),
     }
   }
   return { disabled: false, reason: null }
@@ -192,7 +212,10 @@ export function collectRoutingChanges(
     if (before !== after) changes.push({ label, before, after })
   }
   const fmt = (ref: ModelRef | null, kind: ModelKind) => formatModelDisplay(providers, ref, kind)
-  const modeLabel = (m: 'inherit' | 'custom') => (m === 'inherit' ? '跟随深度整理' : '单独指定模型')
+  const modeLabel = (m: 'inherit' | 'custom') =>
+    m === 'inherit'
+      ? t('settings.models.routing.fastModeInherit')
+      : t('settings.models.routing.fastModeCustom')
   const pushRef = (label: string, s: ModelRef | null, d: ModelRef | null, kind: ModelKind) => {
     if (!sameModelRef(d, s)) push(label, fmt(s, kind), fmt(d, kind))
   }
@@ -202,23 +225,46 @@ export function collectRoutingChanges(
     d: keyof typeof reasoningEffortLabels,
   ) => push(label, reasoningEffortLabels[s], reasoningEffortLabels[d])
 
-  pushRef('嵌入与向量索引模型', saved.embedding.modelRef, draft.embedding.modelRef, 'embedding')
-  pushRef('深度整理模型', saved.organize.modelRef, draft.organize.modelRef, 'chat_llm')
-  pushEffort('深度整理思考等级', saved.organize.reasoningEffort, draft.organize.reasoningEffort)
+  pushRef(
+    t('settings.models.routing.changeEmbeddingModel'),
+    saved.embedding.modelRef,
+    draft.embedding.modelRef,
+    'embedding',
+  )
+  pushRef(
+    t('settings.models.routing.changeOrganizeModel'),
+    saved.organize.modelRef,
+    draft.organize.modelRef,
+    'chat_llm',
+  )
+  pushEffort(
+    t('settings.models.routing.changeOrganizeEffort'),
+    saved.organize.reasoningEffort,
+    draft.organize.reasoningEffort,
+  )
   const savedFastRef = saved.fast.mode === 'custom' ? saved.fast.modelRef : null
   const draftFastRef = draft.fast.mode === 'custom' ? draft.fast.modelRef : null
-  push('快速任务模型来源', modeLabel(saved.fast.mode), modeLabel(draft.fast.mode))
+  push(
+    t('settings.models.routing.changeFastSource'),
+    modeLabel(saved.fast.mode),
+    modeLabel(draft.fast.mode),
+  )
   if (
     (draft.fast.mode === 'custom' || saved.fast.mode === 'custom') &&
     !sameModelRef(draftFastRef, savedFastRef)
   ) {
+    const inheritText = t('settings.models.routing.fastModeInherit')
     push(
-      '快速任务模型',
-      saved.fast.mode === 'inherit' ? '跟随深度整理' : fmt(savedFastRef, 'chat_llm'),
-      draft.fast.mode === 'inherit' ? '跟随深度整理' : fmt(draftFastRef, 'chat_llm'),
+      t('settings.models.routing.changeFastModel'),
+      saved.fast.mode === 'inherit' ? inheritText : fmt(savedFastRef, 'chat_llm'),
+      draft.fast.mode === 'inherit' ? inheritText : fmt(draftFastRef, 'chat_llm'),
     )
   }
-  pushEffort('快速任务思考等级', saved.fast.reasoningEffort, draft.fast.reasoningEffort)
+  pushEffort(
+    t('settings.models.routing.changeFastEffort'),
+    saved.fast.reasoningEffort,
+    draft.fast.reasoningEffort,
+  )
   return changes
 }
 </script>
@@ -247,50 +293,46 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
-const FAST_MODE_ITEMS: readonly { value: FastSlotMode; label: string }[] = [
-  { value: 'inherit', label: '跟随深度整理' },
-  { value: 'custom', label: '单独指定模型' },
-]
-const REASONING_HINT_BASE = '按所选思考等级调节模型推理深度；选「跟随默认」时不额外指定。'
+const FAST_MODE_ITEMS = computed<readonly { value: FastSlotMode; label: string }[]>(() => [
+  { value: 'inherit', label: t('settings.models.routing.fastModeInherit') },
+  { value: 'custom', label: t('settings.models.routing.fastModeCustom') },
+])
 
-const SLOT_DEFS: readonly {
-  id: ModelSlot
-  title: string
-  icon: string
-  kind: ModelKind
-  lead: string
-  effortHintExtra?: string
-}[] = [
+const SLOT_DEFS = [
   {
     id: 'embedding',
-    title: '嵌入与向量索引',
+    titleKey: 'settings.models.slot.embedding',
     icon: icons.database,
     kind: 'embedding',
-    lead: '用于语义检索与查重向量化；停用后仍完整保留中文分词与全文检索。',
+    leadKey: 'settings.models.routing.embeddingLead',
+    effortHintKey: null,
   },
   {
     id: 'organize',
-    title: '深度整理',
+    titleKey: 'settings.models.slot.organize',
     icon: icons.sparkles,
     kind: 'chat_llm',
-    lead: '用于增量整理、规范整理、查重与关联，以及按说明修订；未启用时基础存储、双链与检索仍完整可用。',
+    leadKey: 'settings.models.routing.organizeLead',
+    effortHintKey: 'settings.models.routing.reasoningHintBase',
   },
   {
     id: 'fast',
-    title: '快速任务',
+    titleKey: 'settings.models.slot.fast',
     icon: icons.trigger,
     kind: 'chat_llm',
-    lead: '用于会话摘要抽取、随手记规划等轻量任务；可跟随深度整理，也可单独指定更轻快的模型并降低思考等级。',
-    effortHintExtra: '轻量任务建议关闭或选低等级。',
+    leadKey: 'settings.models.routing.fastLead',
+    effortHintKey: 'settings.models.routing.reasoningHintFast',
   },
-]
+] as const
 
-const reasoningSelectItems = REASONING_EFFORTS.map((value) => ({
-  value,
-  label: reasoningEffortWireValues[value]
-    ? `${reasoningEffortLabels[value]} · ${reasoningEffortWireValues[value]}`
-    : reasoningEffortLabels[value],
-}))
+const reasoningSelectItems = computed(() =>
+  REASONING_EFFORTS.map((value) => ({
+    value,
+    label: reasoningEffortWireValues[value]
+      ? `${reasoningEffortLabels[value]} · ${reasoningEffortWireValues[value]}`
+      : reasoningEffortLabels[value],
+  })),
+)
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const probe = useModelProbe<{ probedEffort?: ReasoningEffort }>()
@@ -349,14 +391,24 @@ const slotPanels = computed(() =>
       meta.id === 'embedding'
         ? { disabled: false, reason: null }
         : resolveSlotEffortState(meta.id, draft, resolvedOrganizeTarget.value)
-    const kindWord = meta.kind === 'embedding' ? '嵌入' : '对话'
+    const title = t(meta.titleKey)
     return {
       ...meta,
+      title,
+      lead: t(meta.leadKey),
+      effortHint: meta.effortHintKey ? t(meta.effortHintKey) : '',
       ready,
       hasModels: providers.value.some((p) => p.models.some((m) => m.kind === meta.kind)),
-      emptyModelText: `模型库中尚未添加${kindWord}模型。`,
-      selectLabel: `${kindWord}模型`,
-      disabledEffect: meta.id === 'embedding' ? '向量索引' : meta.title,
+      emptyModelText:
+        meta.kind === 'embedding'
+          ? t('settings.models.routing.emptyEmbeddingModels')
+          : t('settings.models.routing.emptyChatModels'),
+      selectLabel:
+        meta.kind === 'embedding'
+          ? t('settings.models.routing.selectEmbeddingModel')
+          : t('settings.models.routing.selectChatModel'),
+      disabledEffect:
+        meta.id === 'embedding' ? t('settings.models.routing.vectorIndexEffect') : title,
       showSelector,
       modelRef,
       selectValue: encodeModelRef(modelRef),
@@ -371,13 +423,13 @@ const slotPanels = computed(() =>
             : 'text-muted',
       stateLabel: ready
         ? meta.id === 'fast' && draft.fast.mode === 'inherit'
-          ? '跟随深度整理'
-          : '已启用'
+          ? t('settings.models.routing.fastModeInherit')
+          : t('settings.models.library.enabled')
         : target
-          ? '所属渠道已停用'
+          ? t('settings.models.routing.providerDisabled')
           : dangling
-            ? '未找到模型'
-            : '未启用',
+            ? t('settings.models.routing.modelNotFound')
+            : t('settings.models.routing.unassigned'),
       effort,
       effortDisabled: effortState.disabled,
       effortDisabledReason: effortState.reason,
@@ -389,7 +441,10 @@ const slotPanels = computed(() =>
 
 const statusPill = computed(() => {
   const ready = slotPanels.value.filter((s) => s.ready).length
-  return { text: `已就绪 ${ready} / 3 项`, ok: ready > 0 }
+  return {
+    text: t('settings.models.routing.statusPill', { ready, total: SLOT_DEFS.length }),
+    ok: ready > 0,
+  }
 })
 
 const savedEmbeddingEnabled = computed(() => {
@@ -461,11 +516,14 @@ function formatSlotTest(
   res: TestModelResponse & { probedEffort?: ReasoningEffort },
 ): string {
   if (slot === 'embedding' || !res.probedEffort) return formatProbeMessage(res)
-  const suffix =
+  const detail =
     res.probedEffort === 'default'
-      ? ' · 思考等级：跟随默认'
-      : ` · 思考等级：${reasoningEffortLabels[res.probedEffort]}（${reasoningEffortWireValues[res.probedEffort]}）`
-  return formatProbeMessage(res, suffix)
+      ? t('settings.models.routing.probeEffortDefault')
+      : t('settings.models.routing.probeEffortValue', {
+          label: reasoningEffortLabels[res.probedEffort],
+          wire: reasoningEffortWireValues[res.probedEffort] ?? '',
+        })
+  return formatProbeMessage(res, ` · ${detail}`)
 }
 
 async function runSlotTest(slot: ModelSlot) {
@@ -505,8 +563,8 @@ async function save() {
     },
     (saved, prev) =>
       !(prev?.dream.enabled ?? false) && saved.dream.enabled
-        ? '功能选用已保存，已自动开启增量整理'
-        : '功能选用已保存',
+        ? t('settings.models.routing.savedWithAutoOrganize')
+        : t('settings.models.routing.saved'),
   )
 }
 
@@ -519,16 +577,22 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
     if (action === 'rebuild') {
       const { queued } = await api.backfillEmbeddings()
       toast.add({
-        title: queued > 0 ? `已加入向量补齐队列（${queued} 条）` : '当前全部记忆均已完成向量索引',
+        title:
+          queued > 0
+            ? t('settings.models.routing.backfillQueued', { count: queued })
+            : t('settings.models.routing.backfillAllDone'),
         color: 'success',
       })
     } else if (!(await api.cancelEmbeddingBackfill()).cancelled) {
-      toast.add({ title: '当前没有可取消的向量补齐任务', color: 'neutral' })
+      toast.add({ title: t('settings.models.routing.backfillNothingToCancel'), color: 'neutral' })
     }
     void queryClient.invalidateQueries({ queryKey: ['models-settings'] })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    const fallback = action === 'rebuild' ? '触发补齐失败' : '取消补齐失败'
+    const fallback =
+      action === 'rebuild'
+        ? t('settings.models.routing.backfillStartFailed')
+        : t('settings.models.routing.backfillCancelFailed')
     toast.add({ title: err instanceof ApiError ? err.message : fallback, color: 'error' })
   } finally {
     backfillBusy.value = null
@@ -538,7 +602,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
 
 <template>
   <SettingsPaneShell
-    title="功能选用"
+    :title="t('settings.models.routing.title')"
     has-save-bar
     show-usage-link
     :status-pill="statusPill"
@@ -553,12 +617,18 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
     <template #status>
       <template v-if="coverageInfo">
         <span class="status-sep" aria-hidden="true">·</span>
-        <span class="tabular-nums">
-          向量覆盖 {{ coverageInfo.coverage.embedded }} / {{ coverageInfo.coverage.total
-          }}<template v-if="coverageInfo.coveragePct !== null"
-            >（{{ coverageInfo.coveragePct }}%）</template
-          >
-        </span>
+        <span class="tabular-nums">{{
+          coverageInfo.coveragePct !== null
+            ? t('settings.models.routing.coverageStatusWithPct', {
+                embedded: coverageInfo.coverage.embedded,
+                total: coverageInfo.coverage.total,
+                pct: coverageInfo.coveragePct,
+              })
+            : t('settings.models.routing.coverageStatus', {
+                embedded: coverageInfo.coverage.embedded,
+                total: coverageInfo.coverage.total,
+              })
+        }}</span>
       </template>
     </template>
 
@@ -569,7 +639,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
         variant="outline"
         :icon="icons.models"
         :to="settingsRoute('models')"
-        label="模型库"
+        :label="t('settings.models.library.title')"
         class="shrink-0 whitespace-nowrap"
       />
     </template>
@@ -588,7 +658,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             :icon="icons.activity"
             :loading="probe.testingKey.value === slot.id"
             :disabled="!slot.target || Boolean(probe.testingKey.value)"
-            label="测试当前配置"
+            :label="t('settings.models.routing.testCurrent')"
             class="shrink-0 whitespace-nowrap"
             @click="runSlotTest(slot.id)"
           />
@@ -597,10 +667,10 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
       <p class="section-lead">{{ slot.lead }}</p>
 
       <template v-if="slot.id === 'fast'">
-        <UFormField label="模型来源">
+        <UFormField :label="t('settings.models.routing.modelSource')">
           <SegmentedChoice
             v-model="fastModeModel"
-            label="快速任务模型来源"
+            :label="t('settings.models.routing.changeFastSource')"
             :items="FAST_MODE_ITEMS"
           />
         </UFormField>
@@ -608,14 +678,18 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           v-if="draft.fast.mode === 'inherit'"
           class="k-card flex flex-wrap items-center gap-x-1.5 gap-y-1 bg-muted px-3 py-2 text-[13px]/normal wrap-anywhere"
         >
-          <span class="text-muted">当前实际使用：</span>
+          <span class="text-muted">{{ t('settings.models.routing.effectiveModelPrefix') }}</span>
           <span v-if="resolvedOrganizeTarget" class="text-highlighted">
             {{ resolvedOrganizeTarget.provider.name }} /
             <code class="font-mono">{{ resolvedOrganizeTarget.model.model }}</code>
-            <template v-if="!resolvedOrganizeTarget.provider.enabled">（所属渠道已停用）</template>
+            <template v-if="!resolvedOrganizeTarget.provider.enabled">{{
+              t('settings.models.routing.providerDisabledParen')
+            }}</template>
           </span>
           <span v-else class="text-warning">{{
-            draft.organize.modelRef ? '深度整理所选模型未找到' : '深度整理未启用对话模型'
+            draft.organize.modelRef
+              ? t('settings.models.routing.organizeModelMissing')
+              : t('settings.models.routing.organizeModelDisabled')
           }}</span>
         </div>
       </template>
@@ -630,7 +704,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
               variant="outline"
               :icon="icons.add"
               :to="settingsRoute('models')"
-              label="前往模型库添加"
+              :label="t('settings.models.routing.goLibraryAdd')"
             />
           </template>
         </NoteLine>
@@ -640,7 +714,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             :model-value="slot.selectValue"
             :items="slot.selectItems"
             value-key="value"
-            :aria-label="`${slot.title}模型`"
+            :aria-label="t('settings.models.routing.slotModelAria', { slot: slot.title })"
             class="w-full max-w-[34rem]"
             @update:model-value="(val) => updateSlotModel(slot.id, String(val))"
           />
@@ -648,7 +722,9 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             v-if="slot.target"
             class="mt-1.5 mb-0 flex flex-wrap items-center gap-x-[7px] gap-y-1 text-xs/normal wrap-anywhere text-muted max-md:gap-x-2.5"
           >
-            <span>渠道：{{ slot.target.provider.name }}</span>
+            <span>{{
+              t('settings.models.routing.providerMeta', { name: slot.target.provider.name })
+            }}</span>
             <span class="status-sep" aria-hidden="true">·</span>
             <code class="font-mono">{{ slot.target.model.model }}</code>
             <span class="status-sep" aria-hidden="true">·</span>
@@ -663,13 +739,16 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           tone="neutral"
           flush
         >
-          当前为「单独指定模型」且设为「未启用」，会话摘要抽取与随手记规划等快速任务将暂停，不会自动回退到深度整理模型。
+          {{ t('settings.models.routing.fastCustomDisabledNotice') }}
         </NoteLine>
 
         <NoteLine v-if="slot.target && !slot.target.provider.enabled" tone="warning" flush>
-          所选模型所属渠道「{{ slot.target.provider.name }}」已停用，保存后不会实际启用{{
-            slot.disabledEffect
-          }}。
+          {{
+            t('settings.models.routing.selectedProviderDisabledNotice', {
+              provider: slot.target.provider.name,
+              effect: slot.disabledEffect,
+            })
+          }}
           <template #actions>
             <UButton
               size="xs"
@@ -677,7 +756,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
               variant="outline"
               :icon="icons.models"
               :to="settingsRoute('models')"
-              label="前往模型库"
+              :label="t('settings.models.routing.goLibrary')"
             />
           </template>
         </NoteLine>
@@ -693,13 +772,13 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
 
       <UFormField
         v-if="slot.effort !== null"
-        label="思考等级"
+        :label="t('settings.models.routing.reasoningEffort')"
         :ui="{ labelWrapper: 'justify-start gap-1.5' }"
       >
         <template #hint>
-          <Hint :label="`${slot.title}思考等级说明`"
-            >{{ REASONING_HINT_BASE }}{{ slot.effortHintExtra }}</Hint
-          >
+          <Hint :label="t('settings.models.routing.reasoningHintAria', { slot: slot.title })">{{
+            slot.effortHint
+          }}</Hint>
         </template>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <USelect
@@ -707,7 +786,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             :items="reasoningSelectItems"
             value-key="value"
             :disabled="slot.effortDisabled"
-            :aria-label="`${slot.title}思考等级`"
+            :aria-label="t('settings.models.routing.slotEffortAria', { slot: slot.title })"
             class="w-[15.5rem] max-w-full"
             @update:model-value="(val) => updateSlotEffort(slot.id, val as ReasoningEffort)"
           />
@@ -718,7 +797,10 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             <UIcon :name="icons.gauge" class="k-icon-13 k-icon-muted" aria-hidden="true" />
             <span>{{
               slot.effortWire
-                ? `${reasoningEffortLabels[slot.effort]}（${slot.effortWire}）`
+                ? t('settings.models.routing.effortTagWithWire', {
+                    label: reasoningEffortLabels[slot.effort],
+                    wire: slot.effortWire,
+                  })
                 : reasoningEffortLabels[slot.effort]
             }}</span>
           </span>
@@ -739,7 +821,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
       <section
         v-if="slot.id === 'embedding' && coverageInfo"
         class="summary-block flex flex-col gap-2.5 border-l-[3px] border-rule bg-muted px-3.5 py-3"
-        aria-label="向量索引覆盖率"
+        :aria-label="t('settings.models.routing.coverageTitle')"
       >
         <div class="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2.5">
           <div class="min-w-0">
@@ -750,20 +832,24 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
                 :class="coverageInfo.iconClass"
                 aria-hidden="true"
               />
-              <span>{{ coverageInfo.running ? '向量索引补齐中' : '向量索引覆盖率' }}</span>
+              <span>{{
+                coverageInfo.running
+                  ? t('settings.models.routing.coverageRunningTitle')
+                  : t('settings.models.routing.coverageTitle')
+              }}</span>
             </div>
             <div class="flex flex-wrap items-baseline gap-1.5 max-md:gap-x-2.5">
               <strong class="text-lg font-semibold text-highlighted tabular-nums">{{
                 coverageInfo.figure
               }}</strong>
-              <span v-if="coverageInfo.percent !== null" class="text-xs text-muted tabular-nums"
-                >（{{ coverageInfo.percent }}%）</span
-              >
+              <span v-if="coverageInfo.percent !== null" class="text-xs text-muted tabular-nums">{{
+                t('settings.models.routing.percentParen', { pct: coverageInfo.percent })
+              }}</span>
               <template v-if="!coverageInfo.running && coverageInfo.missing > 0">
                 <span class="status-sep" aria-hidden="true">·</span>
-                <span class="text-xs text-muted tabular-nums"
-                  >缺失 {{ coverageInfo.missing }} 条</span
-                >
+                <span class="text-xs text-muted tabular-nums">{{
+                  t('settings.models.routing.missingCount', { count: coverageInfo.missing })
+                }}</span>
               </template>
             </div>
           </div>
@@ -776,7 +862,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             variant="outline"
             :icon="icons.stop"
             :loading="backfillBusy === 'cancel'"
-            label="取消补齐"
+            :label="t('settings.models.routing.cancelBackfill')"
             class="shrink-0 whitespace-nowrap"
             @click="handleBackfillAction('cancel')"
           />
@@ -789,7 +875,11 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             :icon="icons.refresh"
             :loading="backfillBusy === 'rebuild'"
             :disabled="!savedEmbeddingEnabled || dirtyChanges.length > 0"
-            :label="coverageInfo.missing > 0 ? `补齐索引（${coverageInfo.missing}）` : '复核索引'"
+            :label="
+              coverageInfo.missing > 0
+                ? t('settings.models.routing.backfillAction', { count: coverageInfo.missing })
+                : t('settings.models.routing.verifyIndexAction')
+            "
             class="shrink-0 whitespace-nowrap"
             @click="handleBackfillAction('rebuild')"
           />
@@ -804,7 +894,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           />
         </div>
         <p v-if="dirtyChanges.length > 0" class="m-0 text-xs text-warning">
-          请先保存下方配置更改后再发起向量补齐。
+          {{ t('settings.models.routing.saveBeforeBackfill') }}
         </p>
       </section>
     </section>

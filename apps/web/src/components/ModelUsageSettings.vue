@@ -14,12 +14,13 @@ import type {
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useViewport } from '../composables/useViewport'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import {
   formatModelCallPurpose,
@@ -62,47 +63,67 @@ type UsageSubTab = 'overview' | 'logs' | 'settings'
 type KindFilter = 'all' | ModelKind
 type ChartMetric = 'tokens' | 'calls' | 'cost'
 type QuickPill = 'all' | 'error' | 'slow' | 'retried' | 'missing'
+type UsageKey =
+  Extract<WebMessageKey, `settings.usage.${string}`> extends `settings.usage.${infer K}` ? K : never
 
-const RANGE_CHOICE_ITEMS = [
-  { value: '24h' as const, label: '24 小时' },
-  { value: '7d' as const, label: '7 天' },
-  { value: '30d' as const, label: '30 天' },
-  { value: '90d' as const, label: '90 天' },
+const u = (key: UsageKey, params?: Record<string, string | number>) =>
+  t(`settings.usage.${key}`, params)
+const kindLabel = (kind: ModelKind) => (kind === 'chat_llm' ? u('kindChat') : u('kindEmbedding'))
+const fmtCalls = (n: number) => u('callsCountShort', { count: formatInteger(n) })
+const fmtAvgLatency = (ms: number | null) =>
+  u('avgLatencyShort', { duration: formatDurationMs(ms) })
+const fmtFailed = (n: number | string) => u('failedCallsCount', { count: n })
+const fmtTokensCompact = (n: number) => u('detail.tokenCount', { count: formatCompactTokens(n) })
+const fmtCacheRate = (r: number) => u('cacheRateShort', { rate: formatPercent(r, 0) })
+const fmtInput = (n: number | null) => u('kpiInput', { count: n !== null ? formatInteger(n) : '—' })
+const fmtOutput = (n: number | null) =>
+  u('kpiOutput', { count: n !== null ? formatInteger(n) : '—' })
+const fmtCachedParen = (n: number) => u('cachedCountParen', { count: formatInteger(n) })
+const fmtReasonParen = (n: number) => u('reasoningCountParen', { count: formatInteger(n) })
+const fmtParenInt = (n: number) => u('parenValue', { value: formatInteger(n) })
+const QUICK_PILLS: readonly { value: QuickPill; key: UsageKey }[] = [
+  { value: 'all', key: 'filterAll' },
+  { value: 'error', key: 'filterError' },
+  { value: 'slow', key: 'filterSlow' },
+  { value: 'retried', key: 'filterRetried' },
+  { value: 'missing', key: 'filterMissingTokens' },
 ]
-const KIND_CHOICE_ITEMS = [
-  { value: 'all' as const, label: '全部' },
-  { value: 'chat_llm' as const, label: '对话' },
-  { value: 'embedding' as const, label: '嵌入' },
-]
-const METRIC_CHOICE_ITEMS = [
-  { value: 'tokens' as const, label: 'Token 用量' },
-  { value: 'calls' as const, label: '调用次数' },
-  { value: 'cost' as const, label: '估算费用' },
-]
-const PAGE_SIZE_CHOICE_ITEMS = [
-  { value: '20' as const, label: '20' },
-  { value: '50' as const, label: '50' },
-  { value: '100' as const, label: '100' },
-]
-const RETENTION_CHOICE_ITEMS = [
-  { value: '7' as const, label: '7 天' },
-  { value: '30' as const, label: '30 天' },
-  { value: '90' as const, label: '90 天' },
-]
-const PREVIEW_HOURS_CHOICE_ITEMS = [
-  { value: '6' as const, label: '6 小时' },
-  { value: '24' as const, label: '24 小时' },
-  { value: '72' as const, label: '72 小时' },
-  { value: 'none' as const, label: '不自动关闭' },
-]
-const PRICING_KIND_ITEMS = [
-  { value: 'chat_llm' as const, label: '对话' },
-  { value: 'embedding' as const, label: '嵌入' },
-]
-const PRICING_CURRENCY_ITEMS = [
-  { value: 'USD' as const, label: 'USD' },
-  { value: 'CNY' as const, label: 'CNY' },
-]
+
+const choiceItems = <T extends string>(pairs: readonly (readonly [T, UsageKey])[]) =>
+  computed(() => pairs.map(([value, key]) => ({ value, label: u(key) })))
+const rangeChoiceItems = choiceItems<ModelUsageRange>([
+  ['24h', 'range24h'],
+  ['7d', 'range7d'],
+  ['30d', 'range30d'],
+  ['90d', 'range90d'],
+])
+const kindChoiceItems = choiceItems<KindFilter>([
+  ['all', 'filterAll'],
+  ['chat_llm', 'kindChat'],
+  ['embedding', 'kindEmbedding'],
+])
+const metricChoiceItems = choiceItems<ChartMetric>([
+  ['tokens', 'metricTokens'],
+  ['calls', 'metricCalls'],
+  ['cost', 'metricCost'],
+])
+const PAGE_SIZE_CHOICE_ITEMS = (['20', '50', '100'] as const).map((v) => ({ value: v, label: v }))
+const retentionChoiceItems = choiceItems<'7' | '30' | '90'>([
+  ['7', 'retention7d'],
+  ['30', 'retention30d'],
+  ['90', 'retention90d'],
+])
+const previewHoursChoiceItems = choiceItems<'6' | '24' | '72' | 'none'>([
+  ['6', 'previewHours6'],
+  ['24', 'previewHours24'],
+  ['72', 'previewHours72'],
+  ['none', 'previewHoursNone'],
+])
+const pricingKindItems = choiceItems<ModelKind>([
+  ['chat_llm', 'kindChat'],
+  ['embedding', 'kindEmbedding'],
+])
+const PRICING_CURRENCY_ITEMS = (['USD', 'CNY'] as const).map((v) => ({ value: v, label: v }))
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const route = useRoute()
@@ -212,18 +233,20 @@ const usageCanvasWidth = ref(
     : 1168,
 )
 
-watch(usageCanvasRef, (el, _prev, onCleanup) => {
-  if (!el) return
-  const syncWidth = () => {
-    const w = el.clientWidth
-    if (w > 0) usageCanvasWidth.value = w
-  }
-  syncWidth()
-  if (typeof ResizeObserver === 'undefined') return
-  const ro = new ResizeObserver(() => syncWidth())
-  ro.observe(el)
-  onCleanup(() => ro.disconnect())
-})
+function observeElementWidth(elRef: Ref<HTMLElement | null>, widthRef: Ref<number>) {
+  watch(elRef, (el, _prev, onCleanup) => {
+    if (!el) return
+    const sync = () => {
+      if (el.clientWidth > 0) widthRef.value = el.clientWidth
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    onCleanup(() => ro.disconnect())
+  })
+}
+observeElementWidth(usageCanvasRef, usageCanvasWidth)
 
 const useCompactLogCards = computed(
   () => viewport.value.width < 1024 || usageCanvasWidth.value < 920,
@@ -390,17 +413,20 @@ const usageCoverageRate = computed<number | null>(() => {
 
 const subtitleText = computed(() => {
   const s = summary.value
-  if (!s) return `统计范围：近 ${modelUsageRangeLabels[range.value]}`
-  const parts: string[] = [
-    `近 ${modelUsageRangeLabels[range.value]}共 ${formatInteger(s.totalCalls)} 次模型调用`,
+  const rangeLabel = modelUsageRangeLabels[range.value]
+  if (!s) return u('subtitleRangeOnly', { range: rangeLabel })
+  const parts = [
+    u('subtitleCallsSummary', { range: rangeLabel, calls: formatInteger(s.totalCalls) }),
   ]
   if (s.totalCalls > 0 && usageCoverageRate.value !== null) {
-    const missingPart = s.usageMissingCalls > 0 ? `（${s.usageMissingCalls} 次上游未上报）` : ''
-    parts.push(`token 上报覆盖率 ${formatPercent(usageCoverageRate.value)}${missingPart}`)
+    const rate = formatPercent(usageCoverageRate.value)
+    parts.push(
+      s.usageMissingCalls > 0
+        ? u('subtitleCoverageWithMissing', { rate, missing: s.usageMissingCalls })
+        : u('subtitleCoverage', { rate }),
+    )
   }
-  if (overview.value?.source === 'daily') {
-    parts.push('按日汇总')
-  }
+  if (overview.value?.source === 'daily') parts.push(u('sourceDaily'))
   return parts.join(' · ')
 })
 
@@ -420,28 +446,59 @@ const totalCostText = computed(() => {
   return formatEstimatedCostTotals(s.estimatedCosts) ?? '—'
 })
 
-const totalPricedCalls = computed(() => {
+const totalPricedCalls = computed(() =>
+  summary.value ? summary.value.estimatedCosts.reduce((sum, item) => sum + item.pricedCalls, 0) : 0,
+)
+const kpiTokenSummary = computed(() => {
   const s = summary.value
-  if (!s) return 0
-  return s.estimatedCosts.reduce((sum, item) => sum + item.pricedCalls, 0)
+  if (!s || s.totalTokens <= 0) return ''
+  const input =
+    s.cacheHitRate !== null && s.cachedPromptTokens > 0
+      ? u('kpiInputWithCache', {
+          count: formatCompactTokens(s.promptTokens),
+          rate: formatPercent(s.cacheHitRate, 0),
+        })
+      : u('kpiInput', { count: formatCompactTokens(s.promptTokens) })
+  const parts = [input, u('kpiOutput', { count: formatCompactTokens(s.completionTokens) })]
+  if (s.reasoningTokens > 0)
+    parts.push(u('kpiReasoning', { count: formatCompactTokens(s.reasoningTokens) }))
+  return parts.join(' · ')
 })
+const kpiAvgTtftText = computed(() =>
+  summary.value
+    ? u('kpiAvgAndTtft', {
+        avg: formatDurationMs(summary.value.avgDurationMs),
+        ttft: formatDurationMs(summary.value.avgTtftMs),
+      })
+    : '',
+)
+const pricedCallsText = computed(() =>
+  summary.value
+    ? u('pricedCallsRatio', {
+        priced: formatInteger(totalPricedCalls.value),
+        total: formatInteger(summary.value.totalCalls),
+      })
+    : '',
+)
+const pagerSummaryText = computed(() =>
+  logsData.value
+    ? u('pagerSummary', {
+        total: formatInteger(logsData.value.total),
+        page: logsData.value.page,
+        totalPages: logsData.value.totalPages,
+      })
+    : '',
+)
+const pagerMobilePosText = computed(() =>
+  logsData.value
+    ? u('pagerMobilePos', { page: logsData.value.page, totalPages: logsData.value.totalPages })
+    : '',
+)
 
 // ===== 趋势图纯 SVG 计算（零外部图表库、按容器实宽 1:1 渲染并跟随纸墨浅/深色令牌） =====
 const chartStageRef = ref<HTMLElement | null>(null)
 const chartStageWidth = ref(840)
-
-watch(chartStageRef, (el, _prev, onCleanup) => {
-  if (!el) return
-  const syncWidth = () => {
-    const w = el.clientWidth
-    if (w > 0) chartStageWidth.value = w
-  }
-  syncWidth()
-  if (typeof ResizeObserver === 'undefined') return
-  const ro = new ResizeObserver(() => syncWidth())
-  ro.observe(el)
-  onCleanup(() => ro.disconnect())
-})
+observeElementWidth(chartStageRef, chartStageWidth)
 
 const svgW = computed(() => Math.max(260, Math.round(chartStageWidth.value)))
 const isCompactChart = computed(() => svgW.value < 520)
@@ -509,16 +566,13 @@ const chartYAxisTicks = computed(() => {
   const height = plotH.value
   return [0, 0.5, 1].map((ratio) => {
     const value = max * ratio
-    const y = PAD_T + height * (1 - ratio)
-    let label: string
-    if (chartMetric.value === 'tokens') {
-      label = formatCompactTokens(value)
-    } else if (chartMetric.value === 'calls') {
-      label = formatInteger(value)
-    } else {
-      label = formatCostMicros(Math.round(value), primaryChartCurrency.value)
-    }
-    return { ratio, y, label }
+    const label =
+      chartMetric.value === 'tokens'
+        ? formatCompactTokens(value)
+        : chartMetric.value === 'calls'
+          ? formatInteger(value)
+          : formatCostMicros(Math.round(value), primaryChartCurrency.value)
+    return { ratio, y: PAD_T + height * (1 - ratio), label }
   })
 })
 
@@ -546,21 +600,40 @@ const chartBars = computed(() => {
     let singleH = 0
     let topY: number
     let ariaSummary: string
+    let barTitle: string
+    let readout: string
 
     if (chartMetric.value === 'tokens') {
       inputH = (b.promptTokens / max) * height
       outputH = (b.completionTokens / max) * height
       topY = PAD_T + height - inputH - outputH
-      ariaSummary = `${tooltipLabel}，输入 ${formatInteger(b.promptTokens)}，输出 ${formatInteger(b.completionTokens)} token`
+      const p = {
+        label: tooltipLabel,
+        input: formatInteger(b.promptTokens),
+        output: formatInteger(b.completionTokens),
+      }
+      ariaSummary = u('chartAriaTokens', p)
+      barTitle = u('chartTitleTokens', p)
+      readout = u('chartReadoutTokens', p)
     } else if (chartMetric.value === 'calls') {
       singleH = (b.totalCalls / max) * height
       topY = PAD_T + height - singleH
-      ariaSummary = `${tooltipLabel}，${formatInteger(b.totalCalls)} 次调用`
+      const p = { label: tooltipLabel, calls: formatInteger(b.totalCalls) }
+      ariaSummary = u('chartAriaCalls', p)
+      barTitle = u('chartTitleCalls', p)
+      readout = u('chartReadoutCalls', p)
     } else {
       singleH = (bucketCostMicros(b) / max) * height
       topY = PAD_T + height - singleH
-      ariaSummary = `${tooltipLabel}，估算 ${formatCostMicros(bucketCostMicros(b), primaryChartCurrency.value)}`
+      const p = {
+        label: tooltipLabel,
+        cost: formatCostMicros(bucketCostMicros(b), primaryChartCurrency.value),
+      }
+      ariaSummary = u('chartAriaCost', p)
+      barTitle = u('chartReadoutCost', p)
+      readout = barTitle
     }
+    const errorTitle = u('chartTitleErrors', { label: tooltipLabel, count: b.errorCalls })
 
     return {
       idx,
@@ -577,20 +650,22 @@ const chartBars = computed(() => {
       axisLabel,
       tooltipLabel,
       ariaSummary,
+      barTitle,
+      readout,
+      errorTitle,
     }
   })
 })
 
 const activeBar = computed(() => {
   const idx = hoveredBucketIdx.value ?? selectedBucketIdx.value
-  if (idx === null) return null
-  return chartBars.value[idx] ?? null
+  return idx === null ? null : (chartBars.value[idx] ?? null)
 })
 
 const chartHeadingText = computed(() => {
-  if (chartMetric.value === 'tokens') return 'token 消耗趋势'
-  if (chartMetric.value === 'calls') return '调用次数趋势'
-  return '估算费用趋势'
+  if (chartMetric.value === 'tokens') return u('chartHeadingTokens')
+  if (chartMetric.value === 'calls') return u('chartHeadingCalls')
+  return u('chartHeadingCost')
 })
 
 // ===== 刷新与筛选交互 =====
@@ -614,17 +689,7 @@ async function refreshAll() {
   }
 }
 
-function selectRange(next: ModelUsageRange) {
-  if (range.value === next) return
-  range.value = next
-  hoveredBucketIdx.value = null
-  selectedBucketIdx.value = null
-  resetPagination(true)
-}
-
-function selectKind(next: KindFilter) {
-  if (kindFilter.value === next) return
-  kindFilter.value = next
+function onOverviewFilterChange() {
   hoveredBucketIdx.value = null
   selectedBucketIdx.value = null
   resetPagination(true)
@@ -632,12 +697,20 @@ function selectKind(next: KindFilter) {
 
 const rangeModel = computed<ModelUsageRange>({
   get: () => range.value,
-  set: (next) => selectRange(next),
+  set: (next) => {
+    if (range.value === next) return
+    range.value = next
+    onOverviewFilterChange()
+  },
 })
 
 const kindModel = computed<KindFilter>({
   get: () => kindFilter.value,
-  set: (next) => selectKind(next),
+  set: (next) => {
+    if (kindFilter.value === next) return
+    kindFilter.value = next
+    onOverviewFilterChange()
+  },
 })
 
 const pageSizeModel = computed<'20' | '50' | '100'>({
@@ -647,9 +720,7 @@ const pageSizeModel = computed<'20' | '50' | '100'>({
 
 const retentionDaysModel = computed<'7' | '30' | '90'>({
   get: () => String(retentionDaysDraft.value) as '7' | '30' | '90',
-  set: (next) => {
-    retentionDaysDraft.value = Number(next) as ModelUsageRetentionDays
-  },
+  set: (next) => (retentionDaysDraft.value = Number(next) as ModelUsageRetentionDays),
 })
 
 const previewHoursModel = computed<'6' | '24' | '72' | 'none'>({
@@ -657,9 +728,7 @@ const previewHoursModel = computed<'6' | '24' | '72' | 'none'>({
     previewHoursDraft.value === null
       ? 'none'
       : (String(previewHoursDraft.value) as '6' | '24' | '72'),
-  set: (next) => {
-    previewHoursDraft.value = next === 'none' ? null : Number(next)
-  },
+  set: (next) => (previewHoursDraft.value = next === 'none' ? null : Number(next)),
 })
 
 function selectQuickPill(next: QuickPill) {
@@ -720,23 +789,20 @@ const activeFilterChips = computed(() => {
     label: string
   }[] = []
   if (purposeFilter.value) {
+    const value = modelCallPurposeLabels[purposeFilter.value] ?? purposeFilter.value
+    chips.push({ key: 'purpose', label: u('chipPurpose', { value }) })
+  }
+  if (modelFilter.value)
+    chips.push({ key: 'model', label: u('chipModel', { value: modelFilter.value }) })
+  if (dreamRunIdFilter.value)
     chips.push({
-      key: 'purpose',
-      label: `用途：${modelCallPurposeLabels[purposeFilter.value] ?? purposeFilter.value}`,
+      key: 'dreamRunId',
+      label: u('chipOrganizeRun', { value: dreamRunIdFilter.value }),
     })
-  }
-  if (modelFilter.value) {
-    chips.push({ key: 'model', label: `模型：${modelFilter.value}` })
-  }
-  if (dreamRunIdFilter.value) {
-    chips.push({ key: 'dreamRunId', label: `整理批次：${dreamRunIdFilter.value}` })
-  }
-  if (jobIdFilter.value) {
-    chips.push({ key: 'jobId', label: `后台任务：${jobIdFilter.value}` })
-  }
-  if (entryShortIdFilter.value) {
-    chips.push({ key: 'entryShortId', label: `记忆：${entryShortIdFilter.value}` })
-  }
+  if (jobIdFilter.value)
+    chips.push({ key: 'jobId', label: u('chipJob', { value: jobIdFilter.value }) })
+  if (entryShortIdFilter.value)
+    chips.push({ key: 'entryShortId', label: u('chipEntry', { value: entryShortIdFilter.value }) })
   return chips
 })
 
@@ -800,7 +866,7 @@ async function ensureRowDetail(id: string) {
   try {
     detailCache[id] = await api.modelUsageLogDetail(id)
   } catch (err) {
-    detailErrors[id] = err instanceof ApiError ? err.message : '读取调用详情失败'
+    detailErrors[id] = err instanceof ApiError ? err.message : u('loadDetailFailed')
   } finally {
     detailLoading[id] = false
   }
@@ -828,9 +894,9 @@ function togglePreviewOpen(id: string) {
 async function copyRequestId(requestId: string) {
   try {
     await navigator.clipboard.writeText(requestId)
-    toast.add({ title: `已复制 Request ID：${requestId}`, color: 'success' })
+    toast.add({ title: u('requestIdCopied', { id: requestId }), color: 'success' })
   } catch {
-    toast.add({ title: '复制失败，请选中后复制', color: 'error' })
+    toast.add({ title: u('copyFailed'), color: 'error' })
   }
 }
 
@@ -1032,7 +1098,7 @@ async function saveConfig() {
       delete detailCache[key]
     }
     collapseAllRows()
-    toast.add({ title: '单价与保留设置已保存', color: 'success' })
+    toast.add({ title: u('configSaved'), color: 'success' })
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['model-usage-overview'] }),
       queryClient.invalidateQueries({ queryKey: ['model-usage-timeseries'] }),
@@ -1040,7 +1106,7 @@ async function saveConfig() {
     ])
   } catch (err) {
     toast.add({
-      title: err instanceof ApiError ? err.message : '保存单价与保留设置失败',
+      title: err instanceof ApiError ? err.message : u('configSaveFailed'),
       color: 'error',
     })
   } finally {
@@ -1052,6 +1118,11 @@ async function saveConfig() {
 const purgeOpen = ref(false)
 const purging = ref(false)
 const purgeError = ref<string | null>(null)
+const purgeConsequences = computed(() => [
+  u('purgeConsequence1'),
+  u('purgeConsequence2'),
+  u('purgeConsequence3'),
+])
 
 async function confirmPurgeLogs() {
   purging.value = true
@@ -1060,12 +1131,15 @@ async function confirmPurgeLogs() {
     const res = await api.purgeModelUsage({})
     purgeOpen.value = false
     toast.add({
-      title: `已清空 ${formatInteger(res.deletedLogs)} 条调用明细与 ${formatInteger(res.deletedDaily)} 条日汇总`,
+      title: u('purgeSuccess', {
+        logs: formatInteger(res.deletedLogs),
+        daily: formatInteger(res.deletedDaily),
+      }),
       color: 'success',
     })
     await refreshAll()
   } catch (err) {
-    purgeError.value = err instanceof ApiError ? err.message : '清空调用日志失败'
+    purgeError.value = err instanceof ApiError ? err.message : u('purgeFailed')
   } finally {
     purging.value = false
   }
@@ -1075,7 +1149,7 @@ async function confirmPurgeLogs() {
 <template>
   <SettingsPaneShell
     ref="shellRef"
-    title="调用与用量"
+    :title="u('title')"
     canvas-max="1320px"
     container-name="usage-scroll"
     stack-class=""
@@ -1089,15 +1163,15 @@ async function confirmPurgeLogs() {
     <template #actions>
       <SegmentedChoice
         v-model="rangeModel"
-        :items="RANGE_CHOICE_ITEMS"
-        label="统计时间范围"
+        :items="rangeChoiceItems"
+        :label="u('rangeAria')"
         compact
       />
 
       <SegmentedChoice
         v-model="kindModel"
-        :items="KIND_CHOICE_ITEMS"
-        label="模型类型筛选"
+        :items="kindChoiceItems"
+        :label="u('kindAria')"
         compact
       />
 
@@ -1111,12 +1185,12 @@ async function confirmPurgeLogs() {
         class="shrink-0 whitespace-nowrap"
         @click="refreshAll"
       >
-        刷新
+        {{ t('common.refresh') }}
       </UButton>
     </template>
 
     <template #tabs>
-      <nav class="subtabs" role="tablist" aria-label="调用与用量视图">
+      <nav class="subtabs" role="tablist" :aria-label="u('subtabsAria')">
         <button
           :id="subtabId('overview')"
           :ref="(el) => setSubtabRef('overview', el)"
@@ -1130,7 +1204,7 @@ async function confirmPurgeLogs() {
           @click="activeTab = 'overview'"
           @keydown="onSubtabKeydown($event, 'overview')"
         >
-          <span>用量总览</span>
+          <span>{{ u('tabOverview') }}</span>
         </button>
         <button
           :id="subtabId('logs')"
@@ -1145,7 +1219,7 @@ async function confirmPurgeLogs() {
           @click="activeTab = 'logs'"
           @keydown="onSubtabKeydown($event, 'logs')"
         >
-          <span>调用日志</span>
+          <span>{{ u('tabLogs') }}</span>
           <span v-if="logsTabBadge !== null" class="subtab-count tabular-nums">
             {{ logsTabBadge }}
           </span>
@@ -1163,12 +1237,12 @@ async function confirmPurgeLogs() {
           @click="activeTab = 'settings'"
           @keydown="onSubtabKeydown($event, 'settings')"
         >
-          <span>单价与保留设置</span>
+          <span>{{ u('tabSettings') }}</span>
           <span
             v-if="configDirty"
             class="subtab-unsaved tabular-nums"
-            :title="`${configChanges.length} 项未保存改动`"
-            :aria-label="`${configChanges.length} 项未保存`"
+            :title="u('unsavedTitle', { count: configChanges.length })"
+            :aria-label="u('unsavedAria', { count: configChanges.length })"
           >
             <span class="subtab-unsaved-dot" aria-hidden="true" />
             <span>{{ configChanges.length }}</span>
@@ -1189,7 +1263,7 @@ async function confirmPurgeLogs() {
         <ReadFailureNote
           v-if="overviewQuery.isError.value"
           :query="overviewQuery"
-          fallback="读取调用用量总览失败"
+          :fallback="u('loadOverviewFailed')"
         />
 
         <template v-else>
@@ -1197,17 +1271,15 @@ async function confirmPurgeLogs() {
           <div class="kpi-grid tabular-nums">
             <article class="kpi-card">
               <div class="kpi-label">
-                <span>调用次数</span>
+                <span>{{ u('metricCalls') }}</span>
                 <span class="kpi-meta-note">
-                  {{ kindFilter === 'all' ? '全部模型' : modelKindLabels[kindFilter] }}
+                  {{ kindFilter === 'all' ? u('allModels') : modelKindLabels[kindFilter] }}
                 </span>
               </div>
-              <div class="kpi-val">
-                {{ summary ? formatInteger(summary.totalCalls) : '—' }}
-              </div>
+              <div class="kpi-val">{{ summary ? formatInteger(summary.totalCalls) : '—' }}</div>
               <div class="kpi-sub">
                 <template v-if="summary && summary.totalCalls > 0">
-                  成功率
+                  {{ u('successRateLabel') }}
                   <strong class="tone-ok">{{ formatPercent(summary.successRate) }}</strong>
                   ·
                   <button
@@ -1216,47 +1288,40 @@ async function confirmPurgeLogs() {
                     class="inline-err-link"
                     @click="jumpToErrorLogs"
                   >
-                    失败 {{ formatInteger(summary.errorCalls) }} 次
+                    {{ fmtFailed(formatInteger(summary.errorCalls)) }}
                   </button>
-                  <span v-else>失败 0 次</span>
+                  <span v-else>{{ fmtFailed(0) }}</span>
                 </template>
-                <span v-else>当前时间范围暂无调用</span>
+                <span v-else>{{ u('noCallsInRange') }}</span>
               </div>
             </article>
 
             <article class="kpi-card">
               <div class="kpi-label">
-                <span>累计 token</span>
+                <span>{{ u('kpiTotalTokens') }}</span>
                 <span
                   v-if="usageCoverageRate !== null"
                   :class="usageCoverageRate < 1 ? 'tone-warn' : 'tone-ok'"
                 >
-                  覆盖 {{ formatPercent(usageCoverageRate) }}
+                  {{ u('coverageRate', { rate: formatPercent(usageCoverageRate) }) }}
                 </span>
               </div>
               <div class="kpi-val">
                 {{ summary ? formatCompactTokens(summary.totalTokens) : '—' }}
               </div>
               <div class="kpi-sub">
-                <template v-if="summary && summary.totalTokens > 0">
-                  输入 {{ formatCompactTokens(summary.promptTokens)
-                  }}<template v-if="summary.cacheHitRate !== null && summary.cachedPromptTokens > 0"
-                    >（缓存 {{ formatPercent(summary.cacheHitRate, 0) }}）</template
-                  >
-                  · 输出 {{ formatCompactTokens(summary.completionTokens) }}
-                  <template v-if="summary.reasoningTokens > 0">
-                    · 推理 {{ formatCompactTokens(summary.reasoningTokens) }}
-                  </template>
-                </template>
-                <span v-else>尚无已上报的 token 统计</span>
+                <template v-if="kpiTokenSummary">{{ kpiTokenSummary }}</template>
+                <span v-else>{{ u('noReportedTokens') }}</span>
               </div>
             </article>
 
             <article class="kpi-card">
               <div class="kpi-label">
-                <span>{{ overview?.source === 'daily' ? '平均响应耗时' : '响应耗时（P95）' }}</span>
+                <span>{{
+                  overview?.source === 'daily' ? u('kpiAvgLatency') : u('kpiP95Latency')
+                }}</span>
                 <span class="kpi-meta-note">
-                  {{ overview?.source === 'daily' ? '按日汇总' : '按调用明细' }}
+                  {{ overview?.source === 'daily' ? u('sourceDaily') : u('sourceLogs') }}
                 </span>
               </div>
               <div class="kpi-val">
@@ -1272,35 +1337,29 @@ async function confirmPurgeLogs() {
               </div>
               <div class="kpi-sub">
                 <template v-if="overview?.source === 'daily'">
-                  超出明细保留期，仅统计平均耗时
+                  {{ u('dailyOnlyAvgLatency') }}
                 </template>
-                <template v-else-if="summary && summary.totalCalls > 0">
-                  均值 {{ formatDurationMs(summary.avgDurationMs) }} · 流式首字
-                  {{ formatDurationMs(summary.avgTtftMs) }}
-                </template>
-                <span v-else>尚无耗时样本</span>
+                <template v-else-if="summary && summary.totalCalls > 0">{{
+                  kpiAvgTtftText
+                }}</template>
+                <span v-else>{{ u('noLatencySamples') }}</span>
               </div>
             </article>
 
             <article class="kpi-card">
               <div class="kpi-label">
-                <span>估算费用</span>
+                <span>{{ u('metricCost') }}</span>
               </div>
-              <div class="kpi-val">
-                {{ totalCostText }}
-              </div>
+              <div class="kpi-val">{{ totalCostText }}</div>
               <div class="kpi-sub kpi-sub-cost">
-                <span v-if="summary && totalPricedCalls > 0">
-                  已计费 {{ formatInteger(totalPricedCalls) }} /
-                  {{ formatInteger(summary.totalCalls) }} 次
-                </span>
-                <span v-else>暂未配置单价</span>
+                <span v-if="summary && totalPricedCalls > 0">{{ pricedCallsText }}</span>
+                <span v-else>{{ u('noPricingConfiguredShort') }}</span>
                 <button
                   type="button"
                   class="kpi-action-link text-primary"
                   @click="activeTab = 'settings'"
                 >
-                  管理单价
+                  {{ u('managePricing') }}
                 </button>
               </div>
             </article>
@@ -1310,11 +1369,10 @@ async function confirmPurgeLogs() {
           <div class="k-card">
             <div class="k-card-head">
               <span>{{ chartHeadingText }}</span>
-
               <SegmentedChoice
                 v-model="chartMetric"
-                :items="METRIC_CHOICE_ITEMS"
-                label="趋势指标切换"
+                :items="metricChoiceItems"
+                :label="u('chartMetricAria')"
                 compact
               />
             </div>
@@ -1325,48 +1383,36 @@ async function confirmPurgeLogs() {
                   <template v-if="chartMetric === 'tokens'">
                     <span class="chart-legend-item">
                       <span class="chart-legend-swatch is-input" aria-hidden="true" />
-                      <span>输入</span>
+                      <span>{{ u('input') }}</span>
                     </span>
                     <span class="chart-legend-item">
                       <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                      <span>输出</span>
+                      <span>{{ u('output') }}</span>
                     </span>
                   </template>
                   <span v-else-if="chartMetric === 'calls'" class="chart-legend-item">
                     <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                    <span>调用次数</span>
+                    <span>{{ u('metricCalls') }}</span>
                   </span>
                   <span v-else class="chart-legend-item">
                     <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                    <span>估算费用</span>
+                    <span>{{ u('metricCost') }}</span>
                     <span v-if="hasMultiCurrency" class="chart-legend-note">
-                      主币种 {{ primaryChartCurrency }}
+                      {{ u('primaryCurrencyNote', { currency: primaryChartCurrency }) }}
                     </span>
                   </span>
                   <span class="chart-legend-item">
                     <span class="chart-legend-swatch is-err" aria-hidden="true" />
-                    <span>含失败调用</span>
+                    <span>{{ u('legendFailed') }}</span>
                   </span>
                 </div>
 
                 <span class="chart-hover-readout tabular-nums" aria-live="polite">
                   <template v-if="activeBar">
-                    {{ activeBar.tooltipLabel }}：
-                    <template v-if="chartMetric === 'tokens'">
-                      输入 {{ formatInteger(activeBar.bucket.promptTokens) }} · 输出
-                      {{ formatInteger(activeBar.bucket.completionTokens) }} token
-                    </template>
-                    <template v-else-if="chartMetric === 'calls'">
-                      {{ formatInteger(activeBar.bucket.totalCalls) }} 次调用
-                    </template>
-                    <template v-else>
-                      {{
-                        formatCostMicros(bucketCostMicros(activeBar.bucket), primaryChartCurrency)
-                      }}
-                    </template>
+                    {{ activeBar.readout }}
                     <template v-if="activeBar.bucket.errorCalls > 0">
                       ·
-                      <strong class="tone-err">失败 {{ activeBar.bucket.errorCalls }} 次</strong>
+                      <strong class="tone-err">{{ fmtFailed(activeBar.bucket.errorCalls) }}</strong>
                     </template>
                   </template>
                 </span>
@@ -1374,10 +1420,10 @@ async function confirmPurgeLogs() {
 
               <div ref="chartStageRef" class="chart-stage">
                 <div v-if="timeseriesQuery.isPending.value" class="empty-cell">
-                  正在加载趋势数据…
+                  {{ u('loadingTrend') }}
                 </div>
                 <div v-else-if="!chartHasData" class="empty-cell">
-                  当前时间范围与筛选条件下暂无消耗数据。
+                  {{ u('emptyTrend') }}
                 </div>
                 <svg
                   v-else
@@ -1385,7 +1431,7 @@ async function confirmPurgeLogs() {
                   :viewBox="`0 0 ${svgW} ${svgH}`"
                   :style="{ height: `${svgH}px` }"
                   role="img"
-                  aria-label="模型调用消耗趋势图"
+                  :aria-label="u('chartAria')"
                   @mouseleave="hoveredBucketIdx = null"
                 >
                   <!-- 网格横线与纵轴刻度 -->
@@ -1428,7 +1474,6 @@ async function confirmPurgeLogs() {
                       :height="plotH"
                       class="svg-hit-zone"
                     />
-
                     <template v-if="chartMetric === 'tokens'">
                       <rect
                         v-if="bar.inputH > 0"
@@ -1438,11 +1483,7 @@ async function confirmPurgeLogs() {
                         :height="bar.inputH"
                         class="svg-bar-input"
                       >
-                        <title>
-                          {{ bar.tooltipLabel }}：输入
-                          {{ formatInteger(bar.bucket.promptTokens) }} / 输出
-                          {{ formatInteger(bar.bucket.completionTokens) }} token
-                        </title>
+                        <title>{{ bar.barTitle }}</title>
                       </rect>
                       <rect
                         v-if="bar.outputH > 0"
@@ -1452,11 +1493,7 @@ async function confirmPurgeLogs() {
                         :height="bar.outputH"
                         class="svg-bar-output"
                       >
-                        <title>
-                          {{ bar.tooltipLabel }}：输入
-                          {{ formatInteger(bar.bucket.promptTokens) }} / 输出
-                          {{ formatInteger(bar.bucket.completionTokens) }} token
-                        </title>
+                        <title>{{ bar.barTitle }}</title>
                       </rect>
                     </template>
                     <rect
@@ -1467,15 +1504,8 @@ async function confirmPurgeLogs() {
                       :height="bar.singleH"
                       class="svg-bar-output"
                     >
-                      <title>
-                        {{ bar.tooltipLabel }}：{{
-                          chartMetric === 'calls'
-                            ? `${formatInteger(bar.bucket.totalCalls)} 次`
-                            : formatCostMicros(bucketCostMicros(bar.bucket), primaryChartCurrency)
-                        }}
-                      </title>
+                      <title>{{ bar.barTitle }}</title>
                     </rect>
-
                     <!-- 失败时段标记 -->
                     <rect
                       v-if="bar.bucket.errorCalls > 0"
@@ -1485,9 +1515,8 @@ async function confirmPurgeLogs() {
                       height="4"
                       class="svg-err-mark"
                     >
-                      <title>{{ bar.tooltipLabel }}：失败 {{ bar.bucket.errorCalls }} 次</title>
+                      <title>{{ bar.errorTitle }}</title>
                     </rect>
-
                     <text
                       v-if="bar.showLabel"
                       :x="bar.cx"
@@ -1507,23 +1536,25 @@ async function confirmPurgeLogs() {
           <div class="two-col">
             <div class="k-card">
               <div class="k-card-head">
-                <span>按用途拆解</span>
+                <span>{{ u('byPurposeTitle') }}</span>
               </div>
               <div class="table-scroll is-borderless breakdown-table-wrap">
                 <table class="k-table is-compact">
                   <thead>
                     <tr>
-                      <th>用途</th>
-                      <th>次数</th>
-                      <th>token</th>
-                      <th>占比</th>
-                      <th>均耗</th>
-                      <th>费用</th>
+                      <th>{{ u('colPurpose') }}</th>
+                      <th>{{ u('colCalls') }}</th>
+                      <th>{{ u('colTokens') }}</th>
+                      <th>{{ u('colShare') }}</th>
+                      <th>{{ u('colAvgLatency') }}</th>
+                      <th>{{ u('colCost') }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-if="!overview?.byPurpose.length">
-                      <td colspan="6" class="empty-cell">暂无按用途拆解数据</td>
+                      <td colspan="6" class="empty-cell">
+                        {{ u('emptyByPurpose') }}
+                      </td>
                     </tr>
                     <tr
                       v-for="row in overview?.byPurpose ?? []"
@@ -1531,19 +1562,21 @@ async function confirmPurgeLogs() {
                       class="is-clickable"
                       role="button"
                       tabindex="0"
-                      :aria-label="`按用途筛选调用日志：${modelCallPurposeLabels[row.purpose] ?? row.purpose}`"
+                      :aria-label="
+                        u('filterLogsByPurposeAria', {
+                          purpose: modelCallPurposeLabels[row.purpose] ?? row.purpose,
+                        })
+                      "
                       @click="jumpToPurposeLogs(row.purpose)"
                       @keydown.enter.prevent="jumpToPurposeLogs(row.purpose)"
                       @keydown.space.prevent="jumpToPurposeLogs(row.purpose)"
                     >
-                      <td>
-                        {{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}
-                      </td>
+                      <td>{{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}</td>
                       <td class="tabular-nums">
-                        {{ formatInteger(row.totalCalls) }}
-                        <span v-if="row.errorCalls > 0" class="tone-err">
-                          （失败 {{ row.errorCalls }} 次）
-                        </span>
+                        {{ formatInteger(row.totalCalls)
+                        }}<span v-if="row.errorCalls > 0" class="tone-err">{{
+                          u('failedCallsParen', { count: row.errorCalls })
+                        }}</span>
                       </td>
                       <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
                       <td class="tabular-nums">{{ purposeShareText(row.totalTokens) }}</td>
@@ -1555,7 +1588,9 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byPurpose.length" class="empty-cell">暂无按用途拆解数据</div>
+                <div v-if="!overview?.byPurpose.length" class="empty-cell">
+                  {{ u('emptyByPurpose') }}
+                </div>
                 <button
                   v-for="row in overview?.byPurpose ?? []"
                   :key="`m-p:${row.purpose}`"
@@ -1571,17 +1606,20 @@ async function confirmPurgeLogs() {
                   </span>
                   <span class="bm-sub">
                     <span>
-                      {{ formatInteger(row.totalCalls) }} 次
-                      <span v-if="row.errorCalls > 0" class="tone-err">
-                        （失败 {{ row.errorCalls }} 次）
-                      </span>
+                      {{ fmtCalls(row.totalCalls)
+                      }}<span v-if="row.errorCalls > 0" class="tone-err">{{
+                        u('failedCallsParen', { count: row.errorCalls })
+                      }}</span>
                     </span>
                     <span>
-                      {{ formatCompactTokens(row.totalTokens) }} token（{{
-                        purposeShareText(row.totalTokens)
-                      }}）
+                      {{
+                        u('tokensWithShare', {
+                          tokens: formatCompactTokens(row.totalTokens),
+                          share: purposeShareText(row.totalTokens),
+                        })
+                      }}
                     </span>
-                    <span>均耗 {{ formatDurationMs(row.avgDurationMs) }}</span>
+                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
                   </span>
                 </button>
               </div>
@@ -1589,24 +1627,24 @@ async function confirmPurgeLogs() {
 
             <div class="k-card">
               <div class="k-card-head">
-                <span>按模型拆解</span>
+                <span>{{ u('byModelTitle') }}</span>
               </div>
               <div class="table-scroll is-borderless breakdown-table-wrap">
                 <table class="k-table is-compact is-tight">
                   <thead>
                     <tr>
-                      <th>模型</th>
-                      <th>类型</th>
-                      <th>次数</th>
-                      <th>token</th>
-                      <th>缓存率</th>
-                      <th>均耗</th>
-                      <th>费用</th>
+                      <th>{{ u('colModel') }}</th>
+                      <th>{{ u('colType') }}</th>
+                      <th>{{ u('colCalls') }}</th>
+                      <th>{{ u('colTokens') }}</th>
+                      <th>{{ u('colCacheRate') }}</th>
+                      <th>{{ u('colAvgLatency') }}</th>
+                      <th>{{ u('colCost') }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-if="!overview?.byModel.length">
-                      <td colspan="7" class="empty-cell">暂无按模型拆解数据</td>
+                      <td colspan="7" class="empty-cell">{{ u('emptyByModel') }}</td>
                     </tr>
                     <tr
                       v-for="row in overview?.byModel ?? []"
@@ -1614,7 +1652,7 @@ async function confirmPurgeLogs() {
                       class="is-clickable"
                       role="button"
                       tabindex="0"
-                      :aria-label="`按模型筛选调用日志：${row.model}`"
+                      :aria-label="u('filterLogsByModelAria', { model: row.model })"
                       @click="jumpToModelLogs(row.model)"
                       @keydown.enter.prevent="jumpToModelLogs(row.model)"
                       @keydown.space.prevent="jumpToModelLogs(row.model)"
@@ -1622,7 +1660,7 @@ async function confirmPurgeLogs() {
                       <td class="font-mono cell-ellipsis is-model-sm" :title="row.model">
                         {{ row.model }}
                       </td>
-                      <td>{{ row.modelKind === 'chat_llm' ? '对话' : '嵌入' }}</td>
+                      <td>{{ kindLabel(row.modelKind) }}</td>
                       <td class="tabular-nums">{{ formatInteger(row.totalCalls) }}</td>
                       <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
                       <td class="tabular-nums">
@@ -1640,7 +1678,9 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byModel.length" class="empty-cell">暂无按模型拆解数据</div>
+                <div v-if="!overview?.byModel.length" class="empty-cell">
+                  {{ u('emptyByModel') }}
+                </div>
                 <button
                   v-for="row in overview?.byModel ?? []"
                   :key="`m-m:${row.modelKind}:${row.model}`"
@@ -1653,19 +1693,17 @@ async function confirmPurgeLogs() {
                       <strong class="k-truncate bm-model font-mono" :title="row.model">{{
                         row.model
                       }}</strong>
-                      <span class="k-tag">
-                        {{ row.modelKind === 'chat_llm' ? '对话' : '嵌入' }}
-                      </span>
+                      <span class="k-tag">{{ kindLabel(row.modelKind) }}</span>
                     </span>
                     <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
                   </span>
                   <span class="bm-sub">
-                    <span>{{ formatInteger(row.totalCalls) }} 次</span>
-                    <span>{{ formatCompactTokens(row.totalTokens) }} token</span>
+                    <span>{{ fmtCalls(row.totalCalls) }}</span>
+                    <span>{{ fmtTokensCompact(row.totalTokens) }}</span>
                     <span v-if="row.modelKind === 'chat_llm' && row.cacheHitRate !== null">
-                      缓存 {{ formatPercent(row.cacheHitRate, 0) }}
+                      {{ fmtCacheRate(row.cacheHitRate) }}
                     </span>
-                    <span>均耗 {{ formatDurationMs(row.avgDurationMs) }}</span>
+                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
                   </span>
                 </button>
               </div>
@@ -1685,54 +1723,23 @@ async function confirmPurgeLogs() {
       >
         <!-- 快捷过滤胶囊 + 关键字搜索 -->
         <div class="filter-bar">
-          <div class="filter-left" role="group" aria-label="快捷状态筛选">
+          <div class="filter-left" role="group" :aria-label="u('quickFiltersAria')">
             <button
+              v-for="pill in QUICK_PILLS"
+              :key="pill.value"
               type="button"
               class="k-chip filter-pill"
-              :class="{ 'is-active': quickPill === 'all' }"
-              :aria-pressed="quickPill === 'all'"
-              @click="selectQuickPill('all')"
+              :class="{ 'is-active': quickPill === pill.value }"
+              :aria-pressed="quickPill === pill.value"
+              @click="selectQuickPill(pill.value)"
             >
-              全部
-            </button>
-            <button
-              type="button"
-              class="k-chip filter-pill"
-              :class="{ 'is-active': quickPill === 'error' }"
-              :aria-pressed="quickPill === 'error'"
-              @click="selectQuickPill('error')"
-            >
-              <span>失败</span>
-              <span v-if="summary && summary.errorCalls > 0" class="pill-err-num tabular-nums">
+              <span>{{ u(pill.key) }}</span>
+              <span
+                v-if="pill.value === 'error' && summary && summary.errorCalls > 0"
+                class="pill-err-num tabular-nums"
+              >
                 {{ formatInteger(summary.errorCalls) }}
               </span>
-            </button>
-            <button
-              type="button"
-              class="k-chip filter-pill"
-              :class="{ 'is-active': quickPill === 'slow' }"
-              :aria-pressed="quickPill === 'slow'"
-              @click="selectQuickPill('slow')"
-            >
-              慢请求（&gt; 3 秒）
-            </button>
-            <button
-              type="button"
-              class="k-chip filter-pill"
-              :class="{ 'is-active': quickPill === 'retried' }"
-              :aria-pressed="quickPill === 'retried'"
-              @click="selectQuickPill('retried')"
-            >
-              含重试
-            </button>
-            <button
-              type="button"
-              class="k-chip filter-pill"
-              :class="{ 'is-active': quickPill === 'missing' }"
-              :aria-pressed="quickPill === 'missing'"
-              @click="selectQuickPill('missing')"
-            >
-              未上报 token
             </button>
           </div>
 
@@ -1741,8 +1748,8 @@ async function confirmPurgeLogs() {
               v-model="searchInput"
               size="sm"
               :icon="icons.search"
-              placeholder="搜索模型、用途、短 ID 或批次…"
-              aria-label="搜索调用日志"
+              :placeholder="u('searchPlaceholder')"
+              :aria-label="u('searchAria')"
               :ui="{ base: searchInput ? 'text-[13px]/5 pe-8' : 'text-[13px]/5' }"
               class="log-search-input"
             >
@@ -1753,7 +1760,7 @@ async function confirmPurgeLogs() {
                   color="neutral"
                   variant="link"
                   :icon="icons.cancel"
-                  aria-label="清除搜索"
+                  :aria-label="u('clearSearchAria')"
                   @click="searchInput = ''"
                 />
               </template>
@@ -1763,7 +1770,7 @@ async function confirmPurgeLogs() {
 
         <!-- 激活筛选芯片条 -->
         <div v-if="activeFilterChips.length > 0" class="active-chips">
-          <span class="text-muted">当前筛选：</span>
+          <span class="text-muted">{{ u('activeFiltersLabel') }}</span>
           <button
             v-for="chip in activeFilterChips"
             :key="chip.key"
@@ -1783,14 +1790,14 @@ async function confirmPurgeLogs() {
             class="shrink-0 whitespace-nowrap"
             @click="clearAllActiveFilters"
           >
-            清除筛选
+            {{ t('common.clearFilters') }}
           </UButton>
         </div>
 
         <ReadFailureNote
           v-if="logsQuery.isError.value"
           :query="logsQuery"
-          fallback="读取调用日志列表失败"
+          :fallback="u('loadLogsFailed')"
         />
 
         <template v-else>
@@ -1799,11 +1806,13 @@ async function confirmPurgeLogs() {
             v-if="useCompactLogCards"
             class="k-card log-card-list"
             role="list"
-            aria-label="调用日志列表"
+            :aria-label="u('logsListAria')"
           >
-            <div v-if="logsQuery.isPending.value" class="empty-cell">正在加载调用日志…</div>
+            <div v-if="logsQuery.isPending.value" class="empty-cell">
+              {{ u('loadingLogs') }}
+            </div>
             <div v-else-if="!logsData?.items.length" class="empty-cell">
-              当前筛选条件下暂无调用记录。
+              {{ u('emptyLogs') }}
             </div>
 
             <article
@@ -1882,32 +1891,25 @@ async function confirmPurgeLogs() {
                   <div class="log-card-r3 tabular-nums">
                     <span class="log-card-tokens">
                       <span v-if="item.usageStatus === 'missing'" class="tone-warn">
-                        未上报 token
+                        {{ u('filterMissingTokens') }}
                       </span>
                       <template v-else>
                         <span>
-                          输入
-                          {{ item.promptTokens !== null ? formatInteger(item.promptTokens) : '—'
+                          {{ fmtInput(item.promptTokens)
                           }}<span
                             v-if="item.cachedPromptTokens && item.cachedPromptTokens > 0"
                             class="tone-ok"
+                            >{{ fmtCachedParen(item.cachedPromptTokens) }}</span
                           >
-                            （缓存 {{ formatInteger(item.cachedPromptTokens) }}）
-                          </span>
                         </span>
                         <span class="metric-dot" aria-hidden="true">·</span>
                         <span>
-                          输出
-                          {{
-                            item.completionTokens !== null
-                              ? formatInteger(item.completionTokens)
-                              : '—'
+                          {{ fmtOutput(item.completionTokens)
                           }}<span
                             v-if="item.reasoningTokens && item.reasoningTokens > 0"
                             class="tone-info"
+                            >{{ fmtReasonParen(item.reasoningTokens) }}</span
                           >
-                            （推理 {{ formatInteger(item.reasoningTokens) }}）
-                          </span>
                         </span>
                       </template>
                     </span>
@@ -1915,7 +1917,7 @@ async function confirmPurgeLogs() {
                 </div>
 
                 <div v-if="item.entryShortIds.length > 0" class="log-card-refs-bar">
-                  <span class="log-card-refs-label">关联记忆</span>
+                  <span class="log-card-refs-label">{{ u('relatedMemories') }}</span>
                   <span class="log-card-refs font-mono tabular-nums">
                     <RouterLink
                       :to="entryRoute(item.entryShortIds[0]!)"
@@ -1951,24 +1953,24 @@ async function confirmPurgeLogs() {
             <table class="k-table is-compact is-tight">
               <thead>
                 <tr>
-                  <th class="col-chevron" aria-label="展开状态" />
-                  <th>时间</th>
-                  <th>状态</th>
-                  <th>用途 / 阶段</th>
-                  <th>模型</th>
-                  <th>输入（缓存）</th>
-                  <th>输出（推理）</th>
-                  <th>耗时 / 首字</th>
-                  <th>估算费用</th>
-                  <th>关联</th>
+                  <th class="col-chevron" :aria-label="u('colExpandAria')" />
+                  <th>{{ u('colTime') }}</th>
+                  <th>{{ u('colStatus') }}</th>
+                  <th>{{ u('colPurposeStage') }}</th>
+                  <th>{{ u('colModel') }}</th>
+                  <th>{{ u('colInputCached') }}</th>
+                  <th>{{ u('colOutputReasoning') }}</th>
+                  <th>{{ u('colDurationTtft') }}</th>
+                  <th>{{ u('metricCost') }}</th>
+                  <th>{{ u('colRelations') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-if="logsQuery.isPending.value">
-                  <td colspan="10" class="empty-cell">正在加载调用日志…</td>
+                  <td colspan="10" class="empty-cell">{{ u('loadingLogs') }}</td>
                 </tr>
                 <tr v-else-if="!logsData?.items.length">
-                  <td colspan="10" class="empty-cell">当前筛选条件下暂无调用记录。</td>
+                  <td colspan="10" class="empty-cell">{{ u('emptyLogs') }}</td>
                 </tr>
 
                 <template v-for="item in logsData?.items ?? []" :key="item.id">
@@ -2016,15 +2018,16 @@ async function confirmPurgeLogs() {
                       <span>{{ item.requestedModel }}</span>
                     </td>
                     <td class="tabular-nums">
-                      <span v-if="item.usageStatus === 'missing'" class="tone-warn">未上报</span>
+                      <span v-if="item.usageStatus === 'missing'" class="tone-warn">
+                        {{ u('notReported') }}
+                      </span>
                       <template v-else-if="item.promptTokens !== null">
-                        {{ formatInteger(item.promptTokens) }}
-                        <span
+                        {{ formatInteger(item.promptTokens)
+                        }}<span
                           v-if="item.cachedPromptTokens && item.cachedPromptTokens > 0"
                           class="tone-ok"
+                          >{{ fmtParenInt(item.cachedPromptTokens) }}</span
                         >
-                          （{{ formatInteger(item.cachedPromptTokens) }}）
-                        </span>
                       </template>
                       <span v-else class="text-muted-cell">—</span>
                     </td>
@@ -2091,16 +2094,13 @@ async function confirmPurgeLogs() {
           <!-- 传统页码分页底栏（手机端简化为「上一页 · 第 X / Y 页 · 下一页」） -->
           <div v-if="logsData" class="logs-pager tabular-nums">
             <div class="pager-summary">
-              <span>
-                共 {{ formatInteger(logsData.total) }} 条 · 第 {{ logsData.page }} /
-                {{ logsData.totalPages }} 页
-              </span>
+              <span>{{ pagerSummaryText }}</span>
               <div class="page-size-group">
-                <span class="page-size-label">每页</span>
+                <span class="page-size-label">{{ u('perPage') }}</span>
                 <SegmentedChoice
                   v-model="pageSizeModel"
                   :items="PAGE_SIZE_CHOICE_ITEMS"
-                  label="每页显示条数"
+                  :label="u('perPageAria')"
                   compact
                 />
               </div>
@@ -2117,18 +2117,16 @@ async function confirmPurgeLogs() {
                 class="pager-nav-btn shrink-0 whitespace-nowrap"
                 @click="goToPage(logsData.page - 1)"
               >
-                上一页
+                {{ u('prevPage') }}
               </UButton>
 
-              <span class="pager-mobile-pos tabular-nums">
-                第 {{ logsData.page }} / {{ logsData.totalPages }} 页
-              </span>
+              <span class="pager-mobile-pos tabular-nums">{{ pagerMobilePosText }}</span>
 
               <div class="pager-numbers">
                 <template v-for="(item, idx) in paginationItems" :key="`${item}-${idx}`">
-                  <span v-if="item === 'ellipsis'" class="pager-ellipsis" aria-hidden="true">
-                    …
-                  </span>
+                  <span v-if="item === 'ellipsis'" class="pager-ellipsis" aria-hidden="true"
+                    >…</span
+                  >
                   <button
                     v-else
                     type="button"
@@ -2152,7 +2150,7 @@ async function confirmPurgeLogs() {
                 class="pager-nav-btn shrink-0 whitespace-nowrap"
                 @click="goToPage(logsData.page + 1)"
               >
-                下一页
+                {{ u('nextPage') }}
               </UButton>
             </div>
           </div>
@@ -2170,52 +2168,49 @@ async function confirmPurgeLogs() {
         <ReadFailureNote
           v-if="configQuery.isError.value"
           :query="configQuery"
-          fallback="读取单价与保留设置失败"
+          :fallback="u('loadConfigFailed')"
         />
 
         <div v-else class="cfg-grid">
           <!-- 左栏：保留期、排障内容预览与清空日志 -->
           <div class="k-card">
             <div class="k-card-head">
-              <span>日志保留与预览</span>
+              <span>{{ u('retentionCardTitle') }}</span>
             </div>
 
             <div class="cfg-sec">
               <div class="cfg-block">
-                <div class="cfg-label">调用明细保留期</div>
+                <div class="cfg-label">{{ u('retentionLabel') }}</div>
                 <SegmentedChoice
                   v-model="retentionDaysModel"
-                  :items="RETENTION_CHOICE_ITEMS"
-                  label="调用明细保留期"
+                  :items="retentionChoiceItems"
+                  :label="u('retentionLabel')"
                   compact
                 />
-                <p class="cfg-desc">超期明细会自动清理；按日汇总保留 365 天，不影响长期趋势。</p>
+                <p class="cfg-desc">{{ u('retentionDesc') }}</p>
               </div>
 
               <div class="cfg-block cfg-divider">
                 <div class="cfg-row">
                   <div class="cfg-row-copy">
-                    <div class="cfg-label">排障内容预览</div>
-                    <p class="cfg-desc">
-                      默认关闭，不记录请求与响应内容；仅建议排障时临时开启，开启后仅保留前
-                      2KB，自动隐藏密钥与凭据，不进入备份导出。
-                    </p>
+                    <div class="cfg-label">{{ u('previewTitle') }}</div>
+                    <p class="cfg-desc">{{ u('previewDesc') }}</p>
                   </div>
                   <div class="preview-switch-wrap">
                     <span class="preview-switch-state" :class="{ 'is-on': capturePreviewDraft }">
-                      {{ capturePreviewDraft ? '已开启' : '已关闭' }}
+                      {{ capturePreviewDraft ? u('stateEnabled') : u('stateDisabled') }}
                     </span>
-                    <USwitch v-model="capturePreviewDraft" aria-label="排障内容预览" />
+                    <USwitch v-model="capturePreviewDraft" :aria-label="u('previewTitle')" />
                   </div>
                 </div>
 
                 <div v-if="capturePreviewDraft" class="preview-expire-box">
                   <div class="preview-expire-row">
-                    <span>自动关闭时长：</span>
+                    <span>{{ u('autoOffDurationColon') }}</span>
                     <SegmentedChoice
                       v-model="previewHoursModel"
-                      :items="PREVIEW_HOURS_CHOICE_ITEMS"
-                      label="自动关闭时长"
+                      :items="previewHoursChoiceItems"
+                      :label="u('autoOffDurationAria')"
                       compact
                     />
                   </div>
@@ -2223,7 +2218,11 @@ async function confirmPurgeLogs() {
                     v-if="configQuery.data.value?.previewExpiresAt && !previewPolicyDirty"
                     class="preview-expire-note tabular-nums"
                   >
-                    将于 {{ formatTime(configQuery.data.value.previewExpiresAt) }} 自动关闭
+                    {{
+                      u('previewExpiresAt', {
+                        time: formatTime(configQuery.data.value.previewExpiresAt),
+                      })
+                    }}
                   </p>
                 </div>
               </div>
@@ -2231,8 +2230,8 @@ async function confirmPurgeLogs() {
               <div class="cfg-block cfg-divider">
                 <div class="cfg-row">
                   <div class="cfg-row-copy">
-                    <div class="cfg-label tone-err">清空调用日志</div>
-                    <p class="cfg-desc">立即清空全部调用记录与汇总统计，不可恢复。</p>
+                    <div class="cfg-label tone-err">{{ u('purgeTitle') }}</div>
+                    <p class="cfg-desc">{{ u('purgeDesc') }}</p>
                   </div>
                   <UButton
                     type="button"
@@ -2248,7 +2247,7 @@ async function confirmPurgeLogs() {
                       }
                     "
                   >
-                    清空全部日志
+                    {{ u('purgeButton') }}
                   </UButton>
                 </div>
               </div>
@@ -2259,8 +2258,8 @@ async function confirmPurgeLogs() {
           <div class="k-card">
             <div class="k-card-head">
               <div class="card-head-title-wrap">
-                <span>模型单价</span>
-                <span class="card-head-unit">每百万 token</span>
+                <span>{{ u('pricingCardTitle') }}</span>
+                <span class="card-head-unit">{{ u('perMillionTokens') }}</span>
               </div>
               <div class="cfg-head-actions">
                 <UButton
@@ -2272,7 +2271,7 @@ async function confirmPurgeLogs() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addPricingRow"
                 >
-                  添加模型
+                  {{ u('addModel') }}
                 </UButton>
               </div>
             </div>
@@ -2287,18 +2286,18 @@ async function confirmPurgeLogs() {
                 <table class="k-table is-compact is-pricing">
                   <thead>
                     <tr>
-                      <th class="col-pricing-model">模型名称</th>
-                      <th>类型</th>
-                      <th>币种</th>
-                      <th>输入</th>
-                      <th>缓存命中</th>
-                      <th>输出</th>
-                      <th>操作</th>
+                      <th class="col-pricing-model">{{ u('pricingColModel') }}</th>
+                      <th>{{ u('colType') }}</th>
+                      <th>{{ u('pricingColCurrency') }}</th>
+                      <th>{{ u('input') }}</th>
+                      <th>{{ u('pricingColCached') }}</th>
+                      <th>{{ u('output') }}</th>
+                      <th>{{ u('pricingColActions') }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-if="pricingDraft.length === 0">
-                      <td colspan="7" class="empty-cell">暂未配置模型单价</td>
+                      <td colspan="7" class="empty-cell">{{ u('emptyPricing') }}</td>
                     </tr>
                     <tr v-for="(row, idx) in pricingDraft" :key="row.key">
                       <td class="col-pricing-model">
@@ -2306,18 +2305,18 @@ async function confirmPurgeLogs() {
                           v-model="row.model"
                           size="sm"
                           :list="pricingModelDatalistId"
-                          placeholder="如 gpt-4o-mini"
-                          aria-label="模型名称"
+                          :placeholder="u('modelPlaceholder')"
+                          :aria-label="u('pricingColModel')"
                           class="pricing-model-input font-mono"
                         />
                       </td>
                       <td>
                         <USelect
                           v-model="row.modelKind"
-                          :items="PRICING_KIND_ITEMS"
+                          :items="pricingKindItems"
                           value-key="value"
                           size="sm"
-                          aria-label="模型类型"
+                          :aria-label="u('modelKindAria')"
                           class="w-[6.25rem]"
                         />
                       </td>
@@ -2327,7 +2326,7 @@ async function confirmPurgeLogs() {
                           :items="PRICING_CURRENCY_ITEMS"
                           value-key="value"
                           size="sm"
-                          aria-label="币种"
+                          :aria-label="u('pricingColCurrency')"
                           class="w-[6.25rem]"
                         />
                       </td>
@@ -2337,7 +2336,7 @@ async function confirmPurgeLogs() {
                           type="text"
                           inputmode="decimal"
                           size="sm"
-                          aria-label="每百万输入单价"
+                          :aria-label="u('inputPriceAria')"
                           class="pricing-num-input tabular-nums"
                           :ui="{ base: 'text-right' }"
                         />
@@ -2349,8 +2348,8 @@ async function confirmPurgeLogs() {
                           type="text"
                           inputmode="decimal"
                           size="sm"
-                          placeholder="同输入"
-                          aria-label="每百万缓存命中单价"
+                          :placeholder="u('sameAsInput')"
+                          :aria-label="u('cachedPriceAria')"
                           class="pricing-num-input tabular-nums"
                           :ui="{ base: 'text-right' }"
                         />
@@ -2363,7 +2362,7 @@ async function confirmPurgeLogs() {
                           type="text"
                           inputmode="decimal"
                           size="sm"
-                          aria-label="每百万输出单价"
+                          :aria-label="u('outputPriceAria')"
                           class="pricing-num-input tabular-nums"
                           :ui="{ base: 'text-right' }"
                         />
@@ -2379,7 +2378,7 @@ async function confirmPurgeLogs() {
                           class="shrink-0 whitespace-nowrap"
                           @click="removePricingRow(idx)"
                         >
-                          移除
+                          {{ u('remove') }}
                         </UButton>
                       </td>
                     </tr>
@@ -2389,7 +2388,9 @@ async function confirmPurgeLogs() {
 
               <!-- 手机端（<768px）：单模型卡片表单 -->
               <div class="pricing-mobile-list">
-                <div v-if="pricingDraft.length === 0" class="empty-cell">暂未配置模型单价</div>
+                <div v-if="pricingDraft.length === 0" class="empty-cell">
+                  {{ u('emptyPricing') }}
+                </div>
                 <article
                   v-for="(row, idx) in pricingDraft"
                   :key="`mc:${row.key}`"
@@ -2400,8 +2401,8 @@ async function confirmPurgeLogs() {
                       v-model="row.model"
                       size="md"
                       :list="pricingModelDatalistId"
-                      placeholder="模型名称，如 gpt-4o-mini"
-                      aria-label="模型名称"
+                      :placeholder="u('modelMobilePlaceholder')"
+                      :aria-label="u('pricingColModel')"
                       class="min-w-0 flex-1 font-mono"
                     />
                     <UButton
@@ -2412,30 +2413,30 @@ async function confirmPurgeLogs() {
                       class="shrink-0 whitespace-nowrap"
                       @click="removePricingRow(idx)"
                     >
-                      移除
+                      {{ u('remove') }}
                     </UButton>
                   </div>
 
                   <div class="pricing-card-r2">
                     <div class="pricing-field">
-                      <span class="pricing-field-label">类型</span>
+                      <span class="pricing-field-label">{{ u('colType') }}</span>
                       <USelect
                         v-model="row.modelKind"
-                        :items="PRICING_KIND_ITEMS"
+                        :items="pricingKindItems"
                         value-key="value"
                         size="md"
-                        aria-label="模型类型"
+                        :aria-label="u('modelKindAria')"
                         class="w-full"
                       />
                     </div>
                     <div class="pricing-field">
-                      <span class="pricing-field-label">币种</span>
+                      <span class="pricing-field-label">{{ u('pricingColCurrency') }}</span>
                       <USelect
                         v-model="row.currency"
                         :items="PRICING_CURRENCY_ITEMS"
                         value-key="value"
                         size="md"
-                        aria-label="币种"
+                        :aria-label="u('pricingColCurrency')"
                         class="w-full"
                       />
                     </div>
@@ -2443,41 +2444,41 @@ async function confirmPurgeLogs() {
 
                   <div class="pricing-card-r3">
                     <div class="pricing-field">
-                      <span class="pricing-field-label">输入</span>
+                      <span class="pricing-field-label">{{ u('input') }}</span>
                       <UInput
                         v-model="row.inputPerMillion"
                         type="text"
                         inputmode="decimal"
                         size="md"
-                        aria-label="每百万输入单价"
+                        :aria-label="u('inputPriceAria')"
                         class="w-full tabular-nums"
                         :ui="{ base: 'text-right' }"
                       />
                     </div>
                     <div class="pricing-field">
-                      <span class="pricing-field-label">缓存</span>
+                      <span class="pricing-field-label">{{ u('cached') }}</span>
                       <UInput
                         v-if="row.modelKind === 'chat_llm'"
                         v-model="row.cachedInputPerMillion"
                         type="text"
                         inputmode="decimal"
                         size="md"
-                        placeholder="同输入"
-                        aria-label="每百万缓存命中单价"
+                        :placeholder="u('sameAsInput')"
+                        :aria-label="u('cachedPriceAria')"
                         class="w-full tabular-nums"
                         :ui="{ base: 'text-right' }"
                       />
                       <span v-else class="pricing-card-na">—</span>
                     </div>
                     <div class="pricing-field">
-                      <span class="pricing-field-label">输出</span>
+                      <span class="pricing-field-label">{{ u('output') }}</span>
                       <UInput
                         v-if="row.modelKind === 'chat_llm'"
                         v-model="row.outputPerMillion"
                         type="text"
                         inputmode="decimal"
                         size="md"
-                        aria-label="每百万输出单价"
+                        :aria-label="u('outputPriceAria')"
                         class="w-full tabular-nums"
                         :ui="{ base: 'text-right' }"
                       />
@@ -2488,7 +2489,7 @@ async function confirmPurgeLogs() {
               </div>
 
               <div class="cfg-save-foot">
-                <p class="cfg-desc">缓存命中留空时默认与输入同价，费用按当前单价实时估算。</p>
+                <p class="cfg-desc">{{ u('pricingFootDesc') }}</p>
               </div>
             </div>
           </div>
@@ -2505,8 +2506,8 @@ async function confirmPurgeLogs() {
         :saving="savingConfig"
         :problem="configValidationProblem"
         submit-type="button"
-        discard-label="重置"
-        save-label="保存更改"
+        :discard-label="u('reset')"
+        :save-label="u('saveChanges')"
         @discard="discardConfig"
         @save="saveConfig"
       />
@@ -2515,13 +2516,9 @@ async function confirmPurgeLogs() {
 
   <ConsequenceModal
     :open="purgeOpen"
-    title="清空全部调用日志？"
-    :consequences="[
-      '永久删除全部调用记录与排障内容预览',
-      '清空按日汇总统计，趋势图与累计数据归零',
-      '仅清理调用日志，不影响已保存的记忆、凭据或模型配置',
-    ]"
-    action="清空日志"
+    :title="u('purgeModalTitle')"
+    :consequences="purgeConsequences"
+    :action="u('purgeModalAction')"
     :action-icon="icons.remove"
     tone="error"
     :busy="purging"

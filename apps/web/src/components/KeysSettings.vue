@@ -7,6 +7,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useCopy } from '../composables/useCopy'
+import { t } from '../i18n'
+import type { zhCNSettingsKeysMessages } from '../i18n/messages/zh-CN/settings/keys'
 import { icons } from '../icons'
 import {
   buildActiveKeyFilterPills,
@@ -35,6 +37,11 @@ import NoteLine from './ui/NoteLine.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
+type StripKeysPrefix<K> = K extends `settings.keys.${infer S}` ? S : never
+type KeysMsgKey = StripKeysPrefix<keyof typeof zhCNSettingsKeysMessages>
+const tk = (key: KeysMsgKey, params?: Record<string, string | number>) =>
+  t(`settings.keys.${key}`, params)
+
 const toast = useToast()
 const queryClient = useQueryClient()
 const copy = useCopy()
@@ -45,17 +52,17 @@ const loginCmd = computed(() => `kioku login ${origin.value}`)
 const connectItems = computed(() => [
   {
     key: 'mcp',
-    label: 'MCP 端点',
+    label: tk('connectMcpLabel'),
     icon: icons.globe,
     value: mcpUrl.value,
-    copied: '已复制 MCP 地址',
+    copied: tk('connectMcpCopied'),
   },
   {
     key: 'login',
-    label: '命令行一键登录',
+    label: tk('connectLoginLabel'),
     icon: icons.terminal,
     value: loginCmd.value,
-    copied: '已复制登录命令',
+    copied: tk('connectLoginCopied'),
   },
 ])
 const quickConnectItems = computed(() => [connectItems.value[1]!, connectItems.value[0]!])
@@ -92,7 +99,7 @@ const plainFacetGroups = computed(() => [
     ? [
         {
           key: 'env' as const,
-          label: '环境',
+          label: tk('facetEnv'),
           icon: icons.env,
           items: filterOptions.value.envs.filter((o) => o.value !== KEY_FILTER_ALL),
         },
@@ -100,13 +107,13 @@ const plainFacetGroups = computed(() => [
     : []),
   {
     key: 'realm' as const,
-    label: '场域',
+    label: tk('facetRealm'),
     icon: icons.realm,
     items: filterOptions.value.realms.filter((o) => o.value !== KEY_FILTER_ALL),
   },
   {
     key: 'permission' as const,
-    label: '权限',
+    label: tk('facetPermission'),
     icon: icons.shieldCheck,
     items: filterOptions.value.permissions.filter((o) => o.value !== 'all'),
   },
@@ -116,6 +123,23 @@ const activePills = computed(() => buildActiveKeyFilterPills(filter))
 const filterActive = computed(() => hasActiveKeyFilter(filter))
 const filteredKeys = computed(() => filterActiveKeys(activeKeys.value, filter))
 
+const statusActiveText = computed(() =>
+  tk(activeKeys.value.length === 1 ? 'statusActiveOne' : 'statusActive', {
+    count: activeKeys.value.length,
+  }),
+)
+const filterMatchText = computed(() =>
+  tk('filterMatchSummary', { matched: filteredKeys.value.length, total: activeKeys.value.length }),
+)
+const rotateConsequences = computed(() => [
+  tk('rotateConfirmConsequence1', { prefix: rotatingTarget.value?.prefix ?? '' }),
+  tk('rotateConfirmConsequence2'),
+])
+const revokeConsequences = computed(() => [
+  tk('revokeConfirmConsequence1'),
+  tk('revokeConfirmConsequence2'),
+])
+
 watch(filterOptions, (opts) => {
   if (!keysQuery.data.value) return
   const pruned = pruneStaleKeyFilter(filter, opts)
@@ -124,9 +148,7 @@ watch(filterOptions, (opts) => {
     pruned.env !== filter.env ||
     pruned.realm !== filter.realm
   ) {
-    filter.runtime = pruned.runtime
-    filter.env = pruned.env
-    filter.realm = pruned.realm
+    Object.assign(filter, { runtime: pruned.runtime, env: pruned.env, realm: pruned.realm })
   }
 })
 
@@ -139,35 +161,17 @@ function toggleDim(key: 'runtime' | 'env' | 'realm' | 'permission', value: strin
   filter[key] = filter[key] === value ? KEY_FILTER_ALL : value
 }
 
-function isDimActive(key: 'env' | 'realm' | 'permission', value: string): boolean {
-  return filter[key] === value
-}
-
-function isMonoFacetChip(key: 'env' | 'realm' | 'permission', value: string): boolean {
-  return key === 'realm' && value !== KEY_REALM_UNRESTRICTED && value !== KEY_REALM_GENERIC
-}
-
-function removePill(key: ActiveKeyFilterPill['key']) {
+const isDimActive = (key: 'env' | 'realm' | 'permission', value: string) => filter[key] === value
+const isMonoFacetChip = (key: 'env' | 'realm' | 'permission', value: string) =>
+  key === 'realm' && value !== KEY_REALM_UNRESTRICTED && value !== KEY_REALM_GENERIC
+const removePill = (key: ActiveKeyFilterPill['key']) => {
   if (key === 'permission') filter.permission = 'all'
   else filter[key] = KEY_FILTER_ALL
 }
-
-function pillIcon(key: ActiveKeyFilterPill['key']): string {
-  if (key === 'env') return icons.env
-  if (key === 'realm') return icons.realm
-  return icons.shieldCheck
-}
-
-function clearDimensions() {
-  filter.runtime = KEY_FILTER_ALL
-  filter.env = KEY_FILTER_ALL
-  filter.realm = KEY_FILTER_ALL
-  filter.permission = 'all'
-}
-
-function resetFilter() {
-  Object.assign(filter, createDefaultKeyFilter())
-}
+const pillIcon = (key: ActiveKeyFilterPill['key']) =>
+  key === 'env' ? icons.env : key === 'realm' ? icons.realm : icons.shieldCheck
+const clearDimensions = () => Object.assign(filter, { ...createDefaultKeyFilter(), q: filter.q })
+const resetFilter = () => Object.assign(filter, createDefaultKeyFilter())
 
 // 窄屏快速接入摘要条折叠状态
 const quickConnectOpen = ref(false)
@@ -180,12 +184,15 @@ function openIssue() {
   editing.value = null
   modalOpen.value = true
 }
-
 function openEdit(item: ApiKeyView) {
   editing.value = item
   modalOpen.value = true
 }
-
+function closeEditingIf(id: string) {
+  if (editing.value?.id !== id) return
+  modalOpen.value = false
+  editing.value = null
+}
 function onSaved() {
   void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
   void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
@@ -210,15 +217,11 @@ async function confirmRotate() {
   try {
     const res = await api.rotateKey(target.id, {})
     rotatingTarget.value = null
-    if (editing.value?.id === target.id) {
-      modalOpen.value = false
-      editing.value = null
-    }
+    closeEditingIf(target.id)
     rotatedSecret.value = res
-    void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
+    onSaved()
   } catch (err) {
-    rotateError.value = err instanceof ApiError ? err.message : '轮换失败'
+    rotateError.value = err instanceof ApiError ? err.message : tk('rotateFailed')
   } finally {
     rotateBusy.value = false
   }
@@ -242,15 +245,11 @@ async function confirmRevoke() {
   try {
     await api.deleteKey(target.id)
     revoking.value = null
-    if (editing.value?.id === target.id) {
-      modalOpen.value = false
-      editing.value = null
-    }
-    toast.add({ title: `已吊销访问密钥「${target.name}」`, color: 'success' })
-    void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
+    closeEditingIf(target.id)
+    toast.add({ title: tk('revokedToast', { name: target.name }), color: 'success' })
+    onSaved()
   } catch (err) {
-    revokeError.value = err instanceof ApiError ? err.message : '吊销失败'
+    revokeError.value = err instanceof ApiError ? err.message : tk('revokeFailed')
   } finally {
     revokeBusy.value = false
   }
@@ -258,38 +257,37 @@ async function confirmRevoke() {
 </script>
 
 <template>
-  <SettingsPaneShell title="终端与密钥" canvas-max="1320px" stack-class="" class="keys-pane">
+  <SettingsPaneShell :title="tk('title')" canvas-max="1320px" stack-class="" class="keys-pane">
     <template #status>
-      <span class="tabular-nums">{{ activeKeys.length }} 个有效访问密钥</span>
+      <span class="tabular-nums">{{ statusActiveText }}</span>
       <span class="status-sep" aria-hidden="true">·</span>
-      <span class="tabular-nums">{{ credentialKeyCount }} 个允许解析凭据</span>
+      <span class="tabular-nums">{{ tk('statusCredential', { count: credentialKeyCount }) }}</span>
       <template v-if="revokedKeys.length > 0">
         <span class="status-sep" aria-hidden="true">·</span>
-        <span class="tabular-nums">{{ revokedKeys.length }} 个已吊销</span>
+        <span class="tabular-nums">{{ tk('statusRevoked', { count: revokedKeys.length }) }}</span>
       </template>
     </template>
 
     <template #actions>
       <UButton size="sm" :icon="icons.add" class="shrink-0 whitespace-nowrap" @click="openIssue">
-        签发访问密钥
+        {{ tk('issueAction') }}
       </UButton>
       <UButton
         size="sm"
         color="neutral"
         variant="outline"
         :icon="icons.shieldCheck"
+        :label="tk('browserAuthorize')"
         :to="{ name: 'authorize' }"
         class="head-authorize-btn shrink-0 whitespace-nowrap"
-      >
-        浏览器授权
-      </UButton>
+      />
     </template>
 
     <div class="k-read-layout has-rail keys-read-layout mx-0">
       <!-- 左侧主区：访问密钥筛选与纸墨清单 -->
       <div class="read-main">
         <!-- 窄屏快速接入命令摘要条（宽屏双栏时右侧辅助轨直接可见，本条自动隐藏） -->
-        <section class="k-card quick-connect-strip bg-muted" aria-label="快速接入命令">
+        <section class="k-card quick-connect-strip bg-muted" :aria-label="tk('quickConnectTitle')">
           <div class="quick-connect-head">
             <button
               type="button"
@@ -303,7 +301,9 @@ async function confirmRevoke() {
                 aria-hidden="true"
               />
               <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span class="shrink-0 font-semibold whitespace-nowrap">快速接入命令</span>
+              <span class="shrink-0 font-semibold whitespace-nowrap">{{
+                tk('quickConnectTitle')
+              }}</span>
               <code class="k-truncate quick-connect-preview flex-1 font-mono text-xs text-muted">{{
                 loginCmd
               }}</code>
@@ -313,11 +313,10 @@ async function confirmRevoke() {
               color="neutral"
               variant="outline"
               :icon="icons.copy"
+              :label="tk('copyCommand')"
               class="shrink-0 whitespace-nowrap"
-              @click="copy(loginCmd, { success: '已复制登录命令' })"
-            >
-              复制命令
-            </UButton>
+              @click="copy(loginCmd, { success: tk('connectLoginCopied') })"
+            />
           </div>
           <div v-if="quickConnectOpen" class="quick-connect-body">
             <div v-for="ep in quickConnectItems" :key="ep.key" class="flex flex-col gap-1">
@@ -331,11 +330,10 @@ async function confirmRevoke() {
                   color="neutral"
                   variant="ghost"
                   :icon="icons.copy"
+                  :label="t('common.copy')"
                   class="shrink-0 whitespace-nowrap"
                   @click="copy(ep.value, { success: ep.copied })"
-                >
-                  复制
-                </UButton>
+                />
               </div>
               <code class="k-code-box block px-2 py-1.5 text-highlighted">{{ ep.value }}</code>
             </div>
@@ -343,7 +341,7 @@ async function confirmRevoke() {
         </section>
 
         <section class="k-section gap-3">
-          <SectionHeading title="访问密钥" :icon="icons.keys" :level="2">
+          <SectionHeading :title="tk('sectionTitle')" :icon="icons.keys" :level="2">
             <template #hint>
               <span class="k-count">
                 {{
@@ -361,14 +359,14 @@ async function confirmRevoke() {
 
           <template v-else-if="activeKeys.length">
             <!-- 搜索框 + 单一多维筛选弹层 -->
-            <div class="key-filter-bar" role="search" aria-label="筛选访问密钥">
+            <div class="key-filter-bar" role="search" :aria-label="tk('filterRegionAria')">
               <div class="min-w-0 flex-1">
                 <UInput
                   v-model="filter.q"
                   size="sm"
                   :icon="icons.search"
-                  placeholder="搜索名称或前缀…"
-                  aria-label="按名称或前缀搜索访问密钥"
+                  :placeholder="tk('searchPlaceholder')"
+                  :aria-label="tk('searchAria')"
                   :ui="{ base: filter.q ? 'text-[13px]/5 pe-8' : 'text-[13px]/5' }"
                   class="w-full"
                 >
@@ -378,7 +376,7 @@ async function confirmRevoke() {
                       size="xs"
                       color="neutral"
                       variant="link"
-                      aria-label="清除搜索"
+                      :aria-label="tk('clearSearchAria')"
                       @click="filter.q = ''"
                     />
                   </template>
@@ -394,7 +392,7 @@ async function confirmRevoke() {
                   :aria-expanded="filterOpen"
                   class="shrink-0 whitespace-nowrap"
                 >
-                  <span>筛选</span>
+                  <span>{{ tk('filterButton') }}</span>
                   <span v-if="activeDimCount" class="k-filter-badge">{{ activeDimCount }}</span>
                 </UButton>
 
@@ -407,25 +405,24 @@ async function confirmRevoke() {
                           class="k-icon-14 k-icon-muted"
                           aria-hidden="true"
                         />
-                        <span>多维筛选</span>
+                        <span>{{ tk('filterPopoverTitle') }}</span>
                       </span>
                       <UButton
                         size="xs"
                         color="neutral"
                         variant="ghost"
                         :icon="icons.filterX"
+                        :label="t('common.clearFilters')"
                         :disabled="activeDimCount === 0"
                         @click="clearDimensions"
-                      >
-                        清除筛选
-                      </UButton>
+                      />
                     </div>
 
                     <div class="k-popover-body">
                       <div v-if="runtimeChips.length" class="k-facet-group">
                         <span class="k-facet-label">
                           <UIcon :name="icons.terminal" class="k-icon-13" aria-hidden="true" />
-                          <span>客户端</span>
+                          <span>{{ tk('facetRuntime') }}</span>
                         </span>
                         <div class="k-facet-chips">
                           <button
@@ -495,29 +492,30 @@ async function confirmRevoke() {
                   <button
                     type="button"
                     class="k-filter-pill-remove"
-                    :aria-label="`移除${pill.label}`"
+                    :aria-label="tk('removeFilterAria', { label: pill.label })"
                     @click="removePill(pill.key)"
                   >
                     <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
                   </button>
                 </span>
-                <span class="tabular-nums">
-                  匹配 {{ filteredKeys.length }} / 共 {{ activeKeys.length }} 个
-                </span>
+                <span class="tabular-nums">{{ filterMatchText }}</span>
               </div>
               <UButton
                 size="xs"
                 color="neutral"
                 variant="ghost"
                 :icon="icons.filterX"
+                :label="t('common.clearFilters')"
                 class="shrink-0 whitespace-nowrap"
                 @click="resetFilter"
-              >
-                清除筛选
-              </UButton>
+              />
             </div>
 
-            <ul v-if="filteredKeys.length" class="key-ledger-list" aria-label="有效访问密钥列表">
+            <ul
+              v-if="filteredKeys.length"
+              class="key-ledger-list"
+              :aria-label="tk('activeListAria')"
+            >
               <li v-for="item in filteredKeys" :key="item.id" class="key-ledger-row">
                 <div class="key-ledger-main">
                   <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -535,12 +533,12 @@ async function confirmRevoke() {
                       <UIcon :name="icons.env" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                       <span>{{ envDisplayName(e) }}</span>
                     </span>
-                    <span v-if="item.allowedRealms === null" class="k-tag is-neutral"
-                      >不限场域</span
-                    >
+                    <span v-if="item.allowedRealms === null" class="k-tag is-neutral">{{
+                      tk('realmAll')
+                    }}</span>
                     <span v-else-if="!item.allowedRealms.length" class="k-tag">
                       <UIcon :name="icons.lock" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                      <span>仅通用记忆</span>
+                      <span>{{ tk('realmGeneric') }}</span>
                     </span>
                     <span v-for="r in item.allowedRealms ?? []" :key="`r:${r}`" class="k-tag">
                       <UIcon
@@ -548,7 +546,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>场域：{{ r }}</span>
+                      <span>{{ tk('realmTag', { realm: r }) }}</span>
                     </span>
                     <span
                       v-for="f in item.focusRealms ?? []"
@@ -560,7 +558,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>聚焦：{{ f }}</span>
+                      <span>{{ tk('focusTag', { realm: f }) }}</span>
                     </span>
                     <span class="k-tag is-neutral">
                       <UIcon
@@ -568,7 +566,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>{{ item.canWrite ? '读写' : '只读' }}</span>
+                      <span>{{ item.canWrite ? tk('permReadWrite') : tk('permReadOnly') }}</span>
                     </span>
                     <span v-if="item.canResolveCredentials" class="k-tag">
                       <UIcon
@@ -576,7 +574,7 @@ async function confirmRevoke() {
                         class="k-icon-12 k-icon-muted"
                         aria-hidden="true"
                       />
-                      <span>解析凭据</span>
+                      <span>{{ tk('permResolveCredentials') }}</span>
                     </span>
                   </div>
                 </div>
@@ -590,7 +588,9 @@ async function confirmRevoke() {
                   >
                     {{ formatRelative(item.lastUsedAt) }}
                   </time>
-                  <span v-else class="text-xs whitespace-nowrap text-dimmed">尚未使用</span>
+                  <span v-else class="text-xs whitespace-nowrap text-dimmed">{{
+                    tk('neverUsed')
+                  }}</span>
 
                   <div class="flex flex-wrap justify-end gap-1.5">
                     <UButton
@@ -598,31 +598,28 @@ async function confirmRevoke() {
                       color="neutral"
                       variant="outline"
                       :icon="icons.edit"
+                      :label="tk('editAction')"
                       class="shrink-0 whitespace-nowrap"
                       @click="openEdit(item)"
-                    >
-                      编辑
-                    </UButton>
+                    />
                     <UButton
                       size="xs"
                       color="neutral"
                       variant="outline"
                       :icon="icons.rotate"
+                      :label="tk('rotateAction')"
                       class="shrink-0 whitespace-nowrap"
                       @click="requestRotate(item)"
-                    >
-                      轮换
-                    </UButton>
+                    />
                     <UButton
                       size="xs"
                       color="error"
                       variant="ghost"
                       :icon="icons.revoked"
+                      :label="tk('revokeAction')"
                       class="shrink-0 whitespace-nowrap"
                       @click="requestRevoke(item)"
-                    >
-                      吊销
-                    </UButton>
+                    />
                   </div>
                 </div>
               </li>
@@ -631,8 +628,8 @@ async function confirmRevoke() {
             <EmptyState
               v-else
               :icon="icons.filterX"
-              title="暂无匹配的访问密钥"
-              description="调整筛选条件或清除筛选后查看全部有效访问密钥。"
+              :title="tk('emptyFilteredTitle')"
+              :description="tk('emptyFilteredDesc')"
             >
               <template #actions>
                 <UButton
@@ -640,10 +637,9 @@ async function confirmRevoke() {
                   color="neutral"
                   variant="outline"
                   :icon="icons.filterX"
+                  :label="t('common.clearFilters')"
                   @click="resetFilter"
-                >
-                  清除筛选
-                </UButton>
+                />
               </template>
             </EmptyState>
           </template>
@@ -651,11 +647,13 @@ async function confirmRevoke() {
           <EmptyState
             v-else-if="!keysQuery.isError.value"
             :icon="icons.keys"
-            title="暂无访问密钥"
-            description="签发访问密钥或通过命令行发起浏览器授权，以接入编码工具。"
+            :title="tk('emptyTitle')"
+            :description="tk('emptyDesc')"
           >
             <template #actions>
-              <UButton size="sm" :icon="icons.add" @click="openIssue">签发访问密钥</UButton>
+              <UButton size="sm" :icon="icons.add" @click="openIssue">{{
+                tk('issueAction')
+              }}</UButton>
             </template>
           </EmptyState>
 
@@ -667,16 +665,17 @@ async function confirmRevoke() {
                 aria-hidden="true"
               />
               <UIcon :name="icons.revoked" class="k-icon-13" aria-hidden="true" />
-              <span>已吊销的访问密钥（{{ revokedKeys.length }} 个）</span>
+              <span>{{ tk('revokedSummary', { count: revokedKeys.length }) }}</span>
             </summary>
             <ul class="mt-2 border-t border-default text-xs text-muted">
               <li v-for="item in revokedKeys" :key="item.id" class="revoked-row">
                 <span>
-                  {{ item.name }}（<code class="font-mono">{{ item.prefix }}</code
-                  >）
+                  {{ item.name }}{{ tk('revokedPrefixOpen')
+                  }}<code class="font-mono">{{ item.prefix }}</code
+                  >{{ tk('revokedPrefixClose') }}
                 </span>
                 <time v-if="item.revokedAt" :datetime="item.revokedAt">
-                  吊销于 {{ formatTime(item.revokedAt) }}
+                  {{ tk('revokedAt', { time: formatTime(item.revokedAt) }) }}
                 </time>
               </li>
             </ul>
@@ -685,12 +684,12 @@ async function confirmRevoke() {
       </div>
 
       <!-- 右侧辅助轨（窄屏自动下沉）：接入地址与浏览器授权 -->
-      <aside class="k-read-rail keys-rail" aria-label="接入终端">
+      <aside class="k-read-rail keys-rail" :aria-label="tk('railAria')">
         <div class="flex flex-col gap-5">
           <section class="flex flex-col gap-2.5">
             <h2 class="k-rail-heading">
               <UIcon :name="icons.plug" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>接入地址</span>
+              <span>{{ tk('endpointsHeading') }}</span>
             </h2>
 
             <div v-for="ep in connectItems" :key="ep.key" class="flex flex-col gap-1">
@@ -704,11 +703,10 @@ async function confirmRevoke() {
                   color="neutral"
                   variant="ghost"
                   :icon="icons.copy"
+                  :label="t('common.copy')"
                   class="shrink-0 whitespace-nowrap"
                   @click="copy(ep.value, { success: ep.copied })"
-                >
-                  复制
-                </UButton>
+                />
               </div>
               <code class="k-code-box block px-2 py-1.5 text-highlighted">{{ ep.value }}</code>
             </div>
@@ -717,22 +715,22 @@ async function confirmRevoke() {
           <section class="flex flex-col gap-2.5">
             <h2 class="k-rail-heading">
               <UIcon :name="icons.shieldCheck" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>浏览器授权</span>
+              <span>{{ tk('browserAuthorize') }}</span>
             </h2>
             <p class="m-0 text-xs leading-relaxed text-muted">
-              在终端运行 <code class="font-mono">kioku login</code> 后，输入 8
-              位确认码并核对终端信息即可批准接入。
+              {{ tk('browserAuthorizeDescBefore') }}
+              <code class="font-mono">kioku login</code>
+              {{ tk('browserAuthorizeDescAfter') }}
             </p>
             <UButton
               size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.shieldCheck"
+              :label="tk('enterCodeAuthorize')"
               :to="{ name: 'authorize' }"
               block
-            >
-              输入确认码授权
-            </UButton>
+            />
           </section>
         </div>
       </aside>
@@ -749,12 +747,9 @@ async function confirmRevoke() {
 
     <ConsequenceModal
       :open="rotatingTarget !== null"
-      :title="`轮换访问密钥「${rotatingTarget?.name ?? ''}」？`"
-      :consequences="[
-        `旧访问密钥（${rotatingTarget?.prefix ?? ''}）将立即失效，正在使用该密钥的终端将断开连接。`,
-        '新访问密钥沿用原有权限范围与允许场域，明文仅在确认后显示一次。',
-      ]"
-      action="轮换密钥"
+      :title="tk('rotateConfirmTitle', { name: rotatingTarget?.name ?? '' })"
+      :consequences="rotateConsequences"
+      :action="tk('rotateConfirmAction')"
       :action-icon="icons.rotate"
       :busy="rotateBusy"
       :error="rotateError"
@@ -765,16 +760,14 @@ async function confirmRevoke() {
     <!-- 轮换后一次性明文窗口禁止误关，只能点确认关闭 -->
     <UModal
       :open="rotatedSecret !== null"
-      title="新访问密钥已生成"
+      :title="tk('rotatedModalTitle')"
       :dismissible="false"
       :close="false"
       :ui="{ content: 'max-w-lg sm:max-w-lg' }"
     >
       <template #body>
         <div v-if="rotatedSecret" class="space-y-4">
-          <NoteLine tone="warning">
-            旧访问密钥已吊销，新明文密钥仅显示这一次，请立即复制并更新客户端配置。
-          </NoteLine>
+          <NoteLine tone="warning">{{ tk('rotatedModalWarning') }}</NoteLine>
           <div class="k-secret-box">
             <code class="k-secret-code">{{ rotatedSecret.key }}</code>
             <UButton
@@ -782,29 +775,27 @@ async function confirmRevoke() {
               color="neutral"
               variant="outline"
               :icon="icons.copy"
+              :label="t('common.copy')"
               class="shrink-0 whitespace-nowrap"
-              @click="copy(rotatedSecret.key, { success: '已复制新访问密钥' })"
-            >
-              复制
-            </UButton>
+              @click="copy(rotatedSecret.key, { success: tk('rotatedCopied') })"
+            />
           </div>
         </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end">
-          <UButton :icon="icons.check" @click="rotatedSecret = null">已保存，关闭</UButton>
+          <UButton :icon="icons.check" @click="rotatedSecret = null">{{
+            tk('savedClose')
+          }}</UButton>
         </div>
       </template>
     </UModal>
 
     <ConsequenceModal
       :open="revoking !== null"
-      :title="`吊销访问密钥「${revoking?.name ?? ''}」？`"
-      :consequences="[
-        '使用该访问密钥的终端与插件将立即失去访问权限。',
-        '吊销后不可恢复，如需继续接入请重新签发。',
-      ]"
-      action="吊销密钥"
+      :title="tk('revokeConfirmTitle', { name: revoking?.name ?? '' })"
+      :consequences="revokeConsequences"
+      :action="tk('revokeConfirmAction')"
       :action-icon="icons.revoked"
       :busy="revokeBusy"
       :error="revokeError"

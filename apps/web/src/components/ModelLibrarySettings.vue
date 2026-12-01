@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+  localizeContractMessage,
   UpdateModelsSettingsRequest,
   type ModelBindingsConfig,
   type ModelKind,
@@ -10,7 +11,15 @@ import {
   type ProviderModelItem,
 } from '@kioku/contracts'
 
+import { activeLocale, t, type WebMessageKey } from '../i18n'
 import type { SaveBarChange } from './ui/SaveBar.vue'
+
+type LibSuffix<K> = K extends `settings.models.library.${infer S}` ? S : never
+type Bindings = ModelBindingsConfig | null | undefined
+const tl = (key: LibSuffix<WebMessageKey>, params?: Record<string, string | number>) =>
+  t(`settings.models.library.${key}`, params)
+const UPSTREAM_API_KEY = 'API Key'
+const API_KEY_PARAM = { apiKey: UPSTREAM_API_KEY }
 
 export interface ProviderModelDraft {
   id: string
@@ -30,11 +39,14 @@ export interface ProviderDraft {
   models: ProviderModelDraft[]
 }
 
-export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = {
-  embedding: '嵌入与向量索引',
-  fast: '快速任务',
-  organize: '深度整理',
+const SLOT_KEYS: Record<ModelSlot, WebMessageKey> = {
+  embedding: 'settings.models.slot.embedding',
+  fast: 'settings.models.slot.fast',
+  organize: 'settings.models.slot.organize',
 }
+export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = new Proxy(SLOT_KEYS, {
+  get: (o, k) => (typeof k === 'string' && k in o ? t(o[k as ModelSlot]) : Reflect.get(o, k)),
+})
 
 const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 export const normalizeBaseUrl = (raw: string) => raw.trim().replace(/\/+$/, '')
@@ -80,30 +92,23 @@ function findBoundSlots(
   return slots
 }
 
-export const findBoundSlotsForModel = (
-  b: ModelBindingsConfig | null | undefined,
-  pid: string,
-  mid: string,
-) => findBoundSlots(b, pid, mid)
-export const findBoundSlotsForProvider = (b: ModelBindingsConfig | null | undefined, pid: string) =>
-  findBoundSlots(b, pid)
-export const findAffectedSlotsOnDisable = (
-  b: ModelBindingsConfig | null | undefined,
-  pid: string,
-) => findBoundSlots(b, pid, undefined, true)
+export const findBoundSlotsForModel = (b: Bindings, pid: string, mid: string) =>
+  findBoundSlots(b, pid, mid)
+export const findBoundSlotsForProvider = (b: Bindings, pid: string) => findBoundSlots(b, pid)
+export const findAffectedSlotsOnDisable = (b: Bindings, pid: string) =>
+  findBoundSlots(b, pid, undefined, true)
 export const formatSlotNames = (slots: readonly ModelSlot[]) =>
-  slots.map((slot) => MODEL_SLOT_LABELS[slot]).join('、')
+  slots.map((slot) => MODEL_SLOT_LABELS[slot]).join(t('settings.models.listSeparator'))
 
 export type EmbeddingProviderImpact = 'disable' | 'rebuild' | null
 
 export function detectEmbeddingImpactOnProvider(
   providerDraft: ProviderDraft,
   savedProvider: ModelProviderConfig | null | undefined,
-  savedBindings: ModelBindingsConfig | null | undefined,
+  savedBindings: Bindings,
 ): EmbeddingProviderImpact {
   const embedRef = savedBindings?.embedding.modelRef
-  if (!embedRef || embedRef.providerId !== providerDraft.id) return null
-  if (!savedProvider || !savedProvider.enabled) return null
+  if (!embedRef || embedRef.providerId !== providerDraft.id || !savedProvider?.enabled) return null
   const savedModel = savedProvider.models.find(
     (m) => m.id === embedRef.modelId && m.kind === 'embedding',
   )
@@ -119,10 +124,9 @@ export function detectEmbeddingImpactOnProvider(
 
 export function shouldGuideToRouting(
   savedProviders: readonly ModelProviderConfig[],
-  savedBindings: ModelBindingsConfig | null | undefined,
+  savedBindings: Bindings,
 ): boolean {
-  if (!savedBindings) return false
-  if (!savedProviders.some((p) => p.enabled)) return false
+  if (!savedBindings || !savedProviders.some((p) => p.enabled)) return false
   return (
     !savedBindings.embedding.modelRef &&
     !savedBindings.organize.modelRef &&
@@ -130,11 +134,8 @@ export function shouldGuideToRouting(
   )
 }
 
-export function computeDefaultExpandedProviderIds(
-  providers: readonly { id: string }[],
-): Set<string> {
-  return providers.length > 0 ? new Set([providers[0]!.id]) : new Set()
-}
+export const computeDefaultExpandedProviderIds = (providers: readonly { id: string }[]) =>
+  providers.length > 0 ? new Set([providers[0]!.id]) : new Set<string>()
 
 export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelProviderInput[] {
   return drafts.map((p) => ({
@@ -152,6 +153,18 @@ export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelPr
   }))
 }
 
+function boundKindMismatch(
+  savedBindings: ModelBindingsConfig | null | undefined,
+  providerId: string,
+  model: ProviderModelDraft,
+): 'embedding' | 'chat_llm' | null {
+  const slots = findBoundSlots(savedBindings, providerId, model.id)
+  if (slots.includes('embedding') && model.kind !== 'embedding') return 'embedding'
+  if ((slots.includes('fast') || slots.includes('organize')) && model.kind !== 'chat_llm')
+    return 'chat_llm'
+  return null
+}
+
 export function findInvalidProviderIds(
   drafts: readonly ProviderDraft[],
   savedBindings: ModelBindingsConfig | null | undefined,
@@ -159,25 +172,14 @@ export function findInvalidProviderIds(
   const invalid = new Set<string>()
   const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
   if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const [, pIdx] = issue.path
-      if (typeof pIdx === 'number' && drafts[pIdx]) invalid.add(drafts[pIdx].id)
+    for (const { path } of parsed.error.issues) {
+      if (typeof path[1] === 'number' && drafts[path[1]]) invalid.add(drafts[path[1]]!.id)
     }
     const idCounts = countBy(drafts, (p) => p.id)
-    for (const p of drafts) {
-      if ((idCounts.get(p.id) ?? 0) > 1) invalid.add(p.id)
-    }
+    for (const p of drafts) if ((idCounts.get(p.id) ?? 0) > 1) invalid.add(p.id)
   }
   for (const p of drafts) {
-    for (const m of p.models) {
-      const slots = findBoundSlots(savedBindings, p.id, m.id)
-      if (
-        (slots.includes('embedding') && m.kind !== 'embedding') ||
-        ((slots.includes('fast') || slots.includes('organize')) && m.kind !== 'chat_llm')
-      ) {
-        invalid.add(p.id)
-      }
-    }
+    if (p.models.some((m) => boundKindMismatch(savedBindings, p.id, m) !== null)) invalid.add(p.id)
   }
   return invalid
 }
@@ -189,33 +191,37 @@ export function validateProvidersDraft(
   const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
-    if (!issue) return '模型库配置无效'
+    if (!issue) return tl('invalidConfig')
+    const message = localizeContractMessage(issue.message, activeLocale.value)
     const [, pIdx, field, mIdx] = issue.path
     if (typeof pIdx === 'number') {
       const name = drafts[pIdx]?.name.trim()
-      const prefix = name ? `渠道「${name}」` : `第 ${pIdx + 1} 个渠道`
+      const prefix = name
+        ? tl('providerNamedPrefix', { name })
+        : tl('providerIndexedPrefix', { index: pIdx + 1 })
       return field === 'models' && typeof mIdx === 'number'
-        ? `${prefix}第 ${mIdx + 1} 个模型：${issue.message}`
-        : `${prefix}：${issue.message}`
+        ? tl('providerModelIssue', { prefix, index: mIdx + 1, message })
+        : tl('providerIssue', { prefix, message })
     }
-    return issue.message
+    return message
   }
   for (const p of drafts) {
     for (const m of p.models) {
-      const slots = findBoundSlots(savedBindings, p.id, m.id)
-      if (slots.includes('embedding') && m.kind !== 'embedding') {
-        return `模型「${m.model.trim()}」正被「嵌入与向量索引」选用，不可改为对话类型`
-      }
-      if ((slots.includes('fast') || slots.includes('organize')) && m.kind !== 'chat_llm') {
-        return `模型「${m.model.trim()}」正被对话功能选用，不可改为嵌入类型`
-      }
+      const mismatch = boundKindMismatch(savedBindings, p.id, m)
+      if (mismatch === 'embedding') return tl('boundEmbeddingKindError', { model: m.model.trim() })
+      if (mismatch === 'chat_llm') return tl('boundChatKindError', { model: m.model.trim() })
     }
   }
   return null
 }
 
-const describeModel = (item: { model: string; kind: ModelKind; label?: string }) =>
-  `${item.label?.trim() ? `${item.label.trim()}（${item.model.trim() || '（未填写）'}）` : item.model.trim() || '（未填写）'} [${item.kind === 'embedding' ? '嵌入' : '对话'}]`
+const describeModel = (item: { model: string; kind: ModelKind; label?: string }) => {
+  const id = item.model.trim() || tl('unsetModelId')
+  const display = item.label?.trim() ? tl('modelWithAlias', { label: item.label.trim(), id }) : id
+  const kind =
+    item.kind === 'embedding' ? t('settings.models.kind.embedding') : t('settings.models.kind.chat')
+  return `${display} [${kind}]`
+}
 
 function countBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, number> {
   const counts = new Map<string, number>()
@@ -235,9 +241,10 @@ function buildSavedModelTags(models: readonly ProviderModelItem[]): Map<string, 
     models.map((m, i) => {
       if ((nameCounts.get(m.model) ?? 0) <= 1) return [m.id, m.model]
       const alias = m.label?.trim() ?? ''
+      const suffix = tl('itemIndex', { index: i + 1 })
       return alias && aliasCounts.get(`${m.model}\0${alias}`) === 1
         ? [m.id, `${m.model} · ${alias}`]
-        : [m.id, `${m.model} · ${alias ? `${alias} · ` : ''}第 ${i + 1} 项`]
+        : [m.id, `${m.model} · ${alias ? `${alias} · ` : ''}${suffix}`]
     }),
   )
 }
@@ -249,61 +256,74 @@ export function collectLibraryChanges(
   const changes: SaveBarChange[] = []
   const add = (label: string, before: string, after: string) =>
     changes.push({ label, before, after })
-  const pushDiff = (label: string, before: string, after: string) => {
-    if (before !== after) add(label, before || '未设置', after || '已清空')
+  const diff = (label: string, before: string, after: string) => {
+    if (before !== after) add(label, before || tl('unset'), after || tl('cleared'))
   }
   const savedById = new Map(savedList.map((p) => [p.id, p]))
   const draftById = new Map(drafts.map((p) => [p.id, p]))
+  const removedText = tl('removed')
+  const countText = (count: number) => tl('modelCount', { count })
 
   for (const s of savedList) {
     if (!draftById.has(s.id))
-      add(`删除渠道 · ${s.name || s.id}`, `${s.models.length} 个模型`, '已移除')
+      add(
+        tl('changeDeleteProvider', { name: s.name || s.id }),
+        countText(s.models.length),
+        removedText,
+      )
   }
 
   const nameCounts = countBy(drafts, (d) => d.name.trim() || savedById.get(d.id)?.name || '')
   drafts.forEach((draft, i) => {
     const saved = savedById.get(draft.id)
     const rawName = draft.name.trim() || saved?.name || ''
-    const displayName = rawName
+    const pName = rawName
       ? (nameCounts.get(rawName) ?? 0) > 1
-        ? `${rawName}（${i + 1}）`
+        ? tl('indexedName', { name: rawName, index: i + 1 })
         : rawName
-      : `新渠道 ${i + 1}`
-    if (!saved) return add(`新建渠道 · ${displayName}`, '—', `${draft.models.length} 个模型`)
+      : tl('newProviderIndexed', { index: i + 1 })
+    if (!saved)
+      return add(tl('changeAddProvider', { name: pName }), '—', countText(draft.models.length))
 
-    const prefix = `${displayName} · `
-    pushDiff(`${prefix}名称`, saved.name, draft.name.trim())
-    pushDiff(`${prefix}接口地址`, normalizeBaseUrl(saved.baseUrl), normalizeBaseUrl(draft.baseUrl))
-    pushDiff(
-      `${prefix}启用状态`,
-      saved.enabled ? '已启用' : '已停用',
-      draft.enabled ? '已启用' : '已停用',
-    )
-    if (draft.clearKey && saved.hasApiKey) add(`${prefix}API Key`, '已保存', '清除')
+    const fl = (field: string) => tl('changeField', { provider: pName, field })
+    diff(fl(tl('changeName')), saved.name, draft.name.trim())
+    diff(fl(tl('changeBaseUrl')), normalizeBaseUrl(saved.baseUrl), normalizeBaseUrl(draft.baseUrl))
+    const on = tl('enabled')
+    const off = tl('disabled')
+    diff(fl(tl('changeEnabled')), saved.enabled ? on : off, draft.enabled ? on : off)
+    if (draft.clearKey && saved.hasApiKey)
+      add(fl(UPSTREAM_API_KEY), tl('savedState'), tl('clearAction'))
     else if (draft.apiKey.trim())
-      add(`${prefix}API Key`, saved.hasApiKey ? '已保存' : '未设置', '更新密钥')
+      add(
+        fl(UPSTREAM_API_KEY),
+        saved.hasApiKey ? tl('savedState') : tl('unset'),
+        tl('updateKeyAction'),
+      )
 
     const savedModels = new Map(saved.models.map((m) => [m.id, m]))
     const draftModels = new Map(draft.models.map((m) => [m.id, m]))
     const savedTags = buildSavedModelTags(saved.models)
-
     for (const sm of saved.models) {
-      if (!draftModels.has(sm.id))
-        add(`${prefix}移除模型（${savedTags.get(sm.id) ?? sm.model}）`, describeModel(sm), '已移除')
+      if (!draftModels.has(sm.id)) {
+        const tag = savedTags.get(sm.id) ?? sm.model
+        add(tl('changeRemoveModel', { provider: pName, tag }), describeModel(sm), removedText)
+      }
     }
     draft.models.forEach((dm, j) => {
       const sm = savedModels.get(dm.id)
-      if (!sm) add(`${prefix}新增模型（第 ${j + 1} 项）`, '无', describeModel(dm))
+      if (!sm)
+        add(
+          tl('changeAddModel', { provider: pName, index: j + 1 }),
+          t('common.none'),
+          describeModel(dm),
+        )
       else if (
         dm.model.trim() !== sm.model ||
         dm.kind !== sm.kind ||
         dm.label.trim() !== (sm.label ?? '').trim()
       ) {
-        add(
-          `${prefix}模型（${savedTags.get(sm.id) ?? sm.model}）`,
-          describeModel(sm),
-          describeModel(dm),
-        )
+        const tag = savedTags.get(sm.id) ?? sm.model
+        add(tl('changeEditModel', { provider: pName, tag }), describeModel(sm), describeModel(dm))
       }
     })
   })
@@ -312,7 +332,9 @@ export function collectLibraryChanges(
   return changes.map((item) => {
     const n = used.get(item.label) ?? 0
     used.set(item.label, n + 1)
-    return n === 0 ? item : { ...item, label: `${item.label}（${n + 1}）` }
+    return n === 0
+      ? item
+      : { ...item, label: tl('indexedName', { name: item.label, index: n + 1 }) }
   })
 }
 </script>
@@ -332,14 +354,14 @@ import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
 
 const BASE_URL_PLACEHOLDER = 'https://api.example.com/v1'
-const MODEL_KIND_ITEMS: { value: ModelKind; label: string }[] = [
-  { value: 'chat_llm', label: '对话' },
-  { value: 'embedding', label: '嵌入' },
-]
-const MODEL_PLACEHOLDERS: Record<ModelKind, { id: string; label: string }> = {
-  chat_llm: { id: '例如：gpt-6.2-sol', label: '例如：GPT 6.2 Sol' },
-  embedding: { id: '例如：text-embedding-3-small', label: '例如：Text Embedding 3 Small' },
-}
+const modelKindItems = computed<{ value: ModelKind; label: string }[]>(() => [
+  { value: 'chat_llm', label: t('settings.models.kind.chat') },
+  { value: 'embedding', label: t('settings.models.kind.embedding') },
+])
+const modelPlaceholders = computed<Record<ModelKind, { id: string; label: string }>>(() => ({
+  chat_llm: { id: tl('chatModelIdPlaceholder'), label: tl('chatModelLabelPlaceholder') },
+  embedding: { id: tl('embeddingModelIdPlaceholder'), label: tl('embeddingModelLabelPlaceholder') },
+}))
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
 const draftProviders = ref<ProviderDraft[]>([])
@@ -413,75 +435,57 @@ const stats = computed(() => {
   return { total: all.length, enabled, embedding, chat: totalModels - embedding, totalModels }
 })
 const statusPill = computed(() => ({
-  text: `已启用 ${stats.value.enabled} / ${stats.value.total} 个渠道`,
+  text: tl('statusPill', { enabled: stats.value.enabled, total: stats.value.total }),
   ok: stats.value.enabled > 0,
 }))
-
+const modelSummaryText = computed(() =>
+  tl('modelSummary', {
+    total: stats.value.totalModels,
+    chat: stats.value.chat,
+    embedding: stats.value.embedding,
+  }),
+)
 const allProvidersExpanded = computed(
   () =>
     draftProviders.value.length > 0 &&
     draftProviders.value.every((p) => expandedProviderIds.value.has(p.id)),
 )
 
-function toggleProviderExpanded(id: string) {
-  const next = new Set(expandedProviderIds.value)
-  if (next.has(id)) next.delete(id)
+function updateSet(setRef: { value: Set<string> }, id: string, mode: 'toggle' | 'add' | 'delete') {
+  const has = setRef.value.has(id)
+  if ((mode === 'add' && has) || (mode === 'delete' && !has)) return
+  const next = new Set(setRef.value)
+  if (mode === 'delete' || (mode === 'toggle' && has)) next.delete(id)
   else next.add(id)
-  expandedProviderIds.value = next
+  setRef.value = next
 }
-
+const toggleProviderExpanded = (id: string) => updateSet(expandedProviderIds, id, 'toggle')
+const toggleRevealApiKey = (id: string) => updateSet(revealedApiKeyIds, id, 'toggle')
+const hideRevealedKey = (id: string) => updateSet(revealedApiKeyIds, id, 'delete')
 function toggleAllProvidersExpanded() {
   expandedProviderIds.value = allProvidersExpanded.value
     ? new Set()
     : new Set(draftProviders.value.map((p) => p.id))
 }
 
-function toggleRevealApiKey(providerId: string) {
-  const next = new Set(revealedApiKeyIds.value)
-  if (next.has(providerId)) next.delete(providerId)
-  else next.add(providerId)
-  revealedApiKeyIds.value = next
-}
-
 const invalidProviderIds = computed(() =>
   findInvalidProviderIds(draftProviders.value, savedBindings.value),
 )
-
-const embeddingWarningProviderIds = computed(
-  () =>
-    new Set(
-      draftProviders.value
-        .filter(
-          (p) =>
-            detectEmbeddingImpactOnProvider(
-              p,
-              savedProvidersById.value.get(p.id),
-              savedBindings.value,
-            ) !== null,
-        )
-        .map((p) => p.id),
-    ),
-)
-
 const autoExpandTargetIds = computed(() => {
-  const ids = new Set<string>()
-  for (const id of invalidProviderIds.value) ids.add(id)
-  for (const id of embeddingWarningProviderIds.value) ids.add(id)
+  const ids = new Set(invalidProviderIds.value)
+  for (const p of draftProviders.value) {
+    if (detectEmbeddingImpactOnProvider(p, savedProvidersById.value.get(p.id), savedBindings.value))
+      ids.add(p.id)
+  }
   return ids
 })
 
 watch(
   autoExpandTargetIds,
   (next, prev) => {
-    const toOpen: string[] = []
-    for (const id of next) {
-      if (!prev?.has(id) && !expandedProviderIds.value.has(id)) toOpen.push(id)
-    }
-    if (toOpen.length > 0) {
-      const updated = new Set(expandedProviderIds.value)
-      for (const id of toOpen) updated.add(id)
-      expandedProviderIds.value = updated
-    }
+    const toOpen = [...next].filter((id) => !prev?.has(id) && !expandedProviderIds.value.has(id))
+    if (toOpen.length > 0)
+      expandedProviderIds.value = new Set([...expandedProviderIds.value, ...toOpen])
   },
   { immediate: true },
 )
@@ -489,65 +493,53 @@ watch(
 const providerViews = computed(() =>
   draftProviders.value.map((provider, pIdx) => {
     const savedProvider = savedProvidersById.value.get(provider.id) ?? null
-    const isDraft = savedProvider === null
     const boundSlots = findBoundSlotsForProvider(savedBindings.value, provider.id)
     const affected = !provider.enabled
       ? findAffectedSlotsOnDisable(savedBindings.value, provider.id)
       : []
-    const embeddingImpact = detectEmbeddingImpactOnProvider(
-      provider,
-      savedProvider,
-      savedBindings.value,
-    )
+    const impact = detectEmbeddingImpactOnProvider(provider, savedProvider, savedBindings.value)
     const alerts: { text: string; linkRouting: boolean }[] = []
-    if (blockedDeleteProviderId.value === provider.id && boundSlots.length > 0) {
-      alerts.push({
-        text: `该渠道下模型正被「${formatSlotNames(boundSlots)}」选用，须先解除绑定再删除。`,
-        linkRouting: true,
-      })
-    }
-    if (embeddingImpact === 'disable') {
-      const otherAffected = affected.filter((slot) => slot !== 'embedding')
-      alerts.push({
-        text:
-          otherAffected.length > 0
-            ? `停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引，仅保留全文检索；同时「${formatSlotNames(otherAffected)}」功能将暂停生效。`
-            : '停用该渠道后，保存会立即取消向量补齐并清空全库现有向量索引，仅保留全文检索。',
-        linkRouting: false,
-      })
-    } else if (embeddingImpact === 'rebuild') {
-      alerts.push({
-        text: '修改嵌入渠道接口地址或使用中的嵌入模型 ID 后，保存会清空旧向量索引并按新配置后台重算。',
-        linkRouting: false,
-      })
+    const pushAlert = (text: string, linkRouting = false) => alerts.push({ text, linkRouting })
+    if (blockedDeleteProviderId.value === provider.id && boundSlots.length > 0)
+      pushAlert(tl('alertBoundDelete', { slots: formatSlotNames(boundSlots) }), true)
+    if (impact === 'disable') {
+      const other = affected.filter((slot) => slot !== 'embedding')
+      pushAlert(
+        other.length > 0
+          ? tl('alertEmbeddingDisableWithOthers', { slots: formatSlotNames(other) })
+          : tl('alertEmbeddingDisable'),
+      )
+    } else if (impact === 'rebuild') {
+      pushAlert(tl('alertEmbeddingRebuild'))
     } else if (affected.length > 0) {
-      alerts.push({
-        text: savedProvider?.enabled
-          ? `停用该渠道后，正选用的「${formatSlotNames(affected)}」功能将暂停生效。`
-          : `该渠道已停用，正选用的「${formatSlotNames(affected)}」功能当前暂停生效。`,
-        linkRouting: false,
-      })
+      pushAlert(
+        tl(savedProvider?.enabled ? 'alertDisableAffected' : 'alertDisabledAffected', {
+          slots: formatSlotNames(affected),
+        }),
+      )
     }
     const noKey = !hasMasterKey.value
     const keepKey = !noKey && provider.hasApiKey && !provider.clearKey
     const showApiKey = revealedApiKeyIds.value.has(provider.id) && provider.apiKey.length > 0
     return {
       provider,
-      isDraft,
+      isDraft: savedProvider === null,
       expanded: expandedProviderIds.value.has(provider.id),
-      title: provider.name.trim() || `未命名渠道 ${pIdx + 1}`,
+      title: provider.name.trim() || tl('unnamedProviderIndexed', { index: pIdx + 1 }),
       baseUrlDisplay: normalizeBaseUrl(provider.baseUrl),
       boundSlots,
       boundText: boundSlots.length ? formatSlotNames(boundSlots) : '',
       alerts,
       showApiKey,
-      keyHint: noKey
-        ? '未配置主密钥，已禁用密钥输入'
-        : provider.clearKey
-          ? '保存后将清除已存密钥'
-          : keepKey
-            ? '已保存密钥，留空保持不变'
-            : '未设置，无需鉴权可留空',
+      keyHint: tl(
+        noKey
+          ? 'keyHintNoMaster'
+          : provider.clearKey
+            ? 'keyHintClear'
+            : keepKey
+              ? 'keyHintKeep'
+              : 'keyHintUnset',
+      ),
       keyHintClass:
         noKey || provider.clearKey
           ? 'text-warning'
@@ -555,9 +547,9 @@ const providerViews = computed(() =>
             ? 'text-success'
             : 'text-muted',
       keyPlaceholder: noKey
-        ? '未配置主密钥，无法保存 API Key'
+        ? tl('keyPlaceholderNoMaster', API_KEY_PARAM)
         : keepKey
-          ? '留空保持已保存的 API Key 不变'
+          ? tl('keyPlaceholderKeep', API_KEY_PARAM)
           : 'sk-...',
       models: provider.models.map((model) => {
         const key = `${provider.id}:${model.id}`
@@ -583,13 +575,6 @@ const makeEmptyModel = (ids: ReadonlySet<string>): ProviderModelDraft => ({
   label: '',
 })
 
-function hideRevealedKey(providerId: string) {
-  if (!revealedApiKeyIds.value.has(providerId)) return
-  const next = new Set(revealedApiKeyIds.value)
-  next.delete(providerId)
-  revealedApiKeyIds.value = next
-}
-
 function onApiKeyInput(provider: ProviderDraft) {
   provider.clearKey = false
   if (!provider.apiKey) hideRevealedKey(provider.id)
@@ -607,7 +592,7 @@ function onClearKeyToggle(provider: ProviderDraft, val: boolean | 'indeterminate
 
 function addProvider() {
   if (draftProviders.value.length >= 32)
-    return toast.add({ title: '最多配置 32 个渠道', color: 'warning' })
+    return toast.add({ title: tl('maxProvidersError'), color: 'warning' })
   const newId = generateModelSlugId('p', new Set(draftProviders.value.map((p) => p.id)))
   draftProviders.value.push({
     id: newId,
@@ -619,9 +604,7 @@ function addProvider() {
     enabled: true,
     models: [makeEmptyModel(new Set())],
   })
-  const nextExpanded = new Set(expandedProviderIds.value)
-  nextExpanded.add(newId)
-  expandedProviderIds.value = nextExpanded
+  updateSet(expandedProviderIds, newId, 'add')
   void nextTick(() => {
     const sectionEl = providerSectionRefs.get(newId)
     sectionEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -637,14 +620,22 @@ function addProvider() {
 
 function addModelRow(provider: ProviderDraft) {
   if (provider.models.length >= 64)
-    return toast.add({ title: '单个渠道最多配置 64 个模型', color: 'warning' })
+    return toast.add({ title: tl('maxModelsError'), color: 'warning' })
   provider.models.push(makeEmptyModel(new Set(provider.models.map((m) => m.id))))
 }
 
-function warnBoundDelete(providerId: string, noun: string, name: string, bound: ModelSlot[]) {
+function warnBoundDelete(
+  providerId: string,
+  target: 'model' | 'provider',
+  name: string,
+  bound: ModelSlot[],
+) {
   blockedDeleteProviderId.value = providerId
   toast.add({
-    title: `无法删除${noun}「${name}」：正被「${formatSlotNames(bound)}」选用，请先前往功能选用解除绑定`,
+    title: tl(target === 'model' ? 'cannotDeleteModel' : 'cannotDeleteProvider', {
+      name,
+      slots: formatSlotNames(bound),
+    }),
     color: 'warning',
   })
 }
@@ -652,7 +643,7 @@ function warnBoundDelete(providerId: string, noun: string, name: string, bound: 
 function removeModelRow(provider: ProviderDraft, model: ProviderModelDraft) {
   const bound = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
   if (bound.length > 0)
-    return warnBoundDelete(provider.id, '模型', model.model.trim() || '未命名模型', bound)
+    return warnBoundDelete(provider.id, 'model', model.model.trim() || tl('unnamedModel'), bound)
   provider.models = provider.models.filter((item) => item.id !== model.id)
   probe.clear(`${provider.id}:${model.id}`)
 }
@@ -660,41 +651,51 @@ function removeModelRow(provider: ProviderDraft, model: ProviderModelDraft) {
 function removeProviderFromDraft(targetId: string) {
   draftProviders.value = draftProviders.value.filter((p) => p.id !== targetId)
   probe.clear(`${targetId}:`)
-  const nextExpanded = new Set(expandedProviderIds.value)
-  nextExpanded.delete(targetId)
-  if (draftProviders.value.length === 1) nextExpanded.add(draftProviders.value[0]!.id)
-  expandedProviderIds.value = nextExpanded
+  updateSet(expandedProviderIds, targetId, 'delete')
+  if (draftProviders.value.length === 1)
+    updateSet(expandedProviderIds, draftProviders.value[0]!.id, 'add')
   hideRevealedKey(targetId)
 }
 
 function requestRemoveProvider(provider: ProviderDraft) {
   const bound = findBoundSlotsForProvider(savedBindings.value, provider.id)
   if (bound.length > 0)
-    return warnBoundDelete(provider.id, '渠道', provider.name.trim() || '未命名渠道', bound)
+    return warnBoundDelete(
+      provider.id,
+      'provider',
+      provider.name.trim() || tl('unnamedProvider'),
+      bound,
+    )
   blockedDeleteProviderId.value = null
-  if (!savedProvidersById.value.has(provider.id)) {
-    removeProviderFromDraft(provider.id)
-    return
-  }
+  if (!savedProvidersById.value.has(provider.id)) return removeProviderFromDraft(provider.id)
   pendingDeleteProviderId.value = provider.id
 }
 
 const pendingDeleteProvider = computed(
   () => draftProviders.value.find((p) => p.id === pendingDeleteProviderId.value) ?? null,
 )
+const deleteProviderTitle = computed(() =>
+  tl('deleteProviderTitle', {
+    name: pendingDeleteProvider.value?.name.trim() || tl('unnamedProvider'),
+  }),
+)
 const deleteProviderConsequences = computed<string[]>(() => {
-  const t = pendingDeleteProvider.value
-  if (!t) return []
+  const target = pendingDeleteProvider.value
+  if (!target) return []
   return [
-    `将从模型库草稿中移除渠道「${t.name.trim() || '未命名渠道'}」及其下 ${t.models.length} 个模型配置。`,
-    t.hasApiKey ? '已加密保存的渠道 API Key 将在保存更改后一并清除。' : '保存更改后生效。',
+    tl('deleteProviderConsequence', {
+      name: target.name.trim() || tl('unnamedProvider'),
+      count: target.models.length,
+    }),
+    target.hasApiKey
+      ? tl('deleteProviderConsequenceKey', API_KEY_PARAM)
+      : tl('deleteProviderConsequenceApply'),
   ]
 })
 
 function confirmRemoveProvider() {
-  const targetId = pendingDeleteProviderId.value
-  if (!targetId) return
-  removeProviderFromDraft(targetId)
+  if (!pendingDeleteProviderId.value) return
+  removeProviderFromDraft(pendingDeleteProviderId.value)
   pendingDeleteProviderId.value = null
 }
 
@@ -724,20 +725,20 @@ const validationProblem = computed(() =>
 async function save() {
   if (saving.value || !dirtyChanges.value.length) return
   if (validationProblem.value) {
-    if (invalidProviderIds.value.size > 0) {
-      const nextExpanded = new Set(expandedProviderIds.value)
-      for (const id of invalidProviderIds.value) nextExpanded.add(id)
-      expandedProviderIds.value = nextExpanded
-    }
+    if (invalidProviderIds.value.size > 0)
+      expandedProviderIds.value = new Set([
+        ...expandedProviderIds.value,
+        ...invalidProviderIds.value,
+      ])
     return
   }
-  await commit({ providers: buildProvidersPayload(draftProviders.value) }, '模型库已保存')
+  await commit({ providers: buildProvidersPayload(draftProviders.value) }, tl('saved'))
 }
 </script>
 
 <template>
   <SettingsPaneShell
-    title="模型库"
+    :title="tl('title')"
     canvas-max="1060px"
     has-save-bar
     show-usage-link
@@ -752,10 +753,7 @@ async function save() {
   >
     <template #status>
       <span class="status-sep" aria-hidden="true">·</span>
-      <span class="tabular-nums"
-        >共 {{ stats.totalModels }} 个模型（对话 {{ stats.chat }} · 嵌入
-        {{ stats.embedding }}）</span
-      >
+      <span class="tabular-nums">{{ modelSummaryText }}</span>
     </template>
 
     <template #actions>
@@ -766,7 +764,7 @@ async function save() {
         color="neutral"
         variant="outline"
         :icon="allProvidersExpanded ? icons.foldVertical : icons.unfoldVertical"
-        :label="allProvidersExpanded ? '全部收起' : '全部展开'"
+        :label="allProvidersExpanded ? tl('collapseAll') : tl('expandAll')"
         class="shrink-0 whitespace-nowrap"
         @click="toggleAllProvidersExpanded"
       />
@@ -776,7 +774,7 @@ async function save() {
         variant="outline"
         :icon="icons.sliders"
         :to="settingsRoute('routing')"
-        label="前往功能选用"
+        :label="t('settings.models.goRouting')"
         class="shrink-0 whitespace-nowrap"
       />
       <UButton
@@ -785,7 +783,7 @@ async function save() {
         color="primary"
         :icon="icons.add"
         :disabled="stats.total >= 32"
-        label="新建渠道"
+        :label="tl('addProvider')"
         class="shrink-0 whitespace-nowrap"
         @click="addProvider"
       />
@@ -793,11 +791,10 @@ async function save() {
 
     <template #before>
       <NoteLine v-if="!hasMasterKey" tone="warning" flush>
-        未配置主密钥 KIOKU_MASTER_KEY，无法加密保存渠道 API
-        Key；无需鉴权的本地服务仍可填写接口地址与模型。
+        {{ tl('noMasterKeyNotice', API_KEY_PARAM) }}
       </NoteLine>
       <NoteLine v-if="showRoutingGuide" tone="neutral" flush>
-        已保存可用模型渠道，但功能选用尚未绑定模型；前往功能选用分配后即可生效。
+        {{ tl('routingGuideNotice') }}
         <template #actions>
           <UButton
             size="xs"
@@ -805,7 +802,7 @@ async function save() {
             variant="outline"
             :icon="icons.sliders"
             :to="settingsRoute('routing')"
-            label="前往功能选用"
+            :label="t('settings.models.goRouting')"
           />
         </template>
       </NoteLine>
@@ -813,8 +810,8 @@ async function save() {
 
     <EmptyState
       v-if="providerViews.length === 0"
-      title="尚未添加模型渠道"
-      description="先添加一个 OpenAI 兼容的模型渠道并登记对话或嵌入模型，再前往功能选用绑定对应模型。"
+      :title="tl('emptyTitle')"
+      :description="tl('emptyDescription')"
       :icon="icons.models"
     >
       <template #actions>
@@ -822,7 +819,7 @@ async function save() {
           type="button"
           color="primary"
           :icon="icons.add"
-          label="新建渠道"
+          :label="tl('addProvider')"
           @click="addProvider"
         />
       </template>
@@ -865,16 +862,16 @@ async function save() {
             >
               {{ pv.title }}
             </span>
-            <span v-if="pv.isDraft" class="k-tag">草稿</span>
+            <span v-if="pv.isDraft" class="k-tag">{{ tl('draftTag') }}</span>
             <code
               v-if="pv.baseUrlDisplay"
               class="k-truncate max-w-[min(100%,24rem)] font-mono text-xs/snug text-muted"
               :title="pv.baseUrlDisplay"
               >{{ pv.baseUrlDisplay }}</code
             >
-            <span class="text-xs whitespace-nowrap text-muted tabular-nums"
-              >{{ pv.models.length }} 个模型</span
-            >
+            <span class="text-xs whitespace-nowrap text-muted tabular-nums">{{
+              tl('modelCount', { count: pv.models.length })
+            }}</span>
             <span
               v-for="slot in pv.boundSlots"
               :key="slot"
@@ -885,15 +882,15 @@ async function save() {
           <div class="flex flex-none flex-wrap items-center gap-2.5">
             <USwitch
               v-model="pv.provider.enabled"
-              :label="pv.provider.enabled ? '已启用' : '已停用'"
+              :label="pv.provider.enabled ? tl('enabled') : tl('disabled')"
             />
             <span
               v-if="pv.boundSlots.length > 0"
               class="k-tag is-neutral bg-default"
-              :title="`正被「${pv.boundText}」选用，前往功能选用解除绑定后可删除`"
+              :title="tl('providerInUseTooltip', { slots: pv.boundText })"
             >
               <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
-              <span>使用中</span>
+              <span>{{ tl('inUse') }}</span>
             </span>
             <UButton
               v-else
@@ -902,7 +899,7 @@ async function save() {
               color="error"
               variant="ghost"
               :icon="icons.remove"
-              label="删除渠道"
+              :label="tl('deleteProvider')"
               class="shrink-0 whitespace-nowrap"
               @click="requestRemoveProvider(pv.provider)"
             />
@@ -923,7 +920,7 @@ async function save() {
                 variant="outline"
                 :icon="icons.sliders"
                 :to="settingsRoute('routing')"
-                label="前往功能选用"
+                :label="t('settings.models.goRouting')"
               />
             </template>
           </NoteLine>
@@ -931,16 +928,16 @@ async function save() {
 
         <div v-if="pv.expanded" :id="`provider-body-${pv.provider.id}`">
           <div class="provider-fields-grid p-3.5">
-            <UFormField label="渠道名称">
+            <UFormField :label="tl('fieldProviderName')">
               <UInput
                 :ref="(el) => setProviderNameInputRef(pv.provider.id, el)"
                 v-model="pv.provider.name"
                 data-provider-name
-                placeholder="例如：主力网关 / 本地 Ollama"
+                :placeholder="tl('providerNamePlaceholder')"
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="接口地址（OpenAI 兼容）">
+            <UFormField :label="tl('fieldBaseUrl')">
               <UInput
                 v-model="pv.provider.baseUrl"
                 :placeholder="BASE_URL_PLACEHOLDER"
@@ -948,7 +945,7 @@ async function save() {
                 @update:model-value="probe.clear(`${pv.provider.id}:`)"
               />
             </UFormField>
-            <UFormField label="API Key" class="provider-field-full">
+            <UFormField :label="UPSTREAM_API_KEY" class="provider-field-full">
               <template #hint>
                 <span class="text-xs" :class="pv.keyHintClass">{{ pv.keyHint }}</span>
               </template>
@@ -968,8 +965,10 @@ async function save() {
                   variant="outline"
                   :icon="pv.showApiKey ? icons.hide : icons.reveal"
                   :disabled="!hasMasterKey || !pv.provider.apiKey"
-                  :label="pv.showApiKey ? '隐藏' : '显示'"
-                  :aria-label="pv.showApiKey ? '隐藏当前输入的 API Key' : '显示当前输入的 API Key'"
+                  :label="pv.showApiKey ? tl('hideKey') : tl('showKey')"
+                  :aria-label="
+                    tl(pv.showApiKey ? 'hideApiKeyAria' : 'showApiKeyAria', API_KEY_PARAM)
+                  "
                   :aria-pressed="pv.showApiKey"
                   class="shrink-0 whitespace-nowrap"
                   @click="toggleRevealApiKey(pv.provider.id)"
@@ -978,7 +977,7 @@ async function save() {
                   v-if="pv.provider.hasApiKey"
                   :model-value="pv.provider.clearKey"
                   :disabled="!hasMasterKey"
-                  label="清除已存密钥"
+                  :label="tl('clearSavedKey')"
                   class="shrink-0"
                   @update:model-value="(val) => onClearKeyToggle(pv.provider, val)"
                 />
@@ -992,8 +991,8 @@ async function save() {
                 class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-highlighted"
               >
                 <UIcon :name="icons.models" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                <span>模型清单</span>
-                <span class="k-count">（{{ pv.models.length }}）</span>
+                <span>{{ tl('modelListTitle') }}</span>
+                <span class="k-count">{{ tl('countParen', { count: pv.models.length }) }}</span>
               </div>
               <UButton
                 type="button"
@@ -1002,7 +1001,7 @@ async function save() {
                 variant="outline"
                 :icon="icons.add"
                 :disabled="pv.models.length >= 64"
-                label="添加模型"
+                :label="tl('addModel')"
                 class="shrink-0 whitespace-nowrap"
                 @click="addModelRow(pv.provider)"
               />
@@ -1012,16 +1011,16 @@ async function save() {
               v-if="pv.models.length === 0"
               class="m-0 border-t border-default pt-2.5 pb-1 text-[13px] text-muted"
             >
-              该渠道暂无模型，添加模型以登记对话或嵌入模型。
+              {{ tl('emptyModelsHint') }}
             </p>
 
             <div v-else class="flex flex-col">
               <div class="model-table-head" aria-hidden="true">
-                <span>模型 ID</span>
-                <span>类型</span>
-                <span>显示名称</span>
-                <span>关联功能</span>
-                <span class="model-head-actions">操作</span>
+                <span>{{ tl('colModelId') }}</span>
+                <span>{{ tl('colKind') }}</span>
+                <span>{{ tl('colDisplayName') }}</span>
+                <span>{{ tl('colBoundSlots') }}</span>
+                <span class="model-head-actions">{{ tl('colActions') }}</span>
               </div>
               <div
                 v-for="mv in pv.models"
@@ -1030,36 +1029,36 @@ async function save() {
               >
                 <div class="model-row-main">
                   <div class="model-cell">
-                    <span class="model-field-label">模型 ID</span>
+                    <span class="model-field-label">{{ tl('colModelId') }}</span>
                     <UInput
                       v-model="mv.model.model"
                       size="sm"
-                      aria-label="模型 ID"
-                      :placeholder="MODEL_PLACEHOLDERS[mv.model.kind].id"
+                      :aria-label="tl('colModelId')"
+                      :placeholder="modelPlaceholders[mv.model.kind].id"
                       class="w-full font-mono"
                       @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
                     />
                   </div>
                   <div class="model-cell">
-                    <span class="model-field-label">类型</span>
+                    <span class="model-field-label">{{ tl('colKind') }}</span>
                     <USelect
                       v-model="mv.model.kind"
-                      :items="MODEL_KIND_ITEMS"
+                      :items="modelKindItems"
                       value-key="value"
                       size="sm"
                       :disabled="mv.boundSlots.length > 0"
-                      aria-label="模型类型"
+                      :aria-label="tl('modelKindAria')"
                       class="w-full"
                       @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
                     />
                   </div>
                   <div class="model-cell model-cell-alias">
-                    <span class="model-field-label">显示名称</span>
+                    <span class="model-field-label">{{ tl('colDisplayName') }}</span>
                     <UInput
                       v-model="mv.model.label"
                       size="sm"
-                      aria-label="显示名称"
-                      :placeholder="MODEL_PLACEHOLDERS[mv.model.kind].label"
+                      :aria-label="tl('colDisplayName')"
+                      :placeholder="modelPlaceholders[mv.model.kind].label"
                       class="w-full"
                     />
                   </div>
@@ -1067,17 +1066,17 @@ async function save() {
                     class="model-cell model-cell-usage"
                     :class="{ 'is-empty': mv.boundSlots.length === 0 }"
                   >
-                    <span class="model-field-label">关联功能</span>
+                    <span class="model-field-label">{{ tl('colBoundSlots') }}</span>
                     <div
                       v-if="mv.boundSlots.length > 0"
                       class="model-usage-list"
-                      title="解除绑定后可更改类型或删除"
+                      :title="tl('modelInUseShortTooltip')"
                     >
                       <span v-for="slot in mv.boundSlots" :key="slot" class="k-tag bg-muted">{{
                         MODEL_SLOT_LABELS[slot]
                       }}</span>
                     </div>
-                    <span v-else class="text-xs text-dimmed">未使用</span>
+                    <span v-else class="text-xs text-dimmed">{{ tl('unused') }}</span>
                   </div>
                   <div class="model-row-actions">
                     <UButton
@@ -1088,17 +1087,17 @@ async function save() {
                       :icon="icons.activity"
                       :loading="mv.testing"
                       :disabled="!mv.canTest"
-                      label="测试连接"
+                      :label="tl('testConnection')"
                       class="shrink-0 whitespace-nowrap"
                       @click="runModelTest(pv.provider, mv.model)"
                     />
                     <span
                       v-if="mv.boundSlots.length > 0"
                       class="k-tag is-neutral min-h-[26px] bg-muted px-2"
-                      :title="`正被「${mv.boundText}」选用，解除绑定后可更改类型或删除`"
+                      :title="tl('modelInUseTooltip', { slots: mv.boundText })"
                     >
                       <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
-                      <span>使用中</span>
+                      <span>{{ tl('inUse') }}</span>
                     </span>
                     <UButton
                       v-else
@@ -1107,7 +1106,7 @@ async function save() {
                       color="error"
                       variant="ghost"
                       :icon="icons.remove"
-                      label="移除"
+                      :label="tl('removeModel')"
                       class="shrink-0 whitespace-nowrap"
                       @click="removeModelRow(pv.provider, mv.model)"
                     />
@@ -1141,7 +1140,7 @@ async function save() {
           variant="outline"
           :icon="icons.add"
           :disabled="stats.total >= 32"
-          label="新建渠道"
+          :label="tl('addProvider')"
           @click="addProvider"
         />
       </div>
@@ -1150,9 +1149,9 @@ async function save() {
 
   <ConsequenceModal
     :open="pendingDeleteProvider !== null"
-    :title="`删除渠道「${pendingDeleteProvider?.name.trim() || '未命名渠道'}」？`"
+    :title="deleteProviderTitle"
     :consequences="deleteProviderConsequences"
-    action="删除渠道"
+    :action="tl('deleteProvider')"
     :action-icon="icons.remove"
     @close="pendingDeleteProviderId = null"
     @confirm="confirmRemoveProvider"

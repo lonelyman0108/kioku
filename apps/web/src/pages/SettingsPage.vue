@@ -20,6 +20,7 @@ import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
 import { formatTime } from '../time'
@@ -81,7 +82,7 @@ const modelsLibraryMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted'
   const data = modelsQuery.data.value
   if (!data) return null
   const totalModels = data.providers.reduce((sum, provider) => sum + provider.models.length, 0)
-  if (totalModels <= 0) return { text: '未配置', tone: 'warn' }
+  if (totalModels <= 0) return { text: t('settings.page.unconfigured'), tone: 'warn' }
   return { text: String(totalModels), tone: 'muted' }
 })
 
@@ -95,11 +96,11 @@ const routingMeta = computed<{ text: string; tone: 'ok' | 'warn' | 'muted' } | n
       ? organizeReady
       : isModelRefActive(data, data.bindings.fast.modelRef, 'chat_llm')
   const readyCount = (embedReady ? 1 : 0) + (fastReady ? 1 : 0) + (organizeReady ? 1 : 0)
-  if (readyCount === 0) return { text: '未配置', tone: 'warn' }
+  if (readyCount === 0) return { text: t('settings.page.unconfigured'), tone: 'warn' }
   const { total, embedded } = data.embeddingCoverage
   if (embedReady && total > 0 && embedded < total) {
     const pct = Math.round((embedded / total) * 100)
-    return { text: `索引 ${pct}%`, tone: 'warn' }
+    return { text: t('settings.page.indexProgress', { pct }), tone: 'warn' }
   }
   if (readyCount === 3) return { text: '3/3', tone: 'ok' }
   return { text: `${readyCount}/3`, tone: 'muted' }
@@ -137,11 +138,11 @@ interface SettingsNavGroup {
 const navGroups = computed<SettingsNavGroup[]>(() => [
   {
     id: 'connect',
-    label: '接入',
+    label: t('settings.page.groupConnect'),
     items: [
       {
         value: 'keys',
-        label: '终端与密钥',
+        label: t('settings.page.navKeys'),
         icon: icons.terminal,
         meta:
           activeKeyCount.value !== null
@@ -152,26 +153,51 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
   },
   {
     id: 'models',
-    label: '模型与整理',
+    label: t('settings.page.groupModels'),
     items: [
-      { value: 'models', label: '模型库', icon: icons.models, meta: modelsLibraryMeta.value },
-      { value: 'routing', label: '功能选用', icon: icons.sliders, meta: routingMeta.value },
-      { value: 'schedule', label: '定时计划', icon: icons.clock, meta: scheduleMeta.value },
-      { value: 'usage', label: '调用与用量', icon: icons.barChart, meta: usageMeta.value },
+      {
+        value: 'models',
+        label: t('settings.page.navModels'),
+        icon: icons.models,
+        meta: modelsLibraryMeta.value,
+      },
+      {
+        value: 'routing',
+        label: t('settings.page.navRouting'),
+        icon: icons.sliders,
+        meta: routingMeta.value,
+      },
+      {
+        value: 'schedule',
+        label: t('settings.page.navSchedule'),
+        icon: icons.clock,
+        meta: scheduleMeta.value,
+      },
+      {
+        value: 'usage',
+        label: t('settings.page.navUsage'),
+        icon: icons.barChart,
+        meta: usageMeta.value,
+      },
     ],
   },
   {
     id: 'account',
-    label: '账号与数据',
+    label: t('settings.page.groupAccount'),
     items: [
       {
         value: 'account',
-        label: '账号与登录设备',
+        label: t('settings.page.navAccount'),
         icon: icons.account,
         meta:
           sessionCount.value !== null ? { text: String(sessionCount.value), tone: 'muted' } : null,
       },
-      { value: 'transfer', label: '备份与迁移', icon: icons.archive, meta: null },
+      {
+        value: 'transfer',
+        label: t('settings.page.navTransfer'),
+        icon: icons.archive,
+        meta: null,
+      },
     ],
   },
 ])
@@ -204,7 +230,7 @@ function copyBuildInfo() {
       commit: me.data.value?.commit,
       builtAt: me.data.value?.builtAt,
     }),
-    { success: '已复制构建信息' },
+    { success: t('settings.page.buildInfoCopied') },
   )
 }
 
@@ -280,7 +306,7 @@ function selectSection(next: SettingsSection) {
     <div class="k-frame-1840 settings-shell">
       <div class="settings-workspace">
         <!-- 宽屏左侧 216px 目录轨 -->
-        <aside class="k-index-rail settings-vnav" aria-label="设置目录">
+        <aside class="k-index-rail settings-vnav" :aria-label="t('settings.page.navAria')">
           <div class="k-rail-scroll">
             <template v-for="(group, idx) in navGroups" :key="group.id">
               <div v-if="idx > 0" class="k-rail-divider" aria-hidden="true" />
@@ -323,7 +349,7 @@ function selectSection(next: SettingsSection) {
                 type="button"
                 class="version-trigger"
                 :title="versionDisplay.fullVersion"
-                aria-label="查看构建版本信息"
+                :aria-label="t('settings.page.versionAria')"
                 :aria-expanded="versionPopoverOpen"
               >
                 <span class="inline-flex min-w-0 items-center gap-1.5">
@@ -346,7 +372,7 @@ function selectSection(next: SettingsSection) {
                       class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
                     >
                       <UIcon :name="icons.info" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                      <span>构建信息</span>
+                      <span>{{ t('settings.page.buildInfoTitle') }}</span>
                     </span>
                     <span
                       v-if="versionDisplay.badge"
@@ -359,17 +385,21 @@ function selectSection(next: SettingsSection) {
                   <div class="k-popover-body">
                     <dl class="m-0 flex flex-col gap-2">
                       <div
-                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
                       >
-                        <dt class="text-xs whitespace-nowrap text-muted">版本</dt>
+                        <dt class="text-xs whitespace-nowrap text-muted">
+                          {{ t('settings.page.buildVersion') }}
+                        </dt>
                         <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
                           {{ versionDisplay.fullVersion }}
                         </dd>
                       </div>
                       <div
-                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
                       >
-                        <dt class="text-xs whitespace-nowrap text-muted">提交</dt>
+                        <dt class="text-xs whitespace-nowrap text-muted">
+                          {{ t('settings.page.buildCommit') }}
+                        </dt>
                         <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
                           <span
                             v-if="versionDisplay.shortCommit"
@@ -381,9 +411,11 @@ function selectSection(next: SettingsSection) {
                         </dd>
                       </div>
                       <div
-                        class="grid grid-cols-[56px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
+                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
                       >
-                        <dt class="text-xs whitespace-nowrap text-muted">构建时间</dt>
+                        <dt class="text-xs whitespace-nowrap text-muted">
+                          {{ t('settings.page.buildTime') }}
+                        </dt>
                         <dd class="m-0 min-w-0 wrap-anywhere text-highlighted tabular-nums">
                           <time
                             v-if="builtAtIso && builtAtText"
@@ -406,7 +438,7 @@ function selectSection(next: SettingsSection) {
                       :icon="icons.copy"
                       @click="copyBuildInfo"
                     >
-                      复制构建信息
+                      {{ t('settings.page.copyBuildInfo') }}
                     </UButton>
                   </div>
                 </div>
@@ -423,7 +455,7 @@ function selectSection(next: SettingsSection) {
           <nav
             ref="mobileStripRef"
             class="settings-mobile-nav"
-            aria-label="设置子页切换"
+            :aria-label="t('settings.page.mobileNavAria')"
             @scroll="updateMobileNavFade"
           >
             <div class="mobile-nav-track">
@@ -441,7 +473,7 @@ function selectSection(next: SettingsSection) {
                 <span
                   v-if="item.meta?.tone === 'error'"
                   class="mobile-nav-count tabular-nums"
-                  :aria-label="`${item.meta.text} 次失败`"
+                  :aria-label="t('settings.page.errorCallsAria', { count: item.meta.text })"
                 >
                   {{ item.meta.text }}
                 </span>
