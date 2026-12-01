@@ -1,0 +1,199 @@
+import type { zhCNAgentMcpMessages } from '../../zh-CN/agent/mcp'
+
+export const zhTWAgentMcpMessages = {
+  'agent.mcp.getUnsupported': '不支援 GET 訂閱',
+  'agent.mcp.internalError': '服務內部錯誤，請稍後重試',
+  'agent.mcp.searchEmpty': '未召回到相關記憶。',
+  'agent.mcp.deleted': '已將 {id} 移入回收站。',
+
+  'agent.mcp.bootMode.none': '按需召回',
+  'agent.mcp.bootMode.index': '目錄常駐',
+  'agent.mcp.bootMode.full': '全文常駐',
+
+  'agent.mcp.eventType.create': '建立',
+  'agent.mcp.eventType.update': '修改',
+  'agent.mcp.eventType.delete': '移入回收站',
+  'agent.mcp.eventType.undelete': '恢復生效',
+  'agent.mcp.eventType.restore': '還原版本',
+  'agent.mcp.eventType.archive_note': '歷史歸檔',
+
+  'agent.mcp.kind.entry': '正式記憶',
+  'agent.mcp.kind.episode': '工作階段摘要',
+
+  'agent.mcp.detail.verifiedPart': '（核實：{date}）',
+  'agent.mcp.detail.metaLine':
+    '類型：{kind} | 啟動載入：{bootMode} | 版本：v{version} | 更新：{updated}{verified}',
+  'agent.mcp.detail.historyHint': '（另有歷史記錄，需追溯時呼叫 kioku_history）',
+  'agent.mcp.detail.lastChange': '最近變更：{summary}{hint}',
+  'agent.mcp.detail.historySummary':
+    '歷史記錄：共記錄近期 {count} 條以上變更，需追溯時呼叫 kioku_history',
+  'agent.mcp.detail.summary': '現行概要：{summary}',
+  'agent.mcp.detail.metaProjects': '專案：{value}',
+  'agent.mcp.detail.metaEnvs': '環境：{value}',
+  'agent.mcp.detail.metaRealms': '場域：{value}',
+  'agent.mcp.detail.metaRuntimes': '用戶端：{value}',
+  'agent.mcp.detail.metaTopics': '主題：{value}',
+  'agent.mcp.detail.metaValidTo': '有效期至：{value}',
+  'agent.mcp.detail.disclosure': '觸發場景：{disclosure}',
+  'agent.mcp.detail.noSections': '（正文暫無二級小節）',
+  'agent.mcp.detail.sectionQuote': '「{heading}」',
+  'agent.mcp.detail.listSep': '、',
+  'agent.mcp.detail.sectionNotFound': '找不到小節「{section}」。可用小節：{available}',
+  'agent.mcp.detail.outlineHeading': '## 正文大綱（全文共 {chars} 字）',
+  'agent.mcp.detail.outlineItem': '- {heading}（{chars} 字）{preview}',
+  'agent.mcp.detail.outlineTip':
+    '提示：如需讀取某一節，可傳 `section: "<小節標題>"` 呼叫 kioku_get。',
+  'agent.mcp.detail.sectionDirLine': '小節目錄：{items}',
+  'agent.mcp.detail.sectionDirItem': '{heading}({chars}字)',
+  'agent.mcp.detail.linksHeading': '## 關聯記憶',
+  'agent.mcp.detail.linkRelation': '（{relation}）',
+  'agent.mcp.detail.outboundLine': '- 出鏈：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.backlinkLine': '- 反鏈：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.credRefsHeading': '## 正文參照的憑證預留位置',
+  'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，經 kioku run 注入）',
+  'agent.mcp.detail.credAvailableNoLabel': '可用（經 kioku run 注入）',
+  'agent.mcp.detail.credUnavailable': '不可用或目前金鑰無權存取',
+  'agent.mcp.detail.credLine': '- {token}：{status}',
+  'agent.mcp.detail.warningsHeading': '## 結構建議（非阻斷，已儲存）',
+
+  'agent.mcp.history.versionNotFound': '{target} 找不到版本 v{version} 的歷史記錄。',
+  'agent.mcp.history.empty': '{target} 暫無歷史記錄。',
+  'agent.mcp.history.systemActor': '系統',
+  'agent.mcp.history.snapshotHeading': '# {target} · 歷史版本 v{version}',
+  'agent.mcp.history.snapshotMeta': '時間：{time} | 操作：{action} | 來源：{actor}',
+  'agent.mcp.history.changeSummary': '變更說明：{text}',
+  'agent.mcp.history.title': '標題：{title}',
+  'agent.mcp.history.timelineHeading': '# {target} · 變更歷史（共 {count} 條）',
+  'agent.mcp.history.archivedLabel': '歸檔',
+  'agent.mcp.history.deltaPos': '（+{delta} 字）',
+  'agent.mcp.history.deltaNeg': '（{delta} 字）',
+  'agent.mcp.history.changedFields': '異動欄位：{fields}{delta}',
+  'agent.mcp.history.contentChanged': '正文變動{delta}',
+  'agent.mcp.history.timelineItem': '- {ver} · {time} · {kind}（{actor}）{suffix}',
+  'agent.mcp.history.tip':
+    '提示：如需檢視某一版本的完整內容，傳 `version: <版本號>` 呼叫 kioku_history。',
+
+  'agent.mcp.browse.empty': '暫無符合的記憶。',
+  'agent.mcp.browse.groupHeading': '## {label}（{count}）',
+  'agent.mcp.browse.pinFull': ' [全文常駐]',
+  'agent.mcp.browse.pinIndex': ' [目錄常駐]',
+  'agent.mcp.browse.charsK': ' · {k}k字',
+  'agent.mcp.browse.truncated': '結果已截斷，可加上篩選條件進一步縮小範圍。',
+
+  'agent.mcp.cred.empty': '無可用憑證。',
+  'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
+  'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
+  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.secret': '機密',
+  'agent.mcp.cred.plain': '明文',
+  'agent.mcp.cred.primarySuffix': '，預設',
+  'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
+  'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
+  'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
+  'agent.mcp.cred.tip':
+    '提示：全部欄位值均加密託管，不可透過 MCP 讀取；執行命令時請用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯），記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+
+  'agent.mcp.patch.kind':
+    '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
+  'agent.mcp.patch.oldText': 'kind=replace 時待替換的原正文片段（須唯一符合）',
+  'agent.mcp.patch.newText': 'kind=replace 時的替換後片段',
+  'agent.mcp.patch.heading': 'kind=insert_under_heading 時的二級小節標題',
+  'agent.mcp.patch.text': 'kind=insert_under_heading 或 append 時要寫入的文字',
+
+  'agent.mcp.tool.boot.desc': '載入目前終端視角對應的常駐記憶與近期工作階段摘要',
+  'agent.mcp.tool.boot.project': '目前專案識別碼',
+  'agent.mcp.tool.boot.deviceKey': '目前裝置識別碼',
+  'agent.mcp.tool.boot.env': '暫時環境焦點覆寫，如 mac、win、linux',
+  'agent.mcp.tool.boot.realm': '暫時場域焦點覆寫（僅影響啟動聚焦，不放寬金鑰授權邊界）',
+  'agent.mcp.tool.boot.runtime': '暫時用戶端識別碼覆寫，支援自訂用戶端名稱',
+
+  'agent.mcp.tool.search.desc': '按混合檢索（向量 + 加權全文 + 場景親和 + 一跳雙鏈）召回記憶線索',
+  'agent.mcp.tool.search.query': '查詢語句或關鍵字',
+  'agent.mcp.tool.search.limit': '回傳條數，預設 10',
+  'agent.mcp.tool.search.env': '暫時環境焦點覆寫，如 mac、win、linux',
+  'agent.mcp.tool.search.realm': '暫時場域焦點覆寫（僅影響排序，不放寬金鑰授權邊界）',
+  'agent.mcp.tool.search.project': '暫時專案焦點覆寫',
+  'agent.mcp.tool.search.runtime': '暫時用戶端焦點覆寫',
+
+  'agent.mcp.tool.get.desc':
+    '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間、雙鏈鄰居與憑證狀態；支援先看大綱或按二級小節直取',
+  'agent.mcp.tool.get.id': '記憶短 ID（如 m-234abc）或精確標題',
+  'agent.mcp.tool.get.view': '檢視模式：full（預設回傳全文）或 outline（僅回傳概要與二級小節目錄）',
+  'agent.mcp.tool.get.section': '僅讀取指定的二級小節（## 標題），適合超長手冊按需擷取',
+
+  'agent.mcp.tool.history.desc':
+    '讀取單條記憶的語意變更時間線，或按 version 查閱特定歷史版本完整內容（預設不回傳大段內容，節省上下文）',
+  'agent.mcp.tool.history.id': '記憶短 ID（如 m-234abc）或精確標題',
+  'agent.mcp.tool.history.limit': '回傳最近條數，預設 10',
+  'agent.mcp.tool.history.version': '指定版本號時回傳該版本的完整正文',
+
+  'agent.mcp.tool.browse.desc':
+    '按專案、環境、場域、用戶端、主題或類型分組瀏覽可見記憶目錄（含更新時間與篇幅）',
+  'agent.mcp.tool.browse.groupBy': '分組維度，預設 project',
+  'agent.mcp.tool.browse.kind': '按類型篩選：entry 或 episode',
+  'agent.mcp.tool.browse.topic': '按主題標籤篩選',
+  'agent.mcp.tool.browse.project': '按專案篩選',
+  'agent.mcp.tool.browse.env': '按環境篩選',
+  'agent.mcp.tool.browse.realm': '按場域篩選',
+  'agent.mcp.tool.browse.runtime': '按用戶端篩選',
+  'agent.mcp.tool.browse.pinnedOnly': '僅看常駐啟動載入項目',
+  'agent.mcp.tool.browse.query': '按標題或短 ID 關鍵字篩選',
+  'agent.mcp.tool.browse.limit': '最多回傳條數',
+
+  'agent.mcp.tool.create.desc':
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因，單機特例須寫清適用主機與前提避免泛化，支援 [[m-xxxxxx|語境]] 雙鏈與 {{cred:<slug>}} 預留位置',
+  'agent.mcp.tool.create.title':
+    '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
+  'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
+  'agent.mcp.tool.create.content':
+    'Markdown 正文（維護現行狀態與長期原因，單機設定、本機路徑或有前提條件的結論須寫明適用主機與前提，無須在首行重複標題）',
+  'agent.mcp.tool.create.changeSummary': '初始建立背景說明（單行，寫入版本歷史）',
+  'agent.mcp.tool.create.topics': '主題標籤清單',
+  'agent.mcp.tool.create.envs':
+    '適用環境或主機識別碼，除系統名（如 ["mac", "linux", "win"]）外亦支援自訂主機識別碼（如 ["home-24"]）；envs 按交集比對，專屬單機隔離時僅標主機識別碼、勿同時混標通用系統名',
+  'agent.mcp.tool.create.realms':
+    '適用場域，如 ["work"]；不限場域的金鑰省略表示通用，限定場域的金鑰省略此欄位時自動繼承目前預設場域（不可明確傳空陣列）',
+  'agent.mcp.tool.create.projects': '適用專案識別碼清單',
+  'agent.mcp.tool.create.runtimes': '適用用戶端識別碼清單（支援自訂用戶端識別碼）',
+  'agent.mcp.tool.create.bootMode':
+    '啟動載入方式：full（全文常駐，僅放極簡跨工作階段鐵律，建議 ≤1200 字）、index（目錄常駐，適合長篇參考手冊，啟動僅展示摘要行）、none（按需召回，預設）',
+  'agent.mcp.tool.create.isPinned':
+    '相容參數：true 等價於 boot_mode=full，false 等價於 none；同時傳入時以 boot_mode 為準',
+  'agent.mcp.tool.create.disclosure':
+    '何時需要想起此條的簡短說明（單機或有前提條件的結論應標明適用主機與前提）',
+  'agent.mcp.tool.create.validTo': '過期時間（ISO 8601 帶時區），留空長期有效',
+
+  'agent.mcp.tool.update.desc':
+    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，同步調整 envs/projects/disclosure 並填寫 change_summary 記錄變更原因',
+  'agent.mcp.tool.update.id': '記憶短 ID（如 m-234abc）或精確標題',
+  'agent.mcp.tool.update.expectedVersion': '預期版本號（樂觀鎖）',
+  'agent.mcp.tool.update.title': '穩定短主題名（建議 ≤24 字），嚴禁寫入日期或變更日誌',
+  'agent.mcp.tool.update.summary': '1–2 句現行結論摘要（傳入 null 清空）',
+  'agent.mcp.tool.update.content':
+    '整篇替換正文（與 patch 互斥）；維護現行狀態與原因，不堆砌歷史流水帳',
+  'agent.mcp.tool.update.patch':
+    '局部修補更新（與 content 互斥），修改長文件優先使用以避免誤刪無關段落',
+  'agent.mcp.tool.update.changeSummary':
+    '本次改了什麼及原因（單行），寫入版本歷史並在召回與清單中展示',
+  'agent.mcp.tool.update.verified': '設為 true 重新整理事實最近核實時間',
+  'agent.mcp.tool.update.topics': '覆寫主題標籤清單',
+  'agent.mcp.tool.update.envs':
+    '覆寫適用環境或主機識別碼清單（支援 mac/linux/win 與自訂主機識別碼如 home-24；交集比對，單機隔離僅標主機識別碼）',
+  'agent.mcp.tool.update.realms': '覆寫適用場域清單',
+  'agent.mcp.tool.update.projects': '覆寫適用專案清單',
+  'agent.mcp.tool.update.runtimes': '覆寫適用用戶端清單（支援自訂用戶端識別碼）',
+  'agent.mcp.tool.update.bootMode':
+    '修改啟動載入方式：full（全文常駐，僅放極簡跨工作階段鐵律）、index（目錄常駐，僅注入摘要目錄行）、none（按需召回）',
+  'agent.mcp.tool.update.isPinned':
+    '相容參數：設為 true 標為常駐，false 取消常駐；同時傳入時以 boot_mode 為準',
+  'agent.mcp.tool.update.disclosure': '觸發場景說明（傳入 null 清空）',
+  'agent.mcp.tool.update.validTo': '過期時間（ISO 8601 帶時區，傳入 null 改為長期有效）',
+
+  'agent.mcp.tool.delete.desc': '軟刪除一條記憶（移入回收站，可在管理介面恢復）',
+  'agent.mcp.tool.delete.id': '記憶短 ID（如 m-234abc）或精確標題',
+  'agent.mcp.tool.delete.expectedVersion': '預期版本號',
+  'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
+
+  'agent.mcp.tool.listCredentials.desc':
+    '列出目前存取金鑰允許使用的憑證識別碼、類型、可用欄位名稱（含明文/機密標註）與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
+} as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

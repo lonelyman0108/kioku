@@ -3,6 +3,7 @@ import {
   normalizeShortId,
   normalizeSlugList,
   type HygieneSweepFixKind,
+  type Locale,
   type SingleTidyPreviewResponse,
 } from '@kioku/contracts'
 import { and, asc, eq, isNull } from 'drizzle-orm'
@@ -11,6 +12,7 @@ import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries } from '../db/schema'
+import { getEnvDefaultLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { buildUniqueSlugIndex, computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
@@ -18,6 +20,7 @@ import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
 import { toPromptItem } from './dream'
 import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
+import { safeLoadInstanceLocale } from './prompt'
 
 const SINGLE_TIDY_CONTENT_LIMIT = 16_000
 const SINGLE_TIDY_TIMEOUT_MS = 240_000
@@ -27,6 +30,7 @@ export type SingleTidyStage = 'preclean' | 'llm' | 'verify'
 export interface PreviewSingleTidyOptions {
   signal?: AbortSignal | undefined
   onStage?: ((stage: SingleTidyStage, message: string) => void) | undefined
+  locale?: Locale | undefined
 }
 
 function isAbortError(err: unknown, signal?: AbortSignal): boolean {
@@ -34,16 +38,21 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
 }
 
-function buildRepairFeedback(evaluated: {
-  reason: string
-  missingLinks?: string[] | undefined
-  missingCreds?: string[] | undefined
-}): string {
+function buildRepairFeedback(
+  evaluated: {
+    reason: string
+    missingLinks?: string[] | undefined
+    missingCreds?: string[] | undefined
+  },
+  locale: Locale,
+): string {
   const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
   if (missing.length) {
-    return `上次生成的正文遗漏了原文必须保留的引用标记：${missing.join('、')}。请完整保留所有双链与凭据占位符并重新输出单个合法 JSON 对象。`
+    return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
+      refs: missing.join(t(locale, 'agent.dream.listSep')),
+    })
   }
-  return `上次输出解析失败（${evaluated.reason}）。请严格只输出单个符合要求的合法 JSON 对象，不要包含任何额外说明。`
+  return t(locale, 'agent.prompt.repairTidyInvalidFeedback', { reason: evaluated.reason })
 }
 
 // 主动单条快速规范预览：跳过静态正则门槛与全局 dream 锁，先做内存确定性预清洗，再调用对话模型生成规范方案
@@ -53,27 +62,31 @@ export async function previewSingleTidy(
   rawShortId: string,
   options: PreviewSingleTidyOptions = {},
 ): Promise<SingleTidyPreviewResponse> {
+  const earlyLocale = options.locale ?? getEnvDefaultLocale()
   const shortId = normalizeShortId(rawShortId)
   const [target] = await db
     .select()
     .from(entries)
     .where(and(eq(entries.shortId, shortId), isNull(entries.deletedAt)))
     .limit(1)
-  if (!target) throw new MemoryError(404, '记忆不存在或已移入回收站')
+  if (!target) throw new MemoryError(404, t(earlyLocale, 'agent.dream.entryNotFoundOrDeleted'))
   if (target.kind !== 'entry') {
-    throw new MemoryError(400, '会话摘要不支持直接规范整理，请先提炼为正式记忆')
+    throw new MemoryError(400, t(earlyLocale, 'agent.dream.singleTidyEpisodeUnsupported'))
   }
   if (target.content.length > SINGLE_TIDY_CONTENT_LIMIT) {
-    throw new MemoryError(400, `当前正文超过 ${SINGLE_TIDY_CONTENT_LIMIT} 字，暂不支持单次规范整理`)
+    throw new MemoryError(
+      400,
+      t(earlyLocale, 'agent.dream.singleTidyTooLong', { limit: SINGLE_TIDY_CONTENT_LIMIT }),
+    )
   }
 
   const slots = await loadResolvedChatSlots(db, masterKey)
   const conn = slots.organize
-  if (!conn) throw new MemoryError(400, '尚未配置或启用对话模型')
+  if (!conn) throw new MemoryError(400, t(earlyLocale, 'agent.dream.chatModelDisabled'))
   const repairConn = slots.fast ?? conn
 
-  options.onStage?.('preclean', '正在执行结构检查与自动修复…')
-  if (options.signal?.aborted) throw new CaptureAbortedError()
+  options.onStage?.('preclean', t(earlyLocale, 'agent.dream.singleTidyStagePreclean'))
+  if (options.signal?.aborted) throw new CaptureAbortedError(earlyLocale)
 
   const activeTargets = await db
     .select({
@@ -88,6 +101,7 @@ export async function previewSingleTidy(
     .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql()))
     .orderBy(asc(entries.shortId))
 
+  const locale = options.locale ?? (await safeLoadInstanceLocale(db))
   const slugIndex = buildUniqueSlugIndex(activeTargets)
   const deterministic = computeDeterministicFixes(target, slugIndex)
   const preCleanedFixes: HygieneSweepFixKind[] = deterministic?.candidate.fixes ?? []
@@ -106,12 +120,12 @@ export async function previewSingleTidy(
     .slice(0, 40)
     .map(([tag]) => tag)
 
-  options.onStage?.('llm', '正在调用对话模型规范标题、现行概要与正文结构…')
-  if (options.signal?.aborted) throw new CaptureAbortedError()
+  options.onStage?.('llm', t(locale, 'agent.dream.singleTidyStageLlm'))
+  if (options.signal?.aborted) throw new CaptureAbortedError(locale)
 
   const preCleanedRow = { ...target, content: preCleanedContent }
   const promptItem = toPromptItem(preCleanedRow, SINGLE_TIDY_CONTENT_LIMIT)
-  const tidyMessages = buildTidyMessages(promptItem, frequentTopics)
+  const tidyMessages = buildTidyMessages(promptItem, frequentTopics, locale)
 
   const tidyCallContext = {
     purpose: 'single_tidy' as const,
@@ -134,22 +148,25 @@ export async function previewSingleTidy(
     })
     rawContent = res.content
   } catch (err) {
-    if (isAbortError(err, options.signal)) throw new CaptureAbortedError()
+    if (isAbortError(err, options.signal)) throw new CaptureAbortedError(locale)
     throw new MemoryError(
       502,
-      `模型规范整理失败：${err instanceof Error ? err.message : String(err)}`,
+      t(locale, 'agent.dream.singleTidyLlmFailed', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
     )
   }
 
-  options.onStage?.('verify', '正在校验双链与凭据引用完整性…')
-  let evaluated = evaluateTidyResponse(rawContent, promptItem)
+  options.onStage?.('verify', t(locale, 'agent.dream.singleTidyStageVerify'))
+  let evaluated = evaluateTidyResponse(rawContent, promptItem, locale)
   if (evaluated.status === 'invalid') {
-    if (options.signal?.aborted) throw new CaptureAbortedError()
-    options.onStage?.('llm', '检测到格式或引用遗漏，正在进行一次定向修正…')
+    if (options.signal?.aborted) throw new CaptureAbortedError(locale)
+    options.onStage?.('llm', t(locale, 'agent.dream.singleTidyStageRepair'))
     try {
       const repairMessages = buildSemanticRepairMessages(
         tidyMessages,
-        buildRepairFeedback(evaluated),
+        buildRepairFeedback(evaluated, locale),
+        locale,
       )
       const repaired = await chatComplete(repairConn, repairMessages, {
         temperature: 0,
@@ -161,13 +178,15 @@ export async function previewSingleTidy(
         ...(options.signal ? { signal: options.signal } : {}),
         callContext: { ...tidyCallContext, subStage: 'repair_json' },
       })
-      options.onStage?.('verify', '正在复核修正后的完整性…')
-      evaluated = evaluateTidyResponse(repaired.content, promptItem)
+      options.onStage?.('verify', t(locale, 'agent.dream.singleTidyStageReverify'))
+      evaluated = evaluateTidyResponse(repaired.content, promptItem, locale)
     } catch (err) {
-      if (isAbortError(err, options.signal)) throw new CaptureAbortedError()
+      if (isAbortError(err, options.signal)) throw new CaptureAbortedError(locale)
       throw new MemoryError(
         502,
-        `模型规范整理修正失败：${err instanceof Error ? err.message : String(err)}`,
+        t(locale, 'agent.dream.singleTidyRepairFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
       )
     }
   }
@@ -179,7 +198,7 @@ export async function previewSingleTidy(
   const hasPreCleanDiff = preCleanedContent !== target.content
   if (evaluated.status === 'not_needed') {
     if (!hasPreCleanDiff && preCleanedFixes.length === 0) {
-      if (options.signal?.aborted) throw new CaptureAbortedError()
+      if (options.signal?.aborted) throw new CaptureAbortedError(locale)
       if (typeof db.transaction === 'function') {
         await markTidyCheckedVersion(db, target.id, target.version)
       }
@@ -190,8 +209,8 @@ export async function previewSingleTidy(
       baseVersion: target.version,
       needed: hasPreCleanDiff,
       reason: hasPreCleanDiff
-        ? '模型判定无需进一步改写，但结构检查已自动修复重复标题、旧关键词行或旧路径引用。'
-        : '当前记忆标题清晰、概要与正文结构良好，无需进一步规范。',
+        ? t(locale, 'agent.dream.singleTidyNotNeededPrecleaned')
+        : t(locale, 'agent.dream.singleTidyNotNeededClean'),
       preCleanedFixes,
       before: {
         title: target.title,
@@ -206,7 +225,9 @@ export async function previewSingleTidy(
         content: preCleanedContent,
         topics: target.topics,
         disclosure: target.disclosure,
-        changeSummary: hasPreCleanDiff ? '结构检查自动修复' : '',
+        changeSummary: hasPreCleanDiff
+          ? t(locale, 'agent.dream.singleTidyPrecleanChangeSummary')
+          : '',
         archivedNotes: [],
       },
       integrity,
@@ -221,10 +242,10 @@ export async function previewSingleTidy(
   const finalDisclosure = prop.proposedDisclosure ?? target.disclosure
   const integrity = checkCaptureIntegrity(target.content, finalContent)
   if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
-    throw new MemoryError(
-      422,
-      `草案丢失原有引用（${[...integrity.missingLinks, ...integrity.missingCreds].join('、')}），已拦截`,
+    const refs = [...integrity.missingLinks, ...integrity.missingCreds].join(
+      t(locale, 'agent.dream.listSep'),
     )
+    throw new MemoryError(422, t(locale, 'agent.dream.singleTidyMissingRefs', { refs }))
   }
 
   const beforeTopicsNorm = normalizeSlugList(target.topics)
@@ -242,12 +263,13 @@ export async function previewSingleTidy(
     disclosureChanged
 
   if (!actuallyChanged && preCleanedFixes.length === 0) {
-    if (options.signal?.aborted) throw new CaptureAbortedError()
+    if (options.signal?.aborted) throw new CaptureAbortedError(locale)
     if (typeof db.transaction === 'function') {
       await markTidyCheckedVersion(db, target.id, target.version)
     }
   }
 
+  const defaultMetaChange = t(locale, 'agent.dream.tidyDefaultChangeMeta')
   return {
     shortId: target.shortId,
     baseVersion: target.version,
@@ -270,12 +292,12 @@ export async function previewSingleTidy(
       changeSummary:
         preCleanedFixes.length > 0 &&
         finalContent !== target.content &&
-        prop.proposedChangeSummary === '规范标题、概要与元数据'
-          ? '规范标题、正文结构与元数据'
+        prop.proposedChangeSummary === defaultMetaChange
+          ? t(locale, 'agent.dream.tidyDefaultChangeMetaAndBody')
           : (prop.proposedChangeSummary ??
             (finalContent === target.content
-              ? '规范标题、概要与元数据'
-              : '规范标题与正文结构，归档旧日志')),
+              ? defaultMetaChange
+              : t(locale, 'agent.dream.tidyDefaultChangeFull'))),
       archivedNotes: prop.archivedNotes ?? [],
     },
     integrity,

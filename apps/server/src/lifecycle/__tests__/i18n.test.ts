@@ -1,0 +1,234 @@
+import type { BootResponse, RecallCandidate, RecentEntry, SessionSummary } from '@kioku/contracts'
+import { describe, expect, it } from 'vitest'
+
+import { formatBootBlock, formatRecentBlock, formatSummaryBlock } from '../../recall/boot'
+import { computeSceneDelta, formatRecallBlock } from '../../recall/recall'
+import { titleSuffix } from '../../recall/text'
+import { formatProjectCatalog } from '../handlers'
+import { getGuidance, GUIDANCE, isTrivialRecallPrompt } from '../lifecycle'
+
+const SAMPLE_BOOT: BootResponse = {
+  entries: [
+    {
+      shortId: 'm-234abc',
+      title: 'Project workflow rules',
+      kind: 'entry',
+      content: 'Split PRs cleanly and keep commits focused.',
+      bootMode: 'full',
+      bucket: 'exact',
+      envs: ['mac'],
+      realms: ['work'],
+      projects: ['kioku'],
+      runtimes: [],
+      version: 2,
+      updatedAt: '2026-10-12T00:00:00.000Z',
+    },
+    {
+      shortId: 'm-234def',
+      title: 'Global engineering principles',
+      kind: 'entry',
+      content: 'Write readable code with explicit invariants.',
+      bootMode: 'full',
+      bucket: 'global',
+      envs: [],
+      realms: [],
+      projects: [],
+      runtimes: [],
+      version: 1,
+      updatedAt: '2026-10-10T00:00:00.000Z',
+    },
+  ],
+  episodes: [],
+  omitted: ['m-234ghi'],
+  omittedItems: [
+    {
+      shortId: 'm-234ghi',
+      title: 'Database topology',
+      summary: 'Primary runs on port 5432 with pgvector.',
+      disclosure: 'When debugging Postgres queries',
+      bootMode: 'index',
+      reason: 'index',
+      charCount: 1800,
+    },
+  ],
+}
+
+const SAMPLE_SUMMARIES: SessionSummary[] = [
+  {
+    shortId: 'm-234jkl',
+    title: 'Fixed HNSW index timeout',
+    content: 'Raised ef_search to 200 in read transactions.',
+    createdAt: '2026-10-12T08:00:00.000Z',
+  },
+]
+
+const SAMPLE_RECENT: RecentEntry[] = [
+  {
+    shortId: 'm-234mno',
+    title: 'Migration runbook',
+    summary: 'Steps to apply schema updates safely.',
+    disclosure: null,
+    isPinned: true,
+    envs: ['linux'],
+    realms: ['work'],
+    projects: ['kioku'],
+    runtimes: [],
+    lastChangeSummary: 'Added backup verification step',
+    updatedAt: '2026-10-12T00:00:00.000Z',
+  },
+]
+
+describe('在场引擎与生命周期三语本地化', () => {
+  it('getGuidance 支持三语且 GUIDANCE 保持 zh-CN 向后兼容', () => {
+    expect(GUIDANCE).toBe(getGuidance('zh-CN'))
+    const tw = getGuidance('zh-TW')
+    const en = getGuidance('en')
+    expect(tw).toContain('憑證')
+    expect(tw).toContain('kioku_search')
+    expect(en).toContain('kioku_search')
+    expect(en).toContain('{{cred:<slug>}}')
+    expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('isTrivialRecallPrompt 识别全部繁体中文寒暄与确认短语，不误拦真实查询', () => {
+    const twPhrases = [
+      '謝謝',
+      '謝謝你',
+      '沒問題',
+      '繼續',
+      '繼續吧',
+      '開始',
+      '開始吧',
+      '請繼續',
+      '瞭解',
+      '知道了',
+      '辛苦了',
+      '不客氣',
+      '再見',
+      '拜拜',
+      '沒事',
+      '對',
+      '好的',
+    ]
+    for (const phrase of twPhrases) {
+      expect(isTrivialRecallPrompt(phrase), phrase).toBe(true)
+    }
+    expect(isTrivialRecallPrompt('請幫我排查 PostgreSQL 連線逾時的問題')).toBe(false)
+  })
+
+  it('formatBootBlock / formatSummaryBlock / formatRecentBlock / formatProjectCatalog 保留 XML 标签并按三语输出', () => {
+    const bootCn = formatBootBlock(SAMPLE_BOOT, getGuidance('zh-CN'), { locale: 'zh-CN' })
+    const bootTw = formatBootBlock(SAMPLE_BOOT, getGuidance('zh-TW'), { locale: 'zh-TW' })
+    const bootEn = formatBootBlock(SAMPLE_BOOT, getGuidance('en'), { locale: 'en' })
+
+    for (const block of [bootCn, bootTw, bootEn]) {
+      expect(block).toContain('<kioku-boot>')
+      expect(block.endsWith('</kioku-boot>')).toBe(true)
+      expect(block).toContain('m-234abc')
+      expect(block).toContain('m-234ghi')
+    }
+
+    expect(bootCn).toContain('## 常驻记忆目录')
+    expect(bootTw).toContain('## 常駐記憶目錄')
+    expect(bootEn).toContain('## Pinned Memory Index')
+    expect(bootEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const summaryTw = formatSummaryBlock(SAMPLE_SUMMARIES, { locale: 'zh-TW' })
+    const summaryEn = formatSummaryBlock(SAMPLE_SUMMARIES, { locale: 'en' })
+    expect(summaryTw).toContain('最近的工作階段摘要')
+    expect(summaryEn).toContain('Recent Session Summaries')
+    expect(summaryEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const recentTw = formatRecentBlock(SAMPLE_RECENT, 'zh-TW')
+    const recentEn = formatRecentBlock(SAMPLE_RECENT, 'en')
+    expect(recentTw).toContain('近期更新的記憶')
+    expect(recentEn).toContain('Recently Updated Memories')
+    expect(recentEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const catalogEn = formatProjectCatalog(
+      [
+        {
+          entryId: '00000000-0000-4000-8000-000000000020',
+          shortId: 'm-234xyz',
+          title: 'Migration runbook',
+          kind: 'entry',
+          summary: 'Steps to apply schema updates safely.',
+          disclosure: null,
+          isPinned: false,
+          envs: ['linux'],
+          realms: ['work'],
+          projects: ['kioku'],
+          runtimes: [],
+          score: 0.72,
+          via: ['fulltext'],
+          cues: ['same project'],
+        },
+      ],
+      'sess-1',
+      'en',
+    )
+    expect(catalogEn).toContain('## Current Project Memories')
+    expect(catalogEn).toContain('<recall session_id="sess-1">')
+    expect(catalogEn).toContain('m-234xyz')
+    expect(catalogEn).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('formatRecallBlock / computeSceneDelta / titleSuffix 按三语输出并保留 <recall> XML 标签', () => {
+    const candidates: RecallCandidate[] = [
+      {
+        entryId: '00000000-0000-4000-8000-000000000010',
+        shortId: 'm-234abc',
+        title: 'Postgres pool settings',
+        kind: 'entry',
+        summary: 'Max connections is 20 per worker.',
+        disclosure: 'When tuning DB pools',
+        score: 0.86,
+        via: ['semantic', 'fulltext'],
+        cues: ['same project'],
+        envs: ['linux'],
+        realms: ['work'],
+        projects: ['kioku'],
+        runtimes: [],
+        isPinned: false,
+      },
+    ]
+
+    const recallCn = formatRecallBlock(candidates, 's-1', 'zh-CN')
+    const recallTw = formatRecallBlock(candidates, 's-1', 'zh-TW')
+    const recallEn = formatRecallBlock(candidates, 's-1', 'en')
+
+    for (const block of [recallCn, recallTw, recallEn]) {
+      expect(block.startsWith('<recall session_id="s-1">')).toBe(true)
+      expect(block.endsWith('</recall>')).toBe(true)
+      expect(block).toContain('m-234abc')
+    }
+    expect(recallCn).toContain('m-234abc「Postgres pool settings」')
+    expect(recallTw).toContain('m-234abc「Postgres pool settings」')
+    expect(recallEn).toContain('m-234abc "Postgres pool settings"')
+    expect(recallEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const deltaCn = computeSceneDelta(
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      'zh-CN',
+    )
+    const deltaTw = computeSceneDelta(
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      'zh-TW',
+    )
+    const deltaEn = computeSceneDelta(
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      { envs: ['mac'], realms: ['work'], projects: ['kioku'], runtimes: [] },
+      'en',
+    )
+    expect(deltaCn.matchedCues).toContain('项目:kioku')
+    expect(deltaTw.matchedCues).toContain('專案:kioku')
+    expect(deltaEn.matchedCues).toContain('project:kioku')
+    expect(deltaEn.matchedCues.join(',')).not.toMatch(/[\u4e00-\u9fff]/)
+
+    expect(titleSuffix('m-234abc', 'Notes', 'zh-CN')).toBe('「Notes」')
+    expect(titleSuffix('m-234abc', 'Notes', 'zh-TW')).toBe('「Notes」')
+    expect(titleSuffix('m-234abc', 'Notes', 'en')).toBe(' "Notes"')
+  })
+})

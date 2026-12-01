@@ -7,6 +7,7 @@ import {
   CancelTaskResponse,
   ClearDreamQueueResponse,
   ErrorResponse,
+  formatFirstIssue,
   InboxResponse,
   normalizeShortId,
   RemoveQueuedDreamResponse,
@@ -17,12 +18,14 @@ import {
   TriggerDreamResponse,
   type DreamMode,
   type DreamRunSummary,
+  type Locale,
 } from '@kioku/contracts'
 
 import { loadInbox } from '../extraction/dream'
 import { reviseSuggestion } from '../extraction/reviseSuggestion'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 import type { DreamEnqueueOptions } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
@@ -150,6 +153,7 @@ function inferRunMode(run: DreamRunSummary): DreamMode {
 function buildRetryOptions(
   run: DreamRunSummary,
   requestedScope: RetryDreamRunRequest['scope'],
+  locale: Locale,
 ): { ok: true; options: DreamEnqueueOptions } | { ok: false; reason: string } {
   const mode = inferRunMode(run)
   const failedShortIds = [
@@ -161,7 +165,7 @@ function buildRetryOptions(
 
   if (effectiveScope === 'failed_only') {
     if (!failedShortIds.length) {
-      return { ok: false, reason: '该记录没有可单独重试的失败项' }
+      return { ok: false, reason: t(locale, 'agent.dream.runNoFailedItems') }
     }
     return {
       ok: true,
@@ -259,11 +263,13 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
       return c.json(
         await reviseSuggestion(deps.db, deps.masterKey, id, body, {
           signal: c.req.raw.signal,
+          locale: localeOf(c),
         }),
         200,
       )
     })
     .openapi(triggerRoute, async (c) => {
+      const locale = localeOf(c)
       let options: TriggerDreamRequest = { mode: 'standard' }
       const rawText = await c.req.text()
       if (rawText.trim()) {
@@ -271,11 +277,11 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         try {
           json = JSON.parse(rawText)
         } catch {
-          throw new MemoryError(400, '请求体不是合法的 JSON')
+          throw new MemoryError(400, t(locale, 'agent.dream.invalidJsonBody'))
         }
         const parsed = TriggerDreamRequest.safeParse(json)
         if (!parsed.success) {
-          throw new MemoryError(400, parsed.error.issues[0]?.message ?? '请求参数不合法')
+          throw new MemoryError(400, formatFirstIssue(parsed.error, locale))
         }
         options = parsed.data
       }
@@ -289,7 +295,7 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
             position: 0,
             jobId: null,
             runId: null,
-            reason: '尚未配置或启用对话模型',
+            reason: t(locale, 'agent.dream.chatModelDisabled'),
           },
           200,
         )
@@ -302,15 +308,16 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
             position: 0,
             jobId: null,
             runId: null,
-            reason: '后台任务队列未启用',
+            reason: t(locale, 'agent.dream.jobsDisabled'),
           },
           200,
         )
       }
-      const result = await deps.jobs.enqueueDream(options)
+      const result = await deps.jobs.enqueueDream({ ...options, locale })
       return c.json(result, 200)
     })
     .openapi(retryRunRoute, async (c) => {
+      const locale = localeOf(c)
       const { runId } = c.req.valid('param')
       let body: RetryDreamRunRequest = {}
       const rawText = await c.req.text()
@@ -319,11 +326,11 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         try {
           json = JSON.parse(rawText)
         } catch {
-          throw new MemoryError(400, '请求体不是合法的 JSON')
+          throw new MemoryError(400, t(locale, 'agent.dream.invalidJsonBody'))
         }
         const parsed = RetryDreamRunRequest.safeParse(json)
         if (!parsed.success) {
-          throw new MemoryError(400, parsed.error.issues[0]?.message ?? '请求参数不合法')
+          throw new MemoryError(400, formatFirstIssue(parsed.error, locale))
         }
         body = parsed.data
       }
@@ -337,7 +344,7 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
             position: 0,
             jobId: null,
             runId: null,
-            reason: '尚未配置或启用对话模型',
+            reason: t(locale, 'agent.dream.chatModelDisabled'),
           },
           200,
         )
@@ -350,7 +357,7 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
             position: 0,
             jobId: null,
             runId: null,
-            reason: '后台任务队列未启用',
+            reason: t(locale, 'agent.dream.jobsDisabled'),
           },
           200,
         )
@@ -359,17 +366,17 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
       const state = await loadDreamState(deps.db)
       const targetRun = state.recentRuns.find((item) => item.id === runId)
       if (!targetRun) {
-        throw new MemoryError(404, '整理记录不存在')
+        throw new MemoryError(404, t(locale, 'agent.dream.runNotFound'))
       }
       if (
         targetRun.outcome !== 'failed' &&
         targetRun.outcome !== 'partial' &&
         targetRun.outcome !== 'cancelled'
       ) {
-        throw new MemoryError(400, '仅失败、部分失败或已取消的整理记录支持重试')
+        throw new MemoryError(400, t(locale, 'agent.dream.runRetryNotAllowed'))
       }
 
-      const retrySpec = buildRetryOptions(targetRun, body.scope)
+      const retrySpec = buildRetryOptions(targetRun, body.scope, locale)
       if (!retrySpec.ok) {
         return c.json(
           {
@@ -384,7 +391,7 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         )
       }
 
-      const result = await deps.jobs.enqueueDream(retrySpec.options)
+      const result = await deps.jobs.enqueueDream({ ...retrySpec.options, locale })
       if (result.started && result.jobId) {
         await markDreamRunRetried(deps.db, targetRun.id, result.jobId)
       }

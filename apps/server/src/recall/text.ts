@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
+
 // 交给模型的文字压缩与安全处理：召回块、启动加载与对象直连共用
 
 // 压成单行：去掉控制字符，连续空白折叠为单个空格
@@ -14,8 +16,16 @@ export function inlineText(text: string): string {
   return oneLine(text.replace(/[<>]/g, ''))
 }
 
-// 短 ID 后的可读标题附注（「标题」），标题与短 ID 相同时省去
-export function titleSuffix(shortId: string, title: string): string {
+// 短 ID 后的可读标题附注（「标题」或 "Title"），标题与短 ID 相同时省去
+export function titleSuffix(
+  shortId: string,
+  title: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  if (locale === 'en') {
+    const label = inlineText(title).replace(/"/g, '')
+    return label && label !== shortId ? ` "${label}"` : ''
+  }
   const label = inlineText(title).replace(/[「」]/g, '')
   return label && label !== shortId ? `「${label}」` : ''
 }

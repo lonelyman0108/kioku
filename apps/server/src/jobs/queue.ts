@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LOCALE,
   DREAM_QUEUE_LIMIT,
   dreamTaskSignature,
   normalizeDreamRunParams,
@@ -10,6 +11,7 @@ import {
   type DreamTrigger,
   type EmbeddingBackfillRunSummary,
   type EmbeddingBackfillState,
+  type Locale,
   type QueuedDreamTask,
 } from '@kioku/contracts'
 import { PgBoss } from 'pg-boss'
@@ -23,6 +25,8 @@ import { EMBED_BATCH } from '../embedding/worker'
 import type { BufferedBucket } from '../extraction/buffer'
 import { getDueScheduledDreamModes, runDream } from '../extraction/dream'
 import { extractEpisodeBatch } from '../extraction/extract'
+import { safeLoadInstanceLocale } from '../extraction/prompt'
+import { t } from '../i18n'
 import { EntryService } from '../memory/service'
 import {
   clearDreamRunRetriedBy,
@@ -103,6 +107,7 @@ export interface DreamEnqueueOptions {
   pinnedFirst?: boolean | undefined
   targetShortIds?: string[] | undefined
   targetCount?: number | undefined
+  locale?: Locale | undefined
 }
 
 export interface DreamEnqueueResult {
@@ -154,6 +159,7 @@ interface DreamJobData {
   pinnedFirst?: boolean | undefined
   targetShortIds?: string[] | undefined
   targetCount?: number | undefined
+  locale?: Locale | undefined
 }
 
 interface TrackedDreamTask {
@@ -384,6 +390,7 @@ export async function startJobs(options: {
     guardOptions: { deferIfManualActive?: boolean } = {},
   ): Promise<DreamEnqueueResult> =>
     withDreamLock(async () => {
+      const loc = opts?.locale ?? DEFAULT_LOCALE
       pruneStalePendingActive()
       if (
         guardOptions.deferIfManualActive &&
@@ -395,7 +402,7 @@ export async function startJobs(options: {
           position: 0,
           jobId: null,
           runId: null,
-          reason: '已有手动整理任务在排队或执行中，已顺延定时整理',
+          reason: t(loc, 'agent.dream.queueDeferredByManual'),
         }
       }
 
@@ -414,7 +421,7 @@ export async function startJobs(options: {
           position: 0,
           jobId: null,
           runId: null,
-          reason: '已有相同的整理任务正在执行或排队中',
+          reason: t(loc, 'agent.dream.queueDuplicate'),
         }
       }
 
@@ -426,7 +433,7 @@ export async function startJobs(options: {
           position: 0,
           jobId: null,
           runId: null,
-          reason: `整理等待队列已满（最多 ${DREAM_QUEUE_LIMIT} 项），请稍后再试`,
+          reason: t(loc, 'agent.dream.queueFull', { limit: DREAM_QUEUE_LIMIT }),
         }
       }
 
@@ -440,21 +447,14 @@ export async function startJobs(options: {
         ...(params?.pinnedFirst !== undefined ? { pinnedFirst: params.pinnedFirst } : {}),
         ...(params?.targetShortIds?.length ? { targetShortIds: params.targetShortIds } : {}),
         ...(targetCount !== undefined ? { targetCount } : {}),
+        ...(opts?.locale ? { locale: opts.locale } : {}),
       }
 
-      let id: string | null
+      let id: string | null = null
       try {
         id = await boss.send(DREAM, data, { singletonKey: DREAM_SINGLETON_KEY })
       } catch (err) {
         console.error('整理任务入队失败', loggableError(err))
-        return {
-          started: false,
-          status: 'rejected',
-          position: 0,
-          jobId: null,
-          runId: null,
-          reason: '整理任务入队失败，请稍后重试',
-        }
       }
 
       if (id === null) {
@@ -464,7 +464,7 @@ export async function startJobs(options: {
           position: 0,
           jobId: null,
           runId: null,
-          reason: '整理任务入队失败，请稍后重试',
+          reason: t(loc, 'agent.dream.queueEnqueueFailed'),
         }
       }
 
@@ -657,7 +657,7 @@ export async function startJobs(options: {
             considered: 0,
             suggested: 0,
             error: null,
-            abortedReason: '已手动取消',
+            abortedReason: t(await safeLoadInstanceLocale(options.db), 'agent.dream.manualCancel'),
             ...(pending.params ? { params: pending.params } : {}),
             createdAt: new Date().toISOString(),
           }).catch(() => undefined)
@@ -862,6 +862,11 @@ export async function startJobs(options: {
       const isLegacyAggregateScheduled =
         job.data?.trigger === 'scheduled' && job.data?.mode === undefined
       let fatalReason: string | null = null
+      const dreamLocale = job.data?.locale ?? (await safeLoadInstanceLocale(options.db))
+      const onProgress = (progress: DreamProgress) => {
+        dreamProgress = progress
+      }
+      const fallbackFatal = () => t(dreamLocale, 'agent.dream.upstreamUnavailable')
 
       const run = (async () => {
         try {
@@ -875,21 +880,20 @@ export async function startJobs(options: {
                 jobId: job.id,
                 trigger: 'scheduled',
                 mode,
+                locale: dreamLocale,
                 ...(modeOpts.scope ? { scope: modeOpts.scope } : {}),
                 ...(modeOpts.limit !== undefined ? { limit: modeOpts.limit } : {}),
                 ...(modeOpts.pinnedFirst !== undefined
                   ? { pinnedFirst: modeOpts.pinnedFirst }
                   : {}),
                 signal: combinedSignal,
-                onProgress: (progress) => {
-                  dreamProgress = progress
-                },
+                onProgress,
               })
               if (result.outcome === 'failed' || result.outcome === 'partial') {
                 console.error(`定时记忆整理（${mode}）出错`, result.error)
               }
               if (result.fatalAbort) {
-                fatalReason = result.abortedReason ?? result.error ?? '上游模型服务不可用'
+                fatalReason = result.abortedReason ?? result.error ?? fallbackFatal()
                 break
               }
             }
@@ -899,21 +903,20 @@ export async function startJobs(options: {
               jobId: job.id,
               trigger: task.trigger,
               mode: task.mode,
+              locale: dreamLocale,
               scope: task.params?.scope,
               limit: task.params?.limit,
               all: task.params?.all,
               pinnedFirst: task.params?.pinnedFirst,
               targetShortIds: task.params?.targetShortIds,
               signal: combinedSignal,
-              onProgress: (progress) => {
-                dreamProgress = progress
-              },
+              onProgress,
             })
             if (result.outcome === 'failed' || result.outcome === 'partial') {
               console.error('记忆整理出错', result.error)
             }
             if (result.fatalAbort) {
-              fatalReason = result.abortedReason ?? result.error ?? '上游模型服务不可用'
+              fatalReason = result.abortedReason ?? result.error ?? fallbackFatal()
             }
           }
         } finally {
@@ -930,7 +933,9 @@ export async function startJobs(options: {
               for (const id of ids) trackIdSet(cancelledDreamIds, id)
               await boss.cancel(DREAM, ids).catch(() => undefined)
               const nowIso = new Date().toISOString()
-              const abortText = `因前序任务触发上游故障已中止：${fatalReason}`.slice(0, 300)
+              const abortText = t(dreamLocale, 'agent.dream.queueAbortedByUpstream', {
+                reason: fatalReason,
+              }).slice(0, 300)
               const abortedSummaries = abortedItems.map((item) => ({
                 id: item.id,
                 trigger: item.trigger,
@@ -977,14 +982,7 @@ export async function startJobs(options: {
 
   await boss.work(CLEANUP_EXPIRED, async () => {
     const counts = await cleanupExpired(options.db)
-    const total =
-      counts.sessions +
-      counts.deviceGrants +
-      counts.turnBuffer +
-      counts.entries +
-      counts.suggestions +
-      counts.modelCallLogs +
-      counts.modelUsageDaily
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
     if (total > 0) console.log(`定期清理完成：清理 ${total} 条过期记录`)
   })
 

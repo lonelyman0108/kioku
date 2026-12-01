@@ -14,6 +14,7 @@ import { synthesizeFocus } from '../access/scope'
 import { requireKey } from '../auth/middleware'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf } from '../i18n'
 import { handleLifecycleEvent } from '../lifecycle/handlers'
 import { compileBoot } from '../recall/boot'
 import { recallEntries } from '../recall/recall'
@@ -68,7 +69,7 @@ export function recallRoutes(deps: Deps) {
   app.use('/recall', requireKey(deps))
 
   app.openapi(lifecycleRoute, async (c) =>
-    c.json(await handleLifecycleEvent(deps, c.get('key'), c.req.valid('json')), 200),
+    c.json(await handleLifecycleEvent(deps, c.get('key'), c.req.valid('json'), localeOf(c)), 200),
   )
 
   app.openapi(bootRoute, async (c) => {
@@ -84,6 +85,7 @@ export function recallRoutes(deps: Deps) {
     const result = await compileBoot(deps.db, key, {
       focus,
       projectSlug,
+      locale: localeOf(c),
       ...(query.deviceKey !== undefined ? { deviceKey: query.deviceKey } : {}),
     })
     return c.json(result, 200)
@@ -100,6 +102,7 @@ export function recallRoutes(deps: Deps) {
     })
     const candidates = await recallEntries(deps.db, deps.masterKey, key, body.query, {
       focus,
+      locale: localeOf(c),
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
       callContext: {
         purpose: 'recall_api',
