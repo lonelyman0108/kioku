@@ -2,6 +2,7 @@
 import type { ModelCallLogDetail, ModelCallLogItem } from '@kioku/contracts'
 import { computed } from 'vue'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 import {
   formatModelCallPurpose,
@@ -74,7 +75,7 @@ function formatAttemptTokens(attempt: {
 }): string {
   if (attempt.promptTokens === null && attempt.completionTokens === null) return '—'
   const total = (attempt.promptTokens ?? 0) + (attempt.completionTokens ?? 0)
-  return `${formatInteger(total)} token`
+  return t('settings.usage.detail.tokenCount', { count: formatInteger(total) })
 }
 </script>
 
@@ -92,27 +93,48 @@ function formatAttemptTokens(attempt: {
     <div v-if="item.status === 'error'" class="exp-banner is-err">
       <span class="exp-banner-copy">
         <strong>
-          {{ item.errorCategory ? modelErrorCategoryLabels[item.errorCategory] : '调用失败' }}
-          <template v-if="item.httpStatus"> （HTTP {{ item.httpStatus }}） </template>
+          {{
+            item.errorCategory
+              ? modelErrorCategoryLabels[item.errorCategory]
+              : t('settings.usage.detail.callFailed')
+          }}<template v-if="item.httpStatus">{{
+            t('settings.usage.detail.httpStatusBadge', { status: item.httpStatus })
+          }}</template>
         </strong>
-        <template v-if="item.errorMessage">：{{ item.errorMessage }}</template>
+        <template v-if="item.errorMessage">{{
+          t('settings.usage.detail.errorMessageSuffix', { message: item.errorMessage })
+        }}</template>
       </span>
-      <span class="exp-banner-meta tabular-nums">总尝试 {{ item.attemptCount }} 次</span>
+      <span class="exp-banner-meta tabular-nums">
+        {{ t('settings.usage.detail.totalAttempts', { count: item.attemptCount }) }}
+      </span>
     </div>
 
     <div v-else-if="item.status === 'cancelled'" class="exp-banner is-warn">
       <span class="exp-banner-copy">
-        <strong>调用已取消</strong>
-        <template v-if="item.errorMessage">：{{ item.errorMessage }}</template>
+        <strong>{{ t('settings.usage.detail.callCancelled') }}</strong>
+        <template v-if="item.errorMessage">{{
+          t('settings.usage.detail.errorMessageSuffix', { message: item.errorMessage })
+        }}</template>
       </span>
-      <span class="exp-banner-meta tabular-nums">总尝试 {{ item.attemptCount }} 次</span>
+      <span class="exp-banner-meta tabular-nums">
+        {{ t('settings.usage.detail.totalAttempts', { count: item.attemptCount }) }}
+      </span>
     </div>
 
     <div v-if="item.status === 'ok' && item.usageStatus === 'missing'" class="exp-banner is-warn">
-      <span class="exp-banner-copy"> <strong>上游未上报 token 用量</strong>，未记为 0 </span>
+      <span class="exp-banner-copy">
+        <strong>{{ t('settings.usage.detail.usageMissingTitle') }}</strong
+        >{{ t('settings.usage.detail.usageMissingNote') }}
+      </span>
       <span class="exp-banner-meta tabular-nums">
-        字符参考：输入 {{ formatInteger(item.inputChars) }} 字 / 输出
-        {{ formatInteger(item.outputChars) }} 字（{{ item.inputCount }} 条）
+        {{
+          t('settings.usage.detail.charReference', {
+            input: formatInteger(item.inputChars),
+            output: formatInteger(item.outputChars),
+            count: item.inputCount,
+          })
+        }}
       </span>
     </div>
 
@@ -120,16 +142,31 @@ function formatAttemptTokens(attempt: {
     <div class="diag-grid">
       <div class="k-card diag-card">
         <div class="diag-head">
-          <strong>耗时构成</strong>
+          <strong>{{ t('settings.usage.detail.latencyTitle') }}</strong>
           <span class="tabular-nums">
-            总计 {{ formatDurationMs(item.durationMs) }}
+            {{
+              t('settings.usage.detail.latencyTotal', {
+                duration: formatDurationMs(item.durationMs),
+              })
+            }}
             <template v-if="item.ttftMs !== null">
-              · 首字 {{ formatDurationMs(item.ttftMs) }}（{{ ttftPercent }}%）
+              ·
+              {{
+                t('settings.usage.detail.latencyTtft', {
+                  ttft: formatDurationMs(item.ttftMs),
+                  pct: ttftPercent,
+                })
+              }}
             </template>
             <template v-else-if="item.isStream">
-              · {{ item.status === 'ok' ? '未记录首字' : '未达首字即中止' }}
+              ·
+              {{
+                item.status === 'ok'
+                  ? t('settings.usage.detail.ttftUnrecorded')
+                  : t('settings.usage.detail.ttftAborted')
+              }}
             </template>
-            <template v-else>· 非流式请求</template>
+            <template v-else>· {{ t('settings.usage.detail.nonStreaming') }}</template>
           </span>
         </div>
         <div class="diag-bar">
@@ -147,12 +184,15 @@ function formatAttemptTokens(attempt: {
           <template v-if="item.ttftMs !== null">
             <span>
               <span class="legend-dot seg-ttft" aria-hidden="true" />
-              首字等待 {{ formatDurationMs(item.ttftMs) }}
+              {{ t('settings.usage.detail.ttftWait', { duration: formatDurationMs(item.ttftMs) }) }}
             </span>
             <span>
               <span class="legend-dot seg-gen" aria-hidden="true" />
-              生成传输
-              {{ formatDurationMs(Math.max(0, item.durationMs - item.ttftMs)) }}
+              {{
+                t('settings.usage.detail.generationTransfer', {
+                  duration: formatDurationMs(Math.max(0, item.durationMs - item.ttftMs)),
+                })
+              }}
             </span>
           </template>
           <span v-else>
@@ -161,7 +201,11 @@ function formatAttemptTokens(attempt: {
               :class="item.status === 'error' ? 'seg-err' : 'seg-gen'"
               aria-hidden="true"
             />
-            端到端总耗时 {{ formatDurationMs(item.durationMs) }}
+            {{
+              t('settings.usage.detail.endToEndDuration', {
+                duration: formatDurationMs(item.durationMs),
+              })
+            }}
           </span>
         </div>
       </div>
@@ -169,22 +213,27 @@ function formatAttemptTokens(attempt: {
       <div class="k-card diag-card">
         <template v-if="item.usageStatus === 'missing'">
           <div class="diag-head">
-            <strong>token 构成与费用</strong>
-            <span class="tone-warn">未上报</span>
+            <strong>{{ t('settings.usage.detail.tokenCostTitle') }}</strong>
+            <span class="tone-warn">{{ t('settings.usage.notReported') }}</span>
           </div>
           <div class="diag-missing-note tabular-nums">
-            输入字符 {{ formatInteger(item.inputChars) }} 字 · 输出字符
-            {{ formatInteger(item.outputChars) }} 字 · 批内条数
-            {{ formatInteger(item.inputCount) }} · 估算费用 —
+            {{
+              t('settings.usage.detail.missingTokenSummary', {
+                inputChars: formatInteger(item.inputChars),
+                outputChars: formatInteger(item.outputChars),
+                inputCount: formatInteger(item.inputCount),
+              })
+            }}
           </div>
         </template>
         <template v-else>
           <div class="diag-head">
-            <strong>token 构成与费用</strong>
+            <strong>{{ t('settings.usage.detail.tokenCostTitle') }}</strong>
             <span class="tabular-nums">
-              合计
+              {{ t('settings.usage.detail.tokenTotalPrefix') }}
               <strong>{{ formatInteger(tokenBreakdown.displayTotal) }}</strong>
-              token · 估算
+              {{ t('settings.usage.detail.tokenUnit') }} ·
+              {{ t('settings.usage.detail.estimatedPrefix') }}
               <strong>{{ formatCostMicros(item.estimatedCostMicros, item.costCurrency) }}</strong>
             </span>
           </div>
@@ -213,22 +262,40 @@ function formatAttemptTokens(attempt: {
           <div class="diag-legend tabular-nums">
             <span v-if="tokenBreakdown.cached > 0">
               <span class="legend-dot seg-cache" aria-hidden="true" />
-              缓存命中 {{ formatInteger(tokenBreakdown.cached)
-              }}<template v-if="tokenBreakdown.cacheRate !== null"
-                >（{{ formatPercent(tokenBreakdown.cacheRate, 0) }}）</template
-              >
+              {{
+                tokenBreakdown.cacheRate !== null
+                  ? t('settings.usage.detail.cachedHitWithRate', {
+                      count: formatInteger(tokenBreakdown.cached),
+                      rate: formatPercent(tokenBreakdown.cacheRate, 0),
+                    })
+                  : t('settings.usage.detail.cachedHit', {
+                      count: formatInteger(tokenBreakdown.cached),
+                    })
+              }}
             </span>
             <span>
               <span class="legend-dot seg-inp" aria-hidden="true" />
-              普通输入 {{ formatInteger(tokenBreakdown.plainInput) }}
+              {{
+                t('settings.usage.detail.plainInput', {
+                  count: formatInteger(tokenBreakdown.plainInput),
+                })
+              }}
             </span>
             <span v-if="tokenBreakdown.reasoning > 0">
               <span class="legend-dot seg-reason" aria-hidden="true" />
-              推理 {{ formatInteger(tokenBreakdown.reasoning) }}
+              {{
+                t('settings.usage.detail.reasoningCount', {
+                  count: formatInteger(tokenBreakdown.reasoning),
+                })
+              }}
             </span>
             <span v-if="item.completionTokens !== null">
               <span class="legend-dot seg-out" aria-hidden="true" />
-              常规输出 {{ formatInteger(tokenBreakdown.plainOutput) }}
+              {{
+                t('settings.usage.detail.plainOutput', {
+                  count: formatInteger(tokenBreakdown.plainOutput),
+                })
+              }}
             </span>
           </div>
         </template>
@@ -238,16 +305,16 @@ function formatAttemptTokens(attempt: {
     <!-- 结构化元数据（统一左对齐键值） -->
     <div class="meta-grid">
       <div class="k-card meta-card">
-        <div class="meta-title">请求与路由</div>
+        <div class="meta-title">{{ t('settings.usage.detail.requestRouting') }}</div>
         <div class="kv-row">
-          <span class="kv-k">触发来源 / 用途</span>
+          <span class="kv-k">{{ t('settings.usage.detail.triggerPurpose') }}</span>
           <span class="kv-v">
             {{ modelCallTriggerLabels[item.triggerSource] }} ·
             {{ formatModelCallPurpose(item.purpose, item.subStage) }}
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">模型路由</span>
+          <span class="kv-k">{{ t('settings.usage.detail.modelRouting') }}</span>
           <span class="kv-v font-mono">
             <span>{{ item.requestedModel }}</span>
             <span
@@ -259,27 +326,40 @@ function formatAttemptTokens(attempt: {
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">网关主机 / 协议</span>
+          <span class="kv-k">{{ t('settings.usage.detail.gatewayProtocol') }}</span>
           <span class="kv-v">
             <span class="font-mono">{{ item.baseUrlHost }}</span>
-            <span>· {{ item.isStream ? '流式 SSE' : '非流式' }}</span>
+            <span>
+              ·
+              {{
+                item.isStream
+                  ? t('settings.usage.detail.streamSse')
+                  : t('settings.usage.detail.nonStreamShort')
+              }}
+            </span>
             <span v-if="item.finishReason" class="font-mono"> · {{ item.finishReason }} </span>
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">思考等级</span>
+          <span class="kv-k">{{ t('settings.usage.detail.reasoningEffort') }}</span>
           <span class="kv-v">
             <span>
-              {{ item.reasoningEffort ? reasoningEffortLabels[item.reasoningEffort] : '不适用' }}
+              {{
+                item.reasoningEffort
+                  ? reasoningEffortLabels[item.reasoningEffort]
+                  : t('settings.usage.detail.notApplicable')
+              }}
             </span>
-            <span v-if="item.reasoningFallback" class="k-tag is-warn">已降级回退</span>
+            <span v-if="item.reasoningFallback" class="k-tag is-warn">
+              {{ t('settings.usage.detail.reasoningFallback') }}
+            </span>
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">上游 Request ID</span>
+          <span class="kv-k">{{ t('settings.usage.detail.upstreamRequestId') }}</span>
           <span class="kv-v">
             <template v-if="loading && !detail">
-              <span class="text-muted-cell">加载中…</span>
+              <span class="text-muted-cell">{{ t('common.loading') }}</span>
             </template>
             <template v-else-if="detail?.upstreamRequestId">
               <span class="font-mono kv-code-break">{{ detail.upstreamRequestId }}</span>
@@ -292,7 +372,7 @@ function formatAttemptTokens(attempt: {
                 class="kv-action-btn shrink-0 whitespace-nowrap"
                 @click.stop="emit('copyRequestId', detail.upstreamRequestId)"
               >
-                复制
+                {{ t('common.copy') }}
               </UButton>
             </template>
             <span v-else class="text-muted-cell">—</span>
@@ -301,9 +381,9 @@ function formatAttemptTokens(attempt: {
       </div>
 
       <div class="k-card meta-card">
-        <div class="meta-title">业务关联与定位</div>
+        <div class="meta-title">{{ t('settings.usage.detail.relationsTitle') }}</div>
         <div class="kv-row">
-          <span class="kv-k">关联记忆</span>
+          <span class="kv-k">{{ t('settings.usage.relatedMemories') }}</span>
           <span class="kv-v">
             <template v-if="detail?.entries.length">
               <template v-for="refEntry in detail.entries" :key="refEntry.id">
@@ -314,7 +394,7 @@ function formatAttemptTokens(attempt: {
                 >
                   <span>
                     <span class="font-mono">{{ refEntry.shortId }}</span
-                    >（已删除）
+                    >{{ t('settings.usage.detail.deletedSuffix') }}
                   </span>
                 </span>
                 <RouterLink
@@ -339,11 +419,13 @@ function formatAttemptTokens(attempt: {
                 {{ sid }}
               </RouterLink>
             </template>
-            <span v-else class="text-muted-cell">无关联记忆</span>
+            <span v-else class="text-muted-cell">
+              {{ t('settings.usage.detail.noRelatedMemories') }}
+            </span>
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">整理批次</span>
+          <span class="kv-k">{{ t('settings.usage.detail.organizeRun') }}</span>
           <span class="kv-v">
             <UButton
               v-if="item.dreamRunId"
@@ -356,14 +438,15 @@ function formatAttemptTokens(attempt: {
               @click.stop="emit('filterDreamRun', item.dreamRunId)"
             >
               <span class="kv-btn-label"
-                >筛选 <span class="font-mono">{{ item.dreamRunId }}</span></span
+                >{{ t('settings.usage.detail.filterById') }}
+                <span class="font-mono">{{ item.dreamRunId }}</span></span
               >
             </UButton>
             <span v-else class="text-muted-cell">—</span>
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">后台任务</span>
+          <span class="kv-k">{{ t('settings.usage.detail.backgroundJob') }}</span>
           <span class="kv-v">
             <UButton
               v-if="item.jobId"
@@ -376,17 +459,23 @@ function formatAttemptTokens(attempt: {
               @click.stop="emit('filterJob', item.jobId)"
             >
               <span class="kv-btn-label"
-                >筛选 <span class="font-mono">{{ item.jobId }}</span></span
+                >{{ t('settings.usage.detail.filterById') }}
+                <span class="font-mono">{{ item.jobId }}</span></span
               >
             </UButton>
             <span v-else class="text-muted-cell">—</span>
           </span>
         </div>
         <div class="kv-row">
-          <span class="kv-k">输入规模</span>
+          <span class="kv-k">{{ t('settings.usage.detail.inputScale') }}</span>
           <span class="kv-v tabular-nums">
-            {{ formatInteger(item.inputCount) }} 条 · 输入 {{ formatInteger(item.inputChars) }} 字 /
-            输出 {{ formatInteger(item.outputChars) }} 字
+            {{
+              t('settings.usage.detail.inputScaleValue', {
+                count: formatInteger(item.inputCount),
+                inputChars: formatInteger(item.inputChars),
+                outputChars: formatInteger(item.outputChars),
+              })
+            }}
           </span>
         </div>
       </div>
@@ -400,9 +489,9 @@ function formatAttemptTokens(attempt: {
       class="k-card"
     >
       <div class="k-card-head retry-head">
-        <span>重试 / 降级 / 扩容时间线</span>
+        <span>{{ t('settings.usage.detail.retryTimelineTitle') }}</span>
         <span class="retry-head-sub tabular-nums">
-          共 {{ item.attemptCount }} 次尝试 · token 为各次合计
+          {{ t('settings.usage.detail.retryTimelineSub', { count: item.attemptCount }) }}
         </span>
       </div>
 
@@ -411,11 +500,11 @@ function formatAttemptTokens(attempt: {
         <table class="k-table is-compact">
           <thead>
             <tr>
-              <th>次序</th>
-              <th>类型</th>
-              <th>HTTP / 耗时</th>
-              <th>本次 token</th>
-              <th>说明</th>
+              <th>{{ t('settings.usage.detail.retryColSeq') }}</th>
+              <th>{{ t('settings.usage.colType') }}</th>
+              <th>{{ t('settings.usage.detail.retryColHttpDuration') }}</th>
+              <th>{{ t('settings.usage.detail.retryColTokens') }}</th>
+              <th>{{ t('settings.usage.detail.retryColNote') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -431,7 +520,7 @@ function formatAttemptTokens(attempt: {
                 <template v-else-if="attempt.errorCategory">
                   {{ modelErrorCategoryLabels[attempt.errorCategory] }}
                 </template>
-                <template v-else>正常完成</template>
+                <template v-else>{{ t('settings.usage.detail.attemptCompleted') }}</template>
               </td>
             </tr>
           </tbody>
@@ -447,13 +536,20 @@ function formatAttemptTokens(attempt: {
         >
           <div class="retry-tl-top">
             <span class="retry-tl-lead">
-              <span class="retry-tl-seq tabular-nums">第 {{ attempt.attempt }} 次</span>
+              <span class="retry-tl-seq tabular-nums">
+                {{ t('settings.usage.detail.attemptOrdinal', { n: attempt.attempt }) }}
+              </span>
               <span class="retry-tl-kind">
                 {{ modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind }}
               </span>
             </span>
             <span class="retry-tl-metric tabular-nums">
-              {{ attempt.httpStatus ? `HTTP ${attempt.httpStatus}` : '无状态码' }} ·
+              {{
+                attempt.httpStatus
+                  ? `HTTP ${attempt.httpStatus}`
+                  : t('settings.usage.detail.noHttpStatus')
+              }}
+              ·
               {{ formatDurationMs(attempt.durationMs) }}
             </span>
           </div>
@@ -466,7 +562,7 @@ function formatAttemptTokens(attempt: {
               <template v-else-if="attempt.errorCategory">
                 {{ modelErrorCategoryLabels[attempt.errorCategory] }}
               </template>
-              <template v-else>正常完成</template>
+              <template v-else>{{ t('settings.usage.detail.attemptCompleted') }}</template>
             </span>
           </div>
         </li>
@@ -482,21 +578,25 @@ function formatAttemptTokens(attempt: {
             class="k-icon-14 k-icon-muted"
             aria-hidden="true"
           />
-          <strong>排障内容预览</strong>
-          <span class="preview-toggle-hint"> ≤ 2KB · 已隐藏密钥与凭据 · 不进入备份导出 </span>
+          <strong>{{ t('settings.usage.previewTitle') }}</strong>
+          <span class="preview-toggle-hint">{{ t('settings.usage.detail.previewHint') }}</span>
         </span>
         <span class="k-tag is-warn">
-          {{ detail.payloadPreview.truncated ? '已截断' : '排障预览' }}
+          {{
+            detail.payloadPreview.truncated
+              ? t('settings.usage.detail.previewTruncated')
+              : t('settings.usage.detail.previewTag')
+          }}
         </span>
       </summary>
 
       <div v-if="previewOpen" class="k-disclosure-body preview-content">
         <div class="preview-col">
-          <div class="preview-label">请求摘要</div>
+          <div class="preview-label">{{ t('settings.usage.detail.requestPreview') }}</div>
           <pre class="k-code-box preview-pre">{{ detail.payloadPreview.inputPreview || '—' }}</pre>
         </div>
         <div class="preview-col">
-          <div class="preview-label">响应摘要</div>
+          <div class="preview-label">{{ t('settings.usage.detail.responsePreview') }}</div>
           <pre class="k-code-box preview-pre">{{ detail.payloadPreview.outputPreview || '—' }}</pre>
         </div>
       </div>

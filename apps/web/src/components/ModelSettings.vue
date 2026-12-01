@@ -9,6 +9,8 @@ import {
   type ModelsSettingsResponse,
 } from '@kioku/contracts'
 
+import { t } from '../i18n'
+
 export interface DreamScheduleDraft {
   enabled: boolean
   intervalHours: number
@@ -36,7 +38,11 @@ export function validateDreamSchedules(rows: readonly ScheduleValidationRow[]): 
     ({ draft }) => draft.enabled && !isValidScheduleInterval(draft.intervalHours),
   )
   return bad
-    ? `${bad.label}间隔须在 ${DREAM_INTERVAL_HOURS_MIN} 到 ${DREAM_INTERVAL_HOURS_MAX} 小时之间`
+    ? t('settings.models.schedule.intervalRangeError', {
+        label: bad.label,
+        min: DREAM_INTERVAL_HOURS_MIN,
+        max: DREAM_INTERVAL_HOURS_MAX,
+      })
     : null
 }
 </script>
@@ -71,24 +77,24 @@ const SCHEDULE_DEFS = [
   {
     key: 'standard',
     mode: 'standard',
-    label: '增量整理',
-    desc: '整理近期新增或改动的记忆与会话摘要',
+    labelKey: 'settings.models.schedule.standardLabel',
+    descKey: 'settings.models.schedule.standardDesc',
     icon: icons.sparkles,
     fallback: DEFAULT_DREAM_INTERVAL_HOURS,
   },
   {
     key: 'crossMemory',
     mode: 'cross_memory',
-    label: '查重与关联',
-    desc: '全库扫描重复合并、补全双链与常驻巡检',
+    labelKey: 'settings.models.schedule.crossMemoryLabel',
+    descKey: 'settings.models.schedule.crossMemoryDesc',
     icon: icons.links,
     fallback: DEFAULT_CROSS_MEMORY_INTERVAL_HOURS,
   },
   {
     key: 'tidy',
     mode: 'tidy',
-    label: '规范整理',
-    desc: '批量规范标题、补全概要并归档旧日志',
+    labelKey: 'settings.models.schedule.tidyLabel',
+    descKey: 'settings.models.schedule.tidyDesc',
     icon: icons.tidy,
     fallback: DEFAULT_TIDY_INTERVAL_HOURS,
   },
@@ -178,14 +184,31 @@ const scheduleRows = computed(() => {
       draft.enabled && chatEnabled.value && state !== null
         ? formatNextRunHint(serverNextRunAt, scheduledAt, draft.intervalHours)
         : null
+    const outcomeLabel = latestRun ? dreamOutcomeLabels[latestRun.outcome] : ''
     const runSummary = latestRun
-      ? `（${dreamOutcomeLabels[latestRun.outcome]}${latestRun.suggested > 0 ? `，新增 ${latestRun.suggested} 条建议` : ''}）`
+      ? latestRun.suggested > 0
+        ? t('settings.models.schedule.runSummaryWithSuggested', {
+            outcome: outcomeLabel,
+            count: latestRun.suggested,
+          })
+        : t('settings.models.schedule.runSummary', { outcome: outcomeLabel })
       : ''
     const latestRunLogRoute =
       latestRun?.id && latestRun.id !== latestRun.createdAt
         ? modelUsageRoute({ dreamRunId: latestRun.id })
         : null
-    return { ...def, def, draft, latestRun, latestRunLogRoute, runSummary, lastAt, nextRun }
+    return {
+      ...def,
+      label: t(def.labelKey),
+      desc: t(def.descKey),
+      def,
+      draft,
+      latestRun,
+      latestRunLogRoute,
+      runSummary,
+      lastAt,
+      nextRun,
+    }
   })
 })
 
@@ -194,7 +217,10 @@ const enabledScheduleCount = computed(
 )
 
 const scheduleStatusPill = computed(() => ({
-  text: `已启用 ${enabledScheduleCount.value} / 3 项定时`,
+  text: t('settings.models.schedule.statusPill', {
+    enabled: enabledScheduleCount.value,
+    total: SCHEDULE_DEFS.length,
+  }),
   ok: chatEnabled.value && enabledScheduleCount.value > 0,
 }))
 
@@ -202,7 +228,7 @@ const scheduleDirtyChanges = computed<SaveBarChange[]>(() => {
   const saved = settingsQuery.data.value
   if (!saved) return []
   const fmt = (d: DreamScheduleDraft) =>
-    d.enabled ? formatScheduleInterval(d.intervalHours) : '已关闭'
+    d.enabled ? formatScheduleInterval(d.intervalHours) : t('settings.models.schedule.disabled')
   return scheduleRows.value.flatMap((row) => {
     const base = readSaved(saved, row.def)
     const changed =
@@ -243,7 +269,7 @@ async function saveSchedule() {
         tidy: toPayload(dreamDraft.tidy, baseTidy),
       },
     },
-    '定时计划已保存',
+    t('settings.models.schedule.saved'),
   )
 }
 
@@ -255,14 +281,22 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
     const res = await api.runDream({ mode })
     const title =
       res.status === 'queued'
-        ? `已将${label}加入后台队列${res.position ? `（第 ${res.position} 位）` : ''}`
+        ? res.position
+          ? t('settings.models.schedule.queuedWithPosition', { label, position: res.position })
+          : t('settings.models.schedule.queued', { label })
         : res.started
-          ? `已开始${label}`
-          : (res.reason ?? `${label}未启动`)
+          ? t('settings.models.schedule.started', { label })
+          : (res.reason ?? t('settings.models.schedule.notStarted', { label }))
     toast.add({ title, color: res.status === 'queued' || res.started ? 'success' : 'neutral' })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : `发起${label}失败`, color: 'error' })
+    toast.add({
+      title:
+        err instanceof ApiError
+          ? err.message
+          : t('settings.models.schedule.startFailed', { label }),
+      color: 'error',
+    })
   } finally {
     triggeringMode.value = null
   }
@@ -274,7 +308,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
   <ModelRoutingSettings v-else-if="section === 'routing'" v-model:dirty="dirtyModel" />
   <SettingsPaneShell
     v-else
-    title="定时计划"
+    :title="t('settings.models.schedule.title')"
     has-save-bar
     show-usage-link
     :status-pill="scheduleStatusPill"
@@ -293,13 +327,13 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
         variant="outline"
         :icon="icons.listChecks"
         :to="{ name: 'organize' }"
-        label="前往整理"
+        :label="t('settings.models.schedule.goOrganize')"
         class="shrink-0 whitespace-nowrap"
       />
     </template>
 
     <NoteLine v-if="!chatEnabled" tone="warning" flush>
-      尚未启用深度整理对话模型，定时整理开启后不会实际执行。
+      {{ t('settings.models.schedule.chatDisabledNotice') }}
       <template #actions>
         <UButton
           size="xs"
@@ -307,14 +341,18 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
           variant="outline"
           :icon="icons.sliders"
           :to="settingsRoute('routing')"
-          label="前往功能选用"
+          :label="t('settings.models.goRouting')"
         />
       </template>
     </NoteLine>
 
     <section class="k-section">
-      <SectionHeading title="自动整理周期" :icon="icons.clock" :level="2" />
-      <p class="section-lead">三种整理各自独立计时，生成的建议进入整理页待确认。</p>
+      <SectionHeading
+        :title="t('settings.models.schedule.sectionTitle')"
+        :icon="icons.clock"
+        :level="2"
+      />
+      <p class="section-lead">{{ t('settings.models.schedule.sectionLead') }}</p>
 
       <div class="schedule-list flex flex-col">
         <div
@@ -322,7 +360,10 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
           :key="row.key"
           class="schedule-row border-b border-default px-0.5 py-3.5"
         >
-          <USwitch v-model="row.draft.enabled" :aria-label="`启用定时${row.label}`" />
+          <USwitch
+            v-model="row.draft.enabled"
+            :aria-label="t('settings.models.schedule.enableSwitchAria', { label: row.label })"
+          />
           <div class="flex min-w-0 flex-col gap-0.5">
             <div class="inline-flex items-center gap-1.5">
               <UIcon
@@ -343,7 +384,8 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             >
               <template v-if="row.lastAt">
                 <span>
-                  上次：<time :datetime="row.lastAt" :title="formatTime(row.lastAt)">{{
+                  {{ t('settings.models.schedule.lastRunPrefix')
+                  }}<time :datetime="row.lastAt" :title="formatTime(row.lastAt)">{{
                     formatRelative(row.lastAt, now)
                   }}</time>
                 </span>
@@ -351,15 +393,14 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                   row.runSummary
                 }}</span>
               </template>
-              <span v-else>上次：尚未运行</span>
+              <span v-else>{{ t('settings.models.schedule.lastRunNever') }}</span>
               <template v-if="row.nextRun">
                 <span class="status-sep" aria-hidden="true">·</span>
                 <span>
-                  预计下次：<time
-                    :datetime="row.nextRun.iso"
-                    :title="formatTime(row.nextRun.iso)"
-                    >{{ row.nextRun.text }}</time
-                  >
+                  {{ t('settings.models.schedule.nextRunPrefix')
+                  }}<time :datetime="row.nextRun.iso" :title="formatTime(row.nextRun.iso)">{{
+                    row.nextRun.text
+                  }}</time>
                 </span>
               </template>
               <template v-if="row.latestRunLogRoute">
@@ -369,7 +410,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                   class="inline-flex items-center gap-1 text-xs text-primary"
                 >
                   <UIcon :name="icons.barChart" class="k-icon-12" aria-hidden="true" />
-                  <span>查看调用与用量</span>
+                  <span>{{ t('settings.models.schedule.viewUsage') }}</span>
                 </RouterLink>
               </template>
             </p>
@@ -378,17 +419,21 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             class="schedule-controls flex flex-wrap items-center justify-end gap-x-3.5 gap-y-2.5"
           >
             <div class="inline-flex items-center gap-1.5 tabular-nums">
-              <span class="text-xs whitespace-nowrap text-muted">每</span>
+              <span class="text-xs whitespace-nowrap text-muted">{{
+                t('settings.models.schedule.everyPrefix')
+              }}</span>
               <UInputNumber
                 v-model="row.draft.intervalHours"
                 :min="DREAM_INTERVAL_HOURS_MIN"
                 :max="DREAM_INTERVAL_HOURS_MAX"
                 :disabled="!row.draft.enabled"
-                :aria-label="`${row.label}间隔小时`"
+                :aria-label="t('settings.models.schedule.intervalInputAria', { label: row.label })"
                 size="sm"
                 class="w-28 pointer-coarse:w-32"
               />
-              <span class="text-xs whitespace-nowrap text-muted">小时</span>
+              <span class="text-xs whitespace-nowrap text-muted">{{
+                t('settings.models.schedule.hoursUnit')
+              }}</span>
               <span class="min-w-14 text-xs whitespace-nowrap text-dimmed">{{
                 formatHoursHuman(row.draft.intervalHours)
               }}</span>
@@ -401,7 +446,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
               :icon="icons.refresh"
               :loading="triggeringMode === row.mode"
               :disabled="!chatEnabled || Boolean(triggeringMode)"
-              label="立即运行"
+              :label="t('settings.models.schedule.runNow')"
               class="shrink-0 whitespace-nowrap"
               @click="triggerDreamNow(row.mode, row.label)"
             />

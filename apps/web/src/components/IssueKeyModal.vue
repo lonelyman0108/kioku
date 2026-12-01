@@ -3,6 +3,7 @@ import {
   BUILTIN_ENVS,
   KEY_NAME_MAX,
   KeyName,
+  localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type ApiKeyView,
@@ -15,6 +16,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useCopy } from '../composables/useCopy'
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { countMatchingCredentials } from '../keyFilters'
 import { envDisplayName } from '../labels'
@@ -65,11 +67,11 @@ const saving = ref(false)
 const error = ref<string | null>(null)
 const issued = ref<IssuedApiKeyResponse | null>(null)
 
-const realmModeOptions = [
-  { value: 'all' as const, label: '不限场域' },
-  { value: 'scoped' as const, label: '限定场域' },
-  { value: 'generic' as const, label: '仅通用记忆' },
-]
+const realmModeOptions = computed(() => [
+  { value: 'all' as const, label: t('settings.keys.realmAll') },
+  { value: 'scoped' as const, label: t('settings.keys.realmScoped') },
+  { value: 'generic' as const, label: t('settings.keys.realmGeneric') },
+])
 
 // 仅在开启「允许解析托管凭据」且抽屉打开时共享凭据元数据缓存，计算一行统计
 const credentialsQuery = useQuery({
@@ -228,9 +230,12 @@ function parseCustomSlug(
 ): { ok: true; value: string } | { ok: false; message: string } {
   const parsed = SceneSlug.safeParse(raw.trim())
   if (parsed.success) return { ok: true, value: parsed.data }
+  const issueMsg = parsed.error.issues[0]?.message
   return {
     ok: false,
-    message: parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _',
+    message: issueMsg
+      ? localizeContractMessage(issueMsg, activeLocale.value)
+      : t('settings.keys.modal.slugInvalid'),
   }
 }
 
@@ -353,7 +358,11 @@ function confirmDiscardAndClose() {
 
 const validationProblem = computed(() => {
   const parsed = KeyName.safeParse(form.name)
-  return parsed.success ? null : (parsed.error.issues[0]?.message ?? '请填写名称')
+  if (parsed.success) return null
+  const issueMsg = parsed.error.issues[0]?.message
+  return issueMsg
+    ? localizeContractMessage(issueMsg, activeLocale.value)
+    : t('settings.keys.modal.nameRequired')
 })
 
 async function submit() {
@@ -363,7 +372,7 @@ async function submit() {
       customEnvError.value ??
       customRealmError.value ??
       customFocusRealmError.value ??
-      '请先修正格式有误的自定义环境或场域'
+      t('settings.keys.modal.fixInvalidSlugs')
     return
   }
   if (props.editing && !isDirty.value) return
@@ -398,7 +407,7 @@ async function submit() {
       emit('saved', res.item)
     }
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '保存失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('settings.keys.modal.saveFailed')
   } finally {
     saving.value = false
   }
@@ -415,11 +424,15 @@ function closeOnce() {
   <USlideover
     :open="open && !issued"
     side="right"
-    :title="editing ? '编辑访问密钥' : '签发访问密钥'"
+    :title="editing ? t('settings.keys.modal.editTitle') : t('settings.keys.modal.issueTitle')"
     :description="
       editing
-        ? `${editing.prefix} · ${editing.lastUsedAt ? `最近使用 ${formatRelative(editing.lastUsedAt)}` : '尚未使用'}`
-        : '配置终端环境、场域边界与访问权限'
+        ? `${editing.prefix} · ${
+            editing.lastUsedAt
+              ? t('settings.keys.modal.lastUsed', { time: formatRelative(editing.lastUsedAt) })
+              : t('settings.keys.neverUsed')
+          }`
+        : t('settings.keys.modal.issueDesc')
     "
     :dismissible="!saving && !hasUnsavedChanges"
     :content="{ onOpenAutoFocus: onSlideoverOpenAutoFocus }"
@@ -435,18 +448,18 @@ function closeOnce() {
       <div class="drawer-sections">
         <!-- 基本资料 -->
         <section class="k-drawer-section drawer-sec">
-          <h3 class="drawer-sec-title">基本资料</h3>
-          <UFormField label="名称">
+          <h3 class="drawer-sec-title">{{ t('settings.keys.modal.sectionBasic') }}</h3>
+          <UFormField :label="t('settings.keys.modal.nameLabel')">
             <UInput
               ref="nameInputRef"
               v-model="form.name"
-              placeholder="例如 MacBook Claude Code"
+              :placeholder="t('settings.keys.modal.namePlaceholder')"
               class="w-full"
               :maxlength="KEY_NAME_MAX"
             />
           </UFormField>
 
-          <UFormField label="客户端类型">
+          <UFormField :label="t('settings.keys.modal.runtimeLabel')">
             <USelect
               v-model="form.runtimeFamily"
               :items="RUNTIME_OPTIONS"
@@ -469,7 +482,7 @@ function closeOnce() {
           <div class="space-y-1.5">
             <p class="section-caption">
               <UIcon :name="icons.env" class="k-icon-13" aria-hidden="true" />
-              <span>终端环境</span>
+              <span>{{ t('settings.keys.modal.envLabel') }}</span>
             </p>
             <div class="slug-chip-bar">
               <UButton
@@ -487,8 +500,8 @@ function closeOnce() {
                 <UInput
                   v-model="customEnv"
                   size="sm"
-                  placeholder="如 home-24"
-                  aria-label="自定义终端环境"
+                  :placeholder="t('settings.keys.modal.customEnvPlaceholder')"
+                  :aria-label="t('settings.keys.modal.customEnvAria')"
                   :color="customEnvError ? 'error' : undefined"
                   class="custom-slug-input"
                   @keydown.enter="onCustomSlugEnter($event, addEnv)"
@@ -504,33 +517,30 @@ function closeOnce() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addEnv"
                 >
-                  添加
+                  {{ t('settings.keys.modal.addAction') }}
                 </UButton>
               </div>
             </div>
             <p v-if="customEnvError" class="text-xs text-error" role="alert">
               {{ customEnvError }}
             </p>
-            <p class="text-xs text-muted">
-              可填系统名（mac、linux、win）或自定义主机标识（如
-              home-24）。多标签按任一命中；单机专用记忆若需隔离，仅标主机标识。
-            </p>
+            <p class="text-xs text-muted">{{ t('settings.keys.modal.envHelp') }}</p>
           </div>
         </section>
 
         <!-- 权限范围 -->
         <section class="k-drawer-section drawer-sec">
-          <h3 class="drawer-sec-title">权限范围</h3>
+          <h3 class="drawer-sec-title">{{ t('settings.keys.modal.sectionPermissions') }}</h3>
 
           <div class="realm-mode-field">
             <p class="section-caption">
               <UIcon :name="icons.realm" class="k-icon-13" aria-hidden="true" />
-              <span>允许场域边界</span>
+              <span>{{ t('settings.keys.modal.allowedRealmsLabel') }}</span>
             </p>
             <SegmentedChoice
               v-model="form.realmMode"
               :items="realmModeOptions"
-              label="允许场域边界"
+              :label="t('settings.keys.modal.allowedRealmsLabel')"
               compact
               class="realm-mode-choice"
             />
@@ -552,8 +562,8 @@ function closeOnce() {
                   <UInput
                     v-model="customRealm"
                     size="sm"
-                    placeholder="添加场域"
-                    aria-label="自定义允许场域"
+                    :placeholder="t('settings.keys.modal.customRealmPlaceholder')"
+                    :aria-label="t('settings.keys.modal.customRealmAria')"
                     :color="customRealmError ? 'error' : undefined"
                     class="custom-slug-input"
                     @keydown.enter="onCustomSlugEnter($event, addRealm)"
@@ -569,7 +579,7 @@ function closeOnce() {
                     class="shrink-0 whitespace-nowrap"
                     @click="addRealm"
                   >
-                    添加
+                    {{ t('settings.keys.modal.addAction') }}
                   </UButton>
                 </div>
               </div>
@@ -577,18 +587,18 @@ function closeOnce() {
                 {{ customRealmError }}
               </p>
               <p v-if="!form.allowedRealms.length" class="text-xs text-muted">
-                未勾选具体场域时等效于「仅通用记忆」，仅可访问未限定场域的通用记忆。
+                {{ t('settings.keys.modal.scopedEmptyHelp') }}
               </p>
             </div>
             <p v-else-if="form.realmMode === 'generic'" class="text-xs text-muted">
-              仅可访问未限定场域的通用记忆；托管凭据解析需限定具体场域或选择不限场域。
+              {{ t('settings.keys.modal.genericHelp') }}
             </p>
           </div>
 
           <div class="space-y-1.5">
             <p class="section-caption">
               <UIcon :name="icons.focus" class="k-icon-13" aria-hidden="true" />
-              <span>启动默认场域（可选）</span>
+              <span>{{ t('settings.keys.modal.focusRealmsLabel') }}</span>
             </p>
             <div class="slug-chip-bar">
               <UButton
@@ -606,8 +616,8 @@ function closeOnce() {
                 <UInput
                   v-model="customFocusRealm"
                   size="sm"
-                  placeholder="添加默认场域"
-                  aria-label="自定义启动默认场域"
+                  :placeholder="t('settings.keys.modal.customFocusPlaceholder')"
+                  :aria-label="t('settings.keys.modal.customFocusAria')"
                   :color="customFocusRealmError ? 'error' : undefined"
                   class="custom-slug-input"
                   @keydown.enter="onCustomSlugEnter($event, addFocusRealm)"
@@ -623,7 +633,7 @@ function closeOnce() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addFocusRealm"
                 >
-                  添加
+                  {{ t('settings.keys.modal.addAction') }}
                 </UButton>
               </div>
             </div>
@@ -631,42 +641,57 @@ function closeOnce() {
               {{ customFocusRealmError }}
             </p>
             <NoteLine v-if="outOfScopeFocusRealms.length" tone="warning" flush>
-              默认场域
-              {{ outOfScopeFocusRealms.join('、') }}
-              不在上方允许范围内，启动聚焦仅在允许场域内生效。
+              {{
+                t(
+                  outOfScopeFocusRealms.length === 1
+                    ? 'settings.keys.modal.focusOutOfScopeOne'
+                    : 'settings.keys.modal.focusOutOfScope',
+                  { realms: outOfScopeFocusRealms.join(t('settings.keys.listSep')) },
+                )
+              }}
             </NoteLine>
-            <p v-else class="text-xs text-muted">仅作会话启动与召回默认聚焦，不放宽允许场域。</p>
+            <p v-else class="text-xs text-muted">{{ t('settings.keys.modal.focusHelp') }}</p>
           </div>
 
           <div class="switch-stack">
             <div class="switch-row">
-              <USwitch v-model="form.canWrite" label="允许写入记忆" />
-              <p class="text-xs text-muted">
-                关闭后仅可检索记忆，不写入新记忆，也不自动记录会话摘要。
-              </p>
+              <USwitch v-model="form.canWrite" :label="t('settings.keys.modal.canWriteLabel')" />
+              <p class="text-xs text-muted">{{ t('settings.keys.modal.canWriteHelp') }}</p>
             </div>
 
             <div class="switch-row">
-              <USwitch v-model="form.canResolveCredentials" label="允许解析托管凭据" />
+              <USwitch
+                v-model="form.canResolveCredentials"
+                :label="t('settings.keys.modal.canResolveCredsLabel')"
+              />
               <p class="text-xs text-muted">
-                开启后可通过 <code class="font-mono">kioku run</code> 解析允许场域内的托管凭据。
+                {{ t('settings.keys.modal.canResolveCredsHelpBefore') }}
+                <code class="font-mono">kioku run</code>
+                {{ t('settings.keys.modal.canResolveCredsHelpAfter') }}
               </p>
               <p v-if="form.canResolveCredentials" class="cred-scope-line">
                 <template v-if="matchingCredentialCount !== null">
-                  按当前场域边界，匹配
+                  {{ t('settings.keys.modal.credMatchBefore') }}
                   <strong class="tabular-nums">{{ matchingCredentialCount }}</strong>
-                  条托管凭据 ·
+                  {{
+                    t(
+                      matchingCredentialCount === 1
+                        ? 'settings.keys.modal.credMatchAfterOne'
+                        : 'settings.keys.modal.credMatchAfter',
+                    )
+                  }}
+                  ·
                 </template>
                 <template v-else-if="credentialsQuery.isError.value">
-                  暂无法统计当前场域边界内的托管凭据 ·
+                  {{ t('settings.keys.modal.credMatchError') }} ·
                 </template>
-                <template v-else>正在统计当前场域边界内的托管凭据 · </template>
+                <template v-else>{{ t('settings.keys.modal.credMatchLoading') }} · </template>
                 <RouterLink
                   :to="{ name: 'credentials' }"
                   class="text-primary"
                   @click="open = false"
                 >
-                  前往凭据
+                  {{ t('settings.keys.modal.goCredentials') }}
                 </RouterLink>
               </p>
             </div>
@@ -677,11 +702,11 @@ function closeOnce() {
 
         <!-- 密钥安全（仅编辑现有密钥时展示） -->
         <section v-if="editing" class="k-drawer-section drawer-sec">
-          <h3 class="drawer-sec-title">密钥安全</h3>
+          <h3 class="drawer-sec-title">{{ t('settings.keys.modal.sectionSecurity') }}</h3>
           <div class="security-row">
             <div class="min-w-0">
-              <p class="text-sm font-medium">轮换访问密钥</p>
-              <p class="text-xs text-muted">生成新密钥并立即停用旧密钥。</p>
+              <p class="text-sm font-medium">{{ t('settings.keys.modal.rotateTitle') }}</p>
+              <p class="text-xs text-muted">{{ t('settings.keys.modal.rotateDesc') }}</p>
             </div>
             <UButton
               size="xs"
@@ -691,13 +716,15 @@ function closeOnce() {
               class="shrink-0 whitespace-nowrap"
               @click="emit('requestRotate', editing)"
             >
-              轮换
+              {{ t('settings.keys.rotateAction') }}
             </UButton>
           </div>
           <div class="security-row security-row-border">
             <div class="min-w-0">
-              <p class="text-sm font-medium text-error">吊销访问密钥</p>
-              <p class="text-xs text-muted">吊销后永久失效，不可恢复。</p>
+              <p class="text-sm font-medium text-error">
+                {{ t('settings.keys.modal.revokeTitle') }}
+              </p>
+              <p class="text-xs text-muted">{{ t('settings.keys.modal.revokeDesc') }}</p>
             </div>
             <UButton
               size="xs"
@@ -707,7 +734,7 @@ function closeOnce() {
               class="shrink-0 whitespace-nowrap"
               @click="emit('requestRevoke', editing)"
             >
-              吊销
+              {{ t('settings.keys.revokeAction') }}
             </UButton>
           </div>
         </section>
@@ -721,7 +748,7 @@ function closeOnce() {
         </span>
         <div class="flex items-center gap-2">
           <UButton color="neutral" variant="ghost" :disabled="saving" @click="requestClose">
-            取消
+            {{ t('common.cancel') }}
           </UButton>
           <UButton
             :icon="icons.check"
@@ -729,7 +756,7 @@ function closeOnce() {
             :disabled="Boolean(validationProblem) || (Boolean(editing) && !isDirty)"
             @click="submit"
           >
-            {{ editing ? '保存更改' : '签发访问密钥' }}
+            {{ editing ? t('settings.keys.modal.saveChanges') : t('settings.keys.issueAction') }}
           </UButton>
         </div>
       </div>
@@ -739,16 +766,14 @@ function closeOnce() {
   <!-- 一次性明文访问密钥展示期间禁止遮罩、Esc 或右上角关闭，只能点确认 -->
   <UModal
     :open="issued !== null"
-    title="访问密钥已签发"
+    :title="t('settings.keys.modal.issuedTitle')"
     :dismissible="false"
     :close="false"
     :ui="{ content: 'max-w-lg sm:max-w-lg' }"
   >
     <template #body>
       <div v-if="issued" class="space-y-4">
-        <NoteLine tone="warning">
-          明文访问密钥仅显示这一次，关闭后无法再次查看，请立即复制保存。
-        </NoteLine>
+        <NoteLine tone="warning">{{ t('settings.keys.modal.issuedWarning') }}</NoteLine>
         <div class="k-secret-box">
           <code class="k-secret-code">{{ issued.key }}</code>
           <UButton
@@ -757,25 +782,27 @@ function closeOnce() {
             variant="outline"
             :icon="icons.copy"
             class="shrink-0 whitespace-nowrap"
-            @click="copy(issued.key, { success: '已复制访问密钥' })"
+            @click="copy(issued.key, { success: t('settings.keys.modal.issuedCopied') })"
           >
-            复制
+            {{ t('common.copy') }}
           </UButton>
         </div>
       </div>
     </template>
     <template #footer>
       <div class="flex w-full justify-end">
-        <UButton :icon="icons.check" @click="closeOnce">已保存，关闭</UButton>
+        <UButton :icon="icons.check" @click="closeOnce">{{
+          t('settings.keys.savedClose')
+        }}</UButton>
       </div>
     </template>
   </UModal>
 
   <ConsequenceModal
     :open="discardConfirmOpen"
-    title="放弃未保存的密钥配置？"
-    :consequences="['关闭后当前填写或修改的访问密钥配置将丢失。']"
-    action="放弃并关闭"
+    :title="t('settings.keys.modal.discardTitle')"
+    :consequences="[t('settings.keys.modal.discardConsequence')]"
+    :action="t('settings.keys.modal.discardAction')"
     :action-icon="icons.cancel"
     @confirm="confirmDiscardAndClose"
     @close="discardConfirmOpen = false"
