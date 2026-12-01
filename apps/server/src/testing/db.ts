@@ -18,6 +18,7 @@ import type { Keyring, MasterKey } from '../crypto/keyring'
 import { connect, type Database, type Db, type Tx } from '../db/client'
 import { runMigrations } from '../db/migrate'
 import { accounts, apiKeys } from '../db/schema'
+import { resetRecentTurnHashCacheForTest } from '../extraction/rollingEpisode'
 import type { Deps } from '../http/env'
 import { loadModelCatalog, saveModelCatalog } from '../models/store'
 import { testWorkers, workerDatabaseUrl } from './workers'
@@ -43,6 +44,7 @@ export async function openTestDatabase(): Promise<Database> {
 
 export async function resetDatabase(database: Database): Promise<void> {
   resetLoginLimitsForTest()
+  resetRecentTurnHashCacheForTest()
   await database.db.execute(
     sql`truncate accounts, api_keys, device_grants, entries, credentials, turn_buffer, dream_suggestions, model_call_logs, model_usage_daily, settings cascade`,
   )

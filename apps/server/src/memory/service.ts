@@ -21,7 +21,6 @@ import {
   redirectWikiLinksInContent,
   resolveBootMode,
   REVISABLE_DREAM_KINDS,
-  serializeEpisodeSignals,
   type ApplySuggestionRequest,
   type ApplySuggestionResponse,
   type BatchApplySuggestionResult,
@@ -110,6 +109,7 @@ import { runSingleCrossCheck } from '../extraction/crossMemory'
 import { suggestionFingerprint } from '../extraction/dream'
 import { parseSecretWarnings } from '../extraction/dreamPrompt'
 import { canFlowRealmInto, sameRealms } from '../extraction/dreamPrompt'
+import { writeEpisodeRecord, type WriteEpisodeRecordInput } from '../extraction/rollingEpisode'
 import {
   previewSingleTidy as runPreviewSingleTidy,
   type PreviewSingleTidyOptions,
@@ -169,7 +169,6 @@ type EntryRow = typeof entries.$inferSelect
 const VALID_TO_MIN_AHEAD_MS = 60_000
 const HISTORY_LIMIT = 200
 const RECENT_HISTORY_LIMIT = 5
-const EPISODE_TTL_DAYS = 14
 const TIDY_AFFECTING_FIELDS = new Set([
   'title',
   'summary',
@@ -748,6 +747,8 @@ export class EntryService {
             : existing.validTo
       const nextDeviceKey = promoting ? null : existing.deviceKey
       const nextProjectSlug = promoting ? null : existing.projectSlug
+      const nextSessionId = promoting ? null : existing.sessionId
+      const nextEpisodeTurnHashes = promoting ? null : existing.episodeTurnHashes
       const nextVersion = existing.version + 1
       const searchTags = buildSearchTags({
         shortId: existing.shortId,
@@ -805,6 +806,8 @@ export class EntryService {
           topics: nextTopics,
           deviceKey: nextDeviceKey,
           projectSlug: nextProjectSlug,
+          sessionId: nextSessionId,
+          episodeTurnHashes: nextEpisodeTurnHashes,
           searchTags,
           validTo: nextValidTo,
           verifiedAt: nextVerifiedAt,
@@ -1087,6 +1090,7 @@ export class EntryService {
           projects: snap.projects,
           runtimes: snap.runtimes,
           topics: snap.topics,
+          ...(nextKind === 'entry' ? { sessionId: null, episodeTurnHashes: null } : {}),
           searchTags,
           validTo: nextValidTo,
           verifiedAt: snap.verifiedAt ? new Date(snap.verifiedAt) : existing.verifiedAt,
@@ -1548,86 +1552,16 @@ export class EntryService {
     return { groupBy: query.groupBy, groups, truncated }
   }
 
+  enqueueEmbed(entryId: string): void {
+    this.jobs?.enqueueEmbed(entryId)
+  }
+
   // 写入编码会话摘要：deviceKey 与 projectSlug 统一存空串 '' 而非 NULL，保证部分索引命中
-  async writeEpisode(input: {
-    title: string
-    content: string
-    deviceKey?: string
-    projectSlug?: string
-    envs?: readonly string[]
-    realms?: readonly string[]
-    projects?: readonly string[]
-    facts?: readonly string[]
-    directives?: readonly string[]
-    ttlDays?: number
-    locale?: Locale
-  }): Promise<EntryView> {
-    const locale = input.locale ?? DEFAULT_LOCALE
-    const ttlDays = input.ttlDays ?? EPISODE_TTL_DAYS
-    const envs = normalizeSlugList(input.envs)
-    const realms = normalizeSlugList(input.realms)
-    const projectSlug = (input.projectSlug ?? '').trim()
-    const deviceKey = (input.deviceKey ?? '').trim()
-    const projects = normalizeSlugList([
-      ...(input.projects ?? []),
-      ...(projectSlug ? [projectSlug] : []),
-    ])
-    const disclosure = serializeEpisodeSignals({
-      facts: input.facts,
-      directives: input.directives,
-    })
-
-    const row = await withTx(this.db, async (tx, now) => {
-      const validTo = new Date(now.getTime() + ttlDays * 86_400_000)
-      const { value: inserted } = await insertWithAllocatedShortId(tx, async (sp, shortId) => {
-        const title = deriveEntryTitle(input.title, input.content, shortId)
-        const searchTags = buildSearchTags({ shortId, envs, realms, projects })
-        const [created] = await sp
-          .insert(entries)
-          .values({
-            shortId,
-            kind: 'episode',
-            title,
-            summary: null,
-            content: input.content,
-            disclosure,
-            isPinned: false,
-            bootMode: 'none',
-            envs,
-            realms,
-            projects,
-            runtimes: [],
-            topics: [],
-            deviceKey,
-            projectSlug,
-            searchTags,
-            validTo,
-            verifiedAt: now,
-            lastChangeSummary: null,
-            version: 1,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning()
-        return created!
-      })
-
-      await tx.insert(entryEvents).values({
-        entryId: inserted.id,
-        eventType: 'create',
-        actor: 'extraction',
-        changeSummary: t(locale, 'memory.autoExtractEpisodeSummary'),
-        snapshot: toSnapshot(inserted),
-        createdAt: now,
-      })
-      return inserted
-    })
-
-    // 仅对包含结构化偏好/事实信号的会话摘要触发信号定向向量化
-    if (disclosure) {
+  async writeEpisode(input: WriteEpisodeRecordInput): Promise<EntryView> {
+    const { row, shouldEmbed } = await writeEpisodeRecord(this.db, input)
+    if (shouldEmbed) {
       this.jobs?.enqueueEmbed(row.id)
     }
-
     return toEntryView(row)
   }
 

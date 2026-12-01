@@ -75,6 +75,9 @@ import {
   type ReconcileSourceItem,
 } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import { countDistinctHabitSessions } from './rollingEpisode'
+
+export { countDistinctHabitSessions }
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -99,7 +102,6 @@ const HABIT_COSINE_THRESHOLD = 0.78
 const HABIT_CLUSTER_MAX_SIZE = 6
 const HABIT_CANDIDATES_MAX = 120
 const HABIT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
-const HABIT_SESSION_GAP_MS = 2 * 60 * 60 * 1000
 const HABIT_MIN_DISTINCT_SESSIONS = 2
 const HABIT_TARGETS_MAX = 3
 const HABIT_TARGET_MIN_COSINE = 0.55
@@ -262,37 +264,6 @@ async function loadExistingSuggestions(db: Db): Promise<ExistingSuggestionsIndex
   }
 }
 
-// 估算一组会话摘要覆盖的独立会话次数：不同设备或项目直接记为独立会话，同设备同项目需相邻两次落桶间隔 ≥ 2 小时（避免单次长会话多次落桶误判，也避免跨 UTC 零点误拆）
-export function countDistinctHabitSessions(
-  rows: readonly Pick<EntryRow, 'deviceKey' | 'projectSlug' | 'createdAt'>[],
-): number {
-  if (!rows.length) return 0
-  const byBucket = new Map<string, number[]>()
-  for (const row of rows) {
-    const key = `${row.deviceKey?.trim().toLowerCase() ?? ''}\0${row.projectSlug?.trim().toLowerCase() ?? ''}`
-    let list = byBucket.get(key)
-    if (!list) {
-      list = []
-      byBucket.set(key, list)
-    }
-    list.push(row.createdAt.getTime())
-  }
-  let total = 0
-  for (const timestamps of byBucket.values()) {
-    timestamps.sort((a, b) => a - b)
-    let prev = timestamps[0]!
-    total++
-    for (let i = 1; i < timestamps.length; i++) {
-      const ts = timestamps[i]!
-      if (ts - prev >= HABIT_SESSION_GAP_MS) {
-        total++
-      }
-      prev = ts
-    }
-  }
-  return total
-}
-
 export function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
   if (!a.length || a.length !== b.length) return 0
   let dot = 0
@@ -344,7 +315,8 @@ export function habitClusterDiscriminator(
 
 // 对同场域且带偏好信号的会话摘要边做受限团聚簇（簇内成对相似且同场域），并强制要求至少跨 HABIT_MIN_DISTINCT_SESSIONS 次独立会话
 export function buildHabitClusters<
-  T extends Pick<EntryRow, 'id' | 'realms' | 'deviceKey' | 'projectSlug' | 'createdAt'>,
+  T extends Pick<EntryRow, 'id' | 'realms' | 'deviceKey' | 'projectSlug' | 'createdAt'> &
+    Partial<Pick<EntryRow, 'sessionId'>>,
 >(episodes: readonly T[], edges: readonly { a: string; b: string; score: number }[]): T[][] {
   const byId = new Map(episodes.map((ep) => [ep.id, ep]))
   const sorted = [...edges].sort((x, y) => y.score - x.score)

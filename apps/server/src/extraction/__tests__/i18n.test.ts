@@ -2,7 +2,7 @@ import type { CaptureCandidate } from '@kioku/contracts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Db } from '../../db/client'
-import { entries, settings } from '../../db/schema'
+import { apiKeys, entries, settings, turnBuffer } from '../../db/schema'
 import type { Deps } from '../../http/env'
 import { MemoryError } from '../../memory/errors'
 import type { EntryService } from '../../memory/service'
@@ -68,7 +68,11 @@ import {
   type DreamPromptItem,
 } from '../dreamPrompt'
 import { extractEpisodeBatch } from '../extract'
-import { buildEpisodeMessages, evaluateEpisodeResponse } from '../prompt'
+import {
+  buildEpisodeMessages,
+  buildRollingEpisodeMessages,
+  evaluateEpisodeResponse,
+} from '../prompt'
 import { buildReviseSuggestionMessages, type ReviseSourceEntry } from '../reviseSuggestion'
 import { previewSingleTidy } from '../singleTidy'
 
@@ -149,6 +153,23 @@ describe('整理、抽取与随手记提示词三语本地化', () => {
             sessionId: 'sess-1',
             userText: 'Set up Postgres pooling',
             replyText: 'Configured max=20 in pool options',
+          },
+        ],
+        { projectSlug: 'kioku', deviceKey: 'dev-mac', deviceName: 'MacBook' },
+        locale,
+      )
+      const rollingEpMsgs = buildRollingEpisodeMessages(
+        {
+          title: 'Pool setup',
+          summary: 'Configured Postgres max pool to 20.',
+          facts: ['Postgres max pool is 20'],
+          directives: ['Keep pool settings explicit'],
+        },
+        [
+          {
+            sessionId: 'sess-1',
+            userText: 'Also enable idle timeout 30s',
+            replyText: 'Set idle_timeout to 30 seconds.',
           },
         ],
         { projectSlug: 'kioku', deviceKey: 'dev-mac', deviceName: 'MacBook' },
@@ -288,6 +309,7 @@ describe('整理、抽取与随手记提示词三语本地化', () => {
 
       const allPrompts: ChatMessage[][] = [
         epMsgs,
+        rollingEpMsgs,
         dreamMsgs,
         clusterMsgs,
         linkMsgs,
@@ -562,29 +584,47 @@ describe('整理、抽取与随手记提示词三语本地化', () => {
             if (table === settings) {
               return { where: () => ({ limit: async () => [{ value: { locale } }] }) }
             }
-            return {
-              where: () => ({
-                orderBy: async () => [
-                  {
-                    id: 1,
-                    keyId: '00000000-0000-4000-8000-000000000010',
-                    sessionId: 'sess-1',
-                    userText: 'Configure database connection pool size',
-                    replyText: 'Updated Postgres pool max to 20 connections.',
-                    createdAt: new Date('2026-10-10T00:00:00Z'),
-                  },
-                ],
-                limit: async () => [
+            if (table === turnBuffer) {
+              return {
+                where: () => ({
+                  orderBy: async () => [
+                    {
+                      id: 1,
+                      keyId: '00000000-0000-4000-8000-000000000010',
+                      sessionId: 'sess-1',
+                      turnHash: null,
+                      deviceKey: 'dev-mac',
+                      projectSlug: 'kioku',
+                      userText: 'Configure database connection pool size',
+                      replyText: 'Updated Postgres pool max to 20 connections.',
+                      createdAt: new Date('2026-10-10T00:00:00Z'),
+                    },
+                  ],
+                }),
+              }
+            }
+            if (table === apiKeys) {
+              return {
+                where: async () => [
                   {
                     id: '00000000-0000-4000-8000-000000000010',
                     name: 'Work MacBook',
-                    runtimeFamily: 'claudecode',
+                    envs: [],
                     allowedRealms: ['work'],
                     focusRealms: ['work'],
                   },
                 ],
-              }),
+              }
             }
+            if (table === entries) {
+              return {
+                where: () =>
+                  Object.assign(Promise.resolve([]), {
+                    orderBy: () => ({ limit: async () => [] }),
+                  }),
+              }
+            }
+            return { where: () => Promise.resolve([]) }
           },
         })),
         delete: vi.fn(() => ({ where: async () => [] })),

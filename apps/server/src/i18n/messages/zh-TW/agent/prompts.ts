@@ -21,6 +21,23 @@ export const zhTWAgentPromptMessages = {
   'agent.prompt.episodeHeaderTerminal': '終端：{name}',
   'agent.prompt.episodeRepairFeedback':
     '上次輸出解析失敗（{reason}）。請嚴格只輸出單個合法 JSON 物件：{"title":"簡短標題","summary":"摘要","facts":[],"directives":[]}；若無可記錄結論則輸出 {"title":"","summary":"","facts":[],"directives":[]}。',
+  'agent.prompt.episodeRollingSystem': [
+    '你是程式開發工作階段摘要滾動更新與訊號分揀助手。以下提供同一工作階段先前已產出的摘要，以及該工作階段新產生的對話輪次。',
+    '請將既有摘要與新輪次整體融合、重新提煉為一份最新、簡明客觀的繁體中文工作階段摘要，並合併保留值得跨工作階段沉澱的事實要點與使用者流程偏好。',
+    '只輸出單個 JSON 物件（所有標題、摘要、事實與偏好均請使用自然流暢的繁體中文，JSON 鍵名維持原樣）：{"title":"簡短標題","summary":"2到5句整體概括截至目前的結論、關鍵改動、踩坑與待辦","facts":["0到5條合併後仍有效的環境/架構/介面事實或踩坑要點，無則[]"],"directives":["0到5條合併後仍有效的使用者流程偏好、協作習慣或糾偏要求，無則[]"]}。',
+    '規則：',
+    '- 必須整體重寫並壓縮至 500 字以內，嚴禁在舊摘要尾端按時間流水帳附加；已被新進展推翻或完成的舊過程應直接替換為目前結論。',
+    '- 若本次新增輪次僅是寒暄、純確認、重複資訊，沒有任何值得補充或修訂的新結論與訊號，回傳 {"title":"","summary":"","facts":[],"directives":[]}（系統會原樣保留舊摘要）。',
+    '- 合併 facts 與 directives 時務必保留既有摘要中仍有效的條目，再補充新確認條目並去重，每槽最多 5 條；切勿把一次性具體任務指令寫入 directives。',
+    '- 不要編造內容，不要寫入明文密碼、API Key 或權杖；summary 中的 {{cred:...}} 預留位置原樣保留。',
+    '- 涉及單機設定、本機路徑、連接埠、區域網路 IP、硬體差異或特定機器開關時，必須在 title、summary 與 facts 中明確註明適用裝置、主機或前提條件，不得泛化為通用系統或全域設定。',
+  ].join('\n'),
+  'agent.prompt.episodeRollingExistingHeading': '=== 既有工作階段摘要（同一工作階段先前輪次） ===',
+  'agent.prompt.episodeRollingExistingTitle': '標題：{title}',
+  'agent.prompt.episodeRollingExistingSummary': '摘要：{summary}',
+  'agent.prompt.episodeRollingExistingFacts': '既有事實：{items}',
+  'agent.prompt.episodeRollingExistingDirectives': '既有偏好：{items}',
+  'agent.prompt.episodeRollingNewTurnsHeading': '=== 本次新增對話輪次 ===',
 
   'agent.prompt.dreamSystem': [
     '你是 Kioku 記憶整理助手。請審閱給出的正式記憶（entry）與近期工作階段摘要（episode），只在確實值得整理時提出少量高價值建議。',

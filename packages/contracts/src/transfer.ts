@@ -436,6 +436,7 @@ export const KiokuExportEntry = z.object({
   topics: TopicList.default([]),
   deviceKey: z.string().max(128).nullable().optional(),
   projectSlug: z.string().max(128).nullable().optional(),
+  sessionId: z.string().max(200).nullable().optional(),
   validTo: ValidTo.nullable().optional(),
   verifiedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   lastChangeSummary: ChangeSummary.nullable().optional(),

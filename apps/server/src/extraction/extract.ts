@@ -1,4 +1,5 @@
-import { and, asc, eq, lte } from 'drizzle-orm'
+import { normalizeSlugList, parseEpisodeSignals, type Locale } from '@kioku/contracts'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import { resolveAllowedRealmsWithFocus } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
@@ -6,17 +7,37 @@ import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
 import { t } from '../i18n'
 import type { EntryService } from '../memory/service'
-import { chatComplete } from '../models/client'
+import { chatComplete, type ChatMessage, type ModelConnection } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
 import type { BufferedBucket } from './buffer'
 import { buildSemanticRepairMessages } from './dreamPrompt'
-import { buildEpisodeMessages, evaluateEpisodeResponse, safeLoadInstanceLocale } from './prompt'
+import {
+  buildEpisodeMessages,
+  buildRollingEpisodeMessages,
+  evaluateEpisodeResponse,
+  safeLoadInstanceLocale,
+  type EpisodeParseResult,
+  type EpisodePromptContext,
+} from './prompt'
+import {
+  commitRollingEpisodeUpdate,
+  computeTurnHash,
+  consumeSkippedTurnGroup,
+  findActiveRollingAnchor,
+  loadConsumedSessionTurnHashes,
+  normalizeSessionId,
+  rememberRecentTurnHashes,
+  RollingEpisodeConflictError,
+} from './rollingEpisode'
 
 export interface ExtractionOutcome {
   turns: number
   createdShortId: string | null
+  createdShortIds?: string[]
   skippedReason?: string
 }
+
+type TurnBufferRow = typeof turnBuffer.$inferSelect
 
 const TRIVIAL_ACK_REPLY_MAX_NON_WS_CHARS = 24
 const TRIVIAL_NON_MEANINGFUL_RE = /[\s\p{P}\p{S}]+/gu
@@ -40,7 +61,7 @@ function isPureAckOrGreetingText(text: string): boolean {
   return TRIVIAL_ACK_TEXT_RE.test(cleaned)
 }
 
-// 聚批结算时若全桶仅含 1 轮且属近空输入或纯礼貌寒暄短回复，则跳过以节省模型调用，避免误删简短中文偏好与指令
+// 聚批结算时若全组仅含 1 轮且属近空输入或纯礼貌寒暄短回复，则跳过以节省模型调用，避免误删简短中文偏好与指令
 export function isTrivialSingleTurnBucket(
   rows: readonly { userText: string; replyText: string }[],
 ): boolean {
@@ -63,89 +84,27 @@ export function isTrivialSingleTurnBucket(
   return false
 }
 
-// 从指定 (device_key, project_slug) 缓冲桶生成一条会话摘要（episode），并清理已消费轮次
-export async function extractEpisodeBatch(
-  db: Db,
-  masterKey: MasterKey | null,
-  entryService: EntryService,
-  bucket: BufferedBucket,
+interface TurnGroup {
+  sessionId: string
+  realms: string[]
+  rows: TurnBufferRow[]
+  envs: string[]
+  deviceName: string
+  apiKeyId: string
+}
+
+async function callFastEpisodeModel(
+  conn: ModelConnection,
+  messages: ChatMessage[],
+  locale: Locale,
+  baseCallContext: {
+    purpose: 'extract_episode'
+    triggerSource: 'agent_lifecycle'
+    apiKeyId: string
+    jobId?: string
+  },
   signal?: AbortSignal,
-  jobId?: string,
-): Promise<ExtractionOutcome> {
-  const conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
-  if (!conn) return { turns: 0, createdShortId: null, skippedReason: 'no_chat_model' }
-
-  const rows = await db
-    .select()
-    .from(turnBuffer)
-    .where(
-      and(
-        eq(turnBuffer.deviceKey, bucket.deviceKey),
-        eq(turnBuffer.projectSlug, bucket.projectSlug),
-      ),
-    )
-    .orderBy(asc(turnBuffer.id))
-
-  if (!rows.length) return { turns: 0, createdShortId: null, skippedReason: 'empty' }
-
-  const lastRow = rows.at(-1)!
-  if (isTrivialSingleTurnBucket(rows)) {
-    await db
-      .delete(turnBuffer)
-      .where(
-        and(
-          eq(turnBuffer.deviceKey, bucket.deviceKey),
-          eq(turnBuffer.projectSlug, bucket.projectSlug),
-          lte(turnBuffer.id, lastRow.id),
-        ),
-      )
-    return { turns: rows.length, createdShortId: null, skippedReason: 'trivial_turn' }
-  }
-
-  // 按原密钥 ID 读取终端名、环境、焦点场域与场域边界（不过滤 revokedAt），避免密钥在去抖窗口内轮换或吊销时丢失终端身份与场域隔离
-  const [keyRow] = await db
-    .select({
-      name: apiKeys.name,
-      envs: apiKeys.envs,
-      allowedRealms: apiKeys.allowedRealms,
-      focusRealms: apiKeys.focusRealms,
-    })
-    .from(apiKeys)
-    .where(eq(apiKeys.id, lastRow.keyId))
-    .limit(1)
-
-  if (!keyRow) {
-    await db
-      .delete(turnBuffer)
-      .where(
-        and(
-          eq(turnBuffer.deviceKey, bucket.deviceKey),
-          eq(turnBuffer.projectSlug, bucket.projectSlug),
-          lte(turnBuffer.id, lastRow.id),
-        ),
-      )
-    return { turns: rows.length, createdShortId: null, skippedReason: 'key_missing' }
-  }
-
-  const locale = await safeLoadInstanceLocale(db)
-  const deviceName = keyRow.name?.trim() ?? ''
-  const messages = buildEpisodeMessages(
-    rows,
-    {
-      ...(bucket.projectSlug ? { projectSlug: bucket.projectSlug } : {}),
-      ...(bucket.deviceKey ? { deviceKey: bucket.deviceKey } : {}),
-      ...(deviceName ? { deviceName } : {}),
-    },
-    locale,
-  )
-
-  const baseCallContext = {
-    purpose: 'extract_episode' as const,
-    triggerSource: 'agent_lifecycle' as const,
-    apiKeyId: lastRow.keyId,
-    ...(jobId ? { jobId } : {}),
-  }
-
+): Promise<EpisodeParseResult> {
   const result = await chatComplete(conn, messages, {
     temperature: 0.2,
     jsonMode: true,
@@ -177,42 +136,394 @@ export async function extractEpisodeBatch(
     })
     evaluated = evaluateEpisodeResponse(retryResult.content, locale)
   }
+  return evaluated
+}
 
-  // 解析仍失败时保留 turn_buffer 并抛错交由队列重试，避免丢弃未消费对话轮次
-  if (evaluated.status === 'invalid') {
-    throw new Error(t(locale, 'agent.dream.extractInvalidOutput', { reason: evaluated.reason }))
-  }
+// 从指定缓冲桶按 (sessionId, realms) 严格安全拆组生成或滚动更新会话摘要（episode），并同事务清理已消费轮次
+export async function extractEpisodeBatch(
+  db: Db,
+  masterKey: MasterKey | null,
+  entryService: EntryService,
+  bucket: BufferedBucket,
+  signal?: AbortSignal,
+  jobId?: string,
+): Promise<ExtractionOutcome> {
+  const conn = await loadResolvedModelForSlot(db, masterKey, 'fast')
+  if (!conn) return { turns: 0, createdShortId: null, skippedReason: 'no_chat_model' }
 
-  await db
-    .delete(turnBuffer)
-    .where(
-      and(
-        eq(turnBuffer.deviceKey, bucket.deviceKey),
-        eq(turnBuffer.projectSlug, bucket.projectSlug),
-        lte(turnBuffer.id, lastRow.id),
-      ),
+  const scopedSessionId =
+    bucket.sessionId !== undefined ? normalizeSessionId(bucket.sessionId) : undefined
+  const bucketFilter =
+    scopedSessionId !== undefined
+      ? and(
+          eq(turnBuffer.deviceKey, bucket.deviceKey),
+          eq(turnBuffer.projectSlug, bucket.projectSlug),
+          eq(turnBuffer.sessionId, scopedSessionId),
+        )
+      : and(
+          eq(turnBuffer.deviceKey, bucket.deviceKey),
+          eq(turnBuffer.projectSlug, bucket.projectSlug),
+        )
+
+  const rows = await db.select().from(turnBuffer).where(bucketFilter).orderBy(asc(turnBuffer.id))
+
+  if (!rows.length) return { turns: 0, createdShortId: null, skippedReason: 'empty' }
+
+  // 查全桶 distinct keyId（不过滤 revokedAt），逐行计算 effectiveRealms，彻底杜绝跨场域或跨会话混入同一提示词
+  const distinctKeyIds = [...new Set(rows.map((r) => r.keyId))]
+  const keyRows = await db
+    .select({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      envs: apiKeys.envs,
+      allowedRealms: apiKeys.allowedRealms,
+      focusRealms: apiKeys.focusRealms,
+    })
+    .from(apiKeys)
+    .where(inArray(apiKeys.id, distinctKeyIds))
+
+  const keyById = new Map(keyRows.map((k) => [k.id, k]))
+  const orphanedIds: number[] = []
+  const groupMap = new Map<string, TurnGroup>()
+  const groupEnvSets = new Map<string, Set<string>>()
+
+  for (const row of rows) {
+    const keyRow = keyById.get(row.keyId)
+    if (!keyRow) {
+      orphanedIds.push(row.id)
+      continue
+    }
+    const sessionId = normalizeSessionId(row.sessionId)
+    const effectiveRealms = normalizeSlugList(
+      resolveAllowedRealmsWithFocus(keyRow.allowedRealms, keyRow.focusRealms),
     )
-
-  if (evaluated.status === 'empty') {
-    return { turns: rows.length, createdShortId: null, skippedReason: 'no_summary' }
+    const groupKey = `${sessionId}\0${effectiveRealms.join(',')}`
+    let group = groupMap.get(groupKey)
+    let envSet = groupEnvSets.get(groupKey)
+    if (!group || !envSet) {
+      group = {
+        sessionId,
+        realms: effectiveRealms,
+        rows: [],
+        envs: [],
+        deviceName: '',
+        apiKeyId: row.keyId,
+      }
+      envSet = new Set<string>()
+      groupMap.set(groupKey, group)
+      groupEnvSets.set(groupKey, envSet)
+    }
+    group.rows.push(row)
+    group.apiKeyId = row.keyId
+    group.deviceName = keyRow.name?.trim() ?? ''
+    for (const env of keyRow.envs ?? []) {
+      if (!envSet.has(env)) {
+        envSet.add(env)
+        group.envs.push(env)
+      }
+    }
   }
 
-  const hasSignals = evaluated.data.facts.length > 0 || evaluated.data.directives.length > 0
-  const created = await entryService.writeEpisode({
-    title: evaluated.data.title,
-    content: evaluated.data.summary,
-    deviceKey: bucket.deviceKey,
-    projectSlug: bucket.projectSlug,
-    envs: keyRow.envs,
-    realms: resolveAllowedRealmsWithFocus(keyRow.allowedRealms, keyRow.focusRealms),
-    projects: bucket.projectSlug ? [bucket.projectSlug] : [],
-    ...(hasSignals
-      ? {
-          facts: evaluated.data.facts,
-          directives: evaluated.data.directives,
-        }
-      : {}),
-  })
+  if (orphanedIds.length > 0) {
+    await db.delete(turnBuffer).where(inArray(turnBuffer.id, orphanedIds))
+  }
 
-  return { turns: rows.length, createdShortId: created.shortId }
+  const groups = [...groupMap.values()]
+  if (!groups.length) {
+    return { turns: rows.length, createdShortId: null, skippedReason: 'key_missing' }
+  }
+
+  let cachedLocale: Locale | null = null
+  const getLocale = async (): Promise<Locale> => {
+    if (cachedLocale === null) {
+      cachedLocale = await safeLoadInstanceLocale(db)
+    }
+    return cachedLocale
+  }
+
+  const createdShortIds: string[] = []
+  let lastSkippedReason: string | undefined
+
+  for (const group of groups) {
+    if (signal?.aborted) break
+
+    const groupRowIds = group.rows.map((r) => r.id)
+    const seenHashes = new Set<string>()
+    const dedupedRows: Array<{ row: TurnBufferRow; hash: string }> = []
+    for (const row of group.rows) {
+      const hash = row.turnHash?.trim() || computeTurnHash(row.userText, row.replyText)
+      if (seenHashes.has(hash)) continue
+      seenHashes.add(hash)
+      dedupedRows.push({ row, hash })
+    }
+    const allGroupHashes = [...seenHashes]
+
+    // 喂模型前按近 24h episode_turn_hashes 做二次复核，并发双发或跨 flush 重放直接跳过模型调用
+    const consumedHashes = group.sessionId
+      ? await loadConsumedSessionTurnHashes(
+          db,
+          bucket.deviceKey,
+          bucket.projectSlug,
+          group.sessionId,
+          allGroupHashes,
+        )
+      : new Set<string>()
+    const freshRows = dedupedRows.filter((item) => !consumedHashes.has(item.hash)).map((i) => i.row)
+
+    if (!freshRows.length) {
+      await consumeSkippedTurnGroup(db, {
+        deviceKey: bucket.deviceKey,
+        projectSlug: bucket.projectSlug,
+        sessionId: group.sessionId,
+        consumeTurnBufferIds: groupRowIds,
+        turnHashes: [],
+      })
+      rememberRecentTurnHashes(
+        bucket.deviceKey,
+        bucket.projectSlug,
+        group.sessionId,
+        allGroupHashes,
+      )
+      lastSkippedReason = 'duplicate_turn'
+      continue
+    }
+
+    if (isTrivialSingleTurnBucket(freshRows)) {
+      await consumeSkippedTurnGroup(db, {
+        deviceKey: bucket.deviceKey,
+        projectSlug: bucket.projectSlug,
+        sessionId: group.sessionId,
+        consumeTurnBufferIds: groupRowIds,
+        turnHashes: [],
+      })
+      rememberRecentTurnHashes(
+        bucket.deviceKey,
+        bucket.projectSlug,
+        group.sessionId,
+        allGroupHashes,
+      )
+      lastSkippedReason = 'trivial_turn'
+      continue
+    }
+
+    const locale = await getLocale()
+    const promptContext: EpisodePromptContext = {
+      ...(bucket.projectSlug ? { projectSlug: bucket.projectSlug } : {}),
+      ...(bucket.deviceKey ? { deviceKey: bucket.deviceKey } : {}),
+      ...(group.deviceName ? { deviceName: group.deviceName } : {}),
+    }
+    const baseCallContext = {
+      purpose: 'extract_episode' as const,
+      triggerSource: 'agent_lifecycle' as const,
+      apiKeyId: group.apiKeyId,
+      ...(jobId ? { jobId } : {}),
+    }
+
+    const anchor = group.sessionId
+      ? await findActiveRollingAnchor(
+          db,
+          bucket.deviceKey,
+          bucket.projectSlug,
+          group.sessionId,
+          group.realms,
+        )
+      : null
+
+    if (anchor) {
+      const existingSignals = parseEpisodeSignals(anchor.disclosure)
+      const rollingMessages = buildRollingEpisodeMessages(
+        {
+          title: anchor.title,
+          summary: anchor.content,
+          facts: existingSignals.facts,
+          directives: existingSignals.directives,
+        },
+        freshRows,
+        promptContext,
+        locale,
+      )
+      const evaluated = await callFastEpisodeModel(
+        conn,
+        rollingMessages,
+        locale,
+        baseCallContext,
+        signal,
+      )
+      if (evaluated.status === 'invalid') {
+        throw new Error(t(locale, 'agent.dream.extractInvalidOutput', { reason: evaluated.reason }))
+      }
+      if (evaluated.status === 'empty') {
+        await consumeSkippedTurnGroup(db, {
+          deviceKey: bucket.deviceKey,
+          projectSlug: bucket.projectSlug,
+          sessionId: group.sessionId,
+          consumeTurnBufferIds: groupRowIds,
+          turnHashes: allGroupHashes,
+          anchorId: anchor.id,
+        })
+        rememberRecentTurnHashes(
+          bucket.deviceKey,
+          bucket.projectSlug,
+          group.sessionId,
+          allGroupHashes,
+        )
+        lastSkippedReason = 'no_summary'
+        continue
+      }
+
+      const committed = await commitRollingEpisodeUpdate(db, {
+        anchorId: anchor.id,
+        expectedVersion: anchor.version,
+        deviceKey: bucket.deviceKey,
+        projectSlug: bucket.projectSlug,
+        sessionId: group.sessionId,
+        realms: group.realms,
+        envs: group.envs,
+        title: evaluated.data.title,
+        content: evaluated.data.summary,
+        facts: evaluated.data.facts,
+        directives: evaluated.data.directives,
+        turnHashes: allGroupHashes,
+        consumeTurnBufferIds: groupRowIds,
+        locale,
+      })
+
+      if (committed.status === 'updated') {
+        rememberRecentTurnHashes(
+          bucket.deviceKey,
+          bucket.projectSlug,
+          group.sessionId,
+          allGroupHashes,
+        )
+        if (committed.shouldEmbed) {
+          entryService.enqueueEmbed(committed.row.id)
+        }
+        createdShortIds.push(committed.row.shortId)
+        continue
+      }
+
+      if (committed.status === 'version_drifted') {
+        throw new RollingEpisodeConflictError(
+          `rolling episode anchor version drifted (${committed.expectedVersion} -> ${committed.actualVersion})`,
+        )
+      }
+
+      // 锚点在模型调用期间已被软删、转正或过期：严禁复活或直接复用融合旧文本，仅用本批新轮次重抽 1 次新建独立摘要
+      if (signal?.aborted) break
+      const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)
+      const standalone = await callFastEpisodeModel(
+        conn,
+        standaloneMessages,
+        locale,
+        baseCallContext,
+        signal,
+      )
+      if (standalone.status === 'invalid') {
+        throw new Error(
+          t(locale, 'agent.dream.extractInvalidOutput', { reason: standalone.reason }),
+        )
+      }
+      if (standalone.status === 'empty') {
+        await consumeSkippedTurnGroup(db, {
+          deviceKey: bucket.deviceKey,
+          projectSlug: bucket.projectSlug,
+          sessionId: group.sessionId,
+          consumeTurnBufferIds: groupRowIds,
+          turnHashes: [],
+        })
+        rememberRecentTurnHashes(
+          bucket.deviceKey,
+          bucket.projectSlug,
+          group.sessionId,
+          allGroupHashes,
+        )
+        lastSkippedReason = 'no_summary'
+        continue
+      }
+      const hasSignals = standalone.data.facts.length > 0 || standalone.data.directives.length > 0
+      const created = await entryService.writeEpisode({
+        title: standalone.data.title,
+        content: standalone.data.summary,
+        deviceKey: bucket.deviceKey,
+        projectSlug: bucket.projectSlug,
+        ...(group.sessionId ? { sessionId: group.sessionId } : {}),
+        episodeTurnHashes: allGroupHashes,
+        envs: group.envs,
+        realms: group.realms,
+        projects: bucket.projectSlug ? [bucket.projectSlug] : [],
+        ...(hasSignals
+          ? { facts: standalone.data.facts, directives: standalone.data.directives }
+          : {}),
+        autoCheckedWhenNoSignals: true,
+        consumeTurnBufferIds: groupRowIds,
+        guardConcurrentAnchor: Boolean(group.sessionId),
+        locale,
+      })
+      rememberRecentTurnHashes(
+        bucket.deviceKey,
+        bucket.projectSlug,
+        group.sessionId,
+        allGroupHashes,
+      )
+      createdShortIds.push(created.shortId)
+      continue
+    }
+
+    const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)
+    const evaluated = await callFastEpisodeModel(
+      conn,
+      standaloneMessages,
+      locale,
+      baseCallContext,
+      signal,
+    )
+    if (evaluated.status === 'invalid') {
+      throw new Error(t(locale, 'agent.dream.extractInvalidOutput', { reason: evaluated.reason }))
+    }
+    if (evaluated.status === 'empty') {
+      await consumeSkippedTurnGroup(db, {
+        deviceKey: bucket.deviceKey,
+        projectSlug: bucket.projectSlug,
+        sessionId: group.sessionId,
+        consumeTurnBufferIds: groupRowIds,
+        turnHashes: [],
+      })
+      rememberRecentTurnHashes(
+        bucket.deviceKey,
+        bucket.projectSlug,
+        group.sessionId,
+        allGroupHashes,
+      )
+      lastSkippedReason = 'no_summary'
+      continue
+    }
+
+    const hasSignals = evaluated.data.facts.length > 0 || evaluated.data.directives.length > 0
+    const created = await entryService.writeEpisode({
+      title: evaluated.data.title,
+      content: evaluated.data.summary,
+      deviceKey: bucket.deviceKey,
+      projectSlug: bucket.projectSlug,
+      ...(group.sessionId ? { sessionId: group.sessionId } : {}),
+      episodeTurnHashes: allGroupHashes,
+      envs: group.envs,
+      realms: group.realms,
+      projects: bucket.projectSlug ? [bucket.projectSlug] : [],
+      ...(hasSignals ? { facts: evaluated.data.facts, directives: evaluated.data.directives } : {}),
+      autoCheckedWhenNoSignals: true,
+      consumeTurnBufferIds: groupRowIds,
+      guardConcurrentAnchor: Boolean(group.sessionId),
+      locale,
+    })
+    rememberRecentTurnHashes(bucket.deviceKey, bucket.projectSlug, group.sessionId, allGroupHashes)
+    createdShortIds.push(created.shortId)
+  }
+
+  const createdShortId = createdShortIds.at(-1) ?? null
+  return {
+    turns: rows.length,
+    createdShortId,
+    ...(createdShortIds.length > 1 ? { createdShortIds } : {}),
+    ...(createdShortId === null && lastSkippedReason ? { skippedReason: lastSkippedReason } : {}),
+  }
 }

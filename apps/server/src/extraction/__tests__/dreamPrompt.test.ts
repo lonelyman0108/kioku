@@ -87,6 +87,8 @@ function makeEntryRow(overrides: Partial<EntryRow> = {}): EntryRow {
     dreamCheckedVersion: 0,
     deviceKey: null,
     projectSlug: null,
+    sessionId: null,
+    episodeTurnHashes: null,
     deletedAt: null,
     createdAt: now,
     updatedAt: now,

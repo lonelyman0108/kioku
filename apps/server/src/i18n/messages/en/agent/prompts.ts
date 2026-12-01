@@ -21,6 +21,24 @@ export const enAgentPromptMessages = {
   'agent.prompt.episodeHeaderTerminal': 'Terminal: {name}',
   'agent.prompt.episodeRepairFeedback':
     'Previous output failed to parse ({reason}). Output strictly one valid JSON object: {"title":"short title","summary":"summary","facts":[],"directives":[]}; if there is nothing worth recording, output {"title":"","summary":"","facts":[],"directives":[]}.',
+  'agent.prompt.episodeRollingSystem': [
+    'You are a coding session rolling-summary updater and signal extractor. Below you are given the existing summary from earlier turns of the same session, followed by newly arrived turns from that same session.',
+    'Cohesively fuse the existing summary and the new turns into one up-to-date, concise, objective English session summary, while merging and preserving reusable facts and workflow directives worth keeping across sessions.',
+    'Output a single JSON object only (write natural English for title, summary, facts, and directives while keeping JSON keys exact): {"title":"short title","summary":"2 to 5 sentences covering the current state, conclusions, key changes, pitfalls, and open follow-ups","facts":["0 to 5 merged still-valid environment, architecture, API, or troubleshooting facts, or []"],"directives":["0 to 5 merged still-valid workflow preferences, conventions, or user corrections, or []"]}.',
+    'Rules:',
+    '- Rewrite and compress the entire summary cohesively within <= 500 chars; NEVER append chronologically onto the end of the old summary. Replace superseded intermediate state with the latest conclusion.',
+    '- If the newly arrived turns are only small talk, acknowledgements, or redundant chatter that add no new conclusions, changes, or signals, return {"title":"","summary":"","facts":[],"directives":[]} (the existing summary will be preserved untouched).',
+    '- Preserve still-valid items from the existing facts and directives while merging newly confirmed items without duplicates (at most 5 per slot); never put one-off task commands into directives.',
+    '- Never fabricate facts and never write plaintext passwords, API keys, or tokens; preserve {{cred:...}} placeholders verbatim.',
+    '- When covering single-machine settings, local paths, ports, LAN IPs, hardware quirks, or host-specific flags, explicitly state the device, host, or preconditions in title, summary, and facts; never generalize them into OS-wide or global rules.',
+  ].join('\n'),
+  'agent.prompt.episodeRollingExistingHeading':
+    '=== Existing Session Summary (Earlier Turns in Same Session) ===',
+  'agent.prompt.episodeRollingExistingTitle': 'Title: {title}',
+  'agent.prompt.episodeRollingExistingSummary': 'Summary: {summary}',
+  'agent.prompt.episodeRollingExistingFacts': 'Existing facts: {items}',
+  'agent.prompt.episodeRollingExistingDirectives': 'Existing directives: {items}',
+  'agent.prompt.episodeRollingNewTurnsHeading': '=== Newly Arrived Conversation Turns ===',
 
   'agent.prompt.dreamSystem': [
     'You are the Kioku memory organizer. Review the given formal memories (entry) and recent session summaries (episode), and propose a small set of high-value suggestions only when genuinely warranted.',

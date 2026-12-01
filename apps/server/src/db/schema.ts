@@ -197,6 +197,8 @@ export const entries = pgTable(
       .default(sql`'{}'`),
     deviceKey: text(),
     projectSlug: text(),
+    sessionId: text(),
+    episodeTurnHashes: text().array(),
     // 写入时同步拼接短 ID、主题与场景标签，保证下方 generated 全文索引列只调用不可变函数
     searchTags: text().notNull().default(''),
     validTo: timestamp({ withTimezone: true }),
@@ -219,6 +221,9 @@ export const entries = pgTable(
     index('entries_episodes_scope_idx')
       .on(t.deviceKey, t.projectSlug, t.createdAt)
       .where(sql`${t.kind} = 'episode' and ${t.deletedAt} is null`),
+    index('entries_episodes_session_idx')
+      .on(t.deviceKey, t.projectSlug, t.sessionId, t.updatedAt.desc())
+      .where(sql`${t.kind} = 'episode' and ${t.sessionId} is not null`),
     index('entries_pinned_active_idx')
       .on(t.createdAt, t.shortId)
       .where(sql`${t.isPinned} = true and ${t.deletedAt} is null`),
@@ -347,6 +352,7 @@ export const turnBuffer = pgTable(
     deviceKey: text().notNull().default(''),
     projectSlug: text().notNull().default(''),
     sessionId: text().notNull(),
+    turnHash: text(),
     userText: text().notNull(),
     replyText: text().notNull(),
     createdAt: createdAt(),

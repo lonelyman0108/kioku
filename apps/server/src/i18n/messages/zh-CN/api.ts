@@ -281,6 +281,7 @@ export const zhCNApiMessages = {
   'memory.browseKindEntry': '正式记忆',
   'memory.browseUngrouped': '通用 / 未分组',
   'memory.autoExtractEpisodeSummary': '自动抽取会话摘要',
+  'memory.autoUpdateEpisodeSummary': '自动更新会话摘要',
   'memory.batchTxAborted': '批量应用事务异常，已回滚',
   'memory.suggestionNotFound': '整理建议不存在',
   'memory.suggestionAlreadyDecided': '该整理建议已处理过',

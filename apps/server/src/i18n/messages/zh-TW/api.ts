@@ -284,6 +284,7 @@ export const zhTWApiMessages = {
   'memory.browseKindEntry': '正式記憶',
   'memory.browseUngrouped': '通用 / 未分組',
   'memory.autoExtractEpisodeSummary': '自動擷取工作階段摘要',
+  'memory.autoUpdateEpisodeSummary': '自動更新工作階段摘要',
   'memory.batchTxAborted': '批次套用交易異常，已回復',
   'memory.suggestionNotFound': '整理建議不存在',
   'memory.suggestionAlreadyDecided': '此整理建議已處理過',

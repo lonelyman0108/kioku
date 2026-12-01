@@ -34,6 +34,7 @@ import { encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
 import { withTx, type Db } from '../db/client'
 import { credentials, entries, entryEvents } from '../db/schema'
+import { normalizeSessionId } from '../extraction/rollingEpisode'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
@@ -62,6 +63,7 @@ interface ImportCandidate {
   topics: string[]
   deviceKey: string
   projectSlug: string
+  sessionId: string | null
   validTo: Date | null
   verifiedAt: Date | null
   lastChangeSummary: string | null
@@ -280,6 +282,7 @@ export async function exportTransferBundle(
       topics: row.topics,
       deviceKey: row.deviceKey,
       projectSlug: row.projectSlug,
+      ...(row.kind === 'episode' && row.sessionId ? { sessionId: row.sessionId } : {}),
       validTo: row.validTo ? row.validTo.toISOString() : null,
       verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
       lastChangeSummary: row.lastChangeSummary,
@@ -355,6 +358,7 @@ async function resolveSource(
         topics: normalizeSlugList(item.topics),
         deviceKey: item.deviceKey ?? '',
         projectSlug: item.projectSlug ?? '',
+        sessionId: item.kind === 'episode' ? normalizeSessionId(item.sessionId) || null : null,
         validTo: item.validTo ? new Date(item.validTo) : null,
         verifiedAt: item.verifiedAt ? new Date(item.verifiedAt) : null,
         lastChangeSummary: item.lastChangeSummary ?? null,
@@ -401,6 +405,7 @@ async function resolveSource(
       topics: item.topics,
       deviceKey: '',
       projectSlug: '',
+      sessionId: null,
       validTo: null,
       verifiedAt: null,
       lastChangeSummary: null,
@@ -621,6 +626,7 @@ export async function applyTransferImport(
             topics: c.topics,
             deviceKey: c.kind === 'episode' ? c.deviceKey : null,
             projectSlug: c.kind === 'episode' ? c.projectSlug : null,
+            sessionId: c.kind === 'episode' ? c.sessionId : null,
             searchTags,
             validTo: c.validTo,
             verifiedAt: c.verifiedAt ?? updatedAt,
@@ -668,6 +674,7 @@ export async function applyTransferImport(
               topics: c.topics,
               deviceKey: c.kind === 'episode' ? c.deviceKey : null,
               projectSlug: c.kind === 'episode' ? c.projectSlug : null,
+              sessionId: c.kind === 'episode' ? c.sessionId : null,
               searchTags,
               validTo: c.validTo,
               verifiedAt: c.verifiedAt ?? updatedAt,
