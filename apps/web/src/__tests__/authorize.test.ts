@@ -1,9 +1,13 @@
 import { DeviceUserCode, formatDeviceUserCode } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import issueKeyModal from '../components/IssueKeyModal.vue?raw'
+import issueKeyModalRaw from '../components/IssueKeyModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
-import authorizePage from '../pages/AuthorizePage.vue?raw'
+import authorizePageRaw from '../pages/AuthorizePage.vue?raw'
+import { resolveRawI18n } from './i18nTestUtils'
+
+const issueKeyModal = resolveRawI18n(issueKeyModalRaw)
+const authorizePage = resolveRawI18n(authorizePageRaw)
 
 describe('浏览器授权与一次性访问密钥弹窗约束', () => {
   it('确认码忽略连字符与空白并统一转大写', () => {

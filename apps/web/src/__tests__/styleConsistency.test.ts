@@ -16,7 +16,7 @@ import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
 import entryLinksPanel from '../components/EntryLinksPanel.vue?raw'
 import hintComponent from '../components/Hint.vue?raw'
 import inlineCredentialCaptureModal from '../components/InlineCredentialCaptureModal.vue?raw'
-import keysSettings from '../components/KeysSettings.vue?raw'
+import keysSettingsRaw from '../components/KeysSettings.vue?raw'
 import memoryEditor from '../components/MemoryEditor.vue?raw'
 import memoryHistoryDrawer from '../components/MemoryHistoryDrawer.vue?raw'
 import memoryList from '../components/MemoryList.vue?raw'
@@ -25,14 +25,19 @@ import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import sceneScopePicker from '../components/SceneScopePicker.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
 import diffViewer from '../components/ui/DiffViewer.vue?raw'
-import listFilterBar from '../components/ui/ListFilterBar.vue?raw'
+import listFilterBarRaw from '../components/ui/ListFilterBar.vue?raw'
 import saveBar from '../components/ui/SaveBar.vue?raw'
 import sectionHeading from '../components/ui/SectionHeading.vue?raw'
-import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
+import consoleLayoutRaw from '../layouts/ConsoleLayout.vue?raw'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
 import { theme } from '../theme'
 import themeSource from '../theme.ts?raw'
+import { resolveRawI18n } from './i18nTestUtils'
+
+const keysSettings = resolveRawI18n(keysSettingsRaw)
+const listFilterBar = resolveRawI18n(listFilterBarRaw)
+const consoleLayout = resolveRawI18n(consoleLayoutRaw)
 
 const cssDir = new URL('../assets/css/', import.meta.url)
 const mainCss = readFileSync(new URL('main.css', cssDir), 'utf8')

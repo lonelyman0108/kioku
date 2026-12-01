@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs'
 import type { ModelBindingsConfig, ModelProviderConfig } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import accountDataSettings from '../components/AccountDataSettings.vue?raw'
-import backgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue?raw'
-import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
-import issueKeyModal from '../components/IssueKeyModal.vue?raw'
-import keysSettings from '../components/KeysSettings.vue?raw'
+import accountDataSettingsRaw from '../components/AccountDataSettings.vue?raw'
+import backgroundTasksIndicatorRaw from '../components/BackgroundTasksIndicator.vue?raw'
+import dataTransferPanelRaw from '../components/DataTransferPanel.vue?raw'
+import issueKeyModalRaw from '../components/IssueKeyModal.vue?raw'
+import keysSettingsRaw from '../components/KeysSettings.vue?raw'
 import {
   buildProvidersPayload,
   collectLibraryChanges,
@@ -23,7 +23,7 @@ import {
   validateProvidersDraft,
   type ProviderDraft,
 } from '../components/ModelLibrarySettings.vue'
-import modelLibrarySettings from '../components/ModelLibrarySettings.vue?raw'
+import modelLibrarySettingsRaw from '../components/ModelLibrarySettings.vue?raw'
 import {
   buildModelSelectItems,
   classifyEmbeddingBindingChange,
@@ -36,19 +36,38 @@ import {
   UNASSIGNED_MODEL_VALUE,
   validateRoutingDraft,
 } from '../components/ModelRoutingSettings.vue'
-import modelRoutingSettings from '../components/ModelRoutingSettings.vue?raw'
+import modelRoutingSettingsRaw from '../components/ModelRoutingSettings.vue?raw'
 import { validateDreamSchedules } from '../components/ModelSettings.vue'
-import modelSettings from '../components/ModelSettings.vue?raw'
-import modelUsageLogDetailPanel from '../components/ModelUsageLogDetailPanel.vue?raw'
-import modelUsageSettings from '../components/ModelUsageSettings.vue?raw'
-import organizeIndexRail from '../components/OrganizeIndexRail.vue?raw'
-import organizeStatusPopover from '../components/OrganizeStatusPopover.vue?raw'
+import modelSettingsRaw from '../components/ModelSettings.vue?raw'
+import modelUsageLogDetailPanelRaw from '../components/ModelUsageLogDetailPanel.vue?raw'
+import modelUsageSettingsRaw from '../components/ModelUsageSettings.vue?raw'
+import organizeIndexRailRaw from '../components/OrganizeIndexRail.vue?raw'
+import organizeStatusPopoverRaw from '../components/OrganizeStatusPopover.vue?raw'
 import segmentedChoice from '../components/SegmentedChoice.vue?raw'
-import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
-import consoleLayout from '../layouts/ConsoleLayout.vue?raw'
-import credentialsPage from '../pages/CredentialsPage.vue?raw'
-import inboxPage from '../pages/InboxPage.vue?raw'
-import settingsPage from '../pages/SettingsPage.vue?raw'
+import settingsPaneShellRaw from '../components/SettingsPaneShell.vue?raw'
+import consoleLayoutRaw from '../layouts/ConsoleLayout.vue?raw'
+import credentialsPageRaw from '../pages/CredentialsPage.vue?raw'
+import inboxPageRaw from '../pages/InboxPage.vue?raw'
+import settingsPageRaw from '../pages/SettingsPage.vue?raw'
+import { getWebMessage, resolveRawI18n } from './i18nTestUtils'
+
+const accountDataSettings = resolveRawI18n(accountDataSettingsRaw)
+const backgroundTasksIndicator = resolveRawI18n(backgroundTasksIndicatorRaw)
+const dataTransferPanel = resolveRawI18n(dataTransferPanelRaw)
+const issueKeyModal = resolveRawI18n(issueKeyModalRaw)
+const keysSettings = resolveRawI18n(keysSettingsRaw)
+const modelLibrarySettings = resolveRawI18n(modelLibrarySettingsRaw)
+const modelRoutingSettings = resolveRawI18n(modelRoutingSettingsRaw)
+const modelSettings = resolveRawI18n(modelSettingsRaw)
+const modelUsageLogDetailPanel = resolveRawI18n(modelUsageLogDetailPanelRaw)
+const modelUsageSettings = resolveRawI18n(modelUsageSettingsRaw)
+const organizeIndexRail = resolveRawI18n(organizeIndexRailRaw)
+const organizeStatusPopover = resolveRawI18n(organizeStatusPopoverRaw)
+const settingsPaneShell = resolveRawI18n(settingsPaneShellRaw)
+const consoleLayout = resolveRawI18n(consoleLayoutRaw)
+const credentialsPage = resolveRawI18n(credentialsPageRaw)
+const inboxPage = resolveRawI18n(inboxPageRaw)
+const settingsPage = resolveRawI18n(settingsPageRaw)
 
 const layoutCss = readFileSync(new URL('../assets/css/layout.css', import.meta.url), 'utf8')
 
@@ -640,7 +659,9 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
     expect(modelUsageSettings).toContain('log-card-list')
     expect(modelUsageSettings).toContain('pricing-mobile-list')
     expect(modelUsageSettings).toContain('breakdown-mobile-list')
-    expect(modelUsageSettings).toContain("label: '不自动关闭'")
+    expect(modelUsageSettings).toContain("['none', 'previewHoursNone']")
+    expect(getWebMessage('settings.usage.previewHoursNone', 'zh-CN')).toBe('不自动关闭')
+    expect(getWebMessage('settings.usage.previewHoursNone', 'en')).toBe('No auto-off')
     expect(modelUsageSettings).toContain('<SaveBar')
     expect(modelUsageSettings).toContain('@media (pointer: coarse)')
     expect(modelUsageSettings).toContain('.k-table.is-compact.is-tight tr.detail-row > td')

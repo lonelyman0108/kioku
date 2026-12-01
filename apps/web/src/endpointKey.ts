@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 // 接口设置里保存着的密钥（嵌入渠道与抽取模型的 Key、备份的 Secret Access Key）：服务端只在同一个主机上沿用，
 // 换了接口主机又没说新的密钥怎么处理时拒绝保存，免得把它发给新主机。界面在提交之前按同一条规则判断
 
@@ -37,6 +39,5 @@ export function needsNewKey(draft: KeyDraft): boolean {
 
 // 密钥旁边的说明：name 是这个密钥叫什么，能清除的再说怎么清（对着界面上「清除已保存的 …」那个勾选框）
 export function newKeyHint(name: string, clearable: boolean): string {
-  const clear = clearable ? `；新接口不需要 ${name} 时，请勾选下方的「清除已保存的 ${name}」` : ''
-  return `接口主机已更改，已保存的 ${name} 不会发送到新主机。请重新填写${clear}。`
+  return t(clearable ? 'endpointKey.newKeyHintClearable' : 'endpointKey.newKeyHint', { name })
 }

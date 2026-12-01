@@ -183,4 +183,9 @@ export const enCommonHelpersMessages = {
   'bootPreview.project.noneMeta': 'Unscoped project',
   'bootPreview.project.presetMeta': 'Existing project',
   'bootPreview.project.customMeta': 'Custom project',
+
+  'endpointKey.newKeyHint':
+    'Endpoint host changed; the saved {name} will not be sent to the new host. Enter a new value.',
+  'endpointKey.newKeyHintClearable':
+    'Endpoint host changed; the saved {name} will not be sent to the new host. Enter a new {name}, or check "Clear saved {name}" below if the new endpoint does not require it.',
 } as const satisfies Record<keyof typeof zhCNCommonHelpersMessages, string>

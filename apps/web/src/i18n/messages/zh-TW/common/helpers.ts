@@ -180,4 +180,8 @@ export const zhTWCommonHelpersMessages = {
   'bootPreview.project.noneMeta': '不限定專案',
   'bootPreview.project.presetMeta': '已有專案',
   'bootPreview.project.customMeta': '自訂專案',
+
+  'endpointKey.newKeyHint': '介面主機已變更，已儲存的 {name} 不會傳送到新主機。請重新填寫。',
+  'endpointKey.newKeyHintClearable':
+    '介面主機已變更，已儲存的 {name} 不會傳送到新主機。請重新填寫；新介面不需要 {name} 時，請勾選下方的「清除已儲存的 {name}」。',
 } as const satisfies Record<keyof typeof zhCNCommonHelpersMessages, string>

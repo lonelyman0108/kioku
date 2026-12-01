@@ -178,4 +178,8 @@ export const zhCNCommonHelpersMessages = {
   'bootPreview.project.noneMeta': '不限定项目',
   'bootPreview.project.presetMeta': '已有项目',
   'bootPreview.project.customMeta': '自定义项目',
+
+  'endpointKey.newKeyHint': '接口主机已更改，已保存的 {name} 不会发送到新主机。请重新填写。',
+  'endpointKey.newKeyHintClearable':
+    '接口主机已更改，已保存的 {name} 不会发送到新主机。请重新填写；新接口不需要 {name} 时，请勾选下方的「清除已保存的 {name}」。',
 } as const

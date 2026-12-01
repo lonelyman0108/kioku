@@ -5,12 +5,15 @@ import { describe, expect, it } from 'vitest'
 import createMemoryModal from '../components/CreateMemoryModal.vue?raw'
 import credentialIndexRail from '../components/CredentialIndexRail.vue?raw'
 import credentialReadRail from '../components/CredentialReadRail.vue?raw'
-import credentialWorkbench from '../components/CredentialWorkbench.vue?raw'
+import credentialWorkbenchRaw from '../components/CredentialWorkbench.vue?raw'
 import dreamSuggestionCard from '../components/DreamSuggestionCard.vue?raw'
 import inlineCaptureModal from '../components/InlineCredentialCaptureModal.vue?raw'
 import memoryEditor from '../components/MemoryEditor.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import workbenchShell from '../components/WorkbenchShell.vue?raw'
+import { resolveRawI18n } from './i18nTestUtils'
+
+const credentialWorkbench = resolveRawI18n(credentialWorkbenchRaw)
 import {
   applyRevealedValuesToEditRows,
   buildCredentialUpdateFields,
