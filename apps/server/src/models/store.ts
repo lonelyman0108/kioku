@@ -1,6 +1,7 @@
 import {
   DEFAULT_CROSS_MEMORY_INTERVAL_HOURS,
   DEFAULT_DREAM_INTERVAL_HOURS,
+  DEFAULT_LOCALE,
   DEFAULT_TIDY_INTERVAL_HOURS,
   DREAM_INTERVAL_HOURS_MAX,
   DreamRunParams,
@@ -11,6 +12,7 @@ import {
   type DreamProgress,
   type DreamRunSummary,
   type DreamState,
+  type Locale,
   type ModelBindingsConfig,
   type ModelKind,
   type ModelProviderConfig,
@@ -30,9 +32,13 @@ import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
 import { enrichDreamSchedules } from '../extraction/dreamSchedule'
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { validateCatalogReferences } from './catalogValidation'
 import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
 import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
+
+export { validateCatalogReferences } from './catalogValidation'
 
 export const MODEL_PROVIDERS_SETTING_KEY = 'model_providers'
 export const MODEL_BINDINGS_SETTING_KEY = 'model_bindings'
@@ -227,10 +233,9 @@ export function sealApiKey(
   masterKey: MasterKey | null,
   plaintext: string,
   aad: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): SealedJson {
-  if (!masterKey) {
-    throw new MemoryError(400, '尚未配置 KIOKU_MASTER_KEY，无法加密保存模型 API Key')
-  }
+  if (!masterKey) throw new MemoryError(400, t(locale, 'models.masterKeyRequiredSave'))
   const { key, id } = encryptionKey(masterKey)
   return fromSealedBuffer(encryptSecret(key, plaintext, aad), id, aad)
 }
@@ -239,15 +244,14 @@ export function openApiKey(
   masterKey: MasterKey | null,
   sealed: SealedJson,
   fallbackAad: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): string {
-  if (!masterKey) {
-    throw new MemoryError(500, '缺少 KIOKU_MASTER_KEY，无法解密模型 API Key')
-  }
+  if (!masterKey) throw new MemoryError(500, t(locale, 'models.masterKeyRequiredRead'))
   let key: Buffer
   try {
-    key = decryptionKey(masterKey, sealed.keyId ?? null)
+    key = decryptionKey(masterKey, sealed.keyId ?? null, locale)
   } catch {
-    throw new MemoryError(500, '无法识别加密该 API Key 的主密钥')
+    throw new MemoryError(500, t(locale, 'models.masterKeyMismatch'))
   }
   return decryptSecret(key, toSealedBuffer(sealed), sealed.aad ?? fallbackAad)
 }
@@ -409,6 +413,7 @@ function preserveLegacyAad(
 export function synthesizeCatalogFromLegacy(
   embedding: StoredModelEndpoint | null,
   chatLlm: StoredModelEndpoint | null,
+  locale: Locale = DEFAULT_LOCALE,
 ): StoredModelCatalog {
   const bindings = emptyModelBindings()
   if (!embedding && !chatLlm) {
@@ -426,7 +431,7 @@ export function synthesizeCatalogFromLegacy(
   if (canMergeDefault) {
     const provider: StoredModelProvider = {
       id: 'p_default',
-      name: '默认渠道',
+      name: t(locale, 'models.defaultProviderName'),
       baseUrl: normalizeBaseUrl(embedding.baseUrl),
       enabled: embedding.enabled,
       apiKey: null,
@@ -453,7 +458,7 @@ export function synthesizeCatalogFromLegacy(
   if (embedding) {
     providers.push({
       id: 'p_embedding',
-      name: '嵌入渠道',
+      name: t(locale, 'models.embeddingProviderName'),
       baseUrl: normalizeBaseUrl(embedding.baseUrl),
       enabled: embedding.enabled,
       apiKey: preserveLegacyAad(embedding.apiKey, EMBEDDING_SETTING_KEY),
@@ -464,7 +469,7 @@ export function synthesizeCatalogFromLegacy(
   if (chatLlm) {
     providers.push({
       id: 'p_chat',
-      name: '对话渠道',
+      name: t(locale, 'models.chatProviderName'),
       baseUrl: normalizeBaseUrl(chatLlm.baseUrl),
       enabled: chatLlm.enabled,
       apiKey: preserveLegacyAad(chatLlm.apiKey, CHAT_LLM_SETTING_KEY),
@@ -602,60 +607,6 @@ export function toPublicModelProviders(
   }))
 }
 
-export function validateCatalogReferences(
-  providers: readonly StoredModelProvider[],
-  bindings: ModelBindingsConfig,
-): void {
-  const providerById = new Map<string, StoredModelProvider>()
-  for (const p of providers) {
-    if (providerById.has(p.id)) {
-      throw new MemoryError(400, '渠道标识不能重复')
-    }
-    const modelIds = new Set<string>()
-    for (const m of p.models) {
-      if (modelIds.has(m.id)) {
-        throw new MemoryError(400, `渠道「${p.name}」下存在重复的模型标识`)
-      }
-      modelIds.add(m.id)
-    }
-    providerById.set(p.id, p)
-  }
-
-  const slotChecks: { ref: ModelRef | null; expectedKind: ModelKind; label: string }[] = [
-    { ref: bindings.embedding.modelRef, expectedKind: 'embedding', label: '嵌入与向量索引' },
-    { ref: bindings.organize.modelRef, expectedKind: 'chat_llm', label: '深度整理' },
-  ]
-  if (bindings.fast.mode === 'custom') {
-    slotChecks.push({ ref: bindings.fast.modelRef, expectedKind: 'chat_llm', label: '快速任务' })
-  }
-
-  const missingSlots: string[] = []
-  for (const check of slotChecks) {
-    if (!check.ref) continue
-    const provider = providerById.get(check.ref.providerId)
-    if (!provider) {
-      missingSlots.push(check.label)
-      continue
-    }
-    const model = provider.models.find((m) => m.id === check.ref!.modelId)
-    if (!model) {
-      missingSlots.push(check.label)
-      continue
-    }
-    if (model.kind !== check.expectedKind) {
-      const kindLabel = check.expectedKind === 'embedding' ? '嵌入' : '对话'
-      throw new MemoryError(400, `功能槽位「${check.label}」仅支持选择${kindLabel}模型`)
-    }
-  }
-
-  if (missingSlots.length > 0) {
-    throw new MemoryError(
-      400,
-      `功能槽位「${missingSlots.join('」「')}」引用的渠道或模型不存在或已被删除，请先解除功能引用后再保存`,
-    )
-  }
-}
-
 function cleanProviderModels(models: readonly ProviderModelItem[]): ProviderModelItem[] {
   return models.map((m) => {
     const label = m.label?.trim()
@@ -707,6 +658,7 @@ export async function saveModelCatalog(
   db: Db | Tx,
   masterKey: MasterKey | null,
   patch: SaveModelCatalogPatch,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<SaveModelCatalogResult> {
   const result = await db.transaction(async (tx) => {
     const previous = await lockAndLoadCatalog(tx)
@@ -725,6 +677,7 @@ export async function saveModelCatalog(
                   masterKey,
                   input.apiKey.trim(),
                   providerSettingAad(input.id),
+                  locale,
                 )
               }
             }
@@ -761,7 +714,7 @@ export async function saveModelCatalog(
           : previous.bindings.organize,
     }
 
-    validateCatalogReferences(nextProviders, nextBindings)
+    validateCatalogReferences(nextProviders, nextBindings, locale)
     await persistCatalogAndCleanupLegacy(tx, nextProviders, nextBindings)
 
     const next: StoredModelCatalog = { providers: nextProviders, bindings: nextBindings }
@@ -853,15 +806,16 @@ export async function loadSavedProviderApiKey(
   masterKey: MasterKey | null,
   providerId: string,
   requestBaseUrl: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<string | null> {
   const catalog = await loadModelCatalog(db)
   const provider = catalog.providers.find((p) => p.id === providerId)
   if (!provider) return null
   if (!isSameOrigin(requestBaseUrl, provider.baseUrl)) {
-    throw new MemoryError(400, '接口地址与已保存渠道不同源，无法复用已保存密钥')
+    throw new MemoryError(400, t(locale, 'models.providerOriginMismatch'))
   }
   if (!provider.apiKey) return null
-  return openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id))
+  return openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id), locale)
 }
 
 export async function loadModelFlags(
@@ -1687,11 +1641,14 @@ export interface SealedSettingEntry {
 }
 
 const SEALED_MODEL_KEYS = [
-  { key: EMBEDDING_SETTING_KEY, label: '嵌入模型 API Key' },
-  { key: CHAT_LLM_SETTING_KEY, label: '对话模型 API Key' },
+  { key: EMBEDDING_SETTING_KEY, labelKey: 'crypto.labelEmbeddingKey' },
+  { key: CHAT_LLM_SETTING_KEY, labelKey: 'crypto.labelChatKey' },
 ] as const
 
-export async function listSealedModelSettings(db: Db): Promise<SealedSettingEntry[]> {
+export async function listSealedModelSettings(
+  db: Db,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<SealedSettingEntry[]> {
   const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
@@ -1711,7 +1668,7 @@ export async function listSealedModelSettings(db: Db): Promise<SealedSettingEntr
       if (!provider.apiKey) continue
       out.push({
         target: { kind: 'provider', providerId: provider.id },
-        label: '模型渠道 API Key',
+        label: t(locale, 'crypto.labelProviderKey'),
         aad: provider.apiKey.aad ?? providerSettingAad(provider.id),
         sealed: toSealedBuffer(provider.apiKey),
         keyId: provider.apiKey.keyId ?? null,
@@ -1724,7 +1681,7 @@ export async function listSealedModelSettings(db: Db): Promise<SealedSettingEntr
     if (!stored?.apiKey) continue
     out.push({
       target: { kind: 'legacy', key: item.key },
-      label: item.label,
+      label: t(locale, item.labelKey),
       aad: stored.apiKey.aad ?? modelSettingAad(item.key),
       sealed: toSealedBuffer(stored.apiKey),
       keyId: stored.apiKey.keyId ?? null,

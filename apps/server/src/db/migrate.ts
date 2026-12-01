@@ -1,22 +1,25 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 import { sql } from 'drizzle-orm'
 import { readMigrationFiles, type MigrationMeta } from 'drizzle-orm/migrator'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
 
+import { t } from '../i18n'
 import { postgresOptions, type Database, type Db, type Tx } from './client'
 
 const MIGRATE_LOCK = 'kioku.migrate'
 
-const PRE_BASELINE_DATABASE =
-  '数据库是旧架构的结构，不兼容当前版本，无法直接迁移：请清空或新建空库后再启动'
-
 // 使用会话级咨询锁串行执行迁移，锁与迁移共用同一条连接
-export async function runMigrations(database: Database, migrationsFolder: string): Promise<void> {
+export async function runMigrations(
+  database: Database,
+  migrationsFolder: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<void> {
   const client = postgres(database.url, postgresOptions({ max: 1 }))
   try {
     await client`select pg_advisory_lock(hashtext(${MIGRATE_LOCK}))`
-    await assertKnownMigrations(client, readMigrationFiles({ migrationsFolder }))
+    await assertKnownMigrations(client, readMigrationFiles({ migrationsFolder }), locale)
     await migrate(drizzle(client, { casing: 'snake_case' }), { migrationsFolder })
   } finally {
     await client.end()
@@ -27,11 +30,12 @@ export class MigrationStateError extends Error {
   constructor(
     readonly state: 'pre_baseline' | 'newer',
     unknown = 0,
+    locale: Locale = DEFAULT_LOCALE,
   ) {
     super(
       state === 'pre_baseline'
-        ? PRE_BASELINE_DATABASE
-        : `数据库里有这个版本没有的迁移（${unknown} 个）：库来自更新的版本，或迁移文件已被修改`,
+        ? t(locale, 'setup.dbPreBaseline')
+        : t(locale, 'setup.dbNewerMigrations', { count: unknown }),
     )
   }
 }
@@ -67,10 +71,11 @@ async function classifyMigrations(
 async function assertKnownMigrations(
   client: postgres.Sql,
   local: readonly MigrationMeta[],
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<void> {
   const result = await classifyMigrations(client, local)
   if (result.state === 'pre_baseline' || result.state === 'newer') {
-    throw new MigrationStateError(result.state, result.unknown)
+    throw new MigrationStateError(result.state, result.unknown, locale)
   }
 }
 

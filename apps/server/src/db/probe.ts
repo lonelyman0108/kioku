@@ -2,6 +2,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto'
 
 import {
   DATABASE_EXTENSIONS,
+  DEFAULT_LOCALE,
   type DatabaseCheck,
   type DatabaseConnection,
   type DatabaseExtension,
@@ -10,12 +11,14 @@ import {
   type DatabaseSummary,
   type ExistingData,
   type ExtensionState,
+  type Locale,
   type ProvisionProblem,
 } from '@kioku/contracts'
 import { DrizzleQueryError, getTableName, is } from 'drizzle-orm'
 import { PgTable } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 
+import { t } from '../i18n'
 import { postgresOptions } from './client'
 import { instanceContent, isInitialized } from './instance'
 import { migrationState } from './migrate'
@@ -163,14 +166,18 @@ export function isFatal(check: DatabaseCheck): boolean {
   return check.problems.some((p) => p.code !== 'connection')
 }
 
-export async function probeDatabase(url: string, migrationsFolder: string): Promise<DatabaseCheck> {
+export async function probeDatabase(
+  url: string,
+  migrationsFolder: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<DatabaseCheck> {
   const client = open(url)
   let connected = false
   try {
     const facts = await client.begin('read only', async (tx) => {
       await tx.unsafe(`set local statement_timeout = ${STATEMENT_TIMEOUT_MS}`)
       connected = true
-      return gatherFacts(tx, migrationsFolder)
+      return gatherFacts(tx, migrationsFolder, locale)
     })
     return assess(facts)
   } catch (err) {
@@ -186,11 +193,12 @@ export async function probeDatabase(url: string, migrationsFolder: string): Prom
 async function gatherFacts(
   client: postgres.TransactionSql,
   migrationsFolder: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<DatabaseFacts> {
   const [role] = await client<{ name: string; superuser: boolean }[]>`
     select rolname as name, rolsuper as superuser
     from pg_roles where rolname = current_user`
-  if (!role) throw Object.assign(new Error('无法读取当前角色'), { code: 'unknown' })
+  if (!role) throw Object.assign(new Error(t(locale, 'setup.cannotReadRole')), { code: 'unknown' })
   const available = await client<{ name: string; installed: string | null }[]>`
     select a.name, e.extversion as installed
     from pg_available_extensions a left join pg_extension e on e.extname = a.name

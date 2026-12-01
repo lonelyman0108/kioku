@@ -14,6 +14,7 @@ import { generateApiKey } from '../auth/keys'
 import { apiKeys } from '../db/schema'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -141,7 +142,7 @@ export function keyRoutes(deps: Deps) {
         })
         .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
         .returning()
-      if (!updated) return c.json({ error: '访问密钥不存在或已吊销' }, 404)
+      if (!updated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
       return c.json(toApiKeyView(updated), 200)
     })
     .openapi(rotateRoute, async (c) => {
@@ -175,7 +176,7 @@ export function keyRoutes(deps: Deps) {
           .returning()
         return { key: generated.plaintext, item: toApiKeyView(inserted!) }
       })
-      if (!rotated) return c.json({ error: '访问密钥不存在或已吊销' }, 404)
+      if (!rotated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
       c.header('Cache-Control', 'no-store')
       return c.json(rotated, 200)
     })
@@ -186,7 +187,9 @@ export function keyRoutes(deps: Deps) {
         .set({ revokedAt: sql`now()` })
         .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
         .returning({ id: apiKeys.id })
-      if (!revoked.length) return c.json({ error: '访问密钥不存在或已吊销' }, 404)
+      if (!revoked.length) {
+        return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      }
       return c.body(null, 204)
     })
 }

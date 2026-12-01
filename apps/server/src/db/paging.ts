@@ -1,4 +1,7 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 import { sql, type SQLWrapper } from 'drizzle-orm'
+
+import { t } from '../i18n'
 
 // 时间换成微秒整数参与翻页比较：JS 的 Date 只到毫秒，比数据库的精度低，用它做游标会漏掉或重复条目
 export const microsOf = (column: SQLWrapper) =>
@@ -14,6 +17,10 @@ export const MICROS = /^\d{1,18}$/
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const INVALID_CURSOR = '翻页参数无效，请从第一页重新开始'
+
+export function invalidCursorMessage(locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, 'http.invalidCursor')
+}
 
 // 游标是 base64url 编码的 JSON 数组；解不开或不是数组时返回 'invalid'
 export function parseCursor(cursor: string): unknown[] | 'invalid' {

@@ -16,8 +16,8 @@ export interface SetupHost {
     url: string | null
     check: DatabaseCheck | null
   }
-  exclusive<T>(fn: () => Promise<T>): Promise<T>
-  activate(url: string): Promise<'switched'>
+  exclusive<T>(fn: () => Promise<T>, locale?: Locale): Promise<T>
+  activate(url: string, locale?: Locale): Promise<'switched'>
 }
 
 export interface Deps {

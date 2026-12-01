@@ -33,6 +33,7 @@ import {
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 
 const MAX_PENDING = 500
 const MAX_PENDING_PER_CLIENT = 10
@@ -152,7 +153,8 @@ export function deviceRoutes(deps: Deps) {
       )
     }
 
-    if (await isFull(deps.db)) return c.json({ error: '待确认的申请太多，请稍后再试' }, 429)
+    if (await isFull(deps.db))
+      return c.json({ error: t(localeOf(c), 'device.tooManyPending') }, 429)
 
     const created = await deps.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('kioku:device-grants'))`)
@@ -183,7 +185,7 @@ export function deviceRoutes(deps: Deps) {
       return null
     })
 
-    if (!created) return c.json({ error: '待确认的申请太多，请稍后再试' }, 429)
+    if (!created) return c.json({ error: t(localeOf(c), 'device.tooManyPending') }, 429)
     return c.json(
       {
         deviceCode: created.deviceCode,
@@ -297,7 +299,7 @@ export function deviceRoutes(deps: Deps) {
     })
 
     if (outcome.kind === 'slow') {
-      return c.json({ error: '轮询过于频繁，请按间隔重试' }, 429)
+      return c.json({ error: t(localeOf(c), 'device.pollTooFrequent') }, 429)
     }
     if (outcome.kind === 'expired') return c.json({ status: 'expired' as const }, 200)
     if (outcome.kind === 'denied') return c.json({ status: 'denied' as const }, 200)
@@ -323,7 +325,7 @@ export function deviceRoutes(deps: Deps) {
         ),
       )
       .limit(1)
-    if (!row) return c.json({ error: '确认码不对或已过期' }, 404)
+    if (!row) return c.json({ error: t(localeOf(c), 'device.invalidOrExpiredCode') }, 404)
     return c.json(
       {
         platforms: grantPlatforms(row),
@@ -337,10 +339,13 @@ export function deviceRoutes(deps: Deps) {
   })
 
   app.openapi(approveRoute, async (c) => {
+    const locale = localeOf(c)
     const body = c.req.valid('json')
     const result = await deps.db.transaction(async (tx) => {
       const grant = await pendingGrant(tx, body.userCode)
-      if (!grant) return { status: 404 as const, error: '确认码不对或已过期' }
+      if (!grant) {
+        return { status: 404 as const, error: t(locale, 'device.invalidOrExpiredCode') }
+      }
 
       const expected = grantPlatforms(grant)
       const expectedSet = new Set(expected.map((p) => p.runtimeFamily))
@@ -353,7 +358,7 @@ export function deviceRoutes(deps: Deps) {
 
       for (const item of body.items) {
         if (!expectedSet.has(item.runtimeFamily) || seen.has(item.runtimeFamily)) {
-          return { status: 400 as const, error: '所选平台与申请列表不一致' }
+          return { status: 400 as const, error: t(locale, 'device.platformMismatch') }
         }
         seen.add(item.runtimeFamily)
         if ('skip' in item && item.skip) {
@@ -366,10 +371,10 @@ export function deviceRoutes(deps: Deps) {
       }
 
       if (seen.size !== expectedSet.size) {
-        return { status: 400 as const, error: '请为申请中的每个平台确认或跳过' }
+        return { status: 400 as const, error: t(locale, 'device.platformIncomplete') }
       }
       if (!approvedItems.length) {
-        return { status: 400 as const, error: '至少保留一个要签发的平台' }
+        return { status: 400 as const, error: t(locale, 'device.atLeastOnePlatform') }
       }
 
       await tx
@@ -410,7 +415,9 @@ export function deviceRoutes(deps: Deps) {
         ),
       )
       .returning({ id: deviceGrants.id })
-    if (!updated.length) return c.json({ error: '确认码不对或已过期' }, 404)
+    if (!updated.length) {
+      return c.json({ error: t(localeOf(c), 'device.invalidOrExpiredCode') }, 404)
+    }
     return c.body(null, 204)
   })
 

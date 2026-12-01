@@ -1,4 +1,7 @@
+import type { Locale } from '@kioku/contracts'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
+
+import { t, type ServerMessageKey } from '../i18n'
 
 export class MemoryError extends Error {
   constructor(
@@ -8,4 +11,14 @@ export class MemoryError extends Error {
   ) {
     super(message)
   }
+}
+
+export function localizedMemoryError(
+  status: ContentfulStatusCode,
+  locale: Locale,
+  key: ServerMessageKey,
+  params?: Record<string, string | number>,
+  code?: string,
+): MemoryError {
+  return new MemoryError(status, t(locale, key, params), code)
 }

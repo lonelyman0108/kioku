@@ -13,6 +13,7 @@ import { bodyLimit } from 'hono/body-limit'
 
 import type { AppEnv, Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 import {
   applyTransferImport,
   exportTransferBundle,
@@ -31,7 +32,9 @@ function uploadLimit(): MiddlewareHandler<AppEnv> {
     onError: (c) =>
       c.json(
         {
-          error: `请求体超过 ${TRANSFER_UPLOAD_MAX_BYTES / 1024 / 1024} MB 上限，请确认已裁剪无关表或分批导入`,
+          error: t(localeOf(c), 'transfer.uploadTooLarge', {
+            maxMb: TRANSFER_UPLOAD_MAX_BYTES / 1024 / 1024,
+          }),
         },
         413,
       ),
@@ -75,7 +78,7 @@ export function transferRoutes(deps: Deps) {
   return router()
     .openapi(exportPostRoute, async (c) => {
       const body = c.req.valid('json')
-      const exported = await exportTransferBundle(deps.db, deps.masterKey, body)
+      const exported = await exportTransferBundle(deps.db, deps.masterKey, body, localeOf(c))
       c.header('Content-Type', exported.contentType)
       c.header('Content-Disposition', `attachment; filename="${exported.filename}"`)
       c.header('Cache-Control', 'no-store')
@@ -88,6 +91,7 @@ export function transferRoutes(deps: Deps) {
         deps.masterKey,
         body.source,
         c.req.raw.signal,
+        localeOf(c),
       )
       c.header('Cache-Control', 'no-store')
       return c.json(preview, 200)
@@ -100,6 +104,7 @@ export function transferRoutes(deps: Deps) {
         deps.jobs,
         body,
         c.req.raw.signal,
+        localeOf(c),
       )
       c.header('Cache-Control', 'no-store')
       return c.json(result, 200)

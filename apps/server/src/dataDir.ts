@@ -3,7 +3,9 @@ import { chmod, mkdir, open, rename, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { DatabaseSource } from '@kioku/contracts'
+import { DEFAULT_LOCALE, type DatabaseSource, type Locale } from '@kioku/contracts'
+
+import { t } from './i18n'
 
 // 数据目录里的配置文件：初始化页保存的数据库连接。权限 600，连接串里有密码
 export const DATA_FILE = 'kioku.json'
@@ -19,14 +21,15 @@ export interface ResolvedDatabase {
 
 // 读数据目录里的 kioku.json。文件不存在时为 null；存在却读不懂时报错，不当作没有配置：
 // 当作没有的话，服务会进入初始化、让人在页面上另填一个库
-export function readDataFile(dataDir: string): DataFile | null {
+export function readDataFile(dataDir: string, locale: Locale = DEFAULT_LOCALE): DataFile | null {
   const path = join(dataDir, DATA_FILE)
   let text: string
   try {
     text = readFileSync(path, 'utf8')
   } catch (err) {
     if ((err as { code?: string }).code === 'ENOENT') return null
-    throw new Error(`无法读取 ${path}（${(err as { code?: string }).code ?? '未知错误'}）`, {
+    const code = (err as { code?: string }).code ?? t(locale, 'config.unknownError')
+    throw new Error(t(locale, 'config.cannotReadDataFile', { path, code }), {
       cause: err,
     })
   }
@@ -34,14 +37,14 @@ export function readDataFile(dataDir: string): DataFile | null {
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error(`${path} 不是合法的 JSON：修正或删掉它再启动`)
+    throw new Error(t(locale, 'config.invalidDataFileJson', { path }))
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${path} 的内容应为 JSON 对象：修正或删掉它再启动`)
+    throw new Error(t(locale, 'config.invalidDataFileObject', { path }))
   }
   const { databaseUrl } = parsed as { databaseUrl?: unknown }
   if (databaseUrl !== undefined && (typeof databaseUrl !== 'string' || !databaseUrl)) {
-    throw new Error(`${path} 里的 databaseUrl 应为非空的字符串：修正或删掉它再启动`)
+    throw new Error(t(locale, 'config.invalidDataFileDbUrl', { path }))
   }
   return databaseUrl ? { databaseUrl } : {}
 }
@@ -50,9 +53,10 @@ export function readDataFile(dataDir: string): DataFile | null {
 export function resolveDatabaseUrl(
   env: NodeJS.ProcessEnv,
   dataDir: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): ResolvedDatabase | null {
   if (env.DATABASE_URL) return { url: env.DATABASE_URL, source: 'env' }
-  const url = readDataFile(dataDir)?.databaseUrl
+  const url = readDataFile(dataDir, locale)?.databaseUrl
   return url ? { url, source: 'file' } : null
 }
 

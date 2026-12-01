@@ -1,9 +1,16 @@
-import { extractProjectSlugs, normalizeSlugList, type LifecycleProject } from '@kioku/contracts'
+import {
+  DEFAULT_LOCALE,
+  extractProjectSlugs,
+  normalizeSlugList,
+  type LifecycleProject,
+  type Locale,
+} from '@kioku/contracts'
 import { and, isNull, or, gt, sql, type SQL } from 'drizzle-orm'
 
 import { currentMoment } from '../db/moment'
 import { credentials, entries } from '../db/schema'
 import type { ConsolePrincipal, KeyPrincipal } from '../http/env'
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 export type AccessScope = ConsolePrincipal | KeyPrincipal
@@ -125,25 +132,29 @@ export function resolveCreateRealms(
   return []
 }
 
-export function assertEntryWriteAllowed(scope: AccessScope, realms: readonly string[]): void {
+export function assertEntryWriteAllowed(
+  scope: AccessScope,
+  realms: readonly string[],
+  locale: Locale = DEFAULT_LOCALE,
+): void {
   if (scope.kind === 'console') return
-  if (!scope.canWrite) throw new MemoryError(403, '该访问密钥没有写入权限')
+  if (!scope.canWrite) throw new MemoryError(403, t(locale, 'access.noWritePermission'))
   if (scope.allowedRealms === null) return
   const allowed = normalizeSlugList(scope.allowedRealms)
   const normalized = normalizeSlugList(realms)
   if (allowed.length === 0) {
     if (normalized.length > 0) {
-      throw new MemoryError(403, `场域 ${normalized[0]} 超出该访问密钥允许的范围`)
+      throw new MemoryError(403, t(locale, 'access.realmOutOfScope', { realm: normalized[0]! }))
     }
     return
   }
   if (normalized.length === 0) {
-    throw new MemoryError(403, '限定场域的访问密钥不能写入或修改为无场域全局词条')
+    throw new MemoryError(403, t(locale, 'access.cannotWriteGlobalRealm'))
   }
   const allowedSet = new Set(allowed)
   for (const realm of normalized) {
     if (!allowedSet.has(realm)) {
-      throw new MemoryError(403, `场域 ${realm} 超出该访问密钥允许的范围`)
+      throw new MemoryError(403, t(locale, 'access.realmOutOfScope', { realm }))
     }
   }
 }

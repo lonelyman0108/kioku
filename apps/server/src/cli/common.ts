@@ -2,11 +2,92 @@ import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { DEFAULT_LOCALE, normalizeLocale, type Locale } from '@kioku/contracts'
+
 import type { Config } from '../config'
 import { DATA_FILE } from '../dataDir'
+import { t } from '../i18n'
 
 // 命令行工具共用的收尾：用法错误打印原因和帮助、退出码 2；其余错误只打印原因、退出码 1
 export class UsageError extends Error {}
+
+export function detectCliEnvLocale(env: NodeJS.ProcessEnv = process.env): Locale {
+  return (
+    normalizeLocale(env.KIOKU_LOCALE) ??
+    normalizeLocale(env.KIOKU_LANG) ??
+    normalizeLocale(env.LC_ALL) ??
+    normalizeLocale(env.LC_MESSAGES) ??
+    normalizeLocale(env.LANG) ??
+    DEFAULT_LOCALE
+  )
+}
+
+export function resolveCliLocale(
+  explicit?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Locale {
+  if (explicit !== undefined && explicit !== null) {
+    const normalized = normalizeLocale(explicit)
+    if (!normalized) {
+      throw new UsageError(t(detectCliEnvLocale(env), 'cli.invalidLocale', { value: explicit }))
+    }
+    return normalized
+  }
+  return detectCliEnvLocale(env)
+}
+
+export function extractLocaleOption(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  fallbackLocale?: Locale,
+): { locale: Locale; args: string[] } {
+  const args: string[] = []
+  let explicit: string | undefined
+  let afterDoubleDash = false
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!
+    if (afterDoubleDash) {
+      args.push(token)
+      continue
+    }
+    if (token === '--') {
+      afterDoubleDash = true
+      args.push(token)
+      continue
+    }
+    if (token === '--lang' || token === '--locale') {
+      const next = argv[i + 1]
+      if (next === undefined || next.startsWith('-')) {
+        throw new UsageError(
+          t(fallbackLocale ?? detectCliEnvLocale(env), 'cli.missingLocaleValue', { flag: token }),
+        )
+      }
+      explicit = next
+      i++
+      continue
+    }
+    if (token.startsWith('--lang=') || token.startsWith('--locale=')) {
+      const eq = token.indexOf('=')
+      const flag = token.slice(0, eq)
+      const val = token.slice(eq + 1)
+      if (!val) {
+        throw new UsageError(
+          t(fallbackLocale ?? detectCliEnvLocale(env), 'cli.missingLocaleValue', { flag }),
+        )
+      }
+      explicit = val
+      continue
+    }
+    args.push(token)
+  }
+
+  const locale =
+    explicit !== undefined
+      ? resolveCliLocale(explicit, env)
+      : (fallbackLocale ?? detectCliEnvLocale(env))
+  return { locale, args }
+}
 
 export function isMainModule(metaUrl: string): boolean {
   const entry = process.argv[1]
@@ -38,13 +119,16 @@ export async function runCli(
 }
 
 // 命令行工具连哪个库：和服务同一个读取顺序（环境变量 DATABASE_URL 优先，其次数据目录的 kioku.json，见 dataDir.ts）
-export function databaseUrlOf(config: Config): string {
+export function databaseUrlOf(config: Config, locale: Locale = DEFAULT_LOCALE): string {
   if (config.database) return config.database.url
   throw new UsageError(
-    `缺少数据库连接：设置环境变量 DATABASE_URL，或者让 KIOKU_DATA_DIR 指向服务的数据目录（读其中的 ${join(config.dataDir, DATA_FILE)}）`,
+    t(locale, 'cli.missingDatabaseUrl', { file: join(config.dataDir, DATA_FILE) }),
   )
 }
 
+export function getDatabaseEnvHelp(locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, 'cli.databaseEnvHelp')
+}
+
 // 帮助里「环境变量」一节共用的两行
-export const DATABASE_ENV_HELP = `  DATABASE_URL               Kioku 的数据库；不设时读 KIOKU_DATA_DIR 下的 kioku.json，与服务相同
-  KIOKU_DATA_DIR             服务的数据目录，与服务相同`
+export const DATABASE_ENV_HELP = getDatabaseEnvHelp(DEFAULT_LOCALE)
