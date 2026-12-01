@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | 繁體中文</p>
+
 <p align="center"><img src="apps/web/public/favicon.svg" width="88" alt="Kioku"></p>
 
 <h1 align="center">Kioku · 記憶</h1>
@@ -9,12 +11,6 @@
 依目前裝置與場域自動組裝上下文，將機密鎖在上下文之外。
 </p>
 
-<div align="center">
-
-[English](README.md) | [简体中文](README.zh-CN.md) | 繁體中文
-
-</div>
-
 <p align="center">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2A2B26?style=flat-square" alt="Apache-2.0"></a>
 <img src="https://img.shields.io/badge/self--hosted-2_containers-2A2B26?style=flat-square" alt="自託管，兩個容器">
@@ -24,19 +20,20 @@
 <p align="center">
 <a href="#快速開始">快速開始</a> ·
 <a href="#接入">接入</a> ·
-<a href="docs/design.md">設計</a> ·
+<a href="docs/README.md">文件索引</a> ·
 <a href="docs/deploy.md">部署與維運</a> ·
+<a href="docs/design.md">設計</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">外掛</a>
 </p>
 
 ## 核心能力
 
 - **扁平短 ID 與雙向雙鏈。** 每條記憶皆由伺服器分配全域唯一、不可變的無歧義 Base30 短 ID（`m-xxxxxx`），無須預先規劃資料夾階層；正文使用 `[[m-xxxxxx]]` 建立雙鏈，召回時沿雙鏈進行一跳語境擴散。
-- **四維在場引擎（Presence Engine）。** 記憶直接標註 `envs`、`realms`、`projects`、`runtimes` 四維場景標籤：工作階段啟動時依目前終端環境自動去衝突編譯常駐記憶（全文常駐與目錄常駐各自獨立預算），並附上同裝置同專案的近期工作階段摘要；每輪召回融合 1024 維 pgvector 向量語意、PostgreSQL `kioku_zh` 中文分詞 BM25、場景親和加減分與一跳雙鏈（未設定嵌入模型時自動降級為純全文檢索）。
+- **四維在場引擎（Presence Engine）。** 記憶直接標註 `envs`、`realms`、`projects`、`runtimes` 四維場景標籤：工作階段啟動時依目前終端環境自動去衝突編譯常駐記憶（全文常駐與目錄常駐各自獨立預算），並附上同裝置同專案的近期工作階段摘要；每輪召回融合 1024 維 pgvector 向量語意、PostgreSQL `kioku_zh` 中文分詞 BM25（未設定嵌入模型時自動降級為純全文檢索）、場景親和加減分與一跳雙鏈。
 - **伺服器端靜態硬邊界。** 存取金鑰（`api_keys`）獨立限定 `allowed_realms`、讀寫與憑證取值權限，於檢索前由伺服器強制過濾，而非依賴提示詞約束；限定場域的金鑰存取憑證時嚴格執行失敗即拒絕（fail-closed）。
-- **密碼不進上下文（Muse 風格託管憑證）。** 密碼、權杖、資料庫連線與 SSH 金鑰以 AES-256-GCM 信封加密獨立存放於 `credentials` 資料表，記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`；Agent 僅見中繼資料，執行指令時透過 `kioku run` 一次性原子注入子程序環境變數。
-- **自動摘要與審閱式整理。** 背景任務從 `turn.end` 提煉工作階段摘要，定期或手動巡檢（常規整理、規範精簡、跨記憶整理）產出「提煉摘要、合併重複、標記過時、更新內容、規範精簡、補全雙鏈、調整常駐」七類待確認建議；不會靜默竄改記憶，於管理介面「整理」頁確認後才依版本校驗寫入。
-- **極簡 3+1 管理介面、全域多語言與零外聯自託管。** 紙墨零圓角控制台僅設「記憶 / 整理 / 憑證 / 設定」四項主導覽，支援版本歷史還原、JSON / Markdown 備份匯出（含可選口令加密憑證與外部 Lore 遷移）以及全端三語支援（`en`、`zh-CN`、`zh-TW`）；伺服器與 PostgreSQL 兩個容器，不向第三方請求字型與圖示。
+- **密碼不進上下文。** 複合託管憑證（支援 `secret`、`login`、`api`、`database`、`ssh` 五類，單條最多 32 個命名欄位）以 AES-256-GCM 信封加密獨立存放於 `credentials` 資料表；記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`（顯式 `#field` 嚴格比對，不靜默回退主值）；Agent 僅見中繼資料，執行指令時透過 `kioku run` 一次性原子注入子程序環境變數，並對標準輸出與標準錯誤進行遮罩去敏。
+- **自動摘要與審閱式整理。** 解耦式多通道模型庫支援 `embedding` / `organize` / `fast` 三路功能選用、完整呼叫紀錄與即時費用估算。背景任務從 `turn.end` 提煉工作階段摘要，透過排程計畫或循序任務佇列執行增量整理（`Standard`）、規範整理（`Tidy`）與跨記憶整理（`Cross-Memory`），產出「提煉摘要、合併重複、標記過時、更新內容、規範精簡、補全雙鏈、調整常駐」七類待確認建議；不會靜默竄改記憶，於 **整理** 頁確認後依樂觀版本校驗寫入。
+- **極簡 3+1 管理介面、全域多語言與零外聯自託管。** 紙墨零圓角控制台僅設 **記憶 / 整理 / 憑證 / 設定** 四項主導覽，支援完整版本歷史比對與還原、JSON / Markdown 備份匯出（含可選口令加密憑證與外部 Lore 遷移）以及全端三語支援（`en`、`zh-CN`、`zh-TW`）；伺服器與 PostgreSQL 兩個容器，不向第三方請求字型與圖示。
 
 ## 快速開始
 
@@ -56,29 +53,45 @@ npx @kioku-memory/cli
 
 不帶參數即可進入互動式精靈：自動偵測本機已安裝的 Coding Agent，選定後開啟瀏覽器 `/authorize` 頁面輸入確認碼核准，命令列自動為各工具寫入設定，存取金鑰明文全程不經由瀏覽器。
 
-| 平台 | 啟動載入 | 每輪召回 | 工作階段摘要 | MCP 記憶工具 |
+| 平台 | 啟動載入 | 每輪召回 | 工作階段摘要 | 記憶工具 |
 |---|:-:|:-:|:-:|:-:|
-| Claude Code | ● | ● | ● | ● |
-| Codex | ● | ● | ● | ● |
-| Gemini CLI | ● | ● | ● | ● |
-| Antigravity | ● | ● | ● | ● |
-| OpenCode | ● | ● | ● | ● |
-| pi | ● | ● | ● | ● |
-| Hermes | ● | ● | ● | ● |
-| OpenClaw | ● | ● | ● | ● |
-| DeepSeek Harness | ● | ● | ● | ● |
-| ZCode | ● | ● | ● | ● |
-| 任意 MCP 用戶端 | — | — | — | ● |
+| Claude Code | ● | ● | ● | MCP |
+| Codex | ● | ● | ● | MCP |
+| Gemini CLI | ● | ● | ● | MCP |
+| Antigravity | ● | ● | ● | MCP |
+| OpenCode | ● | ● | ● | MCP |
+| pi | ● | ● | ● | MCP |
+| DeepSeek Harness | ● | ● | ● | MCP |
+| ZCode | ● | ● | ● | MCP |
+| Hermes | ● | ● | ● | 原生轉發\* |
+| OpenClaw | ● | ● | ● | 原生轉發\* |
+| 任意 MCP 用戶端 | — | — | — | MCP |
 
-各平台外掛與 `kioku` / `kioku run` 命令列維護於 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端點為 `/v1/mcp`（Streamable HTTP，提供 `kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials` 九個工具），完整 HTTP 契約見 `/v1/openapi.json`。
+\* `Hermes` 與 `OpenClaw` 於本機入口透過外掛原生轉發 `/v1/mcp` 的 9 個工具；其餘 8 個平台直接經由 MCP 接入。
+
+執行需要憑證的指令時，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 於子程序中原子注入並自動對輸出遮罩去敏。各平台外掛與 `kioku` / `kioku run` 命令列維護於 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端點為 `/v1/mcp`（Streamable HTTP），提供 9 個工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`，完整 HTTP 契約見 `/v1/openapi.json`。
 
 ## 多語言支援
 
 Kioku 全端原生支援 **English（`en`）**、**简体中文（`zh-CN`）** 與 **繁體中文（`zh-TW`）**：
 
-- **Web 控制台：** 自動偵測瀏覽器語言，並可於登入 / 初始化頁、使用者選單與「設定 › 帳號與登入裝置」隨時切換。
-- **伺服器、MCP、在場引擎與背景整理：** 單次請求優先遵循 `Accept-Language` 標頭；背景工作階段摘要抽取、整理提示詞及未附帶語言標頭的用戶端請求採用執行個體預設語言（可透過 `KIOKU_LOCALE` 或「設定 › 帳號與登入裝置」設定）。
+- **Web 控制台：** 自動偵測瀏覽器語言，並可於登入 / 初始化頁、使用者選單與 **設定 › 帳號與登入裝置** 隨時切換。
+- **伺服器、MCP、在場引擎與背景整理：** 單次請求優先遵循 `Accept-Language` 標頭；背景工作階段摘要抽取、整理提示詞及未附帶語言標頭的用戶端請求採用執行個體預設語言（可透過 `KIOKU_LOCALE` 或 **設定 › 帳號與登入裝置** 設定）。
 - **CLI 與平台外掛：** 支援 `--lang`、`kioku lang`、`KIOKU_LANG` / `KIOKU_LOCALE` 與 TUI 互動切換，並於請求中自動傳遞 `Accept-Language` 與伺服器語言保持一致。
+
+## 常見問題
+
+**開始使用 Kioku 前必須設定嵌入模型或對話模型 API Key 嗎？**
+不需要。中文全文檢索（`kioku_zh` BM25）、啟動常駐編譯、手動讀寫記憶、版本歷史與託管憑證皆開箱即用；後續接入嵌入模型與對話模型後，即可解鎖向量語意檢索、自動工作階段摘要與背景整理巡檢。
+
+**託管憑證的明文會進入 AI Agent 的上下文嗎？**
+不會。Agent 只能看到憑證中繼資料以及記憶正文裡的 `{{cred:<slug>}}` / `{{cred:<slug>#<field>}}` 預留位置。執行指令時由 `kioku run` 直接將明文注入子程序環境變數，並對標準輸出與標準錯誤中的明文自動遮罩去敏。
+
+**Kioku 能否完全離線執行，且不依賴第三方靜態資源？**
+可以。Kioku 僅需兩個自託管容器，介面只使用系統字型堆疊與建置期打包的本機圖示，不向第三方請求字型或圖示 CDN；如需離線使用語意檢索或自動整理，於 **設定 › 模型庫** 指向本機 OpenAI 相容端點即可。
+
+**`kioku` 與 `kioku-plugins` 兩個儲存庫有什麼差別？**
+`kioku` 是自託管伺服器、PostgreSQL 資料庫結構、HTTP / MCP 介面與管理介面；[`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) 維護 `@kioku-memory/cli`（`kioku` / `kioku run` 命令列）以及 10 個 Agent 平台配接器。
 
 ## 開發
 
@@ -90,11 +103,11 @@ scripts/check.sh              # 門禁，與 CI 一致
 
 | 目錄 | 內容 |
 |---|---|
-| `apps/server` | 後端：Node 22 + Hono + zod-openapi + Drizzle + pg-boss（12 張扁平資料表） |
+| `apps/server` | 後端：Node 22 + Hono + zod-openapi + Drizzle + pg-boss（14 張扁平資料表） |
 | `apps/web` | 管理介面：Vue 3 + Nuxt UI 4（3+1 工作台，由後端託管） |
 | `packages/contracts` | 前後端共用的 zod 契約與純工具函式 |
 
-規範見 [CONTRIBUTING.md](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md)，文件索引見 [docs/README.md](docs/README.md)，版本異動見 [CHANGELOG.md](CHANGELOG.md)。
+> **給貢獻者：** 提交、PR 與協作規範見 [CONTRIBUTING.md](CONTRIBUTING.md) 與 [AGENTS.md](AGENTS.md)，完整文件索引見 [docs/README.md](docs/README.md)，版本異動見 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 授權條款
 

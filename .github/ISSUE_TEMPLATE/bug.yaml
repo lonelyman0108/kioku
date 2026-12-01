@@ -35,7 +35,7 @@ body:
     id: env
     attributes:
       label: 环境
-      description: 部署方式、接入的客户端（Claude Code、AstrBot 等）、浏览器
+      description: 部署方式、接入的客户端（Claude Code、Codex、OpenCode 等）、浏览器
   - type: textarea
     id: logs
     attributes:
