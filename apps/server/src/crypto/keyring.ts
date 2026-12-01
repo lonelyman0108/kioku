@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto'
 
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
+
+import { t } from '../i18n'
+
 // 主密钥：加密只用当前的；轮换期间还配着旧的那把，只用来解开还没换成新密钥包装的记录。
 // 只有一把时（测试、命令行工具）直接给 Buffer
 export interface Keyring {
@@ -24,9 +28,13 @@ export function encryptionKey(key: MasterKey): { key: Buffer; id: string } {
 }
 
 // 按记下的标识选解密用的主密钥。没记标识的是加上标识之前写下的，启动时会补上，补之前按当前的试
-export function decryptionKey(key: MasterKey, id: string | null | undefined): Buffer {
+export function decryptionKey(
+  key: MasterKey,
+  id: string | null | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): Buffer {
   const { current, previous } = keyringOf(key)
   if (!id || id === keyIdOf(current)) return current
   if (previous && id === keyIdOf(previous)) return previous
-  throw new Error(`这条记录使用其他主密钥（标识 ${id}）加密，当前配置的主密钥无法解密`)
+  throw new Error(t(locale, 'crypto.unknownKeyId', { id }))
 }

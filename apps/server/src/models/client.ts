@@ -1,17 +1,55 @@
-import type {
-  ModelCallPurpose,
-  ModelCallStatus,
-  ModelCallSubStage,
-  ModelCallTriggerSource,
-  ModelErrorCategory as ContractModelErrorCategory,
-  ModelKind,
-  ModelRetryAttempt,
-  ModelUsageStatus,
-  ReasoningEffort,
-  TestModelResponse,
+import {
+  DEFAULT_LOCALE,
+  type Locale,
+  type ModelCallPurpose,
+  type ModelCallStatus,
+  type ModelCallSubStage,
+  type ModelCallTriggerSource,
+  type ModelErrorCategory as ContractModelErrorCategory,
+  type ModelKind,
+  type ModelRetryAttempt,
+  type ModelUsageStatus,
+  type ReasoningEffort,
+  type TestModelResponse,
 } from '@kioku/contracts'
 
 import { EMBEDDING_DIMENSIONS } from '../db/schema'
+import { t } from '../i18n'
+import {
+  CONTEXT_LENGTH_RE,
+  extractUpstreamMaxTokensCap,
+  GENERIC_PARAM_UNSUPPORTED_RE,
+  getCachedUpstreamMaxTokensCap,
+  isMaxCompletionTokensCached,
+  isMaxTokensRequiredCached,
+  isReasoningCachedUnsupported,
+  isReasoningUnsupportedError,
+  isStreamOptionsCachedUnsupported,
+  markMaxTokensRequired,
+  markReasoningUnsupported,
+  markStreamOptionsUnsupported,
+  markUpstreamMaxTokensCap,
+  markUsesMaxCompletionTokens,
+  MAX_COMPLETION_TOKENS_HINT_RE,
+  MAX_TOKENS_REQUIRED_RE,
+  MAX_TOKENS_UNSUPPORTED_RE,
+  OTHER_PARAM_NAMED_RE,
+  QUOTA_ERROR_RE,
+  REASONING_EXPLICIT_RE,
+  resolveFallbackMaxTokens,
+  RETRYABLE_HTTP_STATUS,
+  STREAM_OPTIONS_EXPLICIT_RE,
+  STREAM_UNSUPPORTED_RE,
+  stripThinkTags,
+  TEMPERATURE_UNSUPPORTED_RE,
+  TRANSIENT_PAYLOAD_ERROR_RE,
+} from './compatibilityCache'
+
+export {
+  clearModelCompatibilityCaches,
+  clearReasoningFallbackCache,
+  stripThinkTags,
+} from './compatibilityCache'
 
 export interface ModelCallContext {
   purpose: ModelCallPurpose
@@ -138,6 +176,7 @@ export interface EmbedTextsOptions {
   retryMaxMs?: number | undefined
   onRetry?: ((info: RetryCallbackInfo) => void) | undefined
   callContext?: ModelCallContext | undefined
+  locale?: Locale | undefined
 }
 
 export interface ChatCompleteOptions {
@@ -156,6 +195,7 @@ export interface ChatCompleteOptions {
   retryMaxMs?: number | undefined
   onRetry?: ((info: RetryCallbackInfo) => void) | undefined
   callContext?: ModelCallContext | undefined
+  locale?: Locale | undefined
 }
 
 const DEFAULT_EMBED_TIMEOUT_MS = 30_000
@@ -164,212 +204,8 @@ const DEFAULT_SSE_IDLE_TIMEOUT_MS = 45_000
 const DEFAULT_RETRY_BASE_MS = 1_000
 const DEFAULT_RETRY_MAX_MS = 30_000
 const RETRY_AFTER_MAX_MS = 60_000
-const REASONING_CACHE_TTL_MS = 3_600_000
-const REASONING_CACHE_MAX_SIZE = 128
-const DEFAULT_FALLBACK_MAX_TOKENS = 32_768
 const SILENT_SMALL_DEFAULT_MAX_TOKENS = 4_096
 const SILENT_SMALL_DEFAULT_MAX_OUTPUT_CHARS = 4_000
-const MIN_UPSTREAM_MAX_TOKENS_CAP = 256
-const MAX_UPSTREAM_MAX_TOKENS_CAP = 131_072
-
-const STREAM_OPTIONS_EXPLICIT_RE = /stream_options|include_usage/i
-const STREAM_UNSUPPORTED_RE = /\bstream(?:ing)?\b|流式/i
-const TEMPERATURE_UNSUPPORTED_RE = /\btemperature\b/i
-const REASONING_EXPLICIT_RE = /reasoning[_ -]?effort|\bthinking\b|does not support .*reasoning/i
-const GENERIC_PARAM_UNSUPPORTED_RE =
-  /unknown (?:field|parameter)|unrecognized request argument|unsupported (?:parameter|value|field)|extra inputs are not permitted/i
-const OTHER_PARAM_NAMED_RE =
-  /\b(?:max_tokens|max_completion_tokens|response_format|messages|tools|tool_choice|top_p|presence_penalty|frequency_penalty|seed|stop|stream_options|include_usage)\b/i
-const MAX_TOKENS_CONTEXT_RE =
-  /\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b|output\s+tokens?|completion\s+tokens?|最大输出|输出.*上限/i
-const MAX_TOKENS_REQUIRED_RE =
-  /(?:\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b[^.;\n]{0,40}(?:is\s+(?:a\s+)?)?(?:required|missing|must\s+be\s+(?:specified|provided|set)|cannot\s+be\s+(?:null|empty)|必填|不能为空)|(?:missing|require[ds]?|must\s+(?:specify|provide|set)|please\s+(?:specify|provide)|缺少|必须指定|需指定)[^.;\n]{0,40}\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b)/i
-const MAX_COMPLETION_TOKENS_HINT_RE = /\bmax_completion_tokens\b/i
-const MAX_TOKENS_UNSUPPORTED_RE =
-  /max_completion_tokens|unsupported\s+(?:parameter|field)[^.\n]*\bmax_tokens\b|\bmax_tokens\b[^.\n]*(?:is\s+)?not\s+supported|unknown\s+(?:field|parameter)[^.\n]*\bmax_tokens\b/i
-const MAX_TOKENS_RANGE_RE = /range[^[\](){}.\n"]*[[(]\s*\d+\s*,\s*(\d{3,6})\s*[\])]/gi
-const MAX_TOKENS_COMPARISON_RE =
-  /(?:(?:must|should)\s+be\s*(?:<=|≤|at\s+most|less\s+than\s+or\s+equal\s+to)|<=|≤|cannot\s+exceed|exceeds?\s+(?:the\s+)?(?:model(?:'s)?\s+)?(?:maximum|limit)(?:\s+of)?|at\s+most|less\s+than\s+or\s+equal\s+to|不超过|不能超过|上限为?)\s*[:=]?\s*(\d{3,6})\b/gi
-const MAX_TOKENS_GREATER_THAN_RE =
-  /\b(?:max_tokens|max_completion_tokens|max_output_tokens)\b[^.\n"{}]{0,24}>\s*(\d{3,6})\b/gi
-const MAX_TOKENS_MAXIMUM_RE =
-  /(?:\bmaximum\b|\bmax(?:\s+allowed)?)\s*(?:allowed\s+)?(?:(?:output|completion)\s+tokens?|tokens?|value|limit)?\s*(?:(?:for\s+(?:this\s+model|max_tokens|max_completion_tokens|max_output_tokens)\s+)?(?:is|of)|:|=|\()\s*(\d{3,6})\b/gi
-const QUOTA_ERROR_RE =
-  /insufficient_quota|exceeded your current quota|quota exceeded|billing|credit balance|余额不足|额度(?:不足|已用尽|耗尽)/i
-const CONTEXT_LENGTH_RE =
-  /context_length_exceeded|maximum context length|too many tokens|prompt is too long|input.*too long|上下文.*超/i
-
-function isReasoningUnsupportedError(detail: string): boolean {
-  if (REASONING_EXPLICIT_RE.test(detail)) return true
-  return GENERIC_PARAM_UNSUPPORTED_RE.test(detail) && !OTHER_PARAM_NAMED_RE.test(detail)
-}
-
-// 若错误详情是 JSON 错误体，优先提取可读 message 文本，避免外层 code/status 数值干扰上限解析
-function extractErrorMessageText(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed.startsWith('{')) return raw
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>
-    const errField = parsed.error
-    if (typeof errField === 'string' && errField.trim()) return errField.trim()
-    if (errField && typeof errField === 'object' && !Array.isArray(errField)) {
-      const msg = (errField as { message?: unknown }).message
-      if (typeof msg === 'string' && msg.trim()) return msg.trim()
-    }
-    if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim()
-    if (typeof parsed.detail === 'string' && parsed.detail.trim()) return parsed.detail.trim()
-  } catch {
-    // 非合法 JSON 时回退原始文本匹配
-  }
-  return raw
-}
-
-function extractUpstreamMaxTokensCap(detail: string, sentMaxTokens: number): number | null {
-  const text = extractErrorMessageText(detail)
-  if (!MAX_TOKENS_CONTEXT_RE.test(text) || CONTEXT_LENGTH_RE.test(text)) return null
-  for (const pattern of [
-    MAX_TOKENS_RANGE_RE,
-    MAX_TOKENS_COMPARISON_RE,
-    MAX_TOKENS_GREATER_THAN_RE,
-    MAX_TOKENS_MAXIMUM_RE,
-  ]) {
-    const re = new RegExp(pattern.source, pattern.flags)
-    let match: RegExpExecArray | null
-    while ((match = re.exec(text)) !== null) {
-      const parsed = Number(match[1])
-      if (
-        Number.isInteger(parsed) &&
-        parsed >= MIN_UPSTREAM_MAX_TOKENS_CAP &&
-        parsed <= MAX_UPSTREAM_MAX_TOKENS_CAP &&
-        parsed < sentMaxTokens
-      ) {
-        return parsed
-      }
-    }
-  }
-  return null
-}
-
-const TRANSIENT_PAYLOAD_ERROR_RE =
-  /rate.?limit|too many requests|overloaded|gateway timeout|temporarily unavailable|try again|service unavailable|bad gateway/i
-const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524])
-const LEADING_THINK_BLOCK_RE = /^\s*(?:<think\b[^>]*>[\s\S]*?<\/think>\s*)+/i
-
-// 进程内缓存上游参数兼容性探测结果，避免批处理逐条撞 400 或反复触发静默小上限截断
-const reasoningUnsupportedCache = new Map<string, number>()
-const maxCompletionTokensCache = new Map<string, number>()
-const maxTokensRequiredCache = new Map<string, number>()
-const upstreamMaxTokensCapCache = new Map<string, { cap: number; expiresAt: number }>()
-const streamOptionsUnsupportedCache = new Map<string, number>()
-
-function modelEndpointCacheKey(baseUrl: string, model: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}\0${model}`
-}
-
-function reasoningCacheKey(baseUrl: string, model: string, effort: ReasoningEffort): string {
-  return `${modelEndpointCacheKey(baseUrl, model)}\0${effort}`
-}
-
-function isTimedFlagCached(cache: Map<string, number>, key: string): boolean {
-  const expiresAt = cache.get(key)
-  if (expiresAt === undefined) return false
-  if (expiresAt <= Date.now()) {
-    cache.delete(key)
-    return false
-  }
-  return true
-}
-
-function markTimedFlagCached(cache: Map<string, number>, key: string): void {
-  if (!cache.has(key) && cache.size >= REASONING_CACHE_MAX_SIZE) {
-    const oldest = cache.keys().next().value
-    if (oldest !== undefined) cache.delete(oldest)
-  }
-  cache.set(key, Date.now() + REASONING_CACHE_TTL_MS)
-}
-
-function isReasoningCachedUnsupported(
-  baseUrl: string,
-  model: string,
-  effort: ReasoningEffort,
-): boolean {
-  return isTimedFlagCached(reasoningUnsupportedCache, reasoningCacheKey(baseUrl, model, effort))
-}
-
-function markReasoningUnsupported(baseUrl: string, model: string, effort: ReasoningEffort): void {
-  markTimedFlagCached(reasoningUnsupportedCache, reasoningCacheKey(baseUrl, model, effort))
-}
-
-function isMaxCompletionTokensCached(baseUrl: string, model: string): boolean {
-  return isTimedFlagCached(maxCompletionTokensCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-function markUsesMaxCompletionTokens(baseUrl: string, model: string): void {
-  markTimedFlagCached(maxCompletionTokensCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-function isMaxTokensRequiredCached(baseUrl: string, model: string): boolean {
-  return isTimedFlagCached(maxTokensRequiredCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-function markMaxTokensRequired(baseUrl: string, model: string): void {
-  markTimedFlagCached(maxTokensRequiredCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-function getCachedUpstreamMaxTokensCap(baseUrl: string, model: string): number | null {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  const entry = upstreamMaxTokensCapCache.get(key)
-  if (!entry) return null
-  if (entry.expiresAt <= Date.now()) {
-    upstreamMaxTokensCapCache.delete(key)
-    return null
-  }
-  return entry.cap
-}
-
-function markUpstreamMaxTokensCap(baseUrl: string, model: string, cap: number): void {
-  const key = modelEndpointCacheKey(baseUrl, model)
-  if (
-    !upstreamMaxTokensCapCache.has(key) &&
-    upstreamMaxTokensCapCache.size >= REASONING_CACHE_MAX_SIZE
-  ) {
-    const oldest = upstreamMaxTokensCapCache.keys().next().value
-    if (oldest !== undefined) upstreamMaxTokensCapCache.delete(oldest)
-  }
-  upstreamMaxTokensCapCache.set(key, { cap, expiresAt: Date.now() + REASONING_CACHE_TTL_MS })
-}
-
-function resolveFallbackMaxTokens(baseUrl: string, model: string): number {
-  const cachedCap = getCachedUpstreamMaxTokensCap(baseUrl, model)
-  return cachedCap !== null
-    ? Math.min(cachedCap, DEFAULT_FALLBACK_MAX_TOKENS)
-    : DEFAULT_FALLBACK_MAX_TOKENS
-}
-
-function isStreamOptionsCachedUnsupported(baseUrl: string, model: string): boolean {
-  return isTimedFlagCached(streamOptionsUnsupportedCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-function markStreamOptionsUnsupported(baseUrl: string, model: string): void {
-  markTimedFlagCached(streamOptionsUnsupportedCache, modelEndpointCacheKey(baseUrl, model))
-}
-
-export function clearModelCompatibilityCaches(): void {
-  reasoningUnsupportedCache.clear()
-  maxCompletionTokensCache.clear()
-  maxTokensRequiredCache.clear()
-  upstreamMaxTokensCapCache.clear()
-  streamOptionsUnsupportedCache.clear()
-}
-
-export function clearReasoningFallbackCache(): void {
-  clearModelCompatibilityCaches()
-}
-
-// 剥离网关 thinking_to_content 拼在正文开头的 <think>...</think> 块，不改动 JSON 正文内部的字面文本
-export function stripThinkTags(text: string): string {
-  return text.replace(LEADING_THINK_BLOCK_RE, '').trim()
-}
 
 export function resolveEffectiveReasoningEffort(
   conn: Pick<ModelConnection, 'reasoningEffort'>,
@@ -411,10 +247,14 @@ function parseRetryAfterMs(headerValue: string | null): number | null {
   return null
 }
 
-function classifyFetchError(err: unknown, callerSignal: AbortSignal | undefined): ModelClientError {
+function classifyFetchError(
+  err: unknown,
+  callerSignal: AbortSignal | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): ModelClientError {
   if (err instanceof ModelClientError) return err
   if (callerSignal?.aborted) {
-    return new ModelClientError('请求已取消', {
+    return new ModelClientError(t(locale, 'models.requestCancelled'), {
       category: 'cancelled',
       retryable: false,
       cause: err,
@@ -422,7 +262,7 @@ function classifyFetchError(err: unknown, callerSignal: AbortSignal | undefined)
   }
   if (err instanceof Error) {
     if (err.name === 'TimeoutError' || err.name === 'AbortError') {
-      return new ModelClientError('请求超时', {
+      return new ModelClientError(t(locale, 'models.requestTimeout'), {
         category: 'timeout',
         retryable: true,
         cause: err,
@@ -430,7 +270,7 @@ function classifyFetchError(err: unknown, callerSignal: AbortSignal | undefined)
     }
     const cause = err.cause as { code?: unknown; message?: unknown } | undefined
     if (typeof cause?.code === 'string') {
-      return new ModelClientError(`无法连接模型服务（${cause.code}）`, {
+      return new ModelClientError(t(locale, 'models.connectFailed', { code: cause.code }), {
         category: 'network',
         retryable: true,
         rawDetail: cause.code,
@@ -466,10 +306,11 @@ function classifyHttpError(
   res: Response,
   detail: string,
   rawBody: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): ModelClientError {
   const status = res.status
   const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'))
-  const message = `${prefix}：${detail}`
+  const message = t(locale, 'models.errorWithDetail', { prefix, detail })
 
   if (status === 401 || status === 403) {
     return new ModelClientError(message, {
@@ -553,8 +394,12 @@ function classifyHttpError(
   })
 }
 
-function classifyPayloadError(prefix: string, errMsg: string): ModelClientError {
-  const message = `${prefix}：${errMsg}`
+function classifyPayloadError(
+  prefix: string,
+  errMsg: string,
+  locale: Locale = DEFAULT_LOCALE,
+): ModelClientError {
+  const message = t(locale, 'models.errorWithDetail', { prefix, detail: errMsg })
   if (QUOTA_ERROR_RE.test(errMsg)) {
     return new ModelClientError(message, {
       category: 'quota',
@@ -587,23 +432,27 @@ function classifyPayloadError(prefix: string, errMsg: string): ModelClientError 
   })
 }
 
-export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function abortableSleep(
+  ms: number,
+  signal?: AbortSignal,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<void> {
+  const cancelledErr = () =>
+    new ModelClientError(t(locale, 'models.requestCancelled'), {
+      category: 'cancelled',
+      retryable: false,
+    })
   if (ms <= 0) {
-    if (signal?.aborted) {
-      return Promise.reject(
-        new ModelClientError('请求已取消', { category: 'cancelled', retryable: false }),
-      )
-    }
-    return Promise.resolve()
+    return signal?.aborted ? Promise.reject(cancelledErr()) : Promise.resolve()
   }
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new ModelClientError('请求已取消', { category: 'cancelled', retryable: false }))
+      reject(cancelledErr())
       return
     }
     const onAbort = () => {
       clearTimeout(timer)
-      reject(new ModelClientError('请求已取消', { category: 'cancelled', retryable: false }))
+      reject(cancelledErr())
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort)
@@ -635,10 +484,12 @@ async function withRetries<T>(
     retryBaseMs?: number | undefined
     retryMaxMs?: number | undefined
     signal?: AbortSignal | undefined
+    locale?: Locale | undefined
     onRetry?: ((info: RetryCallbackInfo) => void) | undefined
     onBeforeRetry?: ((info: RetryCallbackInfo) => void) | undefined
   },
 ): Promise<T> {
+  const locale = options.locale ?? DEFAULT_LOCALE
   const maxRetries = Math.max(0, options.maxRetries ?? 0)
   const retryBaseMs = Math.max(1, options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS)
   const retryMaxMs = Math.max(retryBaseMs, options.retryMaxMs ?? DEFAULT_RETRY_MAX_MS)
@@ -648,7 +499,7 @@ async function withRetries<T>(
     try {
       return await run()
     } catch (err) {
-      const classified = classifyFetchError(err, options.signal)
+      const classified = classifyFetchError(err, options.signal, locale)
       if (!classified.retryable || attempt >= maxRetries || options.signal?.aborted) {
         throw classified
       }
@@ -656,7 +507,7 @@ async function withRetries<T>(
       const delayMs = computeRetryDelayMs(classified, attempt, retryBaseMs, retryMaxMs)
       options.onBeforeRetry?.({ attempt, delayMs, error: classified })
       options.onRetry?.({ attempt, delayMs, error: classified })
-      await abortableSleep(delayMs, options.signal)
+      await abortableSleep(delayMs, options.signal, locale)
     }
   }
 }
@@ -925,6 +776,7 @@ export async function embedTexts(
   options: EmbedTextsOptions = {},
 ): Promise<number[][]> {
   if (!texts.length) return []
+  const locale = options.locale ?? DEFAULT_LOCALE
   const url = joinEndpoint(conn.baseUrl, '/embeddings')
   const timeoutMs = options.timeoutMs ?? DEFAULT_EMBED_TIMEOUT_MS
   const callStartedAt = Date.now()
@@ -996,7 +848,7 @@ export async function embedTexts(
             signal,
           })
         } catch (err) {
-          throw classifyFetchError(err, options.signal)
+          throw classifyFetchError(err, options.signal, locale)
         }
 
         lastHttpStatus = res.status
@@ -1005,7 +857,13 @@ export async function embedTexts(
 
         if (!res.ok) {
           const { detail, rawBody } = await readErrorDetail(res)
-          throw classifyHttpError('嵌入接口失败', res, detail, rawBody)
+          throw classifyHttpError(
+            t(locale, 'models.embedFailedPrefix'),
+            res,
+            detail,
+            rawBody,
+            locale,
+          )
         }
 
         let payload: {
@@ -1022,7 +880,7 @@ export async function embedTexts(
             data?: { index?: number; embedding?: unknown }[]
           }
         } catch (err) {
-          throw classifyFetchError(err, options.signal)
+          throw classifyFetchError(err, options.signal, locale)
         }
 
         const payloadModel = nonEmptyString(payload.model)
@@ -1035,7 +893,10 @@ export async function embedTexts(
 
         if (!Array.isArray(payload.data) || payload.data.length !== texts.length) {
           throw new ModelClientError(
-            `嵌入接口返回条数不匹配：期望 ${texts.length}，实际 ${payload.data?.length ?? 0}`,
+            t(locale, 'models.embedCountMismatch', {
+              expected: texts.length,
+              actual: payload.data?.length ?? 0,
+            }),
             { category: 'unknown', status: res.status, retryable: false },
           )
         }
@@ -1046,7 +907,7 @@ export async function embedTexts(
           if (!Array.isArray(item.embedding) || item.embedding.length !== EMBEDDING_DIMENSIONS) {
             const actual = Array.isArray(item.embedding) ? item.embedding.length : 0
             throw new ModelClientError(
-              `嵌入向量维度不匹配：需要 ${EMBEDDING_DIMENSIONS} 维，模型返回了 ${actual} 维`,
+              t(locale, 'models.embedDimMismatch', { expected: EMBEDDING_DIMENSIONS, actual }),
               { category: 'bad_request', status: res.status, retryable: false },
             )
           }
@@ -1065,7 +926,7 @@ export async function embedTexts(
             durationMs: Math.max(0, Date.now() - lastAttemptStart),
             promptTokens: lastAttemptUsage.promptTokens,
             completionTokens: null,
-            note: `重试前等待 ${delayMs}ms`,
+            note: t(locale, 'models.retryWaitNote', { delayMs }),
           })
         },
       },
@@ -1073,7 +934,7 @@ export async function embedTexts(
     recordOutcome(null)
     return vectors
   } catch (err) {
-    const classified = classifyFetchError(err, options.signal)
+    const classified = classifyFetchError(err, options.signal, locale)
     recordOutcome(classified)
     throw classified
   }
@@ -1116,14 +977,14 @@ interface ChatAttemptObservation {
   outputText: string
 }
 
-function extractPayloadError(rawError: unknown): string | null {
+function extractPayloadError(rawError: unknown, locale: Locale = DEFAULT_LOCALE): string | null {
   if (!rawError) return null
-  if (typeof rawError === 'string') return rawError.trim() || '上游返回错误'
+  if (typeof rawError === 'string') return rawError.trim() || t(locale, 'models.upstreamError')
   if (typeof rawError === 'object') {
     const msg = (rawError as { message?: unknown }).message
     if (typeof msg === 'string' && msg.trim()) return msg.trim()
   }
-  return '上游返回错误'
+  return t(locale, 'models.upstreamError')
 }
 
 function finalizeChatResult(
@@ -1134,19 +995,24 @@ function finalizeChatResult(
   diagnostic?: {
     sentMaxTokens?: number | undefined
     httpStatus?: number | undefined
+    locale?: Locale | undefined
   },
 ): ChatResult {
+  const locale = diagnostic?.locale ?? DEFAULT_LOCALE
   const content = stripThinkTags(rawContent)
   if (finishReason === 'length' && (jsonMode || !content)) {
     const reportedTokens = usage.completionTokens
     const sentMaxTokens = diagnostic?.sentMaxTokens
     const hasUsageInfo = reportedTokens !== null || sentMaxTokens !== undefined
     const usageSuffix = hasUsageInfo
-      ? `（已输出 ${reportedTokens ?? '未知'} token，请求上限 ${sentMaxTokens ?? '未指定'}）`
+      ? t(locale, 'models.usageSuffix', {
+          reported: reportedTokens ?? t(locale, 'models.unknownValue'),
+          max: sentMaxTokens ?? t(locale, 'models.unspecifiedValue'),
+        })
       : ''
     const message = !content
-      ? `对话模型思考耗尽输出上限且未产出正文${usageSuffix}，建议调低该功能的思考等级`
-      : `对话模型输出达到长度上限被截断${usageSuffix}`
+      ? t(locale, 'models.reasoningExhausted', { usageSuffix })
+      : t(locale, 'models.lengthTruncated', { usageSuffix })
     const rawDetail = !content
       ? `finish_reason=length output_chars=0 completion_tokens=${reportedTokens ?? 'unknown'} max_tokens=${sentMaxTokens ?? 'unset'}`
       : `finish_reason=length completion_tokens=${reportedTokens ?? 'unknown'} max_tokens=${sentMaxTokens ?? 'unset'}`
@@ -1173,11 +1039,13 @@ function parseChatPayload(
     sentMaxTokens?: number | undefined
     httpStatus?: number | undefined
     headerRequestId?: string | null | undefined
+    locale?: Locale | undefined
     onObserved?: ((obs: ChatAttemptObservation) => void) | undefined
   } = {},
 ): ChatResult {
+  const locale = options.locale ?? DEFAULT_LOCALE
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new ModelClientError('对话模型接口返回空或非对象响应', {
+    throw new ModelClientError(t(locale, 'models.emptyOrNonObjectResponse'), {
       category: 'unknown',
       status: options.httpStatus ?? 200,
       retryable: false,
@@ -1186,7 +1054,7 @@ function parseChatPayload(
   const rec = payload as ChatCompletionPayload
   const responseModel = nonEmptyString(rec.model)
   const upstreamRequestId = nonEmptyString(rec.id) ?? options.headerRequestId ?? null
-  const errMsg = extractPayloadError(rec.error)
+  const errMsg = extractPayloadError(rec.error, locale)
   if (errMsg) {
     const usage = normalizeUsage(rec.usage, 'chat_llm')
     options.onObserved?.({
@@ -1199,7 +1067,7 @@ function parseChatPayload(
       outputChars: 0,
       outputText: '',
     })
-    throw classifyPayloadError('对话模型接口失败', errMsg)
+    throw classifyPayloadError(t(locale, 'models.chatFailedPrefix'), errMsg, locale)
   }
 
   const usage = normalizeUsage(rec.usage, 'chat_llm')
@@ -1220,6 +1088,7 @@ function parseChatPayload(
   return finalizeChatResult(rawText, usage, finishReason, jsonMode, {
     sentMaxTokens: options.sentMaxTokens,
     httpStatus: options.httpStatus,
+    locale,
   })
 }
 
@@ -1230,19 +1099,22 @@ async function readChatJson(
   options: {
     sentMaxTokens?: number | undefined
     headerRequestId?: string | null | undefined
+    locale?: Locale | undefined
     onObserved?: ((obs: ChatAttemptObservation) => void) | undefined
   } = {},
 ): Promise<ChatResult> {
+  const locale = options.locale ?? DEFAULT_LOCALE
   let payload: unknown
   try {
     payload = await res.json()
   } catch (err) {
-    throw classifyFetchError(err, callerSignal)
+    throw classifyFetchError(err, callerSignal, locale)
   }
   return parseChatPayload(payload, jsonMode, {
     sentMaxTokens: options.sentMaxTokens,
     httpStatus: res.status,
     headerRequestId: options.headerRequestId,
+    locale,
     onObserved: options.onObserved,
   })
 }
@@ -1254,6 +1126,7 @@ interface ChunkReader {
 async function readChunkWithIdleTimeout(
   reader: ChunkReader,
   idleTimeoutMs: number,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ done: boolean; value?: Uint8Array | undefined }> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -1262,7 +1135,7 @@ async function readChunkWithIdleTimeout(
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           reject(
-            new ModelClientError('请求超时（流式输出长时间无响应）', {
+            new ModelClientError(t(locale, 'models.streamIdleTimeout'), {
               category: 'timeout',
               retryable: true,
               rawDetail: `sse_idle_timeout_${idleTimeoutMs}ms`,
@@ -1286,11 +1159,13 @@ async function readChatEventStream(
     sentMaxTokens?: number | undefined
     requestStartedAt: number
     headerRequestId?: string | null | undefined
+    locale?: Locale | undefined
     onObserved?: ((obs: ChatAttemptObservation) => void) | undefined
   },
 ): Promise<ChatResult> {
+  const locale = options.locale ?? DEFAULT_LOCALE
   if (!res.body) {
-    throw new ModelClientError('对话模型流式响应为空', {
+    throw new ModelClientError(t(locale, 'models.emptyStreamResponse'), {
       category: 'stream_truncated',
       status: res.status,
       retryable: true,
@@ -1338,7 +1213,11 @@ async function readChatEventStream(
 
     if (!rawData) {
       if (currentEvent === 'error') {
-        throw classifyPayloadError('对话模型接口失败', '上游返回流式错误')
+        throw classifyPayloadError(
+          t(locale, 'models.chatFailedPrefix'),
+          t(locale, 'models.upstreamStreamError'),
+          locale,
+        )
       }
       return
     }
@@ -1351,7 +1230,11 @@ async function readChatEventStream(
       parsed = JSON.parse(rawData)
     } catch {
       if (currentEvent === 'error') {
-        throw classifyPayloadError('对话模型接口失败', rawData.slice(0, 300))
+        throw classifyPayloadError(
+          t(locale, 'models.chatFailedPrefix'),
+          rawData.slice(0, 300),
+          locale,
+        )
       }
       return
     }
@@ -1362,12 +1245,16 @@ async function readChatEventStream(
     const chunkId = nonEmptyString(chunk.id)
     if (chunkId) upstreamRequestId = chunkId
 
-    const errMsg = extractPayloadError(chunk.error)
+    const errMsg = extractPayloadError(chunk.error, locale)
     if (errMsg || currentEvent === 'error') {
       if (chunk.usage) {
         usage = mergeStreamUsage(usage, normalizeUsage(chunk.usage, 'chat_llm'))
       }
-      throw classifyPayloadError('对话模型接口失败', errMsg ?? rawData.slice(0, 300))
+      throw classifyPayloadError(
+        t(locale, 'models.chatFailedPrefix'),
+        errMsg ?? rawData.slice(0, 300),
+        locale,
+      )
     }
     if (chunk.usage && typeof chunk.usage === 'object') {
       usage = mergeStreamUsage(usage, normalizeUsage(chunk.usage, 'chat_llm'))
@@ -1426,7 +1313,7 @@ async function readChatEventStream(
 
   try {
     while (!done) {
-      const step = await readChunkWithIdleTimeout(reader, options.idleTimeoutMs)
+      const step = await readChunkWithIdleTimeout(reader, options.idleTimeoutMs, locale)
       if (step.done) break
       buffer += decoder.decode(step.value, { stream: true })
       let newlineIdx = buffer.indexOf('\n')
@@ -1451,7 +1338,7 @@ async function readChatEventStream(
   } catch (err) {
     reportObserved(sawAnyChunk || usage.usageStatus !== 'missing')
     if (err instanceof ModelClientError) throw err
-    throw classifyFetchError(err, options.callerSignal)
+    throw classifyFetchError(err, options.callerSignal, locale)
   } finally {
     await reader.cancel().catch(() => undefined)
   }
@@ -1465,6 +1352,7 @@ async function readChatEventStream(
           sentMaxTokens: options.sentMaxTokens,
           httpStatus: res.status,
           headerRequestId: options.headerRequestId,
+          locale,
           onObserved: (obs) => {
             observed = true
             options.onObserved?.(obs)
@@ -1476,13 +1364,16 @@ async function readChatEventStream(
     }
     reportObserved(false)
     if (raw) {
-      throw new ModelClientError(`对话模型接口返回异常内容：${raw.slice(0, 120)}`, {
-        category: 'unknown',
-        status: res.status,
-        retryable: false,
-      })
+      throw new ModelClientError(
+        t(locale, 'models.unexpectedResponseContent', { snippet: raw.slice(0, 120) }),
+        {
+          category: 'unknown',
+          status: res.status,
+          retryable: false,
+        },
+      )
     }
-    throw new ModelClientError('对话模型流式响应为空', {
+    throw new ModelClientError(t(locale, 'models.emptyStreamResponse'), {
       category: 'stream_truncated',
       status: res.status,
       retryable: true,
@@ -1492,7 +1383,7 @@ async function readChatEventStream(
 
   if (sawSsePrefix && !done && !finishReason) {
     reportObserved(sawAnyChunk || usage.usageStatus !== 'missing')
-    throw new ModelClientError('对话模型流式输出意外中断（未收到结束标记）', {
+    throw new ModelClientError(t(locale, 'models.streamInterrupted'), {
       category: 'stream_truncated',
       status: res.status,
       retryable: true,
@@ -1504,6 +1395,7 @@ async function readChatEventStream(
   return finalizeChatResult(parts.join(''), usage, finishReason, options.jsonMode, {
     sentMaxTokens: options.sentMaxTokens,
     httpStatus: res.status,
+    locale,
   })
 }
 
@@ -1527,6 +1419,7 @@ export async function chatComplete(
   messages: readonly ChatMessage[],
   options: ChatCompleteOptions = {},
 ): Promise<ChatResult> {
+  const locale = options.locale ?? DEFAULT_LOCALE
   const url = joinEndpoint(conn.baseUrl, '/chat/completions')
   const timeoutMs = options.timeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS
   const idleTimeoutMs = Math.min(options.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS, timeoutMs)
@@ -1610,7 +1503,7 @@ export async function chatComplete(
           onAccepted: readonly AcceptedCallback[] = [],
         ): Promise<ChatResult> => {
           if (options.signal?.aborted) {
-            throw new ModelClientError('请求已取消', {
+            throw new ModelClientError(t(locale, 'models.requestCancelled'), {
               category: 'cancelled',
               retryable: false,
             })
@@ -1669,7 +1562,7 @@ export async function chatComplete(
               signal,
             })
           } catch (err) {
-            throw classifyFetchError(err, options.signal)
+            throw classifyFetchError(err, options.signal, locale)
           }
 
           lastHttpStatus = res.status
@@ -1703,14 +1596,14 @@ export async function chatComplete(
                 flags.includeStreamUsage &&
                 STREAM_OPTIONS_EXPLICIT_RE.test(errorText)
               ) {
-                recordDowngrade('移除 stream_options 降级重试')
+                recordDowngrade(t(locale, 'models.downgradeRemoveStreamOptions'))
                 return send({ ...flags, includeStreamUsage: false }, downgradesLeft - 1, [
                   ...onAccepted,
                   { fn: () => markStreamOptionsUnsupported(conn.baseUrl, conn.model) },
                 ])
               }
               if (flags.useStream && STREAM_UNSUPPORTED_RE.test(errorText)) {
-                recordDowngrade('降级非流式重试')
+                recordDowngrade(t(locale, 'models.downgradeNonStream'))
                 return send(
                   { ...flags, useStream: false, includeStreamUsage: false },
                   downgradesLeft - 1,
@@ -1718,7 +1611,7 @@ export async function chatComplete(
                 )
               }
               if (flags.includeTemperature && TEMPERATURE_UNSUPPORTED_RE.test(errorText)) {
-                recordDowngrade('移除 temperature 降级重试')
+                recordDowngrade(t(locale, 'models.downgradeRemoveTemperature'))
                 return send({ ...flags, includeTemperature: false }, downgradesLeft - 1, onAccepted)
               }
               if (sentMaxTokens === undefined && MAX_TOKENS_REQUIRED_RE.test(errorText)) {
@@ -1733,9 +1626,13 @@ export async function chatComplete(
                     : []),
                 ]
                 recordDowngrade(
-                  wantsMct
-                    ? `上游要求输出上限，补发 max_completion_tokens=${fallbackCap} 重试`
-                    : `上游要求输出上限，补发 ${fallbackCap} 重试`,
+                  t(
+                    locale,
+                    wantsMct ? 'models.downgradeRequireMct' : 'models.downgradeRequireMaxTokens',
+                    {
+                      cap: fallbackCap,
+                    },
+                  ),
                 )
                 return send(
                   {
@@ -1766,8 +1663,8 @@ export async function chatComplete(
                 ]
                 recordDowngrade(
                   parsedCap !== null
-                    ? `改用 max_completion_tokens 并夹紧至 ${parsedCap}`
-                    : '改用 max_completion_tokens 降级重试',
+                    ? t(locale, 'models.downgradeUseMctClamped', { cap: parsedCap })
+                    : t(locale, 'models.downgradeUseMct'),
                 )
                 return send(
                   {
@@ -1780,7 +1677,7 @@ export async function chatComplete(
                 )
               }
               if (parsedCap !== null) {
-                recordDowngrade(`输出上限夹紧至 ${parsedCap} 重试`)
+                recordDowngrade(t(locale, 'models.downgradeClampMaxTokens', { cap: parsedCap }))
                 return send({ ...flags, overrideMaxTokens: parsedCap }, downgradesLeft - 1, [
                   ...onAccepted,
                   { fn: () => markUpstreamMaxTokensCap(conn.baseUrl, conn.model, parsedCap) },
@@ -1792,7 +1689,7 @@ export async function chatComplete(
                 effectiveEffort !== 'default' &&
                 REASONING_EXPLICIT_RE.test(errorText)
               ) {
-                recordDowngrade('移除 reasoning_effort 降级重试')
+                recordDowngrade(t(locale, 'models.downgradeRemoveReasoning'))
                 return send({ ...flags, includeReasoning: false }, downgradesLeft - 1, [
                   ...onAccepted,
                   { fn: () => markReasoningUnsupported(conn.baseUrl, conn.model, effectiveEffort) },
@@ -1802,7 +1699,7 @@ export async function chatComplete(
                 GENERIC_PARAM_UNSUPPORTED_RE.test(errorText) &&
                 !OTHER_PARAM_NAMED_RE.test(errorText)
               if (flags.useStream && flags.includeStreamUsage && isGenericUnknownParam) {
-                recordDowngrade('未知参数报错，尝试移除 stream_options 重试')
+                recordDowngrade(t(locale, 'models.downgradeUnknownStreamOptions'))
                 return send({ ...flags, includeStreamUsage: false }, downgradesLeft - 1, [
                   ...onAccepted,
                   {
@@ -1819,14 +1716,20 @@ export async function chatComplete(
               ) {
                 // 若此前曾试探剥离 stream_options 仍触发泛化未知参数报错，丢弃该试探缓存避免误拉黑
                 const filteredAccepted = onAccepted.filter((cb) => !cb.speculativeStreamOptions)
-                recordDowngrade('未知参数报错，移除 reasoning_effort 降级重试')
+                recordDowngrade(t(locale, 'models.downgradeUnknownReasoning'))
                 return send({ ...flags, includeReasoning: false }, downgradesLeft - 1, [
                   ...filteredAccepted,
                   { fn: () => markReasoningUnsupported(conn.baseUrl, conn.model, effectiveEffort) },
                 ])
               }
             }
-            throw classifyHttpError('对话模型接口失败', res, detail, rawBody)
+            throw classifyHttpError(
+              t(locale, 'models.chatFailedPrefix'),
+              res,
+              detail,
+              rawBody,
+              locale,
+            )
           }
 
           for (const callback of onAccepted) callback.fn()
@@ -1853,12 +1756,14 @@ export async function chatComplete(
               sentMaxTokens,
               requestStartedAt: lastAttemptStart,
               headerRequestId,
+              locale,
               onObserved,
             })
           }
           return readChatJson(res, jsonMode, options.signal, {
             sentMaxTokens,
             headerRequestId,
+            locale,
             onObserved,
           })
         }
@@ -1905,7 +1810,7 @@ export async function chatComplete(
                 durationMs: Math.max(0, Date.now() - lastAttemptStart),
                 promptTokens: lastAttemptUsage.promptTokens,
                 completionTokens: priorCompletionTokens,
-                note: `未传输出上限但触发小默认截断，补发 ${fallbackCap} 重试`,
+                note: t(locale, 'models.expandSmallDefault', { cap: fallbackCap }),
               })
               options.onRetry?.({ attempt: 1, delayMs: 0, error: err })
               const baseRetryFlags = lastAcceptedFlags ?? initialFlags
@@ -1945,7 +1850,7 @@ export async function chatComplete(
             durationMs: Math.max(0, Date.now() - lastAttemptStart),
             promptTokens: lastAttemptUsage.promptTokens,
             completionTokens: lastAttemptUsage.completionTokens,
-            note: `重试前等待 ${delayMs}ms`,
+            note: t(locale, 'models.retryWaitNote', { delayMs }),
           })
         },
       },
@@ -1953,7 +1858,7 @@ export async function chatComplete(
     recordOutcome(null)
     return result
   } catch (err) {
-    const classified = classifyFetchError(err, options.signal)
+    const classified = classifyFetchError(err, options.signal, locale)
     recordOutcome(classified)
     throw classified
   }
@@ -1962,6 +1867,7 @@ export async function chatComplete(
 export async function testModelConnection(
   kind: 'embedding' | 'chat_llm',
   conn: ModelConnection,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<TestModelResponse> {
   const start = Date.now()
   try {
@@ -1970,6 +1876,7 @@ export async function testModelConnection(
         timeoutMs: 15_000,
         maxRetries: 0,
         callContext: { purpose: 'model_test', triggerSource: 'console' },
+        locale,
       })
       return {
         ok: true,
@@ -1983,6 +1890,7 @@ export async function testModelConnection(
       maxRetries: 0,
       allowReasoningFallback: false,
       callContext: { purpose: 'model_test', triggerSource: 'console' },
+      locale,
     })
     return { ok: true, latencyMs: Date.now() - start }
   } catch (err) {
@@ -2008,12 +1916,13 @@ export async function testModelConnection(
               subStage: 'fallback_probe',
               triggerSource: 'console',
             },
+            locale,
           },
         )
         return {
           ok: false,
           latencyMs: Date.now() - start,
-          error: '模型可连通，但该接口不支持当前思考等级，建议改选「跟随默认」',
+          error: t(locale, 'models.reasoningNotSupported'),
         }
       } catch {
         // 回退探测同样失败时返回原始错误

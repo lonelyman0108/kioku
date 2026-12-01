@@ -17,7 +17,8 @@ import {
 import { requireKey } from '../auth/middleware'
 import type { CredentialService } from '../credential/service'
 import type { Deps } from '../http/env'
-import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { firstIssue, jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 const errors = {
@@ -128,12 +129,16 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
   const app = router()
     .openapi(listRoute, async (c) => c.json({ items: await credentials.list() }, 200))
     .openapi(createRouteDef, async (c) =>
-      c.json(await credentials.create(c.req.valid('json')), 201),
+      c.json(await credentials.create(c.req.valid('json'), localeOf(c)), 201),
     )
     .openapi(updateRoute, async (c) =>
-      c.json(await credentials.update(c.req.valid('param').id, c.req.valid('json')), 200),
+      c.json(
+        await credentials.update(c.req.valid('param').id, c.req.valid('json'), localeOf(c)),
+        200,
+      ),
     )
     .openapi(revealRoute, async (c) => {
+      const locale = localeOf(c)
       let options: RevealCredentialRequest = {}
       const rawText = await c.req.text()
       if (rawText.trim()) {
@@ -141,23 +146,23 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         try {
           json = JSON.parse(rawText)
         } catch {
-          throw new MemoryError(400, '请求体不是合法的 JSON')
+          throw new MemoryError(400, t(locale, 'http.invalidJson'))
         }
         const parsed = RevealCredentialRequest.safeParse(json)
         if (!parsed.success) {
-          throw new MemoryError(400, parsed.error.issues[0]?.message ?? '请求参数不合法')
+          throw new MemoryError(400, firstIssue(parsed.error, locale))
         }
         options = parsed.data
       }
-      const revealed = await credentials.reveal(c.req.valid('param').id, options)
+      const revealed = await credentials.reveal(c.req.valid('param').id, options, locale)
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
     })
     .openapi(referencesRoute, async (c) =>
-      c.json({ items: await credentials.references(c.req.valid('param').id) }, 200),
+      c.json({ items: await credentials.references(c.req.valid('param').id, localeOf(c)) }, 200),
     )
     .openapi(deleteRoute, async (c) => {
-      await credentials.remove(c.req.valid('param').id)
+      await credentials.remove(c.req.valid('param').id, localeOf(c))
       return c.body(null, 204)
     })
 
@@ -167,7 +172,7 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
     .openapi(keyListRoute, async (c) => {
       const key = c.get('key')
       if (!key.canResolveCredentials) {
-        throw new MemoryError(403, '该访问密钥未开启凭据权限')
+        throw new MemoryError(403, t(localeOf(c), 'cred.noPermission'))
       }
       c.header('Cache-Control', 'no-store')
       return c.json({ items: await credentials.listForScope(key) }, 200)
@@ -177,12 +182,17 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         c.get('key'),
         c.req.valid('param').slug,
         c.req.valid('json'),
+        localeOf(c),
       )
       c.header('Cache-Control', 'no-store')
       return c.json(result.credential, result.created ? 201 : 200)
     })
     .openapi(resolveRoute, async (c) => {
-      const resolved = await credentials.resolveForKey(c.get('key'), c.req.valid('json'))
+      const resolved = await credentials.resolveForKey(
+        c.get('key'),
+        c.req.valid('json'),
+        localeOf(c),
+      )
       c.header('Cache-Control', 'no-store')
       return c.json(resolved, 200)
     })

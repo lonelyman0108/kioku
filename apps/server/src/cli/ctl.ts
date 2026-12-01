@@ -1,18 +1,19 @@
-import { COMMIT_SHA, versionLabel } from '@kioku/contracts'
+import { COMMIT_SHA, DEFAULT_LOCALE, versionLabel, type Locale } from '@kioku/contracts'
 
+import { t, type ServerMessageKey } from '../i18n'
 import { BUILD } from '../version'
 import { runStatus } from './commands/status'
-import { isMainModule } from './common'
+import { detectCliEnvLocale, extractLocaleOption, isMainModule, UsageError } from './common'
 import { dim, formatRows, renderStrataBox } from './format'
 
 interface Subcommand {
-  description: string
-  run: (argv: string[]) => Promise<number>
+  descriptionKey: ServerMessageKey
+  run: (argv: string[], locale?: Locale, env?: NodeJS.ProcessEnv) => Promise<number>
 }
 
 const COMMANDS: Record<string, Subcommand> = {
   status: {
-    description: '检查数据库、扩展、迁移与主密钥状态',
+    descriptionKey: 'cli.ctlStatusDesc',
     run: runStatus,
   },
 }
@@ -24,41 +25,54 @@ function versionText(): string {
   return `kioku-ctl ${label}${commit}`
 }
 
-export const CTL_HELP = `Kioku 服务端运维工具。
+export function getCtlHelp(locale: Locale = DEFAULT_LOCALE): string {
+  return t(locale, 'cli.ctlHelp')
+}
 
-用法：kioku-ctl <子命令> [参数…]
+export const CTL_HELP = getCtlHelp(DEFAULT_LOCALE)
 
-  status          检查数据库、扩展、迁移与主密钥状态
-
-  -h, --help     显示本说明
-  -v, --version  显示版本号
-
-查看子命令用法：kioku-ctl <子命令> --help`
-
-function renderOverview(): string {
-  if (!process.stdout.isTTY) return CTL_HELP
+function renderOverview(locale: Locale): string {
+  if (!process.stdout.isTTY) return getCtlHelp(locale)
   const ver = versionLabel(BUILD.version)
   const rows = Object.entries(COMMANDS).map(([name, info]): [string, string] => [
     name,
-    info.description,
+    t(locale, info.descriptionKey),
   ])
   return renderStrataBox(
-    'Kioku · 服务端运维',
+    t(locale, 'cli.ctlBoxTitle'),
     [
-      '用法：kioku-ctl <子命令> [参数…]',
+      t(locale, 'cli.ctlUsage'),
       { divider: true },
       ...formatRows(rows, { stream: process.stdout }),
       { divider: true },
-      dim('查看子命令用法：kioku-ctl <子命令> --help', process.stdout),
+      dim(t(locale, 'cli.ctlSubcommandHelpHint'), process.stdout),
     ],
     { stream: process.stdout, badge: ver },
   )
 }
 
-export async function runCtl(argv: string[]): Promise<number> {
-  const [sub, ...rest] = argv
+export async function runCtl(
+  argv: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  let locale: Locale
+  let cleanedArgv: string[]
+  try {
+    const extracted = extractLocaleOption(argv, env)
+    locale = extracted.locale
+    cleanedArgv = extracted.args
+  } catch (err) {
+    if (err instanceof UsageError) {
+      const fallback = detectCliEnvLocale(env)
+      console.error(`${err.message}\n\n${getCtlHelp(fallback)}`)
+      return 2
+    }
+    throw err
+  }
+
+  const [sub, ...rest] = cleanedArgv
   if (!sub || sub === '-h' || sub === '--help') {
-    console.log(renderOverview())
+    console.log(renderOverview(locale))
     return 0
   }
   if (sub === '-v' || sub === '--version') {
@@ -67,21 +81,23 @@ export async function runCtl(argv: string[]): Promise<number> {
   }
   if (sub === 'help') {
     if (!rest.length) {
-      console.log(renderOverview())
+      console.log(renderOverview(locale))
       return 0
     }
     const target = rest[0]!
     if (!Object.hasOwn(COMMANDS, target)) {
-      console.error(`kioku-ctl：不认识的子命令 ${target}\n\n${CTL_HELP}`)
+      console.error(
+        `${t(locale, 'cli.ctlUnknownSubcommand', { sub: target })}\n\n${getCtlHelp(locale)}`,
+      )
       return 2
     }
-    return COMMANDS[target]!.run(['--help'])
+    return COMMANDS[target]!.run(['--help'], locale, env)
   }
   if (!Object.hasOwn(COMMANDS, sub)) {
-    console.error(`kioku-ctl：不认识的子命令 ${sub}\n\n${CTL_HELP}`)
+    console.error(`${t(locale, 'cli.ctlUnknownSubcommand', { sub })}\n\n${getCtlHelp(locale)}`)
     return 2
   }
-  return COMMANDS[sub]!.run(rest)
+  return COMMANDS[sub]!.run(rest, locale, env)
 }
 
 if (isMainModule(import.meta.url)) {

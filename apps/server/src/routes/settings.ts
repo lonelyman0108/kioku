@@ -144,10 +144,15 @@ export function settingsRoutes(deps: Deps) {
       let hadPreviousChatConfig = false
 
       if (hasCatalogPatch) {
-        const saved = await saveModelCatalog(deps.db, deps.masterKey, {
-          ...(body.providers !== undefined ? { providers: body.providers } : {}),
-          ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
-        })
+        const saved = await saveModelCatalog(
+          deps.db,
+          deps.masterKey,
+          {
+            ...(body.providers !== undefined ? { providers: body.providers } : {}),
+            ...(body.bindings !== undefined ? { bindings: body.bindings } : {}),
+          },
+          localeOf(c),
+        )
         if (didEmbeddingEffectiveConfigChange(saved.previousEmbedding, saved.nextEmbedding)) {
           await deps.jobs?.cancelEmbeddingBackfill?.()
           await purgeStaleEmbeddings(
@@ -177,28 +182,34 @@ export function settingsRoutes(deps: Deps) {
       return c.json(await buildModelsSettings(deps), 200)
     })
     .openapi(testModelRoute, async (c) => {
+      const locale = localeOf(c)
       const body = c.req.valid('json')
       let apiKey: string | null = body.apiKey?.trim() || null
       if (!apiKey && body.useSavedKey) {
         if (!body.providerId) {
-          throw new MemoryError(400, t(localeOf(c), 'settings.providerIdRequired'))
+          throw new MemoryError(400, t(locale, 'settings.providerIdRequired'))
         }
         apiKey = await loadSavedProviderApiKey(
           deps.db,
           deps.masterKey,
           body.providerId,
           body.baseUrl,
+          locale,
         )
       }
-      const result = await testModelConnection(body.kind, {
-        baseUrl: body.baseUrl,
-        model: body.model,
-        apiKey,
-        ...(body.kind === 'chat_llm' && body.reasoningEffort !== undefined
-          ? { reasoningEffort: body.reasoningEffort }
-          : {}),
-        ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
-      })
+      const result = await testModelConnection(
+        body.kind,
+        {
+          baseUrl: body.baseUrl,
+          model: body.model,
+          apiKey,
+          ...(body.kind === 'chat_llm' && body.reasoningEffort !== undefined
+            ? { reasoningEffort: body.reasoningEffort }
+            : {}),
+          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
+        },
+        locale,
+      )
       return c.json(result, 200)
     })
     .openapi(backfillRoute, async (c) => {

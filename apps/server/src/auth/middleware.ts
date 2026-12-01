@@ -5,6 +5,7 @@ import { getCookie } from 'hono/cookie'
 import type { Db } from '../db/client'
 import { apiKeys } from '../db/schema'
 import type { AppEnv, Deps, KeyPrincipal } from '../http/env'
+import { localeOf, t } from '../i18n'
 import { parseApiKey, verifyApiKey } from './keys'
 import { resolveSession, SESSION_COOKIE } from './session'
 
@@ -12,10 +13,11 @@ const LAST_USED_INTERVAL_SECONDS = 5 * 60
 
 export function requireConsole(deps: Deps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    const locale = localeOf(c)
     const token = getCookie(c, SESSION_COOKIE)
-    if (!token) return c.json({ error: '未登录' }, 401)
+    if (!token) return c.json({ error: t(locale, 'auth.unauthorized') }, 401)
     const session = await resolveSession(deps.db, token)
-    if (!session) return c.json({ error: '登录已过期，请重新登录' }, 401)
+    if (!session) return c.json({ error: t(locale, 'auth.sessionExpired') }, 401)
     c.set('console', {
       kind: 'console',
       accountId: session.accountId,
@@ -60,13 +62,14 @@ export async function authenticateApiKey(db: Db, rawKey: string): Promise<KeyPri
 
 export function requireKey(deps: Deps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    const locale = localeOf(c)
     const auth = c.req.header('authorization')
     if (!auth || !auth.startsWith('Bearer ')) {
-      return c.json({ error: '缺少访问密钥' }, 401)
+      return c.json({ error: t(locale, 'auth.missingApiKey') }, 401)
     }
     const token = auth.slice('Bearer '.length).trim()
     const principal = await authenticateApiKey(deps.db, token)
-    if (!principal) return c.json({ error: '访问密钥无效或已吊销' }, 401)
+    if (!principal) return c.json({ error: t(locale, 'auth.invalidOrRevokedApiKey') }, 401)
     c.set('key', principal)
     return next()
   }

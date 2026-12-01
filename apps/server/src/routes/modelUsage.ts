@@ -22,7 +22,6 @@ import {
   type ModelUsageGranularity,
   type ModelUsageModelStat,
   type ModelUsagePurposeStat,
-  type ModelUsageRange,
   type ModelUsageTimeseriesBucket,
 } from '@kioku/contracts'
 import { and, desc, eq, gt, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
@@ -31,7 +30,8 @@ import { databaseNow } from '../db/client'
 import { escapeLike } from '../db/paging'
 import { entries, modelCallLogs, modelUsageDaily } from '../db/schema'
 import type { Deps } from '../http/env'
-import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { firstIssue, jsonBody, jsonResponse, router } from '../http/openapi'
+import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import {
   estimateCallCostMicros,
@@ -39,18 +39,19 @@ import {
   saveModelUsageConfig,
   toPublicModelUsageConfig,
 } from '../models/telemetry'
-
-const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
-const MAX_RANGE_MS = 366 * DAY_MS
-const MAX_HOUR_GRANULARITY_MS = 7 * DAY_MS
-
-const RANGE_MS: Record<ModelUsageRange, number> = {
-  '24h': DAY_MS,
-  '7d': 7 * DAY_MS,
-  '30d': 30 * DAY_MS,
-  '90d': 90 * DAY_MS,
-}
+import {
+  addCurrencyCost,
+  computeRate,
+  DAY_MS,
+  HOUR_MS,
+  MAX_HOUR_GRANULARITY_MS,
+  resolveTimeRange,
+  toCostList,
+  toInt,
+  toNullableInt,
+  toUtcDayString,
+  type CurrencyCostAcc,
+} from '../models/usageHelpers'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -126,88 +127,6 @@ const purgeRoute = createRoute({
   },
   responses: { 200: jsonResponse('清理结果', PurgeModelUsageResponse), ...errors },
 })
-
-function resolveTimeRange(
-  input: {
-    range?: ModelUsageRange | undefined
-    from?: string | undefined
-    to?: string | undefined
-  },
-  now: Date,
-): { fromDate: Date; toDate: Date } {
-  const rangeSpan = RANGE_MS[input.range ?? '7d']
-  let toDate = now
-  if (input.to) {
-    const parsedTo = new Date(input.to)
-    if (Number.isNaN(parsedTo.getTime())) throw new MemoryError(400, '结束时间格式无效')
-    toDate = parsedTo
-  }
-
-  let fromDate: Date
-  if (input.from) {
-    const parsedFrom = new Date(input.from)
-    if (Number.isNaN(parsedFrom.getTime())) throw new MemoryError(400, '起始时间格式无效')
-    fromDate = parsedFrom
-  } else {
-    fromDate = new Date(toDate.getTime() - rangeSpan)
-  }
-
-  if (fromDate.getTime() > toDate.getTime()) {
-    throw new MemoryError(400, '起始时间不能晚于结束时间')
-  }
-  if (toDate.getTime() - fromDate.getTime() > MAX_RANGE_MS) {
-    throw new MemoryError(400, '查询时间跨度不能超过 366 天')
-  }
-  return { fromDate, toDate }
-}
-
-function toUtcDayString(date: Date): string {
-  return date.toISOString().slice(0, 10)
-}
-
-function toInt(val: unknown): number {
-  const n = Number(val ?? 0)
-  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
-}
-
-function toNullableInt(val: unknown): number | null {
-  if (val === null || val === undefined) return null
-  const n = Number(val)
-  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null
-}
-
-function computeRate(numerator: number, denominator: number): number | null {
-  if (denominator <= 0) return null
-  return Number(Math.min(1, Math.max(0, numerator / denominator)).toFixed(4))
-}
-
-type CurrencyCostAcc = Map<ModelCostCurrency, { amountMicros: number; pricedCalls: number }>
-
-function addCurrencyCost(
-  acc: CurrencyCostAcc,
-  currency: ModelCostCurrency,
-  amountMicros: number,
-  pricedCalls: number,
-): void {
-  if (pricedCalls <= 0) return
-  const prev = acc.get(currency)
-  if (prev) {
-    prev.amountMicros = Math.min(Number.MAX_SAFE_INTEGER, prev.amountMicros + amountMicros)
-    prev.pricedCalls += pricedCalls
-  } else {
-    acc.set(currency, { amountMicros, pricedCalls })
-  }
-}
-
-function toCostList(acc: CurrencyCostAcc): ModelUsageCostTotal[] {
-  return [...acc.entries()]
-    .map(([currency, v]) => ({
-      currency,
-      amountMicros: v.amountMicros,
-      pricedCalls: v.pricedCalls,
-    }))
-    .sort((a, b) => a.currency.localeCompare(b.currency))
-}
 
 const logHasPromptExpr = sql<boolean>`${modelCallLogs.promptTokens} is not null`
 const logHasCompletionExpr = sql<boolean>`${modelCallLogs.completionTokens} is not null`
@@ -448,7 +367,7 @@ export function modelUsageRoutes(deps: Deps) {
     .openapi(overviewRoute, async (c) => {
       const query = c.req.valid('query')
       const [now, config] = await Promise.all([databaseNow(deps.db), loadModelUsageConfig(deps.db)])
-      const { fromDate, toDate } = resolveTimeRange(query, now)
+      const { fromDate, toDate } = resolveTimeRange(query, now, localeOf(c))
       const retentionCutoffMs = now.getTime() - config.retentionDays * DAY_MS
       const useDaily = fromDate.getTime() < retentionCutoffMs && !query.triggerSource
 
@@ -959,14 +878,14 @@ export function modelUsageRoutes(deps: Deps) {
     .openapi(timeseriesRoute, async (c) => {
       const query = c.req.valid('query')
       const [now, config] = await Promise.all([databaseNow(deps.db), loadModelUsageConfig(deps.db)])
-      const { fromDate, toDate } = resolveTimeRange(query, now)
+      const { fromDate, toDate } = resolveTimeRange(query, now, localeOf(c))
       const spanMs = toDate.getTime() - fromDate.getTime()
       const granularity: ModelUsageGranularity =
         query.granularity ??
         (query.range === '24h' || (!query.range && spanMs <= 48 * HOUR_MS) ? 'hour' : 'day')
 
       if (granularity === 'hour' && spanMs > MAX_HOUR_GRANULARITY_MS) {
-        throw new MemoryError(400, '按小时统计的时间跨度不能超过 7 天')
+        throw new MemoryError(400, t(localeOf(c), 'modelUsage.hourSpanTooLong'))
       }
 
       const retentionCutoffMs = now.getTime() - config.retentionDays * DAY_MS
@@ -1173,9 +1092,10 @@ export function modelUsageRoutes(deps: Deps) {
         databaseNow(deps.db),
         loadModelUsageConfig(deps.db),
       ])
+      const locale = localeOf(c)
       const parsedBefore = query.before ? new Date(query.before) : null
       if (parsedBefore && Number.isNaN(parsedBefore.getTime())) {
-        throw new MemoryError(400, '分页截止时间格式无效')
+        throw new MemoryError(400, t(locale, 'modelUsage.invalidBeforeTime'))
       }
       // JS Date 精度到毫秒，向上补齐 1ms 避免同毫秒内微秒级新行在首页被漏掉
       const snapshotBefore = parsedBefore ?? new Date(dbNow.getTime() + 1)
@@ -1183,7 +1103,7 @@ export function modelUsageRoutes(deps: Deps) {
       let fromDate: Date | undefined
       let toDate: Date = snapshotBefore
       if (query.range || query.from || query.to) {
-        const resolved = resolveTimeRange(query, snapshotBefore)
+        const resolved = resolveTimeRange(query, snapshotBefore, locale)
         fromDate = resolved.fromDate
         toDate =
           resolved.toDate.getTime() < snapshotBefore.getTime() ? resolved.toDate : snapshotBefore
@@ -1308,7 +1228,7 @@ export function modelUsageRoutes(deps: Deps) {
         loadModelUsageConfig(deps.db),
       ])
       const row = rows[0]
-      if (!row) throw new MemoryError(404, '调用日志不存在')
+      if (!row) throw new MemoryError(404, t(localeOf(c), 'modelUsage.logNotFound'))
 
       const entryIds = row.entryIds ?? []
       const shortIds = row.entryShortIds ?? []
@@ -1402,16 +1322,15 @@ export function modelUsageRoutes(deps: Deps) {
       let body: PurgeModelUsageRequest = {}
       const rawText = await c.req.text()
       if (rawText.trim()) {
+        const locale = localeOf(c)
         let json: unknown
         try {
           json = JSON.parse(rawText)
         } catch {
-          throw new MemoryError(400, '请求体不是合法的 JSON')
+          throw new MemoryError(400, t(locale, 'http.invalidJson'))
         }
         const parsed = PurgeModelUsageRequest.safeParse(json)
-        if (!parsed.success) {
-          throw new MemoryError(400, parsed.error.issues[0]?.message ?? '请求参数无效')
-        }
+        if (!parsed.success) throw new MemoryError(400, firstIssue(parsed.error, locale))
         body = parsed.data
       }
 

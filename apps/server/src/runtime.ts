@@ -1,21 +1,16 @@
 import { join } from 'node:path'
 
-import {
-  DATABASE_FAILURE_NAMES,
-  DATABASE_SOURCE_NAMES,
-  databaseProblemText,
-  type DatabaseCheck,
-  type DatabaseSource,
-  type DatabaseState,
-} from '@kioku/contracts'
+import type { DatabaseCheck, DatabaseSource, DatabaseState, Locale } from '@kioku/contracts'
 
 import { createSetupApp } from './app'
 import { SetupGate } from './auth/setupCode'
 import type { Config } from './config'
 import { assertWritable, DATA_FILE, writeDataFile } from './dataDir'
 import { logInternalError } from './db/client'
+import { databaseFailureLabel, databaseProblemLabel, databaseSourceLabel } from './db/labels'
 import { failedCheck, isFatal, probeDatabase, transientFailure } from './db/probe'
 import type { SetupHost } from './http/env'
+import { getEnvDefaultLocale, t } from './i18n'
 import { startService, startupText, StartupError, type Service } from './service'
 import { ActivationError, SetupBusyError } from './setupErrors'
 
@@ -45,11 +40,13 @@ interface DatabaseStatus {
   check: DatabaseCheck | null
 }
 
-function checkProblem(check: DatabaseCheck): string {
-  return check.problems.map((p) => databaseProblemText(p, check.failure)).join('；')
+function checkProblem(check: DatabaseCheck, locale: Locale): string {
+  const sep = locale === 'en' ? '; ' : '；'
+  return check.problems.map((p) => databaseProblemLabel(p, check.failure, locale)).join(sep)
 }
 
 export async function startRuntime(config: Config, options: RuntimeOptions = {}): Promise<Runtime> {
+  const runtimeLocale = getEnvDefaultLocale()
   const log = options.log ?? ((line: string) => console.log(line))
   const firstRetryMs = options.retryMs ?? 5_000
   const maxRetryMs = options.maxRetryMs ?? 60_000
@@ -87,8 +84,8 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     migrationsFolder: config.migrationsFolder,
     masterKey: Boolean(config.masterKey),
     database: () => status,
-    exclusive: async (fn) => {
-      if (busy) throw new SetupBusyError()
+    exclusive: async (fn, locale) => {
+      if (busy) throw new SetupBusyError(locale ?? runtimeLocale)
       busy = true
       try {
         return await fn()
@@ -96,7 +93,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
         busy = false
       }
     },
-    activate: (url) => activate(url),
+    activate: (url, locale) => activate(url, locale ?? runtimeLocale),
   }
   const setupApp = createSetupApp({
     host,
@@ -121,30 +118,29 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     return work
   }
 
-  const activate = (url: string) => track(activateNow(url))
+  const activate = (url: string, locale: Locale) => track(activateNow(url, locale))
 
-  async function activateNow(url: string): Promise<'switched'> {
-    if (stopped) throw new ActivationError('服务正在停止')
-    if (status.state !== 'missing') throw new ActivationError('数据库已配置')
+  async function activateNow(url: string, locale: Locale): Promise<'switched'> {
+    if (stopped) throw new ActivationError(t(locale, 'setup.stopping'))
+    if (status.state !== 'missing')
+      throw new ActivationError(t(locale, 'setup.dbAlreadyConfigured'))
     const file = join(config.dataDir, DATA_FILE)
     try {
       await assertWritable(config.dataDir)
     } catch (err) {
       console.error('数据目录无法写入', { code: (err as { code?: unknown }).code })
-      throw new ActivationError(
-        `数据目录无法写入：${config.dataDir}（检查 KIOKU_DATA_DIR 与目录权限）`,
-      )
+      throw new ActivationError(t(locale, 'setup.dataDirNotWritable', { dir: config.dataDir }))
     }
     let svc: Service
     try {
-      svc = await start(config, url, { setup: host })
+      svc = await start(config, url, { setup: host, locale })
     } catch (err) {
       if (err instanceof StartupError) {
         logInternalError(`接入数据库失败（${err.step}）`, err.cause)
-        throw new ActivationError(startupText(err))
+        throw new ActivationError(startupText(err, locale))
       }
       logInternalError('接入数据库失败', err)
-      throw new ActivationError('接入失败，原因见服务日志')
+      throw new ActivationError(t(locale, 'setup.activationFailed'))
     }
     let accountsCount: number
     try {
@@ -152,18 +148,18 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     } catch (err) {
       logInternalError('读取账号数失败', err)
       await stopService(svc)
-      throw new ActivationError('无法完成接入：读取账号数失败，没有接入')
+      throw new ActivationError(t(locale, 'setup.activationReadAccountsFailed'))
     }
     if (stopped) {
       await stopService(svc)
-      throw new ActivationError('服务正在停止，没有接入')
+      throw new ActivationError(t(locale, 'setup.activationStopping'))
     }
     try {
       await writeDataFile(config.dataDir, { databaseUrl: url })
     } catch (err) {
       console.error('写入数据库连接失败', { code: (err as { code?: unknown }).code })
       await stopService(svc)
-      throw new ActivationError(`无法写入 ${file}，没有接入`)
+      throw new ActivationError(t(locale, 'setup.activationWriteFileFailed', { file }))
     }
     switchTo(svc, 'file', url, accountsCount)
     log(`已接入数据库，连接保存在 ${file}`)
@@ -173,8 +169,10 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
   const report = (problem: string) => {
     if (problem === lastProblem) return
     lastProblem = problem
-    const from = status.source ? DATABASE_SOURCE_NAMES[status.source] : '配置'
-    console.error(`数据库暂时不可用（来自${from}）：${problem}；自动重试中`)
+    const from = status.source
+      ? databaseSourceLabel(status.source, runtimeLocale)
+      : t(runtimeLocale, 'db.source.config')
+    console.error(t(runtimeLocale, 'db.tempUnavailableRetrying', { source: from, problem }))
   }
 
   const scheduleRetry = () => {
@@ -191,27 +189,30 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
   }
 
   async function attempt(url: string, source: DatabaseSource): Promise<boolean> {
-    const check = await probeDatabase(url, config.migrationsFolder)
+    const check = await probeDatabase(url, config.migrationsFolder, runtimeLocale)
     if (!check.ready) {
       if (isFatal(check)) {
         throw new FatalStartupError(
-          `数据库来自${DATABASE_SOURCE_NAMES[source]}，无法使用：${checkProblem(check)}`,
+          t(runtimeLocale, 'db.fatalUnusable', {
+            source: databaseSourceLabel(source, runtimeLocale),
+            problem: checkProblem(check, runtimeLocale),
+          }),
         )
       }
       status = { state: 'unavailable', source, url, check }
-      report(checkProblem(check))
+      report(checkProblem(check, runtimeLocale))
       return false
     }
     let svc: Service
     try {
-      svc = await start(config, url, { setup: host })
+      svc = await start(config, url, { setup: host, locale: runtimeLocale })
     } catch (err) {
       if (!(err instanceof StartupError)) throw err
       logInternalError(`启动失败（${err.step}）`, err.cause)
       const kind = transientFailure(err.cause)
-      if (!kind) throw new FatalStartupError(startupText(err))
+      if (!kind) throw new FatalStartupError(startupText(err, runtimeLocale))
       status = { state: 'unavailable', source, url, check: failedCheck(kind) }
-      report(DATABASE_FAILURE_NAMES[kind])
+      report(databaseFailureLabel(kind, runtimeLocale))
       return false
     }
     let accountsCount: number
@@ -222,7 +223,11 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       await stopService(svc)
       const kind = transientFailure(err) ?? 'unknown'
       status = { state: 'unavailable', source, url, check: failedCheck(kind) }
-      report(`读取账号数失败：${DATABASE_FAILURE_NAMES[kind]}`)
+      report(
+        t(runtimeLocale, 'db.readAccountsFailed', {
+          reason: databaseFailureLabel(kind, runtimeLocale),
+        }),
+      )
       return false
     }
     if (stopped) {

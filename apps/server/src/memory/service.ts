@@ -5,6 +5,7 @@ import {
   bootModeToPinned,
   buildSearchTags,
   checkCaptureIntegrity,
+  DEFAULT_LOCALE,
   deriveEntryTitle,
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
@@ -13,6 +14,7 @@ import {
   extractTargetShortIds,
   hasEpisodeSignals,
   lintEntryHygiene,
+  localizeContractMessage,
   mergeFallbackTopics,
   normalizeShortId,
   normalizeSlugList,
@@ -20,7 +22,6 @@ import {
   resolveBootMode,
   REVISABLE_DREAM_KINDS,
   serializeEpisodeSignals,
-  stripDuplicateLeadingHeading,
   type ApplySuggestionRequest,
   type ApplySuggestionResponse,
   type BatchApplySuggestionResult,
@@ -34,7 +35,6 @@ import {
   type CapturePlanResponse,
   type CreateEntryRequest,
   type DreamApplyOutcome,
-  type DreamSuggestionKind,
   type EntryBrowseGroup,
   type EntryBrowseItem,
   type EntryBrowseResponse,
@@ -52,7 +52,7 @@ import {
   type EntryTabCounts,
   type EntryView,
   type HygieneWarning,
-  type PinnedGroup,
+  type Locale,
   type RestoreEntryRequest,
   type SingleCrossCheckResponse,
   type SingleTidyApplyRequest,
@@ -93,7 +93,7 @@ import {
   encodeTimeCursor,
   escapeLike,
   fromMicros,
-  INVALID_CURSOR,
+  invalidCursorMessage,
   microsOf,
   UUID,
 } from '../db/paging'
@@ -115,6 +115,7 @@ import {
   type PreviewSingleTidyOptions,
 } from '../extraction/singleTidy'
 import type { KeyPrincipal } from '../http/env'
+import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { CONTEXT_RESERVE, GUIDANCE, HOST_CONTEXT_LIMIT } from '../lifecycle/lifecycle'
 import {
@@ -132,7 +133,7 @@ import {
 } from '../recall/boot'
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
-import { MemoryError } from './errors'
+import { localizedMemoryError, MemoryError } from './errors'
 import { loadConsoleCountsAndFacets } from './facets'
 import {
   applyHygieneSweep as runHygieneSweepApply,
@@ -141,8 +142,27 @@ import {
 } from './hygieneSweep'
 import { loadEntryLinks, syncEntryLinks } from './links'
 import { insertWithAllocatedShortId, parseShortId } from './shortId'
+import {
+  assertSuggestionSafeForBatch,
+  batchApplySortRank,
+  computeDriftedFields,
+  isRelatedMemoriesHeading,
+  loadEventsAfterVersion,
+  loadSnapshotAtVersion,
+  parseMaintenanceContentEvent,
+  pinnedGroupFilterSql,
+  rebaseContentWithMaintenanceOps,
+  rejectPendingSuggestionsReferencingDeletedEntries,
+  type MaintenanceContentOp,
+} from './suggestionHelpers'
 
 export { carryForwardDreamCheckedVersion } from './hygieneSweep'
+export {
+  parseMaintenanceContentEvent,
+  rebaseContentWithMaintenanceOps,
+  type MaintenanceContentOp,
+  type ParsedMaintenanceEvent,
+} from './suggestionHelpers'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -351,354 +371,18 @@ function toSnapshot(row: EntryRow): EntrySnapshot {
   }
 }
 
-function parseValidTo(raw: string | null | undefined, now: Date): Date | null {
+function parseValidTo(
+  raw: string | null | undefined,
+  now: Date,
+  locale: Locale = DEFAULT_LOCALE,
+): Date | null {
   if (raw === null || raw === undefined) return null
   const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) throw new MemoryError(400, '有效期格式不正确')
+  if (Number.isNaN(date.getTime())) throw localizedMemoryError(400, locale, 'memory.invalidValidTo')
   if (date.getTime() < now.getTime() + VALID_TO_MIN_AHEAD_MS) {
-    throw new MemoryError(400, '有效期须晚于当前时间至少一分钟')
+    throw localizedMemoryError(400, locale, 'memory.validToTooSoon')
   }
   return date
-}
-
-const REDIRECT_SUMMARY_RE = /^合并重定向：(.+?)\s*→\s*\[\[(m-[2-9a-hjkmnp-tv-z]{6,8})\]\]$/
-const REDIRECT_SOURCE_LINK_RE = /\[\[(m-[2-9a-hjkmnp-tv-z]{6,8})\]\]/gi
-const APPENDED_LINK_LINE_RE =
-  /^- \[\[(m-[2-9a-hjkmnp-tv-z]{6,8})(?:\|[^\]\r\n]{1,200})?\]\](?:：.*)?$/
-const H2_HEADING_LINE_RE = /^ {0,3}##[ \t]+(.+?)\s*$/
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-
-export type MaintenanceContentOp =
-  | { kind: 'redirect'; redirectMap: Map<string, string> }
-  | {
-      kind: 'append_links'
-      items: { anchorHeading: string | null; line: string; targetShortId: string }[]
-    }
-
-export type ParsedMaintenanceEvent = { kind: 'noop' } | MaintenanceContentOp | { kind: 'conflict' }
-
-// 校验两次版本快照之间的单条历史事件是否属于可安全重放的纯维护操作（仅限后台整理补全双链或合并反链重定向）
-export function parseMaintenanceContentEvent(
-  prevContent: string,
-  nextContent: string,
-  ev: {
-    eventType: string
-    actor: string
-    changeSummary: string | null
-    diffMeta: EntryDiffMeta | null
-  },
-): ParsedMaintenanceEvent {
-  if (ev.eventType !== 'update') return { kind: 'conflict' }
-  if (prevContent === nextContent) return { kind: 'noop' }
-  if (ev.actor !== 'dream') return { kind: 'conflict' }
-  if (ev.diffMeta && ev.diffMeta.changedFields.some((f) => f !== 'content')) {
-    return { kind: 'conflict' }
-  }
-
-  // 反链重定向事件：解析来源与保留短 ID 并严格验证确定性改写结果与快照正文逐字一致
-  if (ev.changeSummary) {
-    const m = REDIRECT_SUMMARY_RE.exec(ev.changeSummary.trim())
-    if (m) {
-      const toShortId = normalizeShortId(m[2]!)
-      const redirectMap = new Map<string, string>()
-      for (const hit of m[1]!.matchAll(REDIRECT_SOURCE_LINK_RE)) {
-        const fromSid = normalizeShortId(hit[1]!)
-        if (fromSid && fromSid !== toShortId) redirectMap.set(fromSid, toShortId)
-      }
-      if (redirectMap.size > 0) {
-        const rewritten = redirectWikiLinksInContent(prevContent, redirectMap)
-        if (rewritten.replacedCount > 0 && rewritten.content === nextContent) {
-          return { kind: 'redirect', redirectMap }
-        }
-      }
-    }
-  }
-
-  // 补全双链事件：验证原正文各行按序完整保留，且全部新增行仅由空行、## 相关记忆 标题与净增双链条目组成
-  const prevLines = prevContent.replace(/\r\n/g, '\n').trimEnd().split('\n')
-  const nextLines = nextContent.replace(/\r\n/g, '\n').trimEnd().split('\n')
-  const prevLinkSet = new Set(extractTargetShortIds(prevContent))
-  const seenAddedTargets = new Set<string>()
-  const addedItems: { anchorHeading: string | null; line: string; targetShortId: string }[] = []
-
-  let p = 0
-  let fence: string | null = null
-  let currentHeading: string | null = null
-
-  for (let n = 0; n < nextLines.length; n++) {
-    const line = nextLines[n]!
-    const [, marker, info = ''] = FENCE_LINE_RE.exec(line) ?? []
-    let lineIsInFence = fence !== null
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-    } else if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      lineIsInFence = true
-    } else {
-      const h2 = H2_HEADING_LINE_RE.exec(line)?.[1]?.trim()
-      if (h2) currentHeading = h2
-    }
-
-    if (p < prevLines.length && prevLines[p] === line) {
-      p++
-      continue
-    }
-
-    // 不允许在围栏代码块内部识别为双链追加
-    if (lineIsInFence) return { kind: 'conflict' }
-    if (line.trim() === '' || line.trim() === '## 相关记忆') continue
-
-    const linkMatch = APPENDED_LINK_LINE_RE.exec(line)
-    if (!linkMatch) return { kind: 'conflict' }
-    const targetShortId = normalizeShortId(linkMatch[1]!)
-    if (!targetShortId || prevLinkSet.has(targetShortId) || seenAddedTargets.has(targetShortId)) {
-      return { kind: 'conflict' }
-    }
-    seenAddedTargets.add(targetShortId)
-    addedItems.push({
-      anchorHeading: currentHeading && currentHeading !== '相关记忆' ? currentHeading : null,
-      line,
-      targetShortId,
-    })
-  }
-
-  if (p !== prevLines.length || addedItems.length === 0) {
-    return { kind: 'conflict' }
-  }
-  return { kind: 'append_links', items: addedItems }
-}
-
-// 将期间发生的纯维护操作按发生顺序重放到整篇建议正文之上，避免覆盖新补双链或回退反链重定向
-export function rebaseContentWithMaintenanceOps(
-  proposedContent: string,
-  ops: readonly MaintenanceContentOp[],
-): string {
-  let content = proposedContent
-  for (const op of ops) {
-    if (op.kind === 'redirect') {
-      content = redirectWikiLinksInContent(content, op.redirectMap).content
-      continue
-    }
-    const existingTargets = new Set(extractTargetShortIds(content))
-    for (const item of op.items) {
-      if (existingTargets.has(item.targetShortId)) continue
-      const headings = extractMarkdownHeadings(content)
-      const matchedExplicit = item.anchorHeading
-        ? headings.find((h) => h.toLowerCase() === item.anchorHeading!.toLowerCase())
-        : undefined
-      const relatedHeading = headings.find((h) => h === '相关记忆')
-      if (matchedExplicit) {
-        content = applyMarkdownAppend(content, item.line, matchedExplicit).content
-      } else if (relatedHeading) {
-        content = applyMarkdownAppend(content, item.line, relatedHeading).content
-      } else {
-        const base = content.trimEnd()
-        content = base ? `${base}\n\n## 相关记忆\n${item.line}` : `## 相关记忆\n${item.line}`
-      }
-      existingTargets.add(item.targetShortId)
-    }
-  }
-  return content
-}
-
-function computeDriftedFields(baseSnap: EntrySnapshot, current: EntryRow): Set<string> {
-  const drifted = new Set<string>()
-  if (baseSnap.kind !== current.kind) drifted.add('kind')
-  if (baseSnap.title !== current.title) drifted.add('title')
-  if (cleanOptionalText(baseSnap.summary) !== cleanOptionalText(current.summary)) {
-    drifted.add('summary')
-  }
-  if (baseSnap.content !== current.content) drifted.add('content')
-  if (cleanOptionalText(baseSnap.disclosure) !== cleanOptionalText(current.disclosure)) {
-    drifted.add('disclosure')
-  }
-  if (effectiveBootMode(baseSnap) !== current.bootMode) drifted.add('bootMode')
-  if (!sameNormalizedList(baseSnap.topics, current.topics)) drifted.add('topics')
-  if (!sameNormalizedList(baseSnap.envs, current.envs)) drifted.add('envs')
-  if (!sameNormalizedList(baseSnap.realms, current.realms)) drifted.add('realms')
-  if (!sameNormalizedList(baseSnap.projects, current.projects)) drifted.add('projects')
-  if (!sameNormalizedList(baseSnap.runtimes, current.runtimes)) drifted.add('runtimes')
-  return drifted
-}
-
-async function loadSnapshotAtVersion(
-  tx: Tx,
-  entryId: string,
-  expectedVersion: number,
-): Promise<EntrySnapshot | null> {
-  const [row] = await tx
-    .select({ snapshot: entryEvents.snapshot })
-    .from(entryEvents)
-    .where(
-      and(
-        eq(entryEvents.entryId, entryId),
-        ne(entryEvents.eventType, 'archive_note'),
-        sql`(${entryEvents.snapshot}->>'version')::int = ${expectedVersion}`,
-      ),
-    )
-    .orderBy(desc(entryEvents.id))
-    .limit(1)
-  return row?.snapshot ?? null
-}
-
-async function loadEventsAfterVersion(
-  tx: Tx,
-  entryId: string,
-  expectedVersion: number,
-  currentVersion: number,
-) {
-  return tx
-    .select({
-      id: entryEvents.id,
-      eventType: entryEvents.eventType,
-      actor: entryEvents.actor,
-      changeSummary: entryEvents.changeSummary,
-      diffMeta: entryEvents.diffMeta,
-      snapshot: entryEvents.snapshot,
-    })
-    .from(entryEvents)
-    .where(
-      and(
-        eq(entryEvents.entryId, entryId),
-        ne(entryEvents.eventType, 'archive_note'),
-        sql`(${entryEvents.snapshot}->>'version')::int > ${expectedVersion}`,
-        sql`(${entryEvents.snapshot}->>'version')::int <= ${currentVersion}`,
-      ),
-    )
-    .orderBy(asc(entryEvents.id))
-}
-
-async function rejectPendingSuggestionsReferencingDeletedEntries(
-  tx: Tx,
-  now: Date,
-  deletedEntryIds: readonly string[],
-  excludeSuggestionId?: string,
-): Promise<void> {
-  if (!deletedEntryIds.length) return
-  const idArray = sql`array[${sql.join(
-    deletedEntryIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]`
-  const conditions = [
-    eq(dreamSuggestions.status, 'pending'),
-    sql`${dreamSuggestions.entryIds} && ${idArray}`,
-  ]
-  if (excludeSuggestionId) {
-    conditions.push(ne(dreamSuggestions.id, excludeSuggestionId))
-  }
-  await tx
-    .update(dreamSuggestions)
-    .set({ status: 'rejected', decidedAt: now })
-    .where(and(...conditions))
-}
-
-function batchApplySortRank(kind: DreamSuggestionKind | undefined): number {
-  if (kind === 'adjust_boot_mode') return 0
-  if (kind === 'tidy' || kind === 'update') return 1
-  if (kind === 'link_entries') return 2
-  return 3
-}
-
-// 批量快批接口仅放行低风险安全项（无明文凭据告警、无实质正文改写或破坏性变更），防止接口被绕过执行高风险建议
-async function assertSuggestionSafeForBatch(
-  tx: Tx,
-  suggestion: typeof dreamSuggestions.$inferSelect,
-  byId: ReadonlyMap<string, EntryRow>,
-  overrides: ApplySuggestionRequest,
-  versionDrifted: boolean,
-): Promise<void> {
-  if (suggestion.secretWarnings?.length) {
-    throw new MemoryError(
-      400,
-      '含疑似明文凭据告警的建议须逐条核对，不支持批量应用',
-      'unsafe_for_batch',
-    )
-  }
-  if (overrides.expectedEntryVersions !== undefined) {
-    throw new MemoryError(400, '修订后的编辑稿须逐条确认，不支持批量应用', 'unsafe_for_batch')
-  }
-  if (suggestion.kind === 'adjust_boot_mode') {
-    const target = byId.get(suggestion.entryIds[0]!)!
-    if (overrides.content !== undefined && overrides.content !== target.content) {
-      throw new MemoryError(400, '批量快批不允许改写正文，请逐条展开核对', 'unsafe_for_batch')
-    }
-    return
-  }
-  if (suggestion.kind === 'link_entries') {
-    const rawLinks = overrides.proposedLinks ?? suggestion.proposedLinks ?? []
-    if (!rawLinks.length) {
-      throw new MemoryError(400, '补全双链建议缺少有效目标链接，不支持批量应用', 'unsafe_for_batch')
-    }
-    return
-  }
-  if (suggestion.kind === 'tidy') {
-    const target = byId.get(suggestion.entryIds[0]!)!
-    if (suggestion.archivedNotes?.length || overrides.applyArchivedNotes === true) {
-      throw new MemoryError(
-        400,
-        '含历史归档说明的规范建议须逐条核对，不支持批量应用',
-        'unsafe_for_batch',
-      )
-    }
-    if (overrides.content !== undefined && overrides.content.trim() !== target.content.trim()) {
-      throw new MemoryError(
-        400,
-        '含正文改写的规范建议须逐条核对，不支持批量应用',
-        'unsafe_for_batch',
-      )
-    }
-    if (suggestion.proposedContent !== null) {
-      let baseTitle = target.title
-      let baseContent = target.content
-      if (versionDrifted) {
-        const baseSnap = await loadSnapshotAtVersion(tx, target.id, suggestion.entryVersions[0]!)
-        if (!baseSnap) {
-          throw new MemoryError(
-            409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
-            'version_conflict',
-          )
-        }
-        baseTitle = baseSnap.title
-        baseContent = baseSnap.content
-      }
-      const beforeRaw = baseContent.trim()
-      const afterRaw = suggestion.proposedContent.trim()
-      if (beforeRaw !== afterRaw) {
-        const beforeClean = stripDuplicateLeadingHeading(baseTitle, baseContent).trim()
-        const afterClean = stripDuplicateLeadingHeading(
-          suggestion.proposedTitle?.trim() || baseTitle,
-          suggestion.proposedContent,
-        ).trim()
-        if (beforeClean !== afterClean) {
-          throw new MemoryError(
-            400,
-            '含实质正文变更的规范建议须逐条核对，不支持批量应用',
-            'unsafe_for_batch',
-          )
-        }
-      }
-    }
-    return
-  }
-  throw new MemoryError(400, '该类整理建议须逐条展开核对，不支持批量应用', 'unsafe_for_batch')
-}
-
-function pinnedGroupFilterSql(group: PinnedGroup): SQL {
-  if (group === 'global_full') {
-    return and(
-      eq(entries.bootMode, 'full'),
-      sql`cardinality(${entries.envs}) = 0 and cardinality(${entries.realms}) = 0 and cardinality(${entries.projects}) = 0 and cardinality(${entries.runtimes}) = 0`,
-    )!
-  }
-  if (group === 'scoped_full') {
-    return and(
-      eq(entries.bootMode, 'full'),
-      sql`(cardinality(${entries.envs}) > 0 or cardinality(${entries.realms}) > 0 or cardinality(${entries.projects}) > 0 or cardinality(${entries.runtimes}) > 0)`,
-    )!
-  }
-  return eq(entries.bootMode, 'index')
 }
 
 export class EntryService {
@@ -729,6 +413,7 @@ export class EntryService {
     scope: AccessScope,
     entryId: string,
     limit = RECENT_HISTORY_LIMIT,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryRecentHistoryItem[]> {
     const rows = await tx
       .select({
@@ -749,7 +434,9 @@ export class EntryService {
     const actorMap = await resolveActorMetaMap(
       tx,
       rows.map((r) => r.actor),
-      scope.kind === 'key' ? { ownKeyPrefix: scope.prefix, redactOtherKeyNames: true } : {},
+      scope.kind === 'key'
+        ? { ownKeyPrefix: scope.prefix, redactOtherKeyNames: true, locale }
+        : { locale },
     )
 
     return rows.map((r) => {
@@ -806,12 +493,13 @@ export class EntryService {
     scope: AccessScope,
     row: EntryRow,
     warnings?: HygieneWarning[],
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryDetailResponse> {
     const [{ outboundLinks, backlinks }, credentialRefs, recentHistory, pendingCountRow] =
       await Promise.all([
         loadEntryLinks(tx, scope, row.id, row.shortId),
         this.credentials.placeholderStatuses(tx, scope, row.content),
-        this.loadRecentHistory(tx, scope, row.id),
+        this.loadRecentHistory(tx, scope, row.id, RECENT_HISTORY_LIMIT, locale),
         scope.kind === 'console'
           ? tx
               .select({ count: sql<number>`count(*)::int` })
@@ -877,11 +565,15 @@ export class EntryService {
     return row ?? null
   }
 
-  async create(scope: AccessScope, input: CreateEntryRequest): Promise<EntryDetailResponse> {
+  async create(
+    scope: AccessScope,
+    input: CreateEntryRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<EntryDetailResponse> {
     const realms = resolveCreateRealms(scope, input.realms)
-    assertEntryWriteAllowed(scope, realms)
+    assertEntryWriteAllowed(scope, realms, locale)
     const detail = await withTx(this.db, async (tx, now) => {
-      const validTo = parseValidTo(input.validTo, now)
+      const validTo = parseValidTo(input.validTo, now, locale)
       const summary = cleanOptionalText(input.summary)
       const changeSummary = cleanOptionalText(input.changeSummary)
       const bootMode = resolveBootMode({ bootMode: input.bootMode, isPinned: input.isPinned })
@@ -952,7 +644,7 @@ export class EntryService {
         topics: row.topics,
         isUpdate: false,
       })
-      return this.hydrateDetail(tx, scope, row, warnings)
+      return this.hydrateDetail(tx, scope, row, warnings, locale)
     })
 
     this.jobs?.enqueueEmbed(detail.entry.id)
@@ -962,30 +654,34 @@ export class EntryService {
   async get(
     scope: AccessScope,
     idOrTitle: string,
-    options: { includeDeleted?: boolean } = {},
+    options: { includeDeleted?: boolean; locale?: Locale } = {},
   ): Promise<EntryDetailResponse> {
+    const locale = options.locale ?? DEFAULT_LOCALE
     const row = await this.findByIdOrTitle(this.db, scope, idOrTitle, options)
-    if (!row) throw new MemoryError(404, '词条不存在或不可见')
-    return this.hydrateDetail(this.db, scope, row)
+    if (!row) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
+    return this.hydrateDetail(this.db, scope, row, undefined, locale)
   }
 
   async update(
     scope: AccessScope,
     idOrShortId: string,
     input: UpdateEntryRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryDetailResponse> {
     const detail = await withTx(this.db, async (tx, now) => {
       const existing = await this.findByIdOrTitle(tx, scope, idOrShortId)
-      if (!existing) throw new MemoryError(404, '词条不存在或不可见')
+      if (!existing) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
 
-      assertEntryWriteAllowed(scope, existing.realms)
+      assertEntryWriteAllowed(scope, existing.realms, locale)
       const nextRealms = input.realms ?? existing.realms
-      assertEntryWriteAllowed(scope, nextRealms)
+      assertEntryWriteAllowed(scope, nextRealms, locale)
 
       if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          `版本冲突：当前版本为 ${existing.version}，请刷新后再保存`,
+          locale,
+          'memory.versionConflictSave',
+          { version: existing.version },
           'version_conflict',
         )
       }
@@ -996,14 +692,16 @@ export class EntryService {
         nextKind === 'episode' &&
         (input.isPinned === true || (input.bootMode !== undefined && input.bootMode !== 'none'))
       ) {
-        throw new MemoryError(400, '会话摘要不能直接标为常驻，请先提炼为正式记忆')
+        throw localizedMemoryError(400, locale, 'memory.episodeCannotPin')
       }
 
       let nextContent = existing.content
       if (input.patch !== undefined) {
         const patched = applyCapturePatch(existing.content, input.patch)
         if (!patched.ok) {
-          throw new MemoryError(400, `局部补丁应用失败：${patched.reason}`)
+          throw localizedMemoryError(400, locale, 'memory.patchFailed', {
+            reason: localizeContractMessage(patched.reason, locale),
+          })
         }
         nextContent = patched.content
       } else if (input.content !== undefined) {
@@ -1041,7 +739,7 @@ export class EntryService {
       const nextTopics = input.topics ?? existing.topics
       const nextValidTo =
         input.validTo !== undefined
-          ? parseValidTo(input.validTo, now)
+          ? parseValidTo(input.validTo, now, locale)
           : promoting
             ? null
             : existing.validTo
@@ -1114,7 +812,13 @@ export class EntryService {
         .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
         .returning()
       if (!updated) {
-        throw new MemoryError(409, '版本冲突：词条已被并发修改，请刷新后再保存', 'version_conflict')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.versionConflictConcurrentSave',
+          undefined,
+          'version_conflict',
+        )
       }
 
       await syncEntryLinks(tx, updated.id, updated.shortId, updated.content)
@@ -1162,7 +866,7 @@ export class EntryService {
         changeSummary: explicitChangeSummary,
         previousContent: existing.content,
       })
-      return { detail: await this.hydrateDetail(tx, scope, updated, warnings), shouldEmbed }
+      return { detail: await this.hydrateDetail(tx, scope, updated, warnings, locale), shouldEmbed }
     })
 
     if (detail.shouldEmbed) {
@@ -1174,19 +878,31 @@ export class EntryService {
   async remove(
     scope: AccessScope,
     idOrShortId: string,
-    options: { expectedVersion?: number; permanent?: boolean; changeSummary?: string | null } = {},
+    options: {
+      expectedVersion?: number
+      permanent?: boolean
+      changeSummary?: string | null
+      locale?: Locale
+    } = {},
   ): Promise<void> {
+    const locale = options.locale ?? DEFAULT_LOCALE
     if (options.permanent && scope.kind !== 'console') {
-      throw new MemoryError(403, '只有管理界面允许永久删除')
+      throw localizedMemoryError(403, locale, 'memory.permanentDeleteConsoleOnly')
     }
     await withTx(this.db, async (tx, now) => {
       const existing = await this.findByIdOrTitle(tx, scope, idOrShortId, {
         includeDeleted: Boolean(options.permanent),
       })
-      if (!existing) throw new MemoryError(404, '词条不存在或不可见')
-      assertEntryWriteAllowed(scope, existing.realms)
+      if (!existing) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
+      assertEntryWriteAllowed(scope, existing.realms, locale)
       if (options.expectedVersion !== undefined && existing.version !== options.expectedVersion) {
-        throw new MemoryError(409, `版本冲突：当前版本为 ${existing.version}`, 'version_conflict')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.versionConflictShort',
+          { version: existing.version },
+          'version_conflict',
+        )
       }
 
       if (options.permanent) {
@@ -1195,7 +911,13 @@ export class EntryService {
           .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
           .returning({ id: entries.id })
         if (!removed.length) {
-          throw new MemoryError(409, '版本冲突：词条已被并发修改或删除', 'version_conflict')
+          throw localizedMemoryError(
+            409,
+            locale,
+            'memory.versionConflictModifiedOrDeleted',
+            undefined,
+            'version_conflict',
+          )
         }
         await rejectPendingSuggestionsReferencingDeletedEntries(tx, now, [existing.id])
         return
@@ -1213,7 +935,13 @@ export class EntryService {
         .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
         .returning()
       if (!deleted) {
-        throw new MemoryError(409, '版本冲突：词条已被并发修改，请刷新后再试', 'version_conflict')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.versionConflictConcurrentRetry',
+          undefined,
+          'version_conflict',
+        )
       }
 
       await tx.delete(entryEmbeddings).where(eq(entryEmbeddings.entryId, existing.id))
@@ -1232,23 +960,26 @@ export class EntryService {
     scope: AccessScope,
     shortId: string,
     input: RestoreEntryRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryDetailResponse> {
     const detail = await withTx(this.db, async (tx, now) => {
       const existing = await this.findByIdOrTitle(tx, scope, shortId, { includeDeleted: true })
-      if (!existing) throw new MemoryError(404, '词条不存在')
-      assertEntryWriteAllowed(scope, existing.realms)
+      if (!existing) throw localizedMemoryError(404, locale, 'memory.notFound')
+      assertEntryWriteAllowed(scope, existing.realms, locale)
 
       if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          `版本冲突：当前版本为 ${existing.version}，请刷新后再试`,
+          locale,
+          'memory.versionConflictRetry',
+          { version: existing.version },
           'version_conflict',
         )
       }
 
       if (input.version === undefined) {
-        if (!existing.deletedAt) throw new MemoryError(409, '该词条未在回收站中')
-        const changeSummary = '从回收站恢复生效'
+        if (!existing.deletedAt) throw localizedMemoryError(409, locale, 'memory.notInTrash')
+        const changeSummary = t(locale, 'memory.restoreFromTrashSummary')
         const [restored] = await tx
           .update(entries)
           .set({
@@ -1260,7 +991,13 @@ export class EntryService {
           .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
           .returning()
         if (!restored) {
-          throw new MemoryError(409, '版本冲突：词条已被并发修改，请刷新后再试', 'version_conflict')
+          throw localizedMemoryError(
+            409,
+            locale,
+            'memory.versionConflictConcurrentRetry',
+            undefined,
+            'version_conflict',
+          )
         }
         await tx.insert(entryEvents).values({
           entryId: restored.id,
@@ -1274,7 +1011,10 @@ export class EntryService {
           restored.kind === 'entry' ||
           (hasEpisodeSignals(restored.disclosure) &&
             (restored.validTo === null || restored.validTo > now))
-        return { detail: await this.hydrateDetail(tx, scope, restored), shouldEmbed }
+        return {
+          detail: await this.hydrateDetail(tx, scope, restored, undefined, locale),
+          shouldEmbed,
+        }
       }
 
       const [targetEvent] = await tx
@@ -1289,9 +1029,13 @@ export class EntryService {
         )
         .orderBy(desc(entryEvents.id))
         .limit(1)
-      if (!targetEvent) throw new MemoryError(404, `未找到版本 ${input.version} 的历史记录`)
+      if (!targetEvent) {
+        throw localizedMemoryError(404, locale, 'memory.historyVersionNotFound', {
+          version: input.version,
+        })
+      }
       const snap = targetEvent.snapshot
-      assertEntryWriteAllowed(scope, snap.realms)
+      assertEntryWriteAllowed(scope, snap.realms, locale)
 
       const nextKind = snap.kind
       const nextBootMode: BootMode = nextKind === 'episode' ? 'none' : effectiveBootMode(snap)
@@ -1304,7 +1048,7 @@ export class EntryService {
         projects: snap.projects,
         runtimes: snap.runtimes,
       })
-      const changeSummary = `恢复至版本 v${input.version}`
+      const changeSummary = t(locale, 'memory.restoreToVersionSummary', { version: input.version })
       const nextValidTo = snap.validTo ? new Date(snap.validTo) : null
       const diffMeta = computeDiffMeta(existing, {
         kind: nextKind,
@@ -1348,7 +1092,13 @@ export class EntryService {
         .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
         .returning()
       if (!restored) {
-        throw new MemoryError(409, '版本冲突：词条已被并发修改，请刷新后再试', 'version_conflict')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.versionConflictConcurrentRetry',
+          undefined,
+          'version_conflict',
+        )
       }
 
       await syncEntryLinks(tx, restored.id, restored.shortId, restored.content)
@@ -1368,7 +1118,10 @@ export class EntryService {
         snapshot: toSnapshot(restored),
         createdAt: now,
       })
-      return { detail: await this.hydrateDetail(tx, scope, restored), shouldEmbed }
+      return {
+        detail: await this.hydrateDetail(tx, scope, restored, undefined, locale),
+        shouldEmbed,
+      }
     })
 
     if (detail.shouldEmbed) {
@@ -1381,11 +1134,12 @@ export class EntryService {
     scope: AccessScope,
     idOrShortId: string,
     options: EntryHistoryQuery = {},
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryHistoryResponse> {
     const entry = await this.findByIdOrTitle(this.db, scope, idOrShortId, {
       includeDeleted: scope.kind === 'console',
     })
-    if (!entry) throw new MemoryError(404, '词条不存在或不可见')
+    if (!entry) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
 
     const limit = Math.min(options.limit ?? HISTORY_LIMIT, HISTORY_LIMIT)
     const includeSnapshots =
@@ -1409,7 +1163,9 @@ export class EntryService {
     const actorMap = await resolveActorMetaMap(
       this.db,
       rows.map((r) => r.actor),
-      scope.kind === 'key' ? { ownKeyPrefix: scope.prefix, redactOtherKeyNames: true } : {},
+      scope.kind === 'key'
+        ? { ownKeyPrefix: scope.prefix, redactOtherKeyNames: true, locale }
+        : { locale },
     )
 
     const items: EntryHistoryItem[] = rows.map((r) => {
@@ -1448,7 +1204,11 @@ export class EntryService {
     return loadConsoleCountsAndFacets(this.db)
   }
 
-  async listConsole(scope: AccessScope, query: EntryListQuery): Promise<EntryListResponse> {
+  async listConsole(
+    scope: AccessScope,
+    query: EntryListQuery,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<EntryListResponse> {
     const { counts, facets } = await this.loadCountsAndFacets()
     const filters: SQL[] = []
 
@@ -1633,7 +1393,7 @@ export class EntryService {
     }
 
     const decoded = decodeTimeCursor(query.cursor, UUID)
-    if (decoded === 'invalid') throw new MemoryError(400, INVALID_CURSOR)
+    if (decoded === 'invalid') throw new MemoryError(400, invalidCursorMessage(locale))
     const sortByBootChars = query.tab === 'pinned' && query.pinnedGroup === 'global_full' && !q
     const bootCharsExpr = sql<number>`(char_length(${entries.content}) + char_length(${entries.title}))::int`
     const timeCol = query.tab === 'trash' ? entries.deletedAt : entries.updatedAt
@@ -1642,7 +1402,7 @@ export class EntryService {
       if (sortByBootChars) {
         const cursorChars = Number(cursorKey)
         if (!Number.isSafeInteger(cursorChars) || cursorChars > 0x7fffffff) {
-          throw new MemoryError(400, INVALID_CURSOR)
+          throw new MemoryError(400, invalidCursorMessage(locale))
         }
         filters.push(
           or(
@@ -1696,7 +1456,11 @@ export class EntryService {
     }
   }
 
-  async browse(scope: AccessScope, query: BrowseEntriesQuery): Promise<EntryBrowseResponse> {
+  async browse(
+    scope: AccessScope,
+    query: BrowseEntriesQuery,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<EntryBrowseResponse> {
     const filters: SQL[] = [readableEntrySql(scope)]
     if (query.kind) filters.push(eq(entries.kind, query.kind))
     if (query.pinnedOnly) filters.push(eq(entries.isPinned, true))
@@ -1745,8 +1509,12 @@ export class EntryService {
         lastChangeSummary: row.lastChangeSummary,
         contentLength: row.content.length,
       }
+      const ungroupedLabel = t(locale, 'memory.browseUngrouped')
       if (query.groupBy === 'kind') {
-        addTo(row.kind === 'episode' ? '会话摘要' : '正式记忆', item)
+        addTo(
+          t(locale, row.kind === 'episode' ? 'memory.browseKindEpisode' : 'memory.browseKindEntry'),
+          item,
+        )
         continue
       }
       const list =
@@ -1760,16 +1528,15 @@ export class EntryService {
                 ? row.realms
                 : row.runtimes
       if (!list.length) {
-        addTo('通用 / 未分组', item)
+        addTo(ungroupedLabel, item)
       } else {
         for (const tag of list) addTo(tag, item)
       }
     }
 
+    const ungroupedKey = t(locale, 'memory.browseUngrouped')
     const groups: EntryBrowseGroup[] = [...groupsMap.entries()]
-      .sort(([a], [b]) =>
-        a === '通用 / 未分组' ? 1 : b === '通用 / 未分组' ? -1 : a.localeCompare(b),
-      )
+      .sort(([a], [b]) => (a === ungroupedKey ? 1 : b === ungroupedKey ? -1 : a.localeCompare(b)))
       .map(([key, items]) => ({ key, label: key, count: items.length, items }))
 
     return { groupBy: query.groupBy, groups, truncated }
@@ -1787,7 +1554,9 @@ export class EntryService {
     facts?: readonly string[]
     directives?: readonly string[]
     ttlDays?: number
+    locale?: Locale
   }): Promise<EntryView> {
+    const locale = input.locale ?? DEFAULT_LOCALE
     const ttlDays = input.ttlDays ?? EPISODE_TTL_DAYS
     const envs = normalizeSlugList(input.envs)
     const realms = normalizeSlugList(input.realms)
@@ -1841,7 +1610,7 @@ export class EntryService {
         entryId: inserted.id,
         eventType: 'create',
         actor: 'extraction',
-        changeSummary: '自动抽取会话摘要',
+        changeSummary: t(locale, 'memory.autoExtractEpisodeSummary'),
         snapshot: toSnapshot(inserted),
         createdAt: now,
       })
@@ -1859,9 +1628,10 @@ export class EntryService {
   async applySuggestion(
     suggestionId: string,
     overrides: ApplySuggestionRequest = {},
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<ApplySuggestionResponse> {
     const result = await withTx(this.db, (tx, now) =>
-      this.applySuggestionInTx(tx, now, suggestionId, overrides),
+      this.applySuggestionInTx(tx, now, suggestionId, overrides, { locale }),
     )
 
     for (const id of new Set(result.embedIds)) {
@@ -1872,6 +1642,7 @@ export class EntryService {
 
   async applySuggestionsBatch(
     request: BatchApplySuggestionsRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<BatchApplySuggestionsResponse> {
     const uniqueIds = [...new Set(request.items.map((item) => item.id))]
     const metaRows = uniqueIds.length
@@ -1974,6 +1745,7 @@ export class EntryService {
                 this.applySuggestionInTx(sp, now, item.id, item.overrides ?? {}, {
                   prelockedEntryIds,
                   batchSafeOnly: true,
+                  locale,
                 }),
               )
               for (const eid of applied.embedIds) groupEmbedIds.push(eid)
@@ -2009,7 +1781,7 @@ export class EntryService {
           embedIdSet.add(eid)
         }
       } catch (err) {
-        const message = err instanceof Error ? err.message : '批量应用事务异常，已回滚'
+        const message = err instanceof Error ? err.message : t(locale, 'memory.batchTxAborted')
         for (const idx of orderedIndices) {
           resultsByIndex[idx] = {
             id: request.items[idx]!.id,
@@ -2053,15 +1825,17 @@ export class EntryService {
     options: {
       prelockedEntryIds?: ReadonlySet<string> | undefined
       batchSafeOnly?: boolean | undefined
+      locale?: Locale | undefined
     } = {},
   ): Promise<{ response: ApplySuggestionResponse; embedIds: string[] }> {
+    const locale = options.locale ?? DEFAULT_LOCALE
     // 统一锁顺序：先无锁轻读涉及记忆 ID，按 entries.id 升序加行锁后再锁并复核 dream_suggestions，消除 AB-BA 死锁
     const [peek] = await tx
       .select({ id: dreamSuggestions.id, entryIds: dreamSuggestions.entryIds })
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.id, suggestionId))
       .limit(1)
-    if (!peek) throw new MemoryError(404, '整理建议不存在')
+    if (!peek) throw localizedMemoryError(404, locale, 'memory.suggestionNotFound')
 
     const toLockEntryIds = [...new Set(peek.entryIds)]
       .filter((id) => !options.prelockedEntryIds?.has(id))
@@ -2080,9 +1854,15 @@ export class EntryService {
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.id, suggestionId))
       .for('update')
-    if (!suggestion) throw new MemoryError(404, '整理建议不存在')
+    if (!suggestion) throw localizedMemoryError(404, locale, 'memory.suggestionNotFound')
     if (suggestion.status !== 'pending') {
-      throw new MemoryError(409, '该整理建议已处理过', 'suggestion_already_decided')
+      throw localizedMemoryError(
+        409,
+        locale,
+        'memory.suggestionAlreadyDecided',
+        undefined,
+        'suggestion_already_decided',
+      )
     }
 
     const targetRows = await tx
@@ -2099,7 +1879,13 @@ export class EntryService {
       const expected = suggestion.entryVersions[i]!
       const current = byId.get(id)
       if (!current || current.deletedAt !== null) {
-        throw new MemoryError(409, '关联记忆已被删除，无法应用此建议', 'entry_deleted')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.suggestionEntryDeleted',
+          undefined,
+          'entry_deleted',
+        )
       }
       if (current.version !== expected) {
         versionDrifted = true
@@ -2107,7 +1893,7 @@ export class EntryService {
     }
 
     if (options.batchSafeOnly) {
-      await assertSuggestionSafeForBatch(tx, suggestion, byId, overrides, versionDrifted)
+      await assertSuggestionSafeForBatch(tx, suggestion, byId, overrides, versionDrifted, locale)
     }
 
     // 按说明无状态修订后，编辑提交会透传修订时观测到的基线版本，须与当前锁行版本逐一匹配且附带显式正文草稿
@@ -2118,18 +1904,22 @@ export class EntryService {
         overrides.content === undefined ||
         overrides.expectedEntryVersions.length !== suggestion.entryIds.length
       ) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          '修订基线版本号校验失败，请刷新后重新修订或应用',
+          locale,
+          'memory.reviseVersionCheckFailed',
+          undefined,
           'version_conflict',
         )
       }
       for (let i = 0; i < suggestion.entryIds.length; i++) {
         const current = byId.get(suggestion.entryIds[i]!)!
         if (current.version !== overrides.expectedEntryVersions[i]) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆在修订后又有新变动，请重新修订后再应用',
+            locale,
+            'memory.reviseEntryChanged',
+            undefined,
             'version_conflict',
           )
         }
@@ -2145,9 +1935,11 @@ export class EntryService {
 
     if (suggestion.kind === 'distill_episode') {
       if (effectiveVersionDrifted) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          '关联记忆已在建议生成后被修改，请忽略或重新整理',
+          locale,
+          'memory.suggestionEntryModified',
+          undefined,
           'version_conflict',
         )
       }
@@ -2178,7 +1970,7 @@ export class EntryService {
       const changeSummary =
         cleanOptionalText(overrides.changeSummary) ??
         cleanOptionalText(suggestion.proposedChangeSummary) ??
-        '由会话摘要提炼为正式记忆'
+        t(locale, 'memory.distillDefaultSummary')
       const bootMode = resolveBootMode(
         { bootMode: overrides.bootMode, isPinned: overrides.isPinned },
         suggestion.proposedBootMode ?? 'none',
@@ -2240,7 +2032,7 @@ export class EntryService {
           entryId: source.id,
           eventType: 'delete',
           actor: 'dream',
-          changeSummary: `已提炼至 [[${created.shortId}]]`,
+          changeSummary: t(locale, 'memory.distilledToSummary', { shortId: created.shortId }),
           snapshot: toSnapshot(removed!),
           createdAt: now,
         })
@@ -2263,17 +2055,19 @@ export class EntryService {
       embedIds.push(created.id)
     } else if (suggestion.kind === 'merge_duplicates') {
       if (effectiveVersionDrifted) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          '关联记忆已在建议生成后被修改，请忽略或重新整理',
+          locale,
+          'memory.suggestionEntryModified',
+          undefined,
           'version_conflict',
         )
       }
       if (targetRows.length < 2) {
-        throw new MemoryError(400, '合并重复建议至少需要两条活跃记忆')
+        throw localizedMemoryError(400, locale, 'memory.mergeNeedsTwo')
       }
       if (targetRows.some((r) => r.kind !== 'entry')) {
-        throw new MemoryError(400, '会话摘要不支持合并重复操作')
+        throw localizedMemoryError(400, locale, 'memory.mergeEpisodeUnsupported')
       }
       const keepId =
         suggestion.keepId && byId.has(suggestion.keepId)
@@ -2281,7 +2075,7 @@ export class EntryService {
           : suggestion.entryIds[0]!
       const keep = byId.get(keepId)!
       if (targetRows.some((r) => !sameRealms(r.realms, keep.realms))) {
-        throw new MemoryError(400, '不同场域的记忆禁止合并，请分别维护')
+        throw localizedMemoryError(400, locale, 'memory.mergeRealmMismatch')
       }
       const content = overrides.content ?? suggestion.proposedContent ?? keep.content
 
@@ -2304,13 +2098,22 @@ export class EntryService {
       const missingLinks = [...requiredLinks].filter((id) => !afterLinks.has(id))
       const missingCreds = [...requiredCreds].filter((k) => !afterCreds.has(k))
       if (missingLinks.length > 0 || missingCreds.length > 0) {
+        const itemSep = locale === 'en' ? ', ' : '、'
+        const partSep = locale === 'en' ? '; ' : '；'
         const parts: string[] = []
-        if (missingLinks.length) parts.push(`双链 ${missingLinks.join('、')}`)
-        if (missingCreds.length) parts.push(`凭据占位符 ${missingCreds.join('、')}`)
-        throw new MemoryError(
-          400,
-          `合并后正文遗漏了原有引用（${parts.join('；')}），请编辑补回后再应用`,
-        )
+        if (missingLinks.length) {
+          parts.push(
+            t(locale, 'memory.mergeMissingLinksPart', { items: missingLinks.join(itemSep) }),
+          )
+        }
+        if (missingCreds.length) {
+          parts.push(
+            t(locale, 'memory.mergeMissingCredsPart', { items: missingCreds.join(itemSep) }),
+          )
+        }
+        throw localizedMemoryError(400, locale, 'memory.mergeMissingRefs', {
+          details: parts.join(partSep),
+        })
       }
 
       const summary =
@@ -2329,7 +2132,7 @@ export class EntryService {
       const changeSummary =
         cleanOptionalText(overrides.changeSummary) ??
         cleanOptionalText(suggestion.proposedChangeSummary) ??
-        '合并重复记忆'
+        t(locale, 'memory.mergeDefaultSummary')
       const topics =
         overrides.topics ??
         suggestion.proposedTopics ??
@@ -2456,7 +2259,7 @@ export class EntryService {
           entryId: other.id,
           eventType: 'delete',
           actor: 'dream',
-          changeSummary: `已合并入 [[${keep.shortId}]]`,
+          changeSummary: t(locale, 'memory.mergedIntoSummary', { shortId: keep.shortId }),
           snapshot: toSnapshot(removed!),
           createdAt: now,
         })
@@ -2503,7 +2306,11 @@ export class EntryService {
             ) {
               continue
             }
-            const redirectNote = `合并重定向：${rewritten.redirectedTargets.map((s) => `[[${s}]]`).join('、')} → [[${keep.shortId}]]`
+            const srcSep = locale === 'en' ? ', ' : '、'
+            const redirectNote = t(locale, 'memory.mergeRedirectSummary', {
+              sources: rewritten.redirectedTargets.map((s) => `[[${s}]]`).join(srcSep),
+              target: keep.shortId,
+            })
             const refDiff: EntryDiffMeta = {
               changedFields: ['content'],
               contentCharsBefore: refRow.content.length,
@@ -2562,9 +2369,11 @@ export class EntryService {
       embedIds.push(updated!.id)
     } else if (suggestion.kind === 'mark_stale') {
       if (versionDrifted) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          '关联记忆已在建议生成后被修改，请忽略或重新整理',
+          locale,
+          'memory.suggestionEntryModified',
+          undefined,
           'version_conflict',
         )
       }
@@ -2572,7 +2381,7 @@ export class EntryService {
       const changeSummary =
         cleanOptionalText(overrides.changeSummary) ??
         cleanOptionalText(suggestion.proposedChangeSummary) ??
-        `标记过时并移入回收站：${suggestion.reason.slice(0, 120)}`
+        t(locale, 'memory.markStaleSummary', { reason: suggestion.reason.slice(0, 120) })
       const [removed] = await tx
         .update(entries)
         .set({
@@ -2599,7 +2408,7 @@ export class EntryService {
       const target = byId.get(suggestion.entryIds[0]!)!
       const rawLinks = overrides.proposedLinks ?? suggestion.proposedLinks ?? []
       if (!rawLinks.length) {
-        throw new MemoryError(400, '补全双链建议未包含有效目标链接')
+        throw localizedMemoryError(400, locale, 'memory.linksEmpty')
       }
       const targetShorts = [...new Set(rawLinks.map((l) => normalizeShortId(l.targetShortId)))]
       const linkTargetRows = await tx
@@ -2660,22 +2469,26 @@ export class EntryService {
           }
           outcome = 'already_satisfied'
         } else {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '建议的双链目标不可见或已被删除，无法追加',
+            locale,
+            'memory.linksUnavailable',
+            undefined,
             'links_unavailable',
           )
         }
       } else {
         let nextContent = target.content
         const addedShortIds: string[] = []
+        const relatedTitle = t(locale, 'memory.relatedMemoriesHeading')
+        const reasonColon = locale === 'en' ? ': ' : '：'
 
         for (const { sid, item, linkTarget } of toAdd) {
           const rawLabel = (item.relation?.trim() || linkTarget.title.trim())
             .replace(/[[\]|\r\n]+/g, ' ')
             .trim()
           const wiki = rawLabel ? `[[${sid}|${rawLabel}]]` : `[[${sid}]]`
-          const reasonSuffix = item.reason?.trim() ? `：${item.reason.trim()}` : ''
+          const reasonSuffix = item.reason?.trim() ? `${reasonColon}${item.reason.trim()}` : ''
           const line = `- ${wiki}${reasonSuffix}`
 
           const headings = extractMarkdownHeadings(nextContent)
@@ -2683,7 +2496,7 @@ export class EntryService {
           const matchedExplicit = wantedHeading
             ? headings.find((h) => h.toLowerCase() === wantedHeading.toLowerCase())
             : undefined
-          const relatedHeading = headings.find((h) => h === '相关记忆')
+          const relatedHeading = headings.find((h) => isRelatedMemoriesHeading(h))
 
           if (matchedExplicit) {
             nextContent = applyMarkdownAppend(nextContent, line, matchedExplicit).content
@@ -2691,20 +2504,25 @@ export class EntryService {
             nextContent = applyMarkdownAppend(nextContent, line, relatedHeading).content
           } else {
             const base = nextContent.trimEnd()
-            nextContent = base ? `${base}\n\n## 相关记忆\n${line}` : `## 相关记忆\n${line}`
+            nextContent = base
+              ? `${base}\n\n## ${relatedTitle}\n${line}`
+              : `## ${relatedTitle}\n${line}`
           }
           existingTargets.add(sid)
           addedShortIds.push(sid)
         }
 
         if (nextContent.length > ENTRY_CONTENT_MAX) {
-          throw new MemoryError(400, `追加双链后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`)
+          throw localizedMemoryError(400, locale, 'memory.linksTooLong', { max: ENTRY_CONTENT_MAX })
         }
 
+        const linkSep = locale === 'en' ? ', ' : '、'
         const changeSummary =
           cleanOptionalText(overrides.changeSummary) ??
           cleanOptionalText(suggestion.proposedChangeSummary) ??
-          `补全双链：${addedShortIds.map((s) => `[[${s}]]`).join('、')}`
+          t(locale, 'memory.linksAddedSummary', {
+            targets: addedShortIds.map((s) => `[[${s}]]`).join(linkSep),
+          })
         const diffMeta = computeDiffMeta(target, {
           kind: target.kind,
           title: target.title,
@@ -2799,24 +2617,30 @@ export class EntryService {
       if (versionDrifted) {
         const baseSnap = await loadSnapshotAtVersion(tx, target.id, expectedVersion)
         if (!baseSnap) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         }
         driftedFields = computeDriftedFields(baseSnap, target)
         if (driftedFields.has('kind')) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         }
         if (driftedFields.has('bootMode') && nextBootMode !== target.bootMode) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆的启动加载方式已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionBootModeModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -2825,9 +2649,11 @@ export class EntryService {
           driftedFields.has('content') &&
           overrides.content !== target.content
         ) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionContentModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -2836,9 +2662,11 @@ export class EntryService {
           driftedFields.has('title') &&
           nextTitle !== target.title
         ) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆的标题已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionTitleModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -2847,9 +2675,11 @@ export class EntryService {
           driftedFields.has('summary') &&
           cleanOptionalText(overrides.summary) !== target.summary
         ) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆的概要已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionSummaryModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -2858,9 +2688,11 @@ export class EntryService {
           driftedFields.has('disclosure') &&
           cleanOptionalText(overrides.disclosure) !== target.disclosure
         ) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆的召回时机已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionDisclosureModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -2874,9 +2706,11 @@ export class EntryService {
             driftedFields!.has(field) &&
             !sameNormalizedList(overrideVal, currentVal)
           ) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '关联记忆的属性已在建议生成后被修改，请忽略或重新整理',
+              locale,
+              'memory.suggestionPropsModified',
+              undefined,
               'version_conflict',
             )
           }
@@ -2913,14 +2747,14 @@ export class EntryService {
         runtimes: nextRuntimes,
       })
       const modeName: Record<BootMode, string> = {
-        none: '按需召回',
-        index: '目录常驻',
-        full: '全文常驻',
+        none: t(locale, 'memory.bootModeNone'),
+        index: t(locale, 'memory.bootModeIndex'),
+        full: t(locale, 'memory.bootModeFull'),
       }
       const changeSummary =
         cleanOptionalText(overrides.changeSummary) ??
         cleanOptionalText(suggestion.proposedChangeSummary) ??
-        `调整启动加载为${modeName[nextBootMode]}`
+        t(locale, 'memory.adjustBootModeSummary', { mode: modeName[nextBootMode] })
       const diffMeta = computeDiffMeta(target, {
         kind: target.kind,
         title: nextTitle,
@@ -3083,17 +2917,21 @@ export class EntryService {
       } else {
         const baseSnap = await loadSnapshotAtVersion(tx, target.id, expectedVersion)
         if (!baseSnap) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         }
         const driftedFields = computeDriftedFields(baseSnap, target)
         if (driftedFields.has('kind')) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -3116,9 +2954,11 @@ export class EntryService {
                 : baseNorm
           if (wanted === baseNorm) return currNorm
           if (driftedFields.has(field) && wanted !== currNorm) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '关联记忆已在建议生成后被修改，请忽略或重新整理',
+              locale,
+              'memory.suggestionEntryModified',
+              undefined,
               'version_conflict',
             )
           }
@@ -3135,9 +2975,11 @@ export class EntryService {
           const wanted = overrideVal ?? proposedVal ?? [...baseVal]
           if (sameNormalizedList(wanted, baseVal)) return currentVal
           if (driftedFields.has(field) && !sameNormalizedList(wanted, currentVal)) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '关联记忆已在建议生成后被修改，请忽略或重新整理',
+              locale,
+              'memory.suggestionEntryModified',
+              undefined,
               'version_conflict',
             )
           }
@@ -3147,9 +2989,11 @@ export class EntryService {
         const wantedTitleRaw = overrides.title ?? suggestion.proposedTitle ?? baseSnap.title
         const titleWanted = wantedTitleRaw !== baseSnap.title
         if (titleWanted && driftedFields.has('title') && wantedTitleRaw !== target.title) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         }
@@ -3225,9 +3069,11 @@ export class EntryService {
         if (requestedBootMode === baseBootMode) {
           bootMode = target.bootMode
         } else if (driftedFields.has('bootMode') && requestedBootMode !== target.bootMode) {
-          throw new MemoryError(
+          throw localizedMemoryError(
             409,
-            '关联记忆已在建议生成后被修改，请忽略或重新整理',
+            locale,
+            'memory.suggestionEntryModified',
+            undefined,
             'version_conflict',
           )
         } else {
@@ -3238,9 +3084,11 @@ export class EntryService {
         // 解析正文重放策略：人工正文覆盖遇漂移必拒；结构化补丁优先在最新正文重跑；纯元数据保留最新正文；整篇仅放行纯维护事件重放
         if (overrides.content !== undefined) {
           if (driftedFields.has('content') && overrides.content !== target.content) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+              locale,
+              'memory.suggestionContentModified',
+              undefined,
               'version_conflict',
             )
           }
@@ -3255,9 +3103,11 @@ export class EntryService {
             },
           )
           if (!patched.ok) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '关联记忆的对应小节已变动，无法自动兼容应用，请忽略或重新整理',
+              locale,
+              'memory.suggestionSectionChanged',
+              undefined,
               'version_conflict',
             )
           }
@@ -3267,14 +3117,18 @@ export class EntryService {
             integrity.missingCreds.length > 0 ||
             integrity.severeShrink
           ) {
-            throw new MemoryError(
+            throw localizedMemoryError(
               409,
-              '应用补丁后引用完整性校验未通过，请忽略或重新整理',
+              locale,
+              'memory.suggestionPatchIntegrityFailed',
+              undefined,
               'version_conflict',
             )
           }
           if (patched.content.length > ENTRY_CONTENT_MAX) {
-            throw new MemoryError(400, `应用补丁后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`)
+            throw localizedMemoryError(400, locale, 'memory.suggestionPatchTooLong', {
+              max: ENTRY_CONTENT_MAX,
+            })
           }
           content = patched.content
         } else if (
@@ -3298,9 +3152,11 @@ export class EntryService {
               events[0]!.snapshot.version !== expectedVersion + 1 ||
               events[events.length - 1]!.snapshot.version !== target.version
             ) {
-              throw new MemoryError(
+              throw localizedMemoryError(
                 409,
-                '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+                locale,
+                'memory.suggestionContentModified',
+                undefined,
                 'version_conflict',
               )
             }
@@ -3308,17 +3164,21 @@ export class EntryService {
             let prevSnap = baseSnap
             for (const ev of events) {
               if (ev.snapshot.version !== prevSnap.version + 1) {
-                throw new MemoryError(
+                throw localizedMemoryError(
                   409,
-                  '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+                  locale,
+                  'memory.suggestionContentModified',
+                  undefined,
                   'version_conflict',
                 )
               }
               const parsed = parseMaintenanceContentEvent(prevSnap.content, ev.snapshot.content, ev)
               if (parsed.kind === 'conflict') {
-                throw new MemoryError(
+                throw localizedMemoryError(
                   409,
-                  '关联记忆的正文已在建议生成后被修改，请忽略或重新整理',
+                  locale,
+                  'memory.suggestionContentModified',
+                  undefined,
                   'version_conflict',
                 )
               }
@@ -3330,15 +3190,20 @@ export class EntryService {
             const rebased = rebaseContentWithMaintenanceOps(
               suggestion.proposedContent,
               maintenanceOps,
+              locale,
             )
             if (rebased.length > ENTRY_CONTENT_MAX) {
-              throw new MemoryError(400, `重放后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`)
+              throw localizedMemoryError(400, locale, 'memory.suggestionRebaseTooLong', {
+                max: ENTRY_CONTENT_MAX,
+              })
             }
             const integrity = checkCaptureIntegrity(target.content, rebased)
             if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
-              throw new MemoryError(
+              throw localizedMemoryError(
                 409,
-                '重放正文后遗漏了新增双链或凭据占位符，请忽略或重新整理',
+                locale,
+                'memory.suggestionRebaseMissingRefs',
+                undefined,
                 'version_conflict',
               )
             }
@@ -3358,7 +3223,10 @@ export class EntryService {
       const changeSummary =
         cleanOptionalText(overrides.changeSummary) ??
         cleanOptionalText(suggestion.proposedChangeSummary) ??
-        (suggestion.kind === 'tidy' ? '规范标题与结构并归档历史说明' : '根据整理建议更新内容')
+        t(
+          locale,
+          suggestion.kind === 'tidy' ? 'memory.tidyDefaultSummary' : 'memory.updateDefaultSummary',
+        )
       const searchTags = buildSearchTags({
         shortId: target.shortId,
         topics,
@@ -3499,7 +3367,7 @@ export class EntryService {
     }
   }
 
-  async dismissSuggestion(suggestionId: string): Promise<void> {
+  async dismissSuggestion(suggestionId: string, locale: Locale = DEFAULT_LOCALE): Promise<void> {
     const updated = await this.db
       .update(dreamSuggestions)
       .set({ status: 'rejected', decidedAt: sql`now()` })
@@ -3511,8 +3379,14 @@ export class EntryService {
         .from(dreamSuggestions)
         .where(eq(dreamSuggestions.id, suggestionId))
         .limit(1)
-      if (!exists) throw new MemoryError(404, '整理建议不存在')
-      throw new MemoryError(409, '该整理建议已处理过', 'suggestion_already_decided')
+      if (!exists) throw localizedMemoryError(404, locale, 'memory.suggestionNotFound')
+      throw localizedMemoryError(
+        409,
+        locale,
+        'memory.suggestionAlreadyDecided',
+        undefined,
+        'suggestion_already_decided',
+      )
     }
   }
 
@@ -3524,12 +3398,15 @@ export class EntryService {
     return planQuickCapture(this.db, this.masterKey, scope, input, options)
   }
 
-  async previewHygieneSweep() {
-    return runHygieneSweepPreview(this.db)
+  async previewHygieneSweep(locale: Locale = DEFAULT_LOCALE) {
+    return runHygieneSweepPreview(this.db, locale)
   }
 
-  async applyHygieneSweep(request: { shortIds?: string[] | undefined } = {}) {
-    return runHygieneSweepApply(this.db, this.jobs, request)
+  async applyHygieneSweep(
+    request: { shortIds?: string[] | undefined } = {},
+    locale: Locale = DEFAULT_LOCALE,
+  ) {
+    return runHygieneSweepApply(this.db, this.jobs, request, locale)
   }
 
   async previewSingleTidy(
@@ -3543,24 +3420,27 @@ export class EntryService {
     scope: AccessScope,
     shortId: string,
     input: SingleTidyApplyRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<SingleTidyApplyResponse> {
     const outcome = await withTx(this.db, async (tx, now) => {
       const located = await this.findByIdOrTitle(tx, scope, shortId)
-      if (!located) throw new MemoryError(404, '词条不存在或不可见')
+      if (!located) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
       // 统一锁顺序：先锁目标 entries 行再操作 dream_suggestions，避免与后台整理产生 AB-BA 死锁
       const [existing] = await tx
         .select()
         .from(entries)
         .where(and(eq(entries.id, located.id), isNull(entries.deletedAt)))
         .for('update')
-      if (!existing) throw new MemoryError(404, '词条不存在或不可见')
+      if (!existing) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
       if (existing.kind !== 'entry') {
-        throw new MemoryError(400, '会话摘要不支持直接规范整理')
+        throw localizedMemoryError(400, locale, 'memory.episodeCannotTidy')
       }
       if (existing.version !== input.expectedVersion) {
-        throw new MemoryError(
+        throw localizedMemoryError(
           409,
-          `版本冲突：当前版本为 ${existing.version}，请重新生成规范预览后再应用`,
+          locale,
+          'memory.versionConflictTidyPreview',
+          { version: existing.version },
           'version_conflict',
         )
       }
@@ -3573,7 +3453,7 @@ export class EntryService {
       const nextDisclosure =
         input.disclosure !== undefined ? cleanOptionalText(input.disclosure) : existing.disclosure
       const changeSummary =
-        cleanOptionalText(input.changeSummary) ?? '主动规范标题与结构并归档历史说明'
+        cleanOptionalText(input.changeSummary) ?? t(locale, 'memory.singleTidyDefaultSummary')
       const archivedNotes = input.archivedNotes ?? []
 
       const existingTopicsNorm = normalizeSlugList(existing.topics)
@@ -3598,7 +3478,8 @@ export class EntryService {
               ne(dreamSuggestions.fingerprint, fingerprint),
             ),
           )
-        const stagedReason = cleanOptionalText(input.reason) ?? '由编辑页主动规范暂存至整理'
+        const stagedReason =
+          cleanOptionalText(input.reason) ?? t(locale, 'memory.singleTidyStagedReason')
         const sanitizedWarnings = parseSecretWarnings(input.secretWarnings)
         const stagedSecretWarnings = sanitizedWarnings.length ? sanitizedWarnings : null
         const [staged] = await tx
@@ -3717,7 +3598,13 @@ export class EntryService {
         .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
         .returning()
       if (!updated) {
-        throw new MemoryError(409, '版本冲突：词条已被并发修改，请刷新后再试', 'version_conflict')
+        throw localizedMemoryError(
+          409,
+          locale,
+          'memory.versionConflictConcurrentRetry',
+          undefined,
+          'version_conflict',
+        )
       }
 
       await syncEntryLinks(tx, updated.id, updated.shortId, updated.content)
@@ -3735,7 +3622,7 @@ export class EntryService {
         await markTidyCheckedVersion(tx, updated.id, updated.version)
       }
 
-      const detail = await this.hydrateDetail(tx, scope, updated)
+      const detail = await this.hydrateDetail(tx, scope, updated, undefined, locale)
       return {
         response: { stagedSuggestionId: null, entry: detail } satisfies SingleTidyApplyResponse,
         embedId: updated.id,
@@ -3753,7 +3640,10 @@ export class EntryService {
     return runSingleCrossCheck(this.db, this.masterKey, shortId, options)
   }
 
-  async previewBoot(input: BootPreviewRequest): Promise<BootPreviewResponse> {
+  async previewBoot(
+    input: BootPreviewRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<BootPreviewResponse> {
     let targetScope: AccessScope = { kind: 'console', accountId: 'preview', sessionId: 'preview' }
     let keyName: string | null = null
     let keyRuntime: string | null = null
@@ -3764,7 +3654,7 @@ export class EntryService {
         .from(apiKeys)
         .where(and(eq(apiKeys.id, input.keyId), isNull(apiKeys.revokedAt)))
         .limit(1)
-      if (!keyRow) throw new MemoryError(404, '访问密钥不存在或已吊销')
+      if (!keyRow) throw localizedMemoryError(404, locale, 'auth.keyNotFoundOrRevoked')
       const principal: KeyPrincipal = {
         kind: 'key',
         keyId: keyRow.id,

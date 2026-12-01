@@ -1,3 +1,7 @@
+import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
+
+import { t } from '../i18n'
+
 // 密码校验（scrypt）是 CPU 和内存密集的操作：全局同时只跑少量几个，其余排队，排队太长就直接拒绝，
 // 避免用大量登录请求耗尽 CPU。另外每个客户端（按 IP）同时最多占 2 个名额，
 // 单个来源刷请求只能挤占自己的份额，不会让所有人都登录不了
@@ -18,13 +22,13 @@ export class PasswordGateBusy extends Error {}
 export async function withPasswordGate<T>(
   client: string | null,
   fn: () => Promise<T>,
-  { global = true }: { global?: boolean } = {},
+  { global = true, locale = DEFAULT_LOCALE }: { global?: boolean; locale?: Locale } = {},
 ): Promise<T> {
   const key = client ?? ''
   const mine = client === null ? 0 : (perClient.get(key) ?? 0)
-  if (mine >= PER_CLIENT) throw new PasswordGateBusy('登录请求过多，请稍后重试')
+  if (mine >= PER_CLIENT) throw new PasswordGateBusy(t(locale, 'auth.loginBusy'))
   if (running >= MAX_CONCURRENT && queue.length >= MAX_QUEUE) {
-    throw new PasswordGateBusy('登录请求过多，请稍后重试')
+    throw new PasswordGateBusy(t(locale, 'auth.loginBusy'))
   }
   if (client !== null) perClient.set(key, mine + 1)
   try {

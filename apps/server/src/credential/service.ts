@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import {
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_TEMPLATES,
+  DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
   extractCredentialPlaceholders,
   normalizeSlugList,
@@ -12,6 +13,7 @@ import {
   type CredentialMeta,
   type CredentialReferenceItem,
   type CredentialRefStatus,
+  type Locale,
   type ResolveCredentialsRequest,
   type ResolveCredentialsResponse,
   type RevealCredentialRequest,
@@ -32,6 +34,7 @@ import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
 import { isUniqueViolation, withTx, type Db, type Tx } from '../db/client'
 import { credentials, entries } from '../db/schema'
+import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
 export interface NormalizedCredentialPayload {
@@ -117,13 +120,16 @@ function buildNormalizedFieldMeta(
 }
 
 // 统一归一化新版复合具名字段与旧版 { value, fields? } 写入载荷，保证 field_meta 与密文字段集合一致
-export function prepareCredentialWrite(input: {
-  kind?: CredentialKind | undefined
-  primaryField?: string | undefined
-  fieldMeta?: readonly CredentialFieldMeta[] | undefined
-  value?: string | undefined
-  fields?: Record<string, string> | undefined
-}): PreparedCredentialWrite {
+export function prepareCredentialWrite(
+  input: {
+    kind?: CredentialKind | undefined
+    primaryField?: string | undefined
+    fieldMeta?: readonly CredentialFieldMeta[] | undefined
+    value?: string | undefined
+    fields?: Record<string, string> | undefined
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): PreparedCredentialWrite {
   const kind: CredentialKind = input.kind ?? 'secret'
   const templateDefault = defaultPrimaryFieldForKind(kind)
   const valueKey = input.primaryField ?? templateDefault
@@ -140,10 +146,10 @@ export function prepareCredentialWrite(input: {
 
   const fieldKeys = Object.keys(allFields)
   if (!fieldKeys.length) {
-    throw new MemoryError(400, '请至少填写一个凭据字段值')
+    throw new MemoryError(400, t(locale, 'cred.atLeastOneField'))
   }
   if (fieldKeys.length > CREDENTIAL_FIELDS_MAX) {
-    throw new MemoryError(400, `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`)
+    throw new MemoryError(400, t(locale, 'cred.tooManyFields', { max: CREDENTIAL_FIELDS_MAX }))
   }
 
   const fieldMeta = buildNormalizedFieldMeta(kind, fieldKeys, input.fieldMeta)
@@ -154,7 +160,10 @@ export function prepareCredentialWrite(input: {
     } else if (input.primaryField === templateDefault) {
       primaryField = fieldMeta[0]!.name
     } else {
-      throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+      throw new MemoryError(
+        400,
+        t(locale, 'cred.primaryFieldMissing', { field: input.primaryField }),
+      )
     }
   } else if (Object.hasOwn(allFields, templateDefault)) {
     primaryField = templateDefault
@@ -178,9 +187,10 @@ function sealPayload(
   masterKey: MasterKey | null,
   id: string,
   payload: NormalizedCredentialPayload,
+  locale: Locale = DEFAULT_LOCALE,
 ): { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } {
   if (!masterKey) {
-    throw new MemoryError(400, '尚未配置 KIOKU_MASTER_KEY，无法保存加密凭据')
+    throw new MemoryError(400, t(locale, 'cred.masterKeyRequiredSave'))
   }
   const { key, id: keyId } = encryptionKey(masterKey)
   const sealed = encryptSecret(key, JSON.stringify(payload), credentialAad(id))
@@ -191,15 +201,16 @@ function sealPayload(
 export function openCredentialPayload(
   masterKey: MasterKey | null,
   row: Pick<CredentialRow, 'id' | 'primaryField' | 'ciphertext' | 'wrappedKey' | 'keyId'>,
+  locale: Locale = DEFAULT_LOCALE,
 ): NormalizedCredentialPayload {
   if (!masterKey) {
-    throw new MemoryError(503, '尚未配置 KIOKU_MASTER_KEY，无法读取凭据值')
+    throw new MemoryError(503, t(locale, 'cred.masterKeyRequiredRead'))
   }
   let key: Buffer
   try {
-    key = decryptionKey(masterKey, row.keyId)
+    key = decryptionKey(masterKey, row.keyId, locale)
   } catch {
-    throw new MemoryError(500, '主密钥与该凭据不匹配')
+    throw new MemoryError(500, t(locale, 'cred.masterKeyMismatch'))
   }
   const raw = decryptSecret(
     key,
@@ -234,7 +245,7 @@ export function openCredentialPayload(
       return { value: fallback, fields: normalizedFields }
     }
   }
-  throw new MemoryError(500, '凭据密文格式无法识别')
+  throw new MemoryError(500, t(locale, 'cred.invalidCiphertextFormat'))
 }
 
 export class CredentialService {
@@ -248,10 +259,13 @@ export class CredentialService {
     return rows.map(toMeta)
   }
 
-  async create(input: CreateCredentialRequest): Promise<CredentialMeta> {
+  async create(
+    input: CreateCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CredentialMeta> {
     const id = randomUUID()
-    const prepared = prepareCredentialWrite(input)
-    const sealed = sealPayload(this.masterKey, id, prepared.payload)
+    const prepared = prepareCredentialWrite(input, locale)
+    const sealed = sealPayload(this.masterKey, id, prepared.payload, locale)
     try {
       const [row] = await this.db
         .insert(credentials)
@@ -272,7 +286,7 @@ export class CredentialService {
       return toMeta(row!)
     } catch (err) {
       if (isUniqueViolation(err)) {
-        throw new MemoryError(409, `凭据标识 ${input.slug} 已存在`)
+        throw new MemoryError(409, t(locale, 'cred.slugExists', { slug: input.slug }))
       }
       throw err
     }
@@ -284,6 +298,7 @@ export class CredentialService {
     existing: CredentialRow,
     input: UpdateCredentialRequest,
     allowedRealmsOverride?: { specified: boolean; value: string[] | null },
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<CredentialMeta> {
     const nextKind = input.kind ?? existing.kind
     const touchesSecretValues =
@@ -300,7 +315,7 @@ export class CredentialService {
     let nextSealed: { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } | null = null
 
     if (needsDecrypt) {
-      const current = openCredentialPayload(this.masterKey, existing)
+      const current = openCredentialPayload(this.masterKey, existing, locale)
       let nextFields: Record<string, string>
 
       if (input.fields === null) {
@@ -309,7 +324,10 @@ export class CredentialService {
           nextFields = { [keepKey]: input.value }
         } else if (input.primaryField !== undefined) {
           if (!Object.hasOwn(current.fields, input.primaryField)) {
-            throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+            throw new MemoryError(
+              400,
+              t(locale, 'cred.primaryFieldMissing', { field: input.primaryField }),
+            )
           }
           nextFields = { [input.primaryField]: current.fields[input.primaryField]! }
         } else {
@@ -339,10 +357,10 @@ export class CredentialService {
 
       const fieldKeys = Object.keys(nextFields)
       if (!fieldKeys.length) {
-        throw new MemoryError(400, '凭据至少保留一个非空字段')
+        throw new MemoryError(400, t(locale, 'cred.keepAtLeastOneField'))
       }
       if (fieldKeys.length > CREDENTIAL_FIELDS_MAX) {
-        throw new MemoryError(400, `字段最多 ${CREDENTIAL_FIELDS_MAX} 个`)
+        throw new MemoryError(400, t(locale, 'cred.tooManyFields', { max: CREDENTIAL_FIELDS_MAX }))
       }
 
       nextFieldMeta = buildNormalizedFieldMeta(
@@ -355,7 +373,10 @@ export class CredentialService {
       const templateDefault = defaultPrimaryFieldForKind(nextKind)
       if (input.primaryField !== undefined) {
         if (!Object.hasOwn(nextFields, input.primaryField)) {
-          throw new MemoryError(400, `默认字段 ${input.primaryField} 不在已填写字段中`)
+          throw new MemoryError(
+            400,
+            t(locale, 'cred.primaryFieldMissing', { field: input.primaryField }),
+          )
         }
         nextPrimaryField = input.primaryField
       } else if (Object.hasOwn(nextFields, existing.primaryField)) {
@@ -370,7 +391,7 @@ export class CredentialService {
         value: nextFields[nextPrimaryField]!,
         fields: nextFields,
       }
-      nextSealed = sealPayload(this.masterKey, existing.id, payload)
+      nextSealed = sealPayload(this.masterKey, existing.id, payload, locale)
     } else if (input.fieldMeta !== undefined && existing.fieldMeta.length > 0) {
       nextFieldMeta = buildNormalizedFieldMeta(
         nextKind,
@@ -410,19 +431,23 @@ export class CredentialService {
       .where(eq(credentials.id, existing.id))
       .returning()
 
-    if (!updated) throw new MemoryError(404, '凭据不存在')
+    if (!updated) throw new MemoryError(404, t(locale, 'cred.notFound'))
     return toMeta(updated)
   }
 
-  async update(id: string, input: UpdateCredentialRequest): Promise<CredentialMeta> {
+  async update(
+    id: string,
+    input: UpdateCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CredentialMeta> {
     return withTx(this.db, async (tx, now) => {
       const [existing] = await tx
         .select()
         .from(credentials)
         .where(eq(credentials.id, id))
         .for('update')
-      if (!existing) throw new MemoryError(404, '凭据不存在')
-      return this.applyUpdateInTx(tx, now, existing, input)
+      if (!existing) throw new MemoryError(404, t(locale, 'cred.notFound'))
+      return this.applyUpdateInTx(tx, now, existing, input, undefined, locale)
     })
   }
 
@@ -431,13 +456,14 @@ export class CredentialService {
     scope: AccessScope,
     slug: string,
     input: UpsertCredentialByKeyRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<{ created: boolean; credential: CredentialMeta }> {
     if (scope.kind === 'key') {
-      if (!scope.canWrite) throw new MemoryError(403, '该访问密钥没有写入权限')
-      if (!scope.canResolveCredentials) throw new MemoryError(403, '该访问密钥未开启凭据权限')
+      if (!scope.canWrite) throw new MemoryError(403, t(locale, 'access.noWritePermission'))
+      if (!scope.canResolveCredentials) throw new MemoryError(403, t(locale, 'cred.noPermission'))
     }
     if (!this.masterKey) {
-      throw new MemoryError(503, '尚未配置 KIOKU_MASTER_KEY，无法保存加密凭据')
+      throw new MemoryError(503, t(locale, 'cred.masterKeyRequiredSave'))
     }
 
     const keyAllowed =
@@ -445,7 +471,7 @@ export class CredentialService {
         ? normalizeSlugList(scope.allowedRealms)
         : null
     if (keyAllowed !== null && keyAllowed.length === 0) {
-      throw new MemoryError(403, '仅通用访问密钥不能创建或修改托管凭据')
+      throw new MemoryError(403, t(locale, 'cred.universalKeyCannotMutate'))
     }
     const keyAllowedSet = keyAllowed !== null ? new Set(keyAllowed) : null
 
@@ -454,15 +480,15 @@ export class CredentialService {
         return realms ? normalizeSlugList(realms) : []
       }
       if (!realms || realms.length === 0) {
-        throw new MemoryError(403, '限定场域的访问密钥不能将凭据设为不限场域')
+        throw new MemoryError(403, t(locale, 'cred.scopedKeyCannotUnrestrict'))
       }
       const normalized = normalizeSlugList(realms)
       if (!normalized.length) {
-        throw new MemoryError(403, '限定场域的访问密钥不能将凭据设为不限场域')
+        throw new MemoryError(403, t(locale, 'cred.scopedKeyCannotUnrestrict'))
       }
       for (const realm of normalized) {
         if (!keyAllowedSet.has(realm)) {
-          throw new MemoryError(403, `场域 ${realm} 超出该访问密钥允许的范围`)
+          throw new MemoryError(403, t(locale, 'access.realmOutOfScope', { realm }))
         }
       }
       return normalized
@@ -478,7 +504,7 @@ export class CredentialService {
       if (existing) {
         if (scope.kind === 'key') {
           if (!canAccessCredential(scope, existing)) {
-            throw new MemoryError(403, '该凭据标识不可访问或超出当前访问密钥允许的场域')
+            throw new MemoryError(403, t(locale, 'cred.slugInaccessible'))
           }
           if (keyAllowedSet) {
             const existingRealms = existing.allowedRealms
@@ -488,7 +514,7 @@ export class CredentialService {
               !existingRealms.length ||
               existingRealms.some((realm) => !keyAllowedSet.has(realm))
             ) {
-              throw new MemoryError(403, '该凭据包含当前访问密钥之外的场域，不能经命令行修改')
+              throw new MemoryError(403, t(locale, 'cred.containsExtraRealms'))
             }
           }
         }
@@ -512,15 +538,22 @@ export class CredentialService {
           }
         }
 
-        const updated = await this.applyUpdateInTx(tx, now, existing, input, allowedRealmsOverride)
+        const updated = await this.applyUpdateInTx(
+          tx,
+          now,
+          existing,
+          input,
+          allowedRealmsOverride,
+          locale,
+        )
         return { created: false, credential: updated }
       }
 
       if (!input.label) {
-        throw new MemoryError(400, '新建凭据必须提供名称')
+        throw new MemoryError(400, t(locale, 'cred.labelRequired'))
       }
       if (input.fields === null) {
-        throw new MemoryError(400, '请至少填写一个凭据字段值')
+        throw new MemoryError(400, t(locale, 'cred.atLeastOneField'))
       }
 
       let resolvedRealms: string[] | null
@@ -537,14 +570,17 @@ export class CredentialService {
       }
 
       const id = randomUUID()
-      const prepared = prepareCredentialWrite({
-        kind: input.kind,
-        primaryField: input.primaryField,
-        fieldMeta: input.fieldMeta,
-        value: input.value,
-        fields: input.fields,
-      })
-      const sealed = sealPayload(this.masterKey, id, prepared.payload)
+      const prepared = prepareCredentialWrite(
+        {
+          kind: input.kind,
+          primaryField: input.primaryField,
+          fieldMeta: input.fieldMeta,
+          value: input.value,
+          fields: input.fields,
+        },
+        locale,
+      )
+      const sealed = sealPayload(this.masterKey, id, prepared.payload, locale)
       try {
         const [inserted] = await tx
           .insert(credentials)
@@ -567,33 +603,37 @@ export class CredentialService {
         return { created: true, credential: toMeta(inserted!) }
       } catch (err) {
         if (isUniqueViolation(err)) {
-          throw new MemoryError(409, `凭据标识 ${slug} 已存在，请重试`)
+          throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug }))
         }
         throw err
       }
     })
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, locale: Locale = DEFAULT_LOCALE): Promise<void> {
     const deleted = await this.db
       .delete(credentials)
       .where(eq(credentials.id, id))
       .returning({ id: credentials.id })
-    if (!deleted.length) throw new MemoryError(404, '凭据不存在')
+    if (!deleted.length) throw new MemoryError(404, t(locale, 'cred.notFound'))
   }
 
   // 分层受控解密：scope='plain' 仅返回非机密属性字段，field 仅返回单字段，缺省或 scope='all' 返回全量
   async reveal(
     id: string,
     request: RevealCredentialRequest = {},
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<RevealCredentialResponse> {
     const [row] = await this.db.select().from(credentials).where(eq(credentials.id, id)).limit(1)
-    if (!row) throw new MemoryError(404, '凭据不存在')
-    const payload = openCredentialPayload(this.masterKey, row)
+    if (!row) throw new MemoryError(404, t(locale, 'cred.notFound'))
+    const payload = openCredentialPayload(this.masterKey, row, locale)
 
     if (request.field !== undefined) {
       if (!Object.hasOwn(payload.fields, request.field)) {
-        throw new MemoryError(404, `凭据 ${row.slug} 不存在字段 ${request.field}`)
+        throw new MemoryError(
+          404,
+          t(locale, 'cred.fieldNotFound', { slug: row.slug, field: request.field }),
+        )
       }
       return {
         field: request.field,
@@ -618,13 +658,16 @@ export class CredentialService {
   }
 
   // 反查在活跃正式记忆中引用了指定凭据的记录（先 SQL 粗筛，再精确解析占位符避免前缀误伤）
-  async references(id: string): Promise<CredentialReferenceItem[]> {
+  async references(
+    id: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CredentialReferenceItem[]> {
     const [cred] = await this.db
       .select({ id: credentials.id, slug: credentials.slug })
       .from(credentials)
       .where(eq(credentials.id, id))
       .limit(1)
-    if (!cred) throw new MemoryError(404, '凭据不存在')
+    if (!cred) throw new MemoryError(404, t(locale, 'cred.notFound'))
 
     const pattern = `%{{cred:${escapeLikePattern(cred.slug)}%`
     const rows = await this.db
@@ -686,9 +729,10 @@ export class CredentialService {
   async resolveForKey(
     scope: AccessScope,
     request: ResolveCredentialsRequest,
+    locale: Locale = DEFAULT_LOCALE,
   ): Promise<ResolveCredentialsResponse> {
     if (scope.kind === 'key' && !scope.canResolveCredentials) {
-      throw new MemoryError(403, '该访问密钥未开启凭据注入权限')
+      throw new MemoryError(403, t(locale, 'cred.noResolvePermission'))
     }
     const candidateSlugs = new Set<string>()
     for (const ref of request.refs) {
@@ -707,7 +751,7 @@ export class CredentialService {
         const row = bySlug.get(ref.identifier)
         const canAccessPrimary = Boolean(row && canAccessCredential(scope, row))
         if (canAccessPrimary && row) {
-          const payload = openCredentialPayload(this.masterKey, row)
+          const payload = openCredentialPayload(this.masterKey, row, locale)
           if (Object.hasOwn(payload.fields, ref.field)) {
             values.push({
               identifier: ref.identifier,
@@ -720,7 +764,7 @@ export class CredentialService {
 
         const compositeRow = bySlug.get(`${ref.identifier}-${ref.field}`)
         if (compositeRow && canAccessCredential(scope, compositeRow)) {
-          const payload = openCredentialPayload(this.masterKey, compositeRow)
+          const payload = openCredentialPayload(this.masterKey, compositeRow, locale)
           const resolvedValue = Object.hasOwn(payload.fields, compositeRow.primaryField)
             ? payload.fields[compositeRow.primaryField]!
             : payload.value
@@ -733,16 +777,25 @@ export class CredentialService {
         }
 
         if (!canAccessPrimary) {
-          throw new MemoryError(404, `凭据不存在或当前密钥无权访问：${ref.identifier}`)
+          throw new MemoryError(
+            404,
+            t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),
+          )
         }
-        throw new MemoryError(404, `凭据 ${ref.identifier} 不存在字段 ${ref.field}`)
+        throw new MemoryError(
+          404,
+          t(locale, 'cred.fieldNotFound', { slug: ref.identifier, field: ref.field }),
+        )
       }
 
       const row = bySlug.get(ref.identifier)
       if (!row || !canAccessCredential(scope, row)) {
-        throw new MemoryError(404, `凭据不存在或当前密钥无权访问：${ref.identifier}`)
+        throw new MemoryError(
+          404,
+          t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),
+        )
       }
-      const payload = openCredentialPayload(this.masterKey, row)
+      const payload = openCredentialPayload(this.masterKey, row, locale)
       const resolvedValue = Object.hasOwn(payload.fields, row.primaryField)
         ? payload.fields[row.primaryField]!
         : payload.value
