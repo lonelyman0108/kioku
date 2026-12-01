@@ -5,6 +5,9 @@ import {
   CredentialFieldName,
   CredentialSlug,
   defaultPrimaryFieldForKind,
+  getCredentialFieldLabel,
+  getCredentialKindLabel,
+  localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type CredentialFieldMeta,
@@ -25,14 +28,10 @@ import {
   formatCredentialPlaceholder,
   suggestCapturePreset,
 } from '../credentials'
+import { activeLocale, t, WEB_MESSAGES } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import {
-  CREDENTIAL_KIND_ORDER,
-  credentialFieldLabel,
-  credentialKindIcons,
-  credentialKindLabels,
-} from '../labels'
+import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from '../labels'
 import { placeholderOf } from '../placeholders'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -74,9 +73,14 @@ const props = withDefaults(
     lockTarget: false,
     preserveDefaultRef: false,
     silentSuccessToast: false,
-    title: '转存为托管凭据',
-    actionLabel: '保存并替换',
+    title: undefined,
+    actionLabel: undefined,
   },
+)
+
+const resolvedTitle = computed(() => props.title ?? t('credentials.capture.defaultTitle'))
+const resolvedActionLabel = computed(
+  () => props.actionLabel ?? t('credentials.capture.defaultAction'),
 )
 
 const open = defineModel<boolean>('open', { required: true })
@@ -97,21 +101,61 @@ const existingItems = computed(() => credentialsQuery.data.value?.items ?? [])
 const existingSlugs = computed(() => existingItems.value.map((item) => item.slug))
 const knownRealms = computed(() => collectKnownRealms(existingItems.value, [], props.defaultRealms))
 
-const MODE_OPTIONS: { value: 'new' | 'append'; label: string; icon: string }[] = [
-  { value: 'new', label: '新建凭据', icon: icons.add },
-  { value: 'append', label: '追加至已有', icon: icons.listPlus },
-]
+const modeOptions = computed<{ value: 'new' | 'append'; label: string; icon: string }[]>(() => [
+  { value: 'new', label: t('credentials.capture.modeNew'), icon: icons.add },
+  { value: 'append', label: t('credentials.capture.modeAppend'), icon: icons.listPlus },
+])
 
-const SCOPE_OPTIONS: { value: 'scoped' | 'unscoped'; label: string }[] = [
-  { value: 'scoped', label: '限定场域' },
-  { value: 'unscoped', label: '不限场域' },
-]
+const scopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
+  { value: 'scoped', label: t('credentials.scope.scoped') },
+  { value: 'unscoped', label: t('credentials.realm.unscoped') },
+])
 
-const KIND_OPTIONS = CREDENTIAL_KIND_ORDER.map((kind) => ({
-  label: credentialKindLabels[kind],
-  value: kind,
-  icon: credentialKindIcons[kind],
-}))
+const kindOptions = computed(() =>
+  CREDENTIAL_KIND_ORDER.map((kind) => ({
+    label: getCredentialKindLabel(kind, activeLocale.value),
+    value: kind,
+    icon: credentialKindIcons[kind],
+  })),
+)
+
+const PRESET_LABEL_KEYS = [
+  'credentials.preset.sshPrivateKey',
+  'credentials.preset.database',
+  'credentials.preset.githubToken',
+  'credentials.preset.awsAccess',
+  'credentials.preset.slackToken',
+  'credentials.preset.openaiService',
+  'credentials.preset.anthropicService',
+  'credentials.preset.kiokuService',
+  'credentials.preset.apiAuthToken',
+] as const
+
+function localizePresetLabel(raw: string): string {
+  if (!raw || activeLocale.value === 'zh-CN') return raw
+  const zh = WEB_MESSAGES['zh-CN']
+  const key = PRESET_LABEL_KEYS.find((k) => zh[k] === raw)
+  return key ? t(key) : raw
+}
+
+function localizedFieldLabel(
+  kind: CredentialKind,
+  fieldName: string,
+  explicitLabel?: string,
+): string {
+  const clean = explicitLabel?.trim()
+  const localized = getCredentialFieldLabel(kind, fieldName, activeLocale.value)
+  if (!clean) return localized !== fieldName ? localized : credentialFieldLabel(kind, fieldName)
+  if (
+    localized !== fieldName &&
+    (clean === getCredentialFieldLabel(kind, fieldName, 'zh-CN') ||
+      clean === getCredentialFieldLabel(kind, fieldName, 'zh-TW') ||
+      clean === getCredentialFieldLabel(kind, fieldName, 'en'))
+  ) {
+    return localized
+  }
+  return clean
+}
 
 const form = reactive({
   mode: 'new' as 'new' | 'append',
@@ -166,7 +210,7 @@ function hydrateDraft() {
     (props.initialKind ? defaultPrimaryFieldForKind(props.initialKind) : preset.field)
   const explicitSlug = props.initialSlug.trim().toLowerCase()
   const resolvedSlug = explicitSlug || preset.slug
-  const resolvedLabel = props.initialLabel.trim() || preset.label
+  const resolvedLabel = props.initialLabel.trim() || localizePresetLabel(preset.label)
 
   const matchingBySlug = resolvedSlug
     ? existingItems.value.find((item) => item.slug === resolvedSlug)
@@ -263,7 +307,7 @@ const targetCredential = computed(
 
 const targetCredentialOptions = computed(() =>
   existingItems.value.map((item) => ({
-    label: `${item.label}（${item.slug}）`,
+    label: t('credentials.capture.targetOptionLabel', { label: item.label, slug: item.slug }),
     value: item.id,
   })),
 )
@@ -335,8 +379,10 @@ function addCustomRealm(): boolean {
   }
   const parsed = SceneSlug.safeParse(raw)
   if (!parsed.success) {
-    customRealmError.value =
-      parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _'
+    const issue = parsed.error.issues[0]?.message
+    customRealmError.value = issue
+      ? localizeContractMessage(issue, activeLocale.value)
+      : t('credentials.validation.realmInvalid')
     return false
   }
   if (!form.allowedRealms.includes(parsed.data)) {
@@ -371,21 +417,33 @@ const placeholderPreview = computed(() => {
 })
 
 const validationProblem = computed(() => {
-  if (!hasMasterKey.value) return '未配置主密钥 KIOKU_MASTER_KEY，无法创建加密凭据'
+  if (!hasMasterKey.value) return t('credentials.validation.noMasterKeyCreate')
   const fieldCheck = CredentialFieldName.safeParse(form.fieldName)
-  if (!fieldCheck.success) return fieldCheck.error.issues[0]?.message ?? '字段名格式有误'
-  if (!form.value) return '请填写凭据值'
+  if (!fieldCheck.success) {
+    const issue = fieldCheck.error.issues[0]?.message
+    return issue
+      ? localizeContractMessage(issue, activeLocale.value)
+      : t('credentials.validation.fieldNameInvalid')
+  }
+  if (!form.value) return t('credentials.validation.valueRequired')
 
   if (form.mode === 'new') {
     const slugCheck = CredentialSlug.safeParse(form.slug)
-    if (!slugCheck.success) return slugCheck.error.issues[0]?.message ?? '标识格式有误'
-    if (slugCollision.value) return `凭据标识 ${slugCollision.value.slug} 已存在`
-    if (!form.label.trim()) return '请填写凭据名称'
+    if (!slugCheck.success) {
+      const issue = slugCheck.error.issues[0]?.message
+      return issue
+        ? localizeContractMessage(issue, activeLocale.value)
+        : t('credentials.validation.slugInvalid')
+    }
+    if (slugCollision.value) {
+      return t('credentials.validation.slugExists', { slug: slugCollision.value.slug })
+    }
+    if (!form.label.trim()) return t('credentials.validation.labelRequired')
     if (form.scopeMode === 'scoped' && !form.allowedRealms.length) {
-      return '请至少选择一个允许场域，或切换为不限场域'
+      return t('credentials.validation.realmRequired')
     }
   } else if (!targetCredential.value) {
-    return '请选择目标凭据'
+    return t('credentials.validation.targetRequired')
   }
   return null
 })
@@ -413,7 +471,7 @@ async function save() {
       const fieldMeta: CredentialFieldMeta[] = [
         {
           name: cleanField,
-          label: credentialFieldLabel(form.kind, cleanField),
+          label: localizedFieldLabel(form.kind, cleanField),
           secret: form.secret,
           ...(isMultiline ? { multiline: true } : {}),
         },
@@ -437,7 +495,7 @@ async function save() {
       clearSensitiveDraft()
       open.value = false
       if (!props.silentSuccessToast) {
-        toast.add({ title: `已保存凭据 ${saved.slug}`, color: 'success' })
+        toast.add({ title: t('credentials.toast.saved', { slug: saved.slug }), color: 'success' })
       }
       emit('saved', {
         credential: saved,
@@ -454,7 +512,7 @@ async function save() {
     const existingIdx = nextMeta.findIndex((f) => f.name === cleanField)
     const entryMeta: CredentialFieldMeta = {
       name: cleanField,
-      label: credentialFieldLabel(target.kind, cleanField, nextMeta[existingIdx]?.label),
+      label: localizedFieldLabel(target.kind, cleanField, nextMeta[existingIdx]?.label),
       secret: form.secret,
       ...(isMultiline ? { multiline: true } : {}),
     }
@@ -473,7 +531,10 @@ async function save() {
     clearSensitiveDraft()
     open.value = false
     if (!props.silentSuccessToast) {
-      toast.add({ title: `已更新凭据 ${saved.slug}#${cleanField}`, color: 'success' })
+      toast.add({
+        title: t('credentials.toast.updatedField', { slug: saved.slug, field: cleanField }),
+        color: 'success',
+      })
     }
     emit('saved', {
       credential: saved,
@@ -482,7 +543,7 @@ async function save() {
       placeholder,
     })
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : '保存凭据失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('credentials.error.saveFailed')
   } finally {
     saving.value = false
   }
@@ -492,7 +553,7 @@ async function save() {
 <template>
   <UModal
     :open="open"
-    :title="title"
+    :title="resolvedTitle"
     :dismissible="!saving"
     :close="!saving"
     :ui="{ content: 'max-w-xl sm:max-w-xl' }"
@@ -501,42 +562,42 @@ async function save() {
     <template #title>
       <span class="k-modal-title">
         <UIcon :name="icons.shieldCheck" class="k-icon-16 k-icon-muted" aria-hidden="true" />
-        <span>{{ title }}</span>
+        <span>{{ resolvedTitle }}</span>
       </span>
     </template>
 
     <template #body>
       <div class="space-y-4">
         <NoteLine v-if="!hasMasterKey" tone="warning" flush>
-          未配置主密钥 KIOKU_MASTER_KEY，无法创建或更新加密凭据。
+          {{ t('credentials.capture.noMasterKey') }}
         </NoteLine>
 
         <SegmentedChoice
           v-if="!lockTarget && existingItems.length > 0"
           :model-value="form.mode"
-          :items="MODE_OPTIONS"
-          label="凭据保存方式"
+          :items="modeOptions"
+          :label="t('credentials.capture.saveModeLabel')"
           compact
           @update:model-value="onModeChange"
         />
 
         <template v-if="form.mode === 'new'">
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField label="名称" required>
+            <UFormField :label="t('credentials.form.nameLabel')" required>
               <UInput
                 :model-value="form.label"
                 :maxlength="CREDENTIAL_LABEL_MAX"
-                placeholder="例如：生产数据库连接"
+                :placeholder="t('credentials.capture.namePlaceholder')"
                 class="w-full"
                 @update:model-value="(v) => onLabelInput(String(v ?? ''))"
               />
             </UFormField>
-            <UFormField label="标识" required>
+            <UFormField :label="t('credentials.form.slugLabel')" required>
               <UInput
                 :model-value="form.slug"
                 :disabled="lockTarget && Boolean(initialSlug)"
                 maxlength="64"
-                placeholder="例如：prod-db"
+                :placeholder="t('credentials.capture.slugPlaceholder')"
                 class="w-full font-mono"
                 autocomplete="off"
                 spellcheck="false"
@@ -546,9 +607,13 @@ async function save() {
           </div>
 
           <NoteLine v-if="slugCollision" tone="warning" flush>
-            已存在标识为 <code class="font-mono">{{ slugCollision.slug }}</code> 的凭据（{{
-              slugCollision.label
-            }}），可改换标识或直接作为新字段附加。
+            {{ t('credentials.capture.slugCollisionBefore')
+            }}<code class="font-mono">{{ slugCollision.slug }}</code
+            >{{
+              t('credentials.capture.slugCollisionAfter', {
+                label: slugCollision.label,
+              })
+            }}
             <template #actions>
               <UButton
                 size="xs"
@@ -557,27 +622,27 @@ async function save() {
                 :icon="icons.listPlus"
                 @click="switchToAppendExisting(slugCollision)"
               >
-                附加到此凭据
+                {{ t('credentials.capture.appendToThis') }}
               </UButton>
             </template>
           </NoteLine>
 
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField label="凭据类型">
+            <UFormField :label="t('credentials.form.kindLabel')">
               <USelect
                 :model-value="form.kind"
-                :items="KIND_OPTIONS"
+                :items="kindOptions"
                 value-key="value"
                 class="w-full"
                 @update:model-value="(v) => onKindChange(String(v) as CredentialKind)"
               />
             </UFormField>
-            <UFormField label="字段名" required>
+            <UFormField :label="t('credentials.capture.fieldNameLabel')" required>
               <UInput
                 v-model="form.fieldName"
                 :disabled="lockTarget && Boolean(initialField)"
                 maxlength="64"
-                placeholder="例如：token / password / url / value"
+                :placeholder="t('credentials.capture.fieldNamePlaceholder')"
                 class="w-full font-mono"
                 autocomplete="off"
                 spellcheck="false"
@@ -588,11 +653,11 @@ async function save() {
 
           <div class="space-y-2">
             <div class="scope-row">
-              <span class="field-caption">允许场域</span>
+              <span class="field-caption">{{ t('credentials.scope.heading') }}</span>
               <SegmentedChoice
                 v-model="form.scopeMode"
-                :items="SCOPE_OPTIONS"
-                label="允许场域策略"
+                :items="scopeOptions"
+                :label="t('credentials.scope.policyLabel')"
                 compact
               />
             </div>
@@ -616,8 +681,8 @@ async function save() {
                 <UInput
                   v-model="customRealm"
                   size="xs"
-                  placeholder="添加场域"
-                  aria-label="自定义允许场域"
+                  :placeholder="t('credentials.scope.addRealmPlaceholder')"
+                  :aria-label="t('credentials.scope.customRealmAria')"
                   :color="customRealmError ? 'error' : undefined"
                   class="custom-realm-input"
                   @keydown.enter="onCustomRealmEnter"
@@ -633,7 +698,7 @@ async function save() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addCustomRealm"
                 >
-                  添加
+                  {{ t('credentials.action.add') }}
                 </UButton>
               </div>
             </div>
@@ -643,8 +708,8 @@ async function save() {
             <p class="text-xs text-muted">
               {{
                 form.scopeMode === 'scoped'
-                  ? '仅允许访问所选场域且开启凭据解析权限的访问密钥可用。'
-                  : '仅未限定场域且开启凭据解析权限的访问密钥可用。'
+                  ? t('credentials.capture.scopedHint')
+                  : t('credentials.scope.unscopedDesc')
               }}
             </p>
           </div>
@@ -652,7 +717,7 @@ async function save() {
 
         <template v-else>
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField label="目标凭据" required>
+            <UFormField :label="t('credentials.capture.targetLabel')" required>
               <USelect
                 v-model="form.targetCredentialId"
                 :items="targetCredentialOptions"
@@ -661,12 +726,12 @@ async function save() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="字段名" required>
+            <UFormField :label="t('credentials.capture.fieldNameLabel')" required>
               <UInput
                 v-model="form.fieldName"
                 :disabled="lockTarget && Boolean(initialField)"
                 maxlength="64"
-                placeholder="例如：password / api_secret"
+                :placeholder="t('credentials.capture.appendFieldPlaceholder')"
                 class="w-full font-mono"
                 autocomplete="off"
                 spellcheck="false"
@@ -675,18 +740,21 @@ async function save() {
           </div>
 
           <NoteLine v-if="overwriteWarning" tone="warning" flush>
-            目标凭据已包含字段 <code class="font-mono">{{ form.fieldName }}</code
-            >，保存后将覆盖该字段的当前值。
+            {{ t('credentials.capture.overwriteBefore')
+            }}<code class="font-mono">{{ form.fieldName }}</code
+            >{{ t('credentials.capture.overwriteAfter') }}
           </NoteLine>
         </template>
 
         <div class="space-y-1.5">
           <div class="value-head">
-            <label for="inline-capture-value" class="field-caption">凭据值</label>
+            <label for="inline-capture-value" class="field-caption">{{
+              t('credentials.capture.valueLabel')
+            }}</label>
             <UCheckbox
               v-model="form.secret"
               size="sm"
-              label="设为机密字段"
+              :label="t('credentials.capture.markSecret')"
               class="inline-check"
               :ui="{
                 root: 'items-center',
@@ -700,7 +768,7 @@ async function save() {
             id="inline-capture-value"
             v-model="form.value"
             :rows="4"
-            placeholder="输入需加密托管的值"
+            :placeholder="t('credentials.capture.valuePlaceholder')"
             class="w-full font-mono"
             autocomplete="off"
             spellcheck="false"
@@ -710,7 +778,7 @@ async function save() {
               id="inline-capture-value"
               v-model="form.value"
               :type="form.secret && !form.showPlain ? 'password' : 'text'"
-              placeholder="输入需加密托管的值"
+              :placeholder="t('credentials.capture.valuePlaceholder')"
               class="flex-1 font-mono"
               autocomplete="off"
               spellcheck="false"
@@ -724,14 +792,15 @@ async function save() {
               class="shrink-0 whitespace-nowrap"
               @click="form.showPlain = !form.showPlain"
             >
-              {{ form.showPlain ? '隐藏' : '显示' }}
+              {{ form.showPlain ? t('credentials.action.hide') : t('credentials.action.show') }}
             </UButton>
           </div>
         </div>
 
         <NoteLine tone="success" flush :icon="icons.checkCircle">
-          保存后将使用占位符 <code class="font-mono">{{ placeholderPreview }}</code
-          >。
+          {{ t('credentials.capture.placeholderPreviewBefore')
+          }}<code class="font-mono">{{ placeholderPreview }}</code
+          >{{ t('credentials.capture.placeholderPreviewAfter') }}
         </NoteLine>
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -745,7 +814,7 @@ async function save() {
         }}</span>
         <div class="foot-actions">
           <UButton color="neutral" variant="ghost" :disabled="saving" @click="open = false">
-            取消
+            {{ t('common.cancel') }}
           </UButton>
           <UButton
             :icon="icons.check"
@@ -753,7 +822,7 @@ async function save() {
             :disabled="Boolean(validationProblem)"
             @click="save"
           >
-            {{ actionLabel }}
+            {{ resolvedActionLabel }}
           </UButton>
         </div>
       </div>

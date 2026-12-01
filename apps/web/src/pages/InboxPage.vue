@@ -46,6 +46,7 @@ import {
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import {
@@ -88,6 +89,10 @@ import {
 } from '../uiState'
 
 type KindFilter = 'all' | DreamSuggestionKind
+type InboxKey =
+  Extract<WebMessageKey, `organize.inbox.${string}`> extends `organize.inbox.${infer K}` ? K : never
+const ti = (k: InboxKey, params?: Record<string, string | number>) =>
+  t(`organize.inbox.${k}`, params)
 
 const FILTER_ORDER: readonly DreamSuggestionKind[] = [
   'merge_duplicates',
@@ -204,10 +209,12 @@ const activeRunningMode = computed<DreamMode>(
 )
 
 const runningStageLabel = computed(() => {
-  if (progress.value?.stage) return `${progress.value.stage}中`
-  if (activeRunningMode.value === 'tidy') return '规范整理中'
-  if (activeRunningMode.value === 'cross_memory') return '查重与关联中'
-  return '增量整理中'
+  if (progress.value?.stage) {
+    return t('organize.tasks.stageInProgress', { stage: progress.value.stage })
+  }
+  if (activeRunningMode.value === 'tidy') return ti('runningTidy')
+  if (activeRunningMode.value === 'cross_memory') return ti('runningCrossMemory')
+  return ti('runningStandard')
 })
 
 const runningModeIcon = computed(() =>
@@ -254,12 +261,12 @@ const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
 
 const scheduleSummaryText = computed(() => {
   const enabled = scheduleItems.value.filter((item) => item.enabled)
-  if (enabled.length === 0) return '定时关闭'
+  if (enabled.length === 0) return ti('scheduleOff')
   if (enabled.length === 1) {
     const only = enabled[0]!
     return `${only.label} ${formatScheduleInterval(only.intervalHours)}`
   }
-  return `定时已开 ${enabled.length} 项`
+  return ti('scheduleEnabledCount', { count: enabled.length })
 })
 
 // ---- 风险等级判定与队列摘要文本 ----
@@ -268,9 +275,9 @@ const baseEntryOf = baseEntryOfSuggestion
 function targetTitleOf(s: DreamSuggestionView): string {
   const base = baseEntryOf(s)
   if (s.kind === 'distill_episode') {
-    return s.proposedTitle?.trim() || base?.title || '未命名记忆'
+    return s.proposedTitle?.trim() || base?.title || ti('untitledMemory')
   }
-  return base?.title || s.proposedTitle?.trim() || '未命名记忆'
+  return base?.title || s.proposedTitle?.trim() || ti('untitledMemory')
 }
 
 function hasSummaryDiff(s: DreamSuggestionView): boolean {
@@ -325,57 +332,59 @@ function contentDeltaInfo(s: DreamSuggestionView): {
   }
   const before = base.content.length
   const after = next.length
-  if (before === 0) return { changed: true, pct: 0, label: '调整正文' }
+  if (before === 0) return { changed: true, pct: 0, label: ti('deltaAdjustBody') }
   const pct = Math.round(((after - before) / before) * 100)
-  if (pct <= -5) return { changed: true, pct, label: `精简 ${Math.abs(pct)}%` }
-  if (pct >= 5) return { changed: true, pct, label: `扩充 ${pct}%` }
-  return { changed: true, pct, label: '调整正文' }
+  if (pct <= -5) return { changed: true, pct, label: ti('deltaShrinkPct', { pct: Math.abs(pct) }) }
+  if (pct >= 5) return { changed: true, pct, label: ti('deltaExpandPct', { pct }) }
+  return { changed: true, pct, label: ti('deltaAdjustBody') }
 }
 
 function queueImpactText(s: DreamSuggestionView): string {
   if (s.kind === 'adjust_boot_mode' && baseEntryOf(s) && s.proposedBootMode) {
     const base = baseEntryOf(s)!
-    const fromLabel = bootModeLabels[effectiveBootMode(base)]
-    const toLabel = bootModeLabels[s.proposedBootMode]
-    return `${fromLabel} → ${toLabel}${hasSummaryDiff(s) ? ' · 补全概要' : ''}`
+    return ti(hasSummaryDiff(s) ? 'impactBootModeWithSummary' : 'impactBootMode', {
+      from: bootModeLabels[effectiveBootMode(base)],
+      to: bootModeLabels[s.proposedBootMode],
+    })
   }
   if (s.kind === 'link_entries') {
     const count = s.proposedLinks?.length ?? 0
     const first = s.proposedLinks?.[0]
-    const firstName = first?.targetTitle || first?.targetShortId || ''
-    if (!firstName) return `建议追加 ${count} 条双链`
-    return count > 1 ? `+${count} 双链 · ${firstName} 等` : `+1 双链 · ${firstName}`
+    const title = first?.targetTitle || first?.targetShortId || ''
+    if (!title) return ti('impactLinksBare', { count })
+    return count > 1 ? ti('impactLinksMany', { count, title }) : ti('impactLinksOne', { title })
   }
   if (s.kind === 'merge_duplicates') {
-    const redirect = s.affectedBacklinkCount ?? 0
-    return redirect > 0
-      ? `合并 ${s.entries.length} 条 · 重定向 ${redirect} 条反链`
-      : `合并 ${s.entries.length} 条重复记忆`
+    const backlinks = s.affectedBacklinkCount ?? 0
+    return backlinks > 0
+      ? ti('impactMergeWithBacklinks', { count: s.entries.length, backlinks })
+      : ti('impactMerge', { count: s.entries.length })
   }
   if (s.kind === 'distill_episode') {
-    const len = s.proposedContent ? ` · 约 ${s.proposedContent.length.toLocaleString()} 字` : ''
-    return `提炼自 ${s.entries.length} 条会话摘要${len}`
+    return s.proposedContent
+      ? ti('impactDistillWithChars', {
+          count: s.entries.length,
+          chars: s.proposedContent.length.toLocaleString(),
+        })
+      : ti('impactDistill', { count: s.entries.length })
   }
-  if (s.kind === 'mark_stale') {
-    return s.reason || '建议移入回收站'
-  }
-  if (hasSecretWarnings(s)) {
-    return `含 ${s.secretWarnings!.length} 处疑似明文凭据，须展开核对`
-  }
+  if (s.kind === 'mark_stale') return s.reason || ti('impactMarkStale')
+  if (hasSecretWarnings(s)) return ti('impactSecretWarnings', { count: s.secretWarnings!.length })
   const integ = computeSuggestionIntegrity(s)
   if (integ && (integ.missingLinks.length > 0 || integ.missingCreds.length > 0)) {
-    return '存在引用缺失，须展开核对'
+    return ti('impactMissingRefs')
   }
   const body = contentDeltaInfo(s)
-  if (integ?.severeShrink) {
-    return `正文缩减 ${Math.abs(body.pct)}%，须核对变更`
-  }
+  if (integ?.severeShrink) return ti('impactSevereShrink', { pct: Math.abs(body.pct) })
   const bits: string[] = []
-  if (hasTitleDiff(s)) bits.push(s.kind === 'tidy' ? '规范标题' : '更新标题')
+  if (hasTitleDiff(s)) bits.push(ti(s.kind === 'tidy' ? 'impactTidyTitle' : 'impactUpdateTitle'))
   if (body.label) bits.push(body.label)
-  if (hasSummaryDiff(s)) bits.push('更新概要')
-  if (s.archivedNotes?.length) bits.push(`归档 ${s.archivedNotes.length} 条`)
-  return bits.length ? bits.join(' · ') : s.kind === 'tidy' ? '规范调整' : '更新记忆内容'
+  if (hasSummaryDiff(s)) bits.push(ti('impactUpdateSummary'))
+  if (s.archivedNotes?.length)
+    bits.push(ti('impactArchiveNotes', { count: s.archivedNotes.length }))
+  return bits.length
+    ? bits.join(' · ')
+    : ti(s.kind === 'tidy' ? 'impactTidyFallback' : 'impactUpdateFallback')
 }
 
 // ---- 左侧筛选与分组队列（scopeFilter 与 kindFilter 互斥单轴） ----
@@ -528,9 +537,9 @@ const orderedVisibleItems = computed(() => [...visibleReviewItems.value, ...visi
 
 const queueHeading = computed(() => {
   if (kindFilter.value !== 'all') return dreamKindLabels[kindFilter.value]
-  if (scopeFilter.value === 'review') return '逐条核对'
-  if (scopeFilter.value === 'safe') return '可批量应用'
-  return '全部建议'
+  if (scopeFilter.value === 'review') return t('organize.rail.review')
+  if (scopeFilter.value === 'safe') return t('organize.rail.batchable')
+  return t('organize.rail.allSuggestions')
 })
 
 // ---- 选中建议与可批量应用勾选 ----
@@ -681,22 +690,16 @@ async function backToQueue() {
 }
 
 function toggleSafeRow(id: string) {
-  if (selectedSafeIds.value.includes(id)) {
-    selectedSafeIds.value = selectedSafeIds.value.filter((x) => x !== id)
-  } else {
-    selectedSafeIds.value = [...selectedSafeIds.value, id]
-  }
+  selectedSafeIds.value = selectedSafeIds.value.includes(id)
+    ? selectedSafeIds.value.filter((x) => x !== id)
+    : [...selectedSafeIds.value, id]
 }
 
 function toggleSelectAllSafe() {
-  if (allSafeSelected.value) {
-    selectedSafeIds.value = []
-  } else {
-    selectedSafeIds.value = visibleSafeItems.value.map((item) => item.id)
-  }
+  selectedSafeIds.value = allSafeSelected.value ? [] : visibleSafeItems.value.map((item) => item.id)
 }
 
-function clearSafeSelection() {
+const clearSafeSelection = () => {
   selectedSafeIds.value = []
 }
 
@@ -714,16 +717,11 @@ const isFullscreen = computed(
 )
 
 function toggleFullscreen() {
-  if (!activeSuggestion.value || isPhone.value) return
-  fullscreen.value = !fullscreen.value
+  if (activeSuggestion.value && !isPhone.value) fullscreen.value = !fullscreen.value
 }
 
-watch(isPhone, (phone) => {
-  if (phone) fullscreen.value = false
-})
-
-watch(activeSuggestion, (curr) => {
-  if (!curr) fullscreen.value = false
+watch([isPhone, activeSuggestion], ([phone, curr]) => {
+  if (phone || !curr) fullscreen.value = false
 })
 
 // ---- 触发后台整理、分级确认与取消 ----
@@ -788,9 +786,9 @@ const standardQueued = computed(() =>
   ),
 )
 const standardLabel = computed(() => {
-  if (standardRunning.value) return '整理中'
-  if (standardQueued.value) return '排队中'
-  return '增量整理'
+  if (standardRunning.value) return t('organize.popover.running')
+  if (standardQueued.value) return ti('queuedLabel')
+  return dreamModeLabels.standard
 })
 const standardBusy = computed(() => triggeringMode.value === 'standard' || standardRunning.value)
 const standardDisabled = computed(() => isDreamRequestDisabled({ mode: 'standard' }))
@@ -831,13 +829,10 @@ function requestHeavyDreamConfirm(confirm: PendingDreamConfirm) {
 function openCrossMemoryConfirm() {
   requestHeavyDreamConfirm({
     req: { mode: 'cross_memory', scope: 'full_corpus' },
-    title: '发起全库查重与关联？',
-    action: state.value?.running ? '加入整理队列' : '开始查重与关联',
+    title: ti('confirmCrossMemoryTitle'),
+    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartCrossMemory'),
     icon: icons.links,
-    consequences: [
-      '将对全部活跃记忆扫描重复合并、缺失双链与常驻结构，会触发多轮模型调用并耗时数分钟。',
-      '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-    ],
+    consequences: [ti('confirmCrossMemoryConsequence1'), ti('confirmDreamSafeConsequence')],
   })
 }
 
@@ -846,47 +841,34 @@ function openFullTidyConfirm() {
   if (count <= 0) return
   requestHeavyDreamConfirm({
     req: { mode: 'tidy', pinnedFirst: true, all: true },
-    title: `发起全量规范整理（${count} 条）？`,
-    action: state.value?.running ? '加入整理队列' : '开始规范整理',
+    title: ti('confirmFullTidyTitle', { count }),
+    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartTidy'),
     icon: icons.tidy,
-    consequences: [
-      `将逐条对全部 ${count} 条待规范记忆执行标题规范、概要补全与旧日志归档，会触发多轮模型调用。`,
-      '整理结果仅写入待确认建议，不会直接修改现有记忆。',
-    ],
+    consequences: [ti('confirmFullTidyConsequence1', { count }), ti('confirmDreamSafeConsequence')],
   })
 }
 
 const tidyMenuItems = computed<DropdownMenuItem[][]>(() => {
   const count = tidyPendingCount.value
   const list: DropdownMenuItem[] = []
-  if (count > 10) {
-    const req10: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit: 10 }
-    list.push({
-      label: '本批 10 条 · 常驻优先',
-      icon: icons.tidy,
-      disabled: isDreamRequestDisabled(req10),
-      onSelect: () => {
-        railOpen.value = false
-        void triggerDream(req10)
-      },
-    })
-  }
-  if (count > 20) {
-    const req20: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit: 20 }
-    list.push({
-      label: '本批 20 条 · 常驻优先',
-      icon: icons.tidy,
-      disabled: isDreamRequestDisabled(req20),
-      onSelect: () => {
-        railOpen.value = false
-        void triggerDream(req20)
-      },
-    })
+  for (const limit of [10, 20] as const) {
+    if (count > limit) {
+      const req: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit }
+      list.push({
+        label: ti('tidyBatchOption', { count: limit }),
+        icon: icons.tidy,
+        disabled: isDreamRequestDisabled(req),
+        onSelect: () => {
+          railOpen.value = false
+          void triggerDream(req)
+        },
+      })
+    }
   }
   if (count > 10) {
     const reqAll: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, all: true }
     list.push({
-      label: `全部待规范（${count} 条）`,
+      label: ti('tidyAllOption', { count }),
       icon: icons.listChecks,
       disabled: isDreamRequestDisabled(reqAll),
       onSelect: openFullTidyConfirm,
@@ -927,24 +909,24 @@ async function triggerDream(
     if (res.started) {
       if (res.status === 'queued') {
         toast.add({
-          title: `已加入整理队列，当前排第 ${res.position ?? 1} 位`,
+          title: t('organize.tasks.toastQueuedAtPosition', { position: res.position ?? 1 }),
           description: dreamModeLabels[mode],
           color: 'success',
         })
       } else {
         const title = isRetry
-          ? `已发起失败项重试（${req.targetShortIds!.length} 条）`
+          ? ti('toastRetryStarted', { count: req.targetShortIds!.length })
           : mode === 'cross_memory'
-            ? '已发起查重与关联任务'
+            ? ti('toastCrossMemoryStarted')
             : mode === 'tidy'
               ? req.all
-                ? '已发起全部规范整理任务'
-                : `已发起规范整理（本批 ${req.limit ?? 10} 条）`
-              : '已发起增量整理任务'
+                ? ti('toastTidyAllStarted')
+                : ti('toastTidyBatchStarted', { count: req.limit ?? 10 })
+              : ti('toastStandardStarted')
         toast.add({ title, color: 'success' })
       }
     } else {
-      const msg = res.reason ?? '当前无需重复整理'
+      const msg = res.reason ?? ti('toastNoNeedRepeat')
       if (onError) onError(msg)
       else toast.add({ title: msg, color: 'neutral' })
       await queryClient.invalidateQueries({ queryKey: ['inbox'] })
@@ -953,7 +935,7 @@ async function triggerDream(
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
     return true
   } catch (err) {
-    const msg = err instanceof ApiError ? err.message : '触发整理失败'
+    const msg = err instanceof ApiError ? err.message : ti('toastTriggerFailed')
     if (onError) onError(msg)
     else toast.add({ title: msg, color: 'error' })
     return false
@@ -976,25 +958,26 @@ async function triggerRetryFailed() {
   triggeringMode.value = 'retry'
   try {
     const res = await api.retryDreamRun(run.id, { scope: 'failed_only' })
+    const count = latestRetryableShortIds.value.length
     if (res.started) {
       if (res.status === 'queued') {
         toast.add({
-          title: `已加入整理队列，当前排第 ${res.position ?? 1} 位`,
-          description: `失败项重试（${latestRetryableShortIds.value.length} 条）`,
+          title: t('organize.tasks.toastQueuedAtPosition', { position: res.position ?? 1 }),
+          description: ti('toastRetryDesc', { count }),
           color: 'success',
         })
       } else {
-        toast.add({
-          title: `已发起失败项重试（${latestRetryableShortIds.value.length} 条）`,
-          color: 'success',
-        })
+        toast.add({ title: ti('toastRetryStarted', { count }), color: 'success' })
       }
     } else {
-      toast.add({ title: res.reason ?? '当前无法重新发起重试', color: 'neutral' })
+      toast.add({ title: res.reason ?? ti('toastRetryUnavailable'), color: 'neutral' })
     }
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '重试整理失败', color: 'error' })
+    toast.add({
+      title: err instanceof ApiError ? err.message : ti('toastRetryFailed'),
+      color: 'error',
+    })
   } finally {
     triggeringMode.value = null
   }
@@ -1006,11 +989,14 @@ async function cancelDream() {
   try {
     const res = await api.cancelDream()
     if (!res.cancelled) {
-      toast.add({ title: '当前没有可取消的整理任务', color: 'neutral' })
+      toast.add({ title: t('organize.tasks.toastNoCancelDream'), color: 'neutral' })
     }
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
-    toast.add({ title: err instanceof ApiError ? err.message : '取消整理失败', color: 'error' })
+    toast.add({
+      title: err instanceof ApiError ? err.message : t('organize.tasks.toastCancelDreamFailed'),
+      color: 'error',
+    })
   } finally {
     cancellingDream.value = false
   }
@@ -1105,17 +1091,17 @@ async function undoAppliedSuggestion(
       queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
     ])
     showInboxActionToast({
-      title: `已撤销对「${title}」的应用，还原至版本 ${previousVersion}`,
+      title: ti('toastUndone', { title, version: previousVersion }),
       color: 'success',
     })
   } catch (err) {
     showInboxActionToast({
       title:
         err instanceof ApiError && err.status === 409
-          ? `「${title}」已有其他更新，无法自动撤销，请在版本历史中手动还原`
+          ? ti('toastUndoConflict', { title })
           : err instanceof ApiError
             ? err.message
-            : '撤销失败，请在版本历史中手动还原',
+            : ti('toastUndoFailed'),
       color: err instanceof ApiError && err.status === 409 ? 'warning' : 'error',
     })
   } finally {
@@ -1131,56 +1117,55 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
     const res = await api.applySuggestion(id, body)
     const applied = res.entry
     advanceAfterRemoving(id)
-    // 合并重复会同时软删其他重复记忆，不支持单条恢复撤销，避免误导
-    const canOfferUndo =
-      res.outcome !== 'already_satisfied' &&
+    if (res.outcome === 'already_satisfied') {
+      showInboxActionToast({
+        title: applied
+          ? ti('toastAlreadySatisfiedTitled', { title: applied.title })
+          : ti('toastAlreadySatisfied'),
+        color: 'neutral',
+      })
+    } else if (
+      // 合并重复会同时软删其他重复记忆，不支持单条恢复撤销，避免误导
       suggestion?.kind !== 'merge_duplicates' &&
       applied &&
       applied.previousVersion !== undefined &&
       applied.version !== undefined
-    if (res.outcome === 'already_satisfied') {
-      showInboxActionToast({
-        title: applied
-          ? `「${applied.title}」已满足此建议，已自动归档`
-          : '此建议已满足，已自动归档',
-        color: 'neutral',
-      })
-    } else if (canOfferUndo) {
+    ) {
       const { shortId, title, previousVersion, version } = applied
       showInboxActionToast({
-        title:
-          res.outcome === 'rebased'
-            ? `已自动合并并应用到「${title}」（版本 ${version}）`
-            : `已应用到「${title}」（版本 ${version}）`,
+        title: ti(res.outcome === 'rebased' ? 'toastRebasedApplied' : 'toastAppliedVersion', {
+          title,
+          version,
+        }),
         color: 'success',
         duration: 8000,
         actions: [
           {
-            label: '查看记忆',
+            label: ti('toastViewMemory'),
             icon: icons.promote,
             color: 'neutral',
             variant: 'outline',
             onClick: () => void router.push(entryRoute(shortId)),
           },
           {
-            label: '撤销',
+            label: ti('toastUndo'),
             icon: icons.undelete,
             color: 'neutral',
             variant: 'outline',
-            onClick: () => void undoAppliedSuggestion(shortId, previousVersion!, version!, title),
+            onClick: () => void undoAppliedSuggestion(shortId, previousVersion, version, title),
           },
         ],
       })
     } else {
-      const redirectSuffix = res.redirectedBacklinkCount
-        ? `，并自动重定向 ${res.redirectedBacklinkCount} 条反链`
-        : ''
-      showInboxActionToast({
-        title: applied
-          ? `已应用到「${applied.title}」${redirectSuffix}`
-          : `已应用整理建议${redirectSuffix}`,
-        color: 'success',
-      })
+      const count = res.redirectedBacklinkCount ?? 0
+      const title = applied
+        ? count > 0
+          ? ti('toastAppliedRedirectTitled', { title: applied.title, count })
+          : ti('toastAppliedTitled', { title: applied.title })
+        : count > 0
+          ? ti('toastAppliedRedirect', { count })
+          : ti('toastApplied')
+      showInboxActionToast({ title, color: 'success' })
     }
     const affectedShortIds = new Set<string>([
       ...(applied ? [applied.shortId] : []),
@@ -1204,7 +1189,7 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
     ])
   } catch (err) {
     showInboxActionToast({
-      title: err instanceof ApiError ? err.message : '应用失败',
+      title: err instanceof ApiError ? err.message : ti('toastApplyFailed'),
       color: 'error',
     })
     if (err instanceof ApiError && err.status === 409) {
@@ -1221,11 +1206,11 @@ async function onDismiss(id: string) {
   try {
     await api.dismissSuggestion(id)
     advanceAfterRemoving(id)
-    showInboxActionToast({ title: '已忽略建议', color: 'neutral' })
+    showInboxActionToast({ title: ti('toastDismissed'), color: 'neutral' })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
   } catch (err) {
     showInboxActionToast({
-      title: err instanceof ApiError ? err.message : '操作失败',
+      title: err instanceof ApiError ? err.message : ti('toastActionFailed'),
       color: 'error',
     })
   } finally {
@@ -1254,14 +1239,14 @@ function requestDismissConfirm(s: DreamSuggestionView) {
   pendingActionConfirm.value = {
     kind: 'dismiss_single',
     tone: 'error',
-    title: '忽略此条整理建议？',
-    action: '忽略建议',
+    title: ti('confirmDismissTitle'),
+    action: ti('actionDismissSuggestion'),
     icon: icons.cancel,
     suggestionId: s.id,
     consequences: [
-      `目标记忆：${targetTitleOf(s)}（${dreamKindLabels[s.kind]}）`,
-      '忽略后将从待确认队列移除，对应记忆内容保持不变。',
-      '忽略后无法一键撤销，如需重新评估须再次发起整理。',
+      ti('confirmDismissTarget', { title: targetTitleOf(s), kind: dreamKindLabels[s.kind] }),
+      ti('confirmDismissConsequence1'),
+      ti('confirmDismissNoUndo'),
     ],
   }
 }
@@ -1269,34 +1254,32 @@ function requestDismissConfirm(s: DreamSuggestionView) {
 function requestBatchDismissConfirm() {
   const chosen = selectedSafeItems.value
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
+  const count = chosen.length
   pendingActionConfirm.value = {
     kind: 'batch_dismiss',
     tone: 'error',
-    title: `批量忽略 ${chosen.length} 条已选建议？`,
-    action: `忽略建议（${chosen.length} 条）`,
+    title: ti('confirmBatchDismissTitle', { count }),
+    action: ti('actionDismissCount', { count }),
     icon: icons.cancel,
-    consequences: [
-      `将忽略已选的 ${chosen.length} 条待确认建议，对应记忆内容保持不变。`,
-      '忽略后无法一键撤销，如需重新评估须再次发起整理。',
-    ],
+    consequences: [ti('confirmBatchDismissConsequence1', { count }), ti('confirmDismissNoUndo')],
   }
 }
 
 function requestBatchApplyAllSafeConfirm() {
   const chosen = visibleSafeItems.value.filter(isSafeForBatch)
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
-  const consequences = [
-    `将按安全顺序（启动加载 → 规范标题与概要 → 补全双链）应用当前队列中的全部 ${chosen.length} 条可批量应用建议。`,
-    '仅包含无明文告警、无实质正文改写的低风险建议。',
-  ]
+  const count = chosen.length
   pendingActionConfirm.value = {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
-    title: `应用全部 ${chosen.length} 条可批量应用建议？`,
-    action: `批量应用（${chosen.length} 条）`,
+    title: ti('confirmBatchApplyTitle', { count }),
+    action: ti('actionBatchApplyCount', { count }),
     icon: icons.listChecks,
     targets: [...chosen],
-    consequences,
+    consequences: [
+      ti('confirmBatchApplyConsequence1', { count }),
+      ti('confirmBatchApplyConsequence2'),
+    ],
   }
 }
 
@@ -1365,13 +1348,15 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       const satisfied = res.alreadySatisfiedCount
       const failedTotal = res.failedCount + chunked.remainingCount
       const errMsg =
-        chunked.abortedError instanceof ApiError ? chunked.abortedError.message : '后续批次请求中断'
+        chunked.abortedError instanceof ApiError
+          ? chunked.abortedError.message
+          : ti('batchAbortFallback')
       const parts: string[] = []
-      if (written > 0) parts.push(`应用 ${written} 条`)
-      if (satisfied > 0) parts.push(`已满足归档 ${satisfied} 条`)
-      parts.push(`未完成或失败 ${failedTotal} 条`)
+      if (written > 0) parts.push(ti('batchStatApplied', { count: written }))
+      if (satisfied > 0) parts.push(ti('batchStatSatisfied', { count: satisfied }))
+      parts.push(ti('batchStatIncomplete', { count: failedTotal }))
       showInboxActionToast({
-        title: `批量应用中断：${parts.join('，')}`,
+        title: ti('toastBatchAborted', { summary: parts.join(ti('commaSeparator')) }),
         description: errMsg,
         color: written + satisfied > 0 ? 'warning' : 'error',
       })
@@ -1380,7 +1365,7 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
     }
   } catch (err) {
     showInboxActionToast({
-      title: err instanceof ApiError ? err.message : '批量应用失败',
+      title: err instanceof ApiError ? err.message : ti('toastBatchApplyFailed'),
       color: 'error',
     })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
@@ -1418,14 +1403,14 @@ async function batchDismissSelected() {
     }
     advanceAfterRemovingSet(dismissedIds)
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
-    if (failCount === 0) {
-      showInboxActionToast({ title: `已批量忽略 ${okCount} 条建议`, color: 'neutral' })
-    } else {
-      showInboxActionToast({
-        title: `批量忽略完成：成功 ${okCount} 条，失败 ${failCount} 条`,
-        color: okCount > 0 ? 'warning' : 'error',
-      })
-    }
+    showInboxActionToast(
+      failCount === 0
+        ? { title: ti('toastBatchDismissed', { count: okCount }), color: 'neutral' }
+        : {
+            title: ti('toastBatchDismissPartial', { ok: okCount, failed: failCount }),
+            color: okCount > 0 ? 'warning' : 'error',
+          },
+    )
   } finally {
     batchDismissBusy.value = false
   }
@@ -1551,10 +1536,10 @@ onBeforeUnmount(() => {
     :compact-main-min-width="480"
     :fullscreen="isFullscreen"
     :mobile-pane="activeSuggestion ? 'main' : 'list'"
-    rail-title="目录与调度"
-    splitter-label="拖动调节队列与审校台宽度"
-    list-label="待确认建议队列"
-    main-label="建议审校工作台"
+    :rail-title="ti('shellRailTitle')"
+    :splitter-label="ti('shellSplitterLabel')"
+    :list-label="ti('shellListLabel')"
+    :main-label="ti('shellMainLabel')"
     main-surface="bright"
   >
     <template #rail="{ inDrawer, closeRail }">
@@ -1606,9 +1591,9 @@ onBeforeUnmount(() => {
       <ListFilterBar
         v-model="searchInput"
         input-id="inbox-search"
-        placeholder="筛选建议标题、类型或摘要…"
-        input-aria-label="筛选待确认建议"
-        bar-aria-label="建议列表筛选与刷新"
+        :placeholder="ti('searchPlaceholder')"
+        :input-aria-label="ti('searchAriaLabel')"
+        :bar-aria-label="ti('filterBarAriaLabel')"
         rail-toggle
         :show-clear="isFiltered"
         @open-rail="railOpen = true"
@@ -1624,7 +1609,7 @@ onBeforeUnmount(() => {
             class="lfb-action-btn shrink-0"
             @click="inboxQuery.refetch()"
           >
-            刷新
+            {{ t('common.refresh') }}
           </UButton>
         </template>
 
@@ -1639,7 +1624,7 @@ onBeforeUnmount(() => {
             v-if="!isFiltered && items.length > 0"
             class="k-truncate queue-breakdown tabular-nums"
           >
-            核对 {{ allReviewCount }} · 可批量 {{ allSafeCount }}
+            {{ ti('queueBreakdown', { review: allReviewCount, safe: allSafeCount }) }}
           </span>
         </template>
       </ListFilterBar>
@@ -1647,7 +1632,7 @@ onBeforeUnmount(() => {
       <div v-if="inboxQuery.isError.value || (me.data.value && !hasChatModel)" class="queue-notes">
         <ReadFailureNote v-if="inboxQuery.isError.value" :query="inboxQuery" />
         <NoteLine v-if="me.data.value && !hasChatModel" tone="warning" flush>
-          尚未配置对话模型，自动整理未启用；仍可执行结构检查。
+          {{ ti('noChatModelNote') }}
           <template #actions>
             <UButton
               size="xs"
@@ -1656,7 +1641,7 @@ onBeforeUnmount(() => {
               :icon="icons.sliders"
               :to="settingsRoute('routing')"
             >
-              前往功能选用
+              {{ t('organize.actions.goToRouting') }}
             </UButton>
           </template>
         </NoteLine>
@@ -1673,7 +1658,7 @@ onBeforeUnmount(() => {
             <div class="queue-group-head">
               <span class="queue-group-title is-risk tabular-nums">
                 <UIcon :name="icons.lock" class="k-icon-13" aria-hidden="true" />
-                <span>逐条核对（{{ visibleReviewItems.length }}）</span>
+                <span>{{ ti('groupReviewHeading', { count: visibleReviewItems.length }) }}</span>
               </span>
             </div>
 
@@ -1692,9 +1677,7 @@ onBeforeUnmount(() => {
                   <span
                     class="q-mark"
                     :class="isHighRisk(s) ? 'is-high' : 'is-medium'"
-                    :title="
-                      isHighRisk(s) ? '高风险项须展开核对，不可批量勾选' : '正文变动项须核对后应用'
-                    "
+                    :title="ti(isHighRisk(s) ? 'highRiskMarkTitle' : 'mediumRiskMarkTitle')"
                     aria-hidden="true"
                   >
                     <UIcon
@@ -1731,7 +1714,9 @@ onBeforeUnmount(() => {
                         class="k-tag q-meta-tag tabular-nums"
                       >
                         <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
-                        <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
+                        <span>{{
+                          ti('relatedSameMemory', { count: relatedTotalCount(s.id) })
+                        }}</span>
                       </span>
                       <span
                         v-if="s.syncState && s.syncState !== 'fresh'"
@@ -1757,7 +1742,7 @@ onBeforeUnmount(() => {
             <div class="queue-group-head">
               <span class="queue-group-title is-safe tabular-nums">
                 <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-                <span>可批量应用（{{ visibleSafeItems.length }}）</span>
+                <span>{{ ti('groupBatchableHeading', { count: visibleSafeItems.length }) }}</span>
               </span>
               <div class="queue-group-actions">
                 <UButton
@@ -1769,7 +1754,11 @@ onBeforeUnmount(() => {
                   class="shrink-0 whitespace-nowrap"
                   @click="toggleSelectAllSafe"
                 >
-                  {{ allSafeSelected ? '取消全选' : '全选' }}
+                  {{
+                    allSafeSelected
+                      ? t('organize.actions.deselectAll')
+                      : t('organize.actions.selectAll')
+                  }}
                 </UButton>
                 <UButton
                   v-if="selectedSafeItems.length === 0"
@@ -1782,7 +1771,7 @@ onBeforeUnmount(() => {
                   class="shrink-0 whitespace-nowrap"
                   @click="requestBatchApplyAllSafeConfirm"
                 >
-                  {{ batchBusy ? '应用中…' : '全部应用' }}
+                  {{ batchBusy ? ti('applying') : ti('applyAll') }}
                 </UButton>
               </div>
             </div>
@@ -1798,7 +1787,7 @@ onBeforeUnmount(() => {
                 <label class="q-checkbox-hit" @click.stop>
                   <UCheckbox
                     class="q-checkbox"
-                    :aria-label="`选择可批量应用项「${targetTitleOf(s)}」`"
+                    :aria-label="ti('selectBatchableAria', { title: targetTitleOf(s) })"
                     :model-value="selectedSafeIds.includes(s.id)"
                     :disabled="batchBusy || batchDismissBusy || activeCardBusyOrEditing"
                     @update:model-value="toggleSafeRow(s.id)"
@@ -1828,7 +1817,7 @@ onBeforeUnmount(() => {
                   >
                     <span v-if="relatedTotalCount(s.id) >= 2" class="k-tag q-meta-tag tabular-nums">
                       <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
-                      <span>同记忆 {{ relatedTotalCount(s.id) }} 条</span>
+                      <span>{{ ti('relatedSameMemory', { count: relatedTotalCount(s.id) }) }}</span>
                     </span>
                     <span
                       v-if="s.syncState && s.syncState !== 'fresh'"
@@ -1856,14 +1845,10 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
           <p class="queue-empty-title">
-            {{ isFiltered && items.length > 0 ? '暂无匹配的待确认建议' : '暂无待确认建议' }}
+            {{ ti(isFiltered && items.length > 0 ? 'emptyFilteredTitle' : 'emptyTitle') }}
           </p>
           <p class="queue-empty-desc">
-            {{
-              isFiltered && items.length > 0
-                ? '可调整关键词或清除筛选条件。'
-                : '可在目录中发起增量整理、规范整理、查重与关联或结构检查。'
-            }}
+            {{ ti(isFiltered && items.length > 0 ? 'emptyFilteredDesc' : 'emptyQueueDesc') }}
           </p>
           <UButton
             v-if="isFiltered && items.length > 0"
@@ -1873,7 +1858,7 @@ onBeforeUnmount(() => {
             :icon="icons.filterX"
             @click="resetFilter"
           >
-            清除筛选
+            {{ t('common.clearFilters') }}
           </UButton>
           <UButton
             v-else-if="compactRail"
@@ -1883,7 +1868,7 @@ onBeforeUnmount(() => {
             :icon="icons.menu"
             @click="railOpen = true"
           >
-            打开整理目录
+            {{ ti('openRail') }}
           </UButton>
         </div>
       </div>
@@ -1891,7 +1876,7 @@ onBeforeUnmount(() => {
       <!-- 底部批量应用操作条 -->
       <footer v-if="selectedSafeItems.length > 0" class="queue-batch-bar">
         <div class="batch-bar-top tabular-nums">
-          <span>已选 {{ selectedSafeItems.length }} 条可批量项</span>
+          <span>{{ ti('selectedCount', { count: selectedSafeItems.length }) }}</span>
           <UButton
             size="xs"
             color="neutral"
@@ -1900,7 +1885,7 @@ onBeforeUnmount(() => {
             :disabled="batchBusy || batchDismissBusy"
             @click="clearSafeSelection"
           >
-            取消选择
+            {{ ti('clearSelection') }}
           </UButton>
         </div>
         <div class="batch-bar-actions">
@@ -1912,7 +1897,7 @@ onBeforeUnmount(() => {
             class="flex-1 min-w-0 whitespace-nowrap"
             @click="batchApplySafe()"
           >
-            批量应用（{{ selectedSafeItems.length }}）
+            {{ ti('batchApplyBtn', { count: selectedSafeItems.length }) }}
           </UButton>
           <UButton
             size="xs"
@@ -1924,7 +1909,7 @@ onBeforeUnmount(() => {
             class="shrink-0 whitespace-nowrap"
             @click="requestBatchDismissConfirm"
           >
-            批量忽略
+            {{ ti('batchDismissBtn') }}
           </UButton>
         </div>
       </footer>
@@ -1968,8 +1953,8 @@ onBeforeUnmount(() => {
           <EmptyState
             :icon="icons.checkCircle"
             tone="success"
-            title="暂无待确认建议"
-            description="会话摘要与记忆变动累积后，定时或手动整理会在此生成建议。"
+            :title="ti('emptyTitle')"
+            :description="ti('emptyWorkbenchDesc')"
           >
             <template #actions>
               <UButton
@@ -1979,7 +1964,7 @@ onBeforeUnmount(() => {
                 :icon="icons.shieldCheck"
                 @click="sweepOpen = true"
               >
-                结构检查
+                {{ t('organize.actions.hygieneCheck') }}
               </UButton>
               <UButton
                 v-if="hasChatModel"
@@ -1990,7 +1975,7 @@ onBeforeUnmount(() => {
                 :disabled="crossMemoryDisabled"
                 @click="openCrossMemoryConfirm"
               >
-                查重与关联
+                {{ dreamModeLabels.cross_memory }}
               </UButton>
               <UButton
                 v-if="hasChatModel"
@@ -2008,7 +1993,7 @@ onBeforeUnmount(() => {
                 :icon="icons.sliders"
                 :to="settingsRoute('routing')"
               >
-                前往功能选用
+                {{ t('organize.actions.goToRouting') }}
               </UButton>
             </template>
           </EmptyState>
@@ -2021,7 +2006,7 @@ onBeforeUnmount(() => {
                   class="k-icon-14 k-icon-muted"
                   aria-hidden="true"
                 />
-                <span>定时整理日程</span>
+                <span>{{ ti('scheduleCardTitle') }}</span>
               </div>
               <ul class="summary-list tabular-nums">
                 <li v-for="sched in scheduleItems" :key="sched.mode" class="summary-row">
@@ -2030,7 +2015,11 @@ onBeforeUnmount(() => {
                     <span>{{ sched.label }}</span>
                   </span>
                   <span class="summary-row-val" :class="{ 'is-enabled': sched.enabled }">
-                    {{ sched.enabled ? formatScheduleInterval(sched.intervalHours) : '已关闭' }}
+                    {{
+                      sched.enabled
+                        ? formatScheduleInterval(sched.intervalHours)
+                        : t('organize.status.disabled')
+                    }}
                   </span>
                 </li>
               </ul>
@@ -2040,11 +2029,11 @@ onBeforeUnmount(() => {
               <div class="summary-card-head is-split">
                 <span class="summary-card-title">
                   <UIcon :name="icons.history" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                  <span>最近运行记录</span>
+                  <span>{{ ti('recentRunsCardTitle') }}</span>
                 </span>
                 <RouterLink :to="modelUsageRoute()" class="summary-head-link text-primary">
                   <UIcon :name="icons.barChart" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>查看调用与用量</span>
+                  <span>{{ ti('viewUsageLink') }}</span>
                 </RouterLink>
               </div>
               <ul v-if="state.recentRuns.length" class="summary-list tabular-nums">
@@ -2054,12 +2043,17 @@ onBeforeUnmount(() => {
                     <span class="k-tag is-neutral">{{ dreamOutcomeLabels[run.outcome] }}</span>
                   </span>
                   <span class="summary-row-val" :title="formatTime(run.createdAt)">
-                    核查 {{ run.considered }} 条 · 生成 {{ run.suggested }} 条建议 ·
-                    {{ formatRelative(run.createdAt) }}
+                    {{
+                      t('organize.popover.runSummary', {
+                        considered: run.considered,
+                        suggested: run.suggested,
+                      })
+                    }}
+                    · {{ formatRelative(run.createdAt) }}
                   </span>
                 </li>
               </ul>
-              <p v-else class="summary-empty">尚未运行。</p>
+              <p v-else class="summary-empty">{{ ti('neverRunPeriod') }}</p>
             </div>
           </div>
         </div>
@@ -2083,7 +2077,7 @@ onBeforeUnmount(() => {
       :title="pendingDreamConfirm?.title ?? ''"
       :title-icon="pendingDreamConfirm?.icon"
       :consequences="pendingDreamConfirm?.consequences ?? []"
-      :action="pendingDreamConfirm?.action ?? '开始整理'"
+      :action="pendingDreamConfirm?.action ?? ti('actionStartOrganize')"
       :action-icon="pendingDreamConfirm?.icon"
       :busy="triggeringMode !== null"
       :error="dreamConfirmError"
@@ -2096,7 +2090,7 @@ onBeforeUnmount(() => {
       :title="pendingActionConfirm?.title ?? ''"
       :title-icon="pendingActionConfirm?.icon"
       :consequences="pendingActionConfirm?.consequences ?? []"
-      :action="pendingActionConfirm?.action ?? '执行操作'"
+      :action="pendingActionConfirm?.action ?? ti('actionProceed')"
       :action-icon="pendingActionConfirm?.icon"
       :busy="actionConfirmBusy"
       @confirm="confirmInboxAction"
