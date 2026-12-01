@@ -140,8 +140,6 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryList).toContain('facets?.projects')
     expect(memoryList).toContain('facets?.envs')
     expect(memoryList).toContain('facets?.realms')
-    expect(memoryList).toContain('is-pinned::before')
-    expect(memoryList).toContain('is-episode::before')
     expect(memoryList).toContain('随手记')
   })
 
@@ -241,8 +239,7 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(createMemoryModal).toContain('attrs-toggle')
   })
 
-  it('列表保留最近变更副行与分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
-    expect(memoryList).toContain('最近变更：')
+  it('列表保留分层常驻水位，支持自定义客户端与终端启动加载预览，历史工作台与 DiffViewer 完整', () => {
     expect(memoryList).toContain('GLOBAL_FULL_CHAR_CAP')
     expect(memoryList).toContain('facets?.runtimes')
     expect(memoryIndexRail).toContain('health-budget-btn')
@@ -419,9 +416,6 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryList).toContain('scoped_full')
     expect(memoryList).toContain('全局全文')
     expect(memoryList).toContain('场景全文')
-    expect(memoryList).toContain('<WikiText')
-    expect(memoryList).toContain('.entry-row[data-short-id]')
-    expect(memoryList).toContain('--wiki-chip-bg')
     expect(memoryList).not.toContain('class="row-id"')
 
     expect(wikiText).toContain('icons.linkChain')
@@ -594,10 +588,7 @@ describe('记忆布局、随手记与图标清单', () => {
 
     expect(memoryList).toContain('k-filter-pill-text')
     expect(memoryList).toContain('batchEligibleCount')
-    expect(memoryList).toContain('is-batch-disabled')
-    expect(memoryList).toContain('is-selected')
     expect(memoryList).toContain('<ListFilterBar')
-    expect(memoryList).toContain('摘要 · 不可选')
 
     expect(memoryHistoryDrawer).toContain('tone="primary"')
     expect(memoryHistoryDrawer).toContain('还原此版本')

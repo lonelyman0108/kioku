@@ -91,6 +91,8 @@ export const zhCNCommonHelpersMessages = {
   'taskCenter.scope.crossIncremental': '增量范围',
   'taskCenter.scope.crossFull': '全库范围',
   'taskCenter.scope.standard': '近期会话摘要与新记忆',
+  'taskCenter.scope.standardAll': '追平全部待整理',
+  'taskCenter.scope.standardBatch': '本批 {count} 条',
   'taskCenter.failedItemDetail': '{label}：{reason}',
   'taskCenter.dream.failedDefault': '执行过程中遇到错误',
   'taskCenter.dream.cancelledWithSuggestions': '已取消 · 已保留 {count} 条待确认建议',

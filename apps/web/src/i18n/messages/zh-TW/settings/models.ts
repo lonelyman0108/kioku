@@ -41,6 +41,7 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.schedule.intervalInputAria': '{label}間隔小時',
   'settings.models.schedule.hoursUnit': '小時',
   'settings.models.schedule.runNow': '立即執行',
+  'settings.models.schedule.standardPendingBadge': '待整理 {count} 條',
 
   'settings.models.library.title': '模型庫',
   'settings.models.library.invalidConfig': '模型庫設定無效',
@@ -223,6 +224,8 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.routing.selectedProviderDisabledNotice':
     '所選模型所屬通道「{provider}」已停用，儲存後不會實際啟用{effect}。',
   'settings.models.routing.reasoningEffort': '思考等級',
+  'settings.models.routing.organizeHighEffortWarning':
+    '深度整理設為較高或最高思考等級時，長思考可能佔用大量輸出配額並導致結構化結果截斷；如遇整理失敗，可降至中等或低等級。',
   'settings.models.routing.reasoningHintAria': '{slot}思考等級說明',
   'settings.models.routing.slotEffortAria': '{slot}思考等級',
   'settings.models.routing.effortTagWithWire': '{label}（{wire}）',

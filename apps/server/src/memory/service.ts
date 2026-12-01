@@ -47,7 +47,6 @@ import {
   type EntryListQuery,
   type EntryListResponse,
   type EntryRecentHistoryItem,
-  type EntrySnapshot,
   type EntryTabCounts,
   type EntryView,
   type HygieneWarning,
@@ -80,6 +79,7 @@ import {
   assertEntryWriteAllowed,
   readableEntrySql,
   resolveCreateRealms,
+  stillValidSql,
   synthesizeFocus,
   textArraySql,
   type AccessScope,
@@ -133,6 +133,7 @@ import {
 } from '../recall/boot'
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
+import { markEpisodeDreamCheckedInDb, toEntryView, toListItem, toSnapshot } from './entryViews'
 import { localizedMemoryError, MemoryError } from './errors'
 import { loadConsoleCountsAndFacets } from './facets'
 import {
@@ -146,6 +147,7 @@ import {
   assertSuggestionSafeForBatch,
   batchApplySortRank,
   computeDriftedFields,
+  episodeStateFilterSql,
   isRelatedMemoriesHeading,
   loadEventsAfterVersion,
   loadSnapshotAtVersion,
@@ -291,82 +293,6 @@ function computeDiffMeta(
     changedFields,
     contentCharsBefore: before.content.length,
     contentCharsAfter: after.content.length,
-  }
-}
-
-function toEntryView(row: EntryRow): EntryView {
-  return {
-    id: row.id,
-    shortId: row.shortId,
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    deviceKey: row.deviceKey,
-    projectSlug: row.projectSlug,
-    validTo: row.validTo ? row.validTo.toISOString() : null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    lastChangeSummary: row.lastChangeSummary,
-    version: row.version,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
-  }
-}
-
-function toListItem(row: EntryRow, extra?: { snippet?: string; score?: number }): EntryListItem {
-  return {
-    id: row.id,
-    shortId: row.shortId,
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    validTo: row.validTo ? row.validTo.toISOString() : null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    lastChangeSummary: row.lastChangeSummary,
-    charCount: row.content.length,
-    version: row.version,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
-    ...(extra?.snippet !== undefined ? { snippet: extra.snippet } : {}),
-    ...(extra?.score !== undefined ? { score: extra.score } : {}),
-  }
-}
-
-function toSnapshot(row: EntryRow): EntrySnapshot {
-  return {
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    validTo: row.validTo ? row.validTo.toISOString() : null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    version: row.version,
   }
 }
 
@@ -1376,7 +1302,8 @@ export class EntryService {
     if (query.tab === 'trash') {
       filters.push(isNotNull(entries.deletedAt))
     } else if (query.tab === 'episodes') {
-      filters.push(isNull(entries.deletedAt), eq(entries.kind, 'episode'))
+      filters.push(isNull(entries.deletedAt), eq(entries.kind, 'episode'), stillValidSql())
+      if (query.episodeState) filters.push(episodeStateFilterSql(query.episodeState))
     } else if (query.tab === 'pinned') {
       filters.push(isNull(entries.deletedAt), eq(entries.kind, 'entry'), eq(entries.isPinned, true))
     } else if (query.tab === 'regular') {
@@ -1464,6 +1391,14 @@ export class EntryService {
       counts,
       ...(Object.keys(linkedTitles).length ? { linkedTitles } : {}),
     }
+  }
+
+  async markEpisodeDreamChecked(
+    scope: AccessScope,
+    shortId: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<EntryView> {
+    return markEpisodeDreamCheckedInDb(this.db, scope, shortId, locale)
   }
 
   async browse(

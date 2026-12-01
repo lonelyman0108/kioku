@@ -52,7 +52,13 @@ export function buildRailProjectSlice(
 </script>
 
 <script setup lang="ts">
-import type { EntryFacetsSummary, EntryTab, EntryTabCounts, PinnedGroup } from '@kioku/contracts'
+import type {
+  EntryFacetsSummary,
+  EntryTab,
+  EntryTabCounts,
+  EpisodeState,
+  PinnedGroup,
+} from '@kioku/contracts'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { t } from '../i18n'
@@ -66,6 +72,7 @@ const props = withDefaults(
   defineProps<{
     tab: EntryTab
     pinnedGroup: PinnedGroup | null
+    episodeState?: EpisodeState | null
     project: string | null
     realm?: string | null
     runtime?: string | null
@@ -73,12 +80,13 @@ const props = withDefaults(
     counts: EntryTabCounts | null
     pendingInboxCount?: number
   }>(),
-  { realm: null, runtime: null, pendingInboxCount: 0 },
+  { episodeState: null, realm: null, runtime: null, pendingInboxCount: 0 },
 )
 
 const emit = defineEmits<{
   'update:tab': [value: EntryTab]
   'update:pinnedGroup': [value: PinnedGroup | null]
+  'update:episodeState': [value: EpisodeState | null]
   'update:project': [value: string | null]
   'update:realm': [value: string | null]
   'update:runtime': [value: string | null]
@@ -104,6 +112,13 @@ function selectTab(next: EntryTab) {
 
 function selectPinnedSub(group: PinnedGroup) {
   emit('update:pinnedGroup', props.pinnedGroup === group && props.tab === 'pinned' ? null : group)
+}
+
+function selectEpisodeSub(state: EpisodeState) {
+  emit(
+    'update:episodeState',
+    props.episodeState === state && props.tab === 'episodes' ? null : state,
+  )
 }
 
 function focusGlobalFull() {
@@ -273,8 +288,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="k-tree-item k-edge-mark is-edge-episode"
-            :class="{ 'is-active': tab === 'episodes' }"
-            :aria-current="tab === 'episodes' ? 'page' : undefined"
+            :class="{ 'is-active': tab === 'episodes' && episodeState === null }"
+            :aria-current="tab === 'episodes' && episodeState === null ? 'page' : undefined"
             :title="t('memories.rail.episodesTooltip')"
             @click="selectTab('episodes')"
           >
@@ -290,6 +305,52 @@ onBeforeUnmount(() => {
               {{ counts.episodes }}
             </span>
           </button>
+
+          <div
+            class="k-tree-branch"
+            role="group"
+            :aria-label="t('memories.rail.episodeStatesAria')"
+          >
+            <button
+              type="button"
+              class="k-tree-item k-tree-l1"
+              :class="{ 'is-active': tab === 'episodes' && episodeState === 'unchecked' }"
+              :aria-current="
+                tab === 'episodes' && episodeState === 'unchecked' ? 'page' : undefined
+              "
+              :title="t('memories.rail.episodeUncheckedTooltip')"
+              @click="selectEpisodeSub('unchecked')"
+            >
+              <span class="k-tree-lead">
+                <UIcon :name="icons.tasksIdle" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+                <span class="k-truncate">{{ t('memories.rail.episodeUnchecked') }}</span>
+              </span>
+              <span v-if="counts?.episodesUnchecked !== undefined" class="k-count">
+                {{ counts.episodesUnchecked }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="k-tree-item k-tree-l1"
+              :class="{ 'is-active': tab === 'episodes' && episodeState === 'checked' }"
+              :aria-current="tab === 'episodes' && episodeState === 'checked' ? 'page' : undefined"
+              :title="t('memories.rail.episodeCheckedTooltip')"
+              @click="selectEpisodeSub('checked')"
+            >
+              <span class="k-tree-lead">
+                <UIcon
+                  :name="icons.checkCircle"
+                  class="k-icon-13 k-icon-muted"
+                  aria-hidden="true"
+                />
+                <span class="k-truncate">{{ t('memories.rail.episodeChecked') }}</span>
+              </span>
+              <span v-if="counts?.episodesChecked !== undefined" class="k-count">
+                {{ counts.episodesChecked }}
+              </span>
+            </button>
+          </div>
 
           <button
             type="button"

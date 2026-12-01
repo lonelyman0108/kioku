@@ -10,6 +10,7 @@ export const enMemoriesListMessages = {
   'memories.list.createShort': 'New',
   'memories.list.exitBatch': 'Exit batch',
   'memories.list.enterBatch': 'Batch organize',
+  'memories.list.enterEpisodeBatch': 'Select',
   'memories.list.removeFilter': 'Remove {label}',
   'memories.list.pillScopeUnassigned': 'Scope: Unassigned',
   'memories.list.pillScopeAssigned': 'Scope: Assigned',
@@ -40,6 +41,8 @@ export const enMemoriesListMessages = {
   'memories.list.charCount': '{count} chars',
   'memories.list.episodeIneligible': 'Summary · ineligible',
   'memories.list.episodeTag': 'Summary',
+  'memories.list.episodeUnchecked': 'To organize',
+  'memories.list.episodeChecked': 'Organized',
   'memories.list.expired': 'Expired',
   'memories.list.topicTagTitle': 'Topic: {label}',
   'memories.list.loadMore': 'Load more',
@@ -47,6 +50,12 @@ export const enMemoriesListMessages = {
   'memories.list.emptyPinnedGroupTitle': 'No pinned memories in this group',
   'memories.list.emptyTrashTitle': 'Trash is empty',
   'memories.list.emptyEpisodesTitle': 'No recent summaries',
+  'memories.list.emptyEpisodesUncheckedTitle': 'No summaries to organize',
+  'memories.list.emptyEpisodesUncheckedDesc':
+    'All active session summaries have been reviewed. Switch to all recent summaries to inspect them.',
+  'memories.list.emptyEpisodesCheckedTitle': 'No organized summaries',
+  'memories.list.emptyEpisodesCheckedDesc':
+    'No organized recent session summaries yet. Switch to all recent summaries to browse.',
   'memories.list.emptyPinnedTitle': 'No pinned memories',
   'memories.list.emptyRegularTitle': 'No on-demand memories',
   'memories.list.emptyAllTitle': 'No memories yet',
@@ -56,10 +65,14 @@ export const enMemoriesListMessages = {
   'memories.list.emptyAllDesc':
     'Use Quick capture to jot something down, or create the first formal memory.',
   'memories.list.viewAllPinned': 'View all pinned',
+  'memories.list.viewAllEpisodes': 'View all recent summaries',
   'memories.list.batchBarAria': 'Batch organize actions',
   'memories.list.batchSelected': '{count} / {max} selected',
   'memories.list.batchTidyBtn': 'Tidy selected',
   'memories.list.batchCrossBtn': 'Dedupe & link',
+  'memories.list.batchOrganizeEpisodeBtn': 'Organize now',
+  'memories.list.batchMarkCheckedBtn': 'Mark organized',
+  'memories.list.batchTrashBtn': 'Move to trash',
 
   'memories.rail.ariaLabel': 'Memory directory and library status',
   'memories.rail.viewsAria': 'Memory views',
@@ -76,6 +89,13 @@ export const enMemoriesListMessages = {
   'memories.rail.indexTooltip':
     'Long-form memories injected as title and summary in the index section',
   'memories.rail.episodesTooltip': 'Summaries extracted automatically from recent sessions',
+  'memories.rail.episodeStatesAria': 'Recent summary status',
+  'memories.rail.episodeUnchecked': 'To organize',
+  'memories.rail.episodeChecked': 'Organized',
+  'memories.rail.episodeUncheckedTooltip':
+    'Active session summaries not yet reviewed by incremental organize',
+  'memories.rail.episodeCheckedTooltip':
+    'Session summaries already reviewed or requiring no organization',
   'memories.rail.projectsHeading': 'Projects',
   'memories.rail.projectsAria': 'Filter by project',
   'memories.rail.budgetOverTooltip':

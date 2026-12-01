@@ -46,6 +46,7 @@ export const enSettingsModelsMessages = {
   'settings.models.schedule.intervalInputAria': '{label} interval in hours',
   'settings.models.schedule.hoursUnit': 'hours',
   'settings.models.schedule.runNow': 'Run now',
+  'settings.models.schedule.standardPendingBadge': '{count} pending',
 
   'settings.models.library.title': 'Model Library',
   'settings.models.library.invalidConfig': 'Invalid model library configuration',
@@ -234,6 +235,8 @@ export const enSettingsModelsMessages = {
   'settings.models.routing.selectedProviderDisabledNotice':
     'Provider "{provider}" is disabled; {effect} will not activate after saving.',
   'settings.models.routing.reasoningEffort': 'Reasoning effort',
+  'settings.models.routing.organizeHighEffortWarning':
+    'High, Extra High, or Max reasoning effort on Deep Organize can spend substantial output budget and risk truncating structured responses; lower to Medium or Low if runs fail.',
   'settings.models.routing.reasoningHintAria': '{slot} reasoning effort info',
   'settings.models.routing.slotEffortAria': '{slot} reasoning effort',
   'settings.models.routing.effortTagWithWire': '{label} ({wire})',

@@ -274,6 +274,8 @@ export const zhTWApiMessages = {
   'memory.versionConflictTidyPreview': '版本衝突：目前版本為 {version}，請重新產生規範預覽後再套用',
   'memory.episodeCannotPin': '工作階段摘要不可直接設為常駐，請先提煉為正式記憶',
   'memory.episodeCannotTidy': '工作階段摘要不支援直接規範整理',
+  'memory.markCheckedConsoleOnly': '僅管理介面允許將工作階段摘要標記為已整理',
+  'memory.markCheckedEpisodeOnly': '僅工作階段摘要支援標記為已整理',
   'memory.patchFailed': '局部修補套用失敗：{reason}',
   'memory.permanentDeleteConsoleOnly': '僅管理介面允許永久刪除',
   'memory.notInTrash': '此詞條未在資源回收筒中',

@@ -6,14 +6,14 @@
 
 ## 状态总览
 
-更新于 2026-12-01：阶段 1（`kioku-plugins#58`）与阶段 2（`kioku#240`）已合并；阶段 3（整理引擎吞吐、信号向量近邻与自动追赶）已完成实现与全量本地门禁验证，待开 PR 审阅合并后推进阶段 4。
+更新于 2026-12-01：阶段 1（`kioku-plugins#58`）、阶段 2（`kioku#240`）与阶段 3（`kioku#241`）已合并；阶段 4（契约扩展、记忆页同构子树与整理页可观测性）已完成实现与全量本地门禁验证，待 PR 审阅合并与完成 `U01` 手动升级核验后归档。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · 插件源头去重（`kioku-plugins`） | 3/3 | 已完成 | `agy` 插件 `Stop` 钩子按 `(userStep, replyStep, user, reply)` 签名去重并拦截异常终止，`kioku-plugins#58` CI 全绿并已合入 |
 | 2 · 服务端源头去重与同 Session 滚动摘要 | 8/8 | 已完成 | 迁移 `0008`、全桶安全拆组、跨 flush/内存去重、同 Session 24h/12h 滚动重写、并发锁序与 Task E 精确会话计数，`kioku#240` CI 全绿并已合入 |
-| 3 · 整理引擎吞吐、信号向量近邻与自动追赶 | 6/6 | 进行中（待审查合并） | SQL 两步同场域装批与权重动态装批、HNSW `CROSS JOIN LATERAL` 信号向量近邻召回、独立持久化追赶限流与手动 `limit`/`all` 追平、Task C 收简与过期摘要无环锁序清理已通过全量门禁并开启 PR |
-| 4 · 记忆页同构子树与整理页可观测性 | 0/5 | 未开始 | 记忆左轨同构「近期摘要 → 待整理 / 已整理」、`stillValidSql()` 全口径对齐、单条「标记已整理」控制台端点与整理页可观测性上线 |
+| 3 · 整理引擎吞吐、信号向量近邻与自动追赶 | 6/6 | 已完成 | SQL 两步同场域装批与权重动态装批、HNSW `CROSS JOIN LATERAL` 信号向量近邻召回、独立持久化追赶限流与手动 `limit`/`all` 追平、Task C 收简与过期摘要无环锁序清理，`kioku#241` CI 全绿并已合入 |
+| 4 · 记忆页同构子树与整理页可观测性 | 5/5 | 进行中（待审查合并） | 记忆左轨同构「近期摘要 → 待整理 / 已整理」、`stillValidSql()` 全口径对齐、单条「标记已整理」控制台端点、整理页余量与追平观测及设置页联动已通过全量门禁并开启 PR |
 
 ## 决策摘要
 
@@ -70,11 +70,11 @@
 
 ### 阶段 4 · 记忆页同构子树与整理页可观测性
 
-- [ ] 对齐 `facets.ts`（计数与分面聚合）与 `listConsole(tab='episodes')` 的 `stillValidSql()` 口径，确保直链 30 天内仍可读
-- [ ] 新增控制台专用端点 `POST /v1/console/entries/{shortId}/mark-checked`（不污染共享 `UpdateEntryRequest`）
-- [ ] 按单文件与样式棘轮先拆 `packages/contracts/src/entries.ts`、`MemoryList.vue`、`InboxPage.vue`、`MemoryEditor.vue`，实现左轨同构「近期摘要 → 待整理 / 已整理」与摘要快捷操作
-- [ ] 补齐三语词典、SSR 单测（无新增 `?raw` 正则）与文案门禁测试
-- [ ] 通过全量 `scripts/check.sh` 与 `--tighten`，所有阶段完成后归档本计划
+- [x] 对齐 `facets.ts`（计数与分面聚合）与 `listConsole(tab='episodes')` 的 `stillValidSql()` 口径，补齐 `episodesUnchecked`/`episodesChecked` 与 `dreamChecked`，并确保直链 30 天内仍可读
+- [x] 新增控制台专用端点 `POST /v1/console/entries/{shortId}/mark-checked`（抽至 `entryViews.ts`、`service.ts` 净减 65 行，不污染共享 `UpdateEntryRequest`，不提供一键全清已整理摘要入口）
+- [x] 按单文件与样式棘轮先拆 `packages/contracts/src/markdownPatch.ts`、`MemoryListRow.vue`、`MemoryEpisodeActions.vue`、`OrganizeEmptyWorkbench.vue` 与 `organizeTriggers.ts`（`entries.ts` 与 `MemoryList.vue` 文件/样式均移出白名单，`InboxPage.vue` 净减 219 行 / 样式净减 86 行，`MemoryEditor.vue` 净减 20 行 / 样式 0 新增），实现左轨同构「近期摘要 → 待整理 / 已整理」、摘要快捷操作、整理页余量与追平观测及设置页联动
+- [x] 补齐三语词典、后端集成测试与前端 SSR 单测（无新增 `?raw` 正则）并通过文案与样式门禁
+- [x] 通过全量 `scripts/check.sh` 与 `--tighten` 并开启 PR（待 PR 审阅合并与完成 `U01` 手动核验后再归档本计划）
 
 ## 验证记录
 
@@ -83,7 +83,8 @@
 | 2026-12-01 | 计划建立 | 对齐全链路红队评审约束清单 | 已建档 |
 | 2026-12-01 | 阶段 1 插件去重 | `kioku-plugins` `scripts/check.sh` + CI 12/12 | 全部通过，`kioku-plugins#58` 已合并 |
 | 2026-12-01 | 阶段 2 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 316/316、`@kioku/web` 305/305 共 671 项测试全绿），`kioku#240` 已合并 |
-| 2026-12-01 | 阶段 3 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、`--tighten`、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 329/329、`@kioku/web` 305/305 共 684 项测试全绿，0 跳过） |
+| 2026-12-01 | 阶段 3 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、`--tighten`、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 50/50、`@kioku/server` 329/329、`@kioku/web` 305/305 共 684 项测试全绿，0 跳过），`kioku#241` 已合并 |
+| 2026-12-01 | 阶段 4 全量门禁 | `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@127.0.0.1:55432/<test_db> scripts/check.sh` | 全部通过（注释流程编号、行数棘轮、`--tighten`、shellcheck、actionlint、typecheck、eslint、prettier、构建，以及 `@kioku/contracts` 51/51、`@kioku/server` 331/331、`@kioku/web` 314/314 共 696 项测试全绿，0 跳过） |
 
 ## 阻塞项
 
@@ -97,3 +98,4 @@
 |---|---|
 | 2026-12-01 | 建立全生命周期 4 阶段治理计划；同步记录阶段 1 合入状态，并完成阶段 2 全部实现与全量门禁验证 |
 | 2026-12-01 | 同步记录阶段 2（`kioku#240`）合入状态；完成阶段 3 整理引擎吞吐、信号向量近邻、自动追赶、Task C 收简与过期摘要清理及全量门禁验证 |
+| 2026-12-01 | 同步记录阶段 3（`kioku#241`）合入状态；完成阶段 4 契约扩展、过期摘要全口径统一、控制台 `mark-checked`、记忆页同构子树、整理页可观测性与追平入口及全量门禁验证（保留 `U01` 待人工升级后归档） |

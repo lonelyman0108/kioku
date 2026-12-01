@@ -55,6 +55,7 @@ import { api } from '../api/endpoints'
 import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
+import { formatCatchupBadge } from '../organizeTriggers'
 import { modelUsageRoute, settingsRoute } from '../routes'
 import {
   estimateNextDreamRunAt,
@@ -164,6 +165,7 @@ const chatEnabled = computed(() => {
 const scheduleRows = computed(() => {
   const saved = settingsQuery.data.value
   const state = inboxQuery?.data.value?.dreamState ?? null
+  const standardPending = inboxQuery?.data.value?.standardPending ?? null
   return SCHEDULE_DEFS.map((def) => {
     const draft = dreamDraft[def.key]
     const savedDraft = saved ? readSaved(saved, def) : null
@@ -197,6 +199,27 @@ const scheduleRows = computed(() => {
       latestRun?.id && latestRun.id !== latestRun.createdAt
         ? modelUsageRoute({ dreamRunId: latestRun.id })
         : null
+    const pendingBadge =
+      def.key === 'standard' && standardPending
+        ? {
+            text: t('settings.models.schedule.standardPendingBadge', {
+              count: standardPending.total,
+            }),
+            tone: standardPending.total > 0 ? 'is-warn' : 'is-neutral',
+            title:
+              t('organize.popover.pendingStandardBreakdown', {
+                entries: standardPending.entries,
+                episodes: standardPending.episodes,
+              }) +
+              (standardPending.cooldown > 0
+                ? t('organize.popover.pendingCooldownSuffix', { count: standardPending.cooldown })
+                : ''),
+          }
+        : null
+    const catchupBadge =
+      def.key === 'standard'
+        ? formatCatchupBadge(scheduleState?.catchupActive, scheduleState?.catchupPausedReason)
+        : null
     return {
       ...def,
       label: t(def.labelKey),
@@ -208,6 +231,8 @@ const scheduleRows = computed(() => {
       runSummary,
       lastAt,
       nextRun,
+      pendingBadge,
+      catchupBadge,
     }
   })
 })
@@ -365,7 +390,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             :aria-label="t('settings.models.schedule.enableSwitchAria', { label: row.label })"
           />
           <div class="flex min-w-0 flex-col gap-0.5">
-            <div class="inline-flex items-center gap-1.5">
+            <div class="inline-flex flex-wrap items-center gap-1.5">
               <UIcon
                 :name="row.icon"
                 class="k-icon-14"
@@ -377,6 +402,17 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 :class="row.draft.enabled ? 'text-highlighted' : 'text-muted'"
                 >{{ row.label }}</span
               >
+              <span
+                v-if="row.pendingBadge"
+                class="k-tag tabular-nums"
+                :class="row.pendingBadge.tone"
+                :title="row.pendingBadge.title"
+              >
+                {{ row.pendingBadge.text }}
+              </span>
+              <span v-if="row.catchupBadge" class="k-tag" :class="row.catchupBadge.tone">
+                {{ row.catchupBadge.label }}
+              </span>
             </div>
             <p class="m-0 text-xs text-muted">{{ row.desc }}</p>
             <p

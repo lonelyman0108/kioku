@@ -319,6 +319,9 @@ export const enApiMessages = {
   'memory.episodeCannotPin':
     'Session summaries cannot be pinned directly; promote to a memory first',
   'memory.episodeCannotTidy': 'Session summaries cannot be tidied directly',
+  'memory.markCheckedConsoleOnly':
+    'Marking session summaries as organized is only allowed from the console',
+  'memory.markCheckedEpisodeOnly': 'Only session summaries can be marked as organized',
   'memory.patchFailed': 'Failed to apply local patch: {reason}',
   'memory.permanentDeleteConsoleOnly': 'Permanent deletion is only allowed from the console',
   'memory.notInTrash': 'This memory is not in the trash',

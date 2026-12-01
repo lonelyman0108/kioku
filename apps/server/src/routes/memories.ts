@@ -10,6 +10,7 @@ import {
   EntryHistoryResponse,
   EntryListQuery,
   EntryListResponse,
+  EntryView,
   ErrorResponse,
   HygieneSweepApplyRequest,
   HygieneSweepApplyResponse,
@@ -135,6 +136,15 @@ const restoreRoute = createRoute({
   responses: { 200: jsonResponse('已恢复', EntryDetailResponse), ...errors },
 })
 
+const markCheckedRoute = createRoute({
+  method: 'post',
+  path: '/console/entries/{shortId}/mark-checked',
+  tags: ['console'],
+  summary: '将会话摘要标记为已整理，推进核查水位但不修改正文或版本号',
+  request: { params: ShortIdParams },
+  responses: { 200: jsonResponse('已标记为已整理', EntryView), ...errors },
+})
+
 const historyRoute = createRoute({
   method: 'get',
   path: '/console/entries/{shortId}/history',
@@ -236,6 +246,16 @@ export function memoryRoutes(entries: EntryService) {
           c.get('console'),
           c.req.valid('param').shortId,
           c.req.valid('json'),
+          localeOf(c),
+        ),
+        200,
+      ),
+    )
+    .openapi(markCheckedRoute, async (c) =>
+      c.json(
+        await entries.markEpisodeDreamChecked(
+          c.get('console'),
+          c.req.valid('param').shortId,
           localeOf(c),
         ),
         200,

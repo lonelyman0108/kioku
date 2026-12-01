@@ -33,6 +33,8 @@ export const enOrganizeInboxMessages = {
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
   'organize.rail.startOrganize': 'Run organize',
+  'organize.rail.standardTooltip':
+    'Organize recently added or edited memories and session summaries',
   'organize.rail.tidyTooltip': 'Refine titles, add summaries, and archive old logs one by one',
   'organize.rail.tidyEmptyTooltip': 'No memories currently need tidying',
   'organize.rail.crossMemoryTooltip':
@@ -59,8 +61,17 @@ export const enOrganizeInboxMessages = {
   'organize.popover.reasoningEffort': 'Reasoning: {effort}',
   'organize.popover.loadingModel': 'Loading model configuration…',
   'organize.popover.noChatModel': 'No chat model configured',
-  'organize.popover.scheduleAndPending': 'Schedule & pending tidy',
+  'organize.popover.scheduleAndPending': 'Schedule & backlog',
+  'organize.popover.pendingStandardCount': '{count} pending organize',
+  'organize.popover.pendingStandardBreakdown': '{entries} memories · {episodes} summaries',
+  'organize.popover.pendingCooldownSuffix': ' · {count} cooling down',
   'organize.popover.pendingTidyCount': '{count} to tidy',
+  'organize.popover.queuedTasksCount': '{count} queued',
+  'organize.popover.catchupActive': 'Catching up',
+  'organize.popover.catchupPausedFailed': 'Catch-up paused · repeated failures',
+  'organize.popover.catchupPausedLimit': 'Catch-up paused · daily limit reached',
+  'organize.popover.catchupPausedCooldown': 'Catch-up paused · in cooldown',
+  'organize.popover.viewRunUsage': 'Run usage',
   'organize.popover.schedulesAriaLabel': 'Organization schedules',
   'organize.popover.thisRunRunning': 'Current: running',
   'organize.popover.thisRunRunningPercent': 'Current: running · {percent}%',
@@ -117,6 +128,12 @@ export const enOrganizeInboxMessages = {
     'Scans all active memories for duplicate merges, missing links, and pinned structure across multiple model calls over several minutes.',
   'organize.inbox.confirmDreamSafeConsequence':
     'Results are staged as pending suggestions and will not modify existing memories directly.',
+  'organize.inbox.confirmStandardAllTitle': 'Catch up all {count} pending items?',
+  'organize.inbox.actionStartStandardAll': 'Start catch-up',
+  'organize.inbox.confirmStandardAllConsequence1':
+    'Runs incremental organize in batches across all {count} pending items ({entries} memories and {episodes} summaries), making multiple model calls.',
+  'organize.inbox.standardBatchOption': 'Organize a batch (~{count})',
+  'organize.inbox.standardAllOption': 'Catch up all ({count})',
   'organize.inbox.confirmFullTidyTitle': 'Tidy all {count} pending memories?',
   'organize.inbox.actionStartTidy': 'Start tidy',
   'organize.inbox.confirmFullTidyConsequence1':
@@ -127,6 +144,7 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.toastCrossMemoryStarted': 'Started deduplicate & link task',
   'organize.inbox.toastTidyAllStarted': 'Started full tidy task',
   'organize.inbox.toastTidyBatchStarted': 'Started tidy task (batch of {count})',
+  'organize.inbox.toastStandardAllStarted': 'Started full catch-up organize task',
   'organize.inbox.toastStandardStarted': 'Started incremental organize task',
   'organize.inbox.toastNoNeedRepeat': 'No duplicate run needed',
   'organize.inbox.toastTriggerFailed': 'Failed to start organize task',
@@ -210,6 +228,13 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.batchDismissBtn': 'Batch dismiss',
   'organize.inbox.emptyWorkbenchDesc':
     'As session summaries and memory updates accumulate, scheduled or manual runs stage suggestions here.',
+  'organize.inbox.emptyBacklogDesc':
+    'No pending suggestions right now, but pending memories or summaries remain; run organize or inspect them in Memories.',
+  'organize.inbox.backlogCardTitle': 'Pending backlog',
+  'organize.inbox.backlogStandardLabel': 'Incremental organize',
+  'organize.inbox.backlogTidyLabel': 'Tidy & normalize',
+  'organize.inbox.backlogCountUnit': '{count}',
+  'organize.inbox.viewUncheckedEpisodes': 'View unchecked summaries',
   'organize.inbox.scheduleCardTitle': 'Organize schedule',
   'organize.inbox.recentRunsCardTitle': 'Recent runs',
   'organize.inbox.viewUsageLink': 'Usage & logs',

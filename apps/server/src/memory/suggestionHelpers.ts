@@ -12,6 +12,7 @@ import {
   type DreamSuggestionKind,
   type EntryDiffMeta,
   type EntrySnapshot,
+  type EpisodeState,
   type Locale,
   type PinnedGroup,
 } from '@kioku/contracts'
@@ -425,4 +426,10 @@ export function pinnedGroupFilterSql(group: PinnedGroup): SQL {
     )!
   }
   return eq(entries.bootMode, 'index')
+}
+
+export function episodeStateFilterSql(state: EpisodeState): SQL {
+  return state === 'unchecked'
+    ? sql`${entries.dreamCheckedVersion} < ${entries.version}`
+    : sql`${entries.dreamCheckedVersion} >= ${entries.version}`
 }

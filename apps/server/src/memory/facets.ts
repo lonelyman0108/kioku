@@ -1,6 +1,7 @@
 import type { EntryFacetsSummary, EntryTabCounts } from '@kioku/contracts'
 import { sql } from 'drizzle-orm'
 
+import { momentSql, stillValidSql } from '../access/scope'
 import type { Db } from '../db/client'
 import { entries } from '../db/schema'
 
@@ -23,12 +24,16 @@ export async function loadConsoleCountsAndFacets(db: Db): Promise<{
   counts: EntryTabCounts
   facets: EntryFacetsSummary
 }> {
+  const now = momentSql()
+  const episodeValid = stillValidSql()
   const [countRow] = await db
     .select({
       all: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.deletedAt} is null)::int`,
       pinned: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = true and ${entries.deletedAt} is null)::int`,
       regular: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = false and ${entries.deletedAt} is null)::int`,
-      episodes: sql<number>`count(*) filter (where ${entries.kind} = 'episode' and ${entries.deletedAt} is null)::int`,
+      episodes: sql<number>`count(*) filter (where ${entries.kind} = 'episode' and ${entries.deletedAt} is null and ${episodeValid})::int`,
+      episodesUnchecked: sql<number>`count(*) filter (where ${entries.kind} = 'episode' and ${entries.deletedAt} is null and ${episodeValid} and ${entries.dreamCheckedVersion} < ${entries.version})::int`,
+      episodesChecked: sql<number>`count(*) filter (where ${entries.kind} = 'episode' and ${entries.deletedAt} is null and ${episodeValid} and ${entries.dreamCheckedVersion} >= ${entries.version})::int`,
       trash: sql<number>`count(*) filter (where ${entries.deletedAt} is not null)::int`,
       pinnedChars: sql<number>`coalesce(sum(char_length(${entries.content}) + char_length(${entries.title})) filter (where ${entries.kind} = 'entry' and ${entries.isPinned} = true and ${entries.deletedAt} is null), 0)::int`,
       globalFullPinnedCount: sql<number>`count(*) filter (where ${entries.kind} = 'entry' and ${entries.bootMode} = 'full' and ${entries.deletedAt} is null and cardinality(${entries.envs}) = 0 and cardinality(${entries.realms}) = 0 and cardinality(${entries.projects}) = 0 and cardinality(${entries.runtimes}) = 0)::int`,
@@ -49,21 +54,21 @@ export async function loadConsoleCountsAndFacets(db: Db): Promise<{
     with proj as (
       select v, count(distinct id)::int as cnt, max(updated_at) as latest
       from entries, unnest(projects) v
-      where deleted_at is null
+      where deleted_at is null and (kind <> 'episode' or valid_to is null or valid_to > ${now})
       group by v
     )
     select
       (select array_agg(v order by cnt desc, latest desc, v asc) from proj) as projects,
       (select array_agg(cnt order by cnt desc, latest desc, v asc) from proj) as project_counts,
-      (select array_agg(distinct v order by v) from entries, unnest(envs) v where deleted_at is null) as envs,
-      (select array_agg(distinct v order by v) from entries, unnest(realms) v where deleted_at is null) as realms,
-      (select array_agg(distinct v order by v) from entries, unnest(runtimes) v where deleted_at is null) as runtimes,
+      (select array_agg(distinct v order by v) from entries, unnest(envs) v where deleted_at is null and (kind <> 'episode' or valid_to is null or valid_to > ${now})) as envs,
+      (select array_agg(distinct v order by v) from entries, unnest(realms) v where deleted_at is null and (kind <> 'episode' or valid_to is null or valid_to > ${now})) as realms,
+      (select array_agg(distinct v order by v) from entries, unnest(runtimes) v where deleted_at is null and (kind <> 'episode' or valid_to is null or valid_to > ${now})) as runtimes,
       (
         select array_agg(t.v order by t.cnt desc, t.v asc)
         from (
           select v, count(distinct id)::int as cnt
           from entries, unnest(topics) v
-          where deleted_at is null
+          where deleted_at is null and (kind <> 'episode' or valid_to is null or valid_to > ${now})
           group by v
           order by count(distinct id) desc, v asc
           limit 48
@@ -79,6 +84,8 @@ export async function loadConsoleCountsAndFacets(db: Db): Promise<{
       pinned: countRow?.pinned ?? 0,
       regular: countRow?.regular ?? 0,
       episodes: countRow?.episodes ?? 0,
+      episodesUnchecked: countRow?.episodesUnchecked ?? 0,
+      episodesChecked: countRow?.episodesChecked ?? 0,
       trash: countRow?.trash ?? 0,
       pinnedChars: countRow?.pinnedChars ?? 0,
       globalFullPinnedCount: countRow?.globalFullPinnedCount ?? 0,

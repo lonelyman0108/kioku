@@ -93,6 +93,8 @@ export const zhTWCommonHelpersMessages = {
   'taskCenter.scope.crossIncremental': '增量範圍',
   'taskCenter.scope.crossFull': '全庫範圍',
   'taskCenter.scope.standard': '近期工作階段摘要與新記憶',
+  'taskCenter.scope.standardAll': '追平全部待整理',
+  'taskCenter.scope.standardBatch': '本批 {count} 條',
   'taskCenter.failedItemDetail': '{label}：{reason}',
   'taskCenter.dream.failedDefault': '執行過程中遇到錯誤',
   'taskCenter.dream.cancelledWithSuggestions': '已取消 · 已保留 {count} 條待確認建議',

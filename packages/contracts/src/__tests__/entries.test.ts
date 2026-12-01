@@ -15,8 +15,13 @@ import {
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
   ENTRY_TITLE_NEW_MAX,
+  EPISODE_STATES,
   EntryFacetsSummary,
+  EntryListItem,
   EntryListQuery,
+  EntryTabCounts,
+  EntryView,
+  EpisodeState,
   extractMarkdownHeadings,
   extractMarkdownOutline,
   extractMarkdownSection,
@@ -570,5 +575,84 @@ describe('entries contracts', () => {
         topics: [],
       }).success,
     ).toBe(false)
+  })
+
+  it('校验近期摘要状态枚举、查询参数、分栏计数与 dreamChecked 字段', () => {
+    expect(EPISODE_STATES).toEqual(['unchecked', 'checked'])
+    expect(EpisodeState.parse('unchecked')).toBe('unchecked')
+    expect(EpisodeState.parse('checked')).toBe('checked')
+    expect(EpisodeState.safeParse('all').success).toBe(false)
+
+    const epQuery = EntryListQuery.parse({
+      tab: 'episodes',
+      episodeState: 'unchecked',
+    })
+    expect(epQuery.tab).toBe('episodes')
+    expect(epQuery.episodeState).toBe('unchecked')
+    expect(EntryListQuery.safeParse({ tab: 'episodes', episodeState: 'bad' }).success).toBe(false)
+
+    const counts = EntryTabCounts.parse({
+      all: 10,
+      pinned: 2,
+      regular: 8,
+      episodes: 5,
+      episodesUnchecked: 3,
+      episodesChecked: 2,
+      trash: 1,
+      pinnedChars: 1200,
+    })
+    expect(counts.episodesUnchecked).toBe(3)
+    expect(counts.episodesChecked).toBe(2)
+    expect(
+      EntryTabCounts.safeParse({
+        all: 0,
+        pinned: 0,
+        regular: 0,
+        episodes: 0,
+        episodesUnchecked: -1,
+        trash: 0,
+        pinnedChars: 0,
+      }).success,
+    ).toBe(false)
+
+    const baseRow = {
+      id: '00000000-0000-4000-8000-000000000001',
+      shortId: 'm-234abc',
+      kind: 'episode' as const,
+      title: '调试摘要',
+      summary: null,
+      disclosure: null,
+      isPinned: false,
+      bootMode: 'none' as const,
+      topics: [],
+      envs: [],
+      realms: [],
+      projects: [],
+      runtimes: [],
+      deviceKey: null,
+      validTo: null,
+      version: 1,
+      dreamChecked: false,
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+      deletedAt: null,
+    }
+    expect(EntryListItem.parse({ ...baseRow, preview: '摘要片段' }).dreamChecked).toBe(false)
+    expect(
+      EntryView.parse({
+        ...baseRow,
+        projectSlug: null,
+        content: '正文',
+        verifiedAt: null,
+        dreamChecked: true,
+      }).dreamChecked,
+    ).toBe(true)
+
+    // 共享 UpdateEntryRequest 保持不变，不暴露 markDreamChecked
+    const parsedUpdate = UpdateEntryRequest.parse({
+      title: '标题',
+      markDreamChecked: true,
+    } as Record<string, unknown>)
+    expect('markDreamChecked' in parsedUpdate).toBe(false)
   })
 })

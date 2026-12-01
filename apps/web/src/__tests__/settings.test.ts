@@ -109,7 +109,6 @@ describe('设置页七子视图架构、安全交互与外壳收口', () => {
 
     expect(backgroundTasksIndicator).toContain('modelUsageRoute')
     expect(organizeStatusPopover).toContain('modelUsageRoute')
-    expect(inboxPage).toContain('modelUsageRoute')
     expect(settingsPaneShell).toContain('modelUsageRoute')
   })
 

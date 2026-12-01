@@ -1,4 +1,4 @@
-import { extractWikiLinks, WIKI_LINK_REGEX } from '@kioku/contracts'
+import { extractWikiLinks, WIKI_LINK_REGEX, type CredentialRefStatus } from '@kioku/contracts'
 import DOMPurify from 'dompurify'
 import { Marked, Tokenizer, type Token, type Tokens } from 'marked'
 
@@ -629,6 +629,35 @@ function markCredentials(root: DocumentFragment, { bySlug, byRef, href }: Creden
     }
     text.replaceWith(replacement)
   }
+}
+
+export function buildCredentialLinks(
+  refs: readonly CredentialRefStatus[] | undefined,
+  href: (slug: string) => string,
+): CredentialLinks {
+  const bySlug = new Map<string, { slug: string; label: string | null; available: boolean }>()
+  const byRef = new Map<
+    string,
+    { slug: string; field: string | null; label: string | null; available: boolean }
+  >()
+  for (const refItem of refs ?? []) {
+    const field = refItem.field ?? null
+    byRef.set(`${refItem.slug}#${field ?? ''}`, {
+      slug: refItem.slug,
+      field,
+      label: refItem.label,
+      available: refItem.available,
+    })
+    const existing = bySlug.get(refItem.slug)
+    if (!existing || !refItem.available) {
+      bySlug.set(refItem.slug, {
+        slug: refItem.slug,
+        label: refItem.label,
+        available: refItem.available,
+      })
+    }
+  }
+  return { bySlug, byRef, href }
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
