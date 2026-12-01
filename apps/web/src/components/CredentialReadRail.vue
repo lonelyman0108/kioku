@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import type { ApiKeyView, CredentialMeta, CredentialReferenceItem } from '@kioku/contracts'
+import {
+  inferImplicitPrimaryField,
+  isCompositeCredential,
+  type ApiKeyView,
+  type CredentialFieldMeta,
+  type CredentialMeta,
+  type CredentialReferenceItem,
+} from '@kioku/contracts'
 import { computed, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -39,17 +46,36 @@ const refsExpanded = ref(true)
 const refsListId = useId()
 const keysExpanded = ref(false)
 const keysListId = useId()
+const selectedCliField = ref('')
+
+const displayFields = computed<readonly CredentialFieldMeta[]>(() =>
+  props.credential.fieldMeta.length
+    ? props.credential.fieldMeta
+    : [{ name: props.credential.primaryField || 'value', secret: true }],
+)
+const isMultiField = computed(() => isCompositeCredential({ fieldMeta: displayFields.value }))
 
 watch(
-  () => props.credential.id,
-  () => {
-    refsExpanded.value = true
-    keysExpanded.value = false
+  [() => props.credential.id, displayFields],
+  ([id], [prevId]) => {
+    if (id !== prevId) {
+      refsExpanded.value = true
+      keysExpanded.value = false
+    }
+    if (
+      id !== prevId ||
+      !displayFields.value.some((field) => field.name === selectedCliField.value)
+    ) {
+      selectedCliField.value = inferImplicitPrimaryField(displayFields.value)
+    }
   },
+  { immediate: true },
 )
 
-const defaultPlaceholder = computed(() => placeholderOf(props.credential.slug))
-const runCommand = computed(() => buildKiokuRunCommand(props.credential))
+const wholePlaceholder = computed(() => placeholderOf(props.credential.slug))
+const runCommand = computed(() =>
+  buildKiokuRunCommand(props.credential, isMultiField.value ? selectedCliField.value : null),
+)
 
 const matchedKeys = computed(() =>
   props.apiKeys.filter((k) => canKeyAccessCredential(k, props.credential)),
@@ -59,8 +85,12 @@ function openMemory(shortId: string) {
   void router.push(entryRoute(shortId))
 }
 
-function formatRefFields(fields: readonly (string | null)[]): string[] {
-  return fields.map((f) => (f === null ? t('credentials.field.defaultTag') : `#${f}`))
+function formatRefFields(fields: readonly (string | null)[]): { text: string; isField: boolean }[] {
+  return fields.map((f) =>
+    f === null
+      ? { text: t('credentials.readRail.wholeRefTag'), isField: false }
+      : { text: `#${f}`, isField: true },
+  )
 }
 
 const matchedKeysLabel = computed(() => {
@@ -82,19 +112,23 @@ const matchedKeysLabel = computed(() => {
 
       <div class="rail-code-block">
         <div class="rail-code-head">
-          <span>{{ t('credentials.readRail.placeholderLabel') }}</span>
+          <span>{{
+            isMultiField
+              ? t('credentials.readRail.wholePlaceholderLabel')
+              : t('credentials.readRail.placeholderLabel')
+          }}</span>
           <UButton
             size="xs"
             color="neutral"
             variant="ghost"
             :icon="icons.copy"
             class="shrink-0 whitespace-nowrap"
-            @click="copy(defaultPlaceholder)"
+            @click="copy(wholePlaceholder)"
           >
             {{ t('common.copy') }}
           </UButton>
         </div>
-        <code class="k-code-box rail-code-val">{{ defaultPlaceholder }}</code>
+        <code class="k-code-box rail-code-val">{{ wholePlaceholder }}</code>
       </div>
 
       <div class="rail-code-block">
@@ -109,6 +143,27 @@ const matchedKeysLabel = computed(() => {
             @click="copy(runCommand)"
           >
             {{ t('common.copy') }}
+          </UButton>
+        </div>
+        <div
+          v-if="isMultiField"
+          class="cli-field-chips"
+          role="group"
+          :aria-label="t('credentials.readRail.runFieldAria')"
+        >
+          <UButton
+            v-for="field in displayFields"
+            :key="field.name"
+            type="button"
+            size="xs"
+            :color="selectedCliField === field.name ? 'primary' : 'neutral'"
+            :variant="selectedCliField === field.name ? 'solid' : 'outline'"
+            :icon="field.secret ? icons.lock : icons.file"
+            :aria-pressed="selectedCliField === field.name"
+            class="font-mono"
+            @click="selectedCliField = field.name"
+          >
+            #{{ field.name }}
           </UButton>
         </div>
         <pre class="k-code-box">{{ runCommand }}</pre>
@@ -165,10 +220,11 @@ const matchedKeysLabel = computed(() => {
               <span class="ref-sub">
                 <span
                   v-for="tag in formatRefFields(refItem.fields)"
-                  :key="tag"
-                  class="k-tag font-mono"
+                  :key="tag.text"
+                  class="k-tag"
+                  :class="{ 'font-mono': tag.isField }"
                 >
-                  {{ tag }}
+                  {{ tag.text }}
                 </span>
                 <time :datetime="refItem.updatedAt">{{ formatRelative(refItem.updatedAt) }}</time>
               </span>
@@ -288,6 +344,11 @@ const matchedKeysLabel = computed(() => {
   display: block;
   padding: 6px 8px;
   color: var(--ui-text-highlighted);
+}
+.cli-field-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .rail-empty {
   margin: 0;

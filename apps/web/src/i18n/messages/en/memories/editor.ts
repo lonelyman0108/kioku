@@ -206,7 +206,7 @@ export const enMemoriesEditorMessages = {
   'memories.editor.insertCredFieldTitle': 'Insert {placeholder}',
   'memories.editor.noMatchingCreds': 'No matching credentials',
   'memories.editor.noCreds': 'No credentials',
-  'memories.editor.captureSelection': 'Save selection as credential',
+  'memories.editor.captureSelection': 'Convert selection to credential',
   'memories.editor.captureSelectionTooltip':
     'Save selected text as a managed credential and replace it with a placeholder',
   'memories.editor.captureSelectionDisabledTooltip': 'Select sensitive text in the content first',
@@ -239,4 +239,11 @@ export const enMemoriesEditorMessages = {
     'Content, version history, and links will be permanently erased and cannot be recovered.',
   'memories.editor.deleteSoftConsequence':
     'Once in trash, this memory is excluded from recall and startup loading.',
+  'memories.editor.locatedLineToast': 'Located line {line}',
+  'memories.editor.locatedSecretBanner':
+    'Located line {line}. Convert the plaintext into a managed credential and replace it with a placeholder.',
+  'memories.editor.locateLineMissing':
+    'Line {line} has changed in this memory; check the current content',
+  'memories.editor.toastCredentialExtracted':
+    'Converted to credential {slug} and replaced with placeholder',
 } as const satisfies Record<keyof typeof zhCNMemoriesEditorMessages, string>

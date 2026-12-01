@@ -27,6 +27,7 @@ import {
   TopicTag,
   type BootMode,
   type CaptureIntegrity,
+  type DreamSecretWarning,
   type DreamSuggestionKind,
   type Locale,
   type ReviseSuggestionRequest,
@@ -45,6 +46,7 @@ import { clipChars, inlineText, oneLine } from '../recall/text'
 import { CaptureAbortedError, escapeUntrustedBoundary, wrapUntrustedBlock } from './capture'
 import { canFlowRealmInto, sameRealms } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import { recomputeRevisedSecretWarnings } from './secretScan'
 
 type EntryRow = typeof entries.$inferSelect
 type SuggestionRow = typeof dreamSuggestions.$inferSelect
@@ -105,6 +107,7 @@ export interface ReviseContext {
   sourceEntries: readonly ReviseSourceEntry[]
   currentDraft: ReviseCurrentDraft
   originalProposedContent?: string | null | undefined
+  existingSecretWarnings?: readonly DreamSecretWarning[] | null | undefined
   versionDrifted?: boolean | undefined
   instruction: string
 }
@@ -602,6 +605,11 @@ export function buildRevisedSuggestionResult(
 
   const { realms: safeRealms, widenedBlocked } = resolveSafeRealms(context, parsed.proposedRealms)
   const integrity = computeSuggestionIntegrity(context, proposedContent)
+  const secretWarnings = recomputeRevisedSecretWarnings(
+    proposedContent,
+    context.existingSecretWarnings,
+    locale,
+  )
 
   const reason = widenedBlocked
     ? clipChars(
@@ -631,6 +639,7 @@ export function buildRevisedSuggestionResult(
     proposedBootMode: parsed.proposedBootMode ?? context.currentDraft.bootMode,
     reason,
     integrity,
+    ...(secretWarnings.length ? { secretWarnings } : {}),
   })
 }
 
@@ -854,6 +863,7 @@ export async function reviseSuggestion(
     originalProposedContent: suggestion.proposedContent
       ? normalizeLineEndings(suggestion.proposedContent)
       : null,
+    existingSecretWarnings: suggestion.secretWarnings,
     versionDrifted,
     instruction: input.instruction,
   }

@@ -216,4 +216,6 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': 'Never run.',
   'organize.inbox.actionStartOrganize': 'Start organize',
   'organize.inbox.actionProceed': 'Proceed',
+  'organize.inbox.impactExtractCredentialOne': '1 plaintext credential to extract',
+  'organize.inbox.impactExtractCredential': '{count} plaintext credentials to extract',
 } as const satisfies Record<keyof typeof zhCNOrganizeInboxMessages, string>

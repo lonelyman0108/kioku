@@ -11,11 +11,13 @@ import inlineCaptureModal from '../components/InlineCredentialCaptureModal.vue?r
 import memoryEditor from '../components/MemoryEditor.vue?raw'
 import quickCaptureModal from '../components/QuickCaptureModal.vue?raw'
 import workbenchShell from '../components/WorkbenchShell.vue?raw'
+import useWarningCaptureQueue from '../composables/useWarningCaptureQueue.ts?raw'
 import { resolveRawI18n } from './i18nTestUtils'
 
 const credentialWorkbench = resolveRawI18n(credentialWorkbenchRaw)
 import {
   applyRevealedValuesToEditRows,
+  buildCredentialRunCommand,
   buildCredentialUpdateFields,
   buildKiokuRunCommand,
   canKeyAccessCredential,
@@ -32,7 +34,8 @@ import {
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
-import { credentialFieldLabel } from '../labels'
+import { credentialFieldDisplayLabel } from '../labels'
+import { isSafeForBatchSuggestion } from '../organize'
 import credentialsPage from '../pages/CredentialsPage.vue?raw'
 import inboxPage from '../pages/InboxPage.vue?raw'
 import { findSecretMatches } from '../secretHint'
@@ -59,18 +62,28 @@ describe('凭据管理界面与安全边界约束', () => {
     expect(credentialsPage).toContain(
       "await queryClient.invalidateQueries({ queryKey: ['credentials'] })",
     )
-    expect(credentialIndexRail).toContain('CREDENTIAL_KIND_ORDER')
+    expect(credentialIndexRail).toContain('CREDENTIAL_SHAPE_ORDER')
+    expect(credentialIndexRail).not.toContain('CREDENTIAL_KIND_ORDER')
     expect(credentialIndexRail).toContain('CREDENTIAL_REALM_ALL')
     expect(credentialIndexRail).toContain('CREDENTIAL_REALM_UNSCOPED')
     expect(credentialWorkbench).toContain('<CredentialReadRail')
     expect(credentialWorkbench).toContain('<SaveBar')
+    expect(credentialWorkbench).toContain('CREDENTIAL_PRESETS')
+    expect(credentialWorkbench).not.toContain('CREDENTIAL_KIND_ORDER')
+    expect(credentialWorkbench).not.toContain('设为默认引用')
+    expect(credentialWorkbench).not.toContain('diff.primaryField')
     expect(credentialWorkbench).not.toContain('所有字段值均加密存储')
     expect(credentialWorkbench).toContain('@container (max-width: 560px)')
     expect(credentialWorkbench).not.toContain('mobile-encrypt-note')
     expect(credentialWorkbench).toContain('@media (pointer: coarse)')
     expect(credentialWorkbench).not.toContain('仅机密字段加密')
     expect(credentialWorkbench).not.toContain('<form')
+    expect(credentialReadRail).toContain('selectedCliField')
+    expect(credentialReadRail).not.toContain('credentials.field.defaultTag')
     expect(inlineCaptureModal).not.toContain('<form')
+    expect(inlineCaptureModal).not.toContain('CREDENTIAL_KIND_ORDER')
+    expect(inlineCaptureModal).toContain('slotChoice')
+    expect(inlineCaptureModal).not.toContain('QUICK_FIELD_NAMES')
     expect(inlineCaptureModal).toContain('silentSuccessToast')
   })
 
@@ -97,25 +110,41 @@ describe('凭据管理界面与安全边界约束', () => {
   })
 
   it('行内捕获父组件在关闭与卸载时清空上下文并避免重复提示，整理安全快批排除明文告警', () => {
-    for (const source of [
-      memoryEditor,
-      quickCaptureModal,
-      createMemoryModal,
-      dreamSuggestionCard,
-    ]) {
+    for (const source of [memoryEditor, quickCaptureModal, createMemoryModal]) {
       expect(source).toContain('silent-success-toast')
     }
     expect(memoryEditor).toContain('clearInlineCaptureContext')
     expect(memoryEditor).toContain('fetchQuery')
     expect(quickCaptureModal).toContain('watch(captureModalOpen')
     expect(createMemoryModal).toContain('watch(captureModalOpen')
-    expect(dreamSuggestionCard).toContain('watch(captureModalOpen')
+    expect(dreamSuggestionCard).toContain('<TypedCredentialCaptureModal')
+    expect(dreamSuggestionCard).toContain('useSuggestionWarningCapture')
+    expect(useWarningCaptureQueue).toContain('() => typedCapture.open')
 
-    const batchSafeStart = inboxPage.indexOf('function isSafeForBatch')
-    const batchSafeEnd = inboxPage.indexOf('function riskLevelOf')
-    expect(batchSafeStart).toBeGreaterThan(-1)
-    expect(batchSafeEnd).toBeGreaterThan(batchSafeStart)
-    expect(inboxPage.slice(batchSafeStart, batchSafeEnd)).toContain('s.secretWarnings?.length')
+    expect(inboxPage).toContain('isSafeForBatchSuggestion')
+    expect(
+      isSafeForBatchSuggestion({
+        id: '00000000-0000-4000-8000-000000000010',
+        kind: 'tidy',
+        entryIds: ['00000000-0000-4000-8000-000000000011'],
+        entryVersions: [1],
+        keepId: null,
+        entries: [],
+        proposedTitle: null,
+        proposedContent: null,
+        proposedDisclosure: null,
+        proposedTopics: null,
+        proposedEnvs: null,
+        proposedRealms: null,
+        proposedProjects: null,
+        proposedRuntimes: null,
+        secretWarnings: [{ label: 'API Key', source: 'deterministic' }],
+        reason: '含疑似明文',
+        status: 'pending',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        decidedAt: null,
+      }),
+    ).toBe(false)
   })
 
   it('凭据工作台防聚焦刷新丢稿、明文展示不截断、去重按钮与触控热区、行内捕获修复异步竞态与键盘护栏', () => {
@@ -193,7 +222,7 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     expect(validateCredentialEditRows(rows, { plainLoading: false })).toBeNull()
 
     // 模拟 scope: plain 失败（plainLoading 已结束，所有行仍为 existingUnloaded: true）
-    const plan = buildCredentialUpdateFields(dbCred, rows, 'url', credentialFieldLabel)
+    const plan = buildCredentialUpdateFields(dbCred, rows, credentialFieldDisplayLabel)
     expect(plan.removeFields).toEqual([])
     expect(plan.fieldsToSet).toEqual({})
     expect(plan.fieldMeta.map((f) => f.name)).toEqual(['url', 'host', 'username', 'password'])
@@ -220,13 +249,13 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     expect(rows[0]!.existingUnloaded).toBe(true)
     expect(rows[3]!.existingUnloaded).toBe(true)
 
-    const plan = buildCredentialUpdateFields(dbCred, rows, 'url', credentialFieldLabel)
+    const plan = buildCredentialUpdateFields(dbCred, rows, credentialFieldDisplayLabel)
     expect(plan.fieldsToSet).toEqual({ username: 'manual-user' })
     expect(plan.removeFields).toEqual([])
     expect(plan.touchedFieldCount).toBe(2)
   })
 
-  it('已加载非敏感字段显式清空进入 removeFields，移除后重建同名字段则覆盖更新而不误删', () => {
+  it('已加载非敏感字段显式清空进入 removeFields，支持重命名字段、修改显示名与静默推导 primaryField', () => {
     const rows = makeInitialEditRows()
     applyRevealedValuesToEditRows(rows, { host: 'db.internal', username: 'svc' })
 
@@ -251,11 +280,25 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     ]
 
     expect(validateCredentialEditRows(nextRows, { plainLoading: false })).toBeNull()
-    const plan = buildCredentialUpdateFields(dbCred, nextRows, ' URL ', credentialFieldLabel)
+    const plan = buildCredentialUpdateFields(dbCred, nextRows, credentialFieldDisplayLabel)
     expect(plan.fieldsToSet).toEqual({ host: 'db2.internal' })
     expect(plan.removeFields).toEqual(['username'])
     expect(plan.primaryField).toBe('url')
     expect(plan.fieldMeta.map((f) => f.name)).toEqual(['url', 'password', 'host'])
+
+    // 直接重命名已加载字段并修改显示名，同时移除原首个机密字段 url 时静默推导新 primaryField 为 password
+    const renameRows = makeInitialEditRows()
+    applyRevealedValuesToEditRows(renameRows, { host: 'db.internal', username: 'svc' })
+    renameRows[1]!.name = 'hostname'
+    renameRows[1]!.label = '数据库主机'
+    const withoutUrl = renameRows.slice(1)
+    expect(validateCredentialEditRows(withoutUrl, { plainLoading: false })).toBeNull()
+    const renamePlan = buildCredentialUpdateFields(dbCred, withoutUrl, credentialFieldDisplayLabel)
+    expect(renamePlan.fieldsToSet).toEqual({ hostname: 'db.internal' })
+    expect(renamePlan.removeFields).toEqual(['url', 'host'])
+    expect(renamePlan.primaryField).toBe('password')
+    expect(renamePlan.fieldMeta.find((f) => f.name === 'hostname')?.label).toBe('数据库主机')
+    expect(renamePlan.touchedFieldCount).toBe(2)
   })
 })
 
@@ -295,23 +338,66 @@ describe('凭据辅助函数', () => {
     expect(maskSecretSnippet(pg)).toBe('postgres://admin:***@db.example.com:5432')
     expect(maskSecretSnippet(`${'ghp_'}${'a1b2c3d4e5f6g7h8i9j0k1l2'}`)).toBe('ghp_a1…k1l2')
 
-    const meta = { slug: 'prod-db', kind: 'database' as const, primaryField: 'url' }
-    expect(formatCredentialPlaceholder(meta)).toBe('{{cred:prod-db}}')
-    expect(formatCredentialPlaceholder(meta, 'url')).toBe('{{cred:prod-db}}')
-    expect(formatCredentialPlaceholder(meta, 'password')).toBe('{{cred:prod-db#password}}')
-
-    expect(buildKiokuRunCommand(meta)).toBe(
-      'kioku run -e DATABASE_URL=prod-db -- psql "$DATABASE_URL"',
+    const singleMeta = {
+      slug: 'github-token',
+      fieldMeta: [{ name: 'token', secret: true }],
+    }
+    expect(formatCredentialPlaceholder(singleMeta)).toBe('{{cred:github-token}}')
+    expect(formatCredentialPlaceholder(singleMeta, 'token')).toBe('{{cred:github-token}}')
+    expect(buildKiokuRunCommand(singleMeta)).toBe('kioku run -e GITHUB_TOKEN=github-token -- env')
+    expect(buildKiokuRunCommand(singleMeta, 'token')).toBe(
+      'kioku run -e GITHUB_TOKEN=github-token -- env',
     )
-    expect(buildKiokuRunCommand(meta, 'password')).toBe(
+
+    const multiMeta = {
+      slug: 'prod-db',
+      primaryField: 'url',
+      fieldMeta: [
+        { name: 'host', secret: false },
+        { name: 'url', secret: true },
+        { name: 'password', secret: true },
+      ],
+    }
+    expect(formatCredentialPlaceholder(multiMeta)).toBe('{{cred:prod-db}}')
+    expect(formatCredentialPlaceholder(multiMeta, 'url')).toBe('{{cred:prod-db#url}}')
+    expect(formatCredentialPlaceholder(multiMeta, 'password')).toBe('{{cred:prod-db#password}}')
+
+    expect(buildKiokuRunCommand(multiMeta)).toBe('kioku run -e PROD_DB_URL=prod-db#url -- env')
+    expect(buildKiokuRunCommand(multiMeta, 'password')).toBe(
       'kioku run -e PROD_DB_PASSWORD=prod-db#password -- env',
     )
+    expect(buildCredentialRunCommand(multiMeta, 'host')).toBe(
+      'kioku run -e PROD_DB_HOST=prod-db#host -- env',
+    )
 
-    // 数字开头的标识推导为非默认字段环境变量时自动加 CRED_ 前缀以符合 POSIX 标识符规范
-    const numericSlugMeta = { slug: '1password-cli', kind: 'api' as const, primaryField: 'token' }
+    // 仅含明文字段的多字段凭据回退至首个字段，数字开头的标识自动加 CRED_ 前缀以符合 POSIX 标识符规范
+    const plainOnlyMulti = {
+      slug: 'nas-info',
+      fieldMeta: [
+        { name: 'host', secret: false },
+        { name: 'username', secret: false },
+      ],
+    }
+    expect(buildKiokuRunCommand(plainOnlyMulti)).toBe(
+      'kioku run -e NAS_INFO_HOST=nas-info#host -- env',
+    )
+
+    const numericSlugMeta = {
+      slug: '1password-cli',
+      fieldMeta: [
+        { name: 'token', secret: true },
+        { name: 'api_secret', secret: true },
+      ],
+    }
     expect(buildKiokuRunCommand(numericSlugMeta, 'api_secret')).toBe(
       'kioku run -e CRED_1PASSWORD_CLI_API_SECRET=1password-cli#api_secret -- env',
     )
+    expect(
+      buildKiokuRunCommand({
+        slug: '1password-cli',
+        fieldMeta: [{ name: 'token', secret: true }],
+      }),
+    ).toBe('kioku run -e CRED_1PASSWORD_CLI=1password-cli -- env')
   })
 
   it('根据明文匹配结果推断模板，重复明文精准替换原区间并在偏移失效时安全回退', () => {

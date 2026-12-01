@@ -14,6 +14,7 @@ import hygieneSweepDrawerRaw from '../components/HygieneSweepDrawer.vue?raw'
 import keysSettingsRaw from '../components/KeysSettings.vue?raw'
 import memoryContentRaw from '../components/MemoryContent.vue?raw'
 import memoryEditorRaw from '../components/MemoryEditor.vue?raw'
+import useReadRailResizeRaw from '../composables/useReadRailResize.ts?raw'
 import memoryHistoryDrawerRaw from '../components/MemoryHistoryDrawer.vue?raw'
 import memoryIndexRailRaw from '../components/MemoryIndexRail.vue?raw'
 import memoryListRaw from '../components/MemoryList.vue?raw'
@@ -187,10 +188,12 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('rail-swatch dashed')
     expect(memoryEditor).toContain('isEditing')
     expect(memoryEditor).toContain('exitEditing')
-    expect(memoryEditor).toContain('findSecretMatches')
+    expect(memoryEditor).toContain('openAndLocate')
+    expect(memoryEditor).toContain('analyzeSecretsInContent')
     expect(memoryEditor).toContain('<SecretAlertBox')
     expect(memoryEditor).toContain('<InlineCredentialCaptureModal')
-    expect(memoryEditor).toContain('转存选中内容')
+    expect(memoryEditor).toContain('<TypedCredentialCaptureModal')
+    expect(memoryEditor).toContain('选中转为凭据')
     expect(memoryEditor).toContain('新建凭据并插入')
     expect(memoryEditor).toContain('openMissingCredentialCapture')
     expect(memoryEditor).toContain('promoteToEntry: true')
@@ -211,9 +214,10 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(memoryEditor).toContain('--canvas-max')
     expect(memoryEditor).toContain('edit-meta-grid')
     expect(memoryEditor).toContain('rail-splitter')
-    expect(memoryEditor).toContain('readRailWidth')
+    expect(memoryEditor).toContain('useReadRailResize')
     expect(memoryEditor).toContain('ariaRailWidth')
-    expect(memoryEditor).toContain('--rail-max-height')
+    expect(useReadRailResizeRaw).toContain('readRailWidth')
+    expect(useReadRailResizeRaw).toContain('--rail-max-height')
     expect(memoryEditor).toContain('rail-history-disclosure')
     expect(memoryEditor).toContain('railHistoryListId')
     expect(entryLinksPanel).toContain('contextSnippet')
@@ -316,12 +320,14 @@ describe('记忆布局、随手记与图标清单', () => {
     expect(dreamSuggestionCard).not.toContain('原有完整内容保留在版本历史中')
     expect(dreamSuggestionCard).toContain('archivedNotes')
     expect(dreamSuggestionCard).toContain('suggestionSecretWarnings')
-    expect(dreamSuggestionCard).toContain('findSecretMatches')
-    expect(dreamSuggestionCard).toContain('<InlineCredentialCaptureModal')
+    expect(dreamSuggestionCard).toContain('analyzeSecretsInContent')
+    expect(dreamSuggestionCard).toContain('<SecretWarningList')
+    expect(dreamSuggestionCard).toContain('<TypedCredentialCaptureModal')
 
     expect(singleTidyDrawer).not.toContain('原有完整内容会保留在版本历史中')
     expect(singleTidyDrawer).toContain('tidyResult.secretWarnings')
-    expect(singleTidyDrawer).toContain('前往编辑并转存')
+    expect(singleTidyDrawer).toContain('<SecretWarningList')
+    expect(singleTidyDrawer).toContain('<TypedCredentialCaptureModal')
     expect(hygieneSweepDrawer).not.toContain('原有完整内容均保存在版本历史中')
     expect(hygieneSweepDrawer).toContain('api.previewHygieneSweep')
     expect(hygieneSweepDrawer).toContain('api.applyHygieneSweep')

@@ -3,12 +3,17 @@ import { describe, expect, it } from 'vitest'
 
 import { partitionCrossSuggestions } from '../components/SingleTidyDrawer.vue'
 import {
+  CREDENTIAL_SHAPE_ORDER,
+  credentialFieldDisplayLabel,
   credentialFieldLabel,
   credentialKindLabels,
+  credentialShapeIcons,
+  credentialShapeLabels,
   dreamOutcomeLabels,
   entryTabLabels,
   eventTypeLabels,
   formatActorLabel,
+  getCredentialShape,
   resolveActorDisplay,
 } from '../labels'
 
@@ -72,6 +77,25 @@ describe('导航视图与事件标签规范', () => {
     expect(CREDENTIAL_TEMPLATES.ssh.label).toBe('SSH 密钥')
     expect(credentialFieldLabel('secret', 'value')).toBe('凭据值')
     expect(credentialFieldLabel('api', 'api_secret')).toBe('签名密钥')
+
+    expect(CREDENTIAL_SHAPE_ORDER).toEqual(['single', 'multi'])
+    expect(credentialShapeLabels.single).toBe('单值凭据')
+    expect(credentialShapeLabels.multi).toBe('多字段凭据')
+    expect(credentialShapeIcons.single).toBeTruthy()
+    expect(credentialShapeIcons.multi).toBeTruthy()
+    expect(getCredentialShape({ fieldMeta: [{ name: 'value', secret: true }] })).toBe('single')
+    expect(
+      getCredentialShape({
+        fieldMeta: [
+          { name: 'username', secret: false },
+          { name: 'password', secret: true },
+        ],
+      }),
+    ).toBe('multi')
+    expect(credentialFieldDisplayLabel('token')).toBe('访问令牌')
+    expect(credentialFieldDisplayLabel('url', 'Login URL')).toBe('登录地址')
+    expect(credentialFieldDisplayLabel('custom_key', '自定义标签')).toBe('自定义标签')
+    expect(credentialFieldDisplayLabel('custom_key')).toBe('custom_key')
   })
 })
 

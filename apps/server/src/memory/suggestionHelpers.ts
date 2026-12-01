@@ -300,6 +300,15 @@ export async function assertSuggestionSafeForBatch(
   versionDrifted: boolean,
   locale: Locale,
 ): Promise<void> {
+  if (suggestion.kind === 'extract_credential') {
+    throw localizedMemoryError(
+      400,
+      locale,
+      'memory.batchExtractCredential',
+      undefined,
+      'unsafe_for_batch',
+    )
+  }
   if (suggestion.secretWarnings?.length) {
     throw localizedMemoryError(
       400,

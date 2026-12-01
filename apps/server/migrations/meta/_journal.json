@@ -57,6 +57,13 @@
       "when": 1796700000000,
       "tag": "0007_model_call_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796800000000,
+      "tag": "0008_extract_credential_kind",
+      "breakpoints": true
     }
   ]
 }

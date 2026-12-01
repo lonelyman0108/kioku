@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CREDENTIAL_KINDS,
+  CREDENTIAL_PRESETS,
   CREDENTIAL_TEMPLATES,
   CreateCredentialRequest,
   defaultFieldMetaForKind,
   defaultPrimaryFieldForKind,
+  formatCredentialFieldPlaceholder,
   getCredentialTemplate,
+  inferImplicitPrimaryField,
+  isCompositeCredential,
+  isSingleFieldCredential,
   RevealCredentialRequest,
   RevealCredentialResponse,
+  UpdateCredentialRequest,
 } from '../credentials'
 
 describe('credential contracts and templates', () => {
@@ -101,5 +107,84 @@ describe('credential contracts and templates', () => {
       true,
     )
     expect(RevealCredentialResponse.safeParse({}).success).toBe(false)
+  })
+
+  it('provides unified KV object-model helpers and accepts kind/primaryField-free requests', () => {
+    expect(CREDENTIAL_PRESETS).toBe(CREDENTIAL_TEMPLATES)
+
+    expect(isSingleFieldCredential({ fieldMeta: [] })).toBe(true)
+    expect(isSingleFieldCredential({ fieldMeta: [{ name: 'token', secret: true }] })).toBe(true)
+    expect(isCompositeCredential({ fieldMeta: [{ name: 'token', secret: true }] })).toBe(false)
+    expect(
+      isCompositeCredential({
+        fieldMeta: [
+          { name: 'host', secret: false },
+          { name: 'password', secret: true },
+        ],
+      }),
+    ).toBe(true)
+    expect(
+      isSingleFieldCredential({
+        fieldMeta: [
+          { name: 'host', secret: false },
+          { name: 'password', secret: true },
+        ],
+      }),
+    ).toBe(false)
+
+    expect(formatCredentialFieldPlaceholder('github-pat', 'token', 1)).toBe('{{cred:github-pat}}')
+    expect(formatCredentialFieldPlaceholder('github-pat', 'token', 0)).toBe('{{cred:github-pat}}')
+    expect(formatCredentialFieldPlaceholder('prod-db', 'password', 2)).toBe(
+      '{{cred:prod-db#password}}',
+    )
+    expect(formatCredentialFieldPlaceholder('  Prod-DB ', ' API_Key ', 3)).toBe(
+      '{{cred:prod-db#api_key}}',
+    )
+
+    expect(
+      inferImplicitPrimaryField(
+        [
+          { name: 'host', secret: false },
+          { name: 'password', secret: true },
+          { name: 'url', secret: true },
+        ],
+        { host: 'db.internal', password: 'pw', url: 'postgres://...' },
+      ),
+    ).toBe('password')
+    expect(
+      inferImplicitPrimaryField(
+        [
+          { name: 'host', secret: false },
+          { name: 'password', secret: true },
+        ],
+        { host: 'db.internal' },
+      ),
+    ).toBe('host')
+    expect(
+      inferImplicitPrimaryField([{ name: 'stale', secret: false }], { token: 'tok_123' }),
+    ).toBe('token')
+    expect(inferImplicitPrimaryField([], { api_key: 'k' })).toBe('api_key')
+    expect(inferImplicitPrimaryField([])).toBe('value')
+    expect(
+      inferImplicitPrimaryField([
+        { name: 'endpoint', secret: false },
+        { name: 'token', secret: true },
+      ]),
+    ).toBe('token')
+
+    const kvSingleCreate = CreateCredentialRequest.safeParse({
+      slug: 'deploy-token',
+      label: 'Deploy Token',
+      fields: { token: 'ghp_123456' },
+      fieldMeta: [{ name: 'token', secret: true }],
+    })
+    expect(kvSingleCreate.success).toBe(true)
+
+    const kvUpdate = UpdateCredentialRequest.safeParse({
+      fields: { backup_token: 'ghp_backup' },
+      removeFields: ['token'],
+      fieldMeta: [{ name: 'backup_token', secret: true }],
+    })
+    expect(kvUpdate.success).toBe(true)
   })
 })

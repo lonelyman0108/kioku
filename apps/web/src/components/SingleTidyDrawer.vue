@@ -34,17 +34,24 @@ import {
   type SingleTidyPreviewResponse,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
-import { useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useSession } from '../composables/useSession'
+import { useTidyWarningCapture } from '../composables/useWarningCaptureQueue'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { formatShort } from '../time'
+import type { EditorLocateTarget } from '../utils/editorLocate'
 import ConsequenceModal from './ConsequenceModal.vue'
-import DreamSuggestionCard from './DreamSuggestionCard.vue'
+import DreamSuggestionCard, {
+  type DreamSuggestionCredentialExtractedPayload,
+} from './DreamSuggestionCard.vue'
+import SecretWarningList, { type SecretWarningActionPayload } from './SecretWarningList.vue'
+import TypedCredentialCaptureModal from './TypedCredentialCaptureModal.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -53,6 +60,7 @@ import SectionHeading from './ui/SectionHeading.vue'
 const props = defineProps<{
   shortId: string
   entryTitle: string
+  entryRealms?: readonly string[]
   mode: SingleOrganizeMode
 }>()
 
@@ -60,16 +68,42 @@ const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   applied: [detail: EntryDetailResponse]
   staged: []
-  edit: []
+  locate: [target: EditorLocateTarget]
 }>()
-
-function openEditorForSecrets() {
-  open.value = false
-  emit('edit')
-}
 
 const toast = useToast()
 const queryClient = useQueryClient()
+const { me } = useSession()
+const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
+const diffViewerRef = ref<InstanceType<typeof DiffViewer> | null>(null)
+const tidyResult = ref<SingleTidyPreviewResponse | null>(null)
+const fallbackEntryQuery = useQuery({
+  queryKey: computed(() => ['entry', props.shortId] as const),
+  queryFn: () => api.entry(props.shortId),
+  enabled: computed(() => props.entryRealms === undefined && open.value),
+})
+const resolvedEntryRealms = computed<readonly string[] | undefined>(() => {
+  if (props.entryRealms !== undefined) return props.entryRealms
+  return (
+    fallbackEntryQuery.data.value?.entry.realms ??
+    queryClient.getQueryData<EntryDetailResponse>(['entry', props.shortId])?.entry.realms
+  )
+})
+const {
+  captureState,
+  existingCredentials,
+  queueTotal: captureQueueTotal,
+  hasNext: captureHasNext,
+  onConvertTidyWarning,
+  handleExtractEntryCredential,
+  onTidySecretConverted,
+} = useTidyWarningCapture({
+  shortId: computed(() => props.shortId),
+  entryTitle: computed(() => props.entryTitle),
+  resolvedEntryRealms,
+  tidyResult,
+  invalidateAfterExtract: () => invalidateDrawerTargets([props.shortId], { credentials: true }),
+})
 
 const loading = ref(false)
 const stageMessage = ref('')
@@ -79,7 +113,6 @@ const submitConflict = ref(false)
 const submitDeleted = ref(false)
 const lastSubmitStage = ref(false)
 const refreshingVersion = ref(false)
-const tidyResult = ref<SingleTidyPreviewResponse | null>(null)
 const crossResult = ref<SingleCrossCheckResponse | null>(null)
 const applying = ref(false)
 const staging = ref(false)
@@ -92,23 +125,22 @@ const PART_CHECK_UI = {
   wrapper: 'w-auto',
   label: 'text-[13px]/5 cursor-pointer',
 }
-
-const parts = reactive({
+const DEFAULT_PARTS = {
   title: true,
   summary: true,
   topics: true,
   disclosure: true,
   content: true,
   archivedNotes: true,
-})
+} as const
+const parts = reactive({ ...DEFAULT_PARTS })
 
 let controller: AbortController | null = null
 
 function abortInFlight() {
-  if (controller) {
-    controller.abort()
-    controller = null
-  }
+  if (!controller) return
+  controller.abort()
+  controller = null
 }
 
 function resetState() {
@@ -122,15 +154,9 @@ function resetState() {
   crossResult.value = null
   dirtyCardIds.value = new Set()
   discardConfirmOpen.value = false
+  captureState.open = false
   stageMessage.value = ''
-  Object.assign(parts, {
-    title: true,
-    summary: true,
-    topics: true,
-    disclosure: true,
-    content: true,
-    archivedNotes: true,
-  })
+  Object.assign(parts, DEFAULT_PARTS)
 }
 
 function onCardDirtyChange(id: string, isDirty: boolean) {
@@ -157,7 +183,7 @@ const hasDirtyCards = computed(() => dirtyCardIds.value.size > 0)
 const hasUnsavedState = computed(() => hasPendingTidyPreview.value || hasDirtyCards.value)
 
 function requestClose() {
-  if (isBusy.value || discardConfirmOpen.value) return
+  if (isBusy.value || discardConfirmOpen.value || captureState.open) return
   if (loading.value) {
     cancelRun()
     return
@@ -286,15 +312,6 @@ const tidyDiff = computed(() => {
     showCreds: !normal || intg.credsBefore > 0 || intg.credsAfter > 0,
   }
 })
-const hasTitleChange = computed(() => tidyDiff.value.title)
-const hasSummaryChange = computed(() => tidyDiff.value.summary)
-const hasTopicsChange = computed(() => tidyDiff.value.topics)
-const hasDisclosureChange = computed(() => tidyDiff.value.disclosure)
-const hasContentChange = computed(() => tidyDiff.value.content)
-const hasArchivedNotes = computed(() => tidyDiff.value.archived)
-const hasMissingRefs = computed(() => tidyDiff.value.missingRefs)
-const showLinksMeta = computed(() => tidyDiff.value.showLinks)
-const showCredsMeta = computed(() => tidyDiff.value.showCreds)
 
 const anySelected = computed(() => {
   const d = tidyDiff.value
@@ -370,15 +387,16 @@ async function submitSingleTidy(stageToInbox: boolean) {
   submitError.value = null
   submitConflict.value = false
   try {
-    const applyTitle = hasTitleChange.value && parts.title
-    const applySummary = hasSummaryChange.value && parts.summary
-    const applyTopics = hasTopicsChange.value && parts.topics
-    const applyDisclosure = hasDisclosureChange.value && parts.disclosure
-    const applyContent = hasContentChange.value && parts.content
+    const d = tidyDiff.value
+    const applyTitle = d.title && parts.title
+    const applySummary = d.summary && parts.summary
+    const applyTopics = d.topics && parts.topics
+    const applyDisclosure = d.disclosure && parts.disclosure
+    const applyContent = d.content && parts.content
     const nextTitle = applyTitle ? res.proposed.title : res.before.title
     const nextSummary = applySummary ? res.proposed.summary : res.before.summary
     const nextContent = applyContent ? res.proposed.content : res.before.content
-    const applyArchived = parts.content && parts.archivedNotes && hasArchivedNotes.value
+    const applyArchived = parts.content && parts.archivedNotes && d.archived
     const effectiveChangeSummary = applyContent
       ? res.proposed.changeSummary || t('memories.tidy.summaryTitleAndStructure')
       : [
@@ -405,20 +423,12 @@ async function submitSingleTidy(stageToInbox: boolean) {
     })
     if (stageToInbox) {
       toast.add({ title: t('memories.tidy.stagedToast'), color: 'success' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
-      ])
+      await invalidateDrawerTargets([props.shortId])
       emit('staged')
       open.value = false
     } else if (out.entry) {
       toast.add({ title: t('memories.tidy.appliedToast'), color: 'success' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['entries'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
-        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-        queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ])
+      await invalidateDrawerTargets([props.shortId])
       emit('applied', out.entry)
       open.value = false
     }
@@ -426,12 +436,7 @@ async function submitSingleTidy(stageToInbox: boolean) {
     if (err instanceof ApiError && err.status === 409) {
       submitConflict.value = true
       submitError.value = err.message || t('memories.tidy.versionConflictError')
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-        queryClient.invalidateQueries({ queryKey: ['entries'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
-        queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
-      ])
+      void invalidateDrawerTargets([props.shortId])
     } else {
       submitConflict.value = false
       submitError.value =
@@ -441,6 +446,75 @@ async function submitSingleTidy(stageToInbox: boolean) {
     applying.value = false
     staging.value = false
   }
+}
+
+function invalidateDrawerTargets(
+  shortIds: Iterable<string>,
+  options: { allEntries?: boolean; credentials?: boolean } = {},
+) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['inbox'] }),
+    queryClient.invalidateQueries({ queryKey: ['entries'] }),
+    queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
+    ...(options.credentials ? [queryClient.invalidateQueries({ queryKey: ['credentials'] })] : []),
+    ...(options.allEntries
+      ? [
+          queryClient.invalidateQueries({ queryKey: ['entry'] }),
+          queryClient.invalidateQueries({ queryKey: ['entry-history'] }),
+        ]
+      : [...new Set(shortIds)].flatMap((sid) => [
+          queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
+          queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
+        ])),
+  ])
+}
+
+function removeCrossSuggestion(id: string) {
+  if (crossResult.value) {
+    crossResult.value = {
+      ...crossResult.value,
+      suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
+    }
+  }
+  clearCardDirty(id)
+}
+
+function onLocateTidyWarning(payload: SecretWarningActionPayload) {
+  const line = payload.resolved?.lineStart ?? payload.warning.lineStart
+  const firstSpan = payload.resolved?.secretSpans[0]
+  if (tidyResult.value?.needed && tidyDiff.value.content && parts.content && diffViewerRef.value) {
+    const ok = line
+      ? diffViewerRef.value.scrollToLine(line, payload.resolved ? 'old' : 'new')
+      : false
+    if (!ok) toast.add({ title: t('memories.tidy.locateNotFoundToast'), color: 'neutral' })
+    return
+  }
+  open.value = false
+  emit('locate', { line, start: firstSpan?.start, end: firstSpan?.end })
+}
+
+async function onCrossCredentialExtracted({
+  suggestionId,
+  suggestion,
+  response,
+}: DreamSuggestionCredentialExtractedPayload) {
+  if (response.autoApplied) {
+    removeCrossSuggestion(suggestionId)
+  } else if (response.suggestion && crossResult.value) {
+    const next = response.suggestion
+    crossResult.value = {
+      ...crossResult.value,
+      suggestions: crossResult.value.suggestions.map((s) => (s.id === suggestionId ? next : s)),
+    }
+  }
+  await invalidateDrawerTargets(
+    [
+      props.shortId,
+      ...(response.entryShortId ? [response.entryShortId] : []),
+      ...suggestion.entries.map((e) => e.shortId),
+    ],
+    { credentials: true },
+  )
 }
 
 async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) {
@@ -471,34 +545,16 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
           : 'memories.tidy.suggestionApplied'
       toast.add({ title: t(key, { title: res.entry?.title ?? '', count }), color: 'success' })
     }
-    if (crossResult.value) {
-      crossResult.value = {
-        ...crossResult.value,
-        suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-      }
-    }
-    clearCardDirty(id)
-    const affectedShortIds = new Set<string>([
+    removeCrossSuggestion(id)
+    const affectedShortIds = [
       props.shortId,
       ...(res.entry ? [res.entry.shortId] : []),
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
       ...(suggestion?.proposedLinks?.map((l) => l.targetShortId) ?? []),
-    ])
-    const redirectedAny = (res.redirectedBacklinkCount ?? 0) > 0
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...(redirectedAny
-        ? [
-            queryClient.invalidateQueries({ queryKey: ['entry'] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history'] }),
-          ]
-        : [...affectedShortIds].flatMap((sid) => [
-            queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-          ])),
-    ])
+    ]
+    await invalidateDrawerTargets(affectedShortIds, {
+      allEntries: (res.redirectedBacklinkCount ?? 0) > 0,
+    })
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       const code = err.code
@@ -507,21 +563,10 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
         description: code === 'version_conflict' ? t('memories.tidy.crossConflictDesc') : undefined,
         color: 'warning',
       })
-      if (
-        crossResult.value &&
-        (code === 'suggestion_already_decided' || code === 'entry_deleted')
-      ) {
-        crossResult.value = {
-          ...crossResult.value,
-          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-        }
-        clearCardDirty(id)
+      if (code === 'suggestion_already_decided' || code === 'entry_deleted') {
+        removeCrossSuggestion(id)
       }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-        queryClient.invalidateQueries({ queryKey: ['entries'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry', props.shortId] }),
-      ])
+      await invalidateDrawerTargets([props.shortId])
     } else {
       toast.add({
         title: err instanceof ApiError ? err.message : t('memories.tidy.applyFailed'),
@@ -536,8 +581,6 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
 const crossSuggestionGroups = computed(() =>
   partitionCrossSuggestions(crossResult.value?.suggestions ?? [], props.shortId),
 )
-const directCrossSuggestions = computed(() => crossSuggestionGroups.value.direct)
-const relatedCrossSuggestions = computed(() => crossSuggestionGroups.value.related)
 
 async function onDismissCrossSuggestion(id: string) {
   if (cardBusyId.value) return
@@ -546,36 +589,15 @@ async function onDismissCrossSuggestion(id: string) {
   try {
     await api.dismissSuggestion(id)
     toast.add({ title: t('memories.tidy.dismissedToast'), color: 'neutral' })
-    if (crossResult.value) {
-      crossResult.value = {
-        ...crossResult.value,
-        suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-      }
-    }
-    clearCardDirty(id)
-    const affectedShortIds = new Set<string>([
+    removeCrossSuggestion(id)
+    await invalidateDrawerTargets([
       props.shortId,
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
-    ])
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...[...affectedShortIds].flatMap((sid) => [
-        queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-        queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-      ]),
     ])
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       toast.add({ title: err.message || t('memories.tidy.alreadyDecidedToast'), color: 'warning' })
-      if (crossResult.value) {
-        crossResult.value = {
-          ...crossResult.value,
-          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-        }
-      }
-      clearCardDirty(id)
+      removeCrossSuggestion(id)
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     } else {
       toast.add({
@@ -598,58 +620,57 @@ const drawerDescription = computed(() =>
 )
 
 const crossGroupsList = computed(() => {
-  const groups: {
-    key: string
-    items: DreamSuggestionView[]
-    showHead: boolean
-    title: string
-    icon: string
-    desc?: string
-  }[] = []
-  const hasRelated = relatedCrossSuggestions.value.length > 0
-  if (directCrossSuggestions.value.length) {
-    groups.push({
-      key: 'direct',
-      items: directCrossSuggestions.value,
-      showHead: hasRelated,
-      title: t('memories.tidy.crossDirectHeading'),
-      icon: icons.links,
-    })
-  }
-  if (hasRelated) {
-    groups.push({
-      key: 'related',
-      items: relatedCrossSuggestions.value,
-      showHead: true,
-      title: t('memories.tidy.crossRelatedHeading'),
-      icon: icons.updateDoc,
-      desc: t('memories.tidy.crossRelatedDesc'),
-    })
-  }
-  return groups
+  const { direct, related } = crossSuggestionGroups.value
+  const hasRelated = related.length > 0
+  return [
+    ...(direct.length
+      ? [
+          {
+            key: 'direct',
+            items: direct,
+            showHead: hasRelated,
+            title: t('memories.tidy.crossDirectHeading'),
+            icon: icons.links,
+          },
+        ]
+      : []),
+    ...(hasRelated
+      ? [
+          {
+            key: 'related',
+            items: related,
+            showHead: true,
+            title: t('memories.tidy.crossRelatedHeading'),
+            icon: icons.updateDoc,
+            desc: t('memories.tidy.crossRelatedDesc'),
+          },
+        ]
+      : []),
+  ]
 })
 
 type TidyPartKey = keyof typeof parts
 const partChecks = computed<{ key: TidyPartKey; label: string }[]>(() => {
   const res = tidyResult.value
+  const d = tidyDiff.value
   if (!res) return []
   return [
-    hasTitleChange.value && { key: 'title' as const, label: t('memories.tidy.partTitle') },
-    hasSummaryChange.value && {
+    d.title && { key: 'title' as const, label: t('memories.tidy.partTitle') },
+    d.summary && {
       key: 'summary' as const,
       label: res.proposed.summary?.trim()
         ? t('memories.tidy.partSummaryUpdate')
         : t('memories.tidy.partSummaryClear'),
     },
-    hasTopicsChange.value && { key: 'topics' as const, label: t('memories.tidy.partTopics') },
-    hasDisclosureChange.value && {
+    d.topics && { key: 'topics' as const, label: t('memories.tidy.partTopics') },
+    d.disclosure && {
       key: 'disclosure' as const,
       label: res.proposed.disclosure?.trim()
         ? t('memories.tidy.partRecallCueUpdate')
         : t('memories.tidy.partRecallCueClear'),
     },
-    hasContentChange.value && { key: 'content' as const, label: t('memories.tidy.partContent') },
-    hasArchivedNotes.value &&
+    d.content && { key: 'content' as const, label: t('memories.tidy.partContent') },
+    d.archived &&
       parts.content && {
         key: 'archivedNotes' as const,
         label: t('memories.tidy.partArchivedNotes', { count: res.proposed.archivedNotes.length }),
@@ -661,7 +682,7 @@ const guardCopy = computed(() => {
   const intg = tidyResult.value?.integrity
   const d = lengthDelta.value
   return {
-    status: hasMissingRefs.value
+    status: tidyDiff.value.missingRefs
       ? t('memories.tidy.guardMissingRefs')
       : intg?.severeShrink
         ? t('memories.tidy.guardSevereShrink')
@@ -692,7 +713,9 @@ const crossCopy = computed(() => {
           created: res.createdCount,
         })
       : '',
-    relatedTag: t('memories.tidy.crossRelatedTag', { count: relatedCrossSuggestions.value.length }),
+    relatedTag: t('memories.tidy.crossRelatedTag', {
+      count: crossSuggestionGroups.value.related.length,
+    }),
     emptyTitle: hasWarn
       ? t('memories.tidy.crossEmptyPartialTitle')
       : t('memories.tidy.crossEmptyCleanTitle'),
@@ -709,7 +732,7 @@ const crossCopy = computed(() => {
     side="right"
     :title="drawerTitle"
     :description="drawerDescription"
-    :dismissible="!isBusy && !discardConfirmOpen && !hasUnsavedState"
+    :dismissible="!isBusy && !discardConfirmOpen && !captureState.open && !hasUnsavedState"
     :close="!isBusy"
     :ui="{
       content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px]',
@@ -790,53 +813,24 @@ const crossCopy = computed(() => {
               </UButton>
             </template>
           </NoteLine>
-          <NoteLine
+          <SecretWarningList
             v-if="tidyResult.secretWarnings?.length"
-            tone="warning"
-            flush
-            :icon="icons.shieldAlert"
-          >
-            {{ t('memories.tidy.plainCredWarning', { count: tidyResult.secretWarnings.length }) }}
-            <template #detail>
-              <span class="secret-warn-list">
-                <span
-                  v-for="(w, idx) in tidyResult.secretWarnings"
-                  :key="idx"
-                  class="secret-warn-item"
-                >
-                  <span class="secret-warn-label">{{ w.label }}</span>
-                  <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                  <code v-if="w.maskedSnippet" class="secret-warn-code font-mono">
-                    {{ w.maskedSnippet }}
-                  </code>
-                </span>
-              </span>
-            </template>
-            <template #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.edit"
-                @click="openEditorForSecrets"
-              >
-                {{ t('memories.tidy.editAndSaveCred') }}
-              </UButton>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.credentials"
-                :to="{ name: 'credentials', query: { new: '1' } }"
-                @click="open = false"
-              >
-                {{ t('memories.tidy.newCred') }}
-              </UButton>
-            </template>
-          </NoteLine>
+            :warnings="tidyResult.secretWarnings"
+            :source-content="tidyResult.before.content"
+            :source-title="entryTitle"
+            :source-realms="resolvedEntryRealms"
+            :existing-credentials="existingCredentials"
+            compact
+            :disabled="applying || staging || refreshingVersion"
+            @locate="onLocateTidyWarning"
+            @convert="onConvertTidyWarning"
+          />
 
+          <p v-if="!tidyResult.needed && tidyResult.secretWarnings?.length" class="reason-line">
+            {{ tidyResult.reason }}
+          </p>
           <EmptyState
-            v-if="!tidyResult.needed"
+            v-else-if="!tidyResult.needed"
             :icon="icons.shieldCheck"
             tone="success"
             :title="t('memories.tidy.alreadyCleanTitle')"
@@ -880,33 +874,31 @@ const crossCopy = computed(() => {
               </div>
             </div>
 
-            <div v-if="hasTitleChange && parts.title" class="k-compare-strip">
+            <div v-if="tidyDiff.title && parts.title" class="k-compare-strip">
               <span class="strip-label">{{ t('memories.tidy.compareTitleLabel') }}</span>
               <span class="k-compare-old">{{ tidyResult.before.title }}</span>
               <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
               <span class="k-compare-new">{{ tidyResult.proposed.title }}</span>
             </div>
 
-            <div v-if="hasSummaryChange && parts.summary" class="k-callout summary-box">
-              <template v-if="tidyResult.proposed.summary?.trim()">
-                <span class="strip-label">
-                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.proposedSummaryLabel') }}</span>
-                </span>
-                <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
-              </template>
-              <template v-else>
-                <span class="strip-label">
-                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.clearSummaryLabel') }}</span>
-                </span>
-                <p v-if="tidyResult.before.summary?.trim()" class="summary-cleared">
-                  <span class="k-compare-old">{{ tidyResult.before.summary }}</span>
-                </p>
-              </template>
+            <div v-if="tidyDiff.summary && parts.summary" class="k-callout summary-box">
+              <span class="strip-label">
+                <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
+                <span>{{
+                  tidyResult.proposed.summary?.trim()
+                    ? t('memories.tidy.proposedSummaryLabel')
+                    : t('memories.tidy.clearSummaryLabel')
+                }}</span>
+              </span>
+              <p v-if="tidyResult.proposed.summary?.trim()" class="summary-text">
+                {{ tidyResult.proposed.summary }}
+              </p>
+              <p v-else-if="tidyResult.before.summary?.trim()" class="summary-cleared">
+                <span class="k-compare-old">{{ tidyResult.before.summary }}</span>
+              </p>
             </div>
 
-            <div v-if="hasTopicsChange && parts.topics" class="k-compare-strip">
+            <div v-if="tidyDiff.topics && parts.topics" class="k-compare-strip">
               <span class="strip-label">
                 <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
                 <span>{{ t('memories.tidy.compareTopicsLabel') }}</span>
@@ -928,36 +920,38 @@ const crossCopy = computed(() => {
               </span>
             </div>
 
-            <div v-if="hasDisclosureChange && parts.disclosure" class="k-callout summary-box">
-              <template v-if="tidyResult.proposed.disclosure?.trim()">
-                <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.proposedRecallCueLabel') }}</span>
-                </span>
-                <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
-              </template>
-              <template v-else>
-                <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.clearRecallCueLabel') }}</span>
-                </span>
-                <p v-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
-                  <span class="k-compare-old">{{ tidyResult.before.disclosure }}</span>
-                </p>
-              </template>
+            <div v-if="tidyDiff.disclosure && parts.disclosure" class="k-callout summary-box">
+              <span class="strip-label">
+                <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
+                <span>{{
+                  tidyResult.proposed.disclosure?.trim()
+                    ? t('memories.tidy.proposedRecallCueLabel')
+                    : t('memories.tidy.clearRecallCueLabel')
+                }}</span>
+              </span>
+              <p v-if="tidyResult.proposed.disclosure?.trim()" class="summary-text">
+                {{ tidyResult.proposed.disclosure }}
+              </p>
+              <p v-else-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
+                <span class="k-compare-old">{{ tidyResult.before.disclosure }}</span>
+              </p>
             </div>
 
             <div
-              v-if="hasContentChange && parts.content"
+              v-if="tidyDiff.content && parts.content"
               class="k-guard tabular-nums"
               :class="
-                hasMissingRefs ? 'is-err' : tidyResult.integrity.severeShrink ? 'is-warn' : 'is-ok'
+                tidyDiff.missingRefs
+                  ? 'is-err'
+                  : tidyResult.integrity.severeShrink
+                    ? 'is-warn'
+                    : 'is-ok'
               "
             >
               <span class="guard-status">
                 <UIcon
                   :name="
-                    hasMissingRefs
+                    tidyDiff.missingRefs
                       ? icons.shieldAlert
                       : tidyResult.integrity.severeShrink
                         ? icons.warning
@@ -968,13 +962,14 @@ const crossCopy = computed(() => {
                 />
                 {{ guardCopy.status }}
               </span>
-              <span v-if="showLinksMeta" class="guard-meta">{{ guardCopy.links }}</span>
-              <span v-if="showCredsMeta" class="guard-meta">{{ guardCopy.creds }}</span>
+              <span v-if="tidyDiff.showLinks" class="guard-meta">{{ guardCopy.links }}</span>
+              <span v-if="tidyDiff.showCreds" class="guard-meta">{{ guardCopy.creds }}</span>
               <span v-if="lengthDelta" class="guard-meta">{{ guardCopy.length }}</span>
             </div>
 
             <DiffViewer
-              v-if="hasContentChange && parts.content"
+              v-if="tidyDiff.content && parts.content"
+              ref="diffViewerRef"
               :before="tidyResult.before.content"
               :after="tidyResult.proposed.content"
               :context="3"
@@ -983,7 +978,7 @@ const crossCopy = computed(() => {
             />
 
             <details
-              v-if="hasArchivedNotes && parts.content && parts.archivedNotes"
+              v-if="tidyDiff.archived && parts.content && parts.archivedNotes"
               class="k-disclosure archived-box"
             >
               <summary class="archived-head">
@@ -1019,7 +1014,7 @@ const crossCopy = computed(() => {
             <span class="cross-meta-summary">
               <UIcon :name="icons.links" class="k-icon-14 k-icon-muted" aria-hidden="true" />
               <span>{{ crossCopy.summary }}</span>
-              <span v-if="relatedCrossSuggestions.length > 0" class="k-tag">
+              <span v-if="crossSuggestionGroups.related.length > 0" class="k-tag">
                 <UIcon :name="icons.updateDoc" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                 <span>{{ crossCopy.relatedTag }}</span>
               </span>
@@ -1073,6 +1068,7 @@ const crossCopy = computed(() => {
                   @apply="onApplyCrossSuggestion"
                   @dismiss="onDismissCrossSuggestion"
                   @dirty-change="(d) => onCardDirtyChange(item.id, d)"
+                  @credential-extracted="onCrossCredentialExtracted"
                 />
               </div>
             </section>
@@ -1137,31 +1133,66 @@ const crossCopy = computed(() => {
     @confirm="confirmDiscardAndClose"
     @close="discardConfirmOpen = false"
   />
+
+  <TypedCredentialCaptureModal
+    v-model:open="captureState.open"
+    :finding="captureState.finding"
+    :warning="captureState.warning"
+    :warning-index="captureState.warningIndex"
+    :recommendation="captureState.recommendation"
+    :queue-total="captureQueueTotal"
+    :queue-index="captureState.processedCount"
+    :has-next="captureHasNext"
+    :source-content="tidyResult?.before.content ?? ''"
+    :source-title="entryTitle"
+    :source-realms="resolvedEntryRealms"
+    :existing-credentials="existingCredentials"
+    :has-master-key="hasMasterKey"
+    :target-short-id="shortId"
+    :expected-version="tidyResult?.baseVersion"
+    :submit-handler="handleExtractEntryCredential"
+    @completed="onTidySecretConverted"
+  />
 </template>
 
 <style scoped>
-.drawer-body {
+.drawer-body,
+.progress-panel,
+.archived-list,
+.cross-groups,
+.cross-group,
+.cross-group-head {
   display: flex;
   flex-direction: column;
+}
+.drawer-body {
   gap: 14px;
 }
 .progress-panel {
-  display: flex;
-  flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-muted);
 }
-.progress-head {
+.progress-head,
+.foot-actions {
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+.progress-head {
   justify-content: space-between;
   gap: 12px;
 }
-.progress-title {
+.progress-title,
+.strip-label,
+.part-check,
+.guard-status,
+.cross-meta-summary {
   display: inline-flex;
   align-items: center;
+}
+.progress-title {
   gap: 6px;
   font-size: 14px;
   font-weight: 500;
@@ -1173,7 +1204,8 @@ const crossCopy = computed(() => {
   color: var(--ui-text);
 }
 .fix-strip,
-.partial-bar {
+.partial-bar,
+.cross-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1183,9 +1215,11 @@ const crossCopy = computed(() => {
   background: var(--ui-bg-muted);
   font-size: 13px;
 }
+.cross-meta {
+  justify-content: space-between;
+  color: var(--ui-text-toned);
+}
 .strip-label {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
   font-size: 12px;
   color: var(--ui-text-muted);
@@ -1194,10 +1228,6 @@ const crossCopy = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-}
-.part-check {
-  display: inline-flex;
-  align-items: center;
 }
 .compare-arrow {
   color: var(--ui-text-dimmed);
@@ -1212,8 +1242,6 @@ const crossCopy = computed(() => {
   line-height: 1.6;
 }
 .guard-status {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   font-weight: 500;
 }
@@ -1241,8 +1269,6 @@ const crossCopy = computed(() => {
   transform: rotate(90deg);
 }
 .archived-list {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
   padding: 8px 12px 10px;
 }
@@ -1251,37 +1277,17 @@ const crossCopy = computed(() => {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.cross-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 13px;
-  color: var(--ui-text-toned);
-}
 .cross-meta-summary {
-  display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px 8px;
 }
 .cross-groups {
-  display: flex;
-  flex-direction: column;
   gap: 20px;
 }
 .cross-group {
-  display: flex;
-  flex-direction: column;
   gap: 12px;
 }
 .cross-group-head {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
 }
 .cross-group-desc {
@@ -1296,38 +1302,6 @@ const crossCopy = computed(() => {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-}
-.foot-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.secret-warn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-}
-.secret-warn-item {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-.secret-warn-label {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-warn-loc {
-  color: var(--ui-text-muted);
-}
-.secret-warn-code {
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
 }
 @media (pointer: coarse) {
   .part-check {

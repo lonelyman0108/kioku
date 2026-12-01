@@ -1,7 +1,10 @@
 import {
   CREDENTIAL_FIELDS_MAX,
-  CREDENTIAL_TEMPLATES,
+  CREDENTIAL_PRESETS,
   CredentialFieldName,
+  formatCredentialFieldPlaceholder,
+  inferImplicitPrimaryField,
+  isCompositeCredential,
   localizeContractMessage,
   normalizeSlugList,
   type ApiKeyView,
@@ -70,10 +73,19 @@ export function validateCredentialEditRows(
   for (const row of rows) {
     if (row.existingKey) {
       if (!row.existingUnloaded && !row.value.length) continue
-      if (seenNames.has(row.existingKey)) {
-        return t('credentialsHelper.duplicateField', { name: row.existingKey })
+      const targetName =
+        row.existingUnloaded && !row.value.length ? row.existingKey : row.name.trim().toLowerCase()
+      const nameCheck = CredentialFieldName.safeParse(targetName)
+      if (!nameCheck.success) {
+        const rawMsg = nameCheck.error.issues[0]?.message
+        return rawMsg
+          ? localizeContractMessage(rawMsg, activeLocale.value)
+          : t('credentialsHelper.invalidFieldName')
       }
-      seenNames.add(row.existingKey)
+      if (seenNames.has(targetName)) {
+        return t('credentialsHelper.duplicateField', { name: targetName })
+      }
+      seenNames.add(targetName)
       effectiveFieldCount++
       continue
     }
@@ -100,16 +112,20 @@ export function validateCredentialEditRows(
   return null
 }
 
-// 构建编辑态 PATCH 所需的字段更新、元数据、删除清单与变动统计，防止未加载字段被误删，并支持移除后重建同名字段
+// 构建编辑态 PATCH 所需的字段更新、元数据、删除清单与变动统计，防止未加载字段被误删，支持重命名与重建同名字段
 export function buildCredentialUpdateFields(
-  cred: Pick<CredentialMeta, 'kind' | 'primaryField' | 'fieldMeta'>,
+  cred: Pick<CredentialMeta, 'fieldMeta'> & {
+    kind?: CredentialKind
+    primaryField?: string
+  },
   rows: readonly EditableCredentialFieldRow[],
-  requestedPrimaryField: string,
-  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
+  resolveFieldLabel: (fieldName: string, explicitLabel?: string) => string = (name, explicit) =>
+    explicit?.trim() || name,
 ): CredentialUpdateFieldsPlan {
   const origMetaMap = new Map(cred.fieldMeta.map((f) => [f.name, f]))
   const fieldsToSet: Record<string, string> = {}
   const fieldMeta: CredentialFieldMeta[] = []
+  const renamedFrom = new Set<string>()
   let touchedFieldCount = 0
 
   for (const row of rows) {
@@ -117,39 +133,54 @@ export function buildCredentialUpdateFields(
       if (!row.existingUnloaded && !row.value) {
         continue
       }
-      const nextLabel = row.label.trim() || resolveFieldLabel(cred.kind, row.existingKey)
+      const targetName =
+        row.existingUnloaded && !row.value ? row.existingKey : row.name.trim().toLowerCase()
+      if (!targetName) continue
+      const renamed = targetName !== row.existingKey
+      const orig = origMetaMap.get(row.existingKey)
+      const trimmedLabel = row.label.trim()
+      const nextLabel = trimmedLabel || resolveFieldLabel(targetName)
       const nextMultiline = row.multiline || row.value.includes('\n')
       fieldMeta.push({
-        name: row.existingKey,
+        name: targetName,
         label: nextLabel,
         secret: row.secret,
         ...(nextMultiline ? { multiline: true } : {}),
       })
 
-      const orig = origMetaMap.get(row.existingKey)
+      const origLabel = orig?.label?.trim() ?? ''
       const metaChanged = Boolean(
-        orig && (orig.secret !== row.secret || Boolean(orig.multiline) !== nextMultiline),
+        orig &&
+        (orig.secret !== row.secret ||
+          Boolean(orig.multiline) !== nextMultiline ||
+          origLabel !== trimmedLabel),
       )
       let valueChanged = false
-      if (row.existingUnloaded) {
+      if (renamed) {
+        renamedFrom.add(row.existingKey)
         if (row.value.length > 0) {
-          fieldsToSet[row.existingKey] = row.value
+          fieldsToSet[targetName] = row.value
+          valueChanged = true
+        }
+      } else if (row.existingUnloaded) {
+        if (row.value.length > 0) {
+          fieldsToSet[targetName] = row.value
           valueChanged = true
         }
       } else if (row.originalPlainValue === null || row.value !== row.originalPlainValue) {
         if (row.value.length > 0) {
-          fieldsToSet[row.existingKey] = row.value
+          fieldsToSet[targetName] = row.value
           valueChanged = true
         }
       }
-      if (metaChanged || valueChanged) touchedFieldCount++
+      if (renamed || metaChanged || valueChanged) touchedFieldCount++
     } else {
       const cleanName = row.name.trim().toLowerCase()
       if (!cleanName || !row.value) continue
       fieldsToSet[cleanName] = row.value
       fieldMeta.push({
         name: cleanName,
-        label: row.label.trim() || resolveFieldLabel(cred.kind, cleanName),
+        label: row.label.trim() || resolveFieldLabel(cleanName),
         secret: row.secret,
         ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
       })
@@ -162,14 +193,11 @@ export function buildCredentialUpdateFields(
   for (const orig of cred.fieldMeta) {
     if (!keptNames.has(orig.name) && !removeFields.includes(orig.name)) {
       removeFields.push(orig.name)
-      touchedFieldCount++
+      if (!renamedFrom.has(orig.name)) touchedFieldCount++
     }
   }
 
-  const normalizedPrimary = requestedPrimaryField.trim().toLowerCase()
-  const primaryField = keptNames.has(normalizedPrimary)
-    ? normalizedPrimary
-    : (fieldMeta[0]?.name ?? cred.primaryField)
+  const primaryField = inferImplicitPrimaryField(fieldMeta)
 
   return {
     fieldsToSet,
@@ -371,7 +399,7 @@ export function suggestCapturePreset(
     kind: match.kind,
     slug: dedupeSlug(baseSlug, existingSlugs),
     label,
-    field: match.suggestedField || CREDENTIAL_TEMPLATES[match.kind].defaultPrimaryField,
+    field: match.suggestedField || CREDENTIAL_PRESETS[match.kind].defaultPrimaryField,
     multiline,
     secret: true,
   }
@@ -399,40 +427,46 @@ export function maskSecretSnippet(raw: string): string {
 }
 
 export function formatCredentialPlaceholder(
-  cred: Pick<CredentialMeta, 'slug' | 'primaryField'>,
+  cred: Pick<CredentialMeta, 'slug'> & {
+    fieldMeta?: readonly CredentialFieldMeta[]
+    primaryField?: string
+  },
   fieldName?: string | null,
 ): string {
-  if (!fieldName || fieldName === cred.primaryField) {
-    return placeholderOf(cred.slug)
-  }
-  return placeholderOf(cred.slug, fieldName)
+  const cleanField = fieldName?.trim()
+  if (!cleanField) return placeholderOf(cred.slug)
+  return formatCredentialFieldPlaceholder(cred.slug, cleanField, cred.fieldMeta?.length ?? 1)
 }
 
-const DEFAULT_ENV_BY_KIND: Record<CredentialKind, { env: string; cmd: string }> = {
-  database: { env: 'DATABASE_URL', cmd: 'psql "$DATABASE_URL"' },
-  api: { env: 'API_TOKEN', cmd: 'env' },
-  ssh: { env: 'SSH_PRIVATE_KEY', cmd: 'env' },
-  login: { env: 'LOGIN_PASSWORD', cmd: 'env' },
-  secret: { env: 'CRED_VALUE', cmd: 'env' },
+function toEnvVarName(raw: string): string {
+  const clean = raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  if (!clean) return 'CRED_VALUE'
+  return /^[0-9]/.test(clean) ? `CRED_${clean}` : clean
 }
 
 export function buildKiokuRunCommand(
-  cred: Pick<CredentialMeta, 'slug' | 'kind' | 'primaryField'>,
+  cred: Pick<CredentialMeta, 'slug'> & {
+    fieldMeta?: readonly CredentialFieldMeta[]
+    kind?: CredentialKind
+    primaryField?: string
+  },
   fieldName?: string | null,
 ): string {
-  const isDefault = !fieldName || fieldName === cred.primaryField
-  const preset = DEFAULT_ENV_BY_KIND[cred.kind]
-  const ref = isDefault ? cred.slug : `${cred.slug}#${fieldName}`
-  const rawEnv = isDefault
-    ? preset.env
-    : `${cred.slug}_${fieldName}`
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-  const envVar = !rawEnv ? 'CRED_VALUE' : /^[0-9]/.test(rawEnv) ? `CRED_${rawEnv}` : rawEnv
-  const cmd = isDefault ? preset.cmd : 'env'
-  return `kioku run -e ${envVar}=${ref} -- ${cmd}`
+  const meta = cred.fieldMeta ?? []
+  if (!isCompositeCredential({ fieldMeta: meta })) {
+    const envVar = toEnvVarName(cred.slug)
+    return `kioku run -e ${envVar}=${cred.slug} -- env`
+  }
+  const requested = fieldName?.trim().toLowerCase()
+  const resolvedField = requested || inferImplicitPrimaryField(meta)
+  const envVar = toEnvVarName(`${cred.slug}_${resolvedField}`)
+  return `kioku run -e ${envVar}=${cred.slug}#${resolvedField} -- env`
 }
+
+export const buildCredentialRunCommand = buildKiokuRunCommand
 
 export function replaceMatchAtRange(
   source: string,

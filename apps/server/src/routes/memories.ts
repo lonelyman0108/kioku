@@ -11,6 +11,8 @@ import {
   EntryListQuery,
   EntryListResponse,
   ErrorResponse,
+  ExtractCredentialRequest,
+  ExtractCredentialResponse,
   HygieneSweepApplyRequest,
   HygieneSweepApplyResponse,
   HygieneSweepPreviewResponse,
@@ -175,6 +177,19 @@ const singleCrossCheckRoute = createRoute({
   responses: { 200: jsonResponse('查重与关联结果', SingleCrossCheckResponse), ...errors },
 })
 
+const extractCredentialRoute = createRoute({
+  method: 'post',
+  path: '/console/entries/{shortId}/extract-credential',
+  tags: ['console'],
+  summary: '原子创建或更新托管凭据，将记忆正文中的明文替换为凭据占位符并同步相关待处理建议',
+  request: { params: ShortIdParams, body: jsonBody(ExtractCredentialRequest) },
+  responses: {
+    200: jsonResponse('已提取并替换', ExtractCredentialResponse),
+    ...errors,
+    503: jsonResponse('未配置主密钥', ErrorResponse),
+  },
+})
+
 export function memoryRoutes(entries: EntryService) {
   return router()
     .openapi(listRoute, async (c) =>
@@ -328,4 +343,11 @@ export function memoryRoutes(entries: EntryService) {
         200,
       ),
     )
+    .openapi(extractCredentialRoute, async (c) => {
+      const { shortId } = c.req.valid('param')
+      const body = c.req.valid('json')
+      const result = await entries.extractCredentialFromEntry(shortId, body, localeOf(c))
+      c.header('Cache-Control', 'no-store')
+      return c.json(result, 200)
+    })
 }

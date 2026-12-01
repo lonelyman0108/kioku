@@ -21,6 +21,7 @@ import { CaptureAbortedError } from './capture'
 import { toPromptItem } from './dream'
 import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import { mergeSecretWarnings, scanDeterministicWarnings } from './secretScan'
 
 const SINGLE_TIDY_CONTENT_LIMIT = 16_000
 const SINGLE_TIDY_TIMEOUT_MS = 240_000
@@ -198,8 +199,13 @@ export async function previewSingleTidy(
   }
 
   const hasPreCleanDiff = preCleanedContent !== target.content
-  if (evaluated.status === 'not_needed') {
-    if (!hasPreCleanDiff && preCleanedFixes.length === 0) {
+  if (evaluated.status === 'not_needed' || evaluated.status === 'secrets_only') {
+    const secretWarnings = mergeSecretWarnings(
+      scanDeterministicWarnings(preCleanedContent, locale),
+      evaluated.status === 'secrets_only' ? evaluated.secretWarnings : [],
+      preCleanedContent,
+    )
+    if (!hasPreCleanDiff && preCleanedFixes.length === 0 && secretWarnings.length === 0) {
       if (options.signal?.aborted) throw new CaptureAbortedError(locale)
       if (typeof db.transaction === 'function') {
         await markTidyCheckedVersion(db, target.id, target.version)
@@ -212,7 +218,9 @@ export async function previewSingleTidy(
       needed: hasPreCleanDiff,
       reason: hasPreCleanDiff
         ? t(locale, 'agent.dream.singleTidyNotNeededPrecleaned')
-        : t(locale, 'agent.dream.singleTidyNotNeededClean'),
+        : secretWarnings.length > 0
+          ? t(locale, 'agent.dream.singleTidySecretsFound')
+          : t(locale, 'agent.dream.singleTidyNotNeededClean'),
       preCleanedFixes,
       before: {
         title: target.title,
@@ -233,6 +241,7 @@ export async function previewSingleTidy(
         archivedNotes: [],
       },
       integrity,
+      ...(secretWarnings.length ? { secretWarnings } : {}),
     }
   }
 
@@ -250,6 +259,12 @@ export async function previewSingleTidy(
     throw new MemoryError(422, t(locale, 'agent.dream.singleTidyMissingRefs', { refs }))
   }
 
+  const secretWarnings = mergeSecretWarnings(
+    scanDeterministicWarnings(finalContent, locale),
+    prop.secretWarnings ?? [],
+    finalContent,
+  )
+
   const beforeTopicsNorm = normalizeSlugList(target.topics)
   const finalTopicsNorm = normalizeSlugList(finalTopics)
   const topicsChanged =
@@ -264,7 +279,7 @@ export async function previewSingleTidy(
     topicsChanged ||
     disclosureChanged
 
-  if (!actuallyChanged && preCleanedFixes.length === 0) {
+  if (!actuallyChanged && preCleanedFixes.length === 0 && secretWarnings.length === 0) {
     if (options.signal?.aborted) throw new CaptureAbortedError(locale)
     if (typeof db.transaction === 'function') {
       await markTidyCheckedVersion(db, target.id, target.version)
@@ -303,6 +318,6 @@ export async function previewSingleTidy(
       archivedNotes: prop.archivedNotes ?? [],
     },
     integrity,
-    ...(prop.secretWarnings?.length ? { secretWarnings: prop.secretWarnings } : {}),
+    ...(secretWarnings.length ? { secretWarnings } : {}),
   }
 }

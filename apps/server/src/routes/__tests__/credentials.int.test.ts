@@ -929,4 +929,102 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     })
     expect(noMasterRes.status).toBe(503)
   })
+
+  it('统一 KV 对象模型支持省略 kind/primaryField 创建、删字段自动重推内部 primaryField 及单字段裸 slug 直接解析', async () => {
+    const app = createTestApp(database, { masterKey: testMasterKey() })
+    const { cookie } = await createOwnerSession(database)
+
+    // 1) 单字段对象（自定义字段名 token，无 kind、无 primaryField）
+    const singleCreate = await app.request('/v1/console/credentials', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        slug: 'kv-single-tok',
+        label: 'KV 单值令牌',
+        fields: { token: 'kv_tok_secret_123' },
+        fieldMeta: [{ name: 'token', secret: true }],
+        allowedRealms: ['work'],
+      }),
+    })
+    expect(singleCreate.status).toBe(201)
+    const singleMeta = CredentialMeta.parse(await singleCreate.json())
+    expect(singleMeta.primaryField).toBe('token')
+    expect(singleMeta.fieldMeta).toEqual([{ name: 'token', secret: true }])
+
+    // 2) 多字段对象（无 kind、无 primaryField）：静默推导首个 secret=true 字段为内部 primaryField
+    const multiCreate = await app.request('/v1/console/credentials', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        slug: 'kv-multi-svc',
+        label: 'KV 多字段服务',
+        fields: {
+          host: 'svc.internal',
+          api_key: 'kv_api_key_primary',
+          backup_secret: 'kv_backup_secret',
+        },
+        fieldMeta: [
+          { name: 'host', secret: false },
+          { name: 'api_key', secret: true },
+          { name: 'backup_secret', secret: true },
+        ],
+        allowedRealms: ['work'],
+      }),
+    })
+    expect(multiCreate.status).toBe(201)
+    const multiMeta = CredentialMeta.parse(await multiCreate.json())
+    expect(multiMeta.primaryField).toBe('api_key')
+
+    // 3) 移除原 primaryField（不传 primaryField）：自动重推为剩余首个 secret=true 字段 backup_secret
+    const dropPrimary1 = await app.request(`/v1/console/credentials/${multiMeta.id}`, {
+      method: 'PATCH',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        removeFields: ['api_key'],
+      }),
+    })
+    expect(dropPrimary1.status).toBe(200)
+    const afterDrop1 = CredentialMeta.parse(await dropPrimary1.json())
+    expect(afterDrop1.primaryField).toBe('backup_secret')
+    expect(afterDrop1.fieldMeta.map((f) => f.name)).toEqual(['host', 'backup_secret'])
+
+    // 4) 再移除唯一 secret 字段后仅剩 host：自动重推为 host，绝不报错或悬空
+    const dropPrimary2 = await app.request(`/v1/console/credentials/${multiMeta.id}`, {
+      method: 'PATCH',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        removeFields: ['backup_secret'],
+      }),
+    })
+    expect(dropPrimary2.status).toBe(200)
+    const afterDrop2 = CredentialMeta.parse(await dropPrimary2.json())
+    expect(afterDrop2.primaryField).toBe('host')
+    expect(afterDrop2.fieldMeta).toEqual([{ name: 'host', secret: false }])
+
+    // 5) POST /v1/credentials/resolve 对单字段凭据裸 slug 直接返回唯一字段值
+    const workKey = await issueTestApiKey(database, {
+      allowedRealms: ['work'],
+      canResolveCredentials: true,
+    })
+    const resolveRes = await app.request('/v1/credentials/resolve', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        refs: [
+          { identifier: 'kv-single-tok' },
+          { identifier: 'kv-single-tok', field: 'token' },
+          { identifier: 'kv-multi-svc' },
+        ],
+      }),
+    })
+    expect(resolveRes.status).toBe(200)
+    expect(ResolveCredentialsResponse.parse(await resolveRes.json()).values).toEqual([
+      { identifier: 'kv-single-tok', field: 'value', value: 'kv_tok_secret_123' },
+      { identifier: 'kv-single-tok', field: 'token', value: 'kv_tok_secret_123' },
+      { identifier: 'kv-multi-svc', field: 'value', value: 'svc.internal' },
+    ])
+  })
 })

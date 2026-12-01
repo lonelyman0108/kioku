@@ -40,8 +40,8 @@ export const zhCNAgentPromptMessages = {
     '- 严禁编造任何密码、API Key 或令牌；原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 占位符必须完整保留。',
     '- target_short_ids 与 links[].target_short_id 必须全部取自下方提供的列表。',
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（realms 严禁放宽）。',
-    '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。',
-    '- secret_warnings 严禁原样输出完整明文密码或密钥，必须打码或仅标注所在小节。',
+    '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建议小写标识","suggested_fields":["相关字段名"],"location":"所在小节","line_start":12,"line_end":14,"anchor_text":"不含密文的键名或前缀锚点","masked_snippet":"仅保留前3字符并打码的短提示"}]（无法确定行号或字段时可省略对应可选键）；无疑似明文时省略。',
+    '- secret_warnings 严禁原样输出完整明文密码或密钥（含 label、location、anchor_text、suggested_slug 与 masked_snippet），必须打码或仅标注键名与所在小节。',
     '- 输出篇幅要求：单次调用最多输出 5 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），其余次要调整留待后续批次。',
   ].join('\n'),
 
@@ -56,6 +56,7 @@ export const zhCNAgentPromptMessages = {
     '- "mark_stale"：若某条已完全被另一条替代且无独立价值，输出 mark_stale。',
     '',
     '反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。不需要调整作用域或主题时直接省略对应字段，勿填占位空数组 []。',
+    '明文凭据排查：若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，请在对应建议中附带 "secret_warnings":[{"label":"类型说明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建议小写标识","suggested_fields":["相关字段名"],"location":"所在小节","line_start":12,"line_end":14,"anchor_text":"不含密文的键名或前缀锚点","masked_snippet":"仅保留前3字符并打码的短提示"}]；严禁原样输出完整明文。',
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -75,6 +76,7 @@ export const zhCNAgentPromptMessages = {
     '2. 若摘要包含值得长期沉淀的独立经验且不应揉进任何已有词条，则输出 "distill_episode" 提炼为新正式记忆；跨项目通用规则可显式传 projects: []（跨环境可传 envs: []，但绝不放宽 realms），简短高频工作流铁律可附 proposed_boot_mode: "full"（其余省略或 "none"）。',
     '3. 若摘要仅为一次性临时排错且未推翻既有记忆，输出 {"suggestions":[]}。',
     '4. 禁止将特定机器、局域网主机、本机路径/端口或单次环境特例泛化为全局或整个操作系统规则；提炼与更新时必须在 title、summary、disclosure 与正文中明确保留适用机器与前提条件，并在 envs 中避免给单机特例盲目打上过于宽泛的通用标签。',
+    '5. 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，请在对应建议中附带 "secret_warnings":[{"label":"类型说明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建议小写标识","suggested_fields":["相关字段名"],"location":"所在小节","line_start":12,"line_end":14,"anchor_text":"不含密文的键名或前缀锚点","masked_snippet":"仅保留前3字符并打码的短提示"}]；严禁原样输出完整明文。',
     '',
     '只输出 JSON：{"suggestions":[...]}。所有结论须提炼为稳定规则与防踩坑原因，严禁写入逐轮对话流水账；不调整作用域或主题时直接省略对应字段，勿填占位空数组 []。',
   ].join('\n'),
@@ -121,7 +123,7 @@ export const zhCNAgentPromptMessages = {
     '4. topics（可选）：将膨胀、杂乱、同义重复或含路径/句子的旧主题收敛为 1–5 个粗粒度小写分类标签（优先复用下方给出的库内高频主题参考，避免新造同义词；无须改动时可省略该字段）。',
     '5. disclosure（可选）：对于按需召回（boot_mode=none）或目录常驻（boot_mode=index）词条，若当前缺少触发场景或过于笼统，用 1 句简明描述「何时需要召回此记忆」（≤120 字）；已有清晰触发场景或全文常驻（boot_mode=full）词条可省略或填 null。',
     '6. archived_notes：每条只写精炼单行（≤200 字），日期已知时填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；无剥离历史时给 []。',
-    '7. secret_warnings（可选）：仅当正文存在疑似真实非示例的明文密码、密钥、令牌或含密码连接串时附带数组 [{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。严禁在 secret_warnings 中原样输出完整明文，必须打码或仅标注所在小节。',
+    '7. secret_warnings（可选）：仅当正文存在疑似真实非示例的明文密码、密钥、令牌或含密码连接串时附带数组 [{"label":"类型说明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建议小写标识","suggested_fields":["相关字段名"],"location":"所在小节","line_start":12,"line_end":14,"anchor_text":"不含密文的键名或前缀锚点","masked_snippet":"仅保留前3字符并打码的短提示"}]（即使 needed 为 false，若发现明文凭据也须附带 secret_warnings）；无疑似明文时省略。严禁在 secret_warnings 中原样输出完整明文，必须打码或仅标注键名与所在小节。',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

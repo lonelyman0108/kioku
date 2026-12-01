@@ -1,5 +1,16 @@
 import { z } from 'zod'
 
+import { AllowedRealms } from './auth'
+import {
+  CredentialDescription,
+  CredentialExtraFields,
+  CredentialFieldMetaList,
+  CredentialFieldName,
+  CredentialKind,
+  CredentialLabel,
+  CredentialMeta,
+  CredentialSlug,
+} from './credentials'
 import {
   ArchivedHistoryNote,
   BootMode,
@@ -15,7 +26,13 @@ import {
   SceneSlugList,
   TopicList,
 } from './entries'
-import { normalizeShortId, ShortId } from './links'
+import {
+  CREDENTIAL_FIELD_PATTERN,
+  CREDENTIAL_PLACEHOLDER_PREFIX,
+  CREDENTIAL_SLUG_PATTERN,
+  normalizeShortId,
+  ShortId,
+} from './links'
 import { ReasoningEffort } from './settings'
 
 export const DREAM_KINDS = [
@@ -26,6 +43,7 @@ export const DREAM_KINDS = [
   'tidy',
   'link_entries',
   'adjust_boot_mode',
+  'extract_credential',
 ] as const
 export const DreamSuggestionKind = z.enum(DREAM_KINDS).meta({ id: 'DreamSuggestionKind' })
 export type DreamSuggestionKind = z.infer<typeof DreamSuggestionKind>
@@ -38,6 +56,7 @@ export const DREAM_KIND_NAMES: Record<DreamSuggestionKind, string> = {
   tidy: '规范精简',
   link_entries: '补全双链',
   adjust_boot_mode: '调整常驻',
+  extract_credential: '提取凭据',
 }
 
 export const DREAM_MODES = ['standard', 'tidy', 'cross_memory'] as const
@@ -83,14 +102,61 @@ export type DreamApplyOutcome = z.infer<typeof DreamApplyOutcome>
 export const DREAM_SECRET_WARNINGS_MAX = 8
 export const DREAM_SECRET_WARNING_LABEL_MAX = 64
 export const DREAM_SECRET_WARNING_LOCATION_MAX = 80
+export const DREAM_SECRET_WARNING_ANCHOR_MAX = 80
 export const DREAM_SECRET_WARNING_SNIPPET_MAX = 48
+
+export const DREAM_SECRET_WARNING_SOURCES = ['deterministic', 'llm'] as const
+export const DreamSecretWarningSource = z.enum(DREAM_SECRET_WARNING_SOURCES)
+export type DreamSecretWarningSource = z.infer<typeof DreamSecretWarningSource>
 
 export const DreamSecretWarning = z.object({
   label: z.string().trim().min(1).max(DREAM_SECRET_WARNING_LABEL_MAX),
+  credentialKind: CredentialKind.optional(),
+  suggestedSlug: CredentialSlug.optional(),
+  suggestedFields: z.array(CredentialFieldName).max(12).optional(),
   location: z.string().trim().min(1).max(DREAM_SECRET_WARNING_LOCATION_MAX).optional(),
+  lineStart: z.number().int().min(1).max(100_000).optional(),
+  lineEnd: z.number().int().min(1).max(100_000).optional(),
+  anchorText: z.string().trim().min(1).max(DREAM_SECRET_WARNING_ANCHOR_MAX).optional(),
   maskedSnippet: z.string().trim().min(1).max(DREAM_SECRET_WARNING_SNIPPET_MAX).optional(),
+  source: DreamSecretWarningSource.optional(),
 })
 export type DreamSecretWarning = z.infer<typeof DreamSecretWarning>
+
+function isExactCredentialPlaceholder(value: string): boolean {
+  if (!value.startsWith(CREDENTIAL_PLACEHOLDER_PREFIX) || !value.endsWith('}}')) return false
+  const inner = value.slice(CREDENTIAL_PLACEHOLDER_PREFIX.length, -2)
+  const hashIdx = inner.indexOf('#')
+  if (hashIdx === -1) return CREDENTIAL_SLUG_PATTERN.test(inner)
+  if (inner.indexOf('#', hashIdx + 1) !== -1) return false
+  const slug = inner.slice(0, hashIdx)
+  const field = inner.slice(hashIdx + 1)
+  return CREDENTIAL_SLUG_PATTERN.test(slug) && CREDENTIAL_FIELD_PATTERN.test(field)
+}
+
+export const CredentialContentReplacement = z
+  .object({
+    start: z.number().int().min(0),
+    end: z.number().int().min(0),
+    placeholder: z.string().trim().min(1).max(160),
+  })
+  .superRefine((val, ctx) => {
+    if (val.end <= val.start) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['end'],
+        message: '替换区间结束位置必须大于起始位置',
+      })
+    }
+    if (!isExactCredentialPlaceholder(val.placeholder)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['placeholder'],
+        message: '替换内容必须为合法的凭据占位符',
+      })
+    }
+  })
+export type CredentialContentReplacement = z.infer<typeof CredentialContentReplacement>
 
 export const DREAM_STATUSES = ['pending', 'applied', 'rejected'] as const
 export const DreamSuggestionStatus = z.enum(DREAM_STATUSES)
@@ -581,5 +647,94 @@ export const ReviseSuggestionResponse = z.object({
   reason: z.string(),
   integrity: CaptureIntegrity,
   revisedEntryVersions: z.array(z.number().int().min(1)).optional(),
+  secretWarnings: z.array(DreamSecretWarning).max(DREAM_SECRET_WARNINGS_MAX).optional(),
 })
 export type ReviseSuggestionResponse = z.infer<typeof ReviseSuggestionResponse>
+
+// ---- 原子凭据提取与占位符替换契约 ----
+
+export const EXTRACT_CREDENTIAL_MODES = ['create', 'update'] as const
+export const ExtractCredentialMode = z.enum(EXTRACT_CREDENTIAL_MODES)
+export type ExtractCredentialMode = z.infer<typeof ExtractCredentialMode>
+
+export const ExtractCredentialRequest = z
+  .object({
+    mode: ExtractCredentialMode.default('create'),
+    credentialId: z.uuid().optional(),
+    slug: CredentialSlug.optional(),
+    label: CredentialLabel.optional(),
+    description: CredentialDescription.nullable().optional(),
+    kind: CredentialKind.optional(),
+    primaryField: CredentialFieldName.optional(),
+    fieldMeta: CredentialFieldMetaList.optional(),
+    fields: CredentialExtraFields,
+    allowedRealms: AllowedRealms.nullable().optional(),
+    targetShortId: ShortId.optional(),
+    expectedVersion: z.number().int().min(1).optional(),
+    replacements: z
+      .array(CredentialContentReplacement)
+      .min(1, '请至少提供一处替换区间')
+      .max(32, '一次最多 32 项'),
+    warningIndex: z
+      .number()
+      .int()
+      .min(0)
+      .max(DREAM_SECRET_WARNINGS_MAX - 1)
+      .optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.mode === 'create') {
+      if (!val.slug) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['slug'],
+          message: '请填写凭据标识',
+        })
+      }
+      if (!val.label) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['label'],
+          message: '请填写名称',
+        })
+      }
+    } else if (!val.credentialId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['credentialId'],
+        message: '请选择已有凭据',
+      })
+    }
+    if (Object.keys(val.fields).length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fields'],
+        message: '请至少填写一个凭据字段值',
+      })
+    }
+    const sorted = val.replacements
+      .map((r, index) => ({ start: r.start, end: r.end, index }))
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i]!.start < sorted[i - 1]!.end) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['replacements', sorted[i]!.index],
+          message: '替换区间不能重叠',
+        })
+        break
+      }
+    }
+  })
+export type ExtractCredentialRequest = z.infer<typeof ExtractCredentialRequest>
+
+export const ExtractCredentialResponse = z.object({
+  credential: CredentialMeta,
+  entryShortId: ShortId.optional(),
+  entryVersion: z.number().int().min(1).optional(),
+  replacedContent: z.string().optional(),
+  suggestion: DreamSuggestionView.nullable().optional(),
+  autoApplied: z.boolean().optional(),
+  affectedSuggestionIds: z.array(z.uuid()).optional(),
+})
+export type ExtractCredentialResponse = z.infer<typeof ExtractCredentialResponse>

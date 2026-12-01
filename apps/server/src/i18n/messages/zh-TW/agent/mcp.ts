@@ -83,15 +83,16 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.empty': '無可用憑證。',
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`（{label}）{realms}{desc}',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',
-  'agent.mcp.cred.primarySuffix': '，預設',
-  'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
-  'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
-  'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
+  'agent.mcp.cred.fieldItem': '`{name}`（{level}）',
+  'agent.mcp.cred.compositeFields': '  - 欄位：{fields}；參照：`{pattern}`',
+  'agent.mcp.cred.singleRef': '  - 參照：`{placeholder}`',
+  'agent.mcp.cred.singleRefWithField': '  - 參照：`{placeholder}`（欄位：`{name}`，{level}）',
+  'agent.mcp.cred.singleRefWithName': '  - 參照：`{placeholder}`（欄位：`{name}`）',
   'agent.mcp.cred.tip':
-    '提示：全部欄位值均加密託管，不可透過 MCP 讀取；執行命令時請用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯），記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+    '提示：全部欄位值均加密託管，不可透過 MCP 讀取；執行命令時單欄位憑證用 `kioku run -e VAR=<slug> -- <命令>`，多欄位憑證用 `kioku run -e VAR=<slug>#<field> -- <命令>`（不存在的欄位將直接報錯）；記憶正文分別寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
 
   'agent.mcp.patch.kind':
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
@@ -195,5 +196,5 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出目前存取金鑰允許使用的憑證識別碼、類型、可用欄位名稱（含明文/機密標註）與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
+    '列出目前存取金鑰允許使用的憑證識別碼、可用欄位名稱（含明文/機密標註）與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

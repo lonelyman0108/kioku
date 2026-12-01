@@ -17,6 +17,7 @@ import {
   EntryDetailResponse,
   EntryHistoryResponse,
   EntryListResponse,
+  ExtractCredentialResponse,
   HealthResponse,
   HygieneSweepApplyResponse,
   HygieneSweepPreviewResponse,
@@ -58,6 +59,7 @@ import {
   type EntryHistoryQuery,
   type EntryListQuery,
   type ExportDataRequest,
+  type ExtractCredentialRequest,
   type HygieneSweepApplyRequest,
   type ImportApplyRequest,
   type ImportPreviewRequest,
@@ -290,6 +292,11 @@ export const api = {
       schema: SingleCrossCheckResponse,
       signal,
     }),
+  extractEntryCredential: (shortId: string, body: ExtractCredentialRequest) =>
+    request('POST', `/console/entries/${encodeURIComponent(shortId)}/extract-credential`, {
+      body,
+      schema: ExtractCredentialResponse,
+    }),
 
   // 待处理整理建议
   inbox: () => request('GET', '/console/inbox', { schema: InboxResponse }),
@@ -310,6 +317,11 @@ export const api = {
       body,
       schema: ReviseSuggestionResponse,
       signal,
+    }),
+  extractSuggestionCredential: (id: string, body: ExtractCredentialRequest) =>
+    request('POST', `/console/inbox/${encodeURIComponent(id)}/extract-credential`, {
+      body,
+      schema: ExtractCredentialResponse,
     }),
   runDream: (body?: Partial<TriggerDreamRequest>) =>
     request('POST', '/console/dream/run', {

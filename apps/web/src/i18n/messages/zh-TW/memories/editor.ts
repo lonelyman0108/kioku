@@ -198,7 +198,7 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.insertCredFieldTitle': '插入 {placeholder}',
   'memories.editor.noMatchingCreds': '暫無符合憑證',
   'memories.editor.noCreds': '暫無憑證',
-  'memories.editor.captureSelection': '轉存選取內容',
+  'memories.editor.captureSelection': '選取轉為憑證',
   'memories.editor.captureSelectionTooltip': '將目前選取文字轉存為託管憑證並原地替換為預留位置',
   'memories.editor.captureSelectionDisabledTooltip': '先在正文選取一段敏感文字再轉存',
   'memories.editor.syncScroll': '同步捲動',
@@ -228,4 +228,8 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.deleteSoftTitle': '移入回收站？',
   'memories.editor.deletePermanentConsequence': '正文、歷史記錄與關聯連結將被永久清除，無法恢復。',
   'memories.editor.deleteSoftConsequence': '移入回收站後不再參與召回與啟動載入。',
+  'memories.editor.locatedLineToast': '已定位至第 {line} 行',
+  'memories.editor.locatedSecretBanner': '已定位至第 {line} 行，可直接轉為託管憑證並替換為佔位符。',
+  'memories.editor.locateLineMissing': '原記憶第 {line} 行已變化，請核對目前正文',
+  'memories.editor.toastCredentialExtracted': '已轉為憑證 {slug} 並替換為佔位符',
 } as const satisfies Record<keyof typeof zhCNMemoriesEditorMessages, string>

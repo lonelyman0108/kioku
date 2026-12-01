@@ -42,8 +42,8 @@ export const enAgentPromptMessages = {
     '- Never fabricate passwords, API keys, or tokens; preserve every existing [[m-xxxxxx]] wiki link and {{cred:...}} placeholder intact.',
     '- Every target_short_ids and links[].target_short_id MUST come from the provided list below.',
     '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] only when intentionally broadening across projects, environments, or clients (NEVER broaden realms).',
-    '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section","masked_snippet":"short masked preview keeping at most first 3 chars"}]; omit otherwise.',
-    '- NEVER echo raw plaintext secrets or keys in secret_warnings; always mask them or name only the section.',
+    '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","credential_kind":"login|api|database|ssh|secret","suggested_slug":"suggested-slug","suggested_fields":["field_name"],"location":"section","line_start":12,"line_end":14,"anchor_text":"safe key or prefix label without secret","masked_snippet":"masked preview keeping at most first 3 chars"}] (omit uncertain optional keys); omit otherwise.',
+    '- NEVER echo raw plaintext secrets or keys anywhere in secret_warnings (including label, location, anchor_text, suggested_slug, and masked_snippet); always mask them or report only safe key names and sections.',
     '- Output budget: emit at most 5 highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); leave minor adjustments for later runs.',
   ].join('\n'),
 
@@ -58,6 +58,7 @@ export const enAgentPromptMessages = {
     '- "mark_stale": When an entry is completely superseded with no independent value left.',
     '',
     'Anti-bloat guard: merged or updated content should distill rules, decisions, and rationales while removing repetition; never bloat or add chronological logs. Omit scope or topic fields when unchanged instead of emitting placeholder [].',
+    'Plaintext secret check: if reviewed content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords, attach "secret_warnings":[{"label":"type","credential_kind":"login|api|database|ssh|secret","suggested_slug":"suggested-slug","suggested_fields":["field_name"],"location":"section","line_start":12,"line_end":14,"anchor_text":"safe key or prefix label without secret","masked_snippet":"masked preview keeping at most first 3 chars"}] on the corresponding suggestion; never output raw plaintext secrets.',
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -77,6 +78,7 @@ export const enAgentPromptMessages = {
     '2. If the summary contains standalone lasting knowledge that does not belong inside any existing memory, output "distill_episode" to create a new formal memory; pass projects: [] for cross-project rules (or envs: [] for cross-env, NEVER widen realms), and attach proposed_boot_mode: "full" only for concise high-frequency core workflow rules (omit or use "none" otherwise).',
     '3. If the summary is only a one-off debugging session that does not alter existing memories, output {"suggestions":[]}.',
     '4. Never generalize a specific machine, LAN host, local path/port, or one-off setup into a global or OS-wide rule; preserve host and preconditions in title, summary, disclosure, and content, and avoid overly broad envs.',
+    '5. If reviewed content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords, attach "secret_warnings":[{"label":"type","credential_kind":"login|api|database|ssh|secret","suggested_slug":"suggested-slug","suggested_fields":["field_name"],"location":"section","line_start":12,"line_end":14,"anchor_text":"safe key or prefix label without secret","masked_snippet":"masked preview keeping at most first 3 chars"}] on the corresponding suggestion; never output raw plaintext secrets.',
     '',
     'Output JSON only: {"suggestions":[...]}. Write natural English for titles, summaries, change summaries, and reasons; distill stable rules and rationales without turn-by-turn logs; omit unchanged scope or topic fields instead of passing placeholder [].',
   ].join('\n'),
@@ -123,7 +125,7 @@ export const enAgentPromptMessages = {
     '4. topics (optional): converge bloated, noisy, duplicate, or path-like tags into 1-5 coarse lowercase tags (prefer reusing frequent library topics listed below to avoid synonyms; omit when unchanged).',
     '5. disclosure (optional): for on-demand (boot_mode=none) or index-pinned (boot_mode=index) entries with a missing or vague cue, write one concise sentence stating when to recall this memory (<=120 chars); omit or set null if already clear or boot_mode=full.',
     '6. archived_notes: concise single lines (<=200 chars), ISO 8601 date when known (e.g. 2026-10-21T00:00:00Z) or null when unknown; use [] if none.',
-    '7. secret_warnings (optional): include [{"label":"type","location":"section","masked_snippet":"masked preview keeping at most first 3 chars"}] ONLY if content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords; omit otherwise and never output raw secrets.',
+    '7. secret_warnings (optional): include [{"label":"type","credential_kind":"login|api|database|ssh|secret","suggested_slug":"suggested-slug","suggested_fields":["field_name"],"location":"section","line_start":12,"line_end":14,"anchor_text":"safe key or prefix label without secret","masked_snippet":"masked preview keeping at most first 3 chars"}] ONLY if content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords (include secret_warnings even when needed is false if plaintext secrets exist); omit otherwise and never output raw secrets.',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

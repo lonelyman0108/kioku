@@ -6,6 +6,7 @@ import {
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
   extractCredentialPlaceholders,
+  inferImplicitPrimaryField,
   normalizeSlugList,
   type CreateCredentialRequest,
   type CredentialFieldMeta,
@@ -32,7 +33,7 @@ import {
 import { decryptSecret, encryptSecret } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
-import { isUniqueViolation, withTx, type Db, type Tx } from '../db/client'
+import { isUniqueViolation, nowOf, withTx, type Db, type Tx } from '../db/client'
 import { credentials, entries } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
@@ -158,17 +159,20 @@ export function prepareCredentialWrite(
     if (Object.hasOwn(allFields, input.primaryField)) {
       primaryField = input.primaryField
     } else if (input.primaryField === templateDefault) {
-      primaryField = fieldMeta[0]!.name
+      primaryField = inferImplicitPrimaryField(fieldMeta, allFields)
     } else {
       throw new MemoryError(
         400,
         t(locale, 'cred.primaryFieldMissing', { field: input.primaryField }),
       )
     }
-  } else if (Object.hasOwn(allFields, templateDefault)) {
+  } else if (
+    (input.kind !== undefined || input.value !== undefined) &&
+    Object.hasOwn(allFields, templateDefault)
+  ) {
     primaryField = templateDefault
   } else {
-    primaryField = fieldMeta[0]!.name
+    primaryField = inferImplicitPrimaryField(fieldMeta, allFields)
   }
 
   const primaryValue = allFields[primaryField] ?? allFields[fieldMeta[0]!.name]!
@@ -259,15 +263,17 @@ export class CredentialService {
     return rows.map(toMeta)
   }
 
-  async create(
+  async createInTx(
+    tx: Tx,
     input: CreateCredentialRequest,
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<CredentialMeta> {
+    const now = nowOf(tx)
     const id = randomUUID()
     const prepared = prepareCredentialWrite(input, locale)
     const sealed = sealPayload(this.masterKey, id, prepared.payload, locale)
     try {
-      const [row] = await this.db
+      const [row] = await tx
         .insert(credentials)
         .values({
           id,
@@ -281,6 +287,8 @@ export class CredentialService {
           ciphertext: sealed.ciphertext,
           wrappedKey: sealed.wrappedKey,
           keyId: sealed.keyId,
+          createdAt: now,
+          updatedAt: now,
         })
         .returning()
       return toMeta(row!)
@@ -290,6 +298,13 @@ export class CredentialService {
       }
       throw err
     }
+  }
+
+  async create(
+    input: CreateCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CredentialMeta> {
+    return withTx(this.db, (tx) => this.createInTx(tx, input, locale))
   }
 
   private async applyUpdateInTx(
@@ -370,7 +385,6 @@ export class CredentialService {
         existing.fieldMeta,
       )
 
-      const templateDefault = defaultPrimaryFieldForKind(nextKind)
       if (input.primaryField !== undefined) {
         if (!Object.hasOwn(nextFields, input.primaryField)) {
           throw new MemoryError(
@@ -381,10 +395,8 @@ export class CredentialService {
         nextPrimaryField = input.primaryField
       } else if (Object.hasOwn(nextFields, existing.primaryField)) {
         nextPrimaryField = existing.primaryField
-      } else if (Object.hasOwn(nextFields, templateDefault)) {
-        nextPrimaryField = templateDefault
       } else {
-        nextPrimaryField = nextFieldMeta[0]!.name
+        nextPrimaryField = inferImplicitPrimaryField(nextFieldMeta, nextFields)
       }
 
       const payload: NormalizedCredentialPayload = {
@@ -435,20 +447,28 @@ export class CredentialService {
     return toMeta(updated)
   }
 
+  async updateInTx(
+    tx: Tx,
+    id: string,
+    input: UpdateCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CredentialMeta> {
+    const now = nowOf(tx)
+    const [existing] = await tx
+      .select()
+      .from(credentials)
+      .where(eq(credentials.id, id))
+      .for('update')
+    if (!existing) throw new MemoryError(404, t(locale, 'cred.notFound'))
+    return this.applyUpdateInTx(tx, now, existing, input, undefined, locale)
+  }
+
   async update(
     id: string,
     input: UpdateCredentialRequest,
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<CredentialMeta> {
-    return withTx(this.db, async (tx, now) => {
-      const [existing] = await tx
-        .select()
-        .from(credentials)
-        .where(eq(credentials.id, id))
-        .for('update')
-      if (!existing) throw new MemoryError(404, t(locale, 'cred.notFound'))
-      return this.applyUpdateInTx(tx, now, existing, input, undefined, locale)
-    })
+    return withTx(this.db, (tx) => this.updateInTx(tx, id, input, locale))
   }
 
   // 供命令行 kioku cred set 按标识新建或原地更新复合凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
@@ -765,9 +785,13 @@ export class CredentialService {
         const compositeRow = bySlug.get(`${ref.identifier}-${ref.field}`)
         if (compositeRow && canAccessCredential(scope, compositeRow)) {
           const payload = openCredentialPayload(this.masterKey, compositeRow, locale)
-          const resolvedValue = Object.hasOwn(payload.fields, compositeRow.primaryField)
-            ? payload.fields[compositeRow.primaryField]!
-            : payload.value
+          const compositeKeys = Object.keys(payload.fields)
+          const resolvedValue =
+            compositeKeys.length === 1
+              ? payload.fields[compositeKeys[0]!]!
+              : Object.hasOwn(payload.fields, compositeRow.primaryField)
+                ? payload.fields[compositeRow.primaryField]!
+                : payload.value
           values.push({
             identifier: ref.identifier,
             field: ref.field,
@@ -796,9 +820,13 @@ export class CredentialService {
         )
       }
       const payload = openCredentialPayload(this.masterKey, row, locale)
-      const resolvedValue = Object.hasOwn(payload.fields, row.primaryField)
-        ? payload.fields[row.primaryField]!
-        : payload.value
+      const fieldKeys = Object.keys(payload.fields)
+      const resolvedValue =
+        fieldKeys.length === 1
+          ? payload.fields[fieldKeys[0]!]!
+          : Object.hasOwn(payload.fields, row.primaryField)
+            ? payload.fields[row.primaryField]!
+            : payload.value
 
       values.push({
         identifier: ref.identifier,

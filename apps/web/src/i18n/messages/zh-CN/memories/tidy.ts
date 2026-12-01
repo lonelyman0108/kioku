@@ -95,4 +95,6 @@ export const zhCNMemoriesTidyMessages = {
     '本次已生成的规范整理预览尚未应用或暂存，关闭后预览结果将被丢弃。',
   'memories.tidy.discardPreviewLine2': '如需稍后统一核对，可先暂存至整理。',
   'memories.tidy.discardAction': '放弃并关闭',
+  'memories.tidy.secretConvertedToast': '已保存凭据 {slug} 并同步更新规范预览',
+  'memories.tidy.locateNotFoundToast': '未在预览差异中定位到对应行，可前往记忆编辑定位',
 } as const

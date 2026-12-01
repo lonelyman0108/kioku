@@ -6,6 +6,7 @@ import { ME_KEY, queryClient } from '../query'
 import {
   captureRoute,
   credentialRoute,
+  entryEditRoute,
   entryRoute,
   installGuards,
   modelUsageRoute,
@@ -61,6 +62,18 @@ describe('路由表与地址辅助函数', () => {
       'transfer',
     ])
     expect(entryRoute('m-ab2345')).toEqual({ name: 'memories', query: { id: 'm-ab2345' } })
+    expect(entryEditRoute('m-ab2345')).toEqual({
+      name: 'memories',
+      query: { id: 'm-ab2345', edit: '1' },
+    })
+    expect(entryEditRoute('m-ab2345', 14)).toEqual({
+      name: 'memories',
+      query: { id: 'm-ab2345', edit: '1', line: '14' },
+    })
+    expect(entryEditRoute('m-ab2345', 0)).toEqual({
+      name: 'memories',
+      query: { id: 'm-ab2345', edit: '1' },
+    })
     expect(captureRoute()).toEqual({ name: 'memories', query: { capture: '1' } })
     expect(captureRoute('  偏好表格  ')).toEqual({
       name: 'memories',

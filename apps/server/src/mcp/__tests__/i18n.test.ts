@@ -316,6 +316,18 @@ describe('MCP 三语本地化支持', () => {
         createdAt: '2026-10-01T00:00:00.000Z',
         updatedAt: '2026-10-12T00:00:00.000Z',
       },
+      {
+        id: '00000000-0000-4000-8000-000000000302',
+        slug: 'solo-token',
+        label: 'Solo Token',
+        kind: 'secret',
+        description: null,
+        primaryField: 'token',
+        fieldMeta: [{ name: 'token', secret: true }],
+        allowedRealms: ['work'],
+        createdAt: '2026-10-01T00:00:00.000Z',
+        updatedAt: '2026-10-12T00:00:00.000Z',
+      },
     ]
 
     const detailEn = formatEntryDetail(SAMPLE_DETAIL, { locale: 'en' })
@@ -349,8 +361,15 @@ describe('MCP 三语本地化支持', () => {
     const credsEn = formatCredentialMetadataList(creds, 'en')
     const credsTw = formatCredentialMetadataList(creds, 'zh-TW')
     expect(credsTw).toContain('可用憑證清單')
+    expect(credsTw).toContain('{{cred:deploy-token#<field>}}')
+    expect(credsTw).toContain('{{cred:solo-token}}')
+    expect(credsTw).not.toContain('，預設')
     expect(credsEn).toContain('Available Credentials (Metadata Only)')
-    expect(credsEn).toContain('Database')
+    expect(credsEn).toContain('`host` (plain), `password` (secret)')
+    expect(credsEn).toContain('{{cred:deploy-token#<field>}}')
+    expect(credsEn).toContain('`{{cred:solo-token}}` (field: `token`, secret)')
+    expect(credsEn).not.toContain('Database')
+    expect(credsEn).not.toContain(', default')
     expect(credsEn).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })

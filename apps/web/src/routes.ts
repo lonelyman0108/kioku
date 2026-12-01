@@ -151,6 +151,17 @@ export const entryRoute = (shortId: string) => ({
   query: { id: shortId },
 })
 
+export const entryEditRoute = (shortId: string, line?: number | null) => ({
+  name: 'memories' as const,
+  query: {
+    id: shortId,
+    edit: '1',
+    ...(typeof line === 'number' && Number.isInteger(line) && line >= 1
+      ? { line: String(line) }
+      : {}),
+  },
+})
+
 export const captureRoute = (draft?: string, baseQuery?: LocationQuery) => {
   const query: LocationQueryRaw = baseQuery ? { ...baseQuery } : {}
   query.capture = '1'

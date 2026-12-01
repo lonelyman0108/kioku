@@ -202,4 +202,6 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': '尚未執行。',
   'organize.inbox.actionStartOrganize': '開始整理',
   'organize.inbox.actionProceed': '執行操作',
+  'organize.inbox.impactExtractCredentialOne': '1 處明文憑證待提取',
+  'organize.inbox.impactExtractCredential': '{count} 處明文憑證待提取',
 } as const satisfies Record<keyof typeof zhCNOrganizeInboxMessages, string>

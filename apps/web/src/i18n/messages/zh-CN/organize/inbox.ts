@@ -199,4 +199,6 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': '尚未运行。',
   'organize.inbox.actionStartOrganize': '开始整理',
   'organize.inbox.actionProceed': '执行操作',
+  'organize.inbox.impactExtractCredentialOne': '1 处明文凭据待提取',
+  'organize.inbox.impactExtractCredential': '{count} 处明文凭据待提取',
 } as const

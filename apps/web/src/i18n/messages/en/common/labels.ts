@@ -54,6 +54,7 @@ export const enCommonLabelsMessages = {
   'labels.dreamKind.tidy': 'Tidy & refine',
   'labels.dreamKind.link_entries': 'Link memories',
   'labels.dreamKind.adjust_boot_mode': 'Adjust pin mode',
+  'labels.dreamKind.extract_credential': 'Extract credential',
 
   'labels.dreamSync.fresh': 'Up to date',
   'labels.dreamSync.replayable': 'Compatible apply',
@@ -123,6 +124,9 @@ export const enCommonLabelsMessages = {
   'labels.bootExclude.scene_conflict': 'Scene conflict',
   'labels.bootExclude.project_mismatch': 'Other project',
   'labels.bootExclude.expired': 'Expired',
+
+  'labels.credentialShape.single': 'Single value',
+  'labels.credentialShape.multi': 'Multi-field',
 
   'labels.credentialKind.login': 'Login',
   'labels.credentialKind.api': 'API credential',

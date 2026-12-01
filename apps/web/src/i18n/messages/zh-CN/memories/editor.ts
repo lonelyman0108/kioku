@@ -196,7 +196,7 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.insertCredFieldTitle': '插入 {placeholder}',
   'memories.editor.noMatchingCreds': '暂无匹配凭据',
   'memories.editor.noCreds': '暂无凭据',
-  'memories.editor.captureSelection': '转存选中内容',
+  'memories.editor.captureSelection': '选中转为凭据',
   'memories.editor.captureSelectionTooltip': '将当前选中文本转存为托管凭据并原地替换为占位符',
   'memories.editor.captureSelectionDisabledTooltip': '先在正文选中一段敏感文本再转存',
   'memories.editor.syncScroll': '同步滚动',
@@ -226,4 +226,8 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.deleteSoftTitle': '移入回收站？',
   'memories.editor.deletePermanentConsequence': '正文、历史记录与关联链接将被永久清除，无法恢复。',
   'memories.editor.deleteSoftConsequence': '移入回收站后不再参与召回与启动加载。',
+  'memories.editor.locatedLineToast': '已定位至第 {line} 行',
+  'memories.editor.locatedSecretBanner': '已定位至第 {line} 行，可直接转为托管凭据并替换为占位符。',
+  'memories.editor.locateLineMissing': '原记忆第 {line} 行已变化，请核对当前正文',
+  'memories.editor.toastCredentialExtracted': '已转为凭据 {slug} 并替换为占位符',
 } as const

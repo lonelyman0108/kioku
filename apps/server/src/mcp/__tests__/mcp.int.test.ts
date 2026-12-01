@@ -289,13 +289,16 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     }
     const credsText = credsResult.content[0]!.text
     expect(credsText).toContain('work-token')
+    expect(credsText).toContain('{{cred:work-token}}')
     expect(credsText).toContain('prod-pg')
-    expect(credsText).toContain('数据库连接')
-    expect(credsText).toContain('`url`（机密，默认）')
+    expect(credsText).toContain('`url`（机密）')
     expect(credsText).toContain('`host`（明文）')
     expect(credsText).toContain('`password`（机密）')
+    expect(credsText).toContain('{{cred:prod-pg#<field>}}')
     expect(credsText).toContain('github-login')
     expect(credsText).toContain('{{cred:<slug>#<field>}}')
+    expect(credsText).not.toContain('数据库连接')
+    expect(credsText).not.toContain('，默认')
     expect(credsText).not.toContain('personal-token')
     expect(credsText).not.toContain('SUPER_SECRET_NEVER_IN_MCP')
     expect(credsText).not.toContain('DB_SECRET_NEVER_IN_MCP')

@@ -62,6 +62,8 @@ export const enAgentDreamMessages = {
   'agent.dream.detChangeSummary': 'Hygiene check: {detail}',
   'agent.dream.detReason':
     'Detected deterministic structural fixes ({detail}); generated tidy suggestion directly',
+  'agent.dream.extractCredentialReason':
+    'Detected {count} suspected plaintext credential(s) ({kinds}); convert to managed credential(s) with placeholders',
 
   'agent.dream.entryNotFoundOrDeleted': 'Memory not found or moved to trash',
   'agent.dream.singleCrossEpisodeUnsupported':
@@ -88,6 +90,8 @@ export const enAgentDreamMessages = {
     'The model found no further rewrite needed, while structural checks automatically fixed duplicate headings, legacy glossary lines, or legacy link paths.',
   'agent.dream.singleTidyNotNeededClean':
     'Title, summary, and content structure are already clean; no further tidying needed.',
+  'agent.dream.singleTidySecretsFound':
+    'Title and content structure are clean, but suspected plaintext credentials were detected; convert them to managed credentials with placeholders.',
   'agent.dream.singleTidyPrecleanChangeSummary': 'Automatic structural hygiene fix',
   'agent.dream.singleTidyMissingRefs':
     'Blocked draft because original references were dropped ({refs})',

@@ -3,37 +3,37 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 4780 apps/web/src/components/DreamSuggestionCard.vue
-file 4194 apps/web/src/components/MemoryEditor.vue
-file 3838 apps/server/src/memory/service.ts
-file 3459 apps/web/src/components/ModelUsageSettings.vue
-file 2559 apps/server/src/extraction/dream.ts
-file 2466 apps/web/src/pages/InboxPage.vue
-file 2406 apps/server/src/extraction/crossMemory.ts
-file 2267 apps/web/src/components/CredentialWorkbench.vue
-file 2028 apps/server/src/models/client.ts
-file 2027 apps/web/src/components/QuickCaptureModal.vue
-file 1774 apps/server/src/models/store.ts
-file 1671 apps/web/src/components/BackgroundTasksIndicator.vue
+file 4653 apps/web/src/components/DreamSuggestionCard.vue
+file 4085 apps/web/src/components/MemoryEditor.vue
+file 3792 apps/server/src/memory/service.ts
+file 3456 apps/web/src/components/ModelUsageSettings.vue
+file 2552 apps/server/src/extraction/dream.ts
+file 2459 apps/web/src/pages/InboxPage.vue
+file 2393 apps/server/src/extraction/crossMemory.ts
+file 2226 apps/web/src/components/CredentialWorkbench.vue
+file 2023 apps/web/src/components/QuickCaptureModal.vue
+file 1937 apps/server/src/models/client.ts
+file 1738 apps/server/src/models/store.ts
+file 1659 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1590 apps/server/src/extraction/capture.ts
-file 1473 apps/server/src/routes/modelUsage.ts
 file 1433 packages/contracts/src/entries.ts
-file 1363 apps/server/src/extraction/dreamPrompt.ts
-file 1341 apps/web/src/components/SingleTidyDrawer.vue
-file 1316 apps/web/src/components/DataTransferPanel.vue
-file 1266 apps/web/src/components/ModelLibrarySettings.vue
-file 1017 apps/web/src/components/MemoryList.vue
-file 1003 apps/server/src/jobs/queue.ts
+file 1392 apps/server/src/routes/modelUsage.ts
+file 1311 apps/web/src/components/SingleTidyDrawer.vue
+file 1304 apps/web/src/components/DataTransferPanel.vue
+file 1265 apps/web/src/components/ModelLibrarySettings.vue
+file 1222 apps/server/src/extraction/dreamPrompt.ts
+file 1015 apps/web/src/components/MemoryList.vue
+file 1001 apps/server/src/jobs/queue.ts
 
 # Vue 组件 <style> > 250 行
-vue-style 982 apps/web/src/components/DreamSuggestionCard.vue
+vue-style 947 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 924 apps/web/src/components/ModelUsageSettings.vue
 vue-style 920 apps/web/src/components/MemoryEditor.vue
 vue-style 501 apps/web/src/components/BackgroundTasksIndicator.vue
-vue-style 417 apps/web/src/components/CredentialWorkbench.vue
+vue-style 408 apps/web/src/components/CredentialWorkbench.vue
 vue-style 357 apps/web/src/pages/InboxPage.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
 vue-style 296 apps/web/src/components/MemoryList.vue
-vue-style 270 apps/web/src/components/ui/DiffViewer.vue
+vue-style 269 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue
 vue-style 252 apps/web/src/components/QuickCaptureModal.vue

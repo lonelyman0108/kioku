@@ -141,7 +141,7 @@ export const enApiMessages = {
 
   'cred.atLeastOneField': 'Provide at least one credential field value',
   'cred.tooManyFields': 'At most {max} fields are allowed',
-  'cred.primaryFieldMissing': 'Default field "{field}" is not among the provided fields',
+  'cred.primaryFieldMissing': 'Specified field "{field}" is not among the provided fields',
   'cred.masterKeyRequiredSave':
     'KIOKU_MASTER_KEY is not configured; cannot save encrypted credentials',
   'cred.masterKeyRequiredRead': 'KIOKU_MASTER_KEY is not configured; cannot read credential values',
@@ -276,6 +276,8 @@ export const enApiMessages = {
     'Tidy suggestions with content rewrites must be reviewed individually and cannot be batch-applied',
   'memory.batchTidySubstantiveChange':
     'Tidy suggestions with substantive content changes must be reviewed individually and cannot be batch-applied',
+  'memory.batchExtractCredential':
+    'Credential extraction suggestions must be reviewed and converted individually and cannot be batch-applied',
   'memory.batchUnsupportedKind':
     'This suggestion type must be reviewed individually and cannot be batch-applied',
   'memory.suggestionEntryModified':
@@ -366,6 +368,26 @@ export const enApiMessages = {
   'memory.singleTidyDefaultSummary': 'Standardized title and structure and archived history notes',
   'memory.singleTidyStagedReason': 'Staged to Organize from single-memory tidy',
   'memory.singleTidyFailed': 'Single-memory tidy failed',
+  'memory.extractCredentialNeedsAction':
+    'Convert the plaintext credentials into managed credentials or edit the content before applying',
+  'memory.extractCredentialSummary': 'Extracted managed credential {slug}',
+  'memory.extractCredentialManualSummary': 'Manually replaced plaintext credentials in content',
+  'memory.extractReplacementOutOfRange':
+    'Replacement span is out of range or overlapping; please refresh and try again',
+  'memory.extractPlaceholderSlugMismatch':
+    'Placeholder {placeholder} does not match the saved credential identifier "{slug}"',
+  'memory.extractPlaceholderFieldMissing':
+    'Placeholder {placeholder} references field "{field}", which does not exist on credential "{slug}"',
+  'memory.extractContentTooLong':
+    'Content exceeds the {max}-character limit after replacing credential placeholders',
+  'memory.extractLostReferences':
+    'Replacement spans overlapped existing wiki links or credential placeholders; operation cancelled',
+  'memory.extractTargetNotInSuggestion':
+    'The specified target memory does not belong to this suggestion',
+  'memory.extractCreateFieldsRequired':
+    'Credential identifier and display name are required when creating a credential',
+  'memory.extractCredentialIdRequired':
+    'Credential ID is required when updating an existing credential',
 
   'transfer.uploadTooLarge':
     'Request body exceeds the {maxMb} MB limit; trim unrelated tables or import in batches',

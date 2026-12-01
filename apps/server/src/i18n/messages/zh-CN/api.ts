@@ -130,7 +130,7 @@ export const zhCNApiMessages = {
 
   'cred.atLeastOneField': '请至少填写一个凭据字段值',
   'cred.tooManyFields': '字段最多 {max} 个',
-  'cred.primaryFieldMissing': '默认字段 {field} 不在已填写字段中',
+  'cred.primaryFieldMissing': '指定字段 {field} 不在已填写字段中',
   'cred.masterKeyRequiredSave': '尚未配置 KIOKU_MASTER_KEY，无法保存加密凭据',
   'cred.masterKeyRequiredRead': '尚未配置 KIOKU_MASTER_KEY，无法读取凭据值',
   'cred.masterKeyMismatch': '主密钥与该凭据不匹配',
@@ -246,6 +246,7 @@ export const zhCNApiMessages = {
   'memory.batchArchivedNotes': '含历史归档说明的规范建议须逐条核对，不支持批量应用',
   'memory.batchTidyContentRewrite': '含正文改写的规范建议须逐条核对，不支持批量应用',
   'memory.batchTidySubstantiveChange': '含实质正文变更的规范建议须逐条核对，不支持批量应用',
+  'memory.batchExtractCredential': '提取凭据建议须逐条核对并转换为托管凭据，不支持批量应用',
   'memory.batchUnsupportedKind': '该类整理建议须逐条展开核对，不支持批量应用',
   'memory.suggestionEntryModified': '关联记忆已在建议生成后被修改，请忽略或重新整理',
   'memory.suggestionBootModeModified':
@@ -312,6 +313,19 @@ export const zhCNApiMessages = {
   'memory.singleTidyDefaultSummary': '主动规范标题与结构并归档历史说明',
   'memory.singleTidyStagedReason': '由编辑页主动规范暂存至整理',
   'memory.singleTidyFailed': '单条规范整理失败',
+  'memory.extractCredentialNeedsAction':
+    '请先将正文中的明文凭据转换为托管凭据，或手动编辑替换后再应用',
+  'memory.extractCredentialSummary': '提取托管凭据 {slug}',
+  'memory.extractCredentialManualSummary': '手动替换正文中的明文凭据',
+  'memory.extractReplacementOutOfRange': '替换区间超出正文范围或存在重叠，请刷新后重试',
+  'memory.extractPlaceholderSlugMismatch': '占位符 {placeholder} 与保存的凭据标识 {slug} 不一致',
+  'memory.extractPlaceholderFieldMissing':
+    '占位符 {placeholder} 引用的字段 {field} 不存在于凭据 {slug} 中',
+  'memory.extractContentTooLong': '替换凭据占位符后正文超过 {max} 字符上限',
+  'memory.extractLostReferences': '替换区间覆盖了原有双链或凭据占位符，已取消本次替换',
+  'memory.extractTargetNotInSuggestion': '指定的目标记忆不属于该整理建议',
+  'memory.extractCreateFieldsRequired': '新建凭据必须提供凭据标识与名称',
+  'memory.extractCredentialIdRequired': '更新已有凭据必须指定凭据 ID',
 
   'transfer.uploadTooLarge': '请求体超过 {maxMb} MB 上限，请确认已裁剪无关表或分批导入',
   'transfer.invalidEncryptedStructure': '导出文件中的加密凭据结构无效',

@@ -51,6 +51,7 @@ function makeCred(
   slug: string,
   kind: CredentialMeta['kind'],
   allowedRealms: string[] | null,
+  fieldMeta: CredentialMeta['fieldMeta'] = [{ name: 'token', label: '访问令牌', secret: true }],
 ): CredentialMeta {
   return {
     id: `00000000-0000-4000-8000-${slug.padEnd(12, '0').slice(0, 12)}`,
@@ -58,8 +59,8 @@ function makeCred(
     label: slug,
     description: null,
     kind,
-    primaryField: 'token',
-    fieldMeta: [{ name: 'token', label: '访问令牌', secret: true }],
+    primaryField: fieldMeta[0]?.name ?? 'value',
+    fieldMeta,
     allowedRealms,
     createdAt: '2026-11-01T00:00:00Z',
     updatedAt: '2026-11-01T00:00:00Z',
@@ -336,21 +337,29 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(small.visible.map((r) => r.realm)).toEqual(['r9', 'r2', 'r5', 'r1', 'r3'])
   })
 
-  it('CredentialIndexRail 去除类型分组头、展示全部凭据子树、更多场域与未限定场域', async () => {
+  it('CredentialIndexRail 展示全部凭据下的单值/多字段正交子树、更多场域与未限定场域', async () => {
     const known = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota']
     const items = [
-      makeCred('gh', 'api', ['zeta']),
-      makeCred('empty-realm', 'secret', []),
-      makeCred('unscoped', 'login', null),
+      makeCred('gh', 'api', ['zeta'], [{ name: 'token', secret: true }]),
+      makeCred('empty-realm', 'secret', [], [{ name: 'value', secret: true }]),
+      makeCred('unscoped', 'login', null, [
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+      ]),
     ]
     const html = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
+      shapeFilter: 'all',
       realmFilter: CREDENTIAL_REALM_ALL,
       items,
       knownRealms: known,
     })
 
     expect(html).toContain('全部凭据')
+    expect(html).toContain('单值凭据')
+    expect(html).toContain('多字段凭据')
+    expect(html).not.toContain('账号与密码')
+    expect(html).not.toContain('数据库连接')
+    expect(html).not.toContain('通用单值')
     expect(html).toContain('k-tree-branch')
     expect(html).toContain('k-tree-l1')
     expect(html).not.toContain('<div class="k-rail-section-title">类型</div>')
@@ -360,8 +369,17 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(html).not.toContain('仅无场域')
     expect(html).not.toContain('全部场域')
 
+    const activeMultiHtml = await renderComponent(CredentialIndexRail, {
+      shapeFilter: 'multi',
+      realmFilter: CREDENTIAL_REALM_ALL,
+      items,
+      knownRealms: ['work'],
+    })
+    expect(activeMultiHtml).toContain('多字段凭据')
+    expect(activeMultiHtml).toContain('aria-current="page"')
+
     const activeEmptyHtml = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
+      shapeFilter: 'all',
       realmFilter: CREDENTIAL_REALM_EMPTY,
       items,
       knownRealms: ['work'],
@@ -370,7 +388,7 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(activeEmptyHtml).toContain('is-active')
 
     const unscopedHtml = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
+      shapeFilter: 'all',
       realmFilter: CREDENTIAL_REALM_UNSCOPED,
       items,
       knownRealms: ['work'],

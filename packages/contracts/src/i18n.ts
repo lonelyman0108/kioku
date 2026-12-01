@@ -129,6 +129,7 @@ const DREAM_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<DreamSuggestion
     tidy: '规范精简',
     link_entries: '补全双链',
     adjust_boot_mode: '调整常驻',
+    extract_credential: '提取凭据',
   },
   'zh-TW': {
     distill_episode: '提煉摘要',
@@ -138,6 +139,7 @@ const DREAM_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<DreamSuggestion
     tidy: '規範精簡',
     link_entries: '補全雙鏈',
     adjust_boot_mode: '調整常駐',
+    extract_credential: '提取憑證',
   },
   en: {
     distill_episode: 'Distill summary',
@@ -147,6 +149,7 @@ const DREAM_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<DreamSuggestion
     tidy: 'Tidy & refine',
     link_entries: 'Link memories',
     adjust_boot_mode: 'Adjust pinned mode',
+    extract_credential: 'Extract credential',
   },
 }
 
@@ -306,6 +309,11 @@ const FIELD_NAMES: Readonly<Record<string, LocalizedPair & { enLower?: string }>
   当前密码: { 'zh-TW': '目前密碼', en: 'Current password', enLower: 'the current password' },
   允许场域: { 'zh-TW': '允許場域', en: 'Allowed realms' },
   名称: { 'zh-TW': '名稱', en: 'Name', enLower: 'a name' },
+  凭据标识: {
+    'zh-TW': '憑證識別碼',
+    en: 'Credential identifier',
+    enLower: 'a credential identifier',
+  },
   字段显示名: { 'zh-TW': '欄位顯示名稱', en: 'Field label', enLower: 'a field label' },
   说明: { 'zh-TW': '說明', en: 'Description', enLower: 'a description' },
   凭据值: { 'zh-TW': '憑證值', en: 'Secret value' },
@@ -355,6 +363,25 @@ const EXACT_CONTRACT_MESSAGES: Readonly<Record<string, LocalizedTuple>> = {
   'Kioku 访问密钥': ['Kioku 存取金鑰', 'Kioku access key'],
   数据库连接串: ['資料庫連線字串', 'Database connection URL'],
   'Bearer JWT 令牌': ['Bearer JWT 權杖', 'Bearer JWT token'],
+  数据库密码: ['資料庫密碼', 'Database password'],
+  数据库连接凭据: ['資料庫連線憑證', 'Database credential'],
+  'SSH 密钥口令': ['SSH 金鑰口令', 'SSH key passphrase'],
+  'SSH 密钥': ['SSH 金鑰', 'SSH key'],
+  'API 访问令牌': ['API 存取權杖', 'API access token'],
+  'API 签名密钥': ['API 簽章金鑰', 'API signing secret'],
+  账号与密码: ['帳號與密碼', 'Login credential'],
+  疑似凭据: ['疑似憑證', 'Suspected credential'],
+  替换区间结束位置必须大于起始位置: [
+    '替換區間結束位置必須大於起始位置',
+    'Replacement end offset must be greater than start offset',
+  ],
+  替换内容必须为合法的凭据占位符: [
+    '替換內容必須為合法的憑證預留位置',
+    'Replacement must be a valid credential placeholder',
+  ],
+  请至少提供一处替换区间: ['請至少提供一處替換區間', 'Provide at least one replacement range'],
+  请选择已有凭据: ['請選擇既有憑證', 'Select an existing credential'],
+  替换区间不能重叠: ['替換區間不可重疊', 'Replacement ranges cannot overlap'],
   '用户名只能包含小写字母、数字和 _.-，长度 2 到 32 位': [
     '使用者名稱僅可包含小寫字母、數字與 _.-，長度 2 到 32 個字元',
     'Username must be 2–32 characters using lowercase letters, digits, or _.-',

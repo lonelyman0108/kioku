@@ -95,6 +95,8 @@ export interface CredentialTemplateDefinition {
   fields: readonly CredentialFieldMeta[]
 }
 
+export type CredentialPresetDefinition = CredentialTemplateDefinition
+
 export const DEFAULT_PRIMARY_FIELD_BY_KIND: Readonly<Record<CredentialKind, string>> = {
   secret: 'value',
   login: 'password',
@@ -159,6 +161,9 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
     },
   }
 
+export const CREDENTIAL_PRESETS: Readonly<Record<CredentialKind, CredentialPresetDefinition>> =
+  CREDENTIAL_TEMPLATES
+
 export function getCredentialTemplate(kind: CredentialKind): CredentialTemplateDefinition {
   return CREDENTIAL_TEMPLATES[kind]
 }
@@ -169,6 +174,47 @@ export function defaultPrimaryFieldForKind(kind: CredentialKind): string {
 
 export function defaultFieldMetaForKind(kind: CredentialKind): CredentialFieldMeta[] {
   return CREDENTIAL_TEMPLATES[kind].fields.map((field) => ({ ...field }))
+}
+
+export function isCompositeCredential(meta: {
+  fieldMeta: readonly CredentialFieldMeta[]
+}): boolean {
+  return meta.fieldMeta.length > 1
+}
+
+export function isSingleFieldCredential(meta: {
+  fieldMeta: readonly CredentialFieldMeta[]
+}): boolean {
+  return meta.fieldMeta.length <= 1
+}
+
+export function formatCredentialFieldPlaceholder(
+  slug: string,
+  fieldName: string,
+  totalFieldCount: number,
+): string {
+  const cleanSlug = slug.trim().toLowerCase()
+  const cleanField = fieldName.trim().toLowerCase()
+  if (totalFieldCount <= 1 || !cleanField) {
+    return `${CREDENTIAL_PLACEHOLDER_PREFIX}${cleanSlug}}}`
+  }
+  return `${CREDENTIAL_PLACEHOLDER_PREFIX}${cleanSlug}#${cleanField}}}`
+}
+
+export function inferImplicitPrimaryField(
+  fieldMeta: readonly CredentialFieldMeta[],
+  fields?: Readonly<Record<string, string>>,
+): string {
+  const hasField = (name: string): boolean => !fields || Object.hasOwn(fields, name)
+  const firstSecret = fieldMeta.find((f) => f.secret && hasField(f.name))
+  if (firstSecret) return firstSecret.name
+  const firstMeta = fieldMeta.find((f) => hasField(f.name))
+  if (firstMeta) return firstMeta.name
+  if (fields) {
+    const firstKey = Object.keys(fields)[0]
+    if (firstKey) return firstKey
+  }
+  return fieldMeta[0]?.name ?? 'value'
 }
 
 export const CredentialMeta = z

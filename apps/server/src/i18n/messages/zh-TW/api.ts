@@ -133,7 +133,7 @@ export const zhTWApiMessages = {
 
   'cred.atLeastOneField': '請至少填寫一個憑證欄位值',
   'cred.tooManyFields': '欄位最多 {max} 個',
-  'cred.primaryFieldMissing': '預設欄位 {field} 不在已填寫欄位中',
+  'cred.primaryFieldMissing': '指定欄位 {field} 不在已填寫欄位中',
   'cred.masterKeyRequiredSave': '尚未設定 KIOKU_MASTER_KEY，無法儲存加密憑證',
   'cred.masterKeyRequiredRead': '尚未設定 KIOKU_MASTER_KEY，無法讀取憑證值',
   'cred.masterKeyMismatch': '主金鑰與該憑證不相符',
@@ -249,6 +249,7 @@ export const zhTWApiMessages = {
   'memory.batchArchivedNotes': '含歷史歸檔說明的規範建議須逐條核對，不支援批次套用',
   'memory.batchTidyContentRewrite': '含正文改寫的規範建議須逐條核對，不支援批次套用',
   'memory.batchTidySubstantiveChange': '含實質正文變更的規範建議須逐條核對，不支援批次套用',
+  'memory.batchExtractCredential': '提取憑證建議須逐條核對並轉換為託管憑證，不支援批次套用',
   'memory.batchUnsupportedKind': '此類整理建議須逐條展開核對，不支援批次套用',
   'memory.suggestionEntryModified': '關聯記憶已在建議產生後被修改，請忽略或重新整理',
   'memory.suggestionBootModeModified':
@@ -315,6 +316,20 @@ export const zhTWApiMessages = {
   'memory.singleTidyDefaultSummary': '主動規範標題與結構並歸檔歷史說明',
   'memory.singleTidyStagedReason': '由編輯頁主動規範暫存至整理',
   'memory.singleTidyFailed': '單條規範整理失敗',
+  'memory.extractCredentialNeedsAction':
+    '請先將正文中的明文憑證轉換為託管憑證，或手動編輯替換後再套用',
+  'memory.extractCredentialSummary': '提取託管憑證 {slug}',
+  'memory.extractCredentialManualSummary': '手動替換正文中的明文憑證',
+  'memory.extractReplacementOutOfRange': '替換區間超出正文範圍或存在重疊，請重新整理後重試',
+  'memory.extractPlaceholderSlugMismatch':
+    '預留位置 {placeholder} 與儲存的憑證識別碼 {slug} 不一致',
+  'memory.extractPlaceholderFieldMissing':
+    '預留位置 {placeholder} 參照的欄位 {field} 不存在於憑證 {slug} 中',
+  'memory.extractContentTooLong': '替換憑證預留位置後正文超過 {max} 字元上限',
+  'memory.extractLostReferences': '替換區間覆蓋了原有雙鏈或憑證預留位置，已取消本次替換',
+  'memory.extractTargetNotInSuggestion': '指定的目標記憶不屬於此整理建議',
+  'memory.extractCreateFieldsRequired': '新建憑證必須提供憑證識別碼與名稱',
+  'memory.extractCredentialIdRequired': '更新既有憑證必須指定憑證 ID',
 
   'transfer.uploadTooLarge': '請求內容超過 {maxMb} MB 上限，請確認已裁剪無關資料表或分批匯入',
   'transfer.invalidEncryptedStructure': '匯出檔案中的加密憑證結構無效',

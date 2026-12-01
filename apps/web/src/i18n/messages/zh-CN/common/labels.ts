@@ -52,6 +52,7 @@ export const zhCNCommonLabelsMessages = {
   'labels.dreamKind.tidy': '规范精简',
   'labels.dreamKind.link_entries': '补全双链',
   'labels.dreamKind.adjust_boot_mode': '调整常驻',
+  'labels.dreamKind.extract_credential': '提取凭据',
 
   'labels.dreamSync.fresh': '最新',
   'labels.dreamSync.replayable': '可兼容应用',
@@ -116,6 +117,9 @@ export const zhCNCommonLabelsMessages = {
   'labels.bootExclude.scene_conflict': '场景不匹配',
   'labels.bootExclude.project_mismatch': '非当前项目',
   'labels.bootExclude.expired': '已过期',
+
+  'labels.credentialShape.single': '单值凭据',
+  'labels.credentialShape.multi': '多字段凭据',
 
   'labels.credentialKind.login': '账号与密码',
   'labels.credentialKind.api': 'API 凭据',

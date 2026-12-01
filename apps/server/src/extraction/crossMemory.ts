@@ -63,6 +63,7 @@ import {
   buildReconcilePatchMessages,
   buildSemanticRepairMessages,
   canFlowRealmInto,
+  EMPTY_PROPOSAL_FIELDS,
   evaluateDreamResponse,
   parseReconcileLocateResponse,
   parseReconcilePatchResponse,
@@ -70,11 +71,15 @@ import {
   type BrokenLinkHint,
   type DreamPromptItem,
   type HabitDistillProvenance,
-  type ParsedDreamProposal,
   type ReconcileCandidateItem,
   type ReconcileSourceItem,
 } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import {
+  emitStandaloneExtractSuggestions,
+  enrichProposalSecretWarnings,
+  markSecretCoverage,
+} from './secretScan'
 
 type EntryRow = typeof entries.$inferSelect
 
@@ -770,14 +775,13 @@ export function selectReconcileSeeds<
     .slice(0, maxSeeds)
 }
 
-function toReconcileSourceItem(row: EntryRow): ReconcileSourceItem {
+function toReconcileBase(row: EntryRow) {
   const deviceKey = row.deviceKey?.trim() || null
   return {
     shortId: row.shortId,
     title: row.title,
     summary: row.summary,
     content: row.content,
-    lastChangeSummary: row.lastChangeSummary,
     envs: row.envs,
     realms: row.realms,
     projects: row.projects,
@@ -789,23 +793,12 @@ function toReconcileSourceItem(row: EntryRow): ReconcileSourceItem {
   }
 }
 
+function toReconcileSourceItem(row: EntryRow): ReconcileSourceItem {
+  return { ...toReconcileBase(row), lastChangeSummary: row.lastChangeSummary }
+}
+
 function toReconcileCandidateItem(row: EntryRow, relationHint?: string): ReconcileCandidateItem {
-  const deviceKey = row.deviceKey?.trim() || null
-  return {
-    shortId: row.shortId,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    ...(deviceKey ? { deviceKey } : {}),
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    updatedAt: row.updatedAt.toISOString(),
-    ...(relationHint ? { relationHint } : {}),
-  }
+  return { ...toReconcileBase(row), ...(relationHint ? { relationHint } : {}) }
 }
 
 // 对高相似且场景兼容的词条边做受限并查集聚类，严格控制每簇 2–4 条避免上下文爆炸
@@ -1090,24 +1083,34 @@ interface CrossMemoryRunOutput {
   consideredNeighbors: number
 }
 
-function emptySkippedCrossOutput(
-  matchedPendingIds: string[] = [],
-  consideredNeighbors = 0,
+function buildCrossOutput(
+  outcome: DreamOutcome,
+  considered: number,
+  insertedIds: string[],
+  matchedPendingIds: string[],
+  consideredNeighbors: number,
 ): CrossMemoryRunOutput {
   return {
     result: {
-      outcome: 'skipped',
-      considered: 0,
-      suggested: 0,
+      outcome,
+      considered,
+      suggested: insertedIds.length,
       error: null,
       failedItems: [],
       retriedCount: 0,
       abortedReason: null,
     },
-    insertedIds: [],
+    insertedIds,
     matchedPendingIds,
     consideredNeighbors,
   }
+}
+
+function emptySkippedCrossOutput(
+  matchedPendingIds: string[] = [],
+  consideredNeighbors = 0,
+): CrossMemoryRunOutput {
+  return buildCrossOutput('skipped', 0, [], matchedPendingIds, consideredNeighbors)
 }
 
 // 四阶段漏斗跨记忆整理引擎：
@@ -1796,8 +1799,23 @@ export async function runCrossMemoryFunnel(
     }
   }
 
+  const secretCoveredIds = new Set<string>()
+  const auditedFormalEntries: EntryRow[] = [...seedFormal]
   if (!tasks.length) {
-    return emptySkippedCrossOutput(matchedPendingIds, consideredNeighborIds.size)
+    const secretIds = options.signal?.aborted
+      ? []
+      : await emitStandaloneExtractSuggestions(seedFormal, secretCoveredIds, locale, (p) =>
+          insertDreamProposal(db, p, byId),
+        )
+    return secretIds.length
+      ? buildCrossOutput(
+          'ok',
+          seedFormal.length,
+          secretIds,
+          matchedPendingIds,
+          consideredNeighborIds.size,
+        )
+      : emptySkippedCrossOutput(matchedPendingIds, consideredNeighborIds.size)
   }
 
   const guard = new BatchResilienceGuard(options.cooldownFallbackMs, locale)
@@ -1823,6 +1841,16 @@ export async function runCrossMemoryFunnel(
     })
   }
 
+  const reportProgress = (stage: string, processed: number) =>
+    options.onProgress?.({
+      mode: 'cross_memory',
+      stage,
+      processed,
+      total: Math.max(plannedTotal, processed),
+      suggested,
+      failed: failedTasks,
+    })
+
   for (
     let idx = 0;
     idx < tasks.length && callsUsed < maxCalls && !options.signal?.aborted && !guard.isAborted;
@@ -1840,19 +1868,22 @@ export async function runCrossMemoryFunnel(
     if (options.signal?.aborted || guard.isAborted || callsUsed >= maxCalls) break
     if (task.kind === 'reconcile' && callsUsed + 2 > maxCalls) continue
 
-    options.onProgress?.({
-      mode: 'cross_memory',
-      stage: task.stage,
-      processed: idx,
-      total: Math.max(plannedTotal, idx + 1),
-      suggested,
-      failed: failedTasks,
-    })
+    reportProgress(task.stage, idx)
 
     const microTaskRetries = targetShortSet?.size === 1 ? 1 : CROSS_HTTP_RETRIES
     const callMeta: CrossMemoryCallMeta = options.callMeta ?? {
       purpose: 'dream_cross_memory',
       triggerSource: 'console',
+    }
+    const onRetry = () => {
+      retriedCount++
+    }
+    const sharedCallOpts = {
+      maxRetries: microTaskRetries,
+      retryBaseMs: options.retryBaseMs,
+      signal: options.signal,
+      locale,
+      onRetry,
     }
     const makeCrossCallContext = (
       subStage: NonNullable<ModelCallContext['subStage']>,
@@ -1864,15 +1895,13 @@ export async function runCrossMemoryFunnel(
       ...(callMeta.dreamRunId ? { dreamRunId: callMeta.dreamRunId } : {}),
       ...(callMeta.jobId ? { jobId: callMeta.jobId } : {}),
       ...(rows.length
-        ? {
-            entryIds: rows.map((r) => r.id),
-            entryShortIds: rows.map((r) => r.shortId),
-          }
+        ? { entryIds: rows.map((r) => r.id), entryShortIds: rows.map((r) => r.shortId) }
         : {}),
     })
 
     if (task.kind === 'reconcile') {
       const taskRows = [task.seed, ...task.candidates.map((c) => c.row)]
+      auditedFormalEntries.push(...taskRows)
       considered += taskRows.length
       try {
         const sourceItem = toReconcileSourceItem(task.seed)
@@ -1889,16 +1918,7 @@ export async function runCrossMemoryFunnel(
           locateMessages,
           allowedShortIds,
           guard,
-          {
-            maxRetries: microTaskRetries,
-            retryBaseMs: options.retryBaseMs,
-            signal: options.signal,
-            callContext: makeCrossCallContext('reconcile_locate', taskRows),
-            locale,
-            onRetry: () => {
-              retriedCount++
-            },
-          },
+          { ...sharedCallOpts, callContext: makeCrossCallContext('reconcile_locate', taskRows) },
         )
 
         if (located.status === 'invalid') {
@@ -1957,15 +1977,9 @@ export async function runCrossMemoryFunnel(
                 locale,
               )
               const patchResult = await runReconcilePatchCall(conn, patchMessages, guard, {
+                ...sharedCallOpts,
                 repairConn: fastConn,
-                maxRetries: microTaskRetries,
-                retryBaseMs: options.retryBaseMs,
-                signal: options.signal,
                 callContext: makeCrossCallContext('reconcile_patch', [task.seed, target]),
-                locale,
-                onRetry: () => {
-                  retriedCount++
-                },
               })
 
               if (patchResult.status === 'invalid') {
@@ -1994,35 +2008,30 @@ export async function runCrossMemoryFunnel(
                     patchResult.patch.proposedSummary !== (target.summary ?? null)
                       ? patchResult.patch.proposedSummary
                       : null
-                  const proposal: ParsedDreamProposal = {
-                    kind: 'update',
-                    entryIds: [target.id],
-                    keepId: null,
-                    proposedTitle: null,
-                    proposedSummary: nextSummary,
-                    proposedContent: patched.content,
-                    proposedDisclosure: null,
-                    proposedChangeSummary: patchResult.patch.changeSummary,
-                    archivedNotes: null,
-                    proposedTopics: null,
-                    proposedEnvs: null,
-                    proposedRealms: null,
-                    proposedProjects: null,
-                    proposedRuntimes: null,
-                    proposedLinks: null,
-                    proposedBootMode: null,
-                    proposedPatch: {
-                      sectionHeading: matchedHeading ?? '',
-                      oldText: patchResult.patch.oldText,
-                      newText: patchResult.patch.newText,
+                  const proposal = enrichProposalSecretWarnings(
+                    {
+                      ...EMPTY_PROPOSAL_FIELDS,
+                      kind: 'update',
+                      entryIds: [target.id],
+                      proposedSummary: nextSummary,
+                      proposedContent: patched.content,
+                      proposedChangeSummary: patchResult.patch.changeSummary,
+                      proposedPatch: {
+                        sectionHeading: matchedHeading ?? '',
+                        oldText: patchResult.patch.oldText,
+                        newText: patchResult.patch.newText,
+                      },
+                      actionDiscriminator: task.actionDiscriminator,
+                      reason: patchResult.patch.reason,
                     },
-                    actionDiscriminator: task.actionDiscriminator,
-                    reason: patchResult.patch.reason,
-                  }
+                    byId,
+                    locale,
+                  )
                   const id = await insertDreamProposal(db, proposal, byId)
                   if (id) {
                     insertedIds.push(id)
                     suggested++
+                    markSecretCoverage(proposal, secretCoveredIds, true)
                   }
                 }
               }
@@ -2057,14 +2066,7 @@ export async function runCrossMemoryFunnel(
         appendFailure(task.seed, 'cross_memory', reason)
       }
 
-      options.onProgress?.({
-        mode: 'cross_memory',
-        stage: task.stage,
-        processed: idx + 1,
-        total: Math.max(plannedTotal, idx + 1),
-        suggested,
-        failed: failedTasks,
-      })
+      reportProgress(task.stage, idx + 1)
       continue
     }
 
@@ -2076,18 +2078,14 @@ export async function runCrossMemoryFunnel(
       if (!effectiveLinkCandidates.length && !task.broken.length) continue
     }
 
-    const taskRows: EntryRow[] = []
-    if (task.kind === 'cluster') {
-      taskRows.push(...task.rows)
-    } else if (task.kind === 'habit') {
-      taskRows.push(...task.episodes, ...task.targets)
-    } else if (task.kind === 'episode') {
-      taskRows.push(task.episode, ...task.targets)
-    } else if (task.kind === 'links') {
-      taskRows.push(task.seed)
-    } else {
-      taskRows.push(...task.rows)
-    }
+    const taskRows: EntryRow[] =
+      task.kind === 'habit'
+        ? [...task.episodes, ...task.targets]
+        : task.kind === 'episode'
+          ? [task.episode, ...task.targets]
+          : task.kind === 'links'
+            ? [task.seed]
+            : [...task.rows]
 
     const executeMicroTask = async () => {
       if (task.kind === 'cluster') {
@@ -2106,26 +2104,14 @@ export async function runCrossMemoryFunnel(
             for (const p of promptItems) clusterCatalog.set(p.shortId, p)
             const clusterMessages = buildClusterAuditMessages(promptItems, locale)
             return runSingleLlmMicroTask(conn, clusterMessages, clusterCatalog, guard, {
+              ...sharedCallOpts,
               allowedKinds: TASK_ALLOWED_KINDS.cluster,
               taskKind: 'organize',
               repairConn: fastConn,
-              maxRetries: microTaskRetries,
-              retryBaseMs: options.retryBaseMs,
-              signal: options.signal,
               callContext: makeCrossCallContext('cluster', clusterRows),
-              locale,
-              onRetry: () => {
-                retriedCount++
-              },
             })
           },
-          {
-            signal: options.signal,
-            guard,
-            onFallback: () => {
-              retriedCount++
-            },
-          },
+          { signal: options.signal, guard, onFallback: onRetry },
         )
       }
 
@@ -2173,18 +2159,16 @@ export async function runCrossMemoryFunnel(
       const taskKind = TASK_KIND_BY_MICRO_TASK[task.kind]
       const activeConn = taskKind === 'fast' ? fastConn : conn
       return runSingleLlmMicroTask(activeConn, messages, catalog, guard, {
+        ...sharedCallOpts,
         allowedKinds: TASK_ALLOWED_KINDS[task.kind],
         taskKind,
         repairConn: fastConn,
-        maxRetries: microTaskRetries,
-        retryBaseMs: options.retryBaseMs,
-        signal: options.signal,
         callContext: makeCrossCallContext(task.kind, taskRows),
-        locale,
-        onRetry: () => {
-          retriedCount++
-        },
       })
+    }
+
+    for (const r of taskRows) {
+      if (r.kind === 'entry') auditedFormalEntries.push(r)
     }
 
     callsUsed++
@@ -2215,10 +2199,12 @@ export async function runCrossMemoryFunnel(
             }
             normalizedProp = { ...prop, actionDiscriminator: task.clusterDiscriminator }
           }
+          normalizedProp = enrichProposalSecretWarnings(normalizedProp, byId, locale)
           const id = await insertDreamProposal(db, normalizedProp, byId)
           if (id) {
             insertedIds.push(id)
             suggested++
+            markSecretCoverage(normalizedProp, secretCoveredIds, true)
           }
           if (
             normalizedProp.kind === 'link_entries' &&
@@ -2244,33 +2230,39 @@ export async function runCrossMemoryFunnel(
       for (const r of taskRows) appendFailure(r, 'cross_memory', reason)
     }
 
-    options.onProgress?.({
-      mode: 'cross_memory',
-      stage: task.stage,
-      processed: idx + 1,
-      total: Math.max(plannedTotal, idx + 1),
-      suggested,
-      failed: failedTasks,
-    })
+    reportProgress(task.stage, idx + 1)
   }
+
+  if (!options.signal?.aborted && !guard.isAborted) {
+    const secretIds = await emitStandaloneExtractSuggestions(
+      auditedFormalEntries,
+      secretCoveredIds,
+      locale,
+      (p) => insertDreamProposal(db, p, byId),
+    )
+    insertedIds.push(...secretIds)
+    suggested += secretIds.length
+  }
+
+  const wrapResult = (result: Omit<DreamExecutionResult, 'mode'>): CrossMemoryRunOutput => ({
+    result,
+    insertedIds,
+    matchedPendingIds,
+    consideredNeighbors: consideredNeighborIds.size,
+  })
 
   if (options.signal?.aborted && !guard.isAborted) {
     const isTimeout = isTimeoutAbortSignal(options.signal)
     const timeoutReason = isTimeout ? t(locale, 'agent.dream.dreamTimeoutAbort') : null
-    return {
-      result: {
-        outcome: isTimeout ? (succeededTasks > 0 ? 'partial' : 'failed') : 'cancelled',
-        considered,
-        suggested,
-        error: timeoutReason,
-        failedItems,
-        retriedCount,
-        abortedReason: timeoutReason ?? t(locale, 'agent.dream.manualCancel'),
-      },
-      insertedIds,
-      matchedPendingIds,
-      consideredNeighbors: consideredNeighborIds.size,
-    }
+    return wrapResult({
+      outcome: isTimeout ? (succeededTasks > 0 ? 'partial' : 'failed') : 'cancelled',
+      considered,
+      suggested,
+      error: timeoutReason,
+      failedItems,
+      retriedCount,
+      abortedReason: timeoutReason ?? t(locale, 'agent.dream.manualCancel'),
+    })
   }
 
   const abortedReason =
@@ -2293,21 +2285,16 @@ export async function runCrossMemoryFunnel(
         : t(locale, 'agent.dream.crossPartialFailed'))
   }
 
-  return {
-    result: {
-      outcome,
-      considered,
-      suggested,
-      error,
-      failedItems,
-      retriedCount,
-      abortedReason,
-      ...(fatalAbort ? { fatalAbort: true } : {}),
-    },
-    insertedIds,
-    matchedPendingIds,
-    consideredNeighbors: consideredNeighborIds.size,
-  }
+  return wrapResult({
+    outcome,
+    considered,
+    suggested,
+    error,
+    failedItems,
+    retriedCount,
+    abortedReason,
+    ...(fatalAbort ? { fatalAbort: true } : {}),
+  })
 }
 
 // 编辑页主动单条深度查重与关联：不占全局 dream 锁，直接以当前词条为锚点跑 Stage 1 + Task A/B 并返回关联待处理卡片

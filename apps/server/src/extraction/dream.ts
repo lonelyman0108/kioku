@@ -7,9 +7,7 @@ import {
   extractLegacyRefs,
   extractMarkdownOutline,
   extractTargetShortIds,
-  findSecretMatches,
   lintEntryHygiene,
-  localizeContractMessage,
   MERGED_PROPOSED_LINKS_MAX,
   normalizeDreamRunParams,
   normalizeShortId,
@@ -22,6 +20,7 @@ import {
   type DreamProgress,
   type DreamRunSummary,
   type DreamScope,
+  type DreamSecretWarning,
   type DreamSuggestionKind,
   type DreamSuggestionSyncState,
   type DreamSuggestionView,
@@ -79,14 +78,25 @@ import {
   buildSemanticRepairMessages,
   buildTidyMessages,
   canFlowRealmInto,
+  EMPTY_PROPOSAL_FIELDS,
   evaluateDreamResponse,
   evaluateTidyResponse,
-  parseSecretWarnings,
   sameRealms,
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import {
+  buildExtractCredentialProposal,
+  buildStandaloneExtractProposals,
+  enrichProposalSecretWarnings,
+  isExtractCredentialSatisfied,
+  loadTidyExclusionSets,
+  markSecretCoverage,
+  mergeSecretWarnings,
+  scanDeterministicWarnings,
+  upsertExtractCredentialSuggestion,
+} from './secretScan'
 
 const MAX_CALLS_PER_RUN = 4
 export const MAX_STANDARD_SUBCALLS_PER_RUN = 10
@@ -362,6 +372,7 @@ export async function insertDreamProposal(
         id: entries.id,
         shortId: entries.shortId,
         version: entries.version,
+        content: entries.content,
         deletedAt: entries.deletedAt,
       })
       .from(entries)
@@ -376,6 +387,10 @@ export async function insertDreamProposal(
       })
     ) {
       return null
+    }
+
+    if (prop.kind === 'extract_credential' && prop.entryIds.length === 1) {
+      return upsertExtractCredentialSuggestion(tx, now, lockedById.get(prop.entryIds[0]!)!, prop)
     }
 
     // 单目标补全双链：事务内按最新落库双链去重并合并至唯一 pending 行，避免重复卡堆积与历史指纹冲突
@@ -475,23 +490,12 @@ export async function insertDreamProposal(
       const inserted = await tx
         .insert(dreamSuggestions)
         .values({
+          ...EMPTY_PROPOSAL_FIELDS,
           kind: 'link_entries',
           entryIds: [targetId],
           entryVersions: [lockedTarget.version],
-          keepId: null,
-          proposedTitle: null,
-          proposedSummary: null,
-          proposedContent: null,
-          proposedDisclosure: null,
           proposedChangeSummary: prop.proposedChangeSummary,
-          archivedNotes: null,
-          proposedTopics: null,
-          proposedEnvs: null,
-          proposedRealms: null,
-          proposedProjects: null,
-          proposedRuntimes: null,
           proposedLinks: incomingOnly,
-          proposedBootMode: null,
           proposedPatch: null,
           secretWarnings: prop.secretWarnings?.length ? prop.secretWarnings : null,
           reason: clipChars(prop.reason.trim(), MAX_MERGED_REASON_CHARS),
@@ -1297,37 +1301,16 @@ export function tryBuildDeterministicTidyProposal(
       t(locale, 'agent.dream.detFixLegacyLinks', { count: plan.candidate.rewrites.length }),
     )
   }
-  const secretMatches = findSecretMatches(plan.nextContent)
-  const secretWarnings = secretMatches.length
-    ? parseSecretWarnings(
-        secretMatches.map((m) => ({
-          label: t(locale, 'agent.dream.detSuspectedSecret', {
-            label: localizeContractMessage(m.label, locale),
-          }),
-          snippet: m.match,
-        })),
-        locale,
-      )
-    : []
+  const secretWarnings = scanDeterministicWarnings(plan.nextContent, locale)
   const detail =
     labels.join(t(locale, 'agent.dream.listSep')) || t(locale, 'agent.dream.detFixFallback')
   return {
+    ...EMPTY_PROPOSAL_FIELDS,
     kind: 'tidy',
     entryIds: [row.id],
-    keepId: null,
     proposedTitle: row.title,
-    proposedSummary: null,
     proposedContent: plan.nextContent,
-    proposedDisclosure: null,
     proposedChangeSummary: t(locale, 'agent.dream.detChangeSummary', { detail }),
-    archivedNotes: null,
-    proposedTopics: null,
-    proposedEnvs: null,
-    proposedRealms: null,
-    proposedProjects: null,
-    proposedRuntimes: null,
-    proposedLinks: null,
-    proposedBootMode: null,
     secretWarnings: secretWarnings.length ? secretWarnings : null,
     reason: t(locale, 'agent.dream.detReason', { detail }),
   }
@@ -1417,6 +1400,7 @@ function isTidyCandidate(
   },
   tidyChecked: Readonly<Record<string, number>>,
   seenFingerprints: ReadonlySet<string>,
+  seenExtractKeys?: ReadonlySet<string>,
 ): boolean {
   if (row.content.length > TIDY_CONTENT_LIMIT) return false
   if (tidyChecked[row.id] === row.version) return false
@@ -1431,9 +1415,14 @@ function isTidyCandidate(
     topics: row.topics,
     isUpdate: false,
   }).filter((w) => !TIDY_IGNORED_HYGIENE_CODES.has(w.code))
-  return (
-    warnings.length > 0 || (!row.summary?.trim() && (row.isPinned || row.content.length >= 400))
-  )
+  if (
+    warnings.length > 0 ||
+    (!row.summary?.trim() && (row.isPinned || row.content.length >= 400))
+  ) {
+    return true
+  }
+  if (seenExtractKeys?.has(row.id) || seenExtractKeys?.has(`${row.id}:${row.version}`)) return false
+  return scanDeterministicWarnings(row.content).length > 0
 }
 
 // 统一计算待规范存量候选：SQL 侧过滤超长正文且剔除 fts 列，与待处理页计数共享判定口径
@@ -1442,7 +1431,7 @@ async function selectTidyCandidates(
   pinnedFirst = true,
   targetShortIds: readonly string[] | null = null,
 ): Promise<TidyCandidateSelection> {
-  const [activeEntries, existingTidy, tidyChecked] = await Promise.all([
+  const [activeEntries, { seenFingerprints, seenExtractKeys }, tidyChecked] = await Promise.all([
     db
       .select({
         id: entries.id,
@@ -1478,20 +1467,18 @@ async function selectTidyCandidates(
         desc(entries.updatedAt),
         asc(entries.shortId),
       ),
-    db
-      .select({ fingerprint: dreamSuggestions.fingerprint })
-      .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.kind, 'tidy')),
+    loadTidyExclusionSets(db),
     loadTidyCheckedVersions(db),
   ])
 
-  const seenFingerprints = new Set(existingTidy.map((r) => r.fingerprint))
   // 指定短 ID 重试时跳过静态正则门槛，仅避免重复生成同版本已有建议
   const candidates = targetShortIds?.length
     ? activeEntries.filter(
         (row) => !seenFingerprints.has(suggestionFingerprint('tidy', [row.id], [row.version])),
       )
-    : activeEntries.filter((row) => isTidyCandidate(row, tidyChecked, seenFingerprints))
+    : activeEntries.filter((row) =>
+        isTidyCandidate(row, tidyChecked, seenFingerprints, seenExtractKeys),
+      )
 
   return {
     activeIds: new Set(activeEntries.map((r) => r.id)),
@@ -1502,7 +1489,7 @@ async function selectTidyCandidates(
 
 // 待处理页轮询专用轻量计数：仅取判定卫生提醒与指纹所需的最小字段集合
 async function countTidyPending(db: Db): Promise<number> {
-  const [rows, existingTidy, tidyChecked] = await Promise.all([
+  const [rows, { seenFingerprints, seenExtractKeys }, tidyChecked] = await Promise.all([
     db
       .select({
         id: entries.id,
@@ -1523,16 +1510,12 @@ async function countTidyPending(db: Db): Promise<number> {
           sql`char_length(${entries.content}) <= ${TIDY_CONTENT_LIMIT}`,
         ),
       ),
-    db
-      .select({ fingerprint: dreamSuggestions.fingerprint })
-      .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.kind, 'tidy')),
+    loadTidyExclusionSets(db),
     loadTidyCheckedVersions(db),
   ])
-  const seenFingerprints = new Set(existingTidy.map((r) => r.fingerprint))
   let count = 0
   for (const row of rows) {
-    if (isTidyCandidate(row, tidyChecked, seenFingerprints)) count++
+    if (isTidyCandidate(row, tidyChecked, seenFingerprints, seenExtractKeys)) count++
   }
   return count
 }
@@ -1877,7 +1860,16 @@ export async function runDream(
                 }
               }
 
-              if (evaluated.status === 'not_needed') {
+              if (evaluated.status === 'not_needed' || evaluated.status === 'secrets_only') {
+                const mergedSecrets = mergeSecretWarnings(
+                  scanDeterministicWarnings(row.content, locale),
+                  evaluated.status === 'secrets_only' ? evaluated.secretWarnings : [],
+                  row.content,
+                )
+                if (mergedSecrets.length) {
+                  const ext = buildExtractCredentialProposal(row, mergedSecrets, locale)
+                  if (await insertDreamProposal(db, ext, new Map([[row.id, row]]))) totalSuggested++
+                }
                 newlyChecked.set(row.id, Math.max(newlyChecked.get(row.id) ?? 0, row.version))
                 succeededCount++
                 totalSucceeded++
@@ -1890,8 +1882,9 @@ export async function runDream(
                   reason: evaluated.reason,
                 })
               } else {
-                const prop = evaluated.proposal
-                const insertedId = await insertDreamProposal(db, prop, new Map([[row.id, row]]))
+                const rowMap = new Map([[row.id, row]])
+                const prop = enrichProposalSecretWarnings(evaluated.proposal, rowMap, locale)
+                const insertedId = await insertDreamProposal(db, prop, rowMap)
                 if (insertedId) totalSuggested++
                 succeededCount++
                 totalSucceeded++
@@ -2167,9 +2160,20 @@ export async function runDream(
               failedCount += subBatch.length
               totalConsidered += subBatch.length
             } else {
+              const coveredSecretIds = new Set<string>()
               for (const prop of evaluated.proposals) {
-                const insertedId = await insertDreamProposal(db, prop, rowById)
-                if (insertedId) totalSuggested++
+                const enriched = enrichProposalSecretWarnings(prop, rowById, locale)
+                if (await insertDreamProposal(db, enriched, rowById)) {
+                  totalSuggested++
+                  markSecretCoverage(enriched, coveredSecretIds)
+                }
+              }
+              for (const ext of buildStandaloneExtractProposals(
+                subBatch,
+                coveredSecretIds,
+                locale,
+              )) {
+                if (await insertDreamProposal(db, ext, rowById)) totalSuggested++
               }
 
               for (const row of subBatch) {
@@ -2315,7 +2319,7 @@ export function computeSuggestionSyncState(
     | 'proposedLinks'
     | 'proposedPatch'
     | 'archivedNotes'
-  >,
+  > & { secretWarnings?: DreamSecretWarning[] | null | undefined },
   entryById: ReadonlyMap<
     string,
     Pick<
@@ -2346,6 +2350,10 @@ export function computeSuggestionSyncState(
     if (bootMatches && summaryMatches) {
       return 'already_satisfied'
     }
+  } else if (suggestion.kind === 'extract_credential') {
+    if (isExtractCredentialSatisfied(primary.content, suggestion.secretWarnings)) {
+      return 'already_satisfied'
+    }
   }
 
   const versionDrifted = suggestion.entryIds.some(
@@ -2353,7 +2361,11 @@ export function computeSuggestionSyncState(
   )
   if (!versionDrifted) return 'fresh'
 
-  if (suggestion.kind === 'link_entries' || suggestion.kind === 'adjust_boot_mode') {
+  if (
+    suggestion.kind === 'link_entries' ||
+    suggestion.kind === 'adjust_boot_mode' ||
+    suggestion.kind === 'extract_credential'
+  ) {
     return 'replayable'
   }
 

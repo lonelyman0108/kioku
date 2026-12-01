@@ -10,13 +10,18 @@ import {
   CapturePlanRequest,
   CapturePlanResponse,
   CreateApiKeyRequest,
+  CredentialContentReplacement,
   DeviceAuthorizeRequest,
   DeviceGrantApproveRequest,
   DeviceGrantApproveResponse,
   DeviceTokenResponse,
   DREAM_KINDS,
+  DREAM_KIND_NAMES,
   DreamEntrySnapshot,
+  DreamSecretWarning,
   DreamSuggestionView,
+  ExtractCredentialRequest,
+  ExtractCredentialResponse,
   HealthResponse,
   LifecycleEventRequest,
   MERGED_PROPOSED_LINKS_MAX,
@@ -146,7 +151,9 @@ describe('wire-compatible contracts', () => {
       'tidy',
       'link_entries',
       'adjust_boot_mode',
+      'extract_credential',
     ])
+    expect(DREAM_KIND_NAMES.extract_credential).toBe('提取凭据')
 
     expect(
       CreateApiKeyRequest.parse({
@@ -460,5 +467,137 @@ describe('wire-compatible contracts', () => {
     })
     expect(batchRes.results).toHaveLength(3)
     expect(batchRes.alreadySatisfiedCount).toBe(1)
+  })
+
+  it('validates extended DreamSecretWarning and atomic ExtractCredential contracts', () => {
+    // 兼容旧版极简告警行与新版结构化元数据告警行
+    expect(
+      DreamSecretWarning.parse({
+        label: '数据库密码',
+        location: '## 连接参数',
+        maskedSnippet: 'db***',
+      }),
+    ).toEqual({
+      label: '数据库密码',
+      location: '## 连接参数',
+      maskedSnippet: 'db***',
+    })
+
+    const richWarning = DreamSecretWarning.parse({
+      label: '生产数据库连接',
+      credentialKind: 'database',
+      suggestedSlug: 'PROD-DB',
+      suggestedFields: ['URL', 'password'],
+      location: '## 数据库',
+      lineStart: 12,
+      lineEnd: 12,
+      anchorText: 'DATABASE_URL',
+      maskedSnippet: 'postgres://svc:***@192.0.2.24',
+      source: 'deterministic',
+    })
+    expect(richWarning.suggestedSlug).toBe('prod-db')
+    expect(richWarning.suggestedFields).toEqual(['url', 'password'])
+    expect(richWarning.source).toBe('deterministic')
+
+    expect(
+      CredentialContentReplacement.parse({
+        start: 10,
+        end: 30,
+        placeholder: '{{cred:prod-db#password}}',
+      }).placeholder,
+    ).toBe('{{cred:prod-db#password}}')
+    expect(
+      CredentialContentReplacement.safeParse({
+        start: 10,
+        end: 10,
+        placeholder: '{{cred:prod-db}}',
+      }).success,
+    ).toBe(false)
+    expect(
+      CredentialContentReplacement.safeParse({
+        start: 0,
+        end: 5,
+        placeholder: 'prefix {{cred:prod-db}}',
+      }).success,
+    ).toBe(false)
+    expect(
+      CredentialContentReplacement.safeParse({
+        start: 0,
+        end: 5,
+        placeholder: 'arbitrary text',
+      }).success,
+    ).toBe(false)
+
+    const createReq = ExtractCredentialRequest.parse({
+      slug: 'prod-db',
+      label: '生产库',
+      kind: 'database',
+      primaryField: 'url',
+      fields: { url: 'postgres://svc:R3alPwd!99@192.0.2.24:5432/orders' },
+      allowedRealms: ['work'],
+      expectedVersion: 2,
+      replacements: [{ start: 12, end: 56, placeholder: '{{cred:prod-db}}' }],
+      warningIndex: 0,
+    })
+    expect(createReq.mode).toBe('create')
+    expect(createReq.replacements).toHaveLength(1)
+
+    // 校验 create 缺 slug/label、update 缺 credentialId、空 fields、重叠区间均被拒绝
+    expect(
+      ExtractCredentialRequest.safeParse({
+        mode: 'create',
+        fields: { value: 'abc12345' },
+        replacements: [{ start: 0, end: 8, placeholder: '{{cred:my-cred}}' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      ExtractCredentialRequest.safeParse({
+        mode: 'update',
+        fields: { password: 'abc12345' },
+        replacements: [{ start: 0, end: 8, placeholder: '{{cred:my-cred}}' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      ExtractCredentialRequest.safeParse({
+        mode: 'update',
+        credentialId: '00000000-0000-4000-8000-000000000001',
+        fields: {},
+        replacements: [{ start: 0, end: 8, placeholder: '{{cred:my-cred}}' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      ExtractCredentialRequest.safeParse({
+        mode: 'update',
+        credentialId: '00000000-0000-4000-8000-000000000001',
+        fields: { password: 'abc12345' },
+        replacements: [
+          { start: 0, end: 10, placeholder: '{{cred:my-cred}}' },
+          { start: 5, end: 15, placeholder: '{{cred:my-cred#token}}' },
+        ],
+      }).success,
+    ).toBe(false)
+
+    const extractRes = ExtractCredentialResponse.parse({
+      credential: {
+        id: '00000000-0000-4000-8000-000000000099',
+        slug: 'prod-db',
+        label: '生产库',
+        description: null,
+        kind: 'database',
+        primaryField: 'url',
+        fieldMeta: [{ name: 'url', label: '连接串', secret: true }],
+        allowedRealms: ['work'],
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      entryShortId: 'm-234abc',
+      entryVersion: 3,
+      replacedContent: 'db={{cred:prod-db}}',
+      suggestion: null,
+      autoApplied: true,
+      affectedSuggestionIds: ['00000000-0000-4000-8000-000000000010'],
+    })
+    expect(extractRes.autoApplied).toBe(true)
+    expect(extractRes.entryVersion).toBe(3)
   })
 })

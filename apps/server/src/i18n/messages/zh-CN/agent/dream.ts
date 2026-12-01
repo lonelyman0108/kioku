@@ -54,6 +54,8 @@ export const zhCNAgentDreamMessages = {
   'agent.dream.detSuspectedSecret': '疑似{label}',
   'agent.dream.detChangeSummary': '结构检查：{detail}',
   'agent.dream.detReason': '仅命中确定性结构问题（{detail}），直接生成待确认规范建议',
+  'agent.dream.extractCredentialReason':
+    '检测到 {count} 处疑似明文凭据（{kinds}），建议转为托管凭据并以占位符替换',
 
   'agent.dream.entryNotFoundOrDeleted': '记忆不存在或已移入回收站',
   'agent.dream.singleCrossEpisodeUnsupported': '会话摘要不支持直接查重与关联，请先提炼为正式记忆',
@@ -72,6 +74,8 @@ export const zhCNAgentDreamMessages = {
   'agent.dream.singleTidyNotNeededPrecleaned':
     '模型判定无需进一步改写，但结构检查已自动修复重复标题、旧关键词行或旧路径引用。',
   'agent.dream.singleTidyNotNeededClean': '当前记忆标题清晰、概要与正文结构良好，无需进一步规范。',
+  'agent.dream.singleTidySecretsFound':
+    '标题与正文结构良好，但检测到疑似明文凭据，建议转为托管凭据并以占位符替换。',
   'agent.dream.singleTidyPrecleanChangeSummary': '结构检查自动修复',
   'agent.dream.singleTidyMissingRefs': '草案丢失原有引用（{refs}），已拦截',
   'agent.dream.tidyDefaultChangeMeta': '规范标题、概要与元数据',

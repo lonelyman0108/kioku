@@ -56,6 +56,8 @@ export const zhTWAgentDreamMessages = {
   'agent.dream.detSuspectedSecret': '疑似{label}',
   'agent.dream.detChangeSummary': '結構檢查：{detail}',
   'agent.dream.detReason': '僅命中確定性結構問題（{detail}），直接產生待確認規範建議',
+  'agent.dream.extractCredentialReason':
+    '偵測到 {count} 處疑似明文憑證（{kinds}），建議轉為託管憑證並以預留位置替換',
 
   'agent.dream.entryNotFoundOrDeleted': '記憶不存在或已移入回收站',
   'agent.dream.singleCrossEpisodeUnsupported':
@@ -75,6 +77,8 @@ export const zhTWAgentDreamMessages = {
   'agent.dream.singleTidyNotNeededPrecleaned':
     '模型判定無須進一步改寫，但結構檢查已自動修復重複標題、舊關鍵字行或舊路徑參照。',
   'agent.dream.singleTidyNotNeededClean': '目前記憶標題清晰、概要與正文結構良好，無須進一步規範。',
+  'agent.dream.singleTidySecretsFound':
+    '標題與正文結構良好，但偵測到疑似明文憑證，建議轉為託管憑證並以預留位置替換。',
   'agent.dream.singleTidyPrecleanChangeSummary': '結構檢查自動修復',
   'agent.dream.singleTidyMissingRefs': '草案遺失原有參照（{refs}），已攔截',
   'agent.dream.tidyDefaultChangeMeta': '規範標題、概要與中繼資料',

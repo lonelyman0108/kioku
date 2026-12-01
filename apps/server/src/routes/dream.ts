@@ -7,6 +7,8 @@ import {
   CancelTaskResponse,
   ClearDreamQueueResponse,
   ErrorResponse,
+  ExtractCredentialRequest,
+  ExtractCredentialResponse,
   formatFirstIssue,
   InboxResponse,
   normalizeShortId,
@@ -84,6 +86,19 @@ const reviseRoute = createRoute({
   summary: '按单句说明无状态修订一条待处理整理建议草稿，并返回最新基线版本号供编辑提交校验',
   request: { params: SuggestionParams, body: jsonBody(ReviseSuggestionRequest) },
   responses: { 200: jsonResponse('修订后的建议草稿', ReviseSuggestionResponse), ...errors },
+})
+
+const extractCredentialRoute = createRoute({
+  method: 'post',
+  path: '/console/inbox/{id}/extract-credential',
+  tags: ['dream'],
+  summary: '原子创建或更新托管凭据，将建议关联正文中的明文替换为凭据占位符并自动同步待处理建议',
+  request: { params: SuggestionParams, body: jsonBody(ExtractCredentialRequest) },
+  responses: {
+    200: jsonResponse('已提取并替换', ExtractCredentialResponse),
+    ...errors,
+    503: jsonResponse('未配置主密钥', ErrorResponse),
+  },
 })
 
 const triggerRoute = createRoute({
@@ -267,6 +282,13 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
         }),
         200,
       )
+    })
+    .openapi(extractCredentialRoute, async (c) => {
+      const { id } = c.req.valid('param')
+      const body = c.req.valid('json')
+      const result = await entries.extractCredentialFromSuggestion(id, body, localeOf(c))
+      c.header('Cache-Control', 'no-store')
+      return c.json(result, 200)
     })
     .openapi(triggerRoute, async (c) => {
       const locale = localeOf(c)

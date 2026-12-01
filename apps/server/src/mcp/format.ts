@@ -3,7 +3,8 @@ import {
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
-  getCredentialKindLabel,
+  formatCredentialFieldPlaceholder,
+  isCompositeCredential,
   localizeContractMessage,
   stripDuplicateLeadingHeading,
   type BootMode,
@@ -358,7 +359,6 @@ export function formatCredentialMetadataList(
   const listSep = t(locale, 'agent.mcp.detail.listSep')
   const lines: string[] = [t(locale, 'agent.mcp.cred.heading'), '']
   for (const item of items) {
-    const kindLabel = getCredentialKindLabel(item.kind, locale)
     const desc = item.description ? ` — ${inlineText(item.description)}` : ''
     const realms = item.allowedRealms?.length
       ? t(locale, 'agent.mcp.cred.realmsBadge', { realms: item.allowedRealms.join(', ') })
@@ -367,23 +367,46 @@ export function formatCredentialMetadataList(
       t(locale, 'agent.mcp.cred.itemLine', {
         slug: item.slug,
         label: inlineText(item.label),
-        kind: kindLabel,
         realms,
         desc,
       }),
     )
-    if (item.fieldMeta.length) {
+    if (isCompositeCredential(item)) {
       const fieldSummary = item.fieldMeta
         .map((field) => {
           const level = t(locale, field.secret ? 'agent.mcp.cred.secret' : 'agent.mcp.cred.plain')
-          const primary =
-            field.name === item.primaryField ? t(locale, 'agent.mcp.cred.primarySuffix') : ''
-          return t(locale, 'agent.mcp.cred.fieldItem', { name: field.name, level, primary })
+          return t(locale, 'agent.mcp.cred.fieldItem', { name: field.name, level })
         })
         .join(listSep)
-      lines.push(t(locale, 'agent.mcp.cred.availableFields', { fields: fieldSummary }))
+      lines.push(
+        t(locale, 'agent.mcp.cred.compositeFields', {
+          fields: fieldSummary,
+          pattern: `{{cred:${item.slug}#<field>}}`,
+        }),
+      )
     } else {
-      lines.push(t(locale, 'agent.mcp.cred.defaultField', { field: item.primaryField }))
+      const sole = item.fieldMeta[0]
+      const fieldName = sole?.name ?? item.primaryField
+      const placeholder = formatCredentialFieldPlaceholder(item.slug, fieldName, 1)
+      if (sole && (sole.name !== 'value' || !sole.secret)) {
+        const level = t(locale, sole.secret ? 'agent.mcp.cred.secret' : 'agent.mcp.cred.plain')
+        lines.push(
+          t(locale, 'agent.mcp.cred.singleRefWithField', {
+            placeholder,
+            name: sole.name,
+            level,
+          }),
+        )
+      } else if (!sole && fieldName && fieldName !== 'value') {
+        lines.push(
+          t(locale, 'agent.mcp.cred.singleRefWithName', {
+            placeholder,
+            name: fieldName,
+          }),
+        )
+      } else {
+        lines.push(t(locale, 'agent.mcp.cred.singleRef', { placeholder }))
+      }
     }
   }
   lines.push('', t(locale, 'agent.mcp.cred.tip'))

@@ -81,15 +81,16 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.cred.empty': '无可用凭据。',
   'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
   'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`（{label}）{realms}{desc}',
   'agent.mcp.cred.secret': '机密',
   'agent.mcp.cred.plain': '明文',
-  'agent.mcp.cred.primarySuffix': '，默认',
-  'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
-  'agent.mcp.cred.availableFields': '  - 可用字段：{fields}',
-  'agent.mcp.cred.defaultField': '  - 默认字段：`{field}`',
+  'agent.mcp.cred.fieldItem': '`{name}`（{level}）',
+  'agent.mcp.cred.compositeFields': '  - 字段：{fields}；引用：`{pattern}`',
+  'agent.mcp.cred.singleRef': '  - 引用：`{placeholder}`',
+  'agent.mcp.cred.singleRefWithField': '  - 引用：`{placeholder}`（字段：`{name}`，{level}）',
+  'agent.mcp.cred.singleRefWithName': '  - 引用：`{placeholder}`（字段：`{name}`）',
   'agent.mcp.cred.tip':
-    '提示：全部字段值均加密托管，不可通过 MCP 读取；执行命令时请用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错），记忆正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+    '提示：全部字段值均加密托管，不可通过 MCP 读取；执行命令时单字段凭据用 `kioku run -e VAR=<slug> -- <命令>`，多字段凭据用 `kioku run -e VAR=<slug>#<field> -- <命令>`（不存在的字段将直接报错）；记忆正文分别写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
 
   'agent.mcp.patch.kind':
     '局部补丁方式：replace（精确替换片段）、insert_under_heading（插入到二级小节末）、append（文末追加）',
@@ -194,5 +195,5 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出当前访问密钥允许使用的凭据标识、类型、可用字段名（含明文/机密标注）与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
+    '列出当前访问密钥允许使用的凭据标识、可用字段名（含明文/机密标注）与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
 } as const

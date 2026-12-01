@@ -42,8 +42,8 @@ export const zhTWAgentPromptMessages = {
     '- 嚴禁編造任何密碼、API Key 或權杖；原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 預留位置必須完整保留。',
     '- target_short_ids 與 links[].target_short_id 必須全部取自下方提供的清單。',
     '- 不需要調整 envs、projects、runtimes、topics 時請直接省略對應欄位，勿填佔位空陣列；僅在明確要放寬為跨專案、跨環境或跨用戶端時才明確傳 []（realms 嚴禁放寬）。',
-    '- 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，可在對應建議中附帶可選欄位 "secret_warnings":[{"label":"類型說明","location":"所在小節","masked_snippet":"僅保留前3字元並打碼的短提示"}]；無疑似明文時省略。',
-    '- secret_warnings 嚴禁原樣輸出完整明文密碼或金鑰，必須打碼或僅標註所在小節。',
+    '- 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，可在對應建議中附帶可選欄位 "secret_warnings":[{"label":"類型說明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建議小寫識別碼","suggested_fields":["相關欄位名"],"location":"所在小節","line_start":12,"line_end":14,"anchor_text":"不含密文的鍵名或前綴錨點","masked_snippet":"僅保留前3字元並打碼的短提示"}]（無法確定行號或欄位時可省略對應可選鍵）；無疑似明文時省略。',
+    '- secret_warnings 嚴禁原樣輸出完整明文密碼或金鑰（含 label、location、anchor_text、suggested_slug 與 masked_snippet），必須打碼或僅標註鍵名與所在小節。',
     '- 輸出篇幅要求：單次呼叫最多輸出 5 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），其餘次要調整留待後續批次。',
   ].join('\n'),
 
@@ -58,6 +58,7 @@ export const zhTWAgentPromptMessages = {
     '- "mark_stale"：若某條已完全被另一條替代且無獨立價值，輸出 mark_stale。',
     '',
     '反膨脹守衛：合併或更新後的正文應提煉抽象規則、決策結論與防踩坑依據，去掉重複段落，不得無故拉長或引入日誌流水帳。不需要調整適用範圍或主題時直接省略對應欄位，勿填佔位空陣列 []。',
+    '明文憑證排查：若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，請在對應建議中附帶 "secret_warnings":[{"label":"類型說明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建議小寫識別碼","suggested_fields":["相關欄位名"],"location":"所在小節","line_start":12,"line_end":14,"anchor_text":"不含密文的鍵名或前綴錨點","masked_snippet":"僅保留前3字元並打碼的短提示"}]；嚴禁原樣輸出完整明文。',
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -77,6 +78,7 @@ export const zhTWAgentPromptMessages = {
     '2. 若摘要包含值得長期沉澱的獨立經驗且不應揉進任何已有記憶，則輸出 "distill_episode" 提煉為新正式記憶；跨專案通用規則可明確傳 projects: []（跨環境可傳 envs: []，但絕不放寬 realms），簡短高頻工作流鐵律可附 proposed_boot_mode: "full"（其餘省略或 "none"）。',
     '3. 若摘要僅為一次性臨時排錯且未推翻既有記憶，輸出 {"suggestions":[]}。',
     '4. 禁止將特定機器、區域網路主機、本機路徑/連接埠或單次環境特例泛化為全域或整個作業系統規則；提煉與更新時必須在 title、summary、disclosure 與正文中明確保留適用機器與前提條件，並在 envs 中避免給單機特例盲目打上過於寬泛的通用標籤。',
+    '5. 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，請在對應建議中附帶 "secret_warnings":[{"label":"類型說明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建議小寫識別碼","suggested_fields":["相關欄位名"],"location":"所在小節","line_start":12,"line_end":14,"anchor_text":"不含密文的鍵名或前綴錨點","masked_snippet":"僅保留前3字元並打碼的短提示"}]；嚴禁原樣輸出完整明文。',
     '',
     '只輸出 JSON：{"suggestions":[...]}。所有標題、概要、變更說明與建議理由請使用自然繁體中文，所有結論須提煉為穩定規則與防踩坑原因，嚴禁寫入逐輪對話流水帳；不調整適用範圍或主題時直接省略對應欄位，勿填佔位空陣列 []。',
   ].join('\n'),
@@ -123,7 +125,7 @@ export const zhTWAgentPromptMessages = {
     '4. topics（可選）：將膨脹、雜亂、同義重複或含路徑/句子的舊主題收斂為 1–5 個粗粒度小寫分類標籤（優先複用下方給出的庫內高頻主題參考，避免新造同義詞；無須改動時可省略該欄位）。',
     '5. disclosure（可選）：對於按需召回（boot_mode=none）或目錄常駐（boot_mode=index）記憶，若目前缺少觸發場景或過於籠統，用 1 句簡明描述「何時需要召回此記憶」（≤120 字）；已有清晰觸發場景或全文常駐（boot_mode=full）記憶可省略或填 null。',
     '6. archived_notes：每條只寫精煉單行（≤200 字），日期已知時填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；無剝離歷史時給 []。',
-    '7. secret_warnings（可選）：僅當正文存在疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串時附帶陣列 [{"label":"類型說明","location":"所在小節","masked_snippet":"僅保留前3字元並打碼的短提示"}]；無疑似明文時省略。嚴禁在 secret_warnings 中原樣輸出完整明文，必須打碼或僅標註所在小節。',
+    '7. secret_warnings（可選）：僅當正文存在疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串時附帶陣列 [{"label":"類型說明","credential_kind":"login|api|database|ssh|secret","suggested_slug":"建議小寫識別碼","suggested_fields":["相關欄位名"],"location":"所在小節","line_start":12,"line_end":14,"anchor_text":"不含密文的鍵名或前綴錨點","masked_snippet":"僅保留前3字元並打碼的短提示"}]（即使 needed 為 false，若發現明文憑證也須附帶 secret_warnings）；無疑似明文時省略。嚴禁在 secret_warnings 中原樣輸出完整明文，必須打碼或僅標註鍵名與所在小節。',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

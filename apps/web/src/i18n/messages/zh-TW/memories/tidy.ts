@@ -97,4 +97,6 @@ export const zhTWMemoriesTidyMessages = {
     '本次已產生的規範整理預覽尚未套用或暫存，關閉後預覽結果將被丟棄。',
   'memories.tidy.discardPreviewLine2': '如需稍後統一核對，可先暫存至整理。',
   'memories.tidy.discardAction': '放棄並關閉',
+  'memories.tidy.secretConvertedToast': '已儲存憑證 {slug} 並同步更新規範預覽',
+  'memories.tidy.locateNotFoundToast': '未在預覽差異中定位到對應行，可前往記憶編輯定位',
 } as const satisfies Record<keyof typeof zhCNMemoriesTidyMessages, string>

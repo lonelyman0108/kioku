@@ -54,6 +54,7 @@ export const zhTWCommonLabelsMessages = {
   'labels.dreamKind.tidy': '規範精簡',
   'labels.dreamKind.link_entries': '補全雙鏈',
   'labels.dreamKind.adjust_boot_mode': '調整常駐',
+  'labels.dreamKind.extract_credential': '提取憑證',
 
   'labels.dreamSync.fresh': '最新',
   'labels.dreamSync.replayable': '可相容套用',
@@ -118,6 +119,9 @@ export const zhTWCommonLabelsMessages = {
   'labels.bootExclude.scene_conflict': '場景不符合',
   'labels.bootExclude.project_mismatch': '非目前專案',
   'labels.bootExclude.expired': '已過期',
+
+  'labels.credentialShape.single': '單值憑證',
+  'labels.credentialShape.multi': '多欄位憑證',
 
   'labels.credentialKind.login': '帳號與密碼',
   'labels.credentialKind.api': 'API 憑證',

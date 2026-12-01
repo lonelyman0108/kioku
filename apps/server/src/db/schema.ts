@@ -392,7 +392,7 @@ export const dreamSuggestions = pgTable(
       ),
     check(
       'dream_suggestions_kind_check',
-      sql`${t.kind} in ('distill_episode', 'merge_duplicates', 'mark_stale', 'update', 'tidy', 'link_entries', 'adjust_boot_mode')`,
+      sql`${t.kind} in ('distill_episode', 'merge_duplicates', 'mark_stale', 'update', 'tidy', 'link_entries', 'adjust_boot_mode', 'extract_credential')`,
     ),
     check(
       'dream_suggestions_boot_mode_check',

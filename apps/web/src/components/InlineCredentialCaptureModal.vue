@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import {
+  CREDENTIAL_FIELD_LABEL_MAX,
   CREDENTIAL_LABEL_MAX,
-  CREDENTIAL_TEMPLATES,
-  CredentialFieldName,
-  CredentialSlug,
   defaultPrimaryFieldForKind,
-  getCredentialFieldLabel,
-  getCredentialKindLabel,
-  localizeContractMessage,
+  formatCredentialFieldPlaceholder,
+  inferImplicitPrimaryField,
   normalizeSlugList,
-  SceneSlug,
   type CredentialFieldMeta,
   type CredentialKind,
   type CredentialMeta,
@@ -28,12 +24,19 @@ import {
   formatCredentialPlaceholder,
   suggestCapturePreset,
 } from '../credentials'
-import { activeLocale, t, WEB_MESSAGES } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from '../labels'
 import { placeholderOf } from '../placeholders'
 import SegmentedChoice from './SegmentedChoice.vue'
+import {
+  buildSlotOptions,
+  buildTargetCredentialOptions,
+  formatExistingMetaSummary,
+  parseCustomRealmInput,
+  SLOT_CHOICE_NEW,
+  validateInlineCaptureDraft,
+} from './credentialCaptureShared'
 import NoteLine from './ui/NoteLine.vue'
 
 export interface InlineCredentialSavedPayload {
@@ -91,7 +94,7 @@ const queryClient = useQueryClient()
 const { me } = useSession()
 const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
 
-// 仅查询凭据元数据用于重名校验与附加字段选择，绝不缓存明文
+// 仅查询凭据元数据用于重名校验与字段指派，绝不缓存明文
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
@@ -101,9 +104,9 @@ const existingItems = computed(() => credentialsQuery.data.value?.items ?? [])
 const existingSlugs = computed(() => existingItems.value.map((item) => item.slug))
 const knownRealms = computed(() => collectKnownRealms(existingItems.value, [], props.defaultRealms))
 
-const modeOptions = computed<{ value: 'new' | 'append'; label: string; icon: string }[]>(() => [
-  { value: 'new', label: t('credentials.capture.modeNew'), icon: icons.add },
-  { value: 'append', label: t('credentials.capture.modeAppend'), icon: icons.listPlus },
+const modeOptions = computed<{ value: 'new' | 'append'; label: string }[]>(() => [
+  { value: 'new', label: t('credentials.capture.modeNew') },
+  { value: 'append', label: t('credentials.capture.modePutExisting') },
 ])
 
 const scopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
@@ -111,60 +114,15 @@ const scopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>
   { value: 'unscoped', label: t('credentials.realm.unscoped') },
 ])
 
-const kindOptions = computed(() =>
-  CREDENTIAL_KIND_ORDER.map((kind) => ({
-    label: getCredentialKindLabel(kind, activeLocale.value),
-    value: kind,
-    icon: credentialKindIcons[kind],
-  })),
-)
-
-const PRESET_LABEL_KEYS = [
-  'credentials.preset.sshPrivateKey',
-  'credentials.preset.database',
-  'credentials.preset.githubToken',
-  'credentials.preset.awsAccess',
-  'credentials.preset.slackToken',
-  'credentials.preset.openaiService',
-  'credentials.preset.anthropicService',
-  'credentials.preset.kiokuService',
-  'credentials.preset.apiAuthToken',
-] as const
-
-function localizePresetLabel(raw: string): string {
-  if (!raw || activeLocale.value === 'zh-CN') return raw
-  const zh = WEB_MESSAGES['zh-CN']
-  const key = PRESET_LABEL_KEYS.find((k) => zh[k] === raw)
-  return key ? t(key) : raw
-}
-
-function localizedFieldLabel(
-  kind: CredentialKind,
-  fieldName: string,
-  explicitLabel?: string,
-): string {
-  const clean = explicitLabel?.trim()
-  const localized = getCredentialFieldLabel(kind, fieldName, activeLocale.value)
-  if (!clean) return localized !== fieldName ? localized : credentialFieldLabel(kind, fieldName)
-  if (
-    localized !== fieldName &&
-    (clean === getCredentialFieldLabel(kind, fieldName, 'zh-CN') ||
-      clean === getCredentialFieldLabel(kind, fieldName, 'zh-TW') ||
-      clean === getCredentialFieldLabel(kind, fieldName, 'en'))
-  ) {
-    return localized
-  }
-  return clean
-}
-
 const form = reactive({
   mode: 'new' as 'new' | 'append',
-  kind: 'secret' as CredentialKind,
   label: '',
   slug: '',
   slugTouched: false,
   targetCredentialId: '',
+  slotChoice: SLOT_CHOICE_NEW as string,
   fieldName: 'value',
+  displayLabel: '',
   fieldTouched: false,
   value: '',
   secret: true,
@@ -184,6 +142,32 @@ const realmChoices = computed(() =>
   normalizeSlugList([...knownRealms.value, ...form.allowedRealms]),
 )
 
+const targetCredential = computed(
+  () => existingItems.value.find((item) => item.id === form.targetCredentialId) ?? null,
+)
+const targetFields = computed<readonly CredentialFieldMeta[]>(
+  () => targetCredential.value?.fieldMeta ?? [],
+)
+
+const targetCredentialOptions = computed(() => buildTargetCredentialOptions(existingItems.value))
+const existingMetaSummary = computed(() => formatExistingMetaSummary(targetFields.value))
+const slotOptions = computed(() => buildSlotOptions(targetFields.value))
+
+const isOverwriteSlot = computed(
+  () =>
+    form.mode === 'append' && targetFields.value.length > 0 && form.slotChoice !== SLOT_CHOICE_NEW,
+)
+
+const effectiveFieldName = computed(() =>
+  (isOverwriteSlot.value ? form.slotChoice : form.fieldName).trim().toLowerCase(),
+)
+
+const modeHint = computed(() =>
+  form.mode === 'new'
+    ? t('credentials.typedCapture.modeHintCreate')
+    : t('credentials.typedCapture.modeHintUpdate'),
+)
+
 watch(customRealm, () => {
   customRealmError.value = null
 })
@@ -197,20 +181,45 @@ watch(
 
 function clearSensitiveDraft() {
   form.value = ''
+  form.displayLabel = ''
   form.showPlain = false
   customRealmError.value = null
   error.value = null
 }
 
+function syncAppendTarget(target: CredentialMeta | null, suggestedField?: string) {
+  if (!target || !target.fieldMeta.length) {
+    form.slotChoice = SLOT_CHOICE_NEW
+    return
+  }
+  if (props.lockTarget && props.initialField) {
+    const locked = props.initialField.trim().toLowerCase()
+    const lockedMatch = target.fieldMeta.find((f) => f.name === locked)
+    form.slotChoice = lockedMatch ? lockedMatch.name : SLOT_CHOICE_NEW
+    form.fieldName = locked
+    return
+  }
+  const candidate = (suggestedField ?? form.fieldName).trim().toLowerCase()
+  const matched = target.fieldMeta.find((f) => f.name === candidate)
+  if (matched) {
+    form.slotChoice = matched.name
+    if (form.mode === 'append') {
+      form.secret = matched.secret
+      form.multiline = Boolean(matched.multiline) || form.value.includes('\n')
+    }
+  } else {
+    form.slotChoice = SLOT_CHOICE_NEW
+  }
+}
+
 function hydrateDraft() {
   const preset = suggestCapturePreset(props.initialMatch, props.initialValue, existingSlugs.value)
-  const resolvedKind = props.initialKind ?? preset.kind
   const resolvedField =
     props.initialField?.trim() ||
     (props.initialKind ? defaultPrimaryFieldForKind(props.initialKind) : preset.field)
   const explicitSlug = props.initialSlug.trim().toLowerCase()
   const resolvedSlug = explicitSlug || preset.slug
-  const resolvedLabel = props.initialLabel.trim() || localizePresetLabel(preset.label)
+  const resolvedLabel = props.initialLabel.trim() || preset.label
 
   const matchingBySlug = resolvedSlug
     ? existingItems.value.find((item) => item.slug === resolvedSlug)
@@ -225,12 +234,13 @@ function hydrateDraft() {
   userTouchedMode.value = false
   slugAutoPreset.value = !explicitSlug && Boolean(preset.slug)
   form.mode = wantAppend ? 'append' : 'new'
-  form.kind = resolvedKind
   form.label = resolvedLabel
   form.slug = resolvedSlug
   form.slugTouched = Boolean(resolvedSlug)
   form.targetCredentialId = target?.id ?? ''
+  form.slotChoice = SLOT_CHOICE_NEW
   form.fieldName = resolvedField
+  form.displayLabel = ''
   form.fieldTouched = Boolean(props.initialField)
   form.value = props.initialValue
   form.secret = true
@@ -241,6 +251,7 @@ function hydrateDraft() {
     resolvedField === 'public_key' ||
     props.initialValue.includes('\n')
   form.showPlain = false
+  syncAppendTarget(target, resolvedField)
 
   const inheritedRealms = normalizeSlugList(props.defaultRealms)
   if (inheritedRealms.length > 0) {
@@ -267,7 +278,7 @@ watch(
   { immediate: true },
 )
 
-// 凭据列表就绪后，补齐目标选择、恢复目标凭据的附加模式，并对自动预设标识重算去重
+// 凭据列表就绪后，补齐目标选择、恢复目标凭据的写入模式，并对自动预设标识重算去重
 watch(existingItems, (items) => {
   if (!open.value || !items.length) return
   const matchedById = props.targetCredentialId
@@ -286,6 +297,7 @@ watch(existingItems, (items) => {
   const wantAppend = props.initialMode === 'append' || Boolean(props.targetCredentialId)
   if (wantAppend && !userTouchedMode.value && form.mode === 'new' && form.targetCredentialId) {
     form.mode = 'append'
+    syncAppendTarget(targetCredential.value)
     return
   }
 
@@ -299,18 +311,14 @@ watch(existingItems, (items) => {
   }
 })
 
+watch(
+  () => form.targetCredentialId,
+  () => {
+    if (open.value) syncAppendTarget(targetCredential.value)
+  },
+)
+
 onBeforeUnmount(clearSensitiveDraft)
-
-const targetCredential = computed(
-  () => existingItems.value.find((item) => item.id === form.targetCredentialId) ?? null,
-)
-
-const targetCredentialOptions = computed(() =>
-  existingItems.value.map((item) => ({
-    label: t('credentials.capture.targetOptionLabel', { label: item.label, slug: item.slug }),
-    value: item.id,
-  })),
-)
 
 const slugCollision = computed(() => {
   if (form.mode !== 'new') return null
@@ -320,15 +328,30 @@ const slugCollision = computed(() => {
 })
 
 const overwriteWarning = computed(() => {
-  if (form.mode !== 'append' || !targetCredential.value) return false
-  const cleanField = form.fieldName.trim().toLowerCase()
-  if (!cleanField) return false
-  return targetCredential.value.fieldMeta.some((f) => f.name === cleanField)
+  if (form.mode !== 'append' || !targetCredential.value || !effectiveFieldName.value) return false
+  return targetFields.value.some((f) => f.name === effectiveFieldName.value)
 })
 
 function onModeChange(next: 'new' | 'append') {
   form.mode = next
   userTouchedMode.value = true
+  if (next === 'append') syncAppendTarget(targetCredential.value)
+}
+
+function onSelectSlot(nextSlot: string) {
+  form.slotChoice = nextSlot
+  if (nextSlot !== SLOT_CHOICE_NEW) {
+    const meta = targetFields.value.find((f) => f.name === nextSlot)
+    if (meta) {
+      form.secret = meta.secret
+      form.multiline = Boolean(meta.multiline) || form.value.includes('\n')
+    }
+    return
+  }
+  const cur = form.fieldName.trim().toLowerCase()
+  if (targetFields.value.some((f) => f.name === cur)) {
+    form.fieldName = ''
+  }
 }
 
 function onLabelInput(val: string) {
@@ -345,23 +368,11 @@ function onSlugInput(val: string) {
   slugAutoPreset.value = false
 }
 
-function onKindChange(nextKind: CredentialKind) {
-  form.kind = nextKind
-  if (!form.fieldTouched && !props.lockTarget) {
-    const primary = defaultPrimaryFieldForKind(nextKind)
-    form.fieldName = primary
-    const tplField = CREDENTIAL_TEMPLATES[nextKind].fields.find((f) => f.name === primary)
-    if (tplField) {
-      form.secret = tplField.secret
-      form.multiline = Boolean(tplField.multiline) || form.value.includes('\n')
-    }
-  }
-}
-
 function switchToAppendExisting(cred: CredentialMeta) {
   form.mode = 'append'
   form.targetCredentialId = cred.id
   userTouchedMode.value = true
+  syncAppendTarget(cred)
   error.value = null
 }
 
@@ -372,21 +383,13 @@ function toggleRealm(realm: string) {
 }
 
 function addCustomRealm(): boolean {
-  const raw = customRealm.value.trim()
-  if (!raw) {
-    customRealmError.value = null
-    return true
-  }
-  const parsed = SceneSlug.safeParse(raw)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]?.message
-    customRealmError.value = issue
-      ? localizeContractMessage(issue, activeLocale.value)
-      : t('credentials.validation.realmInvalid')
+  const result = parseCustomRealmInput(customRealm.value)
+  if (!result.ok) {
+    customRealmError.value = result.error
     return false
   }
-  if (!form.allowedRealms.includes(parsed.data)) {
-    form.allowedRealms = normalizeSlugList([...form.allowedRealms, parsed.data])
+  if (result.realm && !form.allowedRealms.includes(result.realm)) {
+    form.allowedRealms = normalizeSlugList([...form.allowedRealms, result.realm])
   }
   customRealm.value = ''
   customRealmError.value = null
@@ -400,15 +403,13 @@ function onCustomRealmEnter(event: KeyboardEvent) {
 }
 
 const placeholderPreview = computed(() => {
-  const field = form.fieldName.trim().toLowerCase()
+  const field = effectiveFieldName.value
   if (form.mode === 'append') {
     const slug = targetCredential.value?.slug ?? 'slug'
-    if (targetCredential.value && (!field || field === targetCredential.value.primaryField)) {
-      return props.lockTarget && props.initialField
-        ? placeholderOf(slug, field)
-        : placeholderOf(slug)
-    }
-    return placeholderOf(slug, field || null)
+    if (props.lockTarget && props.initialField) return placeholderOf(slug, field || null)
+    const names = new Set(targetFields.value.map((f) => f.name))
+    if (field) names.add(field)
+    return formatCredentialFieldPlaceholder(slug, field, Math.max(names.size, 1))
   }
   const slug = form.slug.trim().toLowerCase() || 'slug'
   if (props.preserveDefaultRef) return placeholderOf(slug)
@@ -416,37 +417,22 @@ const placeholderPreview = computed(() => {
   return placeholderOf(slug)
 })
 
-const validationProblem = computed(() => {
-  if (!hasMasterKey.value) return t('credentials.validation.noMasterKeyCreate')
-  const fieldCheck = CredentialFieldName.safeParse(form.fieldName)
-  if (!fieldCheck.success) {
-    const issue = fieldCheck.error.issues[0]?.message
-    return issue
-      ? localizeContractMessage(issue, activeLocale.value)
-      : t('credentials.validation.fieldNameInvalid')
-  }
-  if (!form.value) return t('credentials.validation.valueRequired')
-
-  if (form.mode === 'new') {
-    const slugCheck = CredentialSlug.safeParse(form.slug)
-    if (!slugCheck.success) {
-      const issue = slugCheck.error.issues[0]?.message
-      return issue
-        ? localizeContractMessage(issue, activeLocale.value)
-        : t('credentials.validation.slugInvalid')
-    }
-    if (slugCollision.value) {
-      return t('credentials.validation.slugExists', { slug: slugCollision.value.slug })
-    }
-    if (!form.label.trim()) return t('credentials.validation.labelRequired')
-    if (form.scopeMode === 'scoped' && !form.allowedRealms.length) {
-      return t('credentials.validation.realmRequired')
-    }
-  } else if (!targetCredential.value) {
-    return t('credentials.validation.targetRequired')
-  }
-  return null
-})
+const validationProblem = computed(() =>
+  validateInlineCaptureDraft({
+    hasMasterKey: hasMasterKey.value,
+    mode: form.mode,
+    effectiveFieldName: effectiveFieldName.value,
+    displayLabel: form.displayLabel,
+    isOverwriteSlot: isOverwriteSlot.value,
+    value: form.value,
+    slug: form.slug,
+    label: form.label,
+    scopeMode: form.scopeMode,
+    allowedRealms: form.allowedRealms,
+    slugCollision: slugCollision.value,
+    targetCredential: targetCredential.value,
+  }),
+)
 
 async function save() {
   if (saving.value) return
@@ -462,79 +448,72 @@ async function save() {
   if (validationProblem.value) return
   saving.value = true
   error.value = null
-  const cleanField = form.fieldName.trim().toLowerCase()
+  const cleanField = effectiveFieldName.value
   const isMultiline = form.multiline || form.value.includes('\n')
+  const cleanDisplay = form.displayLabel.trim()
 
   try {
+    let saved: CredentialMeta
+    let placeholder: string
+    let toastTitle: string
+
     if (form.mode === 'new') {
       const cleanSlug = form.slug.trim().toLowerCase()
       const fieldMeta: CredentialFieldMeta[] = [
         {
           name: cleanField,
-          label: localizedFieldLabel(form.kind, cleanField),
+          ...(cleanDisplay ? { label: cleanDisplay } : {}),
           secret: form.secret,
           ...(isMultiline ? { multiline: true } : {}),
         },
       ]
-      const saved = await api.createCredential({
+      saved = await api.createCredential({
         slug: cleanSlug,
         label: form.label.trim(),
-        kind: form.kind,
-        primaryField: cleanField,
+        primaryField: inferImplicitPrimaryField(fieldMeta),
         fieldMeta,
         fields: { [cleanField]: form.value },
         allowedRealms: form.scopeMode === 'scoped' ? [...form.allowedRealms] : null,
       })
-      await queryClient.invalidateQueries({ queryKey: ['credentials'] })
-      const placeholder =
+      placeholder =
         props.lockTarget && props.initialField
           ? placeholderOf(saved.slug, cleanField)
           : props.preserveDefaultRef
             ? placeholderOf(saved.slug)
             : formatCredentialPlaceholder(saved, cleanField)
-      clearSensitiveDraft()
-      open.value = false
-      if (!props.silentSuccessToast) {
-        toast.add({ title: t('credentials.toast.saved', { slug: saved.slug }), color: 'success' })
+      toastTitle = t('credentials.toast.saved', { slug: saved.slug })
+    } else {
+      const target = targetCredential.value
+      if (!target) return
+      const nextMeta: CredentialFieldMeta[] = [...target.fieldMeta]
+      const existingIdx = nextMeta.findIndex((f) => f.name === cleanField)
+      const prevLabel = existingIdx >= 0 ? nextMeta[existingIdx]?.label : undefined
+      const resolvedLabel = existingIdx >= 0 ? prevLabel : cleanDisplay || undefined
+      const entryMeta: CredentialFieldMeta = {
+        name: cleanField,
+        ...(resolvedLabel ? { label: resolvedLabel } : {}),
+        secret: form.secret,
+        ...(isMultiline ? { multiline: true } : {}),
       }
-      emit('saved', {
-        credential: saved,
-        slug: saved.slug,
-        field: placeholder.includes('#') ? cleanField : null,
-        placeholder,
+      if (existingIdx >= 0) nextMeta[existingIdx] = entryMeta
+      else nextMeta.push(entryMeta)
+
+      saved = await api.updateCredential(target.id, {
+        fields: { [cleanField]: form.value },
+        fieldMeta: nextMeta,
       })
-      return
+      placeholder =
+        props.lockTarget && props.initialField
+          ? placeholderOf(saved.slug, cleanField)
+          : formatCredentialPlaceholder(saved, cleanField)
+      toastTitle = t('credentials.toast.updatedField', { slug: saved.slug, field: cleanField })
     }
 
-    const target = targetCredential.value
-    if (!target) return
-    const nextMeta: CredentialFieldMeta[] = [...target.fieldMeta]
-    const existingIdx = nextMeta.findIndex((f) => f.name === cleanField)
-    const entryMeta: CredentialFieldMeta = {
-      name: cleanField,
-      label: localizedFieldLabel(target.kind, cleanField, nextMeta[existingIdx]?.label),
-      secret: form.secret,
-      ...(isMultiline ? { multiline: true } : {}),
-    }
-    if (existingIdx >= 0) nextMeta[existingIdx] = entryMeta
-    else nextMeta.push(entryMeta)
-
-    const saved = await api.updateCredential(target.id, {
-      fields: { [cleanField]: form.value },
-      fieldMeta: nextMeta,
-    })
     await queryClient.invalidateQueries({ queryKey: ['credentials'] })
-    const placeholder =
-      props.lockTarget && props.initialField
-        ? placeholderOf(saved.slug, cleanField)
-        : formatCredentialPlaceholder(saved, cleanField)
     clearSensitiveDraft()
     open.value = false
     if (!props.silentSuccessToast) {
-      toast.add({
-        title: t('credentials.toast.updatedField', { slug: saved.slug, field: cleanField }),
-        color: 'success',
-      })
+      toast.add({ title: toastTitle, color: 'success' })
     }
     emit('saved', {
       credential: saved,
@@ -572,29 +551,33 @@ async function save() {
           {{ t('credentials.capture.noMasterKey') }}
         </NoteLine>
 
-        <SegmentedChoice
-          v-if="!lockTarget && existingItems.length > 0"
-          :model-value="form.mode"
-          :items="modeOptions"
-          :label="t('credentials.capture.saveModeLabel')"
-          compact
-          @update:model-value="onModeChange"
-        />
+        <div v-if="!lockTarget && existingItems.length > 0" class="mode-bar">
+          <SegmentedChoice
+            :model-value="form.mode"
+            :items="modeOptions"
+            :label="t('credentials.capture.saveModeLabel')"
+            compact
+            @update:model-value="onModeChange"
+          />
+          <span class="mode-hint">{{ modeHint }}</span>
+        </div>
 
         <template v-if="form.mode === 'new'">
           <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="t('credentials.form.nameLabel')" required>
+            <UFormField :label="t('credentials.typedCapture.nameLabel')" required>
               <UInput
                 :model-value="form.label"
+                size="xs"
                 :maxlength="CREDENTIAL_LABEL_MAX"
                 :placeholder="t('credentials.capture.namePlaceholder')"
                 class="w-full"
                 @update:model-value="(v) => onLabelInput(String(v ?? ''))"
               />
             </UFormField>
-            <UFormField :label="t('credentials.form.slugLabel')" required>
+            <UFormField :label="t('credentials.typedCapture.slugLabel')" required>
               <UInput
                 :model-value="form.slug"
+                size="xs"
                 :disabled="lockTarget && Boolean(initialSlug)"
                 maxlength="64"
                 :placeholder="t('credentials.capture.slugPlaceholder')"
@@ -622,38 +605,56 @@ async function save() {
                 :icon="icons.listPlus"
                 @click="switchToAppendExisting(slugCollision)"
               >
-                {{ t('credentials.capture.appendToThis') }}
+                {{ t('credentials.capture.putInThis') }}
               </UButton>
             </template>
           </NoteLine>
 
-          <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="t('credentials.form.kindLabel')">
-              <USelect
-                :model-value="form.kind"
-                :items="kindOptions"
-                value-key="value"
-                class="w-full"
-                @update:model-value="(v) => onKindChange(String(v) as CredentialKind)"
-              />
-            </UFormField>
-            <UFormField :label="t('credentials.capture.fieldNameLabel')" required>
-              <UInput
-                v-model="form.fieldName"
-                :disabled="lockTarget && Boolean(initialField)"
-                maxlength="64"
-                :placeholder="t('credentials.capture.fieldNamePlaceholder')"
-                class="w-full font-mono"
-                autocomplete="off"
-                spellcheck="false"
-                @update:model-value="form.fieldTouched = true"
-              />
-            </UFormField>
-          </div>
-
-          <div class="space-y-2">
-            <div class="scope-row">
-              <span class="field-caption">{{ t('credentials.scope.heading') }}</span>
+          <div class="realm-block">
+            <div class="realm-row">
+              <div class="realm-left">
+                <span class="realm-caption">{{ t('credentials.typedCapture.realmsLabel') }}</span>
+                <template v-if="form.scopeMode === 'scoped'">
+                  <UButton
+                    v-for="realm in realmChoices"
+                    :key="realm"
+                    type="button"
+                    size="xs"
+                    :color="form.allowedRealms.includes(realm) ? 'primary' : 'neutral'"
+                    :variant="form.allowedRealms.includes(realm) ? 'solid' : 'outline'"
+                    :aria-pressed="form.allowedRealms.includes(realm)"
+                    class="font-mono"
+                    @click="toggleRealm(realm)"
+                  >
+                    {{ realm }}
+                  </UButton>
+                  <div class="k-slug-add">
+                    <UInput
+                      v-model="customRealm"
+                      size="xs"
+                      :placeholder="t('credentials.scope.addRealmPlaceholder')"
+                      :aria-label="t('credentials.scope.customRealmAria')"
+                      :color="customRealmError ? 'error' : undefined"
+                      class="custom-realm-input"
+                      @keydown.enter="onCustomRealmEnter"
+                      @blur="customRealm.trim() && addCustomRealm()"
+                    />
+                    <UButton
+                      type="button"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :icon="icons.add"
+                      :disabled="!customRealm.trim()"
+                      class="shrink-0 whitespace-nowrap"
+                      @click="addCustomRealm"
+                    >
+                      {{ t('credentials.action.add') }}
+                    </UButton>
+                  </div>
+                </template>
+                <span v-else class="k-tag is-neutral">{{ t('credentials.realm.unscoped') }}</span>
+              </div>
               <SegmentedChoice
                 v-model="form.scopeMode"
                 :items="scopeOptions"
@@ -661,139 +662,149 @@ async function save() {
                 compact
               />
             </div>
+            <p v-if="customRealmError" class="text-xs text-error" role="alert">
+              {{ customRealmError }}
+            </p>
+          </div>
+        </template>
 
-            <div v-if="form.scopeMode === 'scoped'" class="realm-picker">
-              <UButton
-                v-for="realm in realmChoices"
-                :key="realm"
-                type="button"
-                size="xs"
-                :color="form.allowedRealms.includes(realm) ? 'primary' : 'neutral'"
-                :variant="form.allowedRealms.includes(realm) ? 'solid' : 'outline'"
-                :icon="form.allowedRealms.includes(realm) ? icons.check : icons.realm"
-                :aria-pressed="form.allowedRealms.includes(realm)"
-                class="font-mono"
-                @click="toggleRealm(realm)"
+        <div v-else class="target-stack">
+          <UFormField :label="t('credentials.capture.targetLabel')" required>
+            <USelect
+              v-model="form.targetCredentialId"
+              :items="targetCredentialOptions"
+              value-key="value"
+              size="xs"
+              :disabled="lockTarget && Boolean(targetCredentialId)"
+              class="w-full"
+            />
+          </UFormField>
+
+          <div v-if="existingMetaSummary" class="existing-strip">
+            <span class="existing-strip-label">{{
+              t('organize.extract.existingFieldsPrefix')
+            }}</span>
+            <span class="existing-strip-fields font-mono">{{ existingMetaSummary }}</span>
+          </div>
+        </div>
+
+        <div class="kv-card" :class="{ 'is-overwrite': overwriteWarning }">
+          <div v-if="form.mode === 'append' && targetFields.length > 0" class="kv-card-bar">
+            <span class="kv-card-bar-label">{{ t('organize.extract.assignToLabel') }}</span>
+            <USelect
+              :model-value="form.slotChoice"
+              :items="slotOptions"
+              value-key="value"
+              size="xs"
+              :disabled="lockTarget && Boolean(initialField)"
+              :aria-label="t('organize.extract.assignToLabel')"
+              class="kv-slot-select font-mono"
+              @update:model-value="(v) => onSelectSlot(String(v ?? SLOT_CHOICE_NEW))"
+            />
+            <span v-if="overwriteWarning" class="k-tag is-warn">
+              <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
+              <span>{{ t('organize.extract.statusOverwrite') }}</span>
+            </span>
+            <span v-else class="k-tag is-ok">
+              <UIcon :name="icons.add" class="k-icon-12" aria-hidden="true" />
+              <span>{{ t('organize.extract.statusNewField') }}</span>
+            </span>
+          </div>
+
+          <div class="kv-card-body">
+            <div v-if="!isOverwriteSlot" class="kv-meta-grid">
+              <UFormField
+                :label="
+                  form.mode === 'append'
+                    ? t('organize.extract.newFieldKeyLabel')
+                    : t('organize.extract.fieldKeyLabel')
+                "
+                required
               >
-                {{ realm }}
-              </UButton>
-              <div class="k-slug-add">
                 <UInput
-                  v-model="customRealm"
+                  v-model="form.fieldName"
                   size="xs"
-                  :placeholder="t('credentials.scope.addRealmPlaceholder')"
-                  :aria-label="t('credentials.scope.customRealmAria')"
-                  :color="customRealmError ? 'error' : undefined"
-                  class="custom-realm-input"
-                  @keydown.enter="onCustomRealmEnter"
-                  @blur="customRealm.trim() && addCustomRealm()"
+                  :disabled="lockTarget && Boolean(initialField)"
+                  maxlength="64"
+                  :placeholder="t('organize.extract.fieldKeyPlaceholder')"
+                  class="w-full font-mono"
+                  autocomplete="off"
+                  spellcheck="false"
+                  @update:model-value="form.fieldTouched = true"
                 />
+              </UFormField>
+
+              <UFormField :label="t('organize.extract.displayLabelOptional')">
+                <UInput
+                  v-model="form.displayLabel"
+                  size="xs"
+                  :maxlength="CREDENTIAL_FIELD_LABEL_MAX"
+                  :placeholder="t('organize.extract.displayLabelPlaceholder')"
+                  class="w-full"
+                />
+              </UFormField>
+
+              <div class="kv-inline-actions">
                 <UButton
                   type="button"
                   size="xs"
                   color="neutral"
                   variant="outline"
-                  :icon="icons.add"
-                  :disabled="!customRealm.trim()"
+                  :icon="form.secret ? icons.lock : icons.reveal"
+                  :title="t('organize.extract.toggleSecretTitle')"
                   class="shrink-0 whitespace-nowrap"
-                  @click="addCustomRealm"
+                  @click="form.secret = !form.secret"
                 >
-                  {{ t('credentials.action.add') }}
+                  {{
+                    form.secret
+                      ? t('credentials.typedCapture.secretBadge')
+                      : t('credentials.typedCapture.plainBadge')
+                  }}
                 </UButton>
               </div>
             </div>
-            <p v-if="customRealmError" class="text-xs text-error" role="alert">
-              {{ customRealmError }}
-            </p>
-            <p class="text-xs text-muted">
-              {{
-                form.scopeMode === 'scoped'
-                  ? t('credentials.capture.scopedHint')
-                  : t('credentials.scope.unscopedDesc')
-              }}
-            </p>
-          </div>
-        </template>
 
-        <template v-else>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="t('credentials.capture.targetLabel')" required>
-              <USelect
-                v-model="form.targetCredentialId"
-                :items="targetCredentialOptions"
-                value-key="value"
-                :disabled="lockTarget && Boolean(targetCredentialId)"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField :label="t('credentials.capture.fieldNameLabel')" required>
-              <UInput
-                v-model="form.fieldName"
-                :disabled="lockTarget && Boolean(initialField)"
-                maxlength="64"
-                :placeholder="t('credentials.capture.appendFieldPlaceholder')"
+            <UFormField
+              :label="
+                form.mode === 'append'
+                  ? t('organize.extract.writeValueLabel')
+                  : t('organize.extract.fieldValueLabel')
+              "
+              required
+            >
+              <UTextarea
+                v-if="form.multiline"
+                v-model="form.value"
+                :rows="4"
+                :placeholder="t('credentials.capture.valuePlaceholder')"
                 class="w-full font-mono"
                 autocomplete="off"
                 spellcheck="false"
               />
+              <div v-else class="k-input-row">
+                <UInput
+                  v-model="form.value"
+                  size="xs"
+                  :type="form.secret && !form.showPlain ? 'password' : 'text'"
+                  :placeholder="t('credentials.capture.valuePlaceholder')"
+                  class="flex-1 font-mono"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <UButton
+                  v-if="form.secret"
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="form.showPlain ? icons.hide : icons.reveal"
+                  class="shrink-0 whitespace-nowrap"
+                  @click="form.showPlain = !form.showPlain"
+                >
+                  {{ form.showPlain ? t('credentials.action.hide') : t('credentials.action.show') }}
+                </UButton>
+              </div>
             </UFormField>
-          </div>
-
-          <NoteLine v-if="overwriteWarning" tone="warning" flush>
-            {{ t('credentials.capture.overwriteBefore')
-            }}<code class="font-mono">{{ form.fieldName }}</code
-            >{{ t('credentials.capture.overwriteAfter') }}
-          </NoteLine>
-        </template>
-
-        <div class="space-y-1.5">
-          <div class="value-head">
-            <label for="inline-capture-value" class="field-caption">{{
-              t('credentials.capture.valueLabel')
-            }}</label>
-            <UCheckbox
-              v-model="form.secret"
-              size="sm"
-              :label="t('credentials.capture.markSecret')"
-              class="inline-check"
-              :ui="{
-                root: 'items-center',
-                wrapper: 'w-auto',
-                label: 'text-xs text-muted cursor-pointer',
-              }"
-            />
-          </div>
-          <UTextarea
-            v-if="form.multiline"
-            id="inline-capture-value"
-            v-model="form.value"
-            :rows="4"
-            :placeholder="t('credentials.capture.valuePlaceholder')"
-            class="w-full font-mono"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <div v-else class="k-input-row">
-            <UInput
-              id="inline-capture-value"
-              v-model="form.value"
-              :type="form.secret && !form.showPlain ? 'password' : 'text'"
-              :placeholder="t('credentials.capture.valuePlaceholder')"
-              class="flex-1 font-mono"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <UButton
-              v-if="form.secret"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="form.showPlain ? icons.hide : icons.reveal"
-              class="shrink-0 whitespace-nowrap"
-              @click="form.showPlain = !form.showPlain"
-            >
-              {{ form.showPlain ? t('credentials.action.hide') : t('credentials.action.show') }}
-            </UButton>
           </div>
         </div>
 
@@ -831,38 +842,122 @@ async function save() {
 </template>
 
 <style scoped>
-.field-caption {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.scope-row,
-.value-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.realm-picker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.custom-realm-input {
-  width: 9rem;
-  max-width: 100%;
-}
-.inline-check {
-  display: inline-flex;
-  align-items: center;
-}
+.mode-bar,
+.realm-row,
 .foot-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+}
+.mode-bar {
+  gap: 8px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+.mode-hint {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.target-stack,
+.realm-block,
+.kv-card,
+.kv-card-body {
+  display: flex;
+  flex-direction: column;
+}
+.target-stack {
+  gap: 8px;
+}
+.realm-block {
+  gap: 4px;
+}
+.realm-row {
+  gap: 8px 10px;
+}
+.realm-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.realm-caption {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  margin-right: 2px;
+}
+.custom-realm-input {
+  width: 8rem;
+  max-width: 100%;
+}
+.existing-strip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.existing-strip-label {
+  flex: none;
+}
+.existing-strip-fields {
+  color: var(--ui-text-toned);
+  overflow-wrap: anywhere;
+}
+.kv-card {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.kv-card.is-overwrite {
+  border-color: color-mix(in srgb, var(--ui-warning) 45%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-bg));
+}
+.kv-card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-border-muted);
+  background: var(--ui-bg-bright);
+}
+.kv-card.is-overwrite .kv-card-bar {
+  background: transparent;
+  border-bottom-color: color-mix(in srgb, var(--ui-warning) 45%, var(--ui-border));
+}
+.kv-card-bar-label {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+}
+.kv-slot-select {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.kv-card-body {
+  gap: 10px;
+  padding: 10px 12px 12px;
+}
+.kv-meta-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+@media (max-width: 560px) {
+  .kv-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.kv-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+}
+.foot-row {
   gap: 8px;
   width: 100%;
 }
@@ -870,10 +965,5 @@ async function save() {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-@media (pointer: coarse) {
-  .inline-check {
-    min-height: 36px;
-  }
 }
 </style>

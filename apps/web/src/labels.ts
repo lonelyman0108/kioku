@@ -1,10 +1,12 @@
 import {
   CREDENTIAL_TEMPLATES,
   getCredentialFieldLabel,
+  isCompositeCredential,
   type BootBucket,
   type BootExcludeReason,
   type BootMode,
   type BootOmitReason,
+  type CredentialFieldMeta,
   type CredentialKind,
   type DreamMode,
   type DreamOutcome,
@@ -230,6 +232,7 @@ export const dreamKindLabels: Record<DreamSuggestionKind, string> =
     tidy: 'labels.dreamKind.tidy',
     link_entries: 'labels.dreamKind.link_entries',
     adjust_boot_mode: 'labels.dreamKind.adjust_boot_mode',
+    extract_credential: 'labels.dreamKind.extract_credential',
   })
 
 export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
@@ -240,6 +243,7 @@ export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
   distill_episode: icons.promote,
   update: icons.updateDoc,
   mark_stale: icons.stale,
+  extract_credential: icons.credentials,
 }
 
 export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> =
@@ -379,6 +383,26 @@ export const bootExcludeReasonIcons: Record<BootExcludeReason, string> = {
   expired: icons.clock,
 }
 
+export const CREDENTIAL_SHAPE_ORDER = ['single', 'multi'] as const
+export type CredentialShape = (typeof CREDENTIAL_SHAPE_ORDER)[number]
+
+export const credentialShapeLabels: Record<CredentialShape, string> =
+  reactiveRecord<CredentialShape>({
+    single: 'labels.credentialShape.single',
+    multi: 'labels.credentialShape.multi',
+  })
+
+export const credentialShapeIcons: Record<CredentialShape, string> = {
+  single: icons.keys,
+  multi: icons.layers,
+}
+
+export function getCredentialShape(meta: {
+  fieldMeta: readonly CredentialFieldMeta[]
+}): CredentialShape {
+  return isCompositeCredential(meta) ? 'multi' : 'single'
+}
+
 export const CREDENTIAL_KIND_ORDER: readonly CredentialKind[] = [
   'login',
   'api',
@@ -429,6 +453,25 @@ export function credentialFieldLabel(
   if (cleanExplicit) return cleanExplicit
   const fromTemplate = CREDENTIAL_TEMPLATES[kind].fields.find((f) => f.name === fieldName)
   if (fromTemplate) return getCredentialFieldLabel(kind, fieldName, activeLocale.value)
+  return CREDENTIAL_FIELD_FALLBACK_LABELS[fieldName] ?? fieldName
+}
+
+export function credentialFieldDisplayLabel(fieldName: string, explicitLabel?: string): string {
+  const clean = explicitLabel?.trim()
+  if (clean) {
+    for (const kind of CREDENTIAL_KIND_ORDER) {
+      const loc = getCredentialFieldLabel(kind, fieldName, activeLocale.value)
+      if (
+        loc !== fieldName &&
+        (['zh-CN', 'zh-TW', 'en'] as const).some(
+          (l) => clean === getCredentialFieldLabel(kind, fieldName, l),
+        )
+      ) {
+        return loc
+      }
+    }
+    return clean
+  }
   return CREDENTIAL_FIELD_FALLBACK_LABELS[fieldName] ?? fieldName
 }
 

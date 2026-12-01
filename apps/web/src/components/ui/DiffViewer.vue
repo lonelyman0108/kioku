@@ -55,7 +55,11 @@ import {
   type NumberedDiffLine,
   type SplitDiffPair,
 } from '../../diff'
-import { useDiffHunkSync } from '../../composables/useDiffHunkSync'
+import {
+  prefersReducedMotion,
+  resolveDiffScrollHost,
+  useDiffHunkSync,
+} from '../../composables/useDiffHunkSync'
 import { t } from '../../i18n'
 import { icons } from '../../icons'
 import SegmentedChoice from '../SegmentedChoice.vue'
@@ -97,11 +101,8 @@ const activeLayout = computed<DiffLayoutMode>({
   get: () => layout.value ?? internalLayout.value,
   set: (v: DiffLayoutMode) => {
     internalLayout.value = v
-    if (layout.value !== undefined) {
-      layout.value = v
-    } else {
-      writeSessionDiffLayout(v)
-    }
+    if (layout.value !== undefined) layout.value = v
+    else writeSessionDiffLayout(v)
   },
 })
 
@@ -156,6 +157,8 @@ const hasFoldableGaps = computed(() => defaultMask.value.some((visible) => !visi
 const visibleMask = ref<boolean[]>([])
 const manualExpanded = ref(false)
 const focusedHunk = ref(0)
+const highlightedLineIdx = ref<number | null>(null)
+let highlightTimer: ReturnType<typeof setTimeout> | null = null
 const rootRef = ref<HTMLElement | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
 const tableRef = ref<HTMLElement | null>(null)
@@ -231,14 +234,8 @@ const showBottomToggle = computed(
     (overflowsMaxHeight.value || hasFoldableGaps.value || activeContext.value === 'full'),
 )
 
-function onWindowResize() {
-  measureMaxHeightPx()
-}
-
 onMounted(() => {
-  if (typeof window !== 'undefined') {
-    window.addEventListener('resize', onWindowResize)
-  }
+  if (typeof window !== 'undefined') window.addEventListener('resize', measureMaxHeightPx)
   if (rootRef.value && typeof ResizeObserver !== 'undefined') {
     containerWidth.value = rootRef.value.clientWidth || 1024
     rootObserver = new ResizeObserver((entries) => {
@@ -251,13 +248,7 @@ onMounted(() => {
   hunkSync.rebind()
 })
 
-watch(
-  [scrollRef, () => props.maxHeight, isHeightClamped],
-  () => {
-    measureMaxHeightPx()
-  },
-  { flush: 'post' },
-)
+watch([scrollRef, () => props.maxHeight, isHeightClamped], measureMaxHeightPx, { flush: 'post' })
 
 watch(
   tableRef,
@@ -280,10 +271,17 @@ watch(
   { flush: 'post' },
 )
 
-onBeforeUnmount(() => {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('resize', onWindowResize)
+function clearLineHighlight() {
+  highlightedLineIdx.value = null
+  if (highlightTimer) {
+    clearTimeout(highlightTimer)
+    highlightTimer = null
   }
+}
+
+onBeforeUnmount(() => {
+  clearLineHighlight()
+  if (typeof window !== 'undefined') window.removeEventListener('resize', measureMaxHeightPx)
   rootObserver?.disconnect()
   rootObserver = null
   tableObserver?.disconnect()
@@ -306,6 +304,7 @@ function resetVisibility(resetFocus = true) {
   if (resetFocus) {
     focusedHunk.value = 0
     hunkSync.clearFeedback()
+    clearLineHighlight()
   }
 }
 
@@ -314,9 +313,7 @@ watch([() => props.before, () => props.after, () => props.context], () => resetV
 })
 
 watch(activeContext, (mode) => {
-  if (mode === 'folded') {
-    resetVisibility(false)
-  }
+  if (mode === 'folded') resetVisibility(false)
 })
 
 const chunks = computed(() =>
@@ -372,13 +369,13 @@ async function expandGap(start: number, end: number, direction: 'up' | 'down' | 
   }
 }
 
-function resetExpansion() {
-  resetVisibility(false)
-}
-
-function onHunkRowClick(hunkIndex: number) {
-  hunkSync.selectHunkOnClick(hunkIndex)
-}
+const resetExpansion = () => resetVisibility(false)
+const onHunkRowClick = (hunkIndex: number) => hunkSync.selectHunkOnClick(hunkIndex)
+const cellClass = (line: NumberedDiffLine | null) => (line ? `cell-${line.kind}` : 'cell-pad')
+const jumpHunk = (delta: number) =>
+  hunkSync.jumpToHunk(delta, structured.value.hunks.length, computeDiffScrollTargetTop)
+const partClass = (part: InlineDiffPart) =>
+  part.kind === 'add' ? 'diff-mark-add' : part.kind === 'remove' ? 'diff-mark-del' : undefined
 
 function hunkRowClass(hunkIndex: number, isStart: boolean, isEnd: boolean) {
   if (hunkIndex < 0 || hunkIndex !== focusedHunk.value) return undefined
@@ -390,19 +387,64 @@ function hunkRowClass(hunkIndex: number, isStart: boolean, isEnd: boolean) {
   }
 }
 
-function jumpHunk(delta: number) {
-  hunkSync.jumpToHunk(delta, structured.value.hunks.length, computeDiffScrollTargetTop)
+function isSplitRowHighlighted(pair: SplitDiffPair): boolean {
+  const idx = highlightedLineIdx.value
+  return (
+    idx !== null && (pair.index === idx || pair.left?.index === idx || pair.right?.index === idx)
+  )
 }
 
-function partClass(part: InlineDiffPart): string | undefined {
-  if (part.kind === 'add') return 'diff-mark-add'
-  if (part.kind === 'remove') return 'diff-mark-del'
-  return undefined
+function scrollToLine(line: number, preferredSide: 'new' | 'old' = 'new'): boolean {
+  if (!hasChanges.value || !Number.isInteger(line) || line < 1) return false
+  const lines = structured.value.lines
+  const target =
+    preferredSide === 'old'
+      ? (lines.find((l) => l.oldLine === line) ?? lines.find((l) => l.newLine === line))
+      : (lines.find((l) => l.newLine === line) ?? lines.find((l) => l.oldLine === line))
+  if (!target) return false
+  const rowIdx = target.index
+  if (activeContext.value === 'folded' && !visibleMask.value[rowIdx]) {
+    const next = [...visibleMask.value]
+    let start = rowIdx
+    let end = rowIdx + 1
+    while (start > 0 && !next[start - 1]) start--
+    while (end < next.length && !next[end]) end++
+    for (let i = start; i < end; i++) next[i] = true
+    visibleMask.value = next
+    manualExpanded.value = true
+  }
+  clearLineHighlight()
+  highlightedLineIdx.value = rowIdx
+  highlightTimer = setTimeout(clearLineHighlight, 2600)
+  void nextTick(() => {
+    const rowEl = rootRef.value?.querySelector<HTMLElement>(
+      `tr[data-line-idx="${rowIdx}"], tr[data-right-line-idx="${rowIdx}"]`,
+    )
+    if (!rowEl) return
+    const scroller = resolveDiffScrollHost(scrollRef.value, isHeightClamped.value)
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 1) return
+    const scrollerRect = scroller.getBoundingClientRect()
+    const rowRect = rowEl.getBoundingClientRect()
+    const targetTop = computeDiffScrollTargetTop({
+      scrollTop: scroller.scrollTop,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      rowTop: rowRect.top,
+      rowHeight: rowRect.height,
+      containerTop: scrollerRect.top,
+    })
+    const behavior = prefersReducedMotion() ? ('auto' as const) : ('smooth' as const)
+    if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: targetTop, behavior })
+    else scroller.scrollTop = targetTop
+  })
+  return true
 }
 
 defineExpose({
   jumpHunk,
   resetExpansion,
+  scrollToLine,
+  highlightedLineIdx: computed(() => highlightedLineIdx.value),
   hunkCount: computed(() => structured.value.hunks.length),
   addedCount: computed(() => structured.value.addedCount),
   removedCount: computed(() => structured.value.removedCount),
@@ -573,26 +615,21 @@ defineExpose({
                 v-for="row in chunk.splitRows"
                 :key="`${row.item.index}-${row.item.left?.oldLine ?? 'n'}-${row.item.right?.newLine ?? 'n'}`"
                 :data-line-idx="row.item.index"
+                :data-right-line-idx="row.item.right?.index"
                 :data-hunk-idx="row.item.hunkIndex >= 0 ? row.item.hunkIndex : undefined"
-                :class="hunkRowClass(row.item.hunkIndex, row.isStart, row.isEnd)"
+                :class="[
+                  hunkRowClass(row.item.hunkIndex, row.isStart, row.isEnd),
+                  { 'is-line-locate': isSplitRowHighlighted(row.item) },
+                ]"
                 @click="onHunkRowClick(row.item.hunkIndex)"
               >
-                <td
-                  class="cell-ln tabular-nums"
-                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
-                >
+                <td class="cell-ln tabular-nums" :class="cellClass(row.item.left)">
                   {{ row.item.left?.oldLine ?? '' }}
                 </td>
-                <td
-                  class="cell-sign"
-                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
-                >
+                <td class="cell-sign" :class="cellClass(row.item.left)">
                   {{ row.item.left?.kind === 'remove' ? '−' : '' }}
                 </td>
-                <td
-                  class="cell-code"
-                  :class="row.item.left ? `cell-${row.item.left.kind}` : 'cell-pad'"
-                >
+                <td class="cell-code" :class="cellClass(row.item.left)">
                   <template v-if="row.item.left && row.item.left.parts.length">
                     <template v-for="(part, pIdx) in row.item.left.parts" :key="pIdx">
                       <mark v-if="partClass(part)" :class="partClass(part)">{{ part.text }}</mark>
@@ -601,23 +638,13 @@ defineExpose({
                   </template>
                   <template v-else>&nbsp;</template>
                 </td>
-
-                <td
-                  class="cell-ln split-mid tabular-nums"
-                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
-                >
+                <td class="cell-ln split-mid tabular-nums" :class="cellClass(row.item.right)">
                   {{ row.item.right?.newLine ?? '' }}
                 </td>
-                <td
-                  class="cell-sign"
-                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
-                >
+                <td class="cell-sign" :class="cellClass(row.item.right)">
                   {{ row.item.right?.kind === 'add' ? '+' : '' }}
                 </td>
-                <td
-                  class="cell-code"
-                  :class="row.item.right ? `cell-${row.item.right.kind}` : 'cell-pad'"
-                >
+                <td class="cell-code" :class="cellClass(row.item.right)">
                   <template v-if="row.item.right && row.item.right.parts.length">
                     <template v-for="(part, pIdx) in row.item.right.parts" :key="pIdx">
                       <mark v-if="partClass(part)" :class="partClass(part)">{{ part.text }}</mark>
@@ -639,6 +666,7 @@ defineExpose({
                 :class="[
                   `row-${row.item.kind}`,
                   hunkRowClass(row.item.hunkIndex, row.isStart, row.isEnd),
+                  { 'is-line-locate': highlightedLineIdx === row.item.index },
                 ]"
                 @click="onHunkRowClick(row.item.hunkIndex)"
               >
@@ -795,8 +823,6 @@ defineExpose({
 .split-mid {
   border-left: 1px solid var(--ui-border-accented);
 }
-
-/* 单栏行态与双栏单元格合并着色 */
 :is(.cell-ln, .cell-pad, .cell-add, .cell-remove),
 :is(.row-add, .row-remove) td {
   background: var(--diff-cell-bg);
@@ -836,8 +862,6 @@ defineExpose({
 .cell-pad {
   --diff-cell-bg: var(--ui-bg-muted);
 }
-
-/* 行内词级高亮（去掉破坏中文的删除线） */
 :is(.diff-mark-add, .diff-mark-del) {
   padding: 0 1px;
   color: var(--ui-text-highlighted);
@@ -849,8 +873,6 @@ defineExpose({
 .diff-mark-del {
   background: var(--ui-diff-del-mark);
 }
-
-/* 变更块整块湖蓝持续高亮与跳转到达脉冲（非聚焦预留 3px 透明左轨防抖动） */
 :where(.diff-table tbody tr:not(.row-gap)) > td:first-child {
   border-left: 3px solid transparent;
 }
@@ -862,6 +884,13 @@ defineExpose({
 }
 .is-hunk-end > td {
   border-bottom: 1px solid var(--ui-info);
+}
+.is-line-locate > td {
+  --diff-cell-bg: color-mix(in srgb, var(--ui-warning) 18%, var(--ui-bg-bright));
+  background: var(--diff-cell-bg);
+}
+.is-line-locate > td:first-child {
+  border-left-color: var(--ui-warning);
 }
 .is-hunk-pulse > td {
   animation: diff-hunk-arrive 650ms ease-out;
@@ -883,8 +912,6 @@ defineExpose({
     animation: none;
   }
 }
-
-/* 可交互上下文展开条 */
 .row-gap td {
   padding: 0;
   border-top: 1px solid var(--ui-border);

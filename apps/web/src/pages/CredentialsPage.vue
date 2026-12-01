@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   CREDENTIAL_KINDS,
-  getCredentialKindLabel,
+  isCompositeCredential,
   type CredentialKind,
   type CredentialMeta,
 } from '@kioku/contracts'
@@ -33,10 +33,15 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
-import { activeLocale, t } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
-import { credentialKindIcons } from '../labels'
+import {
+  credentialShapeIcons,
+  credentialShapeLabels,
+  getCredentialShape,
+  type CredentialShape,
+} from '../labels'
 
 const route = useRoute()
 const router = useRouter()
@@ -66,11 +71,11 @@ const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
 const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value))
 
 // 左侧筛选与中间清单搜索
-const kindFilter = ref<'all' | CredentialKind>('all')
+const shapeFilter = ref<'all' | CredentialShape>('all')
 const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
 const searchInput = ref('')
 const railOpen = ref(false)
-const newFormInitialKind = ref<CredentialKind>('secret')
+const newFormInitialPreset = ref<Exclude<CredentialKind, 'secret'> | null>(null)
 
 function textQuery(key: string): string | null {
   const v = route.query[key]
@@ -91,11 +96,12 @@ const routeNewFlag = computed(() => {
   const raw = textQuery('new')
   return raw === '1' || raw === 'true'
 })
-const routeNewKind = computed<CredentialKind>(() => {
+const routeNewPreset = computed<Exclude<CredentialKind, 'secret'> | null>(() => {
   const raw = textQuery('kind')
-  return raw && (CREDENTIAL_KINDS as readonly string[]).includes(raw)
-    ? (raw as CredentialKind)
-    : 'secret'
+  if (!raw || raw === 'secret') return null
+  return (CREDENTIAL_KINDS as readonly string[]).includes(raw)
+    ? (raw as Exclude<CredentialKind, 'secret'>)
+    : null
 })
 
 const mode = ref<'read' | 'edit' | 'new'>('read')
@@ -109,7 +115,8 @@ const { leaving } = useUnsavedChangesGuard(formDirty, {
 const filteredItems = computed(() => {
   const q = searchInput.value.trim().toLowerCase()
   return items.value.filter((item) => {
-    if (kindFilter.value !== 'all' && item.kind !== kindFilter.value) return false
+    if (shapeFilter.value === 'single' && isCompositeCredential(item)) return false
+    if (shapeFilter.value === 'multi' && !isCompositeCredential(item)) return false
     if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED && item.allowedRealms !== null) return false
     if (
       realmFilter.value === CREDENTIAL_REALM_EMPTY &&
@@ -142,16 +149,16 @@ const filteredItems = computed(() => {
 
 const isFiltered = computed(
   () =>
-    kindFilter.value !== 'all' ||
+    shapeFilter.value !== 'all' ||
     realmFilter.value !== CREDENTIAL_REALM_ALL ||
     searchInput.value.trim() !== '',
 )
 
 const filterSummary = computed(() => {
   const parts: string[] = [
-    kindFilter.value === 'all'
+    shapeFilter.value === 'all'
       ? t('credentials.filter.all')
-      : getCredentialKindLabel(kindFilter.value, activeLocale.value),
+      : credentialShapeLabels[shapeFilter.value],
   ]
   if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) parts.push(t('credentials.realm.unscoped'))
   else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push(t('credentials.realm.empty'))
@@ -160,14 +167,14 @@ const filterSummary = computed(() => {
 })
 
 const activeFilterPills = computed(() => {
-  const pills: { key: 'kind' | 'realm'; label: string; icon: string }[] = []
-  if (kindFilter.value !== 'all') {
+  const pills: { key: 'shape' | 'realm'; label: string; icon: string }[] = []
+  if (shapeFilter.value !== 'all') {
     pills.push({
-      key: 'kind',
-      label: t('credentials.filter.pillKind', {
-        kind: getCredentialKindLabel(kindFilter.value, activeLocale.value),
+      key: 'shape',
+      label: t('credentials.filter.pillShape', {
+        shape: credentialShapeLabels[shapeFilter.value],
       }),
-      icon: credentialKindIcons[kindFilter.value],
+      icon: credentialShapeIcons[shapeFilter.value],
     })
   }
   if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
@@ -186,9 +193,15 @@ const activeFilterPills = computed(() => {
   return pills
 })
 
-function removeFilterPill(key: 'kind' | 'realm') {
-  if (key === 'kind') kindFilter.value = 'all'
+function removeFilterPill(key: 'shape' | 'realm') {
+  if (key === 'shape') shapeFilter.value = 'all'
   else realmFilter.value = CREDENTIAL_REALM_ALL
+}
+
+function formatRowShape(item: CredentialMeta): string {
+  return isCompositeCredential(item)
+    ? t('credentials.shape.fieldCount', { count: item.fieldMeta.length })
+    : t('credentials.shape.singleShort')
 }
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
@@ -213,12 +226,12 @@ watch(
     const newFlag = typeof rawNew === 'string' ? rawNew.trim() : ''
     if ((newFlag !== '1' && newFlag !== 'true') || !meData) return
     if (meData.hasMasterKey) {
-      const nextKind = routeNewKind.value
-      const alreadySameNew = mode.value === 'new' && newFormInitialKind.value === nextKind
+      const nextPreset = routeNewPreset.value
+      const alreadySameNew = mode.value === 'new' && newFormInitialPreset.value === nextPreset
       if (!alreadySameNew && (!formDirty.value || (await confirmDiscard()))) {
         if (route.name !== 'credentials') return
         formDirty.value = false
-        newFormInitialKind.value = nextKind
+        newFormInitialPreset.value = nextPreset
         mode.value = 'new'
       }
     }
@@ -249,13 +262,13 @@ const references = computed(() => referencesQuery.data.value?.items ?? [])
 const hasSelection = computed(() => mode.value === 'new' || Boolean(selectedCred.value))
 
 function resetFilters() {
-  kindFilter.value = 'all'
+  shapeFilter.value = 'all'
   realmFilter.value = CREDENTIAL_REALM_ALL
   searchInput.value = ''
 }
 
-function onKindFilterChange(next: 'all' | CredentialKind) {
-  kindFilter.value = next
+function onShapeFilterChange(next: 'all' | CredentialShape) {
+  shapeFilter.value = next
   railOpen.value = false
 }
 
@@ -274,11 +287,11 @@ async function selectCredential(slug: string | null) {
 
 async function openCreate() {
   if (!hasMasterKey.value) return
-  if (mode.value === 'new' && newFormInitialKind.value === 'secret') return
+  if (mode.value === 'new' && newFormInitialPreset.value === null) return
   if (formDirty.value && !(await confirmDiscard())) return
   if (route.name !== 'credentials' || !hasMasterKey.value) return
   formDirty.value = false
-  newFormInitialKind.value = 'secret'
+  newFormInitialPreset.value = null
   mode.value = 'new'
 }
 
@@ -302,7 +315,7 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   formDirty.value = false
   mode.value = 'read'
   if (isNew) {
-    kindFilter.value = 'all'
+    shapeFilter.value = 'all'
     realmFilter.value = CREDENTIAL_REALM_ALL
     searchInput.value = ''
   }
@@ -466,11 +479,11 @@ onBeforeUnmount(() => {
   >
     <template #rail>
       <CredentialIndexRail
-        :kind-filter="kindFilter"
+        :shape-filter="shapeFilter"
         :realm-filter="realmFilter"
         :items="items"
         :known-realms="knownRealms"
-        @update:kind-filter="onKindFilterChange"
+        @update:shape-filter="onShapeFilterChange"
         @update:realm-filter="onRealmFilterChange"
       />
     </template>
@@ -563,11 +576,12 @@ onBeforeUnmount(() => {
           >
             <span class="row-line-1">
               <UIcon
-                :name="credentialKindIcons[item.kind]"
+                :name="credentialShapeIcons[getCredentialShape(item)]"
                 class="k-icon-14 k-icon-muted"
                 aria-hidden="true"
               />
               <span class="k-truncate row-name">{{ item.label }}</span>
+              <span class="row-shape tabular-nums">{{ formatRowShape(item) }}</span>
             </span>
             <span class="row-line-2">
               <span class="k-truncate row-slug font-mono" :title="item.slug">{{ item.slug }}</span>
@@ -618,7 +632,7 @@ onBeforeUnmount(() => {
         ref="workbenchRef"
         :mode="mode"
         :credential="selectedCred"
-        :initial-kind="newFormInitialKind"
+        :initial-preset="newFormInitialPreset"
         :has-master-key="hasMasterKey"
         :known-realms="knownRealms"
         :api-keys="apiKeys"
@@ -711,7 +725,8 @@ onBeforeUnmount(() => {
 .cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected);
 }
-.cred-row.is-selected .row-line-2 {
+.cred-row.is-selected .row-line-2,
+.cred-row.is-selected .row-shape {
   color: var(--ui-on-selected-muted);
 }
 .row-line-1 {
@@ -721,9 +736,17 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .row-name {
+  flex: 1 1 0;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+}
+.row-shape {
+  flex: none;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-dimmed);
+  white-space: nowrap;
 }
 .row-line-2 {
   display: flex;

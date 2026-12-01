@@ -22,6 +22,17 @@ export type SuggestionRiskLevel = 'high' | 'medium' | 'safe'
 
 export const BATCH_APPLY_CHUNK_SIZE = 100
 
+export const ORGANIZE_KIND_ORDER: readonly DreamSuggestionKind[] = [
+  'extract_credential',
+  'merge_duplicates',
+  'mark_stale',
+  'tidy',
+  'distill_episode',
+  'adjust_boot_mode',
+  'link_entries',
+  'update',
+]
+
 const BOOT_MODE_RANK: Record<BootMode, number> = {
   none: 0,
   index: 1,
@@ -40,7 +51,8 @@ export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureInteg
     s.kind === 'distill_episode' ||
     s.kind === 'mark_stale' ||
     s.kind === 'link_entries' ||
-    s.kind === 'adjust_boot_mode'
+    s.kind === 'adjust_boot_mode' ||
+    s.kind === 'extract_credential'
   ) {
     return null
   }
@@ -93,6 +105,7 @@ export function hasSecretWarnings(s: DreamSuggestionView): boolean {
 
 export function isHighRiskSuggestion(s: DreamSuggestionView): boolean {
   return (
+    s.kind === 'extract_credential' ||
     s.kind === 'merge_duplicates' ||
     s.kind === 'mark_stale' ||
     hasSecretWarnings(s) ||
@@ -102,7 +115,9 @@ export function isHighRiskSuggestion(s: DreamSuggestionView): boolean {
 
 export function isSafeForBatchSuggestion(s: DreamSuggestionView): boolean {
   if (s.syncState === 'conflicted' || s.syncState === 'target_deleted') return false
-  if (s.kind === 'merge_duplicates' || s.kind === 'mark_stale') return false
+  if (s.kind === 'extract_credential' || s.kind === 'merge_duplicates' || s.kind === 'mark_stale') {
+    return false
+  }
   if (s.secretWarnings?.length) return false
   if (hasSuggestionIntegrityAlert(s)) return false
   if (s.kind === 'adjust_boot_mode') return true

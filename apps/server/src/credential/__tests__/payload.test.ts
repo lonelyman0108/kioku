@@ -76,14 +76,29 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       { name: 'recovery_codes', secret: true },
     ])
 
-    // 显式指定不存在的非模板默认字段直接报 400
+    // 省略 kind 与 primaryField 时自动静默推导首个机密字段为内部兼容 primaryField
+    const kvObject = prepareCredentialWrite({
+      fields: {
+        endpoint: 'https://api.example.com',
+        deploy_token: 'tok_secret_999',
+      },
+      fieldMeta: [
+        { name: 'endpoint', label: '接口地址', secret: false },
+        { name: 'deploy_token', label: '发布令牌', secret: true },
+      ],
+    })
+    expect(kvObject.kind).toBe('secret')
+    expect(kvObject.primaryField).toBe('deploy_token')
+    expect(kvObject.payload.value).toBe('tok_secret_999')
+
+    // 显式指定不存在的非模板字段直接报 400
     expect(() =>
       prepareCredentialWrite({
         kind: 'api',
         primaryField: 'missing_field',
         fields: { token: 'tok_123' },
       }),
-    ).toThrow(/默认字段 missing_field 不在已填写字段中/)
+    ).toThrow(/指定字段 missing_field 不在已填写字段中/)
   })
 
   it('openCredentialPayload 兼容历史纯字符串与 { value, fields? } 密文格式', () => {
@@ -124,7 +139,7 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     })
   })
 
-  it('formatCredentialMetadataList 透出类型、字段明文/机密标注与默认字段', () => {
+  it('formatCredentialMetadataList 按统一 KV 对象模型区分单字段与多字段展示，不输出旧分类与默认标注', () => {
     const text = formatCredentialMetadataList([
       {
         id: '11111111-1111-4111-8111-111111111111',
@@ -154,11 +169,31 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
         createdAt: '2026-11-28T00:00:00.000Z',
         updatedAt: '2026-11-28T00:00:00.000Z',
       },
+      {
+        id: '33333333-3333-4333-8333-333333333333',
+        slug: 'cf-token',
+        label: 'Cloudflare',
+        description: null,
+        kind: 'secret',
+        primaryField: 'value',
+        fieldMeta: [{ name: 'value', label: '凭据值', secret: true }],
+        allowedRealms: null,
+        createdAt: '2026-11-28T00:00:00.000Z',
+        updatedAt: '2026-11-28T00:00:00.000Z',
+      },
     ])
 
-    expect(text).toContain('`prod-pg`（生产主库 · 数据库连接） [场域: work] — 核心业务库')
-    expect(text).toContain('`url`（机密，默认）、`host`（明文）、`password`（机密）')
-    expect(text).toContain('`github-admin`（GitHub 管理员 · 账号与密码）')
+    expect(text).toContain('`prod-pg`（生产主库） [场域: work] — 核心业务库')
+    expect(text).toContain(
+      '字段：`url`（机密）、`host`（明文）、`password`（机密）；引用：`{{cred:prod-pg#<field>}}`',
+    )
+    expect(text).toContain('`github-admin`（GitHub 管理员）')
+    expect(text).toContain('引用：`{{cred:github-admin}}`（字段：`username`，明文）')
+    expect(text).toContain('`cf-token`（Cloudflare）')
+    expect(text).toContain('引用：`{{cred:cf-token}}`')
+    expect(text).not.toContain('数据库连接')
+    expect(text).not.toContain('账号与密码')
+    expect(text).not.toContain('，默认')
     expect(text).toContain('{{cred:<slug>#<field>}}')
     expect(text).toContain('kioku run -e VAR=<slug>#<field>')
   })

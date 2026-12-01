@@ -1,25 +1,23 @@
 <script setup lang="ts">
 import {
   CREDENTIAL_DESCRIPTION_MAX,
+  CREDENTIAL_FIELD_LABEL_MAX,
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_LABEL_MAX,
+  CREDENTIAL_PRESETS,
   CredentialFieldName,
   CredentialSlug,
-  defaultFieldMetaForKind,
-  defaultPrimaryFieldForKind,
-  getCredentialFieldLabel,
-  getCredentialKindLabel,
+  inferImplicitPrimaryField,
+  isCompositeCredential,
   localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type ApiKeyView,
   type CredentialFieldMeta,
-  type CredentialKind,
   type CredentialMeta,
   type CredentialReferenceItem,
   type UpdateCredentialRequest,
 } from '@kioku/contracts'
-import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
@@ -39,7 +37,12 @@ import {
 import { activeLocale, t, WEB_MESSAGES, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from '../labels'
+import {
+  credentialFieldDisplayLabel,
+  credentialKindIcons,
+  credentialShapeIcons,
+  getCredentialShape,
+} from '../labels'
 import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
 import CredentialReadRail from './CredentialReadRail.vue'
@@ -47,6 +50,9 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
 import SectionHeading from './ui/SectionHeading.vue'
+
+const QUICK_FIELD_PRESETS = ['login', 'api', 'database', 'ssh'] as const
+type QuickFieldPreset = (typeof QUICK_FIELD_PRESETS)[number]
 
 interface FormFieldRow extends EditableCredentialFieldRow {
   uid: string
@@ -57,7 +63,7 @@ const props = withDefaults(
   defineProps<{
     mode: 'read' | 'edit' | 'new'
     credential: CredentialMeta | null
-    initialKind?: CredentialKind
+    initialPreset?: QuickFieldPreset | null
     hasMasterKey: boolean
     knownRealms: readonly string[]
     apiKeys: readonly ApiKeyView[]
@@ -66,7 +72,7 @@ const props = withDefaults(
     referencesError?: boolean
     showBack?: boolean
   }>(),
-  { initialKind: 'secret', referencesLoading: false, referencesError: false, showBack: false },
+  { initialPreset: null, referencesLoading: false, referencesError: false, showBack: false },
 )
 
 const emit = defineEmits<{
@@ -87,21 +93,8 @@ type CredSubKey = {
 }[WebMessageKey]
 const ct = (k: CredSubKey, p?: Record<string, string | number>) => t(`credentials.${k}`, p)
 const errMsg = (err: unknown, k: CredSubKey) => (err instanceof ApiError ? err.message : ct(k))
-const kindLabel = (kind: CredentialKind) => getCredentialKindLabel(kind, activeLocale.value)
 const localizeIssue = (issue: string | undefined, fallback: CredSubKey) =>
   issue ? localizeContractMessage(issue, activeLocale.value) : ct(fallback)
-
-function localizedFieldLabel(kind: CredentialKind, name: string, explicit?: string): string {
-  const clean = explicit?.trim()
-  const loc = getCredentialFieldLabel(kind, name, activeLocale.value)
-  if (!clean) return loc !== name ? loc : credentialFieldLabel(kind, name)
-  return loc !== name &&
-    (['zh-CN', 'zh-TW', 'en'] as const).some(
-      (l) => clean === getCredentialFieldLabel(kind, name, l),
-    )
-    ? loc
-    : clean
-}
 
 function localizeEditRowError(msg: string | null): string | null {
   if (!msg || activeLocale.value === 'zh-CN') return msg
@@ -204,7 +197,7 @@ async function copySlug() {
   }, 1600)
 }
 
-// 阅读态展示的字段元数据
+// 阅读态展示的字段元数据与形态标签
 const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
   const cred = props.credential
   if (!cred) return []
@@ -212,6 +205,13 @@ const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
     ? cred.fieldMeta
     : [{ name: cred.primaryField || 'value', secret: true }]
 })
+
+const credShape = computed(() => getCredentialShape({ fieldMeta: displayFields.value }))
+const credShapeLabel = computed(() =>
+  isCompositeCredential({ fieldMeta: displayFields.value })
+    ? ct('shape.fieldCount', { count: displayFields.value.length })
+    : ct('shape.singleShort'),
+)
 
 const secretFieldList = computed(() => displayFields.value.filter((f) => f.secret))
 const hasPlainFields = computed(() => displayFields.value.some((f) => !f.secret))
@@ -360,10 +360,6 @@ function isFieldMultiline(field: CredentialFieldMeta): boolean {
   return Boolean(field.multiline) || val.includes('\n')
 }
 
-const isPrimaryFormRow = (row: FormFieldRow) =>
-  formFields.value.length > 1 &&
-  row.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase()
-
 function copyFieldRef(fieldName: string) {
   if (props.credential) void copy(formatCredentialPlaceholder(props.credential, fieldName))
 }
@@ -460,15 +456,8 @@ async function applyScopeDraft() {
   }
 }
 
-// ---- 新建 / 编辑复合凭据表单 ----
+// ---- 新建 / 编辑统一键值凭据表单 ----
 
-const templateOptions = computed(() =>
-  CREDENTIAL_KIND_ORDER.map((kind) => ({
-    value: kind,
-    label: kindLabel(kind),
-    icon: credentialKindIcons[kind],
-  })),
-)
 const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
   { value: 'scoped', label: ct('scope.scoped') },
   { value: 'unscoped', label: ct('realm.unscoped') },
@@ -492,12 +481,10 @@ const makeFieldRow = (overrides: Partial<FormFieldRow> = {}): FormFieldRow => ({
 })
 
 const form = reactive({
-  kind: 'secret' as CredentialKind,
   label: '',
   slug: '',
   slugTouched: false,
   description: '',
-  primaryField: 'value',
   scopeMode: 'scoped' as 'scoped' | 'unscoped',
   allowedRealms: [] as string[],
 })
@@ -507,6 +494,13 @@ const formCustomRealmError = ref<string | null>(null)
 const formSaving = ref(false)
 const formError = ref<string | null>(null)
 const externalUpdateNotice = ref(false)
+
+const editShape = computed(() => (formFields.value.length > 1 ? 'multi' : 'single'))
+const editShapeLabel = computed(() =>
+  formFields.value.length > 1
+    ? ct('shape.fieldCount', { count: formFields.value.length })
+    : ct('shape.singleShort'),
+)
 
 watch(formCustomRealm, () => {
   formCustomRealmError.value = null
@@ -527,27 +521,6 @@ function clearFormSensitiveValues(dropRows = false) {
   if (dropRows) formFields.value = []
 }
 
-function buildRowsForTemplate(
-  kind: CredentialKind,
-  preservedValues: ReadonlyMap<string, string> = new Map(),
-  customRows: readonly FormFieldRow[] = [],
-): FormFieldRow[] {
-  const presetRows = defaultFieldMetaForKind(kind).map((meta) =>
-    makeFieldRow({
-      name: meta.name,
-      secret: meta.secret,
-      multiline: Boolean(meta.multiline),
-      preset: true,
-      value: preservedValues.get(meta.name) ?? '',
-    }),
-  )
-  const presetNames = new Set(presetRows.map((r) => r.name))
-  return [
-    ...presetRows,
-    ...customRows.filter((r) => !presetNames.has(r.name)).map((r) => ({ ...r, uid: makeRowUid() })),
-  ]
-}
-
 function resetFormTransient() {
   formCustomRealm.value = ''
   formCustomRealmError.value = null
@@ -555,20 +528,50 @@ function resetFormTransient() {
   externalUpdateNotice.value = false
 }
 
-function initNewForm(kind: CredentialKind) {
+// 非破坏性填充常用字段组合：保留用户已填内容，仅追加缺失字段名，不绑定固定类型
+function applyFieldPreset(presetKind: QuickFieldPreset) {
+  if (props.mode !== 'new') return
+  const presetFields = CREDENTIAL_PRESETS[presetKind].fields
+  const isUntouchedDefault =
+    formFields.value.length === 1 &&
+    !formFields.value[0]!.value &&
+    !formFields.value[0]!.label.trim() &&
+    (!formFields.value[0]!.name.trim() || formFields.value[0]!.name.trim() === 'value')
+  const kept = isUntouchedDefault
+    ? []
+    : formFields.value.filter((r) => !(r.preset && !r.value && !r.label.trim()))
+  const existingNames = new Set(kept.map((r) => r.name.trim().toLowerCase()).filter(Boolean))
+  const additions: FormFieldRow[] = []
+  for (const meta of presetFields) {
+    if (existingNames.has(meta.name)) continue
+    if (kept.length + additions.length >= CREDENTIAL_FIELDS_MAX) break
+    additions.push(
+      makeFieldRow({
+        name: meta.name,
+        label: '',
+        secret: meta.secret,
+        multiline: Boolean(meta.multiline),
+        preset: true,
+      }),
+    )
+    existingNames.add(meta.name)
+  }
+  formFields.value = [...kept, ...additions]
+}
+
+function initNewForm(preset: QuickFieldPreset | null) {
   clearFormSensitiveValues(true)
   clearLocalSecrets()
   Object.assign(form, {
-    kind,
     label: '',
     slug: '',
     slugTouched: false,
     description: '',
-    primaryField: defaultPrimaryFieldForKind(kind),
     scopeMode: 'unscoped',
     allowedRealms: [],
   })
-  formFields.value = buildRowsForTemplate(kind)
+  formFields.value = [makeFieldRow({ name: 'value', secret: true })]
+  if (preset) applyFieldPreset(preset)
   resetFormTransient()
 }
 
@@ -596,12 +599,10 @@ async function initEditForm(cred: CredentialMeta) {
   clearLocalSecrets()
   scopePopoverOpen.value = false
   Object.assign(form, {
-    kind: cred.kind,
     label: cred.label,
     slug: cred.slug,
     slugTouched: true,
     description: cred.description ?? '',
-    primaryField: cred.primaryField,
     scopeMode: cred.allowedRealms !== null ? 'scoped' : 'unscoped',
     allowedRealms: [...(cred.allowedRealms ?? [])],
   })
@@ -618,7 +619,6 @@ async function initEditForm(cred: CredentialMeta) {
       label: meta.label ?? '',
       secret: meta.secret,
       multiline: Boolean(meta.multiline),
-      preset: true,
       existingKey: meta.name,
       existingUnloaded: true,
     }),
@@ -655,19 +655,6 @@ async function loadAllSecretsForEdit() {
   }
 }
 
-function switchTemplateKind(nextKind: CredentialKind) {
-  if (props.mode !== 'new' || nextKind === form.kind) return
-  const preserved = new Map<string, string>()
-  const customRows: FormFieldRow[] = []
-  for (const row of formFields.value) {
-    if (row.value) preserved.set(row.name, row.value)
-    if (!row.preset && (row.name.trim() || row.value)) customRows.push(row)
-  }
-  form.kind = nextKind
-  form.primaryField = defaultPrimaryFieldForKind(nextKind)
-  formFields.value = buildRowsForTemplate(nextKind, preserved, customRows)
-}
-
 function onFormLabelInput(val: string) {
   form.label = val
   if (props.mode === 'new' && !form.slugTouched) form.slug = deriveCredentialSlug(val)
@@ -684,54 +671,25 @@ function addCustomField() {
 
 function removeFormField(uid: string) {
   if (formFields.value.length <= 1) return
-  const target = formFields.value.find((r) => r.uid === uid)
   formFields.value = formFields.value.filter((r) => r.uid !== uid)
-  if (target && target.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase()) {
-    const firstValid = formFields.value.find((r) => r.name.trim()) ?? formFields.value[0]
-    if (firstValid) form.primaryField = firstValid.name.trim().toLowerCase()
-  }
 }
 
-function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
+function isFieldKeyLocked(row: FormFieldRow): boolean {
+  return Boolean(row.existingKey && row.existingUnloaded && !row.value)
+}
+
+function toggleRowSecret(row: FormFieldRow) {
+  row.secret = !row.secret
+  if (!row.secret) row.showPlain = true
+}
+
+function fieldLabelPlaceholder(row: FormFieldRow): string {
   const cleanName = row.name.trim().toLowerCase()
-  const isPrimary = Boolean(cleanName && cleanName === form.primaryField)
-  const mainGroup: DropdownMenuItem[] = [
-    {
-      label: isPrimary ? ct('fieldMenu.isDefaultRef') : ct('fieldMenu.setDefaultRef'),
-      icon: icons.check,
-      disabled: !cleanName || isPrimary,
-      onSelect: () => {
-        if (cleanName) form.primaryField = cleanName
-      },
-    },
-    {
-      label: row.secret ? ct('fieldMenu.makePlain') : ct('fieldMenu.makeSecret'),
-      icon: row.secret ? icons.reveal : icons.lock,
-      onSelect: () => {
-        row.secret = !row.secret
-        if (!row.secret) row.showPlain = true
-      },
-    },
-    {
-      label: row.multiline ? ct('fieldMenu.makeSingleline') : ct('fieldMenu.makeMultiline'),
-      icon: icons.file,
-      onSelect: () => {
-        row.multiline = !row.multiline
-      },
-    },
-  ]
-  if (formFields.value.length <= 1) return [mainGroup]
-  return [
-    mainGroup,
-    [
-      {
-        label: ct('fieldMenu.removeField'),
-        icon: icons.remove,
-        color: 'error',
-        onSelect: () => removeFormField(row.uid),
-      },
-    ],
-  ]
+  if (cleanName) {
+    const fallback = credentialFieldDisplayLabel(cleanName)
+    if (fallback !== cleanName) return fallback
+  }
+  return ct('form.fieldLabelPlaceholder')
 }
 
 function fieldValuePlaceholder(row: FormFieldRow): string {
@@ -744,9 +702,10 @@ function fieldValuePlaceholder(row: FormFieldRow): string {
 }
 
 function fieldValueAria(row: FormFieldRow): string {
-  const field = row.label
-    ? localizedFieldLabel(form.kind, row.name, row.label)
-    : row.name || ct('form.fieldFallbackName')
+  const cleanName = row.name.trim().toLowerCase()
+  const field = row.label.trim()
+    ? credentialFieldDisplayLabel(cleanName, row.label)
+    : cleanName || ct('form.fieldFallbackName')
   return ct('form.fieldValueAria', { field })
 }
 
@@ -780,12 +739,7 @@ const formScopeHint = computed(() => {
 
 const editUpdatePlan = computed(() =>
   props.mode === 'edit' && props.credential
-    ? buildCredentialUpdateFields(
-        props.credential,
-        formFields.value,
-        form.primaryField,
-        localizedFieldLabel,
-      )
+    ? buildCredentialUpdateFields(props.credential, formFields.value, credentialFieldDisplayLabel)
     : null,
 )
 
@@ -810,9 +764,6 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
       v === null ? ct('realm.unscoped') : v.length ? v.join(ct('listSep')) : ct('realm.empty')
     push('scope.heading', scopeText(cred.allowedRealms), scopeText(formRealmsValue.value))
   }
-  if (plan.primaryField !== cred.primaryField) {
-    push('diff.primaryField', cred.primaryField, plan.primaryField)
-  }
   if (plan.touchedFieldCount > 0) {
     const fc = cred.fieldMeta.length
     const tc = plan.touchedFieldCount
@@ -832,7 +783,12 @@ const newHasInput = computed(
       form.label.trim() ||
       form.slug.trim() ||
       form.description.trim() ||
-      formFields.value.some((r) => r.value.length > 0 || (!r.preset && r.name.trim())),
+      formFields.value.some(
+        (r) =>
+          r.value.length > 0 ||
+          r.label.trim() ||
+          (!r.preset && r.name.trim() && r.name.trim() !== 'value'),
+      ),
     ),
 )
 const isFormDirty = computed(() =>
@@ -865,7 +821,12 @@ const formValidationProblem = computed(() => {
   for (const row of formFields.value) {
     const cleanName = row.name.trim().toLowerCase()
     const hasVal = row.value.length > 0
-    if (!hasVal && (row.preset || !cleanName)) continue
+    if (
+      !hasVal &&
+      (row.preset || !cleanName || (formFields.value.length === 1 && cleanName === 'value'))
+    ) {
+      continue
+    }
     const nameCheck = CredentialFieldName.safeParse(cleanName)
     if (!nameCheck.success) {
       return localizeIssue(nameCheck.error.issues[0]?.message, 'validation.fieldKeyInvalid')
@@ -908,20 +869,16 @@ async function submitForm() {
         fieldsPayload[cleanName] = row.value
         fieldMeta.push({
           name: cleanName,
-          label: row.label.trim() || localizedFieldLabel(form.kind, cleanName),
+          label: row.label.trim() || credentialFieldDisplayLabel(cleanName),
           secret: row.secret,
           ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
         })
       }
-      const normalizedPrimary = form.primaryField.trim().toLowerCase()
-      const primaryField = Object.hasOwn(fieldsPayload, normalizedPrimary)
-        ? normalizedPrimary
-        : fieldMeta[0]!.name
+      const primaryField = inferImplicitPrimaryField(fieldMeta, fieldsPayload)
       const created = await api.createCredential({
         slug: form.slug.trim().toLowerCase(),
         label: form.label.trim(),
         description: form.description.trim() || null,
-        kind: form.kind,
         primaryField,
         fieldMeta,
         fields: fieldsPayload,
@@ -980,14 +937,15 @@ async function requestCancelForm() {
 }
 
 watch(
-  () => [props.mode, props.credential?.id, props.credential?.updatedAt, props.initialKind] as const,
-  ([nextMode, nextId, nextUpdatedAt, nextInitKind], prev) => {
-    const [prevMode, prevId, prevUpdatedAt, prevInitKind] = prev ?? []
+  () =>
+    [props.mode, props.credential?.id, props.credential?.updatedAt, props.initialPreset] as const,
+  ([nextMode, nextId, nextUpdatedAt, nextInitPreset], prev) => {
+    const [prevMode, prevId, prevUpdatedAt, prevInitPreset] = prev ?? []
     scopePopoverOpen.value = false
     if (nextMode === 'new') {
       externalUpdateNotice.value = false
-      if (prevMode === 'new' && prevInitKind === nextInitKind) return
-      initNewForm(nextInitKind)
+      if (prevMode === 'new' && prevInitPreset === nextInitPreset) return
+      initNewForm(nextInitPreset)
     } else if (nextMode === 'edit' && props.credential) {
       const sameEditingCred = prevMode === 'edit' && prevId === nextId
       if (sameEditingCred && prevUpdatedAt !== nextUpdatedAt) {
@@ -1107,13 +1065,13 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
             </div>
 
             <div class="head-status-line">
-              <span class="inline-badge">
+              <span class="inline-badge tabular-nums">
                 <UIcon
-                  :name="credentialKindIcons[credential.kind]"
+                  :name="credentialShapeIcons[credShape]"
                   class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
-                <span>{{ kindLabel(credential.kind) }}</span>
+                <span>{{ credShapeLabel }}</span>
               </span>
 
               <UPopover
@@ -1391,15 +1349,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 <div v-for="field in displayFields" :key="field.name" class="kv-clean-row">
                   <div class="kv-label-col">
                     <span class="kv-label-top">
-                      <span>{{
-                        localizedFieldLabel(credential.kind, field.name, field.label)
-                      }}</span>
-                      <span
-                        v-if="field.name === credential.primaryField && displayFields.length > 1"
-                        class="k-tag"
-                      >
-                        {{ ct('field.defaultTag') }}
-                      </span>
+                      <span>{{ credentialFieldDisplayLabel(field.name, field.label) }}</span>
                     </span>
                     <span class="kv-label-key font-mono">{{ field.name }}</span>
                   </div>
@@ -1493,13 +1443,13 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               </h1>
             </div>
             <div v-if="mode === 'edit' && credential" class="head-status-line">
-              <span class="inline-badge">
+              <span class="inline-badge tabular-nums">
                 <UIcon
-                  :name="credentialKindIcons[credential.kind]"
+                  :name="credentialShapeIcons[editShape]"
                   class="k-icon-12 k-icon-muted"
                   aria-hidden="true"
                 />
-                <span>{{ kindLabel(credential.kind) }}</span>
+                <span>{{ editShapeLabel }}</span>
               </span>
               <span class="status-sep" aria-hidden="true">·</span>
               <span>
@@ -1558,15 +1508,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               </UButton>
             </template>
           </NoteLine>
-
-          <div v-if="mode === 'new'" class="template-picker-wrap">
-            <SegmentedChoice
-              :model-value="form.kind"
-              :items="templateOptions"
-              :label="ct('form.templateLabel')"
-              @update:model-value="switchTemplateKind"
-            />
-          </div>
 
           <section class="k-section" :aria-label="ct('form.basicHeading')">
             <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
@@ -1639,10 +1580,28 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                   :disabled="formFields.length >= CREDENTIAL_FIELDS_MAX"
                   @click="addCustomField"
                 >
-                  {{ ct('form.addCustomField') }}
+                  {{ ct('form.addField') }}
                 </UButton>
               </template>
             </SectionHeading>
+
+            <div v-if="mode === 'new'" class="preset-strip">
+              <span class="preset-strip-label">{{ ct('form.quickPresetLabel') }}</span>
+              <div class="preset-strip-actions">
+                <UButton
+                  v-for="presetKind in QUICK_FIELD_PRESETS"
+                  :key="presetKind"
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="credentialKindIcons[presetKind]"
+                  @click="applyFieldPreset(presetKind)"
+                >
+                  {{ ct(`form.quickPreset.${presetKind}`) }}
+                </UButton>
+              </div>
+            </div>
 
             <NoteLine v-if="mode === 'edit' && plainLoadFailed && credential" tone="warning" flush>
               {{ ct('form.plainLoadFailedNotice') }}
@@ -1663,25 +1622,26 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
             <div class="edit-field-list">
               <div v-for="row in formFields" :key="row.uid" class="edit-field-row">
                 <div class="edit-field-key-col">
-                  <div v-if="row.preset || row.existingKey" class="kv-label-col">
-                    <span class="kv-label-top">
-                      <span>{{ localizedFieldLabel(form.kind, row.name, row.label) }}</span>
-                      <span v-if="isPrimaryFormRow(row)" class="k-tag">{{
-                        ct('field.defaultTag')
-                      }}</span>
-                    </span>
-                    <span class="kv-label-key font-mono">{{ row.name }}</span>
-                  </div>
                   <UInput
-                    v-else
                     v-model="row.name"
                     size="sm"
                     maxlength="64"
+                    :disabled="isFieldKeyLocked(row)"
+                    :title="isFieldKeyLocked(row) ? ct('form.unloadedKeyRenameTitle') : undefined"
                     :placeholder="ct('form.fieldKeyPlaceholder')"
-                    :aria-label="ct('form.customFieldKeyAria')"
+                    :aria-label="ct('form.fieldKeyAria')"
                     class="w-full font-mono"
                     autocomplete="off"
                     spellcheck="false"
+                  />
+                  <UInput
+                    v-model="row.label"
+                    size="xs"
+                    :maxlength="CREDENTIAL_FIELD_LABEL_MAX"
+                    :placeholder="fieldLabelPlaceholder(row)"
+                    :aria-label="ct('form.fieldLabelAria')"
+                    class="w-full"
+                    autocomplete="off"
                   />
                 </div>
 
@@ -1733,20 +1693,42 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 </div>
 
                 <div class="edit-field-ops-col">
-                  <UDropdownMenu
-                    :items="fieldMenuItems(row)"
-                    :content="{ align: 'end' }"
-                    :ui="{ content: 'min-w-40' }"
+                  <UButton
+                    type="button"
+                    size="xs"
+                    :color="row.secret ? 'neutral' : 'primary'"
+                    :variant="row.secret ? 'outline' : 'soft'"
+                    :icon="row.secret ? icons.lock : icons.reveal"
+                    :aria-pressed="row.secret"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="toggleRowSecret(row)"
                   >
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :trailing-icon="icons.chevronDown"
-                    >
-                      {{ ct('form.fieldOptions') }}
-                    </UButton>
-                  </UDropdownMenu>
+                    {{ row.secret ? ct('form.secretToggle') : ct('form.plainToggle') }}
+                  </UButton>
+                  <UButton
+                    type="button"
+                    size="xs"
+                    :color="row.multiline ? 'primary' : 'neutral'"
+                    :variant="row.multiline ? 'soft' : 'ghost'"
+                    :icon="icons.file"
+                    :aria-pressed="row.multiline"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="row.multiline = !row.multiline"
+                  >
+                    {{ ct('form.multilineToggle') }}
+                  </UButton>
+                  <UButton
+                    type="button"
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    :icon="icons.remove"
+                    :disabled="formFields.length <= 1"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="removeFormField(row.uid)"
+                  >
+                    {{ ct('form.removeField') }}
+                  </UButton>
                 </div>
               </div>
             </div>
@@ -1893,7 +1875,9 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .status-sep {
   display: none;
 }
-.head-actions {
+.head-actions,
+.realm-chip-row,
+.preset-strip-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1937,7 +1921,8 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   border-color: var(--ui-rule);
   color: var(--ui-text-highlighted);
 }
-.inline-chip-caret {
+.inline-chip-caret,
+.status-id-prefix {
   color: var(--ui-text-dimmed);
 }
 .status-copy-id {
@@ -1956,9 +1941,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   border-color: var(--ui-border-accented);
   background: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
-}
-.status-id-prefix {
-  color: var(--ui-text-dimmed);
 }
 .status-id-code {
   font-size: 12px;
@@ -1993,7 +1975,8 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   font-size: 13px;
   font-weight: 500;
 }
-.pin-mode-desc {
+.pin-mode-desc,
+.preset-strip-label {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -2023,16 +2006,14 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   --rail-width: 296px;
   --rail-max-height: calc(100vh - 14rem);
 }
-.read-main {
+.read-main,
+.read-below-only {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 .read-below-only {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
   margin-top: 6px;
 }
 @container (min-width: 960px) {
@@ -2117,7 +2098,8 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   padding: 6px 8px;
   word-break: break-all;
 }
-.kv-ops {
+.kv-ops,
+.edit-field-ops-col {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2132,9 +2114,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   max-width: var(--canvas-max);
   margin-inline: auto;
 }
-.template-picker-wrap {
-  overflow-x: auto;
-  padding-bottom: 2px;
+.preset-strip,
+.scope-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
 }
 .form-row-2 {
   display: grid;
@@ -2143,7 +2128,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 }
 .edit-field-row {
   display: grid;
-  grid-template-columns: 156px minmax(0, 1fr) auto;
+  grid-template-columns: 168px minmax(0, 1fr) auto;
   align-items: start;
   gap: 12px;
   padding: 8px 0;
@@ -2153,27 +2138,16 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   border-bottom: 0;
 }
 .edit-field-key-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
-  padding-top: 2px;
 }
 .edit-field-val-col {
   min-width: 0;
 }
 .edit-field-ops-col {
-  flex: none;
   padding-top: 2px;
-}
-.scope-editor-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.realm-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 .custom-realm-input {
   width: 9rem;
@@ -2195,7 +2169,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   .edit-field-key-col {
     grid-column: 1;
     grid-row: 1;
-    padding-top: 0;
   }
   .edit-field-ops-col {
     grid-column: 2;

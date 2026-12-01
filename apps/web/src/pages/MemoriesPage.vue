@@ -38,6 +38,7 @@ import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { entryRoute } from '../routes'
+import { isTruthyQueryFlag, parsePositiveIntQuery } from '../utils/editorLocate'
 
 const route = useRoute()
 const router = useRouter()
@@ -190,16 +191,48 @@ watch(
   { immediate: true },
 )
 
+const pendingEditorLocate = ref<{ shortId: string; edit: boolean; line?: number } | null>(null)
+
 watch(selectedId, async (id) => {
   if (!id) {
     fullscreen.value = false
+    pendingEditorLocate.value = null
     return
   }
-  if (isPhone.value) {
+  if (isPhone.value && pendingEditorLocate.value?.shortId !== id) {
     await nextTick()
     editorRef.value?.focusTitle()
   }
 })
+
+// 支持通过 ?id=...&edit=1&line=... 从整理页进入编辑态并定位目标行，随后清理地址栏参数
+watch(
+  [selectedId, () => route.query.edit, () => route.query.line],
+  ([sid, editParam, lineParam]) => {
+    if (!sid) return
+    const wantEdit = isTruthyQueryFlag(editParam)
+    const targetLine = parsePositiveIntQuery(lineParam)
+    if (!wantEdit && targetLine === null) return
+    pendingEditorLocate.value = {
+      shortId: sid,
+      edit: true,
+      ...(targetLine !== null ? { line: targetLine } : {}),
+    }
+    void router.replace(withQuery({ edit: null, line: null }))
+  },
+  { immediate: true },
+)
+
+watch(
+  [pendingEditorLocate, editorRef, selectedId],
+  async ([req, ed, sid]) => {
+    if (!req || !ed || sid !== req.shortId) return
+    pendingEditorLocate.value = null
+    await nextTick()
+    await ed.openAndLocate({ edit: req.edit, line: req.line })
+  },
+  { immediate: true, flush: 'post' },
+)
 
 // 支持通过 ?capture=1&draft=... 打开随手记并清理地址栏参数
 watch(

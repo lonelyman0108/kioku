@@ -84,15 +84,16 @@ export const enAgentMcpMessages = {
   'agent.mcp.cred.empty': 'No available credentials.',
   'agent.mcp.cred.heading': '## Available Credentials (Metadata Only)',
   'agent.mcp.cred.realmsBadge': ' [realms: {realms}]',
-  'agent.mcp.cred.itemLine': '- `{slug}` ({label} · {kind}){realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}` ({label}){realms}{desc}',
   'agent.mcp.cred.secret': 'secret',
   'agent.mcp.cred.plain': 'plain',
-  'agent.mcp.cred.primarySuffix': ', default',
-  'agent.mcp.cred.fieldItem': '`{name}` ({level}{primary})',
-  'agent.mcp.cred.availableFields': '  - Available fields: {fields}',
-  'agent.mcp.cred.defaultField': '  - Default field: `{field}`',
+  'agent.mcp.cred.fieldItem': '`{name}` ({level})',
+  'agent.mcp.cred.compositeFields': '  - Fields: {fields}; reference: `{pattern}`',
+  'agent.mcp.cred.singleRef': '  - Reference: `{placeholder}`',
+  'agent.mcp.cred.singleRefWithField': '  - Reference: `{placeholder}` (field: `{name}`, {level})',
+  'agent.mcp.cred.singleRefWithName': '  - Reference: `{placeholder}` (field: `{name}`)',
   'agent.mcp.cred.tip':
-    'Tip: all credential values are encrypted and cannot be read via MCP; run commands with `kioku run -e VAR=<slug> -- <command>` (default field) or `kioku run -e VAR=<slug>#<field> -- <command>` (named field; unknown fields fail immediately), and reference `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` in memory content.',
+    'Tip: all credential values are encrypted and cannot be read via MCP; run commands with `kioku run -e VAR=<slug> -- <command>` for single-field credentials or `kioku run -e VAR=<slug>#<field> -- <command>` for multi-field credentials (unknown fields fail immediately), and reference `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` in memory content.',
 
   'agent.mcp.patch.kind':
     'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
@@ -210,5 +211,5 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
 
   'agent.mcp.tool.listCredentials.desc':
-    'List credential slugs, kinds, available field names (marked plain/secret), and descriptions permitted for this API key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
+    'List credential slugs, available field names (marked plain/secret), and descriptions permitted for this API key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

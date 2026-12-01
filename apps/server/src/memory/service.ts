@@ -51,6 +51,8 @@ import {
   type EntrySnapshot,
   type EntryTabCounts,
   type EntryView,
+  type ExtractCredentialRequest,
+  type ExtractCredentialResponse,
   type HygieneWarning,
   type Locale,
   type RestoreEntryRequest,
@@ -108,8 +110,12 @@ import {
 import { planCapture as planQuickCapture, type PlanCaptureOptions } from '../extraction/capture'
 import { runSingleCrossCheck } from '../extraction/crossMemory'
 import { suggestionFingerprint } from '../extraction/dream'
-import { parseSecretWarnings } from '../extraction/dreamPrompt'
 import { canFlowRealmInto, sameRealms } from '../extraction/dreamPrompt'
+import {
+  mergeSecretWarnings,
+  parseSecretWarnings,
+  scanDeterministicWarnings,
+} from '../extraction/secretScan'
 import {
   previewSingleTidy as runPreviewSingleTidy,
   type PreviewSingleTidyOptions,
@@ -134,6 +140,11 @@ import {
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
 import { localizedMemoryError, MemoryError } from './errors'
+import {
+  applyExtractCredentialSuggestionInTx,
+  extractCredentialFromEntry as runExtractCredentialFromEntry,
+  extractCredentialFromSuggestion as runExtractCredentialFromSuggestion,
+} from './extractCredential'
 import { loadConsoleCountsAndFacets } from './facets'
 import {
   applyHygieneSweep as runHygieneSweepApply,
@@ -2862,6 +2873,20 @@ export class EntryService {
           embedIds.push(updated!.id)
         }
       }
+    } else if (suggestion.kind === 'extract_credential') {
+      const target = byId.get(suggestion.entryIds[0]!)!
+      const applied = await applyExtractCredentialSuggestionInTx(
+        tx,
+        now,
+        suggestion,
+        target,
+        overrides,
+        effectiveVersionDrifted,
+        locale,
+      )
+      resulting = applied.entry
+      outcome = applied.outcome
+      embedIds.push(...applied.embedIds)
     } else {
       // 同时处理 update 与 tidy（规范与精简），版本漂移时按正交元数据 / 局部补丁 / 纯维护事件重放分级安全处理
       const target = byId.get(suggestion.entryIds[0]!)!
@@ -3486,8 +3511,12 @@ export class EntryService {
           )
         const stagedReason =
           cleanOptionalText(input.reason) ?? t(locale, 'memory.singleTidyStagedReason')
-        const sanitizedWarnings = parseSecretWarnings(input.secretWarnings, locale)
-        const stagedSecretWarnings = sanitizedWarnings.length ? sanitizedWarnings : null
+        const detWarnings = scanDeterministicWarnings(nextContent, locale)
+        const sanitizedInput = parseSecretWarnings(input.secretWarnings, locale)
+        const mergedWarnings = detWarnings.length
+          ? mergeSecretWarnings(detWarnings, sanitizedInput, nextContent)
+          : sanitizedInput
+        const stagedSecretWarnings = mergedWarnings.length ? mergedWarnings : null
         const [staged] = await tx
           .insert(dreamSuggestions)
           .values({
@@ -3644,6 +3673,32 @@ export class EntryService {
     options?: { signal?: AbortSignal | undefined; locale?: Locale | undefined },
   ): Promise<SingleCrossCheckResponse> {
     return runSingleCrossCheck(this.db, this.masterKey, shortId, options)
+  }
+
+  async extractCredentialFromSuggestion(
+    suggestionId: string,
+    input: ExtractCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<ExtractCredentialResponse> {
+    return runExtractCredentialFromSuggestion(
+      { db: this.db, masterKey: this.masterKey, credentials: this.credentials, jobs: this.jobs },
+      suggestionId,
+      input,
+      locale,
+    )
+  }
+
+  async extractCredentialFromEntry(
+    shortId: string,
+    input: ExtractCredentialRequest,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<ExtractCredentialResponse> {
+    return runExtractCredentialFromEntry(
+      { db: this.db, masterKey: this.masterKey, credentials: this.credentials, jobs: this.jobs },
+      shortId,
+      input,
+      locale,
+    )
   }
 
   async previewBoot(

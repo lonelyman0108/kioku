@@ -26,7 +26,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import ConsequenceModal from '../components/ConsequenceModal.vue'
-import DreamSuggestionCard from '../components/DreamSuggestionCard.vue'
+import DreamSuggestionCard, {
+  type DreamSuggestionCredentialExtractedPayload,
+} from '../components/DreamSuggestionCard.vue'
 import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
 import OrganizeIndexRail, {
   type OrganizeKindOption,
@@ -69,11 +71,12 @@ import {
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
+  ORGANIZE_KIND_ORDER,
   runChunkedBatchApply,
   suggestionRiskLevel,
   type SuggestionRiskLevel,
 } from '../organize'
-import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
+import { entryEditRoute, entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import {
   findLatestInboxFailureRun,
   isAfterWatermark,
@@ -93,16 +96,6 @@ type InboxKey =
   Extract<WebMessageKey, `organize.inbox.${string}`> extends `organize.inbox.${infer K}` ? K : never
 const ti = (k: InboxKey, params?: Record<string, string | number>) =>
   t(`organize.inbox.${k}`, params)
-
-const FILTER_ORDER: readonly DreamSuggestionKind[] = [
-  'merge_duplicates',
-  'mark_stale',
-  'tidy',
-  'distill_episode',
-  'adjust_boot_mode',
-  'link_entries',
-  'update',
-]
 
 const route = useRoute()
 const router = useRouter()
@@ -153,7 +146,12 @@ const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
 const sweepOpen = ref(false)
 const railOpen = ref(false)
 const recalcOpen = ref(false)
-const recalcTarget = ref<{ shortId: string; title: string; mode: SingleOrganizeMode } | null>(null)
+const recalcTarget = ref<{
+  shortId: string
+  title: string
+  realms: string[]
+  mode: SingleOrganizeMode
+} | null>(null)
 
 watch(recalcOpen, (open) => {
   if (!open) {
@@ -228,35 +226,34 @@ const runningModeIcon = computed(() =>
 const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
   const s = state.value
   const sc = s?.schedules
-  return [
-    {
-      mode: 'standard',
-      label: dreamModeLabels.standard,
-      icon: icons.sparkles,
-      enabled: sc?.standard.enabled ?? s?.enabled ?? false,
-      intervalHours: sc?.standard.intervalHours ?? s?.intervalHours ?? 24,
-      lastRunAt: sc?.standard.lastRunAt ?? s?.lastRunAt ?? null,
-      nextRunAt: sc?.standard.nextRunAt ?? null,
-    },
-    {
-      mode: 'cross_memory',
-      label: dreamModeLabels.cross_memory,
-      icon: icons.links,
-      enabled: sc?.crossMemory.enabled ?? false,
-      intervalHours: sc?.crossMemory.intervalHours ?? 168,
-      lastRunAt: sc?.crossMemory.lastRunAt ?? null,
-      nextRunAt: sc?.crossMemory.nextRunAt ?? null,
-    },
-    {
-      mode: 'tidy',
-      label: dreamModeLabels.tidy,
-      icon: icons.tidy,
-      enabled: sc?.tidy.enabled ?? false,
-      intervalHours: sc?.tidy.intervalHours ?? 72,
-      lastRunAt: sc?.tidy.lastRunAt ?? null,
-      nextRunAt: sc?.tidy.nextRunAt ?? null,
-    },
+  const specs: [
+    DreamMode,
+    string,
+    typeof sc extends undefined ? never : NonNullable<typeof sc>['standard'] | undefined,
+    number,
+    boolean,
+    string | null,
+  ][] = [
+    [
+      'standard',
+      icons.sparkles,
+      sc?.standard,
+      s?.intervalHours ?? 24,
+      s?.enabled ?? false,
+      s?.lastRunAt ?? null,
+    ],
+    ['cross_memory', icons.links, sc?.crossMemory, 168, false, null],
+    ['tidy', icons.tidy, sc?.tidy, 72, false, null],
   ]
+  return specs.map(([mode, icon, cfg, defHrs, defEnabled, defLast]) => ({
+    mode,
+    label: dreamModeLabels[mode],
+    icon,
+    enabled: cfg?.enabled ?? defEnabled,
+    intervalHours: cfg?.intervalHours ?? defHrs,
+    lastRunAt: cfg?.lastRunAt ?? defLast,
+    nextRunAt: cfg?.nextRunAt ?? null,
+  }))
 })
 
 const scheduleSummaryText = computed(() => {
@@ -271,46 +268,26 @@ const scheduleSummaryText = computed(() => {
 
 // ---- 风险等级判定与队列摘要文本 ----
 const baseEntryOf = baseEntryOfSuggestion
+const isHighRisk = isHighRiskSuggestion
+const isSafeForBatch = isSafeForBatchSuggestion
+const riskLevelOf = suggestionRiskLevel
+const riskTagClass = (level: SuggestionRiskLevel) =>
+  level === 'high' ? 'is-err' : level === 'medium' ? 'is-warn' : 'is-ok'
 
 function targetTitleOf(s: DreamSuggestionView): string {
   const base = baseEntryOf(s)
-  if (s.kind === 'distill_episode') {
-    return s.proposedTitle?.trim() || base?.title || ti('untitledMemory')
-  }
-  return base?.title || s.proposedTitle?.trim() || ti('untitledMemory')
+  return s.kind === 'distill_episode'
+    ? s.proposedTitle?.trim() || base?.title || ti('untitledMemory')
+    : base?.title || s.proposedTitle?.trim() || ti('untitledMemory')
 }
 
-function hasSummaryDiff(s: DreamSuggestionView): boolean {
-  const proposed = s.proposedSummary
-  if (proposed === undefined || proposed === null) return false
-  const base = baseEntryOf(s)
-  return proposed.trim() !== (base?.summary?.trim() ?? '')
-}
+const hasSummaryDiff = (s: DreamSuggestionView) =>
+  s.proposedSummary != null && s.proposedSummary.trim() !== (baseEntryOf(s)?.summary?.trim() ?? '')
 
 function hasTitleDiff(s: DreamSuggestionView): boolean {
-  if (s.kind === 'distill_episode') return false
-  const base = baseEntryOf(s)
+  const base = s.kind === 'distill_episode' ? null : baseEntryOf(s)
   const proposed = s.proposedTitle?.trim() ?? ''
   return Boolean(proposed && base && proposed !== base.title)
-}
-
-function isHighRisk(s: DreamSuggestionView): boolean {
-  return isHighRiskSuggestion(s)
-}
-
-function isSafeForBatch(s: DreamSuggestionView): boolean {
-  if (s.secretWarnings?.length) return false
-  return isSafeForBatchSuggestion(s)
-}
-
-function riskLevelOf(s: DreamSuggestionView): SuggestionRiskLevel {
-  return suggestionRiskLevel(s)
-}
-
-function riskTagClass(level: SuggestionRiskLevel): string {
-  if (level === 'high') return 'is-err'
-  if (level === 'medium') return 'is-warn'
-  return 'is-ok'
 }
 
 const syncStateTagClass: Record<string, string> = {
@@ -340,6 +317,11 @@ function contentDeltaInfo(s: DreamSuggestionView): {
 }
 
 function queueImpactText(s: DreamSuggestionView): string {
+  if (s.kind === 'extract_credential') {
+    const count = s.secretWarnings?.length ?? 0
+    if (count === 0) return s.reason || dreamKindLabels.extract_credential
+    return count === 1 ? ti('impactExtractCredentialOne') : ti('impactExtractCredential', { count })
+  }
   if (s.kind === 'adjust_boot_mode' && baseEntryOf(s) && s.proposedBootMode) {
     const base = baseEntryOf(s)!
     return ti(hasSummaryDiff(s) ? 'impactBootModeWithSummary' : 'impactBootMode', {
@@ -406,39 +388,26 @@ const allReviewCount = computed(() => items.value.filter((s) => !isSafeForBatch(
 const allSafeCount = computed(() => items.value.filter(isSafeForBatch).length)
 
 const kindCounts = computed(() => {
-  const counts: Record<KindFilter, number> = {
-    all: items.value.length,
-    tidy: 0,
-    merge_duplicates: 0,
-    link_entries: 0,
-    adjust_boot_mode: 0,
-    distill_episode: 0,
-    mark_stale: 0,
-    update: 0,
-  }
-  for (const item of items.value) {
-    counts[item.kind]++
-  }
+  const counts = Object.fromEntries(
+    (['all', ...DREAM_KINDS] as const).map((k) => [k, 0]),
+  ) as Record<KindFilter, number>
+  counts.all = items.value.length
+  for (const item of items.value) counts[item.kind]++
   return counts
 })
 
 const nonZeroKinds = computed<OrganizeKindOption[]>(() =>
-  FILTER_ORDER.filter((k) => DREAM_KINDS.includes(k) && kindCounts.value[k] > 0).map((kind) => ({
-    kind,
-    count: kindCounts.value[kind],
-  })),
+  ORGANIZE_KIND_ORDER.filter((k) => DREAM_KINDS.includes(k) && kindCounts.value[k] > 0).map(
+    (kind) => ({ kind, count: kindCounts.value[kind] }),
+  ),
 )
 
 watch(
   [data, kindCounts, allReviewCount, allSafeCount, kindFilter, scopeFilter],
   ([loaded, counts, reviewCnt, safeCnt, curKind, curScope]) => {
     if (!loaded) return
-    if (curKind !== 'all' && counts[curKind] === 0) {
-      kindFilter.value = 'all'
-    }
-    if (curScope === 'review' && reviewCnt === 0) {
-      scopeFilter.value = 'all'
-    } else if (curScope === 'safe' && safeCnt === 0) {
+    if (curKind !== 'all' && counts[curKind] === 0) kindFilter.value = 'all'
+    if ((curScope === 'review' && reviewCnt === 0) || (curScope === 'safe' && safeCnt === 0)) {
       scopeFilter.value = 'all'
     }
   },
@@ -661,10 +630,18 @@ function openRecalculate(suggestion: DreamSuggestionView) {
   recalcTarget.value = {
     shortId: base.shortId,
     title: base.title,
+    realms: [...base.realms],
     mode: suggestion.kind === 'tidy' ? 'tidy' : 'cross_check',
   }
   recalcOpen.value = true
 }
+
+const recalcEntryRealms = computed<readonly string[] | undefined>(() => {
+  const target = recalcTarget.value
+  if (!target) return undefined
+  const live = activeSuggestion.value?.entries.find((e) => e.shortId === target.shortId)
+  return live ? live.realms : target.realms
+})
 
 const selectedSafeItems = computed(() =>
   visibleSafeItems.value.filter((item) => selectedSafeIds.value.includes(item.id)),
@@ -1084,12 +1061,7 @@ async function undoAppliedSuggestion(
     })
     undoneKeys.add(key)
     queryClient.setQueryData(['entry', shortId], restored)
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['entry-history', shortId] }),
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-    ])
+    await invalidateEntryTargets([shortId])
     showInboxActionToast({
       title: ti('toastUndone', { title, version: previousVersion }),
       color: 'success',
@@ -1107,6 +1079,49 @@ async function undoAppliedSuggestion(
   } finally {
     undoingKeys.delete(key)
   }
+}
+
+function invalidateEntryTargets(
+  shortIds: Iterable<string>,
+  options: { allEntries?: boolean; credentials?: boolean } = {},
+) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['inbox'] }),
+    queryClient.invalidateQueries({ queryKey: ['entries'] }),
+    queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
+    ...(options.credentials ? [queryClient.invalidateQueries({ queryKey: ['credentials'] })] : []),
+    ...(options.allEntries
+      ? [
+          queryClient.invalidateQueries({ queryKey: ['entry'] }),
+          queryClient.invalidateQueries({ queryKey: ['entry-history'] }),
+        ]
+      : [...new Set(shortIds)].flatMap((sid) => [
+          queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
+          queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
+        ])),
+  ])
+}
+
+async function onCredentialExtracted({
+  suggestionId,
+  suggestion,
+  response,
+}: DreamSuggestionCredentialExtractedPayload) {
+  if (response.autoApplied) {
+    advanceAfterRemoving(suggestionId)
+  } else if (response.suggestion) {
+    const nextItem = response.suggestion
+    queryClient.setQueryData<InboxResponse>(['inbox'], (old) =>
+      old ? { ...old, items: old.items.map((i) => (i.id === suggestionId ? nextItem : i)) } : old,
+    )
+  }
+  await invalidateEntryTargets(
+    [
+      ...(response.entryShortId ? [response.entryShortId] : []),
+      ...suggestion.entries.map((e) => e.shortId),
+    ],
+    { credentials: true },
+  )
 }
 
 async function onApply(id: string, body: ApplySuggestionRequest) {
@@ -1167,26 +1182,14 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
           : ti('toastApplied')
       showInboxActionToast({ title, color: 'success' })
     }
-    const affectedShortIds = new Set<string>([
+    const affectedShortIds = [
       ...(applied ? [applied.shortId] : []),
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
       ...(suggestion?.proposedLinks?.map((l) => l.targetShortId) ?? []),
-    ])
-    const redirectedAny = (res.redirectedBacklinkCount ?? 0) > 0
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...(redirectedAny
-        ? [
-            queryClient.invalidateQueries({ queryKey: ['entry'] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history'] }),
-          ]
-        : [...affectedShortIds].flatMap((sid) => [
-            queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-          ])),
-    ])
+    ]
+    await invalidateEntryTargets(affectedShortIds, {
+      allEntries: (res.redirectedBacklinkCount ?? 0) > 0,
+    })
   } catch (err) {
     showInboxActionToast({
       title: err instanceof ApiError ? err.message : ti('toastApplyFailed'),
@@ -1334,15 +1337,7 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       }
     }
     advanceAfterRemovingSet(appliedIds)
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...[...touchedShortIds].flatMap((sid) => [
-        queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-        queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-      ]),
-    ])
+    await invalidateEntryTargets(touchedShortIds)
     if (chunked.abortedError) {
       const written = res.appliedCount + res.rebasedCount
       const satisfied = res.alreadySatisfiedCount
@@ -1368,9 +1363,7 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       title: err instanceof ApiError ? err.message : ti('toastBatchApplyFailed'),
       color: 'error',
     })
-    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
-    void queryClient.invalidateQueries({ queryKey: ['entries'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
+    void invalidateEntryTargets([])
   } finally {
     batchBusy.value = false
   }
@@ -1943,6 +1936,7 @@ onBeforeUnmount(() => {
         @dirty-change="activeCardDirty = $event"
         @select-related="selectRelatedSuggestion"
         @recalculate="activeSuggestion && openRecalculate(activeSuggestion)"
+        @credential-extracted="onCredentialExtracted"
       />
 
       <div
@@ -2066,10 +2060,15 @@ onBeforeUnmount(() => {
       v-model:open="recalcOpen"
       :short-id="recalcTarget.shortId"
       :entry-title="recalcTarget.title"
+      :entry-realms="recalcEntryRealms"
       :mode="recalcTarget.mode"
       @applied="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
       @staged="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
-      @edit="recalcTarget && void router.push(entryRoute(recalcTarget.shortId))"
+      @edit="recalcTarget && void router.push(entryEditRoute(recalcTarget.shortId))"
+      @locate="
+        (target) =>
+          recalcTarget && void router.push(entryEditRoute(recalcTarget.shortId, target.line))
+      "
     />
     <ConsequenceModal
       :open="pendingDreamConfirm !== null"

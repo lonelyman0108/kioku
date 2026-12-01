@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  analyzeSecretsInContent,
   BOOT_MODES,
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
@@ -21,6 +22,7 @@ import {
   type BootMode,
   type EntryDetailResponse,
   type EntryFacetsSummary,
+  type StructuredSecretFinding,
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
@@ -40,9 +42,10 @@ import { useCopy } from '../composables/useCopy'
 import { useDebounced } from '../composables/useDebounced'
 import { useMarkdownSyncScroll } from '../composables/useMarkdownSyncScroll'
 import { useNow } from '../composables/useNow'
+import { useReadRailResize } from '../composables/useReadRailResize'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { formatCredentialPlaceholder, replaceMatchAtRange } from '../credentials'
+import { formatCredentialPlaceholder } from '../credentials'
 import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -62,17 +65,9 @@ import {
   type CredentialLinks,
   type WikiLinkTargets,
 } from '../markdown'
-import {
-  clampRailWidth,
-  computeMaxRailWidth,
-  estimateElasticRailWidth,
-  parseStoredRailWidth,
-  RAIL_CONTAINER_MIN,
-  RAIL_WIDTH_MIN,
-} from '../readRail'
+import { RAIL_CONTAINER_MIN, RAIL_WIDTH_MIN } from '../readRail'
 import { credentialRoute, entryRoute } from '../routes'
 import { runtimeName } from '../runtimes'
-import { findSecretMatches, type SecretMatch } from '../secretHint'
 import {
   earliestValidTo,
   formatRelative,
@@ -87,11 +82,16 @@ import { analyzeTitleHint, appendExtractedChangeNote } from '../titleHint'
 import {
   readStoredBoolean,
   readStoredEnum,
-  readStoredString,
   UI_STORAGE_KEYS,
   writeStoredBoolean,
   writeStoredString,
 } from '../uiState'
+import {
+  buildFindingFromSelection,
+  resolveEditorSelection,
+  scrollTextareaToSelection,
+  type EditorLocateTarget,
+} from '../utils/editorLocate'
 import ConsequenceModal from './ConsequenceModal.vue'
 import EntryLinksPanel from './EntryLinksPanel.vue'
 import InlineCredentialCaptureModal, {
@@ -104,6 +104,9 @@ import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from './SingleTidyDrawer.vue'
+import TypedCredentialCaptureModal, {
+  type TypedCredentialCaptureCompletedPayload,
+} from './TypedCredentialCaptureModal.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
@@ -402,6 +405,8 @@ const hasVersionConflict = computed(
   () => mode.value === 'edit' && (saveConflict.value || latestServerDetail.value !== null),
 )
 
+const queuedLocate = ref<(EditorLocateTarget & { edit?: boolean }) | null>(null)
+
 watch(
   () => detailQuery.data.value,
   (next) => {
@@ -412,6 +417,11 @@ watch(
       if (next.entry.deletedAt && mode.value === 'edit') {
         mode.value = 'read'
       }
+      if (queuedLocate.value) {
+        const pending = queuedLocate.value
+        queuedLocate.value = null
+        if (!next.entry.deletedAt) void openAndLocate(pending)
+      }
     }
   },
   { immediate: true },
@@ -420,7 +430,9 @@ watch(
 const now = useNow(30_000)
 const expiredNow = computed(() => Boolean(entry.value && isExpired(entry.value.validTo, now.value)))
 const isDeleted = computed(() => Boolean(entry.value?.deletedAt))
-const secretMatches = computed(() => (mode.value === 'edit' ? findSecretMatches(form.content) : []))
+const secretFindings = computed(() =>
+  mode.value === 'edit' ? analyzeSecretsInContent(form.content) : [],
+)
 const editBootWarnings = computed(() =>
   mode.value === 'edit' && entry.value?.kind === 'entry'
     ? lintBootWarnings(form.title, form.content, form.summary, form.bootMode, scope.value)
@@ -908,10 +920,12 @@ function insertWikiLink(shortId: string) {
 
 const credPickerOpen = ref(false)
 const credQuery = ref('')
+const typedCaptureOpen = ref(false)
+const typedCaptureFinding = ref<StructuredSecretFinding | null>(null)
 const credentialsList = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
-  enabled: credPickerOpen,
+  enabled: computed(() => credPickerOpen.value || typedCaptureOpen.value),
 })
 
 const filteredCredentials = computed(() => {
@@ -975,10 +989,7 @@ watch(
 const hasSelectedText = computed(() => editorSelection.value.text.trim().length > 0)
 
 interface InlineCaptureContext {
-  purpose: 'match' | 'selection' | 'insert' | 'missing'
-  match: SecretMatch | null
-  selectionRange: { start: number; end: number } | null
-  initialValue: string
+  purpose: 'insert' | 'missing'
   initialSlug: string
   initialField: string | null
   initialMode: 'new' | 'append'
@@ -990,9 +1001,6 @@ interface InlineCaptureContext {
 function createEmptyInlineCapture(): InlineCaptureContext {
   return {
     purpose: 'insert',
-    match: null,
-    selectionRange: null,
-    initialValue: '',
     initialSlug: '',
     initialField: null,
     initialMode: 'new',
@@ -1007,12 +1015,6 @@ const inlineCapture = ref<InlineCaptureContext>(createEmptyInlineCapture())
 
 const inlineCaptureUi = computed(() => {
   const ctx = inlineCapture.value
-  if (ctx.purpose === 'match') {
-    return { title: tc('captureReplaceTitle'), action: tc('captureReplaceAction') }
-  }
-  if (ctx.purpose === 'selection') {
-    return { title: te('captureSelectionTitle'), action: te('captureSelectionAction') }
-  }
   if (ctx.purpose === 'missing') {
     const ref = ctx.initialField ? `${ctx.initialSlug}#${ctx.initialField}` : ctx.initialSlug
     const key =
@@ -1031,15 +1033,13 @@ function clearInlineCaptureContext() {
 watch(inlineCaptureOpen, (visible) => {
   if (!visible) clearInlineCaptureContext()
 })
+watch(typedCaptureOpen, (visible) => {
+  if (!visible) typedCaptureFinding.value = null
+})
 
-function openCaptureForMatch(match: SecretMatch) {
-  inlineCapture.value = {
-    ...createEmptyInlineCapture(),
-    purpose: 'match',
-    match,
-    initialValue: match.match,
-  }
-  inlineCaptureOpen.value = true
+function openTypedCaptureForFinding(finding: StructuredSecretFinding) {
+  typedCaptureFinding.value = finding
+  typedCaptureOpen.value = true
 }
 
 function openCaptureForSelection() {
@@ -1056,14 +1056,57 @@ function openCaptureForSelection() {
   const leading = sel.text.indexOf(trimmed)
   const start = sel.start + Math.max(0, leading)
   const end = start + trimmed.length
-  inlineCapture.value = {
-    ...createEmptyInlineCapture(),
-    purpose: 'selection',
-    match: findSecretMatches(trimmed)[0] ?? null,
-    selectionRange: { start, end },
-    initialValue: trimmed,
+  const finding = buildFindingFromSelection(form.content, start, end)
+  if (!finding) return
+  openTypedCaptureForFinding(finding)
+}
+
+function onTypedCaptureCompleted(payload: TypedCredentialCaptureCompletedPayload) {
+  if (payload.replacements.length > 0 && payload.replacedContent !== form.content) {
+    form.content = payload.replacedContent
+    editorSelection.value = { start: 0, end: 0, text: '' }
   }
-  inlineCaptureOpen.value = true
+}
+
+async function locateInEditor(target: EditorLocateTarget, notifyToast = false): Promise<boolean> {
+  if (mode.value !== 'edit') return false
+  if (editView.value === 'preview') {
+    editView.value = 'edit'
+    await nextTick()
+  }
+  const resolved = resolveEditorSelection(form.content, target)
+  if (!resolved) {
+    if (target.line)
+      toast.add({ title: te('locateLineMissing', { line: target.line }), color: 'warning' })
+    return false
+  }
+  await nextTick()
+  const ta = contentRef.value?.textareaRef ?? null
+  if (!ta) return false
+  scrollTextareaToSelection(ta, form.content, resolved, editorScrollRef.value)
+  const text = form.content.slice(resolved.start, resolved.end)
+  editorSelection.value = text.trim()
+    ? { start: resolved.start, end: resolved.end, text }
+    : { start: 0, end: 0, text: '' }
+  if (notifyToast)
+    toast.add({ title: te('locatedLineToast', { line: resolved.line }), color: 'neutral' })
+  return true
+}
+
+async function openAndLocate(opts: EditorLocateTarget & { edit?: boolean }): Promise<void> {
+  if (!entry.value) {
+    queuedLocate.value = opts
+    return
+  }
+  if (isDeleted.value) return
+  if (opts.edit !== false && mode.value !== 'edit') startEditing()
+  if (editView.value === 'preview') editView.value = 'edit'
+  await nextTick()
+  if (opts.line !== undefined || opts.start !== undefined) {
+    await locateInEditor(opts, true)
+  } else {
+    contentRef.value?.textareaRef?.focus()
+  }
 }
 
 function openCaptureToInsert() {
@@ -1112,18 +1155,7 @@ async function openMissingCredentialCapture(refItem: { slug: string; field: stri
 
 function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
   const ctx = inlineCapture.value
-  if (ctx.purpose === 'match' && ctx.match) {
-    form.content = replaceMatchAtRange(form.content, ctx.match, payload.placeholder)
-    toast.add({
-      title: tc('toastReplaced', { placeholder: payload.placeholder }),
-      color: 'success',
-    })
-  } else if (ctx.purpose === 'selection' && ctx.selectionRange) {
-    const { start, end } = ctx.selectionRange
-    form.content = `${form.content.slice(0, start)}${payload.placeholder}${form.content.slice(end)}`
-    editorSelection.value = { start: 0, end: 0, text: '' }
-    okToast('toastReplacedSelection', { placeholder: payload.placeholder })
-  } else if (ctx.purpose === 'insert') {
+  if (ctx.purpose === 'insert') {
     insertAtCursor(payload.placeholder)
     okToast('toastInsertedCred', { placeholder: payload.placeholder })
   } else if (ctx.purpose === 'missing') {
@@ -1220,170 +1252,36 @@ watch(
     mobileMetaExpanded.value = false
     railHistoryExpanded.value = false
     inlineCaptureOpen.value = false
+    typedCaptureOpen.value = false
+    typedCaptureFinding.value = null
+    queuedLocate.value = null
     clearInlineCaptureContext()
     editorSelection.value = { start: 0, end: 0, text: '' }
   },
 )
 
-// 右侧辅助轨默认按容器弹性自适应，拖拽后持久化像素宽度，双击分隔线恢复自适应
 const editorScrollRef = ref<HTMLElement | null>(null)
-const readRailRef = ref<HTMLElement | null>(null)
-const editorScrollHeight = ref(0)
-const storedRailWidth = ref<number | null>(
-  parseStoredRailWidth(readStoredString(UI_STORAGE_KEYS.readRailWidth)),
-)
-const railResizing = ref(false)
-const railDragged = ref(false)
-let editorScrollObserver: ResizeObserver | null = null
-let railDragStartX = 0
-let railDragStartWidth = 320
-
-function measureContentBox(el: HTMLElement): { width: number; height: number } {
-  const cs = getComputedStyle(el)
-  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
-  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
-  return {
-    width: Math.max(0, Math.round(el.clientWidth - padX)),
-    height: Math.max(0, Math.round(el.clientHeight - padY)),
-  }
-}
-
-const maxRailWidth = computed(() => computeMaxRailWidth(editorScrollWidth.value))
-
-const effectiveRailWidth = computed<number | null>(() => {
-  if (storedRailWidth.value === null) return null
-  return clampRailWidth(storedRailWidth.value, maxRailWidth.value)
+const {
+  readRailRef,
+  railResizing,
+  railDragged,
+  maxRailWidth,
+  effectiveRailWidth,
+  ariaRailWidth,
+  readLayoutStyle,
+  startRailResize,
+  resetRailWidth,
+  onRailSplitterKeydown,
+} = useReadRailResize({
+  containerRef: editorScrollRef,
+  containerWidth: editorScrollWidth,
+  mode,
+  hasSideRail,
 })
-
-const ariaRailWidth = computed(
-  () => effectiveRailWidth.value ?? estimateElasticRailWidth(editorScrollWidth.value),
-)
-
-const readLayoutStyle = computed<Record<string, string> | undefined>(() => {
-  const style: Record<string, string> = {}
-  if (effectiveRailWidth.value !== null) {
-    style['--rail-width'] = `${effectiveRailWidth.value}px`
-  }
-  if (editorScrollHeight.value > 0) {
-    style['--rail-max-height'] = `${editorScrollHeight.value}px`
-  }
-  return Object.keys(style).length ? style : undefined
-})
-
-function currentRailWidthPx(): number {
-  if (effectiveRailWidth.value !== null) return effectiveRailWidth.value
-  const measured = readRailRef.value?.getBoundingClientRect().width ?? 0
-  if (measured > 0) return clampRailWidth(measured, maxRailWidth.value)
-  return estimateElasticRailWidth(editorScrollWidth.value)
-}
-
-function onRailPointerMove(event: PointerEvent) {
-  if (!railResizing.value) return
-  const deltaX = event.clientX - railDragStartX
-  if (!railDragged.value && Math.abs(deltaX) < 2) return
-  railDragged.value = true
-  storedRailWidth.value = clampRailWidth(railDragStartWidth - deltaX, maxRailWidth.value)
-}
-
-function stopRailResize() {
-  if (!railResizing.value) return
-  const dragged = railDragged.value
-  railResizing.value = false
-  railDragged.value = false
-  window.removeEventListener('pointermove', onRailPointerMove)
-  window.removeEventListener('pointerup', stopRailResize)
-  window.removeEventListener('pointercancel', stopRailResize)
-  window.removeEventListener('blur', stopRailResize)
-  if (dragged && storedRailWidth.value !== null) {
-    writeStoredString(UI_STORAGE_KEYS.readRailWidth, String(storedRailWidth.value))
-  }
-}
-
-function startRailResize(event: PointerEvent) {
-  if (
-    railResizing.value ||
-    event.button !== 0 ||
-    mode.value !== 'read' ||
-    (editorScrollWidth.value > 0 && editorScrollWidth.value < RAIL_CONTAINER_MIN)
-  ) {
-    return
-  }
-  event.preventDefault()
-  railDragStartX = event.clientX
-  railDragStartWidth = currentRailWidthPx()
-  railDragged.value = false
-  railResizing.value = true
-  window.addEventListener('pointermove', onRailPointerMove)
-  window.addEventListener('pointerup', stopRailResize)
-  window.addEventListener('pointercancel', stopRailResize)
-  window.addEventListener('blur', stopRailResize)
-}
-
-function resetRailWidth() {
-  stopRailResize()
-  storedRailWidth.value = null
-  writeStoredString(UI_STORAGE_KEYS.readRailWidth, null)
-}
-
-function onRailSplitterKeydown(event: KeyboardEvent) {
-  if (
-    mode.value !== 'read' ||
-    (editorScrollWidth.value > 0 && editorScrollWidth.value < RAIL_CONTAINER_MIN)
-  ) {
-    return
-  }
-  const step = event.shiftKey ? 40 : 16
-  if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    const next = clampRailWidth(currentRailWidthPx() + step, maxRailWidth.value)
-    storedRailWidth.value = next
-    writeStoredString(UI_STORAGE_KEYS.readRailWidth, String(next))
-  } else if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    const next = clampRailWidth(currentRailWidthPx() - step, maxRailWidth.value)
-    storedRailWidth.value = next
-    writeStoredString(UI_STORAGE_KEYS.readRailWidth, String(next))
-  } else if (event.key === 'Home') {
-    event.preventDefault()
-    resetRailWidth()
-  }
-}
-
-watch([mode, hasSideRail], ([nextMode, hasRail]) => {
-  if (nextMode !== 'read' || !hasRail) stopRailResize()
-})
-
-watch(
-  editorScrollRef,
-  (el) => {
-    editorScrollObserver?.disconnect()
-    editorScrollObserver = null
-    if (!el) {
-      stopRailResize()
-      editorScrollWidth.value = 0
-      editorScrollHeight.value = 0
-      return
-    }
-    const box = measureContentBox(el)
-    editorScrollWidth.value = box.width
-    editorScrollHeight.value = box.height
-    if (typeof ResizeObserver === 'undefined') return
-    editorScrollObserver = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect
-      if (!rect) return
-      const w = Math.max(0, Math.round(rect.width))
-      const h = Math.max(0, Math.round(rect.height))
-      editorScrollWidth.value = w
-      editorScrollHeight.value = h
-      if (w < RAIL_CONTAINER_MIN) stopRailResize()
-    })
-    editorScrollObserver.observe(el)
-  },
-  { flush: 'post' },
-)
 
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
 const pendingSuggestionCount = computed(() => detail.value?.pendingSuggestionCount ?? 0)
 const organizeOpen = ref(false)
 const organizeMode = ref<SingleOrganizeMode>('tidy')
@@ -1393,6 +1291,8 @@ watch(isDeleted, (deleted) => {
   if (deleted) {
     organizeOpen.value = false
     refineOpen.value = false
+    typedCaptureOpen.value = false
+    queuedLocate.value = null
   }
 })
 
@@ -1573,6 +1473,7 @@ function onEditorKeydown(event: KeyboardEvent) {
     historyOpen.value ||
     deleteModal.value !== null ||
     inlineCaptureOpen.value ||
+    typedCaptureOpen.value ||
     document.querySelector('[role="dialog"]')
   ) {
     return
@@ -1593,11 +1494,8 @@ onMounted(() => {
   document.addEventListener('selectionchange', onDocumentSelectionChange)
 })
 onBeforeUnmount(() => {
-  stopRailResize()
   clearInlineCaptureContext()
   editorSelection.value = { start: 0, end: 0, text: '' }
-  editorScrollObserver?.disconnect()
-  editorScrollObserver = null
   window.removeEventListener('keydown', onEditorKeydown)
   document.removeEventListener('selectionchange', onDocumentSelectionChange)
   if (shortIdCopyTimer) {
@@ -1677,6 +1575,7 @@ defineExpose({
   focusTitle: () => titleEl.value?.focus(),
   isEditing: () => mode.value === 'edit',
   exitEditing,
+  openAndLocate,
 })
 </script>
 
@@ -2460,7 +2359,12 @@ defineExpose({
               </template>
             </NoteLine>
 
-            <SecretAlertBox :matches="secretMatches" @capture="openCaptureForMatch" />
+            <SecretAlertBox
+              :findings="secretFindings"
+              can-locate
+              @locate="locateInEditor"
+              @capture-finding="openTypedCaptureForFinding"
+            />
 
             <div class="edit-toolbar">
               <UPopover v-model:open="linkPickerOpen">
@@ -2571,12 +2475,7 @@ defineExpose({
                             <span>{{
                               credentialFieldLabel(cred.kind, field.name, field.label)
                             }}</span>
-                            <span
-                              v-if="field.name !== cred.primaryField"
-                              class="font-mono text-dimmed"
-                            >
-                              #{{ field.name }}
-                            </span>
+                            <span class="font-mono text-dimmed">#{{ field.name }}</span>
                           </button>
                         </div>
                       </li>
@@ -2610,7 +2509,7 @@ defineExpose({
                 size="xs"
                 :color="hasSelectedText ? 'primary' : 'neutral'"
                 variant="outline"
-                :icon="icons.lock"
+                :icon="icons.credentials"
                 :disabled="!hasSelectedText"
                 :title="selectionCaptureTitle"
                 @mousedown.prevent
@@ -3207,10 +3106,11 @@ defineExpose({
         v-model:open="organizeOpen"
         :short-id="entry.shortId"
         :entry-title="entry.title"
+        :entry-realms="entry.realms"
         :mode="organizeMode"
         @applied="onSingleTidyApplied"
         @staged="onSingleTidyStaged"
-        @edit="startEditing"
+        @locate="(target) => void openAndLocate({ edit: true, ...target })"
       />
 
       <QuickCaptureModal
@@ -3234,8 +3134,6 @@ defineExpose({
 
       <InlineCredentialCaptureModal
         v-model:open="inlineCaptureOpen"
-        :initial-value="inlineCapture.initialValue"
-        :initial-match="inlineCapture.match"
         :initial-slug="inlineCapture.initialSlug"
         :initial-field="inlineCapture.initialField"
         :initial-mode="inlineCapture.initialMode"
@@ -3247,6 +3145,17 @@ defineExpose({
         :title="inlineCaptureUi.title"
         :action-label="inlineCaptureUi.action"
         @saved="onInlineCredentialSaved"
+      />
+
+      <TypedCredentialCaptureModal
+        v-model:open="typedCaptureOpen"
+        :finding="typedCaptureFinding"
+        :source-content="form.content"
+        :source-title="form.title || entry.title"
+        :source-realms="mode === 'edit' ? scope.realms : (entry.realms ?? [])"
+        :existing-credentials="credentialsList.data.value?.items ?? []"
+        :has-master-key="hasMasterKey"
+        @completed="onTypedCaptureCompleted"
       />
     </template>
   </article>

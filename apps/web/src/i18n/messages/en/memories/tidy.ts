@@ -106,4 +106,7 @@ export const enMemoriesTidyMessages = {
     'This tidy preview has not been applied or staged and will be discarded when closed.',
   'memories.tidy.discardPreviewLine2': 'Stage to Organize first if it should be reviewed later.',
   'memories.tidy.discardAction': 'Discard and close',
+  'memories.tidy.secretConvertedToast': 'Saved credential {slug} and updated tidy preview',
+  'memories.tidy.locateNotFoundToast':
+    'Could not locate that line in the diff preview; open the memory editor to jump there',
 } as const satisfies Record<keyof typeof zhCNMemoriesTidyMessages, string>
