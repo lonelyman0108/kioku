@@ -1,5 +1,5 @@
 # Kioku 服务端镜像：后端同时托管构建好的管理界面，单容器部署。数据库镜像另见 docker/postgres。
-# 构建：docker build -t kioku .　　运行所需的环境变量见 README「配置项」
+# 构建：docker build -t kioku .　　运行所需的环境变量见 docs/deploy.md「Configuration Reference」
 FROM node:22.23.4-bookworm-slim AS build
 RUN npm install -g pnpm@11.2.2
 WORKDIR /src
@@ -10,7 +10,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
 RUN pnpm install --frozen-lockfile
 COPY . .
-# 版本、提交与构建时间在打包时写进产物（见 apps/server/src/version.ts）。构建上下文里没有 .git，由构建参数传入：
+# 版本、提交与构建时间在打包时写进产物（见 apps/server/src/buildInfo.ts）。构建上下文里没有 .git，由构建参数传入：
 # docker build --build-arg KIOKU_VERSION=0.1.0 --build-arg KIOKU_COMMIT=<sha> --build-arg KIOKU_BUILD_TIME=<ISO 时间>
 # 都没传时版本是 dev
 ARG KIOKU_VERSION

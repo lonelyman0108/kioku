@@ -4,21 +4,44 @@
 
 | Document | Description |
 |---|---|
-| [../README.md](../README.md) | Project overview, core capabilities, quick start, client integration, and development (English default) |
+| [../README.md](../README.md) | Project overview, core capabilities, quick start, client integration, FAQ, and development (English default) |
 | [../README.zh-CN.md](../README.zh-CN.md) | Project overview & quick start in Simplified Chinese (简体中文) |
 | [../README.zh-TW.md](../README.zh-TW.md) | Project overview & quick start in Traditional Chinese (繁體中文) |
 | [deploy.md](deploy.md) | Deployment & operations: Docker images, source builds, reverse proxy, database & PgBouncer, language (`KIOKU_LOCALE`), models, backup/migration, upgrades & rollbacks, master key rotation, configuration reference |
-| [SETUP.md](SETUP.md) | Repository & GitHub platform configuration, secrets, runners, container registries, local test database, and rebuild steps |
+| [setup.md](setup.md) | Repository & GitHub platform configuration, secrets, runners, container registries, local test database, and rebuild steps |
 
-## Internal Architecture, Plans & Contributor Docs (in Chinese)
+## Internal Architecture, Governance & Plans (in Chinese)
 
-> Note: Internal design specifications, Architecture Decision Records (ADRs), working plans, and contributor/agent guidelines are authored in Simplified Chinese.
+> Note: Internal design specifications, documentation governance, Architecture Decision Records (ADRs), working plans, archives, and contributor/agent guidelines are authored in Simplified Chinese with ASCII English filenames.
 
 | Document | Description |
 |---|---|
-| [design.md](design.md) | System architecture & design specification: 12 flat tables, Presence Engine, managed credentials, integration protocols, and UI copy rules *(in Chinese)* |
-| [plans/PLAN.md](plans/PLAN.md) | Plan template: copy and rename for a new workstream, tracking progress across its lifecycle *(in Chinese)* |
+| [design.md](design.md) | System architecture & design specification: 14 flat tables, Presence Engine, composite managed credentials, decoupled model catalog & usage tracking, integration protocols, and UI copy rules *(in Chinese)* |
+| [doc-maintenance.md](doc-maintenance.md) | Documentation ownership matrix, naming conventions, git-aware anti-drift fact-checking, plan archival workflow, and CI/lint gate rules *(in Chinese)* |
+| [plans/template.md](plans/template.md) | Plan template: copy to `docs/plans/YYYY-MM-DD-<slug>.md` to track a new workstream across its lifecycle *(in Chinese)* |
 | [adr/0000-template.md](adr/0000-template.md) | ADR template for long-term architectural decisions, kept within one screen *(in Chinese)* |
+| [archive/README.md](archive/README.md) | Chronological index of completed and superseded historical plans (point-in-time snapshots, not current truth) *(in Chinese)* |
+
+## Architecture Decision Records
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](adr/0001-circles-and-lens-isolation.md) | Replace siloed spaces with Circles and lens-scoped API keys *(in Chinese)* | Partially superseded by [0004](adr/0004-flat-single-owner-v2.md) (retains static `allowed_realms` hard boundaries) |
+| [0002](adr/0002-short-id-variants-and-links.md) | Replace hierarchical URI trees with short IDs, variants, and wiki links *(in Chinese)* | Partially superseded by [0004](adr/0004-flat-single-owner-v2.md) (retains Base30 short IDs & `[[m-xxxxxx]]` links) |
+| [0003](adr/0003-faceted-presence-engine.md) | Multi-dimensional scene tags and Presence Engine boot/recall algorithms *(in Chinese)* | Partially superseded by [0004](adr/0004-flat-single-owner-v2.md) (retains 4D scene tags & core Presence Engine) |
+| [0004](adr/0004-flat-single-owner-v2.md) | Consolidate to a flat single-owner memory and managed credentials architecture *(in Chinese)* | **Active** (2026-11-24; incremental evolutions tracked in [design.md](design.md)) |
+
+## Directory & Naming Conventions
+
+See [doc-maintenance.md](doc-maintenance.md) *(in Chinese)* for the full ownership matrix, anti-drift verification commands, and CI gate interactions.
+
+| Category | Location | Language & Naming Rule |
+|---|---|---|
+| User-facing docs | `README.md`, `docs/README.md`, `docs/deploy.md`, `docs/setup.md` | English default; localized root READMEs use BCP-47 suffixes (`README.zh-CN.md`, `README.zh-TW.md`) |
+| Internal engineering docs | `docs/design.md`, `docs/doc-maintenance.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CHANGELOG.md` | Simplified Chinese prose; lowercase ASCII `kebab-case` under `docs/` (uppercase reserved for GitHub root conventions & `README.md`) |
+| Active working plans | `docs/plans/YYYY-MM-DD-<slug>.md` | Simplified Chinese prose, ASCII English `kebab-case` filename copied from [`plans/template.md`](plans/template.md) |
+| Archived plans | `docs/archive/plans/YYYY-MM-DD-<slug>.md` | Moved via `git mv` with a line-1 archive callout and indexed in [`archive/README.md`](archive/README.md) |
+| Architecture decisions | `docs/adr/NNNN-<slug>.md` | Simplified Chinese prose, 4-digit sequential ASCII English `kebab-case` filename |
 
 ## Source of Truth by Question
 
@@ -26,12 +49,11 @@
 |---|---|
 | What is Kioku and how do I run it? | [`README.md`](../README.md) ([简体中文](../README.zh-CN.md) · [繁體中文](../README.zh-TW.md)) |
 | How do I deploy, configure, back up, upgrade, or rotate keys? | [`docs/deploy.md`](deploy.md) |
-| How are GitHub settings, secrets, runners, and registries configured? | [`docs/SETUP.md`](SETUP.md) |
+| How are GitHub settings, secrets, runners, and registries configured? | [`docs/setup.md`](setup.md) |
+| How are docs organized, fact-checked, and archived? | [`docs/doc-maintenance.md`](doc-maintenance.md) *(in Chinese)* |
 | How do humans commit, open PRs, and cut releases? | [`CONTRIBUTING.md`](../CONTRIBUTING.md) *(in Chinese)* |
 | How do agents work in this repo, and what are the guardrails and pitfalls? | [`AGENTS.md`](../AGENTS.md) (`CLAUDE.md` only references it) *(in Chinese)* |
 | What is the overall system design? | [`docs/design.md`](design.md) *(in Chinese)* |
-| Why was a long-term architectural decision made? | `docs/adr/NNNN-*.md` *(in Chinese)* |
-| What are the active plans and current progress? | `docs/plans/<topic>.md` *(in Chinese)* |
-| What changed in each release? | [`CHANGELOG.md`](../CHANGELOG.md) & GitHub Releases |
-
-Completed or superseded documents are moved to `docs/archive/` with `git mv`, noting the archive date and reason on the first line.
+| Why was a long-term architectural decision made? | [`docs/adr/`](adr/0004-flat-single-owner-v2.md) (`NNNN-*.md`) *(in Chinese)* |
+| Where are active plans and completed historical plans? | [`docs/plans/template.md`](plans/template.md) & [`docs/archive/README.md`](archive/README.md) *(in Chinese)* |
+| What changed in each release? | [`CHANGELOG.md`](../CHANGELOG.md) *(in Chinese)* & GitHub Releases |

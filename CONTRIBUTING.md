@@ -39,7 +39,7 @@
 
 扩展类型 🌐 i18n、🎨 design 默认关闭，启用时改 `.githooks/commit.conf` 的 `EXTRA_TYPES`。
 
-常用 scope：`server`、`web`、`contracts`、`sdk`、`db`、`docs`、`ci`
+常用 scope：`server`、`web`、`contracts`、`db`、`docs`、`ci`
 
 钩子是本地第一道检查，CI 会用同一份规则复核 PR 标题和合并进 main 的提交。
 
@@ -49,7 +49,11 @@
 
 ## 门禁
 
-`scripts/check.sh`（纯文档改动可用 `--quick`）：注释流程编号、shellcheck、actionlint，以及本仓技术栈的检查。
+`scripts/check.sh`（纯文档改动可用 `--quick`）：注释流程编号（`scripts/lint/comments.sh`）、单文件与 `.vue` 样式行数棘轮（`scripts/lint/file-size.sh`）、shellcheck、actionlint，以及本仓技术栈的检查。
+
+## 文档
+
+文档目录与索引见 [docs/README.md](docs/README.md)，文档归属、命名模式、防漂移核查与归档规范见 [docs/doc-maintenance.md](docs/doc-maintenance.md)。
 
 ## 发布
 

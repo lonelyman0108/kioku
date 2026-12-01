@@ -38,6 +38,8 @@ services:
       KIOKU_SETUP_CODE: ${KIOKU_SETUP_CODE:-}
       KIOKU_COOKIE_SECURE: ${KIOKU_COOKIE_SECURE:-true}
       KIOKU_TRUSTED_PROXIES: ${KIOKU_TRUSTED_PROXIES:-0}
+      # 可选：数据库尚未保存语言设置时的默认语言（en / zh-CN / zh-TW）
+      KIOKU_LOCALE: ${KIOKU_LOCALE:-}
     # 数据目录：不设 DATABASE_URL、在初始化页填数据库时，连接保存在这里的 kioku.json
     volumes:
       - kioku-data:/data

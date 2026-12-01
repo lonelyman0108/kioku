@@ -44,7 +44,7 @@ Both compose files share the same project name (`kioku`) and volume names (`pgda
 
 Before starting, confirm `KIOKU_COOKIE_SECURE` in `.env`: keep `true` when serving over HTTPS; set `false` only when accessing the console over plain `http://` on a LAN, otherwise browsers reject the login cookie and redirect back to the login page (`http://localhost` is exempt because browsers treat it as a secure context).
 
-Open `http://<host>:18920` (for example, `http://127.0.0.1:18920`) to reach the initial setup page. Enter the setup code printed in the server logs (`docker compose logs kioku`, or configure a fixed `KIOKU_SETUP_CODE` in `.env`), confirm the database, and create the sole administrator account. Afterward, issue access keys under **Settings › Terminals & Keys**, or run `npx @kioku-memory/cli` to authorize via the browser:
+Open `http://<host>:18920` (for example, `http://127.0.0.1:18920`) to reach the initial setup page. Enter the setup code printed in the server logs (`docker compose logs kioku`, or configure a fixed `KIOKU_SETUP_CODE` in `.env`), confirm the database, and create the sole administrator account. Afterward, issue access keys under **Settings › Clients & Keys**, or run `npx @kioku-memory/cli` to authorize via the browser:
 
 - MCP: `http://<host>:18920/v1/mcp` (Streamable HTTP, `Authorization: Bearer <access-key>`)
 - Lifecycle hook: `POST /v1/lifecycle/event`; full HTTP contract at `/v1/openapi.json`
@@ -100,7 +100,7 @@ Kioku supports three locales across the Web Console, HTTP/MCP/Presence endpoints
 
 ## Model Configuration
 
-OpenAI-compatible providers and models are configured under **Settings › Model Library**, **Routing**, **Schedule**, and **Usage**. Without any models configured, Kioku continues to work fully using PostgreSQL full-text search (`kioku_zh` BM25).
+OpenAI-compatible providers and models are configured under **Settings › Models**, **Routing**, **Schedules**, and **Usage & Logs**. Without any models configured, Kioku continues to work fully using PostgreSQL full-text search (`kioku_zh` BM25).
 
 - **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Changing or disabling the embedding model clears vectors from the previous model and runs background backfill automatically (manual backfill is also available).
 - **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).
@@ -108,10 +108,12 @@ OpenAI-compatible providers and models are configured under **Settings › Model
 
 ## Operations Self-Check
 
-Run `kioku-ctl status` inside the server container for a read-only check of database connectivity, role, `vector` and `zhparser` extensions, pending migrations, and whether `KIOKU_MASTER_KEY` can decrypt all sealed records (pass `--json` for structured output; passwords and secrets are never printed):
+Run `kioku-ctl status` inside the server container for a read-only check of database connectivity, role, `vector` and `zhparser` extensions, pending migrations, and whether `KIOKU_MASTER_KEY` can decrypt all sealed records (pass `--json` for structured output, or `--lang <en|zh-CN|zh-TW>` to override the CLI output language; passwords and secrets are never printed):
 
 ```bash
 docker compose exec kioku kioku-ctl status
+# Optional: JSON output or explicit language override
+docker compose exec kioku kioku-ctl status --lang en --json
 ```
 
 ## Export, Backup & Cleanup
@@ -173,18 +175,29 @@ Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes causes startup
 
 ## Configuration Reference
 
+### Server Runtime Variables
+
 | Variable | Default | Description |
 |---|---|---|
 | `DATABASE_URL` | Optional | PostgreSQL connection string; takes precedence over `<KIOKU_DATA_DIR>/kioku.json`. When both are unset, Kioku serves only the setup page |
 | `KIOKU_DATA_DIR` | `apps/server/.data` (`/data` in image) | Data directory storing `kioku.json` when configured via setup; also read by `kioku-ctl status` when `DATABASE_URL` is unset |
-| `KIOKU_LOCALE` | `en` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LANG` is also recognized as a fallback) when no locale is saved in the database yet |
+| `KIOKU_LOCALE` / `KIOKU_LANG` | `en` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LOCALE` takes precedence over `KIOKU_LANG`) used before a locale is saved in the database (`settings` key `locale`) |
 | `KIOKU_SETUP_CODE` | Random | Fixed setup code (16–128 characters after stripping whitespace and hyphens; shorter values fail startup). When unset, a fresh code is generated on each startup and logged while setup is pending |
 | `KIOKU_MASTER_KEY` | Empty | Base64-encoded 32-byte key (`openssl rand -base64 32`) used to encrypt managed credential values and upstream model API keys. Without it, those features are disabled |
 | `KIOKU_MASTER_KEY_PREVIOUS` | Empty | Previous master key, set only during master key rotation (or when restoring a pre-rotation backup); remove after synchronous re-wrapping succeeds |
 | `KIOKU_COOKIE_SECURE` | `true` | Marks login cookies `Secure` (HTTPS only; browsers exempt `localhost`). Set to `false` only for plain-HTTP LAN access |
 | `KIOKU_TRUSTED_PROXIES` | `0` | Number of trusted reverse proxy hops in front of Kioku (`0`–`10`). Client IP is extracted from the right side of `X-Forwarded-For`; keep `0` when exposed directly |
-| `KIOKU_BIND` | `0.0.0.0` | Compose-only bind address for publishing port `18920`. Set to `127.0.0.1` behind a reverse proxy |
-| `KIOKU_TAG` | `latest` | Compose-only image tag applied to both `kioku` and `kioku-postgres` in `compose.yaml` |
 | `PORT` | `18920` | HTTP listen port |
 | `KIOKU_WEB_DIR` | `apps/web/dist` | Built Web Console assets directory; when missing, Kioku serves the API only |
 | `KIOKU_MIGRATIONS_DIR` | `apps/server/migrations` | Database migration files directory |
+
+### Compose & Database Container Variables
+
+Used by `compose.yaml`, `docker-compose.build.yml`, and the `kioku-postgres` init script (`docker/postgres/init/10-kioku.sh`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `POSTGRES_PASSWORD` | Required in Compose | PostgreSQL superuser password for the `db` container (generate with `openssl rand -hex 24`) |
+| `KIOKU_DB_PASSWORD` | Required in Compose | Password for the `kioku` application role; interpolated into `DATABASE_URL` by Compose (use hex characters such as `openssl rand -hex 24` to avoid URL escaping issues). `kioku-postgres` also honors optional `KIOKU_DB_USER` (`kioku`) and `KIOKU_DB_NAME` (`kioku`) on first initialization |
+| `KIOKU_BIND` | `0.0.0.0` | Host bind address for publishing port `18920`. Set to `127.0.0.1` behind a reverse proxy |
+| `KIOKU_TAG` | `latest` | Image tag applied to both `kioku` and `kioku-postgres` in `compose.yaml` |
