@@ -11,11 +11,14 @@ export const zhTWAgentDreamMessages = {
 
   'agent.dream.queueDeferredByManual': '已有手動整理任務正在排隊或執行中，已順延定時整理',
   'agent.dream.queueDuplicate': '已有相同的整理任務正在執行或排隊中',
+  'agent.dream.queueCoveredByAll': '已有追平全部整理任務正在執行或排隊中，無須重複發起常規整理',
   'agent.dream.queueFull': '整理等待佇列已滿（最多 {limit} 項），請稍後再試',
   'agent.dream.queueEnqueueFailed': '整理任務入隊失敗，請稍後重試',
   'agent.dream.manualCancel': '已手動取消',
   'agent.dream.timeoutAbort': '任務執行逾時，已自動中止',
   'agent.dream.dreamTimeoutAbort': '整理任務執行逾時，已自動中止',
+  'agent.dream.softWallPaused':
+    '已達單次整理時間上限並儲存目前進度，剩餘項目將於後續整理中繼續處理',
   'agent.dream.taskAborted': '任務已中止',
   'agent.dream.upstreamUnavailable': '上游模型服務不可用',
   'agent.dream.queueAbortedByUpstream': '因前序任務觸發上游故障已中止：{reason}',

@@ -105,7 +105,7 @@ describe('增量分批、默认输出窗与降级保护', () => {
 
   it('dream standard 按子批缩放邻居预算、默认紧凑呈现（概要/大纲/300字摘录）且仅对高相似/直连 Top-2 展开正文', () => {
     expect(CHANGED_PER_CALL).toBe(8)
-    expect(MAX_STANDARD_SUBCALLS_PER_RUN).toBe(10)
+    expect(MAX_STANDARD_SUBCALLS_PER_RUN).toBe(12)
     expect(STANDARD_CHANGED_CHAR_BUDGET).toBe(12_000)
     expect(STANDARD_NEIGHBOR_CHAR_BUDGET).toBe(8_000)
     expect(STANDARD_NEIGHBOR_CHARS_PER_ITEM).toBe(1_600)

@@ -1,6 +1,7 @@
-import { and, isNotNull, lt, lte, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm'
 
-import type { Db } from '../db/client'
+import { momentSql } from '../access/scope'
+import { withTx, type Db } from '../db/client'
 import {
   deviceGrants,
   dreamSuggestions,
@@ -9,14 +10,22 @@ import {
   modelCallLogs,
   modelUsageDaily,
   sessions,
+  settings,
 } from '../db/schema'
 import { pruneIdleTurnBuffers } from '../extraction/buffer'
+import {
+  DREAM_FAILED_COOLDOWN_SETTING_KEY,
+  parseDreamFailedCooldown,
+  TIDY_CHECKED_SETTING_KEY,
+} from '../models/store'
 import { loadModelUsageConfig, MODEL_USAGE_DAILY_RETENTION_DAYS } from '../models/telemetry'
 
 const TRASH_RETENTION_DAYS = 30
+const EXPIRED_EPISODE_PURGE_DAYS = 30
 const SUGGESTION_RETENTION_DAYS = 30
 const MODEL_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const MODEL_LOG_CLEANUP_MAX_BATCHES = 5
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface CleanupCounts {
   sessions: number
@@ -58,7 +67,133 @@ async function purgeExpiredModelCallLogs(db: Db): Promise<{ logs: number; daily:
   return { logs: deletedLogs, daily: [...deletedDailyRows].length }
 }
 
-// 定期清理过期会话、过期设备授权、超时对话缓冲、回收站超期词条、已处理历史建议及超期模型调用日志
+// 严格按全局无环锁序清理过期会话摘要：仅锁待处理摘要 -> 锁并物理删除引用它们的 pending 建议（禁标 rejected）-> 清信号向量 -> 满 30 天物理删除
+async function cleanupExpiredEpisodes(
+  db: Db,
+): Promise<{ purgedEpisodes: number; deletedSuggestions: number }> {
+  return withTx(db, async (tx, now) => {
+    const nowRef = momentSql(now)
+    const lockedEpisodes = await tx.execute<{ id: string; should_purge: boolean }>(sql`
+      select
+        e.id::text as id,
+        (e.valid_to < ${nowRef} - make_interval(days => ${EXPIRED_EPISODE_PURGE_DAYS}::int)) as should_purge
+      from entries e
+      where e.kind = 'episode'
+        and e.deleted_at is null
+        and e.valid_to <= ${nowRef}
+        and (
+          e.valid_to < ${nowRef} - make_interval(days => ${EXPIRED_EPISODE_PURGE_DAYS}::int)
+          or exists (
+            select 1 from entry_embeddings ee where ee.entry_id = e.id
+          )
+          or exists (
+            select 1 from dream_suggestions ds
+            where ds.status = 'pending' and e.id = any(ds.entry_ids)
+          )
+        )
+      order by e.id asc
+      for update of e
+    `)
+
+    const rows = [...lockedEpisodes]
+    if (!rows.length) return { purgedEpisodes: 0, deletedSuggestions: 0 }
+
+    const expiredIds = rows.map((r) => r.id)
+    const purgeIds = rows.filter((r) => r.should_purge).map((r) => r.id)
+    const expiredIdArray = sql`array[${sql.join(
+      expiredIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )}]`
+
+    const lockedSuggestions = await tx.execute<{ id: string }>(sql`
+      select id::text as id
+      from dream_suggestions
+      where status = 'pending'
+        and entry_ids && ${expiredIdArray}
+      order by id asc
+      for update
+    `)
+    const suggestionIds = [...lockedSuggestions].map((r) => r.id)
+
+    if (suggestionIds.length) {
+      await tx.delete(dreamSuggestions).where(inArray(dreamSuggestions.id, suggestionIds))
+    }
+
+    await tx.delete(entryEmbeddings).where(inArray(entryEmbeddings.entryId, expiredIds))
+
+    if (purgeIds.length) {
+      await tx.delete(entries).where(inArray(entries.id, purgeIds))
+    }
+
+    return {
+      purgedEpisodes: purgeIds.length,
+      deletedSuggestions: suggestionIds.length,
+    }
+  })
+}
+
+// 裁剪 settings.tidy_checked_versions 中已物理消失于 entries 的失效键
+async function pruneStaleTidyCheckedVersions(db: Db): Promise<number> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
+      .for('update')
+    if (!row || !row.value || typeof row.value !== 'object' || Array.isArray(row.value)) return 0
+    const raw = row.value as Record<string, unknown>
+    const allKeys = Object.keys(raw)
+    if (!allKeys.length) return 0
+
+    const validUuidKeys = allKeys.filter((k) => UUID_RE.test(k))
+    const existingRows = validUuidKeys.length
+      ? await tx.select({ id: entries.id }).from(entries).where(inArray(entries.id, validUuidKeys))
+      : []
+    const existingSet = new Set(existingRows.map((r) => r.id))
+
+    const next: Record<string, number> = {}
+    for (const [key, val] of Object.entries(raw)) {
+      if (!existingSet.has(key)) continue
+      if (typeof val === 'number' && Number.isInteger(val) && val >= 1) {
+        next[key] = val
+      }
+    }
+    const removed = allKeys.length - Object.keys(next).length
+    if (removed <= 0) return 0
+
+    await tx
+      .update(settings)
+      .set({ value: next, updatedAt: sql`now()` })
+      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
+    return removed
+  })
+}
+
+// 裁剪 settings.dream_failed_cooldown 中已过期的冷却键，避免无新失败时滞留 JSONB
+async function pruneExpiredDreamFailedCooldown(db: Db): Promise<number> {
+  return withTx(db, async (tx, now) => {
+    const [row] = await tx
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+      .for('update')
+    if (!row || !row.value || typeof row.value !== 'object' || Array.isArray(row.value)) return 0
+    const rawCount = Object.keys(row.value as Record<string, unknown>).length
+    if (rawCount === 0) return 0
+
+    const cleaned = parseDreamFailedCooldown(row.value, now.getTime())
+    const removed = rawCount - Object.keys(cleaned).length
+    if (removed <= 0) return 0
+
+    await tx
+      .update(settings)
+      .set({ value: cleaned, updatedAt: sql`now()` })
+      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
+    return removed
+  })
+}
+
+// 定期清理过期会话、过期设备授权、超时对话缓冲、回收站超期词条、过期会话摘要、历史建议、超期模型调用日志及失效设置键
 export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
   const [
     expiredSessions,
@@ -66,6 +201,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     prunedTurns,
     purgedEntries,
     purgedSuggestions,
+    episodeCleanup,
     ,
     purgedModelUsage,
   ] = await Promise.all([
@@ -100,25 +236,28 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
         ),
       )
       .returning({ id: dreamSuggestions.id }),
-    // 回收已过期或软删会话摘要的信号向量，避免在 HNSW 索引中堆积
+    cleanupExpiredEpisodes(db),
+    // 回收软删会话摘要残留的信号向量
     db.execute(sql`
       delete from ${entryEmbeddings}
       where ${entryEmbeddings.entryId} in (
         select ${entries.id}
         from ${entries}
         where ${entries.kind} = 'episode'
-          and (${entries.deletedAt} is not null or ${entries.validTo} <= now())
+          and ${entries.deletedAt} is not null
       )
     `),
     purgeExpiredModelCallLogs(db),
   ])
 
+  await Promise.all([pruneStaleTidyCheckedVersions(db), pruneExpiredDreamFailedCooldown(db)])
+
   return {
     sessions: expiredSessions.length,
     deviceGrants: expiredGrants.length,
     turnBuffer: prunedTurns,
-    entries: purgedEntries.length,
-    suggestions: purgedSuggestions.length,
+    entries: purgedEntries.length + episodeCleanup.purgedEpisodes,
+    suggestions: purgedSuggestions.length + episodeCleanup.deletedSuggestions,
     modelCallLogs: purgedModelUsage.logs,
     modelUsageDaily: purgedModelUsage.daily,
   }

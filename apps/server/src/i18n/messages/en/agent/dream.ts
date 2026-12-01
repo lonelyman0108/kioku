@@ -13,11 +13,15 @@ export const enAgentDreamMessages = {
   'agent.dream.queueDeferredByManual':
     'A manual organize task is running or queued; scheduled run deferred',
   'agent.dream.queueDuplicate': 'An identical organize task is already running or queued',
+  'agent.dream.queueCoveredByAll':
+    'A full catch-up organize task is already running or queued; no need to enqueue a regular batch',
   'agent.dream.queueFull': 'Organize queue is full (max {limit} items); please try again later',
   'agent.dream.queueEnqueueFailed': 'Failed to enqueue organize task; please try again later',
   'agent.dream.manualCancel': 'Cancelled manually',
   'agent.dream.timeoutAbort': 'Task timed out and was aborted automatically',
   'agent.dream.dreamTimeoutAbort': 'Organize task timed out and was aborted automatically',
+  'agent.dream.softWallPaused':
+    'Reached the single-run time limit with progress saved; remaining items will continue in later runs',
   'agent.dream.taskAborted': 'Task aborted',
   'agent.dream.upstreamUnavailable': 'Upstream model service is unavailable',
   'agent.dream.queueAbortedByUpstream':

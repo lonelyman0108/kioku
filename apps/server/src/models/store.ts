@@ -3,12 +3,7 @@ import {
   DEFAULT_DREAM_INTERVAL_HOURS,
   DEFAULT_LOCALE,
   DEFAULT_TIDY_INTERVAL_HOURS,
-  DREAM_INTERVAL_HOURS_MAX,
-  DreamRunParams,
-  normalizeDreamRunParams,
   REASONING_EFFORTS,
-  type DreamFailedItem,
-  type DreamOutcome,
   type DreamProgress,
   type DreamRunSummary,
   type DreamState,
@@ -31,7 +26,16 @@ import { decryptSecret, encryptSecret, type Sealed } from '../crypto/envelope'
 import { decryptionKey, encryptionKey, type MasterKey } from '../crypto/keyring'
 import { databaseNow, withTx, type Db, type Tx } from '../db/client'
 import { settings } from '../db/schema'
-import { enrichDreamSchedules } from '../extraction/dreamSchedule'
+import {
+  applyRecordedDreamRuns,
+  buildDreamStateView,
+  DEFAULT_DREAM_STATE,
+  parseStoredDreamState,
+  type RecordDreamRunsOptions,
+  type StandardCatchupOverlay,
+  type StoredDreamState,
+  type StoredModeSchedule,
+} from '../extraction/dreamSchedule'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { validateCatalogReferences } from './catalogValidation'
@@ -39,6 +43,7 @@ import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './cli
 import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
 
 export { validateCatalogReferences } from './catalogValidation'
+export type { RecordDreamRunsOptions, StoredDreamState, StoredModeSchedule }
 
 export const MODEL_PROVIDERS_SETTING_KEY = 'model_providers'
 export const MODEL_BINDINGS_SETTING_KEY = 'model_bindings'
@@ -50,8 +55,6 @@ export const DREAM_FAILED_COOLDOWN_SETTING_KEY = 'dream_failed_cooldown'
 
 export const DREAM_FAILED_COOLDOWN_MS = 6 * 3_600_000
 const DREAM_FAILED_COOLDOWN_MAX_ENTRIES = 500
-
-const RECENT_RUNS_LIMIT = 20
 
 const MODEL_CATALOG_LOCK_KEY = 'kioku:model_catalog'
 const ALL_MODEL_SETTING_KEYS = [
@@ -142,53 +145,6 @@ export interface SaveModelCatalogResult {
   previousChatEnabled: boolean
   nextChatEnabled: boolean
   hadPreviousChatConfig: boolean
-}
-
-export interface StoredModeSchedule {
-  enabled: boolean
-  intervalHours: number
-  lastRunAt: string | null
-}
-
-export interface StoredDreamState {
-  enabled: boolean
-  intervalHours: number
-  configuredByUser?: boolean | undefined
-  schedules: {
-    standard: StoredModeSchedule
-    crossMemory: StoredModeSchedule
-    tidy: StoredModeSchedule
-  }
-  lastRunAt: string | null
-  lastOutcome: DreamOutcome | null
-  lastError: string | null
-  recentRuns: DreamRunSummary[]
-}
-
-const DEFAULT_DREAM_STATE: StoredDreamState = {
-  enabled: false,
-  intervalHours: DEFAULT_DREAM_INTERVAL_HOURS,
-  schedules: {
-    standard: {
-      enabled: false,
-      intervalHours: DEFAULT_DREAM_INTERVAL_HOURS,
-      lastRunAt: null,
-    },
-    crossMemory: {
-      enabled: false,
-      intervalHours: DEFAULT_CROSS_MEMORY_INTERVAL_HOURS,
-      lastRunAt: null,
-    },
-    tidy: {
-      enabled: false,
-      intervalHours: DEFAULT_TIDY_INTERVAL_HOURS,
-      lastRunAt: null,
-    },
-  },
-  lastRunAt: null,
-  lastOutcome: null,
-  lastError: null,
-  recentRuns: [],
 }
 
 export function modelSettingAad(key: string): string {
@@ -837,169 +793,6 @@ export async function loadModelFlags(
 
 // ---- Dream 配置与近期运行状态（统一保存在 settings.dream_state）----
 
-function parseFailedItems(raw: unknown): DreamFailedItem[] | undefined {
-  if (!Array.isArray(raw)) return undefined
-  const out: DreamFailedItem[] = []
-  for (const item of raw) {
-    if (out.length >= 50) break
-    if (!item || typeof item !== 'object') continue
-    const rec = item as Record<string, unknown>
-    if (
-      typeof rec.shortId === 'string' &&
-      typeof rec.title === 'string' &&
-      typeof rec.kind === 'string' &&
-      typeof rec.reason === 'string'
-    ) {
-      out.push({
-        shortId: rec.shortId,
-        title: rec.title,
-        kind: rec.kind,
-        reason: rec.reason,
-      })
-    }
-  }
-  return out
-}
-
-function parseDreamRunParams(raw: unknown): DreamRunParams | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const parsed = DreamRunParams.safeParse(raw)
-  if (!parsed.success) return undefined
-  return normalizeDreamRunParams(parsed.data)
-}
-
-function parseDreamRunSummary(raw: unknown): DreamRunSummary | null {
-  if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  if (
-    typeof r.id !== 'string' ||
-    (r.trigger !== 'scheduled' && r.trigger !== 'manual') ||
-    (r.outcome !== 'ok' &&
-      r.outcome !== 'partial' &&
-      r.outcome !== 'skipped' &&
-      r.outcome !== 'cancelled' &&
-      r.outcome !== 'failed') ||
-    typeof r.considered !== 'number' ||
-    typeof r.suggested !== 'number' ||
-    typeof r.createdAt !== 'string'
-  ) {
-    return null
-  }
-  const failedItems = parseFailedItems(r.failedItems)
-  const mode =
-    r.mode === 'standard' || r.mode === 'tidy' || r.mode === 'cross_memory' ? r.mode : undefined
-  const retriedCount =
-    typeof r.retriedCount === 'number' && Number.isInteger(r.retriedCount) && r.retriedCount >= 0
-      ? r.retriedCount
-      : undefined
-  const abortedReason =
-    typeof r.abortedReason === 'string'
-      ? r.abortedReason
-      : r.abortedReason === null
-        ? null
-        : undefined
-  const params = parseDreamRunParams(r.params)
-  const retriedByRunId =
-    typeof r.retriedByRunId === 'string' && r.retriedByRunId.trim()
-      ? r.retriedByRunId.trim()
-      : undefined
-  return {
-    id: r.id,
-    trigger: r.trigger,
-    ...(mode !== undefined ? { mode } : {}),
-    outcome: r.outcome,
-    considered: r.considered,
-    suggested: r.suggested,
-    error: typeof r.error === 'string' ? r.error : null,
-    ...(failedItems !== undefined ? { failedItems } : {}),
-    ...(retriedCount !== undefined ? { retriedCount } : {}),
-    ...(abortedReason !== undefined ? { abortedReason } : {}),
-    ...(params !== undefined ? { params } : {}),
-    ...(retriedByRunId !== undefined ? { retriedByRunId } : {}),
-    createdAt: r.createdAt,
-  }
-}
-
-function parseIntervalHours(raw: unknown, fallback: number): number {
-  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1
-    ? Math.min(DREAM_INTERVAL_HOURS_MAX, raw)
-    : fallback
-}
-
-function parseModeSchedule(raw: unknown, fallback: StoredModeSchedule): StoredModeSchedule {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...fallback }
-  const rec = raw as Record<string, unknown>
-  return {
-    enabled: typeof rec.enabled === 'boolean' ? rec.enabled : fallback.enabled,
-    intervalHours: parseIntervalHours(rec.intervalHours, fallback.intervalHours),
-    lastRunAt: typeof rec.lastRunAt === 'string' ? rec.lastRunAt : fallback.lastRunAt,
-  }
-}
-
-function parseStoredDreamState(raw: unknown): StoredDreamState {
-  if (!raw || typeof raw !== 'object') {
-    return {
-      ...DEFAULT_DREAM_STATE,
-      schedules: {
-        standard: { ...DEFAULT_DREAM_STATE.schedules.standard },
-        crossMemory: { ...DEFAULT_DREAM_STATE.schedules.crossMemory },
-        tidy: { ...DEFAULT_DREAM_STATE.schedules.tidy },
-      },
-      recentRuns: [],
-    }
-  }
-  const r = raw as Record<string, unknown>
-  const enabled = typeof r.enabled === 'boolean' ? r.enabled : false
-  const interval = parseIntervalHours(r.intervalHours, DEFAULT_DREAM_INTERVAL_HOURS)
-  const lastRunAt = typeof r.lastRunAt === 'string' ? r.lastRunAt : null
-  const recentRuns = Array.isArray(r.recentRuns)
-    ? r.recentRuns
-        .map(parseDreamRunSummary)
-        .filter((x): x is DreamRunSummary => x !== null)
-        .slice(0, RECENT_RUNS_LIMIT)
-    : []
-  const rawSchedules =
-    r.schedules && typeof r.schedules === 'object' && !Array.isArray(r.schedules)
-      ? (r.schedules as Record<string, unknown>)
-      : null
-  const standardSchedule = parseModeSchedule(rawSchedules?.standard, {
-    enabled,
-    intervalHours: interval,
-    lastRunAt,
-  })
-  // 顶层 enabled/intervalHours 与 standard 定时保持严格一致，确保旧客户端读法兼容
-  standardSchedule.enabled = enabled
-  standardSchedule.intervalHours = interval
-  const crossMemorySchedule = parseModeSchedule(rawSchedules?.crossMemory, {
-    ...DEFAULT_DREAM_STATE.schedules.crossMemory,
-  })
-  const tidySchedule = parseModeSchedule(rawSchedules?.tidy, {
-    ...DEFAULT_DREAM_STATE.schedules.tidy,
-  })
-  const configuredByUser = typeof r.configuredByUser === 'boolean' ? r.configuredByUser : undefined
-  return {
-    enabled,
-    intervalHours: interval,
-    ...(configuredByUser !== undefined ? { configuredByUser } : {}),
-    schedules: {
-      standard: standardSchedule,
-      crossMemory: crossMemorySchedule,
-      tidy: tidySchedule,
-    },
-    lastRunAt,
-    lastOutcome:
-      r.lastOutcome === 'ok' ||
-      r.lastOutcome === 'partial' ||
-      r.lastOutcome === 'skipped' ||
-      r.lastOutcome === 'cancelled' ||
-      r.lastOutcome === 'failed'
-        ? r.lastOutcome
-        : null,
-    lastError: typeof r.lastError === 'string' ? r.lastError : null,
-    recentRuns,
-  }
-}
-
 // 判断首次启用对话模型时是否应联动开启默认增量整理（兼容老库无 configuredByUser 标记的既有配置）
 export async function shouldAutoEnableDream(
   db: Db | Tx,
@@ -1032,6 +825,18 @@ export interface DreamRuntimeMeta {
   activeTask?: QueuedDreamTask | null | undefined
   queued?: QueuedDreamTask[] | undefined
   queueLimit?: number | undefined
+  standardCatchup?: StandardCatchupOverlay | undefined
+}
+
+export async function loadStoredDreamState(db: Db | Tx): Promise<{
+  stored: StoredDreamState
+  now: Date
+}> {
+  const [[row], now] = await Promise.all([
+    db.select().from(settings).where(eq(settings.key, DREAM_STATE_SETTING_KEY)).limit(1),
+    databaseNow(db),
+  ])
+  return { stored: parseStoredDreamState(row?.value), now }
 }
 
 export async function loadDreamState(
@@ -1040,26 +845,13 @@ export async function loadDreamState(
   progress: DreamProgress | null = null,
   runtime?: DreamRuntimeMeta,
 ): Promise<DreamState> {
-  const [[row], now] = await Promise.all([
-    db.select().from(settings).where(eq(settings.key, DREAM_STATE_SETTING_KEY)).limit(1),
-    databaseNow(db),
-  ])
-  const stored = parseStoredDreamState(row?.value)
-  return {
-    enabled: stored.enabled,
-    intervalHours: stored.intervalHours,
-    schedules: enrichDreamSchedules(stored.schedules, now),
-    lastRunAt: stored.lastRunAt,
-    lastOutcome: stored.lastOutcome,
-    lastError: stored.lastError,
-    recentRuns: stored.recentRuns,
+  const { stored, now } = await loadStoredDreamState(db)
+  return buildDreamStateView(stored, now, {
     running,
-    progress: running ? progress : null,
-    ...(runtime?.activeJobId !== undefined ? { activeJobId: runtime.activeJobId } : {}),
-    ...(runtime?.activeTask !== undefined ? { activeTask: runtime.activeTask } : {}),
-    ...(runtime?.queued !== undefined ? { queued: runtime.queued } : {}),
-    ...(runtime?.queueLimit !== undefined ? { queueLimit: runtime.queueLimit } : {}),
-  }
+    progress,
+    runtime,
+    standardCatchup: runtime?.standardCatchup,
+  })
 }
 
 export async function updateDreamConfig(
@@ -1148,56 +940,16 @@ async function updateDreamStateRow(
 export async function recordDreamRuns(
   db: Db | Tx,
   summaries: readonly DreamRunSummary[],
-  options: { preserveLastOutcome?: boolean | undefined } = {},
+  options: RecordDreamRunsOptions = {},
 ): Promise<void> {
   if (!summaries.length) return
-  await updateDreamStateRow(db, (current) => {
-    const nextSchedules = {
-      standard: { ...current.schedules.standard },
-      crossMemory: { ...current.schedules.crossMemory },
-      tidy: { ...current.schedules.tidy },
-    }
-    let lastRunAt = current.lastRunAt
-    let lastOutcome = current.lastOutcome
-    let lastError = current.lastError
-    const prepended: DreamRunSummary[] = []
-
-    for (const summary of summaries) {
-      if (summary.outcome !== 'cancelled') {
-        const runMode = summary.mode ?? 'standard'
-        if (runMode === 'cross_memory') {
-          nextSchedules.crossMemory.lastRunAt = summary.createdAt
-        } else if (runMode === 'tidy') {
-          nextSchedules.tidy.lastRunAt = summary.createdAt
-        } else {
-          nextSchedules.standard.lastRunAt = summary.createdAt
-        }
-      }
-      if (!options.preserveLastOutcome) {
-        lastRunAt = summary.createdAt
-        lastOutcome = summary.outcome
-        lastError = summary.error
-      } else if (lastRunAt === null) {
-        lastRunAt = summary.createdAt
-      }
-      prepended.unshift(summary)
-    }
-
-    return {
-      ...current,
-      schedules: nextSchedules,
-      lastRunAt,
-      lastOutcome,
-      lastError,
-      recentRuns: [...prepended, ...current.recentRuns].slice(0, RECENT_RUNS_LIMIT),
-    }
-  })
+  await updateDreamStateRow(db, (current) => applyRecordedDreamRuns(current, summaries, options))
 }
 
 export async function recordDreamRun(
   db: Db | Tx,
   summary: DreamRunSummary,
-  options: { preserveLastOutcome?: boolean | undefined } = {},
+  options: RecordDreamRunsOptions = {},
 ): Promise<void> {
   await recordDreamRuns(db, [summary], options)
 }

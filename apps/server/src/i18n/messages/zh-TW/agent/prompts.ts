@@ -47,7 +47,7 @@ export const zhTWAgentPromptMessages = {
     '1. "distill_episode"：把 1 條或多條有長期價值的工作階段摘要（episode）提煉為一條永久正式記憶。須提供 target_short_ids、title（簡短穩定、禁日期）、content、reason，推薦提供 summary（1–2 句現行結論）、change_summary、disclosure、topics（1–5 個簡潔粗粒度分類標籤）、envs、realms、projects、runtimes；若屬跨專案的通用規則可明確傳 projects: []（跨環境可傳 envs: []），但嚴禁放寬 realms；僅當屬簡短、高頻生效的核心工作流鐵律時可額外提供 proposed_boot_mode: "full"（其餘省略或 "none"）。',
     '2. "merge_duplicates"：合併 2 條以上內容高度重疊且 realms 一致的正式記憶（entry）。須提供 target_short_ids、keep_short_id、title、content、reason，推薦提供 summary、change_summary、disclosure、topics（主動收斂為 1–5 個核心分類標籤，不要把舊標籤全數堆砌）、envs、realms、projects、runtimes。不得合併被截斷或僅互補的獨立主題頁。',
     '3. "mark_stale"：某條正式記憶已被更新的記憶推翻或明顯過時失效。須提供 target_short_ids（1 條）與 reason。',
-    '4. "update"：根據更新的工作階段摘要或關聯鄰居記憶（含雙鏈鄰居間的事實矛盾），對某條現有正式記憶做具體事實補充或修正。須提供 target_short_ids（1 條）、content、reason；基於較新記憶的事實對另一條舊記憶提 update 時必須填 source_short_id 標明事實來源短 ID；推薦提供 title、summary、change_summary、disclosure、topics、envs、realms、projects、runtimes。',
+    '4. "update"：根據更新的工作階段摘要或關聯鄰居記憶（含雙鏈鄰居間的事實矛盾），對某條現有正式記憶做具體事實補充或修正。須提供 target_short_ids（1 條）、content、reason，且始終填寫 source_short_id 標明觸發本次更新的事實來源短 ID（無論是工作階段摘要或關聯記憶）；推薦提供 title、summary、change_summary、disclosure、topics、envs、realms、projects、runtimes。',
     '5. "link_entries"：為互補主題或存在明顯上下游依賴、卻尚未互鏈的正式記憶補充雙鏈。須提供 target_short_ids（1 條待追加雙鏈的記憶）、links（陣列，每項含 target_short_id、relation、可選 anchor_heading、可選 reason）與 reason。',
     '6. "adjust_boot_mode"：某條常駐記憶過長或屬參考手冊，建議調整其啟動載入層級（full -> index 或 none）。須提供 target_short_ids（1 條）、proposed_boot_mode（"none"|"index"|"full"）、reason；改為 index 時強烈建議同步給出 summary（1–2 句現行概要）。',
     '',
@@ -61,7 +61,8 @@ export const zhTWAgentPromptMessages = {
     '- 不需要調整 envs、projects、runtimes、topics 時請直接省略對應欄位，勿填佔位空陣列；僅在明確要放寬為跨專案、跨環境或跨用戶端時才明確傳 []（realms 嚴禁放寬）。',
     '- 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，可在對應建議中附帶可選欄位 "secret_warnings":[{"label":"類型說明","location":"所在小節","masked_snippet":"僅保留前3字元並打碼的短提示"}]；無疑似明文時省略。',
     '- secret_warnings 嚴禁原樣輸出完整明文密碼或金鑰，必須打碼或僅標註所在小節。',
-    '- 輸出篇幅要求：單次呼叫最多輸出 5 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），其餘次要調整留待後續批次。',
+    '- 單次偏好克制：對於僅含偏好指令（directives）、無新事實（facts）且未推翻既有正式記憶的單條工作階段摘要，不要急於單條提煉（distill_episode），交由跨工作階段習慣聚簇確認重複出現後再沉澱。',
+    '- 輸出篇幅要求：單次呼叫最多輸出 5 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），忽略次要措辭調整，只保留高價值建議。',
   ].join('\n'),
 
   'agent.prompt.clusterAuditSystem': [
@@ -187,7 +188,7 @@ export const zhTWAgentPromptMessages = {
   'agent.prompt.dreamNeighborsHeading':
     '## 相關已有記憶（含向量近鄰、全文相關與雙鏈鄰居，供查重、補雙鏈與矛盾核對參考）',
   'agent.prompt.standardOutputLimitHint':
-    '## 輸出篇幅要求\n單次呼叫最多輸出 {max} 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），其餘次要調整留待後續批次。',
+    '## 輸出篇幅要求\n單次呼叫最多輸出 {max} 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），忽略次要措辭調整，只保留高價值建議。',
   'agent.prompt.clusterAuditHeading':
     '## 高相似記憶簇（共 {count} 條，請判斷重複合併、事實矛盾或互補互鏈）',
   'agent.prompt.linkAuditCoreHeading': '## 核心記憶',

@@ -5,7 +5,6 @@ import {
   checkCaptureIntegrity,
   DEFAULT_LOCALE,
   extractLegacyRefs,
-  extractMarkdownOutline,
   extractTargetShortIds,
   findSecretMatches,
   lintEntryHygiene,
@@ -13,7 +12,6 @@ import {
   MERGED_PROPOSED_LINKS_MAX,
   normalizeDreamRunParams,
   normalizeShortId,
-  normalizeSlugList,
   stripDuplicateLeadingHeading,
   type DreamEntrySnapshot,
   type DreamFailedItem,
@@ -31,20 +29,7 @@ import {
   type Locale,
   type ProposedLinkItem,
 } from '@kioku/contracts'
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  ne,
-  notInArray,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
@@ -56,54 +41,93 @@ import {
   computeDeterministicFixes,
   type TargetEntry,
 } from '../memory/hygieneSweep'
-import { abortableSleep, chatComplete, ModelClientError, type ChatMessage } from '../models/client'
+import { abortableSleep, chatComplete, ModelClientError } from '../models/client'
 import {
   loadDreamFailedCooldown,
   loadDreamState,
   loadModelCatalog,
   loadResolvedChatSlots,
+  loadStoredDreamState,
   loadTidyCheckedVersions,
   mergeTidyCheckedVersions,
   recordDreamRun,
   resolveCatalogSlot,
   updateDreamFailedCooldown,
-  type DreamFailedCooldownEntry,
   type DreamRuntimeMeta,
+  type RecordDreamRunsOptions,
 } from '../models/store'
-import { anyTermQuery, clipChars, searchTerms } from '../recall/recall'
-import { inlineText } from '../recall/text'
+import { clipChars } from '../recall/recall'
 import { runCrossMemoryFunnel } from './crossMemory'
-import { isModeScheduleDue, summarizeOrganizeModel } from './dreamSchedule'
 import {
-  buildDreamMessages,
+  advanceDreamCheckedVersions,
+  buildStandardDreamMessages,
+  CHANGED_PER_CALL,
+  computeStandardSuggestionLimit,
+  DEFAULT_STANDARD_MAX_CALLS,
+  executeStandardBatchWithSplit,
+  fetchNextStandardBatch,
+  hasRemainingStandardCandidates,
+  isCooldownEligibleError,
+  isSplittableBatchError,
+  MAX_BATCH_WEIGHT,
+  MAX_STANDARD_SUBCALLS_PER_RUN,
+  notInDreamCooldownSql,
+  packStandardDreamPromptItems,
+  resolveStandardRunPlan,
+  STANDARD_CHANGED_CHAR_BUDGET,
+  STANDARD_DRAIN_MAX_CALLS,
+  STANDARD_DRAIN_MAX_SUBCALLS,
+  STANDARD_DRAIN_SOFT_WALL_MS,
+  STANDARD_EXPANDED_NEIGHBORS_MAX,
+  STANDARD_MAX_SUGGESTIONS_PER_CALL,
+  STANDARD_NEIGHBOR_CHAR_BUDGET,
+  STANDARD_NEIGHBOR_CHARS_PER_ITEM,
+  STANDARD_NEIGHBOR_MIN_BUDGET,
+  STANDARD_TOTAL_CHAR_BUDGET,
+  toPromptItem,
+  type PackedStandardDreamItems,
+  type StandardSubcallBudget,
+} from './dreamBatch'
+import { buildStandardCatchupOverlay, countStandardPending } from './dreamCatchup'
+import { findRelevantNeighbors } from './dreamNeighbors'
+import {
   buildSemanticRepairMessages,
   buildTidyMessages,
   canFlowRealmInto,
   evaluateDreamResponse,
   evaluateTidyResponse,
   parseSecretWarnings,
-  sameRealms,
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from './dreamPrompt'
+import { buildDreamStateView, isModeScheduleDue, summarizeOrganizeModel } from './dreamSchedule'
 import { safeLoadInstanceLocale } from './prompt'
 
-const MAX_CALLS_PER_RUN = 4
-export const MAX_STANDARD_SUBCALLS_PER_RUN = 10
-export const CHANGED_PER_CALL = 8
-const MAX_NEIGHBORS_PER_CALL = 15
-const NEIGHBORS_PER_ITEM = 5
-export const STANDARD_CHANGED_CHAR_BUDGET = 12_000
-export const STANDARD_NEIGHBOR_CHAR_BUDGET = 8_000
-export const STANDARD_NEIGHBOR_CHARS_PER_ITEM = 1_600
-export const STANDARD_NEIGHBOR_MIN_BUDGET = 2_400
-export const STANDARD_EXPANDED_NEIGHBORS_MAX = 2
-export const STANDARD_TOTAL_CHAR_BUDGET = 20_000
-const ITEM_CONTENT_LIMIT = 1_500
-const COMPACT_NEIGHBOR_EXCERPT_LIMIT = 300
-const HIGH_SIM_NEIGHBOR_THRESHOLD = 0.8
-const STANDARD_FTS_MIN_RANK = 0.08
-export const STANDARD_MAX_SUGGESTIONS_PER_CALL = 5
+export {
+  buildStandardDreamMessages,
+  CHANGED_PER_CALL,
+  computeStandardSuggestionLimit,
+  DEFAULT_STANDARD_MAX_CALLS,
+  executeStandardBatchWithSplit,
+  isSplittableBatchError,
+  MAX_BATCH_WEIGHT,
+  MAX_STANDARD_SUBCALLS_PER_RUN,
+  packStandardDreamPromptItems,
+  STANDARD_CHANGED_CHAR_BUDGET,
+  STANDARD_DRAIN_MAX_CALLS,
+  STANDARD_DRAIN_MAX_SUBCALLS,
+  STANDARD_DRAIN_SOFT_WALL_MS,
+  STANDARD_EXPANDED_NEIGHBORS_MAX,
+  STANDARD_MAX_SUGGESTIONS_PER_CALL,
+  STANDARD_NEIGHBOR_CHAR_BUDGET,
+  STANDARD_NEIGHBOR_CHARS_PER_ITEM,
+  STANDARD_NEIGHBOR_MIN_BUDGET,
+  STANDARD_TOTAL_CHAR_BUDGET,
+  toPromptItem,
+  type PackedStandardDreamItems,
+  type StandardSubcallBudget,
+}
+
 const TIDY_CONTENT_LIMIT = 16_000
 const DEFAULT_TIDY_BATCH_LIMIT = 10
 const MAX_TIDY_BATCH_LIMIT = 200
@@ -118,56 +142,6 @@ const MAX_FAILED_ITEMS = 50
 const INBOX_ITEMS_LIMIT = 200
 
 type EntryRow = typeof entries.$inferSelect
-
-export function toPromptItem(
-  row: Pick<
-    EntryRow,
-    | 'id'
-    | 'shortId'
-    | 'kind'
-    | 'title'
-    | 'summary'
-    | 'content'
-    | 'disclosure'
-    | 'envs'
-    | 'realms'
-    | 'projects'
-    | 'runtimes'
-    | 'topics'
-    | 'version'
-    | 'updatedAt'
-  > & {
-    bootMode?: EntryRow['bootMode'] | undefined
-    deviceKey?: EntryRow['deviceKey'] | undefined
-    verifiedAt?: EntryRow['verifiedAt'] | undefined
-  },
-  contentLimit = ITEM_CONTENT_LIMIT,
-  outboundShortIds?: readonly string[] | undefined,
-): DreamPromptItem {
-  const truncated = row.content.length > contentLimit
-  const deviceKey = row.deviceKey?.trim() || null
-  return {
-    id: row.id,
-    shortId: row.shortId,
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: truncated ? clipChars(row.content, contentLimit) : row.content,
-    disclosure: row.disclosure,
-    ...(row.bootMode ? { bootMode: row.bootMode } : {}),
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    ...(deviceKey ? { deviceKey } : {}),
-    version: row.version,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    updatedAt: row.updatedAt.toISOString(),
-    truncated,
-    ...(outboundShortIds !== undefined ? { outboundShortIds: [...outboundShortIds] } : {}),
-  }
-}
 
 export function suggestionFingerprint(
   kind: DreamSuggestionKind,
@@ -708,227 +682,6 @@ function appendFailedItem(
   })
 }
 
-type PromptSourceRow = Parameters<typeof toPromptItem>[0]
-
-function estimatePromptItemChars(item: DreamPromptItem): number {
-  return (
-    item.title.length +
-    (item.summary?.length ?? 0) +
-    (item.disclosure?.length ?? 0) +
-    item.content.length +
-    120
-  )
-}
-
-function toCompactNeighborPromptItem(
-  row: PromptSourceRow,
-  outboundShortIds?: readonly string[] | undefined,
-): DreamPromptItem {
-  const hasSummary = Boolean(row.summary?.trim())
-  if (hasSummary) {
-    const base = toPromptItem(row, 0, outboundShortIds)
-    return {
-      ...base,
-      content: '',
-      truncated: row.content.length > 0,
-    }
-  }
-  const sections = extractMarkdownOutline(row.content)
-  if (sections.length > 0) {
-    const outlineText = clipChars(
-      sections
-        .slice(0, 8)
-        .map((s) => `- ## ${s.heading}${s.preview ? `：${s.preview}` : ''}`)
-        .join('\n'),
-      COMPACT_NEIGHBOR_EXCERPT_LIMIT,
-    )
-    const base = toPromptItem(row, 0, outboundShortIds)
-    return {
-      ...base,
-      content: outlineText,
-      truncated: true,
-    }
-  }
-  const excerpt = clipChars(inlineText(row.content), COMPACT_NEIGHBOR_EXCERPT_LIMIT)
-  const base = toPromptItem(row, COMPACT_NEIGHBOR_EXCERPT_LIMIT, outboundShortIds)
-  return {
-    ...base,
-    content: excerpt,
-    truncated: row.content.length > COMPACT_NEIGHBOR_EXCERPT_LIMIT || excerpt !== row.content,
-  }
-}
-
-export interface PackedStandardDreamItems {
-  promptChanged: DreamPromptItem[]
-  promptNeighbors: DreamPromptItem[]
-  changedChars: number
-  neighborChars: number
-  compactNeighborCount: number
-}
-
-// 统一约束增量整理变更项与邻居的总输入字符预算；邻居默认传概要/大纲/紧凑摘录，仅高相似或直连双链的 Top-2 展开正文
-export function packStandardDreamPromptItems(
-  changedRows: readonly PromptSourceRow[],
-  neighborRows: readonly PromptSourceRow[],
-  budgets: {
-    neighborBudget?: number | undefined
-    totalBudget?: number | undefined
-    outboundByEntryId?: ReadonlyMap<string, readonly string[]> | undefined
-    expandableNeighborIds?: ReadonlySet<string> | undefined
-    maxExpandedNeighbors?: number | undefined
-  } = {},
-): PackedStandardDreamItems {
-  const scaledNeighborBudget = Math.min(
-    STANDARD_NEIGHBOR_CHAR_BUDGET,
-    Math.max(STANDARD_NEIGHBOR_MIN_BUDGET, changedRows.length * STANDARD_NEIGHBOR_CHARS_PER_ITEM),
-  )
-  const neighborBudget = budgets.neighborBudget ?? scaledNeighborBudget
-  const totalBudget = budgets.totalBudget ?? STANDARD_TOTAL_CHAR_BUDGET
-  const maxExpandedNeighbors = Math.max(
-    0,
-    budgets.maxExpandedNeighbors ?? STANDARD_EXPANDED_NEIGHBORS_MAX,
-  )
-  const outboundOf = (id: string) => budgets.outboundByEntryId?.get(id)
-
-  const promptChanged = changedRows.map((row) =>
-    toPromptItem(row, ITEM_CONTENT_LIMIT, outboundOf(row.id)),
-  )
-  const changedChars = promptChanged.reduce((sum, item) => sum + estimatePromptItemChars(item), 0)
-  const remainingForNeighbors = Math.min(neighborBudget, Math.max(0, totalBudget - changedChars))
-
-  const promptNeighbors: DreamPromptItem[] = []
-  let neighborChars = 0
-  let compactNeighborCount = 0
-  let expandedNeighborCount = 0
-
-  for (const row of neighborRows) {
-    const remaining = remainingForNeighbors - neighborChars
-    if (remaining < 120) break
-
-    const outbound = outboundOf(row.id)
-    const canExpand =
-      expandedNeighborCount < maxExpandedNeighbors &&
-      Boolean(budgets.expandableNeighborIds?.has(row.id))
-    if (canExpand) {
-      const fullItem = toPromptItem(row, ITEM_CONTENT_LIMIT, outbound)
-      const fullSize = estimatePromptItemChars(fullItem)
-      if (fullSize <= remaining) {
-        promptNeighbors.push(fullItem)
-        neighborChars += fullSize
-        expandedNeighborCount++
-        continue
-      }
-    }
-
-    const compactItem = toCompactNeighborPromptItem(row, outbound)
-    const compactSize = estimatePromptItemChars(compactItem)
-    if (compactSize <= remaining) {
-      promptNeighbors.push(compactItem)
-      neighborChars += compactSize
-      compactNeighborCount++
-    }
-  }
-
-  return {
-    promptChanged,
-    promptNeighbors,
-    changedChars,
-    neighborChars,
-    compactNeighborCount,
-  }
-}
-
-export function buildStandardDreamMessages(
-  promptChanged: readonly DreamPromptItem[],
-  promptNeighbors: readonly DreamPromptItem[],
-  locale: Locale = DEFAULT_LOCALE,
-): ChatMessage[] {
-  const base = buildDreamMessages(promptChanged, promptNeighbors, locale)
-  const hint = t(locale, 'agent.prompt.standardOutputLimitHint', {
-    max: STANDARD_MAX_SUGGESTIONS_PER_CALL,
-  })
-  if (base[0]?.role === 'system') {
-    const sys = base[0].content
-    if (
-      sys.includes('输出篇幅要求') ||
-      sys.includes('輸出篇幅要求') ||
-      sys.includes('Output budget') ||
-      sys.includes(`最多输出 ${STANDARD_MAX_SUGGESTIONS_PER_CALL} 条`)
-    ) {
-      return base
-    }
-    return [{ role: 'system', content: `${sys}\n\n${hint}` }, ...base.slice(1)]
-  }
-  return [{ role: 'system', content: hint }, ...base]
-}
-
-export interface StandardSubcallBudget {
-  used: number
-  readonly max: number
-}
-
-function isSplittableBatchError(err: unknown): boolean {
-  if (!(err instanceof ModelClientError)) return false
-  if (err.category === 'context_length') return true
-  if (err.category === 'length_limit') {
-    return (err.outputChars ?? 1) > 0
-  }
-  return false
-}
-
-// 批量调用命中上下文超限或有正文输出的长度截断时二分递归重试；纯思考耗尽（0 字输出）直接记失败不拆批，并受单轮总调用上限约束
-export async function executeStandardBatchWithSplit<T>(
-  batch: readonly T[],
-  runSubBatch: (subBatch: readonly T[]) => Promise<void>,
-  options: {
-    guard: Pick<BatchResilienceGuard, 'isAborted' | 'waitIfCooling' | 'recordFailure'> &
-      Partial<Pick<BatchResilienceGuard, 'recordSuccess'>>
-    subcallBudget?: StandardSubcallBudget | undefined
-    signal?: AbortSignal | undefined
-    onSplit?: ((left: readonly T[], right: readonly T[], err: ModelClientError) => void) | undefined
-    onFailure: (subBatch: readonly T[], err: unknown) => void
-  },
-): Promise<void> {
-  const hasBudget = () =>
-    !options.subcallBudget || options.subcallBudget.used < options.subcallBudget.max
-
-  const runNode = async (subBatch: readonly T[]): Promise<void> => {
-    if (!subBatch.length || options.signal?.aborted || options.guard.isAborted || !hasBudget()) {
-      return
-    }
-    try {
-      await options.guard.waitIfCooling(options.signal)
-    } catch {
-      return
-    }
-    if (options.signal?.aborted || options.guard.isAborted || !hasBudget()) return
-
-    if (options.subcallBudget) {
-      options.subcallBudget.used++
-    }
-    try {
-      await runSubBatch(subBatch)
-      options.guard.recordSuccess?.()
-    } catch (err) {
-      if (options.signal?.aborted) return
-      if (isSplittableBatchError(err) && subBatch.length > 1 && hasBudget()) {
-        const mid = Math.ceil(subBatch.length / 2)
-        const left = subBatch.slice(0, mid)
-        const right = subBatch.slice(mid)
-        options.onSplit?.(left, right, err as ModelClientError)
-        await runNode(left)
-        if (options.signal?.aborted || options.guard.isAborted || !hasBudget()) return
-        await runNode(right)
-        return
-      }
-      options.guard.recordFailure(err)
-      options.onFailure(subBatch, err)
-    }
-  }
-
-  await runNode(batch)
-}
-
 export async function loadOutboundShortIdsMap(
   db: Db,
   entryIds: readonly string[],
@@ -989,190 +742,6 @@ export async function loadOutboundShortIdsMap(
   return out
 }
 
-function neighborRealmCompatibleSql(batchRealms: readonly string[]): SQL | undefined {
-  const normalized = normalizeSlugList(batchRealms)
-  if (!normalized.length) return undefined
-  const realmArray = sql`array[${sql.join(
-    normalized.map((r) => sql`${r}`),
-    sql`, `,
-  )}]::text[]`
-  return sql`(cardinality(${entries.realms}) = 0 or ${entries.realms} <@ ${realmArray} or ${realmArray} <@ ${entries.realms})`
-}
-
-function neighborRealmCompatibleRawSql(alias: string, batchRealms: readonly string[]): SQL {
-  const normalized = normalizeSlugList(batchRealms)
-  if (!normalized.length) return sql`true`
-  const realmArray = sql`array[${sql.join(
-    normalized.map((r) => sql`${r}`),
-    sql`, `,
-  )}]::text[]`
-  const col = sql.raw(`${alias}.realms`)
-  return sql`(cardinality(${col}) = 0 or ${col} <@ ${realmArray} or ${realmArray} <@ ${col})`
-}
-
-async function findLinkedNeighbors(
-  db: Db,
-  seedRows: readonly EntryRow[],
-  excludeIds: readonly string[],
-  batchRealms: readonly string[],
-): Promise<EntryRow[]> {
-  if (!seedRows.length) return []
-  const seedIds = seedRows.map((r) => r.id)
-  const seedShorts = seedRows.map((r) => r.shortId)
-  const edges = await db
-    .select({
-      sourceEntryId: entryLinks.sourceEntryId,
-      targetShortId: entryLinks.targetShortId,
-    })
-    .from(entryLinks)
-    .where(
-      or(inArray(entryLinks.sourceEntryId, seedIds), inArray(entryLinks.targetShortId, seedShorts)),
-    )
-    .limit(40)
-
-  const excludeSet = new Set(excludeIds)
-  const targetShorts = [...new Set(edges.map((e) => e.targetShortId))]
-  const sourceIds = [...new Set(edges.map((e) => e.sourceEntryId))].filter(
-    (id) => !excludeSet.has(id),
-  )
-  if (!targetShorts.length && !sourceIds.length) return []
-
-  return db
-    .select()
-    .from(entries)
-    .where(
-      and(
-        isNull(entries.deletedAt),
-        stillValidSql(),
-        eq(entries.kind, 'entry'),
-        neighborRealmCompatibleSql(batchRealms),
-        excludeIds.length ? notInArray(entries.id, [...excludeIds]) : undefined,
-        or(
-          targetShorts.length ? inArray(entries.shortId, targetShorts) : undefined,
-          sourceIds.length ? inArray(entries.id, sourceIds) : undefined,
-        ),
-      ),
-    )
-    .orderBy(desc(entries.updatedAt))
-    .limit(MAX_NEIGHBORS_PER_CALL)
-}
-
-interface RelevantNeighborsResult {
-  neighbors: EntryRow[]
-  expandableIds: Set<string>
-}
-
-async function findRelevantNeighbors(
-  db: Db,
-  seedRows: readonly EntryRow[],
-  excludeIds: readonly string[],
-  batchRealms: readonly string[],
-): Promise<RelevantNeighborsResult> {
-  if (!seedRows.length) return { neighbors: [], expandableIds: new Set() }
-  const linked = await findLinkedNeighbors(db, seedRows, excludeIds, batchRealms)
-  const expandableIds = new Set<string>(linked.map((r) => r.id))
-  const seen = new Set<string>([...excludeIds, ...linked.map((r) => r.id)])
-  const targetTotal = Math.min(MAX_NEIGHBORS_PER_CALL, seedRows.length * NEIGHBORS_PER_ITEM)
-  let remaining = targetTotal - linked.length
-  if (remaining <= 0) {
-    return { neighbors: linked.slice(0, MAX_NEIGHBORS_PER_CALL), expandableIds }
-  }
-
-  // 优先叠加已有 pgvector 余弦近邻（cos >= 0.72），高相似（cos >= 0.80）排在普通双链之前优先占据 Top-2 正文展开槽
-  const highSimVectorNeighbors: EntryRow[] = []
-  const vectorNeighbors: EntryRow[] = []
-  const formalSeedIds = seedRows.filter((r) => r.kind === 'entry').map((r) => r.id)
-  if (formalSeedIds.length) {
-    const seedArray = sql`array[${sql.join(
-      formalSeedIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )}]`
-    const realmCond = neighborRealmCompatibleRawSql('eb', batchRealms)
-    const vecRows = await db.execute<{ id: string; sim: number }>(sql`
-      select b.entry_id::text as id,
-             max(1 - (a.embedding <=> b.embedding))::float8 as sim
-      from entry_embeddings a
-      join entry_embeddings b on a.model = b.model and a.entry_id <> b.entry_id
-      join entries eb on eb.id = b.entry_id
-       and eb.deleted_at is null
-       and eb.kind = 'entry'
-       and (eb.valid_to is null or eb.valid_to > statement_timestamp())
-       and ${realmCond}
-      where a.entry_id = any(${seedArray})
-        and (1 - (a.embedding <=> b.embedding)) >= 0.72
-      group by b.entry_id
-      order by max(1 - (a.embedding <=> b.embedding)) desc
-      limit ${remaining + seen.size}
-    `)
-    const filteredVec = [...vecRows].filter((r) => !seen.has(r.id)).slice(0, remaining)
-    const vecIds = filteredVec.map((r) => r.id)
-    const simById = new Map(filteredVec.map((r) => [r.id, Number(r.sim)]))
-    if (vecIds.length) {
-      const fetched = await db.select().from(entries).where(inArray(entries.id, vecIds))
-      const byId = new Map(fetched.map((r) => [r.id, r]))
-      for (const id of vecIds) {
-        const row = byId.get(id)
-        if (!row) continue
-        seen.add(row.id)
-        if ((simById.get(id) ?? 0) >= HIGH_SIM_NEIGHBOR_THRESHOLD) {
-          expandableIds.add(row.id)
-          highSimVectorNeighbors.push(row)
-        } else {
-          vectorNeighbors.push(row)
-        }
-      }
-      remaining =
-        targetTotal - linked.length - highSimVectorNeighbors.length - vectorNeighbors.length
-    }
-  }
-  const orderedBaseNeighbors = [...highSimVectorNeighbors, ...linked, ...vectorNeighbors]
-  if (remaining <= 0) {
-    return {
-      neighbors: orderedBaseNeighbors.slice(0, MAX_NEIGHBORS_PER_CALL),
-      expandableIds,
-    }
-  }
-
-  const queryText = seedRows
-    .map((r) => `${r.title} ${r.topics.join(' ')} ${r.projects.join(' ')}`)
-    .join(' ')
-    .slice(0, 1000)
-  const [lex] = await db.execute<{ terms: string[] }>(
-    sql`select tsvector_to_array(to_tsvector('kioku_zh', ${queryText})) as terms`,
-  )
-  const terms = searchTerms(lex?.terms ?? []).slice(0, 24)
-  if (!terms.length) {
-    return {
-      neighbors: orderedBaseNeighbors.slice(0, MAX_NEIGHBORS_PER_CALL),
-      expandableIds,
-    }
-  }
-
-  const tsQuery = anyTermQuery(terms)
-  const ftsRankExpr = sql`ts_rank_cd(${entries.fts}, ${tsQuery}::tsquery, 1)`
-  const ftsNeighbors = await db
-    .select()
-    .from(entries)
-    .where(
-      and(
-        isNull(entries.deletedAt),
-        stillValidSql(),
-        eq(entries.kind, 'entry'),
-        neighborRealmCompatibleSql(batchRealms),
-        seen.size ? notInArray(entries.id, [...seen]) : undefined,
-        sql`${entries.fts} @@ ${tsQuery}::tsquery`,
-        sql`${ftsRankExpr} >= ${STANDARD_FTS_MIN_RANK}`,
-      ),
-    )
-    .orderBy(desc(ftsRankExpr), desc(entries.updatedAt))
-    .limit(remaining)
-
-  return {
-    neighbors: [...orderedBaseNeighbors, ...ftsNeighbors].slice(0, MAX_NEIGHBORS_PER_CALL),
-    expandableIds,
-  }
-}
-
 export async function getDueScheduledDreamModes(db: Db, now = new Date()): Promise<DreamMode[]> {
   const state = await loadDreamState(db)
   const standard = state.schedules?.standard ?? {
@@ -1212,6 +781,7 @@ export interface RunDreamOptions {
   jobId?: string | undefined
   trigger: DreamTrigger
   mode?: DreamMode | undefined
+  isCatchup?: boolean | undefined
   scope?: DreamScope | undefined
   limit?: number | undefined
   all?: boolean | undefined
@@ -1220,6 +790,7 @@ export interface RunDreamOptions {
   concurrency?: number | undefined
   retryBaseMs?: number | undefined
   cooldownFallbackMs?: number | undefined
+  softWallMs?: number | undefined
   signal?: AbortSignal | undefined
   onProgress?: ((progress: DreamProgress) => void) | undefined
   locale?: Locale | undefined
@@ -1333,40 +904,6 @@ export function tryBuildDeterministicTidyProposal(
     secretWarnings: secretWarnings.length ? secretWarnings : null,
     reason: t(locale, 'agent.dream.detReason', { detail }),
   }
-}
-
-function notInDreamCooldownSql(
-  cooldown: Readonly<Record<string, DreamFailedCooldownEntry>>,
-): SQL | undefined {
-  const items = Object.entries(cooldown)
-  if (!items.length) return undefined
-  const idArray = sql`array[${sql.join(
-    items.map(([id]) => sql`${id}`),
-    sql`, `,
-  )}]::text[]`
-  const verArray = sql`array[${sql.join(
-    items.map(([, item]) => sql`${item.version}`),
-    sql`, `,
-  )}]::int[]`
-  return sql`not exists (
-    select 1
-    from unnest(${idArray}, ${verArray}) as cd(entry_id, ver)
-    where cd.entry_id = ${entries.id}::text and cd.ver = ${entries.version}
-  )`
-}
-
-function isCooldownEligibleError(err: unknown): boolean {
-  if (!(err instanceof ModelClientError)) return true
-  return (
-    err.category !== 'auth' &&
-    err.category !== 'not_found' &&
-    err.category !== 'quota' &&
-    err.category !== 'cancelled' &&
-    err.category !== 'rate_limit' &&
-    err.category !== 'server' &&
-    err.category !== 'network' &&
-    err.category !== 'stream_truncated'
-  )
 }
 
 export function isTimeoutAbortSignal(signal: AbortSignal | undefined): boolean {
@@ -1622,7 +1159,10 @@ export async function runDream(
     targetShortIds: targetShortIds ?? undefined,
   })
 
-  const finish = async (result: DreamExecutionResult): Promise<DreamExecutionResult> => {
+  const finish = async (
+    result: DreamExecutionResult,
+    recordOpts?: { softWallReached?: boolean | undefined; succeededCount?: number | undefined },
+  ): Promise<DreamExecutionResult> => {
     const summary: DreamRunSummary = {
       id: options.runId,
       trigger: options.trigger,
@@ -1637,7 +1177,19 @@ export async function runDream(
       ...(savedParams ? { params: savedParams } : {}),
       createdAt: new Date().toISOString(),
     }
-    await recordDreamRun(db, summary)
+    const runRecordOptions: RecordDreamRunsOptions = {
+      ...(options.isCatchup ? { isCatchup: true } : {}),
+      ...(result.fatalAbort ? { fatalAbort: true } : {}),
+      ...(recordOpts?.softWallReached ? { softWallReached: true } : {}),
+      ...(recordOpts?.succeededCount !== undefined
+        ? { succeededCount: recordOpts.succeededCount }
+        : {}),
+    }
+    if (Object.keys(runRecordOptions).length > 0) {
+      await recordDreamRun(db, summary, runRecordOptions)
+    } else {
+      await recordDreamRun(db, summary)
+    }
     return result
   }
 
@@ -1967,41 +1519,54 @@ export async function runDream(
           cooldownFilter,
         )
 
-    const maxStandardCalls = targetShortIds?.length
-      ? Math.min(20, Math.max(MAX_CALLS_PER_RUN, Math.ceil(targetShortIds.length / 5)))
-      : MAX_CALLS_PER_RUN
-    const subcallBudget: StandardSubcallBudget = {
-      used: 0,
-      max: targetShortIds?.length
-        ? Math.max(MAX_STANDARD_SUBCALLS_PER_RUN, maxStandardCalls)
-        : MAX_STANDARD_SUBCALLS_PER_RUN,
-    }
-
     const [uncheckedMeta] = await db
       .select({ total: sql<number>`count(*)::int` })
       .from(entries)
       .where(baseStandardFilter)
-    const plannedStandardTotal = Math.min(
+    const plan = resolveStandardRunPlan(
+      {
+        targetShortIds,
+        limit: options.limit,
+        all: options.all,
+        softWallMs: options.softWallMs,
+      },
       uncheckedMeta?.total ?? 0,
-      maxStandardCalls * CHANGED_PER_CALL,
     )
+    const subcallBudget: StandardSubcallBudget = {
+      used: 0,
+      max: plan.maxSubcalls,
+    }
+    const plannedStandardTotal = plan.plannedTotal
 
     const attemptedIds = new Set<string>()
     const cooldownFailed: { id: string; version: number }[] = []
     const cooldownClearedIds = new Set<string>()
     let succeededBatches = 0
     let failedCount = 0
+    let softWallReached = false
+    const standardStartedAt = Date.now()
     const standardFailures: { shortId: string; reason: string }[] = []
 
     try {
       for (
         let call = 0;
-        call < maxStandardCalls &&
+        call < plan.maxCalls &&
         subcallBudget.used < subcallBudget.max &&
         !options.signal?.aborted &&
         !guard.isAborted;
         call++
       ) {
+        if (plan.itemLimit !== undefined && totalConsidered >= plan.itemLimit) break
+        if (
+          plan.softWallMs !== undefined &&
+          call > 0 &&
+          Date.now() - standardStartedAt >= plan.softWallMs
+        ) {
+          if (await hasRemainingStandardCandidates(db, baseStandardFilter, attemptedIds)) {
+            softWallReached = true
+          }
+          break
+        }
         try {
           await guard.waitIfCooling(options.signal)
         } catch {
@@ -2011,36 +1576,15 @@ export async function runDream(
           break
         }
 
-        const unchecked = await db
-          .select()
-          .from(entries)
-          .where(
-            and(
-              baseStandardFilter,
-              attemptedIds.size ? notInArray(entries.id, [...attemptedIds]) : undefined,
-            ),
-          )
-          .orderBy(asc(entries.updatedAt), asc(entries.id))
-          .limit(CHANGED_PER_CALL)
-
-        if (!unchecked.length) break
-
-        const batch: EntryRow[] = []
-        let usedChars = 0
-        for (const row of unchecked) {
-          // 同一批增量整理保持场域一致，避免互不相交场域混入同一提示词上下文
-          if (batch.length > 0 && !sameRealms(row.realms, batch[0]!.realms)) continue
-          const size =
-            Math.min(row.content.length, ITEM_CONTENT_LIMIT) +
-            row.title.length +
-            (row.summary?.length ?? 0) +
-            (row.disclosure?.length ?? 0) +
-            120
-          if (usedChars + size > STANDARD_CHANGED_CHAR_BUDGET && batch.length > 0) break
-          batch.push(row)
-          usedChars += size
-        }
-        for (const row of batch) attemptedIds.add(row.id)
+        const remainingLimit =
+          plan.itemLimit !== undefined ? plan.itemLimit - totalConsidered : undefined
+        const batch = await fetchNextStandardBatch(
+          db,
+          baseStandardFilter,
+          attemptedIds,
+          remainingLimit,
+        )
+        if (!batch.length) break
 
         options.onProgress?.({
           mode: 'standard',
@@ -2174,11 +1718,8 @@ export async function runDream(
                 if (insertedId) totalSuggested++
               }
 
+              await advanceDreamCheckedVersions(db, subBatch)
               for (const row of subBatch) {
-                await db
-                  .update(entries)
-                  .set({ dreamCheckedVersion: row.version })
-                  .where(and(eq(entries.id, row.id), eq(entries.version, row.version)))
                 if (Object.prototype.hasOwnProperty.call(failedCooldown, row.id)) {
                   cooldownClearedIds.add(row.id)
                 }
@@ -2223,8 +1764,6 @@ export async function runDream(
           suggested: totalSuggested,
           failed: failedCount,
         })
-
-        if (unchecked.length < CHANGED_PER_CALL && batch.length === unchecked.length) break
       }
     } finally {
       if (cooldownFailed.length > 0 || cooldownClearedIds.size > 0) {
@@ -2239,6 +1778,26 @@ export async function runDream(
       return finishSignalAbort('standard', succeededBatches)
     }
 
+    if (softWallReached) {
+      const softWallReason = t(locale, 'agent.dream.softWallPaused')
+      const softWallError = standardFailures.length
+        ? formatRunFailures(totalConsidered, standardFailures, true, softWallReason, locale)
+        : null
+      return finish(
+        {
+          mode: 'standard',
+          outcome: 'partial',
+          considered: totalConsidered,
+          suggested: totalSuggested,
+          error: softWallError,
+          failedItems,
+          retriedCount,
+          abortedReason: softWallReason,
+        },
+        { softWallReached: true, succeededCount: totalSucceeded },
+      )
+    }
+
     const abortedReason = resolveAbortedReason()
     if (totalConsidered === 0 && failedItems.length === 0 && !abortedReason) {
       return finishEmpty('standard', 'skipped')
@@ -2248,17 +1807,20 @@ export async function runDream(
 
     const partial = succeededBatches > 0
     const fatalAbort = guard.isQueueFatalAbort(succeededBatches)
-    return finish({
-      mode: 'standard',
-      outcome: partial ? 'partial' : 'failed',
-      considered: totalConsidered,
-      suggested: totalSuggested,
-      error: formatRunFailures(totalConsidered, standardFailures, partial, abortedReason, locale),
-      failedItems,
-      retriedCount,
-      abortedReason: abortedReason ?? guard.queueFatalReason(succeededBatches),
-      ...(fatalAbort ? { fatalAbort: true } : {}),
-    })
+    return finish(
+      {
+        mode: 'standard',
+        outcome: partial ? 'partial' : 'failed',
+        considered: totalConsidered,
+        suggested: totalSuggested,
+        error: formatRunFailures(totalConsidered, standardFailures, partial, abortedReason, locale),
+        failedItems,
+        retriedCount,
+        abortedReason: abortedReason ?? guard.queueFatalReason(succeededBatches),
+        ...(fatalAbort ? { fatalAbort: true } : {}),
+      },
+      partial ? { succeededCount: totalSucceeded } : undefined,
+    )
   } catch (err) {
     if (options.signal?.aborted && !guard.isAborted) {
       return finishSignalAbort(runMode, totalSucceeded)
@@ -2517,17 +2079,31 @@ export async function loadInbox(
   embeddingBackfill?: EmbeddingBackfillState,
   runtime?: DreamRuntimeMeta,
 ): Promise<InboxResponse> {
-  const [rows, dreamState, tidyPendingCount, catalog] = await Promise.all([
+  const [rows, storedDream, tidyPendingCount, standardPending, catalog] = await Promise.all([
     db
       .select()
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.status, 'pending'))
       .orderBy(desc(dreamSuggestions.createdAt))
       .limit(INBOX_ITEMS_LIMIT),
-    loadDreamState(db, running, progress, runtime),
+    loadStoredDreamState(db),
     countTidyPending(db),
+    countStandardPending(db),
     loadModelCatalog(db),
   ])
+
+  const organizeSlot = resolveCatalogSlot(catalog, 'organize')
+  const dreamState = buildDreamStateView(storedDream.stored, storedDream.now, {
+    running,
+    progress,
+    runtime,
+    standardCatchup: buildStandardCatchupOverlay(
+      storedDream.stored,
+      standardPending,
+      storedDream.now,
+      Boolean(organizeSlot?.enabled),
+    ),
+  })
 
   const items = await hydrateDreamSuggestions(db, rows)
 
@@ -2535,8 +2111,9 @@ export async function loadInbox(
     items,
     pendingCount: items.length,
     tidyPendingCount,
+    standardPending,
     dreamState,
-    organizeModel: summarizeOrganizeModel(resolveCatalogSlot(catalog, 'organize')),
+    organizeModel: summarizeOrganizeModel(organizeSlot),
     ...(embeddingBackfill ? { embeddingBackfill } : {}),
   }
 }

@@ -24,6 +24,12 @@ import { runBackfillEmbeddings, runEmbedBatch, type EmbedJobTarget } from '../em
 import { EMBED_BATCH } from '../embedding/worker'
 import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
 import { getDueScheduledDreamModes, runDream } from '../extraction/dream'
+import {
+  checkDreamEnqueueConflict,
+  planScheduledDreamRuns,
+  resolveDreamTargetCount,
+  scheduledOptionsForMode,
+} from '../extraction/dreamCatchup'
 import { extractEpisodeBatch } from '../extraction/extract'
 import { safeLoadInstanceLocale } from '../extraction/prompt'
 import { t } from '../i18n'
@@ -101,6 +107,7 @@ export async function pgBossConnection(url: string): Promise<PgBossConnection> {
 
 export interface DreamEnqueueOptions {
   mode?: DreamMode | undefined
+  isCatchup?: boolean | undefined
   scope?: DreamScope | undefined
   limit?: number | undefined
   all?: boolean | undefined
@@ -153,6 +160,7 @@ export interface Jobs {
 interface DreamJobData {
   trigger: DreamTrigger
   mode?: DreamMode | undefined
+  isCatchup?: boolean | undefined
   scope?: DreamScope | undefined
   limit?: number | undefined
   all?: boolean | undefined
@@ -166,6 +174,7 @@ interface TrackedDreamTask {
   id: string
   mode: DreamMode
   trigger: DreamTrigger
+  isCatchup?: boolean | undefined
   params?: DreamRunParams | undefined
   targetCount?: number | undefined
   enqueuedAt: string
@@ -183,19 +192,6 @@ function toQueuedDreamTask(task: TrackedDreamTask): QueuedDreamTask {
   }
 }
 
-function resolveTargetCount(
-  mode: DreamMode,
-  params: DreamRunParams | undefined,
-  explicit?: number,
-): number | undefined {
-  if (typeof explicit === 'number' && Number.isInteger(explicit) && explicit >= 0) {
-    return explicit
-  }
-  if (params?.targetShortIds?.length) return params.targetShortIds.length
-  if (mode === 'tidy' && !params?.all && params?.limit !== undefined) return params.limit
-  return undefined
-}
-
 function trackedTaskFromJobData(
   id: string,
   data: DreamJobData | null | undefined,
@@ -205,22 +201,17 @@ function trackedTaskFromJobData(
     data?.mode === 'tidy' || data?.mode === 'cross_memory' ? data.mode : 'standard'
   const trigger: DreamTrigger = data?.trigger === 'scheduled' ? 'scheduled' : 'manual'
   const params = normalizeDreamRunParams(data)
-  const targetCount = resolveTargetCount(mode, params, data?.targetCount)
+  const targetCount = resolveDreamTargetCount(mode, params, data?.targetCount)
   return {
     id,
     mode,
     trigger,
+    ...(data?.isCatchup ? { isCatchup: true } : {}),
     ...(params ? { params } : {}),
     ...(targetCount !== undefined ? { targetCount } : {}),
     enqueuedAt,
     signature: dreamTaskSignature({ mode, ...params }),
   }
-}
-
-function scheduledOptionsForMode(mode: DreamMode): DreamEnqueueOptions {
-  if (mode === 'cross_memory') return { mode: 'cross_memory', scope: 'full_corpus' }
-  if (mode === 'tidy') return { mode: 'tidy', limit: 20, pinnedFirst: true }
-  return { mode: 'standard' }
 }
 
 export async function startJobs(options: {
@@ -411,17 +402,20 @@ export async function startJobs(options: {
       const params = normalizeDreamRunParams(opts)
       const signature = dreamTaskSignature({ mode, ...params })
 
-      const isDuplicate =
-        activeDream?.signature === signature ||
-        dreamQueue.some((item) => item.signature === signature)
-      if (isDuplicate) {
+      const existingTasks = activeDream ? [activeDream, ...dreamQueue] : dreamQueue
+      const conflict = checkDreamEnqueueConflict(existingTasks, { mode, params, signature })
+      if (conflict) {
+        const reasonKey =
+          conflict === 'covered_by_all'
+            ? 'agent.dream.queueCoveredByAll'
+            : 'agent.dream.queueDuplicate'
         return {
           started: false,
           status: 'rejected',
           position: 0,
           jobId: null,
           runId: null,
-          reason: t(loc, 'agent.dream.queueDuplicate'),
+          reason: t(loc, reasonKey),
         }
       }
 
@@ -437,10 +431,11 @@ export async function startJobs(options: {
         }
       }
 
-      const targetCount = resolveTargetCount(mode, params, opts?.targetCount)
+      const targetCount = resolveDreamTargetCount(mode, params, opts?.targetCount)
       const data: DreamJobData = {
         trigger,
         mode,
+        ...(opts?.isCatchup ? { isCatchup: true } : {}),
         ...(params?.scope !== undefined ? { scope: params.scope } : {}),
         ...(params?.limit !== undefined ? { limit: params.limit } : {}),
         ...(params?.all !== undefined ? { all: params.all } : {}),
@@ -472,6 +467,7 @@ export async function startJobs(options: {
         id,
         mode,
         trigger,
+        ...(opts?.isCatchup ? { isCatchup: true } : {}),
         ...(params ? { params } : {}),
         ...(targetCount !== undefined ? { targetCount } : {}),
         enqueuedAt: new Date().toISOString(),
@@ -521,15 +517,13 @@ export async function startJobs(options: {
     const organizeEnabled = await isModelSlotEnabled(options.db, 'organize')
     if (!organizeEnabled) return 0
 
-    const dueModes = await getDueScheduledDreamModes(options.db)
-    if (!dueModes.length) return 0
+    const plans = await planScheduledDreamRuns(options.db)
+    if (!plans.length) return 0
 
     let enqueued = 0
-    for (const mode of dueModes) {
+    for (const plan of plans) {
       if (stopController.signal.aborted) break
-      const res = await enqueueDreamInternal(scheduledOptionsForMode(mode), 'scheduled', {
-        deferIfManualActive: true,
-      })
+      const res = await enqueueDreamInternal(plan, 'scheduled', { deferIfManualActive: true })
       if (res.started) enqueued++
       else break
     }
@@ -903,6 +897,7 @@ export async function startJobs(options: {
               jobId: job.id,
               trigger: task.trigger,
               mode: task.mode,
+              ...(task.isCatchup ? { isCatchup: true } : {}),
               locale: dreamLocale,
               scope: task.params?.scope,
               limit: task.params?.limit,

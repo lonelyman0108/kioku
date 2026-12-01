@@ -48,7 +48,7 @@ export const enAgentPromptMessages = {
     '1. "distill_episode": Distill one or more valuable session summaries (episode) into a permanent formal memory. Require target_short_ids, title (short, stable, no dates), content, reason; recommend summary (1-2 sentence current conclusion), change_summary, disclosure, topics (1-5 concise coarse tags), envs, realms, projects, runtimes. For cross-project general rules you may pass projects: [] (or envs: [] for cross-env), but NEVER widen realms. Provide proposed_boot_mode: "full" only for concise, high-frequency core workflow rules (omit or use "none" otherwise).',
     '2. "merge_duplicates": Merge 2 or more heavily overlapping formal memories (entry) with identical realms. Require target_short_ids, keep_short_id, title, content, reason; recommend summary, change_summary, disclosure, topics (converge to 1-5 core tags instead of dumping all old tags), envs, realms, projects, runtimes. Never merge truncated entries or distinct complementary topics.',
     '3. "mark_stale": A formal memory has been superseded by newer memories or is clearly obsolete. Require target_short_ids (1 item) and reason.',
-    '4. "update": Apply concrete factual updates or corrections to an existing formal memory based on a newer session summary or related neighbor (including contradictions between linked neighbors). Require target_short_ids (1 item), content, reason; when updating an older memory from facts in a newer memory, you MUST include source_short_id with the source short ID; recommend title, summary, change_summary, disclosure, topics, envs, realms, projects, runtimes.',
+    '4. "update": Apply concrete factual updates or corrections to an existing formal memory based on a newer session summary or related neighbor (including contradictions between linked neighbors). Require target_short_ids (1 item), content, reason, and ALWAYS include source_short_id with the short ID of the source memory or session summary that triggered the update; recommend title, summary, change_summary, disclosure, topics, envs, realms, projects, runtimes.',
     '5. "link_entries": Add missing wiki links between complementary memories or clear upstream/downstream dependencies. Require target_short_ids (1 memory to add links to), links (array of {target_short_id, relation, optional anchor_heading, optional reason}), and reason.',
     '6. "adjust_boot_mode": Recommend changing boot loading mode (full -> index or none) when a full-pinned memory is too long or acts as a reference manual. Require target_short_ids (1 item), proposed_boot_mode ("none"|"index"|"full"), reason; strongly include a concise 1-2 sentence summary when switching to index.',
     '',
@@ -62,7 +62,8 @@ export const enAgentPromptMessages = {
     '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] only when intentionally broadening across projects, environments, or clients (NEVER broaden realms).',
     '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section","masked_snippet":"short masked preview keeping at most first 3 chars"}]; omit otherwise.',
     '- NEVER echo raw plaintext secrets or keys in secret_warnings; always mask them or name only the section.',
-    '- Output budget: emit at most 5 highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); leave minor adjustments for later runs.',
+    '- Restrain single-session preferences: for a single session summary that contains only directives without new facts and does not supersede any existing formal memory, do not rush to distill_episode on its own; let cross-session habit clustering confirm recurrence first.',
+    '- Output budget: emit at most 5 highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); ignore minor wording tweaks and keep only high-value suggestions.',
   ].join('\n'),
 
   'agent.prompt.clusterAuditSystem': [
@@ -188,7 +189,7 @@ export const enAgentPromptMessages = {
   'agent.prompt.dreamNeighborsHeading':
     '## Related Existing Memories (semantic, full-text, and linked neighbors for dedupe, linking, and contradiction checks)',
   'agent.prompt.standardOutputLimitHint':
-    '## Output Budget\nEmit at most {max} highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); leave minor adjustments for later runs.',
+    '## Output Budget\nEmit at most {max} highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); ignore minor wording tweaks and keep only high-value suggestions.',
   'agent.prompt.clusterAuditHeading':
     '## High-Similarity Memory Cluster ({count} items; assess duplicate merge, factual conflict, or complementary links)',
   'agent.prompt.linkAuditCoreHeading': '## Core Memory',
