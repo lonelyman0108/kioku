@@ -1,27 +1,29 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useCopy } from '../../composables/useCopy'
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 
 // 详情底部的一行不可变短 ID，供逐字核对与一键复制
-withDefaults(defineProps<{ value: string; label?: string }>(), {
-  label: '短 ID',
-})
+const props = defineProps<{ value: string; label?: string }>()
+const resolvedLabel = computed(() => props.label ?? t('ui.shortId.defaultLabel'))
 const copy = useCopy()
 </script>
 
 <template>
   <footer class="short-id-line">
     <div class="short-id-inner">
-      <span class="short-id-label">{{ label }}</span>
+      <span class="short-id-label">{{ resolvedLabel }}</span>
       <code class="short-id-value">{{ value }}</code>
       <UButton
         :icon="icons.copy"
         size="xs"
         color="neutral"
         variant="ghost"
-        :aria-label="`复制${label}`"
+        :aria-label="t('ui.shortId.copyAria', { label: resolvedLabel })"
         @click="copy(value)"
-        >复制</UButton
+        >{{ t('common.copy') }}</UButton
       >
     </div>
   </footer>

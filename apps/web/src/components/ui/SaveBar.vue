@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 
 export interface SaveBarChange {
@@ -31,13 +32,15 @@ const props = withDefaults(
     alwaysShow: false,
     disableDiscardWhenIdle: false,
     submitType: 'submit',
-    discardLabel: '放弃',
-    saveLabel: '保存',
+    discardLabel: undefined,
+    saveLabel: undefined,
     saveShortcut: null,
   },
 )
 const emit = defineEmits<{ discard: []; save: [] }>()
 const showDiff = ref(false)
+const resolvedDiscardLabel = computed(() => props.discardLabel ?? t('ui.saveBar.discard'))
+const resolvedSaveLabel = computed(() => props.saveLabel ?? t('common.save'))
 const shortcutKeys = computed<readonly string[]>(() => {
   if (!props.saveShortcut) return []
   return Array.isArray(props.saveShortcut) ? props.saveShortcut : [props.saveShortcut]
@@ -60,9 +63,11 @@ watch(
         <span class="save-status" role="status">
           <template v-if="props.count > 0">
             <UIcon :name="icons.unsaved" class="k-icon-16 save-icon" aria-hidden="true" />
-            <span class="save-count tabular-nums">{{ props.count }} 项未保存</span>
+            <span class="save-count tabular-nums">{{
+              t('ui.saveBar.unsavedCount', { count: props.count })
+            }}</span>
           </template>
-          <span v-else class="save-idle">暂无未保存改动</span>
+          <span v-else class="save-idle">{{ t('ui.saveBar.idle') }}</span>
         </span>
         <UButton
           v-if="props.changes?.length"
@@ -73,7 +78,7 @@ watch(
           :icon="showDiff ? icons.chevronUp : icons.chevronDown"
           :aria-expanded="showDiff"
           @click="showDiff = !showDiff"
-          >{{ showDiff ? '收起变更' : '查看变更' }}</UButton
+          >{{ showDiff ? t('ui.saveBar.hideDiff') : t('ui.saveBar.showDiff') }}</UButton
         >
         <span v-if="props.problem" class="save-problem">{{ props.problem }}</span>
         <span class="save-gap" />
@@ -85,7 +90,7 @@ watch(
             :icon="icons.undelete"
             :disabled="props.saving || (props.disableDiscardWhenIdle && props.count === 0)"
             @click="emit('discard')"
-            >{{ props.discardLabel }}</UButton
+            >{{ resolvedDiscardLabel }}</UButton
           >
           <UButton
             :type="props.submitType"
@@ -95,7 +100,7 @@ watch(
             :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
             @click="props.submitType === 'button' ? emit('save') : undefined"
           >
-            {{ props.saveLabel }}
+            {{ resolvedSaveLabel }}
             <span v-if="shortcutKeys.length" class="k-kbd-hint" aria-hidden="true">
               <UKbd v-for="key in shortcutKeys" :key="key" :value="key" variant="solid" />
             </span>

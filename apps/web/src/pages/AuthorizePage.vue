@@ -4,6 +4,7 @@ import {
   DeviceUserCode,
   formatDeviceUserCode,
   KeyName,
+  localizeContractMessage,
   normalizeSlugList,
   SceneSlug,
   type DeviceGrantApproveResponse,
@@ -25,6 +26,7 @@ import PropertyList, { type Property } from '../components/ui/PropertyList.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
 import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
+import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { countMatchingCredentials } from '../keyFilters'
@@ -50,11 +52,11 @@ type Step = 'code' | 'review' | 'approved' | 'denied'
 type RealmMode = 'all' | 'scoped' | 'generic'
 const step = ref<Step>('code')
 
-const realmModeOptions = [
-  { value: 'all' as const, label: '不限场域' },
-  { value: 'scoped' as const, label: '限定场域' },
-  { value: 'generic' as const, label: '仅通用记忆' },
-]
+const realmModeOptions = computed(() => [
+  { value: 'all' as const, label: t('auth.authorize.realmModeAll') },
+  { value: 'scoped' as const, label: t('auth.authorize.realmModeScoped') },
+  { value: 'generic' as const, label: t('auth.authorize.realmModeGeneric') },
+])
 
 const codeInput = ref('')
 const codeError = ref<string | null>(null)
@@ -157,7 +159,9 @@ const expired = computed(
 
 function defaultKeyName(runtime: RuntimeFamily, clientName: string | null): string {
   const base = runtimeName(runtime)
-  return clientName ? `${base}（${clientName}）`.slice(0, 64) : base
+  return clientName
+    ? t('auth.authorize.keyNameWithClient', { base, client: clientName }).slice(0, 64)
+    : base
 }
 
 async function lookup() {
@@ -165,7 +169,10 @@ async function lookup() {
   notice.value = null
   const parsed = DeviceUserCode.safeParse(codeInput.value)
   if (!parsed.success) {
-    codeError.value = parsed.error.issues[0]?.message ?? '确认码格式有误'
+    const rawMsg = parsed.error.issues[0]?.message
+    codeError.value = rawMsg
+      ? localizeContractMessage(rawMsg, activeLocale.value)
+      : t('auth.authorize.codeFormatError')
     return
   }
   looking.value = true
@@ -195,9 +202,9 @@ async function lookup() {
     step.value = 'review'
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
-      codeError.value = '确认码无效或已过期，请核对命令行显示并重试'
+      codeError.value = t('auth.authorize.codeInvalidOrExpired')
     } else {
-      codeError.value = err instanceof ApiError ? err.message : '查询确认码失败'
+      codeError.value = err instanceof ApiError ? err.message : t('auth.authorize.codeLookupFailed')
     }
   } finally {
     looking.value = false
@@ -227,9 +234,12 @@ function parseCustomSlug(
 ): { ok: true; value: string } | { ok: false; message: string } {
   const parsed = SceneSlug.safeParse(raw.trim())
   if (parsed.success) return { ok: true, value: parsed.data }
+  const rawMsg = parsed.error.issues[0]?.message
   return {
     ok: false,
-    message: parsed.error.issues[0]?.message ?? '仅支持小写字母、数字、中文、.、- 或 _',
+    message: rawMsg
+      ? localizeContractMessage(rawMsg, activeLocale.value)
+      : t('bootPreview.sceneSlugError'),
   }
 }
 
@@ -338,11 +348,16 @@ const outOfScopeFocusRealms = computed(() => {
 })
 const selectedCount = computed(() => rows.value.filter((r) => r.selected).length)
 const validationProblem = computed(() => {
-  if (!selectedCount.value) return '请至少选择一个客户端'
+  if (!selectedCount.value) return t('auth.authorize.selectClientError')
   for (const row of rows.value) {
     if (!row.selected) continue
     const parsed = KeyName.safeParse(row.keyName)
-    if (!parsed.success) return parsed.error.issues[0]?.message ?? '请填写访问密钥名称'
+    if (!parsed.success) {
+      const rawMsg = parsed.error.issues[0]?.message
+      return rawMsg
+        ? localizeContractMessage(rawMsg, activeLocale.value)
+        : t('auth.authorize.keyNameMissing')
+    }
   }
   return null
 })
@@ -351,14 +366,22 @@ const requestFacts = computed<Property[][]>(() => {
   if (!info.value) return []
   return [
     [
-      { key: 'code', label: '确认码', value: formatDeviceUserCode(userCode.value) },
+      {
+        key: 'code',
+        label: t('auth.authorize.codeLabel'),
+        value: formatDeviceUserCode(userCode.value),
+      },
       ...(info.value.clientName
-        ? [{ key: 'machine', label: '终端', value: info.value.clientName }]
+        ? [{ key: 'machine', label: t('auth.authorize.factMachine'), value: info.value.clientName }]
         : []),
       ...(info.value.clientAddress
-        ? [{ key: 'addr', label: '来源地址', value: info.value.clientAddress }]
+        ? [{ key: 'addr', label: t('auth.authorize.factAddr'), value: info.value.clientAddress }]
         : []),
-      { key: 'expires', label: '有效期至', value: formatTime(info.value.expiresAt) },
+      {
+        key: 'expires',
+        label: t('auth.authorize.factExpires'),
+        value: formatTime(info.value.expiresAt),
+      },
     ],
   ]
 })
@@ -370,7 +393,7 @@ async function approve() {
       customEnvError.value ??
       customRealmError.value ??
       customFocusRealmError.value ??
-      '请先修正格式有误的自定义环境或场域'
+      t('auth.authorize.invalidCustomSlug')
     return
   }
   submitting.value = 'approve'
@@ -394,10 +417,10 @@ async function approve() {
     step.value = 'approved'
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
-      restart('该浏览器授权申请已失效或已被处理，请在命令行重新发起。')
+      restart(t('auth.authorize.grantInvalidApprove'))
       return
     }
-    error.value = err instanceof ApiError ? err.message : '批准失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('auth.authorize.approveFailed')
   } finally {
     submitting.value = null
   }
@@ -412,10 +435,10 @@ async function deny() {
     step.value = 'denied'
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
-      restart('该浏览器授权申请已失效或已被处理。')
+      restart(t('auth.authorize.grantInvalidDeny'))
       return
     }
-    error.value = err instanceof ApiError ? err.message : '拒绝失败，请重试'
+    error.value = err instanceof ApiError ? err.message : t('auth.authorize.denyFailed')
   } finally {
     submitting.value = null
   }
@@ -424,17 +447,17 @@ async function deny() {
 
 <template>
   <EntryFrame :wide="step === 'review'">
-    <SectionHeading title="浏览器授权" :level="1" :icon="icons.shieldCheck" />
+    <SectionHeading :title="t('auth.authorize.title')" :level="1" :icon="icons.shieldCheck" />
 
     <template v-if="step === 'code'">
       <NoteLine v-if="notice" class="mt-4" tone="warning">{{ notice }}</NoteLine>
-      <p class="mt-3 text-sm text-muted">输入命令行显示的 8 位确认码，以签发对应的访问密钥。</p>
+      <p class="mt-3 text-sm text-muted">{{ t('auth.authorize.codeIntro') }}</p>
       <form class="mt-4 space-y-4" @submit.prevent="lookup">
-        <UFormField label="确认码" :error="codeError ?? undefined">
+        <UFormField :label="t('auth.authorize.codeLabel')" :error="codeError ?? undefined">
           <UInput
             v-model="codeInput"
             size="lg"
-            placeholder="例如 BCDF-GHJK"
+            :placeholder="t('auth.authorize.codePlaceholder')"
             class="w-full"
             :ui="{ base: 'font-mono uppercase tracking-widest' }"
             autocomplete="off"
@@ -445,7 +468,7 @@ async function deny() {
           />
         </UFormField>
         <UButton type="submit" size="lg" block :trailing-icon="icons.arrowRight" :loading="looking">
-          继续
+          {{ t('common.continue') }}
         </UButton>
       </form>
       <div
@@ -458,7 +481,7 @@ async function deny() {
           variant="ghost"
           :icon="icons.back"
         >
-          返回终端与密钥
+          {{ t('auth.authorize.backToKeys') }}
         </UButton>
         <UButton
           :to="{ name: 'memories' }"
@@ -467,14 +490,14 @@ async function deny() {
           variant="ghost"
           :icon="icons.memories"
         >
-          前往记忆
+          {{ t('auth.authorize.goToMemories') }}
         </UButton>
       </div>
     </template>
 
     <template v-else-if="step === 'review' && info">
       <NoteLine v-if="expired" class="mt-4" tone="error">
-        该确认码已过期，请在命令行重新发起浏览器授权。
+        {{ t('auth.authorize.expiredNotice') }}
         <template #actions>
           <UButton
             size="sm"
@@ -483,7 +506,7 @@ async function deny() {
             :icon="icons.restore"
             @click="restart()"
           >
-            重新输入
+            {{ t('auth.authorize.reenter') }}
           </UButton>
         </template>
       </NoteLine>
@@ -492,7 +515,11 @@ async function deny() {
         <PropertyList :groups="requestFacts" />
 
         <section class="space-y-2.5">
-          <SectionHeading title="签发对象" :level="2" :icon="icons.terminal" />
+          <SectionHeading
+            :title="t('auth.authorize.targetsHeading')"
+            :level="2"
+            :icon="icons.terminal"
+          />
           <div
             v-for="row in rows"
             :key="row.runtimeFamily"
@@ -505,7 +532,7 @@ async function deny() {
             <UInput
               v-model="row.keyName"
               :disabled="!row.selected"
-              placeholder="访问密钥名称"
+              :placeholder="t('auth.authorize.keyNamePlaceholder')"
               class="w-full"
               maxlength="64"
             />
@@ -513,16 +540,20 @@ async function deny() {
         </section>
 
         <section class="space-y-3">
-          <SectionHeading title="终端环境与权限" :level="2" :icon="icons.sliders">
+          <SectionHeading
+            :title="t('auth.authorize.envAndPermHeading')"
+            :level="2"
+            :icon="icons.sliders"
+          >
             <template #hint>
               <Hint>
-                终端环境用于启动加载与召回时匹配系统或自定义主机标识；限定场域是硬边界，仅返回允许场域及通用记忆。
+                {{ t('auth.authorize.envAndPermHint') }}
               </Hint>
             </template>
           </SectionHeading>
 
           <div class="space-y-2">
-            <p class="text-xs font-medium text-muted">终端环境（可选）</p>
+            <p class="text-xs font-medium text-muted">{{ t('auth.authorize.envsLabel') }}</p>
             <div class="flex flex-wrap items-center gap-1.5">
               <UButton
                 v-for="env in envChoices"
@@ -539,8 +570,8 @@ async function deny() {
                 <UInput
                   v-model="customEnv"
                   size="xs"
-                  placeholder="如 home-24"
-                  aria-label="自定义终端环境"
+                  :placeholder="t('auth.authorize.customEnvPlaceholder')"
+                  :aria-label="t('auth.authorize.customEnvAria')"
                   :color="customEnvError ? 'error' : undefined"
                   class="w-36"
                   @keydown.enter="onCustomSlugEnter($event, addCustomEnv)"
@@ -556,7 +587,7 @@ async function deny() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addCustomEnv"
                 >
-                  添加
+                  {{ t('common.add') }}
                 </UButton>
               </div>
             </div>
@@ -564,18 +595,19 @@ async function deny() {
               {{ customEnvError }}
             </p>
             <p class="text-xs text-muted">
-              可填系统名（mac、linux、win）或自定义主机标识（如
-              home-24）。多标签按任一命中；单机专用记忆若需隔离，仅标主机标识。
+              {{ t('auth.authorize.envsHelp') }}
             </p>
           </div>
 
           <div class="space-y-2">
-            <p class="text-xs font-medium text-muted">允许场域边界</p>
+            <p class="text-xs font-medium text-muted">
+              {{ t('auth.authorize.allowedRealmsLabel') }}
+            </p>
             <div>
               <SegmentedChoice
                 v-model="realmMode"
                 :items="realmModeOptions"
-                label="允许场域边界"
+                :label="t('auth.authorize.allowedRealmsLabel')"
                 compact
               />
             </div>
@@ -597,8 +629,8 @@ async function deny() {
                   <UInput
                     v-model="customRealm"
                     size="xs"
-                    placeholder="添加场域"
-                    aria-label="自定义允许场域"
+                    :placeholder="t('auth.authorize.customRealmPlaceholder')"
+                    :aria-label="t('auth.authorize.customRealmAria')"
                     :color="customRealmError ? 'error' : undefined"
                     class="w-36"
                     @keydown.enter="onCustomSlugEnter($event, addCustomRealm)"
@@ -614,7 +646,7 @@ async function deny() {
                     class="shrink-0 whitespace-nowrap"
                     @click="addCustomRealm"
                   >
-                    添加
+                    {{ t('common.add') }}
                   </UButton>
                 </div>
               </div>
@@ -622,16 +654,18 @@ async function deny() {
                 {{ customRealmError }}
               </p>
               <p v-if="!allowedRealms.length" class="text-xs text-muted">
-                未勾选具体场域时等效于「仅通用记忆」，仅可访问未限定场域的通用记忆。
+                {{ t('auth.authorize.scopedEmptyHelp') }}
               </p>
             </div>
             <p v-else-if="realmMode === 'generic'" class="text-xs text-muted">
-              仅可访问未限定场域的通用记忆；托管凭据解析需限定具体场域或选择不限场域。
+              {{ t('auth.authorize.genericHelp') }}
             </p>
           </div>
 
           <div class="space-y-2">
-            <p class="text-xs font-medium text-muted">启动默认场域（可选）</p>
+            <p class="text-xs font-medium text-muted">
+              {{ t('auth.authorize.focusRealmsLabel') }}
+            </p>
             <div class="flex flex-wrap items-center gap-1.5">
               <UButton
                 v-for="realm in focusRealmOptions"
@@ -649,8 +683,8 @@ async function deny() {
                 <UInput
                   v-model="customFocusRealm"
                   size="xs"
-                  placeholder="添加默认场域"
-                  aria-label="自定义启动默认场域"
+                  :placeholder="t('auth.authorize.customFocusPlaceholder')"
+                  :aria-label="t('auth.authorize.customFocusAria')"
                   :color="customFocusRealmError ? 'error' : undefined"
                   class="w-36"
                   @keydown.enter="onCustomSlugEnter($event, addCustomFocusRealm)"
@@ -666,7 +700,7 @@ async function deny() {
                   class="shrink-0 whitespace-nowrap"
                   @click="addCustomFocusRealm"
                 >
-                  添加
+                  {{ t('common.add') }}
                 </UButton>
               </div>
             </div>
@@ -674,39 +708,45 @@ async function deny() {
               {{ customFocusRealmError }}
             </p>
             <NoteLine v-if="outOfScopeFocusRealms.length" tone="warning">
-              默认场域
-              {{ outOfScopeFocusRealms.join('、') }}
-              不在上方允许范围内，启动聚焦仅在允许场域内生效。
+              {{
+                t('auth.authorize.focusOutOfScope', {
+                  realms: outOfScopeFocusRealms.join(t('common.listSep')),
+                })
+              }}
             </NoteLine>
             <p v-else class="text-xs text-muted">
-              仅作会话启动与召回默认聚焦，不放宽上方允许场域。
+              {{ t('auth.authorize.focusHelp') }}
             </p>
           </div>
 
           <div class="space-y-3 pt-1">
             <div class="space-y-1">
-              <USwitch v-model="canWrite" label="允许写入记忆" />
+              <USwitch v-model="canWrite" :label="t('auth.authorize.canWrite')" />
               <p class="text-xs text-muted">
-                关闭后仅可检索记忆，不写入新记忆，也不自动记录会话摘要。
+                {{ t('auth.authorize.canWriteHelp') }}
               </p>
             </div>
             <div class="space-y-1">
-              <USwitch v-model="canResolveCredentials" label="允许解析托管凭据" />
+              <USwitch
+                v-model="canResolveCredentials"
+                :label="t('auth.authorize.canResolveCredentials')"
+              />
               <p class="text-xs text-muted">
-                开启后可通过 <code class="font-mono">kioku run</code> 解析允许场域内的托管凭据。
+                {{ t('auth.authorize.credHelpBefore') }}<code class="font-mono">kioku run</code
+                >{{ t('auth.authorize.credHelpAfter') }}
               </p>
               <p v-if="canResolveCredentials" class="text-xs text-muted">
                 <template v-if="matchingCredentialCount !== null">
-                  按当前场域边界，匹配
-                  <strong class="text-highlighted tabular-nums">{{
+                  {{ t('auth.authorize.matchingCredsBefore')
+                  }}<strong class="text-highlighted tabular-nums">{{
                     matchingCredentialCount
-                  }}</strong>
-                  条托管凭据。
+                  }}</strong
+                  >{{ t('auth.authorize.matchingCredsAfter') }}
                 </template>
                 <template v-else-if="credentialsQuery.isError.value">
-                  暂无法统计当前场域边界内的托管凭据。
+                  {{ t('auth.authorize.matchingCredsError') }}
                 </template>
-                <template v-else>正在统计当前场域边界内的托管凭据…</template>
+                <template v-else>{{ t('auth.authorize.matchingCredsLoading') }}</template>
               </p>
             </div>
           </div>
@@ -734,7 +774,7 @@ async function deny() {
             :disabled="submitting !== null"
             @click="restart()"
           >
-            返回
+            {{ t('common.back') }}
           </UButton>
           <UButton
             type="button"
@@ -745,7 +785,7 @@ async function deny() {
             :disabled="submitting !== null || expired"
             @click="deny"
           >
-            拒绝
+            {{ t('auth.authorize.deny') }}
           </UButton>
           <UButton
             type="button"
@@ -754,7 +794,7 @@ async function deny() {
             :disabled="submitting !== null || expired || Boolean(validationProblem)"
             @click="approve"
           >
-            批准并签发
+            {{ t('auth.authorize.approve') }}
           </UButton>
         </div>
       </div>
@@ -762,7 +802,7 @@ async function deny() {
 
     <template v-else-if="step === 'approved' && approved">
       <div class="mt-4 space-y-4">
-        <NoteLine tone="success">已批准，客户端将在数秒内自动获取访问密钥。</NoteLine>
+        <NoteLine tone="success">{{ t('auth.authorize.approvedNotice') }}</NoteLine>
         <ul class="divide-y divide-default border-y border-default">
           <li
             v-for="item in approved.items"
@@ -775,21 +815,25 @@ async function deny() {
         </ul>
         <div class="flex gap-2">
           <UButton :to="settingsRoute('keys')" color="neutral" variant="outline" :icon="icons.keys">
-            查看访问密钥
+            {{ t('auth.authorize.viewKeys') }}
           </UButton>
-          <UButton :to="{ name: 'memories' }" :icon="icons.memories">前往记忆</UButton>
+          <UButton :to="{ name: 'memories' }" :icon="icons.memories">{{
+            t('auth.authorize.goToMemories')
+          }}</UButton>
         </div>
       </div>
     </template>
 
     <template v-else-if="step === 'denied'">
       <div class="mt-4 space-y-4">
-        <NoteLine tone="warning">已拒绝本次浏览器授权申请。</NoteLine>
+        <NoteLine tone="warning">{{ t('auth.authorize.deniedNotice') }}</NoteLine>
         <div class="flex gap-2">
           <UButton color="neutral" variant="outline" :icon="icons.restore" @click="restart()">
-            处理下一个
+            {{ t('auth.authorize.nextRequest') }}
           </UButton>
-          <UButton :to="{ name: 'memories' }" :icon="icons.memories">返回记忆</UButton>
+          <UButton :to="{ name: 'memories' }" :icon="icons.memories">{{
+            t('auth.authorize.backToMemories')
+          }}</UButton>
         </div>
       </div>
     </template>

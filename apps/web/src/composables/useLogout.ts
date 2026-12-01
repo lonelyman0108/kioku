@@ -6,6 +6,6 @@ export const LOGOUT: InjectionKey<() => Promise<void>> = Symbol('logout')
 
 export function useLogout(): () => Promise<void> {
   const logout = inject(LOGOUT)
-  if (!logout) throw new Error('useLogout 只能在管理界面的外壳里用')
+  if (!logout) throw new Error('useLogout must be used inside ConsoleLayout')
   return logout
 }

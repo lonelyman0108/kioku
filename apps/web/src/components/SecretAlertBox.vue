@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-import { maskSecretSnippet } from '../credentials'
+import { localizeSecretMatchLabel, maskSecretSnippet } from '../credentials'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import type { SecretMatch } from '../secretHint'
 
@@ -16,7 +17,7 @@ const props = withDefaults(
   {
     tone: 'warning',
     title: undefined,
-    actionLabel: '转存为凭据并替换',
+    actionLabel: undefined,
     disabled: false,
   },
 )
@@ -25,12 +26,14 @@ const emit = defineEmits<{
   capture: [match: SecretMatch]
 }>()
 
+const resolvedActionLabel = computed(() => props.actionLabel ?? t('ui.secretAlert.actionLabel'))
+
 const headingText = computed(() => {
   if (props.title) return props.title
   if (props.tone === 'danger') {
-    return `检测到 ${props.matches.length} 处疑似明文凭据，建议先转存为托管凭据并用占位符替换`
+    return t('ui.secretAlert.dangerHeading', { count: props.matches.length })
   }
-  return `正文疑似包含 ${props.matches.length} 处明文凭据，建议改存托管凭据并用占位符替换`
+  return t('ui.secretAlert.warningHeading', { count: props.matches.length })
 })
 </script>
 
@@ -50,7 +53,7 @@ const headingText = computed(() => {
     <ul class="secret-match-list">
       <li v-for="(m, idx) in matches" :key="`${m.start}-${idx}`" class="secret-match-row">
         <span class="secret-match-info">
-          <span class="secret-match-label">{{ m.label }}</span>
+          <span class="secret-match-label">{{ localizeSecretMatchLabel(m.label) }}</span>
           <code class="secret-match-snippet font-mono">{{ maskSecretSnippet(m.match) }}</code>
         </span>
         <slot name="action" :match="m" :index="idx">
@@ -63,7 +66,7 @@ const headingText = computed(() => {
             :disabled="disabled"
             @click="emit('capture', m)"
           >
-            {{ actionLabel }}
+            {{ resolvedActionLabel }}
           </UButton>
         </slot>
       </li>

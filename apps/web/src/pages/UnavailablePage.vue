@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { formatTime } from '../time'
 import { retryNavigation, retryTarget } from '../unavailable'
@@ -31,18 +32,24 @@ const reload = () => window.location.assign(target.value)
 <template>
   <EntryFrame>
     <template v-if="assetsFailed">
-      <SectionHeading title="页面文件已更新" :level="1" :icon="icons.fileWarning" />
+      <SectionHeading
+        :title="t('auth.unavailable.assetsTitle')"
+        :level="1"
+        :icon="icons.fileWarning"
+      />
       <div class="mt-3 space-y-2">
-        <p>服务可能已升级，当前页面的文件已失效。刷新页面后回到之前的页面。</p>
-        <p class="text-muted">刷新页面后仍然失败时，请检查服务进程与反向代理的状态。</p>
+        <p>{{ t('auth.unavailable.assetsDesc') }}</p>
+        <p class="text-muted">{{ t('auth.unavailable.assetsHint') }}</p>
       </div>
-      <UButton class="mt-5" size="lg" block :icon="icons.refresh" @click="reload">刷新页面</UButton>
+      <UButton class="mt-5" size="lg" block :icon="icons.refresh" @click="reload">{{
+        t('auth.unavailable.reloadPage')
+      }}</UButton>
     </template>
     <template v-else>
-      <SectionHeading title="无法连接到服务" :level="1" :icon="icons.serverOff" />
+      <SectionHeading :title="t('auth.unavailable.title')" :level="1" :icon="icons.serverOff" />
       <div class="mt-3 space-y-2">
-        <p>服务可能正在重启或升级，请稍后重试。连接恢复后回到之前的页面。</p>
-        <p class="text-muted">持续无法连接时，请检查服务进程、数据库与反向代理的状态。</p>
+        <p>{{ t('auth.unavailable.desc') }}</p>
+        <p class="text-muted">{{ t('auth.unavailable.hint') }}</p>
       </div>
       <UButton
         class="mt-5"
@@ -52,11 +59,11 @@ const reload = () => window.location.assign(target.value)
         :loading="retrying"
         @click="retry"
       >
-        重试
+        {{ t('common.retry') }}
       </UButton>
       <p v-if="failedAt" class="mt-2 flex items-center gap-1.5 text-muted" role="status">
         <UIcon :name="icons.clock" class="inline-block size-3.5 shrink-0" aria-hidden="true" />
-        <span>仍无法连接（{{ formatTime(failedAt) }}）</span>
+        <span>{{ t('auth.unavailable.stillUnreachable', { time: formatTime(failedAt) }) }}</span>
       </p>
     </template>
   </EntryFrame>

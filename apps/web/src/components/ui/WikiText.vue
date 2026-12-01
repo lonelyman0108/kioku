@@ -2,6 +2,7 @@
 import { computed, getCurrentInstance } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 import { splitWikiLinks, stripInlineMarkdownSegments } from '../../markdown'
 import { entryRoute } from '../../routes'
@@ -69,7 +70,9 @@ const segments = computed<RenderedSegment[]>(() => {
       link: {
         shortId,
         label: alias ?? resolvedTitle ?? shortId,
-        tooltip: resolvedTitle ? `${resolvedTitle}（${shortId}）` : shortId,
+        tooltip: resolvedTitle
+          ? t('markdown.wikiLinkTitle', { title: resolvedTitle, shortId })
+          : shortId,
         missing: props.markMissing && hasTitles && !resolvedTitle,
       },
     }

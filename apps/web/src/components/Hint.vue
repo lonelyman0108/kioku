@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
+import { t } from '../i18n'
 import { icons } from '../icons'
 
 // 长说明收进这里：页面上只留一句话，原理、规则和例外点开才看
-withDefaults(defineProps<{ label?: string }>(), { label: '说明' })
+const props = defineProps<{ label?: string }>()
+const resolvedLabel = computed(() => props.label ?? t('ui.hint.defaultLabel'))
 </script>
 
 <template>
@@ -10,7 +14,7 @@ withDefaults(defineProps<{ label?: string }>(), { label: '说明' })
     <button
       type="button"
       class="inline-flex size-4 cursor-pointer items-center justify-center align-[-0.15em] text-muted hover:text-default pointer-coarse:size-9 pointer-coarse:-m-2.5"
-      :aria-label="label"
+      :aria-label="resolvedLabel"
     >
       <UIcon :name="icons.info" class="inline-block size-3.5 shrink-0" aria-hidden="true" />
     </button>

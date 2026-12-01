@@ -11,6 +11,7 @@ import { useRoute } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootModeLabels, entryKindLabels } from '../labels'
 import {
@@ -28,29 +29,71 @@ const SEARCH_DELAY_MS = 250
 const CREDENTIAL_SEARCH_LIMIT = 10
 
 export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
-  { label: '设置 · 终端与密钥', icon: icons.terminal, to: settingsRoute('keys') },
   {
-    label: '设置 · 模型库',
-    suffix: '渠道与对话、嵌入模型',
+    get label() {
+      return t('search.settings.keys')
+    },
+    icon: icons.terminal,
+    to: settingsRoute('keys'),
+  },
+  {
+    get label() {
+      return t('search.settings.models')
+    },
+    get suffix() {
+      return t('search.settings.modelsSuffix')
+    },
     icon: icons.models,
     to: settingsRoute('models'),
   },
   {
-    label: '设置 · 功能选用',
-    suffix: '嵌入、快速任务、深度整理模型与思考等级',
+    get label() {
+      return t('search.settings.routing')
+    },
+    get suffix() {
+      return t('search.settings.routingSuffix')
+    },
     icon: icons.sliders,
     to: settingsRoute('routing'),
   },
-  { label: '设置 · 定时计划', icon: icons.clock, to: settingsRoute('schedule') },
   {
-    label: '设置 · 调用与用量',
-    suffix: '模型调用记录、用量统计与模型单价',
+    get label() {
+      return t('search.settings.schedule')
+    },
+    icon: icons.clock,
+    to: settingsRoute('schedule'),
+  },
+  {
+    get label() {
+      return t('search.settings.usage')
+    },
+    get suffix() {
+      return t('search.settings.usageSuffix')
+    },
     icon: icons.barChart,
     to: settingsRoute('usage'),
   },
-  { label: '设置 · 账号与登录设备', icon: icons.account, to: settingsRoute('account') },
-  { label: '设置 · 备份与迁移', icon: icons.archive, to: settingsRoute('transfer') },
-  { label: '浏览器授权', icon: icons.shieldCheck, to: { name: 'authorize' } },
+  {
+    get label() {
+      return t('search.settings.account')
+    },
+    icon: icons.account,
+    to: settingsRoute('account'),
+  },
+  {
+    get label() {
+      return t('search.settings.transfer')
+    },
+    icon: icons.archive,
+    to: settingsRoute('transfer'),
+  },
+  {
+    get label() {
+      return t('search.authorize')
+    },
+    icon: icons.shieldCheck,
+    to: { name: 'authorize' },
+  },
 ]
 
 export interface CredentialSearchMatch {
@@ -170,7 +213,7 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
       } catch (err) {
         if (mine !== seq) return
         items.value = null
-        failure.value = err instanceof ApiError ? err.message : '搜索失败，请重试'
+        failure.value = err instanceof ApiError ? err.message : t('search.failed')
       } finally {
         if (mine === seq) loading.value = false
       }
@@ -188,35 +231,43 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
     const list: CommandPaletteGroup<CommandPaletteItem>[] = [
       {
         id: 'capture',
-        label: '快捷操作',
+        label: t('search.group.quickActions'),
         ignoreFilter: true,
         items: [
           {
-            label: query ? `随手记：${query}` : '随手记',
-            suffix: query ? '归并至对应记忆' : '记录习惯、约定或事实更新',
+            label: query
+              ? t('search.action.captureWithQuery', { query })
+              : t('search.action.capture'),
+            suffix: query
+              ? t('search.action.captureWithQuerySuffix')
+              : t('search.action.captureSuffix'),
             icon: icons.capture,
             to: captureRoute(query, baseQuery),
           },
           {
-            label: '新建记忆',
-            suffix: '直接起草一条新记忆',
+            label: t('search.action.newMemory'),
+            suffix: t('search.action.newMemorySuffix'),
             icon: icons.add,
             to: createEntryRoute(baseQuery),
           },
           {
-            label: '新建凭据',
-            suffix: '新增一条加密托管凭据',
+            label: t('search.action.newCredential'),
+            suffix: t('search.action.newCredentialSuffix'),
             icon: icons.credentials,
             to: newCredentialRoute(),
           },
         ],
       },
-      { id: 'pages', label: '页面', items: [...pages.value, ...SETTINGS_SUBPAGES] },
+      {
+        id: 'pages',
+        label: t('search.group.pages'),
+        items: [...pages.value, ...SETTINGS_SUBPAGES],
+      },
     ]
     if (query && matchedCredentials.value.length > 0) {
       list.push({
         id: 'credentials',
-        label: '凭据',
+        label: t('search.group.credentials'),
         ignoreFilter: true,
         items: matchedCredentials.value.map((match) => ({
           label: match.cred.label,
@@ -229,7 +280,7 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
     if (failure.value) {
       list.push({
         id: 'error',
-        label: '搜索失败',
+        label: t('search.group.error'),
         ignoreFilter: true,
         items: [{ label: failure.value, icon: icons.error, disabled: true }],
       })
@@ -237,7 +288,7 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
     if (!items.value) return list
     list.push({
       id: 'entries',
-      label: '记忆',
+      label: t('search.group.memories'),
       ignoreFilter: true,
       items: items.value.map((entry) => ({
         label: entry.title,

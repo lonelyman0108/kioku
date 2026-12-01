@@ -16,6 +16,7 @@ import {
 } from '@kioku/contracts'
 
 import { isTitleOnlyTidy } from './diff'
+import { t } from './i18n'
 
 export type SuggestionRiskLevel = 'high' | 'medium' | 'safe'
 
@@ -381,28 +382,28 @@ export function formatBatchApplyToast(res: BatchApplySuggestionsResponse): {
   if (failed === 0) {
     if (written > 0 && satisfied > 0) {
       return {
-        title: `已批量应用 ${written} 条，另 ${satisfied} 条已满足并自动归档`,
+        title: t('organizeHelper.batchAppliedAndSatisfied', { written, satisfied }),
         color: 'success',
       }
     }
     if (written === 0 && satisfied > 0) {
       return {
-        title: `${satisfied} 条安全建议已满足，已自动归档`,
+        title: t('organizeHelper.batchAllSatisfied', { satisfied }),
         color: 'neutral',
       }
     }
     return {
-      title: `已批量应用 ${written} 条安全建议`,
+      title: t('organizeHelper.batchApplied', { written }),
       color: 'success',
     }
   }
 
   const parts: string[] = []
-  if (written > 0) parts.push(`应用 ${written} 条`)
-  if (satisfied > 0) parts.push(`已满足归档 ${satisfied} 条`)
-  parts.push(`失败 ${failed} 条`)
+  if (written > 0) parts.push(t('organizeHelper.batchPartApplied', { count: written }))
+  if (satisfied > 0) parts.push(t('organizeHelper.batchPartSatisfied', { count: satisfied }))
+  parts.push(t('organizeHelper.batchPartFailed', { count: failed }))
   return {
-    title: `批量应用完成：${parts.join('，')}`,
+    title: t('organizeHelper.batchSummary', { parts: parts.join(t('common.clauseSep')) }),
     ...(firstFailedError ? { description: firstFailedError } : {}),
     color: written + satisfied > 0 ? 'warning' : 'error',
   }

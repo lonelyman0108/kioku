@@ -6,7 +6,14 @@ import {
   type EntrySnapshot,
 } from '@kioku/contracts'
 
-import { bootModeLabels, entryFieldLabels, entryKindLabels, envDisplayName } from './labels'
+import { t } from './i18n'
+import {
+  bootModeLabels,
+  entryFieldLabels,
+  entryKindLabels,
+  entryTabLabels,
+  envDisplayName,
+} from './labels'
 import { runtimeName } from './runtimes'
 import { formatTime } from './time'
 
@@ -431,12 +438,12 @@ export function formatHunkJumpAnnouncement(
   delta: number,
 ): string {
   if (delta > 0 && next < prev) {
-    return `第 ${next + 1} 处，共 ${total} 处（已回到第 1 处）`
+    return t('diff.jumpWrappedFirst', { index: next + 1, total })
   }
   if (delta < 0 && next > prev) {
-    return `第 ${next + 1} 处，共 ${total} 处（已回到第 ${total} 处）`
+    return t('diff.jumpWrappedLast', { index: next + 1, total })
   }
-  return `第 ${next + 1} 处，共 ${total} 处`
+  return t('diff.jumpCurrent', { index: next + 1, total })
 }
 
 export function diffWithStatus(
@@ -532,7 +539,7 @@ function formatList(
 ): string {
   const list = normalizeSlugList(values)
   if (!list.length) return emptyText
-  return (mapper ? list.map(mapper) : list).join('、')
+  return (mapper ? list.map(mapper) : list).join(t('common.listSep'))
 }
 
 // 对比两个历史快照的元数据属性变动（不含正文），用于修复纯元数据变动无对比内容的问题
@@ -542,6 +549,10 @@ export function diffEntrySnapshots(
 ): SnapshotFieldChange[] {
   if (!prev) return []
   const changes: SnapshotFieldChange[] = []
+  const unset = t('diff.unset')
+  const cleared = t('diff.cleared')
+  const unlimited = t('diff.unlimited')
+  const permanent = t('diff.permanent')
   const push = (field: string, before: string, after: string) => {
     changes.push({
       field,
@@ -552,12 +563,12 @@ export function diffEntrySnapshots(
   }
 
   if (prev.title !== curr.title) {
-    push('title', prev.title || '未设置', curr.title || '已清空')
+    push('title', prev.title || unset, curr.title || cleared)
   }
   const prevSummary = prev.summary?.trim() ?? ''
   const currSummary = curr.summary?.trim() ?? ''
   if (prevSummary !== currSummary) {
-    push('summary', prevSummary || '未设置', currSummary || '已清空')
+    push('summary', prevSummary || unset, currSummary || cleared)
   }
   if (prev.bootMode !== undefined || curr.bootMode !== undefined) {
     const prevMode = effectiveBootMode(prev)
@@ -566,12 +577,16 @@ export function diffEntrySnapshots(
       push('bootMode', bootModeLabels[prevMode], bootModeLabels[currMode])
     }
   } else if (prev.isPinned !== curr.isPinned) {
-    push('isPinned', prev.isPinned ? '常驻' : '按需', curr.isPinned ? '常驻' : '按需')
+    push(
+      'isPinned',
+      prev.isPinned ? entryTabLabels.pinned : entryTabLabels.regular,
+      curr.isPinned ? entryTabLabels.pinned : entryTabLabels.regular,
+    )
   }
   const prevDisclosure = prev.disclosure?.trim() ?? ''
   const currDisclosure = curr.disclosure?.trim() ?? ''
   if (prevDisclosure !== currDisclosure) {
-    push('disclosure', prevDisclosure || '未设置', currDisclosure || '已清空')
+    push('disclosure', prevDisclosure || unset, currDisclosure || cleared)
   }
   if (prev.kind !== curr.kind) {
     push('kind', entryKindLabels[prev.kind], entryKindLabels[curr.kind])
@@ -580,7 +595,7 @@ export function diffEntrySnapshots(
   const prevTopics = normalizeSlugList(prev.topics)
   const currTopics = normalizeSlugList(curr.topics)
   if (prevTopics.join('\n') !== currTopics.join('\n')) {
-    push('topics', formatList(prevTopics, '未设置'), formatList(currTopics, '已清空'))
+    push('topics', formatList(prevTopics, unset), formatList(currTopics, cleared))
   }
 
   const prevEnvs = normalizeSlugList(prev.envs)
@@ -588,21 +603,21 @@ export function diffEntrySnapshots(
   if (prevEnvs.join('\n') !== currEnvs.join('\n')) {
     push(
       'envs',
-      formatList(prevEnvs, '不限', envDisplayName),
-      formatList(currEnvs, '不限', envDisplayName),
+      formatList(prevEnvs, unlimited, envDisplayName),
+      formatList(currEnvs, unlimited, envDisplayName),
     )
   }
 
   const prevRealms = normalizeSlugList(prev.realms)
   const currRealms = normalizeSlugList(curr.realms)
   if (prevRealms.join('\n') !== currRealms.join('\n')) {
-    push('realms', formatList(prevRealms, '不限'), formatList(currRealms, '不限'))
+    push('realms', formatList(prevRealms, unlimited), formatList(currRealms, unlimited))
   }
 
   const prevProjects = normalizeSlugList(prev.projects)
   const currProjects = normalizeSlugList(curr.projects)
   if (prevProjects.join('\n') !== currProjects.join('\n')) {
-    push('projects', formatList(prevProjects, '不限'), formatList(currProjects, '不限'))
+    push('projects', formatList(prevProjects, unlimited), formatList(currProjects, unlimited))
   }
 
   const prevRuntimes = normalizeSlugList(prev.runtimes)
@@ -610,16 +625,16 @@ export function diffEntrySnapshots(
   if (prevRuntimes.join('\n') !== currRuntimes.join('\n')) {
     push(
       'runtimes',
-      formatList(prevRuntimes, '不限', runtimeName),
-      formatList(currRuntimes, '不限', runtimeName),
+      formatList(prevRuntimes, unlimited, runtimeName),
+      formatList(currRuntimes, unlimited, runtimeName),
     )
   }
 
   if (prev.validTo !== curr.validTo) {
     push(
       'validTo',
-      prev.validTo ? formatTime(prev.validTo) : '长期有效',
-      curr.validTo ? formatTime(curr.validTo) : '长期有效',
+      prev.validTo ? formatTime(prev.validTo) : permanent,
+      curr.validTo ? formatTime(curr.validTo) : permanent,
     )
   }
 

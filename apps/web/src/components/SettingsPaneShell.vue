@@ -11,6 +11,7 @@ import { reactive, ref, watch, type Ref } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { t } from '../i18n'
 import { ME_KEY, type ReadState } from '../query'
 import type { SaveBarChange } from './ui/SaveBar.vue'
 
@@ -23,8 +24,15 @@ export interface ModelSettingsQueryState extends ReadState {
 
 export const formatProbeMessage = (res: TestModelResponse, suffix = '') =>
   res.ok
-    ? `连接正常（${res.latencyMs} ms${res.dimensions ? `，${res.dimensions} 维` : ''}${suffix}）`
-    : `连接失败：${res.error ?? '未知原因'}${suffix}`
+    ? t('ui.settingsPane.probeOk', {
+        latencyMs: res.latencyMs,
+        dims: res.dimensions ? t('ui.settingsPane.probeDims', { dimensions: res.dimensions }) : '',
+        suffix,
+      })
+    : t('ui.settingsPane.probeFailed', {
+        error: res.error ?? t('ui.settingsPane.probeUnknownReason'),
+        suffix,
+      })
 
 export function useModelProbe<Extra extends Record<string, unknown> = Record<string, never>>() {
   const results = reactive<Record<string, TestModelResponse & Extra>>({})
@@ -44,7 +52,7 @@ export function useModelProbe<Extra extends Record<string, unknown> = Record<str
     try {
       results[key] = Object.assign(await api.testModel(req), extra) as TestModelResponse & Extra
     } catch (err) {
-      const error = err instanceof ApiError ? err.message : '测试失败'
+      const error = err instanceof ApiError ? err.message : t('ui.settingsPane.probeTestFailed')
       results[key] = Object.assign({ ok: false, latencyMs: 0, error }, extra) as TestModelResponse &
         Extra
     } finally {
@@ -120,7 +128,10 @@ export function useModelsSettingsSync(options: {
         color: 'success',
       })
     } catch (err) {
-      toast.add({ title: err instanceof ApiError ? err.message : '保存失败', color: 'error' })
+      toast.add({
+        title: err instanceof ApiError ? err.message : t('common.saveFailed'),
+        color: 'error',
+      })
     } finally {
       saving.value = false
     }
@@ -218,7 +229,7 @@ function onSubmit() {
             variant="ghost"
             :icon="icons.barChart"
             :to="modelUsageRoute()"
-            label="调用与用量"
+            :label="t('ui.settingsPane.usageLink')"
             class="head-usage-link shrink-0 whitespace-nowrap"
           />
           <slot name="actions" />
@@ -260,8 +271,8 @@ function onSubmit() {
           :changes="dirtyChanges"
           :saving="saving"
           :problem="problem"
-          discard-label="重置"
-          save-label="保存更改"
+          :discard-label="t('ui.saveBar.reset')"
+          :save-label="t('ui.saveBar.saveChanges')"
           @discard="emit('discard')"
         />
       </div>

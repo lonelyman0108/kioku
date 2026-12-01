@@ -6,6 +6,8 @@ import {
   type RouteLocationNormalized,
 } from 'vue-router'
 
+import { t } from '../i18n'
+
 export interface UnsavedConfirmOptions {
   title?: string
   detail?: string
@@ -22,35 +24,52 @@ export interface UnsavedConfirmDialogState {
   cancelLabel: string
 }
 
-const DEFAULT_CONFIRM_OPTIONS: Required<Omit<UnsavedConfirmOptions, 'scope'>> = {
-  title: '放弃未保存的修改？',
-  detail: '当前页面有未保存的改动，离开后将丢失。',
-  confirmLabel: '放弃并离开',
-  cancelLabel: '继续编辑',
-}
-
 export const DISCARD_EDIT: UnsavedConfirmOptions = {
-  title: '放弃未保存的编辑内容？',
-  detail: '退出编辑后当前未保存的改动将丢失。',
-  confirmLabel: '放弃修改',
+  get title() {
+    return t('unsaved.edit.title')
+  },
+  get detail() {
+    return t('unsaved.edit.detail')
+  },
+  get confirmLabel() {
+    return t('unsaved.edit.confirm')
+  },
 }
 
 export const DISCARD_DRAFT_OPTIONS: UnsavedConfirmOptions = {
-  title: '放弃未保存的草稿改动？',
-  detail: '退出编辑后当前草稿改动将丢失。',
-  confirmLabel: '放弃修改',
+  get title() {
+    return t('unsaved.draft.title')
+  },
+  get detail() {
+    return t('unsaved.draft.detail')
+  },
+  get confirmLabel() {
+    return t('unsaved.edit.confirm')
+  },
 }
 
 export const DISCARD_CAPTURE_DRAFT_OPTIONS: UnsavedConfirmOptions = {
-  title: '放弃已修改的正文内容？',
-  detail: '切换后当前对正文的修改将丢失。',
-  confirmLabel: '放弃修改',
+  get title() {
+    return t('unsaved.capture.title')
+  },
+  get detail() {
+    return t('unsaved.capture.detail')
+  },
+  get confirmLabel() {
+    return t('unsaved.edit.confirm')
+  },
 }
 
 export const DISCARD_LOGOUT_OPTIONS: UnsavedConfirmOptions = {
-  title: '放弃未保存修改并退出登录？',
-  detail: '当前页面有未保存的改动，退出登录后这些改动将丢失。',
-  confirmLabel: '放弃并退出',
+  get title() {
+    return t('unsaved.logout.title')
+  },
+  get detail() {
+    return t('unsaved.logout.detail')
+  },
+  get confirmLabel() {
+    return t('unsaved.logout.confirm')
+  },
 }
 
 // 管理界面里有没有没保存的修改。编辑器登记自己的状态，离开（切记忆、切页面、退出登录）前统一确认一次；
@@ -59,7 +78,10 @@ export const hasUnsavedChanges = ref(false)
 
 const dialogState = reactive<UnsavedConfirmDialogState>({
   open: false,
-  ...DEFAULT_CONFIRM_OPTIONS,
+  title: '',
+  detail: '',
+  confirmLabel: '',
+  cancelLabel: '',
 })
 
 export const unsavedConfirmState = readonly(dialogState)
@@ -87,10 +109,10 @@ export function cancelUnsavedConfirm(scope?: symbol) {
 // 已有确认弹窗打开时拒绝重入，避免重叠弹窗或排队误触发
 export function confirmDiscardDraft(options: UnsavedConfirmOptions = {}): Promise<boolean> {
   if (pendingResolve || dialogState.open) return Promise.resolve(false)
-  dialogState.title = options.title ?? DEFAULT_CONFIRM_OPTIONS.title
-  dialogState.detail = options.detail ?? DEFAULT_CONFIRM_OPTIONS.detail
-  dialogState.confirmLabel = options.confirmLabel ?? DEFAULT_CONFIRM_OPTIONS.confirmLabel
-  dialogState.cancelLabel = options.cancelLabel ?? DEFAULT_CONFIRM_OPTIONS.cancelLabel
+  dialogState.title = options.title ?? t('unsaved.default.title')
+  dialogState.detail = options.detail ?? t('unsaved.default.detail')
+  dialogState.confirmLabel = options.confirmLabel ?? t('unsaved.default.confirm')
+  dialogState.cancelLabel = options.cancelLabel ?? t('unsaved.default.cancel')
   pendingScope = options.scope
   dialogState.open = true
   return new Promise<boolean>((resolve) => {

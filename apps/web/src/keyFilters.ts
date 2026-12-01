@@ -1,5 +1,6 @@
 import { normalizeSlugList, type ApiKeyView } from '@kioku/contracts'
 
+import { t } from './i18n'
 import { envDisplayName } from './labels'
 import { runtimeName } from './runtimes'
 
@@ -54,32 +55,37 @@ export function buildActiveKeyFilterPills(filter: KeyFilterState): ActiveKeyFilt
   if (filter.runtime !== KEY_FILTER_ALL) {
     pills.push({
       key: 'runtime',
-      label: `客户端：${runtimeName(filter.runtime)}`,
+      label: t('keyFilters.pill.runtime', { value: runtimeName(filter.runtime) }),
       runtimeFamily: filter.runtime,
     })
   }
   if (filter.env !== KEY_FILTER_ALL) {
     pills.push({
       key: 'env',
-      label: `环境：${envDisplayName(filter.env)}`,
+      label: t('keyFilters.pill.env', { value: envDisplayName(filter.env) }),
     })
   }
   if (filter.realm !== KEY_FILTER_ALL) {
     const realmLabel =
       filter.realm === KEY_REALM_UNRESTRICTED
-        ? '不限场域'
+        ? t('keyFilters.realm.unrestricted')
         : filter.realm === KEY_REALM_GENERIC
-          ? '仅通用记忆'
+          ? t('keyFilters.realm.generic')
           : filter.realm
     pills.push({
       key: 'realm',
-      label: `场域：${realmLabel}`,
+      label: t('keyFilters.pill.realm', { value: realmLabel }),
     })
   }
   if (filter.permission !== 'all') {
     pills.push({
       key: 'permission',
-      label: `权限：${filter.permission === 'credentials' ? '可解析凭据' : '只读'}`,
+      label: t('keyFilters.pill.permission', {
+        value:
+          filter.permission === 'credentials'
+            ? t('keyFilters.permission.credentials')
+            : t('keyFilters.permission.readonly'),
+      }),
     })
   }
   return pills
@@ -157,68 +163,95 @@ export function buildKeyFilterOptions(keys: readonly ApiKeyView[]): {
   const runtimes: KeyFilterOption[] = [
     {
       value: KEY_FILTER_ALL,
-      label: `全部客户端（${keys.length}）`,
-      shortLabel: '全部客户端',
+      label: t('keyFilters.allRuntimesCount', { count: keys.length }),
+      shortLabel: t('keyFilters.allRuntimes'),
       count: keys.length,
     },
     ...[...runtimeCounts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([value, count]) => ({
         value,
-        label: `${runtimeName(value)}（${count}）`,
+        label: t('keyFilters.itemCount', { label: runtimeName(value), count }),
         shortLabel: runtimeName(value),
         count,
       })),
   ]
 
   const envs: KeyFilterOption[] = [
-    { value: KEY_FILTER_ALL, label: '全部环境', shortLabel: '全部环境', count: keys.length },
+    {
+      value: KEY_FILTER_ALL,
+      label: t('keyFilters.allEnvs'),
+      shortLabel: t('keyFilters.allEnvs'),
+      count: keys.length,
+    },
     ...[...envCounts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([value, count]) => ({
         value,
-        label: `${envDisplayName(value)}（${count}）`,
+        label: t('keyFilters.itemCount', { label: envDisplayName(value), count }),
         shortLabel: envDisplayName(value),
         count,
       })),
   ]
 
   const realms: KeyFilterOption[] = [
-    { value: KEY_FILTER_ALL, label: '全部场域', shortLabel: '全部场域', count: keys.length },
+    {
+      value: KEY_FILTER_ALL,
+      label: t('keyFilters.allRealms'),
+      shortLabel: t('keyFilters.allRealms'),
+      count: keys.length,
+    },
     {
       value: KEY_REALM_UNRESTRICTED,
-      label: unrestrictedCount > 0 ? `不限场域（${unrestrictedCount}）` : '不限场域',
-      shortLabel: '不限场域',
+      label:
+        unrestrictedCount > 0
+          ? t('keyFilters.realm.unrestrictedCount', { count: unrestrictedCount })
+          : t('keyFilters.realm.unrestricted'),
+      shortLabel: t('keyFilters.realm.unrestricted'),
       count: unrestrictedCount,
     },
     {
       value: KEY_REALM_GENERIC,
-      label: genericCount > 0 ? `仅通用记忆（${genericCount}）` : '仅通用记忆',
-      shortLabel: '仅通用记忆',
+      label:
+        genericCount > 0
+          ? t('keyFilters.realm.genericCount', { count: genericCount })
+          : t('keyFilters.realm.generic'),
+      shortLabel: t('keyFilters.realm.generic'),
       count: genericCount,
     },
     ...[...realmCounts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([value, count]) => ({
         value,
-        label: `${value}（${count}）`,
+        label: t('keyFilters.itemCount', { label: value, count }),
         shortLabel: value,
         count,
       })),
   ]
 
   const permissions: KeyFilterOption[] = [
-    { value: 'all', label: '全部权限', shortLabel: '全部权限', count: keys.length },
+    {
+      value: 'all',
+      label: t('keyFilters.allPermissions'),
+      shortLabel: t('keyFilters.allPermissions'),
+      count: keys.length,
+    },
     {
       value: 'credentials',
-      label: credentialCount > 0 ? `可解析凭据（${credentialCount}）` : '可解析凭据',
-      shortLabel: '可解析凭据',
+      label:
+        credentialCount > 0
+          ? t('keyFilters.permission.credentialsCount', { count: credentialCount })
+          : t('keyFilters.permission.credentials'),
+      shortLabel: t('keyFilters.permission.credentials'),
       count: credentialCount,
     },
     {
       value: 'readonly',
-      label: readonlyCount > 0 ? `只读（${readonlyCount}）` : '只读',
-      shortLabel: '只读',
+      label:
+        readonlyCount > 0
+          ? t('keyFilters.permission.readonlyCount', { count: readonlyCount })
+          : t('keyFilters.permission.readonly'),
+      shortLabel: t('keyFilters.permission.readonly'),
       count: readonlyCount,
     },
   ]

@@ -58,8 +58,9 @@ export function resolveFilterEscapeAction(
 </script>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { t } from '../../i18n'
 import { icons } from '../../icons'
 
 const props = withDefaults(
@@ -81,18 +82,24 @@ const props = withDefaults(
   {
     inputId: undefined,
     inputName: 'q',
-    placeholder: '筛选…',
-    inputAriaLabel: '筛选列表',
-    barAriaLabel: '列表筛选',
+    placeholder: undefined,
+    inputAriaLabel: undefined,
+    barAriaLabel: undefined,
     railToggle: false,
-    railToggleLabel: '目录',
+    railToggleLabel: undefined,
     showMetaRow: true,
     showClear: false,
-    clearLabel: '清除筛选',
+    clearLabel: undefined,
     showPills: false,
     slashShortcut: true,
   },
 )
+
+const resolvedPlaceholder = computed(() => props.placeholder ?? t('ui.filter.placeholder'))
+const resolvedInputAriaLabel = computed(() => props.inputAriaLabel ?? t('ui.filter.inputAria'))
+const resolvedBarAriaLabel = computed(() => props.barAriaLabel ?? t('ui.filter.barAria'))
+const resolvedRailToggleLabel = computed(() => props.railToggleLabel ?? t('ui.filter.railToggle'))
+const resolvedClearLabel = computed(() => props.clearLabel ?? t('common.clearFilters'))
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -151,7 +158,7 @@ defineExpose({ focus: focusInput })
 </script>
 
 <template>
-  <header ref="rootRef" class="list-filter-bar" :aria-label="barAriaLabel">
+  <header ref="rootRef" class="list-filter-bar" :aria-label="resolvedBarAriaLabel">
     <div class="lfb-search-row">
       <div class="lfb-input-wrap">
         <UIcon :name="icons.search" class="k-icon-14 k-icon-muted" aria-hidden="true" />
@@ -161,8 +168,8 @@ defineExpose({ focus: focusInput })
           type="text"
           :name="inputName"
           :value="modelValue"
-          :placeholder="placeholder"
-          :aria-label="inputAriaLabel"
+          :placeholder="resolvedPlaceholder"
+          :aria-label="resolvedInputAriaLabel"
           autocomplete="off"
           spellcheck="false"
           class="lfb-input"
@@ -173,7 +180,7 @@ defineExpose({ focus: focusInput })
           v-if="modelValue"
           type="button"
           class="lfb-clear-input"
-          aria-label="清除搜索"
+          :aria-label="t('ui.filter.clearSearch')"
           @click="clearSearch"
         >
           <UIcon :name="icons.cancel" class="k-icon-13" aria-hidden="true" />
@@ -196,7 +203,7 @@ defineExpose({ focus: focusInput })
           class="lfb-rail-toggle shrink-0 whitespace-nowrap"
           @click="emit('openRail')"
         >
-          {{ railToggleLabel }}
+          {{ resolvedRailToggleLabel }}
         </UButton>
         <slot name="meta" />
       </div>
@@ -211,7 +218,7 @@ defineExpose({ focus: focusInput })
           class="shrink-0 whitespace-nowrap"
           @click="emit('clear')"
         >
-          {{ clearLabel }}
+          {{ resolvedClearLabel }}
         </UButton>
         <slot name="meta-actions" />
       </div>
