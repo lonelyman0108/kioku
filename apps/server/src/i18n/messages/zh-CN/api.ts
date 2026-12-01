@@ -271,6 +271,8 @@ export const zhCNApiMessages = {
   'memory.versionConflictTidyPreview': '版本冲突：当前版本为 {version}，请重新生成规范预览后再应用',
   'memory.episodeCannotPin': '会话摘要不能直接标为常驻，请先提炼为正式记忆',
   'memory.episodeCannotTidy': '会话摘要不支持直接规范整理',
+  'memory.markCheckedConsoleOnly': '只有管理界面允许将会话摘要标记为已整理',
+  'memory.markCheckedEpisodeOnly': '仅会话摘要支持标记为已整理',
   'memory.patchFailed': '局部补丁应用失败：{reason}',
   'memory.permanentDeleteConsoleOnly': '只有管理界面允许永久删除',
   'memory.notInTrash': '该词条未在回收站中',

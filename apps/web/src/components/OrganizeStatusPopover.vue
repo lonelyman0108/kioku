@@ -5,6 +5,7 @@ import type {
   DreamOutcome,
   DreamState,
   OrganizeModelSummary,
+  StandardPendingSummary,
 } from '@kioku/contracts'
 import { computed } from 'vue'
 
@@ -12,23 +13,28 @@ import { useNow } from '../composables/useNow'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels, reasoningEffortLabels } from '../labels'
+import { formatCatchupBadge, type OrganizeScheduleItem } from '../organizeTriggers'
 import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatScheduledTime, formatScheduleInterval, formatTime } from '../time'
-import type { OrganizeScheduleItem } from './OrganizeIndexRail.vue'
 
-const props = defineProps<{
-  state: DreamState | null
-  organizeModel: OrganizeModelSummary | null
-  hasChatModel: boolean
-  meLoaded: boolean
-  tidyPendingCount: number
-  scheduleItems: readonly OrganizeScheduleItem[]
-  progressPercent: number
-  latestFailedItems: readonly DreamFailedItem[]
-  latestRetryableShortIds: readonly string[]
-  retryFailedBusy: boolean
-  retryFailedDisabled: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    state: DreamState | null
+    organizeModel: OrganizeModelSummary | null
+    hasChatModel: boolean
+    meLoaded: boolean
+    tidyPendingCount: number
+    standardPending?: StandardPendingSummary | null
+    queuedCount?: number
+    scheduleItems: readonly OrganizeScheduleItem[]
+    progressPercent: number
+    latestFailedItems: readonly DreamFailedItem[]
+    latestRetryableShortIds: readonly string[]
+    retryFailedBusy: boolean
+    retryFailedDisabled: boolean
+  }>(),
+  { standardPending: null, queuedCount: 0 },
+)
 
 const failedDetailsOpen = defineModel<boolean>('failedDetailsOpen', { default: false })
 
@@ -44,6 +50,16 @@ const activeRunningMode = computed<DreamMode>(
   () => progress.value?.mode ?? props.state?.activeTask?.mode ?? 'standard',
 )
 const recentRuns = computed(() => (props.state?.recentRuns ?? []).slice(0, 3))
+const effectiveQueuedCount = computed(() => props.queuedCount || props.state?.queued?.length || 0)
+const standardSchedule = computed(
+  () => props.scheduleItems.find((item) => item.mode === 'standard') ?? null,
+)
+const standardCatchupBadge = computed(() =>
+  formatCatchupBadge(
+    standardSchedule.value?.catchupActive,
+    standardSchedule.value?.catchupPausedReason,
+  ),
+)
 const hasActiveOrganizeModel = computed(() =>
   props.organizeModel
     ? props.organizeModel.configured && props.organizeModel.providerEnabled
@@ -163,12 +179,46 @@ function onRetryClick() {
           <span class="text-xs font-semibold text-muted">{{
             t('organize.popover.scheduleAndPending')
           }}</span>
-          <span
-            class="k-tag compact-tag tabular-nums"
-            :class="tidyPendingCount > 0 ? 'is-warn' : 'is-neutral'"
-          >
-            {{ t('organize.popover.pendingTidyCount', { count: tidyPendingCount }) }}
+          <span v-if="effectiveQueuedCount > 0" class="k-tag is-info compact-tag tabular-nums">
+            {{ t('organize.popover.queuedTasksCount', { count: effectiveQueuedCount }) }}
           </span>
+        </div>
+
+        <div class="backlog-strip flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <span
+              v-if="standardPending"
+              class="k-tag compact-tag"
+              :class="standardPending.total > 0 ? 'is-warn' : 'is-neutral'"
+            >
+              {{ t('organize.popover.pendingStandardCount', { count: standardPending.total }) }}
+            </span>
+            <span
+              class="k-tag compact-tag"
+              :class="tidyPendingCount > 0 ? 'is-warn' : 'is-neutral'"
+            >
+              {{ t('organize.popover.pendingTidyCount', { count: tidyPendingCount }) }}
+            </span>
+            <span
+              v-if="standardCatchupBadge"
+              class="k-tag compact-tag"
+              :class="standardCatchupBadge.tone"
+            >
+              {{ standardCatchupBadge.label }}
+            </span>
+          </div>
+          <p v-if="standardPending" class="m-0 text-xs text-muted tabular-nums">
+            {{
+              t('organize.popover.pendingStandardBreakdown', {
+                entries: standardPending.entries,
+                episodes: standardPending.episodes,
+              })
+            }}{{
+              standardPending.cooldown > 0
+                ? t('organize.popover.pendingCooldownSuffix', { count: standardPending.cooldown })
+                : ''
+            }}
+          </p>
         </div>
 
         <ul
@@ -364,13 +414,23 @@ function onRetryClick() {
                       })
                 }}
               </span>
-              <time
-                class="shrink-0 text-dimmed"
-                :datetime="run.createdAt"
-                :title="formatTime(run.createdAt)"
-              >
-                {{ formatRelative(run.createdAt, now) }}
-              </time>
+              <span class="inline-flex shrink-0 items-center gap-2">
+                <time
+                  class="text-dimmed"
+                  :datetime="run.createdAt"
+                  :title="formatTime(run.createdAt)"
+                >
+                  {{ formatRelative(run.createdAt, now) }}
+                </time>
+                <RouterLink
+                  v-if="run.id && run.id !== run.createdAt"
+                  :to="modelUsageRoute({ dreamRunId: run.id })"
+                  class="model-link text-xs text-primary"
+                  @click="emit('close')"
+                >
+                  {{ t('organize.popover.viewRunUsage') }}
+                </RouterLink>
+              </span>
             </div>
           </li>
         </ul>

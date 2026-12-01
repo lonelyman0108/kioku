@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type {
   DreamFailedItem,
-  DreamMode,
   DreamState,
   DreamSuggestionKind,
   OrganizeModelSummary,
+  StandardPendingSummary,
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, watch } from 'vue'
@@ -12,25 +12,18 @@ import { computed, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamKindIcons, dreamKindLabels, dreamModeLabels } from '../labels'
+import { STANDARD_CATCHUP_MENU_THRESHOLD, type OrganizeScheduleItem } from '../organizeTriggers'
 import { settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
+
+export type { OrganizeScheduleItem }
 
 export type OrganizeScopeFilter = 'all' | 'review' | 'safe'
 
 export interface OrganizeKindOption {
   kind: DreamSuggestionKind
   count: number
-}
-
-export interface OrganizeScheduleItem {
-  mode: DreamMode
-  label: string
-  icon: string
-  enabled: boolean
-  intervalHours: number
-  lastRunAt: string | null
-  nextRunAt: string | null
 }
 
 const props = withDefaults(
@@ -42,6 +35,7 @@ const props = withDefaults(
     safeCount: number
     nonZeroKinds: readonly OrganizeKindOption[]
     tidyPendingCount: number
+    standardPending?: StandardPendingSummary | null
     hasChatModel: boolean
     meLoaded: boolean
     state: DreamState | null
@@ -57,6 +51,8 @@ const props = withDefaults(
     standardBusy: boolean
     standardLabel: string
     standardDisabled: boolean
+    standardMenuItems?: DropdownMenuItem[][]
+    standardMenuDisabled?: boolean
     tidySingleDisabled: boolean
     tidyMenuDisabled: boolean
     crossMemoryDisabled: boolean
@@ -67,7 +63,13 @@ const props = withDefaults(
     tidyMenuItems: DropdownMenuItem[][]
     inDrawer?: boolean
   }>(),
-  { organizeModel: null, inDrawer: false },
+  {
+    standardPending: null,
+    organizeModel: null,
+    standardMenuItems: () => [],
+    standardMenuDisabled: false,
+    inDrawer: false,
+  },
 )
 
 const emit = defineEmits<{
@@ -96,6 +98,12 @@ watch(
 )
 
 const progress = computed(() => props.state?.progress ?? null)
+const standardPendingTotal = computed(() => props.standardPending?.total ?? 0)
+const showStandardMenu = computed(
+  () =>
+    standardPendingTotal.value > STANDARD_CATCHUP_MENU_THRESHOLD &&
+    (props.standardMenuItems[0]?.length ?? 0) > 0,
+)
 const hasEnabledSchedule = computed(() => props.scheduleItems.some((item) => item.enabled))
 const progressSummaryText = computed(() => {
   const p = progress.value
@@ -246,18 +254,57 @@ function openFailureDetailsPopover() {
           </UButton>
         </template>
         <template v-else>
+          <UDropdownMenu
+            v-if="showStandardMenu"
+            :items="standardMenuItems"
+            :content="{ align: 'start', side: inDrawer ? 'bottom' : 'right', sideOffset: 6 }"
+            :ui="{ content: 'min-w-52' }"
+          >
+            <UButton
+              size="xs"
+              color="primary"
+              variant="solid"
+              :icon="icons.sparkles"
+              :loading="standardBusy && standardMenuDisabled"
+              :disabled="standardMenuDisabled"
+              :title="t('organize.rail.standardTooltip')"
+              block
+              class="justify-start gap-1.5 px-2 py-1"
+            >
+              <span>{{ standardLabel || dreamModeLabels.standard }}</span>
+              <template #trailing>
+                <span class="rail-action-right ms-auto">
+                  <span class="k-tag pending-chip is-on-solid tabular-nums">{{
+                    standardPendingTotal
+                  }}</span>
+                  <UIcon
+                    :name="inDrawer ? icons.chevronDown : icons.chevronRight"
+                    class="k-icon-12 rail-action-caret is-on-solid"
+                    aria-hidden="true"
+                  />
+                </span>
+              </template>
+            </UButton>
+          </UDropdownMenu>
           <UButton
+            v-else
             size="xs"
             color="primary"
             variant="solid"
             :icon="icons.sparkles"
             :loading="standardBusy"
             :disabled="standardDisabled"
+            :title="t('organize.rail.standardTooltip')"
             block
             class="justify-start gap-1.5 px-2 py-1"
             @click="emit('runStandard')"
           >
-            {{ standardLabel || dreamModeLabels.standard }}
+            <span>{{ standardLabel || dreamModeLabels.standard }}</span>
+            <template v-if="standardPendingTotal > 0" #trailing>
+              <span class="k-tag pending-chip is-on-solid ms-auto tabular-nums">
+                {{ standardPendingTotal }}
+              </span>
+            </template>
           </UButton>
 
           <UDropdownMenu
@@ -507,6 +554,8 @@ function openFailureDetailsPopover() {
             :has-chat-model="hasChatModel"
             :me-loaded="meLoaded"
             :tidy-pending-count="tidyPendingCount"
+            :standard-pending="standardPending"
+            :queued-count="queuedCount"
             :schedule-items="scheduleItems"
             :progress-percent="progressPercent"
             :latest-failed-items="latestFailedItems"
@@ -546,11 +595,20 @@ function openFailureDetailsPopover() {
 .rail-action-caret {
   color: var(--ui-text-dimmed);
 }
+.rail-action-caret.is-on-solid {
+  color: var(--ui-text-inverted);
+  opacity: 0.85;
+}
 .pending-chip {
   min-height: auto;
   padding: 0 5px;
   font-weight: 600;
   line-height: 1.3;
+}
+.pending-chip.is-on-solid {
+  border-color: color-mix(in srgb, var(--ui-text-inverted) 35%, transparent);
+  background: color-mix(in srgb, var(--ui-text-inverted) 16%, transparent);
+  color: var(--ui-text-inverted);
 }
 
 /* 底部调度与状态微条 */

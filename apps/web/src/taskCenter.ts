@@ -150,6 +150,9 @@ export function formatDreamTaskScope(
       ? t('taskCenter.scope.crossIncremental')
       : t('taskCenter.scope.crossFull')
   }
+  if (params?.all) return t('taskCenter.scope.standardAll')
+  const count = params?.limit ?? targetCount
+  if (count && count > 0) return t('taskCenter.scope.standardBatch', { count })
   return t('taskCenter.scope.standard')
 }
 

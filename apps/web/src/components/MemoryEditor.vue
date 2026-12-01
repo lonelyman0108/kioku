@@ -57,6 +57,7 @@ import {
   eventTypeLabels,
 } from '../labels'
 import {
+  buildCredentialLinks,
   splitWikiLinks,
   stripInlineMarkdown,
   type CredentialLinks,
@@ -98,6 +99,7 @@ import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
+import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
@@ -1423,41 +1425,27 @@ const organizeMenuItems = computed<DropdownMenuItem[][]>(() =>
       ],
 )
 
-// 手机端阅读态顶栏「更多」菜单，将次级操作收拢释放首屏空间
+const episodeActionsRef = ref<InstanceType<typeof MemoryEpisodeActions> | null>(null)
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const e = entry.value
   if (!e) return []
-  const primaryGroup: DropdownMenuItem[] = []
-  if (!isDeleted.value && e.kind === 'episode') {
-    primaryGroup.push({
-      label: te('promoteEpisode'),
-      icon: icons.promote,
-      disabled: quickBusy.value,
-      onSelect: () => void promoteEpisode(),
-    })
-  }
-  primaryGroup.push({ label: te('history'), icon: icons.history, onSelect: () => openHistory() })
-  if (isDeleted.value) {
-    primaryGroup.push({
-      label: te('recover'),
-      icon: icons.undelete,
-      disabled: restoring.value,
-      onSelect: () => void restoreFromTrash(),
-    })
-  }
-  const dangerGroup: DropdownMenuItem[] = [
-    {
-      label: isDeleted.value ? te('deletePermanent') : t('common.delete'),
-      icon: icons.remove,
-      color: 'error',
-      disabled: quickBusy.value,
-      onSelect: () => {
-        deleteModal.value = isDeleted.value ? 'permanent' : 'soft'
-        deleteError.value = null
-      },
-    },
-  ]
-  return [primaryGroup, dangerGroup]
+  return buildMobileMoreMenuItems({
+    kind: e.kind,
+    dreamChecked: Boolean(e.dreamChecked),
+    isDeleted: isDeleted.value,
+    hasChatModel: hasChatModel.value,
+    busy: quickBusy.value,
+    restoring: restoring.value,
+    onPromote: () => void promoteEpisode(),
+    onOrganizeEpisode: () => void episodeActionsRef.value?.organizeNow(),
+    onMarkChecked: () => void episodeActionsRef.value?.markChecked(),
+    onOpenHistory: () => openHistory(),
+    onRestore: () => void restoreFromTrash(),
+    onDelete: () => (
+      (deleteModal.value = isDeleted.value ? 'permanent' : 'soft'),
+      (deleteError.value = null)
+    ),
+  })
 })
 
 function onSingleTidyApplied(updated: EntryDetailResponse) {
@@ -1505,35 +1493,12 @@ const wikiLinks = computed<WikiLinkTargets>(() => ({
   href: (sid) => router.resolve(entryRoute(sid)).href,
 }))
 
-const credentialLinks = computed<CredentialLinks>(() => {
-  const bySlug = new Map<string, { slug: string; label: string | null; available: boolean }>()
-  const byRef = new Map<
-    string,
-    { slug: string; field: string | null; label: string | null; available: boolean }
-  >()
-  for (const refItem of detail.value?.credentialRefs ?? []) {
-    const field = refItem.field ?? null
-    byRef.set(`${refItem.slug}#${field ?? ''}`, {
-      slug: refItem.slug,
-      field,
-      label: refItem.label,
-      available: refItem.available,
-    })
-    const existing = bySlug.get(refItem.slug)
-    if (!existing || !refItem.available) {
-      bySlug.set(refItem.slug, {
-        slug: refItem.slug,
-        label: refItem.label,
-        available: refItem.available,
-      })
-    }
-  }
-  return {
-    bySlug,
-    byRef,
-    href: (slug) => router.resolve(credentialRoute(slug)).href,
-  }
-})
+const credentialLinks = computed<CredentialLinks>(() =>
+  buildCredentialLinks(
+    detail.value?.credentialRefs,
+    (slug) => router.resolve(credentialRoute(slug)).href,
+  ),
+)
 
 const missingCredentialRefs = computed(() =>
   (detail.value?.credentialRefs ?? []).filter((r) => !r.available),
@@ -1845,6 +1810,20 @@ defineExpose({
               <span v-if="entry.kind === 'episode'" class="k-tag is-info">
                 <span class="rail-swatch dashed" aria-hidden="true" />
                 {{ te('episodeTag') }}
+              </span>
+              <span
+                v-if="entry.kind === 'episode' && entry.dreamChecked !== undefined"
+                class="k-tag"
+                :class="entry.dreamChecked ? 'is-ok' : 'is-warn'"
+              >
+                <UIcon
+                  :name="entry.dreamChecked ? icons.checkCircle : icons.tasksIdle"
+                  class="k-icon-12"
+                  aria-hidden="true"
+                />
+                <span>{{
+                  te(entry.dreamChecked ? 'episodeCheckedTag' : 'episodeUncheckedTag')
+                }}</span>
               </span>
               <span v-if="isDeleted" class="k-tag is-err">
                 <UIcon :name="icons.remove" class="k-icon-12" aria-hidden="true" />
@@ -2165,15 +2144,16 @@ defineExpose({
           </div>
 
           <div class="head-actions">
-            <UButton
-              v-if="!isDeleted && entry.kind === 'episode'"
-              size="sm"
-              :icon="icons.promote"
-              :loading="quickBusy"
-              @click="promoteEpisode"
-            >
-              {{ te('promoteEpisode') }}
-            </UButton>
+            <MemoryEpisodeActions
+              v-if="!isDeleted && entry.kind === 'episode' && detailQuery.data.value"
+              ref="episodeActionsRef"
+              :detail="detailQuery.data.value"
+              :has-chat-model="hasChatModel"
+              :disabled="quickBusy"
+              :promoting="quickBusy"
+              @promote="promoteEpisode"
+              @changed="emit('changed', $event)"
+            />
             <UButton
               v-if="!isDeleted"
               size="sm"

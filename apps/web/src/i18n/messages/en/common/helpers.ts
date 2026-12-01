@@ -97,6 +97,8 @@ export const enCommonHelpersMessages = {
   'taskCenter.scope.crossIncremental': 'Incremental scope',
   'taskCenter.scope.crossFull': 'Full library',
   'taskCenter.scope.standard': 'Recent summaries & new memories',
+  'taskCenter.scope.standardAll': 'Catch up all pending',
+  'taskCenter.scope.standardBatch': 'Batch of {count}',
   'taskCenter.failedItemDetail': '{label}: {reason}',
   'taskCenter.dream.failedDefault': 'An error occurred during execution',
   'taskCenter.dream.cancelledWithSuggestions': 'Cancelled · kept {count} pending suggestions',

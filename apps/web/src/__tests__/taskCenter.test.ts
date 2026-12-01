@@ -591,6 +591,8 @@ describe('taskCenter', () => {
     expect(normalizeDreamRunParams({})).toBeUndefined()
 
     expect(formatDreamTaskScope('standard')).toBe('近期会话摘要与新记忆')
+    expect(formatDreamTaskScope('standard', { all: true })).toBe('追平全部待整理')
+    expect(formatDreamTaskScope('standard', { limit: 48 })).toBe('本批 48 条')
     expect(formatDreamTaskScope('tidy', { all: true })).toBe('全部待规范记忆')
     expect(formatDreamTaskScope('tidy', { limit: 20, pinnedFirst: true })).toBe(
       '本批 20 条 · 常驻优先',

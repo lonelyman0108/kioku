@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
   ENTRY_TABS,
+  EPISODE_STATES,
   PINNED_GROUPS,
   PROJECT_SCOPES,
   type EntryDetailResponse,
   type EntryListResponse,
   type EntryTab,
+  type EpisodeState,
   type PinnedGroup,
   type ProjectScope,
 } from '@kioku/contracts'
@@ -27,7 +29,7 @@ import ConsequenceModal from '../components/ConsequenceModal.vue'
 import CreateMemoryModal from '../components/CreateMemoryModal.vue'
 import MemoryEditor from '../components/MemoryEditor.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
-import MemoryList from '../components/MemoryList.vue'
+import MemoryList, { type EpisodeBatchAction } from '../components/MemoryList.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
@@ -71,6 +73,11 @@ const pinnedGroup = computed<PinnedGroup | null>(() => {
   const raw = textQuery('pinnedGroup')
   return raw && (PINNED_GROUPS as readonly string[]).includes(raw) ? (raw as PinnedGroup) : null
 })
+const episodeState = computed<EpisodeState | null>(() => {
+  if (tab.value !== 'episodes') return null
+  const raw = textQuery('episodeState')
+  return raw && (EPISODE_STATES as readonly string[]).includes(raw) ? (raw as EpisodeState) : null
+})
 const env = computed(() => textQuery('env'))
 const realm = computed(() => textQuery('realm'))
 const project = computed(() => textQuery('project'))
@@ -100,6 +107,7 @@ const entriesQuery = useInfiniteQuery({
         {
           tab: tab.value,
           pinnedGroup: tab.value === 'pinned' ? (pinnedGroup.value ?? undefined) : undefined,
+          episodeState: tab.value === 'episodes' ? (episodeState.value ?? undefined) : undefined,
           limit: tab.value === 'pinned' && pinnedGroup.value === 'global_full' ? 100 : undefined,
           q: routeSearch.value || undefined,
           env: env.value ?? undefined,
@@ -252,6 +260,7 @@ function setTab(next: EntryTab) {
     withQuery({
       tab: next === 'all' ? null : next,
       pinnedGroup: null,
+      episodeState: null,
     }),
   )
 }
@@ -262,6 +271,18 @@ function setPinnedGroup(value: PinnedGroup | null) {
     withQuery({
       ...(value !== null ? { tab: 'pinned' } : {}),
       pinnedGroup: value,
+      episodeState: null,
+    }),
+  )
+}
+
+function setEpisodeState(value: EpisodeState | null) {
+  railOpen.value = false
+  void router.replace(
+    withQuery({
+      ...(value !== null ? { tab: 'episodes' } : {}),
+      pinnedGroup: null,
+      episodeState: value,
     }),
   )
 }
@@ -299,6 +320,7 @@ function resetAllFilters() {
     withQuery({
       q: null,
       pinnedGroup: null,
+      episodeState: null,
       env: null,
       realm: null,
       project: null,
@@ -314,19 +336,111 @@ function invalidateEntries() {
   void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
 }
 
-interface PendingBatchOrganize {
-  mode: 'tidy' | 'cross_memory'
-  shortIds: string[]
-}
+type PendingBatchAction =
+  | { kind: 'dream'; mode: 'tidy' | 'cross_memory' | 'standard'; shortIds: string[] }
+  | { kind: 'trash_episodes'; shortIds: string[] }
 
-const pendingBatch = ref<PendingBatchOrganize | null>(null)
+const pendingBatch = ref<PendingBatchAction | null>(null)
 const batchError = ref<string | null>(null)
 
 function onBatchOrganize(mode: 'tidy' | 'cross_memory', shortIds: string[]) {
   if (batchBusy.value || shortIds.length < 2) return
   batchError.value = null
-  pendingBatch.value = { mode, shortIds }
+  pendingBatch.value = { kind: 'dream', mode, shortIds }
 }
+
+async function runBatchMarkEpisodesChecked(shortIds: readonly string[]) {
+  if (batchBusy.value || shortIds.length < 1) return
+  batchBusy.value = true
+  try {
+    let ok = 0
+    let failed = 0
+    for (const sid of shortIds) {
+      try {
+        const updated = await api.markEpisodeChecked(sid)
+        queryClient.setQueryData<EntryDetailResponse>(['entry', sid], (old) =>
+          old ? { ...old, entry: updated } : old,
+        )
+        ok++
+      } catch {
+        failed++
+      }
+    }
+    listRef.value?.exitBatchMode()
+    invalidateEntries()
+    void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    if (ok > 0 && failed === 0) {
+      toast.add({ title: t('memories.page.batchMarkedChecked', { count: ok }), color: 'success' })
+    } else if (ok > 0) {
+      toast.add({
+        title: t('memories.page.batchMarkedCheckedPartial', { ok, failed }),
+        color: 'warning',
+      })
+    } else {
+      toast.add({ title: t('memories.page.batchMarkCheckedFailed'), color: 'error' })
+    }
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+function onBatchEpisodeAction(action: EpisodeBatchAction, shortIds: string[]) {
+  if (batchBusy.value || shortIds.length < 1) return
+  if (action === 'mark_checked') {
+    void runBatchMarkEpisodesChecked(shortIds)
+    return
+  }
+  batchError.value = null
+  pendingBatch.value =
+    action === 'organize'
+      ? { kind: 'dream', mode: 'standard', shortIds }
+      : { kind: 'trash_episodes', shortIds }
+}
+
+const pendingBatchModal = computed(() => {
+  const pending = pendingBatch.value
+  if (!pending) return null
+  const count = pending.shortIds.length
+  if (pending.kind === 'trash_episodes') {
+    return {
+      tone: 'error' as const,
+      title: t('memories.page.batchTrashEpisodeTitle', { count }),
+      icon: icons.remove,
+      consequences: [t('memories.page.batchTrashEpisodeConsequence', { count })],
+      action: t('memories.page.batchTrashAction'),
+    }
+  }
+  if (pending.mode === 'standard') {
+    return {
+      tone: 'primary' as const,
+      title: t('memories.page.batchStandardTitle', { count }),
+      icon: icons.sparkles,
+      consequences: [
+        t('memories.page.batchStandardConsequence', { count }),
+        t('memories.page.batchSafeConsequence'),
+      ],
+      action: t('memories.page.batchAction'),
+    }
+  }
+  return {
+    tone: 'primary' as const,
+    title: t(
+      pending.mode === 'tidy' ? 'memories.page.batchTidyTitle' : 'memories.page.batchCrossTitle',
+      { count },
+    ),
+    icon: pending.mode === 'tidy' ? icons.tidy : icons.links,
+    consequences: [
+      t(
+        pending.mode === 'tidy'
+          ? 'memories.page.batchTidyConsequence'
+          : 'memories.page.batchCrossConsequence',
+        { count },
+      ),
+      t('memories.page.batchSafeConsequence'),
+    ],
+    action: t('memories.page.batchAction'),
+  }
+})
 
 async function confirmBatchOrganize() {
   const pending = pendingBatch.value
@@ -334,12 +448,61 @@ async function confirmBatchOrganize() {
   batchBusy.value = true
   batchError.value = null
   try {
+    if (pending.kind === 'trash_episodes') {
+      const removedIds = new Set<string>()
+      let failed = 0
+      for (const sid of pending.shortIds) {
+        try {
+          await api.deleteEntry(sid, false)
+          removedIds.add(sid)
+          queryClient.removeQueries({ queryKey: ['entry', sid], exact: true })
+        } catch {
+          failed++
+        }
+      }
+      if (removedIds.size > 0) {
+        queryClient.setQueriesData<InfiniteData<EntryListResponse>>(
+          { queryKey: ['entries'] },
+          (old) =>
+            old
+              ? {
+                  ...old,
+                  pages: old.pages.map((page) => ({
+                    ...page,
+                    items: page.items.filter((item) => !removedIds.has(item.shortId)),
+                  })),
+                }
+              : old,
+        )
+        if (selectedId.value && removedIds.has(selectedId.value)) select(null)
+        invalidateEntries()
+        void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+      }
+      pendingBatch.value = null
+      listRef.value?.exitBatchMode()
+      if (removedIds.size > 0 && failed === 0) {
+        toast.add({
+          title: t('memories.page.batchTrashed', { count: removedIds.size }),
+          color: 'success',
+        })
+      } else if (removedIds.size > 0) {
+        toast.add({
+          title: t('memories.page.batchTrashedPartial', { ok: removedIds.size, failed }),
+          color: 'warning',
+        })
+      } else {
+        toast.add({ title: t('memories.page.batchTrashFailed'), color: 'error' })
+      }
+      return
+    }
     const res = await api.runDream({ mode: pending.mode, targetShortIds: pending.shortIds })
     if (res.started) {
       const startedKey =
         pending.mode === 'tidy'
           ? 'memories.page.batchStartedTidy'
-          : 'memories.page.batchStartedCross'
+          : pending.mode === 'standard'
+            ? 'memories.page.batchStartedStandard'
+            : 'memories.page.batchStartedCross'
       pendingBatch.value = null
       listRef.value?.exitBatchMode()
       toast.add({
@@ -369,7 +532,9 @@ async function confirmBatchOrganize() {
 function onCreated(detail: EntryDetailResponse) {
   queryClient.setQueryData(['entry', detail.entry.shortId], detail)
   invalidateEntries()
-  void router.replace(withQuery({ tab: null, pinnedGroup: null, id: detail.entry.shortId }))
+  void router.replace(
+    withQuery({ tab: null, pinnedGroup: null, episodeState: null, id: detail.entry.shortId }),
+  )
 }
 
 function onCaptureCreated(detail: EntryDetailResponse) {
@@ -409,7 +574,9 @@ function onDeleted(shortId: string) {
 function onRestored(detail: EntryDetailResponse) {
   queryClient.setQueryData(['entry', detail.entry.shortId], detail)
   invalidateEntries()
-  void router.replace(withQuery({ tab: null, pinnedGroup: null, id: detail.entry.shortId }))
+  void router.replace(
+    withQuery({ tab: null, pinnedGroup: null, episodeState: null, id: detail.entry.shortId }),
+  )
 }
 
 function hasOpenOverlay(): boolean {
@@ -500,6 +667,7 @@ onBeforeUnmount(() => {
       <MemoryIndexRail
         :tab="tab"
         :pinned-group="pinnedGroup"
+        :episode-state="episodeState"
         :project="project"
         :realm="realm"
         :runtime="runtime"
@@ -508,6 +676,7 @@ onBeforeUnmount(() => {
         :pending-inbox-count="pendingInboxCount"
         @update:tab="setTab"
         @update:pinned-group="setPinnedGroup"
+        @update:episode-state="setEpisodeState"
         @update:project="(v) => setFilter('project', v)"
         @update:realm="(v) => setFilter('realm', v)"
         @update:runtime="(v) => setFilter('runtime', v)"
@@ -520,6 +689,7 @@ onBeforeUnmount(() => {
         ref="listRef"
         :tab="tab"
         :pinned-group="pinnedGroup"
+        :episode-state="episodeState"
         :search="searchInput"
         :env="env"
         :realm="realm"
@@ -538,6 +708,7 @@ onBeforeUnmount(() => {
         :has-chat-model="hasChatModel"
         :batch-busy="batchBusy"
         @update:pinned-group="setPinnedGroup"
+        @update:episode-state="setEpisodeState"
         @update:search="(v) => (searchInput = v)"
         @update:env="(v) => setFilter('env', v)"
         @update:realm="(v) => setFilter('realm', v)"
@@ -553,6 +724,7 @@ onBeforeUnmount(() => {
         @clear-filters="clearFilters"
         @reset-filters="resetAllFilters"
         @batch-organize="onBatchOrganize"
+        @batch-episode-action="onBatchEpisodeAction"
       />
     </template>
 
@@ -612,34 +784,13 @@ onBeforeUnmount(() => {
     />
     <BootPreviewDrawer v-model:open="bootPreviewOpen" :facets="facets" @select="select" />
     <ConsequenceModal
-      :open="pendingBatch !== null"
-      tone="primary"
-      :title="
-        pendingBatch
-          ? t(
-              pendingBatch.mode === 'tidy'
-                ? 'memories.page.batchTidyTitle'
-                : 'memories.page.batchCrossTitle',
-              { count: pendingBatch.shortIds.length },
-            )
-          : ''
-      "
-      :title-icon="pendingBatch?.mode === 'tidy' ? icons.tidy : icons.links"
-      :consequences="
-        pendingBatch
-          ? [
-              t(
-                pendingBatch.mode === 'tidy'
-                  ? 'memories.page.batchTidyConsequence'
-                  : 'memories.page.batchCrossConsequence',
-                { count: pendingBatch.shortIds.length },
-              ),
-              t('memories.page.batchSafeConsequence'),
-            ]
-          : []
-      "
-      :action="t('memories.page.batchAction')"
-      :action-icon="pendingBatch?.mode === 'tidy' ? icons.tidy : icons.links"
+      :open="pendingBatchModal !== null"
+      :tone="pendingBatchModal?.tone ?? 'primary'"
+      :title="pendingBatchModal?.title ?? ''"
+      :title-icon="pendingBatchModal?.icon"
+      :consequences="pendingBatchModal?.consequences ?? []"
+      :action="pendingBatchModal?.action ?? t('memories.page.batchAction')"
+      :action-icon="pendingBatchModal?.icon"
       :busy="batchBusy"
       :error="batchError"
       @confirm="confirmBatchOrganize"

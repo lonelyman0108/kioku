@@ -39,6 +39,7 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.schedule.intervalInputAria': '{label}间隔小时',
   'settings.models.schedule.hoursUnit': '小时',
   'settings.models.schedule.runNow': '立即运行',
+  'settings.models.schedule.standardPendingBadge': '待整理 {count} 条',
 
   'settings.models.library.title': '模型库',
   'settings.models.library.invalidConfig': '模型库配置无效',
@@ -221,6 +222,8 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.routing.selectedProviderDisabledNotice':
     '所选模型所属渠道「{provider}」已停用，保存后不会实际启用{effect}。',
   'settings.models.routing.reasoningEffort': '思考等级',
+  'settings.models.routing.organizeHighEffortWarning':
+    '深度整理设为较高或最高思考等级时，长思考可能占用大量输出配额并导致结构化结果截断；如遇整理失败，可降至中等或低等级。',
   'settings.models.routing.reasoningHintAria': '{slot}思考等级说明',
   'settings.models.routing.slotEffortAria': '{slot}思考等级',
   'settings.models.routing.effortTagWithWire': '{label}（{wire}）',

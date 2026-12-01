@@ -1,36 +1,36 @@
 <script setup lang="ts">
-import {
-  effectiveBootMode,
-  type EntryFacetsSummary,
-  type EntryListItem,
-  type EntryTab,
-  type EntryTabCounts,
-  type PinnedGroup,
-  type ProjectScope,
+import type {
+  EntryFacetsSummary,
+  EntryListItem,
+  EntryTab,
+  EntryTabCounts,
+  EpisodeState,
+  PinnedGroup,
+  ProjectScope,
 } from '@kioku/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { bootModeLabels, entryTabIcons, entryTabLabels, envDisplayName } from '../labels'
-import { splitWikiLinks } from '../markdown'
+import { entryTabIcons, entryTabLabels, envDisplayName } from '../labels'
 import type { ReadState } from '../query'
 import { runtimeName } from '../runtimes'
-import { formatRelative, formatTime, isExpired } from '../time'
 import MemoryFilterPopover from './MemoryFilterPopover.vue'
+import MemoryListRow from './MemoryListRow.vue'
 import RuntimeIcon from './RuntimeIcon.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ListFilterBar from './ui/ListFilterBar.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
-import WikiText from './ui/WikiText.vue'
+
+export type EpisodeBatchAction = 'organize' | 'mark_checked' | 'trash'
 
 const GLOBAL_FULL_CHAR_CAP = 3_500
-const SINGLE_GLOBAL_FULL_WARN_CHARS = 1_200
 
 const props = withDefaults(
   defineProps<{
     tab: EntryTab
     pinnedGroup?: PinnedGroup | null
+    episodeState?: EpisodeState | null
     search: string
     env: string | null
     realm: string | null
@@ -52,11 +52,18 @@ const props = withDefaults(
     hasChatModel?: boolean
     batchBusy?: boolean
   }>(),
-  { hasChatModel: false, batchBusy: false, pinnedGroup: null, linkedTitles: null },
+  {
+    hasChatModel: false,
+    batchBusy: false,
+    pinnedGroup: null,
+    episodeState: null,
+    linkedTitles: null,
+  },
 )
 
 const emit = defineEmits<{
   'update:pinnedGroup': [value: PinnedGroup | null]
+  'update:episodeState': [value: EpisodeState | null]
   'update:search': [value: string]
   'update:env': [value: string | null]
   'update:realm': [value: string | null]
@@ -72,6 +79,7 @@ const emit = defineEmits<{
   clearFilters: []
   resetFilters: []
   batchOrganize: [mode: 'tidy' | 'cross_memory', shortIds: string[]]
+  batchEpisodeAction: [action: EpisodeBatchAction, shortIds: string[]]
 }>()
 
 const filterOpen = ref(false)
@@ -80,19 +88,29 @@ const batchMode = ref(false)
 const selectedBatchIds = ref<string[]>([])
 const BATCH_MAX = 20
 
-const canUseBatch = computed(
-  () => props.hasChatModel && props.tab !== 'episodes' && props.tab !== 'trash',
+const isEpisodeTab = computed(() => props.tab === 'episodes')
+const canUseBatch = computed(() =>
+  isEpisodeTab.value ? true : props.hasChatModel && props.tab !== 'trash',
 )
 
-const isBatchIneligible = (item: EntryListItem) => batchMode.value && item.kind !== 'entry'
+const isBatchEligible = (item: EntryListItem) =>
+  isEpisodeTab.value ? item.kind === 'episode' : item.kind === 'entry'
+
 const toggleBatchMode = () => ((batchMode.value = !batchMode.value), (selectedBatchIds.value = []))
 const exitBatchMode = () => ((batchMode.value = false), (selectedBatchIds.value = []))
+
 watch(canUseBatch, (allowed) => {
   if (!allowed) exitBatchMode()
 })
+watch(
+  () => [props.tab, props.episodeState],
+  () => {
+    exitBatchMode()
+  },
+)
 
 function toggleBatchItem(item: EntryListItem) {
-  if (item.kind !== 'entry') return
+  if (!isBatchEligible(item)) return
   const sid = item.shortId
   if (selectedBatchIds.value.includes(sid)) {
     selectedBatchIds.value = selectedBatchIds.value.filter((id) => id !== sid)
@@ -105,13 +123,30 @@ function toggleBatchItem(item: EntryListItem) {
 
 function onRowClick(item: EntryListItem) {
   if (!batchMode.value) return emit('select', item.shortId)
-  if (item.kind === 'entry') toggleBatchItem(item)
+  if (isBatchEligible(item)) toggleBatchItem(item)
 }
 
 function submitBatch(mode: 'tidy' | 'cross_memory') {
   if (selectedBatchIds.value.length >= 2 && !props.batchBusy) {
     emit('batchOrganize', mode, [...selectedBatchIds.value])
   }
+}
+
+const selectedUncheckedEpisodeIds = computed(() => {
+  if (!isEpisodeTab.value) return []
+  const byId = new Map(displayItems.value.map((item) => [item.shortId, item]))
+  return selectedBatchIds.value.filter((sid) => {
+    const item = byId.get(sid)
+    return item && item.kind === 'episode' && !item.dreamChecked
+  })
+})
+
+function submitEpisodeBatch(action: EpisodeBatchAction) {
+  if (props.batchBusy) return
+  const ids =
+    action === 'mark_checked' ? selectedUncheckedEpisodeIds.value : [...selectedBatchIds.value]
+  if (ids.length < 1) return
+  emit('batchEpisodeAction', action, ids)
 }
 
 interface ActiveFilterPill {
@@ -132,12 +167,15 @@ const activeFilters = computed<ActiveFilterPill[]>(() => {
     add('projectScope', t(k), icons.projectScope)
   }
   if (props.topic) add('topic', t('memories.list.pillTopic', { value: props.topic }), icons.topic)
-  if (props.project)
+  if (props.project) {
     add('project', t('memories.list.pillProject', { value: props.project }), icons.project)
-  if (props.runtime)
+  }
+  if (props.runtime) {
     add('runtime', t('memories.list.pillRuntime', { value: runtimeName(props.runtime) }), '')
-  if (props.env)
+  }
+  if (props.env) {
     add('env', t('memories.list.pillEnv', { value: envDisplayName(props.env) }), icons.env)
+  }
   if (props.realm) add('realm', t('memories.list.pillRealm', { value: props.realm }), icons.realm)
   return pills
 })
@@ -153,26 +191,6 @@ function removeFilter(key: ActiveFilterPill['key']) {
   else emit('update:realm', null)
 }
 
-interface RowTag {
-  key: string
-  label: string
-  kind: 'proj' | 'scope' | 'topic'
-}
-
-function rowTags(item: EntryListItem): RowTag[] {
-  const tags: RowTag[] = []
-  for (const p of item.projects) tags.push({ key: `p:${p}`, label: p, kind: 'proj' })
-  for (const rt of item.runtimes)
-    tags.push({ key: `rt:${rt}`, label: runtimeName(rt), kind: 'scope' })
-  for (const e of item.envs) tags.push({ key: `e:${e}`, label: envDisplayName(e), kind: 'scope' })
-  for (const r of item.realms) tags.push({ key: `r:${r}`, label: r, kind: 'scope' })
-  if (tags.length > 0) return tags.slice(0, 3)
-  return item.topics.slice(0, 2).map((t) => ({ key: `t:${t}`, label: t, kind: 'topic' as const }))
-}
-
-const isGlobalEntry = (item: EntryListItem) =>
-  !item.envs.length && !item.realms.length && !item.projects.length && !item.runtimes.length
-
 const entryBootChars = (item: EntryListItem) => (item.charCount ?? 0) + item.title.length
 
 const displayItems = computed<readonly EntryListItem[]>(() => {
@@ -182,60 +200,8 @@ const displayItems = computed<readonly EntryListItem[]>(() => {
   return props.items
 })
 
-const batchEligibleCount = computed(
-  () => displayItems.value.filter((item) => item.kind === 'entry').length,
-)
-
-function rowBootStatusLabel(item: EntryListItem): string {
-  const mode = effectiveBootMode(item)
-  if (props.tab !== 'pinned') return bootModeLabels[mode]
-  if (mode === 'index') return t('memories.list.pinnedIndex')
-  if (mode === 'full')
-    return t(
-      isGlobalEntry(item) ? 'memories.list.pinnedGlobalFull' : 'memories.list.pinnedScopedFull',
-    )
-  return bootModeLabels[mode]
-}
-
-function isOversizedGlobalPinned(item: EntryListItem): boolean {
-  return (
-    props.tab === 'pinned' &&
-    effectiveBootMode(item) === 'full' &&
-    isGlobalEntry(item) &&
-    entryBootChars(item) > SINGLE_GLOBAL_FULL_WARN_CHARS
-  )
-}
-
-function rowSubtitle(item: EntryListItem): { isChange: boolean; text: string } | null {
-  const lastChange = item.lastChangeSummary?.trim()
-  if (lastChange) return { isChange: true, text: lastChange }
-  const fallback = item.snippet?.trim() || item.summary?.trim() || item.disclosure?.trim()
-  if (fallback) return { isChange: false, text: fallback }
-  return null
-}
-
-const hasRowLeadingMeta = (item: EntryListItem) => item.isPinned || item.kind === 'episode'
-const hasRowSub = (item: EntryListItem) =>
-  hasRowLeadingMeta(item) || isExpired(item.validTo) || rowSubtitle(item) !== null
-
-function resolveWikiPlainText(text: string): string {
-  const titles = props.linkedTitles
-  return splitWikiLinks(text)
-    .map((seg) => {
-      if (!seg.link) return seg.text
-      const { shortId, alias } = seg.link
-      const resolved = titles && Object.hasOwn(titles, shortId) ? titles[shortId] : null
-      return alias ?? resolved ?? shortId
-    })
-    .join('')
-}
-
-function subtitleTitle(item: EntryListItem): string | undefined {
-  const sub = rowSubtitle(item)
-  if (!sub) return undefined
-  const resolved = resolveWikiPlainText(sub.text)
-  return sub.isChange ? t('memories.list.lastChangeTitle', { summary: resolved }) : resolved
-}
+const batchEligibleCount = computed(() => displayItems.value.filter(isBatchEligible).length)
+const batchToggleMinCount = computed(() => (isEpisodeTab.value ? 1 : 2))
 
 const pinnedWatermark = computed(() => {
   if (props.tab !== 'pinned' || !props.counts) return null
@@ -262,6 +228,9 @@ const pinnedGroupText = (group: PinnedGroup) =>
         : 'memories.list.pinnedIndex',
   )
 
+const episodeStateText = (state: EpisodeState) =>
+  t(state === 'unchecked' ? 'memories.rail.episodeUnchecked' : 'memories.rail.episodeChecked')
+
 const viewContextLabel = computed(() => {
   const suffix = props.hasNextPage ? '+' : ''
   if (props.tab === 'pinned' && props.pinnedGroup) {
@@ -269,6 +238,17 @@ const viewContextLabel = computed(() => {
       label: pinnedGroupText(props.pinnedGroup),
       count: `${props.items.length}${suffix}`,
     })
+  }
+  if (props.tab === 'episodes' && props.episodeState) {
+    const label = episodeStateText(props.episodeState)
+    const total =
+      props.episodeState === 'unchecked'
+        ? props.counts?.episodesUnchecked
+        : props.counts?.episodesChecked
+    if (!props.search.trim() && !hasFilters.value && total !== undefined) {
+      return t('memories.list.contextCount', { label, count: total })
+    }
+    return t('memories.list.contextMatched', { label, count: `${props.items.length}${suffix}` })
   }
   const label = entryTabLabels[props.tab]
   const total = props.counts?.[props.tab]
@@ -291,6 +271,17 @@ const emptyState = computed(() => {
       desc: t('memories.list.emptyPinnedGroupDesc'),
     }
   }
+  if (props.tab === 'episodes' && props.episodeState) {
+    return props.episodeState === 'unchecked'
+      ? {
+          title: t('memories.list.emptyEpisodesUncheckedTitle'),
+          desc: t('memories.list.emptyEpisodesUncheckedDesc'),
+        }
+      : {
+          title: t('memories.list.emptyEpisodesCheckedTitle'),
+          desc: t('memories.list.emptyEpisodesCheckedDesc'),
+        }
+  }
   const key =
     props.tab === 'trash'
       ? 'memories.list.emptyTrashTitle'
@@ -303,28 +294,6 @@ const emptyState = computed(() => {
             : 'memories.list.emptyAllTitle'
   return { title: t(key), desc: props.tab === 'all' ? t('memories.list.emptyAllDesc') : null }
 })
-
-const rowTitle = (item: EntryListItem) =>
-  isBatchIneligible(item)
-    ? t('memories.list.batchEpisodeDisabled')
-    : t('memories.list.itemTitleWithId', { title: item.title, id: item.shortId })
-
-const rowAriaSelected = (item: EntryListItem) =>
-  !batchMode.value
-    ? item.shortId === props.selectedId
-    : item.kind === 'entry'
-      ? selectedBatchIds.value.includes(item.shortId)
-      : undefined
-
-const charsTitle = (item: EntryListItem) =>
-  t(
-    isOversizedGlobalPinned(item)
-      ? 'memories.list.oversizedTitle'
-      : 'memories.list.totalCharsTitle',
-  )
-
-const rowCharsLabel = (item: EntryListItem) =>
-  t('memories.list.charCount', { count: entryBootChars(item).toLocaleString() })
 
 watch(
   () => props.selectedId,
@@ -350,7 +319,9 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       :input-aria-label="t('memories.list.searchAria')"
       :bar-aria-label="t('memories.list.barAria')"
       rail-toggle
-      :show-clear="hasFilters || Boolean(search.trim()) || pinnedGroup !== null"
+      :show-clear="
+        hasFilters || Boolean(search.trim()) || pinnedGroup !== null || episodeState !== null
+      "
       :show-pills="activeFilters.length > 0"
       @update:model-value="(v) => emit('update:search', v)"
       @open-rail="emit('openRail')"
@@ -419,7 +390,7 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 
       <template #meta-actions>
         <UButton
-          v-if="canUseBatch && (batchMode || batchEligibleCount >= 2)"
+          v-if="canUseBatch && (batchMode || batchEligibleCount >= batchToggleMinCount)"
           size="xs"
           :color="batchMode ? 'primary' : 'neutral'"
           :variant="batchMode ? 'solid' : 'ghost'"
@@ -427,7 +398,15 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           class="shrink-0 whitespace-nowrap"
           @click="toggleBatchMode"
         >
-          {{ t(batchMode ? 'memories.list.exitBatch' : 'memories.list.enterBatch') }}
+          {{
+            t(
+              batchMode
+                ? 'memories.list.exitBatch'
+                : isEpisodeTab
+                  ? 'memories.list.enterEpisodeBatch'
+                  : 'memories.list.enterBatch',
+            )
+          }}
         </UButton>
       </template>
 
@@ -458,7 +437,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       </template>
     </ListFilterBar>
 
-    <!-- 全局全文超预算紧凑提示 -->
     <div v-if="pinnedWatermark?.globalOverCap" class="pinned-overcap-wrap">
       <div class="pinned-overcap-banner" role="status">
         <div class="overcap-body">
@@ -483,7 +461,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       </div>
     </div>
 
-    <!-- 列表滚动区 -->
     <div ref="listScrollRef" class="list-scroll">
       <div v-if="query.isError.value" class="p-4">
         <ReadFailureNote :query="query" />
@@ -494,127 +471,19 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       <template v-else-if="displayItems.length">
         <ul role="listbox" :aria-label="t('memories.list.listboxAria')">
           <li v-for="item in displayItems" :key="item.shortId" role="none">
-            <div
-              role="option"
-              :tabindex="isBatchIneligible(item) ? -1 : 0"
-              class="entry-row"
-              :class="{
-                'is-selected': !isBatchIneligible(item) && item.shortId === selectedId,
-                'has-batch-check': batchMode && item.kind === 'entry',
-                'is-batch-disabled': isBatchIneligible(item),
-                'is-pinned': effectiveBootMode(item) === 'full',
-                'is-pinned-index': effectiveBootMode(item) === 'index',
-                'is-episode': item.kind === 'episode' && !item.isPinned,
-              }"
-              :data-short-id="item.shortId"
-              :title="rowTitle(item)"
-              :aria-disabled="isBatchIneligible(item) ? 'true' : undefined"
-              :aria-selected="rowAriaSelected(item)"
-              :aria-current="!batchMode && item.shortId === selectedId ? 'true' : undefined"
-              @click="onRowClick(item)"
-              @keydown.enter.self="onRowClick(item)"
-              @keydown.space.prevent.self="onRowClick(item)"
-            >
-              <span
-                v-if="batchMode && item.kind === 'entry'"
-                class="batch-check"
-                aria-hidden="true"
-              >
-                <UCheckbox
-                  tabindex="-1"
-                  :model-value="selectedBatchIds.includes(item.shortId)"
-                  :disabled="
-                    !selectedBatchIds.includes(item.shortId) && selectedBatchIds.length >= BATCH_MAX
-                  "
-                />
-              </span>
-
-              <span class="row-main">
-                <span class="row-head">
-                  <span class="row-title">{{ item.title }}</span>
-                  <time
-                    class="row-time tabular-nums"
-                    :datetime="item.updatedAt"
-                    :title="formatTime(item.updatedAt)"
-                  >
-                    {{ formatRelative(item.updatedAt) }}
-                  </time>
-                </span>
-
-                <span v-if="hasRowSub(item)" class="row-sub">
-                  <template v-if="item.isPinned">
-                    <span
-                      class="sub-status"
-                      :class="{ 'is-index': effectiveBootMode(item) === 'index' }"
-                    >
-                      <UIcon
-                        :name="effectiveBootMode(item) === 'index' ? icons.bookmark : icons.pin"
-                        class="k-icon-11"
-                        aria-hidden="true"
-                      />
-                      <span>{{ rowBootStatusLabel(item) }}</span>
-                    </span>
-                    <span
-                      v-if="tab === 'pinned'"
-                      class="sub-chars tabular-nums"
-                      :class="{ 'is-warn': isOversizedGlobalPinned(item) }"
-                      :title="charsTitle(item)"
-                    >
-                      {{ rowCharsLabel(item) }}
-                    </span>
-                  </template>
-                  <span v-else-if="item.kind === 'episode'" class="sub-status is-episode">
-                    <UIcon :name="icons.messageSquare" class="k-icon-11" aria-hidden="true" />
-                    <span>{{
-                      t(batchMode ? 'memories.list.episodeIneligible' : 'memories.list.episodeTag')
-                    }}</span>
-                  </span>
-                  <template v-if="isExpired(item.validTo)">
-                    <span v-if="hasRowLeadingMeta(item)" class="sub-dot" aria-hidden="true">·</span>
-                    <span class="sub-status is-warn">
-                      <UIcon :name="icons.clock" class="k-icon-11" aria-hidden="true" />
-                      <span>{{ t('memories.list.expired') }}</span>
-                    </span>
-                  </template>
-                  <template v-if="rowSubtitle(item)">
-                    <span
-                      v-if="hasRowLeadingMeta(item) || isExpired(item.validTo)"
-                      class="sub-dot"
-                      aria-hidden="true"
-                      >·</span
-                    >
-                    <span class="row-disclosure" :title="subtitleTitle(item)">
-                      <span v-if="rowSubtitle(item)!.isChange" class="sub-change-prefix">{{
-                        t('memories.list.lastChangePrefix')
-                      }}</span
-                      ><WikiText
-                        :text="rowSubtitle(item)!.text"
-                        :titles="linkedTitles"
-                        :interactive="!batchMode"
-                        compact
-                        @open="emit('select', $event)"
-                      />
-                    </span>
-                  </template>
-                </span>
-
-                <span v-if="rowTags(item).length" class="row-tags">
-                  <span
-                    v-for="tag in rowTags(item)"
-                    :key="tag.key"
-                    class="row-tag"
-                    :class="`is-${tag.kind}`"
-                    :title="
-                      tag.kind === 'topic'
-                        ? t('memories.list.topicTagTitle', { label: tag.label })
-                        : undefined
-                    "
-                  >
-                    {{ tag.kind === 'topic' ? `#${tag.label}` : tag.label }}
-                  </span>
-                </span>
-              </span>
-            </div>
+            <MemoryListRow
+              :item="item"
+              :tab="tab"
+              :episode-state="episodeState"
+              :selected-id="selectedId"
+              :linked-titles="linkedTitles"
+              :batch-mode="batchMode"
+              :batch-eligible="isBatchEligible(item)"
+              :batch-selected="selectedBatchIds.includes(item.shortId)"
+              :batch-at-max="selectedBatchIds.length >= BATCH_MAX"
+              @row-click="onRowClick"
+              @select-link="emit('select', $event)"
+            />
           </li>
         </ul>
 
@@ -663,6 +532,17 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             {{ t('memories.list.viewAllPinned') }}
           </UButton>
         </template>
+        <template v-else-if="tab === 'episodes' && episodeState" #actions>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            :icon="icons.restore"
+            @click="emit('update:episodeState', null)"
+          >
+            {{ t('memories.list.viewAllEpisodes') }}
+          </UButton>
+        </template>
         <template v-else-if="tab === 'all'" #actions>
           <UButton size="sm" :icon="icons.capture" @click="emit('capture')">
             {{ t('memories.page.quickCapture') }}
@@ -690,26 +570,62 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
         {{ t('memories.list.batchSelected', { count: selectedBatchIds.length, max: BATCH_MAX }) }}
       </span>
       <div class="batch-actions">
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.tidy"
-          :loading="batchBusy"
-          :disabled="selectedBatchIds.length < 2"
-          @click="submitBatch('tidy')"
-        >
-          {{ t('memories.list.batchTidyBtn') }}
-        </UButton>
-        <UButton
-          size="xs"
-          :icon="icons.links"
-          :loading="batchBusy"
-          :disabled="selectedBatchIds.length < 2"
-          @click="submitBatch('cross_memory')"
-        >
-          {{ t('memories.list.batchCrossBtn') }}
-        </UButton>
+        <template v-if="isEpisodeTab">
+          <UButton
+            v-if="hasChatModel"
+            size="xs"
+            :icon="icons.sparkles"
+            :loading="batchBusy"
+            :disabled="selectedBatchIds.length < 1"
+            @click="submitEpisodeBatch('organize')"
+          >
+            {{ t('memories.list.batchOrganizeEpisodeBtn') }}
+          </UButton>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.checkCircle"
+            :loading="batchBusy"
+            :disabled="selectedUncheckedEpisodeIds.length < 1"
+            @click="submitEpisodeBatch('mark_checked')"
+          >
+            {{ t('memories.list.batchMarkCheckedBtn') }}
+          </UButton>
+          <UButton
+            size="xs"
+            color="error"
+            variant="outline"
+            :icon="icons.remove"
+            :loading="batchBusy"
+            :disabled="selectedBatchIds.length < 1"
+            @click="submitEpisodeBatch('trash')"
+          >
+            {{ t('memories.list.batchTrashBtn') }}
+          </UButton>
+        </template>
+        <template v-else>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.tidy"
+            :loading="batchBusy"
+            :disabled="selectedBatchIds.length < 2"
+            @click="submitBatch('tidy')"
+          >
+            {{ t('memories.list.batchTidyBtn') }}
+          </UButton>
+          <UButton
+            size="xs"
+            :icon="icons.links"
+            :loading="batchBusy"
+            :disabled="selectedBatchIds.length < 2"
+            @click="submitBatch('cross_memory')"
+          >
+            {{ t('memories.list.batchCrossBtn') }}
+          </UButton>
+        </template>
       </div>
     </div>
   </section>
@@ -759,232 +675,6 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   min-height: 0;
   overflow-y: auto;
 }
-.entry-row {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 12px 10px 14px;
-  border-bottom: 1px solid var(--ui-border-muted);
-  background: var(--ui-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.entry-row:focus-visible {
-  outline-offset: -2px;
-}
-.entry-row.is-pinned::before,
-.entry-row.is-pinned-index::before,
-.entry-row.is-episode::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-}
-.entry-row.is-pinned::before {
-  background: var(--ui-rule);
-}
-.entry-row.is-pinned-index::before {
-  background: repeating-linear-gradient(to bottom, var(--ui-rule) 0 4px, transparent 4px 7px);
-}
-.entry-row.is-episode::before {
-  background: repeating-linear-gradient(to bottom, var(--ui-info) 0 5px, transparent 5px 9px);
-}
-.entry-row:hover {
-  background: var(--ui-bg-muted);
-}
-.entry-row.is-batch-disabled,
-.entry-row.is-batch-disabled:hover {
-  background: var(--ui-bg-muted);
-  opacity: 0.52;
-  cursor: not-allowed;
-}
-.entry-row.is-selected,
-.entry-row.is-selected:hover {
-  background: var(--ui-selected);
-  color: var(--ui-on-selected);
-  border-bottom-color: var(--ui-selected);
-  --wiki-chip-bg: transparent;
-  --wiki-chip-fg: var(--ui-on-selected);
-  --wiki-chip-border: var(--ui-on-selected-muted);
-  --wiki-chip-icon: var(--ui-on-selected-muted);
-  --wiki-chip-hover-border: var(--ui-on-selected);
-  --wiki-chip-hover-bg: transparent;
-  --wiki-chip-hover-icon: var(--ui-on-selected);
-  --wiki-chip-missing-fg: var(--ui-on-selected-muted);
-}
-.entry-row.is-selected.is-pinned::before {
-  background: var(--ui-on-selected);
-}
-.entry-row.is-selected.is-pinned-index::before {
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--ui-on-selected-muted) 0 4px,
-    transparent 4px 7px
-  );
-}
-.entry-row.is-selected.is-episode::before {
-  background: repeating-linear-gradient(
-    to bottom,
-    var(--ui-on-selected-muted) 0 5px,
-    transparent 5px 9px
-  );
-}
-.batch-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 2px;
-  flex: none;
-  pointer-events: none;
-}
-.row-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-.row-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.row-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--ui-text-highlighted);
-}
-.entry-row.is-selected .row-title {
-  color: var(--ui-on-selected);
-}
-.row-time {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-  white-space: nowrap;
-}
-.entry-row.is-selected .row-time {
-  color: var(--ui-on-selected-muted);
-}
-.row-sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-.entry-row.is-selected .row-sub {
-  color: var(--ui-on-selected-muted);
-}
-.sub-chars {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-.sub-chars.is-warn {
-  color: var(--ui-warning);
-  font-weight: 500;
-}
-.entry-row.is-selected .sub-chars {
-  color: var(--ui-on-selected-muted);
-}
-.entry-row.is-selected .sub-chars.is-warn {
-  color: var(--ui-on-selected);
-}
-.sub-dot {
-  flex: none;
-  color: var(--ui-border-accented);
-}
-.entry-row.is-selected .sub-dot {
-  color: var(--ui-on-selected-muted);
-}
-.sub-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.sub-status.is-index {
-  color: var(--ui-text-toned);
-}
-.sub-status.is-episode {
-  color: var(--ui-info);
-}
-.sub-status.is-warn {
-  color: var(--ui-warning);
-}
-.entry-row.is-selected .sub-status,
-.entry-row.is-selected .sub-status.is-index,
-.entry-row.is-selected .sub-status.is-episode,
-.entry-row.is-selected .sub-status.is-warn {
-  color: var(--ui-on-selected);
-}
-.row-disclosure {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: clip;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.row-disclosure :deep(.wiki-chip.is-compact) {
-  font-size: 12px;
-  line-height: 1.3;
-  vertical-align: 0;
-}
-.sub-change-prefix {
-  color: var(--ui-text-toned);
-  font-weight: 500;
-}
-.entry-row.is-selected .sub-change-prefix {
-  color: var(--ui-on-selected);
-}
-.row-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-.row-tag {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-muted);
-}
-.row-tag.is-proj {
-  font-family: var(--font-mono);
-  color: var(--ui-text-toned);
-}
-.entry-row.is-selected .row-tag {
-  border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
-  background: transparent;
-  color: var(--ui-on-selected-muted);
-}
 .batch-bar {
   flex: none;
   display: flex;
@@ -1002,14 +692,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
 }
 .batch-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-@media (max-width: 767.98px), (pointer: coarse) {
-  .batch-check {
-    width: 36px;
-    height: 36px;
-    margin: -8px -4px -8px -8px;
-  }
 }
 </style>

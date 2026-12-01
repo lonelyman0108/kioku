@@ -8,7 +8,6 @@ let latestInboxToastId: string | null = null
 import {
   DREAM_KINDS,
   DREAM_QUEUE_LIMIT,
-  dreamTaskSignature,
   effectiveBootMode,
   type ApplySuggestionRequest,
   type DreamMode,
@@ -28,13 +27,12 @@ import { api } from '../api/endpoints'
 import ConsequenceModal from '../components/ConsequenceModal.vue'
 import DreamSuggestionCard from '../components/DreamSuggestionCard.vue'
 import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
+import OrganizeEmptyWorkbench from '../components/OrganizeEmptyWorkbench.vue'
 import OrganizeIndexRail, {
   type OrganizeKindOption,
-  type OrganizeScheduleItem,
   type OrganizeScopeFilter,
 } from '../components/OrganizeIndexRail.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
 import ListFilterBar from '../components/ui/ListFilterBar.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
@@ -54,7 +52,6 @@ import {
   dreamKindIcons,
   dreamKindLabels,
   dreamModeLabels,
-  dreamOutcomeLabels,
   dreamSyncStateIcons,
   dreamSyncStateShortLabels,
 } from '../labels'
@@ -73,7 +70,14 @@ import {
   suggestionRiskLevel,
   type SuggestionRiskLevel,
 } from '../organize'
-import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
+import {
+  buildOrganizeScheduleItems,
+  buildStandardMenuItems,
+  buildTidyMenuItems,
+  hasDreamRequestConflict,
+  resolveStandardTriggerStatus,
+} from '../organizeTriggers'
+import { entryRoute, settingsRoute } from '../routes'
 import {
   findLatestInboxFailureRun,
   isAfterWatermark,
@@ -130,6 +134,7 @@ const inboxQuery = useQuery({
 const data = computed(() => inboxQuery.data.value ?? null)
 const items = computed(() => data.value?.items ?? [])
 const tidyPendingCount = computed(() => data.value?.tidyPendingCount ?? 0)
+const standardPending = computed(() => data.value?.standardPending ?? null)
 const state = computed(() => data.value?.dreamState ?? null)
 const organizeModel = computed(() => data.value?.organizeModel ?? null)
 const progress = computed(() => state.value?.progress ?? null)
@@ -225,39 +230,7 @@ const runningModeIcon = computed(() =>
       : icons.sparkles,
 )
 
-const scheduleItems = computed<OrganizeScheduleItem[]>(() => {
-  const s = state.value
-  const sc = s?.schedules
-  return [
-    {
-      mode: 'standard',
-      label: dreamModeLabels.standard,
-      icon: icons.sparkles,
-      enabled: sc?.standard.enabled ?? s?.enabled ?? false,
-      intervalHours: sc?.standard.intervalHours ?? s?.intervalHours ?? 24,
-      lastRunAt: sc?.standard.lastRunAt ?? s?.lastRunAt ?? null,
-      nextRunAt: sc?.standard.nextRunAt ?? null,
-    },
-    {
-      mode: 'cross_memory',
-      label: dreamModeLabels.cross_memory,
-      icon: icons.links,
-      enabled: sc?.crossMemory.enabled ?? false,
-      intervalHours: sc?.crossMemory.intervalHours ?? 168,
-      lastRunAt: sc?.crossMemory.lastRunAt ?? null,
-      nextRunAt: sc?.crossMemory.nextRunAt ?? null,
-    },
-    {
-      mode: 'tidy',
-      label: dreamModeLabels.tidy,
-      icon: icons.tidy,
-      enabled: sc?.tidy.enabled ?? false,
-      intervalHours: sc?.tidy.intervalHours ?? 72,
-      lastRunAt: sc?.tidy.lastRunAt ?? null,
-      nextRunAt: sc?.tidy.nextRunAt ?? null,
-    },
-  ]
-})
+const scheduleItems = computed(() => buildOrganizeScheduleItems(state.value))
 
 const scheduleSummaryText = computed(() => {
   const enabled = scheduleItems.value.filter((item) => item.enabled)
@@ -744,70 +717,30 @@ const dreamQueueLimit = computed(() => state.value?.queueLimit ?? DREAM_QUEUE_LI
 const dreamQueueFull = computed(
   () => Boolean(state.value?.running) && queuedCount.value >= dreamQueueLimit.value,
 )
-const activeDreamSignatures = computed(() => {
-  const sigs = new Set<string>()
-  const s = state.value
-  if (s?.running) {
-    if (s.activeTask) {
-      sigs.add(dreamTaskSignature({ mode: s.activeTask.mode, ...s.activeTask.params }))
-    } else if (s.progress) {
-      sigs.add(dreamTaskSignature({ mode: s.progress.mode }))
-    }
-  }
-  for (const q of queuedDreamTasks.value) {
-    sigs.add(dreamTaskSignature({ mode: q.mode, ...q.params }))
-  }
-  return sigs
-})
-
-const STANDARD_SIGNATURE = dreamTaskSignature({ mode: 'standard' })
-const CROSS_MEMORY_SIGNATURE = dreamTaskSignature({ mode: 'cross_memory', scope: 'full_corpus' })
-const TIDY_FULL_SIGNATURE = dreamTaskSignature({ mode: 'tidy', pinnedFirst: true, all: true })
 
 function isDreamRequestDisabled(req: Partial<TriggerDreamRequest>): boolean {
   if (!data.value || !hasChatModel.value || Boolean(triggeringMode.value)) return true
   if (dreamQueueFull.value) return true
-  return activeDreamSignatures.value.has(dreamTaskSignature(req))
+  return hasDreamRequestConflict(state.value, req)
 }
 
-const standardRunning = computed(() => {
-  const s = state.value
-  if (!s?.running) return false
-  if (s.activeTask) {
-    return (
-      dreamTaskSignature({ mode: s.activeTask.mode, ...s.activeTask.params }) === STANDARD_SIGNATURE
-    )
-  }
-  return progress.value?.mode === 'standard'
-})
-const standardQueued = computed(() =>
-  queuedDreamTasks.value.some(
-    (q) => dreamTaskSignature({ mode: q.mode, ...q.params }) === STANDARD_SIGNATURE,
-  ),
-)
+const standardStatus = computed(() => resolveStandardTriggerStatus(state.value))
 const standardLabel = computed(() => {
-  if (standardRunning.value) return t('organize.popover.running')
-  if (standardQueued.value) return ti('queuedLabel')
+  if (standardStatus.value.running) return t('organize.popover.running')
+  if (standardStatus.value.queued) return ti('queuedLabel')
   return dreamModeLabels.standard
 })
-const standardBusy = computed(() => triggeringMode.value === 'standard' || standardRunning.value)
+const standardBusy = computed(
+  () => triggeringMode.value === 'standard' || standardStatus.value.running,
+)
 const standardDisabled = computed(() => isDreamRequestDisabled({ mode: 'standard' }))
-const crossMemoryDisabled = computed(
-  () =>
-    !data.value ||
-    !hasChatModel.value ||
-    Boolean(triggeringMode.value) ||
-    dreamQueueFull.value ||
-    activeDreamSignatures.value.has(CROSS_MEMORY_SIGNATURE),
+const crossMemoryDisabled = computed(() =>
+  isDreamRequestDisabled({ mode: 'cross_memory', scope: 'full_corpus' }),
 )
 const tidySingleDisabled = computed(
   () =>
     tidyPendingCount.value <= 0 ||
-    !data.value ||
-    !hasChatModel.value ||
-    Boolean(triggeringMode.value) ||
-    dreamQueueFull.value ||
-    activeDreamSignatures.value.has(TIDY_FULL_SIGNATURE),
+    isDreamRequestDisabled({ mode: 'tidy', pinnedFirst: true, all: true }),
 )
 const retryFailedBusy = computed(() => triggeringMode.value === 'retry')
 const retryFailedDisabled = computed(
@@ -836,6 +769,26 @@ function openCrossMemoryConfirm() {
   })
 }
 
+function openStandardAllConfirm() {
+  const pending = standardPending.value
+  const count = pending?.total ?? 0
+  if (count <= 0) return
+  requestHeavyDreamConfirm({
+    req: { mode: 'standard', all: true },
+    title: ti('confirmStandardAllTitle', { count }),
+    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartStandardAll'),
+    icon: icons.sparkles,
+    consequences: [
+      ti('confirmStandardAllConsequence1', {
+        count,
+        entries: pending?.entries ?? 0,
+        episodes: pending?.episodes ?? 0,
+      }),
+      ti('confirmDreamSafeConsequence'),
+    ],
+  })
+}
+
 function openFullTidyConfirm() {
   const count = tidyPendingCount.value
   if (count <= 0) return
@@ -848,34 +801,38 @@ function openFullTidyConfirm() {
   })
 }
 
-const tidyMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const count = tidyPendingCount.value
-  const list: DropdownMenuItem[] = []
-  for (const limit of [10, 20] as const) {
-    if (count > limit) {
-      const req: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, limit }
-      list.push({
-        label: ti('tidyBatchOption', { count: limit }),
-        icon: icons.tidy,
-        disabled: isDreamRequestDisabled(req),
-        onSelect: () => {
-          railOpen.value = false
-          void triggerDream(req)
-        },
-      })
-    }
-  }
-  if (count > 10) {
-    const reqAll: Partial<TriggerDreamRequest> = { mode: 'tidy', pinnedFirst: true, all: true }
-    list.push({
-      label: ti('tidyAllOption', { count }),
-      icon: icons.listChecks,
-      disabled: isDreamRequestDisabled(reqAll),
-      onSelect: openFullTidyConfirm,
-    })
-  }
-  return [list]
-})
+const standardMenuItems = computed<DropdownMenuItem[][]>(() =>
+  buildStandardMenuItems({
+    pending: standardPending.value,
+    isDisabled: isDreamRequestDisabled,
+    onRunBatch: () => {
+      railOpen.value = false
+      void triggerDream({ mode: 'standard' })
+    },
+    onConfirmAll: openStandardAllConfirm,
+  }),
+)
+
+const standardMenuDisabled = computed(
+  () =>
+    !data.value ||
+    !hasChatModel.value ||
+    Boolean(triggeringMode.value) ||
+    dreamQueueFull.value ||
+    (standardMenuItems.value[0]?.every((item) => item.disabled) ?? true),
+)
+
+const tidyMenuItems = computed<DropdownMenuItem[][]>(() =>
+  buildTidyMenuItems({
+    count: tidyPendingCount.value,
+    isDisabled: isDreamRequestDisabled,
+    onRunBatch: (limit) => {
+      railOpen.value = false
+      void triggerDream({ mode: 'tidy', pinnedFirst: true, limit })
+    },
+    onConfirmAll: openFullTidyConfirm,
+  }),
+)
 
 const tidyMenuDisabled = computed(
   () =>
@@ -922,7 +879,9 @@ async function triggerDream(
               ? req.all
                 ? ti('toastTidyAllStarted')
                 : ti('toastTidyBatchStarted', { count: req.limit ?? 10 })
-              : ti('toastStandardStarted')
+              : req.all
+                ? ti('toastStandardAllStarted')
+                : ti('toastStandardStarted')
         toast.add({ title, color: 'success' })
       }
     } else {
@@ -1551,6 +1510,7 @@ onBeforeUnmount(() => {
         :safe-count="allSafeCount"
         :non-zero-kinds="nonZeroKinds"
         :tidy-pending-count="tidyPendingCount"
+        :standard-pending="standardPending"
         :has-chat-model="hasChatModel"
         :me-loaded="Boolean(me.data.value)"
         :state="state"
@@ -1566,6 +1526,8 @@ onBeforeUnmount(() => {
         :standard-busy="standardBusy"
         :standard-label="standardLabel"
         :standard-disabled="standardDisabled"
+        :standard-menu-items="standardMenuItems"
+        :standard-menu-disabled="standardMenuDisabled"
         :tidy-single-disabled="tidySingleDisabled"
         :tidy-menu-disabled="tidyMenuDisabled"
         :cross-memory-disabled="crossMemoryDisabled"
@@ -1945,119 +1907,24 @@ onBeforeUnmount(() => {
         @recalculate="activeSuggestion && openRecalculate(activeSuggestion)"
       />
 
-      <div
+      <OrganizeEmptyWorkbench
         v-else-if="!inboxQuery.isPending.value && !inboxQuery.isError.value"
-        class="empty-workbench"
-      >
-        <div class="empty-workbench-inner">
-          <EmptyState
-            :icon="icons.checkCircle"
-            tone="success"
-            :title="ti('emptyTitle')"
-            :description="ti('emptyWorkbenchDesc')"
-          >
-            <template #actions>
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.shieldCheck"
-                @click="sweepOpen = true"
-              >
-                {{ t('organize.actions.hygieneCheck') }}
-              </UButton>
-              <UButton
-                v-if="hasChatModel"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.links"
-                :disabled="crossMemoryDisabled"
-                @click="openCrossMemoryConfirm"
-              >
-                {{ dreamModeLabels.cross_memory }}
-              </UButton>
-              <UButton
-                v-if="hasChatModel"
-                size="sm"
-                :icon="icons.sparkles"
-                :loading="standardBusy"
-                :disabled="standardDisabled"
-                @click="triggerDream({ mode: 'standard' })"
-              >
-                {{ standardLabel }}
-              </UButton>
-              <UButton
-                v-if="me.data.value && !hasChatModel"
-                size="sm"
-                :icon="icons.sliders"
-                :to="settingsRoute('routing')"
-              >
-                {{ t('organize.actions.goToRouting') }}
-              </UButton>
-            </template>
-          </EmptyState>
-
-          <div v-if="state" class="ledger-summary-grid">
-            <div class="k-card ledger-summary-card">
-              <div class="summary-card-head">
-                <UIcon
-                  :name="icons.calendarClock"
-                  class="k-icon-14 k-icon-muted"
-                  aria-hidden="true"
-                />
-                <span>{{ ti('scheduleCardTitle') }}</span>
-              </div>
-              <ul class="summary-list tabular-nums">
-                <li v-for="sched in scheduleItems" :key="sched.mode" class="summary-row">
-                  <span class="summary-row-lead">
-                    <UIcon :name="sched.icon" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>{{ sched.label }}</span>
-                  </span>
-                  <span class="summary-row-val" :class="{ 'is-enabled': sched.enabled }">
-                    {{
-                      sched.enabled
-                        ? formatScheduleInterval(sched.intervalHours)
-                        : t('organize.status.disabled')
-                    }}
-                  </span>
-                </li>
-              </ul>
-            </div>
-
-            <div class="k-card ledger-summary-card">
-              <div class="summary-card-head is-split">
-                <span class="summary-card-title">
-                  <UIcon :name="icons.history" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                  <span>{{ ti('recentRunsCardTitle') }}</span>
-                </span>
-                <RouterLink :to="modelUsageRoute()" class="summary-head-link text-primary">
-                  <UIcon :name="icons.barChart" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>{{ ti('viewUsageLink') }}</span>
-                </RouterLink>
-              </div>
-              <ul v-if="state.recentRuns.length" class="summary-list tabular-nums">
-                <li v-for="run in state.recentRuns.slice(0, 4)" :key="run.id" class="summary-row">
-                  <span class="summary-row-lead">
-                    <span>{{ dreamModeLabels[run.mode ?? 'standard'] }}</span>
-                    <span class="k-tag is-neutral">{{ dreamOutcomeLabels[run.outcome] }}</span>
-                  </span>
-                  <span class="summary-row-val" :title="formatTime(run.createdAt)">
-                    {{
-                      t('organize.popover.runSummary', {
-                        considered: run.considered,
-                        suggested: run.suggested,
-                      })
-                    }}
-                    · {{ formatRelative(run.createdAt) }}
-                  </span>
-                </li>
-              </ul>
-              <p v-else class="summary-empty">{{ ti('neverRunPeriod') }}</p>
-            </div>
-          </div>
-        </div>
-      </div>
+        :state="state"
+        :has-chat-model="hasChatModel"
+        :me-loaded="Boolean(me.data.value)"
+        :standard-pending="standardPending"
+        :tidy-pending-count="tidyPendingCount"
+        :schedule-items="scheduleItems"
+        :standard-busy="standardBusy"
+        :standard-label="standardLabel"
+        :standard-disabled="standardDisabled"
+        :standard-menu-items="standardMenuItems"
+        :standard-menu-disabled="standardMenuDisabled"
+        :cross-memory-disabled="crossMemoryDisabled"
+        @open-sweep="sweepOpen = true"
+        @run-cross-memory="openCrossMemoryConfirm"
+        @run-standard="triggerDream({ mode: 'standard' })"
+      />
     </template>
 
     <HygieneSweepDrawer v-model:open="sweepOpen" />
@@ -2352,92 +2219,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-/* ---- 空态右栏：整理底账 ---- */
-.empty-workbench {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  padding: 28px;
-  background: var(--ui-bg);
-}
-.empty-workbench-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  max-width: 740px;
-  margin: auto;
-}
-.ledger-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-}
-.ledger-summary-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border-color: var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-}
-.summary-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.summary-card-head.is-split {
-  justify-content: space-between;
-}
-.summary-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.summary-head-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 400;
-}
-.summary-list {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: 12px;
-}
-.summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.summary-row-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-text-toned);
-}
-.summary-row-val {
-  color: var(--ui-text-muted);
-  text-align: right;
-}
-.summary-row-val.is-enabled {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.summary-empty {
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 
 /* ---- 平板与窄窗 < 1280px 收敛顶栏间距 ---- */

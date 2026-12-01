@@ -17,6 +17,7 @@ import {
   EntryDetailResponse,
   EntryHistoryResponse,
   EntryListResponse,
+  EntryView,
   HealthResponse,
   HygieneSweepApplyResponse,
   HygieneSweepPreviewResponse,
@@ -245,6 +246,10 @@ export const api = {
     request('POST', `/console/entries/${encodeURIComponent(shortId)}/restore`, {
       body,
       schema: EntryDetailResponse,
+    }),
+  markEpisodeChecked: (shortId: string) =>
+    request('POST', `/console/entries/${encodeURIComponent(shortId)}/mark-checked`, {
+      schema: EntryView,
     }),
   entryHistory: (shortId: string, query?: Partial<EntryHistoryQuery>) =>
     request('GET', `/console/entries/${encodeURIComponent(shortId)}/history`, {

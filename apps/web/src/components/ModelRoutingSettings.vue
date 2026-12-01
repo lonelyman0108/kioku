@@ -6,11 +6,16 @@ import type {
   ModelRef,
   ModelSlot,
   ProviderModelItem,
+  ReasoningEffort,
 } from '@kioku/contracts'
 
 import { t } from '../i18n'
 import { reasoningEffortLabels } from '../labels'
 import type { SaveBarChange } from './ui/SaveBar.vue'
+
+export function isHighOrganizeReasoningEffort(effort: ReasoningEffort | null | undefined): boolean {
+  return effort === 'high' || effort === 'xhigh' || effort === 'max'
+}
 
 export const UNASSIGNED_MODEL_VALUE = '__none__'
 export const ROUTING_SLOT_ORDER: readonly ModelSlot[] = ['embedding', 'organize', 'fast']
@@ -270,12 +275,7 @@ export function collectRoutingChanges(
 </script>
 
 <script setup lang="ts">
-import {
-  REASONING_EFFORTS,
-  type FastSlotMode,
-  type ReasoningEffort,
-  type TestModelResponse,
-} from '@kioku/contracts'
+import { REASONING_EFFORTS, type FastSlotMode, type TestModelResponse } from '@kioku/contracts'
 import { computed, reactive, ref } from 'vue'
 
 import { ApiError } from '../api/client'
@@ -813,6 +813,18 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           }}
         </p>
       </UFormField>
+
+      <NoteLine
+        v-if="
+          slot.id === 'organize' &&
+          !slot.effortDisabled &&
+          isHighOrganizeReasoningEffort(slot.effort)
+        "
+        tone="warning"
+        flush
+      >
+        {{ t('settings.models.routing.organizeHighEffortWarning') }}
+      </NoteLine>
 
       <NoteLine v-if="slot.probeResult" :tone="slot.probeResult.ok ? 'success' : 'error'" flush>
         {{ formatSlotTest(slot.id, slot.probeResult) }}
