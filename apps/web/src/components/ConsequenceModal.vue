@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 不可逆操作的确认：标题写结果，正文逐条写影响，按钮写动作。不用 <form>：只有点按钮才执行。
 // 执行中不能关；失败的原因由调用方传 error，留在弹窗里
+import { t } from '../i18n'
 import { icons } from '../icons'
 
 withDefaults(
@@ -56,9 +57,9 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="busy" @click="emit('close')"
-          >取消</UButton
-        >
+        <UButton color="neutral" variant="ghost" :disabled="busy" @click="emit('close')">{{
+          t('common.cancel')
+        }}</UButton>
         <UButton
           :color="tone"
           :icon="actionIcon"

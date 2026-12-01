@@ -1,5 +1,15 @@
+import { intlLocale, t, type WebMessageKey } from './i18n'
+
 const pad = (n: number) => String(n).padStart(2, '0')
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
+const WEEKDAY_KEYS: readonly WebMessageKey[] = [
+  'time.weekday.0',
+  'time.weekday.1',
+  'time.weekday.2',
+  'time.weekday.3',
+  'time.weekday.4',
+  'time.weekday.5',
+  'time.weekday.6',
+]
 const HOUR_MS = 3_600_000
 const DREAM_CRON_OFFSET_MS = 41 * 60_000
 
@@ -7,23 +17,26 @@ const DREAM_CRON_OFFSET_MS = 41 * 60_000
 export function formatScheduleInterval(hours: number): string {
   if (!Number.isFinite(hours) || hours < 1) return ''
   if (hours > 24 && hours % 24 === 0) {
-    return `每 ${hours / 24} 天`
+    return t('time.interval.days', { count: hours / 24 })
   }
-  return `每 ${hours} 小时`
+  if (hours === 1) return t('time.interval.hourOne')
+  return t('time.interval.hours', { count: hours })
 }
 
 // 格式化计划执行时间：当日/次日/一周内按本地日历展示「今日/明日/周几 HH:mm」，更远回落到短日期
 export function formatScheduledTime(iso: string, now: Date = new Date()): string {
   const target = new Date(iso)
   if (Number.isNaN(target.getTime())) return ''
-  if (target.getTime() < now.getTime()) return '即将执行'
+  if (target.getTime() < now.getTime()) return t('time.scheduled.soon')
   const clock = `${pad(target.getHours())}:${pad(target.getMinutes())}`
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
   const dayDiff = Math.round((targetStart - todayStart) / 86_400_000)
-  if (dayDiff === 0) return `今日 ${clock}`
-  if (dayDiff === 1) return `明日 ${clock}`
-  if (dayDiff > 1 && dayDiff < 7) return `${WEEKDAYS[target.getDay()]!} ${clock}`
+  if (dayDiff === 0) return t('time.scheduled.today', { clock })
+  if (dayDiff === 1) return t('time.scheduled.tomorrow', { clock })
+  if (dayDiff > 1 && dayDiff < 7) {
+    return t('time.scheduled.weekday', { weekday: t(WEEKDAY_KEYS[target.getDay()]!), clock })
+  }
   return formatShort(iso, now)
 }
 
@@ -53,18 +66,18 @@ export const localDate = (d: Date) =>
 export function formatRelative(iso: string, now: Date = new Date()): string {
   const then = new Date(iso)
   const seconds = Math.round((now.getTime() - then.getTime()) / 1000)
-  if (seconds < 60) return '刚刚'
+  if (seconds < 60) return t('time.relative.justNow')
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 60) return t('time.relative.minutesAgo', { count: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} 小时前`
+  if (hours < 24) return t('time.relative.hoursAgo', { count: hours })
   const days = Math.floor(hours / 24)
-  if (days < 7) return `${days} 天前`
+  if (days < 7) return t('time.relative.daysAgo', { count: days })
   return localDate(then)
 }
 
 export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString()
+  return new Date(iso).toLocaleString(intlLocale.value)
 }
 
 // 列表里放得下的本地时间：今年的不写年份，例如 10-31 18:00

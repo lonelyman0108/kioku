@@ -1,7 +1,15 @@
-import type { LocationQuery, LocationQueryRaw, RouteRecordRaw, Router } from 'vue-router'
+import { watch, type WatchStopHandle } from 'vue'
+import type {
+  LocationQuery,
+  LocationQueryRaw,
+  RouteLocationNormalizedLoaded,
+  RouteRecordRaw,
+  Router,
+} from 'vue-router'
 
 import { api } from './api/endpoints'
 import { loadMe } from './composables/useSession'
+import { activeLocale, t, type WebMessageKey } from './i18n'
 import UnavailablePage from './pages/UnavailablePage.vue'
 
 export const SETTINGS_TABS = ['keys', 'models', 'account'] as const
@@ -50,6 +58,47 @@ export function resolveSettingsSection(
     mapSettingsToken(normalizeRouteToken(tab)) ??
     'keys'
   )
+}
+
+const SETTINGS_SECTION_TITLE_KEYS: Readonly<Record<SettingsSection, WebMessageKey>> = {
+  keys: 'route.settings.keys',
+  models: 'route.settings.models',
+  routing: 'route.settings.routing',
+  schedule: 'route.settings.schedule',
+  usage: 'route.settings.usage',
+  account: 'route.settings.account',
+  transfer: 'route.settings.transfer',
+}
+
+const ROUTE_TITLE_KEYS: Readonly<Record<string, WebMessageKey>> = {
+  memories: 'route.memories',
+  organize: 'route.organize',
+  credentials: 'route.credentials',
+  login: 'route.login',
+  setup: 'route.setup',
+  authorize: 'route.authorize',
+  'database-unavailable': 'route.databaseUnavailable',
+  unavailable: 'route.unavailable',
+}
+
+export function resolveRouteTitle(
+  route: Pick<RouteLocationNormalizedLoaded, 'name' | 'params' | 'query'>,
+): string {
+  const name = typeof route.name === 'string' ? route.name : ''
+  if (name === 'settings') {
+    const section = resolveSettingsSection(route.params.tab, route.params.sub, route.query.sub)
+    return t('route.titleFormat', { page: t(SETTINGS_SECTION_TITLE_KEYS[section]) })
+  }
+  const key = ROUTE_TITLE_KEYS[name]
+  return key ? t('route.titleFormat', { page: t(key) }) : 'Kioku'
+}
+
+export function syncDocumentTitle(
+  route: Pick<RouteLocationNormalizedLoaded, 'name' | 'params' | 'query'>,
+): void {
+  if (typeof document !== 'undefined') {
+    document.title = resolveRouteTitle(route)
+  }
 }
 
 export const routes: RouteRecordRaw[] = [
@@ -160,6 +209,7 @@ export const modelUsageRoute = (query?: ModelUsageRouteQuery) => {
 }
 
 let setupDone = false
+let stopTitleLocaleWatch: WatchStopHandle | null = null
 
 export function setupLost(): void {
   setupDone = false
@@ -187,5 +237,14 @@ export function installGuards(router: Router): void {
     } catch {
       return { name: 'unavailable', query: { next: to.fullPath } }
     }
+  })
+
+  router.afterEach((to) => {
+    syncDocumentTitle(to)
+  })
+
+  stopTitleLocaleWatch?.()
+  stopTitleLocaleWatch = watch(activeLocale, () => {
+    syncDocumentTitle(router.currentRoute.value)
   })
 }

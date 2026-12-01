@@ -12,6 +12,7 @@ import {
   type SnapshotFieldChange,
   type StructuredDiff,
 } from './diff'
+import { t } from './i18n'
 import { icons } from './icons'
 import {
   entryFieldLabel,
@@ -76,8 +77,20 @@ export const HISTORY_INSPECT_TABS: readonly {
   label: string
   icon: string
 }[] = [
-  { value: 'diff', label: '变更', icon: icons.compare },
-  { value: 'snapshot', label: '正文', icon: icons.file },
+  {
+    value: 'diff',
+    get label() {
+      return t('history.tab.diff')
+    },
+    icon: icons.compare,
+  },
+  {
+    value: 'snapshot',
+    get label() {
+      return t('history.tab.snapshot')
+    },
+    icon: icons.file,
+  },
 ]
 
 export const HISTORY_DIFF_LAYOUTS: readonly {
@@ -85,8 +98,20 @@ export const HISTORY_DIFF_LAYOUTS: readonly {
   label: string
   icon: string
 }[] = [
-  { value: 'unified', label: '单栏', icon: icons.unifiedDiff },
-  { value: 'split', label: '双栏', icon: icons.splitPane },
+  {
+    value: 'unified',
+    get label() {
+      return t('history.layout.unified')
+    },
+    icon: icons.unifiedDiff,
+  },
+  {
+    value: 'split',
+    get label() {
+      return t('history.layout.split')
+    },
+    icon: icons.splitPane,
+  },
 ]
 
 export const HISTORY_DIFF_CONTEXTS: readonly {
@@ -94,15 +119,51 @@ export const HISTORY_DIFF_CONTEXTS: readonly {
   label: string
   icon: string
 }[] = [
-  { value: 'folded', label: '精简', icon: icons.foldVertical },
-  { value: 'full', label: '完整', icon: icons.unfoldVertical },
+  {
+    value: 'folded',
+    get label() {
+      return t('history.context.folded')
+    },
+    icon: icons.foldVertical,
+  },
+  {
+    value: 'full',
+    get label() {
+      return t('history.context.full')
+    },
+    icon: icons.unfoldVertical,
+  },
 ]
 
 export const HISTORY_SOURCE_OPTIONS: readonly HistorySourceOption[] = [
-  { value: 'all', label: '全部', icon: icons.layers },
-  { value: 'self', label: '本人', icon: icons.account },
-  { value: 'agent', label: 'Agent', icon: icons.bot },
-  { value: 'dream', label: '整理', icon: icons.sparkles },
+  {
+    value: 'all',
+    get label() {
+      return t('history.source.all')
+    },
+    icon: icons.layers,
+  },
+  {
+    value: 'self',
+    get label() {
+      return t('history.source.self')
+    },
+    icon: icons.account,
+  },
+  {
+    value: 'agent',
+    get label() {
+      return t('history.source.agent')
+    },
+    icon: icons.bot,
+  },
+  {
+    value: 'dream',
+    get label() {
+      return t('history.source.dream')
+    },
+    icon: icons.sparkles,
+  },
 ]
 
 export const HISTORY_CHANGE_TYPE_ORDER: readonly HistoryChangeType[] = [
@@ -117,16 +178,46 @@ export const HISTORY_CHANGE_TYPE_ORDER: readonly HistoryChangeType[] = [
 export const HISTORY_CHANGE_TYPE_META: Readonly<
   Record<HistoryChangeType, { label: string; icon: string }>
 > = {
-  content_update: { label: '正文变更', icon: icons.edit },
-  meta_only: { label: '仅属性变更', icon: icons.sliders },
-  create: { label: '创建', icon: icons.add },
-  restore: { label: '还原', icon: icons.restore },
-  lifecycle: { label: '删除与恢复', icon: icons.remove },
-  archive: { label: '历史归档', icon: icons.history },
+  content_update: {
+    get label() {
+      return t('history.changeType.content_update')
+    },
+    icon: icons.edit,
+  },
+  meta_only: {
+    get label() {
+      return t('history.changeType.meta_only')
+    },
+    icon: icons.sliders,
+  },
+  create: {
+    get label() {
+      return t('history.changeType.create')
+    },
+    icon: icons.add,
+  },
+  restore: {
+    get label() {
+      return t('history.changeType.restore')
+    },
+    icon: icons.restore,
+  },
+  lifecycle: {
+    get label() {
+      return t('history.changeType.lifecycle')
+    },
+    icon: icons.remove,
+  },
+  archive: {
+    get label() {
+      return t('history.changeType.archive')
+    },
+    icon: icons.history,
+  },
 }
 
 export function historyEventTypeLabel(eventType: EntryEventType): string {
-  return eventType === 'restore' ? '还原' : eventTypeLabels[eventType]
+  return eventTypeLabels[eventType]
 }
 
 export function historyItemVersion(
@@ -149,7 +240,10 @@ export function historySummaryText(
   if (explicit) return explicit
   const fields = item.diffMeta?.changedFields ?? []
   if (fields.length > 0) {
-    return `${historyEventTypeLabel(item.eventType)}：${fields.map(entryFieldLabel).join('、')}`
+    return t('history.summaryWithFields', {
+      action: historyEventTypeLabel(item.eventType),
+      fields: fields.map(entryFieldLabel).join(t('common.listSep')),
+    })
   }
   return historyEventTypeLabel(item.eventType)
 }
@@ -219,7 +313,7 @@ const CJK_RE = /[\u3400-\u9fff]/
 // 归一化历史来源展示：以「/」替代内部「·」避免与元信息分隔符冲突，并去重嵌套客户端名
 export function formatHistoryActorLabel(actor: string, actorMeta?: EntryActorMeta | null): string {
   const raw = resolveActorDisplay(actor, actorMeta).label.trim()
-  if (!raw) return '系统'
+  if (!raw) return t('labels.actor.system')
   const normalized = raw.replace(/\s*·\s*/g, ' / ')
   const match = /^(?:(Agent)\s*\/\s*)?([^/（(]+?)\s*[（(](.+)[）)]$/.exec(normalized)
   if (!match) return normalized
@@ -393,7 +487,9 @@ export function buildCompareBaseOptions(
   const opts: HistoryCompareBaseOption[] = [
     {
       value: 'prev',
-      label: prev ? `上一版本 · v${prev.version}` : '初始版本',
+      label: prev
+        ? t('history.comparePrevVersion', { version: prev.version })
+        : t('history.compareInitial'),
     },
   ]
   for (const cand of snapshotItems) {
@@ -402,7 +498,10 @@ export function buildCompareBaseOptions(
     const summary = resolveText(historySummaryText(cand)).trim()
     opts.push({
       value: String(cand.id),
-      label: `版本 ${cand.snapshot.version} · ${formatRelativeFn(historyItemTimestamp(cand))}`,
+      label: t('history.compareVersion', {
+        version: cand.snapshot.version,
+        time: formatRelativeFn(historyItemTimestamp(cand)),
+      }),
       ...(summary ? { description: summary } : {}),
     })
   }
@@ -414,8 +513,8 @@ export function lifecycleEmptyDiffNote(
   isCustomBase: boolean,
 ): string | null {
   if (isCustomBase) return null
-  if (eventType === 'delete') return '本次将记忆移入回收站，正文与属性未变更。'
-  if (eventType === 'undelete') return '本次已从回收站恢复记忆，正文与属性未变更。'
+  if (eventType === 'delete') return t('history.note.delete')
+  if (eventType === 'undelete') return t('history.note.undelete')
   return null
 }
 
@@ -442,7 +541,7 @@ export function resolveHistoryInspector(
     : null
   const emptyNote =
     lifecycleNote ??
-    (fieldChanges.length ? '本次仅变更属性，正文无变更。' : '两版本属性与正文无变更。')
+    (fieldChanges.length ? t('history.note.metaOnly') : t('history.note.unchanged'))
 
   return {
     before: beforeSnap?.content ?? null,
@@ -476,7 +575,7 @@ export function compactRailHistory(
     if (runCount > 1) {
       collapsed.push({
         ...curr,
-        changeSummary: `含 ${runCount} 条历史归档`,
+        changeSummary: t('history.compactArchiveRun', { count: runCount }),
       })
     } else {
       collapsed.push(curr)

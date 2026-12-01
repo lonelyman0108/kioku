@@ -1,36 +1,15 @@
+import { zhCNCommonAuthMessages } from './common/auth'
+import { zhCNCommonBaseMessages } from './common/base'
+import { zhCNCommonHelpersMessages } from './common/helpers'
+import { zhCNCommonKeyFiltersMessages } from './common/keyFilters'
+import { zhCNCommonLabelsMessages } from './common/labels'
+import { zhCNCommonUiMessages } from './common/ui'
+
 export const zhCNCommonMessages = {
-  'common.readFailed': '读取失败',
-  'common.networkFailed': '网络连接失败',
-  'common.requestFailedHttp': '请求失败：HTTP {status}',
-  'common.singleTidyFailed': '单条规范整理失败',
-  'common.singleTidyDisconnected': '规范整理连接意外中断，未收到完整结果',
-  'common.save': '保存',
-  'common.saving': '保存中…',
-  'common.cancel': '取消',
-  'common.delete': '删除',
-  'common.close': '关闭',
-  'common.retry': '重试',
-  'common.refresh': '刷新',
-  'common.copy': '复制',
-  'common.copied': '已复制',
-  'common.loading': '加载中…',
-  'common.search': '搜索',
-  'common.clearFilters': '清除筛选',
-  'common.unknown': '未知',
-  'common.none': '无',
-
-  'nav.memories': '记忆',
-  'nav.organize': '整理',
-  'nav.credentials': '凭据',
-  'nav.settings': '设置',
-
-  'locale.label': '语言',
-  'locale.system': '跟随浏览器',
-  'locale.systemWithCurrent': '跟随浏览器（{current}）',
-  'locale.zhCN': '简体中文',
-  'locale.zhTW': '繁體中文',
-  'locale.en': 'English',
-  'locale.instanceLabel': '实例默认语言',
-  'locale.instanceDescription': '用于后台整理、会话摘要与未指定语言的客户端请求',
-  'locale.saved': '实例默认语言已更新',
+  ...zhCNCommonBaseMessages,
+  ...zhCNCommonLabelsMessages,
+  ...zhCNCommonKeyFiltersMessages,
+  ...zhCNCommonHelpersMessages,
+  ...zhCNCommonUiMessages,
+  ...zhCNCommonAuthMessages,
 } as const

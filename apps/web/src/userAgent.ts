@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export type SessionDeviceKind = 'desktop' | 'mobile' | 'tablet' | 'unknown'
 
 export interface ParsedUserAgent {
@@ -41,7 +43,7 @@ function detectPlatform(ua: string): { os: string | null; deviceKind: SessionDev
 // 将冗长的浏览器 User-Agent 规整为「浏览器 · 系统」摘要，原始串留作悬停提示
 export function parseUserAgent(raw: string | null | undefined): ParsedUserAgent {
   const ua = raw?.trim() ?? ''
-  if (!ua) return { label: '未知浏览器', deviceKind: 'unknown' }
+  if (!ua) return { label: t('userAgent.unknownBrowser'), deviceKind: 'unknown' }
   const browser = detectBrowser(ua)
   const { os, deviceKind } = detectPlatform(ua)
   if (browser && os) return { label: `${browser} · ${os}`, deviceKind }

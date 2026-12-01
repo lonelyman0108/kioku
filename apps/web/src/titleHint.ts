@@ -7,6 +7,8 @@ import {
   type HygieneWarning,
 } from '@kioku/contracts'
 
+import { t } from './i18n'
+
 export interface TitleHintResult {
   dirty: boolean
   warnings: HygieneWarning[]
@@ -25,9 +27,20 @@ export function analyzeTitleHint(
     return { dirty: false, warnings: [], message: null, splittable: null }
   }
 
-  const warnings = lintEntryHygiene({ title: trimmed, content }).filter(
-    (w) => w.code === 'title_too_long' || w.code === 'title_has_date_or_log',
-  )
+  const warnings: HygieneWarning[] = lintEntryHygiene({ title: trimmed, content })
+    .filter((w) => w.code === 'title_too_long' || w.code === 'title_has_date_or_log')
+    .map((w) => ({
+      code: w.code,
+      message:
+        w.code === 'title_too_long'
+          ? t('titleHint.tooLong', {
+              length: trimmed.length,
+              max: ENTRY_TITLE_RECOMMENDED_MAX,
+            })
+          : mode === 'create'
+            ? t('titleHint.createLog')
+            : t('titleHint.editLog'),
+    }))
   const dirty = isTitleDirty(trimmed)
   const splittable = splitTitleLogSuffix(trimmed)
 
@@ -37,14 +50,20 @@ export function analyzeTitleHint(
     const hasLong = warnings.some((w) => w.code === 'title_too_long')
     if (mode === 'create') {
       if (hasLog && hasLong) {
-        message = `标题共 ${trimmed.length} 字且包含日期，建议控制在 ${ENTRY_TITLE_RECOMMENDED_MAX} 字内，保持简短稳定`
+        message = t('titleHint.createLongAndLog', {
+          length: trimmed.length,
+          max: ENTRY_TITLE_RECOMMENDED_MAX,
+        })
       } else if (hasLog) {
-        message = '标题包含日期，建议保持稳定主题名，正文或后续变更再记录演进'
+        message = t('titleHint.createLog')
       } else {
         message = warnings[0]!.message
       }
     } else if (hasLog && hasLong) {
-      message = `标题共 ${trimmed.length} 字且包含日期，建议控制在 ${ENTRY_TITLE_RECOMMENDED_MAX} 字内，将变动记录写入变更说明`
+      message = t('titleHint.editLongAndLog', {
+        length: trimmed.length,
+        max: ENTRY_TITLE_RECOMMENDED_MAX,
+      })
     } else {
       message = warnings[0]!.message
     }
@@ -60,5 +79,5 @@ export function appendExtractedChangeNote(existing: string, extractedNote: strin
   if (!cleanNote) return cleanExisting.slice(0, CHANGE_SUMMARY_MAX)
   if (!cleanExisting) return cleanNote.slice(0, CHANGE_SUMMARY_MAX)
   if (cleanExisting.includes(cleanNote)) return cleanExisting.slice(0, CHANGE_SUMMARY_MAX)
-  return `${cleanExisting}；${cleanNote}`.slice(0, CHANGE_SUMMARY_MAX)
+  return `${cleanExisting}${t('common.semicolonSep')}${cleanNote}`.slice(0, CHANGE_SUMMARY_MAX)
 }

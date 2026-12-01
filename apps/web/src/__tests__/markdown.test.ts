@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify'
 import { Tokenizer } from 'marked'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import {
   markdownToHtml,
   rawHtml,
@@ -689,5 +690,44 @@ describe('renderMarkdown 双链芯片渲染', () => {
     expect(html).toContain(
       '<button type="button" class="kioku-cred kioku-cred-missing" data-credential-missing="1" data-credential-slug="ghost" data-credential-field=""',
     )
+  })
+
+  it('英文与繁中语言环境下双链与凭据芯片 title 随语言切换', () => {
+    try {
+      setLocalePreference('en')
+      const enHtml = renderMarkdown('See [[m-ab2345]] and {{cred:prod-db}} and {{cred:ghost}}', {
+        credentials: {
+          bySlug: new Map([
+            ['prod-db', { slug: 'prod-db', label: 'Prod DB', available: true }],
+            ['ghost', { slug: 'ghost', label: null, available: false }],
+          ]),
+          href: (slug) => `/credentials?id=${slug}`,
+        },
+        wikiLinks: {
+          byShortId: new Map([['m-ab2345', { title: 'Deploy Guide' }]]),
+          href: (id) => `/memories?id=${id}`,
+        },
+      })
+      expect(enHtml).toContain('title="Deploy Guide (m-ab2345)"')
+      expect(enHtml).toContain('title="Credential: Prod DB"')
+      expect(enHtml).toContain('title="Missing credential or field; capture inline"')
+      expect(enHtml).toContain('aria-label="Capture missing credential ghost"')
+
+      setLocalePreference('zh-TW')
+      const twHtml = renderMarkdown('檢視 [[m-ab2345]] 與 {{cred:prod-db}}', {
+        credentials: {
+          bySlug: new Map([['prod-db', { slug: 'prod-db', label: '生產庫', available: true }]]),
+          href: (slug) => `/credentials?id=${slug}`,
+        },
+        wikiLinks: {
+          byShortId: new Map([['m-ab2345', { title: '部署指南' }]]),
+          href: (id) => `/memories?id=${id}`,
+        },
+      })
+      expect(twHtml).toContain('title="部署指南（m-ab2345）"')
+      expect(twHtml).toContain('title="憑證：生產庫"')
+    } finally {
+      syncLocaleFromStorage()
+    }
   })
 })

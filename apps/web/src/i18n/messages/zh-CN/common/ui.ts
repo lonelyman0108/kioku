@@ -1,0 +1,64 @@
+export const zhCNCommonUiMessages = {
+  'ui.diff.emptyBody': '正文未改动',
+  'ui.diff.layoutAria': '对比排版方式',
+  'ui.diff.layoutUnified': '单栏',
+  'ui.diff.layoutUnifiedTitle': '单栏合并对比',
+  'ui.diff.layoutSplit': '双栏',
+  'ui.diff.layoutSplitTitle': '左右双栏对比',
+  'ui.diff.contextAria': '上下文折叠模式',
+  'ui.diff.contextFolded': '精简',
+  'ui.diff.contextFoldedTitle': '折叠未改动上下文并保持紧凑高度',
+  'ui.diff.contextFull': '完整',
+  'ui.diff.contextFullTitle': '展开全部未改动行与完整高度',
+  'ui.diff.refold': '重新收起',
+  'ui.diff.hunkProgress': '· {current}/{total} 处',
+  'ui.diff.prevHunk': '上一处',
+  'ui.diff.nextHunk': '下一处',
+  'ui.diff.incompleteNote': '改动跨度较大，已按整段增删展示。',
+  'ui.diff.gapSingleLine': '第 {line} 行未改动',
+  'ui.diff.gapLineRange': '第 {from}–{to} 行未改动',
+  'ui.diff.expandDown': '向下 {count} 行',
+  'ui.diff.expandAll': '展开 {count} 行',
+  'ui.diff.expandUp': '向上 {count} 行',
+  'ui.diff.expandFull': '展开完整对比（共 {count} 行）',
+  'ui.diff.collapseView': '收起对比视图',
+
+  'ui.filter.placeholder': '筛选…',
+  'ui.filter.inputAria': '筛选列表',
+  'ui.filter.barAria': '列表筛选',
+  'ui.filter.railToggle': '目录',
+  'ui.filter.clearSearch': '清除搜索',
+
+  'ui.readFailure.refreshPrefix': '刷新失败：',
+
+  'ui.saveBar.discard': '放弃',
+  'ui.saveBar.reset': '重置',
+  'ui.saveBar.saveChanges': '保存更改',
+  'ui.saveBar.unsavedCount': '{count} 项未保存',
+  'ui.saveBar.idle': '暂无未保存改动',
+  'ui.saveBar.hideDiff': '收起变更',
+  'ui.saveBar.showDiff': '查看变更',
+
+  'ui.shortId.defaultLabel': '短 ID',
+  'ui.shortId.copyAria': '复制{label}',
+
+  'ui.hint.defaultLabel': '说明',
+
+  'ui.workbench.railTitle': '目录与筛选',
+  'ui.workbench.splitterLabel': '拖动调节列表与详情宽度',
+  'ui.workbench.splitterTitle': '拖动调节宽度，双击重置默认',
+  'ui.workbench.mainLabel': '详情',
+
+  'ui.settingsPane.probeOk': '连接正常（{latencyMs} ms{dims}{suffix}）',
+  'ui.settingsPane.probeDims': '，{dimensions} 维',
+  'ui.settingsPane.probeFailed': '连接失败：{error}{suffix}',
+  'ui.settingsPane.probeUnknownReason': '未知原因',
+  'ui.settingsPane.probeTestFailed': '测试失败',
+  'ui.settingsPane.usageLink': '调用与用量',
+
+  'ui.secretAlert.actionLabel': '转存为凭据并替换',
+  'ui.secretAlert.dangerHeading':
+    '检测到 {count} 处疑似明文凭据，建议先转存为托管凭据并用占位符替换',
+  'ui.secretAlert.warningHeading':
+    '正文疑似包含 {count} 处明文凭据，建议改存托管凭据并用占位符替换',
+} as const

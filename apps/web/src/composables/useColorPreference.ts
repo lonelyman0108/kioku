@@ -2,15 +2,34 @@
 // 这个名字由它的 Vite 插件解析，这里照做；类型见 tsconfig.app.json 的 paths，用例在 useColorPreference.test.ts
 import { useColorMode } from '#imports'
 
+import { t } from '../i18n'
 import { icons } from '../icons'
 
 export type ColorPreference = 'system' | 'light' | 'dark'
 
 // 主题的三个选项。偏好由 Nuxt UI 的 color mode 记住，这里不另存一份；默认跟随系统
 export const COLOR_PREFERENCES: { value: ColorPreference; label: string; icon: string }[] = [
-  { value: 'system', label: '跟随系统', icon: icons.themeSystem },
-  { value: 'light', label: '浅色', icon: icons.themeLight },
-  { value: 'dark', label: '深色', icon: icons.themeDark },
+  {
+    value: 'system',
+    get label() {
+      return t('theme.system')
+    },
+    icon: icons.themeSystem,
+  },
+  {
+    value: 'light',
+    get label() {
+      return t('theme.light')
+    },
+    icon: icons.themeLight,
+  },
+  {
+    value: 'dark',
+    get label() {
+      return t('theme.dark')
+    },
+    icon: icons.themeDark,
+  },
 ]
 
 export function useColorPreference() {

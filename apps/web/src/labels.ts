@@ -1,6 +1,6 @@
 import {
   CREDENTIAL_TEMPLATES,
-  DREAM_KIND_NAMES,
+  getCredentialFieldLabel,
   type BootBucket,
   type BootExcludeReason,
   type BootMode,
@@ -29,21 +29,37 @@ import {
   type ReasoningEffort,
 } from '@kioku/contracts'
 
+import { activeLocale, t, type WebMessageKey } from './i18n'
 import { icons } from './icons'
 import { runtimeName } from './runtimes'
 
-export const entryKindLabels: Record<EntryKind, string> = {
-  entry: '正式记忆',
-  episode: '会话摘要',
+function reactiveRecord<K extends string>(
+  keys: Readonly<Record<K, WebMessageKey>>,
+): Record<K, string> {
+  const target = {} as Record<K, string>
+  for (const key of Object.keys(keys) as K[]) {
+    const msgKey = keys[key]
+    Object.defineProperty(target, key, {
+      enumerable: true,
+      configurable: false,
+      get: () => t(msgKey),
+    })
+  }
+  return target
 }
 
-export const entryTabLabels: Record<EntryTab, string> = {
-  all: '全部记忆',
-  pinned: '常驻',
-  regular: '按需',
-  episodes: '近期摘要',
-  trash: '回收站',
-}
+export const entryKindLabels: Record<EntryKind, string> = reactiveRecord<EntryKind>({
+  entry: 'labels.entryKind.entry',
+  episode: 'labels.entryKind.episode',
+})
+
+export const entryTabLabels: Record<EntryTab, string> = reactiveRecord<EntryTab>({
+  all: 'labels.entryTab.all',
+  pinned: 'labels.entryTab.pinned',
+  regular: 'labels.entryTab.regular',
+  episodes: 'labels.entryTab.episodes',
+  trash: 'labels.entryTab.trash',
+})
 
 export const entryTabIcons: Record<EntryTab, string> = {
   all: icons.layers,
@@ -63,14 +79,14 @@ export function envDisplayName(slug: string): string {
   return envLabels[slug] ?? slug
 }
 
-export const eventTypeLabels: Record<EntryEventType, string> = {
-  create: '创建',
-  update: '修改',
-  delete: '删除',
-  undelete: '恢复',
-  restore: '还原',
-  archive_note: '历史归档',
-}
+export const eventTypeLabels: Record<EntryEventType, string> = reactiveRecord<EntryEventType>({
+  create: 'labels.eventType.create',
+  update: 'labels.eventType.update',
+  delete: 'labels.eventType.delete',
+  undelete: 'labels.eventType.undelete',
+  restore: 'labels.eventType.restore',
+  archive_note: 'labels.eventType.archive_note',
+})
 
 export const eventTypeIcons: Record<EntryEventType, string> = {
   create: icons.add,
@@ -81,32 +97,33 @@ export const eventTypeIcons: Record<EntryEventType, string> = {
   archive_note: icons.history,
 }
 
-export const entryFieldLabels: Record<string, string> = {
-  title: '标题',
-  summary: '现行概要',
-  content: '正文',
-  disclosure: '召回时机',
-  isPinned: '常驻',
-  bootMode: '启动加载',
-  topics: '主题',
-  envs: '环境',
-  realms: '场域',
-  projects: '项目',
-  runtimes: '客户端',
-  validTo: '有效期',
-  kind: '类型',
-  verifiedAt: '核实时间',
-}
+export const entryFieldLabels: Record<string, string> = reactiveRecord({
+  title: 'labels.entryField.title',
+  summary: 'labels.entryField.summary',
+  content: 'labels.entryField.content',
+  disclosure: 'labels.entryField.disclosure',
+  isPinned: 'labels.entryField.isPinned',
+  bootMode: 'labels.entryField.bootMode',
+  topics: 'labels.entryField.topics',
+  envs: 'labels.entryField.envs',
+  realms: 'labels.entryField.realms',
+  projects: 'labels.entryField.projects',
+  runtimes: 'labels.entryField.runtimes',
+  validTo: 'labels.entryField.validTo',
+  kind: 'labels.entryField.kind',
+  verifiedAt: 'labels.entryField.verifiedAt',
+})
 
 export function entryFieldLabel(field: string): string {
   return entryFieldLabels[field] ?? field
 }
 
-export const hygieneFixLabels: Record<HygieneSweepFixKind, string> = {
-  strip_duplicate_heading: '移除首行重复标题',
-  strip_legacy_glossary: '清理旧版关键词行',
-  rewrite_legacy_links: '修复旧路径引用为双链',
-}
+export const hygieneFixLabels: Record<HygieneSweepFixKind, string> =
+  reactiveRecord<HygieneSweepFixKind>({
+    strip_duplicate_heading: 'labels.hygieneFix.strip_duplicate_heading',
+    strip_legacy_glossary: 'labels.hygieneFix.strip_legacy_glossary',
+    rewrite_legacy_links: 'labels.hygieneFix.rewrite_legacy_links',
+  })
 
 export const hygieneFixIcons: Record<HygieneSweepFixKind, string> = {
   strip_duplicate_heading: icons.split,
@@ -118,7 +135,7 @@ const RAW_KEY_PREFIX = 'key:'
 
 export type ActorFilterGroup = 'self' | 'agent' | 'dream'
 
-// 将事件来源归一化为可读中文标注与筛选分组，避免把内部前缀暴露到界面
+// 将事件来源归一化为可读标注与筛选分组，避免把内部前缀暴露到界面
 export function resolveActorDisplay(
   actor: string,
   actorMeta?: EntryActorMeta | null,
@@ -139,19 +156,19 @@ export function resolveActorDisplay(
 
   const normalized = actor.trim().toLowerCase()
   if (normalized === 'console') {
-    return { kind: 'console', label: '本人 · 控制台', group: 'self' }
+    return { kind: 'console', label: t('labels.actor.console'), group: 'self' }
   }
   if (normalized === 'tidy:single') {
-    return { kind: 'console', label: '本人 · 规范整理', group: 'self' }
+    return { kind: 'console', label: t('labels.actor.tidySingle'), group: 'self' }
   }
   if (normalized === 'capture') {
-    return { kind: 'capture', label: '本人 · 随手记', group: 'self' }
+    return { kind: 'capture', label: t('labels.actor.capture'), group: 'self' }
   }
   if (normalized === 'dream') {
-    return { kind: 'dream', label: '后台整理', group: 'dream' }
+    return { kind: 'dream', label: t('labels.actor.dream'), group: 'dream' }
   }
   if (normalized === 'extraction') {
-    return { kind: 'extraction', label: '自动摘要', group: 'dream' }
+    return { kind: 'extraction', label: t('labels.actor.extraction'), group: 'dream' }
   }
   if (
     normalized === 'system' ||
@@ -159,20 +176,20 @@ export function resolveActorDisplay(
     normalized === 'hygiene:sweep' ||
     normalized === 'hygiene_sweep'
   ) {
-    return { kind: 'system', label: '结构检查', group: 'dream' }
+    return { kind: 'system', label: t('labels.actor.hygiene'), group: 'dream' }
   }
   if (normalized === 'import:lore') {
-    return { kind: 'system', label: '数据导入（Lore）', group: 'dream' }
+    return { kind: 'system', label: t('labels.actor.importLore'), group: 'dream' }
   }
   if (normalized === 'import:kioku') {
-    return { kind: 'system', label: '数据导入', group: 'dream' }
+    return { kind: 'system', label: t('labels.actor.importKioku'), group: 'dream' }
   }
   if (normalized.startsWith(RAW_KEY_PREFIX)) {
-    return { kind: 'agent', label: '访问密钥', group: 'agent' }
+    return { kind: 'agent', label: t('labels.actor.agent'), group: 'agent' }
   }
   return {
     kind: 'system',
-    label: actor.trim() || '系统',
+    label: actor.trim() || t('labels.actor.system'),
     group: 'dream',
   }
 }
@@ -180,17 +197,17 @@ export function resolveActorDisplay(
 function fallbackLabelForKind(kind: EntryActorKind): string {
   switch (kind) {
     case 'console':
-      return '本人 · 控制台'
+      return t('labels.actor.console')
     case 'capture':
-      return '本人 · 随手记'
+      return t('labels.actor.capture')
     case 'agent':
-      return '访问密钥'
+      return t('labels.actor.agent')
     case 'dream':
-      return '后台整理'
+      return t('labels.actor.dream')
     case 'extraction':
-      return '自动摘要'
+      return t('labels.actor.extraction')
     case 'system':
-      return '系统'
+      return t('labels.actor.system')
   }
 }
 
@@ -204,7 +221,16 @@ export function formatActorLabel(actor: string, actorMeta?: EntryActorMeta | nul
   return resolveActorDisplay(actor, actorMeta).label
 }
 
-export const dreamKindLabels: Record<DreamSuggestionKind, string> = DREAM_KIND_NAMES
+export const dreamKindLabels: Record<DreamSuggestionKind, string> =
+  reactiveRecord<DreamSuggestionKind>({
+    distill_episode: 'labels.dreamKind.distill_episode',
+    merge_duplicates: 'labels.dreamKind.merge_duplicates',
+    mark_stale: 'labels.dreamKind.mark_stale',
+    update: 'labels.dreamKind.update',
+    tidy: 'labels.dreamKind.tidy',
+    link_entries: 'labels.dreamKind.link_entries',
+    adjust_boot_mode: 'labels.dreamKind.adjust_boot_mode',
+  })
 
 export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
   adjust_boot_mode: icons.pin,
@@ -216,21 +242,23 @@ export const dreamKindIcons: Record<DreamSuggestionKind, string> = {
   mark_stale: icons.stale,
 }
 
-export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> = {
-  fresh: '最新',
-  replayable: '可兼容应用',
-  already_satisfied: '已满足',
-  conflicted: '原记忆已变更，需重算',
-  target_deleted: '原记忆已移入回收站',
-}
+export const dreamSyncStateLabels: Record<DreamSuggestionSyncState, string> =
+  reactiveRecord<DreamSuggestionSyncState>({
+    fresh: 'labels.dreamSync.fresh',
+    replayable: 'labels.dreamSync.replayable',
+    already_satisfied: 'labels.dreamSync.already_satisfied',
+    conflicted: 'labels.dreamSync.conflicted',
+    target_deleted: 'labels.dreamSync.target_deleted',
+  })
 
-export const dreamSyncStateShortLabels: Record<DreamSuggestionSyncState, string> = {
-  fresh: '最新',
-  replayable: '兼容应用',
-  already_satisfied: '已满足',
-  conflicted: '原记忆已变更',
-  target_deleted: '原记忆已删除',
-}
+export const dreamSyncStateShortLabels: Record<DreamSuggestionSyncState, string> =
+  reactiveRecord<DreamSuggestionSyncState>({
+    fresh: 'labels.dreamSyncShort.fresh',
+    replayable: 'labels.dreamSyncShort.replayable',
+    already_satisfied: 'labels.dreamSyncShort.already_satisfied',
+    conflicted: 'labels.dreamSyncShort.conflicted',
+    target_deleted: 'labels.dreamSyncShort.target_deleted',
+  })
 
 export const dreamSyncStateIcons: Record<DreamSuggestionSyncState, string> = {
   fresh: icons.check,
@@ -240,35 +268,36 @@ export const dreamSyncStateIcons: Record<DreamSuggestionSyncState, string> = {
   target_deleted: icons.remove,
 }
 
-export const dreamModeLabels: Record<DreamMode, string> = {
-  standard: '增量整理',
-  cross_memory: '查重与关联',
-  tidy: '规范整理',
-}
+export const dreamModeLabels: Record<DreamMode, string> = reactiveRecord<DreamMode>({
+  standard: 'labels.dreamMode.standard',
+  cross_memory: 'labels.dreamMode.cross_memory',
+  tidy: 'labels.dreamMode.tidy',
+})
 
-export const dreamTriggerLabels: Record<DreamTrigger, string> = {
-  scheduled: '定时整理',
-  manual: '手动整理',
-}
+export const dreamTriggerLabels: Record<DreamTrigger, string> = reactiveRecord<DreamTrigger>({
+  scheduled: 'labels.dreamTrigger.scheduled',
+  manual: 'labels.dreamTrigger.manual',
+})
 
-export const dreamOutcomeLabels: Record<DreamOutcome, string> = {
-  ok: '完成',
-  partial: '部分失败',
-  skipped: '无变更',
-  cancelled: '已取消',
-  failed: '失败',
-}
+export const dreamOutcomeLabels: Record<DreamOutcome, string> = reactiveRecord<DreamOutcome>({
+  ok: 'labels.dreamOutcome.ok',
+  partial: 'labels.dreamOutcome.partial',
+  skipped: 'labels.dreamOutcome.skipped',
+  cancelled: 'labels.dreamOutcome.cancelled',
+  failed: 'labels.dreamOutcome.failed',
+})
 
-export const reasoningEffortLabels: Record<ReasoningEffort, string> = {
-  default: '跟随默认',
-  off: '关闭',
-  minimal: '极低',
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '超高',
-  max: '极限',
-}
+export const reasoningEffortLabels: Record<ReasoningEffort, string> =
+  reactiveRecord<ReasoningEffort>({
+    default: 'labels.reasoning.default',
+    off: 'labels.reasoning.off',
+    minimal: 'labels.reasoning.minimal',
+    low: 'labels.reasoning.low',
+    medium: 'labels.reasoning.medium',
+    high: 'labels.reasoning.high',
+    xhigh: 'labels.reasoning.xhigh',
+    max: 'labels.reasoning.max',
+  })
 
 export const reasoningEffortWireValues: Record<ReasoningEffort, string | null> = {
   default: null,
@@ -281,22 +310,23 @@ export const reasoningEffortWireValues: Record<ReasoningEffort, string | null> =
   max: 'max',
 }
 
-export const reasoningEffortDescriptions: Record<ReasoningEffort, string> = {
-  default: '不额外指定思考等级，沿用模型默认策略，兼容非推理模型',
-  off: '关闭思考链，响应最快，适合随手记与会话摘要',
-  minimal: '极少量思考，仅做最基础校验',
-  low: '轻量思考，平衡响应速度与准确度',
-  medium: '中等思考，适合日常增量与规范整理',
-  high: '深度思考，适合查重与关联及复杂规范',
-  xhigh: '超高深度思考，供支持超高思考等级的推理模型使用',
-  max: '最高推理预算，耗时与开销最高，建议仅在深度整理时按需选用',
-}
+export const reasoningEffortDescriptions: Record<ReasoningEffort, string> =
+  reactiveRecord<ReasoningEffort>({
+    default: 'labels.reasoningDesc.default',
+    off: 'labels.reasoningDesc.off',
+    minimal: 'labels.reasoningDesc.minimal',
+    low: 'labels.reasoningDesc.low',
+    medium: 'labels.reasoningDesc.medium',
+    high: 'labels.reasoningDesc.high',
+    xhigh: 'labels.reasoningDesc.xhigh',
+    max: 'labels.reasoningDesc.max',
+  })
 
-export const bootModeLabels: Record<BootMode, string> = {
-  none: '按需召回',
-  index: '目录常驻',
-  full: '全文常驻',
-}
+export const bootModeLabels: Record<BootMode, string> = reactiveRecord<BootMode>({
+  none: 'labels.bootMode.none',
+  index: 'labels.bootMode.index',
+  full: 'labels.bootMode.full',
+})
 
 export const bootModeIcons: Record<BootMode, string> = {
   none: icons.bookOpen,
@@ -304,17 +334,17 @@ export const bootModeIcons: Record<BootMode, string> = {
   full: icons.pin,
 }
 
-export const bootModeDescriptions: Record<BootMode, string> = {
-  none: '仅在检索或提及相关主题时按需召回',
-  index: '会话启动仅注入标题、概要与字数索引，适合长篇参考手册',
-  full: '会话启动直接展开全文，适合简短跨会话规则（建议 1,200 字内）',
-}
+export const bootModeDescriptions: Record<BootMode, string> = reactiveRecord<BootMode>({
+  none: 'labels.bootModeDesc.none',
+  index: 'labels.bootModeDesc.index',
+  full: 'labels.bootModeDesc.full',
+})
 
-export const bootBucketLabels: Record<BootBucket, string> = {
-  exact: '当前场景精准命中',
-  context: '环境与场域匹配',
-  global: '全局通用',
-}
+export const bootBucketLabels: Record<BootBucket, string> = reactiveRecord<BootBucket>({
+  exact: 'labels.bootBucket.exact',
+  context: 'labels.bootBucket.context',
+  global: 'labels.bootBucket.global',
+})
 
 export const bootBucketIcons: Record<BootBucket, string> = {
   exact: icons.targetExact,
@@ -322,11 +352,11 @@ export const bootBucketIcons: Record<BootBucket, string> = {
   global: icons.globe,
 }
 
-export const bootOmitReasonLabels: Record<BootOmitReason, string> = {
-  index: '目录常驻',
-  oversized: '超单条上限降级',
-  budget: '超预算降级',
-}
+export const bootOmitReasonLabels: Record<BootOmitReason, string> = reactiveRecord<BootOmitReason>({
+  index: 'labels.bootOmit.index',
+  oversized: 'labels.bootOmit.oversized',
+  budget: 'labels.bootOmit.budget',
+})
 
 export const bootOmitReasonIcons: Record<BootOmitReason, string> = {
   index: icons.bookmark,
@@ -334,12 +364,13 @@ export const bootOmitReasonIcons: Record<BootOmitReason, string> = {
   budget: icons.gauge,
 }
 
-export const bootExcludeReasonLabels: Record<BootExcludeReason, string> = {
-  realm_forbidden: '超出允许场域',
-  scene_conflict: '场景不匹配',
-  project_mismatch: '非当前项目',
-  expired: '已过期',
-}
+export const bootExcludeReasonLabels: Record<BootExcludeReason, string> =
+  reactiveRecord<BootExcludeReason>({
+    realm_forbidden: 'labels.bootExclude.realm_forbidden',
+    scene_conflict: 'labels.bootExclude.scene_conflict',
+    project_mismatch: 'labels.bootExclude.project_mismatch',
+    expired: 'labels.bootExclude.expired',
+  })
 
 export const bootExcludeReasonIcons: Record<BootExcludeReason, string> = {
   realm_forbidden: icons.lock,
@@ -356,13 +387,13 @@ export const CREDENTIAL_KIND_ORDER: readonly CredentialKind[] = [
   'secret',
 ]
 
-export const credentialKindLabels: Record<CredentialKind, string> = {
-  login: '账号与密码',
-  api: 'API 凭据',
-  database: '数据库连接',
-  ssh: 'SSH 密钥',
-  secret: '通用单值',
-}
+export const credentialKindLabels: Record<CredentialKind, string> = reactiveRecord<CredentialKind>({
+  login: 'labels.credentialKind.login',
+  api: 'labels.credentialKind.api',
+  database: 'labels.credentialKind.database',
+  ssh: 'labels.credentialKind.ssh',
+  secret: 'labels.credentialKind.secret',
+})
 
 export const credentialKindIcons: Record<CredentialKind, string> = {
   login: icons.account,
@@ -372,22 +403,22 @@ export const credentialKindIcons: Record<CredentialKind, string> = {
   secret: icons.keys,
 }
 
-const CREDENTIAL_FIELD_FALLBACK_LABELS: Readonly<Record<string, string>> = {
-  url: '连接串',
-  host: '主机',
-  port: '端口',
-  database: '数据库名',
-  username: '用户名',
-  password: '密码',
-  recovery_codes: '恢复码',
-  endpoint: '接口地址',
-  token: '访问令牌',
-  api_secret: '签名密钥',
-  public_key: '公钥',
-  private_key: '私钥',
-  passphrase: '私钥口令',
-  value: '凭据值',
-}
+const CREDENTIAL_FIELD_FALLBACK_LABELS: Readonly<Record<string, string>> = reactiveRecord({
+  url: 'labels.credentialField.url',
+  host: 'labels.credentialField.host',
+  port: 'labels.credentialField.port',
+  database: 'labels.credentialField.database',
+  username: 'labels.credentialField.username',
+  password: 'labels.credentialField.password',
+  recovery_codes: 'labels.credentialField.recovery_codes',
+  endpoint: 'labels.credentialField.endpoint',
+  token: 'labels.credentialField.token',
+  api_secret: 'labels.credentialField.api_secret',
+  public_key: 'labels.credentialField.public_key',
+  private_key: 'labels.credentialField.private_key',
+  passphrase: 'labels.credentialField.passphrase',
+  value: 'labels.credentialField.value',
+})
 
 export function credentialFieldLabel(
   kind: CredentialKind,
@@ -396,97 +427,105 @@ export function credentialFieldLabel(
 ): string {
   const cleanExplicit = explicitLabel?.trim()
   if (cleanExplicit) return cleanExplicit
-  const fromTemplate = CREDENTIAL_TEMPLATES[kind].fields.find((f) => f.name === fieldName)?.label
-  if (fromTemplate) return fromTemplate
+  const fromTemplate = CREDENTIAL_TEMPLATES[kind].fields.find((f) => f.name === fieldName)
+  if (fromTemplate) return getCredentialFieldLabel(kind, fieldName, activeLocale.value)
   return CREDENTIAL_FIELD_FALLBACK_LABELS[fieldName] ?? fieldName
 }
 
-export const modelKindLabels: Record<ModelKind, string> = {
-  chat_llm: '对话模型',
-  embedding: '嵌入模型',
-}
+export const modelKindLabels: Record<ModelKind, string> = reactiveRecord<ModelKind>({
+  chat_llm: 'labels.modelKind.chat_llm',
+  embedding: 'labels.modelKind.embedding',
+})
 
-export const modelUsageRangeLabels: Record<ModelUsageRange, string> = {
-  '24h': '24 小时',
-  '7d': '7 天',
-  '30d': '30 天',
-  '90d': '90 天',
-}
+export const modelUsageRangeLabels: Record<ModelUsageRange, string> =
+  reactiveRecord<ModelUsageRange>({
+    '24h': 'labels.usageRange.24h',
+    '7d': 'labels.usageRange.7d',
+    '30d': 'labels.usageRange.30d',
+    '90d': 'labels.usageRange.90d',
+  })
 
-export const modelCallPurposeLabels: Record<ModelCallPurpose, string> = {
-  embed_entry: '记忆向量化',
-  embed_backfill: '向量索引补齐',
-  recall_prompt: '对话自动召回',
-  recall_api: '接口语义检索',
-  recall_mcp: 'MCP 语义检索',
-  recall_console: '控制台语义检索',
-  recall_capture: '随手记查重检索',
-  extract_episode: '会话摘要抽取',
-  capture_plan: '随手记结构化',
-  capture_refine: '随手记归并修订',
-  single_tidy: '单条规范整理',
-  single_cross_check: '单条查重关联',
-  revise_suggestion: '按说明修订建议',
-  dream_standard: '增量整理',
-  dream_tidy: '批量规范整理',
-  dream_cross_memory: '查重与关联',
-  model_test: '模型连接测试',
-}
+export const modelCallPurposeLabels: Record<ModelCallPurpose, string> =
+  reactiveRecord<ModelCallPurpose>({
+    embed_entry: 'labels.callPurpose.embed_entry',
+    embed_backfill: 'labels.callPurpose.embed_backfill',
+    recall_prompt: 'labels.callPurpose.recall_prompt',
+    recall_api: 'labels.callPurpose.recall_api',
+    recall_mcp: 'labels.callPurpose.recall_mcp',
+    recall_console: 'labels.callPurpose.recall_console',
+    recall_capture: 'labels.callPurpose.recall_capture',
+    extract_episode: 'labels.callPurpose.extract_episode',
+    capture_plan: 'labels.callPurpose.capture_plan',
+    capture_refine: 'labels.callPurpose.capture_refine',
+    single_tidy: 'labels.callPurpose.single_tidy',
+    single_cross_check: 'labels.callPurpose.single_cross_check',
+    revise_suggestion: 'labels.callPurpose.revise_suggestion',
+    dream_standard: 'labels.callPurpose.dream_standard',
+    dream_tidy: 'labels.callPurpose.dream_tidy',
+    dream_cross_memory: 'labels.callPurpose.dream_cross_memory',
+    model_test: 'labels.callPurpose.model_test',
+  })
 
-export const modelCallSubStageLabels: Record<ModelCallSubStage, string> = {
-  repair_json: '格式纠错',
-  cluster: '重复簇判断',
-  habit: '跨会话偏好',
-  episode: '摘要提炼',
-  links: '双链推荐',
-  boot_trim: '常驻巡检',
-  reconcile_locate: '摘要定位',
-  reconcile_patch: '摘要对账',
-  fallback_probe: '兼容重试',
-}
+export const modelCallSubStageLabels: Record<ModelCallSubStage, string> =
+  reactiveRecord<ModelCallSubStage>({
+    repair_json: 'labels.callSubStage.repair_json',
+    cluster: 'labels.callSubStage.cluster',
+    habit: 'labels.callSubStage.habit',
+    episode: 'labels.callSubStage.episode',
+    links: 'labels.callSubStage.links',
+    boot_trim: 'labels.callSubStage.boot_trim',
+    reconcile_locate: 'labels.callSubStage.reconcile_locate',
+    reconcile_patch: 'labels.callSubStage.reconcile_patch',
+    fallback_probe: 'labels.callSubStage.fallback_probe',
+  })
 
-export const modelCallTriggerLabels: Record<ModelCallTriggerSource, string> = {
-  console: '控制台',
-  agent_api: '访问接口',
-  agent_mcp: 'MCP 客户端',
-  agent_lifecycle: '会话钩子',
-  scheduled: '定时计划',
-  system: '后台任务',
-}
+export const modelCallTriggerLabels: Record<ModelCallTriggerSource, string> =
+  reactiveRecord<ModelCallTriggerSource>({
+    console: 'labels.callTrigger.console',
+    agent_api: 'labels.callTrigger.agent_api',
+    agent_mcp: 'labels.callTrigger.agent_mcp',
+    agent_lifecycle: 'labels.callTrigger.agent_lifecycle',
+    scheduled: 'labels.callTrigger.scheduled',
+    system: 'labels.callTrigger.system',
+  })
 
-export const modelCallStatusLabels: Record<ModelCallStatus, string> = {
-  ok: '成功',
-  error: '失败',
-  cancelled: '已取消',
-}
+export const modelCallStatusLabels: Record<ModelCallStatus, string> =
+  reactiveRecord<ModelCallStatus>({
+    ok: 'labels.callStatus.ok',
+    error: 'labels.callStatus.error',
+    cancelled: 'labels.callStatus.cancelled',
+  })
 
-export const modelUsageStatusLabels: Record<ModelUsageStatus, string> = {
-  reported: '已上报',
-  partial: '部分上报',
-  missing: '未上报',
-}
+export const modelUsageStatusLabels: Record<ModelUsageStatus, string> =
+  reactiveRecord<ModelUsageStatus>({
+    reported: 'labels.usageStatus.reported',
+    partial: 'labels.usageStatus.partial',
+    missing: 'labels.usageStatus.missing',
+  })
 
-export const modelErrorCategoryLabels: Record<ModelErrorCategory, string> = {
-  auth: '鉴权失败',
-  quota: '额度不足',
-  rate_limit: '触发限流',
-  timeout: '请求超时',
-  stream_truncated: '输出中断',
-  network: '网络中断',
-  server: '上游服务异常',
-  not_found: '模型不存在',
-  bad_request: '参数不兼容',
-  context_length: '内容超出长度限制',
-  length_limit: '输出超长截断',
-  cancelled: '已取消',
-  unknown: '未知错误',
-}
+export const modelErrorCategoryLabels: Record<ModelErrorCategory, string> =
+  reactiveRecord<ModelErrorCategory>({
+    auth: 'labels.errorCategory.auth',
+    quota: 'labels.errorCategory.quota',
+    rate_limit: 'labels.errorCategory.rate_limit',
+    timeout: 'labels.errorCategory.timeout',
+    stream_truncated: 'labels.errorCategory.stream_truncated',
+    network: 'labels.errorCategory.network',
+    server: 'labels.errorCategory.server',
+    not_found: 'labels.errorCategory.not_found',
+    bad_request: 'labels.errorCategory.bad_request',
+    context_length: 'labels.errorCategory.context_length',
+    length_limit: 'labels.errorCategory.length_limit',
+    cancelled: 'labels.errorCategory.cancelled',
+    unknown: 'labels.errorCategory.unknown',
+  })
 
-export const modelRetryAttemptKindLabels: Record<ModelRetryAttemptKind, string> = {
-  retry: '自动重试',
-  downgrade: '降级参数重试',
-  expand: '放宽输出上限',
-}
+export const modelRetryAttemptKindLabels: Record<ModelRetryAttemptKind, string> =
+  reactiveRecord<ModelRetryAttemptKind>({
+    retry: 'labels.retryKind.retry',
+    downgrade: 'labels.retryKind.downgrade',
+    expand: 'labels.retryKind.expand',
+  })
 
 export function formatModelCallPurpose(purpose: string, subStage?: string | null): string {
   const base = (modelCallPurposeLabels as Record<string, string>)[purpose] ?? purpose
