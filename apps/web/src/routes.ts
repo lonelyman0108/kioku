@@ -154,6 +154,22 @@ export const entryRoute = (shortId: string) => ({
   query: { id: shortId },
 })
 
+export function resolveBrokenLinkReturn(opts: {
+  currentId: string | null
+  hasHistoryBack: boolean
+  lastOpenedId: string | null
+  firstListId: string | null
+}): { action: 'back' } | { action: 'replace'; shortId: string | null } {
+  if (opts.hasHistoryBack) return { action: 'back' }
+  if (opts.lastOpenedId && opts.lastOpenedId !== opts.currentId) {
+    return { action: 'replace', shortId: opts.lastOpenedId }
+  }
+  if (opts.firstListId && opts.firstListId !== opts.currentId) {
+    return { action: 'replace', shortId: opts.firstListId }
+  }
+  return { action: 'replace', shortId: null }
+}
+
 export const captureRoute = (draft?: string, baseQuery?: LocationQuery) => {
   const query: LocationQueryRaw = baseQuery ? { ...baseQuery } : {}
   query.capture = '1'

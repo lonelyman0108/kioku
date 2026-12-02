@@ -333,6 +333,15 @@ describe('服务端业务模块三语错误与文案', () => {
     const memErr = localizedMemoryError(404, 'en', 'memory.notFound')
     expect(memErr.status).toBe(404)
     expect(memErr.message).toBe('Memory not found')
+    expect(localizedMemoryError(404, 'zh-CN', 'memory.notFoundOrHidden').message).toBe(
+      '未找到该记忆',
+    )
+    expect(localizedMemoryError(404, 'zh-TW', 'memory.notFoundOrHidden').message).toBe(
+      '找不到該記憶',
+    )
+    expect(localizedMemoryError(404, 'en', 'memory.notFoundOrHidden').message).toBe(
+      'Memory not found',
+    )
 
     // 跨语言纯维护事件（反链重定向与相关记忆追加）可安全识别与重放
     for (const summary of [

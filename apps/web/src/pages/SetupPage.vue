@@ -92,9 +92,7 @@ const showAdminPassword = ref(false)
 const editable = computed(() => status.value?.database.state === 'missing')
 const rows = computed(() => (check.value ? checkRows(check.value) : []))
 const readySummary = computed(() =>
-  status.value?.database.summary
-    ? summaryFacts(status.value.database.summary, status.value.database.source)
-    : [],
+  status.value?.database.summary ? summaryFacts(status.value.database.summary, null) : [],
 )
 
 watch(connection, () => {
@@ -483,21 +481,47 @@ async function submitAdmin() {
           />
           <span>{{ t('auth.setup.connectedDb', { database: connected }) }}</span>
         </p>
-        <div v-else-if="readySummary.length" class="mt-3">
-          <p v-if="status.database.source" class="mb-2 text-xs text-muted">
+        <div v-else-if="readySummary.length && status.database.summary" class="mt-2.5 space-y-1.5">
+          <p v-if="status.database.source" class="text-xs text-muted">
             {{
               t('auth.setup.connectionFrom', {
                 source: databaseSourceName(status.database.source),
               })
             }}
           </p>
-          <PropertyList :groups="readySummary" />
+          <details class="k-disclosure">
+            <summary class="text-xs">
+              <span class="flex min-w-0 items-center gap-1.5 text-highlighted">
+                <UIcon
+                  :name="icons.checkCircle"
+                  class="inline-block size-3.5 shrink-0 text-success"
+                  aria-hidden="true"
+                />
+                <span class="truncate">
+                  {{
+                    t('auth.setup.connectedOverview', {
+                      database: status.database.summary.database,
+                      host: status.database.summary.host,
+                      port: status.database.summary.port,
+                    })
+                  }}
+                </span>
+              </span>
+              <span class="inline-flex shrink-0 items-center gap-1 text-muted">
+                <span>{{ t('auth.setup.connectionDetails') }}</span>
+                <UIcon :name="icons.chevronDown" class="k-icon-13" aria-hidden="true" />
+              </span>
+            </summary>
+            <div class="k-disclosure-body px-3 py-2">
+              <PropertyList :groups="readySummary" density="compact" stack="never" />
+            </div>
+          </details>
         </div>
 
         <UForm
           :validate="validateAdmin"
           :state="admin"
-          class="mt-4 space-y-4"
+          class="mt-3 space-y-3"
           data-state="admin"
           @submit="submitAdmin"
         >
@@ -512,6 +536,8 @@ async function submitAdmin() {
               class="w-full"
               :ui="{ base: 'font-mono uppercase tracking-widest' }"
               autocomplete="off"
+              autocapitalize="characters"
+              autocorrect="off"
               spellcheck="false"
               maxlength="256"
             />

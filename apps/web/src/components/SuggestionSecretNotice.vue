@@ -59,24 +59,26 @@ const emit = defineEmits<{ openEditor: [] }>()
         {{ toggleLabel }}
       </UButton>
       <UButton
-        v-if="baseShortId && !isDistillEpisode"
-        size="xs"
-        color="neutral"
-        variant="outline"
-        :icon="icons.edit"
-        :to="entryRoute(baseShortId)"
-      >
-        {{ t('organize.card.editAndSaveSecret') }}
-      </UButton>
-      <UButton
-        v-else-if="canOpenEditor"
+        v-if="canOpenEditor"
         size="xs"
         color="neutral"
         variant="outline"
         :icon="icons.edit"
         @click="emit('openEditor')"
       >
-        {{ t('organize.card.editAndReplace') }}
+        {{
+          t(isDistillEpisode ? 'organize.card.editAndReplace' : 'organize.card.editAndSaveSecret')
+        }}
+      </UButton>
+      <UButton
+        v-else-if="baseShortId && !isDistillEpisode"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        :icon="icons.promote"
+        :to="entryRoute(baseShortId)"
+      >
+        {{ t('organize.card.viewOriginal') }}
       </UButton>
       <UButton
         size="xs"

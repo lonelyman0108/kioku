@@ -28,8 +28,11 @@ export function buildRailProjectSlice(
   }
   const active = activeProject?.trim() || null
   if (active && !seen.has(active)) {
-    const count =
-      projectCounts && Object.hasOwn(projectCounts, active) ? projectCounts[active] : undefined
+    const count = projectCounts
+      ? Object.hasOwn(projectCounts, active)
+        ? projectCounts[active]
+        : 0
+      : undefined
     all.unshift(count !== undefined ? { slug: active, count } : { slug: active })
   }
 
@@ -102,9 +105,30 @@ const budgetPct = computed(() =>
   Math.min(100, Math.round((globalFullChars.value / GLOBAL_FULL_CHAR_CAP) * 100)),
 )
 
-const projectSlice = computed(() =>
-  buildRailProjectSlice(props.facets?.projects ?? [], props.facets?.projectCounts, props.project),
-)
+const projectSlice = computed(() => {
+  const f = props.facets
+  const scopedCounts =
+    f?.viewProjectCounts ?? (props.tab === 'episodes' ? f?.episodeProjectCounts : f?.projectCounts)
+  let baseProjects: readonly string[]
+  if (
+    f?.viewProjectCounts !== undefined ||
+    (props.tab === 'episodes' && f?.episodeProjectCounts !== undefined)
+  ) {
+    const countMap = f.viewProjectCounts ?? f.episodeProjectCounts ?? {}
+    const fallbackOrder = new Map((f.projects ?? []).map((slug, idx) => [slug, idx]))
+    baseProjects = Object.keys(countMap).sort((a, b) => {
+      const diff = (countMap[b] ?? 0) - (countMap[a] ?? 0)
+      if (diff !== 0) return diff
+      return (
+        (fallbackOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+          (fallbackOrder.get(b) ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b)
+      )
+    })
+  } else {
+    baseProjects = f?.projects ?? []
+  }
+  return buildRailProjectSlice(baseProjects, scopedCounts, props.project)
+})
 
 function selectTab(next: EntryTab) {
   emit('update:tab', next)

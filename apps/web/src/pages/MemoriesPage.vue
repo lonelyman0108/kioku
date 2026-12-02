@@ -39,7 +39,7 @@ import { useViewport } from '../composables/useViewport'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
-import { entryRoute } from '../routes'
+import { entryRoute, resolveBrokenLinkReturn } from '../routes'
 
 const route = useRoute()
 const router = useRouter()
@@ -198,7 +198,11 @@ watch(
   { immediate: true },
 )
 
-watch(selectedId, async (id) => {
+const lastOpenedId = ref<string | null>(null)
+watch(selectedId, async (id, prev) => {
+  if (prev && prev !== id && queryClient.getQueryData(['entry', prev])) {
+    lastOpenedId.value = prev
+  }
   if (!id) {
     fullscreen.value = false
     return
@@ -237,8 +241,32 @@ function openCapture(draft = '') {
   captureOpen.value = true
 }
 
-function select(shortId: string | null) {
-  void router.replace(withQuery({ id: shortId }))
+function select(shortId: string | null, options?: { push?: boolean }) {
+  const target = withQuery({ id: shortId })
+  if (options?.push && shortId && shortId !== selectedId.value) {
+    void router.push(target)
+  } else {
+    void router.replace(target)
+  }
+}
+
+const selectFromList = (shortId: string) => select(shortId, { push: isPhone.value })
+const openLinkedEntry = (shortId: string) => select(shortId, { push: true })
+
+function goPreviousFromNotFound() {
+  const firstListId = (listRef.value?.displayItems[0] ?? items.value[0])?.shortId ?? null
+  const hasHistoryBack =
+    typeof window !== 'undefined' &&
+    window.history.length > 1 &&
+    Boolean((window.history.state as { back?: unknown } | null)?.back)
+  const decision = resolveBrokenLinkReturn({
+    currentId: selectedId.value,
+    hasHistoryBack,
+    lastOpenedId: lastOpenedId.value,
+    firstListId,
+  })
+  if (decision.action === 'back') router.back()
+  else select(decision.shortId)
 }
 
 function openEntryFromCapture(shortId: string) {
@@ -713,7 +741,8 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
         @update:runtime="(v) => setFilter('runtime', v)"
         @update:topic="(v) => setFilter('topic', v)"
         @update:project-scope="(v) => setFilter('projectScope', v)"
-        @select="select"
+        @select="selectFromList"
+        @open-link="openLinkedEntry"
         @capture="openCapture()"
         @create="createOpen = true"
         @open-rail="railOpen = true"
@@ -737,7 +766,9 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
         @changed="onChanged"
         @deleted="onDeleted"
         @restored="onRestored"
-        @open="select"
+        @open="openLinkedEntry"
+        @go-previous="goPreviousFromNotFound"
+        @open-hygiene="hygieneOpen = true"
         @toggle-fullscreen="toggleFullscreen"
         @back="select(null)"
       />

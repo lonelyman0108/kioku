@@ -1099,7 +1099,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
       </header>
 
       <div class="k-pane-scroll editor-scroll">
-        <div class="k-read-layout has-rail cred-read-layout">
+        <div class="k-read-layout cred-read-layout">
           <div class="read-main">
             <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
 
@@ -1210,18 +1210,11 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 </div>
               </div>
             </section>
-
-            <!-- 窄容器下辅助轨自然下沉 -->
-            <div class="read-below-only">
-              <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
-            </div>
           </div>
 
-          <!-- 宽屏右侧 296px 辅助轨 -->
-          <aside class="k-read-rail" :aria-label="ct('read.auxRailAria')">
-            <div class="rail-scroll">
-              <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
-            </div>
+          <!-- 单一辅助轨实例：容器 >= 800px 并排置右，更窄时自然下沉 -->
+          <aside class="cred-read-rail" :aria-label="ct('read.auxRailAria')">
+            <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
           </aside>
         </div>
       </div>
@@ -1733,30 +1726,27 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .editor-scroll.is-editing {
   padding-bottom: 0;
 }
-.cred-read-layout {
-  --rail-width: 296px;
-  --rail-max-height: calc(100vh - 14rem);
-}
 .read-main,
-.read-below-only {
+.cred-read-rail {
   display: flex;
   flex-direction: column;
   gap: 18px;
   min-width: 0;
 }
-.read-below-only {
-  margin-top: 6px;
-}
-@container (min-width: 960px) {
-  .cred-read-layout.has-rail .read-below-only {
-    display: none;
+@container (min-width: 800px) {
+  .cred-read-layout {
+    grid-template-columns: minmax(0, 1fr) 296px;
+    gap: 24px;
+    align-items: start;
   }
-}
-.rail-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 4px 0 20px;
+  .cred-read-rail {
+    position: sticky;
+    top: 0;
+    max-height: calc(100vh - 14rem);
+    overflow-y: auto;
+    padding: 0 4px 0 20px;
+    border-left: 1px solid var(--ui-border);
+  }
 }
 .summary-label {
   display: flex;

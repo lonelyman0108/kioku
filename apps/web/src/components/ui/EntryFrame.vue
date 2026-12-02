@@ -8,12 +8,12 @@ defineProps<{ wide?: boolean }>()
 </script>
 
 <template>
-  <div class="entry">
+  <div class="entry" :class="{ 'is-wide': wide }">
     <div class="entry-top">
       <LocaleSwitch />
     </div>
     <main class="entry-main">
-      <KiokuMark :height="84" class="entry-mark" />
+      <KiokuMark :height="wide ? 44 : 84" class="entry-mark" />
       <div class="entry-body" :class="{ wide }"><slot /></div>
     </main>
     <div class="entry-footer" aria-hidden="true" />
@@ -32,6 +32,9 @@ defineProps<{ wide?: boolean }>()
   justify-content: flex-end;
   padding: 12px 20px 0;
 }
+.entry.is-wide .entry-top {
+  padding: 8px 20px 0;
+}
 .entry-main {
   flex: 1;
   display: flex;
@@ -39,6 +42,9 @@ defineProps<{ wide?: boolean }>()
   align-items: center;
   justify-content: center;
   padding: 20px 24px 48px;
+}
+.entry.is-wide .entry-main {
+  padding: 8px 24px 24px;
 }
 .entry-mark {
   flex: none;
@@ -51,6 +57,7 @@ defineProps<{ wide?: boolean }>()
 }
 .entry-body.wide {
   max-width: 48rem;
+  margin-top: 14px;
 }
 .entry-footer {
   flex: none;

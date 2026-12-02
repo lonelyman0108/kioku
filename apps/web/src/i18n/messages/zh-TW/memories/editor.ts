@@ -216,4 +216,9 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.deleteSoftTitle': '移入回收站？',
   'memories.editor.deletePermanentConsequence': '正文、歷史記錄與關聯連結將被永久清除，無法恢復。',
   'memories.editor.deleteSoftConsequence': '移入回收站後不再參與召回與啟動載入。',
+  'memories.editor.notFoundTitle': '找不到該記憶',
+  'memories.editor.notFoundDesc':
+    '短 ID {shortId} 對應的記憶可能已徹底刪除，或正文中的雙鏈指向無效目標。',
+  'memories.editor.backToPrevious': '返回上一條',
+  'memories.editor.openHygieneCheck': '開啟結構檢查',
 } as const satisfies Record<keyof typeof zhCNMemoriesEditorMessages, string>

@@ -75,7 +75,7 @@ export const zhTWOrganizeCardMessages = {
     '偵測到 {count} 處疑似明文憑證，建議改存託管憑證並用佔位符替換。',
   'organize.card.hideSecretLocations': '收合位置',
   'organize.card.viewSecretLocations': '檢視位置',
-  'organize.card.editAndSaveSecret': '前往編輯並轉存',
+  'organize.card.editAndSaveSecret': '編輯並轉存',
   'organize.card.editAndReplace': '編輯並替換',
   'organize.card.newCredential': '新建憑證',
   'organize.card.secretConfirmTitle': '仍套用含疑似明文憑證的建議？',

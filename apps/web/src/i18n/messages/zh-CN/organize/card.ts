@@ -73,7 +73,7 @@ export const zhCNOrganizeCardMessages = {
     '检测到 {count} 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
   'organize.card.hideSecretLocations': '收起位置',
   'organize.card.viewSecretLocations': '查看位置',
-  'organize.card.editAndSaveSecret': '前往编辑并转存',
+  'organize.card.editAndSaveSecret': '编辑并转存',
   'organize.card.editAndReplace': '编辑并替换',
   'organize.card.newCredential': '新建凭据',
   'organize.card.secretConfirmTitle': '仍应用含疑似明文凭据的建议？',

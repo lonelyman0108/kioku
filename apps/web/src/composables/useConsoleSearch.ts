@@ -7,7 +7,7 @@ import {
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, type LocationQuery } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -183,6 +183,141 @@ function entrySearchSuffix(entry: EntryListItem): string {
   return `${status} · ${formatRelative(entry.updatedAt)}`
 }
 
+function itemMatchesQuery(item: CommandPaletteItem, rawQuery: string): boolean {
+  const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!tokens.length) return false
+  const hay = `${item.label ?? ''} ${item.suffix ?? ''}`.toLowerCase()
+  return tokens.every((token) => hay.includes(token))
+}
+
+export interface BuildConsoleSearchGroupsInput {
+  query: string
+  pages: readonly CommandPaletteItem[]
+  entries: readonly EntryListItem[] | null
+  matchedCredentials: readonly CredentialSearchMatch[]
+  failure: string | null
+  baseQuery?: LocationQuery
+}
+
+// 构建 ⌘K 分组：非空搜索存在命中时将命中结果置于快捷操作前，仅保留随手记沉底兜底
+export function buildConsoleSearchGroups(
+  input: BuildConsoleSearchGroupsInput,
+): CommandPaletteGroup<CommandPaletteItem>[] {
+  const query = input.query.trim()
+  const allPages = [...input.pages, ...SETTINGS_SUBPAGES]
+  const captureAction: CommandPaletteItem = {
+    label: query ? t('search.action.captureWithQuery', { query }) : t('search.action.capture'),
+    suffix: query ? t('search.action.captureWithQuerySuffix') : t('search.action.captureSuffix'),
+    icon: icons.capture,
+    to: captureRoute(query, input.baseQuery),
+  }
+  const staticActions: CommandPaletteItem[] = [
+    {
+      label: t('search.action.newMemory'),
+      suffix: t('search.action.newMemorySuffix'),
+      icon: icons.add,
+      to: createEntryRoute(input.baseQuery),
+    },
+    {
+      label: t('search.action.newCredential'),
+      suffix: t('search.action.newCredentialSuffix'),
+      icon: icons.credentials,
+      to: newCredentialRoute(),
+    },
+  ]
+
+  const pagesGroup: CommandPaletteGroup<CommandPaletteItem> = {
+    id: 'pages',
+    label: t('search.group.pages'),
+    items: allPages,
+  }
+
+  if (!query) {
+    return [
+      {
+        id: 'capture',
+        label: t('search.group.quickActions'),
+        ignoreFilter: true,
+        items: [captureAction, ...staticActions],
+      },
+      pagesGroup,
+    ]
+  }
+
+  const entryItems = input.entries ?? []
+  const hasEntryHits = entryItems.length > 0
+  const hasCredHits = input.matchedCredentials.length > 0
+  const hasPageHits = allPages.some((item) => itemMatchesQuery(item, query))
+  const hasHits = hasEntryHits || hasCredHits || hasPageHits
+
+  const list: CommandPaletteGroup<CommandPaletteItem>[] = []
+
+  if (hasEntryHits) {
+    list.push({
+      id: 'entries',
+      label: t('search.group.memories'),
+      ignoreFilter: true,
+      items: entryItems.map((entry) => ({
+        label: entry.title,
+        suffix: entrySearchSuffix(entry),
+        icon: entrySearchIcon(entry),
+        to: entryRoute(entry.shortId),
+      })),
+    })
+  }
+
+  if (hasCredHits) {
+    list.push({
+      id: 'credentials',
+      label: t('search.group.credentials'),
+      ignoreFilter: true,
+      items: input.matchedCredentials.map((match) => ({
+        label: match.cred.label,
+        suffix: credentialSearchSuffix(match),
+        icon: icons.credentials,
+        to: credentialRoute(match.cred.slug),
+      })),
+    })
+  }
+
+  if (hasPageHits) {
+    list.push(pagesGroup)
+  }
+
+  if (input.failure) {
+    list.push({
+      id: 'error',
+      label: t('search.group.error'),
+      ignoreFilter: true,
+      items: [{ label: input.failure, icon: icons.error, disabled: true }],
+    })
+  }
+
+  if (hasHits) {
+    list.push({
+      id: 'capture',
+      label: t('search.group.quickActions'),
+      ignoreFilter: true,
+      items: [captureAction],
+    })
+    if (!hasPageHits) list.push(pagesGroup)
+    return list
+  }
+
+  const matchedStatic = staticActions.filter((item) => itemMatchesQuery(item, query))
+  list.push({
+    id: 'capture',
+    label: t('search.group.quickActions'),
+    ignoreFilter: true,
+    items:
+      matchedStatic.length > 0
+        ? [...matchedStatic, captureAction]
+        : [captureAction, ...staticActions],
+  })
+  list.push(pagesGroup)
+  return list
+}
+
 // ⌘K 搜索：页面跳转与凭据元数据由本地过滤，记忆经服务端混合检索返回
 export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
   const route = useRoute()
@@ -232,80 +367,16 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
     matchCredentialsForSearch(credentialsQuery.data.value?.items ?? [], term.value),
   )
 
-  const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
-    const query = term.value.trim()
-    const baseQuery = route.name === 'memories' ? route.query : undefined
-    const list: CommandPaletteGroup<CommandPaletteItem>[] = [
-      {
-        id: 'capture',
-        label: t('search.group.quickActions'),
-        ignoreFilter: true,
-        items: [
-          {
-            label: query
-              ? t('search.action.captureWithQuery', { query })
-              : t('search.action.capture'),
-            suffix: query
-              ? t('search.action.captureWithQuerySuffix')
-              : t('search.action.captureSuffix'),
-            icon: icons.capture,
-            to: captureRoute(query, baseQuery),
-          },
-          {
-            label: t('search.action.newMemory'),
-            suffix: t('search.action.newMemorySuffix'),
-            icon: icons.add,
-            to: createEntryRoute(baseQuery),
-          },
-          {
-            label: t('search.action.newCredential'),
-            suffix: t('search.action.newCredentialSuffix'),
-            icon: icons.credentials,
-            to: newCredentialRoute(),
-          },
-        ],
-      },
-      {
-        id: 'pages',
-        label: t('search.group.pages'),
-        items: [...pages.value, ...SETTINGS_SUBPAGES],
-      },
-    ]
-    if (query && matchedCredentials.value.length > 0) {
-      list.push({
-        id: 'credentials',
-        label: t('search.group.credentials'),
-        ignoreFilter: true,
-        items: matchedCredentials.value.map((match) => ({
-          label: match.cred.label,
-          suffix: credentialSearchSuffix(match),
-          icon: icons.credentials,
-          to: credentialRoute(match.cred.slug),
-        })),
-      })
-    }
-    if (failure.value) {
-      list.push({
-        id: 'error',
-        label: t('search.group.error'),
-        ignoreFilter: true,
-        items: [{ label: failure.value, icon: icons.error, disabled: true }],
-      })
-    }
-    if (!items.value) return list
-    list.push({
-      id: 'entries',
-      label: t('search.group.memories'),
-      ignoreFilter: true,
-      items: items.value.map((entry) => ({
-        label: entry.title,
-        suffix: entrySearchSuffix(entry),
-        icon: entrySearchIcon(entry),
-        to: entryRoute(entry.shortId),
-      })),
-    })
-    return list
-  })
+  const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() =>
+    buildConsoleSearchGroups({
+      query: term.value,
+      pages: pages.value,
+      entries: items.value,
+      matchedCredentials: matchedCredentials.value,
+      failure: failure.value,
+      baseQuery: route.name === 'memories' ? route.query : undefined,
+    }),
+  )
 
   return { term, loading, groups }
 }

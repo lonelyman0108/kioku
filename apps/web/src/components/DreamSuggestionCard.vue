@@ -993,21 +993,7 @@ function submitApplyWithSecretCheck(
   body: ApplySuggestionRequest,
   source: 'direct' | 'edited',
 ) {
-  if (source === 'direct') {
-    if (
-      suggestionSecretWarnings.value.length > 0 &&
-      !isAlreadySatisfied.value &&
-      !isMarkStale.value
-    ) {
-      pendingSecretConfirm.value = {
-        id,
-        body,
-        count: suggestionSecretWarnings.value.length,
-        labels: [...new Set(suggestionSecretWarnings.value.map((w) => w.label))],
-      }
-      return
-    }
-  } else if (editSecretMatches.value.length > 0) {
+  if (source === 'edited' && editSecretMatches.value.length > 0) {
     pendingSecretConfirm.value = {
       id,
       body,
@@ -1015,17 +1001,18 @@ function submitApplyWithSecretCheck(
       labels: [...new Set(editSecretMatches.value.map((m) => localizeSecretMatchLabel(m.label)))],
     }
     return
-  } else if (
-    draft.content === initialEditContent.value &&
-    suggestionSecretWarnings.value.length > 0 &&
-    !isAlreadySatisfied.value &&
-    !isMarkStale.value
+  }
+  const serverWarnings =
+    !isAlreadySatisfied.value && !isMarkStale.value ? suggestionSecretWarnings.value : []
+  if (
+    serverWarnings.length > 0 &&
+    (source === 'direct' || draft.content === initialEditContent.value)
   ) {
     pendingSecretConfirm.value = {
       id,
       body,
-      count: suggestionSecretWarnings.value.length,
-      labels: [...new Set(suggestionSecretWarnings.value.map((w) => w.label))],
+      count: serverWarnings.length,
+      labels: [...new Set(serverWarnings.map((w) => w.label))],
     }
     return
   }
@@ -1135,11 +1122,8 @@ function applyEdited() {
   submitApplyWithSecretCheck(props.suggestion.id, body, 'edited')
 }
 
-// 存在场景放宽、疑似明文告警或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
-const hasHighRiskMetaChange = computed(
-  () =>
-    hasWidenedScope.value || suggestionSecretWarnings.value.length > 0 || hasBootModeChange.value,
-)
+// 存在场景放宽或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
+const hasHighRiskMetaChange = computed(() => hasWidenedScope.value || hasBootModeChange.value)
 
 const compactDiffFirst = computed(
   () =>
@@ -1293,18 +1277,31 @@ const vt = computed(() => {
   }
 })
 
-const secretNoticeProps = computed(() => ({
-  warnings: suggestionSecretWarnings.value,
-  summaryText: vt.value.secrets,
-  baseShortId: baseEntry.value?.shortId ?? null,
-  isDistillEpisode: isDistillEpisode.value,
-  canOpenEditor: !editing.value && !isMarkStale.value && !isLinkEntries.value,
-}))
+const hasActiveSecretWarning = computed(() =>
+  editing.value
+    ? editSecretMatches.value.length > 0 ||
+      (draft.content === initialEditContent.value && suggestionSecretWarnings.value.length > 0)
+    : suggestionSecretWarnings.value.length > 0,
+)
+
+const secretNoticeProps = computed(() => {
+  const showTopNotice =
+    !editing.value ||
+    (editSecretMatches.value.length === 0 && draft.content === initialEditContent.value)
+  return {
+    warnings: showTopNotice ? suggestionSecretWarnings.value : [],
+    summaryText: vt.value.secrets,
+    baseShortId: editing.value ? null : (baseEntry.value?.shortId ?? null),
+    isDistillEpisode: isDistillEpisode.value,
+    canOpenEditor: !editing.value && !isMarkStale.value && !isLinkEntries.value,
+  }
+})
 
 const guardStripProps = computed(() => ({
   integrity: integrity.value,
   hasLostRefs: hasLostRefs.value,
   isTidy: isTidy.value,
+  hasSecretWarning: hasActiveSecretWarning.value,
   integrityMessage: integrityMessage.value ?? '',
   showLinksMetric: showLinksMetric.value,
   showCredsMetric: showCredsMetric.value,

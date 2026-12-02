@@ -564,6 +564,8 @@ export type EntryListQuery = z.infer<typeof EntryListQuery>
 export const EntryFacetsSummary = z.object({
   projects: z.array(z.string()),
   projectCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  episodeProjectCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  viewProjectCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
   envs: z.array(z.string()),
   realms: z.array(z.string()),
   runtimes: z.array(z.string()).optional(),

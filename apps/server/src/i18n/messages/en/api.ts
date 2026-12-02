@@ -300,7 +300,7 @@ export const enApiMessages = {
   'memory.suggestionRebaseTooLong': 'Content exceeds the {max}-character limit after rebasing',
   'memory.suggestionRebaseMissingRefs':
     'Rebased content dropped newly added wiki links or credential placeholders; dismiss it or re-run organize',
-  'memory.notFoundOrHidden': 'Memory not found or inaccessible',
+  'memory.notFoundOrHidden': 'Memory not found',
   'memory.notFound': 'Memory not found',
   'memory.versionConflictSave':
     'Version conflict: current version is {version}; please refresh before saving',

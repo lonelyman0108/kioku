@@ -226,4 +226,9 @@ export const enMemoriesEditorMessages = {
     'Content, version history, and links will be permanently erased and cannot be recovered.',
   'memories.editor.deleteSoftConsequence':
     'Once in trash, this memory is excluded from recall and startup loading.',
+  'memories.editor.notFoundTitle': 'Memory not found',
+  'memories.editor.notFoundDesc':
+    'No memory matches short ID {shortId}; it may have been permanently deleted or referenced by a broken link.',
+  'memories.editor.backToPrevious': 'Back to previous',
+  'memories.editor.openHygieneCheck': 'Open hygiene check',
 } as const satisfies Record<keyof typeof zhCNMemoriesEditorMessages, string>

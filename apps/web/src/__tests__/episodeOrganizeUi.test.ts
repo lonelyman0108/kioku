@@ -667,7 +667,7 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
     expect(html).toContain('队列等待 2 项')
     expect(html).toContain('积压追赶中')
     expect(html).toContain('dreamRunId=run-42')
-    expect(html).toContain('调用明细')
+    expect(html).toContain('调用与用量')
   })
 
   it('OrganizeEmptyWorkbench 在存在积压时展示余量卡、待整理摘要直达链接与按运行用量链接，无积压时展示完成态', async () => {

@@ -10,6 +10,7 @@ import {
   installGuards,
   modelUsageRoute,
   newCredentialRoute,
+  resolveBrokenLinkReturn,
   resolveSettingsSection,
   routes,
   SETTINGS_SECTIONS,
@@ -106,6 +107,39 @@ describe('路由表与地址辅助函数', () => {
     expect(resolveSettingsSection('about')).toBe('about')
     expect(resolveSettingsSection('account', 'about')).toBe('about')
     expect(resolveSettingsSection('unknown')).toBe('keys')
+
+    expect(
+      resolveBrokenLinkReturn({
+        currentId: 'm-999999',
+        hasHistoryBack: true,
+        lastOpenedId: 'm-aaa111',
+        firstListId: 'm-bbb222',
+      }),
+    ).toEqual({ action: 'back' })
+    expect(
+      resolveBrokenLinkReturn({
+        currentId: 'm-999999',
+        hasHistoryBack: false,
+        lastOpenedId: 'm-aaa111',
+        firstListId: 'm-bbb222',
+      }),
+    ).toEqual({ action: 'replace', shortId: 'm-aaa111' })
+    expect(
+      resolveBrokenLinkReturn({
+        currentId: 'm-999999',
+        hasHistoryBack: false,
+        lastOpenedId: 'm-999999',
+        firstListId: 'm-bbb222',
+      }),
+    ).toEqual({ action: 'replace', shortId: 'm-bbb222' })
+    expect(
+      resolveBrokenLinkReturn({
+        currentId: 'm-999999',
+        hasHistoryBack: false,
+        lastOpenedId: null,
+        firstListId: null,
+      }),
+    ).toEqual({ action: 'replace', shortId: null })
   })
 })
 

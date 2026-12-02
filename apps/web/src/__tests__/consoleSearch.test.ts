@@ -1,7 +1,9 @@
-import type { CredentialMeta } from '@kioku/contracts'
+import type { CredentialMeta, EntryListItem } from '@kioku/contracts'
+import type { CommandPaletteItem } from '@nuxt/ui'
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildConsoleSearchGroups,
   credentialSearchSuffix,
   matchCredentialsForSearch,
   SETTINGS_SUBPAGES,
@@ -127,5 +129,106 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
     const byComposite = matchCredentialsForSearch(sampleCreds, 'prod-db#pass')
     expect(byComposite).toHaveLength(1)
     expect(credentialSearchSuffix(byComposite[0]!)).toBe('prod-db#password · 密码')
+  })
+
+  it('非空搜索命中记忆、凭据或导航页时将命中组置于快捷操作之前，并仅保留随手记沉底兜底', () => {
+    const navPages: CommandPaletteItem[] = [
+      { label: '记忆', to: { name: 'memories' } },
+      { label: '整理', to: { name: 'organize' } },
+      { label: '凭据', to: { name: 'credentials' } },
+      { label: '设置', to: { name: 'settings' } },
+    ]
+    const sampleEntry: EntryListItem = {
+      id: '00000000-0000-4000-8000-000000000099',
+      shortId: 'm-abc123',
+      kind: 'entry',
+      title: 'Nginx 反向代理配置规范',
+      summary: '监听本地回环端口',
+      disclosure: null,
+      isPinned: true,
+      bootMode: 'full',
+      topics: ['nginx'],
+      envs: ['linux'],
+      realms: ['ops'],
+      projects: ['infra'],
+      runtimes: [],
+      validTo: null,
+      verifiedAt: null,
+      version: 2,
+      createdAt: '2026-12-01T09:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      deletedAt: null,
+      charCount: 320,
+    }
+
+    // 空搜索词：保留快捷操作全部 3 项在前，页面跳转在后
+    const emptyGroups = buildConsoleSearchGroups({
+      query: '',
+      pages: navPages,
+      entries: null,
+      matchedCredentials: [],
+      failure: null,
+    })
+    expect(emptyGroups.map((g) => g.id)).toEqual(['capture', 'pages'])
+    expect(emptyGroups[0]?.items?.map((i) => i.label)).toEqual(['随手记', '新建记忆', '新建凭据'])
+
+    // 命中记忆时：entries 置顶，capture 退后且只留「随手记：<query>」
+    const entryHit = buildConsoleSearchGroups({
+      query: 'nginx',
+      pages: navPages,
+      entries: [sampleEntry],
+      matchedCredentials: [],
+      failure: null,
+    })
+    expect(entryHit.map((g) => g.id)).toEqual(['entries', 'capture', 'pages'])
+    expect(entryHit[0]?.items?.[0]?.label).toBe('Nginx 反向代理配置规范')
+    const entryCapture = entryHit.find((g) => g.id === 'capture')
+    expect(entryCapture?.items?.map((i) => i.label)).toEqual(['随手记：nginx'])
+
+    // 命中凭据时：credentials 置于 capture 前，隐藏静态新建项
+    const credHit = buildConsoleSearchGroups({
+      query: 'prod-db',
+      pages: navPages,
+      entries: [],
+      matchedCredentials: matchCredentialsForSearch(sampleCreds, 'prod-db'),
+      failure: null,
+    })
+    expect(credHit.map((g) => g.id)).toEqual(['credentials', 'capture', 'pages'])
+    expect(credHit[0]?.items?.[0]?.label).toBe('生产数据库')
+    expect(credHit.find((g) => g.id === 'capture')?.items).toHaveLength(1)
+
+    // 命中导航页时：pages 置于 capture 前，隐藏静态新建项
+    const pageHit = buildConsoleSearchGroups({
+      query: '模型库',
+      pages: navPages,
+      entries: [],
+      matchedCredentials: [],
+      failure: null,
+    })
+    expect(pageHit.map((g) => g.id)).toEqual(['pages', 'capture'])
+    expect(pageHit.find((g) => g.id === 'capture')?.items?.map((i) => i.label)).toEqual([
+      '随手记：模型库',
+    ])
+
+    // 同时命中记忆与凭据时：记忆 -> 凭据 -> 随手记兜底
+    const bothHits = buildConsoleSearchGroups({
+      query: 'prod',
+      pages: navPages,
+      entries: [sampleEntry],
+      matchedCredentials: matchCredentialsForSearch(sampleCreds, 'prod-db'),
+      failure: null,
+    })
+    expect(bothHits.map((g) => g.id)).toEqual(['entries', 'credentials', 'capture', 'pages'])
+
+    // 零命中时：随手记置首，便于直接回车记录
+    const noHit = buildConsoleSearchGroups({
+      query: '记录一条零命中备忘',
+      pages: navPages,
+      entries: [],
+      matchedCredentials: [],
+      failure: null,
+    })
+    expect(noHit[0]?.id).toBe('capture')
+    expect(noHit[0]?.items?.[0]?.label).toBe('随手记：记录一条零命中备忘')
   })
 })
