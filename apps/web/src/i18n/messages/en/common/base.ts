@@ -84,7 +84,7 @@ export const enCommonBaseMessages = {
   'layout.logoutFailed': 'Failed to sign out. Please try again.',
   'layout.navDrawerTitle': 'Navigation',
   'layout.navTriggerShort': 'Menu',
-  'layout.openNavAria': 'Open navigation',
+  'layout.openNavAria': 'Open navigation menu',
   'layout.searchPlaceholder': 'Search memories, credentials, or pages…',
   'layout.searching': 'Searching…',
   'layout.searchNoMatch': 'No matches',

@@ -497,15 +497,12 @@ const chartGranularity = computed<'hour' | 'day'>(() => timeseries.value?.granul
 const availableChartCurrencies = computed(() =>
   collectChartCostCurrencies(summary.value?.estimatedCosts),
 )
-const defaultChartCurrency = computed(() =>
-  selectDefaultChartCurrency(summary.value?.estimatedCosts),
-)
 const selectedChartCurrency = ref<ModelCostCurrency | null>(null)
 const activeChartCurrency = computed<ModelCostCurrency>(() =>
   selectedChartCurrency.value &&
   availableChartCurrencies.value.includes(selectedChartCurrency.value)
     ? selectedChartCurrency.value
-    : defaultChartCurrency.value,
+    : selectDefaultChartCurrency(summary.value?.estimatedCosts),
 )
 
 watch([chartMetric, activeChartCurrency], () => {
@@ -2297,6 +2294,7 @@ async function confirmPurgeLogs() {
                           :list="pricingModelDatalistId"
                           :placeholder="u('modelPlaceholder')"
                           :aria-label="u('pricingColModel')"
+                          :ui="{ base: 'min-w-0' }"
                           class="pricing-model-input font-mono"
                         />
                       </td>
@@ -3320,7 +3318,7 @@ async function confirmPurgeLogs() {
     max-width: 240px;
   }
 }
-@container usage-scroll (max-width: 1100px) {
+@container usage-scroll (max-width: 1140px) {
   .cfg-grid {
     grid-template-columns: minmax(0, 1fr);
   }

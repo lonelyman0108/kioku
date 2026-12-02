@@ -106,9 +106,10 @@ describe('两套主题的令牌', () => {
         expect(contrast(t['--ui-text-muted'], t['--ui-bg-elevated'])).toBeGreaterThanOrEqual(4.5)
       })
 
-      it('控件加强描边在页面与亮纸底色上过 3:1', () => {
-        expect(contrast(t['--ui-border-accented'], t['--ui-bg'])).toBeGreaterThanOrEqual(3)
-        expect(contrast(t['--ui-border-accented'], t['--ui-bg-bright'])).toBeGreaterThanOrEqual(3)
+      it('控件加强描边在页面、亮纸、次底与悬停底色上过 3:1', () => {
+        for (const bg of ['--ui-bg', '--ui-bg-bright', '--ui-bg-muted', '--ui-bg-elevated']) {
+          expect(contrast(t['--ui-border-accented'], t[bg]), bg).toBeGreaterThanOrEqual(3)
+        }
       })
 
       it('选中行与反色按钮上的文字过 4.5:1', () => {

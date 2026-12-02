@@ -235,10 +235,10 @@ async function applySelected() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      ...res.appliedShortIds.flatMap((sid) => [
-        queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
+      queryClient.invalidateQueries({ queryKey: ['entry'] }),
+      ...res.appliedShortIds.map((sid) =>
         queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-      ]),
+      ),
       previewQuery.refetch(),
     ])
     emit('applied')

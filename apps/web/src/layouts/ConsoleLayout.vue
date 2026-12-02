@@ -148,29 +148,29 @@ watch(
   },
 )
 
-const wideScreen = window.matchMedia('(min-width: 900px)')
+const narrowScreen = window.matchMedia('(max-width: 899.98px)')
 const compactHeaderMedia = window.matchMedia('(max-width: 479.98px)')
 const isCompactHeader = ref(compactHeaderMedia.matches)
 function closeNavOnWideScreen(event: MediaQueryListEvent) {
-  if (event.matches) navOpen.value = false
+  if (!event.matches) navOpen.value = false
 }
 function syncCompactHeader(event: MediaQueryListEvent) {
   isCompactHeader.value = event.matches
 }
 onMounted(() => {
-  wideScreen.addEventListener('change', closeNavOnWideScreen)
+  narrowScreen.addEventListener('change', closeNavOnWideScreen)
   compactHeaderMedia.addEventListener('change', syncCompactHeader)
   window.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
-  wideScreen.removeEventListener('change', closeNavOnWideScreen)
+  narrowScreen.removeEventListener('change', closeNavOnWideScreen)
   compactHeaderMedia.removeEventListener('change', syncCompactHeader)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
 
 const accountButton = ref<{ $el: HTMLElement } | null>(null)
 function focusAfterNavClosed(event: Event) {
-  if (!wideScreen.matches) return
+  if (narrowScreen.matches) return
   event.preventDefault()
   accountButton.value?.$el.focus()
 }

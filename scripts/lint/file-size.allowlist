@@ -6,7 +6,7 @@
 file 4155 apps/web/src/components/DreamSuggestionCard.vue
 file 4139 apps/web/src/components/MemoryEditor.vue
 file 3606 apps/server/src/memory/service.ts
-file 3439 apps/web/src/components/ModelUsageSettings.vue
+file 3437 apps/web/src/components/ModelUsageSettings.vue
 file 2307 apps/server/src/extraction/crossMemory.ts
 file 2252 apps/web/src/components/CredentialWorkbench.vue
 file 2202 apps/web/src/pages/InboxPage.vue
