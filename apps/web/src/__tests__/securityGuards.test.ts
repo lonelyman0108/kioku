@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { parse } from 'vue/compiler-sfc'
 
 import consequenceModal from '../components/ConsequenceModal.vue?raw'
 import credentialWorkbench from '../components/CredentialWorkbench.vue?raw'
 import issueKeyModal from '../components/IssueKeyModal.vue?raw'
 import keysSettings from '../components/KeysSettings.vue?raw'
-import consoleSearchSource from '../composables/useConsoleSearch.ts?raw'
 import { icons } from '../icons'
 import authorizePage from '../pages/AuthorizePage.vue?raw'
 
@@ -43,25 +43,44 @@ describe('前端不可妥协安全与图标打包红线', () => {
     expect(reviewStart).toBeGreaterThan(0)
     expect(approvedStart).toBeGreaterThan(reviewStart)
     const reviewSection = authorizePage.slice(reviewStart, approvedStart)
-    expect(reviewSection).not.toContain('<form')
+    expect(reviewSection).not.toMatch(/<form\b/i)
     expect(reviewSection).toContain('@click="approve"')
     expect(reviewSection).toContain('@click="deny"')
   })
 
-  it('不可逆确认弹窗不使用表单，凭据明文绝不进入查询缓存或命令面板解密', () => {
-    const modalTemplate = extractTagBlock(consequenceModal, '<template>', '</template>')
-    expect(modalTemplate).not.toContain('<form')
-    expect(credentialWorkbench).not.toContain('setQueryData')
+  it('不可逆确认弹窗不使用表单，凭据明文绝不进入查询缓存或被无关模块解密', () => {
+    const modalTemplate = parse(consequenceModal).descriptor.template?.content ?? ''
+    expect(modalTemplate.length).toBeGreaterThan(0)
+    expect(modalTemplate).not.toMatch(/<form\b/i)
+
+    expect(credentialWorkbench).not.toMatch(
+      /\b(?:useQuery|fetchQuery|ensureQueryData|setQueryData)\b/,
+    )
     expect(credentialWorkbench).toContain('onBeforeUnmount')
-    expect(consoleSearchSource).not.toContain('revealCredential')
+
+    const entries = Object.entries(appSources).filter(
+      ([path]) => !path.includes('__tests__') && !path.endsWith('.d.ts'),
+    )
+    expect(entries.length).toBeGreaterThan(30)
+
+    const unexpectedRevealCalls: string[] = []
+    for (const [path, source] of entries) {
+      if (path.endsWith('/api/endpoints.ts') || path.endsWith('/CredentialWorkbench.vue')) continue
+      if (/\brevealCredential\b/.test(source)) unexpectedRevealCalls.push(path)
+    }
+    expect(unexpectedRevealCalls).toEqual([])
   })
 
   it('界面引用的全部 icons.* 均已在 icons.ts 注册，且不直接写死未打包的 i-lucide-*', () => {
     const registered = new Set(Object.keys(icons))
     const missing: string[] = []
     const rawIconLiterals: string[] = []
-    for (const [path, source] of Object.entries(appSources)) {
-      if (path.includes('__tests__') || path.endsWith('/icons.ts')) continue
+    const entries = Object.entries(appSources).filter(
+      ([path]) => !path.includes('__tests__') && !path.endsWith('/icons.ts'),
+    )
+    expect(entries.length).toBeGreaterThan(30)
+
+    for (const [path, source] of entries) {
       for (const m of source.matchAll(/\bicons\.([a-zA-Z0-9_]+)/g)) {
         if (!registered.has(m[1]!)) missing.push(`${path}: icons.${m[1]}`)
       }

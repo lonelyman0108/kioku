@@ -199,7 +199,7 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 **自动化门禁（`copyRules.test.ts`、`securityGuards.test.ts`、`styleConsistency.test.ts`、`tokens.test.ts`）**：
 
 - `copyRules.test.ts`：扫描三语界面与契约文本，拦截核心内部黑话、人称口语、六点省略号及英文词典未翻译中文；
-- `securityGuards.test.ts`：锁死一次性密钥明文弹窗 `:dismissible="false" :close="false"`、`/authorize` 批准钮不在 `<form>` 内、`ConsequenceModal` 不用 `<form>`、凭据明文不进 Query 缓存、以及 `icons.*` 全量注册打包；
+- `securityGuards.test.ts`：锁死一次性密钥明文弹窗 `:dismissible="false" :close="false"`、`/authorize` 批准钮不在 `<form>` 内、`ConsequenceModal` 不用 `<form>`、凭据明文不进 Query 缓存且无关模块不调用 `revealCredential`、以及 `icons.*` 全量注册打包；
 - `styleConsistency.test.ts` & `tokens.test.ts`：锁死纸墨浅/深色 WCAG 4.5:1 对比度、零圆角、零阴影、零硬编码色值/字体、零原生 checkbox/select、零 `<12px` 字号及 `theme.ts` 下拉防截断。
 
 ### 8.2 全局多语言支持（`en` / `zh-CN` / `zh-TW`）

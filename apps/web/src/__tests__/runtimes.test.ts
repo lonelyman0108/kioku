@@ -8,8 +8,12 @@ import RuntimeLabel from '../components/RuntimeLabel.vue'
 import { RUNTIME_OPTIONS, runtimeHint, runtimeName } from '../runtimes'
 
 describe('运行时选项与图标', () => {
-  it('每个契约里的运行时都有展示名称、短说明与可渲染图标', async () => {
+  it('每个契约里的运行时都有展示名称、短说明与专属图标', async () => {
     expect(RUNTIME_OPTIONS.map((o) => o.value)).toEqual([...RUNTIME_FAMILIES])
+    const defaultHtml = await renderToString(
+      createSSRApp({ render: () => h(RuntimeIcon, { family: 'generic', size: 16 }) }),
+    )
+    expect(defaultHtml).toContain('<svg')
     for (const family of RUNTIME_FAMILIES) {
       expect(runtimeName(family).length).toBeGreaterThan(0)
       expect(runtimeHint(family).length).toBeGreaterThan(0)
@@ -17,6 +21,9 @@ describe('运行时选项与图标', () => {
         createSSRApp({ render: () => h(RuntimeIcon, { family, size: 16 }) }),
       )
       expect(html).toContain('<svg')
+      if (family !== 'generic') {
+        expect(html, `${family} 应有专属图标而非兜底轮廓`).not.toBe(defaultHtml)
+      }
     }
     expect(runtimeName('custom-cli')).toBe('custom-cli')
     expect(runtimeName('toString')).toBe('toString')

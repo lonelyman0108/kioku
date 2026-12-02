@@ -73,6 +73,7 @@ const VISIBLE_ATTRS = new Set([
   'discard-label',
   'empty-text',
   'subtitle',
+  'consequences',
 ])
 
 const SCRIPT_UI_PROPERTY =
@@ -236,14 +237,16 @@ function findZhTwViolations(path: string, source: string): string[] {
   return found
 }
 
+const OBJECT_KEY_PREFIX = /^\s*(?:['"`][^'"`]+['"`]|[a-zA-Z_$][\w$]*)\s*:/
+
 function findEnViolations(path: string, source: string): string[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
   const found: string[] = []
   code.split('\n').forEach((raw, i) => {
     const stripped = raw.replace(/(^|\s)\/\/.*$/, '')
     if (/^\s*import\b/.test(stripped)) return
-    const colonIdx = stripped.indexOf(':')
-    const valuePart = colonIdx >= 0 ? stripped.slice(colonIdx + 1) : stripped
+    const keyMatch = OBJECT_KEY_PREFIX.exec(stripped)
+    const valuePart = keyMatch ? stripped.slice(keyMatch[0].length) : stripped
     SCRIPT_STRING_LITERAL.lastIndex = 0
     for (const m of valuePart.matchAll(SCRIPT_STRING_LITERAL)) {
       const val = m[1] ?? m[2] ?? m[3] ?? ''
@@ -279,13 +282,21 @@ describe('核心界面文案底线', () => {
   const zhTwFiles = webFiles.filter(([path]) => path.includes('/i18n/messages/zh-TW/'))
   const enFiles = webFiles.filter(([path]) => path.includes('/i18n/messages/en/'))
 
-  it('扫描器能拦截核心内部黑话、人称口语与未翻译中文', () => {
+  it('扫描范围覆盖全部前端、多语言词典与契约源文件', () => {
+    expect(webFiles.length).toBeGreaterThan(25)
+    expect(webFiles.filter(([path]) => path.endsWith('.vue')).length).toBeGreaterThan(15)
+    expect(contractFiles.length).toBeGreaterThan(5)
+    expect(zhTwFiles.length).toBeGreaterThanOrEqual(5)
+    expect(enFiles.length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('扫描器能拦截核心内部黑话、人称口语与未翻译中文（含折行冒号字符串）', () => {
     const sample = `
 <script setup lang="ts">
 const item = { label: 'Dream', title: 'URI', placeholder: 'Secret Key' }
 const text = ['你可以看看……', '删不掉这个词条', '安全重放快照']
 </script>
-<template><SaveBar save-label="保存槽位" /></template>`
+<template><SaveBar save-label="保存槽位" /><ConsequenceModal :consequences="['不要写词条']" /></template>`
     const hits = findZhCnViolations('/sample.vue', sample)
     for (const needle of ['Dream', 'URI', 'Secret Key', '……', '词条', '安全重放', '槽位']) {
       expect(
@@ -299,7 +310,7 @@ const text = ['你可以看看……', '删不掉这个词条', '安全重放快
 
     const enHits = findEnViolations(
       '/sample-en.ts',
-      `export const m = { a: 'Run Dream', b: 'Open URI', c: '未翻译' }`,
+      `export const m = {\n  a: 'Run Dream',\n  b: 'Open URI',\n  c:\n    'Wrapped value with colon: 未翻译',\n}`,
     )
     expect(enHits).toHaveLength(3)
   })

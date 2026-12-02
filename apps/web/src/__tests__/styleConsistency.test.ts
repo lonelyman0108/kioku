@@ -90,7 +90,9 @@ describe('全站全局视觉令牌与主题基线约束', () => {
     const nativeSelects: string[] = []
     const undersized: string[] = []
 
-    for (const [path, source] of Object.entries(vueFiles)) {
+    const vueEntries = Object.entries(vueFiles)
+    expect(vueEntries.length).toBeGreaterThan(20)
+    for (const [path, source] of vueEntries) {
       const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '')
       if (/(?<![-\w])box-shadow\s*:/i.test(stripped)) shadowedVueFiles.push(path)
       if (/type\s*=\s*["']checkbox["']/.test(stripped)) nativeCheckboxes.push(path)
