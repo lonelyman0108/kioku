@@ -29,9 +29,13 @@ import CreateMemoryModal from '../components/CreateMemoryModal.vue'
 import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
 import MemoryEditor from '../components/MemoryEditor.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
-import MemoryList, { type EpisodeBatchAction } from '../components/MemoryList.vue'
+import MemoryList, {
+  type EpisodeBatchAction,
+  type MemoryBatchAction,
+} from '../components/MemoryList.vue'
 import QuickCaptureModal from '../components/QuickCaptureModal.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import NoteLine from '../components/ui/NoteLine.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
 import { useDebounced } from '../composables/useDebounced'
 import { useSession } from '../composables/useSession'
@@ -47,7 +51,8 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
-const batchBusy = ref(false)
+const activeBatchAction = ref<MemoryBatchAction | null>(null)
+const batchBusy = computed(() => activeBatchAction.value !== null)
 
 function textQuery(key: string): string | null {
   const v = route.query[key]
@@ -171,9 +176,44 @@ watch(isPhone, (phone) => {
   if (phone) fullscreen.value = false
 })
 
-// 平板双栏与桌面三栏默认保持右侧展开：未选中记忆且真实列表就绪、无地址栏弹窗参数时自动定位首条
+const viewScopeKey = computed(() =>
+  JSON.stringify([
+    tab.value,
+    pinnedGroup.value,
+    episodeState.value,
+    env.value,
+    realm.value,
+    project.value,
+    runtime.value,
+    topic.value,
+    projectScope.value,
+  ]),
+)
+const pendingViewSyncFromKey = ref<string | null>(null)
+const selectedInVisibleList = computed(() =>
+  Boolean(selectedId.value && items.value.some((item) => item.shortId === selectedId.value)),
+)
+const selectedOutsideCurrentView = computed(
+  () =>
+    !isPhone.value &&
+    Boolean(selectedId.value) &&
+    Boolean(editorRef.value?.hasEntry()) &&
+    !entriesQuery.isPending.value &&
+    !entriesQuery.isPlaceholderData.value &&
+    !entriesQuery.isError.value &&
+    !selectedInVisibleList.value &&
+    (!entriesQuery.hasNextPage.value || items.value.length === 0),
+)
+
+function queueViewSelectionSync() {
+  if (isPhone.value || editorRef.value?.isEditing()) return
+  pendingViewSyncFromKey.value = viewScopeKey.value
+}
+
+// 平板双栏与桌面三栏默认保持右侧展开：未选中记忆或切左轨视图后，列表就绪时自动定位首条
 watch(
   [
+    viewScopeKey,
     items,
     selectedId,
     isPhone,
@@ -182,8 +222,8 @@ watch(
     () => route.query.capture,
     () => route.query.create,
   ],
-  ([list, sid, phone, pending, placeholder, captureFlag, createFlag]) => {
-    if (phone || pending || placeholder || sid || list.length === 0) return
+  ([scopeKey, list, sid, phone, pending, placeholder, captureFlag, createFlag]) => {
+    if (phone || pending || placeholder) return
     if (
       captureFlag === '1' ||
       captureFlag === 'true' ||
@@ -192,6 +232,20 @@ watch(
     ) {
       return
     }
+    const syncRequested =
+      pendingViewSyncFromKey.value !== null && pendingViewSyncFromKey.value !== scopeKey
+    if (syncRequested) {
+      pendingViewSyncFromKey.value = null
+      if (!editorRef.value?.isEditing() && list.length > 0) {
+        const stillInList = sid ? list.some((item) => item.shortId === sid) : false
+        if (!stillInList) {
+          const first = listRef.value?.displayItems[0] ?? list[0]
+          if (first) void router.replace(withQuery({ id: first.shortId }))
+          return
+        }
+      }
+    }
+    if (sid || list.length === 0) return
     const first = listRef.value?.displayItems[0] ?? list[0]
     if (first) void router.replace(withQuery({ id: first.shortId }))
   },
@@ -284,6 +338,9 @@ function toggleFullscreen() {
 
 function setTab(next: EntryTab) {
   railOpen.value = false
+  if (next !== tab.value || pinnedGroup.value !== null || episodeState.value !== null) {
+    queueViewSelectionSync()
+  }
   void router.replace(
     withQuery({
       tab: next === 'all' ? null : next,
@@ -295,6 +352,13 @@ function setTab(next: EntryTab) {
 
 function setPinnedGroup(value: PinnedGroup | null) {
   railOpen.value = false
+  if (
+    value !== pinnedGroup.value ||
+    (value !== null && tab.value !== 'pinned') ||
+    episodeState.value !== null
+  ) {
+    queueViewSelectionSync()
+  }
   void router.replace(
     withQuery({
       ...(value !== null ? { tab: 'pinned' } : {}),
@@ -306,6 +370,13 @@ function setPinnedGroup(value: PinnedGroup | null) {
 
 function setEpisodeState(value: EpisodeState | null) {
   railOpen.value = false
+  if (
+    value !== episodeState.value ||
+    (value !== null && tab.value !== 'episodes') ||
+    pinnedGroup.value !== null
+  ) {
+    queueViewSelectionSync()
+  }
   void router.replace(
     withQuery({
       ...(value !== null ? { tab: 'episodes' } : {}),
@@ -318,8 +389,10 @@ function setEpisodeState(value: EpisodeState | null) {
 function setFilter(
   key: 'env' | 'realm' | 'project' | 'runtime' | 'topic' | 'projectScope',
   value: string | null,
+  fromRail = false,
 ) {
   railOpen.value = false
+  if (fromRail) queueViewSelectionSync()
   const changes: Record<string, string | null> = { [key]: value }
   if (key === 'project' && value !== null && projectScope.value === 'unassigned') {
     changes.projectScope = null
@@ -378,7 +451,7 @@ function onBatchOrganize(mode: 'tidy' | 'cross_memory', shortIds: string[]) {
 
 async function runBatchMarkEpisodesChecked(shortIds: readonly string[]) {
   if (batchBusy.value || shortIds.length < 1) return
-  batchBusy.value = true
+  activeBatchAction.value = 'mark_checked'
   try {
     let ok = 0
     let failed = 0
@@ -407,7 +480,7 @@ async function runBatchMarkEpisodesChecked(shortIds: readonly string[]) {
       toast.add({ title: t('memories.page.batchMarkCheckedFailed'), color: 'error' })
     }
   } finally {
-    batchBusy.value = false
+    activeBatchAction.value = null
   }
 }
 
@@ -472,7 +545,12 @@ const pendingBatchModal = computed(() => {
 async function confirmBatchOrganize() {
   const pending = pendingBatch.value
   if (!pending || batchBusy.value) return
-  batchBusy.value = true
+  activeBatchAction.value =
+    pending.kind === 'trash_episodes'
+      ? 'trash'
+      : pending.mode === 'standard'
+        ? 'organize'
+        : pending.mode
   batchError.value = null
   try {
     if (pending.kind === 'trash_episodes') {
@@ -556,7 +634,7 @@ async function confirmBatchOrganize() {
   } catch (err) {
     batchError.value = err instanceof ApiError ? err.message : t('memories.page.batchStartFailed')
   } finally {
-    batchBusy.value = false
+    activeBatchAction.value = null
   }
 }
 
@@ -702,9 +780,9 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
         @update:tab="setTab"
         @update:pinned-group="setPinnedGroup"
         @update:episode-state="setEpisodeState"
-        @update:project="(v) => setFilter('project', v)"
-        @update:realm="(v) => setFilter('realm', v)"
-        @update:runtime="(v) => setFilter('runtime', v)"
+        @update:project="(v) => setFilter('project', v, true)"
+        @update:realm="(v) => setFilter('realm', v, true)"
+        @update:runtime="(v) => setFilter('runtime', v, true)"
         @open-hygiene="(closeRail(), (hygieneOpen = true))"
       />
     </template>
@@ -732,6 +810,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
         :fetching-next-page="entriesQuery.isFetchingNextPage.value"
         :has-chat-model="hasChatModel"
         :batch-busy="batchBusy"
+        :batch-action="activeBatchAction"
         @update:pinned-group="setPinnedGroup"
         @update:episode-state="setEpisodeState"
         @update:search="(v) => (searchInput = v)"
@@ -755,23 +834,69 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
     </template>
 
     <template #main>
-      <MemoryEditor
-        v-if="selectedId"
-        :key="selectedId"
-        ref="editorRef"
-        :short-id="selectedId"
-        :facets="facets"
-        :fullscreen="isFullscreen"
-        :show-back="isPhone"
-        @changed="onChanged"
-        @deleted="onDeleted"
-        @restored="onRestored"
-        @open="openLinkedEntry"
-        @go-previous="goPreviousFromNotFound"
-        @open-hygiene="hygieneOpen = true"
-        @toggle-fullscreen="toggleFullscreen"
-        @back="select(null)"
-      />
+      <div v-if="selectedId" class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          v-if="selectedOutsideCurrentView"
+          class="shrink-0 border-b border-default bg-muted px-4 py-1.5"
+        >
+          <NoteLine :icon="icons.info" flush>
+            {{ t('memories.page.outsideFilterNote') }}
+            <template #actions>
+              <UButton
+                v-if="items.length > 0"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                @click="select((listRef?.displayItems[0] ?? items[0])!.shortId)"
+              >
+                {{ t('memories.page.selectFirstInList') }}
+              </UButton>
+              <UButton
+                v-else
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.filterX"
+                @click="
+                  ((searchInput = ''),
+                  router.replace(
+                    withQuery({
+                      tab: null,
+                      q: null,
+                      pinnedGroup: null,
+                      episodeState: null,
+                      env: null,
+                      realm: null,
+                      project: null,
+                      runtime: null,
+                      topic: null,
+                      projectScope: null,
+                    }),
+                  ))
+                "
+              >
+                {{ t('common.clearFilters') }}
+              </UButton>
+            </template>
+          </NoteLine>
+        </div>
+        <MemoryEditor
+          :key="selectedId"
+          ref="editorRef"
+          :short-id="selectedId"
+          :facets="facets"
+          :fullscreen="isFullscreen"
+          :show-back="isPhone"
+          @changed="onChanged"
+          @deleted="onDeleted"
+          @restored="onRestored"
+          @open="openLinkedEntry"
+          @go-previous="goPreviousFromNotFound"
+          @open-hygiene="hygieneOpen = true"
+          @toggle-fullscreen="toggleFullscreen"
+          @back="select(null)"
+        />
+      </div>
       <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.memories"

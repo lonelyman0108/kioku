@@ -20,6 +20,7 @@ export const zhCNSettingsTransferMessages = {
   'settings.transfer.passphraseMismatch': '两次输入的加密口令不一致',
   'settings.transfer.exportPassphraseLabel': '加密口令',
   'settings.transfer.exportPassphraseHelp': '至少 {min} 位，导入凭据时需提供',
+  'settings.transfer.exportPassphraseRemaining': '至少 {min} 位，还差 {count} 位',
   'settings.transfer.exportPassphrasePlaceholder': '设置加密口令',
   'settings.transfer.hideExportPassphrase': '隐藏加密口令',
   'settings.transfer.showExportPassphrase': '显示加密口令',

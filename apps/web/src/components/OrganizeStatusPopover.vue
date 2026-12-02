@@ -13,7 +13,11 @@ import { useNow } from '../composables/useNow'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels, reasoningEffortLabels } from '../labels'
-import { formatCatchupBadge, type OrganizeScheduleItem } from '../organizeTriggers'
+import {
+  formatCatchupBadge,
+  formatPendingStandardBreakdown,
+  type OrganizeScheduleItem,
+} from '../organizeTriggers'
 import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
 import { formatRelative, formatScheduledTime, formatScheduleInterval, formatTime } from '../time'
 
@@ -49,7 +53,7 @@ const progress = computed(() => props.state?.progress ?? null)
 const activeRunningMode = computed<DreamMode>(
   () => progress.value?.mode ?? props.state?.activeTask?.mode ?? 'standard',
 )
-const recentRuns = computed(() => (props.state?.recentRuns ?? []).slice(0, 3))
+const recentRuns = computed(() => props.state?.recentRuns ?? [])
 const effectiveQueuedCount = computed(() => props.queuedCount || props.state?.queued?.length || 0)
 const standardSchedule = computed(
   () => props.scheduleItems.find((item) => item.mode === 'standard') ?? null,
@@ -95,8 +99,10 @@ function onRetryClick() {
 </script>
 
 <template>
-  <div class="k-popover status-popover w-[min(24.75rem,calc(100vw-2rem))]">
-    <div class="k-popover-head">
+  <div
+    class="k-popover status-popover flex max-h-[min(70vh,520px)] w-[min(24.75rem,calc(100vw-2rem))] flex-col overflow-hidden"
+  >
+    <div class="k-popover-head shrink-0">
       <span
         class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
       >
@@ -115,7 +121,7 @@ function onRetryClick() {
       </span>
     </div>
 
-    <div class="k-popover-body">
+    <div class="k-popover-body min-h-0 flex-1 overflow-y-auto">
       <section
         class="model-card flex flex-col gap-1.5"
         :aria-label="t('organize.popover.currentModel')"
@@ -208,11 +214,7 @@ function onRetryClick() {
             </span>
           </div>
           <p v-if="standardPending" class="m-0 text-xs text-muted tabular-nums">
-            {{
-              t('organize.popover.pendingStandardBreakdown', {
-                entries: standardPending.entries,
-                episodes: standardPending.episodes,
-              })
+            {{ formatPendingStandardBreakdown(standardPending.entries, standardPending.episodes)
             }}{{
               standardPending.cooldown > 0
                 ? t('organize.popover.pendingCooldownSuffix', { count: standardPending.cooldown })
@@ -438,7 +440,7 @@ function onRetryClick() {
       </section>
     </div>
 
-    <div class="k-popover-foot status-popover-foot">
+    <div class="k-popover-foot status-popover-foot shrink-0">
       <RouterLink
         :to="settingsRoute('schedule')"
         class="popover-foot-link text-primary"

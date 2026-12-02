@@ -51,7 +51,7 @@ withDefaults(
             <span>{{ item.label }}</span>
           </dt>
           <dd class="prop-dd" :class="{ 'font-mono': item.mono }">
-            <slot :name="item.key" :item="item">{{ item.value ?? '–' }}</slot>
+            <slot :name="item.key" :item="item">{{ item.value ?? '—' }}</slot>
           </dd>
         </div>
       </div>

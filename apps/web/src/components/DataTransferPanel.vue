@@ -66,6 +66,7 @@ import { t } from '../i18n'
 import type { zhCNSettingsTransferMessages } from '../i18n/messages/zh-CN/settings/transfer'
 import { icons } from '../icons'
 import { bootModeLabels, envDisplayName } from '../labels'
+import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { runtimeName } from '../runtimes'
 import { formatTime } from '../time'
 import {
@@ -101,6 +102,7 @@ type ExportMode = 'json' | 'encrypted' | 'markdown'
 const exportMode = ref<ExportMode>('json')
 const exportPassphrase = ref('')
 const exportPassphraseConfirm = ref('')
+const exportPassphraseConfirmBlurred = ref(false)
 const showExportPassphrase = ref(false)
 const showExportPassphraseConfirm = ref(false)
 const exporting = ref<ExportMode | null>(null)
@@ -109,51 +111,51 @@ const exportError = ref<string | null>(null)
 watch(hasMasterKey, (ok) => {
   if (!ok && exportMode.value === 'encrypted') exportMode.value = 'json'
 })
-
 watch(exportMode, () => {
   exportError.value = null
-  showExportPassphrase.value = false
-  showExportPassphraseConfirm.value = false
+  showExportPassphrase.value = showExportPassphraseConfirm.value = false
+  exportPassphraseConfirmBlurred.value = false
+})
+watch(exportPassphraseConfirm, (val) => {
+  if (!val) exportPassphraseConfirmBlurred.value = false
 })
 
 const includeExportCreds = computed(() => exportMode.value === 'encrypted')
-
+const exportPassphraseHelp = computed(() => {
+  const remaining = remainingMinLength(exportPassphrase.value, TRANSFER_PASSPHRASE_MIN)
+  return remaining > 0
+    ? tt('exportPassphraseRemaining', { min: TRANSFER_PASSPHRASE_MIN, count: remaining })
+    : tt('exportPassphraseHelp', { min: TRANSFER_PASSPHRASE_MIN })
+})
 const exportPassphraseMismatch = computed(
   () =>
     includeExportCreds.value &&
-    exportPassphraseConfirm.value.length > 0 &&
-    exportPassphrase.value !== exportPassphraseConfirm.value,
+    shouldShowConfirmMismatch(
+      exportPassphrase.value,
+      exportPassphraseConfirm.value,
+      exportPassphraseConfirmBlurred.value,
+    ),
 )
-
 const exportPassphraseIssue = computed(() => {
   if (!includeExportCreds.value) return null
   if (exportPassphrase.value.length < TRANSFER_PASSPHRASE_MIN) {
     return tt('passphraseTooShort', { min: TRANSFER_PASSPHRASE_MIN })
   }
-  if (exportPassphrase.value !== exportPassphraseConfirm.value) {
-    return tt('passphraseMismatch')
-  }
-  return null
+  return exportPassphrase.value !== exportPassphraseConfirm.value ? tt('passphraseMismatch') : null
 })
 
 const exportModeCards = computed(() => {
-  const mode = (
-    value: ExportMode,
-    titleKey: TransferKey,
-    descKey: TransferKey,
-    icon: string,
-    disabled = false,
-  ) => ({ value, title: tt(titleKey), desc: tt(descKey), icon, disabled })
+  const m = (v: ExportMode, tk: TransferKey, dk: TransferKey, icon: string, disabled = false) => ({
+    value: v,
+    title: tt(tk),
+    desc: tt(dk),
+    icon,
+    disabled,
+  })
   return [
-    mode('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
-    mode(
-      'encrypted',
-      'modeEncryptedTitle',
-      'modeEncryptedDesc',
-      icons.fileLock,
-      !hasMasterKey.value,
-    ),
-    mode('markdown', 'modeMarkdownTitle', 'modeMarkdownDesc', icons.fileDown),
+    m('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
+    m('encrypted', 'modeEncryptedTitle', 'modeEncryptedDesc', icons.fileLock, !hasMasterKey.value),
+    m('markdown', 'modeMarkdownTitle', 'modeMarkdownDesc', icons.fileDown),
   ]
 })
 
@@ -192,10 +194,9 @@ async function runExport() {
           : 'kioku-export.json'
     saveFile(blob, filename ?? fallback)
     if (withCreds) {
-      exportPassphrase.value = ''
-      exportPassphraseConfirm.value = ''
-      showExportPassphrase.value = false
-      showExportPassphraseConfirm.value = false
+      exportPassphrase.value = exportPassphraseConfirm.value = ''
+      showExportPassphrase.value = showExportPassphraseConfirm.value = false
+      exportPassphraseConfirmBlurred.value = false
     }
     toast.add({
       title: withCreds ? tt('exportedEncryptedToast') : tt('exportedToast'),
@@ -693,10 +694,7 @@ const previewSummaryStats = computed(() => {
 
       <template v-if="includeExportCreds">
         <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField
-            :label="tt('exportPassphraseLabel')"
-            :help="tt('exportPassphraseHelp', { min: TRANSFER_PASSPHRASE_MIN })"
-          >
+          <UFormField :label="tt('exportPassphraseLabel')" :help="exportPassphraseHelp">
             <div class="k-input-row">
               <UInput
                 v-model="exportPassphrase"
@@ -726,6 +724,7 @@ const previewSummaryStats = computed(() => {
                 :placeholder="tt('confirmPassphrasePlaceholder')"
                 autocomplete="new-password"
                 class="min-w-0 flex-1"
+                @blur="exportPassphraseConfirmBlurred = true"
               />
               <UButton
                 v-bind="
@@ -782,6 +781,8 @@ const previewSummaryStats = computed(() => {
             type="file"
             accept=".json,application/json"
             class="sr-only"
+            tabindex="-1"
+            aria-hidden="true"
             @change="onFileChange('kioku', $event)"
           />
           <button
@@ -859,6 +860,8 @@ const previewSummaryStats = computed(() => {
               ref="loreFileInput"
               type="file"
               accept=".json,application/json"
+              tabindex="-1"
+              aria-hidden="true"
               class="sr-only"
               @change="onFileChange('lore', $event)"
             />
@@ -1105,9 +1108,7 @@ const previewSummaryStats = computed(() => {
           :is-checked="credChecked"
           @toggle="toggleCred"
         />
-
         <p v-if="applyError" class="text-sm text-error" role="alert">{{ applyError }}</p>
-
         <div class="flex flex-wrap items-center gap-2">
           <UButton
             size="sm"
@@ -1174,14 +1175,13 @@ const previewSummaryStats = computed(() => {
 .file-drop-btn > * {
   pointer-events: none;
 }
-.file-drop-btn:hover:not(:disabled) {
+.file-drop-btn:hover:not(:disabled),
+.file-drop-btn.is-dragging {
   border-color: var(--ui-rule);
   background: var(--ui-bg-elevated);
 }
 .file-drop-btn.is-dragging {
   border-style: solid;
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
 }
 .file-drop-btn:disabled {
   opacity: 0.6;
@@ -1216,16 +1216,16 @@ const previewSummaryStats = computed(() => {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
+.preview-list,
+.preview-empty {
+  border-block: 1px solid var(--ui-border);
+}
 .preview-list {
   max-height: 460px;
   overflow-y: auto;
-  border-top: 1px solid var(--ui-border);
-  border-bottom: 1px solid var(--ui-border);
 }
 .preview-empty {
   padding: 16px 12px;
-  border-top: 1px solid var(--ui-border);
-  border-bottom: 1px solid var(--ui-border);
   font-size: 12px;
   color: var(--ui-text-muted);
   text-align: center;
@@ -1259,7 +1259,6 @@ const previewSummaryStats = computed(() => {
   background: var(--ui-selected);
   color: var(--ui-on-selected);
 }
-
 @media (max-width: 767.98px) {
   .export-mode-grid {
     grid-template-columns: minmax(0, 1fr);

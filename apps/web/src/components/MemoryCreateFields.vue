@@ -7,7 +7,7 @@ import {
   type BootMode,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 import { collectCreateBootWarnings } from '../entryDraft'
 import { t } from '../i18n'
@@ -64,6 +64,8 @@ const scope = defineModel<SceneScopeValue>('scope', { required: true })
 const attrsOpen = defineModel<boolean>('attrsOpen', { default: false })
 const contentTab = defineModel<'edit' | 'preview'>('contentTab', { default: 'edit' })
 
+const titleInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
+const contentInputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const minValidTo = ref(earliestValidTo())
 
 const CONTENT_TAB_OPTIONS = computed<{ value: 'edit' | 'preview'; label: string; icon: string }[]>(
@@ -122,11 +124,31 @@ function applyCleanTitle() {
   title.value = split.cleanTitle
 }
 
+function insertSnippetAtCursor(snippet: string) {
+  const el = contentInputRef.value?.textareaRef
+  if (!el) {
+    content.value = content.value ? `${content.value}\n${snippet}` : snippet
+    return
+  }
+  const start = el.selectionStart ?? content.value.length
+  const end = el.selectionEnd ?? start
+  content.value = `${content.value.slice(0, start)}${snippet}${content.value.slice(end)}`
+  void nextTick(() => {
+    el.focus()
+    const pos = start + snippet.length
+    el.setSelectionRange(pos, pos)
+  })
+}
+
+function focusTitle() {
+  titleInputRef.value?.inputRef?.focus()
+}
+
 function refreshMinValidTo() {
   minValidTo.value = earliestValidTo()
 }
 
-defineExpose({ refreshMinValidTo })
+defineExpose({ focusTitle, insertSnippetAtCursor, refreshMinValidTo })
 </script>
 
 <template>
@@ -139,6 +161,7 @@ defineExpose({ refreshMinValidTo })
         </span>
       </template>
       <UInput
+        ref="titleInputRef"
         v-model="title"
         name="title"
         :maxlength="ENTRY_TITLE_NEW_MAX"
@@ -227,8 +250,10 @@ defineExpose({ refreshMinValidTo })
         <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
         <span>{{ t('memories.create.fieldContentMarkdown') }}</span>
       </span>
-      <div v-if="showPreviewTabs" class="content-head-actions">
+      <div v-if="showPreviewTabs || $slots['content-actions']" class="content-head-actions">
+        <slot name="content-actions" />
         <SegmentedChoice
+          v-if="showPreviewTabs"
           v-model="contentTab"
           :items="CONTENT_TAB_OPTIONS"
           :label="t('memories.create.contentTabAria')"
@@ -238,6 +263,7 @@ defineExpose({ refreshMinValidTo })
     </div>
     <UTextarea
       v-if="!showPreviewTabs || contentTab === 'edit'"
+      ref="contentInputRef"
       v-model="content"
       name="content"
       :rows="contentRows"

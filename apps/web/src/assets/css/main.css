@@ -124,7 +124,7 @@
 
   /* 映射到 Nuxt UI */
   --ui-radius: 0rem;
-  --ui-header-height: 2.75rem;
+  --ui-header-height: 3.25rem;
   --ui-primary: var(--ui-color-primary-900);
   --ui-bg: #f1efe4;
   --ui-bg-bright: #f8f7f0;
@@ -227,9 +227,8 @@
     text-decoration-color: currentColor;
   }
 
-  /* 中文不用斜体：系统字体没有真正的斜体，靠合成也关掉了 */
-  i,
-  em {
+  /* 中文不用斜体：系统字体没有真正的斜体，靠合成也关掉了；英文界面保留真斜体 */
+  :is(i, em):lang(zh) {
     font-style: normal;
   }
 
@@ -279,5 +278,17 @@
   textarea,
   select {
     font-size: max(16px, 1em);
+  }
+}
+
+/* 尊重系统减弱动态偏好，兜底收敛非必要动画与过渡 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

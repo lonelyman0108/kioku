@@ -26,6 +26,7 @@ export const enSettingsTransferMessages = {
   'settings.transfer.exportPassphraseLabel': 'Encryption passphrase',
   'settings.transfer.exportPassphraseHelp':
     'At least {min} characters; required when importing credentials',
+  'settings.transfer.exportPassphraseRemaining': 'At least {min} characters ({count} more needed)',
   'settings.transfer.exportPassphrasePlaceholder': 'Set encryption passphrase',
   'settings.transfer.hideExportPassphrase': 'Hide encryption passphrase',
   'settings.transfer.showExportPassphrase': 'Show encryption passphrase',

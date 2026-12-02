@@ -13,7 +13,7 @@ const resolvedLabel = computed(() => props.label ?? t('ui.hint.defaultLabel'))
   <UPopover :content="{ side: 'top', collisionPadding: 12 }">
     <button
       type="button"
-      class="inline-flex size-4 cursor-pointer items-center justify-center align-[-0.15em] text-muted hover:text-default pointer-coarse:size-9 pointer-coarse:-m-2.5"
+      class="inline-flex size-4 cursor-pointer items-center justify-center align-[-0.15em] text-muted hover:text-default pointer-coarse:size-9 pointer-coarse:-mx-2 pointer-coarse:-my-1.5"
       :aria-label="resolvedLabel"
     >
       <UIcon :name="icons.info" class="inline-block size-3.5 shrink-0" aria-hidden="true" />

@@ -13,7 +13,7 @@ defineProps<{ wide?: boolean }>()
       <LocaleSwitch />
     </div>
     <main class="entry-main">
-      <KiokuMark :height="wide ? 44 : 84" class="entry-mark" />
+      <KiokuMark :height="wide ? 44 : 84" aria-label="記憶" class="entry-mark" />
       <div class="entry-body" :class="{ wide }"><slot /></div>
     </main>
     <div class="entry-footer" aria-hidden="true" />

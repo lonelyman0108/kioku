@@ -5,6 +5,8 @@ export const zhTWMemoriesPageMessages = {
   'memories.page.mainLabel': '記憶詳情',
   'memories.page.emptyTitle': '選擇或新建一條記憶',
   'memories.page.emptyDescription': '從左側目錄與清單切換記憶，或直接使用隨手記與新建沉澱內容。',
+  'memories.page.outsideFilterNote': '目前檢視的記憶不在目前篩選結果內。',
+  'memories.page.selectFirstInList': '檢視清單首條',
   'memories.page.quickCapture': '隨手記',
   'memories.page.createMemory': '新建記憶',
   'memories.page.goOrganize': '前往整理',

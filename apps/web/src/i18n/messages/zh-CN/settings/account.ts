@@ -25,6 +25,7 @@ export const zhCNSettingsAccountMessages = {
   'settings.account.showCurrentPassword': '显示当前密码',
   'settings.account.newPassword': '新密码',
   'settings.account.newPasswordHelp': '至少 10 位',
+  'settings.account.newPasswordRemaining': '至少 10 位，还差 {count} 位',
   'settings.account.newPasswordPlaceholder': '输入新密码',
   'settings.account.hideNewPassword': '隐藏新密码',
   'settings.account.showNewPassword': '显示新密码',

@@ -34,6 +34,7 @@ import {
 import {
   buildChartYAxisTicks,
   buildPaginationItems,
+  buildUsageSubtabQuery,
   collectChartCostCurrencies,
   collectKnownModelNames,
   collectModelUsageConfigChanges,
@@ -64,12 +65,15 @@ import {
   type UsageKindFilter,
   type UsageSubTab,
 } from '../modelUsage'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { entryRoute } from '../routes'
 import { formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import ModelUsageBreakdownCards from './ModelUsageBreakdownCards.vue'
 import ModelUsageLogDetailPanel from './ModelUsageLogDetailPanel.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
+import EmptyState from './ui/EmptyState.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar from './ui/SaveBar.vue'
 
@@ -79,13 +83,7 @@ type UsageKey =
 
 const u = (key: UsageKey, params?: Record<string, string | number>) =>
   t(`settings.usage.${key}`, params)
-const kindLabel = (kind: ModelKind) => (kind === 'chat_llm' ? u('kindChat') : u('kindEmbedding'))
-const fmtCalls = (n: number) => u('callsCountShort', { count: formatInteger(n) })
-const fmtAvgLatency = (ms: number | null) =>
-  u('avgLatencyShort', { duration: formatDurationMs(ms) })
 const fmtFailed = (n: number | string) => u('failedCallsCount', { count: n })
-const fmtTokensCompact = (n: number) => u('detail.tokenCount', { count: formatCompactTokens(n) })
-const fmtCacheRate = (r: number) => u('cacheRateShort', { rate: formatPercent(r, 0) })
 const fmtInput = (n: number | null) => u('kpiInput', { count: n !== null ? formatInteger(n) : '—' })
 const fmtOutput = (n: number | null) =>
   u('kpiOutput', { count: n !== null ? formatInteger(n) : '—' })
@@ -166,7 +164,7 @@ function onSubtabKeydown(event: KeyboardEvent, current: UsageSubTab) {
   if (nextIdx === null) return
   event.preventDefault()
   const nextTab = SUBTAB_ORDER[nextIdx]!
-  activeTab.value = nextTab
+  selectSubtab(nextTab)
   subtabButtons[nextTab]?.focus()
 }
 
@@ -249,16 +247,36 @@ function resetPagination(resetSnapshot = true) {
   collapseAllRows()
 }
 
+const logFilterRefs = {
+  purpose: purposeFilter,
+  model: modelFilter,
+  dreamRunId: dreamRunIdFilter,
+  jobId: jobIdFilter,
+  entryShortId: entryShortIdFilter,
+} as const
+
+function selectSubtab(next: UsageSubTab) {
+  activeTab.value = next
+  const { changed, clearedKeys, query } = buildUsageSubtabQuery(route.query, next)
+  for (const key of clearedKeys) {
+    if (key === 'status') {
+      if (quickPill.value === 'error') quickPill.value = 'all'
+    } else logFilterRefs[key].value = null
+  }
+  if (clearedKeys.length > 0) resetPagination(true)
+  if (changed) void router.replace({ query: query as typeof route.query })
+}
+
 // 监听来自后台任务抽屉、整理页或模型设置页的深链参数变化
 watch(
   () => route.query,
   (q) => {
-    const nextRun = readUsageQueryString(q.dreamRunId)
-    const nextJob = readUsageQueryString(q.jobId)
-    const nextShort = readUsageQueryString(q.entryShortId)
+    const syncRef = (next: string | null, target: Ref<string | null>) => {
+      if (next === target.value) return
+      target.value = next
+      resetPagination()
+    }
     const nextPurpose = (readUsageQueryString(q.purpose) as ModelCallPurpose | null) ?? null
-    const nextStatus = readUsageQueryString(q.status)
-    const nextKind = parseUsageKindQuery(q.kind, q.modelKind)
     const nextRange = readUsageQueryString(q.range)
     const nextTab = readUsageQueryString(q.tab)
 
@@ -266,25 +284,16 @@ watch(
       range.value = nextRange
     }
     if (readUsageQueryString(q.kind) !== null || readUsageQueryString(q.modelKind) !== null) {
-      kindFilter.value = nextKind
+      kindFilter.value = parseUsageKindQuery(q.kind, q.modelKind)
     }
-    if (nextRun !== dreamRunIdFilter.value) {
-      dreamRunIdFilter.value = nextRun
-      resetPagination()
-    }
-    if (nextJob !== jobIdFilter.value) {
-      jobIdFilter.value = nextJob
-      resetPagination()
-    }
-    if (nextShort !== entryShortIdFilter.value) {
-      entryShortIdFilter.value = nextShort
-      resetPagination()
-    }
+    syncRef(readUsageQueryString(q.dreamRunId), dreamRunIdFilter)
+    syncRef(readUsageQueryString(q.jobId), jobIdFilter)
+    syncRef(readUsageQueryString(q.entryShortId), entryShortIdFilter)
     if (nextPurpose !== purposeFilter.value && q.purpose !== undefined) {
       purposeFilter.value = nextPurpose
       resetPagination()
     }
-    if (nextStatus === 'error') {
+    if (readUsageQueryString(q.status) === 'error') {
       quickPill.value = 'error'
       resetPagination()
     }
@@ -401,11 +410,13 @@ const subtitleText = computed(() => {
   return parts.join(' · ')
 })
 
+const overviewLoading = computed(() => overviewQuery.isPending.value && !overviewQuery.data.value)
+
 const logsTabBadge = computed(() => {
-  if (activeTab.value === 'logs' && logsData.value) {
+  if (logsData.value) {
     return formatInteger(logsData.value.total)
   }
-  if (summary.value) {
+  if (summary.value && overview.value?.source !== 'daily') {
     return formatInteger(summary.value.totalCalls)
   }
   return null
@@ -420,9 +431,9 @@ const totalCostText = computed(() => {
 const totalPricedCalls = computed(() =>
   summary.value ? summary.value.estimatedCosts.reduce((sum, item) => sum + item.pricedCalls, 0) : 0,
 )
-const kpiTokenSummary = computed(() => {
+const kpiTokenParts = computed<string[]>(() => {
   const s = summary.value
-  if (!s || s.totalTokens <= 0) return ''
+  if (!s || s.totalTokens <= 0) return []
   const input =
     s.cacheHitRate !== null && s.cachedPromptTokens > 0
       ? u('kpiInputWithCache', {
@@ -433,15 +444,13 @@ const kpiTokenSummary = computed(() => {
   const parts = [input, u('kpiOutput', { count: formatCompactTokens(s.completionTokens) })]
   if (s.reasoningTokens > 0)
     parts.push(u('kpiReasoning', { count: formatCompactTokens(s.reasoningTokens) }))
-  return parts.join(' · ')
+  return parts
 })
+const kpiAvgDurationText = computed(() =>
+  summary.value ? u('kpiAvgDuration', { avg: formatDurationMs(summary.value.avgDurationMs) }) : '',
+)
 const kpiAvgTtftText = computed(() =>
-  summary.value
-    ? u('kpiAvgAndTtft', {
-        avg: formatDurationMs(summary.value.avgDurationMs),
-        ttft: formatDurationMs(summary.value.avgTtftMs),
-      })
-    : '',
+  summary.value ? u('kpiAvgTtft', { ttft: formatDurationMs(summary.value.avgTtftMs) }) : '',
 )
 const pricedCallsText = computed(() =>
   summary.value
@@ -549,13 +558,20 @@ const chartBars = computed(() => {
   const width = plotW.value
   const height = plotH.value
   const left = padL.value
-  const step = width / count
-  const barW = Math.max(3, Math.min(44, step * 0.58))
+  const slotWidth = width / count
+  const barW = Math.min(
+    44,
+    slotWidth <= 4 ? Math.max(1, slotWidth * 0.8) : Math.max(3, slotWidth * 0.58),
+  )
+  const hitZoneWidth = Math.min(slotWidth, Math.max(barW, slotWidth))
+  const errMarkW = Math.min(8, Math.max(2, slotWidth * 0.8))
   const labelFlags = computeAxisLabelFlags(count, width, isCompactChart.value ? 52 : 58)
 
   return list.map((b, idx) => {
-    const cx = left + step * idx + step / 2
+    const cx = left + slotWidth * idx + slotWidth / 2
     const x = cx - barW / 2
+    const hitX = cx - hitZoneWidth / 2
+    const errMarkX = cx - errMarkW / 2
     const showLabel = Boolean(labelFlags[idx])
     const axisLabel = formatBucketAxisLabel(b.bucketStart, chartGranularity.value)
     const tooltipLabel = formatBucketTooltipLabel(b.bucketStart, chartGranularity.value)
@@ -603,7 +619,10 @@ const chartBars = computed(() => {
       bucket: b,
       cx,
       x,
-      step,
+      hitX,
+      hitZoneWidth,
+      errMarkX,
+      errMarkW,
       barW,
       inputH,
       outputH,
@@ -702,19 +721,19 @@ function selectQuickPill(next: QuickPill) {
 
 function jumpToPurposeLogs(purpose: ModelCallPurpose) {
   purposeFilter.value = purpose
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
 function jumpToModelLogs(model: string) {
   modelFilter.value = model
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
 function jumpToErrorLogs() {
   quickPill.value = 'error'
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
@@ -732,14 +751,10 @@ function filterByJob(jobId: string) {
   void router.replace({ query: { ...route.query, jobId, tab: 'logs' } })
 }
 
-function clearFilterKey(key: 'purpose' | 'model' | 'dreamRunId' | 'jobId' | 'entryShortId') {
-  if (key === 'purpose') purposeFilter.value = null
-  if (key === 'model') modelFilter.value = null
-  if (key === 'dreamRunId') dreamRunIdFilter.value = null
-  if (key === 'jobId') jobIdFilter.value = null
-  if (key === 'entryShortId') entryShortIdFilter.value = null
+function clearFilterKey(key: keyof typeof logFilterRefs) {
+  logFilterRefs[key].value = null
   resetPagination(true)
-  if (key === 'dreamRunId' || key === 'jobId' || key === 'entryShortId' || key === 'purpose') {
+  if (key !== 'model') {
     const nextQuery = { ...route.query }
     delete nextQuery[key]
     void router.replace({ query: nextQuery })
@@ -769,22 +784,21 @@ const activeFilterChips = computed(() => {
   return chips
 })
 
+const hasActiveLogFilter = computed(
+  () =>
+    quickPill.value !== 'all' ||
+    searchInput.value.trim().length > 0 ||
+    activeFilterChips.value.length > 0,
+)
+
 function clearAllActiveFilters() {
-  purposeFilter.value = null
-  modelFilter.value = null
-  dreamRunIdFilter.value = null
-  jobIdFilter.value = null
-  entryShortIdFilter.value = null
+  for (const target of Object.values(logFilterRefs)) target.value = null
   quickPill.value = 'all'
-  searchInput.value = ''
-  debouncedSearch.value = ''
+  searchInput.value = debouncedSearch.value = ''
   resetPagination(true)
   const nextQuery = { ...route.query }
-  delete nextQuery.dreamRunId
-  delete nextQuery.jobId
-  delete nextQuery.entryShortId
-  delete nextQuery.purpose
-  delete nextQuery.status
+  for (const key of ['dreamRunId', 'jobId', 'entryShortId', 'purpose', 'status'])
+    delete nextQuery[key]
   void router.replace({ query: nextQuery })
 }
 
@@ -796,10 +810,11 @@ const paginationItems = computed(() => {
 
 function scrollLogsToTop() {
   void nextTick(() => {
-    if (logsSectionRef.value) {
-      logsSectionRef.value.scrollIntoView({ behavior: 'instant', block: 'start' })
-    } else if (shellRef.value?.scrollEl) {
-      shellRef.value.scrollEl.scrollTop = 0
+    const scrollEl = shellRef.value?.scrollEl
+    if (scrollEl && scrollEl.scrollHeight > scrollEl.clientHeight + 1) {
+      scrollEl.scrollTo({ top: 0, behavior: 'auto' })
+    } else if (logsSectionRef.value) {
+      scrollIntoViewRespectingMotion(logsSectionRef.value, { block: 'start' })
     }
   })
 }
@@ -873,23 +888,6 @@ function statusBadgeLabel(item: ModelCallLogItem): string {
           ? modelErrorCategoryLabels[item.errorCategory]
           : modelCallStatusLabels.error
   return item.attemptCount > 1 ? `${base} ×${item.attemptCount}` : base
-}
-
-function formatBreakdownCost(stat: {
-  estimatedCostMicros: number | null
-  costCurrency: ModelCostCurrency | null
-  estimatedCosts?: readonly { currency: string; amountMicros: number }[] | undefined
-}): string {
-  if (stat.estimatedCosts && stat.estimatedCosts.length > 0) {
-    return formatEstimatedCostTotals(stat.estimatedCosts) ?? '—'
-  }
-  return formatCostMicros(stat.estimatedCostMicros, stat.costCurrency)
-}
-
-function purposeShareText(totalTokens: number): string {
-  const grandTotal = summary.value?.totalTokens ?? 0
-  if (grandTotal <= 0) return '—'
-  return formatPercent(totalTokens / grandTotal, 0)
 }
 
 // ===== 单价与保留设置表单状态（基于已保存快照精确比对脏态） =====
@@ -1101,19 +1099,21 @@ async function confirmPurgeLogs() {
     </template>
 
     <template #actions>
-      <SegmentedChoice
-        v-model="rangeModel"
-        :items="rangeChoiceItems"
-        :label="u('rangeAria')"
-        compact
-      />
+      <template v-if="activeTab !== 'settings'">
+        <SegmentedChoice
+          v-model="rangeModel"
+          :items="rangeChoiceItems"
+          :label="u('rangeAria')"
+          compact
+        />
 
-      <SegmentedChoice
-        v-model="kindModel"
-        :items="kindChoiceItems"
-        :label="u('kindAria')"
-        compact
-      />
+        <SegmentedChoice
+          v-model="kindModel"
+          :items="kindChoiceItems"
+          :label="u('kindAria')"
+          compact
+        />
+      </template>
 
       <UButton
         type="button"
@@ -1141,7 +1141,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'overview'"
           :aria-controls="subpanelId('overview')"
           :tabindex="activeTab === 'overview' ? 0 : -1"
-          @click="activeTab = 'overview'"
+          @click="selectSubtab('overview')"
           @keydown="onSubtabKeydown($event, 'overview')"
         >
           <span>{{ u('tabOverview') }}</span>
@@ -1156,7 +1156,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'logs'"
           :aria-controls="subpanelId('logs')"
           :tabindex="activeTab === 'logs' ? 0 : -1"
-          @click="activeTab = 'logs'"
+          @click="selectSubtab('logs')"
           @keydown="onSubtabKeydown($event, 'logs')"
         >
           <span>{{ u('tabLogs') }}</span>
@@ -1174,7 +1174,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'settings'"
           :aria-controls="subpanelId('settings')"
           :tabindex="activeTab === 'settings' ? 0 : -1"
-          @click="activeTab = 'settings'"
+          @click="selectSubtab('settings')"
           @keydown="onSubtabKeydown($event, 'settings')"
         >
           <span>{{ u('tabSettings') }}</span>
@@ -1216,12 +1216,17 @@ async function confirmPurgeLogs() {
                   {{ kindFilter === 'all' ? u('allModels') : modelKindLabels[kindFilter] }}
                 </span>
               </div>
-              <div class="kpi-val">{{ summary ? formatInteger(summary.totalCalls) : '—' }}</div>
+              <div class="kpi-val">
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{ summary ? formatInteger(summary.totalCalls) : '—' }}</template>
+              </div>
               <div class="kpi-sub">
-                <template v-if="summary && summary.totalCalls > 0">
-                  {{ u('successRateLabel') }}
-                  <strong class="tone-ok">{{ formatPercent(summary.successRate) }}</strong>
-                  ·
+                <USkeleton v-if="overviewLoading" class="h-4 w-32" />
+                <template v-else-if="summary && summary.totalCalls > 0">
+                  <span>
+                    {{ u('successRateLabel') }}
+                    <strong class="tone-ok">{{ formatPercent(summary.successRate) }}</strong>
+                  </span>
                   <button
                     v-if="summary.errorCalls > 0"
                     type="button"
@@ -1247,10 +1252,16 @@ async function confirmPurgeLogs() {
                 </span>
               </div>
               <div class="kpi-val">
-                {{ summary ? formatCompactTokens(summary.totalTokens) : '—' }}
+                <USkeleton v-if="overviewLoading" class="h-7 w-24" />
+                <template v-else>{{
+                  summary ? formatCompactTokens(summary.totalTokens) : '—'
+                }}</template>
               </div>
               <div class="kpi-sub">
-                <template v-if="kpiTokenSummary">{{ kpiTokenSummary }}</template>
+                <USkeleton v-if="overviewLoading" class="h-4 w-36" />
+                <template v-else-if="kpiTokenParts.length">
+                  <span v-for="(part, idx) in kpiTokenParts" :key="idx">{{ part }}</span>
+                </template>
                 <span v-else>{{ u('noReportedTokens') }}</span>
               </div>
             </article>
@@ -1265,7 +1276,8 @@ async function confirmPurgeLogs() {
                 </span>
               </div>
               <div class="kpi-val">
-                {{
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{
                   summary
                     ? formatDurationMs(
                         overview?.source === 'daily'
@@ -1273,15 +1285,17 @@ async function confirmPurgeLogs() {
                           : (summary.p95DurationMs ?? summary.avgDurationMs),
                       )
                     : '—'
-                }}
+                }}</template>
               </div>
               <div class="kpi-sub">
-                <template v-if="overview?.source === 'daily'">
-                  {{ u('dailyOnlyAvgLatency') }}
+                <USkeleton v-if="overviewLoading" class="h-4 w-32" />
+                <template v-else-if="overview?.source === 'daily'">
+                  <span>{{ u('dailyOnlyAvgLatency') }}</span>
                 </template>
-                <template v-else-if="summary && summary.totalCalls > 0">{{
-                  kpiAvgTtftText
-                }}</template>
+                <template v-else-if="summary && summary.totalCalls > 0">
+                  <span>{{ kpiAvgDurationText }}</span>
+                  <span>{{ kpiAvgTtftText }}</span>
+                </template>
                 <span v-else>{{ u('noLatencySamples') }}</span>
               </div>
             </article>
@@ -1290,17 +1304,23 @@ async function confirmPurgeLogs() {
               <div class="kpi-label">
                 <span>{{ u('metricCost') }}</span>
               </div>
-              <div class="kpi-val">{{ totalCostText }}</div>
+              <div class="kpi-val">
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{ totalCostText }}</template>
+              </div>
               <div class="kpi-sub kpi-sub-cost">
-                <span v-if="summary && totalPricedCalls > 0">{{ pricedCallsText }}</span>
-                <span v-else>{{ u('noPricingConfiguredShort') }}</span>
-                <button
-                  type="button"
-                  class="kpi-action-link text-primary"
-                  @click="activeTab = 'settings'"
-                >
-                  {{ u('managePricing') }}
-                </button>
+                <USkeleton v-if="overviewLoading" class="h-4 w-28" />
+                <template v-else>
+                  <span v-if="summary && totalPricedCalls > 0">{{ pricedCallsText }}</span>
+                  <span v-else>{{ u('noPricingConfiguredShort') }}</span>
+                  <button
+                    type="button"
+                    class="kpi-action-link text-primary"
+                    @click="selectSubtab('settings')"
+                  >
+                    {{ u('managePricing') }}
+                  </button>
+                </template>
               </div>
             </article>
           </div>
@@ -1381,12 +1401,11 @@ async function confirmPurgeLogs() {
                 class="mb-3"
               />
               <div ref="chartStageRef" class="chart-stage">
-                <div
+                <USkeleton
                   v-if="timeseriesQuery.isPending.value && !timeseriesQuery.data.value"
-                  class="empty-cell"
-                >
-                  {{ u('loadingTrend') }}
-                </div>
+                  class="w-full"
+                  :style="{ height: `${svgH}px` }"
+                />
                 <div v-else-if="timeseriesQuery.data.value && !chartHasData" class="empty-cell">
                   {{ u('emptyTrend') }}
                 </div>
@@ -1433,9 +1452,9 @@ async function confirmPurgeLogs() {
                     @keydown.space.prevent="toggleSelectedBucket(bar.idx)"
                   >
                     <rect
-                      :x="padL + bar.step * bar.idx"
+                      :x="bar.hitX"
                       :y="PAD_T"
-                      :width="bar.step"
+                      :width="bar.hitZoneWidth"
                       :height="plotH"
                       class="svg-hit-zone"
                     />
@@ -1474,9 +1493,9 @@ async function confirmPurgeLogs() {
                     <!-- 失败时段标记 -->
                     <rect
                       v-if="bar.bucket.errorCalls > 0"
-                      :x="bar.cx - 4"
+                      :x="bar.errMarkX"
                       :y="Math.max(4, bar.topY - 9)"
-                      width="8"
+                      :width="bar.errMarkW"
                       height="4"
                       class="svg-err-mark"
                     >
@@ -1498,182 +1517,14 @@ async function confirmPurgeLogs() {
           </div>
 
           <!-- 底部双栏拆解表（手机端自动切换无横滚双行摘要列表） -->
-          <div class="two-col">
-            <div class="k-card">
-              <div class="k-card-head">
-                <span>{{ u('byPurposeTitle') }}</span>
-              </div>
-              <div class="table-scroll is-borderless breakdown-table-wrap">
-                <table class="k-table is-compact">
-                  <thead>
-                    <tr>
-                      <th>{{ u('colPurpose') }}</th>
-                      <th>{{ u('colCalls') }}</th>
-                      <th>{{ u('colTokens') }}</th>
-                      <th>{{ u('colShare') }}</th>
-                      <th>{{ u('colAvgLatency') }}</th>
-                      <th>{{ u('colCost') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-if="!overview?.byPurpose.length">
-                      <td colspan="6" class="empty-cell">
-                        {{ u('emptyByPurpose') }}
-                      </td>
-                    </tr>
-                    <tr
-                      v-for="row in overview?.byPurpose ?? []"
-                      :key="row.purpose"
-                      class="is-clickable"
-                      role="button"
-                      tabindex="0"
-                      :aria-label="
-                        u('filterLogsByPurposeAria', {
-                          purpose: modelCallPurposeLabels[row.purpose] ?? row.purpose,
-                        })
-                      "
-                      @click="jumpToPurposeLogs(row.purpose)"
-                      @keydown.enter.prevent="jumpToPurposeLogs(row.purpose)"
-                      @keydown.space.prevent="jumpToPurposeLogs(row.purpose)"
-                    >
-                      <td>{{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}</td>
-                      <td class="tabular-nums">
-                        {{ formatInteger(row.totalCalls)
-                        }}<span v-if="row.errorCalls > 0" class="tone-err">{{
-                          u('failedCallsParen', { count: row.errorCalls })
-                        }}</span>
-                      </td>
-                      <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
-                      <td class="tabular-nums">{{ purposeShareText(row.totalTokens) }}</td>
-                      <td class="tabular-nums">{{ formatDurationMs(row.avgDurationMs) }}</td>
-                      <td class="tabular-nums">{{ formatBreakdownCost(row) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byPurpose.length" class="empty-cell">
-                  {{ u('emptyByPurpose') }}
-                </div>
-                <button
-                  v-for="row in overview?.byPurpose ?? []"
-                  :key="`m-p:${row.purpose}`"
-                  type="button"
-                  class="breakdown-mobile-row tabular-nums"
-                  @click="jumpToPurposeLogs(row.purpose)"
-                >
-                  <span class="bm-top">
-                    <strong class="k-truncate bm-title">
-                      {{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}
-                    </strong>
-                    <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
-                  </span>
-                  <span class="bm-sub">
-                    <span>
-                      {{ fmtCalls(row.totalCalls)
-                      }}<span v-if="row.errorCalls > 0" class="tone-err">{{
-                        u('failedCallsParen', { count: row.errorCalls })
-                      }}</span>
-                    </span>
-                    <span>
-                      {{
-                        u('tokensWithShare', {
-                          tokens: formatCompactTokens(row.totalTokens),
-                          share: purposeShareText(row.totalTokens),
-                        })
-                      }}
-                    </span>
-                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div class="k-card">
-              <div class="k-card-head">
-                <span>{{ u('byModelTitle') }}</span>
-              </div>
-              <div class="table-scroll is-borderless breakdown-table-wrap">
-                <table class="k-table is-compact is-tight">
-                  <thead>
-                    <tr>
-                      <th>{{ u('colModel') }}</th>
-                      <th>{{ u('colType') }}</th>
-                      <th>{{ u('colCalls') }}</th>
-                      <th>{{ u('colTokens') }}</th>
-                      <th>{{ u('colCacheRate') }}</th>
-                      <th>{{ u('colAvgLatency') }}</th>
-                      <th>{{ u('colCost') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-if="!overview?.byModel.length">
-                      <td colspan="7" class="empty-cell">{{ u('emptyByModel') }}</td>
-                    </tr>
-                    <tr
-                      v-for="row in overview?.byModel ?? []"
-                      :key="`${row.modelKind}:${row.model}`"
-                      class="is-clickable"
-                      role="button"
-                      tabindex="0"
-                      :aria-label="u('filterLogsByModelAria', { model: row.model })"
-                      @click="jumpToModelLogs(row.model)"
-                      @keydown.enter.prevent="jumpToModelLogs(row.model)"
-                      @keydown.space.prevent="jumpToModelLogs(row.model)"
-                    >
-                      <td class="font-mono cell-ellipsis is-model-sm" :title="row.model">
-                        {{ row.model }}
-                      </td>
-                      <td>{{ kindLabel(row.modelKind) }}</td>
-                      <td class="tabular-nums">{{ formatInteger(row.totalCalls) }}</td>
-                      <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
-                      <td class="tabular-nums">
-                        {{
-                          row.modelKind === 'chat_llm' && row.cacheHitRate !== null
-                            ? formatPercent(row.cacheHitRate, 0)
-                            : '—'
-                        }}
-                      </td>
-                      <td class="tabular-nums">{{ formatDurationMs(row.avgDurationMs) }}</td>
-                      <td class="tabular-nums">{{ formatBreakdownCost(row) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byModel.length" class="empty-cell">
-                  {{ u('emptyByModel') }}
-                </div>
-                <button
-                  v-for="row in overview?.byModel ?? []"
-                  :key="`m-m:${row.modelKind}:${row.model}`"
-                  type="button"
-                  class="breakdown-mobile-row tabular-nums"
-                  @click="jumpToModelLogs(row.model)"
-                >
-                  <span class="bm-top">
-                    <span class="bm-model-lead">
-                      <strong class="k-truncate bm-model font-mono" :title="row.model">{{
-                        row.model
-                      }}</strong>
-                      <span class="k-tag">{{ kindLabel(row.modelKind) }}</span>
-                    </span>
-                    <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
-                  </span>
-                  <span class="bm-sub">
-                    <span>{{ fmtCalls(row.totalCalls) }}</span>
-                    <span>{{ fmtTokensCompact(row.totalTokens) }}</span>
-                    <span v-if="row.modelKind === 'chat_llm' && row.cacheHitRate !== null">
-                      {{ fmtCacheRate(row.cacheHitRate) }}
-                    </span>
-                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <ModelUsageBreakdownCards
+            :by-purpose="overview?.byPurpose ?? []"
+            :by-model="overview?.byModel ?? []"
+            :total-tokens="summary?.totalTokens ?? 0"
+            :loading="overviewQuery.isPending.value && !overviewQuery.data.value"
+            @select-purpose="jumpToPurposeLogs"
+            @select-model="jumpToModelLogs"
+          />
         </template>
       </section>
 
@@ -1773,11 +1624,28 @@ async function confirmPurgeLogs() {
             role="list"
             :aria-label="u('logsListAria')"
           >
-            <div v-if="logsQuery.isPending.value" class="empty-cell">
-              {{ u('loadingLogs') }}
+            <div v-if="logsQuery.isPending.value" class="space-y-2.5 p-3">
+              <USkeleton v-for="n in 5" :key="n" class="h-20 w-full" />
             </div>
-            <div v-else-if="!logsData?.items.length" class="empty-cell">
-              {{ u('emptyLogs') }}
+            <div v-else-if="!logsData?.items.length" class="p-6">
+              <EmptyState
+                :icon="hasActiveLogFilter ? icons.filterX : icons.barChart"
+                :title="hasActiveLogFilter ? u('emptyLogsFilteredTitle') : u('emptyLogsTitle')"
+                :description="hasActiveLogFilter ? u('emptyLogsFilteredDesc') : u('emptyLogsDesc')"
+              >
+                <template v-if="hasActiveLogFilter" #actions>
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.filterX"
+                    @click="clearAllActiveFilters"
+                  >
+                    {{ t('common.clearFilters') }}
+                  </UButton>
+                </template>
+              </EmptyState>
             </div>
 
             <article
@@ -1932,10 +1800,37 @@ async function confirmPurgeLogs() {
               </thead>
               <tbody>
                 <tr v-if="logsQuery.isPending.value">
-                  <td colspan="10" class="empty-cell">{{ u('loadingLogs') }}</td>
+                  <td colspan="10" class="p-3">
+                    <div class="space-y-2">
+                      <USkeleton v-for="n in 5" :key="n" class="h-8 w-full" />
+                    </div>
+                  </td>
                 </tr>
                 <tr v-else-if="!logsData?.items.length">
-                  <td colspan="10" class="empty-cell">{{ u('emptyLogs') }}</td>
+                  <td colspan="10" class="p-6">
+                    <EmptyState
+                      :icon="hasActiveLogFilter ? icons.filterX : icons.barChart"
+                      :title="
+                        hasActiveLogFilter ? u('emptyLogsFilteredTitle') : u('emptyLogsTitle')
+                      "
+                      :description="
+                        hasActiveLogFilter ? u('emptyLogsFilteredDesc') : u('emptyLogsDesc')
+                      "
+                    >
+                      <template v-if="hasActiveLogFilter" #actions>
+                        <UButton
+                          type="button"
+                          size="sm"
+                          color="neutral"
+                          variant="outline"
+                          :icon="icons.filterX"
+                          @click="clearAllActiveFilters"
+                        >
+                          {{ t('common.clearFilters') }}
+                        </UButton>
+                      </template>
+                    </EmptyState>
+                  </td>
                 </tr>
 
                 <template v-for="item in logsData?.items ?? []" :key="item.id">
@@ -2624,6 +2519,10 @@ async function confirmPurgeLogs() {
   overflow-wrap: anywhere;
 }
 .kpi-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
@@ -2776,78 +2675,22 @@ async function confirmPurgeLogs() {
   fill: var(--ui-error);
 }
 
-.two-col {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-/* 总览底部手机端双行摘要列表 */
-.breakdown-mobile-list {
-  display: none;
-  flex-direction: column;
-}
-.breakdown-mobile-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.breakdown-mobile-row:last-child,
 .log-card:last-child {
   border-bottom: none;
 }
-.breakdown-mobile-row:hover {
-  background: var(--ui-bg-muted);
-}
-:is(.bm-top, .log-card-r1) {
+.log-card-r1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
-.bm-top {
-  font-size: 13px;
-}
-.bm-title {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-:is(.bm-model-lead, .log-card-r1-lead) {
+.log-card-r1-lead {
+  display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
-}
-.bm-model-lead {
-  display: inline-flex;
-}
-.bm-model {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.bm-cost {
-  flex: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
-.bm-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 
 /* 日志筛选工具栏 */
@@ -2880,7 +2723,7 @@ async function confirmPurgeLogs() {
   color: var(--ui-on-selected);
 }
 .log-search-input {
-  width: 270px;
+  width: 300px;
   max-width: 100%;
 }
 .active-chips {
@@ -2930,9 +2773,6 @@ async function confirmPurgeLogs() {
 }
 .log-card-refs-label {
   color: var(--ui-text-muted);
-}
-.log-card-r1-lead {
-  display: flex;
 }
 .log-card-purpose {
   font-size: 13px;
@@ -3012,9 +2852,6 @@ async function confirmPurgeLogs() {
 .cell-ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.cell-ellipsis.is-model-sm {
-  max-width: 156px;
 }
 .cell-ellipsis.is-model {
   max-width: 168px;
@@ -3287,16 +3124,10 @@ async function confirmPurgeLogs() {
   .cell-ellipsis.is-purpose {
     max-width: 180px;
   }
-  .cell-ellipsis.is-model-sm {
-    max-width: 200px;
-  }
 }
 @container usage-scroll (min-width: 1260px) {
   .cell-ellipsis.is-model {
     max-width: 260px;
-  }
-  .cell-ellipsis.is-model-sm {
-    max-width: 240px;
   }
 }
 @container usage-scroll (max-width: 1140px) {
@@ -3307,14 +3138,6 @@ async function confirmPurgeLogs() {
 @container usage-scroll (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container usage-scroll (max-width: 900px) {
-  .two-col {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cell-ellipsis.is-model-sm {
-    max-width: 280px;
   }
 }
 @container usage-scroll (max-width: 820px) {
@@ -3366,11 +3189,8 @@ async function confirmPurgeLogs() {
   .chart-body {
     padding: 10px 12px;
   }
-  :is(.breakdown-table-wrap, .pager-numbers) {
+  .pager-numbers {
     display: none;
-  }
-  .breakdown-mobile-list {
-    display: flex;
   }
   .filter-right {
     flex: 1 1 100%;

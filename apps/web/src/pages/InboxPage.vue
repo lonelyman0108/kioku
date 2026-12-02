@@ -43,6 +43,7 @@ import {
   confirmDiscardDraft,
   useUnsavedChangesGuard,
 } from '../composables/unsavedChanges'
+import { useDebounced } from '../composables/useDebounced'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import { t, type WebMessageKey } from '../i18n'
@@ -58,15 +59,19 @@ import {
 import {
   baseEntryOfSuggestion,
   BATCH_APPLY_CHUNK_SIZE,
+  buildInboxRouteQuery,
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
   countSuggestionsByKind,
+  findSuggestionIdForEntry,
   formatBatchApplyToast,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
   parseInboxIdQuery,
   parseInboxKindQuery,
+  parseInboxScopeQuery,
+  parseInboxSearchQuery,
   runChunkedBatchApply,
   suggestionRiskLevel,
   type InboxKindFilter,
@@ -75,8 +80,11 @@ import {
 import {
   buildBatchApplyConfirm,
   buildBatchDismissConfirm,
+  buildCrossMemoryConfirm,
   buildDismissSuggestionConfirm,
+  buildFullTidyConfirm,
   buildOrganizeScheduleItems,
+  buildStandardAllConfirm,
   buildStandardMenuItems,
   buildTidyMenuItems,
   formatReorganizeToast,
@@ -84,6 +92,7 @@ import {
   hasDreamRequestConflict,
   resolveStandardTriggerStatus,
   suggestionTargetTitle,
+  type PendingDreamConfirm,
   type PendingInboxActionConfirm,
 } from '../organizeTriggers'
 import { entryRoute, settingsRoute } from '../routes'
@@ -273,11 +282,12 @@ const syncStateTagClass: Record<string, string> = {
 }
 
 // ---- 左侧筛选与分组队列（scopeFilter 与 kindFilter 互斥单轴） ----
-const parseKindQuery = parseInboxKindQuery
-const parseIdQuery = parseInboxIdQuery
-const kindFilter = ref<InboxKindFilter>(parseKindQuery(route.query.kind))
-const scopeFilter = ref<OrganizeScopeFilter>('all')
-const searchInput = ref('')
+const kindFilter = ref<InboxKindFilter>(parseInboxKindQuery(route.query.kind))
+const scopeFilter = ref<OrganizeScopeFilter>(
+  kindFilter.value === 'all' ? parseInboxScopeQuery(route.query.scope) : 'all',
+)
+const searchInput = ref(parseInboxSearchQuery(route.query.q))
+const debouncedSearch = useDebounced(searchInput, 200)
 
 const allReviewCount = computed(() => items.value.filter((s) => !isSafeForBatch(s)).length)
 const allSafeCount = computed(() => items.value.filter(isSafeForBatch).length)
@@ -294,12 +304,8 @@ watch(
   [data, kindCounts, allReviewCount, allSafeCount, kindFilter, scopeFilter],
   ([loaded, counts, reviewCnt, safeCnt, curKind, curScope]) => {
     if (!loaded) return
-    if (curKind !== 'all' && counts[curKind] === 0) {
-      kindFilter.value = 'all'
-    }
-    if (curScope === 'review' && reviewCnt === 0) {
-      scopeFilter.value = 'all'
-    } else if (curScope === 'safe' && safeCnt === 0) {
+    if (curKind !== 'all' && counts[curKind] === 0) kindFilter.value = 'all'
+    if ((curScope === 'review' && reviewCnt === 0) || (curScope === 'safe' && safeCnt === 0)) {
       scopeFilter.value = 'all'
     }
   },
@@ -311,8 +317,9 @@ const cardResetSeq = ref(0)
 
 useUnsavedChangesGuard(activeCardDirty, {
   leavesOn: (to, from) =>
-    parseIdQuery(to.query.id) !== parseIdQuery(from.query.id) ||
-    parseKindQuery(to.query.kind) !== parseKindQuery(from.query.kind),
+    parseInboxIdQuery(to.query.id) !== parseInboxIdQuery(from.query.id) ||
+    parseInboxKindQuery(to.query.kind) !== parseInboxKindQuery(from.query.kind) ||
+    parseInboxScopeQuery(to.query.scope) !== parseInboxScopeQuery(from.query.scope),
 })
 
 function discardActiveCardDraft() {
@@ -352,11 +359,15 @@ async function setKindFilter(next: InboxKindFilter) {
   if (next !== 'all') scopeFilter.value = 'all'
 }
 
-async function resetFilter() {
-  if (!isFiltered.value || !(await confirmSwitchAway())) return
+function clearAllFilters() {
   scopeFilter.value = 'all'
   kindFilter.value = 'all'
-  searchInput.value = ''
+  searchInput.value = debouncedSearch.value = ''
+}
+
+async function resetFilter() {
+  if (!isFiltered.value || !(await confirmSwitchAway())) return
+  clearAllFilters()
 }
 
 const isFiltered = computed(
@@ -404,7 +415,7 @@ const queueHeading = computed(() => {
 })
 
 // ---- 选中建议与可批量应用勾选 ----
-const selectedId = ref<string | null>(parseIdQuery(route.query.id))
+const selectedId = ref<string | null>(parseInboxIdQuery(route.query.id))
 const selectedSafeIds = ref<string[]>([])
 const cardRef = ref<InstanceType<typeof DreamSuggestionCard> | null>(null)
 const queueScrollRef = ref<HTMLElement | null>(null)
@@ -412,50 +423,59 @@ let initialSelectionScrolled = false
 let pendingRoutePush = false
 
 watch(
-  () => route.query.kind,
-  (raw) => {
-    const parsed = parseKindQuery(raw)
-    if (parsed !== kindFilter.value) {
-      if (cardRef.value?.hasUnsavedDraft()) {
-        discardActiveCardDraft()
-      }
-      kindFilter.value = parsed
-      if (parsed !== 'all') scopeFilter.value = 'all'
+  () => [route.query.kind, route.query.scope, route.query.id] as const,
+  ([rawKind, rawScope, rawId]) => {
+    const nextKind = parseInboxKindQuery(rawKind)
+    const nextScope = nextKind === 'all' ? parseInboxScopeQuery(rawScope) : 'all'
+    const nextId = parseInboxIdQuery(rawId)
+    if (
+      (nextKind !== kindFilter.value ||
+        nextScope !== scopeFilter.value ||
+        nextId !== selectedId.value) &&
+      cardRef.value?.hasUnsavedDraft()
+    ) {
+      discardActiveCardDraft()
+    }
+    if (nextKind !== kindFilter.value) kindFilter.value = nextKind
+    if (nextScope !== scopeFilter.value) scopeFilter.value = nextScope
+    if (nextId !== selectedId.value) {
+      selectedId.value = nextId
+      if (nextId) scrollSelectedRowIntoView(nextId)
     }
   },
 )
 
 watch(
-  () => route.query.id,
-  (raw) => {
-    const parsed = parseIdQuery(raw)
-    if (parsed !== selectedId.value) {
-      if (cardRef.value?.hasUnsavedDraft()) {
-        discardActiveCardDraft()
-      }
-      selectedId.value = parsed
-      if (parsed) scrollSelectedRowIntoView(parsed)
-    }
+  () => parseInboxSearchQuery(route.query.q),
+  (nextQ) => {
+    if (nextQ !== searchInput.value.trim()) searchInput.value = debouncedSearch.value = nextQ
   },
 )
 
 watch(
-  [data, orderedVisibleItems, isPhone],
-  ([loaded, list, phone]) => {
+  [data, orderedVisibleItems, isPhone, () => parseInboxIdQuery(route.query.entry)],
+  ([loaded, list, phone, entryShortId]) => {
     const safeValid = new Set(visibleSafeItems.value.map((i) => i.id))
     selectedSafeIds.value = selectedSafeIds.value.filter((id) => safeValid.has(id))
-
     if (!loaded) return
-
     const allValid = new Set(list.map((i) => i.id))
+    if (entryShortId) {
+      const matched = findSuggestionIdForEntry(items.value, entryShortId)
+      if (matched) {
+        if (!allValid.has(matched)) clearAllFilters()
+        selectedId.value = matched
+        initialSelectionScrolled = true
+        scrollSelectedRowIntoView(matched)
+        return
+      }
+    }
     if (selectedId.value && !allValid.has(selectedId.value)) {
       const stillExists = items.value.some((i) => i.id === selectedId.value)
       if (
         stillExists &&
         (activeCardDirty.value || cardRef.value?.hasUnsavedDraft() || cardRef.value?.isReviseBusy())
-      ) {
+      )
         return
-      }
       selectedId.value = !phone ? (list[0]?.id ?? null) : null
       return
     }
@@ -471,20 +491,25 @@ watch(
   { immediate: true },
 )
 
-watch([data, kindFilter, selectedId], ([loaded, nextKind, nextId]) => {
-  const currentKind = parseKindQuery(route.query.kind)
-  const currentId = parseIdQuery(route.query.id)
-  const targetId = loaded ? nextId : currentId
-  const usePush = pendingRoutePush
-  pendingRoutePush = false
-  if (nextKind === currentKind && targetId === currentId) return
-  const query = { ...route.query }
-  if (nextKind === 'all') delete query.kind
-  else query.kind = nextKind
-  if (targetId) query.id = targetId
-  else delete query.id
-  void (usePush && targetId ? router.push({ query }) : router.replace({ query }))
-})
+watch(
+  [data, kindFilter, scopeFilter, debouncedSearch, selectedId],
+  ([loaded, nextKind, nextScope, nextQ, nextId]) => {
+    const targetId = loaded ? nextId : parseInboxIdQuery(route.query.id)
+    const usePush = pendingRoutePush
+    pendingRoutePush = false
+    const { changed, query } = buildInboxRouteQuery(route.query, {
+      kind: nextKind,
+      scope: nextScope,
+      q: nextQ,
+      id: targetId,
+      clearEntry: Boolean(loaded),
+    })
+    if (!changed) return
+    void (usePush && targetId
+      ? router.push({ query: query as typeof route.query })
+      : router.replace({ query: query as typeof route.query }))
+  },
+)
 
 const activeIndex = computed(() =>
   orderedVisibleItems.value.findIndex((item) => item.id === selectedId.value),
@@ -510,11 +535,7 @@ function relatedTotalCount(id: string): number {
 
 async function selectRelatedSuggestion(id: string) {
   if (id === selectedId.value || !(await confirmSwitchAway())) return
-  if (!orderedVisibleItems.value.some((item) => item.id === id)) {
-    scopeFilter.value = 'all'
-    kindFilter.value = 'all'
-    searchInput.value = ''
-  }
+  if (!orderedVisibleItems.value.some((item) => item.id === id)) clearAllFilters()
   pendingRoutePush = true
   selectedId.value = id
   scrollSelectedRowIntoView(id)
@@ -591,14 +612,6 @@ watch([isPhone, activeSuggestion], ([phone, curr]) => {
 })
 
 // ---- 触发后台整理、分级确认与取消 ----
-interface PendingDreamConfirm {
-  req: Partial<TriggerDreamRequest>
-  title: string
-  action: string
-  icon: string
-  consequences: string[]
-}
-
 const triggeringMode = ref<DreamMode | 'retry' | null>(null)
 const cancellingDream = ref(false)
 const pendingDreamConfirm = ref<PendingDreamConfirm | null>(null)
@@ -645,54 +658,23 @@ const retryFailedDisabled = computed(
     }),
 )
 
-function requestHeavyDreamConfirm(confirm: PendingDreamConfirm) {
-  if (isDreamRequestDisabled(confirm.req)) return
+function requestHeavyDreamConfirm(confirm: PendingDreamConfirm | null) {
+  if (!confirm || isDreamRequestDisabled(confirm.req)) return
   railOpen.value = false
   dreamConfirmError.value = null
   pendingDreamConfirm.value = confirm
 }
 
-function openCrossMemoryConfirm() {
-  requestHeavyDreamConfirm({
-    req: { mode: 'cross_memory', scope: 'full_corpus' },
-    title: ti('confirmCrossMemoryTitle'),
-    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartCrossMemory'),
-    icon: icons.links,
-    consequences: [ti('confirmCrossMemoryConsequence1'), ti('confirmDreamSafeConsequence')],
-  })
-}
-
-function openStandardAllConfirm() {
-  const pending = standardPending.value
-  const count = pending?.total ?? 0
-  if (count <= 0) return
-  requestHeavyDreamConfirm({
-    req: { mode: 'standard', all: true },
-    title: ti('confirmStandardAllTitle', { count }),
-    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartStandardAll'),
-    icon: icons.sparkles,
-    consequences: [
-      ti('confirmStandardAllConsequence1', {
-        count,
-        entries: pending?.entries ?? 0,
-        episodes: pending?.episodes ?? 0,
-      }),
-      ti('confirmDreamSafeConsequence'),
-    ],
-  })
-}
-
-function openFullTidyConfirm() {
-  const count = tidyPendingCount.value
-  if (count <= 0) return
-  requestHeavyDreamConfirm({
-    req: { mode: 'tidy', pinnedFirst: true, all: true },
-    title: ti('confirmFullTidyTitle', { count }),
-    action: ti(state.value?.running ? 'actionAddToQueue' : 'actionStartTidy'),
-    icon: icons.tidy,
-    consequences: [ti('confirmFullTidyConsequence1', { count }), ti('confirmDreamSafeConsequence')],
-  })
-}
+const openCrossMemoryConfirm = () =>
+  requestHeavyDreamConfirm(buildCrossMemoryConfirm(Boolean(state.value?.running)))
+const openStandardAllConfirm = () =>
+  requestHeavyDreamConfirm(
+    buildStandardAllConfirm(standardPending.value, Boolean(state.value?.running)),
+  )
+const openFullTidyConfirm = () =>
+  requestHeavyDreamConfirm(
+    buildFullTidyConfirm(tidyPendingCount.value, Boolean(state.value?.running)),
+  )
 
 const standardMenuItems = computed<DropdownMenuItem[][]>(() =>
   buildStandardMenuItems({
@@ -1325,11 +1307,13 @@ function onKeydown(event: KeyboardEvent) {
   if (editing || isTextInputTarget(event.target)) return
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
 
+  const isArrowNav = event.key === 'ArrowDown' || event.key === 'ArrowUp'
   const key = event.key.toLowerCase()
-  if (key === 'j' || key === 'k') {
+  if (key === 'j' || key === 'k' || isArrowNav) {
+    if (isArrowNav && (isFullscreen.value || (isPhone.value && Boolean(selectedId.value)))) return
     if (!orderedVisibleItems.value.length) return
     event.preventDefault()
-    void stepSuggestion(key === 'j' ? 1 : -1)
+    void stepSuggestion(key === 'j' || event.key === 'ArrowDown' ? 1 : -1)
     return
   }
 
@@ -1459,7 +1443,7 @@ onBeforeUnmount(() => {
 
         <template #meta>
           <span
-            class="k-truncate font-semibold text-highlighted tabular-nums"
+            class="shrink-0 font-semibold text-highlighted tabular-nums"
             :title="`${queueHeading} · ${orderedVisibleItems.length}`"
           >
             {{ queueHeading }} · {{ orderedVisibleItems.length }}
@@ -1819,6 +1803,7 @@ onBeforeUnmount(() => {
       >
         <EmptyState
           :icon="icons.search"
+          title-tag="h1"
           :title="ti('emptyFilteredTitle')"
           :description="ti('emptyFilteredDesc')"
         >
@@ -2134,7 +2119,6 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
-
 @media (max-width: 767.98px), (pointer: coarse) {
   .q-checkbox-hit {
     width: 36px;

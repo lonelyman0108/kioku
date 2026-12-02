@@ -42,6 +42,7 @@ import {
   dreamSyncStateLabels,
   dreamSyncStateShortLabels,
 } from '../labels'
+import { scrollIntoViewRespectingMotion, scrollToRespectingMotion } from '../motion'
 import {
   buildEditedSuggestionPayload,
   computeSuggestionContentIntegrity,
@@ -675,14 +676,10 @@ async function scrollToRevisePreview() {
     const scrollerRect = scroller.getBoundingClientRect()
     const previewRect = preview.getBoundingClientRect()
     const targetTop = Math.max(0, scroller.scrollTop + (previewRect.top - scrollerRect.top) - 16)
-    if (typeof scroller.scrollTo === 'function') {
-      scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
-    } else {
-      scroller.scrollTop = targetTop
-    }
+    scrollToRespectingMotion(scroller, targetTop)
     return
   }
-  preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  scrollIntoViewRespectingMotion(preview, { block: 'nearest' })
 }
 
 async function submitRevise() {
@@ -1548,14 +1545,14 @@ defineExpose({
             </div>
           </div>
 
-          <h2 class="workbench-title">{{ displayTitle }}</h2>
+          <h1 class="workbench-title">{{ displayTitle }}</h1>
 
           <p
             class="workbench-reason"
             :class="{ 'is-clamped': isSmallPhone && !reasonExpanded }"
             @click="isSmallPhone && (reasonExpanded = !reasonExpanded)"
           >
-            <span class="workbench-reason-label">
+            <span class="workbench-reason-label mr-1.5">
               <UIcon :name="icons.lightbulb" class="k-icon-14" aria-hidden="true" />
               <span>{{ t('organize.card.reasonLabel') }}</span>
             </span>
@@ -1927,7 +1924,7 @@ defineExpose({
 
     <!-- 弱化整理的 AI 理由行 -->
     <p class="card-reason">
-      <span class="card-reason-prefix">
+      <span class="card-reason-prefix mr-1.5">
         <UIcon :name="icons.lightbulb" class="k-icon-13" aria-hidden="true" />
         <span>{{ t('organize.card.reasonLabel') }}</span>
       </span>

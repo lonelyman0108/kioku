@@ -413,7 +413,10 @@ function openFailureDetailsPopover() {
         aria-valuemax="100"
         :aria-valuenow="progressPercent"
       >
-        <div class="rail-progress-fill" :style="{ width: `${progressPercent}%` }" />
+        <div
+          class="rail-progress-fill"
+          :style="{ transform: `scaleX(${Math.max(0, Math.min(100, progressPercent)) / 100})` }"
+        />
       </div>
 
       <!-- 运行中状态 -->
@@ -435,7 +438,8 @@ function openFailureDetailsPopover() {
             variant="outline"
             :icon="icons.stop"
             :loading="cancellingDream"
-            class="flex-1 justify-start gap-1.5 px-2 py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('cancelDream')"
           >
             {{ t('organize.actions.cancelOrganize') }}
@@ -482,7 +486,8 @@ function openFailureDetailsPopover() {
             :icon="icons.refresh"
             :loading="retryFailedBusy"
             :disabled="retryFailedDisabled"
-            class="flex-1 justify-start gap-1.5 px-2 py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('retryFailed')"
           >
             {{ t('organize.actions.retryFailedCount', { count: latestRetryableShortIds.length }) }}
@@ -493,7 +498,8 @@ function openFailureDetailsPopover() {
             color="neutral"
             variant="ghost"
             :icon="icons.reveal"
-            class="py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="openFailureDetailsPopover"
           >
             {{ t('organize.actions.viewDetails') }}
@@ -530,7 +536,7 @@ function openFailureDetailsPopover() {
       <!-- 运行详情 Popover（所有状态均可打开查看） -->
       <UPopover
         v-model:open="statusPopoverOpen"
-        :content="{ side: 'top', align: 'start', sideOffset: 6 }"
+        :content="{ side: 'top', align: 'start', sideOffset: 6, collisionPadding: 12 }"
       >
         <UButton
           size="xs"
@@ -640,9 +646,11 @@ function openFailureDetailsPopover() {
   overflow: hidden;
 }
 .rail-progress-fill {
+  width: 100%;
   height: 100%;
   background: var(--ui-info);
-  transition: width 220ms ease;
+  transform-origin: left center;
+  transition: transform 220ms ease;
 }
 .status-row {
   display: flex;
@@ -711,7 +719,8 @@ function openFailureDetailsPopover() {
 }
 .status-btn-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 5px;
 }
 </style>

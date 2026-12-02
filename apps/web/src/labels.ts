@@ -65,6 +65,7 @@ export const envLabels: Record<string, string> = {
   mac: 'macOS',
   linux: 'Linux',
   win: 'Windows',
+  ci: 'CI',
 }
 
 export function envDisplayName(slug: string): string {

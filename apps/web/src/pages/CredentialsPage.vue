@@ -232,7 +232,25 @@ const referencesQuery = useQuery({
 })
 const references = computed(() => referencesQuery.data.value?.items ?? [])
 
-const hasSelection = computed(() => mode.value === 'new' || Boolean(selectedCred.value))
+const awaitingRouteCred = computed(() =>
+  Boolean(routeSlug.value && !selectedCred.value && credentialsQuery.isPending.value),
+)
+const missingRouteCred = computed(() =>
+  Boolean(
+    routeSlug.value &&
+    !selectedCred.value &&
+    !credentialsQuery.isPending.value &&
+    !credentialsQuery.isError.value &&
+    credentialsQuery.data.value,
+  ),
+)
+const hasSelection = computed(
+  () =>
+    mode.value === 'new' ||
+    Boolean(selectedCred.value) ||
+    awaitingRouteCred.value ||
+    missingRouteCred.value,
+)
 
 function resetFilters() {
   tagFilter.value = null
@@ -399,7 +417,7 @@ function onKeydown(event: KeyboardEvent) {
       void workbenchRef.value?.requestCancelForm()
       return
     }
-    if (isPhone.value && selectedCred.value) {
+    if (isPhone.value && (selectedCred.value || missingRouteCred.value)) {
       event.preventDefault()
       void selectCredential(null)
     }
@@ -532,36 +550,38 @@ onBeforeUnmount(() => {
           <USkeleton v-for="n in 5" :key="n" class="h-14 w-full" />
         </div>
 
-        <div v-else-if="filteredItems.length" class="cred-list" role="list">
-          <button
-            v-for="item in filteredItems"
-            :key="item.id"
-            type="button"
-            class="cred-row"
-            :class="{
-              'is-scoped': item.allowedRealms !== null,
-              'is-unscoped': item.allowedRealms === null,
-              'is-selected': mode !== 'new' && selectedCred?.id === item.id,
-            }"
-            :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
-            @click="selectCredential(item.slug, { push: isPhone })"
-          >
-            <span class="row-line-1">
-              <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-              <span class="k-truncate row-name">{{ item.label }}</span>
-            </span>
-            <span class="row-line-2">
-              <span class="k-truncate row-slug font-mono" :title="item.slug">{{ item.slug }}</span>
-              <span
-                class="row-realms"
-                :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
-                :title="formatRowRealms(item.allowedRealms).title"
-              >
-                {{ formatRowRealms(item.allowedRealms).text }}
+        <ul v-else-if="filteredItems.length" class="cred-list">
+          <li v-for="item in filteredItems" :key="item.id">
+            <button
+              type="button"
+              class="cred-row"
+              :class="{
+                'is-scoped': item.allowedRealms !== null,
+                'is-unscoped': item.allowedRealms === null,
+                'is-selected': mode !== 'new' && selectedCred?.id === item.id,
+              }"
+              :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
+              @click="selectCredential(item.slug, { push: isPhone })"
+            >
+              <span class="row-line-1">
+                <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+                <span class="k-truncate row-name">{{ item.label }}</span>
               </span>
-            </span>
-          </button>
-        </div>
+              <span class="row-line-2">
+                <span class="k-truncate row-slug font-mono" :title="item.slug">{{
+                  item.slug
+                }}</span>
+                <span
+                  class="row-realms"
+                  :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
+                  :title="formatRowRealms(item.allowedRealms).title"
+                >
+                  {{ formatRowRealms(item.allowedRealms).text }}
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
 
         <div v-else-if="credentialsQuery.data.value" class="list-empty">
           <EmptyState
@@ -616,6 +636,41 @@ onBeforeUnmount(() => {
         @dirty-change="(d) => (formDirty = d)"
       />
 
+      <div v-else-if="awaitingRouteCred" class="cred-loading-pane">
+        <div class="cred-loading-head">
+          <USkeleton class="h-6 w-48" />
+          <USkeleton class="h-4 w-72 max-w-full" />
+        </div>
+        <div class="cred-loading-body">
+          <USkeleton class="h-10 w-full" />
+          <USkeleton class="h-10 w-full" />
+          <USkeleton class="h-24 w-full" />
+        </div>
+      </div>
+
+      <div v-else-if="missingRouteCred" class="flex flex-1 items-center justify-center p-6">
+        <EmptyState
+          :icon="icons.brokenLink"
+          :title="t('credentials.notFound.title')"
+          :description="t('credentials.notFound.desc', { slug: routeSlug ?? '' })"
+        >
+          <template #actions>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.back"
+              @click="selectCredential(null)"
+            >
+              {{ t('credentials.action.backToList') }}
+            </UButton>
+            <UButton v-if="hasMasterKey" size="sm" :icon="icons.add" @click="openCreate">
+              {{ t('credentials.action.newCredential') }}
+            </UButton>
+          </template>
+        </EmptyState>
+      </div>
+
       <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.credentials"
@@ -657,6 +712,9 @@ onBeforeUnmount(() => {
 .cred-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .cred-row {
   display: flex;
@@ -732,5 +790,27 @@ onBeforeUnmount(() => {
 }
 .list-empty {
   padding: 24px 16px;
+}
+.cred-loading-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.cred-loading-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.cred-loading-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 44rem;
+  width: 100%;
+  padding: 20px 24px;
 }
 </style>

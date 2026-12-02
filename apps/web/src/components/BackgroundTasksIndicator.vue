@@ -177,6 +177,7 @@ const backfillPercent = computed(() => {
   const b = props.embeddingBackfill
   return b && b.total > 0 ? Math.min(100, Math.round((b.processed / b.total) * 100)) : null
 })
+const scaleStyle = (p: number) => ({ transform: `scaleX(${Math.max(0, Math.min(100, p)) / 100})` })
 
 const triggerTooltip = computed(() => {
   const parts: string[] = []
@@ -863,7 +864,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
                   <div
                     v-if="dreamPercent !== null"
                     class="progress-fill"
-                    :style="{ width: `${dreamPercent}%` }"
+                    :style="scaleStyle(dreamPercent)"
                   />
                   <div v-else class="progress-indeterminate" />
                 </div>
@@ -955,7 +956,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               <div
                 v-if="backfillPercent !== null"
                 class="progress-fill"
-                :style="{ width: `${backfillPercent}%` }"
+                :style="scaleStyle(backfillPercent)"
               />
               <div v-else class="progress-indeterminate" />
             </div>
@@ -1213,7 +1214,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 .idle-icon.is-warning {
   color: var(--ui-warning);
 }
-
 .ring-box {
   position: relative;
   display: inline-flex;
@@ -1239,27 +1239,25 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 }
 .ring-count {
   position: absolute;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
   color: var(--ui-text-highlighted);
 }
-
 .corner-badge {
   position: absolute;
   top: -5px;
   right: -5px;
-  min-width: 14px;
-  height: 14px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 3px;
   background: var(--ui-error);
   color: var(--ui-text-inverted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 14px;
+  line-height: 16px;
   text-align: center;
 }
-
 .drawer-shell {
   display: flex;
   flex-direction: column;
@@ -1493,9 +1491,11 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   background: var(--ui-bg);
 }
 .progress-fill {
+  width: 100%;
   height: 100%;
   background: var(--ui-rule);
-  transition: width 180ms ease;
+  transform-origin: left center;
+  transition: transform 180ms ease;
 }
 .progress-indeterminate {
   position: absolute;
@@ -1504,7 +1504,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   background: var(--ui-rule);
   animation: kioku-indeterminate 1.4s ease-in-out infinite;
 }
-
 /* 向量索引极简单行栏 */
 .vec-inline-row {
   display: flex;

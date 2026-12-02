@@ -44,6 +44,8 @@ export const zhTWCredentialsMessages = {
   'credentials.empty.selectTitle': '選擇或新建一條憑證',
   'credentials.empty.selectDesc':
     '從左側目錄與清單切換憑證，密碼與權杖加密託管於 Kioku，記憶正文僅寫入佔位符。',
+  'credentials.notFound.title': '找不到憑證',
+  'credentials.notFound.desc': '找不到識別碼為 {slug} 的憑證，可能已刪除或識別碼有誤。',
 
   'credentials.deleteModal.title': '刪除憑證 {slug}？',
   'credentials.deleteModal.action': '刪除憑證',

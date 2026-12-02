@@ -92,6 +92,10 @@ export const zhTWCommonAuthMessages = {
   'auth.login.title': '登入',
   'auth.login.username': '使用者名稱',
   'auth.login.password': '密碼',
+  'auth.login.usernameRequired': '請填寫使用者名稱',
+  'auth.login.passwordRequired': '請填寫密碼',
+  'auth.login.hidePasswordAria': '隱藏密碼',
+  'auth.login.showPasswordAria': '顯示密碼',
   'auth.login.submit': '登入',
   'auth.login.failed': '登入失敗',
 
@@ -215,6 +219,7 @@ export const zhTWCommonAuthMessages = {
     '服務暫時無法連線資料庫，正在自動重試。連線恢復後將返回先前的頁面。',
   'auth.dbUnavailable.troubleshoot': '持續無法連線時，檢查資料庫是否正在執行，或者{hint}',
   'auth.dbUnavailable.recheck': '重新檢查',
+  'auth.dbUnavailable.checkFailed': '檢查連線失敗，服務暫時無回應，將自動重試。',
   'auth.dbUnavailable.lastChecked': '最近檢查：{time}',
 
   'auth.unavailable.assetsTitle': '頁面檔案已更新',

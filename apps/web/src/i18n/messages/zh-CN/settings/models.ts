@@ -38,6 +38,9 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.schedule.everyPrefix': '每',
   'settings.models.schedule.intervalInputAria': '{label}间隔小时',
   'settings.models.schedule.hoursUnit': '小时',
+  'settings.models.schedule.intervalDayOneParen': '（1 天）',
+  'settings.models.schedule.intervalDaysParen': '（{count} 天）',
+  'settings.models.schedule.intervalDaysHoursParen': '（{days} 天 {hours} 小时）',
   'settings.models.schedule.runNow': '立即运行',
   'settings.models.schedule.standardPendingBadge': '待整理 {count} 条',
 
@@ -226,7 +229,6 @@ export const zhCNSettingsModelsMessages = {
     '深度整理设为较高或最高思考等级时，长思考可能占用大量输出配额并导致结构化结果截断；如遇整理失败，可降至中等或低等级。',
   'settings.models.routing.reasoningHintAria': '{slot}思考等级说明',
   'settings.models.routing.slotEffortAria': '{slot}思考等级',
-  'settings.models.routing.effortTagWithWire': '{label}（{wire}）',
   'settings.models.routing.coverageTitle': '向量索引覆盖率',
   'settings.models.routing.coverageRunningTitle': '向量索引补齐中',
   'settings.models.routing.percentParen': '（{pct}%）',

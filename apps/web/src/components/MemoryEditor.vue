@@ -37,12 +37,11 @@ import {
   useUnsavedChangesGuard,
 } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
-import { useDebounced } from '../composables/useDebounced'
 import { useMarkdownSyncScroll } from '../composables/useMarkdownSyncScroll'
 import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
+import { useSiblingPopovers } from '../composables/useSiblingPopovers'
 import { useViewport } from '../composables/useViewport'
-import { formatCredentialPlaceholder } from '../credentials'
 import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -55,6 +54,7 @@ import {
   type CredentialLinks,
   type WikiLinkTargets,
 } from '../markdown'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { credentialRoute, entryRoute, newCredentialRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches } from '../secretHint'
@@ -83,6 +83,7 @@ import MemoryContent from './MemoryContent.vue'
 import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
 import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
+import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import MemoryNotFoundState from './MemoryNotFoundState.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
@@ -219,13 +220,11 @@ const workbenchRef = ref<HTMLElement | null>(null)
 watch(editView, async (next) => {
   if (next === 'split' && mode.value === 'edit') {
     await nextTick()
-    workbenchRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    scrollIntoViewRespectingMotion(workbenchRef.value, { block: 'nearest' })
   }
 })
 
-watch(syncScroll, (next) => {
-  writeStoredBoolean(UI_STORAGE_KEYS.editorSyncScroll, next)
-})
+watch(syncScroll, (next) => writeStoredBoolean(UI_STORAGE_KEYS.editorSyncScroll, next))
 
 const form = reactive({
   title: '',
@@ -469,7 +468,7 @@ const saveBarProblem = computed(() => {
 
 function scrollConflictIntoView() {
   void nextTick(() => {
-    conflictNoteRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    scrollIntoViewRespectingMotion(conflictNoteRef.value, { block: 'nearest' })
   })
 }
 
@@ -615,6 +614,46 @@ async function overwriteWithLatestVersion() {
 // 阅读态常驻分层 Popover 与将「会话摘要」一键提炼为正式记忆
 const quickBusy = ref(false)
 const pinPopoverOpen = ref(false)
+const scopePopoverOpen = ref(false)
+const pinTriggerRef = ref<HTMLButtonElement | null>(null)
+const scopeTriggerRef = ref<HTMLButtonElement | null>(null)
+const pinModeButtons = reactive<Partial<Record<BootMode, HTMLButtonElement | null>>>({})
+const headerPopovers = useSiblingPopovers({
+  pin: { open: pinPopoverOpen, getTriggerEl: () => pinTriggerRef.value },
+  scope: { open: scopePopoverOpen, getTriggerEl: () => scopeTriggerRef.value },
+})
+
+function setPinModeBtnRef(modeOpt: BootMode, el: unknown) {
+  pinModeButtons[modeOpt] = el instanceof HTMLButtonElement ? el : null
+}
+
+function onPinOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  void nextTick(() => {
+    pinModeButtons[pinDraft.bootMode]?.focus()
+  })
+}
+
+function onPinModeKeydown(event: KeyboardEvent, current: BootMode) {
+  const idx = BOOT_MODES.indexOf(current)
+  if (idx === -1) return
+  let nextIdx: number | null = null
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+    nextIdx = (idx + 1) % BOOT_MODES.length
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+    nextIdx = (idx - 1 + BOOT_MODES.length) % BOOT_MODES.length
+  } else if (event.key === 'Home') {
+    nextIdx = 0
+  } else if (event.key === 'End') {
+    nextIdx = BOOT_MODES.length - 1
+  }
+  if (nextIdx === null) return
+  event.preventDefault()
+  const nextMode = BOOT_MODES[nextIdx]!
+  pinDraft.bootMode = nextMode
+  pinModeButtons[nextMode]?.focus()
+}
+
 const pinBaseVersion = ref<number | null>(null)
 const pinDraft = reactive({
   bootMode: 'none' as BootMode,
@@ -627,7 +666,7 @@ const pinDraft = reactive({
 watch(pinPopoverOpen, (visible) => {
   const current = entry.value
   if (!visible || !current) return
-  scopePopoverOpen.value = false
+  headerPopovers.onOpened('pin')
   pinBaseVersion.value = current.version
   const currentMode = effectiveBootMode(current)
   pinDraft.recommendedIndex =
@@ -706,14 +745,13 @@ async function applyPinDraft() {
 }
 
 // 阅读态适用场景行内直改 Popover
-const scopePopoverOpen = ref(false)
 const scopeBaseVersion = ref<number | null>(null)
 const scopeDraft = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtimes: [] })
 
 watch(scopePopoverOpen, (visible) => {
   const current = entry.value
   if (!visible || !current) return
-  pinPopoverOpen.value = false
+  headerPopovers.onOpened('scope')
   scopeBaseVersion.value = current.version
   scopeDraft.value = copyScope(current)
 })
@@ -737,19 +775,20 @@ const scopeDraftDirty = computed(() =>
   Boolean(entry.value && !sameScope(scopeDraft.value, entry.value)),
 )
 
-const inlineScopeText = computed(() => {
+const inlineScopeDisplay = computed(() => {
   const e = entry.value
-  if (!e) return t('memories.scope.global')
+  if (!e) return { text: t('memories.scope.global'), overflow: 0 }
   const parts = [
     ...e.projects,
     ...e.runtimes.map(runtimeName),
     ...e.envs.map(envDisplayName),
     ...e.realms,
   ]
-  if (!parts.length) return t('memories.scope.global')
-  return parts.length <= 3
-    ? parts.join(' · ')
-    : `${parts.slice(0, 3).join(' · ')} +${parts.length - 3}`
+  if (!parts.length) return { text: t('memories.scope.global'), overflow: 0 }
+  return {
+    text: parts.slice(0, 3).join(' · '),
+    overflow: Math.max(0, parts.length - 3),
+  }
 })
 
 async function applyScopeDraft() {
@@ -879,48 +918,12 @@ function insertAtCursor(snippet: string) {
   })
 }
 
-const linkPickerOpen = ref(false)
-const linkQueryInput = ref('')
-const linkQuery = useDebounced(linkQueryInput, 200)
-const linkMatches = useQuery({
-  queryKey: computed(() => ['entry-link-lookup', linkQuery.value] as const),
-  queryFn: ({ queryKey: [, q] }) => api.entries({ q: q || undefined, mode: 'lookup', limit: 10 }),
-  enabled: linkPickerOpen,
-})
-
 function insertWikiLink(shortId: string) {
   insertAtCursor(`[[${shortId}]]`)
-  linkPickerOpen.value = false
-  linkQueryInput.value = ''
 }
-
-const credPickerOpen = ref(false)
-const credQuery = ref('')
-const credentialsList = useQuery({
-  queryKey: ['credentials'] as const,
-  queryFn: () => api.credentials(),
-  enabled: credPickerOpen,
-})
-
-const filteredCredentials = computed(() => {
-  const items = credentialsList.data.value?.items ?? []
-  const q = credQuery.value.trim().toLowerCase()
-  if (!q) return items
-  return items.filter(
-    (c) =>
-      c.label.toLowerCase().includes(q) ||
-      c.slug.toLowerCase().includes(q) ||
-      (c.description ?? '').toLowerCase().includes(q) ||
-      c.fieldMeta.some(
-        (f) => f.name.toLowerCase().includes(q) || (f.label ?? '').toLowerCase().includes(q),
-      ),
-  )
-})
 
 function insertCredentialPlaceholder(snippet: string) {
   insertAtCursor(snippet)
-  credPickerOpen.value = false
-  credQuery.value = ''
 }
 
 function openMissingCredential() {
@@ -1376,6 +1379,7 @@ const titleEl = ref<HTMLElement | null>(null)
 defineExpose({
   focusTitle: () => titleEl.value?.focus(),
   isEditing: () => mode.value === 'edit',
+  hasEntry: () => Boolean(entry.value),
   exitEditing,
 })
 </script>
@@ -1397,7 +1401,7 @@ defineExpose({
         variant="ghost"
         :icon="icons.cancel"
         :disabled="saving"
-        class="shrink-0 whitespace-nowrap"
+        class="mobile-bar-btn shrink-0 whitespace-nowrap"
         @click="requestCancelEditing"
       >
         {{ te('exitEditing') }}
@@ -1408,7 +1412,7 @@ defineExpose({
         color="neutral"
         variant="ghost"
         :icon="icons.back"
-        class="shrink-0 whitespace-nowrap"
+        class="mobile-bar-btn shrink-0 whitespace-nowrap"
         @click="emit('back')"
       >
         {{ te('backToList') }}
@@ -1418,11 +1422,11 @@ defineExpose({
         <template v-if="mode === 'read'">
           <UButton
             v-if="!isDeleted"
-            size="xs"
+            size="sm"
             :variant="entry.kind === 'episode' ? 'outline' : 'solid'"
             :icon="icons.edit"
             :disabled="quickBusy"
-            class="shrink-0 whitespace-nowrap"
+            class="mobile-bar-btn shrink-0 whitespace-nowrap"
             @click="startEditing"
           >
             {{ te('viewEdit') }}
@@ -1434,14 +1438,14 @@ defineExpose({
             :ui="{ content: 'min-w-44' }"
           >
             <UButton
-              size="xs"
+              size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.tidy"
               :trailing-icon="icons.chevronDown"
               :disabled="!hasChatModel || quickBusy"
               :title="organizeTitle"
-              class="shrink-0 whitespace-nowrap"
+              class="mobile-bar-btn shrink-0 whitespace-nowrap"
             >
               {{ te('organize') }}
             </UButton>
@@ -1452,12 +1456,12 @@ defineExpose({
             :ui="{ content: 'min-w-40' }"
           >
             <UButton
-              size="xs"
+              size="sm"
               color="neutral"
               variant="outline"
               :trailing-icon="icons.chevronDown"
               :aria-label="te('moreActionsAria')"
-              class="shrink-0 whitespace-nowrap"
+              class="mobile-bar-btn shrink-0 whitespace-nowrap"
             >
               {{ te('more') }}
             </UButton>
@@ -1578,9 +1582,15 @@ defineExpose({
                 <UPopover
                   v-model:open="pinPopoverOpen"
                   :dismissible="!quickBusy"
-                  :content="{ align: 'start', sideOffset: 6 }"
+                  :content="{
+                    align: 'start',
+                    sideOffset: 6,
+                    onOpenAutoFocus: onPinOpenAutoFocus,
+                    ...headerPopovers.contentHandlers('pin'),
+                  }"
                 >
                   <button
+                    ref="pinTriggerRef"
                     type="button"
                     class="inline-chip"
                     :class="{
@@ -1626,7 +1636,7 @@ defineExpose({
                           <span>{{ t('memories.create.bootModeAria') }}</span>
                         </span>
                         <span class="text-xs text-muted tabular-nums">
-                          {{ approxChars(entry.content.length) }}
+                          {{ approxChars(entry.content.length + entry.title.length) }}
                         </span>
                       </div>
 
@@ -1639,13 +1649,16 @@ defineExpose({
                           <button
                             v-for="modeOpt in BOOT_MODES"
                             :key="modeOpt"
+                            :ref="(el) => setPinModeBtnRef(modeOpt, el)"
                             type="button"
                             role="radio"
                             class="k-mode-card"
                             :class="{ 'is-active': pinDraft.bootMode === modeOpt }"
                             :aria-checked="pinDraft.bootMode === modeOpt"
+                            :tabindex="pinDraft.bootMode === modeOpt ? 0 : -1"
                             :disabled="quickBusy"
                             @click="pinDraft.bootMode = modeOpt"
+                            @keydown="onPinModeKeydown($event, modeOpt)"
                           >
                             <span class="pin-mode-head">
                               <span class="pin-mode-name">
@@ -1760,9 +1773,14 @@ defineExpose({
                 <UPopover
                   v-model:open="scopePopoverOpen"
                   :dismissible="!quickBusy"
-                  :content="{ align: 'start', sideOffset: 6 }"
+                  :content="{
+                    align: 'start',
+                    sideOffset: 6,
+                    ...headerPopovers.contentHandlers('scope'),
+                  }"
                 >
                   <button
+                    ref="scopeTriggerRef"
                     type="button"
                     class="inline-chip"
                     :disabled="quickBusy"
@@ -1774,7 +1792,13 @@ defineExpose({
                       class="k-icon-12 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span class="k-truncate">{{ inlineScopeText }}</span>
+                    <span class="k-truncate">{{ inlineScopeDisplay.text }}</span>
+                    <span
+                      v-if="inlineScopeDisplay.overflow > 0"
+                      class="shrink-0 text-muted tabular-nums"
+                    >
+                      +{{ inlineScopeDisplay.overflow }}
+                    </span>
                     <UIcon
                       :name="icons.chevronDown"
                       class="k-icon-12 inline-chip-caret"
@@ -1846,7 +1870,10 @@ defineExpose({
               </template>
               <template v-if="mode === 'read' && pendingSuggestionCount > 0">
                 <span class="status-sep" aria-hidden="true">·</span>
-                <RouterLink :to="{ name: 'organize' }" class="text-primary status-history-link">
+                <RouterLink
+                  :to="{ name: 'organize', query: { entry: entry.shortId } }"
+                  class="text-primary status-history-link"
+                >
                   <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
                   <span>{{ te('pendingSuggestions', { count: pendingSuggestionCount }) }}</span>
                 </RouterLink>
@@ -2184,148 +2211,11 @@ defineExpose({
             <SecretAlertBox :matches="secretMatches" />
 
             <div class="edit-toolbar">
-              <UPopover v-model:open="linkPickerOpen">
-                <UButton
-                  type="button"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.links"
-                >
-                  {{ te('insertLink') }}
-                </UButton>
-                <template #content>
-                  <div class="k-popover picker-pop">
-                    <div class="k-popover-head picker-pop-head">
-                      <UInput
-                        v-model="linkQueryInput"
-                        size="xs"
-                        :icon="icons.search"
-                        :placeholder="te('linkSearchPlaceholder')"
-                        class="w-full"
-                      />
-                    </div>
-                    <ul class="k-popover-body picker-pop-list divide-y divide-default text-sm">
-                      <li
-                        v-for="item in (linkMatches.data.value?.items ?? []).filter(
-                          (x) => x.shortId !== entry?.shortId,
-                        )"
-                        :key="item.shortId"
-                      >
-                        <button
-                          type="button"
-                          class="link-picker-item flex w-full items-center gap-2 px-1.5 py-1.5 text-left hover:bg-elevated"
-                          :title="
-                            t('memories.links.itemTitle', {
-                              title: item.title,
-                              shortId: item.shortId,
-                            })
-                          "
-                          @click="insertWikiLink(item.shortId)"
-                        >
-                          <span class="truncate">{{ item.title }}</span>
-                        </button>
-                      </li>
-                      <li
-                        v-if="!linkMatches.isPending.value && !linkMatches.data.value?.items.length"
-                        class="py-3 text-center text-xs text-muted"
-                      >
-                        {{ te('noMatchingMemories') }}
-                      </li>
-                    </ul>
-                  </div>
-                </template>
-              </UPopover>
-
-              <UPopover v-model:open="credPickerOpen">
-                <UButton
-                  type="button"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.credentials"
-                >
-                  {{ te('insertCred') }}
-                </UButton>
-                <template #content>
-                  <div class="k-popover picker-pop">
-                    <div class="k-popover-head picker-pop-head">
-                      <UInput
-                        v-model="credQuery"
-                        size="xs"
-                        :icon="icons.search"
-                        :placeholder="te('credSearchPlaceholder')"
-                        class="w-full"
-                      />
-                    </div>
-                    <ul class="k-popover-body picker-pop-list">
-                      <li
-                        v-for="cred in filteredCredentials"
-                        :key="cred.id"
-                        class="cred-picker-item"
-                      >
-                        <button
-                          type="button"
-                          class="cred-picker-main"
-                          @click="insertCredentialPlaceholder(formatCredentialPlaceholder(cred))"
-                        >
-                          <span class="min-w-0 flex-1 truncate font-medium" :title="cred.label">{{
-                            cred.label
-                          }}</span>
-                          <span
-                            class="max-w-[55%] truncate font-mono text-xs text-muted"
-                            :title="cred.slug"
-                          >
-                            {{ cred.slug }}
-                          </span>
-                        </button>
-                        <div v-if="cred.fieldMeta.length > 1" class="cred-picker-fields">
-                          <button
-                            v-for="field in cred.fieldMeta"
-                            :key="field.name"
-                            type="button"
-                            class="cred-field-chip"
-                            :title="
-                              te('insertCredFieldTitle', {
-                                placeholder: formatCredentialPlaceholder(cred, field.name),
-                              })
-                            "
-                            @click="
-                              insertCredentialPlaceholder(
-                                formatCredentialPlaceholder(cred, field.name),
-                              )
-                            "
-                          >
-                            <span class="k-truncate font-mono">{{
-                              field.name === cred.primaryField ? field.name : `#${field.name}`
-                            }}</span>
-                          </button>
-                        </div>
-                      </li>
-                      <li
-                        v-if="!credentialsList.isPending.value && !filteredCredentials.length"
-                        class="py-3 text-center text-xs text-muted"
-                      >
-                        {{ credQuery.trim() ? te('noMatchingCreds') : te('noCreds') }}
-                      </li>
-                    </ul>
-                    <div class="k-popover-foot picker-pop-foot">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        :icon="icons.credentials"
-                        :to="newCredentialRoute()"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="w-full justify-center"
-                      >
-                        {{ t('ui.secretAlert.openCredentials') }}
-                      </UButton>
-                    </div>
-                  </div>
-                </template>
-              </UPopover>
+              <MemoryInsertPickers
+                :exclude-short-id="entry.shortId"
+                @insert-link="insertWikiLink"
+                @insert-credential="insertCredentialPlaceholder"
+              />
 
               <div class="toolbar-right">
                 <UButton
@@ -3018,6 +2908,8 @@ defineExpose({
   container-type: inline-size;
 }
 .editor-scroll.is-editing {
+  display: flex;
+  flex-direction: column;
   padding-bottom: 0;
 }
 .edit-stack {
@@ -3027,6 +2919,9 @@ defineExpose({
   width: 100%;
   max-width: var(--canvas-max);
   margin-inline: auto;
+}
+.editor-pane.is-split .edit-stack {
+  flex: 1 0 100%;
 }
 .edit-meta-grid {
   display: grid;
@@ -3188,7 +3083,10 @@ defineExpose({
 @container (min-width: 640px) {
   .editor-workbench.mode-split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    height: clamp(420px, calc(100vh - 20rem), 760px);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 360px;
+    overflow: hidden;
   }
   .editor-workbench.mode-split .pane-source {
     height: 100%;
@@ -3365,60 +3263,6 @@ defineExpose({
   gap: 8px;
   padding-bottom: 4px;
 }
-.picker-pop {
-  width: min(21rem, calc(100vw - 2rem));
-}
-.picker-pop-head,
-.picker-pop-foot {
-  padding: 10px;
-}
-.picker-pop-list {
-  gap: 0;
-  padding: 6px 10px;
-}
-.cred-picker-item {
-  padding: 6px 2px;
-  border-bottom: 1px solid var(--ui-border-muted);
-}
-.cred-picker-main {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 3px 4px;
-  text-align: left;
-  font-size: 13px;
-  cursor: pointer;
-}
-.cred-picker-main:hover {
-  background: var(--ui-bg-elevated);
-}
-.cred-picker-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-  padding-left: 4px;
-}
-.cred-field-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.cred-field-chip:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
 @media (max-height: 760px) {
   .editor-scroll.is-editing {
     padding-top: 10px;
@@ -3474,6 +3318,9 @@ defineExpose({
   .mobile-bar-actions {
     display: inline-flex;
   }
+  .mobile-bar-btn {
+    min-height: 36px;
+  }
   .head-identity {
     gap: 4px;
   }
@@ -3524,6 +3371,9 @@ defineExpose({
   }
 }
 @media (pointer: coarse) {
+  .mobile-bar-btn {
+    min-height: 36px;
+  }
   .inline-chip {
     height: auto;
     min-height: 36px;
@@ -3534,15 +3384,9 @@ defineExpose({
   .attrs-toggle,
   .mobile-meta-toggle,
   .pin-scope-toggle,
-  .cred-field-chip,
-  .cred-picker-main,
-  .link-picker-item,
   .evolution-summary,
   .rail-disclosure-toggle {
     min-height: 36px;
-  }
-  .cred-picker-main {
-    align-items: center;
   }
   .rail-more-link {
     display: inline-flex;

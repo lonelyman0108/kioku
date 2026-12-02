@@ -221,20 +221,44 @@ export function parseUsageKindQuery(rawKind: unknown, rawModelKind: unknown): Us
   return 'all'
 }
 
+const USAGE_DEEP_LINK_KEYS = ['dreamRunId', 'jobId', 'entryShortId', 'purpose', 'status'] as const
+export type UsageDeepLinkKey = (typeof USAGE_DEEP_LINK_KEYS)[number]
+
 export function hasUsageDeepLinkFilter(query: Record<string, unknown>): boolean {
-  return Boolean(
-    readUsageQueryString(query.dreamRunId) ||
-    readUsageQueryString(query.jobId) ||
-    readUsageQueryString(query.entryShortId) ||
-    readUsageQueryString(query.purpose) ||
-    readUsageQueryString(query.status),
-  )
+  return USAGE_DEEP_LINK_KEYS.some((key) => Boolean(readUsageQueryString(query[key])))
 }
 
 export function parseUsageInitialTab(query: Record<string, unknown>): UsageSubTab {
   const raw = readUsageQueryString(query.tab)
   if (raw === 'overview' || raw === 'logs' || raw === 'settings') return raw
   return hasUsageDeepLinkFilter(query) ? 'logs' : 'overview'
+}
+
+export function buildUsageSubtabQuery(
+  current: Record<string, unknown>,
+  nextTab: UsageSubTab,
+): { changed: boolean; clearedKeys: UsageDeepLinkKey[]; query: Record<string, unknown> } {
+  const next: Record<string, unknown> = {}
+  for (const [key, val] of Object.entries(current)) {
+    if (val !== undefined) next[key] = val
+  }
+  const clearedKeys: UsageDeepLinkKey[] = []
+  if (nextTab !== 'logs') {
+    for (const key of USAGE_DEEP_LINK_KEYS) {
+      if (key in next) {
+        delete next[key]
+        clearedKeys.push(key)
+      }
+    }
+  }
+  if (nextTab === 'overview') delete next.tab
+  else next.tab = nextTab
+
+  const prevKeys = Object.keys(current).filter((k) => current[k] !== undefined)
+  const nextKeys = Object.keys(next)
+  const changed =
+    prevKeys.length !== nextKeys.length || nextKeys.some((k) => current[k] !== next[k])
+  return { changed, clearedKeys, query: next }
 }
 
 export interface ChartYAxisTick {

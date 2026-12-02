@@ -72,7 +72,7 @@ watch(
           <span v-else class="save-idle">{{ t('ui.saveBar.idle') }}</span>
         </span>
         <UButton
-          v-if="props.changes?.length"
+          v-if="props.changes?.length || $slots.diff"
           type="button"
           color="neutral"
           variant="outline"
@@ -82,7 +82,7 @@ watch(
           @click="showDiff = !showDiff"
           >{{ showDiff ? t('ui.saveBar.hideDiff') : t('ui.saveBar.showDiff') }}</UButton
         >
-        <span v-if="props.problem" class="save-problem">{{ props.problem }}</span>
+        <span v-if="props.problem" class="save-problem" role="alert">{{ props.problem }}</span>
         <span class="save-gap" />
         <div class="save-actions">
           <UButton

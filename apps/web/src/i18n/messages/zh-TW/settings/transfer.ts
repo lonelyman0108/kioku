@@ -23,6 +23,7 @@ export const zhTWSettingsTransferMessages = {
   'settings.transfer.passphraseMismatch': '兩次輸入的加密口令不一致',
   'settings.transfer.exportPassphraseLabel': '加密口令',
   'settings.transfer.exportPassphraseHelp': '至少 {min} 個字元，匯入憑證時須提供',
+  'settings.transfer.exportPassphraseRemaining': '至少 {min} 個字元，還差 {count} 個字元',
   'settings.transfer.exportPassphrasePlaceholder': '設定加密口令',
   'settings.transfer.hideExportPassphrase': '隱藏加密口令',
   'settings.transfer.showExportPassphrase': '顯示加密口令',

@@ -40,6 +40,9 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.schedule.everyPrefix': '每',
   'settings.models.schedule.intervalInputAria': '{label}間隔小時',
   'settings.models.schedule.hoursUnit': '小時',
+  'settings.models.schedule.intervalDayOneParen': '（1 天）',
+  'settings.models.schedule.intervalDaysParen': '（{count} 天）',
+  'settings.models.schedule.intervalDaysHoursParen': '（{days} 天 {hours} 小時）',
   'settings.models.schedule.runNow': '立即執行',
   'settings.models.schedule.standardPendingBadge': '待整理 {count} 條',
 
@@ -228,7 +231,6 @@ export const zhTWSettingsModelsMessages = {
     '深度整理設為較高或最高思考等級時，長思考可能佔用大量輸出配額並導致結構化結果截斷；如遇整理失敗，可降至中等或低等級。',
   'settings.models.routing.reasoningHintAria': '{slot}思考等級說明',
   'settings.models.routing.slotEffortAria': '{slot}思考等級',
-  'settings.models.routing.effortTagWithWire': '{label}（{wire}）',
   'settings.models.routing.coverageTitle': '向量索引覆蓋率',
   'settings.models.routing.coverageRunningTitle': '向量索引補齊中',
   'settings.models.routing.percentParen': '（{pct}%）',

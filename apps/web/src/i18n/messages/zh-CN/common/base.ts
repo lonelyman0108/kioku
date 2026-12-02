@@ -64,6 +64,8 @@ export const zhCNCommonBaseMessages = {
   'route.databaseUnavailable': '数据库不可用',
   'route.unavailable': '无法连接到服务',
 
+  'layout.skipToMain': '跳至主内容',
+  'layout.brandHomeAria': 'Kioku — 返回记忆',
   'layout.mainNavAria': '主导航',
   'layout.navPendingTitle': '{label}（{count} 条待确认建议）',
   'layout.pendingSrOnly': ' 条待确认',

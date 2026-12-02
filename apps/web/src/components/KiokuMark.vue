@@ -3,7 +3,10 @@ import { computed } from 'vue'
 
 // 品牌标记：文字标「記憶」，字形取自 Shippori Mincho（见 NOTICE），只有文字，没有另外的图形。
 // 全站的品牌区只有这一个组件，换 logo 只改这里和 public 下的图标
-const props = withDefaults(defineProps<{ height?: number }>(), { height: 29 })
+const props = withDefaults(defineProps<{ height?: number; ariaLabel?: string }>(), {
+  height: 29,
+  ariaLabel: undefined,
+})
 
 // 同一款明朝体的两个字重。小尺寸下常规字重的细笔画会糊，用半粗；导航栏（高约 29px、宽约 66px）也用半粗
 const SEMIBOLD_MAX_HEIGHT = 30
@@ -52,8 +55,9 @@ const width = computed(() => {
     :height="height"
     :viewBox="viewBox"
     fill="currentColor"
-    role="img"
-    aria-label="記憶"
+    :role="ariaLabel ? 'img' : undefined"
+    :aria-label="ariaLabel || undefined"
+    :aria-hidden="ariaLabel ? undefined : 'true'"
   >
     <path
       v-for="glyph in version.glyphs"

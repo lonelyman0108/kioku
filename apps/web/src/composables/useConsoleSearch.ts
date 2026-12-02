@@ -203,6 +203,7 @@ export interface BuildConsoleSearchGroupsInput {
   matchedCredentials: readonly CredentialSearchMatch[]
   failure: string | null
   baseQuery?: LocationQuery
+  onCapture?: (draft: string) => void
 }
 
 // 构建 ⌘K 分组：非空搜索存在命中时将命中结果置于快捷操作前，仅保留随手记沉底兜底
@@ -211,12 +212,23 @@ export function buildConsoleSearchGroups(
 ): CommandPaletteGroup<CommandPaletteItem>[] {
   const query = input.query.trim()
   const allPages = [...input.pages, ...SETTINGS_SUBPAGES]
-  const captureAction: CommandPaletteItem = {
-    label: query ? t('search.action.captureWithQuery', { query }) : t('search.action.capture'),
-    suffix: query ? t('search.action.captureWithQuerySuffix') : t('search.action.captureSuffix'),
-    icon: icons.capture,
-    to: captureRoute(query, input.baseQuery),
-  }
+  const captureAction: CommandPaletteItem = input.onCapture
+    ? {
+        label: query ? t('search.action.captureWithQuery', { query }) : t('search.action.capture'),
+        suffix: query
+          ? t('search.action.captureWithQuerySuffix')
+          : t('search.action.captureSuffix'),
+        icon: icons.capture,
+        onSelect: () => input.onCapture!(query),
+      }
+    : {
+        label: query ? t('search.action.captureWithQuery', { query }) : t('search.action.capture'),
+        suffix: query
+          ? t('search.action.captureWithQuerySuffix')
+          : t('search.action.captureSuffix'),
+        icon: icons.capture,
+        to: captureRoute(query, input.baseQuery),
+      }
   const staticActions: CommandPaletteItem[] = [
     {
       label: t('search.action.newMemory'),
@@ -324,8 +336,15 @@ export function buildConsoleSearchGroups(
   return list
 }
 
+export interface UseConsoleSearchOptions {
+  onCapture?: (draft: string) => void
+}
+
 // ⌘K 搜索：页面跳转与凭据元数据由本地过滤，记忆经服务端混合检索返回
-export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
+export function useConsoleSearch(
+  pages: Ref<CommandPaletteItem[]>,
+  options?: UseConsoleSearchOptions,
+) {
   const route = useRoute()
   const { me } = useSession()
   const term = ref('')
@@ -381,6 +400,7 @@ export function useConsoleSearch(pages: Ref<CommandPaletteItem[]>) {
       matchedCredentials: matchedCredentials.value,
       failure: failure.value,
       baseQuery: route.name === 'memories' ? route.query : undefined,
+      ...(options?.onCapture && route.name !== 'memories' ? { onCapture: options.onCapture } : {}),
     }),
   )
 

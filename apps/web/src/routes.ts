@@ -11,6 +11,7 @@ import { api } from './api/endpoints'
 import { loadMe } from './composables/useSession'
 import { activeLocale, t, type WebMessageKey } from './i18n'
 import UnavailablePage from './pages/UnavailablePage.vue'
+import { retryTarget } from './unavailable'
 
 export const SETTINGS_TABS = ['keys', 'models', 'account'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
@@ -234,6 +235,28 @@ export function setupLost(): void {
   setupDone = false
 }
 
+const LOGIN_REDIRECT_BLOCKED_PATHS = [
+  '/login',
+  '/setup',
+  '/unavailable',
+  '/database-unavailable',
+] as const
+
+export function resolveLoginRedirect(next: unknown): string | { name: 'memories' } {
+  const target = retryTarget(next)
+  const rawPath = target.split(/[?#]/, 1)[0] ?? target
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath
+  if (
+    path === '/' ||
+    LOGIN_REDIRECT_BLOCKED_PATHS.some(
+      (blocked) => path === blocked || path.startsWith(`${blocked}/`),
+    )
+  ) {
+    return { name: 'memories' }
+  }
+  return target
+}
+
 export function installGuards(router: Router): void {
   router.beforeEach(async (to) => {
     if (to.name === 'unavailable') return true
@@ -251,7 +274,7 @@ export function installGuards(router: Router): void {
       if (to.name === 'setup' || to.name === 'database-unavailable') return { name: 'memories' }
       const me = await loadMe()
       if (!me) return to.name === 'login' ? true : { name: 'login', query: { next: to.fullPath } }
-      if (to.name === 'login') return { name: 'memories' }
+      if (to.name === 'login') return resolveLoginRedirect(to.query.next)
       return true
     } catch {
       return { name: 'unavailable', query: { next: to.fullPath } }

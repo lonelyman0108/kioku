@@ -98,6 +98,10 @@ export const enCommonAuthMessages = {
   'auth.login.title': 'Sign in',
   'auth.login.username': 'Username',
   'auth.login.password': 'Password',
+  'auth.login.usernameRequired': 'Enter username',
+  'auth.login.passwordRequired': 'Enter password',
+  'auth.login.hidePasswordAria': 'Hide password',
+  'auth.login.showPasswordAria': 'Show password',
   'auth.login.submit': 'Sign in',
   'auth.login.failed': 'Sign in failed',
 
@@ -231,6 +235,8 @@ export const enCommonAuthMessages = {
   'auth.dbUnavailable.troubleshoot':
     'If this persists, check whether the database is running. {hint}',
   'auth.dbUnavailable.recheck': 'Check again',
+  'auth.dbUnavailable.checkFailed':
+    'Connection check failed; the server is not responding. Retrying automatically.',
   'auth.dbUnavailable.lastChecked': 'Last checked: {time}',
 
   'auth.unavailable.assetsTitle': 'Page assets updated',

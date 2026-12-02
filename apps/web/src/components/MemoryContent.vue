@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { t } from '../i18n'
 import { renderMarkdown, type CredentialLinks, type WikiLinkTargets } from '../markdown'
+import { scrollIntoViewRespectingMotion } from '../motion'
 
 const props = withDefaults(
   defineProps<{
@@ -53,7 +54,7 @@ function scrollToHeading(heading: string, index?: number) {
     (byIndex && normalizeHeadingText(byIndex.textContent ?? '') === normalized ? byIndex : null) ??
     headings.find((el) => normalizeHeadingText(el.textContent ?? '') === normalized) ??
     byIndex
-  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollIntoViewRespectingMotion(target, { block: 'start' })
 }
 
 defineExpose({ scrollToHeading })
@@ -141,7 +142,7 @@ function onClick(event: MouseEvent) {
   position: relative;
   padding-left: 20px;
 }
-.kioku-markdown :deep(li > :is(ul, ol)) {
+.kioku-markdown :deep(:is(li > :is(ul, ol), details > :last-child)) {
   margin-bottom: 0;
 }
 .kioku-markdown :deep(ul > li)::before {
@@ -182,7 +183,7 @@ function onClick(event: MouseEvent) {
 .kioku-markdown :deep(:is(strong, b)) {
   font-weight: 600;
 }
-.kioku-markdown :deep(:is(em, i)) {
+.kioku-markdown :deep(:is(em, i):lang(zh)) {
   -webkit-text-emphasis: filled dot;
   text-emphasis: filled dot;
   -webkit-text-emphasis-position: under right;
@@ -218,6 +219,10 @@ function onClick(event: MouseEvent) {
   -webkit-overflow-scrolling: touch;
   border-collapse: collapse;
   line-height: 1.6;
+  background:
+    linear-gradient(to left, var(--ui-bg), transparent) right / 28px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--ui-rule) 16%, transparent), transparent)
+      right / 16px 100% no-repeat scroll;
 }
 .kioku-markdown :deep(:is(th, td)) {
   padding: 5px 12px 5px 0;
@@ -235,9 +240,7 @@ function onClick(event: MouseEvent) {
   word-break: normal;
 }
 .kioku-markdown :deep(a[href]) {
-  text-decoration: underline;
-  text-decoration-color: var(--ui-text-muted);
-  text-decoration-thickness: 1px;
+  text-decoration: underline 1px var(--ui-text-muted);
   text-underline-offset: 3px;
 }
 .kioku-markdown :deep(a[href]:hover) {
@@ -278,9 +281,6 @@ function onClick(event: MouseEvent) {
 .kioku-markdown :deep(details[open] > summary)::before {
   content: '▾';
 }
-.kioku-markdown :deep(details > :last-child) {
-  margin-bottom: 0;
-}
 .kioku-markdown :deep(a.kioku-wikilink) {
   display: inline-flex;
   align-items: center;
@@ -318,9 +318,9 @@ function onClick(event: MouseEvent) {
 }
 .kioku-markdown :deep(a.kioku-wikilink-missing) {
   border-style: dashed;
-  color: var(--ui-text-muted);
 }
-.kioku-markdown :deep(a.kioku-wikilink-missing:hover .kioku-wikilink-icon) {
+.kioku-markdown
+  :deep(:is(a.kioku-wikilink-missing, a.kioku-wikilink-missing:hover .kioku-wikilink-icon)) {
   color: var(--ui-text-muted);
 }
 .kioku-markdown :deep(.kioku-cred) {

@@ -271,6 +271,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': projectScope === opt.value }"
+              :aria-pressed="projectScope === opt.value"
               :title="opt.label"
               @click="emit('update:projectScope', toggleValue(projectScope, opt.value))"
             >
@@ -291,6 +292,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': topic === topicItem }"
+              :aria-pressed="topic === topicItem"
               :title="topicItem"
               @click="emit('update:topic', toggleValue(topic, topicItem))"
             >
@@ -324,6 +326,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip font-mono"
               :class="{ 'is-active': project === p }"
+              :aria-pressed="project === p"
               :title="p"
               @click="emit('update:project', toggleValue(project, p))"
             >
@@ -357,6 +360,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': runtime === rt }"
+              :aria-pressed="runtime === rt"
               :title="runtimeName(rt)"
               @click="emit('update:runtime', toggleValue(runtime, rt))"
             >
@@ -378,6 +382,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': env === e }"
+              :aria-pressed="env === e"
               :title="envDisplayName(e)"
               @click="emit('update:env', toggleValue(env, e))"
             >
@@ -398,6 +403,7 @@ function onSearchKeydown(event: KeyboardEvent) {
               type="button"
               class="k-chip"
               :class="{ 'is-active': realm === r }"
+              :aria-pressed="realm === r"
               :title="r"
               @click="emit('update:realm', toggleValue(realm, r))"
             >

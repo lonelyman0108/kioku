@@ -55,7 +55,7 @@ import { api } from '../api/endpoints'
 import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
-import { formatCatchupBadge } from '../organizeTriggers'
+import { formatCatchupBadge, formatPendingStandardBreakdown } from '../organizeTriggers'
 import { modelUsageRoute, settingsRoute } from '../routes'
 import {
   estimateNextDreamRunAt,
@@ -140,7 +140,18 @@ const { settingsQuery, inboxQuery, saving, toast, queryClient, bindDirty, commit
     },
   })
 
-const formatHoursHuman = formatScheduleInterval
+function formatHoursHuman(hours: number): string {
+  if (!Number.isFinite(hours) || hours < 24) return ''
+  if (hours % 24 === 0) {
+    const days = hours / 24
+    return days === 1
+      ? t('settings.models.schedule.intervalDayOneParen')
+      : t('settings.models.schedule.intervalDaysParen', { count: days })
+  }
+  const days = Math.floor(hours / 24)
+  const rem = Math.round(hours - days * 24)
+  return t('settings.models.schedule.intervalDaysHoursParen', { days, hours: rem })
+}
 
 function formatNextRunHint(
   nextRunAt: string | null,
@@ -207,10 +218,7 @@ const scheduleRows = computed(() => {
             }),
             tone: standardPending.total > 0 ? 'is-warn' : 'is-neutral',
             title:
-              t('organize.popover.pendingStandardBreakdown', {
-                entries: standardPending.entries,
-                episodes: standardPending.episodes,
-              }) +
+              formatPendingStandardBreakdown(standardPending.entries, standardPending.episodes) +
               (standardPending.cooldown > 0
                 ? t('organize.popover.pendingCooldownSuffix', { count: standardPending.cooldown })
                 : ''),
@@ -443,7 +451,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 <span class="status-sep" aria-hidden="true">·</span>
                 <RouterLink
                   :to="row.latestRunLogRoute"
-                  class="inline-flex items-center gap-1 text-xs text-primary"
+                  class="inline-flex items-center gap-1 text-xs text-primary pointer-coarse:min-h-9"
                 >
                   <UIcon :name="icons.barChart" class="k-icon-12" aria-hidden="true" />
                   <span>{{ t('settings.models.schedule.viewUsage') }}</span>
