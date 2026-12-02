@@ -543,7 +543,7 @@ onBeforeUnmount(() => {
           <ReadFailureNote :query="credentialsQuery" />
         </div>
 
-        <div v-else-if="credentialsQuery.isPending.value" class="space-y-2 p-3">
+        <div v-if="credentialsQuery.isPending.value" class="space-y-2 p-3">
           <USkeleton v-for="n in 5" :key="n" class="h-14 w-full" />
         </div>
 
@@ -582,7 +582,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div v-else class="list-empty">
+        <div v-else-if="credentialsQuery.data.value" class="list-empty">
           <EmptyState
             :icon="icons.credentials"
             :title="

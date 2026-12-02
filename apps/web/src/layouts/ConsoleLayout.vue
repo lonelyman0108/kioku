@@ -65,6 +65,8 @@ import {
   confirmDiscard,
   DISCARD_LOGOUT_OPTIONS,
   hasUnsavedChanges,
+  restoreUnsavedSources,
+  snapshotUnsavedSources,
 } from '../composables/unsavedChanges'
 import { useColorPreference } from '../composables/useColorPreference'
 import { useConsoleSearch } from '../composables/useConsoleSearch'
@@ -262,13 +264,14 @@ async function logout() {
   if (logoutPending) return
   logoutPending = true
   try {
-    const hadUnsaved = hasUnsavedChanges.value
+    navOpen.value = false
+    const prevUnsaved = snapshotUnsavedSources()
     if (!(await confirmDiscard(DISCARD_LOGOUT_OPTIONS))) return
     try {
       await api.logout()
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
-        hasUnsavedChanges.value = hadUnsaved
+        restoreUnsavedSources(prevUnsaved)
         toast.add({
           title: err instanceof ApiError ? err.message : t('layout.logoutFailed'),
           color: 'error',
@@ -283,6 +286,11 @@ async function logout() {
   } finally {
     logoutPending = false
   }
+}
+
+function logoutFromDrawer() {
+  navOpen.value = false
+  void logout()
 }
 provide(LOGOUT, logout)
 </script>
@@ -468,7 +476,7 @@ provide(LOGOUT, logout)
                   <button
                     type="button"
                     class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
-                    @click="logout"
+                    @click="logoutFromDrawer"
                   >
                     <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
                     <span>{{ t('layout.logout') }}</span>

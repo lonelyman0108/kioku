@@ -99,11 +99,21 @@ export const MODEL_RETRY_ATTEMPT_KINDS = ['retry', 'downgrade', 'expand'] as con
 export const ModelRetryAttemptKind = z.enum(MODEL_RETRY_ATTEMPT_KINDS)
 export type ModelRetryAttemptKind = z.infer<typeof ModelRetryAttemptKind>
 
+const SafeModelCallSubStage = ModelCallSubStage.nullable().catch(null)
+const SafeModelCallTriggerSource = ModelCallTriggerSource.catch('system')
+const SafeModelCallTaskKind = ModelCallTaskKind.nullable().catch(null)
+const SafeReasoningEffort = ReasoningEffort.nullable().catch(null)
+const SafeModelErrorCategory = ModelErrorCategory.catch('unknown')
+const SafeNullableModelErrorCategory = SafeModelErrorCategory.nullable()
+const SafeModelUsageStatus = ModelUsageStatus.catch('missing')
+const SafeModelCostCurrency = ModelCostCurrency.nullable().catch(null)
+const SafeModelRetryAttemptKind = ModelRetryAttemptKind.catch('retry')
+
 export const ModelRetryAttempt = z.object({
   attempt: z.number().int().min(1),
-  kind: ModelRetryAttemptKind,
+  kind: SafeModelRetryAttemptKind,
   httpStatus: z.number().int().nullable(),
-  errorCategory: ModelErrorCategory.nullable(),
+  errorCategory: SafeNullableModelErrorCategory,
   durationMs: z.number().int().min(0),
   promptTokens: z.number().int().min(0).nullable(),
   completionTokens: z.number().int().min(0).nullable(),
@@ -232,7 +242,7 @@ export const ModelUsageModelStat = z.object({
 export type ModelUsageModelStat = z.infer<typeof ModelUsageModelStat>
 
 export const ModelUsageErrorCategoryStat = z.object({
-  category: ModelErrorCategory,
+  category: SafeModelErrorCategory,
   count: z.number().int().min(0),
 })
 export type ModelUsageErrorCategoryStat = z.infer<typeof ModelUsageErrorCategoryStat>
@@ -307,24 +317,24 @@ export const ModelCallLogItem = z.object({
   id: z.string(),
   modelKind: ModelKind,
   purpose: ModelCallPurpose,
-  subStage: ModelCallSubStage.nullable(),
-  triggerSource: ModelCallTriggerSource,
-  taskKind: ModelCallTaskKind.nullable(),
+  subStage: SafeModelCallSubStage,
+  triggerSource: SafeModelCallTriggerSource,
+  taskKind: SafeModelCallTaskKind,
   baseUrlHost: z.string(),
   requestedModel: z.string(),
   responseModel: z.string().nullable(),
-  reasoningEffort: ReasoningEffort.nullable(),
+  reasoningEffort: SafeReasoningEffort,
   reasoningFallback: z.boolean(),
   isStream: z.boolean(),
   status: ModelCallStatus,
   httpStatus: z.number().int().nullable(),
-  errorCategory: ModelErrorCategory.nullable(),
+  errorCategory: SafeNullableModelErrorCategory,
   errorMessage: z.string().nullable(),
   attemptCount: z.number().int().min(1),
   durationMs: z.number().int().min(0),
   ttftMs: z.number().int().min(0).nullable(),
   finishReason: z.string().nullable(),
-  usageStatus: ModelUsageStatus,
+  usageStatus: SafeModelUsageStatus,
   promptTokens: z.number().int().min(0).nullable(),
   completionTokens: z.number().int().min(0).nullable(),
   totalTokens: z.number().int().min(0).nullable(),
@@ -335,7 +345,7 @@ export const ModelCallLogItem = z.object({
   inputChars: z.number().int().min(0),
   outputChars: z.number().int().min(0),
   estimatedCostMicros: z.number().int().min(0).nullable(),
-  costCurrency: ModelCostCurrency.nullable(),
+  costCurrency: SafeModelCostCurrency,
   entryShortIds: z.array(z.string()),
   dreamRunId: z.string().nullable(),
   jobId: z.string().nullable(),

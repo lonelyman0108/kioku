@@ -80,6 +80,7 @@ export const zhCNSettingsUsageMessages = {
   'settings.usage.chartTitleCalls': '{label}：{calls} 次',
   'settings.usage.chartTitleErrors': '{label}：失败 {count} 次',
   'settings.usage.loadingTrend': '正在加载趋势数据…',
+  'settings.usage.loadTrendFailed': '读取消耗趋势失败',
   'settings.usage.emptyTrend': '当前时间范围与筛选条件下暂无消耗数据。',
   'settings.usage.chartAria': '模型调用消耗趋势图',
 

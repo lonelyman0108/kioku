@@ -35,6 +35,7 @@ import {
   confirmDiscardDraft,
   DISCARD_CAPTURE_DRAFT_OPTIONS,
   isUnsavedConfirmOpen,
+  useUnsavedGuard,
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
@@ -167,13 +168,10 @@ const undoingIds = new Set<string>()
 let controller: AbortController | null = null
 let loadingReturnStep: 'input' | 'preview' = 'input'
 
-function abortPending() {
-  if (controller) {
-    controller.abort()
-    controller = null
-  }
+const abortPending = () => {
+  controller?.abort()
+  controller = null
 }
-
 const emptyScope = (): SceneScopeValue => ({ envs: [], realms: [], projects: [], runtimes: [] })
 
 function resetState(prefill: string) {
@@ -641,16 +639,18 @@ async function runCapturePlan(targetId?: string) {
 const hasUnsavedDraft = computed(() => {
   if (!open.value || step.value === 'loading') return false
   if (step.value === 'input') return rawText.value.trim().length > 0
-  if (step.value === 'preview') {
-    if (viewAction.value === 'noop') return false
-    return (
-      rawText.value.trim().length > 0 ||
-      hasCustomDraft.value ||
-      hasAnyUpdateChanges.value ||
-      createForm.content.trim().length > 0
-    )
-  }
-  return false
+  if (step.value !== 'preview' || viewAction.value === 'noop') return false
+  return (
+    rawText.value.trim().length > 0 ||
+    hasCustomDraft.value ||
+    hasAnyUpdateChanges.value ||
+    createForm.content.trim().length > 0
+  )
+})
+useUnsavedGuard(hasUnsavedDraft, {
+  leavesOn: (to, from) =>
+    to.name !== from.name || (isRefineMode.value && to.query.id !== from.query.id),
+  onConfirmedLeave: () => (open.value = false),
 })
 
 function cancelLoading() {

@@ -157,14 +157,20 @@ export const enCredentialsMessages = {
   'credentials.form.customFieldKeyAria': 'Custom field key',
   'credentials.form.fieldLoadingPlaceholder': 'Loading field value…',
   'credentials.form.fieldKeepExistingPlaceholder': 'Leave blank to keep existing value',
+  'credentials.form.fieldClearRemovesPlaceholder': 'Leave blank to remove on save',
   'credentials.form.fieldValuePlaceholder': 'Enter field value',
   'credentials.form.fieldFallbackName': 'Field',
   'credentials.form.fieldValueAria': '{field} value',
   'credentials.form.unloadedSecretRevealTitle':
     'Enter a new value or load existing values first to toggle visibility',
+  'credentials.form.multilineEmptyHideTitle': 'Enter a value to toggle visibility',
+  'credentials.form.multilineMaskedMetaOne': 'Hidden · 1 line',
+  'credentials.form.multilineMaskedMeta': 'Hidden · {lines} lines',
   'credentials.form.fieldOptions': 'Options',
   'credentials.form.editSecretHint':
     'Leave unchanged secret fields blank to keep their existing values, or use "Load existing values" above to edit them.',
+  'credentials.form.editSecretLoadedHint':
+    'Unchanged fields keep their values; clearing a loaded field removes it on save.',
 
   'credentials.fieldMenu.isDefaultRef': 'Default reference',
   'credentials.fieldMenu.setDefaultRef': 'Set as default reference',

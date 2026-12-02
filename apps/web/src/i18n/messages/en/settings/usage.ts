@@ -83,6 +83,7 @@ export const enSettingsUsageMessages = {
   'settings.usage.chartTitleCalls': '{label}: {calls} calls',
   'settings.usage.chartTitleErrors': '{label}: {count} failed',
   'settings.usage.loadingTrend': 'Loading trend data…',
+  'settings.usage.loadTrendFailed': 'Failed to load trend data',
   'settings.usage.emptyTrend': 'No usage data for this time range and filter.',
   'settings.usage.chartAria': 'Model usage trend chart',
 

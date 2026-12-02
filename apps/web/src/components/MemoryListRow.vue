@@ -165,7 +165,8 @@ const rowCharsLabel = computed(() =>
     :tabindex="batchIneligible ? -1 : 0"
     class="entry-row"
     :class="{
-      'is-selected': !batchIneligible && item.shortId === selectedId,
+      'is-selected': !batchMode && item.shortId === selectedId,
+      'is-batch-selected': batchMode && batchEligible && batchSelected,
       'has-batch-check': batchMode && batchEligible,
       'is-batch-disabled': batchIneligible,
       'is-pinned': bootMode === 'full',
@@ -306,7 +307,8 @@ const rowCharsLabel = computed(() =>
 }
 .entry-row.is-pinned::before,
 .entry-row.is-pinned-index::before,
-.entry-row.is-episode::before {
+.entry-row.is-episode::before,
+.entry-row.is-batch-selected::before {
   content: '';
   position: absolute;
   left: 0;
@@ -325,6 +327,17 @@ const rowCharsLabel = computed(() =>
 }
 .entry-row:hover {
   background: var(--ui-bg-muted);
+}
+.entry-row.is-batch-selected {
+  background: var(--ui-bg-elevated);
+  border-bottom-color: var(--ui-border);
+}
+.entry-row.is-batch-selected:hover {
+  background: var(--ui-bg-accented);
+}
+.entry-row.is-batch-selected::before {
+  width: 2px;
+  background: var(--ui-rule);
 }
 .entry-row.is-batch-disabled,
 .entry-row.is-batch-disabled:hover {

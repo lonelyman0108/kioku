@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRenderer, defineComponent, h, ref } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import {
   cancelUnsavedConfirm,
@@ -7,14 +9,20 @@ import {
   DISCARD_EDIT,
   hasUnsavedChanges,
   isUnsavedConfirmOpen,
+  registerUnsavedSource,
   resolveUnsavedConfirm,
+  restoreUnsavedSources,
+  snapshotUnsavedSources,
+  unregisterUnsavedSource,
   unsavedConfirmState,
+  useUnsavedGuard,
 } from '../composables/unsavedChanges'
 
 describe('未保存修改页面内确认机制', () => {
   afterEach(() => {
     resolveUnsavedConfirm(false)
     hasUnsavedChanges.value = false
+    vi.unstubAllGlobals()
   })
 
   it('无未保存修改时 confirmDiscard 直接放行且不打开弹窗', async () => {
@@ -114,5 +122,127 @@ describe('未保存修改页面内确认机制', () => {
     await expect(globalConfirm).resolves.toBe(false)
     expect(isUnsavedConfirmOpen.value).toBe(false)
     expect(hasUnsavedChanges.value).toBe(true)
+  })
+
+  it('多源脏态互不覆盖，全部清空后才解除全局未保存状态与 beforeunload 监听', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    const addSpy = vi.spyOn(fakeWindow, 'addEventListener')
+    const removeSpy = vi.spyOn(fakeWindow, 'removeEventListener')
+    const editorSource = Symbol('editor')
+    const modalSource = Symbol('modal')
+
+    registerUnsavedSource(editorSource, true)
+    expect(hasUnsavedChanges.value).toBe(true)
+    expect(addSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function))
+
+    registerUnsavedSource(modalSource, true)
+    expect(hasUnsavedChanges.value).toBe(true)
+
+    // 弹窗关闭清空自身脏态时，底层编辑器脏态仍被保留
+    unregisterUnsavedSource(modalSource)
+    expect(hasUnsavedChanges.value).toBe(true)
+    expect(removeSpy).not.toHaveBeenCalledWith('beforeunload', expect.any(Function))
+
+    const beforeUnloadEvent = new Event('beforeunload', { cancelable: true })
+    fakeWindow.dispatchEvent(beforeUnloadEvent)
+    expect(beforeUnloadEvent.defaultPrevented).toBe(true)
+
+    unregisterUnsavedSource(editorSource)
+    expect(hasUnsavedChanges.value).toBe(false)
+    expect(removeSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function))
+  })
+
+  it('snapshotUnsavedSources 与 restoreUnsavedSources 可在退出失败后恢复原脏态', async () => {
+    hasUnsavedChanges.value = true
+    const snap = snapshotUnsavedSources()
+    const p = confirmDiscard()
+    resolveUnsavedConfirm(true)
+    await expect(p).resolves.toBe(true)
+    expect(hasUnsavedChanges.value).toBe(false)
+
+    restoreUnsavedSources(snap)
+    expect(hasUnsavedChanges.value).toBe(true)
+  })
+
+  it('useUnsavedGuard 响应脏态拦截路由跳转，确认后回调 onConfirmedLeave 且卸载自动清理', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/memories', name: 'memories', component: { render: () => null } },
+        { path: '/organize', name: 'organize', component: { render: () => null } },
+      ],
+    })
+    await router.push('/memories')
+    await router.isReady()
+
+    const noop = () => {}
+    const renderer = createRenderer<Record<string, never>, Record<string, never>>({
+      patchProp: noop,
+      insert: noop,
+      remove: noop,
+      createElement: () => ({}),
+      createText: () => ({}),
+      createComment: () => ({}),
+      setText: noop,
+      setElementText: noop,
+      parentNode: () => null,
+      nextSibling: () => null,
+    })
+
+    const dirty = ref(false)
+    const onConfirmedLeave = vi.fn()
+    const Host = defineComponent({
+      setup() {
+        useUnsavedGuard(dirty, {
+          leavesOn: (to, from) => to.name !== from.name,
+          onConfirmedLeave,
+        })
+        return () => h('div')
+      },
+    })
+    const app = renderer.createApp(Host)
+    app.use(router)
+    app.mount({})
+
+    try {
+      // 同路由 query 变更不触发拦截
+      dirty.value = true
+      expect(hasUnsavedChanges.value).toBe(true)
+      await router.push({ name: 'memories', query: { id: 'm-123456' } })
+      expect(isUnsavedConfirmOpen.value).toBe(false)
+
+      const flushRouter = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+      // 跨路由跳转触发拦截：点取消留在原路由
+      const navCancelled = router.push({ name: 'organize' })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+      resolveUnsavedConfirm(false)
+      await navCancelled
+      expect(router.currentRoute.value.name).toBe('memories')
+      expect(hasUnsavedChanges.value).toBe(true)
+      expect(onConfirmedLeave).not.toHaveBeenCalled()
+
+      // 点确认离开：完成跳转并触发 onConfirmedLeave
+      const navConfirmed = router.push({ name: 'organize' })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+      resolveUnsavedConfirm(true)
+      await navConfirmed
+      expect(router.currentRoute.value.name).toBe('organize')
+      expect(onConfirmedLeave).toHaveBeenCalledTimes(1)
+
+      // 重新置脏后卸载组件，自动清除登记并放行后续跳转
+      dirty.value = false
+      dirty.value = true
+      expect(hasUnsavedChanges.value).toBe(true)
+      app.unmount()
+      expect(hasUnsavedChanges.value).toBe(false)
+      await router.push({ name: 'memories' })
+      expect(isUnsavedConfirmOpen.value).toBe(false)
+    } finally {
+      app.unmount()
+    }
   })
 })

@@ -15,6 +15,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
@@ -224,6 +225,14 @@ const hasUnsavedChanges = computed(() => {
     form.canResolveCredentials ||
     hasPendingCustomInput.value
   )
+})
+const hasActiveUnsavedDraft = computed(() => open.value && !issued.value && hasUnsavedChanges.value)
+useUnsavedGuard(hasActiveUnsavedDraft, {
+  leavesOn: (to, from) =>
+    to.name !== from.name ||
+    to.params.tab !== from.params.tab ||
+    to.params.sub !== from.params.sub ||
+    to.query.sub !== from.query.sub,
 })
 
 function parseCustomSlug(
@@ -436,6 +445,7 @@ function closeOnce() {
         : t('settings.keys.modal.issueDesc')
     "
     :dismissible="!saving && !hasUnsavedChanges"
+    :close="!saving"
     :content="{ onOpenAutoFocus: onSlideoverOpenAutoFocus }"
     :ui="{
       content: 'max-w-[460px] sm:max-w-[460px]',

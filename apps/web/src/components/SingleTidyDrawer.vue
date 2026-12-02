@@ -39,6 +39,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
@@ -65,10 +66,7 @@ const emit = defineEmits<{
   edit: []
 }>()
 
-function openEditorForSecrets() {
-  open.value = false
-  emit('edit')
-}
+const openEditorForSecrets = () => ((open.value = false), emit('edit'))
 
 const toast = useToast()
 const queryClient = useQueryClient()
@@ -106,11 +104,9 @@ const parts = reactive({
 
 let controller: AbortController | null = null
 
-function abortInFlight() {
-  if (controller) {
-    controller.abort()
-    controller = null
-  }
+const abortInFlight = () => {
+  controller?.abort()
+  controller = null
 }
 
 function resetState() {
@@ -156,7 +152,12 @@ const hasPendingTidyPreview = computed(
   () => props.mode === 'tidy' && Boolean(tidyResult.value?.needed) && !loading.value,
 )
 const hasDirtyCards = computed(() => dirtyCardIds.value.size > 0)
-const hasUnsavedState = computed(() => hasPendingTidyPreview.value || hasDirtyCards.value)
+const hasUnsavedState = computed(
+  () => open.value && (hasPendingTidyPreview.value || hasDirtyCards.value),
+)
+useUnsavedGuard(hasUnsavedState, {
+  leavesOn: (to, from) => to.name !== from.name || to.query.id !== from.query.id,
+})
 
 function requestClose() {
   if (isBusy.value || discardConfirmOpen.value) return
@@ -171,13 +172,7 @@ function requestClose() {
   open.value = false
 }
 
-function onSlideoverOpenChange(next: boolean) {
-  if (!next) {
-    requestClose()
-    return
-  }
-  open.value = true
-}
+const onSlideoverOpenChange = (next: boolean) => (next ? (open.value = true) : requestClose())
 
 function confirmDiscardAndClose() {
   discardConfirmOpen.value = false
@@ -250,11 +245,7 @@ watch(
 
 onBeforeUnmount(() => abortInFlight())
 
-function cancelRun() {
-  abortInFlight()
-  loading.value = false
-  open.value = false
-}
+const cancelRun = () => (abortInFlight(), (loading.value = false), (open.value = false))
 
 const EMPTY_TIDY_DIFF = {
   title: false,

@@ -310,8 +310,12 @@ async function applySelected() {
     @update:open="(v) => !applying && (open = v)"
   >
     <template #body>
-      <ReadFailureNote v-if="previewQuery.isError.value" :query="previewQuery" />
-      <div v-else-if="previewQuery.isPending.value && !report" class="space-y-3">
+      <ReadFailureNote
+        v-if="previewQuery.isError.value"
+        :query="previewQuery"
+        :class="{ 'mb-3': Boolean(report) }"
+      />
+      <div v-if="previewQuery.isPending.value && !report" class="space-y-3">
         <USkeleton class="h-14 w-full" />
         <USkeleton v-for="n in 4" :key="n" class="h-20 w-full" />
       </div>

@@ -59,12 +59,16 @@ import {
   BATCH_APPLY_CHUNK_SIZE,
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
+  countSuggestionsByKind,
   formatBatchApplyToast,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
+  parseInboxIdQuery,
+  parseInboxKindQuery,
   runChunkedBatchApply,
   suggestionRiskLevel,
+  type InboxKindFilter,
   type SuggestionRiskLevel,
 } from '../organize'
 import {
@@ -92,7 +96,6 @@ import {
   writeStoredString,
 } from '../uiState'
 
-type KindFilter = 'all' | DreamSuggestionKind
 type InboxKey =
   Extract<WebMessageKey, `organize.inbox.${string}`> extends `organize.inbox.${infer K}` ? K : never
 const ti = (k: InboxKey, params?: Record<string, string | number>) =>
@@ -246,19 +249,10 @@ const scheduleSummaryText = computed(() => {
 const baseEntryOf = baseEntryOfSuggestion
 const targetTitleOf = suggestionTargetTitle
 const queueImpactText = formatSuggestionQueueImpact
-
-function isHighRisk(s: DreamSuggestionView): boolean {
-  return isHighRiskSuggestion(s)
-}
-
-function isSafeForBatch(s: DreamSuggestionView): boolean {
-  if (s.secretWarnings?.length) return false
-  return isSafeForBatchSuggestion(s)
-}
-
-function riskLevelOf(s: DreamSuggestionView): SuggestionRiskLevel {
-  return suggestionRiskLevel(s)
-}
+const isHighRisk = isHighRiskSuggestion
+const riskLevelOf = suggestionRiskLevel
+const isSafeForBatch = (s: DreamSuggestionView) =>
+  !s.secretWarnings?.length && isSafeForBatchSuggestion(s)
 
 function riskTagClass(level: SuggestionRiskLevel): string {
   if (level === 'high') return 'is-err'
@@ -274,39 +268,15 @@ const syncStateTagClass: Record<string, string> = {
 }
 
 // ---- 左侧筛选与分组队列（scopeFilter 与 kindFilter 互斥单轴） ----
-function parseKindQuery(raw: unknown): KindFilter {
-  if (typeof raw !== 'string') return 'all'
-  return (DREAM_KINDS as readonly string[]).includes(raw) ? (raw as DreamSuggestionKind) : 'all'
-}
-
-function parseIdQuery(raw: unknown): string | null {
-  if (Array.isArray(raw)) return typeof raw[0] === 'string' && raw[0].trim() ? raw[0].trim() : null
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : null
-}
-
-const kindFilter = ref<KindFilter>(parseKindQuery(route.query.kind))
+const parseKindQuery = parseInboxKindQuery
+const parseIdQuery = parseInboxIdQuery
+const kindFilter = ref<InboxKindFilter>(parseKindQuery(route.query.kind))
 const scopeFilter = ref<OrganizeScopeFilter>('all')
 const searchInput = ref('')
 
 const allReviewCount = computed(() => items.value.filter((s) => !isSafeForBatch(s)).length)
 const allSafeCount = computed(() => items.value.filter(isSafeForBatch).length)
-
-const kindCounts = computed(() => {
-  const counts: Record<KindFilter, number> = {
-    all: items.value.length,
-    tidy: 0,
-    merge_duplicates: 0,
-    link_entries: 0,
-    adjust_boot_mode: 0,
-    distill_episode: 0,
-    mark_stale: 0,
-    update: 0,
-  }
-  for (const item of items.value) {
-    counts[item.kind]++
-  }
-  return counts
-})
+const kindCounts = computed(() => countSuggestionsByKind(items.value))
 
 const nonZeroKinds = computed<OrganizeKindOption[]>(() =>
   FILTER_ORDER.filter((k) => DREAM_KINDS.includes(k) && kindCounts.value[k] > 0).map((kind) => ({
@@ -366,7 +336,7 @@ async function setScopeFilter(next: OrganizeScopeFilter) {
   kindFilter.value = 'all'
 }
 
-async function setKindFilter(next: KindFilter) {
+async function setKindFilter(next: InboxKindFilter) {
   if (next === kindFilter.value && scopeFilter.value === 'all') {
     railOpen.value = false
     return
@@ -1073,19 +1043,21 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
   }
 }
 
-async function onDismiss(id: string) {
-  if (busyId.value || batchBusy.value || batchDismissBusy.value || reorganizingId.value) return
+async function onDismiss(id: string, onError?: (msg: string) => void): Promise<boolean> {
+  if (busyId.value || batchBusy.value || batchDismissBusy.value || reorganizingId.value)
+    return false
   busyId.value = id
   try {
     await api.dismissSuggestion(id)
     advanceAfterRemoving(id)
     showInboxActionToast({ title: ti('toastDismissed'), color: 'neutral' })
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    return true
   } catch (err) {
-    showInboxActionToast({
-      title: err instanceof ApiError ? err.message : ti('toastActionFailed'),
-      color: 'error',
-    })
+    const msg = err instanceof ApiError ? err.message : ti('toastActionFailed')
+    if (onError) onError(msg)
+    else showInboxActionToast({ title: msg, color: 'error' })
+    return false
   } finally {
     busyId.value = null
   }
@@ -1135,6 +1107,7 @@ interface PendingInboxActionConfirm {
 }
 
 const pendingActionConfirm = ref<PendingInboxActionConfirm | null>(null)
+const actionConfirmError = ref<string | null>(null)
 const actionConfirmBusy = computed(
   () =>
     busyId.value !== null ||
@@ -1145,6 +1118,7 @@ const actionConfirmBusy = computed(
 
 function requestDismissConfirm(s: DreamSuggestionView) {
   if (actionConfirmBusy.value || cardRef.value?.isReviseBusy()) return
+  actionConfirmError.value = null
   pendingActionConfirm.value = {
     kind: 'dismiss_single',
     tone: 'error',
@@ -1164,6 +1138,7 @@ function requestBatchDismissConfirm() {
   const chosen = selectedSafeItems.value
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
   const count = chosen.length
+  actionConfirmError.value = null
   pendingActionConfirm.value = {
     kind: 'batch_dismiss',
     tone: 'error',
@@ -1178,6 +1153,7 @@ function requestBatchApplyAllSafeConfirm() {
   const chosen = visibleSafeItems.value.filter(isSafeForBatch)
   if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
   const count = chosen.length
+  actionConfirmError.value = null
   pendingActionConfirm.value = {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
@@ -1195,21 +1171,26 @@ function requestBatchApplyAllSafeConfirm() {
 async function confirmInboxAction() {
   const pending = pendingActionConfirm.value
   if (!pending || actionConfirmBusy.value) return
-  pendingActionConfirm.value = null
-  if (pending.kind === 'dismiss_single' && pending.suggestionId) {
-    await onDismiss(pending.suggestionId)
-  } else if (pending.kind === 'batch_dismiss') {
-    await batchDismissSelected()
-  } else if (pending.kind === 'batch_apply_all_safe') {
-    await batchApplySafe(pending.targets ?? visibleSafeItems.value)
-  }
+  actionConfirmError.value = null
+  const setErr = (msg: string) => (actionConfirmError.value = msg)
+  const ok =
+    pending.kind === 'dismiss_single' && pending.suggestionId
+      ? await onDismiss(pending.suggestionId, setErr)
+      : pending.kind === 'batch_dismiss'
+        ? await batchDismissSelected(setErr)
+        : pending.kind === 'batch_apply_all_safe'
+          ? await batchApplySafe(pending.targets ?? visibleSafeItems.value, setErr)
+          : true
+  if (ok) pendingActionConfirm.value = null
 }
 
-async function batchApplySafe(targets: readonly DreamSuggestionView[] = selectedSafeItems.value) {
+async function batchApplySafe(
+  targets: readonly DreamSuggestionView[] = selectedSafeItems.value,
+  onError?: (msg: string) => void,
+): Promise<boolean> {
   const chosen = orderSafeBatchItems(targets.filter(isSafeForBatch))
-  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) {
-    return
-  }
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value) return false
+  if (!chosen.length) return true
   batchBusy.value = true
   try {
     const byId = new Map(chosen.map((s) => [s.id, s]))
@@ -1258,56 +1239,73 @@ async function batchApplySafe(targets: readonly DreamSuggestionView[] = selected
       if (written > 0) parts.push(ti('batchStatApplied', { count: written }))
       if (satisfied > 0) parts.push(ti('batchStatSatisfied', { count: satisfied }))
       parts.push(ti('batchStatIncomplete', { count: failedTotal }))
+      const remaining = chosen.filter((s) => !appliedIds.has(s.id))
+      if (onError && remaining.length > 0) {
+        if (pendingActionConfirm.value?.kind === 'batch_apply_all_safe') {
+          pendingActionConfirm.value.targets = remaining
+        }
+        const summary = ti('toastBatchAborted', { summary: parts.join(ti('commaSeparator')) })
+        onError(written + satisfied > 0 ? `${summary} · ${errMsg}` : errMsg)
+        return false
+      }
       showInboxActionToast({
         title: ti('toastBatchAborted', { summary: parts.join(ti('commaSeparator')) }),
         description: errMsg,
         color: written + satisfied > 0 ? 'warning' : 'error',
       })
-    } else {
-      showInboxActionToast(formatBatchApplyToast(res))
+      return true
     }
+    showInboxActionToast(formatBatchApplyToast(res))
+    return true
   } catch (err) {
-    showInboxActionToast({
-      title: err instanceof ApiError ? err.message : ti('toastBatchApplyFailed'),
-      color: 'error',
-    })
+    const msg = err instanceof ApiError ? err.message : ti('toastBatchApplyFailed')
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
     void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
+    if (onError) onError(msg)
+    else showInboxActionToast({ title: msg, color: 'error' })
+    return false
   } finally {
     batchBusy.value = false
   }
 }
 
-async function batchDismissSelected() {
+async function batchDismissSelected(onError?: (msg: string) => void): Promise<boolean> {
   const chosen = selectedSafeItems.value
-  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) {
-    return
-  }
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value) return false
+  if (!chosen.length) return true
   batchDismissBusy.value = true
   try {
     const dismissedIds = new Set<string>()
     let okCount = 0
     let failCount = 0
+    let lastErr: string | null = null
     for (const s of chosen) {
       try {
         await api.dismissSuggestion(s.id)
         dismissedIds.add(s.id)
         okCount++
-      } catch {
+      } catch (err) {
+        if (err instanceof ApiError) lastErr = err.message
         failCount++
       }
     }
     advanceAfterRemovingSet(dismissedIds)
     await queryClient.invalidateQueries({ queryKey: ['inbox'] })
-    showInboxActionToast(
-      failCount === 0
-        ? { title: ti('toastBatchDismissed', { count: okCount }), color: 'neutral' }
-        : {
-            title: ti('toastBatchDismissPartial', { ok: okCount, failed: failCount }),
-            color: okCount > 0 ? 'warning' : 'error',
-          },
-    )
+    if (failCount === 0) {
+      showInboxActionToast({
+        title: ti('toastBatchDismissed', { count: okCount }),
+        color: 'neutral',
+      })
+      return true
+    }
+    const partialMsg = ti('toastBatchDismissPartial', { ok: okCount, failed: failCount })
+    if (onError && selectedSafeItems.value.length > 0) {
+      onError(okCount > 0 ? partialMsg : (lastErr ?? partialMsg))
+      return false
+    }
+    showInboxActionToast({ title: partialMsg, color: okCount > 0 ? 'warning' : 'error' })
+    return true
   } finally {
     batchDismissBusy.value = false
   }
@@ -1857,7 +1855,7 @@ onBeforeUnmount(() => {
           (reorganizingId !== null && reorganizingId !== activeSuggestion.id)
         "
         @apply="onApply"
-        @dismiss="onDismiss"
+        @dismiss="activeSuggestion && requestDismissConfirm(activeSuggestion)"
         @back="backToQueue"
         @prev="stepSuggestion(-1)"
         @next="stepSuggestion(1)"
@@ -1921,8 +1919,9 @@ onBeforeUnmount(() => {
       :action="pendingActionConfirm?.action ?? ti('actionProceed')"
       :action-icon="pendingActionConfirm?.icon"
       :busy="actionConfirmBusy"
+      :error="actionConfirmError"
       @confirm="confirmInboxAction"
-      @close="pendingActionConfirm = null"
+      @close="((pendingActionConfirm = null), (actionConfirmError = null))"
     />
   </WorkbenchShell>
 </template>
