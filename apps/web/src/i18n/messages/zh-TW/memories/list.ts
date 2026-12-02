@@ -93,6 +93,8 @@ export const zhTWMemoriesListMessages = {
   'memories.rail.globalBudgetLabel': '全域常駐預算',
   'memories.rail.pendingSuggestions': '待確認建議',
   'memories.rail.pendingCount': '{count} 條',
+  'memories.rail.hygieneCheck': '結構檢查',
+  'memories.rail.hygieneCheckTooltip': '無須對話模型，檢查重複標題、舊參照與懸空斷鏈',
   'memories.rail.previewBoot': '預覽終端載入',
 
   'memories.filter.scopeUnassigned': '無專案',

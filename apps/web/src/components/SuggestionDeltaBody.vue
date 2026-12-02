@@ -858,6 +858,10 @@ defineExpose({
   }
 }
 @media (max-height: 760px), (max-width: 767.98px) {
+  .impact-bar {
+    padding: 5px 10px;
+    gap: 4px 10px;
+  }
   .partial-row {
     gap: 6px 12px;
     padding: 4px 0 6px;

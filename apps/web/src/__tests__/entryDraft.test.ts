@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { collectCreateBootWarnings, validateEntryCreateDraft } from '../entryDraft'
+import { t } from '../i18n'
 
 describe('新建记忆草稿校验与常驻提示', () => {
   const baseDraft = {
@@ -17,7 +18,7 @@ describe('新建记忆草稿校验与常驻提示', () => {
     expect(validateEntryCreateDraft({ ...baseDraft, content: '   ' })).toBeNull()
     expect(
       validateEntryCreateDraft({ ...baseDraft, content: '   ' }, { requireContent: true }),
-    ).toBe('正文不能为空')
+    ).toBe(t('memories.capture.contentRequired'))
     expect(validateEntryCreateDraft({ ...baseDraft, topics: ['bad topic!'] })).toBeTruthy()
     expect(validateEntryCreateDraft({ ...baseDraft, validTo: '2020-01-01T00:00' })).toBeTruthy()
   })

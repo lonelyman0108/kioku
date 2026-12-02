@@ -553,9 +553,9 @@ export const theme = {
     slots: {
       root: 'pointer-coarse:min-h-9 pointer-coarse:items-center',
       container: 'pointer-coarse:min-h-9 pointer-coarse:items-center',
-      base: "relative border border-rule data-[state=unchecked]:bg-transparent p-px pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:-inset-x-1",
+      base: "relative rounded-none border border-rule data-[state=unchecked]:bg-transparent p-px pointer-coarse:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:-inset-x-1",
       thumb:
-        'bg-(--ui-text-muted) data-[state=checked]:bg-(--ui-bg) data-[state=unchecked]:bg-(--ui-text-muted)',
+        'rounded-none bg-(--ui-text-muted) data-[state=checked]:bg-(--ui-bg) data-[state=unchecked]:bg-(--ui-text-muted)',
       label: 'font-normal',
     },
     variants: {

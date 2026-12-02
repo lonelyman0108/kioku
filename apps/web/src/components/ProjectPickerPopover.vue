@@ -59,6 +59,7 @@ const searchInputProps = computed(() => ({
   placeholder: t('memories.projectPicker.searchPlaceholder'),
   icon: icons.search,
   'aria-label': t('memories.projectPicker.searchAria'),
+  ui: { base: 'max-sm:text-base/5' },
 }))
 
 const contentProps = {
@@ -86,7 +87,7 @@ const contentProps = {
     :search-input="searchInputProps"
     :content="contentProps"
     :ui="{
-      base: 'k-tree-item text-muted w-full justify-start',
+      base: 'k-tree-item text-muted hover:text-highlighted w-full justify-start px-2 py-1 text-[13px]/[1.4]',
       content: 'w-[min(17.5rem,calc(100vw-2rem))]',
     }"
   >

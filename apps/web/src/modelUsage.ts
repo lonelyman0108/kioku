@@ -3,7 +3,9 @@ import type {
   ModelKind,
   ModelPricingRule,
   ModelUsageConfigResponse,
+  ModelUsageRange,
   ModelUsageRetentionDays,
+  ModelUsageTimeseriesBucket,
 } from '@kioku/contracts'
 
 import { t } from './i18n'
@@ -194,6 +196,130 @@ export function formatEstimatedCostTotals(
     byCurrency[item.currency] = (byCurrency[item.currency] ?? 0) + item.amountMicros
   }
   return formatMultiCurrencyCost(byCurrency)
+}
+
+export const USD_TO_CNY_REFERENCE_RATE = 7.2
+
+export type UsageSubTab = 'overview' | 'logs' | 'settings'
+export type UsageKindFilter = 'all' | ModelKind
+export type UsageChartMetric = 'tokens' | 'calls' | 'cost'
+
+export function readUsageQueryString(raw: unknown): string | null {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+export function parseUsageRangeQuery(raw: unknown): ModelUsageRange {
+  const value = readUsageQueryString(raw)
+  if (value === '24h' || value === '7d' || value === '30d' || value === '90d') return value
+  return '7d'
+}
+
+export function parseUsageKindQuery(rawKind: unknown, rawModelKind: unknown): UsageKindFilter {
+  const value = readUsageQueryString(rawKind) ?? readUsageQueryString(rawModelKind)
+  if (value === 'chat_llm' || value === 'embedding') return value
+  return 'all'
+}
+
+export function hasUsageDeepLinkFilter(query: Record<string, unknown>): boolean {
+  return Boolean(
+    readUsageQueryString(query.dreamRunId) ||
+    readUsageQueryString(query.jobId) ||
+    readUsageQueryString(query.entryShortId) ||
+    readUsageQueryString(query.purpose) ||
+    readUsageQueryString(query.status),
+  )
+}
+
+export function parseUsageInitialTab(query: Record<string, unknown>): UsageSubTab {
+  const raw = readUsageQueryString(query.tab)
+  if (raw === 'overview' || raw === 'logs' || raw === 'settings') return raw
+  return hasUsageDeepLinkFilter(query) ? 'logs' : 'overview'
+}
+
+export interface ChartYAxisTick {
+  ratio: number
+  y: number
+  label: string
+}
+
+// 收集统计区间内涉及的费用币种，按 USD 优先排序供图例切换
+export function collectChartCostCurrencies(
+  costs: readonly { currency: ModelCostCurrency; amountMicros: number }[] | null | undefined,
+): ModelCostCurrency[] {
+  if (!costs || costs.length === 0) return []
+  const seen = new Set<ModelCostCurrency>()
+  for (const item of costs) {
+    if (item.currency === 'USD' || item.currency === 'CNY') seen.add(item.currency)
+  }
+  return [...seen].sort((a, b) => (a === 'USD' ? -1 : b === 'USD' ? 1 : a.localeCompare(b)))
+}
+
+// 多币种并存时按大致参考汇率折算量级挑选主币种，避免按字母序误选零头币种
+export function selectDefaultChartCurrency(
+  costs: readonly { currency: ModelCostCurrency; amountMicros: number }[] | null | undefined,
+): ModelCostCurrency {
+  if (!costs || costs.length === 0) return 'USD'
+  const totals = new Map<ModelCostCurrency, number>()
+  for (const item of costs) {
+    if (item.currency !== 'USD' && item.currency !== 'CNY') continue
+    const amount =
+      Number.isFinite(item.amountMicros) && item.amountMicros > 0 ? item.amountMicros : 0
+    totals.set(item.currency, (totals.get(item.currency) ?? 0) + amount)
+  }
+  if (totals.size === 0) return 'USD'
+  if (totals.size === 1) return [...totals.keys()][0]!
+
+  const usdWeight = (totals.get('USD') ?? 0) * USD_TO_CNY_REFERENCE_RATE
+  const cnyWeight = totals.get('CNY') ?? 0
+  if (usdWeight === 0 && cnyWeight === 0) return 'USD'
+  return cnyWeight > usdWeight ? 'CNY' : 'USD'
+}
+
+export function getBucketCostMicros(
+  bucket: Pick<
+    ModelUsageTimeseriesBucket,
+    'estimatedCosts' | 'costCurrency' | 'estimatedCostMicros'
+  >,
+  currency: ModelCostCurrency,
+): number {
+  if (bucket.estimatedCosts && bucket.estimatedCosts.length > 0) {
+    return bucket.estimatedCosts
+      .filter((item) => item.currency === currency)
+      .reduce((sum, item) => sum + item.amountMicros, 0)
+  }
+  if (bucket.costCurrency === currency) {
+    return bucket.estimatedCostMicros ?? 0
+  }
+  return 0
+}
+
+export function buildChartYAxisTicks(params: {
+  maxVal: number
+  plotH: number
+  padT: number
+  metric: UsageChartMetric
+  currency: ModelCostCurrency
+}): ChartYAxisTick[] {
+  const max = Math.max(1, params.maxVal)
+  return [0, 0.5, 1].map((ratio) => {
+    const value = max * ratio
+    const label =
+      params.metric === 'tokens'
+        ? formatCompactTokens(value)
+        : params.metric === 'calls'
+          ? formatInteger(value)
+          : formatCostMicros(Math.round(value), params.currency)
+    return { ratio, y: params.padT + params.plotH * (1 - ratio), label }
+  })
+}
+
+// 根据纵轴最长刻度字符自适应左侧留白，防止窄屏下货币符号或多位数字左裁切
+export function computeChartPadL(labels: readonly string[], compact: boolean): number {
+  const minPad = compact ? 48 : 56
+  const maxLen = labels.reduce((max, label) => Math.max(max, label.length), 0)
+  if (maxLen === 0) return minPad
+  return Math.min(72, Math.max(minPad, maxLen * 8 + 12))
 }
 
 // 按实际绘图宽度动态抽稀横轴刻度：首尾优先保留，相邻标签间距不小于最小像素阈值

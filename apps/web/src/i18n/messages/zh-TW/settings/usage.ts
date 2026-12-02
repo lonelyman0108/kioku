@@ -70,7 +70,7 @@ export const zhTWSettingsUsageMessages = {
   'settings.usage.input': '輸入',
   'settings.usage.output': '輸出',
   'settings.usage.cached': '快取',
-  'settings.usage.primaryCurrencyNote': '主幣別 {currency}',
+  'settings.usage.chartCurrencyAria': '趨勢圖幣別切換',
   'settings.usage.legendFailed': '含失敗呼叫',
   'settings.usage.chartReadoutTokens': '{label}：輸入 {input} · 輸出 {output} token',
   'settings.usage.chartReadoutCalls': '{label}：{calls} 次呼叫',

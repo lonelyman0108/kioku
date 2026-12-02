@@ -296,14 +296,11 @@ const hasCustomDraft = computed(
 )
 
 const inputSecretMatches = computed(() => findSecretMatches(rawText.value))
-const editSecretMatches = computed(() => {
-  if (step.value !== 'preview') return []
-  if (viewAction.value === 'create') return findSecretMatches(createForm.content)
-  if (viewAction.value === 'update') {
-    return findSecretMatches(draftContent.value)
-  }
-  return []
-})
+const editSecretMatches = computed(() =>
+  step.value === 'preview' && viewAction.value === 'update'
+    ? findSecretMatches(draftContent.value)
+    : [],
+)
 
 function openInlineCapture(source: 'input' | 'create' | 'draft', match: SecretMatch) {
   captureTarget.value = { source, match }

@@ -148,22 +148,29 @@ watch(
   },
 )
 
-const wideScreen = window.matchMedia('(min-width: 768px)')
+const narrowScreen = window.matchMedia('(max-width: 899.98px)')
+const compactHeaderMedia = window.matchMedia('(max-width: 479.98px)')
+const isCompactHeader = ref(compactHeaderMedia.matches)
 function closeNavOnWideScreen(event: MediaQueryListEvent) {
-  if (event.matches) navOpen.value = false
+  if (!event.matches) navOpen.value = false
+}
+function syncCompactHeader(event: MediaQueryListEvent) {
+  isCompactHeader.value = event.matches
 }
 onMounted(() => {
-  wideScreen.addEventListener('change', closeNavOnWideScreen)
+  narrowScreen.addEventListener('change', closeNavOnWideScreen)
+  compactHeaderMedia.addEventListener('change', syncCompactHeader)
   window.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
-  wideScreen.removeEventListener('change', closeNavOnWideScreen)
+  narrowScreen.removeEventListener('change', closeNavOnWideScreen)
+  compactHeaderMedia.removeEventListener('change', syncCompactHeader)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
 
 const accountButton = ref<{ $el: HTMLElement } | null>(null)
 function focusAfterNavClosed(event: Event) {
-  if (!wideScreen.matches) return
+  if (narrowScreen.matches) return
   event.preventDefault()
   accountButton.value?.$el.focus()
 }
@@ -319,7 +326,7 @@ provide(LOGOUT, logout)
             color="primary"
             variant="outline"
             :icon="icons.capture"
-            :label="t('common.quickCapture')"
+            :label="isCompactHeader ? t('common.quickCaptureShort') : t('common.quickCapture')"
             :title="t('layout.quickCaptureTitle', { shortcut: captureShortcut })"
             class="shrink-0 whitespace-nowrap"
             @click="openQuickCapture"
@@ -372,7 +379,7 @@ provide(LOGOUT, logout)
             <UButton
               size="sm"
               :icon="icons.menu"
-              :label="t('layout.navDrawerTitle')"
+              :label="isCompactHeader ? t('layout.navTriggerShort') : t('layout.navDrawerTitle')"
               color="neutral"
               variant="ghost"
               class="mobile-nav-trigger shrink-0 whitespace-nowrap"
@@ -599,8 +606,15 @@ provide(LOGOUT, logout)
   }
 }
 @media (max-width: 1023.98px) {
+  .console-header-inner {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
   .nav-link {
-    padding-inline: 8px;
+    padding-inline: 7px;
   }
   .account-trigger {
     max-width: 7.5rem;
@@ -609,7 +623,7 @@ provide(LOGOUT, logout)
     display: none;
   }
 }
-@media (max-width: 767.98px) {
+@media (max-width: 899.98px) {
   .console-header-inner {
     gap: 6px;
     padding-inline: 10px;
