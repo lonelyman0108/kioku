@@ -103,7 +103,6 @@ const diffLayout = defineModel<DiffLayoutMode>('diffLayout', { required: true })
 const reviseInstruction = defineModel<string>('reviseInstruction', { required: true })
 
 const emit = defineEmits<{
-  captureSecret: [match: SecretMatch]
   loadLatestBase: []
   toggleProposedLink: [shortId: string]
   reviseKeydown: [event: KeyboardEvent]
@@ -214,7 +213,6 @@ defineExpose({
     :edit-validation-problem="editValidationProblem"
     :known-titles="knownTitles"
     :actions-disabled="busy || disabled || reviseBusy"
-    @capture-secret="emit('captureSecret', $event)"
     @load-latest-base="emit('loadLatestBase')"
   />
 

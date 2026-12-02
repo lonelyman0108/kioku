@@ -11,22 +11,14 @@ const props = withDefaults(
     matches: readonly SecretMatch[]
     tone?: 'warning' | 'danger'
     title?: string
-    actionLabel?: string
-    disabled?: boolean
+    showCredentialsLink?: boolean
   }>(),
   {
     tone: 'warning',
     title: undefined,
-    actionLabel: undefined,
-    disabled: false,
+    showCredentialsLink: true,
   },
 )
-
-const emit = defineEmits<{
-  capture: [match: SecretMatch]
-}>()
-
-const resolvedActionLabel = computed(() => props.actionLabel ?? t('ui.secretAlert.actionLabel'))
 
 const headingText = computed(() => {
   if (props.title) return props.title
@@ -44,31 +36,33 @@ const headingText = computed(() => {
     :class="{ 'is-danger': tone === 'danger' }"
     role="status"
   >
-    <p class="secret-alert-head">
-      <UIcon :name="icons.shieldAlert" class="k-icon-15 secret-alert-icon" aria-hidden="true" />
-      <slot name="title">
-        <span>{{ headingText }}</span>
-      </slot>
-    </p>
+    <div class="secret-alert-top">
+      <p class="secret-alert-head">
+        <UIcon :name="icons.shieldAlert" class="k-icon-15 secret-alert-icon" aria-hidden="true" />
+        <slot name="title">
+          <span>{{ headingText }}</span>
+        </slot>
+      </p>
+      <UButton
+        v-if="showCredentialsLink"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        :icon="icons.credentials"
+        :to="{ name: 'credentials', query: { new: '1' } }"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="shrink-0"
+      >
+        {{ t('ui.secretAlert.openCredentials') }}
+      </UButton>
+    </div>
     <ul class="secret-match-list">
       <li v-for="(m, idx) in matches" :key="`${m.start}-${idx}`" class="secret-match-row">
         <span class="secret-match-info">
           <span class="secret-match-label">{{ localizeSecretMatchLabel(m.label) }}</span>
           <code class="secret-match-snippet font-mono">{{ maskSecretSnippet(m.match) }}</code>
         </span>
-        <slot name="action" :match="m" :index="idx">
-          <UButton
-            type="button"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="icons.credentials"
-            :disabled="disabled"
-            @click="emit('capture', m)"
-          >
-            {{ resolvedActionLabel }}
-          </UButton>
-        </slot>
       </li>
     </ul>
   </div>
@@ -88,10 +82,18 @@ const headingText = computed(() => {
   border-color: var(--ui-error);
   background: color-mix(in srgb, var(--ui-error) 6%, var(--ui-bg));
 }
+.secret-alert-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .secret-alert-head {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  min-width: 0;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.5;

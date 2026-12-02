@@ -56,13 +56,6 @@ export const zhTWSettingsAccountMessages = {
   'settings.account.kickedOthersPartialError':
     '已下線 {succeeded} 台，仍有 {failed} 台未能下線，請重試',
 
-  'settings.account.versionSection': '服務版本',
-  'settings.account.copyBuildInfo': '複製建置資訊',
-  'settings.account.buildInfoCopied': '已複製建置資訊',
-  'settings.account.currentVersion': '目前版本',
-  'settings.account.commit': '提交',
-  'settings.account.builtAt': '建置時間',
-
   'settings.account.revokeOneTitle': '下線裝置「{device}」？',
   'settings.account.revokeOneConsequence1':
     '來自 {address} 的登入工作階段將立即失效，須重新輸入密碼登入。',

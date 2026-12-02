@@ -59,13 +59,6 @@ export const enSettingsAccountMessages = {
   'settings.account.kickedOthersPartialError':
     'Signed out {succeeded}; {failed} could not be signed out. Try again.',
 
-  'settings.account.versionSection': 'Service Version',
-  'settings.account.copyBuildInfo': 'Copy build info',
-  'settings.account.buildInfoCopied': 'Build info copied',
-  'settings.account.currentVersion': 'Version',
-  'settings.account.commit': 'Commit',
-  'settings.account.builtAt': 'Built',
-
   'settings.account.revokeOneTitle': 'Sign out "{device}"?',
   'settings.account.revokeOneConsequence1':
     'The session from {address} will end immediately and require a password to sign in again.',

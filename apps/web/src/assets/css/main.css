@@ -252,7 +252,7 @@
   a,
   button,
   summary,
-  [tabindex]:not(.k-splitter),
+  [tabindex],
   [role='button'],
   [role='tab'],
   [role='menuitem']

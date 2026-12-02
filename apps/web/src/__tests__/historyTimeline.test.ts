@@ -461,8 +461,6 @@ describe('MemoryHistoryTimeline 渲染行为', () => {
       isDeleted: false,
       focusEventId: null,
       activeItemId: 30,
-      activePreviousItemId: 20,
-      activeHasSnapshot: true,
       customBaseItemId: null,
       availableChangeTypes: availableHistoryChangeTypes(list, metaMap),
       search: '',
@@ -473,7 +471,7 @@ describe('MemoryHistoryTimeline 渲染行为', () => {
     expect(withArchiveHtml).toContain('k-micro-tab')
     expect(withArchiveHtml).toContain('归档')
     expect(withArchiveHtml).toContain('Agent / Antigravity (HUAWEI-PC)')
-    expect(withArchiveHtml).toContain('设为基准')
+    expect(withArchiveHtml).not.toContain('tl-pin-base')
     expect(withArchiveHtml).not.toContain('lfb-pills-row')
 
     const filteredHtml = await renderTimeline({
@@ -487,8 +485,6 @@ describe('MemoryHistoryTimeline 渲染行为', () => {
       isDeleted: false,
       focusEventId: null,
       activeItemId: 30,
-      activePreviousItemId: 20,
-      activeHasSnapshot: true,
       customBaseItemId: null,
       availableChangeTypes: availableHistoryChangeTypes(list, metaMap),
       search: '',

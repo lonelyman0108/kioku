@@ -8,7 +8,6 @@ export const enMemoriesCaptureMessages = {
   'memories.capture.patchNoop': 'No changes needed',
   'memories.capture.sectionEndOption': '## {heading} (end of section)',
   'memories.capture.docEndOption': 'End of document',
-  'memories.capture.credReplacedToast': 'Saved as credential and replaced with {placeholder}',
   'memories.capture.listSep': ', ',
   'memories.capture.warnSep': '; ',
   'memories.capture.missingLinks': 'Missing links: {list}',
@@ -79,8 +78,6 @@ export const enMemoriesCaptureMessages = {
     'e.g. Clarify this applies only to home-24, narrow environment to home-24, and update summary…',
   'memories.capture.inputPlaceholderCapture':
     'e.g. Prefer Markdown tables for trade-off comparisons, listing pros and costs…',
-  'memories.capture.saveAsCred': 'Save as credential',
-  'memories.capture.saveAsCredCount': 'Save as credential ({count})',
   'memories.capture.manualFallbackNote':
     'No chat model is configured. Switched to appending directly to a section or the end.',
   'memories.capture.versionTag': 'Version {version}',
@@ -117,8 +114,6 @@ export const enMemoriesCaptureMessages = {
   'memories.capture.switchToAppend': 'Switch to append',
   'memories.capture.applyRefine': 'Apply revision',
   'memories.capture.applyMerge': 'Merge update',
-  'memories.capture.inlineCredModalTitle': 'Save as managed credential & replace',
-  'memories.capture.inlineCredModalAction': 'Save & replace',
   'memories.capture.plainConfirmTitleLlm': 'Send plaintext to the chat model?',
   'memories.capture.plainConfirmTitleSearch': 'Continue searching with plaintext?',
   'memories.capture.plainConfirmDetected':

@@ -7,13 +7,13 @@ import {
   type BootMode,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { collectCreateBootWarnings } from '../entryDraft'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels } from '../labels'
-import { findSecretMatches, type SecretMatch } from '../secretHint'
+import { findSecretMatches } from '../secretHint'
 import { earliestValidTo } from '../time'
 import { analyzeTitleHint } from '../titleHint'
 import MemoryContent from './MemoryContent.vue'
@@ -35,7 +35,6 @@ const props = withDefaults(
     contentRows?: number
     contentMaxRows?: number
     contentPlaceholder?: string
-    secretActionLabel?: string
     flushNotes?: boolean
   }>(),
   {
@@ -50,7 +49,6 @@ const props = withDefaults(
     contentRows: 6,
     contentMaxRows: 16,
     contentPlaceholder: undefined,
-    secretActionLabel: undefined,
     flushNotes: false,
   },
 )
@@ -66,11 +64,6 @@ const scope = defineModel<SceneScopeValue>('scope', { required: true })
 const attrsOpen = defineModel<boolean>('attrsOpen', { default: false })
 const contentTab = defineModel<'edit' | 'preview'>('contentTab', { default: 'edit' })
 
-const emit = defineEmits<{
-  captureSecret: [match: SecretMatch]
-}>()
-
-const contentInputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const minValidTo = ref(earliestValidTo())
 
 const CONTENT_TAB_OPTIONS = computed<{ value: 'edit' | 'preview'; label: string; icon: string }[]>(
@@ -129,27 +122,11 @@ function applyCleanTitle() {
   title.value = split.cleanTitle
 }
 
-function insertSnippetAtCursor(snippet: string) {
-  const el = contentInputRef.value?.textareaRef
-  if (!el) {
-    content.value = content.value ? `${content.value}\n${snippet}` : snippet
-    return
-  }
-  const start = el.selectionStart ?? content.value.length
-  const end = el.selectionEnd ?? start
-  content.value = `${content.value.slice(0, start)}${snippet}${content.value.slice(end)}`
-  void nextTick(() => {
-    el.focus()
-    const pos = start + snippet.length
-    el.setSelectionRange(pos, pos)
-  })
-}
-
 function refreshMinValidTo() {
   minValidTo.value = earliestValidTo()
 }
 
-defineExpose({ insertSnippetAtCursor, refreshMinValidTo })
+defineExpose({ refreshMinValidTo })
 </script>
 
 <template>
@@ -242,12 +219,7 @@ defineExpose({ insertSnippetAtCursor, refreshMinValidTo })
     />
   </UFormField>
 
-  <SecretAlertBox
-    :matches="secretMatches"
-    :action-label="secretActionLabel"
-    :disabled="disabled"
-    @capture="emit('captureSecret', $event)"
-  />
+  <SecretAlertBox :matches="secretMatches" />
 
   <div class="space-y-1.5">
     <div class="content-head">
@@ -268,7 +240,6 @@ defineExpose({ insertSnippetAtCursor, refreshMinValidTo })
     </div>
     <UTextarea
       v-if="!showPreviewTabs || contentTab === 'edit'"
-      ref="contentInputRef"
       v-model="content"
       name="content"
       :rows="contentRows"

@@ -655,17 +655,9 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
 <template>
   <WorkbenchShell
     v-model:rail-open="railOpen"
-    storage-key="kioku:memories-list-width"
-    :default-width="336"
-    :min-width="280"
-    :compact-min-width="256"
-    :max-width="520"
-    :main-min-width="520"
-    :compact-main-min-width="480"
     :fullscreen="isFullscreen"
     :mobile-pane="selectedId ? 'main' : 'list'"
     :rail-title="t('memories.page.railTitle')"
-    :splitter-label="t('memories.page.splitterLabel')"
     :main-label="t('memories.page.mainLabel')"
   >
     <template #rail="{ closeRail }">

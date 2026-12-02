@@ -451,16 +451,8 @@ onBeforeUnmount(() => {
 <template>
   <WorkbenchShell
     v-model:rail-open="railOpen"
-    storage-key="kioku:credentials-list-width"
-    :default-width="336"
-    :min-width="280"
-    :compact-min-width="256"
-    :max-width="520"
-    :main-min-width="520"
-    :compact-main-min-width="480"
     :mobile-pane="hasSelection ? 'main' : 'list'"
     :rail-title="t('credentials.shell.railTitle')"
-    :splitter-label="t('credentials.shell.splitterLabel')"
     :list-label="t('credentials.shell.listLabel')"
     :main-label="t('credentials.shell.mainLabel')"
   >

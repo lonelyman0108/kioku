@@ -78,8 +78,6 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.editAndSaveSecret': '前往編輯並轉存',
   'organize.card.editAndReplace': '編輯並替換',
   'organize.card.newCredential': '新建憑證',
-  'organize.card.captureModalTitle': '轉存為託管憑證並替換',
-  'organize.card.captureModalAction': '儲存並替換',
   'organize.card.secretConfirmTitle': '仍套用含疑似明文憑證的建議？',
   'organize.card.secretConfirmAction': '仍以明文套用',
   'organize.card.secretConfirmConsequence1One':
@@ -150,7 +148,6 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.toastCancelledRevise': '已取消按說明修訂',
   'organize.card.toastRevisedDraft': '已產生修訂草稿，請核對預覽後儲存套用',
   'organize.card.reviseFailed': '按說明修訂失敗，請重試',
-  'organize.card.toastSecretReplaced': '已轉存並替換為 {placeholder}',
   'organize.card.invalidTitle': '標題格式有誤',
   'organize.card.invalidSummary': '現行概要格式有誤',
   'organize.card.invalidDisclosure': '召回時機格式有誤',

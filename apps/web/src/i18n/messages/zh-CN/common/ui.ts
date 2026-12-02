@@ -42,8 +42,6 @@ export const zhCNCommonUiMessages = {
   'ui.hint.defaultLabel': '说明',
 
   'ui.workbench.railTitle': '目录与筛选',
-  'ui.workbench.splitterLabel': '拖动调节列表与详情宽度',
-  'ui.workbench.splitterTitle': '拖动调节宽度，双击重置默认',
   'ui.workbench.mainLabel': '详情',
 
   'ui.settingsPane.probeOk': '连接正常（{latencyMs} ms{dims}{suffix}）',
@@ -53,7 +51,7 @@ export const zhCNCommonUiMessages = {
   'ui.settingsPane.probeTestFailed': '测试失败',
   'ui.settingsPane.usageLink': '调用与用量',
 
-  'ui.secretAlert.actionLabel': '转存为凭据并替换',
+  'ui.secretAlert.openCredentials': '前往凭据管理',
   'ui.secretAlert.dangerHeading':
     '检测到 {count} 处疑似明文凭据，建议先转存为托管凭据并用占位符替换',
   'ui.secretAlert.warningHeading':

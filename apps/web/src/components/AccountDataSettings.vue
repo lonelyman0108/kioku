@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import {
   ChangePasswordRequest,
-  COMMIT_SHA,
   DISPLAY_NAME_MAX,
   DisplayName,
-  formatBuildInfoText,
   LOCALE_NATIVE_NAMES,
   localizeContractMessage,
-  parseVersionDisplay,
   SUPPORTED_LOCALES,
   type InboxResponse,
   type Locale,
@@ -20,7 +17,6 @@ import { computed, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import { useCopy } from '../composables/useCopy'
 import { useLogout } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
 import { useI18n } from '../i18n'
@@ -41,23 +37,8 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
 const logout = useLogout()
-const copy = useCopy()
 const { t, locale, preference: localePreference, setPreference } = useI18n()
 
-const versionDisplay = computed(() => {
-  const raw = me.data.value?.version?.trim()
-  return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
-})
-const fullCommit = computed(() => {
-  const raw = me.data.value?.commit?.trim()
-  return raw && COMMIT_SHA.test(raw) ? raw.toLowerCase() : null
-})
-const builtAtIso = computed(() => me.data.value?.builtAt?.trim() || null)
-const builtAtText = computed(() => {
-  const iso = builtAtIso.value
-  if (!iso) return null
-  return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
-})
 const profileProperties = computed<Property[][]>(() => [
   [{ key: 'username', label: t('settings.account.username'), mono: true }],
   [{ key: 'displayName', label: t('settings.account.displayName') }],
@@ -66,27 +47,6 @@ const languageProperties = computed<Property[][]>(() => [
   [{ key: 'displayLanguage', label: t('settings.account.displayLanguage') }],
   [{ key: 'instanceLanguage', label: t('settings.account.instanceLanguage') }],
 ])
-const versionProperties = computed<Property[][]>(() => [
-  [{ key: 'currentVersion', label: t('settings.account.currentVersion') }],
-  [{ key: 'commit', label: t('settings.account.commit') }],
-  [{ key: 'builtAt', label: t('settings.account.builtAt') }],
-])
-
-function copyBuildInfo() {
-  const raw = me.data.value?.version?.trim()
-  if (!raw) return
-  void copy(
-    formatBuildInfoText(
-      {
-        version: raw,
-        commit: me.data.value?.commit,
-        builtAt: me.data.value?.builtAt,
-      },
-      locale.value,
-    ),
-    { success: t('settings.account.buildInfoCopied') },
-  )
-}
 
 // 语言与区域
 const localeQuery = useQuery({
@@ -682,59 +642,6 @@ defineExpose({ onInstanceLocaleChange })
       </ul>
     </section>
 
-    <!-- 服务版本 -->
-    <section v-if="versionDisplay" class="k-section">
-      <SectionHeading :title="t('settings.account.versionSection')" :icon="icons.info" :level="2">
-        <template #actions>
-          <UButton
-            type="button"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="icons.copy"
-            class="shrink-0 whitespace-nowrap"
-            @click="copyBuildInfo"
-          >
-            {{ t('settings.account.copyBuildInfo') }}
-          </UButton>
-        </template>
-      </SectionHeading>
-      <PropertyList
-        :groups="versionProperties"
-        density="compact"
-        label-width="minmax(7.5rem, max-content)"
-      >
-        <template #currentVersion>
-          <div class="version-value-row">
-            <code class="version-full font-mono">{{ versionDisplay.fullVersion }}</code>
-            <span
-              v-if="versionDisplay.badge && versionDisplay.badge !== versionDisplay.shortCommit"
-              class="k-tag font-mono"
-              :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
-            >
-              <span>{{ versionDisplay.badge }}</span>
-            </span>
-          </div>
-        </template>
-        <template #commit>
-          <code
-            v-if="versionDisplay.shortCommit"
-            class="version-full font-mono"
-            :title="fullCommit ?? versionDisplay.shortCommit"
-          >
-            {{ versionDisplay.shortCommit }}
-          </code>
-          <span v-else class="text-muted">—</span>
-        </template>
-        <template #builtAt>
-          <time v-if="builtAtIso && builtAtText" :datetime="builtAtIso" :title="builtAtIso">
-            {{ builtAtText }}
-          </time>
-          <span v-else class="text-muted">—</span>
-        </template>
-      </PropertyList>
-    </section>
-
     <ConsequenceModal
       :open="revokingSession !== null"
       :title="t('settings.account.revokeOneTitle', { device: revokingSession?.uaLabel ?? '' })"
@@ -793,17 +700,6 @@ defineExpose({ onInstanceLocaleChange })
   font-size: 14px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
-}
-.version-value-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.version-full {
-  font-size: 13px;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
 }
 .profile-inline-form {
   display: flex;

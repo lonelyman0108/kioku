@@ -11,19 +11,15 @@ import {
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
-  dedupeSlug,
   deriveCredentialSlug,
   formatCredentialPlaceholder,
   maskSecretSnippet,
-  replaceMatchAtRange,
   resolveVisibleCreateProblem,
-  suggestCapturePreset,
   validateCredentialCreateForm,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
 import { credentialFieldLabel } from '../labels'
-import { findSecretMatches } from '../secretHint'
 
 describe('凭据编辑载荷与未加载字段保护', () => {
   const dbCred = {
@@ -243,10 +239,9 @@ describe('凭据辅助函数', () => {
     expect(canKeyAccessCredential(emptyRealmKey, { allowedRealms: ['work'] })).toBe(false)
   })
 
-  it('自动推导标识、去重、脱敏片段、占位符与 POSIX 安全命令行注入示例', () => {
+  it('自动推导标识、脱敏片段、占位符、已知场域集合与 POSIX 安全命令行注入示例', () => {
     expect(deriveCredentialSlug('GitHub Personal Token')).toBe('github-personal-token')
     expect(deriveCredentialSlug('生产数据库主库')).toBe('prod-db-pg-main')
-    expect(dedupeSlug('github-token', ['github-token', 'github-token-2'])).toBe('github-token-3')
 
     const pg = `postgres://admin:${'s3cr3tP@ss'}@db.example.com:5432/kioku`
     expect(maskSecretSnippet(pg)).toBe('postgres://admin:***@db.example.com:5432')
@@ -269,27 +264,6 @@ describe('凭据辅助函数', () => {
     expect(buildKiokuRunCommand(numericSlugMeta, 'api_secret')).toBe(
       'kioku run -e CRED_1PASSWORD_CLI_API_SECRET=1password-cli#api_secret -- env',
     )
-  })
-
-  it('根据明文匹配结果推断模板，重复明文精准替换原区间并在偏移失效时安全回退', () => {
-    const token = `${'ghp_'}${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4'}`
-    const source = `主令牌 ${token} 与备令牌 ${token}`
-    const matches = findSecretMatches(source)
-    expect(matches).toHaveLength(2)
-
-    const preset = suggestCapturePreset(matches[0]!, matches[0]!.match, ['github-token'])
-    expect(preset.kind).toBe('api')
-    expect(preset.slug).toBe('github-token-2')
-    expect(preset.field).toBe('token')
-
-    // 精准替换第二处重复明文，保留第一处不动
-    const secondReplaced = replaceMatchAtRange(source, matches[1]!, '{{cred:backup-token}}')
-    expect(secondReplaced).toBe(`主令牌 ${token} 与备令牌 {{cred:backup-token}}`)
-
-    // 原文前方被插入文字导致偏移失效时，安全回退至首个精确文本匹配
-    const shifted = `补充说明：${source}`
-    const fallbackReplaced = replaceMatchAtRange(shifted, matches[0]!, '{{cred:github-token-2}}')
-    expect(fallbackReplaced).toBe(`补充说明：主令牌 {{cred:github-token-2}} 与备令牌 ${token}`)
 
     expect(collectKnownRealms([{ allowedRealms: ['ops'] }], [{ allowedRealms: ['lab'] }])).toEqual([
       'lab',

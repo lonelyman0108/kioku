@@ -30,7 +30,6 @@ export const enCredentialsMessages = {
     'Master key KIOKU_MASTER_KEY is not configured. Encrypted credentials cannot be created or read.',
 
   'credentials.shell.railTitle': 'Filter credentials',
-  'credentials.shell.splitterLabel': 'Drag to resize list and detail panes',
   'credentials.shell.listLabel': 'Credential list',
   'credentials.shell.mainLabel': 'Credential details',
   'credentials.list.searchPlaceholder': 'Search name, identifier, or notes…',
@@ -188,59 +187,15 @@ export const enCredentialsMessages = {
   'credentials.diff.touchedCountOne': '1 change',
   'credentials.diff.touchedCountMany': '{count} changes',
 
-  'credentials.capture.defaultTitle': 'Save as managed credential',
-  'credentials.capture.defaultAction': 'Save & replace',
-  'credentials.capture.noMasterKey':
-    'Master key KIOKU_MASTER_KEY is not configured. Encrypted credentials cannot be created or updated.',
-  'credentials.capture.saveModeLabel': 'Credential save mode',
-  'credentials.capture.modeNew': 'New credential',
-  'credentials.capture.modeAppend': 'Append to existing',
-  'credentials.capture.namePlaceholder': 'e.g. Production database',
-  'credentials.capture.slugPlaceholder': 'e.g. prod-db',
-  'credentials.capture.slugCollisionBefore': 'A credential with identifier ',
-  'credentials.capture.slugCollisionAfter':
-    ' ({label}) already exists. Choose another identifier or append as a new field.',
-  'credentials.capture.appendToThis': 'Append to this credential',
-  'credentials.capture.fieldNameLabel': 'Field name',
-  'credentials.capture.fieldNamePlaceholder': 'e.g. token / password / url / value',
-  'credentials.capture.scopedHint':
-    'Only access keys permitted for the selected realms with credential resolution enabled can resolve this.',
-  'credentials.capture.targetLabel': 'Target credential',
-  'credentials.capture.targetOptionLabel': '{label} ({slug})',
-  'credentials.capture.appendFieldPlaceholder': 'e.g. password / api_secret',
-  'credentials.capture.overwriteBefore': 'Target credential already contains field ',
-  'credentials.capture.overwriteAfter': '. Saving will overwrite its current value.',
-  'credentials.capture.valueLabel': 'Credential value',
-  'credentials.capture.markSecret': 'Mark as secret field',
-  'credentials.capture.valuePlaceholder': 'Enter value to store encrypted',
-  'credentials.capture.placeholderPreviewBefore': 'Placeholder after saving: ',
-  'credentials.capture.placeholderPreviewAfter': '.',
-
-  'credentials.preset.sshPrivateKey': 'SSH private key',
-  'credentials.preset.database': 'Database connection',
-  'credentials.preset.githubToken': 'GitHub token',
-  'credentials.preset.awsAccess': 'AWS access credential',
-  'credentials.preset.slackToken': 'Slack token',
-  'credentials.preset.openaiService': 'OpenAI service credential',
-  'credentials.preset.anthropicService': 'Anthropic service credential',
-  'credentials.preset.kiokuService': 'Kioku service credential',
-  'credentials.preset.apiAuthToken': 'API auth token',
-
-  'credentials.validation.noMasterKeyCreate':
-    'Master key KIOKU_MASTER_KEY is not configured; cannot create encrypted credentials',
   'credentials.validation.noMasterKeySave':
     'Master key KIOKU_MASTER_KEY is not configured; cannot save encrypted credentials',
   'credentials.validation.labelRequired': 'Please enter a credential name',
   'credentials.validation.slugInvalid': 'Invalid identifier format',
-  'credentials.validation.slugExists': 'Credential identifier {slug} already exists',
-  'credentials.validation.fieldNameInvalid': 'Invalid field name format',
   'credentials.validation.fieldKeyInvalid': 'Invalid field key format',
-  'credentials.validation.valueRequired': 'Please enter a credential value',
   'credentials.validation.realmRequired':
     'Select at least one allowed realm, or switch to Unrestricted',
   'credentials.validation.realmInvalid':
     'Only lowercase letters, digits, CJK characters, ., -, and _ are allowed',
-  'credentials.validation.targetRequired': 'Please select a target credential',
   'credentials.validation.missingCustomFieldValue': 'Please enter a value for custom field {name}',
   'credentials.validation.duplicateFieldKey': 'Duplicate field key {name}',
   'credentials.validation.atLeastOneField': 'Keep at least one non-empty credential field',
@@ -248,7 +203,6 @@ export const enCredentialsMessages = {
 
   'credentials.toast.saved': 'Saved credential {slug}',
   'credentials.toast.updated': 'Updated credential {slug}',
-  'credentials.toast.updatedField': 'Updated credential {slug}#{field}',
   'credentials.toast.realmsUpdated': 'Updated allowed realms',
 
   'credentials.error.loadPlainFailed': 'Failed to load non-sensitive fields',

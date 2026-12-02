@@ -186,7 +186,6 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.toastBatchDismissed': '已批次忽略 {count} 條建議',
   'organize.inbox.toastBatchDismissPartial': '批次忽略完成：成功 {ok} 條，失敗 {failed} 條',
   'organize.inbox.shellRailTitle': '目錄與排程',
-  'organize.inbox.shellSplitterLabel': '拖曳調整佇列與審校台寬度',
   'organize.inbox.shellListLabel': '待確認建議佇列',
   'organize.inbox.shellMainLabel': '建議審校工作台',
   'organize.inbox.searchPlaceholder': '篩選建議標題、類型或摘要…',

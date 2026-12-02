@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import {
-  COMMIT_SHA,
-  formatBuildInfoText,
   parseVersionDisplay,
   type ModelKind,
   type ModelRef,
@@ -12,19 +10,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { api } from '../api/endpoints'
+import AboutSettings from '../components/AboutSettings.vue'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
 import DataTransferPanel from '../components/DataTransferPanel.vue'
 import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ModelUsageSettings from '../components/ModelUsageSettings.vue'
-import PropertyList, { type Property } from '../components/ui/PropertyList.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
-import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
-import { activeLocale, t } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
-import { formatTime } from '../time'
 
 const route = useRoute()
 const router = useRouter()
@@ -199,67 +195,22 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
         icon: icons.archive,
         meta: null,
       },
+      {
+        value: 'about',
+        label: t('settings.page.navAbout'),
+        icon: icons.info,
+        meta: null,
+      },
     ],
   },
 ])
 
 const flatNavItems = computed(() => navGroups.value.flatMap((group) => group.items))
 
-const copy = useCopy()
-const versionPopoverOpen = ref(false)
 const versionDisplay = computed(() => {
   const raw = me.data.value?.version?.trim()
   return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
 })
-const fullCommit = computed(() => {
-  const raw = me.data.value?.commit?.trim()
-  return raw && COMMIT_SHA.test(raw) ? raw.toLowerCase() : null
-})
-const builtAtIso = computed(() => me.data.value?.builtAt?.trim() || null)
-const builtAtText = computed(() => {
-  const iso = builtAtIso.value
-  if (!iso) return null
-  return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
-})
-const buildInfoGroups = computed<Property[][]>(() => {
-  const display = versionDisplay.value
-  if (!display) return []
-  return [
-    [
-      {
-        key: 'version',
-        label: t('settings.page.buildVersion'),
-        value: display.fullVersion,
-        mono: true,
-      },
-      {
-        key: 'commit',
-        label: t('settings.page.buildCommit'),
-        mono: true,
-      },
-      {
-        key: 'builtAt',
-        label: t('settings.page.buildTime'),
-      },
-    ],
-  ]
-})
-
-function copyBuildInfo() {
-  const raw = me.data.value?.version?.trim()
-  if (!raw) return
-  void copy(
-    formatBuildInfoText(
-      {
-        version: raw,
-        commit: me.data.value?.commit,
-        builtAt: me.data.value?.builtAt,
-      },
-      activeLocale.value,
-    ),
-    { success: t('settings.page.buildInfoCopied') },
-  )
-}
 
 const modelsDirty = ref(false)
 const usageDirty = ref(false)
@@ -368,98 +319,16 @@ function selectSection(next: SettingsSection) {
             </template>
           </div>
           <footer v-if="versionDisplay" class="rail-foot-min">
-            <UPopover
-              v-model:open="versionPopoverOpen"
-              :content="{ side: 'top', align: 'start', sideOffset: 6 }"
-            >
-              <button
-                type="button"
-                class="version-trigger"
-                :title="versionDisplay.fullVersion"
-                :aria-label="t('settings.page.versionAria')"
-                :aria-expanded="versionPopoverOpen"
+            <div class="version-static" :title="versionDisplay.fullVersion">
+              <span class="version-primary font-mono">{{ versionDisplay.primary }}</span>
+              <span
+                v-if="versionDisplay.badge"
+                class="k-tag version-badge font-mono"
+                :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
               >
-                <span class="inline-flex min-w-0 items-center gap-1.5">
-                  <span class="version-primary font-mono">{{ versionDisplay.primary }}</span>
-                  <span
-                    v-if="versionDisplay.badge"
-                    class="k-tag version-badge font-mono"
-                    :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
-                  >
-                    {{ versionDisplay.badge }}
-                  </span>
-                </span>
-                <UIcon :name="icons.info" class="k-icon-13 version-info-icon" aria-hidden="true" />
-              </button>
-
-              <template #content>
-                <div class="k-popover w-[min(21rem,calc(100vw-2rem))]">
-                  <div class="k-popover-head">
-                    <span
-                      class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
-                    >
-                      <UIcon :name="icons.info" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-                      <span>{{ t('settings.page.buildInfoTitle') }}</span>
-                    </span>
-                    <span
-                      v-if="versionDisplay.badge"
-                      class="k-tag font-mono"
-                      :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
-                      :title="versionDisplay.badge"
-                    >
-                      <span>{{ versionDisplay.badge }}</span>
-                    </span>
-                  </div>
-                  <div class="k-popover-body">
-                    <PropertyList
-                      :groups="buildInfoGroups"
-                      density="compact"
-                      :divided="false"
-                      stack="never"
-                      label-width="minmax(4rem, max-content)"
-                      class="build-info-props"
-                    >
-                      <template #version>
-                        <span class="text-highlighted">{{ versionDisplay.fullVersion }}</span>
-                      </template>
-                      <template #commit>
-                        <span
-                          v-if="versionDisplay.shortCommit"
-                          class="text-highlighted"
-                          :title="fullCommit ?? versionDisplay.shortCommit"
-                        >
-                          {{ versionDisplay.shortCommit }}
-                        </span>
-                        <span v-else class="text-muted">—</span>
-                      </template>
-                      <template #builtAt>
-                        <time
-                          v-if="builtAtIso && builtAtText"
-                          class="text-highlighted"
-                          :datetime="builtAtIso"
-                          :title="builtAtIso"
-                        >
-                          {{ builtAtText }}
-                        </time>
-                        <span v-else class="text-muted">—</span>
-                      </template>
-                    </PropertyList>
-                  </div>
-                  <div class="k-popover-foot">
-                    <UButton
-                      type="button"
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      :icon="icons.copy"
-                      @click="copyBuildInfo"
-                    >
-                      {{ t('settings.page.copyBuildInfo') }}
-                    </UButton>
-                  </div>
-                </div>
-              </template>
-            </UPopover>
+                {{ versionDisplay.badge }}
+              </span>
+            </div>
           </footer>
         </aside>
 
@@ -513,6 +382,7 @@ function selectSection(next: SettingsSection) {
           />
           <ModelUsageSettings v-else-if="section === 'usage'" v-model:dirty="usageDirty" />
           <AccountDataSettings v-else-if="section === 'account'" v-model:dirty="accountDirty" />
+          <AboutSettings v-else-if="section === 'about'" />
           <DataTransferPanel v-else v-model:dirty="transferDirty" />
         </div>
       </div>
@@ -578,27 +448,14 @@ function selectSection(next: SettingsSection) {
   flex: none;
   border-top: 1px solid var(--ui-border);
 }
-.version-trigger {
+.version-static {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  width: 100%;
   padding: 9px 12px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--ui-text-dimmed);
-  text-align: left;
-  cursor: pointer;
-}
-.version-trigger:hover,
-.version-trigger[aria-expanded='true'] {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.version-trigger:focus-visible {
-  outline: 2px solid var(--ui-rule);
-  outline-offset: -2px;
 }
 .version-primary {
   min-width: 0;
@@ -611,18 +468,6 @@ function selectSection(next: SettingsSection) {
   min-height: 18px;
   padding: 0 5px;
   line-height: 1.3;
-}
-.version-info-icon {
-  color: var(--ui-text-dimmed);
-}
-.version-trigger:hover .version-info-icon,
-.version-trigger[aria-expanded='true'] .version-info-icon {
-  color: var(--ui-text-muted);
-}
-@media (pointer: coarse) {
-  .version-trigger {
-    min-height: 36px;
-  }
 }
 .settings-mobile-nav-wrap {
   display: none;
@@ -740,9 +585,5 @@ function selectSection(next: SettingsSection) {
     gap: 4px;
     font-size: 12px;
   }
-}
-.build-info-props :deep(.prop-dd) {
-  font-size: 13px;
-  line-height: 1.5;
 }
 </style>

@@ -70,8 +70,12 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
       '设置 · 调用与用量',
       '设置 · 账号与登录设备',
       '设置 · 备份与迁移',
+      '设置 · 关于',
       '浏览器授权',
     ])
+
+    const aboutItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 关于')
+    expect(aboutItem?.to).toEqual({ name: 'settings', params: { tab: 'about' } })
 
     const modelsItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 模型库')
     const routingItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 功能选用')
