@@ -67,6 +67,12 @@ const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
 const searchInput = ref('')
 const railOpen = ref(false)
 
+watch(knownTags, (tags) => {
+  if (tagFilter.value !== null && !tags.includes(tagFilter.value)) {
+    tagFilter.value = null
+  }
+})
+
 function textQuery(key: string): string | null {
   const v = route.query[key]
   return typeof v === 'string' && v.trim() ? v.trim() : null

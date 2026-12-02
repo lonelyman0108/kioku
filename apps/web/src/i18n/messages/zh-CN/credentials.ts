@@ -174,6 +174,7 @@ export const zhCNCredentialsMessages = {
   'credentials.validation.fieldKeyInvalid': '字段键名格式有误',
   'credentials.validation.realmRequired': '请至少选择一个允许场域，或切换为不限场域',
   'credentials.validation.realmInvalid': '仅支持小写字母、数字、中文、.、- 或 _',
+  'credentials.validation.realmsMax': '允许场域最多 {max} 个',
   'credentials.validation.tagsMax': '标签最多 {max} 个',
   'credentials.validation.missingFieldValue': '请填写字段 {name} 的值',
   'credentials.validation.duplicateFieldKey': '字段键名 {name} 重复',

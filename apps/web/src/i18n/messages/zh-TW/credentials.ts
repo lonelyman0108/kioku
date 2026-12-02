@@ -176,6 +176,7 @@ export const zhTWCredentialsMessages = {
   'credentials.validation.fieldKeyInvalid': '欄位鍵名格式有誤',
   'credentials.validation.realmRequired': '請至少選擇一個允許場域，或切換為不限場域',
   'credentials.validation.realmInvalid': '僅支援小寫字母、數字、中文、.、- 或 _',
+  'credentials.validation.realmsMax': '允許場域最多 {max} 個',
   'credentials.validation.tagsMax': '標籤最多 {max} 個',
   'credentials.validation.missingFieldValue': '請填寫欄位 {name} 的值',
   'credentials.validation.duplicateFieldKey': '欄位鍵名 {name} 重複',

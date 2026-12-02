@@ -191,6 +191,7 @@ export const enCredentialsMessages = {
     'Select at least one allowed realm, or switch to Unrestricted',
   'credentials.validation.realmInvalid':
     'Only lowercase letters, digits, CJK characters, ., -, and _ are allowed',
+  'credentials.validation.realmsMax': 'At most {max} allowed realms permitted',
   'credentials.validation.tagsMax': 'At most {max} tags allowed',
   'credentials.validation.missingFieldValue': 'Please enter a value for field {name}',
   'credentials.validation.duplicateFieldKey': 'Duplicate field key {name}',

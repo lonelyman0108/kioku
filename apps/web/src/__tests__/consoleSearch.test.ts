@@ -54,6 +54,7 @@ const sampleCreds: CredentialMeta[] = [
     slug: 'ops-ssh',
     label: '跳板机 SSH',
     kind: 'ssh',
+    tags: ['bastion', 'infra'],
     primaryField: 'private_key',
     fieldMeta: [
       { name: 'username', label: '用户名', secret: false },
@@ -130,6 +131,14 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
     const byComposite = matchCredentialsForSearch(sampleCreds, 'prod-db#pass')
     expect(byComposite).toHaveLength(1)
     expect(credentialSearchSuffix(byComposite[0]!)).toBe('prod-db#password · 密码')
+
+    // 命中 tags（支持直接搜标签名或带 # 前缀）
+    expect(matchCredentialsForSearch(sampleCreds, 'bastion').map((m) => m.cred.slug)).toEqual([
+      'ops-ssh',
+    ])
+    expect(matchCredentialsForSearch(sampleCreds, '#infra').map((m) => m.cred.slug)).toEqual([
+      'ops-ssh',
+    ])
   })
 
   it('非空搜索命中记忆、凭据或导航页时将命中组置于快捷操作之前，并仅保留随手记沉底兜底', () => {

@@ -20,10 +20,10 @@ const props = withDefaults(
     inputAriaLabel: string
     addLabel: string
     invalidFallback: string
-    maxErrorMessage?: string
+    maxErrorMessage: string
     max?: number
   }>(),
-  { max: SCENE_TAGS_MAX, maxErrorMessage: undefined },
+  { max: SCENE_TAGS_MAX },
 )
 
 const emit = defineEmits<{
@@ -52,7 +52,7 @@ function toggle(slug: string) {
     return
   }
   if (props.modelValue.length >= props.max) {
-    inputError.value = props.maxErrorMessage ?? null
+    inputError.value = props.maxErrorMessage
     return
   }
   emit('update:modelValue', normalizeSlugList([...props.modelValue, slug]))
@@ -75,7 +75,7 @@ function commitCustom(): boolean {
   }
   if (!props.modelValue.includes(parsed.data)) {
     if (props.modelValue.length >= props.max) {
-      inputError.value = props.maxErrorMessage ?? null
+      inputError.value = props.maxErrorMessage
       return false
     }
     emit('update:modelValue', normalizeSlugList([...props.modelValue, parsed.data]))

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ALLOWED_REALMS_MAX,
   CREDENTIAL_DESCRIPTION_MAX,
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_LABEL_MAX,
@@ -595,8 +596,11 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   const prevDesc = cred.description?.trim() ?? ''
   if (nextDesc !== prevDesc) push('form.descriptionLabel', prevDesc || unset, nextDesc || cleared)
   if (!sameCredentialTags(formTagsValue.value, cred.tags)) {
-    const tagText = (v: readonly string[]) => (v.length ? v.join(ct('listSep')) : unset)
-    push('form.tagsLabel', tagText(cred.tags), tagText(formTagsValue.value))
+    push(
+      'form.tagsLabel',
+      cred.tags.length ? cred.tags.join(ct('listSep')) : unset,
+      formTagsValue.value.length ? formTagsValue.value.join(ct('listSep')) : cleared,
+    )
   }
   if (!sameCredentialRealms(formRealmsValue.value, cred.allowedRealms)) {
     const scopeText = (v: string[] | null) =>
@@ -901,8 +905,13 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 @updated="emit('updated', $event)"
               />
 
-              <span v-for="tag in credential.tags" :key="tag" class="k-tag font-mono">
-                #{{ tag }}
+              <span
+                v-for="tag in credential.tags"
+                :key="tag"
+                class="k-tag font-mono"
+                :title="`#${tag}`"
+              >
+                <span>#{{ tag }}</span>
               </span>
 
               <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
@@ -1384,10 +1393,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 v-model="form.allowedRealms"
                 :known-choices="knownRealms"
                 :icon="icons.realm"
+                :max="ALLOWED_REALMS_MAX"
                 :placeholder="ct('scope.addRealmPlaceholder')"
                 :input-aria-label="ct('scope.customRealmAria')"
                 :add-label="ct('action.add')"
                 :invalid-fallback="ct('validation.realmInvalid')"
+                :max-error-message="ct('validation.realmsMax', { max: ALLOWED_REALMS_MAX })"
                 @touch="newTouched.realms = true"
               />
             </div>
