@@ -39,7 +39,6 @@ import {
   type EntryBrowseResponse,
   type EntryDetailResponse,
   type EntryDiffMeta,
-  type EntryFacetsSummary,
   type EntryHistoryItem,
   type EntryHistoryQuery,
   type EntryHistoryResponse,
@@ -47,7 +46,6 @@ import {
   type EntryListQuery,
   type EntryListResponse,
   type EntryRecentHistoryItem,
-  type EntryTabCounts,
   type EntryView,
   type HygieneWarning,
   type Locale,
@@ -1133,19 +1131,16 @@ export class EntryService {
     }
   }
 
-  private async loadCountsAndFacets(): Promise<{
-    counts: EntryTabCounts
-    facets: EntryFacetsSummary
-  }> {
-    return loadConsoleCountsAndFacets(this.db)
-  }
-
   async listConsole(
     scope: AccessScope,
     query: EntryListQuery,
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryListResponse> {
-    const { counts, facets } = await this.loadCountsAndFacets()
+    const { counts, facets } = await loadConsoleCountsAndFacets(this.db, {
+      tab: query.tab,
+      pinnedGroup: query.pinnedGroup,
+      episodeState: query.episodeState,
+    })
     const filters: SQL[] = []
 
     if (query.env) filters.push(sql`${entries.envs} && ${textArraySql([query.env])}`)

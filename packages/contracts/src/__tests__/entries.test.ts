@@ -560,11 +560,15 @@ describe('entries contracts', () => {
     const withCounts = EntryFacetsSummary.parse({
       projects: ['kioku', 'ferry'],
       projectCounts: { kioku: 12, ferry: 0 },
+      episodeProjectCounts: { kioku: 4 },
+      viewProjectCounts: { kioku: 4 },
       envs: ['mac'],
       realms: ['work'],
       topics: ['postgres'],
     })
     expect(withCounts.projectCounts).toEqual({ kioku: 12, ferry: 0 })
+    expect(withCounts.episodeProjectCounts).toEqual({ kioku: 4 })
+    expect(withCounts.viewProjectCounts).toEqual({ kioku: 4 })
 
     expect(
       EntryFacetsSummary.safeParse({

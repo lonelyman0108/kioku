@@ -137,9 +137,10 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     expect(checkedRow?.dreamChecked).toBe(true)
     expect(uncheckedRow?.dreamChecked).toBe(false)
 
-    // 分面口径统一：过期摘要独占的项目与分面完全排除，过期正式记忆仍保留
+    // 分面口径统一：过期摘要独占的项目与分面完全排除，正式记忆与摘要项目计数分口径统计不串数
     expect(episodesAll.facets.projects).not.toContain('expired-only-proj')
     expect(episodesAll.facets.projectCounts?.['expired-only-proj']).toBeUndefined()
+    expect(episodesAll.facets.episodeProjectCounts?.['expired-only-proj']).toBeUndefined()
     expect(episodesAll.facets.envs).not.toContain('freebsd')
     expect(episodesAll.facets.realms).not.toContain('legacy-realm')
     expect(episodesAll.facets.runtimes).not.toContain('legacy-rt')
@@ -147,8 +148,11 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
 
     expect(episodesAll.facets.projects).toContain('expired-formal-proj')
     expect(episodesAll.facets.projectCounts?.['expired-formal-proj']).toBe(1)
+    expect(episodesAll.facets.projectCounts?.kioku).toBeUndefined()
     expect(episodesAll.facets.projects).toContain('kioku')
-    expect(episodesAll.facets.projectCounts?.kioku).toBe(3)
+    expect(episodesAll.facets.episodeProjectCounts?.kioku).toBe(3)
+    expect(episodesAll.facets.episodeProjectCounts?.['expired-formal-proj']).toBeUndefined()
+    expect(episodesAll.facets.viewProjectCounts).toEqual({ kioku: 3 })
 
     // 待整理子叶筛选 + 分页游标
     const page1 = EntryListResponse.parse(
@@ -161,6 +165,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     expect(page1.items).toHaveLength(1)
     expect(page1.items[0]?.dreamChecked).toBe(false)
     expect(page1.nextCursor).toBeTruthy()
+    expect(page1.facets.viewProjectCounts).toEqual({ kioku: 2 })
 
     const page2 = EntryListResponse.parse(
       await (
@@ -197,8 +202,9 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     )
     expect(checkedOnly.items.map((item) => item.shortId)).toEqual([checkedEp.shortId])
     expect(checkedOnly.items[0]?.dreamChecked).toBe(true)
+    expect(checkedOnly.facets.viewProjectCounts).toEqual({ kioku: 1 })
 
-    // 非 episodes 分栏忽略 episodeState，且过期正式记忆仍可见
+    // 非 episodes 分栏忽略 episodeState，且过期正式记忆仍可见；viewProjectCounts 严格仅含正式记忆项目
     const allTabIgnored = EntryListResponse.parse(
       await (
         await app.request('/v1/console/entries?tab=all&episodeState=checked', {
@@ -208,6 +214,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     )
     expect(allTabIgnored.counts.all).toBe(1)
     expect(allTabIgnored.items.map((item) => item.shortId)).toEqual([expiredFormal.shortId])
+    expect(allTabIgnored.facets.viewProjectCounts).toEqual({ 'expired-formal-proj': 1 })
 
     // 直链读取已过期摘要仍允许返回详情（用于展示过期横幅）
     const expiredDetailRes = await app.request(`/v1/console/entries/${expiredEp.shortId}`, {
