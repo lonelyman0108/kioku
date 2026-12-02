@@ -1,7 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import {
-  BootPreviewRequest,
-  BootPreviewResponse,
   CapturePlanRequest,
   CapturePlanResponse,
   CreateEntryRequest,
@@ -89,15 +87,6 @@ const hygieneApplyRoute = createRoute({
   summary: '应用选中的确定性结构预清洗项（保留完整版本历史快照）',
   request: { body: jsonBody(HygieneSweepApplyRequest) },
   responses: { 200: jsonResponse('预清洗结果', HygieneSweepApplyResponse), ...errors },
-})
-
-const bootPreviewRoute = createRoute({
-  method: 'post',
-  path: '/console/boot/preview',
-  tags: ['console'],
-  summary: '只读预览指定访问密钥与场景下会话启动实际加载的常驻记忆、目录项与排除项',
-  request: { body: jsonBody(BootPreviewRequest) },
-  responses: { 200: jsonResponse('终端启动加载预览', BootPreviewResponse), ...errors },
 })
 
 const detailRoute = createRoute({
@@ -207,9 +196,6 @@ export function memoryRoutes(entries: EntryService) {
     )
     .openapi(hygieneApplyRoute, async (c) =>
       c.json(await entries.applyHygieneSweep(c.req.valid('json'), localeOf(c)), 200),
-    )
-    .openapi(bootPreviewRoute, async (c) =>
-      c.json(await entries.previewBoot(c.req.valid('json'), localeOf(c)), 200),
     )
     .openapi(detailRoute, async (c) =>
       c.json(

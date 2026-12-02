@@ -1,10 +1,9 @@
-import type { ApiKeyView, CredentialMeta, EntryListItem } from '@kioku/contracts'
+import type { CredentialMeta, EntryListItem } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
-import BootPreviewSidebar from '../components/BootPreviewSidebar.vue'
 import CredentialReadRail from '../components/CredentialReadRail.vue'
 import MemoryListRow from '../components/MemoryListRow.vue'
 import SceneScopePicker from '../components/SceneScopePicker.vue'
@@ -57,45 +56,6 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
     expect(html).toContain('max-w-full')
     expect(html).toContain('truncate')
     expect(html).toContain('Claude Code')
-  })
-
-  it('BootPreviewSidebar 按语义轻重分层渲染密钥特性、附带 :title 且不含易孤立的折行竖线', async () => {
-    const key: ApiKeyView = {
-      id: '11111111-1111-4111-8111-111111111111',
-      name: '主力开发终端',
-      prefix: 'kk_abc123',
-      runtimeFamily: 'claudecode',
-      envs: ['mac'],
-      allowedRealms: ['alpha-platform', 'beta-security-team'],
-      focusRealms: ['alpha-platform'],
-      canWrite: true,
-      canResolveCredentials: true,
-      createdAt: '2026-11-28T00:00:00Z',
-      lastUsedAt: '2026-12-01T00:00:00Z',
-      revokedAt: null,
-    }
-    const html = await renderSsr(BootPreviewSidebar, {
-      keys: [key],
-      selectedKey: key,
-      projectSuggestions: ['kioku'],
-      envSuggestions: ['mac'],
-      realmSuggestions: ['alpha-platform'],
-      runtimeSuggestions: ['claudecode'],
-      preview: null,
-      loading: false,
-      keyId: key.id,
-      project: '',
-      env: '',
-      realm: '',
-      runtime: '',
-      advancedOpen: false,
-    })
-
-    expect(html).toContain('k-meta-kv')
-    expect(html).toContain('trait-pill')
-    expect(html).toContain('is-focus')
-    expect(html).toContain('title="允许：alpha-platform/beta-security-team"')
-    expect(html).not.toContain('k-meta-sep')
   })
 
   it('CredentialReadRail 侧栏使用不堆叠的紧凑 PropertyList 并保护引用字段标签', async () => {

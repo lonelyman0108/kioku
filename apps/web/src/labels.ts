@@ -1,10 +1,7 @@
 import {
   CREDENTIAL_TEMPLATES,
   getCredentialFieldLabel,
-  type BootBucket,
-  type BootExcludeReason,
   type BootMode,
-  type BootOmitReason,
   type CredentialKind,
   type DreamMode,
   type DreamOutcome,
@@ -332,25 +329,6 @@ export const bootModeDescriptions: Record<BootMode, string> = reactiveRecord<Boo
   index: 'labels.bootModeDesc.index',
   full: 'labels.bootModeDesc.full',
 })
-
-export const bootBucketIcons: Record<BootBucket, string> = {
-  exact: icons.targetExact,
-  context: icons.layers,
-  global: icons.globe,
-}
-
-export const bootOmitReasonIcons: Record<BootOmitReason, string> = {
-  index: icons.bookmark,
-  oversized: icons.warning,
-  budget: icons.gauge,
-}
-
-export const bootExcludeReasonIcons: Record<BootExcludeReason, string> = {
-  realm_forbidden: icons.lock,
-  scene_conflict: icons.filterX,
-  project_mismatch: icons.folderX,
-  expired: icons.clock,
-}
 
 export const CREDENTIAL_KIND_ORDER: readonly CredentialKind[] = [
   'login',

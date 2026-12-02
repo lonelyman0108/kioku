@@ -1,4 +1,3 @@
-import { zhCNMemoriesBootMessages } from './memories/boot'
 import { zhCNMemoriesCaptureMessages } from './memories/capture'
 import { zhCNMemoriesEditorMessages } from './memories/editor'
 import { zhCNMemoriesHistoryMessages } from './memories/history'
@@ -11,7 +10,6 @@ export const zhCNMemoriesMessages = {
   ...zhCNMemoriesListMessages,
   ...zhCNMemoriesEditorMessages,
   ...zhCNMemoriesHistoryMessages,
-  ...zhCNMemoriesBootMessages,
   ...zhCNMemoriesCaptureMessages,
   ...zhCNMemoriesTidyMessages,
 } as const

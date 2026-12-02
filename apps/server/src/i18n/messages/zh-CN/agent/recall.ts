@@ -43,17 +43,4 @@ export const zhCNAgentRecallMessages = {
   'agent.recall.cueSep': '；',
   'agent.recall.recallUpdated': ' · 更新 {date}',
   'agent.recall.recallLongHint': '（约 {k}k 字，建议先 view="outline"）',
-
-  'agent.recall.excludeExpired': '已超过有效期',
-  'agent.recall.excludeRealmForbidden': '场域 {realms} 不在该密钥允许范围内',
-  'agent.recall.excludeProjectMismatch': '限定项目 {entry}，与当前项目 {focus} 不匹配',
-  'agent.recall.excludeProjectMissing': '限定项目 {entry}，当前会话未指定项目',
-  'agent.recall.excludeRuntimeMismatch': '限定客户端 {entry}，当前为 {focus}',
-  'agent.recall.excludeRuntimeMissing': '限定客户端 {entry}，当前未指定客户端',
-  'agent.recall.excludeEnvMismatch': '限定环境 {entry}，当前为 {focus}',
-  'agent.recall.excludeEnvMissing': '限定环境 {entry}，当前未指定环境',
-  'agent.recall.excludeRealmMismatch': '限定场域 {entry}，当前聚焦 {focus}',
-  'agent.recall.excludeFallback': '适用场景与当前终端不匹配',
-  'agent.recall.listSep': '、',
-  'agent.recall.semiSep': '；',
 } as const
