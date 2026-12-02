@@ -54,7 +54,6 @@ export const zhCNCommonHelpersMessages = {
   'titleHint.tooLong': '标题共 {length} 字（建议 {max} 字以内，保持简短稳定）',
   'titleHint.editLog': '标题包含日期，建议保持稳定主题名，改动记录写入变更说明',
 
-  'credentialsHelper.plainLoading': '正在读取非敏感字段，请稍候保存',
   'credentialsHelper.duplicateField': '字段键名 {name} 重复',
   'credentialsHelper.invalidFieldName': '字段键名格式有误',
   'credentialsHelper.missingNewFieldValue': '请填写新增字段 {name} 的值',

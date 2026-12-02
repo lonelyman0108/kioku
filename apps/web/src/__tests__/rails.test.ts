@@ -392,7 +392,7 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(small.visible.map((r) => r.realm)).toEqual(['r9', 'r2', 'r5', 'r1', 'r3'])
   })
 
-  it('CredentialIndexRail 去除类型分组头、展示全部凭据子树、更多场域与未限定场域', async () => {
+  it('CredentialIndexRail 展示全部凭据、更多场域与未限定场域，不再展示 5 类模板树', async () => {
     const known = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota']
     const items = [
       makeCred('gh', 'api', ['zeta']),
@@ -400,16 +400,14 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
       makeCred('unscoped', 'login', null),
     ]
     const html = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
       realmFilter: CREDENTIAL_REALM_ALL,
       items,
       knownRealms: known,
     })
 
     expect(html).toContain('全部凭据')
-    expect(html).toContain('k-tree-branch')
-    expect(html).toContain('k-tree-l1')
-    expect(html).not.toContain('<div class="k-rail-section-title">类型</div>')
+    expect(html).not.toContain('k-tree-branch')
+    expect(html).not.toContain('账号与密码')
     expect(html).toContain('更多场域（3）')
     expect(html).toContain('不限场域')
     expect(html).toContain('未限定场域')
@@ -417,7 +415,6 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(html).not.toContain('全部场域')
 
     const activeEmptyHtml = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
       realmFilter: CREDENTIAL_REALM_EMPTY,
       items,
       knownRealms: ['work'],
@@ -426,7 +423,6 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(activeEmptyHtml).toContain('is-active')
 
     const unscopedHtml = await renderComponent(CredentialIndexRail, {
-      kindFilter: 'all',
       realmFilter: CREDENTIAL_REALM_UNSCOPED,
       items,
       knownRealms: ['work'],

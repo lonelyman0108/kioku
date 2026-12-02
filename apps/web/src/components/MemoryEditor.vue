@@ -47,13 +47,7 @@ import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import {
-  bootModeDescriptions,
-  bootModeIcons,
-  bootModeLabels,
-  credentialFieldLabel,
-  envDisplayName,
-} from '../labels'
+import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
 import {
   buildCredentialLinks,
   splitWikiLinks,
@@ -2302,15 +2296,9 @@ defineExpose({
                               )
                             "
                           >
-                            <span class="k-truncate">{{
-                              credentialFieldLabel(cred.kind, field.name, field.label)
+                            <span class="k-truncate font-mono">{{
+                              field.name === cred.primaryField ? field.name : `#${field.name}`
                             }}</span>
-                            <span
-                              v-if="field.name !== cred.primaryField"
-                              class="k-truncate font-mono text-dimmed"
-                            >
-                              #{{ field.name }}
-                            </span>
                           </button>
                         </div>
                       </li>

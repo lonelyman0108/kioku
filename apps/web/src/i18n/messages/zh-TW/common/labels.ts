@@ -103,27 +103,6 @@ export const zhTWCommonLabelsMessages = {
   'labels.bootModeDesc.index': '工作階段啟動僅注入標題、概要與字數索引，適合長篇參考手冊',
   'labels.bootModeDesc.full': '工作階段啟動直接展開全文，適合簡短跨工作階段規則（建議 1,200 字內）',
 
-  'labels.credentialKind.login': '帳號與密碼',
-  'labels.credentialKind.api': 'API 憑證',
-  'labels.credentialKind.database': '資料庫連線',
-  'labels.credentialKind.ssh': 'SSH 金鑰',
-  'labels.credentialKind.secret': '通用單值',
-
-  'labels.credentialField.url': '連線字串',
-  'labels.credentialField.host': '主機',
-  'labels.credentialField.port': '連接埠',
-  'labels.credentialField.database': '資料庫名稱',
-  'labels.credentialField.username': '使用者名稱',
-  'labels.credentialField.password': '密碼',
-  'labels.credentialField.recovery_codes': '還原碼',
-  'labels.credentialField.endpoint': '介面位址',
-  'labels.credentialField.token': '存取權杖',
-  'labels.credentialField.api_secret': '簽章金鑰',
-  'labels.credentialField.public_key': '公鑰',
-  'labels.credentialField.private_key': '私鑰',
-  'labels.credentialField.passphrase': '私鑰口令',
-  'labels.credentialField.value': '憑證值',
-
   'labels.modelKind.chat_llm': '對話模型',
   'labels.modelKind.embedding': '嵌入模型',
 

@@ -29,7 +29,6 @@ import {
 } from '../keyFilters'
 import {
   bootModeLabels,
-  credentialFieldLabel,
   dreamKindLabels,
   dreamModeLabels,
   dreamOutcomeLabels,
@@ -86,8 +85,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(bootModeLabels.none).toBe('On-demand')
     expect(eventTypeLabels.restore).toBe('Restored')
     expect(eventTypeLabels.undelete).toBe('Recovered')
-    expect(credentialFieldLabel('login', 'url')).toBe('Login URL')
-    expect(credentialFieldLabel('database', 'url')).toBe('Connection URL')
     expect(resolveActorDisplay('console').label).toBe('Owner · Console')
     expect(themeSystem.value).toBe('System')
     expect(logoutTitle.value).toBe('Discard unsaved changes and sign out?')
@@ -104,7 +101,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(dreamPartial.value).toBe('部分失敗')
     expect(dreamModeLabels.cross_memory).toBe('查重與關聯')
     expect(bootModeLabels.full).toBe('全文常駐')
-    expect(credentialFieldLabel('login', 'url')).toBe('登入位址')
     expect(resolveActorDisplay('console').label).toBe('本人 · 主控台')
     expect(themeSystem.value).toBe('跟隨系統')
     expect(logoutTitle.value).toBe('放棄未儲存修改並登出？')
@@ -243,9 +239,7 @@ describe('时间与共享工具函数三语输出', () => {
     )
     expect(appendExtractedChangeNote('Port change', '2026-10-01')).toBe('Port change; 2026-10-01')
 
-    expect(validateCredentialEditRows([], { plainLoading: true })).toContain(
-      'Loading non-sensitive',
-    )
+    expect(validateCredentialEditRows([])).toContain('non-empty credential field')
     expect(localizeSecretMatchLabel('私钥块')).toBe('Private key block')
 
     expect(parseUserAgent('')).toEqual({ label: 'Unknown browser', deviceKind: 'unknown' })

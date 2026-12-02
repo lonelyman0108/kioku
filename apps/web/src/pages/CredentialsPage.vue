@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import {
-  CREDENTIAL_KINDS,
-  getCredentialKindLabel,
-  type CredentialKind,
-  type CredentialMeta,
-} from '@kioku/contracts'
+import type { CredentialMeta } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -33,10 +28,9 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
-import { activeLocale, t } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
-import { credentialKindIcons } from '../labels'
 
 const route = useRoute()
 const router = useRouter()
@@ -66,11 +60,9 @@ const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
 const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value))
 
 // 左侧筛选与中间清单搜索
-const kindFilter = ref<'all' | CredentialKind>('all')
 const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
 const searchInput = ref('')
 const railOpen = ref(false)
-const newFormInitialKind = ref<CredentialKind>('secret')
 
 function textQuery(key: string): string | null {
   const v = route.query[key]
@@ -91,12 +83,6 @@ const routeNewFlag = computed(() => {
   const raw = textQuery('new')
   return raw === '1' || raw === 'true'
 })
-const routeNewKind = computed<CredentialKind>(() => {
-  const raw = textQuery('kind')
-  return raw && (CREDENTIAL_KINDS as readonly string[]).includes(raw)
-    ? (raw as CredentialKind)
-    : 'secret'
-})
 
 const mode = ref<'read' | 'edit' | 'new'>('read')
 const formDirty = ref(false)
@@ -109,7 +95,6 @@ const { leaving } = useUnsavedChangesGuard(formDirty, {
 const filteredItems = computed(() => {
   const q = searchInput.value.trim().toLowerCase()
   return items.value.filter((item) => {
-    if (kindFilter.value !== 'all' && item.kind !== kindFilter.value) return false
     if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED && item.allowedRealms !== null) return false
     if (
       realmFilter.value === CREDENTIAL_REALM_EMPTY &&
@@ -141,55 +126,30 @@ const filteredItems = computed(() => {
 })
 
 const isFiltered = computed(
-  () =>
-    kindFilter.value !== 'all' ||
-    realmFilter.value !== CREDENTIAL_REALM_ALL ||
-    searchInput.value.trim() !== '',
+  () => realmFilter.value !== CREDENTIAL_REALM_ALL || searchInput.value.trim() !== '',
 )
 
+const activeRealmLabel = computed(() => {
+  if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) return t('credentials.realm.unscoped')
+  if (realmFilter.value === CREDENTIAL_REALM_EMPTY) return t('credentials.realm.empty')
+  return realmFilter.value
+})
+
 const filterSummary = computed(() => {
-  const parts: string[] = [
-    kindFilter.value === 'all'
-      ? t('credentials.filter.all')
-      : getCredentialKindLabel(kindFilter.value, activeLocale.value),
-  ]
-  if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) parts.push(t('credentials.realm.unscoped'))
-  else if (realmFilter.value === CREDENTIAL_REALM_EMPTY) parts.push(t('credentials.realm.empty'))
-  else if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(realmFilter.value)
-  return parts.join(' · ')
+  if (realmFilter.value === CREDENTIAL_REALM_ALL) return t('credentials.filter.all')
+  return `${t('credentials.filter.all')} · ${activeRealmLabel.value}`
 })
 
 const activeFilterPills = computed(() => {
-  const pills: { key: 'kind' | 'realm'; label: string; icon: string }[] = []
-  if (kindFilter.value !== 'all') {
-    pills.push({
-      key: 'kind',
-      label: t('credentials.filter.pillKind', {
-        kind: getCredentialKindLabel(kindFilter.value, activeLocale.value),
-      }),
-      icon: credentialKindIcons[kindFilter.value],
-    })
-  }
-  if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
-    const realmText =
-      realmFilter.value === CREDENTIAL_REALM_UNSCOPED
-        ? t('credentials.realm.unscoped')
-        : realmFilter.value === CREDENTIAL_REALM_EMPTY
-          ? t('credentials.realm.empty')
-          : realmFilter.value
-    pills.push({
-      key: 'realm',
-      label: t('credentials.filter.pillRealm', { realm: realmText }),
+  if (realmFilter.value === CREDENTIAL_REALM_ALL) return []
+  return [
+    {
+      key: 'realm' as const,
+      label: t('credentials.filter.pillRealm', { realm: activeRealmLabel.value }),
       icon: icons.realm,
-    })
-  }
-  return pills
+    },
+  ]
 })
-
-function removeFilterPill(key: 'kind' | 'realm') {
-  if (key === 'kind') kindFilter.value = 'all'
-  else realmFilter.value = CREDENTIAL_REALM_ALL
-}
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
   if (realms === null) return { text: t('credentials.realm.unscoped') }
@@ -212,13 +172,10 @@ watch(
   async ([rawNew, meData]) => {
     const newFlag = typeof rawNew === 'string' ? rawNew.trim() : ''
     if ((newFlag !== '1' && newFlag !== 'true') || !meData) return
-    if (meData.hasMasterKey) {
-      const nextKind = routeNewKind.value
-      const alreadySameNew = mode.value === 'new' && newFormInitialKind.value === nextKind
-      if (!alreadySameNew && (!formDirty.value || (await confirmDiscard()))) {
+    if (meData.hasMasterKey && mode.value !== 'new') {
+      if (!formDirty.value || (await confirmDiscard())) {
         if (route.name !== 'credentials') return
         formDirty.value = false
-        newFormInitialKind.value = nextKind
         mode.value = 'new'
       }
     }
@@ -249,14 +206,8 @@ const references = computed(() => referencesQuery.data.value?.items ?? [])
 const hasSelection = computed(() => mode.value === 'new' || Boolean(selectedCred.value))
 
 function resetFilters() {
-  kindFilter.value = 'all'
   realmFilter.value = CREDENTIAL_REALM_ALL
   searchInput.value = ''
-}
-
-function onKindFilterChange(next: 'all' | CredentialKind) {
-  kindFilter.value = next
-  railOpen.value = false
 }
 
 function onRealmFilterChange(next: string) {
@@ -282,12 +233,10 @@ async function selectCredential(slug: string | null, options?: { push?: boolean 
 }
 
 async function openCreate() {
-  if (!hasMasterKey.value) return
-  if (mode.value === 'new' && newFormInitialKind.value === 'secret') return
+  if (!hasMasterKey.value || mode.value === 'new') return
   if (formDirty.value && !(await confirmDiscard())) return
   if (route.name !== 'credentials' || !hasMasterKey.value) return
   formDirty.value = false
-  newFormInitialKind.value = 'secret'
   mode.value = 'new'
 }
 
@@ -311,7 +260,6 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   formDirty.value = false
   mode.value = 'read'
   if (isNew) {
-    kindFilter.value = 'all'
     realmFilter.value = CREDENTIAL_REALM_ALL
     searchInput.value = ''
   }
@@ -467,11 +415,9 @@ onBeforeUnmount(() => {
   >
     <template #rail>
       <CredentialIndexRail
-        :kind-filter="kindFilter"
         :realm-filter="realmFilter"
         :items="items"
         :known-realms="knownRealms"
-        @update:kind-filter="onKindFilterChange"
         @update:realm-filter="onRealmFilterChange"
       />
     </template>
@@ -525,7 +471,7 @@ onBeforeUnmount(() => {
               type="button"
               class="k-filter-pill-remove"
               :aria-label="t('credentials.filter.removePillAria', { label: pill.label })"
-              @click="removeFilterPill(pill.key)"
+              @click="realmFilter = CREDENTIAL_REALM_ALL"
             >
               <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
             </button>
@@ -563,11 +509,7 @@ onBeforeUnmount(() => {
             @click="selectCredential(item.slug, { push: isPhone })"
           >
             <span class="row-line-1">
-              <UIcon
-                :name="credentialKindIcons[item.kind]"
-                class="k-icon-14 k-icon-muted"
-                aria-hidden="true"
-              />
+              <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
               <span class="k-truncate row-name">{{ item.label }}</span>
             </span>
             <span class="row-line-2">
@@ -619,7 +561,6 @@ onBeforeUnmount(() => {
         ref="workbenchRef"
         :mode="mode"
         :credential="selectedCred"
-        :initial-kind="newFormInitialKind"
         :has-master-key="hasMasterKey"
         :known-realms="knownRealms"
         :api-keys="apiKeys"

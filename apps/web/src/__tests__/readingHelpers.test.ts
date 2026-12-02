@@ -46,7 +46,7 @@ describe('阅读辅助组件渲染', () => {
     expect(html).toContain('打开结构检查')
   })
 
-  it('CredentialWorkbench 阅读态仅挂载单一辅助轨实例', async () => {
+  it('CredentialWorkbench 阅读态默认全字段遮蔽、不展示模板徽标且仅挂载单一辅助轨实例', async () => {
     const credential: CredentialMeta = {
       id: '00000000-0000-4000-8000-000000000010',
       slug: 'openai-prod',
@@ -54,7 +54,10 @@ describe('阅读辅助组件渲染', () => {
       label: 'OpenAI 生产密钥',
       description: '用于生产整理',
       primaryField: 'api_key',
-      fieldMeta: [{ name: 'api_key', label: 'API Key', secret: true }],
+      fieldMeta: [
+        { name: 'endpoint', label: '接口地址', secret: false },
+        { name: 'api_key', label: 'API Key', secret: true },
+      ],
       allowedRealms: ['work'],
       createdAt: '2026-11-30T10:00:00Z',
       updatedAt: '2026-11-30T10:00:00Z',
@@ -74,6 +77,8 @@ describe('阅读辅助组件渲染', () => {
     )
     expect(html).toContain('cred-read-rail')
     expect(html).not.toContain('read-below-only')
+    expect(html).not.toContain('API 凭据')
     expect(html.match(/cred-rail-stack/g)?.length ?? 0).toBe(1)
+    expect(html.match(/kv-val-mask/g)?.length ?? 0).toBe(2)
   })
 })

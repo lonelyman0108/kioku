@@ -20,14 +20,13 @@ export const CREDENTIAL_REALM_EMPTY = '__empty__'
 
 export interface EditableCredentialFieldRow {
   name: string
-  label: string
-  secret: boolean
-  multiline: boolean
-  preset: boolean
   existingKey: string | null
   existingUnloaded: boolean
-  originalPlainValue: string | null
+  originalValue: string | null
   value: string
+  existingLabel?: string
+  existingSecret?: boolean
+  existingMultiline?: boolean
 }
 
 export interface CredentialUpdateFieldsPlan {
@@ -39,7 +38,7 @@ export interface CredentialUpdateFieldsPlan {
   touchedFieldCount: number
 }
 
-// 将受控读取返回的字段值回填至编辑行：不依赖当前 secret 开关，且保留用户已手工输入的新值
+// 将受控读取返回的字段值回填至编辑行，保留用户已手工输入的新值
 export function applyRevealedValuesToEditRows<T extends EditableCredentialFieldRow>(
   rows: readonly T[],
   revealed: Readonly<Record<string, string>>,
@@ -50,19 +49,17 @@ export function applyRevealedValuesToEditRows<T extends EditableCredentialFieldR
     if (!Object.hasOwn(revealed, row.existingKey)) continue
     const val = revealed[row.existingKey]!
     if (!row.value) row.value = val
-    row.originalPlainValue = val
+    row.originalValue = val
     row.existingUnloaded = false
     filled++
   }
   return filled
 }
 
-// 校验编辑态字段行：非敏感字段仍在加载时阻断保存；未加载字段留空视为保留原值，已加载字段留空视为移除
+// 校验编辑态字段行：未加载字段留空视为保留原值，已加载字段留空视为移除
 export function validateCredentialEditRows(
   rows: readonly EditableCredentialFieldRow[],
-  options: { plainLoading: boolean },
 ): string | null {
-  if (options.plainLoading) return t('credentialsHelper.plainLoading')
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
 
@@ -101,12 +98,10 @@ export function validateCredentialEditRows(
 
 // 构建编辑态 PATCH 所需的字段更新、元数据、删除清单与变动统计，防止未加载字段被误删，并支持移除后重建同名字段
 export function buildCredentialUpdateFields(
-  cred: Pick<CredentialMeta, 'kind' | 'primaryField' | 'fieldMeta'>,
+  cred: Pick<CredentialMeta, 'primaryField' | 'fieldMeta'>,
   rows: readonly EditableCredentialFieldRow[],
   requestedPrimaryField: string,
-  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
 ): CredentialUpdateFieldsPlan {
-  const origMetaMap = new Map(cred.fieldMeta.map((f) => [f.name, f]))
   const fieldsToSet: Record<string, string> = {}
   const fieldMeta: CredentialFieldMeta[] = []
   let touchedFieldCount = 0
@@ -116,41 +111,38 @@ export function buildCredentialUpdateFields(
       if (!row.existingUnloaded && !row.value) {
         continue
       }
-      const nextLabel = row.label.trim() || resolveFieldLabel(cred.kind, row.existingKey)
-      const nextMultiline = row.multiline || row.value.includes('\n')
-      fieldMeta.push({
-        name: row.existingKey,
-        label: nextLabel,
-        secret: row.secret,
-        ...(nextMultiline ? { multiline: true } : {}),
-      })
-
-      const orig = origMetaMap.get(row.existingKey)
-      const metaChanged = Boolean(
-        orig && (orig.secret !== row.secret || Boolean(orig.multiline) !== nextMultiline),
-      )
       let valueChanged = false
       if (row.existingUnloaded) {
         if (row.value.length > 0) {
           fieldsToSet[row.existingKey] = row.value
           valueChanged = true
         }
-      } else if (row.originalPlainValue === null || row.value !== row.originalPlainValue) {
+      } else if (row.originalValue === null || row.value !== row.originalValue) {
         if (row.value.length > 0) {
           fieldsToSet[row.existingKey] = row.value
           valueChanged = true
         }
       }
-      if (metaChanged || valueChanged) touchedFieldCount++
+
+      const nextMultiline =
+        row.existingUnloaded && !row.value.length
+          ? Boolean(row.existingMultiline)
+          : row.value.includes('\n')
+      fieldMeta.push({
+        name: row.existingKey,
+        ...(row.existingLabel ? { label: row.existingLabel } : {}),
+        secret: row.existingSecret ?? true,
+        ...(nextMultiline ? { multiline: true } : {}),
+      })
+      if (valueChanged) touchedFieldCount++
     } else {
       const cleanName = row.name.trim().toLowerCase()
       if (!cleanName || !row.value) continue
       fieldsToSet[cleanName] = row.value
       fieldMeta.push({
         name: cleanName,
-        label: row.label.trim() || resolveFieldLabel(cred.kind, cleanName),
-        secret: row.secret,
-        ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
+        secret: true,
+        ...(row.value.includes('\n') ? { multiline: true } : {}),
       })
       touchedFieldCount++
     }
@@ -202,7 +194,7 @@ export function validateCredentialCreateForm(input: {
   slug: string
   scopeMode: 'scoped' | 'unscoped'
   allowedRealms: readonly string[]
-  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'preset'>[]
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
 }): CredentialCreateValidation {
   const masterKey = input.hasMasterKey ? null : t('credentials.validation.noMasterKeySave')
   const label = input.label.trim() ? null : t('credentials.validation.labelRequired')
@@ -220,28 +212,35 @@ export function validateCredentialCreateForm(input: {
   let fields: string | null = null
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
-  for (const row of input.rows) {
-    const cleanName = row.name.trim().toLowerCase()
-    const hasVal = row.value.length > 0
-    if (!hasVal && (row.preset || !cleanName)) continue
-    const nameCheck = CredentialFieldName.safeParse(cleanName)
-    if (!nameCheck.success) {
-      const msg = nameCheck.error.issues[0]?.message
-      fields = msg
-        ? localizeContractMessage(msg, activeLocale.value)
-        : t('credentials.validation.fieldKeyInvalid')
-      break
+  const isInitialSingleDefault =
+    input.rows.length === 1 &&
+    input.rows[0]!.name.trim().toLowerCase() === 'value' &&
+    input.rows[0]!.value.length === 0
+
+  if (!isInitialSingleDefault) {
+    for (const row of input.rows) {
+      const cleanName = row.name.trim().toLowerCase()
+      const hasVal = row.value.length > 0
+      if (!hasVal && !cleanName) continue
+      const nameCheck = CredentialFieldName.safeParse(cleanName)
+      if (!nameCheck.success) {
+        const msg = nameCheck.error.issues[0]?.message
+        fields = msg
+          ? localizeContractMessage(msg, activeLocale.value)
+          : t('credentials.validation.fieldKeyInvalid')
+        break
+      }
+      if (!hasVal) {
+        fields = t('credentials.validation.missingFieldValue', { name: cleanName })
+        break
+      }
+      if (seenNames.has(cleanName)) {
+        fields = t('credentials.validation.duplicateFieldKey', { name: cleanName })
+        break
+      }
+      seenNames.add(cleanName)
+      effectiveFieldCount++
     }
-    if (!hasVal) {
-      fields = t('credentials.validation.missingCustomFieldValue', { name: cleanName })
-      break
-    }
-    if (seenNames.has(cleanName)) {
-      fields = t('credentials.validation.duplicateFieldKey', { name: cleanName })
-      break
-    }
-    seenNames.add(cleanName)
-    effectiveFieldCount++
   }
   if (!fields && effectiveFieldCount === 0) {
     fields = t('credentials.validation.atLeastOneField')
@@ -268,13 +267,8 @@ export function resolveVisibleCreateProblem(
 }
 
 export function buildCredentialCreateFields(
-  kind: CredentialKind,
-  rows: readonly Pick<
-    EditableCredentialFieldRow,
-    'name' | 'label' | 'secret' | 'multiline' | 'value'
-  >[],
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[],
   requestedPrimaryField: string,
-  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
 ): {
   fields: Record<string, string>
   fieldMeta: CredentialFieldMeta[]
@@ -288,9 +282,8 @@ export function buildCredentialCreateFields(
     fields[cleanName] = row.value
     fieldMeta.push({
       name: cleanName,
-      label: row.label.trim() || resolveFieldLabel(kind, cleanName),
-      secret: row.secret,
-      ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
+      secret: true,
+      ...(row.value.includes('\n') ? { multiline: true } : {}),
     })
   }
   const normalizedPrimary = requestedPrimaryField.trim().toLowerCase()

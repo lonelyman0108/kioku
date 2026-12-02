@@ -101,27 +101,6 @@ export const zhCNCommonLabelsMessages = {
   'labels.bootModeDesc.index': '会话启动仅注入标题、概要与字数索引，适合长篇参考手册',
   'labels.bootModeDesc.full': '会话启动直接展开全文，适合简短跨会话规则（建议 1,200 字内）',
 
-  'labels.credentialKind.login': '账号与密码',
-  'labels.credentialKind.api': 'API 凭据',
-  'labels.credentialKind.database': '数据库连接',
-  'labels.credentialKind.ssh': 'SSH 密钥',
-  'labels.credentialKind.secret': '通用单值',
-
-  'labels.credentialField.url': '连接串',
-  'labels.credentialField.host': '主机',
-  'labels.credentialField.port': '端口',
-  'labels.credentialField.database': '数据库名',
-  'labels.credentialField.username': '用户名',
-  'labels.credentialField.password': '密码',
-  'labels.credentialField.recovery_codes': '恢复码',
-  'labels.credentialField.endpoint': '接口地址',
-  'labels.credentialField.token': '访问令牌',
-  'labels.credentialField.api_secret': '签名密钥',
-  'labels.credentialField.public_key': '公钥',
-  'labels.credentialField.private_key': '私钥',
-  'labels.credentialField.passphrase': '私钥口令',
-  'labels.credentialField.value': '凭据值',
-
   'labels.modelKind.chat_llm': '对话模型',
   'labels.modelKind.embedding': '嵌入模型',
 
