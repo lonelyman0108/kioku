@@ -89,6 +89,13 @@ export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
   },
   {
     get label() {
+      return t('search.settings.about')
+    },
+    icon: icons.info,
+    to: settingsRoute('about'),
+  },
+  {
+    get label() {
       return t('search.authorize')
     },
     icon: icons.shieldCheck,

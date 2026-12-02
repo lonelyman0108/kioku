@@ -56,21 +56,11 @@ export const zhTWCommonHelpersMessages = {
   'titleHint.tooLong': '標題共 {length} 字（建議 {max} 字以內，保持簡短穩定）',
   'titleHint.editLog': '標題包含日期，建議保持穩定主題名稱，改動記錄寫入變更說明',
 
-  'credentialsHelper.plainLoading': '正在讀取非敏感欄位，請稍候儲存',
   'credentialsHelper.duplicateField': '欄位鍵名 {name} 重複',
   'credentialsHelper.invalidFieldName': '欄位鍵名格式有誤',
   'credentialsHelper.missingNewFieldValue': '請填寫新增欄位 {name} 的值',
   'credentialsHelper.emptyFields': '請至少保留一個非空憑證欄位',
   'credentialsHelper.maxFields': '欄位最多 {max} 個',
-  'credentialsHelper.preset.privateKey': 'SSH 私鑰',
-  'credentialsHelper.preset.databaseUrl': '資料庫連線',
-  'credentialsHelper.preset.githubToken': 'GitHub 權杖',
-  'credentialsHelper.preset.awsAccess': 'AWS 存取憑證',
-  'credentialsHelper.preset.slackToken': 'Slack 權杖',
-  'credentialsHelper.preset.openaiService': 'OpenAI 服務憑證',
-  'credentialsHelper.preset.anthropicService': 'Anthropic 服務憑證',
-  'credentialsHelper.preset.kiokuService': 'Kioku 服務憑證',
-  'credentialsHelper.preset.bearerJwt': '介面驗證權杖',
 
   'taskCenter.scope.targetedRetry': '指定 {count} 條記憶重試',
   'taskCenter.scope.tidyAll': '全部待規範記憶',
@@ -103,7 +93,7 @@ export const zhTWCommonHelpersMessages = {
 
   'markdown.credTitle': '憑證：{label}',
   'markdown.credAria': '憑證 {display}',
-  'markdown.credMissingTitle': '憑證或欄位缺失，就地補建',
+  'markdown.credMissingTitle': '憑證或欄位缺失，前往憑證管理補建',
   'markdown.credMissingAria': '補建缺失憑證 {display}',
   'markdown.wikiLinkTitle': '{title}（{shortId}）',
 

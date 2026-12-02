@@ -54,21 +54,11 @@ export const zhCNCommonHelpersMessages = {
   'titleHint.tooLong': '标题共 {length} 字（建议 {max} 字以内，保持简短稳定）',
   'titleHint.editLog': '标题包含日期，建议保持稳定主题名，改动记录写入变更说明',
 
-  'credentialsHelper.plainLoading': '正在读取非敏感字段，请稍候保存',
   'credentialsHelper.duplicateField': '字段键名 {name} 重复',
   'credentialsHelper.invalidFieldName': '字段键名格式有误',
   'credentialsHelper.missingNewFieldValue': '请填写新增字段 {name} 的值',
   'credentialsHelper.emptyFields': '请至少保留一个非空凭据字段',
   'credentialsHelper.maxFields': '字段最多 {max} 个',
-  'credentialsHelper.preset.privateKey': 'SSH 私钥',
-  'credentialsHelper.preset.databaseUrl': '数据库连接',
-  'credentialsHelper.preset.githubToken': 'GitHub 令牌',
-  'credentialsHelper.preset.awsAccess': 'AWS 访问凭证',
-  'credentialsHelper.preset.slackToken': 'Slack 令牌',
-  'credentialsHelper.preset.openaiService': 'OpenAI 服务凭据',
-  'credentialsHelper.preset.anthropicService': 'Anthropic 服务凭据',
-  'credentialsHelper.preset.kiokuService': 'Kioku 服务凭据',
-  'credentialsHelper.preset.bearerJwt': '接口认证令牌',
 
   'taskCenter.scope.targetedRetry': '指定 {count} 条记忆重试',
   'taskCenter.scope.tidyAll': '全部待规范记忆',
@@ -101,7 +91,7 @@ export const zhCNCommonHelpersMessages = {
 
   'markdown.credTitle': '凭据：{label}',
   'markdown.credAria': '凭据 {display}',
-  'markdown.credMissingTitle': '凭据或字段缺失，就地补建',
+  'markdown.credMissingTitle': '凭据或字段缺失，前往凭据管理补建',
   'markdown.credMissingAria': '补建缺失凭据 {display}',
   'markdown.wikiLinkTitle': '{title}（{shortId}）',
 

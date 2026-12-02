@@ -1,30 +1,27 @@
-import {
-  CREDENTIAL_TEMPLATES,
-  getCredentialFieldLabel,
-  type BootMode,
-  type CredentialKind,
-  type DreamMode,
-  type DreamOutcome,
-  type DreamSuggestionKind,
-  type DreamSuggestionSyncState,
-  type EntryActorKind,
-  type EntryActorMeta,
-  type EntryEventType,
-  type EntryKind,
-  type EntryTab,
-  type HygieneSweepFixKind,
-  type ModelCallPurpose,
-  type ModelCallStatus,
-  type ModelCallSubStage,
-  type ModelCallTriggerSource,
-  type ModelErrorCategory,
-  type ModelKind,
-  type ModelRetryAttemptKind,
-  type ModelUsageRange,
-  type ReasoningEffort,
+import type {
+  BootMode,
+  DreamMode,
+  DreamOutcome,
+  DreamSuggestionKind,
+  DreamSuggestionSyncState,
+  EntryActorKind,
+  EntryActorMeta,
+  EntryEventType,
+  EntryKind,
+  EntryTab,
+  HygieneSweepFixKind,
+  ModelCallPurpose,
+  ModelCallStatus,
+  ModelCallSubStage,
+  ModelCallTriggerSource,
+  ModelErrorCategory,
+  ModelKind,
+  ModelRetryAttemptKind,
+  ModelUsageRange,
+  ReasoningEffort,
 } from '@kioku/contracts'
 
-import { activeLocale, t, type WebMessageKey } from './i18n'
+import { t, type WebMessageKey } from './i18n'
 import { icons } from './icons'
 import { runtimeName } from './runtimes'
 
@@ -330,59 +327,6 @@ export const bootModeDescriptions: Record<BootMode, string> = reactiveRecord<Boo
   index: 'labels.bootModeDesc.index',
   full: 'labels.bootModeDesc.full',
 })
-
-export const CREDENTIAL_KIND_ORDER: readonly CredentialKind[] = [
-  'login',
-  'api',
-  'database',
-  'ssh',
-  'secret',
-]
-
-export const credentialKindLabels: Record<CredentialKind, string> = reactiveRecord<CredentialKind>({
-  login: 'labels.credentialKind.login',
-  api: 'labels.credentialKind.api',
-  database: 'labels.credentialKind.database',
-  ssh: 'labels.credentialKind.ssh',
-  secret: 'labels.credentialKind.secret',
-})
-
-export const credentialKindIcons: Record<CredentialKind, string> = {
-  login: icons.account,
-  api: icons.plug,
-  database: icons.database,
-  ssh: icons.terminal,
-  secret: icons.keys,
-}
-
-const CREDENTIAL_FIELD_FALLBACK_LABELS: Readonly<Record<string, string>> = reactiveRecord({
-  url: 'labels.credentialField.url',
-  host: 'labels.credentialField.host',
-  port: 'labels.credentialField.port',
-  database: 'labels.credentialField.database',
-  username: 'labels.credentialField.username',
-  password: 'labels.credentialField.password',
-  recovery_codes: 'labels.credentialField.recovery_codes',
-  endpoint: 'labels.credentialField.endpoint',
-  token: 'labels.credentialField.token',
-  api_secret: 'labels.credentialField.api_secret',
-  public_key: 'labels.credentialField.public_key',
-  private_key: 'labels.credentialField.private_key',
-  passphrase: 'labels.credentialField.passphrase',
-  value: 'labels.credentialField.value',
-})
-
-export function credentialFieldLabel(
-  kind: CredentialKind,
-  fieldName: string,
-  explicitLabel?: string,
-): string {
-  const cleanExplicit = explicitLabel?.trim()
-  if (cleanExplicit) return cleanExplicit
-  const fromTemplate = CREDENTIAL_TEMPLATES[kind].fields.find((f) => f.name === fieldName)
-  if (fromTemplate) return getCredentialFieldLabel(kind, fieldName, activeLocale.value)
-  return CREDENTIAL_FIELD_FALLBACK_LABELS[fieldName] ?? fieldName
-}
 
 export const modelKindLabels: Record<ModelKind, string> = reactiveRecord<ModelKind>({
   chat_llm: 'labels.modelKind.chat_llm',

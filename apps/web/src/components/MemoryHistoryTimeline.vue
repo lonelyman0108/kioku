@@ -23,7 +23,7 @@ import { formatRelative, formatTime } from '../time'
 import ListFilterBar from './ui/ListFilterBar.vue'
 import WikiText from './ui/WikiText.vue'
 
-const props = defineProps<{
+defineProps<{
   items: readonly EntryHistoryItem[]
   totalCount: number
   versionCount: number
@@ -34,8 +34,6 @@ const props = defineProps<{
   isDeleted: boolean
   focusEventId: number | null
   activeItemId: number | null
-  activePreviousItemId: number | null
-  activeHasSnapshot: boolean
   customBaseItemId: number | null
   availableChangeTypes: readonly HistoryChangeTypeOption[]
 }>()
@@ -47,7 +45,6 @@ const changeType = defineModel<HistoryChangeTypeFilter>('changeType', { required
 
 const emit = defineEmits<{
   select: [item: EntryHistoryItem]
-  togglePinBase: [item: EntryHistoryItem]
   clearFilters: []
 }>()
 
@@ -125,15 +122,6 @@ function selectChangeType(next: 'all' | HistoryChangeType) {
 function clearPopoverFilters() {
   source.value = 'all'
   changeType.value = 'all'
-}
-
-function canPinBase(item: EntryHistoryItem): boolean {
-  return Boolean(
-    item.snapshot &&
-    props.activeHasSnapshot &&
-    item.id !== props.activeItemId &&
-    item.id !== props.activePreviousItemId,
-  )
 }
 
 function scrollToEvent(eventId: number) {
@@ -431,10 +419,7 @@ defineExpose({ scrollToEvent })
             {{ formatHistoryActorLabel(item.actor, item.actorMeta) }}
           </span>
 
-          <div
-            class="tl-foot-tail"
-            :class="{ 'has-pin': canPinBase(item), 'is-pinned': customBaseItemId === item.id }"
-          >
+          <div class="tl-foot-tail">
             <span v-if="metaMap.get(item.id)?.hasContentDiff" class="tl-diff-stat tabular-nums">
               <span v-if="metaMap.get(item.id)!.diff.addedCount" class="stat-add">
                 +{{ metaMap.get(item.id)!.diff.addedCount }}
@@ -450,32 +435,6 @@ defineExpose({ scrollToEvent })
                 })
               }}
             </span>
-
-            <button
-              v-if="canPinBase(item)"
-              type="button"
-              class="tl-pin-base"
-              :class="{ 'is-pinned': customBaseItemId === item.id }"
-              :aria-label="
-                customBaseItemId === item.id
-                  ? t('memories.history.unpinBaseAria', { version: item.snapshot!.version })
-                  : t('memories.history.pinBaseAria', { version: item.snapshot!.version })
-              "
-              @click.stop="emit('togglePinBase', item)"
-            >
-              <UIcon
-                :name="customBaseItemId === item.id ? icons.cancel : icons.compare"
-                class="k-icon-11"
-                aria-hidden="true"
-              />
-              <span>
-                {{
-                  customBaseItemId === item.id
-                    ? t('memories.history.unpinBase')
-                    : t('memories.history.pinBase')
-                }}
-              </span>
-            </button>
           </div>
         </div>
       </li>
@@ -650,81 +609,9 @@ defineExpose({ scrollToEvent })
 .timeline-item.active .tl-archive-tag {
   border-color: color-mix(in srgb, var(--ui-on-selected) 40%, transparent);
 }
-.tl-pin-base {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.tl-pin-base:hover {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.tl-pin-base.is-pinned {
-  border-color: var(--ui-info);
-  color: var(--ui-info);
-}
-@media (hover: hover) and (pointer: fine) {
-  .tl-pin-base {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 1;
-    background: var(--ui-bg-elevated);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 120ms ease;
-  }
-  .tl-foot-tail.is-pinned .tl-diff-stat,
-  .tl-foot-tail.is-pinned .tl-meta-only {
-    display: none;
-  }
-  .tl-pin-base.is-pinned {
-    position: static;
-    transform: none;
-    background: color-mix(in srgb, var(--ui-info) 6%, var(--ui-bg-muted));
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .timeline-item:hover .tl-foot-tail.has-pin .tl-diff-stat,
-  .timeline-item:hover .tl-foot-tail.has-pin .tl-meta-only,
-  .timeline-item:focus-within .tl-foot-tail.has-pin .tl-diff-stat,
-  .timeline-item:focus-within .tl-foot-tail.has-pin .tl-meta-only {
-    opacity: 0;
-  }
-  .timeline-item:hover .tl-pin-base,
-  .timeline-item:focus-within .tl-pin-base {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media (hover: none), (pointer: coarse) {
-  .tl-pin-base:not(.is-pinned) {
-    display: none;
-  }
-  .tl-foot-tail.is-pinned .tl-diff-stat,
-  .tl-foot-tail.is-pinned .tl-meta-only {
-    display: none;
-  }
-}
 @media (max-width: 767.98px) {
   .tl-mobile-chevron {
     display: inline-block;
-  }
-}
-@media (pointer: coarse) {
-  .tl-pin-base.is-pinned {
-    min-height: 36px;
-    padding: 4px 10px;
   }
 }
 </style>

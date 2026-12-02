@@ -1,10 +1,8 @@
-import { CREDENTIAL_KINDS, CREDENTIAL_TEMPLATES, type DreamSuggestionView } from '@kioku/contracts'
+import type { DreamSuggestionView } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { partitionCrossSuggestions } from '../components/SingleTidyDrawer.vue'
 import {
-  credentialFieldLabel,
-  credentialKindLabels,
   dreamOutcomeLabels,
   entryTabLabels,
   eventTypeLabels,
@@ -58,20 +56,9 @@ describe('导航视图与事件标签规范', () => {
     expect(eventTypeLabels.undelete).toBe('恢复')
   })
 
-  it('整理结果标签以 labels.ts 为单一真源，凭据模板与界面标签双源对齐', () => {
+  it('整理结果标签以 labels.ts 为单一真源', () => {
     expect(dreamOutcomeLabels.partial).toBe('部分失败')
     expect(dreamOutcomeLabels.skipped).toBe('无变更')
-    for (const kind of CREDENTIAL_KINDS) {
-      expect(CREDENTIAL_TEMPLATES[kind].label).toBe(credentialKindLabels[kind])
-      for (const field of CREDENTIAL_TEMPLATES[kind].fields) {
-        expect(credentialFieldLabel(kind, field.name)).toBe(field.label)
-      }
-    }
-    expect(CREDENTIAL_TEMPLATES.secret.label).toBe('通用单值')
-    expect(CREDENTIAL_TEMPLATES.api.label).toBe('API 凭据')
-    expect(CREDENTIAL_TEMPLATES.ssh.label).toBe('SSH 密钥')
-    expect(credentialFieldLabel('secret', 'value')).toBe('凭据值')
-    expect(credentialFieldLabel('api', 'api_secret')).toBe('签名密钥')
   })
 })
 

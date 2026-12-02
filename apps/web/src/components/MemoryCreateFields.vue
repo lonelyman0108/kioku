@@ -13,7 +13,7 @@ import { collectCreateBootWarnings } from '../entryDraft'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels } from '../labels'
-import { findSecretMatches, type SecretMatch } from '../secretHint'
+import { findSecretMatches } from '../secretHint'
 import { earliestValidTo } from '../time'
 import { analyzeTitleHint } from '../titleHint'
 import MemoryContent from './MemoryContent.vue'
@@ -35,7 +35,6 @@ const props = withDefaults(
     contentRows?: number
     contentMaxRows?: number
     contentPlaceholder?: string
-    secretActionLabel?: string
     flushNotes?: boolean
   }>(),
   {
@@ -50,7 +49,6 @@ const props = withDefaults(
     contentRows: 6,
     contentMaxRows: 16,
     contentPlaceholder: undefined,
-    secretActionLabel: undefined,
     flushNotes: false,
   },
 )
@@ -65,10 +63,6 @@ const bootMode = defineModel<BootMode>('bootMode', { required: true })
 const scope = defineModel<SceneScopeValue>('scope', { required: true })
 const attrsOpen = defineModel<boolean>('attrsOpen', { default: false })
 const contentTab = defineModel<'edit' | 'preview'>('contentTab', { default: 'edit' })
-
-const emit = defineEmits<{
-  captureSecret: [match: SecretMatch]
-}>()
 
 const titleInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
 const contentInputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
@@ -248,12 +242,7 @@ defineExpose({ focusTitle, insertSnippetAtCursor, refreshMinValidTo })
     />
   </UFormField>
 
-  <SecretAlertBox
-    :matches="secretMatches"
-    :action-label="secretActionLabel"
-    :disabled="disabled"
-    @capture="emit('captureSecret', $event)"
-  />
+  <SecretAlertBox :matches="secretMatches" />
 
   <div class="space-y-1.5">
     <div class="content-head">

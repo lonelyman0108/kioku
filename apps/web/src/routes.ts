@@ -24,6 +24,7 @@ export const SETTINGS_SECTIONS = [
   'usage',
   'account',
   'transfer',
+  'about',
 ] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 export type SettingsLegacySection = 'embed' | 'chat'
@@ -45,6 +46,7 @@ function mapSettingsToken(token: string | null): SettingsSection | null {
   if (token === 'usage') return 'usage'
   if (token === 'account') return 'account'
   if (token === 'transfer') return 'transfer'
+  if (token === 'about') return 'about'
   return null
 }
 
@@ -69,6 +71,7 @@ const SETTINGS_SECTION_TITLE_KEYS: Readonly<Record<SettingsSection, WebMessageKe
   usage: 'route.settings.usage',
   account: 'route.settings.account',
   transfer: 'route.settings.transfer',
+  about: 'route.settings.about',
 }
 
 const ROUTE_TITLE_KEYS: Readonly<Record<string, WebMessageKey>> = {

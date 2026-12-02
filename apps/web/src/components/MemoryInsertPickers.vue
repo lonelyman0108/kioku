@@ -8,7 +8,7 @@ import { useSiblingPopovers } from '../composables/useSiblingPopovers'
 import { formatCredentialPlaceholder } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { credentialFieldLabel } from '../labels'
+import { newCredentialRoute } from '../routes'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 
 const props = withDefaults(
@@ -27,7 +27,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   insertLink: [shortId: string]
   insertCredential: [placeholder: string]
-  createCredential: []
 }>()
 
 const linkPickerOpen = ref(false)
@@ -91,11 +90,6 @@ function selectCredential(placeholder: string) {
   emit('insertCredential', placeholder)
   credPickerOpen.value = false
   credQuery.value = ''
-}
-
-function triggerCreateCredential() {
-  credPickerOpen.value = false
-  emit('createCredential')
 }
 
 function closeAll() {
@@ -223,15 +217,9 @@ defineExpose({ closeAll })
                 "
                 @click="selectCredential(formatCredentialPlaceholder(cred, field.name))"
               >
-                <span class="k-truncate">{{
-                  credentialFieldLabel(cred.kind, field.name, field.label)
+                <span class="k-truncate font-mono">{{
+                  field.name === cred.primaryField ? field.name : `#${field.name}`
                 }}</span>
-                <span
-                  v-if="field.name !== cred.primaryField"
-                  class="k-truncate font-mono text-dimmed"
-                >
-                  #{{ field.name }}
-                </span>
               </button>
             </div>
           </li>
@@ -250,15 +238,16 @@ defineExpose({ closeAll })
         </ul>
         <div v-if="showCreateCredential" class="k-popover-foot picker-pop-foot">
           <UButton
-            type="button"
             size="xs"
             color="neutral"
             variant="outline"
-            :icon="icons.add"
+            :icon="icons.credentials"
+            :to="newCredentialRoute()"
+            target="_blank"
+            rel="noopener noreferrer"
             class="w-full justify-center"
-            @click="triggerCreateCredential"
           >
-            {{ t('memories.create.insertNewCred') }}
+            {{ t('ui.secretAlert.openCredentials') }}
           </UButton>
         </div>
       </div>

@@ -54,13 +54,6 @@ export const zhCNSettingsAccountMessages = {
   'settings.account.kickedOthersPartialError':
     '已下线 {succeeded} 台，仍有 {failed} 台未能下线，请重试',
 
-  'settings.account.versionSection': '服务版本',
-  'settings.account.copyBuildInfo': '复制构建信息',
-  'settings.account.buildInfoCopied': '已复制构建信息',
-  'settings.account.currentVersion': '当前版本',
-  'settings.account.commit': '提交',
-  'settings.account.builtAt': '构建时间',
-
   'settings.account.revokeOneTitle': '下线设备「{device}」？',
   'settings.account.revokeOneConsequence1':
     '来自 {address} 的登录会话将立即失效，须重新输入密码登录。',

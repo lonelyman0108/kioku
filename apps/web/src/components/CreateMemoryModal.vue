@@ -5,23 +5,18 @@ import {
   type EntryDetailResponse,
   type EntryFacetsSummary,
 } from '@kioku/contracts'
-import { useKbd, useToast } from '@nuxt/ui/composables'
+import { useKbd } from '@nuxt/ui/composables'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { useUnsavedGuard } from '../composables/unsavedChanges'
-import { replaceMatchAtRange } from '../credentials'
 import { validateEntryCreateDraft } from '../entryDraft'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import type { SecretMatch } from '../secretHint'
 import { fromLocalInput } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
-import InlineCredentialCaptureModal, {
-  type InlineCredentialSavedPayload,
-} from './InlineCredentialCaptureModal.vue'
 import MemoryCreateFields from './MemoryCreateFields.vue'
 import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import type { SceneScopeValue } from './SceneScopePicker.vue'
@@ -56,11 +51,7 @@ const attrsOpen = ref(false)
 const contentTab = ref<'edit' | 'preview'>('edit')
 const saving = ref(false)
 const error = ref<string | null>(null)
-const toast = useToast()
 const fieldsRef = ref<InstanceType<typeof MemoryCreateFields> | null>(null)
-const captureModalOpen = ref(false)
-const captureTarget = ref<SecretMatch | null>(null)
-const captureMode = ref<'replace' | 'insert'>('replace')
 const discardConfirmOpen = ref(false)
 
 const { getKbdKey } = useKbd()
@@ -73,8 +64,6 @@ watch(
   open,
   (visible) => {
     if (!visible) {
-      captureModalOpen.value = false
-      captureTarget.value = null
       discardConfirmOpen.value = false
       return
     }
@@ -106,8 +95,6 @@ watch(
     contentTab.value = 'edit'
     fieldsRef.value?.refreshMinValidTo()
     error.value = null
-    captureModalOpen.value = false
-    captureTarget.value = null
     discardConfirmOpen.value = false
   },
   { immediate: true },
@@ -135,7 +122,7 @@ const hasUnsavedDraft = computed(() => {
 useUnsavedGuard(hasUnsavedDraft, { leavesOn: (to, from) => to.name !== from.name })
 
 function requestClose() {
-  if (saving.value || captureModalOpen.value || discardConfirmOpen.value) return
+  if (saving.value || discardConfirmOpen.value) return
   if (hasUnsavedDraft.value) {
     discardConfirmOpen.value = true
     return
@@ -161,35 +148,6 @@ function onModalOpenChange(next: boolean) {
 function confirmDiscardAndClose() {
   discardConfirmOpen.value = false
   open.value = false
-}
-
-function openReplaceSecret(match: SecretMatch) {
-  captureMode.value = 'replace'
-  captureTarget.value = match
-  captureModalOpen.value = true
-}
-
-function openInsertNewCredential() {
-  captureMode.value = 'insert'
-  captureTarget.value = null
-  captureModalOpen.value = true
-}
-
-function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
-  if (captureMode.value === 'replace' && captureTarget.value) {
-    form.content = replaceMatchAtRange(form.content, captureTarget.value, payload.placeholder)
-    toast.add({
-      title: t('memories.create.toastReplaced', { placeholder: payload.placeholder }),
-      color: 'success',
-    })
-  } else {
-    fieldsRef.value?.insertSnippetAtCursor(payload.placeholder)
-    toast.add({
-      title: t('memories.create.toastInserted', { placeholder: payload.placeholder }),
-      color: 'success',
-    })
-  }
-  captureTarget.value = null
 }
 
 const validationProblem = computed(() => validateEntryCreateDraft(form))
@@ -232,7 +190,6 @@ function onModalKeydown(event: KeyboardEvent) {
     event.defaultPrevented ||
     isImeComposing(event) ||
     !open.value ||
-    captureModalOpen.value ||
     discardConfirmOpen.value ||
     !(event.metaKey || event.ctrlKey) ||
     event.shiftKey ||
@@ -246,13 +203,8 @@ function onModalKeydown(event: KeyboardEvent) {
   void submit()
 }
 
-watch(captureModalOpen, (visible) => {
-  if (!visible) captureTarget.value = null
-})
-
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onBeforeUnmount(() => {
-  captureTarget.value = null
   window.removeEventListener('keydown', onModalKeydown)
 })
 </script>
@@ -261,7 +213,7 @@ onBeforeUnmount(() => {
   <UModal
     :open="open"
     :title="t('memories.create.title')"
-    :dismissible="!saving && !captureModalOpen && !discardConfirmOpen && !hasUnsavedDraft"
+    :dismissible="!saving && !discardConfirmOpen && !hasUnsavedDraft"
     :close="!saving"
     :content="{ onOpenAutoFocus: onModalOpenAutoFocus }"
     :ui="{ content: 'max-w-3xl sm:max-w-3xl' }"
@@ -292,14 +244,12 @@ onBeforeUnmount(() => {
           :content-rows="9"
           :content-max-rows="18"
           :content-placeholder="t('memories.create.contentPlaceholder')"
-          @capture-secret="openReplaceSecret"
         >
           <template #content-actions>
             <MemoryInsertPickers
               v-if="contentTab === 'edit'"
               @insert-link="(sid) => fieldsRef?.insertSnippetAtCursor(`[[${sid}]]`)"
               @insert-credential="(placeholder) => fieldsRef?.insertSnippetAtCursor(placeholder)"
-              @create-credential="openInsertNewCredential"
             />
           </template>
         </MemoryCreateFields>
@@ -331,25 +281,6 @@ onBeforeUnmount(() => {
       </div>
     </template>
   </UModal>
-
-  <InlineCredentialCaptureModal
-    v-model:open="captureModalOpen"
-    :initial-value="captureTarget?.match ?? ''"
-    :initial-match="captureTarget"
-    :default-realms="scope.realms"
-    silent-success-toast
-    :title="
-      captureMode === 'replace'
-        ? t('memories.create.captureReplaceTitle')
-        : t('memories.create.insertNewCred')
-    "
-    :action-label="
-      captureMode === 'replace'
-        ? t('memories.create.captureReplaceAction')
-        : t('memories.create.captureInsertAction')
-    "
-    @saved="onInlineCredentialSaved"
-  />
 
   <ConsequenceModal
     :open="discardConfirmOpen"

@@ -190,7 +190,6 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.toastBatchDismissed': '已批量忽略 {count} 条建议',
   'organize.inbox.toastBatchDismissPartial': '批量忽略完成：成功 {ok} 条，失败 {failed} 条',
   'organize.inbox.shellRailTitle': '目录与调度',
-  'organize.inbox.shellSplitterLabel': '拖动调节队列与审校台宽度',
   'organize.inbox.shellListLabel': '待确认建议队列',
   'organize.inbox.shellMainLabel': '建议审校工作台',
   'organize.inbox.searchPlaceholder': '筛选建议标题、类型或摘要…',

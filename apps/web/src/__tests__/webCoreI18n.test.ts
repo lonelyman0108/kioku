@@ -18,11 +18,7 @@ import {
 } from '../composables/unsavedChanges'
 import { COLOR_PREFERENCES } from '../composables/useColorPreference'
 import { SETTINGS_SUBPAGES } from '../composables/useConsoleSearch'
-import {
-  localizeSecretMatchLabel,
-  suggestCapturePreset,
-  validateCredentialEditRows,
-} from '../credentials'
+import { localizeSecretMatchLabel, validateCredentialEditRows } from '../credentials'
 import { diffEntrySnapshots, formatHunkJumpAnnouncement } from '../diff'
 import { HISTORY_INSPECT_TABS, lifecycleEmptyDiffNote } from '../historyTimeline'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
@@ -33,7 +29,6 @@ import {
 } from '../keyFilters'
 import {
   bootModeLabels,
-  credentialFieldLabel,
   dreamKindLabels,
   dreamModeLabels,
   dreamOutcomeLabels,
@@ -90,8 +85,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(bootModeLabels.none).toBe('On-demand')
     expect(eventTypeLabels.restore).toBe('Restored')
     expect(eventTypeLabels.undelete).toBe('Recovered')
-    expect(credentialFieldLabel('login', 'url')).toBe('Login URL')
-    expect(credentialFieldLabel('database', 'url')).toBe('Connection URL')
     expect(resolveActorDisplay('console').label).toBe('Owner · Console')
     expect(themeSystem.value).toBe('System')
     expect(logoutTitle.value).toBe('Discard unsaved changes and sign out?')
@@ -108,7 +101,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(dreamPartial.value).toBe('部分失敗')
     expect(dreamModeLabels.cross_memory).toBe('查重與關聯')
     expect(bootModeLabels.full).toBe('全文常駐')
-    expect(credentialFieldLabel('login', 'url')).toBe('登入位址')
     expect(resolveActorDisplay('console').label).toBe('本人 · 主控台')
     expect(themeSystem.value).toBe('跟隨系統')
     expect(logoutTitle.value).toBe('放棄未儲存修改並登出？')
@@ -247,20 +239,8 @@ describe('时间与共享工具函数三语输出', () => {
     )
     expect(appendExtractedChangeNote('Port change', '2026-10-01')).toBe('Port change; 2026-10-01')
 
-    expect(validateCredentialEditRows([], { plainLoading: true })).toContain(
-      'Loading non-sensitive',
-    )
+    expect(validateCredentialEditRows([])).toContain('non-empty credential field')
     expect(localizeSecretMatchLabel('私钥块')).toBe('Private key block')
-    expect(
-      suggestCapturePreset({
-        label: 'GitHub 令牌',
-        kind: 'api',
-        start: 0,
-        end: 10,
-        match: 'ghp_12345678901234567890',
-        suggestedField: 'token',
-      }).label,
-    ).toBe('GitHub token')
 
     expect(parseUserAgent('')).toEqual({ label: 'Unknown browser', deviceKind: 'unknown' })
     expect(
@@ -350,7 +330,10 @@ describe('路由标题与语言切换组件三语渲染', () => {
 
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/', component: { render: () => null } }],
+      routes: [
+        { path: '/', component: { render: () => null } },
+        { path: '/credentials', name: 'credentials', component: { render: () => null } },
+      ],
     })
     await router.push('/')
     await router.isReady()
@@ -383,6 +366,6 @@ describe('路由标题与语言切换组件三语渲染', () => {
       ],
     })
     expect(alertHtml).toContain('Private key block')
-    expect(alertHtml).toContain('Save as credential &amp; replace')
+    expect(alertHtml).toContain('Open credentials')
   })
 })

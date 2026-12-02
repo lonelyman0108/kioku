@@ -1,6 +1,5 @@
 import {
   CREDENTIAL_FIELDS_MAX,
-  CREDENTIAL_TEMPLATES,
   CredentialFieldName,
   CredentialSlug,
   localizeContractMessage,
@@ -9,7 +8,6 @@ import {
   type CredentialFieldMeta,
   type CredentialKind,
   type CredentialMeta,
-  type SecretMatch,
 } from '@kioku/contracts'
 
 import { activeLocale, t } from './i18n'
@@ -22,14 +20,13 @@ export const CREDENTIAL_REALM_EMPTY = '__empty__'
 
 export interface EditableCredentialFieldRow {
   name: string
-  label: string
-  secret: boolean
-  multiline: boolean
-  preset: boolean
   existingKey: string | null
   existingUnloaded: boolean
-  originalPlainValue: string | null
+  originalValue: string | null
   value: string
+  existingLabel?: string
+  existingSecret?: boolean
+  existingMultiline?: boolean
 }
 
 export interface CredentialUpdateFieldsPlan {
@@ -41,7 +38,7 @@ export interface CredentialUpdateFieldsPlan {
   touchedFieldCount: number
 }
 
-// 将受控读取返回的字段值回填至编辑行：不依赖当前 secret 开关，且保留用户已手工输入的新值
+// 将受控读取返回的字段值回填至编辑行，保留用户已手工输入的新值
 export function applyRevealedValuesToEditRows<T extends EditableCredentialFieldRow>(
   rows: readonly T[],
   revealed: Readonly<Record<string, string>>,
@@ -52,19 +49,17 @@ export function applyRevealedValuesToEditRows<T extends EditableCredentialFieldR
     if (!Object.hasOwn(revealed, row.existingKey)) continue
     const val = revealed[row.existingKey]!
     if (!row.value) row.value = val
-    row.originalPlainValue = val
+    row.originalValue = val
     row.existingUnloaded = false
     filled++
   }
   return filled
 }
 
-// 校验编辑态字段行：非敏感字段仍在加载时阻断保存；未加载字段留空视为保留原值，已加载字段留空视为移除
+// 校验编辑态字段行：未加载字段留空视为保留原值，已加载字段留空视为移除
 export function validateCredentialEditRows(
   rows: readonly EditableCredentialFieldRow[],
-  options: { plainLoading: boolean },
 ): string | null {
-  if (options.plainLoading) return t('credentialsHelper.plainLoading')
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
 
@@ -103,12 +98,10 @@ export function validateCredentialEditRows(
 
 // 构建编辑态 PATCH 所需的字段更新、元数据、删除清单与变动统计，防止未加载字段被误删，并支持移除后重建同名字段
 export function buildCredentialUpdateFields(
-  cred: Pick<CredentialMeta, 'kind' | 'primaryField' | 'fieldMeta'>,
+  cred: Pick<CredentialMeta, 'primaryField' | 'fieldMeta'>,
   rows: readonly EditableCredentialFieldRow[],
   requestedPrimaryField: string,
-  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
 ): CredentialUpdateFieldsPlan {
-  const origMetaMap = new Map(cred.fieldMeta.map((f) => [f.name, f]))
   const fieldsToSet: Record<string, string> = {}
   const fieldMeta: CredentialFieldMeta[] = []
   let touchedFieldCount = 0
@@ -118,41 +111,38 @@ export function buildCredentialUpdateFields(
       if (!row.existingUnloaded && !row.value) {
         continue
       }
-      const nextLabel = row.label.trim() || resolveFieldLabel(cred.kind, row.existingKey)
-      const nextMultiline = row.multiline || row.value.includes('\n')
-      fieldMeta.push({
-        name: row.existingKey,
-        label: nextLabel,
-        secret: row.secret,
-        ...(nextMultiline ? { multiline: true } : {}),
-      })
-
-      const orig = origMetaMap.get(row.existingKey)
-      const metaChanged = Boolean(
-        orig && (orig.secret !== row.secret || Boolean(orig.multiline) !== nextMultiline),
-      )
       let valueChanged = false
       if (row.existingUnloaded) {
         if (row.value.length > 0) {
           fieldsToSet[row.existingKey] = row.value
           valueChanged = true
         }
-      } else if (row.originalPlainValue === null || row.value !== row.originalPlainValue) {
+      } else if (row.originalValue === null || row.value !== row.originalValue) {
         if (row.value.length > 0) {
           fieldsToSet[row.existingKey] = row.value
           valueChanged = true
         }
       }
-      if (metaChanged || valueChanged) touchedFieldCount++
+
+      const nextMultiline =
+        row.existingUnloaded && !row.value.length
+          ? Boolean(row.existingMultiline)
+          : row.value.includes('\n')
+      fieldMeta.push({
+        name: row.existingKey,
+        ...(row.existingLabel ? { label: row.existingLabel } : {}),
+        secret: row.existingSecret ?? true,
+        ...(nextMultiline ? { multiline: true } : {}),
+      })
+      if (valueChanged) touchedFieldCount++
     } else {
       const cleanName = row.name.trim().toLowerCase()
       if (!cleanName || !row.value) continue
       fieldsToSet[cleanName] = row.value
       fieldMeta.push({
         name: cleanName,
-        label: row.label.trim() || resolveFieldLabel(cred.kind, cleanName),
-        secret: row.secret,
-        ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
+        secret: true,
+        ...(row.value.includes('\n') ? { multiline: true } : {}),
       })
       touchedFieldCount++
     }
@@ -204,7 +194,7 @@ export function validateCredentialCreateForm(input: {
   slug: string
   scopeMode: 'scoped' | 'unscoped'
   allowedRealms: readonly string[]
-  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'preset'>[]
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
 }): CredentialCreateValidation {
   const masterKey = input.hasMasterKey ? null : t('credentials.validation.noMasterKeySave')
   const label = input.label.trim() ? null : t('credentials.validation.labelRequired')
@@ -222,28 +212,35 @@ export function validateCredentialCreateForm(input: {
   let fields: string | null = null
   const seenNames = new Set<string>()
   let effectiveFieldCount = 0
-  for (const row of input.rows) {
-    const cleanName = row.name.trim().toLowerCase()
-    const hasVal = row.value.length > 0
-    if (!hasVal && (row.preset || !cleanName)) continue
-    const nameCheck = CredentialFieldName.safeParse(cleanName)
-    if (!nameCheck.success) {
-      const msg = nameCheck.error.issues[0]?.message
-      fields = msg
-        ? localizeContractMessage(msg, activeLocale.value)
-        : t('credentials.validation.fieldKeyInvalid')
-      break
+  const isInitialSingleDefault =
+    input.rows.length === 1 &&
+    input.rows[0]!.name.trim().toLowerCase() === 'value' &&
+    input.rows[0]!.value.length === 0
+
+  if (!isInitialSingleDefault) {
+    for (const row of input.rows) {
+      const cleanName = row.name.trim().toLowerCase()
+      const hasVal = row.value.length > 0
+      if (!hasVal && !cleanName) continue
+      const nameCheck = CredentialFieldName.safeParse(cleanName)
+      if (!nameCheck.success) {
+        const msg = nameCheck.error.issues[0]?.message
+        fields = msg
+          ? localizeContractMessage(msg, activeLocale.value)
+          : t('credentials.validation.fieldKeyInvalid')
+        break
+      }
+      if (!hasVal) {
+        fields = t('credentials.validation.missingFieldValue', { name: cleanName })
+        break
+      }
+      if (seenNames.has(cleanName)) {
+        fields = t('credentials.validation.duplicateFieldKey', { name: cleanName })
+        break
+      }
+      seenNames.add(cleanName)
+      effectiveFieldCount++
     }
-    if (!hasVal) {
-      fields = t('credentials.validation.missingCustomFieldValue', { name: cleanName })
-      break
-    }
-    if (seenNames.has(cleanName)) {
-      fields = t('credentials.validation.duplicateFieldKey', { name: cleanName })
-      break
-    }
-    seenNames.add(cleanName)
-    effectiveFieldCount++
   }
   if (!fields && effectiveFieldCount === 0) {
     fields = t('credentials.validation.atLeastOneField')
@@ -270,13 +267,8 @@ export function resolveVisibleCreateProblem(
 }
 
 export function buildCredentialCreateFields(
-  kind: CredentialKind,
-  rows: readonly Pick<
-    EditableCredentialFieldRow,
-    'name' | 'label' | 'secret' | 'multiline' | 'value'
-  >[],
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[],
   requestedPrimaryField: string,
-  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
 ): {
   fields: Record<string, string>
   fieldMeta: CredentialFieldMeta[]
@@ -290,9 +282,8 @@ export function buildCredentialCreateFields(
     fields[cleanName] = row.value
     fieldMeta.push({
       name: cleanName,
-      label: row.label.trim() || resolveFieldLabel(kind, cleanName),
-      secret: row.secret,
-      ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
+      secret: true,
+      ...(row.value.includes('\n') ? { multiline: true } : {}),
     })
   }
   const normalizedPrimary = requestedPrimaryField.trim().toLowerCase()
@@ -387,115 +378,8 @@ export function deriveCredentialSlug(label: string): string {
   return parts.join('-')
 }
 
-export function dedupeSlug(base: string, existingSlugs: readonly string[]): string {
-  const clean = base.trim().toLowerCase()
-  if (!clean) return ''
-  const existing = new Set(existingSlugs.map((s) => s.toLowerCase()))
-  if (!existing.has(clean)) return clean
-  for (let i = 2; i < 100; i++) {
-    const candidate = `${clean.slice(0, 58)}-${i}`
-    if (!existing.has(candidate)) return candidate
-  }
-  return clean
-}
-
-export interface CapturePreset {
-  kind: CredentialKind
-  slug: string
-  label: string
-  field: string
-  multiline: boolean
-  secret: boolean
-}
-
-function suggestDatabaseSlug(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl)
-    const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0] ?? ''
-    const hostPart = parsed.hostname.split('.')[0] ?? ''
-    const candidate = deriveCredentialSlug(dbName || hostPart)
-    if (candidate) return `${candidate}-db`.slice(0, 48)
-  } catch {
-    // 非标准连接串退回默认标识
-  }
-  return 'database-url'
-}
-
 export function localizeSecretMatchLabel(label: string): string {
   return localizeContractMessage(label, activeLocale.value)
-}
-
-export function suggestCapturePreset(
-  match: SecretMatch | null,
-  rawValue = '',
-  existingSlugs: readonly string[] = [],
-): CapturePreset {
-  if (!match) {
-    const multiline = rawValue.includes('\n')
-    return {
-      kind: 'secret',
-      slug: '',
-      label: '',
-      field: 'value',
-      multiline,
-      secret: true,
-    }
-  }
-
-  let baseSlug: string
-  let label = localizeSecretMatchLabel(match.label)
-  let multiline = match.match.includes('\n')
-
-  switch (match.label) {
-    case '私钥块':
-      baseSlug = 'ssh-private-key'
-      label = t('credentialsHelper.preset.privateKey')
-      multiline = true
-      break
-    case '数据库连接串':
-      baseSlug = suggestDatabaseSlug(match.match)
-      label = t('credentialsHelper.preset.databaseUrl')
-      break
-    case 'GitHub 令牌':
-      baseSlug = 'github-token'
-      label = t('credentialsHelper.preset.githubToken')
-      break
-    case 'AWS 访问凭证':
-      baseSlug = 'aws-access'
-      label = t('credentialsHelper.preset.awsAccess')
-      break
-    case 'Slack 令牌':
-      baseSlug = 'slack-token'
-      label = t('credentialsHelper.preset.slackToken')
-      break
-    case 'OpenAI / 服务密钥':
-      baseSlug = 'openai-service'
-      label = t('credentialsHelper.preset.openaiService')
-      break
-    case 'Anthropic 密钥':
-      baseSlug = 'anthropic-service'
-      label = t('credentialsHelper.preset.anthropicService')
-      break
-    case 'Kioku 访问密钥':
-      baseSlug = 'kioku-service'
-      label = t('credentialsHelper.preset.kiokuService')
-      break
-    case 'Bearer JWT 令牌':
-      baseSlug = 'service-jwt'
-      label = t('credentialsHelper.preset.bearerJwt')
-      break
-    default:
-      baseSlug = deriveCredentialSlug(match.label) || 'service-cred'
-  }
-
-  return {
-    kind: match.kind,
-    slug: dedupeSlug(baseSlug, existingSlugs),
-    label,
-    field: match.suggestedField || CREDENTIAL_TEMPLATES[match.kind].defaultPrimaryField,
-    multiline,
-    secret: true,
-  }
 }
 
 // 脱敏展示命中明文片段，避免告警条回显完整凭据
@@ -553,25 +437,6 @@ export function buildKiokuRunCommand(
   const envVar = !rawEnv ? 'CRED_VALUE' : /^[0-9]/.test(rawEnv) ? `CRED_${rawEnv}` : rawEnv
   const cmd = isDefault ? preset.cmd : 'env'
   return `kioku run -e ${envVar}=${ref} -- ${cmd}`
-}
-
-export function replaceMatchAtRange(
-  source: string,
-  match: Pick<SecretMatch, 'start' | 'end' | 'match'>,
-  replacement: string,
-): string {
-  if (
-    match.start >= 0 &&
-    match.end <= source.length &&
-    source.slice(match.start, match.end) === match.match
-  ) {
-    return `${source.slice(0, match.start)}${replacement}${source.slice(match.end)}`
-  }
-  const idx = source.indexOf(match.match)
-  if (idx !== -1) {
-    return `${source.slice(0, idx)}${replacement}${source.slice(idx + match.match.length)}`
-  }
-  return source
 }
 
 export function collectKnownRealms(

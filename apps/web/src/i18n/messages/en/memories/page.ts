@@ -2,7 +2,6 @@ import type { zhCNMemoriesPageMessages } from '../../zh-CN/memories/page'
 
 export const enMemoriesPageMessages = {
   'memories.page.railTitle': 'Directory & Status',
-  'memories.page.splitterLabel': 'Drag to resize list and detail panes',
   'memories.page.mainLabel': 'Memory details',
   'memories.page.emptyTitle': 'Select or create a memory',
   'memories.page.emptyDescription':

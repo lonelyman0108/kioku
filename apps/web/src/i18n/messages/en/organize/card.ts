@@ -80,8 +80,6 @@ export const enOrganizeCardMessages = {
   'organize.card.editAndSaveSecret': 'Edit & save as credential',
   'organize.card.editAndReplace': 'Edit & replace',
   'organize.card.newCredential': 'New credential',
-  'organize.card.captureModalTitle': 'Save as managed credential & replace',
-  'organize.card.captureModalAction': 'Save & replace',
   'organize.card.secretConfirmTitle': 'Apply suggestion with suspected plaintext credentials?',
   'organize.card.secretConfirmAction': 'Apply with plaintext',
   'organize.card.secretConfirmConsequence1One':
@@ -156,7 +154,6 @@ export const enOrganizeCardMessages = {
   'organize.card.toastCancelledRevise': 'Cancelled revision',
   'organize.card.toastRevisedDraft': 'Revision draft ready; review the diff before saving',
   'organize.card.reviseFailed': 'Revision failed; please try again',
-  'organize.card.toastSecretReplaced': 'Saved as credential and replaced with {placeholder}',
   'organize.card.invalidTitle': 'Invalid title format',
   'organize.card.invalidSummary': 'Invalid summary format',
   'organize.card.invalidDisclosure': 'Invalid recall hint format',

@@ -204,7 +204,6 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.toastBatchDismissPartial':
     'Batch dismiss finished: {ok} dismissed, {failed} failed',
   'organize.inbox.shellRailTitle': 'Directory & schedule',
-  'organize.inbox.shellSplitterLabel': 'Resize suggestion queue and review workbench',
   'organize.inbox.shellListLabel': 'Pending suggestion queue',
   'organize.inbox.shellMainLabel': 'Suggestion review workbench',
   'organize.inbox.searchPlaceholder': 'Filter by title, type, or summary…',

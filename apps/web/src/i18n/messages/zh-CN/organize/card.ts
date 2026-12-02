@@ -76,8 +76,6 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.editAndSaveSecret': '编辑并转存',
   'organize.card.editAndReplace': '编辑并替换',
   'organize.card.newCredential': '新建凭据',
-  'organize.card.captureModalTitle': '转存为托管凭据并替换',
-  'organize.card.captureModalAction': '保存并替换',
   'organize.card.secretConfirmTitle': '仍应用含疑似明文凭据的建议？',
   'organize.card.secretConfirmAction': '仍以明文应用',
   'organize.card.secretConfirmConsequence1One':
@@ -148,7 +146,6 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.toastCancelledRevise': '已取消按说明修订',
   'organize.card.toastRevisedDraft': '已生成修订草稿，请核对预览后保存应用',
   'organize.card.reviseFailed': '按说明修订失败，请重试',
-  'organize.card.toastSecretReplaced': '已转存并替换为 {placeholder}',
   'organize.card.invalidTitle': '标题格式有误',
   'organize.card.invalidSummary': '现行概要格式有误',
   'organize.card.invalidDisclosure': '召回时机格式有误',

@@ -2,7 +2,6 @@ import type { zhCNMemoriesPageMessages } from '../../zh-CN/memories/page'
 
 export const zhTWMemoriesPageMessages = {
   'memories.page.railTitle': '目錄與狀態',
-  'memories.page.splitterLabel': '拖曳調整清單與詳情寬度',
   'memories.page.mainLabel': '記憶詳情',
   'memories.page.emptyTitle': '選擇或新建一條記憶',
   'memories.page.emptyDescription': '從左側目錄與清單切換記憶，或直接使用隨手記與新建沉澱內容。',

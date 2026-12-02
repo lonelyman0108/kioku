@@ -38,18 +38,16 @@ import {
   useUnsavedGuard,
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
-import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
+import { localizeSecretMatchLabel } from '../credentials'
 import { validateEntryCreateDraft } from '../entryDraft'
 import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
+import { newCredentialRoute } from '../routes'
 import { runtimeName } from '../runtimes'
-import { findSecretMatches, type SecretMatch } from '../secretHint'
+import { findSecretMatches } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
-import InlineCredentialCaptureModal, {
-  type InlineCredentialSavedPayload,
-} from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
 import MemoryCreateFields from './MemoryCreateFields.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
@@ -162,8 +160,6 @@ const createScope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], r
 const inputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const plainConfirmOpen = ref(false)
 const discardConfirmOpen = ref(false)
-const captureModalOpen = ref(false)
-const captureTarget = ref<{ source: 'input' | 'create' | 'draft'; match: SecretMatch } | null>(null)
 const undoingIds = new Set<string>()
 let controller: AbortController | null = null
 let loadingReturnStep: 'input' | 'preview' = 'input'
@@ -179,10 +175,9 @@ function resetState(prefill: string) {
   step.value = 'input'
   rawText.value = prefill
   plan.value = error.value = patchHeading.value = targetShortId.value = targetVersion.value = null
-  planProposedChangeSummary.value = captureTarget.value = null
+  planProposedChangeSummary.value = null
   versionConflict.value = manualAppendActive.value = editingDiff.value = applyBusy.value = false
   editingMeta.value = plainConfirmOpen.value = discardConfirmOpen.value = false
-  captureModalOpen.value = false
   loadingHint.value = reason.value = beforeContent.value = draftContent.value = ''
   baselineDraft.value = ''
   viewAction.value = 'update'
@@ -230,8 +225,6 @@ watch(
       cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
       plainConfirmOpen.value = false
       discardConfirmOpen.value = false
-      captureModalOpen.value = false
-      captureTarget.value = null
       return
     }
     resetState(props.initialText)
@@ -239,10 +232,6 @@ watch(
   },
   { immediate: true },
 )
-
-watch(captureModalOpen, (visible) => {
-  if (!visible) captureTarget.value = null
-})
 
 watch(
   () => props.initialText,
@@ -299,28 +288,6 @@ const editSecretMatches = computed(() =>
     ? findSecretMatches(draftContent.value)
     : [],
 )
-
-function openInlineCapture(source: 'input' | 'create' | 'draft', match: SecretMatch) {
-  captureTarget.value = { source, match }
-  captureModalOpen.value = true
-}
-
-function onInlineCredentialSaved(payload: InlineCredentialSavedPayload) {
-  const target = captureTarget.value
-  captureTarget.value = null
-  if (!target) return
-  if (target.source === 'input') {
-    rawText.value = replaceMatchAtRange(rawText.value, target.match, payload.placeholder)
-  } else if (target.source === 'create') {
-    createForm.content = replaceMatchAtRange(createForm.content, target.match, payload.placeholder)
-  } else {
-    draftContent.value = replaceMatchAtRange(draftContent.value, target.match, payload.placeholder)
-  }
-  toast.add({
-    title: t('memories.capture.credReplacedToast', { placeholder: payload.placeholder }),
-    color: 'success',
-  })
-}
 
 function requestRunCapturePlan() {
   if (!rawText.value.trim()) return
@@ -659,11 +626,7 @@ function cancelLoading() {
 }
 
 const hasNestedModal = computed(
-  () =>
-    captureModalOpen.value ||
-    plainConfirmOpen.value ||
-    discardConfirmOpen.value ||
-    isUnsavedConfirmOpen.value,
+  () => plainConfirmOpen.value || discardConfirmOpen.value || isUnsavedConfirmOpen.value,
 )
 function requestClose() {
   if (applyBusy.value || hasNestedModal.value) return
@@ -1032,7 +995,6 @@ onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onBeforeUnmount(() => {
   abortPending()
   cancelUnsavedConfirm(CAPTURE_CONFIRM_OPTIONS.scope)
-  captureTarget.value = null
   window.removeEventListener('keydown', onModalKeydown)
 })
 </script>
@@ -1082,8 +1044,7 @@ onBeforeUnmount(() => {
         <SecretAlertBox
           :matches="inputSecretMatches"
           tone="danger"
-          :action-label="t('memories.capture.saveAsCred')"
-          @capture="(m) => openInlineCapture('input', m)"
+          :show-credentials-link="false"
         />
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -1182,9 +1143,7 @@ onBeforeUnmount(() => {
             v-model:scope="createScope"
             :facets="facets"
             :disabled="applyBusy"
-            :secret-action-label="t('memories.capture.saveAsCred')"
             flush-notes
-            @capture-secret="(m) => openInlineCapture('create', m)"
           />
 
           <p v-if="error || createValidationProblem" class="text-sm text-error" role="alert">
@@ -1261,12 +1220,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <SecretAlertBox
-            :matches="editSecretMatches"
-            :action-label="t('memories.capture.saveAsCred')"
-            :disabled="applyBusy"
-            @capture="(m) => openInlineCapture('draft', m)"
-          />
+          <SecretAlertBox :matches="editSecretMatches" />
 
           <!-- 可选元信息变更预览与编辑 -->
           <div v-if="hasMetaChanges || editingMeta" class="meta-revision-box">
@@ -1487,13 +1441,11 @@ onBeforeUnmount(() => {
             v-if="inputSecretMatches.length"
             size="sm"
             :icon="icons.credentials"
-            @click="openInlineCapture('input', inputSecretMatches[0]!)"
+            :to="newCredentialRoute()"
+            target="_blank"
+            rel="noopener noreferrer"
           >
-            {{
-              inputSecretMatches.length > 1
-                ? t('memories.capture.saveAsCredCount', { count: inputSecretMatches.length })
-                : t('memories.capture.saveAsCred')
-            }}
+            {{ t('ui.secretAlert.openCredentials') }}
           </UButton>
           <UButton
             v-else
@@ -1606,17 +1558,6 @@ onBeforeUnmount(() => {
       </div>
     </template>
   </UModal>
-
-  <InlineCredentialCaptureModal
-    v-model:open="captureModalOpen"
-    :initial-value="captureTarget?.match.match ?? ''"
-    :initial-match="captureTarget?.match ?? null"
-    :default-realms="viewAction === 'create' ? createScope.realms : metaScope.realms"
-    silent-success-toast
-    :title="t('memories.capture.inlineCredModalTitle')"
-    :action-label="t('memories.capture.inlineCredModalAction')"
-    @saved="onInlineCredentialSaved"
-  />
 
   <ConsequenceModal
     :open="plainConfirmOpen"

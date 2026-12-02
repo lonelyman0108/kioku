@@ -77,8 +77,4 @@ export const zhTWMemoriesHistoryMessages = {
   'memories.history.currentTag': '目前',
   'memories.history.baseTag': '基準',
   'memories.history.metaFieldsCount': '屬性 {count} 項',
-  'memories.history.unpinBaseAria': '取消版本 {version} 作為對比基準',
-  'memories.history.pinBaseAria': '將版本 {version} 設為對比基準',
-  'memories.history.unpinBase': '取消基準',
-  'memories.history.pinBase': '設為基準',
 } as const satisfies Record<keyof typeof zhCNMemoriesHistoryMessages, string>
