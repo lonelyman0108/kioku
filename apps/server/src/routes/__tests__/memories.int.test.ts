@@ -583,7 +583,14 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     // 结构检查不伪造新的核实时间
     expect(cleanedDetail.entry.verifiedAt).toBe(initialVerifiedAt)
 
-    // 悬空断链扫描：目标已软删除（deleted）与目标不存在（missing）均应在 brokenLinks 中报告
+    // 悬空断链与待规范标题扫描：目标已软删除（deleted）、目标不存在（missing）及含日期/超长标题均应报告
+    const datedEntry = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '生产发布排障复盘记录与网络拓扑变更说明（2026-04-01 更新）',
+        content: '保留详细排障记录与定位结论，避免正文过短触发疑似残缺。'.repeat(10),
+      }),
+    )
     const tempTarget = await entrySvc.create(
       consoleScope,
       entryInput({ title: '临时引用目标', content: '即将删除。' }),
@@ -606,6 +613,11 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
         })
       ).json(),
     )
+    expect(brokenPreview.dirtyTitleCount).toBeGreaterThanOrEqual(1)
+    const dirtyItem = brokenPreview.dirtyTitles?.find((d) => d.shortId === datedEntry.entry.shortId)
+    expect(dirtyItem).toBeTruthy()
+    expect(dirtyItem?.reasons).toEqual(['too_long', 'has_date'])
+    expect(dirtyItem?.reason).toContain('日期')
     const brokenItem = brokenPreview.brokenLinks?.find((b) => b.shortId === linker.entry.shortId)
     expect(brokenItem).toBeTruthy()
     expect(brokenItem?.targets).toEqual(

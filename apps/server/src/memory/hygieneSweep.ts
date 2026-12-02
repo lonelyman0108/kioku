@@ -2,9 +2,10 @@ import {
   CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   ENTRY_CONTENT_MAX,
+  ENTRY_TITLE_RECOMMENDED_MAX,
   extractLegacyRefs,
+  getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
-  isTitleDirty,
   LEGACY_LORE_URI_REGEX,
   NON_SHORT_ID_WIKI_LINK_REGEX,
   stripDuplicateLeadingHeading,
@@ -15,6 +16,7 @@ import {
   type HygieneSweepApplyResponse,
   type HygieneSweepBrokenLink,
   type HygieneSweepCandidate,
+  type HygieneSweepDirtyTitle,
   type HygieneSweepFixKind,
   type HygieneSweepFlag,
   type HygieneSweepPreviewResponse,
@@ -324,18 +326,43 @@ export async function previewHygieneSweep(
     .orderBy(asc(entries.shortId))
 
   const index = buildUniqueSlugIndex(rows)
-  let dirtyTitleCount = 0
+  const dirtyTitles: HygieneSweepDirtyTitle[] = []
   const deterministicCandidates: HygieneSweepCandidate[] = []
   const suspectTruncated: HygieneSweepFlag[] = []
   const suspectObsolete: HygieneSweepFlag[] = []
+  const reasonSep = locale === 'en' ? '; ' : '；'
 
   for (const row of rows) {
-    if (isTitleDirty(row.title)) dirtyTitleCount++
+    const titleReasons = getDirtyTitleReasons(row.title)
+    if (titleReasons.length > 0) {
+      const trimmedLen = row.title.trim().length
+      const parts: string[] = []
+      if (titleReasons.includes('too_long')) {
+        parts.push(
+          t(locale, 'hygiene.dirtyTitleTooLong', {
+            count: trimmedLen,
+            max: ENTRY_TITLE_RECOMMENDED_MAX,
+          }),
+        )
+      }
+      if (titleReasons.includes('has_date')) {
+        parts.push(t(locale, 'hygiene.dirtyTitleHasDate'))
+      }
+      dirtyTitles.push({
+        id: row.id,
+        shortId: row.shortId,
+        title: row.title,
+        isPinned: row.isPinned,
+        titleChars: trimmedLen,
+        reasons: titleReasons,
+        reason: parts.join(reasonSep),
+      })
+    }
 
     const fix = computeDeterministicFixes(row, index)
     if (fix) deterministicCandidates.push(fix.candidate)
 
-    if (row.title.length >= 40 && isTitleDirty(row.title) && row.content.trim().length < 220) {
+    if (row.title.length >= 40 && titleReasons.length > 0 && row.content.trim().length < 220) {
       suspectTruncated.push({
         id: row.id,
         shortId: row.shortId,
@@ -402,7 +429,8 @@ export async function previewHygieneSweep(
 
   return {
     totalScanned: rows.length,
-    dirtyTitleCount,
+    dirtyTitleCount: dirtyTitles.length,
+    dirtyTitles,
     deterministicCandidates,
     suspectTruncated,
     suspectObsolete,

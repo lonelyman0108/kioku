@@ -231,6 +231,8 @@ export const zhCNApiMessages = {
 
   'hygiene.suspectTruncatedReason':
     '标题较长但正文不足 220 字，疑似曾被单次简短更新覆盖主体，建议人工核对',
+  'hygiene.dirtyTitleTooLong': '标题共 {count} 字（建议 {max} 字以内）',
+  'hygiene.dirtyTitleHasDate': '标题包含日期，建议保持稳定主题名',
   'hygiene.fixStripDuplicateHeading': '去除重复首行标题',
   'hygiene.fixStripLegacyGlossary': '清理旧关键词汇总行',
   'hygiene.fixRewriteLegacyLinks': '转换 {count} 处旧路径为双链',

@@ -32,6 +32,9 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.listSeparator': ', ',
   'organize.hygiene.semiSeparator': '; ',
   'organize.hygiene.unresolvedRefs': 'Unmatched legacy references kept as-is: {refs}',
+  'organize.hygiene.sectionDirtyTitles': 'Titles to tidy',
+  'organize.hygiene.sectionDirtyTitlesDesc':
+    'Verbose or dated titles; open a memory to edit directly or run tidy from Organize',
   'organize.hygiene.sectionTruncated': 'Suspected truncated memories',
   'organize.hygiene.sectionTruncatedDesc': 'Unusually short body; review version history',
   'organize.hygiene.charCount': '{count} chars',

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { HygieneWarning } from './hygiene'
+import { DirtyTitleReason, HygieneWarning } from './hygiene'
 import { CREDENTIAL_PLACEHOLDER_PREFIX, EntryLinkDirection, ShortId } from './links'
 import { CaptureIntegrity, ENTRY_CONTENT_MAX } from './markdownPatch'
 
@@ -940,9 +940,21 @@ export const HygieneSweepBrokenLink = z.object({
 })
 export type HygieneSweepBrokenLink = z.infer<typeof HygieneSweepBrokenLink>
 
+export const HygieneSweepDirtyTitle = z.object({
+  id: z.uuid(),
+  shortId: ShortId,
+  title: z.string(),
+  isPinned: z.boolean(),
+  titleChars: z.number().int(),
+  reasons: z.array(DirtyTitleReason),
+  reason: z.string(),
+})
+export type HygieneSweepDirtyTitle = z.infer<typeof HygieneSweepDirtyTitle>
+
 export const HygieneSweepPreviewResponse = z.object({
   totalScanned: z.number().int(),
   dirtyTitleCount: z.number().int(),
+  dirtyTitles: z.array(HygieneSweepDirtyTitle).optional(),
   deterministicCandidates: z.array(HygieneSweepCandidate),
   suspectTruncated: z.array(HygieneSweepFlag),
   suspectObsolete: z.array(HygieneSweepFlag),

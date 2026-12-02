@@ -90,6 +90,7 @@ const emit = defineEmits<{
   'update:project': [value: string | null]
   'update:realm': [value: string | null]
   'update:runtime': [value: string | null]
+  openHygiene: []
   previewBoot: []
 }>()
 
@@ -455,16 +456,31 @@ onBeforeUnmount(() => {
         </span>
       </RouterLink>
 
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="outline"
-        :icon="icons.terminal"
-        block
-        @click="emit('previewBoot')"
-      >
-        {{ t('memories.rail.previewBoot') }}
-      </UButton>
+      <div class="health-actions">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="icons.shieldCheck"
+          :title="t('memories.rail.hygieneCheckTooltip')"
+          block
+          class="justify-start gap-1.5 px-2 py-1"
+          @click="emit('openHygiene')"
+        >
+          {{ t('memories.rail.hygieneCheck') }}
+        </UButton>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="icons.terminal"
+          block
+          class="justify-start gap-1.5 px-2 py-1"
+          @click="emit('previewBoot')"
+        >
+          {{ t('memories.rail.previewBoot') }}
+        </UButton>
+      </div>
     </div>
   </aside>
 </template>
@@ -583,6 +599,11 @@ onBeforeUnmount(() => {
 .health-pending {
   font-weight: 600;
   color: var(--ui-error);
+}
+.health-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 @media (pointer: coarse) {
   .health-budget-btn {
