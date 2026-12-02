@@ -13,6 +13,9 @@ import {
   resolveActiveHunkFromGeometry,
   type DiffHunkRect,
 } from '../diff'
+import { prefersReducedMotion } from '../motion'
+
+export { prefersReducedMotion }
 
 const DEFAULT_LOCK_TIMEOUT_MS = 600
 const DEFAULT_PULSE_DURATION_MS = 680
@@ -58,15 +61,6 @@ export interface UseDiffHunkSyncReturn {
   ) => void
   isLocked: () => boolean
   getBoundHost: () => HTMLElement | null
-}
-
-export function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  } catch {
-    return false
-  }
 }
 
 function isScrollableOverflowY(el: HTMLElement): boolean {

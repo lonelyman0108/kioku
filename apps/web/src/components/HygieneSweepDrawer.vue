@@ -14,6 +14,7 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { t } from '../i18n'
 import { icons } from '../icons'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { entryRoute } from '../routes'
 import DiffViewer from './ui/DiffViewer.vue'
@@ -72,7 +73,7 @@ function refreshScan() {
 }
 
 function jumpToSection(el: HTMLElement | null) {
-  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollIntoViewRespectingMotion(el, { block: 'start' })
 }
 
 // 按候选清洗项在本地推演改动后文本，供抽屉内就地展示行级预览

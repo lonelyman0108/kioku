@@ -556,40 +556,42 @@ onBeforeUnmount(() => {
           <USkeleton v-for="n in 5" :key="n" class="h-14 w-full" />
         </div>
 
-        <div v-else-if="filteredItems.length" class="cred-list" role="list">
-          <button
-            v-for="item in filteredItems"
-            :key="item.id"
-            type="button"
-            class="cred-row"
-            :class="{
-              'is-scoped': item.allowedRealms !== null,
-              'is-unscoped': item.allowedRealms === null,
-              'is-selected': mode !== 'new' && selectedCred?.id === item.id,
-            }"
-            :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
-            @click="selectCredential(item.slug, { push: isPhone })"
-          >
-            <span class="row-line-1">
-              <UIcon
-                :name="credentialKindIcons[item.kind]"
-                class="k-icon-14 k-icon-muted"
-                aria-hidden="true"
-              />
-              <span class="k-truncate row-name">{{ item.label }}</span>
-            </span>
-            <span class="row-line-2">
-              <span class="k-truncate row-slug font-mono" :title="item.slug">{{ item.slug }}</span>
-              <span
-                class="row-realms"
-                :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
-                :title="formatRowRealms(item.allowedRealms).title"
-              >
-                {{ formatRowRealms(item.allowedRealms).text }}
+        <ul v-else-if="filteredItems.length" class="cred-list">
+          <li v-for="item in filteredItems" :key="item.id">
+            <button
+              type="button"
+              class="cred-row"
+              :class="{
+                'is-scoped': item.allowedRealms !== null,
+                'is-unscoped': item.allowedRealms === null,
+                'is-selected': mode !== 'new' && selectedCred?.id === item.id,
+              }"
+              :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
+              @click="selectCredential(item.slug, { push: isPhone })"
+            >
+              <span class="row-line-1">
+                <UIcon
+                  :name="credentialKindIcons[item.kind]"
+                  class="k-icon-14 k-icon-muted"
+                  aria-hidden="true"
+                />
+                <span class="k-truncate row-name">{{ item.label }}</span>
               </span>
-            </span>
-          </button>
-        </div>
+              <span class="row-line-2">
+                <span class="k-truncate row-slug font-mono" :title="item.slug">{{
+                  item.slug
+                }}</span>
+                <span
+                  class="row-realms"
+                  :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
+                  :title="formatRowRealms(item.allowedRealms).title"
+                >
+                  {{ formatRowRealms(item.allowedRealms).text }}
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
 
         <div v-else-if="credentialsQuery.data.value" class="list-empty">
           <EmptyState
@@ -685,6 +687,9 @@ onBeforeUnmount(() => {
 .cred-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .cred-row {
   display: flex;

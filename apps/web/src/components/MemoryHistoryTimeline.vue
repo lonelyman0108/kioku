@@ -397,13 +397,20 @@ defineExpose({ scrollToEvent })
                 {{ t('memories.history.baseTag') }}
               </span>
             </span>
-            <time
-              class="tl-time"
-              :datetime="historyItemTimestamp(item)"
-              :title="formatTime(historyItemTimestamp(item))"
-            >
-              {{ formatRelative(historyItemTimestamp(item)) }}
-            </time>
+            <span class="tl-top-tail">
+              <time
+                class="tl-time"
+                :datetime="historyItemTimestamp(item)"
+                :title="formatTime(historyItemTimestamp(item))"
+              >
+                {{ formatRelative(historyItemTimestamp(item)) }}
+              </time>
+              <UIcon
+                :name="icons.chevronRight"
+                class="k-icon-14 k-icon-muted tl-mobile-chevron"
+                aria-hidden="true"
+              />
+            </span>
           </div>
 
           <p class="tl-summary">
@@ -557,11 +564,20 @@ defineExpose({ scrollToEvent })
   background: transparent;
   color: var(--ui-text-highlighted);
 }
+.tl-top-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
 .tl-time {
   flex: none;
   font-size: 12px;
   color: var(--ui-text-muted);
   white-space: nowrap;
+}
+.tl-mobile-chevron {
+  display: none;
 }
 .tl-summary {
   display: -webkit-box;
@@ -698,6 +714,11 @@ defineExpose({ scrollToEvent })
   .tl-foot-tail.is-pinned .tl-diff-stat,
   .tl-foot-tail.is-pinned .tl-meta-only {
     display: none;
+  }
+}
+@media (max-width: 767.98px) {
+  .tl-mobile-chevron {
+    display: inline-block;
   }
 }
 @media (pointer: coarse) {

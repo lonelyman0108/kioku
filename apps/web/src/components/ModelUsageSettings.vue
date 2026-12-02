@@ -67,6 +67,7 @@ import {
 import { entryRoute } from '../routes'
 import { formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import ModelUsageBreakdownCards from './ModelUsageBreakdownCards.vue'
 import ModelUsageLogDetailPanel from './ModelUsageLogDetailPanel.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
@@ -79,13 +80,7 @@ type UsageKey =
 
 const u = (key: UsageKey, params?: Record<string, string | number>) =>
   t(`settings.usage.${key}`, params)
-const kindLabel = (kind: ModelKind) => (kind === 'chat_llm' ? u('kindChat') : u('kindEmbedding'))
-const fmtCalls = (n: number) => u('callsCountShort', { count: formatInteger(n) })
-const fmtAvgLatency = (ms: number | null) =>
-  u('avgLatencyShort', { duration: formatDurationMs(ms) })
 const fmtFailed = (n: number | string) => u('failedCallsCount', { count: n })
-const fmtTokensCompact = (n: number) => u('detail.tokenCount', { count: formatCompactTokens(n) })
-const fmtCacheRate = (r: number) => u('cacheRateShort', { rate: formatPercent(r, 0) })
 const fmtInput = (n: number | null) => u('kpiInput', { count: n !== null ? formatInteger(n) : '—' })
 const fmtOutput = (n: number | null) =>
   u('kpiOutput', { count: n !== null ? formatInteger(n) : '—' })
@@ -875,23 +870,6 @@ function statusBadgeLabel(item: ModelCallLogItem): string {
   return item.attemptCount > 1 ? `${base} ×${item.attemptCount}` : base
 }
 
-function formatBreakdownCost(stat: {
-  estimatedCostMicros: number | null
-  costCurrency: ModelCostCurrency | null
-  estimatedCosts?: readonly { currency: string; amountMicros: number }[] | undefined
-}): string {
-  if (stat.estimatedCosts && stat.estimatedCosts.length > 0) {
-    return formatEstimatedCostTotals(stat.estimatedCosts) ?? '—'
-  }
-  return formatCostMicros(stat.estimatedCostMicros, stat.costCurrency)
-}
-
-function purposeShareText(totalTokens: number): string {
-  const grandTotal = summary.value?.totalTokens ?? 0
-  if (grandTotal <= 0) return '—'
-  return formatPercent(totalTokens / grandTotal, 0)
-}
-
 // ===== 单价与保留设置表单状态（基于已保存快照精确比对脏态） =====
 let draftRowCounter = 0
 const nextRowKey = () => `pr-${++draftRowCounter}`
@@ -1498,182 +1476,14 @@ async function confirmPurgeLogs() {
           </div>
 
           <!-- 底部双栏拆解表（手机端自动切换无横滚双行摘要列表） -->
-          <div class="two-col">
-            <div class="k-card">
-              <div class="k-card-head">
-                <span>{{ u('byPurposeTitle') }}</span>
-              </div>
-              <div class="table-scroll is-borderless breakdown-table-wrap">
-                <table class="k-table is-compact">
-                  <thead>
-                    <tr>
-                      <th>{{ u('colPurpose') }}</th>
-                      <th>{{ u('colCalls') }}</th>
-                      <th>{{ u('colTokens') }}</th>
-                      <th>{{ u('colShare') }}</th>
-                      <th>{{ u('colAvgLatency') }}</th>
-                      <th>{{ u('colCost') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-if="!overview?.byPurpose.length">
-                      <td colspan="6" class="empty-cell">
-                        {{ u('emptyByPurpose') }}
-                      </td>
-                    </tr>
-                    <tr
-                      v-for="row in overview?.byPurpose ?? []"
-                      :key="row.purpose"
-                      class="is-clickable"
-                      role="button"
-                      tabindex="0"
-                      :aria-label="
-                        u('filterLogsByPurposeAria', {
-                          purpose: modelCallPurposeLabels[row.purpose] ?? row.purpose,
-                        })
-                      "
-                      @click="jumpToPurposeLogs(row.purpose)"
-                      @keydown.enter.prevent="jumpToPurposeLogs(row.purpose)"
-                      @keydown.space.prevent="jumpToPurposeLogs(row.purpose)"
-                    >
-                      <td>{{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}</td>
-                      <td class="tabular-nums">
-                        {{ formatInteger(row.totalCalls)
-                        }}<span v-if="row.errorCalls > 0" class="tone-err">{{
-                          u('failedCallsParen', { count: row.errorCalls })
-                        }}</span>
-                      </td>
-                      <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
-                      <td class="tabular-nums">{{ purposeShareText(row.totalTokens) }}</td>
-                      <td class="tabular-nums">{{ formatDurationMs(row.avgDurationMs) }}</td>
-                      <td class="tabular-nums">{{ formatBreakdownCost(row) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byPurpose.length" class="empty-cell">
-                  {{ u('emptyByPurpose') }}
-                </div>
-                <button
-                  v-for="row in overview?.byPurpose ?? []"
-                  :key="`m-p:${row.purpose}`"
-                  type="button"
-                  class="breakdown-mobile-row tabular-nums"
-                  @click="jumpToPurposeLogs(row.purpose)"
-                >
-                  <span class="bm-top">
-                    <strong class="k-truncate bm-title">
-                      {{ modelCallPurposeLabels[row.purpose] ?? row.purpose }}
-                    </strong>
-                    <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
-                  </span>
-                  <span class="bm-sub">
-                    <span>
-                      {{ fmtCalls(row.totalCalls)
-                      }}<span v-if="row.errorCalls > 0" class="tone-err">{{
-                        u('failedCallsParen', { count: row.errorCalls })
-                      }}</span>
-                    </span>
-                    <span>
-                      {{
-                        u('tokensWithShare', {
-                          tokens: formatCompactTokens(row.totalTokens),
-                          share: purposeShareText(row.totalTokens),
-                        })
-                      }}
-                    </span>
-                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div class="k-card">
-              <div class="k-card-head">
-                <span>{{ u('byModelTitle') }}</span>
-              </div>
-              <div class="table-scroll is-borderless breakdown-table-wrap">
-                <table class="k-table is-compact is-tight">
-                  <thead>
-                    <tr>
-                      <th>{{ u('colModel') }}</th>
-                      <th>{{ u('colType') }}</th>
-                      <th>{{ u('colCalls') }}</th>
-                      <th>{{ u('colTokens') }}</th>
-                      <th>{{ u('colCacheRate') }}</th>
-                      <th>{{ u('colAvgLatency') }}</th>
-                      <th>{{ u('colCost') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-if="!overview?.byModel.length">
-                      <td colspan="7" class="empty-cell">{{ u('emptyByModel') }}</td>
-                    </tr>
-                    <tr
-                      v-for="row in overview?.byModel ?? []"
-                      :key="`${row.modelKind}:${row.model}`"
-                      class="is-clickable"
-                      role="button"
-                      tabindex="0"
-                      :aria-label="u('filterLogsByModelAria', { model: row.model })"
-                      @click="jumpToModelLogs(row.model)"
-                      @keydown.enter.prevent="jumpToModelLogs(row.model)"
-                      @keydown.space.prevent="jumpToModelLogs(row.model)"
-                    >
-                      <td class="font-mono cell-ellipsis is-model-sm" :title="row.model">
-                        {{ row.model }}
-                      </td>
-                      <td>{{ kindLabel(row.modelKind) }}</td>
-                      <td class="tabular-nums">{{ formatInteger(row.totalCalls) }}</td>
-                      <td class="tabular-nums">{{ formatCompactTokens(row.totalTokens) }}</td>
-                      <td class="tabular-nums">
-                        {{
-                          row.modelKind === 'chat_llm' && row.cacheHitRate !== null
-                            ? formatPercent(row.cacheHitRate, 0)
-                            : '—'
-                        }}
-                      </td>
-                      <td class="tabular-nums">{{ formatDurationMs(row.avgDurationMs) }}</td>
-                      <td class="tabular-nums">{{ formatBreakdownCost(row) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="breakdown-mobile-list">
-                <div v-if="!overview?.byModel.length" class="empty-cell">
-                  {{ u('emptyByModel') }}
-                </div>
-                <button
-                  v-for="row in overview?.byModel ?? []"
-                  :key="`m-m:${row.modelKind}:${row.model}`"
-                  type="button"
-                  class="breakdown-mobile-row tabular-nums"
-                  @click="jumpToModelLogs(row.model)"
-                >
-                  <span class="bm-top">
-                    <span class="bm-model-lead">
-                      <strong class="k-truncate bm-model font-mono" :title="row.model">{{
-                        row.model
-                      }}</strong>
-                      <span class="k-tag">{{ kindLabel(row.modelKind) }}</span>
-                    </span>
-                    <span class="bm-cost">{{ formatBreakdownCost(row) }}</span>
-                  </span>
-                  <span class="bm-sub">
-                    <span>{{ fmtCalls(row.totalCalls) }}</span>
-                    <span>{{ fmtTokensCompact(row.totalTokens) }}</span>
-                    <span v-if="row.modelKind === 'chat_llm' && row.cacheHitRate !== null">
-                      {{ fmtCacheRate(row.cacheHitRate) }}
-                    </span>
-                    <span>{{ fmtAvgLatency(row.avgDurationMs) }}</span>
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <ModelUsageBreakdownCards
+            :by-purpose="overview?.byPurpose ?? []"
+            :by-model="overview?.byModel ?? []"
+            :total-tokens="summary?.totalTokens ?? 0"
+            :loading="overviewQuery.isPending.value && !overviewQuery.data.value"
+            @select-purpose="jumpToPurposeLogs"
+            @select-model="jumpToModelLogs"
+          />
         </template>
       </section>
 
@@ -2776,78 +2586,22 @@ async function confirmPurgeLogs() {
   fill: var(--ui-error);
 }
 
-.two-col {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-/* 总览底部手机端双行摘要列表 */
-.breakdown-mobile-list {
-  display: none;
-  flex-direction: column;
-}
-.breakdown-mobile-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-  text-align: left;
-  cursor: pointer;
-}
-.breakdown-mobile-row:last-child,
 .log-card:last-child {
   border-bottom: none;
 }
-.breakdown-mobile-row:hover {
-  background: var(--ui-bg-muted);
-}
-:is(.bm-top, .log-card-r1) {
+.log-card-r1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
-.bm-top {
-  font-size: 13px;
-}
-.bm-title {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-:is(.bm-model-lead, .log-card-r1-lead) {
+.log-card-r1-lead {
+  display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
-}
-.bm-model-lead {
-  display: inline-flex;
-}
-.bm-model {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.bm-cost {
-  flex: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
-.bm-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 
 /* 日志筛选工具栏 */
@@ -2931,9 +2685,6 @@ async function confirmPurgeLogs() {
 .log-card-refs-label {
   color: var(--ui-text-muted);
 }
-.log-card-r1-lead {
-  display: flex;
-}
 .log-card-purpose {
   font-size: 13px;
   font-weight: 500;
@@ -3012,9 +2763,6 @@ async function confirmPurgeLogs() {
 .cell-ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.cell-ellipsis.is-model-sm {
-  max-width: 156px;
 }
 .cell-ellipsis.is-model {
   max-width: 168px;
@@ -3287,16 +3035,10 @@ async function confirmPurgeLogs() {
   .cell-ellipsis.is-purpose {
     max-width: 180px;
   }
-  .cell-ellipsis.is-model-sm {
-    max-width: 200px;
-  }
 }
 @container usage-scroll (min-width: 1260px) {
   .cell-ellipsis.is-model {
     max-width: 260px;
-  }
-  .cell-ellipsis.is-model-sm {
-    max-width: 240px;
   }
 }
 @container usage-scroll (max-width: 1140px) {
@@ -3307,14 +3049,6 @@ async function confirmPurgeLogs() {
 @container usage-scroll (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container usage-scroll (max-width: 900px) {
-  .two-col {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cell-ellipsis.is-model-sm {
-    max-width: 280px;
   }
 }
 @container usage-scroll (max-width: 820px) {
@@ -3366,11 +3100,8 @@ async function confirmPurgeLogs() {
   .chart-body {
     padding: 10px 12px;
   }
-  :is(.breakdown-table-wrap, .pager-numbers) {
+  .pager-numbers {
     display: none;
-  }
-  .breakdown-mobile-list {
-    display: flex;
   }
   .filter-right {
     flex: 1 1 100%;

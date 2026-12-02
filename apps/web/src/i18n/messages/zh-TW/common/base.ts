@@ -65,6 +65,8 @@ export const zhTWCommonBaseMessages = {
   'route.databaseUnavailable': '資料庫無法使用',
   'route.unavailable': '無法連線到服務',
 
+  'layout.skipToMain': '跳至主內容',
+  'layout.brandHomeAria': 'Kioku — 返回記憶',
   'layout.mainNavAria': '主導覽',
   'layout.navPendingTitle': '{label}（{count} 條待確認建議）',
   'layout.pendingSrOnly': ' 條待確認',

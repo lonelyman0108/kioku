@@ -1827,6 +1827,7 @@ onBeforeUnmount(() => {
       >
         <EmptyState
           :icon="icons.search"
+          title-tag="h1"
           :title="ti('emptyFilteredTitle')"
           :description="ti('emptyFilteredDesc')"
         >
@@ -2142,7 +2143,6 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
-
 @media (max-width: 767.98px), (pointer: coarse) {
   .q-checkbox-hit {
     width: 36px;

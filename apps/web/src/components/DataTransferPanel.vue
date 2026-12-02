@@ -782,6 +782,8 @@ const previewSummaryStats = computed(() => {
             type="file"
             accept=".json,application/json"
             class="sr-only"
+            tabindex="-1"
+            aria-hidden="true"
             @change="onFileChange('kioku', $event)"
           />
           <button
@@ -859,6 +861,8 @@ const previewSummaryStats = computed(() => {
               ref="loreFileInput"
               type="file"
               accept=".json,application/json"
+              tabindex="-1"
+              aria-hidden="true"
               class="sr-only"
               @change="onFileChange('lore', $event)"
             />
@@ -1105,9 +1109,7 @@ const previewSummaryStats = computed(() => {
           :is-checked="credChecked"
           @toggle="toggleCred"
         />
-
         <p v-if="applyError" class="text-sm text-error" role="alert">{{ applyError }}</p>
-
         <div class="flex flex-wrap items-center gap-2">
           <UButton
             size="sm"
@@ -1174,14 +1176,13 @@ const previewSummaryStats = computed(() => {
 .file-drop-btn > * {
   pointer-events: none;
 }
-.file-drop-btn:hover:not(:disabled) {
+.file-drop-btn:hover:not(:disabled),
+.file-drop-btn.is-dragging {
   border-color: var(--ui-rule);
   background: var(--ui-bg-elevated);
 }
 .file-drop-btn.is-dragging {
   border-style: solid;
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-elevated);
 }
 .file-drop-btn:disabled {
   opacity: 0.6;
@@ -1216,16 +1217,16 @@ const previewSummaryStats = computed(() => {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
+.preview-list,
+.preview-empty {
+  border-block: 1px solid var(--ui-border);
+}
 .preview-list {
   max-height: 460px;
   overflow-y: auto;
-  border-top: 1px solid var(--ui-border);
-  border-bottom: 1px solid var(--ui-border);
 }
 .preview-empty {
   padding: 16px 12px;
-  border-top: 1px solid var(--ui-border);
-  border-bottom: 1px solid var(--ui-border);
   font-size: 12px;
   color: var(--ui-text-muted);
   text-align: center;
@@ -1259,7 +1260,6 @@ const previewSummaryStats = computed(() => {
   background: var(--ui-selected);
   color: var(--ui-on-selected);
 }
-
 @media (max-width: 767.98px) {
   .export-mode-grid {
     grid-template-columns: minmax(0, 1fr);

@@ -65,6 +65,8 @@ export const enCommonBaseMessages = {
   'route.databaseUnavailable': 'Database Unavailable',
   'route.unavailable': 'Service Unavailable',
 
+  'layout.skipToMain': 'Skip to main content',
+  'layout.brandHomeAria': 'Kioku — Back to Memories',
   'layout.mainNavAria': 'Main navigation',
   'layout.navPendingTitle': '{label} ({count} pending suggestions)',
   'layout.pendingSrOnly': ' pending',

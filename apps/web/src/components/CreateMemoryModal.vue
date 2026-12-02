@@ -6,7 +6,7 @@ import {
   type EntryFacetsSummary,
 } from '@kioku/contracts'
 import { useKbd, useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -142,6 +142,13 @@ function requestClose() {
   open.value = false
 }
 
+function onModalOpenAutoFocus(event: Event) {
+  event.preventDefault()
+  void nextTick(() => {
+    fieldsRef.value?.focusTitle()
+  })
+}
+
 function onModalOpenChange(next: boolean) {
   if (!next) {
     requestClose()
@@ -255,6 +262,7 @@ onBeforeUnmount(() => {
     :title="t('memories.create.title')"
     :dismissible="!saving && !captureModalOpen && !discardConfirmOpen && !hasUnsavedDraft"
     :close="!saving"
+    :content="{ onOpenAutoFocus: onModalOpenAutoFocus }"
     :ui="{ content: 'max-w-3xl sm:max-w-3xl' }"
     @update:open="onModalOpenChange"
     @close:prevent="requestClose"

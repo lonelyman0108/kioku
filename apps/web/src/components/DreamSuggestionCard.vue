@@ -42,6 +42,7 @@ import {
   dreamSyncStateLabels,
   dreamSyncStateShortLabels,
 } from '../labels'
+import { scrollIntoViewRespectingMotion, scrollToRespectingMotion } from '../motion'
 import {
   buildEditedSuggestionPayload,
   computeSuggestionContentIntegrity,
@@ -685,14 +686,10 @@ async function scrollToRevisePreview() {
     const scrollerRect = scroller.getBoundingClientRect()
     const previewRect = preview.getBoundingClientRect()
     const targetTop = Math.max(0, scroller.scrollTop + (previewRect.top - scrollerRect.top) - 16)
-    if (typeof scroller.scrollTo === 'function') {
-      scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
-    } else {
-      scroller.scrollTop = targetTop
-    }
+    scrollToRespectingMotion(scroller, targetTop)
     return
   }
-  preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  scrollIntoViewRespectingMotion(preview, { block: 'nearest' })
 }
 
 async function submitRevise() {
@@ -1578,7 +1575,7 @@ defineExpose({
             </div>
           </div>
 
-          <h2 class="workbench-title">{{ displayTitle }}</h2>
+          <h1 class="workbench-title">{{ displayTitle }}</h1>
 
           <p
             class="workbench-reason"

@@ -9,11 +9,13 @@ withDefaults(
     description?: string | null
     icon?: string
     tone?: 'neutral' | 'success'
+    titleTag?: 'p' | 'h1' | 'h2' | 'h3'
   }>(),
   {
     description: undefined,
     icon: undefined,
     tone: 'neutral',
+    titleTag: 'p',
   },
 )
 </script>
@@ -21,11 +23,11 @@ withDefaults(
 <template>
   <div class="empty-state">
     <UIcon v-if="icon" :name="icon" class="empty-icon" :class="tone" aria-hidden="true" />
-    <KiokuMark v-else class="empty-mark" :height="22" aria-hidden="true" />
-    <p class="empty-title">
+    <KiokuMark v-else class="empty-mark" :height="22" />
+    <component :is="titleTag" class="empty-title">
       {{ title }}
       <slot name="hint" />
-    </p>
+    </component>
     <p v-if="description || $slots.description" class="empty-description">
       <slot name="description">{{ description }}</slot>
     </p>

@@ -7,10 +7,11 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 const mark = read('../components/KiokuMark.vue')
 
 describe('文字标', () => {
-  it('只有路径，颜色跟随 currentColor，读屏读到「記憶」', () => {
+  it('只有路径，颜色跟随 currentColor，默认隐藏并支持独立场景传入可读标签', () => {
     expect(mark).toContain('fill="currentColor"')
-    expect(mark).toContain('role="img"')
-    expect(mark).toContain('aria-label="記憶"')
+    expect(mark).toContain(':role="ariaLabel ? \'img\' : undefined"')
+    expect(mark).toContain(':aria-hidden="ariaLabel ? undefined : \'true\'"')
+    expect(read('../components/ui/EntryFrame.vue')).toContain('aria-label="記憶"')
     expect(mark).not.toMatch(/#[0-9a-f]{6}/i)
     expect(mark).not.toContain('<rect')
   })

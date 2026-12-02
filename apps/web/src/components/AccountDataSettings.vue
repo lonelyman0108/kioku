@@ -485,6 +485,15 @@ defineExpose({ onInstanceLocaleChange })
         :level="2"
       />
       <form class="space-y-4" @submit.prevent="changePassword">
+        <input
+          type="text"
+          :value="me.data.value?.username ?? ''"
+          autocomplete="username"
+          readonly
+          tabindex="-1"
+          aria-hidden="true"
+          class="sr-only"
+        />
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField :label="t('settings.account.currentPassword')">
             <div class="k-input-row">

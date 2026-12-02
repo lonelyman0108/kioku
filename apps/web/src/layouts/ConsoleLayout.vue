@@ -296,9 +296,19 @@ provide(LOGOUT, logout)
 
 <template>
   <UDashboardGroup class="flex-col">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:border focus:border-rule focus:bg-default focus:px-3 focus:py-1.5 focus:text-sm focus:font-medium focus:text-highlighted"
+    >
+      {{ t('layout.skipToMain') }}
+    </a>
     <header class="console-header shrink-0 border-b border-rule">
       <div class="console-header-inner k-frame-1840 flex h-13 items-stretch">
-        <RouterLink :to="{ name: 'memories' }" class="console-brand flex shrink-0 items-center">
+        <RouterLink
+          :to="{ name: 'memories' }"
+          :aria-label="t('layout.brandHomeAria')"
+          class="console-brand flex shrink-0 items-center"
+        >
           <KiokuMark />
         </RouterLink>
 
@@ -354,7 +364,14 @@ provide(LOGOUT, logout)
             :ui="{
               trailing: 'hidden min-[1024px]:flex pointer-coarse:hidden items-center gap-0.5 ms-1',
             }"
-          />
+          >
+            <template #trailing>
+              <span class="inline-flex items-center gap-0.5" aria-hidden="true">
+                <UKbd value="meta" variant="subtle" />
+                <UKbd value="k" variant="subtle" />
+              </span>
+            </template>
+          </UDashboardSearchButton>
           <div class="desktop-account min-w-0 items-center">
             <UDropdownMenu
               :items="userMenu"
@@ -472,14 +489,20 @@ provide(LOGOUT, logout)
                     />
                     <span>{{ t('layout.accountAndDevices') }}</span>
                   </RouterLink>
-                  <button
-                    type="button"
-                    class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
-                    @click="logout"
-                  >
-                    <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
-                    <span>{{ t('layout.logout') }}</span>
-                  </button>
+                  <div class="mt-1 border-t border-default pt-1">
+                    <button
+                      type="button"
+                      class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
+                      @click="logout"
+                    >
+                      <UIcon
+                        :name="icons.logout"
+                        class="k-icon-16 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>{{ t('layout.logout') }}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </template>
@@ -506,7 +529,11 @@ provide(LOGOUT, logout)
       @open-entry="openEntryFromCapture"
     />
 
-    <main class="console-main flex min-h-0 flex-1">
+    <main
+      id="main-content"
+      tabindex="-1"
+      class="console-main flex min-h-0 flex-1 focus:outline-none"
+    >
       <RouterView />
     </main>
   </UDashboardGroup>

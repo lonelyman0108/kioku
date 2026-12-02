@@ -70,6 +70,7 @@ const emit = defineEmits<{
   captureSecret: [match: SecretMatch]
 }>()
 
+const titleInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
 const contentInputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const minValidTo = ref(earliestValidTo())
 
@@ -145,11 +146,15 @@ function insertSnippetAtCursor(snippet: string) {
   })
 }
 
+function focusTitle() {
+  titleInputRef.value?.inputRef?.focus()
+}
+
 function refreshMinValidTo() {
   minValidTo.value = earliestValidTo()
 }
 
-defineExpose({ insertSnippetAtCursor, refreshMinValidTo })
+defineExpose({ focusTitle, insertSnippetAtCursor, refreshMinValidTo })
 </script>
 
 <template>
@@ -162,6 +167,7 @@ defineExpose({ insertSnippetAtCursor, refreshMinValidTo })
         </span>
       </template>
       <UInput
+        ref="titleInputRef"
         v-model="title"
         name="title"
         :maxlength="ENTRY_TITLE_NEW_MAX"

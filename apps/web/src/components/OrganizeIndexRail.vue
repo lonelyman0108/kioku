@@ -413,7 +413,10 @@ function openFailureDetailsPopover() {
         aria-valuemax="100"
         :aria-valuenow="progressPercent"
       >
-        <div class="rail-progress-fill" :style="{ width: `${progressPercent}%` }" />
+        <div
+          class="rail-progress-fill"
+          :style="{ transform: `scaleX(${Math.max(0, Math.min(100, progressPercent)) / 100})` }"
+        />
       </div>
 
       <!-- 运行中状态 -->
@@ -640,9 +643,11 @@ function openFailureDetailsPopover() {
   overflow: hidden;
 }
 .rail-progress-fill {
+  width: 100%;
   height: 100%;
   background: var(--ui-info);
-  transition: width 220ms ease;
+  transform-origin: left center;
+  transition: transform 220ms ease;
 }
 .status-row {
   display: flex;

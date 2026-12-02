@@ -29,7 +29,11 @@ const resolvedIcon = computed(() => {
 </script>
 
 <template>
-  <div class="note-line" :class="{ flush }">
+  <div
+    class="note-line"
+    :class="{ flush }"
+    :role="tone === 'error' || tone === 'warning' ? 'alert' : undefined"
+  >
     <div class="note-text">
       <p class="note-title" :class="tone">
         <UIcon v-if="resolvedIcon" :name="resolvedIcon" class="note-icon" aria-hidden="true" />

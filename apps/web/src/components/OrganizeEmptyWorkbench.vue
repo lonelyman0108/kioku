@@ -72,6 +72,7 @@ const uncheckedEpisodesRoute = {
       <EmptyState
         :icon="hasBacklog ? icons.sparkles : icons.checkCircle"
         :tone="hasBacklog ? 'neutral' : 'success'"
+        title-tag="h1"
         :title="t('organize.inbox.emptyTitle')"
         :description="
           t(hasBacklog ? 'organize.inbox.emptyBacklogDesc' : 'organize.inbox.emptyWorkbenchDesc')

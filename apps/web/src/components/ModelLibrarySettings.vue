@@ -343,6 +343,7 @@ export function collectLibraryChanges(
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { icons } from '../icons'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { settingsRoute } from '../routes'
 import ConsequenceModal from './ConsequenceModal.vue'
 import SettingsPaneShell, {
@@ -607,14 +608,11 @@ function addProvider() {
   updateSet(expandedProviderIds, newId, 'add')
   void nextTick(() => {
     const sectionEl = providerSectionRefs.get(newId)
-    sectionEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    const input =
-      providerNameInputRefs.get(newId) ??
-      sectionEl?.querySelector<HTMLInputElement>(
-        'input[data-provider-name], [data-provider-name] input',
-      ) ??
-      null
-    input?.focus({ preventScroll: true })
+    scrollIntoViewRespectingMotion(sectionEl, { block: 'nearest' })
+    const sel = 'input[data-provider-name], [data-provider-name] input'
+    ;(providerNameInputRefs.get(newId) ?? sectionEl?.querySelector<HTMLInputElement>(sel))?.focus({
+      preventScroll: true,
+    })
   })
 }
 

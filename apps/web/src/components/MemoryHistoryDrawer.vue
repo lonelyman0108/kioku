@@ -404,7 +404,9 @@ async function confirmRestore() {
           :current-version="currentVersion"
           :is-deleted="isDeleted"
           :focus-event-id="focusEventId"
-          :active-item-id="activeItem?.id ?? null"
+          :active-item-id="
+            viewport.width < 768 && !mobileDetailOpen ? null : (activeItem?.id ?? null)
+          "
           :active-previous-item-id="activeMeta?.previousItemId ?? null"
           :active-has-snapshot="Boolean(activeItem?.snapshot)"
           :custom-base-item-id="customBaseItem?.id ?? null"

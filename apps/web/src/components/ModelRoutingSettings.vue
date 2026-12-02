@@ -773,7 +773,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
       <UFormField
         v-if="slot.effort !== null"
         :label="t('settings.models.routing.reasoningEffort')"
-        :ui="{ labelWrapper: 'justify-start gap-1.5' }"
+        :ui="{ labelWrapper: 'justify-start gap-1.5 pointer-coarse:mb-2' }"
       >
         <template #hint>
           <Hint :label="t('settings.models.routing.reasoningHintAria', { slot: slot.title })">{{
@@ -899,10 +899,17 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
         <div
           v-if="coverageInfo.meterPct !== null"
           class="relative h-[5px] overflow-hidden border border-accented bg-(--ui-bg-bright)"
+          role="progressbar"
+          :aria-label="t('settings.models.routing.coverageTitle')"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="coverageInfo.meterPct"
         >
           <div
-            class="h-full bg-rule transition-[width] duration-200 ease-out"
-            :style="{ width: `${coverageInfo.meterPct}%` }"
+            class="h-full w-full origin-left bg-rule transition-transform duration-200 ease-out"
+            :style="{
+              transform: `scaleX(${Math.max(0, Math.min(100, coverageInfo.meterPct)) / 100})`,
+            }"
           />
         </div>
         <p v-if="dirtyChanges.length > 0" class="m-0 text-xs text-warning">
