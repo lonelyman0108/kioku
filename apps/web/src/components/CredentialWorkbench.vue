@@ -131,13 +131,21 @@ const revealingAll = ref(false)
 const copyingField = ref<string | null>(null)
 const revealError = ref<string | null>(null)
 let revealSeq = 0
-let fieldRevealSeq = 0
+let allRevealSeq = 0
 let copySeq = 0
+const fieldRevealSeqs = new Map<string, number>()
+
+function bumpFieldRevealSeq(fieldName: string): number {
+  const next = (fieldRevealSeqs.get(fieldName) ?? 0) + 1
+  fieldRevealSeqs.set(fieldName, next)
+  return next
+}
 
 function clearLocalSecrets() {
   revealSeq++
-  fieldRevealSeq++
+  allRevealSeq++
   copySeq++
+  fieldRevealSeqs.clear()
   revealedValues.value = {}
   revealingFields.value = {}
   revealingAll.value = false
@@ -168,17 +176,17 @@ const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
     : [{ name: cred.primaryField || 'value', secret: true }]
 })
 
+const isFieldRevealed = (fieldName: string) => Object.hasOwn(revealedValues.value, fieldName)
+
 const allFieldsShown = computed(
-  () =>
-    displayFields.value.length > 0 &&
-    displayFields.value.every((f) => Object.hasOwn(revealedValues.value, f.name)),
+  () => displayFields.value.length > 0 && displayFields.value.every((f) => isFieldRevealed(f.name)),
 )
 
 async function toggleFieldReveal(fieldName: string) {
   const cred = props.credential
   if (!cred || !props.hasMasterKey) return
-  if (Object.hasOwn(revealedValues.value, fieldName)) {
-    fieldRevealSeq++
+  if (isFieldRevealed(fieldName)) {
+    bumpFieldRevealSeq(fieldName)
     revealedValues.value = omitKey(revealedValues.value, fieldName)
     if (revealingFields.value[fieldName]) {
       revealingFields.value = omitKey(revealingFields.value, fieldName)
@@ -187,20 +195,30 @@ async function toggleFieldReveal(fieldName: string) {
   }
   if (revealingFields.value[fieldName]) return
   const rSeq = revealSeq
-  const sSeq = fieldRevealSeq
+  const aSeq = allRevealSeq
+  const fSeq = bumpFieldRevealSeq(fieldName)
   revealingFields.value = { ...revealingFields.value, [fieldName]: true }
   revealError.value = null
   try {
     const res = await api.revealCredential(cred.id, { field: fieldName })
-    if (rSeq !== revealSeq || sSeq !== fieldRevealSeq) return
+    if (rSeq !== revealSeq || aSeq !== allRevealSeq || fSeq !== fieldRevealSeqs.get(fieldName)) {
+      return
+    }
     if (res.value !== undefined) {
       revealedValues.value = { ...revealedValues.value, [fieldName]: res.value }
     }
   } catch (err) {
-    if (rSeq !== revealSeq || sSeq !== fieldRevealSeq) return
+    if (rSeq !== revealSeq || aSeq !== allRevealSeq || fSeq !== fieldRevealSeqs.get(fieldName)) {
+      return
+    }
     revealError.value = errMsg(err, 'error.loadSecretFailed')
   } finally {
-    if (rSeq === revealSeq && sSeq === fieldRevealSeq && revealingFields.value[fieldName]) {
+    if (
+      rSeq === revealSeq &&
+      aSeq === allRevealSeq &&
+      fSeq === fieldRevealSeqs.get(fieldName) &&
+      revealingFields.value[fieldName]
+    ) {
       revealingFields.value = omitKey(revealingFields.value, fieldName)
     }
   }
@@ -210,7 +228,8 @@ async function toggleAllFields() {
   const cred = props.credential
   if (!cred || !props.hasMasterKey) return
   if (allFieldsShown.value) {
-    fieldRevealSeq++
+    allRevealSeq++
+    fieldRevealSeqs.clear()
     revealedValues.value = {}
     revealingFields.value = {}
     revealingAll.value = false
@@ -218,12 +237,14 @@ async function toggleAllFields() {
   }
   if (revealingAll.value) return
   const rSeq = revealSeq
-  const sSeq = fieldRevealSeq
+  const aSeq = ++allRevealSeq
+  fieldRevealSeqs.clear()
+  revealingFields.value = {}
   revealingAll.value = true
   revealError.value = null
   try {
     const res = await api.revealCredential(cred.id, { scope: 'all' })
-    if (rSeq !== revealSeq || sSeq !== fieldRevealSeq) return
+    if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
     const next: Record<string, string> = {}
     const all = res.fields ?? {}
     for (const f of displayFields.value) {
@@ -231,10 +252,10 @@ async function toggleAllFields() {
     }
     revealedValues.value = next
   } catch (err) {
-    if (rSeq !== revealSeq || sSeq !== fieldRevealSeq) return
+    if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
     revealError.value = errMsg(err, 'error.loadSecretFailed')
   } finally {
-    if (rSeq === revealSeq && sSeq === fieldRevealSeq) revealingAll.value = false
+    if (rSeq === revealSeq && aSeq === allRevealSeq) revealingAll.value = false
   }
 }
 
@@ -371,7 +392,9 @@ function initNewForm() {
     scopeMode: 'unscoped',
     allowedRealms: [],
   })
-  formFields.value = [makeFieldRow({ name: 'value' })]
+  const firstRow = makeFieldRow({ name: 'value' })
+  formFields.value = [firstRow]
+  primaryRowUid.value = firstRow.uid
   resetFormTransient()
 }
 
@@ -405,6 +428,10 @@ function initEditForm(cred: CredentialMeta) {
       isMultiline: Boolean(meta.multiline),
     }),
   )
+  primaryRowUid.value =
+    formFields.value.find((r) => r.name === cred.primaryField)?.uid ??
+    formFields.value[0]?.uid ??
+    null
 }
 
 const hasUnloadedRows = computed(() =>
@@ -448,31 +475,55 @@ function addField() {
   if (formFields.value.length < CREDENTIAL_FIELDS_MAX) formFields.value.push(makeFieldRow())
 }
 
+const primaryRowUid = ref<string | null>(null)
+
+const isClearedExistingRow = (row: FormFieldRow) =>
+  Boolean(row.existingKey && !row.existingUnloaded && !row.value.length)
+
+const isRowEligiblePrimary = (row: FormFieldRow) =>
+  !isClearedExistingRow(row) && Boolean(row.name.trim())
+
 function removeFormField(uid: string) {
   if (formFields.value.length <= 1) return
   const target = formFields.value.find((r) => r.uid === uid)
   formFields.value = formFields.value.filter((r) => r.uid !== uid)
-  if (target && target.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase()) {
-    const firstValid = formFields.value.find((r) => r.name.trim()) ?? formFields.value[0]
+  if (
+    target &&
+    (target.uid === primaryRowUid.value ||
+      target.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase())
+  ) {
+    const firstValid = formFields.value.find(isRowEligiblePrimary) ?? formFields.value[0]
+    primaryRowUid.value = firstValid?.uid ?? null
     if (firstValid) form.primaryField = firstValid.name.trim().toLowerCase()
   }
 }
 
-const effectivePrimaryField = computed(() => {
+const effectivePrimaryRow = computed<FormFieldRow | null>(() => {
+  const eligible = formFields.value.filter(isRowEligiblePrimary)
+  if (!eligible.length) return null
+  if (primaryRowUid.value) {
+    const byUid = eligible.find((r) => r.uid === primaryRowUid.value)
+    if (byUid) return byUid
+  }
   const requested = form.primaryField.trim().toLowerCase()
-  const names = formFields.value.map((r) => r.name.trim().toLowerCase()).filter(Boolean)
-  if (requested && names.includes(requested)) return requested
-  return names[0] ?? ''
+  if (requested) {
+    const byName = eligible.find((r) => r.name.trim().toLowerCase() === requested)
+    if (byName) return byName
+  }
+  return eligible[0]!
 })
 
-const isPrimaryFormRow = (row: FormFieldRow) => {
-  const clean = row.name.trim().toLowerCase()
-  return formFields.value.length > 1 && Boolean(clean) && clean === effectivePrimaryField.value
-}
+const effectivePrimaryField = computed(
+  () => effectivePrimaryRow.value?.name.trim().toLowerCase() ?? '',
+)
+
+const isPrimaryFormRow = (row: FormFieldRow) =>
+  formFields.value.length > 1 && effectivePrimaryRow.value?.uid === row.uid
 
 function setPrimaryFormRow(row: FormFieldRow) {
-  const clean = row.name.trim().toLowerCase()
-  if (clean) form.primaryField = clean
+  if (!isRowEligiblePrimary(row)) return
+  primaryRowUid.value = row.uid
+  form.primaryField = row.name.trim().toLowerCase()
 }
 
 function fieldValuePlaceholder(row: FormFieldRow): string {
@@ -519,7 +570,7 @@ function onEditFieldValueInput(row: FormFieldRow) {
   if (row.existingUnloaded && !row.value) row.showPlain = false
 }
 
-// 粘贴含换行的私钥/多行凭据时自动切为多行输入，免去手工切换
+// 粘贴含换行的私钥/多行凭据时自动切为多行输入，并维持当前遮蔽状态防肩窥
 async function onSinglelinePaste(event: ClipboardEvent, row: FormFieldRow) {
   const pasted = event.clipboardData?.getData('text/plain')
   if (!pasted || !/[\r\n]/.test(pasted)) return
@@ -529,10 +580,11 @@ async function onSinglelinePaste(event: ClipboardEvent, row: FormFieldRow) {
   const end = input?.selectionEnd ?? row.value.length
   row.value = row.value.slice(0, start) + pasted + row.value.slice(end)
   row.isMultiline = true
-  row.showPlain = true
   newTouched.fields = true
-  await nextTick()
-  multilineTextareas.get(row.uid)?.focus()
+  if (row.showPlain) {
+    await nextTick()
+    multilineTextareas.get(row.uid)?.focus()
+  }
 }
 
 const toggleFormRealm = (realm: string) => ((newTouched.realms = true), toggleRealmIn(form, realm))
@@ -612,6 +664,8 @@ const newHasInput = computed(
       form.label.trim() ||
       form.slug.trim() ||
       form.description.trim() ||
+      form.scopeMode !== 'unscoped' ||
+      form.allowedRealms.length > 0 ||
       formFields.value.length > 1 ||
       formFields.value.some((r, idx) => {
         const clean = r.name.trim().toLowerCase()
@@ -667,7 +721,7 @@ const saveBarCount = computed(() =>
 )
 
 async function submitForm() {
-  if (formSaving.value) return
+  if (formSaving.value || formLoadingValues.value) return
   if (props.mode === 'new') newSubmitAttempted.value = true
   if (form.scopeMode === 'scoped' && formCustomRealm.value.trim() && !addFormCustomRealm()) {
     formError.value = formCustomRealmError.value
@@ -695,6 +749,7 @@ async function submitForm() {
         allowedRealms: formRealmsValue.value,
       })
       clearFormSensitiveValues(true)
+      clearLocalSecrets()
       hasUnsavedChanges.value = false
       toast.add({ title: ct('toast.saved', { slug: created.slug }), color: 'success' })
       emit('saved', created, true)
@@ -717,6 +772,7 @@ async function submitForm() {
 
     const updated = await api.updateCredential(cred.id, payload)
     clearFormSensitiveValues(true)
+    clearLocalSecrets()
     externalUpdateNotice.value = false
     hasUnsavedChanges.value = false
     toast.add({ title: ct('toast.updated', { slug: updated.slug }), color: 'success' })
@@ -987,7 +1043,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 
                   <div class="kv-val-col">
                     <span
-                      v-if="!(field.name in revealedValues)"
+                      v-if="!isFieldRevealed(field.name)"
                       class="kv-val-mask"
                       :aria-label="ct('read.hiddenAria')"
                       >••••••••••••</span
@@ -1005,12 +1061,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                       size="xs"
                       color="neutral"
                       variant="ghost"
-                      :icon="field.name in revealedValues ? icons.hide : icons.reveal"
+                      :icon="isFieldRevealed(field.name) ? icons.hide : icons.reveal"
                       :loading="Boolean(revealingFields[field.name])"
                       :disabled="!hasMasterKey"
                       @click="toggleFieldReveal(field.name)"
                     >
-                      {{ field.name in revealedValues ? ct('action.hide') : ct('action.show') }}
+                      {{ isFieldRevealed(field.name) ? ct('action.hide') : ct('action.show') }}
                     </UButton>
                     <UButton
                       size="xs"
@@ -1296,7 +1352,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     color="neutral"
                     variant="ghost"
                     :icon="icons.check"
-                    :disabled="!row.name.trim()"
+                    :disabled="!isRowEligiblePrimary(row)"
                     class="shrink-0 whitespace-nowrap"
                     @click="setPrimaryFormRow(row)"
                   >

@@ -11,7 +11,7 @@ file 2306 apps/server/src/extraction/crossMemory.ts
 file 2145 apps/web/src/pages/InboxPage.vue
 file 1937 apps/server/src/models/client.ts
 file 1816 apps/web/src/components/QuickCaptureModal.vue
-file 1709 apps/web/src/components/CredentialWorkbench.vue
+file 1765 apps/web/src/components/CredentialWorkbench.vue
 file 1656 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1497 apps/server/src/extraction/capture.ts
 file 1453 apps/server/src/extraction/dream.ts
