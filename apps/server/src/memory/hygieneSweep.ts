@@ -7,11 +7,11 @@ import {
   getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
   LEGACY_LORE_URI_REGEX,
+  mapMarkdownOutsideCode,
   NON_SHORT_ID_WIKI_LINK_REGEX,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
   type EntryDiffMeta,
-  type EntrySnapshot,
   type HygieneSweepApplyRequest,
   type HygieneSweepApplyResponse,
   type HygieneSweepBrokenLink,
@@ -31,6 +31,7 @@ import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
 import { carryForwardTidyCheckedVersions, type TidyCheckedVersionTransition } from '../models/store'
 import { clipChars } from '../recall/text'
+import { toSnapshot } from './entryViews'
 import { syncEntryLinks } from './links'
 
 type EntryRow = typeof entries.$inferSelect
@@ -45,9 +46,6 @@ export function carryForwardDreamCheckedVersion(
     ? nextVersion
     : existing.dreamCheckedVersion
 }
-
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const INLINE_CODE_SPLIT_RE = /(`+[^`\r\n]*?`+)/g
 
 export interface TargetEntry {
   id: string
@@ -143,12 +141,9 @@ function rewriteLegacyRefsInContent(
   sourceRealms: readonly string[],
   index: ReadonlyMap<string, TargetEntry>,
 ): { content: string; rewrites: HygieneSweepRewrite[]; unresolved: string[] } {
-  const lines = content.replace(/\r\n/g, '\n').split('\n')
-  let fence: string | null = null
   const rewrites: HygieneSweepRewrite[] = []
   const seenRewrites = new Set<string>()
   const unresolved = new Set<string>()
-  const outLines: string[] = []
 
   const replaceSegment = (segment: string): string => {
     let updated = segment.replace(
@@ -206,28 +201,8 @@ function rewriteLegacyRefsInContent(
     return updated
   }
 
-  for (const line of lines) {
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      outLines.push(line)
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      outLines.push(line)
-      continue
-    }
-
-    // 跳过反引号行内代码片段，避免误改代码或命令示例
-    const parts = line.split(INLINE_CODE_SPLIT_RE)
-    const rebuilt = parts.map((part, idx) => (idx % 2 === 1 ? part : replaceSegment(part))).join('')
-    outLines.push(rebuilt)
-  }
-
   return {
-    content: outLines.join('\n'),
+    content: mapMarkdownOutsideCode(content.replace(/\r\n/g, '\n'), replaceSegment),
     rewrites,
     unresolved: [...unresolved],
   }
@@ -292,26 +267,6 @@ export function computeDeterministicFixes(
       beforeChars: row.content.length,
       afterChars: content.length,
     },
-  }
-}
-
-function toSnapshot(row: EntryRow): EntrySnapshot {
-  return {
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    validTo: row.validTo ? row.validTo.toISOString() : null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    version: row.version,
   }
 }
 

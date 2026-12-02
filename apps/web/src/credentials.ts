@@ -11,7 +11,7 @@ import {
   type SecretMatch,
 } from '@kioku/contracts'
 
-import { activeLocale, t, type WebMessageKey } from './i18n'
+import { activeLocale, t } from './i18n'
 import { placeholderOf } from './placeholders'
 
 // 左侧场域筛选哨兵值，避开合法场域标识字符集，防止与真实场域重名
@@ -287,21 +287,8 @@ function suggestDatabaseSlug(rawUrl: string): string {
   return 'database-url'
 }
 
-const SECRET_MATCH_LABEL_KEYS: Readonly<Record<string, WebMessageKey>> = {
-  私钥块: 'credentialsHelper.secretMatch.privateKey',
-  'AWS 访问凭证': 'credentialsHelper.secretMatch.awsAccess',
-  'GitHub 令牌': 'credentialsHelper.secretMatch.githubToken',
-  'Slack 令牌': 'credentialsHelper.secretMatch.slackToken',
-  'OpenAI / 服务密钥': 'credentialsHelper.secretMatch.openaiKey',
-  'Anthropic 密钥': 'credentialsHelper.secretMatch.anthropicKey',
-  'Kioku 访问密钥': 'credentialsHelper.secretMatch.kiokuKey',
-  数据库连接串: 'credentialsHelper.secretMatch.databaseUrl',
-  'Bearer JWT 令牌': 'credentialsHelper.secretMatch.bearerJwt',
-}
-
 export function localizeSecretMatchLabel(label: string): string {
-  const key = SECRET_MATCH_LABEL_KEYS[label]
-  return key ? t(key) : label
+  return localizeContractMessage(label, activeLocale.value)
 }
 
 export function suggestCapturePreset(

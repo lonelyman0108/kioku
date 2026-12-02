@@ -408,65 +408,8 @@ export async function extractEpisodeBatch(
         )
       }
 
-      // 锚点在模型调用期间已被软删、转正或过期：严禁复活或直接复用融合旧文本，仅用本批新轮次重抽 1 次新建独立摘要
+      // 锚点在模型调用期间已被软删、转正或过期：严禁复活或直接复用融合旧文本，回落下方逻辑仅用本批新轮次重抽 1 次新建独立摘要
       if (signal?.aborted) break
-      const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)
-      const standalone = await callFastEpisodeModel(
-        conn,
-        standaloneMessages,
-        locale,
-        baseCallContext,
-        signal,
-      )
-      if (standalone.status === 'invalid') {
-        throw new Error(
-          t(locale, 'agent.dream.extractInvalidOutput', { reason: standalone.reason }),
-        )
-      }
-      if (standalone.status === 'empty') {
-        await consumeSkippedTurnGroup(db, {
-          deviceKey: bucket.deviceKey,
-          projectSlug: bucket.projectSlug,
-          sessionId: group.sessionId,
-          consumeTurnBufferIds: groupRowIds,
-          turnHashes: [],
-        })
-        rememberRecentTurnHashes(
-          bucket.deviceKey,
-          bucket.projectSlug,
-          group.sessionId,
-          allGroupHashes,
-        )
-        lastSkippedReason = 'no_summary'
-        continue
-      }
-      const hasSignals = standalone.data.facts.length > 0 || standalone.data.directives.length > 0
-      const created = await entryService.writeEpisode({
-        title: standalone.data.title,
-        content: standalone.data.summary,
-        deviceKey: bucket.deviceKey,
-        projectSlug: bucket.projectSlug,
-        ...(group.sessionId ? { sessionId: group.sessionId } : {}),
-        episodeTurnHashes: allGroupHashes,
-        envs: group.envs,
-        realms: group.realms,
-        projects: bucket.projectSlug ? [bucket.projectSlug] : [],
-        ...(hasSignals
-          ? { facts: standalone.data.facts, directives: standalone.data.directives }
-          : {}),
-        autoCheckedWhenNoSignals: true,
-        consumeTurnBufferIds: groupRowIds,
-        guardConcurrentAnchor: Boolean(group.sessionId),
-        locale,
-      })
-      rememberRecentTurnHashes(
-        bucket.deviceKey,
-        bucket.projectSlug,
-        group.sessionId,
-        allGroupHashes,
-      )
-      createdShortIds.push(created.shortId)
-      continue
     }
 
     const standaloneMessages = buildEpisodeMessages(freshRows, promptContext, locale)

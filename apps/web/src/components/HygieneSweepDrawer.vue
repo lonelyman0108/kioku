@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  mapMarkdownOutsideCode,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
   type HygieneSweepCandidate,
@@ -89,39 +90,13 @@ function computeCandidatePreview(
   }
   if (item.rewrites.length) {
     const orderedRewrites = [...item.rewrites].sort((a, b) => b.raw.length - a.raw.length)
-    const lines = after.replace(/\r\n/g, '\n').split('\n')
-    let fence: string | null = null
-    const rewritten = lines.map((line) => {
-      const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-      if (fence !== null) {
-        if (
-          m &&
-          m[1]![0] === fence[0] &&
-          m[1]!.length >= fence.length &&
-          /^[ \t]*$/.test(m[2] ?? '')
-        ) {
-          fence = null
-        }
-        return line
+    after = mapMarkdownOutsideCode(after.replace(/\r\n/g, '\n'), (seg) => {
+      let out = seg
+      for (const rw of orderedRewrites) {
+        if (rw.raw && out.includes(rw.raw)) out = out.replaceAll(rw.raw, rw.replacement)
       }
-      if (m && !(m[1]![0] === '`' && (m[2] ?? '').includes('`'))) {
-        fence = m[1]!
-        return line
-      }
-      // 跳过行内反引号代码片段
-      return line
-        .split(/(`+[^`]*`+)/g)
-        .map((seg, idx) => {
-          if (idx % 2 === 1) return seg
-          let out = seg
-          for (const rw of orderedRewrites) {
-            if (rw.raw && out.includes(rw.raw)) out = out.replaceAll(rw.raw, rw.replacement)
-          }
-          return out
-        })
-        .join('')
+      return out
     })
-    after = rewritten.join('\n')
   }
   return after
 }

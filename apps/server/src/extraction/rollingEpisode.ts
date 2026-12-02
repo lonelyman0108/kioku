@@ -4,13 +4,11 @@ import {
   buildSearchTags,
   DEFAULT_LOCALE,
   deriveEntryTitle,
-  EPISODE_SIGNAL_ITEM_MAX_CHARS,
   EPISODE_SIGNAL_ITEMS_MAX,
   normalizeSlugList,
   parseEpisodeSignals,
   serializeEpisodeSignals,
   type EntryDiffMeta,
-  type EntrySnapshot,
   type EpisodeSignals,
   type Locale,
 } from '@kioku/contracts'
@@ -20,9 +18,10 @@ import { momentSql, stillValidSql, textArraySql } from '../access/scope'
 import { withTx, type Db, type Tx } from '../db/client'
 import { dreamSuggestions, entries, entryEmbeddings, entryEvents, turnBuffer } from '../db/schema'
 import { t } from '../i18n'
+import { toSnapshot } from '../memory/entryViews'
 import { insertWithAllocatedShortId } from '../memory/shortId'
-import { clipChars, oneLine } from '../recall/text'
 import { sameRealms } from './dreamPrompt'
+import { cleanEpisodeSignalList } from './prompt'
 
 export type EntryRow = typeof entries.$inferSelect
 
@@ -156,24 +155,10 @@ export function mergeEpisodeTurnHashes(
   return combined.length > limit ? combined.slice(-limit) : combined
 }
 
-function cleanSignalList(items: readonly string[]): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const raw of items) {
-    const clean = clipChars(oneLine(raw), EPISODE_SIGNAL_ITEM_MAX_CHARS).trim()
-    const key = clean.toLowerCase()
-    if (!clean || seen.has(key)) continue
-    seen.add(key)
-    out.push(clean)
-    if (out.length >= EPISODE_SIGNAL_ITEMS_MAX) break
-  }
-  return out
-}
-
 // 滚动融合单调保底合并：模型某槽漏抄返回空数组时保留旧信号，非空时在旧信号基础上保序去重追加并封顶
 function mergeSignalSlot(prev: readonly string[], next: readonly string[]): string[] {
-  const prevClean = cleanSignalList(prev)
-  const nextClean = cleanSignalList(next)
+  const prevClean = cleanEpisodeSignalList(prev)
+  const nextClean = cleanEpisodeSignalList(next)
   if (!prevClean.length) return nextClean
   if (!nextClean.length) return prevClean
   const seen = new Set(prevClean.map((item) => item.toLowerCase()))
@@ -376,26 +361,6 @@ export async function findActiveRollingAnchor(
   return null
 }
 
-function snapshotFromRow(row: EntryRow): EntrySnapshot {
-  return {
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    validTo: row.validTo ? row.validTo.toISOString() : null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    version: row.version,
-  }
-}
-
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
@@ -504,7 +469,7 @@ export async function writeEpisodeRecord(
       eventType: 'create',
       actor: 'extraction',
       changeSummary: t(locale, 'memory.autoExtractEpisodeSummary'),
-      snapshot: snapshotFromRow(inserted),
+      snapshot: toSnapshot(inserted),
       createdAt: now,
     })
 
@@ -675,7 +640,7 @@ export async function commitRollingEpisodeUpdate(
       actor: 'extraction',
       changeSummary,
       diffMeta,
-      snapshot: snapshotFromRow(updated),
+      snapshot: toSnapshot(updated),
       createdAt: now,
     })
 

@@ -5,12 +5,12 @@
 
 ## 状态总览
 
-更新于 2026-12-02：阶段 1（PR 1.1 & 1.2）已完成，阶段 2 进行中（PR 2.1 前端模板、组件与触控样式去重已完成）。
+更新于 2026-12-02：阶段 1（PR 1.1 & 1.2）已完成，阶段 2 进行中（PR 2.1 前端去重与 PR 2.2 后端/契约去重已完成）。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · 解绑脆测试与清理死代码 | 2/2 | 已完成 | `?raw` 仅留安全/术语/令牌门禁；全仓 100% 死代码与孤儿 Key 清除 |
-| 2 · 零功能损失去重与修性能坑 | 1/3 | 进行中 | 前后端复制粘贴收编、手写轮子替换、3 处全表扫描修复，行为零变化 |
+| 2 · 零功能损失去重与修性能坑 | 2/3 | 进行中 | 前后端复制粘贴收编、手写轮子替换、3 处全表扫描修复，行为零变化 |
 | 3 · 已确认的 5 项产品简化（零 DDL） | 0/3 | 未开始 | 预览终端加载移除、内联凭据捕获移除、历史/拖拽/关于页/凭据工作台简化完成 |
 | 4 · 独立安全 DDL 迁移与收尾 | 0/1 | 未开始 | 线上稳定备份后合入 `0009`（凭据 `tags` + 清 5 个死列），文档同步归档 |
 
@@ -43,7 +43,7 @@
 ### 阶段 2 · 零功能损失去重与修性能坑（低风险）
 
 - [x] **PR 2.1（前端去重）**：`DreamSuggestionCard.vue` 合并双模板；`QuickCaptureModal` 与 `CreateMemoryModal` 抽共享新建表单；`ProjectPickerPopover` 改原生 `<USelectMenu>`；可安全迁移的 `pointer: coarse` 抽共享 CSS 类 `.k-touch-36`/`.k-touch-44` 及局部重复收编（多端体验零退化）
-- [ ] **PR 2.2（后端与契约去重）**：`routes/modelUsage.ts` 4 处双分支合并；`models/store.ts` 抽 `mutateSettingJson`；统一全仓 6 份 Markdown 代码跳过器；`extraction/` 抽 `llmJson.ts` / 公共字段净化 / `toSnapshot` / `extract.ts` 48 行去重；三语 `prompts.ts` 同文件规则常量化并修 `en` 24 字符标题上限；重构 `contracts/i18n.ts` 中文逆向正则
+- [x] **PR 2.2（后端与契约去重）**：`routes/modelUsage.ts` 4 处双分支合并；`models/store.ts` 抽 `mutateSettingJson`；统一全仓 16 处手写 Markdown 围栏/行内代码跳过器至 `contracts/markdown.ts`；`extraction/` 抽 `llmJson.ts` / 公共字段净化 / `buildTidyRepairHint` / `cleanEpisodeSignalList` / `toSnapshot` / `extract.ts` 56 行去重；`transfer/service.ts` 抽公共写入字段构造；三语 `prompts.ts` 同文件规则常量化并修 `en` 24 字符标题上限；`web/credentials.ts` 复用 `localizeContractMessage` 并移除 27 条重复凭据标签 Key
 - [ ] **PR 2.3（性能坑修复）**：`singleTidy.ts` 复用懒加载与 SQL 高频主题；`countTidyPending` 增加轻缓存消除轮询全表扫正文；收窄 `reorganizeSuggestions` / `crossMemory` 全表扫描；移除 `telemetry.ts` 无效 `+ 0` 写入
 
 ### 阶段 3 · 已确认的 5 项产品简化（零 DDL）
@@ -63,7 +63,8 @@
 | 2026-12-02 | 计划建立 | 全仓只读代码审计与维护者确认 | 已对齐全部取舍边界 |
 | 2026-12-02 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（PR #247 已合入，`?raw` 降至 4 文件 10 处） |
 | 2026-12-02 | PR 1.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（PR #248 已合入，收紧白名单，删除死组件、死字段与 129 条孤儿三语键） |
-| 2026-12-02 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（审校卡/新建表单/演化列表/项目选择器与触控类零损去重，白名单大幅收紧） |
+| 2026-12-02 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（PR #250 已合入，审校卡/新建表单/演化列表/项目选择器与触控类零损去重，白名单大幅收紧） |
+| 2026-12-02 | PR 2.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（全仓 Markdown 代码跳过器、用量聚合、设置事务、LLM JSON/净化、三语 Prompt 常量与契约标签复用去重） |
 
 ## 阻塞项
 
