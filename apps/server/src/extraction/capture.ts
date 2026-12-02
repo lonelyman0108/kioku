@@ -5,7 +5,6 @@ import {
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
   checkCaptureIntegrity,
-  CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   Disclosure,
@@ -41,11 +40,12 @@ import { entries } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { parseShortId } from '../memory/shortId'
-import { chatComplete, ModelClientError, stripThinkTags, type ChatMessage } from '../models/client'
+import { chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import { loadResolvedModelForSlot, type ResolvedModelEndpoint } from '../models/store'
 import { recallEntries } from '../recall/recall'
-import { clipChars, inlineText, oneLine } from '../recall/text'
+import { clipChars, inlineText } from '../recall/text'
 import { canFlowRealmInto } from './dreamPrompt'
+import { extractLlmJsonObject, sanitizeLlmPlainText, sanitizeValidatedSlugArray } from './llmJson'
 import { safeLoadInstanceLocale } from './prompt'
 
 type EntryRow = typeof entries.$inferSelect
@@ -63,11 +63,8 @@ const MAX_PROPOSED_TOPICS = 8
 const CAPTURE_ACTION_SET: ReadonlySet<string> = new Set(CAPTURE_ACTIONS)
 const LOCAL_PATCH_KINDS = new Set(['insert_under_heading', 'append', 'replace'])
 
-const CRED_PLACEHOLDER_STRIP_RE = /\{\{cred:[^}]*\}\}/gi
-const CRED_PREFIX_STRIP_RE = /\{\{cred:/gi
 const LEADING_MD_MARKER_RE = /^ {0,3}(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/
 const LEADING_HEADING_HASH_RE = /^#{1,6}\s+/
-const CODE_FENCE_OPEN_RE = /^ {0,3}```(?:json)?[ \t]*$/gim
 const UNTRUSTED_BOUNDARY_TAG_RE =
   /<([\s/\p{Cf}]*untrusted_(?:note|entry|instruction|draft|source)\b[^<>]*)(>?)/giu
 
@@ -122,10 +119,7 @@ function normalizeLineEndings(text: string): string {
 }
 
 function sanitizePlainField(raw: string, maxChars: number): string {
-  const stripped = raw.replace(CRED_PLACEHOLDER_STRIP_RE, '').replace(CRED_PREFIX_STRIP_RE, '')
-  const normalized = oneLine(stripped)
-  if (!normalized || normalized.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return ''
-  return clipChars(normalized, maxChars).trim()
+  return sanitizeLlmPlainText(raw, maxChars) ?? ''
 }
 
 export function buildDefaultProposedNew(
@@ -166,25 +160,17 @@ export function buildDefaultProposedNew(
 }
 
 function sanitizeTopicArray(raw: unknown): string[] | null {
-  if (!Array.isArray(raw)) return null
-  const valid: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') continue
-    const parsed = TopicTag.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  return normalizeSlugList(valid).slice(0, MAX_PROPOSED_TOPICS)
+  return sanitizeValidatedSlugArray(raw, TopicTag, {
+    max: MAX_PROPOSED_TOPICS,
+    emptyMode: 'allow_all_invalid',
+  })
 }
 
 function sanitizeSceneArray(raw: unknown): string[] | null {
-  if (!Array.isArray(raw)) return null
-  const valid: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') continue
-    const parsed = SceneSlug.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  return normalizeSlugList(valid).slice(0, SCENE_TAGS_MAX)
+  return sanitizeValidatedSlugArray(raw, SceneSlug, {
+    max: SCENE_TAGS_MAX,
+    emptyMode: 'allow_all_invalid',
+  })
 }
 
 function mergeProposedNew(fallback: CaptureProposedNew, raw: unknown): CaptureProposedNew {
@@ -353,85 +339,6 @@ function defaultReasonForAction(action: CaptureAction, locale: Locale): string {
   return t(locale, 'agent.dream.captureReasonUpdate')
 }
 
-// 字符串状态机括号配平提取首个完整合法 JSON 对象，跳过字符串内部花括号
-function scanFirstJsonObject(text: string): Record<string, unknown> | null {
-  let pos = 0
-  let attempts = 0
-  while (pos < text.length && attempts < 64) {
-    const start = text.indexOf('{', pos)
-    if (start === -1) return null
-    attempts++
-
-    let depth = 0
-    let inString = false
-    let escaped = false
-    let end = -1
-
-    for (let i = start; i < text.length; i++) {
-      const ch = text[i]!
-      if (inString) {
-        if (escaped) {
-          escaped = false
-        } else if (ch === '\\') {
-          escaped = true
-        } else if (ch === '"') {
-          inString = false
-        }
-        continue
-      }
-      if (ch === '"') {
-        inString = true
-        continue
-      }
-      if (ch === '{') {
-        depth++
-      } else if (ch === '}') {
-        depth--
-        if (depth === 0) {
-          end = i
-          break
-        }
-      }
-    }
-
-    if (end === -1) {
-      pos = start + 1
-      continue
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(text.slice(start, end + 1))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>
-      }
-    } catch {
-      // 当前平衡括号并非合法 JSON 对象（例如前置说明中的 {{cred:...}}），继续向后定位
-    }
-    pos = start + 1
-  }
-  return null
-}
-
-function extractDecisionObject(raw: string): Record<string, unknown> | null {
-  const normalized = normalizeLineEndings(stripThinkTags(raw))
-  const trimmed = normalized.trim()
-  if (trimmed.startsWith('{')) {
-    const direct = scanFirstJsonObject(trimmed)
-    if (direct) return direct
-  }
-
-  // 优先解析围栏代码块中的 JSON，避免前置说明里的花括号干扰
-  const fenceRe = new RegExp(CODE_FENCE_OPEN_RE.source, 'gim')
-  let match: RegExpExecArray | null
-  while ((match = fenceRe.exec(normalized)) !== null) {
-    const bodyStart = match.index + match[0].length
-    const fromFence = scanFirstJsonObject(normalized.slice(bodyStart))
-    if (fromFence) return fromFence
-  }
-
-  return scanFirstJsonObject(normalized)
-}
-
 function cleanTargetShortId(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const stripped = raw.trim().replace(/^\[+/, '').replace(/\]+$/, '').trim()
@@ -456,7 +363,7 @@ export function parseCaptureDecision(
   raw: string,
   locale: Locale = DEFAULT_LOCALE,
 ): ParsedCaptureDecision | null {
-  const rec = extractDecisionObject(raw)
+  const rec = extractLlmJsonObject(raw)
   if (!rec) return null
 
   const action =
@@ -965,7 +872,7 @@ export function parseRefineDecision(
   raw: string,
   locale: Locale = DEFAULT_LOCALE,
 ): ParsedRefineDecision | null {
-  const rec = extractDecisionObject(raw)
+  const rec = extractLlmJsonObject(raw)
   if (!rec) return null
 
   const rawAction = typeof rec.action === 'string' ? rec.action.trim() : 'update'

@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { DirtyTitleReason, HygieneWarning } from './hygiene'
 import { CREDENTIAL_PLACEHOLDER_PREFIX, EntryLinkDirection, ShortId } from './links'
+import { createMarkdownFenceTracker } from './markdown'
 import { CaptureIntegrity, ENTRY_CONTENT_MAX } from './markdownPatch'
 
 export * from './markdownPatch'
@@ -370,7 +371,6 @@ export function buildSearchTags(input: {
 // ---- 标题与 Markdown 首行提取 ----
 
 const HEADING_RE = /^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const CONTROL_RE = /\p{Cc}+/gu
 
 function clipTitle(text: string): string {
@@ -385,19 +385,10 @@ function clipTitle(text: string): string {
 
 // 提取正文第一个 # 标题（忽略围栏代码块内及含凭据占位符的标题行）
 export function firstMarkdownHeading(content: string): string | null {
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   for (const raw of content.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      continue
-    }
+    if (fence.step(line)) continue
     const heading = HEADING_RE.exec(line)?.[1]?.replace(CONTROL_RE, ' ').trim()
     if (heading) return heading.includes(CREDENTIAL_PLACEHOLDER_PREFIX) ? null : clipTitle(heading)
   }

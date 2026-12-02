@@ -1,5 +1,6 @@
 import {
   applyMarkdownAppend,
+  createMarkdownFenceTracker,
   DEFAULT_LOCALE,
   effectiveBootMode,
   extractMarkdownHeadings,
@@ -47,7 +48,6 @@ const RELATED_MEMORIES_HEADINGS = new Set(['相关记忆', '相關記憶', 'rela
 export const isRelatedMemoriesHeading = (h: string) =>
   RELATED_MEMORIES_HEADINGS.has(h.trim().toLowerCase())
 const H2_HEADING_LINE_RE = /^ {0,3}##[ \t]+(.+?)\s*$/
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
 export type MaintenanceContentOp =
   | { kind: 'redirect'; redirectMap: Map<string, string> }
@@ -103,20 +103,13 @@ export function parseMaintenanceContentEvent(
   const addedItems: { anchorHeading: string | null; line: string; targetShortId: string }[] = []
 
   let p = 0
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   let currentHeading: string | null = null
 
   for (let n = 0; n < nextLines.length; n++) {
     const line = nextLines[n]!
-    const [, marker, info = ''] = FENCE_LINE_RE.exec(line) ?? []
-    let lineIsInFence = fence !== null
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-    } else if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      lineIsInFence = true
-    } else {
+    const lineIsInFence = fence.step(line)
+    if (!lineIsInFence) {
       const h2 = H2_HEADING_LINE_RE.exec(line)?.[1]?.trim()
       if (h2) currentHeading = h2
     }

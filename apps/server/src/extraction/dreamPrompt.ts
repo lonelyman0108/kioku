@@ -2,7 +2,6 @@ import {
   BOOT_MODES,
   CHANGE_SUMMARY_MAX,
   checkCaptureIntegrity,
-  CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   DREAM_KINDS,
@@ -35,8 +34,9 @@ import {
 } from '@kioku/contracts'
 
 import { t } from '../i18n'
-import { stripThinkTags, type ChatMessage } from '../models/client'
+import type { ChatMessage } from '../models/client'
 import { clipChars, inlineText } from '../recall/text'
+import { extractLlmJsonObject, sanitizeLlmPlainText, sanitizeValidatedSlugArray } from './llmJson'
 
 export interface DreamPromptItem {
   id: string
@@ -451,42 +451,20 @@ export function buildTidyMessages(
 
 // 仅用于 realms（严格 fail-closed：空数组一律视为未提供，绝不放宽场域边界）
 function asNonEmptyStringArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null
-  const valid: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string') continue
-    const parsed = SceneSlug.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  const items = normalizeSlugList(valid).slice(0, SCENE_TAGS_MAX)
-  return items.length ? items : null
+  return sanitizeValidatedSlugArray(value, SceneSlug, { max: SCENE_TAGS_MAX, emptyMode: 'null' })
 }
 
 // 区分省略（null，沿用原值/回退）与显式空数组（[]，模型主动建议放宽或清空该维度）
 function asOptionalSlugArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null
-  if (value.length === 0) return []
-  const valid: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string') continue
-    const parsed = SceneSlug.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  if (!valid.length) return null
-  return normalizeSlugList(valid).slice(0, SCENE_TAGS_MAX)
+  return sanitizeValidatedSlugArray(value, SceneSlug, {
+    max: SCENE_TAGS_MAX,
+    emptyMode: 'allow_empty_only',
+  })
 }
 
 // 主题标签始终要求非空覆盖，防止模型在 update 等提案中输出占位 topics: [] 意外清空原有标签
 function asNonEmptyTopicArray(value: unknown): string[] | null {
-  if (!Array.isArray(value) || value.length === 0) return null
-  const valid: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string') continue
-    const parsed = TopicTag.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  if (!valid.length) return null
-  return normalizeSlugList(valid).slice(0, TOPICS_MAX)
+  return sanitizeValidatedSlugArray(value, TopicTag, { max: TOPICS_MAX, emptyMode: 'null' })
 }
 
 function sameSlugList(a: readonly string[], b: readonly string[]): boolean {
@@ -512,19 +490,21 @@ export function buildSemanticRepairMessages(
   return [...(systemMsg ? [systemMsg] : []), { role: 'user', content: combinedUser }]
 }
 
-function parseJsonObject(raw: string): Record<string, unknown> | null {
-  const cleaned = stripThinkTags(raw)
-  const first = cleaned.indexOf('{')
-  const last = cleaned.lastIndexOf('}')
-  if (first < 0 || last <= first) return null
-  try {
-    const parsed = JSON.parse(cleaned.slice(first, last + 1)) as unknown
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null
-  } catch {
-    return null
+export function buildTidyRepairHint(
+  evaluated: {
+    reason: string
+    missingLinks?: string[] | undefined
+    missingCreds?: string[] | undefined
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
+  if (missing.length) {
+    return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
+      refs: missing.join(t(locale, 'agent.dream.listSep')),
+    })
   }
+  return t(locale, 'agent.prompt.repairTidyInvalidFeedback', { reason: evaluated.reason })
 }
 
 function normalizeOccurredAt(raw: unknown): string | null {
@@ -536,9 +516,6 @@ function normalizeOccurredAt(raw: unknown): string | null {
   return Number.isNaN(ts) ? null : new Date(ts).toISOString()
 }
 
-const CRED_PLACEHOLDER_STRIP_RE = /\{\{cred:[^}]*\}\}/gi
-const CRED_PREFIX_STRIP_RE = /\{\{cred:/gi
-const CONTROL_CHAR_RE = /\p{Cc}+/gu
 // 贪婪匹配 authority 中最后一个 @，避免密码自身含 @ 时泄露后半段
 const URI_AUTH_REDACT_RE = /([a-z][a-z0-9+.-]*:\/\/)[^/\s]+@/gi
 const PEM_CLOSED_REDACT_RE =
@@ -561,14 +538,7 @@ const SECRET_LIKE_META_TOKEN_RE =
 
 // 净化模型产出的非正文单行文本：移除凭据占位符与全部控制字符，保证落库后可安全通过契约校验
 function sanitizeDreamPlainField(raw: unknown, maxChars: number): string {
-  if (typeof raw !== 'string') return ''
-  const stripped = raw
-    .replace(CRED_PLACEHOLDER_STRIP_RE, '')
-    .replace(CRED_PREFIX_STRIP_RE, '')
-    .replace(CONTROL_CHAR_RE, ' ')
-  const normalized = inlineText(stripped)
-  if (!normalized || normalized.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return ''
-  return clipChars(normalized, maxChars).trim()
+  return sanitizeLlmPlainText(raw, maxChars, { stripAngles: true }) ?? ''
 }
 
 function visiblePrefix(token: string): string {
@@ -769,7 +739,7 @@ export function evaluateDreamResponse(
   } = {},
 ): DreamStandardParseResult {
   const locale = options.locale ?? DEFAULT_LOCALE
-  const parsed = parseJsonObject(raw)
+  const parsed = extractLlmJsonObject(raw)
   if (!parsed) return { status: 'invalid', reason: t(locale, 'agent.dream.parseInvalidJson') }
   if (!Array.isArray(parsed.suggestions)) {
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingSuggestions') }
@@ -999,7 +969,7 @@ export function evaluateTidyResponse(
   target: DreamPromptItem,
   locale: Locale = DEFAULT_LOCALE,
 ): TidyParseResult {
-  const rec = parseJsonObject(raw)
+  const rec = extractLlmJsonObject(raw)
   if (!rec) return { status: 'invalid', reason: t(locale, 'agent.dream.parseInvalidJson') }
   if (rec.needed === false) return { status: 'not_needed' }
   const hasPayloadFields =
@@ -1175,7 +1145,7 @@ export function parseReconcileLocateResponse(
   allowedShortIds: ReadonlySet<string>,
   locale: Locale = DEFAULT_LOCALE,
 ): ReconcileLocateParseResult {
-  const parsed = parseJsonObject(raw)
+  const parsed = extractLlmJsonObject(raw)
   if (!parsed) return { status: 'invalid', reason: t(locale, 'agent.dream.parseInvalidJson') }
   if (!Array.isArray(parsed.conflicts)) {
     if (
@@ -1282,7 +1252,7 @@ export function parseReconcilePatchResponse(
   raw: string,
   locale: Locale = DEFAULT_LOCALE,
 ): ReconcilePatchParseResult {
-  const rec = parseJsonObject(raw)
+  const rec = extractLlmJsonObject(raw)
   if (!rec) return { status: 'invalid', reason: t(locale, 'agent.dream.parseInvalidJson') }
   if (rec.needed === false) return { status: 'not_needed' }
 

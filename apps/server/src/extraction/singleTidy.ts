@@ -19,7 +19,12 @@ import { chatComplete } from '../models/client'
 import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
 import { toPromptItem } from './dream'
-import { buildSemanticRepairMessages, buildTidyMessages, evaluateTidyResponse } from './dreamPrompt'
+import {
+  buildSemanticRepairMessages,
+  buildTidyMessages,
+  buildTidyRepairHint,
+  evaluateTidyResponse,
+} from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
 
 const SINGLE_TIDY_CONTENT_LIMIT = 16_000
@@ -36,23 +41,6 @@ export interface PreviewSingleTidyOptions {
 function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
-}
-
-function buildRepairFeedback(
-  evaluated: {
-    reason: string
-    missingLinks?: string[] | undefined
-    missingCreds?: string[] | undefined
-  },
-  locale: Locale,
-): string {
-  const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
-  if (missing.length) {
-    return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
-      refs: missing.join(t(locale, 'agent.dream.listSep')),
-    })
-  }
-  return t(locale, 'agent.prompt.repairTidyInvalidFeedback', { reason: evaluated.reason })
 }
 
 // 主动单条快速规范预览：跳过静态正则门槛与全局 dream 锁，先做内存确定性预清洗，再调用对话模型生成规范方案
@@ -166,7 +154,7 @@ export async function previewSingleTidy(
     try {
       const repairMessages = buildSemanticRepairMessages(
         tidyMessages,
-        buildRepairFeedback(evaluated, locale),
+        buildTidyRepairHint(evaluated, locale),
         locale,
       )
       const repaired = await chatComplete(repairConn, repairMessages, {

@@ -177,7 +177,7 @@ export type EpisodeParseResult =
   | { status: 'empty' }
   | { status: 'invalid'; reason: string }
 
-function parseSignalList(raw: unknown): string[] {
+export function cleanEpisodeSignalList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set<string>()
   const out: string[] = []
@@ -216,8 +216,8 @@ export function evaluateEpisodeResponse(
   if (typeof rec.summary !== 'string') {
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingSummary') }
   }
-  const facts = parseSignalList(rec.facts)
-  const directives = parseSignalList(rec.directives)
+  const facts = cleanEpisodeSignalList(rec.facts)
+  const directives = cleanEpisodeSignalList(rec.directives)
   let summary = clipChars(rec.summary.trim(), MAX_SUMMARY_CHARS)
   if (!summary && !facts.length && !directives.length) return { status: 'empty' }
   if (!summary) {

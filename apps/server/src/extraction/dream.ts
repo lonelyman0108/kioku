@@ -80,6 +80,7 @@ import { findRelevantNeighbors } from './dreamNeighbors'
 import {
   buildSemanticRepairMessages,
   buildTidyMessages,
+  buildTidyRepairHint,
   canFlowRealmInto,
   evaluateDreamResponse,
   evaluateTidyResponse,
@@ -667,23 +668,6 @@ function formatRunFailures(
     preview,
     suffix,
   }).slice(0, 400)
-}
-
-function buildTidyRepairHint(
-  evaluated: {
-    reason: string
-    missingLinks?: string[] | undefined
-    missingCreds?: string[] | undefined
-  },
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
-  if (missing.length) {
-    return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
-      refs: missing.join(t(locale, 'agent.dream.listSep')),
-    })
-  }
-  return t(locale, 'agent.prompt.repairTidyInvalidFeedback', { reason: evaluated.reason })
 }
 
 // 统一后台整理：standard 扫描增量变动；tidy 并发规范单条结构；cross_memory 执行四阶段跨记忆查重、补双链与常驻巡检

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { forEachPlainMarkdownSegment, mapMarkdownOutsideCode } from './markdown'
+
 // 无歧义 Base30 字符集：排除 0/o/1/i/l/u，避免人工抄写混淆
 export const SHORT_ID_ALPHABET = '23456789abcdefghjkmnpqrstvwxyz'
 export const SHORT_ID_PREFIX = 'm-'
@@ -169,92 +171,6 @@ export function extractCredentialSlugs(content: string): string[] {
   return [...seen]
 }
 
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-
-// 按 CommonMark 等长反引号规则遍历单行中位于行内代码之外的片段，附带行内起始偏移
-function forEachPlainSegmentInLine(
-  line: string,
-  lineOffset: number,
-  visitor: (segment: string, offset: number) => void,
-): void {
-  if (!line.includes('`')) {
-    if (line.length) visitor(line, lineOffset)
-    return
-  }
-  let plainStart = 0
-  let i = 0
-  const n = line.length
-
-  while (i < n) {
-    if (line[i] !== '`') {
-      i++
-      continue
-    }
-    const tickStart = i
-    while (i < n && line[i] === '`') i++
-    const tickLen = i - tickStart
-
-    let closeStart = -1
-    let j = i
-    while (j < n) {
-      if (line[j] !== '`') {
-        j++
-        continue
-      }
-      const runStart = j
-      while (j < n && line[j] === '`') j++
-      if (j - runStart === tickLen) {
-        closeStart = runStart
-        break
-      }
-    }
-
-    if (closeStart !== -1) {
-      const closeEnd = closeStart + tickLen
-      if (tickStart > plainStart) {
-        visitor(line.slice(plainStart, tickStart), lineOffset + plainStart)
-      }
-      i = closeEnd
-      plainStart = closeEnd
-    }
-  }
-
-  if (plainStart < n) {
-    visitor(line.slice(plainStart), lineOffset + plainStart)
-  }
-}
-
-// 遍历 Markdown 正文中位于围栏代码块与行内代码之外的普通片段，保留原文精确偏移量
-function forEachPlainMarkdownSegment(
-  content: string,
-  visitor: (segment: string, offset: number) => void,
-): void {
-  if (!content) return
-  let fence: string | null = null
-  let pos = 0
-  const n = content.length
-
-  while (pos < n) {
-    const nl = content.indexOf('\n', pos)
-    const rawLineEnd = nl === -1 ? n : nl
-    const lineEnd =
-      rawLineEnd > pos && content[rawLineEnd - 1] === '\r' ? rawLineEnd - 1 : rawLineEnd
-    const line = content.slice(pos, lineEnd)
-
-    const [, marker, info = ''] = FENCE_LINE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-    } else if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-    } else {
-      forEachPlainSegmentInLine(line, pos, visitor)
-    }
-
-    pos = nl === -1 ? n : nl + 1
-  }
-}
-
 // 确定性重定向正文中的 [[oldShortId]] / [[oldShortId|别名]] 双链（跳过围栏代码块与行内代码），用于合并重复后修复全库反链
 export function redirectWikiLinksInContent(
   content: string,
@@ -275,11 +191,8 @@ export function redirectWikiLinksInContent(
 
   let replacedCount = 0
   const redirectedTargets = new Set<string>()
-  const chunks: string[] = []
-  let cursor = 0
-
-  forEachPlainMarkdownSegment(content, (segment, offset) => {
-    const replaced = segment.replace(
+  const nextContent = mapMarkdownOutsideCode(content, (segment) =>
+    segment.replace(
       new RegExp(WIKI_LINK_REGEX.source, 'gi'),
       (full, rawId: string, alias?: string) => {
         const target = normalizedMap.get(rawId.toLowerCase())
@@ -288,19 +201,11 @@ export function redirectWikiLinksInContent(
         redirectedTargets.add(rawId.toLowerCase())
         return alias !== undefined ? `[[${target}|${alias}]]` : `[[${target}]]`
       },
-    )
-    if (replaced !== segment) {
-      chunks.push(content.slice(cursor, offset), replaced)
-      cursor = offset + segment.length
-    }
-  })
+    ),
+  )
 
-  if (replacedCount === 0) {
-    return { content, replacedCount: 0, redirectedTargets: [] }
-  }
-  chunks.push(content.slice(cursor))
   return {
-    content: chunks.join(''),
+    content: nextContent,
     replacedCount,
     redirectedTargets: [...redirectedTargets],
   }
