@@ -77,7 +77,7 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
               t('memories.boot.fullBreakdownAria', {
                 exact: metrics.bucketChars.exact.toLocaleString(),
                 context: metrics.bucketChars.context.toLocaleString(),
-                global: preview.globalUsedChars.toLocaleString(),
+                global: metrics.bucketChars.global.toLocaleString(),
               })
             "
           >
@@ -133,8 +133,19 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
               {{ t('memories.boot.bucketGlobalCount', { count: metrics.bucketCounts.global }) }}
             </span>
             <span class="legend-val tabular-nums">
-              {{ preview.globalUsedChars.toLocaleString() }}
+              {{ metrics.bucketChars.global.toLocaleString() }}
               <span class="legend-sub">/ {{ preview.globalCapChars.toLocaleString() }}</span>
+            </span>
+          </div>
+          <div v-if="metrics.fullOverheadChars > 0" class="legend-row">
+            <span class="swatch is-overhead" aria-hidden="true" />
+            <span class="legend-name">{{ t('memories.boot.bucketOverhead') }}</span>
+            <span class="legend-val tabular-nums">
+              {{
+                t('memories.boot.charsCount', {
+                  count: metrics.fullOverheadChars.toLocaleString(),
+                })
+              }}
             </span>
           </div>
         </div>
@@ -249,6 +260,10 @@ const metrics = computed(() => (props.preview ? computeBudgetMetrics(props.previ
 .seg-part.is-global.is-warn,
 .swatch.is-global.is-warn {
   background: var(--ui-warning);
+}
+.swatch.is-overhead {
+  border: 1px dashed var(--ui-border-accented);
+  background: var(--ui-bg-elevated);
 }
 .cap-line {
   position: absolute;

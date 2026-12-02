@@ -89,6 +89,7 @@ export interface BudgetMetricsView {
   globalNearCap: boolean
   bucketCounts: Record<BootBucket, number>
   bucketChars: Record<BootBucket, number>
+  fullOverheadChars: number
   segmentWidths: Record<BootBucket, number>
 }
 
@@ -287,6 +288,8 @@ export function computeBudgetMetrics(preview: BootPreviewResponse): BudgetMetric
   )
   const globalNearCap =
     preview.globalCapChars > 0 && preview.globalUsedChars / preview.globalCapChars >= 0.85
+  const rawBucketSum = bucketChars.exact + bucketChars.context + bucketChars.global
+  const fullOverheadChars = Math.max(0, preview.usedFullChars - rawBucketSum)
 
   return {
     hostPct,
@@ -295,6 +298,7 @@ export function computeBudgetMetrics(preview: BootPreviewResponse): BudgetMetric
     globalNearCap,
     bucketCounts,
     bucketChars,
+    fullOverheadChars,
     segmentWidths: {
       exact: Number(exactPct.toFixed(2)),
       context: Number(contextPct.toFixed(2)),
@@ -311,9 +315,11 @@ export function groupExpandedByBucket(preview: BootPreviewResponse): ExpandedBuc
     const rawItems = preview.expanded.filter((item) => item.bucket === bucket)
     if (!rawItems.length) continue
     const sumChars = rawItems.reduce((acc, item) => acc + item.charCount, 0)
+    const capChars = bucket === 'global' ? preview.globalCapChars : null
+    const pctDenominator = capChars !== null && capChars > 0 ? capChars : fullBudget
     const items: ExpandedRowView[] = rawItems.map((item) => ({
       ...item,
-      sharePct: Math.max(1, Math.round((item.charCount / fullBudget) * 100)),
+      sharePct: Math.max(1, Math.round((item.charCount / pctDenominator) * 100)),
       barWidthPct: Math.min(100, Math.max(4, Math.round((item.charCount / 1_800) * 100))),
       scopeTags: buildDifferentialScopeTags(item, bucket),
     }))
@@ -323,8 +329,8 @@ export function groupExpandedByBucket(preview: BootPreviewResponse): ExpandedBuc
       icon: bootBucketIcons[bucket],
       items,
       sumChars,
-      sumPct: Math.round((sumChars / fullBudget) * 100),
-      capChars: bucket === 'global' ? preview.globalCapChars : null,
+      sumPct: Math.round((sumChars / pctDenominator) * 100),
+      capChars,
     })
   }
 

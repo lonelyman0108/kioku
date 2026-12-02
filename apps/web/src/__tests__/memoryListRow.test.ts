@@ -87,4 +87,31 @@ describe('MemoryListRow 批量模式高亮主次', () => {
     expect(batchCheckedHtml).not.toContain('is-selected')
     expect(batchCheckedHtml).toContain('is-batch-selected')
   })
+
+  it('相对时间响应传入时钟 now 更新', async () => {
+    const item = makeItem({ updatedAt: '2026-12-02T10:00:00.000Z' })
+    const justNowHtml = await renderRow({
+      item,
+      tab: 'all',
+      selectedId: null,
+      now: new Date('2026-12-02T10:00:20.000Z'),
+      batchMode: false,
+      batchEligible: true,
+      batchSelected: false,
+      batchAtMax: false,
+    })
+    expect(justNowHtml).toContain('刚刚')
+
+    const minsAgoHtml = await renderRow({
+      item,
+      tab: 'all',
+      selectedId: null,
+      now: new Date('2026-12-02T10:05:00.000Z'),
+      batchMode: false,
+      batchEligible: true,
+      batchSelected: false,
+      batchAtMax: false,
+    })
+    expect(minsAgoHtml).toContain('5 分钟前')
+  })
 })

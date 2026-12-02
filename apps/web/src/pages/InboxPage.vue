@@ -33,6 +33,7 @@ import OrganizeIndexRail, {
 } from '../components/OrganizeIndexRail.vue'
 import OrganizeReorganizeAllAction from '../components/OrganizeReorganizeAllAction.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
 import ListFilterBar from '../components/ui/ListFilterBar.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
@@ -72,6 +73,9 @@ import {
   type SuggestionRiskLevel,
 } from '../organize'
 import {
+  buildBatchApplyConfirm,
+  buildBatchDismissConfirm,
+  buildDismissSuggestionConfirm,
   buildOrganizeScheduleItems,
   buildStandardMenuItems,
   buildTidyMenuItems,
@@ -80,6 +84,7 @@ import {
   hasDreamRequestConflict,
   resolveStandardTriggerStatus,
   suggestionTargetTitle,
+  type PendingInboxActionConfirm,
 } from '../organizeTriggers'
 import { entryRoute, settingsRoute } from '../routes'
 import {
@@ -404,6 +409,7 @@ const selectedSafeIds = ref<string[]>([])
 const cardRef = ref<InstanceType<typeof DreamSuggestionCard> | null>(null)
 const queueScrollRef = ref<HTMLElement | null>(null)
 let initialSelectionScrolled = false
+let pendingRoutePush = false
 
 watch(
   () => route.query.kind,
@@ -469,13 +475,15 @@ watch([data, kindFilter, selectedId], ([loaded, nextKind, nextId]) => {
   const currentKind = parseKindQuery(route.query.kind)
   const currentId = parseIdQuery(route.query.id)
   const targetId = loaded ? nextId : currentId
+  const usePush = pendingRoutePush
+  pendingRoutePush = false
   if (nextKind === currentKind && targetId === currentId) return
   const query = { ...route.query }
   if (nextKind === 'all') delete query.kind
   else query.kind = nextKind
   if (targetId) query.id = targetId
   else delete query.id
-  void router.replace({ query })
+  void (usePush && targetId ? router.push({ query }) : router.replace({ query }))
 })
 
 const activeIndex = computed(() =>
@@ -507,6 +515,7 @@ async function selectRelatedSuggestion(id: string) {
     kindFilter.value = 'all'
     searchInput.value = ''
   }
+  pendingRoutePush = true
   selectedId.value = id
   scrollSelectedRowIntoView(id)
 }
@@ -537,6 +546,7 @@ const activeCardBusyOrEditing = computed(() =>
 
 async function selectSuggestion(id: string) {
   if (id === selectedId.value || !(await confirmSwitchAway())) return
+  pendingRoutePush = isPhone.value
   selectedId.value = id
 }
 
@@ -1087,17 +1097,6 @@ function onReorganizedAll() {
   selectedId.value = null
 }
 
-interface PendingInboxActionConfirm {
-  kind: 'dismiss_single' | 'batch_dismiss' | 'batch_apply_all_safe'
-  tone: 'error' | 'primary'
-  title: string
-  action: string
-  icon: string
-  consequences: string[]
-  suggestionId?: string
-  targets?: DreamSuggestionView[]
-}
-
 const pendingActionConfirm = ref<PendingInboxActionConfirm | null>(null)
 const actionConfirmError = ref<string | null>(null)
 const actionConfirmBusy = computed(
@@ -1111,44 +1110,7 @@ const actionConfirmBusy = computed(
 function requestDismissConfirm(s: DreamSuggestionView) {
   if (actionConfirmBusy.value || cardRef.value?.isReviseBusy()) return
   actionConfirmError.value = null
-  pendingActionConfirm.value = {
-    kind: 'dismiss_single',
-    tone: 'error',
-    title: ti('confirmDismissTitle'),
-    action: ti('actionDismissSuggestion'),
-    icon: icons.cancel,
-    suggestionId: s.id,
-    consequences: [
-      ti('confirmDismissTarget', { title: targetTitleOf(s), kind: dreamKindLabels[s.kind] }),
-      ti('confirmDismissConsequence1'),
-      ti('confirmDismissNoUndo'),
-    ],
-  }
-}
-
-const buildBatchDismissConfirm = (count: number): PendingInboxActionConfirm => ({
-  kind: 'batch_dismiss',
-  tone: 'error',
-  title: ti('confirmBatchDismissTitle', { count }),
-  action: ti('actionDismissCount', { count }),
-  icon: icons.cancel,
-  consequences: [ti('confirmBatchDismissConsequence1', { count }), ti('confirmDismissNoUndo')],
-})
-
-const buildBatchApplyConfirm = (targets: DreamSuggestionView[]): PendingInboxActionConfirm => {
-  const count = targets.length
-  return {
-    kind: 'batch_apply_all_safe',
-    tone: 'primary',
-    title: ti('confirmBatchApplyTitle', { count }),
-    action: ti('actionBatchApplyCount', { count }),
-    icon: icons.listChecks,
-    targets,
-    consequences: [
-      ti('confirmBatchApplyConsequence1', { count }),
-      ti('confirmBatchApplyConsequence2'),
-    ],
-  }
+  pendingActionConfirm.value = buildDismissSuggestionConfirm(s)
 }
 
 function requestBatchDismissConfirm() {
@@ -1747,39 +1709,36 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <div v-else-if="!inboxQuery.isError.value" class="queue-empty">
-          <UIcon
-            :name="isFiltered && items.length > 0 ? icons.search : icons.checkCircle"
-            class="queue-empty-icon"
-            aria-hidden="true"
-          />
-          <p class="queue-empty-title">
-            {{ ti(isFiltered && items.length > 0 ? 'emptyFilteredTitle' : 'emptyTitle') }}
-          </p>
-          <p class="queue-empty-desc">
-            {{ ti(isFiltered && items.length > 0 ? 'emptyFilteredDesc' : 'emptyQueueDesc') }}
-          </p>
-          <UButton
-            v-if="isFiltered && items.length > 0"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="icons.filterX"
-            @click="resetFilter"
-          >
-            {{ t('common.clearFilters') }}
-          </UButton>
-          <UButton
-            v-else-if="compactRail"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="icons.menu"
-            @click="railOpen = true"
-          >
-            {{ ti('openRail') }}
-          </UButton>
-        </div>
+        <EmptyState
+          v-else-if="!inboxQuery.isError.value"
+          :icon="isFiltered && items.length > 0 ? icons.search : icons.checkCircle"
+          :tone="isFiltered && items.length > 0 ? 'neutral' : 'success'"
+          :title="ti(isFiltered && items.length > 0 ? 'emptyFilteredTitle' : 'emptyTitle')"
+          :description="ti(isFiltered && items.length > 0 ? 'emptyFilteredDesc' : 'emptyQueueDesc')"
+        >
+          <template v-if="(isFiltered && items.length > 0) || compactRail" #actions>
+            <UButton
+              v-if="isFiltered && items.length > 0"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.filterX"
+              @click="resetFilter"
+            >
+              {{ t('common.clearFilters') }}
+            </UButton>
+            <UButton
+              v-else-if="compactRail"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.menu"
+              @click="railOpen = true"
+            >
+              {{ ti('openRail') }}
+            </UButton>
+          </template>
+        </EmptyState>
       </div>
 
       <!-- 底部批量应用操作条 -->
@@ -1866,8 +1825,31 @@ onBeforeUnmount(() => {
         @reorganize="onReorganizeSingle"
       />
 
+      <div
+        v-else-if="!inboxQuery.isPending.value && !inboxQuery.isError.value && items.length > 0"
+        class="flex flex-1 items-center justify-center p-6"
+      >
+        <EmptyState
+          :icon="icons.search"
+          :title="ti('emptyFilteredTitle')"
+          :description="ti('emptyFilteredDesc')"
+        >
+          <template #actions>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.filterX"
+              @click="resetFilter"
+            >
+              {{ t('common.clearFilters') }}
+            </UButton>
+          </template>
+        </EmptyState>
+      </div>
+
       <OrganizeEmptyWorkbench
-        v-else-if="!inboxQuery.isPending.value && !inboxQuery.isError.value"
+        v-else-if="!inboxQuery.isPending.value && !inboxQuery.isError.value && items.length === 0"
         :state="state"
         :has-chat-model="hasChatModel"
         :me-loaded="Boolean(me.data.value)"
@@ -2128,32 +2110,6 @@ onBeforeUnmount(() => {
   border-color: color-mix(in srgb, var(--ui-on-selected) 35%, transparent);
   background: color-mix(in srgb, var(--ui-on-selected) 12%, transparent);
   color: var(--ui-on-selected);
-}
-
-.queue-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 40px 20px;
-  text-align: center;
-}
-.queue-empty-icon {
-  display: inline-block;
-  width: 24px;
-  height: 24px;
-  color: var(--ui-success);
-}
-.queue-empty-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.queue-empty-desc {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--ui-text-muted);
 }
 
 /* 队列底部批量操作条 */

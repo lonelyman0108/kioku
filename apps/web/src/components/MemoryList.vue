@@ -10,6 +10,7 @@ import type {
 } from '@kioku/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
 
+import { useNow } from '../composables/useNow'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { entryTabIcons, entryTabLabels, envDisplayName } from '../labels'
@@ -72,6 +73,7 @@ const emit = defineEmits<{
   'update:topic': [value: string | null]
   'update:projectScope': [value: ProjectScope | null]
   select: [shortId: string]
+  openLink: [shortId: string]
   capture: []
   create: []
   openRail: []
@@ -82,6 +84,7 @@ const emit = defineEmits<{
   batchEpisodeAction: [action: EpisodeBatchAction, shortIds: string[]]
 }>()
 
+const now = useNow(30_000)
 const filterOpen = ref(false)
 const listScrollRef = ref<HTMLElement | null>(null)
 const batchMode = ref(false)
@@ -303,16 +306,26 @@ const emptyState = computed(() => {
   return { title: t(key), desc: props.tab === 'all' ? t('memories.list.emptyAllDesc') : null }
 })
 
+let lastScrolledId: string | null = null
 watch(
-  () => props.selectedId,
-  async (sid) => {
-    if (!sid) return
+  [() => props.selectedId, () => displayItems.value.length] as const,
+  async ([sid, count]) => {
+    if (!sid) {
+      lastScrolledId = null
+      return
+    }
+    if (count === 0 || sid === lastScrolledId) return
     await nextTick()
     const rows = listScrollRef.value?.querySelectorAll<HTMLElement>('.entry-row[data-short-id]')
     for (const row of rows ?? []) {
-      if (row.dataset.shortId === sid) return row.scrollIntoView({ block: 'nearest' })
+      if (row.dataset.shortId === sid) {
+        lastScrolledId = sid
+        row.scrollIntoView({ block: 'nearest' })
+        return
+      }
     }
   },
+  { immediate: true },
 )
 
 defineExpose({ filterOpen, exitBatchMode, displayItems })
@@ -485,12 +498,13 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
               :episode-state="episodeState"
               :selected-id="selectedId"
               :linked-titles="linkedTitles"
+              :now="now"
               :batch-mode="batchMode"
               :batch-eligible="isBatchEligible(item)"
               :batch-selected="selectedBatchIds.includes(item.shortId)"
               :batch-at-max="selectedBatchIds.length >= BATCH_MAX"
               @row-click="onRowClick"
-              @select-link="emit('select', $event)"
+              @select-link="emit('openLink', $event)"
             />
           </li>
         </ul>

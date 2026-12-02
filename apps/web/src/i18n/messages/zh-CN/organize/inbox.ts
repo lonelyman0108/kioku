@@ -65,7 +65,7 @@ export const zhCNOrganizeInboxMessages = {
   'organize.popover.catchupPausedFailed': '追赶已暂停 · 连续失败',
   'organize.popover.catchupPausedLimit': '追赶已暂停 · 已达每日上限',
   'organize.popover.catchupPausedCooldown': '追赶已暂停 · 处于冷却期',
-  'organize.popover.viewRunUsage': '调用明细',
+  'organize.popover.viewRunUsage': '调用与用量',
   'organize.popover.schedulesAriaLabel': '定时整理日程',
   'organize.popover.thisRunRunning': '本次：进行中',
   'organize.popover.thisRunRunningPercent': '本次：进行中 · {percent}%',

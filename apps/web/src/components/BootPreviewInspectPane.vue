@@ -227,46 +227,67 @@ onBeforeUnmount(() => {
               :title="t('memories.boot.emptyIndexedTitle')"
               :description="t('memories.boot.emptyIndexedDesc')"
             />
-            <ul v-else class="m-0 list-none p-0">
-              <li v-for="item in indexedRows" :key="item.shortId" class="item-li">
-                <button
-                  type="button"
-                  class="inspect-row is-simple"
-                  :title="
-                    t('memories.list.itemTitleWithId', {
-                      title: item.title,
-                      id: item.shortId,
-                    })
-                  "
-                  @click="emit('select', item.shortId)"
-                >
-                  <div class="row-main">
-                    <span class="row-title">{{ item.title }}</span>
-                    <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
-                    <div v-else class="row-tags">
-                      <span class="k-tag is-warn" :title="t('memories.boot.missingSummary')">
-                        <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ t('memories.boot.missingSummary') }}</span>
-                      </span>
+            <template v-else>
+              <div class="k-guard mb-3 tabular-nums">
+                {{
+                  t('memories.boot.indexedBudgetNote', {
+                    used: preview.usedCatalogChars.toLocaleString(),
+                    budget: preview.catalogBudget.toLocaleString(),
+                  })
+                }}
+              </div>
+              <ul class="m-0 list-none p-0">
+                <li v-for="item in indexedRows" :key="item.shortId" class="item-li">
+                  <button
+                    type="button"
+                    class="inspect-row is-simple"
+                    :title="
+                      t('memories.list.itemTitleWithId', {
+                        title: item.title,
+                        id: item.shortId,
+                      })
+                    "
+                    @click="emit('select', item.shortId)"
+                  >
+                    <div class="row-main">
+                      <span class="row-title">{{ item.title }}</span>
+                      <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
+                      <div v-else class="row-tags">
+                        <span class="k-tag is-warn" :title="t('memories.boot.missingSummary')">
+                          <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
+                          <span>{{ t('memories.boot.missingSummary') }}</span>
+                        </span>
+                      </div>
+                      <div v-if="item.scopeTags.length" class="row-tags">
+                        <span
+                          v-for="tag in item.scopeTags"
+                          :key="tag.key"
+                          class="k-tag is-neutral"
+                          :class="{ 'font-mono': tag.mono }"
+                          :title="tag.text"
+                        >
+                          <span>{{ tag.text }}</span>
+                        </span>
+                      </div>
                     </div>
-                    <div v-if="item.scopeTags.length" class="row-tags">
-                      <span
-                        v-for="tag in item.scopeTags"
-                        :key="tag.key"
-                        class="k-tag is-neutral"
-                        :class="{ 'font-mono': tag.mono }"
-                        :title="tag.text"
-                      >
-                        <span>{{ tag.text }}</span>
-                      </span>
-                    </div>
-                  </div>
-                  <span class="row-right pt-0.5 tabular-nums">
-                    {{ t('memories.boot.charsCount', { count: item.charCount.toLocaleString() }) }}
-                  </span>
-                </button>
-              </li>
-            </ul>
+                    <span
+                      class="row-right pt-0.5 tabular-nums"
+                      :title="
+                        t('memories.boot.bodyCharsTooltip', {
+                          count: item.charCount.toLocaleString(),
+                        })
+                      "
+                    >
+                      {{
+                        t('memories.boot.bodyCharsCount', {
+                          count: item.charCount.toLocaleString(),
+                        })
+                      }}
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </template>
           </template>
 
           <template v-else-if="activeTab === 'demoted'">
@@ -316,9 +337,18 @@ onBeforeUnmount(() => {
                       </div>
                       <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
                     </div>
-                    <span class="row-right pt-0.5 tabular-nums">
+                    <span
+                      class="row-right pt-0.5 tabular-nums"
+                      :title="
+                        t('memories.boot.bodyCharsTooltip', {
+                          count: item.charCount.toLocaleString(),
+                        })
+                      "
+                    >
                       {{
-                        t('memories.boot.charsCount', { count: item.charCount.toLocaleString() })
+                        t('memories.boot.bodyCharsCount', {
+                          count: item.charCount.toLocaleString(),
+                        })
                       }}
                     </span>
                   </button>

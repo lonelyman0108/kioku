@@ -28,8 +28,11 @@ export function buildRailProjectSlice(
   }
   const active = activeProject?.trim() || null
   if (active && !seen.has(active)) {
-    const count =
-      projectCounts && Object.hasOwn(projectCounts, active) ? projectCounts[active] : undefined
+    const count = projectCounts
+      ? Object.hasOwn(projectCounts, active)
+        ? projectCounts[active]
+        : 0
+      : undefined
     all.unshift(count !== undefined ? { slug: active, count } : { slug: active })
   }
 
@@ -103,9 +106,18 @@ const budgetPct = computed(() =>
   Math.min(100, Math.round((globalFullChars.value / GLOBAL_FULL_CHAR_CAP) * 100)),
 )
 
-const projectSlice = computed(() =>
-  buildRailProjectSlice(props.facets?.projects ?? [], props.facets?.projectCounts, props.project),
-)
+const projectSlice = computed(() => {
+  const f = props.facets
+  const scopedCounts =
+    f?.viewProjectCounts ?? (props.tab === 'episodes' ? f?.episodeProjectCounts : f?.projectCounts)
+  const baseProjects =
+    f?.viewProjectCounts !== undefined
+      ? Object.keys(f.viewProjectCounts)
+      : props.tab === 'episodes' && f?.episodeProjectCounts !== undefined
+        ? Object.keys(f.episodeProjectCounts)
+        : (f?.projects ?? [])
+  return buildRailProjectSlice(baseProjects, scopedCounts, props.project)
+})
 
 function selectTab(next: EntryTab) {
   emit('update:tab', next)

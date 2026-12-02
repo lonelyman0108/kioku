@@ -17,6 +17,11 @@ export const zhCNMemoriesBootMessages = {
   'memories.boot.bucketExactCount': '当前场景命中（{count}）',
   'memories.boot.bucketContextCount': '环境与场域（{count}）',
   'memories.boot.bucketGlobalCount': '全局通用（{count}）',
+  'memories.boot.bucketOverhead': '格式与标题开销',
+  'memories.boot.bodyCharsCount': '正文 {count} 字',
+  'memories.boot.bodyCharsTooltip': '记忆正文原长 {count} 字；启动时仅注入单行目录，不占用全文预算',
+  'memories.boot.indexedBudgetNote':
+    '目录预算占用 {used} / {budget} 字（含超限降级）；行尾为记忆正文原长，启动仅注入单行目录。',
   'memories.boot.catalogSection': '目录常驻区',
   'memories.boot.catalogSummary': '常驻 {indexed} 条 · 超限降级 {demoted} 条',
   'memories.boot.tabIndexed': '目录常驻',

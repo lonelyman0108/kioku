@@ -96,10 +96,12 @@ import EntryLinksPanel from './EntryLinksPanel.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
+import MemoryCompactToc from './MemoryCompactToc.vue'
 import MemoryContent from './MemoryContent.vue'
 import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
 import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
+import MemoryNotFoundState from './MemoryNotFoundState.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
@@ -128,6 +130,8 @@ const emit = defineEmits<{
   deleted: [shortId: string, permanent: boolean]
   restored: [detail: EntryDetailResponse]
   open: [shortId: string]
+  goPrevious: []
+  openHygiene: []
   toggleFullscreen: []
   back: []
 }>()
@@ -157,6 +161,9 @@ const detailQuery = useQuery({
   queryKey,
   queryFn: ({ queryKey: [, sid] }) => api.entry(sid),
 })
+const isNotFound = computed(
+  () => detailQuery.error.value instanceof ApiError && detailQuery.error.value.status === 404,
+)
 
 type EditViewMode = 'edit' | 'split' | 'preview'
 type EditorKey = {
@@ -1656,7 +1663,7 @@ const scopeTooltip = computed(() =>
 const updatedText = computed(() => {
   const e = entry.value
   if (!e) return ''
-  const time = formatRelative(e.updatedAt)
+  const time = formatRelative(e.updatedAt, now.value)
   return latestActorLabel.value
     ? te('updatedBy', { time, actor: latestActorLabel.value })
     : te('updatedAt', { time })
@@ -1796,6 +1803,12 @@ defineExpose({
       <USkeleton class="h-7 w-1/2" />
       <USkeleton class="h-48 w-full" />
     </div>
+    <MemoryNotFoundState
+      v-else-if="!entry && isNotFound"
+      :short-id="shortId"
+      @go-previous="emit('goPrevious')"
+      @open-hygiene="emit('openHygiene')"
+    />
     <div v-else-if="!entry" class="p-6">
       <ReadFailureNote :query="detailQuery" />
     </div>
@@ -2878,7 +2891,7 @@ defineExpose({
                   </template>
                   <template #verifiedAt>
                     <span :title="entry.verifiedAt ? formatTime(entry.verifiedAt) : undefined">{{
-                      entry.verifiedAt ? formatRelative(entry.verifiedAt) : ''
+                      entry.verifiedAt ? formatRelative(entry.verifiedAt, now) : ''
                     }}</span>
                   </template>
                 </PropertyList>
@@ -2921,6 +2934,12 @@ defineExpose({
                   </UButton>
                 </template>
               </NoteLine>
+
+              <MemoryCompactToc
+                v-if="!isRailActive && outline.length >= 2"
+                :sections="outline"
+                @jump="jumpToSection"
+              />
 
               <MemoryContent
                 ref="readContentRef"
@@ -2998,30 +3017,12 @@ defineExpose({
                 {{ effectiveRailWidth }}px
               </span>
               <div class="rail-scroll">
-                <section v-if="outline.length" class="rail-section">
-                  <h2 class="k-rail-heading">
-                    <UIcon
-                      :name="icons.bookOpen"
-                      class="k-icon-13 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span>{{ te('outlineHeading') }}</span>
-                    <span class="k-count">{{ outline.length }}</span>
-                  </h2>
-                  <ol class="outline-list">
-                    <li v-for="(sec, idx) in outline" :key="`${idx}-${sec.heading}`">
-                      <button
-                        type="button"
-                        class="outline-btn"
-                        :title="sec.preview || sec.heading"
-                        @click="jumpToSection(sec.heading, idx)"
-                      >
-                        <span class="k-truncate">{{ sec.displayHeading }}</span>
-                        <span class="k-count">{{ sec.charCount }}</span>
-                      </button>
-                    </li>
-                  </ol>
-                </section>
+                <MemoryCompactToc
+                  v-if="outline.length"
+                  :sections="outline"
+                  variant="rail"
+                  @jump="jumpToSection"
+                />
 
                 <EntryLinksPanel
                   v-if="hasLinks"
@@ -3685,31 +3686,6 @@ defineExpose({
   font-size: 12px;
   cursor: pointer;
 }
-.outline-list {
-  display: flex;
-  flex-direction: column;
-}
-.outline-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 2px;
-  border-bottom: 1px solid var(--ui-border-muted);
-  text-align: left;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.outline-btn:hover {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-.outline-btn:hover .k-count {
-  color: var(--ui-text-muted);
-}
 .meta-strip {
   margin-bottom: 18px;
   padding-bottom: 12px;
@@ -3971,7 +3947,6 @@ defineExpose({
   .status-history-link,
   .attrs-toggle,
   .mobile-meta-toggle,
-  .outline-btn,
   .pin-scope-toggle,
   .cred-field-chip,
   .cred-picker-main,

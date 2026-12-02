@@ -19,6 +19,11 @@ export const zhTWMemoriesBootMessages = {
   'memories.boot.bucketExactCount': '目前場景命中（{count}）',
   'memories.boot.bucketContextCount': '環境與場域（{count}）',
   'memories.boot.bucketGlobalCount': '全域通用（{count}）',
+  'memories.boot.bucketOverhead': '格式與標題開銷',
+  'memories.boot.bodyCharsCount': '正文 {count} 字',
+  'memories.boot.bodyCharsTooltip': '記憶正文原長 {count} 字；啟動時僅注入單行目錄，不佔用全文預算',
+  'memories.boot.indexedBudgetNote':
+    '目錄預算佔用 {used} / {budget} 字（含超限降級）；行尾為記憶正文原長，啟動僅注入單行目錄。',
   'memories.boot.catalogSection': '目錄常駐區',
   'memories.boot.catalogSummary': '常駐 {indexed} 條 · 超限降級 {demoted} 條',
   'memories.boot.tabIndexed': '目錄常駐',

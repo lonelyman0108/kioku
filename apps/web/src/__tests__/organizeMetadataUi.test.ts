@@ -4,7 +4,9 @@ import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
+import SuggestionGuardStrip from '../components/SuggestionGuardStrip.vue'
 import SuggestionScopeMatrix from '../components/SuggestionScopeMatrix.vue'
+import SuggestionSecretNotice from '../components/SuggestionSecretNotice.vue'
 import SuggestionSourceLedger from '../components/SuggestionSourceLedger.vue'
 import PropertyList from '../components/ui/PropertyList.vue'
 import TopicTagList from '../components/ui/TopicTagList.vue'
@@ -16,6 +18,7 @@ async function renderSsr(component: unknown, props: Record<string, unknown>): Pr
     routes: [
       { path: '/memories', name: 'memories', component: { render: () => null } },
       { path: '/organize', name: 'organize', component: { render: () => null } },
+      { path: '/credentials', name: 'credentials', component: { render: () => null } },
     ],
   })
   await router.push('/organize')
@@ -239,5 +242,74 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     expect(topicsHtml).toContain('k-tag-topic')
     expect(topicsHtml).toContain('title="frontend"')
     expect(topicsHtml).toContain('design-system')
+  })
+
+  it('疑似明文告警激活时完整性条不再呈绿色成功态，且告警操作优先就地编辑并转存', async () => {
+    const cleanGuardHtml = await renderSsr(SuggestionGuardStrip, {
+      integrity: {
+        intact: true,
+        linksBefore: 1,
+        linksAfter: 1,
+        credsBefore: 0,
+        credsAfter: 0,
+        missingLinks: [],
+        missingCreds: [],
+        severeShrink: false,
+      },
+      hasLostRefs: false,
+      isTidy: false,
+      hasSecretWarning: false,
+      integrityMessage: '双链与凭据引用完整',
+      showLinksMetric: true,
+      showCredsMetric: false,
+      linksText: '双链 1 → 1',
+      credsText: '',
+      lengthText: '',
+    })
+    expect(cleanGuardHtml).toContain('is-ok')
+
+    const secretGuardHtml = await renderSsr(SuggestionGuardStrip, {
+      integrity: {
+        intact: true,
+        linksBefore: 1,
+        linksAfter: 1,
+        credsBefore: 0,
+        credsAfter: 0,
+        missingLinks: [],
+        missingCreds: [],
+        severeShrink: false,
+      },
+      hasLostRefs: false,
+      isTidy: false,
+      hasSecretWarning: true,
+      integrityMessage: '双链与凭据引用完整',
+      showLinksMetric: true,
+      showCredsMetric: false,
+      linksText: '双链 1 → 1',
+      credsText: '',
+      lengthText: '',
+    })
+    expect(secretGuardHtml).toContain('双链与凭据引用完整')
+    expect(secretGuardHtml).not.toContain('is-ok')
+
+    const inPlaceNoticeHtml = await renderSsr(SuggestionSecretNotice, {
+      warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
+      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+      baseShortId: 'm-4k9x2p',
+      isDistillEpisode: false,
+      canOpenEditor: true,
+    })
+    expect(inPlaceNoticeHtml).toContain('编辑并转存')
+    expect(inPlaceNoticeHtml).not.toContain('/memories?id=m-4k9x2p')
+    expect(inPlaceNoticeHtml).not.toContain('前往编辑并转存')
+
+    const fallbackNoticeHtml = await renderSsr(SuggestionSecretNotice, {
+      warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
+      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+      baseShortId: 'm-4k9x2p',
+      isDistillEpisode: false,
+      canOpenEditor: false,
+    })
+    expect(fallbackNoticeHtml).toContain('查看原记忆')
   })
 })

@@ -264,12 +264,21 @@ function onRealmFilterChange(next: string) {
   railOpen.value = false
 }
 
-async function selectCredential(slug: string | null) {
+watch(routeSlug, () => {
+  if (mode.value === 'edit') mode.value = 'read'
+})
+
+async function selectCredential(slug: string | null, options?: { push?: boolean }) {
   if (formDirty.value && !(await confirmDiscard())) return
   if (route.name !== 'credentials') return
   formDirty.value = false
   mode.value = 'read'
-  void router.replace(withQuery({ id: slug, new: null, kind: null }))
+  const target = withQuery({ id: slug, new: null, kind: null })
+  if (options?.push && slug && slug !== routeSlug.value) {
+    void router.push(target)
+  } else {
+    void router.replace(target)
+  }
 }
 
 async function openCreate() {
@@ -559,7 +568,7 @@ onBeforeUnmount(() => {
               'is-selected': mode !== 'new' && selectedCred?.id === item.id,
             }"
             :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
-            @click="selectCredential(item.slug)"
+            @click="selectCredential(item.slug, { push: isPhone })"
           >
             <span class="row-line-1">
               <UIcon

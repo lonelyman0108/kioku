@@ -19,6 +19,12 @@ export const enMemoriesBootMessages = {
   'memories.boot.bucketExactCount': 'Exact scope ({count})',
   'memories.boot.bucketContextCount': 'Env & realm ({count})',
   'memories.boot.bucketGlobalCount': 'Global ({count})',
+  'memories.boot.bucketOverhead': 'Formatting & heading overhead',
+  'memories.boot.bodyCharsCount': 'Body {count} chars',
+  'memories.boot.bodyCharsTooltip':
+    'Original body length is {count} chars; only a single-line index entry is injected at startup',
+  'memories.boot.indexedBudgetNote':
+    'Index budget used: {used} / {budget} chars (including demoted); row counts show full body length while only a single line is injected.',
   'memories.boot.catalogSection': 'Index section',
   'memories.boot.catalogSummary': '{indexed} indexed · {demoted} demoted',
   'memories.boot.tabIndexed': 'Index pinned',

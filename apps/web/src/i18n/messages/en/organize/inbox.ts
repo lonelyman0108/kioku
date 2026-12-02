@@ -71,7 +71,7 @@ export const enOrganizeInboxMessages = {
   'organize.popover.catchupPausedFailed': 'Catch-up paused · repeated failures',
   'organize.popover.catchupPausedLimit': 'Catch-up paused · daily limit reached',
   'organize.popover.catchupPausedCooldown': 'Catch-up paused · in cooldown',
-  'organize.popover.viewRunUsage': 'Run usage',
+  'organize.popover.viewRunUsage': 'Usage & Logs',
   'organize.popover.schedulesAriaLabel': 'Organization schedules',
   'organize.popover.thisRunRunning': 'Current: running',
   'organize.popover.thisRunRunningPercent': 'Current: running · {percent}%',

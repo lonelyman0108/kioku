@@ -243,6 +243,13 @@ describe('终端启动加载预览模型计算', () => {
     const metrics = computeBudgetMetrics(makeSamplePreview())
     expect(metrics.bucketCounts).toEqual({ exact: 1, context: 1, global: 1 })
     expect(metrics.bucketChars).toEqual({ exact: 1_200, context: 1_000, global: 2_000 })
+    expect(metrics.fullOverheadChars).toBe(300)
+    expect(
+      metrics.bucketChars.exact +
+        metrics.bucketChars.context +
+        metrics.bucketChars.global +
+        metrics.fullOverheadChars,
+    ).toBe(4_500)
     expect(metrics.hostPct).toBe(61)
     expect(metrics.hostTone).toBe('')
     expect(metrics.catalogPct).toBe(21)
@@ -279,7 +286,34 @@ describe('终端启动加载预览模型计算', () => {
     ])
     expect(groups[2]!.label).toBe('全局通用')
     expect(groups[2]!.capChars).toBe(3_500)
+    expect(groups[2]!.sumPct).toBe(57)
+    expect(groups[2]!.items[0]!.sharePct).toBe(57)
     expect(groups[2]!.items[0]!.scopeTags).toEqual([])
+
+    // 独立上限分桶（全局 3,500）按 capChars 计算百分比，消除 204/7000=3% 与上限 3,500 的分母矛盾
+    const smallGlobal = groupExpandedByBucket(
+      makeSamplePreview({
+        usedFullChars: 248,
+        globalUsedChars: 248,
+        expanded: [
+          {
+            shortId: 'm-2b6m4d',
+            title: '简短全局规则',
+            bootMode: 'full',
+            bucket: 'global',
+            charCount: 204,
+            envs: [],
+            realms: [],
+            projects: [],
+            runtimes: [],
+          },
+        ],
+      }),
+    )
+    expect(smallGlobal).toHaveLength(1)
+    expect(smallGlobal[0]!.capChars).toBe(3_500)
+    expect(smallGlobal[0]!.sumPct).toBe(6)
+    expect(smallGlobal[0]!.items[0]!.sharePct).toBe(6)
 
     const exactOnly = groupExpandedByBucket(
       makeSamplePreview({
@@ -387,8 +421,22 @@ describe('终端启动加载预览子组件渲染', () => {
     expect(html).toContain('当前场景命中（1）')
     expect(html).toContain('环境与场域（1）')
     expect(html).toContain('全局通用（1）')
+    expect(html).toContain('格式与标题开销')
+    expect(html).toContain('300 字')
     expect(html).toContain('目录常驻区')
     expect(html).toContain('常驻 2 条 · 超限降级 2 条')
+
+    // 零开销时隐藏格式与标题开销行
+    const zeroOverheadApp = createSSRApp({
+      render: () =>
+        h(BootPreviewBudgetPanel, {
+          preview: makeSamplePreview({ usedFullChars: 4_200, globalUsedChars: 2_000 }),
+          loading: false,
+        }),
+    })
+    registerUiStubs(zeroOverheadApp)
+    const zeroHtml = await renderToString(zeroOverheadApp)
+    expect(zeroHtml).not.toContain('格式与标题开销')
   })
 
   it('BootPreviewInspectPane 渲染五个标签页并分别呈现分桶明细、降级/排除原因与注入原文', async () => {
@@ -428,10 +476,13 @@ describe('终端启动加载预览子组件渲染', () => {
     const indexedHtml = await renderTab('indexed')
     expect(indexedHtml).toContain('家庭网络拓扑')
     expect(indexedHtml).toContain('缺少现行概要')
+    expect(indexedHtml).toContain('目录预算占用 620 / 3,000 字')
+    expect(indexedHtml).toContain('正文 980 字')
 
     const demotedHtml = await renderTab('demoted')
     expect(demotedHtml).toContain('单条超限转目录')
     expect(demotedHtml).toContain('超预算转目录')
+    expect(demotedHtml).toContain('正文 3,120 字')
 
     const excludedHtml = await renderTab('excluded')
     expect(excludedHtml).toContain('场域不匹配')

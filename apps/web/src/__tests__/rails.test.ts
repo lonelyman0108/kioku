@@ -104,6 +104,13 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
       { slug: 'kioku' },
       { slug: 'infra' },
     ])
+
+    // 激活项目不在当前视图计数中但传入了计数表时，以 0 条保活避免口径混淆
+    const zeroActive = buildRailProjectSlice(['kioku'], { kioku: 3 }, 'infra-core')
+    expect(zeroActive.visible).toEqual([
+      { slug: 'infra-core', count: 0 },
+      { slug: 'kioku', count: 3 },
+    ])
   })
 
   it('ProjectPickerPopover 过滤保持活跃度顺序', () => {
@@ -176,6 +183,34 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
     expect(html).not.toContain('rail-swatch')
     // 激活项目 router 置顶后第 5 项 plugins 被折叠到弹窗内，左轨直接列表只留 5 个项目
     expect(html).not.toContain('>plugins<')
+  })
+
+  it('MemoryIndexRail 按当前视图 viewProjectCounts 呈现项目与条数，不混入其他实体类型', async () => {
+    const html = await renderComponent(MemoryIndexRail, {
+      tab: 'episodes',
+      pinnedGroup: null,
+      project: null,
+      facets: {
+        projects: ['kioku', 'infra-core'],
+        projectCounts: { kioku: 6, 'infra-core': 3 },
+        episodeProjectCounts: { kioku: 4 },
+        viewProjectCounts: { kioku: 4 },
+        envs: [],
+        realms: [],
+        runtimes: [],
+        topics: [],
+      },
+      counts: {
+        all: 9,
+        pinned: 0,
+        regular: 9,
+        episodes: 4,
+        trash: 0,
+      },
+    })
+    expect(html).toContain('kioku')
+    expect(html).toContain('>4<')
+    expect(html).not.toContain('infra-core')
   })
 
   it('ProjectPickerPopover 渲染带 listbox 语义的更多项目按钮', async () => {
