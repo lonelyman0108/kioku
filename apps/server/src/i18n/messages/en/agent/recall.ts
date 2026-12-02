@@ -47,20 +47,4 @@ export const enAgentRecallMessages = {
   'agent.recall.cueSep': '; ',
   'agent.recall.recallUpdated': ' · updated {date}',
   'agent.recall.recallLongHint': ' (~{k}k chars; try view="outline" first)',
-
-  'agent.recall.excludeExpired': 'Expired',
-  'agent.recall.excludeRealmForbidden': 'Realms {realms} are outside this API key allowed scope',
-  'agent.recall.excludeProjectMismatch':
-    'Scoped to projects {entry}, which do not match current projects {focus}',
-  'agent.recall.excludeProjectMissing':
-    'Scoped to projects {entry}, but no project is set for this session',
-  'agent.recall.excludeRuntimeMismatch': 'Scoped to clients {entry}, current is {focus}',
-  'agent.recall.excludeRuntimeMissing':
-    'Scoped to clients {entry}, but no client is set for this session',
-  'agent.recall.excludeEnvMismatch': 'Scoped to envs {entry}, current is {focus}',
-  'agent.recall.excludeEnvMissing': 'Scoped to envs {entry}, but no env is set for this session',
-  'agent.recall.excludeRealmMismatch': 'Scoped to realms {entry}, currently focused on {focus}',
-  'agent.recall.excludeFallback': 'Scope does not match the current terminal',
-  'agent.recall.listSep': ', ',
-  'agent.recall.semiSep': '; ',
 } as const satisfies Record<keyof typeof zhCNAgentRecallMessages, string>

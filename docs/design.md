@@ -80,7 +80,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 ### 4.2 启动加载（`recall/boot.ts`）
 
-`compileBoot` / `compileBootDetailed` 为会话启动编译上下文（并供控制台 `POST /v1/console/boot/preview` 只读预览）：
+`compileBoot` 为会话启动编译上下文：
 
 1. **三态常驻筛选**：读取所有未删、未过期、满足 `readableEntrySql` 且 `kind = 'entry' AND boot_mode <> 'none'` 的词条（`boot_mode = 'index'` 为目录常驻，`'full'` 为全文常驻；`is_pinned` 与之由数据库约束强一致）。
 2. **场景去冲突（`matchesBootScene`）**：
@@ -118,7 +118,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 |---|---|---|
 | 健康与初始化 | 公开 / 初始化码 | `GET /v1/health`、`GET /v1/setup/status`、`POST /v1/setup`、`POST /v1/setup/database/{check,provision}`、`POST /v1/setup/database` |
 | 账号与会话 | 公开 / 控制台会话 | `POST /v1/auth/{login,logout,password}`、`GET\|PATCH /v1/auth/me`、`GET /v1/auth/sessions`、`DELETE /v1/auth/sessions/{id}` |
-| 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`POST /v1/console/boot/preview`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`、`POST /v1/console/entries/{shortId}/restore`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
+| 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`、`POST /v1/console/entries/{shortId}/restore`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
 | 整理与建议 | 控制台会话 | `GET /v1/console/inbox`、`POST /v1/console/inbox/batch-apply`、`POST /v1/console/inbox/{id}/{apply,dismiss,revise}`、`POST /v1/console/dream/{run,cancel}`、`DELETE /v1/console/dream/queue`、`DELETE /v1/console/dream/queue/{id}`、`POST /v1/console/dream/runs/{runId}/retry` |
 | 托管凭据 | 控制台会话 / Bearer | `GET\|POST /v1/console/credentials`、`PATCH\|DELETE /v1/console/credentials/{id}`、`POST /v1/console/credentials/{id}/reveal`、`GET /v1/console/credentials/{id}/references`、`GET /v1/credentials`（Bearer）、`PUT /v1/credentials/{slug}`（Bearer）、`POST /v1/credentials/resolve`（Bearer） |
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
@@ -179,7 +179,7 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 
 主导航包含 4 个顶级入口（辅以全局命令面板 `⌘K`）：
 
-- **记忆（`/memories`）**：左栏按包含关系组织为「全部记忆（含常驻[全局全文 / 场景全文 / 目录常驻]与按需）」「近期摘要」「回收站」及高频项目目录（默认展示 Top 5 与可搜索项目弹层），支持轻量批量整理模式（选 2–20 条规范所选或查重与关联），「常驻」顶栏显示真实分层水位及「预览终端加载」只读抽屉；右栏阅读态提供一步切换三态常驻与适用场景的 Popover、「整理」下拉菜单（按说明修订 / 规范此条 SSE Diff 抽屉 / 查重与关联内联审阅抽屉）、待确认建议直达链接、3px 墨线「现行概要」、重复首行 H1 抑制与宽屏弹性可拖拽辅助轨（目录、双链置前与默认折叠的近期演进）；编辑态支持标题轻提醒与拆出至变更说明、常驻软提醒、明文前缀提示（`secretHint.ts`）、`[[m-xxxxxx]]` 与 `{{cred:...}}` 补全跳转及语义化版本历史抽屉。
+- **记忆（`/memories`）**：左栏按包含关系组织为「全部记忆（含常驻[全局全文 / 场景全文 / 目录常驻]与按需）」「近期摘要」「回收站」及高频项目目录（默认展示 Top 5 与可搜索项目弹层），支持轻量批量整理模式（选 2–20 条规范所选或查重与关联），「常驻」顶栏显示真实分层水位；右栏阅读态提供一步切换三态常驻与适用场景的 Popover、「整理」下拉菜单（按说明修订 / 规范此条 SSE Diff 抽屉 / 查重与关联内联审阅抽屉）、待确认建议直达链接、3px 墨线「现行概要」、重复首行 H1 抑制与宽屏弹性可拖拽辅助轨（目录、双链置前与默认折叠的近期演进）；编辑态支持标题轻提醒与拆出至变更说明、常驻软提醒、明文前缀提示（`secretHint.ts`）、`[[m-xxxxxx]]` 与 `{{cred:...}}` 补全跳转及语义化版本历史抽屉。
 - **整理（`/organize`，兼容 `/inbox` 重定向）**：采用全宽居中单行操作栏（标题旁紧凑运行态微条 Popover + 整合后的「增量整理 / 更多」下拉，清晰区分定时执行的增量整理、全库查重与关联、存量规范整理与零模型结构检查）、左轨「全部建议（含逐条核对与可批量应用）」与非零类型筛选、中栏实时关键词筛选与多选批量条（低风险项可批量应用，高风险或含护栏告警项逐条核对），右侧审校台提供 65% 纯亮纸变更区 / 35% 整理依据与护栏双栏审校，应用后提供 8 秒「撤销」提示；零成本「结构检查」抽屉同步展示自动修复项与全库悬空断链。
 - **凭据（`/credentials`）**：左轨按包含关系组织为「全部凭据（含各类凭据子树）」，下方按场域正交筛选；管理加密托管凭据元数据与允许场域，一键复制占位符；查看明文时仅存局部组件状态、关闭即清空，支持原地轮换值与删除确认。
 - **设置（`/settings/:tab`）**：左侧目录轨分为三组七项，底部附紧凑构建版本标与完整构建信息 Popover——**接入**（**终端与密钥**：MCP 地址、一键登录命令、浏览器授权与访问密钥签发/筛选/编辑/轮换/吊销，支持配置启动默认场域）、**模型与整理**（**模型库**：OpenAI 兼容渠道与模型管理；**功能选用**：嵌入与向量索引、深度整理、快速任务选用、思考等级与补齐索引；**定时计划**：三模式定时开关与周期；**调用与用量**：调用总览、消耗趋势、调用日志与模型单价/保留设置）、**账号与数据**（**账号与登录设备**：显示名、改密、活跃登录设备管理与服务版本只读分节；**备份与迁移**：JSON / Markdown 导出、口令加密凭据备份与 Kioku / Lore 两步导入）。

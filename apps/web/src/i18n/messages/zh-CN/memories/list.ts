@@ -92,7 +92,6 @@ export const zhCNMemoriesListMessages = {
   'memories.rail.pendingCount': '{count} 条',
   'memories.rail.hygieneCheck': '结构检查',
   'memories.rail.hygieneCheckTooltip': '无需对话模型，检查重复标题、旧引用与悬空断链',
-  'memories.rail.previewBoot': '预览终端加载',
 
   'memories.filter.scopeUnassigned': '无项目',
   'memories.filter.scopeAssigned': '已关联项目',

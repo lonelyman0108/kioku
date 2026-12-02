@@ -3,12 +3,6 @@ import { computed, createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
-import {
-  buildKeyTraits,
-  filterProjectOptions,
-  formatFocusSummary,
-  PREVIEW_BUCKET_LABELS,
-} from '../components/bootPreviewModel'
 import LocaleSwitch, {
   buildLocaleMenuItems,
   LOCALE_PREFERENCE_OPTIONS,
@@ -67,14 +61,13 @@ afterEach(() => {
 })
 
 describe('响应式标签字典与选项数组三语联动', () => {
-  it('labels、runtimes、theme、unsaved、search、setup、history、bootPreview 随语言切换实时响应', () => {
+  it('labels、runtimes、theme、unsaved、search、setup、history 随语言切换实时响应', () => {
     const tabAll = computed(() => entryTabLabels.all)
     const dreamPartial = computed(() => dreamOutcomeLabels.partial)
     const themeSystem = computed(() => COLOR_PREFERENCES[0]!.label)
     const logoutTitle = computed(() => DISCARD_LOGOUT_OPTIONS.title)
     const settingsKeys = computed(() => SETTINGS_SUBPAGES[0]!.label)
     const historyDiff = computed(() => HISTORY_INSPECT_TABS[0]!.label)
-    const previewExact = computed(() => PREVIEW_BUCKET_LABELS.exact)
     const runtimeMcp = computed(() => RUNTIME_NAMES.mcp)
     const sslDisable = computed(() => SSL_MODE_ITEMS[0]!.label)
     const verdictPassed = computed(() => VERDICT_NAMES.passed)
@@ -85,7 +78,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(logoutTitle.value).toBe('放弃未保存修改并退出登录？')
     expect(settingsKeys.value).toBe('设置 · 终端与密钥')
     expect(historyDiff.value).toBe('变更')
-    expect(previewExact.value).toBe('当前场景命中')
     expect(runtimeMcp.value).toBe('MCP 客户端')
     expect(sslDisable.value).toBe('disable（不加密）')
     expect(verdictPassed.value).toBe('通过')
@@ -105,7 +97,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(logoutTitle.value).toBe('Discard unsaved changes and sign out?')
     expect(settingsKeys.value).toBe('Settings · Clients & Keys')
     expect(historyDiff.value).toBe('Changes')
-    expect(previewExact.value).toBe('Exact scene match')
     expect(runtimeMcp.value).toBe('MCP Client')
     expect(runtimeHint('claudecode')).toBe('CLI hooks · MCP')
     expect(RUNTIME_OPTIONS.find((o) => o.value === 'generic')?.label).toBe('Generic Client')
@@ -123,7 +114,6 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(logoutTitle.value).toBe('放棄未儲存修改並登出？')
     expect(settingsKeys.value).toBe('設定 · 終端與金鑰')
     expect(historyDiff.value).toBe('變更')
-    expect(previewExact.value).toBe('目前場景命中')
     expect(runtimeMcp.value).toBe('MCP 用戶端')
     expect(sslDisable.value).toBe('disable（不加密）')
     expect(verdictPassed.value).toBe('通過')
@@ -168,7 +158,7 @@ describe('时间与共享工具函数三语输出', () => {
     expect(formatRelative(new Date(now.getTime() - 5 * 60_000).toISOString(), now)).toBe('5 分鐘前')
   })
 
-  it('diff、history、organize、setup、transfer、titleHint、credentials、keyFilters、taskCenter、modelUsage、bootPreview、userAgent 支持三语', () => {
+  it('diff、history、organize、setup、transfer、titleHint、credentials、keyFilters、taskCenter、modelUsage、userAgent 支持三语', () => {
     setLocalePreference('en')
 
     expect(formatHunkJumpAnnouncement(2, 0, 3, 1)).toBe('Change 1 of 3 (wrapped to 1)')
@@ -313,11 +303,6 @@ describe('时间与共享工具函数三语输出', () => {
       )[0],
     ).toEqual({ label: 'Call log retention', before: '7 days', after: '30 days' })
 
-    expect(buildKeyTraits(null)).toEqual(['All realms', 'No client limit'])
-    expect(formatFocusSummary({ projects: ['kioku'], runtimes: [], envs: [], realms: [] })).toBe(
-      'Effective focus: Project kioku',
-    )
-    expect(filterProjectOptions(['kioku'], '', '')[0]?.label).toBe('No project')
     expect(formatProbeMessage({ ok: true, latencyMs: 42, dimensions: 1024 })).toBe(
       'Connected (42 ms, 1024 dims)',
     )

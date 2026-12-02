@@ -195,7 +195,6 @@ function closeEditingIf(id: string) {
 }
 function onSaved() {
   void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
-  void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
 }
 
 // 轮换访问密钥：须先经不可逆后果弹窗确认，再生成一次性明文窗口（不可误关）

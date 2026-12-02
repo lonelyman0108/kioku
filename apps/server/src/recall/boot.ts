@@ -7,19 +7,15 @@ import {
   type BootMode,
   type BootOmitReason,
   type BootOmittedItem,
-  type BootPreviewCatalogItem,
-  type BootPreviewExcludedItem,
-  type BootPreviewExpandedItem,
   type BootResponse,
   type Locale,
   type RecallCandidate,
   type RecentEntry,
   type SessionSummary,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, isNull, notInArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, notInArray, sql } from 'drizzle-orm'
 
 import {
-  canReadEntry,
   hasExclusiveSceneConflict,
   hasOverlap,
   readableEntrySql,
@@ -27,7 +23,7 @@ import {
   type AccessScope,
   type SceneFocus,
 } from '../access/scope'
-import { databaseNow, type Db, type Tx } from '../db/client'
+import type { Db, Tx } from '../db/client'
 import { entries } from '../db/schema'
 import { t } from '../i18n'
 import { clipChars, inlineText, titleSuffix } from './text'
@@ -42,7 +38,6 @@ const MAX_OMITTED_LISTED = 24
 export interface BootOptions {
   focus: SceneFocus
   budget?: number
-  catalogBudget?: number
   deviceKey?: string
   projectSlug?: string
   episodeLimit?: number
@@ -64,24 +59,8 @@ interface PinnedRow {
   runtimes: string[]
   lastChangeSummary: string | null
   version: number
-  validTo: Date | null
-  deletedAt: Date | null
   createdAt: Date
   updatedAt: Date
-}
-
-export interface BootDetailedResult {
-  boot: BootResponse
-  fullBudget: number
-  catalogBudget: number
-  usedFullChars: number
-  usedCatalogChars: number
-  globalUsedChars: number
-  globalCapChars: number
-  expanded: BootPreviewExpandedItem[]
-  indexed: BootPreviewCatalogItem[]
-  demoted: BootPreviewCatalogItem[]
-  excluded: BootPreviewExcludedItem[]
 }
 
 // 常驻词条场景去冲突：词条若标注了 env/runtime/project，当前焦点必须非空且有交集；realm 仅当焦点限定了场域时要求有交集
@@ -157,65 +136,6 @@ function sceneSpecificity(
   if (entry.envs.length && hasOverlap(entry.envs, focus.envs)) score += 2
   if (entry.realms.length && hasOverlap(entry.realms, focus.realms)) score += 1
   return score
-}
-
-function describeSceneExclusion(
-  row: PinnedRow,
-  focus: SceneFocus,
-  locale: Locale = DEFAULT_LOCALE,
-): { reason: 'project_mismatch' | 'scene_conflict'; detail: string } {
-  const sep = t(locale, 'agent.recall.listSep')
-  if (
-    row.projects.length &&
-    (!focus.projects.length || !hasOverlap(row.projects, focus.projects))
-  ) {
-    return {
-      reason: 'project_mismatch',
-      detail: focus.projects.length
-        ? t(locale, 'agent.recall.excludeProjectMismatch', {
-            entry: row.projects.join(sep),
-            focus: focus.projects.join(sep),
-          })
-        : t(locale, 'agent.recall.excludeProjectMissing', { entry: row.projects.join(sep) }),
-    }
-  }
-  const reasons: string[] = []
-  if (
-    row.runtimes.length &&
-    (!focus.runtimes.length || !hasOverlap(row.runtimes, focus.runtimes))
-  ) {
-    reasons.push(
-      focus.runtimes.length
-        ? t(locale, 'agent.recall.excludeRuntimeMismatch', {
-            entry: row.runtimes.join(sep),
-            focus: focus.runtimes.join(sep),
-          })
-        : t(locale, 'agent.recall.excludeRuntimeMissing', { entry: row.runtimes.join(sep) }),
-    )
-  }
-  if (row.envs.length && (!focus.envs.length || !hasOverlap(row.envs, focus.envs))) {
-    reasons.push(
-      focus.envs.length
-        ? t(locale, 'agent.recall.excludeEnvMismatch', {
-            entry: row.envs.join(sep),
-            focus: focus.envs.join(sep),
-          })
-        : t(locale, 'agent.recall.excludeEnvMissing', { entry: row.envs.join(sep) }),
-    )
-  }
-  if (row.realms.length && focus.realms.length && !hasOverlap(row.realms, focus.realms)) {
-    reasons.push(
-      t(locale, 'agent.recall.excludeRealmMismatch', {
-        entry: row.realms.join(sep),
-        focus: focus.realms.join(sep),
-      }),
-    )
-  }
-  return {
-    reason: 'scene_conflict',
-    detail:
-      reasons.join(t(locale, 'agent.recall.semiSep')) || t(locale, 'agent.recall.excludeFallback'),
-  }
 }
 
 export function bootHeading(shortId: string, title: string): string {
@@ -367,9 +287,8 @@ function compilePinnedRows(
   rows: readonly PinnedRow[],
   focus: SceneFocus,
   fullBudget: number,
-  catalogBudget: number,
   locale: Locale = DEFAULT_LOCALE,
-): Omit<BootDetailedResult, 'boot' | 'excluded'> & {
+): {
   entries: BootEntry[]
   omitted: string[]
   omittedItems: BootOmittedItem[]
@@ -468,7 +387,6 @@ function compilePinnedRows(
   })
 
   const kept: BootEntry[] = []
-  const expanded: BootPreviewExpandedItem[] = []
   for (const item of keptItems) {
     const { row } = item
     const updatedAt = row.updatedAt.toISOString()
@@ -489,17 +407,6 @@ function compilePinnedRows(
       version: row.version,
       charCount: row.content.length,
     })
-    expanded.push({
-      shortId: row.shortId,
-      title: row.title,
-      bootMode: item.bootMode,
-      bucket: item.bucket,
-      charCount: row.content.length,
-      envs: row.envs,
-      realms: row.realms,
-      projects: row.projects,
-      runtimes: row.runtimes,
-    })
   }
 
   // 目录槽同样按场景精准度优先排序，确保当前项目/客户端的目录项最先展示
@@ -512,13 +419,12 @@ function compilePinnedRows(
 
   const omitted: string[] = []
   const omittedItems: BootOmittedItem[] = []
-  const indexed: BootPreviewCatalogItem[] = []
-  const demoted: BootPreviewCatalogItem[] = []
 
   for (const { item, reason } of catalogCandidates) {
     const { row } = item
     const updatedAt = row.updatedAt.toISOString()
-    const omittedItem: BootOmittedItem = {
+    omitted.push(row.shortId)
+    omittedItems.push({
       shortId: row.shortId,
       title: row.title,
       bootMode: item.bootMode,
@@ -532,46 +438,13 @@ function compilePinnedRows(
       updatedAt,
       lastChangeSummary: row.lastChangeSummary,
       charCount: row.content.length,
-    }
-    omitted.push(row.shortId)
-    omittedItems.push(omittedItem)
-
-    const previewItem: BootPreviewCatalogItem = {
-      shortId: row.shortId,
-      title: row.title,
-      bootMode: item.bootMode,
-      reason,
-      summary: row.summary,
-      charCount: row.content.length,
-      envs: row.envs,
-      realms: row.realms,
-      projects: row.projects,
-      runtimes: row.runtimes,
-    }
-    if (reason === 'index') indexed.push(previewItem)
-    else demoted.push(previewItem)
+    })
   }
-
-  const { usedChars: usedCatalogChars } = selectCatalogLines(
-    omitted,
-    omittedItems,
-    catalogBudget,
-    locale,
-  )
 
   return {
     entries: kept,
     omitted,
     omittedItems,
-    fullBudget,
-    catalogBudget,
-    usedFullChars,
-    usedCatalogChars,
-    globalUsedChars,
-    globalCapChars,
-    expanded,
-    indexed,
-    demoted,
   }
 }
 
@@ -774,8 +647,6 @@ const PINNED_ROW_COLUMNS = {
   runtimes: entries.runtimes,
   lastChangeSummary: entries.lastChangeSummary,
   version: entries.version,
-  validTo: entries.validTo,
-  deletedAt: entries.deletedAt,
   createdAt: entries.createdAt,
   updatedAt: entries.updatedAt,
 }
@@ -786,7 +657,6 @@ export async function compileBoot(
   options: BootOptions,
 ): Promise<BootResponse> {
   const fullBudget = options.budget ?? BOOT_CHAR_BUDGET
-  const catalogBudget = options.catalogBudget ?? BOOT_CATALOG_BUDGET
   const locale = options.locale ?? DEFAULT_LOCALE
   const rows = await db
     .select(PINNED_ROW_COLUMNS)
@@ -794,7 +664,7 @@ export async function compileBoot(
     .where(and(readableEntrySql(scope), eq(entries.kind, 'entry'), eq(entries.isPinned, true)))
     .orderBy(asc(entries.createdAt), asc(entries.shortId))
 
-  const compiled = compilePinnedRows(rows, options.focus, fullBudget, catalogBudget, locale)
+  const compiled = compilePinnedRows(rows, options.focus, fullBudget, locale)
   const episodes = await loadRecentEpisodes(db, scope, {
     ...(options.deviceKey !== undefined ? { deviceKey: options.deviceKey } : {}),
     ...(options.projectSlug !== undefined ? { projectSlug: options.projectSlug } : {}),
@@ -806,97 +676,6 @@ export async function compileBoot(
     episodes,
     omitted: compiled.omitted,
     ...(compiled.omittedItems.length ? { omittedItems: compiled.omittedItems } : {}),
-  }
-}
-
-// 供控制台只读预览终端启动加载：完整列出展开项、目录常驻项、降级项以及因权限或场景被排除的常驻记忆
-export async function compileBootDetailed(
-  db: Db,
-  scope: AccessScope,
-  options: BootOptions,
-): Promise<BootDetailedResult> {
-  const fullBudget = options.budget ?? BOOT_CHAR_BUDGET
-  const catalogBudget = options.catalogBudget ?? BOOT_CATALOG_BUDGET
-  const locale = options.locale ?? DEFAULT_LOCALE
-  const sep = t(locale, 'agent.recall.listSep')
-  const [now, allPinned] = await Promise.all([
-    databaseNow(db),
-    db
-      .select(PINNED_ROW_COLUMNS)
-      .from(entries)
-      .where(and(eq(entries.kind, 'entry'), eq(entries.isPinned, true), isNull(entries.deletedAt)))
-      .orderBy(asc(entries.createdAt), asc(entries.shortId)),
-  ])
-
-  const readable: PinnedRow[] = []
-  const excluded: BootPreviewExcludedItem[] = []
-
-  for (const row of allPinned) {
-    const bootMode = effectiveBootMode(row)
-    if (row.validTo !== null && row.validTo <= now) {
-      excluded.push({
-        shortId: row.shortId,
-        title: row.title,
-        bootMode,
-        reason: 'expired',
-        detail: t(locale, 'agent.recall.excludeExpired'),
-        envs: row.envs,
-        realms: row.realms,
-        projects: row.projects,
-        runtimes: row.runtimes,
-      })
-      continue
-    }
-    if (!canReadEntry(scope, row, { now })) {
-      excluded.push({
-        shortId: row.shortId,
-        title: row.title,
-        bootMode,
-        reason: 'realm_forbidden',
-        detail: t(locale, 'agent.recall.excludeRealmForbidden', { realms: row.realms.join(sep) }),
-        envs: row.envs,
-        realms: row.realms,
-        projects: row.projects,
-        runtimes: row.runtimes,
-      })
-      continue
-    }
-    if (!matchesBootScene(row, options.focus)) {
-      const info = describeSceneExclusion(row, options.focus, locale)
-      excluded.push({
-        shortId: row.shortId,
-        title: row.title,
-        bootMode,
-        reason: info.reason,
-        detail: info.detail,
-        envs: row.envs,
-        realms: row.realms,
-        projects: row.projects,
-        runtimes: row.runtimes,
-      })
-      continue
-    }
-    readable.push(row)
-  }
-
-  const compiled = compilePinnedRows(readable, options.focus, fullBudget, catalogBudget, locale)
-  return {
-    boot: {
-      entries: compiled.entries,
-      episodes: [],
-      omitted: compiled.omitted,
-      ...(compiled.omittedItems.length ? { omittedItems: compiled.omittedItems } : {}),
-    },
-    fullBudget: compiled.fullBudget,
-    catalogBudget: compiled.catalogBudget,
-    usedFullChars: compiled.usedFullChars,
-    usedCatalogChars: compiled.usedCatalogChars,
-    globalUsedChars: compiled.globalUsedChars,
-    globalCapChars: compiled.globalCapChars,
-    expanded: compiled.expanded,
-    indexed: compiled.indexed,
-    demoted: compiled.demoted,
-    excluded,
   }
 }
 

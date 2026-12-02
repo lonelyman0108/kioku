@@ -91,7 +91,6 @@ const emit = defineEmits<{
   'update:realm': [value: string | null]
   'update:runtime': [value: string | null]
   openHygiene: []
-  previewBoot: []
 }>()
 
 const globalFullChars = computed(() => props.counts?.globalFullPinnedChars ?? 0)
@@ -468,17 +467,6 @@ onBeforeUnmount(() => {
           @click="emit('openHygiene')"
         >
           {{ t('memories.rail.hygieneCheck') }}
-        </UButton>
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.terminal"
-          block
-          class="justify-start gap-1.5 px-2 py-1"
-          @click="emit('previewBoot')"
-        >
-          {{ t('memories.rail.previewBoot') }}
         </UButton>
       </div>
     </div>

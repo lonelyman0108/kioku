@@ -778,7 +778,6 @@ async function undoMerge(
     queryClient.setQueryData(['entry', shortId], restored)
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
     void queryClient.invalidateQueries({ queryKey: ['entry-history', shortId] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     toast.add({
       title: t('memories.capture.undoSuccessToast', { title, version: prevVersion }),
       color: 'success',
@@ -847,7 +846,6 @@ async function confirmMerge() {
     queryClient.setQueryData(['entry', sid], updated)
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
     void queryClient.invalidateQueries({ queryKey: ['entry-history', sid] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     open.value = false
     emit('applied', updated)
     toast.add({
@@ -913,7 +911,6 @@ async function confirmCreate() {
     })
     queryClient.setQueryData(['entry', detail.entry.shortId], detail)
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     open.value = false
     emit('created', detail)
     toast.add({

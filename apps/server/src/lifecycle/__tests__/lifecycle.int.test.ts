@@ -338,22 +338,6 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
     ).hookSpecificOutput
     expect(zcodePromptHook?.hookEventName).toBe('UserPromptSubmit')
     expect(zcodePromptHook?.additionalContext).toContain('ZCode 专属约定')
-
-    // claudecode 密钥覆盖为自定义 runtime 时，仍回退沿用 claudecode 宿主上限，且目录用量不超过目录预算
-    const claudeKey = await issueTestApiKey(database, {
-      runtimeFamily: 'claudecode',
-      envs: ['mac'],
-      canWrite: true,
-    })
-    const preview = await entrySvc.previewBoot({
-      keyId: claudeKey.id,
-      runtime: 'custom-ide',
-      project: 'demo-proj',
-    })
-    expect(preview.runtimeFamily).toBe('custom-ide')
-    expect(preview.hostLimit).toBe(9_500)
-    expect(preview.rendered.length).toBe(preview.totalRenderedChars)
-    expect(preview.usedCatalogChars).toBeLessThanOrEqual(preview.catalogBudget)
   })
 
   it('prompt.submit 跳过极短纯确认句免调嵌入，session.start 在项目相关满 5 条时收缩近期列表并截断长会话摘要', async () => {
