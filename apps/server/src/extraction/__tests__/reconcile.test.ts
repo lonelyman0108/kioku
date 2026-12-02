@@ -237,7 +237,9 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
       }
       if (table === dreamSuggestions) {
         if (projection && 'fingerprint' in projection && 'kind' in projection) {
-          return Promise.resolve(existingRows)
+          return Object.assign(Promise.resolve(existingRows), {
+            where: () => Promise.resolve(existingRows),
+          })
         }
         if (projection && 'fingerprint' in projection && 'entryVersions' in projection) {
           return {

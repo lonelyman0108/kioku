@@ -7,14 +7,14 @@ file 3993 apps/web/src/components/MemoryEditor.vue
 file 3606 apps/server/src/memory/service.ts
 file 3418 apps/web/src/components/ModelUsageSettings.vue
 file 2435 apps/web/src/components/DreamSuggestionCard.vue
-file 2307 apps/server/src/extraction/crossMemory.ts
+file 2306 apps/server/src/extraction/crossMemory.ts
 file 2201 apps/web/src/pages/InboxPage.vue
 file 1998 apps/web/src/components/CredentialWorkbench.vue
 file 1937 apps/server/src/models/client.ts
 file 1878 apps/web/src/components/QuickCaptureModal.vue
-file 1656 apps/server/src/extraction/dream.ts
 file 1656 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1497 apps/server/src/extraction/capture.ts
+file 1453 apps/server/src/extraction/dream.ts
 file 1444 apps/server/src/models/store.ts
 file 1317 apps/web/src/components/SingleTidyDrawer.vue
 file 1302 apps/server/src/extraction/dreamPrompt.ts

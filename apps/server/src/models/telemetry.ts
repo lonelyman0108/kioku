@@ -411,7 +411,6 @@ interface DailyDelta {
   reasoningTokens: number
   totalTokens: number
   totalDurationMs: number
-  estimatedCostMicros: number
 }
 
 export interface ModelCallRecorderOptions {
@@ -635,8 +634,6 @@ export class ModelCallRecorder {
           inputChars: Math.max(0, e.inputChars),
           outputChars: Math.max(0, e.outputChars),
           // 费用在查询时按当前模型单价实时估算，写入端不落盘静态计费结果
-          estimatedCostMicros: null,
-          costCurrency: null,
           entryIds,
           entryShortIds,
           dreamRunId: e.context?.dreamRunId ?? null,
@@ -646,7 +643,7 @@ export class ModelCallRecorder {
           createdAt: now,
         })
 
-        // 同一批内先按日汇总主键预聚合，且统一以空币种与 0 费用落盘，避免同日改价裂成多行
+        // 同一批内先按日汇总主键预聚合，统一以空币种落盘避免同日改价裂成多行
         const currencyKey = ''
         const dailyKey = `${dayUtc}\0${e.modelKind}\0${e.requestedModel}\0${purpose}\0${currencyKey}`
         let agg = dailyMap.get(dailyKey)
@@ -669,7 +666,6 @@ export class ModelCallRecorder {
             reasoningTokens: 0,
             totalTokens: 0,
             totalDurationMs: 0,
-            estimatedCostMicros: 0,
           }
           dailyMap.set(dailyKey, agg)
         }
@@ -725,7 +721,6 @@ export class ModelCallRecorder {
               reasoningTokens: sql`${modelUsageDaily.reasoningTokens} + excluded.reasoning_tokens`,
               totalTokens: sql`${modelUsageDaily.totalTokens} + excluded.total_tokens`,
               totalDurationMs: sql`${modelUsageDaily.totalDurationMs} + excluded.total_duration_ms`,
-              estimatedCostMicros: sql`${modelUsageDaily.estimatedCostMicros} + excluded.estimated_cost_micros`,
               updatedAt: now,
             },
           })

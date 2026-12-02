@@ -140,11 +140,12 @@ function makeFakeCrossCheckDb(target: EntryRow, neighbor: EntryRow): Db {
       if (table === dreamSuggestions) {
         const result = Promise.resolve([])
         return Object.assign(result, {
-          where: () => ({
-            orderBy: () => ({
-              limit: () => Promise.resolve([]),
+          where: () =>
+            Object.assign(Promise.resolve([]), {
+              orderBy: () => ({
+                limit: () => Promise.resolve([]),
+              }),
             }),
-          }),
         })
       }
       return Promise.resolve([])
