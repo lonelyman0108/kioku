@@ -2,7 +2,6 @@ import {
   applyMarkdownSectionPatch,
   checkCaptureIntegrity,
   DEFAULT_LOCALE,
-  extractLegacyRefs,
   extractTargetShortIds,
   findSecretMatches,
   lintEntryHygiene,
@@ -24,25 +23,20 @@ import {
   type InboxResponse,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { t } from '../i18n'
-import {
-  buildUniqueSlugIndex,
-  computeDeterministicFixes,
-  type TargetEntry,
-} from '../memory/hygieneSweep'
+import { computeDeterministicFixes, type TargetEntry } from '../memory/hygieneSweep'
 import { abortableSleep, chatComplete, ModelClientError } from '../models/client'
 import {
   loadDreamFailedCooldown,
   loadModelCatalog,
   loadResolvedChatSlots,
   loadStoredDreamState,
-  loadTidyCheckedVersions,
   mergeTidyCheckedVersions,
   recordDreamRun,
   resolveCatalogSlot,
@@ -95,12 +89,24 @@ import {
   suggestionFingerprint,
   type InsertDreamProposalOptions,
 } from './reorganizeSuggestions'
+import {
+  countTidyPending,
+  loadFrequentTopics,
+  loadSlugIndexIfNeeded,
+  selectTidyCandidates,
+  TIDY_CONTENT_LIMIT,
+  TIDY_IGNORED_HYGIENE_CODES,
+  type TidyCandidateRow,
+} from './tidyQueries'
 
 export {
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
+  countTidyPending,
   executeStandardBatchWithSplit,
   insertDreamProposal,
+  loadFrequentTopics,
+  loadSlugIndexIfNeeded,
   MAX_STANDARD_SUBCALLS_PER_RUN,
   packStandardDreamPromptItems,
   STANDARD_CHANGED_CHAR_BUDGET,
@@ -115,9 +121,9 @@ export {
   type InsertDreamProposalOptions,
   type PackedStandardDreamItems,
   type StandardSubcallBudget,
+  type TidyCandidateRow,
 }
 
-const TIDY_CONTENT_LIMIT = 16_000
 const DEFAULT_TIDY_BATCH_LIMIT = 10
 const MAX_TIDY_BATCH_LIMIT = 200
 const TIDY_CONCURRENCY = 3
@@ -339,26 +345,6 @@ export interface RunDreamOptions {
   locale?: Locale | undefined
 }
 
-export interface TidyCandidateRow {
-  id: string
-  shortId: string
-  kind: EntryRow['kind']
-  title: string
-  summary: string | null
-  content: string
-  disclosure: string | null
-  isPinned: boolean
-  bootMode: EntryRow['bootMode']
-  envs: string[]
-  realms: string[]
-  projects: string[]
-  runtimes: string[]
-  topics: string[]
-  version: number
-  verifiedAt: Date | null
-  updatedAt: Date
-}
-
 // 当词条所有卫生问题均可由确定性规则修复、且概要/触发场景/标题/主题/正文结构已完备时，零模型生成待确认建议
 export function tryBuildDeterministicTidyProposal(
   row: TidyCandidateRow,
@@ -453,175 +439,6 @@ export function isTimeoutAbortSignal(signal: AbortSignal | undefined): boolean {
   return Boolean(
     signal?.aborted && signal.reason instanceof Error && signal.reason.name === 'TimeoutError',
   )
-}
-
-interface TidyCandidateSelection {
-  activeIds: Set<string>
-  candidates: TidyCandidateRow[]
-  tidyChecked: Record<string, number>
-}
-
-// 规范整理不调整常驻层级；忽略 pinned_oversized 避免仅因篇幅偏长反复排队
-const TIDY_IGNORED_HYGIENE_CODES = new Set(['pinned_oversized'])
-
-const FREQUENT_TOPICS_MIN_COUNT = 2
-const FREQUENT_TOPICS_LIMIT = 40
-
-// 汇总库内出现 ≥ 2 次的高频主题标签（Top 40），供规范整理收敛主题时优先复用
-export async function loadFrequentTopics(db: Db, limit = FREQUENT_TOPICS_LIMIT): Promise<string[]> {
-  const rows = await db.execute<{ topic: string }>(sql`
-    select norm.topic
-    from entries
-    cross join lateral unnest(${entries.topics}) as raw(t)
-    cross join lateral (select btrim(lower(raw.t)) as topic) as norm
-    where ${entries.deletedAt} is null
-      and ${entries.kind} = 'entry'
-      and ${stillValidSql()}
-      and norm.topic <> ''
-    group by norm.topic
-    having count(distinct ${entries.id}) >= ${FREQUENT_TOPICS_MIN_COUNT}
-    order by count(distinct ${entries.id}) desc, norm.topic asc
-    limit ${limit}
-  `)
-  return [...rows].map((r) => r.topic).filter(Boolean)
-}
-
-function isTidyCandidate(
-  row: {
-    id: string
-    title: string
-    summary: string | null
-    content: string
-    isPinned: boolean
-    bootMode: EntryRow['bootMode']
-    topics: readonly string[]
-    version: number
-  },
-  tidyChecked: Readonly<Record<string, number>>,
-  seenFingerprints: ReadonlySet<string>,
-): boolean {
-  if (row.content.length > TIDY_CONTENT_LIMIT) return false
-  if (tidyChecked[row.id] === row.version) return false
-  const fp = suggestionFingerprint('tidy', [row.id], [row.version])
-  if (seenFingerprints.has(fp)) return false
-  const warnings = lintEntryHygiene({
-    title: row.title,
-    content: row.content,
-    summary: row.summary,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    topics: row.topics,
-    isUpdate: false,
-  }).filter((w) => !TIDY_IGNORED_HYGIENE_CODES.has(w.code))
-  return (
-    warnings.length > 0 || (!row.summary?.trim() && (row.isPinned || row.content.length >= 400))
-  )
-}
-
-// 统一计算待规范存量候选：SQL 侧过滤超长正文且剔除 fts 列，与待处理页计数共享判定口径
-async function selectTidyCandidates(
-  db: Db,
-  pinnedFirst = true,
-  targetShortIds: readonly string[] | null = null,
-  skipAppliedOnly = false,
-): Promise<TidyCandidateSelection> {
-  const [activeEntries, existingTidy, tidyChecked] = await Promise.all([
-    db
-      .select({
-        id: entries.id,
-        shortId: entries.shortId,
-        kind: entries.kind,
-        title: entries.title,
-        summary: entries.summary,
-        content: entries.content,
-        disclosure: entries.disclosure,
-        isPinned: entries.isPinned,
-        bootMode: entries.bootMode,
-        envs: entries.envs,
-        realms: entries.realms,
-        projects: entries.projects,
-        runtimes: entries.runtimes,
-        topics: entries.topics,
-        version: entries.version,
-        verifiedAt: entries.verifiedAt,
-        updatedAt: entries.updatedAt,
-      })
-      .from(entries)
-      .where(
-        and(
-          isNull(entries.deletedAt),
-          stillValidSql(),
-          eq(entries.kind, 'entry'),
-          sql`char_length(${entries.content}) <= ${TIDY_CONTENT_LIMIT}`,
-          targetShortIds?.length ? inArray(entries.shortId, [...targetShortIds]) : undefined,
-        ),
-      )
-      .orderBy(
-        ...(pinnedFirst ? [desc(entries.isPinned)] : []),
-        desc(entries.updatedAt),
-        asc(entries.shortId),
-      ),
-    db
-      .select({ fingerprint: dreamSuggestions.fingerprint })
-      .from(dreamSuggestions)
-      .where(
-        skipAppliedOnly
-          ? and(eq(dreamSuggestions.kind, 'tidy'), eq(dreamSuggestions.status, 'applied'))
-          : eq(dreamSuggestions.kind, 'tidy'),
-      ),
-    loadTidyCheckedVersions(db),
-  ])
-
-  const seenFingerprints = new Set(existingTidy.map((r) => r.fingerprint))
-  // 指定短 ID 重试时跳过静态正则门槛，仅避免重复生成同版本已有建议
-  const candidates = targetShortIds?.length
-    ? activeEntries.filter(
-        (row) => !seenFingerprints.has(suggestionFingerprint('tidy', [row.id], [row.version])),
-      )
-    : activeEntries.filter((row) => isTidyCandidate(row, tidyChecked, seenFingerprints))
-
-  return {
-    activeIds: new Set(activeEntries.map((r) => r.id)),
-    candidates,
-    tidyChecked,
-  }
-}
-
-// 待处理页轮询专用轻量计数：仅取判定卫生提醒与指纹所需的最小字段集合
-async function countTidyPending(db: Db): Promise<number> {
-  const [rows, existingTidy, tidyChecked] = await Promise.all([
-    db
-      .select({
-        id: entries.id,
-        title: entries.title,
-        summary: entries.summary,
-        content: entries.content,
-        isPinned: entries.isPinned,
-        bootMode: entries.bootMode,
-        topics: entries.topics,
-        version: entries.version,
-      })
-      .from(entries)
-      .where(
-        and(
-          isNull(entries.deletedAt),
-          stillValidSql(),
-          eq(entries.kind, 'entry'),
-          sql`char_length(${entries.content}) <= ${TIDY_CONTENT_LIMIT}`,
-        ),
-      ),
-    db
-      .select({ fingerprint: dreamSuggestions.fingerprint })
-      .from(dreamSuggestions)
-      .where(eq(dreamSuggestions.kind, 'tidy')),
-    loadTidyCheckedVersions(db),
-  ])
-  const seenFingerprints = new Set(existingTidy.map((r) => r.fingerprint))
-  let count = 0
-  for (const row of rows) {
-    if (isTidyCandidate(row, tidyChecked, seenFingerprints)) count++
-  }
-  return count
 }
 
 function formatRunFailures(
@@ -836,27 +653,9 @@ export async function runDream(
           if (!selection.activeIds.has(id)) staleIds.add(id)
         }
       }
-      const needsSlugIndex = selected.some((row) => {
-        const legacy = extractLegacyRefs(row.content)
-        return legacy.uris.length > 0 || legacy.slugLinks.length > 0
-      })
       const [frequentTopics, slugIndex] = await Promise.all([
         loadFrequentTopics(db),
-        needsSlugIndex
-          ? db
-              .select({
-                id: entries.id,
-                shortId: entries.shortId,
-                title: entries.title,
-                realms: entries.realms,
-                topics: entries.topics,
-                projects: entries.projects,
-              })
-              .from(entries)
-              .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql()))
-              .orderBy(asc(entries.shortId))
-              .then(buildUniqueSlugIndex)
-          : Promise.resolve(new Map<string, TargetEntry>()),
+        loadSlugIndexIfNeeded(db, selected),
       ])
       let processed = 0
       let succeededCount = 0

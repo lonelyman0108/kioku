@@ -6,19 +6,18 @@ import {
   type Locale,
   type SingleTidyPreviewResponse,
 } from '@kioku/contracts'
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 
-import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries } from '../db/schema'
 import { getEnvDefaultLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
-import { buildUniqueSlugIndex, computeDeterministicFixes } from '../memory/hygieneSweep'
+import { computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
 import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
-import { toPromptItem } from './dream'
+import { loadFrequentTopics, loadSlugIndexIfNeeded, toPromptItem } from './dream'
 import {
   buildSemanticRepairMessages,
   buildTidyMessages,
@@ -76,37 +75,14 @@ export async function previewSingleTidy(
   options.onStage?.('preclean', t(earlyLocale, 'agent.dream.singleTidyStagePreclean'))
   if (options.signal?.aborted) throw new CaptureAbortedError(earlyLocale)
 
-  const activeTargets = await db
-    .select({
-      id: entries.id,
-      shortId: entries.shortId,
-      title: entries.title,
-      realms: entries.realms,
-      topics: entries.topics,
-      projects: entries.projects,
-    })
-    .from(entries)
-    .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt), stillValidSql()))
-    .orderBy(asc(entries.shortId))
-
-  const locale = options.locale ?? (await safeLoadInstanceLocale(db))
-  const slugIndex = buildUniqueSlugIndex(activeTargets)
+  const [locale, frequentTopics, slugIndex] = await Promise.all([
+    options.locale ? Promise.resolve(options.locale) : safeLoadInstanceLocale(db),
+    loadFrequentTopics(db),
+    loadSlugIndexIfNeeded(db, [target]),
+  ])
   const deterministic = computeDeterministicFixes(target, slugIndex)
   const preCleanedFixes: HygieneSweepFixKind[] = deterministic?.candidate.fixes ?? []
   const preCleanedContent = deterministic?.nextContent ?? target.content
-
-  // 统计当前库内出现 ≥ 2 次的高频主题（Top 40），供模型优先复用
-  const topicCounts = new Map<string, number>()
-  for (const row of activeTargets) {
-    for (const tag of normalizeSlugList(row.topics)) {
-      topicCounts.set(tag, (topicCounts.get(tag) ?? 0) + 1)
-    }
-  }
-  const frequentTopics = [...topicCounts.entries()]
-    .filter(([, count]) => count >= 2)
-    .sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .slice(0, 40)
-    .map(([tag]) => tag)
 
   options.onStage?.('llm', t(locale, 'agent.dream.singleTidyStageLlm'))
   if (options.signal?.aborted) throw new CaptureAbortedError(locale)
