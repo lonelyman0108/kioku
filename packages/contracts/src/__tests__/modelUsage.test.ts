@@ -161,9 +161,19 @@ describe('模型用量日志非核心枚举安全回退', () => {
     expect(overview.byErrorCategory).toEqual([{ category: 'unknown', count: 1 }])
   })
 
-  it('日志查询参数仍保持严格枚举校验', () => {
+  it('日志查询参数仍保持严格枚举校验，且非空响应枚举拒绝 null', () => {
     expect(ModelCallLogsQuery.safeParse({ triggerSource: 'legacy_webhook' }).success).toBe(false)
     expect(ModelCallLogsQuery.safeParse({ errorCategory: 'legacy_err' }).success).toBe(false)
     expect(ModelCallLogsQuery.safeParse({ usageStatus: 'legacy_usage' }).success).toBe(false)
+    expect(
+      ModelCallLogListResponse.safeParse({
+        items: [makeLogItem({ triggerSource: null })],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        totalPages: 1,
+        snapshotBefore: '2026-01-02T00:00:00.000Z',
+      }).success,
+    ).toBe(false)
   })
 })

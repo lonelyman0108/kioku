@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer, defineComponent, h, ref } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createRenderer, h, ref } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 import {
   cancelUnsavedConfirm,
@@ -15,8 +15,28 @@ import {
   snapshotUnsavedSources,
   unregisterUnsavedSource,
   unsavedConfirmState,
+  useUnsavedChangesGuard,
   useUnsavedGuard,
 } from '../composables/unsavedChanges'
+
+function createHeadlessRenderer() {
+  const noop = () => {}
+  const makeNode = () => ({ getRootNode: () => ({}) })
+  return createRenderer<{ getRootNode: () => object }, { getRootNode: () => object }>({
+    patchProp: noop,
+    insert: noop,
+    remove: noop,
+    createElement: makeNode,
+    createText: makeNode,
+    createComment: makeNode,
+    setText: noop,
+    setElementText: noop,
+    parentNode: () => null,
+    nextSibling: () => null,
+  })
+}
+
+const flushRouter = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('未保存修改页面内确认机制', () => {
   afterEach(() => {
@@ -176,23 +196,11 @@ describe('未保存修改页面内确认机制', () => {
     await router.push('/memories')
     await router.isReady()
 
-    const noop = () => {}
-    const renderer = createRenderer<Record<string, never>, Record<string, never>>({
-      patchProp: noop,
-      insert: noop,
-      remove: noop,
-      createElement: () => ({}),
-      createText: () => ({}),
-      createComment: () => ({}),
-      setText: noop,
-      setElementText: noop,
-      parentNode: () => null,
-      nextSibling: () => null,
-    })
+    const renderer = createHeadlessRenderer()
 
     const dirty = ref(false)
     const onConfirmedLeave = vi.fn()
-    const Host = defineComponent({
+    const Host = {
       setup() {
         useUnsavedGuard(dirty, {
           leavesOn: (to, from) => to.name !== from.name,
@@ -200,10 +208,10 @@ describe('未保存修改页面内确认机制', () => {
         })
         return () => h('div')
       },
-    })
+    }
     const app = renderer.createApp(Host)
     app.use(router)
-    app.mount({})
+    app.mount({ getRootNode: () => ({}) })
 
     try {
       // 同路由 query 变更不触发拦截
@@ -211,8 +219,6 @@ describe('未保存修改页面内确认机制', () => {
       expect(hasUnsavedChanges.value).toBe(true)
       await router.push({ name: 'memories', query: { id: 'm-123456' } })
       expect(isUnsavedConfirmOpen.value).toBe(false)
-
-      const flushRouter = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
       // 跨路由跳转触发拦截：点取消留在原路由
       const navCancelled = router.push({ name: 'organize' })
@@ -241,6 +247,127 @@ describe('未保存修改页面内确认机制', () => {
       expect(hasUnsavedChanges.value).toBe(false)
       await router.push({ name: 'memories' })
       expect(isUnsavedConfirmOpen.value).toBe(false)
+    } finally {
+      app.unmount()
+    }
+  })
+
+  it('useUnsavedGuard 确认弹窗挂起期间组件卸载可精准取消并解除导航阻塞', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/memories', name: 'memories', component: { render: () => null } },
+        { path: '/organize', name: 'organize', component: { render: () => null } },
+      ],
+    })
+    await router.push('/memories')
+    await router.isReady()
+
+    const renderer = createHeadlessRenderer()
+    const dirty = ref(true)
+    const showGuard = ref(true)
+    const GuardChild = {
+      setup() {
+        useUnsavedGuard(dirty, { leavesOn: (to, from) => to.name !== from.name })
+        return () => h('div')
+      },
+    }
+    const Host = {
+      setup() {
+        return () => (showGuard.value ? h(GuardChild) : null)
+      },
+    }
+    const app = renderer.createApp(Host)
+    app.use(router)
+    app.mount({ getRootNode: () => ({}) })
+
+    try {
+      const pendingNav = router.push({ name: 'organize' })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+
+      // 守卫所属子组件卸载后，其挂起的确认弹窗被按 scope 收口，路由 Promise 不会永久挂起
+      showGuard.value = false
+      await pendingNav
+      expect(isUnsavedConfirmOpen.value).toBe(false)
+      expect(hasUnsavedChanges.value).toBe(false)
+      expect(router.currentRoute.value.name).toBe('memories')
+    } finally {
+      app.unmount()
+    }
+  })
+
+  it('多源并存时同页确认离开不会误清未拦截源的脏态', async () => {
+    const pageDirty = ref(true)
+    const drawerDirty = ref(true)
+    const modalDirty = ref(true)
+    const onDrawerConfirmedLeave = vi.fn(() => {
+      drawerDirty.value = false
+    })
+
+    const MemoriesPage = {
+      setup() {
+        useUnsavedChangesGuard(pageDirty, {
+          leavesOn: (to, from) => to.query.id !== from.query.id || to.name !== from.name,
+        })
+        return () => h('div')
+      },
+    }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/memories', name: 'memories', component: MemoriesPage },
+        { path: '/organize', name: 'organize', component: { render: () => null } },
+      ],
+    })
+    await router.push({ name: 'memories', query: { id: 'm-1', tab: 'all' } })
+    await router.isReady()
+
+    const renderer = createHeadlessRenderer()
+    const Root = {
+      setup() {
+        // 仅在切换 tab 时拦截的抽屉守卫（不命中页面编辑器的 leavesOn）
+        useUnsavedGuard(drawerDirty, {
+          leavesOn: (to, from) => to.name !== from.name || to.query.tab !== from.query.tab,
+          onConfirmedLeave: onDrawerConfirmedLeave,
+        })
+        // 仅在跨路由离开时拦截的弹窗守卫
+        useUnsavedGuard(modalDirty, {
+          leavesOn: (to, from) => to.name !== from.name,
+        })
+        return () => h(RouterView)
+      },
+    }
+    const app = renderer.createApp(Root)
+    app.use(router)
+    app.mount({ getRootNode: () => ({}) })
+
+    try {
+      // 同页切 tab：仅抽屉守卫拦截；确认离开后抽屉关闭，而页面编辑器与跨路由弹窗的脏态仍保持激活
+      const tabNav = router.push({ name: 'memories', query: { id: 'm-1', tab: 'pinned' } })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+      resolveUnsavedConfirm(true)
+      await tabNav
+      expect(onDrawerConfirmedLeave).toHaveBeenCalledTimes(1)
+      expect(hasUnsavedChanges.value).toBe(true)
+
+      // 同页换 id：页面编辑器仍能拦截；确认后页面编辑器清空，但跨路由弹窗仍保留脏态
+      const idNav = router.push({ name: 'memories', query: { id: 'm-2', tab: 'pinned' } })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+      resolveUnsavedConfirm(true)
+      await idNav
+      expect(hasUnsavedChanges.value).toBe(true)
+
+      // 跨路由跳转：跨路由弹窗仍可正常拦截
+      pageDirty.value = false
+      const leaveNav = router.push({ name: 'organize' })
+      await flushRouter()
+      expect(isUnsavedConfirmOpen.value).toBe(true)
+      resolveUnsavedConfirm(false)
+      await leaveNav
+      expect(router.currentRoute.value.name).toBe('memories')
     } finally {
       app.unmount()
     }

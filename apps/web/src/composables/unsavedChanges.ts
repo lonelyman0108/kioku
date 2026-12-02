@@ -212,14 +212,14 @@ export function useUnsavedGuard(dirty: Ref<boolean>, options: UnsavedGuardOption
 
   const stopBeforeEach = router?.beforeEach((to, from) => {
     if (!dirty.value || !dirtySources.has(source) || !shouldIntercept(to, from)) return true
-    return confirmDiscard(options.confirmOptions)
+    return confirmDiscard({ ...options.confirmOptions, scope: source })
   })
   const stopAfterEach = router?.afterEach((to, from, failure) => {
-    if (failure) {
+    if (failure || !shouldIntercept(to, from)) {
       if (dirty.value) registerUnsavedSource(source, true)
       return
     }
-    if (dirty.value && !dirtySources.has(source) && shouldIntercept(to, from)) {
+    if (dirty.value && !dirtySources.has(source)) {
       options.onConfirmedLeave?.()
     }
   })
@@ -257,11 +257,21 @@ export function useUnsavedChangesGuard(
     flush: 'sync',
   })
 
-  const confirmLeave = () => (leaving.value || !dirtySources.has(source) ? true : confirmDiscard())
-  onBeforeRouteUpdate((to, from) =>
-    !options.leavesOn || options.leavesOn(to, from) ? confirmLeave() : true,
-  )
-  onBeforeRouteLeave(confirmLeave)
+  let skippedUpdate = false
+  const confirmLeave = () =>
+    leaving.value || !dirtySources.has(source) ? true : confirmDiscard({ scope: source })
+  onBeforeRouteUpdate((to, from) => {
+    if (options.leavesOn && !options.leavesOn(to, from)) {
+      skippedUpdate = true
+      return true
+    }
+    skippedUpdate = false
+    return confirmLeave()
+  })
+  onBeforeRouteLeave(() => {
+    skippedUpdate = false
+    return confirmLeave()
+  })
   // 确认过离开、导航却没有完成：修改还在，重新登记，下次离开还要确认。
   // 被中止或取消的导航走 afterEach；页面文件加载不到（例如升级之后）这类报错走 onError
   const router = useRouter()
@@ -269,10 +279,13 @@ export function useUnsavedChangesGuard(
     if (isSourceDirty()) registerUnsavedSource(source, true)
   }
   const stopAfterEach = router.afterEach((_to, _from, failure) => {
-    if (failure) rearm()
+    const shouldRearm = Boolean(failure) || skippedUpdate
+    skippedUpdate = false
+    if (shouldRearm) rearm()
   })
   // 注册了 onError 之后 vue-router 不再自己打印错误，这里照样打出来，升级后页面加载失败还能查
   const stopOnError = router.onError((err) => {
+    skippedUpdate = false
     rearm()
     console.error(err)
   })
@@ -280,7 +293,7 @@ export function useUnsavedChangesGuard(
     stopAfterEach()
     stopOnError()
     unregisterUnsavedSource(source)
-    if (dirtySources.size === 0) cancelUnsavedConfirm()
+    cancelUnsavedConfirm(source)
   })
   return { leaving }
 }

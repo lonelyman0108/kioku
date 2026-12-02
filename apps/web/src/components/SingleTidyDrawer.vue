@@ -139,10 +139,7 @@ function onCardDirtyChange(id: string, isDirty: boolean) {
 }
 
 function clearCardDirty(id: string) {
-  if (!dirtyCardIds.value.has(id)) return
-  const next = new Set(dirtyCardIds.value)
-  next.delete(id)
-  dirtyCardIds.value = next
+  if (dirtyCardIds.value.has(id)) onCardDirtyChange(id, false)
 }
 
 const isBusy = computed(
@@ -157,6 +154,7 @@ const hasUnsavedState = computed(
 )
 useUnsavedGuard(hasUnsavedState, {
   leavesOn: (to, from) => to.name !== from.name || to.query.id !== from.query.id,
+  onConfirmedLeave: () => (open.value = false),
 })
 
 function requestClose() {

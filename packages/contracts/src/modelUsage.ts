@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { ModelKind, ReasoningEffort } from './settings'
+import { ModelKind, REASONING_EFFORTS } from './settings'
 
 export const MODEL_CALL_PURPOSES = [
   'embed_entry',
@@ -99,15 +99,34 @@ export const MODEL_RETRY_ATTEMPT_KINDS = ['retry', 'downgrade', 'expand'] as con
 export const ModelRetryAttemptKind = z.enum(MODEL_RETRY_ATTEMPT_KINDS)
 export type ModelRetryAttemptKind = z.infer<typeof ModelRetryAttemptKind>
 
-const SafeModelCallSubStage = ModelCallSubStage.nullable().catch(null)
-const SafeModelCallTriggerSource = ModelCallTriggerSource.catch('system')
-const SafeModelCallTaskKind = ModelCallTaskKind.nullable().catch(null)
-const SafeReasoningEffort = ReasoningEffort.nullable().catch(null)
-const SafeModelErrorCategory = ModelErrorCategory.catch('unknown')
-const SafeNullableModelErrorCategory = SafeModelErrorCategory.nullable()
-const SafeModelUsageStatus = ModelUsageStatus.catch('missing')
-const SafeModelCostCurrency = ModelCostCurrency.nullable().catch(null)
-const SafeModelRetryAttemptKind = ModelRetryAttemptKind.catch('retry')
+function safeEnum<const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) {
+  const allowed = new Set<string>(values)
+  return z.preprocess(
+    (v) => (v === null ? v : typeof v === 'string' && allowed.has(v) ? v : fallback),
+    z.enum(values),
+  )
+}
+
+function safeNullableEnum<const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number] | null,
+) {
+  const allowed = new Set<string>(values)
+  return z.preprocess(
+    (v) => (v == null ? null : typeof v === 'string' && allowed.has(v) ? v : fallback),
+    z.enum(values).nullable(),
+  )
+}
+
+const SafeModelCallSubStage = safeNullableEnum(MODEL_CALL_SUB_STAGES, null)
+const SafeModelCallTriggerSource = safeEnum(MODEL_CALL_TRIGGER_SOURCES, 'system')
+const SafeModelCallTaskKind = safeNullableEnum(MODEL_CALL_TASK_KINDS, null)
+const SafeReasoningEffort = safeNullableEnum(REASONING_EFFORTS, null)
+const SafeModelErrorCategory = safeEnum(MODEL_ERROR_CATEGORIES, 'unknown')
+const SafeNullableModelErrorCategory = safeNullableEnum(MODEL_ERROR_CATEGORIES, 'unknown')
+const SafeModelUsageStatus = safeEnum(MODEL_USAGE_STATUSES, 'missing')
+const SafeModelCostCurrency = safeNullableEnum(MODEL_COST_CURRENCIES, null)
+const SafeModelRetryAttemptKind = safeEnum(MODEL_RETRY_ATTEMPT_KINDS, 'retry')
 
 export const ModelRetryAttempt = z.object({
   attempt: z.number().int().min(1),

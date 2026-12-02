@@ -51,7 +51,7 @@ export function buildUserMenuGroups(options: {
 import type { CommandPaletteItem } from '@nuxt/ui'
 import { useKbd, useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { ApiError } from '../api/client'
@@ -264,7 +264,10 @@ async function logout() {
   if (logoutPending) return
   logoutPending = true
   try {
-    navOpen.value = false
+    if (navOpen.value) {
+      navOpen.value = false
+      await nextTick()
+    }
     const prevUnsaved = snapshotUnsavedSources()
     if (!(await confirmDiscard(DISCARD_LOGOUT_OPTIONS))) return
     try {
@@ -288,10 +291,6 @@ async function logout() {
   }
 }
 
-function logoutFromDrawer() {
-  navOpen.value = false
-  void logout()
-}
 provide(LOGOUT, logout)
 </script>
 
@@ -476,7 +475,7 @@ provide(LOGOUT, logout)
                   <button
                     type="button"
                     class="drawer-account-action flex w-full cursor-pointer items-center gap-2 text-left text-sm/6 transition-colors"
-                    @click="logoutFromDrawer"
+                    @click="logout"
                   >
                     <UIcon :name="icons.logout" class="k-icon-16 k-icon-muted" aria-hidden="true" />
                     <span>{{ t('layout.logout') }}</span>

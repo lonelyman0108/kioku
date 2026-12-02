@@ -19,7 +19,7 @@ import {
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -650,6 +650,17 @@ function fieldValueAria(row: FormFieldRow): string {
   return ct('form.fieldValueAria', { field })
 }
 
+const multilineTextareas = new Map<string, HTMLTextAreaElement>()
+const setMultilineRef = (uid: string, el: unknown) => {
+  const ta = (el as { textareaRef?: HTMLTextAreaElement } | null)?.textareaRef
+  if (ta) multilineTextareas.set(uid, ta)
+  else multilineTextareas.delete(uid)
+}
+async function revealMultilineRow(row: FormFieldRow) {
+  row.showPlain = true
+  await nextTick()
+  multilineTextareas.get(row.uid)?.focus()
+}
 const hasSecretFormRows = computed(() => formFields.value.some((r) => r.secret))
 const isMultilineMasked = (row: FormFieldRow) =>
   row.multiline && row.secret && !row.showPlain && row.value.length > 0
@@ -918,6 +929,7 @@ watch(
 onBeforeUnmount(() => {
   clearLocalSecrets()
   clearFormSensitiveValues(true)
+  multilineTextareas.clear()
   if (slugCopyTimer) {
     clearTimeout(slugCopyTimer)
     slugCopyTimer = null
@@ -1435,7 +1447,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     type="button"
                     class="edit-multiline-mask"
                     :aria-label="fieldValueAria(row)"
-                    @click="row.showPlain = true"
+                    @click="revealMultilineRow(row)"
                   >
                     <span class="kv-val-mask" aria-hidden="true">••••••••••••</span>
                     <span class="edit-multiline-meta tabular-nums">
@@ -1444,6 +1456,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                   </button>
                   <UTextarea
                     v-else-if="row.multiline"
+                    :ref="(el) => setMultilineRef(row.uid, el)"
                     v-model="row.value"
                     :rows="3"
                     autoresize

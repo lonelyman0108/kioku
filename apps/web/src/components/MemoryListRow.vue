@@ -339,6 +339,9 @@ const rowCharsLabel = computed(() =>
   width: 2px;
   background: var(--ui-rule);
 }
+.entry-row.is-batch-selected :is(.row-time, .sub-chars:not(.is-warn)) {
+  color: var(--ui-text-muted);
+}
 .entry-row.is-batch-disabled,
 .entry-row.is-batch-disabled:hover {
   background: var(--ui-bg-muted);
@@ -419,9 +422,6 @@ const rowCharsLabel = computed(() =>
   color: var(--ui-text-dimmed);
   white-space: nowrap;
 }
-.entry-row.is-selected .row-time {
-  color: var(--ui-on-selected-muted);
-}
 .row-sub {
   display: flex;
   align-items: center;
@@ -433,9 +433,6 @@ const rowCharsLabel = computed(() =>
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
-.entry-row.is-selected .row-sub {
-  color: var(--ui-on-selected-muted);
-}
 .sub-chars {
   flex: none;
   font-size: 12px;
@@ -445,7 +442,7 @@ const rowCharsLabel = computed(() =>
   color: var(--ui-warning);
   font-weight: 500;
 }
-.entry-row.is-selected .sub-chars {
+.entry-row.is-selected :is(.row-time, .row-sub, .sub-chars, .sub-dot) {
   color: var(--ui-on-selected-muted);
 }
 .entry-row.is-selected .sub-chars.is-warn {
@@ -454,9 +451,6 @@ const rowCharsLabel = computed(() =>
 .sub-dot {
   flex: none;
   color: var(--ui-border-accented);
-}
-.entry-row.is-selected .sub-dot {
-  color: var(--ui-on-selected-muted);
 }
 .sub-status {
   display: inline-flex;

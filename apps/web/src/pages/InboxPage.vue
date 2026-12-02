@@ -1064,15 +1064,7 @@ async function onDismiss(id: string, onError?: (msg: string) => void): Promise<b
 }
 
 async function onReorganizeSingle(id: string) {
-  if (
-    busyId.value ||
-    batchBusy.value ||
-    batchDismissBusy.value ||
-    reorganizingId.value ||
-    !hasChatModel.value
-  ) {
-    return
-  }
+  if (actionConfirmBusy.value || !hasChatModel.value) return
   reorganizingId.value = id
   try {
     const res = await api.reorganizeSuggestions({ suggestionIds: [id] })
@@ -1134,38 +1126,43 @@ function requestDismissConfirm(s: DreamSuggestionView) {
   }
 }
 
-function requestBatchDismissConfirm() {
-  const chosen = selectedSafeItems.value
-  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
-  const count = chosen.length
-  actionConfirmError.value = null
-  pendingActionConfirm.value = {
-    kind: 'batch_dismiss',
-    tone: 'error',
-    title: ti('confirmBatchDismissTitle', { count }),
-    action: ti('actionDismissCount', { count }),
-    icon: icons.cancel,
-    consequences: [ti('confirmBatchDismissConsequence1', { count }), ti('confirmDismissNoUndo')],
-  }
-}
+const buildBatchDismissConfirm = (count: number): PendingInboxActionConfirm => ({
+  kind: 'batch_dismiss',
+  tone: 'error',
+  title: ti('confirmBatchDismissTitle', { count }),
+  action: ti('actionDismissCount', { count }),
+  icon: icons.cancel,
+  consequences: [ti('confirmBatchDismissConsequence1', { count }), ti('confirmDismissNoUndo')],
+})
 
-function requestBatchApplyAllSafeConfirm() {
-  const chosen = visibleSafeItems.value.filter(isSafeForBatch)
-  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
-  const count = chosen.length
-  actionConfirmError.value = null
-  pendingActionConfirm.value = {
+const buildBatchApplyConfirm = (targets: DreamSuggestionView[]): PendingInboxActionConfirm => {
+  const count = targets.length
+  return {
     kind: 'batch_apply_all_safe',
     tone: 'primary',
     title: ti('confirmBatchApplyTitle', { count }),
     action: ti('actionBatchApplyCount', { count }),
     icon: icons.listChecks,
-    targets: [...chosen],
+    targets,
     consequences: [
       ti('confirmBatchApplyConsequence1', { count }),
       ti('confirmBatchApplyConsequence2'),
     ],
   }
+}
+
+function requestBatchDismissConfirm() {
+  const count = selectedSafeItems.value.length
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !count) return
+  actionConfirmError.value = null
+  pendingActionConfirm.value = buildBatchDismissConfirm(count)
+}
+
+function requestBatchApplyAllSafeConfirm() {
+  const chosen = visibleSafeItems.value.filter(isSafeForBatch)
+  if (actionConfirmBusy.value || activeCardBusyOrEditing.value || !chosen.length) return
+  actionConfirmError.value = null
+  pendingActionConfirm.value = buildBatchApplyConfirm([...chosen])
 }
 
 async function confirmInboxAction() {
@@ -1242,7 +1239,7 @@ async function batchApplySafe(
       const remaining = chosen.filter((s) => !appliedIds.has(s.id))
       if (onError && remaining.length > 0) {
         if (pendingActionConfirm.value?.kind === 'batch_apply_all_safe') {
-          pendingActionConfirm.value.targets = remaining
+          pendingActionConfirm.value = buildBatchApplyConfirm(remaining)
         }
         const summary = ti('toastBatchAborted', { summary: parts.join(ti('commaSeparator')) })
         onError(written + satisfied > 0 ? `${summary} · ${errMsg}` : errMsg)
@@ -1301,6 +1298,9 @@ async function batchDismissSelected(onError?: (msg: string) => void): Promise<bo
     }
     const partialMsg = ti('toastBatchDismissPartial', { ok: okCount, failed: failCount })
     if (onError && selectedSafeItems.value.length > 0) {
+      if (pendingActionConfirm.value?.kind === 'batch_dismiss') {
+        pendingActionConfirm.value = buildBatchDismissConfirm(selectedSafeItems.value.length)
+      }
       onError(okCount > 0 ? partialMsg : (lastErr ?? partialMsg))
       return false
     }
