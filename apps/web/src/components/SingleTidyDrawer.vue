@@ -48,7 +48,9 @@ import DreamSuggestionCard from './DreamSuggestionCard.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
+import PropertyList, { type Property } from './ui/PropertyList.vue'
 import SectionHeading from './ui/SectionHeading.vue'
+import TopicTagList from './ui/TopicTagList.vue'
 
 const props = defineProps<{
   shortId: string
@@ -254,21 +256,21 @@ function cancelRun() {
   open.value = false
 }
 
+const EMPTY_TIDY_DIFF = {
+  title: false,
+  summary: false,
+  topics: false,
+  disclosure: false,
+  content: false,
+  archived: false,
+  missingRefs: false,
+  showLinks: false,
+  showCreds: false,
+}
+
 const tidyDiff = computed(() => {
   const r = tidyResult.value
-  if (!r) {
-    return {
-      title: false,
-      summary: false,
-      topics: false,
-      disclosure: false,
-      content: false,
-      archived: false,
-      missingRefs: false,
-      showLinks: false,
-      showCreds: false,
-    }
-  }
+  if (!r) return EMPTY_TIDY_DIFF
   const bt = normalizeSlugList(r.before.topics)
   const pt = normalizeSlugList(r.proposed.topics)
   const intg = r.integrity
@@ -286,15 +288,6 @@ const tidyDiff = computed(() => {
     showCreds: !normal || intg.credsBefore > 0 || intg.credsAfter > 0,
   }
 })
-const hasTitleChange = computed(() => tidyDiff.value.title)
-const hasSummaryChange = computed(() => tidyDiff.value.summary)
-const hasTopicsChange = computed(() => tidyDiff.value.topics)
-const hasDisclosureChange = computed(() => tidyDiff.value.disclosure)
-const hasContentChange = computed(() => tidyDiff.value.content)
-const hasArchivedNotes = computed(() => tidyDiff.value.archived)
-const hasMissingRefs = computed(() => tidyDiff.value.missingRefs)
-const showLinksMeta = computed(() => tidyDiff.value.showLinks)
-const showCredsMeta = computed(() => tidyDiff.value.showCreds)
 
 const anySelected = computed(() => {
   const d = tidyDiff.value
@@ -370,15 +363,16 @@ async function submitSingleTidy(stageToInbox: boolean) {
   submitError.value = null
   submitConflict.value = false
   try {
-    const applyTitle = hasTitleChange.value && parts.title
-    const applySummary = hasSummaryChange.value && parts.summary
-    const applyTopics = hasTopicsChange.value && parts.topics
-    const applyDisclosure = hasDisclosureChange.value && parts.disclosure
-    const applyContent = hasContentChange.value && parts.content
+    const d = tidyDiff.value
+    const applyTitle = d.title && parts.title
+    const applySummary = d.summary && parts.summary
+    const applyTopics = d.topics && parts.topics
+    const applyDisclosure = d.disclosure && parts.disclosure
+    const applyContent = d.content && parts.content
     const nextTitle = applyTitle ? res.proposed.title : res.before.title
     const nextSummary = applySummary ? res.proposed.summary : res.before.summary
     const nextContent = applyContent ? res.proposed.content : res.before.content
-    const applyArchived = parts.content && parts.archivedNotes && hasArchivedNotes.value
+    const applyArchived = parts.content && parts.archivedNotes && d.archived
     const effectiveChangeSummary = applyContent
       ? res.proposed.changeSummary || t('memories.tidy.summaryTitleAndStructure')
       : [
@@ -443,6 +437,23 @@ async function submitSingleTidy(stageToInbox: boolean) {
   }
 }
 
+function invalidateEntryCaches(shortIds: Iterable<string>, allEntries = false) {
+  const keys: (readonly unknown[])[] = [['inbox'], ['entries'], ['boot-preview']]
+  if (allEntries) keys.push(['entry'], ['entry-history'])
+  else for (const sid of shortIds) keys.push(['entry', sid], ['entry-history', sid])
+  return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}
+
+function removeCrossSuggestion(id: string) {
+  if (crossResult.value) {
+    crossResult.value = {
+      ...crossResult.value,
+      suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
+    }
+  }
+  clearCardDirty(id)
+}
+
 async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) {
   if (cardBusyId.value) return
   const suggestion = crossResult.value?.suggestions.find((s) => s.id === id)
@@ -471,34 +482,14 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
           : 'memories.tidy.suggestionApplied'
       toast.add({ title: t(key, { title: res.entry?.title ?? '', count }), color: 'success' })
     }
-    if (crossResult.value) {
-      crossResult.value = {
-        ...crossResult.value,
-        suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-      }
-    }
-    clearCardDirty(id)
+    removeCrossSuggestion(id)
     const affectedShortIds = new Set<string>([
       props.shortId,
       ...(res.entry ? [res.entry.shortId] : []),
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
       ...(suggestion?.proposedLinks?.map((l) => l.targetShortId) ?? []),
     ])
-    const redirectedAny = (res.redirectedBacklinkCount ?? 0) > 0
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...(redirectedAny
-        ? [
-            queryClient.invalidateQueries({ queryKey: ['entry'] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history'] }),
-          ]
-        : [...affectedShortIds].flatMap((sid) => [
-            queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-            queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-          ])),
-    ])
+    await invalidateEntryCaches(affectedShortIds, (res.redirectedBacklinkCount ?? 0) > 0)
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       const code = err.code
@@ -507,15 +498,8 @@ async function onApplyCrossSuggestion(id: string, body: ApplySuggestionRequest) 
         description: code === 'version_conflict' ? t('memories.tidy.crossConflictDesc') : undefined,
         color: 'warning',
       })
-      if (
-        crossResult.value &&
-        (code === 'suggestion_already_decided' || code === 'entry_deleted')
-      ) {
-        crossResult.value = {
-          ...crossResult.value,
-          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-        }
-        clearCardDirty(id)
+      if (code === 'suggestion_already_decided' || code === 'entry_deleted') {
+        removeCrossSuggestion(id)
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
@@ -546,36 +530,16 @@ async function onDismissCrossSuggestion(id: string) {
   try {
     await api.dismissSuggestion(id)
     toast.add({ title: t('memories.tidy.dismissedToast'), color: 'neutral' })
-    if (crossResult.value) {
-      crossResult.value = {
-        ...crossResult.value,
-        suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-      }
-    }
-    clearCardDirty(id)
+    removeCrossSuggestion(id)
     const affectedShortIds = new Set<string>([
       props.shortId,
       ...(suggestion?.entries.map((e) => e.shortId) ?? []),
     ])
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
-      ...[...affectedShortIds].flatMap((sid) => [
-        queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
-        queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-      ]),
-    ])
+    await invalidateEntryCaches(affectedShortIds)
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       toast.add({ title: err.message || t('memories.tidy.alreadyDecidedToast'), color: 'warning' })
-      if (crossResult.value) {
-        crossResult.value = {
-          ...crossResult.value,
-          suggestions: crossResult.value.suggestions.filter((s) => s.id !== id),
-        }
-      }
-      clearCardDirty(id)
+      removeCrossSuggestion(id)
       void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     } else {
       toast.add({
@@ -633,35 +597,66 @@ type TidyPartKey = keyof typeof parts
 const partChecks = computed<{ key: TidyPartKey; label: string }[]>(() => {
   const res = tidyResult.value
   if (!res) return []
-  return [
-    hasTitleChange.value && { key: 'title' as const, label: t('memories.tidy.partTitle') },
-    hasSummaryChange.value && {
-      key: 'summary' as const,
+  const d = tidyDiff.value
+  const list: { key: TidyPartKey; label: string }[] = []
+  if (d.title) list.push({ key: 'title', label: t('memories.tidy.partTitle') })
+  if (d.summary)
+    list.push({
+      key: 'summary',
       label: res.proposed.summary?.trim()
         ? t('memories.tidy.partSummaryUpdate')
         : t('memories.tidy.partSummaryClear'),
-    },
-    hasTopicsChange.value && { key: 'topics' as const, label: t('memories.tidy.partTopics') },
-    hasDisclosureChange.value && {
-      key: 'disclosure' as const,
+    })
+  if (d.topics) list.push({ key: 'topics', label: t('memories.tidy.partTopics') })
+  if (d.disclosure)
+    list.push({
+      key: 'disclosure',
       label: res.proposed.disclosure?.trim()
         ? t('memories.tidy.partRecallCueUpdate')
         : t('memories.tidy.partRecallCueClear'),
-    },
-    hasContentChange.value && { key: 'content' as const, label: t('memories.tidy.partContent') },
-    hasArchivedNotes.value &&
-      parts.content && {
-        key: 'archivedNotes' as const,
-        label: t('memories.tidy.partArchivedNotes', { count: res.proposed.archivedNotes.length }),
-      },
-  ].filter((x): x is { key: TidyPartKey; label: string } => Boolean(x))
+    })
+  if (d.content) list.push({ key: 'content', label: t('memories.tidy.partContent') })
+  if (d.archived && parts.content)
+    list.push({
+      key: 'archivedNotes',
+      label: t('memories.tidy.partArchivedNotes', { count: res.proposed.archivedNotes.length }),
+    })
+  return list
+})
+
+const tidyChangeGroups = computed<Property[][]>(() => {
+  const res = tidyResult.value
+  if (!res) return []
+  const d = tidyDiff.value
+  const rows: Property[] = []
+  if (d.title && parts.title)
+    rows.push({ key: 'title', label: t('memories.tidy.compareTitleLabel'), icon: icons.edit })
+  if (d.summary && parts.summary)
+    rows.push({
+      key: 'summary',
+      label: res.proposed.summary?.trim()
+        ? t('memories.tidy.proposedSummaryLabel')
+        : t('memories.tidy.clearSummaryLabel'),
+      icon: icons.summary,
+    })
+  if (d.topics && parts.topics)
+    rows.push({ key: 'topics', label: t('memories.tidy.compareTopicsLabel'), icon: icons.topic })
+  if (d.disclosure && parts.disclosure)
+    rows.push({
+      key: 'disclosure',
+      label: res.proposed.disclosure?.trim()
+        ? t('memories.tidy.proposedRecallCueLabel')
+        : t('memories.tidy.clearRecallCueLabel'),
+      icon: icons.trigger,
+    })
+  return rows.map((row) => [row])
 })
 
 const guardCopy = computed(() => {
   const intg = tidyResult.value?.integrity
   const d = lengthDelta.value
   return {
-    status: hasMissingRefs.value
+    status: tidyDiff.value.missingRefs
       ? t('memories.tidy.guardMissingRefs')
       : intg?.severeShrink
         ? t('memories.tidy.guardSevereShrink')
@@ -884,84 +879,80 @@ const crossCopy = computed(() => {
               </div>
             </div>
 
-            <div v-if="hasTitleChange && parts.title" class="k-compare-strip">
-              <span class="strip-label">{{ t('memories.tidy.compareTitleLabel') }}</span>
-              <span class="k-compare-old">{{ tidyResult.before.title }}</span>
-              <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-              <span class="k-compare-new">{{ tidyResult.proposed.title }}</span>
-            </div>
-
-            <div v-if="hasSummaryChange && parts.summary" class="k-callout summary-box">
-              <template v-if="tidyResult.proposed.summary?.trim()">
-                <span class="strip-label">
-                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.proposedSummaryLabel') }}</span>
+            <PropertyList
+              v-if="tidyChangeGroups.length"
+              :groups="tidyChangeGroups"
+              density="compact"
+              class="tidy-change-ledger"
+            >
+              <template #title>
+                <span class="tidy-compare-inline">
+                  <span class="k-compare-old">{{ tidyResult.before.title }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <span class="k-compare-new">{{ tidyResult.proposed.title }}</span>
                 </span>
-                <p class="summary-text">{{ tidyResult.proposed.summary }}</p>
               </template>
-              <template v-else>
-                <span class="strip-label">
-                  <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.clearSummaryLabel') }}</span>
+              <template v-for="field in ['summary', 'disclosure'] as const" :key="field" #[field]>
+                <span v-if="tidyResult.proposed[field]?.trim()" class="tidy-compare-inline">
+                  <template v-if="tidyResult.before[field]?.trim()">
+                    <span class="k-compare-old">{{ tidyResult.before[field] }}</span>
+                    <UIcon
+                      :name="icons.inherits"
+                      class="k-icon-13 compare-arrow"
+                      aria-hidden="true"
+                    />
+                  </template>
+                  <span class="text-highlighted">{{ tidyResult.proposed[field] }}</span>
                 </span>
-                <p v-if="tidyResult.before.summary?.trim()" class="summary-cleared">
-                  <span class="k-compare-old">{{ tidyResult.before.summary }}</span>
-                </p>
-              </template>
-            </div>
-
-            <div v-if="hasTopicsChange && parts.topics" class="k-compare-strip">
-              <span class="strip-label">
-                <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('memories.tidy.compareTopicsLabel') }}</span>
-              </span>
-              <span class="k-compare-old">
-                {{
-                  tidyResult.before.topics.length
-                    ? tidyResult.before.topics.join(t('memories.tidy.listSep'))
-                    : t('memories.tidy.topicsUnset')
-                }}
-              </span>
-              <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-              <span class="k-compare-new">
-                {{
-                  tidyResult.proposed.topics.length
-                    ? tidyResult.proposed.topics.join(t('memories.tidy.listSep'))
-                    : t('memories.tidy.topicsCleared')
-                }}
-              </span>
-            </div>
-
-            <div v-if="hasDisclosureChange && parts.disclosure" class="k-callout summary-box">
-              <template v-if="tidyResult.proposed.disclosure?.trim()">
-                <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.proposedRecallCueLabel') }}</span>
+                <span
+                  v-else-if="tidyResult.before[field]?.trim()"
+                  class="tidy-compare-inline k-compare-old"
+                >
+                  {{ tidyResult.before[field] }}
                 </span>
-                <p class="summary-text">{{ tidyResult.proposed.disclosure }}</p>
+                <span v-else class="text-muted">—</span>
               </template>
-              <template v-else>
-                <span class="strip-label">
-                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('memories.tidy.clearRecallCueLabel') }}</span>
+              <template #topics>
+                <span class="tidy-compare-inline">
+                  <TopicTagList
+                    v-if="tidyResult.before.topics.length"
+                    :topics="tidyResult.before.topics"
+                    strikethrough
+                  />
+                  <span v-else class="k-compare-old">{{ t('memories.tidy.topicsUnset') }}</span>
+                  <UIcon
+                    :name="icons.inherits"
+                    class="k-icon-13 compare-arrow"
+                    aria-hidden="true"
+                  />
+                  <TopicTagList
+                    v-if="tidyResult.proposed.topics.length"
+                    :topics="tidyResult.proposed.topics"
+                  />
+                  <span v-else class="k-compare-new">{{ t('memories.tidy.topicsCleared') }}</span>
                 </span>
-                <p v-if="tidyResult.before.disclosure?.trim()" class="summary-cleared">
-                  <span class="k-compare-old">{{ tidyResult.before.disclosure }}</span>
-                </p>
               </template>
-            </div>
+            </PropertyList>
 
             <div
-              v-if="hasContentChange && parts.content"
+              v-if="tidyDiff.content && parts.content"
               class="k-guard tabular-nums"
               :class="
-                hasMissingRefs ? 'is-err' : tidyResult.integrity.severeShrink ? 'is-warn' : 'is-ok'
+                tidyDiff.missingRefs
+                  ? 'is-err'
+                  : tidyResult.integrity.severeShrink
+                    ? 'is-warn'
+                    : 'is-ok'
               "
             >
               <span class="guard-status">
                 <UIcon
                   :name="
-                    hasMissingRefs
+                    tidyDiff.missingRefs
                       ? icons.shieldAlert
                       : tidyResult.integrity.severeShrink
                         ? icons.warning
@@ -972,13 +963,13 @@ const crossCopy = computed(() => {
                 />
                 {{ guardCopy.status }}
               </span>
-              <span v-if="showLinksMeta" class="guard-meta">{{ guardCopy.links }}</span>
-              <span v-if="showCredsMeta" class="guard-meta">{{ guardCopy.creds }}</span>
+              <span v-if="tidyDiff.showLinks" class="guard-meta">{{ guardCopy.links }}</span>
+              <span v-if="tidyDiff.showCreds" class="guard-meta">{{ guardCopy.creds }}</span>
               <span v-if="lengthDelta" class="guard-meta">{{ guardCopy.length }}</span>
             </div>
 
             <DiffViewer
-              v-if="hasContentChange && parts.content"
+              v-if="tidyDiff.content && parts.content"
               :before="tidyResult.before.content"
               :after="tidyResult.proposed.content"
               :context="3"
@@ -987,7 +978,7 @@ const crossCopy = computed(() => {
             />
 
             <details
-              v-if="hasArchivedNotes && parts.content && parts.archivedNotes"
+              v-if="tidyDiff.archived && parts.content && parts.archivedNotes"
               class="k-disclosure archived-box"
             >
               <summary class="archived-head">
@@ -1172,6 +1163,7 @@ const crossCopy = computed(() => {
 .progress-title,
 .strip-label,
 .part-check,
+.tidy-compare-inline,
 .guard-status,
 .cross-meta-summary,
 .secret-warn-item {
@@ -1213,14 +1205,19 @@ const crossCopy = computed(() => {
 .compare-arrow {
   color: var(--ui-text-dimmed);
 }
-.summary-box {
+.tidy-change-ledger {
   padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-left: 3px solid var(--ui-rule);
+  background: var(--ui-bg-muted);
 }
-.summary-text,
-.summary-cleared {
-  margin-top: 2px;
+.tidy-compare-inline {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .guard-status {
   gap: 5px;

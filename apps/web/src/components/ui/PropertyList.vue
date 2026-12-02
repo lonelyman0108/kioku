@@ -16,11 +16,13 @@ withDefaults(
     density?: 'default' | 'compact'
     divided?: boolean
     labelWidth?: string
+    stack?: 'auto' | 'wide' | 'never'
   }>(),
   {
     density: 'default',
     divided: true,
     labelWidth: undefined,
+    stack: 'auto',
   },
 )
 </script>
@@ -29,7 +31,7 @@ withDefaults(
   <div class="prop-list-wrap">
     <dl
       class="prop-list"
-      :class="[`is-${density}`, { 'is-divided': divided }]"
+      :class="[`is-${density}`, `stack-${stack}`, { 'is-divided': divided }]"
       :style="labelWidth ? { '--prop-label-width': labelWidth } : undefined"
     >
       <div v-for="(group, index) in groups" :key="index" class="prop-group">
@@ -143,22 +145,42 @@ withDefaults(
   padding-top: 0;
 }
 
-@container (max-width: 360px) {
-  .prop-list {
+@container (max-width: 560px) {
+  .prop-list.stack-wide {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .prop-dt {
+  .prop-list.stack-wide .prop-dt {
     padding-bottom: 0;
     white-space: normal;
   }
 
-  .prop-dd {
+  .prop-list.stack-wide .prop-dd {
     padding-top: 0;
     padding-bottom: 6px;
   }
 
-  .prop-row:last-child .prop-dd {
+  .prop-list.stack-wide .prop-row:last-child .prop-dd {
+    padding-bottom: 0;
+  }
+}
+
+@container (max-width: 360px) {
+  .prop-list:not(.stack-never) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prop-list:not(.stack-never) .prop-dt {
+    padding-bottom: 0;
+    white-space: normal;
+  }
+
+  .prop-list:not(.stack-never) .prop-dd {
+    padding-top: 0;
+    padding-bottom: 6px;
+  }
+
+  .prop-list:not(.stack-never) .prop-row:last-child .prop-dd {
     padding-bottom: 0;
   }
 }

@@ -136,23 +136,60 @@ export function buildKeyOptionDescription(key: ApiKeyView): string {
   return parts.join(' · ')
 }
 
-export function buildKeyTraits(key: ApiKeyView | null): string[] {
-  if (!key) return [t('keyFilters.realm.unrestricted'), t('bootPreview.traitNoHostLimit')]
-  const traits: string[] = [t('bootPreview.traitClient', { value: runtimeName(key.runtimeFamily) })]
+export interface KeyTraitItem {
+  key: string
+  text: string
+  kind: 'meta' | 'scope' | 'warn' | 'focus'
+}
+
+export function buildKeyTraitItems(key: ApiKeyView | null): KeyTraitItem[] {
+  if (!key) {
+    return [
+      { key: 'realm-all', text: t('keyFilters.realm.unrestricted'), kind: 'meta' },
+      { key: 'no-host-limit', text: t('bootPreview.traitNoHostLimit'), kind: 'meta' },
+    ]
+  }
+  const traits: KeyTraitItem[] = [
+    {
+      key: 'client',
+      text: t('bootPreview.traitClient', { value: runtimeName(key.runtimeFamily) }),
+      kind: 'meta',
+    },
+  ]
   if (key.envs.length) {
-    traits.push(t('bootPreview.traitEnv', { value: key.envs.map(envDisplayName).join('/') }))
+    traits.push({
+      key: 'env',
+      text: t('bootPreview.traitEnv', { value: key.envs.map(envDisplayName).join('/') }),
+      kind: 'scope',
+    })
   }
   if (key.allowedRealms === null) {
-    traits.push(t('bootPreview.traitAllowedAll'))
+    traits.push({ key: 'allowed-all', text: t('bootPreview.traitAllowedAll'), kind: 'meta' })
   } else if (key.allowedRealms.length > 0) {
-    traits.push(t('bootPreview.traitAllowedScoped', { value: key.allowedRealms.join('/') }))
+    traits.push({
+      key: 'allowed-scoped',
+      text: t('bootPreview.traitAllowedScoped', { value: key.allowedRealms.join('/') }),
+      kind: 'scope',
+    })
   } else {
-    traits.push(t('bootPreview.traitAllowedGeneric'))
+    traits.push({
+      key: 'allowed-generic',
+      text: t('bootPreview.traitAllowedGeneric'),
+      kind: 'warn',
+    })
   }
   if (key.focusRealms?.length) {
-    traits.push(t('bootPreview.traitFocus', { value: key.focusRealms.join('/') }))
+    traits.push({
+      key: 'focus',
+      text: t('bootPreview.traitFocus', { value: key.focusRealms.join('/') }),
+      kind: 'focus',
+    })
   }
   return traits
+}
+
+export function buildKeyTraits(key: ApiKeyView | null): string[] {
+  return buildKeyTraitItems(key).map((item) => item.text)
 }
 
 export function formatFocusSummary(focus: BootPreviewResponse['focus']): string {

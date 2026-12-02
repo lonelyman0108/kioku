@@ -40,6 +40,7 @@ const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const { me } = useSession()
+const slugBtnUi = { label: 'truncate' }
 
 watch(
   () => me.data.value,
@@ -554,7 +555,7 @@ async function deny() {
 
           <div class="space-y-2">
             <p class="text-xs font-medium text-muted">{{ t('auth.authorize.envsLabel') }}</p>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
               <UButton
                 v-for="env in envChoices"
                 :key="env"
@@ -562,10 +563,12 @@ async function deny() {
                 size="xs"
                 :color="envs.includes(env) ? 'primary' : 'neutral'"
                 :variant="envs.includes(env) ? 'solid' : 'outline'"
+                :label="envDisplayName(env)"
+                :title="envDisplayName(env)"
+                :ui="slugBtnUi"
+                class="max-w-full"
                 @click="toggleEnv(env)"
-              >
-                {{ envDisplayName(env) }}
-              </UButton>
+              />
               <div class="flex items-center gap-1">
                 <UInput
                   v-model="customEnv"
@@ -612,7 +615,7 @@ async function deny() {
               />
             </div>
             <div v-if="realmMode === 'scoped'" class="space-y-2 pt-1">
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <UButton
                   v-for="realm in realmChoices"
                   :key="realm"
@@ -620,11 +623,12 @@ async function deny() {
                   size="xs"
                   :color="allowedRealms.includes(realm) ? 'primary' : 'neutral'"
                   :variant="allowedRealms.includes(realm) ? 'solid' : 'outline'"
-                  class="font-mono"
+                  :label="realm"
+                  :title="realm"
+                  :ui="slugBtnUi"
+                  class="max-w-full font-mono"
                   @click="toggleRealm(realm)"
-                >
-                  {{ realm }}
-                </UButton>
+                />
                 <div class="flex items-center gap-1">
                   <UInput
                     v-model="customRealm"
@@ -666,7 +670,7 @@ async function deny() {
             <p class="text-xs font-medium text-muted">
               {{ t('auth.authorize.focusRealmsLabel') }}
             </p>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
               <UButton
                 v-for="realm in focusRealmOptions"
                 :key="`focus:${realm}`"
@@ -674,11 +678,12 @@ async function deny() {
                 size="xs"
                 :color="focusRealms.includes(realm) ? 'primary' : 'neutral'"
                 :variant="focusRealms.includes(realm) ? 'solid' : 'outline'"
-                class="font-mono"
+                :label="realm"
+                :title="realm"
+                :ui="slugBtnUi"
+                class="max-w-full font-mono"
                 @click="toggleFocusRealm(realm)"
-              >
-                {{ realm }}
-              </UButton>
+              />
               <div class="flex items-center gap-1">
                 <UInput
                   v-model="customFocusRealm"
@@ -807,10 +812,12 @@ async function deny() {
           <li
             v-for="item in approved.items"
             :key="item.runtimeFamily"
-            class="flex items-center justify-between gap-3 py-2 text-sm"
+            class="flex flex-col items-start gap-x-3 gap-y-1 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
           >
-            <RuntimeLabel :family="item.runtimeFamily" />
-            <span class="text-muted">{{ item.keyName }}</span>
+            <RuntimeLabel :family="item.runtimeFamily" class="shrink-0" />
+            <span class="min-w-0 text-muted wrap-anywhere sm:text-right" :title="item.keyName">{{
+              item.keyName
+            }}</span>
           </li>
         </ul>
         <div class="flex gap-2">

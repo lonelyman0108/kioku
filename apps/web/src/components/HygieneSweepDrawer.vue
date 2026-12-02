@@ -698,7 +698,7 @@ async function applySelected() {
 }
 .sweep-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   gap: 1px;
   border: 1px solid var(--ui-rule);
   background: var(--ui-border);
@@ -707,6 +707,7 @@ async function applySelected() {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   padding: 10px 12px;
   background: var(--ui-bg-muted);
   text-align: left;

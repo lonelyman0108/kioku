@@ -113,13 +113,13 @@ watch(
       class="save-diff-wrap"
       :class="{ 'has-diff-slot': Boolean($slots.diff) }"
     >
-      <ul v-if="props.changes?.length" class="save-diff">
+      <ul v-if="props.changes?.length" class="save-diff-list">
         <li v-for="c in props.changes" :key="c.label" class="diff-item">
-          <span class="diff-label">{{ c.label }}</span>
+          <span class="diff-label" :title="c.label">{{ c.label }}</span>
           <span class="diff-values tabular-nums"
-            ><span class="diff-before">{{ c.before }}</span>
+            ><span class="diff-before" :title="c.before">{{ c.before }}</span>
             <UIcon :name="icons.inherits" class="k-icon-12 diff-arrow" aria-hidden="true" />
-            <span class="diff-after">{{ c.after }}</span></span
+            <span class="diff-after" :title="c.after">{{ c.after }}</span></span
           >
         </li>
       </ul>
@@ -234,6 +234,7 @@ watch(
   }
 }
 .save-diff-wrap {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -247,13 +248,18 @@ watch(
   max-height: min(46dvh, 380px);
   overflow: hidden;
 }
-.save-diff {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.save-diff-list {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 12px;
+  line-height: 1.5;
 }
-.save-diff-wrap.has-diff-slot .save-diff {
+.save-diff-wrap.has-diff-slot .save-diff-list {
   flex: none;
   max-height: 96px;
   overflow-y: auto;
@@ -267,29 +273,54 @@ watch(
   overflow-y: auto;
 }
 .diff-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  min-width: 0;
 }
 .diff-label {
+  min-width: 0;
+  max-width: min(16rem, 45cqi);
   color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
 }
 .diff-values {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 .diff-before {
+  min-width: 0;
+  max-width: 100%;
   color: var(--ui-text-muted);
   text-decoration: line-through;
+  overflow-wrap: anywhere;
 }
 .diff-arrow {
+  align-self: center;
   color: var(--ui-text-dimmed);
 }
 .diff-after {
+  min-width: 0;
+  max-width: 100%;
   font-weight: 600;
   color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+}
+@container (max-width: 420px) {
+  .save-diff-list {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .diff-item {
+    row-gap: 2px;
+  }
+  .diff-label {
+    max-width: none;
+  }
 }
 </style>

@@ -11,6 +11,7 @@ import { placeholderOf } from '../placeholders'
 import { entryRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import RuntimeLabel from './RuntimeLabel.vue'
+import PropertyList, { type Property } from './ui/PropertyList.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -62,6 +63,27 @@ function openMemory(shortId: string) {
 function formatRefFields(fields: readonly (string | null)[]): string[] {
   return fields.map((f) => (f === null ? t('credentials.field.defaultTag') : `#${f}`))
 }
+
+function formatKeyRealms(key: ApiKeyView): string {
+  return key.allowedRealms === null
+    ? t('credentials.realm.unscoped')
+    : key.allowedRealms.join(t('credentials.listSep'))
+}
+
+const metaProperties = computed<Property[][]>(() => [
+  [
+    {
+      key: 'createdAt',
+      label: t('credentials.readRail.createdAt'),
+      value: formatTime(props.credential.createdAt),
+    },
+    {
+      key: 'updatedAt',
+      label: t('credentials.readRail.updatedAt'),
+      value: formatTime(props.credential.updatedAt),
+    },
+  ],
+])
 
 const matchedKeysLabel = computed(() => {
   const n = matchedKeys.value.length
@@ -167,8 +189,9 @@ const matchedKeysLabel = computed(() => {
                   v-for="tag in formatRefFields(refItem.fields)"
                   :key="tag"
                   class="k-tag font-mono"
+                  :title="tag"
                 >
-                  {{ tag }}
+                  <span>{{ tag }}</span>
                 </span>
                 <time :datetime="refItem.updatedAt">{{ formatRelative(refItem.updatedAt) }}</time>
               </span>
@@ -214,13 +237,9 @@ const matchedKeysLabel = computed(() => {
               </div>
               <div class="key-meta">
                 <RuntimeLabel :family="k.runtimeFamily" :size="12" />
-                <span>·</span>
-                <span class="font-mono">
-                  {{
-                    k.allowedRealms === null
-                      ? t('credentials.realm.unscoped')
-                      : k.allowedRealms.join(t('credentials.listSep'))
-                  }}
+                <span aria-hidden="true">·</span>
+                <span class="font-mono" :title="formatKeyRealms(k)">
+                  {{ formatKeyRealms(k) }}
                 </span>
               </div>
             </li>
@@ -234,16 +253,24 @@ const matchedKeysLabel = computed(() => {
         </div>
       </div>
 
-      <dl class="info-list">
-        <div class="info-row">
-          <dt>{{ t('credentials.readRail.createdAt') }}</dt>
-          <dd :title="formatTime(credential.createdAt)">{{ formatTime(credential.createdAt) }}</dd>
-        </div>
-        <div class="info-row">
-          <dt>{{ t('credentials.readRail.updatedAt') }}</dt>
-          <dd :title="formatTime(credential.updatedAt)">{{ formatTime(credential.updatedAt) }}</dd>
-        </div>
-      </dl>
+      <PropertyList
+        :groups="metaProperties"
+        density="compact"
+        :divided="false"
+        stack="never"
+        class="rail-meta-props"
+      >
+        <template #createdAt="{ item }">
+          <time :datetime="credential.createdAt" :title="String(item.value ?? '')">{{
+            item.value
+          }}</time>
+        </template>
+        <template #updatedAt="{ item }">
+          <time :datetime="credential.updatedAt" :title="String(item.value ?? '')">{{
+            item.value
+          }}</time>
+        </template>
+      </PropertyList>
 
       <div v-if="showDelete" class="rail-danger-foot">
         <UButton
@@ -339,6 +366,7 @@ const matchedKeysLabel = computed(() => {
   flex-direction: column;
   gap: 3px;
   width: 100%;
+  min-width: 0;
   padding: 6px 2px;
   border-bottom: 1px solid var(--ui-border-muted);
   text-align: left;
@@ -375,8 +403,13 @@ const matchedKeysLabel = computed(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   font-size: 12px;
   color: var(--ui-text-muted);
+}
+.key-meta > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .key-item {
   display: flex;
@@ -393,6 +426,7 @@ const matchedKeysLabel = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 .key-name {
   font-size: 12px;
@@ -407,33 +441,6 @@ const matchedKeysLabel = computed(() => {
 }
 .rail-more-link {
   font-size: 12px;
-}
-.info-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  font-size: 12px;
-}
-.info-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 0;
-  border-bottom: 1px solid var(--ui-border-muted);
-}
-.info-row:last-child {
-  border-bottom: 0;
-}
-.info-row dt {
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.info-row dd {
-  margin: 0;
-  color: var(--ui-text-toned);
-  text-align: right;
 }
 .rail-danger-foot {
   display: flex;
@@ -459,5 +466,10 @@ const matchedKeysLabel = computed(() => {
     min-height: 36px;
     padding-inline: 4px;
   }
+}
+.rail-meta-props :deep(.prop-dd) {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-toned);
 }
 </style>

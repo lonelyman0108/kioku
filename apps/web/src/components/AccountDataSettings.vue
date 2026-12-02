@@ -30,6 +30,7 @@ import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
 import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
+import PropertyList, { type Property } from './ui/PropertyList.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
@@ -57,6 +58,19 @@ const builtAtText = computed(() => {
   if (!iso) return null
   return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
 })
+const profileProperties = computed<Property[][]>(() => [
+  [{ key: 'username', label: t('settings.account.username'), mono: true }],
+  [{ key: 'displayName', label: t('settings.account.displayName') }],
+])
+const languageProperties = computed<Property[][]>(() => [
+  [{ key: 'displayLanguage', label: t('settings.account.displayLanguage') }],
+  [{ key: 'instanceLanguage', label: t('settings.account.instanceLanguage') }],
+])
+const versionProperties = computed<Property[][]>(() => [
+  [{ key: 'currentVersion', label: t('settings.account.currentVersion') }],
+  [{ key: 'commit', label: t('settings.account.commit') }],
+  [{ key: 'builtAt', label: t('settings.account.builtAt') }],
+])
 
 function copyBuildInfo() {
   const raw = me.data.value?.version?.trim()
@@ -382,38 +396,36 @@ defineExpose({ onInstanceLocaleChange })
         :icon="icons.account"
         :level="2"
       />
-      <dl class="prop-list">
-        <div class="prop-row">
-          <dt class="prop-dt">{{ t('settings.account.username') }}</dt>
-          <dd class="prop-dd">
-            <span class="username-static font-mono">{{ me.data.value?.username ?? '—' }}</span>
-          </dd>
-        </div>
-        <div class="prop-row">
-          <dt class="prop-dt">
-            <label for="account-display-name">{{ t('settings.account.displayName') }}</label>
-          </dt>
-          <dd class="prop-dd">
-            <form class="profile-inline-form" @submit.prevent="saveProfile">
-              <UInput
-                id="account-display-name"
-                v-model="displayName"
-                :maxlength="DISPLAY_NAME_MAX"
-                class="min-w-0 flex-1"
-              />
-              <UButton
-                type="submit"
-                :icon="icons.check"
-                :loading="profileBusy"
-                :disabled="!profileDirty || !profileValid"
-                class="shrink-0 whitespace-nowrap"
-              >
-                {{ t('common.save') }}
-              </UButton>
-            </form>
-          </dd>
-        </div>
-      </dl>
+      <PropertyList
+        :groups="profileProperties"
+        density="compact"
+        stack="wide"
+        label-width="minmax(7.5rem, max-content)"
+      >
+        <template #username>
+          <span class="username-static">{{ me.data.value?.username ?? '—' }}</span>
+        </template>
+        <template #displayName>
+          <form class="profile-inline-form" @submit.prevent="saveProfile">
+            <UInput
+              id="account-display-name"
+              v-model="displayName"
+              :maxlength="DISPLAY_NAME_MAX"
+              :aria-label="t('settings.account.displayName')"
+              class="min-w-0 flex-1"
+            />
+            <UButton
+              type="submit"
+              :icon="icons.check"
+              :loading="profileBusy"
+              :disabled="!profileDirty || !profileValid"
+              class="shrink-0 whitespace-nowrap"
+            >
+              {{ t('common.save') }}
+            </UButton>
+          </form>
+        </template>
+      </PropertyList>
     </section>
 
     <!-- 语言与区域 -->
@@ -424,10 +436,14 @@ defineExpose({ onInstanceLocaleChange })
         :level="2"
       />
       <ReadFailureNote v-if="localeQuery.isError.value" :query="localeQuery" />
-      <dl class="prop-list">
-        <div class="prop-row prop-row-top">
-          <dt class="prop-dt prop-dt-top">{{ t('settings.account.displayLanguage') }}</dt>
-          <dd class="prop-dd space-y-1.5">
+      <PropertyList
+        :groups="languageProperties"
+        density="compact"
+        stack="wide"
+        label-width="minmax(7.5rem, max-content)"
+      >
+        <template #displayLanguage>
+          <div class="space-y-1.5">
             <SegmentedChoice
               :model-value="localePreference"
               :items="displayLocaleOptions"
@@ -436,11 +452,10 @@ defineExpose({ onInstanceLocaleChange })
               @update:model-value="onDisplayLocaleChange"
             />
             <p class="prop-note">{{ t('settings.account.displayLanguageHint') }}</p>
-          </dd>
-        </div>
-        <div class="prop-row prop-row-top">
-          <dt class="prop-dt prop-dt-top">{{ t('settings.account.instanceLanguage') }}</dt>
-          <dd class="prop-dd space-y-1.5">
+          </div>
+        </template>
+        <template #instanceLanguage>
+          <div class="space-y-1.5">
             <div class="locale-control-row">
               <USkeleton v-if="localeQuery.isPending.value" class="h-7 w-52" />
               <SegmentedChoice
@@ -457,9 +472,9 @@ defineExpose({ onInstanceLocaleChange })
               </span>
             </div>
             <p class="prop-note">{{ t('settings.account.instanceLanguageHint') }}</p>
-          </dd>
-        </div>
-      </dl>
+          </div>
+        </template>
+      </PropertyList>
     </section>
 
     <!-- 修改密码 -->
@@ -684,43 +699,40 @@ defineExpose({ onInstanceLocaleChange })
           </UButton>
         </template>
       </SectionHeading>
-      <dl class="prop-list">
-        <div class="prop-row">
-          <dt class="prop-dt">{{ t('settings.account.currentVersion') }}</dt>
-          <dd class="prop-dd version-value-row">
+      <PropertyList
+        :groups="versionProperties"
+        density="compact"
+        label-width="minmax(7.5rem, max-content)"
+      >
+        <template #currentVersion>
+          <div class="version-value-row">
             <code class="version-full font-mono">{{ versionDisplay.fullVersion }}</code>
             <span
               v-if="versionDisplay.badge && versionDisplay.badge !== versionDisplay.shortCommit"
               class="k-tag font-mono"
               :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
             >
-              {{ versionDisplay.badge }}
+              <span>{{ versionDisplay.badge }}</span>
             </span>
-          </dd>
-        </div>
-        <div class="prop-row">
-          <dt class="prop-dt">{{ t('settings.account.commit') }}</dt>
-          <dd class="prop-dd">
-            <code
-              v-if="versionDisplay.shortCommit"
-              class="version-full font-mono"
-              :title="fullCommit ?? versionDisplay.shortCommit"
-            >
-              {{ versionDisplay.shortCommit }}
-            </code>
-            <span v-else class="text-muted">—</span>
-          </dd>
-        </div>
-        <div class="prop-row">
-          <dt class="prop-dt">{{ t('settings.account.builtAt') }}</dt>
-          <dd class="prop-dd tabular-nums">
-            <time v-if="builtAtIso && builtAtText" :datetime="builtAtIso" :title="builtAtIso">
-              {{ builtAtText }}
-            </time>
-            <span v-else class="text-muted">—</span>
-          </dd>
-        </div>
-      </dl>
+          </div>
+        </template>
+        <template #commit>
+          <code
+            v-if="versionDisplay.shortCommit"
+            class="version-full font-mono"
+            :title="fullCommit ?? versionDisplay.shortCommit"
+          >
+            {{ versionDisplay.shortCommit }}
+          </code>
+          <span v-else class="text-muted">—</span>
+        </template>
+        <template #builtAt>
+          <time v-if="builtAtIso && builtAtText" :datetime="builtAtIso" :title="builtAtIso">
+            {{ builtAtText }}
+          </time>
+          <span v-else class="text-muted">—</span>
+        </template>
+      </PropertyList>
     </section>
 
     <ConsequenceModal
@@ -758,38 +770,6 @@ defineExpose({ onInstanceLocaleChange })
 </template>
 
 <style scoped>
-.prop-list {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-}
-.prop-row {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 14px;
-}
-.prop-row-top {
-  align-items: start;
-}
-.prop-row:last-child {
-  border-bottom: 0;
-}
-.prop-dt {
-  font-size: 13px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.prop-dt-top {
-  padding-top: 4px;
-}
-.prop-dd {
-  margin: 0;
-  min-width: 0;
-}
 .prop-note {
   margin: 0;
   font-size: 12px;
@@ -884,10 +864,6 @@ defineExpose({ onInstanceLocaleChange })
 }
 
 @media (max-width: 767.98px) {
-  .prop-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
   .device-row {
     flex-direction: column;
     align-items: stretch;

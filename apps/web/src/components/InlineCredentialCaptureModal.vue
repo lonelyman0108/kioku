@@ -89,6 +89,7 @@ const emit = defineEmits<{ saved: [result: InlineCredentialSavedPayload] }>()
 const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
+const slugBtnUi = { label: 'truncate' }
 const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
 
 // 仅查询凭据元数据用于重名校验与附加字段选择，绝不缓存明文
@@ -672,11 +673,12 @@ async function save() {
                 :variant="form.allowedRealms.includes(realm) ? 'solid' : 'outline'"
                 :icon="form.allowedRealms.includes(realm) ? icons.check : icons.realm"
                 :aria-pressed="form.allowedRealms.includes(realm)"
-                class="font-mono"
+                :label="realm"
+                :title="realm"
+                :ui="slugBtnUi"
+                class="max-w-full font-mono"
                 @click="toggleRealm(realm)"
-              >
-                {{ realm }}
-              </UButton>
+              />
               <div class="k-slug-add">
                 <UInput
                   v-model="customRealm"
@@ -849,6 +851,7 @@ async function save() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .custom-realm-input {
   width: 9rem;
