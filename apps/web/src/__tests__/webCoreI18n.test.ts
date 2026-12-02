@@ -16,7 +16,6 @@ import LocaleSwitch, {
 import SecretAlertBox from '../components/SecretAlertBox.vue'
 import { formatProbeMessage } from '../components/SettingsPaneShell.vue'
 import ListFilterBar from '../components/ui/ListFilterBar.vue'
-import ShortIdLine from '../components/ui/ShortIdLine.vue'
 import {
   confirmDiscardDraft,
   DISCARD_LOGOUT_OPTIONS,
@@ -385,10 +384,6 @@ describe('路由标题与语言切换组件三语渲染', () => {
     expect(filterHtml).toContain('placeholder="Filter…"')
     expect(filterHtml).toContain('aria-label="Clear search"')
     expect(filterHtml).toContain('Clear filters')
-
-    const shortIdHtml = await render(ShortIdLine, { value: 'm-ab2345' })
-    expect(shortIdHtml).toContain('Short ID')
-    expect(shortIdHtml).toContain('Copy')
 
     const alertHtml = await render(SecretAlertBox, {
       matches: [

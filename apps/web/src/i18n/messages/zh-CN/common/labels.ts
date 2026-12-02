@@ -69,9 +69,6 @@ export const zhCNCommonLabelsMessages = {
   'labels.dreamMode.cross_memory': '查重与关联',
   'labels.dreamMode.tidy': '规范整理',
 
-  'labels.dreamTrigger.scheduled': '定时整理',
-  'labels.dreamTrigger.manual': '手动整理',
-
   'labels.dreamOutcome.ok': '完成',
   'labels.dreamOutcome.partial': '部分失败',
   'labels.dreamOutcome.skipped': '无变更',
@@ -103,19 +100,6 @@ export const zhCNCommonLabelsMessages = {
   'labels.bootModeDesc.none': '仅在检索或提及相关主题时按需召回',
   'labels.bootModeDesc.index': '会话启动仅注入标题、概要与字数索引，适合长篇参考手册',
   'labels.bootModeDesc.full': '会话启动直接展开全文，适合简短跨会话规则（建议 1,200 字内）',
-
-  'labels.bootBucket.exact': '当前场景精准命中',
-  'labels.bootBucket.context': '环境与场域匹配',
-  'labels.bootBucket.global': '全局通用',
-
-  'labels.bootOmit.index': '目录常驻',
-  'labels.bootOmit.oversized': '超单条上限降级',
-  'labels.bootOmit.budget': '超预算降级',
-
-  'labels.bootExclude.realm_forbidden': '超出允许场域',
-  'labels.bootExclude.scene_conflict': '场景不匹配',
-  'labels.bootExclude.project_mismatch': '非当前项目',
-  'labels.bootExclude.expired': '已过期',
 
   'labels.credentialKind.login': '账号与密码',
   'labels.credentialKind.api': 'API 凭据',
@@ -184,10 +168,6 @@ export const zhCNCommonLabelsMessages = {
   'labels.callStatus.ok': '成功',
   'labels.callStatus.error': '失败',
   'labels.callStatus.cancelled': '已取消',
-
-  'labels.usageStatus.reported': '已上报',
-  'labels.usageStatus.partial': '部分上报',
-  'labels.usageStatus.missing': '未上报',
 
   'labels.errorCategory.auth': '鉴权失败',
   'labels.errorCategory.quota': '额度不足',

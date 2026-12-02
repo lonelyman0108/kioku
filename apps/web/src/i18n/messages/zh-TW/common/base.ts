@@ -40,13 +40,6 @@ export const zhTWCommonBaseMessages = {
   'locale.label': '語言',
   'locale.system': '跟隨瀏覽器',
   'locale.followSystem': '跟隨系統',
-  'locale.systemWithCurrent': '跟隨瀏覽器（{current}）',
-  'locale.zhCN': '简体中文',
-  'locale.zhTW': '繁體中文',
-  'locale.en': 'English',
-  'locale.instanceLabel': '執行個體預設語言',
-  'locale.instanceDescription': '用於背景整理、工作階段摘要與未指定語言的用戶端請求',
-  'locale.saved': '執行個體預設語言已更新',
   'locale.switchAria': '切換介面語言',
 
   'theme.label': '主題',

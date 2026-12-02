@@ -68,8 +68,7 @@
     overflow: hidden;
   }
 
-  .k-tag > span:not(.iconify):not([class*='k-icon']),
-  .k-tag-text {
+  .k-tag > span:not(.iconify):not([class*='k-icon']) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

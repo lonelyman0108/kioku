@@ -10,7 +10,6 @@ export const zhTWApiMessages = {
   'http.dbNotConfigured': '資料庫尚未設定',
   'http.dbUnavailable': '資料庫暫時無法連線',
   'http.invalidJson': '請求內容不是合法的 JSON',
-  'http.invalidParams': '請求參數不合法',
   'http.invalidCursor': '分頁參數無效，請從第一頁重新開始',
 
   'auth.unauthorized': '尚未登入',
@@ -21,8 +20,6 @@ export const zhTWApiMessages = {
   'auth.invalidCurrentPassword': '目前密碼不正確',
   'auth.sessionNotFound': '工作階段不存在',
   'auth.csrfBlocked': '已拒絕跨站請求',
-  'auth.invalidApiKey': '存取金鑰無效',
-  'auth.retryAfterSeconds': '請在 {seconds} 秒後重試',
   'auth.sessionExpired': '登入已過期，請重新登入',
   'auth.missingApiKey': '缺少存取金鑰',
   'auth.invalidOrRevokedApiKey': '存取金鑰無效或已撤銷',

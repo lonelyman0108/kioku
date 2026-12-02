@@ -329,7 +329,6 @@ export async function previewHygieneSweep(
   const dirtyTitles: HygieneSweepDirtyTitle[] = []
   const deterministicCandidates: HygieneSweepCandidate[] = []
   const suspectTruncated: HygieneSweepFlag[] = []
-  const suspectObsolete: HygieneSweepFlag[] = []
   const reasonSep = locale === 'en' ? '; ' : '；'
 
   for (const row of rows) {
@@ -433,7 +432,6 @@ export async function previewHygieneSweep(
     dirtyTitles,
     deterministicCandidates,
     suspectTruncated,
-    suspectObsolete,
     brokenLinks,
   }
 }

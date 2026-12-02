@@ -33,8 +33,6 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.sectionTruncated': '疑似残缺记忆',
   'organize.hygiene.sectionTruncatedDesc': '篇幅异常偏短，建议核对版本历史',
   'organize.hygiene.charCount': '{count} 字',
-  'organize.hygiene.sectionObsolete': '疑似过时记忆',
-  'organize.hygiene.sectionObsoleteDesc': '阶段性或已停用，建议核实更新',
   'organize.hygiene.sectionBrokenLinks': '悬空断链记忆',
   'organize.hygiene.sectionBrokenLinksDesc': '指向已删除或不存在的目标',
   'organize.hygiene.brokenLinksCount': '{count} 处断链',

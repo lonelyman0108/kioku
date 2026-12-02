@@ -1,5 +1,4 @@
 export const zhCNMemoriesPageMessages = {
-  'memories.pageTitle': '记忆',
   'memories.page.railTitle': '目录与状态',
   'memories.page.splitterLabel': '拖动调节列表与详情宽度',
   'memories.page.mainLabel': '记忆详情',

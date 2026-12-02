@@ -40,14 +40,6 @@ export const enCommonBaseMessages = {
   'locale.label': 'Language',
   'locale.system': 'Follow browser',
   'locale.followSystem': 'System',
-  'locale.systemWithCurrent': 'Follow browser ({current})',
-  'locale.zhCN': '简体中文',
-  'locale.zhTW': '繁體中文',
-  'locale.en': 'English',
-  'locale.instanceLabel': 'Instance default language',
-  'locale.instanceDescription':
-    'Used for background organization, session summaries, and client requests without a language header',
-  'locale.saved': 'Instance default language updated',
   'locale.switchAria': 'Switch display language',
 
   'theme.label': 'Theme',

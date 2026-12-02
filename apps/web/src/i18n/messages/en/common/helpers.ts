@@ -11,10 +11,6 @@ export const enCommonHelpersMessages = {
 
   'history.tab.diff': 'Changes',
   'history.tab.snapshot': 'Content',
-  'history.layout.unified': 'Unified',
-  'history.layout.split': 'Split',
-  'history.context.folded': 'Compact',
-  'history.context.full': 'Full',
   'history.source.all': 'All',
   'history.source.self': 'Owner',
   'history.source.agent': 'Agent',

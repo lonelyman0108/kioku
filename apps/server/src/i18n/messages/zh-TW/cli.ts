@@ -1,8 +1,6 @@
 import type { zhCNCliMessages } from '../zh-CN/cli'
 
 export const zhTWCliMessages = {
-  'cli.statusTitle': 'Kioku 服務狀態',
-  'cli.unknownCommand': '未知命令：{command}',
   'cli.invalidLocale': '不支援的語言參數：{value}（可選：zh-CN、zh-TW、en）',
   'cli.missingLocaleValue': '參數 {flag} 缺少語言值（可選：zh-CN、zh-TW、en）',
   'cli.ctlBoxTitle': 'Kioku · 伺服端維運',

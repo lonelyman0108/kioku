@@ -47,7 +47,7 @@ export interface ScheduledDreamPlan {
   pinnedFirst?: boolean | undefined
 }
 
-export function scheduledOptionsForMode(
+function scheduledOptionsForMode(
   mode: DreamMode,
   options?: { isCatchup?: boolean | undefined },
 ): ScheduledDreamPlan {

@@ -9,10 +9,6 @@ export const zhCNCommonHelpersMessages = {
 
   'history.tab.diff': '变更',
   'history.tab.snapshot': '正文',
-  'history.layout.unified': '单栏',
-  'history.layout.split': '双栏',
-  'history.context.folded': '精简',
-  'history.context.full': '完整',
   'history.source.all': '全部',
   'history.source.self': '本人',
   'history.source.agent': 'Agent',

@@ -19,7 +19,6 @@ import {
   DeviceAuthorizeRequest,
   DeviceUserCode,
   DisplayName,
-  DREAM_KINDS,
   EntryContent,
   EntryPatchInput,
   EntrySummary,
@@ -30,9 +29,6 @@ import {
   formatFirstIssue,
   getCredentialFieldLabel,
   getCredentialKindLabel,
-  getDreamKindName,
-  getHygieneFixLabel,
-  HYGIENE_SWEEP_FIX_KINDS,
   ImportSource,
   KeyName,
   KiokuExportBundle,
@@ -164,17 +160,7 @@ describe('语言常量与归一化', () => {
 })
 
 describe('契约枚举标签多语映射', () => {
-  it('覆盖全部整理建议类型、凭据模板类型/字段与结构检查修复项', () => {
-    for (const kind of DREAM_KINDS) {
-      const zhCN = getDreamKindName(kind, 'zh-CN')
-      const zhTW = getDreamKindName(kind, 'zh-TW')
-      const en = getDreamKindName(kind, 'en')
-      expect(zhCN.length).toBeGreaterThan(0)
-      expect(zhTW.length).toBeGreaterThan(0)
-      expect(en.length).toBeGreaterThan(0)
-      expect(HAS_CJK_RE.test(en), `dream kind ${kind}`).toBe(false)
-    }
-
+  it('覆盖全部凭据模板类型与字段', () => {
     for (const kind of CREDENTIAL_KINDS) {
       expect(getCredentialKindLabel(kind, 'zh-CN')).toBe(CREDENTIAL_TEMPLATES[kind].label)
       expect(getCredentialKindLabel(kind, 'zh-TW').length).toBeGreaterThan(0)
@@ -190,14 +176,6 @@ describe('契约枚举标签多语映射', () => {
         expect(HAS_CJK_RE.test(enField), `cred field ${kind}.${field.name}`).toBe(false)
       }
       expect(getCredentialFieldLabel(kind, 'custom_extra', 'en')).toBe('custom_extra')
-    }
-
-    for (const kind of HYGIENE_SWEEP_FIX_KINDS) {
-      expect(getHygieneFixLabel(kind, 'zh-CN').length).toBeGreaterThan(0)
-      expect(getHygieneFixLabel(kind, 'zh-TW').length).toBeGreaterThan(0)
-      const enFix = getHygieneFixLabel(kind, 'en')
-      expect(enFix.length).toBeGreaterThan(0)
-      expect(HAS_CJK_RE.test(enFix), `hygiene fix ${kind}`).toBe(false)
     }
   })
 })

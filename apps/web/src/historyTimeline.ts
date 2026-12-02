@@ -93,48 +93,6 @@ export const HISTORY_INSPECT_TABS: readonly {
   },
 ]
 
-export const HISTORY_DIFF_LAYOUTS: readonly {
-  value: 'unified' | 'split'
-  label: string
-  icon: string
-}[] = [
-  {
-    value: 'unified',
-    get label() {
-      return t('history.layout.unified')
-    },
-    icon: icons.unifiedDiff,
-  },
-  {
-    value: 'split',
-    get label() {
-      return t('history.layout.split')
-    },
-    icon: icons.splitPane,
-  },
-]
-
-export const HISTORY_DIFF_CONTEXTS: readonly {
-  value: 'folded' | 'full'
-  label: string
-  icon: string
-}[] = [
-  {
-    value: 'folded',
-    get label() {
-      return t('history.context.folded')
-    },
-    icon: icons.foldVertical,
-  },
-  {
-    value: 'full',
-    get label() {
-      return t('history.context.full')
-    },
-    icon: icons.unfoldVertical,
-  },
-]
-
 export const HISTORY_SOURCE_OPTIONS: readonly HistorySourceOption[] = [
   {
     value: 'all',

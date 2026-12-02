@@ -1,6 +1,4 @@
 export const zhCNCliMessages = {
-  'cli.statusTitle': 'Kioku 服务状态',
-  'cli.unknownCommand': '未知命令：{command}',
   'cli.invalidLocale': '不支持的语言参数：{value}（可选：zh-CN、zh-TW、en）',
   'cli.missingLocaleValue': '参数 {flag} 缺少语言值（可选：zh-CN、zh-TW、en）',
   'cli.ctlBoxTitle': 'Kioku · 服务端运维',

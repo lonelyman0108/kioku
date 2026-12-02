@@ -35,8 +35,6 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.sectionTruncated': '疑似殘缺記憶',
   'organize.hygiene.sectionTruncatedDesc': '篇幅異常偏短，建議核對版本歷史',
   'organize.hygiene.charCount': '{count} 字',
-  'organize.hygiene.sectionObsolete': '疑似過時記憶',
-  'organize.hygiene.sectionObsoleteDesc': '階段性或已停用，建議核實更新',
   'organize.hygiene.sectionBrokenLinks': '懸空斷鏈記憶',
   'organize.hygiene.sectionBrokenLinksDesc': '指向已刪除或不存在的目標',
   'organize.hygiene.brokenLinksCount': '{count} 處斷鏈',

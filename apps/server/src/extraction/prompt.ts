@@ -232,11 +232,3 @@ export function evaluateEpisodeResponse(
       : clipChars(inlineText(summary), 48)
   return { status: 'summary', data: { title, summary, facts, directives } }
 }
-
-export function parseEpisodeSummary(
-  raw: string,
-  locale: Locale = DEFAULT_LOCALE,
-): ParsedEpisodeSummary | null {
-  const evaluated = evaluateEpisodeResponse(raw, locale)
-  return evaluated.status === 'summary' ? evaluated.data : null
-}
