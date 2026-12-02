@@ -144,13 +144,19 @@ export const zhCNCredentialsMessages = {
   'credentials.form.customFieldKeyAria': '自定义字段键名',
   'credentials.form.fieldLoadingPlaceholder': '正在读取字段值…',
   'credentials.form.fieldKeepExistingPlaceholder': '留空保持原值',
+  'credentials.form.fieldClearRemovesPlaceholder': '留空将在保存时移除该字段',
   'credentials.form.fieldValuePlaceholder': '输入字段值',
   'credentials.form.fieldFallbackName': '字段',
   'credentials.form.fieldValueAria': '{field}值',
   'credentials.form.unloadedSecretRevealTitle': '输入新值或先通过「加载已有值」回填后可切换显示',
+  'credentials.form.multilineEmptyHideTitle': '输入内容后可切换隐藏',
+  'credentials.form.multilineMaskedMetaOne': '已隐藏 · 1 行',
+  'credentials.form.multilineMaskedMeta': '已隐藏 · {lines} 行',
   'credentials.form.fieldOptions': '选项',
   'credentials.form.editSecretHint':
     '未修改的机密字段留空即保持原值不变；可通过上方「加载已有值」回填后编辑。',
+  'credentials.form.editSecretLoadedHint':
+    '未改动的字段保持原值不变；已加载的字段若清空，保存时将移除该字段。',
 
   'credentials.fieldMenu.isDefaultRef': '当前为默认引用',
   'credentials.fieldMenu.setDefaultRef': '设为默认引用',

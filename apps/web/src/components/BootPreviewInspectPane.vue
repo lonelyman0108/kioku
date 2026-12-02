@@ -125,9 +125,9 @@ onBeforeUnmount(() => {
 
     <div class="inspect-scroll">
       <div class="inspect-inner">
-        <ReadFailureNote v-if="isError" :query="query" />
+        <ReadFailureNote v-if="isError" :query="query" :class="{ 'mb-3': Boolean(preview) }" />
 
-        <div v-else-if="pending && !preview" class="space-y-3">
+        <div v-if="pending && !preview" class="space-y-3">
           <USkeleton class="h-10 w-full" />
           <USkeleton class="h-16 w-full" />
           <USkeleton class="h-16 w-full" />

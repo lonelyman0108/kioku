@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   applyRevealedValuesToEditRows,
+  buildCredentialCreateFields,
   buildCredentialUpdateFields,
   buildKiokuRunCommand,
   canKeyAccessCredential,
   collectKnownRealms,
+  countTextLines,
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
@@ -14,7 +16,9 @@ import {
   formatCredentialPlaceholder,
   maskSecretSnippet,
   replaceMatchAtRange,
+  resolveVisibleCreateProblem,
   suggestCapturePreset,
+  validateCredentialCreateForm,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
@@ -116,6 +120,99 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     expect(plan.removeFields).toEqual(['username'])
     expect(plan.primaryField).toBe('url')
     expect(plan.fieldMeta.map((f) => f.name)).toEqual(['url', 'password', 'host'])
+  })
+
+  it('加载全部已有值后未改动的敏感字段保持原值，显式清空才进入 removeFields', () => {
+    const rows = makeInitialEditRows()
+    applyRevealedValuesToEditRows(rows, {
+      url: 'postgres://u:p@host/db',
+      host: 'host',
+      username: 'u',
+      password: 'p',
+    })
+
+    // 未改动任何值时，不写入 fieldsToSet 也不删除字段
+    const untouched = buildCredentialUpdateFields(dbCred, rows, 'url', credentialFieldLabel)
+    expect(untouched.fieldsToSet).toEqual({})
+    expect(untouched.removeFields).toEqual([])
+    expect(untouched.touchedFieldCount).toBe(0)
+
+    // 显式清空已加载的 password 字段 -> 移除 password，其余保留不变
+    rows[3]!.value = ''
+    const cleared = buildCredentialUpdateFields(dbCred, rows, 'url', credentialFieldLabel)
+    expect(cleared.fieldsToSet).toEqual({})
+    expect(cleared.removeFields).toEqual(['password'])
+    expect(cleared.fieldMeta.map((f) => f.name)).toEqual(['url', 'host', 'username'])
+  })
+
+  it('新建凭据在未触碰字段时不提前暴露红字校验错误，触碰或提交后才显错', () => {
+    const emptyRows = [{ name: 'value', value: '', preset: true }]
+    const validation = validateCredentialCreateForm({
+      hasMasterKey: true,
+      label: '',
+      slug: '',
+      scopeMode: 'unscoped',
+      allowedRealms: [],
+      rows: emptyRows,
+    })
+    expect(validation.firstProblem).toBeTruthy()
+    expect(
+      resolveVisibleCreateProblem(
+        validation,
+        { label: false, slug: false, realms: false, fields: false },
+        false,
+      ),
+    ).toBeNull()
+    expect(
+      resolveVisibleCreateProblem(
+        validation,
+        { label: true, slug: false, realms: false, fields: false },
+        false,
+      ),
+    ).toBe(validation.label)
+    expect(
+      resolveVisibleCreateProblem(
+        validation,
+        { label: false, slug: false, realms: false, fields: false },
+        true,
+      ),
+    ).toBe(validation.label)
+
+    // 缺少主密钥属于硬阻断，无论是否触碰都立即提示
+    const noKey = validateCredentialCreateForm({
+      hasMasterKey: false,
+      label: '',
+      slug: '',
+      scopeMode: 'unscoped',
+      allowedRealms: [],
+      rows: emptyRows,
+    })
+    expect(
+      resolveVisibleCreateProblem(
+        noKey,
+        { label: false, slug: false, realms: false, fields: false },
+        false,
+      ),
+    ).toBe(noKey.masterKey)
+
+    const built = buildCredentialCreateFields(
+      'ssh',
+      [
+        {
+          name: 'private_key',
+          label: '',
+          secret: true,
+          multiline: true,
+          value: 'line1\nline2\nline3',
+        },
+      ],
+      'private_key',
+      credentialFieldLabel,
+    )
+    expect(built.primaryField).toBe('private_key')
+    expect(built.fieldMeta[0]?.multiline).toBe(true)
+    expect(countTextLines('line1\nline2\nline3')).toBe(3)
+    expect(countTextLines('')).toBe(0)
   })
 })
 

@@ -2,6 +2,7 @@ import {
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_TEMPLATES,
   CredentialFieldName,
+  CredentialSlug,
   localizeContractMessage,
   normalizeSlugList,
   type ApiKeyView,
@@ -179,6 +180,139 @@ export function buildCredentialUpdateFields(
     effectiveFieldCount: fieldMeta.length,
     touchedFieldCount,
   }
+}
+
+export interface CredentialCreateValidation {
+  masterKey: string | null
+  label: string | null
+  slug: string | null
+  realms: string | null
+  fields: string | null
+  firstProblem: string | null
+}
+
+export interface CredentialCreateTouched {
+  label: boolean
+  slug: boolean
+  realms: boolean
+  fields: boolean
+}
+
+export function validateCredentialCreateForm(input: {
+  hasMasterKey: boolean
+  label: string
+  slug: string
+  scopeMode: 'scoped' | 'unscoped'
+  allowedRealms: readonly string[]
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'preset'>[]
+}): CredentialCreateValidation {
+  const masterKey = input.hasMasterKey ? null : t('credentials.validation.noMasterKeySave')
+  const label = input.label.trim() ? null : t('credentials.validation.labelRequired')
+  const slugCheck = CredentialSlug.safeParse(input.slug)
+  const slug = slugCheck.success
+    ? null
+    : slugCheck.error.issues[0]?.message
+      ? localizeContractMessage(slugCheck.error.issues[0].message, activeLocale.value)
+      : t('credentials.validation.slugInvalid')
+  const realms =
+    input.scopeMode === 'scoped' && !input.allowedRealms.length
+      ? t('credentials.validation.realmRequired')
+      : null
+
+  let fields: string | null = null
+  const seenNames = new Set<string>()
+  let effectiveFieldCount = 0
+  for (const row of input.rows) {
+    const cleanName = row.name.trim().toLowerCase()
+    const hasVal = row.value.length > 0
+    if (!hasVal && (row.preset || !cleanName)) continue
+    const nameCheck = CredentialFieldName.safeParse(cleanName)
+    if (!nameCheck.success) {
+      const msg = nameCheck.error.issues[0]?.message
+      fields = msg
+        ? localizeContractMessage(msg, activeLocale.value)
+        : t('credentials.validation.fieldKeyInvalid')
+      break
+    }
+    if (!hasVal) {
+      fields = t('credentials.validation.missingCustomFieldValue', { name: cleanName })
+      break
+    }
+    if (seenNames.has(cleanName)) {
+      fields = t('credentials.validation.duplicateFieldKey', { name: cleanName })
+      break
+    }
+    seenNames.add(cleanName)
+    effectiveFieldCount++
+  }
+  if (!fields && effectiveFieldCount === 0) {
+    fields = t('credentials.validation.atLeastOneField')
+  } else if (!fields && effectiveFieldCount > CREDENTIAL_FIELDS_MAX) {
+    fields = t('credentials.validation.maxFields', { max: CREDENTIAL_FIELDS_MAX })
+  }
+
+  const firstProblem = masterKey ?? label ?? slug ?? realms ?? fields
+  return { masterKey, label, slug, realms, fields, firstProblem }
+}
+
+// 新建凭据仅展示已触碰字段或提交尝试后的校验错误，避免打开空白表单即标红
+export function resolveVisibleCreateProblem(
+  validation: CredentialCreateValidation,
+  touched: CredentialCreateTouched,
+  submitAttempted: boolean,
+): string | null {
+  if (validation.masterKey) return validation.masterKey
+  if ((submitAttempted || touched.label) && validation.label) return validation.label
+  if ((submitAttempted || touched.slug) && validation.slug) return validation.slug
+  if ((submitAttempted || touched.realms) && validation.realms) return validation.realms
+  if ((submitAttempted || touched.fields) && validation.fields) return validation.fields
+  return null
+}
+
+export function buildCredentialCreateFields(
+  kind: CredentialKind,
+  rows: readonly Pick<
+    EditableCredentialFieldRow,
+    'name' | 'label' | 'secret' | 'multiline' | 'value'
+  >[],
+  requestedPrimaryField: string,
+  resolveFieldLabel: (kind: CredentialKind, fieldName: string, explicitLabel?: string) => string,
+): {
+  fields: Record<string, string>
+  fieldMeta: CredentialFieldMeta[]
+  primaryField: string
+} {
+  const fields: Record<string, string> = {}
+  const fieldMeta: CredentialFieldMeta[] = []
+  for (const row of rows) {
+    const cleanName = row.name.trim().toLowerCase()
+    if (!cleanName || !row.value) continue
+    fields[cleanName] = row.value
+    fieldMeta.push({
+      name: cleanName,
+      label: row.label.trim() || resolveFieldLabel(kind, cleanName),
+      secret: row.secret,
+      ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
+    })
+  }
+  const normalizedPrimary = requestedPrimaryField.trim().toLowerCase()
+  const primaryField = Object.hasOwn(fields, normalizedPrimary)
+    ? normalizedPrimary
+    : fieldMeta[0]!.name
+  return { fields, fieldMeta, primaryField }
+}
+
+export function sameCredentialRealms(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean {
+  if (a === null && b === null) return true
+  if (a === null || b === null) return false
+  return normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
+}
+
+export function countTextLines(value: string): number {
+  return value ? value.split(/\r?\n/).length : 0
 }
 
 // 与服务端 access/scope.ts 保持一致的失败即拒绝判定，用于实时统计有权解析凭据的访问密钥数量

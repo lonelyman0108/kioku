@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { ModelKind, ReasoningEffort } from './settings'
+import { ModelKind, REASONING_EFFORTS } from './settings'
 
 export const MODEL_CALL_PURPOSES = [
   'embed_entry',
@@ -99,11 +99,40 @@ export const MODEL_RETRY_ATTEMPT_KINDS = ['retry', 'downgrade', 'expand'] as con
 export const ModelRetryAttemptKind = z.enum(MODEL_RETRY_ATTEMPT_KINDS)
 export type ModelRetryAttemptKind = z.infer<typeof ModelRetryAttemptKind>
 
+function safeEnum<const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) {
+  const allowed = new Set<string>(values)
+  return z.preprocess(
+    (v) => (v === null ? v : typeof v === 'string' && allowed.has(v) ? v : fallback),
+    z.enum(values),
+  )
+}
+
+function safeNullableEnum<const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number] | null,
+) {
+  const allowed = new Set<string>(values)
+  return z.preprocess(
+    (v) => (v == null ? null : typeof v === 'string' && allowed.has(v) ? v : fallback),
+    z.enum(values).nullable(),
+  )
+}
+
+const SafeModelCallSubStage = safeNullableEnum(MODEL_CALL_SUB_STAGES, null)
+const SafeModelCallTriggerSource = safeEnum(MODEL_CALL_TRIGGER_SOURCES, 'system')
+const SafeModelCallTaskKind = safeNullableEnum(MODEL_CALL_TASK_KINDS, null)
+const SafeReasoningEffort = safeNullableEnum(REASONING_EFFORTS, null)
+const SafeModelErrorCategory = safeEnum(MODEL_ERROR_CATEGORIES, 'unknown')
+const SafeNullableModelErrorCategory = safeNullableEnum(MODEL_ERROR_CATEGORIES, 'unknown')
+const SafeModelUsageStatus = safeEnum(MODEL_USAGE_STATUSES, 'missing')
+const SafeModelCostCurrency = safeNullableEnum(MODEL_COST_CURRENCIES, null)
+const SafeModelRetryAttemptKind = safeEnum(MODEL_RETRY_ATTEMPT_KINDS, 'retry')
+
 export const ModelRetryAttempt = z.object({
   attempt: z.number().int().min(1),
-  kind: ModelRetryAttemptKind,
+  kind: SafeModelRetryAttemptKind,
   httpStatus: z.number().int().nullable(),
-  errorCategory: ModelErrorCategory.nullable(),
+  errorCategory: SafeNullableModelErrorCategory,
   durationMs: z.number().int().min(0),
   promptTokens: z.number().int().min(0).nullable(),
   completionTokens: z.number().int().min(0).nullable(),
@@ -232,7 +261,7 @@ export const ModelUsageModelStat = z.object({
 export type ModelUsageModelStat = z.infer<typeof ModelUsageModelStat>
 
 export const ModelUsageErrorCategoryStat = z.object({
-  category: ModelErrorCategory,
+  category: SafeModelErrorCategory,
   count: z.number().int().min(0),
 })
 export type ModelUsageErrorCategoryStat = z.infer<typeof ModelUsageErrorCategoryStat>
@@ -307,24 +336,24 @@ export const ModelCallLogItem = z.object({
   id: z.string(),
   modelKind: ModelKind,
   purpose: ModelCallPurpose,
-  subStage: ModelCallSubStage.nullable(),
-  triggerSource: ModelCallTriggerSource,
-  taskKind: ModelCallTaskKind.nullable(),
+  subStage: SafeModelCallSubStage,
+  triggerSource: SafeModelCallTriggerSource,
+  taskKind: SafeModelCallTaskKind,
   baseUrlHost: z.string(),
   requestedModel: z.string(),
   responseModel: z.string().nullable(),
-  reasoningEffort: ReasoningEffort.nullable(),
+  reasoningEffort: SafeReasoningEffort,
   reasoningFallback: z.boolean(),
   isStream: z.boolean(),
   status: ModelCallStatus,
   httpStatus: z.number().int().nullable(),
-  errorCategory: ModelErrorCategory.nullable(),
+  errorCategory: SafeNullableModelErrorCategory,
   errorMessage: z.string().nullable(),
   attemptCount: z.number().int().min(1),
   durationMs: z.number().int().min(0),
   ttftMs: z.number().int().min(0).nullable(),
   finishReason: z.string().nullable(),
-  usageStatus: ModelUsageStatus,
+  usageStatus: SafeModelUsageStatus,
   promptTokens: z.number().int().min(0).nullable(),
   completionTokens: z.number().int().min(0).nullable(),
   totalTokens: z.number().int().min(0).nullable(),
@@ -335,7 +364,7 @@ export const ModelCallLogItem = z.object({
   inputChars: z.number().int().min(0),
   outputChars: z.number().int().min(0),
   estimatedCostMicros: z.number().int().min(0).nullable(),
-  costCurrency: ModelCostCurrency.nullable(),
+  costCurrency: SafeModelCostCurrency,
   entryShortIds: z.array(z.string()),
   dreamRunId: z.string().nullable(),
   jobId: z.string().nullable(),

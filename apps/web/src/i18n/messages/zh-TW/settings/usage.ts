@@ -82,6 +82,7 @@ export const zhTWSettingsUsageMessages = {
   'settings.usage.chartTitleCalls': '{label}：{calls} 次',
   'settings.usage.chartTitleErrors': '{label}：失敗 {count} 次',
   'settings.usage.loadingTrend': '正在載入趨勢資料…',
+  'settings.usage.loadTrendFailed': '讀取消耗趨勢失敗',
   'settings.usage.emptyTrend': '目前時間範圍與篩選條件下尚無消耗資料。',
   'settings.usage.chartAria': '模型呼叫消耗趨勢圖',
 

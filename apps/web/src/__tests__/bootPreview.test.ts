@@ -7,6 +7,7 @@ vi.mock('@nuxt/ui/composables', () => ({
   useToast: () => ({ add: vi.fn() }),
 }))
 
+import { NetworkError } from '../api/client'
 import BootPreviewBudgetPanel from '../components/BootPreviewBudgetPanel.vue'
 import BootPreviewInspectPane from '../components/BootPreviewInspectPane.vue'
 import BootPreviewSidebar from '../components/BootPreviewSidebar.vue'
@@ -514,5 +515,29 @@ describe('终端启动加载预览子组件渲染', () => {
     expect(unlimitedHtml).toContain('无客户端上限')
     expect(unlimitedHtml).toContain('无上限')
     expect(unlimitedHtml).toContain('maxlength="128"')
+  })
+
+  it('BootPreviewInspectPane 刷新失败时保留已有预览内容并独立展示错误提示', async () => {
+    const sample = makeSamplePreview()
+    const html = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(BootPreviewInspectPane, {
+            activeTab: 'expanded',
+            'onUpdate:activeTab': () => {},
+            preview: sample,
+            pending: false,
+            isError: true,
+            query: {
+              data: { value: sample },
+              error: { value: new NetworkError(new Error('offline')) },
+              isFetching: { value: false },
+              refetch: () => {},
+            },
+          }),
+      }),
+    )
+    expect(html).toContain('刷新失败')
+    expect(html).toContain('Kioku 架构约定')
   })
 })

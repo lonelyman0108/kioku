@@ -62,10 +62,7 @@ const emit = defineEmits<{
   open: [shortId: string]
 }>()
 
-function openLinkedEntry(shortId: string) {
-  open.value = false
-  emit('open', shortId)
-}
+const openLinkedEntry = (shortId: string) => ((open.value = false), emit('open', shortId))
 
 const router = useRouter()
 const toast = useToast()
@@ -374,17 +371,23 @@ async function confirmRestore() {
     }"
   >
     <template #body>
-      <div v-if="history.isError.value" class="p-6">
+      <div
+        v-if="history.isError.value"
+        :class="['shrink-0 px-6 pt-6', !history.data.value && 'pb-6']"
+      >
         <ReadFailureNote :query="history" />
       </div>
-      <div v-else-if="history.isPending.value" class="space-y-3 p-6">
+      <div v-if="history.isPending.value" class="space-y-3 p-6">
         <USkeleton v-for="n in 4" :key="n" class="h-14 w-full" />
       </div>
-      <div v-else-if="!items.length" class="p-6">
+      <div v-else-if="history.data.value && !items.length" class="p-6">
         <EmptyState :title="t('memories.history.empty')" />
       </div>
-
-      <div v-else class="history-workspace" :class="{ 'mobile-detail': mobileDetailOpen }">
+      <div
+        v-else-if="history.data.value"
+        class="history-workspace"
+        :class="{ 'mobile-detail': mobileDetailOpen }"
+      >
         <MemoryHistoryTimeline
           ref="timelineRef"
           v-model:search="filter.query"

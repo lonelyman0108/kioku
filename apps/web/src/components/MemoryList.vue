@@ -200,6 +200,14 @@ const displayItems = computed<readonly EntryListItem[]>(() => {
   return props.items
 })
 
+// 筛选或搜索变化后仅保留当前可见且可批选的勾选项，避免对视野外记忆误操作
+watch(displayItems, (list) => {
+  if (!selectedBatchIds.value.length) return
+  const visible = new Set(list.filter(isBatchEligible).map((item) => item.shortId))
+  const pruned = selectedBatchIds.value.filter((id) => visible.has(id))
+  if (pruned.length !== selectedBatchIds.value.length) selectedBatchIds.value = pruned
+})
+
 const batchEligibleCount = computed(() => displayItems.value.filter(isBatchEligible).length)
 const batchToggleMinCount = computed(() => (isEpisodeTab.value ? 1 : 2))
 

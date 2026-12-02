@@ -13,11 +13,12 @@ import type {
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch, type Ref } from 'vue'
+import { computed, nextTick, reactive, ref, useId, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useDebounced } from '../composables/useDebounced'
 import { useViewport } from '../composables/useViewport'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -55,9 +56,10 @@ import {
   parseUsageRangeQuery,
   readUsageQueryString,
   selectDefaultChartCurrency,
+  toPricingDraftRow,
   validatePricingDraft,
   type ModelUsageConfigSnapshot,
-  type PricingDraftRowInput,
+  type PricingDraftRow,
   type UsageChartMetric,
   type UsageKindFilter,
   type UsageSubTab,
@@ -180,7 +182,7 @@ const quickPill = ref<QuickPill>(
   readUsageQueryString(route.query.status) === 'error' ? 'error' : 'all',
 )
 const searchInput = ref('')
-const debouncedSearch = ref('')
+const debouncedSearch = useDebounced(searchInput, 240)
 const purposeFilter = ref<ModelCallPurpose | null>(
   (readUsageQueryString(route.query.purpose) as ModelCallPurpose | null) ?? null,
 )
@@ -232,19 +234,8 @@ const useCompactLogCards = computed(
   () => viewport.value.width < 1024 || usageCanvasWidth.value < 920,
 )
 
-let searchTimer: ReturnType<typeof setTimeout> | null = null
-watch(searchInput, (val) => {
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    const clean = val.trim()
-    if (debouncedSearch.value !== clean) {
-      debouncedSearch.value = clean
-      resetPagination()
-    }
-  }, 240)
-})
-onBeforeUnmount(() => {
-  if (searchTimer) clearTimeout(searchTimer)
+watch(debouncedSearch, () => {
+  resetPagination()
 })
 
 function collapseAllRows() {
@@ -902,18 +893,8 @@ function purposeShareText(totalTokens: number): string {
 }
 
 // ===== 单价与保留设置表单状态（基于已保存快照精确比对脏态） =====
-interface PricingDraftRow extends PricingDraftRowInput {
-  key: string
-  inputPerMillion: string
-  cachedInputPerMillion: string
-  outputPerMillion: string
-}
-
 let draftRowCounter = 0
-function nextRowKey(): string {
-  draftRowCounter += 1
-  return `pr-${draftRowCounter}`
-}
+const nextRowKey = () => `pr-${++draftRowCounter}`
 
 const savedConfigSnapshot = ref<ModelUsageConfigSnapshot | null>(null)
 const retentionDaysDraft = ref<ModelUsageRetentionDays>(30)
@@ -921,21 +902,8 @@ const capturePreviewDraft = ref(false)
 const previewHoursDraft = ref<number | null>(24)
 const pricingDraft = ref<PricingDraftRow[]>([])
 const savingConfig = ref(false)
-
-function toDraftRow(rule: ModelPricingRule): PricingDraftRow {
-  return {
-    key: nextRowKey(),
-    model: rule.model,
-    modelKind: rule.modelKind,
-    currency: rule.currency,
-    inputPerMillion: String(rule.inputPerMillion),
-    cachedInputPerMillion:
-      rule.cachedInputPerMillion === null || rule.cachedInputPerMillion === undefined
-        ? ''
-        : String(rule.cachedInputPerMillion),
-    outputPerMillion: rule.outputPerMillion === undefined ? '0' : String(rule.outputPerMillion),
-  }
-}
+const toDraftRow = (rule: ModelPricingRule): PricingDraftRow =>
+  toPricingDraftRow(rule, nextRowKey())
 
 const configChanges = computed(() =>
   savedConfigSnapshot.value
@@ -1238,7 +1206,7 @@ async function confirmPurgeLogs() {
           :fallback="u('loadOverviewFailed')"
         />
 
-        <template v-else>
+        <template v-if="overviewQuery.isPending.value || overviewQuery.data.value">
           <!-- 4 张 1px 墨线 KPI 卡片 -->
           <div class="kpi-grid tabular-nums">
             <article class="kpi-card">
@@ -1405,15 +1373,25 @@ async function confirmPurgeLogs() {
                 </span>
               </div>
 
+              <ReadFailureNote
+                v-if="timeseriesQuery.isError.value"
+                :query="timeseriesQuery"
+                :fallback="u('loadTrendFailed')"
+                size="xs"
+                class="mb-3"
+              />
               <div ref="chartStageRef" class="chart-stage">
-                <div v-if="timeseriesQuery.isPending.value" class="empty-cell">
+                <div
+                  v-if="timeseriesQuery.isPending.value && !timeseriesQuery.data.value"
+                  class="empty-cell"
+                >
                   {{ u('loadingTrend') }}
                 </div>
-                <div v-else-if="!chartHasData" class="empty-cell">
+                <div v-else-if="timeseriesQuery.data.value && !chartHasData" class="empty-cell">
                   {{ u('emptyTrend') }}
                 </div>
                 <svg
-                  v-else
+                  v-else-if="chartHasData"
                   class="trend-svg tabular-nums"
                   :viewBox="`0 0 ${svgW} ${svgH}`"
                   :style="{ height: `${svgH}px` }"
@@ -1787,7 +1765,7 @@ async function confirmPurgeLogs() {
           :fallback="u('loadLogsFailed')"
         />
 
-        <template v-else>
+        <template v-if="logsQuery.isPending.value || logsQuery.data.value">
           <!-- 移动端与窄容器：全宽紧凑日志卡片列表 + 卡内 100% 宽度手风琴展开 -->
           <div
             v-if="useCompactLogCards"
@@ -2158,7 +2136,10 @@ async function confirmPurgeLogs() {
           :fallback="u('loadConfigFailed')"
         />
 
-        <div v-else class="cfg-grid">
+        <div v-if="configQuery.isPending.value && !configQuery.data.value" class="space-y-4">
+          <USkeleton v-for="n in 2" :key="n" class="h-44 w-full" />
+        </div>
+        <div v-else-if="configQuery.data.value" class="cfg-grid">
           <!-- 左栏：保留期、排障内容预览与清空日志 -->
           <div class="k-card">
             <div class="k-card-head">

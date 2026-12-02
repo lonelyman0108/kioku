@@ -51,7 +51,7 @@ export function buildUserMenuGroups(options: {
 import type { CommandPaletteItem } from '@nuxt/ui'
 import { useKbd, useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { ApiError } from '../api/client'
@@ -65,6 +65,8 @@ import {
   confirmDiscard,
   DISCARD_LOGOUT_OPTIONS,
   hasUnsavedChanges,
+  restoreUnsavedSources,
+  snapshotUnsavedSources,
 } from '../composables/unsavedChanges'
 import { useColorPreference } from '../composables/useColorPreference'
 import { useConsoleSearch } from '../composables/useConsoleSearch'
@@ -262,13 +264,17 @@ async function logout() {
   if (logoutPending) return
   logoutPending = true
   try {
-    const hadUnsaved = hasUnsavedChanges.value
+    if (navOpen.value) {
+      navOpen.value = false
+      await nextTick()
+    }
+    const prevUnsaved = snapshotUnsavedSources()
     if (!(await confirmDiscard(DISCARD_LOGOUT_OPTIONS))) return
     try {
       await api.logout()
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
-        hasUnsavedChanges.value = hadUnsaved
+        restoreUnsavedSources(prevUnsaved)
         toast.add({
           title: err instanceof ApiError ? err.message : t('layout.logoutFailed'),
           color: 'error',
@@ -284,6 +290,7 @@ async function logout() {
     logoutPending = false
   }
 }
+
 provide(LOGOUT, logout)
 </script>
 

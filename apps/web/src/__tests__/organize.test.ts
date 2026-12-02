@@ -12,12 +12,15 @@ import {
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
   chunkBatchItems,
+  countSuggestionsByKind,
   formatBatchApplyToast,
   highestBootModeOfEntries,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   mergeBatchApplyResponses,
   orderSafeBatchItems,
+  parseInboxIdQuery,
+  parseInboxKindQuery,
   resolveInitialEditBootMode,
   runChunkedBatchApply,
   suggestionRiskLevel,
@@ -442,5 +445,25 @@ describe('手工编辑基线版本、合并保高位常驻与工作台状态安�
     expect(bootPayload.content).toBeUndefined()
     expect(bootPayload.expectedEntryVersions).toBeUndefined()
     expect(bootPayload.bootMode).toBe('index')
+  })
+
+  it('parseInboxKindQuery、parseInboxIdQuery 与 countSuggestionsByKind 正确解析与汇总', () => {
+    expect(parseInboxKindQuery('tidy')).toBe('tidy')
+    expect(parseInboxKindQuery('unknown')).toBe('all')
+    expect(parseInboxKindQuery(undefined)).toBe('all')
+
+    expect(parseInboxIdQuery('  s-1  ')).toBe('s-1')
+    expect(parseInboxIdQuery([' s-2 ', 's-3'])).toBe('s-2')
+    expect(parseInboxIdQuery('   ')).toBeNull()
+
+    const counts = countSuggestionsByKind([
+      { kind: 'tidy' },
+      { kind: 'tidy' },
+      { kind: 'merge_duplicates' },
+    ])
+    expect(counts.all).toBe(3)
+    expect(counts.tidy).toBe(2)
+    expect(counts.merge_duplicates).toBe(1)
+    expect(counts.link_entries).toBe(0)
   })
 })

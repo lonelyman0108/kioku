@@ -353,6 +353,28 @@ export interface PricingDraftRowInput {
   outputPerMillion: string | number
 }
 
+export interface PricingDraftRow extends PricingDraftRowInput {
+  key: string
+  inputPerMillion: string
+  cachedInputPerMillion: string
+  outputPerMillion: string
+}
+
+export function toPricingDraftRow(rule: ModelPricingRule, key: string): PricingDraftRow {
+  return {
+    key,
+    model: rule.model,
+    modelKind: rule.modelKind,
+    currency: rule.currency,
+    inputPerMillion: String(rule.inputPerMillion),
+    cachedInputPerMillion:
+      rule.cachedInputPerMillion === null || rule.cachedInputPerMillion === undefined
+        ? ''
+        : String(rule.cachedInputPerMillion),
+    outputPerMillion: rule.outputPerMillion === undefined ? '0' : String(rule.outputPerMillion),
+  }
+}
+
 export interface ModelUsageConfigDraft {
   retentionDays: ModelUsageRetentionDays
   capturePreview: boolean

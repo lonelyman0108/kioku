@@ -146,13 +146,19 @@ export const zhTWCredentialsMessages = {
   'credentials.form.customFieldKeyAria': '自訂欄位鍵名',
   'credentials.form.fieldLoadingPlaceholder': '正在讀取欄位值…',
   'credentials.form.fieldKeepExistingPlaceholder': '留空保持原值',
+  'credentials.form.fieldClearRemovesPlaceholder': '留空將在儲存時移除該欄位',
   'credentials.form.fieldValuePlaceholder': '輸入欄位值',
   'credentials.form.fieldFallbackName': '欄位',
   'credentials.form.fieldValueAria': '{field}值',
   'credentials.form.unloadedSecretRevealTitle': '輸入新值或先透過「載入已有值」回填後可切換顯示',
+  'credentials.form.multilineEmptyHideTitle': '輸入內容後可切換隱藏',
+  'credentials.form.multilineMaskedMetaOne': '已隱藏 · 1 行',
+  'credentials.form.multilineMaskedMeta': '已隱藏 · {lines} 行',
   'credentials.form.fieldOptions': '選項',
   'credentials.form.editSecretHint':
     '未修改的機密欄位留空即保持原值不變；可透過上方「載入已有值」回填後編輯。',
+  'credentials.form.editSecretLoadedHint':
+    '未改動的欄位保持原值不變；已載入的欄位若清空，儲存時將移除該欄位。',
 
   'credentials.fieldMenu.isDefaultRef': '目前為預設引用',
   'credentials.fieldMenu.setDefaultRef': '設為預設引用',
