@@ -75,7 +75,7 @@ onBeforeUnmount(() => {
     <SectionHeading :title="t('auth.dbUnavailable.title')" :level="1" :icon="icons.databaseZap" />
     <div class="mt-3 space-y-3">
       <p>{{ t('auth.dbUnavailable.description') }}</p>
-      <PropertyList v-if="facts.length" :groups="facts" />
+      <PropertyList v-if="facts.length" :groups="facts" density="compact" stack="never" />
       <p v-if="status?.database.source" class="text-muted">
         {{ t('auth.dbUnavailable.troubleshoot', { hint: lockedHint(status.database.source) }) }}
       </p>

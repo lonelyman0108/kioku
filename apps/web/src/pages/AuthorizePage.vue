@@ -134,6 +134,10 @@ const matchingCredentialCount = computed(() => {
   )
 })
 
+watch(codeInput, () => {
+  codeError.value = null
+})
+
 watch(customEnv, () => {
   customEnvError.value = null
 })
@@ -348,17 +352,21 @@ const outOfScopeFocusRealms = computed(() => {
   return focusRealms.value.filter((r) => !allowed.includes(r))
 })
 const selectedCount = computed(() => rows.value.filter((r) => r.selected).length)
+function rowKeyNameError(row: PlatformRow): string | null {
+  if (!row.selected) return null
+  const parsed = KeyName.safeParse(row.keyName)
+  if (parsed.success) return null
+  const rawMsg = parsed.error.issues[0]?.message
+  return rawMsg
+    ? localizeContractMessage(rawMsg, activeLocale.value)
+    : t('auth.authorize.keyNameMissing')
+}
+
 const validationProblem = computed(() => {
   if (!selectedCount.value) return t('auth.authorize.selectClientError')
   for (const row of rows.value) {
-    if (!row.selected) continue
-    const parsed = KeyName.safeParse(row.keyName)
-    if (!parsed.success) {
-      const rawMsg = parsed.error.issues[0]?.message
-      return rawMsg
-        ? localizeContractMessage(rawMsg, activeLocale.value)
-        : t('auth.authorize.keyNameMissing')
-    }
+    const err = rowKeyNameError(row)
+    if (err) return err
   }
   return null
 })
@@ -371,12 +379,20 @@ const requestFacts = computed<Property[][]>(() => {
         key: 'code',
         label: t('auth.authorize.codeLabel'),
         value: formatDeviceUserCode(userCode.value),
+        mono: true,
       },
       ...(info.value.clientName
         ? [{ key: 'machine', label: t('auth.authorize.factMachine'), value: info.value.clientName }]
         : []),
       ...(info.value.clientAddress
-        ? [{ key: 'addr', label: t('auth.authorize.factAddr'), value: info.value.clientAddress }]
+        ? [
+            {
+              key: 'addr',
+              label: t('auth.authorize.factAddr'),
+              value: info.value.clientAddress,
+              mono: true,
+            },
+          ]
         : []),
       {
         key: 'expires',
@@ -453,7 +469,7 @@ async function deny() {
     <template v-if="step === 'code'">
       <NoteLine v-if="notice" class="mt-4" tone="warning">{{ notice }}</NoteLine>
       <p class="mt-3 text-sm text-muted">{{ t('auth.authorize.codeIntro') }}</p>
-      <form class="mt-4 space-y-4" @submit.prevent="lookup">
+      <form class="mt-4 space-y-4" novalidate @submit.prevent="lookup">
         <UFormField :label="t('auth.authorize.codeLabel')" :error="codeError ?? undefined">
           <UInput
             v-model="codeInput"
@@ -461,11 +477,12 @@ async function deny() {
             :placeholder="t('auth.authorize.codePlaceholder')"
             class="w-full"
             :ui="{ base: 'font-mono uppercase tracking-widest' }"
+            autofocus
             autocomplete="off"
             autocapitalize="characters"
+            autocorrect="off"
             spellcheck="false"
             maxlength="24"
-            required
           />
         </UFormField>
         <UButton type="submit" size="lg" block :trailing-icon="icons.arrowRight" :loading="looking">
@@ -512,10 +529,10 @@ async function deny() {
         </template>
       </NoteLine>
 
-      <div class="mt-4 space-y-5">
-        <PropertyList :groups="requestFacts" />
+      <div class="mt-3 space-y-4">
+        <PropertyList :groups="requestFacts" density="compact" stack="never" />
 
-        <section class="space-y-2.5">
+        <section class="space-y-2">
           <SectionHeading
             :title="t('auth.authorize.targetsHeading')"
             :level="2"
@@ -524,23 +541,33 @@ async function deny() {
           <div
             v-for="row in rows"
             :key="row.runtimeFamily"
-            class="grid items-center gap-3 border-b border-default py-2.5 sm:grid-cols-[180px_minmax(0,1fr)]"
+            class="grid items-start gap-2.5 border-b border-default py-2 sm:grid-cols-[180px_minmax(0,1fr)]"
           >
-            <label class="flex cursor-pointer items-center gap-2 text-sm">
+            <label class="flex cursor-pointer items-center gap-2 pt-1.5 text-sm">
               <UCheckbox v-model="row.selected" />
               <RuntimeLabel :family="row.runtimeFamily" />
             </label>
-            <UInput
-              v-model="row.keyName"
-              :disabled="!row.selected"
-              :placeholder="t('auth.authorize.keyNamePlaceholder')"
-              class="w-full"
-              maxlength="64"
-            />
+            <div class="min-w-0 space-y-1">
+              <UInput
+                v-model="row.keyName"
+                :disabled="!row.selected"
+                :placeholder="t('auth.authorize.keyNamePlaceholder')"
+                :aria-label="
+                  t('auth.authorize.keyNameAria', { client: runtimeName(row.runtimeFamily) })
+                "
+                :color="rowKeyNameError(row) ? 'error' : undefined"
+                :aria-invalid="rowKeyNameError(row) ? 'true' : undefined"
+                class="w-full"
+                maxlength="64"
+              />
+              <p v-if="rowKeyNameError(row)" class="text-xs text-error" role="alert">
+                {{ rowKeyNameError(row) }}
+              </p>
+            </div>
           </div>
         </section>
 
-        <section class="space-y-3">
+        <section class="space-y-2.5">
           <SectionHeading
             :title="t('auth.authorize.envAndPermHeading')"
             :level="2"
@@ -724,7 +751,7 @@ async function deny() {
             </p>
           </div>
 
-          <div class="space-y-3 pt-1">
+          <div class="grid gap-3 pt-1 sm:grid-cols-2">
             <div class="space-y-1">
               <USwitch v-model="canWrite" :label="t('auth.authorize.canWrite')" />
               <p class="text-xs text-muted">
@@ -770,7 +797,7 @@ async function deny() {
           <span>{{ error ?? validationProblem }}</span>
         </p>
 
-        <div class="flex flex-wrap items-center justify-end gap-2 border-t border-default pt-4">
+        <div class="flex flex-wrap items-center justify-end gap-2 border-t border-default pt-3">
           <UButton
             type="button"
             color="neutral"
