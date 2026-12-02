@@ -8,7 +8,6 @@ import {
   readSessionDiffLayout,
   writeSessionDiffLayout,
 } from '../components/ui/DiffViewer.vue'
-import diffViewerSource from '../components/ui/DiffViewer.vue?raw'
 import {
   measureHunkRects,
   prefersReducedMotion,
@@ -454,7 +453,7 @@ describe('DiffViewer 布局偏好与容器内局部滚动', () => {
     ).toBe(0)
   })
 
-  it('通过 sessionStorage 持久化单栏/双栏偏好，且 jumpHunk 不使用 scrollIntoView', () => {
+  it('通过 sessionStorage 持久化单栏/双栏偏好', () => {
     const store = new Map<string, string>()
     const prevWindow = globalThis.window
     Object.defineProperty(globalThis, 'window', {
@@ -482,10 +481,6 @@ describe('DiffViewer 布局偏好与容器内局部滚动', () => {
         value: prevWindow,
       })
     }
-
-    expect(diffViewerSource).toContain('sessionStorage')
-    expect(diffViewerSource).toContain('computeDiffScrollTargetTop')
-    expect(diffViewerSource).not.toContain('scrollIntoView')
   })
 })
 

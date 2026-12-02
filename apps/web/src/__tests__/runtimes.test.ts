@@ -3,20 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-import runtimeIcon from '../components/RuntimeIcon.vue?raw'
 import RuntimeIcon from '../components/RuntimeIcon.vue'
 import RuntimeLabel from '../components/RuntimeLabel.vue'
 import { RUNTIME_OPTIONS, runtimeHint, runtimeName } from '../runtimes'
 
 describe('运行时选项与图标', () => {
-  it('每个契约里的运行时都有展示名称、短说明与轮廓图标', () => {
+  it('每个契约里的运行时都有展示名称、短说明与可渲染图标', async () => {
     expect(RUNTIME_OPTIONS.map((o) => o.value)).toEqual([...RUNTIME_FAMILIES])
     for (const family of RUNTIME_FAMILIES) {
       expect(runtimeName(family).length).toBeGreaterThan(0)
       expect(runtimeHint(family).length).toBeGreaterThan(0)
-      if (family !== 'generic') {
-        expect(runtimeIcon).toContain(`${family}:`)
-      }
+      const html = await renderToString(
+        createSSRApp({ render: () => h(RuntimeIcon, { family, size: 16 }) }),
+      )
+      expect(html).toContain('<svg')
     }
     expect(runtimeName('custom-cli')).toBe('custom-cli')
     expect(runtimeName('toString')).toBe('toString')
