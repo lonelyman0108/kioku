@@ -223,4 +223,20 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.neverRunPeriod': '尚未运行。',
   'organize.inbox.actionStartOrganize': '开始整理',
   'organize.inbox.actionProceed': '执行操作',
+  'organize.inbox.reorganizeAll': '重新整理全部',
+  'organize.inbox.confirmReorganizeAllTitle': '重新整理全部 {count} 条待确认建议？',
+  'organize.inbox.confirmReorganizeAllConsequence1':
+    '将移除当前全部 {count} 条待确认建议，并按现行语言与模型重新发起整理。',
+  'organize.inbox.confirmReorganizeAllConsequence2':
+    '原有记忆内容保持不变，重新生成的新建议将回到待确认队列。',
+  'organize.inbox.actionStartReorganize': '开始重新整理',
+  'organize.inbox.toastReorganizeStarted': '已移除 {count} 条待确认建议并开始重新整理',
+  'organize.inbox.toastReorganizeSingleStarted': '已移除此条建议并开始重新整理',
+  'organize.inbox.toastReorganizeQueued': '已移除 {count} 条待确认建议，重新整理已加入队列',
+  'organize.inbox.toastReorganizeSingleQueued': '已移除此条建议，重新整理已加入队列',
+  'organize.inbox.toastReorganizeCleanedOnly': '已移除 {count} 条失效待确认建议',
+  'organize.inbox.toastReorganizeNone': '当前暂无可重新整理的待确认建议',
+  'organize.inbox.toastReorganizeDeferred':
+    '已移除 {count} 条待确认建议，整理队列已满，相关记忆已保留待整理',
+  'organize.inbox.toastReorganizeFailed': '重新整理失败',
 } as const

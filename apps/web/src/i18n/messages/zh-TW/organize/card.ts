@@ -138,6 +138,8 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.decisionBarAria': '審校操作',
   'organize.card.recalculateShort': '重算',
   'organize.card.recalculateOnly': '僅重算此記憶',
+  'organize.card.reorganize': '重新整理',
+  'organize.card.reorganizeNeedModel': '請先在設定中啟用對話模型',
   'organize.card.editShort': '編輯',
   'organize.card.dismiss': '忽略',
   'organize.card.moreActionsAria': '更多審校操作',

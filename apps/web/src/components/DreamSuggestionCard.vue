@@ -59,6 +59,7 @@ import { entryRoute } from '../routes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import { formatRelative, formatShort, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import DreamSuggestionLinksList from './DreamSuggestionLinksList.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
@@ -80,6 +81,7 @@ const props = withDefaults(
     suggestion: DreamSuggestionView
     busy: boolean
     disabled?: boolean
+    reorganizing?: boolean
     layout?: 'card' | 'inspector'
     riskLevel?: 'high' | 'medium' | 'safe'
     position?: number
@@ -96,6 +98,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
+    reorganizing: false,
     layout: 'card',
     riskLevel: 'medium',
     position: 0,
@@ -118,6 +121,7 @@ const emit = defineEmits<{
   dirtyChange: [dirty: boolean]
   selectRelated: [id: string]
   recalculate: []
+  reorganize: [id: string]
 }>()
 
 const editing = ref(false)
@@ -159,9 +163,6 @@ const fmtNum = (n: number) => n.toLocaleString(intlLocale.value)
 const titleWithId = (title: string, shortId: string) =>
   t('organize.card.titleWithId', { title, shortId })
 const charCountText = (len: number) => t('organize.card.charCount', { count: fmtNum(len) })
-const selectLinkAria = (link: { targetTitle?: string | null; targetShortId: string }) =>
-  t('organize.card.selectLinkAria', { target: link.targetTitle || link.targetShortId })
-const anchorSectionText = (heading: string) => t('organize.card.anchorSection', { heading })
 const partCheckUi = {
   root: 'items-center',
   wrapper: 'w-auto',
@@ -205,6 +206,9 @@ const showReviseBar = computed(
 
 const reviseInstruction = ref('')
 const reviseBusy = ref(false)
+const actionLocked = computed(
+  () => props.busy || props.disabled || reviseBusy.value || props.reorganizing,
+)
 const reviseError = ref<string | null>(null)
 const revisedReason = ref<string | null>(null)
 const revisedEntryVersions = ref<number[] | null>(null)
@@ -610,6 +614,7 @@ onBeforeUnmount(() => {
 })
 
 function openEditor() {
+  if (actionLocked.value) return
   const s = props.suggestion
   const base = baseEntry.value
   const preferLatestBaseContent =
@@ -663,7 +668,7 @@ function discardDraft() {
 }
 
 function closeEditor() {
-  if (props.busy || props.disabled || reviseBusy.value) return
+  if (actionLocked.value) return
   editing.value = false
   revisedReason.value = null
   revisedEntryVersions.value = null
@@ -672,9 +677,9 @@ function closeEditor() {
 }
 
 async function requestCloseEditor() {
-  if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
+  if (!editing.value || actionLocked.value) return
   if (hasUnsavedDraft.value && !(await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS))) return
-  if (!editing.value || props.busy || props.disabled || reviseBusy.value) return
+  if (!editing.value || actionLocked.value) return
   closeEditor()
 }
 
@@ -1128,6 +1133,7 @@ const secretConfirmConsequences = computed<string[]>(() => {
 })
 
 function applyDirect() {
+  if (actionLocked.value) return
   const s = props.suggestion
   const base = baseEntry.value
   if (isLinkEntries.value) {
@@ -1183,7 +1189,7 @@ function applyDirect() {
 }
 
 function applyEdited() {
-  if (editValidationProblem.value) return
+  if (actionLocked.value || editValidationProblem.value) return
   const body = buildEditedSuggestionPayload(
     props.suggestion,
     {
@@ -1263,13 +1269,29 @@ const editDriftNotice = computed(() => {
   return t('organize.card.editDriftConflicted')
 })
 
+async function requestReorganize() {
+  if (!hasChatModel.value || actionLocked.value) return
+  if (hasUnsavedDraft.value) {
+    const ok = await confirmDiscardDraft(DISCARD_DRAFT_OPTIONS)
+    if (!ok || actionLocked.value) return
+    discardDraft()
+  }
+  emit('reorganize', props.suggestion.id)
+}
+
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
   const list: DropdownMenuItem[] = []
+  list.push({
+    label: t('organize.card.reorganize'),
+    icon: icons.refresh,
+    disabled: !hasChatModel.value || actionLocked.value,
+    onSelect: () => void requestReorganize(),
+  })
   if (canRecalculate.value && !isMarkStale.value && !isLinkEntries.value) {
     list.push({
       label: t('organize.card.deltaEdit'),
       icon: icons.edit,
-      disabled: props.busy || props.disabled || reviseBusy.value || isTargetDeleted.value,
+      disabled: actionLocked.value || isTargetDeleted.value,
       onSelect: () => openEditor(),
     })
   }
@@ -1277,7 +1299,7 @@ const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
     list.push({
       label: t('organize.card.dismiss'),
       icon: icons.cancel,
-      disabled: props.busy || props.disabled || reviseBusy.value,
+      disabled: actionLocked.value,
       onSelect: () => emit('dismiss', props.suggestion.id),
     })
   }
@@ -1289,7 +1311,6 @@ const vt = computed(() => {
   const check = integrity.value
   const delta = lengthDelta.value
   const sep = t('organize.card.listSep')
-  const colon = t('organize.card.colon')
   const backlinks = props.suggestion.affectedBacklinkCount ?? 0
   const secrets = suggestionSecretWarnings.value.length
   return {
@@ -1348,13 +1369,6 @@ const vt = computed(() => {
         ? t('organize.card.bootFullInjectDetail', { chars: fmtNum(base.content.length) })
         : bootModeDescriptions[currentBootMode.value],
     idxChars: base ? t('organize.card.charsParen', { count: fmtNum(base.content.length) }) : '',
-    linkCode: selectedProposedLinks.value
-      .map((l) => {
-        const label = l.relation?.trim() || l.targetTitle?.trim() || ''
-        const wiki = label ? `[[${l.targetShortId}|${label}]]` : `[[${l.targetShortId}]]`
-        return `+ - ${wiki}${l.reason?.trim() ? `${colon}${l.reason.trim()}` : ''}`
-      })
-      .join('\n'),
   }
 })
 
@@ -1363,25 +1377,19 @@ defineExpose({
   isReviseBusy: () => reviseBusy.value,
   hasUnsavedDraft: () => hasUnsavedDraft.value,
   canApplyDirect: () =>
-    !editing.value &&
-    !reviseBusy.value &&
-    !props.busy &&
-    !props.disabled &&
-    !isTargetDeleted.value &&
-    anyPartSelected.value,
+    !editing.value && !actionLocked.value && !isTargetDeleted.value && anyPartSelected.value,
   canOpenEditor: () =>
     !editing.value &&
-    !reviseBusy.value &&
-    !props.busy &&
-    !props.disabled &&
+    !actionLocked.value &&
     !isTargetDeleted.value &&
     !isMarkStale.value &&
     !isLinkEntries.value,
-  canCloseEditor: () => editing.value && !props.busy && !props.disabled && !reviseBusy.value,
+  canCloseEditor: () => editing.value && !actionLocked.value,
   applyDirect,
   openEditor,
   closeEditor,
   requestCloseEditor,
+  requestReorganize,
   discardDraft,
 })
 </script>
@@ -2011,64 +2019,14 @@ defineExpose({
 
           <!-- 补全双链 -->
           <template v-else-if="isLinkEntries && suggestion.proposedLinks?.length">
-            <ul class="link-checklist">
-              <li
-                v-for="link in suggestion.proposedLinks"
-                :key="link.targetShortId"
-                class="link-check-item"
-              >
-                <div class="link-check-label">
-                  <label class="link-check-hit" @click.stop>
-                    <UCheckbox
-                      :aria-label="selectLinkAria(link)"
-                      :model-value="selectedLinkShortIds.includes(link.targetShortId)"
-                      :disabled="busy"
-                      @update:model-value="toggleProposedLink(link.targetShortId)"
-                    />
-                  </label>
-                  <span class="link-check-body">
-                    <span class="link-check-top">
-                      <RouterLink
-                        :to="entryRoute(link.targetShortId)"
-                        class="link-target-link text-primary font-medium"
-                        :title="
-                          link.targetTitle
-                            ? titleWithId(link.targetTitle, link.targetShortId)
-                            : link.targetShortId
-                        "
-                      >
-                        {{ link.targetTitle || link.targetShortId }}
-                      </RouterLink>
-                      <span v-if="link.relation" class="k-tag is-info" :title="link.relation">
-                        <span>{{ link.relation }}</span>
-                      </span>
-                      <span v-if="link.anchorHeading" class="text-xs text-muted">{{
-                        anchorSectionText(link.anchorHeading)
-                      }}</span>
-                    </span>
-                    <p v-if="link.reason" class="link-reason">
-                      <WikiText
-                        :text="link.reason"
-                        :titles="knownTitles"
-                        :mark-missing="false"
-                        compact
-                      />
-                    </p>
-                  </span>
-                </div>
-              </li>
-            </ul>
-
-            <div class="link-write-preview">
-              <span class="sub-eyebrow">
-                <UIcon :name="icons.code" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.writePreview') }}</span>
-              </span>
-              <pre v-if="selectedProposedLinks.length" class="k-code-box link-preview-code">{{
-                vt.linkCode
-              }}</pre>
-              <p v-else class="skip-content-note">{{ t('organize.card.noLinksSelectedNote') }}</p>
-            </div>
+            <DreamSuggestionLinksList
+              :links="suggestion.proposedLinks"
+              :selected-short-ids="selectedLinkShortIds"
+              :known-titles="knownTitles"
+              :busy="busy"
+              show-write-preview
+              @toggle="toggleProposedLink"
+            />
           </template>
 
           <!-- 合并重复记忆 -->
@@ -2581,7 +2539,7 @@ defineExpose({
               :color="isMarkStale ? 'error' : 'primary'"
               :icon="primaryApplyIcon"
               :loading="busy"
-              :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
+              :disabled="actionLocked || isTargetDeleted || !anyPartSelected"
               class="shrink-0 whitespace-nowrap"
               @click="applyDirect"
             >
@@ -2601,7 +2559,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.refresh"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('recalculate')"
               >
@@ -2613,7 +2571,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.edit"
-                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                :disabled="actionLocked || isTargetDeleted"
                 class="shrink-0 whitespace-nowrap"
                 @click="openEditor"
               >
@@ -2625,7 +2583,7 @@ defineExpose({
                 color="neutral"
                 variant="ghost"
                 :icon="icons.cancel"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 class="shrink-0 whitespace-nowrap"
                 @click="emit('dismiss', suggestion.id)"
               >
@@ -2656,10 +2614,22 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.refresh"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 @click="emit('recalculate')"
               >
                 {{ t('organize.card.recalculateOnly') }}
+              </UButton>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.refresh"
+                :loading="reorganizing"
+                :disabled="!hasChatModel || actionLocked"
+                :title="!hasChatModel ? t('organize.card.reorganizeNeedModel') : undefined"
+                @click="requestReorganize"
+              >
+                {{ t('organize.card.reorganize') }}
               </UButton>
               <UButton
                 v-if="!isMarkStale && !isLinkEntries"
@@ -2667,7 +2637,7 @@ defineExpose({
                 color="neutral"
                 variant="outline"
                 :icon="icons.edit"
-                :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+                :disabled="actionLocked || isTargetDeleted"
                 @click="openEditor"
               >
                 <span>{{ t('organize.card.deltaEdit') }}</span>
@@ -2680,7 +2650,7 @@ defineExpose({
                 color="neutral"
                 variant="ghost"
                 :icon="icons.cancel"
-                :disabled="busy || disabled || reviseBusy"
+                :disabled="actionLocked"
                 @click="emit('dismiss', suggestion.id)"
               >
                 <span>{{ t('organize.card.dismiss') }}</span>
@@ -2695,7 +2665,7 @@ defineExpose({
               size="sm"
               :icon="icons.check"
               :loading="busy"
-              :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
+              :disabled="actionLocked || Boolean(editValidationProblem)"
               @click="applyEdited"
             >
               {{ t('organize.card.saveAndApply') }}
@@ -2705,7 +2675,7 @@ defineExpose({
               color="neutral"
               variant="ghost"
               :icon="icons.cancel"
-              :disabled="busy || disabled || reviseBusy"
+              :disabled="actionLocked"
               @click="requestCloseEditor"
             >
               <span>{{ t('organize.card.exitEdit') }}</span>
@@ -3039,59 +3009,15 @@ defineExpose({
         </div>
 
         <!-- 补全双链清单 -->
-        <div v-if="isLinkEntries && suggestion.proposedLinks?.length" class="card-links-wrap">
-          <span class="sub-eyebrow">
-            <UIcon :name="icons.links" class="k-icon-13" aria-hidden="true" />
-            <span>{{ t('organize.card.deltaLinks') }}</span>
-          </span>
-          <ul class="link-checklist">
-            <li
-              v-for="link in suggestion.proposedLinks"
-              :key="link.targetShortId"
-              class="link-check-item"
-            >
-              <div class="link-check-label">
-                <label class="link-check-hit" @click.stop>
-                  <UCheckbox
-                    :aria-label="selectLinkAria(link)"
-                    :model-value="selectedLinkShortIds.includes(link.targetShortId)"
-                    :disabled="busy"
-                    @update:model-value="toggleProposedLink(link.targetShortId)"
-                  />
-                </label>
-                <span class="link-check-body">
-                  <span class="link-check-top">
-                    <RouterLink
-                      :to="entryRoute(link.targetShortId)"
-                      class="link-target-link text-primary font-medium"
-                      :title="
-                        link.targetTitle
-                          ? titleWithId(link.targetTitle, link.targetShortId)
-                          : link.targetShortId
-                      "
-                    >
-                      {{ link.targetTitle || link.targetShortId }}
-                    </RouterLink>
-                    <span v-if="link.relation" class="k-tag is-info" :title="link.relation">
-                      <span>{{ link.relation }}</span>
-                    </span>
-                    <span v-if="link.anchorHeading" class="text-xs text-muted">{{
-                      anchorSectionText(link.anchorHeading)
-                    }}</span>
-                  </span>
-                  <p v-if="link.reason" class="link-reason">
-                    <WikiText
-                      :text="link.reason"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                  </p>
-                </span>
-              </div>
-            </li>
-          </ul>
-        </div>
+        <DreamSuggestionLinksList
+          v-if="isLinkEntries && suggestion.proposedLinks?.length"
+          :links="suggestion.proposedLinks"
+          :selected-short-ids="selectedLinkShortIds"
+          :known-titles="knownTitles"
+          :busy="busy"
+          show-header
+          @toggle="toggleProposedLink"
+        />
 
         <!-- 规范与精简分项勾选 -->
         <div
@@ -3367,7 +3293,7 @@ defineExpose({
           :color="isMarkStale ? 'error' : 'primary'"
           :icon="primaryApplyIcon"
           :loading="busy"
-          :disabled="disabled || reviseBusy || isTargetDeleted || !anyPartSelected"
+          :disabled="actionLocked || isTargetDeleted || !anyPartSelected"
           @click="applyDirect"
         >
           {{ primaryApplyLabel }}
@@ -3378,7 +3304,7 @@ defineExpose({
           color="neutral"
           variant="outline"
           :icon="icons.edit"
-          :disabled="busy || disabled || reviseBusy || isTargetDeleted"
+          :disabled="actionLocked || isTargetDeleted"
           @click="openEditor"
         >
           {{ t('organize.card.deltaEdit') }}
@@ -3388,7 +3314,7 @@ defineExpose({
           color="neutral"
           variant="ghost"
           :icon="icons.cancel"
-          :disabled="busy || disabled || reviseBusy"
+          :disabled="actionLocked"
           @click="emit('dismiss', suggestion.id)"
         >
           {{ t('organize.card.dismiss') }}
@@ -3399,7 +3325,7 @@ defineExpose({
           size="sm"
           :icon="icons.check"
           :loading="busy"
-          :disabled="disabled || reviseBusy || Boolean(editValidationProblem)"
+          :disabled="actionLocked || Boolean(editValidationProblem)"
           @click="applyEdited"
         >
           {{ t('organize.card.saveAndApply') }}
@@ -3409,7 +3335,7 @@ defineExpose({
           color="neutral"
           variant="ghost"
           :icon="icons.cancel"
-          :disabled="busy || disabled || reviseBusy"
+          :disabled="actionLocked"
           @click="requestCloseEditor"
         >
           {{ t('organize.card.exitEdit') }}
@@ -3765,60 +3691,6 @@ defineExpose({
 }
 .index-preview-title {
   font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-
-/* 双链清单（铺在亮纸面，以细线分隔） */
-.card-links-wrap,
-.link-write-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.link-checklist {
-  border-top: 1px solid var(--ui-border);
-}
-.link-check-item {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-.link-check-label {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.link-check-hit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  margin-top: 2px;
-  cursor: pointer;
-}
-.link-check-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-.link-check-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 14px;
-}
-.link-reason {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ui-text-toned);
-}
-.link-preview-code {
-  border-color: var(--ui-border-accented);
-  background: var(--ui-diff-add-bg);
-  font-size: 12.5px;
-  line-height: 1.6;
   color: var(--ui-text-highlighted);
 }
 
@@ -4278,16 +4150,6 @@ defineExpose({
   .meta-preview-toggle,
   .part-check {
     min-height: 36px;
-  }
-  .link-target-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-  }
-  .link-check-hit {
-    width: 36px;
-    height: 36px;
-    margin: -8px -4px -8px -8px;
   }
 }
 </style>

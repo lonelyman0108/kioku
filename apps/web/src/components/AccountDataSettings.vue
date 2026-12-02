@@ -9,6 +9,7 @@ import {
   localizeContractMessage,
   parseVersionDisplay,
   SUPPORTED_LOCALES,
+  type InboxResponse,
   type Locale,
   type LocalePreference,
   type SessionItem,
@@ -114,7 +115,16 @@ async function onInstanceLocaleChange(next: Locale) {
       queryClient.invalidateQueries({ queryKey: LOCALE_SETTINGS_KEY }),
       queryClient.invalidateQueries({ queryKey: ME_KEY }),
     ])
-    toast.add({ title: t('settings.account.instanceLanguageSaved'), color: 'success' })
+    const pendingCount = queryClient.getQueryData<InboxResponse>(['inbox'])?.pendingCount ?? 0
+    toast.add({
+      title: t('settings.account.instanceLanguageSaved'),
+      ...(pendingCount > 0
+        ? {
+            description: t('settings.account.instanceLanguagePendingHint', { count: pendingCount }),
+          }
+        : {}),
+      color: 'success',
+    })
   } catch (err) {
     toast.add({
       title: err instanceof ApiError ? err.message : t('settings.account.saveFailed'),
@@ -335,6 +345,8 @@ async function confirmKickOthers() {
     kickOthersBusy.value = false
   }
 }
+
+defineExpose({ onInstanceLocaleChange })
 </script>
 
 <template>

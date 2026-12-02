@@ -1,9 +1,12 @@
 import {
   dreamTaskSignature,
+  effectiveBootMode,
   type DreamCatchupPausedReason,
   type DreamMode,
   type DreamRunParams,
   type DreamState,
+  type DreamSuggestionView,
+  type ReorganizeSuggestionsResponse,
   type StandardPendingSummary,
   type TriggerDreamRequest,
 } from '@kioku/contracts'
@@ -11,7 +14,8 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from './i18n'
 import { icons } from './icons'
-import { dreamModeLabels } from './labels'
+import { bootModeLabels, dreamModeLabels } from './labels'
+import { baseEntryOfSuggestion, computeSuggestionIntegrity, hasSecretWarnings } from './organize'
 
 export const STANDARD_CATCHUP_MENU_THRESHOLD = 48
 
@@ -241,4 +245,164 @@ export function buildTidyMenuItems(options: {
     })
   }
   return [list]
+}
+
+export function formatReorganizeToast(
+  res: ReorganizeSuggestionsResponse,
+  single = false,
+): { title: string; description?: string; color: 'success' | 'neutral' | 'warning' } {
+  if (res.deletedCount === 0) {
+    return { title: t('organize.inbox.toastReorganizeNone'), color: 'neutral' }
+  }
+  if (!res.enqueued.length) {
+    return {
+      title: t('organize.inbox.toastReorganizeCleanedOnly', { count: res.deletedCount }),
+      color: 'neutral',
+    }
+  }
+  const anyStarted = res.enqueued.some(
+    (item) => item.result.started && item.result.status !== 'queued',
+  )
+  const anyQueued = res.enqueued.some(
+    (item) => item.result.started && item.result.status === 'queued',
+  )
+  if (!anyStarted && !anyQueued) {
+    const reason = res.enqueued.find((item) => item.result.reason)?.result.reason ?? undefined
+    return {
+      title: t('organize.inbox.toastReorganizeDeferred', { count: res.deletedCount }),
+      ...(reason ? { description: reason } : {}),
+      color: 'warning',
+    }
+  }
+  if (anyStarted) {
+    return {
+      title: single
+        ? t('organize.inbox.toastReorganizeSingleStarted')
+        : t('organize.inbox.toastReorganizeStarted', { count: res.deletedCount }),
+      color: 'success',
+    }
+  }
+  return {
+    title: single
+      ? t('organize.inbox.toastReorganizeSingleQueued')
+      : t('organize.inbox.toastReorganizeQueued', { count: res.deletedCount }),
+    color: 'success',
+  }
+}
+
+export function suggestionTargetTitle(s: DreamSuggestionView): string {
+  const base = baseEntryOfSuggestion(s)
+  if (s.kind === 'distill_episode') {
+    return s.proposedTitle?.trim() || base?.title || t('organize.inbox.untitledMemory')
+  }
+  return base?.title || s.proposedTitle?.trim() || t('organize.inbox.untitledMemory')
+}
+
+function hasSuggestionSummaryDiff(s: DreamSuggestionView): boolean {
+  const proposed = s.proposedSummary
+  if (proposed === undefined || proposed === null) return false
+  const base = baseEntryOfSuggestion(s)
+  return proposed.trim() !== (base?.summary?.trim() ?? '')
+}
+
+function hasSuggestionTitleDiff(s: DreamSuggestionView): boolean {
+  if (s.kind === 'distill_episode') return false
+  const base = baseEntryOfSuggestion(s)
+  const proposed = s.proposedTitle?.trim() ?? ''
+  return Boolean(proposed && base && proposed !== base.title)
+}
+
+function suggestionContentDelta(s: DreamSuggestionView): {
+  changed: boolean
+  pct: number
+  label: string | null
+} {
+  const base = baseEntryOfSuggestion(s)
+  const next = s.proposedContent
+  if (!base || next === null || next === base.content) {
+    return { changed: false, pct: 0, label: null }
+  }
+  const before = base.content.length
+  const after = next.length
+  if (before === 0) return { changed: true, pct: 0, label: t('organize.inbox.deltaAdjustBody') }
+  const pct = Math.round(((after - before) / before) * 100)
+  if (pct <= -5) {
+    return {
+      changed: true,
+      pct,
+      label: t('organize.inbox.deltaShrinkPct', { pct: Math.abs(pct) }),
+    }
+  }
+  if (pct >= 5) {
+    return { changed: true, pct, label: t('organize.inbox.deltaExpandPct', { pct }) }
+  }
+  return { changed: true, pct, label: t('organize.inbox.deltaAdjustBody') }
+}
+
+export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
+  if (s.kind === 'adjust_boot_mode' && baseEntryOfSuggestion(s) && s.proposedBootMode) {
+    const base = baseEntryOfSuggestion(s)!
+    return t(
+      hasSuggestionSummaryDiff(s)
+        ? 'organize.inbox.impactBootModeWithSummary'
+        : 'organize.inbox.impactBootMode',
+      {
+        from: bootModeLabels[effectiveBootMode(base)],
+        to: bootModeLabels[s.proposedBootMode],
+      },
+    )
+  }
+  if (s.kind === 'link_entries') {
+    const count = s.proposedLinks?.length ?? 0
+    const first = s.proposedLinks?.[0]
+    const title = first?.targetTitle || first?.targetShortId || ''
+    if (!title) return t('organize.inbox.impactLinksBare', { count })
+    return count > 1
+      ? t('organize.inbox.impactLinksMany', { count, title })
+      : t('organize.inbox.impactLinksOne', { title })
+  }
+  if (s.kind === 'merge_duplicates') {
+    const backlinks = s.affectedBacklinkCount ?? 0
+    return backlinks > 0
+      ? t('organize.inbox.impactMergeWithBacklinks', { count: s.entries.length, backlinks })
+      : t('organize.inbox.impactMerge', { count: s.entries.length })
+  }
+  if (s.kind === 'distill_episode') {
+    return s.proposedContent
+      ? t('organize.inbox.impactDistillWithChars', {
+          count: s.entries.length,
+          chars: s.proposedContent.length.toLocaleString(),
+        })
+      : t('organize.inbox.impactDistill', { count: s.entries.length })
+  }
+  if (s.kind === 'mark_stale') return s.reason || t('organize.inbox.impactMarkStale')
+  if (hasSecretWarnings(s)) {
+    return t('organize.inbox.impactSecretWarnings', { count: s.secretWarnings!.length })
+  }
+  const integ = computeSuggestionIntegrity(s)
+  if (integ && (integ.missingLinks.length > 0 || integ.missingCreds.length > 0)) {
+    return t('organize.inbox.impactMissingRefs')
+  }
+  const body = suggestionContentDelta(s)
+  if (integ?.severeShrink) {
+    return t('organize.inbox.impactSevereShrink', { pct: Math.abs(body.pct) })
+  }
+  const bits: string[] = []
+  if (hasSuggestionTitleDiff(s)) {
+    bits.push(
+      t(s.kind === 'tidy' ? 'organize.inbox.impactTidyTitle' : 'organize.inbox.impactUpdateTitle'),
+    )
+  }
+  if (body.label) bits.push(body.label)
+  if (hasSuggestionSummaryDiff(s)) bits.push(t('organize.inbox.impactUpdateSummary'))
+  if (s.archivedNotes?.length) {
+    bits.push(t('organize.inbox.impactArchiveNotes', { count: s.archivedNotes.length }))
+  }
+  return bits.length
+    ? bits.join(' · ')
+    : t(
+        s.kind === 'tidy'
+          ? 'organize.inbox.impactTidyFallback'
+          : 'organize.inbox.impactUpdateFallback',
+      )
 }

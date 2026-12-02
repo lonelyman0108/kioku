@@ -368,12 +368,16 @@ export function resolveStandardRunPlan(
 ): StandardRunPlan {
   if (options.targetShortIds?.length) {
     const maxCalls = Math.min(
-      20,
-      Math.max(DEFAULT_STANDARD_MAX_CALLS, Math.ceil(options.targetShortIds.length / 5)),
+      STANDARD_DRAIN_MAX_CALLS,
+      Math.max(DEFAULT_STANDARD_MAX_CALLS, Math.ceil(options.targetShortIds.length / 4)),
+    )
+    const maxSubcalls = Math.min(
+      STANDARD_DRAIN_MAX_SUBCALLS,
+      Math.max(MAX_STANDARD_SUBCALLS_PER_RUN, maxCalls * 2),
     )
     return {
       maxCalls,
-      maxSubcalls: Math.max(MAX_STANDARD_SUBCALLS_PER_RUN, maxCalls),
+      maxSubcalls,
       itemLimit: undefined,
       softWallMs: undefined,
       plannedTotal: totalUnchecked,
