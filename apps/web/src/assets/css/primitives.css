@@ -360,5 +360,13 @@
     .k-micro-tab {
       min-height: 36px;
     }
+
+    .k-touch-36 {
+      min-height: 36px;
+    }
+
+    .k-touch-44 {
+      min-height: 44px;
+    }
   }
 }

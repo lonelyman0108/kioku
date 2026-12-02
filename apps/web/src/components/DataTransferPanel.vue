@@ -977,7 +977,7 @@ const previewSummaryStats = computed(() => {
                 :disabled="applyBusy || visibleSelectableItems.length === 0"
                 size="sm"
                 :label="tt('selectEntriesLabel', { count: willImportEntriesCount })"
-                class="preview-select-all tabular-nums"
+                class="preview-select-all k-touch-36 tabular-nums"
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
@@ -1025,7 +1025,7 @@ const previewSummaryStats = computed(() => {
               class="preview-row"
               :class="{ muted: item.skippedReason !== null }"
             >
-              <label class="row-check">
+              <label class="row-check k-touch-44">
                 <UCheckbox
                   :model-value="itemChecked(item.key)"
                   :disabled="item.skippedReason !== null || applyBusy"
@@ -1263,14 +1263,6 @@ const previewSummaryStats = computed(() => {
 @media (max-width: 767.98px) {
   .export-mode-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (pointer: coarse) {
-  .preview-select-all {
-    min-height: 36px;
-  }
-  .row-check {
-    min-height: 44px;
   }
 }
 </style>

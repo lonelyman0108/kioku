@@ -373,7 +373,7 @@ defineExpose({ scrollToEvent })
           'is-focused': focusEventId === item.id,
         }"
       >
-        <button type="button" class="timeline-select" @click="emit('select', item)">
+        <button type="button" class="timeline-select k-touch-44" @click="emit('select', item)">
           <div class="tl-top">
             <span class="tl-badges">
               <UIcon
@@ -701,9 +701,6 @@ defineExpose({ scrollToEvent })
   }
 }
 @media (pointer: coarse) {
-  .timeline-select {
-    min-height: 44px;
-  }
   .tl-pin-base.is-pinned {
     min-height: 36px;
     padding: 4px 10px;

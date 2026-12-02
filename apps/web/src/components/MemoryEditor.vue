@@ -53,8 +53,6 @@ import {
   bootModeLabels,
   credentialFieldLabel,
   envDisplayName,
-  eventTypeIcons,
-  eventTypeLabels,
 } from '../labels'
 import {
   buildCredentialLinks,
@@ -100,6 +98,7 @@ import InlineCredentialCaptureModal, {
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
 import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
+import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
@@ -2952,47 +2951,12 @@ defineExpose({
                       <span>{{ te('recentEvolutionCount', { count: recentHistory.length }) }}</span>
                     </span>
                   </summary>
-                  <ol class="evolution-list">
-                    <li v-for="ev in recentHistory" :key="ev.id">
-                      <div
-                        role="button"
-                        tabindex="0"
-                        class="evolution-row"
-                        @click="openHistory(ev.id)"
-                        @keydown.enter.self="openHistory(ev.id)"
-                        @keydown.space.prevent.self="openHistory(ev.id)"
-                      >
-                        <span class="evolution-meta">
-                          <span v-if="ev.version !== null" class="font-mono">
-                            {{ te('version', { version: ev.version }) }}
-                          </span>
-                          <span v-else>{{ eventTypeLabels[ev.eventType] }}</span>
-                          <span>{{ formatHistoryActorLabel(ev.actor, ev.actorMeta) }}</span>
-                          <time
-                            :datetime="ev.occurredAt ?? ev.createdAt"
-                            :title="formatTime(ev.occurredAt ?? ev.createdAt)"
-                          >
-                            {{ formatRelative(ev.occurredAt ?? ev.createdAt) }}
-                          </time>
-                        </span>
-                        <span class="evolution-body">
-                          <UIcon
-                            :name="eventTypeIcons[ev.eventType]"
-                            class="k-icon-13 k-icon-muted evolution-event-icon"
-                            aria-hidden="true"
-                          />
-                          <span class="evolution-text">
-                            <WikiText
-                              :text="ev.changeSummary?.trim() || eventTypeLabels[ev.eventType]"
-                              :titles="resolvedTitles"
-                              compact
-                              @open="emit('open', $event)"
-                            />
-                          </span>
-                        </span>
-                      </div>
-                    </li>
-                  </ol>
+                  <MemoryEvolutionList
+                    :items="recentHistory"
+                    :titles="resolvedTitles"
+                    @open-history="openHistory"
+                    @open-entry="emit('open', $event)"
+                  />
                 </details>
 
                 <EntryLinksPanel
@@ -3124,43 +3088,14 @@ defineExpose({
                     v-if="railHistoryOnly || railHistoryExpanded"
                     :class="{ 'k-disclosure-body rail-disclosure-body': !railHistoryOnly }"
                   >
-                    <ol :id="railHistoryListId" class="rail-history-list">
-                      <li v-for="ev in railHistory" :key="ev.id">
-                        <div
-                          role="button"
-                          tabindex="0"
-                          class="rail-history-btn"
-                          @click="openHistory(ev.id)"
-                          @keydown.enter.self="openHistory(ev.id)"
-                          @keydown.space.prevent.self="openHistory(ev.id)"
-                        >
-                          <span class="rail-history-meta">
-                            <span v-if="ev.version !== null" class="font-mono">
-                              {{ te('version', { version: ev.version }) }}
-                            </span>
-                            <span v-else>{{ eventTypeLabels[ev.eventType] }}</span>
-                            <time :datetime="ev.occurredAt ?? ev.createdAt">
-                              {{ formatRelative(ev.occurredAt ?? ev.createdAt) }}
-                            </time>
-                          </span>
-                          <span class="rail-history-body">
-                            <UIcon
-                              :name="eventTypeIcons[ev.eventType]"
-                              class="k-icon-12 k-icon-muted rail-history-icon"
-                              aria-hidden="true"
-                            />
-                            <span class="rail-history-text">
-                              <WikiText
-                                :text="ev.changeSummary?.trim() || eventTypeLabels[ev.eventType]"
-                                :titles="resolvedTitles"
-                                compact
-                                @open="emit('open', $event)"
-                              />
-                            </span>
-                          </span>
-                        </div>
-                      </li>
-                    </ol>
+                    <MemoryEvolutionList
+                      :list-id="railHistoryListId"
+                      :items="railHistory"
+                      :titles="resolvedTitles"
+                      compact
+                      @open-history="openHistory"
+                      @open-entry="emit('open', $event)"
+                    />
                   </div>
                 </section>
               </div>
@@ -3750,8 +3685,7 @@ defineExpose({
   font-size: 12px;
   cursor: pointer;
 }
-.outline-list,
-.rail-history-list {
+.outline-list {
   display: flex;
   flex-direction: column;
 }
@@ -3775,46 +3709,6 @@ defineExpose({
 }
 .outline-btn:hover .k-count {
   color: var(--ui-text-muted);
-}
-.rail-history-btn {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 6px 2px;
-  border-bottom: 1px solid var(--ui-border-muted);
-  text-align: left;
-  cursor: pointer;
-}
-.rail-history-btn:hover {
-  background: var(--ui-bg-elevated);
-}
-.rail-history-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.rail-history-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 5px;
-}
-.rail-history-icon {
-  margin-top: 3px;
-}
-.rail-history-text {
-  min-width: 0;
-  flex: 1;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--ui-text);
 }
 .meta-strip {
   margin-bottom: 18px;
@@ -3901,46 +3795,6 @@ defineExpose({
 }
 .recent-evolution[open] .evolution-chevron {
   transform: rotate(90deg);
-}
-.evolution-list {
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.evolution-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--ui-border-muted);
-  text-align: left;
-  cursor: pointer;
-}
-.evolution-row:hover {
-  background: var(--ui-bg-elevated);
-}
-.evolution-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.evolution-body {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.evolution-event-icon {
-  margin-top: 3px;
-}
-.evolution-text {
-  min-width: 0;
-  flex: 1;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ui-text);
 }
 .edit-toolbar {
   display: flex;

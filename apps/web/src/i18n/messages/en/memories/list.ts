@@ -125,6 +125,5 @@ export const enMemoriesListMessages = {
   'memories.projectPicker.moreButton': 'More projects ({count})',
   'memories.projectPicker.searchPlaceholder': 'Filter projects…',
   'memories.projectPicker.searchAria': 'Filter projects',
-  'memories.projectPicker.listAria': 'Project list',
   'memories.projectPicker.empty': 'No matching projects',
 } as const satisfies Record<keyof typeof zhCNMemoriesListMessages, string>

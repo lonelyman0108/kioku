@@ -35,18 +35,16 @@ export function baseEntryOfSuggestion(s: DreamSuggestionView) {
   return s.entries[0] ?? null
 }
 
-export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureIntegrity | null {
-  if (
-    s.kind === 'distill_episode' ||
-    s.kind === 'mark_stale' ||
-    s.kind === 'link_entries' ||
-    s.kind === 'adjust_boot_mode'
-  ) {
-    return null
-  }
+export function computeSuggestionContentIntegrity(
+  s: DreamSuggestionView,
+  next: string,
+  options?: { distillBefore?: string },
+): CaptureIntegrity | null {
   const base = baseEntryOfSuggestion(s)
-  const next = s.proposedContent
-  if (!base || next === null) return null
+  if (!base) return null
+  if (s.kind === 'distill_episode') {
+    return checkCaptureIntegrity(options?.distillBefore ?? '', next)
+  }
   if (s.kind === 'merge_duplicates' && s.entries.length > 1) {
     const mergedSelfIds = new Set(s.entries.map((e) => e.shortId))
     const linksBeforeSet = new Set<string>()
@@ -79,6 +77,19 @@ export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureInteg
     }
   }
   return checkCaptureIntegrity(base.content, next)
+}
+
+export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureIntegrity | null {
+  if (
+    s.kind === 'distill_episode' ||
+    s.kind === 'mark_stale' ||
+    s.kind === 'link_entries' ||
+    s.kind === 'adjust_boot_mode'
+  ) {
+    return null
+  }
+  if (s.proposedContent === null) return null
+  return computeSuggestionContentIntegrity(s, s.proposedContent)
 }
 
 export function hasSuggestionIntegrityAlert(s: DreamSuggestionView): boolean {

@@ -1,23 +1,15 @@
 <script setup lang="ts">
 import {
   BOOT_MODES,
-  CHANGE_SUMMARY_MAX,
   ChangeSummary,
-  checkCaptureIntegrity,
-  DISCLOSURE_MAX,
   Disclosure,
   effectiveBootMode,
-  ENTRY_SUMMARY_MAX,
-  ENTRY_TITLE_MAX,
   EntrySummary,
   EntryTitle,
-  extractCredentialPlaceholders,
-  extractTargetShortIds,
   localizeContractMessage,
   mergeFallbackTopics,
   normalizeSlugList,
   REVISABLE_DREAM_KINDS,
-  REVISE_INSTRUCTION_MAX,
   type ApplySuggestionRequest,
   type BootMode,
   type CaptureIntegrity,
@@ -52,23 +44,24 @@ import {
 } from '../labels'
 import {
   buildEditedSuggestionPayload,
+  computeSuggestionContentIntegrity,
   hasSuggestionVersionDrift,
   resolveInitialEditBootMode,
 } from '../organize'
 import { entryRoute } from '../routes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
-import { formatRelative, formatShort, formatTime } from '../time'
+import { formatRelative, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
-import DreamSuggestionLinksList from './DreamSuggestionLinksList.vue'
 import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
-import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
-import SecretAlertBox from './SecretAlertBox.vue'
-import SegmentedChoice from './SegmentedChoice.vue'
-import SuggestionScopeMatrix, { type WidenedScopeFlags } from './SuggestionScopeMatrix.vue'
+import type { SceneScopeValue } from './SceneScopePicker.vue'
+import SuggestionDeltaBody from './SuggestionDeltaBody.vue'
+import SuggestionGuardStrip from './SuggestionGuardStrip.vue'
+import type { WidenedScopeFlags } from './SuggestionScopeMatrix.vue'
+import SuggestionSecretNotice from './SuggestionSecretNotice.vue'
 import SuggestionSourceLedger from './SuggestionSourceLedger.vue'
-import DiffViewer, {
+import {
   readSessionDiffLayout,
   writeSessionDiffLayout,
   type DiffLayoutMode,
@@ -133,11 +126,10 @@ const diffLayout = ref<DiffLayoutMode>(readSessionDiffLayout('unified'))
 watch(diffLayout, (mode) => {
   writeSessionDiffLayout(mode)
 })
-const inspectorDiffRef = ref<InstanceType<typeof DiffViewer> | null>(null)
+const deltaBodyRef = ref<InstanceType<typeof SuggestionDeltaBody> | null>(null)
 const workbenchScrollRef = ref<HTMLElement | null>(null)
-const revisePreviewRef = ref<HTMLElement | null>(null)
 const isSplitDiffActive = computed(
-  () => diffLayout.value === 'split' && Boolean(inspectorDiffRef.value?.canSplit),
+  () => diffLayout.value === 'split' && Boolean(deltaBodyRef.value?.canSplit),
 )
 const metaPreviewOpen = ref(false)
 const reasonExpanded = ref(false)
@@ -162,13 +154,6 @@ const hasVersionDrift = computed(() => hasSuggestionVersionDrift(props.suggestio
 const fmtNum = (n: number) => n.toLocaleString(intlLocale.value)
 const titleWithId = (title: string, shortId: string) =>
   t('organize.card.titleWithId', { title, shortId })
-const charCountText = (len: number) => t('organize.card.charCount', { count: fmtNum(len) })
-const partCheckUi = {
-  root: 'items-center',
-  wrapper: 'w-auto',
-  label:
-    'text-[13px]/5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:inline-flex pointer-coarse:items-center',
-}
 
 const riskBadge = computed(() => {
   if (props.riskLevel === 'high') {
@@ -693,7 +678,7 @@ function cancelRevise() {
 
 async function scrollToRevisePreview() {
   await nextTick()
-  const preview = revisePreviewRef.value
+  const preview = deltaBodyRef.value?.revisePreviewEl() ?? null
   if (!preview) return
   const scroller = workbenchScrollRef.value
   if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
@@ -805,45 +790,11 @@ const effectiveProposedContent = computed<string | null>(() => {
 })
 
 const integrity = computed<CaptureIntegrity | null>(() => {
-  const base = baseEntry.value
   const next = effectiveProposedContent.value
-  if (!base || next === null) return null
-  if (props.suggestion.kind === 'distill_episode') {
-    return checkCaptureIntegrity(reviseDiffBefore.value, next)
-  }
-  if (props.suggestion.kind === 'merge_duplicates' && props.suggestion.entries.length > 1) {
-    // 合并场景汇总全部待合并记忆的引用集合（排除被合并记忆自身短 ID）
-    const mergedSelfIds = new Set(props.suggestion.entries.map((e) => e.shortId))
-    const linksBeforeSet = new Set<string>()
-    const credsBeforeSet = new Set<string>()
-    const credKey = (p: { slug: string; field: string | null }) =>
-      p.field ? `${p.slug}#${p.field}` : p.slug
-    for (const item of props.suggestion.entries) {
-      for (const sid of extractTargetShortIds(item.content)) {
-        if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
-      }
-      for (const cred of extractCredentialPlaceholders(item.content)) {
-        credsBeforeSet.add(credKey(cred))
-      }
-    }
-    const linksAfterSet = new Set(extractTargetShortIds(next))
-    const credsAfterSet = new Set(extractCredentialPlaceholders(next).map(credKey))
-    const missingLinks = [...linksBeforeSet].filter((id) => !linksAfterSet.has(id))
-    const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
-    const severeShrink =
-      base.content.length >= 200 && next.length < Math.floor(base.content.length * 0.5)
-    return {
-      intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
-      linksBefore: linksBeforeSet.size,
-      linksAfter: linksAfterSet.size,
-      missingLinks,
-      credsBefore: credsBeforeSet.size,
-      credsAfter: credsAfterSet.size,
-      missingCreds,
-      severeShrink,
-    }
-  }
-  return checkCaptureIntegrity(base.content, next)
+  if (next === null) return null
+  return computeSuggestionContentIntegrity(props.suggestion, next, {
+    distillBefore: reviseDiffBefore.value,
+  })
 })
 
 const toast = useToast()
@@ -1372,6 +1323,84 @@ const vt = computed(() => {
   }
 })
 
+const secretNoticeProps = computed(() => ({
+  warnings: suggestionSecretWarnings.value,
+  summaryText: vt.value.secrets,
+  baseShortId: baseEntry.value?.shortId ?? null,
+  isDistillEpisode: isDistillEpisode.value,
+  canOpenEditor: !editing.value && !isMarkStale.value && !isLinkEntries.value,
+}))
+
+const guardStripProps = computed(() => ({
+  integrity: integrity.value,
+  hasLostRefs: hasLostRefs.value,
+  isTidy: isTidy.value,
+  integrityMessage: integrityMessage.value ?? '',
+  showLinksMetric: showLinksMetric.value,
+  showCredsMetric: showCredsMetric.value,
+  linksText: vt.value.links,
+  credsText: vt.value.creds,
+  lengthText: lengthDelta.value ? vt.value.len : '',
+}))
+
+const deltaBodyProps = computed(() => ({
+  suggestion: props.suggestion,
+  baseEntry: baseEntry.value,
+  mergedSourceEntries: mergedSourceEntries.value,
+  editing: editing.value,
+  busy: props.busy,
+  disabled: props.disabled,
+  reviseBusy: reviseBusy.value,
+  knownTitles: knownTitles.value,
+  revisedReason: revisedReason.value,
+  reviseDiffBefore: reviseDiffBefore.value,
+  reviseDiffLabel: vt.value.revDiff,
+  editDriftNotice: editDriftNotice.value,
+  latestDiffLabel: vt.value.latDiff,
+  hasLostRefs: hasLostRefs.value,
+  severeShrink: Boolean(integrity.value?.severeShrink),
+  integrityMessage: integrityMessage.value ?? '',
+  editSecretMatches: editSecretMatches.value,
+  bootModeChoices: bootModeChoices.value,
+  hasArchivedNotes: hasArchivedNotes.value,
+  editValidationProblem: editValidationProblem.value,
+  currentBootMode: currentBootMode.value,
+  bootCurrentDetail: vt.value.bootCur,
+  indexPreviewChars: vt.value.idxChars,
+  indexPreviewSummary: indexPreviewSummary.value,
+  selectedLinkShortIds: selectedLinkShortIds.value,
+  showPartialChecks: showPartialChecks.value,
+  hasTitleChange: hasTitleChange.value,
+  hasSummaryChange: hasSummaryChange.value,
+  hasTopicsChange: hasTopicsChange.value,
+  hasBootModeChange: hasBootModeChange.value,
+  isClearingSummary: isClearingSummary.value,
+  isProposedDisclosureNew: isProposedDisclosureNew.value,
+  hasContentChange: hasContentChange.value,
+  partBodyLabel: vt.value.partBody,
+  compactDiffFirst: compactDiffFirst.value,
+  hasMetaPreview: hasMetaPreview.value,
+  metaPreviewItems: metaPreviewItems.value,
+  hasHighRiskMetaChange: hasHighRiskMetaChange.value,
+  showScopeReview: showScopeReview.value,
+  topicsOld: vt.value.topicsOld,
+  topicsNew: vt.value.topicsNew,
+  effectiveScope: effectiveScope.value,
+  widenedScopeFlags: widenedScopeFlags.value,
+  distillBootMode: distillBootMode.value,
+  effectiveTopics: effectiveTopics.value,
+  effectiveDisclosure: effectiveDisclosure.value,
+  disclosureLabel: vt.value.disclosure,
+  sourceDeviceKeys: sourceDeviceKeys.value,
+  showSourceDevices: isInspector.value ? !showInspectorLedger.value : !showCardLedger.value,
+  sourceEpisodeProjects: sourceEpisodeProjects.value,
+  effectiveProposedContent: effectiveProposedContent.value,
+  hasDiffChanges: hasDiffChanges.value,
+  archivedHeading: vt.value.archived,
+  showReviseBar: showReviseBar.value,
+  reviseError: reviseError.value,
+}))
+
 defineExpose({
   isEditing: () => editing.value,
   isReviseBusy: () => reviseBusy.value,
@@ -1616,117 +1645,20 @@ defineExpose({
         </NoteLine>
 
         <!-- 整理发现的疑似明文凭据告警 -->
-        <NoteLine
-          v-if="suggestionSecretWarnings.length"
-          tone="warning"
-          flush
-          :icon="icons.shieldAlert"
-        >
-          {{ vt.secrets }}
-          <template v-if="!isSmallPhone || secretDetailExpanded" #detail>
-            <span class="secret-warn-list">
-              <span
-                v-for="(w, idx) in suggestionSecretWarnings"
-                :key="idx"
-                class="secret-warn-item"
-              >
-                <span class="secret-warn-label">{{ w.label }}</span>
-                <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                <code
-                  v-if="w.maskedSnippet"
-                  class="k-tag secret-warn-snippet font-mono"
-                  :title="w.maskedSnippet"
-                >
-                  {{ w.maskedSnippet }}
-                </code>
-              </span>
-            </span>
-          </template>
-          <template #actions>
-            <UButton
-              v-if="isSmallPhone"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :icon="secretDetailExpanded ? icons.chevronUp : icons.chevronDown"
-              @click="secretDetailExpanded = !secretDetailExpanded"
-            >
-              {{ vt.secLoc }}
-            </UButton>
-            <UButton
-              v-if="baseEntry && !isDistillEpisode"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.edit"
-              :to="entryRoute(baseEntry.shortId)"
-            >
-              {{ t('organize.card.editAndSaveSecret') }}
-            </UButton>
-            <UButton
-              v-else-if="!editing && !isMarkStale && !isLinkEntries"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.edit"
-              @click="openEditor"
-            >
-              {{ t('organize.card.editAndReplace') }}
-            </UButton>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :icon="icons.credentials"
-              :to="{ name: 'credentials', query: { new: '1' } }"
-            >
-              {{ t('organize.card.newCredential') }}
-            </UButton>
-          </template>
-        </NoteLine>
+        <SuggestionSecretNotice
+          v-model:expanded="secretDetailExpanded"
+          v-bind="secretNoticeProps"
+          :collapsible="isSmallPhone"
+          :toggle-label="vt.secLoc"
+          @open-editor="openEditor"
+        />
 
         <!-- 完整性护栏 / 改动影响条 -->
-        <div
-          v-if="integrity"
-          class="k-guard guard-strip tabular-nums"
-          :class="
-            hasLostRefs || (!isTidy && integrity.severeShrink)
-              ? 'is-err'
-              : !hasLostRefs && isTidy && integrity.severeShrink
-                ? 'is-warn'
-                : 'is-ok'
-          "
-        >
-          <span class="guard-status">
-            <UIcon
-              :name="
-                hasLostRefs
-                  ? icons.shieldAlert
-                  : integrity.severeShrink
-                    ? icons.warning
-                    : icons.check
-              "
-              class="k-icon-14 guard-icon"
-              aria-hidden="true"
-            />
-            <span>{{ integrityMessage }}</span>
-          </span>
-          <span v-if="showLinksMetric" class="guard-meta">{{ vt.links }}</span>
-          <span v-if="showCredsMetric" class="guard-meta">{{ vt.creds }}</span>
-          <span v-if="lengthDelta" class="guard-meta">{{ vt.len }}</span>
-        </div>
-        <div
-          v-else-if="nonContentImpactNote"
-          class="k-guard impact-bar"
-          :class="isMarkStale ? 'is-err' : 'is-ok'"
-        >
-          <UIcon
-            :name="isMarkStale ? icons.warning : icons.shieldCheck"
-            class="k-icon-14 impact-icon"
-            aria-hidden="true"
-          />
-          <span>{{ nonContentImpactNote }}</span>
-        </div>
+        <SuggestionGuardStrip
+          v-bind="guardStripProps"
+          :non-content-impact-note="nonContentImpactNote"
+          :is-mark-stale="isMarkStale"
+        />
 
         <!-- 涉及记忆（多条或会话摘要提炼时呈现单行对齐源清单） -->
         <SuggestionSourceLedger
@@ -1754,778 +1686,36 @@ defineExpose({
             </span>
           </div>
 
-          <!-- 编辑后应用表单（不用 form 标签防误回车提交） -->
-          <div v-if="editing" class="edit-box">
-            <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
-              <div class="revise-preview-head">
-                <span class="revise-preview-lead">
-                  <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>{{ t('organize.card.revisedDraftHeading') }}</span>
-                </span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="showRevisedDiff ? icons.chevronUp : icons.compare"
-                  @click="showRevisedDiff = !showRevisedDiff"
-                >
-                  {{ vt.revDiff }}
-                </UButton>
-              </div>
-              <p class="revise-preview-reason">
-                <WikiText
-                  :text="revisedReason"
-                  :titles="knownTitles"
-                  :mark-missing="false"
-                  compact
-                />
-              </p>
-              <NoteLine v-if="hasLostRefs || integrity?.severeShrink" tone="warning" flush>
-                {{ integrityMessage }}
-              </NoteLine>
-              <DiffViewer
-                v-if="showRevisedDiff"
-                :before="reviseDiffBefore"
-                :after="draft.content"
-                :context="3"
-                :expand-step="10"
-                max-height="18rem"
-                :empty-text="t('organize.card.reviseDiffEmpty')"
-              />
-            </div>
-            <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
-              {{ editDriftNotice }}
-              <template v-if="baseEntry && !isDistillEpisode && !isAdjustBootMode" #actions>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.refresh"
-                  :disabled="busy || disabled || reviseBusy"
-                  @click="loadLatestBaseContent"
-                >
-                  {{ t('organize.card.loadLatestBody') }}
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
-                  @click="showEditLatestDiff = !showEditLatestDiff"
-                >
-                  {{ vt.latDiff }}
-                </UButton>
-              </template>
-            </NoteLine>
-            <DiffViewer
-              v-if="showEditLatestDiff && baseEntry && !isDistillEpisode"
-              :before="baseEntry.content"
-              :after="draft.content"
-              :context="3"
-              :expand-step="10"
-              max-height="16rem"
-              :empty-text="t('organize.card.latestDiffEmpty')"
-            />
-            <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField :label="t('organize.card.fieldTitle')">
-                <template #label>
-                  <span class="field-label">
-                    <UIcon
-                      :name="icons.heading"
-                      class="k-icon-13 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span>{{ t('organize.card.fieldTitle') }}</span>
-                  </span>
-                </template>
-                <UInput v-model="draft.title" :maxlength="ENTRY_TITLE_MAX" class="w-full" />
-              </UFormField>
-              <UFormField :label="t('organize.card.fieldTopics')">
-                <template #label>
-                  <span class="field-label">
-                    <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>{{ t('organize.card.fieldTopics') }}</span>
-                  </span>
-                </template>
-                <UInputTags
-                  v-model="draft.topics"
-                  add-on-blur
-                  :placeholder="t('organize.card.topicsPlaceholder')"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-            <UFormField :label="t('organize.card.fieldSummaryOptional')">
-              <template #label>
-                <span class="field-label">
-                  <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>{{ t('organize.card.fieldSummaryOptional') }}</span>
-                </span>
-              </template>
-              <UTextarea
-                v-model="draft.summary"
-                :rows="2"
-                autoresize
-                :maxrows="4"
-                :maxlength="ENTRY_SUMMARY_MAX"
-                class="w-full"
-              />
-            </UFormField>
-            <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
-            <UFormField :label="t('organize.card.fieldContent')">
-              <template #label>
-                <span class="field-label">
-                  <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                  <span>{{ t('organize.card.fieldContent') }}</span>
-                </span>
-              </template>
-              <UTextarea v-model="draft.content" :rows="8" autoresize class="w-full font-mono" />
-            </UFormField>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField :label="t('organize.card.fieldDisclosureOptional')">
-                <UInput v-model="draft.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
-              </UFormField>
-              <UFormField :label="t('organize.card.fieldChangeSummaryOptional')">
-                <UInput
-                  v-model="draft.changeSummary"
-                  :maxlength="CHANGE_SUMMARY_MAX"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-            <UFormField :label="t('organize.card.fieldScope')">
-              <SceneScopePicker v-model="draftScope" />
-            </UFormField>
-            <div class="flex flex-wrap items-center gap-6">
-              <UFormField :label="t('organize.card.fieldBootMode')">
-                <template #label>
-                  <span class="field-label">
-                    <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                    <span>{{ t('organize.card.fieldBootMode') }}</span>
-                  </span>
-                </template>
-                <SegmentedChoice
-                  v-model="draft.bootMode"
-                  :items="bootModeChoices"
-                  :label="t('organize.card.fieldBootMode')"
-                  compact
-                />
-              </UFormField>
-              <USwitch
-                v-if="hasArchivedNotes"
-                v-model="draft.applyArchivedNotes"
-                :label="t('organize.card.archiveNotesSwitch')"
-              />
-            </div>
-            <p v-if="editValidationProblem" class="text-xs text-error" role="alert">
-              {{ editValidationProblem }}
-            </p>
-          </div>
-
-          <!-- 调整启动加载 -->
-          <template v-else-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode">
-            <div class="boot-transition">
-              <div class="k-card boot-state-col">
-                <span class="boot-state-kicker">{{ t('organize.card.beforeChange') }}</span>
-                <span class="boot-state-name">
-                  <UIcon
-                    :name="bootModeIcons[currentBootMode]"
-                    class="k-icon-16 k-icon-muted boot-state-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{{ bootModeLabels[currentBootMode] }}</span>
-                </span>
-                <span class="boot-state-detail tabular-nums">{{ vt.bootCur }}</span>
-              </div>
-              <div class="boot-arrow-mid" aria-hidden="true">
-                <UIcon :name="icons.inherits" class="k-icon-16" aria-hidden="true" />
-              </div>
-              <div class="k-card boot-state-col is-target">
-                <span class="boot-state-kicker">{{ t('organize.card.afterChange') }}</span>
-                <span class="boot-state-name">
-                  <UIcon
-                    :name="bootModeIcons[suggestion.proposedBootMode]"
-                    class="k-icon-16 k-icon-muted boot-state-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
-                </span>
-                <span class="boot-state-detail">
-                  {{ bootModeDescriptions[suggestion.proposedBootMode] }}
-                </span>
-              </div>
-            </div>
-
-            <div
-              v-if="hasSummaryChange || suggestion.proposedSummary?.trim()"
-              class="summary-change"
-            >
-              <span class="sub-eyebrow">
-                <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.attachedSummaryChange') }}</span>
-              </span>
-              <div class="summary-diff-grid">
-                <div class="summary-row">
-                  <span class="summary-tag">{{ t('organize.card.originalSummary') }}</span>
-                  <span class="summary-old">
-                    <WikiText
-                      v-if="baseEntry.summary?.trim()"
-                      :text="baseEntry.summary.trim()"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                    <template v-else>{{ t('organize.card.unset') }}</template>
-                  </span>
-                </div>
-                <div class="summary-row">
-                  <span class="summary-tag">{{ t('organize.card.proposedSummaryShort') }}</span>
-                  <span class="summary-new">
-                    <WikiText
-                      v-if="!isClearingSummary"
-                      :text="suggestion.proposedSummary ?? ''"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                    <template v-else>{{ t('organize.card.cleared') }}</template>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="suggestion.proposedBootMode === 'index'" class="summary-change">
-              <span class="sub-eyebrow">
-                <UIcon :name="icons.bookmark" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.indexPreviewHeading') }}</span>
-              </span>
-              <div
-                class="k-card index-preview-line tabular-nums"
-                :title="titleWithId(baseEntry.title, baseEntry.shortId)"
-              >
-                <strong class="index-preview-title">{{ baseEntry.title }}</strong>
-                <span>{{ vt.idxChars }}</span>
-                <template v-if="indexPreviewSummary"
-                  >{{ t('organize.card.colon')
-                  }}<WikiText
-                    :text="indexPreviewSummary"
-                    :titles="knownTitles"
-                    :mark-missing="false"
-                    compact
-                /></template>
-              </div>
-            </div>
-          </template>
-
-          <!-- 补全双链 -->
-          <template v-else-if="isLinkEntries && suggestion.proposedLinks?.length">
-            <DreamSuggestionLinksList
-              :links="suggestion.proposedLinks"
-              :selected-short-ids="selectedLinkShortIds"
-              :known-titles="knownTitles"
-              :busy="busy"
-              show-write-preview
-              @toggle="toggleProposedLink"
-            />
-          </template>
-
-          <!-- 合并重复记忆 -->
-          <template v-else-if="isMergeDuplicates">
-            <div v-if="baseEntry && mergedSourceEntries.length" class="structure-strip">
-              <span class="strip-role">{{ t('organize.card.keepTarget') }}</span>
-              <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
-                {{ baseEntry.title }}
-              </span>
-              <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
-              <span class="strip-role">{{ t('organize.card.mergeSource') }}</span>
-              <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
-                <span v-if="idx > 0" class="text-muted">{{ t('organize.card.listSep') }}</span>
-                <span class="k-compare-old" :title="titleWithId(src.title, src.shortId)">
-                  {{ src.title }}
-                </span>
-              </template>
-            </div>
-
-            <DiffViewer
-              v-if="compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
-              ref="inspectorDiffRef"
-              v-model:layout="diffLayout"
-              :before="baseEntry?.content ?? ''"
-              :after="effectiveProposedContent"
-              :context="3"
-              :expand-step="10"
-              max-height="24rem"
-            />
-
-            <div
-              v-if="hasMetaPreview"
-              :class="[
-                compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
-                {
-                  'is-high-risk-meta':
-                    hasHighRiskMetaChange && !compactDiffFirst && !showScopeReview,
-                },
-              ]"
-            >
-              <button
-                v-if="compactDiffFirst"
-                type="button"
-                class="meta-preview-toggle"
-                :aria-expanded="metaPreviewOpen"
-                @click="metaPreviewOpen = !metaPreviewOpen"
-              >
-                <span class="meta-preview-lead">
-                  <UIcon
-                    :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
-                    class="k-icon-13 k-icon-muted"
-                    aria-hidden="true"
-                  />
-                  <span>{{ t('organize.card.metaPreviewToggle') }}</span>
-                </span>
-                <span class="k-truncate meta-preview-summary">{{
-                  metaPreviewItems.join(' / ')
-                }}</span>
-              </button>
-
-              <div
-                v-if="!compactDiffFirst || metaPreviewOpen"
-                :class="
-                  compactDiffFirst ? 'k-disclosure-body meta-preview-body' : 'meta-preview-stack'
-                "
-              >
-                <div v-if="hasTitleChange && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">{{ t('organize.card.mergedTitleCompare') }}</span>
-                  <span class="k-compare-old">{{ baseEntry.title }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
-                </div>
-
-                <div v-if="hasTopicsChange && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
-                  <span class="k-compare-old">{{ vt.topicsOld }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ vt.topicsNew }}</span>
-                </div>
-
-                <div v-if="isClearingSummary && baseEntry" class="k-compare-strip title-compare">
-                  <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
-                  <span class="k-compare-old">{{ baseEntry.summary }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
-                </div>
-                <div
-                  v-else-if="suggestion.proposedSummary?.trim()"
-                  class="k-callout summary-preview"
-                >
-                  <span class="summary-preview-label">
-                    <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                    <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
-                  </span>
-                  <p class="m-0">
-                    <WikiText
-                      :text="suggestion.proposedSummary ?? ''"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                  </p>
-                </div>
-
-                <div
-                  v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-                  class="k-compare-strip title-compare"
-                >
-                  <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
-                  <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{
-                    bootModeLabels[suggestion.proposedBootMode]
-                  }}</span>
-                </div>
-
-                <SuggestionScopeMatrix
-                  v-if="showScopeReview"
-                  :scope="effectiveScope"
-                  :widened="widenedScopeFlags"
-                  :disclosure="effectiveDisclosure"
-                  :disclosure-label="vt.disclosure"
-                  :source-device-keys="sourceDeviceKeys"
-                  :show-source-devices="!showInspectorLedger"
-                  :high-risk="hasHighRiskMetaChange"
-                />
-              </div>
-            </div>
-
-            <DiffViewer
-              v-if="!compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
-              ref="inspectorDiffRef"
-              v-model:layout="diffLayout"
-              :before="baseEntry?.content ?? ''"
-              :after="effectiveProposedContent"
-              :context="3"
-              :expand-step="10"
-              max-height="24rem"
-            />
-          </template>
-
-          <!-- 提炼会话摘要 -->
-          <template v-else-if="isDistillEpisode">
-            <div v-if="suggestion.proposedTitle" class="structure-strip">
-              <span class="strip-role">{{ t('organize.card.newMemoryTitle') }}</span>
-              <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
-            </div>
-            <div v-if="suggestion.proposedSummary?.trim()" class="k-callout summary-preview">
-              <span class="summary-preview-label">
-                <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
-              </span>
-              <p class="m-0">
-                <WikiText
-                  :text="suggestion.proposedSummary ?? ''"
-                  :titles="knownTitles"
-                  :mark-missing="false"
-                  compact
-                />
-              </p>
-            </div>
-            <SuggestionScopeMatrix
-              v-if="showScopeReview"
-              :scope="effectiveScope"
-              :widened="widenedScopeFlags"
-              :proposed-boot-mode="distillBootMode"
-              :topics="effectiveTopics"
-              :disclosure="effectiveDisclosure"
-              :disclosure-label="vt.disclosure"
-              :source-device-keys="sourceDeviceKeys"
-              :show-source-devices="!showInspectorLedger"
-              :provenance-projects="sourceEpisodeProjects"
-              :high-risk="hasHighRiskMetaChange"
-            />
-            <pre v-if="suggestion.proposedContent" class="k-code-box preview-box">{{
-              suggestion.proposedContent
-            }}</pre>
-          </template>
-
-          <!-- 标记过时记忆 -->
-          <template v-else-if="isMarkStale">
-            <div v-if="baseEntry" class="structure-strip tabular-nums">
-              <span class="strip-role">
-                <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
-                <span>{{ t('organize.card.pendingTrashRole') }}</span>
-              </span>
-              <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
-                {{ baseEntry.title }}
-              </span>
-              <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
-              <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
-                <UIcon
-                  :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-                  class="k-icon-11"
-                  aria-hidden="true"
-                />
-                <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
-              </span>
-            </div>
-            <pre v-if="baseEntry?.content" class="k-code-box preview-box">{{
-              baseEntry.content
-            }}</pre>
-          </template>
-
-          <!-- 规范与精简 / 更新记忆内容 -->
-          <template v-else>
-            <div
-              v-if="showPartialChecks"
-              class="partial-row"
-              role="group"
-              :aria-label="t('organize.card.partialGroupAria')"
-            >
-              <span class="partial-label">
-                <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('organize.card.partialLabel') }}</span>
-              </span>
-              <UCheckbox
-                v-if="hasTitleChange"
-                v-model="parts.title"
-                size="sm"
-                :label="t('organize.card.partTitle')"
-                :disabled="busy"
-                class="part-check"
-                :ui="partCheckUi"
-              />
-              <UCheckbox
-                v-if="hasSummaryChange"
-                v-model="parts.summary"
-                size="sm"
-                :label="t('organize.card.partSummary')"
-                :disabled="busy"
-                class="part-check"
-                :ui="partCheckUi"
-              />
-              <UCheckbox
-                v-if="hasTopicsChange"
-                v-model="parts.topics"
-                size="sm"
-                :label="t('organize.card.partTopics')"
-                :disabled="busy"
-                class="part-check"
-                :ui="partCheckUi"
-              />
-              <UCheckbox
-                v-if="isProposedDisclosureNew"
-                v-model="parts.disclosure"
-                size="sm"
-                :label="t('organize.card.partDisclosure')"
-                :disabled="busy"
-                class="part-check"
-                :ui="partCheckUi"
-              />
-              <UCheckbox
-                v-if="hasContentChange || hasArchivedNotes"
-                v-model="parts.content"
-                size="sm"
-                :label="vt.partBody"
-                :disabled="busy"
-                class="part-check"
-                :ui="partCheckUi"
-              />
-            </div>
-
-            <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
-              {{ t('organize.card.skippedContentNote') }}
-            </p>
-            <DiffViewer
-              v-else-if="compactDiffFirst && effectiveProposedContent !== null && hasDiffChanges"
-              ref="inspectorDiffRef"
-              v-model:layout="diffLayout"
-              :before="baseEntry?.content ?? ''"
-              :after="effectiveProposedContent"
-              :context="3"
-              :expand-step="10"
-              max-height="24rem"
-            />
-
-            <div
-              v-if="hasMetaPreview"
-              :class="[
-                compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
-                {
-                  'is-high-risk-meta':
-                    hasHighRiskMetaChange && !compactDiffFirst && !showScopeReview,
-                },
-              ]"
-            >
-              <button
-                v-if="compactDiffFirst"
-                type="button"
-                class="meta-preview-toggle"
-                :aria-expanded="metaPreviewOpen"
-                @click="metaPreviewOpen = !metaPreviewOpen"
-              >
-                <span class="meta-preview-lead">
-                  <UIcon
-                    :name="metaPreviewOpen ? icons.chevronDown : icons.chevronRight"
-                    class="k-icon-13 k-icon-muted"
-                    aria-hidden="true"
-                  />
-                  <span>{{ t('organize.card.metaPreviewToggle') }}</span>
-                </span>
-                <span class="k-truncate meta-preview-summary">{{
-                  metaPreviewItems.join(' / ')
-                }}</span>
-              </button>
-
-              <div
-                v-if="!compactDiffFirst || metaPreviewOpen"
-                :class="
-                  compactDiffFirst ? 'k-disclosure-body meta-preview-body' : 'meta-preview-stack'
-                "
-              >
-                <div
-                  v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
-                  class="k-compare-strip title-compare"
-                >
-                  <span class="compare-label">{{ t('organize.card.titleCompare') }}</span>
-                  <span class="k-compare-old">{{ baseEntry.title }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
-                </div>
-
-                <div
-                  v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
-                  class="k-compare-strip title-compare"
-                >
-                  <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
-                  <span class="k-compare-old">{{ vt.topicsOld }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ vt.topicsNew }}</span>
-                </div>
-
-                <div
-                  v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
-                  class="k-compare-strip title-compare"
-                >
-                  <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
-                  <span class="k-compare-old">{{ baseEntry.summary }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
-                </div>
-                <div
-                  v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
-                  class="k-callout summary-preview"
-                >
-                  <span class="summary-preview-label">
-                    <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-                    <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
-                  </span>
-                  <p class="m-0">
-                    <WikiText
-                      :text="suggestion.proposedSummary ?? ''"
-                      :titles="knownTitles"
-                      :mark-missing="false"
-                      compact
-                    />
-                  </p>
-                </div>
-
-                <div
-                  v-if="hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-                  class="k-compare-strip title-compare"
-                >
-                  <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
-                  <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-                  <UIcon
-                    :name="icons.inherits"
-                    class="k-icon-13 compare-arrow"
-                    aria-hidden="true"
-                  />
-                  <span class="k-compare-new">{{
-                    bootModeLabels[suggestion.proposedBootMode]
-                  }}</span>
-                </div>
-
-                <SuggestionScopeMatrix
-                  v-if="showScopeReview"
-                  :scope="effectiveScope"
-                  :widened="widenedScopeFlags"
-                  :disclosure="!isTidy || parts.disclosure ? effectiveDisclosure : null"
-                  :disclosure-label="vt.disclosure"
-                  :source-device-keys="sourceDeviceKeys"
-                  :show-source-devices="!showInspectorLedger"
-                  :high-risk="hasHighRiskMetaChange"
-                />
-              </div>
-            </div>
-
-            <DiffViewer
-              v-if="
-                !compactDiffFirst &&
-                !(isTidy && hasContentChange && !parts.content) &&
-                effectiveProposedContent !== null &&
-                hasDiffChanges
-              "
-              ref="inspectorDiffRef"
-              v-model:layout="diffLayout"
-              :before="baseEntry?.content ?? ''"
-              :after="effectiveProposedContent"
-              :context="3"
-              :expand-step="10"
-              max-height="24rem"
-            />
-          </template>
-
-          <!-- 归档说明折叠预览 -->
-          <details
-            v-if="
-              hasArchivedNotes && (editing ? draft.applyArchivedNotes : !isTidy || parts.content)
-            "
-            class="k-disclosure archived-notes"
-          >
-            <summary>
-              <span class="archived-summary-lead">
-                <UIcon
-                  :name="icons.chevronRight"
-                  class="k-icon-13 k-icon-muted archived-chevron"
-                  aria-hidden="true"
-                />
-                <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>{{ vt.archived }}</span>
-              </span>
-            </summary>
-            <ul class="k-disclosure-body archived-list">
-              <li v-for="(item, idx) in suggestion.archivedNotes" :key="idx">
-                <span v-if="item.occurredAt" class="archived-date font-mono">
-                  {{ formatShort(item.occurredAt) }}
-                </span>
-                <WikiText :text="item.note" :titles="knownTitles" :mark-missing="false" compact />
-              </li>
-            </ul>
-          </details>
-
-          <!-- 单轮无状态按说明修订指令栏 -->
-          <div v-if="showReviseBar" class="revise-bar">
-            <div class="revise-bar-row">
-              <UInput
-                v-model="reviseInstruction"
-                size="sm"
-                :maxlength="REVISE_INSTRUCTION_MAX"
-                :disabled="busy || disabled || reviseBusy"
-                :placeholder="t('organize.card.revisePlaceholder')"
-                :aria-label="t('organize.card.reviseAria')"
-                class="revise-input"
-                @keydown="onReviseKeydown"
-              />
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                :icon="icons.sparkles"
-                :loading="reviseBusy"
-                :disabled="busy || disabled || reviseBusy || !reviseInstruction.trim()"
-                @click="submitRevise"
-              >
-                {{ t('organize.card.reviseAction') }}
-              </UButton>
-              <UButton
-                v-if="reviseBusy"
-                size="sm"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.cancel"
-                @click="cancelRevise"
-              >
-                {{ t('organize.card.cancelRevise') }}
-              </UButton>
-            </div>
-            <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
-          </div>
+          <SuggestionDeltaBody
+            ref="deltaBodyRef"
+            v-bind="deltaBodyProps"
+            v-model:draft-title="draft.title"
+            v-model:draft-topics="draft.topics"
+            v-model:draft-summary="draft.summary"
+            v-model:draft-content="draft.content"
+            v-model:draft-disclosure="draft.disclosure"
+            v-model:draft-change-summary="draft.changeSummary"
+            v-model:draft-boot-mode="draft.bootMode"
+            v-model:draft-apply-archived-notes="draft.applyArchivedNotes"
+            v-model:draft-scope="draftScope"
+            v-model:show-revised-diff="showRevisedDiff"
+            v-model:show-edit-latest-diff="showEditLatestDiff"
+            v-model:part-title="parts.title"
+            v-model:part-summary="parts.summary"
+            v-model:part-topics="parts.topics"
+            v-model:part-disclosure="parts.disclosure"
+            v-model:part-content="parts.content"
+            v-model:meta-preview-open="metaPreviewOpen"
+            v-model:diff-layout="diffLayout"
+            v-model:revise-instruction="reviseInstruction"
+            mode="inspector"
+            @capture-secret="openEditSecretCapture"
+            @load-latest-base="loadLatestBaseContent"
+            @toggle-proposed-link="toggleProposedLink"
+            @revise-keydown="onReviseKeydown"
+            @submit-revise="submitRevise"
+            @cancel-revise="cancelRevise"
+          />
         </section>
       </div>
     </div>
@@ -2734,503 +1924,40 @@ defineExpose({
     </NoteLine>
 
     <!-- 整理发现的疑似明文凭据告警 -->
-    <NoteLine v-if="suggestionSecretWarnings.length" tone="warning" flush :icon="icons.shieldAlert">
-      {{ vt.secrets }}
-      <template #detail>
-        <span class="secret-warn-list">
-          <span v-for="(w, idx) in suggestionSecretWarnings" :key="idx" class="secret-warn-item">
-            <span class="secret-warn-label">{{ w.label }}</span>
-            <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-            <code
-              v-if="w.maskedSnippet"
-              class="k-tag secret-warn-snippet font-mono"
-              :title="w.maskedSnippet"
-            >
-              {{ w.maskedSnippet }}
-            </code>
-          </span>
-        </span>
-      </template>
-      <template #actions>
-        <UButton
-          v-if="baseEntry && !isDistillEpisode"
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.edit"
-          :to="entryRoute(baseEntry.shortId)"
-        >
-          {{ t('organize.card.editAndSaveSecret') }}
-        </UButton>
-        <UButton
-          v-else-if="!editing && !isMarkStale && !isLinkEntries"
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.edit"
-          @click="openEditor"
-        >
-          {{ t('organize.card.editAndReplace') }}
-        </UButton>
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :icon="icons.credentials"
-          :to="{ name: 'credentials', query: { new: '1' } }"
-        >
-          {{ t('organize.card.newCredential') }}
-        </UButton>
-      </template>
-    </NoteLine>
+    <SuggestionSecretNotice v-bind="secretNoticeProps" @open-editor="openEditor" />
 
     <!-- 唯一亮纸核心变更区 -->
     <div class="k-card card-delta-surface">
-      <div v-if="editing" class="edit-box">
-        <div v-if="revisedReason" ref="revisePreviewRef" class="revise-preview-panel">
-          <div class="revise-preview-head">
-            <span class="revise-preview-lead">
-              <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>{{ t('organize.card.revisedDraftHeading') }}</span>
-            </span>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :icon="showRevisedDiff ? icons.chevronUp : icons.compare"
-              @click="showRevisedDiff = !showRevisedDiff"
-            >
-              {{ vt.revDiff }}
-            </UButton>
-          </div>
-          <p class="revise-preview-reason">
-            <WikiText :text="revisedReason" :titles="knownTitles" :mark-missing="false" compact />
-          </p>
-          <NoteLine v-if="hasLostRefs || integrity?.severeShrink" tone="warning" flush>
-            {{ integrityMessage }}
-          </NoteLine>
-          <DiffViewer
-            v-if="showRevisedDiff"
-            :before="reviseDiffBefore"
-            :after="draft.content"
-            :context="3"
-            :expand-step="10"
-            max-height="16rem"
-            :empty-text="t('organize.card.reviseDiffEmpty')"
-          />
-        </div>
-        <NoteLine v-if="editDriftNotice" tone="warning" flush :icon="icons.warning">
-          {{ editDriftNotice }}
-          <template v-if="baseEntry && !isDistillEpisode && !isAdjustBootMode" #actions>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.refresh"
-              :disabled="busy || disabled || reviseBusy"
-              @click="loadLatestBaseContent"
-            >
-              {{ t('organize.card.loadLatestBody') }}
-            </UButton>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :icon="showEditLatestDiff ? icons.chevronUp : icons.compare"
-              @click="showEditLatestDiff = !showEditLatestDiff"
-            >
-              {{ vt.latDiff }}
-            </UButton>
-          </template>
-        </NoteLine>
-        <DiffViewer
-          v-if="showEditLatestDiff && baseEntry && !isDistillEpisode"
-          :before="baseEntry.content"
-          :after="draft.content"
-          :context="3"
-          :expand-step="10"
-          max-height="16rem"
-          :empty-text="t('organize.card.latestDiffEmpty')"
-        />
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField :label="t('organize.card.fieldTitle')">
-            <template #label>
-              <span class="field-label">
-                <UIcon :name="icons.heading" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>{{ t('organize.card.fieldTitle') }}</span>
-              </span>
-            </template>
-            <UInput v-model="draft.title" :maxlength="ENTRY_TITLE_MAX" class="w-full" />
-          </UFormField>
-          <UFormField :label="t('organize.card.fieldTopics')">
-            <template #label>
-              <span class="field-label">
-                <UIcon :name="icons.topic" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>{{ t('organize.card.fieldTopics') }}</span>
-              </span>
-            </template>
-            <UInputTags
-              v-model="draft.topics"
-              add-on-blur
-              :placeholder="t('organize.card.topicsPlaceholder')"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-        <UFormField :label="t('organize.card.fieldSummaryOptional')">
-          <template #label>
-            <span class="field-label">
-              <UIcon :name="icons.summary" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>{{ t('organize.card.fieldSummaryOptional') }}</span>
-            </span>
-          </template>
-          <UTextarea
-            v-model="draft.summary"
-            :rows="2"
-            autoresize
-            :maxrows="4"
-            :maxlength="ENTRY_SUMMARY_MAX"
-            class="w-full"
-          />
-        </UFormField>
-        <SecretAlertBox :matches="editSecretMatches" @capture="openEditSecretCapture" />
-        <UFormField :label="t('organize.card.fieldContent')">
-          <template #label>
-            <span class="field-label">
-              <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-              <span>{{ t('organize.card.fieldContent') }}</span>
-            </span>
-          </template>
-          <UTextarea v-model="draft.content" :rows="8" autoresize class="w-full font-mono" />
-        </UFormField>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField :label="t('organize.card.fieldDisclosureOptional')">
-            <UInput v-model="draft.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
-          </UFormField>
-          <UFormField :label="t('organize.card.fieldChangeSummaryOptional')">
-            <UInput v-model="draft.changeSummary" :maxlength="CHANGE_SUMMARY_MAX" class="w-full" />
-          </UFormField>
-        </div>
-        <UFormField :label="t('organize.card.fieldScope')">
-          <SceneScopePicker v-model="draftScope" />
-        </UFormField>
-        <div class="flex flex-wrap items-center gap-6">
-          <UFormField :label="t('organize.card.fieldBootMode')">
-            <template #label>
-              <span class="field-label">
-                <UIcon :name="icons.pin" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-                <span>{{ t('organize.card.fieldBootMode') }}</span>
-              </span>
-            </template>
-            <SegmentedChoice
-              v-model="draft.bootMode"
-              :items="bootModeChoices"
-              :label="t('organize.card.fieldBootMode')"
-              compact
-            />
-          </UFormField>
-          <USwitch
-            v-if="hasArchivedNotes"
-            v-model="draft.applyArchivedNotes"
-            :label="t('organize.card.archiveNotesSwitch')"
-          />
-        </div>
-        <p v-if="editValidationProblem" class="text-xs text-error" role="alert">
-          {{ editValidationProblem }}
-        </p>
-      </div>
-
-      <template v-else-if="isMarkStale">
-        <!-- 标记过时记忆 -->
-        <div v-if="baseEntry" class="structure-strip tabular-nums">
-          <span class="strip-role">
-            <UIcon :name="icons.remove" class="k-icon-13 text-error" aria-hidden="true" />
-            <span>{{ t('organize.card.pendingTrashRole') }}</span>
-          </span>
-          <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
-            {{ baseEntry.title }}
-          </span>
-          <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
-          <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
-            <UIcon
-              :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-              class="k-icon-11"
-              aria-hidden="true"
-            />
-            <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
-          </span>
-        </div>
-        <div class="k-guard impact-bar is-err">
-          <UIcon :name="icons.warning" class="k-icon-14 impact-icon" aria-hidden="true" />
-          <span>{{ t('organize.card.impactMarkStale') }}</span>
-        </div>
-        <pre v-if="baseEntry?.content" class="k-code-box preview-box">{{ baseEntry.content }}</pre>
-      </template>
-
-      <template v-else>
-        <!-- 合并结构 -->
-        <div
-          v-if="isMergeDuplicates && baseEntry && mergedSourceEntries.length"
-          class="structure-strip"
-        >
-          <span class="strip-role">{{ t('organize.card.keepTarget') }}</span>
-          <span class="k-compare-new" :title="titleWithId(baseEntry.title, baseEntry.shortId)">
-            {{ baseEntry.title }}
-          </span>
-          <UIcon :name="icons.back" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="strip-role">{{ t('organize.card.mergeSource') }}</span>
-          <template v-for="(src, idx) in mergedSourceEntries" :key="src.id">
-            <span v-if="idx > 0" class="text-muted">{{ t('organize.card.listSep') }}</span>
-            <span class="k-compare-old" :title="titleWithId(src.title, src.shortId)">
-              {{ src.title }}
-            </span>
-          </template>
-        </div>
-
-        <!-- 启动加载前后对照 -->
-        <div
-          v-if="isAdjustBootMode && baseEntry && suggestion.proposedBootMode"
-          class="k-compare-strip title-compare"
-        >
-          <span class="compare-label">{{ t('organize.card.bootModeAdjust') }}</span>
-          <span class="k-compare-old compare-mode">
-            <UIcon :name="bootModeIcons[currentBootMode]" class="k-icon-13" aria-hidden="true" />
-            <span>{{ bootModeLabels[currentBootMode] }}</span>
-          </span>
-          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new compare-mode">
-            <UIcon
-              :name="bootModeIcons[suggestion.proposedBootMode]"
-              class="k-icon-13"
-              aria-hidden="true"
-            />
-            <span>{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
-          </span>
-        </div>
-
-        <!-- 补全双链清单 -->
-        <DreamSuggestionLinksList
-          v-if="isLinkEntries && suggestion.proposedLinks?.length"
-          :links="suggestion.proposedLinks"
-          :selected-short-ids="selectedLinkShortIds"
-          :known-titles="knownTitles"
-          :busy="busy"
-          show-header
-          @toggle="toggleProposedLink"
-        />
-
-        <!-- 规范与精简分项勾选 -->
-        <div
-          v-if="showPartialChecks"
-          class="partial-row"
-          role="group"
-          :aria-label="t('organize.card.partialGroupAria')"
-        >
-          <span class="partial-label">
-            <UIcon :name="icons.listChecks" class="k-icon-13" aria-hidden="true" />
-            <span>{{ t('organize.card.partialLabel') }}</span>
-          </span>
-          <UCheckbox
-            v-if="hasTitleChange"
-            v-model="parts.title"
-            size="sm"
-            :label="t('organize.card.partTitle')"
-            :disabled="busy"
-            class="part-check"
-            :ui="partCheckUi"
-          />
-          <UCheckbox
-            v-if="hasSummaryChange"
-            v-model="parts.summary"
-            size="sm"
-            :label="t('organize.card.partSummary')"
-            :disabled="busy"
-            class="part-check"
-            :ui="partCheckUi"
-          />
-          <UCheckbox
-            v-if="hasTopicsChange"
-            v-model="parts.topics"
-            size="sm"
-            :label="t('organize.card.partTopics')"
-            :disabled="busy"
-            class="part-check"
-            :ui="partCheckUi"
-          />
-          <UCheckbox
-            v-if="isProposedDisclosureNew"
-            v-model="parts.disclosure"
-            size="sm"
-            :label="t('organize.card.partDisclosure')"
-            :disabled="busy"
-            class="part-check"
-            :ui="partCheckUi"
-          />
-          <UCheckbox
-            v-if="hasContentChange || hasArchivedNotes"
-            v-model="parts.content"
-            size="sm"
-            :label="vt.partBody"
-            :disabled="busy"
-            class="part-check"
-            :ui="partCheckUi"
-          />
-        </div>
-
-        <!-- 旧标题 → 新标题前后对照 -->
-        <div
-          v-if="hasTitleChange && baseEntry && (!isTidy || parts.title)"
-          class="k-compare-strip title-compare"
-        >
-          <span class="compare-label">{{ t('organize.card.titleCompare') }}</span>
-          <span class="k-compare-old">{{ baseEntry.title }}</span>
-          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">{{ suggestion.proposedTitle }}</span>
-        </div>
-
-        <div
-          v-if="hasTopicsChange && baseEntry && (!isTidy || parts.topics)"
-          class="k-compare-strip title-compare"
-        >
-          <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
-          <span class="k-compare-old">{{ vt.topicsOld }}</span>
-          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">{{ vt.topicsNew }}</span>
-        </div>
-
-        <!-- 建议现行概要预览 -->
-        <div
-          v-if="isClearingSummary && baseEntry && (!isTidy || parts.summary)"
-          class="k-compare-strip title-compare"
-        >
-          <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
-          <span class="k-compare-old">{{ baseEntry.summary }}</span>
-          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
-        </div>
-        <div
-          v-else-if="suggestion.proposedSummary?.trim() && (!isTidy || parts.summary)"
-          class="k-callout summary-preview"
-        >
-          <span class="summary-preview-label">
-            <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
-            <span>{{ t('organize.card.proposedSummaryLabel') }}</span>
-          </span>
-          <p class="m-0">
-            <WikiText
-              :text="suggestion.proposedSummary ?? ''"
-              :titles="knownTitles"
-              :mark-missing="false"
-              compact
-            />
-          </p>
-        </div>
-
-        <div
-          v-if="!isAdjustBootMode && hasBootModeChange && baseEntry && suggestion.proposedBootMode"
-          class="k-compare-strip title-compare"
-        >
-          <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
-          <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-          <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
-          <span class="k-compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
-        </div>
-
-        <!-- 非编辑审阅态适用场景、来源设备与召回时机 -->
-        <SuggestionScopeMatrix
-          v-if="showScopeReview"
-          :scope="effectiveScope"
-          :widened="widenedScopeFlags"
-          :proposed-boot-mode="distillBootMode"
-          :topics="isDistillEpisode ? effectiveTopics : []"
-          :disclosure="!isTidy || parts.disclosure ? effectiveDisclosure : null"
-          :disclosure-label="vt.disclosure"
-          :source-device-keys="sourceDeviceKeys"
-          :show-source-devices="!showCardLedger"
-          :provenance-projects="sourceEpisodeProjects"
-          :high-risk="hasHighRiskMetaChange"
-        />
-
-        <!-- 正文对比 / 预览 -->
-        <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
-          {{ t('organize.card.skippedContentNote') }}
-        </p>
-        <DiffViewer
-          v-else-if="effectiveProposedContent !== null && hasDiffChanges"
-          :before="baseEntry?.content ?? ''"
-          :after="effectiveProposedContent"
-          :context="3"
-          :expand-step="10"
-          max-height="22rem"
-        />
-        <pre
-          v-else-if="isDistillEpisode && suggestion.proposedContent"
-          class="k-code-box preview-box"
-          >{{ suggestion.proposedContent }}</pre>
-      </template>
-
-      <details
-        v-if="hasArchivedNotes && (editing ? draft.applyArchivedNotes : !isTidy || parts.content)"
-        class="k-disclosure archived-notes"
-      >
-        <summary>
-          <span class="archived-summary-lead">
-            <UIcon
-              :name="icons.chevronRight"
-              class="k-icon-13 k-icon-muted archived-chevron"
-              aria-hidden="true"
-            />
-            <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-            <span>{{ vt.archived }}</span>
-          </span>
-        </summary>
-        <ul class="k-disclosure-body archived-list">
-          <li v-for="(item, idx) in suggestion.archivedNotes" :key="idx">
-            <span v-if="item.occurredAt" class="archived-date font-mono">
-              {{ formatShort(item.occurredAt) }}
-            </span>
-            <WikiText :text="item.note" :titles="knownTitles" :mark-missing="false" compact />
-          </li>
-        </ul>
-      </details>
-
-      <!-- 单轮无状态按说明修订指令栏 -->
-      <div v-if="showReviseBar" class="revise-bar">
-        <div class="revise-bar-row">
-          <UInput
-            v-model="reviseInstruction"
-            size="sm"
-            :maxlength="REVISE_INSTRUCTION_MAX"
-            :disabled="busy || disabled || reviseBusy"
-            :placeholder="t('organize.card.revisePlaceholder')"
-            :aria-label="t('organize.card.reviseAria')"
-            class="revise-input"
-            @keydown="onReviseKeydown"
-          />
-          <UButton
-            size="sm"
-            color="neutral"
-            variant="outline"
-            :icon="icons.sparkles"
-            :loading="reviseBusy"
-            :disabled="busy || disabled || reviseBusy || !reviseInstruction.trim()"
-            @click="submitRevise"
-          >
-            {{ t('organize.card.reviseAction') }}
-          </UButton>
-          <UButton
-            v-if="reviseBusy"
-            size="sm"
-            color="neutral"
-            variant="ghost"
-            :icon="icons.cancel"
-            @click="cancelRevise"
-          >
-            {{ t('organize.card.cancelRevise') }}
-          </UButton>
-        </div>
-        <p v-if="reviseError" class="text-xs text-error" role="alert">{{ reviseError }}</p>
-      </div>
+      <SuggestionDeltaBody
+        ref="deltaBodyRef"
+        v-bind="deltaBodyProps"
+        v-model:draft-title="draft.title"
+        v-model:draft-topics="draft.topics"
+        v-model:draft-summary="draft.summary"
+        v-model:draft-content="draft.content"
+        v-model:draft-disclosure="draft.disclosure"
+        v-model:draft-change-summary="draft.changeSummary"
+        v-model:draft-boot-mode="draft.bootMode"
+        v-model:draft-apply-archived-notes="draft.applyArchivedNotes"
+        v-model:draft-scope="draftScope"
+        v-model:show-revised-diff="showRevisedDiff"
+        v-model:show-edit-latest-diff="showEditLatestDiff"
+        v-model:part-title="parts.title"
+        v-model:part-summary="parts.summary"
+        v-model:part-topics="parts.topics"
+        v-model:part-disclosure="parts.disclosure"
+        v-model:part-content="parts.content"
+        v-model:meta-preview-open="metaPreviewOpen"
+        v-model:diff-layout="diffLayout"
+        v-model:revise-instruction="reviseInstruction"
+        mode="card"
+        @capture-secret="openEditSecretCapture"
+        @load-latest-base="loadLatestBaseContent"
+        @toggle-proposed-link="toggleProposedLink"
+        @revise-keydown="onReviseKeydown"
+        @submit-revise="submitRevise"
+        @cancel-revise="cancelRevise"
+      />
     </div>
 
     <!-- 弱化整理的 AI 理由行 -->
@@ -3260,31 +1987,7 @@ defineExpose({
     </NoteLine>
 
     <!-- 完整性护栏条 -->
-    <div
-      v-if="integrity"
-      class="k-guard guard-strip tabular-nums"
-      :class="
-        hasLostRefs || (!isTidy && integrity.severeShrink)
-          ? 'is-err'
-          : !hasLostRefs && isTidy && integrity.severeShrink
-            ? 'is-warn'
-            : 'is-ok'
-      "
-    >
-      <span class="guard-status">
-        <UIcon
-          :name="
-            hasLostRefs ? icons.shieldAlert : integrity.severeShrink ? icons.warning : icons.check
-          "
-          class="k-icon-14 guard-icon"
-          aria-hidden="true"
-        />
-        {{ integrityMessage }}
-      </span>
-      <span v-if="showLinksMetric" class="guard-meta">{{ vt.links }}</span>
-      <span v-if="showCredsMetric" class="guard-meta">{{ vt.creds }}</span>
-      <span v-if="lengthDelta" class="guard-meta">{{ vt.len }}</span>
-    </div>
+    <SuggestionGuardStrip v-bind="guardStripProps" />
 
     <footer class="card-actions">
       <template v-if="!editing">
@@ -3530,13 +2233,6 @@ defineExpose({
 .related-state-text.is-target_deleted {
   color: var(--ui-error);
 }
-.impact-bar {
-  align-items: flex-start;
-  flex-wrap: nowrap;
-  gap: 7px;
-  font-size: 13px;
-  line-height: 1.55;
-}
 .workbench-delta {
   display: flex;
   flex-direction: column;
@@ -3592,311 +2288,6 @@ defineExpose({
   align-items: center;
   gap: 6px;
 }
-.sub-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-
-/* 启动加载前后对比 */
-.boot-transition {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: stretch;
-  gap: 12px;
-}
-.boot-state-col {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-}
-.boot-state-col.is-target {
-  border-color: var(--ui-rule);
-  border-left: 3px solid var(--ui-warning);
-  background: var(--ui-bg-bright);
-}
-.boot-state-kicker {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.boot-state-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.boot-state-col.is-target .boot-state-icon {
-  color: var(--ui-warning);
-}
-.boot-state-detail {
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--ui-text-toned);
-}
-.boot-arrow-mid {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ui-text-muted);
-}
-
-/* 概要对照与启动目录预览 */
-.summary-change {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-border);
-}
-.summary-diff-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.summary-row {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 10px;
-  align-items: baseline;
-  font-size: 14px;
-  line-height: 1.6;
-}
-.summary-tag {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.summary-old {
-  color: var(--ui-text-muted);
-  overflow-wrap: anywhere;
-}
-.summary-new {
-  padding: 6px 10px;
-  border-left: 2px solid var(--ui-success);
-  background: var(--ui-diff-add-bg);
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.index-preview-line {
-  padding: 9px 12px;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
-}
-.index-preview-title {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-
-/* 合并与标题对照 */
-.structure-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 14px;
-  line-height: 1.55;
-}
-.strip-role {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-.compare-label {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.compare-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.compare-arrow {
-  color: var(--ui-text-dimmed);
-}
-
-/* 规范与精简分项勾选 */
-.partial-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  padding: 6px 0 10px;
-  border-bottom: 1px solid var(--ui-border);
-  font-size: 13px;
-}
-.partial-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-.part-check {
-  display: inline-flex;
-  align-items: center;
-}
-
-.summary-preview {
-  padding: 8px 12px;
-  border-left: 2px solid var(--ui-success);
-  background: var(--ui-diff-add-bg);
-  line-height: 1.6;
-}
-.summary-preview-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 2px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-.skip-content-note {
-  padding: 8px 12px;
-  border: 1px dashed var(--ui-border-accented);
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.preview-box {
-  max-height: 22rem;
-  overflow: auto;
-  padding: 10px 12px;
-  border-color: var(--ui-border-accented);
-  background: var(--ui-bg);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.edit-box {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.revise-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ui-border);
-}
-.revise-bar-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.revise-input {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-.revise-preview-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border-accented);
-  border-left: 3px solid var(--ui-rule);
-  background: var(--ui-bg);
-}
-.revise-preview-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.revise-preview-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.revise-preview-reason {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ui-text);
-  overflow-wrap: anywhere;
-}
-.field-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.archived-summary-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.archived-chevron {
-  transition: transform 150ms ease;
-}
-.archived-notes[open] .archived-chevron {
-  transform: rotate(90deg);
-}
-.archived-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-}
-.archived-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  padding-left: 10px;
-  border-left: 2px solid var(--ui-border-accented);
-  line-height: 1.55;
-}
-.archived-date {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-
-/* 完整性护栏 */
-.guard-status {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 5px;
-  font-weight: 500;
-}
-.guard-strip.is-ok .guard-status {
-  color: var(--ui-success);
-}
-.guard-meta {
-  color: var(--ui-text-muted);
-}
-.guard-strip.is-err .guard-meta {
-  color: inherit;
-}
-.guard-icon {
-  margin-top: 2px;
-}
-.impact-icon {
-  margin-top: 3px;
-}
-.impact-bar.is-ok .impact-icon {
-  color: var(--ui-success);
-}
 
 /* ---- 独立卡片态 ---- */
 .suggestion-card {
@@ -3948,96 +2339,6 @@ defineExpose({
   padding-top: 4px;
 }
 
-.meta-preview-open,
-.meta-preview-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.meta-preview-open.is-high-risk-meta {
-  padding: 10px;
-  border: 1px solid var(--ui-warning);
-  border-left-width: 3px;
-  background: color-mix(in srgb, var(--ui-warning) 5%, var(--ui-bg-bright));
-}
-.meta-preview-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 34px;
-  padding: 5px 10px;
-  font-size: 12px;
-  color: var(--ui-text-highlighted);
-  text-align: left;
-  cursor: pointer;
-}
-.meta-preview-toggle:hover {
-  background: var(--ui-bg-elevated);
-}
-.meta-preview-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.meta-preview-summary {
-  color: var(--ui-text-muted);
-}
-.meta-preview-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  background: var(--ui-bg-bright);
-}
-.secret-warn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-}
-.secret-warn-item {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 12px;
-}
-.secret-warn-label {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-warn-loc {
-  color: var(--ui-text-muted);
-}
-.secret-warn-snippet {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-@container (max-width: 640px) {
-  .boot-transition {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .boot-arrow-mid {
-    justify-content: flex-start;
-    transform: rotate(90deg);
-    width: 20px;
-    height: 20px;
-  }
-  .summary-row {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-}
 @media (max-width: 1279.98px) {
   .fullscreen-top-bar {
     padding: 6px 20px;
@@ -4073,24 +2374,9 @@ defineExpose({
     font-size: 13px;
     line-height: 1.45;
   }
-  .secret-warn-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    margin-top: 2px;
-  }
-  .guard-strip,
-  .impact-bar {
-    padding: 5px 10px;
-    gap: 4px 10px;
-  }
   .workbench-delta {
     gap: 8px;
     padding: 10px 12px;
-  }
-  .partial-row {
-    gap: 6px 12px;
-    padding: 4px 0 6px;
   }
   .workbench-decision-bar {
     padding: 7px 16px;
@@ -4144,12 +2430,6 @@ defineExpose({
     flex-wrap: nowrap;
     gap: 6px;
     min-width: 0;
-  }
-}
-@media (pointer: coarse) {
-  .meta-preview-toggle,
-  .part-check {
-    min-height: 36px;
   }
 }
 </style>

@@ -33,7 +33,7 @@ const emit = defineEmits<{
         class="cred-preview-row"
         :class="{ muted: cred.exists }"
       >
-        <label class="cred-row-check">
+        <label class="cred-row-check k-touch-44">
           <UCheckbox
             :model-value="!cred.exists && isChecked(cred.slug)"
             :disabled="cred.exists || busy"
@@ -110,10 +110,5 @@ const emit = defineEmits<{
 .cred-row-box {
   margin-top: 2px;
   flex: none;
-}
-@media (pointer: coarse) {
-  .cred-row-check {
-    min-height: 44px;
-  }
 }
 </style>

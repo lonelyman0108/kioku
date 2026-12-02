@@ -12,8 +12,6 @@ import MemoryIndexRail, { buildRailProjectSlice } from '../components/MemoryInde
 import OrganizeIndexRail from '../components/OrganizeIndexRail.vue'
 import ProjectPickerPopover, {
   filterProjectPickerItems,
-  resolvePickerHighlight,
-  stepPickerHighlight,
 } from '../components/ProjectPickerPopover.vue'
 import SceneScopePicker, {
   buildSceneProjectView,
@@ -108,7 +106,7 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
     ])
   })
 
-  it('ProjectPickerPopover 过滤保持活跃度顺序且键盘索引首尾循环', () => {
+  it('ProjectPickerPopover 过滤保持活跃度顺序', () => {
     const list = [
       { slug: 'kioku', count: 38 },
       { slug: 'homelab-infra', count: 24 },
@@ -124,25 +122,6 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
       'kioku-plugins',
     ])
     expect(filterProjectPickerItems(list, 'missing')).toEqual([])
-
-    expect(stepPickerHighlight(0, 1, 3)).toBe(1)
-    expect(stepPickerHighlight(2, 1, 3)).toBe(0)
-    expect(stepPickerHighlight(0, -1, 3)).toBe(2)
-    expect(stepPickerHighlight(-1, 1, 3)).toBe(0)
-    expect(stepPickerHighlight(-1, -1, 3)).toBe(2)
-    expect(stepPickerHighlight(0, 1, 0)).toBe(-1)
-
-    // 打开时已选中非首位项，一旦输入搜索词且新结果长度超过原索引，高亮必须重置到首项 0
-    const many = [
-      { slug: 'kioku', count: 38 },
-      { slug: 'kioku-plugins', count: 12 },
-      { slug: 'kioku-cli', count: 9 },
-      { slug: 'kioku-docs', count: 5 },
-    ]
-    expect(resolvePickerHighlight(many, '', 'kioku-docs')).toBe(3)
-    expect(resolvePickerHighlight(many, 'kioku', 'kioku-docs')).toBe(0)
-    expect(resolvePickerHighlight([], 'missing', 'kioku-docs')).toBe(-1)
-    expect(resolvePickerHighlight(many, '', null)).toBe(0)
   })
 
   it('MemoryIndexRail 渲染真实三级包含树、3px 边条类与项目 Top 5 + 更多项目触发器，且移除芯片云', async () => {

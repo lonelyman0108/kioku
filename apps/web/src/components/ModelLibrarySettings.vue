@@ -840,7 +840,7 @@ async function save() {
         >
           <button
             type="button"
-            class="provider-head-toggle flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-2 gap-y-1 text-left"
+            class="provider-head-toggle k-touch-36 flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-2 gap-y-1 text-left"
             :aria-expanded="pv.expanded"
             :aria-controls="`provider-body-${pv.provider.id}`"
             @click="toggleProviderExpanded(pv.provider.id)"
@@ -1255,11 +1255,6 @@ async function save() {
 @container settings-canvas (max-width: 459.98px) {
   .model-row-main {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (pointer: coarse) {
-  .provider-head-toggle {
-    min-height: 36px;
   }
 }
 </style>

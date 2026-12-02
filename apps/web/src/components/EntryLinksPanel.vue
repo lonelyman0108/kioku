@@ -39,64 +39,34 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   for (const item of props.backlinks) map.set(item.shortId, { title: item.title })
   return map
 })
+const sections = computed(() =>
+  [
+    {
+      key: 'out',
+      title: t('memories.links.outbound'),
+      icon: icons.promote,
+      items: props.outboundLinks,
+    },
+    {
+      key: 'in',
+      title: t('memories.links.backlinks'),
+      icon: icons.backlink,
+      items: props.backlinks,
+    },
+  ].filter((sec) => sec.items.length > 0),
+)
 </script>
 
 <template>
-  <div v-if="outboundLinks.length || backlinks.length" class="links-panel" :class="{ compact }">
-    <section v-if="outboundLinks.length" class="links-section">
-      <SectionHeading
-        :title="t('memories.links.outbound')"
-        :icon="icons.promote"
-        :level="3"
-        :compact="compact"
-      >
+  <div v-if="sections.length" class="links-panel" :class="{ compact }">
+    <section v-for="sec in sections" :key="sec.key" class="links-section">
+      <SectionHeading :title="sec.title" :icon="sec.icon" :level="3" :compact="compact">
         <template #hint>
-          <span class="k-count">{{ outboundLinks.length }}</span>
+          <span class="k-count">{{ sec.items.length }}</span>
         </template>
       </SectionHeading>
       <ul class="links-list">
-        <li v-for="item in outboundLinks" :key="`out-${item.shortId}`">
-          <button
-            type="button"
-            class="link-row"
-            :title="t('memories.links.itemTitle', { title: item.title, shortId: item.shortId })"
-            @click="emit('open', item.shortId)"
-          >
-            <span class="link-head">
-              <span class="k-truncate link-title">{{ item.title }}</span>
-              <span v-if="!compact" class="link-meta">{{ entryKindLabels[item.kind] }}</span>
-            </span>
-            <span v-if="item.relation || item.contextSnippet" class="link-context">
-              <span v-if="item.relation" class="link-relation">{{ item.relation }}</span>
-              <span v-if="item.relation && item.contextSnippet" aria-hidden="true"> · </span>
-              <WikiText
-                v-if="item.contextSnippet"
-                :text="item.contextSnippet"
-                :titles="resolvedTitles"
-                :interactive="false"
-                :mark-missing="false"
-                strip-markdown
-                compact
-              />
-            </span>
-          </button>
-        </li>
-      </ul>
-    </section>
-
-    <section v-if="backlinks.length" class="links-section">
-      <SectionHeading
-        :title="t('memories.links.backlinks')"
-        :icon="icons.backlink"
-        :level="3"
-        :compact="compact"
-      >
-        <template #hint>
-          <span class="k-count">{{ backlinks.length }}</span>
-        </template>
-      </SectionHeading>
-      <ul class="links-list">
-        <li v-for="item in backlinks" :key="`in-${item.shortId}`">
+        <li v-for="item in sec.items" :key="`${sec.key}-${item.shortId}`">
           <button
             type="button"
             class="link-row"

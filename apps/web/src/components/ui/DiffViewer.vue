@@ -533,7 +533,7 @@ defineExpose({
                     <button
                       v-if="chunk.start > 0 && chunk.count > expandStep"
                       type="button"
-                      class="gap-btn"
+                      class="gap-btn k-touch-36"
                       @click="expandGap(chunk.start, chunk.end, 'down')"
                     >
                       <UIcon :name="icons.chevronsDown" class="k-icon-13" aria-hidden="true" />
@@ -541,7 +541,7 @@ defineExpose({
                     </button>
                     <button
                       type="button"
-                      class="gap-btn"
+                      class="gap-btn k-touch-36"
                       @click="expandGap(chunk.start, chunk.end, 'all')"
                     >
                       <UIcon :name="icons.unfoldVertical" class="k-icon-13" aria-hidden="true" />
@@ -550,7 +550,7 @@ defineExpose({
                     <button
                       v-if="chunk.end < structured.lines.length && chunk.count > expandStep"
                       type="button"
-                      class="gap-btn"
+                      class="gap-btn k-touch-36"
                       @click="expandGap(chunk.start, chunk.end, 'up')"
                     >
                       <UIcon :name="icons.chevronsUp" class="k-icon-13" aria-hidden="true" />
@@ -673,7 +673,7 @@ defineExpose({
     <button
       v-if="hasChanges && showBottomToggle"
       type="button"
-      class="diff-expand-footer"
+      class="diff-expand-footer k-touch-36"
       :aria-expanded="activeContext === 'full'"
       @click="activeContext = activeContext === 'folded' ? 'full' : 'folded'"
     >
@@ -954,11 +954,6 @@ defineExpose({
 @container (max-width: 739.98px) {
   .layout-switch {
     display: none;
-  }
-}
-@media (pointer: coarse) {
-  :is(.gap-btn, .diff-expand-footer) {
-    min-height: 36px;
   }
 }
 </style>

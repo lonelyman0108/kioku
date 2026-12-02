@@ -210,6 +210,54 @@ const isClean = computed(
     brokenLinks.value.length === 0,
 )
 
+const statCells = computed(() => {
+  const rep = report.value
+  if (!rep) return []
+  return [
+    {
+      key: 'scanned',
+      icon: icons.file,
+      label: t('organize.hygiene.statScanned'),
+      count: rep.totalScanned,
+      toneClass: '',
+      onClick: null as (() => void) | null,
+    },
+    {
+      key: 'fixable',
+      icon: icons.shieldCheck,
+      label: t('organize.hygiene.statFixable'),
+      count: candidates.value.length,
+      toneClass: '',
+      onClick: candidates.value.length ? () => jumpToSection(candidatesSectionRef.value) : null,
+    },
+    {
+      key: 'dirtyTitles',
+      icon: icons.tidy,
+      label: t('organize.hygiene.statDirtyTitles'),
+      count: rep.dirtyTitleCount,
+      toneClass: rep.dirtyTitleCount > 0 ? 'text-warning' : '',
+      onClick: null as (() => void) | null,
+    },
+    {
+      key: 'anomalies',
+      icon: icons.shieldAlert,
+      label: t('organize.hygiene.statAnomalies'),
+      count: suspectTruncated.value.length,
+      toneClass: suspectTruncated.value.length > 0 ? 'text-error' : '',
+      onClick:
+        suspectTruncated.value.length > 0 ? () => jumpToSection(truncatedSectionRef.value) : null,
+    },
+    {
+      key: 'brokenLinks',
+      icon: icons.brokenLink,
+      label: t('organize.hygiene.statBrokenLinks'),
+      count: brokenLinks.value.length,
+      toneClass: brokenLinks.value.length > 0 ? 'text-warning' : '',
+      onClick: brokenLinks.value.length ? () => jumpToSection(brokenLinksSectionRef.value) : null,
+    },
+  ]
+})
+
 async function applySelected() {
   if (!selectedShortIds.value.length || applying.value) return
   applying.value = true
@@ -282,91 +330,23 @@ async function applySelected() {
 
         <!-- 扫描概览（有结果项支持点击直达对应分组） -->
         <div class="sweep-stats tabular-nums">
-          <div class="stat-cell">
-            <span class="stat-label">
-              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statScanned') }}</span>
-            </span>
-            <span class="stat-val">{{
-              t('organize.hygiene.countItems', { count: report.totalScanned })
-            }}</span>
-          </div>
-          <button
-            v-if="candidates.length"
-            type="button"
-            class="stat-cell is-clickable"
-            @click="jumpToSection(candidatesSectionRef)"
+          <component
+            :is="cell.onClick ? 'button' : 'div'"
+            v-for="cell in statCells"
+            :key="cell.key"
+            :type="cell.onClick ? 'button' : undefined"
+            class="stat-cell"
+            :class="{ 'is-clickable k-touch-44': Boolean(cell.onClick) }"
+            @click="cell.onClick?.()"
           >
             <span class="stat-label">
-              <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statFixable') }}</span>
+              <UIcon :name="cell.icon" class="k-icon-13" aria-hidden="true" />
+              <span>{{ cell.label }}</span>
             </span>
-            <span class="stat-val">{{
-              t('organize.hygiene.countItems', { count: candidates.length })
-            }}</span>
-          </button>
-          <div v-else class="stat-cell">
-            <span class="stat-label">
-              <UIcon :name="icons.shieldCheck" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statFixable') }}</span>
+            <span class="stat-val" :class="cell.toneClass">
+              {{ t('organize.hygiene.countItems', { count: cell.count }) }}
             </span>
-            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
-          </div>
-          <div class="stat-cell">
-            <span class="stat-label">
-              <UIcon :name="icons.tidy" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statDirtyTitles') }}</span>
-            </span>
-            <span class="stat-val" :class="{ 'text-warning': report.dirtyTitleCount > 0 }">
-              {{ t('organize.hygiene.countItems', { count: report.dirtyTitleCount }) }}
-            </span>
-          </div>
-          <button
-            v-if="suspectTruncated.length > 0"
-            type="button"
-            class="stat-cell is-clickable"
-            @click="jumpToSection(truncatedSectionRef)"
-          >
-            <span class="stat-label">
-              <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statAnomalies') }}</span>
-            </span>
-            <span class="stat-val text-error">
-              {{
-                t('organize.hygiene.countItems', {
-                  count: suspectTruncated.length,
-                })
-              }}
-            </span>
-          </button>
-          <div v-else class="stat-cell">
-            <span class="stat-label">
-              <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statAnomalies') }}</span>
-            </span>
-            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
-          </div>
-          <button
-            v-if="brokenLinks.length"
-            type="button"
-            class="stat-cell is-clickable"
-            @click="jumpToSection(brokenLinksSectionRef)"
-          >
-            <span class="stat-label">
-              <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statBrokenLinks') }}</span>
-            </span>
-            <span class="stat-val text-warning">{{
-              t('organize.hygiene.countItems', { count: brokenLinks.length })
-            }}</span>
-          </button>
-          <div v-else class="stat-cell">
-            <span class="stat-label">
-              <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.hygiene.statBrokenLinks') }}</span>
-            </span>
-            <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
-          </div>
+          </component>
         </div>
 
         <EmptyState
@@ -808,9 +788,6 @@ async function applySelected() {
   color: var(--ui-text-muted);
 }
 @media (pointer: coarse) {
-  .stat-cell.is-clickable {
-    min-height: 44px;
-  }
   .sweep-check {
     gap: 10px;
   }
