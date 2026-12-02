@@ -636,7 +636,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     )
   })
 
-  it('控制台支持三态 bootMode、facets.runtimes、分层常驻计数与只读终端启动加载预览', async () => {
+  it('控制台支持三态 bootMode、facets.runtimes、分层常驻计数与终端启动按权限过滤', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
