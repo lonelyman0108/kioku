@@ -929,4 +929,50 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     })
     expect(noMasterRes.status).toBe(503)
   })
+
+  it('控制台与命令行接口均支持凭据可选 tags 归一化读写与清空', async () => {
+    const app = createTestApp(database)
+    const { cookie } = await createOwnerSession(database)
+    const fullKey = await issueTestApiKey(database, {
+      name: 'tag-cli',
+      canWrite: true,
+      canResolveCredentials: true,
+      allowedRealms: null,
+    })
+
+    const createRes = await app.request('/v1/console/credentials', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        slug: 'cloud-ops',
+        label: '云端运维密钥',
+        tags: [' Prod ', 'cloud', 'prod'],
+        fields: { token: 'tok_ops_1' },
+        allowedRealms: ['work'],
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const created = CredentialMeta.parse(await createRes.json())
+    expect(created.tags).toEqual(['cloud', 'prod'])
+    expect(created.kind).toBe('secret')
+
+    const patchRes = await app.request(`/v1/console/credentials/${created.id}`, {
+      method: 'PATCH',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ tags: ['ssh', 'infra'] }),
+    })
+    expect(patchRes.status).toBe(200)
+    expect(CredentialMeta.parse(await patchRes.json()).tags).toEqual(['infra', 'ssh'])
+
+    const cliPutRes = await app.request('/v1/credentials/cloud-ops', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${fullKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ tags: [] }),
+    })
+    expect(cliPutRes.status).toBe(200)
+    expect(CredentialMeta.parse(await cliPutRes.json()).tags).toEqual([])
+  })
 })

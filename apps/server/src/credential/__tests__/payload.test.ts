@@ -138,6 +138,7 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
           { name: 'host', label: '主机', secret: false },
           { name: 'password', label: '密码', secret: true },
         ],
+        tags: ['db', 'prod'],
         allowedRealms: ['work'],
         createdAt: '2026-11-28T00:00:00.000Z',
         updatedAt: '2026-11-28T00:00:00.000Z',
@@ -150,13 +151,16 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
         kind: 'login',
         primaryField: 'username',
         fieldMeta: [{ name: 'username', label: '用户名', secret: false }],
+        tags: [],
         allowedRealms: null,
         createdAt: '2026-11-28T00:00:00.000Z',
         updatedAt: '2026-11-28T00:00:00.000Z',
       },
     ])
 
-    expect(text).toContain('`prod-pg`（生产主库 · 数据库连接） [场域: work] — 核心业务库')
+    expect(text).toContain(
+      '`prod-pg`（生产主库 · 数据库连接） [场域: work] [标签: db, prod] — 核心业务库',
+    )
     expect(text).toContain('`url`（机密，默认）、`host`（明文）、`password`（机密）')
     expect(text).toContain('`github-admin`（GitHub 管理员 · 账号与密码）')
     expect(text).toContain('{{cred:<slug>#<field>}}')

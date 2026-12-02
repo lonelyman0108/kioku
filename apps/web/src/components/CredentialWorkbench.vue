@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
+  ALLOWED_REALMS_MAX,
   CREDENTIAL_DESCRIPTION_MAX,
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_LABEL_MAX,
-  localizeContractMessage,
   normalizeSlugList,
-  SceneSlug,
+  SCENE_TAGS_MAX,
   type ApiKeyView,
   type CredentialFieldMeta,
   type CredentialMeta,
@@ -29,17 +29,18 @@ import {
   formatCredentialPlaceholder,
   resolveVisibleCreateProblem,
   sameCredentialRealms,
+  sameCredentialTags,
   validateCredentialCreateForm,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
-import { activeLocale, t, type WebMessageKey } from '../i18n'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
-import { isImeComposing } from '../keyboard'
 import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
 import CredentialReadRail from './CredentialReadRail.vue'
 import CredentialScopePopover from './CredentialScopePopover.vue'
+import CredentialSlugChips from './CredentialSlugChips.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
@@ -57,13 +58,14 @@ const props = withDefaults(
     credential: CredentialMeta | null
     hasMasterKey: boolean
     knownRealms: readonly string[]
+    knownTags?: readonly string[]
     apiKeys: readonly ApiKeyView[]
     references: readonly CredentialReferenceItem[]
     referencesLoading?: boolean
     referencesError?: boolean
     showBack?: boolean
   }>(),
-  { referencesLoading: false, referencesError: false, showBack: false },
+  { knownTags: () => [], referencesLoading: false, referencesError: false, showBack: false },
 )
 
 const emit = defineEmits<{
@@ -78,49 +80,17 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const copy = useCopy()
-const slugBtnUi = { label: 'truncate' }
 
 type CredSubKey = {
   [K in WebMessageKey]: K extends `credentials.${infer R}` ? R : never
 }[WebMessageKey]
 const ct = (k: CredSubKey, p?: Record<string, string | number>) => t(`credentials.${k}`, p)
 const errMsg = (err: unknown, k: CredSubKey) => (err instanceof ApiError ? err.message : ct(k))
-const localizeIssue = (issue: string | undefined, fallback: CredSubKey) =>
-  issue ? localizeContractMessage(issue, activeLocale.value) : ct(fallback)
 
 function omitKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
   const next = { ...obj }
   delete next[key]
   return next
-}
-
-function toggleRealmIn(target: { allowedRealms: string[] }, realm: string) {
-  target.allowedRealms = target.allowedRealms.includes(realm)
-    ? target.allowedRealms.filter((r) => r !== realm)
-    : normalizeSlugList([...target.allowedRealms, realm])
-}
-
-function commitCustomRealm(
-  input: { value: string },
-  errRef: { value: string | null },
-  target: { allowedRealms: string[] },
-): boolean {
-  const raw = input.value.trim()
-  if (!raw) {
-    errRef.value = null
-    return true
-  }
-  const parsed = SceneSlug.safeParse(raw)
-  if (!parsed.success) {
-    errRef.value = localizeIssue(parsed.error.issues[0]?.message, 'validation.realmInvalid')
-    return false
-  }
-  if (!target.allowedRealms.includes(parsed.data)) {
-    target.allowedRealms = normalizeSlugList([...target.allowedRealms, parsed.data])
-  }
-  input.value = ''
-  errRef.value = null
-  return true
 }
 
 // 解密后的明文严格只放组件局部 ref，切换凭据、退出或卸载立即清空，绝不进查询缓存
@@ -308,12 +278,6 @@ function copyFieldRef(fieldName: string) {
   if (props.credential) void copy(formatCredentialPlaceholder(props.credential, fieldName))
 }
 
-function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
-  if (isImeComposing(event)) return
-  event.preventDefault()
-  commit()
-}
-
 // ---- 新建 / 编辑 KV 凭据表单 ----
 
 const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
@@ -340,24 +304,24 @@ const form = reactive({
   slug: '',
   slugTouched: false,
   description: '',
+  tags: [] as string[],
   primaryField: 'value',
   scopeMode: 'unscoped' as 'scoped' | 'unscoped',
   allowedRealms: [] as string[],
 })
 const formFields = ref<FormFieldRow[]>([])
-const formCustomRealm = ref('')
-const formCustomRealmError = ref<string | null>(null)
+const tagChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
+const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 const formSaving = ref(false)
 const formError = ref<string | null>(null)
 const externalUpdateNotice = ref(false)
 const newTouched = reactive({ label: false, slug: false, realms: false, fields: false })
 const newSubmitAttempted = ref(false)
 
-watch(formCustomRealm, () => (formCustomRealmError.value = null))
 watch(
   () => form.scopeMode,
   (mode) => {
-    if (mode !== 'scoped') formCustomRealmError.value = null
+    if (mode !== 'scoped') realmChipsRef.value?.reset()
     else if (props.mode === 'new') newTouched.realms = true
   },
 )
@@ -372,8 +336,8 @@ function clearFormSensitiveValues(dropRows = false) {
 }
 
 function resetFormTransient() {
-  formCustomRealm.value = ''
-  formCustomRealmError.value = null
+  tagChipsRef.value?.reset()
+  realmChipsRef.value?.reset()
   formError.value = null
   externalUpdateNotice.value = false
   Object.assign(newTouched, { label: false, slug: false, realms: false, fields: false })
@@ -388,6 +352,7 @@ function initNewForm() {
     slug: '',
     slugTouched: false,
     description: '',
+    tags: [],
     primaryField: 'value',
     scopeMode: 'unscoped',
     allowedRealms: [],
@@ -406,6 +371,7 @@ function initEditForm(cred: CredentialMeta) {
     slug: cred.slug,
     slugTouched: true,
     description: cred.description ?? '',
+    tags: [...cred.tags],
     primaryField: cred.primaryField,
     scopeMode: cred.allowedRealms !== null ? 'scoped' : 'unscoped',
     allowedRealms: [...(cred.allowedRealms ?? [])],
@@ -587,18 +553,10 @@ async function onSinglelinePaste(event: ClipboardEvent, row: FormFieldRow) {
   }
 }
 
-const toggleFormRealm = (realm: string) => ((newTouched.realms = true), toggleRealmIn(form, realm))
-const addFormCustomRealm = () => (
-  (newTouched.realms = true),
-  commitCustomRealm(formCustomRealm, formCustomRealmError, form)
-)
-
-const formRealmChoices = computed(() =>
-  normalizeSlugList([...props.knownRealms, ...form.allowedRealms]),
-)
 const formRealmsValue = computed(() =>
   form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
 )
+const formTagsValue = computed(() => normalizeSlugList(form.tags))
 const formMatchedKeyCount = computed(
   () =>
     props.apiKeys.filter((k) => canKeyAccessCredential(k, { allowedRealms: formRealmsValue.value }))
@@ -637,6 +595,13 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   const nextDesc = form.description.trim()
   const prevDesc = cred.description?.trim() ?? ''
   if (nextDesc !== prevDesc) push('form.descriptionLabel', prevDesc || unset, nextDesc || cleared)
+  if (!sameCredentialTags(formTagsValue.value, cred.tags)) {
+    push(
+      'form.tagsLabel',
+      cred.tags.length ? cred.tags.join(ct('listSep')) : unset,
+      formTagsValue.value.length ? formTagsValue.value.join(ct('listSep')) : cleared,
+    )
+  }
   if (!sameCredentialRealms(formRealmsValue.value, cred.allowedRealms)) {
     const scopeText = (v: string[] | null) =>
       v === null ? ct('realm.unscoped') : v.length ? v.join(ct('listSep')) : ct('realm.empty')
@@ -664,6 +629,7 @@ const newHasInput = computed(
       form.label.trim() ||
       form.slug.trim() ||
       form.description.trim() ||
+      form.tags.length > 0 ||
       form.scopeMode !== 'unscoped' ||
       form.allowedRealms.length > 0 ||
       formFields.value.length > 1 ||
@@ -723,8 +689,12 @@ const saveBarCount = computed(() =>
 async function submitForm() {
   if (formSaving.value || formLoadingValues.value) return
   if (props.mode === 'new') newSubmitAttempted.value = true
-  if (form.scopeMode === 'scoped' && formCustomRealm.value.trim() && !addFormCustomRealm()) {
-    formError.value = formCustomRealmError.value
+  if (tagChipsRef.value && !tagChipsRef.value.commitPending()) {
+    formError.value = tagChipsRef.value.error ?? null
+    return
+  }
+  if (form.scopeMode === 'scoped' && realmChipsRef.value && !realmChipsRef.value.commitPending()) {
+    formError.value = realmChipsRef.value.error ?? null
     return
   }
   if (formValidationProblem.value) return
@@ -745,6 +715,7 @@ async function submitForm() {
         kind: 'secret',
         primaryField,
         fieldMeta,
+        tags: formTagsValue.value,
         fields,
         allowedRealms: formRealmsValue.value,
       })
@@ -765,6 +736,7 @@ async function submitForm() {
       description: form.description.trim() || null,
       primaryField: plan.primaryField,
       fieldMeta: plan.fieldMeta,
+      tags: formTagsValue.value,
       allowedRealms: formRealmsValue.value,
       ...(Object.keys(plan.fieldsToSet).length ? { fields: plan.fieldsToSet } : {}),
       ...(plan.removeFields.length ? { removeFields: plan.removeFields } : {}),
@@ -932,6 +904,15 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 :api-keys="apiKeys"
                 @updated="emit('updated', $event)"
               />
+
+              <span
+                v-for="tag in credential.tags"
+                :key="tag"
+                class="k-tag font-mono"
+                :title="`#${tag}`"
+              >
+                <span>#{{ tag }}</span>
+              </span>
 
               <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
                 {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
@@ -1227,6 +1208,20 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 class="w-full"
               />
             </UFormField>
+
+            <UFormField :label="ct('form.tagsOptionalLabel')" :help="ct('form.tagsHelp')">
+              <CredentialSlugChips
+                ref="tagChipsRef"
+                v-model="form.tags"
+                :known-choices="knownTags"
+                :icon="icons.topic"
+                :placeholder="ct('form.addTagPlaceholder')"
+                :input-aria-label="ct('form.customTagAria')"
+                :add-label="ct('action.add')"
+                :invalid-fallback="ct('validation.realmInvalid')"
+                :max-error-message="ct('validation.tagsMax', { max: SCENE_TAGS_MAX })"
+              />
+            </UFormField>
           </section>
 
           <section class="k-section" :aria-label="ct('form.fieldsHeading')">
@@ -1392,52 +1387,21 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 :items="formScopeOptions"
                 :label="ct('scope.policyLabel')"
               />
-              <div v-if="form.scopeMode === 'scoped'" class="realm-chip-row">
-                <UButton
-                  v-for="r in formRealmChoices"
-                  :key="r"
-                  type="button"
-                  size="xs"
-                  :color="form.allowedRealms.includes(r) ? 'primary' : 'neutral'"
-                  :variant="form.allowedRealms.includes(r) ? 'solid' : 'outline'"
-                  :icon="form.allowedRealms.includes(r) ? icons.check : icons.realm"
-                  :aria-pressed="form.allowedRealms.includes(r)"
-                  :label="r"
-                  :title="r"
-                  :ui="slugBtnUi"
-                  class="max-w-full font-mono"
-                  @click="toggleFormRealm(r)"
-                />
-                <div class="k-slug-add">
-                  <UInput
-                    v-model="formCustomRealm"
-                    size="xs"
-                    :placeholder="ct('scope.addRealmPlaceholder')"
-                    :aria-label="ct('scope.customRealmAria')"
-                    :color="formCustomRealmError ? 'error' : undefined"
-                    class="custom-realm-input"
-                    @keydown.enter="onCustomSlugEnter($event, addFormCustomRealm)"
-                    @blur="formCustomRealm.trim() && addFormCustomRealm()"
-                  />
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.add"
-                    :disabled="!formCustomRealm.trim()"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="addFormCustomRealm"
-                  >
-                    {{ ct('action.add') }}
-                  </UButton>
-                </div>
-              </div>
+              <CredentialSlugChips
+                v-if="form.scopeMode === 'scoped'"
+                ref="realmChipsRef"
+                v-model="form.allowedRealms"
+                :known-choices="knownRealms"
+                :icon="icons.realm"
+                :max="ALLOWED_REALMS_MAX"
+                :placeholder="ct('scope.addRealmPlaceholder')"
+                :input-aria-label="ct('scope.customRealmAria')"
+                :add-label="ct('action.add')"
+                :invalid-fallback="ct('validation.realmInvalid')"
+                :max-error-message="ct('validation.realmsMax', { max: ALLOWED_REALMS_MAX })"
+                @touch="newTouched.realms = true"
+              />
             </div>
-
-            <p v-if="formCustomRealmError" class="text-xs text-error" role="alert">
-              {{ formCustomRealmError }}
-            </p>
 
             <p class="text-xs text-muted tabular-nums">{{ formScopeHint }}</p>
           </section>
@@ -1501,8 +1465,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .head-title-row,
 .head-status-line,
 .head-actions,
-.scope-editor-row,
-.realm-chip-row {
+.scope-editor-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1524,8 +1487,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
-.head-actions,
-.realm-chip-row {
+.head-actions {
   gap: 6px;
 }
 .status-copy-id {
@@ -1712,10 +1674,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 }
 .scope-editor-row {
   gap: 10px;
-}
-.custom-realm-input {
-  width: 9rem;
-  max-width: 100%;
 }
 @container (max-width: 560px) {
   .form-row-2,

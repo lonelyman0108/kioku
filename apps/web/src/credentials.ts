@@ -302,6 +302,10 @@ export function sameCredentialRealms(
   return normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
 }
 
+export function sameCredentialTags(a: readonly string[], b: readonly string[]): boolean {
+  return normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
+}
+
 export function countTextLines(value: string): number {
   return value ? value.split(/\r?\n/).length : 0
 }
@@ -452,4 +456,14 @@ export function collectKnownRealms(
     if (k.allowedRealms?.length) realms.push(...k.allowedRealms)
   }
   return normalizeSlugList(realms)
+}
+
+export function collectKnownCredentialTags(
+  credentials: readonly Pick<CredentialMeta, 'tags'>[],
+): string[] {
+  const tags: string[] = []
+  for (const c of credentials) {
+    if (c.tags?.length) tags.push(...c.tags)
+  }
+  return normalizeSlugList(tags)
 }

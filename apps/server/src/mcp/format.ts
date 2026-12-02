@@ -363,12 +363,15 @@ export function formatCredentialMetadataList(
     const realms = item.allowedRealms?.length
       ? t(locale, 'agent.mcp.cred.realmsBadge', { realms: item.allowedRealms.join(', ') })
       : ''
+    const tags = item.tags.length
+      ? t(locale, 'agent.mcp.cred.tagsBadge', { tags: item.tags.join(', ') })
+      : ''
     lines.push(
       t(locale, 'agent.mcp.cred.itemLine', {
         slug: item.slug,
         label: inlineText(item.label),
         kind: kindLabel,
-        realms,
+        realms: `${realms}${tags}`,
         desc,
       }),
     )

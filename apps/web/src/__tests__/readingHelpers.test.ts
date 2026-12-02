@@ -58,6 +58,7 @@ describe('阅读辅助组件渲染', () => {
         { name: 'endpoint', label: '接口地址', secret: false },
         { name: 'api_key', label: 'API Key', secret: true },
       ],
+      tags: ['cloud', 'prod'],
       allowedRealms: ['work'],
       createdAt: '2026-11-30T10:00:00Z',
       updatedAt: '2026-11-30T10:00:00Z',
@@ -80,5 +81,7 @@ describe('阅读辅助组件渲染', () => {
     expect(html).not.toContain('API 凭据')
     expect(html.match(/cred-rail-stack/g)?.length ?? 0).toBe(1)
     expect(html.match(/kv-val-mask/g)?.length ?? 0).toBe(2)
+    expect(html).toContain('#cloud')
+    expect(html).toContain('#prod')
   })
 })

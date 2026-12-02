@@ -60,6 +60,7 @@ function toMeta(row: CredentialRow): CredentialMeta {
     kind: row.kind,
     primaryField: row.primaryField,
     fieldMeta: row.fieldMeta,
+    tags: row.tags,
     allowedRealms: row.allowedRealms,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -277,6 +278,7 @@ export class CredentialService {
           kind: prepared.kind,
           primaryField: prepared.primaryField,
           fieldMeta: prepared.fieldMeta,
+          tags: normalizeSlugList(input.tags),
           allowedRealms: input.allowedRealms ?? null,
           ciphertext: sealed.ciphertext,
           wrappedKey: sealed.wrappedKey,
@@ -418,6 +420,7 @@ export class CredentialService {
         ...(input.kind !== undefined ? { kind: nextKind } : {}),
         ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
         ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
+        ...(input.tags !== undefined ? { tags: normalizeSlugList(input.tags) } : {}),
         ...updateRealms,
         ...(nextSealed
           ? {
@@ -592,6 +595,7 @@ export class CredentialService {
             kind: prepared.kind,
             primaryField: prepared.primaryField,
             fieldMeta: prepared.fieldMeta,
+            tags: normalizeSlugList(input.tags),
             allowedRealms: resolvedRealms,
             ciphertext: sealed.ciphertext,
             wrappedKey: sealed.wrappedKey,

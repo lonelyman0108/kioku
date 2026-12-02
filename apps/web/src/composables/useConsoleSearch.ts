@@ -140,11 +140,17 @@ export function matchCredentialsForSearch(
       }
     }
 
+    const tagMatched = cred.tags.some((tag) => {
+      const lower = tag.toLowerCase()
+      return lower.includes(q) || `#${lower}`.includes(q)
+    })
+
     let score = 0
     if (slugLower === q || labelLower === q) score = 100
     else if (slugLower.startsWith(q) || labelLower.startsWith(q)) score = 80
     else if (slugLower.includes(q) || labelLower.includes(q)) score = 60
     else if (matchedField) score = 50
+    else if (tagMatched) score = 40
     else if (descLower.includes(q)) score = 30
 
     if (score > 0) {

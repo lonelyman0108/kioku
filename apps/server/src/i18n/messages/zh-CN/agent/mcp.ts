@@ -81,6 +81,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.cred.empty': '无可用凭据。',
   'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
   'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
+  'agent.mcp.cred.tagsBadge': ' [标签: {tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
   'agent.mcp.cred.secret': '机密',
   'agent.mcp.cred.plain': '明文',
