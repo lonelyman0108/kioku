@@ -6,6 +6,7 @@ import { renderToString } from 'vue/server-renderer'
 
 import CredentialIndexRail, {
   buildCredentialRealmSlice,
+  buildCredentialTagSlice,
 } from '../components/CredentialIndexRail.vue'
 import MemoryFilterPopover, { buildMemoryFilterView } from '../components/MemoryFilterPopover.vue'
 import MemoryIndexRail, { buildRailProjectSlice } from '../components/MemoryIndexRail.vue'
@@ -49,6 +50,7 @@ function makeCred(
   slug: string,
   kind: CredentialMeta['kind'],
   allowedRealms: string[] | null,
+  tags: string[] = [],
 ): CredentialMeta {
   return {
     id: `00000000-0000-4000-8000-${slug.padEnd(12, '0').slice(0, 12)}`,
@@ -58,6 +60,7 @@ function makeCred(
     kind,
     primaryField: 'token',
     fieldMeta: [{ name: 'token', label: '访问令牌', secret: true }],
+    tags,
     allowedRealms,
     createdAt: '2026-11-01T00:00:00Z',
     updatedAt: '2026-11-01T00:00:00Z',
@@ -392,20 +395,30 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(small.visible.map((r) => r.realm)).toEqual(['r9', 'r2', 'r5', 'r1', 'r3'])
   })
 
-  it('CredentialIndexRail 展示全部凭据、更多场域与未限定场域，不再展示 5 类模板树', async () => {
+  it('CredentialIndexRail 展示全部凭据、标签分组、更多场域与未限定场域，不再展示 5 类模板树', async () => {
     const known = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota']
     const items = [
-      makeCred('gh', 'api', ['zeta']),
-      makeCred('empty-realm', 'secret', []),
-      makeCred('unscoped', 'login', null),
+      makeCred('gh', 'api', ['zeta'], ['cloud', 'api']),
+      makeCred('empty-realm', 'secret', [], ['cloud']),
+      makeCred('unscoped', 'login', null, ['ssh']),
     ]
+    const tagSlice = buildCredentialTagSlice(items, null, false)
+    expect(tagSlice.all).toEqual([
+      { tag: 'cloud', count: 2 },
+      { tag: 'api', count: 1 },
+      { tag: 'ssh', count: 1 },
+    ])
+
     const html = await renderComponent(CredentialIndexRail, {
+      tagFilter: null,
       realmFilter: CREDENTIAL_REALM_ALL,
       items,
       knownRealms: known,
     })
 
     expect(html).toContain('全部凭据')
+    expect(html).toContain('标签')
+    expect(html).toContain('cloud')
     expect(html).not.toContain('k-tree-branch')
     expect(html).not.toContain('账号与密码')
     expect(html).toContain('更多场域（3）')

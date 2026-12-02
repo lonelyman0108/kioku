@@ -23,6 +23,7 @@ import {
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
 import {
+  collectKnownCredentialTags,
   collectKnownRealms,
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
@@ -58,8 +59,10 @@ const apiKeysQuery = useQuery({
 const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
 
 const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value))
+const knownTags = computed(() => collectKnownCredentialTags(items.value))
 
 // 左侧筛选与中间清单搜索
+const tagFilter = ref<string | null>(null)
 const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
 const searchInput = ref('')
 const railOpen = ref(false)
@@ -95,6 +98,7 @@ const { leaving } = useUnsavedChangesGuard(formDirty, {
 const filteredItems = computed(() => {
   const q = searchInput.value.trim().toLowerCase()
   return items.value.filter((item) => {
+    if (tagFilter.value !== null && !item.tags.includes(tagFilter.value)) return false
     if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED && item.allowedRealms !== null) return false
     if (
       realmFilter.value === CREDENTIAL_REALM_EMPTY &&
@@ -114,6 +118,7 @@ const filteredItems = computed(() => {
         item.label,
         item.slug,
         item.description ?? '',
+        ...item.tags,
         ...(item.allowedRealms ?? []),
         ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
       ]
@@ -126,7 +131,10 @@ const filteredItems = computed(() => {
 })
 
 const isFiltered = computed(
-  () => realmFilter.value !== CREDENTIAL_REALM_ALL || searchInput.value.trim() !== '',
+  () =>
+    tagFilter.value !== null ||
+    realmFilter.value !== CREDENTIAL_REALM_ALL ||
+    searchInput.value.trim() !== '',
 )
 
 const activeRealmLabel = computed(() => {
@@ -136,20 +144,35 @@ const activeRealmLabel = computed(() => {
 })
 
 const filterSummary = computed(() => {
-  if (realmFilter.value === CREDENTIAL_REALM_ALL) return t('credentials.filter.all')
-  return `${t('credentials.filter.all')} · ${activeRealmLabel.value}`
+  const parts: string[] = [t('credentials.filter.all')]
+  if (tagFilter.value !== null) parts.push(`#${tagFilter.value}`)
+  if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(activeRealmLabel.value)
+  return parts.join(' · ')
 })
 
 const activeFilterPills = computed(() => {
-  if (realmFilter.value === CREDENTIAL_REALM_ALL) return []
-  return [
-    {
-      key: 'realm' as const,
+  const pills: { key: 'tag' | 'realm'; label: string; icon: string }[] = []
+  if (tagFilter.value !== null) {
+    pills.push({
+      key: 'tag',
+      label: t('credentials.filter.pillTag', { tag: tagFilter.value }),
+      icon: icons.topic,
+    })
+  }
+  if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
+    pills.push({
+      key: 'realm',
       label: t('credentials.filter.pillRealm', { realm: activeRealmLabel.value }),
       icon: icons.realm,
-    },
-  ]
+    })
+  }
+  return pills
 })
+
+function removeFilterPill(key: 'tag' | 'realm') {
+  if (key === 'tag') tagFilter.value = null
+  else realmFilter.value = CREDENTIAL_REALM_ALL
+}
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
   if (realms === null) return { text: t('credentials.realm.unscoped') }
@@ -206,8 +229,14 @@ const references = computed(() => referencesQuery.data.value?.items ?? [])
 const hasSelection = computed(() => mode.value === 'new' || Boolean(selectedCred.value))
 
 function resetFilters() {
+  tagFilter.value = null
   realmFilter.value = CREDENTIAL_REALM_ALL
   searchInput.value = ''
+}
+
+function onTagFilterChange(next: string | null) {
+  tagFilter.value = next
+  railOpen.value = false
 }
 
 function onRealmFilterChange(next: string) {
@@ -260,6 +289,7 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   formDirty.value = false
   mode.value = 'read'
   if (isNew) {
+    tagFilter.value = null
     realmFilter.value = CREDENTIAL_REALM_ALL
     searchInput.value = ''
   }
@@ -415,9 +445,11 @@ onBeforeUnmount(() => {
   >
     <template #rail>
       <CredentialIndexRail
+        :tag-filter="tagFilter"
         :realm-filter="realmFilter"
         :items="items"
         :known-realms="knownRealms"
+        @update:tag-filter="onTagFilterChange"
         @update:realm-filter="onRealmFilterChange"
       />
     </template>
@@ -471,7 +503,7 @@ onBeforeUnmount(() => {
               type="button"
               class="k-filter-pill-remove"
               :aria-label="t('credentials.filter.removePillAria', { label: pill.label })"
-              @click="realmFilter = CREDENTIAL_REALM_ALL"
+              @click="removeFilterPill(pill.key)"
             >
               <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
             </button>
@@ -563,6 +595,7 @@ onBeforeUnmount(() => {
         :credential="selectedCred"
         :has-master-key="hasMasterKey"
         :known-realms="knownRealms"
+        :known-tags="knownTags"
         :api-keys="apiKeys"
         :references="references"
         :references-loading="referencesQuery.isPending.value"

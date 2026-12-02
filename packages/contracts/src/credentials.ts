@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { AllowedRealms } from './auth'
+import { SceneSlugList } from './entries'
 import {
   CREDENTIAL_FIELD_PATTERN,
   CREDENTIAL_PLACEHOLDER_PREFIX,
@@ -171,6 +172,9 @@ export function defaultFieldMetaForKind(kind: CredentialKind): CredentialFieldMe
   return CREDENTIAL_TEMPLATES[kind].fields.map((field) => ({ ...field }))
 }
 
+export const CredentialTagList = SceneSlugList
+export type CredentialTagList = z.infer<typeof CredentialTagList>
+
 export const CredentialMeta = z
   .object({
     id: z.uuid(),
@@ -180,6 +184,7 @@ export const CredentialMeta = z
     kind: CredentialKind,
     primaryField: CredentialFieldName,
     fieldMeta: z.array(CredentialFieldMeta),
+    tags: z.array(z.string()).default([]),
     allowedRealms: z.array(z.string()).nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -200,6 +205,7 @@ export const CreateCredentialRequest = z
     kind: CredentialKind.optional(),
     primaryField: CredentialFieldName.optional(),
     fieldMeta: CredentialFieldMetaList.optional(),
+    tags: CredentialTagList.optional(),
     value: CredentialSecretValue.optional(),
     fields: CredentialExtraFields.optional(),
     allowedRealms: AllowedRealms.nullable().optional(),
@@ -235,6 +241,7 @@ export const UpdateCredentialRequest = z.object({
   kind: CredentialKind.optional(),
   primaryField: CredentialFieldName.optional(),
   fieldMeta: CredentialFieldMetaList.optional(),
+  tags: CredentialTagList.optional(),
   value: CredentialSecretValue.optional(),
   fields: CredentialExtraFields.nullable().optional(),
   removeFields: z.array(CredentialFieldName).max(CREDENTIAL_FIELDS_MAX).optional(),

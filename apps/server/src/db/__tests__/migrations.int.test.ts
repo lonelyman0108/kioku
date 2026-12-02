@@ -12,6 +12,9 @@ const migrationsFolder = fileURLToPath(new URL('../../../migrations', import.met
 const migration0006Path = fileURLToPath(
   new URL('../../../migrations/0006_dream_suggestion_merge_and_patch.sql', import.meta.url),
 )
+const migration0009Path = fileURLToPath(
+  new URL('../../../migrations/0009_credential_tags_and_cleanup.sql', import.meta.url),
+)
 
 const EXPECTED_TABLES = [
   'accounts',
@@ -126,24 +129,23 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     expect(kindDef).toContain('adjust_boot_mode')
   })
 
-  it('增量迁移新增了复合凭据结构元数据列、约束与整理告警列', async () => {
+  it('增量迁移保留复合凭据核心元数据列、约束与整理告警列', async () => {
     const cols = await database.db.execute<{ table_name: string; column_name: string }>(sql`
       select table_name, column_name
       from information_schema.columns
       where table_schema = 'public'
         and (
-          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'provider', 'external_ref'))
+          (table_name = 'credentials' and column_name in ('kind', 'primary_field', 'field_meta', 'tags'))
           or (table_name = 'dream_suggestions' and column_name = 'secret_warnings')
         )
     `)
-    expect([...cols]).toHaveLength(6)
+    expect([...cols]).toHaveLength(5)
 
     const checks = await database.db.execute<{ conname: string }>(sql`
       select conname
       from pg_constraint
       where conname in (
         'credentials_kind_check',
-        'credentials_provider_check',
         'credentials_primary_field_format'
       )
       order by conname
@@ -151,7 +153,6 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     expect([...checks].map((r) => r.conname)).toEqual([
       'credentials_kind_check',
       'credentials_primary_field_format',
-      'credentials_provider_check',
     ])
 
     const dropped = await database.db.execute<{ column_name: string }>(sql`
@@ -349,6 +350,81 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     expect(idx?.indexdef).toContain("kind = 'episode'")
     expect(idx?.indexdef).toContain('session_id IS NOT NULL')
     expect(idx?.indexdef).not.toContain('deleted_at IS NULL')
+  })
+
+  it('增量迁移 0009 新增 credentials.tags、幂等回填非 secret 存量 kind 并清理 5 个死列', async () => {
+    const tagsCol = await database.db.execute<{
+      column_name: string
+      is_nullable: string
+      data_type: string
+    }>(sql`
+      select column_name, is_nullable, data_type
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'credentials'
+        and column_name = 'tags'
+    `)
+    expect([...tagsCol]).toEqual([{ column_name: 'tags', is_nullable: 'NO', data_type: 'ARRAY' }])
+
+    const droppedCols = await database.db.execute<{ table_name: string; column_name: string }>(sql`
+      select table_name, column_name
+      from information_schema.columns
+      where table_schema = 'public'
+        and (
+          (table_name = 'credentials' and column_name in ('provider', 'external_ref'))
+          or (table_name = 'model_call_logs' and column_name in ('estimated_cost_micros', 'cost_currency'))
+          or (table_name = 'model_usage_daily' and column_name = 'estimated_cost_micros')
+        )
+    `)
+    expect([...droppedCols]).toHaveLength(0)
+
+    const droppedChecks = await database.db.execute<{ conname: string }>(sql`
+      select conname
+      from pg_constraint
+      where conname in ('credentials_provider_check', 'model_call_logs_cost_currency_check')
+    `)
+    expect([...droppedChecks]).toHaveLength(0)
+
+    // 在回滚事务内验证 0009 回填语句对存量非 secret 凭据的自动迁移与幂等性
+    const migrationStatements = readFileSync(migration0009Path, 'utf8')
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const backfillStmt = migrationStatements.find((s) => s.startsWith('UPDATE "credentials"'))!
+    expect(backfillStmt).toBeTruthy()
+
+    await expect(
+      database.db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO credentials (
+            slug, label, kind, tags, ciphertext, wrapped_key, key_id
+          ) VALUES
+            ('mig-api', 'API', 'api', '{}'::text[], '\\x01'::bytea, '\\x02'::bytea, 'k1'),
+            ('mig-ssh', 'SSH', 'ssh', '{}'::text[], '\\x01'::bytea, '\\x02'::bytea, 'k1'),
+            ('mig-secret', 'Secret', 'secret', '{}'::text[], '\\x01'::bytea, '\\x02'::bytea, 'k1'),
+            ('mig-db-tagged', 'DB', 'database', ARRAY['prod']::text[], '\\x01'::bytea, '\\x02'::bytea, 'k1')
+        `)
+
+        await tx.execute(sql.raw(backfillStmt))
+        // 二次执行验证完全幂等
+        await tx.execute(sql.raw(backfillStmt))
+
+        const rows = await tx.execute<{ slug: string; kind: string; tags: string[] }>(sql`
+          SELECT slug, kind, tags
+          FROM credentials
+          WHERE slug IN ('mig-api', 'mig-ssh', 'mig-secret', 'mig-db-tagged')
+          ORDER BY slug
+        `)
+        expect([...rows]).toEqual([
+          { slug: 'mig-api', kind: 'api', tags: ['api'] },
+          { slug: 'mig-db-tagged', kind: 'database', tags: ['prod'] },
+          { slug: 'mig-secret', kind: 'secret', tags: [] },
+          { slug: 'mig-ssh', kind: 'ssh', tags: ['ssh'] },
+        ])
+
+        throw new Error('ROLLBACK_AFTER_ASSERT')
+      }),
+    ).rejects.toThrow('ROLLBACK_AFTER_ASSERT')
   })
 
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {

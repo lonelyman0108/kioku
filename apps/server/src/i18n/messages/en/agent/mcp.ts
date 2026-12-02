@@ -84,6 +84,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.cred.empty': 'No available credentials.',
   'agent.mcp.cred.heading': '## Available Credentials (Metadata Only)',
   'agent.mcp.cred.realmsBadge': ' [realms: {realms}]',
+  'agent.mcp.cred.tagsBadge': ' [tags: {tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}` ({label} · {kind}){realms}{desc}',
   'agent.mcp.cred.secret': 'secret',
   'agent.mcp.cred.plain': 'plain',

@@ -312,6 +312,7 @@ describe('MCP 三语本地化支持', () => {
           { name: 'host', secret: false },
           { name: 'password', secret: true },
         ],
+        tags: ['db'],
         allowedRealms: ['work'],
         createdAt: '2026-10-01T00:00:00.000Z',
         updatedAt: '2026-10-12T00:00:00.000Z',

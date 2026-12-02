@@ -6,6 +6,7 @@ import {
   buildCredentialUpdateFields,
   buildKiokuRunCommand,
   canKeyAccessCredential,
+  collectKnownCredentialTags,
   collectKnownRealms,
   countTextLines,
   CREDENTIAL_REALM_ALL,
@@ -15,6 +16,7 @@ import {
   formatCredentialPlaceholder,
   maskSecretSnippet,
   resolveVisibleCreateProblem,
+  sameCredentialTags,
   validateCredentialCreateForm,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
@@ -254,5 +256,10 @@ describe('凭据辅助函数', () => {
       'personal',
       'work',
     ])
+    expect(collectKnownCredentialTags([{ tags: ['prod', 'db'] }, { tags: ['ssh', 'DB'] }])).toEqual(
+      ['db', 'prod', 'ssh'],
+    )
+    expect(sameCredentialTags(['prod', 'db'], ['DB', 'prod'])).toBe(true)
+    expect(sameCredentialTags(['prod'], ['db'])).toBe(false)
   })
 })

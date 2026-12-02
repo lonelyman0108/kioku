@@ -10,6 +10,7 @@ import {
   CredentialLabel,
   CredentialSecretValue,
   CredentialSlug,
+  CredentialTagList,
 } from './credentials'
 import {
   BootMode,
@@ -414,6 +415,7 @@ export const ExportedCredentialRecord = z.object({
   kind: CredentialKind.optional(),
   primaryField: CredentialFieldName.optional(),
   fieldMeta: CredentialFieldMetaList.optional(),
+  tags: CredentialTagList.optional(),
   allowedRealms: AllowedRealms.nullable().optional(),
   value: CredentialSecretValue,
   fields: CredentialExtraFields.optional(),
