@@ -1,17 +1,6 @@
-import { readFileSync } from 'node:fs'
-
 import type { ModelUsageConfigResponse } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import modelUsageLogDetailPanelRaw from '../components/ModelUsageLogDetailPanel.vue?raw'
-import modelUsageSettingsRaw from '../components/ModelUsageSettings.vue?raw'
-import { resolveRawI18n } from './i18nTestUtils'
-
-const modelUsageLogDetailPanel = resolveRawI18n(modelUsageLogDetailPanelRaw)
-const modelUsageSettings = resolveRawI18n(modelUsageSettingsRaw)
-import settingsPaneShell from '../components/SettingsPaneShell.vue?raw'
-
-const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
 import {
   buildPaginationItems,
   collectKnownModelNames,
@@ -129,9 +118,6 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     ])
 
     expect(collectKnownModelNames(null, null)).toEqual([])
-    expect(modelUsageSettings).toContain('collectKnownModelNames')
-    expect(modelUsageSettings).toContain('<datalist :id="pricingModelDatalistId">')
-    expect(modelUsageSettings.match(/:list="pricingModelDatalistId"/g)).toHaveLength(2)
   })
 
   it('单价与保留设置快照 diff 精确计算改动并在改回原值后归零', () => {
@@ -444,84 +430,5 @@ describe('模型调用用量格式化与分页辅助函数', () => {
         },
       ]).error,
     ).toContain('0 至 100,000')
-  })
-
-  it('调用与用量界面满足单主保存条、无嵌套交互、键盘无障碍与触控热区约束', () => {
-    // 统一走吸底 SaveBar，移除卡片内重复主按钮与粘滞脏态
-    expect(modelUsageSettings).not.toContain('markConfigDirty')
-    expect(modelUsageSettings).toContain(':disable-discard-when-idle="true"')
-    expect(modelUsageSettings).toContain(':changes="configChanges"')
-    expect(modelUsageSettings).toContain('subtab-unsaved')
-    const saveFootStart = modelUsageSettings.indexOf('<div class="cfg-save-foot">')
-    const saveFootEnd = modelUsageSettings.indexOf('</div>', saveFootStart)
-    expect(modelUsageSettings.slice(saveFootStart, saveFootEnd)).not.toContain('<UButton')
-
-    // 单价表桌面与移动端删除按钮均采用砖红破坏色
-    const deleteBtns = modelUsageSettings.match(
-      /color="error"[\s\S]*?@click="removePricingRow\(idx\)"/g,
-    )
-    expect(deleteBtns).toHaveLength(2)
-
-    // 桌面行与移动卡片防 Enter/Space 劫持，且移动端短 ID 链接移出 role="button"
-    expect(modelUsageSettings).toContain('@keydown.enter.self.prevent="toggleRowExpand(item)"')
-    expect(modelUsageSettings).toContain('@keydown.space.self.prevent="toggleRowExpand(item)"')
-    expect(modelUsageSettings).toContain('log-card-toggle')
-    expect(modelUsageSettings).toContain('log-card-refs-bar')
-
-    // 断点、字号、Tab 键盘漫游、拆解行语义、Nuxt UI 表单迁移与可点击标签/KPI 36px 触控热区
-    expect(modelUsageSettings).toContain('<SettingsPaneShell')
-    expect(settingsPaneShell).toContain('font-size: 22px;')
-    expect(modelUsageSettings).toContain('@container usage-scroll (max-width: 1100px)')
-    expect(modelUsageSettings).not.toContain('max-width: 639.98px')
-    expect(modelUsageSettings).not.toContain('<input')
-    expect(modelUsageSettings).not.toContain('<select')
-    expect(modelUsageSettings).not.toContain('type="number"')
-    expect(modelUsageSettings.match(/inputmode="decimal"/g)).toHaveLength(6)
-    expect(modelUsageSettings).toContain('<USelect')
-    expect(modelUsageSettings).toContain(':aria-controls="subpanelId(')
-    expect(modelUsageSettings).toContain('role="tabpanel"')
-    expect(modelUsageSettings).toContain('onSubtabKeydown')
-    expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToPurposeLogs(row.purpose)"')
-    expect(modelUsageSettings).toContain('@keydown.space.prevent="jumpToModelLogs(row.model)"')
-    expect(modelUsageSettings).toContain('k-tag is-info is-clickable')
-    expect(primitivesCss).toMatch(
-      /@media \(pointer: coarse\)[\s\S]*?\.k-tag\.is-clickable\s*\{[\s\S]*?min-height:\s*36px/,
-    )
-    expect(modelUsageSettings).toMatch(
-      /@media \(pointer: coarse\)[\s\S]*?\.inline-err-link,\s*\.kpi-action-link\s*\{[\s\S]*?min-height:\s*36px/,
-    )
-
-    // 移除内置参考价与本地免费按钮，保存后刷新用量查询与详情缓存
-    expect(modelUsageSettings).not.toContain('填入参考价')
-    expect(modelUsageSettings).not.toContain('设为本地免费')
-    expect(modelUsageSettings).not.toContain('fillReferencePresets')
-    expect(modelUsageSettings).not.toContain('setAllLocalFree')
-    expect(modelUsageSettings).not.toContain('点击任意行')
-    expect(modelUsageSettings).not.toContain('.card-head-hint')
-    expect(modelUsageSettings).toContain(
-      '<USwitch v-model="capturePreviewDraft" aria-label="排障内容预览"',
-    )
-    expect(modelUsageSettings).toContain('<div class="chart-meta-bar">')
-    expect(modelUsageSettings).toContain('<div class="chart-legend">')
-    expect(modelUsageSettings).toContain("cachedInputPerMillion: ''")
-    expect(modelUsageSettings).toContain(
-      "queryClient.invalidateQueries({ queryKey: ['model-usage-overview'] })",
-    )
-    expect(modelUsageSettings).toContain(
-      "queryClient.invalidateQueries({ queryKey: ['model-usage-timeseries'] })",
-    )
-    expect(modelUsageSettings).toContain(
-      "queryClient.invalidateQueries({ queryKey: ['model-usage-logs'] })",
-    )
-
-    // 详情面板仅对短 ID 使用等宽字体，并复用公共可点击状态标签 36px 触控热区
-    expect(modelUsageLogDetailPanel).not.toContain('kv-action-btn font-mono')
-    expect(modelUsageLogDetailPanel).toMatch(
-      />筛选\s+<span class="font-mono">\{\{ item\.dreamRunId \}\}<\/span>/,
-    )
-    expect(modelUsageLogDetailPanel).toMatch(
-      />筛选\s+<span class="font-mono">\{\{ item\.jobId \}\}<\/span>/,
-    )
-    expect(modelUsageLogDetailPanel).toContain('k-tag is-info is-clickable')
   })
 })

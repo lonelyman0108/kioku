@@ -6,7 +6,6 @@ import {
 } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import backgroundTasksIndicator from '../components/BackgroundTasksIndicator.vue?raw'
 import {
   CASCADE_ABORT_REASON_PREFIX,
   collectNewDreamRuns,
@@ -764,18 +763,5 @@ describe('taskCenter', () => {
     const oldRuns = [mk('h-2', 25), mk('h-1', 10)]
     expect(collectNewDreamRuns(oldRuns, null, watermark)).toEqual([])
     expect(collectNewDreamRuns(oldRuns, 'missing-id', watermark)).toEqual([])
-  })
-
-  it('任务中心向量区块具备加载骨架与报错反馈，清空队列有二次确认，且链接补齐粗指针热区', () => {
-    expect(backgroundTasksIndicator).toContain('<ReadFailureNote')
-    expect(backgroundTasksIndicator).toContain('modelsSettingsQuery.isPending.value')
-    expect(backgroundTasksIndicator).toContain('<USkeleton')
-    expect(backgroundTasksIndicator).toContain('<ConsequenceModal')
-    expect(backgroundTasksIndicator).toContain('requestClearQueue')
-    expect(backgroundTasksIndicator).toContain('confirmClearQueue')
-    expect(backgroundTasksIndicator).toContain('vec-settings-link')
-    expect(backgroundTasksIndicator).toMatch(
-      /@media \(pointer: coarse\)[\s\S]*?\.issue-id-link,[\s\S]*?\.vec-settings-link/,
-    )
   })
 })

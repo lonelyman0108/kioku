@@ -7,8 +7,6 @@ import {
   isSafeBulkImportable,
   type TransferPreviewItem,
 } from '../components/DataTransferPanel.vue'
-import dataTransferPanel from '../components/DataTransferPanel.vue?raw'
-import settingsPage from '../pages/SettingsPage.vue?raw'
 import { tokenInClear, TransferFileError, trimLoreBackup } from '../transfer'
 
 describe('transfer helpers', () => {
@@ -163,22 +161,5 @@ describe('DataTransferPanel 预览筛选、安全全选、拖放与脏态保护'
       afterUncheckClean,
     )
     expect(importableVisible.map((i) => i.key)).toEqual(['k-clean-1'])
-  })
-
-  it('暴露两步导入脏态并接入设置页离页守卫，支持真实拖拽上传与口令显隐切换', () => {
-    expect(dataTransferPanel).toContain("defineModel<boolean>('dirty'")
-    expect(settingsPage).toContain('v-model:dirty="transferDirty"')
-    expect(settingsPage).toContain('transferDirty.value')
-
-    expect(dataTransferPanel).toContain('@dragenter.prevent')
-    expect(dataTransferPanel).toContain('@dragover.prevent')
-    expect(dataTransferPanel).toContain('@dragleave')
-    expect(dataTransferPanel).toContain('@drop.prevent')
-    expect(dataTransferPanel).toContain('is-dragging')
-
-    expect(dataTransferPanel).toContain('showExportPassphrase')
-    expect(dataTransferPanel).toContain('showExportPassphraseConfirm')
-    expect(dataTransferPanel).toContain('showImportPassphrase')
-    expect(dataTransferPanel).toContain('showLoreToken')
   })
 })

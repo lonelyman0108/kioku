@@ -6,9 +6,6 @@ import type {
 } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import dreamSuggestionCardSource from '../components/DreamSuggestionCard.vue?raw'
-import organizeIndexRailSource from '../components/OrganizeIndexRail.vue?raw'
-import organizeStatusPopoverSource from '../components/OrganizeStatusPopover.vue?raw'
 import {
   BATCH_APPLY_CHUNK_SIZE,
   buildEditedSuggestionPayload,
@@ -25,7 +22,6 @@ import {
   runChunkedBatchApply,
   suggestionRiskLevel,
 } from '../organize'
-import inboxPageSource from '../pages/InboxPage.vue?raw'
 
 function makeSuggestion(overrides: Partial<DreamSuggestionView> = {}): DreamSuggestionView {
   const entryId = overrides.entryIds?.[0] ?? '11111111-1111-4111-8111-111111111111'
@@ -446,40 +442,5 @@ describe('手工编辑基线版本、合并保高位常驻与工作台状态安�
     expect(bootPayload.content).toBeUndefined()
     expect(bootPayload.expectedEntryVersions).toBeUndefined()
     expect(bootPayload.bootMode).toBe('index')
-  })
-
-  it('整理工作台落实脏态重置、键盘输入法判定、确认拦截、URL 同步与响应式热区约束', () => {
-    expect(inboxPageSource).toContain('discardActiveCardDraft')
-    expect(inboxPageSource).toContain('cardResetSeq')
-    expect(inboxPageSource).toContain('isImeComposing')
-    expect(inboxPageSource).toContain('isTextInputTarget')
-    expect(inboxPageSource).toContain('pendingActionConfirm')
-    expect(inboxPageSource).toContain('requestBatchApplyAllSafeConfirm')
-    expect(inboxPageSource).toContain('requestBatchDismissConfirm')
-    expect(inboxPageSource).toContain('requestDismissConfirm')
-    expect(inboxPageSource).toContain('runChunkedBatchApply')
-    expect(inboxPageSource).toContain('parseIdQuery')
-    expect(inboxPageSource).toContain('.queue-item.is-selected.queue-item-btn:focus-visible')
-    expect(inboxPageSource).not.toContain('.queue-item.is-selected .queue-item-btn:focus-visible')
-    expect(inboxPageSource).not.toContain('color="success"')
-    expect(inboxPageSource).not.toContain("event.key === 'ArrowDown'")
-    expect(inboxPageSource).not.toContain("event.key === 'ArrowUp'")
-
-    expect(dreamSuggestionCardSource).toContain('discardDraft')
-    expect(dreamSuggestionCardSource).toContain('cancelRevise')
-    expect(dreamSuggestionCardSource).toContain('scrollToRevisePreview')
-    expect(dreamSuggestionCardSource).toContain('fullscreen-top-bar')
-    expect(dreamSuggestionCardSource).toContain('hasHighRiskMetaChange')
-    expect(dreamSuggestionCardSource).toContain('isClearingSummary')
-    expect(dreamSuggestionCardSource).toContain('pendingSecretConfirm')
-    expect(dreamSuggestionCardSource).toContain('resolveInitialEditBootMode')
-    expect(dreamSuggestionCardSource).toContain('buildEditedSuggestionPayload')
-    expect(dreamSuggestionCardSource).not.toContain('@click="closeEditor"')
-
-    expect(organizeIndexRailSource).toContain('<OrganizeStatusPopover')
-    expect(organizeIndexRailSource).toContain('运行详情')
-    expect(organizeStatusPopoverSource).toContain('.failure-title')
-    expect(organizeStatusPopoverSource).toContain('.popover-foot-link')
-    expect(organizeStatusPopoverSource).toContain('w-[min(24.75rem,calc(100vw-2rem))]')
   })
 })

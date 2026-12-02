@@ -72,7 +72,7 @@
 - 一次性访问密钥明文弹窗（`IssueKeyModal.vue`、`KeysSettings.vue` 轮换弹窗）展示期间设 `dismissible: false`、`close: false`，只能点确认关闭；凭据明文查看（`CredentialsPage.vue`）只放组件局部 `ref`，关闭立即清空，绝不进入 TanStack Query 缓存。
 - 跳过登录检查的页面只有 `/setup`、`/database-unavailable`、`/login` 与 `/unavailable`；`/authorize` 须登录后访问，确认码只从输入框经请求体提交、不进 URL 查询参数，批准按钮不放在 `<form>` 内（防误回车签发）。退出当前设备一律走 `useLogout`（统一处理未保存确认与清缓存）；不可逆确认用 `ConsequenceModal`（不用 `<form>`）。
 - 文案不把代码逻辑翻成大白话，不讲权限逻辑（不写「读得到」「读不到」），不用第二人称（「你」），量词用「个」「条」（访问密钥用「个」不用「把」）；禁用词与产品用语由 `apps/web/src/__tests__/copyRules.test.ts` 扫描全部 `.vue`、`.ts` 与三语词典核对，新增规则同步更新该测试与 `docs/design.md`「界面用语」。
-- 全局三语国际化（`en` 默认 / `zh-CN` / `zh-TW`）：共享归一化与 `Accept-Language` 解析在 `packages/contracts/src/i18n.ts`；服务端词典与实例默认语言（`settings` 键 `locale`，兜底 `KIOKU_LOCALE` / `KIOKU_LANG`，`kioku-ctl` 支持 `--lang`）在 `apps/server/src/i18n/`；管理界面词典与 `useI18n`（`localStorage` 键 `kioku.locale`，同步 `@nuxt/ui/locale` 与 `Accept-Language`）在 `apps/web/src/i18n/`。三语键完整度与占位符一致由 `i18n.test.ts` 核对，三语禁用词、中文全角标点与弹窗规范由 `copyRules.test.ts` 门禁。
+- 全局三语国际化（`en` 默认 / `zh-CN` / `zh-TW`）：共享归一化与 `Accept-Language` 解析在 `packages/contracts/src/i18n.ts`；服务端词典与实例默认语言（`settings` 键 `locale`，兜底 `KIOKU_LOCALE` / `KIOKU_LANG`，`kioku-ctl` 支持 `--lang`）在 `apps/server/src/i18n/`；管理界面词典与 `useI18n`（`localStorage` 键 `kioku.locale`，同步 `@nuxt/ui/locale` 与 `Accept-Language`）在 `apps/web/src/i18n/`。三语键完整度与占位符一致由 `i18n.test.ts` 核对，核心三语禁用词与英文漏译由 `copyRules.test.ts` 门禁，不可妥协的前端安全与图标注册红线由 `securityGuards.test.ts` 门禁。
 
 ## 已知的坑
 
