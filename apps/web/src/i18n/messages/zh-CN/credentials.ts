@@ -1,5 +1,4 @@
 export const zhCNCredentialsMessages = {
-  'credentials.pageTitle': '凭据',
   'credentials.listSep': '、',
 
   'credentials.filter.all': '全部凭据',
@@ -215,9 +214,7 @@ export const zhCNCredentialsMessages = {
   'credentials.validation.realmRequired': '请至少选择一个允许场域，或切换为不限场域',
   'credentials.validation.realmInvalid': '仅支持小写字母、数字、中文、.、- 或 _',
   'credentials.validation.targetRequired': '请选择目标凭据',
-  'credentials.validation.plainLoading': '正在读取非敏感字段，请稍候保存',
   'credentials.validation.missingCustomFieldValue': '请填写自定义字段 {name} 的值',
-  'credentials.validation.missingNewFieldValue': '请填写新增字段 {name} 的值',
   'credentials.validation.duplicateFieldKey': '字段键名 {name} 重复',
   'credentials.validation.atLeastOneField': '请至少保留一个非空凭据字段',
   'credentials.validation.maxFields': '字段最多 {max} 个',

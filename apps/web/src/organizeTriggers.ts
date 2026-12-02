@@ -19,18 +19,6 @@ import { baseEntryOfSuggestion, computeSuggestionIntegrity, hasSecretWarnings } 
 
 export const STANDARD_CATCHUP_MENU_THRESHOLD = 48
 
-export const STANDARD_SIGNATURE = dreamTaskSignature({ mode: 'standard' })
-export const STANDARD_ALL_SIGNATURE = dreamTaskSignature({ mode: 'standard', all: true })
-export const CROSS_MEMORY_SIGNATURE = dreamTaskSignature({
-  mode: 'cross_memory',
-  scope: 'full_corpus',
-})
-export const TIDY_FULL_SIGNATURE = dreamTaskSignature({
-  mode: 'tidy',
-  pinnedFirst: true,
-  all: true,
-})
-
 export interface OrganizeScheduleItem {
   mode: DreamMode
   label: string

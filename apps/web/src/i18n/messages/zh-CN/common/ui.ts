@@ -39,9 +39,6 @@ export const zhCNCommonUiMessages = {
   'ui.saveBar.hideDiff': '收起变更',
   'ui.saveBar.showDiff': '查看变更',
 
-  'ui.shortId.defaultLabel': '短 ID',
-  'ui.shortId.copyAria': '复制{label}',
-
   'ui.hint.defaultLabel': '说明',
 
   'ui.workbench.railTitle': '目录与筛选',

@@ -12,7 +12,6 @@ export const icons = {
   // 外壳与通用交互
   search: 'i-lucide-search',
   menu: 'i-lucide-menu',
-  panelLeft: 'i-lucide-panel-left',
   chevronDown: 'i-lucide-chevron-down',
   chevronUp: 'i-lucide-chevron-up',
   chevronLeft: 'i-lucide-chevron-left',
@@ -118,7 +117,6 @@ export const icons = {
   archive: 'i-lucide-archive',
   activity: 'i-lucide-activity',
   barChart: 'i-lucide-bar-chart-3',
-  arrowLeftRight: 'i-lucide-arrow-left-right',
   calendarClock: 'i-lucide-calendar-clock',
   // 状态提示与设备
   checkCircle: 'i-lucide-circle-check',

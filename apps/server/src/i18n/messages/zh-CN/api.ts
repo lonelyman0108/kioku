@@ -8,7 +8,6 @@ export const zhCNApiMessages = {
   'http.dbNotConfigured': '数据库尚未配置',
   'http.dbUnavailable': '数据库暂时无法连接',
   'http.invalidJson': '请求体不是合法的 JSON',
-  'http.invalidParams': '请求参数不合法',
   'http.invalidCursor': '翻页参数无效，请从第一页重新开始',
 
   'auth.unauthorized': '未登录',
@@ -19,8 +18,6 @@ export const zhCNApiMessages = {
   'auth.invalidCurrentPassword': '当前密码不正确',
   'auth.sessionNotFound': '会话不存在',
   'auth.csrfBlocked': '跨站请求已拒绝',
-  'auth.invalidApiKey': '访问密钥无效',
-  'auth.retryAfterSeconds': '请在 {seconds} 秒后重试',
   'auth.sessionExpired': '登录已过期，请重新登录',
   'auth.missingApiKey': '缺少访问密钥',
   'auth.invalidOrRevokedApiKey': '访问密钥无效或已吊销',

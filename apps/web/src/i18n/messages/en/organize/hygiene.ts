@@ -35,8 +35,6 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.sectionTruncated': 'Suspected truncated memories',
   'organize.hygiene.sectionTruncatedDesc': 'Unusually short body; review version history',
   'organize.hygiene.charCount': '{count} chars',
-  'organize.hygiene.sectionObsolete': 'Suspected stale memories',
-  'organize.hygiene.sectionObsoleteDesc': 'Time-bound or deprecated; verify and update',
   'organize.hygiene.sectionBrokenLinks': 'Broken wiki links',
   'organize.hygiene.sectionBrokenLinksDesc': 'Links pointing to deleted or missing memories',
   'organize.hygiene.brokenLinksCount': '{count} broken',

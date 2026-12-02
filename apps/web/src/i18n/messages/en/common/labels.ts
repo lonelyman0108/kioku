@@ -71,9 +71,6 @@ export const enCommonLabelsMessages = {
   'labels.dreamMode.cross_memory': 'Dedupe & link',
   'labels.dreamMode.tidy': 'Tidy',
 
-  'labels.dreamTrigger.scheduled': 'Scheduled',
-  'labels.dreamTrigger.manual': 'Manual',
-
   'labels.dreamOutcome.ok': 'Completed',
   'labels.dreamOutcome.partial': 'Partial failure',
   'labels.dreamOutcome.skipped': 'No changes',
@@ -110,19 +107,6 @@ export const enCommonLabelsMessages = {
     'Injects title, summary, and length index at startup; ideal for long references',
   'labels.bootModeDesc.full':
     'Injects full content at startup; ideal for short cross-session rules (under 1,200 chars)',
-
-  'labels.bootBucket.exact': 'Exact scene match',
-  'labels.bootBucket.context': 'Env & realm match',
-  'labels.bootBucket.global': 'Global',
-
-  'labels.bootOmit.index': 'Index pinned',
-  'labels.bootOmit.oversized': 'Demoted (entry limit)',
-  'labels.bootOmit.budget': 'Demoted (budget)',
-
-  'labels.bootExclude.realm_forbidden': 'Outside allowed realms',
-  'labels.bootExclude.scene_conflict': 'Scene conflict',
-  'labels.bootExclude.project_mismatch': 'Other project',
-  'labels.bootExclude.expired': 'Expired',
 
   'labels.credentialKind.login': 'Login',
   'labels.credentialKind.api': 'API credential',
@@ -191,10 +175,6 @@ export const enCommonLabelsMessages = {
   'labels.callStatus.ok': 'Succeeded',
   'labels.callStatus.error': 'Failed',
   'labels.callStatus.cancelled': 'Cancelled',
-
-  'labels.usageStatus.reported': 'Reported',
-  'labels.usageStatus.partial': 'Partial',
-  'labels.usageStatus.missing': 'Missing',
 
   'labels.errorCategory.auth': 'Auth failed',
   'labels.errorCategory.quota': 'Quota exceeded',

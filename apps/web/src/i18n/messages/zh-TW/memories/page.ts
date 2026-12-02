@@ -1,7 +1,6 @@
 import type { zhCNMemoriesPageMessages } from '../../zh-CN/memories/page'
 
 export const zhTWMemoriesPageMessages = {
-  'memories.pageTitle': '記憶',
   'memories.page.railTitle': '目錄與狀態',
   'memories.page.splitterLabel': '拖曳調整清單與詳情寬度',
   'memories.page.mainLabel': '記憶詳情',

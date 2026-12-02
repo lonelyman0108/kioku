@@ -22,12 +22,11 @@ import { loggableError, postgresOptions, type Db } from '../db/client'
 import { runBackfillEmbeddings, runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
 import { EMBED_BATCH } from '../embedding/worker'
 import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
-import { getDueScheduledDreamModes, runDream } from '../extraction/dream'
+import { runDream } from '../extraction/dream'
 import {
   checkDreamEnqueueConflict,
   planScheduledDreamRuns,
   resolveDreamTargetCount,
-  scheduledOptionsForMode,
   toQueuedDreamTask,
   trackedTaskFromJobData,
   type DreamJobData,
@@ -803,8 +802,6 @@ export async function startJobs(options: {
       }, DREAM_JOB_EXPIRE_SECONDS * 1000)
       expireTimer.unref?.()
       const combinedSignal = AbortSignal.any([stopController.signal, runAbort.signal])
-      const isLegacyAggregateScheduled =
-        job.data?.trigger === 'scheduled' && job.data?.mode === undefined
       let fatalReason: string | null = null
       const dreamLocale = job.data?.locale ?? (await safeLoadInstanceLocale(options.db))
       const onProgress = (progress: DreamProgress) => {
@@ -814,56 +811,27 @@ export async function startJobs(options: {
 
       const run = (async () => {
         try {
-          if (isLegacyAggregateScheduled) {
-            const scheduledModes = await getDueScheduledDreamModes(options.db)
-            for (const mode of scheduledModes) {
-              if (combinedSignal.aborted) break
-              const modeOpts = scheduledOptionsForMode(mode)
-              const result = await runDream(options.db, options.masterKey, {
-                runId: `${job.id}:${mode}`,
-                jobId: job.id,
-                trigger: 'scheduled',
-                mode,
-                locale: dreamLocale,
-                ...(modeOpts.scope ? { scope: modeOpts.scope } : {}),
-                ...(modeOpts.limit !== undefined ? { limit: modeOpts.limit } : {}),
-                ...(modeOpts.pinnedFirst !== undefined
-                  ? { pinnedFirst: modeOpts.pinnedFirst }
-                  : {}),
-                signal: combinedSignal,
-                onProgress,
-              })
-              if (result.outcome === 'failed' || result.outcome === 'partial') {
-                console.error(`定时记忆整理（${mode}）出错`, result.error)
-              }
-              if (result.fatalAbort) {
-                fatalReason = result.abortedReason ?? result.error ?? fallbackFatal()
-                break
-              }
-            }
-          } else {
-            const result = await runDream(options.db, options.masterKey, {
-              runId: job.id,
-              jobId: job.id,
-              trigger: task.trigger,
-              mode: task.mode,
-              ...(task.isCatchup ? { isCatchup: true } : {}),
-              locale: dreamLocale,
-              scope: task.params?.scope,
-              limit: task.params?.limit,
-              all: task.params?.all,
-              pinnedFirst: task.params?.pinnedFirst,
-              targetShortIds: task.params?.targetShortIds,
-              forceRegenerate: task.trigger === 'manual' && task.params?.forceRegenerate === true,
-              signal: combinedSignal,
-              onProgress,
-            })
-            if (result.outcome === 'failed' || result.outcome === 'partial') {
-              console.error('记忆整理出错', result.error)
-            }
-            if (result.fatalAbort) {
-              fatalReason = result.abortedReason ?? result.error ?? fallbackFatal()
-            }
+          const result = await runDream(options.db, options.masterKey, {
+            runId: job.id,
+            jobId: job.id,
+            trigger: task.trigger,
+            mode: task.mode,
+            ...(task.isCatchup ? { isCatchup: true } : {}),
+            locale: dreamLocale,
+            scope: task.params?.scope,
+            limit: task.params?.limit,
+            all: task.params?.all,
+            pinnedFirst: task.params?.pinnedFirst,
+            targetShortIds: task.params?.targetShortIds,
+            forceRegenerate: task.trigger === 'manual' && task.params?.forceRegenerate === true,
+            signal: combinedSignal,
+            onProgress,
+          })
+          if (result.outcome === 'failed' || result.outcome === 'partial') {
+            console.error('记忆整理出错', result.error)
+          }
+          if (result.fatalAbort) {
+            fatalReason = result.abortedReason ?? result.error ?? fallbackFatal()
           }
         } finally {
           clearTimeout(expireTimer)

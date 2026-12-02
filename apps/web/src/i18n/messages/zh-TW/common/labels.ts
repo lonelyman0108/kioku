@@ -71,9 +71,6 @@ export const zhTWCommonLabelsMessages = {
   'labels.dreamMode.cross_memory': '查重與關聯',
   'labels.dreamMode.tidy': '規範整理',
 
-  'labels.dreamTrigger.scheduled': '排程整理',
-  'labels.dreamTrigger.manual': '手動整理',
-
   'labels.dreamOutcome.ok': '完成',
   'labels.dreamOutcome.partial': '部分失敗',
   'labels.dreamOutcome.skipped': '無變更',
@@ -105,19 +102,6 @@ export const zhTWCommonLabelsMessages = {
   'labels.bootModeDesc.none': '僅在檢索或提及相關主題時按需召回',
   'labels.bootModeDesc.index': '工作階段啟動僅注入標題、概要與字數索引，適合長篇參考手冊',
   'labels.bootModeDesc.full': '工作階段啟動直接展開全文，適合簡短跨工作階段規則（建議 1,200 字內）',
-
-  'labels.bootBucket.exact': '目前場景精準命中',
-  'labels.bootBucket.context': '環境與場域符合',
-  'labels.bootBucket.global': '全域通用',
-
-  'labels.bootOmit.index': '目錄常駐',
-  'labels.bootOmit.oversized': '超單條上限降級',
-  'labels.bootOmit.budget': '超預算降級',
-
-  'labels.bootExclude.realm_forbidden': '超出允許場域',
-  'labels.bootExclude.scene_conflict': '場景不符合',
-  'labels.bootExclude.project_mismatch': '非目前專案',
-  'labels.bootExclude.expired': '已過期',
 
   'labels.credentialKind.login': '帳號與密碼',
   'labels.credentialKind.api': 'API 憑證',
@@ -186,10 +170,6 @@ export const zhTWCommonLabelsMessages = {
   'labels.callStatus.ok': '成功',
   'labels.callStatus.error': '失敗',
   'labels.callStatus.cancelled': '已取消',
-
-  'labels.usageStatus.reported': '已回報',
-  'labels.usageStatus.partial': '部分回報',
-  'labels.usageStatus.missing': '未回報',
 
   'labels.errorCategory.auth': '驗證失敗',
   'labels.errorCategory.quota': '額度不足',

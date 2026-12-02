@@ -1,8 +1,6 @@
 import type { zhCNCliMessages } from '../zh-CN/cli'
 
 export const enCliMessages = {
-  'cli.statusTitle': 'Kioku service status',
-  'cli.unknownCommand': 'Unknown command: {command}',
   'cli.invalidLocale': 'Unsupported language option: {value} (choices: zh-CN, zh-TW, en)',
   'cli.missingLocaleValue': 'Option {flag} requires a language value (choices: zh-CN, zh-TW, en)',
   'cli.ctlBoxTitle': 'Kioku · Server CLI',

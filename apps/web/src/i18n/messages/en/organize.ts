@@ -5,7 +5,6 @@ import { enOrganizeInboxMessages } from './organize/inbox'
 import { enOrganizeTasksMessages } from './organize/tasks'
 
 export const enOrganizeMessages = {
-  'organize.pageTitle': 'Organize',
   ...enOrganizeInboxMessages,
   ...enOrganizeCardMessages,
   ...enOrganizeHygieneMessages,

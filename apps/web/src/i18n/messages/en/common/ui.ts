@@ -41,9 +41,6 @@ export const enCommonUiMessages = {
   'ui.saveBar.hideDiff': 'Hide changes',
   'ui.saveBar.showDiff': 'View changes',
 
-  'ui.shortId.defaultLabel': 'Short ID',
-  'ui.shortId.copyAria': 'Copy {label}',
-
   'ui.hint.defaultLabel': 'Help',
 
   'ui.workbench.railTitle': 'Directory & filters',

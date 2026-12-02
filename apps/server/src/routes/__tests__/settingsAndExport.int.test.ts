@@ -10,7 +10,7 @@ import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { deviceGrants, entries, entryEmbeddings, sessions, settings } from '../../db/schema'
 import { embedEntryIds } from '../../embedding/worker'
-import { getDueScheduledDreamModes } from '../../extraction/dream'
+import { planScheduledDreamRuns } from '../../extraction/dreamCatchup'
 import { cleanupExpired } from '../../jobs/cleanup'
 import { EntryService } from '../../memory/service'
 import { recordDreamRun } from '../../models/store'
@@ -144,7 +144,7 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
 
     // 验证三种整理模式各自按独立周期与独立 lastRunAt 判定是否到期
     const t0 = new Date('2026-05-01T00:00:00.000Z')
-    expect(await getDueScheduledDreamModes(database.db, t0)).toEqual([
+    expect((await planScheduledDreamRuns(database.db, t0)).map((p) => p.mode)).toEqual([
       'standard',
       'cross_memory',
       'tidy',
@@ -181,15 +181,21 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     })
     // 13 小时后仅 standard (12h) 到期
     expect(
-      await getDueScheduledDreamModes(database.db, new Date(t0.getTime() + 13 * 3_600_000)),
+      (await planScheduledDreamRuns(database.db, new Date(t0.getTime() + 13 * 3_600_000))).map(
+        (p) => p.mode,
+      ),
     ).toEqual(['standard'])
     // 73 小时后 standard 与 tidy (72h) 到期，cross_memory (168h) 未到期
     expect(
-      await getDueScheduledDreamModes(database.db, new Date(t0.getTime() + 73 * 3_600_000)),
+      (await planScheduledDreamRuns(database.db, new Date(t0.getTime() + 73 * 3_600_000))).map(
+        (p) => p.mode,
+      ),
     ).toEqual(['standard', 'tidy'])
     // 169 小时后三者均到期
     expect(
-      await getDueScheduledDreamModes(database.db, new Date(t0.getTime() + 169 * 3_600_000)),
+      (await planScheduledDreamRuns(database.db, new Date(t0.getTime() + 169 * 3_600_000))).map(
+        (p) => p.mode,
+      ),
     ).toEqual(['standard', 'cross_memory', 'tidy'])
 
     // 计算当前模型向量并验证覆盖度

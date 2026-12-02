@@ -10,7 +10,6 @@ export const enApiMessages = {
   'http.dbNotConfigured': 'Database is not configured',
   'http.dbUnavailable': 'Database is temporarily unavailable',
   'http.invalidJson': 'Request body is not valid JSON',
-  'http.invalidParams': 'Invalid request parameters',
   'http.invalidCursor': 'Invalid pagination cursor; please restart from the first page',
 
   'auth.unauthorized': 'Unauthorized',
@@ -21,8 +20,6 @@ export const enApiMessages = {
   'auth.invalidCurrentPassword': 'Current password is incorrect',
   'auth.sessionNotFound': 'Session not found',
   'auth.csrfBlocked': 'Cross-site request blocked',
-  'auth.invalidApiKey': 'Invalid access key',
-  'auth.retryAfterSeconds': 'Please try again in {seconds} seconds',
   'auth.sessionExpired': 'Session expired; please sign in again',
   'auth.missingApiKey': 'Missing access key',
   'auth.invalidOrRevokedApiKey': 'Access key is invalid or revoked',
