@@ -45,8 +45,7 @@ import ReadFailureNote from './ui/ReadFailureNote.vue'
 
 const RING_SIZE = 18
 const RING_STROKE = 2
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const RING_CIRCUMFERENCE = Math.PI * (RING_SIZE - RING_STROKE)
 const PARTIAL_FAILED_COLLAPSE_THRESHOLD = 5
 const PARTIAL_FAILED_PREVIEW_COUNT = 3
 
@@ -97,11 +96,12 @@ const modelsSettingsQuery = useQuery({
 })
 
 const embeddingCoverage = computed(() => modelsSettingsQuery.data.value?.embeddingCoverage ?? null)
-const missingEmbeddings = computed(() => {
-  const c = embeddingCoverage.value
-  if (!c || !c.model) return 0
-  return Math.max(0, c.total - c.embedded)
-})
+const missingEmbeddings = computed(() =>
+  embeddingCoverage.value?.model
+    ? Math.max(0, embeddingCoverage.value.total - embeddingCoverage.value.embedded)
+    : 0,
+)
+const canCloseDrawer = computed(() => !clearQueueConfirmOpen.value && !clearingQueue.value)
 
 const dreamRunning = computed(() => Boolean(props.dreamState?.running))
 const dreamProgress = computed(() => props.dreamState?.progress ?? null)
@@ -223,9 +223,7 @@ watch(open, (visible) => {
   }
 })
 
-watch(pinnedIssues, () => {
-  if (open.value) acknowledgeErrors()
-})
+watch(pinnedIssues, () => open.value && acknowledgeErrors())
 
 function persistDismissedKey(key: string) {
   if (dismissedIssueKeys.value.has(key)) return
@@ -620,11 +618,13 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
 
 <template>
   <USlideover
-    v-model:open="open"
+    :open="open"
     side="right"
     :title="tt('drawerTitle')"
-    :dismissible="!clearQueueConfirmOpen && !clearingQueue"
+    :dismissible="canCloseDrawer"
+    :close="canCloseDrawer"
     :ui="{ content: 'max-w-[26.5rem] sm:max-w-[26.5rem]', body: 'p-0 sm:p-0' }"
+    @update:open="(v) => (v || canCloseDrawer) && (open = v)"
   >
     <button
       type="button"
@@ -651,7 +651,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             class="ring-track"
             :cx="RING_SIZE / 2"
             :cy="RING_SIZE / 2"
-            :r="RING_RADIUS"
+            :r="(RING_SIZE - RING_STROKE) / 2"
             fill="none"
             :stroke-width="RING_STROKE"
           />
@@ -659,7 +659,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
             class="ring-arc"
             :cx="RING_SIZE / 2"
             :cy="RING_SIZE / 2"
-            :r="RING_RADIUS"
+            :r="(RING_SIZE - RING_STROKE) / 2"
             fill="none"
             :stroke-width="RING_STROKE"
             :stroke-dasharray="ringDashArray"

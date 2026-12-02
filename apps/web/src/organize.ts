@@ -1,5 +1,6 @@
 import {
   checkCaptureIntegrity,
+  DREAM_KINDS,
   effectiveBootMode,
   extractCredentialPlaceholders,
   extractTargetShortIds,
@@ -378,6 +379,35 @@ export function buildSafeBatchPayload(s: DreamSuggestionView): ApplySuggestionRe
     applyArchivedNotes: false,
     ...(s.proposedChangeSummary?.trim() ? { changeSummary: s.proposedChangeSummary.trim() } : {}),
   }
+}
+
+export type InboxKindFilter = 'all' | DreamSuggestionKind
+
+export function parseInboxKindQuery(raw: unknown): InboxKindFilter {
+  if (typeof raw !== 'string') return 'all'
+  return (DREAM_KINDS as readonly string[]).includes(raw) ? (raw as DreamSuggestionKind) : 'all'
+}
+
+export function parseInboxIdQuery(raw: unknown): string | null {
+  if (Array.isArray(raw)) return typeof raw[0] === 'string' && raw[0].trim() ? raw[0].trim() : null
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null
+}
+
+export function countSuggestionsByKind(
+  items: readonly Pick<DreamSuggestionView, 'kind'>[],
+): Record<InboxKindFilter, number> {
+  const counts: Record<InboxKindFilter, number> = {
+    all: items.length,
+    tidy: 0,
+    merge_duplicates: 0,
+    link_entries: 0,
+    adjust_boot_mode: 0,
+    distill_episode: 0,
+    mark_stale: 0,
+    update: 0,
+  }
+  for (const item of items) counts[item.kind]++
+  return counts
 }
 
 export function formatBatchApplyToast(res: BatchApplySuggestionsResponse): {

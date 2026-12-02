@@ -137,4 +137,40 @@ describe('托管管理界面', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(res.headers.get('strict-transport-security')).toBeNull()
   })
+
+  it('OpenAPI 文档可正常生成且包含模型用量响应路由', async () => {
+    const res = await app.request('/v1/openapi.json')
+    expect(res.status).toBe(200)
+    const doc = (await res.json()) as {
+      paths?: Record<
+        string,
+        {
+          get?: {
+            responses?: {
+              '200'?: {
+                content?: {
+                  'application/json'?: {
+                    schema?: {
+                      properties?: {
+                        items?: { items?: { properties?: Record<string, { type?: unknown }> } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      >
+    }
+    expect(doc.paths?.['/v1/console/models/usage/overview']).toBeDefined()
+    expect(doc.paths?.['/v1/console/models/usage/logs']).toBeDefined()
+    expect(doc.paths?.['/v1/console/models/usage/logs/{id}']).toBeDefined()
+    const itemProps =
+      doc.paths?.['/v1/console/models/usage/logs']?.get?.responses?.['200']?.content?.[
+        'application/json'
+      ]?.schema?.properties?.items?.items?.properties
+    expect(itemProps?.triggerSource?.type).toBe('string')
+    expect(itemProps?.subStage).toBeDefined()
+  })
 })

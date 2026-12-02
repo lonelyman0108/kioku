@@ -20,6 +20,7 @@ const props = withDefaults(
     changes?: readonly SaveBarChange[]
     alwaysShow?: boolean
     disableDiscardWhenIdle?: boolean
+    allowEmptySave?: boolean
     submitType?: 'submit' | 'button'
     discardLabel?: string
     saveLabel?: string
@@ -31,6 +32,7 @@ const props = withDefaults(
     changes: undefined,
     alwaysShow: false,
     disableDiscardWhenIdle: false,
+    allowEmptySave: false,
     submitType: 'submit',
     discardLabel: undefined,
     saveLabel: undefined,
@@ -97,7 +99,9 @@ watch(
             color="primary"
             :icon="icons.save"
             :loading="props.saving"
-            :disabled="props.saving || props.count === 0 || Boolean(props.problem)"
+            :disabled="
+              props.saving || (!props.allowEmptySave && props.count === 0) || Boolean(props.problem)
+            "
             @click="props.submitType === 'button' ? emit('save') : undefined"
           >
             {{ resolvedSaveLabel }}

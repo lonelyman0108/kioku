@@ -1,4 +1,13 @@
-import { computed, onBeforeUnmount, onMounted, reactive, readonly, ref, watch, type Ref } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onBeforeUnmount,
+  reactive,
+  readonly,
+  ref,
+  watch,
+  type Ref,
+} from 'vue'
 import {
   onBeforeRouteLeave,
   onBeforeRouteUpdate,
@@ -72,9 +81,65 @@ export const DISCARD_LOGOUT_OPTIONS: UnsavedConfirmOptions = {
   },
 }
 
-// 管理界面里有没有没保存的修改。编辑器登记自己的状态，离开（切记忆、切页面、退出登录）前统一确认一次；
-// 确认过就清掉，同一次离开不会被不同的地方重复询问
-export const hasUnsavedChanges = ref(false)
+// 多源未保存修改注册表：页面编辑器与弹窗草稿各自持独立 symbol，互不覆盖彼此脏态；
+// 任意源为脏时自动挂载单个全局 beforeunload 守卫，所有源清空后自动卸载
+const LEGACY_SOURCE = Symbol('legacy-unsaved')
+const dirtySources = reactive(new Set<symbol>())
+const sourceGetters = new Map<symbol, () => boolean>()
+
+let unloadListenerBound = false
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (dirtySources.size > 0) event.preventDefault()
+}
+
+function syncBeforeUnload() {
+  if (typeof window === 'undefined') return
+  const shouldBind = dirtySources.size > 0
+  if (shouldBind && !unloadListenerBound) {
+    window.addEventListener('beforeunload', onBeforeUnload)
+    unloadListenerBound = true
+  } else if (!shouldBind && unloadListenerBound) {
+    window.removeEventListener('beforeunload', onBeforeUnload)
+    unloadListenerBound = false
+  }
+}
+
+export function registerUnsavedSource(source: symbol, dirty: boolean): void {
+  if (dirty) dirtySources.add(source)
+  else dirtySources.delete(source)
+  syncBeforeUnload()
+}
+
+export function unregisterUnsavedSource(source: symbol): void {
+  dirtySources.delete(source)
+  sourceGetters.delete(source)
+  syncBeforeUnload()
+}
+
+export function snapshotUnsavedSources(): Set<symbol> {
+  return new Set(dirtySources)
+}
+
+export function restoreUnsavedSources(snapshot: ReadonlySet<symbol>): void {
+  for (const source of snapshot) {
+    const getter = sourceGetters.get(source)
+    if (getter ? getter() : source === LEGACY_SOURCE) {
+      dirtySources.add(source)
+    }
+  }
+  syncBeforeUnload()
+}
+
+// 兼容既有读写接口：读取汇总全部活跃脏源，设为 false 清空全部脏源（用于确认离开或会话失效）
+export const hasUnsavedChanges = computed({
+  get: () => dirtySources.size > 0,
+  set: (value: boolean) => {
+    if (value) dirtySources.add(LEGACY_SOURCE)
+    else dirtySources.clear()
+    syncBeforeUnload()
+  },
+})
 
 const dialogState = reactive<UnsavedConfirmDialogState>({
   open: false,
@@ -128,6 +193,51 @@ export async function confirmDiscard(options: UnsavedConfirmOptions = {}): Promi
   return true
 }
 
+export interface UnsavedGuardOptions {
+  leavesOn?: (to: RouteLocationNormalized, from: RouteLocationNormalized) => boolean
+  confirmOptions?: UnsavedConfirmOptions
+  onConfirmedLeave?: () => void
+}
+
+// 弹窗或抽屉草稿接入全局多源脏态守卫：与底层页面编辑器互不覆盖，自动拦截 beforeunload 与路由切换，
+// 弹窗关闭或组件卸载时自动清理登记
+export function useUnsavedGuard(dirty: Ref<boolean>, options: UnsavedGuardOptions = {}) {
+  const source = Symbol('unsaved-guard')
+  sourceGetters.set(source, () => dirty.value)
+  watch(dirty, (d) => registerUnsavedSource(source, d), { immediate: true, flush: 'sync' })
+
+  const router = getCurrentInstance() ? useRouter() : undefined
+  const shouldIntercept = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+    to.fullPath !== from.fullPath && (!options.leavesOn || options.leavesOn(to, from))
+
+  const stopBeforeEach = router?.beforeEach((to, from) => {
+    if (!dirty.value || !dirtySources.has(source) || !shouldIntercept(to, from)) return true
+    return confirmDiscard({ ...options.confirmOptions, scope: source })
+  })
+  const stopAfterEach = router?.afterEach((to, from, failure) => {
+    if (failure || !shouldIntercept(to, from)) {
+      if (dirty.value) registerUnsavedSource(source, true)
+      return
+    }
+    if (dirty.value && !dirtySources.has(source)) {
+      options.onConfirmedLeave?.()
+    }
+  })
+  const stopOnError = router?.onError(() => {
+    if (dirty.value) registerUnsavedSource(source, true)
+  })
+
+  onBeforeUnmount(() => {
+    stopBeforeEach?.()
+    stopAfterEach?.()
+    stopOnError?.()
+    unregisterUnsavedSource(source)
+    cancelUnsavedConfirm(source)
+  })
+
+  return { source }
+}
+
 // 页面或编辑器有未保存的修改时：切到别的路由（包括同一页面换参数，例如换记忆、换空间）、退出登录、
 // 关掉标签页之前先确认。要在路由渲染的组件的 setup 里调用。
 // 返回的 leaving 设为 true 表示这次离开是有意的（例如刚删除），不再询问。
@@ -138,37 +248,52 @@ export function useUnsavedChangesGuard(
     leavesOn?: (to: RouteLocationNormalized, from: RouteLocationNormalized) => boolean
   } = {},
 ) {
+  const source = Symbol('unsaved-page')
   const leaving = ref(false)
-  watch(dirty, (d) => (hasUnsavedChanges.value = d && !leaving.value), { immediate: true })
-  const confirmLeave = () => (leaving.value || !hasUnsavedChanges.value ? true : confirmDiscard())
-  onBeforeRouteUpdate((to, from) =>
-    !options.leavesOn || options.leavesOn(to, from) ? confirmLeave() : true,
-  )
-  onBeforeRouteLeave(confirmLeave)
+  const isSourceDirty = () => dirty.value && !leaving.value
+  sourceGetters.set(source, isSourceDirty)
+  watch([dirty, leaving], () => registerUnsavedSource(source, isSourceDirty()), {
+    immediate: true,
+    flush: 'sync',
+  })
+
+  let skippedUpdate = false
+  const confirmLeave = () =>
+    leaving.value || !dirtySources.has(source) ? true : confirmDiscard({ scope: source })
+  onBeforeRouteUpdate((to, from) => {
+    if (options.leavesOn && !options.leavesOn(to, from)) {
+      skippedUpdate = true
+      return true
+    }
+    skippedUpdate = false
+    return confirmLeave()
+  })
+  onBeforeRouteLeave(() => {
+    skippedUpdate = false
+    return confirmLeave()
+  })
   // 确认过离开、导航却没有完成：修改还在，重新登记，下次离开还要确认。
   // 被中止或取消的导航走 afterEach；页面文件加载不到（例如升级之后）这类报错走 onError
   const router = useRouter()
   const rearm = () => {
-    if (dirty.value && !leaving.value) hasUnsavedChanges.value = true
+    if (isSourceDirty()) registerUnsavedSource(source, true)
   }
   const stopAfterEach = router.afterEach((_to, _from, failure) => {
-    if (failure) rearm()
+    const shouldRearm = Boolean(failure) || skippedUpdate
+    skippedUpdate = false
+    if (shouldRearm) rearm()
   })
   // 注册了 onError 之后 vue-router 不再自己打印错误，这里照样打出来，升级后页面加载失败还能查
   const stopOnError = router.onError((err) => {
+    skippedUpdate = false
     rearm()
     console.error(err)
   })
-  function onBeforeUnload(event: BeforeUnloadEvent) {
-    if (hasUnsavedChanges.value) event.preventDefault()
-  }
-  onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
   onBeforeUnmount(() => {
     stopAfterEach()
     stopOnError()
-    window.removeEventListener('beforeunload', onBeforeUnload)
-    cancelUnsavedConfirm()
-    hasUnsavedChanges.value = false
+    unregisterUnsavedSource(source)
+    cancelUnsavedConfirm(source)
   })
   return { leaving }
 }

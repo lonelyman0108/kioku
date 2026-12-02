@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { replaceMatchAtRange } from '../credentials'
 import { validateEntryCreateDraft } from '../entryDraft'
 import { t } from '../i18n'
@@ -130,6 +131,7 @@ const hasUnsavedDraft = computed(() => {
     !sameList(scope.value.runtimes, initialScopeSnapshot.value.runtimes)
   )
 })
+useUnsavedGuard(hasUnsavedDraft, { leavesOn: (to, from) => to.name !== from.name })
 
 function requestClose() {
   if (saving.value || captureModalOpen.value || discardConfirmOpen.value) return

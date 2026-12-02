@@ -35,6 +35,7 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
     :open="open"
     :title="title"
     :dismissible="!busy"
+    :close="!busy"
     @update:open="(v) => !v && !busy && emit('close')"
   >
     <template #title>

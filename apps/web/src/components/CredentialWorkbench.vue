@@ -3,8 +3,6 @@ import {
   CREDENTIAL_DESCRIPTION_MAX,
   CREDENTIAL_FIELDS_MAX,
   CREDENTIAL_LABEL_MAX,
-  CredentialFieldName,
-  CredentialSlug,
   defaultFieldMetaForKind,
   defaultPrimaryFieldForKind,
   getCredentialFieldLabel,
@@ -21,7 +19,7 @@ import {
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -29,10 +27,15 @@ import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/
 import { useCopy } from '../composables/useCopy'
 import {
   applyRevealedValuesToEditRows,
+  buildCredentialCreateFields,
   buildCredentialUpdateFields,
   canKeyAccessCredential,
+  countTextLines,
   deriveCredentialSlug,
   formatCredentialPlaceholder,
+  resolveVisibleCreateProblem,
+  sameCredentialRealms,
+  validateCredentialCreateForm,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
@@ -43,6 +46,7 @@ import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from
 import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
 import CredentialReadRail from './CredentialReadRail.vue'
+import CredentialScopePopover from './CredentialScopePopover.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
@@ -345,96 +349,10 @@ function copyFieldRef(fieldName: string) {
   if (props.credential) void copy(formatCredentialPlaceholder(props.credential, fieldName))
 }
 
-// 阅读态行内允许场域直改 Popover
-const scopePopoverOpen = ref(false)
-const scopeSaving = ref(false)
-const scopeDraft = reactive({ scoped: false, allowedRealms: [] as string[] })
-const scopeCustomRealm = ref('')
-const scopeCustomRealmError = ref<string | null>(null)
-
-watch(scopePopoverOpen, (visible) => {
-  const cred = props.credential
-  if (!visible || !cred) return
-  scopeDraft.scoped = cred.allowedRealms !== null
-  scopeDraft.allowedRealms = [...(cred.allowedRealms ?? [])]
-  scopeCustomRealm.value = ''
-  scopeCustomRealmError.value = null
-})
-watch(scopeCustomRealm, () => {
-  scopeCustomRealmError.value = null
-})
-watch(
-  () => scopeDraft.scoped,
-  (scoped) => {
-    if (!scoped) scopeCustomRealmError.value = null
-  },
-)
-
-function sameRealms(a: readonly string[] | null, b: readonly string[] | null): boolean {
-  if (a === null && b === null) return true
-  if (a === null || b === null) return false
-  return normalizeSlugList(a).join('\n') === normalizeSlugList(b).join('\n')
-}
-
-const inlineScopeLabel = computed(() => {
-  const cred = props.credential
-  if (!cred || cred.allowedRealms === null) return ct('realm.unscoped')
-  if (!cred.allowedRealms.length) return ct('realm.empty')
-  return ct('scope.inlineScoped', { realms: cred.allowedRealms.join(ct('listSep')) })
-})
-
-const scopeRealmChoices = computed(() =>
-  normalizeSlugList([...props.knownRealms, ...scopeDraft.allowedRealms]),
-)
-const scopeDraftPreviewRealms = computed(() =>
-  scopeDraft.scoped ? normalizeSlugList(scopeDraft.allowedRealms) : null,
-)
-const scopeDraftDirty = computed(
-  () =>
-    Boolean(props.credential) &&
-    !sameRealms(scopeDraftPreviewRealms.value, props.credential!.allowedRealms),
-)
-const scopeDraftInvalid = computed(() => scopeDraft.scoped && scopeDraft.allowedRealms.length === 0)
-const scopeDraftMatchedKeyCount = computed(
-  () =>
-    props.apiKeys.filter((k) =>
-      canKeyAccessCredential(k, { allowedRealms: scopeDraftPreviewRealms.value }),
-    ).length,
-)
-const scopeDraftHint = computed(() => {
-  if (scopeDraftInvalid.value) return ct('scope.selectAtLeastOne')
-  const count = scopeDraftMatchedKeyCount.value
-  return count === 1 ? ct('scope.matchedKeysOne') : ct('scope.matchedKeysMany', { count })
-})
-
-const toggleScopeDraftRealm = (realm: string) => toggleRealmIn(scopeDraft, realm)
-const addScopeDraftRealm = () =>
-  commitCustomRealm(scopeCustomRealm, scopeCustomRealmError, scopeDraft)
-
 function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
   if (isImeComposing(event)) return
   event.preventDefault()
   commit()
-}
-
-async function applyScopeDraft() {
-  const cred = props.credential
-  if (!cred || scopeSaving.value) return
-  if (scopeDraft.scoped && scopeCustomRealm.value.trim() && !addScopeDraftRealm()) return
-  if (!scopeDraftDirty.value || scopeDraftInvalid.value) return
-  scopeSaving.value = true
-  try {
-    const updated = await api.updateCredential(cred.id, {
-      allowedRealms: scopeDraftPreviewRealms.value,
-    })
-    scopePopoverOpen.value = false
-    toast.add({ title: ct('toast.realmsUpdated'), color: 'success' })
-    emit('updated', updated)
-  } catch (err) {
-    toast.add({ title: errMsg(err, 'error.updateRealmsFailed'), color: 'error' })
-  } finally {
-    scopeSaving.value = false
-  }
 }
 
 // ---- 新建 / 编辑复合凭据表单 ----
@@ -484,14 +402,15 @@ const formCustomRealmError = ref<string | null>(null)
 const formSaving = ref(false)
 const formError = ref<string | null>(null)
 const externalUpdateNotice = ref(false)
+const newTouched = reactive({ label: false, slug: false, realms: false, fields: false })
+const newSubmitAttempted = ref(false)
 
-watch(formCustomRealm, () => {
-  formCustomRealmError.value = null
-})
+watch(formCustomRealm, () => (formCustomRealmError.value = null))
 watch(
   () => form.scopeMode,
   (mode) => {
     if (mode !== 'scoped') formCustomRealmError.value = null
+    else if (props.mode === 'new') newTouched.realms = true
   },
 )
 
@@ -530,6 +449,8 @@ function resetFormTransient() {
   formCustomRealmError.value = null
   formError.value = null
   externalUpdateNotice.value = false
+  Object.assign(newTouched, { label: false, slug: false, realms: false, fields: false })
+  newSubmitAttempted.value = false
 }
 
 function initNewForm(kind: CredentialKind) {
@@ -571,7 +492,6 @@ async function loadPlainFieldsForEdit(cred: CredentialMeta) {
 async function initEditForm(cred: CredentialMeta) {
   clearFormSensitiveValues(true)
   clearLocalSecrets()
-  scopePopoverOpen.value = false
   Object.assign(form, {
     kind: cred.kind,
     label: cred.label,
@@ -647,11 +567,13 @@ function switchTemplateKind(nextKind: CredentialKind) {
 
 function onFormLabelInput(val: string) {
   form.label = val
+  newTouched.label = true
   if (props.mode === 'new' && !form.slugTouched) form.slug = deriveCredentialSlug(val)
 }
 
 function onFormSlugInput(val: string) {
   form.slug = val
+  newTouched.slug = true
   form.slugTouched = val.trim().length > 0
 }
 
@@ -686,7 +608,7 @@ function fieldMenuItems(row: FormFieldRow): DropdownMenuItem[][] {
       icon: row.secret ? icons.reveal : icons.lock,
       onSelect: () => {
         row.secret = !row.secret
-        if (!row.secret) row.showPlain = true
+        row.showPlain = !row.secret
       },
     },
     {
@@ -715,8 +637,9 @@ function fieldValuePlaceholder(row: FormFieldRow): string {
   if (row.existingUnloaded && !row.secret && plainLoading.value) {
     return ct('form.fieldLoadingPlaceholder')
   }
-  return row.existingUnloaded
-    ? ct('form.fieldKeepExistingPlaceholder')
+  if (row.existingUnloaded) return ct('form.fieldKeepExistingPlaceholder')
+  return row.existingKey
+    ? ct('form.fieldClearRemovesPlaceholder')
     : ct('form.fieldValuePlaceholder')
 }
 
@@ -727,11 +650,43 @@ function fieldValueAria(row: FormFieldRow): string {
   return ct('form.fieldValueAria', { field })
 }
 
-const onEditFieldValueInput = (row: FormFieldRow) => {
+const multilineTextareas = new Map<string, HTMLTextAreaElement>()
+const setMultilineRef = (uid: string, el: unknown) => {
+  const ta = (el as { textareaRef?: HTMLTextAreaElement } | null)?.textareaRef
+  if (ta) multilineTextareas.set(uid, ta)
+  else multilineTextareas.delete(uid)
+}
+async function revealMultilineRow(row: FormFieldRow) {
+  row.showPlain = true
+  await nextTick()
+  multilineTextareas.get(row.uid)?.focus()
+}
+const hasSecretFormRows = computed(() => formFields.value.some((r) => r.secret))
+const isMultilineMasked = (row: FormFieldRow) =>
+  row.multiline && row.secret && !row.showPlain && row.value.length > 0
+const canToggleRowVisibility = (row: FormFieldRow) =>
+  !(row.existingUnloaded && !row.value) && !(row.multiline && !row.value)
+const rowVisibilityTitle = (row: FormFieldRow) =>
+  row.existingUnloaded && !row.value
+    ? ct('form.unloadedSecretRevealTitle')
+    : row.multiline && !row.value
+      ? ct('form.multilineEmptyHideTitle')
+      : undefined
+const multilineMaskedLabel = (val: string) => {
+  const lines = countTextLines(val)
+  return lines <= 1 ? ct('form.multilineMaskedMetaOne') : ct('form.multilineMaskedMeta', { lines })
+}
+
+function onEditFieldValueInput(row: FormFieldRow) {
+  newTouched.fields = true
+  if (row.multiline && row.secret && row.value.length > 0 && !row.showPlain) row.showPlain = true
   if (row.existingUnloaded && !row.value) row.showPlain = false
 }
-const toggleFormRealm = (realm: string) => toggleRealmIn(form, realm)
-const addFormCustomRealm = () => commitCustomRealm(formCustomRealm, formCustomRealmError, form)
+const toggleFormRealm = (realm: string) => ((newTouched.realms = true), toggleRealmIn(form, realm))
+const addFormCustomRealm = () => (
+  (newTouched.realms = true),
+  commitCustomRealm(formCustomRealm, formCustomRealmError, form)
+)
 
 const formRealmChoices = computed(() =>
   normalizeSlugList([...props.knownRealms, ...form.allowedRealms]),
@@ -782,7 +737,7 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   const nextDesc = form.description.trim()
   const prevDesc = cred.description?.trim() ?? ''
   if (nextDesc !== prevDesc) push('form.descriptionLabel', prevDesc || unset, nextDesc || cleared)
-  if (!sameRealms(formRealmsValue.value, cred.allowedRealms)) {
+  if (!sameCredentialRealms(formRealmsValue.value, cred.allowedRealms)) {
     const scopeText = (v: string[] | null) =>
       v === null ? ct('realm.unscoped') : v.length ? v.join(ct('listSep')) : ct('realm.empty')
     push('scope.heading', scopeText(cred.allowedRealms), scopeText(formRealmsValue.value))
@@ -819,51 +774,49 @@ const isFormDirty = computed(() =>
 )
 watch(isFormDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true })
 
+const createValidation = computed(() =>
+  props.mode === 'new'
+    ? validateCredentialCreateForm({
+        hasMasterKey: props.hasMasterKey,
+        label: form.label,
+        slug: form.slug,
+        scopeMode: form.scopeMode,
+        allowedRealms: form.allowedRealms,
+        rows: formFields.value,
+      })
+    : null,
+)
 const formValidationProblem = computed(() => {
   if (props.mode === 'read') return null
+  if (props.mode === 'new') return createValidation.value?.firstProblem ?? null
   if (!props.hasMasterKey) return ct('validation.noMasterKeySave')
   if (!form.label.trim()) return ct('validation.labelRequired')
-  if (props.mode === 'new') {
-    const slugCheck = CredentialSlug.safeParse(form.slug)
-    if (!slugCheck.success) {
-      return localizeIssue(slugCheck.error.issues[0]?.message, 'validation.slugInvalid')
-    }
-  }
   if (form.scopeMode === 'scoped' && !form.allowedRealms.length)
     return ct('validation.realmRequired')
-  if (props.mode === 'edit') {
-    return validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value })
-  }
-
-  const seenNames = new Set<string>()
-  let effectiveFieldCount = 0
-  for (const row of formFields.value) {
-    const cleanName = row.name.trim().toLowerCase()
-    const hasVal = row.value.length > 0
-    if (!hasVal && (row.preset || !cleanName)) continue
-    const nameCheck = CredentialFieldName.safeParse(cleanName)
-    if (!nameCheck.success) {
-      return localizeIssue(nameCheck.error.issues[0]?.message, 'validation.fieldKeyInvalid')
-    }
-    if (!hasVal) return ct('validation.missingCustomFieldValue', { name: cleanName })
-    if (seenNames.has(cleanName)) return ct('validation.duplicateFieldKey', { name: cleanName })
-    seenNames.add(cleanName)
-    effectiveFieldCount++
-  }
-  if (effectiveFieldCount === 0) return ct('validation.atLeastOneField')
-  if (effectiveFieldCount > CREDENTIAL_FIELDS_MAX) {
-    return ct('validation.maxFields', { max: CREDENTIAL_FIELDS_MAX })
-  }
-  return null
+  return validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value })
 })
-
-const saveBarCount = computed(() => {
-  if (props.mode === 'edit') return editDirtyChanges.value.length
-  return props.mode === 'new' && (!formValidationProblem.value || newHasInput.value) ? 1 : 0
-})
+const visibleFormProblem = computed(() =>
+  props.mode === 'new' && createValidation.value
+    ? resolveVisibleCreateProblem(createValidation.value, newTouched, newSubmitAttempted.value)
+    : formValidationProblem.value,
+)
+const newLabelError = computed(() =>
+  props.mode === 'new' && (newSubmitAttempted.value || newTouched.label)
+    ? (createValidation.value?.label ?? undefined)
+    : undefined,
+)
+const newSlugError = computed(() =>
+  props.mode === 'new' && (newSubmitAttempted.value || newTouched.slug)
+    ? (createValidation.value?.slug ?? undefined)
+    : undefined,
+)
+const saveBarCount = computed(() =>
+  props.mode === 'edit' ? editDirtyChanges.value.length : newHasInput.value ? 1 : 0,
+)
 
 async function submitForm() {
   if (formSaving.value || plainLoading.value) return
+  if (props.mode === 'new') newSubmitAttempted.value = true
   if (form.scopeMode === 'scoped' && formCustomRealm.value.trim() && !addFormCustomRealm()) {
     formError.value = formCustomRealmError.value
     return
@@ -875,23 +828,12 @@ async function submitForm() {
 
   try {
     if (props.mode === 'new') {
-      const fieldsPayload: Record<string, string> = {}
-      const fieldMeta: CredentialFieldMeta[] = []
-      for (const row of formFields.value) {
-        const cleanName = row.name.trim().toLowerCase()
-        if (!cleanName || !row.value) continue
-        fieldsPayload[cleanName] = row.value
-        fieldMeta.push({
-          name: cleanName,
-          label: row.label.trim() || localizedFieldLabel(form.kind, cleanName),
-          secret: row.secret,
-          ...(row.multiline || row.value.includes('\n') ? { multiline: true } : {}),
-        })
-      }
-      const normalizedPrimary = form.primaryField.trim().toLowerCase()
-      const primaryField = Object.hasOwn(fieldsPayload, normalizedPrimary)
-        ? normalizedPrimary
-        : fieldMeta[0]!.name
+      const { fields, fieldMeta, primaryField } = buildCredentialCreateFields(
+        form.kind,
+        formFields.value,
+        form.primaryField,
+        localizedFieldLabel,
+      )
       const created = await api.createCredential({
         slug: form.slug.trim().toLowerCase(),
         label: form.label.trim(),
@@ -899,7 +841,7 @@ async function submitForm() {
         kind: form.kind,
         primaryField,
         fieldMeta,
-        fields: fieldsPayload,
+        fields,
         allowedRealms: formRealmsValue.value,
       })
       clearFormSensitiveValues(true)
@@ -958,7 +900,6 @@ watch(
   () => [props.mode, props.credential?.id, props.credential?.updatedAt, props.initialKind] as const,
   ([nextMode, nextId, nextUpdatedAt, nextInitKind], prev) => {
     const [prevMode, prevId, prevUpdatedAt, prevInitKind] = prev ?? []
-    scopePopoverOpen.value = false
     if (nextMode === 'new') {
       externalUpdateNotice.value = false
       if (prevMode === 'new' && prevInitKind === nextInitKind) return
@@ -988,6 +929,7 @@ watch(
 onBeforeUnmount(() => {
   clearLocalSecrets()
   clearFormSensitiveValues(true)
+  multilineTextareas.clear()
   if (slugCopyTimer) {
     clearTimeout(slugCopyTimer)
     slugCopyTimer = null
@@ -1091,183 +1033,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 <span>{{ kindLabel(credential.kind) }}</span>
               </span>
 
-              <UPopover
-                v-model:open="scopePopoverOpen"
-                :dismissible="!scopeSaving"
-                :content="{ align: 'start', sideOffset: 6 }"
-              >
-                <button
-                  type="button"
-                  class="inline-chip"
-                  :class="{ 'is-scoped': credential.allowedRealms !== null }"
-                  :disabled="scopeSaving"
-                  :aria-expanded="scopePopoverOpen"
-                  :title="ct('scope.adjustTitle')"
-                >
-                  <UIcon
-                    :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
-                    class="k-icon-12 k-icon-muted"
-                    aria-hidden="true"
-                  />
-                  <span class="k-truncate">{{ inlineScopeLabel }}</span>
-                  <UIcon
-                    :name="icons.chevronDown"
-                    class="k-icon-12 inline-chip-caret"
-                    aria-hidden="true"
-                  />
-                </button>
-                <template #content>
-                  <div class="k-popover">
-                    <div class="k-popover-head">
-                      <span class="pin-popover-title">
-                        <UIcon
-                          :name="icons.sliders"
-                          class="k-icon-14 k-icon-muted"
-                          aria-hidden="true"
-                        />
-                        <span>{{ ct('scope.heading') }}</span>
-                      </span>
-                      <span class="text-xs text-muted">
-                        {{ scopeDraft.scoped ? ct('scope.statusScoped') : ct('realm.unscoped') }}
-                      </span>
-                    </div>
-
-                    <div class="k-popover-body">
-                      <div
-                        class="pin-mode-list"
-                        role="radiogroup"
-                        :aria-label="ct('scope.policyLabel')"
-                      >
-                        <button
-                          type="button"
-                          role="radio"
-                          class="k-mode-card"
-                          :class="{ 'is-active': scopeDraft.scoped }"
-                          :aria-checked="scopeDraft.scoped"
-                          :disabled="scopeSaving"
-                          @click="scopeDraft.scoped = true"
-                        >
-                          <span class="pin-mode-head">
-                            <span class="pin-mode-name">
-                              <UIcon :name="icons.sliders" class="k-icon-14" aria-hidden="true" />
-                              <span>{{ ct('scope.scoped') }}</span>
-                            </span>
-                            <UIcon
-                              v-if="scopeDraft.scoped"
-                              :name="icons.check"
-                              class="k-icon-14"
-                              aria-hidden="true"
-                            />
-                          </span>
-                          <span class="pin-mode-desc">{{ ct('scope.scopedDesc') }}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          role="radio"
-                          class="k-mode-card"
-                          :class="{ 'is-active': !scopeDraft.scoped }"
-                          :aria-checked="!scopeDraft.scoped"
-                          :disabled="scopeSaving"
-                          @click="scopeDraft.scoped = false"
-                        >
-                          <span class="pin-mode-head">
-                            <span class="pin-mode-name">
-                              <UIcon :name="icons.globe" class="k-icon-14" aria-hidden="true" />
-                              <span>{{ ct('realm.unscoped') }}</span>
-                            </span>
-                            <UIcon
-                              v-if="!scopeDraft.scoped"
-                              :name="icons.check"
-                              class="k-icon-14"
-                              aria-hidden="true"
-                            />
-                          </span>
-                          <span class="pin-mode-desc">{{ ct('scope.unscopedDesc') }}</span>
-                        </button>
-                      </div>
-
-                      <div v-if="scopeDraft.scoped" class="pin-scope-box">
-                        <span class="pin-scope-label">{{ ct('scope.selectRealmsLabel') }}</span>
-                        <div class="realm-chip-row">
-                          <UButton
-                            v-for="r in scopeRealmChoices"
-                            :key="r"
-                            type="button"
-                            size="xs"
-                            :color="scopeDraft.allowedRealms.includes(r) ? 'primary' : 'neutral'"
-                            :variant="scopeDraft.allowedRealms.includes(r) ? 'solid' : 'outline'"
-                            :icon="scopeDraft.allowedRealms.includes(r) ? icons.check : icons.realm"
-                            :aria-pressed="scopeDraft.allowedRealms.includes(r)"
-                            :disabled="scopeSaving"
-                            :label="r"
-                            :title="r"
-                            :ui="slugBtnUi"
-                            class="max-w-full font-mono"
-                            @click="toggleScopeDraftRealm(r)"
-                          />
-                          <div class="k-slug-add">
-                            <UInput
-                              v-model="scopeCustomRealm"
-                              size="xs"
-                              :placeholder="ct('scope.addRealmPlaceholder')"
-                              :aria-label="ct('scope.customRealmAria')"
-                              :color="scopeCustomRealmError ? 'error' : undefined"
-                              class="custom-realm-input"
-                              :disabled="scopeSaving"
-                              @keydown.enter="onCustomSlugEnter($event, addScopeDraftRealm)"
-                              @blur="scopeCustomRealm.trim() && addScopeDraftRealm()"
-                            />
-                            <UButton
-                              type="button"
-                              size="xs"
-                              color="neutral"
-                              variant="outline"
-                              :icon="icons.add"
-                              :disabled="scopeSaving || !scopeCustomRealm.trim()"
-                              class="shrink-0 whitespace-nowrap"
-                              @click="addScopeDraftRealm"
-                            >
-                              {{ ct('action.add') }}
-                            </UButton>
-                          </div>
-                        </div>
-                        <p v-if="scopeCustomRealmError" class="text-xs text-error" role="alert">
-                          {{ scopeCustomRealmError }}
-                        </p>
-                      </div>
-
-                      <p
-                        class="text-xs tabular-nums"
-                        :class="scopeDraftInvalid ? 'text-error' : 'text-muted'"
-                      >
-                        {{ scopeDraftHint }}
-                      </p>
-                    </div>
-
-                    <div class="k-popover-foot">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        :disabled="scopeSaving"
-                        @click="scopePopoverOpen = false"
-                      >
-                        {{ t('common.cancel') }}
-                      </UButton>
-                      <UButton
-                        size="xs"
-                        :icon="icons.check"
-                        :loading="scopeSaving"
-                        :disabled="!scopeDraftDirty || scopeDraftInvalid"
-                        @click="applyScopeDraft"
-                      >
-                        {{ ct('scope.saveRealms') }}
-                      </UButton>
-                    </div>
-                  </div>
-                </template>
-              </UPopover>
+              <CredentialScopePopover
+                :credential="credential"
+                :known-realms="knownRealms"
+                :api-keys="apiKeys"
+                @updated="emit('updated', $event)"
+              />
 
               <span class="status-sep" aria-hidden="true">·</span>
               <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
@@ -1552,19 +1323,21 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
             <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
 
             <div class="form-row-2">
-              <UFormField :label="ct('form.nameLabel')" required>
+              <UFormField :label="ct('form.nameLabel')" :error="newLabelError" required>
                 <UInput
                   :model-value="form.label"
                   :maxlength="CREDENTIAL_LABEL_MAX"
                   :placeholder="ct('form.namePlaceholder')"
                   class="w-full"
                   @update:model-value="(v) => onFormLabelInput(String(v ?? ''))"
+                  @blur="newTouched.label = true"
                 />
               </UFormField>
 
               <UFormField
                 v-if="mode === 'new'"
                 :label="ct('form.slugLabel')"
+                :error="newSlugError"
                 required
                 :help="ct('form.slugHelp')"
               >
@@ -1576,6 +1349,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                   autocomplete="off"
                   spellcheck="false"
                   @update:model-value="(v) => onFormSlugInput(String(v ?? ''))"
+                  @blur="newTouched.slug = true"
                 />
               </UFormField>
 
@@ -1640,7 +1414,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               </template>
             </NoteLine>
 
-            <div class="edit-field-list">
+            <div class="edit-field-list" :class="{ 'has-secret-col': hasSecretFormRows }">
               <div v-for="row in formFields" :key="row.uid" class="edit-field-row">
                 <div class="edit-field-key-col">
                   <div v-if="row.preset || row.existingKey" class="kv-label-col">
@@ -1662,12 +1436,27 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     class="w-full font-mono"
                     autocomplete="off"
                     spellcheck="false"
+                    @update:model-value="newTouched.fields = true"
+                    @blur="newTouched.fields = true"
                   />
                 </div>
 
                 <div class="edit-field-val-col">
+                  <button
+                    v-if="isMultilineMasked(row)"
+                    type="button"
+                    class="edit-multiline-mask"
+                    :aria-label="fieldValueAria(row)"
+                    @click="revealMultilineRow(row)"
+                  >
+                    <span class="kv-val-mask" aria-hidden="true">••••••••••••</span>
+                    <span class="edit-multiline-meta tabular-nums">
+                      {{ multilineMaskedLabel(row.value) }}
+                    </span>
+                  </button>
                   <UTextarea
-                    v-if="row.multiline"
+                    v-else-if="row.multiline"
+                    :ref="(el) => setMultilineRef(row.uid, el)"
                     v-model="row.value"
                     :rows="3"
                     autoresize
@@ -1677,39 +1466,40 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     class="w-full font-mono"
                     autocomplete="off"
                     spellcheck="false"
+                    @update:model-value="onEditFieldValueInput(row)"
+                    @blur="newTouched.fields = true"
                   />
-                  <div v-else class="k-input-row">
-                    <UInput
-                      v-model="row.value"
-                      size="sm"
-                      :type="row.secret && !row.showPlain ? 'password' : 'text'"
-                      :placeholder="fieldValuePlaceholder(row)"
-                      :aria-label="fieldValueAria(row)"
-                      class="min-w-0 flex-1 font-mono"
-                      autocomplete="off"
-                      spellcheck="false"
-                      @update:model-value="onEditFieldValueInput(row)"
-                    />
-                    <UButton
-                      v-if="row.secret"
-                      type="button"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :icon="row.showPlain ? icons.hide : icons.reveal"
-                      :disabled="row.existingUnloaded && !row.value"
-                      :aria-pressed="row.showPlain"
-                      :title="
-                        row.existingUnloaded && !row.value
-                          ? ct('form.unloadedSecretRevealTitle')
-                          : undefined
-                      "
-                      class="shrink-0 whitespace-nowrap"
-                      @click="row.showPlain = !row.showPlain"
-                    >
-                      {{ row.showPlain ? ct('action.hide') : ct('action.show') }}
-                    </UButton>
-                  </div>
+                  <UInput
+                    v-else
+                    v-model="row.value"
+                    size="sm"
+                    :type="row.secret && !row.showPlain ? 'password' : 'text'"
+                    :placeholder="fieldValuePlaceholder(row)"
+                    :aria-label="fieldValueAria(row)"
+                    class="w-full font-mono"
+                    autocomplete="off"
+                    spellcheck="false"
+                    @update:model-value="onEditFieldValueInput(row)"
+                    @blur="newTouched.fields = true"
+                  />
+                </div>
+
+                <div v-if="hasSecretFormRows" class="edit-field-vis-col">
+                  <UButton
+                    v-if="row.secret"
+                    type="button"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="row.showPlain ? icons.hide : icons.reveal"
+                    :disabled="!canToggleRowVisibility(row)"
+                    :aria-pressed="row.showPlain"
+                    :title="rowVisibilityTitle(row)"
+                    class="shrink-0 whitespace-nowrap"
+                    @click="row.showPlain = !row.showPlain"
+                  >
+                    {{ row.showPlain ? ct('action.hide') : ct('action.show') }}
+                  </UButton>
                 </div>
 
                 <div class="edit-field-ops-col">
@@ -1731,7 +1521,13 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               </div>
             </div>
 
-            <p v-if="mode === 'edit'" class="text-xs text-muted">{{ ct('form.editSecretHint') }}</p>
+            <p v-if="mode === 'edit'" class="text-xs text-muted">
+              {{
+                hasUnloadedSecretRows && hasMasterKey
+                  ? ct('form.editSecretHint')
+                  : ct('form.editSecretLoadedHint')
+              }}
+            </p>
           </section>
 
           <section class="k-section" :aria-label="ct('scope.heading')">
@@ -1798,8 +1594,9 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
           <SaveBar
             :count="saveBarCount"
             :saving="formSaving"
-            :problem="formValidationProblem"
+            :problem="visibleFormProblem"
             :changes="mode === 'edit' ? editDirtyChanges : undefined"
+            :allow-empty-save="mode === 'new'"
             always-show
             submit-type="button"
             :discard-label="ct('action.discard')"
@@ -1881,41 +1678,19 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .realm-chip-row {
   gap: 6px;
 }
-.inline-badge,
-.inline-chip {
+.inline-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 22px;
   padding: 0 7px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   color: var(--ui-text-toned);
-}
-.inline-badge {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
   white-space: nowrap;
-}
-.inline-chip {
-  max-width: min(16rem, 100%);
-  min-width: 0;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  cursor: pointer;
-}
-.inline-chip:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip.is-scoped {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip-caret {
-  color: var(--ui-text-dimmed);
 }
 .status-copy-id {
   display: inline-flex;
@@ -1951,52 +1726,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 }
 .status-inline-icon.is-copied {
   color: var(--ui-success);
-}
-.pin-popover-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.pin-mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.pin-mode-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pin-mode-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.pin-mode-desc {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.k-mode-card.is-active .pin-mode-desc {
-  color: var(--ui-on-selected-muted);
-}
-.pin-scope-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-}
-.pin-scope-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-muted);
 }
 .editor-scroll {
   container-type: inline-size;
@@ -2038,10 +1767,17 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.kv-clean-list,
-.edit-field-list {
+.kv-clean-list {
   display: flex;
   flex-direction: column;
+}
+.edit-field-list {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.edit-field-list.has-secret-col {
+  grid-template-columns: 156px minmax(0, 1fr) auto auto;
 }
 .kv-clean-row {
   display: grid;
@@ -2124,26 +1860,51 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   gap: 14px;
 }
 .edit-field-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 156px minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
   align-items: start;
-  gap: 12px;
   padding: 8px 0;
   border-bottom: 1px solid var(--ui-border);
 }
 .edit-field-row:last-child {
   border-bottom: 0;
 }
-.edit-field-key-col {
-  min-width: 0;
-  padding-top: 2px;
-}
+.edit-field-key-col,
 .edit-field-val-col {
   min-width: 0;
 }
+.edit-field-key-col,
+.edit-field-vis-col,
+.edit-field-ops-col {
+  padding-top: 2px;
+}
+.edit-field-vis-col {
+  justify-self: end;
+}
 .edit-field-ops-col {
   flex: none;
-  padding-top: 2px;
+}
+.edit-multiline-mask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.edit-multiline-mask:hover {
+  border-color: var(--ui-rule);
+}
+.edit-multiline-meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-text-muted);
 }
 .scope-editor-row {
   gap: 10px;
@@ -2160,13 +1921,26 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
+  .edit-field-list,
+  .edit-field-list.has-secret-col {
+    display: flex;
+    flex-direction: column;
+  }
   .edit-field-row {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 6px 8px;
   }
+  .edit-field-list.has-secret-col .edit-field-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
   .edit-field-key-col {
     grid-column: 1;
+    grid-row: 1;
+    padding-top: 0;
+  }
+  .edit-field-vis-col {
+    grid-column: 2;
     grid-row: 1;
     padding-top: 0;
   }
@@ -2174,6 +1948,9 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
     grid-column: 2;
     grid-row: 1;
     padding-top: 0;
+  }
+  .edit-field-list.has-secret-col .edit-field-ops-col {
+    grid-column: 3;
   }
   .edit-field-val-col {
     grid-column: 1 / -1;
@@ -2210,11 +1987,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   }
 }
 @media (pointer: coarse) {
-  .inline-chip {
-    height: auto;
-    min-height: 36px;
-    padding: 4px 9px;
-  }
   .status-copy-id {
     min-height: 36px;
     padding: 4px 6px;
