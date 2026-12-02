@@ -98,8 +98,8 @@ export const enCommonHelpersMessages = {
 
   'markdown.credTitle': 'Credential: {label}',
   'markdown.credAria': 'Credential {display}',
-  'markdown.credMissingTitle': 'Missing credential or field; capture inline',
-  'markdown.credMissingAria': 'Capture missing credential {display}',
+  'markdown.credMissingTitle': 'Missing credential or field; create in Credentials',
+  'markdown.credMissingAria': 'Create missing credential {display}',
   'markdown.wikiLinkTitle': '{title} ({shortId})',
 
   'modelUsageHelper.sameAsInput': 'Same as input',

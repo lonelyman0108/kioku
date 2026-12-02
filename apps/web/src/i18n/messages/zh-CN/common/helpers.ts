@@ -92,7 +92,7 @@ export const zhCNCommonHelpersMessages = {
 
   'markdown.credTitle': '凭据：{label}',
   'markdown.credAria': '凭据 {display}',
-  'markdown.credMissingTitle': '凭据或字段缺失，就地补建',
+  'markdown.credMissingTitle': '凭据或字段缺失，前往凭据管理补建',
   'markdown.credMissingAria': '补建缺失凭据 {display}',
   'markdown.wikiLinkTitle': '{title}（{shortId}）',
 

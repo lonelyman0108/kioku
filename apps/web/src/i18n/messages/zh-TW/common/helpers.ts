@@ -94,7 +94,7 @@ export const zhTWCommonHelpersMessages = {
 
   'markdown.credTitle': '憑證：{label}',
   'markdown.credAria': '憑證 {display}',
-  'markdown.credMissingTitle': '憑證或欄位缺失，就地補建',
+  'markdown.credMissingTitle': '憑證或欄位缺失，前往憑證管理補建',
   'markdown.credMissingAria': '補建缺失憑證 {display}',
   'markdown.wikiLinkTitle': '{title}（{shortId}）',
 

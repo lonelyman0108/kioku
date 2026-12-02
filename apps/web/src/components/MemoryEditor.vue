@@ -931,7 +931,12 @@ function insertCredentialPlaceholder(snippet: string) {
 
 function openMissingCredential() {
   if (isDeleted.value) return
-  void router.push(newCredentialRoute())
+  const target = newCredentialRoute()
+  if (mode.value === 'edit') {
+    window.open(router.resolve(target).href, '_blank', 'noopener,noreferrer')
+    return
+  }
+  void router.push(target)
 }
 
 // 渲染正文的链接目标映射与展示归一化

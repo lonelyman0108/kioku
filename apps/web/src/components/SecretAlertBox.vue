@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { localizeSecretMatchLabel, maskSecretSnippet } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
+import { newCredentialRoute } from '../routes'
 import type { SecretMatch } from '../secretHint'
 
 const props = withDefaults(
@@ -49,7 +50,7 @@ const headingText = computed(() => {
         color="neutral"
         variant="outline"
         :icon="icons.credentials"
-        :to="{ name: 'credentials', query: { new: '1' } }"
+        :to="newCredentialRoute()"
         target="_blank"
         rel="noopener noreferrer"
         class="shrink-0"

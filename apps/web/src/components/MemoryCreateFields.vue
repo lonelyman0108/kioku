@@ -227,10 +227,8 @@ defineExpose({ refreshMinValidTo })
         <UIcon :name="icons.file" class="k-icon-13 k-icon-muted" aria-hidden="true" />
         <span>{{ t('memories.create.fieldContentMarkdown') }}</span>
       </span>
-      <div v-if="showPreviewTabs || $slots['content-actions']" class="content-head-actions">
-        <slot name="content-actions" />
+      <div v-if="showPreviewTabs" class="content-head-actions">
         <SegmentedChoice
-          v-if="showPreviewTabs"
           v-model="contentTab"
           :items="CONTENT_TAB_OPTIONS"
           :label="t('memories.create.contentTabAria')"

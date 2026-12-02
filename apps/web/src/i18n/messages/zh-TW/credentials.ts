@@ -130,7 +130,6 @@ export const zhTWCredentialsMessages = {
   'credentials.form.slugLabel': '識別碼',
   'credentials.form.slugHelp': '用於 {{cred:識別碼}} 引用，小寫字母、數字與 ._-，建立後不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
-  'credentials.form.kindLabel': '憑證類型',
   'credentials.form.descriptionLabel': '用途說明',
   'credentials.form.descriptionOptionalLabel': '用途說明（選填）',
   'credentials.form.descriptionHelp': '簡述用途，便於檢索與用戶端識別，不含敏感值',

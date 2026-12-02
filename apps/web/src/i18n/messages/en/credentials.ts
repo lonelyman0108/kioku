@@ -140,7 +140,6 @@ export const enCredentialsMessages = {
   'credentials.form.slugHelp':
     'Used in {{cred:slug}} placeholders. Lowercase letters, digits, and ._- only; immutable after creation.',
   'credentials.form.slugPlaceholder': 'e.g. prod-pg-main',
-  'credentials.form.kindLabel': 'Credential type',
   'credentials.form.descriptionLabel': 'Notes',
   'credentials.form.descriptionOptionalLabel': 'Notes (optional)',
   'credentials.form.descriptionHelp':

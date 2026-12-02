@@ -44,6 +44,7 @@ import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { envDisplayName } from '../labels'
+import { newCredentialRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -1040,7 +1041,11 @@ onBeforeUnmount(() => {
           />
         </UFormField>
 
-        <SecretAlertBox :matches="inputSecretMatches" tone="danger" />
+        <SecretAlertBox
+          :matches="inputSecretMatches"
+          tone="danger"
+          :show-credentials-link="false"
+        />
 
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
       </div>
@@ -1436,7 +1441,7 @@ onBeforeUnmount(() => {
             v-if="inputSecretMatches.length"
             size="sm"
             :icon="icons.credentials"
-            :to="{ name: 'credentials', query: { new: '1' } }"
+            :to="newCredentialRoute()"
             target="_blank"
             rel="noopener noreferrer"
           >

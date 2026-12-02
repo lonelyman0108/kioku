@@ -128,7 +128,6 @@ export const zhCNCredentialsMessages = {
   'credentials.form.slugLabel': '标识',
   'credentials.form.slugHelp': '用于 {{cred:标识}} 引用，小写字母、数字和 ._-，创建后不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
-  'credentials.form.kindLabel': '凭据类型',
   'credentials.form.descriptionLabel': '用途说明',
   'credentials.form.descriptionOptionalLabel': '用途说明（可选）',
   'credentials.form.descriptionHelp': '简述用途，便于检索和客户端识别，不含敏感值',
