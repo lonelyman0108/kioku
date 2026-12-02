@@ -120,7 +120,7 @@
 
   .k-meta-kv-key {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 3px;
     flex: none;
     color: var(--ui-text-muted);

@@ -38,7 +38,6 @@ export const enOrganizeCardMessages = {
   'organize.card.scopeGlobal': 'Global',
   'organize.card.sourceDevice': 'Source device',
   'organize.card.provenanceLabel': 'Sources',
-  'organize.card.provenanceEpisodes': 'From {count} session summaries',
   'organize.card.provenanceProjects': 'Projects: {projects}',
   'organize.card.proposedBootMode': 'Suggested boot mode',
   'organize.card.proposedDisclosure': 'Suggested recall hint',

@@ -38,7 +38,6 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.scopeGlobal': '全域通用',
   'organize.card.sourceDevice': '來源裝置',
   'organize.card.provenanceLabel': '彙整來源',
-  'organize.card.provenanceEpisodes': '來自 {count} 條工作階段摘要',
   'organize.card.provenanceProjects': '涉及專案 {projects}',
   'organize.card.proposedBootMode': '建議啟動載入',
   'organize.card.proposedDisclosure': '建議召回時機',

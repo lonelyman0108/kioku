@@ -36,7 +36,6 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.scopeGlobal': '全局通用',
   'organize.card.sourceDevice': '来源设备',
   'organize.card.provenanceLabel': '聚合来源',
-  'organize.card.provenanceEpisodes': '来自 {count} 条会话摘要',
   'organize.card.provenanceProjects': '涉及项目 {projects}',
   'organize.card.proposedBootMode': '建议启动加载',
   'organize.card.proposedDisclosure': '建议召回时机',

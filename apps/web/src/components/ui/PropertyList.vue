@@ -26,50 +26,59 @@ withDefaults(
 </script>
 
 <template>
-  <dl
-    class="prop-list"
-    :class="[`is-${density}`, { 'is-divided': divided }]"
-    :style="labelWidth ? { '--prop-label-width': labelWidth } : undefined"
-  >
-    <div v-for="(group, index) in groups" :key="index" class="prop-group">
-      <div
-        v-for="item in group"
-        :key="item.key"
-        class="prop-row"
-        :class="{ 'is-stacked': item.stacked }"
-      >
-        <dt class="prop-dt">
-          <UIcon
-            v-if="item.icon"
-            :name="item.icon"
-            class="k-icon-12 k-icon-muted"
-            aria-hidden="true"
-          />
-          <span>{{ item.label }}</span>
-        </dt>
-        <dd class="prop-dd" :class="{ 'font-mono': item.mono }">
-          <slot :name="item.key" :item="item">{{ item.value ?? '–' }}</slot>
-        </dd>
+  <div class="prop-list-wrap">
+    <dl
+      class="prop-list"
+      :class="[`is-${density}`, { 'is-divided': divided }]"
+      :style="labelWidth ? { '--prop-label-width': labelWidth } : undefined"
+    >
+      <div v-for="(group, index) in groups" :key="index" class="prop-group">
+        <div
+          v-for="item in group"
+          :key="item.key"
+          class="prop-row"
+          :class="{ 'is-stacked': item.stacked }"
+        >
+          <dt class="prop-dt">
+            <UIcon
+              v-if="item.icon"
+              :name="item.icon"
+              class="k-icon-12 k-icon-muted"
+              aria-hidden="true"
+            />
+            <span>{{ item.label }}</span>
+          </dt>
+          <dd class="prop-dd" :class="{ 'font-mono': item.mono }">
+            <slot :name="item.key" :item="item">{{ item.value ?? '–' }}</slot>
+          </dd>
+        </div>
       </div>
-    </div>
-  </dl>
+    </dl>
+  </div>
 </template>
 
 <style scoped>
-.prop-list {
+.prop-list-wrap {
   container-type: inline-size;
+  min-width: 0;
+}
+
+.prop-list {
+  display: grid;
+  grid-template-columns: var(--prop-label-width, minmax(5.5rem, max-content)) minmax(0, 1fr);
+  column-gap: 12px;
   margin: 0;
 }
 
 .prop-group {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: var(--prop-label-width, minmax(5.5rem, max-content)) minmax(0, 1fr);
-  column-gap: 12px;
+  grid-template-columns: subgrid;
   align-items: baseline;
   padding: 8px 0;
 }
 
-.prop-list.is-compact .prop-group {
+:where(.prop-list.is-compact) .prop-group {
   padding: 4px 0;
 }
 
@@ -115,13 +124,12 @@ withDefaults(
   overflow-wrap: anywhere;
 }
 
-.prop-list.is-compact .prop-dt {
+:where(.prop-list.is-compact) .prop-dt {
   padding: 3px 0;
 }
 
-.prop-list.is-compact .prop-dd {
+:where(.prop-list.is-compact) .prop-dd {
   padding: 3px 0;
-  font-size: 14px;
   line-height: 1.55;
 }
 
@@ -136,7 +144,7 @@ withDefaults(
 }
 
 @container (max-width: 360px) {
-  .prop-group {
+  .prop-list {
     grid-template-columns: minmax(0, 1fr);
   }
 

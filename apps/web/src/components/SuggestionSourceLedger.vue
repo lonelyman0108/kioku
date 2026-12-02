@@ -53,13 +53,14 @@ const meta = computed(() => {
   if (hasRoleCol) cols.push('max-content')
   cols.push('minmax(0, 1fr)')
   if (!homogeneousKind) cols.push('max-content')
-  if (isHeteroDevice) cols.push(hasRoleCol ? 'minmax(0, 11rem)' : 'minmax(0, 13rem)')
+  if (isHeteroDevice) cols.push(hasRoleCol ? 'fit-content(11rem)' : 'fit-content(13rem)')
   cols.push('max-content', 'max-content')
   if (hasAnyDate) cols.push('max-content')
   return {
     homogeneousKind,
     homogeneousDevice,
     isHeteroDevice,
+    isDenseCols: hasRoleCol || isHeteroDevice || !homogeneousKind,
     heteroDeviceText:
       devices.length === 1
         ? t('organize.card.deviceCountOne')
@@ -75,28 +76,31 @@ const hasMore = computed(() => props.entries.length > DEFAULT_VISIBLE_COUNT)
 const visibleRows = computed(() => {
   const slice =
     hasMore.value && !expanded.value ? props.entries.slice(0, DEFAULT_VISIBLE_COUNT) : props.entries
-  return slice.map((entry, idx) => ({
-    id: entry.id,
-    shortId: entry.shortId,
-    title: entry.title,
-    kind: entry.kind,
-    updatedAt: entry.updatedAt,
-    index: String(idx + 1).padStart(2, '0'),
-    role:
-      entry.id === props.keepId
-        ? { cls: 'is-ok', icon: icons.check, label: t('organize.card.keepTarget') }
-        : props.isMergeDuplicates
-          ? { cls: 'is-err', icon: icons.merge, label: t('organize.card.toMerge') }
-          : null,
-    pinMode: entry.isPinned ? effectiveBootMode(entry) : null,
-    linkTitle: t('organize.card.titleWithId', { title: entry.title, shortId: entry.shortId }),
-    device: entry.deviceKey?.trim() || '',
-    chars: t('organize.card.charCount', {
-      count: entry.content.length.toLocaleString(intlLocale.value),
-    }),
-    date: formatRowDate(entry.updatedAt),
-    dateTitle: formatTime(entry.updatedAt),
-  }))
+  return slice.map((entry, idx) => {
+    const date = formatRowDate(entry.updatedAt)
+    return {
+      id: entry.id,
+      shortId: entry.shortId,
+      title: entry.title,
+      kind: entry.kind,
+      updatedAt: entry.updatedAt,
+      index: String(idx + 1).padStart(2, '0'),
+      role:
+        entry.id === props.keepId
+          ? { cls: 'is-ok', icon: icons.check, label: t('organize.card.keepTarget') }
+          : props.isMergeDuplicates
+            ? { cls: 'is-err', icon: icons.merge, label: t('organize.card.toMerge') }
+            : null,
+      pinMode: entry.isPinned ? effectiveBootMode(entry) : null,
+      linkTitle: t('organize.card.titleWithId', { title: entry.title, shortId: entry.shortId }),
+      device: entry.deviceKey?.trim() || '',
+      chars: t('organize.card.charCount', {
+        count: entry.content.length.toLocaleString(intlLocale.value),
+      }),
+      date,
+      dateTitle: date ? formatTime(entry.updatedAt) : undefined,
+    }
+  })
 })
 const expandToggleLabel = computed(() =>
   expanded.value
@@ -151,7 +155,7 @@ const expandToggleLabel = computed(() =>
     </div>
     <ul
       class="ledger-list"
-      :class="{ 'has-role-col': meta.hasRoleCol }"
+      :class="{ 'has-role-col': meta.hasRoleCol, 'is-dense-cols': meta.isDenseCols }"
       :style="{ '--ledger-cols': meta.gridCols }"
     >
       <li v-for="row in visibleRows" :key="row.id" class="ledger-row">
@@ -198,8 +202,9 @@ const expandToggleLabel = computed(() =>
             v-if="meta.hasAnyDate"
             class="ledger-date-cell tabular-nums"
             :class="{ 'is-empty': !row.date }"
-            :datetime="row.updatedAt"
+            :datetime="row.date ? row.updatedAt : undefined"
             :title="row.dateTitle"
+            :aria-hidden="!row.date || undefined"
           >
             {{ row.date }}
           </time>
@@ -255,11 +260,18 @@ const expandToggleLabel = computed(() =>
 }
 .hoist-title,
 .hoist-meta,
-.ledger-role-cell,
+.ledger-role-cell {
+  display: inline-flex;
+  align-items: center;
+}
 .ledger-pin-state,
 .ledger-device-cell {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
+}
+.ledger-pin-state :deep([class*='k-icon']),
+.ledger-device-cell :deep([class*='k-icon']) {
+  align-self: center;
 }
 .hoist-title {
   gap: 5px;
@@ -362,6 +374,34 @@ const expandToggleLabel = computed(() =>
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
+@container (max-width: 760px) {
+  .ledger-list.is-dense-cols {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .ledger-list.is-dense-cols.has-role-col {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+  }
+  .ledger-list.is-dense-cols .ledger-row {
+    gap: 4px 8px;
+    padding: 8px 10px;
+  }
+  .ledger-list.is-dense-cols .ledger-meta-group {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    min-width: 0;
+  }
+  .ledger-list.is-dense-cols .ledger-device-cell.is-empty,
+  .ledger-list.is-dense-cols .ledger-date-cell.is-empty {
+    display: none;
+  }
+  .ledger-list.is-dense-cols .ledger-chars-cell,
+  .ledger-list.is-dense-cols .ledger-date-cell {
+    text-align: left;
+  }
+}
 @container (max-width: 680px) {
   .ledger-list {
     grid-template-columns: max-content minmax(0, 1fr);
@@ -393,9 +433,7 @@ const expandToggleLabel = computed(() =>
 @media (pointer: coarse) {
   .ledger-row {
     min-height: 44px;
-  }
-  .ledger-title-link {
-    padding-block: 4px;
+    padding-block: 10px;
   }
 }
 </style>

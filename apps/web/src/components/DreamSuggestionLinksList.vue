@@ -167,10 +167,15 @@ function anchorSectionText(heading: string): string {
   gap: 4px 8px;
   font-size: 14px;
 }
+.link-target-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .link-reason {
   font-size: 13px;
   line-height: 1.55;
   color: var(--ui-text-toned);
+  overflow-wrap: anywhere;
 }
 .link-preview-code {
   border-color: var(--ui-border-accented);

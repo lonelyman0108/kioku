@@ -3865,8 +3865,7 @@ defineExpose({
   border-bottom: 0;
   background: var(--ui-bg);
 }
-.meta-kv-row,
-.tag-row {
+.meta-kv-row {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;

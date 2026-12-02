@@ -110,13 +110,12 @@ const bootModeBadgeText = computed(() =>
 )
 
 const distinctProvenanceProjectsText = computed(() => {
-  if (!props.provenanceProjects.length) return ''
+  const unique = [...new Set(props.provenanceProjects.filter(Boolean))]
+  if (!unique.length) return ''
   const written = new Set(props.scope.projects)
-  const differs =
-    props.provenanceProjects.length !== written.size ||
-    props.provenanceProjects.some((item) => !written.has(item))
+  const differs = unique.length !== written.size || unique.some((item) => !written.has(item))
   if (!differs) return ''
-  return props.provenanceProjects.join(sep.value)
+  return unique.join(sep.value)
 })
 
 const sourceDevicesText = computed(() =>
@@ -184,7 +183,7 @@ const hasRightPane = computed(() => Boolean(cleanDisclosure.value || props.topic
               <span>{{ t('organize.card.provenanceLabel') }}</span>
             </dt>
             <dd class="matrix-scope-dd">
-              <span class="scope-val font-mono" :title="distinctProvenanceProjectsText">
+              <span class="scope-val" :title="distinctProvenanceProjectsText">
                 {{
                   t('organize.card.provenanceProjects', {
                     projects: distinctProvenanceProjectsText,
@@ -254,8 +253,8 @@ const hasRightPane = computed(() => Boolean(cleanDisclosure.value || props.topic
   grid-template-columns: minmax(0, 1fr);
 }
 .scope-matrix.is-high-risk {
-  border-top: 2px solid var(--ui-error);
-  border-left: 3px solid var(--ui-error);
+  border-top: 2px solid var(--ui-warning);
+  border-left: 3px solid var(--ui-warning);
 }
 .matrix-pane {
   display: flex;
@@ -307,12 +306,15 @@ const hasRightPane = computed(() => Boolean(cleanDisclosure.value || props.topic
 }
 .matrix-scope-dt {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-muted);
   white-space: nowrap;
+}
+.matrix-scope-dt :deep([class*='k-icon']) {
+  align-self: center;
 }
 .matrix-scope-dd {
   margin: 0;
@@ -368,7 +370,7 @@ const hasRightPane = computed(() => Boolean(cleanDisclosure.value || props.topic
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 639.98px) {
+@container (max-width: 679.98px) {
   .scope-matrix {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -377,6 +379,9 @@ const hasRightPane = computed(() => Boolean(cleanDisclosure.value || props.topic
 @container (max-width: 360px) {
   .matrix-scope-dl {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .matrix-scope-dt {
+    white-space: normal;
   }
 }
 </style>

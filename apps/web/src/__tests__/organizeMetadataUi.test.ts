@@ -84,10 +84,39 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     const html = await renderSsr(SuggestionSourceLedger, { entries })
 
     expect(html).toContain('2 台设备')
+    expect(html).toContain('is-dense-cols')
     expect(html).toContain('ledger-device-cell')
     expect(html).toContain(`title="${longHost}"`)
     expect(html).toContain('展开其余 2 条（共 6 条）')
     expect(html).not.toContain('异构摘要 5')
+  })
+
+  it('源清单处理部分缺设备、异构类型与非法时间时不渲染 Invalid Date', async () => {
+    const entries = [
+      makeSnapshot({
+        id: 'e1',
+        shortId: 'm-111aaa',
+        kind: 'entry',
+        title: '正式记忆',
+        deviceKey: 'HUAWEI-MateStation-Mini.local',
+        updatedAt: '2026-11-30T10:00:00Z',
+      }),
+      makeSnapshot({
+        id: 'e2',
+        shortId: 'm-222bbb',
+        kind: 'episode',
+        title: '缺设备且非法时间的摘要',
+        deviceKey: null,
+        updatedAt: 'not-a-valid-date',
+      }),
+    ]
+    const html = await renderSsr(SuggestionSourceLedger, { entries })
+
+    expect(html).toContain('1 台设备')
+    expect(html).toContain('ledger-kind-cell')
+    expect(html).toContain('ledger-device-cell is-empty')
+    expect(html).toMatch(/<time[^>]*class="[^"]*is-empty[^"]*"[^>]*aria-hidden="true"/)
+    expect(html).not.toContain('Invalid Date')
   })
 
   it('合并重复模式启用独立对齐角色列，将保留目标与待并入从标题列解耦', async () => {
@@ -120,7 +149,7 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     expect(html).toContain('常驻')
   })
 
-  it('属性矩阵将放宽警示精准归位至对应维度行，稀疏态自动塌缩为单栏并按需兜底来源设备', async () => {
+  it('属性矩阵将放宽警示精准归位至对应维度行，稀疏态自动塌缩并按差异决定是否保留聚合来源', async () => {
     const fullHtml = await renderSsr(SuggestionScopeMatrix, {
       scope: { projects: ['kioku'], envs: [], realms: ['personal'], runtimes: ['claudecode'] },
       widened: { projects: false, envs: true, runtimes: false },
@@ -130,6 +159,7 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
       disclosureLabel: '建议召回时机',
       sourceDeviceKeys: ['HUAWEI-MateStation-Mini.local'],
       showSourceDevices: false,
+      provenanceProjects: ['kioku'],
     })
 
     expect(fullHtml).toContain('将写入场景')
@@ -140,6 +170,18 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     expect(fullHtml).toContain('k-tag-topic')
     expect(fullHtml).not.toContain('is-single')
     expect(fullHtml).not.toContain('HUAWEI-MateStation-Mini.local')
+    expect(fullHtml).not.toContain('聚合来源')
+
+    const widenedOnlyHtml = await renderSsr(SuggestionScopeMatrix, {
+      scope: { projects: [], envs: [], realms: [], runtimes: [] },
+      widened: { projects: true, envs: false, runtimes: false },
+      provenanceProjects: ['kioku', 'kioku', 'lore'],
+    })
+
+    expect(widenedOnlyHtml).toContain('已放宽：不限项目')
+    expect(widenedOnlyHtml).toContain('聚合来源')
+    expect(widenedOnlyHtml).toContain('涉及项目 kioku、lore')
+    expect(widenedOnlyHtml).not.toContain('全局通用')
 
     const sparseHtml = await renderSsr(SuggestionScopeMatrix, {
       scope: { projects: [], envs: [], realms: [], runtimes: [] },
@@ -157,10 +199,10 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     expect(sparseHtml).not.toContain('检索与分类')
   })
 
-  it('PropertyList 支持图标、紧凑密度与多组渲染，TopicTagList 渲染无边框带 # 标签', async () => {
+  it('PropertyList 支持多组分隔、stacked 与紧凑密度，TopicTagList 渲染无边框带 # 标签', async () => {
     const propHtml = await renderSsr(PropertyList, {
       density: 'compact',
-      divided: false,
+      divided: true,
       groups: [
         [
           {
@@ -172,12 +214,24 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
           },
           { key: 'host', label: 'Device', value: 'HUAWEI-MateStation-Mini.local' },
         ],
+        [
+          {
+            key: 'note',
+            label: 'Notes',
+            value: '长说明独占整行',
+            stacked: true,
+          },
+        ],
       ],
     })
+    expect(propHtml).toContain('prop-list-wrap')
     expect(propHtml).toContain('is-compact')
+    expect(propHtml).toContain('is-divided')
+    expect(propHtml).toContain('is-stacked')
     expect(propHtml).toContain('Verification code')
     expect(propHtml).toContain('KX94-7Q2M')
     expect(propHtml).toContain('font-mono')
+    expect(propHtml).toContain('长说明独占整行')
 
     const topicsHtml = await renderSsr(TopicTagList, {
       topics: ['frontend', 'design-system'],
