@@ -154,6 +154,25 @@ watch(realmMode, (mode) => {
   if (mode !== 'scoped') customRealmError.value = null
 })
 
+watch(
+  [
+    rows,
+    envs,
+    customEnv,
+    realmMode,
+    allowedRealms,
+    customRealm,
+    focusRealms,
+    customFocusRealm,
+    canWrite,
+    canResolveCredentials,
+  ],
+  () => {
+    error.value = null
+  },
+  { deep: true },
+)
+
 const now = useNow(
   10_000,
   computed(() => step.value === 'review'),
@@ -794,7 +813,7 @@ async function deny() {
             class="mt-[3px] inline-block size-4 shrink-0"
             aria-hidden="true"
           />
-          <span>{{ error ?? validationProblem }}</span>
+          <span>{{ validationProblem ?? error }}</span>
         </p>
 
         <div class="flex flex-wrap items-center justify-end gap-2 border-t border-default pt-3">

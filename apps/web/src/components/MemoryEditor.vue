@@ -2936,11 +2936,11 @@ defineExpose({
               </NoteLine>
 
               <MemoryCompactToc
-                v-if="!isRailActive && outline.length >= 2"
+                v-if="outline.length >= 2"
+                class="read-below-only"
                 :sections="outline"
                 @jump="jumpToSection"
               />
-
               <MemoryContent
                 ref="readContentRef"
                 :content="displayContent"

@@ -110,12 +110,24 @@ const projectSlice = computed(() => {
   const f = props.facets
   const scopedCounts =
     f?.viewProjectCounts ?? (props.tab === 'episodes' ? f?.episodeProjectCounts : f?.projectCounts)
-  const baseProjects =
-    f?.viewProjectCounts !== undefined
-      ? Object.keys(f.viewProjectCounts)
-      : props.tab === 'episodes' && f?.episodeProjectCounts !== undefined
-        ? Object.keys(f.episodeProjectCounts)
-        : (f?.projects ?? [])
+  let baseProjects: readonly string[]
+  if (
+    f?.viewProjectCounts !== undefined ||
+    (props.tab === 'episodes' && f?.episodeProjectCounts !== undefined)
+  ) {
+    const countMap = f.viewProjectCounts ?? f.episodeProjectCounts ?? {}
+    const fallbackOrder = new Map((f.projects ?? []).map((slug, idx) => [slug, idx]))
+    baseProjects = Object.keys(countMap).sort((a, b) => {
+      const diff = (countMap[b] ?? 0) - (countMap[a] ?? 0)
+      if (diff !== 0) return diff
+      return (
+        (fallbackOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+          (fallbackOrder.get(b) ?? Number.MAX_SAFE_INTEGER) || a.localeCompare(b)
+      )
+    })
+  } else {
+    baseProjects = f?.projects ?? []
+  }
   return buildRailProjectSlice(baseProjects, scopedCounts, props.project)
 })
 

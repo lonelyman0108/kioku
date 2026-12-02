@@ -211,6 +211,48 @@ describe('记忆左轨包含树、语义边条与项目 Top 5 收敛', () => {
     expect(html).toContain('kioku')
     expect(html).toContain('>4<')
     expect(html).not.toContain('infra-core')
+
+    // 纯数字项目名不受 JS 对象整数键前置规则影响，仍按当前视图计数降序排列
+    const numericHtml = await renderComponent(MemoryIndexRail, {
+      tab: 'all',
+      pinnedGroup: null,
+      project: null,
+      facets: {
+        projects: ['kioku', 'infra', 'pm', 'ferry', 'plugins', 'surge', '2026'],
+        projectCounts: {
+          kioku: 50,
+          infra: 40,
+          pm: 30,
+          ferry: 20,
+          plugins: 10,
+          surge: 5,
+          '2026': 1,
+        },
+        viewProjectCounts: {
+          kioku: 50,
+          infra: 40,
+          pm: 30,
+          ferry: 20,
+          plugins: 10,
+          surge: 5,
+          '2026': 1,
+        },
+        envs: [],
+        realms: [],
+        runtimes: [],
+        topics: [],
+      },
+      counts: {
+        all: 156,
+        pinned: 0,
+        regular: 156,
+        episodes: 0,
+        trash: 0,
+      },
+    })
+    expect(numericHtml).toContain('>kioku<')
+    expect(numericHtml).toContain('>plugins<')
+    expect(numericHtml).not.toContain('>2026<')
   })
 
   it('ProjectPickerPopover 渲染带 listbox 语义的更多项目按钮', async () => {
