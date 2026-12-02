@@ -66,15 +66,6 @@ export const enCommonHelpersMessages = {
   'credentialsHelper.missingNewFieldValue': 'Enter a value for new field {name}',
   'credentialsHelper.emptyFields': 'Keep at least one non-empty credential field',
   'credentialsHelper.maxFields': 'At most {max} fields allowed',
-  'credentialsHelper.preset.privateKey': 'SSH private key',
-  'credentialsHelper.preset.databaseUrl': 'Database connection',
-  'credentialsHelper.preset.githubToken': 'GitHub token',
-  'credentialsHelper.preset.awsAccess': 'AWS access key',
-  'credentialsHelper.preset.slackToken': 'Slack token',
-  'credentialsHelper.preset.openaiService': 'OpenAI credential',
-  'credentialsHelper.preset.anthropicService': 'Anthropic credential',
-  'credentialsHelper.preset.kiokuService': 'Kioku credential',
-  'credentialsHelper.preset.bearerJwt': 'Bearer JWT token',
 
   'taskCenter.scope.targetedRetry': 'Retry {count} selected memories',
   'taskCenter.scope.tidyAll': 'All memories pending tidy',
@@ -107,8 +98,8 @@ export const enCommonHelpersMessages = {
 
   'markdown.credTitle': 'Credential: {label}',
   'markdown.credAria': 'Credential {display}',
-  'markdown.credMissingTitle': 'Missing credential or field; capture inline',
-  'markdown.credMissingAria': 'Capture missing credential {display}',
+  'markdown.credMissingTitle': 'Missing credential or field; create in Credentials',
+  'markdown.credMissingAria': 'Create missing credential {display}',
   'markdown.wikiLinkTitle': '{title} ({shortId})',
 
   'modelUsageHelper.sameAsInput': 'Same as input',

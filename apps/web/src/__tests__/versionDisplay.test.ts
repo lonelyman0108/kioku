@@ -1,6 +1,11 @@
 import { formatBuildInfoText, parseVersionDisplay } from '@kioku/contracts'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 
+import AboutSettings from '../components/AboutSettings.vue'
+import { ME_KEY } from '../composables/useSession'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import { buildUserMenuGroups } from '../layouts/ConsoleLayout.vue'
 
@@ -124,5 +129,29 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     expect(copyText).toContain('Kioku edge')
     expect(copyText).toContain('732203d89abcdef0123456789abcdef012345678')
     expect(copyText).toContain('2026-11-30T10:00:00.000Z')
+  })
+
+  it('AboutSettings 独立渲染服务版本、提交指纹、构建时间与复制按钮', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(ME_KEY, {
+      accountId: 'acc-1',
+      username: 'owner',
+      displayName: 'Owner',
+      locale: 'zh-CN',
+      hasMasterKey: true,
+      hasEmbeddingModel: false,
+      hasChatModel: false,
+      version: 'v0.8.0',
+      commit: '732203d89abcdef0123456789abcdef012345678',
+      builtAt: '2026-12-01T10:00:00.000Z',
+    })
+    const app = createSSRApp({ render: () => h(AboutSettings) })
+    app.use(VueQueryPlugin, { queryClient: qc })
+    const html = await renderToString(app)
+
+    expect(html).toContain('关于')
+    expect(html).toContain('v0.8.0')
+    expect(html).toContain('732203d')
+    expect(html).toContain('复制构建信息')
   })
 })

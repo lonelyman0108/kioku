@@ -710,8 +710,8 @@ describe('renderMarkdown 双链芯片渲染', () => {
       })
       expect(enHtml).toContain('title="Deploy Guide (m-ab2345)"')
       expect(enHtml).toContain('title="Credential: Prod DB"')
-      expect(enHtml).toContain('title="Missing credential or field; capture inline"')
-      expect(enHtml).toContain('aria-label="Capture missing credential ghost"')
+      expect(enHtml).toContain('title="Missing credential or field; create in Credentials"')
+      expect(enHtml).toContain('aria-label="Create missing credential ghost"')
 
       setLocalePreference('zh-TW')
       const twHtml = renderMarkdown('檢視 [[m-ab2345]] 與 {{cred:prod-db}}', {

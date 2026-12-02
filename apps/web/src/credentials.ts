@@ -1,6 +1,5 @@
 import {
   CREDENTIAL_FIELDS_MAX,
-  CREDENTIAL_TEMPLATES,
   CredentialFieldName,
   CredentialSlug,
   localizeContractMessage,
@@ -9,7 +8,6 @@ import {
   type CredentialFieldMeta,
   type CredentialKind,
   type CredentialMeta,
-  type SecretMatch,
 } from '@kioku/contracts'
 
 import { activeLocale, t } from './i18n'
@@ -387,115 +385,8 @@ export function deriveCredentialSlug(label: string): string {
   return parts.join('-')
 }
 
-export function dedupeSlug(base: string, existingSlugs: readonly string[]): string {
-  const clean = base.trim().toLowerCase()
-  if (!clean) return ''
-  const existing = new Set(existingSlugs.map((s) => s.toLowerCase()))
-  if (!existing.has(clean)) return clean
-  for (let i = 2; i < 100; i++) {
-    const candidate = `${clean.slice(0, 58)}-${i}`
-    if (!existing.has(candidate)) return candidate
-  }
-  return clean
-}
-
-export interface CapturePreset {
-  kind: CredentialKind
-  slug: string
-  label: string
-  field: string
-  multiline: boolean
-  secret: boolean
-}
-
-function suggestDatabaseSlug(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl)
-    const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0] ?? ''
-    const hostPart = parsed.hostname.split('.')[0] ?? ''
-    const candidate = deriveCredentialSlug(dbName || hostPart)
-    if (candidate) return `${candidate}-db`.slice(0, 48)
-  } catch {
-    // 非标准连接串退回默认标识
-  }
-  return 'database-url'
-}
-
 export function localizeSecretMatchLabel(label: string): string {
   return localizeContractMessage(label, activeLocale.value)
-}
-
-export function suggestCapturePreset(
-  match: SecretMatch | null,
-  rawValue = '',
-  existingSlugs: readonly string[] = [],
-): CapturePreset {
-  if (!match) {
-    const multiline = rawValue.includes('\n')
-    return {
-      kind: 'secret',
-      slug: '',
-      label: '',
-      field: 'value',
-      multiline,
-      secret: true,
-    }
-  }
-
-  let baseSlug: string
-  let label = localizeSecretMatchLabel(match.label)
-  let multiline = match.match.includes('\n')
-
-  switch (match.label) {
-    case '私钥块':
-      baseSlug = 'ssh-private-key'
-      label = t('credentialsHelper.preset.privateKey')
-      multiline = true
-      break
-    case '数据库连接串':
-      baseSlug = suggestDatabaseSlug(match.match)
-      label = t('credentialsHelper.preset.databaseUrl')
-      break
-    case 'GitHub 令牌':
-      baseSlug = 'github-token'
-      label = t('credentialsHelper.preset.githubToken')
-      break
-    case 'AWS 访问凭证':
-      baseSlug = 'aws-access'
-      label = t('credentialsHelper.preset.awsAccess')
-      break
-    case 'Slack 令牌':
-      baseSlug = 'slack-token'
-      label = t('credentialsHelper.preset.slackToken')
-      break
-    case 'OpenAI / 服务密钥':
-      baseSlug = 'openai-service'
-      label = t('credentialsHelper.preset.openaiService')
-      break
-    case 'Anthropic 密钥':
-      baseSlug = 'anthropic-service'
-      label = t('credentialsHelper.preset.anthropicService')
-      break
-    case 'Kioku 访问密钥':
-      baseSlug = 'kioku-service'
-      label = t('credentialsHelper.preset.kiokuService')
-      break
-    case 'Bearer JWT 令牌':
-      baseSlug = 'service-jwt'
-      label = t('credentialsHelper.preset.bearerJwt')
-      break
-    default:
-      baseSlug = deriveCredentialSlug(match.label) || 'service-cred'
-  }
-
-  return {
-    kind: match.kind,
-    slug: dedupeSlug(baseSlug, existingSlugs),
-    label,
-    field: match.suggestedField || CREDENTIAL_TEMPLATES[match.kind].defaultPrimaryField,
-    multiline,
-    secret: true,
-  }
 }
 
 // 脱敏展示命中明文片段，避免告警条回显完整凭据
@@ -553,25 +444,6 @@ export function buildKiokuRunCommand(
   const envVar = !rawEnv ? 'CRED_VALUE' : /^[0-9]/.test(rawEnv) ? `CRED_${rawEnv}` : rawEnv
   const cmd = isDefault ? preset.cmd : 'env'
   return `kioku run -e ${envVar}=${ref} -- ${cmd}`
-}
-
-export function replaceMatchAtRange(
-  source: string,
-  match: Pick<SecretMatch, 'start' | 'end' | 'match'>,
-  replacement: string,
-): string {
-  if (
-    match.start >= 0 &&
-    match.end <= source.length &&
-    source.slice(match.start, match.end) === match.match
-  ) {
-    return `${source.slice(0, match.start)}${replacement}${source.slice(match.end)}`
-  }
-  const idx = source.indexOf(match.match)
-  if (idx !== -1) {
-    return `${source.slice(0, idx)}${replacement}${source.slice(idx + match.match.length)}`
-  }
-  return source
 }
 
 export function collectKnownRealms(

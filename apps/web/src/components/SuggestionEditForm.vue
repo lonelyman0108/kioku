@@ -52,7 +52,6 @@ const showRevisedDiff = defineModel<boolean>('showRevisedDiff', { required: true
 const showEditLatestDiff = defineModel<boolean>('showEditLatestDiff', { required: true })
 
 const emit = defineEmits<{
-  captureSecret: [match: SecretMatch]
   loadLatestBase: []
 }>()
 
@@ -176,7 +175,7 @@ defineExpose({
       />
     </UFormField>
 
-    <SecretAlertBox :matches="editSecretMatches" @capture="emit('captureSecret', $event)" />
+    <SecretAlertBox :matches="editSecretMatches" />
 
     <UFormField :label="t('organize.card.fieldContent')">
       <template #label>

@@ -27,7 +27,7 @@ import { api } from '../api/endpoints'
 import { confirmDiscardDraft, DISCARD_DRAFT_OPTIONS } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
+import { localizeSecretMatchLabel } from '../credentials'
 import { isTitleOnlyTidy } from '../diff'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -49,12 +49,9 @@ import {
   resolveInitialEditBootMode,
 } from '../organize'
 import { entryRoute } from '../routes'
-import { findSecretMatches, type SecretMatch } from '../secretHint'
+import { findSecretMatches } from '../secretHint'
 import { formatRelative, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
-import InlineCredentialCaptureModal, {
-  type InlineCredentialSavedPayload,
-} from './InlineCredentialCaptureModal.vue'
 import type { SceneScopeValue } from './SceneScopePicker.vue'
 import SuggestionDeltaBody from './SuggestionDeltaBody.vue'
 import SuggestionGuardStrip from './SuggestionGuardStrip.vue'
@@ -209,7 +206,6 @@ function abortRevise() {
 
 onBeforeUnmount(() => {
   abortRevise()
-  captureTarget.value = null
 })
 
 const baseEntry = computed(() => {
@@ -259,8 +255,6 @@ const parts = reactive({
 
 // 补全双链建议的逐条勾选列表
 const selectedLinkShortIds = ref<string[]>([])
-const captureModalOpen = ref(false)
-const captureTarget = ref<SecretMatch | null>(null)
 
 watch(
   () => props.suggestion.id,
@@ -283,8 +277,6 @@ watch(
     revisedEntryVersions.value = null
     showRevisedDiff.value = true
     showEditLatestDiff.value = false
-    captureModalOpen.value = false
-    captureTarget.value = null
     pendingSecretConfirm.value = null
   },
   { immediate: true },
@@ -645,8 +637,6 @@ function discardDraft() {
   reviseError.value = null
   showRevisedDiff.value = true
   showEditLatestDiff.value = false
-  captureModalOpen.value = false
-  captureTarget.value = null
   pendingSecretConfirm.value = null
   initialEditContent.value = ''
   initialEditSnapshot.value = ''
@@ -800,26 +790,6 @@ const integrity = computed<CaptureIntegrity | null>(() => {
 const toast = useToast()
 const suggestionSecretWarnings = computed(() => props.suggestion.secretWarnings ?? [])
 const editSecretMatches = computed(() => (editing.value ? findSecretMatches(draft.content) : []))
-
-watch(captureModalOpen, (visible) => {
-  if (!visible) captureTarget.value = null
-})
-
-function openEditSecretCapture(match: SecretMatch) {
-  captureTarget.value = match
-  captureModalOpen.value = true
-}
-
-function onEditSecretSaved(payload: InlineCredentialSavedPayload) {
-  const target = captureTarget.value
-  captureTarget.value = null
-  if (!target) return
-  draft.content = replaceMatchAtRange(draft.content, target, payload.placeholder)
-  toast.add({
-    title: t('organize.card.toastSecretReplaced', { placeholder: payload.placeholder }),
-    color: 'success',
-  })
-}
 
 const editValidationProblem = computed(() => {
   if (!editing.value) return null
@@ -1706,7 +1676,6 @@ defineExpose({
             v-model:diff-layout="diffLayout"
             v-model:revise-instruction="reviseInstruction"
             mode="inspector"
-            @capture-secret="openEditSecretCapture"
             @load-latest-base="loadLatestBaseContent"
             @toggle-proposed-link="toggleProposedLink"
             @revise-keydown="onReviseKeydown"
@@ -1948,7 +1917,6 @@ defineExpose({
         v-model:diff-layout="diffLayout"
         v-model:revise-instruction="reviseInstruction"
         mode="card"
-        @capture-secret="openEditSecretCapture"
         @load-latest-base="loadLatestBaseContent"
         @toggle-proposed-link="toggleProposedLink"
         @revise-keydown="onReviseKeydown"
@@ -2044,16 +2012,6 @@ defineExpose({
     </footer>
   </article>
 
-  <InlineCredentialCaptureModal
-    v-model:open="captureModalOpen"
-    :initial-value="captureTarget?.match ?? ''"
-    :initial-match="captureTarget"
-    :default-realms="draftScope.realms"
-    silent-success-toast
-    :title="t('organize.card.captureModalTitle')"
-    :action-label="t('organize.card.captureModalAction')"
-    @saved="onEditSecretSaved"
-  />
   <ConsequenceModal
     :open="pendingSecretConfirm !== null"
     tone="error"

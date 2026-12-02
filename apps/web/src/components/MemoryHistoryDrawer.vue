@@ -211,18 +211,6 @@ function selectItem(item: EntryHistoryItem) {
   }
 }
 
-function togglePinBase(item: EntryHistoryItem) {
-  if (!item.snapshot) return
-  if (baseItemId.value === item.id || activeMeta.value?.previousItemId === item.id) {
-    baseItemId.value = null
-    return
-  }
-  if (activeItem.value?.id === item.id) return
-  baseItemId.value = item.id
-  inspectTab.value = 'diff'
-  mobileDetailOpen.value = true
-}
-
 const compareBaseOptions = computed(() =>
   buildCompareBaseOptions(
     activeItem.value,
@@ -405,12 +393,9 @@ async function confirmRestore() {
           :is-deleted="isDeleted"
           :focus-event-id="focusEventId"
           :active-item-id="activeItem?.id ?? null"
-          :active-previous-item-id="activeMeta?.previousItemId ?? null"
-          :active-has-snapshot="Boolean(activeItem?.snapshot)"
           :custom-base-item-id="customBaseItem?.id ?? null"
           :available-change-types="availableChangeTypes"
           @select="selectItem"
-          @toggle-pin-base="togglePinBase"
           @clear-filters="clearAllFilters"
         />
 

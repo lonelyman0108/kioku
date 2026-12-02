@@ -75,8 +75,4 @@ export const zhCNMemoriesHistoryMessages = {
   'memories.history.currentTag': '当前',
   'memories.history.baseTag': '基准',
   'memories.history.metaFieldsCount': '属性 {count} 项',
-  'memories.history.unpinBaseAria': '取消版本 {version} 作为对比基准',
-  'memories.history.pinBaseAria': '将版本 {version} 设为对比基准',
-  'memories.history.unpinBase': '取消基准',
-  'memories.history.pinBase': '设为基准',
 } as const

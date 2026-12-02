@@ -1376,17 +1376,9 @@ onBeforeUnmount(() => {
 <template>
   <WorkbenchShell
     v-model:rail-open="railOpen"
-    storage-key="kioku:organize-queue-width"
-    :default-width="336"
-    :min-width="280"
-    :compact-min-width="256"
-    :max-width="480"
-    :main-min-width="520"
-    :compact-main-min-width="480"
     :fullscreen="isFullscreen"
     :mobile-pane="activeSuggestion ? 'main' : 'list'"
     :rail-title="ti('shellRailTitle')"
-    :splitter-label="ti('shellSplitterLabel')"
     :list-label="ti('shellListLabel')"
     :main-label="ti('shellMainLabel')"
     main-surface="bright"

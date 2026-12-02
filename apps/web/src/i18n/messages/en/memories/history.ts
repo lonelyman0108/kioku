@@ -78,8 +78,4 @@ export const enMemoriesHistoryMessages = {
   'memories.history.currentTag': 'Current',
   'memories.history.baseTag': 'Baseline',
   'memories.history.metaFieldsCount': 'Metadata ({count})',
-  'memories.history.unpinBaseAria': 'Remove version {version} as compare baseline',
-  'memories.history.pinBaseAria': 'Set version {version} as compare baseline',
-  'memories.history.unpinBase': 'Clear baseline',
-  'memories.history.pinBase': 'Set baseline',
 } as const satisfies Record<keyof typeof zhCNMemoriesHistoryMessages, string>

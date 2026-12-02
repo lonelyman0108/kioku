@@ -18,11 +18,7 @@ import {
 } from '../composables/unsavedChanges'
 import { COLOR_PREFERENCES } from '../composables/useColorPreference'
 import { SETTINGS_SUBPAGES } from '../composables/useConsoleSearch'
-import {
-  localizeSecretMatchLabel,
-  suggestCapturePreset,
-  validateCredentialEditRows,
-} from '../credentials'
+import { localizeSecretMatchLabel, validateCredentialEditRows } from '../credentials'
 import { diffEntrySnapshots, formatHunkJumpAnnouncement } from '../diff'
 import { HISTORY_INSPECT_TABS, lifecycleEmptyDiffNote } from '../historyTimeline'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
@@ -251,16 +247,6 @@ describe('时间与共享工具函数三语输出', () => {
       'Loading non-sensitive',
     )
     expect(localizeSecretMatchLabel('私钥块')).toBe('Private key block')
-    expect(
-      suggestCapturePreset({
-        label: 'GitHub 令牌',
-        kind: 'api',
-        start: 0,
-        end: 10,
-        match: 'ghp_12345678901234567890',
-        suggestedField: 'token',
-      }).label,
-    ).toBe('GitHub token')
 
     expect(parseUserAgent('')).toEqual({ label: 'Unknown browser', deviceKind: 'unknown' })
     expect(
@@ -350,7 +336,10 @@ describe('路由标题与语言切换组件三语渲染', () => {
 
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/', component: { render: () => null } }],
+      routes: [
+        { path: '/', component: { render: () => null } },
+        { path: '/credentials', name: 'credentials', component: { render: () => null } },
+      ],
     })
     await router.push('/')
     await router.isReady()
@@ -383,6 +372,6 @@ describe('路由标题与语言切换组件三语渲染', () => {
       ],
     })
     expect(alertHtml).toContain('Private key block')
-    expect(alertHtml).toContain('Save as credential &amp; replace')
+    expect(alertHtml).toContain('Open credentials')
   })
 })

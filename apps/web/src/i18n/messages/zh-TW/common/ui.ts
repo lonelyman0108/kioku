@@ -44,8 +44,6 @@ export const zhTWCommonUiMessages = {
   'ui.hint.defaultLabel': '說明',
 
   'ui.workbench.railTitle': '目錄與篩選',
-  'ui.workbench.splitterLabel': '拖曳調節清單與詳情寬度',
-  'ui.workbench.splitterTitle': '拖曳調節寬度，雙擊重設預設',
   'ui.workbench.mainLabel': '詳情',
 
   'ui.settingsPane.probeOk': '連線正常（{latencyMs} ms{dims}{suffix}）',
@@ -55,7 +53,7 @@ export const zhTWCommonUiMessages = {
   'ui.settingsPane.probeTestFailed': '測試失敗',
   'ui.settingsPane.usageLink': '呼叫與用量',
 
-  'ui.secretAlert.actionLabel': '轉存為憑證並替換',
+  'ui.secretAlert.openCredentials': '前往憑證管理',
   'ui.secretAlert.dangerHeading':
     '偵測到 {count} 處疑似明文憑證，建議先轉存為託管憑證並以預留位置替換',
   'ui.secretAlert.warningHeading':

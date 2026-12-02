@@ -44,8 +44,6 @@ export const enCommonUiMessages = {
   'ui.hint.defaultLabel': 'Help',
 
   'ui.workbench.railTitle': 'Directory & filters',
-  'ui.workbench.splitterLabel': 'Drag to resize list and detail panes',
-  'ui.workbench.splitterTitle': 'Drag to resize; double-click to reset',
   'ui.workbench.mainLabel': 'Details',
 
   'ui.settingsPane.probeOk': 'Connected ({latencyMs} ms{dims}{suffix})',
@@ -55,7 +53,7 @@ export const enCommonUiMessages = {
   'ui.settingsPane.probeTestFailed': 'Test failed',
   'ui.settingsPane.usageLink': 'Usage & Logs',
 
-  'ui.secretAlert.actionLabel': 'Save as credential & replace',
+  'ui.secretAlert.openCredentials': 'Open credentials',
   'ui.secretAlert.dangerHeading':
     'Detected {count} possible plaintext secrets; save as managed credentials and replace with placeholders',
   'ui.secretAlert.warningHeading':

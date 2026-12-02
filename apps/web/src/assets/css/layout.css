@@ -1,4 +1,4 @@
-/* 通用工作台与详情布局：超宽画布框、三栏工作台、拖拽分隔条、左目录轨、主工作面与右辅助轨 */
+/* 通用工作台与详情布局：超宽画布框、三栏工作台、左目录轨、主工作面与右辅助轨 */
 @layer components {
   .k-frame-1840 {
     width: 100%;
@@ -9,7 +9,7 @@
   .k-workbench-3col {
     display: grid;
     flex: 1 1 auto;
-    grid-template-columns: 216px var(--list-width, 336px) minmax(0, 1fr);
+    grid-template-columns: 216px clamp(304px, 24vw, 356px) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     width: 100%;
     max-width: 1840px;
@@ -18,46 +18,8 @@
     min-height: 0;
   }
 
-  .k-workbench-3col.is-resizing {
-    user-select: none;
-    cursor: col-resize;
-  }
-
   .k-workbench-3col.is-fullscreen {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .k-splitter {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -5px;
-    z-index: 15;
-    width: 9px;
-    cursor: col-resize;
-    touch-action: none;
-  }
-
-  .k-splitter::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 3px;
-    width: 2px;
-    background: var(--ui-rule);
-    opacity: 0;
-    transition: opacity 140ms ease;
-  }
-
-  .k-splitter:hover::after,
-  .k-splitter:focus-visible::after,
-  .k-splitter.is-resizing::after {
-    opacity: 1;
-  }
-
-  .k-splitter:focus-visible {
-    outline: 0;
   }
 
   .k-index-rail {
@@ -310,11 +272,6 @@
     margin-inline: auto;
   }
 
-  .k-read-layout.is-resizing {
-    user-select: none;
-    cursor: col-resize;
-  }
-
   .k-read-rail {
     display: none;
   }
@@ -333,7 +290,7 @@
 
   @container (min-width: 960px) {
     .k-read-layout.has-rail {
-      grid-template-columns: minmax(0, 1fr) var(--rail-width, clamp(296px, 28cqi, 360px));
+      grid-template-columns: minmax(0, 1fr) clamp(296px, 28cqi, 360px);
       gap: 28px;
       align-items: start;
     }
@@ -358,7 +315,7 @@
 
   @media (max-width: 1279.98px) {
     .k-workbench-3col {
-      grid-template-columns: var(--list-width, 288px) minmax(0, 1fr);
+      grid-template-columns: clamp(272px, 32vw, 328px) minmax(0, 1fr);
       max-width: none;
     }
 
@@ -380,10 +337,6 @@
   @media (max-width: 767.98px) {
     .k-workbench-3col {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .k-splitter {
-      display: none;
     }
 
     .k-pane-head {

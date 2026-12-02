@@ -1,6 +1,5 @@
 export const zhCNMemoriesPageMessages = {
   'memories.page.railTitle': '目录与状态',
-  'memories.page.splitterLabel': '拖动调节列表与详情宽度',
   'memories.page.mainLabel': '记忆详情',
   'memories.page.emptyTitle': '选择或新建一条记忆',
   'memories.page.emptyDescription': '从左侧目录与清单切换记忆，或直接使用随手记与新建沉淀内容。',
