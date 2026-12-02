@@ -11,10 +11,6 @@ export const zhTWCommonHelpersMessages = {
 
   'history.tab.diff': '變更',
   'history.tab.snapshot': '正文',
-  'history.layout.unified': '單欄',
-  'history.layout.split': '雙欄',
-  'history.context.folded': '精簡',
-  'history.context.full': '完整',
   'history.source.all': '全部',
   'history.source.self': '本人',
   'history.source.agent': 'Agent',

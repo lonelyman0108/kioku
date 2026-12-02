@@ -39,8 +39,6 @@ export const zhTWCommonBaseMessages = {
   'locale.label': '語言',
   'locale.system': '跟隨瀏覽器',
   'locale.followSystem': '跟隨系統',
-  'locale.en': 'English',
-  'locale.saved': '執行個體預設語言已更新',
   'locale.switchAria': '切換介面語言',
 
   'theme.label': '主題',

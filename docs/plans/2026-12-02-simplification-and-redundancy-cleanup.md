@@ -38,7 +38,7 @@
 ### 阶段 1 · 解绑脆测试与清理死代码（零风险）
 
 - [x] **PR 1.1**：落盘本计划；抽离 `securityGuards.test.ts` 守死前端安全与图标红线；精简 `copyRules.test.ts` 与 `styleConsistency.test.ts`；清理 12 个业务测试中的 `?raw` 像素/DOM 断言；同步精简 `docs/design.md` §8.1
-- [x] **PR 1.2**：清理全仓 100% 零引用死代码、死组件（`PageHead.vue`、`ShortIdLine.vue`、`text.ts`）、`suspectObsolete` 死字段、空转 `localizeEditRowError`、过渡死分支与 35 组（105 条）孤儿三语 Key
+- [x] **PR 1.2**：清理全仓 100% 零引用死代码、死组件（`PageHead.vue`、`ShortIdLine.vue`、`text.ts`）、`suspectObsolete` 死字段、空转 `localizeEditRowError`、过渡死分支与 43 组（129 条）孤儿三语 Key
 
 ### 阶段 2 · 零功能损失去重与修性能坑（低风险）
 
@@ -62,7 +62,7 @@
 |---|---|---|---|
 | 2026-12-02 | 计划建立 | 全仓只读代码审计与维护者确认 | 已对齐全部取舍边界 |
 | 2026-12-02 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（PR #247 已合入，`?raw` 降至 4 文件 10 处） |
-| 2026-12-02 | PR 1.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（收紧白名单，删除死组件、死字段与 105 条孤儿三语键） |
+| 2026-12-02 | PR 1.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（收紧白名单，删除死组件、死字段与 129 条孤儿三语键） |
 
 ## 阻塞项
 

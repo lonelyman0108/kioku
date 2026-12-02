@@ -41,9 +41,6 @@ export const zhTWCommonUiMessages = {
   'ui.saveBar.hideDiff': '收起變更',
   'ui.saveBar.showDiff': '檢視變更',
 
-  'ui.shortId.defaultLabel': '短 ID',
-  'ui.shortId.copyAria': '複製{label}',
-
   'ui.hint.defaultLabel': '說明',
 
   'ui.workbench.railTitle': '目錄與篩選',

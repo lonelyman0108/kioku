@@ -37,8 +37,6 @@ export const zhCNCommonBaseMessages = {
   'locale.label': '语言',
   'locale.system': '跟随浏览器',
   'locale.followSystem': '跟随系统',
-  'locale.en': 'English',
-  'locale.saved': '实例默认语言已更新',
   'locale.switchAria': '切换界面语言',
 
   'theme.label': '主题',

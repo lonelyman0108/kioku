@@ -78,8 +78,12 @@ describe('服务端多语言词典与核心函数', () => {
     expect(t('zh-CN', 'access.realmOutOfScope', { realm: 'work' })).toBe(
       '场域 work 超出该访问密钥允许的范围',
     )
-    expect(t('zh-TW', 'access.realmOutOfScope', { realm: 'work' })).toContain('work')
-    expect(t('en', 'access.realmOutOfScope', { realm: 'work' })).toContain('work')
+    expect(t('zh-TW', 'access.realmOutOfScope', { realm: 'work' })).toBe(
+      '場域 work 超出此存取金鑰允許的範圍',
+    )
+    expect(t('en', 'access.realmOutOfScope', { realm: 'work' })).toBe(
+      'Realm "work" is outside the allowed scope of this access key',
+    )
   })
 
   it('getEnvDefaultLocale 按 KIOKU_LOCALE > KIOKU_LANG > 生产默认 en（测试默认 zh-CN）解析', () => {

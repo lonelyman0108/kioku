@@ -39,8 +39,6 @@ export const enCommonBaseMessages = {
   'locale.label': 'Language',
   'locale.system': 'Follow browser',
   'locale.followSystem': 'System',
-  'locale.en': 'English',
-  'locale.saved': 'Instance default language updated',
   'locale.switchAria': 'Switch display language',
 
   'theme.label': 'Theme',
