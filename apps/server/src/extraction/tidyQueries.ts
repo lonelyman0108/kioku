@@ -2,7 +2,7 @@ import { extractLegacyRefs, lintEntryHygiene } from '@kioku/contracts'
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
-import type { Db } from '../db/client'
+import type { Db, Tx } from '../db/client'
 import { dreamSuggestions, entries, settings } from '../db/schema'
 import { buildUniqueSlugIndex, type TargetEntry } from '../memory/hygieneSweep'
 import { loadTidyCheckedVersions, TIDY_CHECKED_SETTING_KEY } from '../models/store'
@@ -48,7 +48,7 @@ export async function loadFrequentTopics(db: Db, limit = FREQUENT_TOPICS_LIMIT):
   if (typeof (db as { execute?: unknown }).execute !== 'function') return []
   const rows = await db.execute<{ topic: string }>(sql`
     select norm.topic
-    from entries
+    from ${entries}
     cross join lateral unnest(${entries.topics}) as raw(t)
     cross join lateral (select btrim(lower(raw.t)) as topic) as norm
     where ${entries.deletedAt} is null
@@ -131,13 +131,13 @@ const activeTidyEntryExistsSql = () => sql`exists (
 // 按 Db 实例缓存待规范存量计数，以活跃词条、tidy 建议与水位表的轻量元数据邮戳做强一致校验，避免轮询反复全表扫正文
 const tidyPendingCountCache = new WeakMap<object, { stamp: string; count: number }>()
 
-async function loadTidyPendingStamp(db: Db): Promise<string | null> {
-  if (typeof (db as { execute?: unknown }).execute !== 'function') return null
-  const rows = await db.execute<{ stamp: string }>(sql`
+async function loadTidyPendingStamp(dbOrTx: Db | Tx): Promise<string | null> {
+  if (typeof (dbOrTx as { execute?: unknown }).execute !== 'function') return null
+  const rows = await dbOrTx.execute<{ stamp: string }>(sql`
     select concat_ws('|',
       coalesce(
         (
-          select count(*)::text || ':' || coalesce(sum(${entries.version})::text, '0') || ':' || coalesce(max(${entries.updatedAt})::text, '') || ':' || coalesce(min(${entries.id}::text), '') || ':' || coalesce(max(${entries.id}::text), '')
+          select count(*)::text || ':' || coalesce(sum(${entries.version})::text, '0') || ':' || coalesce(max(${entries.updatedAt})::text, '') || ':' || coalesce(sum(hashtextextended(${entries.id}::text || ':' || ${entries.version}::text, 0))::text, '0')
           from ${entries}
           where ${entries.kind} = 'entry'
             and ${entries.deletedAt} is null
@@ -147,7 +147,7 @@ async function loadTidyPendingStamp(db: Db): Promise<string | null> {
       ),
       coalesce(
         (
-          select count(*)::text || ':' || coalesce(max(${dreamSuggestions.createdAt})::text, '') || ':' || coalesce(max(${dreamSuggestions.decidedAt})::text, '') || ':' || coalesce(max(${dreamSuggestions.id}::text), '')
+          select count(*)::text || ':' || coalesce(max(${dreamSuggestions.createdAt})::text, '') || ':' || coalesce(max(${dreamSuggestions.decidedAt})::text, '') || ':' || coalesce(sum(hashtextextended(${dreamSuggestions.fingerprint}, 0))::text, '0')
           from ${dreamSuggestions}
           where ${dreamSuggestions.kind} = 'tidy'
         ),
@@ -237,18 +237,9 @@ export async function selectTidyCandidates(
   }
 }
 
-// 待处理页轮询专用轻量计数：先核对元数据邮戳命中缓存，未命中时再读取最小字段集合计算
-export async function countTidyPending(db: Db): Promise<number> {
-  const stamp = await loadTidyPendingStamp(db)
-  if (stamp !== null) {
-    const cached = tidyPendingCountCache.get(db)
-    if (cached && cached.stamp === stamp) {
-      return cached.count
-    }
-  }
-
+async function computeTidyPendingCount(dbOrTx: Db | Tx): Promise<number> {
   const [rows, existingTidy, tidyChecked] = await Promise.all([
-    db
+    dbOrTx
       .select({
         id: entries.id,
         title: entries.title,
@@ -268,17 +259,46 @@ export async function countTidyPending(db: Db): Promise<number> {
           sql`char_length(${entries.content}) <= ${TIDY_CONTENT_LIMIT}`,
         ),
       ),
-    db
+    dbOrTx
       .select({ fingerprint: dreamSuggestions.fingerprint })
       .from(dreamSuggestions)
       .where(and(eq(dreamSuggestions.kind, 'tidy'), activeTidyEntryExistsSql())),
-    loadTidyCheckedVersions(db),
+    loadTidyCheckedVersions(dbOrTx),
   ])
   const seenFingerprints = new Set(existingTidy.map((r) => r.fingerprint))
   let count = 0
   for (const row of rows) {
     if (isTidyCandidate(row, tidyChecked, seenFingerprints)) count++
   }
+  return count
+}
+
+// 待处理页轮询专用轻量计数：先核对元数据邮戳命中缓存，未命中时在只读可重复读快照内同步计算邮戳与计数，杜绝并发 ABA 污染
+export async function countTidyPending(db: Db): Promise<number> {
+  const stamp = await loadTidyPendingStamp(db)
+  if (stamp !== null) {
+    const cached = tidyPendingCountCache.get(db)
+    if (cached && cached.stamp === stamp) {
+      return cached.count
+    }
+  }
+
+  if (typeof (db as { transaction?: unknown }).transaction === 'function') {
+    const snapshot = await db.transaction(
+      async (tx) => {
+        const snapshotStamp = await loadTidyPendingStamp(tx)
+        const count = await computeTidyPendingCount(tx)
+        return { snapshotStamp, count }
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    )
+    if (snapshot.snapshotStamp !== null) {
+      tidyPendingCountCache.set(db, { stamp: snapshot.snapshotStamp, count: snapshot.count })
+    }
+    return snapshot.count
+  }
+
+  const count = await computeTidyPendingCount(db)
   if (stamp !== null) {
     tidyPendingCountCache.set(db, { stamp, count })
   }

@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { CredentialService } from '../../credential/service'
-import type { Database } from '../../db/client'
+import { databaseNow, type Database } from '../../db/client'
 import { dreamSuggestions } from '../../db/schema'
 import { EntryService } from '../../memory/service'
 import { markTidyCheckedVersion } from '../../models/store'
@@ -129,7 +129,6 @@ describe.skipIf(!testDatabaseUrl)('整理查询收窄与待规范邮戳缓存集
         reason: '陈旧已删目标更新',
         fingerprint: deletedOldUpdateFp,
         status: 'applied',
-        createdAt: new Date(Date.now() - 30 * 86_400_000),
       },
       {
         kind: 'update',
@@ -141,7 +140,6 @@ describe.skipIf(!testDatabaseUrl)('整理查询收窄与待规范邮戳缓存集
       },
     ])
 
-    // 确认 deletedOldUpdateFp 创建时间确实早于习惯窗口
     await database.db
       .update(dreamSuggestions)
       .set({ createdAt: sql`now() - interval '30 days'` })
@@ -155,8 +153,9 @@ describe.skipIf(!testDatabaseUrl)('整理查询收窄与待规范邮戳缓存集
     expect(withoutHabit.fingerprints.has(deletedOldUpdateFp)).toBe(false)
     expect(withoutHabit.fingerprints.has(deletedRecentUpdateFp)).toBe(false)
 
+    const now = await databaseNow(database.db)
     const withHabit = await loadExistingCrossSuggestions(database.db, {
-      habitUpdateSince: new Date(Date.now() - 14 * 86_400_000),
+      habitUpdateSince: new Date(now.getTime() - 14 * 86_400_000),
     })
     expect(withHabit.fingerprints.has(activeFp)).toBe(true)
     expect(withHabit.fingerprints.has(tidyFp)).toBe(false)

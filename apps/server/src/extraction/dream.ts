@@ -102,11 +102,9 @@ import {
 export {
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
-  countTidyPending,
   executeStandardBatchWithSplit,
   insertDreamProposal,
   loadFrequentTopics,
-  loadSlugIndexIfNeeded,
   MAX_STANDARD_SUBCALLS_PER_RUN,
   packStandardDreamPromptItems,
   STANDARD_CHANGED_CHAR_BUDGET,

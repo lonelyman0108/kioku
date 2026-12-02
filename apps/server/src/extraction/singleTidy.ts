@@ -17,7 +17,7 @@ import { computeDeterministicFixes } from '../memory/hygieneSweep'
 import { chatComplete } from '../models/client'
 import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
-import { loadFrequentTopics, loadSlugIndexIfNeeded, toPromptItem } from './dream'
+import { toPromptItem } from './dream'
 import {
   buildSemanticRepairMessages,
   buildTidyMessages,
@@ -25,6 +25,7 @@ import {
   evaluateTidyResponse,
 } from './dreamPrompt'
 import { safeLoadInstanceLocale } from './prompt'
+import { loadFrequentTopics, loadSlugIndexIfNeeded } from './tidyQueries'
 
 const SINGLE_TIDY_CONTENT_LIMIT = 16_000
 const SINGLE_TIDY_TIMEOUT_MS = 240_000
