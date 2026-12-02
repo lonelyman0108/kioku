@@ -45,17 +45,4 @@ export const zhTWAgentRecallMessages = {
   'agent.recall.cueSep': '；',
   'agent.recall.recallUpdated': ' · 更新 {date}',
   'agent.recall.recallLongHint': '（約 {k}k 字，建議先 view="outline"）',
-
-  'agent.recall.excludeExpired': '已超過有效期',
-  'agent.recall.excludeRealmForbidden': '場域 {realms} 不在該金鑰允許範圍內',
-  'agent.recall.excludeProjectMismatch': '限定專案 {entry}，與目前專案 {focus} 不符',
-  'agent.recall.excludeProjectMissing': '限定專案 {entry}，目前工作階段未指定專案',
-  'agent.recall.excludeRuntimeMismatch': '限定用戶端 {entry}，目前為 {focus}',
-  'agent.recall.excludeRuntimeMissing': '限定用戶端 {entry}，目前未指定用戶端',
-  'agent.recall.excludeEnvMismatch': '限定環境 {entry}，目前為 {focus}',
-  'agent.recall.excludeEnvMissing': '限定環境 {entry}，目前未指定環境',
-  'agent.recall.excludeRealmMismatch': '限定場域 {entry}，目前聚焦 {focus}',
-  'agent.recall.excludeFallback': '適用場景與目前終端不符',
-  'agent.recall.listSep': '、',
-  'agent.recall.semiSep': '；',
 } as const satisfies Record<keyof typeof zhCNAgentRecallMessages, string>

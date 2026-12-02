@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import {
-  BootPreviewResponse,
+  BootResponse,
   CapturePlanResponse,
   EntryDetailResponse,
   EntryHistoryResponse,
@@ -636,7 +636,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     )
   })
 
-  it('控制台支持三态 bootMode、facets.runtimes、分层常驻计数与只读终端启动加载预览', async () => {
+  it('控制台支持三态 bootMode、facets.runtimes、分层常驻计数与终端启动按权限过滤', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
@@ -709,7 +709,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     )
     expect(runtimeFiltered.items.map((i) => i.shortId)).toEqual([scopedRuntime.entry.shortId])
 
-    // 创建只允许 work 场域的 claudecode 密钥，验证只读预览接口返回展开/目录/排除明细
+    // 创建只允许 work 场域的 claudecode 密钥，验证 GET /v1/boot 按权限与场景输出展开和目录项
     const workKey = await issueTestApiKey(database, {
       name: 'Work Claude',
       runtimeFamily: 'claudecode',
@@ -717,25 +717,15 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       allowedRealms: ['work'],
     })
 
-    const previewRes = await app.request('/v1/console/boot/preview', {
-      method: 'POST',
-      headers: consoleHeaders(cookie, true),
-      body: JSON.stringify({ keyId: workKey.id, project: 'kioku' }),
+    const bootRes = await app.request('/v1/boot?project=kioku', {
+      headers: { authorization: `Bearer ${workKey.key}` },
     })
-    expect(previewRes.status).toBe(200)
-    const preview = BootPreviewResponse.parse(await previewRes.json())
-    expect(preview.keyName).toBe('Work Claude')
-    expect(preview.hostLimit).toBe(9_500)
-    expect(preview.rendered.length).toBe(preview.totalRenderedChars)
-    expect(preview.rendered).toContain(globalShort.entry.title)
-    expect(preview.expanded.map((e) => e.shortId)).toEqual([globalShort.entry.shortId])
-    expect(preview.indexed.map((e) => e.shortId)).toEqual([indexDoc.entry.shortId])
-    expect(preview.excluded.find((e) => e.shortId === scopedRuntime.entry.shortId)?.reason).toBe(
-      'scene_conflict',
-    )
-    expect(preview.excluded.find((e) => e.shortId === personalRule.entry.shortId)?.reason).toBe(
-      'realm_forbidden',
-    )
+    expect(bootRes.status).toBe(200)
+    const boot = BootResponse.parse(await bootRes.json())
+    expect(boot.entries.map((e) => e.shortId)).toEqual([globalShort.entry.shortId])
+    expect(boot.omittedItems?.map((e) => e.shortId)).toEqual([indexDoc.entry.shortId])
+    expect(boot.entries.map((e) => e.shortId)).not.toContain(scopedRuntime.entry.shortId)
+    expect(boot.entries.map((e) => e.shortId)).not.toContain(personalRule.entry.shortId)
   })
 
   it('常驻列表支持按 pinnedGroup 分组筛选并兼容关键词组合搜索', async () => {

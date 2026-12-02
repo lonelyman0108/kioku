@@ -3,7 +3,6 @@ import {
   ApiKeyView,
   ApplySuggestionResponse,
   BatchApplySuggestionsResponse,
-  BootPreviewResponse,
   CancelTaskResponse,
   CapturePlanResponse,
   ClearDreamQueueResponse,
@@ -48,7 +47,6 @@ import {
   TriggerDreamResponse,
   type ApplySuggestionRequest,
   type BatchApplySuggestionsRequest,
-  type BootPreviewRequest,
   type CapturePlanRequest,
   type ChangePasswordRequest,
   type CreateApiKeyRequest,
@@ -277,11 +275,6 @@ export const api = {
     request('POST', '/console/entries/hygiene/apply', {
       body,
       schema: HygieneSweepApplyResponse,
-    }),
-  previewBoot: (body: BootPreviewRequest = {}) =>
-    request('POST', '/console/boot/preview', {
-      body,
-      schema: BootPreviewResponse,
     }),
   previewSingleTidy: (
     shortId: string,

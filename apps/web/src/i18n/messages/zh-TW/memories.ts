@@ -1,5 +1,4 @@
 import type { zhCNMemoriesMessages } from '../zh-CN/memories'
-import { zhTWMemoriesBootMessages } from './memories/boot'
 import { zhTWMemoriesCaptureMessages } from './memories/capture'
 import { zhTWMemoriesEditorMessages } from './memories/editor'
 import { zhTWMemoriesHistoryMessages } from './memories/history'
@@ -12,7 +11,6 @@ export const zhTWMemoriesMessages = {
   ...zhTWMemoriesListMessages,
   ...zhTWMemoriesEditorMessages,
   ...zhTWMemoriesHistoryMessages,
-  ...zhTWMemoriesBootMessages,
   ...zhTWMemoriesCaptureMessages,
   ...zhTWMemoriesTidyMessages,
 } as const satisfies Record<keyof typeof zhCNMemoriesMessages, string>

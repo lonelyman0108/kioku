@@ -400,7 +400,6 @@ async function submitSingleTidy(stageToInbox: boolean) {
         queryClient.invalidateQueries({ queryKey: ['entries'] }),
         queryClient.invalidateQueries({ queryKey: ['entry-history', props.shortId] }),
         queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-        queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
       ])
       emit('applied', out.entry)
       open.value = false
@@ -427,7 +426,7 @@ async function submitSingleTidy(stageToInbox: boolean) {
 }
 
 function invalidateEntryCaches(shortIds: Iterable<string>, allEntries = false) {
-  const keys: (readonly unknown[])[] = [['inbox'], ['entries'], ['boot-preview']]
+  const keys: (readonly unknown[])[] = [['inbox'], ['entries']]
   if (allEntries) keys.push(['entry'], ['entry-history'])
   else for (const sid of shortIds) keys.push(['entry', sid], ['entry-history', sid])
   return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))

@@ -941,7 +941,6 @@ async function undoAppliedSuggestion(
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
       queryClient.invalidateQueries({ queryKey: ['entry-history', shortId] }),
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
     ])
     showInboxActionToast({
       title: ti('toastUndone', { title, version: previousVersion }),
@@ -1029,7 +1028,6 @@ async function onApply(id: string, body: ApplySuggestionRequest) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
       ...(redirectedAny
         ? [
             queryClient.invalidateQueries({ queryKey: ['entry'] }),
@@ -1180,7 +1178,6 @@ async function batchApplySafe(
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
-      queryClient.invalidateQueries({ queryKey: ['boot-preview'] }),
       ...[...touchedShortIds].flatMap((sid) => [
         queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
         queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
@@ -1220,7 +1217,6 @@ async function batchApplySafe(
     const msg = err instanceof ApiError ? err.message : ti('toastBatchApplyFailed')
     void queryClient.invalidateQueries({ queryKey: ['inbox'] })
     void queryClient.invalidateQueries({ queryKey: ['entries'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     if (onError) onError(msg)
     else showInboxActionToast({ title: msg, color: 'error' })
     return false

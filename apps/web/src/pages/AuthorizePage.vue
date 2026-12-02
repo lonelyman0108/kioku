@@ -263,7 +263,7 @@ function parseCustomSlug(
     ok: false,
     message: rawMsg
       ? localizeContractMessage(rawMsg, activeLocale.value)
-      : t('bootPreview.sceneSlugError'),
+      : t('common.sceneSlugError'),
   }
 }
 
@@ -449,7 +449,6 @@ async function approve() {
       ),
     })
     void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
-    void queryClient.invalidateQueries({ queryKey: ['boot-preview'] })
     step.value = 'approved'
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {

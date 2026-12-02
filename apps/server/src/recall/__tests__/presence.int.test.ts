@@ -18,7 +18,7 @@ import {
   testMasterKey,
 } from '../../testing/db'
 import { startFakeOpenAi, type FakeOpenAiServer } from '../../testing/fakeOpenAi'
-import { compileBoot, compileBootDetailed, formatBootBlock, loadRecentEntries } from '../boot'
+import { compileBoot, formatBootBlock, loadRecentEntries } from '../boot'
 import { formatRecallBlock, recallEntries } from '../recall'
 
 describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回', () => {
@@ -544,7 +544,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     // - 桶 1（projectExact ~1,830 + zcodeRule ~45）优先展开，绝不被更短的全局项挤掉
     // - 桶 3（globalRuleA ~1,230 展开，globalRuleB ~1,230 超全局 2,000 帽被降级）
     // - indexManual 直接进目录（reason='index'），personalPinned 因 focus_realms=['work'] 在 boot 被排除
-    const detailed = await compileBootDetailed(database.db, keyScope, {
+    const compiled = await compileBoot(database.db, keyScope, {
       focus: {
         envs: ['mac'],
         realms: ['work'],
@@ -554,15 +554,17 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       budget: 4_000,
     })
 
-    expect(detailed.expanded.map((e) => e.shortId)).toContain(projectExact.entry.shortId)
-    expect(detailed.expanded.map((e) => e.shortId)).toContain(zcodeRule.entry.shortId)
-    expect(detailed.expanded.map((e) => e.shortId)).toContain(globalRuleA.entry.shortId)
-    expect(detailed.expanded.map((e) => e.shortId)).not.toContain(globalRuleB.entry.shortId)
-    expect(detailed.expanded.map((e) => e.shortId)).not.toContain(indexManual.entry.shortId)
-    expect(detailed.indexed.map((i) => i.shortId)).toEqual([indexManual.entry.shortId])
-    expect(detailed.demoted.map((i) => i.shortId)).toEqual([globalRuleB.entry.shortId])
-    expect(detailed.demoted[0]?.reason).toBe('budget')
-    expect(detailed.excluded.map((i) => i.shortId)).toContain(personalPinned.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).toContain(projectExact.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).toContain(zcodeRule.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).toContain(globalRuleA.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).not.toContain(globalRuleB.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).not.toContain(indexManual.entry.shortId)
+    expect(compiled.entries.map((e) => e.shortId)).not.toContain(personalPinned.entry.shortId)
+    expect(compiled.omitted).not.toContain(personalPinned.entry.shortId)
+    const indexItem = compiled.omittedItems?.find((i) => i.shortId === indexManual.entry.shortId)
+    expect(indexItem?.reason).toBe('index')
+    const demotedItem = compiled.omittedItems?.find((i) => i.shortId === globalRuleB.entry.shortId)
+    expect(demotedItem?.reason).toBe('budget')
 
     // GET /v1/boot 支持自定义 runtime=zcode 且继承 key.focusRealms
     const app = createTestApp(database, { masterKey })

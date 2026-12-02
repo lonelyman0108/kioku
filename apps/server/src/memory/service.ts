@@ -27,8 +27,6 @@ import {
   type BatchApplySuggestionsRequest,
   type BatchApplySuggestionsResponse,
   type BootMode,
-  type BootPreviewRequest,
-  type BootPreviewResponse,
   type BrowseEntriesQuery,
   type CapturePlanRequest,
   type CapturePlanResponse,
@@ -94,14 +92,7 @@ import {
   microsOf,
   UUID,
 } from '../db/paging'
-import {
-  apiKeys,
-  dreamSuggestions,
-  entries,
-  entryEmbeddings,
-  entryEvents,
-  entryLinks,
-} from '../db/schema'
+import { dreamSuggestions, entries, entryEmbeddings, entryEvents, entryLinks } from '../db/schema'
 import { planCapture as planQuickCapture, type PlanCaptureOptions } from '../extraction/capture'
 import { runSingleCrossCheck } from '../extraction/crossMemory'
 import { suggestionFingerprint } from '../extraction/dream'
@@ -112,23 +103,13 @@ import {
   previewSingleTidy as runPreviewSingleTidy,
   type PreviewSingleTidyOptions,
 } from '../extraction/singleTidy'
-import type { KeyPrincipal } from '../http/env'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
-import { CONTEXT_RESERVE, getGuidance, HOST_CONTEXT_LIMIT } from '../lifecycle/lifecycle'
 import {
   carryForwardTidyCheckedVersions,
   markTidyCheckedVersion,
   type TidyCheckedVersionTransition,
 } from '../models/store'
-import {
-  BOOT_CATALOG_BUDGET,
-  BOOT_CHAR_BUDGET,
-  compileBootDetailed,
-  computeEffectiveCatalogBudget,
-  formatBootBlock,
-  selectCatalogLines,
-} from '../recall/boot'
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
 import { markEpisodeDreamCheckedInDb, toEntryView, toListItem, toSnapshot } from './entryViews'
@@ -3508,94 +3489,5 @@ export class EntryService {
     options?: { signal?: AbortSignal | undefined; locale?: Locale | undefined },
   ): Promise<SingleCrossCheckResponse> {
     return runSingleCrossCheck(this.db, this.masterKey, shortId, options)
-  }
-
-  async previewBoot(
-    input: BootPreviewRequest,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<BootPreviewResponse> {
-    let targetScope: AccessScope = { kind: 'console', accountId: 'preview', sessionId: 'preview' }
-    let keyName: string | null = null
-    let keyRuntime: string | null = null
-
-    if (input.keyId) {
-      const [keyRow] = await this.db
-        .select()
-        .from(apiKeys)
-        .where(and(eq(apiKeys.id, input.keyId), isNull(apiKeys.revokedAt)))
-        .limit(1)
-      if (!keyRow) throw localizedMemoryError(404, locale, 'auth.keyNotFoundOrRevoked')
-      const principal: KeyPrincipal = {
-        kind: 'key',
-        keyId: keyRow.id,
-        name: keyRow.name,
-        prefix: keyRow.prefix,
-        runtimeFamily: keyRow.runtimeFamily,
-        envs: keyRow.envs,
-        allowedRealms: keyRow.allowedRealms,
-        focusRealms: keyRow.focusRealms,
-        canWrite: keyRow.canWrite,
-        canResolveCredentials: keyRow.canResolveCredentials,
-      }
-      targetScope = principal
-      keyName = keyRow.name
-      keyRuntime = keyRow.runtimeFamily
-    }
-
-    const focus = synthesizeFocus(targetScope, {
-      project: input.project,
-      runtime: input.runtime,
-      env: input.env,
-      realm: input.realm,
-    })
-    const effectiveRuntime = input.runtime ?? keyRuntime
-    const hostLimit =
-      (effectiveRuntime ? HOST_CONTEXT_LIMIT[effectiveRuntime] : undefined) ??
-      (keyRuntime ? HOST_CONTEXT_LIMIT[keyRuntime] : undefined) ??
-      null
-    const guidance = getGuidance(locale)
-    const fullBudget = Math.min(
-      BOOT_CHAR_BUDGET,
-      hostLimit ? Math.max(hostLimit - guidance.length - CONTEXT_RESERVE, 1_000) : BOOT_CHAR_BUDGET,
-    )
-
-    const detailed = await compileBootDetailed(this.db, targetScope, {
-      focus,
-      budget: fullBudget,
-      catalogBudget: BOOT_CATALOG_BUDGET,
-      locale,
-    })
-    const effectiveCatalogBudget = computeEffectiveCatalogBudget(
-      hostLimit,
-      guidance.length,
-      detailed.usedFullChars,
-    )
-    const { usedChars: usedCatalogChars } = selectCatalogLines(
-      detailed.boot.omitted,
-      detailed.boot.omittedItems,
-      effectiveCatalogBudget,
-    )
-    const rendered = formatBootBlock(detailed.boot, guidance, {
-      catalogBudget: effectiveCatalogBudget,
-      locale,
-    })
-    return {
-      keyName,
-      runtimeFamily: effectiveRuntime,
-      focus,
-      fullBudget: detailed.fullBudget,
-      catalogBudget: effectiveCatalogBudget,
-      hostLimit,
-      usedFullChars: detailed.usedFullChars,
-      usedCatalogChars,
-      globalUsedChars: detailed.globalUsedChars,
-      globalCapChars: detailed.globalCapChars,
-      totalRenderedChars: rendered.length,
-      rendered,
-      expanded: detailed.expanded,
-      indexed: detailed.indexed,
-      demoted: detailed.demoted,
-      excluded: detailed.excluded,
-    }
   }
 }
