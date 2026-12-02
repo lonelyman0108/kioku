@@ -34,6 +34,7 @@ import {
 import {
   buildChartYAxisTicks,
   buildPaginationItems,
+  buildUsageSubtabQuery,
   collectChartCostCurrencies,
   collectKnownModelNames,
   collectModelUsageConfigChanges,
@@ -163,7 +164,7 @@ function onSubtabKeydown(event: KeyboardEvent, current: UsageSubTab) {
   if (nextIdx === null) return
   event.preventDefault()
   const nextTab = SUBTAB_ORDER[nextIdx]!
-  activeTab.value = nextTab
+  selectSubtab(nextTab)
   subtabButtons[nextTab]?.focus()
 }
 
@@ -246,16 +247,36 @@ function resetPagination(resetSnapshot = true) {
   collapseAllRows()
 }
 
+const logFilterRefs = {
+  purpose: purposeFilter,
+  model: modelFilter,
+  dreamRunId: dreamRunIdFilter,
+  jobId: jobIdFilter,
+  entryShortId: entryShortIdFilter,
+} as const
+
+function selectSubtab(next: UsageSubTab) {
+  activeTab.value = next
+  const { changed, clearedKeys, query } = buildUsageSubtabQuery(route.query, next)
+  for (const key of clearedKeys) {
+    if (key === 'status') {
+      if (quickPill.value === 'error') quickPill.value = 'all'
+    } else logFilterRefs[key].value = null
+  }
+  if (clearedKeys.length > 0) resetPagination(true)
+  if (changed) void router.replace({ query: query as typeof route.query })
+}
+
 // 监听来自后台任务抽屉、整理页或模型设置页的深链参数变化
 watch(
   () => route.query,
   (q) => {
-    const nextRun = readUsageQueryString(q.dreamRunId)
-    const nextJob = readUsageQueryString(q.jobId)
-    const nextShort = readUsageQueryString(q.entryShortId)
+    const syncRef = (next: string | null, target: Ref<string | null>) => {
+      if (next === target.value) return
+      target.value = next
+      resetPagination()
+    }
     const nextPurpose = (readUsageQueryString(q.purpose) as ModelCallPurpose | null) ?? null
-    const nextStatus = readUsageQueryString(q.status)
-    const nextKind = parseUsageKindQuery(q.kind, q.modelKind)
     const nextRange = readUsageQueryString(q.range)
     const nextTab = readUsageQueryString(q.tab)
 
@@ -263,25 +284,16 @@ watch(
       range.value = nextRange
     }
     if (readUsageQueryString(q.kind) !== null || readUsageQueryString(q.modelKind) !== null) {
-      kindFilter.value = nextKind
+      kindFilter.value = parseUsageKindQuery(q.kind, q.modelKind)
     }
-    if (nextRun !== dreamRunIdFilter.value) {
-      dreamRunIdFilter.value = nextRun
-      resetPagination()
-    }
-    if (nextJob !== jobIdFilter.value) {
-      jobIdFilter.value = nextJob
-      resetPagination()
-    }
-    if (nextShort !== entryShortIdFilter.value) {
-      entryShortIdFilter.value = nextShort
-      resetPagination()
-    }
+    syncRef(readUsageQueryString(q.dreamRunId), dreamRunIdFilter)
+    syncRef(readUsageQueryString(q.jobId), jobIdFilter)
+    syncRef(readUsageQueryString(q.entryShortId), entryShortIdFilter)
     if (nextPurpose !== purposeFilter.value && q.purpose !== undefined) {
       purposeFilter.value = nextPurpose
       resetPagination()
     }
-    if (nextStatus === 'error') {
+    if (readUsageQueryString(q.status) === 'error') {
       quickPill.value = 'error'
       resetPagination()
     }
@@ -709,19 +721,19 @@ function selectQuickPill(next: QuickPill) {
 
 function jumpToPurposeLogs(purpose: ModelCallPurpose) {
   purposeFilter.value = purpose
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
 function jumpToModelLogs(model: string) {
   modelFilter.value = model
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
 function jumpToErrorLogs() {
   quickPill.value = 'error'
-  activeTab.value = 'logs'
+  selectSubtab('logs')
   resetPagination(true)
 }
 
@@ -739,14 +751,10 @@ function filterByJob(jobId: string) {
   void router.replace({ query: { ...route.query, jobId, tab: 'logs' } })
 }
 
-function clearFilterKey(key: 'purpose' | 'model' | 'dreamRunId' | 'jobId' | 'entryShortId') {
-  if (key === 'purpose') purposeFilter.value = null
-  if (key === 'model') modelFilter.value = null
-  if (key === 'dreamRunId') dreamRunIdFilter.value = null
-  if (key === 'jobId') jobIdFilter.value = null
-  if (key === 'entryShortId') entryShortIdFilter.value = null
+function clearFilterKey(key: keyof typeof logFilterRefs) {
+  logFilterRefs[key].value = null
   resetPagination(true)
-  if (key === 'dreamRunId' || key === 'jobId' || key === 'entryShortId' || key === 'purpose') {
+  if (key !== 'model') {
     const nextQuery = { ...route.query }
     delete nextQuery[key]
     void router.replace({ query: nextQuery })
@@ -784,21 +792,13 @@ const hasActiveLogFilter = computed(
 )
 
 function clearAllActiveFilters() {
-  purposeFilter.value = null
-  modelFilter.value = null
-  dreamRunIdFilter.value = null
-  jobIdFilter.value = null
-  entryShortIdFilter.value = null
+  for (const target of Object.values(logFilterRefs)) target.value = null
   quickPill.value = 'all'
-  searchInput.value = ''
-  debouncedSearch.value = ''
+  searchInput.value = debouncedSearch.value = ''
   resetPagination(true)
   const nextQuery = { ...route.query }
-  delete nextQuery.dreamRunId
-  delete nextQuery.jobId
-  delete nextQuery.entryShortId
-  delete nextQuery.purpose
-  delete nextQuery.status
+  for (const key of ['dreamRunId', 'jobId', 'entryShortId', 'purpose', 'status'])
+    delete nextQuery[key]
   void router.replace({ query: nextQuery })
 }
 
@@ -1141,7 +1141,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'overview'"
           :aria-controls="subpanelId('overview')"
           :tabindex="activeTab === 'overview' ? 0 : -1"
-          @click="activeTab = 'overview'"
+          @click="selectSubtab('overview')"
           @keydown="onSubtabKeydown($event, 'overview')"
         >
           <span>{{ u('tabOverview') }}</span>
@@ -1156,7 +1156,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'logs'"
           :aria-controls="subpanelId('logs')"
           :tabindex="activeTab === 'logs' ? 0 : -1"
-          @click="activeTab = 'logs'"
+          @click="selectSubtab('logs')"
           @keydown="onSubtabKeydown($event, 'logs')"
         >
           <span>{{ u('tabLogs') }}</span>
@@ -1174,7 +1174,7 @@ async function confirmPurgeLogs() {
           :aria-selected="activeTab === 'settings'"
           :aria-controls="subpanelId('settings')"
           :tabindex="activeTab === 'settings' ? 0 : -1"
-          @click="activeTab = 'settings'"
+          @click="selectSubtab('settings')"
           @keydown="onSubtabKeydown($event, 'settings')"
         >
           <span>{{ u('tabSettings') }}</span>
@@ -1316,7 +1316,7 @@ async function confirmPurgeLogs() {
                   <button
                     type="button"
                     class="kpi-action-link text-primary"
-                    @click="activeTab = 'settings'"
+                    @click="selectSubtab('settings')"
                   >
                     {{ u('managePricing') }}
                   </button>

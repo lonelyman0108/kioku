@@ -38,12 +38,34 @@ const popovers = useSiblingPopovers({
   link: { open: linkPickerOpen, getTriggerEl: () => linkTriggerRef.value?.$el ?? null },
   cred: { open: credPickerOpen, getTriggerEl: () => credTriggerRef.value?.$el ?? null },
 })
+let suppressCloseFocus = false
+
+function pickerContentHandlers(key: 'link' | 'cred') {
+  const base = popovers.contentHandlers(key)
+  return {
+    ...base,
+    onCloseAutoFocus(event: Event) {
+      if (suppressCloseFocus) {
+        suppressCloseFocus = false
+        event.preventDefault()
+        return
+      }
+      base.onCloseAutoFocus(event)
+    },
+  }
+}
 
 watch(linkPickerOpen, (visible) => {
-  if (visible) popovers.onOpened('link')
+  if (visible) {
+    suppressCloseFocus = false
+    popovers.onOpened('link')
+  }
 })
 watch(credPickerOpen, (visible) => {
-  if (visible) popovers.onOpened('cred')
+  if (visible) {
+    suppressCloseFocus = false
+    popovers.onOpened('cred')
+  }
 })
 
 const linkQueryInput = ref('')
@@ -81,12 +103,14 @@ const filteredCredentials = computed(() => {
 })
 
 function selectLink(shortId: string) {
+  suppressCloseFocus = true
   emit('insertLink', shortId)
   linkPickerOpen.value = false
   linkQueryInput.value = ''
 }
 
 function selectCredential(placeholder: string) {
+  suppressCloseFocus = true
   emit('insertCredential', placeholder)
   credPickerOpen.value = false
   credQuery.value = ''
@@ -103,7 +127,7 @@ defineExpose({ closeAll })
 <template>
   <UPopover
     v-model:open="linkPickerOpen"
-    :content="{ align: 'start', sideOffset: 6, ...popovers.contentHandlers('link') }"
+    :content="{ align: 'start', sideOffset: 6, ...pickerContentHandlers('link') }"
   >
     <UButton
       ref="linkTriggerRef"
@@ -163,7 +187,7 @@ defineExpose({ closeAll })
 
   <UPopover
     v-model:open="credPickerOpen"
-    :content="{ align: 'start', sideOffset: 6, ...popovers.contentHandlers('cred') }"
+    :content="{ align: 'start', sideOffset: 6, ...pickerContentHandlers('cred') }"
   >
     <UButton
       ref="credTriggerRef"

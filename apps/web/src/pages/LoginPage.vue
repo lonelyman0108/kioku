@@ -10,6 +10,7 @@ import { ME_KEY } from '../composables/useSession'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { queryClient } from '../query'
+import { resolveLoginRedirect } from '../routes'
 
 const router = useRouter()
 const route = useRoute()
@@ -65,14 +66,7 @@ async function submit() {
     // 换了账号：之前缓存的记忆、应用等都不能再用
     queryClient.clear()
     queryClient.setQueryData(ME_KEY, me)
-    // 只接受站内路径，避免登录后被带到别的站点
-    const next =
-      typeof route.query.next === 'string' &&
-      route.query.next.startsWith('/') &&
-      !route.query.next.startsWith('//')
-        ? route.query.next
-        : '/'
-    await router.replace(next)
+    await router.replace(resolveLoginRedirect(route.query.next))
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('auth.login.failed')
   } finally {

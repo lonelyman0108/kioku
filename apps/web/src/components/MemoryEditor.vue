@@ -224,9 +224,7 @@ watch(editView, async (next) => {
   }
 })
 
-watch(syncScroll, (next) => {
-  writeStoredBoolean(UI_STORAGE_KEYS.editorSyncScroll, next)
-})
+watch(syncScroll, (next) => writeStoredBoolean(UI_STORAGE_KEYS.editorSyncScroll, next))
 
 const form = reactive({
   title: '',
@@ -1381,6 +1379,7 @@ const titleEl = ref<HTMLElement | null>(null)
 defineExpose({
   focusTitle: () => titleEl.value?.focus(),
   isEditing: () => mode.value === 'edit',
+  hasEntry: () => Boolean(entry.value),
   exitEditing,
 })
 </script>

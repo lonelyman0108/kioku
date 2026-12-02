@@ -11,6 +11,7 @@ import {
   modelUsageRoute,
   newCredentialRoute,
   resolveBrokenLinkReturn,
+  resolveLoginRedirect,
   resolveSettingsSection,
   routes,
   SETTINGS_SECTIONS,
@@ -189,4 +190,42 @@ describe('路由守卫', () => {
     expect(router.currentRoute.value.name).toBe('organize')
     expect(router.currentRoute.value.fullPath).toBe('/organize?from=bookmark')
   }, 15_000)
+
+  it('resolveLoginRedirect 严防开放重定向并拦截登录页尾斜杠与异常页回跳', async () => {
+    for (const blocked of [
+      undefined,
+      '',
+      '/',
+      '/login',
+      '/login/',
+      '/login?next=/memories',
+      '/login/#hash',
+      '/setup',
+      '/setup/',
+      '/unavailable',
+      '/unavailable/',
+      '/unavailable?next=/memories',
+      '/database-unavailable',
+      '/database-unavailable/',
+      '//evil.com',
+      '/\\evil.com',
+      'https://evil.com/memories',
+      'javascript:alert(1)',
+    ]) {
+      expect(resolveLoginRedirect(blocked)).toEqual({ name: 'memories' })
+    }
+
+    expect(resolveLoginRedirect('/memories?id=m-ab2345')).toBe('/memories?id=m-ab2345')
+    expect(resolveLoginRedirect('/authorize?code=ABCD-1234')).toBe('/authorize?code=ABCD-1234')
+    expect(resolveLoginRedirect('/settings/usage?dreamRunId=r1')).toBe(
+      '/settings/usage?dreamRunId=r1',
+    )
+
+    vi.spyOn(api, 'setupStatus').mockResolvedValue(readyStatus)
+    queryClient.setQueryData(ME_KEY, sampleMe)
+    const router = makeRouter()
+    await router.push('/login?next=/unavailable')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('memories')
+  })
 })

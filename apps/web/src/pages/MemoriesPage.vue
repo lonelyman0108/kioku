@@ -197,6 +197,7 @@ const selectedOutsideCurrentView = computed(
   () =>
     !isPhone.value &&
     Boolean(selectedId.value) &&
+    Boolean(editorRef.value?.hasEntry()) &&
     !entriesQuery.isPending.value &&
     !entriesQuery.isPlaceholderData.value &&
     !entriesQuery.isError.value &&

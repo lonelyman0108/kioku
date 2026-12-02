@@ -4,11 +4,11 @@
 
 # 生产单文件 > 1000 行
 file 3493 apps/server/src/memory/service.ts
-file 3399 apps/web/src/components/MemoryEditor.vue
+file 3398 apps/web/src/components/MemoryEditor.vue
 file 3238 apps/web/src/components/ModelUsageSettings.vue
 file 2387 apps/web/src/components/DreamSuggestionCard.vue
 file 2306 apps/server/src/extraction/crossMemory.ts
-file 2132 apps/web/src/pages/InboxPage.vue
+file 2129 apps/web/src/pages/InboxPage.vue
 file 1937 apps/server/src/models/client.ts
 file 1816 apps/web/src/components/QuickCaptureModal.vue
 file 1760 apps/web/src/components/CredentialWorkbench.vue

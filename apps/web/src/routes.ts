@@ -235,13 +235,22 @@ export function setupLost(): void {
   setupDone = false
 }
 
+const LOGIN_REDIRECT_BLOCKED_PATHS = [
+  '/login',
+  '/setup',
+  '/unavailable',
+  '/database-unavailable',
+] as const
+
 export function resolveLoginRedirect(next: unknown): string | { name: 'memories' } {
   const target = retryTarget(next)
+  const rawPath = target.split(/[?#]/, 1)[0] ?? target
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath
   if (
-    target === '/' ||
-    target === '/login' ||
-    target.startsWith('/login?') ||
-    target.startsWith('/login#')
+    path === '/' ||
+    LOGIN_REDIRECT_BLOCKED_PATHS.some(
+      (blocked) => path === blocked || path.startsWith(`${blocked}/`),
+    )
   ) {
     return { name: 'memories' }
   }

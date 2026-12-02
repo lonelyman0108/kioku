@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildChartYAxisTicks,
   buildPaginationItems,
+  buildUsageSubtabQuery,
   collectChartCostCurrencies,
   collectKnownModelNames,
   collectKnownModels,
@@ -514,5 +515,38 @@ describe('模型调用用量格式化与分页辅助函数', () => {
         },
       ]).error,
     ).toContain('0 至 100,000')
+  })
+
+  it('buildUsageSubtabQuery 切离日志子页时清理深链参数并同步 tab，保留区间与模型类别', () => {
+    expect(
+      buildUsageSubtabQuery(
+        { range: '7d', kind: 'chat_llm', dreamRunId: 'run-1', tab: 'logs' },
+        'overview',
+      ),
+    ).toEqual({
+      changed: true,
+      clearedKeys: ['dreamRunId'],
+      query: { range: '7d', kind: 'chat_llm' },
+    })
+
+    expect(buildUsageSubtabQuery({ jobId: 'job-1', entryShortId: 'm-123456' }, 'settings')).toEqual(
+      {
+        changed: true,
+        clearedKeys: ['jobId', 'entryShortId'],
+        query: { tab: 'settings' },
+      },
+    )
+
+    expect(buildUsageSubtabQuery({ range: '30d', dreamRunId: 'run-1' }, 'logs')).toEqual({
+      changed: true,
+      clearedKeys: [],
+      query: { range: '30d', dreamRunId: 'run-1', tab: 'logs' },
+    })
+
+    expect(buildUsageSubtabQuery({ range: '7d' }, 'overview')).toEqual({
+      changed: false,
+      clearedKeys: [],
+      query: { range: '7d' },
+    })
   })
 })

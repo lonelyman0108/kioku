@@ -304,12 +304,8 @@ watch(
   [data, kindCounts, allReviewCount, allSafeCount, kindFilter, scopeFilter],
   ([loaded, counts, reviewCnt, safeCnt, curKind, curScope]) => {
     if (!loaded) return
-    if (curKind !== 'all' && counts[curKind] === 0) {
-      kindFilter.value = 'all'
-    }
-    if (curScope === 'review' && reviewCnt === 0) {
-      scopeFilter.value = 'all'
-    } else if (curScope === 'safe' && safeCnt === 0) {
+    if (curKind !== 'all' && counts[curKind] === 0) kindFilter.value = 'all'
+    if ((curScope === 'review' && reviewCnt === 0) || (curScope === 'safe' && safeCnt === 0)) {
       scopeFilter.value = 'all'
     }
   },
@@ -363,11 +359,15 @@ async function setKindFilter(next: InboxKindFilter) {
   if (next !== 'all') scopeFilter.value = 'all'
 }
 
-async function resetFilter() {
-  if (!isFiltered.value || !(await confirmSwitchAway())) return
+function clearAllFilters() {
   scopeFilter.value = 'all'
   kindFilter.value = 'all'
-  searchInput.value = ''
+  searchInput.value = debouncedSearch.value = ''
+}
+
+async function resetFilter() {
+  if (!isFiltered.value || !(await confirmSwitchAway())) return
+  clearAllFilters()
 }
 
 const isFiltered = computed(
@@ -423,11 +423,10 @@ let initialSelectionScrolled = false
 let pendingRoutePush = false
 
 watch(
-  () => [route.query.kind, route.query.scope, route.query.q, route.query.id] as const,
-  ([rawKind, rawScope, rawQ, rawId]) => {
+  () => [route.query.kind, route.query.scope, route.query.id] as const,
+  ([rawKind, rawScope, rawId]) => {
     const nextKind = parseInboxKindQuery(rawKind)
     const nextScope = nextKind === 'all' ? parseInboxScopeQuery(rawScope) : 'all'
-    const nextQ = parseInboxSearchQuery(rawQ)
     const nextId = parseInboxIdQuery(rawId)
     if (
       (nextKind !== kindFilter.value ||
@@ -439,11 +438,17 @@ watch(
     }
     if (nextKind !== kindFilter.value) kindFilter.value = nextKind
     if (nextScope !== scopeFilter.value) scopeFilter.value = nextScope
-    if (nextQ !== searchInput.value.trim()) searchInput.value = nextQ
     if (nextId !== selectedId.value) {
       selectedId.value = nextId
       if (nextId) scrollSelectedRowIntoView(nextId)
     }
+  },
+)
+
+watch(
+  () => parseInboxSearchQuery(route.query.q),
+  (nextQ) => {
+    if (nextQ !== searchInput.value.trim()) searchInput.value = debouncedSearch.value = nextQ
   },
 )
 
@@ -457,11 +462,7 @@ watch(
     if (entryShortId) {
       const matched = findSuggestionIdForEntry(items.value, entryShortId)
       if (matched) {
-        if (!allValid.has(matched)) {
-          scopeFilter.value = 'all'
-          kindFilter.value = 'all'
-          searchInput.value = ''
-        }
+        if (!allValid.has(matched)) clearAllFilters()
         selectedId.value = matched
         initialSelectionScrolled = true
         scrollSelectedRowIntoView(matched)
@@ -534,11 +535,7 @@ function relatedTotalCount(id: string): number {
 
 async function selectRelatedSuggestion(id: string) {
   if (id === selectedId.value || !(await confirmSwitchAway())) return
-  if (!orderedVisibleItems.value.some((item) => item.id === id)) {
-    scopeFilter.value = 'all'
-    kindFilter.value = 'all'
-    searchInput.value = ''
-  }
+  if (!orderedVisibleItems.value.some((item) => item.id === id)) clearAllFilters()
   pendingRoutePush = true
   selectedId.value = id
   scrollSelectedRowIntoView(id)
