@@ -1038,7 +1038,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
         <section class="k-drawer-section" :aria-label="tt('historySectionAria')">
           <button
             type="button"
-            class="history-fold-btn"
+            class="history-fold-btn k-touch-36"
             :aria-expanded="historyExpanded"
             @click="historyExpanded = !historyExpanded"
           >
@@ -1556,9 +1556,6 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   color: var(--ui-text-highlighted);
 }
 @media (pointer: coarse) {
-  .history-fold-btn {
-    min-height: 36px;
-  }
   .issue-id-line {
     align-items: center;
   }

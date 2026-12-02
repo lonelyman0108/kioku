@@ -393,7 +393,7 @@ const relationProperties = computed<Property[][]>(() => [
                   color="neutral"
                   variant="outline"
                   :icon="icons.copy"
-                  class="kv-action-btn shrink-0 whitespace-nowrap"
+                  class="kv-action-btn k-touch-36 shrink-0 whitespace-nowrap"
                   @click.stop="emit('copyRequestId', detail.upstreamRequestId)"
                 >
                   {{ t('common.copy') }}
@@ -458,7 +458,7 @@ const relationProperties = computed<Property[][]>(() => [
                 color="neutral"
                 variant="outline"
                 :icon="icons.filter"
-                class="kv-action-btn"
+                class="kv-action-btn k-touch-36"
                 @click.stop="emit('filterDreamRun', item.dreamRunId)"
               >
                 <span class="min-w-0 break-all wrap-anywhere"
@@ -478,7 +478,7 @@ const relationProperties = computed<Property[][]>(() => [
                 color="neutral"
                 variant="outline"
                 :icon="icons.filter"
-                class="kv-action-btn"
+                class="kv-action-btn k-touch-36"
                 @click.stop="emit('filterJob', item.jobId)"
               >
                 <span class="min-w-0 break-all wrap-anywhere"
@@ -824,11 +824,6 @@ const relationProperties = computed<Property[][]>(() => [
 @container exp-panel (max-width: 419.98px) {
   .exp-banner {
     padding: 8px 10px;
-  }
-}
-@media (pointer: coarse) {
-  .kv-action-btn {
-    min-height: 36px;
   }
 }
 </style>

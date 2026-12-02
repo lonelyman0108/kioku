@@ -116,6 +116,5 @@ export const zhTWMemoriesListMessages = {
   'memories.projectPicker.moreButton': '更多專案（{count}）',
   'memories.projectPicker.searchPlaceholder': '篩選專案名…',
   'memories.projectPicker.searchAria': '篩選專案',
-  'memories.projectPicker.listAria': '專案清單',
   'memories.projectPicker.empty': '暫無符合的專案',
 } as const satisfies Record<keyof typeof zhCNMemoriesListMessages, string>

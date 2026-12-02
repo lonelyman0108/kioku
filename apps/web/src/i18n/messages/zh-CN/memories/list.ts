@@ -113,6 +113,5 @@ export const zhCNMemoriesListMessages = {
   'memories.projectPicker.moreButton': '更多项目（{count}）',
   'memories.projectPicker.searchPlaceholder': '筛选项目名…',
   'memories.projectPicker.searchAria': '筛选项目',
-  'memories.projectPicker.listAria': '项目列表',
   'memories.projectPicker.empty': '暂无匹配项目',
 } as const

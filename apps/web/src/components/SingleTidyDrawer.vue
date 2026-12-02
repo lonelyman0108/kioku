@@ -873,7 +873,7 @@ const crossCopy = computed(() => {
                   size="sm"
                   :label="item.label"
                   :disabled="applying || staging || refreshingVersion"
-                  class="part-check"
+                  class="part-check k-touch-36"
                   :ui="PART_CHECK_UI"
                 />
               </div>
@@ -1324,10 +1324,5 @@ const crossCopy = computed(() => {
   font-size: 12px;
   color: var(--ui-text-toned);
   overflow-wrap: anywhere;
-}
-@media (pointer: coarse) {
-  .part-check {
-    min-height: 36px;
-  }
 }
 </style>

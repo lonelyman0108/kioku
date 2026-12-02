@@ -149,6 +149,26 @@ const menuSizes = {
   },
 }
 
+const fieldMenuSizes = {
+  xs: { ...fieldSizes.xs, ...menuSizes.xs },
+  sm: { ...fieldSizes.sm, ...menuSizes.sm },
+  md: { ...fieldSizes.md, ...menuSizes.md },
+  lg: { ...fieldSizes.lg, ...menuSizes.lg },
+  xl: { ...fieldSizes.xl, ...menuSizes.xl },
+}
+
+const selectMenuCommonSlots = {
+  item: popupItem,
+  itemLabel: popupItemText,
+  itemDescription: popupItemText,
+  itemTrailing: popupItemTrailing,
+}
+
+const selectFieldVariants = {
+  outline: 'bg-transparent ring-accented disabled:bg-transparent',
+  subtle: 'bg-transparent ring-accented hover:bg-elevated disabled:bg-transparent',
+}
+
 export const theme = {
   // 色阶在 main.css 里定义
   colors: {
@@ -322,24 +342,9 @@ export const theme = {
     slots: {
       base: 'max-w-full min-w-0',
       content: `w-auto min-w-(--reka-select-trigger-width) ${popupMaxWidth} ring-rule`,
-      item: popupItem,
-      itemLabel: popupItemText,
-      itemDescription: popupItemText,
-      itemTrailing: popupItemTrailing,
+      ...selectMenuCommonSlots,
     },
-    variants: {
-      size: {
-        xs: { ...fieldSizes.xs, ...menuSizes.xs },
-        sm: { ...fieldSizes.sm, ...menuSizes.sm },
-        md: { ...fieldSizes.md, ...menuSizes.md },
-        lg: { ...fieldSizes.lg, ...menuSizes.lg },
-        xl: { ...fieldSizes.xl, ...menuSizes.xl },
-      },
-      variant: {
-        outline: 'bg-transparent ring-accented disabled:bg-transparent',
-        subtle: 'bg-transparent ring-accented hover:bg-elevated disabled:bg-transparent',
-      },
-    },
+    variants: { size: fieldMenuSizes, variant: selectFieldVariants },
     compoundVariants: [...fieldAffixes, ...fieldFocus],
     defaultVariants: { fixed: true },
   },
@@ -347,24 +352,9 @@ export const theme = {
     slots: {
       base: 'max-w-full min-w-0',
       content: `w-auto min-w-(--reka-combobox-trigger-width) ${popupMaxWidth} ring-rule`,
-      item: popupItem,
-      itemLabel: popupItemText,
-      itemDescription: popupItemText,
-      itemTrailing: popupItemTrailing,
+      ...selectMenuCommonSlots,
     },
-    variants: {
-      size: {
-        xs: { ...fieldSizes.xs, ...menuSizes.xs },
-        sm: { ...fieldSizes.sm, ...menuSizes.sm },
-        md: { ...fieldSizes.md, ...menuSizes.md },
-        lg: { ...fieldSizes.lg, ...menuSizes.lg },
-        xl: { ...fieldSizes.xl, ...menuSizes.xl },
-      },
-      variant: {
-        outline: 'bg-transparent ring-accented disabled:bg-transparent',
-        subtle: 'bg-transparent ring-accented hover:bg-elevated disabled:bg-transparent',
-      },
-    },
+    variants: { size: fieldMenuSizes, variant: selectFieldVariants },
     compoundVariants: [...fieldAffixes, ...fieldFocus],
     defaultVariants: { fixed: true },
   },
@@ -372,22 +362,10 @@ export const theme = {
     slots: {
       root: 'max-w-full min-w-0',
       content: `w-auto min-w-(--reka-combobox-trigger-width) ${popupMaxWidth} ring-rule`,
-      item: popupItem,
-      itemLabel: popupItemText,
-      itemDescription: popupItemText,
-      itemTrailing: popupItemTrailing,
+      ...selectMenuCommonSlots,
       tagsItem: 'ring ring-inset ring-accented bg-transparent',
     },
-    variants: {
-      size: {
-        xs: { ...fieldSizes.xs, ...menuSizes.xs },
-        sm: { ...fieldSizes.sm, ...menuSizes.sm },
-        md: { ...fieldSizes.md, ...menuSizes.md },
-        lg: { ...fieldSizes.lg, ...menuSizes.lg },
-        xl: { ...fieldSizes.xl, ...menuSizes.xl },
-      },
-      variant: fieldVariants,
-    },
+    variants: { size: fieldMenuSizes, variant: fieldVariants },
     compoundVariants: [...fieldAffixes, ...fieldFocus],
     defaultVariants: { fixed: true },
   },

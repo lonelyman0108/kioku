@@ -1,27 +1,20 @@
 <script setup lang="ts">
 import {
   applyMarkdownAppend,
-  BOOT_MODES,
   CAPTURE_TEXT_MAX,
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
   checkCaptureIntegrity,
-  Disclosure,
   DISCLOSURE_MAX,
   ENTRY_CONTENT_MAX,
   ENTRY_SUMMARY_MAX,
   ENTRY_TITLE_MAX,
-  ENTRY_TITLE_NEW_MAX,
   EntrySummary,
   EntryTitle,
   extractMarkdownHeadings,
-  lintEntryHygiene,
   localizeContractMessage,
-  NewEntryTitle,
   normalizeSlugList,
-  PINNED_FULL_SOFT_WARN_CHARS,
-  TOPICS_MAX,
-  TopicTag,
+  Disclosure,
   type BootMode,
   type CaptureCandidate,
   type CaptureIntegrity,
@@ -45,10 +38,11 @@ import {
 } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { localizeSecretMatchLabel, replaceMatchAtRange } from '../credentials'
+import { validateEntryCreateDraft } from '../entryDraft'
 import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
+import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -56,9 +50,9 @@ import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
 import MemoryContent from './MemoryContent.vue'
+import MemoryCreateFields from './MemoryCreateFields.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
-import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
 import PropertyList from './ui/PropertyList.vue'
@@ -163,29 +157,6 @@ const createForm = reactive({
   bootMode: 'none' as BootMode,
 })
 const createScope = ref<SceneScopeValue>({ envs: [], realms: [], projects: [], runtimes: [] })
-
-const BOOT_MODE_OPTIONS = computed(() =>
-  BOOT_MODES.map((value) => ({
-    value,
-    label: bootModeLabels[value],
-    icon: bootModeIcons[value],
-    disabled: applyBusy.value,
-  })),
-)
-
-const createBootWarnings = computed(() => {
-  if (viewAction.value !== 'create') return []
-  return lintEntryHygiene({
-    title: createForm.title,
-    content: createForm.content,
-    summary: '',
-    bootMode: createForm.bootMode,
-    envs: createScope.value.envs,
-    realms: createScope.value.realms,
-    projects: createScope.value.projects,
-    runtimes: createScope.value.runtimes,
-  }).filter((w) => w.code === 'pinned_oversized')
-})
 
 const inputRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const plainConfirmOpen = ref(false)
@@ -325,14 +296,11 @@ const hasCustomDraft = computed(
 )
 
 const inputSecretMatches = computed(() => findSecretMatches(rawText.value))
-const editSecretMatches = computed(() => {
-  if (step.value !== 'preview') return []
-  if (viewAction.value === 'create') return findSecretMatches(createForm.content)
-  if (viewAction.value === 'update') {
-    return findSecretMatches(draftContent.value)
-  }
-  return []
-})
+const editSecretMatches = computed(() =>
+  step.value === 'preview' && viewAction.value === 'update'
+    ? findSecretMatches(draftContent.value)
+    : [],
+)
 
 function openInlineCapture(source: 'input' | 'create' | 'draft', match: SecretMatch) {
   captureTarget.value = { source, match }
@@ -516,27 +484,7 @@ const mergeValidationProblem = computed(() => {
 
 const createValidationProblem = computed(() => {
   if (viewAction.value !== 'create') return null
-  if (createForm.title.trim()) {
-    const p = NewEntryTitle.safeParse(createForm.title)
-    if (!p.success) return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidTitle')
-  }
-  if (createForm.disclosure.trim()) {
-    const p = Disclosure.safeParse(createForm.disclosure)
-    if (!p.success)
-      return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidRecallCue')
-  }
-  if (!createForm.content.trim()) return t('memories.capture.contentRequired')
-  if (createForm.content.length > ENTRY_CONTENT_MAX) {
-    return t('memories.capture.contentTooLong', { max: ENTRY_CONTENT_MAX })
-  }
-  if (createForm.topics.length > TOPICS_MAX) {
-    return t('memories.capture.topicsTooMany', { max: TOPICS_MAX })
-  }
-  for (const tag of createForm.topics) {
-    const p = TopicTag.safeParse(tag)
-    if (!p.success) return contractMsg(p.error.issues[0]?.message, 'memories.capture.invalidTopic')
-  }
-  return null
+  return validateEntryCreateDraft(createForm, { requireContent: true })
 })
 
 const canConfirmMerge = computed(
@@ -1048,10 +996,6 @@ const uiCopy = computed(() => {
       : t('memories.capture.inputPlaceholderCapture'),
     inputAction,
     mergeAction,
-    pinnedWarn: t('memories.capture.pinnedOversizedWarning', {
-      count: createForm.content.length,
-      limit: PINNED_FULL_SOFT_WARN_CHARS,
-    }),
     guardLinks: intg
       ? t('memories.capture.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
       : '',
@@ -1232,91 +1176,19 @@ onBeforeUnmount(() => {
 
         <!-- 分支：新建记忆 -->
         <template v-if="viewAction === 'create'">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <UFormField :label="t('memories.capture.fieldTitle')" name="title">
-              <UInput
-                v-model="createForm.title"
-                name="title"
-                :maxlength="ENTRY_TITLE_NEW_MAX"
-                :disabled="applyBusy"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField :label="t('memories.capture.fieldTopics')" name="topics">
-              <UInputTags
-                v-model="createForm.topics"
-                add-on-blur
-                :placeholder="t('memories.capture.topicsPlaceholder')"
-                :disabled="applyBusy"
-                class="w-full"
-              />
-            </UFormField>
-          </div>
-
-          <UFormField :label="t('memories.capture.fieldRecallCueOptional')" name="disclosure">
-            <UInput
-              v-model="createForm.disclosure"
-              name="disclosure"
-              :maxlength="DISCLOSURE_MAX"
-              :disabled="applyBusy"
-              class="w-full"
-            />
-          </UFormField>
-
-          <SecretAlertBox
-            :matches="editSecretMatches"
-            :action-label="t('memories.capture.saveAsCred')"
+          <MemoryCreateFields
+            v-model:title="createForm.title"
+            v-model:topics="createForm.topics"
+            v-model:content="createForm.content"
+            v-model:disclosure="createForm.disclosure"
+            v-model:boot-mode="createForm.bootMode"
+            v-model:scope="createScope"
+            :facets="facets"
             :disabled="applyBusy"
-            @capture="(m) => openInlineCapture('create', m)"
+            :secret-action-label="t('memories.capture.saveAsCred')"
+            flush-notes
+            @capture-secret="(m) => openInlineCapture('create', m)"
           />
-
-          <UFormField :label="t('memories.capture.fieldContentMarkdown')" name="content">
-            <UTextarea
-              v-model="createForm.content"
-              name="content"
-              :rows="6"
-              autoresize
-              :maxrows="16"
-              :disabled="applyBusy"
-              class="w-full font-mono"
-            />
-          </UFormField>
-
-          <UFormField :label="t('memories.capture.fieldScope')">
-            <SceneScopePicker v-model="createScope" :facets="facets" :disabled="applyBusy" />
-          </UFormField>
-
-          <div class="space-y-1.5">
-            <div class="flex flex-wrap items-center gap-3">
-              <span class="section-label section-label-inline">
-                <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-                <span>{{ t('memories.capture.startupLoadLabel') }}</span>
-              </span>
-              <SegmentedChoice
-                v-model="createForm.bootMode"
-                :items="BOOT_MODE_OPTIONS"
-                :label="t('memories.capture.startupLoadAria')"
-                compact
-              />
-            </div>
-            <p class="text-xs text-muted">{{ bootModeDescriptions[createForm.bootMode] }}</p>
-          </div>
-
-          <NoteLine v-if="createBootWarnings.length" tone="warning" flush>
-            {{ uiCopy.pinnedWarn }}
-            <template #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.bookmark"
-                :disabled="applyBusy"
-                @click="createForm.bootMode = 'index'"
-              >
-                {{ t('memories.capture.switchToIndexPinned') }}
-              </UButton>
-            </template>
-          </NoteLine>
 
           <p v-if="error || createValidationProblem" class="text-sm text-error" role="alert">
             {{ error ?? createValidationProblem }}
@@ -1408,7 +1280,7 @@ onBeforeUnmount(() => {
                 size="sm"
                 :disabled="applyBusy"
                 :label="t('memories.capture.adoptMetaChanges', { count: metaChanges.length })"
-                class="meta-adopt-toggle"
+                class="meta-adopt-toggle k-touch-36"
                 :ui="{
                   root: 'items-center',
                   wrapper: 'w-auto',
@@ -2002,10 +1874,5 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-@media (pointer: coarse) {
-  .meta-adopt-toggle {
-    min-height: 36px;
-  }
 }
 </style>
