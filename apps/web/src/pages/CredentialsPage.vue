@@ -203,7 +203,25 @@ const referencesQuery = useQuery({
 })
 const references = computed(() => referencesQuery.data.value?.items ?? [])
 
-const hasSelection = computed(() => mode.value === 'new' || Boolean(selectedCred.value))
+const awaitingRouteCred = computed(() =>
+  Boolean(routeSlug.value && !selectedCred.value && credentialsQuery.isPending.value),
+)
+const missingRouteCred = computed(() =>
+  Boolean(
+    routeSlug.value &&
+    !selectedCred.value &&
+    !credentialsQuery.isPending.value &&
+    !credentialsQuery.isError.value &&
+    credentialsQuery.data.value,
+  ),
+)
+const hasSelection = computed(
+  () =>
+    mode.value === 'new' ||
+    Boolean(selectedCred.value) ||
+    awaitingRouteCred.value ||
+    missingRouteCred.value,
+)
 
 function resetFilters() {
   realmFilter.value = CREDENTIAL_REALM_ALL
@@ -363,7 +381,7 @@ function onKeydown(event: KeyboardEvent) {
       void workbenchRef.value?.requestCancelForm()
       return
     }
-    if (isPhone.value && selectedCred.value) {
+    if (isPhone.value && (selectedCred.value || missingRouteCred.value)) {
       event.preventDefault()
       void selectCredential(null)
     }
@@ -579,6 +597,41 @@ onBeforeUnmount(() => {
         @dirty-change="(d) => (formDirty = d)"
       />
 
+      <div v-else-if="awaitingRouteCred" class="cred-loading-pane">
+        <div class="cred-loading-head">
+          <USkeleton class="h-6 w-48" />
+          <USkeleton class="h-4 w-72 max-w-full" />
+        </div>
+        <div class="cred-loading-body">
+          <USkeleton class="h-10 w-full" />
+          <USkeleton class="h-10 w-full" />
+          <USkeleton class="h-24 w-full" />
+        </div>
+      </div>
+
+      <div v-else-if="missingRouteCred" class="flex flex-1 items-center justify-center p-6">
+        <EmptyState
+          :icon="icons.brokenLink"
+          :title="t('credentials.notFound.title')"
+          :description="t('credentials.notFound.desc', { slug: routeSlug ?? '' })"
+        >
+          <template #actions>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.back"
+              @click="selectCredential(null)"
+            >
+              {{ t('credentials.action.backToList') }}
+            </UButton>
+            <UButton v-if="hasMasterKey" size="sm" :icon="icons.add" @click="openCreate">
+              {{ t('credentials.action.newCredential') }}
+            </UButton>
+          </template>
+        </EmptyState>
+      </div>
+
       <div v-else class="flex flex-1 items-center justify-center p-6">
         <EmptyState
           :icon="icons.credentials"
@@ -698,5 +751,27 @@ onBeforeUnmount(() => {
 }
 .list-empty {
   padding: 24px 16px;
+}
+.cred-loading-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.cred-loading-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.cred-loading-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 44rem;
+  width: 100%;
+  padding: 20px 24px;
 }
 </style>

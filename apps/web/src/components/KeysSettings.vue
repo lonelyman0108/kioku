@@ -46,24 +46,27 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const copy = useCopy()
 
+const breakableCodeParts = (val: string) => val.replace(/([^:/])\//g, '$1\0/').split('\0')
 const origin = computed(() => window.location.origin)
 const mcpUrl = computed(() => `${origin.value}/v1/mcp`)
 const loginCmd = computed(() => `kioku login ${origin.value}`)
+const makeEp = (
+  key: string,
+  labelKey: KeysMsgKey,
+  icon: string,
+  value: string,
+  copiedKey: KeysMsgKey,
+) => ({
+  key,
+  label: tk(labelKey),
+  icon,
+  value,
+  parts: breakableCodeParts(value),
+  copied: tk(copiedKey),
+})
 const connectItems = computed(() => [
-  {
-    key: 'mcp',
-    label: tk('connectMcpLabel'),
-    icon: icons.globe,
-    value: mcpUrl.value,
-    copied: tk('connectMcpCopied'),
-  },
-  {
-    key: 'login',
-    label: tk('connectLoginLabel'),
-    icon: icons.terminal,
-    value: loginCmd.value,
-    copied: tk('connectLoginCopied'),
-  },
+  makeEp('mcp', 'connectMcpLabel', icons.globe, mcpUrl.value, 'connectMcpCopied'),
+  makeEp('login', 'connectLoginLabel', icons.terminal, loginCmd.value, 'connectLoginCopied'),
 ])
 const quickConnectItems = computed(() => [connectItems.value[1]!, connectItems.value[0]!])
 
@@ -94,30 +97,28 @@ const filterOptions = computed(() => buildKeyFilterOptions(activeKeys.value))
 const runtimeChips = computed(() =>
   filterOptions.value.runtimes.filter((o) => o.value !== KEY_FILTER_ALL),
 )
-const plainFacetGroups = computed(() => [
-  ...(filterOptions.value.envs.length > 1
-    ? [
-        {
-          key: 'env' as const,
-          label: tk('facetEnv'),
-          icon: icons.env,
-          items: filterOptions.value.envs.filter((o) => o.value !== KEY_FILTER_ALL),
-        },
-      ]
-    : []),
-  {
-    key: 'realm' as const,
-    label: tk('facetRealm'),
-    icon: icons.realm,
-    items: filterOptions.value.realms.filter((o) => o.value !== KEY_FILTER_ALL),
-  },
-  {
-    key: 'permission' as const,
-    label: tk('facetPermission'),
-    icon: icons.shieldCheck,
-    items: filterOptions.value.permissions.filter((o) => o.value !== 'all'),
-  },
-])
+const plainFacetGroups = computed(() => {
+  const opts = filterOptions.value
+  const nonAll = <T extends { value: string }>(list: readonly T[], sentinel = KEY_FILTER_ALL) =>
+    list.filter((o) => o.value !== sentinel)
+  return [
+    ...(opts.envs.length > 1
+      ? [{ key: 'env' as const, label: tk('facetEnv'), icon: icons.env, items: nonAll(opts.envs) }]
+      : []),
+    {
+      key: 'realm' as const,
+      label: tk('facetRealm'),
+      icon: icons.realm,
+      items: nonAll(opts.realms),
+    },
+    {
+      key: 'permission' as const,
+      label: tk('facetPermission'),
+      icon: icons.shieldCheck,
+      items: nonAll(opts.permissions, 'all'),
+    },
+  ]
+})
 const activeDimCount = computed(() => countActiveKeyDimensionFilters(filter))
 const activePills = computed(() => buildActiveKeyFilterPills(filter))
 const filterActive = computed(() => hasActiveKeyFilter(filter))
@@ -180,33 +181,24 @@ const quickConnectOpen = ref(false)
 const modalOpen = ref(false)
 const editing = ref<ApiKeyView | null>(null)
 
-function openIssue() {
-  editing.value = null
-  modalOpen.value = true
-}
-function openEdit(item: ApiKeyView) {
-  editing.value = item
-  modalOpen.value = true
-}
+const openIssue = () => ((editing.value = null), (modalOpen.value = true))
+const openEdit = (item: ApiKeyView) => ((editing.value = item), (modalOpen.value = true))
 function closeEditingIf(id: string) {
   if (editing.value?.id !== id) return
   modalOpen.value = false
   editing.value = null
 }
-function onSaved() {
-  void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
-}
+const onSaved = () => void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
 
 // 轮换访问密钥：须先经不可逆后果弹窗确认，再生成一次性明文窗口（不可误关）
 const rotatingTarget = ref<ApiKeyView | null>(null)
 const rotateBusy = ref(false)
 const rotateError = ref<string | null>(null)
 const rotatedSecret = ref<IssuedApiKeyResponse | null>(null)
-
-function requestRotate(item: ApiKeyView) {
-  rotatingTarget.value = item
-  rotateError.value = null
-}
+const requestRotate = (item: ApiKeyView) => (
+  (rotatingTarget.value = item),
+  (rotateError.value = null)
+)
 
 async function confirmRotate() {
   const target = rotatingTarget.value
@@ -230,11 +222,7 @@ async function confirmRotate() {
 const revoking = ref<ApiKeyView | null>(null)
 const revokeBusy = ref(false)
 const revokeError = ref<string | null>(null)
-
-function requestRevoke(item: ApiKeyView) {
-  revoking.value = item
-  revokeError.value = null
-}
+const requestRevoke = (item: ApiKeyView) => ((revoking.value = item), (revokeError.value = null))
 
 async function confirmRevoke() {
   const target = revoking.value
@@ -334,7 +322,11 @@ async function confirmRevoke() {
                   @click="copy(ep.value, { success: ep.copied })"
                 />
               </div>
-              <code class="k-code-box block px-2 py-1.5 text-highlighted">{{ ep.value }}</code>
+              <code class="k-code-box connect-code block px-2 py-1.5 text-highlighted"
+                ><template v-for="(part, idx) in ep.parts" :key="idx"
+                  ><wbr v-if="idx > 0" />{{ part }}</template
+                ></code
+              >
             </div>
           </div>
         </section>
@@ -529,7 +521,7 @@ async function confirmRevoke() {
                     <code class="font-mono text-xs text-dimmed">{{ item.prefix }}</code>
                   </div>
 
-                  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <div class="key-ledger-meta flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span
                       v-for="e in item.envs"
                       :key="`e:${e}`"
@@ -696,7 +688,7 @@ async function confirmRevoke() {
         </section>
       </div>
 
-      <!-- 右侧辅助轨（窄屏自动下沉）：接入地址与浏览器授权 -->
+      <!-- 右侧辅助轨（< 916px 隐藏，由顶栏授权按钮与上方快速接入条替代） -->
       <aside class="k-read-rail keys-rail" :aria-label="tk('railAria')">
         <div class="flex flex-col gap-5">
           <section class="flex flex-col gap-2.5">
@@ -721,7 +713,11 @@ async function confirmRevoke() {
                   @click="copy(ep.value, { success: ep.copied })"
                 />
               </div>
-              <code class="k-code-box block px-2 py-1.5 text-highlighted">{{ ep.value }}</code>
+              <code class="k-code-box connect-code block px-2 py-1.5 text-highlighted"
+                ><template v-for="(part, idx) in ep.parts" :key="idx"
+                  ><wbr v-if="idx > 0" />{{ part }}</template
+                ></code
+              >
             </div>
           </section>
 
@@ -856,11 +852,12 @@ async function confirmRevoke() {
   border-top: 1px solid var(--ui-border);
   background: var(--ui-bg);
 }
+.connect-code {
+  overflow-wrap: break-word;
+}
 .keys-rail {
-  display: block;
+  display: none;
   min-width: 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--ui-border);
 }
 @container keys-pane (min-width: 916px) {
   .keys-pane :deep(.head-authorize-btn),
@@ -873,12 +870,11 @@ async function confirmRevoke() {
     align-items: start;
   }
   .keys-read-layout.has-rail .keys-rail {
+    display: block;
     position: sticky;
     top: 0;
     max-height: none;
-    padding-top: 0;
     padding-left: 20px;
-    border-top: 0;
     border-left: 1px solid var(--ui-border);
   }
 }
@@ -984,6 +980,12 @@ async function confirmRevoke() {
     align-items: center;
     justify-content: space-between;
     width: 100%;
+  }
+  .key-ledger-meta {
+    column-gap: 10px;
+  }
+  .key-ledger-meta .k-meta-sep {
+    display: none;
   }
   .quick-connect-preview {
     display: none;

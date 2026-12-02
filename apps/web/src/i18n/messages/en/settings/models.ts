@@ -45,6 +45,9 @@ export const enSettingsModelsMessages = {
   'settings.models.schedule.everyPrefix': 'Every',
   'settings.models.schedule.intervalInputAria': '{label} interval in hours',
   'settings.models.schedule.hoursUnit': 'hours',
+  'settings.models.schedule.intervalDayOneParen': '(1 day)',
+  'settings.models.schedule.intervalDaysParen': '({count} days)',
+  'settings.models.schedule.intervalDaysHoursParen': '({days}d {hours}h)',
   'settings.models.schedule.runNow': 'Run now',
   'settings.models.schedule.standardPendingBadge': '{count} pending',
 
@@ -239,7 +242,6 @@ export const enSettingsModelsMessages = {
     'High, Extra High, or Max reasoning effort on Deep Organize can spend substantial output budget and risk truncating structured responses; lower to Medium or Low if runs fail.',
   'settings.models.routing.reasoningHintAria': '{slot} reasoning effort info',
   'settings.models.routing.slotEffortAria': '{slot} reasoning effort',
-  'settings.models.routing.effortTagWithWire': '{label} ({wire})',
   'settings.models.routing.coverageTitle': 'Vector index coverage',
   'settings.models.routing.coverageRunningTitle': 'Backfilling vector indexes',
   'settings.models.routing.percentParen': '({pct}%)',

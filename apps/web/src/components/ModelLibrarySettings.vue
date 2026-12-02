@@ -554,11 +554,12 @@ const providerViews = computed(() =>
           : 'sk-...',
       models: provider.models.map((model) => {
         const key = `${provider.id}:${model.id}`
-        const modelBound = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
+        const boundSlots = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
+        const slots = boundSlots.length ? formatSlotNames(boundSlots) : ''
         return {
           model,
-          boundSlots: modelBound,
-          boundText: modelBound.length ? formatSlotNames(modelBound) : '',
+          boundSlots,
+          boundTitle: slots ? tl('modelInUseTooltip', { slots }) : undefined,
           probe: probe.results[key] ?? null,
           testing: probe.testingKey.value === key,
           canTest:
@@ -953,7 +954,7 @@ async function save() {
                   :type="pv.showApiKey ? 'text' : 'password'"
                   :disabled="!hasMasterKey"
                   :placeholder="pv.keyPlaceholder"
-                  class="min-w-[min(100%,15rem)] flex-1 font-mono"
+                  class="min-w-[min(100%,20rem)] flex-1 font-mono"
                   autocomplete="off"
                   @update:model-value="onApiKeyInput(pv.provider)"
                 />
@@ -1045,6 +1046,7 @@ async function save() {
                       value-key="value"
                       size="sm"
                       :disabled="mv.boundSlots.length > 0"
+                      :title="mv.boundTitle"
                       :aria-label="tl('modelKindAria')"
                       class="w-full"
                       @update:model-value="probe.clear(`${pv.provider.id}:${mv.model.id}`)"
@@ -1091,8 +1093,8 @@ async function save() {
                     />
                     <span
                       v-if="mv.boundSlots.length > 0"
-                      class="k-tag is-neutral min-h-[26px] bg-muted px-2"
-                      :title="tl('modelInUseTooltip', { slots: mv.boundText })"
+                      class="k-tag is-neutral min-h-8 bg-muted px-2"
+                      :title="mv.boundTitle"
                     >
                       <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
                       <span>{{ tl('inUse') }}</span>

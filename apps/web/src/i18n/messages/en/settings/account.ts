@@ -30,6 +30,7 @@ export const enSettingsAccountMessages = {
   'settings.account.showCurrentPassword': 'Show current password',
   'settings.account.newPassword': 'New password',
   'settings.account.newPasswordHelp': 'At least 10 characters',
+  'settings.account.newPasswordRemaining': 'At least 10 characters ({count} more needed)',
   'settings.account.newPasswordPlaceholder': 'Enter new password',
   'settings.account.hideNewPassword': 'Hide new password',
   'settings.account.showNewPassword': 'Show new password',

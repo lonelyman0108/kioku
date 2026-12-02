@@ -45,6 +45,9 @@ export const enCredentialsMessages = {
   'credentials.empty.selectTitle': 'Select or create a credential',
   'credentials.empty.selectDesc':
     'Choose a credential from the list. Passwords and tokens stay encrypted in Kioku while memories store only placeholders.',
+  'credentials.notFound.title': 'Credential not found',
+  'credentials.notFound.desc':
+    'No credential with identifier "{slug}" was found. It may have been deleted or the identifier may be incorrect.',
 
   'credentials.deleteModal.title': 'Delete credential {slug}?',
   'credentials.deleteModal.action': 'Delete credential',

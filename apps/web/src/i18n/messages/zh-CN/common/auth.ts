@@ -90,6 +90,10 @@ export const zhCNCommonAuthMessages = {
   'auth.login.title': '登录',
   'auth.login.username': '用户名',
   'auth.login.password': '密码',
+  'auth.login.usernameRequired': '请填写用户名',
+  'auth.login.passwordRequired': '请填写密码',
+  'auth.login.hidePasswordAria': '隐藏密码',
+  'auth.login.showPasswordAria': '显示密码',
   'auth.login.submit': '登录',
   'auth.login.failed': '登录失败',
 
@@ -213,6 +217,7 @@ export const zhCNCommonAuthMessages = {
     '服务暂时无法连接数据库，正在自动重试。连接恢复后回到之前的页面。',
   'auth.dbUnavailable.troubleshoot': '持续无法连接时，检查数据库是否在运行，或者{hint}',
   'auth.dbUnavailable.recheck': '重新检查',
+  'auth.dbUnavailable.checkFailed': '检查连接失败，服务暂时无响应，将自动重试。',
   'auth.dbUnavailable.lastChecked': '最近检查：{time}',
 
   'auth.unavailable.assetsTitle': '页面文件已更新',

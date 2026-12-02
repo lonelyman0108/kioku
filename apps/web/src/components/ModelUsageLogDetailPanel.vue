@@ -79,6 +79,60 @@ function formatAttemptTokens(attempt: {
   return t('settings.usage.detail.tokenCount', { count: formatInteger(total) })
 }
 
+interface TimelineAttemptRow {
+  attempt: number
+  isFinal: boolean
+  kindLabel: string
+  httpStatus: number | null
+  durationMs: number | null
+  tokensText: string
+  noteText: string
+}
+
+const finalBadgeClass = computed(() =>
+  props.item.status === 'ok' ? 'is-ok' : props.item.status === 'error' ? 'is-err' : 'is-neutral',
+)
+
+const timelineRows = computed<TimelineAttemptRow[]>(() => {
+  const raw = props.detail?.retryAttempts ?? []
+  if (props.item.attemptCount <= 1 || !raw.length) return []
+  const rows: TimelineAttemptRow[] = raw.map((attempt) => ({
+    attempt: attempt.attempt,
+    isFinal: attempt.attempt === props.item.attemptCount,
+    kindLabel: modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind,
+    httpStatus: attempt.httpStatus,
+    durationMs: attempt.durationMs,
+    tokensText: formatAttemptTokens(attempt),
+    noteText: attempt.note
+      ? attempt.note
+      : attempt.errorCategory
+        ? modelErrorCategoryLabels[attempt.errorCategory]
+        : t('settings.usage.detail.attemptCompleted'),
+  }))
+  if (!rows.some((r) => r.attempt === props.item.attemptCount)) {
+    const finalNote =
+      props.item.status === 'ok'
+        ? t('settings.usage.detail.finalAttemptSucceeded')
+        : props.item.status === 'cancelled'
+          ? t('settings.usage.detail.callCancelled')
+          : props.item.errorMessage
+            ? props.item.errorMessage
+            : props.item.errorCategory
+              ? modelErrorCategoryLabels[props.item.errorCategory]
+              : t('settings.usage.detail.callFailed')
+    rows.push({
+      attempt: props.item.attemptCount,
+      isFinal: true,
+      kindLabel: t('settings.usage.detail.finalAttemptKind'),
+      httpStatus: props.item.httpStatus,
+      durationMs: null,
+      tokensText: '—',
+      noteText: finalNote,
+    })
+  }
+  return rows
+})
+
 const routingProperties = computed<Property[][]>(() => [
   [
     {
@@ -495,11 +549,8 @@ const relationProperties = computed<Property[][]>(() => [
 
     <p v-if="error" class="m-0 text-xs text-error" role="alert">{{ error }}</p>
 
-    <!-- 重试 / 降级 / 扩容时间线（仅 attemptCount > 1 时展示） -->
-    <div
-      v-if="item.attemptCount > 1 && detail?.retryAttempts && detail.retryAttempts.length > 0"
-      class="k-card"
-    >
+    <!-- 重试 / 降级 / 扩容时间线（仅 attemptCount > 1 时展示，自动补全并标注最终尝试） -->
+    <div v-if="timelineRows.length > 0" class="k-card">
       <div class="k-card-head retry-head">
         <span>{{ t('settings.usage.detail.retryTimelineTitle') }}</span>
         <span class="font-normal text-muted tabular-nums">
@@ -520,20 +571,29 @@ const relationProperties = computed<Property[][]>(() => [
             </tr>
           </thead>
           <tbody>
-            <tr v-for="attempt in detail.retryAttempts" :key="attempt.attempt">
-              <td class="tabular-nums">#{{ attempt.attempt }}</td>
-              <td>{{ modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind }}</td>
+            <tr
+              v-for="row in timelineRows"
+              :key="row.attempt"
+              :class="{ 'retry-row-final': row.isFinal }"
+            >
               <td class="tabular-nums">
-                {{ attempt.httpStatus ?? '—' }} · {{ formatDurationMs(attempt.durationMs) }}
+                <span class="inline-flex items-center gap-1.5">
+                  <span>#{{ row.attempt }}</span>
+                  <span v-if="row.isFinal" class="k-tag" :class="finalBadgeClass">
+                    {{ t('settings.usage.detail.finalBadge') }}
+                  </span>
+                </span>
               </td>
-              <td class="tabular-nums">{{ formatAttemptTokens(attempt) }}</td>
-              <td class="whitespace-normal wrap-anywhere">
-                <template v-if="attempt.note">{{ attempt.note }}</template>
-                <template v-else-if="attempt.errorCategory">
-                  {{ modelErrorCategoryLabels[attempt.errorCategory] }}
-                </template>
-                <template v-else>{{ t('settings.usage.detail.attemptCompleted') }}</template>
+              <td>{{ row.kindLabel }}</td>
+              <td class="tabular-nums">
+                {{
+                  row.durationMs !== null
+                    ? `${row.httpStatus ?? '—'} · ${formatDurationMs(row.durationMs)}`
+                    : (row.httpStatus ?? '—')
+                }}
               </td>
+              <td class="tabular-nums">{{ row.tokensText }}</td>
+              <td class="whitespace-normal wrap-anywhere">{{ row.noteText }}</td>
             </tr>
           </tbody>
         </table>
@@ -542,43 +602,34 @@ const relationProperties = computed<Property[][]>(() => [
       <!-- 窄容器下切换为无横滚纵向时间线列表 -->
       <ol class="retry-timeline-list">
         <li
-          v-for="attempt in detail.retryAttempts"
-          :key="`tl:${attempt.attempt}`"
+          v-for="row in timelineRows"
+          :key="`tl:${row.attempt}`"
           class="retry-timeline-item"
+          :class="{ 'retry-row-final': row.isFinal }"
         >
           <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <span class="inline-flex items-baseline gap-1.5">
+            <span class="inline-flex flex-wrap items-center gap-1.5">
               <span class="font-semibold text-highlighted tabular-nums">
-                {{ t('settings.usage.detail.attemptOrdinal', { n: attempt.attempt }) }}
+                {{ t('settings.usage.detail.attemptOrdinal', { n: row.attempt }) }}
               </span>
-              <span class="text-toned">
-                {{ modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind }}
+              <span class="text-toned">{{ row.kindLabel }}</span>
+              <span v-if="row.isFinal" class="k-tag" :class="finalBadgeClass">
+                {{ t('settings.usage.detail.finalBadge') }}
               </span>
             </span>
             <span class="text-muted tabular-nums">
               {{
-                attempt.httpStatus
-                  ? `HTTP ${attempt.httpStatus}`
-                  : t('settings.usage.detail.noHttpStatus')
-              }}
-              ·
-              {{ formatDurationMs(attempt.durationMs) }}
+                row.httpStatus ? `HTTP ${row.httpStatus}` : t('settings.usage.detail.noHttpStatus')
+              }}<template v-if="row.durationMs !== null">
+                · {{ formatDurationMs(row.durationMs) }}</template
+              >
             </span>
           </div>
           <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 leading-normal text-muted">
-            <span
-              v-if="formatAttemptTokens(attempt) !== '—'"
-              class="flex-none text-toned tabular-nums"
-            >
-              {{ formatAttemptTokens(attempt) }}
+            <span v-if="row.tokensText !== '—'" class="flex-none text-toned tabular-nums">
+              {{ row.tokensText }}
             </span>
-            <span class="min-w-0 wrap-anywhere">
-              <template v-if="attempt.note">{{ attempt.note }}</template>
-              <template v-else-if="attempt.errorCategory">
-                {{ modelErrorCategoryLabels[attempt.errorCategory] }}
-              </template>
-              <template v-else>{{ t('settings.usage.detail.attemptCompleted') }}</template>
-            </span>
+            <span class="min-w-0 wrap-anywhere">{{ row.noteText }}</span>
           </div>
         </li>
       </ol>
@@ -796,6 +847,9 @@ const relationProperties = computed<Property[][]>(() => [
 }
 .retry-timeline-item:last-child {
   border-bottom: none;
+}
+.retry-row-final {
+  background: var(--ui-bg-muted);
 }
 .preview-content {
   display: grid;

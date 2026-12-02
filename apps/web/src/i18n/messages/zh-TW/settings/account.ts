@@ -27,6 +27,7 @@ export const zhTWSettingsAccountMessages = {
   'settings.account.showCurrentPassword': '顯示目前密碼',
   'settings.account.newPassword': '新密碼',
   'settings.account.newPasswordHelp': '至少 10 個字元',
+  'settings.account.newPasswordRemaining': '至少 10 個字元，還差 {count} 個字元',
   'settings.account.newPasswordPlaceholder': '輸入新密碼',
   'settings.account.hideNewPassword': '隱藏新密碼',
   'settings.account.showNewPassword': '顯示新密碼',

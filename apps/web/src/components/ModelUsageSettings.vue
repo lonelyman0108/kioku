@@ -64,6 +64,7 @@ import {
   type UsageKindFilter,
   type UsageSubTab,
 } from '../modelUsage'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { entryRoute } from '../routes'
 import { formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -71,6 +72,7 @@ import ModelUsageBreakdownCards from './ModelUsageBreakdownCards.vue'
 import ModelUsageLogDetailPanel from './ModelUsageLogDetailPanel.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
+import EmptyState from './ui/EmptyState.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar from './ui/SaveBar.vue'
 
@@ -396,11 +398,13 @@ const subtitleText = computed(() => {
   return parts.join(' · ')
 })
 
+const overviewLoading = computed(() => overviewQuery.isPending.value && !overviewQuery.data.value)
+
 const logsTabBadge = computed(() => {
-  if (activeTab.value === 'logs' && logsData.value) {
+  if (logsData.value) {
     return formatInteger(logsData.value.total)
   }
-  if (summary.value) {
+  if (summary.value && overview.value?.source !== 'daily') {
     return formatInteger(summary.value.totalCalls)
   }
   return null
@@ -415,9 +419,9 @@ const totalCostText = computed(() => {
 const totalPricedCalls = computed(() =>
   summary.value ? summary.value.estimatedCosts.reduce((sum, item) => sum + item.pricedCalls, 0) : 0,
 )
-const kpiTokenSummary = computed(() => {
+const kpiTokenParts = computed<string[]>(() => {
   const s = summary.value
-  if (!s || s.totalTokens <= 0) return ''
+  if (!s || s.totalTokens <= 0) return []
   const input =
     s.cacheHitRate !== null && s.cachedPromptTokens > 0
       ? u('kpiInputWithCache', {
@@ -428,15 +432,13 @@ const kpiTokenSummary = computed(() => {
   const parts = [input, u('kpiOutput', { count: formatCompactTokens(s.completionTokens) })]
   if (s.reasoningTokens > 0)
     parts.push(u('kpiReasoning', { count: formatCompactTokens(s.reasoningTokens) }))
-  return parts.join(' · ')
+  return parts
 })
+const kpiAvgDurationText = computed(() =>
+  summary.value ? u('kpiAvgDuration', { avg: formatDurationMs(summary.value.avgDurationMs) }) : '',
+)
 const kpiAvgTtftText = computed(() =>
-  summary.value
-    ? u('kpiAvgAndTtft', {
-        avg: formatDurationMs(summary.value.avgDurationMs),
-        ttft: formatDurationMs(summary.value.avgTtftMs),
-      })
-    : '',
+  summary.value ? u('kpiAvgTtft', { ttft: formatDurationMs(summary.value.avgTtftMs) }) : '',
 )
 const pricedCallsText = computed(() =>
   summary.value
@@ -544,13 +546,20 @@ const chartBars = computed(() => {
   const width = plotW.value
   const height = plotH.value
   const left = padL.value
-  const step = width / count
-  const barW = Math.max(3, Math.min(44, step * 0.58))
+  const slotWidth = width / count
+  const barW = Math.min(
+    44,
+    slotWidth <= 4 ? Math.max(1, slotWidth * 0.8) : Math.max(3, slotWidth * 0.58),
+  )
+  const hitZoneWidth = Math.min(slotWidth, Math.max(barW, slotWidth))
+  const errMarkW = Math.min(8, Math.max(2, slotWidth * 0.8))
   const labelFlags = computeAxisLabelFlags(count, width, isCompactChart.value ? 52 : 58)
 
   return list.map((b, idx) => {
-    const cx = left + step * idx + step / 2
+    const cx = left + slotWidth * idx + slotWidth / 2
     const x = cx - barW / 2
+    const hitX = cx - hitZoneWidth / 2
+    const errMarkX = cx - errMarkW / 2
     const showLabel = Boolean(labelFlags[idx])
     const axisLabel = formatBucketAxisLabel(b.bucketStart, chartGranularity.value)
     const tooltipLabel = formatBucketTooltipLabel(b.bucketStart, chartGranularity.value)
@@ -598,7 +607,10 @@ const chartBars = computed(() => {
       bucket: b,
       cx,
       x,
-      step,
+      hitX,
+      hitZoneWidth,
+      errMarkX,
+      errMarkW,
       barW,
       inputH,
       outputH,
@@ -764,6 +776,13 @@ const activeFilterChips = computed(() => {
   return chips
 })
 
+const hasActiveLogFilter = computed(
+  () =>
+    quickPill.value !== 'all' ||
+    searchInput.value.trim().length > 0 ||
+    activeFilterChips.value.length > 0,
+)
+
 function clearAllActiveFilters() {
   purposeFilter.value = null
   modelFilter.value = null
@@ -791,10 +810,11 @@ const paginationItems = computed(() => {
 
 function scrollLogsToTop() {
   void nextTick(() => {
-    if (logsSectionRef.value) {
-      logsSectionRef.value.scrollIntoView({ behavior: 'instant', block: 'start' })
-    } else if (shellRef.value?.scrollEl) {
-      shellRef.value.scrollEl.scrollTop = 0
+    const scrollEl = shellRef.value?.scrollEl
+    if (scrollEl && scrollEl.scrollHeight > scrollEl.clientHeight + 1) {
+      scrollEl.scrollTo({ top: 0, behavior: 'auto' })
+    } else if (logsSectionRef.value) {
+      scrollIntoViewRespectingMotion(logsSectionRef.value, { block: 'start' })
     }
   })
 }
@@ -1079,19 +1099,21 @@ async function confirmPurgeLogs() {
     </template>
 
     <template #actions>
-      <SegmentedChoice
-        v-model="rangeModel"
-        :items="rangeChoiceItems"
-        :label="u('rangeAria')"
-        compact
-      />
+      <template v-if="activeTab !== 'settings'">
+        <SegmentedChoice
+          v-model="rangeModel"
+          :items="rangeChoiceItems"
+          :label="u('rangeAria')"
+          compact
+        />
 
-      <SegmentedChoice
-        v-model="kindModel"
-        :items="kindChoiceItems"
-        :label="u('kindAria')"
-        compact
-      />
+        <SegmentedChoice
+          v-model="kindModel"
+          :items="kindChoiceItems"
+          :label="u('kindAria')"
+          compact
+        />
+      </template>
 
       <UButton
         type="button"
@@ -1194,12 +1216,17 @@ async function confirmPurgeLogs() {
                   {{ kindFilter === 'all' ? u('allModels') : modelKindLabels[kindFilter] }}
                 </span>
               </div>
-              <div class="kpi-val">{{ summary ? formatInteger(summary.totalCalls) : '—' }}</div>
+              <div class="kpi-val">
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{ summary ? formatInteger(summary.totalCalls) : '—' }}</template>
+              </div>
               <div class="kpi-sub">
-                <template v-if="summary && summary.totalCalls > 0">
-                  {{ u('successRateLabel') }}
-                  <strong class="tone-ok">{{ formatPercent(summary.successRate) }}</strong>
-                  ·
+                <USkeleton v-if="overviewLoading" class="h-4 w-32" />
+                <template v-else-if="summary && summary.totalCalls > 0">
+                  <span>
+                    {{ u('successRateLabel') }}
+                    <strong class="tone-ok">{{ formatPercent(summary.successRate) }}</strong>
+                  </span>
                   <button
                     v-if="summary.errorCalls > 0"
                     type="button"
@@ -1225,10 +1252,16 @@ async function confirmPurgeLogs() {
                 </span>
               </div>
               <div class="kpi-val">
-                {{ summary ? formatCompactTokens(summary.totalTokens) : '—' }}
+                <USkeleton v-if="overviewLoading" class="h-7 w-24" />
+                <template v-else>{{
+                  summary ? formatCompactTokens(summary.totalTokens) : '—'
+                }}</template>
               </div>
               <div class="kpi-sub">
-                <template v-if="kpiTokenSummary">{{ kpiTokenSummary }}</template>
+                <USkeleton v-if="overviewLoading" class="h-4 w-36" />
+                <template v-else-if="kpiTokenParts.length">
+                  <span v-for="(part, idx) in kpiTokenParts" :key="idx">{{ part }}</span>
+                </template>
                 <span v-else>{{ u('noReportedTokens') }}</span>
               </div>
             </article>
@@ -1243,7 +1276,8 @@ async function confirmPurgeLogs() {
                 </span>
               </div>
               <div class="kpi-val">
-                {{
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{
                   summary
                     ? formatDurationMs(
                         overview?.source === 'daily'
@@ -1251,15 +1285,17 @@ async function confirmPurgeLogs() {
                           : (summary.p95DurationMs ?? summary.avgDurationMs),
                       )
                     : '—'
-                }}
+                }}</template>
               </div>
               <div class="kpi-sub">
-                <template v-if="overview?.source === 'daily'">
-                  {{ u('dailyOnlyAvgLatency') }}
+                <USkeleton v-if="overviewLoading" class="h-4 w-32" />
+                <template v-else-if="overview?.source === 'daily'">
+                  <span>{{ u('dailyOnlyAvgLatency') }}</span>
                 </template>
-                <template v-else-if="summary && summary.totalCalls > 0">{{
-                  kpiAvgTtftText
-                }}</template>
+                <template v-else-if="summary && summary.totalCalls > 0">
+                  <span>{{ kpiAvgDurationText }}</span>
+                  <span>{{ kpiAvgTtftText }}</span>
+                </template>
                 <span v-else>{{ u('noLatencySamples') }}</span>
               </div>
             </article>
@@ -1268,17 +1304,23 @@ async function confirmPurgeLogs() {
               <div class="kpi-label">
                 <span>{{ u('metricCost') }}</span>
               </div>
-              <div class="kpi-val">{{ totalCostText }}</div>
+              <div class="kpi-val">
+                <USkeleton v-if="overviewLoading" class="h-7 w-20" />
+                <template v-else>{{ totalCostText }}</template>
+              </div>
               <div class="kpi-sub kpi-sub-cost">
-                <span v-if="summary && totalPricedCalls > 0">{{ pricedCallsText }}</span>
-                <span v-else>{{ u('noPricingConfiguredShort') }}</span>
-                <button
-                  type="button"
-                  class="kpi-action-link text-primary"
-                  @click="activeTab = 'settings'"
-                >
-                  {{ u('managePricing') }}
-                </button>
+                <USkeleton v-if="overviewLoading" class="h-4 w-28" />
+                <template v-else>
+                  <span v-if="summary && totalPricedCalls > 0">{{ pricedCallsText }}</span>
+                  <span v-else>{{ u('noPricingConfiguredShort') }}</span>
+                  <button
+                    type="button"
+                    class="kpi-action-link text-primary"
+                    @click="activeTab = 'settings'"
+                  >
+                    {{ u('managePricing') }}
+                  </button>
+                </template>
               </div>
             </article>
           </div>
@@ -1359,12 +1401,11 @@ async function confirmPurgeLogs() {
                 class="mb-3"
               />
               <div ref="chartStageRef" class="chart-stage">
-                <div
+                <USkeleton
                   v-if="timeseriesQuery.isPending.value && !timeseriesQuery.data.value"
-                  class="empty-cell"
-                >
-                  {{ u('loadingTrend') }}
-                </div>
+                  class="w-full"
+                  :style="{ height: `${svgH}px` }"
+                />
                 <div v-else-if="timeseriesQuery.data.value && !chartHasData" class="empty-cell">
                   {{ u('emptyTrend') }}
                 </div>
@@ -1411,9 +1452,9 @@ async function confirmPurgeLogs() {
                     @keydown.space.prevent="toggleSelectedBucket(bar.idx)"
                   >
                     <rect
-                      :x="padL + bar.step * bar.idx"
+                      :x="bar.hitX"
                       :y="PAD_T"
-                      :width="bar.step"
+                      :width="bar.hitZoneWidth"
                       :height="plotH"
                       class="svg-hit-zone"
                     />
@@ -1452,9 +1493,9 @@ async function confirmPurgeLogs() {
                     <!-- 失败时段标记 -->
                     <rect
                       v-if="bar.bucket.errorCalls > 0"
-                      :x="bar.cx - 4"
+                      :x="bar.errMarkX"
                       :y="Math.max(4, bar.topY - 9)"
-                      width="8"
+                      :width="bar.errMarkW"
                       height="4"
                       class="svg-err-mark"
                     >
@@ -1583,11 +1624,28 @@ async function confirmPurgeLogs() {
             role="list"
             :aria-label="u('logsListAria')"
           >
-            <div v-if="logsQuery.isPending.value" class="empty-cell">
-              {{ u('loadingLogs') }}
+            <div v-if="logsQuery.isPending.value" class="space-y-2.5 p-3">
+              <USkeleton v-for="n in 5" :key="n" class="h-20 w-full" />
             </div>
-            <div v-else-if="!logsData?.items.length" class="empty-cell">
-              {{ u('emptyLogs') }}
+            <div v-else-if="!logsData?.items.length" class="p-6">
+              <EmptyState
+                :icon="hasActiveLogFilter ? icons.filterX : icons.barChart"
+                :title="hasActiveLogFilter ? u('emptyLogsFilteredTitle') : u('emptyLogsTitle')"
+                :description="hasActiveLogFilter ? u('emptyLogsFilteredDesc') : u('emptyLogsDesc')"
+              >
+                <template v-if="hasActiveLogFilter" #actions>
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.filterX"
+                    @click="clearAllActiveFilters"
+                  >
+                    {{ t('common.clearFilters') }}
+                  </UButton>
+                </template>
+              </EmptyState>
             </div>
 
             <article
@@ -1742,10 +1800,37 @@ async function confirmPurgeLogs() {
               </thead>
               <tbody>
                 <tr v-if="logsQuery.isPending.value">
-                  <td colspan="10" class="empty-cell">{{ u('loadingLogs') }}</td>
+                  <td colspan="10" class="p-3">
+                    <div class="space-y-2">
+                      <USkeleton v-for="n in 5" :key="n" class="h-8 w-full" />
+                    </div>
+                  </td>
                 </tr>
                 <tr v-else-if="!logsData?.items.length">
-                  <td colspan="10" class="empty-cell">{{ u('emptyLogs') }}</td>
+                  <td colspan="10" class="p-6">
+                    <EmptyState
+                      :icon="hasActiveLogFilter ? icons.filterX : icons.barChart"
+                      :title="
+                        hasActiveLogFilter ? u('emptyLogsFilteredTitle') : u('emptyLogsTitle')
+                      "
+                      :description="
+                        hasActiveLogFilter ? u('emptyLogsFilteredDesc') : u('emptyLogsDesc')
+                      "
+                    >
+                      <template v-if="hasActiveLogFilter" #actions>
+                        <UButton
+                          type="button"
+                          size="sm"
+                          color="neutral"
+                          variant="outline"
+                          :icon="icons.filterX"
+                          @click="clearAllActiveFilters"
+                        >
+                          {{ t('common.clearFilters') }}
+                        </UButton>
+                      </template>
+                    </EmptyState>
+                  </td>
                 </tr>
 
                 <template v-for="item in logsData?.items ?? []" :key="item.id">
@@ -2434,6 +2519,10 @@ async function confirmPurgeLogs() {
   overflow-wrap: anywhere;
 }
 .kpi-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
@@ -2634,7 +2723,7 @@ async function confirmPurgeLogs() {
   color: var(--ui-on-selected);
 }
 .log-search-input {
-  width: 270px;
+  width: 300px;
   max-width: 100%;
 }
 .active-chips {

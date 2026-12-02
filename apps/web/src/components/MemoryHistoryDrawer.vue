@@ -392,9 +392,7 @@ async function confirmRestore() {
           :current-version="currentVersion"
           :is-deleted="isDeleted"
           :focus-event-id="focusEventId"
-          :active-item-id="
-            isNarrowHistory && !mobileDetailOpen ? null : (activeItem?.id ?? null)
-          "
+          :active-item-id="isNarrowHistory && !mobileDetailOpen ? null : (activeItem?.id ?? null)"
           :custom-base-item-id="customBaseItem?.id ?? null"
           :available-change-types="availableChangeTypes"
           @select="selectItem"

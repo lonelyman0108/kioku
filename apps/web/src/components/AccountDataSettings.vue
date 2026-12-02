@@ -21,6 +21,7 @@ import { useLogout } from '../composables/useLogout'
 import { ME_KEY, useSession } from '../composables/useSession'
 import { useI18n } from '../i18n'
 import { icons } from '../icons'
+import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { formatRelative, formatShort, formatTime } from '../time'
 import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -158,9 +159,11 @@ const passwordForm = reactive({
   newPassword: '',
   confirmPassword: '',
 })
+const NEW_PASSWORD_MIN = 10
 const showCurrentPassword = ref(false)
 const showNewPassword = ref(false)
 const showConfirmPassword = ref(false)
+const confirmPasswordBlurred = ref(false)
 const passwordBusy = ref(false)
 const passwordError = ref<string | null>(null)
 
@@ -172,18 +175,38 @@ function resetPasswordForm() {
   showCurrentPassword.value = false
   showNewPassword.value = false
   showConfirmPassword.value = false
+  confirmPasswordBlurred.value = false
 }
 
-const passwordMismatch = computed(
-  () =>
-    passwordForm.confirmPassword.length > 0 &&
-    passwordForm.newPassword !== passwordForm.confirmPassword,
+watch(
+  () => passwordForm.confirmPassword,
+  (val) => {
+    if (!val) confirmPasswordBlurred.value = false
+  },
+)
+
+const newPasswordRemaining = computed(() =>
+  remainingMinLength(passwordForm.newPassword, NEW_PASSWORD_MIN),
+)
+
+const newPasswordHelp = computed(() =>
+  newPasswordRemaining.value > 0
+    ? t('settings.account.newPasswordRemaining', { count: newPasswordRemaining.value })
+    : t('settings.account.newPasswordHelp'),
+)
+
+const passwordMismatch = computed(() =>
+  shouldShowConfirmMismatch(
+    passwordForm.newPassword,
+    passwordForm.confirmPassword,
+    confirmPasswordBlurred.value,
+  ),
 )
 
 const passwordReady = computed(
   () =>
     passwordForm.currentPassword.length > 0 &&
-    passwordForm.newPassword.length >= 10 &&
+    passwordForm.newPassword.length >= NEW_PASSWORD_MIN &&
     passwordForm.newPassword === passwordForm.confirmPassword,
 )
 
@@ -336,19 +359,6 @@ defineExpose({ onInstanceLocaleChange })
       }}</span>
     </template>
 
-    <template v-if="otherSessions.length > 0" #actions>
-      <UButton
-        size="sm"
-        color="error"
-        variant="outline"
-        :icon="icons.logout"
-        class="shrink-0 whitespace-nowrap"
-        @click="((kickOthersOpen = true), (kickOthersError = null))"
-      >
-        {{ t('settings.account.kickOthers') }}
-      </UButton>
-    </template>
-
     <!-- 账号资料 -->
     <section class="k-section">
       <SectionHeading
@@ -483,10 +493,7 @@ defineExpose({ onInstanceLocaleChange })
             </div>
           </UFormField>
           <div class="hidden sm:block" aria-hidden="true" />
-          <UFormField
-            :label="t('settings.account.newPassword')"
-            :help="t('settings.account.newPasswordHelp')"
-          >
+          <UFormField :label="t('settings.account.newPassword')" :help="newPasswordHelp">
             <div class="k-input-row">
               <UInput
                 v-model="passwordForm.newPassword"
@@ -524,6 +531,7 @@ defineExpose({ onInstanceLocaleChange })
                 :placeholder="t('settings.account.confirmPasswordPlaceholder')"
                 autocomplete="new-password"
                 class="min-w-0 flex-1"
+                @blur="confirmPasswordBlurred = true"
               />
               <UButton
                 type="button"
@@ -580,6 +588,18 @@ defineExpose({ onInstanceLocaleChange })
       >
         <template #hint>
           <span class="k-count">{{ sessions.length }}</span>
+        </template>
+        <template v-if="otherSessions.length > 0" #actions>
+          <UButton
+            size="xs"
+            color="error"
+            variant="outline"
+            :icon="icons.logout"
+            class="shrink-0 whitespace-nowrap"
+            @click="((kickOthersOpen = true), (kickOthersError = null))"
+          >
+            {{ t('settings.account.kickOthers') }}
+          </UButton>
         </template>
       </SectionHeading>
 

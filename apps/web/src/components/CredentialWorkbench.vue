@@ -176,6 +176,7 @@ const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
     : [{ name: cred.primaryField || 'value', secret: true }]
 })
 
+const hasMultipleFields = computed(() => displayFields.value.length > 1)
 const isFieldRevealed = (fieldName: string) => Object.hasOwn(revealedValues.value, fieldName)
 
 const allFieldsShown = computed(
@@ -197,28 +198,21 @@ async function toggleFieldReveal(fieldName: string) {
   const rSeq = revealSeq
   const aSeq = allRevealSeq
   const fSeq = bumpFieldRevealSeq(fieldName)
+  const isStale = () =>
+    rSeq !== revealSeq || aSeq !== allRevealSeq || fSeq !== fieldRevealSeqs.get(fieldName)
   revealingFields.value = { ...revealingFields.value, [fieldName]: true }
   revealError.value = null
   try {
     const res = await api.revealCredential(cred.id, { field: fieldName })
-    if (rSeq !== revealSeq || aSeq !== allRevealSeq || fSeq !== fieldRevealSeqs.get(fieldName)) {
-      return
-    }
+    if (isStale()) return
     if (res.value !== undefined) {
       revealedValues.value = { ...revealedValues.value, [fieldName]: res.value }
     }
   } catch (err) {
-    if (rSeq !== revealSeq || aSeq !== allRevealSeq || fSeq !== fieldRevealSeqs.get(fieldName)) {
-      return
-    }
+    if (isStale()) return
     revealError.value = errMsg(err, 'error.loadSecretFailed')
   } finally {
-    if (
-      rSeq === revealSeq &&
-      aSeq === allRevealSeq &&
-      fSeq === fieldRevealSeqs.get(fieldName) &&
-      revealingFields.value[fieldName]
-    ) {
+    if (!isStale() && revealingFields.value[fieldName]) {
       revealingFields.value = omitKey(revealingFields.value, fieldName)
     }
   }
@@ -1011,7 +1005,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 <template #hint>
                   <span class="k-count">{{ displayFields.length }}</span>
                 </template>
-                <template v-if="displayFields.length > 0 && hasMasterKey" #actions>
+                <template v-if="hasMultipleFields && hasMasterKey" #actions>
                   <UButton
                     size="xs"
                     color="neutral"
@@ -1033,7 +1027,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     <span class="kv-label-top">
                       <code class="kv-key font-mono">{{ field.name }}</code>
                       <span
-                        v-if="field.name === credential.primaryField && displayFields.length > 1"
+                        v-if="hasMultipleFields && field.name === credential.primaryField"
                         class="k-tag"
                       >
                         {{ ct('field.defaultTag') }}
@@ -1051,9 +1045,9 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                     <pre v-else-if="isFieldMultiline(field)" class="k-code-box kv-val-pre">{{
                       revealedValues[field.name]
                     }}</pre>
-                    <span v-else class="kv-val-text" :title="revealedValues[field.name]">
-                      {{ revealedValues[field.name] }}
-                    </span>
+                    <span v-else class="kv-val-text" :title="revealedValues[field.name]">{{
+                      revealedValues[field.name]
+                    }}</span>
                   </div>
 
                   <div class="kv-ops">
@@ -1080,6 +1074,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                       {{ t('common.copy') }}
                     </UButton>
                     <UButton
+                      v-if="hasMultipleFields"
                       size="xs"
                       color="neutral"
                       variant="ghost"

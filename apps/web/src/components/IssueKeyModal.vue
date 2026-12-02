@@ -19,6 +19,7 @@ import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
+import { isImeComposing } from '../keyboard'
 import { countMatchingCredentials } from '../keyFilters'
 import { envDisplayName } from '../labels'
 import { RUNTIME_OPTIONS } from '../runtimes'
@@ -64,6 +65,7 @@ const customEnvError = ref<string | null>(null)
 const customRealmError = ref<string | null>(null)
 const customFocusRealmError = ref<string | null>(null)
 const nameInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
+const nameTouched = ref(false)
 const discardConfirmOpen = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -128,6 +130,7 @@ watch(open, (visible) => {
   }
   issued.value = null
   error.value = null
+  nameTouched.value = false
   discardConfirmOpen.value = false
   customEnv.value = ''
   customRealm.value = ''
@@ -322,7 +325,7 @@ function addFocusRealm(): boolean {
 }
 
 function onCustomSlugEnter(event: KeyboardEvent, commit: () => boolean) {
-  if (event.isComposing) return
+  if (isImeComposing(event)) return
   event.preventDefault()
   commit()
 }
@@ -376,7 +379,11 @@ const validationProblem = computed(() => {
 })
 
 async function submit() {
-  if (saving.value || validationProblem.value) return
+  if (saving.value) return
+  if (validationProblem.value) {
+    nameTouched.value = true
+    return
+  }
   if (!flushPendingCustomSlugs()) {
     error.value =
       customEnvError.value ??
@@ -467,6 +474,8 @@ function closeOnce() {
               :placeholder="t('settings.keys.modal.namePlaceholder')"
               class="w-full"
               :maxlength="KEY_NAME_MAX"
+              @update:model-value="nameTouched = true"
+              @blur="nameTouched = true"
             />
           </UFormField>
 
@@ -761,7 +770,7 @@ function closeOnce() {
     <template #footer>
       <div class="flex w-full flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-muted">
-          {{ !error && validationProblem ? validationProblem : '' }}
+          {{ !error && (nameTouched || editing) && validationProblem ? validationProblem : '' }}
         </span>
         <div class="flex items-center gap-2">
           <UButton color="neutral" variant="ghost" :disabled="saving" @click="requestClose">

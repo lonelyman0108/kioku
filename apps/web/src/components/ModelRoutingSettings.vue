@@ -433,7 +433,6 @@ const slotPanels = computed(() =>
       effort,
       effortDisabled: effortState.disabled,
       effortDisabledReason: effortState.reason,
-      effortWire: effort ? reasoningEffortWireValues[effort] : null,
       probeResult: probe.results[meta.id] ?? null,
     }
   }),
@@ -780,31 +779,15 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             slot.effortHint
           }}</Hint>
         </template>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <USelect
-            :model-value="slot.effort"
-            :items="reasoningSelectItems"
-            value-key="value"
-            :disabled="slot.effortDisabled"
-            :aria-label="t('settings.models.routing.slotEffortAria', { slot: slot.title })"
-            class="w-[15.5rem] max-w-full"
-            @update:model-value="(val) => updateSlotEffort(slot.id, val as ReasoningEffort)"
-          />
-          <span
-            class="k-tag min-h-[30px] gap-1.5 bg-muted px-[9px] py-1"
-            :class="{ 'opacity-60': slot.effortDisabled }"
-          >
-            <UIcon :name="icons.gauge" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-            <span>{{
-              slot.effortWire
-                ? t('settings.models.routing.effortTagWithWire', {
-                    label: reasoningEffortLabels[slot.effort],
-                    wire: slot.effortWire,
-                  })
-                : reasoningEffortLabels[slot.effort]
-            }}</span>
-          </span>
-        </div>
+        <USelect
+          :model-value="slot.effort"
+          :items="reasoningSelectItems"
+          value-key="value"
+          :disabled="slot.effortDisabled"
+          :aria-label="t('settings.models.routing.slotEffortAria', { slot: slot.title })"
+          class="w-[15.5rem] max-w-full"
+          @update:model-value="(val) => updateSlotEffort(slot.id, val as ReasoningEffort)"
+        />
         <p class="mt-1.5 mb-0 text-xs/relaxed text-muted">
           {{
             slot.effortDisabled && slot.effortDisabledReason
@@ -886,7 +869,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             variant="outline"
             :icon="icons.refresh"
             :loading="backfillBusy === 'rebuild'"
-            :disabled="!savedEmbeddingEnabled || dirtyChanges.length > 0"
+            :disabled="!savedEmbeddingEnabled || embeddingChangeNotice !== null"
             :label="
               coverageInfo.missing > 0
                 ? t('settings.models.routing.backfillAction', { count: coverageInfo.missing })
@@ -900,7 +883,11 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
           v-if="coverageInfo.meterPct !== null"
           class="relative h-[5px] overflow-hidden border border-accented bg-(--ui-bg-bright)"
           role="progressbar"
-          :aria-label="t('settings.models.routing.coverageTitle')"
+          :aria-label="
+            coverageInfo.running
+              ? t('settings.models.routing.coverageRunningTitle')
+              : t('settings.models.routing.coverageTitle')
+          "
           aria-valuemin="0"
           aria-valuemax="100"
           :aria-valuenow="coverageInfo.meterPct"
@@ -912,7 +899,7 @@ async function handleBackfillAction(action: 'rebuild' | 'cancel') {
             }"
           />
         </div>
-        <p v-if="dirtyChanges.length > 0" class="m-0 text-xs text-warning">
+        <p v-if="embeddingChangeNotice !== null" class="m-0 text-xs text-warning">
           {{ t('settings.models.routing.saveBeforeBackfill') }}
         </p>
       </section>

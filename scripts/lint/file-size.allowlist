@@ -3,30 +3,30 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 3554 apps/web/src/components/MemoryEditor.vue
 file 3493 apps/server/src/memory/service.ts
-file 3418 apps/web/src/components/ModelUsageSettings.vue
-file 2390 apps/web/src/components/DreamSuggestionCard.vue
+file 3399 apps/web/src/components/MemoryEditor.vue
+file 3238 apps/web/src/components/ModelUsageSettings.vue
+file 2387 apps/web/src/components/DreamSuggestionCard.vue
 file 2306 apps/server/src/extraction/crossMemory.ts
-file 2145 apps/web/src/pages/InboxPage.vue
+file 2132 apps/web/src/pages/InboxPage.vue
 file 1937 apps/server/src/models/client.ts
 file 1816 apps/web/src/components/QuickCaptureModal.vue
-file 1765 apps/web/src/components/CredentialWorkbench.vue
-file 1656 apps/web/src/components/BackgroundTasksIndicator.vue
+file 1760 apps/web/src/components/CredentialWorkbench.vue
+file 1655 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1497 apps/server/src/extraction/capture.ts
 file 1453 apps/server/src/extraction/dream.ts
 file 1444 apps/server/src/models/store.ts
 file 1316 apps/web/src/components/SingleTidyDrawer.vue
 file 1302 apps/server/src/extraction/dreamPrompt.ts
 file 1271 apps/server/src/routes/modelUsage.ts
-file 1268 apps/web/src/components/DataTransferPanel.vue
+file 1267 apps/web/src/components/DataTransferPanel.vue
 file 1260 apps/web/src/components/ModelLibrarySettings.vue
 
 # Vue 组件 <style> > 250 行
-vue-style 917 apps/web/src/components/ModelUsageSettings.vue
-vue-style 785 apps/web/src/components/MemoryEditor.vue
-vue-style 498 apps/web/src/components/BackgroundTasksIndicator.vue
+vue-style 842 apps/web/src/components/ModelUsageSettings.vue
+vue-style 739 apps/web/src/components/MemoryEditor.vue
+vue-style 496 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 360 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 298 apps/web/src/components/CredentialWorkbench.vue
-vue-style 264 apps/web/src/components/MemoryContent.vue
+vue-style 263 apps/web/src/components/MemoryContent.vue
 vue-style 260 apps/web/src/components/ui/DiffViewer.vue

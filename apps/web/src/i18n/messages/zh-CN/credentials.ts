@@ -41,6 +41,8 @@ export const zhCNCredentialsMessages = {
   'credentials.empty.selectTitle': '选择或新建一条凭据',
   'credentials.empty.selectDesc':
     '从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，记忆正文只写占位符。',
+  'credentials.notFound.title': '未找到凭据',
+  'credentials.notFound.desc': '未找到标识为 {slug} 的凭据，可能已删除或标识有误。',
 
   'credentials.deleteModal.title': '删除凭据 {slug}？',
   'credentials.deleteModal.action': '删除凭据',

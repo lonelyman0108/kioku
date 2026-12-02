@@ -66,6 +66,7 @@ import { t } from '../i18n'
 import type { zhCNSettingsTransferMessages } from '../i18n/messages/zh-CN/settings/transfer'
 import { icons } from '../icons'
 import { bootModeLabels, envDisplayName } from '../labels'
+import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { runtimeName } from '../runtimes'
 import { formatTime } from '../time'
 import {
@@ -101,6 +102,7 @@ type ExportMode = 'json' | 'encrypted' | 'markdown'
 const exportMode = ref<ExportMode>('json')
 const exportPassphrase = ref('')
 const exportPassphraseConfirm = ref('')
+const exportPassphraseConfirmBlurred = ref(false)
 const showExportPassphrase = ref(false)
 const showExportPassphraseConfirm = ref(false)
 const exporting = ref<ExportMode | null>(null)
@@ -109,51 +111,51 @@ const exportError = ref<string | null>(null)
 watch(hasMasterKey, (ok) => {
   if (!ok && exportMode.value === 'encrypted') exportMode.value = 'json'
 })
-
 watch(exportMode, () => {
   exportError.value = null
-  showExportPassphrase.value = false
-  showExportPassphraseConfirm.value = false
+  showExportPassphrase.value = showExportPassphraseConfirm.value = false
+  exportPassphraseConfirmBlurred.value = false
+})
+watch(exportPassphraseConfirm, (val) => {
+  if (!val) exportPassphraseConfirmBlurred.value = false
 })
 
 const includeExportCreds = computed(() => exportMode.value === 'encrypted')
-
+const exportPassphraseHelp = computed(() => {
+  const remaining = remainingMinLength(exportPassphrase.value, TRANSFER_PASSPHRASE_MIN)
+  return remaining > 0
+    ? tt('exportPassphraseRemaining', { min: TRANSFER_PASSPHRASE_MIN, count: remaining })
+    : tt('exportPassphraseHelp', { min: TRANSFER_PASSPHRASE_MIN })
+})
 const exportPassphraseMismatch = computed(
   () =>
     includeExportCreds.value &&
-    exportPassphraseConfirm.value.length > 0 &&
-    exportPassphrase.value !== exportPassphraseConfirm.value,
+    shouldShowConfirmMismatch(
+      exportPassphrase.value,
+      exportPassphraseConfirm.value,
+      exportPassphraseConfirmBlurred.value,
+    ),
 )
-
 const exportPassphraseIssue = computed(() => {
   if (!includeExportCreds.value) return null
   if (exportPassphrase.value.length < TRANSFER_PASSPHRASE_MIN) {
     return tt('passphraseTooShort', { min: TRANSFER_PASSPHRASE_MIN })
   }
-  if (exportPassphrase.value !== exportPassphraseConfirm.value) {
-    return tt('passphraseMismatch')
-  }
-  return null
+  return exportPassphrase.value !== exportPassphraseConfirm.value ? tt('passphraseMismatch') : null
 })
 
 const exportModeCards = computed(() => {
-  const mode = (
-    value: ExportMode,
-    titleKey: TransferKey,
-    descKey: TransferKey,
-    icon: string,
-    disabled = false,
-  ) => ({ value, title: tt(titleKey), desc: tt(descKey), icon, disabled })
+  const m = (v: ExportMode, tk: TransferKey, dk: TransferKey, icon: string, disabled = false) => ({
+    value: v,
+    title: tt(tk),
+    desc: tt(dk),
+    icon,
+    disabled,
+  })
   return [
-    mode('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
-    mode(
-      'encrypted',
-      'modeEncryptedTitle',
-      'modeEncryptedDesc',
-      icons.fileLock,
-      !hasMasterKey.value,
-    ),
-    mode('markdown', 'modeMarkdownTitle', 'modeMarkdownDesc', icons.fileDown),
+    m('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
+    m('encrypted', 'modeEncryptedTitle', 'modeEncryptedDesc', icons.fileLock, !hasMasterKey.value),
+    m('markdown', 'modeMarkdownTitle', 'modeMarkdownDesc', icons.fileDown),
   ]
 })
 
@@ -192,10 +194,9 @@ async function runExport() {
           : 'kioku-export.json'
     saveFile(blob, filename ?? fallback)
     if (withCreds) {
-      exportPassphrase.value = ''
-      exportPassphraseConfirm.value = ''
-      showExportPassphrase.value = false
-      showExportPassphraseConfirm.value = false
+      exportPassphrase.value = exportPassphraseConfirm.value = ''
+      showExportPassphrase.value = showExportPassphraseConfirm.value = false
+      exportPassphraseConfirmBlurred.value = false
     }
     toast.add({
       title: withCreds ? tt('exportedEncryptedToast') : tt('exportedToast'),
@@ -693,10 +694,7 @@ const previewSummaryStats = computed(() => {
 
       <template v-if="includeExportCreds">
         <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField
-            :label="tt('exportPassphraseLabel')"
-            :help="tt('exportPassphraseHelp', { min: TRANSFER_PASSPHRASE_MIN })"
-          >
+          <UFormField :label="tt('exportPassphraseLabel')" :help="exportPassphraseHelp">
             <div class="k-input-row">
               <UInput
                 v-model="exportPassphrase"
@@ -726,6 +724,7 @@ const previewSummaryStats = computed(() => {
                 :placeholder="tt('confirmPassphrasePlaceholder')"
                 autocomplete="new-password"
                 class="min-w-0 flex-1"
+                @blur="exportPassphraseConfirmBlurred = true"
               />
               <UButton
                 v-bind="

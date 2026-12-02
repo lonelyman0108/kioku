@@ -3,6 +3,7 @@ import type { SetupStatus } from '@kioku/contracts'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import PropertyList from '../components/ui/PropertyList.vue'
@@ -25,7 +26,9 @@ const target = computed(() => retryTarget(route.query.next))
 const status = ref<SetupStatus | null>(null)
 const checkedAt = ref<string | null>(null)
 const checking = ref(false)
+const checkError = ref<string | null>(null)
 let timer: ReturnType<typeof setTimeout> | null = null
+let unmounted = false
 
 const facts = computed(() => {
   const db = status.value?.database
@@ -45,10 +48,15 @@ const facts = computed(() => {
 })
 
 async function check() {
-  if (timer) clearTimeout(timer)
+  if (checking.value) return
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
   checking.value = true
   try {
     status.value = await api.setupStatus()
+    checkError.value = null
     checkedAt.value = new Date().toISOString()
     if (status.value.database.state !== 'unavailable') {
       // 接上了（或者变成了要初始化）：让守卫重新判断
@@ -56,16 +64,17 @@ async function check() {
       await router.replace(target.value)
       return
     }
-  } catch {
-    // 服务本身也连不上：下一轮再问，守卫会带到连接失败页
+  } catch (err) {
+    checkError.value = err instanceof ApiError ? err.message : t('auth.dbUnavailable.checkFailed')
   } finally {
     checking.value = false
   }
-  timer = setTimeout(() => void check(), POLL_MS)
+  if (!unmounted) timer = setTimeout(() => void check(), POLL_MS)
 }
 
 onMounted(check)
 onBeforeUnmount(() => {
+  unmounted = true
   if (timer) clearTimeout(timer)
 })
 </script>
@@ -80,7 +89,19 @@ onBeforeUnmount(() => {
         {{ t('auth.dbUnavailable.troubleshoot', { hint: lockedHint(status.database.source) }) }}
       </p>
     </div>
-    <UButton class="mt-5" size="lg" block :icon="icons.refresh" :loading="checking" @click="check">
+    <p v-if="checkError" class="mt-3 flex items-start gap-1.5 text-error" role="alert">
+      <UIcon :name="icons.error" class="mt-[3px] inline-block size-4 shrink-0" aria-hidden="true" />
+      <span>{{ checkError }}</span>
+    </p>
+    <UButton
+      class="mt-5"
+      size="lg"
+      block
+      :icon="icons.refresh"
+      :loading="checking"
+      :disabled="checking"
+      @click="check"
+    >
       {{ t('auth.dbUnavailable.recheck') }}
     </UButton>
     <p v-if="checkedAt" class="mt-2 flex items-center gap-1.5 text-muted" role="status">
