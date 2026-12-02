@@ -7,6 +7,7 @@ import {
 } from '@kioku/contracts'
 import { computed } from 'vue'
 
+import { useNow } from '../composables/useNow'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { bootModeLabels, envDisplayName } from '../labels'
@@ -24,12 +25,13 @@ const props = withDefaults(
     episodeState?: EpisodeState | null
     selectedId: string | null
     linkedTitles?: Readonly<Record<string, string>> | null
+    now?: Date
     batchMode: boolean
     batchEligible: boolean
     batchSelected: boolean
     batchAtMax: boolean
   }>(),
-  { episodeState: null, linkedTitles: null },
+  { episodeState: null, linkedTitles: null, now: undefined },
 )
 
 const emit = defineEmits<{
@@ -51,10 +53,17 @@ const isGlobalEntry = computed(
     !props.item.runtimes.length,
 )
 
+const fallbackNow = useNow(
+  30_000,
+  computed(() => props.now === undefined),
+)
+const currentNow = computed(() => props.now ?? fallbackNow.value)
+
 const entryBootChars = computed(() => (props.item.charCount ?? 0) + props.item.title.length)
 const bootMode = computed(() => effectiveBootMode(props.item))
 const batchIneligible = computed(() => props.batchMode && !props.batchEligible)
-const expired = computed(() => isExpired(props.item.validTo))
+const expired = computed(() => isExpired(props.item.validTo, currentNow.value))
+const relativeUpdatedAt = computed(() => formatRelative(props.item.updatedAt, currentNow.value))
 
 const showEpisodeDreamState = computed(
   () =>
@@ -198,7 +207,7 @@ const rowCharsLabel = computed(() =>
           :datetime="item.updatedAt"
           :title="formatTime(item.updatedAt)"
         >
-          {{ formatRelative(item.updatedAt) }}
+          {{ relativeUpdatedAt }}
         </time>
       </span>
 

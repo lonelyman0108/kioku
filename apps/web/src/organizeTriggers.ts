@@ -14,7 +14,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from './i18n'
 import { icons } from './icons'
-import { bootModeLabels, dreamModeLabels } from './labels'
+import { bootModeLabels, dreamKindLabels, dreamModeLabels } from './labels'
 import { baseEntryOfSuggestion, computeSuggestionIntegrity, hasSecretWarnings } from './organize'
 
 export const STANDARD_CATCHUP_MENU_THRESHOLD = 48
@@ -393,4 +393,64 @@ export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
           ? 'organize.inbox.impactTidyFallback'
           : 'organize.inbox.impactUpdateFallback',
       )
+}
+
+export interface PendingInboxActionConfirm {
+  kind: 'dismiss_single' | 'batch_dismiss' | 'batch_apply_all_safe'
+  tone: 'error' | 'primary'
+  title: string
+  action: string
+  icon: string
+  consequences: string[]
+  suggestionId?: string
+  targets?: DreamSuggestionView[]
+}
+
+export function buildDismissSuggestionConfirm(s: DreamSuggestionView): PendingInboxActionConfirm {
+  return {
+    kind: 'dismiss_single',
+    tone: 'error',
+    title: t('organize.inbox.confirmDismissTitle'),
+    action: t('organize.inbox.actionDismissSuggestion'),
+    icon: icons.cancel,
+    suggestionId: s.id,
+    consequences: [
+      t('organize.inbox.confirmDismissTarget', {
+        title: suggestionTargetTitle(s),
+        kind: dreamKindLabels[s.kind],
+      }),
+      t('organize.inbox.confirmDismissConsequence1'),
+      t('organize.inbox.confirmDismissNoUndo'),
+    ],
+  }
+}
+
+export function buildBatchDismissConfirm(count: number): PendingInboxActionConfirm {
+  return {
+    kind: 'batch_dismiss',
+    tone: 'error',
+    title: t('organize.inbox.confirmBatchDismissTitle', { count }),
+    action: t('organize.inbox.actionDismissCount', { count }),
+    icon: icons.cancel,
+    consequences: [
+      t('organize.inbox.confirmBatchDismissConsequence1', { count }),
+      t('organize.inbox.confirmDismissNoUndo'),
+    ],
+  }
+}
+
+export function buildBatchApplyConfirm(targets: DreamSuggestionView[]): PendingInboxActionConfirm {
+  const count = targets.length
+  return {
+    kind: 'batch_apply_all_safe',
+    tone: 'primary',
+    title: t('organize.inbox.confirmBatchApplyTitle', { count }),
+    action: t('organize.inbox.actionBatchApplyCount', { count }),
+    icon: icons.listChecks,
+    targets,
+    consequences: [
+      t('organize.inbox.confirmBatchApplyConsequence1', { count }),
+      t('organize.inbox.confirmBatchApplyConsequence2'),
+    ],
+  }
 }

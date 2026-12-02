@@ -235,4 +235,9 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.deleteSoftTitle': '移入回收站？',
   'memories.editor.deletePermanentConsequence': '正文、历史记录与关联链接将被永久清除，无法恢复。',
   'memories.editor.deleteSoftConsequence': '移入回收站后不再参与召回与启动加载。',
+  'memories.editor.notFoundTitle': '未找到该记忆',
+  'memories.editor.notFoundDesc':
+    '短 ID {shortId} 对应的记忆可能已彻底删除，或正文中的双链指向无效目标。',
+  'memories.editor.backToPrevious': '返回上一条',
+  'memories.editor.openHygieneCheck': '打开结构检查',
 } as const
