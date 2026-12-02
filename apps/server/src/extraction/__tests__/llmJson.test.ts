@@ -31,6 +31,7 @@ describe('llmJson 提取与模型输出净化工具', () => {
     expect(sanitizeLlmPlainText('标题 {{cred:db}} <b>ok</b>', 80, { stripAngles: true })).toBe(
       '标题 bok/b',
     )
+    expect(sanitizeLlmPlainText('{{CRE<>D:prod-db}}', 80, { stripAngles: true })).toBeNull()
     expect(sanitizeLlmPlainText(123, 80)).toBeNull()
   })
 

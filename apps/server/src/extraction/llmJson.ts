@@ -98,7 +98,7 @@ export function sanitizeLlmPlainText(
     .replace(CRED_PREFIX_STRIP_RE, '')
     .replace(CONTROL_CHAR_RE, ' ')
   const normalized = options.stripAngles ? inlineText(stripped) : oneLine(stripped)
-  if (normalized.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return null
+  if (normalized.toLowerCase().includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return null
   return clipChars(normalized, maxChars).trim()
 }
 
