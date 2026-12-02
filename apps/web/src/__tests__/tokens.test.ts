@@ -7,6 +7,7 @@ import { theme } from '../theme'
 
 // 令牌写在 CSS 里，直接读文件核对对比度、色阶与零圆角约束
 const css = readFileSync(new URL('../assets/css/main.css', import.meta.url), 'utf8')
+const primitivesCss = readFileSync(new URL('../assets/css/primitives.css', import.meta.url), 'utf8')
 
 function block(selector: string): Record<string, string> {
   const start = css.indexOf(`\n${selector} {`)
@@ -81,9 +82,12 @@ describe('两套主题的令牌', () => {
   it('圆角归零且阴影清空', () => {
     expect(light['--ui-radius']).toMatch(/^0(rem|px)?$/)
     expect(css).toContain('--shadow-*: initial;')
+    expect(theme.switch.slots.base).toContain('rounded-none')
+    expect(theme.switch.slots.thumb).toContain('rounded-none')
   })
 
   for (const [name, t] of Object.entries(themes)) {
+    const isLight = name === '浅色'
     describe(name, () => {
       it('文字在页面底色上过 4.5:1', () => {
         for (const token of [
@@ -97,8 +101,14 @@ describe('两套主题的令牌', () => {
         }
       })
 
-      it('次级文字在悬停底色上过 4.5:1', () => {
+      it('次级文字与主题标签 # 号在悬停底色上过 4.5:1', () => {
+        expect(primitivesCss).toMatch(/\.k-tag-topic-hash\s*\{[^}]*color:\s*var\(--ui-text-muted\)/)
         expect(contrast(t['--ui-text-muted'], t['--ui-bg-elevated'])).toBeGreaterThanOrEqual(4.5)
+      })
+
+      it('控件加强描边在页面与亮纸底色上过 3:1', () => {
+        expect(contrast(t['--ui-border-accented'], t['--ui-bg'])).toBeGreaterThanOrEqual(3)
+        expect(contrast(t['--ui-border-accented'], t['--ui-bg-bright'])).toBeGreaterThanOrEqual(3)
       })
 
       it('选中行与反色按钮上的文字过 4.5:1', () => {
@@ -118,7 +128,7 @@ describe('两套主题的令牌', () => {
         expect(contrast(hovered, t['--ui-bg-elevated'])).toBeGreaterThanOrEqual(3)
       })
 
-      it('变更对比底色与词级高亮上的正文过 4.5:1', () => {
+      it('变更对比底色、删除行号、部分失败状态与词级高亮上的文字过 4.5:1', () => {
         expect(contrast(t['--ui-text-highlighted'], t['--ui-diff-add-bg'])).toBeGreaterThanOrEqual(
           4.5,
         )
@@ -129,7 +139,13 @@ describe('两套主题的令牌', () => {
         expect(
           contrast(t['--ui-text-highlighted'], t['--ui-diff-del-mark']),
         ).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(t['--ui-diff-del-ln'], t['--ui-diff-del-gutter'])).toBeGreaterThanOrEqual(
+          4.5,
+        )
         expect(contrast(t['--ui-diff-hunk-fg'], t['--ui-diff-hunk-bg'])).toBeGreaterThanOrEqual(4.5)
+        const warningHex = scale('ochre', isLight ? 500 : 400)
+        const partialBg = over(warningHex, 0.06, t['--ui-bg-elevated'])
+        expect(contrast(t['--ui-status-partial-fg'], partialBg)).toBeGreaterThanOrEqual(4.5)
       })
     })
   }

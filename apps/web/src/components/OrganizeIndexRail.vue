@@ -672,7 +672,7 @@ function openFailureDetailsPopover() {
   color: var(--ui-error);
 }
 .rail-status.is-partial .status-lead.is-error {
-  color: var(--ui-warning);
+  color: var(--ui-status-partial-fg);
 }
 .status-sq {
   display: inline-block;

@@ -5,6 +5,7 @@ import inputMenuDefaultTheme from '#build/ui/input-menu'
 import popoverDefaultTheme from '#build/ui/popover'
 import selectDefaultTheme from '#build/ui/select'
 import selectMenuDefaultTheme from '#build/ui/select-menu'
+import switchDefaultTheme from '#build/ui/switch'
 import { tv } from '@nuxt/ui/utils/tv'
 import { describe, expect, it } from 'vitest'
 
@@ -177,5 +178,15 @@ describe('全站全局视觉令牌与主题基线约束', () => {
 
     const popContent = resolveSlots(popoverTv).content!()
     expect(popContent).toContain('ring-rule')
+
+    const switchTv = tv({
+      extend: tv(switchDefaultTheme),
+      ...theme.switch,
+    } as Parameters<typeof tv>[0])
+    const sw = resolveSlots(switchTv)
+    expect(sw.base!()).toContain('rounded-none')
+    expect(sw.base!()).not.toContain('rounded-full')
+    expect(sw.thumb!()).toContain('rounded-none')
+    expect(sw.thumb!()).not.toContain('rounded-full')
   })
 })

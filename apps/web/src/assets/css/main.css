@@ -140,7 +140,7 @@
   --ui-text-inverted: #f1efe4;
   --ui-border: #d6d3c2;
   --ui-border-muted: #e0ddcd;
-  --ui-border-accented: #b9b6a4;
+  --ui-border-accented: #878576;
   --ui-border-inverted: #2a2b26;
 
   /* 变更对比纸墨底色与词级高亮 */
@@ -149,9 +149,11 @@
   --ui-diff-add-mark: #bad8c4;
   --ui-diff-del-bg: #f3e2dc;
   --ui-diff-del-gutter: #ebd1c8;
+  --ui-diff-del-ln: #8c3823;
   --ui-diff-del-mark: #e5b7a7;
   --ui-diff-hunk-bg: #e4e9ec;
   --ui-diff-hunk-fg: #2f5364;
+  --ui-status-partial-fg: #6a4e10;
 }
 
 .dark {
@@ -178,7 +180,7 @@
   --ui-text-inverted: #14181b;
   --ui-border: #2b3135;
   --ui-border-muted: #252b2e;
-  --ui-border-accented: #4a5054;
+  --ui-border-accented: #666d72;
   --ui-border-inverted: #e3e4dd;
 
   /* 变更对比深色墨面底色与词级高亮 */
@@ -187,9 +189,11 @@
   --ui-diff-add-mark: #2a4c39;
   --ui-diff-del-bg: #2e1c18;
   --ui-diff-del-gutter: #3c231e;
+  --ui-diff-del-ln: #e88b6e;
   --ui-diff-del-mark: #5a2c22;
   --ui-diff-hunk-bg: #1a262d;
   --ui-diff-hunk-fg: #94bacd;
+  --ui-status-partial-fg: #d8b56b;
 }
 
 @layer base {

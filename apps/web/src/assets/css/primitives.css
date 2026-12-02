@@ -92,7 +92,7 @@
 
   .k-tag-topic-hash {
     flex: none;
-    color: var(--ui-text-dimmed);
+    color: var(--ui-text-muted);
   }
 
   .k-tag-topic-text {
