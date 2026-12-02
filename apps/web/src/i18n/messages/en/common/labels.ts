@@ -108,27 +108,6 @@ export const enCommonLabelsMessages = {
   'labels.bootModeDesc.full':
     'Injects full content at startup; ideal for short cross-session rules (under 1,200 chars)',
 
-  'labels.credentialKind.login': 'Login',
-  'labels.credentialKind.api': 'API credential',
-  'labels.credentialKind.database': 'Database',
-  'labels.credentialKind.ssh': 'SSH key',
-  'labels.credentialKind.secret': 'Single secret',
-
-  'labels.credentialField.url': 'Connection URL',
-  'labels.credentialField.host': 'Host',
-  'labels.credentialField.port': 'Port',
-  'labels.credentialField.database': 'Database',
-  'labels.credentialField.username': 'Username',
-  'labels.credentialField.password': 'Password',
-  'labels.credentialField.recovery_codes': 'Recovery codes',
-  'labels.credentialField.endpoint': 'Endpoint URL',
-  'labels.credentialField.token': 'Access token',
-  'labels.credentialField.api_secret': 'Signing secret',
-  'labels.credentialField.public_key': 'Public key',
-  'labels.credentialField.private_key': 'Private key',
-  'labels.credentialField.passphrase': 'Passphrase',
-  'labels.credentialField.value': 'Secret value',
-
   'labels.modelKind.chat_llm': 'Chat model',
   'labels.modelKind.embedding': 'Embedding model',
 

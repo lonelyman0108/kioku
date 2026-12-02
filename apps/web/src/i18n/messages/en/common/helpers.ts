@@ -60,7 +60,6 @@ export const enCommonHelpersMessages = {
   'titleHint.editLog':
     'Title includes a date; keep a stable topic name and put update notes in the change summary',
 
-  'credentialsHelper.plainLoading': 'Loading non-sensitive fields; wait before saving',
   'credentialsHelper.duplicateField': 'Duplicate field key {name}',
   'credentialsHelper.invalidFieldName': 'Invalid field key format',
   'credentialsHelper.missingNewFieldValue': 'Enter a value for new field {name}',

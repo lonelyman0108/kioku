@@ -56,7 +56,6 @@ export const zhTWCommonHelpersMessages = {
   'titleHint.tooLong': '標題共 {length} 字（建議 {max} 字以內，保持簡短穩定）',
   'titleHint.editLog': '標題包含日期，建議保持穩定主題名稱，改動記錄寫入變更說明',
 
-  'credentialsHelper.plainLoading': '正在讀取非敏感欄位，請稍候儲存',
   'credentialsHelper.duplicateField': '欄位鍵名 {name} 重複',
   'credentialsHelper.invalidFieldName': '欄位鍵名格式有誤',
   'credentialsHelper.missingNewFieldValue': '請填寫新增欄位 {name} 的值',

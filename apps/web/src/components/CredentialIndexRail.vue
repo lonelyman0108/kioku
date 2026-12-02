@@ -63,7 +63,7 @@ export function buildCredentialRealmSlice(
 </script>
 
 <script setup lang="ts">
-import { getCredentialKindLabel, type CredentialKind, type CredentialMeta } from '@kioku/contracts'
+import type { CredentialMeta } from '@kioku/contracts'
 import { computed, ref } from 'vue'
 
 import {
@@ -71,41 +71,22 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
 } from '../credentials'
-import { activeLocale, t } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
-import { CREDENTIAL_KIND_ORDER, credentialKindIcons } from '../labels'
-
-const kindLabel = (kind: CredentialKind) => getCredentialKindLabel(kind, activeLocale.value)
 
 const props = defineProps<{
-  kindFilter: 'all' | CredentialKind
   realmFilter: string
   items: readonly CredentialMeta[]
   knownRealms: readonly string[]
 }>()
 
 const emit = defineEmits<{
-  'update:kindFilter': [value: 'all' | CredentialKind]
   'update:realmFilter': [value: string]
 }>()
 
 const realmsExpanded = ref(false)
 
 const totalCount = computed(() => props.items.length)
-
-const countByKind = computed<Record<CredentialKind, number>>(() => {
-  const counts: Record<CredentialKind, number> = {
-    login: 0,
-    api: 0,
-    database: 0,
-    ssh: 0,
-    secret: 0,
-  }
-  for (const item of props.items) {
-    counts[item.kind] = (counts[item.kind] ?? 0) + 1
-  }
-  return counts
-})
 
 const realmSlice = computed(() =>
   buildCredentialRealmSlice(
@@ -126,11 +107,6 @@ const genericOnlyCount = computed(
       .length,
 )
 
-function selectKind(next: 'all' | CredentialKind) {
-  emit('update:kindFilter', next)
-  if (next === 'all') emit('update:realmFilter', CREDENTIAL_REALM_ALL)
-}
-
 function toggleRealm(next: string) {
   emit('update:realmFilter', props.realmFilter === next ? CREDENTIAL_REALM_ALL : next)
 }
@@ -139,15 +115,13 @@ function toggleRealm(next: string) {
 <template>
   <aside class="k-index-rail" :aria-label="t('credentials.rail.ariaLabel')">
     <div class="k-rail-scroll">
-      <nav class="k-tree-group" :aria-label="t('credentials.rail.filterByKindAria')">
+      <nav class="k-tree-group" :aria-label="t('credentials.rail.overviewAria')">
         <button
           type="button"
           class="k-tree-item"
-          :class="{ 'is-active': kindFilter === 'all' && realmFilter === CREDENTIAL_REALM_ALL }"
-          :aria-current="
-            kindFilter === 'all' && realmFilter === CREDENTIAL_REALM_ALL ? 'page' : undefined
-          "
-          @click="selectKind('all')"
+          :class="{ 'is-active': realmFilter === CREDENTIAL_REALM_ALL }"
+          :aria-current="realmFilter === CREDENTIAL_REALM_ALL ? 'page' : undefined"
+          @click="emit('update:realmFilter', CREDENTIAL_REALM_ALL)"
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.credentials" class="k-icon-14 k-icon-muted" aria-hidden="true" />
@@ -155,28 +129,6 @@ function toggleRealm(next: string) {
           </span>
           <span class="k-count">{{ totalCount }}</span>
         </button>
-
-        <div class="k-tree-branch" role="group" :aria-label="t('credentials.rail.kindsGroupAria')">
-          <button
-            v-for="kind in CREDENTIAL_KIND_ORDER"
-            :key="kind"
-            type="button"
-            class="k-tree-item k-tree-l1"
-            :class="{ 'is-active': kindFilter === kind }"
-            :aria-current="kindFilter === kind ? 'page' : undefined"
-            @click="selectKind(kind)"
-          >
-            <span class="k-tree-lead">
-              <UIcon
-                :name="credentialKindIcons[kind]"
-                class="k-icon-13 k-icon-muted"
-                aria-hidden="true"
-              />
-              <span class="k-truncate">{{ kindLabel(kind) }}</span>
-            </span>
-            <span class="k-count">{{ countByKind[kind] }}</span>
-          </button>
-        </div>
       </nav>
 
       <div class="k-rail-divider" aria-hidden="true" />
