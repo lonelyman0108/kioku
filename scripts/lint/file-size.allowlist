@@ -6,7 +6,7 @@
 file 4155 apps/web/src/components/DreamSuggestionCard.vue
 file 4139 apps/web/src/components/MemoryEditor.vue
 file 3606 apps/server/src/memory/service.ts
-file 3455 apps/web/src/components/ModelUsageSettings.vue
+file 3437 apps/web/src/components/ModelUsageSettings.vue
 file 2307 apps/server/src/extraction/crossMemory.ts
 file 2226 apps/web/src/components/CredentialWorkbench.vue
 file 2202 apps/web/src/pages/InboxPage.vue
@@ -23,11 +23,11 @@ file 1276 apps/web/src/components/DataTransferPanel.vue
 file 1265 apps/web/src/components/ModelLibrarySettings.vue
 
 # Vue 组件 <style> > 250 行
-vue-style 923 apps/web/src/components/ModelUsageSettings.vue
+vue-style 917 apps/web/src/components/ModelUsageSettings.vue
 vue-style 905 apps/web/src/components/MemoryEditor.vue
 vue-style 783 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 501 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 409 apps/web/src/components/CredentialWorkbench.vue
 vue-style 271 apps/web/src/pages/InboxPage.vue
-vue-style 270 apps/web/src/components/ui/DiffViewer.vue
+vue-style 265 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue

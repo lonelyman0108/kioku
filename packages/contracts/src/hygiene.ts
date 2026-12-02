@@ -423,7 +423,18 @@ export function lintEntryHygiene(
   return warnings
 }
 
-export function isTitleDirty(title: string): boolean {
+export const DIRTY_TITLE_REASONS = ['too_long', 'has_date'] as const
+export const DirtyTitleReason = z.enum(DIRTY_TITLE_REASONS)
+export type DirtyTitleReason = z.infer<typeof DirtyTitleReason>
+
+export function getDirtyTitleReasons(title: string): DirtyTitleReason[] {
   const trimmed = title.trim()
-  return trimmed.length > ENTRY_TITLE_RECOMMENDED_MAX || TITLE_DATE_RE.test(trimmed)
+  const reasons: DirtyTitleReason[] = []
+  if (trimmed.length > ENTRY_TITLE_RECOMMENDED_MAX) reasons.push('too_long')
+  if (TITLE_DATE_RE.test(trimmed)) reasons.push('has_date')
+  return reasons
+}
+
+export function isTitleDirty(title: string): boolean {
+  return getDirtyTitleReasons(title).length > 0
 }

@@ -27,6 +27,7 @@ import { api } from '../api/endpoints'
 import BootPreviewDrawer from '../components/BootPreviewDrawer.vue'
 import ConsequenceModal from '../components/ConsequenceModal.vue'
 import CreateMemoryModal from '../components/CreateMemoryModal.vue'
+import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
 import MemoryEditor from '../components/MemoryEditor.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
 import MemoryList, { type EpisodeBatchAction } from '../components/MemoryList.vue'
@@ -158,6 +159,7 @@ const createInitialScope = computed(() => ({
 const createOpen = ref(false)
 const captureOpen = ref(false)
 const bootPreviewOpen = ref(false)
+const hygieneOpen = ref(false)
 const railOpen = ref(false)
 const captureDraft = ref('')
 const fullscreen = ref(false)
@@ -588,6 +590,7 @@ function hasOpenOverlay(): boolean {
     createOpen.value ||
     captureOpen.value ||
     bootPreviewOpen.value ||
+    hygieneOpen.value ||
     railOpen.value ||
     pendingBatch.value !== null
   ) {
@@ -686,6 +689,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
         @update:project="(v) => setFilter('project', v)"
         @update:realm="(v) => setFilter('realm', v)"
         @update:runtime="(v) => setFilter('runtime', v)"
+        @open-hygiene="(closeRail(), (hygieneOpen = true))"
         @preview-boot="(closeRail(), (bootPreviewOpen = true))"
       />
     </template>
@@ -789,6 +793,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
       @open-entry="openEntryFromCapture"
     />
     <BootPreviewDrawer v-model:open="bootPreviewOpen" :facets="facets" @select="select" />
+    <HygieneSweepDrawer v-model:open="hygieneOpen" @applied="invalidateEntries" />
     <ConsequenceModal
       :open="pendingBatchModal !== null"
       :tone="pendingBatchModal?.tone ?? 'primary'"

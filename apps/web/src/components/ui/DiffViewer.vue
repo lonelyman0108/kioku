@@ -820,14 +820,9 @@ defineExpose({
 :is(.row-remove .cell-ln, .cell-ln.cell-remove) {
   --diff-cell-bg: var(--ui-diff-del-gutter);
   border-right-color: var(--ui-diff-del-mark);
+  color: var(--ui-diff-del-ln);
 }
-:is(
-  .stat-del,
-  .row-remove .cell-ln,
-  .cell-ln.cell-remove,
-  .row-remove .cell-sign,
-  .cell-sign.cell-remove
-) {
+:is(.stat-del, .row-remove .cell-sign, .cell-sign.cell-remove) {
   color: var(--ui-error);
 }
 :is(.row-remove .cell-code, .cell-code.cell-remove) {

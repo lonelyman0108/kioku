@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   extractLegacyRefs,
+  getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
   isTitleDirty,
   lintEntryHygiene,
@@ -63,6 +64,12 @@ describe('entry hygiene helpers', () => {
     expect(isTitleDirty('家庭网络架构总览（2026-09-16 更新）')).toBe(true)
     expect(isTitleDirty('Redis 集群（迁移方案）')).toBe(false)
     expect(isTitleDirty('家庭网络架构总览')).toBe(false)
+    expect(getDirtyTitleReasons('家庭网络架构总览')).toEqual([])
+    expect(getDirtyTitleReasons('家庭网络架构总览（2026-09-16 更新）')).toEqual(['has_date'])
+    expect(getDirtyTitleReasons('超长标题'.repeat(10))).toEqual(['too_long'])
+    expect(
+      getDirtyTitleReasons('生产发布排障复盘记录与网络拓扑变更说明（2026-04-01 更新）'),
+    ).toEqual(['too_long', 'has_date'])
   })
 
   it('emits structured soft warnings for dirty titles, changelogs, missing summary and shrink', () => {

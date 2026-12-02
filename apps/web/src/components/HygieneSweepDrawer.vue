@@ -37,6 +37,8 @@ const report = computed<HygieneSweepPreviewResponse | null>(() => previewQuery.d
 const candidates = computed<HygieneSweepCandidate[]>(
   () => report.value?.deterministicCandidates ?? [],
 )
+const dirtyTitles = computed(() => report.value?.dirtyTitles ?? [])
+const dirtyTitleCount = computed(() => report.value?.dirtyTitleCount ?? dirtyTitles.value.length)
 const suspectTruncated = computed(() => report.value?.suspectTruncated ?? [])
 const brokenLinks = computed(() => report.value?.brokenLinks ?? [])
 
@@ -49,6 +51,7 @@ const previewLoading = ref<Record<string, boolean>>({})
 const previewDiffs = ref<Record<string, { before: string; after: string }>>({})
 const previewErrors = ref<Record<string, string>>({})
 const candidatesSectionRef = ref<HTMLElement | null>(null)
+const dirtyTitlesSectionRef = ref<HTMLElement | null>(null)
 const truncatedSectionRef = ref<HTMLElement | null>(null)
 const brokenLinksSectionRef = ref<HTMLElement | null>(null)
 let previewEpoch = 0
@@ -206,6 +209,7 @@ const isClean = computed(
   () =>
     Boolean(report.value) &&
     candidates.value.length === 0 &&
+    dirtyTitles.value.length === 0 &&
     suspectTruncated.value.length === 0 &&
     brokenLinks.value.length === 0,
 )
@@ -228,10 +232,10 @@ async function applySelected() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['entries'] }),
       queryClient.invalidateQueries({ queryKey: ['inbox'] }),
-      ...res.appliedShortIds.flatMap((sid) => [
-        queryClient.invalidateQueries({ queryKey: ['entry', sid] }),
+      queryClient.invalidateQueries({ queryKey: ['entry'] }),
+      ...res.appliedShortIds.map((sid) =>
         queryClient.invalidateQueries({ queryKey: ['entry-history', sid] }),
-      ]),
+      ),
       previewQuery.refetch(),
     ])
     emit('applied')
@@ -312,13 +316,27 @@ async function applySelected() {
             </span>
             <span class="stat-val">{{ t('organize.hygiene.countItems', { count: 0 }) }}</span>
           </div>
-          <div class="stat-cell">
+          <button
+            v-if="dirtyTitles.length"
+            type="button"
+            class="stat-cell is-clickable"
+            @click="jumpToSection(dirtyTitlesSectionRef)"
+          >
             <span class="stat-label">
               <UIcon :name="icons.tidy" class="k-icon-13" aria-hidden="true" />
               <span>{{ t('organize.hygiene.statDirtyTitles') }}</span>
             </span>
-            <span class="stat-val" :class="{ 'text-warning': report.dirtyTitleCount > 0 }">
-              {{ t('organize.hygiene.countItems', { count: report.dirtyTitleCount }) }}
+            <span class="stat-val is-warn">
+              {{ t('organize.hygiene.countItems', { count: dirtyTitleCount }) }}
+            </span>
+          </button>
+          <div v-else class="stat-cell">
+            <span class="stat-label">
+              <UIcon :name="icons.tidy" class="k-icon-13" aria-hidden="true" />
+              <span>{{ t('organize.hygiene.statDirtyTitles') }}</span>
+            </span>
+            <span class="stat-val" :class="{ 'is-warn': dirtyTitleCount > 0 }">
+              {{ t('organize.hygiene.countItems', { count: dirtyTitleCount }) }}
             </span>
           </div>
           <button
@@ -331,7 +349,7 @@ async function applySelected() {
               <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
               <span>{{ t('organize.hygiene.statAnomalies') }}</span>
             </span>
-            <span class="stat-val text-error">
+            <span class="stat-val is-err">
               {{
                 t('organize.hygiene.countItems', {
                   count: suspectTruncated.length,
@@ -356,7 +374,7 @@ async function applySelected() {
               <UIcon :name="icons.brokenLink" class="k-icon-13" aria-hidden="true" />
               <span>{{ t('organize.hygiene.statBrokenLinks') }}</span>
             </span>
-            <span class="stat-val text-warning">{{
+            <span class="stat-val is-warn">{{
               t('organize.hygiene.countItems', { count: brokenLinks.length })
             }}</span>
           </button>
@@ -532,6 +550,43 @@ async function applySelected() {
           </ul>
         </section>
 
+        <!-- 待规范标题 -->
+        <section v-if="dirtyTitles.length" ref="dirtyTitlesSectionRef" class="sweep-section">
+          <SectionHeading
+            :title="t('organize.hygiene.sectionDirtyTitles')"
+            :icon="icons.tidy"
+            :level="3"
+          />
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionDirtyTitlesDesc') }}</p>
+          <ul class="flag-list">
+            <li v-for="item in dirtyTitles" :key="item.shortId" class="k-card flag-item is-warning">
+              <div class="flag-head">
+                <RouterLink
+                  :to="entryRoute(item.shortId)"
+                  class="sweep-item-link text-primary font-medium"
+                  :title="
+                    t('organize.common.titleWithId', {
+                      title: item.title,
+                      shortId: item.shortId,
+                    })
+                  "
+                  @click="open = false"
+                >
+                  {{ item.title }}
+                </RouterLink>
+                <span class="sweep-meta tabular-nums">
+                  <span v-if="item.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  </span>
+                  <span>{{ t('organize.hygiene.charCount', { count: item.titleChars }) }}</span>
+                </span>
+              </div>
+              <p class="flag-reason">{{ item.reason }}</p>
+            </li>
+          </ul>
+        </section>
+
         <!-- 疑似残缺记忆 -->
         <section v-if="suspectTruncated.length" ref="truncatedSectionRef" class="sweep-section">
           <SectionHeading
@@ -680,6 +735,12 @@ async function applySelected() {
   font-size: 15px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
+}
+.stat-val.is-warn {
+  color: var(--ui-warning);
+}
+.stat-val.is-err {
+  color: var(--ui-error);
 }
 .sweep-head-row {
   display: flex;

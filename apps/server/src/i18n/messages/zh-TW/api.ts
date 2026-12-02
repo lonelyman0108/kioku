@@ -231,6 +231,8 @@ export const zhTWApiMessages = {
 
   'hygiene.suspectTruncatedReason':
     '標題較長但正文不足 220 字，疑似曾被單次簡短更新覆蓋主體，建議人工核對',
+  'hygiene.dirtyTitleTooLong': '標題共 {count} 字（建議 {max} 字以內）',
+  'hygiene.dirtyTitleHasDate': '標題包含日期，建議保持穩定主題名稱',
   'hygiene.fixStripDuplicateHeading': '移除重複首行標題',
   'hygiene.fixStripLegacyGlossary': '清理舊關鍵字彙總行',
   'hygiene.fixRewriteLegacyLinks': '轉換 {count} 處舊路徑為雙鏈',

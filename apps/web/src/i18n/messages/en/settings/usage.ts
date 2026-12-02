@@ -71,7 +71,7 @@ export const enSettingsUsageMessages = {
   'settings.usage.input': 'Input',
   'settings.usage.output': 'Output',
   'settings.usage.cached': 'Cached',
-  'settings.usage.primaryCurrencyNote': 'Primary currency: {currency}',
+  'settings.usage.chartCurrencyAria': 'Trend chart currency',
   'settings.usage.legendFailed': 'Has failures',
   'settings.usage.chartReadoutTokens': '{label}: Input {input} · Output {output} tokens',
   'settings.usage.chartReadoutCalls': '{label}: {calls} calls',

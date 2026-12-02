@@ -30,6 +30,8 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.listSeparator': '、',
   'organize.hygiene.semiSeparator': '；',
   'organize.hygiene.unresolvedRefs': '以下舊參照未比對到目標，已保留原文：{refs}',
+  'organize.hygiene.sectionDirtyTitles': '待規範標題',
+  'organize.hygiene.sectionDirtyTitlesDesc': '標題較長或含日期，可開啟編輯精簡，或在整理頁批次規範',
   'organize.hygiene.sectionTruncated': '疑似殘缺記憶',
   'organize.hygiene.sectionTruncatedDesc': '篇幅異常偏短，建議核對版本歷史',
   'organize.hygiene.charCount': '{count} 字',

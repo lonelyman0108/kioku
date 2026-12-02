@@ -28,6 +28,8 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.listSeparator': '、',
   'organize.hygiene.semiSeparator': '；',
   'organize.hygiene.unresolvedRefs': '以下旧引用未匹配到目标，已保留原文：{refs}',
+  'organize.hygiene.sectionDirtyTitles': '待规范标题',
+  'organize.hygiene.sectionDirtyTitlesDesc': '标题较长或含日期，可打开编辑精简，或在整理页批量规范',
   'organize.hygiene.sectionTruncated': '疑似残缺记忆',
   'organize.hygiene.sectionTruncatedDesc': '篇幅异常偏短，建议核对版本历史',
   'organize.hygiene.charCount': '{count} 字',
