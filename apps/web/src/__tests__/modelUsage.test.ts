@@ -2,17 +2,22 @@ import type { ModelUsageConfigResponse } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildChartYAxisTicks,
   buildPaginationItems,
+  collectChartCostCurrencies,
   collectKnownModelNames,
   collectKnownModels,
   collectModelUsageConfigChanges,
   computeAxisLabelFlags,
+  computeChartPadL,
   createModelUsageConfigSnapshot,
   formatCompactTokens,
   formatCostMicros,
   formatDurationMs,
   formatEstimatedCostTotals,
   formatPercent,
+  getBucketCostMicros,
+  selectDefaultChartCurrency,
   validatePricingDraft,
   type ModelUsageConfigDraft,
 } from '../modelUsage'
@@ -73,6 +78,85 @@ describe('模型调用用量格式化与分页辅助函数', () => {
 
     const wide7 = computeAxisLabelFlags(7, 1200, 58)
     expect(wide7).toEqual([true, true, true, true, true, true, true])
+  })
+
+  it('多币种趋势图按折算量级挑选默认主币种并保留可用币种切换列表', () => {
+    expect(selectDefaultChartCurrency(null)).toBe('USD')
+    expect(selectDefaultChartCurrency([])).toBe('USD')
+    expect(selectDefaultChartCurrency([{ currency: 'CNY', amountMicros: 0 }])).toBe('CNY')
+    expect(
+      selectDefaultChartCurrency([
+        { currency: 'CNY', amountMicros: 20_000 },
+        { currency: 'USD', amountMicros: 524_000 },
+      ]),
+    ).toBe('USD')
+    expect(
+      selectDefaultChartCurrency([
+        { currency: 'USD', amountMicros: 10_000 },
+        { currency: 'CNY', amountMicros: 5_000_000 },
+      ]),
+    ).toBe('CNY')
+    expect(
+      selectDefaultChartCurrency([
+        { currency: 'CNY', amountMicros: 0 },
+        { currency: 'USD', amountMicros: 0 },
+      ]),
+    ).toBe('USD')
+
+    expect(
+      collectChartCostCurrencies([
+        { currency: 'CNY', amountMicros: 20_000 },
+        { currency: 'USD', amountMicros: 524_000 },
+        { currency: 'CNY', amountMicros: 10_000 },
+      ]),
+    ).toEqual(['USD', 'CNY'])
+    expect(collectChartCostCurrencies([])).toEqual([])
+
+    expect(
+      getBucketCostMicros(
+        {
+          estimatedCosts: [
+            { currency: 'CNY', amountMicros: 12_000, pricedCalls: 1 },
+            { currency: 'USD', amountMicros: 340_000, pricedCalls: 2 },
+          ],
+          costCurrency: 'USD',
+          estimatedCostMicros: 340_000,
+        },
+        'CNY',
+      ),
+    ).toBe(12_000)
+    expect(
+      getBucketCostMicros(
+        {
+          costCurrency: 'USD',
+          estimatedCostMicros: 250_000,
+        },
+        'USD',
+      ),
+    ).toBe(250_000)
+  })
+
+  it('根据纵轴最长刻度标签动态计算 SVG 左侧留白，避免窄屏裁切货币符号', () => {
+    expect(computeChartPadL(['0', '500', '1K'], true)).toBe(48)
+    expect(computeChartPadL(['0', '500', '1K'], false)).toBe(56)
+    expect(computeChartPadL(['¥0.00', '¥0.010', '¥0.020'], true)).toBe(60)
+    expect(computeChartPadL(['$0.00', '$0.0017', '$0.0034'], true)).toBe(68)
+    expect(computeChartPadL(['$0.00', '< $0.0001', '< $0.0001'], true)).toBe(72)
+
+    const ticks = buildChartYAxisTicks({
+      maxVal: 524_000,
+      plotH: 140,
+      padT: 18,
+      metric: 'cost',
+      currency: 'USD',
+    })
+    expect(ticks.map((t) => t.label)).toEqual(['$0.00', '$0.262', '$0.524'])
+    expect(
+      computeChartPadL(
+        ticks.map((t) => t.label),
+        true,
+      ),
+    ).toBe(60)
   })
 
   it('合并模型库多渠道与当前统计模型并去重供单价表自动补全', () => {

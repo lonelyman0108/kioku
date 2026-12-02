@@ -68,7 +68,7 @@ export const zhCNSettingsUsageMessages = {
   'settings.usage.input': '输入',
   'settings.usage.output': '输出',
   'settings.usage.cached': '缓存',
-  'settings.usage.primaryCurrencyNote': '主币种 {currency}',
+  'settings.usage.chartCurrencyAria': '趋势图币种切换',
   'settings.usage.legendFailed': '含失败调用',
   'settings.usage.chartReadoutTokens': '{label}：输入 {input} · 输出 {output} token',
   'settings.usage.chartReadoutCalls': '{label}：{calls} 次调用',

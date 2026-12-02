@@ -10,7 +10,6 @@ import type {
   ModelUsageConfigResponse,
   ModelUsageRange,
   ModelUsageRetentionDays,
-  ModelUsageTimeseriesBucket,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -32,10 +31,13 @@ import {
   modelUsageRangeLabels,
 } from '../labels'
 import {
+  buildChartYAxisTicks,
   buildPaginationItems,
+  collectChartCostCurrencies,
   collectKnownModelNames,
   collectModelUsageConfigChanges,
   computeAxisLabelFlags,
+  computeChartPadL,
   createModelUsageConfigSnapshot,
   formatBucketAxisLabel,
   formatBucketTooltipLabel,
@@ -46,9 +48,19 @@ import {
   formatInteger,
   formatLogShortTime,
   formatPercent,
+  getBucketCostMicros,
+  hasUsageDeepLinkFilter,
+  parseUsageInitialTab,
+  parseUsageKindQuery,
+  parseUsageRangeQuery,
+  readUsageQueryString,
+  selectDefaultChartCurrency,
   validatePricingDraft,
   type ModelUsageConfigSnapshot,
   type PricingDraftRowInput,
+  type UsageChartMetric,
+  type UsageKindFilter,
+  type UsageSubTab,
 } from '../modelUsage'
 import { entryRoute } from '../routes'
 import { formatTime } from '../time'
@@ -59,9 +71,6 @@ import SettingsPaneShell from './SettingsPaneShell.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar from './ui/SaveBar.vue'
 
-type UsageSubTab = 'overview' | 'logs' | 'settings'
-type KindFilter = 'all' | ModelKind
-type ChartMetric = 'tokens' | 'calls' | 'cost'
 type QuickPill = 'all' | 'error' | 'slow' | 'retried' | 'missing'
 type UsageKey =
   Extract<WebMessageKey, `settings.usage.${string}`> extends `settings.usage.${infer K}` ? K : never
@@ -97,12 +106,12 @@ const rangeChoiceItems = choiceItems<ModelUsageRange>([
   ['30d', 'range30d'],
   ['90d', 'range90d'],
 ])
-const kindChoiceItems = choiceItems<KindFilter>([
+const kindChoiceItems = choiceItems<UsageKindFilter>([
   ['all', 'filterAll'],
   ['chat_llm', 'kindChat'],
   ['embedding', 'kindEmbedding'],
 ])
-const metricChoiceItems = choiceItems<ChartMetric>([
+const metricChoiceItems = choiceItems<UsageChartMetric>([
   ['tokens', 'metricTokens'],
   ['calls', 'metricCalls'],
   ['cost', 'metricCost'],
@@ -132,39 +141,6 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const viewport = useViewport()
 
-function queryString(raw: unknown): string | null {
-  const value = Array.isArray(raw) ? raw[0] : raw
-  return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function parseRangeQuery(raw: unknown): ModelUsageRange {
-  const value = queryString(raw)
-  if (value === '24h' || value === '7d' || value === '30d' || value === '90d') return value
-  return '7d'
-}
-
-function parseKindQuery(rawKind: unknown, rawModelKind: unknown): KindFilter {
-  const value = queryString(rawKind) ?? queryString(rawModelKind)
-  if (value === 'chat_llm' || value === 'embedding') return value
-  return 'all'
-}
-
-function hasDeepLinkFilter(query: typeof route.query): boolean {
-  return Boolean(
-    queryString(query.dreamRunId) ||
-    queryString(query.jobId) ||
-    queryString(query.entryShortId) ||
-    queryString(query.purpose) ||
-    queryString(query.status),
-  )
-}
-
-function parseInitialTab(query: typeof route.query): UsageSubTab {
-  const raw = queryString(query.tab)
-  if (raw === 'overview' || raw === 'logs' || raw === 'settings') return raw
-  return hasDeepLinkFilter(query) ? 'logs' : 'overview'
-}
-
 const SUBTAB_ORDER: readonly UsageSubTab[] = ['overview', 'logs', 'settings']
 const tabIdPrefix = useId()
 const pricingModelDatalistId = `${tabIdPrefix}-pricing-models`
@@ -192,22 +168,26 @@ function onSubtabKeydown(event: KeyboardEvent, current: UsageSubTab) {
   subtabButtons[nextTab]?.focus()
 }
 
-const activeTab = ref<UsageSubTab>(parseInitialTab(route.query))
-const range = ref<ModelUsageRange>(parseRangeQuery(route.query.range))
-const kindFilter = ref<KindFilter>(parseKindQuery(route.query.kind, route.query.modelKind))
-const chartMetric = ref<ChartMetric>('tokens')
+const activeTab = ref<UsageSubTab>(parseUsageInitialTab(route.query))
+const range = ref<ModelUsageRange>(parseUsageRangeQuery(route.query.range))
+const kindFilter = ref<UsageKindFilter>(
+  parseUsageKindQuery(route.query.kind, route.query.modelKind),
+)
+const chartMetric = ref<UsageChartMetric>('tokens')
 
 // 日志筛选与传统页码分页状态（所有行默认收起）
-const quickPill = ref<QuickPill>(queryString(route.query.status) === 'error' ? 'error' : 'all')
+const quickPill = ref<QuickPill>(
+  readUsageQueryString(route.query.status) === 'error' ? 'error' : 'all',
+)
 const searchInput = ref('')
 const debouncedSearch = ref('')
 const purposeFilter = ref<ModelCallPurpose | null>(
-  (queryString(route.query.purpose) as ModelCallPurpose | null) ?? null,
+  (readUsageQueryString(route.query.purpose) as ModelCallPurpose | null) ?? null,
 )
 const modelFilter = ref<string | null>(null)
-const dreamRunIdFilter = ref<string | null>(queryString(route.query.dreamRunId))
-const jobIdFilter = ref<string | null>(queryString(route.query.jobId))
-const entryShortIdFilter = ref<string | null>(queryString(route.query.entryShortId))
+const dreamRunIdFilter = ref<string | null>(readUsageQueryString(route.query.dreamRunId))
+const jobIdFilter = ref<string | null>(readUsageQueryString(route.query.jobId))
+const entryShortIdFilter = ref<string | null>(readUsageQueryString(route.query.entryShortId))
 
 const page = ref(1)
 const pageSize = ref<number>(20)
@@ -282,19 +262,19 @@ function resetPagination(resetSnapshot = true) {
 watch(
   () => route.query,
   (q) => {
-    const nextRun = queryString(q.dreamRunId)
-    const nextJob = queryString(q.jobId)
-    const nextShort = queryString(q.entryShortId)
-    const nextPurpose = (queryString(q.purpose) as ModelCallPurpose | null) ?? null
-    const nextStatus = queryString(q.status)
-    const nextKind = parseKindQuery(q.kind, q.modelKind)
-    const nextRange = queryString(q.range)
-    const nextTab = queryString(q.tab)
+    const nextRun = readUsageQueryString(q.dreamRunId)
+    const nextJob = readUsageQueryString(q.jobId)
+    const nextShort = readUsageQueryString(q.entryShortId)
+    const nextPurpose = (readUsageQueryString(q.purpose) as ModelCallPurpose | null) ?? null
+    const nextStatus = readUsageQueryString(q.status)
+    const nextKind = parseUsageKindQuery(q.kind, q.modelKind)
+    const nextRange = readUsageQueryString(q.range)
+    const nextTab = readUsageQueryString(q.tab)
 
     if (nextRange === '24h' || nextRange === '7d' || nextRange === '30d' || nextRange === '90d') {
       range.value = nextRange
     }
-    if (queryString(q.kind) !== null || queryString(q.modelKind) !== null) {
+    if (readUsageQueryString(q.kind) !== null || readUsageQueryString(q.modelKind) !== null) {
       kindFilter.value = nextKind
     }
     if (nextRun !== dreamRunIdFilter.value) {
@@ -319,7 +299,7 @@ watch(
     }
     if (nextTab === 'overview' || nextTab === 'logs' || nextTab === 'settings') {
       activeTab.value = nextTab
-    } else if (hasDeepLinkFilter(q)) {
+    } else if (hasUsageDeepLinkFilter(q)) {
       activeTab.value = 'logs'
     }
   },
@@ -503,17 +483,32 @@ observeElementWidth(chartStageRef, chartStageWidth)
 const svgW = computed(() => Math.max(260, Math.round(chartStageWidth.value)))
 const isCompactChart = computed(() => svgW.value < 520)
 const svgH = computed(() => (isCompactChart.value ? 184 : 212))
-const padL = computed(() => (isCompactChart.value ? 48 : 56))
 const padR = computed(() => (isCompactChart.value ? 18 : 20))
 const PAD_T = 18
 const PAD_B = 28
-const plotW = computed(() => Math.max(120, svgW.value - padL.value - padR.value))
 const plotH = computed(() => svgH.value - PAD_T - PAD_B)
 
 const hoveredBucketIdx = ref<number | null>(null)
 const selectedBucketIdx = ref<number | null>(null)
 
-watch(chartMetric, () => {
+const chartBuckets = computed(() => timeseries.value?.buckets ?? [])
+const chartGranularity = computed<'hour' | 'day'>(() => timeseries.value?.granularity ?? 'day')
+
+const availableChartCurrencies = computed(() =>
+  collectChartCostCurrencies(summary.value?.estimatedCosts),
+)
+const defaultChartCurrency = computed(() =>
+  selectDefaultChartCurrency(summary.value?.estimatedCosts),
+)
+const selectedChartCurrency = ref<ModelCostCurrency | null>(null)
+const activeChartCurrency = computed<ModelCostCurrency>(() =>
+  selectedChartCurrency.value &&
+  availableChartCurrencies.value.includes(selectedChartCurrency.value)
+    ? selectedChartCurrency.value
+    : defaultChartCurrency.value,
+)
+
+watch([chartMetric, activeChartCurrency], () => {
   hoveredBucketIdx.value = null
   selectedBucketIdx.value = null
 })
@@ -522,38 +517,16 @@ function toggleSelectedBucket(idx: number) {
   selectedBucketIdx.value = selectedBucketIdx.value === idx ? null : idx
 }
 
-const chartBuckets = computed(() => timeseries.value?.buckets ?? [])
-const chartGranularity = computed<'hour' | 'day'>(() => timeseries.value?.granularity ?? 'day')
-
-const primaryChartCurrency = computed<ModelCostCurrency>(() => {
-  const first = summary.value?.estimatedCosts[0]?.currency
-  return first === 'CNY' ? 'CNY' : 'USD'
-})
-
-const hasMultiCurrency = computed(() => (summary.value?.estimatedCosts.length ?? 0) > 1)
-
-function bucketCostMicros(bucket: ModelUsageTimeseriesBucket): number {
-  const currency = primaryChartCurrency.value
-  if (bucket.estimatedCosts && bucket.estimatedCosts.length > 0) {
-    return bucket.estimatedCosts
-      .filter((item) => item.currency === currency)
-      .reduce((sum, item) => sum + item.amountMicros, 0)
-  }
-  if (bucket.costCurrency === currency) {
-    return bucket.estimatedCostMicros ?? 0
-  }
-  return 0
-}
-
 const chartMaxVal = computed(() => {
   let max = 0
+  const currency = activeChartCurrency.value
   for (const b of chartBuckets.value) {
     const v =
       chartMetric.value === 'tokens'
         ? b.promptTokens + b.completionTokens
         : chartMetric.value === 'calls'
           ? b.totalCalls
-          : bucketCostMicros(b)
+          : getBucketCostMicros(b, currency)
     if (v > max) max = v
   }
   return max
@@ -561,26 +534,30 @@ const chartMaxVal = computed(() => {
 
 const chartHasData = computed(() => chartMaxVal.value > 0)
 
-const chartYAxisTicks = computed(() => {
-  const max = Math.max(1, chartMaxVal.value)
-  const height = plotH.value
-  return [0, 0.5, 1].map((ratio) => {
-    const value = max * ratio
-    const label =
-      chartMetric.value === 'tokens'
-        ? formatCompactTokens(value)
-        : chartMetric.value === 'calls'
-          ? formatInteger(value)
-          : formatCostMicros(Math.round(value), primaryChartCurrency.value)
-    return { ratio, y: PAD_T + height * (1 - ratio), label }
-  })
-})
+const chartYAxisTicks = computed(() =>
+  buildChartYAxisTicks({
+    maxVal: chartMaxVal.value,
+    plotH: plotH.value,
+    padT: PAD_T,
+    metric: chartMetric.value,
+    currency: activeChartCurrency.value,
+  }),
+)
+
+const padL = computed(() =>
+  computeChartPadL(
+    chartYAxisTicks.value.map((tick) => tick.label),
+    isCompactChart.value,
+  ),
+)
+const plotW = computed(() => Math.max(120, svgW.value - padL.value - padR.value))
 
 const chartBars = computed(() => {
   const list = chartBuckets.value
   const count = list.length
   if (count === 0) return []
   const max = Math.max(1, chartMaxVal.value)
+  const currency = activeChartCurrency.value
   const width = plotW.value
   const height = plotH.value
   const left = padL.value
@@ -623,12 +600,10 @@ const chartBars = computed(() => {
       barTitle = u('chartTitleCalls', p)
       readout = u('chartReadoutCalls', p)
     } else {
-      singleH = (bucketCostMicros(b) / max) * height
+      const costMicros = getBucketCostMicros(b, currency)
+      singleH = (costMicros / max) * height
       topY = PAD_T + height - singleH
-      const p = {
-        label: tooltipLabel,
-        cost: formatCostMicros(bucketCostMicros(b), primaryChartCurrency.value),
-      }
+      const p = { label: tooltipLabel, cost: formatCostMicros(costMicros, currency) }
       ariaSummary = u('chartAriaCost', p)
       barTitle = u('chartReadoutCost', p)
       readout = barTitle
@@ -704,7 +679,7 @@ const rangeModel = computed<ModelUsageRange>({
   },
 })
 
-const kindModel = computed<KindFilter>({
+const kindModel = computed<UsageKindFilter>({
   get: () => kindFilter.value,
   set: (next) => {
     if (kindFilter.value === next) return
@@ -1397,8 +1372,23 @@ async function confirmPurgeLogs() {
                   <span v-else class="chart-legend-item">
                     <span class="chart-legend-swatch is-primary" aria-hidden="true" />
                     <span>{{ u('metricCost') }}</span>
-                    <span v-if="hasMultiCurrency" class="chart-legend-note">
-                      {{ u('primaryCurrencyNote', { currency: primaryChartCurrency }) }}
+                    <span
+                      v-if="availableChartCurrencies.length > 1"
+                      class="chart-currency-switch"
+                      role="group"
+                      :aria-label="u('chartCurrencyAria')"
+                    >
+                      <button
+                        v-for="curr in availableChartCurrencies"
+                        :key="curr"
+                        type="button"
+                        class="chart-currency-btn"
+                        :class="{ 'is-active': activeChartCurrency === curr }"
+                        :aria-pressed="activeChartCurrency === curr"
+                        @click="selectedChartCurrency = curr"
+                      >
+                        {{ curr }}
+                      </button>
                     </span>
                   </span>
                   <span class="chart-legend-item">
@@ -2327,7 +2317,7 @@ async function confirmPurgeLogs() {
                           value-key="value"
                           size="sm"
                           :aria-label="u('pricingColCurrency')"
-                          class="w-[6.25rem]"
+                          class="w-[4.75rem]"
                         />
                       </td>
                       <td>
@@ -2386,7 +2376,7 @@ async function confirmPurgeLogs() {
                 </table>
               </div>
 
-              <!-- 手机端（<768px）：单模型卡片表单 -->
+              <!-- 窄容器（<=820px）：单模型卡片表单 -->
               <div class="pricing-mobile-list">
                 <div v-if="pricingDraft.length === 0" class="empty-cell">
                   {{ u('emptyPricing') }}
@@ -2728,8 +2718,30 @@ async function confirmPurgeLogs() {
   height: 4px;
   background: var(--ui-error);
 }
-.chart-legend-note {
-  color: var(--ui-text-dimmed);
+.chart-currency-switch {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--ui-border-accented);
+}
+.chart-currency-btn {
+  padding: 0 6px;
+  min-height: 20px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+}
+.chart-currency-btn + .chart-currency-btn {
+  border-left: 1px solid var(--ui-border-accented);
+}
+.chart-currency-btn:hover:not(.is-active) {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+.chart-currency-btn.is-active {
+  background: var(--ui-selected);
+  color: var(--ui-on-selected);
+  font-weight: 600;
 }
 .chart-hover-readout {
   flex: 1 1 280px;
@@ -2815,24 +2827,28 @@ async function confirmPurgeLogs() {
 .breakdown-mobile-row:hover {
   background: var(--ui-bg-muted);
 }
-.bm-top {
+:is(.bm-top, .log-card-r1) {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+.bm-top {
   font-size: 13px;
 }
 .bm-title {
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
-.bm-model-lead {
-  display: inline-flex;
+:is(.bm-model-lead, .log-card-r1-lead) {
   align-items: center;
   gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
+}
+.bm-model-lead {
+  display: inline-flex;
 }
 .bm-model {
   font-size: 12px;
@@ -2865,7 +2881,7 @@ async function confirmPurgeLogs() {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--ui-border);
 }
-.filter-left {
+:is(.filter-left, .active-chips, .pager-nav, .cfg-head-actions) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2889,10 +2905,6 @@ async function confirmPurgeLogs() {
   max-width: 100%;
 }
 .active-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   font-size: 12px;
 }
 
@@ -2940,26 +2952,15 @@ async function confirmPurgeLogs() {
 .log-card-refs-label {
   color: var(--ui-text-muted);
 }
-.log-card-r1 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
 .log-card-r1-lead {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
 }
 .log-card-purpose {
   font-size: 13px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
-.log-card-r1-tail {
+:is(.log-card-r1-tail, .log-card-refs) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -3011,12 +3012,6 @@ async function confirmPurgeLogs() {
   gap: 4px;
   min-width: 0;
 }
-.log-card-refs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
 
 /* 表格滚动壳与本页列宽 */
 .table-scroll {
@@ -3033,7 +3028,7 @@ async function confirmPurgeLogs() {
 }
 .k-table.is-pricing th,
 .k-table.is-pricing td {
-  padding: 5px 6px;
+  padding: 5px 5px;
 }
 .cell-ellipsis {
   overflow: hidden;
@@ -3105,12 +3100,6 @@ async function confirmPurgeLogs() {
 .page-size-label {
   color: var(--ui-text-muted);
 }
-.pager-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
 .pager-mobile-pos {
   display: none;
   font-size: 12px;
@@ -3150,7 +3139,7 @@ async function confirmPurgeLogs() {
 /* 单价与保留设置 */
 .cfg-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 0.84fr) minmax(0, 1.66fr);
+  grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -3234,12 +3223,6 @@ async function confirmPurgeLogs() {
 .preview-expire-note {
   margin: 0;
 }
-.cfg-head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
 .cfg-price-body {
   display: flex;
   flex-direction: column;
@@ -3252,13 +3235,13 @@ async function confirmPurgeLogs() {
 }
 .pricing-model-input {
   width: 100%;
-  min-width: 180px;
+  min-width: 150px;
 }
 .pricing-num-input {
-  width: 76px;
+  width: 68px;
 }
 
-/* 手机端单模型单价卡片表单（<768px） */
+/* 窄容器单模型单价卡片表单（<=820px） */
 .pricing-mobile-list {
   display: none;
   flex-direction: column;
@@ -3279,15 +3262,15 @@ async function confirmPurgeLogs() {
   gap: 8px;
   min-width: 0;
 }
-.pricing-card-r2 {
+:is(.pricing-card-r2, .pricing-card-r3) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.pricing-card-r2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .pricing-card-r3 {
-  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
 }
 .pricing-field {
   display: flex;
@@ -3355,8 +3338,16 @@ async function confirmPurgeLogs() {
     max-width: 280px;
   }
 }
+@container usage-scroll (max-width: 820px) {
+  .pricing-table-wrap {
+    display: none;
+  }
+  .pricing-mobile-list {
+    display: flex;
+  }
+}
 
-/* 移动端与窄平板（<768px）：卡片单价、紧凑 2×2 KPI、满宽搜索与无横滚拆解卡 */
+/* 移动端与窄平板（<768px）：紧凑 2×2 KPI、满宽搜索与无横滚拆解卡 */
 @media (max-width: 767.98px) {
   .subtab {
     padding: 8px 10px;
@@ -3396,13 +3387,10 @@ async function confirmPurgeLogs() {
   .chart-body {
     padding: 10px 12px;
   }
-  .breakdown-table-wrap,
-  .pricing-table-wrap,
-  .pager-numbers {
+  :is(.breakdown-table-wrap, .pager-numbers) {
     display: none;
   }
-  .breakdown-mobile-list,
-  .pricing-mobile-list {
+  .breakdown-mobile-list {
     display: flex;
   }
   .filter-right {
@@ -3431,8 +3419,7 @@ async function confirmPurgeLogs() {
 
 /* 触屏粗指针统一保证交互热区高度 */
 @media (pointer: coarse) {
-  .inline-err-link,
-  .kpi-action-link {
+  :is(.inline-err-link, .kpi-action-link) {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
@@ -3445,10 +3432,7 @@ async function confirmPurgeLogs() {
     min-width: 36px;
     height: 36px;
   }
-  .pager-nav-btn {
-    min-height: 36px;
-  }
-  .pricing-card-na {
+  :is(.chart-currency-btn, .pager-nav-btn, .pricing-card-na) {
     min-height: 36px;
   }
 }
