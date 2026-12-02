@@ -3,7 +3,6 @@ import {
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
   checkCaptureIntegrity,
-  CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   Disclosure,
@@ -22,7 +21,6 @@ import {
   ReviseSuggestionResponse,
   SCENE_TAGS_MAX,
   SceneSlug,
-  SceneSlugList,
   TOPICS_MAX,
   TopicTag,
   type BootMode,
@@ -39,11 +37,12 @@ import type { Db } from '../db/client'
 import { dreamSuggestions, entries } from '../db/schema'
 import { getEnvDefaultLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
-import { chatComplete, ModelClientError, stripThinkTags, type ChatMessage } from '../models/client'
+import { chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
-import { clipChars, inlineText, oneLine } from '../recall/text'
+import { clipChars, inlineText } from '../recall/text'
 import { CaptureAbortedError, escapeUntrustedBoundary, wrapUntrustedBlock } from './capture'
 import { canFlowRealmInto, sameRealms } from './dreamPrompt'
+import { extractLlmJsonObject, sanitizeLlmPlainText, sanitizeValidatedSlugArray } from './llmJson'
 import { safeLoadInstanceLocale } from './prompt'
 
 type EntryRow = typeof entries.$inferSelect
@@ -54,11 +53,6 @@ const BOOT_MODE_SET: ReadonlySet<string> = new Set(BOOT_MODES)
 
 const REVISE_CHAT_TIMEOUT_MS = 120_000
 const MAX_REASON_CHARS = 300
-
-const CRED_PLACEHOLDER_STRIP_RE = /\{\{cred:[^}]*\}\}/gi
-const CRED_PREFIX_STRIP_RE = /\{\{cred:/gi
-const CONTROL_CHAR_RE = /\p{Cc}+/gu
-const CODE_FENCE_OPEN_RE = /^ {0,3}```(?:json)?[ \t]*$/gim
 
 export interface ReviseSuggestionOptions {
   signal?: AbortSignal | undefined
@@ -132,117 +126,18 @@ function normalizeLineEndings(text: string): string {
   return text.replace(/\r\n/g, '\n')
 }
 
-function sanitizePlainLine(raw: unknown, maxChars: number): string | null {
-  if (typeof raw !== 'string') return null
-  const stripped = raw
-    .replace(CRED_PLACEHOLDER_STRIP_RE, '')
-    .replace(CRED_PREFIX_STRIP_RE, '')
-    .replace(CONTROL_CHAR_RE, ' ')
-  const normalized = oneLine(stripped)
-  if (normalized.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return null
-  return clipChars(normalized, maxChars).trim()
-}
-
 function sanitizeSceneArray(raw: unknown): string[] | null {
-  if (!Array.isArray(raw)) return null
-  if (raw.length === 0) return []
-  const valid: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') continue
-    const parsed = SceneSlug.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  if (!valid.length) return null
-  const normalized = normalizeSlugList(valid).slice(0, SCENE_TAGS_MAX)
-  const checked = SceneSlugList.safeParse(normalized)
-  return checked.success ? checked.data : null
+  return sanitizeValidatedSlugArray(raw, SceneSlug, {
+    max: SCENE_TAGS_MAX,
+    emptyMode: 'allow_empty_only',
+  })
 }
 
 function sanitizeTopicArray(raw: unknown): string[] | null {
-  if (!Array.isArray(raw)) return null
-  if (raw.length === 0) return []
-  const valid: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') continue
-    const parsed = TopicTag.safeParse(item)
-    if (parsed.success) valid.push(parsed.data)
-  }
-  if (!valid.length) return null
-  return normalizeSlugList(valid).slice(0, TOPICS_MAX)
-}
-
-function scanFirstJsonObject(text: string): Record<string, unknown> | null {
-  let pos = 0
-  let attempts = 0
-  while (pos < text.length && attempts < 64) {
-    const start = text.indexOf('{', pos)
-    if (start === -1) return null
-    attempts++
-
-    let depth = 0
-    let inString = false
-    let escaped = false
-    let end = -1
-
-    for (let i = start; i < text.length; i++) {
-      const ch = text[i]!
-      if (inString) {
-        if (escaped) {
-          escaped = false
-        } else if (ch === '\\') {
-          escaped = true
-        } else if (ch === '"') {
-          inString = false
-        }
-        continue
-      }
-      if (ch === '"') {
-        inString = true
-        continue
-      }
-      if (ch === '{') {
-        depth++
-      } else if (ch === '}') {
-        depth--
-        if (depth === 0) {
-          end = i
-          break
-        }
-      }
-    }
-
-    if (end === -1) {
-      pos = start + 1
-      continue
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(text.slice(start, end + 1))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>
-      }
-    } catch {
-      // 跳过前置文本中的非 JSON 花括号片段
-    }
-    pos = start + 1
-  }
-  return null
-}
-
-function extractJsonObject(raw: string): Record<string, unknown> | null {
-  const normalized = normalizeLineEndings(stripThinkTags(raw))
-  const trimmed = normalized.trim()
-  if (trimmed.startsWith('{')) {
-    const direct = scanFirstJsonObject(trimmed)
-    if (direct) return direct
-  }
-  const fenceRe = new RegExp(CODE_FENCE_OPEN_RE.source, 'gim')
-  let match: RegExpExecArray | null
-  while ((match = fenceRe.exec(normalized)) !== null) {
-    const fromFence = scanFirstJsonObject(normalized.slice(match.index + match[0].length))
-    if (fromFence) return fromFence
-  }
-  return scanFirstJsonObject(normalized)
+  return sanitizeValidatedSlugArray(raw, TopicTag, {
+    max: TOPICS_MAX,
+    emptyMode: 'allow_empty_only',
+  })
 }
 
 function formatSourceEntry(
@@ -389,13 +284,13 @@ export function parseReviseOutput(
   raw: string,
   locale: Locale = DEFAULT_LOCALE,
 ): ParsedReviseOutput | null {
-  const rec = extractJsonObject(raw)
+  const rec = extractLlmJsonObject(raw)
   if (!rec) return null
 
   const rawTitle = rec.proposedTitle ?? rec.proposed_title ?? rec.title
   let proposedTitle: string | null = null
   if (typeof rawTitle === 'string') {
-    const cleaned = sanitizePlainLine(rawTitle, ENTRY_TITLE_MAX)
+    const cleaned = sanitizeLlmPlainText(rawTitle, ENTRY_TITLE_MAX)
     if (cleaned) {
       const checked = EntryTitle.safeParse(cleaned)
       if (checked.success) proposedTitle = checked.data
@@ -409,7 +304,7 @@ export function parseReviseOutput(
     if (rawSummary === null) {
       proposedSummary = null
     } else if (typeof rawSummary === 'string') {
-      const cleaned = sanitizePlainLine(rawSummary, ENTRY_SUMMARY_MAX)
+      const cleaned = sanitizeLlmPlainText(rawSummary, ENTRY_SUMMARY_MAX)
       if (cleaned !== null) {
         const checked = EntrySummary.safeParse(cleaned)
         if (checked.success) proposedSummary = checked.data || null
@@ -429,7 +324,7 @@ export function parseReviseOutput(
     if (rawDisclosure === null) {
       proposedDisclosure = null
     } else if (typeof rawDisclosure === 'string') {
-      const cleaned = sanitizePlainLine(rawDisclosure, DISCLOSURE_MAX)
+      const cleaned = sanitizeLlmPlainText(rawDisclosure, DISCLOSURE_MAX)
       if (cleaned !== null) {
         const checked = Disclosure.safeParse(cleaned)
         if (checked.success) proposedDisclosure = checked.data || null
@@ -444,7 +339,7 @@ export function parseReviseOutput(
     rec.change_summary
   let proposedChangeSummary: string | null = null
   if (typeof rawChangeSummary === 'string') {
-    const cleaned = sanitizePlainLine(rawChangeSummary, CHANGE_SUMMARY_MAX)
+    const cleaned = sanitizeLlmPlainText(rawChangeSummary, CHANGE_SUMMARY_MAX)
     if (cleaned) {
       const checked = ChangeSummary.safeParse(cleaned)
       if (checked.success) proposedChangeSummary = checked.data

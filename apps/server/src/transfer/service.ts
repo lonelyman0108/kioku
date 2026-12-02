@@ -10,6 +10,7 @@ import {
   KIOKU_EXPORT_FORMAT,
   KIOKU_EXPORT_SCHEMA_VERSION,
   LEGACY_LORE_URI_REGEX,
+  mapMarkdownOutsideCode,
   NON_SHORT_ID_WIKI_LINK_REGEX,
   normalizeSlugList,
   resolveBootMode,
@@ -87,9 +88,6 @@ function rewriteWikiLinks(content: string, remap: ReadonlyMap<string, string>): 
   })
 }
 
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const INLINE_CODE_SPLIT_RE = /(`+[^`\r\n]*?`+)/g
-
 function sanitizeLoreWikiAlias(raw: string): string {
   const cleaned = raw
     .replace(/[[\]|\r\n]+/g, ' ')
@@ -105,11 +103,8 @@ function rewriteLoreReferences(
   slugMap: ReadonlyMap<string, { shortId: string; title: string } | null>,
 ): string {
   if (!uriMap.size && !slugMap.size) return content
-  const lines = content.replace(/\r\n/g, '\n').split('\n')
-  let fence: string | null = null
-  const out: string[] = []
 
-  const replaceSegment = (segment: string): string => {
+  return mapMarkdownOutsideCode(content.replace(/\r\n/g, '\n'), (segment) => {
     let next = segment.replace(new RegExp(LEGACY_LORE_URI_REGEX.source, 'gi'), (raw) => {
       const trimmed = raw.replace(/[.,;:]+$/, '')
       const trailing = raw.slice(trimmed.length)
@@ -128,25 +123,7 @@ function rewriteLoreReferences(
       },
     )
     return next
-  }
-
-  for (const line of lines) {
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      out.push(line)
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      out.push(line)
-      continue
-    }
-    const parts = line.split(INLINE_CODE_SPLIT_RE)
-    out.push(parts.map((part, idx) => (idx % 2 === 1 ? part : replaceSegment(part))).join(''))
-  }
-  return out.join('\n')
+  })
 }
 
 function openCredentialForExport(
@@ -592,49 +569,53 @@ export async function applyTransferImport(
     const loreUriMap = new Map<string, { shortId: string; title: string }>()
     const loreSlugMap = new Map<string, { shortId: string; title: string } | null>()
 
+    const buildEntryValues = (
+      c: (typeof planned)[number]['candidate'],
+      shortId: string,
+      createdAt: Date,
+      updatedAt: Date,
+    ) => ({
+      shortId,
+      kind: c.kind,
+      title: deriveEntryTitle(c.title, c.content, shortId),
+      summary: c.summary,
+      content: c.content,
+      disclosure: c.disclosure,
+      isPinned: c.kind === 'episode' ? false : c.isPinned,
+      bootMode: c.kind === 'episode' ? ('none' as const) : c.bootMode,
+      envs: c.envs,
+      realms: c.realms,
+      projects: c.projects,
+      runtimes: c.runtimes,
+      topics: c.topics,
+      deviceKey: c.kind === 'episode' ? c.deviceKey : null,
+      projectSlug: c.kind === 'episode' ? c.projectSlug : null,
+      sessionId: c.kind === 'episode' ? c.sessionId : null,
+      searchTags: buildSearchTags({
+        shortId,
+        topics: c.topics,
+        envs: c.envs,
+        realms: c.realms,
+        projects: c.projects,
+        runtimes: c.runtimes,
+      }),
+      validTo: c.validTo,
+      verifiedAt: c.verifiedAt ?? updatedAt,
+      lastChangeSummary: c.lastChangeSummary,
+      version: 1,
+      createdAt,
+      updatedAt,
+    })
+
     for (const item of planned) {
       const c = item.candidate
       const createdAt = c.createdAt ?? now
       const updatedAt = c.updatedAt ?? now
 
       if (item.assignedShortId) {
-        const shortId = item.assignedShortId
-        const title = deriveEntryTitle(c.title, c.content, shortId)
-        const searchTags = buildSearchTags({
-          shortId,
-          topics: c.topics,
-          envs: c.envs,
-          realms: c.realms,
-          projects: c.projects,
-          runtimes: c.runtimes,
-        })
         const [row] = await tx
           .insert(entries)
-          .values({
-            shortId,
-            kind: c.kind,
-            title,
-            summary: c.summary,
-            content: c.content,
-            disclosure: c.disclosure,
-            isPinned: c.kind === 'episode' ? false : c.isPinned,
-            bootMode: c.kind === 'episode' ? 'none' : c.bootMode,
-            envs: c.envs,
-            realms: c.realms,
-            projects: c.projects,
-            runtimes: c.runtimes,
-            topics: c.topics,
-            deviceKey: c.kind === 'episode' ? c.deviceKey : null,
-            projectSlug: c.kind === 'episode' ? c.projectSlug : null,
-            sessionId: c.kind === 'episode' ? c.sessionId : null,
-            searchTags,
-            validTo: c.validTo,
-            verifiedAt: c.verifiedAt ?? updatedAt,
-            lastChangeSummary: c.lastChangeSummary,
-            version: 1,
-            createdAt,
-            updatedAt,
-          })
+          .values(buildEntryValues(c, item.assignedShortId, createdAt, updatedAt))
           .returning()
         insertedRows.push({
           id: row!.id,
@@ -647,42 +628,9 @@ export async function applyTransferImport(
         createdEntries++
       } else {
         const { shortId, value: row } = await insertWithAllocatedShortId(tx, async (sp, sid) => {
-          const title = deriveEntryTitle(c.title, c.content, sid)
-          const searchTags = buildSearchTags({
-            shortId: sid,
-            topics: c.topics,
-            envs: c.envs,
-            realms: c.realms,
-            projects: c.projects,
-            runtimes: c.runtimes,
-          })
           const [created] = await sp
             .insert(entries)
-            .values({
-              shortId: sid,
-              kind: c.kind,
-              title,
-              summary: c.summary,
-              content: c.content,
-              disclosure: c.disclosure,
-              isPinned: c.kind === 'episode' ? false : c.isPinned,
-              bootMode: c.kind === 'episode' ? 'none' : c.bootMode,
-              envs: c.envs,
-              realms: c.realms,
-              projects: c.projects,
-              runtimes: c.runtimes,
-              topics: c.topics,
-              deviceKey: c.kind === 'episode' ? c.deviceKey : null,
-              projectSlug: c.kind === 'episode' ? c.projectSlug : null,
-              sessionId: c.kind === 'episode' ? c.sessionId : null,
-              searchTags,
-              validTo: c.validTo,
-              verifiedAt: c.verifiedAt ?? updatedAt,
-              lastChangeSummary: c.lastChangeSummary,
-              version: 1,
-              createdAt,
-              updatedAt,
-            })
+            .values(buildEntryValues(c, sid, createdAt, updatedAt))
             .returning()
           return created!
         })

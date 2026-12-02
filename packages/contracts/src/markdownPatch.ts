@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { extractCredentialPlaceholders, extractTargetShortIds } from './links'
+import { createMarkdownFenceTracker } from './markdown'
 
 export const ENTRY_CONTENT_MAX = 100_000
 
@@ -16,26 +17,16 @@ export const CaptureIntegrity = z.object({
 })
 export type CaptureIntegrity = z.infer<typeof CaptureIntegrity>
 
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const H2_HEADING_RE = /^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/
 
 // 提取正文中的二级标题（跳过围栏代码块），供随手记按小节插入使用
 export function extractMarkdownHeadings(content: string): string[] {
   const headings: string[] = []
   const seen = new Set<string>()
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   for (const raw of content.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      continue
-    }
+    if (fence.step(line)) continue
     const heading = H2_HEADING_RE.exec(line)?.[1]?.trim()
     if (heading && !seen.has(heading)) {
       seen.add(heading)
@@ -86,22 +77,13 @@ export function applyMarkdownAppend(
   }
 
   const lines = normalizedContent.split('\n')
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   let matchIndex = -1
   let matchedName: string | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      continue
-    }
+    if (fence.step(line)) continue
     const h = H2_HEADING_RE.exec(line)?.[1]?.trim()
     if (!h) continue
     if (h === want || (matchIndex === -1 && h.toLowerCase() === want.toLowerCase())) {
@@ -121,19 +103,10 @@ export function applyMarkdownAppend(
 
   // 找到该二级标题下直到下一个同级/更高级标题之间的最后一行非空内容
   let insertAt = lines.length
-  fence = null
+  fence.reset()
   for (let i = matchIndex + 1; i < lines.length; i++) {
     const line = lines[i]!
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      continue
-    }
+    if (fence.step(line)) continue
     if (/^ {0,3}#{1,2}[ \t]+/.test(line)) {
       insertAt = i
       break
@@ -308,19 +281,10 @@ interface SectionSpan {
 
 function scanH2Sections(lines: readonly string[]): SectionSpan[] {
   const spans: SectionSpan[] = []
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
-      continue
-    }
+    if (fence.step(line)) continue
     const h2 = H2_HEADING_RE.exec(line)?.[1]?.trim()
     if (h2) {
       if (spans.length && spans[spans.length - 1]!.endLine === lines.length) {
@@ -343,19 +307,9 @@ export function extractMarkdownOutline(content: string): MarkdownOutlineSection[
     const bodyLines = lines.slice(span.startLine + 1, span.endLine)
     const bodyText = bodyLines.join('\n').trim()
     let firstNonEmpty = ''
-    let fence: string | null = null
+    const fence = createMarkdownFenceTracker()
     for (const raw of bodyLines) {
-      const [, marker, info = ''] = FENCE_RE.exec(raw) ?? []
-      if (fence !== null) {
-        const closes =
-          marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-        if (closes && /^[ \t]*$/.test(info)) fence = null
-        continue
-      }
-      if (marker && !(marker[0] === '`' && info.includes('`'))) {
-        fence = marker
-        continue
-      }
+      if (fence.step(raw)) continue
       const trimmed = raw.trim()
       if (trimmed) {
         firstNonEmpty = trimmed

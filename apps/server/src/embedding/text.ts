@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import {
+  createMarkdownFenceTracker,
   extractMarkdownOutline,
   parseEpisodeSignals,
   stripDuplicateLeadingHeading,
@@ -25,7 +26,6 @@ export interface EmbeddableEntry {
 
 const EMBEDDING_CONTENT_MAX_CHARS = 2_500
 const EMBEDDING_OUTLINE_MAX_CHARS = 400
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const ANY_HEADING_RE = /^ {0,3}(#{1,6})[ \t]+/
 const CHANGELOG_HEADING_RE =
   /^ {0,3}(#{2,4})[ \t]+(?:更新日志|变更记录|变更历史|状态变更|历史变更|修改记录|演进记录|changelog|history)(?:\b|[（(：:\s]|$)/i
@@ -34,18 +34,10 @@ const CHANGELOG_HEADING_RE =
 function stripTrailingChangelogSections(content: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n')
   const out: string[] = []
-  let fence: string | null = null
+  const fence = createMarkdownFenceTracker()
   let skipLevel: number | null = null
   for (const line of lines) {
-    const [, marker, info = ''] = FENCE_RE.exec(line) ?? []
-    if (fence !== null) {
-      const closes = marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length
-      if (closes && /^[ \t]*$/.test(info)) fence = null
-      if (skipLevel === null) out.push(line)
-      continue
-    }
-    if (marker && !(marker[0] === '`' && info.includes('`'))) {
-      fence = marker
+    if (fence.step(line)) {
       if (skipLevel === null) out.push(line)
       continue
     }

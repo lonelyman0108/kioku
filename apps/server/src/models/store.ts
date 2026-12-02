@@ -905,35 +905,65 @@ export async function updateDreamConfig(
   return next
 }
 
+async function mutateSettingJsonInTx<T>(
+  tx: Tx,
+  key: string,
+  options: {
+    defaultValue?: (() => unknown) | undefined
+    parse: (raw: unknown) => T
+    mutate: (current: T, rawValue: unknown) => { next: unknown; changed: boolean }
+  },
+): Promise<boolean> {
+  let [row] = await tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, key))
+    .for('update')
+  if (!row) {
+    if (!options.defaultValue) return false
+    await tx
+      .insert(settings)
+      .values({ key, value: options.defaultValue(), updatedAt: sql`now()` })
+      .onConflictDoNothing()
+    ;[row] = await tx
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, key))
+      .for('update')
+  }
+  const current = options.parse(row?.value)
+  const { next, changed } = options.mutate(current, row?.value)
+  if (!changed) return false
+  await tx
+    .update(settings)
+    .set({ value: next, updatedAt: sql`now()` })
+    .where(eq(settings.key, key))
+  return true
+}
+
+async function mutateSettingJson<T>(
+  db: Db | Tx,
+  key: string,
+  options: {
+    defaultValue?: (() => unknown) | undefined
+    parse: (raw: unknown) => T
+    mutate: (current: T, rawValue: unknown) => { next: unknown; changed: boolean }
+  },
+): Promise<boolean> {
+  return db.transaction((tx) => mutateSettingJsonInTx(tx, key, options))
+}
+
 async function updateDreamStateRow(
   db: Db | Tx,
   mutate: (current: StoredDreamState) => StoredDreamState | null,
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    let [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, DREAM_STATE_SETTING_KEY))
-      .for('update')
-    if (!row) {
-      await tx
-        .insert(settings)
-        .values({ key: DREAM_STATE_SETTING_KEY, value: DEFAULT_DREAM_STATE, updatedAt: sql`now()` })
-        .onConflictDoNothing()
-      ;[row] = await tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, DREAM_STATE_SETTING_KEY))
-        .for('update')
-    }
-    const current = parseStoredDreamState(row?.value)
-    const next = mutate(current)
-    if (!next) return false
-    await tx
-      .update(settings)
-      .set({ value: next, updatedAt: sql`now()` })
-      .where(eq(settings.key, DREAM_STATE_SETTING_KEY))
-    return true
+  return mutateSettingJson(db, DREAM_STATE_SETTING_KEY, {
+    defaultValue: () => DEFAULT_DREAM_STATE,
+    parse: parseStoredDreamState,
+    mutate: (current) => {
+      const next = mutate(current)
+      return next ? { next, changed: true } : { next: current, changed: false }
+    },
   })
 }
 
@@ -1107,31 +1137,10 @@ export async function mergeTidyCheckedVersions(
   const hasPrunes = Boolean(pruneIds && pruneIds.size > 0)
   if (validUpdates.size === 0 && !hasPrunes) return
 
-  await db.transaction(async (tx) => {
-    let [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
-      .for('update')
-    if (!row) {
-      if (validUpdates.size === 0) return
-      await tx
-        .insert(settings)
-        .values({ key: TIDY_CHECKED_SETTING_KEY, value: {}, updatedAt: sql`now()` })
-        .onConflictDoNothing()
-      ;[row] = await tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
-        .for('update')
-    }
-    const current = parseTidyCheckedVersions(row?.value)
-    const { next, changed } = applyTidyCheckedVersionMerge(current, validUpdates, pruneIds)
-    if (!changed) return
-    await tx
-      .update(settings)
-      .set({ value: next, updatedAt: sql`now()` })
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
+  await mutateSettingJson(db, TIDY_CHECKED_SETTING_KEY, {
+    ...(validUpdates.size > 0 ? { defaultValue: () => ({}) } : {}),
+    parse: parseTidyCheckedVersions,
+    mutate: (current) => applyTidyCheckedVersionMerge(current, validUpdates, pruneIds),
   })
 }
 
@@ -1142,31 +1151,14 @@ export async function markTidyCheckedVersion(
   version: number,
 ): Promise<void> {
   if (!Number.isInteger(version) || version < 1) return
-  await db.transaction(async (tx) => {
-    let [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
-      .for('update')
-    if (!row) {
-      await tx
-        .insert(settings)
-        .values({ key: TIDY_CHECKED_SETTING_KEY, value: {}, updatedAt: sql`now()` })
-        .onConflictDoNothing()
-      ;[row] = await tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
-        .for('update')
-    }
-    const versions = parseTidyCheckedVersions(row?.value)
-    const nextVersion = Math.max(versions[entryId] ?? 0, version)
-    if (versions[entryId] === nextVersion) return
-    versions[entryId] = nextVersion
-    await tx
-      .update(settings)
-      .set({ value: versions, updatedAt: sql`now()` })
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
+  await mutateSettingJson(db, TIDY_CHECKED_SETTING_KEY, {
+    defaultValue: () => ({}),
+    parse: parseTidyCheckedVersions,
+    mutate: (versions) => {
+      const nextVersion = Math.max(versions[entryId] ?? 0, version)
+      if (versions[entryId] === nextVersion) return { next: versions, changed: false }
+      return { next: { ...versions, [entryId]: nextVersion }, changed: true }
+    },
   })
 }
 
@@ -1184,20 +1176,9 @@ export async function carryForwardTidyCheckedVersions(
   )
   if (!valid.length) return
 
-  await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
-      .for('update')
-    if (!row) return
-    const current = parseTidyCheckedVersions(row.value)
-    const { next, changed } = applyTidyCheckedVersionTransitions(current, valid)
-    if (!changed) return
-    await tx
-      .update(settings)
-      .set({ value: next, updatedAt: sql`now()` })
-      .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
+  await mutateSettingJson(db, TIDY_CHECKED_SETTING_KEY, {
+    parse: parseTidyCheckedVersions,
+    mutate: (current) => applyTidyCheckedVersionTransitions(current, valid),
   })
 }
 
@@ -1343,37 +1324,21 @@ export async function updateDreamFailedCooldown(
   if (!hasFailed && !hasCleared) return
 
   const runUpdate = async (tx: Tx, effectiveNowMs: number) => {
-    let [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
-      .for('update')
-    if (!row) {
-      if (!hasFailed) return
-      await tx
-        .insert(settings)
-        .values({ key: DREAM_FAILED_COOLDOWN_SETTING_KEY, value: {}, updatedAt: sql`now()` })
-        .onConflictDoNothing()
-      ;[row] = await tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
-        .for('update')
-    }
-    const rawCount =
-      row?.value && typeof row.value === 'object' && !Array.isArray(row.value)
-        ? Object.keys(row.value as Record<string, unknown>).length
-        : 0
-    const current = parseRawDreamFailedCooldown(row?.value)
-    const { next, changed } = applyDreamFailedCooldownUpdate(current, {
-      ...patch,
-      nowMs: effectiveNowMs,
+    await mutateSettingJsonInTx(tx, DREAM_FAILED_COOLDOWN_SETTING_KEY, {
+      ...(hasFailed ? { defaultValue: () => ({}) } : {}),
+      parse: parseRawDreamFailedCooldown,
+      mutate: (current, rawValue) => {
+        const rawCount =
+          rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue)
+            ? Object.keys(rawValue as Record<string, unknown>).length
+            : 0
+        const { next, changed } = applyDreamFailedCooldownUpdate(current, {
+          ...patch,
+          nowMs: effectiveNowMs,
+        })
+        return { next, changed: changed || Object.keys(current).length !== rawCount }
+      },
     })
-    if (!changed && Object.keys(current).length === rawCount) return
-    await tx
-      .update(settings)
-      .set({ value: next, updatedAt: sql`now()` })
-      .where(eq(settings.key, DREAM_FAILED_COOLDOWN_SETTING_KEY))
   }
 
   if (patch.nowMs === undefined && typeof (db as { execute?: unknown }).execute === 'function') {
@@ -1456,35 +1421,24 @@ export async function updateSealedModelSetting(
   nextSealed: SealedJson,
 ): Promise<void> {
   if (target.kind === 'legacy') {
-    await db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({ value: settings.value })
-        .from(settings)
-        .where(eq(settings.key, target.key))
-        .for('update')
-      const stored = parseStoredEndpoint(row?.value)
-      if (!stored) return
-      await tx
-        .update(settings)
-        .set({ value: { ...stored, apiKey: nextSealed }, updatedAt: sql`now()` })
-        .where(eq(settings.key, target.key))
+    await mutateSettingJson(db, target.key, {
+      parse: parseStoredEndpoint,
+      mutate: (stored) =>
+        stored
+          ? { next: { ...stored, apiKey: nextSealed }, changed: true }
+          : { next: stored, changed: false },
     })
     return
   }
 
-  await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, MODEL_PROVIDERS_SETTING_KEY))
-      .for('update')
-    const providers = parseStoredProviders(row?.value)
-    const idx = providers.findIndex((p) => p.id === target.providerId)
-    if (idx === -1) return
-    providers[idx] = { ...providers[idx]!, apiKey: nextSealed }
-    await tx
-      .update(settings)
-      .set({ value: providers, updatedAt: sql`now()` })
-      .where(eq(settings.key, MODEL_PROVIDERS_SETTING_KEY))
+  await mutateSettingJson(db, MODEL_PROVIDERS_SETTING_KEY, {
+    parse: parseStoredProviders,
+    mutate: (providers) => {
+      const idx = providers.findIndex((p) => p.id === target.providerId)
+      if (idx === -1) return { next: providers, changed: false }
+      const next = [...providers]
+      next[idx] = { ...next[idx]!, apiKey: nextSealed }
+      return { next, changed: true }
+    },
   })
 }
