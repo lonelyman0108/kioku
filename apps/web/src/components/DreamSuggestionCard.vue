@@ -49,8 +49,6 @@ import {
   dreamSyncStateIcons,
   dreamSyncStateLabels,
   dreamSyncStateShortLabels,
-  entryKindLabels,
-  envDisplayName,
 } from '../labels'
 import {
   buildEditedSuggestionPayload,
@@ -58,9 +56,8 @@ import {
   resolveInitialEditBootMode,
 } from '../organize'
 import { entryRoute } from '../routes'
-import { runtimeName } from '../runtimes'
 import { findSecretMatches, type SecretMatch } from '../secretHint'
-import { formatRelative, formatShort, formatShortRange, formatTime } from '../time'
+import { formatRelative, formatShort, formatTime } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
 import DreamSuggestionLinksList from './DreamSuggestionLinksList.vue'
 import InlineCredentialCaptureModal, {
@@ -69,6 +66,8 @@ import InlineCredentialCaptureModal, {
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
+import SuggestionScopeMatrix, { type WidenedScopeFlags } from './SuggestionScopeMatrix.vue'
+import SuggestionSourceLedger from './SuggestionSourceLedger.vue'
 import DiffViewer, {
   readSessionDiffLayout,
   writeSessionDiffLayout,
@@ -384,11 +383,12 @@ const hasTopicsChange = computed(() => {
   return before.length !== proposed.length || before.some((v, i) => v !== proposed[i])
 })
 
-const widenedScopeLabels = computed<string[]>(() => {
+const widenedScopeFlags = computed<WidenedScopeFlags>(() => {
   const s = props.suggestion
   const base = baseEntry.value
-  if (!base || isMarkStale.value || isLinkEntries.value || isAdjustBootMode.value) return []
-  const labels: string[] = []
+  if (!base || isMarkStale.value || isLinkEntries.value || isAdjustBootMode.value) {
+    return { projects: false, envs: false, runtimes: false }
+  }
   const baseProjects = isMergeDuplicates.value
     ? normalizeSlugList(s.entries.flatMap((e) => e.projects))
     : base.projects
@@ -398,17 +398,26 @@ const widenedScopeLabels = computed<string[]>(() => {
   const baseRuntimes = isMergeDuplicates.value
     ? normalizeSlugList(s.entries.flatMap((e) => e.runtimes))
     : base.runtimes
-  if (s.proposedProjects !== null && s.proposedProjects.length === 0 && baseProjects.length > 0) {
-    labels.push(t('organize.card.widenedProjects'))
+  return {
+    projects:
+      s.proposedProjects !== null && s.proposedProjects.length === 0 && baseProjects.length > 0,
+    envs: s.proposedEnvs !== null && s.proposedEnvs.length === 0 && baseEnvs.length > 0,
+    runtimes:
+      s.proposedRuntimes !== null && s.proposedRuntimes.length === 0 && baseRuntimes.length > 0,
   }
-  if (s.proposedEnvs !== null && s.proposedEnvs.length === 0 && baseEnvs.length > 0) {
-    labels.push(t('organize.card.widenedEnvs'))
-  }
-  if (s.proposedRuntimes !== null && s.proposedRuntimes.length === 0 && baseRuntimes.length > 0) {
-    labels.push(t('organize.card.widenedRuntimes'))
-  }
-  return labels
 })
+
+const hasWidenedScope = computed(
+  () =>
+    widenedScopeFlags.value.projects ||
+    widenedScopeFlags.value.envs ||
+    widenedScopeFlags.value.runtimes,
+)
+
+const showInspectorLedger = computed(
+  () => props.suggestion.entries.length > 1 || isDistillEpisode.value,
+)
+const showCardLedger = computed(() => props.suggestion.entries.length > 1)
 
 const distillBootMode = computed<BootMode | null>(() => {
   if (!isDistillEpisode.value) return null
@@ -446,49 +455,10 @@ const sourceDeviceKeys = computed(() => {
   return list
 })
 
-const sourceEpisodeProvenance = computed(() => {
+const sourceEpisodeProjects = computed<string[]>(() => {
+  if (!isDistillEpisode.value) return []
   const episodes = props.suggestion.entries.filter((e) => e.kind === 'episode')
-  if (episodes.length < 2) return null
-  const projects = normalizeSlugList(episodes.flatMap((e) => e.projects))
-  const dateRange = formatShortRange(episodes.map((e) => e.updatedAt))
-  return {
-    episodeCount: episodes.length,
-    projects,
-    dateRange,
-  }
-})
-
-interface ScopeTagGroup {
-  key: 'envs' | 'projects' | 'realms' | 'runtimes'
-  label: string
-  icon: string
-  items: string[]
-}
-
-const scopeTagGroups = computed<ScopeTagGroup[]>(() => {
-  const s = effectiveScope.value
-  const defs: ScopeTagGroup[] = [
-    {
-      key: 'envs',
-      label: t('organize.card.scopeEnv'),
-      icon: icons.env,
-      items: s.envs.map(envDisplayName),
-    },
-    {
-      key: 'projects',
-      label: t('organize.card.scopeProject'),
-      icon: icons.project,
-      items: s.projects,
-    },
-    { key: 'realms', label: t('organize.card.scopeRealm'), icon: icons.realm, items: s.realms },
-    {
-      key: 'runtimes',
-      label: t('organize.card.scopeRuntime'),
-      icon: icons.terminal,
-      items: s.runtimes.map(runtimeName),
-    },
-  ]
-  return defs.filter((g) => g.items.length > 0)
+  return normalizeSlugList(episodes.flatMap((e) => e.projects))
 })
 
 const hasBootModeChange = computed(() => {
@@ -1247,9 +1217,7 @@ function applyEdited() {
 // 存在场景放宽、疑似明文告警或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
 const hasHighRiskMetaChange = computed(
   () =>
-    widenedScopeLabels.value.length > 0 ||
-    suggestionSecretWarnings.value.length > 0 ||
-    hasBootModeChange.value,
+    hasWidenedScope.value || suggestionSecretWarnings.value.length > 0 || hasBootModeChange.value,
 )
 
 const compactDiffFirst = computed(
@@ -1342,7 +1310,6 @@ const vt = computed(() => {
   const base = baseEntry.value
   const check = integrity.value
   const delta = lengthDelta.value
-  const prov = sourceEpisodeProvenance.value
   const sep = t('organize.card.listSep')
   const backlinks = props.suggestion.affectedBacklinkCount ?? 0
   const secrets = suggestionSecretWarnings.value.length
@@ -1373,7 +1340,6 @@ const vt = computed(() => {
           delta: delta.deltaText,
         })
       : '',
-    involved: t('organize.card.involvedCount', { count: props.suggestion.entries.length }),
     selLinks: t('organize.card.selectedLinksCount', {
       selected: selectedLinkShortIds.value.length,
       total: props.suggestion.proposedLinks?.length ?? 0,
@@ -1385,10 +1351,6 @@ const vt = computed(() => {
     disclosure: isProposedDisclosureNew.value
       ? t('organize.card.proposedDisclosure')
       : t('organize.card.disclosure'),
-    provEps: prov ? t('organize.card.provenanceEpisodes', { count: prov.episodeCount }) : '',
-    provProj: prov?.projects.length
-      ? t('organize.card.provenanceProjects', { projects: prov.projects.join(sep) })
-      : '',
     archived: t('organize.card.archivedNotesSummary', {
       count: props.suggestion.archivedNotes?.length ?? 0,
     }),
@@ -1670,7 +1632,11 @@ defineExpose({
               >
                 <span class="secret-warn-label">{{ w.label }}</span>
                 <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                <code v-if="w.maskedSnippet" class="k-tag font-mono">
+                <code
+                  v-if="w.maskedSnippet"
+                  class="k-tag secret-warn-snippet font-mono"
+                  :title="w.maskedSnippet"
+                >
                   {{ w.maskedSnippet }}
                 </code>
               </span>
@@ -1762,58 +1728,13 @@ defineExpose({
           <span>{{ nonContentImpactNote }}</span>
         </div>
 
-        <!-- 涉及记忆（多条或会话摘要提炼时呈现可跳转卡片） -->
-        <section
-          v-if="suggestion.entries.length > 1 || isDistillEpisode"
-          class="k-card involved-panel"
-          :aria-label="t('organize.card.involvedAria')"
-        >
-          <div class="involved-panel-head">
-            <span class="sub-eyebrow">
-              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-              <span class="tabular-nums">{{ vt.involved }}</span>
-            </span>
-          </div>
-          <ul class="involved-grid">
-            <li v-for="entry in suggestion.entries" :key="entry.id" class="k-card involved-card">
-              <div class="involved-card-top">
-                <RouterLink
-                  :to="entryRoute(entry.shortId)"
-                  class="involved-card-link text-primary font-medium"
-                  :title="titleWithId(entry.title, entry.shortId)"
-                >
-                  {{ entry.title }}
-                </RouterLink>
-                <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
-                  <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
-                  <span>{{ t('organize.card.keepTarget') }}</span>
-                </span>
-                <span v-else-if="isMergeDuplicates" class="k-tag is-err">
-                  <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
-                  <span>{{ t('organize.card.toMerge') }}</span>
-                </span>
-              </div>
-              <div class="involved-meta">
-                <span class="text-xs text-muted">{{ entryKindLabels[entry.kind] }}</span>
-                <span class="text-xs text-muted tabular-nums">{{
-                  charCountText(entry.content.length)
-                }}</span>
-                <span v-if="entry.deviceKey" class="k-tag is-neutral">
-                  <UIcon :name="icons.deviceDesktop" class="k-icon-11" aria-hidden="true" />
-                  <span class="font-mono">{{ entry.deviceKey }}</span>
-                </span>
-                <span v-if="entry.isPinned" class="k-tag is-neutral">
-                  <UIcon
-                    :name="bootModeIcons[effectiveBootMode(entry)]"
-                    class="k-icon-11"
-                    aria-hidden="true"
-                  />
-                  <span>{{ t('organize.card.pinnedTag') }}</span>
-                </span>
-              </div>
-            </li>
-          </ul>
-        </section>
+        <!-- 涉及记忆（多条或会话摘要提炼时呈现单行对齐源清单） -->
+        <SuggestionSourceLedger
+          v-if="showInspectorLedger"
+          :entries="suggestion.entries"
+          :keep-id="suggestion.keepId"
+          :is-merge-duplicates="isMergeDuplicates"
+        />
 
         <section class="k-card workbench-delta" :aria-label="t('organize.card.deltaAria')">
           <div class="section-eyebrow">
@@ -2140,7 +2061,10 @@ defineExpose({
               v-if="hasMetaPreview"
               :class="[
                 compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
-                { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
+                {
+                  'is-high-risk-meta':
+                    hasHighRiskMetaChange && !compactDiffFirst && !showScopeReview,
+                },
               ]"
             >
               <button
@@ -2235,61 +2159,16 @@ defineExpose({
                   }}</span>
                 </div>
 
-                <div v-if="showScopeReview" class="k-card scope-review">
-                  <div class="scope-review-row">
-                    <span class="scope-review-label">
-                      <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ t('organize.card.scopeToWrite') }}</span>
-                    </span>
-                    <div class="scope-review-chips">
-                      <template v-if="scopeTagGroups.length">
-                        <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                          <span class="scope-group-name">
-                            <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
-                            <span>{{ group.label }}</span>
-                          </span>
-                          <span
-                            v-for="val in group.items"
-                            :key="`${group.key}:${val}`"
-                            class="k-tag scope-chip"
-                          >
-                            {{ val }}
-                          </span>
-                        </span>
-                      </template>
-                      <span v-else class="k-tag is-neutral scope-chip-universal">
-                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ t('organize.card.scopeGlobal') }}</span>
-                      </span>
-                      <span
-                        v-for="label in widenedScopeLabels"
-                        :key="`widen:${label}`"
-                        class="k-tag is-warn"
-                      >
-                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ label }}</span>
-                      </span>
-                      <span
-                        v-for="dev in sourceDeviceKeys"
-                        :key="`dev:${dev}`"
-                        class="k-tag is-info scope-chip-device"
-                      >
-                        <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                        <span class="scope-device-label">{{
-                          t('organize.card.sourceDevice')
-                        }}</span>
-                        <span class="scope-device-value font-mono">{{ dev }}</span>
-                      </span>
-                    </div>
-                  </div>
-                  <div v-if="effectiveDisclosure" class="scope-review-row">
-                    <span class="scope-review-label">
-                      <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ vt.disclosure }}</span>
-                    </span>
-                    <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
-                  </div>
-                </div>
+                <SuggestionScopeMatrix
+                  v-if="showScopeReview"
+                  :scope="effectiveScope"
+                  :widened="widenedScopeFlags"
+                  :disclosure="effectiveDisclosure"
+                  :disclosure-label="vt.disclosure"
+                  :source-device-keys="sourceDeviceKeys"
+                  :show-source-devices="!showInspectorLedger"
+                  :high-risk="hasHighRiskMetaChange"
+                />
               </div>
             </div>
 
@@ -2325,106 +2204,19 @@ defineExpose({
                 />
               </p>
             </div>
-            <div v-if="showScopeReview" class="k-card scope-review">
-              <div class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('organize.card.scopeToWrite') }}</span>
-                </span>
-                <div class="scope-review-chips">
-                  <template v-if="scopeTagGroups.length">
-                    <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                      <span class="scope-group-name">
-                        <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ group.label }}</span>
-                      </span>
-                      <span
-                        v-for="val in group.items"
-                        :key="`${group.key}:${val}`"
-                        class="k-tag scope-chip"
-                      >
-                        {{ val }}
-                      </span>
-                    </span>
-                  </template>
-                  <span v-else class="k-tag is-neutral scope-chip-universal">
-                    <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ t('organize.card.scopeGlobal') }}</span>
-                  </span>
-                  <span
-                    v-for="label in widenedScopeLabels"
-                    :key="`widen:${label}`"
-                    class="k-tag is-warn"
-                  >
-                    <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ label }}</span>
-                  </span>
-                  <span
-                    v-for="dev in sourceDeviceKeys"
-                    :key="`dev:${dev}`"
-                    class="k-tag is-info scope-chip-device"
-                  >
-                    <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                    <span class="scope-device-label">{{ t('organize.card.sourceDevice') }}</span>
-                    <span class="scope-device-value font-mono">{{ dev }}</span>
-                  </span>
-                </div>
-              </div>
-              <div v-if="sourceEpisodeProvenance" class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('organize.card.provenanceLabel') }}</span>
-                </span>
-                <div class="scope-review-chips tabular-nums">
-                  <span class="k-tag scope-chip">{{ vt.provEps }}</span>
-                  <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">{{
-                    vt.provProj
-                  }}</span>
-                  <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
-                    {{ sourceEpisodeProvenance.dateRange }}
-                  </span>
-                </div>
-              </div>
-              <div v-if="distillBootMode" class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('organize.card.proposedBootMode') }}</span>
-                </span>
-                <span class="k-tag is-ok">
-                  <UIcon
-                    :name="bootModeIcons[distillBootMode]"
-                    class="k-icon-12"
-                    aria-hidden="true"
-                  />
-                  <span>{{ bootModeLabels[distillBootMode] }}</span>
-                </span>
-              </div>
-              <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
-                <span class="scope-review-label">
-                  <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ t('organize.card.fieldTopics') }}</span>
-                </span>
-                <div class="scope-review-chips">
-                  <span
-                    v-for="tag in effectiveTopics"
-                    :key="`topic:${tag}`"
-                    class="k-tag scope-chip"
-                  >
-                    {{ tag }}
-                  </span>
-                </div>
-              </div>
-              <div
-                v-if="effectiveDisclosure && (!isTidy || parts.disclosure)"
-                class="scope-review-row"
-              >
-                <span class="scope-review-label">
-                  <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                  <span>{{ vt.disclosure }}</span>
-                </span>
-                <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
-              </div>
-            </div>
+            <SuggestionScopeMatrix
+              v-if="showScopeReview"
+              :scope="effectiveScope"
+              :widened="widenedScopeFlags"
+              :proposed-boot-mode="distillBootMode"
+              :topics="effectiveTopics"
+              :disclosure="effectiveDisclosure"
+              :disclosure-label="vt.disclosure"
+              :source-device-keys="sourceDeviceKeys"
+              :show-source-devices="!showInspectorLedger"
+              :provenance-projects="sourceEpisodeProjects"
+              :high-risk="hasHighRiskMetaChange"
+            />
             <pre v-if="suggestion.proposedContent" class="k-code-box preview-box">{{
               suggestion.proposedContent
             }}</pre>
@@ -2532,7 +2324,10 @@ defineExpose({
               v-if="hasMetaPreview"
               :class="[
                 compactDiffFirst ? 'k-disclosure meta-preview-fold' : 'meta-preview-open',
-                { 'is-high-risk-meta': hasHighRiskMetaChange && !compactDiffFirst },
+                {
+                  'is-high-risk-meta':
+                    hasHighRiskMetaChange && !compactDiffFirst && !showScopeReview,
+                },
               ]"
             >
               <button
@@ -2636,64 +2431,16 @@ defineExpose({
                   }}</span>
                 </div>
 
-                <div v-if="showScopeReview" class="k-card scope-review">
-                  <div class="scope-review-row">
-                    <span class="scope-review-label">
-                      <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ t('organize.card.scopeToWrite') }}</span>
-                    </span>
-                    <div class="scope-review-chips">
-                      <template v-if="scopeTagGroups.length">
-                        <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                          <span class="scope-group-name">
-                            <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
-                            <span>{{ group.label }}</span>
-                          </span>
-                          <span
-                            v-for="val in group.items"
-                            :key="`${group.key}:${val}`"
-                            class="k-tag scope-chip"
-                          >
-                            {{ val }}
-                          </span>
-                        </span>
-                      </template>
-                      <span v-else class="k-tag is-neutral scope-chip-universal">
-                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ t('organize.card.scopeGlobal') }}</span>
-                      </span>
-                      <span
-                        v-for="label in widenedScopeLabels"
-                        :key="`widen:${label}`"
-                        class="k-tag is-warn"
-                      >
-                        <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ label }}</span>
-                      </span>
-                      <span
-                        v-for="dev in sourceDeviceKeys"
-                        :key="`dev:${dev}`"
-                        class="k-tag is-info scope-chip-device"
-                      >
-                        <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                        <span class="scope-device-label">{{
-                          t('organize.card.sourceDevice')
-                        }}</span>
-                        <span class="scope-device-value font-mono">{{ dev }}</span>
-                      </span>
-                    </div>
-                  </div>
-                  <div
-                    v-if="effectiveDisclosure && (!isTidy || parts.disclosure)"
-                    class="scope-review-row"
-                  >
-                    <span class="scope-review-label">
-                      <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-                      <span>{{ vt.disclosure }}</span>
-                    </span>
-                    <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
-                  </div>
-                </div>
+                <SuggestionScopeMatrix
+                  v-if="showScopeReview"
+                  :scope="effectiveScope"
+                  :widened="widenedScopeFlags"
+                  :disclosure="!isTidy || parts.disclosure ? effectiveDisclosure : null"
+                  :disclosure-label="vt.disclosure"
+                  :source-device-keys="sourceDeviceKeys"
+                  :show-source-devices="!showInspectorLedger"
+                  :high-risk="hasHighRiskMetaChange"
+                />
               </div>
             </div>
 
@@ -2994,7 +2741,11 @@ defineExpose({
           <span v-for="(w, idx) in suggestionSecretWarnings" :key="idx" class="secret-warn-item">
             <span class="secret-warn-label">{{ w.label }}</span>
             <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-            <code v-if="w.maskedSnippet" class="k-tag font-mono">
+            <code
+              v-if="w.maskedSnippet"
+              class="k-tag secret-warn-snippet font-mono"
+              :title="w.maskedSnippet"
+            >
               {{ w.maskedSnippet }}
             </code>
           </span>
@@ -3385,96 +3136,20 @@ defineExpose({
           <span class="k-compare-new">{{ bootModeLabels[suggestion.proposedBootMode] }}</span>
         </div>
 
-        <!-- 非编辑审阅态适用场景、来源设备与触发场景 -->
-        <div v-if="showScopeReview" class="k-card scope-review">
-          <div class="scope-review-row">
-            <span class="scope-review-label">
-              <UIcon :name="icons.sliders" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.card.scopeToWrite') }}</span>
-            </span>
-            <div class="scope-review-chips">
-              <template v-if="scopeTagGroups.length">
-                <span v-for="group in scopeTagGroups" :key="group.key" class="scope-group">
-                  <span class="scope-group-name">
-                    <UIcon :name="group.icon" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ group.label }}</span>
-                  </span>
-                  <span
-                    v-for="val in group.items"
-                    :key="`${group.key}:${val}`"
-                    class="k-tag scope-chip"
-                  >
-                    {{ val }}
-                  </span>
-                </span>
-              </template>
-              <span v-else class="k-tag is-neutral scope-chip-universal">
-                <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                <span>{{ t('organize.card.scopeGlobal') }}</span>
-              </span>
-              <span
-                v-for="label in widenedScopeLabels"
-                :key="`widen:${label}`"
-                class="k-tag is-warn"
-              >
-                <UIcon :name="icons.globe" class="k-icon-12" aria-hidden="true" />
-                <span>{{ label }}</span>
-              </span>
-              <span
-                v-for="dev in sourceDeviceKeys"
-                :key="`dev:${dev}`"
-                class="k-tag is-info scope-chip-device"
-              >
-                <UIcon :name="icons.deviceDesktop" class="k-icon-12" aria-hidden="true" />
-                <span class="scope-device-label">{{ t('organize.card.sourceDevice') }}</span>
-                <span class="scope-device-value font-mono">{{ dev }}</span>
-              </span>
-            </div>
-          </div>
-          <div v-if="sourceEpisodeProvenance" class="scope-review-row">
-            <span class="scope-review-label">
-              <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.card.provenanceLabel') }}</span>
-            </span>
-            <div class="scope-review-chips tabular-nums">
-              <span class="k-tag scope-chip">{{ vt.provEps }}</span>
-              <span v-if="sourceEpisodeProvenance.projects.length" class="k-tag scope-chip">{{
-                vt.provProj
-              }}</span>
-              <span v-if="sourceEpisodeProvenance.dateRange" class="k-tag scope-chip">
-                {{ sourceEpisodeProvenance.dateRange }}
-              </span>
-            </div>
-          </div>
-          <div v-if="distillBootMode" class="scope-review-row">
-            <span class="scope-review-label">
-              <UIcon :name="icons.pin" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.card.proposedBootMode') }}</span>
-            </span>
-            <span class="k-tag is-ok">
-              <UIcon :name="bootModeIcons[distillBootMode]" class="k-icon-12" aria-hidden="true" />
-              <span>{{ bootModeLabels[distillBootMode] }}</span>
-            </span>
-          </div>
-          <div v-if="isDistillEpisode && effectiveTopics.length" class="scope-review-row">
-            <span class="scope-review-label">
-              <UIcon :name="icons.topic" class="k-icon-13" aria-hidden="true" />
-              <span>{{ t('organize.card.fieldTopics') }}</span>
-            </span>
-            <div class="scope-review-chips">
-              <span v-for="tag in effectiveTopics" :key="`topic:${tag}`" class="k-tag scope-chip">
-                {{ tag }}
-              </span>
-            </div>
-          </div>
-          <div v-if="effectiveDisclosure && (!isTidy || parts.disclosure)" class="scope-review-row">
-            <span class="scope-review-label">
-              <UIcon :name="icons.trigger" class="k-icon-13" aria-hidden="true" />
-              <span>{{ vt.disclosure }}</span>
-            </span>
-            <span class="scope-disclosure-text">{{ effectiveDisclosure }}</span>
-          </div>
-        </div>
+        <!-- 非编辑审阅态适用场景、来源设备与召回时机 -->
+        <SuggestionScopeMatrix
+          v-if="showScopeReview"
+          :scope="effectiveScope"
+          :widened="widenedScopeFlags"
+          :proposed-boot-mode="distillBootMode"
+          :topics="isDistillEpisode ? effectiveTopics : []"
+          :disclosure="!isTidy || parts.disclosure ? effectiveDisclosure : null"
+          :disclosure-label="vt.disclosure"
+          :source-device-keys="sourceDeviceKeys"
+          :show-source-devices="!showCardLedger"
+          :provenance-projects="sourceEpisodeProjects"
+          :high-risk="hasHighRiskMetaChange"
+        />
 
         <!-- 正文对比 / 预览 -->
         <p v-if="isTidy && hasContentChange && !parts.content" class="skip-content-note">
@@ -3567,44 +3242,13 @@ defineExpose({
       <WikiText :text="suggestion.reason" :titles="knownTitles" :mark-missing="false" compact />
     </p>
 
-    <div v-if="suggestion.entries.length > 1" class="card-affected">
-      <span class="sub-eyebrow">
-        <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-        <span>{{ t('organize.card.involvedAria') }}</span>
-      </span>
-      <ul class="card-affected-list">
-        <li v-for="entry in suggestion.entries" :key="entry.id">
-          <RouterLink
-            :to="entryRoute(entry.shortId)"
-            class="card-affected-link text-primary"
-            :title="titleWithId(entry.title, entry.shortId)"
-          >
-            {{ entry.title }}
-          </RouterLink>
-          <span class="text-xs text-muted">{{ entryKindLabels[entry.kind] }}</span>
-          <span v-if="entry.deviceKey" class="k-tag is-neutral">
-            <UIcon :name="icons.deviceDesktop" class="k-icon-11" aria-hidden="true" />
-            <span class="font-mono">{{ entry.deviceKey }}</span>
-          </span>
-          <span v-if="entry.isPinned" class="k-tag is-neutral">
-            <UIcon
-              :name="bootModeIcons[effectiveBootMode(entry)]"
-              class="k-icon-11"
-              aria-hidden="true"
-            />
-            <span>{{ t('organize.card.pinnedTag') }}</span>
-          </span>
-          <span v-if="entry.id === suggestion.keepId" class="k-tag is-ok">
-            <UIcon :name="icons.check" class="k-icon-11" aria-hidden="true" />
-            <span>{{ t('organize.card.keepTarget') }}</span>
-          </span>
-          <span v-else-if="isMergeDuplicates" class="k-tag is-err">
-            <UIcon :name="icons.merge" class="k-icon-11" aria-hidden="true" />
-            <span>{{ t('organize.card.toMerge') }}</span>
-          </span>
-        </li>
-      </ul>
-    </div>
+    <SuggestionSourceLedger
+      v-if="showCardLedger"
+      :entries="suggestion.entries"
+      :keep-id="suggestion.keepId"
+      :is-merge-duplicates="isMergeDuplicates"
+      compact
+    />
 
     <!-- 合并重复时的全库反链自动重定向提示 -->
     <NoteLine
@@ -3893,41 +3537,6 @@ defineExpose({
   font-size: 13px;
   line-height: 1.55;
 }
-.involved-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-}
-.involved-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.involved-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
-}
-.involved-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  background: var(--ui-bg-bright);
-}
-.involved-card-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.involved-card-link {
-  font-size: 13px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
 .workbench-delta {
   display: flex;
   flex-direction: column;
@@ -4157,78 +3766,6 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 
-.scope-review {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px;
-}
-.scope-review-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 10px;
-  font-size: 13px;
-  line-height: 1.55;
-}
-.scope-review-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-.scope-review-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  min-width: 0;
-  flex: 1;
-}
-.scope-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-.scope-group-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.scope-chip {
-  background: var(--ui-bg-bright);
-  color: var(--ui-text-highlighted);
-}
-.scope-chip-universal {
-  border-style: dashed;
-}
-.scope-chip-device {
-  max-width: 100%;
-  flex-wrap: wrap;
-  white-space: normal;
-}
-.scope-device-label {
-  flex: none;
-  white-space: nowrap;
-}
-.scope-device-value {
-  min-width: 0;
-  word-break: break-all;
-}
-.scope-disclosure-text {
-  min-width: 0;
-  flex: 1;
-  font-size: 13px;
-  color: var(--ui-text);
-  overflow-wrap: anywhere;
-}
-
 .skip-content-note {
   padding: 8px 12px;
   border: 1px dashed var(--ui-border-accented);
@@ -4335,13 +3872,6 @@ defineExpose({
   color: var(--ui-text-muted);
 }
 
-.involved-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 /* 完整性护栏 */
 .guard-status {
   display: inline-flex;
@@ -4410,25 +3940,6 @@ defineExpose({
   color: var(--ui-text-toned);
   overflow-wrap: anywhere;
 }
-.card-affected {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--ui-border);
-}
-.card-affected-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-}
-.card-affected-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -4494,6 +4005,8 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
 }
 .secret-warn-label {
@@ -4502,6 +4015,11 @@ defineExpose({
 }
 .secret-warn-loc {
   color: var(--ui-text-muted);
+}
+.secret-warn-snippet {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 @container (max-width: 640px) {
@@ -4565,13 +4083,6 @@ defineExpose({
   .impact-bar {
     padding: 5px 10px;
     gap: 4px 10px;
-  }
-  .involved-panel {
-    padding: 8px 10px;
-    gap: 6px;
-  }
-  .involved-card {
-    padding: 6px 8px;
   }
   .workbench-delta {
     gap: 8px;
@@ -4638,12 +4149,6 @@ defineExpose({
 @media (pointer: coarse) {
   .meta-preview-toggle,
   .part-check {
-    min-height: 36px;
-  }
-  .involved-card-link,
-  .card-affected-link {
-    display: inline-flex;
-    align-items: center;
     min-height: 36px;
   }
 }

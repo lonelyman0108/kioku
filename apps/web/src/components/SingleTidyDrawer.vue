@@ -806,7 +806,11 @@ const crossCopy = computed(() => {
                 >
                   <span class="secret-warn-label">{{ w.label }}</span>
                   <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                  <code v-if="w.maskedSnippet" class="secret-warn-code font-mono">
+                  <code
+                    v-if="w.maskedSnippet"
+                    class="secret-warn-code font-mono"
+                    :title="w.maskedSnippet"
+                  >
                     {{ w.maskedSnippet }}
                   </code>
                 </span>
@@ -1140,14 +1144,20 @@ const crossCopy = computed(() => {
 </template>
 
 <style scoped>
-.drawer-body {
+.drawer-body,
+.progress-panel,
+.archived-list,
+.cross-groups,
+.cross-group,
+.cross-group-head,
+.secret-warn-list {
   display: flex;
   flex-direction: column;
+}
+.drawer-body {
   gap: 14px;
 }
 .progress-panel {
-  display: flex;
-  flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--ui-border-accented);
@@ -1159,9 +1169,16 @@ const crossCopy = computed(() => {
   justify-content: space-between;
   gap: 12px;
 }
-.progress-title {
+.progress-title,
+.strip-label,
+.part-check,
+.guard-status,
+.cross-meta-summary,
+.secret-warn-item {
   display: inline-flex;
   align-items: center;
+}
+.progress-title {
   gap: 6px;
   font-size: 14px;
   font-weight: 500;
@@ -1184,8 +1201,6 @@ const crossCopy = computed(() => {
   font-size: 13px;
 }
 .strip-label {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
   font-size: 12px;
   color: var(--ui-text-muted);
@@ -1194,10 +1209,6 @@ const crossCopy = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-}
-.part-check {
-  display: inline-flex;
-  align-items: center;
 }
 .compare-arrow {
   color: var(--ui-text-dimmed);
@@ -1212,8 +1223,6 @@ const crossCopy = computed(() => {
   line-height: 1.6;
 }
 .guard-status {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   font-weight: 500;
 }
@@ -1241,8 +1250,6 @@ const crossCopy = computed(() => {
   transform: rotate(90deg);
 }
 .archived-list {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
   padding: 8px 12px 10px;
 }
@@ -1264,24 +1271,16 @@ const crossCopy = computed(() => {
   color: var(--ui-text-toned);
 }
 .cross-meta-summary {
-  display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px 8px;
 }
 .cross-groups {
-  display: flex;
-  flex-direction: column;
   gap: 20px;
 }
 .cross-group {
-  display: flex;
-  flex-direction: column;
   gap: 12px;
 }
 .cross-group-head {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
 }
 .cross-group-desc {
@@ -1303,16 +1302,14 @@ const crossCopy = computed(() => {
   gap: 8px;
 }
 .secret-warn-list {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
   margin-top: 4px;
 }
 .secret-warn-item {
-  display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
 }
 .secret-warn-label {
@@ -1323,11 +1320,13 @@ const crossCopy = computed(() => {
   color: var(--ui-text-muted);
 }
 .secret-warn-code {
+  max-width: 100%;
   padding: 0 5px;
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-bright);
   font-size: 12px;
   color: var(--ui-text-toned);
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse) {
   .part-check {

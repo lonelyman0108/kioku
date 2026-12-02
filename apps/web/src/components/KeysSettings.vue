@@ -431,10 +431,11 @@ async function confirmRevoke() {
                             type="button"
                             class="k-chip"
                             :class="{ 'is-active': filter.runtime === opt.value }"
+                            :title="opt.shortLabel"
                             @click="toggleDim('runtime', opt.value)"
                           >
                             <RuntimeIcon :family="opt.value" :size="12" />
-                            <span>{{ opt.shortLabel }}</span>
+                            <span class="k-truncate">{{ opt.shortLabel }}</span>
                             <span class="k-count">{{ opt.count }}</span>
                           </button>
                         </div>
@@ -455,9 +456,10 @@ async function confirmRevoke() {
                               'is-active': isDimActive(group.key, opt.value),
                               'font-mono': isMonoFacetChip(group.key, opt.value),
                             }"
+                            :title="opt.shortLabel"
                             @click="toggleDim(group.key, opt.value)"
                           >
-                            <span>{{ opt.shortLabel }}</span>
+                            <span class="k-truncate">{{ opt.shortLabel }}</span>
                             <span class="k-count">{{ opt.count }}</span>
                           </button>
                         </div>
@@ -528,19 +530,29 @@ async function confirmRevoke() {
                     <code class="font-mono text-xs text-dimmed">{{ item.prefix }}</code>
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-1">
-                    <span v-for="e in item.envs" :key="`e:${e}`" class="k-tag">
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span
+                      v-for="e in item.envs"
+                      :key="`e:${e}`"
+                      class="k-tag"
+                      :title="envDisplayName(e)"
+                    >
                       <UIcon :name="icons.env" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                       <span>{{ envDisplayName(e) }}</span>
                     </span>
-                    <span v-if="item.allowedRealms === null" class="k-tag is-neutral">{{
+                    <span v-if="item.allowedRealms === null" class="k-meta-kv text-muted">{{
                       tk('realmAll')
                     }}</span>
-                    <span v-else-if="!item.allowedRealms.length" class="k-tag">
-                      <UIcon :name="icons.lock" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                    <span v-else-if="!item.allowedRealms.length" class="k-tag is-warn">
+                      <UIcon :name="icons.lock" class="k-icon-12" aria-hidden="true" />
                       <span>{{ tk('realmGeneric') }}</span>
                     </span>
-                    <span v-for="r in item.allowedRealms ?? []" :key="`r:${r}`" class="k-tag">
+                    <span
+                      v-for="r in item.allowedRealms ?? []"
+                      :key="`r:${r}`"
+                      class="k-tag"
+                      :title="tk('realmTag', { realm: r })"
+                    >
                       <UIcon
                         :name="icons.realm"
                         class="k-icon-12 k-icon-muted"
@@ -552,6 +564,7 @@ async function confirmRevoke() {
                       v-for="f in item.focusRealms ?? []"
                       :key="`f:${f}`"
                       class="k-tag is-neutral border-dashed"
+                      :title="tk('focusTag', { realm: f })"
                     >
                       <UIcon
                         :name="icons.focus"
@@ -560,20 +573,21 @@ async function confirmRevoke() {
                       />
                       <span>{{ tk('focusTag', { realm: f }) }}</span>
                     </span>
-                    <span class="k-tag is-neutral">
+                    <span class="k-meta-sep" aria-hidden="true" />
+                    <span class="k-meta-kv-key text-xs">
                       <UIcon
                         :name="item.canWrite ? icons.edit : icons.reveal"
-                        class="k-icon-12 k-icon-muted"
+                        class="k-icon-12"
                         aria-hidden="true"
                       />
                       <span>{{ item.canWrite ? tk('permReadWrite') : tk('permReadOnly') }}</span>
                     </span>
-                    <span v-if="item.canResolveCredentials" class="k-tag">
-                      <UIcon
-                        :name="icons.credentials"
-                        class="k-icon-12 k-icon-muted"
-                        aria-hidden="true"
-                      />
+                    <span v-if="item.canResolveCredentials" class="k-meta-sep" aria-hidden="true" />
+                    <span
+                      v-if="item.canResolveCredentials"
+                      class="k-meta-kv-key text-xs text-toned"
+                    >
+                      <UIcon :name="icons.credentials" class="k-icon-12" aria-hidden="true" />
                       <span>{{ tk('permResolveCredentials') }}</span>
                     </span>
                   </div>

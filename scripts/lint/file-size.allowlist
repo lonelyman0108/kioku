@@ -3,8 +3,8 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 4650 apps/web/src/components/DreamSuggestionCard.vue
-file 4156 apps/web/src/components/MemoryEditor.vue
+file 4155 apps/web/src/components/DreamSuggestionCard.vue
+file 4139 apps/web/src/components/MemoryEditor.vue
 file 3606 apps/server/src/memory/service.ts
 file 3456 apps/web/src/components/ModelUsageSettings.vue
 file 2307 apps/server/src/extraction/crossMemory.ts
@@ -18,14 +18,14 @@ file 1590 apps/server/src/extraction/capture.ts
 file 1490 apps/server/src/models/store.ts
 file 1392 apps/server/src/routes/modelUsage.ts
 file 1349 apps/server/src/extraction/dreamPrompt.ts
-file 1337 apps/web/src/components/SingleTidyDrawer.vue
-file 1304 apps/web/src/components/DataTransferPanel.vue
+file 1336 apps/web/src/components/SingleTidyDrawer.vue
+file 1276 apps/web/src/components/DataTransferPanel.vue
 file 1265 apps/web/src/components/ModelLibrarySettings.vue
 
 # Vue 组件 <style> > 250 行
 vue-style 924 apps/web/src/components/ModelUsageSettings.vue
-vue-style 922 apps/web/src/components/DreamSuggestionCard.vue
-vue-style 920 apps/web/src/components/MemoryEditor.vue
+vue-style 905 apps/web/src/components/MemoryEditor.vue
+vue-style 783 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 501 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 417 apps/web/src/components/CredentialWorkbench.vue
 vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue

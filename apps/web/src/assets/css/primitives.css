@@ -55,6 +55,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    max-width: 100%;
+    min-width: 0;
     min-height: 20px;
     padding: 0 6px;
     border: 1px solid var(--ui-border-accented);
@@ -63,6 +65,81 @@
     line-height: 1.45;
     color: var(--ui-text-toned);
     white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .k-tag > span:not(.iconify):not([class*='k-icon']),
+  .k-tag-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .k-tag-topic {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 1px 7px;
+    border: 0;
+    background: var(--ui-bg-elevated);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ui-text-toned);
+    overflow: hidden;
+  }
+
+  .k-tag-topic-hash {
+    flex: none;
+    color: var(--ui-text-dimmed);
+  }
+
+  .k-tag-topic-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .k-meta-kv {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .k-meta-kv > [class*='k-icon'],
+  .k-meta-kv-key > [class*='k-icon'] {
+    align-self: center;
+  }
+
+  .k-meta-kv-key {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    flex: none;
+    color: var(--ui-text-muted);
+    white-space: nowrap;
+  }
+
+  .k-meta-kv-val {
+    min-width: 0;
+    color: var(--ui-text-highlighted);
+    overflow-wrap: anywhere;
+  }
+
+  .k-meta-sep {
+    display: inline-block;
+    width: 1px;
+    height: 11px;
+    background: var(--ui-border-accented);
+    flex: none;
+    align-self: center;
   }
 
   .k-tag.is-ok {
@@ -109,6 +186,7 @@
     align-items: center;
     gap: 5px;
     max-width: 100%;
+    min-width: 0;
     min-height: 24px;
     padding: 2px 8px;
     border: 1px solid var(--ui-border-accented);
@@ -116,6 +194,7 @@
     font-size: 12px;
     line-height: 1.5;
     color: var(--ui-text-toned);
+    overflow: hidden;
     cursor: pointer;
   }
 

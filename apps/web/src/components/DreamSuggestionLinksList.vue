@@ -90,7 +90,9 @@ function anchorSectionText(heading: string): string {
               >
                 {{ link.targetTitle || link.targetShortId }}
               </RouterLink>
-              <span v-if="link.relation" class="k-tag is-info">{{ link.relation }}</span>
+              <span v-if="link.relation" class="k-tag is-info" :title="link.relation">
+                <span>{{ link.relation }}</span>
+              </span>
               <span v-if="link.anchorHeading" class="text-xs text-muted">{{
                 anchorSectionText(link.anchorHeading)
               }}</span>
@@ -165,10 +167,15 @@ function anchorSectionText(heading: string): string {
   gap: 4px 8px;
   font-size: 14px;
 }
+.link-target-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .link-reason {
   font-size: 13px;
   line-height: 1.55;
   color: var(--ui-text-toned);
+  overflow-wrap: anywhere;
 }
 .link-preview-code {
   border-color: var(--ui-border-accented);

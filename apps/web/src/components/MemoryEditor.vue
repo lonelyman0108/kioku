@@ -108,8 +108,10 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from './SingleTidyDrawer.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
+import PropertyList, { type Property } from './ui/PropertyList.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
+import TopicTagList from './ui/TopicTagList.vue'
 import WikiText from './ui/WikiText.vue'
 
 const props = withDefaults(
@@ -1519,6 +1521,60 @@ const scopeTags = computed(() => {
   ]
 })
 
+const scopeKvItems = computed(() => {
+  const e = entry.value
+  if (!e) return []
+  const sep = te('listSep')
+  const raw = [
+    {
+      key: 'project',
+      icon: icons.project,
+      label: t('memories.scope.project'),
+      value: e.projects.join(sep),
+      mono: true,
+    },
+    {
+      key: 'env',
+      icon: icons.env,
+      label: t('memories.scope.env'),
+      value: e.envs.map(envDisplayName).join(sep),
+      mono: true,
+    },
+    {
+      key: 'realm',
+      icon: icons.realm,
+      label: t('memories.scope.realm'),
+      value: e.realms.join(sep),
+      mono: true,
+    },
+    {
+      key: 'runtime',
+      icon: icons.terminal,
+      label: t('memories.scope.runtime'),
+      value: e.runtimes.map(runtimeName).join(sep),
+      mono: false,
+    },
+  ]
+  return raw.filter((item) => item.value.length > 0)
+})
+
+const readMetaProperties = computed<Property[]>(() => {
+  const e = entry.value
+  if (!e) return []
+  const list: Property[] = []
+  if (e.kind === 'episode' || isDeleted.value)
+    list.push({ key: 'scope', label: te('metaScope'), icon: icons.sliders })
+  if (e.topics.length)
+    list.push({ key: 'topics', label: t('memories.create.fieldTopics'), icon: icons.topic })
+  if (e.disclosure)
+    list.push({ key: 'disclosure', label: disclosureLabel.value, icon: icons.trigger })
+  if (isPhone.value && latestChangeText.value)
+    list.push({ key: 'latestChange', label: te('latestChange'), icon: icons.history })
+  if (e.validTo) list.push({ key: 'validTo', label: te('fieldValidTo'), icon: icons.clock })
+  if (e.verifiedAt) list.push({ key: 'verifiedAt', label: te('verified'), icon: icons.shieldCheck })
+  return list
+})
+
 const editAttrsSummary = computed(() => {
   const parts: string[] = []
   if (entry.value?.kind === 'entry') parts.push(bootModeLabels[form.bootMode])
@@ -2528,8 +2584,15 @@ defineExpose({
                           class="cred-picker-main"
                           @click="insertCredentialPlaceholder(formatCredentialPlaceholder(cred))"
                         >
-                          <span class="truncate font-medium">{{ cred.label }}</span>
-                          <span class="shrink-0 font-mono text-xs text-muted">{{ cred.slug }}</span>
+                          <span class="min-w-0 flex-1 truncate font-medium" :title="cred.label">{{
+                            cred.label
+                          }}</span>
+                          <span
+                            class="max-w-[55%] truncate font-mono text-xs text-muted"
+                            :title="cred.slug"
+                          >
+                            {{ cred.slug }}
+                          </span>
                         </button>
                         <div v-if="cred.fieldMeta.length > 1" class="cred-picker-fields">
                           <button
@@ -2548,12 +2611,12 @@ defineExpose({
                               )
                             "
                           >
-                            <span>{{
+                            <span class="k-truncate">{{
                               credentialFieldLabel(cred.kind, field.name, field.label)
                             }}</span>
                             <span
                               v-if="field.name !== cred.primaryField"
-                              class="font-mono text-dimmed"
+                              class="k-truncate font-mono text-dimmed"
                             >
                               #{{ field.name }}
                             </span>
@@ -2735,157 +2798,92 @@ defineExpose({
             :style="hasSideRail ? readLayoutStyle : undefined"
           >
             <div class="read-main">
-              <template v-if="isPhone">
-                <div
-                  v-if="entry.topics.length > 0 && !mobileMetaExpanded"
-                  class="mobile-topics-inline"
-                >
-                  <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                  <span class="tag-row">
-                    <span v-for="topic in entry.topics.slice(0, 3)" :key="topic" class="k-tag">
-                      {{ topic }}
-                    </span>
-                  </span>
-                </div>
-
-                <div v-if="hasMobileFoldableMeta" class="k-disclosure mobile-meta-fold">
-                  <button
-                    type="button"
-                    class="mobile-meta-toggle"
-                    :aria-expanded="mobileMetaExpanded"
-                    @click="mobileMetaExpanded = !mobileMetaExpanded"
-                  >
-                    <span class="mobile-meta-lead">
-                      <UIcon
-                        :name="mobileMetaExpanded ? icons.chevronDown : icons.chevronRight"
-                        class="k-icon-14 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ te('metaDetails') }}</span>
-                    </span>
-                    <span class="k-truncate mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
-                  </button>
-                  <dl v-if="mobileMetaExpanded" class="meta-strip is-mobile-panel">
-                    <div v-if="entry.kind === 'episode' || isDeleted">
-                      <dt>
-                        <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ te('metaScope') }}</span>
-                      </dt>
-                      <dd>
-                        <span v-if="!scopeTags.length" class="text-muted">{{
-                          t('memories.scope.global')
-                        }}</span>
-                        <span v-else class="tag-row">
-                          <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
-                        </span>
-                      </dd>
-                    </div>
-                    <div v-if="entry.topics.length">
-                      <dt>
-                        <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ t('memories.create.fieldTopics') }}</span>
-                      </dt>
-                      <dd class="tag-row">
-                        <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
-                          topic
-                        }}</span>
-                      </dd>
-                    </div>
-                    <div v-if="entry.disclosure">
-                      <dt>
-                        <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ disclosureLabel }}</span>
-                      </dt>
-                      <dd>{{ entry.disclosure }}</dd>
-                    </div>
-                    <div v-if="latestChangeText">
-                      <dt>
-                        <UIcon :name="icons.history" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ te('latestChange') }}</span>
-                      </dt>
-                      <dd>
-                        <WikiText
-                          :text="latestChangeText"
-                          :titles="resolvedTitles"
-                          compact
-                          @open="emit('open', $event)"
-                        />
-                      </dd>
-                    </div>
-                    <div v-if="entry.validTo">
-                      <dt>
-                        <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ te('fieldValidTo') }}</span>
-                      </dt>
-                      <dd :class="{ 'text-warning': expiredNow }">
-                        {{ formatTime(entry.validTo) }}
-                      </dd>
-                    </div>
-                    <div v-if="entry.verifiedAt">
-                      <dt>
-                        <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
-                        <span>{{ te('verified') }}</span>
-                      </dt>
-                      <dd :title="formatTime(entry.verifiedAt)">
-                        {{ formatRelative(entry.verifiedAt) }}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </template>
-              <dl
-                v-else-if="hasReadMetaStrip || entry.kind === 'episode' || isDeleted"
-                class="meta-strip"
+              <div
+                v-if="isPhone && entry.topics.length > 0 && !mobileMetaExpanded"
+                class="mobile-topics-inline"
               >
-                <div v-if="entry.kind === 'episode' || isDeleted">
-                  <dt>
-                    <UIcon :name="icons.sliders" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ te('metaScope') }}</span>
-                  </dt>
-                  <dd>
-                    <span v-if="!scopeTags.length" class="text-muted">{{
+                <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                <TopicTagList :topics="entry.topics.slice(0, 3)" />
+              </div>
+
+              <div
+                v-if="
+                  isPhone
+                    ? hasMobileFoldableMeta
+                    : (hasReadMetaStrip || entry.kind === 'episode' || isDeleted) &&
+                      readMetaProperties.length
+                "
+                :class="{ 'k-disclosure mobile-meta-fold': isPhone }"
+              >
+                <button
+                  v-if="isPhone"
+                  type="button"
+                  class="mobile-meta-toggle"
+                  :aria-expanded="mobileMetaExpanded"
+                  @click="mobileMetaExpanded = !mobileMetaExpanded"
+                >
+                  <span class="mobile-meta-lead">
+                    <UIcon
+                      :name="mobileMetaExpanded ? icons.chevronDown : icons.chevronRight"
+                      class="k-icon-14 k-icon-muted"
+                      aria-hidden="true"
+                    />
+                    <span>{{ te('metaDetails') }}</span>
+                  </span>
+                  <span class="k-truncate mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
+                </button>
+                <PropertyList
+                  v-if="(!isPhone || mobileMetaExpanded) && readMetaProperties.length"
+                  :groups="[readMetaProperties]"
+                  density="compact"
+                  :divided="false"
+                  class="meta-strip"
+                  :class="{ 'is-mobile-panel': isPhone }"
+                >
+                  <template #scope>
+                    <span v-if="!scopeKvItems.length" class="text-muted">{{
                       t('memories.scope.global')
                     }}</span>
-                    <span v-else class="tag-row">
-                      <span v-for="tag in scopeTags" :key="tag" class="k-tag">{{ tag }}</span>
+                    <span v-else class="meta-kv-row">
+                      <template v-for="(item, idx) in scopeKvItems" :key="item.key">
+                        <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
+                        <span class="k-meta-kv" :title="`${item.label} ${item.value}`">
+                          <span class="k-meta-kv-key">
+                            <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
+                            <span>{{ item.label }}</span>
+                          </span>
+                          <span class="k-meta-kv-val" :class="{ 'font-mono': item.mono }">{{
+                            item.value
+                          }}</span>
+                        </span>
+                      </template>
                     </span>
-                  </dd>
-                </div>
-                <div v-if="entry.topics.length">
-                  <dt>
-                    <UIcon :name="icons.topic" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ t('memories.create.fieldTopics') }}</span>
-                  </dt>
-                  <dd class="tag-row">
-                    <span v-for="topic in entry.topics" :key="topic" class="k-tag">{{
-                      topic
+                  </template>
+                  <template #topics>
+                    <TopicTagList :topics="entry.topics" />
+                  </template>
+                  <template #disclosure>{{ entry.disclosure }}</template>
+                  <template #latestChange>
+                    <WikiText
+                      v-if="latestChangeText"
+                      :text="latestChangeText"
+                      :titles="resolvedTitles"
+                      compact
+                      @open="emit('open', $event)"
+                    />
+                  </template>
+                  <template #validTo>
+                    <span :class="{ 'text-warning': expiredNow }">{{
+                      entry.validTo ? formatTime(entry.validTo) : ''
                     }}</span>
-                  </dd>
-                </div>
-                <div v-if="entry.disclosure">
-                  <dt>
-                    <UIcon :name="icons.trigger" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ disclosureLabel }}</span>
-                  </dt>
-                  <dd>{{ entry.disclosure }}</dd>
-                </div>
-                <div v-if="entry.validTo">
-                  <dt>
-                    <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ te('fieldValidTo') }}</span>
-                  </dt>
-                  <dd :class="{ 'text-warning': expiredNow }">{{ formatTime(entry.validTo) }}</dd>
-                </div>
-                <div v-if="entry.verifiedAt">
-                  <dt>
-                    <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
-                    <span>{{ te('verified') }}</span>
-                  </dt>
-                  <dd :title="formatTime(entry.verifiedAt)">
-                    {{ formatRelative(entry.verifiedAt) }}
-                  </dd>
-                </div>
-              </dl>
+                  </template>
+                  <template #verifiedAt>
+                    <span :title="entry.verifiedAt ? formatTime(entry.verifiedAt) : undefined">{{
+                      entry.verifiedAt ? formatRelative(entry.verifiedAt) : ''
+                    }}</span>
+                  </template>
+                </PropertyList>
+              </div>
 
               <section
                 v-if="entry.summary?.trim()"
@@ -3819,18 +3817,15 @@ defineExpose({
   color: var(--ui-text);
 }
 .meta-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
   margin-bottom: 18px;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--ui-border);
-  font-size: 13px;
 }
 .mobile-topics-inline {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   margin-bottom: 8px;
 }
 .mobile-meta-fold {
@@ -3865,33 +3860,18 @@ defineExpose({
 }
 .meta-strip.is-mobile-panel {
   margin-bottom: 0;
-  padding: 10px;
+  padding: 8px 10px;
   border-top: 1px solid var(--ui-border);
   border-bottom: 0;
   background: var(--ui-bg);
 }
-.meta-strip > div {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.meta-strip dt {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 20px;
-  font-size: 12px;
-  line-height: 20px;
-  color: var(--ui-text-muted);
-  white-space: nowrap;
-}
-.meta-strip dd {
-  line-height: 20px;
-}
-.tag-row {
+.meta-kv-row {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 .summary-block {
   margin-bottom: 18px;
@@ -4009,6 +3989,9 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 1px 6px;
   border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-muted);

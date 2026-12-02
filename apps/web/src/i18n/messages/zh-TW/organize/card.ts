@@ -38,11 +38,11 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.scopeGlobal': '全域通用',
   'organize.card.sourceDevice': '來源裝置',
   'organize.card.provenanceLabel': '彙整來源',
-  'organize.card.provenanceEpisodes': '來自 {count} 條工作階段摘要',
   'organize.card.provenanceProjects': '涉及專案 {projects}',
   'organize.card.proposedBootMode': '建議啟動載入',
   'organize.card.proposedDisclosure': '建議召回時機',
   'organize.card.disclosure': '召回時機',
+  'organize.card.retrievalAndTopics': '檢索與分類',
 
   'organize.card.syncReplayable': '原記憶已有其他變動，此建議與最新內容相容，可相容套用。',
   'organize.card.syncAlreadySatisfied':
@@ -111,6 +111,10 @@ export const zhTWOrganizeCardMessages = {
 
   'organize.card.involvedAria': '涉及記憶',
   'organize.card.involvedCount': '涉及記憶（{count} 條）',
+  'organize.card.deviceCountOne': '1 台裝置',
+  'organize.card.deviceCount': '{count} 台裝置',
+  'organize.card.expandMoreSources': '展開其餘 {more} 條（共 {total} 條）',
+  'organize.card.collapseSources': '收合清單',
   'organize.card.keepTarget': '保留目標',
   'organize.card.toMerge': '待併入',
   'organize.card.mergeSource': '併入來源',
