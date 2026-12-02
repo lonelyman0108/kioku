@@ -1071,6 +1071,8 @@ export async function runCrossMemoryFunnel(
     isSingleTarget: targetShortSet?.size === 1,
     now,
   })
+  const formalIds = formalEntries.map((r) => r.id)
+  const habitUpdateSince = habitCandidateEpisodes.length >= 2 ? new Date(habitCutoffMs) : null
   const [vectorPairs, reconcileVecBySeed, linkMaps, existingSuggestions] = await Promise.all([
     findVectorPairsForSeeds(db, seedFormalIds, LINK_COSINE_MIN, 240),
     findReconcileVectorNeighbors(
@@ -1079,11 +1081,8 @@ export async function runCrossMemoryFunnel(
       RECONCILE_COSINE_MIN,
       RECONCILE_VECTOR_LIMIT_PER_SEED,
     ),
-    loadOutboundLinksMap(
-      db,
-      formalEntries.map((r) => r.id),
-    ),
-    loadExistingCrossSuggestions(db, { appliedOnly }),
+    loadOutboundLinksMap(db, formalIds),
+    loadExistingCrossSuggestions(db, { appliedOnly, activeAt: now, habitUpdateSince }),
   ])
   const existingFingerprints = existingSuggestions.fingerprints
 

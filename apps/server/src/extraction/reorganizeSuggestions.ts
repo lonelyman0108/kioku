@@ -10,7 +10,7 @@ import {
   type ReorganizeSuggestionsRequest,
   type ReorganizeSuggestionsResponse,
 } from '@kioku/contracts'
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import { withTx, type Db } from '../db/client'
@@ -544,12 +544,37 @@ export interface ExistingSuggestionsIndex {
   }[]
 }
 
+export interface LoadExistingCrossSuggestionsOptions {
+  appliedOnly?: boolean | undefined
+  activeAt?: Date | undefined
+  habitUpdateSince?: Date | null | undefined
+}
+
+// 仅加载跨记忆整理所需的非 tidy 建议：收窄至关联活跃条目（及习惯窗口内的近期 update），避免历史 tidy 与已删条目建议全表膨胀
 export async function loadExistingCrossSuggestions(
   db: Db,
-  options?: { appliedOnly?: boolean | undefined },
+  options?: LoadExistingCrossSuggestionsOptions,
 ): Promise<ExistingSuggestionsIndex> {
   const appliedOnly = options?.appliedOnly === true
-  const baseQuery = db
+  const overlapsActiveEntries = sql`exists (
+    select 1 from ${entries}
+    where ${entries.id} = any(${dreamSuggestions.entryIds})
+      and ${entries.deletedAt} is null
+      and ${stillValidSql(options?.activeAt)}
+  )`
+  const scopeFilter = options?.habitUpdateSince
+    ? or(
+        overlapsActiveEntries,
+        and(
+          eq(dreamSuggestions.kind, 'update'),
+          gte(dreamSuggestions.createdAt, options.habitUpdateSince),
+        ),
+      )!
+    : overlapsActiveEntries
+  const conditions: SQL[] = [ne(dreamSuggestions.kind, 'tidy'), scopeFilter]
+  if (appliedOnly) conditions.push(eq(dreamSuggestions.status, 'applied'))
+
+  const rows = await db
     .select({
       id: dreamSuggestions.id,
       status: dreamSuggestions.status,
@@ -560,9 +585,7 @@ export async function loadExistingCrossSuggestions(
       proposedLinks: dreamSuggestions.proposedLinks,
     })
     .from(dreamSuggestions)
-  const rows = appliedOnly
-    ? await baseQuery.where(eq(dreamSuggestions.status, 'applied'))
-    : await baseQuery
+    .where(and(...conditions))
 
   const fingerprints = new Set<string>()
   const pendingByFingerprint = new Map<string, string>()
