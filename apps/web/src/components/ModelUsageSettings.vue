@@ -2652,11 +2652,13 @@ async function confirmPurgeLogs() {
   font-weight: 600;
   line-height: 1.2;
   color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
 }
 .kpi-sub {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
 }
 .kpi-sub-cost {
   display: flex;
@@ -2723,7 +2725,6 @@ async function confirmPurgeLogs() {
   background: var(--ui-primary);
 }
 .chart-legend-swatch.is-err {
-  width: 8px;
   height: 4px;
   background: var(--ui-error);
 }
@@ -2807,7 +2808,8 @@ async function confirmPurgeLogs() {
   text-align: left;
   cursor: pointer;
 }
-.breakdown-mobile-row:last-child {
+.breakdown-mobile-row:last-child,
+.log-card:last-child {
   border-bottom: none;
 }
 .breakdown-mobile-row:hover {
@@ -2902,9 +2904,6 @@ async function confirmPurgeLogs() {
 .log-card {
   min-width: 0;
   border-bottom: 1px solid var(--ui-border);
-}
-.log-card:last-child {
-  border-bottom: none;
 }
 .log-card.is-open {
   border-bottom-color: var(--ui-rule);
@@ -3343,17 +3342,17 @@ async function confirmPurgeLogs() {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@container usage-scroll (max-width: 960px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @container usage-scroll (max-width: 900px) {
   .two-col {
     grid-template-columns: minmax(0, 1fr);
   }
   .cell-ellipsis.is-model-sm {
     max-width: 280px;
-  }
-}
-@container usage-scroll (max-width: 840px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

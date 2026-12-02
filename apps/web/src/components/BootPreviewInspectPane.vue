@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
                       "
                       @click="emit('select', item.shortId)"
                     >
-                      <div class="flex min-w-0 flex-col gap-1">
+                      <div class="row-main">
                         <span class="row-title">{{ item.title }}</span>
                         <div v-if="item.scopeTags.length" class="row-tags">
                           <span
@@ -191,8 +191,9 @@ onBeforeUnmount(() => {
                             :key="tag.key"
                             class="k-tag is-neutral"
                             :class="{ 'font-mono': tag.mono }"
+                            :title="tag.text"
                           >
-                            {{ tag.text }}
+                            <span>{{ tag.text }}</span>
                           </span>
                         </div>
                       </div>
@@ -239,11 +240,11 @@ onBeforeUnmount(() => {
                   "
                   @click="emit('select', item.shortId)"
                 >
-                  <div class="flex min-w-0 flex-col gap-1">
+                  <div class="row-main">
                     <span class="row-title">{{ item.title }}</span>
                     <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
                     <div v-else class="row-tags">
-                      <span class="k-tag is-warn">
+                      <span class="k-tag is-warn" :title="t('memories.boot.missingSummary')">
                         <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
                         <span>{{ t('memories.boot.missingSummary') }}</span>
                       </span>
@@ -254,8 +255,9 @@ onBeforeUnmount(() => {
                         :key="tag.key"
                         class="k-tag is-neutral"
                         :class="{ 'font-mono': tag.mono }"
+                        :title="tag.text"
                       >
-                        {{ tag.text }}
+                        <span>{{ tag.text }}</span>
                       </span>
                     </div>
                   </div>
@@ -291,10 +293,10 @@ onBeforeUnmount(() => {
                     "
                     @click="emit('select', item.shortId)"
                   >
-                    <div class="flex min-w-0 flex-col gap-1">
+                    <div class="row-main">
                       <span class="row-title">{{ item.title }}</span>
                       <div class="row-tags">
-                        <span class="k-tag is-warn">
+                        <span class="k-tag is-warn" :title="PREVIEW_OMIT_LABELS[item.reason]">
                           <UIcon
                             :name="bootOmitReasonIcons[item.reason]"
                             class="k-icon-12"
@@ -307,8 +309,9 @@ onBeforeUnmount(() => {
                           :key="tag.key"
                           class="k-tag is-neutral"
                           :class="{ 'font-mono': tag.mono }"
+                          :title="tag.text"
                         >
-                          {{ tag.text }}
+                          <span>{{ tag.text }}</span>
                         </span>
                       </div>
                       <span v-if="item.summary" class="row-summary">{{ item.summary }}</span>
@@ -344,7 +347,7 @@ onBeforeUnmount(() => {
                   "
                   @click="emit('select', item.shortId)"
                 >
-                  <div class="flex min-w-0 flex-col gap-1">
+                  <div class="row-main">
                     <span class="row-title">{{ item.title }}</span>
                     <div class="row-tags">
                       <span
@@ -356,6 +359,7 @@ onBeforeUnmount(() => {
                               ? 'is-warn'
                               : 'is-neutral'
                         "
+                        :title="PREVIEW_EXCLUDE_LABELS[item.reason]"
                       >
                         <UIcon
                           :name="bootExcludeReasonIcons[item.reason]"
@@ -515,6 +519,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 12px;
   width: 100%;
+  min-width: 0;
   border: 0;
   background: transparent;
   text-align: left;
@@ -533,7 +538,15 @@ onBeforeUnmount(() => {
 .inspect-row:hover {
   background: var(--ui-bg-muted);
 }
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
 .row-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 500;
   color: var(--ui-text-highlighted);
@@ -546,6 +559,8 @@ onBeforeUnmount(() => {
 }
 .row-tags {
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 .raw-stats {
   gap: 10px;
@@ -553,6 +568,8 @@ onBeforeUnmount(() => {
   color: var(--ui-text-muted);
 }
 .row-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--ui-text-muted);
   display: -webkit-box;

@@ -278,7 +278,7 @@ const rowCharsLabel = computed(() =>
           :title="
             tag.kind === 'topic'
               ? t('memories.list.topicTagTitle', { label: tag.label })
-              : undefined
+              : tag.label
           "
         >
           {{ tag.kind === 'topic' ? `#${tag.label}` : tag.label }}

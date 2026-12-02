@@ -121,6 +121,7 @@ const props = withDefaults(
   { facets: null, disabled: false },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: SceneScopeValue] }>()
+const slugBtnUi = { label: 'truncate' }
 
 const hasAnyScope = computed(
   () =>
@@ -280,10 +281,12 @@ function setUniversal() {
               :color="modelValue.envs.includes(slug) ? 'primary' : 'neutral'"
               :variant="modelValue.envs.includes(slug) ? 'solid' : 'outline'"
               :disabled="disabled"
+              :label="envDisplayName(slug)"
+              :title="envDisplayName(slug)"
+              :ui="slugBtnUi"
+              class="max-w-full"
               @click="toggle('envs', slug)"
-            >
-              {{ envDisplayName(slug) }}
-            </UButton>
+            />
             <span class="k-slug-add">
               <UInput
                 v-model="draft.env"
@@ -326,10 +329,12 @@ function setUniversal() {
             :color="modelValue.realms.includes(slug) ? 'primary' : 'neutral'"
             :variant="modelValue.realms.includes(slug) ? 'solid' : 'outline'"
             :disabled="disabled"
+            :label="slug"
+            :title="slug"
+            :ui="slugBtnUi"
+            class="max-w-full"
             @click="toggle('realms', slug)"
-          >
-            {{ slug }}
-          </UButton>
+          />
           <span class="k-slug-add">
             <UInput
               v-model="draft.realm"
@@ -370,11 +375,13 @@ function setUniversal() {
             :color="modelValue.projects.includes(slug) ? 'primary' : 'neutral'"
             :variant="modelValue.projects.includes(slug) ? 'solid' : 'outline'"
             :disabled="disabled"
+            :label="slug"
+            :title="slug"
+            :ui="slugBtnUi"
+            class="max-w-full"
             @mousedown.prevent
             @click="toggle('projects', slug, 'project')"
-          >
-            {{ slug }}
-          </UButton>
+          />
           <UButton
             v-if="projectView.canFold"
             type="button"
@@ -431,11 +438,16 @@ function setUniversal() {
             :color="modelValue.runtimes.includes(rt) ? 'primary' : 'neutral'"
             :variant="modelValue.runtimes.includes(rt) ? 'solid' : 'outline'"
             :disabled="disabled"
+            :label="runtimeName(rt)"
+            :title="runtimeName(rt)"
+            :ui="slugBtnUi"
+            class="max-w-full"
             @mousedown.prevent
             @click="toggle('runtimes', rt, 'runtime')"
           >
-            <RuntimeIcon :family="rt" :size="12" />
-            <span>{{ runtimeName(rt) }}</span>
+            <template #leading>
+              <RuntimeIcon :family="rt" :size="12" />
+            </template>
           </UButton>
           <UButton
             v-if="runtimeView.canFold"
@@ -479,7 +491,7 @@ function setUniversal() {
         </div>
       </div>
 
-      <p v-if="draftError" class="text-xs text-error" role="alert">{{ draftError }}</p>
+      <p v-if="draftError" class="scope-error text-xs text-error" role="alert">{{ draftError }}</p>
     </div>
   </div>
 </template>
@@ -503,18 +515,21 @@ function setUniversal() {
   gap: 4px;
 }
 .scope-grid {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(4.75rem, max-content) minmax(0, 1fr);
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
 }
 .scope-row {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 4.75rem minmax(0, 1fr);
+  grid-template-columns: subgrid;
   align-items: start;
-  gap: 8px;
+}
+.scope-error {
+  grid-column: 1 / -1;
 }
 .scope-label {
   display: inline-flex;
@@ -536,6 +551,7 @@ function setUniversal() {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
 }
 .scope-hint {
   font-size: 12px;
@@ -543,12 +559,15 @@ function setUniversal() {
   color: var(--ui-text-muted);
 }
 @container (max-width: 420px) {
-  .scope-row {
+  .scope-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+  }
+  .scope-row {
+    row-gap: 4px;
   }
   .scope-label {
     padding-top: 0;
+    white-space: normal;
   }
 }
 </style>

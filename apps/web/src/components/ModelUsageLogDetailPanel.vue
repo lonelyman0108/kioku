@@ -13,6 +13,7 @@ import {
 } from '../labels'
 import { formatCostMicros, formatDurationMs, formatInteger, formatPercent } from '../modelUsage'
 import { entryRoute } from '../routes'
+import PropertyList, { type Property } from './ui/PropertyList.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -77,6 +78,37 @@ function formatAttemptTokens(attempt: {
   const total = (attempt.promptTokens ?? 0) + (attempt.completionTokens ?? 0)
   return t('settings.usage.detail.tokenCount', { count: formatInteger(total) })
 }
+
+const routingProperties = computed<Property[][]>(() => [
+  [
+    {
+      key: 'triggerPurpose',
+      label: t('settings.usage.detail.triggerPurpose'),
+      value: `${modelCallTriggerLabels[props.item.triggerSource]} · ${formatModelCallPurpose(props.item.purpose, props.item.subStage)}`,
+    },
+  ],
+  [{ key: 'modelRouting', label: t('settings.usage.detail.modelRouting'), mono: true }],
+  [{ key: 'gatewayProtocol', label: t('settings.usage.detail.gatewayProtocol') }],
+  [{ key: 'reasoningEffort', label: t('settings.usage.detail.reasoningEffort') }],
+  [{ key: 'upstreamRequestId', label: t('settings.usage.detail.upstreamRequestId') }],
+])
+
+const relationProperties = computed<Property[][]>(() => [
+  [{ key: 'relatedMemories', label: t('settings.usage.relatedMemories') }],
+  [{ key: 'organizeRun', label: t('settings.usage.detail.organizeRun') }],
+  [{ key: 'backgroundJob', label: t('settings.usage.detail.backgroundJob') }],
+  [
+    {
+      key: 'inputScale',
+      label: t('settings.usage.detail.inputScale'),
+      value: t('settings.usage.detail.inputScaleValue', {
+        count: formatInteger(props.item.inputCount),
+        inputChars: formatInteger(props.item.inputChars),
+        outputChars: formatInteger(props.item.outputChars),
+      }),
+    },
+  ],
+])
 </script>
 
 <template>
@@ -91,7 +123,7 @@ function formatAttemptTokens(attempt: {
   >
     <!-- 按需异常 / 未上报说明横幅 -->
     <div v-if="item.status === 'error'" class="exp-banner is-err">
-      <span class="exp-banner-copy">
+      <span class="min-w-0 wrap-anywhere">
         <strong>
           {{
             item.errorCategory
@@ -105,29 +137,29 @@ function formatAttemptTokens(attempt: {
           t('settings.usage.detail.errorMessageSuffix', { message: item.errorMessage })
         }}</template>
       </span>
-      <span class="exp-banner-meta tabular-nums">
+      <span class="flex-none tabular-nums">
         {{ t('settings.usage.detail.totalAttempts', { count: item.attemptCount }) }}
       </span>
     </div>
 
     <div v-else-if="item.status === 'cancelled'" class="exp-banner is-warn">
-      <span class="exp-banner-copy">
+      <span class="min-w-0 wrap-anywhere">
         <strong>{{ t('settings.usage.detail.callCancelled') }}</strong>
         <template v-if="item.errorMessage">{{
           t('settings.usage.detail.errorMessageSuffix', { message: item.errorMessage })
         }}</template>
       </span>
-      <span class="exp-banner-meta tabular-nums">
+      <span class="flex-none tabular-nums">
         {{ t('settings.usage.detail.totalAttempts', { count: item.attemptCount }) }}
       </span>
     </div>
 
     <div v-if="item.status === 'ok' && item.usageStatus === 'missing'" class="exp-banner is-warn">
-      <span class="exp-banner-copy">
+      <span class="min-w-0 wrap-anywhere">
         <strong>{{ t('settings.usage.detail.usageMissingTitle') }}</strong
         >{{ t('settings.usage.detail.usageMissingNote') }}
       </span>
-      <span class="exp-banner-meta tabular-nums">
+      <span class="flex-none tabular-nums">
         {{
           t('settings.usage.detail.charReference', {
             input: formatInteger(item.inputChars),
@@ -214,9 +246,9 @@ function formatAttemptTokens(attempt: {
         <template v-if="item.usageStatus === 'missing'">
           <div class="diag-head">
             <strong>{{ t('settings.usage.detail.tokenCostTitle') }}</strong>
-            <span class="tone-warn">{{ t('settings.usage.notReported') }}</span>
+            <span class="text-warning">{{ t('settings.usage.notReported') }}</span>
           </div>
-          <div class="diag-missing-note tabular-nums">
+          <div class="text-xs/normal text-muted tabular-nums">
             {{
               t('settings.usage.detail.missingTokenSummary', {
                 inputChars: formatInteger(item.inputChars),
@@ -306,182 +338,162 @@ function formatAttemptTokens(attempt: {
     <div class="meta-grid">
       <div class="k-card meta-card">
         <div class="meta-title">{{ t('settings.usage.detail.requestRouting') }}</div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.triggerPurpose') }}</span>
-          <span class="kv-v">
-            {{ modelCallTriggerLabels[item.triggerSource] }} ·
-            {{ formatModelCallPurpose(item.purpose, item.subStage) }}
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.modelRouting') }}</span>
-          <span class="kv-v font-mono">
-            <span>{{ item.requestedModel }}</span>
-            <span
-              v-if="item.responseModel && item.responseModel !== item.requestedModel"
-              class="tone-warn"
-            >
-              → {{ item.responseModel }}
-            </span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.gatewayProtocol') }}</span>
-          <span class="kv-v">
-            <span class="font-mono">{{ item.baseUrlHost }}</span>
-            <span>
-              ·
-              {{
-                item.isStream
-                  ? t('settings.usage.detail.streamSse')
-                  : t('settings.usage.detail.nonStreamShort')
-              }}
-            </span>
-            <span v-if="item.finishReason" class="font-mono"> · {{ item.finishReason }} </span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.reasoningEffort') }}</span>
-          <span class="kv-v">
-            <span>
-              {{
-                item.reasoningEffort
-                  ? reasoningEffortLabels[item.reasoningEffort]
-                  : t('settings.usage.detail.notApplicable')
-              }}
-            </span>
-            <span v-if="item.reasoningFallback" class="k-tag is-warn">
-              {{ t('settings.usage.detail.reasoningFallback') }}
-            </span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.upstreamRequestId') }}</span>
-          <span class="kv-v">
-            <template v-if="loading && !detail">
-              <span class="text-muted-cell">{{ t('common.loading') }}</span>
-            </template>
-            <template v-else-if="detail?.upstreamRequestId">
-              <span class="font-mono kv-code-break">{{ detail.upstreamRequestId }}</span>
-              <UButton
-                type="button"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.copy"
-                class="kv-action-btn shrink-0 whitespace-nowrap"
-                @click.stop="emit('copyRequestId', detail.upstreamRequestId)"
+        <PropertyList :groups="routingProperties" density="compact" class="meta-props">
+          <template #modelRouting>
+            <span class="kv-v">
+              <span>{{ item.requestedModel }}</span>
+              <span
+                v-if="item.responseModel && item.responseModel !== item.requestedModel"
+                class="text-warning"
               >
-                {{ t('common.copy') }}
-              </UButton>
-            </template>
-            <span v-else class="text-muted-cell">—</span>
-          </span>
-        </div>
+                → {{ item.responseModel }}
+              </span>
+            </span>
+          </template>
+          <template #gatewayProtocol>
+            <span class="kv-v">
+              <span class="font-mono">{{ item.baseUrlHost }}</span>
+              <span>
+                ·
+                {{
+                  item.isStream
+                    ? t('settings.usage.detail.streamSse')
+                    : t('settings.usage.detail.nonStreamShort')
+                }}
+              </span>
+              <span v-if="item.finishReason" class="font-mono"> · {{ item.finishReason }} </span>
+            </span>
+          </template>
+          <template #reasoningEffort>
+            <span class="kv-v">
+              <span>
+                {{
+                  item.reasoningEffort
+                    ? reasoningEffortLabels[item.reasoningEffort]
+                    : t('settings.usage.detail.notApplicable')
+                }}
+              </span>
+              <span v-if="item.reasoningFallback" class="k-tag is-warn">
+                <span>{{ t('settings.usage.detail.reasoningFallback') }}</span>
+              </span>
+            </span>
+          </template>
+          <template #upstreamRequestId>
+            <span class="kv-v">
+              <template v-if="loading && !detail">
+                <span class="text-muted">{{ t('common.loading') }}</span>
+              </template>
+              <template v-else-if="detail?.upstreamRequestId">
+                <span class="font-mono break-all wrap-anywhere">{{
+                  detail.upstreamRequestId
+                }}</span>
+                <UButton
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.copy"
+                  class="kv-action-btn shrink-0 whitespace-nowrap"
+                  @click.stop="emit('copyRequestId', detail.upstreamRequestId)"
+                >
+                  {{ t('common.copy') }}
+                </UButton>
+              </template>
+              <span v-else class="text-muted">—</span>
+            </span>
+          </template>
+        </PropertyList>
       </div>
 
       <div class="k-card meta-card">
         <div class="meta-title">{{ t('settings.usage.detail.relationsTitle') }}</div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.relatedMemories') }}</span>
-          <span class="kv-v">
-            <template v-if="detail?.entries.length">
-              <template v-for="refEntry in detail.entries" :key="refEntry.id">
-                <span
-                  v-if="refEntry.deleted"
-                  class="k-tag is-neutral"
-                  :title="refEntry.title ?? refEntry.shortId"
-                >
-                  <span>
-                    <span class="font-mono">{{ refEntry.shortId }}</span
-                    >{{ t('settings.usage.detail.deletedSuffix') }}
+        <PropertyList :groups="relationProperties" density="compact" class="meta-props">
+          <template #relatedMemories>
+            <span class="kv-v">
+              <template v-if="detail?.entries.length">
+                <template v-for="refEntry in detail.entries" :key="refEntry.id">
+                  <span
+                    v-if="refEntry.deleted"
+                    class="k-tag is-neutral"
+                    :title="refEntry.title ?? refEntry.shortId"
+                  >
+                    <span>
+                      <span class="font-mono">{{ refEntry.shortId }}</span
+                      >{{ t('settings.usage.detail.deletedSuffix') }}
+                    </span>
                   </span>
-                </span>
+                  <RouterLink
+                    v-else
+                    :to="entryRoute(refEntry.shortId)"
+                    class="k-tag is-info is-clickable font-mono"
+                    :title="refEntry.title ?? refEntry.shortId"
+                    @click.stop
+                  >
+                    {{ refEntry.shortId }}
+                  </RouterLink>
+                </template>
+              </template>
+              <template v-else-if="item.entryShortIds.length">
                 <RouterLink
-                  v-else
-                  :to="entryRoute(refEntry.shortId)"
+                  v-for="sid in item.entryShortIds"
+                  :key="sid"
+                  :to="entryRoute(sid)"
                   class="k-tag is-info is-clickable font-mono"
-                  :title="refEntry.title ?? refEntry.shortId"
                   @click.stop
                 >
-                  {{ refEntry.shortId }}
+                  {{ sid }}
                 </RouterLink>
               </template>
-            </template>
-            <template v-else-if="item.entryShortIds.length">
-              <RouterLink
-                v-for="sid in item.entryShortIds"
-                :key="sid"
-                :to="entryRoute(sid)"
-                class="k-tag is-info is-clickable font-mono"
-                @click.stop
-              >
-                {{ sid }}
-              </RouterLink>
-            </template>
-            <span v-else class="text-muted-cell">
-              {{ t('settings.usage.detail.noRelatedMemories') }}
+              <span v-else class="text-muted">
+                {{ t('settings.usage.detail.noRelatedMemories') }}
+              </span>
             </span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.organizeRun') }}</span>
-          <span class="kv-v">
-            <UButton
-              v-if="item.dreamRunId"
-              type="button"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.filter"
-              class="kv-action-btn"
-              @click.stop="emit('filterDreamRun', item.dreamRunId)"
-            >
-              <span class="kv-btn-label"
-                >{{ t('settings.usage.detail.filterById') }}
-                <span class="font-mono">{{ item.dreamRunId }}</span></span
+          </template>
+          <template #organizeRun>
+            <span class="kv-v">
+              <UButton
+                v-if="item.dreamRunId"
+                type="button"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.filter"
+                class="kv-action-btn"
+                @click.stop="emit('filterDreamRun', item.dreamRunId)"
               >
-            </UButton>
-            <span v-else class="text-muted-cell">—</span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.backgroundJob') }}</span>
-          <span class="kv-v">
-            <UButton
-              v-if="item.jobId"
-              type="button"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.filter"
-              class="kv-action-btn"
-              @click.stop="emit('filterJob', item.jobId)"
-            >
-              <span class="kv-btn-label"
-                >{{ t('settings.usage.detail.filterById') }}
-                <span class="font-mono">{{ item.jobId }}</span></span
+                <span class="min-w-0 break-all wrap-anywhere"
+                  >{{ t('settings.usage.detail.filterById') }}
+                  <span class="font-mono">{{ item.dreamRunId }}</span></span
+                >
+              </UButton>
+              <span v-else class="text-muted">—</span>
+            </span>
+          </template>
+          <template #backgroundJob>
+            <span class="kv-v">
+              <UButton
+                v-if="item.jobId"
+                type="button"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :icon="icons.filter"
+                class="kv-action-btn"
+                @click.stop="emit('filterJob', item.jobId)"
               >
-            </UButton>
-            <span v-else class="text-muted-cell">—</span>
-          </span>
-        </div>
-        <div class="kv-row">
-          <span class="kv-k">{{ t('settings.usage.detail.inputScale') }}</span>
-          <span class="kv-v tabular-nums">
-            {{
-              t('settings.usage.detail.inputScaleValue', {
-                count: formatInteger(item.inputCount),
-                inputChars: formatInteger(item.inputChars),
-                outputChars: formatInteger(item.outputChars),
-              })
-            }}
-          </span>
-        </div>
+                <span class="min-w-0 break-all wrap-anywhere"
+                  >{{ t('settings.usage.detail.filterById') }}
+                  <span class="font-mono">{{ item.jobId }}</span></span
+                >
+              </UButton>
+              <span v-else class="text-muted">—</span>
+            </span>
+          </template>
+        </PropertyList>
       </div>
     </div>
 
-    <p v-if="error" class="detail-err-note" role="alert">{{ error }}</p>
+    <p v-if="error" class="m-0 text-xs text-error" role="alert">{{ error }}</p>
 
     <!-- 重试 / 降级 / 扩容时间线（仅 attemptCount > 1 时展示） -->
     <div
@@ -490,7 +502,7 @@ function formatAttemptTokens(attempt: {
     >
       <div class="k-card-head retry-head">
         <span>{{ t('settings.usage.detail.retryTimelineTitle') }}</span>
-        <span class="retry-head-sub tabular-nums">
+        <span class="font-normal text-muted tabular-nums">
           {{ t('settings.usage.detail.retryTimelineSub', { count: item.attemptCount }) }}
         </span>
       </div>
@@ -515,7 +527,7 @@ function formatAttemptTokens(attempt: {
                 {{ attempt.httpStatus ?? '—' }} · {{ formatDurationMs(attempt.durationMs) }}
               </td>
               <td class="tabular-nums">{{ formatAttemptTokens(attempt) }}</td>
-              <td class="wrap-cell">
+              <td class="whitespace-normal wrap-anywhere">
                 <template v-if="attempt.note">{{ attempt.note }}</template>
                 <template v-else-if="attempt.errorCategory">
                   {{ modelErrorCategoryLabels[attempt.errorCategory] }}
@@ -534,16 +546,16 @@ function formatAttemptTokens(attempt: {
           :key="`tl:${attempt.attempt}`"
           class="retry-timeline-item"
         >
-          <div class="retry-tl-top">
-            <span class="retry-tl-lead">
-              <span class="retry-tl-seq tabular-nums">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+            <span class="inline-flex items-baseline gap-1.5">
+              <span class="font-semibold text-highlighted tabular-nums">
                 {{ t('settings.usage.detail.attemptOrdinal', { n: attempt.attempt }) }}
               </span>
-              <span class="retry-tl-kind">
+              <span class="text-toned">
                 {{ modelRetryAttemptKindLabels[attempt.kind] ?? attempt.kind }}
               </span>
             </span>
-            <span class="retry-tl-metric tabular-nums">
+            <span class="text-muted tabular-nums">
               {{
                 attempt.httpStatus
                   ? `HTTP ${attempt.httpStatus}`
@@ -553,11 +565,14 @@ function formatAttemptTokens(attempt: {
               {{ formatDurationMs(attempt.durationMs) }}
             </span>
           </div>
-          <div class="retry-tl-sub">
-            <span v-if="formatAttemptTokens(attempt) !== '—'" class="retry-tl-tokens tabular-nums">
+          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 leading-normal text-muted">
+            <span
+              v-if="formatAttemptTokens(attempt) !== '—'"
+              class="flex-none text-toned tabular-nums"
+            >
               {{ formatAttemptTokens(attempt) }}
             </span>
-            <span class="retry-tl-note">
+            <span class="min-w-0 wrap-anywhere">
               <template v-if="attempt.note">{{ attempt.note }}</template>
               <template v-else-if="attempt.errorCategory">
                 {{ modelErrorCategoryLabels[attempt.errorCategory] }}
@@ -572,14 +587,14 @@ function formatAttemptTokens(attempt: {
     <!-- 排障内容预览折叠区（有预览内容时默认折叠显示） -->
     <details v-if="detail?.payloadPreview" :open="previewOpen" class="k-disclosure">
       <summary @click.prevent.stop="emit('togglePreview')">
-        <span class="preview-toggle-lead">
+        <span class="inline-flex min-w-0 flex-wrap items-center gap-1.5">
           <UIcon
             :name="previewOpen ? icons.chevronDown : icons.chevronRight"
             class="k-icon-14 k-icon-muted"
             aria-hidden="true"
           />
           <strong>{{ t('settings.usage.previewTitle') }}</strong>
-          <span class="preview-toggle-hint">{{ t('settings.usage.detail.previewHint') }}</span>
+          <span class="font-normal text-muted">{{ t('settings.usage.detail.previewHint') }}</span>
         </span>
         <span class="k-tag is-warn">
           {{
@@ -591,13 +606,17 @@ function formatAttemptTokens(attempt: {
       </summary>
 
       <div v-if="previewOpen" class="k-disclosure-body preview-content">
-        <div class="preview-col">
-          <div class="preview-label">{{ t('settings.usage.detail.requestPreview') }}</div>
-          <pre class="k-code-box preview-pre">{{ detail.payloadPreview.inputPreview || '—' }}</pre>
+        <div class="min-w-0">
+          <div class="text-xs text-muted">{{ t('settings.usage.detail.requestPreview') }}</div>
+          <pre class="k-code-box mt-1 max-h-[180px] overflow-y-auto wrap-break-word">{{
+            detail.payloadPreview.inputPreview || '—'
+          }}</pre>
         </div>
-        <div class="preview-col">
-          <div class="preview-label">{{ t('settings.usage.detail.responsePreview') }}</div>
-          <pre class="k-code-box preview-pre">{{ detail.payloadPreview.outputPreview || '—' }}</pre>
+        <div class="min-w-0">
+          <div class="text-xs text-muted">{{ t('settings.usage.detail.responsePreview') }}</div>
+          <pre class="k-code-box mt-1 max-h-[180px] overflow-y-auto wrap-break-word">{{
+            detail.payloadPreview.outputPreview || '—'
+          }}</pre>
         </div>
       </div>
     </details>
@@ -634,12 +653,6 @@ function formatAttemptTokens(attempt: {
 .exp-panel.is-warn {
   border-left-color: var(--ui-warning);
 }
-.tone-warn {
-  color: var(--ui-warning);
-}
-.text-muted-cell {
-  color: var(--ui-text-muted);
-}
 .exp-banner {
   display: flex;
   flex-wrap: wrap;
@@ -649,13 +662,6 @@ function formatAttemptTokens(attempt: {
   padding: 8px 12px;
   font-size: 12px;
   line-height: 1.5;
-}
-.exp-banner-copy {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.exp-banner-meta {
-  flex: none;
 }
 .exp-banner.is-err {
   border: 1px solid color-mix(in srgb, var(--ui-error) 40%, var(--ui-border));
@@ -667,8 +673,6 @@ function formatAttemptTokens(attempt: {
   background: color-mix(in srgb, var(--ui-warning) 11%, var(--ui-bg));
   color: var(--ui-warning);
 }
-
-/* 双诊断条 */
 .diag-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
@@ -732,13 +736,6 @@ function formatAttemptTokens(attempt: {
   margin-right: 4px;
   vertical-align: middle;
 }
-.diag-missing-note {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-
-/* 结构化元数据：定宽键列 + 左对齐值列 */
 .meta-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -755,21 +752,9 @@ function formatAttemptTokens(attempt: {
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.kv-row {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px 12px;
-  padding: 5px 0;
-  border-bottom: 1px dashed var(--ui-border);
+.meta-props :deep(.prop-dd) {
   font-size: 12px;
   line-height: 1.5;
-}
-.kv-row:last-child {
-  border-bottom: none;
-}
-.kv-k {
-  color: var(--ui-text-muted);
 }
 .kv-v {
   display: flex;
@@ -782,42 +767,18 @@ function formatAttemptTokens(attempt: {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
-.kv-code-break {
-  overflow-wrap: anywhere;
-  word-break: break-all;
-}
 .kv-action-btn {
   max-width: 100%;
   justify-content: flex-start;
   text-align: left;
 }
-.kv-btn-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-all;
-}
-.detail-err-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ui-error);
-}
-
-/* 重试时间线 */
 .retry-head {
   gap: 6px 10px;
   padding: 6px 12px;
   font-size: 12px;
 }
-.retry-head-sub {
-  font-weight: 400;
-  color: var(--ui-text-muted);
-}
 .retry-table-wrap {
   overflow-x: auto;
-}
-.wrap-cell {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .retry-timeline-list {
   display: none;
@@ -836,77 +797,12 @@ function formatAttemptTokens(attempt: {
 .retry-timeline-item:last-child {
   border-bottom: none;
 }
-.retry-tl-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 8px;
-}
-.retry-tl-lead {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-}
-.retry-tl-seq {
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.retry-tl-kind {
-  color: var(--ui-text-toned);
-}
-.retry-tl-metric {
-  color: var(--ui-text-muted);
-}
-.retry-tl-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  color: var(--ui-text-muted);
-  line-height: 1.5;
-}
-.retry-tl-tokens {
-  flex: none;
-  color: var(--ui-text-toned);
-}
-.retry-tl-note {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 排障内容预览折叠区 */
-.preview-toggle-lead {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.preview-toggle-hint {
-  font-weight: 400;
-  color: var(--ui-text-muted);
-}
 .preview-content {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.preview-col {
-  min-width: 0;
-}
-.preview-label {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.preview-pre {
-  margin-top: 4px;
-  word-break: break-word;
-  max-height: 180px;
-  overflow-y: auto;
-}
-
-@container exp-panel (max-width: 780px) {
+@container exp-panel (max-width: 930px) {
   .meta-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -918,10 +814,6 @@ function formatAttemptTokens(attempt: {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
-  .kv-row {
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 4px 10px;
-  }
   .retry-table-wrap {
     display: none;
   }
@@ -930,10 +822,6 @@ function formatAttemptTokens(attempt: {
   }
 }
 @container exp-panel (max-width: 419.98px) {
-  .kv-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
   .exp-banner {
     padding: 8px 10px;
   }

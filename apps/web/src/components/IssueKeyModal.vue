@@ -44,6 +44,7 @@ const emit = defineEmits<{
 }>()
 
 const copy = useCopy()
+const slugBtnUi = { label: 'truncate' }
 
 const form = reactive({
   name: '',
@@ -492,10 +493,12 @@ function closeOnce() {
                 size="sm"
                 :color="form.envs.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.envs.includes(slug) ? 'solid' : 'outline'"
+                :label="envDisplayName(slug)"
+                :title="envDisplayName(slug)"
+                :ui="slugBtnUi"
+                class="max-w-full"
                 @click="toggleEnv(slug)"
-              >
-                {{ envDisplayName(slug) }}
-              </UButton>
+              />
               <div class="k-slug-add custom-slug-row">
                 <UInput
                   v-model="customEnv"
@@ -554,10 +557,12 @@ function closeOnce() {
                   size="sm"
                   :color="form.allowedRealms.includes(slug) ? 'primary' : 'neutral'"
                   :variant="form.allowedRealms.includes(slug) ? 'solid' : 'outline'"
+                  :label="slug"
+                  :title="slug"
+                  :ui="slugBtnUi"
+                  class="max-w-full"
                   @click="toggleRealm(slug)"
-                >
-                  {{ slug }}
-                </UButton>
+                />
                 <div class="k-slug-add custom-slug-row">
                   <UInput
                     v-model="customRealm"
@@ -608,10 +613,12 @@ function closeOnce() {
                 size="sm"
                 :color="form.focusRealms.includes(slug) ? 'primary' : 'neutral'"
                 :variant="form.focusRealms.includes(slug) ? 'solid' : 'outline'"
+                :label="slug"
+                :title="slug"
+                :ui="slugBtnUi"
+                class="max-w-full"
                 @click="toggleFocusRealm(slug)"
-              >
-                {{ slug }}
-              </UButton>
+              />
               <div class="k-slug-add custom-slug-row">
                 <UInput
                   v-model="customFocusRealm"
@@ -846,6 +853,7 @@ function closeOnce() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .custom-slug-row {
   gap: 6px;

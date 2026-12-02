@@ -17,6 +17,7 @@ import DataTransferPanel from '../components/DataTransferPanel.vue'
 import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ModelUsageSettings from '../components/ModelUsageSettings.vue'
+import PropertyList, { type Property } from '../components/ui/PropertyList.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
@@ -220,6 +221,29 @@ const builtAtText = computed(() => {
   if (!iso) return null
   return Number.isNaN(Date.parse(iso)) ? iso : formatTime(iso)
 })
+const buildInfoGroups = computed<Property[][]>(() => {
+  const display = versionDisplay.value
+  if (!display) return []
+  return [
+    [
+      {
+        key: 'version',
+        label: t('settings.page.buildVersion'),
+        value: display.fullVersion,
+        mono: true,
+      },
+      {
+        key: 'commit',
+        label: t('settings.page.buildCommit'),
+        mono: true,
+      },
+      {
+        key: 'builtAt',
+        label: t('settings.page.buildTime'),
+      },
+    ],
+  ]
+})
 
 function copyBuildInfo() {
   const raw = me.data.value?.version?.trim()
@@ -381,56 +405,45 @@ function selectSection(next: SettingsSection) {
                       v-if="versionDisplay.badge"
                       class="k-tag font-mono"
                       :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                      :title="versionDisplay.badge"
                     >
-                      {{ versionDisplay.badge }}
+                      <span>{{ versionDisplay.badge }}</span>
                     </span>
                   </div>
                   <div class="k-popover-body">
-                    <dl class="m-0 flex flex-col gap-2">
-                      <div
-                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
-                      >
-                        <dt class="text-xs whitespace-nowrap text-muted">
-                          {{ t('settings.page.buildVersion') }}
-                        </dt>
-                        <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
-                          {{ versionDisplay.fullVersion }}
-                        </dd>
-                      </div>
-                      <div
-                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
-                      >
-                        <dt class="text-xs whitespace-nowrap text-muted">
-                          {{ t('settings.page.buildCommit') }}
-                        </dt>
-                        <dd class="m-0 min-w-0 font-mono wrap-anywhere text-highlighted">
-                          <span
-                            v-if="versionDisplay.shortCommit"
-                            :title="fullCommit ?? versionDisplay.shortCommit"
-                          >
-                            {{ versionDisplay.shortCommit }}
-                          </span>
-                          <span v-else class="text-muted">—</span>
-                        </dd>
-                      </div>
-                      <div
-                        class="grid grid-cols-[64px_minmax(0,1fr)] items-baseline gap-2.5 text-[13px]/5"
-                      >
-                        <dt class="text-xs whitespace-nowrap text-muted">
-                          {{ t('settings.page.buildTime') }}
-                        </dt>
-                        <dd class="m-0 min-w-0 wrap-anywhere text-highlighted tabular-nums">
-                          <time
-                            v-if="builtAtIso && builtAtText"
-                            :datetime="builtAtIso"
-                            :title="builtAtIso"
-                          >
-                            {{ builtAtText }}
-                          </time>
-                          <span v-else class="text-muted">—</span>
-                        </dd>
-                      </div>
-                    </dl>
+                    <PropertyList
+                      :groups="buildInfoGroups"
+                      density="compact"
+                      :divided="false"
+                      stack="never"
+                      label-width="minmax(4rem, max-content)"
+                      class="build-info-props"
+                    >
+                      <template #version>
+                        <span class="text-highlighted">{{ versionDisplay.fullVersion }}</span>
+                      </template>
+                      <template #commit>
+                        <span
+                          v-if="versionDisplay.shortCommit"
+                          class="text-highlighted"
+                          :title="fullCommit ?? versionDisplay.shortCommit"
+                        >
+                          {{ versionDisplay.shortCommit }}
+                        </span>
+                        <span v-else class="text-muted">—</span>
+                      </template>
+                      <template #builtAt>
+                        <time
+                          v-if="builtAtIso && builtAtText"
+                          class="text-highlighted"
+                          :datetime="builtAtIso"
+                          :title="builtAtIso"
+                        >
+                          {{ builtAtText }}
+                        </time>
+                        <span v-else class="text-muted">—</span>
+                      </template>
+                    </PropertyList>
                   </div>
                   <div class="k-popover-foot">
                     <UButton
@@ -727,5 +740,9 @@ function selectSection(next: SettingsSection) {
     gap: 4px;
     font-size: 12px;
   }
+}
+.build-info-props :deep(.prop-dd) {
+  font-size: 13px;
+  line-height: 1.5;
 }
 </style>

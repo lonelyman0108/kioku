@@ -81,6 +81,7 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const copy = useCopy()
+const slugBtnUi = { label: 'truncate' }
 
 type CredSubKey = {
   [K in WebMessageKey]: K extends `credentials.${infer R}` ? R : never
@@ -1225,11 +1226,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                             :icon="scopeDraft.allowedRealms.includes(r) ? icons.check : icons.realm"
                             :aria-pressed="scopeDraft.allowedRealms.includes(r)"
                             :disabled="scopeSaving"
-                            class="font-mono"
+                            :label="r"
+                            :title="r"
+                            :ui="slugBtnUi"
+                            class="max-w-full font-mono"
                             @click="toggleScopeDraftRealm(r)"
-                          >
-                            {{ r }}
-                          </UButton>
+                          />
                           <div class="k-slug-add">
                             <UInput
                               v-model="scopeCustomRealm"
@@ -1307,7 +1309,9 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 @click="copySlug"
               >
                 <span class="status-id-prefix">{{ ct('read.slugPrefix') }}</span>
-                <code class="status-id-code font-mono">{{ credential.slug }}</code>
+                <code class="status-id-code font-mono" :title="credential.slug">{{
+                  credential.slug
+                }}</code>
                 <UIcon
                   :name="slugCopied ? icons.check : icons.copy"
                   class="k-icon-12 status-inline-icon"
@@ -1502,9 +1506,11 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 <span>{{ kindLabel(credential.kind) }}</span>
               </span>
               <span class="status-sep" aria-hidden="true">·</span>
-              <span>
+              <span class="min-w-0 wrap-anywhere">
                 {{ ct('form.slugImmutableBefore')
-                }}<code class="status-id-code font-mono">{{ credential.slug }}</code
+                }}<code class="font-mono text-xs wrap-anywhere" :title="credential.slug">{{
+                  credential.slug
+                }}</code
                 >{{ ct('form.slugImmutableAfter') }}
               </span>
             </div>
@@ -1773,11 +1779,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                   :variant="form.allowedRealms.includes(r) ? 'solid' : 'outline'"
                   :icon="form.allowedRealms.includes(r) ? icons.check : icons.realm"
                   :aria-pressed="form.allowedRealms.includes(r)"
-                  class="font-mono"
+                  :label="r"
+                  :title="r"
+                  :ui="slugBtnUi"
+                  class="max-w-full font-mono"
                   @click="toggleFormRealm(r)"
-                >
-                  {{ r }}
-                </UButton>
+                />
                 <div class="k-slug-add">
                   <UInput
                     v-model="formCustomRealm"
@@ -1867,12 +1874,18 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   min-width: 0;
   flex: 1 1 20rem;
 }
-.head-title-row {
+.head-title-row,
+.head-status-line,
+.head-actions,
+.scope-editor-row,
+.realm-chip-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
   min-width: 0;
+}
+.head-title-row {
+  gap: 8px;
 }
 .head-title-row h1 {
   font-size: 22px;
@@ -1882,9 +1895,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   overflow-wrap: anywhere;
 }
 .head-status-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 4px 12px;
   font-size: 12px;
   line-height: 1.5;
@@ -1893,39 +1903,32 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .status-sep {
   display: none;
 }
-.head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.head-actions,
+.realm-chip-row {
   gap: 6px;
 }
-.inline-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--ui-text-toned);
-  white-space: nowrap;
-}
+.inline-badge,
 .inline-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: 16rem;
   height: 22px;
   padding: 0 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   color: var(--ui-text-toned);
+}
+.inline-badge {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+  white-space: nowrap;
+}
+.inline-chip {
+  max-width: min(16rem, 100%);
+  min-width: 0;
+  border: 1px solid var(--ui-border-accented);
+  background: var(--ui-bg-bright);
   cursor: pointer;
 }
 .inline-chip:hover:not(:disabled) {
@@ -1944,6 +1947,8 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   padding: 0 5px;
   border: 1px solid transparent;
   background: transparent;
@@ -1958,9 +1963,15 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   color: var(--ui-text-highlighted);
 }
 .status-id-prefix {
+  flex: none;
+  white-space: nowrap;
   color: var(--ui-text-dimmed);
 }
 .status-id-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   letter-spacing: 0.01em;
 }
@@ -2023,16 +2034,14 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   --rail-width: 296px;
   --rail-max-height: calc(100vh - 14rem);
 }
-.read-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
+.read-main,
 .read-below-only {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
+}
+.read-below-only {
   margin-top: 6px;
 }
 @container (min-width: 960px) {
@@ -2044,8 +2053,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-left: 20px;
-  padding-right: 4px;
+  padding: 0 4px 0 20px;
 }
 .summary-label {
   display: flex;
@@ -2164,16 +2172,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   padding-top: 2px;
 }
 .scope-editor-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: 10px;
-}
-.realm-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 .custom-realm-input {
   width: 9rem;

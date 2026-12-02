@@ -10,7 +10,7 @@ import BootPreviewBudgetPanel from './BootPreviewBudgetPanel.vue'
 import BootProjectCombobox from './BootProjectCombobox.vue'
 import {
   buildKeyOptionDescription,
-  buildKeyTraits,
+  buildKeyTraitItems,
   countActiveOverrides,
   CUSTOM_OVERRIDE,
   DEFAULT_OVERRIDE,
@@ -92,7 +92,7 @@ const keyOptions = computed<KeySelectItem[]>(() => [
   })),
 ])
 
-const keyTraits = computed(() => buildKeyTraits(props.selectedKey))
+const keyTraits = computed(() => buildKeyTraitItems(props.selectedKey))
 
 const envOptions = computed(() => [
   { value: DEFAULT_OVERRIDE, label: t('memories.boot.followDefault') },
@@ -208,7 +208,19 @@ function onClearOverrides() {
           </template>
         </USelect>
         <div class="key-traits">
-          <span v-for="trait in keyTraits" :key="trait" class="trait-pill">{{ trait }}</span>
+          <template v-for="trait in keyTraits" :key="trait.key">
+            <span v-if="trait.kind === 'meta'" class="k-meta-kv text-muted" :title="trait.text">
+              {{ trait.text }}
+            </span>
+            <span
+              v-else
+              class="trait-pill"
+              :class="{ 'is-warn': trait.kind === 'warn', 'is-focus': trait.kind === 'focus' }"
+              :title="trait.text"
+            >
+              {{ trait.text }}
+            </span>
+          </template>
         </div>
       </UFormField>
 
@@ -322,7 +334,11 @@ function onClearOverrides() {
             />
           </UFormField>
 
-          <span v-if="realmBlocked" class="k-tag is-err realm-warn">
+          <span
+            v-if="realmBlocked"
+            class="k-tag is-err realm-warn"
+            :title="t('memories.boot.realmBlockedWarn')"
+          >
             <UIcon :name="icons.warning" class="k-icon-12" aria-hidden="true" />
             <span>{{ t('memories.boot.realmBlockedWarn') }}</span>
           </span>
@@ -358,23 +374,41 @@ function onClearOverrides() {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
   padding: 14px;
   border-bottom: 1px solid var(--ui-border-accented);
 }
 .key-traits {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
   margin-top: 6px;
 }
 .trait-pill {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  min-width: 0;
   padding: 1px 6px;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-border-accented);
   background: var(--ui-bg);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
+  color: var(--ui-text-toned);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trait-pill.is-warn {
+  border-color: color-mix(in srgb, var(--ui-warning) 45%, var(--ui-border));
+  background: color-mix(in srgb, var(--ui-warning) 8%, var(--ui-bg));
+  color: var(--ui-warning);
+}
+.trait-pill.is-focus {
+  border-style: dashed;
+  border-color: var(--ui-border);
+  background: transparent;
   color: var(--ui-text-muted);
 }
 .override-toggle {
@@ -422,6 +456,7 @@ function onClearOverrides() {
 }
 .realm-warn {
   white-space: normal;
+  overflow-wrap: anywhere;
   padding-block: 3px;
 }
 .override-foot {

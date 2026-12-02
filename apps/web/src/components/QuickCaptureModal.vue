@@ -61,6 +61,7 @@ import SecretAlertBox from './SecretAlertBox.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
+import PropertyList from './ui/PropertyList.vue'
 
 const END_SECTION = '__end__'
 
@@ -1176,7 +1177,7 @@ onBeforeUnmount(() => {
         >
           <div class="plan-banner-head">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <span class="k-tag plan-kind-tag">
+              <span class="k-tag plan-kind-tag" :title="patchBadgeText">
                 <UIcon :name="PATCH_KIND_ICONS[patchKind]" class="k-icon-12" aria-hidden="true" />
                 <span>{{ patchBadgeText }}</span>
               </span>
@@ -1485,20 +1486,23 @@ onBeforeUnmount(() => {
               </UFormField>
             </div>
 
-            <dl
+            <PropertyList
               v-else-if="hasMetaChanges"
+              :groups="[metaChanges]"
+              density="compact"
+              :divided="false"
+              label-width="minmax(4.75rem, max-content)"
               class="meta-diff-list"
               :class="{ 'is-muted': !adoptMeta }"
             >
-              <div v-for="item in metaChanges" :key="item.key" class="meta-diff-row">
-                <dt class="meta-diff-label">{{ item.label }}</dt>
-                <dd class="meta-diff-val">
+              <template v-for="item in metaChanges" :key="item.key" #[item.key]>
+                <span class="meta-diff-val">
                   <span class="k-compare-old">{{ item.before }}</span>
                   <UIcon :name="icons.inherits" class="k-icon-12 meta-arrow" aria-hidden="true" />
                   <span class="k-compare-new">{{ item.after }}</span>
-                </dd>
-              </div>
-            </dl>
+                </span>
+              </template>
+            </PropertyList>
 
             <p v-if="!editingMeta && metaDraft.changeSummary.trim()" class="meta-change-note">
               {{
@@ -1809,7 +1813,6 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .plan-kind-tag {
-  flex: none;
   border-color: var(--ui-rule);
   font-weight: 600;
   color: var(--ui-text-highlighted);
@@ -1927,25 +1930,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
 }
-.meta-diff-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.5;
-}
 .meta-diff-list.is-muted {
   opacity: 0.55;
-}
-.meta-diff-row {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-}
-.meta-diff-label {
-  font-size: 12px;
-  color: var(--ui-text-muted);
 }
 .meta-diff-val {
   display: flex;
@@ -1953,6 +1939,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .meta-arrow {
   color: var(--ui-text-dimmed);

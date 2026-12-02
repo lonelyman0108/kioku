@@ -6,11 +6,11 @@
 file 4155 apps/web/src/components/DreamSuggestionCard.vue
 file 4139 apps/web/src/components/MemoryEditor.vue
 file 3606 apps/server/src/memory/service.ts
-file 3456 apps/web/src/components/ModelUsageSettings.vue
+file 3455 apps/web/src/components/ModelUsageSettings.vue
 file 2307 apps/server/src/extraction/crossMemory.ts
-file 2253 apps/web/src/components/CredentialWorkbench.vue
+file 2252 apps/web/src/components/CredentialWorkbench.vue
 file 2202 apps/web/src/pages/InboxPage.vue
-file 2023 apps/web/src/components/QuickCaptureModal.vue
+file 2011 apps/web/src/components/QuickCaptureModal.vue
 file 1937 apps/server/src/models/client.ts
 file 1713 apps/server/src/extraction/dream.ts
 file 1659 apps/web/src/components/BackgroundTasksIndicator.vue
@@ -18,18 +18,16 @@ file 1590 apps/server/src/extraction/capture.ts
 file 1490 apps/server/src/models/store.ts
 file 1392 apps/server/src/routes/modelUsage.ts
 file 1349 apps/server/src/extraction/dreamPrompt.ts
-file 1336 apps/web/src/components/SingleTidyDrawer.vue
+file 1333 apps/web/src/components/SingleTidyDrawer.vue
 file 1276 apps/web/src/components/DataTransferPanel.vue
 file 1265 apps/web/src/components/ModelLibrarySettings.vue
 
 # Vue 组件 <style> > 250 行
-vue-style 924 apps/web/src/components/ModelUsageSettings.vue
+vue-style 923 apps/web/src/components/ModelUsageSettings.vue
 vue-style 905 apps/web/src/components/MemoryEditor.vue
 vue-style 783 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 501 apps/web/src/components/BackgroundTasksIndicator.vue
-vue-style 417 apps/web/src/components/CredentialWorkbench.vue
-vue-style 338 apps/web/src/components/ModelUsageLogDetailPanel.vue
+vue-style 409 apps/web/src/components/CredentialWorkbench.vue
 vue-style 271 apps/web/src/pages/InboxPage.vue
 vue-style 270 apps/web/src/components/ui/DiffViewer.vue
 vue-style 264 apps/web/src/components/MemoryContent.vue
-vue-style 252 apps/web/src/components/QuickCaptureModal.vue
