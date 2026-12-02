@@ -39,7 +39,6 @@ import {
 import { abortableSleep, chatComplete, ModelClientError } from '../models/client'
 import {
   loadDreamFailedCooldown,
-  loadDreamState,
   loadModelCatalog,
   loadResolvedChatSlots,
   loadStoredDreamState,
@@ -57,22 +56,15 @@ import {
   advanceDreamCheckedVersions,
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
-  computeStandardSuggestionLimit,
-  DEFAULT_STANDARD_MAX_CALLS,
   executeStandardBatchWithSplit,
   fetchNextStandardBatch,
   hasRemainingStandardCandidates,
   isCooldownEligibleError,
-  isSplittableBatchError,
-  MAX_BATCH_WEIGHT,
   MAX_STANDARD_SUBCALLS_PER_RUN,
   notInDreamCooldownSql,
   packStandardDreamPromptItems,
   resolveStandardRunPlan,
   STANDARD_CHANGED_CHAR_BUDGET,
-  STANDARD_DRAIN_MAX_CALLS,
-  STANDARD_DRAIN_MAX_SUBCALLS,
-  STANDARD_DRAIN_SOFT_WALL_MS,
   STANDARD_EXPANDED_NEIGHBORS_MAX,
   STANDARD_MAX_SUGGESTIONS_PER_CALL,
   STANDARD_NEIGHBOR_CHAR_BUDGET,
@@ -95,12 +87,10 @@ import {
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from './dreamPrompt'
-import { buildDreamStateView, isModeScheduleDue, summarizeOrganizeModel } from './dreamSchedule'
+import { buildDreamStateView, summarizeOrganizeModel } from './dreamSchedule'
 import { safeLoadInstanceLocale } from './prompt'
 import {
   insertDreamProposal,
-  mergeProposedLinks,
-  mergeSuggestionReasons,
   suggestionFingerprint,
   type InsertDreamProposalOptions,
 } from './reorganizeSuggestions'
@@ -108,20 +98,11 @@ import {
 export {
   buildStandardDreamMessages,
   CHANGED_PER_CALL,
-  computeStandardSuggestionLimit,
-  DEFAULT_STANDARD_MAX_CALLS,
   executeStandardBatchWithSplit,
   insertDreamProposal,
-  isSplittableBatchError,
-  MAX_BATCH_WEIGHT,
   MAX_STANDARD_SUBCALLS_PER_RUN,
-  mergeProposedLinks,
-  mergeSuggestionReasons,
   packStandardDreamPromptItems,
   STANDARD_CHANGED_CHAR_BUDGET,
-  STANDARD_DRAIN_MAX_CALLS,
-  STANDARD_DRAIN_MAX_SUBCALLS,
-  STANDARD_DRAIN_SOFT_WALL_MS,
   STANDARD_EXPANDED_NEIGHBORS_MAX,
   STANDARD_MAX_SUGGESTIONS_PER_CALL,
   STANDARD_NEIGHBOR_CHAR_BUDGET,
@@ -322,28 +303,6 @@ export async function loadOutboundShortIdsMap(
     out.set(id, [...set])
   }
   return out
-}
-
-export async function getDueScheduledDreamModes(db: Db, now = new Date()): Promise<DreamMode[]> {
-  const state = await loadDreamState(db)
-  const standard = state.schedules?.standard ?? {
-    enabled: state.enabled,
-    intervalHours: state.intervalHours,
-    lastRunAt: state.lastRunAt,
-  }
-  const due: DreamMode[] = []
-  if (isModeScheduleDue(standard, now)) due.push('standard')
-  if (state.schedules?.crossMemory && isModeScheduleDue(state.schedules.crossMemory, now)) {
-    due.push('cross_memory')
-  }
-  if (state.schedules?.tidy && isModeScheduleDue(state.schedules.tidy, now)) {
-    due.push('tidy')
-  }
-  return due
-}
-
-export async function isDreamDue(db: Db, now = new Date()): Promise<boolean> {
-  return (await getDueScheduledDreamModes(db, now)).length > 0
 }
 
 export interface DreamExecutionResult {

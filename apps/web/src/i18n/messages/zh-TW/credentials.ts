@@ -1,7 +1,6 @@
 import type { zhCNCredentialsMessages } from '../zh-CN/credentials'
 
 export const zhTWCredentialsMessages = {
-  'credentials.pageTitle': '憑證',
   'credentials.listSep': '、',
 
   'credentials.filter.all': '全部憑證',
@@ -218,9 +217,7 @@ export const zhTWCredentialsMessages = {
   'credentials.validation.realmRequired': '請至少選擇一個允許場域，或切換為不限場域',
   'credentials.validation.realmInvalid': '僅支援小寫字母、數字、中文、.、- 或 _',
   'credentials.validation.targetRequired': '請選擇目標憑證',
-  'credentials.validation.plainLoading': '正在讀取非敏感欄位，請稍候儲存',
   'credentials.validation.missingCustomFieldValue': '請填寫自訂欄位 {name} 的值',
-  'credentials.validation.missingNewFieldValue': '請填寫新增欄位 {name} 的值',
   'credentials.validation.duplicateFieldKey': '欄位鍵名 {name} 重複',
   'credentials.validation.atLeastOneField': '請至少保留一個非空憑證欄位',
   'credentials.validation.maxFields': '欄位最多 {max} 個',

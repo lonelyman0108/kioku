@@ -36,7 +36,7 @@ import {
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
-import { activeLocale, t, WEB_MESSAGES, type WebMessageKey } from '../i18n'
+import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { CREDENTIAL_KIND_ORDER, credentialFieldLabel, credentialKindIcons } from '../labels'
@@ -102,30 +102,6 @@ function localizedFieldLabel(kind: CredentialKind, name: string, explicit?: stri
     )
     ? loc
     : clean
-}
-
-function localizeEditRowError(msg: string | null): string | null {
-  if (!msg || activeLocale.value === 'zh-CN') return msg
-  const zh = WEB_MESSAGES['zh-CN']
-  for (const k of [
-    'validation.plainLoading',
-    'validation.fieldKeyInvalid',
-    'validation.atLeastOneField',
-  ] as const) {
-    if (msg === zh[`credentials.${k}`]) return ct(k)
-  }
-  if (
-    msg === zh['credentials.validation.maxFields'].replace('{max}', String(CREDENTIAL_FIELDS_MAX))
-  ) {
-    return ct('validation.maxFields', { max: CREDENTIAL_FIELDS_MAX })
-  }
-  for (const k of ['validation.duplicateFieldKey', 'validation.missingNewFieldValue'] as const) {
-    const [pre = '', suf = ''] = zh[`credentials.${k}`].split('{name}')
-    if (msg.startsWith(pre) && msg.endsWith(suf)) {
-      return ct(k, { name: msg.slice(pre.length, msg.length - suf.length) })
-    }
-  }
-  return localizeContractMessage(msg, activeLocale.value)
 }
 
 function omitKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
@@ -856,9 +832,7 @@ const formValidationProblem = computed(() => {
   if (form.scopeMode === 'scoped' && !form.allowedRealms.length)
     return ct('validation.realmRequired')
   if (props.mode === 'edit') {
-    return localizeEditRowError(
-      validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value }),
-    )
+    return validateCredentialEditRows(formFields.value, { plainLoading: plainLoading.value })
   }
 
   const seenNames = new Set<string>()

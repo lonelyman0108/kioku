@@ -38,7 +38,6 @@ const candidates = computed<HygieneSweepCandidate[]>(
   () => report.value?.deterministicCandidates ?? [],
 )
 const suspectTruncated = computed(() => report.value?.suspectTruncated ?? [])
-const suspectObsolete = computed(() => report.value?.suspectObsolete ?? [])
 const brokenLinks = computed(() => report.value?.brokenLinks ?? [])
 
 const selectedShortIds = ref<string[]>([])
@@ -51,7 +50,6 @@ const previewDiffs = ref<Record<string, { before: string; after: string }>>({})
 const previewErrors = ref<Record<string, string>>({})
 const candidatesSectionRef = ref<HTMLElement | null>(null)
 const truncatedSectionRef = ref<HTMLElement | null>(null)
-const obsoleteSectionRef = ref<HTMLElement | null>(null)
 const brokenLinksSectionRef = ref<HTMLElement | null>(null)
 let previewEpoch = 0
 
@@ -209,7 +207,6 @@ const isClean = computed(
     Boolean(report.value) &&
     candidates.value.length === 0 &&
     suspectTruncated.value.length === 0 &&
-    suspectObsolete.value.length === 0 &&
     brokenLinks.value.length === 0,
 )
 
@@ -325,25 +322,19 @@ async function applySelected() {
             </span>
           </div>
           <button
-            v-if="suspectTruncated.length + suspectObsolete.length > 0"
+            v-if="suspectTruncated.length > 0"
             type="button"
             class="stat-cell is-clickable"
-            @click="jumpToSection(truncatedSectionRef ?? obsoleteSectionRef)"
+            @click="jumpToSection(truncatedSectionRef)"
           >
             <span class="stat-label">
               <UIcon :name="icons.shieldAlert" class="k-icon-13" aria-hidden="true" />
               <span>{{ t('organize.hygiene.statAnomalies') }}</span>
             </span>
-            <span
-              class="stat-val"
-              :class="{
-                'text-error': suspectTruncated.length > 0,
-                'text-warning': suspectTruncated.length === 0 && suspectObsolete.length > 0,
-              }"
-            >
+            <span class="stat-val text-error">
               {{
                 t('organize.hygiene.countItems', {
-                  count: suspectTruncated.length + suspectObsolete.length,
+                  count: suspectTruncated.length,
                 })
               }}
             </span>
@@ -582,46 +573,6 @@ async function applySelected() {
           </ul>
         </section>
 
-        <!-- 疑似过时记忆 -->
-        <section v-if="suspectObsolete.length" ref="obsoleteSectionRef" class="sweep-section">
-          <SectionHeading
-            :title="t('organize.hygiene.sectionObsolete')"
-            :icon="icons.stale"
-            :level="3"
-          />
-          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionObsoleteDesc') }}</p>
-          <ul class="flag-list">
-            <li
-              v-for="flag in suspectObsolete"
-              :key="flag.shortId"
-              class="k-card flag-item is-warning"
-            >
-              <div class="flag-head">
-                <RouterLink
-                  :to="entryRoute(flag.shortId)"
-                  class="text-primary font-medium"
-                  :title="
-                    t('organize.common.titleWithId', {
-                      title: flag.title,
-                      shortId: flag.shortId,
-                    })
-                  "
-                  @click="open = false"
-                >
-                  {{ flag.title }}
-                </RouterLink>
-                <span class="sweep-meta tabular-nums">
-                  <span v-if="flag.isPinned" class="k-tag mini-pill">
-                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
-                  </span>
-                  <span>{{ t('organize.hygiene.charCount', { count: flag.charCount }) }}</span>
-                </span>
-              </div>
-              <p class="flag-reason">{{ flag.reason }}</p>
-            </li>
-          </ul>
-        </section>
         <!-- 悬空断链记忆 -->
         <section v-if="brokenLinks.length" ref="brokenLinksSectionRef" class="sweep-section">
           <SectionHeading

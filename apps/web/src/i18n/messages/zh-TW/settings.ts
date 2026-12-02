@@ -7,7 +7,6 @@ import { zhTWSettingsTransferMessages } from './settings/transfer'
 import { zhTWSettingsUsageMessages } from './settings/usage'
 
 export const zhTWSettingsMessages = {
-  'settings.pageTitle': '設定',
   ...zhTWSettingsPageMessages,
   ...zhTWSettingsKeysMessages,
   ...zhTWSettingsModelsMessages,

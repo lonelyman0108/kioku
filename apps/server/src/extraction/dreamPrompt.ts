@@ -984,14 +984,6 @@ export function evaluateDreamResponse(
   return { status: 'ok', proposals }
 }
 
-export function parseDreamProposals(
-  raw: string,
-  catalog: ReadonlyMap<string, DreamPromptItem>,
-): ParsedDreamProposal[] {
-  const evaluated = evaluateDreamResponse(raw, catalog)
-  return evaluated.status === 'ok' ? evaluated.proposals : []
-}
-
 export type TidyParseResult =
   | { status: 'proposal'; proposal: ParsedDreamProposal }
   | { status: 'not_needed' }
@@ -1090,15 +1082,6 @@ export function evaluateTidyResponse(
       reason,
     },
   }
-}
-
-export function parseTidyProposal(
-  raw: string,
-  target: DreamPromptItem,
-  locale: Locale = DEFAULT_LOCALE,
-): ParsedDreamProposal | null {
-  const res = evaluateTidyResponse(raw, target, locale)
-  return res.status === 'proposal' ? res.proposal : null
 }
 
 const RECONCILE_SOURCE_PREVIEW_CHARS = 2_000

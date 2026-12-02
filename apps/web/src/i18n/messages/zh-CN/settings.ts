@@ -6,7 +6,6 @@ import { zhCNSettingsTransferMessages } from './settings/transfer'
 import { zhCNSettingsUsageMessages } from './settings/usage'
 
 export const zhCNSettingsMessages = {
-  'settings.pageTitle': '设置',
   ...zhCNSettingsPageMessages,
   ...zhCNSettingsKeysMessages,
   ...zhCNSettingsModelsMessages,

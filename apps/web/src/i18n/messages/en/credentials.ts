@@ -1,7 +1,6 @@
 import type { zhCNCredentialsMessages } from '../zh-CN/credentials'
 
 export const enCredentialsMessages = {
-  'credentials.pageTitle': 'Credentials',
   'credentials.listSep': ', ',
 
   'credentials.filter.all': 'All credentials',
@@ -236,9 +235,7 @@ export const enCredentialsMessages = {
   'credentials.validation.realmInvalid':
     'Only lowercase letters, digits, CJK characters, ., -, and _ are allowed',
   'credentials.validation.targetRequired': 'Please select a target credential',
-  'credentials.validation.plainLoading': 'Loading non-sensitive fields; please wait before saving',
   'credentials.validation.missingCustomFieldValue': 'Please enter a value for custom field {name}',
-  'credentials.validation.missingNewFieldValue': 'Please enter a value for new field {name}',
   'credentials.validation.duplicateFieldKey': 'Duplicate field key {name}',
   'credentials.validation.atLeastOneField': 'Keep at least one non-empty credential field',
   'credentials.validation.maxFields': 'At most {max} fields allowed',

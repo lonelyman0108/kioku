@@ -99,12 +99,6 @@ export function formatShortRange(isos: readonly string[], now: Date = new Date()
   return first === last ? first : `${first} – ${last}`
 }
 
-// 按天分组的列表里一行的时间：本地时间的时和分
-export function formatClock(iso: string): string {
-  const d = new Date(iso)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 // datetime-local 输入框的值：本地时间，精确到分钟，没有时区（YYYY-MM-DDTHH:mm）
 export function toLocalInput(iso: string): string {
   const d = new Date(iso)

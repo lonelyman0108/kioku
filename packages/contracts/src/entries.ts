@@ -945,7 +945,6 @@ export const HygieneSweepPreviewResponse = z.object({
   dirtyTitleCount: z.number().int(),
   deterministicCandidates: z.array(HygieneSweepCandidate),
   suspectTruncated: z.array(HygieneSweepFlag),
-  suspectObsolete: z.array(HygieneSweepFlag),
   brokenLinks: z.array(HygieneSweepBrokenLink).optional(),
 })
 export type HygieneSweepPreviewResponse = z.infer<typeof HygieneSweepPreviewResponse>

@@ -1,8 +1,6 @@
 import { z } from 'zod'
 
 import type { CredentialKind } from './credentials'
-import type { DreamSuggestionKind } from './dream'
-import type { HygieneSweepFixKind } from './entries'
 
 export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en'] as const
 export type Locale = (typeof SUPPORTED_LOCALES)[number]
@@ -11,7 +9,6 @@ export const LocaleSchema = z.enum(SUPPORTED_LOCALES).meta({ id: 'Locale' })
 
 export const LOCALE_PREFERENCES = ['system', ...SUPPORTED_LOCALES] as const
 export type LocalePreference = (typeof LOCALE_PREFERENCES)[number]
-export const LocalePreferenceSchema = z.enum(LOCALE_PREFERENCES)
 
 export const LOCALE_NATIVE_NAMES: Readonly<Record<Locale, string>> = {
   'zh-CN': '简体中文',
@@ -120,43 +117,6 @@ export function resolveBrowserLocale(
 
 // ---- 契约枚举标签多语映射 ----
 
-const DREAM_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<DreamSuggestionKind, string>>>> = {
-  'zh-CN': {
-    distill_episode: '提炼摘要',
-    merge_duplicates: '合并重复',
-    mark_stale: '标记过时',
-    update: '更新内容',
-    tidy: '规范精简',
-    link_entries: '补全双链',
-    adjust_boot_mode: '调整常驻',
-  },
-  'zh-TW': {
-    distill_episode: '提煉摘要',
-    merge_duplicates: '合併重複',
-    mark_stale: '標記過時',
-    update: '更新內容',
-    tidy: '規範精簡',
-    link_entries: '補全雙鏈',
-    adjust_boot_mode: '調整常駐',
-  },
-  en: {
-    distill_episode: 'Distill summary',
-    merge_duplicates: 'Merge duplicates',
-    mark_stale: 'Mark stale',
-    update: 'Update content',
-    tidy: 'Tidy & refine',
-    link_entries: 'Link memories',
-    adjust_boot_mode: 'Adjust pinned mode',
-  },
-}
-
-export function getDreamKindName(
-  kind: DreamSuggestionKind,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  return DREAM_KIND_LABELS[locale][kind]
-}
-
 const CREDENTIAL_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<CredentialKind, string>>>> = {
   'zh-CN': {
     secret: '通用单值',
@@ -264,32 +224,6 @@ export function getCredentialFieldLabel(
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   return CREDENTIAL_FIELD_LABELS[locale][kind][fieldName] ?? fieldName
-}
-
-const HYGIENE_FIX_LABELS: Readonly<Record<Locale, Readonly<Record<HygieneSweepFixKind, string>>>> =
-  {
-    'zh-CN': {
-      strip_duplicate_heading: '移除首行重复标题',
-      strip_legacy_glossary: '清理旧版关键词行',
-      rewrite_legacy_links: '修复旧路径引用为双链',
-    },
-    'zh-TW': {
-      strip_duplicate_heading: '移除首行重複標題',
-      strip_legacy_glossary: '清理舊版關鍵字行',
-      rewrite_legacy_links: '修復舊路徑參照為雙鏈',
-    },
-    en: {
-      strip_duplicate_heading: 'Remove duplicate leading heading',
-      strip_legacy_glossary: 'Remove legacy glossary line',
-      rewrite_legacy_links: 'Rewrite legacy references to wiki links',
-    },
-  }
-
-export function getHygieneFixLabel(
-  kind: HygieneSweepFixKind,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  return HYGIENE_FIX_LABELS[locale][kind]
 }
 
 // ---- 契约校验消息多语本地化 ----

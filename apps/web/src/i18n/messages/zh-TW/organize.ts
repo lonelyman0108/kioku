@@ -5,7 +5,6 @@ import { zhTWOrganizeInboxMessages } from './organize/inbox'
 import { zhTWOrganizeTasksMessages } from './organize/tasks'
 
 export const zhTWOrganizeMessages = {
-  'organize.pageTitle': '整理',
   ...zhTWOrganizeInboxMessages,
   ...zhTWOrganizeCardMessages,
   ...zhTWOrganizeHygieneMessages,

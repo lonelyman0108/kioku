@@ -75,11 +75,11 @@ describe('服务端多语言词典与核心函数', () => {
       'Hello Kioku, 3 items',
     )
     expect(interpolate('Keep {missing}', { other: 1 })).toBe('Keep {missing}')
-    expect(t('zh-CN', 'auth.retryAfterSeconds', { seconds: 30 })).toBe('请在 30 秒后重试')
-    expect(t('zh-TW', 'auth.retryAfterSeconds', { seconds: 30 })).toBe('請在 30 秒後重試')
-    expect(t('en', 'auth.retryAfterSeconds', { seconds: 30 })).toBe(
-      'Please try again in 30 seconds',
+    expect(t('zh-CN', 'access.realmOutOfScope', { realm: 'work' })).toBe(
+      '场域 work 超出该访问密钥允许的范围',
     )
+    expect(t('zh-TW', 'access.realmOutOfScope', { realm: 'work' })).toContain('work')
+    expect(t('en', 'access.realmOutOfScope', { realm: 'work' })).toContain('work')
   })
 
   it('getEnvDefaultLocale 按 KIOKU_LOCALE > KIOKU_LANG > 生产默认 en（测试默认 zh-CN）解析', () => {

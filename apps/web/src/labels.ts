@@ -10,7 +10,6 @@ import {
   type DreamOutcome,
   type DreamSuggestionKind,
   type DreamSuggestionSyncState,
-  type DreamTrigger,
   type EntryActorKind,
   type EntryActorMeta,
   type EntryEventType,
@@ -25,7 +24,6 @@ import {
   type ModelKind,
   type ModelRetryAttemptKind,
   type ModelUsageRange,
-  type ModelUsageStatus,
   type ReasoningEffort,
 } from '@kioku/contracts'
 
@@ -274,11 +272,6 @@ export const dreamModeLabels: Record<DreamMode, string> = reactiveRecord<DreamMo
   tidy: 'labels.dreamMode.tidy',
 })
 
-export const dreamTriggerLabels: Record<DreamTrigger, string> = reactiveRecord<DreamTrigger>({
-  scheduled: 'labels.dreamTrigger.scheduled',
-  manual: 'labels.dreamTrigger.manual',
-})
-
 export const dreamOutcomeLabels: Record<DreamOutcome, string> = reactiveRecord<DreamOutcome>({
   ok: 'labels.dreamOutcome.ok',
   partial: 'labels.dreamOutcome.partial',
@@ -340,37 +333,17 @@ export const bootModeDescriptions: Record<BootMode, string> = reactiveRecord<Boo
   full: 'labels.bootModeDesc.full',
 })
 
-export const bootBucketLabels: Record<BootBucket, string> = reactiveRecord<BootBucket>({
-  exact: 'labels.bootBucket.exact',
-  context: 'labels.bootBucket.context',
-  global: 'labels.bootBucket.global',
-})
-
 export const bootBucketIcons: Record<BootBucket, string> = {
   exact: icons.targetExact,
   context: icons.layers,
   global: icons.globe,
 }
 
-export const bootOmitReasonLabels: Record<BootOmitReason, string> = reactiveRecord<BootOmitReason>({
-  index: 'labels.bootOmit.index',
-  oversized: 'labels.bootOmit.oversized',
-  budget: 'labels.bootOmit.budget',
-})
-
 export const bootOmitReasonIcons: Record<BootOmitReason, string> = {
   index: icons.bookmark,
   oversized: icons.warning,
   budget: icons.gauge,
 }
-
-export const bootExcludeReasonLabels: Record<BootExcludeReason, string> =
-  reactiveRecord<BootExcludeReason>({
-    realm_forbidden: 'labels.bootExclude.realm_forbidden',
-    scene_conflict: 'labels.bootExclude.scene_conflict',
-    project_mismatch: 'labels.bootExclude.project_mismatch',
-    expired: 'labels.bootExclude.expired',
-  })
 
 export const bootExcludeReasonIcons: Record<BootExcludeReason, string> = {
   realm_forbidden: icons.lock,
@@ -494,13 +467,6 @@ export const modelCallStatusLabels: Record<ModelCallStatus, string> =
     ok: 'labels.callStatus.ok',
     error: 'labels.callStatus.error',
     cancelled: 'labels.callStatus.cancelled',
-  })
-
-export const modelUsageStatusLabels: Record<ModelUsageStatus, string> =
-  reactiveRecord<ModelUsageStatus>({
-    reported: 'labels.usageStatus.reported',
-    partial: 'labels.usageStatus.partial',
-    missing: 'labels.usageStatus.missing',
   })
 
 export const modelErrorCategoryLabels: Record<ModelErrorCategory, string> =

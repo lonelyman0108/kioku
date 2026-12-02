@@ -327,7 +327,6 @@ export async function previewHygieneSweep(
   let dirtyTitleCount = 0
   const deterministicCandidates: HygieneSweepCandidate[] = []
   const suspectTruncated: HygieneSweepFlag[] = []
-  const suspectObsolete: HygieneSweepFlag[] = []
 
   for (const row of rows) {
     if (isTitleDirty(row.title)) dirtyTitleCount++
@@ -405,7 +404,6 @@ export async function previewHygieneSweep(
     dirtyTitleCount,
     deterministicCandidates,
     suspectTruncated,
-    suspectObsolete,
     brokenLinks,
   }
 }
