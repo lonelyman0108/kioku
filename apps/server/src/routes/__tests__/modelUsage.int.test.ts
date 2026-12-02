@@ -240,18 +240,12 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
     expect(detail.payloadPreview?.inputPreview).not.toContain('sk-proj-abcdef')
     expect(detail.payloadPreview?.inputPreview).toContain('Bearer [REDACTED]')
 
-    // 写入端不落盘静态计费结果；日汇总统一空币种合并同日全部 3 条 chat 调用，不裂行
-    const rawLogs = await database.db.select().from(modelCallLogs)
-    for (const row of rawLogs) {
-      expect(row.estimatedCostMicros).toBeNull()
-      expect(row.costCurrency).toBeNull()
-    }
+    // 日汇总统一空币种合并同日全部 3 条 chat 调用，不裂行
     const dailyRows = await database.db.select().from(modelUsageDaily)
     const chatDailyRows = dailyRows.filter((r) => r.requestedModel === 'gpt-4o-mini')
     expect(chatDailyRows).toHaveLength(1)
     expect(chatDailyRows[0]?.costCurrency).toBe('')
     expect(chatDailyRows[0]?.callCount).toBe(3)
-    expect(chatDailyRows[0]?.estimatedCostMicros).toBe(0)
 
     // 验证已过期的 previewExpiresAt 在重新开启 capturePreview=true（不传 previewHours）时会被清零并立即生效
     const pastIso = new Date(Date.now() - 3_600_000).toISOString()
@@ -433,7 +427,6 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
       reasoningTokens: 0,
       totalTokens: 60_000,
       totalDurationMs: 12_000,
-      estimatedCostMicros: 200_000,
     })
 
     const overview90Res = await app.request('/v1/console/models/usage/overview?range=90d', {
@@ -859,7 +852,6 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
         cachedPromptTokens: 500,
         totalTokens: 3_000,
         totalDurationMs: 2_000,
-        estimatedCostMicros: 0,
       },
       {
         dayUtc: day60Ago,
@@ -877,8 +869,6 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
         cachedPromptTokens: 500,
         totalTokens: 4_000,
         totalDurationMs: 3_000,
-        // 历史静态旧值必须被查询阶段忽略
-        estimatedCostMicros: 999_999,
       },
       {
         dayUtc: day60Ago,
@@ -896,7 +886,6 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
         cachedPromptTokens: 0,
         totalTokens: 0,
         totalDurationMs: 800,
-        estimatedCostMicros: 0,
       },
       {
         dayUtc: day60Ago,
@@ -914,7 +903,6 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
         cachedPromptTokens: 0,
         totalTokens: 4_000,
         totalDurationMs: 200,
-        estimatedCostMicros: 0,
       },
     ])
 

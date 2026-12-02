@@ -301,12 +301,7 @@ function buildEmptyBucketKeys(
 function toLogListItem(
   row: Omit<
     typeof modelCallLogs.$inferSelect,
-    | 'payloadPreview'
-    | 'retryAttempts'
-    | 'entryIds'
-    | 'upstreamRequestId'
-    | 'estimatedCostMicros'
-    | 'costCurrency'
+    'payloadPreview' | 'retryAttempts' | 'entryIds' | 'upstreamRequestId'
   >,
   hasPreview: boolean,
   pricing: readonly ModelPricingRule[],

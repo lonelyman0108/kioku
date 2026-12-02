@@ -15,7 +15,6 @@ import type {
   ModelCallSubStage,
   ModelCallTaskKind,
   ModelCallTriggerSource,
-  ModelCostCurrency,
   ModelErrorCategory,
   ModelKind,
   ModelPayloadPreview,
@@ -313,8 +312,10 @@ export const credentials = pgTable(
       .$type<CredentialFieldMeta[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    provider: text().notNull().default('builtin'),
-    externalRef: text(),
+    tags: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     allowedRealms: text().array(),
     ciphertext: bytea().notNull(),
     wrappedKey: bytea().notNull(),
@@ -328,10 +329,6 @@ export const credentials = pgTable(
     check(
       'credentials_kind_check',
       sql`${t.kind} in ('secret', 'login', 'api', 'database', 'ssh')`,
-    ),
-    check(
-      'credentials_provider_check',
-      sql`${t.provider} in ('builtin', 'bitwarden', '1password')`,
     ),
     check(
       'credentials_primary_field_format',
@@ -449,8 +446,6 @@ export const modelCallLogs = pgTable(
     inputCount: integer().notNull().default(1),
     inputChars: integer().notNull().default(0),
     outputChars: integer().notNull().default(0),
-    estimatedCostMicros: bigint({ mode: 'number' }),
-    costCurrency: text().$type<ModelCostCurrency | null>(),
     entryIds: uuid().array(),
     entryShortIds: text().array(),
     dreamRunId: text(),
@@ -481,10 +476,6 @@ export const modelCallLogs = pgTable(
     ),
     check('model_call_logs_attempt_positive', sql`${t.attemptCount} >= 1`),
     check('model_call_logs_duration_nonneg', sql`${t.durationMs} >= 0`),
-    check(
-      'model_call_logs_cost_currency_check',
-      sql`${t.costCurrency} is null or ${t.costCurrency} in ('USD', 'CNY')`,
-    ),
   ],
 )
 
@@ -508,7 +499,6 @@ export const modelUsageDaily = pgTable(
     reasoningTokens: bigint({ mode: 'number' }).notNull().default(0),
     totalTokens: bigint({ mode: 'number' }).notNull().default(0),
     totalDurationMs: bigint({ mode: 'number' }).notNull().default(0),
-    estimatedCostMicros: bigint({ mode: 'number' }).notNull().default(0),
     updatedAt: updatedAt(),
   },
   (t) => [

@@ -65,6 +65,7 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
       label: '生产主库凭据',
       kind: 'database',
       description: '用于读写主库',
+      tags: ['db'],
       allowedRealms: ['infra-prod'],
       fieldMeta: [
         { name: 'dsn', label: '连接串', secret: true },

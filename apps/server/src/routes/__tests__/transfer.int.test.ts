@@ -179,6 +179,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
       slug: 'prod-db',
       label: '生产库密码',
       description: '仅工作环境',
+      tags: ['db', 'prod'],
       allowedRealms: ['work'],
       value: 'SUPER_SECRET_DB_PASS_999',
     })
@@ -275,6 +276,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     const credSvcB = new CredentialService(database.db, masterKeyB)
     const metas = await credSvcB.list()
     expect(metas).toHaveLength(1)
+    expect(metas[0]!.tags).toEqual(['db', 'prod'])
     const revealed = await credSvcB.reveal(metas[0]!.id)
     expect(revealed.value).toBe('SUPER_SECRET_DB_PASS_999')
 
@@ -605,6 +607,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     const importedPg = importedMetas.find((c) => c.slug === 'prod-pg-export')!
     expect(importedPg.kind).toBe('database')
     expect(importedPg.primaryField).toBe('url')
+    expect(importedPg.tags).toEqual([])
     expect(importedPg.fieldMeta.map((f) => `${f.name}:${f.secret ? 's' : 'p'}`)).toEqual([
       'url:s',
       'host:p',

@@ -83,6 +83,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.empty': '無可用憑證。',
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
+  'agent.mcp.cred.tagsBadge': ' [標籤：{tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',

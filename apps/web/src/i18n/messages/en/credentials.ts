@@ -4,6 +4,7 @@ export const enCredentialsMessages = {
   'credentials.listSep': ', ',
 
   'credentials.filter.all': 'All credentials',
+  'credentials.filter.pillTag': 'Tag: {tag}',
   'credentials.filter.pillRealm': 'Realm: {realm}',
   'credentials.filter.removePillAria': 'Remove {label}',
   'credentials.realm.unscoped': 'Unrestricted',
@@ -66,6 +67,10 @@ export const enCredentialsMessages = {
 
   'credentials.rail.ariaLabel': 'Credential filter directory',
   'credentials.rail.overviewAria': 'Credentials overview',
+  'credentials.rail.tagsHeading': 'Tags',
+  'credentials.rail.filterByTagAria': 'Filter by credential tag',
+  'credentials.rail.collapseTags': 'Collapse tags',
+  'credentials.rail.moreTags': 'More tags ({count})',
   'credentials.rail.realmsHeading': 'Realms',
   'credentials.rail.filterByRealmAria': 'Filter by allowed realm',
   'credentials.rail.collapseRealms': 'Collapse realms',
@@ -147,6 +152,11 @@ export const enCredentialsMessages = {
   'credentials.form.descriptionHelp':
     'Brief purpose for search and client context; do not include sensitive values',
   'credentials.form.descriptionPlaceholder': 'e.g. Read-only diagnostics and migration scripts',
+  'credentials.form.tagsLabel': 'Tags',
+  'credentials.form.tagsOptionalLabel': 'Tags (optional)',
+  'credentials.form.tagsHelp': 'Optional labels for grouping and filtering, e.g. db, ssh, cloud',
+  'credentials.form.addTagPlaceholder': 'Add tag',
+  'credentials.form.customTagAria': 'Custom credential tag',
   'credentials.form.fieldsHeading': 'Fields',
   'credentials.form.loadExistingValues': 'Load existing values',
   'credentials.form.addField': 'Add field',
@@ -184,6 +194,8 @@ export const enCredentialsMessages = {
     'Select at least one allowed realm, or switch to Unrestricted',
   'credentials.validation.realmInvalid':
     'Only lowercase letters, digits, CJK characters, ., -, and _ are allowed',
+  'credentials.validation.realmsMax': 'At most {max} allowed realms permitted',
+  'credentials.validation.tagsMax': 'At most {max} tags allowed',
   'credentials.validation.missingFieldValue': 'Please enter a value for field {name}',
   'credentials.validation.duplicateFieldKey': 'Duplicate field key {name}',
   'credentials.validation.atLeastOneField': 'Keep at least one non-empty credential field',

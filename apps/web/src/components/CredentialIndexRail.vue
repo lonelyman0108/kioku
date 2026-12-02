@@ -14,6 +14,46 @@ export interface CredentialRealmSlice {
   canFold: boolean
 }
 
+export interface TagCountItem {
+  tag: string
+  count: number
+}
+
+export interface CredentialTagSlice {
+  all: TagCountItem[]
+  visible: TagCountItem[]
+  hiddenCount: number
+  canFold: boolean
+}
+
+function foldCountSlice<T>(
+  all: T[],
+  activeMatch: (item: T) => boolean,
+  expanded: boolean,
+): { all: T[]; visible: T[]; hiddenCount: number; canFold: boolean } {
+  const canFold = all.length > CREDENTIAL_REALM_FOLD_THRESHOLD
+  if (!canFold || expanded) {
+    return { all, visible: all, hiddenCount: 0, canFold }
+  }
+  const top = all.slice(0, CREDENTIAL_REALM_TOP_LIMIT)
+  let visible = top
+  if (!top.some(activeMatch)) {
+    const picked = all.find(activeMatch)
+    if (picked) {
+      visible = [
+        picked,
+        ...all.filter((e) => !activeMatch(e)).slice(0, CREDENTIAL_REALM_TOP_LIMIT - 1),
+      ]
+    }
+  }
+  return {
+    all,
+    visible,
+    hiddenCount: Math.max(0, all.length - visible.length),
+    canFold,
+  }
+}
+
 // 统计场域条数并按条数降序、名称升序排列；超过 8 项默认收敛为前 6 项（保留当前选中项可见）
 export function buildCredentialRealmSlice(
   items: readonly { allowedRealms: readonly string[] | null }[],
@@ -35,30 +75,31 @@ export function buildCredentialRealmSlice(
     .map(([realm, count]) => ({ realm, count }))
     .sort((a, b) => b.count - a.count || (a.realm < b.realm ? -1 : a.realm > b.realm ? 1 : 0))
 
-  const canFold = all.length > CREDENTIAL_REALM_FOLD_THRESHOLD
-  if (!canFold || expanded) {
-    return { all, visible: all, hiddenCount: 0, canFold }
-  }
+  return foldCountSlice(
+    all,
+    (entry) => Boolean(activeRealm) && entry.realm === activeRealm,
+    expanded,
+  )
+}
 
-  const top = all.slice(0, CREDENTIAL_REALM_TOP_LIMIT)
-  let visible = top
-  if (activeRealm && !top.some((entry) => entry.realm === activeRealm)) {
-    const picked = all.find((entry) => entry.realm === activeRealm)
-    if (picked) {
-      visible = [
-        picked,
-        ...all
-          .filter((entry) => entry.realm !== activeRealm)
-          .slice(0, CREDENTIAL_REALM_TOP_LIMIT - 1),
-      ]
+// 统计凭据标签条数并按条数降序、名称升序排列；超过 8 项默认收敛为前 6 项（保留当前选中项可见）
+export function buildCredentialTagSlice(
+  items: readonly { tags?: readonly string[] }[],
+  activeTag: string | null,
+  expanded: boolean,
+): CredentialTagSlice {
+  const map = new Map<string, number>()
+  for (const item of items) {
+    if (!item.tags?.length) continue
+    for (const tag of item.tags) {
+      map.set(tag, (map.get(tag) ?? 0) + 1)
     }
   }
-  return {
-    all,
-    visible,
-    hiddenCount: Math.max(0, all.length - visible.length),
-    canFold,
-  }
+  const all = [...map.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0))
+
+  return foldCountSlice(all, (entry) => Boolean(activeTag) && entry.tag === activeTag, expanded)
 }
 </script>
 
@@ -74,19 +115,29 @@ import {
 import { t } from '../i18n'
 import { icons } from '../icons'
 
-const props = defineProps<{
-  realmFilter: string
-  items: readonly CredentialMeta[]
-  knownRealms: readonly string[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    tagFilter?: string | null
+    realmFilter: string
+    items: readonly CredentialMeta[]
+    knownRealms: readonly string[]
+  }>(),
+  { tagFilter: null },
+)
 
 const emit = defineEmits<{
+  'update:tagFilter': [value: string | null]
   'update:realmFilter': [value: string]
 }>()
 
+const tagsExpanded = ref(false)
 const realmsExpanded = ref(false)
 
 const totalCount = computed(() => props.items.length)
+
+const tagSlice = computed(() =>
+  buildCredentialTagSlice(props.items, props.tagFilter, tagsExpanded.value),
+)
 
 const realmSlice = computed(() =>
   buildCredentialRealmSlice(
@@ -107,6 +158,15 @@ const genericOnlyCount = computed(
       .length,
 )
 
+function selectAll() {
+  emit('update:tagFilter', null)
+  emit('update:realmFilter', CREDENTIAL_REALM_ALL)
+}
+
+function toggleTag(next: string) {
+  emit('update:tagFilter', props.tagFilter === next ? null : next)
+}
+
 function toggleRealm(next: string) {
   emit('update:realmFilter', props.realmFilter === next ? CREDENTIAL_REALM_ALL : next)
 }
@@ -119,9 +179,11 @@ function toggleRealm(next: string) {
         <button
           type="button"
           class="k-tree-item"
-          :class="{ 'is-active': realmFilter === CREDENTIAL_REALM_ALL }"
-          :aria-current="realmFilter === CREDENTIAL_REALM_ALL ? 'page' : undefined"
-          @click="emit('update:realmFilter', CREDENTIAL_REALM_ALL)"
+          :class="{ 'is-active': tagFilter === null && realmFilter === CREDENTIAL_REALM_ALL }"
+          :aria-current="
+            tagFilter === null && realmFilter === CREDENTIAL_REALM_ALL ? 'page' : undefined
+          "
+          @click="selectAll"
         >
           <span class="k-tree-lead">
             <UIcon :name="icons.credentials" class="k-icon-14 k-icon-muted" aria-hidden="true" />
@@ -130,6 +192,54 @@ function toggleRealm(next: string) {
           <span class="k-count">{{ totalCount }}</span>
         </button>
       </nav>
+
+      <template v-if="tagSlice.all.length > 0">
+        <div class="k-rail-divider" aria-hidden="true" />
+        <div class="k-rail-section-title">
+          <span>{{ t('credentials.rail.tagsHeading') }}</span>
+          <span class="k-count">{{ tagSlice.all.length }}</span>
+        </div>
+        <nav class="k-tree-group" :aria-label="t('credentials.rail.filterByTagAria')">
+          <button
+            v-for="entry in tagSlice.visible"
+            :key="entry.tag"
+            type="button"
+            class="k-tree-item"
+            :class="{ 'is-active': tagFilter === entry.tag }"
+            :aria-pressed="tagFilter === entry.tag"
+            @click="toggleTag(entry.tag)"
+          >
+            <span class="k-tree-lead">
+              <UIcon :name="icons.topic" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+              <span class="k-truncate font-mono realm-slug">{{ entry.tag }}</span>
+            </span>
+            <span class="k-count">{{ entry.count }}</span>
+          </button>
+
+          <button
+            v-if="tagSlice.canFold"
+            type="button"
+            class="k-tree-item realm-more-btn"
+            :aria-expanded="tagsExpanded"
+            @click="tagsExpanded = !tagsExpanded"
+          >
+            <span class="k-tree-lead">
+              <UIcon
+                :name="tagsExpanded ? icons.chevronUp : icons.chevronDown"
+                class="k-icon-14 k-icon-muted"
+                aria-hidden="true"
+              />
+              <span class="k-truncate">
+                {{
+                  tagsExpanded
+                    ? t('credentials.rail.collapseTags')
+                    : t('credentials.rail.moreTags', { count: tagSlice.hiddenCount })
+                }}
+              </span>
+            </span>
+          </button>
+        </nav>
+      </template>
 
       <div class="k-rail-divider" aria-hidden="true" />
       <div class="k-rail-section-title">
