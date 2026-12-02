@@ -1582,7 +1582,7 @@ defineExpose({
             :class="{ 'is-clamped': isSmallPhone && !reasonExpanded }"
             @click="isSmallPhone && (reasonExpanded = !reasonExpanded)"
           >
-            <span class="workbench-reason-label">
+            <span class="workbench-reason-label mr-1.5">
               <UIcon :name="icons.lightbulb" class="k-icon-14" aria-hidden="true" />
               <span>{{ t('organize.card.reasonLabel') }}</span>
             </span>
@@ -1956,7 +1956,7 @@ defineExpose({
 
     <!-- 弱化整理的 AI 理由行 -->
     <p class="card-reason">
-      <span class="card-reason-prefix">
+      <span class="card-reason-prefix mr-1.5">
         <UIcon :name="icons.lightbulb" class="k-icon-13" aria-hidden="true" />
         <span>{{ t('organize.card.reasonLabel') }}</span>
       </span>

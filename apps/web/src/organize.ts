@@ -382,15 +382,74 @@ export function buildSafeBatchPayload(s: DreamSuggestionView): ApplySuggestionRe
 }
 
 export type InboxKindFilter = 'all' | DreamSuggestionKind
+export type InboxScopeFilter = 'all' | 'review' | 'safe'
 
 export function parseInboxKindQuery(raw: unknown): InboxKindFilter {
   if (typeof raw !== 'string') return 'all'
   return (DREAM_KINDS as readonly string[]).includes(raw) ? (raw as DreamSuggestionKind) : 'all'
 }
 
+export function parseInboxScopeQuery(raw: unknown): InboxScopeFilter {
+  const token = Array.isArray(raw) ? raw[0] : raw
+  return token === 'review' || token === 'safe' ? token : 'all'
+}
+
+export function parseInboxSearchQuery(raw: unknown): string {
+  const token = Array.isArray(raw) ? raw[0] : raw
+  return typeof token === 'string' ? token.trim() : ''
+}
+
 export function parseInboxIdQuery(raw: unknown): string | null {
   if (Array.isArray(raw)) return typeof raw[0] === 'string' && raw[0].trim() ? raw[0].trim() : null
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null
+}
+
+export function findSuggestionIdForEntry(
+  items: readonly Pick<DreamSuggestionView, 'id' | 'entries'>[],
+  entryShortId: string,
+): string | null {
+  const target = entryShortId.trim().toLowerCase()
+  if (!target) return null
+  return (
+    items.find((item) => item.entries.some((entry) => entry.shortId.toLowerCase() === target))
+      ?.id ?? null
+  )
+}
+
+export function buildInboxRouteQuery(
+  current: Readonly<Record<string, unknown>>,
+  next: {
+    kind: InboxKindFilter
+    scope: InboxScopeFilter
+    q: string
+    id: string | null
+    clearEntry?: boolean
+  },
+): { changed: boolean; query: Record<string, unknown> } {
+  const currentKind = parseInboxKindQuery(current.kind)
+  const currentScope = parseInboxScopeQuery(current.scope)
+  const currentQ = parseInboxSearchQuery(current.q)
+  const currentId = parseInboxIdQuery(current.id)
+  const nextScope: InboxScopeFilter = next.kind === 'all' ? next.scope : 'all'
+  const nextQ = next.q.trim()
+  const hasEntry = Boolean(next.clearEntry && parseInboxIdQuery(current.entry))
+  const changed =
+    next.kind !== currentKind ||
+    nextScope !== currentScope ||
+    nextQ !== currentQ ||
+    next.id !== currentId ||
+    hasEntry
+  const query: Record<string, unknown> = { ...current }
+  if (next.kind === 'all') delete query.kind
+  else query.kind = next.kind
+  if (nextScope === 'all') delete query.scope
+  else query.scope = nextScope
+  if (nextQ) query.q = nextQ
+  else delete query.q
+  if (next.id) query.id = next.id
+  else delete query.id
+  if (next.clearEntry) delete query.entry
+  return { changed, query }
 }
 
 export function countSuggestionsByKind(

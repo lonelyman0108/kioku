@@ -23,7 +23,7 @@ export const enOrganizeCardMessages = {
   'organize.card.fullscreen': 'Fullscreen',
   'organize.card.openOriginalTitle': 'Open original memory: {title} ({shortId})',
   'organize.card.viewOriginal': 'View memory',
-  'organize.card.reasonLabel': 'Rationale:',
+  'organize.card.reasonLabel': 'Rationale: ',
   'organize.card.relatedSameMemory': '{count} more pending on this memory:',
   'organize.card.pinnedTag': 'Pinned',
 

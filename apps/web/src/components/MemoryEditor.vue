@@ -793,19 +793,20 @@ const scopeDraftDirty = computed(() =>
   Boolean(entry.value && !sameScope(scopeDraft.value, entry.value)),
 )
 
-const inlineScopeText = computed(() => {
+const inlineScopeDisplay = computed(() => {
   const e = entry.value
-  if (!e) return t('memories.scope.global')
+  if (!e) return { text: t('memories.scope.global'), overflow: 0 }
   const parts = [
     ...e.projects,
     ...e.runtimes.map(runtimeName),
     ...e.envs.map(envDisplayName),
     ...e.realms,
   ]
-  if (!parts.length) return t('memories.scope.global')
-  return parts.length <= 3
-    ? parts.join(' · ')
-    : `${parts.slice(0, 3).join(' · ')} +${parts.length - 3}`
+  if (!parts.length) return { text: t('memories.scope.global'), overflow: 0 }
+  return {
+    text: parts.slice(0, 3).join(' · '),
+    overflow: Math.max(0, parts.length - 3),
+  }
 })
 
 async function applyScopeDraft() {
@@ -1958,7 +1959,7 @@ defineExpose({
                           <span>{{ t('memories.create.bootModeAria') }}</span>
                         </span>
                         <span class="text-xs text-muted tabular-nums">
-                          {{ approxChars(entry.content.length) }}
+                          {{ approxChars(entry.content.length + entry.title.length) }}
                         </span>
                       </div>
 
@@ -2114,7 +2115,13 @@ defineExpose({
                       class="k-icon-12 k-icon-muted"
                       aria-hidden="true"
                     />
-                    <span class="k-truncate">{{ inlineScopeText }}</span>
+                    <span class="k-truncate">{{ inlineScopeDisplay.text }}</span>
+                    <span
+                      v-if="inlineScopeDisplay.overflow > 0"
+                      class="shrink-0 text-muted tabular-nums"
+                    >
+                      +{{ inlineScopeDisplay.overflow }}
+                    </span>
                     <UIcon
                       :name="icons.chevronDown"
                       class="k-icon-12 inline-chip-caret"
@@ -2186,7 +2193,10 @@ defineExpose({
               </template>
               <template v-if="mode === 'read' && pendingSuggestionCount > 0">
                 <span class="status-sep" aria-hidden="true">·</span>
-                <RouterLink :to="{ name: 'organize' }" class="text-primary status-history-link">
+                <RouterLink
+                  :to="{ name: 'organize', query: { entry: entry.shortId } }"
+                  class="text-primary status-history-link"
+                >
                   <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
                   <span>{{ te('pendingSuggestions', { count: pendingSuggestionCount }) }}</span>
                 </RouterLink>
@@ -3291,6 +3301,8 @@ defineExpose({
   container-type: inline-size;
 }
 .editor-scroll.is-editing {
+  display: flex;
+  flex-direction: column;
   padding-bottom: 0;
 }
 .edit-stack {
@@ -3300,6 +3312,9 @@ defineExpose({
   width: 100%;
   max-width: var(--canvas-max);
   margin-inline: auto;
+}
+.editor-pane.is-split .edit-stack {
+  flex: 1 0 100%;
 }
 .edit-meta-grid {
   display: grid;
@@ -3461,7 +3476,10 @@ defineExpose({
 @container (min-width: 640px) {
   .editor-workbench.mode-split {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    height: clamp(420px, calc(100vh - 20rem), 760px);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 360px;
+    overflow: hidden;
   }
   .editor-workbench.mode-split .pane-source {
     height: 100%;

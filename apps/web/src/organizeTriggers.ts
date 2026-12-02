@@ -159,6 +159,25 @@ export function buildOrganizeScheduleItems(state: DreamState | null): OrganizeSc
   ]
 }
 
+export function formatPendingEntries(count: number): string {
+  return count === 1
+    ? t('organize.popover.pendingEntriesOne')
+    : t('organize.popover.pendingEntries', { count })
+}
+
+export function formatPendingEpisodes(count: number): string {
+  return count === 1
+    ? t('organize.popover.pendingEpisodesOne')
+    : t('organize.popover.pendingEpisodes', { count })
+}
+
+export function formatPendingStandardBreakdown(entries: number, episodes: number): string {
+  return t('organize.popover.pendingStandardBreakdown', {
+    entries: formatPendingEntries(entries),
+    episodes: formatPendingEpisodes(episodes),
+  })
+}
+
 export function formatCatchupBadge(
   catchupActive?: boolean,
   catchupPausedReason?: DreamCatchupPausedReason | null,
@@ -356,12 +375,16 @@ export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
       : t('organize.inbox.impactMerge', { count: s.entries.length })
   }
   if (s.kind === 'distill_episode') {
-    return s.proposedContent
-      ? t('organize.inbox.impactDistillWithChars', {
-          count: s.entries.length,
-          chars: s.proposedContent.length.toLocaleString(),
-        })
-      : t('organize.inbox.impactDistill', { count: s.entries.length })
+    const count = s.entries.length
+    if (s.proposedContent) {
+      const chars = s.proposedContent.length.toLocaleString()
+      return count === 1
+        ? t('organize.inbox.impactDistillWithCharsOne', { chars })
+        : t('organize.inbox.impactDistillWithChars', { count, chars })
+    }
+    return count === 1
+      ? t('organize.inbox.impactDistillOne')
+      : t('organize.inbox.impactDistill', { count })
   }
   if (s.kind === 'mark_stale') return s.reason || t('organize.inbox.impactMarkStale')
   if (hasSecretWarnings(s)) {
@@ -393,6 +416,67 @@ export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
           ? 'organize.inbox.impactTidyFallback'
           : 'organize.inbox.impactUpdateFallback',
       )
+}
+
+export interface PendingDreamConfirm {
+  req: Partial<TriggerDreamRequest>
+  title: string
+  action: string
+  icon: string
+  consequences: string[]
+}
+
+export function buildCrossMemoryConfirm(running: boolean): PendingDreamConfirm {
+  return {
+    req: { mode: 'cross_memory', scope: 'full_corpus' },
+    title: t('organize.inbox.confirmCrossMemoryTitle'),
+    action: t(
+      running ? 'organize.inbox.actionAddToQueue' : 'organize.inbox.actionStartCrossMemory',
+    ),
+    icon: icons.links,
+    consequences: [
+      t('organize.inbox.confirmCrossMemoryConsequence1'),
+      t('organize.inbox.confirmDreamSafeConsequence'),
+    ],
+  }
+}
+
+export function buildStandardAllConfirm(
+  pending: StandardPendingSummary | null,
+  running: boolean,
+): PendingDreamConfirm | null {
+  const count = pending?.total ?? 0
+  if (count <= 0) return null
+  return {
+    req: { mode: 'standard', all: true },
+    title: t('organize.inbox.confirmStandardAllTitle', { count }),
+    action: t(
+      running ? 'organize.inbox.actionAddToQueue' : 'organize.inbox.actionStartStandardAll',
+    ),
+    icon: icons.sparkles,
+    consequences: [
+      t('organize.inbox.confirmStandardAllConsequence1', {
+        count,
+        entries: formatPendingEntries(pending?.entries ?? 0),
+        episodes: formatPendingEpisodes(pending?.episodes ?? 0),
+      }),
+      t('organize.inbox.confirmDreamSafeConsequence'),
+    ],
+  }
+}
+
+export function buildFullTidyConfirm(count: number, running: boolean): PendingDreamConfirm | null {
+  if (count <= 0) return null
+  return {
+    req: { mode: 'tidy', pinnedFirst: true, all: true },
+    title: t('organize.inbox.confirmFullTidyTitle', { count }),
+    action: t(running ? 'organize.inbox.actionAddToQueue' : 'organize.inbox.actionStartTidy'),
+    icon: icons.tidy,
+    consequences: [
+      t('organize.inbox.confirmFullTidyConsequence1', { count }),
+      t('organize.inbox.confirmDreamSafeConsequence'),
+    ],
+  }
 }
 
 export interface PendingInboxActionConfirm {

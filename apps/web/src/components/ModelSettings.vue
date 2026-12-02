@@ -55,7 +55,7 @@ import { api } from '../api/endpoints'
 import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
-import { formatCatchupBadge } from '../organizeTriggers'
+import { formatCatchupBadge, formatPendingStandardBreakdown } from '../organizeTriggers'
 import { modelUsageRoute, settingsRoute } from '../routes'
 import {
   estimateNextDreamRunAt,
@@ -207,10 +207,7 @@ const scheduleRows = computed(() => {
             }),
             tone: standardPending.total > 0 ? 'is-warn' : 'is-neutral',
             title:
-              t('organize.popover.pendingStandardBreakdown', {
-                entries: standardPending.entries,
-                episodes: standardPending.episodes,
-              }) +
+              formatPendingStandardBreakdown(standardPending.entries, standardPending.episodes) +
               (standardPending.cooldown > 0
                 ? t('organize.popover.pendingCooldownSuffix', { count: standardPending.cooldown })
                 : ''),

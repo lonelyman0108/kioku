@@ -7,6 +7,8 @@ export const enMemoriesPageMessages = {
   'memories.page.emptyTitle': 'Select or create a memory',
   'memories.page.emptyDescription':
     'Pick a memory from the list, or start capturing new notes right away.',
+  'memories.page.outsideFilterNote': 'The open memory is outside the active filter.',
+  'memories.page.selectFirstInList': 'View first match',
   'memories.page.quickCapture': 'Quick capture',
   'memories.page.createMemory': 'New memory',
   'memories.page.goOrganize': 'Open Organize',

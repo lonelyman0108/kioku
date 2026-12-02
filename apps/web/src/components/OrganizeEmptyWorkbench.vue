@@ -8,6 +8,7 @@ import { icons } from '../icons'
 import { dreamModeLabels, dreamOutcomeLabels } from '../labels'
 import {
   formatCatchupBadge,
+  formatPendingStandardBreakdown,
   STANDARD_CATCHUP_MENU_THRESHOLD,
   type OrganizeScheduleItem,
 } from '../organizeTriggers'
@@ -163,11 +164,7 @@ const uncheckedEpisodesRoute = {
               </span>
             </div>
             <p class="summary-sub">
-              {{
-                t('organize.popover.pendingStandardBreakdown', {
-                  entries: standardPending.entries,
-                  episodes: standardPending.episodes,
-                })
+              {{ formatPendingStandardBreakdown(standardPending.entries, standardPending.episodes)
               }}{{
                 standardPending.cooldown > 0
                   ? t('organize.popover.pendingCooldownSuffix', {

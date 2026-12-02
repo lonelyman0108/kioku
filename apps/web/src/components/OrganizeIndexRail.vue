@@ -438,7 +438,8 @@ function openFailureDetailsPopover() {
             variant="outline"
             :icon="icons.stop"
             :loading="cancellingDream"
-            class="flex-1 justify-start gap-1.5 px-2 py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('cancelDream')"
           >
             {{ t('organize.actions.cancelOrganize') }}
@@ -485,7 +486,8 @@ function openFailureDetailsPopover() {
             :icon="icons.refresh"
             :loading="retryFailedBusy"
             :disabled="retryFailedDisabled"
-            class="flex-1 justify-start gap-1.5 px-2 py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="emit('retryFailed')"
           >
             {{ t('organize.actions.retryFailedCount', { count: latestRetryableShortIds.length }) }}
@@ -496,7 +498,8 @@ function openFailureDetailsPopover() {
             color="neutral"
             variant="ghost"
             :icon="icons.reveal"
-            class="py-1"
+            block
+            class="justify-start gap-1.5 px-2 py-1"
             @click="openFailureDetailsPopover"
           >
             {{ t('organize.actions.viewDetails') }}
@@ -533,7 +536,7 @@ function openFailureDetailsPopover() {
       <!-- 运行详情 Popover（所有状态均可打开查看） -->
       <UPopover
         v-model:open="statusPopoverOpen"
-        :content="{ side: 'top', align: 'start', sideOffset: 6 }"
+        :content="{ side: 'top', align: 'start', sideOffset: 6, collisionPadding: 12 }"
       >
         <UButton
           size="xs"
@@ -716,7 +719,8 @@ function openFailureDetailsPopover() {
 }
 .status-btn-row {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 5px;
 }
 </style>

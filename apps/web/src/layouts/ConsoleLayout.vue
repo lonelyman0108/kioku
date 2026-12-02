@@ -88,14 +88,20 @@ const captureShortcut = computed(() => {
 })
 
 const quickCaptureOpen = ref(false)
+const quickCaptureDraft = ref('')
 
-function openQuickCapture() {
+function openQuickCapture(draft = '') {
   if (route.name === 'memories') {
-    void router.replace(captureRoute('', route.query))
+    void router.replace(captureRoute(draft, route.query))
     return
   }
+  quickCaptureDraft.value = draft
   quickCaptureOpen.value = true
 }
+
+watch(quickCaptureOpen, (visible) => {
+  if (!visible) quickCaptureDraft.value = ''
+})
 
 function openEntryFromCapture(shortId: string) {
   void router.push(entryRoute(shortId))
@@ -242,7 +248,16 @@ const pages = computed<CommandPaletteItem[]>(() =>
     to: item.to,
   })),
 )
-const { term: searchTerm, loading: searching, groups: searchGroups } = useConsoleSearch(pages)
+const {
+  term: searchTerm,
+  loading: searching,
+  groups: searchGroups,
+} = useConsoleSearch(pages, {
+  onCapture: (draft) => {
+    searchTerm.value = ''
+    openQuickCapture(draft)
+  },
+})
 
 const colorPreference = useColorPreference()
 const displayName = computed(() => me.data.value?.displayName ?? '')
@@ -346,7 +361,7 @@ provide(LOGOUT, logout)
             :label="isCompactHeader ? t('common.quickCaptureShort') : t('common.quickCapture')"
             :title="t('layout.quickCaptureTitle', { shortcut: captureShortcut })"
             class="shrink-0 whitespace-nowrap"
-            @click="openQuickCapture"
+            @click="openQuickCapture()"
           >
             <template #trailing>
               <span class="k-kbd-hint capture-kbd" aria-hidden="true">
@@ -524,6 +539,7 @@ provide(LOGOUT, logout)
 
     <QuickCaptureModal
       v-model:open="quickCaptureOpen"
+      :initial-text="quickCaptureDraft"
       @applied="onQuickCaptureMutated"
       @created="onQuickCaptureMutated"
       @open-entry="openEntryFromCapture"

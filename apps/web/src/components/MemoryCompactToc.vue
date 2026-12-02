@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../i18n'
+import { intlLocale, t } from '../i18n'
 import { icons } from '../icons'
 
 export interface MemoryOutlineSection {
@@ -20,6 +20,9 @@ withDefaults(
 const emit = defineEmits<{
   jump: [heading: string, index: number]
 }>()
+
+const formatSectionChars = (count: number) =>
+  t('memories.editor.charCount', { count: count.toLocaleString(intlLocale.value) })
 </script>
 
 <template>
@@ -38,7 +41,7 @@ const emit = defineEmits<{
           @click="emit('jump', sec.heading, idx)"
         >
           <span class="k-truncate">{{ sec.displayHeading }}</span>
-          <span class="k-count">{{ sec.charCount }}</span>
+          <span class="k-count shrink-0 tabular-nums">{{ formatSectionChars(sec.charCount) }}</span>
         </button>
       </li>
     </ol>
@@ -66,7 +69,7 @@ const emit = defineEmits<{
           @click="emit('jump', sec.heading, idx)"
         >
           <span class="k-truncate">{{ sec.displayHeading }}</span>
-          <span class="k-count">{{ sec.charCount }}</span>
+          <span class="k-count shrink-0 tabular-nums">{{ formatSectionChars(sec.charCount) }}</span>
         </button>
       </li>
     </ol>

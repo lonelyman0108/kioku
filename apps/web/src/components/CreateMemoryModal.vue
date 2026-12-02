@@ -23,6 +23,7 @@ import InlineCredentialCaptureModal, {
   type InlineCredentialSavedPayload,
 } from './InlineCredentialCaptureModal.vue'
 import MemoryCreateFields from './MemoryCreateFields.vue'
+import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import type { SceneScopeValue } from './SceneScopePicker.vue'
 
 const props = withDefaults(
@@ -294,17 +295,12 @@ onBeforeUnmount(() => {
           @capture-secret="openReplaceSecret"
         >
           <template #content-actions>
-            <UButton
+            <MemoryInsertPickers
               v-if="contentTab === 'edit'"
-              type="button"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.credentials"
-              @click="openInsertNewCredential"
-            >
-              {{ t('memories.create.insertNewCred') }}
-            </UButton>
+              @insert-link="(sid) => fieldsRef?.insertSnippetAtCursor(`[[${sid}]]`)"
+              @insert-credential="(placeholder) => fieldsRef?.insertSnippetAtCursor(placeholder)"
+              @create-credential="openInsertNewCredential"
+            />
           </template>
         </MemoryCreateFields>
       </div>

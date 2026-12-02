@@ -9,7 +9,7 @@ import {
 } from '@kioku/contracts'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
 import { api } from '../api/endpoints'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
@@ -27,7 +27,6 @@ import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../
 import { formatTime } from '../time'
 
 const route = useRoute()
-const router = useRouter()
 const { me } = useSession()
 
 const section = computed<SettingsSection>(() =>
@@ -277,26 +276,35 @@ useUnsavedChangesGuard(hasDirtyForm, {
 })
 
 const mobileStripRef = ref<HTMLElement | null>(null)
+const mobileNavCanScrollLeft = ref(false)
 const mobileNavCanScrollRight = ref(false)
 let mobileNavResizeObserver: ResizeObserver | null = null
+const mobileNavMedia =
+  typeof window !== 'undefined' ? window.matchMedia('(max-width: 1023.98px)') : null
 
 function updateMobileNavFade() {
   const el = mobileStripRef.value
   if (!el) {
+    mobileNavCanScrollLeft.value = false
     mobileNavCanScrollRight.value = false
     return
   }
+  mobileNavCanScrollLeft.value = el.scrollLeft > 4
   mobileNavCanScrollRight.value = el.scrollWidth - el.clientWidth - el.scrollLeft > 4
 }
 
 function scrollActiveMobileNav() {
   void nextTick(() => {
-    const activeBtn = mobileStripRef.value?.querySelector<HTMLElement>('[aria-current="page"]')
-    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
-      activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' })
+    const activeLink = mobileStripRef.value?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (activeLink && typeof activeLink.scrollIntoView === 'function') {
+      activeLink.scrollIntoView({ inline: 'center', block: 'nearest' })
     }
     updateMobileNavFade()
   })
+}
+
+function onMobileNavMediaChange(event: MediaQueryListEvent) {
+  if (event.matches) scrollActiveMobileNav()
 }
 
 watch(section, () => {
@@ -309,6 +317,7 @@ watch(section, () => {
 
 onMounted(() => {
   scrollActiveMobileNav()
+  mobileNavMedia?.addEventListener('change', onMobileNavMediaChange)
   const el = mobileStripRef.value
   if (el && typeof ResizeObserver !== 'undefined') {
     mobileNavResizeObserver = new ResizeObserver(() => updateMobileNavFade())
@@ -318,14 +327,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  mobileNavMedia?.removeEventListener('change', onMobileNavMediaChange)
   mobileNavResizeObserver?.disconnect()
   mobileNavResizeObserver = null
 })
-
-function selectSection(next: SettingsSection) {
-  if (next === section.value) return
-  void router.push(settingsRoute(next))
-}
 </script>
 
 <template>
@@ -339,14 +344,13 @@ function selectSection(next: SettingsSection) {
               <div v-if="idx > 0" class="k-rail-divider" aria-hidden="true" />
               <div class="k-rail-section-title">{{ group.label }}</div>
               <nav class="tree-list" :aria-label="group.label">
-                <button
+                <RouterLink
                   v-for="item in group.items"
                   :key="item.value"
-                  type="button"
+                  :to="settingsRoute(item.value)"
                   class="k-tree-item"
                   :class="{ 'is-active': section === item.value }"
                   :aria-current="section === item.value ? 'page' : undefined"
-                  @click="selectSection(item.value)"
                 >
                   <span class="tree-lead">
                     <UIcon :name="item.icon" class="k-icon-14 k-icon-muted" aria-hidden="true" />
@@ -363,7 +367,7 @@ function selectSection(next: SettingsSection) {
                   >
                     {{ item.meta.text }}
                   </span>
-                </button>
+                </RouterLink>
               </nav>
             </template>
           </div>
@@ -466,7 +470,10 @@ function selectSection(next: SettingsSection) {
         <!-- 窄屏顶部紧凑水平可滚切换条 -->
         <div
           class="settings-mobile-nav-wrap"
-          :class="{ 'has-right-fade': mobileNavCanScrollRight }"
+          :class="{
+            'has-left-fade': mobileNavCanScrollLeft,
+            'has-right-fade': mobileNavCanScrollRight,
+          }"
         >
           <nav
             ref="mobileStripRef"
@@ -475,14 +482,13 @@ function selectSection(next: SettingsSection) {
             @scroll="updateMobileNavFade"
           >
             <div class="mobile-nav-track">
-              <button
+              <RouterLink
                 v-for="item in flatNavItems"
                 :key="`m:${item.value}`"
-                type="button"
+                :to="settingsRoute(item.value)"
                 class="mobile-nav-item"
                 :class="{ 'is-active': section === item.value }"
                 :aria-current="section === item.value ? 'page' : undefined"
-                @click="selectSection(item.value)"
               >
                 <UIcon :name="item.icon" class="k-icon-14 mobile-nav-icon" aria-hidden="true" />
                 <span>{{ item.label }}</span>
@@ -498,7 +504,7 @@ function selectSection(next: SettingsSection) {
                   class="mobile-nav-dot is-warn"
                   aria-hidden="true"
                 />
-              </button>
+              </RouterLink>
             </div>
           </nav>
         </div>
@@ -632,18 +638,28 @@ function selectSection(next: SettingsSection) {
   border-bottom: 1px solid var(--ui-border-accented);
   background: var(--ui-bg-muted);
 }
+.settings-mobile-nav-wrap::before,
 .settings-mobile-nav-wrap::after {
   content: '';
   position: absolute;
   top: 0;
-  right: 0;
   bottom: 0;
   width: 28px;
-  background: linear-gradient(to left, var(--ui-bg-muted) 25%, transparent);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s ease;
 }
+.settings-mobile-nav-wrap::before {
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(to right, var(--ui-bg-muted) 25%, transparent);
+}
+.settings-mobile-nav-wrap::after {
+  right: 0;
+  z-index: 1;
+  background: linear-gradient(to left, var(--ui-bg-muted) 25%, transparent);
+}
+.settings-mobile-nav-wrap.has-left-fade::before,
 .settings-mobile-nav-wrap.has-right-fade::after {
   opacity: 1;
 }
@@ -712,11 +728,6 @@ function selectSection(next: SettingsSection) {
   min-height: 0;
   overflow: hidden;
   background: var(--ui-bg);
-}
-@media (min-width: 1024px) and (max-width: 1199.98px) {
-  .settings-workspace {
-    grid-template-columns: 184px minmax(0, 1fr);
-  }
 }
 @media (max-width: 1023.98px) {
   .settings-workspace {

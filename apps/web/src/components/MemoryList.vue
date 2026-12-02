@@ -24,6 +24,7 @@ import ListFilterBar from './ui/ListFilterBar.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 
 export type EpisodeBatchAction = 'organize' | 'mark_checked' | 'trash'
+export type MemoryBatchAction = 'tidy' | 'cross_memory' | EpisodeBatchAction
 
 const GLOBAL_FULL_CHAR_CAP = 3_500
 
@@ -52,10 +53,12 @@ const props = withDefaults(
     fetchingNextPage: boolean
     hasChatModel?: boolean
     batchBusy?: boolean
+    batchAction?: MemoryBatchAction | null
   }>(),
   {
     hasChatModel: false,
     batchBusy: false,
+    batchAction: null,
     pinnedGroup: null,
     episodeState: null,
     linkedTitles: null,
@@ -597,8 +600,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             v-if="hasChatModel"
             size="xs"
             :icon="icons.sparkles"
-            :loading="batchBusy"
-            :disabled="selectedBatchIds.length < 1"
+            :loading="batchAction === 'organize'"
+            :disabled="batchBusy || selectedBatchIds.length < 1"
             @click="submitEpisodeBatch('organize')"
           >
             {{ t('memories.list.batchOrganizeEpisodeBtn') }}
@@ -608,8 +611,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             color="neutral"
             variant="outline"
             :icon="icons.checkCircle"
-            :loading="batchBusy"
-            :disabled="selectedUncheckedEpisodeIds.length < 1"
+            :loading="batchAction === 'mark_checked'"
+            :disabled="batchBusy || selectedUncheckedEpisodeIds.length < 1"
             @click="submitEpisodeBatch('mark_checked')"
           >
             {{ t('memories.list.batchMarkCheckedBtn') }}
@@ -619,8 +622,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             color="error"
             variant="outline"
             :icon="icons.remove"
-            :loading="batchBusy"
-            :disabled="selectedBatchIds.length < 1"
+            :loading="batchAction === 'trash'"
+            :disabled="batchBusy || selectedBatchIds.length < 1"
             @click="submitEpisodeBatch('trash')"
           >
             {{ t('memories.list.batchTrashBtn') }}
@@ -632,8 +635,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             color="neutral"
             variant="outline"
             :icon="icons.tidy"
-            :loading="batchBusy"
-            :disabled="selectedBatchIds.length < 2"
+            :loading="batchAction === 'tidy'"
+            :disabled="batchBusy || selectedBatchIds.length < 2"
             @click="submitBatch('tidy')"
           >
             {{ t('memories.list.batchTidyBtn') }}
@@ -641,8 +644,8 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
           <UButton
             size="xs"
             :icon="icons.links"
-            :loading="batchBusy"
-            :disabled="selectedBatchIds.length < 2"
+            :loading="batchAction === 'cross_memory'"
+            :disabled="batchBusy || selectedBatchIds.length < 2"
             @click="submitBatch('cross_memory')"
           >
             {{ t('memories.list.batchCrossBtn') }}
