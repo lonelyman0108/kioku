@@ -87,8 +87,10 @@ export const zhTWSettingsUsageMessages = {
   'settings.usage.chartAria': '模型呼叫消耗趨勢圖',
 
   // 按用途 / 按模型拆解
-  'settings.usage.byPurposeTitle': '按用途拆解',
-  'settings.usage.byModelTitle': '按模型拆解',
+  'settings.usage.breakdownTitle': '消耗拆解',
+  'settings.usage.breakdownSwitchAria': '拆解維度切換',
+  'settings.usage.breakdownByPurpose': '按用途',
+  'settings.usage.breakdownByModel': '按模型',
   'settings.usage.colPurpose': '用途',
   'settings.usage.colModel': '模型',
   'settings.usage.colType': '類型',

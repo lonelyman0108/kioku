@@ -198,11 +198,23 @@ export function formatEstimatedCostTotals(
   return formatMultiCurrencyCost(byCurrency)
 }
 
+export function formatBreakdownCost(stat: {
+  estimatedCostMicros: number | null
+  costCurrency: ModelCostCurrency | null
+  estimatedCosts?: readonly { currency: string; amountMicros: number }[] | undefined
+}): string {
+  if (stat.estimatedCosts && stat.estimatedCosts.length > 0) {
+    return formatEstimatedCostTotals(stat.estimatedCosts) ?? '—'
+  }
+  return formatCostMicros(stat.estimatedCostMicros, stat.costCurrency)
+}
+
 export const USD_TO_CNY_REFERENCE_RATE = 7.2
 
 export type UsageSubTab = 'overview' | 'logs' | 'settings'
 export type UsageKindFilter = 'all' | ModelKind
 export type UsageChartMetric = 'tokens' | 'calls' | 'cost'
+export type UsageBreakdownDimension = 'purpose' | 'model'
 
 export function readUsageQueryString(raw: unknown): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw
@@ -346,8 +358,19 @@ export function computeChartPadL(labels: readonly string[], compact: boolean): n
   return Math.min(72, Math.max(minPad, maxLen * 8 + 12))
 }
 
+// 根据柱宽自适应失败标记宽度，避免窄柱密排时相邻红标粘连
+export function computeChartErrorMarkWidth(barWidth: number): number {
+  if (!Number.isFinite(barWidth)) return 2
+  return Math.min(8, Math.max(2, Math.round(barWidth)))
+}
+
+// 结合紧凑态选择横轴刻度抽稀的最小像素间距，避免并排临界宽度下 7 天刻度误抽稀
+export function getChartAxisMinGapPx(compact: boolean): number {
+  return compact ? 46 : 52
+}
+
 // 按实际绘图宽度动态抽稀横轴刻度：首尾优先保留，相邻标签间距不小于最小像素阈值
-export function computeAxisLabelFlags(count: number, plotWidth: number, minGapPx = 56): boolean[] {
+export function computeAxisLabelFlags(count: number, plotWidth: number, minGapPx = 52): boolean[] {
   if (count <= 0) return []
   if (count === 1) return [true]
   const safePlot = Math.max(1, plotWidth)
@@ -366,6 +389,106 @@ export function computeAxisLabelFlags(count: number, plotWidth: number, minGapPx
   }
   flags[count - 1] = true
   return flags
+}
+
+export interface ChartBarLayoutItem {
+  idx: number
+  cx: number
+  x: number
+  hitX: number
+  hitZoneWidth: number
+  errMarkX: number
+  errMarkW: number
+  barW: number
+  inputH: number
+  outputH: number
+  singleH: number
+  topY: number
+  showLabel: boolean
+}
+
+export function computeChartMaxValue(
+  buckets: readonly ModelUsageTimeseriesBucket[],
+  metric: UsageChartMetric,
+  currency: ModelCostCurrency,
+): number {
+  let max = 0
+  for (const b of buckets) {
+    const v =
+      metric === 'tokens'
+        ? b.promptTokens + b.completionTokens
+        : metric === 'calls'
+          ? b.totalCalls
+          : getBucketCostMicros(b, currency)
+    if (v > max) max = v
+  }
+  return max
+}
+
+export function computeChartBarLayout(params: {
+  buckets: readonly ModelUsageTimeseriesBucket[]
+  maxVal: number
+  plotW: number
+  plotH: number
+  padL: number
+  padT: number
+  metric: UsageChartMetric
+  currency: ModelCostCurrency
+  compact: boolean
+}): ChartBarLayoutItem[] {
+  const { buckets, plotW, plotH, padL, padT, metric, currency, compact } = params
+  const count = buckets.length
+  if (count === 0) return []
+  const max = Math.max(1, params.maxVal)
+  const slotWidth = plotW / count
+  const barW = Math.min(
+    44,
+    slotWidth <= 4 ? Math.max(1, slotWidth * 0.8) : Math.max(3, slotWidth * 0.58),
+  )
+  const hitZoneWidth = slotWidth
+  const errMarkW = computeChartErrorMarkWidth(barW)
+  const labelFlags = computeAxisLabelFlags(count, plotW, getChartAxisMinGapPx(compact))
+
+  return buckets.map((b, idx) => {
+    const cx = padL + slotWidth * idx + slotWidth / 2
+    const x = cx - barW / 2
+    const hitX = cx - hitZoneWidth / 2
+    const errMarkX = x + (barW - errMarkW) / 2
+    const showLabel = Boolean(labelFlags[idx])
+
+    let inputH = 0
+    let outputH = 0
+    let singleH = 0
+    let topY: number
+
+    if (metric === 'tokens') {
+      inputH = (b.promptTokens / max) * plotH
+      outputH = (b.completionTokens / max) * plotH
+      topY = padT + plotH - inputH - outputH
+    } else if (metric === 'calls') {
+      singleH = (b.totalCalls / max) * plotH
+      topY = padT + plotH - singleH
+    } else {
+      singleH = (getBucketCostMicros(b, currency) / max) * plotH
+      topY = padT + plotH - singleH
+    }
+
+    return {
+      idx,
+      cx,
+      x,
+      hitX,
+      hitZoneWidth,
+      errMarkX,
+      errMarkW,
+      barW,
+      inputH,
+      outputH,
+      singleH,
+      topY,
+      showLabel,
+    }
+  })
 }
 
 export interface PricingDraftRowInput {
