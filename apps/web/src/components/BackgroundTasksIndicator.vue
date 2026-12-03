@@ -59,8 +59,7 @@ const router = useRouter()
 const toast = useToast()
 const queryClient = useQueryClient()
 
-const open = ref(false)
-const historyExpanded = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const expandedFailedKeys = ref<Record<string, boolean>>({})
 const cancellingDream = ref(false)
 const cancellingBackfill = ref(false)
@@ -624,7 +623,10 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
     :title="tt('drawerTitle')"
     :dismissible="canCloseDrawer"
     :close="canCloseDrawer"
-    :ui="{ content: 'max-w-[26.5rem] sm:max-w-[26.5rem]', body: 'p-0 sm:p-0' }"
+    :ui="{
+      content: 'max-w-[26.5rem] sm:max-w-[26.5rem]',
+      body: 'p-0 sm:p-0 [scrollbar-gutter:stable]',
+    }"
     @update:open="(v) => (v || canCloseDrawer) && (open = v)"
   >
     <button
@@ -988,7 +990,7 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
               role="status"
               :aria-label="tt('loadingVectorAria')"
             >
-              <USkeleton class="h-9 w-full" />
+              <USkeleton class="h-[18px] w-44" />
             </div>
 
             <div
@@ -1035,105 +1037,85 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
           </template>
         </section>
 
-        <!-- 近期记录（默认收起） -->
+        <!-- 近期记录（常驻展开） -->
         <section class="k-drawer-section" :aria-label="tt('historySectionAria')">
-          <button
-            type="button"
-            class="history-fold-btn k-touch-36"
-            :aria-expanded="historyExpanded"
-            @click="historyExpanded = !historyExpanded"
-          >
-            <span class="history-fold-lead">
-              <UIcon
-                :name="historyExpanded ? icons.chevronDown : icons.chevronRight"
-                class="k-icon-13"
-                aria-hidden="true"
-              />
-              <span>{{ tt('historyHeading', { count: archivedHistory.length }) }}</span>
-            </span>
-            <span class="history-fold-hint">{{
-              historyExpanded ? t('organize.actions.collapse') : t('organize.actions.expand')
-            }}</span>
-          </button>
+          <div class="section-head">
+            <h3 class="section-title">
+              {{ tt('historySectionAria') }}
+              <span class="k-count">{{ archivedHistory.length }}</span>
+            </h3>
+            <UButton
+              v-if="archivedHistory.length > 0"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="icons.eraser"
+              @click="clearHistory"
+            >
+              {{ tt('clearHistory') }}
+            </UButton>
+          </div>
 
-          <div v-if="historyExpanded" class="archived-wrap">
-            <div v-if="archivedHistory.length > 0" class="archived-toolbar">
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.eraser"
-                @click="clearHistory"
-              >
-                {{ tt('clearHistory') }}
-              </UButton>
-            </div>
-
-            <ul v-if="archivedHistory.length > 0" class="archived-list">
-              <li v-for="item in archivedHistory" :key="item.key" class="archived-item">
-                <div class="archived-main">
-                  <div class="archived-top flex min-w-0 items-center justify-between gap-2">
-                    <span class="flex min-w-0 flex-1 items-center gap-1.5">
-                      <span class="k-truncate font-medium text-highlighted" :title="item.title">
-                        {{ item.title }}
-                      </span>
-                      <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral shrink-0">
-                        {{ t('organize.trigger.scheduled') }}
-                      </span>
-                      <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
-                        {{ outcomeTagText(item) }}
-                      </span>
-                      <span v-if="item.retriedByRunId" class="k-tag is-neutral shrink-0">
-                        {{ tt('retriedTag') }}
-                      </span>
-                    </span>
-                    <time
-                      class="item-time"
-                      :datetime="item.finishedAt"
-                      :title="formatTime(item.finishedAt)"
-                    >
-                      {{ formatRelative(item.finishedAt) }}
-                    </time>
-                  </div>
-                  <p class="archived-summary">{{ item.summary }}</p>
-                  <p
-                    v-if="item.errorDetail && item.errorDetail !== item.summary"
-                    class="archived-error"
-                    :class="item.outcome === 'partial' ? 'is-warning' : 'is-error'"
-                  >
-                    {{ item.errorDetail }}
-                  </p>
-                </div>
-
-                <div class="archived-actions shrink-0">
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.barChart"
-                    :to="taskUsageRoute(item)"
-                    @click="open = false"
-                  >
-                    {{ t('organize.popover.usageLink') }}
-                  </UButton>
+          <ul v-if="archivedHistory.length > 0" class="archived-list">
+            <li v-for="item in archivedHistory" :key="item.key" class="archived-item">
+              <div class="archived-top flex min-w-0 items-center justify-between gap-2">
+                <span class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  <span class="k-truncate font-medium text-highlighted" :title="item.title">
+                    {{ item.title }}
+                  </span>
+                  <span v-if="item.trigger === 'scheduled'" class="k-tag is-neutral shrink-0">
+                    {{ t('organize.trigger.scheduled') }}
+                  </span>
+                  <span class="k-tag shrink-0" :class="outcomeTone(item.outcome)">
+                    {{ outcomeTagText(item) }}
+                  </span>
+                  <span v-if="item.retriedByRunId" class="k-tag is-neutral shrink-0">
+                    {{ tt('retriedTag') }}
+                  </span>
+                </span>
+                <time
+                  class="item-time"
+                  :datetime="item.finishedAt"
+                  :title="formatTime(item.finishedAt)"
+                >
+                  {{ formatRelative(item.finishedAt) }}
+                </time>
+              </div>
+              <div class="archived-bottom">
+                <p class="archived-summary">{{ item.summary }}</p>
+                <span class="archived-links shrink-0">
                   <UButton
                     v-if="item.outcome === 'cancelled' && !item.retriedByRunId"
                     size="xs"
                     color="neutral"
-                    variant="ghost"
-                    :icon="icons.refresh"
+                    variant="link"
+                    class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1"
                     :loading="retryingKey === item.key"
                     :disabled="isRerunButtonDisabled(item)"
                     @click="retryHistoryItem(item, 'full')"
                   >
                     {{ tt('rerun') }}
                   </UButton>
-                </div>
-              </li>
-            </ul>
+                  <RouterLink
+                    :to="taskUsageRoute(item)"
+                    class="archived-link text-primary"
+                    @click="open = false"
+                  >
+                    {{ t('organize.popover.usageLink') }}
+                  </RouterLink>
+                </span>
+              </div>
+              <p
+                v-if="item.errorDetail && item.errorDetail !== item.summary"
+                class="archived-error"
+                :class="item.outcome === 'partial' ? 'is-warning' : 'is-error'"
+              >
+                {{ item.errorDetail }}
+              </p>
+            </li>
+          </ul>
 
-            <p v-else class="section-empty-line">{{ tt('noHistory') }}</p>
-          </div>
+          <p v-else class="section-empty-line">{{ tt('noHistory') }}</p>
         </section>
       </div>
     </template>
@@ -1270,6 +1252,9 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   gap: 8px;
 }
 .section-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ui-text-highlighted);
@@ -1536,84 +1521,54 @@ async function retryHistoryItem(item: TaskHistoryItem, scope?: 'failed_only' | '
   gap: 8px;
 }
 
-/* 近期记录折叠区 */
-.history-fold-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 7px 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.history-fold-btn:hover {
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
 @media (pointer: coarse) {
   .issue-id-line {
     align-items: center;
   }
   .issue-id-link,
-  .vec-settings-link {
+  .vec-settings-link,
+  .archived-link {
     display: inline-flex;
     align-items: center;
     min-height: 36px;
     padding-inline: 2px;
   }
 }
-.history-fold-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.history-fold-hint {
-  color: var(--ui-text-muted);
-}
-.archived-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.archived-toolbar {
-  display: flex;
-  justify-content: flex-end;
-}
+
+/* 近期记录账本列表 */
 .archived-list {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--ui-border);
 }
 .archived-item {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 2px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 0;
   border-bottom: 1px solid var(--ui-border);
   font-size: 12px;
 }
+.archived-item:first-child {
+  padding-top: 2px;
+}
 .archived-item:last-child {
+  padding-bottom: 0;
   border-bottom: 0;
 }
-.archived-main {
+.archived-bottom {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
 }
-.archived-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+.archived-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
 }
 .archived-summary {
+  flex: 1;
+  min-width: 0;
   line-height: 1.5;
   color: var(--ui-text-muted);
   overflow-wrap: anywhere;

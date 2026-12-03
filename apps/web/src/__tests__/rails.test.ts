@@ -353,7 +353,7 @@ describe('整理左轨真实包含树与升级文案', () => {
     expect(html).not.toContain('risk-swatch')
   })
 
-  it('上次失败态按钮使用「重试失败项（N）」与「查看详情」', async () => {
+  it('上次失败态按钮使用「重试失败项（N）」与「查看详情」，且 hideStatusPopover 时隐藏左下模型与排期入口', async () => {
     const html = await renderComponent(OrganizeIndexRail, {
       ...baseProps,
       showFailureBanner: true,
@@ -362,7 +362,16 @@ describe('整理左轨真实包含树与升级文案', () => {
     })
     expect(html).toContain('重试失败项（1）')
     expect(html).toContain('查看详情')
+    expect(html).toContain('模型与排期')
     expect(html).not.toContain('仅重试')
+
+    const hiddenPopoverHtml = await renderComponent(OrganizeIndexRail, {
+      ...baseProps,
+      hideStatusPopover: true,
+    })
+    const hiddenPopoverVisible = hiddenPopoverHtml.replace(/<!--[\s\S]*?-->/g, '')
+    expect(hiddenPopoverVisible).toContain('自动整理')
+    expect(hiddenPopoverVisible).not.toContain('模型与排期')
   })
 })
 

@@ -626,7 +626,7 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
     expect(largeBacklogHtml).toContain('aria-haspopup="menu"')
   })
 
-  it('OrganizeStatusPopover 展示定时排期与待整理、细分计数、冷却、追赶态、队列数与按运行跳转用量', async () => {
+  it('OrganizeStatusPopover 展示模型与排期、余量细分、冷却、追赶态、队列数与后台任务入口，不再堆叠近期运行记录', async () => {
     const state = makeDreamState({
       queued: [
         {
@@ -645,7 +645,15 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
     })
     const html = await renderSsr(OrganizeStatusPopover, {
       state,
-      organizeModel: null,
+      organizeModel: {
+        configured: true,
+        providerId: 'p_main',
+        providerName: '主力渠道',
+        providerEnabled: true,
+        model: 'gpt-5-mini',
+        label: 'GPT-5 Mini',
+        reasoningEffort: 'medium',
+      },
       hasChatModel: true,
       meLoaded: true,
       tidyPendingCount: 5,
@@ -653,49 +661,52 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
       queuedCount: 2,
       scheduleItems: buildOrganizeScheduleItems(state),
       progressPercent: 0,
-      latestFailedItems: [],
-      latestRetryableShortIds: [],
-      retryFailedBusy: false,
-      retryFailedDisabled: true,
     })
 
-    expect(html).toContain('定时排期与待整理')
+    expect(html).toContain('模型与排期')
+    expect(html).toContain('GPT-5 Mini')
+    expect(html).toContain('待整理余量')
+    expect(html).toContain('查看待整理摘要')
     expect(html).not.toContain('待处理')
     expect(html).toContain('待增量整理 64 条')
     expect(html).toContain('正式记忆 10 条 · 会话摘要 54 条 · 冷却中 3 条')
     expect(html).toContain('待规范 5 条')
     expect(html).toContain('队列等待 2 项')
     expect(html).toContain('积压追赶中')
-    expect(html).toContain('dreamRunId=run-42')
+    expect(html).toContain('定时排期')
+    expect(html).toContain('后台任务')
     expect(html).toContain('调用与用量')
+    expect(html).not.toContain('近期运行记录')
+    expect(html).not.toContain('dreamRunId=run-42')
   })
 
-  it('OrganizeEmptyWorkbench 在存在积压时展示余量卡、待整理摘要直达链接与按运行用量链接，无积压时展示完成态', async () => {
+  it('OrganizeEmptyWorkbench 展示单屏整理概览、全 0 收敛态、运行中与未配置模型态', async () => {
     const state = makeDreamState()
     const scheduleItems = buildOrganizeScheduleItems(state)
     const pending: StandardPendingSummary = { total: 88, entries: 8, episodes: 80, cooldown: 1 }
+    const organizeModel = {
+      configured: true,
+      providerId: 'p_main',
+      providerName: '主力渠道',
+      providerEnabled: true,
+      model: 'gpt-5-mini',
+      label: 'GPT-5 Mini',
+      reasoningEffort: 'medium' as const,
+    }
 
     const backlogHtml = await renderSsr(OrganizeEmptyWorkbench, {
       state,
+      organizeModel,
       hasChatModel: true,
       meLoaded: true,
       standardPending: pending,
       tidyPendingCount: 6,
       scheduleItems,
-      recentRuns: state.recentRuns ?? [],
-      standardBusy: false,
-      standardLabel: '增量整理',
-      standardDisabled: false,
-      standardMenuItems: buildStandardMenuItems({
-        pending,
-        isDisabled: () => false,
-        onRunBatch: () => {},
-        onConfirmAll: () => {},
-      }),
-      standardMenuDisabled: false,
-      crossMemoryDisabled: false,
     })
 
+    expect(backlogHtml).toContain('整理概览')
+    expect(backlogHtml).toContain('待整理 94 条')
+    expect(backlogHtml).toContain('GPT-5 Mini')
     expect(backlogHtml).toContain('待整理余量')
     expect(backlogHtml).toContain('待增量整理')
     expect(backlogHtml).toContain('88 条')
@@ -705,25 +716,61 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
     expect(backlogHtml).toContain('积压追赶中')
     expect(backlogHtml).toContain('查看待整理摘要')
     expect(backlogHtml).toContain('/memories?tab=episodes&amp;episodeState=unchecked')
+    expect(backlogHtml).toContain('定时排期')
+    expect(backlogHtml).toContain('上次运行')
+    expect(backlogHtml).toContain('后台任务')
     expect(backlogHtml).toContain('dreamRunId=run-42')
-    expect(backlogHtml).toContain('当前无待确认建议，但仍有待整理记忆或会话摘要')
+    expect(backlogHtml).not.toContain('结构检查')
 
     const cleanHtml = await renderSsr(OrganizeEmptyWorkbench, {
       state,
+      organizeModel,
       hasChatModel: true,
       meLoaded: true,
       standardPending: { total: 0, entries: 0, episodes: 0, cooldown: 0 },
       tidyPendingCount: 0,
       scheduleItems,
-      recentRuns: [],
-      standardBusy: false,
-      standardLabel: '增量整理',
-      standardDisabled: false,
-      standardMenuItems: [],
-      standardMenuDisabled: false,
-      crossMemoryDisabled: false,
     })
-    expect(cleanHtml).toContain('会话摘要与记忆变动累积后，定时或手动整理会在此生成建议。')
+    expect(cleanHtml).toContain('已全部整理')
+    expect(cleanHtml).toContain('全部正式记忆与近期会话摘要均已完成核查，当前无待整理余量。')
+    expect(cleanHtml).not.toContain('查看待整理摘要')
+
+    const runningState = makeDreamState({
+      running: true,
+      progress: {
+        mode: 'standard',
+        stage: 'extract',
+        processed: 12,
+        total: 48,
+        suggested: 3,
+        failed: 0,
+      },
+    })
+    const runningHtml = await renderSsr(OrganizeEmptyWorkbench, {
+      state: runningState,
+      organizeModel,
+      hasChatModel: true,
+      meLoaded: true,
+      standardPending: pending,
+      tidyPendingCount: 2,
+      scheduleItems: buildOrganizeScheduleItems(runningState),
+    })
+    expect(runningHtml).toContain('增量整理中 · 25%')
+    expect(runningHtml).toContain('查看后台任务')
+
+    const noModelHtml = await renderSsr(OrganizeEmptyWorkbench, {
+      state,
+      organizeModel: null,
+      hasChatModel: false,
+      meLoaded: true,
+      standardPending: pending,
+      tidyPendingCount: 2,
+      scheduleItems,
+      compactRail: true,
+    })
+    expect(noModelHtml).toContain('未配置对话模型')
+    expect(noModelHtml).toContain('前往功能选用')
+    expect(noModelHtml).toContain('待启用对话模型')
   })
 
   it('ModelRoutingSettings 思考等级告警判定与 ModelSettings 定时行余量联动准确', async () => {
