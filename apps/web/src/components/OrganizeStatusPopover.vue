@@ -37,6 +37,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: []
+  openTasks: []
 }>()
 
 const now = useNow(60_000)
@@ -90,6 +91,7 @@ const uncheckedEpisodesRoute = {
 
 function onOpenTasks() {
   emit('close')
+  emit('openTasks')
   openBackgroundTasks?.()
 }
 </script>

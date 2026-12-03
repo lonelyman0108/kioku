@@ -372,6 +372,17 @@ describe('整理左轨真实包含树与升级文案', () => {
     const hiddenPopoverVisible = hiddenPopoverHtml.replace(/<!--[\s\S]*?-->/g, '')
     expect(hiddenPopoverVisible).toContain('自动整理')
     expect(hiddenPopoverVisible).not.toContain('模型与排期')
+
+    const batchFailureHtml = await renderComponent(OrganizeIndexRail, {
+      ...baseProps,
+      state: { ...baseProps.state, lastOutcome: 'failed', lastError: '上游 502 错误' },
+      showFailureBanner: true,
+      latestFailedItems: [],
+      latestRetryableShortIds: [],
+      hideStatusPopover: true,
+    })
+    expect(batchFailureHtml).toContain('上次整理异常')
+    expect(batchFailureHtml).toContain('查看详情')
   })
 })
 

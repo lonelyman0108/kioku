@@ -127,8 +127,8 @@ function selectKind(kind: DreamSuggestionKind) {
 }
 
 function openFailureDetails() {
-  emit('openTasks')
   if (openBackgroundTasks) {
+    emit('openTasks')
     openBackgroundTasks()
   } else if (!props.hideStatusPopover) {
     statusPopoverOpen.value = true
@@ -482,7 +482,14 @@ function openFailureDetails() {
           </UButton>
         </div>
         <p v-if="state?.lastError" class="status-sub is-clamp">{{ state.lastError }}</p>
-        <div class="status-btn-row">
+        <div
+          v-if="
+            (hasChatModel && latestRetryableShortIds.length > 0) ||
+            latestFailedItems.length > 0 ||
+            Boolean(state?.lastError)
+          "
+          class="status-btn-row"
+        >
           <UButton
             v-if="hasChatModel && latestRetryableShortIds.length > 0"
             size="xs"
@@ -498,7 +505,7 @@ function openFailureDetails() {
             {{ t('organize.actions.retryFailedCount', { count: latestRetryableShortIds.length }) }}
           </UButton>
           <UButton
-            v-if="latestFailedItems.length > 0"
+            v-if="latestFailedItems.length > 0 || Boolean(state?.lastError)"
             size="xs"
             color="neutral"
             variant="ghost"
@@ -570,6 +577,7 @@ function openFailureDetails() {
             :schedule-items="scheduleItems"
             :progress-percent="progressPercent"
             @close="statusPopoverOpen = false"
+            @open-tasks="emit('openTasks')"
           />
         </template>
       </UPopover>

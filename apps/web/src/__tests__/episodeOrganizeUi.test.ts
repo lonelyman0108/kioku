@@ -770,7 +770,56 @@ describe('整理页余量观测、追平包容去重与设置页提示', () => {
     })
     expect(noModelHtml).toContain('未配置对话模型')
     expect(noModelHtml).toContain('前往功能选用')
+    expect(noModelHtml).toContain('打开整理目录')
     expect(noModelHtml).toContain('待启用对话模型')
+
+    const disabledProviderHtml = await renderSsr(OrganizeEmptyWorkbench, {
+      state,
+      organizeModel: { ...organizeModel, providerEnabled: false },
+      hasChatModel: false,
+      meLoaded: true,
+      standardPending: pending,
+      tidyPendingCount: 0,
+      scheduleItems,
+    })
+    expect(disabledProviderHtml).toContain('所属渠道已停用')
+    expect(disabledProviderHtml).not.toContain('未配置对话模型')
+    expect(disabledProviderHtml.match(/前往功能选用/g)?.length).toBe(1)
+
+    const queuedIdleState = makeDreamState({
+      running: false,
+      queued: [
+        {
+          id: 'q-1',
+          mode: 'cross_memory',
+          trigger: 'manual',
+          enqueuedAt: '2026-12-01T08:00:00Z',
+        },
+      ],
+    })
+    const queuedIdleHtml = await renderSsr(OrganizeEmptyWorkbench, {
+      state: queuedIdleState,
+      organizeModel,
+      hasChatModel: true,
+      meLoaded: true,
+      standardPending: { total: 0, entries: 0, episodes: 0, cooldown: 0 },
+      tidyPendingCount: 0,
+      scheduleItems: buildOrganizeScheduleItems(queuedIdleState),
+    })
+    expect(queuedIdleHtml).toContain('队列等待 1 项')
+    expect(queuedIdleHtml).not.toContain('已全部整理')
+
+    const cooldownOnlyHtml = await renderSsr(OrganizeEmptyWorkbench, {
+      state,
+      organizeModel,
+      hasChatModel: true,
+      meLoaded: true,
+      standardPending: { total: 0, entries: 0, episodes: 0, cooldown: 2 },
+      tidyPendingCount: 0,
+      scheduleItems,
+    })
+    expect(cooldownOnlyHtml).toContain('冷却中 2 条')
+    expect(cooldownOnlyHtml).not.toContain('已全部整理')
   })
 
   it('ModelRoutingSettings 思考等级告警判定与 ModelSettings 定时行余量联动准确', async () => {

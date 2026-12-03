@@ -157,14 +157,17 @@ function outcomeTone(outcome: DreamOutcome): string {
             {{ t('organize.overview.title') }}
           </h1>
 
-          <span v-if="meLoaded && !hasChatModel" class="k-tag is-neutral">
+          <span
+            v-if="organizeModel?.configured && !organizeModel.providerEnabled"
+            class="k-tag is-err"
+          >
+            {{ t('organize.popover.providerDisabled') }}
+          </span>
+          <span v-else-if="meLoaded && !hasChatModel" class="k-tag is-neutral">
             {{ t('organize.overview.statusNoModel') }}
           </span>
           <template v-else-if="state?.running">
             <span class="k-tag is-info">{{ runningHeaderTag }}</span>
-            <span v-if="effectiveQueuedCount > 0" class="k-tag is-neutral">
-              {{ t('organize.popover.queuedTasksCount', { count: effectiveQueuedCount }) }}
-            </span>
           </template>
           <template v-else>
             <span
@@ -185,30 +188,43 @@ function outcomeTone(outcome: DreamOutcome): string {
             <span v-if="totalBacklog > 0" class="k-tag is-warn">
               {{ t('organize.overview.statusPending', { count: totalBacklog }) }}
             </span>
-            <span v-else-if="!showFailureBanner" class="k-tag is-ok">
+            <span
+              v-else-if="
+                state && effectiveQueuedCount === 0 && !hasBacklogDetail && !showFailureBanner
+              "
+              class="k-tag is-ok"
+            >
               {{ t('organize.overview.statusAllClean') }}
             </span>
           </template>
+          <span v-if="effectiveQueuedCount > 0" class="k-tag is-neutral">
+            {{ t('organize.popover.queuedTasksCount', { count: effectiveQueuedCount }) }}
+          </span>
         </div>
 
-        <UButton
-          v-if="meLoaded && !hasChatModel"
-          size="xs"
-          :icon="icons.sliders"
-          :to="settingsRoute('routing')"
+        <div
+          v-if="(meLoaded && !hasChatModel) || compactRail"
+          class="flex flex-wrap items-center gap-2"
         >
-          {{ t('organize.actions.goToRouting') }}
-        </UButton>
-        <UButton
-          v-else-if="compactRail"
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.menu"
-          @click="emit('openRail')"
-        >
-          {{ t('organize.inbox.openRail') }}
-        </UButton>
+          <UButton
+            v-if="compactRail"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :icon="icons.menu"
+            @click="emit('openRail')"
+          >
+            {{ t('organize.inbox.openRail') }}
+          </UButton>
+          <UButton
+            v-if="meLoaded && !hasChatModel"
+            size="xs"
+            :icon="icons.sliders"
+            :to="settingsRoute('routing')"
+          >
+            {{ t('organize.actions.goToRouting') }}
+          </UButton>
+        </div>
       </header>
 
       <div
@@ -254,7 +270,7 @@ function outcomeTone(outcome: DreamOutcome): string {
             <span>{{ t('organize.overview.modelHeading') }}</span>
           </span>
           <RouterLink
-            v-if="hasChatModel || organizeModel?.configured"
+            v-if="!(meLoaded && !hasChatModel) && (hasChatModel || organizeModel?.configured)"
             :to="settingsRoute('routing')"
             class="ov-link text-primary"
           >
@@ -303,7 +319,11 @@ function outcomeTone(outcome: DreamOutcome): string {
         </p>
       </section>
 
-      <section class="ov-section" :aria-label="t('organize.inbox.backlogCardTitle')">
+      <section
+        v-if="state || standardPending || tidyPendingCount > 0"
+        class="ov-section"
+        :aria-label="t('organize.inbox.backlogCardTitle')"
+      >
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
             <UIcon :name="icons.layers" class="k-icon-13 k-icon-muted" aria-hidden="true" />
@@ -321,7 +341,7 @@ function outcomeTone(outcome: DreamOutcome): string {
 
         <ul v-if="hasBacklogDetail" class="flex flex-col gap-1.5">
           <li v-if="standardPending" class="flex items-baseline justify-between gap-3 text-[13px]">
-            <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
               <span class="inline-flex items-center gap-1.5 font-medium text-default">
                 <UIcon :name="icons.sparkles" class="k-icon-13 k-icon-muted" aria-hidden="true" />
                 <span>{{ t('organize.inbox.backlogStandardLabel') }}</span>
@@ -341,17 +361,20 @@ function outcomeTone(outcome: DreamOutcome): string {
                 {{ catchupBadge.label }}
               </span>
             </span>
-            <span class="k-tag" :class="standardPending.total > 0 ? 'is-warn' : 'is-neutral'">
+            <span
+              class="k-tag shrink-0"
+              :class="standardPending.total > 0 ? 'is-warn' : 'is-neutral'"
+            >
               {{ t('organize.inbox.backlogCountUnit', { count: standardPending.total }) }}
             </span>
           </li>
 
           <li class="flex items-baseline justify-between gap-3 text-[13px]">
-            <span class="inline-flex min-w-0 items-center gap-1.5 font-medium text-default">
+            <span class="inline-flex min-w-0 flex-1 items-center gap-1.5 font-medium text-default">
               <UIcon :name="icons.tidy" class="k-icon-13 k-icon-muted" aria-hidden="true" />
               <span>{{ t('organize.inbox.backlogTidyLabel') }}</span>
             </span>
-            <span class="k-tag" :class="tidyPendingCount > 0 ? 'is-warn' : 'is-neutral'">
+            <span class="k-tag shrink-0" :class="tidyPendingCount > 0 ? 'is-warn' : 'is-neutral'">
               {{ t('organize.inbox.backlogCountUnit', { count: tidyPendingCount }) }}
             </span>
           </li>
