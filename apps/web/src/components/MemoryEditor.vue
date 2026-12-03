@@ -2623,6 +2623,7 @@ defineExpose({
   align-items: center;
   gap: 4px;
   height: 22px;
+  margin-inline: -6px;
   padding: 0 5px;
   border: 1px solid transparent;
   background: transparent;
@@ -3136,6 +3137,7 @@ defineExpose({
   .status-copy-id {
     height: auto;
     min-height: 28px;
+    margin-inline: 0;
   }
   .status-history-link {
     min-height: 28px;
@@ -3153,6 +3155,7 @@ defineExpose({
   .status-copy-id {
     height: auto;
     min-height: 36px;
+    margin-inline: 0;
   }
   .status-history-link,
   .attrs-toggle,

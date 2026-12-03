@@ -4,8 +4,8 @@
 
 # 生产单文件 > 1000 行
 file 3493 apps/server/src/memory/service.ts
-file 3398 apps/web/src/components/MemoryEditor.vue
-file 3238 apps/web/src/components/ModelUsageSettings.vue
+file 3204 apps/web/src/components/ModelUsageSettings.vue
+file 3174 apps/web/src/components/MemoryEditor.vue
 file 2387 apps/web/src/components/DreamSuggestionCard.vue
 file 2306 apps/server/src/extraction/crossMemory.ts
 file 2129 apps/web/src/pages/InboxPage.vue
@@ -20,11 +20,11 @@ file 1316 apps/web/src/components/SingleTidyDrawer.vue
 file 1302 apps/server/src/extraction/dreamPrompt.ts
 file 1267 apps/web/src/components/DataTransferPanel.vue
 file 1266 apps/server/src/routes/modelUsage.ts
-file 1260 apps/web/src/components/ModelLibrarySettings.vue
+file 1254 apps/web/src/components/ModelLibrarySettings.vue
 
 # Vue 组件 <style> > 250 行
-vue-style 842 apps/web/src/components/ModelUsageSettings.vue
-vue-style 739 apps/web/src/components/MemoryEditor.vue
+vue-style 839 apps/web/src/components/ModelUsageSettings.vue
+vue-style 688 apps/web/src/components/MemoryEditor.vue
 vue-style 496 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 360 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 292 apps/web/src/components/CredentialWorkbench.vue

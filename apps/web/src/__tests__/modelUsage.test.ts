@@ -24,6 +24,7 @@ import {
   computeChartMaxValue,
   computeChartPadL,
   createModelUsageConfigSnapshot,
+  formatBreakdownCost,
   formatCompactTokens,
   formatCostMicros,
   formatDurationMs,
@@ -644,6 +645,32 @@ describe('模型调用用量格式化与分页辅助函数', () => {
     expect(sample.errMarkW).toBeLessThan(slot90)
     expect(sample.errMarkX).toBeCloseTo(sample.x + (sample.barW - sample.errMarkW) / 2, 6)
     expect(split90[1]!.errMarkX - (sample.errMarkX + sample.errMarkW)).toBeGreaterThan(1)
+  })
+
+  it('拆解费用格式化优先展示多币种汇总，缺省时回退到单币种估算', () => {
+    expect(
+      formatBreakdownCost({
+        estimatedCostMicros: 500_000,
+        costCurrency: 'USD',
+        estimatedCosts: [
+          { currency: 'USD', amountMicros: 1_240_000 },
+          { currency: 'CNY', amountMicros: 3_500_000 },
+        ],
+      }),
+    ).toBe('$1.24 + ¥3.50')
+    expect(
+      formatBreakdownCost({
+        estimatedCostMicros: 184_000,
+        costCurrency: 'USD',
+        estimatedCosts: [],
+      }),
+    ).toBe('$0.184')
+    expect(
+      formatBreakdownCost({
+        estimatedCostMicros: null,
+        costCurrency: null,
+      }),
+    ).toBe('—')
   })
 })
 

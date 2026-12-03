@@ -445,7 +445,7 @@ export function computeChartBarLayout(params: {
     44,
     slotWidth <= 4 ? Math.max(1, slotWidth * 0.8) : Math.max(3, slotWidth * 0.58),
   )
-  const hitZoneWidth = Math.min(slotWidth, Math.max(barW, slotWidth))
+  const hitZoneWidth = slotWidth
   const errMarkW = computeChartErrorMarkWidth(barW)
   const labelFlags = computeAxisLabelFlags(count, plotW, getChartAxisMinGapPx(compact))
 

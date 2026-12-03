@@ -474,9 +474,13 @@ describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
       expect(zhHtml).toContain('class="model-table"')
       expect(zhHtml).toContain('class="model-table-head"')
       expect(zhHtml).toContain('class="model-head-actions"')
-      expect(zhHtml).toContain('class="model-row border-t border-default py-2.5 last:pb-0.5"')
-      expect(zhHtml).not.toContain('model-row gap-1.5')
-      expect(zhHtml).not.toContain('gap-1.5 border-t border-default')
+      const modelRowClasses = [...zhHtml.matchAll(/class="([^"]+)"/g)]
+        .map((match) => match[1]!.split(/\s+/))
+        .filter((tokens) => tokens.includes('model-row'))
+      expect(modelRowClasses).toHaveLength(2)
+      for (const tokens of modelRowClasses) {
+        expect(tokens).not.toContain('gap-1.5')
+      }
       expect(zhHtml).toContain('class="model-row-main"')
       expect(zhHtml).toContain('class="model-row-actions"')
       expect(zhHtml).toContain('测试连接')

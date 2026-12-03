@@ -3148,6 +3148,9 @@ async function confirmPurgeLogs() {
   }
   .chart-hover-readout {
     text-align: left;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
   .chart-body {
     padding: 10px 12px;

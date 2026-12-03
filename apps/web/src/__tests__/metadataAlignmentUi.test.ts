@@ -285,7 +285,7 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
     expect(emptyHtml).not.toContain('read-meta-bar')
   })
 
-  it('会话摘要与回收站条目存在范围时渲染独立紧凑范围行、截断类与完整提示，并展示信号要点', async () => {
+  it('会话摘要与回收站条目存在范围时渲染独立紧凑范围行、完整提示且不截断长范围值，并展示信号要点', async () => {
     const longProject = 'enterprise-platform-observability-core-prod'
     const longRealm = 'platform-security-boundary-prod'
     const episodeHtml = await renderSsr(MemoryReadMeta, {
@@ -306,7 +306,7 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
     expect(episodeHtml).toContain('meta-scope-row')
     expect(episodeHtml).toContain(`title="项目 ${longProject}"`)
     expect(episodeHtml).toContain(`title="场域 ${longRealm}"`)
-    expect(episodeHtml).toContain('k-truncate')
+    expect(episodeHtml).not.toContain('k-meta-kv-val k-truncate')
     expect(episodeHtml).toContain('Claude Code')
     expect(episodeHtml).toContain('信号要点')
     expect(episodeHtml).toContain('记录网关超时排查中的重试退避参数与连接池上限。')
@@ -343,6 +343,7 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
     expect(phoneHtml).toContain('gamma')
     expect(phoneHtml).not.toContain('delta')
     expect(phoneHtml).toContain('k-disclosure mobile-meta-fold')
+    expect(phoneHtml).toMatch(/class="mobile-meta-toggle"[^>]*aria-controls="[^"]+"/)
     expect(phoneHtml).toContain('mobile-meta-toggle')
     expect(phoneHtml).toContain('aria-expanded="false"')
     expect(phoneHtml).toContain('元信息详情')

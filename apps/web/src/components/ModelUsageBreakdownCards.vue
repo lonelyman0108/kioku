@@ -367,6 +367,7 @@ function purposeShareText(tokens: number): string {
   .breakdown-table-wrap {
     max-height: 250px;
     overflow-y: auto;
+    scroll-padding-top: 34px;
   }
   .breakdown-table-wrap .k-table {
     border-collapse: separate;

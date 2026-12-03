@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EntryDetailResponse } from '@kioku/contracts'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -39,6 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const isDeleted = computed(() => Boolean(props.entry.deletedAt))
+const mobilePanelId = useId()
 const hasTopics = computed(() => props.entry.topics.length > 0)
 const hasScalars = computed(() => Boolean(props.entry.validTo || props.entry.verifiedAt))
 const hasDisclosure = computed(() => Boolean(props.entry.disclosure?.trim()))
@@ -156,6 +157,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
         type="button"
         class="mobile-meta-toggle"
         :aria-expanded="mobileMetaExpanded"
+        :aria-controls="mobilePanelId"
         @click="mobileMetaExpanded = !mobileMetaExpanded"
       >
         <span class="mobile-meta-lead">
@@ -170,6 +172,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
       </button>
       <PropertyList
         v-if="mobileMetaExpanded && mobileMetaProperties.length"
+        :id="mobilePanelId"
         :groups="[mobileMetaProperties]"
         density="compact"
         :divided="false"
@@ -187,7 +190,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
                   <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
                   <span>{{ item.label }}</span>
                 </span>
-                <span class="k-meta-kv-val k-truncate" :class="{ 'font-mono': item.mono }">{{
+                <span class="k-meta-kv-val" :class="{ 'font-mono': item.mono }">{{
                   item.value
                 }}</span>
               </span>
@@ -241,8 +244,8 @@ const mobileMetaProperties = computed<Property[]>(() => {
             <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
             <span>{{ te('fieldValidTo') }}</span>
           </span>
-          <span class="k-meta-kv-val tabular-nums">
-            <span :class="{ 'text-warning': expiredNow }">{{ formatTime(entry.validTo) }}</span>
+          <span class="k-meta-kv-val tabular-nums" :class="{ 'text-warning': expiredNow }">
+            {{ formatTime(entry.validTo) }}
           </span>
         </span>
         <span v-if="entry.validTo && entry.verifiedAt" class="k-meta-sep" aria-hidden="true" />
@@ -275,7 +278,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
                 <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
                 <span>{{ item.label }}</span>
               </span>
-              <span class="k-meta-kv-val k-truncate" :class="{ 'font-mono': item.mono }">{{
+              <span class="k-meta-kv-val" :class="{ 'font-mono': item.mono }">{{
                 item.value
               }}</span>
             </span>
