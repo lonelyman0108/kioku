@@ -58,7 +58,7 @@
 ## 发布
 
 版本号由维护者决定；维护者发起发版后可由其本人或授权 agent 打 tag 并推送；CHANGELOG 定稿放在发布 PR（`🔖 release: vX.Y.Z`）里。
-推送 `vX.Y.Z` tag 后，`release.yml` 跑完整门禁，再用 CHANGELOG 对应一节建立或更新 GitHub Release。
+推送 `vX.Y.Z` tag 后，`release.yml` 跑完整门禁，再用 CHANGELOG 对应一节建立或更新 GitHub Release。正式版 Release（CHANGELOG 对应版本节）与滚动 `edge` 预发布页均采用中英双语（英语在前）。
 门禁通过后，`release.yml` 调 `images.yml` 构建并推送两个镜像，`linux/amd64` 与 `linux/arm64` 各在原生的 runner 上构建，再合并成一个多架构清单：
 
 | 镜像 | GHCR | Docker Hub |
@@ -67,7 +67,7 @@
 | 数据库（`docker/postgres/Dockerfile`） | `ghcr.io/lonelyman0108/kioku-postgres` | `docker.io/lonelyman0108/kioku-postgres` |
 
 - 标签：正式版总是打 `X.Y.Z`；比同一 `X.Y` 里已有的正式版都新时打 `X.Y`，比仓库里所有已有的正式版都新时打 `latest`（`v0.2.0` 之后补发 `v0.1.5` 只动 `0.1`，不动 `latest`）。带预发布后缀的（如 `v0.1.0-rc.1`）只打 `X.Y.Z` 本身。规则与自测在 `scripts/ci/image-meta.sh`，推镜像的 job 在 `images-release` 组里排队，两次发布不并行。
-- 服务端镜像构建时传 `KIOKU_VERSION`（tag 去掉 `v`）、`KIOKU_COMMIT`（完整的提交 sha）、`KIOKU_BUILD_TIME`（ISO 8601 的 UTC 时间）；两个镜像都带 OCI 标签（source、revision、version、created、licenses）。
+- 服务端镜像构建时传 `KIOKU_VERSION`（tag 去掉 `v`）、`KIOKU_COMMIT`（完整的提交 sha）、`KIOKU_BUILD_TIME`（ISO 8601 的 UTC 时间）；两个镜像都带完整 OCI 标签与清单注解（`title`、`description`、`url`、`documentation`、`source`、`revision`、`version`、`created`、`licenses`）。配置了 Docker Hub 凭据时，多架构清单推送后还会由 `scripts/ci/dockerhub-description.sh` 自动同步两个仓库的简短描述与 README（`docker/README.md`、`docker/postgres/README.md`）。
 - main 上的 CI 通过之后，`edge.yml`（`workflow_run` 接在 CI 后面）用同一份 `images.yml` 推两个镜像的 `edge` 与不变的 `sha-<短提交>` 标签（版本写 `edge`），构建的是 CI 测过的那个提交；CI 失败的提交不出镜像。镜像推送成功后，由独立的 `release` job 调用 `scripts/ci/edge-release.sh` 将滚动预发布页（`edge` Pre-release）与 `refs/tags/edge` 更新到同一提交（不改动 `Latest`）。连着合并时排队，不取消正在推的那次。版本 tag 的发布不等 main 的 CI：`release.yml` 自己先跑完整门禁。
 - 两个 workflow 推镜像的 job 都限定 `github.repository == 'lonelyman0108/kioku'`，fork 里不跑。
 - secrets：GHCR 用 workflow 的 `GITHUB_TOKEN`（job 声明了 `packages: write`），不用另配。Docker Hub 可选：`DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`（用户名与有读写权限的访问令牌）都配了才推 Docker Hub，缺一个就只推 GHCR，job summary 里写「未配置 Docker Hub，已跳过」。

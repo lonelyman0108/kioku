@@ -71,7 +71,7 @@ jobs:
           - image: kioku
             context: .
             title: Kioku
-            description: 记忆有归属，也有深浅。Kioku 的服务端与管理界面在一个镜像里
+            description: Self-hosted long-term memory and managed credentials for coding agents and personal assistants.
             build-args: |
               KIOKU_VERSION=${{ needs.meta.outputs.version }}
               KIOKU_COMMIT=${{ inputs.commit || github.sha }}
@@ -79,7 +79,7 @@ jobs:
           - image: kioku-postgres
             context: docker/postgres
             title: Kioku PostgreSQL
-            description: Kioku 的数据库：PostgreSQL 加 pgvector 与 zhparser 中文分词
+            description: PostgreSQL 16 with pgvector and zhparser Chinese full-text search for Kioku.
             build-args: ''
           - arch: amd64
             runner: ubuntu-24.04
@@ -118,6 +118,8 @@ jobs:
           labels: |
             org.opencontainers.image.title=${{ matrix.title }}
             org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/blob/main/docs/deploy.md
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ inputs.commit || github.sha }}
             org.opencontainers.image.version=${{ needs.meta.outputs.version }}
@@ -146,9 +148,13 @@ jobs:
       matrix:
         include:
           - image: kioku
-            description: 记忆有归属，也有深浅。Kioku 的服务端与管理界面在一个镜像里
+            title: Kioku
+            description: Self-hosted long-term memory and managed credentials for coding agents and personal assistants.
+            readme: docker/README.md
           - image: kioku-postgres
-            description: Kioku 的数据库：PostgreSQL 加 pgvector 与 zhparser 中文分词
+            title: Kioku PostgreSQL
+            description: PostgreSQL 16 with pgvector and zhparser Chinese full-text search for Kioku.
+            readme: docker/postgres/README.md
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -179,9 +185,21 @@ jobs:
           IMAGE: ${{ matrix.image }}
           REGISTRIES: ${{ env.GHCR }}${{ needs.meta.outputs.dockerhub == 'true' && format(' {0}', env.DOCKERHUB) || '' }}
           TAGS: ${{ needs.meta.outputs.tags }}
+          TITLE: ${{ matrix.title }}
+          DESCRIPTION: ${{ matrix.description }}
+          URL: ${{ github.server_url }}/${{ github.repository }}
+          DOCUMENTATION: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/deploy.md
           VERSION: ${{ needs.meta.outputs.version }}
           CREATED: ${{ needs.meta.outputs.created }}
           REVISION: ${{ inputs.commit || github.sha }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
-          DESCRIPTION: ${{ matrix.description }}
         run: scripts/ci/image-manifest.sh "$IMAGE" "$RUNNER_TEMP/digests"
+      - if: needs.meta.outputs.dockerhub == 'true'
+        name: 同步 Docker Hub 仓库描述
+        env:
+          DOCKERHUB_REPO: ${{ env.DOCKERHUB }}/${{ matrix.image }}
+          README: ${{ matrix.readme }}
+          DESCRIPTION: ${{ matrix.description }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: scripts/ci/dockerhub-description.sh "${DOCKERHUB_REPO#docker.io/}" "$README"

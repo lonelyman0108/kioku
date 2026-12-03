@@ -72,6 +72,7 @@ GHCR requires no extra secret—it uses the workflow `GITHUB_TOKEN` (`packages: 
 | Database | `ghcr.io/lonelyman0108/kioku-postgres` | `docker.io/lonelyman0108/kioku-postgres` |
 
 - **GHCR package visibility:** After the first push of each package, switch visibility to Public in Package settings (packages default to private, which prevents unauthenticated pulls from `compose.yaml`). Package-to-repository linking relies on the `org.opencontainers.image.source` manifest annotation.
+- **Docker Hub descriptions:** When `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are configured, `images.yml` also runs `scripts/ci/dockerhub-description.sh` after publishing manifests to sync short descriptions and READMEs (`docker/README.md` and `docker/postgres/README.md`).
 - **Compose files:** Root `compose.yaml` pulls published images (tag controlled by `KIOKU_TAG` in `.env`); `docker-compose.build.yml` builds locally from source.
 - Registry namespaces are defined in `images.yml` (`GHCR`, `DOCKERHUB`) and `compose.yaml`.
 

@@ -63,6 +63,36 @@ notes_file=$(mktemp)
 trap 'rm -f "$notes_file"' EXIT
 
 {
+  printf "%s\n\n" "Rolling pre-release automatically updated from \`main\` after CI passes and multi-arch container images are published. Intended for testing unreleased changes, not a stable release."
+  printf -- "- Commit: \`%s\` (\`%s\`)\n" "$commit" "$short"
+  if [ -n "$commit_subject" ]; then
+    printf -- "- Subject: %s\n" "$commit_subject"
+  fi
+  printf -- "- Updated (UTC): \`%s\`\n" "$updated_at"
+  if [ -n "$run_url" ]; then
+    printf -- "- Workflow run: %s\n" "$run_url"
+  fi
+  if [ -n "$prev_tag" ]; then
+    if [ "$prev_sha" = "$commit" ]; then
+      printf -- "- Since \`%s\`: same commit\n" "$prev_tag"
+    else
+      printf -- "- Changes since \`%s\`: %s/%s/compare/%s...%s\n" "$prev_tag" "$server" "$repo" "$prev_tag" "$short"
+    fi
+  fi
+  cat <<EOF
+
+### Container Images
+
+| Image | Rolling Tag | Pinned Commit Tag |
+|---|---|---|
+| Server (GHCR) | \`ghcr.io/lonelyman0108/kioku:edge\` | \`ghcr.io/lonelyman0108/kioku:sha-${short}\` |
+| Database (GHCR) | \`ghcr.io/lonelyman0108/kioku-postgres:edge\` | \`ghcr.io/lonelyman0108/kioku-postgres:sha-${short}\` |
+
+When Docker Hub credentials are configured, the same tags are mirrored to \`docker.io/lonelyman0108/kioku\` and \`docker.io/lonelyman0108/kioku-postgres\` (\`linux/amd64\`, \`linux/arm64\`).
+
+---
+
+EOF
   printf "%s\n\n" "主干 \`main\` 通过 CI 且多架构镜像推送完成后自动更新的滚动预发布构建，供体验未发布改动，不代表正式版。"
   printf -- "- 提交：\`%s\`（\`%s\`）\n" "$commit" "$short"
   if [ -n "$commit_subject" ]; then
@@ -88,7 +118,7 @@ trap 'rm -f "$notes_file"' EXIT
 | 服务端（GHCR） | \`ghcr.io/lonelyman0108/kioku:edge\` | \`ghcr.io/lonelyman0108/kioku:sha-${short}\` |
 | 数据库（GHCR） | \`ghcr.io/lonelyman0108/kioku-postgres:edge\` | \`ghcr.io/lonelyman0108/kioku-postgres:sha-${short}\` |
 
-如仓库已配置 Docker Hub 凭据，同名标签同步推送至 \`docker.io/lonelyman0108/kioku\` 与 \`docker.io/lonelyman0108/kioku-postgres\`。
+如仓库已配置 Docker Hub 凭据，同名标签同步推送至 \`docker.io/lonelyman0108/kioku\` 与 \`docker.io/lonelyman0108/kioku-postgres\`（\`linux/amd64\`、\`linux/arm64\`）。
 EOF
 } > "$notes_file"
 

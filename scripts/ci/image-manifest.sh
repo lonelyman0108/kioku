@@ -5,12 +5,12 @@
 # 环境变量：
 #   REGISTRIES   镜像仓库的前缀，空格分隔（如 ghcr.io/lonelyman0108 docker.io/lonelyman0108）
 #   TAGS         要打的标签，空格分隔（image-meta.sh 的 tags）
-#   SOURCE、REVISION、VERSION、CREATED、DESCRIPTION  写进清单的 OCI 注解
+#   TITLE、DESCRIPTION、URL、DOCUMENTATION、SOURCE、REVISION、VERSION、CREATED  写进清单的 OCI 注解
 set -euo pipefail
 
 name=${1:?用法：image-manifest.sh <镜像名> <摘要目录>}
 dir=${2:?用法：image-manifest.sh <镜像名> <摘要目录>}
-: "${REGISTRIES:?}" "${TAGS:?}" "${SOURCE:?}" "${REVISION:?}" "${VERSION:?}" "${CREATED:?}" "${DESCRIPTION:?}"
+: "${REGISTRIES:?}" "${TAGS:?}" "${TITLE:?}" "${DESCRIPTION:?}" "${URL:?}" "${DOCUMENTATION:?}" "${SOURCE:?}" "${REVISION:?}" "${VERSION:?}" "${CREATED:?}"
 
 digests=()
 for file in "$dir"/*; do
@@ -19,12 +19,15 @@ done
 [ "${#digests[@]}" -gt 0 ] || { echo "$dir 里没有镜像摘要" >&2; exit 1; }
 
 annotations=(
+  --annotation "index:org.opencontainers.image.title=$TITLE"
+  --annotation "index:org.opencontainers.image.description=$DESCRIPTION"
+  --annotation "index:org.opencontainers.image.url=$URL"
+  --annotation "index:org.opencontainers.image.documentation=$DOCUMENTATION"
   --annotation "index:org.opencontainers.image.source=$SOURCE"
   --annotation "index:org.opencontainers.image.revision=$REVISION"
   --annotation "index:org.opencontainers.image.version=$VERSION"
   --annotation "index:org.opencontainers.image.created=$CREATED"
   --annotation "index:org.opencontainers.image.licenses=Apache-2.0"
-  --annotation "index:org.opencontainers.image.description=$DESCRIPTION"
 )
 
 for registry in $REGISTRIES; do
