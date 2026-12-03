@@ -145,6 +145,7 @@ jobs:
   manifest:
     needs: [meta, build]
     strategy:
+      fail-fast: false
       matrix:
         include:
           - image: kioku
@@ -196,6 +197,7 @@ jobs:
         run: scripts/ci/image-manifest.sh "$IMAGE" "$RUNNER_TEMP/digests"
       - if: needs.meta.outputs.dockerhub == 'true'
         name: 同步 Docker Hub 仓库描述
+        continue-on-error: true
         env:
           DOCKERHUB_REPO: ${{ env.DOCKERHUB }}/${{ matrix.image }}
           README: ${{ matrix.readme }}
