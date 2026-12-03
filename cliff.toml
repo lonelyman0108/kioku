@@ -1,17 +1,22 @@
-# git-cliff 配置：起草中文 CHANGELOG 草稿，gitmoji 与约定式两种方言都能解析。
+# git-cliff 配置：起草中英双语（英语在前）CHANGELOG 草稿，gitmoji 与约定式两种方言都能解析。
 # 用法：git cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
-# 生成的是草稿：由人把措辞改写成使用者的语言后再提交。
+# 生成的是草稿：由人把英文占位条目与中文条目改写成使用者的语言后再提交。
 # 只收 feat / fix / perf 与带 ! 的不兼容改动；refactor、style、test、docs、build、ci、chore、
 # release、revert、i18n、design 等开发者向提交，以及 scope 为 ci、scripts、agents 的提交都不进。
 
 [changelog]
 header = "# 更新日志\n"
 body = """
-{% if version %}## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}{% else %}## [未发布]{% endif %}
-{% for group, commits in commits | group_by(attribute="group") %}
-### {{ group | striptags | trim }}
-{% for c in commits %}- {{ c.message | split(pat="\n") | first | trim }}
+{% if version %}## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}{% else %}## [Unreleased]{% endif %}
+{% if commits | length > 0 %}{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | split(pat="|") | first | trim }}
+{% for c in commits %}- TODO(en): {{ c.message | split(pat="\n") | first | trim }}
 {% endfor %}{% endfor %}
+---
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | split(pat="|") | last | trim }}
+{% for c in commits %}- {{ c.message | split(pat="\n") | first | trim }}
+{% endfor %}{% endfor %}{% endif %}
 """
 trim = true
 
@@ -26,11 +31,11 @@ commit_preprocessors = [
   { pattern = '^[^\x00-\x7F]+\s+', replace = "" },
 ]
 commit_parsers = [
-  { message = '^[a-z0-9]+(\([^)]*\))?!:', group = "<!-- 0 -->不兼容变更" },
-  { body = 'BREAKING CHANGE', group = "<!-- 0 -->不兼容变更" },
+  { message = '^[a-z0-9]+(\([^)]*\))?!:', group = "<!-- 0 -->Breaking Changes|不兼容变更" },
+  { body = 'BREAKING CHANGE', group = "<!-- 0 -->Breaking Changes|不兼容变更" },
   { message = '^[a-z0-9]+\((ci|scripts|agents)\):', skip = true },
-  { message = '^feat', group = "<!-- 1 -->新功能" },
-  { message = '^fix', group = "<!-- 2 -->问题修复" },
-  { message = '^perf', group = "<!-- 3 -->性能优化" },
+  { message = '^feat', group = "<!-- 1 -->Features|新功能" },
+  { message = '^fix', group = "<!-- 2 -->Bug Fixes|问题修复" },
+  { message = '^perf', group = "<!-- 3 -->Performance|性能优化" },
   { message = '.*', skip = true },
 ]
