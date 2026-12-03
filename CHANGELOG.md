@@ -2,6 +2,56 @@
 
 ## [未发布]
 
+## [1.0.0] - 2026-12-03
+
+First `v1.0.0` release. Compatible with `api: 3` and includes 6 incremental database migrations (`0004`–`0009`) that run automatically on startup with no database rebuild required.
+
+### Features
+
+- **Global Trilingual i18n & English-First Docs**: Added full English (`en`), Simplified Chinese (`zh-CN`), and Traditional Chinese (`zh-TW`) support across the server, management console, and `kioku-ctl` (`--lang`, `Accept-Language`, and instance locale), and switched user-facing documentation and release notes to English-first (#238, #239).
+- **Homomorphic Three-Column Paper-and-Ink Console**: Rebuilt Memories, Organize, Credentials, and Settings into a unified responsive three-column workspace with inline header editing, global command palette, block-synchronized Diff viewer, streamlined Version History drawer, embedded password visibility toggles, and a dedicated About page (#204, #205, #207, #210, #211, #231, #232, #233, #234, #235, #236, #256, #262, #264).
+- **Model Library, 3-Slot Feature Routing & Usage Telemetry**: Decoupled model configuration into a multi-provider Model Library and 3-slot Feature Routing (`embedding`, `organize`, `fast`), with paginated model call logs, daily usage aggregation, trend charts, and real-time cost estimation based on current pricing (#215, #218, #222, #224).
+- **Composite Encrypted Credentials, Tags & CLI Endpoints**: Upgraded managed credentials to unified encrypted key-value objects (up to 32 named fields) with optional `tags` filtering, strict field resolution without silent fallback, plaintext secret warnings during organization, and CLI read/write endpoints (#209, #212, #257, #258).
+- **Three-Slot Rolling Session Episodes & Cross-Session Habit Extraction**: Upgraded episode extraction to structured `{ summary, facts, directives }` sorting with same-session rolling aggregation, idempotent turn deduplication, signal-targeted vector indexing, cross-session repeated preference distillation, and organized/unorganized episode subtrees (#198, #199, #200, #203, #240, #241, #242).
+- **Sequential Organize Queue, Merged Suggestions & Re-Organize**: Added a sequential background organize queue with surfaced errors and one-click retry, per-entry suggestion merging, safe batch approval, and targeted re-organization that bypasses previous fingerprints (#208, #214, #244).
+- **Startup Diagnostics, Write-Permission Preflight & Setup Flow**: Introduced a structured read-only `failed` diagnostic state for invalid DSNs, missing extensions, missing schema/table write permissions, pre-baseline databases, or master key mismatches, with hot-recovery retry (`POST /v1/setup/database/retry`) (#263).
+- **Built-in ZCode Runtime & Resident Budget Governance**: Added built-in ZCode runtime and host hook protocol support, grouped resident boot budget controls, and clickable wikilink chips (#193, #194).
+
+### Performance
+
+- **Organize Circuit Breaker, Fast-Slot Offloading & Query Optimization**: Added upstream fatal-error circuit breaking, offloaded lightweight organize passes to the `fast` model slot with prompt caching, trimmed boot guidance and skipped pure-acknowledgment recalls, and optimized organize queries, pending-count caching, and telemetry batching (#219, #220, #253).
+
+### Bug Fixes
+
+- **Restricted Key Write Boundary & Retrieval Scoring**: Enforced `allowed_realms` write boundaries on entry mutations and removed the score penalty for pure full-text fallback when embeddings are unavailable or pending (#196).
+- **Evergreen Memory Writing & Organization Prompts**: Unified trilingual memory writing and organization prompts to keep memory bodies evergreen without transitional "changed from X to Y" phrasing (#265).
+- **Responsive Layout, Touch Targets, Accessibility & Unsaved Guards**: Fixed overflow across viewports, unified touch targets and accessibility labels, preserved read-failure states, and strengthened conflict recovery and unsaved-changes guards (#213, #216, #217, #221, #223, #245, #246, #249, #251, #255, #259).
+
+---
+
+首个正式大版本。兼容 `api: 3`，包含 6 个增量数据库迁移（`0004`–`0009`），服务启动时自动完成迁移，无需重建库。
+
+### 新功能
+
+- **全局三语国际化与默认英文文档**：服务端、管理界面与 `kioku-ctl` 全面支持英文（`en`）、简体中文（`zh-CN`）与繁体中文（`zh-TW`），支持 `--lang`、`Accept-Language` 与实例默认语言，并将对外文档与发布说明切换为英文优先（#238、#239）。
+- **同构三栏纸墨工作台重构**：记忆、整理、凭据与设置重构为统一响应式三栏工作台，支持头部行内直改、全局命令面板、变更块滚动同步与整块湖蓝高亮 Diff、精简版版本历史抽屉、框内密码显隐切换与独立「关于」页（#204、#205、#207、#210、#211、#231、#232、#233、#234、#235、#236、#256、#262、#264）。
+- **解耦模型库、三槽位功能选用与调用用量统计**：将模型配置拆分为多供应方模型库与三槽位功能选用（嵌入 / 整理 / 轻量），新增模型调用明细日志、按日用量聚合、趋势图表与按当前单价实时估算费用（#215、#218、#222、#224）。
+- **复合托管凭据、标签筛选与命令行读写**：托管凭据升级为统一全量密文键值对对象（最多 32 个命名字段），支持可选 `tags` 筛选、严格字段解析（缺失不静默回退主值）、整理阶段疑似明文告警以及命令行读写接口（#209、#212、#257、#258）。
+- **三槽滚动会话摘要与跨会话习惯拾遗**：会话摘要升级为 `{ summary, facts, directives }` 三槽结构化分拣，支持同会话滚动聚合、轮次幂等去重、信号定向向量化、跨会话重复偏好拾遗以及已整理/未整理摘要子树展示（#198、#199、#200、#203、#240、#241、#242）。
+- **顺序整理队列、同记忆建议合并与重新整理**：新增后台顺序整理队列、抽屉异常置顶与一键重试，支持同记忆多源建议合并、分级安全快批以及穿透指纹的定向重新整理（#208、#214、#244）。
+- **启动诊断态、写权限预检与初始化交互**：连接串格式无效、缺扩展、缺写权限、旧架构库或主密钥不匹配时统一进入只读诊断态 `failed` 并展示结构化检查表，支持热恢复重试（`POST /v1/setup/database/retry`）（#263）。
+- **内置 ZCode 运行时与常驻预算治理**：新增内置 ZCode 运行时及宿主钩子输出协议支持，补齐常驻预算分组治理与双链芯片超链化（#193、#194）。
+
+### 性能优化
+
+- **整理熔断、轻量槽位下沉与查询优化**：新增上游致命故障熔断、将轻量整理下沉至 `fast` 槽位并接入提示词缓存，精简启动引导、跳过纯确认类召回，并优化整理全表查询、待规范计数缓存与遥测批量写入（#219、#220、#253）。
+
+### 问题修复
+
+- **受限密钥写边界与检索计分修复**：加固受限密钥的 `allowed_realms` 写边界校验，移除向量缺失或超时降级纯全文检索时的分数折损（#196）。
+- **统一记忆写入与整理提示词规范**：三语写入与整理提示词统一要求正文只保留现行状态，不再夹带「由 X 改为 Y」等变更过渡语（#265）。
+- **多端响应式、无障碍与防丢稿修复**：修复窄栏与顶栏断点溢出，统一触控热区与无障碍标签，保留加载失败态并强化冲突恢复与未保存守卫（#213、#216、#217、#221、#223、#245、#246、#249、#251、#255、#259）。
+
 ## [0.7.0] - 2026-11-27
 
 兼容 `api: 3`，包含 3 个增量数据库迁移（`0001`–`0003`），服务启动时自动完成迁移，无需重建库。
