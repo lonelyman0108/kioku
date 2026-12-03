@@ -85,6 +85,7 @@ import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import MemoryNotFoundState from './MemoryNotFoundState.vue'
+import MemoryReadMeta from './MemoryReadMeta.vue'
 import QuickCaptureModal from './QuickCaptureModal.vue'
 import SceneScopePicker, { type SceneScopeValue } from './SceneScopePicker.vue'
 import SecretAlertBox from './SecretAlertBox.vue'
@@ -92,10 +93,8 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from './SingleTidyDrawer.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import NoteLine from './ui/NoteLine.vue'
-import PropertyList, { type Property } from './ui/PropertyList.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
-import TopicTagList from './ui/TopicTagList.vue'
 import WikiText from './ui/WikiText.vue'
 
 const props = withDefaults(
@@ -985,37 +984,6 @@ const isRailActive = computed(
     hasSideRail.value &&
     editorScrollWidth.value >= READ_RAIL_CONTAINER_MIN,
 )
-const hasReadMetaStrip = computed(() => {
-  const e = entry.value
-  if (!e) return false
-  return Boolean(e.topics.length || e.disclosure || e.validTo || e.verifiedAt)
-})
-const mobileMetaExpanded = ref(false)
-const hasMobileFoldableMeta = computed(() => {
-  const e = entry.value
-  if (!e) return false
-  return Boolean(
-    e.topics.length > 3 ||
-    e.disclosure ||
-    latestChangeText.value ||
-    e.validTo ||
-    e.verifiedAt ||
-    ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0),
-  )
-})
-const mobileMetaFoldHint = computed(() => {
-  const e = entry.value
-  if (!e) return ''
-  const parts: string[] = []
-  if (e.topics.length > 3) parts.push(te('moreTopics', { count: e.topics.length - 3 }))
-  if (e.disclosure) parts.push(disclosureLabel.value)
-  if (latestChangeText.value) parts.push(te('latestChange'))
-  if (e.validTo) parts.push(te('fieldValidTo'))
-  if (e.verifiedAt) parts.push(te('verified'))
-  if ((e.kind === 'episode' || isDeleted.value) && scopeTags.value.length > 0)
-    parts.push(tc('fieldScope'))
-  return parts.join(' · ')
-})
 const railHistoryOnly = computed(() => outline.value.length === 0 && !hasLinks.value)
 const railHistoryExpanded = ref(false)
 const railHistoryListId = useId()
@@ -1024,7 +992,6 @@ watch(
   () => props.shortId,
   () => {
     saveConflict.value = false
-    mobileMetaExpanded.value = false
     railHistoryExpanded.value = false
   },
 )
@@ -1210,60 +1177,6 @@ const scopeTags = computed(() => {
     ...e.projects.map((v) => te('scopeTagProject', { value: v })),
     ...e.runtimes.map((v) => te('scopeTagRuntime', { value: runtimeName(v) })),
   ]
-})
-
-const scopeKvItems = computed(() => {
-  const e = entry.value
-  if (!e) return []
-  const sep = te('listSep')
-  const raw = [
-    {
-      key: 'project',
-      icon: icons.project,
-      label: t('memories.scope.project'),
-      value: e.projects.join(sep),
-      mono: true,
-    },
-    {
-      key: 'env',
-      icon: icons.env,
-      label: t('memories.scope.env'),
-      value: e.envs.map(envDisplayName).join(sep),
-      mono: true,
-    },
-    {
-      key: 'realm',
-      icon: icons.realm,
-      label: t('memories.scope.realm'),
-      value: e.realms.join(sep),
-      mono: true,
-    },
-    {
-      key: 'runtime',
-      icon: icons.terminal,
-      label: t('memories.scope.runtime'),
-      value: e.runtimes.map(runtimeName).join(sep),
-      mono: false,
-    },
-  ]
-  return raw.filter((item) => item.value.length > 0)
-})
-
-const readMetaProperties = computed<Property[]>(() => {
-  const e = entry.value
-  if (!e) return []
-  const list: Property[] = []
-  if (e.kind === 'episode' || isDeleted.value)
-    list.push({ key: 'scope', label: te('metaScope'), icon: icons.sliders })
-  if (e.topics.length)
-    list.push({ key: 'topics', label: t('memories.create.fieldTopics'), icon: icons.topic })
-  if (e.disclosure)
-    list.push({ key: 'disclosure', label: disclosureLabel.value, icon: icons.trigger })
-  if (isPhone.value && latestChangeText.value)
-    list.push({ key: 'latestChange', label: te('latestChange'), icon: icons.history })
-  if (e.validTo) list.push({ key: 'validTo', label: te('fieldValidTo'), icon: icons.clock })
-  if (e.verifiedAt) list.push({ key: 'verifiedAt', label: te('verified'), icon: icons.shieldCheck })
-  return list
 })
 
 const editAttrsSummary = computed(() => {
@@ -1576,9 +1489,9 @@ defineExpose({
               </span>
             </div>
 
-            <!-- 行内常驻/场景直改 + 轻量动态元信息与低调短 ID 复制入口 -->
+            <!-- 行内常驻/场景直改 + 轻量动态元信息与短 ID 复制入口 -->
             <div class="head-status-line">
-              <template v-if="mode === 'read' && !isDeleted && entry.kind === 'entry'">
+              <template v-if="!isDeleted && entry.kind === 'entry'">
                 <UPopover
                   v-model:open="pinPopoverOpen"
                   :dismissible="!quickBusy"
@@ -1853,32 +1766,9 @@ defineExpose({
                     </div>
                   </template>
                 </UPopover>
-
-                <span class="status-sep" aria-hidden="true">·</span>
               </template>
 
               <span class="tabular-nums">{{ versionText }}</span>
-              <span class="status-sep" aria-hidden="true">·</span>
-              <time :datetime="entry.updatedAt" :title="formatTime(entry.updatedAt)">
-                {{ updatedText }}
-              </time>
-              <template v-if="entry.isPinned">
-                <span class="status-sep" aria-hidden="true">·</span>
-                <span class="tabular-nums">{{
-                  approxChars(entry.content.length + entry.title.length)
-                }}</span>
-              </template>
-              <template v-if="mode === 'read' && pendingSuggestionCount > 0">
-                <span class="status-sep" aria-hidden="true">·</span>
-                <RouterLink
-                  :to="{ name: 'organize', query: { entry: entry.shortId } }"
-                  class="text-primary status-history-link"
-                >
-                  <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
-                  <span>{{ te('pendingSuggestions', { count: pendingSuggestionCount }) }}</span>
-                </RouterLink>
-              </template>
-              <span class="status-sep" aria-hidden="true">·</span>
               <button
                 type="button"
                 class="status-copy-id"
@@ -1895,6 +1785,20 @@ defineExpose({
                   aria-hidden="true"
                 />
               </button>
+              <time :datetime="entry.updatedAt" :title="formatTime(entry.updatedAt)">
+                {{ updatedText }}
+              </time>
+              <span v-if="entry.isPinned" class="tabular-nums">{{
+                approxChars(entry.content.length + entry.title.length)
+              }}</span>
+              <RouterLink
+                v-if="pendingSuggestionCount > 0"
+                :to="{ name: 'organize', query: { entry: entry.shortId } }"
+                class="text-primary status-history-link"
+              >
+                <UIcon :name="icons.listChecks" class="k-icon-12" aria-hidden="true" />
+                <span>{{ te('pendingSuggestions', { count: pendingSuggestionCount }) }}</span>
+              </RouterLink>
             </div>
             <div
               v-if="latestChangeText && !isPhone"
@@ -2348,92 +2252,15 @@ defineExpose({
             :style="hasSideRail ? readLayoutStyle : undefined"
           >
             <div class="read-main">
-              <div
-                v-if="isPhone && entry.topics.length > 0 && !mobileMetaExpanded"
-                class="mobile-topics-inline"
-              >
-                <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                <TopicTagList :topics="entry.topics.slice(0, 3)" />
-              </div>
-
-              <div
-                v-if="
-                  isPhone
-                    ? hasMobileFoldableMeta
-                    : (hasReadMetaStrip || entry.kind === 'episode' || isDeleted) &&
-                      readMetaProperties.length
-                "
-                :class="{ 'k-disclosure mobile-meta-fold': isPhone }"
-              >
-                <button
-                  v-if="isPhone"
-                  type="button"
-                  class="mobile-meta-toggle"
-                  :aria-expanded="mobileMetaExpanded"
-                  @click="mobileMetaExpanded = !mobileMetaExpanded"
-                >
-                  <span class="mobile-meta-lead">
-                    <UIcon
-                      :name="mobileMetaExpanded ? icons.chevronDown : icons.chevronRight"
-                      class="k-icon-14 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span>{{ te('metaDetails') }}</span>
-                  </span>
-                  <span class="k-truncate mobile-meta-hint">{{ mobileMetaFoldHint }}</span>
-                </button>
-                <PropertyList
-                  v-if="(!isPhone || mobileMetaExpanded) && readMetaProperties.length"
-                  :groups="[readMetaProperties]"
-                  density="compact"
-                  :divided="false"
-                  class="meta-strip"
-                  :class="{ 'is-mobile-panel': isPhone }"
-                >
-                  <template #scope>
-                    <span v-if="!scopeKvItems.length" class="text-muted">{{
-                      t('memories.scope.global')
-                    }}</span>
-                    <span v-else class="meta-kv-row">
-                      <template v-for="(item, idx) in scopeKvItems" :key="item.key">
-                        <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
-                        <span class="k-meta-kv" :title="`${item.label} ${item.value}`">
-                          <span class="k-meta-kv-key">
-                            <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
-                            <span>{{ item.label }}</span>
-                          </span>
-                          <span class="k-meta-kv-val" :class="{ 'font-mono': item.mono }">{{
-                            item.value
-                          }}</span>
-                        </span>
-                      </template>
-                    </span>
-                  </template>
-                  <template #topics>
-                    <TopicTagList :topics="entry.topics" />
-                  </template>
-                  <template #disclosure>{{ entry.disclosure }}</template>
-                  <template #latestChange>
-                    <WikiText
-                      v-if="latestChangeText"
-                      :text="latestChangeText"
-                      :titles="resolvedTitles"
-                      compact
-                      @open="emit('open', $event)"
-                    />
-                  </template>
-                  <template #validTo>
-                    <span :class="{ 'text-warning': expiredNow }">{{
-                      entry.validTo ? formatTime(entry.validTo) : ''
-                    }}</span>
-                  </template>
-                  <template #verifiedAt>
-                    <span :title="entry.verifiedAt ? formatTime(entry.verifiedAt) : undefined">{{
-                      entry.verifiedAt ? formatRelative(entry.verifiedAt, now) : ''
-                    }}</span>
-                  </template>
-                </PropertyList>
-              </div>
+              <MemoryReadMeta
+                :entry="entry"
+                :is-phone="isPhone"
+                :now="now"
+                :expired-now="expiredNow"
+                :latest-change-text="latestChangeText"
+                :resolved-titles="resolvedTitles"
+                @open="emit('open', $event)"
+              />
 
               <section
                 v-if="entry.summary?.trim()"
@@ -2775,9 +2602,6 @@ defineExpose({
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
-.status-sep {
-  display: none;
-}
 .head-change-line {
   font-size: 12px;
   line-height: 1.55;
@@ -2798,11 +2622,12 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: 22px;
   padding: 0 5px;
   border: 1px solid transparent;
   background: transparent;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1;
   color: var(--ui-text-dimmed);
   cursor: pointer;
 }
@@ -3170,63 +2995,6 @@ defineExpose({
   font-size: 12px;
   cursor: pointer;
 }
-.meta-strip {
-  margin-bottom: 18px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.mobile-topics-inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin-bottom: 8px;
-}
-.mobile-meta-fold {
-  margin-bottom: 10px;
-}
-.mobile-meta-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--ui-text-highlighted);
-  text-align: left;
-  cursor: pointer;
-}
-.mobile-meta-toggle:hover {
-  background: var(--ui-bg-elevated);
-}
-.mobile-meta-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.mobile-meta-hint {
-  color: var(--ui-text-muted);
-}
-.meta-strip.is-mobile-panel {
-  margin-bottom: 0;
-  padding: 8px 10px;
-  border-top: 1px solid var(--ui-border);
-  border-bottom: 0;
-  background: var(--ui-bg);
-}
-.meta-kv-row {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-  max-width: 100%;
-}
 .summary-block {
   margin-bottom: 18px;
 }
@@ -3365,7 +3133,10 @@ defineExpose({
     min-height: 32px;
     padding: 4px 8px;
   }
-  .status-copy-id,
+  .status-copy-id {
+    height: auto;
+    min-height: 28px;
+  }
   .status-history-link {
     min-height: 28px;
   }
@@ -3379,10 +3150,12 @@ defineExpose({
     min-height: 36px;
     padding: 4px 9px;
   }
-  .status-copy-id,
+  .status-copy-id {
+    height: auto;
+    min-height: 36px;
+  }
   .status-history-link,
   .attrs-toggle,
-  .mobile-meta-toggle,
   .pin-scope-toggle,
   .evolution-summary,
   .rail-disclosure-toggle {
