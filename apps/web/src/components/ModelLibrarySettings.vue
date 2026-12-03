@@ -71,7 +71,7 @@ const matchesRef = (ref: ModelRef | null | undefined, providerId: string, modelI
   )
 
 function findBoundSlots(
-  bindings: ModelBindingsConfig | null | undefined,
+  bindings: Bindings,
   providerId: string,
   modelId?: string,
   includeInheritedFast = false,
@@ -154,7 +154,7 @@ export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelPr
 }
 
 function boundKindMismatch(
-  savedBindings: ModelBindingsConfig | null | undefined,
+  savedBindings: Bindings,
   providerId: string,
   model: ProviderModelDraft,
 ): 'embedding' | 'chat_llm' | null {
@@ -167,7 +167,7 @@ function boundKindMismatch(
 
 export function findInvalidProviderIds(
   drafts: readonly ProviderDraft[],
-  savedBindings: ModelBindingsConfig | null | undefined,
+  savedBindings: Bindings,
 ): Set<string> {
   const invalid = new Set<string>()
   const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
@@ -186,7 +186,7 @@ export function findInvalidProviderIds(
 
 export function validateProvidersDraft(
   drafts: readonly ProviderDraft[],
-  savedBindings: ModelBindingsConfig | null | undefined,
+  savedBindings: Bindings,
 ): string | null {
   const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
   if (!parsed.success) {
@@ -373,20 +373,10 @@ const expandedProviderIds = ref<Set<string>>(new Set())
 const revealedApiKeyIds = ref<Set<string>>(new Set())
 const hasInitializedExpand = ref(false)
 const providerSectionRefs = new Map<string, HTMLElement>()
-const providerNameInputRefs = new Map<string, HTMLInputElement>()
 
 function setProviderSectionRef(id: string, el: unknown) {
   if (el instanceof HTMLElement) providerSectionRefs.set(id, el)
   else providerSectionRefs.delete(id)
-}
-
-function setProviderNameInputRef(id: string, el: unknown) {
-  const input =
-    el instanceof HTMLInputElement
-      ? el
-      : ((el as { inputRef?: HTMLInputElement | null } | null)?.inputRef ?? null)
-  if (input instanceof HTMLInputElement) providerNameInputRefs.set(id, input)
-  else providerNameInputRefs.delete(id)
 }
 
 const { settingsQuery, saving, toast, bindDirty, commit, discard } = useModelsSettingsSync({
@@ -481,12 +471,15 @@ const autoExpandTargetIds = computed(() => {
   return ids
 })
 
+const expandProviders = (ids: Iterable<string>) => {
+  expandedProviderIds.value = new Set([...expandedProviderIds.value, ...ids])
+}
+
 watch(
   autoExpandTargetIds,
   (next, prev) => {
     const toOpen = [...next].filter((id) => !prev?.has(id) && !expandedProviderIds.value.has(id))
-    if (toOpen.length > 0)
-      expandedProviderIds.value = new Set([...expandedProviderIds.value, ...toOpen])
+    if (toOpen.length > 0) expandProviders(toOpen)
   },
   { immediate: true },
 )
@@ -529,7 +522,9 @@ const providerViews = computed(() =>
       title: provider.name.trim() || tl('unnamedProviderIndexed', { index: pIdx + 1 }),
       baseUrlDisplay: normalizeBaseUrl(provider.baseUrl),
       boundSlots,
-      boundText: boundSlots.length ? formatSlotNames(boundSlots) : '',
+      inUseTitle: boundSlots.length
+        ? tl('providerInUseTooltip', { slots: formatSlotNames(boundSlots) })
+        : undefined,
       alerts,
       showApiKey,
       keyHint: tl(
@@ -610,10 +605,9 @@ function addProvider() {
   void nextTick(() => {
     const sectionEl = providerSectionRefs.get(newId)
     scrollIntoViewRespectingMotion(sectionEl, { block: 'nearest' })
-    const sel = 'input[data-provider-name], [data-provider-name] input'
-    ;(providerNameInputRefs.get(newId) ?? sectionEl?.querySelector<HTMLInputElement>(sel))?.focus({
-      preventScroll: true,
-    })
+    sectionEl
+      ?.querySelector<HTMLInputElement>('input[data-provider-name], [data-provider-name] input')
+      ?.focus({ preventScroll: true })
   })
 }
 
@@ -670,26 +664,19 @@ function requestRemoveProvider(provider: ProviderDraft) {
   pendingDeleteProviderId.value = provider.id
 }
 
-const pendingDeleteProvider = computed(
-  () => draftProviders.value.find((p) => p.id === pendingDeleteProviderId.value) ?? null,
-)
-const deleteProviderTitle = computed(() =>
-  tl('deleteProviderTitle', {
-    name: pendingDeleteProvider.value?.name.trim() || tl('unnamedProvider'),
-  }),
-)
-const deleteProviderConsequences = computed<string[]>(() => {
-  const target = pendingDeleteProvider.value
-  if (!target) return []
-  return [
-    tl('deleteProviderConsequence', {
-      name: target.name.trim() || tl('unnamedProvider'),
-      count: target.models.length,
-    }),
-    target.hasApiKey
-      ? tl('deleteProviderConsequenceKey', API_KEY_PARAM)
-      : tl('deleteProviderConsequenceApply'),
-  ]
+const pendingDelete = computed(() => {
+  const target = draftProviders.value.find((p) => p.id === pendingDeleteProviderId.value)
+  if (!target) return null
+  const name = target.name.trim() || tl('unnamedProvider')
+  return {
+    title: tl('deleteProviderTitle', { name }),
+    consequences: [
+      tl('deleteProviderConsequence', { name, count: target.models.length }),
+      target.hasApiKey
+        ? tl('deleteProviderConsequenceKey', API_KEY_PARAM)
+        : tl('deleteProviderConsequenceApply'),
+    ],
+  }
 })
 
 function confirmRemoveProvider() {
@@ -724,11 +711,7 @@ const validationProblem = computed(() =>
 async function save() {
   if (saving.value || !dirtyChanges.value.length) return
   if (validationProblem.value) {
-    if (invalidProviderIds.value.size > 0)
-      expandedProviderIds.value = new Set([
-        ...expandedProviderIds.value,
-        ...invalidProviderIds.value,
-      ])
+    if (invalidProviderIds.value.size > 0) expandProviders(invalidProviderIds.value)
     return
   }
   await commit({ providers: buildProvidersPayload(draftProviders.value) }, tl('saved'))
@@ -830,7 +813,7 @@ async function save() {
         :key="pv.provider.id"
         :ref="(el) => setProviderSectionRef(pv.provider.id, el)"
         class="k-card"
-        :class="pv.provider.enabled ? 'border-accented' : ''"
+        :class="{ 'border-accented': pv.provider.enabled }"
         :aria-label="pv.title"
       >
         <div
@@ -839,7 +822,7 @@ async function save() {
         >
           <button
             type="button"
-            class="provider-head-toggle k-touch-36 flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-2 gap-y-1 text-left"
+            class="k-touch-36 flex min-w-0 flex-[1_1_16rem] cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 py-0.5 text-left"
             :aria-expanded="pv.expanded"
             :aria-controls="`provider-body-${pv.provider.id}`"
             @click="toggleProviderExpanded(pv.provider.id)"
@@ -886,7 +869,7 @@ async function save() {
             <span
               v-if="pv.boundSlots.length > 0"
               class="k-tag is-neutral bg-default"
-              :title="tl('providerInUseTooltip', { slots: pv.boundText })"
+              :title="pv.inUseTitle"
             >
               <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />
               <span>{{ tl('inUse') }}</span>
@@ -929,7 +912,6 @@ async function save() {
           <div class="provider-fields-grid p-3.5">
             <UFormField :label="tl('fieldProviderName')">
               <UInput
-                :ref="(el) => setProviderNameInputRef(pv.provider.id, el)"
                 v-model="pv.provider.name"
                 data-provider-name
                 :placeholder="tl('providerNamePlaceholder')"
@@ -1013,7 +995,7 @@ async function save() {
               {{ tl('emptyModelsHint') }}
             </p>
 
-            <div v-else class="flex flex-col">
+            <div v-else class="model-table">
               <div class="model-table-head" aria-hidden="true">
                 <span>{{ tl('colModelId') }}</span>
                 <span>{{ tl('colKind') }}</span>
@@ -1024,7 +1006,7 @@ async function save() {
               <div
                 v-for="mv in pv.models"
                 :key="mv.model.id"
-                class="flex flex-col gap-1.5 border-t border-default py-2.5 last:pb-0.5"
+                class="model-row border-t border-default py-2.5 last:pb-0.5"
               >
                 <div class="model-row-main">
                   <div class="model-cell">
@@ -1069,7 +1051,7 @@ async function save() {
                     <span class="model-field-label">{{ tl('colBoundSlots') }}</span>
                     <div
                       v-if="mv.boundSlots.length > 0"
-                      class="model-usage-list"
+                      class="flex flex-wrap items-center gap-1"
                       :title="tl('modelInUseShortTooltip')"
                     >
                       <span v-for="slot in mv.boundSlots" :key="slot" class="k-tag bg-muted">{{
@@ -1115,7 +1097,7 @@ async function save() {
 
                 <p
                   v-if="mv.probe"
-                  class="m-0 flex items-start gap-[5px] text-xs/normal wrap-anywhere"
+                  class="model-probe m-0 flex min-w-0 items-start gap-[5px] text-xs/normal wrap-anywhere"
                   :class="mv.probe.ok ? 'text-success' : 'text-error'"
                   role="status"
                 >
@@ -1148,9 +1130,9 @@ async function save() {
   </SettingsPaneShell>
 
   <ConsequenceModal
-    :open="pendingDeleteProvider !== null"
-    :title="deleteProviderTitle"
-    :consequences="deleteProviderConsequences"
+    :open="pendingDelete !== null"
+    :title="pendingDelete?.title ?? ''"
+    :consequences="pendingDelete?.consequences ?? []"
     :action="tl('deleteProvider')"
     :action-icon="icons.remove"
     @close="pendingDeleteProviderId = null"
@@ -1159,24 +1141,33 @@ async function save() {
 </template>
 
 <style scoped>
-.provider-head-toggle {
-  cursor: pointer;
-  padding: 2px 0;
-}
 .provider-fields-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 14px;
 }
-.provider-field-full {
+.provider-field-full,
+.model-probe,
+.model-cell-alias,
+.model-cell-usage,
+.model-row-actions {
   grid-column: 1 / -1;
 }
-.model-table-head {
+.model-table,
+.model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.model-row {
+  row-gap: 6px;
+}
+.model-table-head,
+.model-cell-usage.is-empty {
   display: none;
 }
 .model-row-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
   gap: 8px;
   align-items: end;
 }
@@ -1191,20 +1182,6 @@ async function save() {
   line-height: 1.4;
   color: var(--ui-text-muted);
 }
-.model-cell-alias,
-.model-cell-usage,
-.model-row-actions {
-  grid-column: 1 / -1;
-}
-.model-cell-usage.is-empty {
-  display: none;
-}
-.model-usage-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
 .model-row-actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1212,10 +1189,20 @@ async function save() {
   gap: 6px;
 }
 @container settings-canvas (min-width: 760px) {
-  .model-table-head {
+  .model-table {
+    grid-template-columns:
+      minmax(0, 1.55fr) 7.5rem minmax(0, 1fr) minmax(6.5rem, 0.85fr) max-content
+      minmax(4.5rem, max-content);
+    column-gap: 8px;
+  }
+  .model-table-head,
+  .model-row,
+  .model-row-main {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(6.5rem, 0.85fr) 11rem;
-    gap: 8px;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  .model-table-head {
     align-items: center;
     padding: 4px 0 6px;
     border-top: 1px solid var(--ui-border);
@@ -1225,26 +1212,33 @@ async function save() {
     color: var(--ui-text-muted);
   }
   .model-head-actions {
+    grid-column: 5 / -1;
     text-align: right;
   }
   .model-row-main {
-    grid-template-columns: minmax(0, 1.6fr) 6.25rem minmax(0, 1fr) minmax(6.5rem, 0.85fr) 11rem;
+    gap: normal;
     align-items: center;
   }
   .model-field-label {
     display: none;
   }
   .model-cell-alias,
-  .model-cell-usage,
-  .model-row-actions {
+  .model-cell-usage {
     grid-column: auto;
   }
   .model-cell-usage.is-empty {
     display: flex;
   }
   .model-row-actions {
-    flex-wrap: nowrap;
-    justify-content: flex-end;
+    display: grid;
+    grid-column: 5 / -1;
+    grid-template-columns: subgrid;
+    gap: normal;
+    align-items: center;
+  }
+  .model-row-actions :deep(> :last-child) {
+    width: 100%;
+    justify-content: center;
   }
 }
 @container settings-canvas (max-width: 540px) {

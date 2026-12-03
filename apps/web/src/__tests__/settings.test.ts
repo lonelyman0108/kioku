@@ -1,7 +1,15 @@
-import type { ModelBindingsConfig, ModelProviderConfig } from '@kioku/contracts'
+import type {
+  ModelBindingsConfig,
+  ModelProviderConfig,
+  ModelsSettingsResponse,
+} from '@kioku/contracts'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { describe, expect, it } from 'vitest'
+import { createSSRApp, h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { renderToString } from 'vue/server-renderer'
 
-import {
+import ModelLibrarySettings, {
   buildProvidersPayload,
   collectLibraryChanges,
   computeDefaultExpandedProviderIds,
@@ -29,6 +37,8 @@ import {
   validateRoutingDraft,
 } from '../components/ModelRoutingSettings.vue'
 import { validateDreamSchedules } from '../components/ModelSettings.vue'
+import { MODELS_SETTINGS_KEY } from '../components/SettingsPaneShell.vue'
+import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 
 describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
   it('模型库与功能选用纯逻辑：ID 生成、槽位占用检测、校验、变更摘要与下拉投影', () => {
@@ -409,5 +419,80 @@ describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
         { label: '查重与关联', draft: { enabled: false, intervalHours: 168 } },
       ]),
     ).toContain('增量整理')
+  })
+
+  it('ModelLibrarySettings 模型清单按 6 列子网格结构渲染，并正确呈现中英文操作项与类型列', async () => {
+    const seed: ModelsSettingsResponse = {
+      hasMasterKey: true,
+      providers: [
+        {
+          id: 'p_main',
+          name: 'Primary Gateway',
+          baseUrl: 'https://api.example.com/v1',
+          hasApiKey: true,
+          enabled: true,
+          models: [
+            { id: 'm_embed', kind: 'embedding', model: 'text-embedding-3-small', label: 'Embed' },
+            { id: 'm_chat', kind: 'chat_llm', model: 'gpt-5', label: 'Chat' },
+          ],
+        },
+      ],
+      bindings: {
+        embedding: { modelRef: { providerId: 'p_main', modelId: 'm_embed' } },
+        organize: { modelRef: null, reasoningEffort: 'default' },
+        fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'default' },
+      },
+      dream: {
+        enabled: false,
+        intervalHours: 24,
+        crossMemory: { enabled: false, intervalHours: 168 },
+        tidy: { enabled: false, intervalHours: 72 },
+      },
+      embeddingCoverage: { embedded: 0, total: 0, model: null },
+    }
+
+    async function renderLibrary(locale: 'zh-CN' | 'en'): Promise<string> {
+      setLocalePreference(locale)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/settings/:tab?/:sub?', name: 'settings', component: { render: () => null } },
+        ],
+      })
+      await router.push('/settings/models')
+      await router.isReady()
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      qc.setQueryData(MODELS_SETTINGS_KEY, seed)
+      const app = createSSRApp({ render: () => h(ModelLibrarySettings) })
+      app.use(router)
+      app.use(VueQueryPlugin, { queryClient: qc })
+      return renderToString(app)
+    }
+
+    try {
+      const zhHtml = await renderLibrary('zh-CN')
+      expect(zhHtml).toContain('class="model-table"')
+      expect(zhHtml).toContain('class="model-table-head"')
+      expect(zhHtml).toContain('class="model-head-actions"')
+      expect(zhHtml).toContain('class="model-row border-t border-default py-2.5 last:pb-0.5"')
+      expect(zhHtml).not.toContain('model-row gap-1.5')
+      expect(zhHtml).not.toContain('gap-1.5 border-t border-default')
+      expect(zhHtml).toContain('class="model-row-main"')
+      expect(zhHtml).toContain('class="model-row-actions"')
+      expect(zhHtml).toContain('测试连接')
+      expect(zhHtml).toContain('使用中')
+      expect(zhHtml).toContain('移除')
+
+      const enHtml = await renderLibrary('en')
+      expect(enHtml).toContain('class="model-table"')
+      expect(enHtml).toMatch(/class="model-head-actions"[^>]*>Actions<\/span>/)
+      expect(enHtml).toContain('Embedding')
+      expect(enHtml).toContain('Test')
+      expect(enHtml).toContain('In use')
+      expect(enHtml).toContain('Remove')
+      expect(enHtml.match(/class="model-row-actions"/g)).toHaveLength(2)
+    } finally {
+      syncLocaleFromStorage()
+    }
   })
 })
