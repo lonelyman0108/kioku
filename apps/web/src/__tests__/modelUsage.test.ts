@@ -1,6 +1,15 @@
-import type { ModelUsageConfigResponse } from '@kioku/contracts'
-import { describe, expect, it } from 'vitest'
+import type {
+  ModelUsageConfigResponse,
+  ModelUsageModelStat,
+  ModelUsagePurposeStat,
+  ModelUsageTimeseriesBucket,
+} from '@kioku/contracts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createSSRApp, h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 
+import ModelUsageBreakdownCards from '../components/ModelUsageBreakdownCards.vue'
+import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import {
   buildChartYAxisTicks,
   buildPaginationItems,
@@ -10,6 +19,9 @@ import {
   collectKnownModels,
   collectModelUsageConfigChanges,
   computeAxisLabelFlags,
+  computeChartBarLayout,
+  computeChartErrorMarkWidth,
+  computeChartMaxValue,
   computeChartPadL,
   createModelUsageConfigSnapshot,
   formatCompactTokens,
@@ -18,10 +30,15 @@ import {
   formatEstimatedCostTotals,
   formatPercent,
   getBucketCostMicros,
+  getChartAxisMinGapPx,
   selectDefaultChartCurrency,
   validatePricingDraft,
   type ModelUsageConfigDraft,
 } from '../modelUsage'
+
+afterEach(() => {
+  syncLocaleFromStorage()
+})
 
 describe('模型调用用量格式化与分页辅助函数', () => {
   it('正确格式化 token、耗时、百分比与分币种微元费用', () => {
@@ -548,5 +565,224 @@ describe('模型调用用量格式化与分页辅助函数', () => {
       clearedKeys: [],
       query: { range: '7d' },
     })
+  })
+
+  it('趋势图失败红标随柱宽自适应居中，并在并排临界宽度下保持 7 天刻度不误抽稀', () => {
+    expect(computeChartErrorMarkWidth(44)).toBe(8)
+    expect(computeChartErrorMarkWidth(8)).toBe(8)
+    expect(computeChartErrorMarkWidth(5.8)).toBe(6)
+    expect(computeChartErrorMarkWidth(3.02)).toBe(3)
+    expect(computeChartErrorMarkWidth(1.2)).toBe(2)
+    expect(computeChartErrorMarkWidth(Number.NaN)).toBe(2)
+
+    expect(getChartAxisMinGapPx(true)).toBe(46)
+    expect(getChartAxisMinGapPx(false)).toBe(52)
+
+    const makeBuckets = (count: number): ModelUsageTimeseriesBucket[] =>
+      Array.from({ length: count }, (_, idx) => ({
+        bucketStart: `2026-11-${String((idx % 28) + 1).padStart(2, '0')}T00:00:00.000Z`,
+        totalCalls: 10 + idx,
+        errorCalls: idx % 2 === 0 ? 1 : 0,
+        promptTokens: 1_000,
+        completionTokens: 500,
+        cachedPromptTokens: 200,
+        reasoningTokens: 0,
+        totalTokens: 1_500,
+        estimatedCostMicros: 50_000,
+        costCurrency: 'USD',
+        estimatedCosts: [{ currency: 'USD', amountMicros: 50_000, pricedCalls: 10 }],
+      }))
+
+    // 1120px 并排临界宽度下（半卡约 554px，绘图宽 428px/360px）7 天刻度全部保留
+    const sevenDays = makeBuckets(7)
+    const max7 = computeChartMaxValue(sevenDays, 'tokens', 'USD')
+    expect(max7).toBe(1_500)
+    const split7 = computeChartBarLayout({
+      buckets: sevenDays,
+      maxVal: max7,
+      plotW: 428,
+      plotH: 150,
+      padL: 56,
+      padT: 18,
+      metric: 'tokens',
+      currency: 'USD',
+      compact: false,
+    })
+    expect(split7.every((bar) => bar.showLabel)).toBe(true)
+    expect(split7[0]!.errMarkW).toBe(8)
+    expect(split7[0]!.errMarkX).toBeCloseTo(split7[0]!.x + (split7[0]!.barW - 8) / 2, 6)
+
+    const compact7 = computeChartBarLayout({
+      buckets: sevenDays,
+      maxVal: max7,
+      plotW: 360,
+      plotH: 138,
+      padL: 48,
+      padT: 18,
+      metric: 'calls',
+      currency: 'USD',
+      compact: true,
+    })
+    expect(compact7.every((bar) => bar.showLabel)).toBe(true)
+
+    // 90 天密排柱：红标宽度收窄至柱宽且严格小于槽宽，相邻失败日不粘连，且水平居中在柱顶
+    const ninetyDays = makeBuckets(90)
+    const split90 = computeChartBarLayout({
+      buckets: ninetyDays,
+      maxVal: computeChartMaxValue(ninetyDays, 'tokens', 'USD'),
+      plotW: 468,
+      plotH: 150,
+      padL: 56,
+      padT: 18,
+      metric: 'tokens',
+      currency: 'USD',
+      compact: false,
+    })
+    const slot90 = 468 / 90
+    const sample = split90[0]!
+    expect(sample.errMarkW).toBe(Math.min(8, Math.max(2, Math.round(sample.barW))))
+    expect(sample.errMarkW).toBeLessThan(slot90)
+    expect(sample.errMarkX).toBeCloseTo(sample.x + (sample.barW - sample.errMarkW) / 2, 6)
+    expect(split90[1]!.errMarkX - (sample.errMarkX + sample.errMarkW)).toBeGreaterThan(1)
+  })
+})
+
+const SAMPLE_PURPOSES: ModelUsagePurposeStat[] = [
+  {
+    purpose: 'extract_episode',
+    totalCalls: 128,
+    errorCalls: 2,
+    promptTokens: 100_000,
+    completionTokens: 25_400,
+    totalTokens: 125_400,
+    avgDurationMs: 1_820,
+    estimatedCostMicros: 184_000,
+    costCurrency: 'USD',
+    estimatedCosts: [{ currency: 'USD', amountMicros: 184_000, pricedCalls: 128 }],
+  },
+  {
+    purpose: 'dream_standard',
+    totalCalls: 42,
+    errorCalls: 0,
+    promptTokens: 60_000,
+    completionTokens: 14_600,
+    totalTokens: 74_600,
+    avgDurationMs: 2_340,
+    estimatedCostMicros: 92_000,
+    costCurrency: 'USD',
+    estimatedCosts: [{ currency: 'USD', amountMicros: 92_000, pricedCalls: 42 }],
+  },
+]
+
+const SAMPLE_MODELS: ModelUsageModelStat[] = [
+  {
+    model: 'gpt-4o-mini',
+    modelKind: 'chat_llm',
+    totalCalls: 120,
+    errorCalls: 2,
+    promptTokens: 140_000,
+    completionTokens: 40_000,
+    cachedPromptTokens: 56_000,
+    totalTokens: 180_000,
+    cacheHitRate: 0.4,
+    avgDurationMs: 1_950,
+    estimatedCostMicros: 260_000,
+    costCurrency: 'USD',
+    estimatedCosts: [{ currency: 'USD', amountMicros: 260_000, pricedCalls: 120 }],
+  },
+  {
+    model: 'text-embedding-3-small',
+    modelKind: 'embedding',
+    totalCalls: 50,
+    errorCalls: 0,
+    promptTokens: 20_000,
+    completionTokens: 0,
+    cachedPromptTokens: 0,
+    totalTokens: 20_000,
+    cacheHitRate: null,
+    avgDurationMs: 140,
+    estimatedCostMicros: 16_000,
+    costCurrency: 'USD',
+    estimatedCosts: [{ currency: 'USD', amountMicros: 16_000, pricedCalls: 50 }],
+  },
+]
+
+async function renderBreakdown(
+  props: InstanceType<typeof ModelUsageBreakdownCards>['$props'],
+): Promise<string> {
+  const app = createSSRApp({
+    render: () => h(ModelUsageBreakdownCards, props),
+  })
+  return renderToString(app)
+}
+
+describe('ModelUsageBreakdownCards 单卡切换与截断渲染', () => {
+  it('合并为单张卡片，默认渲染按用途紧凑表与带数量的分段切换，且不含双卡布局', async () => {
+    const html = await renderBreakdown({
+      byPurpose: SAMPLE_PURPOSES,
+      byModel: SAMPLE_MODELS,
+      totalTokens: 200_000,
+    })
+
+    expect(html).not.toContain('two-col')
+    expect(html.match(/class="k-card-head"/g)).toHaveLength(1)
+    expect(html).toContain('消耗拆解')
+    expect(html).toContain('按用途 2')
+    expect(html).toContain('按模型 2')
+    expect(html).toContain('class="k-table is-compact is-tight"')
+    expect(html).toContain('cell-ellipsis is-purpose-sm')
+    expect(html).toContain('breakdown-cell-btn')
+    expect(html).toContain('（失败 2 次）')
+    expect(html).toContain('63%')
+    expect(html).not.toContain('gpt-4o-mini')
+    expect(html).not.toContain('text-embedding-3-small')
+  })
+
+  it('切换到按模型视图后展示 7 列模型表与移动端列表，并隐藏按用途行', async () => {
+    const html = await renderBreakdown({
+      byPurpose: SAMPLE_PURPOSES,
+      byModel: SAMPLE_MODELS,
+      totalTokens: 200_000,
+      dimension: 'model',
+    })
+
+    expect(html.match(/class="k-card-head"/g)).toHaveLength(1)
+    expect(html).toContain('cell-ellipsis is-model-sm')
+    expect(html).toContain('gpt-4o-mini')
+    expect(html).toContain('text-embedding-3-small')
+    expect(html).toContain('40%')
+    expect(html).toContain('缓存率')
+    expect(html).not.toContain('cell-ellipsis is-purpose-sm')
+  })
+
+  it('英文界面渲染长用途名截断提示与英文分段标签，空态与加载态不拼接 0 数量', async () => {
+    setLocalePreference('en')
+    const enHtml = await renderBreakdown({
+      byPurpose: SAMPLE_PURPOSES,
+      byModel: SAMPLE_MODELS,
+      totalTokens: 200_000,
+    })
+    expect(enHtml).toContain('Breakdown')
+    expect(enHtml).toContain('By purpose 2')
+    expect(enHtml).toContain('By model 2')
+    expect(enHtml).toContain('title="Session summary extraction"')
+    expect(enHtml).toContain(' (2 failed)')
+
+    const emptyHtml = await renderBreakdown({
+      byPurpose: [],
+      byModel: [],
+      totalTokens: 0,
+    })
+    expect(emptyHtml).toContain('>By purpose<')
+    expect(emptyHtml).toContain('>By model<')
+    expect(emptyHtml).toContain('No purpose breakdown data')
+
+    const emptyModelHtml = await renderBreakdown({
+      byPurpose: [],
+      byModel: [],
+      totalTokens: 0,
+      dimension: 'model',
+    })
+    expect(emptyModelHtml).toContain('No model breakdown data')
   })
 })

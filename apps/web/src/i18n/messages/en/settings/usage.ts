@@ -88,8 +88,10 @@ export const enSettingsUsageMessages = {
   'settings.usage.chartAria': 'Model usage trend chart',
 
   // Purpose & model breakdowns
-  'settings.usage.byPurposeTitle': 'By Purpose',
-  'settings.usage.byModelTitle': 'By Model',
+  'settings.usage.breakdownTitle': 'Breakdown',
+  'settings.usage.breakdownSwitchAria': 'Breakdown view',
+  'settings.usage.breakdownByPurpose': 'By purpose',
+  'settings.usage.breakdownByModel': 'By model',
   'settings.usage.colPurpose': 'Purpose',
   'settings.usage.colModel': 'Model',
   'settings.usage.colType': 'Type',

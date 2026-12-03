@@ -38,7 +38,8 @@ import {
   collectChartCostCurrencies,
   collectKnownModelNames,
   collectModelUsageConfigChanges,
-  computeAxisLabelFlags,
+  computeChartBarLayout,
+  computeChartMaxValue,
   computeChartPadL,
   createModelUsageConfigSnapshot,
   formatBucketAxisLabel,
@@ -482,7 +483,7 @@ observeElementWidth(chartStageRef, chartStageWidth)
 
 const svgW = computed(() => Math.max(260, Math.round(chartStageWidth.value)))
 const isCompactChart = computed(() => svgW.value < 520)
-const svgH = computed(() => (isCompactChart.value ? 184 : 212))
+const svgH = computed(() => (isCompactChart.value ? 184 : 196))
 const padR = computed(() => (isCompactChart.value ? 18 : 20))
 const PAD_T = 18
 const PAD_B = 28
@@ -514,20 +515,9 @@ function toggleSelectedBucket(idx: number) {
   selectedBucketIdx.value = selectedBucketIdx.value === idx ? null : idx
 }
 
-const chartMaxVal = computed(() => {
-  let max = 0
-  const currency = activeChartCurrency.value
-  for (const b of chartBuckets.value) {
-    const v =
-      chartMetric.value === 'tokens'
-        ? b.promptTokens + b.completionTokens
-        : chartMetric.value === 'calls'
-          ? b.totalCalls
-          : getBucketCostMicros(b, currency)
-    if (v > max) max = v
-  }
-  return max
-})
+const chartMaxVal = computed(() =>
+  computeChartMaxValue(chartBuckets.value, chartMetric.value, activeChartCurrency.value),
+)
 
 const chartHasData = computed(() => chartMaxVal.value > 0)
 
@@ -551,43 +541,27 @@ const plotW = computed(() => Math.max(120, svgW.value - padL.value - padR.value)
 
 const chartBars = computed(() => {
   const list = chartBuckets.value
-  const count = list.length
-  if (count === 0) return []
-  const max = Math.max(1, chartMaxVal.value)
   const currency = activeChartCurrency.value
-  const width = plotW.value
-  const height = plotH.value
-  const left = padL.value
-  const slotWidth = width / count
-  const barW = Math.min(
-    44,
-    slotWidth <= 4 ? Math.max(1, slotWidth * 0.8) : Math.max(3, slotWidth * 0.58),
-  )
-  const hitZoneWidth = Math.min(slotWidth, Math.max(barW, slotWidth))
-  const errMarkW = Math.min(8, Math.max(2, slotWidth * 0.8))
-  const labelFlags = computeAxisLabelFlags(count, width, isCompactChart.value ? 52 : 58)
-
-  return list.map((b, idx) => {
-    const cx = left + slotWidth * idx + slotWidth / 2
-    const x = cx - barW / 2
-    const hitX = cx - hitZoneWidth / 2
-    const errMarkX = cx - errMarkW / 2
-    const showLabel = Boolean(labelFlags[idx])
+  const layout = computeChartBarLayout({
+    buckets: list,
+    maxVal: chartMaxVal.value,
+    plotW: plotW.value,
+    plotH: plotH.value,
+    padL: padL.value,
+    padT: PAD_T,
+    metric: chartMetric.value,
+    currency,
+    compact: isCompactChart.value,
+  })
+  return layout.map((geom) => {
+    const b = list[geom.idx]!
     const axisLabel = formatBucketAxisLabel(b.bucketStart, chartGranularity.value)
     const tooltipLabel = formatBucketTooltipLabel(b.bucketStart, chartGranularity.value)
-
-    let inputH = 0
-    let outputH = 0
-    let singleH = 0
-    let topY: number
     let ariaSummary: string
     let barTitle: string
     let readout: string
 
     if (chartMetric.value === 'tokens') {
-      inputH = (b.promptTokens / max) * height
-      outputH = (b.completionTokens / max) * height
-      topY = PAD_T + height - inputH - outputH
       const p = {
         label: tooltipLabel,
         input: formatInteger(b.promptTokens),
@@ -597,44 +571,27 @@ const chartBars = computed(() => {
       barTitle = u('chartTitleTokens', p)
       readout = u('chartReadoutTokens', p)
     } else if (chartMetric.value === 'calls') {
-      singleH = (b.totalCalls / max) * height
-      topY = PAD_T + height - singleH
       const p = { label: tooltipLabel, calls: formatInteger(b.totalCalls) }
       ariaSummary = u('chartAriaCalls', p)
       barTitle = u('chartTitleCalls', p)
       readout = u('chartReadoutCalls', p)
     } else {
       const costMicros = getBucketCostMicros(b, currency)
-      singleH = (costMicros / max) * height
-      topY = PAD_T + height - singleH
       const p = { label: tooltipLabel, cost: formatCostMicros(costMicros, currency) }
       ariaSummary = u('chartAriaCost', p)
       barTitle = u('chartReadoutCost', p)
       readout = barTitle
     }
-    const errorTitle = u('chartTitleErrors', { label: tooltipLabel, count: b.errorCalls })
 
     return {
-      idx,
+      ...geom,
       bucket: b,
-      cx,
-      x,
-      hitX,
-      hitZoneWidth,
-      errMarkX,
-      errMarkW,
-      barW,
-      inputH,
-      outputH,
-      singleH,
-      topY,
-      showLabel,
       axisLabel,
       tooltipLabel,
       ariaSummary,
       barTitle,
       readout,
-      errorTitle,
+      errorTitle: u('chartTitleErrors', { label: tooltipLabel, count: b.errorCalls }),
     }
   })
 })
@@ -642,6 +599,13 @@ const chartBars = computed(() => {
 const activeBar = computed(() => {
   const idx = hoveredBucketIdx.value ?? selectedBucketIdx.value
   return idx === null ? null : (chartBars.value[idx] ?? null)
+})
+const activeBarReadoutTitle = computed(() => {
+  const bar = activeBar.value
+  if (!bar) return undefined
+  return bar.bucket.errorCalls > 0
+    ? `${bar.readout} · ${fmtFailed(bar.bucket.errorCalls)}`
+    : bar.readout
 })
 
 const chartHeadingText = computed(() => {
@@ -1325,206 +1289,213 @@ async function confirmPurgeLogs() {
             </article>
           </div>
 
-          <!-- 全宽消耗趋势图（纯手写 SVG，按容器实宽动态绘制，支持触屏与键盘点选） -->
-          <div class="k-card">
-            <div class="k-card-head">
-              <span>{{ chartHeadingText }}</span>
-              <SegmentedChoice
-                v-model="chartMetric"
-                :items="metricChoiceItems"
-                :label="u('chartMetricAria')"
-                compact
-              />
-            </div>
-
-            <div class="chart-body">
-              <div class="chart-meta-bar">
-                <div class="chart-legend">
-                  <template v-if="chartMetric === 'tokens'">
-                    <span class="chart-legend-item">
-                      <span class="chart-legend-swatch is-input" aria-hidden="true" />
-                      <span>{{ u('input') }}</span>
-                    </span>
-                    <span class="chart-legend-item">
-                      <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                      <span>{{ u('output') }}</span>
-                    </span>
-                  </template>
-                  <span v-else-if="chartMetric === 'calls'" class="chart-legend-item">
-                    <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                    <span>{{ u('metricCalls') }}</span>
-                  </span>
-                  <span v-else class="chart-legend-item">
-                    <span class="chart-legend-swatch is-primary" aria-hidden="true" />
-                    <span>{{ u('metricCost') }}</span>
-                    <span
-                      v-if="availableChartCurrencies.length > 1"
-                      class="chart-currency-switch"
-                      role="group"
-                      :aria-label="u('chartCurrencyAria')"
-                    >
-                      <button
-                        v-for="curr in availableChartCurrencies"
-                        :key="curr"
-                        type="button"
-                        class="chart-currency-btn"
-                        :class="{ 'is-active': activeChartCurrency === curr }"
-                        :aria-pressed="activeChartCurrency === curr"
-                        @click="selectedChartCurrency = curr"
-                      >
-                        {{ curr }}
-                      </button>
-                    </span>
-                  </span>
-                  <span class="chart-legend-item">
-                    <span class="chart-legend-swatch is-err" aria-hidden="true" />
-                    <span>{{ u('legendFailed') }}</span>
-                  </span>
-                </div>
-
-                <span class="chart-hover-readout tabular-nums" aria-live="polite">
-                  <template v-if="activeBar">
-                    {{ activeBar.readout }}
-                    <template v-if="activeBar.bucket.errorCalls > 0">
-                      ·
-                      <strong class="tone-err">{{ fmtFailed(activeBar.bucket.errorCalls) }}</strong>
-                    </template>
-                  </template>
-                </span>
+          <!-- 趋势图与消耗拆解：宽桌面并排对齐四列 KPI 中缝，窄屏回落单列上下堆叠 -->
+          <div class="overview-split">
+            <div class="k-card overview-chart-card">
+              <div class="k-card-head">
+                <span>{{ chartHeadingText }}</span>
+                <SegmentedChoice
+                  v-model="chartMetric"
+                  :items="metricChoiceItems"
+                  :label="u('chartMetricAria')"
+                  compact
+                />
               </div>
 
-              <ReadFailureNote
-                v-if="timeseriesQuery.isError.value"
-                :query="timeseriesQuery"
-                :fallback="u('loadTrendFailed')"
-                size="xs"
-                class="mb-3"
-              />
-              <div ref="chartStageRef" class="chart-stage">
-                <USkeleton
-                  v-if="timeseriesQuery.isPending.value && !timeseriesQuery.data.value"
-                  class="w-full"
-                  :style="{ height: `${svgH}px` }"
-                />
-                <div v-else-if="timeseriesQuery.data.value && !chartHasData" class="empty-cell">
-                  {{ u('emptyTrend') }}
-                </div>
-                <svg
-                  v-else-if="chartHasData"
-                  class="trend-svg tabular-nums"
-                  :viewBox="`0 0 ${svgW} ${svgH}`"
-                  :style="{ height: `${svgH}px` }"
-                  role="img"
-                  :aria-label="u('chartAria')"
-                  @mouseleave="hoveredBucketIdx = null"
-                >
-                  <!-- 网格横线与纵轴刻度 -->
-                  <g v-for="tick in chartYAxisTicks" :key="tick.ratio">
-                    <line
-                      :x1="padL"
-                      :y1="tick.y"
-                      :x2="svgW - padR"
-                      :y2="tick.y"
-                      class="svg-grid-line"
-                    />
-                    <text :x="padL - 8" :y="tick.y + 4" text-anchor="end" class="svg-axis-label">
-                      {{ tick.label }}
-                    </text>
-                  </g>
-
-                  <!-- 柱形与交互热区（支持悬停、点选与键盘聚焦查看读数） -->
-                  <g
-                    v-for="bar in chartBars"
-                    :key="bar.bucket.bucketStart"
-                    class="svg-bar-group"
-                    :class="{
-                      'is-hovered': hoveredBucketIdx === bar.idx || selectedBucketIdx === bar.idx,
-                      'is-selected': selectedBucketIdx === bar.idx,
-                    }"
-                    tabindex="0"
-                    role="button"
-                    :aria-label="bar.ariaSummary"
-                    :aria-pressed="selectedBucketIdx === bar.idx"
-                    @mouseenter="hoveredBucketIdx = bar.idx"
-                    @focus="selectedBucketIdx = bar.idx"
-                    @click="toggleSelectedBucket(bar.idx)"
-                    @keydown.enter.prevent="toggleSelectedBucket(bar.idx)"
-                    @keydown.space.prevent="toggleSelectedBucket(bar.idx)"
-                  >
-                    <rect
-                      :x="bar.hitX"
-                      :y="PAD_T"
-                      :width="bar.hitZoneWidth"
-                      :height="plotH"
-                      class="svg-hit-zone"
-                    />
+              <div class="chart-body">
+                <div class="chart-meta-bar">
+                  <div class="chart-legend">
                     <template v-if="chartMetric === 'tokens'">
-                      <rect
-                        v-if="bar.inputH > 0"
-                        :x="bar.x"
-                        :y="PAD_T + plotH - bar.inputH"
-                        :width="bar.barW"
-                        :height="bar.inputH"
-                        class="svg-bar-input"
+                      <span class="chart-legend-item">
+                        <span class="chart-legend-swatch is-input" aria-hidden="true" />
+                        <span>{{ u('input') }}</span>
+                      </span>
+                      <span class="chart-legend-item">
+                        <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                        <span>{{ u('output') }}</span>
+                      </span>
+                    </template>
+                    <span v-else-if="chartMetric === 'calls'" class="chart-legend-item">
+                      <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                      <span>{{ u('metricCalls') }}</span>
+                    </span>
+                    <span v-else class="chart-legend-item">
+                      <span class="chart-legend-swatch is-primary" aria-hidden="true" />
+                      <span>{{ u('metricCost') }}</span>
+                      <span
+                        v-if="availableChartCurrencies.length > 1"
+                        class="chart-currency-switch"
+                        role="group"
+                        :aria-label="u('chartCurrencyAria')"
                       >
-                        <title>{{ bar.barTitle }}</title>
-                      </rect>
+                        <button
+                          v-for="curr in availableChartCurrencies"
+                          :key="curr"
+                          type="button"
+                          class="chart-currency-btn"
+                          :class="{ 'is-active': activeChartCurrency === curr }"
+                          :aria-pressed="activeChartCurrency === curr"
+                          @click="selectedChartCurrency = curr"
+                        >
+                          {{ curr }}
+                        </button>
+                      </span>
+                    </span>
+                    <span class="chart-legend-item">
+                      <span class="chart-legend-swatch is-err" aria-hidden="true" />
+                      <span>{{ u('legendFailed') }}</span>
+                    </span>
+                  </div>
+
+                  <span
+                    class="chart-hover-readout tabular-nums"
+                    :title="activeBarReadoutTitle"
+                    aria-live="polite"
+                  >
+                    <template v-if="activeBar">
+                      {{ activeBar.readout }}
+                      <template v-if="activeBar.bucket.errorCalls > 0">
+                        ·
+                        <strong class="tone-err">{{
+                          fmtFailed(activeBar.bucket.errorCalls)
+                        }}</strong>
+                      </template>
+                    </template>
+                  </span>
+                </div>
+
+                <ReadFailureNote
+                  v-if="timeseriesQuery.isError.value"
+                  :query="timeseriesQuery"
+                  :fallback="u('loadTrendFailed')"
+                  size="xs"
+                  class="mb-3"
+                />
+                <div ref="chartStageRef" class="chart-stage">
+                  <USkeleton
+                    v-if="timeseriesQuery.isPending.value && !timeseriesQuery.data.value"
+                    class="w-full"
+                    :style="{ height: `${svgH}px` }"
+                  />
+                  <div v-else-if="timeseriesQuery.data.value && !chartHasData" class="empty-cell">
+                    {{ u('emptyTrend') }}
+                  </div>
+                  <svg
+                    v-else-if="chartHasData"
+                    class="trend-svg tabular-nums"
+                    :viewBox="`0 0 ${svgW} ${svgH}`"
+                    :style="{ height: `${svgH}px` }"
+                    role="img"
+                    :aria-label="u('chartAria')"
+                    @mouseleave="hoveredBucketIdx = null"
+                  >
+                    <!-- 网格横线与纵轴刻度 -->
+                    <g v-for="tick in chartYAxisTicks" :key="tick.ratio">
+                      <line
+                        :x1="padL"
+                        :y1="tick.y"
+                        :x2="svgW - padR"
+                        :y2="tick.y"
+                        class="svg-grid-line"
+                      />
+                      <text :x="padL - 8" :y="tick.y + 4" text-anchor="end" class="svg-axis-label">
+                        {{ tick.label }}
+                      </text>
+                    </g>
+
+                    <!-- 柱形与交互热区（支持悬停、点选与键盘聚焦查看读数） -->
+                    <g
+                      v-for="bar in chartBars"
+                      :key="bar.bucket.bucketStart"
+                      class="svg-bar-group"
+                      :class="{
+                        'is-hovered': hoveredBucketIdx === bar.idx || selectedBucketIdx === bar.idx,
+                        'is-selected': selectedBucketIdx === bar.idx,
+                      }"
+                      tabindex="0"
+                      role="button"
+                      :aria-label="bar.ariaSummary"
+                      :aria-pressed="selectedBucketIdx === bar.idx"
+                      @mouseenter="hoveredBucketIdx = bar.idx"
+                      @focus="selectedBucketIdx = bar.idx"
+                      @click="toggleSelectedBucket(bar.idx)"
+                      @keydown.enter.prevent="toggleSelectedBucket(bar.idx)"
+                      @keydown.space.prevent="toggleSelectedBucket(bar.idx)"
+                    >
                       <rect
-                        v-if="bar.outputH > 0"
+                        :x="bar.hitX"
+                        :y="PAD_T"
+                        :width="bar.hitZoneWidth"
+                        :height="plotH"
+                        class="svg-hit-zone"
+                      />
+                      <template v-if="chartMetric === 'tokens'">
+                        <rect
+                          v-if="bar.inputH > 0"
+                          :x="bar.x"
+                          :y="PAD_T + plotH - bar.inputH"
+                          :width="bar.barW"
+                          :height="bar.inputH"
+                          class="svg-bar-input"
+                        >
+                          <title>{{ bar.barTitle }}</title>
+                        </rect>
+                        <rect
+                          v-if="bar.outputH > 0"
+                          :x="bar.x"
+                          :y="bar.topY"
+                          :width="bar.barW"
+                          :height="bar.outputH"
+                          class="svg-bar-output"
+                        >
+                          <title>{{ bar.barTitle }}</title>
+                        </rect>
+                      </template>
+                      <rect
+                        v-else-if="bar.singleH > 0"
                         :x="bar.x"
                         :y="bar.topY"
                         :width="bar.barW"
-                        :height="bar.outputH"
+                        :height="bar.singleH"
                         class="svg-bar-output"
                       >
                         <title>{{ bar.barTitle }}</title>
                       </rect>
-                    </template>
-                    <rect
-                      v-else-if="bar.singleH > 0"
-                      :x="bar.x"
-                      :y="bar.topY"
-                      :width="bar.barW"
-                      :height="bar.singleH"
-                      class="svg-bar-output"
-                    >
-                      <title>{{ bar.barTitle }}</title>
-                    </rect>
-                    <!-- 失败时段标记 -->
-                    <rect
-                      v-if="bar.bucket.errorCalls > 0"
-                      :x="bar.errMarkX"
-                      :y="Math.max(4, bar.topY - 9)"
-                      :width="bar.errMarkW"
-                      height="4"
-                      class="svg-err-mark"
-                    >
-                      <title>{{ bar.errorTitle }}</title>
-                    </rect>
-                    <text
-                      v-if="bar.showLabel"
-                      :x="bar.cx"
-                      :y="svgH - 8"
-                      text-anchor="middle"
-                      class="svg-axis-label"
-                    >
-                      {{ bar.axisLabel }}
-                    </text>
-                  </g>
-                </svg>
+                      <!-- 失败时段标记 -->
+                      <rect
+                        v-if="bar.bucket.errorCalls > 0"
+                        :x="bar.errMarkX"
+                        :y="Math.max(4, bar.topY - 9)"
+                        :width="bar.errMarkW"
+                        height="4"
+                        class="svg-err-mark"
+                      >
+                        <title>{{ bar.errorTitle }}</title>
+                      </rect>
+                      <text
+                        v-if="bar.showLabel"
+                        :x="bar.cx"
+                        :y="svgH - 8"
+                        text-anchor="middle"
+                        class="svg-axis-label"
+                      >
+                        {{ bar.axisLabel }}
+                      </text>
+                    </g>
+                  </svg>
+                </div>
               </div>
             </div>
-          </div>
 
-          <!-- 底部双栏拆解表（手机端自动切换无横滚双行摘要列表） -->
-          <ModelUsageBreakdownCards
-            :by-purpose="overview?.byPurpose ?? []"
-            :by-model="overview?.byModel ?? []"
-            :total-tokens="summary?.totalTokens ?? 0"
-            :loading="overviewQuery.isPending.value && !overviewQuery.data.value"
-            @select-purpose="jumpToPurposeLogs"
-            @select-model="jumpToModelLogs"
-          />
+            <ModelUsageBreakdownCards
+              :by-purpose="overview?.byPurpose ?? []"
+              :by-model="overview?.byModel ?? []"
+              :total-tokens="summary?.totalTokens ?? 0"
+              :loading="overviewLoading"
+              @select-purpose="jumpToPurposeLogs"
+              @select-model="jumpToModelLogs"
+            />
+          </div>
         </template>
       </section>
 
@@ -2352,9 +2323,7 @@ async function confirmPurgeLogs() {
                 </article>
               </div>
 
-              <div class="cfg-save-foot">
-                <p class="cfg-desc">{{ u('pricingFootDesc') }}</p>
-              </div>
+              <p class="cfg-desc">{{ u('pricingFootDesc') }}</p>
             </div>
           </div>
         </div>
@@ -2449,7 +2418,7 @@ async function confirmPurgeLogs() {
   height: 6px;
   background: var(--ui-warning);
 }
-.usage-canvas {
+:is(.usage-canvas, .chart-stage) {
   width: 100%;
   min-width: 0;
 }
@@ -2474,7 +2443,7 @@ async function confirmPurgeLogs() {
 .tone-info {
   color: var(--ui-info);
 }
-.text-muted-cell {
+:is(.text-muted-cell, .log-card-refs-label, .stage-suffix, .page-size-label) {
   color: var(--ui-text-muted);
 }
 
@@ -2529,8 +2498,6 @@ async function confirmPurgeLogs() {
   overflow-wrap: anywhere;
 }
 .kpi-sub-cost {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 8px;
@@ -2556,6 +2523,18 @@ async function confirmPurgeLogs() {
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-muted);
+}
+
+/* 总览趋势与拆解容器 */
+.overview-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+:is(.overview-chart-card, .log-card-list, .log-card-head) {
+  display: flex;
+  flex-direction: column;
 }
 
 /* 趋势图 */
@@ -2622,20 +2601,24 @@ async function confirmPurgeLogs() {
   font-weight: 600;
 }
 .chart-hover-readout {
-  flex: 1 1 280px;
+  flex: 1 1 160px;
+  min-width: 0;
   min-height: 18px;
   line-height: 18px;
   text-align: right;
   font-size: 12px;
   font-weight: 400;
   color: var(--ui-text-toned);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chart-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 14px 16px;
-}
-.chart-stage {
-  width: 100%;
-  min-width: 0;
 }
 .trend-svg {
   display: block;
@@ -2731,10 +2714,6 @@ async function confirmPurgeLogs() {
 }
 
 /* 移动端与窄容器紧凑日志卡片流 */
-.log-card-list {
-  display: flex;
-  flex-direction: column;
-}
 .log-card {
   min-width: 0;
   border-bottom: 1px solid var(--ui-border);
@@ -2743,8 +2722,6 @@ async function confirmPurgeLogs() {
   border-bottom-color: var(--ui-rule);
 }
 .log-card-head {
-  display: flex;
-  flex-direction: column;
   background: var(--ui-bg);
 }
 .log-card-head:hover,
@@ -2769,9 +2746,6 @@ async function confirmPurgeLogs() {
   gap: 6px 8px;
   padding: 0 12px 10px;
   font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.log-card-refs-label {
   color: var(--ui-text-muted);
 }
 .log-card-purpose {
@@ -2842,9 +2816,6 @@ async function confirmPurgeLogs() {
   container-type: inline-size;
   container-name: log-table;
 }
-.table-scroll.is-borderless {
-  border: none;
-}
 .k-table.is-pricing th,
 .k-table.is-pricing td {
   padding: 5px 5px;
@@ -2870,9 +2841,6 @@ async function confirmPurgeLogs() {
   width: 24px;
   padding-inline: 4px;
   text-align: center;
-}
-.stage-suffix {
-  color: var(--ui-text-muted);
 }
 .mem-link {
   font-size: 12px;
@@ -2912,9 +2880,6 @@ async function confirmPurgeLogs() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.page-size-label {
-  color: var(--ui-text-muted);
 }
 .pager-mobile-pos {
   display: none;
@@ -3108,16 +3073,14 @@ async function confirmPurgeLogs() {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.cfg-save-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-}
 
 /* 容器查询断点：基于正文区实宽响应，不受左侧目录轨误导 */
 @container usage-scroll (min-width: 1120px) {
+  .overview-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: stretch;
+  }
   .cell-ellipsis.is-model {
     max-width: 240px;
   }
@@ -3154,7 +3117,7 @@ async function confirmPurgeLogs() {
   .subtab {
     padding: 8px 10px;
   }
-  .tab-panel {
+  :is(.tab-panel, .overview-split) {
     gap: 12px;
   }
   .k-card-head {
