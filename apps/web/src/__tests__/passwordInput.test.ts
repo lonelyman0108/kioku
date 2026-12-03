@@ -1,3 +1,5 @@
+import UForm from '@nuxt/ui/components/Form.vue'
+import UFormField from '@nuxt/ui/components/FormField.vue'
 import { describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -8,6 +10,7 @@ import CredentialEditFields, {
 } from '../components/CredentialEditFields.vue'
 import PasswordInput from '../components/ui/PasswordInput.vue'
 import LoginPage from '../pages/LoginPage.vue'
+import { theme } from '../theme'
 
 function makeRow(overrides: Partial<CredentialFormFieldRow> = {}): CredentialFormFieldRow {
   return {
@@ -83,6 +86,46 @@ describe('PasswordInput 框内显隐原语与凭据编辑字段', () => {
     expect(disabledToggleHtml).toContain('title="先输入新值"')
   })
 
+  it('PasswordInput 在 UFormField 错误态下不产生内层双红框，且正确继承表单尺寸与禁用态', async () => {
+    const errorHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(
+            UFormField,
+            { label: '确认密码', error: '两次输入的密码不一致', size: 'sm' },
+            { default: () => h(PasswordInput, { modelValue: 'abc' }) },
+          ),
+      }),
+    )
+    const inputClass = /<input[^>]*class="([^"]+)"/.exec(errorHtml)?.[1] ?? ''
+    const inputTokens = inputClass.split(/\s+/)
+    expect(errorHtml).toContain('aria-invalid="true"')
+    expect(inputTokens).toContain('ring-0')
+    expect(inputTokens).not.toContain('ring')
+    expect(errorHtml).toContain('is-size-sm')
+
+    const disabledFormHtml = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(
+            UForm,
+            { state: {}, disabled: true },
+            {
+              default: () =>
+                h(
+                  UFormField,
+                  { label: '密码' },
+                  { default: () => h(PasswordInput, { modelValue: 'abc' }) },
+                ),
+            },
+          ),
+      }),
+    )
+    const toggleTag = /<button[^>]*k-password-toggle[^>]*>/.exec(disabledFormHtml)?.[0] ?? ''
+    expect(toggleTag).toContain('disabled')
+    expect(theme.input.variants.size.lg.base).toContain('pointer-coarse:min-h-9')
+  })
+
   it('LoginPage 使用框内显隐控件且不再包裹外置 k-input-row', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -142,6 +185,8 @@ describe('PasswordInput 框内显隐原语与凭据编辑字段', () => {
       uid: 'r4',
       name: 'empty_pem',
       value: '',
+      existingKey: 'empty_pem',
+      existingUnloaded: true,
       isMultiline: true,
       showPlain: true,
     })
@@ -163,6 +208,7 @@ describe('PasswordInput 框内显隐原语与凭据编辑字段', () => {
     expect(html).toContain('edit-multiline-mask')
     expect(html).toContain('k-secret-textarea-frame')
     expect(html.match(/k-secret-textarea-frame/g)?.length).toBe(2)
+    expect(html).toContain('输入内容后可切换隐藏')
 
     // 操作列只包含设为默认与移除，不包含独立显示/隐藏按钮
     const opsMatches = [...html.matchAll(/<div class="edit-field-ops-col"[^>]*>([\s\S]*?)<\/div>/g)]

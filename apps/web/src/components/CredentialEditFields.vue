@@ -37,14 +37,20 @@ const emit = defineEmits<{
 }>()
 
 const multilineTextareas = new Map<string, HTMLTextAreaElement>()
+const multilineMasks = new Map<string, HTMLButtonElement>()
 const setMultilineRef = (uid: string, el: unknown) => {
   const ta = (el as { textareaRef?: HTMLTextAreaElement } | null)?.textareaRef
   if (ta) multilineTextareas.set(uid, ta)
   else multilineTextareas.delete(uid)
 }
+const setMaskRef = (uid: string, el: unknown) => {
+  if (el instanceof HTMLButtonElement) multilineMasks.set(uid, el)
+  else multilineMasks.delete(uid)
+}
 
 onBeforeUnmount(() => {
   multilineTextareas.clear()
+  multilineMasks.clear()
 })
 
 function fieldValuePlaceholder(row: CredentialFormFieldRow): string {
@@ -64,6 +70,12 @@ async function revealMultilineRow(row: CredentialFormFieldRow) {
   multilineTextareas.get(row.uid)?.focus()
 }
 
+async function hideMultilineRow(row: CredentialFormFieldRow) {
+  row.showPlain = false
+  await nextTick()
+  multilineMasks.get(row.uid)?.focus()
+}
+
 const isMultilineMasked = (row: CredentialFormFieldRow) =>
   row.isMultiline && !row.showPlain && row.value.length > 0
 
@@ -71,10 +83,10 @@ const canToggleRowVisibility = (row: CredentialFormFieldRow) =>
   !(row.existingUnloaded && !row.value) && !(row.isMultiline && !row.value)
 
 const rowVisibilityTitle = (row: CredentialFormFieldRow) =>
-  row.existingUnloaded && !row.value
-    ? ct('form.unloadedSecretRevealTitle')
-    : row.isMultiline && !row.value
-      ? ct('form.multilineEmptyHideTitle')
+  row.isMultiline && !row.value
+    ? ct('form.multilineEmptyHideTitle')
+    : row.existingUnloaded && !row.value
+      ? ct('form.unloadedSecretRevealTitle')
       : undefined
 
 const multilineMaskedLabel = (val: string) => {
@@ -100,10 +112,9 @@ async function onSinglelinePaste(event: ClipboardEvent, row: CredentialFormField
   row.value = row.value.slice(0, start) + pasted + row.value.slice(end)
   row.isMultiline = true
   emit('touch')
-  if (row.showPlain) {
-    await nextTick()
-    multilineTextareas.get(row.uid)?.focus()
-  }
+  await nextTick()
+  if (row.showPlain) multilineTextareas.get(row.uid)?.focus()
+  else multilineMasks.get(row.uid)?.focus()
 }
 </script>
 
@@ -139,6 +150,7 @@ async function onSinglelinePaste(event: ClipboardEvent, row: CredentialFormField
       <div class="edit-field-val-col">
         <button
           v-if="isMultilineMasked(row)"
+          :ref="(el) => setMaskRef(row.uid, el)"
           type="button"
           class="edit-multiline-mask"
           :aria-label="`${fieldValueAria(row)} · ${ct('action.show')}`"
@@ -178,7 +190,7 @@ async function onSinglelinePaste(event: ClipboardEvent, row: CredentialFormField
             :aria-pressed="canToggleRowVisibility(row) ? row.showPlain : false"
             :aria-label="ct('action.hide')"
             :title="rowVisibilityTitle(row) ?? ct('action.hide')"
-            @click="row.showPlain = false"
+            @click="hideMultilineRow(row)"
           >
             <UIcon :name="icons.hide" class="k-icon-14" aria-hidden="true" />
           </button>
@@ -313,7 +325,6 @@ async function onSinglelinePaste(event: ClipboardEvent, row: CredentialFormField
 @container (max-width: 560px) {
   .edit-field-list {
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
   }
   .edit-field-row {
     row-gap: 6px;

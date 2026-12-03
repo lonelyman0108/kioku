@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useAttrs, type StyleValue } from 'vue'
+import { formFieldInjectionKey, formOptionsInjectionKey } from '@nuxt/ui/composables/useFormField'
+import { computed, inject, ref, useAttrs, type StyleValue } from 'vue'
 
 import { t } from '../../i18n'
 import { icons } from '../../icons'
@@ -53,11 +54,15 @@ const emit = defineEmits<{
 }>()
 
 const attrs = useAttrs()
+const formField = inject(formFieldInjectionKey, undefined)
+const formOptions = inject(formOptionsInjectionKey, undefined)
 const internalVisible = ref(false)
 const uInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 
 const isVisible = computed(() => props.visible ?? internalVisible.value)
-const isToggleDisabled = computed(() => props.disabled || props.toggleDisabled)
+const isToggleDisabled = computed(
+  () => Boolean(formOptions?.value?.disabled) || props.disabled || props.toggleDisabled,
+)
 const toggleAriaLabel = computed(() =>
   isVisible.value ? (props.hideLabel ?? t('common.hide')) : (props.showLabel ?? t('common.show')),
 )
@@ -70,7 +75,7 @@ const inputAttrs = computed(() =>
 )
 
 const inputUi = computed(() => {
-  const baseParts = ['pe-1', 'disabled:opacity-100']
+  const baseParts = ['ring-0', 'pe-1', 'disabled:opacity-100']
   if (props.mono) baseParts.push('font-mono')
   if (props.ui?.base) baseParts.push(props.ui.base)
   return {
@@ -79,7 +84,7 @@ const inputUi = computed(() => {
   }
 })
 
-const effectiveSize = computed<InputSize>(() => props.size ?? 'md')
+const effectiveSize = computed<InputSize>(() => props.size ?? formField?.value?.size ?? 'md')
 
 const iconSizeClass = computed(() => {
   if (effectiveSize.value === 'xs' || effectiveSize.value === 'sm') return 'k-icon-14'
@@ -139,6 +144,7 @@ defineExpose({
       :aria-pressed="isVisible"
       :aria-label="toggleAriaLabel"
       :title="resolvedToggleTitle"
+      @mousedown.prevent
       @click="toggleVisibility"
     >
       <UIcon

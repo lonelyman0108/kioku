@@ -84,7 +84,10 @@
     .k-password-toggle.is-size-xs,
     .k-password-toggle.is-size-sm,
     .k-password-toggle.is-size-lg,
-    .k-password-toggle.is-size-xl,
+    .k-password-toggle.is-size-xl {
+      min-width: 34px;
+    }
+
     .k-secret-textarea-frame > .k-password-toggle {
       min-width: 34px;
       min-height: 32px;
