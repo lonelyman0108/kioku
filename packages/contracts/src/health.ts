@@ -15,7 +15,7 @@ export const UnavailableHealthResponse = z.object({
   status: z.literal('unavailable'),
   version: z.string(),
   api: z.literal(API_GENERATION),
-  database: z.literal('unavailable'),
+  database: z.enum(['unavailable', 'failed']),
 })
 export type UnavailableHealthResponse = z.infer<typeof UnavailableHealthResponse>
 

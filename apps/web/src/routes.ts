@@ -263,7 +263,7 @@ export function installGuards(router: Router): void {
     try {
       if (!setupDone) {
         const status = await api.setupStatus()
-        if (status.database.state === 'unavailable') {
+        if (status.database.state === 'unavailable' || status.database.state === 'failed') {
           return to.name === 'database-unavailable'
             ? true
             : { name: 'database-unavailable', query: { next: to.fullPath } }

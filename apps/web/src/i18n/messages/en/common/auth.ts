@@ -28,6 +28,8 @@ export const enCommonAuthMessages = {
   'setup.failureHint.not_allowed':
     'Server pg_hba.conf does not allow this host, user, and database combination.',
   'setup.failureHint.database_missing': 'Create the database first, or switch to "Auto provision".',
+  'setup.failureHint.database_missing_env':
+    'Create the target database on the server, or unset DATABASE_URL and restart to use Auto provision.',
   'setup.failureHint.permission_denied': 'This role lacks CONNECT privilege on the database.',
   'setup.failureHint.ssl_unsupported':
     'Change SSL mode to disable, or enable SSL on the database server.',
@@ -53,15 +55,26 @@ export const enCommonAuthMessages = {
     'Will connect to the existing instance. Sign in with an existing account afterward.',
 
   'setup.problemName.connection': 'Unreachable',
+  'setup.problemName.invalid_url': 'Invalid connection URL format',
   'setup.problemName.extension_not_installed': 'Extension not installed in database',
   'setup.problemName.extension_missing': 'Extension missing on server',
   'setup.problemName.pre_baseline': 'Legacy schema detected; clear or use a fresh database',
   'setup.problemName.newer': 'Database contains unrecognized newer migrations',
   'setup.problemName.insufficient_privilege': 'Role lacks permissions on existing tables',
+  'setup.problemName.insufficient_write_privilege':
+    'Missing CREATE privilege on database or public schema',
   'setup.problemName.inspect_failed': 'Failed to inspect database schema',
+  'setup.problemName.master_key_missing': 'Master key missing',
+  'setup.problemName.master_key_mismatch': 'Master key does not match sealed data',
+  'setup.problemName.migrate_failed': 'Database migration failed',
+  'setup.problemName.jobs_failed': 'Background queue failed to start',
 
+  'setup.problemHint.invalid_url':
+    'Check the connection URL syntax; URL-encode special characters like @, :, # in the password or use hex characters, then restart.',
   'setup.problemHint.extension_not_installed':
     'Run CREATE EXTENSION {extension} as a superuser in this database, or switch to "Auto provision".',
+  'setup.problemHint.extension_not_installed_locked':
+    'Run CREATE EXTENSION {extension} as a superuser in this database, then click "Check again" below.',
   'setup.problemHint.extension_missing':
     'Use the Kioku PostgreSQL image, or install pgvector and zhparser on the server.',
   'setup.problemHint.pre_baseline':
@@ -69,14 +82,28 @@ export const enCommonAuthMessages = {
   'setup.problemHint.newer': 'Start the server version matching this database schema.',
   'setup.problemHint.insufficient_privilege':
     'Tables owned by another role exist in this database. Connect as their owner or use a dedicated database.',
+  'setup.problemHint.insufficient_write_privilege':
+    'PostgreSQL 15+ revokes public CREATE by default. Run ALTER DATABASE {database} OWNER TO {role} as a superuser (and GRANT USAGE, CREATE ON SCHEMA public TO {role} if public is not owned by the database owner), then retry.',
   'setup.problemHint.inspect_failed': 'See server logs for details.',
+  'setup.problemHint.master_key_missing':
+    'Database contains encrypted credentials or provider API keys, but KIOKU_MASTER_KEY is unset. Configure it and restart.',
+  'setup.problemHint.master_key_mismatch':
+    'KIOKU_MASTER_KEY cannot decrypt existing sealed data. Verify the key or keep KIOKU_MASTER_KEY_PREVIOUS during rotation, then restart.',
+  'setup.problemHint.migrate_failed':
+    'Database migration failed. Check role privileges and server logs, fix the issue, then check again.',
+  'setup.problemHint.jobs_failed':
+    'Background job queue could not start. Check database privileges and connection limits; see server logs.',
 
   'setup.row.connection': 'Connection',
   'setup.row.connectionOk': 'OK',
+  'setup.row.urlFormat': 'Connection URL',
   'setup.row.role': 'Role',
   'setup.row.extension': 'Extension {name}',
+  'setup.row.writePrivilege': 'Write privilege',
+  'setup.row.writePrivilegeOk': 'CREATE allowed',
   'setup.row.existing': 'Existing data',
   'setup.row.access': 'Schema access',
+  'setup.row.startup': 'Startup check',
   'setup.row.unrelated': 'Other tables',
   'setup.row.unrelatedCount': '{count}',
   'setup.row.unrelatedDetail':
@@ -106,13 +133,25 @@ export const enCommonAuthMessages = {
   'auth.login.failed': 'Sign in failed',
 
   'auth.setup.title': 'Setup',
+  'auth.setup.stepsAria': 'Setup steps',
   'auth.setup.stepDatabase': '1 Database',
   'auth.setup.stepAdmin': '2 Account',
+  'auth.setup.stepAdminSkipped': '2 Existing account',
   'auth.setup.modeFill': 'Existing database',
   'auth.setup.modeProvision': 'Auto provision',
   'auth.setup.modeAria': 'Connection method',
+  'auth.setup.pasteUrlToggle': 'Parse connection URL',
+  'auth.setup.pasteUrlPlaceholder':
+    'postgres://kioku:password@127.0.0.1:5432/kioku?sslmode=require',
+  'auth.setup.pasteUrlAria': 'Database connection URL',
+  'auth.setup.pasteUrlApply': 'Fill fields',
+  'auth.setup.pasteUrlHelp': 'Parsed locally in the browser and cleared immediately after filling.',
+  'auth.setup.pasteUrlDone': 'Fields filled from connection URL. Click "Check" to verify.',
+  'auth.setup.pasteUrlInvalid':
+    'Invalid URL. Must start with postgres:// or postgresql:// and include host, username, and database.',
   'auth.setup.loadFailed': 'Failed to load setup status',
   'auth.setup.missingCode': 'Enter the setup code',
+  'auth.setup.codeVerified': 'Setup code verified',
   'auth.setup.checkFailed': 'Check failed',
   'auth.setup.connectFailed': 'Connection failed',
   'auth.setup.provisionFailed': 'Provisioning failed',
@@ -126,6 +165,7 @@ export const enCommonAuthMessages = {
   'auth.setup.showDbPasswordAria': 'Show database password',
   'auth.setup.check': 'Check',
   'auth.setup.connect': 'Save & connect',
+  'auth.setup.connectExisting': 'Connect & sign in',
   'auth.setup.provisionIntro':
     'Create an application role and database, saving only the application role credentials.',
   'auth.setup.provisionRuleLabel': 'Provisioning details',
@@ -141,10 +181,12 @@ export const enCommonAuthMessages = {
   'auth.setup.newDatabase': 'New database',
   'auth.setup.identifierHelp': 'Lowercase letters, digits, and underscores',
   'auth.setup.createAndConnect': 'Create & connect',
+  'auth.setup.switchToFill': 'Switch to existing database',
   'auth.setup.checkResults': 'Check results',
   'auth.setup.adminIntro': 'Create the owner account for this instance.',
   'auth.setup.connectedDb': 'Connected to database {database}.',
   'auth.setup.connectedOverview': 'Connected to {database} ({host}:{port})',
+  'auth.setup.targetOverview': 'Target {database} ({host}:{port})',
   'auth.setup.connectionDetails': 'Details',
   'auth.setup.connectionFrom': 'Configured via {source}',
   'auth.setup.usernameHelp': 'Lowercase letters, digits, and _.-',
@@ -229,11 +271,15 @@ export const enCommonAuthMessages = {
   'auth.authorize.nextRequest': 'Handle another',
 
   'auth.dbUnavailable.title': 'Database Unavailable',
+  'auth.dbUnavailable.failedTitle': 'Startup check failed',
   'auth.dbUnavailable.reasonLabel': 'Reason',
   'auth.dbUnavailable.description':
     'The server cannot reach the database and is retrying automatically. The previous page will resume once the connection recovers.',
+  'auth.dbUnavailable.failedDescription':
+    'The configured database did not pass startup checks. Read-only diagnostics are shown while API endpoints remain paused. Fix the blocked items below, then check again or restart.',
   'auth.dbUnavailable.troubleshoot':
     'If this persists, check whether the database is running. {hint}',
+  'auth.dbUnavailable.failedTroubleshoot': 'To change the database configuration: {hint}',
   'auth.dbUnavailable.recheck': 'Check again',
   'auth.dbUnavailable.checkFailed':
     'Connection check failed; the server is not responding. Retrying automatically.',

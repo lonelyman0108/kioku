@@ -30,6 +30,7 @@ export const enCommonBaseMessages = {
   'common.continue': 'Continue',
   'common.show': 'Show',
   'common.hide': 'Hide',
+  'common.change': 'Change',
   'common.saveFailed': 'Failed to save',
 
   'nav.memories': 'Memories',

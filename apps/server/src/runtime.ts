@@ -1,10 +1,17 @@
 import { join } from 'node:path'
 
-import type { DatabaseCheck, DatabaseSource, DatabaseState, Locale } from '@kioku/contracts'
+import type {
+  DatabaseCheck,
+  DatabaseSource,
+  DatabaseState,
+  Locale,
+  StartupProblem,
+} from '@kioku/contracts'
 
 import { createSetupApp } from './app'
 import { SetupGate } from './auth/setupCode'
 import type { Config } from './config'
+import { MasterKeyError } from './crypto/rotation'
 import { assertWritable, DATA_FILE, writeDataFile } from './dataDir'
 import { logInternalError } from './db/client'
 import { databaseFailureLabel, databaseProblemLabel, databaseSourceLabel } from './db/labels'
@@ -26,18 +33,18 @@ export interface Runtime {
 export interface RuntimeOptions {
   retryMs?: number
   maxRetryMs?: number
+  recheckCooldownMs?: number
   log?: (line: string) => void
-  onFatal?: (message: string) => void
   start?: typeof startService
+  probe?: typeof probeDatabase
 }
-
-export class FatalStartupError extends Error {}
 
 interface DatabaseStatus {
   state: DatabaseState
   source: DatabaseSource | null
   url: string | null
   check: DatabaseCheck | null
+  startupProblem: StartupProblem | null
 }
 
 function checkProblem(check: DatabaseCheck, locale: Locale): string {
@@ -45,28 +52,36 @@ function checkProblem(check: DatabaseCheck, locale: Locale): string {
   return check.problems.map((p) => databaseProblemLabel(p, check.failure, locale)).join(sep)
 }
 
+function startupProblemOf(err: StartupError): StartupProblem {
+  if (err.step === 'master_key') {
+    return err.cause instanceof MasterKeyError && err.cause.reason === 'missing'
+      ? 'master_key_missing'
+      : 'master_key_mismatch'
+  }
+  if (err.step === 'jobs') return 'jobs_failed'
+  return 'migrate_failed'
+}
+
 export async function startRuntime(config: Config, options: RuntimeOptions = {}): Promise<Runtime> {
   const runtimeLocale = getEnvDefaultLocale()
   const log = options.log ?? ((line: string) => console.log(line))
   const firstRetryMs = options.retryMs ?? 5_000
   const maxRetryMs = options.maxRetryMs ?? 60_000
-  const onFatal =
-    options.onFatal ??
-    ((message: string) => {
-      console.error(message)
-      process.exit(1)
-    })
+  const recheckCooldownMs = options.recheckCooldownMs ?? 2_000
   const start = options.start ?? startService
+  const probe = options.probe ?? probeDatabase
   const gate = new SetupGate(config.setupCode)
   let service: Service | null = null
   let status: DatabaseStatus = config.database
-    ? { state: 'unavailable', ...config.database, check: null }
-    : { state: 'missing', source: null, url: null, check: null }
+    ? { state: 'unavailable', ...config.database, check: null, startupProblem: null }
+    : { state: 'missing', source: null, url: null, check: null, startupProblem: null }
   let busy = false
   let retryTimer: NodeJS.Timeout | null = null
   let retryMs = firstRetryMs
   let stopped = false
   let lastProblem = ''
+  let lastRecheckAt = 0
+  let attemptInFlight: Promise<void> | null = null
 
   const announce = () => {
     const opened = gate.isOpen
@@ -94,6 +109,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       }
     },
     activate: (url, locale) => activate(url, locale ?? runtimeLocale),
+    recheck: () => triggerRecheck(),
   }
   const setupApp = createSetupApp({
     host,
@@ -103,7 +119,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
 
   const switchTo = (svc: Service, source: DatabaseSource, url: string, accountsCount: number) => {
     service = svc
-    status = { state: 'ready', source, url, check: null }
+    status = { state: 'ready', source, url, check: null, startupProblem: null }
     if (accountsCount === 0) announce()
     else gate.close()
   }
@@ -166,17 +182,32 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     return 'switched'
   }
 
-  const report = (problem: string) => {
-    if (problem === lastProblem) return
-    lastProblem = problem
+  const report = (problem: string, mode: 'retrying' | 'diagnostic' = 'retrying') => {
+    const key = `${mode}:${problem}`
+    if (key === lastProblem) return
+    lastProblem = key
     const from = status.source
       ? databaseSourceLabel(status.source, runtimeLocale)
       : t(runtimeLocale, 'db.source.config')
-    console.error(t(runtimeLocale, 'db.tempUnavailableRetrying', { source: from, problem }))
+    console.error(
+      t(
+        runtimeLocale,
+        mode === 'diagnostic' ? 'db.fatalDiagnosticMode' : 'db.tempUnavailableRetrying',
+        { source: from, problem },
+      ),
+    )
+  }
+
+  const clearRetryTimer = () => {
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
   }
 
   const scheduleRetry = () => {
-    if (stopped) return
+    if (stopped || status.state !== 'unavailable') return
+    clearRetryTimer()
     retryTimer = setTimeout(() => {
       retryTimer = null
       void retry().catch((err: unknown) => {
@@ -189,18 +220,16 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
   }
 
   async function attempt(url: string, source: DatabaseSource): Promise<boolean> {
-    const check = await probeDatabase(url, config.migrationsFolder, runtimeLocale)
+    const check = await probe(url, config.migrationsFolder, runtimeLocale)
     if (!check.ready) {
       if (isFatal(check)) {
-        throw new FatalStartupError(
-          t(runtimeLocale, 'db.fatalUnusable', {
-            source: databaseSourceLabel(source, runtimeLocale),
-            problem: checkProblem(check, runtimeLocale),
-          }),
-        )
+        gate.close()
+        status = { state: 'failed', source, url, check, startupProblem: null }
+        report(checkProblem(check, runtimeLocale), 'diagnostic')
+        return false
       }
-      status = { state: 'unavailable', source, url, check }
-      report(checkProblem(check, runtimeLocale))
+      status = { state: 'unavailable', source, url, check, startupProblem: null }
+      report(checkProblem(check, runtimeLocale), 'retrying')
       return false
     }
     let svc: Service
@@ -210,9 +239,20 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       if (!(err instanceof StartupError)) throw err
       logInternalError(`启动失败（${err.step}）`, err.cause)
       const kind = transientFailure(err.cause)
-      if (!kind) throw new FatalStartupError(startupText(err, runtimeLocale))
-      status = { state: 'unavailable', source, url, check: failedCheck(kind) }
-      report(databaseFailureLabel(kind, runtimeLocale))
+      if (!kind) {
+        gate.close()
+        status = {
+          state: 'failed',
+          source,
+          url,
+          check,
+          startupProblem: startupProblemOf(err),
+        }
+        report(startupText(err, runtimeLocale), 'diagnostic')
+        return false
+      }
+      status = { state: 'unavailable', source, url, check: failedCheck(kind), startupProblem: null }
+      report(databaseFailureLabel(kind, runtimeLocale), 'retrying')
       return false
     }
     let accountsCount: number
@@ -222,11 +262,12 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       logInternalError('读取账号数失败', err)
       await stopService(svc)
       const kind = transientFailure(err) ?? 'unknown'
-      status = { state: 'unavailable', source, url, check: failedCheck(kind) }
+      status = { state: 'unavailable', source, url, check: failedCheck(kind), startupProblem: null }
       report(
         t(runtimeLocale, 'db.readAccountsFailed', {
           reason: databaseFailureLabel(kind, runtimeLocale),
         }),
+        'retrying',
       )
       return false
     }
@@ -234,29 +275,68 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
       await stopService(svc)
       return false
     }
+    clearRetryTimer()
     switchTo(svc, source, url, accountsCount)
     return true
   }
 
-  async function retry(): Promise<void> {
-    if (stopped || status.state !== 'unavailable' || !status.url || !status.source) return
-    try {
-      if (await track(attempt(status.url, status.source))) {
-        log('已接上数据库')
-        return
-      }
-    } catch (err) {
-      if (err instanceof FatalStartupError) return onFatal(err.message)
-      throw err
+  function runAttemptOnce(): Promise<void> {
+    if (attemptInFlight) return attemptInFlight
+    const work = track(
+      (async () => {
+        if (
+          stopped ||
+          (status.state !== 'unavailable' && status.state !== 'failed') ||
+          !status.url ||
+          !status.source
+        ) {
+          return
+        }
+        if (await attempt(status.url, status.source)) {
+          log('已接上数据库')
+          return
+        }
+        if (status.state === 'unavailable') scheduleRetry()
+      })(),
+    ).finally(() => {
+      attemptInFlight = null
+    })
+    attemptInFlight = work
+    return work
+  }
+
+  function retry(): Promise<void> {
+    if (stopped || status.state !== 'unavailable') return Promise.resolve()
+    return runAttemptOnce()
+  }
+
+  // 诊断页或数据库不可用页点击「重新检查」时触发单次立即探测，与后台重试共享单飞锁并带短冷却防刷
+  function triggerRecheck(): Promise<void> {
+    if (
+      stopped ||
+      (status.state !== 'unavailable' && status.state !== 'failed') ||
+      !status.url ||
+      !status.source
+    ) {
+      return Promise.resolve()
     }
-    scheduleRetry()
+    if (attemptInFlight) return attemptInFlight
+    const now = Date.now()
+    if (recheckCooldownMs > 0 && now - lastRecheckAt < recheckCooldownMs) {
+      return Promise.resolve()
+    }
+    clearRetryTimer()
+    retryMs = firstRetryMs
+    return runAttemptOnce().finally(() => {
+      lastRecheckAt = Date.now()
+    })
   }
 
   if (!config.database) {
     log(`没有配置数据库（DATABASE_URL 或 ${join(config.dataDir, DATA_FILE)}），只提供初始化页`)
     announce()
   } else if (!(await attempt(config.database.url, config.database.source))) {
-    scheduleRetry()
+    if (status.state === 'unavailable') scheduleRetry()
   }
 
   return {
@@ -265,7 +345,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     gate,
     stop: async (drained = Promise.resolve()) => {
       stopped = true
-      if (retryTimer) clearTimeout(retryTimer)
+      clearRetryTimer()
       await Promise.allSettled([...inflight])
       const svc = service
       await Promise.all([svc?.jobs.stop(), drained])

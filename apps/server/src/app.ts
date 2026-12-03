@@ -12,6 +12,7 @@ import { sameOriginForCookies } from './auth/csrf'
 import { requireConsole } from './auth/middleware'
 import { CredentialService } from './credential/service'
 import { logInternalError } from './db/client'
+import { isRuntimeDbTransientError } from './db/probe'
 import { CaptureAbortedError } from './extraction/capture'
 import type { AppEnv, Deps, SetupHost } from './http/env'
 import { router } from './http/openapi'
@@ -105,6 +106,10 @@ function finish(app: App, webDir: string | undefined): void {
       )
     }
     if (err instanceof HTTPException && err.status < 500) return requestError(c, err)
+    if (isRuntimeDbTransientError(err)) {
+      logInternalError('数据库连接暂时中断', err)
+      return c.json({ error: t(localeOf(c), 'http.dbTransientError') }, 503)
+    }
     logInternalError('接口内部错误', err)
     return c.json({ error: t(localeOf(c), 'http.internalError') }, 500)
   })
@@ -162,30 +167,39 @@ export function createSetupApp(options: {
 }) {
   const { host, trustedProxies } = options
   const app = shell(() => Promise.resolve(getEnvDefaultLocale()))
-  const needsSetup = () => Promise.resolve(host.database().state === 'missing')
+  const statusNeedsSetup = () => {
+    const state = host.database().state
+    return Promise.resolve(state === 'missing' || (state === 'ready' && host.gate.isOpen))
+  }
+  const dbNeedsSetup = () => Promise.resolve(host.database().state === 'missing')
 
-  app.get('/v1/health', (c) =>
-    host.database().state === 'unavailable'
+  app.get('/v1/health', (c) => {
+    const dbState = host.database().state
+    return dbState === 'unavailable' || dbState === 'failed'
       ? c.json(
-          { status: 'unavailable', version: VERSION, api: API_GENERATION, database: 'unavailable' },
+          { status: 'unavailable', version: VERSION, api: API_GENERATION, database: dbState },
           503,
         )
-      : c.json({ status: 'ok', version: VERSION, api: API_GENERATION }, 200),
-  )
-  app.route('/v1', setupStatusRoutes(host, needsSetup))
-  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, needsSetup))
-  app.all('/v1/*', (c) =>
-    c.json(
+      : c.json({ status: 'ok', version: VERSION, api: API_GENERATION }, 200)
+  })
+  app.route('/v1', setupStatusRoutes(host, statusNeedsSetup))
+  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, dbNeedsSetup))
+  app.all('/v1/*', (c) => {
+    const dbState = host.database().state
+    const key =
+      dbState === 'missing'
+        ? 'http.dbNotConfigured'
+        : dbState === 'failed'
+          ? 'http.dbCheckFailed'
+          : 'http.dbUnavailable'
+    return c.json(
       {
-        error: t(
-          localeOf(c),
-          host.database().state === 'missing' ? 'http.dbNotConfigured' : 'http.dbUnavailable',
-        ),
+        error: t(localeOf(c), key),
         code: DATABASE_UNAVAILABLE_CODE,
       },
       503,
-    ),
-  )
+    )
+  })
   finish(app, options.webDir)
   return app
 }

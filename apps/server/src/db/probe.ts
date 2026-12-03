@@ -3,6 +3,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto'
 import {
   DATABASE_EXTENSIONS,
   DEFAULT_LOCALE,
+  isValidPostgresUrl,
   type DatabaseCheck,
   type DatabaseConnection,
   type DatabaseExtension,
@@ -42,6 +43,7 @@ export function connectionUrl(c: DatabaseConnection): string {
 }
 
 export function summarize(url: string): DatabaseSummary | null {
+  if (!isValidPostgresUrl(url)) return null
   try {
     const { options } = postgres(url, postgresOptions({ max: 1 }))
     const ssl = options.ssl as unknown
@@ -99,6 +101,27 @@ export function transientFailure(err: unknown): DatabaseFailure | null {
   return null
 }
 
+const DB_EXCLUSIVE_TRANSIENT_CODES = new Set([
+  'CONNECTION_CLOSED',
+  'CONNECTION_ENDED',
+  'CONNECTION_DESTROYED',
+  'CONNECT_TIMEOUT',
+  '53300',
+  '57P01',
+  '57P02',
+  '57P03',
+])
+
+// 运行期 HTTP onError 专用判定：仅识别来自 Drizzle / PostgreSQL 驱动的瞬时断线，避免把上游 HTTP/模型请求断线误报为数据库中断
+export function isRuntimeDbTransientError(err: unknown): boolean {
+  if (err instanceof DrizzleQueryError || err instanceof postgres.PostgresError) {
+    return transientFailure(err) !== null
+  }
+  const code = (err as { code?: unknown } | null)?.code
+  if (typeof code !== 'string') return false
+  return DB_EXCLUSIVE_TRANSIENT_CODES.has(code) || code.startsWith('08')
+}
+
 function pgErrorOf(err: unknown): unknown {
   return err instanceof DrizzleQueryError ? err.cause : err
 }
@@ -120,14 +143,18 @@ export interface DatabaseFacts {
   existing: ExistingData
   accounts: number | null
   unrelatedTables: number
+  writable?: boolean | null
 }
 
-// 单人自托管不启用行级安全，普通角色与超级用户均可接入；仅核对必需扩展与迁移状态
+// 单人自托管不启用行级安全，普通角色与超级用户均可接入；核对必需扩展、迁移状态与建表/建模式权限
 export function problemsOf(facts: DatabaseFacts): DatabaseProblem[] {
   const problems: DatabaseProblem[] = []
   for (const { name, state } of facts.extensions) {
     if (state === 'available') problems.push({ code: 'extension_not_installed', extension: name })
     if (state === 'missing') problems.push({ code: 'extension_missing', extension: name })
+  }
+  if (facts.writable === false) {
+    problems.push({ code: 'insufficient_write_privilege' })
   }
   if (facts.existing === 'pre_baseline' || facts.existing === 'newer') {
     problems.push({ code: facts.existing })
@@ -148,7 +175,22 @@ export function failedCheck(failure: DatabaseFailure): DatabaseCheck {
     existing: null,
     accounts: null,
     unrelatedTables: 0,
+    writable: null,
     problems: [{ code: 'connection' }],
+    ready: false,
+  }
+}
+
+export function invalidUrlCheck(): DatabaseCheck {
+  return {
+    failure: null,
+    role: null,
+    extensions: [],
+    existing: null,
+    accounts: null,
+    unrelatedTables: 0,
+    writable: null,
+    problems: [{ code: 'invalid_url' }],
     ready: false,
   }
 }
@@ -171,7 +213,14 @@ export async function probeDatabase(
   migrationsFolder: string,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<DatabaseCheck> {
-  const client = open(url)
+  if (!isValidPostgresUrl(url)) return invalidUrlCheck()
+  let client: postgres.Sql
+  try {
+    client = open(url)
+  } catch (err) {
+    console.warn('数据库连接串格式无效', { code: errorCode(err) })
+    return invalidUrlCheck()
+  }
   let connected = false
   try {
     const facts = await client.begin('read only', async (tx) => {
@@ -232,12 +281,45 @@ async function gatherFacts(
   const unrelatedTables = tables.filter(
     (t) => !(t.schema === 'public' && OWN_TABLES.has(t.name)),
   ).length
+  const [priv] = await client<
+    {
+      canCreateDb: boolean
+      canUsePublic: boolean
+      canUseDrizzle: boolean | null
+      canUsePgboss: boolean | null
+    }[]
+  >`
+    select
+      has_database_privilege(current_database(), 'CREATE') as "canCreateDb",
+      coalesce(
+        has_schema_privilege(to_regnamespace('public'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('public'), 'CREATE'),
+        false
+      ) as "canUsePublic",
+      case
+        when to_regnamespace('drizzle') is null then null
+        else has_schema_privilege(to_regnamespace('drizzle'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('drizzle'), 'CREATE')
+      end as "canUseDrizzle",
+      case
+        when to_regnamespace('pgboss') is null then null
+        else has_schema_privilege(to_regnamespace('pgboss'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('pgboss'), 'CREATE')
+      end as "canUsePgboss"`
+  // drizzle 迁移无条件执行 CREATE SCHEMA IF NOT EXISTS "drizzle"，即使 schema 已存在也会检查库级 CREATE 权限
+  const writable = priv
+    ? priv.canCreateDb &&
+      priv.canUsePublic &&
+      (priv.canUseDrizzle ?? true) &&
+      (priv.canUsePgboss ?? true)
+    : true
   return {
     role,
     extensions,
     existing,
     accounts: content?.accounts ?? null,
     unrelatedTables,
+    writable,
   }
 }
 

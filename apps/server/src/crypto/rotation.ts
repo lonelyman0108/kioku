@@ -39,6 +39,17 @@ function formatProblems(problems: Map<string, number>, hasKey: boolean, locale: 
     : t(locale, 'crypto.masterKeyMissingForEncrypted', { details })
 }
 
+export type MasterKeyErrorReason = 'missing' | 'mismatch'
+
+export class MasterKeyError extends Error {
+  constructor(
+    readonly reason: MasterKeyErrorReason,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
 export interface MasterKeyPrepareResult {
   rewrappedCredentials: number
   rewrappedSettings: number
@@ -123,7 +134,10 @@ async function inspectAndRotate(
   }
 
   if (problems.size) {
-    throw new Error(formatProblems(problems, Boolean(ring), locale))
+    throw new MasterKeyError(
+      ring ? 'mismatch' : 'missing',
+      formatProblems(problems, Boolean(ring), locale),
+    )
   }
 
   return { rewrappedCredentials, rewrappedSettings }
