@@ -75,6 +75,7 @@ import { ME_KEY, useSession } from '../composables/useSession'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
 import { queryClient } from '../query'
 import { captureRoute, entryRoute } from '../routes'
+import { OPEN_BACKGROUND_TASKS } from '../taskCenter'
 
 const router = useRouter()
 const route = useRoute()
@@ -89,6 +90,7 @@ const captureShortcut = computed(() => {
 
 const quickCaptureOpen = ref(false)
 const quickCaptureDraft = ref('')
+const backgroundTasksOpen = ref(false)
 
 function openQuickCapture(draft = '') {
   if (route.name === 'memories') {
@@ -136,6 +138,7 @@ watch(
   (m) => {
     if (m === null) {
       quickCaptureOpen.value = false
+      backgroundTasksOpen.value = false
       cancelUnsavedConfirm()
       if (!loggingOut) {
         hasUnsavedChanges.value = false
@@ -307,6 +310,9 @@ async function logout() {
 }
 
 provide(LOGOUT, logout)
+provide(OPEN_BACKGROUND_TASKS, () => {
+  backgroundTasksOpen.value = true
+})
 </script>
 
 <template>
@@ -350,6 +356,7 @@ provide(LOGOUT, logout)
 
         <div class="header-actions flex min-w-0 flex-1 items-center justify-end">
           <BackgroundTasksIndicator
+            v-model:open="backgroundTasksOpen"
             :dream-state="inbox.data.value?.dreamState ?? null"
             :embedding-backfill="inbox.data.value?.embeddingBackfill ?? null"
           />

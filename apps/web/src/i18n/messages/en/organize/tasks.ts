@@ -82,7 +82,6 @@ export const enOrganizeTasksMessages = {
   'organize.tasks.noEmbeddingModel': 'No embedding model enabled',
   'organize.tasks.routingLink': 'Model routing',
   'organize.tasks.historySectionAria': 'Recent history',
-  'organize.tasks.historyHeading': 'Recent history ({count})',
   'organize.tasks.clearHistory': 'Clear history',
   'organize.tasks.retriedTag': 'Retried',
   'organize.tasks.rerun': 'Run again',

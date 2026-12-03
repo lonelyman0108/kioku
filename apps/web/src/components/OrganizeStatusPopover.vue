@@ -1,24 +1,23 @@
 <script setup lang="ts">
 import type {
-  DreamFailedItem,
   DreamMode,
-  DreamOutcome,
   DreamState,
   OrganizeModelSummary,
   StandardPendingSummary,
 } from '@kioku/contracts'
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 
 import { useNow } from '../composables/useNow'
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { dreamModeLabels, dreamOutcomeLabels, reasoningEffortLabels } from '../labels'
+import { reasoningEffortLabels } from '../labels'
 import {
   formatCatchupBadge,
   formatPendingStandardBreakdown,
   type OrganizeScheduleItem,
 } from '../organizeTriggers'
-import { entryRoute, modelUsageRoute, settingsRoute } from '../routes'
+import { modelUsageRoute, settingsRoute } from '../routes'
+import { OPEN_BACKGROUND_TASKS } from '../taskCenter'
 import { formatRelative, formatScheduledTime, formatScheduleInterval, formatTime } from '../time'
 
 const props = withDefaults(
@@ -32,29 +31,30 @@ const props = withDefaults(
     queuedCount?: number
     scheduleItems: readonly OrganizeScheduleItem[]
     progressPercent: number
-    latestFailedItems: readonly DreamFailedItem[]
-    latestRetryableShortIds: readonly string[]
-    retryFailedBusy: boolean
-    retryFailedDisabled: boolean
   }>(),
   { standardPending: null, queuedCount: 0 },
 )
 
-const failedDetailsOpen = defineModel<boolean>('failedDetailsOpen', { default: false })
-
 const emit = defineEmits<{
   close: []
-  retryFailed: []
+  openTasks: []
 }>()
 
 const now = useNow(60_000)
+const openBackgroundTasks = inject(OPEN_BACKGROUND_TASKS, null)
 
 const progress = computed(() => props.state?.progress ?? null)
 const activeRunningMode = computed<DreamMode>(
   () => progress.value?.mode ?? props.state?.activeTask?.mode ?? 'standard',
 )
-const recentRuns = computed(() => props.state?.recentRuns ?? [])
 const effectiveQueuedCount = computed(() => props.queuedCount || props.state?.queued?.length || 0)
+const standardPendingTotal = computed(() => props.standardPending?.total ?? 0)
+const hasBacklog = computed(
+  () =>
+    standardPendingTotal.value > 0 ||
+    props.tidyPendingCount > 0 ||
+    (props.standardPending?.cooldown ?? 0) > 0,
+)
 const standardSchedule = computed(
   () => props.scheduleItems.find((item) => item.mode === 'standard') ?? null,
 )
@@ -84,17 +84,15 @@ const modelShowSecondaryCode = computed(() =>
     props.organizeModel.label !== props.organizeModel.model,
   ),
 )
-
-function runOutcomeTone(outcome: DreamOutcome): string {
-  if (outcome === 'ok') return 'is-ok'
-  if (outcome === 'partial') return 'is-warn'
-  if (outcome === 'failed') return 'is-err'
-  return 'is-neutral'
+const uncheckedEpisodesRoute = {
+  name: 'memories' as const,
+  query: { tab: 'episodes', episodeState: 'unchecked' },
 }
 
-function onRetryClick() {
+function onOpenTasks() {
   emit('close')
-  emit('retryFailed')
+  emit('openTasks')
+  openBackgroundTasks?.()
 }
 </script>
 
@@ -106,18 +104,23 @@ function onRetryClick() {
       <span
         class="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-highlighted"
       >
-        <UIcon :name="icons.activity" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+        <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
         <span>{{ t('organize.popover.title') }}</span>
       </span>
-      <span class="k-tag tabular-nums" :class="state?.running ? 'is-info' : 'is-neutral'">
-        <template v-if="state?.running">
-          {{
-            progress && progress.total > 0
-              ? t('organize.popover.runningPercent', { percent: progressPercent })
-              : t('organize.popover.running')
-          }}
-        </template>
-        <template v-else>{{ t('organize.status.idle') }}</template>
+      <span class="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
+        <span v-if="effectiveQueuedCount > 0" class="k-tag is-info compact-tag">
+          {{ t('organize.popover.queuedTasksCount', { count: effectiveQueuedCount }) }}
+        </span>
+        <span class="k-tag compact-tag" :class="state?.running ? 'is-info' : 'is-neutral'">
+          <template v-if="state?.running">
+            {{
+              progress && progress.total > 0
+                ? t('organize.popover.runningPercent', { percent: progressPercent })
+                : t('organize.popover.running')
+            }}
+          </template>
+          <template v-else>{{ t('organize.status.idle') }}</template>
+        </span>
       </span>
     </div>
 
@@ -180,17 +183,22 @@ function onRetryClick() {
         <p v-else class="m-0 text-xs text-dimmed">{{ t('organize.popover.noChatModel') }}</p>
       </section>
 
-      <section class="flex flex-col gap-1.5" :aria-label="t('organize.popover.scheduleAndPending')">
+      <section class="flex flex-col gap-1.5" :aria-label="t('organize.inbox.backlogCardTitle')">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-muted">{{
-            t('organize.popover.scheduleAndPending')
+            t('organize.inbox.backlogCardTitle')
           }}</span>
-          <span v-if="effectiveQueuedCount > 0" class="k-tag is-info compact-tag tabular-nums">
-            {{ t('organize.popover.queuedTasksCount', { count: effectiveQueuedCount }) }}
-          </span>
+          <RouterLink
+            v-if="hasBacklog"
+            :to="uncheckedEpisodesRoute"
+            class="model-link shrink-0 text-xs text-primary"
+            @click="emit('close')"
+          >
+            {{ t('organize.inbox.viewUncheckedEpisodes') }}
+          </RouterLink>
         </div>
 
-        <div class="backlog-strip flex flex-col gap-1">
+        <div v-if="hasBacklog" class="backlog-strip flex flex-col gap-1">
           <div class="flex flex-wrap items-center gap-1.5 tabular-nums">
             <span
               v-if="standardPending"
@@ -222,6 +230,13 @@ function onRetryClick() {
             }}
           </p>
         </div>
+        <p v-else class="m-0 text-xs text-muted">{{ t('organize.popover.backlogEmpty') }}</p>
+      </section>
+
+      <section class="flex flex-col gap-1.5" :aria-label="t('organize.popover.schedulesAriaLabel')">
+        <span class="text-xs font-semibold text-muted">{{
+          t('organize.popover.scheduleHeading')
+        }}</span>
 
         <ul
           class="popover-schedules popover-list tabular-nums"
@@ -289,7 +304,7 @@ function onRetryClick() {
         </ul>
       </section>
 
-      <p
+      <div
         v-if="!state?.running && state?.lastError"
         class="k-guard popover-error"
         :class="
@@ -307,137 +322,21 @@ function onRetryClick() {
           class="k-icon-14 mt-0.5"
           aria-hidden="true"
         />
-        <span>
+        <span class="min-w-0 flex-1">
           {{
             state.lastOutcome === 'partial' || state.lastOutcome === 'cancelled'
               ? state.lastError
               : t('organize.popover.errorPrefix', { error: state.lastError })
           }}
         </span>
-      </p>
-
-      <div
-        v-if="!state?.running && latestFailedItems.length > 0"
-        class="popover-failures flex flex-col gap-2 pt-2"
-      >
-        <div class="flex items-center justify-between gap-2 text-xs text-muted tabular-nums">
-          <span>{{
-            t('organize.popover.failedDetailsCount', { count: latestFailedItems.length })
-          }}</span>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="link"
-            :icon="failedDetailsOpen ? icons.chevronDown : icons.chevronRight"
-            class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
-            :aria-expanded="failedDetailsOpen"
-            @click="failedDetailsOpen = !failedDetailsOpen"
-          >
-            {{ failedDetailsOpen ? t('organize.actions.collapse') : t('organize.actions.expand') }}
-          </UButton>
-        </div>
-
-        <ul v-if="failedDetailsOpen" class="failures-list flex flex-col gap-1.5">
-          <li v-for="item in latestFailedItems" :key="item.shortId" class="failure-row">
-            <div class="flex min-w-0 items-baseline gap-1.5">
-              <RouterLink
-                :to="entryRoute(item.shortId)"
-                class="k-truncate failure-title text-xs font-medium text-primary"
-                :title="
-                  item.title
-                    ? t('organize.common.titleWithId', { title: item.title, shortId: item.shortId })
-                    : item.shortId
-                "
-                @click="emit('close')"
-              >
-                {{ item.title || item.shortId }}
-              </RouterLink>
-            </div>
-            <p class="m-0 text-xs leading-snug break-words text-muted">{{ item.reason }}</p>
-          </li>
-        </ul>
-
-        <UButton
-          v-if="hasActiveOrganizeModel && latestRetryableShortIds.length > 0"
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.refresh"
-          :loading="retryFailedBusy"
-          :disabled="retryFailedDisabled"
-          block
-          @click="onRetryClick"
+        <button
+          type="button"
+          class="model-link shrink-0 cursor-pointer text-xs text-primary"
+          @click="onOpenTasks"
         >
-          {{ t('organize.popover.retryFailedOnly', { count: latestRetryableShortIds.length }) }}
-        </UButton>
+          {{ t('organize.popover.viewInTasks') }}
+        </button>
       </div>
-
-      <section class="flex flex-col gap-1.5" :aria-label="t('organize.popover.recentRuns')">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-muted">{{
-            t('organize.popover.recentRuns')
-          }}</span>
-          <span v-if="recentRuns.length > 0" class="text-xs text-dimmed tabular-nums">
-            {{ t('organize.popover.recentRunsCount', { count: recentRuns.length }) }}
-          </span>
-        </div>
-
-        <ul v-if="recentRuns.length > 0" class="popover-list tabular-nums">
-          <li v-for="run in recentRuns" :key="run.id" class="popover-list-item">
-            <div class="flex items-center justify-between gap-2">
-              <span class="inline-flex min-w-0 items-center gap-1.5">
-                <span class="font-semibold text-highlighted">
-                  {{ dreamModeLabels[run.mode ?? 'standard'] }}
-                </span>
-                <span class="k-tag is-neutral compact-tag">
-                  {{
-                    run.trigger === 'scheduled'
-                      ? t('organize.trigger.scheduled')
-                      : t('organize.trigger.manual')
-                  }}
-                </span>
-              </span>
-              <span class="k-tag compact-tag" :class="runOutcomeTone(run.outcome)">
-                {{ dreamOutcomeLabels[run.outcome] }}
-              </span>
-            </div>
-            <div class="flex items-center justify-between gap-2 text-muted">
-              <span class="min-w-0">
-                {{
-                  run.failedItems?.length
-                    ? t('organize.popover.runSummaryWithFailed', {
-                        considered: run.considered,
-                        suggested: run.suggested,
-                        failed: run.failedItems.length,
-                      })
-                    : t('organize.popover.runSummary', {
-                        considered: run.considered,
-                        suggested: run.suggested,
-                      })
-                }}
-              </span>
-              <span class="inline-flex shrink-0 items-center gap-2">
-                <time
-                  class="text-dimmed"
-                  :datetime="run.createdAt"
-                  :title="formatTime(run.createdAt)"
-                >
-                  {{ formatRelative(run.createdAt, now) }}
-                </time>
-                <RouterLink
-                  v-if="run.id && run.id !== run.createdAt"
-                  :to="modelUsageRoute({ dreamRunId: run.id })"
-                  class="model-link text-xs text-primary"
-                  @click="emit('close')"
-                >
-                  {{ t('organize.popover.viewRunUsage') }}
-                </RouterLink>
-              </span>
-            </div>
-          </li>
-        </ul>
-        <p v-else class="m-0 text-xs text-dimmed">{{ t('organize.status.neverRun') }}</p>
-      </section>
     </div>
 
     <div class="k-popover-foot status-popover-foot shrink-0">
@@ -449,14 +348,24 @@ function onRetryClick() {
         <UIcon :name="icons.clock" class="k-icon-13" aria-hidden="true" />
         <span>{{ t('organize.popover.scheduleLink') }}</span>
       </RouterLink>
-      <RouterLink
-        :to="modelUsageRoute()"
-        class="popover-foot-link text-primary"
-        @click="emit('close')"
-      >
-        <UIcon :name="icons.barChart" class="k-icon-13" aria-hidden="true" />
-        <span>{{ t('organize.popover.usageLink') }}</span>
-      </RouterLink>
+      <span class="popover-foot-right">
+        <RouterLink
+          :to="modelUsageRoute()"
+          class="popover-foot-link text-primary"
+          @click="emit('close')"
+        >
+          <UIcon :name="icons.barChart" class="k-icon-13" aria-hidden="true" />
+          <span>{{ t('organize.popover.usageLink') }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="popover-foot-link cursor-pointer text-primary"
+          @click="onOpenTasks"
+        >
+          <UIcon :name="icons.history" class="k-icon-13" aria-hidden="true" />
+          <span>{{ t('organize.popover.tasksLink') }}</span>
+        </button>
+      </span>
     </div>
   </div>
 </template>
@@ -494,40 +403,24 @@ function onRetryClick() {
 }
 .popover-error {
   align-items: flex-start;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 6px 8px;
   overflow-wrap: anywhere;
 }
-.popover-failures {
-  border-top: 1px solid var(--ui-border);
-}
-.failures-list {
-  max-height: 160px;
-  overflow-y: auto;
-  padding: 6px 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-.failures-list > * {
-  flex-shrink: 0;
-}
-.failure-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.failure-row:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
 .status-popover-foot {
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 12px;
   font-size: 12px;
   color: var(--ui-text-muted);
+}
+.popover-foot-right {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 .popover-foot-link {
   display: inline-flex;
@@ -535,11 +428,6 @@ function onRetryClick() {
   gap: 5px;
 }
 @media (pointer: coarse) {
-  .failure-title {
-    display: block;
-    min-height: 36px;
-    padding-block: 9px;
-  }
   .popover-foot-link,
   .model-link {
     min-height: 36px;

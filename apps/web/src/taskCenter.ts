@@ -9,9 +9,13 @@ import type {
   EmbeddingBackfillState,
 } from '@kioku/contracts'
 
+import type { InjectionKey } from 'vue'
+
 import { t } from './i18n'
 import { icons } from './icons'
 import { dreamModeLabels } from './labels'
+
+export const OPEN_BACKGROUND_TASKS: InjectionKey<() => void> = Symbol('open-background-tasks')
 
 export const TASK_HISTORY_LIMIT = 20
 export const CASCADE_ABORT_REASON_PREFIX = '因前序任务触发上游故障已中止'

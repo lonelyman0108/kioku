@@ -172,6 +172,9 @@ const latestRunMode = computed<DreamMode>(
         : 'standard'),
 )
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const showingEmptyOverview = computed(
+  () => !inboxQuery.isPending.value && !inboxQuery.isError.value && items.value.length === 0,
+)
 const sweepOpen = ref(false)
 const railOpen = ref(false)
 const recalcOpen = ref(false)
@@ -1403,6 +1406,7 @@ onBeforeUnmount(() => {
         :queued-count="queuedCount"
         :tidy-menu-items="tidyMenuItems"
         :in-drawer="inDrawer"
+        :hide-status-popover="!inDrawer && showingEmptyOverview"
         @update:scope-filter="setScopeFilter"
         @update:kind-filter="setKindFilter"
         @run-standard="(inDrawer && closeRail(), triggerDream({ mode: 'standard' }))"
@@ -1412,6 +1416,7 @@ onBeforeUnmount(() => {
         @cancel-dream="cancelDream"
         @retry-failed="triggerRetryFailed"
         @dismiss-failure="dismissFailureBanner"
+        @open-tasks="inDrawer && closeRail()"
       />
     </template>
 
@@ -1822,22 +1827,17 @@ onBeforeUnmount(() => {
       </div>
 
       <OrganizeEmptyWorkbench
-        v-else-if="!inboxQuery.isPending.value && !inboxQuery.isError.value && items.length === 0"
+        v-else-if="showingEmptyOverview"
         :state="state"
+        :organize-model="organizeModel"
         :has-chat-model="hasChatModel"
         :me-loaded="Boolean(me.data.value)"
         :standard-pending="standardPending"
         :tidy-pending-count="tidyPendingCount"
         :schedule-items="scheduleItems"
-        :standard-busy="standardBusy"
-        :standard-label="standardLabel"
-        :standard-disabled="standardDisabled"
-        :standard-menu-items="standardMenuItems"
-        :standard-menu-disabled="standardMenuDisabled"
-        :cross-memory-disabled="crossMemoryDisabled"
-        @open-sweep="sweepOpen = true"
-        @run-cross-memory="openCrossMemoryConfirm"
-        @run-standard="triggerDream({ mode: 'standard' })"
+        :show-failure-banner="showFailureBanner"
+        :compact-rail="compactRail"
+        @open-rail="railOpen = true"
       />
     </template>
 

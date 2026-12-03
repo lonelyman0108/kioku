@@ -7,13 +7,14 @@ import type {
   StandardPendingSummary,
 } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamKindIcons, dreamKindLabels, dreamModeLabels } from '../labels'
 import { STANDARD_CATCHUP_MENU_THRESHOLD, type OrganizeScheduleItem } from '../organizeTriggers'
 import { settingsRoute } from '../routes'
+import { OPEN_BACKGROUND_TASKS } from '../taskCenter'
 import { formatRelative, formatTime } from '../time'
 import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
 
@@ -62,6 +63,7 @@ const props = withDefaults(
     queuedCount: number
     tidyMenuItems: DropdownMenuItem[][]
     inDrawer?: boolean
+    hideStatusPopover?: boolean
   }>(),
   {
     standardPending: null,
@@ -69,6 +71,7 @@ const props = withDefaults(
     standardMenuItems: () => [],
     standardMenuDisabled: false,
     inDrawer: false,
+    hideStatusPopover: false,
   },
 )
 
@@ -82,18 +85,16 @@ const emit = defineEmits<{
   cancelDream: []
   retryFailed: []
   dismissFailure: []
+  openTasks: []
 }>()
 
 const statusPopoverOpen = ref(false)
-const failedDetailsOpen = ref(false)
+const openBackgroundTasks = inject(OPEN_BACKGROUND_TASKS, null)
 
-watch(statusPopoverOpen, (open) => {
-  if (!open) failedDetailsOpen.value = false
-})
 watch(
-  () => props.latestFailedItems.length,
-  (len) => {
-    if (len === 0) failedDetailsOpen.value = false
+  () => props.hideStatusPopover,
+  (hidden) => {
+    if (hidden) statusPopoverOpen.value = false
   },
 )
 
@@ -125,9 +126,13 @@ function selectKind(kind: DreamSuggestionKind) {
   emit('update:kindFilter', props.kindFilter === kind ? 'all' : kind)
 }
 
-function openFailureDetailsPopover() {
-  failedDetailsOpen.value = true
-  statusPopoverOpen.value = true
+function openFailureDetails() {
+  if (openBackgroundTasks) {
+    emit('openTasks')
+    openBackgroundTasks()
+  } else if (!props.hideStatusPopover) {
+    statusPopoverOpen.value = true
+  }
 }
 </script>
 
@@ -477,7 +482,14 @@ function openFailureDetailsPopover() {
           </UButton>
         </div>
         <p v-if="state?.lastError" class="status-sub is-clamp">{{ state.lastError }}</p>
-        <div class="status-btn-row">
+        <div
+          v-if="
+            (hasChatModel && latestRetryableShortIds.length > 0) ||
+            latestFailedItems.length > 0 ||
+            Boolean(state?.lastError)
+          "
+          class="status-btn-row"
+        >
           <UButton
             v-if="hasChatModel && latestRetryableShortIds.length > 0"
             size="xs"
@@ -493,14 +505,14 @@ function openFailureDetailsPopover() {
             {{ t('organize.actions.retryFailedCount', { count: latestRetryableShortIds.length }) }}
           </UButton>
           <UButton
-            v-if="latestFailedItems.length > 0"
+            v-if="latestFailedItems.length > 0 || Boolean(state?.lastError)"
             size="xs"
             color="neutral"
             variant="ghost"
             :icon="icons.reveal"
             block
             class="justify-start gap-1.5 px-2 py-1"
-            @click="openFailureDetailsPopover"
+            @click="openFailureDetails"
           >
             {{ t('organize.actions.viewDetails') }}
           </UButton>
@@ -533,8 +545,9 @@ function openFailureDetailsPopover() {
         </div>
       </template>
 
-      <!-- 运行详情 Popover（所有状态均可打开查看） -->
+      <!-- 模型与排期 Popover（右栏已展示整理概览时隐藏，审校态与窄屏抽屉内按需唤起） -->
       <UPopover
+        v-if="!hideStatusPopover"
         v-model:open="statusPopoverOpen"
         :content="{ side: 'top', align: 'start', sideOffset: 6, collisionPadding: 12 }"
       >
@@ -542,7 +555,7 @@ function openFailureDetailsPopover() {
           size="xs"
           color="neutral"
           variant="outline"
-          :icon="icons.activity"
+          :icon="icons.sliders"
           :trailing-icon="statusPopoverOpen ? icons.chevronDown : icons.chevronUp"
           :aria-expanded="statusPopoverOpen"
           :ui="{ trailingIcon: 'ms-auto' }"
@@ -554,7 +567,6 @@ function openFailureDetailsPopover() {
 
         <template #content>
           <OrganizeStatusPopover
-            v-model:failed-details-open="failedDetailsOpen"
             :state="state"
             :organize-model="organizeModel"
             :has-chat-model="hasChatModel"
@@ -564,12 +576,8 @@ function openFailureDetailsPopover() {
             :queued-count="queuedCount"
             :schedule-items="scheduleItems"
             :progress-percent="progressPercent"
-            :latest-failed-items="latestFailedItems"
-            :latest-retryable-short-ids="latestRetryableShortIds"
-            :retry-failed-busy="retryFailedBusy"
-            :retry-failed-disabled="retryFailedDisabled"
             @close="statusPopoverOpen = false"
-            @retry-failed="emit('retryFailed')"
+            @open-tasks="emit('openTasks')"
           />
         </template>
       </UPopover>

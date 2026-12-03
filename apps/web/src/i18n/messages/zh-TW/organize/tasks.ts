@@ -80,7 +80,6 @@ export const zhTWOrganizeTasksMessages = {
   'organize.tasks.noEmbeddingModel': '尚未啟用嵌入模型',
   'organize.tasks.routingLink': '功能選用',
   'organize.tasks.historySectionAria': '近期紀錄',
-  'organize.tasks.historyHeading': '近期紀錄（{count}）',
   'organize.tasks.clearHistory': '清空紀錄',
   'organize.tasks.retriedTag': '已重試',
   'organize.tasks.rerun': '重新發起',
