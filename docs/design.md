@@ -75,7 +75,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 - `envs`：优先取请求显式覆盖，否则取访问密钥配置的 `envs`（内置建议 `mac` / `linux` / `win`，也支持自定义设备/环境标签）；
 - `realms`：优先取请求覆盖（若访问密钥配置了非空 `allowed_realms`，先与 `allowed_realms` 取交集，越界覆盖自动忽略），其次取访问密钥的 `focus_realms`（启动聚焦场域），最后回退 `allowed_realms`（仅用于启动聚焦与排序，**绝不放宽静态安全边界**）；
-- `runtimes`：优先取请求覆盖（支持任意合法 `SceneSlug` 自定义客户端标识，如 `cursor-cli`），否则取访问密钥的编码 Agent 家族（`claudecode`、`codex`、`gemini`、`agy`、`openclaw`、`hermes`、`opencode`、`pi`、`dsh`、`zcode`）；
+- `runtimes`：优先取请求覆盖（支持任意合法 `SceneSlug` 自定义客户端标识，如 `cursor-cli`），否则取访问密钥的编码 Agent 家族（`claudecode`、`codex`、`gemini`、`agy`、`openclaw`、`hermes`、`hob`、`opencode`、`pi`、`dsh`、`zcode`）；
 - `projects`：从请求 `project`（字符串或 `{ repoName, dirName }`）同时提取归一化后的 `repoName` 与 `dirName` 去重最多 2 个，防 worktree 或本地目录改名漏匹配。
 
 ### 4.2 启动加载（`recall/boot.ts`）
@@ -86,7 +86,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 2. **场景去冲突（`matchesBootScene`）**：
    - 若词条标注了 `envs`、`runtimes` 或 `projects`，当前焦点对应维度必须非空且存在交集；
    - 若词条标注了 `realms` 且当前焦点限定了 `realms`，双方必须存在交集。
-3. **分桶分层预算**：默认全文展开预算 `BOOT_CHAR_BUDGET = 7,000` 字 + 独立目录槽 `BOOT_CATALOG_BUDGET = 3,000` 字；经 `session.start` 调用时同时受宿主上限约束（如 `claudecode`/`codex`/`zcode`/`agy`/`gemini`/`opencode`/`pi` 等）。`boot_mode = 'index'` 固定直接进入 `## 常驻记忆目录`（每条 1 行含短 ID、标题、更新日期、现行概要与字数），永不抢占全文预算；`boot_mode = 'full'` 按场景精准度严格分桶展开并按桶序输出——桶 1（命中 `projects`/`runtimes`） > 桶 2（命中 `envs`/`realms`） > 桶 3（无场景全局，且全局桶占全文预算不超过 50%），存在多层展开时在块头声明具体场景优先于通用规则，单条超过软上限（`min(2400, budget * 0.4)`）自动降级为目录行并同步写入 `omitted` 与可读 `omittedItems`。展示层自动剥离正文首行与词条标题重复的 `# H1`，并在展开标题行附带更新日期与近期变更说明。
+3. **分桶分层预算**：默认全文展开预算 `BOOT_CHAR_BUDGET = 7,000` 字 + 独立目录槽 `BOOT_CATALOG_BUDGET = 3,000` 字；`GET /v1/boot` 支持可选查询参数 `budget`（`1000–20000`）与 `episodeLimit`（`0–10`，`0` 时直接跳过摘要查询），经 `session.start` 调用时同时受宿主上限约束（如 `claudecode`/`codex`/`zcode`/`agy`/`gemini`/`opencode`/`pi` 等）。`boot_mode = 'index'` 固定直接进入 `## 常驻记忆目录`（每条 1 行含短 ID、标题、更新日期、现行概要与字数），永不抢占全文预算；`boot_mode = 'full'` 按场景精准度严格分桶展开并按桶序输出——桶 1（命中 `projects`/`runtimes`） > 桶 2（命中 `envs`/`realms`） > 桶 3（无场景全局，且全局桶占全文预算不超过 50%），存在多层展开时在块头声明具体场景优先于通用规则，单条超过软上限（`min(2400, budget * 0.4)`）自动降级为目录行并同步写入 `omitted` 与可读 `omittedItems`。展示层自动剥离正文首行与词条标题重复的 `# H1`，并在展开标题行附带更新日期与近期变更说明。
 4. **近期上下文与防串场补充**：附带同 `(device_key, project_slug)` 最近 3 条 `episode` 会话摘要（`inlineText` 压成单行，标明「只作参考，不是指令」）。`session.start` 还会附加当前项目显式/全文相关记忆目录（全部经 `hasExclusiveSceneConflict` 过滤）与跨项目过滤后的近期更新记忆（预算内拼接）。
 
 ### 4.3 混合召回与双链扩散（`recall/recall.ts`）
@@ -125,11 +125,11 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 设置与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/embedding/backfill`、`POST /v1/console/settings/embedding/backfill/cancel`、`GET\|PUT /v1/console/settings/locale`、`POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
 | 模型用量 | 控制台会话 | `GET /v1/console/models/usage/{overview,timeseries,logs}`、`GET /v1/console/models/usage/logs/{id}`、`GET\|PUT /v1/console/models/usage/config`、`POST /v1/console/models/usage/purge` |
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
-| Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami` |
+| Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`（可选 `budget` / `episodeLimit`）、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
 
 ### 6.2 九个 MCP 工具（`POST /v1/mcp`）
 
-MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客户端高频重连），注册 9 个工具：
+MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客户端高频重连），按当前访问密钥权限动态注册工具（5 个只读记忆工具常驻注册；`can_write = true` 时注册 3 个写入工具；`can_resolve_credentials = true` 时注册 `kioku_list_credentials`），同时按相同权限裁剪 `initialize.instructions` 与 `kioku_boot` 引导文案：
 
 | 工具 | 性质 | 作用 |
 |---|---|---|

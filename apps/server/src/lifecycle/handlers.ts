@@ -62,7 +62,10 @@ export async function handleLifecycleEvent(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<LifecycleEventResponse> {
   if (event.event === 'session.start') {
-    const guidance = getGuidance(locale)
+    const guidance = getGuidance(locale, {
+      canResolveCredentials: key.canResolveCredentials,
+      canWrite: key.canWrite,
+    })
     const effectiveRuntime = event.runtime ?? key.runtimeFamily
     const limit = HOST_CONTEXT_LIMIT[effectiveRuntime] ?? HOST_CONTEXT_LIMIT[key.runtimeFamily]
     const budget = Math.min(

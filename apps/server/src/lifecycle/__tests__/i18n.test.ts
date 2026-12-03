@@ -1,10 +1,12 @@
 import type { BootResponse, RecallCandidate, RecentEntry, SessionSummary } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
+import type { Db } from '../../db/client'
+import type { Deps, KeyPrincipal } from '../../http/env'
 import { formatBootBlock, formatRecentBlock, formatSummaryBlock } from '../../recall/boot'
 import { computeSceneDelta, formatRecallBlock } from '../../recall/recall'
 import { titleSuffix } from '../../recall/text'
-import { formatProjectCatalog } from '../handlers'
+import { formatProjectCatalog, handleLifecycleEvent } from '../handlers'
 import { getGuidance, GUIDANCE, isTrivialRecallPrompt } from '../lifecycle'
 
 const SAMPLE_BOOT: BootResponse = {
@@ -88,6 +90,122 @@ describe('在场引擎与生命周期三语本地化', () => {
     expect(en).toContain('kioku_search')
     expect(en).toContain('{{cred:<slug>}}')
     expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('getGuidance 按 canWrite 与 canResolveCredentials 权限在三语下精准裁剪引导行', () => {
+    const expectedNoSecretSnippet = {
+      'zh-CN': '禁在记忆中明文写入密码、令牌或密钥',
+      'zh-TW': '禁在記憶中明文寫入密碼、權杖或金鑰',
+      en: 'never write plaintext passwords, tokens, or keys',
+    } as const
+
+    for (const locale of ['zh-CN', 'zh-TW', 'en'] as const) {
+      const full = getGuidance(locale)
+      expect(full).toBe(getGuidance(locale, { canWrite: true, canResolveCredentials: true }))
+      expect(full).toContain('kioku_search')
+      expect(full).toContain('kioku_create')
+      expect(full).toContain('kioku_update')
+      expect(full).toContain('kioku_history')
+      expect(full).toContain('kioku_list_credentials')
+      expect(full).toContain('kioku run')
+
+      const noCred = getGuidance(locale, { canWrite: true, canResolveCredentials: false })
+      expect(noCred).toContain('kioku_search')
+      expect(noCred).toContain('kioku_create')
+      expect(noCred).toContain('kioku_update')
+      expect(noCred).toContain('kioku_history')
+      expect(noCred).toContain(expectedNoSecretSnippet[locale])
+      expect(noCred).not.toContain('kioku_list_credentials')
+      expect(noCred).not.toContain('{{cred:')
+      expect(noCred).not.toContain('kioku run')
+
+      const readWithCred = getGuidance(locale, { canWrite: false, canResolveCredentials: true })
+      expect(readWithCred).toContain('kioku_search')
+      expect(readWithCred).toContain('kioku_get')
+      expect(readWithCred).toContain('kioku_history')
+      expect(readWithCred).not.toContain('kioku_create')
+      expect(readWithCred).not.toContain('kioku_update')
+      expect(readWithCred).not.toContain('change_summary')
+      expect(readWithCred).not.toContain('{{cred:')
+      expect(readWithCred).toContain('kioku_list_credentials')
+      expect(readWithCred).toContain('kioku run')
+
+      const readOnly = getGuidance(locale, { canWrite: false, canResolveCredentials: false })
+      expect(readOnly).toContain('kioku_search')
+      expect(readOnly).toContain('kioku_browse')
+      expect(readOnly).toContain('kioku_get')
+      expect(readOnly).toContain('kioku_history')
+      expect(readOnly).not.toContain('kioku_create')
+      expect(readOnly).not.toContain('kioku_update')
+      expect(readOnly).not.toContain('kioku_list_credentials')
+      expect(readOnly).not.toContain('{{cred:')
+      expect(readOnly).not.toContain('kioku run')
+
+      if (locale === 'en') {
+        for (const text of [full, noCred, readWithCred, readOnly]) {
+          expect(text).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+      }
+    }
+  })
+
+  it('session.start 对 hob 运行时返回 return_value 并透传密钥权限裁剪引导文案', async () => {
+    const emptyQueryResult = Object.assign(Promise.resolve([]), {
+      limit: () => Promise.resolve([]),
+    })
+    const emptyDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => emptyQueryResult,
+          }),
+        }),
+      }),
+    } as unknown as Db
+    const deps = { db: emptyDb, masterKey: null, jobs: null, cookieSecure: false } as Deps
+
+    const hobReadOnlyKey: KeyPrincipal = {
+      kind: 'key',
+      keyId: '00000000-0000-4000-8000-000000000021',
+      name: 'Hob Readonly',
+      prefix: 'kk_hob001',
+      runtimeFamily: 'hob',
+      envs: [],
+      allowedRealms: ['work'],
+      focusRealms: null,
+      canWrite: false,
+      canResolveCredentials: false,
+    }
+    const readOnlyRes = await handleLifecycleEvent(
+      deps,
+      hobReadOnlyKey,
+      { event: 'session.start', sessionId: 'sess-hob-1' },
+      'en',
+    )
+    expect(readOnlyRes.hostOutput).toEqual({
+      mode: 'return_value',
+      value: {
+        context: getGuidance('en', { canWrite: false, canResolveCredentials: false }),
+      },
+    })
+
+    const hobWriteNoCredKey: KeyPrincipal = {
+      ...hobReadOnlyKey,
+      canWrite: true,
+      canResolveCredentials: false,
+    }
+    const writeNoCredRes = await handleLifecycleEvent(
+      deps,
+      hobWriteNoCredKey,
+      { event: 'session.start', sessionId: 'sess-hob-2' },
+      'zh-CN',
+    )
+    expect(writeNoCredRes.hostOutput).toEqual({
+      mode: 'return_value',
+      value: {
+        context: getGuidance('zh-CN', { canWrite: true, canResolveCredentials: false }),
+      },
+    })
   })
 
   it('isTrivialRecallPrompt 识别全部繁体中文寒暄与确认短语，不误拦真实查询', () => {

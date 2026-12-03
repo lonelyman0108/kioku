@@ -1,9 +1,12 @@
 import { createRoute } from '@hono/zod-openapi'
-import { ErrorResponse, WhoAmIResponse } from '@kioku/contracts'
+import { ErrorResponse, normalizeSlugList, WhoAmIResponse } from '@kioku/contracts'
+import { and, eq, sql, type SQL } from 'drizzle-orm'
 
+import { readableEntrySql, textArraySql } from '../access/scope'
 import { requireKey } from '../auth/middleware'
-import { accounts } from '../db/schema'
-import type { Deps } from '../http/env'
+import type { Db } from '../db/client'
+import { accounts, dreamSuggestions, entries } from '../db/schema'
+import type { Deps, KeyPrincipal } from '../http/env'
 import { jsonResponse, router } from '../http/openapi'
 import { loadInstanceLocale } from '../i18n'
 
@@ -19,14 +22,46 @@ const route = createRoute({
   },
 })
 
+function proposedRealmsAllowedSql(allowedRealms: readonly string[]): SQL {
+  const allowed = normalizeSlugList(allowedRealms)
+  if (!allowed.length) {
+    return sql`coalesce(cardinality(${dreamSuggestions.proposedRealms}), 0) = 0`
+  }
+  return sql`(coalesce(cardinality(${dreamSuggestions.proposedRealms}), 0) = 0 or ${dreamSuggestions.proposedRealms} <@ ${textArraySql(allowed)})`
+}
+
+// 统计待确认整理建议数量：统一校验关联词条存在、未删且未过期，限定场域时额外校验可读场域与建议场域子集
+export function buildPendingDreamCountCondition(scope: KeyPrincipal): SQL {
+  const parts: SQL[] = [
+    eq(dreamSuggestions.status, 'pending'),
+    sql`cardinality(${dreamSuggestions.entryIds}) > 0`,
+  ]
+  if (scope.allowedRealms !== null) {
+    parts.push(proposedRealmsAllowedSql(scope.allowedRealms))
+  }
+  parts.push(
+    sql`not exists (select 1 from unnest(${dreamSuggestions.entryIds}) as eid(entry_id) where not exists (select 1 from ${entries} where ${entries.id} = eid.entry_id and ${readableEntrySql(scope)}))`,
+  )
+  return and(...parts)!
+}
+
+export async function countPendingDreams(db: Db, scope: KeyPrincipal): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(dreamSuggestions)
+    .where(buildPendingDreamCountCondition(scope))
+  return Number(row?.count ?? 0)
+}
+
 export function whoamiRoutes(deps: Deps) {
   const app = router()
   app.use('/whoami', requireKey(deps))
   return app.openapi(route, async (c) => {
     const key = c.get('key')
-    const [[owner], locale] = await Promise.all([
+    const [[owner], locale, pendingDreamCount] = await Promise.all([
       deps.db.select({ displayName: accounts.displayName }).from(accounts).limit(1),
       loadInstanceLocale(deps.db),
+      countPendingDreams(deps.db, key),
     ])
     return c.json(
       {
@@ -48,6 +83,7 @@ export function whoamiRoutes(deps: Deps) {
           runtimeFamily: key.runtimeFamily,
         },
         locale,
+        pendingDreamCount,
         primaryCircle: {
           slug: 'default',
           name: 'Kioku',

@@ -66,6 +66,14 @@ describe('hostOutput 宿主输出格式兼容', () => {
       mode: 'return_value',
       value: { context: 'ctx' },
     })
+    expect(hostOutput('hob', 'session.start', 'ctx')).toEqual({
+      mode: 'return_value',
+      value: { context: 'ctx' },
+    })
+    expect(hostOutput('hob', 'prompt.submit', 'ctx')).toEqual({
+      mode: 'return_value',
+      value: { context: 'ctx' },
+    })
     expect(hostOutput('claudecode', 'prompt.submit', '   ')).toEqual({
       mode: 'none',
       value: null,

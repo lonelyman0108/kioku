@@ -13,6 +13,7 @@ const STATIC_RUNTIME_NAMES: Partial<Record<RuntimeFamily, string>> = {
   zcode: 'ZCode',
   openclaw: 'OpenClaw',
   hermes: 'Hermes',
+  hob: 'Hob',
 }
 
 const LOCALIZED_RUNTIME_NAME_KEYS: Partial<Record<RuntimeFamily, WebMessageKey>> = {
@@ -31,6 +32,7 @@ const RUNTIME_HINT_KEYS: Record<RuntimeFamily, WebMessageKey> = {
   zcode: 'runtime.hint.cliHooks',
   openclaw: 'runtime.hint.memoryPlugin',
   hermes: 'runtime.hint.memoryPlugin',
+  hob: 'runtime.hint.memoryPlugin',
   mcp: 'runtime.hint.standardMcp',
   generic: 'runtime.hint.generic',
 }

@@ -36,6 +36,7 @@ const AGENT_RUNTIMES = new Set([
   'agy',
   'openclaw',
   'hermes',
+  'hob',
   'opencode',
   'pi',
   'dsh',

@@ -16,7 +16,13 @@ import type { Deps } from '../http/env'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf } from '../i18n'
 import { handleLifecycleEvent } from '../lifecycle/handlers'
-import { compileBoot } from '../recall/boot'
+import {
+  BOOT_CHAR_BUDGET_MAX,
+  BOOT_CHAR_BUDGET_MIN,
+  BOOT_EPISODE_LIMIT_MAX,
+  BOOT_EPISODE_LIMIT_MIN,
+  compileBoot,
+} from '../recall/boot'
 import { recallEntries } from '../recall/recall'
 
 const errors = {
@@ -34,6 +40,25 @@ const lifecycleRoute = createRoute({
   responses: { 200: jsonResponse('宿主输出', LifecycleEventResponse), ...errors },
 })
 
+const DECIMAL_UINT_RE = /^\d+$/
+
+const optionalQueryInt = (min: number, max: number) =>
+  z.preprocess((value) => {
+    if (value === undefined || typeof value === 'number') return value
+    if (typeof value === 'string' && DECIMAL_UINT_RE.test(value)) return Number(value)
+    return Number.NaN
+  }, z.number().int().min(min).max(max).optional())
+
+export const BootQuery = z.object({
+  project: z.string().max(128).optional(),
+  deviceKey: z.string().max(128).optional(),
+  env: SceneSlug.optional(),
+  realm: SceneSlug.optional(),
+  runtime: SceneSlug.optional(),
+  budget: optionalQueryInt(BOOT_CHAR_BUDGET_MIN, BOOT_CHAR_BUDGET_MAX),
+  episodeLimit: optionalQueryInt(BOOT_EPISODE_LIMIT_MIN, BOOT_EPISODE_LIMIT_MAX),
+})
+
 const bootRoute = createRoute({
   method: 'get',
   path: '/boot',
@@ -41,13 +66,7 @@ const bootRoute = createRoute({
   security: [{ bearer: [] }],
   summary: '加载当前终端透镜对应的常驻词条与近期会话摘要',
   request: {
-    query: z.object({
-      project: z.string().max(128).optional(),
-      deviceKey: z.string().max(128).optional(),
-      env: SceneSlug.optional(),
-      realm: SceneSlug.optional(),
-      runtime: SceneSlug.optional(),
-    }),
+    query: BootQuery,
   },
   responses: { 200: jsonResponse('启动加载内容', BootResponse), ...errors },
 })
@@ -87,6 +106,8 @@ export function recallRoutes(deps: Deps) {
       projectSlug,
       locale: localeOf(c),
       ...(query.deviceKey !== undefined ? { deviceKey: query.deviceKey } : {}),
+      ...(query.budget !== undefined ? { budget: query.budget } : {}),
+      ...(query.episodeLimit !== undefined ? { episodeLimit: query.episodeLimit } : {}),
     })
     return c.json(result, 200)
   })

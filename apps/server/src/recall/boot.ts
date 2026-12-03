@@ -29,6 +29,11 @@ import { t } from '../i18n'
 import { clipChars, inlineText, titleSuffix } from './text'
 
 export const BOOT_CHAR_BUDGET = 7_000
+export const BOOT_CHAR_BUDGET_MIN = 1_000
+export const BOOT_CHAR_BUDGET_MAX = 20_000
+export const BOOT_EPISODE_LIMIT_DEFAULT = 3
+export const BOOT_EPISODE_LIMIT_MIN = 0
+export const BOOT_EPISODE_LIMIT_MAX = 10
 export const BOOT_CATALOG_BUDGET = 3_000
 export const BOOT_SINGLE_EXPAND_CAP = 2_400
 export const BOOT_GLOBAL_BUDGET_RATIO = 0.5
@@ -453,7 +458,7 @@ export async function loadRecentEpisodes(
   scope: AccessScope,
   options: { deviceKey?: string; projectSlug?: string; limit?: number } = {},
 ): Promise<SessionSummary[]> {
-  const limit = options.limit ?? 3
+  const limit = options.limit ?? BOOT_EPISODE_LIMIT_DEFAULT
   if (limit <= 0) return []
   const deviceKey = (options.deviceKey ?? '').trim()
   const projectSlug = (options.projectSlug ?? '').trim()
@@ -668,7 +673,7 @@ export async function compileBoot(
   const episodes = await loadRecentEpisodes(db, scope, {
     ...(options.deviceKey !== undefined ? { deviceKey: options.deviceKey } : {}),
     ...(options.projectSlug !== undefined ? { projectSlug: options.projectSlug } : {}),
-    limit: options.episodeLimit ?? 3,
+    limit: options.episodeLimit ?? BOOT_EPISODE_LIMIT_DEFAULT,
   })
 
   return {

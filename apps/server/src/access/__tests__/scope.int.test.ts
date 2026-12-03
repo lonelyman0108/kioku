@@ -53,6 +53,9 @@ describe('场景焦点合成与互斥冲突判定', () => {
     const zcodeInherited = synthesizeFocus(keyScope({ runtimeFamily: 'zcode' }))
     expect(zcodeInherited.runtimes).toEqual(['zcode'])
 
+    const hobInherited = synthesizeFocus(keyScope({ runtimeFamily: 'hob' }))
+    expect(hobInherited.runtimes).toEqual(['hob'])
+
     const overridden = synthesizeFocus(scope, {
       env: 'Server',
       realm: 'Personal',

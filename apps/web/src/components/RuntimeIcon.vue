@@ -62,6 +62,9 @@ const SHAPES: Record<string, IconShape> = {
   zcode: {
     paths: ['M4.5 5H19.5V8.1L10.3 15.9H19.5V19H4.5V15.9L13.7 8.1H4.5V5Z'],
   },
+  hob: {
+    paths: ['M4 4H8V10H16V4H20V20H16V14H8V20H4V4Z'],
+  },
   mcp: {
     fillRule: 'evenodd',
     paths: [

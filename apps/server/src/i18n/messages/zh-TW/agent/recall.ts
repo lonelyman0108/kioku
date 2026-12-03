@@ -1,13 +1,20 @@
 import type { zhCNAgentRecallMessages } from '../../zh-CN/agent/recall'
 
 export const zhTWAgentRecallMessages = {
-  'agent.recall.guidance': [
+  'agent.recall.guidanceBase': [
     'Kioku 是長期記憶：工作階段結束上下文消失，這裡不會。',
     '- 主動查：查歷史決定、約定或偏好用 kioku_search/kioku_browse；<recall> 與目錄僅線索，參照前先 kioku_get（長文先 view="outline" 按 section 讀）。',
+  ].join('\n'),
+  'agent.recall.guidanceWrite': [
     '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create/kioku_update；只維護現行狀態，禁「不再/改用」過渡語；單機專屬設定寫適用機器與前提，避免泛化為全域規則。',
     '- 主對話糾偏：有誤或過寬先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary；歷史查 kioku_history。',
-    '- 憑證：禁明文寫秘密；kioku_list_credentials 查識別碼，正文 {{cred:<識別碼>}}，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
   ].join('\n'),
+  'agent.recall.guidanceCredentials':
+    '- 憑證：禁明文寫秘密；kioku_list_credentials 查識別碼，正文 {{cred:<識別碼>}}，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
+  'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在記憶中明文寫入密碼、權杖或金鑰。',
+  'agent.recall.guidanceReadHistory': '- 查歷史：查看記憶的變更紀錄或歷史版本用 kioku_history。',
+  'agent.recall.guidanceCredentialsReadOnly':
+    '- 憑證：kioku_list_credentials 查識別碼，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
 
   'agent.recall.bootPriorityBanner':
     '> 按場景優先順序由高到低排列：若更具體的專案、環境或場域約定與後文更通用規則衝突，以更具體場景為準。',

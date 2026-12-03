@@ -210,5 +210,81 @@ describe.skipIf(!testDatabaseUrl)(
       )
       expect(deniedToken).toEqual({ status: 'denied' })
     })
+
+    it('支持 hob 运行时的浏览器设备授权全链路并签发 hob 访问密钥', async () => {
+      const app = createTestApp(database, { masterKey: testMasterKey() })
+      const { cookie } = await createOwnerSession(database)
+
+      const authRes = await app.request('/v1/device/authorize', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ runtimeFamily: 'hob', clientName: 'Hob' }),
+      })
+      expect(authRes.status).toBe(201)
+      const auth = DeviceAuthorizeResponse.parse(await authRes.json())
+
+      const lookupRes = await app.request('/v1/device/grants/lookup', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({ userCode: auth.userCode }),
+      })
+      expect(lookupRes.status).toBe(200)
+      const lookup = DeviceGrantLookupResponse.parse(await lookupRes.json())
+      expect(lookup.platforms).toEqual([{ runtimeFamily: 'hob', clientName: 'Hob' }])
+
+      const approveRes = await app.request('/v1/device/grants/approve', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          userCode: auth.userCode,
+          envs: ['mac'],
+          allowedRealms: ['work'],
+          focusRealms: ['work'],
+          canWrite: true,
+          canResolveCredentials: false,
+          items: [{ runtimeFamily: 'hob', keyName: 'Hob Assistant' }],
+        }),
+      })
+      expect(approveRes.status).toBe(200)
+      expect(DeviceGrantApproveResponse.parse(await approveRes.json()).items).toEqual([
+        { runtimeFamily: 'hob', keyName: 'Hob Assistant' },
+      ])
+
+      const [beforePoll] = await database.db.select({ n: count() }).from(apiKeys)
+      expect(beforePoll?.n).toBe(0)
+
+      const tokenRes = await app.request('/v1/device/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceCode: auth.deviceCode }),
+      })
+      expect(tokenRes.status).toBe(200)
+      const tokenBody = DeviceTokenResponse.parse(await tokenRes.json())
+      expect(tokenBody.status).toBe('approved')
+      if (tokenBody.status !== 'approved' || !('key' in tokenBody)) {
+        throw new Error('expected hob approved key')
+      }
+      expect(tokenBody.key).toMatch(/^kioku_/)
+      expect(tokenBody.client).toEqual({
+        slug: 'hob',
+        name: 'Hob Assistant',
+        runtimeFamily: 'hob',
+      })
+
+      const whoamiRes = await app.request('/v1/whoami', {
+        headers: { authorization: `Bearer ${tokenBody.key}` },
+      })
+      expect(whoamiRes.status).toBe(200)
+      const whoami = WhoAmIResponse.parse(await whoamiRes.json())
+      expect(whoami.key.name).toBe('Hob Assistant')
+      expect(whoami.key.runtimeFamily).toBe('hob')
+      expect(whoami.client.runtimeFamily).toBe('hob')
+      expect(whoami.key.envs).toEqual(['mac'])
+      expect(whoami.key.allowedRealms).toEqual(['work'])
+      expect(whoami.key.focusRealms).toEqual(['work'])
+      expect(whoami.key.canWrite).toBe(true)
+      expect(whoami.key.canResolveCredentials).toBe(false)
+      expect(whoami.pendingDreamCount).toBe(0)
+    })
   },
 )
