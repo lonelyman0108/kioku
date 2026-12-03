@@ -12,7 +12,7 @@ import { sameOriginForCookies } from './auth/csrf'
 import { requireConsole } from './auth/middleware'
 import { CredentialService } from './credential/service'
 import { logInternalError } from './db/client'
-import { transientFailure } from './db/probe'
+import { isRuntimeDbTransientError } from './db/probe'
 import { CaptureAbortedError } from './extraction/capture'
 import type { AppEnv, Deps, SetupHost } from './http/env'
 import { router } from './http/openapi'
@@ -106,7 +106,7 @@ function finish(app: App, webDir: string | undefined): void {
       )
     }
     if (err instanceof HTTPException && err.status < 500) return requestError(c, err)
-    if (transientFailure(err) !== null) {
+    if (isRuntimeDbTransientError(err)) {
       logInternalError('数据库连接暂时中断', err)
       return c.json({ error: t(localeOf(c), 'http.dbTransientError') }, 503)
     }
@@ -167,7 +167,11 @@ export function createSetupApp(options: {
 }) {
   const { host, trustedProxies } = options
   const app = shell(() => Promise.resolve(getEnvDefaultLocale()))
-  const needsSetup = () => Promise.resolve(host.database().state === 'missing')
+  const statusNeedsSetup = () => {
+    const state = host.database().state
+    return Promise.resolve(state === 'missing' || (state === 'ready' && host.gate.isOpen))
+  }
+  const dbNeedsSetup = () => Promise.resolve(host.database().state === 'missing')
 
   app.get('/v1/health', (c) => {
     const dbState = host.database().state
@@ -178,8 +182,8 @@ export function createSetupApp(options: {
         )
       : c.json({ status: 'ok', version: VERSION, api: API_GENERATION }, 200)
   })
-  app.route('/v1', setupStatusRoutes(host, needsSetup))
-  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, needsSetup))
+  app.route('/v1', setupStatusRoutes(host, statusNeedsSetup))
+  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, dbNeedsSetup))
   app.all('/v1/*', (c) => {
     const dbState = host.database().state
     const key =

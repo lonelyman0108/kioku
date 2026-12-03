@@ -82,6 +82,7 @@ async function poll(manual: boolean) {
     timer = null
   }
   checking.value = true
+  let networkFailed = false
   try {
     status.value = manual ? await api.retryDatabase() : await api.setupStatus()
     checkError.value = null
@@ -93,11 +94,16 @@ async function poll(manual: boolean) {
       return
     }
   } catch (err) {
-    checkError.value = err instanceof ApiError ? err.message : t('auth.dbUnavailable.checkFailed')
+    if (err instanceof ApiError) {
+      checkError.value = err.message
+    } else {
+      checkError.value = t('auth.dbUnavailable.checkFailed')
+      networkFailed = true
+    }
   } finally {
     checking.value = false
   }
-  if (!unmounted && status.value?.database.state !== 'failed') {
+  if (!unmounted && (status.value?.database.state !== 'failed' || networkFailed)) {
     timer = setTimeout(() => void poll(false), POLL_MS)
   }
 }
@@ -111,7 +117,12 @@ onBeforeUnmount(() => {
 
 <template>
   <EntryFrame :wide="isFailed">
-    <template v-if="isFailed">
+    <p v-if="!status && !checkError" class="flex items-center gap-2 py-2 text-muted" role="status">
+      <UIcon :name="icons.refresh" class="inline-block size-4 shrink-0" aria-hidden="true" />
+      <span>{{ t('common.loading') }}</span>
+    </p>
+
+    <template v-else-if="isFailed">
       <SectionHeading
         :title="t('auth.dbUnavailable.failedTitle')"
         :level="1"

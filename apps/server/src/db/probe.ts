@@ -101,6 +101,27 @@ export function transientFailure(err: unknown): DatabaseFailure | null {
   return null
 }
 
+const DB_EXCLUSIVE_TRANSIENT_CODES = new Set([
+  'CONNECTION_CLOSED',
+  'CONNECTION_ENDED',
+  'CONNECTION_DESTROYED',
+  'CONNECT_TIMEOUT',
+  '53300',
+  '57P01',
+  '57P02',
+  '57P03',
+])
+
+// 运行期 HTTP onError 专用判定：仅识别来自 Drizzle / PostgreSQL 驱动的瞬时断线，避免把上游 HTTP/模型请求断线误报为数据库中断
+export function isRuntimeDbTransientError(err: unknown): boolean {
+  if (err instanceof DrizzleQueryError || err instanceof postgres.PostgresError) {
+    return transientFailure(err) !== null
+  }
+  const code = (err as { code?: unknown } | null)?.code
+  if (typeof code !== 'string') return false
+  return DB_EXCLUSIVE_TRANSIENT_CODES.has(code) || code.startsWith('08')
+}
+
 function pgErrorOf(err: unknown): unknown {
   return err instanceof DrizzleQueryError ? err.cause : err
 }
@@ -263,27 +284,35 @@ async function gatherFacts(
   const [priv] = await client<
     {
       canCreateDb: boolean
-      canCreatePublic: boolean
-      canCreateDrizzle: boolean | null
-      canCreatePgboss: boolean | null
+      canUsePublic: boolean
+      canUseDrizzle: boolean | null
+      canUsePgboss: boolean | null
     }[]
   >`
     select
       has_database_privilege(current_database(), 'CREATE') as "canCreateDb",
-      coalesce(has_schema_privilege(to_regnamespace('public'), 'CREATE'), false) as "canCreatePublic",
-      has_schema_privilege(to_regnamespace('drizzle'), 'CREATE') as "canCreateDrizzle",
-      has_schema_privilege(to_regnamespace('pgboss'), 'CREATE') as "canCreatePgboss"`
-  const canUseDrizzle = priv
-    ? priv.canCreateDrizzle === null
-      ? priv.canCreateDb
-      : priv.canCreateDrizzle
+      coalesce(
+        has_schema_privilege(to_regnamespace('public'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('public'), 'CREATE'),
+        false
+      ) as "canUsePublic",
+      case
+        when to_regnamespace('drizzle') is null then null
+        else has_schema_privilege(to_regnamespace('drizzle'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('drizzle'), 'CREATE')
+      end as "canUseDrizzle",
+      case
+        when to_regnamespace('pgboss') is null then null
+        else has_schema_privilege(to_regnamespace('pgboss'), 'USAGE')
+          and has_schema_privilege(to_regnamespace('pgboss'), 'CREATE')
+      end as "canUsePgboss"`
+  // drizzle 迁移无条件执行 CREATE SCHEMA IF NOT EXISTS "drizzle"，即使 schema 已存在也会检查库级 CREATE 权限
+  const writable = priv
+    ? priv.canCreateDb &&
+      priv.canUsePublic &&
+      (priv.canUseDrizzle ?? true) &&
+      (priv.canUsePgboss ?? true)
     : true
-  const canUsePgboss = priv
-    ? priv.canCreatePgboss === null
-      ? priv.canCreateDb
-      : priv.canCreatePgboss
-    : true
-  const writable = priv ? priv.canCreatePublic && canUseDrizzle && canUsePgboss : true
   return {
     role,
     extensions,

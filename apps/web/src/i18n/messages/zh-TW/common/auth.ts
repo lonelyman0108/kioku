@@ -77,7 +77,7 @@ export const zhTWCommonAuthMessages = {
   'setup.problemHint.insufficient_privilege':
     '資料庫中已有其他角色建立的資料表，目前角色無權讀取。改用這些資料表的擁有者連線，或改用專用資料庫。',
   'setup.problemHint.insufficient_write_privilege':
-    'PostgreSQL 15+ 預設不授予一般角色建模式或 public 建表權限。以超級使用者執行 ALTER DATABASE {database} OWNER TO {role} 後再重試。',
+    'PostgreSQL 15+ 預設不授予一般角色建模式或 public 建表權限。以超級使用者執行 ALTER DATABASE {database} OWNER TO {role}（若 public 非庫擁有者所有，另執行 GRANT USAGE, CREATE ON SCHEMA public TO {role}）後再重試。',
   'setup.problemHint.inspect_failed': '原因見服務日誌。',
   'setup.problemHint.master_key_missing':
     '資料庫中已有加密憑證或模型介面金鑰，但未設定 KIOKU_MASTER_KEY。補上主金鑰後重啟服務。',
@@ -126,6 +126,7 @@ export const zhTWCommonAuthMessages = {
   'auth.login.failed': '登入失敗',
 
   'auth.setup.title': '初始化',
+  'auth.setup.stepsAria': '初始化步驟',
   'auth.setup.stepDatabase': '1 資料庫',
   'auth.setup.stepAdmin': '2 帳號',
   'auth.setup.stepAdminSkipped': '2 已有帳號',

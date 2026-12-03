@@ -132,7 +132,7 @@ docker compose exec db pg_dump -U postgres -Fc kioku > ~/kioku-backup/kioku-$(da
 
 ### Upgrading
 
-Take a full database backup before upgrading, then switch image tags. Forward migrations run automatically on startup. Migrations are forward-only: an older server image refuses to start against a database containing unknown newer migrations. In addition, the flat V2 baseline (`0000_baseline`) is incompatible with legacy pre-baseline schemas and requires initializing against an empty database.
+Take a full database backup before upgrading, then switch image tags. Forward migrations run automatically on startup. Migrations are forward-only: an older server image enters read-only diagnostic mode (`state = 'failed'`, `/v1/health` returns `503`) against a database containing unknown newer migrations. In addition, the flat V2 baseline (`0000_baseline`) is incompatible with legacy pre-baseline schemas and requires initializing against an empty database.
 
 If you track mutable tags like `latest`, record the current version from `http://<host>:18920/v1/health` first. When tracking `edge`, record the running image commit:
 
@@ -171,7 +171,7 @@ Because single-owner instances have a small ciphertext footprint, master key rot
 2. Restart the service (`docker compose up -d`). Before accepting traffic, Kioku re-wraps every data key sealed under the previous master key with the new master key and logs the rotation summary.
 3. Confirm startup succeeded and `kioku-ctl status` reports healthy, then remove `KIOKU_MASTER_KEY_PREVIOUS` from `.env`, restart once more, and store the new master key securely offline.
 
-Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes causes startup verification to fail fast and instruct keeping `KIOKU_MASTER_KEY_PREVIOUS`.
+Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes places the server in read-only diagnostic mode (`state = 'failed'`, `/v1/health` returns `503`) and instructs keeping `KIOKU_MASTER_KEY_PREVIOUS`.
 
 ## Configuration Reference
 

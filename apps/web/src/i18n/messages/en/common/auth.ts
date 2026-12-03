@@ -83,7 +83,7 @@ export const enCommonAuthMessages = {
   'setup.problemHint.insufficient_privilege':
     'Tables owned by another role exist in this database. Connect as their owner or use a dedicated database.',
   'setup.problemHint.insufficient_write_privilege':
-    'PostgreSQL 15+ revokes public CREATE by default. Run ALTER DATABASE {database} OWNER TO {role} as a superuser and retry.',
+    'PostgreSQL 15+ revokes public CREATE by default. Run ALTER DATABASE {database} OWNER TO {role} as a superuser (and GRANT USAGE, CREATE ON SCHEMA public TO {role} if public is not owned by the database owner), then retry.',
   'setup.problemHint.inspect_failed': 'See server logs for details.',
   'setup.problemHint.master_key_missing':
     'Database contains encrypted credentials or provider API keys, but KIOKU_MASTER_KEY is unset. Configure it and restart.',
@@ -133,6 +133,7 @@ export const enCommonAuthMessages = {
   'auth.login.failed': 'Sign in failed',
 
   'auth.setup.title': 'Setup',
+  'auth.setup.stepsAria': 'Setup steps',
   'auth.setup.stepDatabase': '1 Database',
   'auth.setup.stepAdmin': '2 Account',
   'auth.setup.stepAdminSkipped': '2 Existing account',
@@ -278,7 +279,7 @@ export const enCommonAuthMessages = {
     'The configured database did not pass startup checks. Read-only diagnostics are shown while API endpoints remain paused. Fix the blocked items below, then check again or restart.',
   'auth.dbUnavailable.troubleshoot':
     'If this persists, check whether the database is running. {hint}',
-  'auth.dbUnavailable.failedTroubleshoot': 'To change the database configuration, {hint}',
+  'auth.dbUnavailable.failedTroubleshoot': 'To change the database configuration: {hint}',
   'auth.dbUnavailable.recheck': 'Check again',
   'auth.dbUnavailable.checkFailed':
     'Connection check failed; the server is not responding. Retrying automatically.',

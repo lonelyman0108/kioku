@@ -1,9 +1,16 @@
+import { DrizzleQueryError } from 'drizzle-orm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../app'
 import type { Config } from '../config'
 import { MasterKeyError } from '../crypto/rotation'
-import { invalidUrlCheck, probeDatabase, problemsOf, summarize } from '../db/probe'
+import {
+  invalidUrlCheck,
+  isRuntimeDbTransientError,
+  probeDatabase,
+  problemsOf,
+  summarize,
+} from '../db/probe'
 import { startRuntime, type Runtime } from '../runtime'
 import { StartupError, type Service } from '../service'
 
@@ -277,8 +284,71 @@ describe('数据库探针与只读诊断启动状态机', () => {
     expect(runtime.state()).toBe('ready')
   })
 
-  it('运行中遇到瞬时数据库断线返回 HTTP 503，普通未知错误仍返回 500', async () => {
+  it('慢速探测结束后才开始计算冷却，防止超时期间绕过重检节流', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    let probeCalls = 0
+    const failedResult = {
+      failure: null,
+      role: { name: 'kioku', superuser: false },
+      extensions: [
+        { name: 'vector' as const, state: 'available' as const },
+        { name: 'zhparser' as const, state: 'installed' as const },
+      ],
+      existing: 'empty' as const,
+      accounts: null,
+      unrelatedTables: 0,
+      writable: true,
+      problems: [{ code: 'extension_not_installed' as const, extension: 'vector' as const }],
+      ready: false,
+    }
+    const runtime = await startRuntime(
+      baseConfig({
+        url: 'postgres://kioku:pass@127.0.0.1:5432/kioku',
+        source: 'env',
+      }),
+      {
+        log: () => {},
+        recheckCooldownMs: 60,
+        probe: async () => {
+          probeCalls += 1
+          if (probeCalls === 2) {
+            await new Promise((resolve) => setTimeout(resolve, 80))
+          }
+          return failedResult
+        },
+        start: async () => fakeService(1),
+      },
+    )
+    runtimes.push(runtime)
+    expect(probeCalls).toBe(1)
+
+    await runtime.fetch(new Request('http://127.0.0.1/v1/setup/database/retry', { method: 'POST' }))
+    expect(probeCalls).toBe(2)
+
+    // 紧接着立即再次调用，即使上一次探测耗时 80ms > 60ms，也仍应命中结束后的冷却期
+    await runtime.fetch(new Request('http://127.0.0.1/v1/setup/database/retry', { method: 'POST' }))
+    expect(probeCalls).toBe(2)
+  })
+
+  it('运行中遇到瞬时数据库断线返回 HTTP 503，上游 HTTP 网络错误与未知错误仍返回 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(
+      isRuntimeDbTransientError(
+        new DrizzleQueryError(
+          'select 1',
+          [],
+          Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+        ),
+      ),
+    ).toBe(true)
+    expect(
+      isRuntimeDbTransientError(
+        new TypeError('fetch failed', {
+          cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+        }),
+      ),
+    ).toBe(false)
+
     const makeBrokenDb = (makeError: () => Error) => {
       const query = () => {
         const exec = () => Promise.reject(makeError())
@@ -298,8 +368,13 @@ describe('数据库探针与只读诊断启动状态机', () => {
     }
 
     const appTransient = createApp({
-      db: makeBrokenDb(() =>
-        Object.assign(new Error('connection closed'), { code: '57P01' }),
+      db: makeBrokenDb(
+        () =>
+          new DrizzleQueryError(
+            'select count(*) from accounts',
+            [],
+            Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+          ),
       ) as unknown as Parameters<typeof createApp>[0]['db'],
       cookieSecure: false,
       masterKey: null,
@@ -312,6 +387,22 @@ describe('数据库探针与只读诊断启动状态机', () => {
     const body503 = (await res503.json()) as { error: string; code?: string }
     expect(body503.error).toContain('数据库连接暂时中断')
     expect(body503.code).toBeUndefined()
+
+    const appFetchError = createApp({
+      db: makeBrokenDb(
+        () =>
+          new TypeError('fetch failed', {
+            cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+          }),
+      ) as unknown as Parameters<typeof createApp>[0]['db'],
+      cookieSecure: false,
+      masterKey: null,
+      jobs: null,
+    })
+    const resFetch500 = await appFetchError.request('/v1/setup/status', {
+      headers: { 'accept-language': 'zh-CN' },
+    })
+    expect(resFetch500.status).toBe(500)
 
     const app500 = createApp({
       db: makeBrokenDb(() => new Error('unexpected bug')) as unknown as Parameters<

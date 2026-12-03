@@ -2,12 +2,11 @@ import { serve } from '@hono/node-server'
 
 import { loadConfig } from './config'
 import { logInternalError } from './db/client'
-import { FatalStartupError, startRuntime } from './runtime'
+import { startRuntime } from './runtime'
 
 const config = loadConfig()
 const runtime = await startRuntime(config).catch((err: unknown) => {
-  if (err instanceof FatalStartupError) console.error(`拒绝启动：${err.message}`)
-  else logInternalError('启动失败', err)
+  logInternalError('启动失败', err)
   process.exit(1)
 })
 

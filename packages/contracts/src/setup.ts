@@ -298,14 +298,15 @@ function decodeComponent(value: string): string | null {
 
 function parseRawPostgresUrl(raw: string): ParsedPostgresUrl | null {
   const trimmed = raw.trim()
-  if (!trimmed || /[\s\p{Cc}]/u.test(trimmed)) return null
+  if (!trimmed || /[\s\p{Cc}]/u.test(trimmed) || trimmed.includes('#')) return null
   const scheme = /^postgres(?:ql)?:\/\//i.exec(trimmed)
   if (!scheme) return null
 
-  const withoutHash = trimmed.slice(scheme[0].length).split('#', 1)[0] ?? ''
-  const qIdx = withoutHash.indexOf('?')
-  const beforeQuery = qIdx === -1 ? withoutHash : withoutHash.slice(0, qIdx)
-  const queryStr = qIdx === -1 ? '' : withoutHash.slice(qIdx + 1)
+  const restAfterScheme = trimmed.slice(scheme[0].length)
+  const qIdx = restAfterScheme.indexOf('?')
+  const beforeQuery = qIdx === -1 ? restAfterScheme : restAfterScheme.slice(0, qIdx)
+  const queryStr = qIdx === -1 ? '' : restAfterScheme.slice(qIdx + 1)
+  if (queryStr.includes('@')) return null
 
   const slashIdx = beforeQuery.indexOf('/')
   const authority = slashIdx === -1 ? beforeQuery : beforeQuery.slice(0, slashIdx)
@@ -337,6 +338,7 @@ function parseRawPostgresUrl(raw: string): ParsedPostgresUrl | null {
     const closeIdx = hostport.indexOf(']')
     if (closeIdx === -1) return null
     host = hostport.slice(1, closeIdx)
+    if (!host.includes(':') || !/^[0-9A-Fa-f:.%]+$/.test(host)) return null
     const rest = hostport.slice(closeIdx + 1)
     if (rest) {
       if (!rest.startsWith(':')) return null
@@ -365,23 +367,31 @@ function parseRawPostgresUrl(raw: string): ParsedPostgresUrl | null {
   const database = decodeComponent(rawPath)
   if (database === null) return null
 
-  let sslRaw = ''
+  let sslModeRaw = ''
+  let sslParamRaw = ''
   if (queryStr) {
     for (const pair of queryStr.split('&')) {
       if (!pair) continue
       const eqIdx = pair.indexOf('=')
       const key = (eqIdx === -1 ? pair : pair.slice(0, eqIdx)).toLowerCase()
-      if (key === 'sslmode') {
+      if (key === 'sslmode' || key === 'ssl') {
         const val = decodeComponent(eqIdx === -1 ? '' : pair.slice(eqIdx + 1))
         if (val === null) return null
-        sslRaw = val.trim().toLowerCase()
+        const normalized = val.trim().toLowerCase()
+        if (key === 'sslmode') sslModeRaw = normalized
+        else sslParamRaw = normalized
       }
     }
   }
+  const sslRaw = sslModeRaw || sslParamRaw
   const ssl: DatabaseSslMode =
     sslRaw === 'verify-full' || sslRaw === 'verify-ca'
       ? 'verify-full'
-      : sslRaw === 'require' || sslRaw === 'prefer' || sslRaw === 'no-verify'
+      : sslRaw === 'require' ||
+          sslRaw === 'prefer' ||
+          sslRaw === 'no-verify' ||
+          sslRaw === 'true' ||
+          sslRaw === '1'
         ? 'require'
         : 'disable'
 

@@ -104,12 +104,16 @@ const readySummary = computed(() =>
 
 watch(connection, () => {
   check.value = null
+  error.value = null
 })
 
 watch([mode, step], () => {
   showConnectionPassword.value = false
   showProvisionPassword.value = false
   showAdminPassword.value = false
+  connection.password = ''
+  provision.password = ''
+  check.value = null
   error.value = null
   provisionFallback.value = null
   pasteBoxOpen.value = false
@@ -138,6 +142,14 @@ async function loadStatus() {
 
 onMounted(loadStatus)
 
+function togglePasteBox() {
+  pasteBoxOpen.value = !pasteBoxOpen.value
+  if (!pasteBoxOpen.value) {
+    pasteUrl.value = ''
+    pasteFeedback.value = null
+  }
+}
+
 function applyPasteUrl() {
   const parsed = parseDatabaseConnectionUrl(pasteUrl.value)
   if (!parsed) {
@@ -164,6 +176,7 @@ function switchProvisionToFill() {
   const nextSsl = provision.ssl
   const nextDatabase = provision.database
   const nextUsername = fallback === 'not_superuser' ? provision.username : provision.role
+  provision.password = ''
   mode.value = 'fill'
   connection.host = nextHost
   connection.port = nextPort
@@ -302,8 +315,11 @@ async function submitAdmin() {
   <EntryFrame :wide="step === 'database'">
     <SectionHeading :title="t('auth.setup.title')" :level="1">
       <template #actions>
-        <ol class="steps">
-          <li :class="{ on: step === 'database', done: step === 'admin' }">
+        <ol class="steps" :aria-label="t('auth.setup.stepsAria')">
+          <li
+            :class="{ on: step === 'database', done: step === 'admin' }"
+            :aria-current="step === 'database' ? 'step' : undefined"
+          >
             <UIcon
               :name="step === 'admin' ? icons.checkCircle : icons.database"
               class="k-icon-14 step-icon"
@@ -311,7 +327,10 @@ async function submitAdmin() {
             />
             <span>{{ t('auth.setup.stepDatabase') }}</span>
           </li>
-          <li :class="{ on: step === 'admin', skipped: hitsExistingAccounts }">
+          <li
+            :class="{ on: step === 'admin', skipped: hitsExistingAccounts }"
+            :aria-current="step === 'admin' ? 'step' : undefined"
+          >
             <UIcon :name="icons.account" class="k-icon-14 step-icon" aria-hidden="true" />
             <span>{{
               hitsExistingAccounts ? t('auth.setup.stepAdminSkipped') : t('auth.setup.stepAdmin')
@@ -360,7 +379,7 @@ async function submitAdmin() {
             variant="outline"
             :icon="icons.linkChain"
             :aria-expanded="pasteBoxOpen"
-            @click="pasteBoxOpen = !pasteBoxOpen"
+            @click="togglePasteBox"
           >
             {{ t('auth.setup.pasteUrlToggle') }}
           </UButton>
@@ -410,7 +429,15 @@ async function submitAdmin() {
               <UInput v-model="connection.host" class="w-full" autocomplete="off" required />
             </UFormField>
             <UFormField :label="t('setup.fact.port')">
-              <UInput v-model.number="connection.port" type="number" class="w-full" required />
+              <UInput
+                v-model.number="connection.port"
+                type="number"
+                min="1"
+                max="65535"
+                step="1"
+                class="w-full"
+                required
+              />
             </UFormField>
             <UFormField :label="t('setup.fact.database')">
               <UInput v-model="connection.database" class="w-full" autocomplete="off" required />
@@ -483,7 +510,15 @@ async function submitAdmin() {
               <UInput v-model="provision.host" class="w-full" autocomplete="off" required />
             </UFormField>
             <UFormField :label="t('setup.fact.port')">
-              <UInput v-model.number="provision.port" type="number" class="w-full" required />
+              <UInput
+                v-model.number="provision.port"
+                type="number"
+                min="1"
+                max="65535"
+                step="1"
+                class="w-full"
+                required
+              />
             </UFormField>
             <UFormField :label="t('setup.fact.ssl')">
               <USelect v-model="provision.ssl" :items="SSL_MODE_ITEMS" class="w-full" />
@@ -497,7 +532,7 @@ async function submitAdmin() {
                   v-model="provision.password"
                   :type="showProvisionPassword ? 'text' : 'password'"
                   class="min-w-0 flex-1"
-                  autocomplete="off"
+                  autocomplete="new-password"
                 />
                 <UButton
                   type="button"

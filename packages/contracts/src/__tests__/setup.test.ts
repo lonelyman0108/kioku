@@ -17,6 +17,9 @@ describe('数据库连接串解析与启动状态契约', () => {
     expect(isValidPostgresUrl('not-a-url')).toBe(false)
     expect(isValidPostgresUrl('http://127.0.0.1:5432/kioku')).toBe(false)
     expect(isValidPostgresUrl('postgres://kioku:p@ss@127.0.0.1:5432/kioku')).toBe(false)
+    expect(isValidPostgresUrl('postgres://kioku:1234#abc@127.0.0.1:5432/kioku')).toBe(false)
+    expect(isValidPostgresUrl('postgres://kioku:1234?abc@127.0.0.1:5432/kioku')).toBe(false)
+    expect(isValidPostgresUrl('postgres://kioku:secret@[not-an-ip]:5432/kioku')).toBe(false)
     expect(isValidPostgresUrl('postgres:///kioku')).toBe(false)
   })
 
@@ -48,6 +51,16 @@ describe('数据库连接串解析与启动状态契约', () => {
     expect(
       parseDatabaseConnectionUrl('postgres://kioku:secret@db/kioku?sslmode=prefer'),
     ).toMatchObject({ ssl: 'require', port: 5432 })
+
+    expect(parseDatabaseConnectionUrl('postgres://kioku:secret@db/kioku?ssl=true')).toMatchObject({
+      ssl: 'require',
+    })
+    expect(
+      parseDatabaseConnectionUrl('postgres://kioku:secret@db/kioku?ssl=verify-full'),
+    ).toMatchObject({ ssl: 'verify-full' })
+    expect(
+      parseDatabaseConnectionUrl('postgres://kioku:secret@db/kioku?ssl=true&sslmode=disable'),
+    ).toMatchObject({ ssl: 'disable' })
 
     expect(parseDatabaseConnectionUrl('postgres://kioku:secret@db/kioku')).toMatchObject({
       ssl: 'disable',

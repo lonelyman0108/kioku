@@ -75,7 +75,7 @@ export const zhCNCommonAuthMessages = {
   'setup.problemHint.insufficient_privilege':
     '库里已有其他角色建的表，当前角色无权读取。改用这些表的所有者连接，或者换一个专用的库。',
   'setup.problemHint.insufficient_write_privilege':
-    'PostgreSQL 15+ 默认不授予普通角色建模式或 public 建表权限。以超级用户执行 ALTER DATABASE {database} OWNER TO {role} 后再重试。',
+    'PostgreSQL 15+ 默认不授予普通角色建模式或 public 建表权限。以超级用户执行 ALTER DATABASE {database} OWNER TO {role}（若 public 非库所有者拥有，另执行 GRANT USAGE, CREATE ON SCHEMA public TO {role}）后再重试。',
   'setup.problemHint.inspect_failed': '原因见服务日志。',
   'setup.problemHint.master_key_missing':
     '库中已有加密凭据或模型接口密钥，但未配置 KIOKU_MASTER_KEY。补充主密钥后重启服务。',
@@ -124,6 +124,7 @@ export const zhCNCommonAuthMessages = {
   'auth.login.failed': '登录失败',
 
   'auth.setup.title': '初始化',
+  'auth.setup.stepsAria': '初始化步骤',
   'auth.setup.stepDatabase': '1 数据库',
   'auth.setup.stepAdmin': '2 账号',
   'auth.setup.stepAdminSkipped': '2 已有账号',

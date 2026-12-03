@@ -183,9 +183,7 @@ export function setupStatusRoutes(
       if (current === 'unavailable' || current === 'failed') {
         await host.recheck?.()
       }
-      const afterNeedsSetup = async () =>
-        (await needsSetup()) || (host.database().state === 'ready' && host.gate.isOpen)
-      return c.json(await buildSetupStatus(host, afterNeedsSetup, loadLocale), 200)
+      return c.json(await buildSetupStatus(host, needsSetup, loadLocale), 200)
     })
 }
 

@@ -35,12 +35,9 @@ export interface RuntimeOptions {
   maxRetryMs?: number
   recheckCooldownMs?: number
   log?: (line: string) => void
-  onFatal?: (message: string) => void
   start?: typeof startService
   probe?: typeof probeDatabase
 }
-
-export class FatalStartupError extends Error {}
 
 interface DatabaseStatus {
   state: DatabaseState
@@ -328,10 +325,11 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     if (recheckCooldownMs > 0 && now - lastRecheckAt < recheckCooldownMs) {
       return Promise.resolve()
     }
-    lastRecheckAt = now
     clearRetryTimer()
     retryMs = firstRetryMs
-    return runAttemptOnce()
+    return runAttemptOnce().finally(() => {
+      lastRecheckAt = Date.now()
+    })
   }
 
   if (!config.database) {
