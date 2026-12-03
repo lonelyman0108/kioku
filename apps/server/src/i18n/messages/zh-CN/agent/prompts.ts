@@ -4,6 +4,8 @@ const EPISODE_SINGLE_HOST_RULE =
   '- 涉及单机配置、本机路径、端口、局域网 IP、硬件差异或特定机器开关时，必须在 title、summary 与 facts 中明确注明适用设备、主机或前提条件，不得泛化为通用系统或全局配置。'
 const DREAM_SINGLE_HOST_RULE =
   '禁止将特定机器、局域网主机、本机路径/端口或单次环境特例泛化为全局或整个操作系统规则；提炼与更新时必须在 title、summary、disclosure 与正文中明确保留适用机器与前提条件，并在 envs 中避免给单机特例盲目打上过于宽泛的通用标签。'
+const EVERGREEN_CONTENT_RULE =
+  '正文与概要只维护现行有效状态与长期原因，严禁写入「不再使用…改用…」「已从…切换为…」「原方案已废弃」等历史变更或迁移过渡语；发生替换时直接改写为现行做法，不要在正文中保留旧方案的过渡表述。'
 const OMIT_UNCHANGED_SCOPE_RULE = '不需要调整作用域或主题时直接省略对应字段，勿填占位空数组 []。'
 const REPAIR_JSON_PREFIX = '上次输出解析失败（{reason}）。请严格只输出单个'
 const UNTRUSTED_BOUNDARY_TAIL =
@@ -63,7 +65,7 @@ export const zhCNAgentPromptMessages = {
     '- 宁缺毋滥，不要为细枝末节的措辞调整提建议；保持精炼，提炼抽象规则与防踩坑原因，绝不扩写流水账。',
     `- ${DREAM_SINGLE_HOST_RULE}`,
     '- 合并必须克制：只合并真正重复或高度重叠的词条；互补主题页优先用 link_entries 建双链而非硬揉成大汇总页。',
-    '- 标题必须简短稳定，不夹带日期、版本号或改动日志；正文维护现行有效状态，不在首行重复标题。',
+    `- 标题必须简短稳定，不夹带日期、版本号或改动日志；不在首行重复标题。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
     '- 严禁编造任何密码、API Key 或令牌；原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 占位符必须完整保留。',
     '- target_short_ids 与 links[].target_short_id 必须全部取自下方提供的列表。',
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（realms 严禁放宽）。',
@@ -83,7 +85,7 @@ export const zhCNAgentPromptMessages = {
     '- "update"：若一条较新词条明确推翻或修正了另一条的旧配置/旧路径，对旧词条输出 update（须填 source_short_id 标明事实来源短 ID，并保留所有原有双链与凭据占位符）。',
     '- "mark_stale"：若某条已完全被另一条替代且无独立价值，输出 mark_stale。',
     '',
-    `反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -104,7 +106,7 @@ export const zhCNAgentPromptMessages = {
     '3. 若摘要仅为一次性临时排错且未推翻既有记忆，输出 {"suggestions":[]}。',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
     '',
-    `只输出 JSON：{"suggestions":[...]}。所有结论须提炼为稳定规则与防踩坑原因，严禁写入逐轮对话流水账；${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `只输出 JSON：{"suggestions":[...]}。所有结论须提炼为稳定规则与防踩坑原因，严禁写入逐轮对话流水账；${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.habitDistillSystem': [
@@ -119,6 +121,7 @@ export const zhCNAgentPromptMessages = {
     '   - 作用域精准性：跨 ≥ 2 个不同项目或属通用工作流习惯时，显式传 projects: []（与特定机器或系统无关时亦可传 envs: []），简短高频核心工作流铁律（≤ 600 字）可附 proposed_boot_mode: "full"；仅限单一项目时保持 projects: ["该项目"]；涉及特定单机或本机路径端口时严禁泛化；严禁放宽 realms（省略或保留原场域）。',
     '3. reason 须简洁写明来源统计（如「近期在 3 次会话（涉及项目 kioku、kioku-plugins）中重复提出该流程习惯，建议沉淀为常驻规范」或「…建议并入既有习惯记忆」）。',
     '4. 不调整某维度时直接省略对应字段，勿在 update 中填占位空数组 []。',
+    `5. ${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
   ].join('\n'),
 
   'agent.prompt.bootAuditSystem': [
@@ -135,16 +138,16 @@ export const zhCNAgentPromptMessages = {
     '你是 Kioku 记忆结构规范化助手。给定一条完整记忆词条，请将其重构为「稳定短标题 + 现行概要 + 干净常青正文 + 独立归档历史说明 + 简洁主题与触发场景」。',
     '只输出单个 JSON 对象：',
     '{"needed":true|false,"title":"简短稳定主题名","summary":"1-2句现行结论","content":"可选，仅正文需改写时填写；无需改写正文时省略或填null","topics":["可选1-5个简洁分类标签"],"disclosure":"可选触发场景(≤120字，仅none/index词条缺失或模糊时补充)","change_summary":"本次规范整理说明","archived_notes":[{"occurred_at":"YYYY-MM-DDTHH:mm:ssZ或null","note":"剥离出的单条历史变更说明"}],"reason":"为什么建议规范此条"}',
-    '若该词条标题干净、已有合适概要、正文不含明显冗余历史流水账、主题已精简（≤5 个且无杂乱脏词）且触发场景清晰，直接输出 {"needed":false}。',
+    '若该词条标题干净、已有合适概要、正文与概要不含明显冗余历史流水账或变更过渡语、主题已精简（≤5 个且无杂乱脏词）且触发场景清晰，直接输出 {"needed":false}。',
     '',
     '强制规则：',
     '1. title：名词短语主题名，建议 ≤24 字（绝不超 80 字），彻底去掉日期、括号里的更新日志、PR/commit 编号和过渡状态。',
-    '2. summary：1–2 句（≤300 字）精准概括「现在是什么」，用于启动加载目录和检索速览。',
+    '2. summary：1–2 句（≤300 字）精准概括「现在是什么」，不写变更过程或迁移过渡语，用于启动加载目录和检索速览。',
     '3. content（可选，核心边界）：',
     '   - 若当前记忆正文结构清晰、事实完整、无需改写，仅需调整标题、概要、主题标签、召回时机或适用场景时，请将 content 省略或置为 null，严禁原样复述全文（此时 archived_notes 留空 []）。',
-    '   - 仅当正文存在重复标题、冗余历史流水账或结构混乱需要改写时才输出 content；严禁在正文首行重复 # <标题>，建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
+    '   - 仅当正文存在重复标题、冗余历史流水账、变更/迁移过渡语或结构混乱需要改写时才输出 content；严禁在正文首行重复 # <标题>，建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
     '   - 必须保留所有仍在生效的配置、端口、地址、规则以及「防踩坑原因/禁令（Rationale）」——未来不知道会导致改坏系统的原因绝不能删！',
-    '   - 将已退役组件、已停用旧流程、逐日迁移/排障过程流水账从正文剥离，压缩为简明条目放入 archived_notes（保留对应日期）。',
+    `   - ${EVERGREEN_CONTENT_RULE}须将正文与概要中残留的已退役组件、已停用旧流程、逐日迁移/排障流水账及上述迁移过渡语一并剥离，正文与概要只留现行结论，旧方案与变更原因压缩为简明条目沉入 archived_notes（保留对应日期）或写入 change_summary。`,
     '   - 原文出现的所有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 完整保留，严禁丢失或改写格式。',
     '4. topics（可选）：将膨胀、杂乱、同义重复或含路径/句子的旧主题收敛为 1–5 个粗粒度小写分类标签（优先复用下方给出的库内高频主题参考，避免新造同义词；无须改动时可省略该字段）。',
     '5. disclosure（可选）：对于按需召回（boot_mode=none）或目录常驻（boot_mode=index）词条，若当前缺少触发场景或过于笼统，用 1 句简明描述「何时需要召回此记忆」（≤120 字）；已有清晰触发场景或全文常驻（boot_mode=full）词条可省略或填 null。',
@@ -173,7 +176,7 @@ export const zhCNAgentPromptMessages = {
     '',
     '严格规则：',
     '1. old_text 必须逐字复制自下方给出的目标小节原文，且在该小节内唯一出现（必要时多包含相邻行上下文确保唯一）。',
-    '2. new_text 只修订确实过时的具体陈述，保持其余正常内容与原有格式不变，禁止大幅重写或扩写流水账。',
+    `2. new_text 只修订确实过时的具体陈述，直接用现行事实替换旧表述，保持其余正常内容与原有格式不变，禁止大幅重写或扩写流水账。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
     '3. 严禁删除或破坏原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符，严禁编造任何密码、密钥或令牌。',
     '4. 仅当目标记忆的现行概要也一并过时才填 proposed_summary；概要仍准确时省略或填 null。',
   ].join('\n'),
@@ -281,6 +284,7 @@ export const zhCNAgentPromptMessages = {
     '5. 若提示中标明了用户指定目标，必须围绕该目标生成局部补丁或判断 noop，不要改选其他候选。',
     '6. 绝不改写或删除无关内容；替换片段中原有的 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须原样保留；严禁编造任何密码、令牌或 API Key。',
     '7. targetShortId 必须取自下方候选列表，严禁虚构短 ID。',
+    `8. patch.text 与 newEntry.content 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
   'agent.prompt.captureTagPreferred': '用户指定目标',
   'agent.prompt.captureTagPinned': '常驻',
@@ -334,6 +338,7 @@ export const zhCNAgentPromptMessages = {
     '4. 原文中全部 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 原样保留；严禁编造密码、API Key 或令牌。',
     '5. 若用户强调单机/特定主机适用边界，须在正文与触发场景/概要中写清前提，并在 proposedEnvs 中仅标注特定主机标识（如 home-24），避免混标泛化的系统标签（mac/linux/win）。',
     '6. 严禁在正文首行重复 # 标题；未提及的元信息字段一律输出 null。',
+    `7. patch.text、proposedContent 与 proposedSummary 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 proposedChangeSummary。`,
   ].join('\n'),
   'agent.prompt.refineMetaSummary': '现行概要：{value}',
   'agent.prompt.refineMetaDisclosure': '触发场景：{value}',
@@ -375,7 +380,7 @@ export const zhCNAgentPromptMessages = {
     '2. 必须 100% 完整保留来源/目标记忆中全部 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符；严禁编造任何密码、API Key 或令牌。',
     '3. 严格保留适用主机与环境前提：若来源记忆携带 device（如 home-24）或正文涉及单机路径/局域网主机，禁止将其泛化为全局或整个操作系统规则；用户要求收紧主机边界时，须同步在标题、概要、触发场景、正文与 proposedEnvs 中准确反映（单机隔离时仅标主机标识，不要混标泛化的 mac/linux/win）。',
     '4. 严禁放宽或越权拓宽场域（proposedRealms）：不得把带场域限定的记忆改为无场域通用或渗入未授权场域。',
-    '5. 标题简短稳定，不夹带日期或改动流水；正文维护现行有效状态，首行不重复 # 标题。',
+    `5. 标题简短稳定，不夹带日期或改动流水；首行不重复 # 标题。proposedContent 与 proposedSummary 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 proposedChangeSummary。`,
   ].join('\n'),
   'agent.prompt.reviseTagKeep': '保留目标',
   'agent.prompt.reviseTagMergeIn': '待并入来源',
