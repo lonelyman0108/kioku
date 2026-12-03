@@ -7,6 +7,90 @@
     min-width: 0;
   }
 
+  .k-password-field,
+  .k-secret-textarea-frame {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .k-password-field {
+    align-items: stretch;
+  }
+
+  .k-secret-textarea-frame {
+    align-items: flex-start;
+  }
+
+  .k-password-field input::-ms-reveal,
+  .k-password-field input::-ms-clear {
+    display: none;
+  }
+
+  .k-password-toggle {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    width: 28px;
+    margin: 2px 2px 2px 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-text-muted);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .k-password-toggle.is-size-xs,
+  .k-password-toggle.is-size-sm {
+    width: 24px;
+  }
+
+  .k-password-toggle.is-size-lg {
+    width: 30px;
+  }
+
+  .k-password-toggle.is-size-xl {
+    width: 34px;
+  }
+
+  .k-secret-textarea-frame > .k-password-toggle {
+    align-self: flex-start;
+    width: 24px;
+    height: 24px;
+    margin: 3px 3px 0 0;
+  }
+
+  .k-password-toggle:hover:not(:disabled) {
+    background: var(--ui-bg-elevated);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-password-toggle[aria-pressed='true']:not(:disabled) {
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-password-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  @media (pointer: coarse) {
+    .k-password-toggle,
+    .k-password-toggle.is-size-xs,
+    .k-password-toggle.is-size-sm,
+    .k-password-toggle.is-size-lg,
+    .k-password-toggle.is-size-xl,
+    .k-secret-textarea-frame > .k-password-toggle {
+      min-width: 34px;
+      min-height: 32px;
+    }
+  }
+
   .k-slug-add {
     display: inline-flex;
     align-items: center;

@@ -134,8 +134,6 @@ export const zhCNSettingsModelsMessages = {
   'settings.models.library.fieldProviderName': '渠道名称',
   'settings.models.library.providerNamePlaceholder': '例如：主力网关 / 本地 Ollama',
   'settings.models.library.fieldBaseUrl': '接口地址（OpenAI 兼容）',
-  'settings.models.library.hideKey': '隐藏',
-  'settings.models.library.showKey': '显示',
   'settings.models.library.hideApiKeyAria': '隐藏当前输入的 {apiKey}',
   'settings.models.library.showApiKeyAria': '显示当前输入的 {apiKey}',
   'settings.models.library.clearSavedKey': '清除已存密钥',

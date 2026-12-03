@@ -79,6 +79,7 @@ import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import TransferCredentialPreviewList from './TransferCredentialPreviewList.vue'
 import NoteLine from './ui/NoteLine.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 import TopicTagList from './ui/TopicTagList.vue'
 
@@ -606,16 +607,6 @@ const previewScopeItems = (item: TransferPreviewItem): string[] => [
   ...item.realms.map((name) => tt('tagRealm', { name })),
   ...item.runtimes.map((rt) => tt('tagRuntime', { name: runtimeName(rt) })),
 ]
-const visBtnProps = (shown: boolean, hideKey: TransferKey, showKey: TransferKey) => ({
-  type: 'button' as const,
-  color: 'neutral' as const,
-  variant: 'outline' as const,
-  icon: shown ? icons.hide : icons.reveal,
-  'aria-pressed': shown,
-  'aria-label': tt(shown ? hideKey : showKey),
-  class: 'shrink-0 whitespace-nowrap',
-})
-const visBtnText = (shown: boolean) => tt(shown ? 'hide' : 'show')
 const kiokuFileSub = computed(() =>
   kiokuBundle.value
     ? tt(kiokuHasEncryptedCreds.value ? 'kiokuFileSummaryWithCreds' : 'kiokuFileSummary', {
@@ -695,50 +686,28 @@ const previewSummaryStats = computed(() => {
       <template v-if="includeExportCreds">
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField :label="tt('exportPassphraseLabel')" :help="exportPassphraseHelp">
-            <div class="k-input-row">
-              <UInput
-                v-model="exportPassphrase"
-                :type="showExportPassphrase ? 'text' : 'password'"
-                :placeholder="tt('exportPassphrasePlaceholder')"
-                autocomplete="new-password"
-                class="min-w-0 flex-1"
-              />
-              <UButton
-                v-bind="
-                  visBtnProps(showExportPassphrase, 'hideExportPassphrase', 'showExportPassphrase')
-                "
-                @click="showExportPassphrase = !showExportPassphrase"
-              >
-                {{ visBtnText(showExportPassphrase) }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="exportPassphrase"
+              v-model:visible="showExportPassphrase"
+              :placeholder="tt('exportPassphrasePlaceholder')"
+              autocomplete="new-password"
+              :show-label="tt('showExportPassphrase')"
+              :hide-label="tt('hideExportPassphrase')"
+            />
           </UFormField>
           <UFormField
             :label="tt('confirmPassphraseLabel')"
             :error="exportPassphraseMismatch ? tt('passphraseMismatch') : undefined"
           >
-            <div class="k-input-row">
-              <UInput
-                v-model="exportPassphraseConfirm"
-                :type="showExportPassphraseConfirm ? 'text' : 'password'"
-                :placeholder="tt('confirmPassphrasePlaceholder')"
-                autocomplete="new-password"
-                class="min-w-0 flex-1"
-                @blur="exportPassphraseConfirmBlurred = true"
-              />
-              <UButton
-                v-bind="
-                  visBtnProps(
-                    showExportPassphraseConfirm,
-                    'hideConfirmPassphrase',
-                    'showConfirmPassphrase',
-                  )
-                "
-                @click="showExportPassphraseConfirm = !showExportPassphraseConfirm"
-              >
-                {{ visBtnText(showExportPassphraseConfirm) }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="exportPassphraseConfirm"
+              v-model:visible="showExportPassphraseConfirm"
+              :placeholder="tt('confirmPassphrasePlaceholder')"
+              autocomplete="new-password"
+              :show-label="tt('showConfirmPassphrase')"
+              :hide-label="tt('hideConfirmPassphrase')"
+              @blur="exportPassphraseConfirmBlurred = true"
+            />
           </UFormField>
         </div>
         <NoteLine tone="warning" flush>{{ tt('passphraseNotStoredNote') }}</NoteLine>
@@ -819,27 +788,14 @@ const previewSummaryStats = computed(() => {
               :label="tt('importPassphraseLabel')"
               class="max-w-md"
             >
-              <div class="k-input-row">
-                <UInput
-                  v-model="importPassphrase"
-                  :type="showImportPassphrase ? 'text' : 'password'"
-                  autocomplete="off"
-                  :placeholder="tt('importPassphrasePlaceholder')"
-                  class="min-w-0 flex-1"
-                />
-                <UButton
-                  v-bind="
-                    visBtnProps(
-                      showImportPassphrase,
-                      'hideImportPassphrase',
-                      'showImportPassphrase',
-                    )
-                  "
-                  @click="showImportPassphrase = !showImportPassphrase"
-                >
-                  {{ visBtnText(showImportPassphrase) }}
-                </UButton>
-              </div>
+              <PasswordInput
+                v-model="importPassphrase"
+                v-model:visible="showImportPassphrase"
+                autocomplete="off"
+                :placeholder="tt('importPassphrasePlaceholder')"
+                :show-label="tt('showImportPassphrase')"
+                :hide-label="tt('hideImportPassphrase')"
+              />
             </UFormField>
           </div>
         </div>
@@ -898,21 +854,15 @@ const previewSummaryStats = computed(() => {
                 />
               </UFormField>
               <UFormField :label="tt('loreTokenLabel')" :help="tt('loreTokenHelp')">
-                <div class="k-input-row">
-                  <UInput
-                    v-model="loreToken"
-                    :type="showLoreToken ? 'text' : 'password'"
-                    :placeholder="tt('loreTokenPlaceholder')"
-                    autocomplete="off"
-                    class="min-w-0 flex-1 font-mono"
-                  />
-                  <UButton
-                    v-bind="visBtnProps(showLoreToken, 'hideToken', 'showToken')"
-                    @click="showLoreToken = !showLoreToken"
-                  >
-                    {{ visBtnText(showLoreToken) }}
-                  </UButton>
-                </div>
+                <PasswordInput
+                  v-model="loreToken"
+                  v-model:visible="showLoreToken"
+                  :placeholder="tt('loreTokenPlaceholder')"
+                  autocomplete="off"
+                  mono
+                  :show-label="tt('showToken')"
+                  :hide-label="tt('hideToken')"
+                />
               </UFormField>
             </div>
             <NoteLine v-if="clearTextTokenWarning" tone="warning" flush>

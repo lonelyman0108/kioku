@@ -41,8 +41,6 @@ export const zhTWSettingsAccountMessages = {
   'settings.account.passwordUpdateFailed': '修改密碼失敗',
   'settings.account.updatePassword': '更新密碼',
   'settings.account.reset': '重設',
-  'settings.account.hide': '隱藏',
-  'settings.account.show': '顯示',
 
   'settings.account.devicesSection': '登入裝置',
   'settings.account.currentDevice': '目前裝置',

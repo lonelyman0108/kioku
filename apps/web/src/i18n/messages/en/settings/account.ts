@@ -44,8 +44,6 @@ export const enSettingsAccountMessages = {
   'settings.account.passwordUpdateFailed': 'Failed to update password',
   'settings.account.updatePassword': 'Update password',
   'settings.account.reset': 'Reset',
-  'settings.account.hide': 'Hide',
-  'settings.account.show': 'Show',
 
   'settings.account.devicesSection': 'Signed-in Devices',
   'settings.account.currentDevice': 'This device',

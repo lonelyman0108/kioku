@@ -353,6 +353,7 @@ import SettingsPaneShell, {
 } from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 
 const BASE_URL_PLACEHOLDER = 'https://api.example.com/v1'
 const modelKindItems = computed<{ value: ModelKind; label: string }[]>(() => [
@@ -931,28 +932,19 @@ async function save() {
                 <span class="text-xs" :class="pv.keyHintClass">{{ pv.keyHint }}</span>
               </template>
               <div class="k-input-row flex-wrap gap-x-2.5 gap-y-2">
-                <UInput
+                <PasswordInput
                   v-model="pv.provider.apiKey"
-                  :type="pv.showApiKey ? 'text' : 'password'"
+                  :visible="pv.showApiKey"
                   :disabled="!hasMasterKey"
+                  :toggle-disabled="!hasMasterKey || !pv.provider.apiKey"
                   :placeholder="pv.keyPlaceholder"
-                  class="min-w-[min(100%,20rem)] flex-1 font-mono"
+                  :show-label="tl('showApiKeyAria', API_KEY_PARAM)"
+                  :hide-label="tl('hideApiKeyAria', API_KEY_PARAM)"
+                  class="min-w-[min(100%,20rem)] flex-1"
                   autocomplete="off"
+                  mono
                   @update:model-value="onApiKeyInput(pv.provider)"
-                />
-                <UButton
-                  type="button"
-                  color="neutral"
-                  variant="outline"
-                  :icon="pv.showApiKey ? icons.hide : icons.reveal"
-                  :disabled="!hasMasterKey || !pv.provider.apiKey"
-                  :label="pv.showApiKey ? tl('hideKey') : tl('showKey')"
-                  :aria-label="
-                    tl(pv.showApiKey ? 'hideApiKeyAria' : 'showApiKeyAria', API_KEY_PARAM)
-                  "
-                  :aria-pressed="pv.showApiKey"
-                  class="shrink-0 whitespace-nowrap"
-                  @click="toggleRevealApiKey(pv.provider.id)"
+                  @update:visible="toggleRevealApiKey(pv.provider.id)"
                 />
                 <UCheckbox
                   v-if="pv.provider.hasApiKey"

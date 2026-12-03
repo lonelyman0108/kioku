@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import EntryFrame from '../components/ui/EntryFrame.vue'
+import PasswordInput from '../components/ui/PasswordInput.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
 import { ME_KEY } from '../composables/useSession'
 import { t } from '../i18n'
@@ -91,32 +92,16 @@ async function submit() {
         />
       </UFormField>
       <UFormField :label="t('auth.login.password')" :error="fieldErrors.password ?? undefined">
-        <div class="k-input-row">
-          <UInput
-            ref="passwordInputRef"
-            v-model="state.password"
-            size="lg"
-            :type="showPassword ? 'text' : 'password'"
-            autocomplete="current-password"
-            class="min-w-0 flex-1"
-            required
-          />
-          <UButton
-            type="button"
-            size="lg"
-            color="neutral"
-            variant="outline"
-            :icon="showPassword ? icons.hide : icons.reveal"
-            :aria-pressed="showPassword"
-            :aria-label="
-              showPassword ? t('auth.login.hidePasswordAria') : t('auth.login.showPasswordAria')
-            "
-            class="shrink-0 whitespace-nowrap"
-            @click="showPassword = !showPassword"
-          >
-            {{ showPassword ? t('common.hide') : t('common.show') }}
-          </UButton>
-        </div>
+        <PasswordInput
+          ref="passwordInputRef"
+          v-model="state.password"
+          v-model:visible="showPassword"
+          size="lg"
+          autocomplete="current-password"
+          :show-label="t('auth.login.showPasswordAria')"
+          :hide-label="t('auth.login.hidePasswordAria')"
+          required
+        />
       </UFormField>
       <p v-if="error" class="flex items-start gap-1.5 text-error" role="alert">
         <UIcon

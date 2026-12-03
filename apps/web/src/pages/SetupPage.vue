@@ -21,6 +21,7 @@ import Hint from '../components/Hint.vue'
 import SegmentedChoice from '../components/SegmentedChoice.vue'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
+import PasswordInput from '../components/ui/PasswordInput.vue'
 import PropertyList from '../components/ui/PropertyList.vue'
 import SectionHeading from '../components/ui/SectionHeading.vue'
 import { ME_KEY } from '../composables/useSession'
@@ -446,30 +447,13 @@ async function submitAdmin() {
               <UInput v-model="connection.username" class="w-full" autocomplete="off" required />
             </UFormField>
             <UFormField :label="t('setup.fact.password')">
-              <div class="k-input-row">
-                <UInput
-                  v-model="connection.password"
-                  :type="showConnectionPassword ? 'text' : 'password'"
-                  class="min-w-0 flex-1"
-                  autocomplete="new-password"
-                />
-                <UButton
-                  type="button"
-                  color="neutral"
-                  variant="outline"
-                  :icon="showConnectionPassword ? icons.hide : icons.reveal"
-                  :aria-pressed="showConnectionPassword"
-                  :aria-label="
-                    showConnectionPassword
-                      ? t('auth.setup.hideDbPasswordAria')
-                      : t('auth.setup.showDbPasswordAria')
-                  "
-                  class="shrink-0 whitespace-nowrap"
-                  @click="showConnectionPassword = !showConnectionPassword"
-                >
-                  {{ showConnectionPassword ? t('common.hide') : t('common.show') }}
-                </UButton>
-              </div>
+              <PasswordInput
+                v-model="connection.password"
+                v-model:visible="showConnectionPassword"
+                autocomplete="new-password"
+                :show-label="t('auth.setup.showDbPasswordAria')"
+                :hide-label="t('auth.setup.hideDbPasswordAria')"
+              />
             </UFormField>
             <UFormField :label="t('setup.fact.ssl')">
               <USelect v-model="connection.ssl" :items="SSL_MODE_ITEMS" class="w-full" />
@@ -527,30 +511,13 @@ async function submitAdmin() {
               <UInput v-model="provision.username" class="w-full" autocomplete="off" required />
             </UFormField>
             <UFormField :label="t('auth.setup.superuserPassword')">
-              <div class="k-input-row">
-                <UInput
-                  v-model="provision.password"
-                  :type="showProvisionPassword ? 'text' : 'password'"
-                  class="min-w-0 flex-1"
-                  autocomplete="new-password"
-                />
-                <UButton
-                  type="button"
-                  color="neutral"
-                  variant="outline"
-                  :icon="showProvisionPassword ? icons.hide : icons.reveal"
-                  :aria-pressed="showProvisionPassword"
-                  :aria-label="
-                    showProvisionPassword
-                      ? t('auth.setup.hideSuperuserPasswordAria')
-                      : t('auth.setup.showSuperuserPasswordAria')
-                  "
-                  class="shrink-0 whitespace-nowrap"
-                  @click="showProvisionPassword = !showProvisionPassword"
-                >
-                  {{ showProvisionPassword ? t('common.hide') : t('common.show') }}
-                </UButton>
-              </div>
+              <PasswordInput
+                v-model="provision.password"
+                v-model:visible="showProvisionPassword"
+                autocomplete="new-password"
+                :show-label="t('auth.setup.showSuperuserPasswordAria')"
+                :hide-label="t('auth.setup.hideSuperuserPasswordAria')"
+              />
             </UFormField>
             <UFormField
               :label="t('auth.setup.maintenanceDb')"
@@ -738,32 +705,14 @@ async function submitAdmin() {
             name="password"
             :help="t('auth.setup.passwordHelp')"
           >
-            <div class="k-input-row">
-              <UInput
-                v-model="admin.password"
-                size="lg"
-                :type="showAdminPassword ? 'text' : 'password'"
-                autocomplete="new-password"
-                class="min-w-0 flex-1"
-              />
-              <UButton
-                type="button"
-                size="lg"
-                color="neutral"
-                variant="outline"
-                :icon="showAdminPassword ? icons.hide : icons.reveal"
-                :aria-pressed="showAdminPassword"
-                :aria-label="
-                  showAdminPassword
-                    ? t('auth.setup.hideAdminPasswordAria')
-                    : t('auth.setup.showAdminPasswordAria')
-                "
-                class="shrink-0 whitespace-nowrap"
-                @click="showAdminPassword = !showAdminPassword"
-              >
-                {{ showAdminPassword ? t('common.hide') : t('common.show') }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="admin.password"
+              v-model:visible="showAdminPassword"
+              size="lg"
+              autocomplete="new-password"
+              :show-label="t('auth.setup.showAdminPasswordAria')"
+              :hide-label="t('auth.setup.hideAdminPasswordAria')"
+            />
           </UFormField>
           <p v-if="error" class="flex items-start gap-1.5 text-error" role="alert">
             <UIcon

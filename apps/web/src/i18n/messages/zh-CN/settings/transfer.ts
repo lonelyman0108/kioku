@@ -32,8 +32,6 @@ export const zhCNSettingsTransferMessages = {
   'settings.transfer.exportedEncryptedToast': '加密备份已导出',
   'settings.transfer.exportedToast': '导出完成',
   'settings.transfer.exportFailed': '导出失败，请重试',
-  'settings.transfer.hide': '隐藏',
-  'settings.transfer.show': '显示',
 
   'settings.transfer.importSection': '导入数据',
   'settings.transfer.importSourceAria': '导入来源',

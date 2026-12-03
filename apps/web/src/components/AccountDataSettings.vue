@@ -27,6 +27,7 @@ import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
 import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
+import PasswordInput from './ui/PasswordInput.vue'
 import PropertyList, { type Property } from './ui/PropertyList.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
 import SectionHeading from './ui/SectionHeading.vue'
@@ -466,90 +467,39 @@ defineExpose({ onInstanceLocaleChange })
         />
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField :label="t('settings.account.currentPassword')">
-            <div class="k-input-row">
-              <UInput
-                v-model="passwordForm.currentPassword"
-                :type="showCurrentPassword ? 'text' : 'password'"
-                :placeholder="t('settings.account.currentPasswordPlaceholder')"
-                autocomplete="current-password"
-                class="min-w-0 flex-1"
-              />
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                :icon="showCurrentPassword ? icons.hide : icons.reveal"
-                :aria-pressed="showCurrentPassword"
-                :aria-label="
-                  showCurrentPassword
-                    ? t('settings.account.hideCurrentPassword')
-                    : t('settings.account.showCurrentPassword')
-                "
-                class="shrink-0 whitespace-nowrap"
-                @click="showCurrentPassword = !showCurrentPassword"
-              >
-                {{ showCurrentPassword ? t('settings.account.hide') : t('settings.account.show') }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="passwordForm.currentPassword"
+              v-model:visible="showCurrentPassword"
+              :placeholder="t('settings.account.currentPasswordPlaceholder')"
+              autocomplete="current-password"
+              :show-label="t('settings.account.showCurrentPassword')"
+              :hide-label="t('settings.account.hideCurrentPassword')"
+            />
           </UFormField>
           <div class="hidden sm:block" aria-hidden="true" />
           <UFormField :label="t('settings.account.newPassword')" :help="newPasswordHelp">
-            <div class="k-input-row">
-              <UInput
-                v-model="passwordForm.newPassword"
-                :type="showNewPassword ? 'text' : 'password'"
-                :placeholder="t('settings.account.newPasswordPlaceholder')"
-                autocomplete="new-password"
-                class="min-w-0 flex-1"
-              />
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                :icon="showNewPassword ? icons.hide : icons.reveal"
-                :aria-pressed="showNewPassword"
-                :aria-label="
-                  showNewPassword
-                    ? t('settings.account.hideNewPassword')
-                    : t('settings.account.showNewPassword')
-                "
-                class="shrink-0 whitespace-nowrap"
-                @click="showNewPassword = !showNewPassword"
-              >
-                {{ showNewPassword ? t('settings.account.hide') : t('settings.account.show') }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="passwordForm.newPassword"
+              v-model:visible="showNewPassword"
+              :placeholder="t('settings.account.newPasswordPlaceholder')"
+              autocomplete="new-password"
+              :show-label="t('settings.account.showNewPassword')"
+              :hide-label="t('settings.account.hideNewPassword')"
+            />
           </UFormField>
           <UFormField
             :label="t('settings.account.confirmPassword')"
             :error="passwordMismatch ? t('settings.account.passwordMismatch') : undefined"
           >
-            <div class="k-input-row">
-              <UInput
-                v-model="passwordForm.confirmPassword"
-                :type="showConfirmPassword ? 'text' : 'password'"
-                :placeholder="t('settings.account.confirmPasswordPlaceholder')"
-                autocomplete="new-password"
-                class="min-w-0 flex-1"
-                @blur="confirmPasswordBlurred = true"
-              />
-              <UButton
-                type="button"
-                color="neutral"
-                variant="outline"
-                :icon="showConfirmPassword ? icons.hide : icons.reveal"
-                :aria-pressed="showConfirmPassword"
-                :aria-label="
-                  showConfirmPassword
-                    ? t('settings.account.hideConfirmPassword')
-                    : t('settings.account.showConfirmPassword')
-                "
-                class="shrink-0 whitespace-nowrap"
-                @click="showConfirmPassword = !showConfirmPassword"
-              >
-                {{ showConfirmPassword ? t('settings.account.hide') : t('settings.account.show') }}
-              </UButton>
-            </div>
+            <PasswordInput
+              v-model="passwordForm.confirmPassword"
+              v-model:visible="showConfirmPassword"
+              :placeholder="t('settings.account.confirmPasswordPlaceholder')"
+              autocomplete="new-password"
+              :show-label="t('settings.account.showConfirmPassword')"
+              :hide-label="t('settings.account.hideConfirmPassword')"
+              @blur="confirmPasswordBlurred = true"
+            />
           </UFormField>
         </div>
         <p v-if="passwordError" class="text-sm text-error" role="alert">{{ passwordError }}</p>
