@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { CredentialService } from '../../credential/service'
 import type { Deps, KeyPrincipal } from '../../http/env'
-import { GUIDANCE, isTrivialRecallPrompt } from '../../lifecycle/lifecycle'
+import { resolveRequestLocale, SERVER_MESSAGES, type ServerMessageKey } from '../../i18n'
+import { getGuidance, GUIDANCE, isTrivialRecallPrompt } from '../../lifecycle/lifecycle'
 import { handleMcpRequest } from '../../mcp/server'
 import type { EntryService } from '../../memory/service'
 import {
@@ -30,6 +31,34 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(GUIDANCE).toContain('view="outline"')
     expect(GUIDANCE).toContain('kioku_list_credentials')
     expect(GUIDANCE).toContain('kioku run -e VAR=<标识> -- <命令>')
+    expect(GUIDANCE).toContain('查历史决定、约定或偏好')
+    expect(GUIDANCE).toContain('主动记与边界')
+    expect(GUIDANCE).toContain('跨会话')
+    expect(GUIDANCE).toContain('当场')
+    expect(GUIDANCE).toContain('禁明文写秘密')
+    expect(GUIDANCE).toContain('只维护现行状态')
+    expect(GUIDANCE).toContain('过渡语')
+    expect(GUIDANCE).toContain('变更只写 change_summary')
+
+    const twGuidance = getGuidance('zh-TW')
+    expect(twGuidance.length).toBeLessThanOrEqual(420)
+    expect(twGuidance).toContain('查歷史決定、約定或偏好')
+    expect(twGuidance).toContain('主動記與邊界')
+    expect(twGuidance).toContain('跨工作階段')
+    expect(twGuidance).toContain('當場')
+    expect(twGuidance).toContain('禁明文寫秘密')
+    expect(twGuidance).toContain('只維護現行狀態')
+    expect(twGuidance).toContain('過渡語')
+    expect(twGuidance).toContain('變更只寫 change_summary')
+
+    const enGuidance = getGuidance('en')
+    expect(enGuidance).toContain('past decisions, conventions, or preferences')
+    expect(enGuidance).toContain('cross-session')
+    expect(enGuidance).toContain('right away')
+    expect(enGuidance).toContain('current state only')
+    expect(enGuidance).toContain('transition phrasing')
+    expect(enGuidance).toContain('change_summary')
+    expect(enGuidance).not.toMatch(/[\u4e00-\u9fff]/)
   })
 
   it('formatBootBlock、formatRecentBlock 与 formatRecallBlock 清晰露出短 ID 与四维场景标签', () => {
@@ -314,5 +343,157 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(updateTool?.description).toContain('patch')
     expect(updateTool?.description).toContain('envs/projects/disclosure')
     expect(updateTool?.inputSchema?.properties?.envs?.description).toContain('home-24')
+  })
+
+  it('MCP tools/list 在三语下对 kioku_create 与 kioku_update（含 patch 子字段）一致约束只写现行状态、不写变更过渡语', async () => {
+    const dummyKey: KeyPrincipal = {
+      kind: 'key',
+      keyId: '00000000-0000-4000-8000-000000000010',
+      name: 'Test Terminal',
+      prefix: 'kk_test',
+      runtimeFamily: 'claudecode',
+      envs: ['mac', 'home-24'],
+      allowedRealms: null,
+      canWrite: true,
+      canResolveCredentials: false,
+    }
+
+    type JsonSchemaProp = {
+      description?: string
+      properties?: Record<string, JsonSchemaProp>
+    }
+    type McpToolListPayload = {
+      result: {
+        tools: Array<{
+          name: string
+          description?: string
+          inputSchema?: { properties?: Record<string, JsonSchemaProp> }
+        }>
+      }
+    }
+
+    const cases = [
+      {
+        acceptLanguage: 'zh-CN',
+        stateCue: '现行状态',
+        transitionCue: '过渡语',
+      },
+      {
+        acceptLanguage: 'zh-TW',
+        stateCue: '現行狀態',
+        transitionCue: '過渡語',
+      },
+      {
+        acceptLanguage: 'en-US,en;q=0.9',
+        stateCue: 'current state',
+        transitionCue: 'transition phrasing',
+      },
+    ] as const
+
+    for (const tc of cases) {
+      const req = new Request('http://127.0.0.1/v1/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'accept-language': tc.acceptLanguage,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      })
+      const locale = resolveRequestLocale(req.headers.get('accept-language'))
+      const res = await handleMcpRequest(
+        {} as Deps,
+        dummyKey,
+        {} as EntryService,
+        {} as CredentialService,
+        req,
+        locale,
+      )
+      expect(res.status).toBe(200)
+      const payload = (await res.json()) as McpToolListPayload
+      const createTool = payload.result.tools.find((t) => t.name === 'kioku_create')
+      const updateTool = payload.result.tools.find((t) => t.name === 'kioku_update')
+      const updateProps = updateTool?.inputSchema?.properties
+      const patchProps = updateProps?.patch?.properties
+
+      const createTexts = [
+        createTool?.description ?? '',
+        createTool?.inputSchema?.properties?.content?.description ?? '',
+      ]
+      for (const text of createTexts) {
+        expect(text, `${locale} create`).toContain(tc.stateCue)
+        expect(text, `${locale} create`).toContain(tc.transitionCue)
+      }
+
+      const updateDesc = updateTool?.description ?? ''
+      const contentDesc = updateProps?.content?.description ?? ''
+      const patchDesc = updateProps?.patch?.description ?? ''
+      const patchNewTextDesc = patchProps?.new_text?.description ?? ''
+      const patchTextDesc = patchProps?.text?.description ?? ''
+      const summaryDesc = updateProps?.summary?.description ?? ''
+
+      for (const [label, text] of [
+        ['update.description', updateDesc],
+        ['update.summary', summaryDesc],
+        ['update.content', contentDesc],
+        ['update.patch', patchDesc],
+        ['update.patch.new_text', patchNewTextDesc],
+        ['update.patch.text', patchTextDesc],
+      ] as const) {
+        expect(text, `${locale} ${label}`).toContain(tc.stateCue)
+        expect(text, `${locale} ${label}`).toContain(tc.transitionCue)
+      }
+      expect(updateDesc, `${locale} update.description`).toContain('change_summary')
+      expect(contentDesc, `${locale} update.content`).toContain('change_summary')
+      expect(patchDesc, `${locale} update.patch`).toContain('change_summary')
+
+      if (locale === 'en') {
+        for (const text of [
+          ...createTexts,
+          updateDesc,
+          contentDesc,
+          patchDesc,
+          patchNewTextDesc,
+          patchTextDesc,
+          summaryDesc,
+        ]) {
+          expect(text).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+      }
+    }
+  })
+
+  it('SERVER_MESSAGES 三语下全部整理、随手记与修订系统提示词均要求只写现行状态、不写变更过渡语', () => {
+    const promptKeys: ServerMessageKey[] = [
+      'agent.prompt.dreamSystem',
+      'agent.prompt.clusterAuditSystem',
+      'agent.prompt.episodeReconcileSystem',
+      'agent.prompt.habitDistillSystem',
+      'agent.prompt.tidySystem',
+      'agent.prompt.reconcilePatchSystem',
+      'agent.prompt.captureSystem',
+      'agent.prompt.refineSystem',
+      'agent.prompt.reviseSystem',
+    ]
+
+    const localeExpectations = [
+      { locale: 'zh-CN', stateCue: '现行有效状态', transitionCue: '过渡语' },
+      { locale: 'zh-TW', stateCue: '現行有效狀態', transitionCue: '過渡語' },
+      { locale: 'en', stateCue: 'current active state', transitionCue: 'transition phrasing' },
+    ] as const
+
+    for (const { locale, stateCue, transitionCue } of localeExpectations) {
+      for (const key of promptKeys) {
+        const prompt = SERVER_MESSAGES[locale][key]
+        expect(prompt, `${locale}.${key}`).toContain(stateCue)
+        expect(prompt, `${locale}.${key}`).toContain(transitionCue)
+        if (key === 'agent.prompt.tidySystem') {
+          expect(prompt, `${locale}.${key}`).toContain('archived_notes')
+        }
+        if (locale === 'en') {
+          expect(prompt, `${locale}.${key}`).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+      }
+    }
   })
 })

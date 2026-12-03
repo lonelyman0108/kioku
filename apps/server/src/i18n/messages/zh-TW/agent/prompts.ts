@@ -6,6 +6,8 @@ const EPISODE_SINGLE_HOST_RULE =
   '- 涉及單機設定、本機路徑、連接埠、區域網路 IP、硬體差異或特定機器開關時，必須在 title、summary 與 facts 中明確註明適用裝置、主機或前提條件，不得泛化為通用系統或全域設定。'
 const DREAM_SINGLE_HOST_RULE =
   '禁止將特定機器、區域網路主機、本機路徑/連接埠或單次環境特例泛化為全域或整個作業系統規則；提煉與更新時必須在 title、summary、disclosure 與正文中明確保留適用機器與前提條件，並在 envs 中避免給單機特例盲目打上過於寬泛的通用標籤。'
+const EVERGREEN_CONTENT_RULE =
+  '正文與概要只維護現行有效狀態與長期原因，嚴禁寫入「不再使用…改用…」「已從…切換為…」「原方案已廢棄」等歷史變更或遷移過渡語；發生替換時直接改寫為現行做法，不要在正文中保留舊方案的過渡表述。'
 const OMIT_UNCHANGED_SCOPE_RULE = '不需要調整適用範圍或主題時直接省略對應欄位，勿填佔位空陣列 []。'
 const REPAIR_JSON_PREFIX = '上次輸出解析失敗（{reason}）。請嚴格只輸出單個'
 const UNTRUSTED_BOUNDARY_TAIL =
@@ -65,7 +67,7 @@ export const zhTWAgentPromptMessages = {
     '- 寧缺毋濫，不要為細枝末節的措辭調整提建議；保持精煉，提煉抽象規則與防踩坑原因，絕不擴寫流水帳。',
     `- ${DREAM_SINGLE_HOST_RULE}`,
     '- 合併必須克制：只合併真正重複或高度重疊的記憶；互補主題頁優先用 link_entries 建雙鏈而非硬揉成大彙總頁。',
-    '- 標題必須簡短穩定，不夾帶日期、版本號或改動日誌；正文維護現行有效狀態，不在首行重複標題。',
+    `- 標題必須簡短穩定，不夾帶日期、版本號或改動日誌；不在首行重複標題。${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。`,
     '- 嚴禁編造任何密碼、API Key 或權杖；原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 預留位置必須完整保留。',
     '- target_short_ids 與 links[].target_short_id 必須全部取自下方提供的清單。',
     '- 不需要調整 envs、projects、runtimes、topics 時請直接省略對應欄位，勿填佔位空陣列；僅在明確要放寬為跨專案、跨環境或跨用戶端時才明確傳 []（realms 嚴禁放寬）。',
@@ -85,7 +87,7 @@ export const zhTWAgentPromptMessages = {
     '- "update"：若一條較新記憶明確推翻或修正了另一條的舊設定/舊路徑，對舊記憶輸出 update（須填 source_short_id 標明事實來源短 ID，並保留所有原有雙鏈與憑證預留位置）。',
     '- "mark_stale"：若某條已完全被另一條替代且無獨立價值，輸出 mark_stale。',
     '',
-    `反膨脹守衛：合併或更新後的正文應提煉抽象規則、決策結論與防踩坑依據，去掉重複段落，不得無故拉長或引入日誌流水帳。${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `反膨脹守衛：合併或更新後的正文應提煉抽象規則、決策結論與防踩坑依據，去掉重複段落，不得無故拉長或引入日誌流水帳。${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -106,7 +108,7 @@ export const zhTWAgentPromptMessages = {
     '3. 若摘要僅為一次性臨時排錯且未推翻既有記憶，輸出 {"suggestions":[]}。',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
     '',
-    `只輸出 JSON：{"suggestions":[...]}。所有標題、概要、變更說明與建議理由請使用自然繁體中文，所有結論須提煉為穩定規則與防踩坑原因，嚴禁寫入逐輪對話流水帳；${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `只輸出 JSON：{"suggestions":[...]}。所有標題、概要、變更說明與建議理由請使用自然繁體中文，所有結論須提煉為穩定規則與防踩坑原因，嚴禁寫入逐輪對話流水帳；${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.habitDistillSystem': [
@@ -121,6 +123,7 @@ export const zhTWAgentPromptMessages = {
     '   - 適用範圍精準性：跨 ≥ 2 個不同專案或屬通用工作流習慣時，明確傳 projects: []（與特定機器或系統無關時亦可傳 envs: []），簡短高頻核心工作流鐵律（≤ 600 字）可附 proposed_boot_mode: "full"；僅限單一專案時保持 projects: ["該專案"]；涉及特定單機或本機路徑連接埠時嚴禁泛化；嚴禁放寬 realms（省略或保留原場域）。',
     '3. reason 須簡潔寫明來源統計（如「近期在 3 次工作階段（涉及專案 kioku、kioku-plugins）中重複提出該流程習慣，建議沉澱為常駐規範」或「…建議併入既有習慣記憶」）。',
     '4. 不調整某維度時直接省略對應欄位，勿在 update 中填佔位空陣列 []。',
+    `5. ${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。`,
   ].join('\n'),
 
   'agent.prompt.bootAuditSystem': [
@@ -137,16 +140,16 @@ export const zhTWAgentPromptMessages = {
     '你是 Kioku 記憶結構規範化助手。給定一條完整記憶，請將其重構為「穩定短標題 + 現行概要 + 乾淨常青正文 + 獨立歸檔歷史說明 + 簡潔主題與觸發場景」。所有產出的標題、概要、觸發場景、變更說明、歸檔筆記與建議理由請使用自然繁體中文。',
     '只輸出單個 JSON 物件：',
     '{"needed":true|false,"title":"簡短穩定主題名","summary":"1-2句現行結論","content":"可選，僅正文需改寫時填寫；無須改寫正文時省略或填null","topics":["可選1-5個簡潔分類標籤"],"disclosure":"可選觸發場景(≤120字，僅none/index記憶缺失或模糊時補充)","change_summary":"本次規範整理說明","archived_notes":[{"occurred_at":"YYYY-MM-DDTHH:mm:ssZ或null","note":"剝離出的單條歷史變更說明"}],"reason":"為什麼建議規範此條"}',
-    '若該記憶標題乾淨、已有合適概要、正文不含明顯冗餘歷史流水帳、主題已精簡（≤5 個且無雜亂髒詞）且觸發場景清晰，直接輸出 {"needed":false}。',
+    '若該記憶標題乾淨、已有合適概要、正文與概要不含明顯冗餘歷史流水帳或變更過渡語、主題已精簡（≤5 個且無雜亂髒詞）且觸發場景清晰，直接輸出 {"needed":false}。',
     '',
     '強制規則：',
     '1. title：名詞短語主題名，建議 ≤24 字（絕不超 80 字），徹底去掉日期、括號裡的更新日誌、PR/commit 編號和過渡狀態。',
-    '2. summary：1–2 句（≤300 字）精準概括「現在是什麼」，用於啟動載入目錄和檢索速覽。',
+    '2. summary：1–2 句（≤300 字）精準概括「現在是什麼」，不寫變更過程或遷移過渡語，用於啟動載入目錄和檢索速覽。',
     '3. content（可選，核心邊界）：',
     '   - 若目前記憶正文結構清晰、事實完整、無須改寫，僅需調整標題、概要、主題標籤、召回時機或適用場景時，請將 content 省略或置為 null，嚴禁原樣複述全文（此時 archived_notes 留空 []）。',
-    '   - 僅當正文存在重複標題、冗餘歷史流水帳或結構混亂需要改寫時才輸出 content；嚴禁在正文首行重複 # <標題>，建議用清晰的 ## 二級小節組織（如現行設定/規則、關鍵約束與原因）。',
+    '   - 僅當正文存在重複標題、冗餘歷史流水帳、變更/遷移過渡語或結構混亂需要改寫時才輸出 content；嚴禁在正文首行重複 # <標題>，建議用清晰的 ## 二級小節組織（如現行設定/規則、關鍵約束與原因）。',
     '   - 必須保留所有仍在生效的設定、連接埠、位址、規則以及「防踩坑原因/禁令（Rationale）」——未來不知道會導致改壞系統的原因絕不能刪！',
-    '   - 將已退役元件、已停用舊流程、逐日遷移/排障過程流水帳從正文剝離，壓縮為簡明條目放入 archived_notes（保留對應日期）。',
+    `   - ${EVERGREEN_CONTENT_RULE}須將正文與概要中殘留的已退役元件、已停用舊流程、逐日遷移/排障流水帳及上述遷移過渡語一併剝離，正文與概要只留現行結論，舊方案與變更原因壓縮為簡明條目沉入 archived_notes（保留對應日期）或寫入 change_summary。`,
     '   - 原文出現的所有 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須 100% 完整保留，嚴禁遺失或改寫格式。',
     '4. topics（可選）：將膨脹、雜亂、同義重複或含路徑/句子的舊主題收斂為 1–5 個粗粒度小寫分類標籤（優先複用下方給出的庫內高頻主題參考，避免新造同義詞；無須改動時可省略該欄位）。',
     '5. disclosure（可選）：對於按需召回（boot_mode=none）或目錄常駐（boot_mode=index）記憶，若目前缺少觸發場景或過於籠統，用 1 句簡明描述「何時需要召回此記憶」（≤120 字）；已有清晰觸發場景或全文常駐（boot_mode=full）記憶可省略或填 null。',
@@ -175,7 +178,7 @@ export const zhTWAgentPromptMessages = {
     '',
     '嚴格規則：',
     '1. old_text 必須逐字複製自下方給出的目標小節原文，且在該小節內唯一出現（必要時多包含相鄰行上下文確保唯一）。',
-    '2. new_text 只修訂確實過時的具體陳述，保持其餘正常內容與原有格式不變，禁止大幅重寫或擴寫流水帳。',
+    `2. new_text 只修訂確實過時的具體陳述，直接用現行事實替換舊表述，保持其餘正常內容與原有格式不變，禁止大幅重寫或擴寫流水帳。${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。`,
     '3. 嚴禁刪除或破壞原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置，嚴禁編造任何密碼、金鑰或權杖。',
     '4. 僅當目標記憶的現行概要也一併過時才填 proposed_summary；概要仍準確時省略或填 null。',
   ].join('\n'),
@@ -284,6 +287,7 @@ export const zhTWAgentPromptMessages = {
     '5. 若提示中標明了使用者指定目標，必須圍繞該目標產生局部修補或判斷 noop，不要改選其他候選。',
     '6. 絕不改寫或刪除無關內容；替換片段中原有的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須原樣保留；嚴禁編造任何密碼、權杖或 API Key。',
     '7. targetShortId 必須取自下方候選清單，嚴禁虛構短 ID。',
+    `8. patch.text 與 newEntry.content 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
   'agent.prompt.captureTagPreferred': '使用者指定目標',
   'agent.prompt.captureTagPinned': '常駐',
@@ -337,6 +341,7 @@ export const zhTWAgentPromptMessages = {
     '4. 原文中全部 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須 100% 原樣保留；嚴禁編造密碼、API Key 或權杖。',
     '5. 若使用者強調單機/特定主機適用邊界，須在正文與觸發場景/概要中寫清前提，並在 proposedEnvs 中僅標註特定主機識別碼（如 home-24），避免混標泛化的系統標籤（mac/linux/win）。',
     '6. 嚴禁在正文首行重複 # 標題；未提及的中繼資料欄位一律輸出 null。',
+    `7. patch.text、proposedContent 與 proposedSummary 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 proposedChangeSummary。`,
   ].join('\n'),
   'agent.prompt.refineMetaSummary': '現行概要：{value}',
   'agent.prompt.refineMetaDisclosure': '觸發場景：{value}',
@@ -378,7 +383,7 @@ export const zhTWAgentPromptMessages = {
     '2. 必須 100% 完整保留來源/目標記憶中全部 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置；嚴禁編造任何密碼、API Key 或權杖。',
     '3. 嚴格保留適用主機與環境前提：若來源記憶攜帶 device（如 home-24）或正文涉及單機路徑/區域網路主機，禁止將其泛化為全域或整個作業系統規則；使用者要求收緊主機邊界時，須同步在標題、概要、觸發場景、正文與 proposedEnvs 中準確反映（單機隔離時僅標主機識別碼，不要混標泛化的 mac/linux/win）。',
     '4. 嚴禁放寬或越權拓寬場域（proposedRealms）：不得把帶場域限定的記憶改為無場域通用或滲入未授權場域。',
-    '5. 標題簡短穩定，不夾帶日期或改動流水帳；正文維護現行有效狀態，首行不重複 # 標題。',
+    `5. 標題簡短穩定，不夾帶日期或改動流水帳；首行不重複 # 標題。proposedContent 與 proposedSummary 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 proposedChangeSummary。`,
   ].join('\n'),
   'agent.prompt.reviseTagKeep': '保留目標',
   'agent.prompt.reviseTagMergeIn': '待併入來源',

@@ -98,9 +98,11 @@ export const enAgentMcpMessages = {
   'agent.mcp.patch.kind':
     'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
   'agent.mcp.patch.oldText': 'Exact snippet to replace when kind=replace (must match uniquely)',
-  'agent.mcp.patch.newText': 'Replacement snippet when kind=replace',
+  'agent.mcp.patch.newText':
+    'Replacement snippet when kind=replace (describe current state and rationale directly; avoid transition phrasing such as "no longer / switched to / replaced with")',
   'agent.mcp.patch.heading': 'Level-2 section heading when kind=insert_under_heading',
-  'agent.mcp.patch.text': 'Text to write when kind=insert_under_heading or append',
+  'agent.mcp.patch.text':
+    'Text to write when kind=insert_under_heading or append (describe current state and rationale only; no changelogs or transition phrasing like "no longer / switched to")',
 
   'agent.mcp.tool.boot.desc':
     'Load pinned memories and recent session summaries for the current terminal lens',
@@ -151,13 +153,13 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
 
   'agent.mcp.tool.create.desc':
-    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale, state the host and preconditions for machine-specific setups to avoid over-generalizing, and use [[m-xxxxxx|context]] wiki links and {{cred:<slug>}} placeholders',
+    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, and use [[m-xxxxxx|context]] wiki links and {{cred:<slug>}} placeholders',
   'agent.mcp.tool.create.title':
     'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
   'agent.mcp.tool.create.summary':
     '1-2 sentence current summary (<=300 chars) for boot indexes and search previews',
   'agent.mcp.tool.create.content':
-    'Markdown content (maintain current state and lasting rationale; for single-host setups, local paths, or conditional rules, specify the host and preconditions; do not repeat the title on the first line)',
+    'Markdown content (write only current state and lasting rationale without changelogs or transition phrasing; for single-host setups, local paths, or conditional rules, specify the host and preconditions; do not repeat the title on the first line)',
   'agent.mcp.tool.create.changeSummary':
     'Initial creation context (single line, recorded in version history)',
   'agent.mcp.tool.create.topics': 'List of topic tags',
@@ -178,16 +180,17 @@ export const enAgentMcpMessages = {
     'Expiration timestamp (ISO 8601 with timezone); omit for no expiry',
 
   'agent.mcp.tool.update.desc':
-    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, adjust envs/projects/disclosure together, and provide change_summary',
+    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
   'agent.mcp.tool.update.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.update.expectedVersion': 'Expected version number (optimistic lock)',
   'agent.mcp.tool.update.title':
     'Stable short topic title (recommended <=24 chars); never include dates or changelogs',
-  'agent.mcp.tool.update.summary': '1-2 sentence current summary (pass null to clear)',
+  'agent.mcp.tool.update.summary':
+    '1-2 sentence current summary (describe current state and conclusion only, without change history or transition phrasing; pass null to clear)',
   'agent.mcp.tool.update.content':
-    'Full content replacement (mutually exclusive with patch); keep current state and rationale without historical logs',
+    'Full content replacement (mutually exclusive with patch); keep current state and rationale only, without historical logs or transition phrasing like "no longer / switched to / deprecated" (put change history in change_summary)',
   'agent.mcp.tool.update.patch':
-    'Local patch update (mutually exclusive with content); preferred for long documents to avoid dropping unrelated sections',
+    'Local patch update (mutually exclusive with content), preferred for long documents to avoid dropping unrelated sections; write only current state and rationale by directly replacing with the current approach—no historical transition phrasing like "no longer / switched to / deprecated" (put change history in change_summary)',
   'agent.mcp.tool.update.changeSummary':
     'What changed and why (single line), stored in version history and shown in recall/listings',
   'agent.mcp.tool.update.verified': 'Set to true to refresh the last-verified timestamp',

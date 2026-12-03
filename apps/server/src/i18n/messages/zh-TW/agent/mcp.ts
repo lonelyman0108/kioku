@@ -97,9 +97,11 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.patch.kind':
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
   'agent.mcp.patch.oldText': 'kind=replace 時待替換的原正文片段（須唯一符合）',
-  'agent.mcp.patch.newText': 'kind=replace 時的替換後片段',
+  'agent.mcp.patch.newText':
+    'kind=replace 時的替換後片段（直接陳述現行狀態與原因，不寫「不再/改用/已切換」等變更過渡語）',
   'agent.mcp.patch.heading': 'kind=insert_under_heading 時的二級小節標題',
-  'agent.mcp.patch.text': 'kind=insert_under_heading 或 append 時要寫入的文字',
+  'agent.mcp.patch.text':
+    'kind=insert_under_heading 或 append 時要寫入的文字（只寫現行狀態與原因，不寫變更日誌或「不再/改用/已切換」等過渡語）',
 
   'agent.mcp.tool.boot.desc': '載入目前終端視角對應的常駐記憶與近期工作階段摘要',
   'agent.mcp.tool.boot.project': '目前專案識別碼',
@@ -142,12 +144,12 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因，單機特例須寫清適用主機與前提避免泛化，支援 [[m-xxxxxx|語境]] 雙鏈與 {{cred:<slug>}} 預留位置',
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化，支援 [[m-xxxxxx|語境]] 雙鏈與 {{cred:<slug>}} 預留位置',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
   'agent.mcp.tool.create.content':
-    'Markdown 正文（維護現行狀態與長期原因，單機設定、本機路徑或有前提條件的結論須寫明適用主機與前提，無須在首行重複標題）',
+    'Markdown 正文（只寫現行狀態與長期原因，不寫變更日誌或過渡語；單機設定、本機路徑或有前提條件的結論須寫明適用主機與前提，無須在首行重複標題）',
   'agent.mcp.tool.create.changeSummary': '初始建立背景說明（單行，寫入版本歷史）',
   'agent.mcp.tool.create.topics': '主題標籤清單',
   'agent.mcp.tool.create.envs':
@@ -165,15 +167,16 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '過期時間（ISO 8601 帶時區），留空長期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，同步調整 envs/projects/disclosure 並填寫 change_summary 記錄變更原因',
+    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
   'agent.mcp.tool.update.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.update.expectedVersion': '預期版本號（樂觀鎖）',
   'agent.mcp.tool.update.title': '穩定短主題名（建議 ≤24 字），嚴禁寫入日期或變更日誌',
-  'agent.mcp.tool.update.summary': '1–2 句現行結論摘要（傳入 null 清空）',
+  'agent.mcp.tool.update.summary':
+    '1–2 句現行結論摘要（只寫現行狀態與結論，不寫變更過程或過渡語；傳入 null 清空）',
   'agent.mcp.tool.update.content':
-    '整篇替換正文（與 patch 互斥）；維護現行狀態與原因，不堆砌歷史流水帳',
+    '整篇替換正文（與 patch 互斥）；只維護現行狀態與原因，不堆砌歷史流水帳、不寫「不再/改用/已切換」等歷史過渡語（變更過程寫進 change_summary）',
   'agent.mcp.tool.update.patch':
-    '局部修補更新（與 content 互斥），修改長文件優先使用以避免誤刪無關段落',
+    '局部修補更新（與 content 互斥），修改長文件優先使用以避免誤刪無關段落；寫入內容同樣只寫現行狀態與原因，直接替換為目前做法、不寫「不再/改用/原方案已廢棄」等歷史過渡語（變更過程寫進 change_summary）',
   'agent.mcp.tool.update.changeSummary':
     '本次改了什麼及原因（單行），寫入版本歷史並在召回與清單中展示',
   'agent.mcp.tool.update.verified': '設為 true 重新整理事實最近核實時間',
