@@ -56,11 +56,13 @@ const PROVISION_PROBLEM_KEYS: Readonly<Record<ProvisionProblem, ServerMessageKey
 
 const DATABASE_PROBLEM_KEYS: Readonly<Record<DatabaseProblemCode, ServerMessageKey>> = {
   connection: 'db.problem.connection',
+  invalid_url: 'db.problem.invalid_url',
   extension_not_installed: 'db.problem.extension_not_installed',
   extension_missing: 'db.problem.extension_missing',
   pre_baseline: 'db.problem.pre_baseline',
   newer: 'db.problem.newer',
   insufficient_privilege: 'db.problem.insufficient_privilege',
+  insufficient_write_privilege: 'db.problem.insufficient_write_privilege',
   inspect_failed: 'db.problem.inspect_failed',
 }
 

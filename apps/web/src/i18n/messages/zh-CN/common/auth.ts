@@ -25,6 +25,8 @@ export const zhCNCommonAuthMessages = {
   'setup.failureHint.auth_failed': '检查用户名与密码。',
   'setup.failureHint.not_allowed': '服务器的 pg_hba.conf 未放行此地址、用户与库的组合。',
   'setup.failureHint.database_missing': '先建库，或者改用「自动建库」。',
+  'setup.failureHint.database_missing_env':
+    '请先在数据库实例中创建目标库；如需改用初始化页自动建库，请先移除环境变量 DATABASE_URL 后重启服务。',
   'setup.failureHint.permission_denied': '此角色没有这个库的 CONNECT 权限。',
   'setup.failureHint.ssl_unsupported': '把 SSL 改为 disable，或者在服务器上开启 SSL。',
   'setup.failureHint.ssl_failed': '检查服务器证书；自签证书选 require。',
@@ -47,29 +49,53 @@ export const zhCNCommonAuthMessages = {
   'setup.existing.kiokuNotice': '将接入已有实例，接入后用已有账号登录。',
 
   'setup.problemName.connection': '无法连接',
+  'setup.problemName.invalid_url': '连接串格式无效',
   'setup.problemName.extension_not_installed': '库里尚未安装扩展',
   'setup.problemName.extension_missing': '服务器上缺少扩展',
   'setup.problemName.pre_baseline': '库里是旧架构的结构，请清空或使用新库',
   'setup.problemName.newer': '库里有这个版本不认识的迁移',
   'setup.problemName.insufficient_privilege': '角色对库里已有的表没有权限',
+  'setup.problemName.insufficient_write_privilege': '缺少建表或建模式权限',
   'setup.problemName.inspect_failed': '读取库的结构失败',
+  'setup.problemName.master_key_missing': '缺少加密主密钥',
+  'setup.problemName.master_key_mismatch': '主密钥与库中密文不匹配',
+  'setup.problemName.migrate_failed': '数据库迁移未通过',
+  'setup.problemName.jobs_failed': '后台队列启动失败',
 
+  'setup.problemHint.invalid_url':
+    '请检查连接串格式；密码包含 @、:、# 等特殊字符时须做 URL 编码，或改用十六进制字符后重启服务。',
   'setup.problemHint.extension_not_installed':
     '需要超级用户在这个库里执行 CREATE EXTENSION {extension}，或者改用「自动建库」。',
+  'setup.problemHint.extension_not_installed_locked':
+    '以超级用户连入目标库执行 CREATE EXTENSION {extension} 后，点击下方「重新检查」即可生效。',
   'setup.problemHint.extension_missing':
     '需要 Kioku 的 PostgreSQL 镜像，或者在服务器上自行安装 pgvector 与 zhparser。',
   'setup.problemHint.pre_baseline': '当前版本不兼容旧架构的库结构，请清空或改用空库后再接入。',
   'setup.problemHint.newer': '请使用匹配该库迁移版本的服务端启动。',
   'setup.problemHint.insufficient_privilege':
-    '库里已有别的角色建的表，当前角色无权读取。改用这些表的所有者连接，或者换一个专用的库。',
+    '库里已有其他角色建的表，当前角色无权读取。改用这些表的所有者连接，或者换一个专用的库。',
+  'setup.problemHint.insufficient_write_privilege':
+    'PostgreSQL 15+ 默认不授予普通角色建模式或 public 建表权限。以超级用户执行 ALTER DATABASE {database} OWNER TO {role} 后再重试。',
   'setup.problemHint.inspect_failed': '原因见服务日志。',
+  'setup.problemHint.master_key_missing':
+    '库中已有加密凭据或模型接口密钥，但未配置 KIOKU_MASTER_KEY。补充主密钥后重启服务。',
+  'setup.problemHint.master_key_mismatch':
+    '当前 KIOKU_MASTER_KEY 无法解密库中已有密文；请核对主密钥，轮换期间保留 KIOKU_MASTER_KEY_PREVIOUS 后重启服务。',
+  'setup.problemHint.migrate_failed':
+    '执行数据库迁移时出错，请检查角色权限与服务日志，修复后重新检查。',
+  'setup.problemHint.jobs_failed':
+    '后台任务队列未能启动，请检查数据库权限与连接数限制，详见服务日志。',
 
   'setup.row.connection': '连接',
   'setup.row.connectionOk': '成功',
+  'setup.row.urlFormat': '连接串格式',
   'setup.row.role': '角色',
   'setup.row.extension': '扩展 {name}',
+  'setup.row.writePrivilege': '写入权限',
+  'setup.row.writePrivilegeOk': '可建表与建模式',
   'setup.row.existing': '已有数据',
   'setup.row.access': '读取库',
+  'setup.row.startup': '启动检查',
   'setup.row.unrelated': '其他表',
   'setup.row.unrelatedCount': '{count} 张',
   'setup.row.unrelatedDetail': '库里有不是 Kioku 建的表。建议给 Kioku 用专用的库。',
@@ -100,11 +126,22 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.title': '初始化',
   'auth.setup.stepDatabase': '1 数据库',
   'auth.setup.stepAdmin': '2 账号',
+  'auth.setup.stepAdminSkipped': '2 已有账号',
   'auth.setup.modeFill': '连接现有库',
   'auth.setup.modeProvision': '自动建库',
   'auth.setup.modeAria': '连接方式',
+  'auth.setup.pasteUrlToggle': '从连接串解析填充',
+  'auth.setup.pasteUrlPlaceholder':
+    'postgres://kioku:password@127.0.0.1:5432/kioku?sslmode=require',
+  'auth.setup.pasteUrlAria': '数据库连接串',
+  'auth.setup.pasteUrlApply': '解析填充',
+  'auth.setup.pasteUrlHelp': '仅在浏览器本地解析并回填下方字段，解析后自动清空本输入框。',
+  'auth.setup.pasteUrlDone': '已从连接串填入下方字段，请点击「检查」。',
+  'auth.setup.pasteUrlInvalid':
+    '连接串格式无效，须以 postgres:// 或 postgresql:// 开头并包含主机、用户名与库名。',
   'auth.setup.loadFailed': '读取初始化状态失败',
   'auth.setup.missingCode': '请填写初始化码',
+  'auth.setup.codeVerified': '初始化码已验证',
   'auth.setup.checkFailed': '检查失败',
   'auth.setup.connectFailed': '接入失败',
   'auth.setup.provisionFailed': '创建失败',
@@ -118,6 +155,7 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.showDbPasswordAria': '显示数据库密码',
   'auth.setup.check': '检查',
   'auth.setup.connect': '保存并接入',
+  'auth.setup.connectExisting': '接入并前往登录',
   'auth.setup.provisionIntro': '新建应用角色与库，只保存应用角色的连接。',
   'auth.setup.provisionRuleLabel': '代建规则',
   'auth.setup.provisionRuleDetail':
@@ -132,10 +170,12 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.newDatabase': '新建库名',
   'auth.setup.identifierHelp': '小写字母、数字和下划线',
   'auth.setup.createAndConnect': '创建并接入',
+  'auth.setup.switchToFill': '改用连接现有库',
   'auth.setup.checkResults': '检查结果',
   'auth.setup.adminIntro': '创建本实例的所有者账号。',
   'auth.setup.connectedDb': '已接入数据库 {database}。',
   'auth.setup.connectedOverview': '已连接 {database}（{host}:{port}）',
+  'auth.setup.targetOverview': '目标库 {database}（{host}:{port}）',
   'auth.setup.connectionDetails': '详情',
   'auth.setup.connectionFrom': '连接来自{source}',
   'auth.setup.usernameHelp': '小写字母、数字和 _.-',
@@ -212,10 +252,14 @@ export const zhCNCommonAuthMessages = {
   'auth.authorize.nextRequest': '处理下一个',
 
   'auth.dbUnavailable.title': '数据库不可用',
+  'auth.dbUnavailable.failedTitle': '启动检查未通过',
   'auth.dbUnavailable.reasonLabel': '原因',
   'auth.dbUnavailable.description':
     '服务暂时无法连接数据库，正在自动重试。连接恢复后回到之前的页面。',
+  'auth.dbUnavailable.failedDescription':
+    '已配置的数据库未通过启动检查，当前仅提供只读诊断信息，业务接口暂不开放。请按下方阻塞项修复后重新检查或重启服务。',
   'auth.dbUnavailable.troubleshoot': '持续无法连接时，检查数据库是否在运行，或者{hint}',
+  'auth.dbUnavailable.failedTroubleshoot': '如需更改配置来源，{hint}',
   'auth.dbUnavailable.recheck': '重新检查',
   'auth.dbUnavailable.checkFailed': '检查连接失败，服务暂时无响应，将自动重试。',
   'auth.dbUnavailable.lastChecked': '最近检查：{time}',

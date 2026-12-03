@@ -2,7 +2,7 @@ import type { DatabaseCheck } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/client'
-import { checkRows, lockedHint, setupFailure, summaryFacts } from '../setup'
+import { checkRows, databaseFailureHint, lockedHint, setupFailure, summaryFacts } from '../setup'
 
 const ok: DatabaseCheck = {
   failure: null,
@@ -107,7 +107,7 @@ describe('初始化的数据库检查', () => {
     expect(lockedHint('file')).toContain('kioku.json')
   })
 
-  it('检查没过的报错带着检查结果', () => {
+  it('检查没过的报错带着检查结果与代建问题码', () => {
     const check = {
       ...ok,
       ready: false,
@@ -116,8 +116,61 @@ describe('初始化的数据库检查', () => {
     }
     expect(
       setupFailure(new ApiError(400, '无法连接数据库：连接超时', { error: 'x', check }), '失败'),
-    ).toEqual({ message: '无法连接数据库：连接超时', check })
-    expect(setupFailure(new Error('x'), '失败')).toEqual({ message: '失败', check: null })
+    ).toEqual({ message: '无法连接数据库：连接超时', check, problem: null })
+    expect(
+      setupFailure(
+        new ApiError(422, '角色已存在', { error: '角色已存在', problem: 'role_exists' }),
+        '失败',
+      ),
+    ).toEqual({ message: '角色已存在', check: null, problem: 'role_exists' })
+    expect(setupFailure(new Error('x'), '失败')).toEqual({
+      message: '失败',
+      check: null,
+      problem: null,
+    })
+  })
+
+  it('支持写入权限预检、畸形连接串、只读诊断主密钥错误与环境变量缺库提示', () => {
+    const noWrite = checkRows(
+      {
+        ...ok,
+        writable: false,
+        problems: [{ code: 'insufficient_write_privilege' }],
+        ready: false,
+      },
+      { database: 'kioku_prod' },
+    )
+    const wpRow = noWrite.find((r) => r.key === 'write-privilege')
+    expect(wpRow).toMatchObject({ verdict: 'blocked' })
+    expect(wpRow!.detail).toContain('ALTER DATABASE kioku_prod OWNER TO kioku')
+
+    const writableOk = checkRows({ ...ok, writable: true })
+    expect(writableOk.find((r) => r.key === 'write-privilege')).toMatchObject({
+      value: '可建表与建模式',
+      verdict: 'passed',
+    })
+
+    const badUrl = checkRows({
+      ...ok,
+      role: null,
+      extensions: [],
+      existing: null,
+      problems: [{ code: 'invalid_url' }],
+      ready: false,
+    })
+    expect(badUrl.map((r) => [r.key, r.verdict])).toEqual([['url-format', 'blocked']])
+
+    const mkMismatch = checkRows(
+      { ...ok, existing: 'kioku', accounts: 1 },
+      { locked: true, startupProblem: 'master_key_mismatch' },
+    )
+    expect(mkMismatch.find((r) => r.key === 'existing')).toMatchObject({ verdict: 'passed' })
+    expect(mkMismatch.find((r) => r.key === 'startup')).toMatchObject({
+      verdict: 'blocked',
+    })
+
+    expect(databaseFailureHint('database_missing', 'env')).toContain('DATABASE_URL')
+    expect(databaseFailureHint('ssl_failed', 'env')).toContain('require')
   })
 
   it('权限不足单独一行，不说成连不上', () => {

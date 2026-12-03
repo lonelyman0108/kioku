@@ -110,6 +110,14 @@ const provisionRoute = createRoute({
   },
 })
 
+const retryRoute = createRoute({
+  method: 'post',
+  path: '/setup/database/retry',
+  tags: ['setup'],
+  summary: '立即重新检查已配置的数据库连接与启动条件',
+  responses: { 200: jsonResponse('最新初始化与诊断状态', SetupStatusResponse) },
+})
+
 async function countAccounts(db: Db): Promise<number> {
   const [row] = await db.select({ n: count() }).from(accounts)
   return row?.n ?? 0
@@ -132,32 +140,53 @@ function verifySetupCode(
   return c.json({ error: t(locale, 'setup.codeInvalid'), code: SETUP_CODE_INVALID }, 403)
 }
 
+async function buildSetupStatus(
+  host: SetupHost,
+  needsSetup: () => Promise<boolean>,
+  loadLocale?: () => Promise<Locale>,
+) {
+  const db = host.database()
+  const [needs, locale] = await Promise.all([
+    needsSetup(),
+    db.state === 'ready' && loadLocale ? loadLocale() : Promise.resolve(undefined),
+  ])
+  return {
+    needsSetup: needs,
+    database: {
+      state: db.state,
+      source: db.source,
+      failure: db.check?.failure ?? null,
+      summary: db.url ? summarize(db.url) : null,
+      ...(db.state === 'failed'
+        ? {
+            check: db.check,
+            startupProblem: db.startupProblem ?? null,
+          }
+        : {}),
+    },
+    masterKey: host.masterKey,
+    ...(locale !== undefined ? { locale } : {}),
+  }
+}
+
 export function setupStatusRoutes(
   host: SetupHost,
   needsSetup: () => Promise<boolean>,
   loadLocale?: () => Promise<Locale>,
 ) {
-  return router().openapi(statusRoute, async (c) => {
-    const db = host.database()
-    const [needs, locale] = await Promise.all([
-      needsSetup(),
-      db.state === 'ready' && loadLocale ? loadLocale() : Promise.resolve(undefined),
-    ])
-    return c.json(
-      {
-        needsSetup: needs,
-        database: {
-          state: db.state,
-          source: db.source,
-          failure: db.check?.failure ?? null,
-          summary: db.url ? summarize(db.url) : null,
-        },
-        masterKey: host.masterKey,
-        ...(locale !== undefined ? { locale } : {}),
-      },
-      200,
+  return router()
+    .openapi(statusRoute, async (c) =>
+      c.json(await buildSetupStatus(host, needsSetup, loadLocale), 200),
     )
-  })
+    .openapi(retryRoute, async (c) => {
+      const current = host.database().state
+      if (current === 'unavailable' || current === 'failed') {
+        await host.recheck?.()
+      }
+      const afterNeedsSetup = async () =>
+        (await needsSetup()) || (host.database().state === 'ready' && host.gate.isOpen)
+      return c.json(await buildSetupStatus(host, afterNeedsSetup, loadLocale), 200)
+    })
 }
 
 export function setupDatabaseRoutes(
@@ -170,9 +199,13 @@ export function setupDatabaseRoutes(
   app.openapi(checkRoute, async (c) => {
     const locale = localeOf(c)
     const body = c.req.valid('json')
-    if (host.database().state === 'unavailable') {
+    const dbState = host.database().state
+    if (dbState === 'unavailable' || dbState === 'failed') {
       return c.json(
-        { error: t(locale, 'http.dbUnavailable'), code: DATABASE_UNAVAILABLE_CODE },
+        {
+          error: t(locale, dbState === 'failed' ? 'http.dbCheckFailed' : 'http.dbUnavailable'),
+          code: DATABASE_UNAVAILABLE_CODE,
+        },
         503,
       )
     }

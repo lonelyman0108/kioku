@@ -30,6 +30,7 @@ export const zhTWCommonBaseMessages = {
   'common.continue': '繼續',
   'common.show': '顯示',
   'common.hide': '隱藏',
+  'common.change': '變更',
   'common.saveFailed': '儲存失敗',
 
   'nav.memories': '記憶',

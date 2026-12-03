@@ -430,6 +430,7 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {
     const result = await probeDatabase(testDatabaseUrl!, migrationsFolder)
     expect(result.ready).toBe(true)
+    expect(result.writable).toBe(true)
     expect(result.problems).toEqual([])
     expect(result.existing).toBe('migrated')
     expect(result.extensions.map((e) => `${e.name}:${e.state}`)).toEqual([

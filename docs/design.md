@@ -116,7 +116,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 | 模块 | 鉴权 | 接口 |
 |---|---|---|
-| 健康与初始化 | 公开 / 初始化码 | `GET /v1/health`、`GET /v1/setup/status`、`POST /v1/setup`、`POST /v1/setup/database/{check,provision}`、`POST /v1/setup/database` |
+| 健康与初始化 | 公开 / 初始化码 | `GET /v1/health`、`GET /v1/setup/status`、`POST /v1/setup`、`POST /v1/setup/database/{check,provision,retry}`、`POST /v1/setup/database` |
 | 账号与会话 | 公开 / 控制台会话 | `POST /v1/auth/{login,logout,password}`、`GET\|PATCH /v1/auth/me`、`GET /v1/auth/sessions`、`DELETE /v1/auth/sessions/{id}` |
 | 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`、`POST /v1/console/entries/{shortId}/restore`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
 | 整理与建议 | 控制台会话 | `GET /v1/console/inbox`、`POST /v1/console/inbox/batch-apply`、`POST /v1/console/inbox/{id}/{apply,dismiss,revise}`、`POST /v1/console/dream/{run,cancel}`、`DELETE /v1/console/dream/queue`、`DELETE /v1/console/dream/queue/{id}`、`POST /v1/console/dream/runs/{runId}/retry` |

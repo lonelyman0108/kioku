@@ -9,6 +9,9 @@ export const enApiMessages = {
   'http.notFound': 'Endpoint not found',
   'http.dbNotConfigured': 'Database is not configured',
   'http.dbUnavailable': 'Database is temporarily unavailable',
+  'http.dbCheckFailed': 'Database failed startup checks; serving diagnostic status only',
+  'http.dbTransientError':
+    'Database connection was temporarily interrupted; please try again shortly',
   'http.invalidJson': 'Request body is not valid JSON',
   'http.invalidCursor': 'Invalid pagination cursor; please restart from the first page',
 
@@ -96,14 +99,19 @@ export const enApiMessages = {
   'db.provision.extension_missing': 'Required extension is missing on server',
   'db.provision.failed': 'Provisioning failed',
   'db.problem.connection': 'Unable to connect',
+  'db.problem.invalid_url': 'Invalid connection URL format',
   'db.problem.extension_not_installed': 'Extension is not installed in database',
   'db.problem.extension_missing': 'Extension is missing on server',
   'db.problem.pre_baseline': 'Database uses a legacy schema; clear it or use a new database',
   'db.problem.newer': 'Database contains migrations unrecognized by this version',
   'db.problem.insufficient_privilege': 'Role lacks permissions on existing tables',
+  'db.problem.insufficient_write_privilege':
+    'Role lacks CREATE privilege on database or public schema',
   'db.problem.inspect_failed': 'Failed to inspect database schema',
   'db.problemWithExtension': '{problem}: {extension}',
   'db.fatalUnusable': 'Database from {source} cannot be used: {problem}',
+  'db.fatalDiagnosticMode':
+    'Database from {source} failed startup checks ({problem}); running in read-only diagnostic mode',
   'db.tempUnavailableRetrying':
     'Database temporarily unavailable (from {source}): {problem}; retrying automatically',
   'db.readAccountsFailed': 'Failed to read account count: {reason}',

@@ -27,6 +27,8 @@ export const zhTWCommonAuthMessages = {
   'setup.failureHint.auth_failed': '檢查使用者名稱與密碼。',
   'setup.failureHint.not_allowed': '伺服器的 pg_hba.conf 未放行此位址、使用者與資料庫的組合。',
   'setup.failureHint.database_missing': '先建立資料庫，或者改用「自動建庫」。',
+  'setup.failureHint.database_missing_env':
+    '請先在資料庫執行個體建立目標庫；如需改用初始化頁自動建庫，請先移除環境變數 DATABASE_URL 後重啟服務。',
   'setup.failureHint.permission_denied': '此角色沒有這個資料庫的 CONNECT 權限。',
   'setup.failureHint.ssl_unsupported': '將 SSL 改為 disable，或者在伺服器上開啟 SSL。',
   'setup.failureHint.ssl_failed': '檢查伺服器憑證；自簽憑證請選 require。',
@@ -49,29 +51,53 @@ export const zhTWCommonAuthMessages = {
   'setup.existing.kiokuNotice': '將接入已有執行個體，接入後以已有帳號登入。',
 
   'setup.problemName.connection': '無法連線',
+  'setup.problemName.invalid_url': '連線字串格式無效',
   'setup.problemName.extension_not_installed': '資料庫尚未安裝擴充功能',
   'setup.problemName.extension_missing': '伺服器上缺少擴充功能',
   'setup.problemName.pre_baseline': '資料庫為舊架構結構，請清空或使用新資料庫',
   'setup.problemName.newer': '資料庫包含目前版本無法識別的移轉',
   'setup.problemName.insufficient_privilege': '角色對資料庫中已有的資料表沒有權限',
+  'setup.problemName.insufficient_write_privilege': '缺少建表或建模式權限',
   'setup.problemName.inspect_failed': '讀取資料庫結構失敗',
+  'setup.problemName.master_key_missing': '缺少加密主金鑰',
+  'setup.problemName.master_key_mismatch': '主金鑰與資料庫密文不符',
+  'setup.problemName.migrate_failed': '資料庫移轉未通過',
+  'setup.problemName.jobs_failed': '背景佇列啟動失敗',
 
+  'setup.problemHint.invalid_url':
+    '請檢查連線字串格式；密碼包含 @、:、# 等特殊字元時須先做 URL 編碼，或改用十六進位字元後重啟服務。',
   'setup.problemHint.extension_not_installed':
     '需要超級使用者在此資料庫中執行 CREATE EXTENSION {extension}，或者改用「自動建庫」。',
+  'setup.problemHint.extension_not_installed_locked':
+    '以超級使用者連入目標庫執行 CREATE EXTENSION {extension} 後，點擊下方「重新檢查」即可生效。',
   'setup.problemHint.extension_missing':
     '需要 Kioku 的 PostgreSQL 映像，或在伺服器上自行安裝 pgvector 與 zhparser。',
   'setup.problemHint.pre_baseline': '目前版本不相容舊架構的資料庫結構，請清空或改用空庫後再接入。',
   'setup.problemHint.newer': '請使用符合該資料庫移轉版本的服務端啟動。',
   'setup.problemHint.insufficient_privilege':
     '資料庫中已有其他角色建立的資料表，目前角色無權讀取。改用這些資料表的擁有者連線，或改用專用資料庫。',
+  'setup.problemHint.insufficient_write_privilege':
+    'PostgreSQL 15+ 預設不授予一般角色建模式或 public 建表權限。以超級使用者執行 ALTER DATABASE {database} OWNER TO {role} 後再重試。',
   'setup.problemHint.inspect_failed': '原因見服務日誌。',
+  'setup.problemHint.master_key_missing':
+    '資料庫中已有加密憑證或模型介面金鑰，但未設定 KIOKU_MASTER_KEY。補上主金鑰後重啟服務。',
+  'setup.problemHint.master_key_mismatch':
+    '目前 KIOKU_MASTER_KEY 無法解密資料庫密文；請核對主金鑰，輪換期間保留 KIOKU_MASTER_KEY_PREVIOUS 後重啟服務。',
+  'setup.problemHint.migrate_failed':
+    '執行資料庫移轉時發生錯誤，請檢查角色權限與服務日誌，修復後重新檢查。',
+  'setup.problemHint.jobs_failed':
+    '背景任務佇列未能啟動，請檢查資料庫權限與連線數限制，詳見服務日誌。',
 
   'setup.row.connection': '連線',
   'setup.row.connectionOk': '成功',
+  'setup.row.urlFormat': '連線字串格式',
   'setup.row.role': '角色',
   'setup.row.extension': '擴充 {name}',
+  'setup.row.writePrivilege': '寫入權限',
+  'setup.row.writePrivilegeOk': '可建表與建模式',
   'setup.row.existing': '已有資料',
   'setup.row.access': '讀取資料庫',
+  'setup.row.startup': '啟動檢查',
   'setup.row.unrelated': '其他資料表',
   'setup.row.unrelatedCount': '{count} 張',
   'setup.row.unrelatedDetail': '資料庫中有非 Kioku 建立的資料表，建議為 Kioku 使用專用資料庫。',
@@ -102,11 +128,22 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.title': '初始化',
   'auth.setup.stepDatabase': '1 資料庫',
   'auth.setup.stepAdmin': '2 帳號',
+  'auth.setup.stepAdminSkipped': '2 已有帳號',
   'auth.setup.modeFill': '連線現有資料庫',
   'auth.setup.modeProvision': '自動建庫',
   'auth.setup.modeAria': '連線方式',
+  'auth.setup.pasteUrlToggle': '從連線字串解析填入',
+  'auth.setup.pasteUrlPlaceholder':
+    'postgres://kioku:password@127.0.0.1:5432/kioku?sslmode=require',
+  'auth.setup.pasteUrlAria': '資料庫連線字串',
+  'auth.setup.pasteUrlApply': '解析填入',
+  'auth.setup.pasteUrlHelp': '僅在瀏覽器本機解析並回填下方欄位，解析後自動清空本輸入框。',
+  'auth.setup.pasteUrlDone': '已從連線字串填入下方欄位，請點擊「檢查」。',
+  'auth.setup.pasteUrlInvalid':
+    '連線字串格式無效，須以 postgres:// 或 postgresql:// 開頭並包含主機、使用者名稱與資料庫名稱。',
   'auth.setup.loadFailed': '讀取初始化狀態失敗',
   'auth.setup.missingCode': '請填寫初始化碼',
+  'auth.setup.codeVerified': '初始化碼已驗證',
   'auth.setup.checkFailed': '檢查失敗',
   'auth.setup.connectFailed': '接入失敗',
   'auth.setup.provisionFailed': '建立失敗',
@@ -120,6 +157,7 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.showDbPasswordAria': '顯示資料庫密碼',
   'auth.setup.check': '檢查',
   'auth.setup.connect': '儲存並接入',
+  'auth.setup.connectExisting': '接入並前往登入',
   'auth.setup.provisionIntro': '新建應用角色與資料庫，僅儲存應用角色的連線。',
   'auth.setup.provisionRuleLabel': '代建規則',
   'auth.setup.provisionRuleDetail':
@@ -134,10 +172,12 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.newDatabase': '新建資料庫名稱',
   'auth.setup.identifierHelp': '小寫字母、數字與底線',
   'auth.setup.createAndConnect': '建立並接入',
+  'auth.setup.switchToFill': '改用連線現有資料庫',
   'auth.setup.checkResults': '檢查結果',
   'auth.setup.adminIntro': '建立本執行個體的擁有者帳號。',
   'auth.setup.connectedDb': '已接入資料庫 {database}。',
   'auth.setup.connectedOverview': '已連線 {database}（{host}:{port}）',
+  'auth.setup.targetOverview': '目標庫 {database}（{host}:{port}）',
   'auth.setup.connectionDetails': '詳情',
   'auth.setup.connectionFrom': '連線來自{source}',
   'auth.setup.usernameHelp': '小寫字母、數字與 _.-',
@@ -214,10 +254,14 @@ export const zhTWCommonAuthMessages = {
   'auth.authorize.nextRequest': '處理下一個',
 
   'auth.dbUnavailable.title': '資料庫無法使用',
+  'auth.dbUnavailable.failedTitle': '啟動檢查未通過',
   'auth.dbUnavailable.reasonLabel': '原因',
   'auth.dbUnavailable.description':
     '服務暫時無法連線資料庫，正在自動重試。連線恢復後將返回先前的頁面。',
+  'auth.dbUnavailable.failedDescription':
+    '已設定的資料庫未通過啟動檢查，目前僅提供唯讀診斷資訊，業務介面暫不開放。請依下方阻塞項修復後重新檢查或重啟服務。',
   'auth.dbUnavailable.troubleshoot': '持續無法連線時，檢查資料庫是否正在執行，或者{hint}',
+  'auth.dbUnavailable.failedTroubleshoot': '如需變更設定來源，{hint}',
   'auth.dbUnavailable.recheck': '重新檢查',
   'auth.dbUnavailable.checkFailed': '檢查連線失敗，服務暫時無回應，將自動重試。',
   'auth.dbUnavailable.lastChecked': '最近檢查：{time}',

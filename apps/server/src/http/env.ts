@@ -1,4 +1,11 @@
-import type { DatabaseCheck, Locale, RuntimeFamily } from '@kioku/contracts'
+import type {
+  DatabaseCheck,
+  DatabaseSource,
+  DatabaseState,
+  Locale,
+  RuntimeFamily,
+  StartupProblem,
+} from '@kioku/contracts'
 
 import type { SetupGate } from '../auth/setupCode'
 import type { MasterKey } from '../crypto/keyring'
@@ -11,13 +18,15 @@ export interface SetupHost {
   migrationsFolder: string
   masterKey: boolean
   database(): {
-    state: 'missing' | 'unavailable' | 'ready'
-    source: 'env' | 'file' | null
+    state: DatabaseState
+    source: DatabaseSource | null
     url: string | null
     check: DatabaseCheck | null
+    startupProblem?: StartupProblem | null
   }
   exclusive<T>(fn: () => Promise<T>, locale?: Locale): Promise<T>
   activate(url: string, locale?: Locale): Promise<'switched'>
+  recheck?: () => Promise<void>
 }
 
 export interface Deps {

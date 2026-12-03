@@ -3,6 +3,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto'
 import {
   DATABASE_EXTENSIONS,
   DEFAULT_LOCALE,
+  isValidPostgresUrl,
   type DatabaseCheck,
   type DatabaseConnection,
   type DatabaseExtension,
@@ -42,6 +43,7 @@ export function connectionUrl(c: DatabaseConnection): string {
 }
 
 export function summarize(url: string): DatabaseSummary | null {
+  if (!isValidPostgresUrl(url)) return null
   try {
     const { options } = postgres(url, postgresOptions({ max: 1 }))
     const ssl = options.ssl as unknown
@@ -120,14 +122,18 @@ export interface DatabaseFacts {
   existing: ExistingData
   accounts: number | null
   unrelatedTables: number
+  writable?: boolean | null
 }
 
-// 单人自托管不启用行级安全，普通角色与超级用户均可接入；仅核对必需扩展与迁移状态
+// 单人自托管不启用行级安全，普通角色与超级用户均可接入；核对必需扩展、迁移状态与建表/建模式权限
 export function problemsOf(facts: DatabaseFacts): DatabaseProblem[] {
   const problems: DatabaseProblem[] = []
   for (const { name, state } of facts.extensions) {
     if (state === 'available') problems.push({ code: 'extension_not_installed', extension: name })
     if (state === 'missing') problems.push({ code: 'extension_missing', extension: name })
+  }
+  if (facts.writable === false) {
+    problems.push({ code: 'insufficient_write_privilege' })
   }
   if (facts.existing === 'pre_baseline' || facts.existing === 'newer') {
     problems.push({ code: facts.existing })
@@ -148,7 +154,22 @@ export function failedCheck(failure: DatabaseFailure): DatabaseCheck {
     existing: null,
     accounts: null,
     unrelatedTables: 0,
+    writable: null,
     problems: [{ code: 'connection' }],
+    ready: false,
+  }
+}
+
+export function invalidUrlCheck(): DatabaseCheck {
+  return {
+    failure: null,
+    role: null,
+    extensions: [],
+    existing: null,
+    accounts: null,
+    unrelatedTables: 0,
+    writable: null,
+    problems: [{ code: 'invalid_url' }],
     ready: false,
   }
 }
@@ -171,7 +192,14 @@ export async function probeDatabase(
   migrationsFolder: string,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<DatabaseCheck> {
-  const client = open(url)
+  if (!isValidPostgresUrl(url)) return invalidUrlCheck()
+  let client: postgres.Sql
+  try {
+    client = open(url)
+  } catch (err) {
+    console.warn('数据库连接串格式无效', { code: errorCode(err) })
+    return invalidUrlCheck()
+  }
   let connected = false
   try {
     const facts = await client.begin('read only', async (tx) => {
@@ -232,12 +260,37 @@ async function gatherFacts(
   const unrelatedTables = tables.filter(
     (t) => !(t.schema === 'public' && OWN_TABLES.has(t.name)),
   ).length
+  const [priv] = await client<
+    {
+      canCreateDb: boolean
+      canCreatePublic: boolean
+      canCreateDrizzle: boolean | null
+      canCreatePgboss: boolean | null
+    }[]
+  >`
+    select
+      has_database_privilege(current_database(), 'CREATE') as "canCreateDb",
+      coalesce(has_schema_privilege(to_regnamespace('public'), 'CREATE'), false) as "canCreatePublic",
+      has_schema_privilege(to_regnamespace('drizzle'), 'CREATE') as "canCreateDrizzle",
+      has_schema_privilege(to_regnamespace('pgboss'), 'CREATE') as "canCreatePgboss"`
+  const canUseDrizzle = priv
+    ? priv.canCreateDrizzle === null
+      ? priv.canCreateDb
+      : priv.canCreateDrizzle
+    : true
+  const canUsePgboss = priv
+    ? priv.canCreatePgboss === null
+      ? priv.canCreateDb
+      : priv.canCreatePgboss
+    : true
+  const writable = priv ? priv.canCreatePublic && canUseDrizzle && canUsePgboss : true
   return {
     role,
     extensions,
     existing,
     accounts: content?.accounts ?? null,
     unrelatedTables,
+    writable,
   }
 }
 

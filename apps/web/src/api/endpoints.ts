@@ -198,6 +198,7 @@ export const api = {
   // 健康检查与初始化
   health: () => request('GET', '/health', { schema: HealthResponse }),
   setupStatus: () => request('GET', '/setup/status', { schema: SetupStatusResponse }),
+  retryDatabase: () => request('POST', '/setup/database/retry', { schema: SetupStatusResponse }),
   setup: (body: SetupRequest) => request('POST', '/setup', { body, schema: MeResponse }),
   checkDatabase: (body: DatabaseCheckRequest) =>
     request('POST', '/setup/database/check', { body, schema: DatabaseCheck }),

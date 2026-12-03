@@ -28,6 +28,7 @@ export const zhCNCommonBaseMessages = {
   'common.continue': '继续',
   'common.show': '显示',
   'common.hide': '隐藏',
+  'common.change': '更改',
   'common.saveFailed': '保存失败',
 
   'nav.memories': '记忆',

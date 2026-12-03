@@ -153,7 +153,7 @@ describe('路由守卫', () => {
     expect(router.currentRoute.value.name).toBe('setup')
   })
 
-  it('数据库不可用时跳转到数据库不可用页并保留原目标地址', async () => {
+  it('数据库不可用或启动检查未通过时均跳转到数据库不可用页并保留原目标地址', async () => {
     vi.spyOn(api, 'setupStatus').mockResolvedValue({
       needsSetup: false,
       database: {
@@ -169,6 +169,24 @@ describe('路由守卫', () => {
     await router.isReady()
     expect(router.currentRoute.value.name).toBe('database-unavailable')
     expect(router.currentRoute.value.query.next).toBe('/credentials')
+
+    setupLost()
+    vi.spyOn(api, 'setupStatus').mockResolvedValue({
+      needsSetup: false,
+      database: {
+        state: 'failed',
+        source: 'env',
+        failure: null,
+        summary: null,
+        startupProblem: 'master_key_mismatch',
+      },
+      masterKey: true,
+    })
+    const failedRouter = makeRouter()
+    await failedRouter.push('/settings/models')
+    await failedRouter.isReady()
+    expect(failedRouter.currentRoute.value.name).toBe('database-unavailable')
+    expect(failedRouter.currentRoute.value.query.next).toBe('/settings/models')
   })
 
   it('未登录时跳转到登录页，已登录时根路径重定向到记忆页且旧版 /inbox 重定向到 /organize', async () => {

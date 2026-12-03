@@ -9,6 +9,8 @@ import {
   type DatabaseSummary,
   type ExistingData,
   type ExtensionState,
+  type ProvisionProblem,
+  type StartupProblem,
 } from '@kioku/contracts'
 
 import { ApiError } from './api/client'
@@ -85,16 +87,42 @@ const EXISTING_DATA_KEYS: Readonly<Record<ExistingData, WebMessageKey>> = {
 
 const PROBLEM_NAME_KEYS: Readonly<Record<DatabaseProblemCode, WebMessageKey>> = {
   connection: 'setup.problemName.connection',
+  invalid_url: 'setup.problemName.invalid_url',
   extension_not_installed: 'setup.problemName.extension_not_installed',
   extension_missing: 'setup.problemName.extension_missing',
   pre_baseline: 'setup.problemName.pre_baseline',
   newer: 'setup.problemName.newer',
   insufficient_privilege: 'setup.problemName.insufficient_privilege',
+  insufficient_write_privilege: 'setup.problemName.insufficient_write_privilege',
   inspect_failed: 'setup.problemName.inspect_failed',
+}
+
+const STARTUP_PROBLEM_NAME_KEYS: Readonly<Record<StartupProblem, WebMessageKey>> = {
+  master_key_missing: 'setup.problemName.master_key_missing',
+  master_key_mismatch: 'setup.problemName.master_key_mismatch',
+  migrate_failed: 'setup.problemName.migrate_failed',
+  jobs_failed: 'setup.problemName.jobs_failed',
+}
+
+const STARTUP_PROBLEM_HINT_KEYS: Readonly<Record<StartupProblem, WebMessageKey>> = {
+  master_key_missing: 'setup.problemHint.master_key_missing',
+  master_key_mismatch: 'setup.problemHint.master_key_mismatch',
+  migrate_failed: 'setup.problemHint.migrate_failed',
+  jobs_failed: 'setup.problemHint.jobs_failed',
 }
 
 export function databaseFailureName(failure: DatabaseFailure): string {
   return t(FAILURE_NAME_KEYS[failure])
+}
+
+export function databaseFailureHint(
+  failure: DatabaseFailure,
+  source: DatabaseSource | null = null,
+): string {
+  if (failure === 'database_missing' && source === 'env') {
+    return t('setup.failureHint.database_missing_env')
+  }
+  return t(FAILURE_HINT_KEYS[failure])
 }
 
 export function databaseSourceName(source: DatabaseSource): string {
@@ -123,10 +151,26 @@ export interface CheckRow {
   detail?: string
 }
 
-function problemHint(problem: DatabaseProblem): string {
+export interface CheckRowsOptions {
+  locked?: boolean
+  database?: string
+  startupProblem?: StartupProblem | null
+}
+
+function problemHint(
+  problem: DatabaseProblem,
+  context: { locked: boolean; database: string; role: string },
+): string {
   switch (problem.code) {
+    case 'invalid_url':
+      return t('setup.problemHint.invalid_url')
     case 'extension_not_installed':
-      return t('setup.problemHint.extension_not_installed', { extension: problem.extension ?? '' })
+      return t(
+        context.locked
+          ? 'setup.problemHint.extension_not_installed_locked'
+          : 'setup.problemHint.extension_not_installed',
+        { extension: problem.extension ?? '' },
+      )
     case 'extension_missing':
       return t('setup.problemHint.extension_missing')
     case 'pre_baseline':
@@ -135,6 +179,11 @@ function problemHint(problem: DatabaseProblem): string {
       return t('setup.problemHint.newer')
     case 'insufficient_privilege':
       return t('setup.problemHint.insufficient_privilege')
+    case 'insufficient_write_privilege':
+      return t('setup.problemHint.insufficient_write_privilege', {
+        database: context.database,
+        role: context.role,
+      })
     case 'inspect_failed':
       return t('setup.problemHint.inspect_failed')
     case 'connection':
@@ -142,21 +191,54 @@ function problemHint(problem: DatabaseProblem): string {
   }
 }
 
-function existingRow(check: DatabaseCheck): Pick<CheckRow, 'value' | 'verdict' | 'detail'> {
+function existingRow(
+  check: DatabaseCheck,
+  locked: boolean,
+): Pick<CheckRow, 'value' | 'verdict' | 'detail'> {
   if (check.existing === 'kioku' && check.accounts) {
     return {
       value: t('setup.existing.kiokuWithAccounts', {
         label: t(EXISTING_DATA_KEYS.kioku),
         count: check.accounts,
       }),
-      verdict: 'notice',
-      detail: t('setup.existing.kiokuNotice'),
+      verdict: locked ? 'passed' : 'notice',
+      ...(locked ? {} : { detail: t('setup.existing.kiokuNotice') }),
     }
   }
   return { value: t(EXISTING_DATA_KEYS[check.existing!]), verdict: 'passed' }
 }
 
-export function checkRows(check: DatabaseCheck): CheckRow[] {
+export function checkRows(check: DatabaseCheck | null, options: CheckRowsOptions = {}): CheckRow[] {
+  const locked = Boolean(options.locked)
+  const database = options.database?.trim() || 'kioku'
+  const startupProblem = options.startupProblem ?? null
+
+  if (!check) {
+    if (!startupProblem) return []
+    return [
+      {
+        key: 'startup',
+        label: t('setup.row.startup'),
+        value: t(STARTUP_PROBLEM_NAME_KEYS[startupProblem]),
+        verdict: 'blocked',
+        detail: t(STARTUP_PROBLEM_HINT_KEYS[startupProblem]),
+      },
+    ]
+  }
+
+  const invalidUrl = check.problems.find((p) => p.code === 'invalid_url')
+  if (invalidUrl) {
+    return [
+      {
+        key: 'url-format',
+        label: t('setup.row.urlFormat'),
+        value: t(PROBLEM_NAME_KEYS.invalid_url),
+        verdict: 'blocked',
+        detail: t('setup.problemHint.invalid_url'),
+      },
+    ]
+  }
+
   if (check.failure) {
     return [
       {
@@ -168,12 +250,14 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
       },
     ]
   }
+
+  const hintContext = { locked, database, role: check.role?.name || 'kioku' }
   const problem = (match: (p: DatabaseProblem) => boolean) => check.problems.find(match)
   const verdictOf = (found: DatabaseProblem | undefined) =>
     found
       ? {
           verdict: 'blocked' as const,
-          detail: problemHint(found),
+          detail: problemHint(found, hintContext),
         }
       : { verdict: 'passed' as const }
 
@@ -201,6 +285,22 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
       ...verdictOf(problem((p) => p.extension === name)),
     })
   }
+  const writeProblem = problem((p) => p.code === 'insufficient_write_privilege')
+  if (writeProblem) {
+    rows.push({
+      key: 'write-privilege',
+      label: t('setup.row.writePrivilege'),
+      value: t(PROBLEM_NAME_KEYS.insufficient_write_privilege),
+      ...verdictOf(writeProblem),
+    })
+  } else if (check.writable === true) {
+    rows.push({
+      key: 'write-privilege',
+      label: t('setup.row.writePrivilege'),
+      value: t('setup.row.writePrivilegeOk'),
+      verdict: 'passed',
+    })
+  }
   if (check.existing) {
     const found = problem((p) => p.code === 'pre_baseline' || p.code === 'newer')
     rows.push({
@@ -208,7 +308,7 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
       label: t('setup.row.existing'),
       ...(found
         ? { value: t(EXISTING_DATA_KEYS[check.existing]), ...verdictOf(found) }
-        : existingRow(check)),
+        : existingRow(check, locked)),
     })
   }
   const access = problem((p) => p.code === 'insufficient_privilege' || p.code === 'inspect_failed')
@@ -218,6 +318,15 @@ export function checkRows(check: DatabaseCheck): CheckRow[] {
       label: t('setup.row.access'),
       value: t(PROBLEM_NAME_KEYS[access.code]),
       ...verdictOf(access),
+    })
+  }
+  if (startupProblem) {
+    rows.push({
+      key: 'startup',
+      label: t('setup.row.startup'),
+      value: t(STARTUP_PROBLEM_NAME_KEYS[startupProblem]),
+      verdict: 'blocked',
+      detail: t(STARTUP_PROBLEM_HINT_KEYS[startupProblem]),
     })
   }
   if (check.unrelatedTables > 0) {
@@ -262,8 +371,12 @@ export function lockedHint(source: DatabaseSource): string {
 export function setupFailure(
   err: unknown,
   fallback: string,
-): { message: string; check: DatabaseCheck | null } {
-  if (!(err instanceof ApiError)) return { message: fallback, check: null }
+): { message: string; check: DatabaseCheck | null; problem: ProvisionProblem | null } {
+  if (!(err instanceof ApiError)) return { message: fallback, check: null, problem: null }
   const parsed = DatabaseSetupError.safeParse(err.payload)
-  return { message: err.message, check: parsed.success ? (parsed.data.check ?? null) : null }
+  return {
+    message: err.message,
+    check: parsed.success ? (parsed.data.check ?? null) : null,
+    problem: parsed.success ? (parsed.data.problem ?? null) : null,
+  }
 }
