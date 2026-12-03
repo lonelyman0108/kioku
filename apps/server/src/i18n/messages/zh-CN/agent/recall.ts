@@ -1,10 +1,10 @@
 export const zhCNAgentRecallMessages = {
   'agent.recall.guidance': [
     'Kioku 是长期记忆：会话结束上下文消失，Kioku 里的不会。',
-    '- 主动查：查历史决定、约定或偏好用 kioku_search / kioku_browse；<recall> 与目录只是线索，引用前先 kioku_get（长文先 view="outline" 再按 section 读）。',
-    '- 主动记与边界：跨会话偏好、纠正或踩坑当场 kioku_create / kioku_update；只维护现行状态，单机专属配置写明适用机器和前提，避免泛化为全局规则。',
-    '- 主对话纠偏：记忆有误或过宽时，先 kioku_get 再 kioku_update（优先 patch）并填 change_summary；查历史用 kioku_history。',
-    '- 凭据：禁明文写秘密；用 kioku_list_credentials 查标识，正文写 {{cred:<标识>}}，经 `kioku run -e VAR=<标识> -- <命令>` 注入。',
+    '- 主动查：用 kioku_search/kioku_browse；<recall> 与目录只是线索，引用前先 kioku_get（长文先 view="outline" 再按 section 读）。',
+    '- 主动记：偏好、纠正或踩坑即用 kioku_create/kioku_update；只维护现行状态，不写「不再/改用」过渡语；单机专属配置写明适用机器和前提，避免泛化为全局规则。',
+    '- 主对话纠偏：记忆有误或过宽，先 kioku_get 再 kioku_update（优先 patch），变更过程只写 change_summary；查历史用 kioku_history。',
+    '- 凭据：禁明文；kioku_list_credentials 查标识，正文写 {{cred:<标识>}}，经 `kioku run -e VAR=<标识> -- <命令>` 注入。',
   ].join('\n'),
 
   'agent.recall.bootPriorityBanner':

@@ -3,10 +3,10 @@ import type { zhCNAgentRecallMessages } from '../../zh-CN/agent/recall'
 export const enAgentRecallMessages = {
   'agent.recall.guidance': [
     'Kioku is long-term memory: session context fades, Kioku persists.',
-    '- Search proactively: use kioku_search / kioku_browse for past decisions, conventions, or preferences; <recall> and indexes are leads only—call kioku_get before citing (use view="outline" then section for long entries).',
-    '- Record with clear boundaries: save cross-session preferences, corrections, or pitfalls right away via kioku_create / kioku_update; keep current state only, and state the host and preconditions for machine-specific setups instead of generalizing globally.',
-    '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) with change_summary; use kioku_history for past versions.',
-    '- Credentials: never write plaintext secrets; inspect slugs via kioku_list_credentials, write {{cred:<slug>}} in content, and inject via `kioku run -e VAR=<slug> -- <command>`.',
+    '- Search proactively: use kioku_search/kioku_browse for past decisions or preferences; <recall> and indexes are leads only—call kioku_get before citing (use view="outline" then section for long entries).',
+    '- Record with boundaries: save cross-session preferences, corrections, or pitfalls via kioku_create/kioku_update; keep current state only without transition phrasing (no "no longer / switched to"), and state host and preconditions for machine-specific setups instead of generalizing globally.',
+    '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) and record change history only in change_summary; use kioku_history for past versions.',
+    '- Credentials: never write plaintext secrets; check slugs via kioku_list_credentials, write {{cred:<slug>}} in content, and inject via `kioku run -e VAR=<slug> -- <command>`.',
   ].join('\n'),
 
   'agent.recall.bootPriorityBanner':

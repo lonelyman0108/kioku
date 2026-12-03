@@ -6,6 +6,8 @@ const EPISODE_SINGLE_HOST_RULE =
   '- When covering single-machine settings, local paths, ports, LAN IPs, hardware quirks, or host-specific flags, explicitly state the device, host, or preconditions in title, summary, and facts; never generalize them into OS-wide or global rules.'
 const DREAM_SINGLE_HOST_RULE =
   'Never generalize a specific machine, LAN host, local path/port, or one-off setup into a global or OS-wide rule; preserve the host and preconditions in title, summary, disclosure, and content, and avoid tagging single-host setups with overly broad envs.'
+const EVERGREEN_CONTENT_RULE =
+  'Keep content and summaries strictly to current active state and lasting rationale; never write historical change or migration transition phrasing (such as "no longer uses X; switched to Y", "migrated from A to B", or "previous approach deprecated"); when replacing something, state the current approach directly without leaving transition wording in the body.'
 const OMIT_UNCHANGED_SCOPE_RULE =
   'Omit unchanged scope or topic fields instead of emitting placeholder [].'
 const REPAIR_JSON_PREFIX =
@@ -68,7 +70,7 @@ export const enAgentPromptMessages = {
     '- Be selective: do not propose minor wording tweaks; distill lasting rules and pitfall rationales instead of writing chronological logs.',
     `- ${DREAM_SINGLE_HOST_RULE}`,
     '- Merge conservatively: only merge genuine duplicates or near-duplicates; link complementary topics with link_entries rather than lumping them into mega-pages.',
-    '- Keep titles short and stable without dates, version numbers, or changelogs; maintain current active state in content without repeating the title on the first line.',
+    `- Keep titles short and stable without dates, version numbers, or changelogs; never repeat the title on the first line. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary.`,
     '- Never fabricate passwords, API keys, or tokens; preserve every existing [[m-xxxxxx]] wiki link and {{cred:...}} placeholder intact.',
     '- Every target_short_ids and links[].target_short_id MUST come from the provided list below.',
     '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] only when intentionally broadening across projects, environments, or clients (NEVER broaden realms).',
@@ -88,7 +90,7 @@ export const enAgentPromptMessages = {
     '- "update": When a newer entry clearly supersedes or corrects stale configuration or paths in an older entry, output update for the older entry (MUST include source_short_id and preserve all existing links and credential placeholders).',
     '- "mark_stale": When an entry is completely superseded with no independent value left.',
     '',
-    `Anti-bloat guard: merged or updated content should distill rules, decisions, and rationales while removing repetition; never bloat or add chronological logs. ${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `Anti-bloat guard: merged or updated content should distill rules, decisions, and rationales while removing repetition; never bloat or add chronological logs. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary. ${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -109,7 +111,7 @@ export const enAgentPromptMessages = {
     '3. If the summary is only a one-off debugging session that does not alter existing memories, output {"suggestions":[]}.',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
     '',
-    `Output JSON only: {"suggestions":[...]}. Write natural English for titles, summaries, change summaries, and reasons; distill stable rules and rationales without turn-by-turn logs. ${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `Output JSON only: {"suggestions":[...]}. Write natural English for titles, summaries, change summaries, and reasons; distill stable rules and rationales without turn-by-turn logs. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary. ${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.habitDistillSystem': [
@@ -124,6 +126,7 @@ export const enAgentPromptMessages = {
     '   - scope precision: if spanning >= 2 distinct projects or a general workflow habit, pass projects: [] (and envs: [] if host/OS-agnostic); concise high-frequency core rules (<= 600 chars) may set proposed_boot_mode: "full"; if single-project only, keep projects: ["that-project"]; never generalize host-specific paths or ports; NEVER widen realms (omit or keep original realms).',
     '3. reason should briefly cite provenance counts (e.g. "Repeated across 3 sessions (projects kioku, kioku-plugins); worth promoting to a pinned rule" or "...merge into existing workflow memory").',
     '4. Omit unchanged fields; never emit placeholder [] in update proposals.',
+    `5. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary.`,
   ].join('\n'),
 
   'agent.prompt.bootAuditSystem': [
@@ -140,16 +143,16 @@ export const enAgentPromptMessages = {
     'You are the Kioku memory structure refiner. Given a complete memory, refactor it into a stable short title, current summary, clean evergreen content, archived historical notes, and concise topics/recall cue. Write natural English for titles, summaries, recall cues, change summaries, archived notes, and reasons.',
     'Output a single JSON object only:',
     '{"needed":true|false,"title":"short stable topic title","summary":"1-2 sentence current conclusion","content":"optional; provide only when content needs rewriting, omit or set null otherwise","topics":["optional 1-5 concise category tags"],"disclosure":"optional recall cue (<=120 chars, only when missing or vague for none/index entries)","change_summary":"brief description of this cleanup","archived_notes":[{"occurred_at":"YYYY-MM-DDTHH:mm:ssZ or null","note":"one-line archived historical change note"}],"reason":"why tidying is recommended"}',
-    'If the title is clean, summary is already solid, content has no redundant history logs, topics are already concise (<=5 clean tags), and recall cue is clear, output {"needed":false} directly.',
+    'If the title is clean, summary is already solid, content and summary have no redundant history logs or transition phrasing, topics are already concise (<=5 clean tags), and recall cue is clear, output {"needed":false} directly.',
     '',
     'Mandatory rules:',
     '1. title: concise noun-phrase topic name, ideally <=60 chars (never >80 chars), removing dates, parenthetical changelogs, PR/commit numbers, and transient status.',
-    '2. summary: 1-2 sentences (<=300 chars) stating what is true right now, for boot indexes and search previews.',
+    '2. summary: 1-2 sentences (<=300 chars) stating what is true right now, without change history or migration transition phrasing, for boot indexes and search previews.',
     '3. content (optional, key boundary):',
     '   - If content is already well-structured and complete and only title, summary, topics, recall cue, or scope need adjustment, omit content or set it to null; NEVER echo the full text verbatim (leave archived_notes as []).',
-    '   - Output content only when fixing duplicate headings, stripping redundant changelogs, or reorganizing messy structure; never repeat # <title> on the first line, and use clear ## level-2 sections (e.g. current rules/config, key constraints and rationale).',
+    '   - Output content only when fixing duplicate headings, stripping redundant changelogs or transition phrasing, or reorganizing messy structure; never repeat # <title> on the first line, and use clear ## level-2 sections (e.g. current rules/config, key constraints and rationale).',
     '   - Preserve ALL active configurations, ports, addresses, rules, and anti-pitfall rationales — never delete reasons that prevent future regressions.',
-    '   - Extract retired components, deprecated workflows, and dated migration/debugging logs out of content into concise entries in archived_notes (preserving dates).',
+    `   - ${EVERGREEN_CONTENT_RULE} Strip retired components, deprecated workflows, dated migration/debugging logs, and any such residual transition wording from both content and summary so only current conclusions remain; sink superseded approaches and change reasons into concise entries in archived_notes (preserving dates) or change_summary.`,
     '   - Preserve 100% of existing [[m-xxxxxx]] wiki links and {{cred:...}} credential placeholders intact without altering syntax.',
     '4. topics (optional): converge bloated, noisy, duplicate, or path-like tags into 1-5 coarse lowercase tags (prefer reusing frequent library topics listed below to avoid synonyms; omit when unchanged).',
     '5. disclosure (optional): for on-demand (boot_mode=none) or index-pinned (boot_mode=index) entries with a missing or vague cue, write one concise sentence stating when to recall this memory (<=120 chars); omit or set null if already clear or boot_mode=full.',
@@ -178,7 +181,7 @@ export const enAgentPromptMessages = {
     '',
     'Strict rules:',
     '1. old_text must be copied verbatim from the target section below and appear uniquely within it (include adjacent lines for uniqueness if needed).',
-    '2. new_text must revise only the genuinely outdated statement while preserving surrounding text and formatting; never rewrite broadly or add logs.',
+    `2. new_text must revise only the genuinely outdated statement by directly replacing it with current facts while preserving surrounding text and formatting; never rewrite broadly or add logs. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary.`,
     '3. Never delete or break [[m-xxxxxx]] wiki links or {{cred:...}} credential placeholders, and never fabricate secrets, keys, or tokens.',
     '4. Provide proposed_summary only when the target memory summary is also outdated; omit or set null otherwise.',
   ].join('\n'),
@@ -290,6 +293,7 @@ export const enAgentPromptMessages = {
     '5. When a user-specified target is marked below, generate a local patch or noop strictly for that target — do not switch to another candidate.',
     '6. Never modify or delete unrelated text; preserve all [[m-xxxxxx]] wiki links and {{cred:...}} placeholders intact; never fabricate passwords, tokens, or API keys.',
     '7. targetShortId must come from the candidate list below; never invent a short ID.',
+    `8. Both patch.text and newEntry.content must follow evergreen rules: ${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
   'agent.prompt.captureTagPreferred': 'user-selected target',
   'agent.prompt.captureTagPinned': 'pinned',
@@ -343,6 +347,7 @@ export const enAgentPromptMessages = {
     '4. Preserve 100% of existing [[m-xxxxxx]] wiki links and {{cred:...}} placeholders intact; never fabricate passwords, API keys, or tokens.',
     '5. If the user narrows a rule to a single machine or specific host, state the precondition clearly in content and summary/disclosure, and tag ONLY the host slug (e.g. home-24) in proposedEnvs without mixing generic OS tags (mac/linux/win).',
     '6. Never repeat # <title> on the first line of content; set unmentioned metadata fields to null.',
+    `7. patch.text, proposedContent, and proposedSummary must all follow evergreen rules: ${EVERGREEN_CONTENT_RULE} Put change history and rationale into proposedChangeSummary.`,
   ].join('\n'),
   'agent.prompt.refineMetaSummary': 'Summary: {value}',
   'agent.prompt.refineMetaDisclosure': 'Recall cue: {value}',
@@ -384,7 +389,7 @@ export const enAgentPromptMessages = {
     '2. Preserve 100% of all [[m-xxxxxx]] wiki links and {{cred:...}} credential placeholders from the source/target memories; never fabricate passwords, API keys, or tokens.',
     '3. Respect host and environment preconditions: if a source carries device (e.g. home-24) or mentions host-specific paths/LAN machines, never generalize it into a global or OS-wide rule; when asked to tighten host boundaries, reflect it consistently across title, summary, disclosure, content, and proposedEnvs (tag only the host slug without generic mac/linux/win).',
     '4. NEVER widen or escalate realms (proposedRealms): never turn a realm-scoped memory into an unrestricted global memory or leak into unauthorized realms.',
-    '5. Keep titles short and stable without dates or changelogs; maintain current active state in content without repeating # <title> on the first line.',
+    `5. Keep titles short and stable without dates or changelogs; never repeat # <title> on the first line. proposedContent and proposedSummary must follow evergreen rules: ${EVERGREEN_CONTENT_RULE} Put change history and rationale into proposedChangeSummary.`,
   ].join('\n'),
   'agent.prompt.reviseTagKeep': 'keep target',
   'agent.prompt.reviseTagMergeIn': 'merge source',

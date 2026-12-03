@@ -3,10 +3,10 @@ import type { zhCNAgentRecallMessages } from '../../zh-CN/agent/recall'
 export const zhTWAgentRecallMessages = {
   'agent.recall.guidance': [
     'Kioku 是長期記憶：工作階段結束上下文消失，Kioku 裡的不會。',
-    '- 主動查：查歷史決定、約定或偏好用 kioku_search / kioku_browse；<recall> 與目錄只是線索，參照前先 kioku_get（長文先 view="outline" 再按 section 讀）。',
-    '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create / kioku_update；只維護現行狀態，單機專屬設定寫明適用機器與前提，避免泛化為全域規則。',
-    '- 主對話糾偏：記憶有誤或過寬時，先 kioku_get 再 kioku_update（優先 patch）並填 change_summary；查歷史用 kioku_history。',
-    '- 憑證：禁明文寫秘密；用 kioku_list_credentials 查識別碼，正文寫 {{cred:<識別碼>}}，經 `kioku run -e VAR=<識別碼> -- <命令>` 注入。',
+    '- 主動查：用 kioku_search/kioku_browse；<recall> 與目錄只是線索，參照前先 kioku_get（長文先 view="outline" 按 section 讀）。',
+    '- 主動記：偏好、糾正或踩坑即用 kioku_create/kioku_update；只維護現行狀態，不寫「不再/改用」過渡語；單機專屬設定寫明適用機器與前提，避免泛化為全域規則。',
+    '- 主對話糾偏：記憶有誤或過寬，先 kioku_get 再 kioku_update（優先 patch），變更過程只寫 change_summary；查歷史用 kioku_history。',
+    '- 憑證：禁明文；kioku_list_credentials 查識別碼，正文寫 {{cred:<識別碼>}}，經 `kioku run -e VAR=<識別碼> -- <命令>` 注入。',
   ].join('\n'),
 
   'agent.recall.bootPriorityBanner':
