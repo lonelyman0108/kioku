@@ -70,7 +70,7 @@ const fieldSizes = {
     trailingIcon: 'size-4',
   },
   lg: {
-    base: 'px-2.5 py-1.5 text-sm/5 gap-1.5 max-sm:text-base/5',
+    base: 'px-2.5 py-1.5 text-sm/5 gap-1.5 max-sm:text-base/5 pointer-coarse:min-h-9',
     leading: 'ps-2.5',
     trailing: 'pe-2.5',
     leadingIcon: 'size-4',

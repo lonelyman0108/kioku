@@ -39,8 +39,6 @@ export const zhCNSettingsAccountMessages = {
   'settings.account.passwordUpdateFailed': '修改密码失败',
   'settings.account.updatePassword': '更新密码',
   'settings.account.reset': '重置',
-  'settings.account.hide': '隐藏',
-  'settings.account.show': '显示',
 
   'settings.account.devicesSection': '登录设备',
   'settings.account.currentDevice': '当前设备',

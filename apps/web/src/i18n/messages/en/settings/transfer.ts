@@ -39,8 +39,6 @@ export const enSettingsTransferMessages = {
   'settings.transfer.exportedEncryptedToast': 'Encrypted backup exported',
   'settings.transfer.exportedToast': 'Export complete',
   'settings.transfer.exportFailed': 'Export failed. Try again.',
-  'settings.transfer.hide': 'Hide',
-  'settings.transfer.show': 'Show',
 
   'settings.transfer.importSection': 'Import Data',
   'settings.transfer.importSourceAria': 'Import source',

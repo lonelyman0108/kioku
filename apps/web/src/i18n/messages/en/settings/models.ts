@@ -142,8 +142,6 @@ export const enSettingsModelsMessages = {
   'settings.models.library.fieldProviderName': 'Provider name',
   'settings.models.library.providerNamePlaceholder': 'e.g. Primary Gateway / Local Ollama',
   'settings.models.library.fieldBaseUrl': 'Base URL (OpenAI-compatible)',
-  'settings.models.library.hideKey': 'Hide',
-  'settings.models.library.showKey': 'Show',
   'settings.models.library.hideApiKeyAria': 'Hide entered {apiKey}',
   'settings.models.library.showApiKeyAria': 'Show entered {apiKey}',
   'settings.models.library.clearSavedKey': 'Clear saved key',

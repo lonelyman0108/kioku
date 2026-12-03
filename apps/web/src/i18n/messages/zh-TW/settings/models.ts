@@ -136,8 +136,6 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.library.fieldProviderName': '通道名稱',
   'settings.models.library.providerNamePlaceholder': '例如：主力閘道 / 本機 Ollama',
   'settings.models.library.fieldBaseUrl': '介面位址（OpenAI 相容）',
-  'settings.models.library.hideKey': '隱藏',
-  'settings.models.library.showKey': '顯示',
   'settings.models.library.hideApiKeyAria': '隱藏目前輸入的 {apiKey}',
   'settings.models.library.showApiKeyAria': '顯示目前輸入的 {apiKey}',
   'settings.models.library.clearSavedKey': '清除已存金鑰',

@@ -35,8 +35,6 @@ export const zhTWSettingsTransferMessages = {
   'settings.transfer.exportedEncryptedToast': '加密備份已匯出',
   'settings.transfer.exportedToast': '匯出完成',
   'settings.transfer.exportFailed': '匯出失敗，請重試',
-  'settings.transfer.hide': '隱藏',
-  'settings.transfer.show': '顯示',
 
   'settings.transfer.importSection': '匯入資料',
   'settings.transfer.importSourceAria': '匯入來源',

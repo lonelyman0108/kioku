@@ -13,7 +13,7 @@ import {
   type UpdateCredentialRequest,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
@@ -24,7 +24,6 @@ import {
   buildCredentialCreateFields,
   buildCredentialUpdateFields,
   canKeyAccessCredential,
-  countTextLines,
   deriveCredentialSlug,
   formatCredentialPlaceholder,
   resolveVisibleCreateProblem,
@@ -32,12 +31,12 @@ import {
   sameCredentialTags,
   validateCredentialCreateForm,
   validateCredentialEditRows,
-  type EditableCredentialFieldRow,
 } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
+import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
 import CredentialReadRail from './CredentialReadRail.vue'
 import CredentialScopePopover from './CredentialScopePopover.vue'
 import CredentialSlugChips from './CredentialSlugChips.vue'
@@ -46,11 +45,7 @@ import NoteLine from './ui/NoteLine.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
 import SectionHeading from './ui/SectionHeading.vue'
 
-interface FormFieldRow extends EditableCredentialFieldRow {
-  uid: string
-  isMultiline: boolean
-  showPlain: boolean
-}
+type FormFieldRow = CredentialFormFieldRow
 
 const props = withDefaults(
   defineProps<{
@@ -486,67 +481,6 @@ function setPrimaryFormRow(row: FormFieldRow) {
   form.primaryField = row.name.trim().toLowerCase()
 }
 
-function fieldValuePlaceholder(row: FormFieldRow): string {
-  if (row.existingUnloaded) return ct('form.fieldKeepExistingPlaceholder')
-  return row.existingKey
-    ? ct('form.fieldClearRemovesPlaceholder')
-    : ct('form.fieldValuePlaceholder')
-}
-
-function fieldValueAria(row: FormFieldRow): string {
-  return ct('form.fieldValueAria', { field: row.name.trim() || ct('form.fieldFallbackName') })
-}
-
-const multilineTextareas = new Map<string, HTMLTextAreaElement>()
-const setMultilineRef = (uid: string, el: unknown) => {
-  const ta = (el as { textareaRef?: HTMLTextAreaElement } | null)?.textareaRef
-  if (ta) multilineTextareas.set(uid, ta)
-  else multilineTextareas.delete(uid)
-}
-async function revealMultilineRow(row: FormFieldRow) {
-  row.showPlain = true
-  await nextTick()
-  multilineTextareas.get(row.uid)?.focus()
-}
-const isMultilineMasked = (row: FormFieldRow) =>
-  row.isMultiline && !row.showPlain && row.value.length > 0
-const canToggleRowVisibility = (row: FormFieldRow) =>
-  !(row.existingUnloaded && !row.value) && !(row.isMultiline && !row.value)
-const rowVisibilityTitle = (row: FormFieldRow) =>
-  row.existingUnloaded && !row.value
-    ? ct('form.unloadedSecretRevealTitle')
-    : row.isMultiline && !row.value
-      ? ct('form.multilineEmptyHideTitle')
-      : undefined
-const multilineMaskedLabel = (val: string) => {
-  const lines = countTextLines(val)
-  return lines <= 1 ? ct('form.multilineMaskedMetaOne') : ct('form.multilineMaskedMeta', { lines })
-}
-
-function onEditFieldValueInput(row: FormFieldRow) {
-  newTouched.fields = true
-  if (row.value.includes('\n')) row.isMultiline = true
-  if (row.isMultiline && row.value.length > 0 && !row.showPlain) row.showPlain = true
-  if (row.existingUnloaded && !row.value) row.showPlain = false
-}
-
-// 粘贴含换行的私钥/多行凭据时自动切为多行输入，并维持当前遮蔽状态防肩窥
-async function onSinglelinePaste(event: ClipboardEvent, row: FormFieldRow) {
-  const pasted = event.clipboardData?.getData('text/plain')
-  if (!pasted || !/[\r\n]/.test(pasted)) return
-  event.preventDefault()
-  const input = event.target as HTMLInputElement | null
-  const start = input?.selectionStart ?? row.value.length
-  const end = input?.selectionEnd ?? row.value.length
-  row.value = row.value.slice(0, start) + pasted + row.value.slice(end)
-  row.isMultiline = true
-  newTouched.fields = true
-  if (row.showPlain) {
-    await nextTick()
-    multilineTextareas.get(row.uid)?.focus()
-  }
-}
-
 const formRealmsValue = computed(() =>
   form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
 )
@@ -800,7 +734,6 @@ watch(
 onBeforeUnmount(() => {
   clearLocalSecrets()
   clearFormSensitiveValues(true)
-  multilineTextareas.clear()
   if (slugCopyTimer) {
     clearTimeout(slugCopyTimer)
     slugCopyTimer = null
@@ -1002,7 +935,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 
               <NoteLine v-if="revealError" tone="error" flush>{{ revealError }}</NoteLine>
 
-              <div class="kv-clean-list">
+              <div class="flex flex-col">
                 <div v-for="field in displayFields" :key="field.name" class="kv-clean-row">
                   <div class="kv-label-col">
                     <span class="kv-label-top">
@@ -1246,123 +1179,14 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               </template>
             </SectionHeading>
 
-            <div class="edit-field-list">
-              <div v-for="row in formFields" :key="row.uid" class="edit-field-row">
-                <div class="edit-field-key-col">
-                  <div v-if="row.existingKey" class="kv-label-col">
-                    <span class="kv-label-top">
-                      <code class="kv-key font-mono">{{ row.name }}</code>
-                      <span v-if="isPrimaryFormRow(row)" class="k-tag">{{
-                        ct('field.defaultTag')
-                      }}</span>
-                    </span>
-                  </div>
-                  <div v-else class="kv-label-col">
-                    <UInput
-                      v-model="row.name"
-                      size="sm"
-                      maxlength="64"
-                      :placeholder="ct('form.fieldKeyPlaceholder')"
-                      :aria-label="ct('form.fieldKeyAria')"
-                      class="w-full font-mono"
-                      autocomplete="off"
-                      spellcheck="false"
-                      @update:model-value="newTouched.fields = true"
-                      @blur="newTouched.fields = true"
-                    />
-                    <span v-if="isPrimaryFormRow(row)" class="k-tag mt-1 self-start">{{
-                      ct('field.defaultTag')
-                    }}</span>
-                  </div>
-                </div>
-
-                <div class="edit-field-val-col">
-                  <button
-                    v-if="isMultilineMasked(row)"
-                    type="button"
-                    class="edit-multiline-mask"
-                    :aria-label="fieldValueAria(row)"
-                    @click="revealMultilineRow(row)"
-                  >
-                    <span class="kv-val-mask" aria-hidden="true">••••••••••••</span>
-                    <span class="edit-multiline-meta tabular-nums">
-                      {{ multilineMaskedLabel(row.value) }}
-                    </span>
-                  </button>
-                  <UTextarea
-                    v-else-if="row.isMultiline"
-                    :ref="(el) => setMultilineRef(row.uid, el)"
-                    v-model="row.value"
-                    :rows="3"
-                    autoresize
-                    :maxrows="10"
-                    :placeholder="fieldValuePlaceholder(row)"
-                    :aria-label="fieldValueAria(row)"
-                    class="w-full font-mono"
-                    autocomplete="off"
-                    spellcheck="false"
-                    @update:model-value="onEditFieldValueInput(row)"
-                    @blur="newTouched.fields = true"
-                  />
-                  <UInput
-                    v-else
-                    v-model="row.value"
-                    size="sm"
-                    :type="row.showPlain ? 'text' : 'password'"
-                    :placeholder="fieldValuePlaceholder(row)"
-                    :aria-label="fieldValueAria(row)"
-                    class="w-full font-mono"
-                    autocomplete="off"
-                    spellcheck="false"
-                    @paste="onSinglelinePaste($event, row)"
-                    @update:model-value="onEditFieldValueInput(row)"
-                    @blur="newTouched.fields = true"
-                  />
-                </div>
-
-                <div class="edit-field-ops-col">
-                  <UButton
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="row.showPlain ? icons.hide : icons.reveal"
-                    :disabled="!canToggleRowVisibility(row)"
-                    :aria-pressed="row.showPlain"
-                    :title="rowVisibilityTitle(row)"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="row.showPlain = !row.showPlain"
-                  >
-                    {{ row.showPlain ? ct('action.hide') : ct('action.show') }}
-                  </UButton>
-                  <UButton
-                    v-if="formFields.length > 1 && !isPrimaryFormRow(row)"
-                    type="button"
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="icons.check"
-                    :disabled="!isRowEligiblePrimary(row)"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="setPrimaryFormRow(row)"
-                  >
-                    {{ ct('action.setDefault') }}
-                  </UButton>
-                  <UButton
-                    v-if="formFields.length > 1"
-                    type="button"
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    :icon="icons.remove"
-                    class="shrink-0 whitespace-nowrap"
-                    @click="removeFormField(row.uid)"
-                  >
-                    {{ ct('action.removeField') }}
-                  </UButton>
-                </div>
-              </div>
-            </div>
+            <CredentialEditFields
+              :rows="formFields"
+              :is-primary-row="isPrimaryFormRow"
+              :is-row-eligible-primary="isRowEligiblePrimary"
+              @touch="newTouched.fields = true"
+              @set-primary="setPrimaryFormRow"
+              @remove="removeFormField"
+            />
 
             <p v-if="mode === 'edit'" class="text-xs text-muted">
               {{
@@ -1557,13 +1381,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.kv-clean-list,
-.edit-field-list {
-  display: flex;
-  flex-direction: column;
-}
-.kv-clean-row,
-.edit-field-row {
+.kv-clean-row {
   display: grid;
   grid-template-columns: 152px minmax(0, 1fr) auto;
   align-items: center;
@@ -1571,19 +1389,10 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   padding: 10px 4px;
   border-bottom: 1px solid var(--ui-border);
 }
-.edit-field-row {
-  align-items: start;
-  padding-inline: 0;
-}
-.edit-field-row:last-child {
-  border-bottom: 0;
-}
 .kv-clean-row:hover {
   background: var(--ui-bg-muted);
 }
-.kv-label-col,
-.edit-field-key-col,
-.edit-field-val-col {
+.kv-label-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -1625,8 +1434,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   padding: 6px 8px;
   word-break: break-all;
 }
-.kv-ops,
-.edit-field-ops-col {
+.kv-ops {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1646,34 +1454,12 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.edit-multiline-mask {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 4.5rem;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  text-align: left;
-  cursor: pointer;
-}
-.edit-multiline-mask:hover {
-  border-color: var(--ui-rule);
-}
-.edit-multiline-meta {
-  flex: none;
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
 .scope-editor-row {
   gap: 10px;
 }
 @container (max-width: 560px) {
   .form-row-2,
-  .kv-clean-row,
-  .edit-field-row {
+  .kv-clean-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
@@ -1710,8 +1496,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
     min-height: 36px;
     padding: 4px 6px;
   }
-  .kv-ops,
-  .edit-field-ops-col {
+  .kv-ops {
     gap: 6px;
   }
 }
