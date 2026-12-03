@@ -112,9 +112,11 @@ export function createKiokuMcpServer(
   credentials: CredentialService,
   locale: Locale = DEFAULT_LOCALE,
 ): McpServer {
-  const guidance = getGuidance(locale)
+  const guidance = getGuidance(locale, {
+    canResolveCredentials: key.canResolveCredentials,
+    canWrite: key.canWrite,
+  })
   const server = new McpServer({ name: 'kioku', version: VERSION }, { instructions: guidance })
-  const mcpPatchSchema = buildMcpPatchSchema(locale)
 
   server.registerTool(
     'kioku_boot',
@@ -343,235 +345,241 @@ export function createKiokuMcpServer(
       }, locale),
   )
 
-  server.registerTool(
-    'kioku_create',
-    {
-      description: t(locale, 'agent.mcp.tool.create.desc'),
-      inputSchema: {
-        title: z
-          .string()
-          .min(1)
-          .max(ENTRY_TITLE_NEW_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.create.title')),
-        summary: z
-          .string()
-          .max(ENTRY_SUMMARY_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.create.summary')),
-        content: z
-          .string()
-          .min(1)
-          .max(ENTRY_CONTENT_MAX)
-          .describe(t(locale, 'agent.mcp.tool.create.content')),
-        change_summary: z
-          .string()
-          .max(CHANGE_SUMMARY_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.create.changeSummary')),
-        topics: McpTopicList.optional().describe(t(locale, 'agent.mcp.tool.create.topics')),
-        envs: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.envs')),
-        realms: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.realms')),
-        projects: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.projects')),
-        runtimes: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.runtimes')),
-        boot_mode: McpBootMode.optional().describe(t(locale, 'agent.mcp.tool.create.bootMode')),
-        is_pinned: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.create.isPinned')),
-        disclosure: z
-          .string()
-          .max(DISCLOSURE_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.create.disclosure')),
-        valid_to: z.string().optional().describe(t(locale, 'agent.mcp.tool.create.validTo')),
-      },
-    },
-    (args) =>
-      runTool(async () => {
-        const parsed = parseInput(
-          CreateEntryRequest,
-          {
-            ...(args.title !== undefined ? { title: args.title } : {}),
-            ...(args.summary !== undefined ? { summary: args.summary } : {}),
-            content: args.content,
-            ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
-            ...(args.topics !== undefined ? { topics: args.topics } : {}),
-            ...(args.envs !== undefined ? { envs: args.envs } : {}),
-            ...(args.realms !== undefined ? { realms: args.realms } : {}),
-            ...(args.projects !== undefined ? { projects: args.projects } : {}),
-            ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
-            ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
-            ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
-            ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
-            ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
-          },
-          locale,
-        )
-        const created = await entries.create(key, parsed, locale)
-        return { text: formatEntryDetail(created, { locale }), structuredContent: created }
-      }, locale),
-  )
+  if (key.canWrite) {
+    const mcpPatchSchema = buildMcpPatchSchema(locale)
 
-  server.registerTool(
-    'kioku_update',
-    {
-      description: t(locale, 'agent.mcp.tool.update.desc'),
-      inputSchema: {
-        id: z.string().min(1).max(200).describe(t(locale, 'agent.mcp.tool.update.id')),
-        expected_version: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.expectedVersion')),
-        title: z
-          .string()
-          .min(1)
-          .max(ENTRY_TITLE_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.title')),
-        summary: z
-          .string()
-          .max(ENTRY_SUMMARY_MAX)
-          .nullable()
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.summary')),
-        content: z
-          .string()
-          .min(1)
-          .max(ENTRY_CONTENT_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.content')),
-        patch: mcpPatchSchema.optional().describe(t(locale, 'agent.mcp.tool.update.patch')),
-        change_summary: z
-          .string()
-          .max(CHANGE_SUMMARY_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.changeSummary')),
-        verified: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.update.verified')),
-        topics: McpTopicList.optional().describe(t(locale, 'agent.mcp.tool.update.topics')),
-        envs: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.envs')),
-        realms: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.realms')),
-        projects: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.projects')),
-        runtimes: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.runtimes')),
-        boot_mode: McpBootMode.optional().describe(t(locale, 'agent.mcp.tool.update.bootMode')),
-        is_pinned: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.update.isPinned')),
-        disclosure: z
-          .string()
-          .max(DISCLOSURE_MAX)
-          .nullable()
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.disclosure')),
-        valid_to: z
-          .string()
-          .nullable()
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.update.validTo')),
+    server.registerTool(
+      'kioku_create',
+      {
+        description: t(locale, 'agent.mcp.tool.create.desc'),
+        inputSchema: {
+          title: z
+            .string()
+            .min(1)
+            .max(ENTRY_TITLE_NEW_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.create.title')),
+          summary: z
+            .string()
+            .max(ENTRY_SUMMARY_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.create.summary')),
+          content: z
+            .string()
+            .min(1)
+            .max(ENTRY_CONTENT_MAX)
+            .describe(t(locale, 'agent.mcp.tool.create.content')),
+          change_summary: z
+            .string()
+            .max(CHANGE_SUMMARY_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.create.changeSummary')),
+          topics: McpTopicList.optional().describe(t(locale, 'agent.mcp.tool.create.topics')),
+          envs: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.envs')),
+          realms: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.realms')),
+          projects: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.projects')),
+          runtimes: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.create.runtimes')),
+          boot_mode: McpBootMode.optional().describe(t(locale, 'agent.mcp.tool.create.bootMode')),
+          is_pinned: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.create.isPinned')),
+          disclosure: z
+            .string()
+            .max(DISCLOSURE_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.create.disclosure')),
+          valid_to: z.string().optional().describe(t(locale, 'agent.mcp.tool.create.validTo')),
+        },
       },
-    },
-    (args) =>
-      runTool(async () => {
-        let patchPayload: Record<string, unknown> | undefined
-        if (args.patch) {
-          if (args.patch.kind === 'replace') {
-            patchPayload = {
-              kind: 'replace',
-              oldText: args.patch.old_text ?? '',
-              newText: args.patch.new_text ?? args.patch.text ?? '',
-            }
-          } else if (args.patch.kind === 'insert_under_heading') {
-            patchPayload = {
-              kind: 'insert_under_heading',
-              heading: args.patch.heading ?? '',
-              text: args.patch.text ?? '',
-            }
-          } else {
-            patchPayload = {
-              kind: 'append',
-              text: args.patch.text ?? '',
+      (args) =>
+        runTool(async () => {
+          const parsed = parseInput(
+            CreateEntryRequest,
+            {
+              ...(args.title !== undefined ? { title: args.title } : {}),
+              ...(args.summary !== undefined ? { summary: args.summary } : {}),
+              content: args.content,
+              ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
+              ...(args.topics !== undefined ? { topics: args.topics } : {}),
+              ...(args.envs !== undefined ? { envs: args.envs } : {}),
+              ...(args.realms !== undefined ? { realms: args.realms } : {}),
+              ...(args.projects !== undefined ? { projects: args.projects } : {}),
+              ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
+              ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
+              ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
+              ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
+              ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
+            },
+            locale,
+          )
+          const created = await entries.create(key, parsed, locale)
+          return { text: formatEntryDetail(created, { locale }), structuredContent: created }
+        }, locale),
+    )
+
+    server.registerTool(
+      'kioku_update',
+      {
+        description: t(locale, 'agent.mcp.tool.update.desc'),
+        inputSchema: {
+          id: z.string().min(1).max(200).describe(t(locale, 'agent.mcp.tool.update.id')),
+          expected_version: z
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.expectedVersion')),
+          title: z
+            .string()
+            .min(1)
+            .max(ENTRY_TITLE_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.title')),
+          summary: z
+            .string()
+            .max(ENTRY_SUMMARY_MAX)
+            .nullable()
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.summary')),
+          content: z
+            .string()
+            .min(1)
+            .max(ENTRY_CONTENT_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.content')),
+          patch: mcpPatchSchema.optional().describe(t(locale, 'agent.mcp.tool.update.patch')),
+          change_summary: z
+            .string()
+            .max(CHANGE_SUMMARY_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.changeSummary')),
+          verified: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.update.verified')),
+          topics: McpTopicList.optional().describe(t(locale, 'agent.mcp.tool.update.topics')),
+          envs: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.envs')),
+          realms: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.realms')),
+          projects: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.projects')),
+          runtimes: McpTagList.optional().describe(t(locale, 'agent.mcp.tool.update.runtimes')),
+          boot_mode: McpBootMode.optional().describe(t(locale, 'agent.mcp.tool.update.bootMode')),
+          is_pinned: z.boolean().optional().describe(t(locale, 'agent.mcp.tool.update.isPinned')),
+          disclosure: z
+            .string()
+            .max(DISCLOSURE_MAX)
+            .nullable()
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.disclosure')),
+          valid_to: z
+            .string()
+            .nullable()
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.validTo')),
+        },
+      },
+      (args) =>
+        runTool(async () => {
+          let patchPayload: Record<string, unknown> | undefined
+          if (args.patch) {
+            if (args.patch.kind === 'replace') {
+              patchPayload = {
+                kind: 'replace',
+                oldText: args.patch.old_text ?? '',
+                newText: args.patch.new_text ?? args.patch.text ?? '',
+              }
+            } else if (args.patch.kind === 'insert_under_heading') {
+              patchPayload = {
+                kind: 'insert_under_heading',
+                heading: args.patch.heading ?? '',
+                text: args.patch.text ?? '',
+              }
+            } else {
+              patchPayload = {
+                kind: 'append',
+                text: args.patch.text ?? '',
+              }
             }
           }
-        }
-        const parsed = parseInput(
-          UpdateEntryRequest,
-          {
+          const parsed = parseInput(
+            UpdateEntryRequest,
+            {
+              ...(args.expected_version !== undefined
+                ? { expectedVersion: args.expected_version }
+                : {}),
+              ...(args.title !== undefined ? { title: args.title } : {}),
+              ...(args.summary !== undefined ? { summary: args.summary } : {}),
+              ...(args.content !== undefined ? { content: args.content } : {}),
+              ...(patchPayload !== undefined ? { patch: patchPayload } : {}),
+              ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
+              ...(args.verified !== undefined ? { verified: args.verified } : {}),
+              ...(args.topics !== undefined ? { topics: args.topics } : {}),
+              ...(args.envs !== undefined ? { envs: args.envs } : {}),
+              ...(args.realms !== undefined ? { realms: args.realms } : {}),
+              ...(args.projects !== undefined ? { projects: args.projects } : {}),
+              ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
+              ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
+              ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
+              ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
+              ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
+            },
+            locale,
+          )
+          const updated = await entries.update(key, args.id, parsed, locale)
+          return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
+        }, locale),
+    )
+
+    server.registerTool(
+      'kioku_delete',
+      {
+        description: t(locale, 'agent.mcp.tool.delete.desc'),
+        annotations: { destructiveHint: true },
+        inputSchema: {
+          id: z.string().min(1).max(200).describe(t(locale, 'agent.mcp.tool.delete.id')),
+          expected_version: z
+            .number()
+            .int()
+            .min(1)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.delete.expectedVersion')),
+          change_summary: z
+            .string()
+            .max(CHANGE_SUMMARY_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.delete.changeSummary')),
+        },
+      },
+      (args) =>
+        runTool(async () => {
+          const changeSummary =
+            args.change_summary !== undefined
+              ? parseInput(ChangeSummary, args.change_summary, locale)
+              : undefined
+          await entries.remove(key, args.id, {
             ...(args.expected_version !== undefined
               ? { expectedVersion: args.expected_version }
               : {}),
-            ...(args.title !== undefined ? { title: args.title } : {}),
-            ...(args.summary !== undefined ? { summary: args.summary } : {}),
-            ...(args.content !== undefined ? { content: args.content } : {}),
-            ...(patchPayload !== undefined ? { patch: patchPayload } : {}),
-            ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
-            ...(args.verified !== undefined ? { verified: args.verified } : {}),
-            ...(args.topics !== undefined ? { topics: args.topics } : {}),
-            ...(args.envs !== undefined ? { envs: args.envs } : {}),
-            ...(args.realms !== undefined ? { realms: args.realms } : {}),
-            ...(args.projects !== undefined ? { projects: args.projects } : {}),
-            ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
-            ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
-            ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
-            ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
-            ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
-          },
-          locale,
-        )
-        const updated = await entries.update(key, args.id, parsed, locale)
-        return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
-      }, locale),
-  )
+            ...(changeSummary !== undefined ? { changeSummary } : {}),
+            locale,
+          })
+          return {
+            text: t(locale, 'agent.mcp.deleted', { id: args.id }),
+            structuredContent: { deleted: true, id: args.id },
+          }
+        }, locale),
+    )
+  }
 
-  server.registerTool(
-    'kioku_delete',
-    {
-      description: t(locale, 'agent.mcp.tool.delete.desc'),
-      annotations: { destructiveHint: true },
-      inputSchema: {
-        id: z.string().min(1).max(200).describe(t(locale, 'agent.mcp.tool.delete.id')),
-        expected_version: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.delete.expectedVersion')),
-        change_summary: z
-          .string()
-          .max(CHANGE_SUMMARY_MAX)
-          .optional()
-          .describe(t(locale, 'agent.mcp.tool.delete.changeSummary')),
+  if (key.canResolveCredentials) {
+    server.registerTool(
+      'kioku_list_credentials',
+      {
+        description: t(locale, 'agent.mcp.tool.listCredentials.desc'),
+        annotations: { readOnlyHint: true },
+        inputSchema: {},
       },
-    },
-    (args) =>
-      runTool(async () => {
-        const changeSummary =
-          args.change_summary !== undefined
-            ? parseInput(ChangeSummary, args.change_summary, locale)
-            : undefined
-        await entries.remove(key, args.id, {
-          ...(args.expected_version !== undefined
-            ? { expectedVersion: args.expected_version }
-            : {}),
-          ...(changeSummary !== undefined ? { changeSummary } : {}),
-          locale,
-        })
-        return {
-          text: t(locale, 'agent.mcp.deleted', { id: args.id }),
-          structuredContent: { deleted: true, id: args.id },
-        }
-      }, locale),
-  )
-
-  server.registerTool(
-    'kioku_list_credentials',
-    {
-      description: t(locale, 'agent.mcp.tool.listCredentials.desc'),
-      annotations: { readOnlyHint: true },
-      inputSchema: {},
-    },
-    () =>
-      runTool(async () => {
-        const items = await credentials.listForScope(key)
-        return { text: formatCredentialMetadataList(items, locale), structuredContent: { items } }
-      }, locale),
-  )
+      () =>
+        runTool(async () => {
+          const items = await credentials.listForScope(key)
+          return { text: formatCredentialMetadataList(items, locale), structuredContent: { items } }
+        }, locale),
+    )
+  }
 
   return server
 }

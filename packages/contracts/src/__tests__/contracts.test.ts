@@ -34,6 +34,8 @@ import {
   ReviseSuggestionResponse,
   ResolveCredentialsRequest,
   RotateApiKeyRequest,
+  RUNTIME_FAMILIES,
+  RuntimeFamily,
   SetupRequest,
   TriggerDreamRequest,
   UnavailableHealthResponse,
@@ -47,6 +49,18 @@ describe('wire-compatible contracts', () => {
     expect(
       DeviceAuthorizeRequest.parse({ runtimeFamily: 'claudecode', clientName: 'MBP' }),
     ).toEqual({ runtimeFamily: 'claudecode', clientName: 'MBP' })
+    expect(RUNTIME_FAMILIES).toContain('hob')
+    expect(RuntimeFamily.parse('hob')).toBe('hob')
+    expect(DeviceAuthorizeRequest.parse({ runtimeFamily: 'hob', clientName: 'Hob' })).toEqual({
+      runtimeFamily: 'hob',
+      clientName: 'Hob',
+    })
+    expect(
+      DeviceGrantApproveRequest.parse({
+        userCode: 'bcdf-ghjk',
+        items: [{ runtimeFamily: 'hob', keyName: 'Hob Bot' }],
+      }).items,
+    ).toEqual([{ runtimeFamily: 'hob', keyName: 'Hob Bot' }])
     expect(DeviceAuthorizeRequest.parse({ runtimeFamily: 'other' })).toEqual({
       runtimeFamily: 'generic',
     })
@@ -181,6 +195,42 @@ describe('wire-compatible contracts', () => {
         primaryCircle: { slug: 'default', name: 'Kioku', kind: 'personal' },
       }).primaryCircle?.slug,
     ).toBe('default')
+
+    expect(
+      WhoAmIResponse.parse({
+        accountName: 'Owner',
+        key: {
+          id: '00000000-0000-4000-8000-000000000002',
+          name: 'Hob Assistant',
+          prefix: 'kk_hob',
+          runtimeFamily: 'hob',
+          envs: [],
+          allowedRealms: ['work'],
+          canWrite: true,
+          canResolveCredentials: false,
+        },
+        client: { slug: 'hob', name: 'Hob Assistant', runtimeFamily: 'hob' },
+        pendingDreamCount: 3,
+      }).pendingDreamCount,
+    ).toBe(3)
+
+    expect(
+      WhoAmIResponse.safeParse({
+        accountName: 'Owner',
+        key: {
+          id: '00000000-0000-4000-8000-000000000002',
+          name: 'Hob Assistant',
+          prefix: 'kk_hob',
+          runtimeFamily: 'hob',
+          envs: [],
+          allowedRealms: null,
+          canWrite: true,
+          canResolveCredentials: false,
+        },
+        client: { slug: 'hob', name: 'Hob Assistant', runtimeFamily: 'hob' },
+        pendingDreamCount: -1,
+      }).success,
+    ).toBe(false)
 
     expect(
       UpdateModelsSettingsRequest.parse({

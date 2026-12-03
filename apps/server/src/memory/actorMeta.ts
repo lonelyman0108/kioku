@@ -12,6 +12,7 @@ const STATIC_RUNTIME_DISPLAY: Record<string, string> = {
   agy: 'Antigravity',
   openclaw: 'OpenClaw',
   hermes: 'Hermes',
+  hob: 'Hob',
   opencode: 'OpenCode',
   pi: 'Pi',
   dsh: 'DSH',

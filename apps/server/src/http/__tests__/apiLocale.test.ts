@@ -326,6 +326,8 @@ describe('服务端业务模块三语错误与文案', () => {
 
     // 操作者显示名与 MemoryError
     expect(runtimeDisplayName('mcp', 'en')).toBe('MCP Client')
+    expect(runtimeDisplayName('hob', 'en')).toBe('Hob')
+    expect(runtimeDisplayName('hob', 'zh-CN')).toBe('Hob')
     expect(resolveStaticActorMeta('console', 'zh-TW')?.label).toBe('本人 · 控制台')
     expect(resolveStaticActorMeta('dream', 'zh-TW')?.label).toBe('背景整理')
     expect(resolveStaticActorMeta('console', 'en')?.label).toBe('Owner · Console')

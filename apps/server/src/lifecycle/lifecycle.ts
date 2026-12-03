@@ -20,8 +20,35 @@ export const HOST_CONTEXT_LIMIT: Record<string, number> = {
 }
 export const CONTEXT_RESERVE = 2_000
 
-export function getGuidance(locale: Locale = DEFAULT_LOCALE): string {
-  return t(locale, 'agent.recall.guidance')
+export interface GuidanceOptions {
+  canResolveCredentials?: boolean | undefined
+  canWrite?: boolean | undefined
+}
+
+export function getGuidance(
+  locale: Locale = DEFAULT_LOCALE,
+  options: GuidanceOptions = {},
+): string {
+  const canWrite = options.canWrite ?? true
+  const canResolveCredentials = options.canResolveCredentials ?? true
+  const parts = [t(locale, 'agent.recall.guidanceBase')]
+  if (canWrite) {
+    parts.push(t(locale, 'agent.recall.guidanceWrite'))
+    parts.push(
+      t(
+        locale,
+        canResolveCredentials
+          ? 'agent.recall.guidanceCredentials'
+          : 'agent.recall.guidanceNoPlaintextSecret',
+      ),
+    )
+  } else {
+    parts.push(t(locale, 'agent.recall.guidanceReadHistory'))
+    if (canResolveCredentials) {
+      parts.push(t(locale, 'agent.recall.guidanceCredentialsReadOnly'))
+    }
+  }
+  return parts.join('\n')
 }
 
 export const GUIDANCE = getGuidance('zh-CN')

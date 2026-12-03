@@ -7,10 +7,12 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
+import { dreamSuggestions, entries } from '../../db/schema'
 import {
   consoleHeaders,
   createOwnerSession,
   createTestApp,
+  issueTestApiKey,
   openTestDatabase,
   resetDatabase,
   testDatabaseUrl,
@@ -132,5 +134,193 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
       headers: { authorization: `Bearer ${rotated.key}` },
     })
     expect(afterDel.status).toBe(401)
+  })
+
+  it('GET /v1/whoami 按 allowedRealms 边界精确统计 pendingDreamCount，不泄漏无权场域建议', async () => {
+    const app = createTestApp(database, { masterKey: testMasterKey() })
+    await createOwnerSession(database)
+
+    const [universalEntry] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-234any',
+        kind: 'entry',
+        title: '通用词条',
+        content: '通用正文',
+        realms: [],
+      })
+      .returning()
+    const [workEntry] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-234wrk',
+        kind: 'entry',
+        title: '工作词条',
+        content: '工作正文',
+        realms: ['work'],
+      })
+      .returning()
+    const [personalEntry] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-234prs',
+        kind: 'entry',
+        title: '个人词条',
+        content: '个人正文',
+        realms: ['personal'],
+      })
+      .returning()
+    const [deletedWorkEntry] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-234deg',
+        kind: 'entry',
+        title: '已删工作词条',
+        content: '已删正文',
+        realms: ['work'],
+        deletedAt: new Date(),
+      })
+      .returning()
+    const [expiredWorkEntry] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-234exp',
+        kind: 'entry',
+        title: '过期工作词条',
+        content: '过期正文',
+        realms: ['work'],
+        validTo: new Date(Date.now() - 60_000),
+      })
+      .returning()
+
+    await database.db.insert(dreamSuggestions).values([
+      {
+        kind: 'tidy',
+        entryIds: [universalEntry!.id],
+        entryVersions: [1],
+        reason: '通用整理',
+        fingerprint: 'fp-universal-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [workEntry!.id],
+        entryVersions: [1],
+        reason: '工作整理',
+        fingerprint: 'fp-work-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [workEntry!.id],
+        entryVersions: [1],
+        proposedRealms: ['work'],
+        reason: '工作场域子集建议',
+        fingerprint: 'fp-work-valid-proposed',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [workEntry!.id],
+        entryVersions: [1],
+        proposedRealms: ['work', 'personal'],
+        reason: '跨场域建议不得计入单场域密钥',
+        fingerprint: 'fp-work-cross-proposed',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [universalEntry!.id],
+        entryVersions: [1],
+        proposedRealms: ['personal'],
+        reason: '通用词条归入无权场域的建议不得计入受限密钥',
+        fingerprint: 'fp-universal-personal-proposed',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [personalEntry!.id],
+        entryVersions: [1],
+        reason: '个人整理',
+        fingerprint: 'fp-personal-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'merge_duplicates',
+        entryIds: [workEntry!.id, personalEntry!.id],
+        entryVersions: [1, 1],
+        reason: '跨场域合并',
+        fingerprint: 'fp-mixed-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [deletedWorkEntry!.id],
+        entryVersions: [1],
+        reason: '关联已删词条',
+        fingerprint: 'fp-deleted-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [expiredWorkEntry!.id],
+        entryVersions: [1],
+        reason: '关联已过期词条',
+        fingerprint: 'fp-expired-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: ['00000000-0000-4000-8000-000000000999'],
+        entryVersions: [1],
+        reason: '关联孤儿词条',
+        fingerprint: 'fp-orphan-pending',
+        status: 'pending',
+      },
+      {
+        kind: 'tidy',
+        entryIds: [workEntry!.id],
+        entryVersions: [1],
+        reason: '已应用建议不计数',
+        fingerprint: 'fp-work-applied',
+        status: 'applied',
+      },
+    ])
+
+    const allKey = await issueTestApiKey(database, {
+      runtimeFamily: 'hob',
+      allowedRealms: null,
+    })
+    const workKey = await issueTestApiKey(database, {
+      runtimeFamily: 'hob',
+      allowedRealms: ['work'],
+    })
+    const universalKey = await issueTestApiKey(database, {
+      runtimeFamily: 'hob',
+      allowedRealms: [],
+    })
+
+    const allWhoami = WhoAmIResponse.parse(
+      await (
+        await app.request('/v1/whoami', { headers: { authorization: `Bearer ${allKey.key}` } })
+      ).json(),
+    )
+    expect(allWhoami.pendingDreamCount).toBe(7)
+
+    const workWhoami = WhoAmIResponse.parse(
+      await (
+        await app.request('/v1/whoami', { headers: { authorization: `Bearer ${workKey.key}` } })
+      ).json(),
+    )
+    expect(workWhoami.pendingDreamCount).toBe(3)
+
+    const universalWhoami = WhoAmIResponse.parse(
+      await (
+        await app.request('/v1/whoami', {
+          headers: { authorization: `Bearer ${universalKey.key}` },
+        })
+      ).json(),
+    )
+    expect(universalWhoami.pendingDreamCount).toBe(1)
   })
 })

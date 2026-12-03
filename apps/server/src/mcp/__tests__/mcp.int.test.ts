@@ -210,17 +210,27 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     expect(crossRealmResult.structuredContent).toMatchObject({ status: 403 })
     expect(typeof crossRealmResult.structuredContent?.error).toBe('string')
 
-    // 只读密钥写入必须被拦截
+    // 只读且无凭据权限密钥仅暴露 5 个只读记忆工具，且直接调用未注册写工具被拒绝
+    const roListRes = await mcpRpc(app, readOnlyKey.key, 'tools/list')
+    expect(roListRes.status).toBe(200)
+    const roTools = (roListRes.body.result as { tools: { name: string }[] }).tools
+    expect(roTools.map((t) => t.name).sort()).toEqual([
+      'kioku_boot',
+      'kioku_browse',
+      'kioku_get',
+      'kioku_history',
+      'kioku_search',
+    ])
     const roCreate = await mcpRpc(app, readOnlyKey.key, 'tools/call', {
       name: 'kioku_create',
       arguments: { title: '只读测试', content: '不应写入' },
     })
     const roCreateResult = roCreate.body.result as {
       isError?: boolean
-      structuredContent?: Record<string, unknown>
+      content?: { text: string }[]
     }
     expect(roCreateResult.isError).toBe(true)
-    expect(roCreateResult.structuredContent).toMatchObject({ status: 403 })
+    expect(roCreateResult.content?.[0]?.text).toContain('Tool kioku_create not found')
 
     // 3. kioku_boot / kioku_search / kioku_get / kioku_browse
     const bootRes = await mcpRpc(app, workKey.key, 'tools/call', {
@@ -278,7 +288,7 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     expect(browsed.groupBy).toBe('project')
     expect(browsed.groups[0]?.items.map((item) => item.shortId)).toContain(shortId)
 
-    // 4. kioku_list_credentials：只返回允许场域的元数据，永不泄露明文；无权限密钥返回空
+    // 4. kioku_list_credentials：只返回允许场域的元数据，永不泄露明文；无凭据权限密钥不注册该工具，直接调用返回未找到错误
     const credsRes = await mcpRpc(app, workKey.key, 'tools/call', {
       name: 'kioku_list_credentials',
       arguments: {},
@@ -316,12 +326,11 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
       arguments: {},
     })
     const noCredResult = noCredPerm.body.result as {
-      content: { text: string }[]
-      structuredContent?: { items?: unknown[] }
+      isError?: boolean
+      content?: { text: string }[]
     }
-    const noCredText = noCredResult.content[0]!.text
-    expect(noCredText).not.toContain('work-token')
-    expect(noCredResult.structuredContent).toEqual({ items: [] })
+    expect(noCredResult.isError).toBe(true)
+    expect(noCredResult.content?.[0]?.text).toContain('Tool kioku_list_credentials not found')
 
     // 5. kioku_update（含乐观锁冲突 409）与 kioku_delete
     const updRes = await mcpRpc(app, workKey.key, 'tools/call', {

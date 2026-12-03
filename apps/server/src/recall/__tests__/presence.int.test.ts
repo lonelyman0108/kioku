@@ -566,7 +566,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     const demotedItem = compiled.omittedItems?.find((i) => i.shortId === globalRuleB.entry.shortId)
     expect(demotedItem?.reason).toBe('budget')
 
-    // GET /v1/boot 支持自定义 runtime=zcode 且继承 key.focusRealms
+    // GET /v1/boot 支持自定义 runtime=zcode、budget 与 episodeLimit 参数，并校验非法参数返回 400
     const app = createTestApp(database, { masterKey })
     const bootRes = await app.request('/v1/boot?project=alpha-app&runtime=zcode', {
       headers: { authorization: `Bearer ${key.key}` },
@@ -578,6 +578,20 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     expect(
       bootBody.omittedItems?.find((i) => i.shortId === indexManual.entry.shortId)?.reason,
     ).toBe('index')
+
+    const tightBootRes = await app.request(
+      '/v1/boot?project=alpha-app&runtime=zcode&budget=4000&episodeLimit=0',
+      { headers: { authorization: `Bearer ${key.key}` } },
+    )
+    expect(tightBootRes.status).toBe(200)
+    const tightBootBody = BootResponse.parse(await tightBootRes.json())
+    expect(tightBootBody.entries.map((e) => e.shortId)).not.toContain(globalRuleB.entry.shortId)
+    expect(tightBootBody.episodes).toEqual([])
+
+    const invalidBootRes = await app.request('/v1/boot?budget=500', {
+      headers: { authorization: `Bearer ${key.key}` },
+    })
+    expect(invalidBootRes.status).toBe(400)
 
     // 但 focus_realms 不改变安全硬边界：recall 仍能查到 personalPinned
     const recalledPersonal = await recallEntries(database.db, masterKey, keyScope, '个人作息提醒', {

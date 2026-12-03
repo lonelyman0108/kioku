@@ -40,6 +40,7 @@ export const RUNTIME_FAMILIES = [
   'zcode',
   'openclaw',
   'hermes',
+  'hob',
   'mcp',
   'generic',
 ] as const
@@ -188,6 +189,7 @@ export const WhoAmIResponse = z.object({
   key: WhoAmIKey,
   client: WhoAmIClient,
   locale: LocaleSchema.optional(),
+  pendingDreamCount: z.number().int().nonnegative().optional(),
   primaryCircle: z
     .object({
       slug: z.string(),

@@ -8,6 +8,7 @@ import type {
 import { describe, expect, it, vi } from 'vitest'
 
 import type { CredentialService } from '../../credential/service'
+import type { Db } from '../../db/client'
 import type { Deps, KeyPrincipal } from '../../http/env'
 import { getGuidance } from '../../lifecycle/lifecycle'
 import type { EntryService } from '../../memory/service'
@@ -55,6 +56,7 @@ async function callMcp(
   locale: Locale,
   options: {
     key?: KeyPrincipal
+    db?: Db
     entries?: Partial<EntryService>
     credentials?: Partial<CredentialService>
   } = {},
@@ -68,7 +70,7 @@ async function callMcp(
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   })
   const res = await handleMcpRequest(
-    { db: {} as never, masterKey: null } as unknown as Deps,
+    { db: (options.db ?? {}) as never, masterKey: null } as unknown as Deps,
     options.key ?? makeKey(),
     (options.entries ?? {}) as EntryService,
     (options.credentials ?? {}) as CredentialService,
@@ -353,5 +355,109 @@ describe('MCP 三语本地化支持', () => {
     expect(credsEn).toContain('Available Credentials (Metadata Only)')
     expect(credsEn).toContain('Database')
     expect(credsEn).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('按 API Key 的 canWrite 与 canResolveCredentials 权限动态裁剪 MCP 工具、instructions 与 kioku_boot 引导', async () => {
+    const emptyQueryResult = Object.assign(Promise.resolve([]), {
+      limit: () => Promise.resolve([]),
+    })
+    const emptyDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => emptyQueryResult,
+          }),
+        }),
+      }),
+    } as unknown as Db
+
+    const cases = [
+      {
+        label: '可写但无凭据权限',
+        key: makeKey({ canWrite: true, canResolveCredentials: false, runtimeFamily: 'hob' }),
+        expectedTools: [
+          'kioku_boot',
+          'kioku_search',
+          'kioku_get',
+          'kioku_history',
+          'kioku_browse',
+          'kioku_create',
+          'kioku_update',
+          'kioku_delete',
+        ],
+        forbiddenCalls: ['kioku_list_credentials'],
+      },
+      {
+        label: '只读但有凭据权限',
+        key: makeKey({ canWrite: false, canResolveCredentials: true, runtimeFamily: 'hob' }),
+        expectedTools: [
+          'kioku_boot',
+          'kioku_search',
+          'kioku_get',
+          'kioku_history',
+          'kioku_browse',
+          'kioku_list_credentials',
+        ],
+        forbiddenCalls: ['kioku_create', 'kioku_update', 'kioku_delete'],
+      },
+      {
+        label: '只读且无凭据权限',
+        key: makeKey({ canWrite: false, canResolveCredentials: false, runtimeFamily: 'hob' }),
+        expectedTools: ['kioku_boot', 'kioku_search', 'kioku_get', 'kioku_history', 'kioku_browse'],
+        forbiddenCalls: ['kioku_create', 'kioku_update', 'kioku_delete', 'kioku_list_credentials'],
+      },
+    ] as const
+
+    for (const tc of cases) {
+      const expectedGuidance = getGuidance('en', {
+        canWrite: tc.key.canWrite,
+        canResolveCredentials: tc.key.canResolveCredentials,
+      })
+
+      const init = await callMcp(
+        'initialize',
+        {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'hob-test', version: '1.0.0' },
+        },
+        'en',
+        { key: tc.key },
+      )
+      expect(init.status, tc.label).toBe(200)
+      expect((init.body.result as { instructions?: string }).instructions, tc.label).toBe(
+        expectedGuidance,
+      )
+
+      const listed = await callMcp('tools/list', {}, 'en', { key: tc.key })
+      expect(listed.status, tc.label).toBe(200)
+      const toolNames = (listed.body.result as { tools: { name: string }[] }).tools.map(
+        (tool) => tool.name,
+      )
+      expect(toolNames, tc.label).toEqual(tc.expectedTools)
+
+      const bootCall = await callMcp('tools/call', { name: 'kioku_boot', arguments: {} }, 'en', {
+        key: tc.key,
+        db: emptyDb,
+      })
+      expect(bootCall.status, tc.label).toBe(200)
+      const bootText = (bootCall.body.result as { content: { text: string }[] }).content[0]?.text
+      expect(bootText, tc.label).toBe(expectedGuidance)
+
+      for (const toolName of tc.forbiddenCalls) {
+        const denied = await callMcp('tools/call', { name: toolName, arguments: {} }, 'en', {
+          key: tc.key,
+          db: emptyDb,
+        })
+        const deniedResult = denied.body.result as {
+          isError?: boolean
+          content?: { text: string }[]
+        }
+        expect(deniedResult.isError, `${tc.label}: ${toolName}`).toBe(true)
+        expect(deniedResult.content?.[0]?.text, `${tc.label}: ${toolName}`).toContain(
+          `Tool ${toolName} not found`,
+        )
+      }
+    }
   })
 })

@@ -51,5 +51,13 @@ describe('运行时选项与图标', () => {
     )
     expect(zcodeHtml).toContain('ZCode')
     expect(zcodeHtml).toContain('<svg')
+
+    const hobHtml = await renderToString(
+      createSSRApp({ render: () => h(RuntimeLabel, { family: 'hob', size: 16 }) }),
+    )
+    expect(hobHtml).toContain('Hob')
+    expect(hobHtml).toContain('<svg')
+    expect(hobHtml).toContain('M4 4H8V10H16V4H20V20H16V14H8V20H4V4Z')
+    expect(runtimeHint('hob')).toBe(runtimeHint('openclaw'))
   })
 })
