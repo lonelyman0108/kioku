@@ -19,9 +19,9 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 5. **自动摘要、四阶段跨记忆整理与主动单条规范**：多供应方模型库与功能选用槽位（`organize` 整理任务 / `fast` 快速任务）各自独立配置思考等级（`reasoningEffort`）并配合结构化分层重试；后台从 `turn.end` 提炼会话摘要，定期或按需运行增量 / 规范（`tidy`）/ 跨记忆四阶段漏斗（`cross_memory`）整理，生成 7 类待确认建议（含 `link_entries` 补全双链、`adjust_boot_mode` 调整常驻，合并重复时事务内自动重定向全库反链）；配合零成本结构检查自动修复与断链扫描、编辑页 SSE 单条规范/查重与关联与列表多选批量整理，所有改动经人工确认与乐观锁校验才落库并留存完整快照与 `archive_note` 历史。
 6. **自托管零外联**：服务端 + PostgreSQL（`pgvector` + `zhparser`）两个容器，管理界面不向第三方请求字体或图标。
 
-## 2. 数据模型（14 张扁平表，无 RLS）
+## 2. 数据模型（15 张扁平表，无 RLS）
 
-单人自托管不启用 PostgreSQL 行级安全（RLS），表结构集中在 `apps/server/src/db/schema.ts`，由基线迁移 `apps/server/migrations/0000_baseline.sql`（`_journal.json` 时间戳 `when = 1796000000000`）与后续纯增量迁移（`0001_entry_structure_and_history.sql`、`0002_boot_mode_and_focus.sql`、`0003_cross_memory_dream.sql`、`0004_composite_credentials.sql`、`0005_drop_passkey_manual_only.sql`、`0006_dream_suggestion_merge_and_patch.sql`、`0007_model_call_logs.sql`、`0008_episode_session_rolling.sql`、`0009_credential_tags_and_cleanup.sql`）维护；遇到更早旧架构时间戳的数据库时，`db/migrate.ts` 拒绝自动迁移并提示使用空库重新初始化。
+单人自托管不启用 PostgreSQL 行级安全（RLS），表结构集中在 `apps/server/src/db/schema.ts`，由基线迁移 `apps/server/migrations/0000_baseline.sql`（`_journal.json` 时间戳 `when = 1796000000000`）与后续纯增量迁移（`0001_entry_structure_and_history.sql`、`0002_boot_mode_and_focus.sql`、`0003_cross_memory_dream.sql`、`0004_composite_credentials.sql`、`0005_drop_passkey_manual_only.sql`、`0006_dream_suggestion_merge_and_patch.sql`、`0007_model_call_logs.sql`、`0008_episode_session_rolling.sql`、`0009_credential_tags_and_cleanup.sql`、`0010_audit_logs.sql`）维护；遇到更早旧架构时间戳的数据库时，`db/migrate.ts` 拒绝自动迁移并提示使用空库重新初始化。
 
 | 分组 | 表名 | 职责与核心约束 |
 |---|---|---|
@@ -34,11 +34,12 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | | `entry_embeddings` | 1024 维 pgvector 向量表（主键 `(entry_id, model)`，HNSW `vector_cosine_ops` 索引，含 `content_hash` 增量跳过） |
 | | `entry_links` | 正文 `[[m-xxxxxx]]` / `[[m-xxxxxx\|语境]]` 出链边表（主键 `(source_entry_id, target_short_id)`，含可选 `relation`、`context_snippet`，`target_short_id` 索引支持反链与跨软删恢复） |
 | | `entry_events` | 单条词条语义化变更历史与版本快照（`create` / `update` / `delete` / `undelete` / `restore` / `archive_note`，记录 `actor`、`change_summary`、`diff_meta`、`occurred_at` 与完整 `EntrySnapshot`） |
-| 托管凭据 | `credentials` | AES-256-GCM 信封加密键值对凭据（`slug` 唯一、`label`、`description`、`kind`: 兼容列默认 `secret`、`primary_field`、`field_meta`、`tags`、`allowed_realms`、`ciphertext`、`wrapped_key`、`key_id`） |
+| 托管凭据 | `credentials` | AES-256-GCM 信封加密键值对凭据（`slug` 唯一、`label`、`description`、`kind`: 兼容列默认 `secret`、`primary_field`、`field_meta`、`tags`、`allowed_realms`、`last_used_at`（仅 `resolve` 全批成功时更新）、`ciphertext`、`wrapped_key`、`key_id`） |
 | 抽取与整理 | `turn_buffer` | `turn.end` 对话轮次缓冲（按 `(device_key, project_slug, session_id)` 分桶，单会话桶最多留最新 100 轮、同设备项目总帽 500 轮，并带 `turn_hash` 幂等去重） |
 | | `dream_suggestions` | 后台整理生成的 7 类待确认建议（`distill_episode` / `merge_duplicates` / `mark_stale` / `update` / `tidy` / `link_entries` / `adjust_boot_mode`，含 `proposed_summary`、`proposed_change_summary`、`archived_notes`、`proposed_links`、`proposed_boot_mode`、`proposed_patch`、`secret_warnings`，`fingerprint` 唯一去重，`entry_ids` + `entry_versions` 乐观锁版本对齐） |
 | 模型用量 | `model_call_logs` | 嵌入与对话模型每次调用的异步批量明细（含 `model_kind`、`purpose`、`sub_stage`、`trigger_source`、`task_kind`、`base_url_host`、请求/响应模型、思考等级与降级标记、状态/错误分类/重试时间线、耗时与首字延迟、token 与缓存/推理用量、关联词条/`dream_run_id`/`job_id` 及可选脱敏截断 `payload_preview`；费用按当前单价查询时实时估算，不落盘静态计费） |
 | | `model_usage_daily` | 按 `(day_utc, model_kind, requested_model, purpose, cost_currency)` 预聚合的日级用量汇总（调用次数、状态计数、token/缓存/推理用量与总耗时，支撑超明细保留期后的长期总览与趋势查询，默认保留 365 天） |
+| 安全审计 | `audit_logs` | 极简高危安全与敏感变更审计窄表（`bigserial` 主键、无外键级联防删除抹痕、白名单脱敏 `meta` ≤ 2 KB；仅持久化 19 个高危凭据、认证、密钥、设备授权、迁移、永久删除与模型配置动作，保留 90 天由 `cleanup-expired` 按 `ctid` 分批清理，绝不进入 `transfer` 导出包） |
 
 关键不变量：
 
@@ -66,6 +67,17 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 - **反向代理 IP 解析**：部署在反向代理后须配置 `KIOKU_TRUSTED_PROXIES`（从 `X-Forwarded-For` 右侧数受信代理层数）并将端口绑定至 `127.0.0.1`。
 - **内存两级限流（`auth/rateLimit.ts`）**：15 分钟窗口内同一客户端 + 用户名上限 10 次、同一用户名全局合计上限 30 次；成功登录后下发路径 `/v1/auth`、有效期 180 天的签名设备 Cookie（`kioku_device`，签名绑定当前密码哈希指纹，改密即失效），携带受信设备 Cookie 时越过用户名合计上限、仍受本客户端上限约束。
 - **scrypt 并发闸门（`auth/passwordGate.ts`）**：全局最多 4 个并发 + 32 个排队，单客户端最多 2 个；用户名不存在时仍过闸门并占本客户端名额（不占全局名额），避免暴露账号存在性或耗尽 CPU。
+
+### 3.3 结构化运行日志与轻量安全审计（`http/logger.ts`、`http/redact.ts`、`audit/`）
+
+服务端将「高频排障日志」与「低频高危安全审计」严格分流：
+
+- **结构化 NDJSON `stdout` 日志层（`http/logger.ts`、`KIOKU_LOG_LEVEL`）**：零第三方依赖，默认 `info` 级别；`requestLogger` 挂在 `app.ts` `shell()` 最外层，只记录 `path`（绝不记 query string）并生成 `reqId` 串联同请求事件。高频健康检查、静态资源、2.5s `inbox` 轮询与设备授权 `pending` 态降级至 `debug`；`status >= 400`、慢请求（`>= 1s`）、降级召回及通过 `onToolDone` 穿透捕获的 MCP HTTP 200 隐身报错自动升格为 `warn`/`error`；`kind: "audit"` 安全通道只要未设为 `silent` 恒定输出。
+- **轻量持久化安全审计（`audit_logs`、`audit/service.ts`、`routes/audit.ts`）**：
+  - 高频只读接口（`boot`/`recall`/`lifecycle`/MCP 只读）、未认证 `401`/`429` 与非凭据 `403` 严禁写入数据库（防写放大与 DB DoS）；仅 19 个低频高危动作（凭据 6、认证 3、密钥 4、设备授权 2、数据 3、配置 1）持久化入 `audit_logs`。
+  - 业务写操作经 `recordInTx(tx)` 在同事务写入（使用 `sql\`now()\`` 兼容 `withTx` 与 `db.transaction`），返回提交后触发的 `emitStdout` 回调，确保回滚零脏行零假日志；敏感只读（`credential.resolve`、`credential.reveal` 非 `plain`、`transfer.export`）及已认证拒绝事件走 `recordFailOpen`（DB 异常降级打告警不阻断主业务，且同主体拒绝受 `CredentialDeniedLimiter` 每 60s 最多 10 行保护，超限行仅打 `stdout` 并标 `pgSuppressed: true`）。
+  - `credential.resolve` 在全部 `refs` 校验并解密完成后按命中 `slug`（含 `<slug>-<field>` 旧命名回退）分组写入 1..N 行（共享 `meta.requestId`、`stdout` 仅输出 1 条汇总）并直接更新 `credentials.last_used_at`；混合批失败绝不写 `ok` 行且不更新 `last_used_at`，越权 404 入库记 `denied` 而对外保持防枚举 404，不存在或缺失字段 404 仅走 `stdout-only`。
+  - 控制台通过 `GET /v1/console/audit-logs`（`Cache-Control: no-store`，复用微秒游标分页与 PG 行值比较）提供只读查询；`transfer` 导出包严格隔离、绝不包含 `audit_logs` 与 `credentials.last_used_at`。
 
 ## 4. 在场引擎：启动加载与混合召回
 
@@ -124,6 +136,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
 | 设置与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/embedding/backfill`、`POST /v1/console/settings/embedding/backfill/cancel`、`GET\|PUT /v1/console/settings/locale`、`POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
 | 模型用量 | 控制台会话 | `GET /v1/console/models/usage/{overview,timeseries,logs}`、`GET /v1/console/models/usage/logs/{id}`、`GET\|PUT /v1/console/models/usage/config`、`POST /v1/console/models/usage/purge` |
+| 安全审计 | 控制台会话 | `GET /v1/console/audit-logs`（只读分页与类别/主体/目标筛选，`Cache-Control: no-store`） |
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
 | Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`（可选 `budget` / `episodeLimit`）、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
 
@@ -169,7 +182,7 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 | `extract-episode` | `stately`，`retryLimit: 1` / `retryDelay: 15s` 指数退避（HTTP 层 `maxRetries: 1`），按 `deviceKey\|projectSlug\|sessionId` 去重 | `turn.end` 满 10 轮立即触发或空闲 10 分钟触发，按 `sessionId` 分段调用 `fast` 模型单次三槽分拣 `{ title, summary, facts, directives }`，以 `focus_realms ∩ allowed_realms` 归因场域并将信号零 DDL 存入 `episode.disclosure`；坏 JSON 不删除 `turn_buffer` 并支持 1 次定向语义纠错 |
 | `dream` | `singleton` + 串行队列镜像（等待上限 `DREAM_QUEUE_LIMIT = 5`），支持取消、移出/清空等待队列与历史失败项重试 | 按任务签名去重并串行执行 `standard` / `tidy` / `cross_memory` 整理（遇上游致命故障时自动熔断并中止剩余排队任务）：`standard` 按 `version > dream_checked_version` 结合 `entry_links`、pgvector 余弦近邻与全文近邻审阅变动记录（透传已有出链与 `verified_at`，拦截丢失双链或越界场域的整篇 `update`，失败词条进 `dream_failed_cooldown` 冷却）；`tidy` 3 路受控并发（共享 429 冷却降并发、鉴权/配额熔断、记录结构化 `failedItems` 供 `POST /v1/console/dream/runs/{runId}/retry` 重试）附带高频主题词表规范标题、归档旧日志并收敛 `topics`（1–5 个）与 `disclosure`；`cross_memory` 走四阶段漏斗（Stage 0 场域硬边界 → Stage 1 零 LLM 候选图与互斥环境/项目合并守卫 → Stage 2 查重簇、跨 ≥ 2 次独立会话重复偏好拾遗、带事实向量的会话反向对账、基于二级小节大纲与局部补丁的 `reconcile`、缺失双链、常驻减肥 6 类 Micro-Task → Stage 3 去重落库），产出全部 7 类待确认建议（`distill_episode` 支持显式放宽 `projects`/`envs` 与建议 `proposed_boot_mode`，严守 `realms` fail-closed）。所有建议按 `fingerprint` 去重落库，人工单条或批量确认（`batch-apply`）并校验乐观锁版本应用；纯维护与整理应用写路径在原版本已审阅且未改场景时顺延 `dream_checked_version` 与 `tidy_checked_versions`；合并重复在事务内检查双链/凭据并集、同场域防线与最高 `boot_mode` 继承，并自动重定向全库活跃记忆的 `[[old]]` 反链 |
 | `dream-cron` | `singleton`，每小时 41 分巡检 | 轻量周期探测队列：当 `dream` 无运行中/排队任务且 `organize` 槽位已启用时，按 `standard` / `cross_memory` / `tidy` 各自独立开关与周期（1–720 小时）将到期模式依次投递至 `dream` 队列（有手动任务活动时自动顺延至下一周期；首次启用对话模型且未手工配置定时整理时自动开启 `standard` 24h） |
-| `cleanup-expired` | `singleton`，每小时 17 分 | 清理过期 `sessions`、过期 `device_grants`、闲置超 24 小时的 `turn_buffer`、软删除超 30 天的回收站词条、已过期/软删 `episode` 的信号向量、过期超 30 天 `episode` 物理清理及关联 `pending` 建议删除、已处理超 30 天的 `dream_suggestions`、`tidy_checked_versions` / `dream_failed_cooldown` 失效键裁剪，以及按 `model_usage_config.retentionDays`（7 / 30 / 90 天，默认 30 天）按 `ctid` 分批清理超期 `model_call_logs` 与超过 365 天的 `model_usage_daily` |
+| `cleanup-expired` | `singleton`，每小时 17 分 | 清理过期 `sessions`、过期 `device_grants`、闲置超 24 小时的 `turn_buffer`、软删除超 30 天的回收站词条、已过期/软删 `episode` 的信号向量、过期超 30 天 `episode` 物理清理及关联 `pending` 建议删除、已处理超 30 天的 `dream_suggestions`、`tidy_checked_versions` / `dream_failed_cooldown` 失效键裁剪，以及按 `model_usage_config.retentionDays`（7 / 30 / 90 天，默认 30 天）按 `ctid` 分批清理超期 `model_call_logs`、超过 365 天的 `model_usage_daily` 与超过 90 天的 `audit_logs` |
 
 除后台队列外，编辑页还提供**不占全局 `dream` 锁**的单条主动整理接口：`POST /v1/console/entries/{shortId}/tidy/preview`（SSE 阶段进度 + 5s 心跳 + 中止取消，先做结构检查自动修复再完整正文规范并校验完整性，无需修改时同步记录 `tidy_checked_versions`）与 `/tidy/apply`（强校 `expectedVersion` 乐观锁，支持一键应用或暂存至整理，直接写入记为独立来源 `tidy:single`）、以及 `POST /v1/console/entries/{shortId}/cross-check`（以当前记忆为锚点跑 Stage 1 + 查重簇、两阶段关联事实对账与补链，并在抽屉内分区展示当前记忆建议与连带发现的关联记忆修订建议）。
 
@@ -181,8 +194,8 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 
 - **记忆（`/memories`）**：左栏按包含关系组织为「全部记忆（含常驻[全局全文 / 场景全文 / 目录常驻]与按需）」「近期摘要」「回收站」及高频项目目录（默认展示 Top 5 与可搜索项目弹层），支持轻量批量整理模式（选 2–20 条规范所选或查重与关联），「常驻」顶栏显示真实分层水位；右栏阅读态提供一步切换三态常驻与适用场景的 Popover、「整理」下拉菜单（按说明修订 / 规范此条 SSE Diff 抽屉 / 查重与关联内联审阅抽屉）、待确认建议直达链接、3px 墨线「现行概要」、重复首行 H1 抑制与宽屏弹性辅助轨（目录、双链置前与默认折叠的近期演进）；编辑态支持标题轻提醒与拆出至变更说明、常驻软提醒、明文前缀提示（`secretHint.ts`）、`[[m-xxxxxx]]` 与 `{{cred:...}}` 补全跳转及语义化版本历史抽屉。
 - **整理（`/organize`，兼容 `/inbox` 重定向）**：采用与记忆页同构的常驻三栏工作台——左轨集中承载「全部建议（含逐条核对与可批量应用）」与非零类型筛选、四项「发起整理」触发动作（增量整理、规范整理、查重与关联、零模型结构检查）及底部调度微条（审校态与窄屏抽屉内提供轻量「模型与排期」浮层，空态桌面直视右栏概览时不重复出现）；中栏提供实时关键词筛选、队列重新整理与多选批量条（低风险项可批量应用，高风险或含护栏告警项逐条核对）；右栏有建议时呈现 65% 纯亮纸变更区 / 35% 整理依据与护栏双栏审校（应用后提供 8 秒「撤销」提示），无建议时呈现单屏免滚的纸墨通栏「整理概览」（对话模型、待整理余量、三模式定时排期及单行上次运行）；全站异步队列与完整近期运行记录（记忆整理与向量索引补齐）统一收口在顶栏「后台任务」抽屉（近期记录常驻展开）；零成本「结构检查」抽屉同步展示自动修复项与全库悬空断链。
-- **凭据（`/credentials`）**：左轨按「全部凭据」「标签」与「允许场域」正交筛选，详情与表单统一为键值对（KV）凭据对象（含可选 `tags`）；全部字段默认遮蔽、按需单字段或全量解密至组件局部状态（切换或关闭立即清空），支持盲复制、自动识别多行粘贴、指定默认引用字段、允许场域调整与删除确认。
-- **设置（`/settings/:tab`）**：左侧目录轨分为三组八项，底部静态展示当前版本号——**接入**（**终端与密钥**：MCP 地址、一键登录命令、浏览器授权与访问密钥签发/筛选/编辑/轮换/吊销，支持配置启动默认场域）、**模型与整理**（**模型库**：OpenAI 兼容渠道与模型管理；**功能选用**：嵌入与向量索引、深度整理、快速任务选用、思考等级与补齐索引；**定时计划**：三模式定时开关与周期；**调用与用量**：调用总览、消耗趋势、调用日志与模型单价/保留设置）、**账号与数据**（**账号与登录设备**：显示名、改密、活跃登录设备管理；**备份与迁移**：JSON / Markdown 导出、口令加密凭据备份与 Kioku / Lore 两步导入；**关于**：当前服务版本、提交指纹、构建时间与一键复制构建信息）。
+- **凭据（`/credentials`）**：左轨按「全部凭据」「标签」与「允许场域」正交筛选，详情与表单统一为键值对（KV）凭据对象（含可选 `tags`）；全部字段默认遮蔽、按需单字段或全量解密至组件局部状态（切换或关闭立即清空），支持盲复制、自动识别多行粘贴、指定默认引用字段、允许场域调整与删除确认；右侧辅助轨展示命令行注入示例、被引用记忆、可用访问密钥、最近取值时间（`lastUsedAt`）及默认折叠的只读「访问与变更记录」。
+- **设置（`/settings/:tab`）**：左侧目录轨分为三组八项，底部静态展示当前版本号——**接入**（**终端与密钥**：MCP 地址、一键登录命令、浏览器授权与访问密钥签发/筛选/编辑/轮换/吊销，支持配置启动默认场域）、**模型与整理**（**模型库**：OpenAI 兼容渠道与模型管理；**功能选用**：嵌入与向量索引、深度整理、快速任务选用、思考等级与补齐索引；**定时计划**：三模式定时开关与周期；**调用与用量**：调用总览、消耗趋势、调用日志与模型单价/保留设置）、**账号与数据**（**账号与登录设备**：显示名、语言设置、改密、活跃登录设备管理及底部只读「安全与变更记录」；**备份与迁移**：JSON / Markdown 导出、口令加密凭据备份与 Kioku / Lore 两步导入；**关于**：当前服务版本、提交指纹、构建时间与一键复制构建信息）。
 
 ### 8.1 全局界面文案原则与底线
 
