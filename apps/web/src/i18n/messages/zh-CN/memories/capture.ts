@@ -71,6 +71,7 @@ export const zhCNMemoriesCaptureMessages = {
   'memories.capture.inputPlaceholderCapture':
     '例如：方案对比结论优先用 Markdown 表格呈现，列清取舍与代价…',
   'memories.capture.manualFallbackNote': '当前未配置对话模型，已切换为直接追加至小节或文末。',
+  'memories.capture.goConfigModels': '配置模型',
   'memories.capture.versionTag': '版本 {version}',
   'memories.capture.candidatesLabel': '候选目标',
   'memories.capture.newMemory': '新建记忆',

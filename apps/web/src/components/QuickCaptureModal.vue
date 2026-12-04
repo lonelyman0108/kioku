@@ -43,9 +43,15 @@ import { validateEntryCreateDraft } from '../entryDraft'
 import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
-import { checkCaptureIntegrityWithDeadLinks, formatCaptureIntegrityWarning } from '../organize'
 import { envDisplayName } from '../labels'
-import { newCredentialRoute } from '../routes'
+import {
+  buildCaptureSectionOptions,
+  CAPTURE_PATCH_KIND_ICONS,
+  checkCaptureIntegrityWithDeadLinks,
+  formatCaptureIntegrityWarning,
+  formatCapturePatchBadge,
+} from '../organize'
+import { newCredentialRoute, settingsRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches } from '../secretHint'
 import ConsequenceModal from './ConsequenceModal.vue'
@@ -58,22 +64,6 @@ import NoteLine from './ui/NoteLine.vue'
 import PropertyList from './ui/PropertyList.vue'
 
 const END_SECTION = '__end__'
-
-const PATCH_KIND_KEYS: Record<CapturePatchKind, WebMessageKey> = {
-  insert_under_heading: 'memories.capture.patchInsertHeading',
-  append: 'memories.capture.patchAppend',
-  replace: 'memories.capture.patchReplace',
-  create: 'memories.capture.patchCreate',
-  noop: 'memories.capture.patchNoop',
-}
-
-const PATCH_KIND_ICONS: Record<CapturePatchKind, string> = {
-  insert_under_heading: icons.listPlus,
-  append: icons.listEnd,
-  replace: icons.updateDoc,
-  create: icons.add,
-  noop: icons.check,
-}
 
 const props = withDefaults(
   defineProps<{
@@ -99,6 +89,9 @@ const { me } = useSession()
 const { getKbdKey } = useKbd()
 
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const modelConfigRoute = computed(() =>
+  settingsRoute(me.data.value?.hasEmbeddingModel ? 'routing' : 'models'),
+)
 const submitShortcut = computed(() => {
   const mod = getKbdKey('meta')?.trim() || 'Ctrl'
   const enter = getKbdKey('enter') ?? '↵'
@@ -256,13 +249,7 @@ const targetHeadings = computed(() => {
   return beforeContent.value ? extractMarkdownHeadings(beforeContent.value) : []
 })
 
-const sectionOptions = computed(() => [
-  ...targetHeadings.value.map((h) => ({
-    label: t('memories.capture.sectionEndOption', { heading: h }),
-    value: h,
-  })),
-  { label: t('memories.capture.docEndOption'), value: END_SECTION },
-])
+const sectionOptions = computed(() => buildCaptureSectionOptions(targetHeadings.value, END_SECTION))
 
 const showSectionPicker = computed(
   () =>
@@ -271,12 +258,7 @@ const showSectionPicker = computed(
     targetHeadings.value.length > 0,
 )
 
-const patchBadgeText = computed(() => {
-  const base = t(PATCH_KIND_KEYS[patchKind.value])
-  return patchKind.value === 'insert_under_heading' && patchHeading.value
-    ? `${base} · ${patchHeading.value}`
-    : base
-})
+const patchBadgeText = computed(() => formatCapturePatchBadge(patchKind.value, patchHeading.value))
 
 const hasCustomDraft = computed(
   () => viewAction.value === 'update' && draftContent.value !== baselineDraft.value,
@@ -607,7 +589,9 @@ const hasUnsavedDraft = computed(() => {
 })
 useUnsavedGuard(hasUnsavedDraft, {
   leavesOn: (to, from) =>
-    to.name !== from.name || (isRefineMode.value && to.query.id !== from.query.id),
+    to.name !== from.name ||
+    to.path !== from.path ||
+    (isRefineMode.value && to.query.id !== from.query.id),
   onConfirmedLeave: () => (open.value = false),
 })
 
@@ -1058,6 +1042,17 @@ onBeforeUnmount(() => {
       <div v-else-if="plan" class="space-y-3.5">
         <NoteLine v-if="plan.mode === 'manual'" tone="warning" flush>
           {{ plan.fallbackReason ?? t('memories.capture.manualFallbackNote') }}
+          <template v-if="!hasChatModel" #actions>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="icons.models"
+              :to="modelConfigRoute"
+            >
+              {{ t('memories.capture.goConfigModels') }}
+            </UButton>
+          </template>
         </NoteLine>
 
         <!-- 方案横幅 -->
@@ -1071,7 +1066,11 @@ onBeforeUnmount(() => {
           <div class="plan-banner-head">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="k-tag plan-kind-tag" :title="patchBadgeText">
-                <UIcon :name="PATCH_KIND_ICONS[patchKind]" class="k-icon-12" aria-hidden="true" />
+                <UIcon
+                  :name="CAPTURE_PATCH_KIND_ICONS[patchKind]"
+                  class="k-icon-12"
+                  aria-hidden="true"
+                />
                 <span>{{ patchBadgeText }}</span>
               </span>
               <strong

@@ -4,6 +4,41 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from '../i18n'
 import { icons } from '../icons'
+import { settingsRoute } from '../routes'
+
+export interface EditorOrganizeMenuInput {
+  hasChatModel: boolean
+  hasEmbeddingModel: boolean
+  onRefine: () => void
+  onTidy: () => void
+  onCrossCheck: () => void
+}
+
+export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): DropdownMenuItem[][] {
+  if (!input.hasChatModel) {
+    return [
+      [{ type: 'label', label: t('memories.editor.needChatModel') }],
+      [
+        {
+          label: t('memories.editor.goConfigModels'),
+          icon: icons.models,
+          to: settingsRoute(input.hasEmbeddingModel ? 'routing' : 'models'),
+        },
+      ],
+    ]
+  }
+  return [
+    [
+      { label: t('memories.editor.actionRevise'), icon: icons.sparkles, onSelect: input.onRefine },
+      { label: t('memories.editor.actionTidy'), icon: icons.tidy, onSelect: input.onTidy },
+      {
+        label: t('memories.editor.actionCrossCheck'),
+        icon: icons.links,
+        onSelect: input.onCrossCheck,
+      },
+    ],
+  ]
+}
 
 export interface MobileMoreMenuInput {
   kind: EntryKind

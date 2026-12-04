@@ -98,6 +98,7 @@ function makeMe(hasChatModel: boolean): MeResponse {
     hasMasterKey: true,
     hasChatModel,
     hasEmbeddingModel: true,
+    modelOnboardingPending: false,
     version: '0.7.0',
   }
 }

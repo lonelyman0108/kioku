@@ -1,5 +1,6 @@
 <script lang="ts">
 import type {
+  Me,
   ModelsSettingsResponse,
   TestModelRequest,
   TestModelResponse,
@@ -12,6 +13,7 @@ import { reactive, ref, watch, type Ref } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { t } from '../i18n'
+import { patchMeFromModelsSettings } from '../modelQuickSetup'
 import { ME_KEY, type ReadState } from '../query'
 import type { SaveBarChange } from './ui/SaveBar.vue'
 
@@ -37,26 +39,48 @@ export const formatProbeMessage = (res: TestModelResponse, suffix = '') =>
 export function useModelProbe<Extra extends Record<string, unknown> = Record<string, never>>() {
   const results = reactive<Record<string, TestModelResponse & Extra>>({})
   const testingKey = ref<string | null>(null)
+  const versions = new Map<string, number>()
+
+  function bumpVersion(key: string): number {
+    const next = (versions.get(key) ?? 0) + 1
+    versions.set(key, next)
+    return next
+  }
 
   function clear(prefix?: string) {
-    if (prefix && prefix in results) delete results[prefix]
-    else
-      for (const key of Object.keys(results))
-        if (!prefix || key.startsWith(prefix)) delete results[key]
+    const known = new Set<string>([...Object.keys(results), ...versions.keys()])
+    if (prefix) known.add(prefix)
+    for (const key of known) {
+      if (!prefix || key === prefix || key.startsWith(prefix)) {
+        delete results[key]
+        bumpVersion(key)
+        if (testingKey.value === key) testingKey.value = null
+      }
+    }
   }
 
   async function run(key: string, req: TestModelRequest, extra?: Extra) {
     if (testingKey.value) return
+    const version = bumpVersion(key)
     testingKey.value = key
     delete results[key]
     try {
-      results[key] = Object.assign(await api.testModel(req), extra) as TestModelResponse & Extra
+      const res = await api.testModel(req)
+      if (versions.get(key) === version) {
+        results[key] = Object.assign(res, extra) as TestModelResponse & Extra
+      }
     } catch (err) {
-      const error = err instanceof ApiError ? err.message : t('ui.settingsPane.probeTestFailed')
-      results[key] = Object.assign({ ok: false, latencyMs: 0, error }, extra) as TestModelResponse &
-        Extra
+      if (versions.get(key) === version) {
+        const error = err instanceof ApiError ? err.message : t('ui.settingsPane.probeTestFailed')
+        results[key] = Object.assign(
+          { ok: false, latencyMs: 0, error },
+          extra,
+        ) as TestModelResponse & Extra
+      }
     } finally {
-      testingKey.value = null
+      if (versions.get(key) === version && testingKey.value === key) {
+        testingKey.value = null
+      }
     }
   }
 
@@ -118,6 +142,7 @@ export function useModelsSettingsSync(options: {
     try {
       const saved = await api.saveModelsSettings(payload)
       queryClient.setQueryData(MODELS_SETTINGS_KEY, saved)
+      queryClient.setQueryData<Me | null>(ME_KEY, (prev) => patchMeFromModelsSettings(prev, saved))
       options.sync(saved)
       options.onReset?.()
       for (const queryKey of [MODELS_SETTINGS_KEY, ME_KEY, ['inbox'] as const]) {

@@ -77,6 +77,7 @@ const ROUTE_TITLE_KEYS: Readonly<Record<string, WebMessageKey>> = {
   credentials: 'route.credentials',
   login: 'route.login',
   setup: 'route.setup',
+  onboarding: 'route.onboarding',
   authorize: 'route.authorize',
   'database-unavailable': 'route.databaseUnavailable',
   unavailable: 'route.unavailable',
@@ -104,6 +105,11 @@ export function syncDocumentTitle(
 
 export const routes: RouteRecordRaw[] = [
   { path: '/setup', name: 'setup', component: () => import('./pages/SetupPage.vue') },
+  {
+    path: '/onboarding',
+    name: 'onboarding',
+    component: () => import('./pages/ModelOnboardingPage.vue'),
+  },
   {
     path: '/database-unavailable',
     name: 'database-unavailable',
@@ -235,9 +241,19 @@ export function setupLost(): void {
 const LOGIN_REDIRECT_BLOCKED_PATHS = [
   '/login',
   '/setup',
+  '/onboarding',
   '/unavailable',
   '/database-unavailable',
 ] as const
+
+const ONBOARDING_ALLOWED_ROUTES = new Set<string>([
+  'onboarding',
+  'authorize',
+  'settings',
+  'login',
+  'unavailable',
+  'database-unavailable',
+])
 
 export function resolveLoginRedirect(next: unknown): string | { name: 'memories' } {
   const target = retryTarget(next)
@@ -271,7 +287,18 @@ export function installGuards(router: Router): void {
       if (to.name === 'setup' || to.name === 'database-unavailable') return { name: 'memories' }
       const me = await loadMe()
       if (!me) return to.name === 'login' ? true : { name: 'login', query: { next: to.fullPath } }
-      if (to.name === 'login') return resolveLoginRedirect(to.query.next)
+      if (to.name === 'login') {
+        const nextTarget = resolveLoginRedirect(to.query.next)
+        if (me.modelOnboardingPending && typeof nextTarget !== 'string') {
+          return { name: 'onboarding' }
+        }
+        return nextTarget
+      }
+      const routeName = typeof to.name === 'string' ? to.name : ''
+      if (me.modelOnboardingPending) {
+        return ONBOARDING_ALLOWED_ROUTES.has(routeName) ? true : { name: 'onboarding' }
+      }
+      if (routeName === 'onboarding') return { name: 'memories' }
       return true
     } catch {
       return { name: 'unavailable', query: { next: to.fullPath } }

@@ -11,6 +11,8 @@ export const enOrganizeInboxMessages = {
 
   'organize.actions.hygieneCheck': 'Hygiene check',
   'organize.actions.goToRouting': 'Model routing',
+  'organize.actions.goToModels': 'Configure models',
+  'organize.actions.goToConfigModels': 'Configure',
   'organize.actions.cancelOrganize': 'Cancel run',
   'organize.actions.retryFailedCount': 'Retry failed ({count})',
   'organize.actions.viewDetails': 'View details',
@@ -220,6 +222,8 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.queueBreakdown': '{review} review · {safe} batch',
   'organize.inbox.noChatModelNote':
     'No chat model configured; automatic organize is disabled, while hygiene checks remain available.',
+  'organize.inbox.noEmbeddingModelNote':
+    'No embedding model is enabled; duplicate merging and cross-session preference synthesis rely on 1024-dim vector indexing.',
   'organize.inbox.groupReviewHeading': 'Review individually ({count})',
   'organize.inbox.highRiskMarkTitle':
     'High-risk suggestion must be inspected individually and cannot be batch-selected',

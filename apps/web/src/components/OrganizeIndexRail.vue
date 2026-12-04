@@ -38,6 +38,7 @@ const props = withDefaults(
     tidyPendingCount: number
     standardPending?: StandardPendingSummary | null
     hasChatModel: boolean
+    modelConfigTab?: 'models' | 'routing'
     meLoaded: boolean
     state: DreamState | null
     organizeModel?: OrganizeModelSummary | null
@@ -68,6 +69,7 @@ const props = withDefaults(
   {
     standardPending: null,
     organizeModel: null,
+    modelConfigTab: 'routing',
     standardMenuItems: () => [],
     standardMenuDisabled: false,
     inDrawer: false,
@@ -250,12 +252,16 @@ function openFailureDetails() {
             size="xs"
             color="neutral"
             variant="outline"
-            :icon="icons.sliders"
-            :to="settingsRoute('routing')"
+            :icon="modelConfigTab === 'models' ? icons.models : icons.sliders"
+            :to="settingsRoute(modelConfigTab)"
             block
             class="justify-start gap-1.5 px-2 py-1"
           >
-            {{ t('organize.actions.goToRouting') }}
+            {{
+              modelConfigTab === 'models'
+                ? t('organize.actions.goToModels')
+                : t('organize.actions.goToRouting')
+            }}
           </UButton>
         </template>
         <template v-else>
@@ -570,6 +576,7 @@ function openFailureDetails() {
             :state="state"
             :organize-model="organizeModel"
             :has-chat-model="hasChatModel"
+            :model-config-tab="modelConfigTab"
             :me-loaded="meLoaded"
             :tidy-pending-count="tidyPendingCount"
             :standard-pending="standardPending"

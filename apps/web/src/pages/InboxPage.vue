@@ -10,7 +10,6 @@ import {
   DREAM_QUEUE_LIMIT,
   type ApplySuggestionRequest,
   type DreamMode,
-  type DreamSuggestionKind,
   type DreamSuggestionView,
   type InboxResponse,
   type TriggerDreamRequest,
@@ -31,11 +30,11 @@ import OrganizeIndexRail, {
   type OrganizeKindOption,
   type OrganizeScopeFilter,
 } from '../components/OrganizeIndexRail.vue'
+import OrganizeModelNotice from '../components/OrganizeModelNotice.vue'
 import OrganizeReorganizeAllAction from '../components/OrganizeReorganizeAllAction.vue'
 import SingleTidyDrawer, { type SingleOrganizeMode } from '../components/SingleTidyDrawer.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import ListFilterBar from '../components/ui/ListFilterBar.vue'
-import NoteLine from '../components/ui/NoteLine.vue'
 import ReadFailureNote from '../components/ui/ReadFailureNote.vue'
 import WorkbenchShell from '../components/WorkbenchShell.vue'
 import {
@@ -65,6 +64,7 @@ import {
   countSuggestionsByKind,
   findSuggestionIdForEntry,
   formatBatchApplyToast,
+  INBOX_FILTER_ORDER,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
@@ -72,6 +72,7 @@ import {
   parseInboxKindQuery,
   parseInboxScopeQuery,
   parseInboxSearchQuery,
+  resolveLatestDreamRunMode,
   runChunkedBatchApply,
   suggestionRiskLevel,
   type InboxKindFilter,
@@ -95,7 +96,8 @@ import {
   type PendingDreamConfirm,
   type PendingInboxActionConfirm,
 } from '../organizeTriggers'
-import { entryRoute, settingsRoute } from '../routes'
+import { resolveOrganizeModelConfigTab } from '../modelQuickSetup'
+import { entryRoute } from '../routes'
 import {
   findLatestInboxFailureRun,
   isAfterWatermark,
@@ -115,15 +117,7 @@ type InboxKey =
 const ti = (k: InboxKey, params?: Record<string, string | number>) =>
   t(`organize.inbox.${k}`, params)
 
-const FILTER_ORDER: readonly DreamSuggestionKind[] = [
-  'merge_duplicates',
-  'mark_stale',
-  'tidy',
-  'distill_episode',
-  'adjust_boot_mode',
-  'link_entries',
-  'update',
-]
+const FILTER_ORDER = INBOX_FILTER_ORDER
 
 const route = useRoute()
 const router = useRouter()
@@ -161,17 +155,18 @@ const latestFailedItems = computed(() => latestFailureRun.value?.failedItems ?? 
 const latestRetryableShortIds = computed(() => [
   ...new Set(latestFailedItems.value.map((item) => item.shortId)),
 ])
-const latestRunMode = computed<DreamMode>(
-  () =>
-    latestFailureRun.value?.mode ??
-    latestRun.value?.mode ??
-    (latestFailedItems.value[0]?.kind === 'tidy'
-      ? 'tidy'
-      : latestFailedItems.value[0]?.kind === 'cross_memory'
-        ? 'cross_memory'
-        : 'standard'),
+const latestRunMode = computed<DreamMode>(() =>
+  resolveLatestDreamRunMode(latestFailureRun.value, latestRun.value),
 )
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const hasEmbeddingModel = computed(() => Boolean(me.data.value?.hasEmbeddingModel))
+const modelConfigTab = computed(() =>
+  resolveOrganizeModelConfigTab({
+    hasChatModel: hasChatModel.value,
+    hasEmbeddingModel: hasEmbeddingModel.value,
+    organizeModel: organizeModel.value,
+  }),
+)
 const showingEmptyOverview = computed(
   () => !inboxQuery.isPending.value && !inboxQuery.isError.value && items.value.length === 0,
 )
@@ -1381,6 +1376,7 @@ onBeforeUnmount(() => {
         :tidy-pending-count="tidyPendingCount"
         :standard-pending="standardPending"
         :has-chat-model="hasChatModel"
+        :model-config-tab="modelConfigTab"
         :me-loaded="Boolean(me.data.value)"
         :state="state"
         :organize-model="organizeModel"
@@ -1472,22 +1468,17 @@ onBeforeUnmount(() => {
         </template>
       </ListFilterBar>
 
-      <div v-if="inboxQuery.isError.value || (me.data.value && !hasChatModel)" class="queue-notes">
+      <div
+        v-if="inboxQuery.isError.value || (me.data.value && (!hasChatModel || !hasEmbeddingModel))"
+        class="queue-notes"
+      >
         <ReadFailureNote v-if="inboxQuery.isError.value" :query="inboxQuery" />
-        <NoteLine v-if="me.data.value && !hasChatModel" tone="warning" flush>
-          {{ ti('noChatModelNote') }}
-          <template #actions>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              :icon="icons.sliders"
-              :to="settingsRoute('routing')"
-            >
-              {{ t('organize.actions.goToRouting') }}
-            </UButton>
-          </template>
-        </NoteLine>
+        <OrganizeModelNotice
+          :me-loaded="Boolean(me.data.value)"
+          :has-chat-model="hasChatModel"
+          :has-embedding-model="hasEmbeddingModel"
+          :model-config-tab="modelConfigTab"
+        />
       </div>
 
       <div ref="queueScrollRef" class="queue-scroll">
@@ -1831,6 +1822,8 @@ onBeforeUnmount(() => {
         :state="state"
         :organize-model="organizeModel"
         :has-chat-model="hasChatModel"
+        :has-embedding-model="hasEmbeddingModel"
+        :model-config-tab="modelConfigTab"
         :me-loaded="Boolean(me.data.value)"
         :standard-pending="standardPending"
         :tidy-pending-count="tidyPendingCount"

@@ -29,6 +29,7 @@ import {
   loadSavedProviderApiKey,
   saveModelCatalog,
   shouldAutoEnableDream,
+  skipModelOnboarding,
   toPublicModelProviders,
   updateDreamConfig,
   type StoredModelCatalog,
@@ -63,6 +64,17 @@ const testModelRoute = createRoute({
   summary: '测试嵌入模型或对话模型连通性',
   request: { body: jsonBody(TestModelRequest) },
   responses: { 200: jsonResponse('测试结果', TestModelResponse), ...errors },
+})
+
+const skipOnboardingRoute = createRoute({
+  method: 'post',
+  path: '/console/settings/models/onboarding/skip',
+  tags: ['settings'],
+  summary: '跳过初始化后的模型配置引导',
+  responses: {
+    204: { description: '已跳过' },
+    401: jsonResponse('未登录', ErrorResponse),
+  },
 })
 
 const backfillRoute = createRoute({
@@ -295,6 +307,10 @@ export function settingsRoutes(deps: Deps) {
         locale,
       )
       return c.json(result, 200)
+    })
+    .openapi(skipOnboardingRoute, async (c) => {
+      await skipModelOnboarding(deps.db)
+      return c.body(null, 204)
     })
     .openapi(backfillRoute, async (c) => {
       const coverage = await getEmbeddingCoverage(deps.db, deps.masterKey)

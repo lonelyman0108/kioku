@@ -11,6 +11,8 @@ export const zhTWOrganizeInboxMessages = {
 
   'organize.actions.hygieneCheck': '結構檢查',
   'organize.actions.goToRouting': '前往功能選用',
+  'organize.actions.goToModels': '前往設定模型',
+  'organize.actions.goToConfigModels': '前往設定',
   'organize.actions.cancelOrganize': '取消整理',
   'organize.actions.retryFailedCount': '重試失敗項（{count}）',
   'organize.actions.viewDetails': '檢視詳情',
@@ -206,6 +208,8 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.filterBarAriaLabel': '建議清單篩選與重新整理',
   'organize.inbox.queueBreakdown': '核對 {review} · 可批次 {safe}',
   'organize.inbox.noChatModelNote': '尚未設定對話模型，自動整理未啟用；仍可執行結構檢查。',
+  'organize.inbox.noEmbeddingModelNote':
+    '尚未啟用嵌入模型，重複合併與跨工作階段偏好歸納依賴 1024 維向量索引。',
   'organize.inbox.groupReviewHeading': '逐條核對（{count}）',
   'organize.inbox.highRiskMarkTitle': '高風險項須展開核對，不可批次勾選',
   'organize.inbox.mediumRiskMarkTitle': '正文變動項須核對後套用',

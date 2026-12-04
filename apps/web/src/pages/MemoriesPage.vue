@@ -28,6 +28,7 @@ import ConsequenceModal from '../components/ConsequenceModal.vue'
 import CreateMemoryModal from '../components/CreateMemoryModal.vue'
 import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
 import MemoryEditor from '../components/MemoryEditor.vue'
+import MemoriesModelsNotice from '../components/MemoriesModelsNotice.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
 import MemoryList, {
   type EpisodeBatchAction,
@@ -51,6 +52,7 @@ const toast = useToast()
 const queryClient = useQueryClient()
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const hasEmbeddingModel = computed(() => Boolean(me.data.value?.hasEmbeddingModel))
 const activeBatchAction = ref<MemoryBatchAction | null>(null)
 const batchBusy = computed(() => activeBatchAction.value !== null)
 
@@ -759,195 +761,202 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
 </script>
 
 <template>
-  <WorkbenchShell
-    v-model:rail-open="railOpen"
-    :fullscreen="isFullscreen"
-    :mobile-pane="selectedId ? 'main' : 'list'"
-    :rail-title="t('memories.page.railTitle')"
-    :main-label="t('memories.page.mainLabel')"
-  >
-    <template #rail="{ closeRail }">
-      <MemoryIndexRail
-        :tab="tab"
-        :pinned-group="pinnedGroup"
-        :episode-state="episodeState"
-        :project="project"
-        :realm="realm"
-        :runtime="runtime"
-        :facets="facets"
-        :counts="counts"
-        :pending-inbox-count="pendingInboxCount"
-        @update:tab="setTab"
-        @update:pinned-group="setPinnedGroup"
-        @update:episode-state="setEpisodeState"
-        @update:project="(v) => setFilter('project', v, true)"
-        @update:realm="(v) => setFilter('realm', v, true)"
-        @update:runtime="(v) => setFilter('runtime', v, true)"
-        @open-hygiene="(closeRail(), (hygieneOpen = true))"
-      />
-    </template>
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <MemoriesModelsNotice
+      :me-loaded="Boolean(me.data.value)"
+      :has-chat-model="hasChatModel"
+      :has-embedding-model="hasEmbeddingModel"
+    />
+    <WorkbenchShell
+      v-model:rail-open="railOpen"
+      :fullscreen="isFullscreen"
+      :mobile-pane="selectedId ? 'main' : 'list'"
+      :rail-title="t('memories.page.railTitle')"
+      :main-label="t('memories.page.mainLabel')"
+    >
+      <template #rail="{ closeRail }">
+        <MemoryIndexRail
+          :tab="tab"
+          :pinned-group="pinnedGroup"
+          :episode-state="episodeState"
+          :project="project"
+          :realm="realm"
+          :runtime="runtime"
+          :facets="facets"
+          :counts="counts"
+          :pending-inbox-count="pendingInboxCount"
+          @update:tab="setTab"
+          @update:pinned-group="setPinnedGroup"
+          @update:episode-state="setEpisodeState"
+          @update:project="(v) => setFilter('project', v, true)"
+          @update:realm="(v) => setFilter('realm', v, true)"
+          @update:runtime="(v) => setFilter('runtime', v, true)"
+          @open-hygiene="(closeRail(), (hygieneOpen = true))"
+        />
+      </template>
 
-    <template #list>
-      <MemoryList
-        ref="listRef"
-        :tab="tab"
-        :pinned-group="pinnedGroup"
-        :episode-state="episodeState"
-        :search="searchInput"
-        :env="env"
-        :realm="realm"
-        :project="project"
-        :runtime="runtime"
-        :topic="topic"
-        :project-scope="projectScope"
-        :selected-id="selectedId"
-        :items="items"
-        :linked-titles="linkedTitles"
-        :facets="facets"
-        :counts="counts"
-        :query="entriesQuery"
-        :has-next-page="Boolean(entriesQuery.hasNextPage.value)"
-        :fetching-next-page="entriesQuery.isFetchingNextPage.value"
-        :has-chat-model="hasChatModel"
-        :batch-busy="batchBusy"
-        :batch-action="activeBatchAction"
-        @update:pinned-group="setPinnedGroup"
-        @update:episode-state="setEpisodeState"
-        @update:search="(v) => (searchInput = v)"
-        @update:env="(v) => setFilter('env', v)"
-        @update:realm="(v) => setFilter('realm', v)"
-        @update:project="(v) => setFilter('project', v)"
-        @update:runtime="(v) => setFilter('runtime', v)"
-        @update:topic="(v) => setFilter('topic', v)"
-        @update:project-scope="(v) => setFilter('projectScope', v)"
-        @select="selectFromList"
-        @open-link="openLinkedEntry"
-        @capture="openCapture()"
-        @create="createOpen = true"
-        @open-rail="railOpen = true"
-        @load-more="entriesQuery.fetchNextPage()"
-        @clear-filters="clearFilters"
-        @reset-filters="resetAllFilters"
-        @batch-organize="onBatchOrganize"
-        @batch-episode-action="onBatchEpisodeAction"
-      />
-    </template>
+      <template #list>
+        <MemoryList
+          ref="listRef"
+          :tab="tab"
+          :pinned-group="pinnedGroup"
+          :episode-state="episodeState"
+          :search="searchInput"
+          :env="env"
+          :realm="realm"
+          :project="project"
+          :runtime="runtime"
+          :topic="topic"
+          :project-scope="projectScope"
+          :selected-id="selectedId"
+          :items="items"
+          :linked-titles="linkedTitles"
+          :facets="facets"
+          :counts="counts"
+          :query="entriesQuery"
+          :has-next-page="Boolean(entriesQuery.hasNextPage.value)"
+          :fetching-next-page="entriesQuery.isFetchingNextPage.value"
+          :has-chat-model="hasChatModel"
+          :batch-busy="batchBusy"
+          :batch-action="activeBatchAction"
+          @update:pinned-group="setPinnedGroup"
+          @update:episode-state="setEpisodeState"
+          @update:search="(v) => (searchInput = v)"
+          @update:env="(v) => setFilter('env', v)"
+          @update:realm="(v) => setFilter('realm', v)"
+          @update:project="(v) => setFilter('project', v)"
+          @update:runtime="(v) => setFilter('runtime', v)"
+          @update:topic="(v) => setFilter('topic', v)"
+          @update:project-scope="(v) => setFilter('projectScope', v)"
+          @select="selectFromList"
+          @open-link="openLinkedEntry"
+          @capture="openCapture()"
+          @create="createOpen = true"
+          @open-rail="railOpen = true"
+          @load-more="entriesQuery.fetchNextPage()"
+          @clear-filters="clearFilters"
+          @reset-filters="resetAllFilters"
+          @batch-organize="onBatchOrganize"
+          @batch-episode-action="onBatchEpisodeAction"
+        />
+      </template>
 
-    <template #main>
-      <div v-if="selectedId" class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          v-if="selectedOutsideCurrentView"
-          class="shrink-0 border-b border-default bg-muted px-4 py-1.5"
-        >
-          <NoteLine :icon="icons.info" flush>
-            {{ t('memories.page.outsideFilterNote') }}
+      <template #main>
+        <div v-if="selectedId" class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            v-if="selectedOutsideCurrentView"
+            class="shrink-0 border-b border-default bg-muted px-4 py-1.5"
+          >
+            <NoteLine :icon="icons.info" flush>
+              {{ t('memories.page.outsideFilterNote') }}
+              <template #actions>
+                <UButton
+                  v-if="items.length > 0"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  @click="select((listRef?.displayItems[0] ?? items[0])!.shortId)"
+                >
+                  {{ t('memories.page.selectFirstInList') }}
+                </UButton>
+                <UButton
+                  v-else
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.filterX"
+                  @click="
+                    ((searchInput = ''),
+                    router.replace(
+                      withQuery({
+                        tab: null,
+                        q: null,
+                        pinnedGroup: null,
+                        episodeState: null,
+                        env: null,
+                        realm: null,
+                        project: null,
+                        runtime: null,
+                        topic: null,
+                        projectScope: null,
+                      }),
+                    ))
+                  "
+                >
+                  {{ t('common.clearFilters') }}
+                </UButton>
+              </template>
+            </NoteLine>
+          </div>
+          <MemoryEditor
+            :key="selectedId"
+            ref="editorRef"
+            :short-id="selectedId"
+            :facets="facets"
+            :fullscreen="isFullscreen"
+            :show-back="isPhone"
+            @changed="onChanged"
+            @deleted="onDeleted"
+            @restored="onRestored"
+            @open="openLinkedEntry"
+            @go-previous="goPreviousFromNotFound"
+            @open-hygiene="hygieneOpen = true"
+            @toggle-fullscreen="toggleFullscreen"
+            @back="select(null)"
+          />
+        </div>
+        <div v-else class="flex flex-1 items-center justify-center p-6">
+          <EmptyState
+            :icon="icons.memories"
+            :title="t('memories.page.emptyTitle')"
+            :description="t('memories.page.emptyDescription')"
+          >
             <template #actions>
-              <UButton
-                v-if="items.length > 0"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                @click="select((listRef?.displayItems[0] ?? items[0])!.shortId)"
-              >
-                {{ t('memories.page.selectFirstInList') }}
+              <UButton size="sm" :icon="icons.capture" @click="openCapture()">
+                {{ t('memories.page.quickCapture') }}
               </UButton>
               <UButton
-                v-else
-                size="xs"
+                size="sm"
                 color="neutral"
                 variant="outline"
-                :icon="icons.filterX"
-                @click="
-                  ((searchInput = ''),
-                  router.replace(
-                    withQuery({
-                      tab: null,
-                      q: null,
-                      pinnedGroup: null,
-                      episodeState: null,
-                      env: null,
-                      realm: null,
-                      project: null,
-                      runtime: null,
-                      topic: null,
-                      projectScope: null,
-                    }),
-                  ))
-                "
+                :icon="icons.add"
+                @click="createOpen = true"
               >
-                {{ t('common.clearFilters') }}
+                {{ t('memories.page.createMemory') }}
               </UButton>
             </template>
-          </NoteLine>
+          </EmptyState>
         </div>
-        <MemoryEditor
-          :key="selectedId"
-          ref="editorRef"
-          :short-id="selectedId"
-          :facets="facets"
-          :fullscreen="isFullscreen"
-          :show-back="isPhone"
-          @changed="onChanged"
-          @deleted="onDeleted"
-          @restored="onRestored"
-          @open="openLinkedEntry"
-          @go-previous="goPreviousFromNotFound"
-          @open-hygiene="hygieneOpen = true"
-          @toggle-fullscreen="toggleFullscreen"
-          @back="select(null)"
-        />
-      </div>
-      <div v-else class="flex flex-1 items-center justify-center p-6">
-        <EmptyState
-          :icon="icons.memories"
-          :title="t('memories.page.emptyTitle')"
-          :description="t('memories.page.emptyDescription')"
-        >
-          <template #actions>
-            <UButton size="sm" :icon="icons.capture" @click="openCapture()">
-              {{ t('memories.page.quickCapture') }}
-            </UButton>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.add"
-              @click="createOpen = true"
-            >
-              {{ t('memories.page.createMemory') }}
-            </UButton>
-          </template>
-        </EmptyState>
-      </div>
-    </template>
+      </template>
 
-    <CreateMemoryModal
-      v-model:open="createOpen"
-      :facets="facets"
-      :initial-scope="createInitialScope"
-      @created="onCreated"
-    />
-    <QuickCaptureModal
-      v-model:open="captureOpen"
-      :initial-text="captureDraft"
-      :facets="facets"
-      @applied="onChanged"
-      @created="onCaptureCreated"
-      @open-entry="openEntryFromCapture"
-    />
-    <HygieneSweepDrawer v-model:open="hygieneOpen" @applied="invalidateEntries" />
-    <ConsequenceModal
-      :open="pendingBatchModal !== null"
-      :tone="pendingBatchModal?.tone ?? 'primary'"
-      :title="pendingBatchModal?.title ?? ''"
-      :title-icon="pendingBatchModal?.icon"
-      :consequences="pendingBatchModal?.consequences ?? []"
-      :action="pendingBatchModal?.action ?? t('memories.page.batchAction')"
-      :action-icon="pendingBatchModal?.icon"
-      :busy="batchBusy"
-      :error="batchError"
-      @confirm="confirmBatchOrganize"
-      @close="((pendingBatch = null), (batchError = null))"
-    />
-  </WorkbenchShell>
+      <CreateMemoryModal
+        v-model:open="createOpen"
+        :facets="facets"
+        :initial-scope="createInitialScope"
+        @created="onCreated"
+      />
+      <QuickCaptureModal
+        v-model:open="captureOpen"
+        :initial-text="captureDraft"
+        :facets="facets"
+        @applied="onChanged"
+        @created="onCaptureCreated"
+        @open-entry="openEntryFromCapture"
+      />
+      <HygieneSweepDrawer v-model:open="hygieneOpen" @applied="invalidateEntries" />
+      <ConsequenceModal
+        :open="pendingBatchModal !== null"
+        :tone="pendingBatchModal?.tone ?? 'primary'"
+        :title="pendingBatchModal?.title ?? ''"
+        :title-icon="pendingBatchModal?.icon"
+        :consequences="pendingBatchModal?.consequences ?? []"
+        :action="pendingBatchModal?.action ?? t('memories.page.batchAction')"
+        :action-icon="pendingBatchModal?.icon"
+        :busy="batchBusy"
+        :error="batchError"
+        @confirm="confirmBatchOrganize"
+        @close="((pendingBatch = null), (batchError = null))"
+      />
+    </WorkbenchShell>
+  </div>
 </template>

@@ -25,6 +25,7 @@ const props = withDefaults(
     state: DreamState | null
     organizeModel: OrganizeModelSummary | null
     hasChatModel: boolean
+    modelConfigTab?: 'models' | 'routing'
     meLoaded: boolean
     tidyPendingCount: number
     standardPending?: StandardPendingSummary | null
@@ -32,7 +33,7 @@ const props = withDefaults(
     scheduleItems: readonly OrganizeScheduleItem[]
     progressPercent: number
   }>(),
-  { standardPending: null, queuedCount: 0 },
+  { modelConfigTab: 'routing', standardPending: null, queuedCount: 0 },
 )
 
 const emit = defineEmits<{
@@ -135,11 +136,15 @@ function onOpenTasks() {
             <span>{{ t('organize.popover.currentModel') }}</span>
           </span>
           <RouterLink
-            :to="settingsRoute('routing')"
+            :to="settingsRoute(modelConfigTab)"
             class="model-link shrink-0 text-xs text-primary"
             @click="emit('close')"
           >
-            {{ t('organize.actions.goToRouting') }}
+            {{
+              modelConfigTab === 'models'
+                ? t('organize.actions.goToModels')
+                : t('organize.actions.goToRouting')
+            }}
           </RouterLink>
         </div>
 

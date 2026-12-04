@@ -140,6 +140,7 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.organize': '整理',
   'memories.editor.organizeTitle': '按說明修訂、規範此條或查重與關聯',
   'memories.editor.needChatModel': '請先在設定中設定對話模型',
+  'memories.editor.goConfigModels': '前往設定模型',
   'memories.editor.actionRevise': '按說明修訂',
   'memories.editor.actionTidy': '規範此條',
   'memories.editor.actionCrossCheck': '查重與關聯',

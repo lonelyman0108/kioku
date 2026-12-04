@@ -130,6 +130,7 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.stepDatabase': '1 資料庫',
   'auth.setup.stepAdmin': '2 帳號',
   'auth.setup.stepAdminSkipped': '2 已有帳號',
+  'auth.setup.stepModels': '3 模型',
   'auth.setup.modeFill': '連線現有資料庫',
   'auth.setup.modeProvision': '自動建庫',
   'auth.setup.modeAria': '連線方式',
@@ -187,6 +188,15 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.hideAdminPasswordAria': '隱藏管理員密碼',
   'auth.setup.showAdminPasswordAria': '顯示管理員密碼',
   'auth.setup.createAndLogin': '建立並登入',
+
+  'auth.onboarding.intro':
+    '設定對話模型與 1024 維嵌入模型後，自動工作階段摘要、背景整理與語意檢索即刻生效。暫未準備妥當時可稍後於設定中補配。',
+  'auth.onboarding.saveAndEnter': '儲存並進入',
+  'auth.onboarding.skipLater': '稍後設定',
+  'auth.onboarding.skipFailed': '略過失敗，請重試',
+  'auth.onboarding.savedWithAutoOrganize': '模型設定已儲存，已自動開啟增量整理',
+  'auth.onboarding.skipImpactNotice':
+    '略過後常駐載入、全文檢索、手動讀寫與託管憑證仍可用；工作階段摘要不會記錄且無法追補，整理與語意檢索保持未啟用，補配嵌入模型後將自動為既有記憶建立索引。',
 
   'auth.authorize.title': '瀏覽器授權',
   'auth.authorize.codeIntro': '輸入命令列顯示的 8 位確認碼，以簽發對應的存取金鑰。',

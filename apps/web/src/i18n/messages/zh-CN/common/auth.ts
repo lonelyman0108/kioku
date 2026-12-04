@@ -128,6 +128,7 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.stepDatabase': '1 数据库',
   'auth.setup.stepAdmin': '2 账号',
   'auth.setup.stepAdminSkipped': '2 已有账号',
+  'auth.setup.stepModels': '3 模型',
   'auth.setup.modeFill': '连接现有库',
   'auth.setup.modeProvision': '自动建库',
   'auth.setup.modeAria': '连接方式',
@@ -185,6 +186,15 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.hideAdminPasswordAria': '隐藏管理员密码',
   'auth.setup.showAdminPasswordAria': '显示管理员密码',
   'auth.setup.createAndLogin': '创建并登录',
+
+  'auth.onboarding.intro':
+    '配置对话模型与 1024 维嵌入模型后，自动会话摘要、后台整理与语义检索即刻生效。暂未准备妥当时可稍后在设置中补配。',
+  'auth.onboarding.saveAndEnter': '保存并进入',
+  'auth.onboarding.skipLater': '稍后配置',
+  'auth.onboarding.skipFailed': '跳过失败，请重试',
+  'auth.onboarding.savedWithAutoOrganize': '模型配置已保存，已自动开启增量整理',
+  'auth.onboarding.skipImpactNotice':
+    '跳过后常驻加载、全文检索、手动读写与托管凭据仍可用；会话摘要不会记录且无法追补，整理与语义检索保持未启用，补配嵌入模型后将自动为既有记忆建立索引。',
 
   'auth.authorize.title': '浏览器授权',
   'auth.authorize.codeIntro': '输入命令行显示的 8 位确认码，以签发对应的访问密钥。',

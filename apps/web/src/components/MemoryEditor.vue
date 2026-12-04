@@ -80,7 +80,10 @@ import ConsequenceModal from './ConsequenceModal.vue'
 import EntryLinksPanel from './EntryLinksPanel.vue'
 import MemoryCompactToc from './MemoryCompactToc.vue'
 import MemoryContent from './MemoryContent.vue'
-import MemoryEpisodeActions, { buildMobileMoreMenuItems } from './MemoryEpisodeActions.vue'
+import MemoryEpisodeActions, {
+  buildEditorOrganizeMenuItems,
+  buildMobileMoreMenuItems,
+} from './MemoryEpisodeActions.vue'
 import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import MemoryInsertPickers from './MemoryInsertPickers.vue'
@@ -1062,19 +1065,13 @@ function openRefine() {
 }
 
 const organizeMenuItems = computed<DropdownMenuItem[][]>(() =>
-  !hasChatModel.value
-    ? [[{ type: 'label', label: te('needChatModel') }]]
-    : [
-        [
-          { label: te('actionRevise'), icon: icons.sparkles, onSelect: () => openRefine() },
-          { label: te('actionTidy'), icon: icons.tidy, onSelect: () => openOrganize('tidy') },
-          {
-            label: te('actionCrossCheck'),
-            icon: icons.links,
-            onSelect: () => openOrganize('cross_check'),
-          },
-        ],
-      ],
+  buildEditorOrganizeMenuItems({
+    hasChatModel: hasChatModel.value,
+    hasEmbeddingModel: Boolean(me.data.value?.hasEmbeddingModel),
+    onRefine: () => openRefine(),
+    onTidy: () => openOrganize('tidy'),
+    onCrossCheck: () => openOrganize('cross_check'),
+  }),
 )
 
 const episodeActionsRef = ref<InstanceType<typeof MemoryEpisodeActions> | null>(null)
@@ -1345,7 +1342,7 @@ defineExpose({
               variant="outline"
               :icon="icons.tidy"
               :trailing-icon="icons.chevronDown"
-              :disabled="!hasChatModel || quickBusy"
+              :disabled="quickBusy"
               :title="organizeTitle"
               class="mobile-bar-btn shrink-0 whitespace-nowrap"
             >
@@ -1837,7 +1834,7 @@ defineExpose({
                 variant="outline"
                 :icon="icons.tidy"
                 :trailing-icon="icons.chevronDown"
-                :disabled="!hasChatModel || quickBusy"
+                :disabled="quickBusy"
                 :title="organizeTitle"
               >
                 {{ te('organize') }}

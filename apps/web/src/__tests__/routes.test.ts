@@ -32,6 +32,7 @@ const sampleMe = {
   hasMasterKey: true,
   hasEmbeddingModel: true,
   hasChatModel: false,
+  modelOnboardingPending: false,
   version: '2.0.0',
 }
 
@@ -218,6 +219,9 @@ describe('路由守卫', () => {
       '/login/#hash',
       '/setup',
       '/setup/',
+      '/onboarding',
+      '/onboarding/',
+      '/onboarding?from=test',
       '/unavailable',
       '/unavailable/',
       '/unavailable?next=/memories',
@@ -242,6 +246,61 @@ describe('路由守卫', () => {
     const router = makeRouter()
     await router.push('/login?next=/unavailable')
     await router.isReady()
+    expect(router.currentRoute.value.name).toBe('memories')
+  })
+
+  it('未登录访问 /onboarding 重定向到登录页并保留原目标地址', async () => {
+    vi.spyOn(api, 'setupStatus').mockResolvedValue(readyStatus)
+    vi.spyOn(api, 'me').mockRejectedValue(Object.assign(new Error('401'), { status: 401 }))
+    queryClient.setQueryData(ME_KEY, null)
+
+    const router = makeRouter()
+    await router.push('/onboarding')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.next).toBe('/onboarding')
+  })
+
+  it('模型引导待处理时拦截常规业务页并白名单放行授权与设置，完成后访问引导页回到记忆页', async () => {
+    vi.spyOn(api, 'setupStatus').mockResolvedValue(readyStatus)
+    queryClient.setQueryData(ME_KEY, {
+      ...sampleMe,
+      hasEmbeddingModel: false,
+      hasChatModel: false,
+      modelOnboardingPending: true,
+    })
+
+    const router = makeRouter()
+    await router.push('/')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/memories')
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/organize')
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/credentials')
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/authorize')
+    expect(router.currentRoute.value.name).toBe('authorize')
+
+    await router.push('/settings/models')
+    expect(router.currentRoute.value.name).toBe('settings')
+
+    await router.push('/login')
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/login?next=/memories')
+    expect(router.currentRoute.value.name).toBe('onboarding')
+
+    await router.push('/login?next=/authorize')
+    expect(router.currentRoute.value.name).toBe('authorize')
+
+    queryClient.setQueryData(ME_KEY, { ...sampleMe, modelOnboardingPending: false })
+    await router.push('/onboarding')
     expect(router.currentRoute.value.name).toBe('memories')
   })
 })

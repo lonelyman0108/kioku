@@ -60,6 +60,7 @@ export const zhCNCommonBaseMessages = {
   'route.settings.about': '关于',
   'route.login': '登录',
   'route.setup': '初始化',
+  'route.onboarding': '模型配置',
   'route.authorize': '浏览器授权',
   'route.databaseUnavailable': '数据库不可用',
   'route.unavailable': '无法连接到服务',

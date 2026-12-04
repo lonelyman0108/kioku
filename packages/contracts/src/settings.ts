@@ -84,6 +84,17 @@ const ModelName = z
   .max(200, '模型 ID 最多 200 个字符')
   .regex(/^\P{Cc}*$/u, '模型 ID 不能含控制字符')
 
+export const UPSTREAM_API_KEY_LABEL = 'API Key'
+
+export const MODEL_ONBOARDING_STATUSES = ['pending', 'completed', 'skipped'] as const
+export const ModelOnboardingStatus = z.enum(MODEL_ONBOARDING_STATUSES)
+export type ModelOnboardingStatus = z.infer<typeof ModelOnboardingStatus>
+
+export const ModelOnboardingState = z.object({
+  status: ModelOnboardingStatus,
+})
+export type ModelOnboardingState = z.infer<typeof ModelOnboardingState>
+
 const ModelApiKey = z.string().trim().max(1024, 'API Key 最多 1024 个字符')
 
 export const ModelRef = z.object({

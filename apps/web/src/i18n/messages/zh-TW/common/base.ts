@@ -62,6 +62,7 @@ export const zhTWCommonBaseMessages = {
   'route.settings.about': '關於',
   'route.login': '登入',
   'route.setup': '初始化',
+  'route.onboarding': '模型設定',
   'route.authorize': '瀏覽器授權',
   'route.databaseUnavailable': '資料庫無法使用',
   'route.unavailable': '無法連線到服務',

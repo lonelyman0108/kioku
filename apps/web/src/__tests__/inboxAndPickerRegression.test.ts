@@ -70,6 +70,7 @@ function makeMe(): MeResponse {
     hasMasterKey: true,
     hasChatModel: true,
     hasEmbeddingModel: true,
+    modelOnboardingPending: false,
     version: '0.7.0',
   }
 }
