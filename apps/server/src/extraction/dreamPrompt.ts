@@ -735,6 +735,7 @@ export function evaluateDreamResponse(
   options: {
     allowedKinds?: ReadonlySet<DreamSuggestionKind> | undefined
     changedShortIds?: ReadonlySet<string> | undefined
+    liveShortIds?: ReadonlySet<string> | undefined
     locale?: Locale | undefined
   } = {},
 ): DreamStandardParseResult {
@@ -851,7 +852,11 @@ export function evaluateDreamResponse(
       ) {
         continue
       }
-      const integrity = checkCaptureIntegrity(resolved[0]!.content, proposedContent)
+      const integrity = checkCaptureIntegrity(
+        resolved[0]!.content,
+        proposedContent,
+        options.liveShortIds ? { liveShortIds: options.liveShortIds } : undefined,
+      )
       if (integrity.missingCreds.length > 0 || integrity.missingLinks.length > 0) continue
       const rawSource = rec.source_short_id ?? rec.sourceShortId
       const hasExplicitSource =
@@ -968,6 +973,7 @@ export function evaluateTidyResponse(
   raw: string,
   target: DreamPromptItem,
   locale: Locale = DEFAULT_LOCALE,
+  options?: { liveShortIds?: ReadonlySet<string> | undefined },
 ): TidyParseResult {
   const rec = extractLlmJsonObject(raw)
   if (!rec) return { status: 'invalid', reason: t(locale, 'agent.dream.parseInvalidJson') }
@@ -1018,8 +1024,8 @@ export function evaluateTidyResponse(
     proposedDisclosure === null
   if (unchanged) return { status: 'not_needed' }
 
-  // 严格完整性守卫：规范精简允许安全压缩历史篇幅，但绝不允许丢失任一既有双链或凭据占位符
-  const integrity = checkCaptureIntegrity(target.content, proposedContent)
+  // 严格完整性守卫：规范精简允许安全压缩历史篇幅，但绝不允许丢失任一既有存活双链或凭据占位符
+  const integrity = checkCaptureIntegrity(target.content, proposedContent, options)
   if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
     return {
       status: 'invalid',
@@ -1272,12 +1278,10 @@ export function parseReconcilePatchResponse(
   if (typeof rec.needed !== 'boolean' && !oldText.trim() && !newText.trim()) {
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingNeeded') }
   }
-  if (!oldText.trim()) {
+  if (!oldText.trim())
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingOldText') }
-  }
-  if (!newText.trim()) {
+  if (!newText.trim())
     return { status: 'invalid', reason: t(locale, 'agent.dream.parseMissingNewText') }
-  }
   if (oldText.replace(/\r\n/g, '\n') === newText.replace(/\r\n/g, '\n')) {
     return { status: 'not_needed' }
   }
@@ -1289,14 +1293,5 @@ export function parseReconcilePatchResponse(
     t(locale, 'agent.dream.reconcileDefaultChange')
   const reason = sanitizeDreamPlainField(rec.reason, MAX_REASON_CHARS) || changeSummary
 
-  return {
-    status: 'patch',
-    patch: {
-      oldText,
-      newText,
-      proposedSummary,
-      changeSummary,
-      reason,
-    },
-  }
+  return { status: 'patch', patch: { oldText, newText, proposedSummary, changeSummary, reason } }
 }

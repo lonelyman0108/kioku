@@ -1,9 +1,8 @@
 import {
   checkCaptureIntegrity,
+  checkMergeCaptureIntegrity,
   DREAM_KINDS,
   effectiveBootMode,
-  extractCredentialPlaceholders,
-  extractTargetShortIds,
   REVISABLE_DREAM_KINDS,
   type ApplySuggestionRequest,
   type BatchApplySuggestionItem,
@@ -14,6 +13,8 @@ import {
   type DreamEntrySnapshot,
   type DreamSuggestionKind,
   type DreamSuggestionView,
+  type EntryDetailResponse,
+  type LinkExemptionOptions,
 } from '@kioku/contracts'
 
 import { isTitleOnlyTidy } from './diff'
@@ -36,6 +37,45 @@ export function baseEntryOfSuggestion(s: DreamSuggestionView) {
   return s.entries[0] ?? null
 }
 
+export function deadLinkOptionsOf(
+  deadLinkShortIds?: readonly string[] | null,
+): LinkExemptionOptions | undefined {
+  return deadLinkShortIds?.length ? { deadShortIds: new Set(deadLinkShortIds) } : undefined
+}
+
+export function checkCaptureIntegrityWithDeadLinks(
+  before: string,
+  after: string,
+  deadLinkShortIds?: readonly string[] | null,
+): CaptureIntegrity {
+  return checkCaptureIntegrity(before, after, deadLinkOptionsOf(deadLinkShortIds))
+}
+
+export function formatCaptureIntegrityWarning(check: CaptureIntegrity | null): string | null {
+  if (!check || (check.intact && !check.severeShrink)) return null
+  const sep = t('memories.capture.listSep')
+  const parts: string[] = []
+  if (check.missingLinks.length) {
+    parts.push(t('memories.capture.missingLinks', { list: check.missingLinks.join(sep) }))
+  }
+  if (check.missingCreds.length) {
+    parts.push(t('memories.capture.missingCreds', { list: check.missingCreds.join(sep) }))
+  }
+  if (check.severeShrink) parts.push(t('memories.capture.severeShrink'))
+  return parts.join(t('memories.capture.warnSep')) || t('memories.capture.integrityFallback')
+}
+
+export function checkDetailCaptureIntegrity(
+  detail: EntryDetailResponse,
+  after: string,
+): CaptureIntegrity {
+  const liveShortIds = new Set<string>([
+    detail.entry.shortId,
+    ...detail.outboundLinks.map((l) => l.shortId),
+  ])
+  return checkCaptureIntegrity(detail.entry.content, after, { liveShortIds })
+}
+
 export function computeSuggestionContentIntegrity(
   s: DreamSuggestionView,
   next: string,
@@ -43,41 +83,14 @@ export function computeSuggestionContentIntegrity(
 ): CaptureIntegrity | null {
   const base = baseEntryOfSuggestion(s)
   if (!base) return null
+  const linkOptions = deadLinkOptionsOf(s.deadLinkShortIds)
   if (s.kind === 'distill_episode') {
-    return checkCaptureIntegrity(options?.distillBefore ?? '', next)
+    return checkCaptureIntegrity(options?.distillBefore ?? '', next, linkOptions)
   }
   if (s.kind === 'merge_duplicates' && s.entries.length > 1) {
-    const mergedSelfIds = new Set(s.entries.map((e) => e.shortId))
-    const linksBeforeSet = new Set<string>()
-    const credsBeforeSet = new Set<string>()
-    const credKey = (p: { slug: string; field: string | null }) =>
-      p.field ? `${p.slug}#${p.field}` : p.slug
-    for (const item of s.entries) {
-      for (const sid of extractTargetShortIds(item.content)) {
-        if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
-      }
-      for (const cred of extractCredentialPlaceholders(item.content)) {
-        credsBeforeSet.add(credKey(cred))
-      }
-    }
-    const linksAfterSet = new Set(extractTargetShortIds(next))
-    const credsAfterSet = new Set(extractCredentialPlaceholders(next).map(credKey))
-    const missingLinks = [...linksBeforeSet].filter((id) => !linksAfterSet.has(id))
-    const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
-    const severeShrink =
-      base.content.length >= 200 && next.length < Math.floor(base.content.length * 0.5)
-    return {
-      intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
-      linksBefore: linksBeforeSet.size,
-      linksAfter: linksAfterSet.size,
-      missingLinks,
-      credsBefore: credsBeforeSet.size,
-      credsAfter: credsAfterSet.size,
-      missingCreds,
-      severeShrink,
-    }
+    return checkMergeCaptureIntegrity(s.entries, base.content, next, linkOptions)
   }
-  return checkCaptureIntegrity(base.content, next)
+  return checkCaptureIntegrity(base.content, next, linkOptions)
 }
 
 export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureIntegrity | null {

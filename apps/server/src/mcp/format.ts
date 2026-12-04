@@ -3,6 +3,7 @@ import {
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
+  extractTargetShortIds,
   getCredentialKindLabel,
   localizeContractMessage,
   stripDuplicateLeadingHeading,
@@ -11,10 +12,12 @@ import {
   type EntryBrowseResponse,
   type EntryDetailResponse,
   type EntryHistoryResponse,
+  type EntryLinkNeighbor,
   type Locale,
 } from '@kioku/contracts'
 
 import { t, type ServerMessageKey } from '../i18n'
+import type { AffectedBacklink } from '../memory/deleteHelpers'
 import { shouldHintHybridFallback, type ExactSearchResult } from '../recall/exactSearch'
 import { RECALL_LONG_ENTRY_CHARS } from '../recall/recall'
 import { clipChars, inlineText, oneLine } from '../recall/text'
@@ -51,6 +54,46 @@ export interface FormatEntryDetailOptions {
   view?: 'full' | 'outline' | undefined
   section?: string | undefined
   locale?: Locale | undefined
+  isRestrictedScope?: boolean | undefined
+}
+
+const MAX_DELETE_BACKLINKS_IN_TEXT = 20
+
+// 零 SQL 计算正文中未能解析为可见出链的 [[m-xxxxxx]] 列表（排除自链，避免误报）
+export function extractUnresolvedWikiLinks(
+  selfShortId: string,
+  content: string,
+  outboundLinks: readonly Pick<EntryLinkNeighbor, 'shortId'>[],
+): string[] {
+  const resolved = new Set(outboundLinks.map((link) => link.shortId))
+  return extractTargetShortIds(content).filter((sid) => sid !== selfShortId && !resolved.has(sid))
+}
+
+export function formatDeleteResult(
+  id: string,
+  affectedBacklinks: readonly AffectedBacklink[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const base = t(locale, 'agent.mcp.deleted', { id })
+  if (!affectedBacklinks.length) return base
+  const lines = [
+    base,
+    '',
+    t(locale, 'agent.mcp.deletedBacklinksHeading', { count: affectedBacklinks.length }),
+  ]
+  for (const item of affectedBacklinks.slice(0, MAX_DELETE_BACKLINKS_IN_TEXT)) {
+    lines.push(
+      t(locale, 'agent.mcp.deletedBacklinkLine', {
+        shortId: item.shortId,
+        title: inlineText(item.title),
+      }),
+    )
+  }
+  const hiddenCount = affectedBacklinks.length - MAX_DELETE_BACKLINKS_IN_TEXT
+  if (hiddenCount > 0) {
+    lines.push(t(locale, 'agent.mcp.deletedBacklinksMore', { count: hiddenCount }))
+  }
+  return lines.join('\n')
 }
 
 export function formatEntryDetail(
@@ -178,7 +221,9 @@ export function formatEntryDetail(
     lines.push('', cleanContent)
   }
 
-  if (outboundLinks.length || backlinks.length) {
+  const unresolvedLinks = extractUnresolvedWikiLinks(entry.shortId, entry.content, outboundLinks)
+
+  if (outboundLinks.length || backlinks.length || unresolvedLinks.length) {
     lines.push('', t(locale, 'agent.mcp.detail.linksHeading'))
     for (const link of outboundLinks) {
       const rel = link.relation
@@ -203,6 +248,12 @@ export function formatEntryDetail(
           rel,
         }),
       )
+    }
+    const unresolvedKey: ServerMessageKey = options.isRestrictedScope
+      ? 'agent.mcp.detail.unresolvedLineRestricted'
+      : 'agent.mcp.detail.unresolvedLineFull'
+    for (const shortId of unresolvedLinks) {
+      lines.push(t(locale, unresolvedKey, { shortId }))
     }
   }
 
