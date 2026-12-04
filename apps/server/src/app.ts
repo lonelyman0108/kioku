@@ -8,13 +8,21 @@ import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 
-import { sameOriginForCookies } from './auth/csrf'
+import { createSameOriginForCookies } from './auth/csrf'
 import { requireConsole } from './auth/middleware'
 import { CredentialService } from './credential/service'
 import { logInternalError } from './db/client'
 import { isRuntimeDbTransientError } from './db/probe'
 import { CaptureAbortedError } from './extraction/capture'
+import { clientAddress } from './http/clientIp'
 import type { AppEnv, Deps, SetupHost } from './http/env'
+import {
+  annotateRequestLog,
+  createLogger,
+  requestIdOf,
+  requestLogger,
+  type ServerLogger,
+} from './http/logger'
 import { router } from './http/openapi'
 import { isApiPath, mountWeb } from './http/web'
 import { getEnvDefaultLocale, loadInstanceLocale, localeOf, t, type ServerMessageKey } from './i18n'
@@ -52,8 +60,16 @@ function requestError(c: Context<AppEnv>, err: HTTPException): Response {
 
 type App = ReturnType<typeof router>
 
-function shell(loadFallbackLocale: () => Promise<Locale>): App {
+function defaultAppLogger(): ServerLogger {
+  return createLogger({ level: process.env.VITEST ? 'silent' : 'info' })
+}
+
+function shell(
+  loadFallbackLocale: () => Promise<Locale>,
+  options: { logger: ServerLogger; trustedProxies: number },
+): App {
   const app = router({ collapseSlashes: true })
+  app.use('*', requestLogger(options.logger, options.trustedProxies))
   app.use(
     '*',
     secureHeaders({
@@ -87,16 +103,42 @@ function shell(loadFallbackLocale: () => Promise<Locale>): App {
   }
   app.use('/v1', attachLocale)
   app.use('/v1/*', attachLocale)
-  app.use('/v1/*', sameOriginForCookies)
+  app.use('/v1/*', createSameOriginForCookies(options.logger, options.trustedProxies))
   return app
 }
 
-function finish(app: App, webDir: string | undefined): void {
+function finish(
+  app: App,
+  webDir: string | undefined,
+  options: { logger: ServerLogger; trustedProxies: number },
+): void {
   app.onError((err, c) => {
     if (err instanceof CaptureAbortedError) {
+      annotateRequestLog(c, { errorCode: 'client_aborted' })
       return new Response(null, { status: 499 })
     }
     if (err instanceof MemoryError) {
+      annotateRequestLog(c, { errorCode: err.code ?? `memory_${err.status}` })
+      const key = c.get('key')
+      if (err.status === 403 && key && !c.get('logCtx')?.auditEmitted) {
+        options.logger.audit({
+          action: 'access.denied',
+          category: 'auth',
+          outcome: 'denied',
+          actorType: 'key',
+          actorId: key.keyId,
+          actorKeyPrefix: key.prefix,
+          ip: clientAddress(c, options.trustedProxies),
+          reqId: requestIdOf(c),
+          meta: {
+            protocol: 'http',
+            method: c.req.method,
+            path: c.req.path,
+            status: err.status,
+            ...(err.code ? { errorCode: err.code } : {}),
+          },
+        })
+      }
       return c.json(
         {
           error: err.message,
@@ -105,11 +147,16 @@ function finish(app: App, webDir: string | undefined): void {
         err.status,
       )
     }
-    if (err instanceof HTTPException && err.status < 500) return requestError(c, err)
+    if (err instanceof HTTPException && err.status < 500) {
+      annotateRequestLog(c, { errorCode: `http_${err.status}` })
+      return requestError(c, err)
+    }
     if (isRuntimeDbTransientError(err)) {
+      annotateRequestLog(c, { errorCode: 'db_transient' })
       logInternalError('数据库连接暂时中断', err)
       return c.json({ error: t(localeOf(c), 'http.dbTransientError') }, 503)
     }
+    annotateRequestLog(c, { errorCode: 'internal_error' })
     logInternalError('接口内部错误', err)
     return c.json({ error: t(localeOf(c), 'http.internalError') }, 500)
   })
@@ -124,31 +171,34 @@ function finish(app: App, webDir: string | undefined): void {
 }
 
 export function createApp(deps: Deps) {
-  const app = shell(() => loadInstanceLocale(deps.db))
+  const logger = deps.logger ?? defaultAppLogger()
+  const trustedProxies = deps.trustedProxies ?? 0
+  const effectiveDeps: Deps = deps.logger ? deps : { ...deps, logger }
+  const app = shell(() => loadInstanceLocale(deps.db), { logger, trustedProxies })
   const credentials = new CredentialService(deps.db, deps.masterKey)
   const entries = new EntryService(deps.db, deps.masterKey, credentials, deps.jobs)
 
   app.route('/v1', health)
-  app.route('/v1', setupRoutes(deps))
-  app.route('/v1', authRoutes(deps))
+  app.route('/v1', setupRoutes(effectiveDeps))
+  app.route('/v1', authRoutes(effectiveDeps))
 
   // 控制台所有资源统一挂在 /v1/console/*，由单一会话中间件鉴权
-  app.use('/v1/console/*', requireConsole(deps))
-  app.route('/v1', memoryRoutes(entries))
-  app.route('/v1', dreamRoutes(deps, entries))
-  app.route('/v1', credentialRoutes(deps, credentials))
-  app.route('/v1', keyRoutes(deps))
-  app.route('/v1', settingsRoutes(deps))
-  app.route('/v1', modelUsageRoutes(deps))
-  app.route('/v1', transferRoutes(deps))
-  app.route('/v1', deviceRoutes(deps))
+  app.use('/v1/console/*', requireConsole(effectiveDeps))
+  app.route('/v1', memoryRoutes(entries, effectiveDeps))
+  app.route('/v1', dreamRoutes(effectiveDeps, entries))
+  app.route('/v1', credentialRoutes(effectiveDeps, credentials))
+  app.route('/v1', keyRoutes(effectiveDeps))
+  app.route('/v1', settingsRoutes(effectiveDeps))
+  app.route('/v1', modelUsageRoutes(effectiveDeps))
+  app.route('/v1', transferRoutes(effectiveDeps))
+  app.route('/v1', deviceRoutes(effectiveDeps))
 
   // 接入方与命令行接口（Bearer 访问密钥鉴权）
-  app.route('/v1', recallRoutes(deps))
-  app.route('/v1', mcpRoutes(deps, entries, credentials))
-  app.route('/v1', whoamiRoutes(deps))
+  app.route('/v1', recallRoutes(effectiveDeps))
+  app.route('/v1', mcpRoutes(effectiveDeps, entries, credentials))
+  app.route('/v1', whoamiRoutes(effectiveDeps))
 
-  finish(app, deps.webDir)
+  finish(app, deps.webDir, { logger, trustedProxies })
   app.openAPIRegistry.registerComponent('securitySchemes', 'bearer', {
     type: 'http',
     scheme: 'bearer',
@@ -164,9 +214,11 @@ export function createSetupApp(options: {
   host: SetupHost
   trustedProxies: number
   webDir?: string
+  logger?: ServerLogger
 }) {
   const { host, trustedProxies } = options
-  const app = shell(() => Promise.resolve(getEnvDefaultLocale()))
+  const logger = options.logger ?? defaultAppLogger()
+  const app = shell(() => Promise.resolve(getEnvDefaultLocale()), { logger, trustedProxies })
   const statusNeedsSetup = () => {
     const state = host.database().state
     return Promise.resolve(state === 'missing' || (state === 'ready' && host.gate.isOpen))
@@ -183,7 +235,7 @@ export function createSetupApp(options: {
       : c.json({ status: 'ok', version: VERSION, api: API_GENERATION }, 200)
   })
   app.route('/v1', setupStatusRoutes(host, statusNeedsSetup))
-  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, dbNeedsSetup))
+  app.route('/v1', setupDatabaseRoutes(host, trustedProxies, dbNeedsSetup, logger))
   app.all('/v1/*', (c) => {
     const dbState = host.database().state
     const key =
@@ -200,6 +252,6 @@ export function createSetupApp(options: {
       503,
     )
   })
-  finish(app, options.webDir)
+  finish(app, options.webDir, { logger, trustedProxies })
   return app
 }

@@ -112,6 +112,7 @@ export const zhCNApiMessages = {
   'config.sameMasterKeys': 'KIOKU_MASTER_KEY_PREVIOUS 和 KIOKU_MASTER_KEY 是同一把密钥',
   'config.invalidTrustedProxies':
     'KIOKU_TRUSTED_PROXIES 应为 0 到 10 之间的整数（前面受信任的反向代理层数）',
+  'config.invalidLogLevel': 'KIOKU_LOG_LEVEL 应为 debug、info、warn、error 或 silent 之一',
   'config.invalidSetupCode': 'KIOKU_SETUP_CODE 去掉空白与连字符后应为 16 到 128 个字符',
   'config.cannotReadDataFile': '无法读取 {path}（{code}）',
   'config.unknownError': '未知错误',

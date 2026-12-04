@@ -5,6 +5,7 @@ import type { Locale } from '@kioku/contracts'
 import { parseMasterKey } from './crypto/envelope'
 import { keyIdOf, type Keyring } from './crypto/keyring'
 import { resolveDatabaseUrl, type ResolvedDatabase } from './dataDir'
+import { parseLogLevel, type LogLevel } from './http/logger'
 import { getEnvDefaultLocale, t } from './i18n'
 
 export interface Config {
@@ -19,6 +20,7 @@ export interface Config {
   cookieSecure: boolean
   masterKey: Keyring | null
   trustedProxies: number
+  logLevel: LogLevel
   webDir: string
 }
 
@@ -42,6 +44,8 @@ export function loadConfig(
     masterKey: parseMasterKeys(env.KIOKU_MASTER_KEY, env.KIOKU_MASTER_KEY_PREVIOUS, locale),
     // 前面有几层受信任的反向代理；没有代理时保持 0，否则 X-Forwarded-For 可以伪造
     trustedProxies: parseTrustedProxies(env.KIOKU_TRUSTED_PROXIES, locale),
+    // stdout 结构化日志级别（debug / info / warn / error / silent），默认 info
+    logLevel: parseLogLevel(env.KIOKU_LOG_LEVEL, locale),
     // 默认取仓库里 apps/web/dist：src/config.ts 与 dist/index.mjs 都在 apps/server 下一层
     webDir: env.KIOKU_WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   }

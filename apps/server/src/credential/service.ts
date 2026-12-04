@@ -614,12 +614,17 @@ export class CredentialService {
     })
   }
 
-  async remove(id: string, locale: Locale = DEFAULT_LOCALE): Promise<void> {
-    const deleted = await this.db
-      .delete(credentials)
-      .where(eq(credentials.id, id))
-      .returning({ id: credentials.id })
+  async remove(
+    id: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<{ slug: string; allowedRealms: string[] | null }> {
+    const deleted = await this.db.delete(credentials).where(eq(credentials.id, id)).returning({
+      id: credentials.id,
+      slug: credentials.slug,
+      allowedRealms: credentials.allowedRealms,
+    })
     if (!deleted.length) throw new MemoryError(404, t(locale, 'cred.notFound'))
+    return { slug: deleted[0]!.slug, allowedRealms: deleted[0]!.allowedRealms }
   }
 
   // 分层受控解密：scope='plain' 仅返回非机密属性字段，field 仅返回单字段，缺省或 scope='all' 返回全量
@@ -627,6 +632,7 @@ export class CredentialService {
     id: string,
     request: RevealCredentialRequest = {},
     locale: Locale = DEFAULT_LOCALE,
+    onMeta?: (meta: { slug: string }) => void,
   ): Promise<RevealCredentialResponse> {
     const [row] = await this.db.select().from(credentials).where(eq(credentials.id, id)).limit(1)
     if (!row) throw new MemoryError(404, t(locale, 'cred.notFound'))
@@ -639,6 +645,7 @@ export class CredentialService {
           t(locale, 'cred.fieldNotFound', { slug: row.slug, field: request.field }),
         )
       }
+      onMeta?.({ slug: row.slug })
       return {
         field: request.field,
         value: payload.fields[request.field]!,
@@ -652,9 +659,11 @@ export class CredentialService {
           plainFields[meta.name] = payload.fields[meta.name]!
         }
       }
+      onMeta?.({ slug: row.slug })
       return { fields: plainFields }
     }
 
+    onMeta?.({ slug: row.slug })
     return {
       value: payload.value,
       fields: payload.fields,
@@ -734,8 +743,13 @@ export class CredentialService {
     scope: AccessScope,
     request: ResolveCredentialsRequest,
     locale: Locale = DEFAULT_LOCALE,
+    onFailure?: (info: {
+      reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
+      slug: string | null
+    }) => void,
   ): Promise<ResolveCredentialsResponse> {
     if (scope.kind === 'key' && !scope.canResolveCredentials) {
+      onFailure?.({ reason: 'no_resolve_permission', slug: null })
       throw new MemoryError(403, t(locale, 'cred.noResolvePermission'))
     }
     const candidateSlugs = new Set<string>()
@@ -781,10 +795,22 @@ export class CredentialService {
         }
 
         if (!canAccessPrimary) {
+          if (row) {
+            onFailure?.({ reason: 'realm_forbidden', slug: row.slug })
+          } else if (compositeRow) {
+            onFailure?.({ reason: 'realm_forbidden', slug: compositeRow.slug })
+          } else {
+            onFailure?.({ reason: 'not_found', slug: ref.identifier })
+          }
           throw new MemoryError(
             404,
             t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),
           )
+        }
+        if (compositeRow) {
+          onFailure?.({ reason: 'realm_forbidden', slug: compositeRow.slug })
+        } else {
+          onFailure?.({ reason: 'field_not_found', slug: row!.slug })
         }
         throw new MemoryError(
           404,
@@ -794,6 +820,10 @@ export class CredentialService {
 
       const row = bySlug.get(ref.identifier)
       if (!row || !canAccessCredential(scope, row)) {
+        onFailure?.({
+          reason: row ? 'realm_forbidden' : 'not_found',
+          slug: row ? row.slug : ref.identifier,
+        })
         throw new MemoryError(
           404,
           t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),

@@ -39,6 +39,8 @@ services:
       KIOKU_TRUSTED_PROXIES: ${KIOKU_TRUSTED_PROXIES:-0}
       # 可选：数据库尚未保存语言设置时的默认语言（en / zh-CN / zh-TW）
       KIOKU_LOCALE: ${KIOKU_LOCALE:-}
+      # 可选：stdout 结构化 JSON 日志级别（debug / info / warn / error / silent，默认 info）
+      KIOKU_LOG_LEVEL: ${KIOKU_LOG_LEVEL:-info}
     # 数据目录：不设 DATABASE_URL、在初始化页填数据库时，连接保存在这里的 kioku.json
     volumes:
       - kioku-data:/data

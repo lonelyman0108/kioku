@@ -32,6 +32,7 @@ import {
 } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
+import { annotateRequestLog, requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
 
@@ -134,11 +135,13 @@ async function pendingGrant(tx: Tx, userCode: string) {
 
 export function deviceRoutes(deps: Deps) {
   const app = router()
+  const trustedProxies = deps.trustedProxies ?? 0
   app.use('/device/grants/*', requireConsole(deps))
 
   app.openapi(authorizeRoute, async (c) => {
     const body = c.req.valid('json')
-    const identity = clientIdentity(c, deps.trustedProxies ?? 0)
+    const ip = clientAddress(c, trustedProxies)
+    const identity = clientIdentity(c, trustedProxies)
     const isFull = async (db: Pick<Tx, 'select'>) => {
       const [n] = await db
         .select({
@@ -153,8 +156,18 @@ export function deviceRoutes(deps: Deps) {
       )
     }
 
-    if (await isFull(deps.db))
+    if (await isFull(deps.db)) {
+      deps.logger?.audit({
+        action: 'device.authorize',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        ip,
+        reqId: requestIdOf(c),
+        meta: { reason: 'too_many_pending' },
+      })
       return c.json({ error: t(localeOf(c), 'device.tooManyPending') }, 429)
+    }
 
     const created = await deps.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('kioku:device-grants'))`)
@@ -174,18 +187,45 @@ export function deviceRoutes(deps: Deps) {
                 clientName: p.clientName ?? null,
               })) ?? null,
             clientName: body.clientName ?? null,
-            clientAddress: clientAddress(c, deps.trustedProxies ?? 0),
+            clientAddress: ip,
             clientKey: identity.key,
             expiresAt: sql`now() + make_interval(secs => ${DEVICE_GRANT_TTL_SECONDS})`,
           })
           .onConflictDoNothing()
           .returning({ id: deviceGrants.id })
-        if (rows.length) return { deviceCode, userCode }
+        if (rows.length) return { grantId: rows[0]!.id, deviceCode, userCode }
       }
       return null
     })
 
-    if (!created) return c.json({ error: t(localeOf(c), 'device.tooManyPending') }, 429)
+    if (!created) {
+      deps.logger?.audit({
+        action: 'device.authorize',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        ip,
+        reqId: requestIdOf(c),
+        meta: { reason: 'too_many_pending' },
+      })
+      return c.json({ error: t(localeOf(c), 'device.tooManyPending') }, 429)
+    }
+    const platforms = body.platforms
+      ? body.platforms.map((p) => p.runtimeFamily)
+      : body.runtimeFamily
+        ? [body.runtimeFamily]
+        : []
+    deps.logger?.audit({
+      action: 'device.authorize',
+      category: 'auth',
+      outcome: 'ok',
+      actorType: 'anonymous',
+      targetType: 'device_grant',
+      targetId: created.grantId,
+      ip,
+      reqId: requestIdOf(c),
+      meta: { platforms, ...(body.clientName ? { clientName: body.clientName } : {}) },
+    })
     return c.json(
       {
         deviceCode: created.deviceCode,
@@ -244,19 +284,33 @@ export function deviceRoutes(deps: Deps) {
         const chosen = selections.find((s) => !('skip' in s))
         if (!chosen || 'skip' in chosen) return { kind: 'denied' as const }
         const generated = generateApiKey()
-        await tx.insert(apiKeys).values({
-          name: chosen.keyName,
-          runtimeFamily: chosen.runtimeFamily,
-          prefix: generated.prefix,
-          secretHash: generated.secretHash,
-          envs,
-          allowedRealms,
-          focusRealms,
-          canWrite,
-          canResolveCredentials,
-        })
+        const [inserted] = await tx
+          .insert(apiKeys)
+          .values({
+            name: chosen.keyName,
+            runtimeFamily: chosen.runtimeFamily,
+            prefix: generated.prefix,
+            secretHash: generated.secretHash,
+            envs,
+            allowedRealms,
+            focusRealms,
+            canWrite,
+            canResolveCredentials,
+          })
+          .returning({ id: apiKeys.id })
         return {
           kind: 'approved_single' as const,
+          grantId: grant.id,
+          requestIp: grant.clientAddress,
+          issuedKeys: [
+            {
+              id: inserted!.id,
+              prefix: generated.prefix,
+              name: chosen.keyName,
+              runtimeFamily: chosen.runtimeFamily,
+            },
+          ],
+          skippedPlatforms: [] as string[],
           key: generated.plaintext,
           client: {
             slug: chosen.runtimeFamily,
@@ -267,22 +321,34 @@ export function deviceRoutes(deps: Deps) {
       }
 
       const issued: DeviceIssuedKey[] = []
+      const issuedKeys: { id: string; prefix: string; name: string; runtimeFamily: string }[] = []
+      const skippedPlatforms: string[] = []
       for (const item of selections) {
         if ('skip' in item) {
           issued.push({ runtimeFamily: item.runtimeFamily, status: 'skipped' })
+          skippedPlatforms.push(item.runtimeFamily)
           continue
         }
         const generated = generateApiKey()
-        await tx.insert(apiKeys).values({
+        const [inserted] = await tx
+          .insert(apiKeys)
+          .values({
+            name: item.keyName,
+            runtimeFamily: item.runtimeFamily,
+            prefix: generated.prefix,
+            secretHash: generated.secretHash,
+            envs,
+            allowedRealms,
+            focusRealms,
+            canWrite,
+            canResolveCredentials,
+          })
+          .returning({ id: apiKeys.id })
+        issuedKeys.push({
+          id: inserted!.id,
+          prefix: generated.prefix,
           name: item.keyName,
           runtimeFamily: item.runtimeFamily,
-          prefix: generated.prefix,
-          secretHash: generated.secretHash,
-          envs,
-          allowedRealms,
-          focusRealms,
-          canWrite,
-          canResolveCredentials,
         })
         issued.push({
           runtimeFamily: item.runtimeFamily,
@@ -295,16 +361,53 @@ export function deviceRoutes(deps: Deps) {
           },
         })
       }
-      return { kind: 'approved_multi' as const, keys: issued }
+      return {
+        kind: 'approved_multi' as const,
+        grantId: grant.id,
+        requestIp: grant.clientAddress,
+        issuedKeys,
+        skippedPlatforms,
+        keys: issued,
+      }
     })
 
+    const claimIp = clientAddress(c, trustedProxies)
     if (outcome.kind === 'slow') {
+      deps.logger?.audit({
+        action: 'device.poll_rejected',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        ip: claimIp,
+        reqId: requestIdOf(c),
+        meta: { reason: 'poll_too_frequent' },
+      })
       return c.json({ error: t(localeOf(c), 'device.pollTooFrequent') }, 429)
     }
     if (outcome.kind === 'expired') return c.json({ status: 'expired' as const }, 200)
     if (outcome.kind === 'denied') return c.json({ status: 'denied' as const }, 200)
-    if (outcome.kind === 'pending') return c.json({ status: 'pending' as const }, 200)
+    if (outcome.kind === 'pending') {
+      annotateRequestLog(c, { skippedReason: 'device_pending' })
+      return c.json({ status: 'pending' as const }, 200)
+    }
 
+    deps.logger?.audit({
+      action: 'device.claim',
+      category: 'auth',
+      outcome: 'ok',
+      actorType: 'anonymous',
+      targetType: 'device_grant',
+      targetId: outcome.grantId,
+      ip: claimIp,
+      reqId: requestIdOf(c),
+      meta: {
+        requestIp: outcome.requestIp,
+        claimIp,
+        ipMismatch: Boolean(outcome.requestIp && claimIp && outcome.requestIp !== claimIp),
+        issuedKeys: outcome.issuedKeys,
+        skippedPlatforms: outcome.skippedPlatforms,
+      },
+    })
     c.header('Cache-Control', 'no-store')
     if (outcome.kind === 'approved_single') {
       return c.json({ status: 'approved' as const, key: outcome.key, client: outcome.client }, 200)
@@ -393,12 +496,38 @@ export function deviceRoutes(deps: Deps) {
         })
         .where(eq(deviceGrants.id, grant.id))
 
-      return { status: 200 as const, items: approvedItems }
+      return {
+        status: 200 as const,
+        grantId: grant.id,
+        requestIp: grant.clientAddress,
+        clientName: grant.clientName,
+        items: approvedItems,
+      }
     })
 
     if (result.status !== 200) {
       return c.json({ error: result.error }, result.status)
     }
+    deps.logger?.audit({
+      action: 'device.approve',
+      category: 'auth',
+      outcome: 'ok',
+      actorType: 'console',
+      actorId: c.get('console').sessionId,
+      targetType: 'device_grant',
+      targetId: result.grantId,
+      ip: clientAddress(c, trustedProxies),
+      reqId: requestIdOf(c),
+      meta: {
+        requestIp: result.requestIp,
+        ...(result.clientName ? { clientName: result.clientName } : {}),
+        platforms: result.items.map((item) => item.runtimeFamily),
+        keyNames: result.items.map((item) => item.keyName),
+        allowedRealms: body.allowedRealms,
+        canWrite: body.canWrite,
+        canResolveCredentials: body.canResolveCredentials,
+      },
+    })
     return c.json({ items: result.items }, 200)
   })
 
@@ -414,10 +543,29 @@ export function deviceRoutes(deps: Deps) {
           unexpired,
         ),
       )
-      .returning({ id: deviceGrants.id })
+      .returning({
+        id: deviceGrants.id,
+        clientAddress: deviceGrants.clientAddress,
+        clientName: deviceGrants.clientName,
+      })
     if (!updated.length) {
       return c.json({ error: t(localeOf(c), 'device.invalidOrExpiredCode') }, 404)
     }
+    deps.logger?.audit({
+      action: 'device.deny',
+      category: 'auth',
+      outcome: 'ok',
+      actorType: 'console',
+      actorId: c.get('console').sessionId,
+      targetType: 'device_grant',
+      targetId: updated[0]!.id,
+      ip: clientAddress(c, trustedProxies),
+      reqId: requestIdOf(c),
+      meta: {
+        requestIp: updated[0]!.clientAddress,
+        ...(updated[0]!.clientName ? { clientName: updated[0]!.clientName } : {}),
+      },
+    })
     return c.body(null, 204)
   })
 

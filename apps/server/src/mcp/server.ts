@@ -53,9 +53,26 @@ type ToolResult = {
   isError?: boolean
 }
 
-async function runTool(fn: () => Promise<ToolOutcome>, locale: Locale): Promise<ToolResult> {
+export interface McpToolDoneInfo {
+  tool: string
+  isError: boolean
+  errorStatus?: number
+  errorCode?: string
+}
+
+export interface McpRequestOptions {
+  onToolDone?: (info: McpToolDoneInfo) => void
+}
+
+async function runTool(
+  tool: string,
+  fn: () => Promise<ToolOutcome>,
+  locale: Locale,
+  onToolDone?: (info: McpToolDoneInfo) => void,
+): Promise<ToolResult> {
   try {
     const outcome = await fn()
+    onToolDone?.({ tool, isError: false })
     if (typeof outcome === 'string') {
       return { content: [{ type: 'text', text: outcome }] }
     }
@@ -65,6 +82,12 @@ async function runTool(fn: () => Promise<ToolOutcome>, locale: Locale): Promise<
     }
   } catch (err) {
     if (err instanceof MemoryError) {
+      onToolDone?.({
+        tool,
+        isError: true,
+        errorStatus: err.status,
+        ...(err.code ? { errorCode: err.code } : {}),
+      })
       return {
         content: [{ type: 'text', text: err.message }],
         structuredContent: {
@@ -75,6 +98,7 @@ async function runTool(fn: () => Promise<ToolOutcome>, locale: Locale): Promise<
         isError: true,
       }
     }
+    onToolDone?.({ tool, isError: true, errorStatus: 500 })
     logInternalError('MCP 工具内部错误', err)
     return { content: [{ type: 'text', text: getToolInternalError(locale) }], isError: true }
   }
@@ -111,7 +135,9 @@ export function createKiokuMcpServer(
   entries: EntryService,
   credentials: CredentialService,
   locale: Locale = DEFAULT_LOCALE,
+  options: McpRequestOptions = {},
 ): McpServer {
+  const { onToolDone } = options
   const guidance = getGuidance(locale, {
     canResolveCredentials: key.canResolveCredentials,
     canWrite: key.canWrite,
@@ -136,24 +162,29 @@ export function createKiokuMcpServer(
       },
     },
     (args) =>
-      runTool(async () => {
-        const focus = synthesizeFocus(key, {
-          project: args.project,
-          env: args.env,
-          realm: args.realm,
-          runtime: args.runtime,
-        })
-        const projectSlug = normalizeProjectSlug(args.project) ?? ''
-        const bootResult = await compileBoot(deps.db, key, {
-          focus,
-          projectSlug,
-          locale,
-          ...(args.device_key !== undefined ? { deviceKey: args.device_key } : {}),
-        })
-        const main = formatBootBlock(bootResult, guidance, { locale })
-        const episodes = formatSummaryBlock(bootResult.episodes, { locale })
-        return episodes ? `${main}\n\n${episodes}` : main
-      }, locale),
+      runTool(
+        'kioku_boot',
+        async () => {
+          const focus = synthesizeFocus(key, {
+            project: args.project,
+            env: args.env,
+            realm: args.realm,
+            runtime: args.runtime,
+          })
+          const projectSlug = normalizeProjectSlug(args.project) ?? ''
+          const bootResult = await compileBoot(deps.db, key, {
+            focus,
+            projectSlug,
+            locale,
+            ...(args.device_key !== undefined ? { deviceKey: args.device_key } : {}),
+          })
+          const main = formatBootBlock(bootResult, guidance, { locale })
+          const episodes = formatSummaryBlock(bootResult.episodes, { locale })
+          return episodes ? `${main}\n\n${episodes}` : main
+        },
+        locale,
+        onToolDone,
+      ),
   )
 
   server.registerTool(
@@ -177,26 +208,31 @@ export function createKiokuMcpServer(
       },
     },
     (args) =>
-      runTool(async () => {
-        const focus = synthesizeFocus(key, {
-          env: args.env,
-          realm: args.realm,
-          project: args.project,
-          runtime: args.runtime,
-        })
-        const candidates = await recallEntries(deps.db, deps.masterKey, key, args.query, {
-          focus,
-          limit: args.limit ?? 10,
-          locale,
-          callContext: {
-            purpose: 'recall_mcp',
-            triggerSource: 'agent_mcp',
-            apiKeyId: key.keyId,
-          },
-        })
-        if (!candidates.length) return t(locale, 'agent.mcp.searchEmpty')
-        return formatRecallBlock(candidates, undefined, locale)
-      }, locale),
+      runTool(
+        'kioku_search',
+        async () => {
+          const focus = synthesizeFocus(key, {
+            env: args.env,
+            realm: args.realm,
+            project: args.project,
+            runtime: args.runtime,
+          })
+          const candidates = await recallEntries(deps.db, deps.masterKey, key, args.query, {
+            focus,
+            limit: args.limit ?? 10,
+            locale,
+            callContext: {
+              purpose: 'recall_mcp',
+              triggerSource: 'agent_mcp',
+              apiKeyId: key.keyId,
+            },
+          })
+          if (!candidates.length) return t(locale, 'agent.mcp.searchEmpty')
+          return formatRecallBlock(candidates, undefined, locale)
+        },
+        locale,
+        onToolDone,
+      ),
   )
 
   server.registerTool(
@@ -211,25 +247,40 @@ export function createKiokuMcpServer(
       },
     },
     (args) =>
-      runTool(async () => {
-        const detail = await entries.get(key, args.id, { locale })
-        const text = formatEntryDetail(detail, {
-          view: args.view,
-          section: args.section,
-          locale,
-        })
-        if (args.section || args.view === 'outline') {
-          const cleanBody = stripDuplicateLeadingHeading(detail.entry.title, detail.entry.content)
-          const entryMeta = Object.fromEntries(
-            Object.entries(detail.entry).filter(([field]) => field !== 'content'),
-          )
-          if (args.section) {
-            const matched = extractMarkdownSection(cleanBody, args.section)
+      runTool(
+        'kioku_get',
+        async () => {
+          const detail = await entries.get(key, args.id, { locale })
+          const text = formatEntryDetail(detail, {
+            view: args.view,
+            section: args.section,
+            locale,
+          })
+          if (args.section || args.view === 'outline') {
+            const cleanBody = stripDuplicateLeadingHeading(detail.entry.title, detail.entry.content)
+            const entryMeta = Object.fromEntries(
+              Object.entries(detail.entry).filter(([field]) => field !== 'content'),
+            )
+            if (args.section) {
+              const matched = extractMarkdownSection(cleanBody, args.section)
+              return {
+                text,
+                structuredContent: {
+                  entry: entryMeta,
+                  section: matched,
+                  outboundLinks: detail.outboundLinks,
+                  backlinks: detail.backlinks,
+                  credentialRefs: detail.credentialRefs,
+                  ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
+                },
+              }
+            }
             return {
               text,
               structuredContent: {
                 entry: entryMeta,
-                section: matched,
+                outline: extractMarkdownOutline(cleanBody),
+                contentLength: cleanBody.length,
                 outboundLinks: detail.outboundLinks,
                 backlinks: detail.backlinks,
                 credentialRefs: detail.credentialRefs,
@@ -239,22 +290,12 @@ export function createKiokuMcpServer(
           }
           return {
             text,
-            structuredContent: {
-              entry: entryMeta,
-              outline: extractMarkdownOutline(cleanBody),
-              contentLength: cleanBody.length,
-              outboundLinks: detail.outboundLinks,
-              backlinks: detail.backlinks,
-              credentialRefs: detail.credentialRefs,
-              ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
-            },
+            structuredContent: detail,
           }
-        }
-        return {
-          text,
-          structuredContent: detail,
-        }
-      }, locale),
+        },
+        locale,
+        onToolDone,
+      ),
   )
 
   server.registerTool(
@@ -280,22 +321,27 @@ export function createKiokuMcpServer(
       },
     },
     (args) =>
-      runTool(async () => {
-        const res = await entries.history(
-          key,
-          args.id,
-          {
-            limit: args.limit ?? 10,
-            ...(args.version !== undefined ? { version: args.version } : {}),
-            includeSnapshots: args.version !== undefined,
-          },
-          locale,
-        )
-        return {
-          text: formatEntryHistory(args.id, res, args.version, locale),
-          structuredContent: res,
-        }
-      }, locale),
+      runTool(
+        'kioku_history',
+        async () => {
+          const res = await entries.history(
+            key,
+            args.id,
+            {
+              limit: args.limit ?? 10,
+              ...(args.version !== undefined ? { version: args.version } : {}),
+              includeSnapshots: args.version !== undefined,
+            },
+            locale,
+          )
+          return {
+            text: formatEntryHistory(args.id, res, args.version, locale),
+            structuredContent: res,
+          }
+        },
+        locale,
+        onToolDone,
+      ),
   )
 
   server.registerTool(
@@ -323,26 +369,31 @@ export function createKiokuMcpServer(
       },
     },
     (args) =>
-      runTool(async () => {
-        const parsed = parseInput(
-          BrowseEntriesQuery,
-          {
-            ...(args.group_by !== undefined ? { groupBy: args.group_by } : {}),
-            ...(args.kind !== undefined ? { kind: args.kind } : {}),
-            ...(args.topic !== undefined ? { topic: args.topic } : {}),
-            ...(args.project !== undefined ? { project: args.project } : {}),
-            ...(args.env !== undefined ? { env: args.env } : {}),
-            ...(args.realm !== undefined ? { realm: args.realm } : {}),
-            ...(args.runtime !== undefined ? { runtime: args.runtime } : {}),
-            ...(args.pinned_only !== undefined ? { pinnedOnly: args.pinned_only } : {}),
-            ...(args.query !== undefined ? { query: args.query } : {}),
-            ...(args.limit !== undefined ? { limit: args.limit } : {}),
-          },
-          locale,
-        )
-        const res = await entries.browse(key, parsed, locale)
-        return { text: formatBrowseResponse(res, locale), structuredContent: res }
-      }, locale),
+      runTool(
+        'kioku_browse',
+        async () => {
+          const parsed = parseInput(
+            BrowseEntriesQuery,
+            {
+              ...(args.group_by !== undefined ? { groupBy: args.group_by } : {}),
+              ...(args.kind !== undefined ? { kind: args.kind } : {}),
+              ...(args.topic !== undefined ? { topic: args.topic } : {}),
+              ...(args.project !== undefined ? { project: args.project } : {}),
+              ...(args.env !== undefined ? { env: args.env } : {}),
+              ...(args.realm !== undefined ? { realm: args.realm } : {}),
+              ...(args.runtime !== undefined ? { runtime: args.runtime } : {}),
+              ...(args.pinned_only !== undefined ? { pinnedOnly: args.pinned_only } : {}),
+              ...(args.query !== undefined ? { query: args.query } : {}),
+              ...(args.limit !== undefined ? { limit: args.limit } : {}),
+            },
+            locale,
+          )
+          const res = await entries.browse(key, parsed, locale)
+          return { text: formatBrowseResponse(res, locale), structuredContent: res }
+        },
+        locale,
+        onToolDone,
+      ),
   )
 
   if (key.canWrite) {
@@ -390,29 +441,36 @@ export function createKiokuMcpServer(
         },
       },
       (args) =>
-        runTool(async () => {
-          const parsed = parseInput(
-            CreateEntryRequest,
-            {
-              ...(args.title !== undefined ? { title: args.title } : {}),
-              ...(args.summary !== undefined ? { summary: args.summary } : {}),
-              content: args.content,
-              ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
-              ...(args.topics !== undefined ? { topics: args.topics } : {}),
-              ...(args.envs !== undefined ? { envs: args.envs } : {}),
-              ...(args.realms !== undefined ? { realms: args.realms } : {}),
-              ...(args.projects !== undefined ? { projects: args.projects } : {}),
-              ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
-              ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
-              ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
-              ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
-              ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
-            },
-            locale,
-          )
-          const created = await entries.create(key, parsed, locale)
-          return { text: formatEntryDetail(created, { locale }), structuredContent: created }
-        }, locale),
+        runTool(
+          'kioku_create',
+          async () => {
+            const parsed = parseInput(
+              CreateEntryRequest,
+              {
+                ...(args.title !== undefined ? { title: args.title } : {}),
+                ...(args.summary !== undefined ? { summary: args.summary } : {}),
+                content: args.content,
+                ...(args.change_summary !== undefined
+                  ? { changeSummary: args.change_summary }
+                  : {}),
+                ...(args.topics !== undefined ? { topics: args.topics } : {}),
+                ...(args.envs !== undefined ? { envs: args.envs } : {}),
+                ...(args.realms !== undefined ? { realms: args.realms } : {}),
+                ...(args.projects !== undefined ? { projects: args.projects } : {}),
+                ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
+                ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
+                ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
+                ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
+                ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
+              },
+              locale,
+            )
+            const created = await entries.create(key, parsed, locale)
+            return { text: formatEntryDetail(created, { locale }), structuredContent: created }
+          },
+          locale,
+          onToolDone,
+        ),
     )
 
     server.registerTool(
@@ -473,55 +531,62 @@ export function createKiokuMcpServer(
         },
       },
       (args) =>
-        runTool(async () => {
-          let patchPayload: Record<string, unknown> | undefined
-          if (args.patch) {
-            if (args.patch.kind === 'replace') {
-              patchPayload = {
-                kind: 'replace',
-                oldText: args.patch.old_text ?? '',
-                newText: args.patch.new_text ?? args.patch.text ?? '',
-              }
-            } else if (args.patch.kind === 'insert_under_heading') {
-              patchPayload = {
-                kind: 'insert_under_heading',
-                heading: args.patch.heading ?? '',
-                text: args.patch.text ?? '',
-              }
-            } else {
-              patchPayload = {
-                kind: 'append',
-                text: args.patch.text ?? '',
+        runTool(
+          'kioku_update',
+          async () => {
+            let patchPayload: Record<string, unknown> | undefined
+            if (args.patch) {
+              if (args.patch.kind === 'replace') {
+                patchPayload = {
+                  kind: 'replace',
+                  oldText: args.patch.old_text ?? '',
+                  newText: args.patch.new_text ?? args.patch.text ?? '',
+                }
+              } else if (args.patch.kind === 'insert_under_heading') {
+                patchPayload = {
+                  kind: 'insert_under_heading',
+                  heading: args.patch.heading ?? '',
+                  text: args.patch.text ?? '',
+                }
+              } else {
+                patchPayload = {
+                  kind: 'append',
+                  text: args.patch.text ?? '',
+                }
               }
             }
-          }
-          const parsed = parseInput(
-            UpdateEntryRequest,
-            {
-              ...(args.expected_version !== undefined
-                ? { expectedVersion: args.expected_version }
-                : {}),
-              ...(args.title !== undefined ? { title: args.title } : {}),
-              ...(args.summary !== undefined ? { summary: args.summary } : {}),
-              ...(args.content !== undefined ? { content: args.content } : {}),
-              ...(patchPayload !== undefined ? { patch: patchPayload } : {}),
-              ...(args.change_summary !== undefined ? { changeSummary: args.change_summary } : {}),
-              ...(args.verified !== undefined ? { verified: args.verified } : {}),
-              ...(args.topics !== undefined ? { topics: args.topics } : {}),
-              ...(args.envs !== undefined ? { envs: args.envs } : {}),
-              ...(args.realms !== undefined ? { realms: args.realms } : {}),
-              ...(args.projects !== undefined ? { projects: args.projects } : {}),
-              ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
-              ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
-              ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
-              ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
-              ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
-            },
-            locale,
-          )
-          const updated = await entries.update(key, args.id, parsed, locale)
-          return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
-        }, locale),
+            const parsed = parseInput(
+              UpdateEntryRequest,
+              {
+                ...(args.expected_version !== undefined
+                  ? { expectedVersion: args.expected_version }
+                  : {}),
+                ...(args.title !== undefined ? { title: args.title } : {}),
+                ...(args.summary !== undefined ? { summary: args.summary } : {}),
+                ...(args.content !== undefined ? { content: args.content } : {}),
+                ...(patchPayload !== undefined ? { patch: patchPayload } : {}),
+                ...(args.change_summary !== undefined
+                  ? { changeSummary: args.change_summary }
+                  : {}),
+                ...(args.verified !== undefined ? { verified: args.verified } : {}),
+                ...(args.topics !== undefined ? { topics: args.topics } : {}),
+                ...(args.envs !== undefined ? { envs: args.envs } : {}),
+                ...(args.realms !== undefined ? { realms: args.realms } : {}),
+                ...(args.projects !== undefined ? { projects: args.projects } : {}),
+                ...(args.runtimes !== undefined ? { runtimes: args.runtimes } : {}),
+                ...(args.boot_mode !== undefined ? { bootMode: args.boot_mode } : {}),
+                ...(args.is_pinned !== undefined ? { isPinned: args.is_pinned } : {}),
+                ...(args.disclosure !== undefined ? { disclosure: args.disclosure } : {}),
+                ...(args.valid_to !== undefined ? { validTo: args.valid_to } : {}),
+              },
+              locale,
+            )
+            const updated = await entries.update(key, args.id, parsed, locale)
+            return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
+          },
+          locale,
+          onToolDone,
+        ),
     )
 
     server.registerTool(
@@ -545,23 +610,28 @@ export function createKiokuMcpServer(
         },
       },
       (args) =>
-        runTool(async () => {
-          const changeSummary =
-            args.change_summary !== undefined
-              ? parseInput(ChangeSummary, args.change_summary, locale)
-              : undefined
-          await entries.remove(key, args.id, {
-            ...(args.expected_version !== undefined
-              ? { expectedVersion: args.expected_version }
-              : {}),
-            ...(changeSummary !== undefined ? { changeSummary } : {}),
-            locale,
-          })
-          return {
-            text: t(locale, 'agent.mcp.deleted', { id: args.id }),
-            structuredContent: { deleted: true, id: args.id },
-          }
-        }, locale),
+        runTool(
+          'kioku_delete',
+          async () => {
+            const changeSummary =
+              args.change_summary !== undefined
+                ? parseInput(ChangeSummary, args.change_summary, locale)
+                : undefined
+            await entries.remove(key, args.id, {
+              ...(args.expected_version !== undefined
+                ? { expectedVersion: args.expected_version }
+                : {}),
+              ...(changeSummary !== undefined ? { changeSummary } : {}),
+              locale,
+            })
+            return {
+              text: t(locale, 'agent.mcp.deleted', { id: args.id }),
+              structuredContent: { deleted: true, id: args.id },
+            }
+          },
+          locale,
+          onToolDone,
+        ),
     )
   }
 
@@ -574,10 +644,18 @@ export function createKiokuMcpServer(
         inputSchema: {},
       },
       () =>
-        runTool(async () => {
-          const items = await credentials.listForScope(key)
-          return { text: formatCredentialMetadataList(items, locale), structuredContent: { items } }
-        }, locale),
+        runTool(
+          'kioku_list_credentials',
+          async () => {
+            const items = await credentials.listForScope(key)
+            return {
+              text: formatCredentialMetadataList(items, locale),
+              structuredContent: { items },
+            }
+          },
+          locale,
+          onToolDone,
+        ),
     )
   }
 
@@ -591,8 +669,9 @@ export async function handleMcpRequest(
   credentials: CredentialService,
   request: Request,
   locale: Locale = DEFAULT_LOCALE,
+  options: McpRequestOptions = {},
 ): Promise<Response> {
-  const server = createKiokuMcpServer(deps, key, entries, credentials, locale)
+  const server = createKiokuMcpServer(deps, key, entries, credentials, locale, options)
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
   })

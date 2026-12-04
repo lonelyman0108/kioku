@@ -24,6 +24,9 @@ import {
 import { streamSSE } from 'hono/streaming'
 
 import { logInternalError } from '../db/client'
+import { clientAddress } from '../http/clientIp'
+import type { Deps } from '../http/env'
+import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
@@ -174,7 +177,8 @@ const singleCrossCheckRoute = createRoute({
   responses: { 200: jsonResponse('查重与关联结果', SingleCrossCheckResponse), ...errors },
 })
 
-export function memoryRoutes(entries: EntryService) {
+export function memoryRoutes(entries: EntryService, deps?: Deps) {
+  const trustedProxies = deps?.trustedProxies ?? 0
   return router()
     .openapi(listRoute, async (c) =>
       c.json(await entries.listConsole(c.get('console'), c.req.valid('query'), localeOf(c)), 200),
@@ -219,11 +223,25 @@ export function memoryRoutes(entries: EntryService) {
     )
     .openapi(deleteRoute, async (c) => {
       const { permanent, expectedVersion } = c.req.valid('query')
-      await entries.remove(c.get('console'), c.req.valid('param').shortId, {
+      const { shortId } = c.req.valid('param')
+      await entries.remove(c.get('console'), shortId, {
         ...(permanent !== undefined ? { permanent } : {}),
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
         locale: localeOf(c),
       })
+      if (permanent) {
+        deps?.logger?.audit({
+          action: 'entry.delete_permanent',
+          category: 'data',
+          outcome: 'ok',
+          actorType: 'console',
+          actorId: c.get('console').sessionId,
+          targetType: 'entry',
+          targetId: shortId,
+          ip: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+        })
+      }
       return c.body(null, 204)
     })
     .openapi(restoreRoute, async (c) =>

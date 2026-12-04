@@ -24,6 +24,7 @@ function baseConfig(database: Config['database']): Config {
     cookieSecure: false,
     masterKey: null,
     trustedProxies: 0,
+    logLevel: 'silent',
     webDir: '/tmp/kioku-nonexistent-web',
   }
 }

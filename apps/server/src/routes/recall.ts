@@ -13,6 +13,7 @@ import {
 import { synthesizeFocus } from '../access/scope'
 import { requireKey } from '../auth/middleware'
 import type { Deps } from '../http/env'
+import { annotateRequestLog } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf } from '../i18n'
 import { handleLifecycleEvent } from '../lifecycle/handlers'
@@ -88,7 +89,12 @@ export function recallRoutes(deps: Deps) {
   app.use('/recall', requireKey(deps))
 
   app.openapi(lifecycleRoute, async (c) =>
-    c.json(await handleLifecycleEvent(deps, c.get('key'), c.req.valid('json'), localeOf(c)), 200),
+    c.json(
+      await handleLifecycleEvent(deps, c.get('key'), c.req.valid('json'), localeOf(c), (obs) =>
+        annotateRequestLog(c, obs),
+      ),
+      200,
+    ),
   )
 
   app.openapi(bootRoute, async (c) => {
@@ -109,6 +115,7 @@ export function recallRoutes(deps: Deps) {
       ...(query.budget !== undefined ? { budget: query.budget } : {}),
       ...(query.episodeLimit !== undefined ? { episodeLimit: query.episodeLimit } : {}),
     })
+    annotateRequestLog(c, { resultCount: result.entries.length })
     return c.json(result, 200)
   })
 
@@ -130,7 +137,9 @@ export function recallRoutes(deps: Deps) {
         triggerSource: 'agent_api',
         apiKeyId: key.keyId,
       },
+      onObserve: (obs) => annotateRequestLog(c, obs),
     })
+    annotateRequestLog(c, { resultCount: candidates.length })
     return c.json({ candidates }, 200)
   })
 

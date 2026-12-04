@@ -20,6 +20,7 @@ import { runMigrations } from '../db/migrate'
 import { accounts, apiKeys } from '../db/schema'
 import { resetRecentTurnHashCacheForTest } from '../extraction/rollingEpisode'
 import type { Deps } from '../http/env'
+import { createLogger } from '../http/logger'
 import { loadModelCatalog, saveModelCatalog } from '../models/store'
 import { testWorkers, workerDatabaseUrl } from './workers'
 
@@ -63,7 +64,7 @@ export async function createOwnerSession(
       passwordHash,
     })
     .returning()
-  const token = await createSession(database.db, account!.id)
+  const { token } = await createSession(database.db, account!.id)
   return { accountId: account!.id, cookie: `${SESSION_COOKIE}=${token}` }
 }
 
@@ -107,6 +108,7 @@ export function createTestApp(database: Database, overrides: Partial<Omit<Deps, 
       ? { modelCallRecorder: overrides.modelCallRecorder }
       : {}),
     ...(overrides.trustedProxies !== undefined ? { trustedProxies: overrides.trustedProxies } : {}),
+    logger: overrides.logger ?? createLogger({ level: 'silent' }),
     ...(overrides.webDir !== undefined ? { webDir: overrides.webDir } : {}),
     ...(overrides.setup !== undefined ? { setup: overrides.setup } : {}),
   })

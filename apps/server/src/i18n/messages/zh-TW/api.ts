@@ -114,6 +114,7 @@ export const zhTWApiMessages = {
   'config.sameMasterKeys': 'KIOKU_MASTER_KEY_PREVIOUS 與 KIOKU_MASTER_KEY 為同一組金鑰',
   'config.invalidTrustedProxies':
     'KIOKU_TRUSTED_PROXIES 應為 0 到 10 之間的整數（前置受信任反向代理層數）',
+  'config.invalidLogLevel': 'KIOKU_LOG_LEVEL 應為 debug、info、warn、error 或 silent 之一',
   'config.invalidSetupCode': 'KIOKU_SETUP_CODE 移除空白與連字號後應為 16 到 128 個字元',
   'config.cannotReadDataFile': '無法讀取 {path}（{code}）',
   'config.unknownError': '未知錯誤',
