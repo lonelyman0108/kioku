@@ -180,6 +180,18 @@ export function keyRoutes(deps: Deps) {
           JSON.stringify(existing.allowedRealms) !== JSON.stringify(updated.allowedRealms)
         const canWriteChanged = existing.canWrite !== updated.canWrite
         const canResolveChanged = existing.canResolveCredentials !== updated.canResolveCredentials
+        const changedFields: string[] = []
+        if (existing.name !== updated.name) changedFields.push('name')
+        if (existing.runtimeFamily !== updated.runtimeFamily) changedFields.push('runtimeFamily')
+        if (JSON.stringify(existing.envs) !== JSON.stringify(updated.envs)) {
+          changedFields.push('envs')
+        }
+        if (realmsChanged) changedFields.push('allowedRealms')
+        if (JSON.stringify(existing.focusRealms) !== JSON.stringify(updated.focusRealms)) {
+          changedFields.push('focusRealms')
+        }
+        if (canWriteChanged) changedFields.push('canWrite')
+        if (canResolveChanged) changedFields.push('canResolveCredentials')
         const emit = await audit.recordInTx(tx, {
           ...actor,
           category: 'key',
@@ -190,7 +202,7 @@ export function keyRoutes(deps: Deps) {
           meta: {
             keyId: updated.id,
             name: updated.name,
-            changedFields: Object.keys(body),
+            changedFields,
             ...(realmsChanged
               ? {
                   prevAllowedRealms: existing.allowedRealms,

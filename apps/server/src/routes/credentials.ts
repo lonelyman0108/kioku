@@ -170,7 +170,7 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         c.req.valid('param').id,
         body,
         localeOf(c),
-        (tx, { prevAllowedRealms, updated: next }) => {
+        (tx, { prevAllowedRealms, changedFields, updated: next }) => {
           const realmsChanged =
             JSON.stringify(prevAllowedRealms) !== JSON.stringify(next.allowedRealms)
           return audit.recordInTx(tx, {
@@ -181,7 +181,7 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
             targetType: 'credential',
             targetId: next.slug,
             meta: {
-              changedFields: Object.keys(body),
+              changedFields,
               secretValueChanged,
               ...(realmsChanged
                 ? { prevAllowedRealms, nextAllowedRealms: next.allowedRealms }

@@ -371,41 +371,51 @@ export function authRoutes(deps: Deps) {
       locale,
     })
     const actor = consoleAuditActor(c, trustedProxies)
+    const passwordDeniedOptions = { rateLimitKey: `${accountId}:auth.password_change` }
     if (verdict.status === 'limited') {
-      await audit.recordFailOpen({
-        ...actor,
-        category: 'auth',
-        action: 'auth.password_change',
-        outcome: 'denied',
-        targetType: 'account',
-        targetId: accountId,
-        meta: { reason: 'rate_limited' },
-      })
+      await audit.recordFailOpen(
+        {
+          ...actor,
+          category: 'auth',
+          action: 'auth.password_change',
+          outcome: 'denied',
+          targetType: 'account',
+          targetId: accountId,
+          meta: { reason: 'rate_limited' },
+        },
+        passwordDeniedOptions,
+      )
       c.header('Retry-After', String(verdict.retryAfterSeconds))
       return c.json({ error: t(locale, 'auth.tooManyPasswordAttempts') }, 429)
     }
     if (verdict.status === 'busy') {
-      await audit.recordFailOpen({
-        ...actor,
-        category: 'auth',
-        action: 'auth.password_change',
-        outcome: 'denied',
-        targetType: 'account',
-        targetId: accountId,
-        meta: { reason: 'password_gate_busy' },
-      })
+      await audit.recordFailOpen(
+        {
+          ...actor,
+          category: 'auth',
+          action: 'auth.password_change',
+          outcome: 'denied',
+          targetType: 'account',
+          targetId: accountId,
+          meta: { reason: 'password_gate_busy' },
+        },
+        passwordDeniedOptions,
+      )
       return c.json({ error: verdict.message }, 429)
     }
     if (verdict.status === 'failed') {
-      await audit.recordFailOpen({
-        ...actor,
-        category: 'auth',
-        action: 'auth.password_change',
-        outcome: 'denied',
-        targetType: 'account',
-        targetId: accountId,
-        meta: { reason: 'invalid_current_password' },
-      })
+      await audit.recordFailOpen(
+        {
+          ...actor,
+          category: 'auth',
+          action: 'auth.password_change',
+          outcome: 'denied',
+          targetType: 'account',
+          targetId: accountId,
+          meta: { reason: 'invalid_current_password' },
+        },
+        passwordDeniedOptions,
+      )
       return c.json({ error: t(locale, 'auth.invalidCurrentPassword') }, 401)
     }
 
@@ -414,15 +424,18 @@ export function authRoutes(deps: Deps) {
       nextHash = await withPasswordGate(gateClient, () => hashPassword(newPassword), { locale })
     } catch (err) {
       if (err instanceof PasswordGateBusy) {
-        await audit.recordFailOpen({
-          ...actor,
-          category: 'auth',
-          action: 'auth.password_change',
-          outcome: 'denied',
-          targetType: 'account',
-          targetId: accountId,
-          meta: { reason: 'password_gate_busy' },
-        })
+        await audit.recordFailOpen(
+          {
+            ...actor,
+            category: 'auth',
+            action: 'auth.password_change',
+            outcome: 'denied',
+            targetType: 'account',
+            targetId: accountId,
+            meta: { reason: 'password_gate_busy' },
+          },
+          passwordDeniedOptions,
+        )
         return c.json({ error: err.message }, 429)
       }
       throw err

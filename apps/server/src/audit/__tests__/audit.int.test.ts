@@ -177,6 +177,8 @@ describeDb('security audit writers and zero-leakage integration', () => {
         method: 'PATCH',
         headers: consoleHeaders(cookie, true),
         body: JSON.stringify({
+          name: 'Audit Terminal',
+          runtimeFamily: 'claudecode',
           allowedRealms: ['work', 'ops'],
           canWrite: true,
           canResolveCredentials: true,
@@ -226,6 +228,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
         method: 'PATCH',
         headers: consoleHeaders(cookie, true),
         body: JSON.stringify({
+          label: 'Deploy Secret',
           allowedRealms: ['work', 'ops'],
           fields: { token: canaryCredSecret },
         }),
@@ -492,9 +495,10 @@ describeDb('security audit writers and zero-leakage integration', () => {
       ),
     ).toBe(true)
 
-    // 核对权限变更 diff 字段准确落库
+    // 核对权限变更 diff 与真实 changedFields（未变更的 name / label 不误报）
     const keyUpdateRow = pgRows.find((r) => r.action === 'key.update')!
     expect(keyUpdateRow.meta).toMatchObject({
+      changedFields: ['allowedRealms', 'canWrite', 'canResolveCredentials'],
       prevAllowedRealms: ['work'],
       nextAllowedRealms: ['ops', 'work'],
       prevCanWrite: false,
@@ -505,6 +509,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
 
     const credUpdateRow = pgRows.find((r) => r.action === 'credential.update')!
     expect(credUpdateRow.meta).toMatchObject({
+      changedFields: ['allowedRealms', 'fields'],
       secretValueChanged: true,
       prevAllowedRealms: ['work'],
       nextAllowedRealms: ['ops', 'work'],
@@ -914,6 +919,32 @@ describeDb('security audit writers and zero-leakage integration', () => {
       expect([403, 409, 429]).toContain(r.status)
     }
     expect(await database.db.select().from(auditLogs)).toHaveLength(0)
+
+    // 3. 已认证改密连续失败 + 429 限流重试受 60s/10 条 PG 限频保护，防止会话内写放大
+    for (let i = 0; i < 15; i++) {
+      const r = await app.request('http://127.0.0.1/v1/auth/password', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          currentPassword: 'wrong-password-123',
+          newPassword: 'AnotherPassword!123',
+        }),
+      })
+      expect([401, 429]).toContain(r.status)
+    }
+    const pwDeniedRows = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'auth.password_change'))
+    expect(pwDeniedRows).toHaveLength(10)
+    expect(
+      events().filter(
+        (e) =>
+          e.kind === 'audit' &&
+          e.action === 'auth.password_change' &&
+          (e.meta as { pgSuppressed?: boolean } | undefined)?.pgSuppressed === true,
+      ),
+    ).toHaveLength(5)
   })
 
   it('preserves permanent delete audit after entry_events cascade and isolates audit from export bundles', async () => {

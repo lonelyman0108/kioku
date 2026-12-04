@@ -290,7 +290,11 @@ export class CredentialService {
     id: string,
     input: UpdateCredentialRequest,
     locale: Locale = DEFAULT_LOCALE,
-    onTx?: AuditTxCallback<{ prevAllowedRealms: string[] | null; updated: CredentialMeta }>,
+    onTx?: AuditTxCallback<{
+      prevAllowedRealms: string[] | null
+      changedFields: string[]
+      updated: CredentialMeta
+    }>,
   ): Promise<CredentialMeta> {
     const { updated, emit } = await withTx(this.db, async (tx, now) => {
       const [existing] = await tx
@@ -300,8 +304,26 @@ export class CredentialService {
         .for('update')
       if (!existing) throw new MemoryError(404, t(locale, 'cred.notFound'))
       const next = await this.applyUpdateInTx(tx, now, existing, input, undefined, locale)
+      const changedFields: string[] = []
+      if (existing.label !== next.label) changedFields.push('label')
+      if (existing.description !== next.description) changedFields.push('description')
+      if (existing.kind !== next.kind) changedFields.push('kind')
+      if (existing.primaryField !== next.primaryField) changedFields.push('primaryField')
+      if (JSON.stringify(existing.fieldMeta) !== JSON.stringify(next.fieldMeta)) {
+        changedFields.push('fieldMeta')
+      }
+      if (JSON.stringify(existing.tags) !== JSON.stringify(next.tags)) {
+        changedFields.push('tags')
+      }
+      if (JSON.stringify(existing.allowedRealms) !== JSON.stringify(next.allowedRealms)) {
+        changedFields.push('allowedRealms')
+      }
+      if (input.value !== undefined) changedFields.push('value')
+      if (input.fields !== undefined) changedFields.push('fields')
+      if (input.removeFields?.length) changedFields.push('removeFields')
       const emitAudit = await onTx?.(tx, {
         prevAllowedRealms: existing.allowedRealms,
+        changedFields,
         updated: next,
       })
       return { updated: next, emit: emitAudit }
