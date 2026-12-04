@@ -1,5 +1,6 @@
 import type { zhCNSettingsMessages } from '../zh-CN/settings'
 import { zhTWSettingsAccountMessages } from './settings/account'
+import { zhTWSettingsAuditMessages } from './settings/audit'
 import { zhTWSettingsKeysMessages } from './settings/keys'
 import { zhTWSettingsModelsMessages } from './settings/models'
 import { zhTWSettingsPageMessages } from './settings/page'
@@ -12,5 +13,6 @@ export const zhTWSettingsMessages = {
   ...zhTWSettingsModelsMessages,
   ...zhTWSettingsUsageMessages,
   ...zhTWSettingsAccountMessages,
+  ...zhTWSettingsAuditMessages,
   ...zhTWSettingsTransferMessages,
 } as const satisfies Record<keyof typeof zhCNSettingsMessages, string>

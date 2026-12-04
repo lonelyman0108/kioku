@@ -87,6 +87,8 @@ export const zhTWCredentialsMessages = {
   'credentials.readRail.keysCanResolve': '{count} 個存取金鑰有權解析此憑證',
   'credentials.readRail.noKeysHint': '可在設定中為對應場域的存取金鑰開啟「允許解析託管憑證」。',
   'credentials.readRail.manageKeys': '管理存取金鑰',
+  'credentials.readRail.lastUsedAt': '最近取值',
+  'credentials.readRail.neverUsed': '尚未取值',
   'credentials.readRail.createdAt': '建立時間',
   'credentials.readRail.updatedAt': '更新時間',
 

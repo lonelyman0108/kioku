@@ -91,6 +91,8 @@ export const enCredentialsMessages = {
   'credentials.readRail.noKeysHint':
     'Enable "Resolve managed credentials" on matching access keys in Settings.',
   'credentials.readRail.manageKeys': 'Manage access keys',
+  'credentials.readRail.lastUsedAt': 'Last resolved',
+  'credentials.readRail.neverUsed': 'Never resolved',
   'credentials.readRail.createdAt': 'Created',
   'credentials.readRail.updatedAt': 'Updated',
 

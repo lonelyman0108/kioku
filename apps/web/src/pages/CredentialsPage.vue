@@ -319,12 +319,14 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   }
   await queryClient.invalidateQueries({ queryKey: ['credentials'] })
   void queryClient.invalidateQueries({ queryKey: ['credential-references', saved.id] })
+  void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
   await router.replace(withQuery({ id: saved.slug, new: null, kind: null }))
 }
 
 function onUpdated(updated: CredentialMeta) {
   void queryClient.invalidateQueries({ queryKey: ['credentials'] })
   void queryClient.invalidateQueries({ queryKey: ['credential-references', updated.id] })
+  void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
 }
 
 // 删除确认
@@ -389,6 +391,7 @@ async function confirmDelete() {
     })
     void queryClient.invalidateQueries({ queryKey: ['credentials'] })
     void queryClient.removeQueries({ queryKey: ['credential-references', target.id], exact: true })
+    void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
     await router.replace(withQuery({ id: nextItem ? nextItem.slug : null, new: null }))
     leaving.value = false
   } catch (err) {
