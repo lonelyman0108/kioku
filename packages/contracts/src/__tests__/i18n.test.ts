@@ -224,9 +224,28 @@ describe('契约校验文案本地化与 formatFirstIssue', () => {
     ['entries.Content.max', EntryContent, 'a'.repeat(120_000)],
     ['entries.Patch.replace', EntryPatchInput, { kind: 'replace', oldText: '', newText: 'x' }],
     [
+      'entries.Patch.newTextTooLong',
+      EntryPatchInput,
+      { kind: 'replace', oldText: 'a', newText: 'x'.repeat(100_001) },
+    ],
+    [
       'entries.Update.both',
       UpdateEntryRequest,
       { content: 'a', patch: { kind: 'append', text: 'b' } },
+    ],
+    [
+      'entries.Update.patchAndPatches',
+      UpdateEntryRequest,
+      {
+        patch: { kind: 'append', text: 'a' },
+        patches: [{ kind: 'append', text: 'b' }],
+      },
+    ],
+    ['entries.Update.patchesEmpty', UpdateEntryRequest, { patches: [] }],
+    [
+      'entries.Update.patchesTooMany',
+      UpdateEntryRequest,
+      { patches: Array.from({ length: 11 }, (_, i) => ({ kind: 'append', text: `item-${i}` })) },
     ],
     ['links.ShortId', ShortId, 'bad-id'],
     [
@@ -331,6 +350,10 @@ describe('契约校验文案本地化与 formatFirstIssue', () => {
     expect(localizeContractMessage('不能超过 20 条', 'en')).toBe('Cannot exceed 20 items')
     expect(localizeContractMessage('不能超过 500 个字符', 'en')).toBe(
       'Cannot exceed 500 characters',
+    )
+    expect(localizeContractMessage('修改后正文不能为空', 'zh-TW')).toBe('修改後正文不可為空')
+    expect(localizeContractMessage('修改后正文不能为空', 'en')).toBe(
+      'Patched content cannot be empty',
     )
 
     expect(localizeContractMessage('Invalid UUID', 'zh-TW')).toBe('無效的 UUID')

@@ -1,5 +1,4 @@
 import {
-  applyCapturePatch,
   applyMarkdownAppend,
   applyMarkdownSectionPatch,
   bootModeToPinned,
@@ -13,7 +12,6 @@ import {
   formatWikiLinkForAppend,
   hasEpisodeSignals,
   lintEntryHygiene,
-  localizeContractMessage,
   mergeFallbackTopics,
   normalizeShortId,
   normalizeSlugList,
@@ -128,6 +126,7 @@ import {
   loadLiveShortIds,
 } from './linkLiveness'
 import { loadEntryLinks, syncEntryLinks } from './links'
+import { applyEntryContentPatches } from './patchHelpers'
 import { insertWithAllocatedShortId, parseShortId } from './shortId'
 import {
   assertSuggestionSafeForBatch,
@@ -596,18 +595,7 @@ export class EntryService {
         throw localizedMemoryError(400, locale, 'memory.episodeCannotPin')
       }
 
-      let nextContent = existing.content
-      if (input.patch !== undefined) {
-        const patched = applyCapturePatch(existing.content, input.patch)
-        if (!patched.ok) {
-          throw localizedMemoryError(400, locale, 'memory.patchFailed', {
-            reason: localizeContractMessage(patched.reason, locale),
-          })
-        }
-        nextContent = patched.content
-      } else if (input.content !== undefined) {
-        nextContent = input.content
-      }
+      const nextContent = applyEntryContentPatches(existing.content, input, locale)
 
       const nextTitle =
         input.title !== undefined

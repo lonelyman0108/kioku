@@ -610,20 +610,31 @@ export const EntryDetailResponse = z.object({
 })
 export type EntryDetailResponse = z.infer<typeof EntryDetailResponse>
 
+export const ENTRY_PATCHES_MAX = 10
+
 export const EntryPatchInput = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('replace'),
-    oldText: z.string().min(1, '待替换片段不能为空'),
-    newText: z.string().min(1, '替换内容不能为空'),
+    oldText: z
+      .string()
+      .min(1, '待替换片段不能为空')
+      .max(ENTRY_CONTENT_MAX, `待替换片段最多 ${ENTRY_CONTENT_MAX} 个字符`),
+    newText: z.string().max(ENTRY_CONTENT_MAX, `替换内容最多 ${ENTRY_CONTENT_MAX} 个字符`),
   }),
   z.object({
     kind: z.literal('insert_under_heading'),
     heading: z.string().trim().min(1, '目标小节不能为空').max(200),
-    text: z.string().min(1, '插入内容不能为空'),
+    text: z
+      .string()
+      .min(1, '插入内容不能为空')
+      .max(ENTRY_CONTENT_MAX, `插入内容最多 ${ENTRY_CONTENT_MAX} 个字符`),
   }),
   z.object({
     kind: z.literal('append'),
-    text: z.string().min(1, '追加内容不能为空'),
+    text: z
+      .string()
+      .min(1, '追加内容不能为空')
+      .max(ENTRY_CONTENT_MAX, `追加内容最多 ${ENTRY_CONTENT_MAX} 个字符`),
   }),
 ])
 export type EntryPatchInput = z.infer<typeof EntryPatchInput>
@@ -652,6 +663,11 @@ export const UpdateEntryRequest = z
     summary: EntrySummary.nullable().optional(),
     content: EntryContent.optional(),
     patch: EntryPatchInput.optional(),
+    patches: z
+      .array(EntryPatchInput)
+      .min(1, '至少提供 1 处局部补丁')
+      .max(ENTRY_PATCHES_MAX, `单次最多传入 ${ENTRY_PATCHES_MAX} 处局部补丁`)
+      .optional(),
     disclosure: Disclosure.nullable().optional(),
     changeSummary: ChangeSummary.nullable().optional(),
     verified: z.boolean().optional(),
@@ -666,11 +682,19 @@ export const UpdateEntryRequest = z
     promoteToEntry: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.content !== undefined && val.patch !== undefined) {
+    const provided = [
+      val.content !== undefined ? 'content' : null,
+      val.patch !== undefined ? 'patch' : null,
+      val.patches !== undefined ? 'patches' : null,
+    ].filter((field): field is 'content' | 'patch' | 'patches' => field !== null)
+    if (provided.length > 1) {
       ctx.addIssue({
         code: 'custom',
-        path: ['patch'],
-        message: '正文整体替换与局部补丁不能同时传入',
+        path: [provided[1]!],
+        message:
+          val.content !== undefined && val.patch !== undefined && val.patches === undefined
+            ? '正文整体替换与局部补丁不能同时传入'
+            : '正文整体替换、单块补丁与多块补丁只能三选一',
       })
     }
   })

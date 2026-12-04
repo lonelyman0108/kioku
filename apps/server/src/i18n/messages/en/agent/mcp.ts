@@ -118,7 +118,7 @@ export const enAgentMcpMessages = {
     'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
   'agent.mcp.patch.oldText': 'Exact snippet to replace when kind=replace (must match uniquely)',
   'agent.mcp.patch.newText':
-    'Replacement snippet when kind=replace (describe current state and rationale directly; avoid transition phrasing such as "no longer / switched to / replaced with")',
+    'Replacement snippet when kind=replace (describe current state and rationale directly; avoid transition phrasing such as "no longer / switched to / replaced with"; pass empty string "" to delete the matched snippet)',
   'agent.mcp.patch.heading': 'Level-2 section heading when kind=insert_under_heading',
   'agent.mcp.patch.text':
     'Text to write when kind=insert_under_heading or append (describe current state and rationale only; no changelogs or transition phrasing like "no longer / switched to")',
@@ -208,7 +208,7 @@ export const enAgentMcpMessages = {
     'Expiration timestamp (ISO 8601 with timezone); omit for no expiry',
 
   'agent.mcp.tool.update.desc':
-    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
+    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer patch for a single local edit or patches for multiple scattered edits (applied sequentially and atomically in array order; pass new_text="" on replace to delete matched text) over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
   'agent.mcp.tool.update.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.update.expectedVersion': 'Expected version number (optimistic lock)',
   'agent.mcp.tool.update.title':
@@ -216,9 +216,11 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.update.summary':
     '1-2 sentence current summary (describe current state and conclusion only, without change history or transition phrasing; pass null to clear)',
   'agent.mcp.tool.update.content':
-    'Full content replacement (mutually exclusive with patch); keep current state and rationale only, without historical logs or transition phrasing like "no longer / switched to / deprecated" (put change history in change_summary)',
+    'Full content replacement (mutually exclusive with patch and patches); keep current state and rationale only, without historical logs or transition phrasing like "no longer / switched to / deprecated" (put change history in change_summary)',
   'agent.mcp.tool.update.patch':
-    'Local patch update (mutually exclusive with content), preferred for long documents to avoid dropping unrelated sections; write only current state and rationale by directly replacing with the current approach—no historical transition phrasing like "no longer / switched to / deprecated" (put change history in change_summary)',
+    'Single local patch update (mutually exclusive with content and patches), preferred for long documents to avoid dropping unrelated sections; pass new_text="" on replace to delete matched text, and write only current state and rationale without transition phrasing (put change history in change_summary)',
+  'agent.mcp.tool.update.patches':
+    'Array of 1-10 local patches (mutually exclusive with content and patch), applied sequentially and atomically in array order (any failure rolls back the entire update); prefer this for scattered small edits instead of full content rewrites, and pass new_text="" on replace to delete matched text',
   'agent.mcp.tool.update.changeSummary':
     'What changed and why (single line), stored in version history and shown in recall/listings',
   'agent.mcp.tool.update.verified': 'Set to true to refresh the last-verified timestamp',
