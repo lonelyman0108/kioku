@@ -249,4 +249,30 @@ export const enSettingsModelsMessages = {
   'settings.models.routing.verifyIndexAction': 'Verify index',
   'settings.models.routing.saveBeforeBackfill':
     'Save pending configuration changes below before running backfill.',
+
+  'settings.models.quick.defaultProviderName': 'Default provider',
+  'settings.models.quick.defaultChatProviderName': 'Chat provider',
+  'settings.models.quick.defaultEmbeddingProviderName': 'Embedding provider',
+  'settings.models.quick.embeddingProviderSuffix': ' (Embedding)',
+  'settings.models.quick.masterKeyRequired':
+    'KIOKU_MASTER_KEY is not configured; cannot save {apiKey}',
+  'settings.models.quick.chatEndpointHeading': 'Chat model endpoint',
+  'settings.models.quick.embeddingEndpointHeading': 'Embedding model endpoint',
+  'settings.models.quick.chatModelLabel': 'Chat model ID',
+  'settings.models.quick.chatModelHelp':
+    'Assigned to Deep Organize; Fast Tasks follows it by default.',
+  'settings.models.quick.separateEmbedding': 'Use a separate endpoint for the embedding model',
+  'settings.models.quick.embeddingModelLabel': 'Embedding model ID (1024-dim)',
+  'settings.models.quick.embeddingModelHelp':
+    'Used for semantic search and duplicate detection; must output 1024-dim vectors.',
+  'settings.models.quick.onlyChatNotice':
+    'Without an embedding model, search uses full-text matching only; adding one later automatically builds vector indexes for existing memories.',
+  'settings.models.quick.onlyEmbeddingNotice':
+    'Without a chat model, automatic session summaries and organization remain disabled.',
+  'settings.models.quick.emptyHeading': 'Quick model setup',
+  'settings.models.quick.emptyLead':
+    'Enter an OpenAI-compatible endpoint and model IDs to create a provider and activate model routing in one step.',
+  'settings.models.quick.saveAndEnable': 'Save & enable',
+  'settings.models.quick.useFullLibrary': 'Use full model library',
+  'settings.models.quick.saved': 'Model configuration saved',
 } as const satisfies Record<keyof typeof zhCNSettingsModelsMessages, string>

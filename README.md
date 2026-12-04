@@ -43,7 +43,7 @@ curl -fsSL -o .env https://raw.githubusercontent.com/lonelyman0108/kioku/main/.e
 docker compose up -d
 ```
 
-Open `http://127.0.0.1:18920`, enter the setup code printed in the server logs (`docker compose logs kioku`), and create the sole administrator account to get started. For LAN HTTP access, HTTPS reverse proxy setup, building from source, default language (`KIOKU_LOCALE`), or master key rotation, see [Deploy & Operations](docs/deploy.md).
+Open `http://127.0.0.1:18920`, enter the setup code printed in the server logs (`docker compose logs kioku`), create the sole administrator account, and optionally configure your chat and 1024-dim embedding models on the guided setup step (or skip and add them later under **Settings › Models**). For LAN HTTP access, HTTPS reverse proxy setup, building from source, default language (`KIOKU_LOCALE`), or master key rotation, see [Deploy & Operations](docs/deploy.md).
 
 ## Connect
 
@@ -83,7 +83,7 @@ Kioku supports **English (`en`)**, **Simplified Chinese (`zh-CN`)**, and **Tradi
 ## FAQ
 
 **Do I need an embedding or chat LLM API key to start using Kioku?**
-No. Full-text search (`kioku_zh` BM25), boot compilation, manual CRUD, version history, and managed credentials work out of the box without configuring any model. Adding embedding and chat models later unlocks semantic search, automatic session summaries, and background organization sweeps.
+Both models are recommended for the full experience—a 1024-dim embedding model powers semantic search and deduplication, while a chat model powers automatic session summaries, quick capture, and review-first organization—and can be configured immediately after account creation. You can also skip model setup to start right away with startup loading, full-text search (`kioku_zh` BM25), manual editing, version history, and managed credentials; session summaries are not recorded retroactively while no chat model is configured, whereas adding an embedding model later automatically indexes existing memories.
 
 **Do credential secrets ever enter an AI agent's context?**
 No. Agents only see credential metadata and `{{cred:<slug>}}` / `{{cred:<slug>#<field>}}` placeholders in memory bodies. When executing a command, `kioku run` resolves secret values directly into subprocess environment variables and redacts them from stdout and stderr.

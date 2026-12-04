@@ -25,6 +25,7 @@ import {
   DEVICE_TTL_SECONDS,
   issueDeviceToken,
 } from '../auth/deviceCookie'
+import { buildMe } from '../auth/me'
 import { hashPassword } from '../auth/password'
 import { createSession, SESSION_COOKIE, SESSION_TTL_MS, truncateUserAgent } from '../auth/session'
 import type { Db } from '../db/client'
@@ -42,9 +43,8 @@ import type { AppEnv, Deps, SetupHost } from '../http/env'
 import { requestIdOf, type ServerLogger } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
-import { loadModelFlags } from '../models/store'
+import { initModelOnboardingPending } from '../models/store'
 import { ActivationError, SetupBusyError } from '../setupErrors'
-import { BUILD } from '../version'
 
 const statusRoute = createRoute({
   method: 'get',
@@ -375,6 +375,7 @@ export function setupRoutes(deps: Deps) {
       if (body.locale) {
         await saveInstanceLocale(tx, body.locale)
       }
+      await initModelOnboardingPending(tx)
       const { token: sessionToken, sessionId } = await createSession(tx, account!.id, {
         clientAddress: clientAddress(c, trustedProxies),
         userAgent: truncateUserAgent(c.req.header('user-agent')),
@@ -418,23 +419,8 @@ export function setupRoutes(deps: Deps) {
       maxAge: DEVICE_TTL_SECONDS,
     })
 
-    const [flags, locale] = await Promise.all([
-      loadModelFlags(deps.db),
-      body.locale ? Promise.resolve(body.locale) : loadInstanceLocale(deps.db),
-    ])
     return c.json(
-      {
-        id: created.account.id,
-        username: created.account.username,
-        displayName: created.account.displayName,
-        hasMasterKey: Boolean(deps.masterKey),
-        hasEmbeddingModel: flags.hasEmbeddingModel,
-        hasChatModel: flags.hasChatModel,
-        locale,
-        version: BUILD.version,
-        commit: BUILD.commit,
-        builtAt: BUILD.builtAt,
-      },
+      await buildMe(deps, created.account, body.locale ? { locale: body.locale } : {}),
       201,
     )
   })

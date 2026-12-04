@@ -80,6 +80,7 @@ export const enMemoriesCaptureMessages = {
     'e.g. Prefer Markdown tables for trade-off comparisons, listing pros and costs…',
   'memories.capture.manualFallbackNote':
     'No chat model is configured. Switched to appending directly to a section or the end.',
+  'memories.capture.goConfigModels': 'Configure models',
   'memories.capture.versionTag': 'Version {version}',
   'memories.capture.candidatesLabel': 'Candidate targets',
   'memories.capture.newMemory': 'New memory',

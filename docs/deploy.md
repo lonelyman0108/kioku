@@ -44,7 +44,7 @@ Both compose files share the same project name (`kioku`) and volume names (`pgda
 
 Before starting, confirm `KIOKU_COOKIE_SECURE` in `.env`: keep `true` when serving over HTTPS; set `false` only when accessing the console over plain `http://` on a LAN, otherwise browsers reject the login cookie and redirect back to the login page (`http://localhost` is exempt because browsers treat it as a secure context).
 
-Open `http://<host>:18920` (for example, `http://127.0.0.1:18920`) to reach the initial setup page. Enter the setup code printed in the server logs (`docker compose logs kioku`, or configure a fixed `KIOKU_SETUP_CODE` in `.env`), confirm the database, and create the sole administrator account. Afterward, issue access keys under **Settings › Clients & Keys**, or run `npx @kioku-memory/cli` to authorize via the browser:
+Open `http://<host>:18920` (for example, `http://127.0.0.1:18920`) to reach the initial setup flow. Enter the setup code printed in the server logs (`docker compose logs kioku`, or configure a fixed `KIOKU_SETUP_CODE` in `.env`), confirm the database, and create the sole administrator account. Once signed in, Kioku opens the optional **Model Setup** step (`/onboarding`) to configure an OpenAI-compatible chat model and a 1024-dim embedding model (sharing one endpoint or using a separate embedding endpoint), or you can click **Configure later** to skip and configure models under **Settings › Models** at any time. Afterward, issue access keys under **Settings › Clients & Keys**, or run `npx @kioku-memory/cli` to authorize via the browser:
 
 - MCP: `http://<host>:18920/v1/mcp` (Streamable HTTP, `Authorization: Bearer <access-key>`)
 - Lifecycle hook: `POST /v1/lifecycle/event`; full HTTP contract at `/v1/openapi.json`
@@ -74,7 +74,7 @@ Kioku accepts database configuration in two ways:
 
 **Setup code & scripted setup:** A setup code is generated only when setup is pending (no database configured or no administrator account yet). Randomly generated codes carry 130 bits of entropy, rotate on every restart, and are invalidated immediately after account creation. Invalid attempts are rate-limited per client (up to 5 attempts per 15 minutes; IPv6 clients are grouped by `/64`) with no global instance cap. For automated deployments, set `KIOKU_SETUP_CODE` to a fixed string of 16–128 characters after stripping whitespace and hyphens (for example, `openssl rand -hex 16`).
 
-For scripted initialization, configure `DATABASE_URL` and `KIOKU_SETUP_CODE`, start the service, and post directly to `/v1/setup` (putting the setup code in the JSON body, never the URL; HTTP `201` indicates completion; `locale` is optional and accepts `en`, `zh-CN`, or `zh-TW`):
+For scripted initialization, configure `DATABASE_URL` and `KIOKU_SETUP_CODE`, start the service, and post directly to `/v1/setup` (putting the setup code in the JSON body, never the URL; HTTP `201` indicates completion without requiring model settings; `locale` is optional and accepts `en`, `zh-CN`, or `zh-TW`; browser authorization `/authorize` and `/settings/*` remain reachable even while post-setup model onboarding is pending):
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:18920/v1/setup \
@@ -100,11 +100,13 @@ Kioku supports three locales across the Web Console, HTTP/MCP/Presence endpoints
 
 ## Model Configuration
 
-OpenAI-compatible providers and models are configured under **Settings › Models**, **Routing**, **Schedules**, and **Usage & Logs**. Without any models configured, Kioku continues to work fully using PostgreSQL full-text search (`kioku_zh` BM25).
+Embedding (1024-dim) and chat models power Kioku's core semantic recall, automatic session summaries, quick capture refinement, and review-first background organization. You can configure them immediately after creating the administrator account on `/onboarding`, or later under **Settings › Models** (which also presents the single-step quick setup form when no providers exist yet), **Routing**, **Schedules**, and **Usage & Logs**.
 
-- **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Changing or disabling the embedding model clears vectors from the previous model and runs background backfill automatically (manual backfill is also available).
-- **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).
-- Saving provider API keys requires `KIOKU_MASTER_KEY` (stored encrypted in `settings`).
+Skipping model setup keeps startup loading, PostgreSQL full-text search (`kioku_zh` BM25), manual memory editing, version history, and managed credentials available, while semantic recall, organization sweeps, and automatic session summaries remain disabled (turns sent without a chat model are not buffered and cannot be recorded retroactively).
+
+- **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Enabling, changing, or disabling the embedding model clears vectors from any previous model and runs background backfill automatically for existing memories (manual backfill is also available).
+- **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks, inheriting `organize` by default) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).
+- Saving encrypted provider API keys requires `KIOKU_MASTER_KEY` (stored encrypted in `settings`); unauthenticated local OpenAI-compatible endpoints can still be configured without a master key.
 
 ## Operations Self-Check
 

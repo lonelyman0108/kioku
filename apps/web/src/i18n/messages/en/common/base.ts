@@ -62,6 +62,7 @@ export const enCommonBaseMessages = {
   'route.settings.about': 'About',
   'route.login': 'Sign in',
   'route.setup': 'Setup',
+  'route.onboarding': 'Model Setup',
   'route.authorize': 'Browser Authorization',
   'route.databaseUnavailable': 'Database Unavailable',
   'route.unavailable': 'Service Unavailable',

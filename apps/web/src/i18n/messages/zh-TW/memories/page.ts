@@ -6,6 +6,10 @@ export const zhTWMemoriesPageMessages = {
   'memories.page.emptyTitle': '選擇或新建一條記憶',
   'memories.page.emptyDescription': '從左側目錄與清單切換記憶，或直接使用隨手記與新建沉澱內容。',
   'memories.page.outsideFilterNote': '目前檢視的記憶不在目前篩選結果內。',
+  'memories.page.noModelsNotice':
+    '尚未設定對話與嵌入模型，自動工作階段摘要、背景整理與語意檢索未啟用。',
+  'memories.page.goConfigModels': '前往設定',
+  'memories.page.dismissModelsNotice': '暫不提醒',
   'memories.page.selectFirstInList': '檢視清單首條',
   'memories.page.quickCapture': '隨手記',
   'memories.page.createMemory': '新建記憶',

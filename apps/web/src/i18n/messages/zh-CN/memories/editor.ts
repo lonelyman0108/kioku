@@ -138,6 +138,7 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.organize': '整理',
   'memories.editor.organizeTitle': '按说明修订、规范此条或查重与关联',
   'memories.editor.needChatModel': '请先在设置中配置对话模型',
+  'memories.editor.goConfigModels': '前往配置模型',
   'memories.editor.actionRevise': '按说明修订',
   'memories.editor.actionTidy': '规范此条',
   'memories.editor.actionCrossCheck': '查重与关联',

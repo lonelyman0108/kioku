@@ -383,6 +383,7 @@ export const api = {
     request('PUT', '/console/settings/models', { body, schema: ModelsSettingsResponse }),
   testModel: (body: TestModelRequest) =>
     request('POST', '/console/settings/models/test', { body, schema: TestModelResponse }),
+  skipModelOnboarding: () => request('POST', '/console/settings/models/onboarding/skip'),
   backfillEmbeddings: () =>
     request('POST', '/console/settings/embedding/backfill', {
       schema: RebuildEmbeddingsResponse,

@@ -10,6 +10,9 @@ import {
   type BatchApplySuggestionsResponse,
   type BootMode,
   type CaptureIntegrity,
+  type CapturePatchKind,
+  type DreamMode,
+  type DreamRunSummary,
   type DreamEntrySnapshot,
   type DreamSuggestionKind,
   type DreamSuggestionView,
@@ -18,7 +21,65 @@ import {
 } from '@kioku/contracts'
 
 import { isTitleOnlyTidy } from './diff'
-import { t } from './i18n'
+import { t, type WebMessageKey } from './i18n'
+import { icons } from './icons'
+
+const CAPTURE_PATCH_KIND_KEYS: Record<CapturePatchKind, WebMessageKey> = {
+  insert_under_heading: 'memories.capture.patchInsertHeading',
+  append: 'memories.capture.patchAppend',
+  replace: 'memories.capture.patchReplace',
+  create: 'memories.capture.patchCreate',
+  noop: 'memories.capture.patchNoop',
+}
+
+export const CAPTURE_PATCH_KIND_ICONS: Record<CapturePatchKind, string> = {
+  insert_under_heading: icons.listPlus,
+  append: icons.listEnd,
+  replace: icons.updateDoc,
+  create: icons.add,
+  noop: icons.check,
+}
+
+export const INBOX_FILTER_ORDER: readonly DreamSuggestionKind[] = [
+  'merge_duplicates',
+  'mark_stale',
+  'tidy',
+  'distill_episode',
+  'adjust_boot_mode',
+  'link_entries',
+  'update',
+]
+
+export function resolveLatestDreamRunMode(
+  latestFailureRun: DreamRunSummary | null,
+  latestRun: DreamRunSummary | null,
+): DreamMode {
+  const firstFailedKind = latestFailureRun?.failedItems?.[0]?.kind
+  return (
+    latestFailureRun?.mode ??
+    latestRun?.mode ??
+    (firstFailedKind === 'tidy'
+      ? 'tidy'
+      : firstFailedKind === 'cross_memory'
+        ? 'cross_memory'
+        : 'standard')
+  )
+}
+
+export function buildCaptureSectionOptions(headings: readonly string[], endValue: string) {
+  return [
+    ...headings.map((heading) => ({
+      label: t('memories.capture.sectionEndOption', { heading }),
+      value: heading,
+    })),
+    { label: t('memories.capture.docEndOption'), value: endValue },
+  ]
+}
+
+export function formatCapturePatchBadge(kind: CapturePatchKind, heading: string | null): string {
+  const base = t(CAPTURE_PATCH_KIND_KEYS[kind])
+  return kind === 'insert_under_heading' && heading ? `${base} · ${heading}` : base
+}
 
 export type SuggestionRiskLevel = 'high' | 'medium' | 'safe'
 

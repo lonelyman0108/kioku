@@ -237,4 +237,27 @@ export const zhTWSettingsModelsMessages = {
   'settings.models.routing.backfillAction': '補齊索引（{count}）',
   'settings.models.routing.verifyIndexAction': '複核索引',
   'settings.models.routing.saveBeforeBackfill': '請先儲存下方設定變更後再發起向量補齊。',
+
+  'settings.models.quick.defaultProviderName': '預設通道',
+  'settings.models.quick.defaultChatProviderName': '對話模型通道',
+  'settings.models.quick.defaultEmbeddingProviderName': '嵌入模型通道',
+  'settings.models.quick.embeddingProviderSuffix': '（嵌入）',
+  'settings.models.quick.masterKeyRequired': '未設定主金鑰 KIOKU_MASTER_KEY，無法儲存 {apiKey}',
+  'settings.models.quick.chatEndpointHeading': '對話模型介面',
+  'settings.models.quick.embeddingEndpointHeading': '嵌入模型介面',
+  'settings.models.quick.chatModelLabel': '對話模型 ID',
+  'settings.models.quick.chatModelHelp': '綁定深度整理，快速任務預設跟隨深度整理。',
+  'settings.models.quick.separateEmbedding': '為嵌入模型單獨指定介面',
+  'settings.models.quick.embeddingModelLabel': '嵌入模型 ID（1024 維）',
+  'settings.models.quick.embeddingModelHelp': '用於語意檢索與查重聚簇，須輸出 1024 維向量。',
+  'settings.models.quick.onlyChatNotice':
+    '未設定嵌入模型時，檢索僅使用中文全文比對，補配後將自動為既有記憶建立向量索引。',
+  'settings.models.quick.onlyEmbeddingNotice':
+    '未設定對話模型時，自動工作階段摘要與整理功能暫不啟用。',
+  'settings.models.quick.emptyHeading': '快速設定模型',
+  'settings.models.quick.emptyLead':
+    '填寫 OpenAI 相容介面與模型 ID，儲存後自動建立通道並啟用對應功能。',
+  'settings.models.quick.saveAndEnable': '儲存並啟用',
+  'settings.models.quick.useFullLibrary': '使用完整模型庫',
+  'settings.models.quick.saved': '模型設定已儲存',
 } as const satisfies Record<keyof typeof zhCNSettingsModelsMessages, string>

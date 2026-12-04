@@ -19,6 +19,7 @@ import { api } from '../api/endpoints'
 import DatabaseCheckList from '../components/DatabaseCheckList.vue'
 import Hint from '../components/Hint.vue'
 import SegmentedChoice from '../components/SegmentedChoice.vue'
+import SetupSteps from '../components/SetupSteps.vue'
 import EntryFrame from '../components/ui/EntryFrame.vue'
 import NoteLine from '../components/ui/NoteLine.vue'
 import PasswordInput from '../components/ui/PasswordInput.vue'
@@ -29,6 +30,7 @@ import { activeLocale, t } from '../i18n'
 import { icons } from '../icons'
 import { queryClient } from '../query'
 import { checkRows, databaseSourceName, setupFailure, SSL_MODE_ITEMS, summaryFacts } from '../setup'
+import { UI_STORAGE_KEYS, writeStoredString } from '../uiState'
 
 // 首次初始化：数据库尚未配置时先填写或代建连接，已就绪时直接创建唯一管理员账号
 const router = useRouter()
@@ -294,9 +296,10 @@ async function submitAdmin() {
   error.value = null
   try {
     const me = await api.setup({ ...admin, locale: activeLocale.value })
+    writeStoredString(UI_STORAGE_KEYS.modelsNoticeDismissed, null)
     queryClient.clear()
     queryClient.setQueryData(ME_KEY, me)
-    await router.replace({ name: 'memories' })
+    await router.replace(me.modelOnboardingPending ? { name: 'onboarding' } : { name: 'memories' })
   } catch (err) {
     if (err instanceof ApiError) {
       error.value = err.message
@@ -314,32 +317,8 @@ async function submitAdmin() {
 
 <template>
   <EntryFrame :wide="step === 'database'">
-    <SectionHeading :title="t('auth.setup.title')" :level="1">
-      <template #actions>
-        <ol class="steps" :aria-label="t('auth.setup.stepsAria')">
-          <li
-            :class="{ on: step === 'database', done: step === 'admin' }"
-            :aria-current="step === 'database' ? 'step' : undefined"
-          >
-            <UIcon
-              :name="step === 'admin' ? icons.checkCircle : icons.database"
-              class="k-icon-14 step-icon"
-              aria-hidden="true"
-            />
-            <span>{{ t('auth.setup.stepDatabase') }}</span>
-          </li>
-          <li
-            :class="{ on: step === 'admin', skipped: hitsExistingAccounts }"
-            :aria-current="step === 'admin' ? 'step' : undefined"
-          >
-            <UIcon :name="icons.account" class="k-icon-14 step-icon" aria-hidden="true" />
-            <span>{{
-              hitsExistingAccounts ? t('auth.setup.stepAdminSkipped') : t('auth.setup.stepAdmin')
-            }}</span>
-          </li>
-        </ol>
-      </template>
-    </SectionHeading>
+    <SectionHeading :title="t('auth.setup.title')" :level="1" />
+    <SetupSteps :active="step" :skip-remaining="hitsExistingAccounts" />
 
     <p v-if="loadError" class="mt-4 flex items-start gap-1.5 text-error" role="alert">
       <UIcon :name="icons.error" class="mt-[3px] inline-block size-4 shrink-0" aria-hidden="true" />
@@ -732,27 +711,6 @@ async function submitAdmin() {
 </template>
 
 <style scoped>
-.steps {
-  display: flex;
-  gap: 12px;
-  font-size: 13px;
-}
-.steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.steps .done .step-icon {
-  color: var(--ui-success);
-}
-.steps .on {
-  color: var(--ui-text-highlighted);
-  font-weight: 600;
-}
-.steps .skipped {
-  color: var(--ui-text-dimmed);
-  text-decoration: line-through;
-}
 .mode-row {
   display: flex;
   flex-wrap: wrap;

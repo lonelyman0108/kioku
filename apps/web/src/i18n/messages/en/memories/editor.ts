@@ -146,6 +146,7 @@ export const enMemoriesEditorMessages = {
   'memories.editor.organize': 'Organize',
   'memories.editor.organizeTitle': 'Revise with instructions, tidy this memory, or dedupe & link',
   'memories.editor.needChatModel': 'Configure a chat model in Settings first',
+  'memories.editor.goConfigModels': 'Configure models',
   'memories.editor.actionRevise': 'Revise with instructions',
   'memories.editor.actionTidy': 'Tidy this memory',
   'memories.editor.actionCrossCheck': 'Dedupe & link',

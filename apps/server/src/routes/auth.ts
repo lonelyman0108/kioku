@@ -20,6 +20,7 @@ import {
   isTrustedDevice,
   issueDeviceToken,
 } from '../auth/deviceCookie'
+import { buildMe } from '../auth/me'
 import { requireConsole } from '../auth/middleware'
 import { hashPassword, verifyPassword } from '../auth/password'
 import { PasswordGateBusy, withPasswordGate } from '../auth/passwordGate'
@@ -36,9 +37,7 @@ import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
-import { loadInstanceLocale, localeOf, t } from '../i18n'
-import { loadModelFlags } from '../models/store'
-import { BUILD } from '../version'
+import { localeOf, t } from '../i18n'
 
 const errors = {
   400: jsonResponse('请求不合法', ErrorResponse),
@@ -106,22 +105,6 @@ const deleteSessionRoute = createRoute({
   request: { params: z.object({ id: z.uuid() }) },
   responses: { 204: { description: '已撤销' }, ...errors },
 })
-
-async function buildMe(deps: Deps, account: { id: string; username: string; displayName: string }) {
-  const [flags, locale] = await Promise.all([loadModelFlags(deps.db), loadInstanceLocale(deps.db)])
-  return {
-    id: account.id,
-    username: account.username,
-    displayName: account.displayName,
-    hasMasterKey: Boolean(deps.masterKey),
-    hasEmbeddingModel: flags.hasEmbeddingModel,
-    hasChatModel: flags.hasChatModel,
-    locale,
-    version: BUILD.version,
-    commit: BUILD.commit,
-    builtAt: BUILD.builtAt,
-  }
-}
 
 // 未知用户名走恒定等待填充，防止响应时长暴露账号是否存在，同时不占用全局 scrypt 并发名额
 const VERIFY_DURATION_MS = 80

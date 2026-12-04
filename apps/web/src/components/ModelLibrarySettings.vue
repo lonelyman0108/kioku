@@ -1,359 +1,79 @@
 <script lang="ts">
-import {
-  localizeContractMessage,
-  UpdateModelsSettingsRequest,
-  type ModelBindingsConfig,
-  type ModelKind,
-  type ModelProviderConfig,
-  type ModelProviderInput,
-  type ModelRef,
-  type ModelSlot,
-  type ProviderModelItem,
-} from '@kioku/contracts'
-
-import { activeLocale, t, type WebMessageKey } from '../i18n'
-import type { SaveBarChange } from './ui/SaveBar.vue'
-
-type LibSuffix<K> = K extends `settings.models.library.${infer S}` ? S : never
-type Bindings = ModelBindingsConfig | null | undefined
-const tl = (key: LibSuffix<WebMessageKey>, params?: Record<string, string | number>) =>
-  t(`settings.models.library.${key}`, params)
-const UPSTREAM_API_KEY = 'API Key'
-const API_KEY_PARAM = { apiKey: UPSTREAM_API_KEY }
-
-export interface ProviderModelDraft {
-  id: string
-  kind: ModelKind
-  model: string
-  label: string
-}
-
-export interface ProviderDraft {
-  id: string
-  name: string
-  baseUrl: string
-  apiKey: string
-  clearKey: boolean
-  hasApiKey: boolean
-  enabled: boolean
-  models: ProviderModelDraft[]
-}
-
-const SLOT_KEYS: Record<ModelSlot, WebMessageKey> = {
-  embedding: 'settings.models.slot.embedding',
-  fast: 'settings.models.slot.fast',
-  organize: 'settings.models.slot.organize',
-}
-export const MODEL_SLOT_LABELS: Record<ModelSlot, string> = new Proxy(SLOT_KEYS, {
-  get: (o, k) => (typeof k === 'string' && k in o ? t(o[k as ModelSlot]) : Reflect.get(o, k)),
-})
-
-const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
-export const normalizeBaseUrl = (raw: string) => raw.trim().replace(/\/+$/, '')
-
-export function generateModelSlugId(prefix: 'p' | 'm', existingIds: ReadonlySet<string>): string {
-  const bytes = new Uint8Array(8)
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      crypto.getRandomValues(bytes)
-    } else {
-      for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256)
-    }
-    const candidate = `${prefix}_${Array.from(bytes, (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join('')}`
-    if (!existingIds.has(candidate)) return candidate
-  }
-  return `${prefix}_${Date.now().toString(36)}`
-}
-
-const matchesRef = (ref: ModelRef | null | undefined, providerId: string, modelId?: string) =>
-  Boolean(
-    ref && ref.providerId === providerId && (modelId === undefined || ref.modelId === modelId),
-  )
-
-function findBoundSlots(
-  bindings: Bindings,
-  providerId: string,
-  modelId?: string,
-  includeInheritedFast = false,
-): ModelSlot[] {
-  if (!bindings) return []
-  const slots: ModelSlot[] = []
-  if (matchesRef(bindings.embedding.modelRef, providerId, modelId)) slots.push('embedding')
-  const org = matchesRef(bindings.organize.modelRef, providerId, modelId)
-  const fastCustom =
-    bindings.fast.mode === 'custom' && matchesRef(bindings.fast.modelRef, providerId, modelId)
-  if (includeInheritedFast) {
-    if (org) slots.push('organize')
-    if (fastCustom || (bindings.fast.mode === 'inherit' && org)) slots.push('fast')
-  } else {
-    if (fastCustom) slots.push('fast')
-    if (org) slots.push('organize')
-  }
-  return slots
-}
-
-export const findBoundSlotsForModel = (b: Bindings, pid: string, mid: string) =>
-  findBoundSlots(b, pid, mid)
-export const findBoundSlotsForProvider = (b: Bindings, pid: string) => findBoundSlots(b, pid)
-export const findAffectedSlotsOnDisable = (b: Bindings, pid: string) =>
-  findBoundSlots(b, pid, undefined, true)
-export const formatSlotNames = (slots: readonly ModelSlot[]) =>
-  slots.map((slot) => MODEL_SLOT_LABELS[slot]).join(t('settings.models.listSeparator'))
-
-export type EmbeddingProviderImpact = 'disable' | 'rebuild' | null
-
-export function detectEmbeddingImpactOnProvider(
-  providerDraft: ProviderDraft,
-  savedProvider: ModelProviderConfig | null | undefined,
-  savedBindings: Bindings,
-): EmbeddingProviderImpact {
-  const embedRef = savedBindings?.embedding.modelRef
-  if (!embedRef || embedRef.providerId !== providerDraft.id || !savedProvider?.enabled) return null
-  const savedModel = savedProvider.models.find(
-    (m) => m.id === embedRef.modelId && m.kind === 'embedding',
-  )
-  if (!savedModel) return null
-  if (!providerDraft.enabled) return 'disable'
-  const draftModel = providerDraft.models.find((m) => m.id === embedRef.modelId)
-  if (!draftModel || draftModel.kind !== 'embedding') return null
-  const baseUrlChanged =
-    normalizeBaseUrl(providerDraft.baseUrl) !== normalizeBaseUrl(savedProvider.baseUrl)
-  const modelNameChanged = draftModel.model.trim() !== savedModel.model.trim()
-  return baseUrlChanged || modelNameChanged ? 'rebuild' : null
-}
-
-export function shouldGuideToRouting(
-  savedProviders: readonly ModelProviderConfig[],
-  savedBindings: Bindings,
-): boolean {
-  if (!savedBindings || !savedProviders.some((p) => p.enabled)) return false
-  return (
-    !savedBindings.embedding.modelRef &&
-    !savedBindings.organize.modelRef &&
-    (savedBindings.fast.mode !== 'custom' || !savedBindings.fast.modelRef)
-  )
-}
-
-export const computeDefaultExpandedProviderIds = (providers: readonly { id: string }[]) =>
-  providers.length > 0 ? new Set([providers[0]!.id]) : new Set<string>()
-
-export function buildProvidersPayload(drafts: readonly ProviderDraft[]): ModelProviderInput[] {
-  return drafts.map((p) => ({
-    id: p.id,
-    name: p.name.trim(),
-    baseUrl: normalizeBaseUrl(p.baseUrl),
-    enabled: p.enabled,
-    ...(p.clearKey ? { apiKey: null } : p.apiKey.trim() ? { apiKey: p.apiKey.trim() } : {}),
-    models: p.models.map((m) => ({
-      id: m.id,
-      kind: m.kind,
-      model: m.model.trim(),
-      ...(m.label.trim() ? { label: m.label.trim() } : {}),
-    })),
-  }))
-}
-
-function boundKindMismatch(
-  savedBindings: Bindings,
-  providerId: string,
-  model: ProviderModelDraft,
-): 'embedding' | 'chat_llm' | null {
-  const slots = findBoundSlots(savedBindings, providerId, model.id)
-  if (slots.includes('embedding') && model.kind !== 'embedding') return 'embedding'
-  if ((slots.includes('fast') || slots.includes('organize')) && model.kind !== 'chat_llm')
-    return 'chat_llm'
-  return null
-}
-
-export function findInvalidProviderIds(
-  drafts: readonly ProviderDraft[],
-  savedBindings: Bindings,
-): Set<string> {
-  const invalid = new Set<string>()
-  const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
-  if (!parsed.success) {
-    for (const { path } of parsed.error.issues) {
-      if (typeof path[1] === 'number' && drafts[path[1]]) invalid.add(drafts[path[1]]!.id)
-    }
-    const idCounts = countBy(drafts, (p) => p.id)
-    for (const p of drafts) if ((idCounts.get(p.id) ?? 0) > 1) invalid.add(p.id)
-  }
-  for (const p of drafts) {
-    if (p.models.some((m) => boundKindMismatch(savedBindings, p.id, m) !== null)) invalid.add(p.id)
-  }
-  return invalid
-}
-
-export function validateProvidersDraft(
-  drafts: readonly ProviderDraft[],
-  savedBindings: Bindings,
-): string | null {
-  const parsed = UpdateModelsSettingsRequest.safeParse({ providers: buildProvidersPayload(drafts) })
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    if (!issue) return tl('invalidConfig')
-    const message = localizeContractMessage(issue.message, activeLocale.value)
-    const [, pIdx, field, mIdx] = issue.path
-    if (typeof pIdx === 'number') {
-      const name = drafts[pIdx]?.name.trim()
-      const prefix = name
-        ? tl('providerNamedPrefix', { name })
-        : tl('providerIndexedPrefix', { index: pIdx + 1 })
-      return field === 'models' && typeof mIdx === 'number'
-        ? tl('providerModelIssue', { prefix, index: mIdx + 1, message })
-        : tl('providerIssue', { prefix, message })
-    }
-    return message
-  }
-  for (const p of drafts) {
-    for (const m of p.models) {
-      const mismatch = boundKindMismatch(savedBindings, p.id, m)
-      if (mismatch === 'embedding') return tl('boundEmbeddingKindError', { model: m.model.trim() })
-      if (mismatch === 'chat_llm') return tl('boundChatKindError', { model: m.model.trim() })
-    }
-  }
-  return null
-}
-
-const describeModel = (item: { model: string; kind: ModelKind; label?: string }) => {
-  const id = item.model.trim() || tl('unsetModelId')
-  const display = item.label?.trim() ? tl('modelWithAlias', { label: item.label.trim(), id }) : id
-  const kind =
-    item.kind === 'embedding' ? t('settings.models.kind.embedding') : t('settings.models.kind.chat')
-  return `${display} [${kind}]`
-}
-
-function countBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const item of items) {
-    const k = keyOf(item)
-    if (k) counts.set(k, (counts.get(k) ?? 0) + 1)
-  }
-  return counts
-}
-
-function buildSavedModelTags(models: readonly ProviderModelItem[]): Map<string, string> {
-  const nameCounts = countBy(models, (m) => m.model)
-  const aliasCounts = countBy(models, (m) =>
-    m.label?.trim() ? `${m.model}\0${m.label.trim()}` : '',
-  )
-  return new Map(
-    models.map((m, i) => {
-      if ((nameCounts.get(m.model) ?? 0) <= 1) return [m.id, m.model]
-      const alias = m.label?.trim() ?? ''
-      const suffix = tl('itemIndex', { index: i + 1 })
-      return alias && aliasCounts.get(`${m.model}\0${alias}`) === 1
-        ? [m.id, `${m.model} · ${alias}`]
-        : [m.id, `${m.model} · ${alias ? `${alias} · ` : ''}${suffix}`]
-    }),
-  )
-}
-
-export function collectLibraryChanges(
-  drafts: readonly ProviderDraft[],
-  savedList: readonly ModelProviderConfig[],
-): SaveBarChange[] {
-  const changes: SaveBarChange[] = []
-  const add = (label: string, before: string, after: string) =>
-    changes.push({ label, before, after })
-  const diff = (label: string, before: string, after: string) => {
-    if (before !== after) add(label, before || tl('unset'), after || tl('cleared'))
-  }
-  const savedById = new Map(savedList.map((p) => [p.id, p]))
-  const draftById = new Map(drafts.map((p) => [p.id, p]))
-  const removedText = tl('removed')
-  const countText = (count: number) => tl('modelCount', { count })
-
-  for (const s of savedList) {
-    if (!draftById.has(s.id))
-      add(
-        tl('changeDeleteProvider', { name: s.name || s.id }),
-        countText(s.models.length),
-        removedText,
-      )
-  }
-
-  const nameCounts = countBy(drafts, (d) => d.name.trim() || savedById.get(d.id)?.name || '')
-  drafts.forEach((draft, i) => {
-    const saved = savedById.get(draft.id)
-    const rawName = draft.name.trim() || saved?.name || ''
-    const pName = rawName
-      ? (nameCounts.get(rawName) ?? 0) > 1
-        ? tl('indexedName', { name: rawName, index: i + 1 })
-        : rawName
-      : tl('newProviderIndexed', { index: i + 1 })
-    if (!saved)
-      return add(tl('changeAddProvider', { name: pName }), '—', countText(draft.models.length))
-
-    const fl = (field: string) => tl('changeField', { provider: pName, field })
-    diff(fl(tl('changeName')), saved.name, draft.name.trim())
-    diff(fl(tl('changeBaseUrl')), normalizeBaseUrl(saved.baseUrl), normalizeBaseUrl(draft.baseUrl))
-    const on = tl('enabled')
-    const off = tl('disabled')
-    diff(fl(tl('changeEnabled')), saved.enabled ? on : off, draft.enabled ? on : off)
-    if (draft.clearKey && saved.hasApiKey)
-      add(fl(UPSTREAM_API_KEY), tl('savedState'), tl('clearAction'))
-    else if (draft.apiKey.trim())
-      add(
-        fl(UPSTREAM_API_KEY),
-        saved.hasApiKey ? tl('savedState') : tl('unset'),
-        tl('updateKeyAction'),
-      )
-
-    const savedModels = new Map(saved.models.map((m) => [m.id, m]))
-    const draftModels = new Map(draft.models.map((m) => [m.id, m]))
-    const savedTags = buildSavedModelTags(saved.models)
-    for (const sm of saved.models) {
-      if (!draftModels.has(sm.id)) {
-        const tag = savedTags.get(sm.id) ?? sm.model
-        add(tl('changeRemoveModel', { provider: pName, tag }), describeModel(sm), removedText)
-      }
-    }
-    draft.models.forEach((dm, j) => {
-      const sm = savedModels.get(dm.id)
-      if (!sm)
-        add(
-          tl('changeAddModel', { provider: pName, index: j + 1 }),
-          t('common.none'),
-          describeModel(dm),
-        )
-      else if (
-        dm.model.trim() !== sm.model ||
-        dm.kind !== sm.kind ||
-        dm.label.trim() !== (sm.label ?? '').trim()
-      ) {
-        const tag = savedTags.get(sm.id) ?? sm.model
-        add(tl('changeEditModel', { provider: pName, tag }), describeModel(sm), describeModel(dm))
-      }
-    })
-  })
-
-  const used = new Map<string, number>()
-  return changes.map((item) => {
-    const n = used.get(item.label) ?? 0
-    used.set(item.label, n + 1)
-    return n === 0
-      ? item
-      : { ...item, label: tl('indexedName', { name: item.label, index: n + 1 }) }
-  })
-}
+export {
+  buildProvidersPayload,
+  collectLibraryChanges,
+  computeDefaultExpandedProviderIds,
+  detectEmbeddingImpactOnProvider,
+  findAffectedSlotsOnDisable,
+  findBoundSlotsForModel,
+  findBoundSlotsForProvider,
+  findInvalidProviderIds,
+  formatSlotNames,
+  generateModelSlugId,
+  MODEL_SLOT_LABELS,
+  normalizeBaseUrl,
+  resolveProviderKeyUi,
+  shouldGuideToRouting,
+  validateProvidersDraft,
+  type EmbeddingProviderImpact,
+  type ProviderDraft,
+  type ProviderModelDraft,
+} from '../modelLibrary'
 </script>
 
 <script setup lang="ts">
+import {
+  UPSTREAM_API_KEY_LABEL,
+  type Me,
+  type ModelKind,
+  type ModelSlot,
+  type ModelsSettingsResponse,
+} from '@kioku/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
 
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
+import {
+  buildProviderAlerts,
+  buildProvidersPayload,
+  collectLibraryChanges,
+  computeDefaultExpandedProviderIds,
+  detectEmbeddingImpactOnProvider,
+  findBoundSlotsForModel,
+  findBoundSlotsForProvider,
+  findInvalidProviderIds,
+  formatSlotNames,
+  generateModelSlugId,
+  MODEL_SLOT_LABELS,
+  normalizeBaseUrl,
+  resolveProviderKeyUi,
+  shouldGuideToRouting,
+  shouldShowLibraryQuickSetup,
+  validateProvidersDraft,
+  type ProviderDraft,
+  type ProviderModelDraft,
+} from '../modelLibrary'
+import { patchMeFromModelsSettings } from '../modelQuickSetup'
 import { scrollIntoViewRespectingMotion } from '../motion'
+import { ME_KEY } from '../query'
 import { settingsRoute } from '../routes'
 import ConsequenceModal from './ConsequenceModal.vue'
+import ModelQuickSetupForm from './ModelQuickSetupForm.vue'
 import SettingsPaneShell, {
   formatProbeMessage,
+  MODELS_SETTINGS_KEY,
   useModelProbe,
   useModelsSettingsSync,
 } from './SettingsPaneShell.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
 import PasswordInput from './ui/PasswordInput.vue'
+import SectionHeading from './ui/SectionHeading.vue'
+
+type LibSuffix<K> = K extends `settings.models.library.${infer S}` ? S : never
+const tl = (key: LibSuffix<WebMessageKey>, params?: Record<string, string | number>) =>
+  t(`settings.models.library.${key}`, params)
+const API_KEY_PARAM = { apiKey: UPSTREAM_API_KEY_LABEL }
 
 const BASE_URL_PLACEHOLDER = 'https://api.example.com/v1'
 const modelKindItems = computed<{ value: ModelKind; label: string }[]>(() => [
@@ -366,6 +86,7 @@ const modelPlaceholders = computed<Record<ModelKind, { id: string; label: string
 }))
 
 const dirtyModel = defineModel<boolean>('dirty', { default: false })
+const quickSetupDirty = ref(false)
 const draftProviders = ref<ProviderDraft[]>([])
 const probe = useModelProbe()
 const blockedDeleteProviderId = ref<string | null>(null)
@@ -380,30 +101,33 @@ function setProviderSectionRef(id: string, el: unknown) {
   else providerSectionRefs.delete(id)
 }
 
-const { settingsQuery, saving, toast, bindDirty, commit, discard } = useModelsSettingsSync({
+function syncProviders(data: ModelsSettingsResponse) {
+  draftProviders.value = data.providers.map((p) => ({
+    ...p,
+    apiKey: '',
+    clearKey: false,
+    models: p.models.map((m) => ({ ...m, label: m.label ?? '' })),
+  }))
+  const nextIds = new Set(data.providers.map((p) => p.id))
+  if (!hasInitializedExpand.value) {
+    expandedProviderIds.value = computeDefaultExpandedProviderIds(data.providers)
+    hasInitializedExpand.value = true
+  } else {
+    const kept = new Set([...expandedProviderIds.value].filter((id) => nextIds.has(id)))
+    if (data.providers.length === 1) kept.add(data.providers[0]!.id)
+    expandedProviderIds.value = kept
+  }
+  revealedApiKeyIds.value = new Set()
+  blockedDeleteProviderId.value = null
+}
+
+const { settingsQuery, saving, toast, queryClient, commit, discard } = useModelsSettingsSync({
   dirtyModel,
-  sync(data) {
-    draftProviders.value = data.providers.map((p) => ({
-      ...p,
-      apiKey: '',
-      clearKey: false,
-      models: p.models.map((m) => ({ ...m, label: m.label ?? '' })),
-    }))
-    const nextIds = new Set(data.providers.map((p) => p.id))
-    if (!hasInitializedExpand.value) {
-      expandedProviderIds.value = computeDefaultExpandedProviderIds(data.providers)
-      hasInitializedExpand.value = true
-    } else {
-      const kept = new Set([...expandedProviderIds.value].filter((id) => nextIds.has(id)))
-      if (data.providers.length === 1) kept.add(data.providers[0]!.id)
-      expandedProviderIds.value = kept
-    }
-    revealedApiKeyIds.value = new Set()
-    blockedDeleteProviderId.value = null
-  },
+  sync: syncProviders,
   onReset() {
     probe.clear()
     revealedApiKeyIds.value = new Set()
+    quickSetupDirty.value = false
   },
 })
 
@@ -489,32 +213,12 @@ const providerViews = computed(() =>
   draftProviders.value.map((provider, pIdx) => {
     const savedProvider = savedProvidersById.value.get(provider.id) ?? null
     const boundSlots = findBoundSlotsForProvider(savedBindings.value, provider.id)
-    const affected = !provider.enabled
-      ? findAffectedSlotsOnDisable(savedBindings.value, provider.id)
-      : []
-    const impact = detectEmbeddingImpactOnProvider(provider, savedProvider, savedBindings.value)
-    const alerts: { text: string; linkRouting: boolean }[] = []
-    const pushAlert = (text: string, linkRouting = false) => alerts.push({ text, linkRouting })
-    if (blockedDeleteProviderId.value === provider.id && boundSlots.length > 0)
-      pushAlert(tl('alertBoundDelete', { slots: formatSlotNames(boundSlots) }), true)
-    if (impact === 'disable') {
-      const other = affected.filter((slot) => slot !== 'embedding')
-      pushAlert(
-        other.length > 0
-          ? tl('alertEmbeddingDisableWithOthers', { slots: formatSlotNames(other) })
-          : tl('alertEmbeddingDisable'),
-      )
-    } else if (impact === 'rebuild') {
-      pushAlert(tl('alertEmbeddingRebuild'))
-    } else if (affected.length > 0) {
-      pushAlert(
-        tl(savedProvider?.enabled ? 'alertDisableAffected' : 'alertDisabledAffected', {
-          slots: formatSlotNames(affected),
-        }),
-      )
-    }
-    const noKey = !hasMasterKey.value
-    const keepKey = !noKey && provider.hasApiKey && !provider.clearKey
+    const alerts = buildProviderAlerts({
+      provider,
+      savedProvider,
+      savedBindings: savedBindings.value,
+      blockedDeleteProviderId: blockedDeleteProviderId.value,
+    })
     const showApiKey = revealedApiKeyIds.value.has(provider.id) && provider.apiKey.length > 0
     return {
       provider,
@@ -528,26 +232,7 @@ const providerViews = computed(() =>
         : undefined,
       alerts,
       showApiKey,
-      keyHint: tl(
-        noKey
-          ? 'keyHintNoMaster'
-          : provider.clearKey
-            ? 'keyHintClear'
-            : keepKey
-              ? 'keyHintKeep'
-              : 'keyHintUnset',
-      ),
-      keyHintClass:
-        noKey || provider.clearKey
-          ? 'text-warning'
-          : provider.hasApiKey
-            ? 'text-success'
-            : 'text-muted',
-      keyPlaceholder: noKey
-        ? tl('keyPlaceholderNoMaster', API_KEY_PARAM)
-        : keepKey
-          ? tl('keyPlaceholderKeep', API_KEY_PARAM)
-          : 'sk-...',
+      ...resolveProviderKeyUi(provider, hasMasterKey.value),
       models: provider.models.map((model) => {
         const key = `${provider.id}:${model.id}`
         const boundSlots = findBoundSlotsForModel(savedBindings.value, provider.id, model.id)
@@ -591,6 +276,7 @@ function onClearKeyToggle(provider: ProviderDraft, val: boolean | 'indeterminate
 function addProvider() {
   if (draftProviders.value.length >= 32)
     return toast.add({ title: tl('maxProvidersError'), color: 'warning' })
+  quickSetupDirty.value = false
   const newId = generateModelSlugId('p', new Set(draftProviders.value.map((p) => p.id)))
   draftProviders.value.push({
     id: newId,
@@ -704,10 +390,43 @@ const dirtyChanges = computed(() =>
     ? collectLibraryChanges(draftProviders.value, settingsQuery.data.value.providers)
     : [],
 )
-bindDirty(dirtyChanges)
+const showQuickSetup = computed(() =>
+  shouldShowLibraryQuickSetup(
+    Boolean(settingsQuery.data.value),
+    savedProviders.value.length,
+    draftProviders.value.length,
+  ),
+)
+watch(showQuickSetup, (quick) => {
+  if (!quick) quickSetupDirty.value = false
+})
+watch(
+  [showQuickSetup, quickSetupDirty, dirtyChanges],
+  ([quick, qDirty, changes]) => {
+    dirtyModel.value = quick ? qDirty : changes.length > 0
+  },
+  { immediate: true },
+)
 const validationProblem = computed(() =>
   validateProvidersDraft(draftProviders.value, savedBindings.value),
 )
+
+function onQuickSaved(saved: ModelsSettingsResponse) {
+  const prevDreamEnabled = settingsQuery.data.value?.dream.enabled ?? false
+  quickSetupDirty.value = false
+  dirtyModel.value = false
+  queryClient.setQueryData(MODELS_SETTINGS_KEY, saved)
+  queryClient.setQueryData<Me | null>(ME_KEY, (prev) => patchMeFromModelsSettings(prev, saved))
+  syncProviders(saved)
+  void queryClient.invalidateQueries({ queryKey: ['inbox'] })
+  toast.add({
+    title:
+      !prevDreamEnabled && saved.dream.enabled
+        ? t('settings.models.routing.savedWithAutoOrganize')
+        : t('settings.models.quick.saved'),
+    color: 'success',
+  })
+}
 
 async function save() {
   if (saving.value || !dirtyChanges.value.length) return
@@ -723,7 +442,7 @@ async function save() {
   <SettingsPaneShell
     :title="tl('title')"
     canvas-max="1060px"
-    has-save-bar
+    :has-save-bar="!showQuickSetup"
     show-usage-link
     :status-pill="statusPill"
     :query="settingsQuery"
@@ -791,8 +510,37 @@ async function save() {
       </NoteLine>
     </template>
 
+    <section v-if="showQuickSetup" class="k-section max-w-[46rem]">
+      <SectionHeading
+        :title="t('settings.models.quick.emptyHeading')"
+        :icon="icons.models"
+        :level="2"
+      />
+      <p class="section-lead">{{ t('settings.models.quick.emptyLead') }}</p>
+      <ModelQuickSetupForm
+        v-model:dirty="quickSetupDirty"
+        :has-master-key="hasMasterKey"
+        :submit-label="t('settings.models.quick.saveAndEnable')"
+        :submit-icon="icons.check"
+        @saved="onQuickSaved"
+      >
+        <template #secondary-actions="{ saving: quickSaving }">
+          <UButton
+            type="button"
+            size="md"
+            color="neutral"
+            variant="ghost"
+            :icon="icons.add"
+            :disabled="quickSaving"
+            :label="t('settings.models.quick.useFullLibrary')"
+            @click="addProvider"
+          />
+        </template>
+      </ModelQuickSetupForm>
+    </section>
+
     <EmptyState
-      v-if="providerViews.length === 0"
+      v-else-if="providerViews.length === 0"
       :title="tl('emptyTitle')"
       :description="tl('emptyDescription')"
       :icon="icons.models"
@@ -927,7 +675,7 @@ async function save() {
                 @update:model-value="probe.clear(`${pv.provider.id}:`)"
               />
             </UFormField>
-            <UFormField :label="UPSTREAM_API_KEY" class="provider-field-full">
+            <UFormField :label="UPSTREAM_API_KEY_LABEL" class="provider-field-full">
               <template #hint>
                 <span class="text-xs" :class="pv.keyHintClass">{{ pv.keyHint }}</span>
               </template>

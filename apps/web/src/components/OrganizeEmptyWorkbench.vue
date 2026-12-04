@@ -26,6 +26,8 @@ const props = withDefaults(
     state: DreamState | null
     organizeModel?: OrganizeModelSummary | null
     hasChatModel: boolean
+    hasEmbeddingModel?: boolean
+    modelConfigTab?: 'models' | 'routing'
     meLoaded: boolean
     standardPending?: StandardPendingSummary | null
     tidyPendingCount?: number
@@ -35,6 +37,8 @@ const props = withDefaults(
   }>(),
   {
     organizeModel: null,
+    hasEmbeddingModel: true,
+    modelConfigTab: 'routing',
     standardPending: null,
     tidyPendingCount: 0,
     showFailureBanner: false,
@@ -219,10 +223,14 @@ function outcomeTone(outcome: DreamOutcome): string {
           <UButton
             v-if="meLoaded && !hasChatModel"
             size="xs"
-            :icon="icons.sliders"
-            :to="settingsRoute('routing')"
+            :icon="modelConfigTab === 'models' ? icons.models : icons.sliders"
+            :to="settingsRoute(modelConfigTab)"
           >
-            {{ t('organize.actions.goToRouting') }}
+            {{
+              modelConfigTab === 'models'
+                ? t('organize.actions.goToModels')
+                : t('organize.actions.goToRouting')
+            }}
           </UButton>
         </div>
       </header>
@@ -271,10 +279,14 @@ function outcomeTone(outcome: DreamOutcome): string {
           </span>
           <RouterLink
             v-if="!(meLoaded && !hasChatModel) && (hasChatModel || organizeModel?.configured)"
-            :to="settingsRoute('routing')"
+            :to="settingsRoute(modelConfigTab)"
             class="ov-link text-primary"
           >
-            {{ t('organize.actions.goToRouting') }}
+            {{
+              modelConfigTab === 'models'
+                ? t('organize.actions.goToModels')
+                : t('organize.actions.goToRouting')
+            }}
           </RouterLink>
         </div>
 
@@ -317,6 +329,15 @@ function outcomeTone(outcome: DreamOutcome): string {
         <p v-else class="text-xs leading-normal text-muted">
           {{ t('organize.overview.noModelHint') }}
         </p>
+        <div
+          v-if="meLoaded && hasChatModel && !hasEmbeddingModel"
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 text-xs text-muted"
+        >
+          <span>{{ t('organize.inbox.noEmbeddingModelNote') }}</span>
+          <RouterLink :to="settingsRoute('routing')" class="ov-link text-primary">
+            {{ t('organize.actions.goToConfigModels') }}
+          </RouterLink>
+        </div>
       </section>
 
       <section

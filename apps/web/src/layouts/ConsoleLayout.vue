@@ -153,9 +153,7 @@ watch(
   () => route.fullPath,
   () => {
     navOpen.value = false
-    if (route.name === 'memories' || Boolean(route.query.capture)) {
-      quickCaptureOpen.value = false
-    }
+    quickCaptureOpen.value = false
   },
 )
 

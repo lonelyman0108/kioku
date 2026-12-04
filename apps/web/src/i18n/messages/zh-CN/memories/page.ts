@@ -4,6 +4,10 @@ export const zhCNMemoriesPageMessages = {
   'memories.page.emptyTitle': '选择或新建一条记忆',
   'memories.page.emptyDescription': '从左侧目录与清单切换记忆，或直接使用随手记与新建沉淀内容。',
   'memories.page.outsideFilterNote': '当前查看的记忆不在当前筛选结果内。',
+  'memories.page.noModelsNotice':
+    '尚未配置对话与嵌入模型，自动会话摘要、后台整理与语义检索未启用。',
+  'memories.page.goConfigModels': '前往配置',
+  'memories.page.dismissModelsNotice': '暂不提醒',
   'memories.page.selectFirstInList': '查看列表首条',
   'memories.page.quickCapture': '随手记',
   'memories.page.createMemory': '新建记忆',

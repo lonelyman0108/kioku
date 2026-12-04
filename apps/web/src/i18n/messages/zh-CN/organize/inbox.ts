@@ -9,6 +9,8 @@ export const zhCNOrganizeInboxMessages = {
 
   'organize.actions.hygieneCheck': '结构检查',
   'organize.actions.goToRouting': '前往功能选用',
+  'organize.actions.goToModels': '前往配置模型',
+  'organize.actions.goToConfigModels': '前往配置',
   'organize.actions.cancelOrganize': '取消整理',
   'organize.actions.retryFailedCount': '重试失败项（{count}）',
   'organize.actions.viewDetails': '查看详情',
@@ -203,6 +205,8 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.filterBarAriaLabel': '建议列表筛选与刷新',
   'organize.inbox.queueBreakdown': '核对 {review} · 可批量 {safe}',
   'organize.inbox.noChatModelNote': '尚未配置对话模型，自动整理未启用；仍可执行结构检查。',
+  'organize.inbox.noEmbeddingModelNote':
+    '尚未启用嵌入模型，重复合并与跨会话偏好归纳依赖 1024 维向量索引。',
   'organize.inbox.groupReviewHeading': '逐条核对（{count}）',
   'organize.inbox.highRiskMarkTitle': '高风险项须展开核对，不可批量勾选',
   'organize.inbox.mediumRiskMarkTitle': '正文变动项须核对后应用',

@@ -137,6 +137,7 @@ export const enCommonAuthMessages = {
   'auth.setup.stepDatabase': '1 Database',
   'auth.setup.stepAdmin': '2 Account',
   'auth.setup.stepAdminSkipped': '2 Existing account',
+  'auth.setup.stepModels': '3 Models',
   'auth.setup.modeFill': 'Existing database',
   'auth.setup.modeProvision': 'Auto provision',
   'auth.setup.modeAria': 'Connection method',
@@ -195,6 +196,16 @@ export const enCommonAuthMessages = {
   'auth.setup.hideAdminPasswordAria': 'Hide admin password',
   'auth.setup.showAdminPasswordAria': 'Show admin password',
   'auth.setup.createAndLogin': 'Create & sign in',
+
+  'auth.onboarding.intro':
+    'Configure a chat model and a 1024-dim embedding model to activate session summaries, background organization, and semantic search, or configure them later in Settings.',
+  'auth.onboarding.saveAndEnter': 'Save & continue',
+  'auth.onboarding.skipLater': 'Configure later',
+  'auth.onboarding.skipFailed': 'Failed to skip. Please try again.',
+  'auth.onboarding.savedWithAutoOrganize':
+    'Model configuration saved; incremental organize enabled automatically',
+  'auth.onboarding.skipImpactNotice':
+    'If skipped, startup loading, full-text search, manual editing, and managed credentials still work. Session summaries will not be recorded retroactively, and organization and semantic search stay off; adding an embedding model later automatically indexes existing memories.',
 
   'auth.authorize.title': 'Browser Authorization',
   'auth.authorize.codeIntro':

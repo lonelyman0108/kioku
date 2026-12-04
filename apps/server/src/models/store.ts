@@ -10,6 +10,7 @@ import {
   type Locale,
   type ModelBindingsConfig,
   type ModelKind,
+  type ModelOnboardingState,
   type ModelProviderConfig,
   type ModelProviderInput,
   type ModelRef,
@@ -40,9 +41,18 @@ import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { validateCatalogReferences } from './catalogValidation'
 import { clearModelCompatibilityCaches, type ModelCallTelemetryEvent } from './client'
+import {
+  completeModelOnboardingInTx,
+  loadModelOnboardingState,
+  MODEL_ONBOARDING_KEY,
+  skipModelOnboarding,
+  writeModelOnboardingPendingInTx,
+} from './onboarding'
+import { mutateSettingJson, mutateSettingJsonInTx } from './settingsJson'
 import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
 
 export { validateCatalogReferences } from './catalogValidation'
+export { loadModelOnboardingState, MODEL_ONBOARDING_KEY, skipModelOnboarding }
 export type { RecordDreamRunsOptions, StoredDreamState, StoredModeSchedule }
 
 export const MODEL_PROVIDERS_SETTING_KEY = 'model_providers'
@@ -681,6 +691,9 @@ export async function saveModelCatalog(
 
     validateCatalogReferences(nextProviders, nextBindings, locale)
     await persistCatalogAndCleanupLegacy(tx, nextProviders, nextBindings)
+    if (nextProviders.length > 0) {
+      await completeModelOnboardingInTx(tx)
+    }
 
     const next: StoredModelCatalog = { providers: nextProviders, bindings: nextBindings }
     return {
@@ -790,14 +803,33 @@ export async function loadSavedProviderApiKey(
   return openApiKey(masterKey, provider.apiKey, providerSettingAad(provider.id), locale)
 }
 
-export async function loadModelFlags(
-  db: Db | Tx,
-): Promise<{ hasEmbeddingModel: boolean; hasChatModel: boolean }> {
-  const catalog = await loadModelCatalog(db)
+export function computeModelFlags(catalog: StoredModelCatalog): {
+  hasEmbeddingModel: boolean
+  hasChatModel: boolean
+} {
   return {
     hasEmbeddingModel: Boolean(resolveCatalogSlot(catalog, 'embedding')?.enabled),
     hasChatModel: isCatalogChatEnabled(catalog),
   }
+}
+
+export async function loadModelFlags(
+  db: Db | Tx,
+): Promise<{ hasEmbeddingModel: boolean; hasChatModel: boolean }> {
+  return computeModelFlags(await loadModelCatalog(db))
+}
+
+export function isModelOnboardingPendingForCatalog(
+  state: ModelOnboardingState | null,
+  catalog: Pick<StoredModelCatalog, 'providers'>,
+): boolean {
+  return state?.status === 'pending' && catalog.providers.length === 0
+}
+
+export async function initModelOnboardingPending(tx: Tx): Promise<boolean> {
+  const catalog = await loadModelCatalog(tx)
+  if (catalog.providers.length > 0) return false
+  return writeModelOnboardingPendingInTx(tx)
 }
 
 // ---- Dream 配置与近期运行状态（统一保存在 settings.dream_state）----
@@ -912,54 +944,6 @@ export async function updateDreamConfig(
       set: { value: next, updatedAt: sql`now()` },
     })
   return next
-}
-
-async function mutateSettingJsonInTx<T>(
-  tx: Tx,
-  key: string,
-  options: {
-    defaultValue?: (() => unknown) | undefined
-    parse: (raw: unknown) => T
-    mutate: (current: T, rawValue: unknown) => { next: unknown; changed: boolean }
-  },
-): Promise<boolean> {
-  let [row] = await tx
-    .select({ value: settings.value })
-    .from(settings)
-    .where(eq(settings.key, key))
-    .for('update')
-  if (!row) {
-    if (!options.defaultValue) return false
-    await tx
-      .insert(settings)
-      .values({ key, value: options.defaultValue(), updatedAt: sql`now()` })
-      .onConflictDoNothing()
-    ;[row] = await tx
-      .select({ value: settings.value })
-      .from(settings)
-      .where(eq(settings.key, key))
-      .for('update')
-  }
-  const current = options.parse(row?.value)
-  const { next, changed } = options.mutate(current, row?.value)
-  if (!changed) return false
-  await tx
-    .update(settings)
-    .set({ value: next, updatedAt: sql`now()` })
-    .where(eq(settings.key, key))
-  return true
-}
-
-async function mutateSettingJson<T>(
-  db: Db | Tx,
-  key: string,
-  options: {
-    defaultValue?: (() => unknown) | undefined
-    parse: (raw: unknown) => T
-    mutate: (current: T, rawValue: unknown) => { next: unknown; changed: boolean }
-  },
-): Promise<boolean> {
-  return db.transaction((tx) => mutateSettingJsonInTx(tx, key, options))
 }
 
 async function updateDreamStateRow(

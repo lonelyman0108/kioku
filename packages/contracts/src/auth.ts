@@ -77,6 +77,7 @@ export const MeResponse = z.object({
   hasMasterKey: z.boolean(),
   hasEmbeddingModel: z.boolean(),
   hasChatModel: z.boolean(),
+  modelOnboardingPending: z.boolean().default(false),
   locale: LocaleSchema.optional(),
   version: z.string(),
   commit: z.string().nullable().optional(),

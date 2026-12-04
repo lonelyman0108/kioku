@@ -7,6 +7,10 @@ export const enMemoriesPageMessages = {
   'memories.page.emptyDescription':
     'Pick a memory from the list, or start capturing new notes right away.',
   'memories.page.outsideFilterNote': 'The open memory is outside the active filter.',
+  'memories.page.noModelsNotice':
+    'Chat and embedding models are not configured; session summaries, background organization, and semantic search are off.',
+  'memories.page.goConfigModels': 'Configure models',
+  'memories.page.dismissModelsNotice': 'Dismiss',
   'memories.page.selectFirstInList': 'View first match',
   'memories.page.quickCapture': 'Quick capture',
   'memories.page.createMemory': 'New memory',

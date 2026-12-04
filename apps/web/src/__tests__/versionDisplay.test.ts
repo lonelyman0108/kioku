@@ -141,6 +141,7 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
       hasMasterKey: true,
       hasEmbeddingModel: false,
       hasChatModel: false,
+      modelOnboardingPending: false,
       version: 'v0.8.0',
       commit: '732203d89abcdef0123456789abcdef012345678',
       builtAt: '2026-12-01T10:00:00.000Z',
