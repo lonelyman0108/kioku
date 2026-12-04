@@ -26,6 +26,7 @@ import {
   normalizeDreamRunParams,
   ProposedSectionPatch,
   RecallRequest,
+  RecallResponse,
   RebuildEmbeddingsResponse,
   ReorganizeSuggestionsRequest,
   ReorganizeSuggestionsResponse,
@@ -124,6 +125,55 @@ describe('wire-compatible contracts', () => {
       project: { repoName: 'kioku', dirName: 'kioku' },
     })
     expect(recallObj.project).toEqual({ repoName: 'kioku', dirName: 'kioku' })
+
+    const recallExact = RecallRequest.parse({
+      query: 'legacy.example.com',
+      mode: 'exact',
+      limit: 50,
+      offset: 5000,
+    })
+    expect(recallExact).toMatchObject({
+      query: 'legacy.example.com',
+      mode: 'exact',
+      limit: 50,
+      offset: 5000,
+    })
+    expect(RecallRequest.safeParse({ query: 'docker', mode: 'exact', offset: -1 }).success).toBe(
+      false,
+    )
+    expect(RecallRequest.safeParse({ query: 'docker', mode: 'exact', offset: 5001 }).success).toBe(
+      false,
+    )
+    expect(RecallRequest.safeParse({ query: 'docker', mode: 'unknown' }).success).toBe(false)
+
+    const exactRes = RecallResponse.parse({
+      mode: 'exact',
+      total: 12,
+      offset: 10,
+      candidates: [
+        {
+          entryId: '00000000-0000-4000-8000-000000000010',
+          shortId: 'm-234abc',
+          title: 'Gateway notes',
+          kind: 'entry',
+          isPinned: false,
+          envs: [],
+          realms: ['work'],
+          projects: ['kioku'],
+          runtimes: [],
+          disclosure: null,
+          snippet: '...legacy.example.com...',
+          score: 1,
+          via: ['exact'],
+          cues: [],
+        },
+      ],
+    })
+    expect(exactRes.mode).toBe('exact')
+    expect(exactRes.total).toBe(12)
+    expect(exactRes.offset).toBe(10)
+    expect(exactRes.candidates[0]?.snippet).toBe('...legacy.example.com...')
+    expect(RecallResponse.parse({ candidates: [] }).candidates).toEqual([])
 
     const turn = LifecycleEventRequest.parse({
       event: 'turn.end',

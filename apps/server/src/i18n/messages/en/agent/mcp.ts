@@ -4,7 +4,19 @@ export const enAgentMcpMessages = {
   'agent.mcp.getUnsupported': 'GET subscriptions are not supported',
   'agent.mcp.internalError': 'Internal server error; please try again later',
   'agent.mcp.searchEmpty': 'No relevant memories found.',
+  'agent.mcp.searchHybridLimitExceeded':
+    'limit cannot exceed {max} in hybrid mode (use mode: "exact" for larger pages)',
   'agent.mcp.deleted': 'Moved {id} to trash.',
+
+  'agent.mcp.exact.empty': 'No exact literal matches found for "{query}" (0 total).',
+  'agent.mcp.exact.hybridFallbackHint':
+    'Tip: no exact literal match found; for semantic or topic search, use the default mode: "hybrid".',
+  'agent.mcp.exact.outOfRange':
+    'Exact search matched {total} total; offset={offset} is past the end of results.',
+  'agent.mcp.exact.heading': '## Exact Matches ({total} total, showing {start}-{end})',
+  'agent.mcp.exact.snippetLine': '  Match: {snippet}',
+  'agent.mcp.exact.moreTip':
+    'Tip: {remaining} more matches available; pass `offset: {nextOffset}` for the next page.',
 
   'agent.mcp.bootMode.none': 'On-demand',
   'agent.mcp.bootMode.index': 'Index pinned',
@@ -115,14 +127,23 @@ export const enAgentMcpMessages = {
     'Temporary client identifier override (custom client names supported)',
 
   'agent.mcp.tool.search.desc':
-    'Recall memory leads via hybrid search (vector + weighted full-text + scope affinity + one-hop wiki links)',
-  'agent.mcp.tool.search.query': 'Search query or keywords',
-  'agent.mcp.tool.search.limit': 'Maximum results to return (default 10)',
-  'agent.mcp.tool.search.env': 'Temporary environment focus override, e.g. mac, win, linux',
+    'Search long-term memories. Always use the default mode="hybrid" (vector + weighted full-text + scope affinity + one-hop wiki links) for semantic, topic, or natural-language queries; switch to mode="exact" only for deterministic literal lookups with short keywords (short IDs, domains, IPs, code symbols, deprecated terms) with pagination—searching m-xxxxxx finds every memory referencing that ID even if the target was deleted',
+  'agent.mcp.tool.search.query':
+    'Search query or exact literal keyword (for mode="exact", pass a short literal term; ASCII queries must be at least 2 characters)',
+  'agent.mcp.tool.search.mode':
+    'Search mode: hybrid (default for semantic/topic recall) or exact (case-insensitive literal substring match for short IDs, domains, IPs, code symbols, or deprecated terms, with pagination)',
+  'agent.mcp.tool.search.limit':
+    'Maximum results to return (default 10; up to 30 in hybrid mode, up to 50 in exact mode)',
+  'agent.mcp.tool.search.offset':
+    'Pagination offset, effective only in mode="exact" (default 0, max 5000)',
+  'agent.mcp.tool.search.env':
+    'Environment filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode), e.g. mac, win, linux',
   'agent.mcp.tool.search.realm':
-    'Temporary realm focus override (affects ranking only; never widens API key authorization)',
-  'agent.mcp.tool.search.project': 'Temporary project focus override',
-  'agent.mcp.tool.search.runtime': 'Temporary client focus override',
+    'Realm filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode; never widens API key authorization)',
+  'agent.mcp.tool.search.project':
+    'Project filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
+  'agent.mcp.tool.search.runtime':
+    'Client filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
 
   'agent.mcp.tool.get.desc':
     'Read memory content, summary, update time, linked neighbors, and credential availability by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',
