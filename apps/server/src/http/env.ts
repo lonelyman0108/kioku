@@ -7,6 +7,7 @@ import type {
   StartupProblem,
 } from '@kioku/contracts'
 
+import type { AuditService } from '../audit/service'
 import type { SetupGate } from '../auth/setupCode'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
@@ -39,6 +40,7 @@ export interface Deps {
   jobs: Jobs | null
   modelCallRecorder?: ModelCallRecorder | null
   logger?: ServerLogger
+  audit?: AuditService
   setup?: SetupHost
 }
 

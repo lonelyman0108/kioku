@@ -16,6 +16,8 @@ export const MICROS = /^\d{1,18}$/
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
+export const BIGSERIAL_ID = /^[1-9]\d{0,18}$/
+
 export const INVALID_CURSOR = '翻页参数无效，请从第一页重新开始'
 
 export function invalidCursorMessage(locale: Locale = DEFAULT_LOCALE): string {

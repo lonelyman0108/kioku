@@ -8,6 +8,7 @@ import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 
+import { AuditService } from './audit/service'
 import { createSameOriginForCookies } from './auth/csrf'
 import { requireConsole } from './auth/middleware'
 import { CredentialService } from './credential/service'
@@ -28,6 +29,7 @@ import { isApiPath, mountWeb } from './http/web'
 import { getEnvDefaultLocale, loadInstanceLocale, localeOf, t, type ServerMessageKey } from './i18n'
 import { MemoryError } from './memory/errors'
 import { EntryService } from './memory/service'
+import { auditRoutes } from './routes/audit'
 import { authRoutes } from './routes/auth'
 import { credentialRoutes } from './routes/credentials'
 import { deviceRoutes } from './routes/device'
@@ -173,7 +175,8 @@ function finish(
 export function createApp(deps: Deps) {
   const logger = deps.logger ?? defaultAppLogger()
   const trustedProxies = deps.trustedProxies ?? 0
-  const effectiveDeps: Deps = deps.logger ? deps : { ...deps, logger }
+  const audit = deps.audit ?? new AuditService(deps.db, logger)
+  const effectiveDeps: Deps = { ...deps, logger, audit }
   const app = shell(() => loadInstanceLocale(deps.db), { logger, trustedProxies })
   const credentials = new CredentialService(deps.db, deps.masterKey)
   const entries = new EntryService(deps.db, deps.masterKey, credentials, deps.jobs)
@@ -184,6 +187,7 @@ export function createApp(deps: Deps) {
 
   // 控制台所有资源统一挂在 /v1/console/*，由单一会话中间件鉴权
   app.use('/v1/console/*', requireConsole(effectiveDeps))
+  app.route('/v1', auditRoutes(audit))
   app.route('/v1', memoryRoutes(entries, effectiveDeps))
   app.route('/v1', dreamRoutes(effectiveDeps, entries))
   app.route('/v1', credentialRoutes(effectiveDeps, credentials))

@@ -62,6 +62,7 @@ function makeCred(
     fieldMeta: [{ name: 'token', label: '访问令牌', secret: true }],
     tags,
     allowedRealms,
+    lastUsedAt: null,
     createdAt: '2026-11-01T00:00:00Z',
     updatedAt: '2026-11-01T00:00:00Z',
   }

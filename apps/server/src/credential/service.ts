@@ -62,6 +62,7 @@ function toMeta(row: CredentialRow): CredentialMeta {
     fieldMeta: row.fieldMeta,
     tags: row.tags,
     allowedRealms: row.allowedRealms,
+    lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }

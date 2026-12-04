@@ -19,6 +19,7 @@ const migration0009Path = fileURLToPath(
 const EXPECTED_TABLES = [
   'accounts',
   'api_keys',
+  'audit_logs',
   'credentials',
   'device_grants',
   'dream_suggestions',
@@ -44,7 +45,7 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     await database.close()
   })
 
-  it('迁移只创建 14 张核心表，且不启用行级安全', async () => {
+  it('迁移只创建 15 张核心表，且不启用行级安全', async () => {
     const tables = await database.db.execute<{ tablename: string; rowsecurity: boolean }>(
       sql`select tablename, rowsecurity from pg_tables where schemaname = 'public' order by tablename`,
     )
@@ -425,6 +426,46 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
         throw new Error('ROLLBACK_AFTER_ASSERT')
       }),
     ).rejects.toThrow('ROLLBACK_AFTER_ASSERT')
+  })
+
+  it('增量迁移 0010 新增了 audit_logs 窄表与 credentials.last_used_at 列', async () => {
+    const lastUsedCol = await database.db.execute<{ column_name: string; is_nullable: string }>(sql`
+      select column_name, is_nullable
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'credentials'
+        and column_name = 'last_used_at'
+    `)
+    expect([...lastUsedCol]).toEqual([{ column_name: 'last_used_at', is_nullable: 'YES' }])
+
+    const indexes = await database.db.execute<{ indexname: string }>(sql`
+      select indexname
+      from pg_indexes
+      where schemaname = 'public'
+        and tablename = 'audit_logs'
+      order by indexname
+    `)
+    expect([...indexes].map((r) => r.indexname)).toEqual([
+      'audit_logs_actor_key_created_idx',
+      'audit_logs_created_id_idx',
+      'audit_logs_pkey',
+      'audit_logs_target_created_idx',
+    ])
+
+    const checks = await database.db.execute<{ conname: string }>(sql`
+      select conname
+      from pg_constraint
+      where conrelid = 'public.audit_logs'::regclass
+        and contype = 'c'
+      order by conname
+    `)
+    expect([...checks].map((r) => r.conname)).toEqual([
+      'audit_logs_action_format',
+      'audit_logs_actor_type_check',
+      'audit_logs_category_check',
+      'audit_logs_outcome_check',
+      'audit_logs_target_type_check',
+    ])
   })
 
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {

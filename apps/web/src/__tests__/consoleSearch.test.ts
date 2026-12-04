@@ -20,6 +20,7 @@ function makeCred(
     fieldMeta: [{ name: 'value', label: '值', secret: true }],
     tags: [],
     allowedRealms: ['work'],
+    lastUsedAt: null,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
     ...overrides,
