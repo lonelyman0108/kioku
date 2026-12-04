@@ -11,9 +11,9 @@ import {
 import type { MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
-import { clientAddress } from '../http/clientIp'
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import type { AppEnv, Deps } from '../http/env'
-import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { extractBaseUrlHost } from '../http/redact'
 import { localeOf, t } from '../i18n'
@@ -79,23 +79,23 @@ const applyRoute = createRoute({
 
 export function transferRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   return router()
     .openapi(exportPostRoute, async (c) => {
       const body = c.req.valid('json')
       const exported = await exportTransferBundle(deps.db, deps.masterKey, body, localeOf(c))
-      deps.logger?.audit({
-        action: 'transfer.export',
+      await audit.recordFailOpen({
+        ...consoleAuditActor(c, trustedProxies),
         category: 'data',
+        action: 'transfer.export',
         outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
         targetType: 'transfer',
         targetId: 'export',
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
         meta: {
           format: body.format,
           includeCredentials: body.includeCredentials,
+          entryCount: exported.entryCount,
+          credentialCount: exported.credentialCount,
         },
       })
       c.header('Content-Type', exported.contentType)
@@ -117,6 +117,11 @@ export function transferRoutes(deps: Deps) {
     })
     .openapi(applyRoute, async (c) => {
       const body = c.req.valid('json')
+      const actor = consoleAuditActor(c, trustedProxies)
+      const loreHost =
+        body.source.kind === 'lore-url' ? extractBaseUrlHost(body.source.url) : undefined
+      const includeCredentialsRequested =
+        body.source.kind === 'kioku' && Boolean(body.source.includeCredentials)
       const result = await applyTransferImport(
         deps.db,
         deps.masterKey,
@@ -124,31 +129,29 @@ export function transferRoutes(deps: Deps) {
         body,
         c.req.raw.signal,
         localeOf(c),
+        (tx, summary) =>
+          audit.recordInTx(tx, {
+            ...actor,
+            category: 'data',
+            action: 'transfer.import',
+            outcome: 'ok',
+            targetType: 'transfer',
+            targetId: 'import',
+            meta: {
+              sourceKind: body.source.kind,
+              includeCredentials:
+                includeCredentialsRequested ||
+                summary.createdCredentials + summary.skippedCredentials > 0,
+              conflictStrategy: body.conflictStrategy,
+              ...(loreHost ? { loreHost } : {}),
+              createdEntries: summary.createdEntries,
+              reallocatedEntries: summary.reallocatedEntries,
+              skippedEntries: summary.skippedEntries,
+              createdCredentials: summary.createdCredentials,
+              skippedCredentials: summary.skippedCredentials,
+            },
+          }),
       )
-      const loreHost =
-        body.source.kind === 'lore-url' ? extractBaseUrlHost(body.source.url) : undefined
-      deps.logger?.audit({
-        action: 'transfer.import',
-        category: 'data',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'transfer',
-        targetId: 'import',
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          sourceKind: body.source.kind,
-          includeCredentials: result.createdCredentials + result.skippedCredentials > 0,
-          conflictStrategy: body.conflictStrategy,
-          ...(loreHost ? { loreHost } : {}),
-          createdEntries: result.createdEntries,
-          reallocatedEntries: result.reallocatedEntries,
-          skippedEntries: result.skippedEntries,
-          createdCredentials: result.createdCredentials,
-          skippedCredentials: result.skippedCredentials,
-        },
-      })
       c.header('Cache-Control', 'no-store')
       return c.json(result, 200)
     })

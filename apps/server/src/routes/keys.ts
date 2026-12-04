@@ -10,11 +10,11 @@ import {
 } from '@kioku/contracts'
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { generateApiKey } from '../auth/keys'
 import { apiKeys } from '../db/schema'
-import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
-import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
 
@@ -96,6 +96,7 @@ const deleteRoute = createRoute({
 
 export function keyRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   return router()
     .openapi(listRoute, async (c) => {
       const rows = await deps.db
@@ -107,88 +108,116 @@ export function keyRoutes(deps: Deps) {
     })
     .openapi(createRouteDef, async (c) => {
       const body = c.req.valid('json')
+      const actor = consoleAuditActor(c, trustedProxies)
       const generated = generateApiKey()
-      const [inserted] = await deps.db
-        .insert(apiKeys)
-        .values({
-          name: body.name,
-          runtimeFamily: body.runtimeFamily,
-          prefix: generated.prefix,
-          secretHash: generated.secretHash,
-          envs: body.envs,
-          allowedRealms: body.allowedRealms,
-          focusRealms: normalizeFocusRealms(body.focusRealms),
-          canWrite: body.canWrite,
-          canResolveCredentials: body.canResolveCredentials,
+      const { inserted, emitAudit } = await deps.db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(apiKeys)
+          .values({
+            name: body.name,
+            runtimeFamily: body.runtimeFamily,
+            prefix: generated.prefix,
+            secretHash: generated.secretHash,
+            envs: body.envs,
+            allowedRealms: body.allowedRealms,
+            focusRealms: normalizeFocusRealms(body.focusRealms),
+            canWrite: body.canWrite,
+            canResolveCredentials: body.canResolveCredentials,
+          })
+          .returning()
+        const emit = await audit.recordInTx(tx, {
+          ...actor,
+          category: 'key',
+          action: 'key.create',
+          outcome: 'ok',
+          targetType: 'api_key',
+          targetId: row!.prefix,
+          meta: {
+            keyId: row!.id,
+            name: row!.name,
+            runtimeFamily: row!.runtimeFamily,
+            allowedRealms: row!.allowedRealms,
+            canWrite: row!.canWrite,
+            canResolveCredentials: row!.canResolveCredentials,
+          },
         })
-        .returning()
-      deps.logger?.audit({
-        action: 'key.create',
-        category: 'key',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'api_key',
-        targetId: inserted!.prefix,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          keyId: inserted!.id,
-          name: inserted!.name,
-          runtimeFamily: inserted!.runtimeFamily,
-          allowedRealms: inserted!.allowedRealms,
-          canWrite: inserted!.canWrite,
-          canResolveCredentials: inserted!.canResolveCredentials,
-        },
+        return { inserted: row!, emitAudit: emit }
       })
+      emitAudit()
       c.header('Cache-Control', 'no-store')
-      return c.json({ key: generated.plaintext, item: toApiKeyView(inserted!) }, 201)
+      return c.json({ key: generated.plaintext, item: toApiKeyView(inserted) }, 201)
     })
     .openapi(updateRoute, async (c) => {
       const { id } = c.req.valid('param')
       const body = c.req.valid('json')
-      const [updated] = await deps.db
-        .update(apiKeys)
-        .set({
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.runtimeFamily !== undefined ? { runtimeFamily: body.runtimeFamily } : {}),
-          ...(body.envs !== undefined ? { envs: body.envs } : {}),
-          ...(body.allowedRealms !== undefined ? { allowedRealms: body.allowedRealms } : {}),
-          ...(body.focusRealms !== undefined
-            ? { focusRealms: normalizeFocusRealms(body.focusRealms) }
-            : {}),
-          ...(body.canWrite !== undefined ? { canWrite: body.canWrite } : {}),
-          ...(body.canResolveCredentials !== undefined
-            ? { canResolveCredentials: body.canResolveCredentials }
-            : {}),
+      const actor = consoleAuditActor(c, trustedProxies)
+      const result = await deps.db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select()
+          .from(apiKeys)
+          .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+          .for('update')
+        if (!existing) return null
+        const [updated] = await tx
+          .update(apiKeys)
+          .set({
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.runtimeFamily !== undefined ? { runtimeFamily: body.runtimeFamily } : {}),
+            ...(body.envs !== undefined ? { envs: body.envs } : {}),
+            ...(body.allowedRealms !== undefined ? { allowedRealms: body.allowedRealms } : {}),
+            ...(body.focusRealms !== undefined
+              ? { focusRealms: normalizeFocusRealms(body.focusRealms) }
+              : {}),
+            ...(body.canWrite !== undefined ? { canWrite: body.canWrite } : {}),
+            ...(body.canResolveCredentials !== undefined
+              ? { canResolveCredentials: body.canResolveCredentials }
+              : {}),
+          })
+          .where(eq(apiKeys.id, existing.id))
+          .returning()
+        if (!updated) return null
+        const realmsChanged =
+          JSON.stringify(existing.allowedRealms) !== JSON.stringify(updated.allowedRealms)
+        const canWriteChanged = existing.canWrite !== updated.canWrite
+        const canResolveChanged = existing.canResolveCredentials !== updated.canResolveCredentials
+        const emit = await audit.recordInTx(tx, {
+          ...actor,
+          category: 'key',
+          action: 'key.update',
+          outcome: 'ok',
+          targetType: 'api_key',
+          targetId: updated.prefix,
+          meta: {
+            keyId: updated.id,
+            name: updated.name,
+            changedFields: Object.keys(body),
+            ...(realmsChanged
+              ? {
+                  prevAllowedRealms: existing.allowedRealms,
+                  nextAllowedRealms: updated.allowedRealms,
+                }
+              : {}),
+            ...(canWriteChanged
+              ? { prevCanWrite: existing.canWrite, nextCanWrite: updated.canWrite }
+              : {}),
+            ...(canResolveChanged
+              ? {
+                  prevCanResolveCredentials: existing.canResolveCredentials,
+                  nextCanResolveCredentials: updated.canResolveCredentials,
+                }
+              : {}),
+          },
         })
-        .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
-        .returning()
-      if (!updated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
-      deps.logger?.audit({
-        action: 'key.update',
-        category: 'key',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'api_key',
-        targetId: updated.prefix,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          keyId: updated.id,
-          name: updated.name,
-          changedFields: Object.keys(body),
-          allowedRealms: updated.allowedRealms,
-          canWrite: updated.canWrite,
-          canResolveCredentials: updated.canResolveCredentials,
-        },
+        return { updated, emitAudit: emit }
       })
-      return c.json(toApiKeyView(updated), 200)
+      if (!result) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      result.emitAudit()
+      return c.json(toApiKeyView(result.updated), 200)
     })
     .openapi(rotateRoute, async (c) => {
       const { id } = c.req.valid('param')
       const body = c.req.valid('json')
+      const actor = consoleAuditActor(c, trustedProxies)
       const rotated = await deps.db.transaction(async (tx) => {
         const [existing] = await tx
           .select()
@@ -215,56 +244,57 @@ export function keyRoutes(deps: Deps) {
             canResolveCredentials: existing.canResolveCredentials,
           })
           .returning()
+        const item = toApiKeyView(inserted!)
+        const emit = await audit.recordInTx(tx, {
+          ...actor,
+          category: 'key',
+          action: 'key.rotate',
+          outcome: 'ok',
+          targetType: 'api_key',
+          targetId: item.prefix,
+          meta: {
+            keyId: item.id,
+            oldKeyId: existing.id,
+            oldPrefix: existing.prefix,
+            name: item.name,
+          },
+        })
         return {
-          oldKeyId: existing.id,
-          oldPrefix: existing.prefix,
           key: generated.plaintext,
-          item: toApiKeyView(inserted!),
+          item,
+          emitAudit: emit,
         }
       })
       if (!rotated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
-      deps.logger?.audit({
-        action: 'key.rotate',
-        category: 'key',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'api_key',
-        targetId: rotated.item.prefix,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          keyId: rotated.item.id,
-          oldKeyId: rotated.oldKeyId,
-          oldPrefix: rotated.oldPrefix,
-          name: rotated.item.name,
-        },
-      })
+      rotated.emitAudit()
       c.header('Cache-Control', 'no-store')
       return c.json({ key: rotated.key, item: rotated.item }, 200)
     })
     .openapi(deleteRoute, async (c) => {
       const { id } = c.req.valid('param')
-      const revoked = await deps.db
-        .update(apiKeys)
-        .set({ revokedAt: sql`now()` })
-        .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
-        .returning({ id: apiKeys.id, prefix: apiKeys.prefix, name: apiKeys.name })
-      if (!revoked.length) {
+      const actor = consoleAuditActor(c, trustedProxies)
+      const revoked = await deps.db.transaction(async (tx) => {
+        const rows = await tx
+          .update(apiKeys)
+          .set({ revokedAt: sql`now()` })
+          .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+          .returning({ id: apiKeys.id, prefix: apiKeys.prefix, name: apiKeys.name })
+        if (!rows.length) return null
+        const emit = await audit.recordInTx(tx, {
+          ...actor,
+          category: 'key',
+          action: 'key.revoke',
+          outcome: 'ok',
+          targetType: 'api_key',
+          targetId: rows[0]!.prefix,
+          meta: { keyId: rows[0]!.id, name: rows[0]!.name },
+        })
+        return { emitAudit: emit }
+      })
+      if (!revoked) {
         return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
       }
-      deps.logger?.audit({
-        action: 'key.revoke',
-        category: 'key',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'api_key',
-        targetId: revoked[0]!.prefix,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: { keyId: revoked[0]!.id, name: revoked[0]!.name },
-      })
+      revoked.emitAudit()
       return c.body(null, 204)
     })
 }

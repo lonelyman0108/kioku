@@ -11,6 +11,8 @@ import {
 import { and, desc, eq, ne } from 'drizzle-orm'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import {
   DEVICE_COOKIE,
   DEVICE_COOKIE_PATH,
@@ -185,6 +187,7 @@ async function verifyGuarded(options: {
 export function authRoutes(deps: Deps) {
   const app = router()
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
 
   app.openapi(loginRoute, async (c) => {
     const locale = localeOf(c)
@@ -251,23 +254,28 @@ export function authRoutes(deps: Deps) {
     }
 
     const ip = clientAddress(c, trustedProxies)
+    const reqId = requestIdOf(c)
     const userAgent = truncateUserAgent(c.req.header('user-agent'))
-    const { token: sessionToken, sessionId } = await createSession(deps.db, account.id, {
-      clientAddress: ip,
-      userAgent,
+    const { token: sessionToken, emitAudit } = await deps.db.transaction(async (tx) => {
+      const created = await createSession(tx, account.id, {
+        clientAddress: ip,
+        userAgent,
+      })
+      const emit = await audit.recordInTx(tx, {
+        actorType: 'console',
+        actorId: created.sessionId,
+        category: 'auth',
+        action: 'auth.login',
+        outcome: 'ok',
+        targetType: 'session',
+        targetId: created.sessionId,
+        clientIp: ip,
+        reqId,
+        meta: { trustedDevice, ...(userAgent ? { userAgent } : {}) },
+      })
+      return { token: created.token, emitAudit: emit }
     })
-    deps.logger?.audit({
-      action: 'auth.login',
-      category: 'auth',
-      outcome: 'ok',
-      actorType: 'console',
-      actorId: sessionId,
-      targetType: 'session',
-      targetId: sessionId,
-      ip,
-      reqId: requestIdOf(c),
-      meta: { trustedDevice, ...(userAgent ? { userAgent } : {}) },
-    })
+    emitAudit()
     setCookie(c, SESSION_COOKIE, sessionToken, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -362,48 +370,40 @@ export function authRoutes(deps: Deps) {
       trustedDevice,
       locale,
     })
+    const actor = consoleAuditActor(c, trustedProxies)
     if (verdict.status === 'limited') {
-      deps.logger?.audit({
-        action: 'auth.password_change',
+      await audit.recordFailOpen({
+        ...actor,
         category: 'auth',
+        action: 'auth.password_change',
         outcome: 'denied',
-        actorType: 'console',
-        actorId: sessionId,
         targetType: 'account',
         targetId: accountId,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
         meta: { reason: 'rate_limited' },
       })
       c.header('Retry-After', String(verdict.retryAfterSeconds))
       return c.json({ error: t(locale, 'auth.tooManyPasswordAttempts') }, 429)
     }
     if (verdict.status === 'busy') {
-      deps.logger?.audit({
-        action: 'auth.password_change',
+      await audit.recordFailOpen({
+        ...actor,
         category: 'auth',
+        action: 'auth.password_change',
         outcome: 'denied',
-        actorType: 'console',
-        actorId: sessionId,
         targetType: 'account',
         targetId: accountId,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
         meta: { reason: 'password_gate_busy' },
       })
       return c.json({ error: verdict.message }, 429)
     }
     if (verdict.status === 'failed') {
-      deps.logger?.audit({
-        action: 'auth.password_change',
+      await audit.recordFailOpen({
+        ...actor,
         category: 'auth',
+        action: 'auth.password_change',
         outcome: 'denied',
-        actorType: 'console',
-        actorId: sessionId,
         targetType: 'account',
         targetId: accountId,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
         meta: { reason: 'invalid_current_password' },
       })
       return c.json({ error: t(locale, 'auth.invalidCurrentPassword') }, 401)
@@ -414,42 +414,36 @@ export function authRoutes(deps: Deps) {
       nextHash = await withPasswordGate(gateClient, () => hashPassword(newPassword), { locale })
     } catch (err) {
       if (err instanceof PasswordGateBusy) {
-        deps.logger?.audit({
-          action: 'auth.password_change',
+        await audit.recordFailOpen({
+          ...actor,
           category: 'auth',
+          action: 'auth.password_change',
           outcome: 'denied',
-          actorType: 'console',
-          actorId: sessionId,
           targetType: 'account',
           targetId: accountId,
-          ip: clientAddress(c, trustedProxies),
-          reqId: requestIdOf(c),
           meta: { reason: 'password_gate_busy' },
         })
         return c.json({ error: err.message }, 429)
       }
       throw err
     }
-    const revokedOtherSessions = await deps.db.transaction(async (tx) => {
+    const emitAudit = await deps.db.transaction(async (tx) => {
       await tx.update(accounts).set({ passwordHash: nextHash }).where(eq(accounts.id, accountId))
       const removed = await tx
         .delete(sessions)
         .where(and(eq(sessions.accountId, accountId), ne(sessions.id, sessionId)))
         .returning({ id: sessions.id })
-      return removed.length
+      return audit.recordInTx(tx, {
+        ...actor,
+        category: 'auth',
+        action: 'auth.password_change',
+        outcome: 'ok',
+        targetType: 'account',
+        targetId: accountId,
+        meta: { revokedOtherSessions: removed.length },
+      })
     })
-    deps.logger?.audit({
-      action: 'auth.password_change',
-      category: 'auth',
-      outcome: 'ok',
-      actorType: 'console',
-      actorId: sessionId,
-      targetType: 'account',
-      targetId: accountId,
-      ip: clientAddress(c, trustedProxies),
-      reqId: requestIdOf(c),
-      meta: { revokedOtherSessions },
-    })
+    emitAudit()
 
     const deviceToken = await issueDeviceToken(deps.db, { id: accountId, passwordHash: nextHash })
     setCookie(c, DEVICE_COOKIE, deviceToken, {
@@ -489,27 +483,30 @@ export function authRoutes(deps: Deps) {
   app.openapi(deleteSessionRoute, async (c) => {
     const { accountId, sessionId } = c.get('console')
     const { id } = c.req.valid('param')
-    const deleted = await deps.db
-      .delete(sessions)
-      .where(and(eq(sessions.id, id), eq(sessions.accountId, accountId)))
-      .returning({ id: sessions.id, clientAddress: sessions.clientAddress })
-    if (!deleted.length) return c.json({ error: t(localeOf(c), 'auth.sessionNotFound') }, 404)
-    if (id === sessionId) deleteCookie(c, SESSION_COOKIE, { path: '/' })
-    deps.logger?.audit({
-      action: 'auth.session_revoke',
-      category: 'auth',
-      outcome: 'ok',
-      actorType: 'console',
-      actorId: sessionId,
-      targetType: 'session',
-      targetId: id,
-      ip: clientAddress(c, trustedProxies),
-      reqId: requestIdOf(c),
-      meta: {
-        selfRevoke: id === sessionId,
-        revokedClientAddress: deleted[0]?.clientAddress ?? null,
-      },
+    const actor = consoleAuditActor(c, trustedProxies)
+    const revoked = await deps.db.transaction(async (tx) => {
+      const deleted = await tx
+        .delete(sessions)
+        .where(and(eq(sessions.id, id), eq(sessions.accountId, accountId)))
+        .returning({ id: sessions.id, clientAddress: sessions.clientAddress })
+      if (!deleted.length) return null
+      const emit = await audit.recordInTx(tx, {
+        ...actor,
+        category: 'auth',
+        action: 'auth.session_revoke',
+        outcome: 'ok',
+        targetType: 'session',
+        targetId: id,
+        meta: {
+          selfRevoke: id === sessionId,
+          revokedClientAddress: deleted[0]?.clientAddress ?? null,
+        },
+      })
+      return { emit }
     })
+    if (!revoked) return c.json({ error: t(localeOf(c), 'auth.sessionNotFound') }, 404)
+    revoked.emit()
+    if (id === sessionId) deleteCookie(c, SESSION_COOKIE, { path: '/' })
     return c.body(null, 204)
   })
 

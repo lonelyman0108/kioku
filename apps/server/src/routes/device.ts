@@ -21,6 +21,8 @@ import {
 } from '@kioku/contracts'
 import { and, count, eq, gt, sql } from 'drizzle-orm'
 
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { generateApiKey } from '../auth/keys'
 import { requireConsole } from '../auth/middleware'
 import type { Tx } from '../db/client'
@@ -136,6 +138,7 @@ async function pendingGrant(tx: Tx, userCode: string) {
 export function deviceRoutes(deps: Deps) {
   const app = router()
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   app.use('/device/grants/*', requireConsole(deps))
 
   app.openapi(authorizeRoute, async (c) => {
@@ -240,6 +243,8 @@ export function deviceRoutes(deps: Deps) {
 
   app.openapi(tokenRoute, async (c) => {
     const deviceHash = hash(c.req.valid('json').deviceCode)
+    const claimIp = clientAddress(c, trustedProxies)
+    const reqId = requestIdOf(c)
     const outcome = await deps.db.transaction(async (tx) => {
       const [row] = await tx
         .select({
@@ -270,13 +275,14 @@ export function deviceRoutes(deps: Deps) {
         return { kind: 'pending' as const }
       }
 
-      // 已确认：在此事务内惰性签发 api_keys 并立即删除授权申请（一次性取走）
+      // 已确认：在此事务内惰性签发 api_keys、删除授权申请并同步写入安全审计
       const selections = grant.selections ?? []
       const envs = grant.envs ?? []
       const allowedRealms = grant.allowedRealms ?? null
       const focusRealms = grant.focusRealms ?? null
       const canWrite = grant.canWrite ?? true
       const canResolveCredentials = grant.canResolveCredentials ?? false
+      const ipMismatch = Boolean(grant.clientAddress && claimIp && grant.clientAddress !== claimIp)
 
       await tx.delete(deviceGrants).where(eq(deviceGrants.id, grant.id))
 
@@ -298,19 +304,34 @@ export function deviceRoutes(deps: Deps) {
             canResolveCredentials,
           })
           .returning({ id: apiKeys.id })
+        const issuedKeys = [
+          {
+            id: inserted!.id,
+            prefix: generated.prefix,
+            name: chosen.keyName,
+            runtimeFamily: chosen.runtimeFamily,
+          },
+        ]
+        const emitAudit = await audit.recordInTx(tx, {
+          actorType: 'anonymous',
+          category: 'auth',
+          action: 'device.claim',
+          outcome: 'ok',
+          targetType: 'device_grant',
+          targetId: grant.id,
+          clientIp: claimIp,
+          reqId,
+          meta: {
+            requestIp: grant.clientAddress,
+            claimIp,
+            ipMismatch,
+            issuedKeys,
+            skippedPlatforms: [],
+          },
+        })
         return {
           kind: 'approved_single' as const,
-          grantId: grant.id,
-          requestIp: grant.clientAddress,
-          issuedKeys: [
-            {
-              id: inserted!.id,
-              prefix: generated.prefix,
-              name: chosen.keyName,
-              runtimeFamily: chosen.runtimeFamily,
-            },
-          ],
-          skippedPlatforms: [] as string[],
+          emitAudit,
           key: generated.plaintext,
           client: {
             slug: chosen.runtimeFamily,
@@ -361,25 +382,38 @@ export function deviceRoutes(deps: Deps) {
           },
         })
       }
+      const emitAudit = await audit.recordInTx(tx, {
+        actorType: 'anonymous',
+        category: 'auth',
+        action: 'device.claim',
+        outcome: 'ok',
+        targetType: 'device_grant',
+        targetId: grant.id,
+        clientIp: claimIp,
+        reqId,
+        meta: {
+          requestIp: grant.clientAddress,
+          claimIp,
+          ipMismatch,
+          issuedKeys,
+          skippedPlatforms,
+        },
+      })
       return {
         kind: 'approved_multi' as const,
-        grantId: grant.id,
-        requestIp: grant.clientAddress,
-        issuedKeys,
-        skippedPlatforms,
+        emitAudit,
         keys: issued,
       }
     })
 
-    const claimIp = clientAddress(c, trustedProxies)
     if (outcome.kind === 'slow') {
-      deps.logger?.audit({
+      audit.logOnly({
         action: 'device.poll_rejected',
         category: 'auth',
         outcome: 'denied',
         actorType: 'anonymous',
         ip: claimIp,
-        reqId: requestIdOf(c),
+        reqId,
         meta: { reason: 'poll_too_frequent' },
       })
       return c.json({ error: t(localeOf(c), 'device.pollTooFrequent') }, 429)
@@ -391,23 +425,7 @@ export function deviceRoutes(deps: Deps) {
       return c.json({ status: 'pending' as const }, 200)
     }
 
-    deps.logger?.audit({
-      action: 'device.claim',
-      category: 'auth',
-      outcome: 'ok',
-      actorType: 'anonymous',
-      targetType: 'device_grant',
-      targetId: outcome.grantId,
-      ip: claimIp,
-      reqId: requestIdOf(c),
-      meta: {
-        requestIp: outcome.requestIp,
-        claimIp,
-        ipMismatch: Boolean(outcome.requestIp && claimIp && outcome.requestIp !== claimIp),
-        issuedKeys: outcome.issuedKeys,
-        skippedPlatforms: outcome.skippedPlatforms,
-      },
-    })
+    outcome.emitAudit()
     c.header('Cache-Control', 'no-store')
     if (outcome.kind === 'approved_single') {
       return c.json({ status: 'approved' as const, key: outcome.key, client: outcome.client }, 200)
@@ -444,6 +462,7 @@ export function deviceRoutes(deps: Deps) {
   app.openapi(approveRoute, async (c) => {
     const locale = localeOf(c)
     const body = c.req.valid('json')
+    const actor = consoleAuditActor(c, trustedProxies)
     const result = await deps.db.transaction(async (tx) => {
       const grant = await pendingGrant(tx, body.userCode)
       if (!grant) {
@@ -496,11 +515,27 @@ export function deviceRoutes(deps: Deps) {
         })
         .where(eq(deviceGrants.id, grant.id))
 
+      const emitAudit = await audit.recordInTx(tx, {
+        ...actor,
+        category: 'auth',
+        action: 'device.approve',
+        outcome: 'ok',
+        targetType: 'device_grant',
+        targetId: grant.id,
+        meta: {
+          requestIp: grant.clientAddress,
+          ...(grant.clientName ? { clientName: grant.clientName } : {}),
+          platforms: approvedItems.map((item) => item.runtimeFamily),
+          keyNames: approvedItems.map((item) => item.keyName),
+          allowedRealms: body.allowedRealms,
+          canWrite: body.canWrite,
+          canResolveCredentials: body.canResolveCredentials,
+        },
+      })
+
       return {
         status: 200 as const,
-        grantId: grant.id,
-        requestIp: grant.clientAddress,
-        clientName: grant.clientName,
+        emitAudit,
         items: approvedItems,
       }
     })
@@ -508,26 +543,7 @@ export function deviceRoutes(deps: Deps) {
     if (result.status !== 200) {
       return c.json({ error: result.error }, result.status)
     }
-    deps.logger?.audit({
-      action: 'device.approve',
-      category: 'auth',
-      outcome: 'ok',
-      actorType: 'console',
-      actorId: c.get('console').sessionId,
-      targetType: 'device_grant',
-      targetId: result.grantId,
-      ip: clientAddress(c, trustedProxies),
-      reqId: requestIdOf(c),
-      meta: {
-        requestIp: result.requestIp,
-        ...(result.clientName ? { clientName: result.clientName } : {}),
-        platforms: result.items.map((item) => item.runtimeFamily),
-        keyNames: result.items.map((item) => item.keyName),
-        allowedRealms: body.allowedRealms,
-        canWrite: body.canWrite,
-        canResolveCredentials: body.canResolveCredentials,
-      },
-    })
+    result.emitAudit()
     return c.json({ items: result.items }, 200)
   })
 
