@@ -185,6 +185,13 @@ describe('MCP 三语本地化支持', () => {
       for (const tool of tools) {
         expect(tool.description?.trim().length).toBeGreaterThan(10)
         toolDescsByLocale[locale].set(tool.name, tool.description ?? '')
+        if (tool.name === 'kioku_search') {
+          expect(tool.description).toContain('hybrid')
+          expect(tool.description).toContain('exact')
+          expect(tool.description).toContain('m-xxxxxx')
+          expect(tool.inputSchema?.properties?.mode?.description).toBeTruthy()
+          expect(tool.inputSchema?.properties?.offset?.description).toBeTruthy()
+        }
         if (locale === 'en') {
           expect(tool.description).not.toMatch(/[\u4e00-\u9fff]/)
           for (const prop of Object.values(tool.inputSchema?.properties ?? {})) {

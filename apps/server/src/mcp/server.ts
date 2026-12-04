@@ -16,8 +16,12 @@ import {
   ENTRY_TITLE_NEW_MAX,
   extractMarkdownOutline,
   extractMarkdownSection,
+  extractProjectSlugs,
   formatFirstIssue,
   normalizeProjectSlug,
+  RECALL_EXACT_OFFSET_MAX,
+  RECALL_LIMIT_MAX,
+  RECALL_MODES,
   SCENE_TAGS_MAX,
   stripDuplicateLeadingHeading,
   TOPICS_MAX,
@@ -32,9 +36,10 @@ import { logInternalError } from '../db/client'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { t } from '../i18n'
 import { getGuidance } from '../lifecycle/lifecycle'
-import { MemoryError } from '../memory/errors'
+import { localizedMemoryError, MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
 import { compileBoot, formatBootBlock, formatSummaryBlock } from '../recall/boot'
+import { DEFAULT_EXACT_SEARCH_LIMIT, exactSearchEntries } from '../recall/exactSearch'
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import { VERSION } from '../version'
 import {
@@ -42,6 +47,7 @@ import {
   formatCredentialMetadataList,
   formatEntryDetail,
   formatEntryHistory,
+  formatExactSearchResponse,
   getToolInternalError,
 } from './format'
 
@@ -116,6 +122,8 @@ const McpTopicList = z.array(z.string().min(1).max(64)).max(TOPICS_MAX)
 const McpEntryKind = z.enum(ENTRY_KINDS)
 const McpBootMode = z.enum(BOOT_MODES)
 const McpGroupBy = z.enum(BROWSE_GROUP_BY)
+const McpRecallMode = z.enum(RECALL_MODES)
+const MCP_HYBRID_SEARCH_LIMIT_MAX = 30
 
 function buildMcpPatchSchema(locale: Locale) {
   return z.object({
@@ -194,13 +202,21 @@ export function createKiokuMcpServer(
       annotations: { readOnlyHint: true },
       inputSchema: {
         query: z.string().min(1).max(2000).describe(t(locale, 'agent.mcp.tool.search.query')),
+        mode: McpRecallMode.optional().describe(t(locale, 'agent.mcp.tool.search.mode')),
         limit: z
           .number()
           .int()
           .min(1)
-          .max(30)
+          .max(RECALL_LIMIT_MAX)
           .optional()
           .describe(t(locale, 'agent.mcp.tool.search.limit')),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .max(RECALL_EXACT_OFFSET_MAX)
+          .optional()
+          .describe(t(locale, 'agent.mcp.tool.search.offset')),
         env: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.env')),
         realm: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.realm')),
         project: z.string().max(64).optional().describe(t(locale, 'agent.mcp.tool.search.project')),
@@ -211,6 +227,38 @@ export function createKiokuMcpServer(
       runTool(
         'kioku_search',
         async () => {
+          const mode = args.mode ?? 'hybrid'
+          if (mode === 'exact') {
+            const limit = args.limit ?? DEFAULT_EXACT_SEARCH_LIMIT
+            const offset = args.offset ?? 0
+            const result = await exactSearchEntries(deps.db, key, args.query, {
+              limit,
+              offset,
+              filters: {
+                ...(args.env !== undefined ? { envs: [args.env] } : {}),
+                ...(args.realm !== undefined ? { realms: [args.realm] } : {}),
+                ...(args.project !== undefined
+                  ? { projects: extractProjectSlugs(args.project) }
+                  : {}),
+                ...(args.runtime !== undefined ? { runtimes: [args.runtime] } : {}),
+              },
+              locale,
+            })
+            return {
+              text: formatExactSearchResponse(result, { query: args.query, locale }),
+              structuredContent: {
+                mode: 'exact',
+                total: result.total,
+                offset: result.offset,
+                candidates: result.candidates,
+              },
+            }
+          }
+          if (args.limit !== undefined && args.limit > MCP_HYBRID_SEARCH_LIMIT_MAX) {
+            throw localizedMemoryError(400, locale, 'agent.mcp.searchHybridLimitExceeded', {
+              max: MCP_HYBRID_SEARCH_LIMIT_MAX,
+            })
+          }
           const focus = synthesizeFocus(key, {
             env: args.env,
             realm: args.realm,

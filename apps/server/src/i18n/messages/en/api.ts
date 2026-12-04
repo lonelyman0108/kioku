@@ -440,6 +440,9 @@ export const enApiMessages = {
   'transfer.mdMetaDisclosure': 'Recall hint: {text}',
   'transfer.mdMetaValidTo': 'Valid until: {date}',
 
+  'recall.exactQueryEmpty': 'Exact search query cannot be empty',
+  'recall.exactQueryTooShort': 'Exact search requires at least 2 characters for ASCII queries',
+
   'runtime.setupCodeSource': '(from KIOKU_SETUP_CODE) ',
   'runtime.setupCodeBanner':
     '==================== Kioku Setup Code: {code} {source}====================',
