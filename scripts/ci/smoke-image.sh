@@ -17,7 +17,7 @@ case "${1:-}" in
     exec scripts/ci/background.sh start image "$0" --build
     ;;
   --build)
-    # 后台构建时，后面的步骤还在往工作区里写东西（node_modules、生成的类型声明、.venv），BuildKit 到
+    # 后台构建时，后面的步骤还在往工作区里写东西（node_modules、生成的类型声明），BuildKit 到
     # COPY . . 时才读上下文，可能读进写了一半的文件。所以上下文用 git archive 打包的已跟踪文件，和这次要测的提交一致
     git archive --format=tar HEAD | docker build --progress=plain -t "$image" -
     exit 0
@@ -66,7 +66,7 @@ for _ in $(seq 1 60); do
     curl -fsS "$base/" | grep -q '<title>Kioku</title>' || fail "首页不是管理界面"
     status=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/v1/setup" \
       -H 'content-type: application/json' \
-      -d '{"setupCode":"'"$setup_code"'","username":"smoke","displayName":"Smoke","password":"correct horse battery","spaceName":"smoke"}')
+      -d '{"setupCode":"'"$setup_code"'","username":"smoke","displayName":"Smoke","password":"correct horse battery"}')
     [ "$status" = 201 ] || fail "初始化接口返回 $status"
     echo "镜像冒烟测试通过"
     exit 0
