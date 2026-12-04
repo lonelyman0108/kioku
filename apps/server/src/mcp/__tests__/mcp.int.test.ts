@@ -299,8 +299,9 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     }
     const credsText = credsResult.content[0]!.text
     expect(credsText).toContain('work-token')
-    expect(credsText).toContain('prod-pg')
-    expect(credsText).toContain('数据库连接')
+    expect(credsText).toContain('`prod-pg`（生产主库）')
+    expect(credsText).not.toContain('数据库连接')
+    expect(credsText).not.toContain('通用单值')
     expect(credsText).toContain('`url`（机密，默认）')
     expect(credsText).toContain('`host`（明文）')
     expect(credsText).toContain('`password`（机密）')

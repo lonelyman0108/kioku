@@ -279,10 +279,9 @@ function lintBootWarnings(
   content: string,
   summary: string,
   bootMode: BootMode,
-  sc: SceneScopeValue,
   onlyOversized = false,
 ) {
-  return lintEntryHygiene({ title, content, summary, bootMode, ...sc })
+  return lintEntryHygiene({ title, content, summary, bootMode })
     .filter((w) =>
       onlyOversized
         ? w.code === 'pinned_oversized'
@@ -413,7 +412,7 @@ const isDeleted = computed(() => Boolean(entry.value?.deletedAt))
 const secretMatches = computed(() => (mode.value === 'edit' ? findSecretMatches(form.content) : []))
 const editBootWarnings = computed(() =>
   mode.value === 'edit' && entry.value?.kind === 'entry'
-    ? lintBootWarnings(form.title, form.content, form.summary, form.bootMode, scope.value)
+    ? lintBootWarnings(form.title, form.content, form.summary, form.bootMode)
     : [],
 )
 const titleHint = computed(() =>
@@ -678,13 +677,7 @@ watch(pinPopoverOpen, (visible) => {
 
 const pinDraftWarnings = computed(() =>
   pinPopoverOpen.value && entry.value
-    ? lintBootWarnings(
-        entry.value.title,
-        entry.value.content,
-        pinDraft.summary,
-        pinDraft.bootMode,
-        pinDraft.scope,
-      )
+    ? lintBootWarnings(entry.value.title, entry.value.content, pinDraft.summary, pinDraft.bootMode)
     : [],
 )
 
@@ -764,7 +757,6 @@ const scopeDraftWarnings = computed(() =>
         entry.value.content,
         entry.value.summary ?? '',
         effectiveBootMode(entry.value),
-        scopeDraft.value,
         true,
       )
     : [],

@@ -53,8 +53,6 @@ function makeFakeJobs(): { jobs: Jobs; enqueued: DreamEnqueueOptions[] } {
         runId: id,
       }
     },
-    isDreamRunning: async () => false,
-    enqueueCleanup: async () => true,
   }
   return { jobs, enqueued }
 }

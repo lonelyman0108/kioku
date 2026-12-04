@@ -4,15 +4,13 @@ import {
   CREDENTIAL_KINDS,
   CREDENTIAL_TEMPLATES,
   CreateCredentialRequest,
-  defaultFieldMetaForKind,
   defaultPrimaryFieldForKind,
-  getCredentialTemplate,
   RevealCredentialRequest,
   RevealCredentialResponse,
 } from '../credentials'
 
 describe('credential contracts and templates', () => {
-  it('exposes all five templates with expected default primary fields and returns fresh copies', () => {
+  it('exposes all five templates with expected default primary fields', () => {
     expect(CREDENTIAL_KINDS).toEqual(['secret', 'login', 'api', 'database', 'ssh'])
     expect(defaultPrimaryFieldForKind('secret')).toBe('value')
     expect(defaultPrimaryFieldForKind('login')).toBe('password')
@@ -21,13 +19,13 @@ describe('credential contracts and templates', () => {
     expect(defaultPrimaryFieldForKind('ssh')).toBe('private_key')
 
     for (const kind of CREDENTIAL_KINDS) {
-      const tpl = getCredentialTemplate(kind)
-      expect(tpl).toBe(CREDENTIAL_TEMPLATES[kind])
+      const tpl = CREDENTIAL_TEMPLATES[kind]
       expect(tpl.fields.some((f) => f.name === tpl.defaultPrimaryField)).toBe(true)
     }
 
-    const dbFields = defaultFieldMetaForKind('database')
-    expect(dbFields.map((f) => `${f.name}:${f.secret ? 'secret' : 'plain'}`)).toEqual([
+    expect(
+      CREDENTIAL_TEMPLATES.database.fields.map((f) => `${f.name}:${f.secret ? 'secret' : 'plain'}`),
+    ).toEqual([
       'url:secret',
       'host:plain',
       'port:plain',
@@ -35,8 +33,6 @@ describe('credential contracts and templates', () => {
       'username:plain',
       'password:secret',
     ])
-    dbFields[0]!.secret = false
-    expect(CREDENTIAL_TEMPLATES.database.fields[0]!.secret).toBe(true)
   })
 
   it('validates both composite and legacy CreateCredentialRequest payloads', () => {
@@ -84,12 +80,12 @@ describe('credential contracts and templates', () => {
 
   it('validates controlled reveal request and response shapes', () => {
     expect(RevealCredentialRequest.safeParse({}).success).toBe(true)
-    expect(RevealCredentialRequest.safeParse({ scope: 'plain' }).success).toBe(true)
     expect(RevealCredentialRequest.safeParse({ scope: 'all' }).success).toBe(true)
+    expect(RevealCredentialRequest.safeParse({ scope: 'plain' }).success).toBe(false)
     expect(RevealCredentialRequest.safeParse({ field: 'password' }).success).toBe(true)
-    expect(RevealCredentialRequest.safeParse({ scope: 'plain', field: 'host' }).success).toBe(false)
+    expect(RevealCredentialRequest.safeParse({ scope: 'all', field: 'host' }).success).toBe(false)
     // 严格拒绝未知键名，防止拼写错误静默降级为全量解密
-    expect(RevealCredentialRequest.safeParse({ scpoe: 'plain' }).success).toBe(false)
+    expect(RevealCredentialRequest.safeParse({ scpoe: 'all' }).success).toBe(false)
 
     expect(
       RevealCredentialResponse.safeParse({ value: 'sec', fields: { value: 'sec' } }).success,

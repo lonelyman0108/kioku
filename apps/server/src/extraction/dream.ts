@@ -339,7 +339,7 @@ export interface RunDreamOptions {
   locale?: Locale | undefined
 }
 
-// 当词条所有卫生问题均可由确定性规则修复、且概要/触发场景/标题/主题/正文结构已完备时，零模型生成待确认建议
+// 当记忆所有结构问题均可由确定性规则修复、且概要/触发场景/标题/主题/正文结构已完备时，零模型生成待确认建议
 export function tryBuildDeterministicTidyProposal(
   row: TidyCandidateRow,
   slugIndex: ReadonlyMap<string, TargetEntry>,
@@ -486,7 +486,7 @@ function formatRunFailures(
   }).slice(0, 400)
 }
 
-// 统一后台整理：standard 扫描增量变动；tidy 并发规范单条结构；cross_memory 执行四阶段跨记忆查重、补双链与常驻巡检
+// 统一后台整理：standard 扫描增量变动；tidy 并发规范单条结构；cross_memory 执行四阶段跨记忆查重、重复偏好拾遗、摘要与事实对账、补双链与常驻巡检
 export async function runDream(
   db: Db,
   masterKey: MasterKey | null,
@@ -709,7 +709,7 @@ export async function runDream(
                   { forceRegenerate: forceTidy },
                 )
                 if (insertedId) totalSuggested++
-                // 仅生成待确认建议时不提前推进 tidy_checked_versions，待实际应用时再记录，避免非 tidy 更新顺延跳过脏词条
+                // 仅生成待确认建议时不提前推进 tidy_checked_versions，待实际应用时再记录，避免非 tidy 更新顺延跳过待规范记忆
                 succeededCount++
                 totalSucceeded++
                 continue
@@ -1054,7 +1054,7 @@ export async function runDream(
               }
             }
 
-            // 解析仍失败时记入失败明细与冷却表且绝不推进 dreamCheckedVersion，防止坏词条常驻队首
+            // 解析仍失败时记入失败明细与冷却表且绝不推进 dreamCheckedVersion，防止异常记忆常驻队首
             if (evaluated.status === 'invalid') {
               for (const row of subBatch) {
                 cooldownFailed.push({ id: row.id, version: row.version })

@@ -2,13 +2,7 @@ import type { DreamSuggestionView } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { partitionCrossSuggestions } from '../components/SingleTidyDrawer.vue'
-import {
-  dreamOutcomeLabels,
-  entryTabLabels,
-  eventTypeLabels,
-  formatActorLabel,
-  resolveActorDisplay,
-} from '../labels'
+import { dreamOutcomeLabels, entryTabLabels, eventTypeLabels, resolveActorDisplay } from '../labels'
 
 function makeSuggestion(id: string, shortIds: string[]): DreamSuggestionView {
   return {
@@ -74,7 +68,6 @@ describe('操作来源兜底解析', () => {
       label: '本人 · 规范整理',
       group: 'self',
     })
-    expect(formatActorLabel('tidy:single')).toBe('本人 · 规范整理')
   })
 })
 

@@ -91,7 +91,7 @@ const visibleRows = computed(() => {
           : props.isMergeDuplicates
             ? { cls: 'is-err', icon: icons.merge, label: t('organize.card.toMerge') }
             : null,
-      pinMode: entry.isPinned ? effectiveBootMode(entry) : null,
+      pinMode: effectiveBootMode(entry) !== 'none' ? effectiveBootMode(entry) : null,
       linkTitle: t('organize.card.titleWithId', { title: entry.title, shortId: entry.shortId }),
       device: entry.deviceKey?.trim() || '',
       chars: t('organize.card.charCount', {
@@ -176,7 +176,7 @@ const expandToggleLabel = computed(() =>
           </RouterLink>
           <span v-if="row.pinMode" class="ledger-pin-state" :title="bootModeLabels[row.pinMode]">
             <UIcon :name="bootModeIcons[row.pinMode]" class="k-icon-12" aria-hidden="true" />
-            <span>{{ t('organize.card.pinnedTag') }}</span>
+            <span>{{ bootModeLabels[row.pinMode] }}</span>
           </span>
         </div>
         <div class="ledger-meta-group">

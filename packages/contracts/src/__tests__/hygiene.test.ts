@@ -127,10 +127,6 @@ describe('entry hygiene helpers', () => {
       content: '规则说明。'.repeat(300),
       bootMode: 'full',
       summary: '已有概要',
-      envs: [],
-      realms: [],
-      projects: [],
-      runtimes: [],
       topics: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'],
     })
     expect(fullOversized.map((w) => w.code)).toContain('pinned_oversized')
@@ -151,7 +147,6 @@ describe('entry hygiene helpers', () => {
       content: '规则说明。'.repeat(300),
       bootMode: 'index',
       summary: '说明客户端约束边界。',
-      runtimes: ['codex'],
       topics: ['codex', 'runtime'],
     })
     expect(indexScoped.map((w) => w.code)).not.toContain('pinned_oversized')

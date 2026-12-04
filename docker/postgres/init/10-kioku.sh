@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 首次初始化数据目录时运行（以超级用户身份）：建应用角色和数据库，并装好需要超级用户权限的扩展。
-# 应用角色不是超级用户、没有 BYPASSRLS，行级安全对它才生效；服务启动时会再检查一遍。
+# 按最小权限原则创建非超级用户应用角色（仅作为目标库所有者，无创建库/角色或越权权限）。
 set -euo pipefail
 : "${KIOKU_DB_USER:=kioku}"
 : "${KIOKU_DB_PASSWORD:?需要 KIOKU_DB_PASSWORD}"

@@ -4,7 +4,7 @@ import type { z } from 'zod'
 import { activeLocale, t } from '../i18n'
 
 // 后端返回的业务错误统一是 { error }；这里把状态码和提示一起带出来，页面按状态码决定怎么处理。
-// payload 是原样的错误体，有的错误另带字段（词条写入的 EntryWriteError 带疑似敏感位置），由调用方按契约解析
+// payload 是原样的错误体，有的错误另带字段（例如错误码或业务明细），由调用方按契约解析
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -79,7 +79,7 @@ export function setDatabaseUnavailableHandler(handler: () => void): void {
 }
 
 // 管理界面与后端同源，用浏览器的会话 Cookie 鉴权；浏览器会自动带上 Sec-Fetch-Site，后端据此做同源检查。
-// body 是 FormData 时按表单上传（分隔行由浏览器写进 content-type），其余的按 JSON 发
+// 请求体统一按 JSON 发送
 async function send(method: string, path: string, options: RequestOptions<unknown>) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(options.query ?? {})) {
@@ -88,24 +88,18 @@ async function send(method: string, path: string, options: RequestOptions<unknow
   // 不用 params.size：iOS 16.4 之前的 Safari 等构建目标内的浏览器还不支持它
   const query = params.toString()
   const url = `/v1${path}${query ? `?${query}` : ''}`
-  const form = options.body instanceof FormData
   // 请求先在外面拼好：序列化请求体出的错是程序的问题，不能算成网络错误
   const headers: Record<string, string> = { ...(options.headers ?? {}) }
   if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept-language')) {
     headers['accept-language'] = activeLocale.value
   }
-  if (options.body !== undefined && !form && !('content-type' in headers)) {
+  if (options.body !== undefined && !('content-type' in headers)) {
     headers['content-type'] = 'application/json'
   }
   const init: RequestInit = {
     method,
     headers,
-    body:
-      options.body === undefined
-        ? undefined
-        : form
-          ? (options.body as FormData)
-          : JSON.stringify(options.body),
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   }
   let res: Response

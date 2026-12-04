@@ -23,7 +23,6 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.viewOriginal': '查看原记忆',
   'organize.card.reasonLabel': '整理依据：',
   'organize.card.relatedSameMemory': '同记忆另有 {count} 条待确认：',
-  'organize.card.pinnedTag': '常驻',
 
   'organize.card.scopeEnv': '环境',
   'organize.card.scopeProject': '项目',
@@ -97,7 +96,7 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.guardLinks': '双链 {before} → {after}',
   'organize.card.guardCreds': '凭据占位符 {before} → {after}',
   'organize.card.guardLength': '篇幅 {before} → {after} 字（{delta}）',
-  'organize.card.impactBootDowngrade': '启动加载由全文（{chars} 字）降为目录索引',
+  'organize.card.impactBootDowngrade': '启动加载由全文（{chars} 字）降为目录常驻',
   'organize.card.impactBootOnly': '仅调整启动加载方式',
   'organize.card.impactLinksOne': '将追加已选的 1 条双链',
   'organize.card.impactLinks': '将追加已选的 {count} 条双链',

@@ -109,7 +109,6 @@ export const enApiMessages = {
     'Role lacks CREATE privilege on database or public schema',
   'db.problem.inspect_failed': 'Failed to inspect database schema',
   'db.problemWithExtension': '{problem}: {extension}',
-  'db.fatalUnusable': 'Database from {source} cannot be used: {problem}',
   'db.fatalDiagnosticMode':
     'Database from {source} failed startup checks ({problem}); running in read-only diagnostic mode',
   'db.tempUnavailableRetrying':
@@ -188,9 +187,9 @@ export const enApiMessages = {
   'models.slotFast': 'Fast tasks',
   'models.kindEmbedding': 'embedding',
   'models.kindChat': 'chat',
-  'models.slotKindMismatch': 'Slot "{slot}" only supports {kind} models',
+  'models.slotKindMismatch': 'Feature routing "{slot}" only supports {kind} models',
   'models.missingSlotRefs':
-    'Slot(s) {slots} reference a missing or deleted provider/model; clear the binding before saving',
+    'Feature routing {slots} reference a missing or deleted provider/model; clear the binding before saving',
   'models.providerOriginMismatch':
     'Base URL has a different origin from the saved provider; cannot reuse the saved API key',
   'models.requestCancelled': 'Request cancelled',
@@ -306,9 +305,10 @@ export const enApiMessages = {
     'Reference integrity check failed after applying the patch; dismiss it or re-run organize',
   'memory.suggestionPatchTooLong':
     'Content exceeds the {max}-character limit after applying the patch',
-  'memory.suggestionRebaseTooLong': 'Content exceeds the {max}-character limit after rebasing',
+  'memory.suggestionRebaseTooLong':
+    'Content exceeds the {max}-character limit after automatically merging',
   'memory.suggestionRebaseMissingRefs':
-    'Rebased content dropped newly added wiki links or credential placeholders; dismiss it or re-run organize',
+    'Automatically merged content dropped newly added wiki links or credential placeholders; dismiss it or re-run organize',
   'memory.notFoundOrHidden': 'Memory not found',
   'memory.notFound': 'Memory not found',
   'memory.versionConflictSave':

@@ -48,7 +48,7 @@ import { bufferTurn } from '../buffer'
 import { loadFrequentTopics, loadInbox, runDream } from '../dream'
 import { extractEpisodeBatch } from '../extract'
 
-describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建议闭环', () => {
+describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环', () => {
   let database: Database
   let fakeAi: FakeOpenAiServer
 
@@ -116,8 +116,6 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
           jobId: 'run-1',
           runId: 'run-1',
         }),
-        isDreamRunning: async () => false,
-        enqueueCleanup: async () => true,
       },
     }
 
@@ -274,7 +272,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
     await expect(entrySvc.get(personalScope, ep!.shortId)).rejects.toThrow()
   })
 
-  it('runDream 生成全部 4 类整理建议并按指纹去重，控制台可应用（含编辑覆盖与版本冲突检测）与忽略', async () => {
+  it('runDream 生成核心整理建议并按指纹去重，控制台可应用（含编辑覆盖与版本冲突检测）与忽略', async () => {
     const masterKey = testMasterKey()
     await saveTestModelEndpoint(database.db, masterKey, 'chat_llm', {
       baseUrl: fakeAi.baseUrl,
@@ -2234,12 +2232,10 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
           jobId: 'job-1',
           runId: 'job-1',
         }),
-        isDreamRunning: async () => false,
         cancelDream: async () => {
           dreamCancelled = true
           return true
         },
-        enqueueCleanup: async () => true,
       },
     })
     const { cookie } = await createOwnerSession(database)
@@ -2298,8 +2294,6 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 4 类 Dream 整理建�
         jobId: null,
         runId: null,
       }),
-      isDreamRunning: async () => false,
-      enqueueCleanup: async () => true,
     })
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 

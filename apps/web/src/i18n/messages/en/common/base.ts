@@ -52,7 +52,6 @@ export const enCommonBaseMessages = {
   'route.memories': 'Memories',
   'route.organize': 'Organize',
   'route.credentials': 'Credentials',
-  'route.settings': 'Settings',
   'route.settings.keys': 'Clients & Keys',
   'route.settings.models': 'Models',
   'route.settings.routing': 'Model Routing',

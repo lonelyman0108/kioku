@@ -21,22 +21,6 @@ const LOCALIZED_RUNTIME_NAME_KEYS: Partial<Record<RuntimeFamily, WebMessageKey>>
   generic: 'runtime.name.generic',
 }
 
-const RUNTIME_HINT_KEYS: Record<RuntimeFamily, WebMessageKey> = {
-  claudecode: 'runtime.hint.cliHooks',
-  codex: 'runtime.hint.cliHooks',
-  gemini: 'runtime.hint.cliHooks',
-  agy: 'runtime.hint.cliHooks',
-  opencode: 'runtime.hint.processExt',
-  pi: 'runtime.hint.processExt',
-  dsh: 'runtime.hint.cordisPlugin',
-  zcode: 'runtime.hint.cliHooks',
-  openclaw: 'runtime.hint.memoryPlugin',
-  hermes: 'runtime.hint.memoryPlugin',
-  hob: 'runtime.hint.memoryPlugin',
-  mcp: 'runtime.hint.standardMcp',
-  generic: 'runtime.hint.generic',
-}
-
 export const RUNTIME_NAMES: Record<RuntimeFamily, string> = (() => {
   const target = {} as Record<RuntimeFamily, string>
   for (const family of RUNTIME_FAMILIES) {
@@ -50,33 +34,13 @@ export const RUNTIME_NAMES: Record<RuntimeFamily, string> = (() => {
   return target
 })()
 
-export const RUNTIME_HINTS: Record<RuntimeFamily, string> = (() => {
-  const target = {} as Record<RuntimeFamily, string>
-  for (const family of RUNTIME_FAMILIES) {
-    const hintKey = RUNTIME_HINT_KEYS[family]
-    Object.defineProperty(target, family, {
-      enumerable: true,
-      configurable: false,
-      get: () => t(hintKey),
-    })
-  }
-  return target
-})()
-
 export function runtimeName(family: string): string {
   return Object.hasOwn(RUNTIME_NAMES, family) ? RUNTIME_NAMES[family as RuntimeFamily] : family
-}
-
-export function runtimeHint(family: string): string {
-  return Object.hasOwn(RUNTIME_HINTS, family) ? RUNTIME_HINTS[family as RuntimeFamily] : ''
 }
 
 export const RUNTIME_OPTIONS = RUNTIME_FAMILIES.map((value) => ({
   value,
   get label() {
     return RUNTIME_NAMES[value]
-  },
-  get hint() {
-    return RUNTIME_HINTS[value]
   },
 }))

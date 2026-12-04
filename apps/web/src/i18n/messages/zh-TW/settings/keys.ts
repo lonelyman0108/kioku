@@ -127,7 +127,7 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.modal.saveChanges': '儲存變更',
   'settings.keys.modal.issuedTitle': '存取金鑰已簽發',
   'settings.keys.modal.issuedWarning':
-    '明文存取金鑰僅顯示這一次，關閉後無法再次檢視，請立即複製保存。',
+    '明文存取金鑰僅顯示這一次，關閉後無法再次檢視，請立即複製儲存。',
   'settings.keys.modal.issuedCopied': '已複製存取金鑰',
   'settings.keys.modal.discardTitle': '放棄未儲存的金鑰設定？',
   'settings.keys.modal.discardConsequence': '關閉後目前填寫或修改的存取金鑰設定將會遺失。',

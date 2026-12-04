@@ -5,8 +5,6 @@ import {
   AllowedRealms,
   ChangePasswordRequest,
   CreateCredentialRequest,
-  CREDENTIAL_KINDS,
-  CREDENTIAL_TEMPLATES,
   CredentialFieldLabel,
   CredentialFieldMetaList,
   CredentialFieldName,
@@ -27,8 +25,6 @@ import {
   ExportPassphrase,
   formatBuildInfoText,
   formatFirstIssue,
-  getCredentialFieldLabel,
-  getCredentialKindLabel,
   ImportSource,
   KeyName,
   KiokuExportBundle,
@@ -156,27 +152,6 @@ describe('语言常量与归一化', () => {
     expect(resolveBrowserLocale(['fr-FR', 'de-DE'])).toBe('en')
     expect(resolveBrowserLocale(['fr-FR'], 'zh-CN')).toBe('zh-CN')
     expect(resolveBrowserLocale(undefined)).toBe('en')
-  })
-})
-
-describe('契约枚举标签多语映射', () => {
-  it('覆盖全部凭据模板类型与字段', () => {
-    for (const kind of CREDENTIAL_KINDS) {
-      expect(getCredentialKindLabel(kind, 'zh-CN')).toBe(CREDENTIAL_TEMPLATES[kind].label)
-      expect(getCredentialKindLabel(kind, 'zh-TW').length).toBeGreaterThan(0)
-      const enKind = getCredentialKindLabel(kind, 'en')
-      expect(enKind.length).toBeGreaterThan(0)
-      expect(HAS_CJK_RE.test(enKind), `cred kind ${kind}`).toBe(false)
-
-      for (const field of CREDENTIAL_TEMPLATES[kind].fields) {
-        expect(getCredentialFieldLabel(kind, field.name, 'zh-CN')).toBe(field.label)
-        expect(getCredentialFieldLabel(kind, field.name, 'zh-TW').length).toBeGreaterThan(0)
-        const enField = getCredentialFieldLabel(kind, field.name, 'en')
-        expect(enField.length).toBeGreaterThan(0)
-        expect(HAS_CJK_RE.test(enField), `cred field ${kind}.${field.name}`).toBe(false)
-      }
-      expect(getCredentialFieldLabel(kind, 'custom_extra', 'en')).toBe('custom_extra')
-    }
   })
 })
 

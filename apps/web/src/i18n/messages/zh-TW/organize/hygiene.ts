@@ -24,7 +24,6 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.sectionAutoFix': '自動修復項',
   'organize.hygiene.applySelected': '套用所選（{count} 條）',
   'organize.hygiene.selectItemAria': '選擇 {title}',
-  'organize.hygiene.pinnedTag': '常駐',
   'organize.hygiene.charsDelta': '{before} → {after} 字',
   'organize.hygiene.hideDiff': '收合改動',
   'organize.hygiene.previewDiff': '預覽改動',

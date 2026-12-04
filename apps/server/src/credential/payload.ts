@@ -67,7 +67,7 @@ export function buildNormalizedFieldMeta(
     const existing = existingMap.get(name)
     const tpl = templateMap.get(name)
     const secret = existing?.secret ?? tpl?.secret ?? true
-    const label = existing?.label ?? tpl?.label
+    const label = existing?.label
     const multiline = existing?.multiline ?? tpl?.multiline
     return {
       name,

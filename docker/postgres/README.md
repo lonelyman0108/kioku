@@ -11,7 +11,7 @@ PostgreSQL 16 with [`pgvector`](https://github.com/pgvector/pgvector) and [`zhpa
 
 - Base image: `pgvector/pgvector:0.8.7-pg16`
 - Compiled `scws` + `zhparser` extensions
-- First-boot initialization script creating the `kioku` role and database, enabling `vector` and `zhparser`, and configuring the `kioku_zh` text search configuration
+- First-boot initialization script creating the `kioku` role and database and enabling the `vector` and `zhparser` extensions (the `kioku_zh` text search configuration is created by Kioku server on first migration)
 
 ## Usage
 

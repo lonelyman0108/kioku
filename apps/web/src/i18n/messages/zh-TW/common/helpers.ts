@@ -9,18 +9,6 @@ export const zhTWCommonHelpersMessages = {
   'diff.unlimited': '不限',
   'diff.permanent': '長期有效',
 
-  'history.tab.diff': '變更',
-  'history.tab.snapshot': '正文',
-  'history.source.all': '全部',
-  'history.source.self': '本人',
-  'history.source.agent': 'Agent',
-  'history.source.dream': '整理',
-  'history.changeType.content_update': '正文變更',
-  'history.changeType.meta_only': '僅屬性變更',
-  'history.changeType.create': '建立',
-  'history.changeType.restore': '還原',
-  'history.changeType.lifecycle': '刪除與恢復',
-  'history.changeType.archive': '歷史歸檔',
   'history.summaryWithFields': '{action}：{fields}',
   'history.comparePrevVersion': '上一版本 · v{version}',
   'history.compareInitial': '初始版本',
@@ -127,8 +115,4 @@ export const zhTWCommonHelpersMessages = {
   'modelUsageHelper.change.duplicateIndex': '{label}（{index}）',
 
   'common.sceneSlugError': '僅支援小寫字母、數字、中文、.、- 或 _',
-
-  'endpointKey.newKeyHint': '介面主機已變更，已儲存的 {name} 不會傳送到新主機。請重新填寫。',
-  'endpointKey.newKeyHintClearable':
-    '介面主機已變更，已儲存的 {name} 不會傳送到新主機。請重新填寫；新介面不需要 {name} 時，請勾選下方的「清除已儲存的 {name}」。',
 } as const satisfies Record<keyof typeof zhCNCommonHelpersMessages, string>

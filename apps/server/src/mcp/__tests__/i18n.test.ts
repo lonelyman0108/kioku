@@ -18,7 +18,6 @@ import {
   formatEntryDetail,
   formatEntryHistory,
   getToolInternalError,
-  TOOL_INTERNAL_ERROR,
 } from '../format'
 import { handleMcpRequest } from '../server'
 
@@ -251,7 +250,8 @@ describe('MCP 三语本地化支持', () => {
     expect(errResult.isError).toBe(true)
     expect(errResult.content[0]?.text).toBe(getToolInternalError('en'))
     expect(errResult.content[0]?.text).not.toContain('secret db failure')
-    expect(TOOL_INTERNAL_ERROR).toBe(getToolInternalError('zh-CN'))
+    expect(getToolInternalError('zh-CN')).toBe('服务内部错误，请稍后重试')
+    expect(getToolInternalError('zh-TW')).toBe('服務內部錯誤，請稍後重試')
   })
 
   it('formatEntryDetail / formatEntryHistory / formatBrowseResponse / formatCredentialMetadataList 三语输出完整且英文无残留中文', () => {
@@ -414,7 +414,9 @@ describe('MCP 三语本地化支持', () => {
     const credsTw = formatCredentialMetadataList(creds, 'zh-TW')
     expect(credsTw).toContain('可用憑證清單')
     expect(credsEn).toContain('Available Credentials (Metadata Only)')
-    expect(credsEn).toContain('Database')
+    expect(credsEn).toContain('- `deploy-token` (Deploy Token) [realms: work] [tags: db]')
+    expect(credsEn).not.toContain('Database')
+    expect(credsEn).not.toContain('Single secret')
     expect(credsEn).not.toMatch(/[\u4e00-\u9fff]/)
   })
 

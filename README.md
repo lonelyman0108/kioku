@@ -31,7 +31,7 @@ assemble context automatically for the active device and realm while keeping sec
 - **Flat Short IDs & Bidirectional Links.** The server assigns every memory a globally unique, immutable Base30 short ID (`m-xxxxxx`)—no upfront folder hierarchy required. Link memories in Markdown with `[[m-xxxxxx]]`; recall expands 1-hop context across linked entries.
 - **4D Presence Engine.** Tag memories directly with `envs`, `realms`, `projects`, and `runtimes`. On session start, Kioku compiles conflict-free pinned memories with separate `full` and `index` boot budgets alongside recent session summaries for the same device and project. Per-turn recall blends 1024-dim pgvector semantic search, PostgreSQL `kioku_zh` BM25 full-text search (falling back cleanly to pure full-text without an embedding model), scene affinity scoring, and 1-hop link expansion.
 - **Server-Side Static Hard Boundaries & Lightweight Security Audit.** Each access key (`api_keys`) scopes `allowed_realms`, read/write capabilities, and credential resolution permissions. Boundaries are enforced server-side before retrieval rather than relying on prompts; realm-scoped keys enforce strict fail-closed access control on credentials. High-frequency operational logs stream as structured JSON to stdout (`KIOKU_LOG_LEVEL`), while sensitive credential, auth, key, backup, and model config events are persisted for 90 days and viewable in the console.
-- **Secrets Out of Context.** Composite managed credentials (`secret`, `login`, `api`, `database`, `ssh`, up to 32 named fields per record) are stored separately in `credentials` with AES-256-GCM envelope encryption. Memory bodies reference only `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` (strict named-field lookup with no silent fallback); agents see metadata only, while `kioku run` atomically resolves and injects values into subprocess environment variables and redacts them from stdout and stderr.
+- **Secrets Out of Context.** Managed key-value credentials (up to 32 named fields per record, with optional `tags`) are stored separately in `credentials` with AES-256-GCM envelope encryption. Memory bodies reference only `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` (strict named-field lookup with no silent fallback); agents see metadata only, while `kioku run` atomically resolves and injects values into subprocess environment variables and redacts them from stdout and stderr.
 - **Automatic Summaries & Review-First Organization.** A decoupled multi-provider model catalog with three routing slots (`embedding`, `organize`, `fast`), call logs, and real-time cost estimation powers background jobs. Kioku extracts session summaries from `turn.end` events and runs scheduled or queued sweeps (`Standard`, `Tidy`, `Cross-Memory`) producing seven suggestion types: distill summary, merge duplicates, mark stale, update content, tidy & refine, link memories, and adjust pin mode. Memories are never silently mutated—suggestions are reviewed on **Organize** and applied with optimistic version checks.
 - **Minimal 3+1 Console, Global i18n & Zero-External-Asset Self-Hosting.** A zero-radius paper-and-ink console (**Memories / Organize / Credentials / Settings**) with full version history (diff & restore), JSON/Markdown backup (including optional passphrase-encrypted credentials and Lore migration), and trilingual support (`en`, `zh-CN`, `zh-TW`) across the entire stack. Runs in two containers (Server + PostgreSQL) with zero third-party font or icon requests.
 
@@ -65,9 +65,10 @@ Running with no arguments launches an interactive wizard that detects installed 
 | ZCode | ● | ● | ● | MCP |
 | Hermes | ● | ● | ● | Native\* |
 | OpenClaw | ● | ● | ● | Native\* |
+| Hob | ● | ● | ● | Native\* |
 | Any MCP Client | — | — | — | MCP |
 
-\* `Hermes` and `OpenClaw` forward the 9 memory tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.
+\* `Hermes`, `OpenClaw`, and `Hob` forward the 9 memory tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.
 
 To inject managed credentials into a subprocess without exposing plaintext to an agent, run `kioku run -e VAR=<slug>[#<field>] -- <command>`. Platform plugins and the `kioku` / `kioku run` CLI are maintained in [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins). The MCP endpoint is `/v1/mcp` (Streamable HTTP), exposing 9 tools: `kioku_boot`, `kioku_search`, `kioku_get`, `kioku_history`, `kioku_browse`, `kioku_create`, `kioku_update`, `kioku_delete`, and `kioku_list_credentials`. See `/v1/openapi.json` for the complete HTTP contract.
 
@@ -91,7 +92,7 @@ No. Agents only see credential metadata and `{{cred:<slug>}}` / `{{cred:<slug>#<
 Yes. Kioku runs in two self-hosted containers with system font stacks and bundled icons—zero external font or icon CDN requests. If you want semantic search or automated organization offline, point any provider in **Settings › Models** at a local OpenAI-compatible model endpoint.
 
 **What is the difference between `kioku` and `kioku-plugins`?**
-`kioku` is the self-hosted server, PostgreSQL schema, HTTP/MCP API, and Web Console. [`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) hosts the `@kioku-memory/cli` (`kioku` / `kioku run`) CLI and the 10 coding-agent platform adapters.
+`kioku` is the self-hosted server, PostgreSQL schema, HTTP/MCP API, and Web Console. [`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) hosts the `@kioku-memory/cli` (`kioku` / `kioku run`) CLI and the 11 coding-agent platform adapters.
 
 ## Development
 
@@ -107,7 +108,7 @@ scripts/check.sh              # Local gate matching CI
 | `apps/web` | Web Console: Vue 3 + Nuxt UI 4 (3+1 workspace, served by the backend) |
 | `packages/contracts` | Shared zod schemas and pure utilities for server and web |
 
-> **For contributors:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for contributor and agent conventions *(in Chinese)*, [docs/README.md](docs/README.md) for the documentation index, and [CHANGELOG.md](CHANGELOG.md) for release history *(in Chinese)*.
+> **For contributors:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for contributor and agent conventions *(in Chinese)*, [docs/README.md](docs/README.md) for the documentation index, and [CHANGELOG.md](CHANGELOG.md) for release history *(bilingual, English first)*.
 
 ## License
 

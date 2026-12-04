@@ -19,8 +19,6 @@ Usage: kioku-ctl <command> [options...]
 
 Command help: kioku-ctl <command> --help`,
   'cli.ctlUnknownSubcommand': 'kioku-ctl: unknown command "{sub}"',
-  'cli.missingDatabaseUrl':
-    'Missing database connection: set DATABASE_URL or point KIOKU_DATA_DIR to the service data directory (reads {file})',
   'cli.databaseEnvHelp': `  DATABASE_URL               Kioku database URL; falls back to kioku.json in KIOKU_DATA_DIR
   KIOKU_DATA_DIR             Service data directory (same as server)`,
   'cli.statusBoxTitle': 'Kioku · Status Check',

@@ -170,12 +170,6 @@ export const zhTWCommonLabelsMessages = {
 
   'runtime.name.mcp': 'MCP 用戶端',
   'runtime.name.generic': '通用用戶端',
-  'runtime.hint.cliHooks': '命令掛鉤 · MCP',
-  'runtime.hint.processExt': '處理程序擴充 · MCP',
-  'runtime.hint.cordisPlugin': 'Cordis 外掛 · MCP',
-  'runtime.hint.memoryPlugin': '記憶外掛 · 工具轉發',
-  'runtime.hint.standardMcp': '僅標準 MCP 工具',
-  'runtime.hint.generic': '自訂用戶端接入',
 
   'time.interval.days': '每 {count} 天',
   'time.interval.hours': '每 {count} 小時',

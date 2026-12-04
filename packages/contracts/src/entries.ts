@@ -581,7 +581,6 @@ export const EntryTabCounts = z.object({
   episodesUnchecked: z.number().int().min(0).optional(),
   episodesChecked: z.number().int().min(0).optional(),
   trash: z.number().int(),
-  pinnedChars: z.number().int().optional(),
   globalFullPinnedCount: z.number().int().optional(),
   globalFullPinnedChars: z.number().int().optional(),
   scopedFullPinnedCount: z.number().int().optional(),
@@ -826,6 +825,7 @@ export const CaptureCandidate = z.object({
   summary: z.string().nullable().optional(),
   disclosure: z.string().nullable(),
   isPinned: z.boolean(),
+  bootMode: BootMode.optional(),
   envs: z.array(z.string()).optional(),
   realms: z.array(z.string()).optional(),
   projects: z.array(z.string()),
@@ -848,6 +848,7 @@ export const CaptureProposedNew = z.object({
   projects: z.array(z.string()),
   runtimes: z.array(z.string()),
   isPinned: z.boolean(),
+  bootMode: BootMode.optional(),
 })
 export type CaptureProposedNew = z.infer<typeof CaptureProposedNew>
 

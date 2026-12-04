@@ -63,7 +63,7 @@ export async function loadFrequentTopics(db: Db, limit = FREQUENT_TOPICS_LIMIT):
   return [...rows].map((r) => r.topic).filter(Boolean)
 }
 
-// 仅当目标词条正文实际含旧路径或非短 ID 引用时，才惰性加载全库活跃标题/主题索引用于改写
+// 仅当目标记忆正文实际含旧路径或非短 ID 引用时，才惰性加载全库活跃标题/主题索引用于改写
 export async function loadSlugIndexIfNeeded(
   db: Db,
   rows: readonly { content: string }[],
@@ -128,7 +128,7 @@ const activeTidyEntryExistsSql = () => sql`exists (
     and ${stillValidSql()}
 )`
 
-// 按 Db 实例缓存待规范存量计数，以活跃词条、tidy 建议与水位表的轻量元数据邮戳做强一致校验，避免轮询反复全表扫正文
+// 按 Db 实例缓存待规范存量计数，以活跃记忆、tidy 建议与水位表的轻量元数据邮戳做强一致校验，避免轮询反复全表扫正文
 const tidyPendingCountCache = new WeakMap<object, { stamp: string; count: number }>()
 
 async function loadTidyPendingStamp(dbOrTx: Db | Tx): Promise<string | null> {
@@ -166,7 +166,7 @@ async function loadTidyPendingStamp(dbOrTx: Db | Tx): Promise<string | null> {
   return [...rows][0]?.stamp ?? null
 }
 
-// 统一计算待规范存量候选：SQL 侧过滤超长正文且剔除 fts 列，与待处理页计数共享判定口径
+// 统一计算待规范存量候选：SQL 侧过滤超长正文且剔除 fts 列，与整理页计数共享判定口径
 export async function selectTidyCandidates(
   db: Db,
   pinnedFirst = true,
@@ -273,7 +273,7 @@ async function computeTidyPendingCount(dbOrTx: Db | Tx): Promise<number> {
   return count
 }
 
-// 待处理页轮询专用轻量计数：先核对元数据邮戳命中缓存，未命中时在只读可重复读快照内同步计算邮戳与计数，杜绝并发 ABA 污染
+// 整理页轮询专用轻量计数：先核对元数据邮戳命中缓存，未命中时在只读可重复读快照内同步计算邮戳与计数，杜绝并发 ABA 污染
 export async function countTidyPending(db: Db): Promise<number> {
   const stamp = await loadTidyPendingStamp(db)
   if (stamp !== null) {

@@ -202,7 +202,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
     }
     const canaryBearerRotated = keyRotated.key
 
-    // 5. credential.create / update / reveal (plain vs all) / upsert / resolve / delete
+    // 5. credential.create / update / reveal (all & field) / upsert / resolve / delete
     const credCreateRes = await app.request('http://127.0.0.1/v1/console/credentials', {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
@@ -236,7 +236,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
     )
     expect(credUpdateRes.status).toBe(200)
 
-    // plain 仅写 stdout，不入 PG
+    // 已移除的 plain 模式返回 400 且不落库
     const revealPlainRes = await app.request(
       `http://127.0.0.1/v1/console/credentials/${createdCred.id}/reveal`,
       {
@@ -245,7 +245,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
         body: JSON.stringify({ scope: 'plain' }),
       },
     )
-    expect(revealPlainRes.status).toBe(200)
+    expect(revealPlainRes.status).toBe(400)
 
     // all 写入 PG
     const revealAllRes = await app.request(
@@ -482,16 +482,21 @@ describeDb('security audit writers and zero-leakage integration', () => {
     expect(pgRows.some((r) => r.action === 'device.authorize')).toBe(false)
     expect(
       pgRows.some(
-        (r) =>
-          r.action === 'credential.reveal' && (r.meta as { scope?: string })?.scope === 'plain',
+        (r) => r.action === 'credential.reveal' && (r.meta as { scope?: string })?.scope === 'all',
       ),
-    ).toBe(false)
+    ).toBe(true)
+    expect(
+      pgRows.some(
+        (r) =>
+          r.action === 'credential.reveal' && (r.meta as { scope?: string })?.scope === 'field',
+      ),
+    ).toBe(true)
     expect(
       events().some(
         (e) =>
           e.kind === 'audit' &&
           e.action === 'credential.reveal' &&
-          (e.meta as { scope?: string } | undefined)?.scope === 'plain',
+          (e.meta as { scope?: string } | undefined)?.scope === 'all',
       ),
     ).toBe(true)
 

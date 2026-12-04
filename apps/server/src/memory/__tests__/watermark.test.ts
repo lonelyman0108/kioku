@@ -5,11 +5,8 @@ import {
   applyTidyCheckedVersionTransitions,
 } from '../../models/store'
 import { resolveStaticActorMeta } from '../actorMeta'
-import {
-  carryForwardDreamCheckedVersion,
-  hasManualContentOverride,
-  hasRemainingTidyIssue,
-} from '../service'
+import { carryForwardDreamCheckedVersion } from '../hygieneSweep'
+import { hasManualContentOverride, hasRemainingTidyIssue } from '../service'
 
 describe('整理水位顺延与操作来源纯函数', () => {
   it('carryForwardDreamCheckedVersion 仅在满足条件且写入前已审阅当前版本时顺延', () => {

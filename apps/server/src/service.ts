@@ -96,7 +96,6 @@ export async function startService(
         connectionString: url,
         db: database.db,
         masterKey: config.masterKey,
-        modelCallRecorder,
         logger,
       }),
     )

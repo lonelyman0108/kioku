@@ -48,6 +48,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     expect(fromHeading.title).toBe('数据库连接规范')
     expect(fromHeading.content).toBe('# 数据库连接规范\n主库使用 {{cred:prod-db}}')
     expect(fromHeading.isPinned).toBe(false)
+    expect(fromHeading.bootMode).toBe('none')
 
     const withCredInFirstLine = buildDefaultProposedNew(
       '- 部署密钥改为 {{cred:deploy-key#token}} 并开启轮换',
@@ -69,12 +70,14 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     const first = makeCandidate({
       shortId: 'm-234aaa',
       title: '超长常驻记忆',
+      bootMode: 'full',
       headings: ['长文大块'],
       content: largeBody,
     })
     const second = makeCandidate({
       shortId: 'm-234bbb',
       title: '第二候选',
+      bootMode: 'index',
       content: `## 章节甲\n${'补充材料内容。'.repeat(3_500)}`,
       headings: ['章节甲'],
     })
@@ -95,6 +98,8 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     expect(userPrompt).toContain('</untrusted_note>')
     expect(userPrompt).toContain('<untrusted_entry>')
     expect(userPrompt).toContain('</untrusted_entry>')
+    expect(userPrompt).toContain('[m-234aaa] 超长常驻记忆（全文常驻')
+    expect(userPrompt).toContain('[m-234bbb] 第二候选（目录常驻')
     expect(userPrompt).toContain(tailMarker)
     expect(userPrompt).toContain('二级标题目录：「章节甲」')
     expect(userPrompt.length).toBeLessThan(CAPTURE_PROMPT_CHAR_BUDGET + 2_000)

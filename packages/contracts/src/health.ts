@@ -48,12 +48,6 @@ export interface VersionDisplay {
   shortCommit: string | null
 }
 
-// 正式版的版本号：X.Y.Z，前面可带 v；其余返回 null
-export function releaseVersion(version: string): [number, number, number] | null {
-  const match = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/.exec(version.trim())
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
-}
-
 // 给人看的版本号：语义化版本（含预发布与构建后缀）前面补 v，其余原样
 export function versionLabel(version: string): string {
   const trimmed = version.trim()

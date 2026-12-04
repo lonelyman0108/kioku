@@ -75,7 +75,7 @@ const revealRoute = createRoute({
   method: 'post',
   path: '/console/credentials/{id}/reveal',
   tags: ['credentials'],
-  summary: '分层受控解密查看凭据字段值（禁止缓存）',
+  summary: '受控解密查看凭据字段值（禁止缓存）',
   request: {
     params: IdParams,
     body: {
@@ -222,30 +222,15 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         ...(options.field ? { field: options.field } : {}),
         ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
       }
-      if (scope === 'plain') {
-        audit.logOnly({
-          action: 'credential.reveal',
-          category: 'credential',
-          outcome: 'ok',
-          actorType: actor.actorType,
-          actorId: actor.actorId ?? null,
-          targetType: 'credential',
-          targetId: revealedSlug,
-          ip: actor.clientIp ?? null,
-          reqId: actor.reqId ?? null,
-          meta,
-        })
-      } else {
-        await audit.recordFailOpen({
-          ...actor,
-          category: 'credential',
-          action: 'credential.reveal',
-          outcome: 'ok',
-          targetType: 'credential',
-          targetId: revealedSlug,
-          meta,
-        })
-      }
+      await audit.recordFailOpen({
+        ...actor,
+        category: 'credential',
+        action: 'credential.reveal',
+        outcome: 'ok',
+        targetType: 'credential',
+        targetId: revealedSlug,
+        meta,
+      })
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
     })

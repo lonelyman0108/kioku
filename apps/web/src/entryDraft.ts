@@ -11,7 +11,6 @@ import {
   type BootMode,
 } from '@kioku/contracts'
 
-import type { SceneScopeValue } from './components/SceneScopePicker.vue'
 import { activeLocale, intlLocale, t, type WebMessageKey } from './i18n'
 import { validToTooSoon } from './time'
 
@@ -79,7 +78,6 @@ export function collectCreateBootWarnings(
     summary: string
     content: string
     bootMode: BootMode
-    scope: SceneScopeValue
   },
   options?: { includeMissingSummary?: boolean },
 ): BootModeWarningItem[] {
@@ -89,10 +87,6 @@ export function collectCreateBootWarnings(
     content: draft.content,
     summary: draft.summary,
     bootMode: draft.bootMode,
-    envs: draft.scope.envs,
-    realms: draft.scope.realms,
-    projects: draft.scope.projects,
-    runtimes: draft.scope.runtimes,
   })
     .filter(
       (w): w is typeof w & { code: BootModeWarningItem['code'] } =>

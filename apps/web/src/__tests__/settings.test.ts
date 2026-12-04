@@ -41,7 +41,7 @@ import { MODELS_SETTINGS_KEY } from '../components/SettingsPaneShell.vue'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 
 describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
-  it('模型库与功能选用纯逻辑：ID 生成、槽位占用检测、校验、变更摘要与下拉投影', () => {
+  it('模型库与功能选用纯逻辑：ID 生成、功能占用检测、校验、变更摘要与下拉投影', () => {
     const existing = new Set(['p_existing'])
     const pid = generateModelSlugId('p', existing)
     const mid = generateModelSlugId('m', new Set())
@@ -156,7 +156,7 @@ describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
       '快速任务思考等级',
     ])
 
-    // 停用受影响槽位：organize 绑定且 fast 继承时同步提示「深度整理、快速任务」
+    // 停用受影响功能：organize 绑定且 fast 继承时同步提示「深度整理、快速任务」
     const inheritBindings: ModelBindingsConfig = {
       embedding: { modelRef: null },
       fast: { mode: 'inherit', modelRef: null, reasoningEffort: 'default' },
@@ -235,7 +235,7 @@ describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
     expect(dupLabels).toContain('统一网关 · 移除模型（qwen3 · 第 3 项）')
     expect(dupLabels).toContain('统一网关 · 移除模型（qwen3 · 第 4 项）')
 
-    // 功能选用悬空引用校验：阻断保存并明确指出槽位名
+    // 功能选用悬空引用校验：阻断保存并明确指出功能名
     expect(validateRoutingDraft(bindings, providers)).toBeNull()
     expect(
       validateRoutingDraft(
@@ -356,7 +356,7 @@ describe('设置页模型库、功能选用与定时计划纯逻辑', () => {
       ...findInvalidProviderIds([okDraft[0]!, { ...okDraft[0]!, id: 'p_bad', name: '' }], bindings),
     ]).toEqual(['p_bad'])
 
-    // 功能选用槽位顺序、嵌入三态提示与思考等级禁用联动
+    // 功能选用顺序、嵌入三态提示与思考等级禁用联动
     expect(ROUTING_SLOT_ORDER).toEqual(['embedding', 'organize', 'fast'])
     expect(classifyEmbeddingBindingChange(null, null)).toBeNull()
     expect(

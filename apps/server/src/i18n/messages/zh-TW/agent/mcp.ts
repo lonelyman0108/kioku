@@ -6,7 +6,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.searchEmpty': '未召回到相關記憶。',
   'agent.mcp.searchHybridLimitExceeded':
     'hybrid 模式下 limit 最多為 {max}（如需更多請使用 mode: "exact"）',
-  'agent.mcp.deleted': '已將 {id} 移入回收站。',
+  'agent.mcp.deleted': '已將 {id} 移入資源回收筒。',
   'agent.mcp.deletedBacklinksHeading':
     '提醒：以下 {count} 條記憶仍參照此記憶，建議順手清理或改鏈：',
   'agent.mcp.deletedBacklinkLine': '- [[{shortId}]] {title}',
@@ -27,7 +27,7 @@ export const zhTWAgentMcpMessages = {
 
   'agent.mcp.eventType.create': '建立',
   'agent.mcp.eventType.update': '修改',
-  'agent.mcp.eventType.delete': '移入回收站',
+  'agent.mcp.eventType.delete': '移入資源回收筒',
   'agent.mcp.eventType.undelete': '恢復生效',
   'agent.mcp.eventType.restore': '還原版本',
   'agent.mcp.eventType.archive_note': '歷史歸檔',
@@ -101,7 +101,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
   'agent.mcp.cred.tagsBadge': ' [標籤：{tags}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，預設',
@@ -120,7 +120,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.patch.text':
     'kind=insert_under_heading 或 append 時要寫入的文字（只寫現行狀態與原因，不寫變更日誌或「不再/改用/已切換」等過渡語）',
 
-  'agent.mcp.tool.boot.desc': '載入目前終端視角對應的常駐記憶與近期工作階段摘要',
+  'agent.mcp.tool.boot.desc': '載入目前存取金鑰與場景對應的常駐記憶與近期工作階段摘要',
   'agent.mcp.tool.boot.project': '目前專案識別碼',
   'agent.mcp.tool.boot.deviceKey': '目前裝置識別碼',
   'agent.mcp.tool.boot.env': '暫時環境焦點覆寫，如 mac、win、linux',
@@ -213,15 +213,15 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.update.bootMode':
     '修改啟動載入方式：full（全文常駐，僅放極簡跨工作階段鐵律）、index（目錄常駐，僅注入摘要目錄行）、none（按需召回）',
   'agent.mcp.tool.update.isPinned':
-    '相容參數：設為 true 標為常駐，false 取消常駐；同時傳入時以 boot_mode 為準',
+    '相容參數：true 等價於 boot_mode=full，false 等價於 none；同時傳入時以 boot_mode 為準',
   'agent.mcp.tool.update.disclosure': '觸發場景說明（傳入 null 清空）',
   'agent.mcp.tool.update.validTo': '過期時間（ISO 8601 帶時區，傳入 null 改為長期有效）',
 
-  'agent.mcp.tool.delete.desc': '軟刪除一條記憶（移入回收站，可在管理介面恢復）',
+  'agent.mcp.tool.delete.desc': '軟刪除一條記憶（移入資源回收筒，可在管理介面恢復）',
   'agent.mcp.tool.delete.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.delete.expectedVersion': '預期版本號',
   'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出目前存取金鑰允許使用的憑證識別碼、類型、可用欄位名稱（含明文/機密標註）與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
+    '列出目前存取金鑰允許使用的憑證識別碼、標籤、可用欄位名稱（含明文/機密標註）、允許場域與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

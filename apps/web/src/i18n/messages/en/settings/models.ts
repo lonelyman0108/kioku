@@ -131,7 +131,7 @@ export const enSettingsModelsMessages = {
   'settings.models.library.deleteProviderTitle': 'Delete provider "{name}"?',
   'settings.models.library.deleteProvider': 'Delete provider',
   'settings.models.library.deleteProviderConsequence':
-    'Removes provider "{name}" and its {count} model entries from the draft.',
+    'Removes provider "{name}" and its {count} models from the draft.',
   'settings.models.library.deleteProviderConsequenceKey':
     'The encrypted provider {apiKey} will also be removed once changes are saved.',
   'settings.models.library.deleteProviderConsequenceApply': 'Takes effect after saving changes.',

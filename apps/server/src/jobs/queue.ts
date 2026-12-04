@@ -43,7 +43,6 @@ import {
   recordDreamRun,
   recordDreamRuns,
 } from '../models/store'
-import type { ModelCallRecorder } from '../models/telemetry'
 import { cleanupExpired } from './cleanup'
 
 const EMBED_ENTRY = 'embed-entry'
@@ -153,21 +152,17 @@ export interface Jobs {
   cancelEmbeddingBackfill?(): Promise<boolean>
   enqueueExtraction(target: BufferedBucket, delaySeconds: number): Promise<void>
   enqueueDream(options?: DreamEnqueueOptions): Promise<DreamEnqueueResult>
-  isDreamRunning(): Promise<boolean>
-  getDreamProgress?(): Promise<DreamProgress | null>
   getDreamQueueSnapshot?(): DreamQueueSnapshot
   cancelDream?(): Promise<boolean>
   removeQueuedDream?(jobId: string): Promise<boolean>
   clearDreamQueue?(): Promise<number>
   triggerScheduledDreamProbe?(): Promise<number>
-  enqueueCleanup(): Promise<boolean>
 }
 
 export async function startJobs(options: {
   connectionString: string
   db: Db
   masterKey: MasterKey | null
-  modelCallRecorder?: ModelCallRecorder | null | undefined
   logger?: ServerLogger | null | undefined
   dreamPollingIntervalSeconds?: number | undefined
 }): Promise<Jobs & { stop: () => Promise<void> }> {
@@ -622,8 +617,6 @@ export async function startJobs(options: {
       }
     },
     enqueueDream: (opts) => enqueueDreamInternal(opts, 'manual'),
-    isDreamRunning: async () => getDreamQueueSnapshot().running,
-    getDreamProgress: async () => (dreamRunning ? dreamProgress : null),
     getDreamQueueSnapshot,
     cancelDream: async () => {
       const outcome = await withDreamLock(async () => {
@@ -681,7 +674,6 @@ export async function startJobs(options: {
         return ids.length
       }),
     triggerScheduledDreamProbe: runScheduledDreamProbe,
-    enqueueCleanup: () => send(CLEANUP_EXPIRED, {}).then((id) => id !== null),
   }
 
   const entryService = new EntryService(options.db, options.masterKey, credentialService, jobsApi)

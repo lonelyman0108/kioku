@@ -126,7 +126,7 @@ mkdir -p ~/kioku-backup
 docker compose exec db pg_dump -U postgres -Fc kioku > ~/kioku-backup/kioku-$(date +%F-%H%M%S).dump
 ```
 
-- **Automatic Cleanup:** An hourly background job purges expired login sessions, expired browser authorization grants, turn buffers idle for over 24 hours, trashed memories older than 30 days, resolved organization suggestions older than 30 days, and expired model call logs / daily usage aggregates per retention settings.
+- **Automatic Cleanup:** An hourly background job purges expired login sessions, expired browser authorization grants, turn buffers idle for over 24 hours, trashed memories older than 30 days, expired session summaries older than 30 days (along with their associated pending suggestions and signal vectors), resolved organization suggestions older than 30 days, stale `tidy_checked_versions` / `dream_failed_cooldown` settings keys, and expired model call logs / daily usage aggregates per retention settings.
 
 ## Upgrades & Rollbacks
 
@@ -196,6 +196,7 @@ Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes places the ser
 | `KIOKU_MASTER_KEY_PREVIOUS` | Empty | Previous master key, set only during master key rotation (or when restoring a pre-rotation backup); remove after synchronous re-wrapping succeeds |
 | `KIOKU_COOKIE_SECURE` | `true` | Marks login cookies `Secure` (HTTPS only; browsers exempt `localhost`). Set to `false` only for plain-HTTP LAN access |
 | `KIOKU_TRUSTED_PROXIES` | `0` | Number of trusted reverse proxy hops in front of Kioku (`0`–`10`). Client IP is extracted from the right side of `X-Forwarded-For`; keep `0` when exposed directly |
+| `KIOKU_LOG_LEVEL` | `info` | Structured JSON stdout log level (`debug`, `info`, `warn`, `error`, or `silent`) |
 | `PORT` | `18920` | HTTP listen port |
 | `KIOKU_WEB_DIR` | `apps/web/dist` | Built Web Console assets directory; when missing, Kioku serves the API only |
 | `KIOKU_MIGRATIONS_DIR` | `apps/server/migrations` | Database migration files directory |
