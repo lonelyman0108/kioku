@@ -1,23 +1,17 @@
 import {
-  applyMarkdownSectionPatch,
   checkCaptureIntegrity,
   DEFAULT_LOCALE,
-  extractTargetShortIds,
   findSecretMatches,
   lintEntryHygiene,
   localizeContractMessage,
   normalizeDreamRunParams,
   normalizeShortId,
-  stripDuplicateLeadingHeading,
-  type DreamEntrySnapshot,
   type DreamFailedItem,
   type DreamMode,
   type DreamOutcome,
   type DreamProgress,
   type DreamRunSummary,
   type DreamScope,
-  type DreamSuggestionSyncState,
-  type DreamSuggestionView,
   type DreamTrigger,
   type EmbeddingBackfillState,
   type InboxResponse,
@@ -31,6 +25,7 @@ import type { Db } from '../db/client'
 import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { t } from '../i18n'
 import { computeDeterministicFixes, type TargetEntry } from '../memory/hygieneSweep'
+import { loadLiveShortIdsForContents } from '../memory/linkLiveness'
 import { abortableSleep, chatComplete, ModelClientError } from '../models/client'
 import {
   loadDreamFailedCooldown,
@@ -70,6 +65,7 @@ import {
   type StandardSubcallBudget,
 } from './dreamBatch'
 import { buildStandardCatchupOverlay, countStandardPending } from './dreamCatchup'
+import { computeSuggestionSyncState, hydrateDreamSuggestions } from './dreamHydration'
 import { findRelevantNeighbors } from './dreamNeighbors'
 import {
   buildSemanticRepairMessages,
@@ -348,6 +344,7 @@ export function tryBuildDeterministicTidyProposal(
   row: TidyCandidateRow,
   slugIndex: ReadonlyMap<string, TargetEntry>,
   locale: Locale = DEFAULT_LOCALE,
+  liveShortIds?: ReadonlySet<string>,
 ): ParsedDreamProposal | null {
   if (!row.summary?.trim()) return null
   if (row.bootMode !== 'full' && !row.disclosure?.trim()) return null
@@ -382,7 +379,11 @@ export function tryBuildDeterministicTidyProposal(
   }).filter((w) => !TIDY_IGNORED_HYGIENE_CODES.has(w.code))
   if (remainingWarnings.length > 0) return null
 
-  const integrity = checkCaptureIntegrity(row.content, plan.nextContent)
+  const integrity = checkCaptureIntegrity(
+    row.content,
+    plan.nextContent,
+    liveShortIds ? { liveShortIds } : undefined,
+  )
   if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) return null
 
   const labels: string[] = []
@@ -693,7 +694,13 @@ export async function runDream(
             const row = selected[cursor++]!
             totalConsidered++
             try {
-              const deterministicProp = tryBuildDeterministicTidyProposal(row, slugIndex, locale)
+              const rowLiveShortIds = await loadLiveShortIdsForContents(db, [row.content])
+              const deterministicProp = tryBuildDeterministicTidyProposal(
+                row,
+                slugIndex,
+                locale,
+                rowLiveShortIds,
+              )
               if (deterministicProp) {
                 const insertedId = await insertDreamProposal(
                   db,
@@ -738,7 +745,11 @@ export async function runDream(
               })
               guard.recordSuccess()
 
-              let evaluated = evaluateTidyResponse(res.content, promptItem, locale)
+              const tidyLiveShortIds =
+                rowLiveShortIds ?? (await loadLiveShortIdsForContents(db, [promptItem.content]))
+              let evaluated = evaluateTidyResponse(res.content, promptItem, locale, {
+                liveShortIds: tidyLiveShortIds,
+              })
               if (evaluated.status === 'invalid' && !options.signal?.aborted && !guard.isAborted) {
                 await guard.waitIfCooling(options.signal)
                 if (!options.signal?.aborted && !guard.isAborted) {
@@ -760,7 +771,9 @@ export async function runDream(
                     locale,
                   })
                   guard.recordSuccess()
-                  evaluated = evaluateTidyResponse(repairedRes.content, promptItem, locale)
+                  evaluated = evaluateTidyResponse(repairedRes.content, promptItem, locale, {
+                    liveShortIds: tidyLiveShortIds,
+                  })
                 }
               }
 
@@ -993,7 +1006,15 @@ export async function runDream(
             })
             guard.recordSuccess()
 
-            let evaluated = evaluateDreamResponse(res.content, catalog, { changedShortIds, locale })
+            const standardLiveShortIds = await loadLiveShortIdsForContents(
+              db,
+              [...catalog.values()].map((item) => item.content),
+            )
+            let evaluated = evaluateDreamResponse(res.content, catalog, {
+              changedShortIds,
+              liveShortIds: standardLiveShortIds,
+              locale,
+            })
             if (
               evaluated.status === 'invalid' &&
               !options.signal?.aborted &&
@@ -1027,6 +1048,7 @@ export async function runDream(
                 guard.recordSuccess()
                 evaluated = evaluateDreamResponse(repairedRes.content, catalog, {
                   changedShortIds,
+                  liveShortIds: standardLiveShortIds,
                   locale,
                 })
               }
@@ -1177,234 +1199,7 @@ export async function runDream(
   }
 }
 
-function toDreamEntrySnapshot(row: EntryRow): DreamEntrySnapshot {
-  return {
-    id: row.id,
-    shortId: row.shortId,
-    kind: row.kind,
-    title: row.title,
-    summary: row.summary,
-    content: row.content,
-    disclosure: row.disclosure,
-    isPinned: row.isPinned,
-    bootMode: row.bootMode,
-    envs: row.envs,
-    realms: row.realms,
-    projects: row.projects,
-    runtimes: row.runtimes,
-    topics: row.topics,
-    deviceKey: row.deviceKey?.trim() || null,
-    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
-    lastChangeSummary: row.lastChangeSummary,
-    version: row.version,
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
-
-export function computeSuggestionSyncState(
-  suggestion: Pick<
-    typeof dreamSuggestions.$inferSelect,
-    | 'kind'
-    | 'entryIds'
-    | 'entryVersions'
-    | 'proposedContent'
-    | 'proposedSummary'
-    | 'proposedBootMode'
-    | 'proposedLinks'
-    | 'proposedPatch'
-    | 'archivedNotes'
-  >,
-  entryById: ReadonlyMap<
-    string,
-    Pick<
-      EntryRow,
-      'id' | 'shortId' | 'title' | 'summary' | 'content' | 'bootMode' | 'version' | 'deletedAt'
-    >
-  >,
-): DreamSuggestionSyncState {
-  for (const id of suggestion.entryIds) {
-    const row = entryById.get(id)
-    if (!row || row.deletedAt !== null) return 'target_deleted'
-  }
-
-  const primary = entryById.get(suggestion.entryIds[0]!)!
-  if (suggestion.kind === 'link_entries') {
-    const proposed = suggestion.proposedLinks ?? []
-    if (proposed.length > 0) {
-      const existing = new Set(extractTargetShortIds(primary.content))
-      if (proposed.every((l) => existing.has(normalizeShortId(l.targetShortId)))) {
-        return 'already_satisfied'
-      }
-    }
-  } else if (suggestion.kind === 'adjust_boot_mode') {
-    const bootMatches =
-      !suggestion.proposedBootMode || primary.bootMode === suggestion.proposedBootMode
-    const proposedSummary = suggestion.proposedSummary?.trim() ?? ''
-    const summaryMatches = !proposedSummary || (primary.summary?.trim() ?? '') === proposedSummary
-    if (bootMatches && summaryMatches) {
-      return 'already_satisfied'
-    }
-  }
-
-  const versionDrifted = suggestion.entryIds.some(
-    (id, idx) => entryById.get(id)!.version !== suggestion.entryVersions[idx],
-  )
-  if (!versionDrifted) return 'fresh'
-
-  if (suggestion.kind === 'link_entries' || suggestion.kind === 'adjust_boot_mode') {
-    return 'replayable'
-  }
-
-  if (suggestion.kind === 'update' && suggestion.proposedPatch) {
-    const patched = applyMarkdownSectionPatch(
-      primary.content,
-      suggestion.proposedPatch.sectionHeading || null,
-      {
-        oldText: suggestion.proposedPatch.oldText,
-        newText: suggestion.proposedPatch.newText,
-      },
-    )
-    if (patched.ok) {
-      const integrity = checkCaptureIntegrity(primary.content, patched.content)
-      if (
-        integrity.missingLinks.length === 0 &&
-        integrity.missingCreds.length === 0 &&
-        !integrity.severeShrink
-      ) {
-        return 'replayable'
-      }
-    }
-    return 'conflicted'
-  }
-
-  if (suggestion.kind === 'tidy' || suggestion.kind === 'update') {
-    const hasArchived = Boolean(suggestion.archivedNotes?.length)
-    if (!hasArchived) {
-      if (suggestion.proposedContent === null) {
-        return 'replayable'
-      }
-      const proposedTrim = suggestion.proposedContent.trim()
-      if (
-        proposedTrim === primary.content.trim() ||
-        proposedTrim === stripDuplicateLeadingHeading(primary.title, primary.content).trim()
-      ) {
-        return 'replayable'
-      }
-    }
-    return 'conflicted'
-  }
-
-  return 'conflicted'
-}
-
-export async function hydrateDreamSuggestions(
-  db: Db,
-  rows: readonly (typeof dreamSuggestions.$inferSelect)[],
-): Promise<DreamSuggestionView[]> {
-  if (!rows.length) return []
-
-  const allEntryIds = [...new Set(rows.flatMap((r) => r.entryIds))]
-  const entryRows = allEntryIds.length
-    ? await db.select().from(entries).where(inArray(entries.id, allEntryIds))
-    : []
-  const rawById = new Map(entryRows.map((e) => [e.id, e]))
-  const byId = new Map(entryRows.map((e) => [e.id, toDreamEntrySnapshot(e)]))
-
-  // 统计每条合并建议中被删重词条在全库活跃记忆里的入链数，便于审核卡片提前展示自动重定向数量
-  const deletedShortSet = new Set<string>()
-  const mergeDeletedBySuggestion = new Map<
-    string,
-    { deletedShorts: string[]; mergedIds: Set<string> }
-  >()
-  for (const r of rows) {
-    if (r.kind !== 'merge_duplicates') continue
-    const keepId = r.keepId ?? r.entryIds[0]
-    const mergedIds = new Set(r.entryIds)
-    const deletedShorts: string[] = []
-    for (const id of r.entryIds) {
-      if (id === keepId) continue
-      const snap = byId.get(id)
-      if (snap) {
-        deletedShorts.push(snap.shortId)
-        deletedShortSet.add(snap.shortId)
-      }
-    }
-    if (deletedShorts.length) {
-      mergeDeletedBySuggestion.set(r.id, { deletedShorts, mergedIds })
-    }
-  }
-
-  const backlinkSourcesByTarget = new Map<string, Set<string>>()
-  if (deletedShortSet.size) {
-    const incoming = await db
-      .select({
-        sourceEntryId: entryLinks.sourceEntryId,
-        targetShortId: entryLinks.targetShortId,
-      })
-      .from(entryLinks)
-      .innerJoin(entries, eq(entries.id, entryLinks.sourceEntryId))
-      .where(
-        and(
-          inArray(entryLinks.targetShortId, [...deletedShortSet]),
-          isNull(entries.deletedAt),
-          eq(entries.kind, 'entry'),
-        ),
-      )
-    for (const row of incoming) {
-      let set = backlinkSourcesByTarget.get(row.targetShortId)
-      if (!set) {
-        set = new Set()
-        backlinkSourcesByTarget.set(row.targetShortId, set)
-      }
-      set.add(row.sourceEntryId)
-    }
-  }
-
-  return rows.map((r) => {
-    let affectedBacklinkCount: number | undefined
-    const mergeInfo = mergeDeletedBySuggestion.get(r.id)
-    if (mergeInfo) {
-      const affectedSources = new Set<string>()
-      for (const sid of mergeInfo.deletedShorts) {
-        for (const sourceId of backlinkSourcesByTarget.get(sid) ?? []) {
-          if (!mergeInfo.mergedIds.has(sourceId)) affectedSources.add(sourceId)
-        }
-      }
-      affectedBacklinkCount = affectedSources.size
-    }
-
-    return {
-      id: r.id,
-      kind: r.kind,
-      entryIds: r.entryIds,
-      entryVersions: r.entryVersions,
-      keepId: r.keepId,
-      entries: r.entryIds
-        .map((id) => byId.get(id))
-        .filter((x): x is DreamEntrySnapshot => x !== undefined),
-      proposedTitle: r.proposedTitle,
-      proposedSummary: r.proposedSummary,
-      proposedContent: r.proposedContent,
-      proposedDisclosure: r.proposedDisclosure,
-      proposedChangeSummary: r.proposedChangeSummary,
-      archivedNotes: r.archivedNotes,
-      proposedTopics: r.proposedTopics,
-      proposedEnvs: r.proposedEnvs,
-      proposedRealms: r.proposedRealms,
-      proposedProjects: r.proposedProjects,
-      proposedRuntimes: r.proposedRuntimes,
-      proposedLinks: r.proposedLinks,
-      proposedBootMode: r.proposedBootMode,
-      ...(r.secretWarnings?.length ? { secretWarnings: r.secretWarnings } : {}),
-      ...(affectedBacklinkCount !== undefined ? { affectedBacklinkCount } : {}),
-      syncState: computeSuggestionSyncState(r, rawById),
-      reason: r.reason,
-      status: r.status,
-      createdAt: r.createdAt.toISOString(),
-      decidedAt: r.decidedAt ? r.decidedAt.toISOString() : null,
-    }
-  })
-}
+export { computeSuggestionSyncState, hydrateDreamSuggestions }
 
 export async function loadInbox(
   db: Db,

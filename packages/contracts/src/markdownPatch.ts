@@ -238,11 +238,32 @@ export function applyCapturePatch(
   return finishPatchedContent(normalized, replaced.content, null)
 }
 
+export interface LinkExemptionOptions {
+  liveShortIds?: ReadonlySet<string> | undefined
+  deadShortIds?: ReadonlySet<string> | undefined
+}
+
+export function isExemptDeadLink(shortId: string, options?: LinkExemptionOptions): boolean {
+  if (options?.liveShortIds !== undefined) {
+    return !options.liveShortIds.has(shortId)
+  }
+  if (options?.deadShortIds !== undefined) {
+    return options.deadShortIds.has(shortId)
+  }
+  return false
+}
+
 // 校验归并前后的双链、凭据占位符与篇幅变化，防止误删既有引用
-export function checkCaptureIntegrity(before: string, after: string): CaptureIntegrity {
+export function checkCaptureIntegrity(
+  before: string,
+  after: string,
+  options?: LinkExemptionOptions,
+): CaptureIntegrity {
   const linksBeforeList = extractTargetShortIds(before)
   const linksAfterSet = new Set(extractTargetShortIds(after))
-  const missingLinks = linksBeforeList.filter((id) => !linksAfterSet.has(id))
+  const missingLinks = linksBeforeList.filter(
+    (id) => !linksAfterSet.has(id) && !isExemptDeadLink(id, options),
+  )
 
   const credKey = (p: { slug: string; field: string | null }) =>
     p.field ? `${p.slug}#${p.field}` : p.slug
@@ -256,6 +277,54 @@ export function checkCaptureIntegrity(before: string, after: string): CaptureInt
   return {
     intact,
     linksBefore: linksBeforeList.length,
+    linksAfter: linksAfterSet.size,
+    missingLinks,
+    credsBefore: credsBeforeSet.size,
+    credsAfter: credsAfterSet.size,
+    missingCreds,
+    severeShrink,
+  }
+}
+
+export interface MergeIntegritySource {
+  shortId: string
+  content: string
+}
+
+// 校验合并多条记忆后的外部双链与凭据占位符并集（自动忽略被合并记忆彼此之间的引用，可选豁免已死双链）
+export function checkMergeCaptureIntegrity(
+  sources: readonly MergeIntegritySource[],
+  baseContent: string,
+  after: string,
+  options?: LinkExemptionOptions,
+): CaptureIntegrity {
+  const mergedSelfIds = new Set(sources.map((item) => item.shortId))
+  const linksBeforeSet = new Set<string>()
+  const credsBeforeSet = new Set<string>()
+  const credKey = (p: { slug: string; field: string | null }) =>
+    p.field ? `${p.slug}#${p.field}` : p.slug
+
+  for (const item of sources) {
+    for (const sid of extractTargetShortIds(item.content)) {
+      if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
+    }
+    for (const cred of extractCredentialPlaceholders(item.content)) {
+      credsBeforeSet.add(credKey(cred))
+    }
+  }
+
+  const linksAfterSet = new Set(extractTargetShortIds(after))
+  const credsAfterSet = new Set(extractCredentialPlaceholders(after).map(credKey))
+  const missingLinks = [...linksBeforeSet].filter(
+    (id) => !linksAfterSet.has(id) && !isExemptDeadLink(id, options),
+  )
+  const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
+  const severeShrink =
+    baseContent.length >= 200 && after.length < Math.floor(baseContent.length * 0.5)
+
+  return {
+    intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
+    linksBefore: linksBeforeSet.size,
     linksAfter: linksAfterSet.size,
     missingLinks,
     credsBefore: credsBeforeSet.size,

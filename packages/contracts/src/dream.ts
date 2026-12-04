@@ -11,10 +11,10 @@ import {
   EntryKind,
   EntrySummary,
   EntryTitle,
-  HygieneSweepFixKind,
   SceneSlugList,
   TopicList,
 } from './entries'
+import { HygieneSweepFixKind } from './hygiene'
 import { normalizeShortId, ShortId } from './links'
 import { ReasoningEffort } from './settings'
 
@@ -336,6 +336,7 @@ export const DreamSuggestionView = z.object({
   proposedBootMode: BootMode.nullable().optional(),
   secretWarnings: z.array(DreamSecretWarning).nullable().optional(),
   affectedBacklinkCount: z.number().int().min(0).optional(),
+  deadLinkShortIds: z.array(ShortId).optional(),
   syncState: DreamSuggestionSyncState.optional(),
   reason: z.string(),
   status: DreamSuggestionStatus,
@@ -536,6 +537,7 @@ export const SingleTidyPreviewResponse = z.object({
     archivedNotes: z.array(ArchivedHistoryNote),
   }),
   integrity: CaptureIntegrity,
+  deadLinkShortIds: z.array(ShortId).optional(),
   secretWarnings: z.array(DreamSecretWarning).optional(),
 })
 export type SingleTidyPreviewResponse = z.infer<typeof SingleTidyPreviewResponse>
@@ -619,6 +621,7 @@ export const ReviseSuggestionResponse = z.object({
   proposedBootMode: BootMode.nullable(),
   reason: z.string(),
   integrity: CaptureIntegrity,
+  deadLinkShortIds: z.array(ShortId).optional(),
   revisedEntryVersions: z.array(z.number().int().min(1)).optional(),
 })
 export type ReviseSuggestionResponse = z.infer<typeof ReviseSuggestionResponse>

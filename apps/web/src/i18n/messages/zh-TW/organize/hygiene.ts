@@ -14,6 +14,7 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.statDirtyTitles': '待規範標題',
   'organize.hygiene.statAnomalies': '異常標註',
   'organize.hygiene.statBrokenLinks': '懸空斷鏈',
+  'organize.hygiene.statUnresolvedLegacyRefs': '未解析舊參照',
   'organize.hygiene.countItems': '{count} 條',
   'organize.hygiene.cleanNoAutoFixTitle': '無須自動修復',
   'organize.hygiene.cleanAllGoodTitle': '記憶結構良好',
@@ -41,4 +42,8 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.brokenTargetDeletedTitled': '「{title}」（已刪除）',
   'organize.hygiene.brokenTargetDeletedId': '已刪除目標（{shortId}）',
   'organize.hygiene.brokenTargetMissingId': '目標不存在（{shortId}）',
+  'organize.hygiene.sectionUnresolvedLegacyRefs': '未解析舊參照',
+  'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
+    '正文殘留舊路徑或非短 ID 參照且無法唯一比對目標，建議開啟編輯手動替換為雙鏈或移除',
+  'organize.hygiene.unresolvedLegacyRefsCount': '{count} 處未解析',
 } as const satisfies Record<keyof typeof zhCNOrganizeHygieneMessages, string>

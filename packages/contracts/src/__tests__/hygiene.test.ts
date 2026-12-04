@@ -4,12 +4,14 @@ import {
   extractLegacyRefs,
   getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
+  HygieneSweepPreviewResponse,
   isTitleDirty,
   lintEntryHygiene,
   splitTitleLogSuffix,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
 } from '../hygiene'
+import { HygieneSweepPreviewResponse as ReexportedHygieneSweepPreviewResponse } from '../index'
 
 describe('entry hygiene helpers', () => {
   it('strips duplicate leading H1 matching title while keeping code blocks and body intact', () => {
@@ -164,5 +166,64 @@ describe('entry hygiene helpers', () => {
       summary: null,
     })
     expect(indexNoSummary.map((w) => w.code)).toContain('pinned_missing_summary')
+  })
+
+  it('exempts dead links in lintEntryHygiene only when liveness is explicitly provided and re-exports HygieneSweep contracts', () => {
+    expect(ReexportedHygieneSweepPreviewResponse).toBe(HygieneSweepPreviewResponse)
+
+    const parsedPreview = HygieneSweepPreviewResponse.parse({
+      totalScanned: 1,
+      dirtyTitleCount: 0,
+      deterministicCandidates: [],
+      suspectTruncated: [],
+      unresolvedLegacyRefs: [
+        {
+          id: '10000000-0000-4000-8000-000000000001',
+          shortId: 'm-234abc',
+          title: '家庭网络总览',
+          isPinned: false,
+          refs: ['[[home_network]]'],
+        },
+      ],
+    })
+    expect(parsedPreview.unresolvedLegacyRefs?.[0]?.refs).toEqual(['[[home_network]]'])
+
+    const previousContent = '参考存活 [[m-234abc]] 与已删 [[m-345bcd]]。'
+    const droppedDeadOnly = '参考存活 [[m-234abc]]。'
+    const droppedLiveToo = '全部清理完成。'
+
+    // 未传存活集合时保持保守语法校验，删除任何双链都告警
+    const syntacticWarnings = lintEntryHygiene({
+      title: '网络说明',
+      content: droppedDeadOnly,
+      isUpdate: true,
+      contentChanged: true,
+      changeSummary: '清理断链',
+      previousContent,
+    })
+    expect(syntacticWarnings.map((w) => w.code)).toContain('severe_shrink_or_lost_refs')
+
+    // 传入 liveShortIds 时仅豁免已死双链，删除存活双链仍触发告警
+    const deadExemptWarnings = lintEntryHygiene({
+      title: '网络说明',
+      content: droppedDeadOnly,
+      isUpdate: true,
+      contentChanged: true,
+      changeSummary: '清理断链',
+      previousContent,
+      liveShortIds: new Set(['m-234abc']),
+    })
+    expect(deadExemptWarnings.map((w) => w.code)).not.toContain('severe_shrink_or_lost_refs')
+
+    const liveDroppedWarnings = lintEntryHygiene({
+      title: '网络说明',
+      content: droppedLiveToo,
+      isUpdate: true,
+      contentChanged: true,
+      changeSummary: '清理断链',
+      previousContent,
+      liveShortIds: new Set(['m-234abc']),
+    })
+    expect(liveDroppedWarnings.map((w) => w.code)).toContain('severe_shrink_or_lost_refs')
   })
 })

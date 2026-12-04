@@ -21,6 +21,7 @@ import {
   type HygieneSweepFlag,
   type HygieneSweepPreviewResponse,
   type HygieneSweepRewrite,
+  type HygieneSweepUnresolvedLegacyRef,
   type Locale,
 } from '@kioku/contracts'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
@@ -213,10 +214,15 @@ export interface ComputedSweep {
   nextContent: string
 }
 
-export function computeDeterministicFixes(
+export interface InspectedSweep {
+  plan: ComputedSweep | null
+  unresolvedRefs: string[]
+}
+
+export function inspectDeterministicFixes(
   row: EntryRow,
   index: ReadonlyMap<string, TargetEntry>,
-): ComputedSweep | null {
+): InspectedSweep {
   const fixes: HygieneSweepFixKind[] = []
   let content = row.content
 
@@ -251,23 +257,35 @@ export function computeDeterministicFixes(
     }
   }
 
-  if (!fixes.length || content.length > ENTRY_CONTENT_MAX) return null
+  if (!fixes.length || content.length > ENTRY_CONTENT_MAX) {
+    return { plan: null, unresolvedRefs: unresolved }
+  }
 
   return {
-    nextContent: content,
-    candidate: {
-      id: row.id,
-      shortId: row.shortId,
-      title: row.title,
-      isPinned: row.isPinned,
-      version: row.version,
-      fixes,
-      rewrites,
-      unresolvedRefs: unresolved,
-      beforeChars: row.content.length,
-      afterChars: content.length,
+    unresolvedRefs: unresolved,
+    plan: {
+      nextContent: content,
+      candidate: {
+        id: row.id,
+        shortId: row.shortId,
+        title: row.title,
+        isPinned: row.isPinned,
+        version: row.version,
+        fixes,
+        rewrites,
+        unresolvedRefs: unresolved,
+        beforeChars: row.content.length,
+        afterChars: content.length,
+      },
     },
   }
+}
+
+export function computeDeterministicFixes(
+  row: EntryRow,
+  index: ReadonlyMap<string, TargetEntry>,
+): ComputedSweep | null {
+  return inspectDeterministicFixes(row, index).plan
 }
 
 export async function previewHygieneSweep(
@@ -284,6 +302,7 @@ export async function previewHygieneSweep(
   const dirtyTitles: HygieneSweepDirtyTitle[] = []
   const deterministicCandidates: HygieneSweepCandidate[] = []
   const suspectTruncated: HygieneSweepFlag[] = []
+  const unresolvedLegacyRefs: HygieneSweepUnresolvedLegacyRef[] = []
   const reasonSep = locale === 'en' ? '; ' : '；'
 
   for (const row of rows) {
@@ -313,8 +332,17 @@ export async function previewHygieneSweep(
       })
     }
 
-    const fix = computeDeterministicFixes(row, index)
-    if (fix) deterministicCandidates.push(fix.candidate)
+    const inspected = inspectDeterministicFixes(row, index)
+    if (inspected.plan) deterministicCandidates.push(inspected.plan.candidate)
+    if (inspected.unresolvedRefs.length > 0) {
+      unresolvedLegacyRefs.push({
+        id: row.id,
+        shortId: row.shortId,
+        title: row.title,
+        isPinned: row.isPinned,
+        refs: inspected.unresolvedRefs,
+      })
+    }
 
     if (row.title.length >= 40 && titleReasons.length > 0 && row.content.trim().length < 220) {
       suspectTruncated.push({
@@ -388,6 +416,7 @@ export async function previewHygieneSweep(
     deterministicCandidates,
     suspectTruncated,
     brokenLinks,
+    unresolvedLegacyRefs,
   }
 }
 

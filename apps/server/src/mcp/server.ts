@@ -43,8 +43,10 @@ import { DEFAULT_EXACT_SEARCH_LIMIT, exactSearchEntries } from '../recall/exactS
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import { VERSION } from '../version'
 import {
+  extractUnresolvedWikiLinks,
   formatBrowseResponse,
   formatCredentialMetadataList,
+  formatDeleteResult,
   formatEntryDetail,
   formatEntryHistory,
   formatExactSearchResponse,
@@ -299,10 +301,17 @@ export function createKiokuMcpServer(
         'kioku_get',
         async () => {
           const detail = await entries.get(key, args.id, { locale })
+          const isRestrictedScope = key.allowedRealms !== null
+          const unresolvedLinks = extractUnresolvedWikiLinks(
+            detail.entry.shortId,
+            detail.entry.content,
+            detail.outboundLinks,
+          )
           const text = formatEntryDetail(detail, {
             view: args.view,
             section: args.section,
             locale,
+            isRestrictedScope,
           })
           if (args.section || args.view === 'outline') {
             const cleanBody = stripDuplicateLeadingHeading(detail.entry.title, detail.entry.content)
@@ -318,6 +327,7 @@ export function createKiokuMcpServer(
                   section: matched,
                   outboundLinks: detail.outboundLinks,
                   backlinks: detail.backlinks,
+                  ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
                   credentialRefs: detail.credentialRefs,
                   ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
                 },
@@ -331,6 +341,7 @@ export function createKiokuMcpServer(
                 contentLength: cleanBody.length,
                 outboundLinks: detail.outboundLinks,
                 backlinks: detail.backlinks,
+                ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
                 credentialRefs: detail.credentialRefs,
                 ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
               },
@@ -338,7 +349,7 @@ export function createKiokuMcpServer(
           }
           return {
             text,
-            structuredContent: detail,
+            structuredContent: unresolvedLinks.length ? { ...detail, unresolvedLinks } : detail,
           }
         },
         locale,
@@ -514,7 +525,13 @@ export function createKiokuMcpServer(
               locale,
             )
             const created = await entries.create(key, parsed, locale)
-            return { text: formatEntryDetail(created, { locale }), structuredContent: created }
+            return {
+              text: formatEntryDetail(created, {
+                locale,
+                isRestrictedScope: key.allowedRealms !== null,
+              }),
+              structuredContent: created,
+            }
           },
           locale,
           onToolDone,
@@ -630,7 +647,13 @@ export function createKiokuMcpServer(
               locale,
             )
             const updated = await entries.update(key, args.id, parsed, locale)
-            return { text: formatEntryDetail(updated, { locale }), structuredContent: updated }
+            return {
+              text: formatEntryDetail(updated, {
+                locale,
+                isRestrictedScope: key.allowedRealms !== null,
+              }),
+              structuredContent: updated,
+            }
           },
           locale,
           onToolDone,
@@ -665,7 +688,7 @@ export function createKiokuMcpServer(
               args.change_summary !== undefined
                 ? parseInput(ChangeSummary, args.change_summary, locale)
                 : undefined
-            await entries.remove(key, args.id, {
+            const removed = await entries.remove(key, args.id, {
               ...(args.expected_version !== undefined
                 ? { expectedVersion: args.expected_version }
                 : {}),
@@ -673,8 +696,14 @@ export function createKiokuMcpServer(
               locale,
             })
             return {
-              text: t(locale, 'agent.mcp.deleted', { id: args.id }),
-              structuredContent: { deleted: true, id: args.id },
+              text: formatDeleteResult(args.id, removed.affectedBacklinks, locale),
+              structuredContent: {
+                deleted: true,
+                id: args.id,
+                ...(removed.affectedBacklinks.length
+                  ? { affectedBacklinks: removed.affectedBacklinks }
+                  : {}),
+              },
             }
           },
           locale,

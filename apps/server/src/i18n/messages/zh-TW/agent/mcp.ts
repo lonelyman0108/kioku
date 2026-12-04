@@ -7,6 +7,10 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.searchHybridLimitExceeded':
     'hybrid 模式下 limit 最多為 {max}（如需更多請使用 mode: "exact"）',
   'agent.mcp.deleted': '已將 {id} 移入回收站。',
+  'agent.mcp.deletedBacklinksHeading':
+    '提醒：以下 {count} 條記憶仍參照此記憶，建議順手清理或改鏈：',
+  'agent.mcp.deletedBacklinkLine': '- [[{shortId}]] {title}',
+  'agent.mcp.deletedBacklinksMore': '- 其餘 {count} 條已省略，可按短 ID 檢索定位',
 
   'agent.mcp.exact.empty': '找不到包含「{query}」的精確比對結果（共 0 條）。',
   'agent.mcp.exact.hybridFallbackHint':
@@ -60,6 +64,8 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.detail.linkRelation': '（{relation}）',
   'agent.mcp.detail.outboundLine': '- 出鏈：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.backlinkLine': '- 反鏈：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目標不存在或已刪除）',
+  'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（目前範圍未解析）',
   'agent.mcp.detail.credRefsHeading': '## 正文參照的憑證預留位置',
   'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，經 kioku run 注入）',
   'agent.mcp.detail.credAvailableNoLabel': '可用（經 kioku run 注入）',
