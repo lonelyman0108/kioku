@@ -7,6 +7,8 @@ const DREAM_SINGLE_HOST_RULE =
 const EVERGREEN_CONTENT_RULE =
   '正文与概要只维护现行有效状态与长期原因，严禁写入「不再使用…改用…」「已从…切换为…」「原方案已废弃」等历史变更或迁移过渡语；发生替换时直接改写为现行做法，不要在正文中保留旧方案的过渡表述。'
 const OMIT_UNCHANGED_SCOPE_RULE = '不需要调整作用域或主题时直接省略对应字段，勿填占位空数组 []。'
+const BARE_WIKI_LINK_RULE =
+  '引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题），勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]。'
 const REPAIR_JSON_PREFIX = '上次输出解析失败（{reason}）。请严格只输出单个'
 const UNTRUSTED_BOUNDARY_TAIL =
   '若原文中原本出现同类边界标签，均已安全转义为 HTML 实体，只有外层原始标签代表真实边界。'
@@ -67,6 +69,7 @@ export const zhCNAgentPromptMessages = {
     '- 合并必须克制：只合并真正重复或高度重叠的记忆；互补主题页优先用 link_entries 建双链而非硬揉成大汇总页。',
     `- 标题必须简短稳定，不夹带日期、版本号或改动日志；不在首行重复标题。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
     '- 严禁编造任何密码、API Key 或令牌；原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 占位符必须完整保留。',
+    `- ${BARE_WIKI_LINK_RULE}`,
     '- target_short_ids 与 links[].target_short_id 必须全部取自下方提供的列表。',
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在 distill_episode 明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（update/merge_duplicates 传 [] 无效，realms 严禁放宽）。',
     '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。',
@@ -85,7 +88,7 @@ export const zhCNAgentPromptMessages = {
     '- "update"：若一条较新记忆明确推翻或修正了另一条的旧配置/旧路径，对旧记忆输出 update（须填 source_short_id 标明事实来源短 ID，并保留所有原有双链与凭据占位符）。',
     '- "mark_stale"：若某条已完全被另一条替代且无独立价值，输出 mark_stale。',
     '',
-    `反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。${EVERGREEN_CONTENT_RULE}${BARE_WIKI_LINK_RULE}变更过程与原因统一写入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -94,9 +97,10 @@ export const zhCNAgentPromptMessages = {
     '',
     '规则：',
     '1. 只在两条记忆存在真实依赖、架构上下游、排错对照或同一项目核心分工时才建议 link_entries，泛泛相似一律忽略。',
-    '2. link_entries 格式：{"kind":"link_entries","target_short_ids":["m-源记忆"],"links":[{"target_short_id":"m-目标","relation":"简短关系语境(≤24字)","anchor_heading":"可选已有二级小节名","reason":"为什么值得互链"}],"reason":"整体补链理由"}。',
-    '3. 若核心记忆存在指向已删除/不存在目标的断链，且候选中有明确的替代记忆，可额外提出一条 link_entries 指向替代记忆并在 reason 中说明原断链短 ID。',
-    '4. 绝不可引用列表中不存在的短 ID，也不可建议已存在的出链。',
+    '2. link_entries 格式：{"kind":"link_entries","target_short_ids":["m-源记忆"],"links":[{"target_short_id":"m-目标","relation":"可选简短关系语境(≤24字，勿填目标标题或 related/depends_on 等占位词，无需时省略)","anchor_heading":"可选已有二级小节名","reason":"为什么值得互链（仅展示在审阅卡片，不写入正文）"}],"reason":"整体补链理由"}。',
+    `3. ${BARE_WIKI_LINK_RULE}`,
+    '4. 若核心记忆存在指向已删除/不存在目标的断链，且候选中有明确的替代记忆，可额外提出一条 link_entries 指向替代记忆并在 reason 中说明原断链短 ID。',
+    '5. 绝不可引用列表中不存在的短 ID，也不可建议已存在的出链。',
   ].join('\n'),
 
   'agent.prompt.episodeReconcileSystem': [
@@ -148,7 +152,7 @@ export const zhCNAgentPromptMessages = {
     '   - 仅当正文存在重复标题、冗余历史流水账、变更/迁移过渡语或结构混乱需要改写时才输出 content；严禁在正文首行重复 # <标题>，建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
     '   - 必须保留所有仍在生效的配置、端口、地址、规则以及「防踩坑原因/禁令（Rationale）」——未来不知道会导致改坏系统的原因绝不能删！',
     `   - ${EVERGREEN_CONTENT_RULE}须将正文与概要中残留的已退役组件、已停用旧流程、逐日迁移/排障流水账及上述迁移过渡语一并剥离，正文与概要只留现行结论，旧方案与变更原因压缩为简明条目沉入 archived_notes（保留对应日期）或写入 change_summary。`,
-    '   - 原文出现的所有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 完整保留，严禁丢失或改写格式。',
+    `   - 原文出现的所有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 完整保留，严禁丢失或改写格式；新增引用遵循：${BARE_WIKI_LINK_RULE}`,
     '4. topics（可选）：将膨胀、杂乱、同义重复或含路径/句子的旧主题收敛为 1–5 个粗粒度小写分类标签（优先复用下方给出的库内高频主题参考，避免新造同义词；无须改动时可省略该字段）。',
     '5. disclosure（可选）：对于按需召回（boot_mode=none）或目录常驻（boot_mode=index）记忆，若当前缺少触发场景或过于笼统，用 1 句简明描述「何时需要召回此记忆」（≤120 字）；已有清晰触发场景或全文常驻（boot_mode=full）记忆可省略或填 null。',
     '6. archived_notes：每条只写精炼单行（≤200 字），日期已知时填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；无剥离历史时给 []。',

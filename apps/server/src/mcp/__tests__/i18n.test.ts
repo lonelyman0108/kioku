@@ -191,6 +191,9 @@ describe('MCP 三语本地化支持', () => {
           expect(tool.inputSchema?.properties?.mode?.description).toBeTruthy()
           expect(tool.inputSchema?.properties?.offset?.description).toBeTruthy()
         }
+        if (tool.name === 'kioku_create' || tool.name === 'kioku_update') {
+          expect(tool.description).toContain('[[m-xxxxxx]]')
+        }
         if (locale === 'en') {
           expect(tool.description).not.toMatch(/[\u4e00-\u9fff]/)
           for (const prop of Object.values(tool.inputSchema?.properties ?? {})) {
@@ -340,6 +343,56 @@ describe('MCP 三语本地化支持', () => {
     expect(detailEn).toContain('- Backlink: [[m-234def]] Release runbook')
     expect(detailEn).toContain('## Referenced Credential Placeholders')
     expect(detailEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 关联记忆 relation 归一化等于目标标题时消重省略括号，语境不同时保留
+    const detailWithRelations = formatEntryDetail(
+      {
+        ...SAMPLE_DETAIL,
+        outboundLinks: [
+          {
+            shortId: 'm-234xyz',
+            title: 'Rollback guide',
+            kind: 'entry',
+            direction: 'outgoing',
+            relation: '  rollback   guide ',
+          },
+          {
+            shortId: 'm-234uvw',
+            title: 'Canary runbook',
+            kind: 'entry',
+            direction: 'outgoing',
+            relation: 'pre-release check',
+          },
+        ],
+        backlinks: [
+          {
+            shortId: 'm-234def',
+            title: 'Release runbook',
+            kind: 'entry',
+            direction: 'incoming',
+            relation: '  deploy   checklist ',
+          },
+          {
+            shortId: 'm-234ghi',
+            title: 'Ops standards',
+            kind: 'entry',
+            direction: 'incoming',
+            relation: 'referenced before cutover',
+          },
+        ],
+      },
+      { locale: 'en' },
+    )
+    expect(detailWithRelations).toContain('- Outbound: [[m-234xyz]] Rollback guide\n')
+    expect(detailWithRelations).not.toContain('Rollback guide (')
+    expect(detailWithRelations).toContain(
+      '- Outbound: [[m-234uvw]] Canary runbook (pre-release check)',
+    )
+    expect(detailWithRelations).toContain('- Backlink: [[m-234def]] Release runbook\n')
+    expect(detailWithRelations).not.toContain('Release runbook (')
+    expect(detailWithRelations).toContain(
+      '- Backlink: [[m-234ghi]] Ops standards (referenced before cutover)',
+    )
 
     const historyEn = formatEntryHistory('m-234abc', history, undefined, 'en')
     const historyTw = formatEntryHistory('m-234abc', history, undefined, 'zh-TW')

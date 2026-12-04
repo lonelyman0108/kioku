@@ -1119,10 +1119,7 @@ const resolvedTitles = computed(() => {
   for (const [sid, title] of Object.entries(detail.value?.linkedTitles ?? {})) {
     if (title) byShortId.set(sid, { title })
   }
-  for (const link of detail.value?.outboundLinks ?? []) {
-    byShortId.set(link.shortId, { title: link.title })
-  }
-  for (const link of detail.value?.backlinks ?? []) {
+  for (const link of [...(detail.value?.outboundLinks ?? []), ...(detail.value?.backlinks ?? [])]) {
     byShortId.set(link.shortId, { title: link.title })
   }
   return byShortId
@@ -2333,6 +2330,7 @@ defineExpose({
                 <EntryLinksPanel
                   :outbound-links="detail?.outboundLinks ?? []"
                   :backlinks="detail?.backlinks ?? []"
+                  :current-title="detail?.entry.title"
                   :titles="resolvedTitles"
                   @open="(sid) => emit('open', sid)"
                 />
@@ -2354,6 +2352,7 @@ defineExpose({
                   compact
                   :outbound-links="detail?.outboundLinks ?? []"
                   :backlinks="detail?.backlinks ?? []"
+                  :current-title="detail?.entry.title"
                   :titles="resolvedTitles"
                   @open="(sid) => emit('open', sid)"
                 />

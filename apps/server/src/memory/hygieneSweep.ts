@@ -149,7 +149,7 @@ function rewriteLegacyRefsInContent(
   const replaceSegment = (segment: string): string => {
     let updated = segment.replace(
       new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi'),
-      (full, rawSlug: string, alias?: string) => {
+      (full, rawSlug: string) => {
         if (rawSlug.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return full
         const hit = index.get(normalizeLookupKey(rawSlug))
         if (
@@ -160,8 +160,7 @@ function rewriteLegacyRefsInContent(
           unresolved.add(full)
           return full
         }
-        const label = sanitizeWikiAlias(alias ?? '') || shortAliasForLink(hit.title)
-        const replacement = label ? `[[${hit.shortId}|${label}]]` : `[[${hit.shortId}]]`
+        const replacement = `[[${hit.shortId}]]`
         const key = `${full}=>${replacement}`
         if (!seenRewrites.has(key)) {
           seenRewrites.add(key)
@@ -184,8 +183,7 @@ function rewriteLegacyRefsInContent(
         unresolved.add(trimmedMatch)
         return rawMatch
       }
-      const label = shortAliasForLink(hit.title)
-      const replacement = label ? `[[${hit.shortId}|${label}]]` : `[[${hit.shortId}]]`
+      const replacement = `[[${hit.shortId}]]`
       const key = `${trimmedMatch}=>${replacement}`
       if (!seenRewrites.has(key)) {
         seenRewrites.add(key)

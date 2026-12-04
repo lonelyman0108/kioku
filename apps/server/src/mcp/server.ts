@@ -38,7 +38,12 @@ import { t } from '../i18n'
 import { getGuidance } from '../lifecycle/lifecycle'
 import { localizedMemoryError, MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
-import { compileBoot, formatBootBlock, formatSummaryBlock } from '../recall/boot'
+import {
+  compileBoot,
+  formatBootBlock,
+  formatBootLinkedTitlesBlock,
+  formatSummaryBlock,
+} from '../recall/boot'
 import { DEFAULT_EXACT_SEARCH_LIMIT, exactSearchEntries } from '../recall/exactSearch'
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import { VERSION } from '../version'
@@ -190,7 +195,8 @@ export function createKiokuMcpServer(
           })
           const main = formatBootBlock(bootResult, guidance, { locale })
           const episodes = formatSummaryBlock(bootResult.episodes, { locale })
-          return episodes ? `${main}\n\n${episodes}` : main
+          const linkedTitles = formatBootLinkedTitlesBlock(bootResult.linkedTitles, { locale })
+          return [main, episodes, linkedTitles].filter(Boolean).join('\n\n')
         },
         locale,
         onToolDone,

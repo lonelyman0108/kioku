@@ -16,6 +16,7 @@ import {
   compileBoot,
   computeEffectiveCatalogBudget,
   formatBootBlock,
+  formatBootLinkedTitlesBlock,
   formatRecentBlock,
   formatSummaryBlock,
   loadProjectScopedEntries,
@@ -157,10 +158,12 @@ export async function handleLifecycleEvent(
     const summaryBlock = formatSummaryBlock(bootResult.episodes, { locale })
     const relatedBlock = formatProjectCatalog(related, event.sessionId, locale)
     const recentBlock = formatRecentBlock(dedupedRecent, locale)
+    const linkedTitlesBlock = formatBootLinkedTitlesBlock(bootResult.linkedTitles, { locale })
 
     context = appendWithinLimit(context, summaryBlock, limit)
     context = appendWithinLimit(context, relatedBlock, limit)
     context = appendWithinLimit(context, recentBlock, limit)
+    context = appendWithinLimit(context, linkedTitlesBlock, limit)
 
     const shortIds = [
       ...new Set([

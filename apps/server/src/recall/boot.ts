@@ -1,6 +1,7 @@
 import {
   DEFAULT_LOCALE,
   effectiveBootMode,
+  extractTargetShortIds,
   stripDuplicateLeadingHeading,
   type BootBucket,
   type BootEntry,
@@ -13,7 +14,7 @@ import {
   type RecentEntry,
   type SessionSummary,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, notInArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm'
 
 import {
   hasExclusiveSceneConflict,
@@ -38,6 +39,8 @@ export const BOOT_CATALOG_BUDGET = 3_000
 export const BOOT_SINGLE_EXPAND_CAP = 2_400
 export const BOOT_GLOBAL_BUDGET_RATIO = 0.5
 export const BOOT_SUMMARY_CONTENT_MAX_CHARS = 220
+export const BOOT_LINKED_TITLES_MAX_ITEMS = 12
+export const BOOT_LINKED_TITLES_MAX_CHARS = 500
 const MAX_OMITTED_LISTED = 24
 
 export interface BootOptions {
@@ -660,6 +663,60 @@ const PINNED_ROW_COLUMNS = {
   updatedAt: entries.updatedAt,
 }
 
+export function collectBootExternalLinkIds(
+  bootEntries: readonly Pick<BootEntry, 'shortId' | 'content'>[],
+  omitted: readonly string[],
+): string[] {
+  const alreadyPresent = new Set<string>()
+  for (const e of bootEntries) alreadyPresent.add(e.shortId.toLowerCase())
+  for (const sid of omitted) alreadyPresent.add(sid.toLowerCase())
+
+  const external: string[] = []
+  const seen = new Set<string>()
+  for (const e of bootEntries) {
+    for (const targetShortId of extractTargetShortIds(e.content)) {
+      if (alreadyPresent.has(targetShortId) || seen.has(targetShortId)) continue
+      seen.add(targetShortId)
+      external.push(targetShortId)
+    }
+  }
+  return external
+}
+
+async function loadBootLinkedTitles(
+  db: Db | Tx,
+  scope: AccessScope,
+  externalShortIds: readonly string[],
+): Promise<Record<string, string> | undefined> {
+  if (!externalShortIds.length) return undefined
+  const rows = await db
+    .select({
+      shortId: entries.shortId,
+      title: entries.title,
+    })
+    .from(entries)
+    .where(
+      and(
+        readableEntrySql(scope),
+        eq(entries.kind, 'entry'),
+        inArray(entries.shortId, [...externalShortIds]),
+      ),
+    )
+  if (!rows.length) return undefined
+
+  const titleById = new Map(rows.map((r) => [r.shortId, r.title]))
+  const linkedTitles: Record<string, string> = {}
+  let count = 0
+  for (const sid of externalShortIds) {
+    const title = titleById.get(sid)
+    if (!title) continue
+    linkedTitles[sid] = title
+    count++
+    if (count >= BOOT_LINKED_TITLES_MAX_ITEMS) break
+  }
+  return count > 0 ? linkedTitles : undefined
+}
+
 export async function compileBoot(
   db: Db | Tx,
   scope: AccessScope,
@@ -679,12 +736,15 @@ export async function compileBoot(
     ...(options.projectSlug !== undefined ? { projectSlug: options.projectSlug } : {}),
     limit: options.episodeLimit ?? BOOT_EPISODE_LIMIT_DEFAULT,
   })
+  const externalLinkIds = collectBootExternalLinkIds(compiled.entries, compiled.omitted)
+  const linkedTitles = await loadBootLinkedTitles(db, scope, externalLinkIds)
 
   return {
     entries: compiled.entries,
     episodes,
     omitted: compiled.omitted,
     ...(compiled.omittedItems.length ? { omittedItems: compiled.omittedItems } : {}),
+    ...(linkedTitles ? { linkedTitles } : {}),
   }
 }
 
@@ -777,4 +837,32 @@ export function formatRecentBlock(
     })
   })
   return [t(locale, 'agent.recall.recentHeading'), '', ...lines].join('\n')
+}
+
+export function formatBootLinkedTitlesBlock(
+  linkedTitles: Readonly<Record<string, string>> | undefined,
+  options: { maxChars?: number; maxItems?: number; locale?: Locale | undefined } = {},
+): string {
+  if (!linkedTitles) return ''
+  const pairs = Object.entries(linkedTitles)
+  if (!pairs.length) return ''
+
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const maxChars = options.maxChars ?? BOOT_LINKED_TITLES_MAX_CHARS
+  const maxItems = options.maxItems ?? BOOT_LINKED_TITLES_MAX_ITEMS
+  const heading = t(locale, 'agent.recall.bootLinkedTitlesHeading')
+  if (heading.length >= maxChars) return ''
+
+  const lines: string[] = [heading]
+  let usedChars = heading.length
+  for (const [shortId, rawTitle] of pairs.slice(0, maxItems)) {
+    const cleanTitle = clipChars(inlineText(rawTitle), 60, '…')
+    if (!cleanTitle) continue
+    const line = `- ${shortId} · ${cleanTitle}`
+    if (usedChars + 1 + line.length > maxChars) break
+    lines.push(line)
+    usedChars += 1 + line.length
+  }
+
+  return lines.length > 1 ? lines.join('\n') : ''
 }

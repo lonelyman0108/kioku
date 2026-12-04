@@ -8,6 +8,7 @@ export const enAgentRecallMessages = {
   'agent.recall.guidanceWrite': [
     '- Record with clear boundaries: save cross-session preferences, corrections, or pitfalls right away via kioku_create/kioku_update; keep current state only without transition phrasing (no "no longer / switched to"), and state host and preconditions for machine-specific setups instead of generalizing globally.',
     '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) and record change history only in change_summary; use kioku_history for past versions.',
+    '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
     '- Credentials: never write plaintext secrets; check slugs via kioku_list_credentials, write {{cred:<slug>}} in content, and inject via `kioku run -e VAR=<slug> -- <command>`.',
@@ -23,6 +24,7 @@ export const enAgentRecallMessages = {
   'agent.recall.bootCatalogMore': '- ...{count} more; use kioku_browse to list them',
   'agent.recall.bootCatalogHeading':
     '## Pinned Memory Index (use kioku_get for full content or a specific section)',
+  'agent.recall.bootLinkedTitlesHeading': '## Linked Memories Referenced Above',
 
   'agent.recall.summaryHeading': '## Recent Session Summaries',
   'agent.recall.summaryDisclaimer':

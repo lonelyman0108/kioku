@@ -424,7 +424,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
       'same_title_exists',
     )
 
-    // 5. 导入全部 Lore 节点时自动去重首行 H1、清理关键词汇总行，并重写内部 URI 为 [[m-xxxxxx|...]] 双链
+    // 5. 导入全部 Lore 节点时自动去重首行 H1、清理关键词汇总行，并重写内部 URI 为裸 [[m-xxxxxx]] 双链
     await resetDatabase(database)
     const { cookie: cookie2 } = await createOwnerSession(database)
     const fullImport = await app.request('/v1/console/import/apply', {
@@ -440,7 +440,8 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     const archRow = importedRows.find((r) => r.title === 'Kioku 架构笔记')!
     expect(claudeRow.content).not.toContain('# Claude Code 习惯')
     expect(claudeRow.content).not.toContain('Glossary keywords:')
-    expect(claudeRow.content).toContain(`[[${archRow.shortId}|Kioku 架构笔记]]`)
+    expect(claudeRow.content).toContain(`[[${archRow.shortId}]]`)
+    expect(claudeRow.content).not.toContain(`[[${archRow.shortId}|`)
   })
 
   it('导入省略 bootMode 字段的旧版 Kioku JSON 备份时按 isPinned 兼容映射为 full 或 none', async () => {

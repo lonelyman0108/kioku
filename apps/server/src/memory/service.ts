@@ -10,6 +10,7 @@ import {
   ENTRY_CONTENT_MAX,
   extractMarkdownHeadings,
   extractTargetShortIds,
+  formatWikiLinkForAppend,
   hasEpisodeSignals,
   lintEntryHygiene,
   localizeContractMessage,
@@ -2261,15 +2262,9 @@ export class EntryService {
         let nextContent = target.content
         const addedShortIds: string[] = []
         const relatedTitle = t(locale, 'memory.relatedMemoriesHeading')
-        const reasonColon = locale === 'en' ? ': ' : '：'
 
         for (const { sid, item, linkTarget } of toAdd) {
-          const rawLabel = (item.relation?.trim() || linkTarget.title.trim())
-            .replace(/[[\]|\r\n]+/g, ' ')
-            .trim()
-          const wiki = rawLabel ? `[[${sid}|${rawLabel}]]` : `[[${sid}]]`
-          const reasonSuffix = item.reason?.trim() ? `${reasonColon}${item.reason.trim()}` : ''
-          const line = `- ${wiki}${reasonSuffix}`
+          const line = `- ${formatWikiLinkForAppend(sid, item.relation, linkTarget.title)}`
 
           const headings = extractMarkdownHeadings(nextContent)
           const wantedHeading = item.anchorHeading?.replace(/^#{1,6}[ \t]+/, '').trim()

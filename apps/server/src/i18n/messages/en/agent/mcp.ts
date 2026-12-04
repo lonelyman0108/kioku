@@ -181,7 +181,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
 
   'agent.mcp.tool.create.desc':
-    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, and use [[m-xxxxxx|context]] wiki links and {{cred:<slug>}} placeholders',
+    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), and use {{cred:<slug>}} placeholders',
   'agent.mcp.tool.create.title':
     'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
   'agent.mcp.tool.create.summary':
@@ -208,7 +208,7 @@ export const enAgentMcpMessages = {
     'Expiration timestamp (ISO 8601 with timezone); omit for no expiry',
 
   'agent.mcp.tool.update.desc':
-    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
+    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer local patch over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
   'agent.mcp.tool.update.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.update.expectedVersion': 'Expected version number (optimistic lock)',
   'agent.mcp.tool.update.title':

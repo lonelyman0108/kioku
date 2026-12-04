@@ -4,6 +4,7 @@ import {
   extractMarkdownOutline,
   extractMarkdownSection,
   extractTargetShortIds,
+  formatDistinctLinkRelation,
   localizeContractMessage,
   stripDuplicateLeadingHeading,
   type BootMode,
@@ -223,25 +224,36 @@ export function formatEntryDetail(
   if (outboundLinks.length || backlinks.length || unresolvedLinks.length) {
     lines.push('', t(locale, 'agent.mcp.detail.linksHeading'))
     for (const link of outboundLinks) {
-      const rel = link.relation
-        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: inlineText(link.relation) })
+      const displayTitle = inlineText(link.title)
+      const distinctRel = formatDistinctLinkRelation(
+        link.relation ? inlineText(link.relation) : null,
+        displayTitle,
+      )
+      const rel = distinctRel
+        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: distinctRel })
         : ''
       lines.push(
         t(locale, 'agent.mcp.detail.outboundLine', {
           shortId: link.shortId,
-          title: inlineText(link.title),
+          title: displayTitle,
           rel,
         }),
       )
     }
+    const entryDisplayTitle = inlineText(entry.title)
     for (const link of backlinks) {
-      const rel = link.relation
-        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: inlineText(link.relation) })
+      const displayTitle = inlineText(link.title)
+      const distinctRel = formatDistinctLinkRelation(
+        link.relation ? inlineText(link.relation) : null,
+        entryDisplayTitle,
+      )
+      const rel = distinctRel
+        ? t(locale, 'agent.mcp.detail.linkRelation', { relation: distinctRel })
         : ''
       lines.push(
         t(locale, 'agent.mcp.detail.backlinkLine', {
           shortId: link.shortId,
-          title: inlineText(link.title),
+          title: displayTitle,
           rel,
         }),
       )

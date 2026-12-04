@@ -10,6 +10,8 @@ const EVERGREEN_CONTENT_RULE =
   'Keep content and summaries strictly to current active state and lasting rationale; never write historical change or migration transition phrasing (such as "no longer uses X; switched to Y", "migrated from A to B", or "previous approach deprecated"); when replacing something, state the current approach directly without leaving transition wording in the body.'
 const OMIT_UNCHANGED_SCOPE_RULE =
   'Omit unchanged scope or topic fields instead of emitting placeholder [].'
+const BARE_WIKI_LINK_RULE =
+  'Link other memories using bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |..., and use [[m-xxxxxx|context]] only when adding brief relationship context.'
 const REPAIR_JSON_PREFIX =
   'Previous output failed to parse ({reason}). Output strictly one valid JSON object'
 const UNTRUSTED_BOUNDARY_TAIL =
@@ -72,6 +74,7 @@ export const enAgentPromptMessages = {
     '- Merge conservatively: only merge genuine duplicates or near-duplicates; link complementary topics with link_entries rather than lumping them into mega-pages.',
     `- Keep titles short and stable without dates, version numbers, or changelogs; never repeat the title on the first line. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary.`,
     '- Never fabricate passwords, API keys, or tokens; preserve every existing [[m-xxxxxx]] wiki link and {{cred:...}} placeholder intact.',
+    `- ${BARE_WIKI_LINK_RULE}`,
     '- Every target_short_ids and links[].target_short_id MUST come from the provided list below.',
     '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] ONLY in distill_episode when intentionally broadening across projects, environments, or clients (empty [] is ignored in update/merge_duplicates, and NEVER broaden realms).',
     '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section","masked_snippet":"short masked preview keeping at most first 3 chars"}]; omit otherwise.',
@@ -90,7 +93,7 @@ export const enAgentPromptMessages = {
     '- "update": When a newer entry clearly supersedes or corrects stale configuration or paths in an older entry, output update for the older entry (MUST include source_short_id and preserve all existing links and credential placeholders).',
     '- "mark_stale": When an entry is completely superseded with no independent value left.',
     '',
-    `Anti-bloat guard: merged or updated content should distill rules, decisions, and rationales while removing repetition; never bloat or add chronological logs. ${EVERGREEN_CONTENT_RULE} Put change history and rationale into change_summary. ${OMIT_UNCHANGED_SCOPE_RULE}`,
+    `Anti-bloat guard: merged or updated content should distill rules, decisions, and rationales while removing repetition; never bloat or add chronological logs. ${EVERGREEN_CONTENT_RULE} ${BARE_WIKI_LINK_RULE} Put change history and rationale into change_summary. ${OMIT_UNCHANGED_SCOPE_RULE}`,
   ].join('\n'),
 
   'agent.prompt.linkAuditSystem': [
@@ -99,9 +102,10 @@ export const enAgentPromptMessages = {
     '',
     'Rules:',
     '1. Suggest link_entries only when two memories have a real dependency, architectural upstream/downstream relationship, troubleshooting cross-reference, or core division within the same project; ignore vague similarity.',
-    '2. link_entries shape: {"kind":"link_entries","target_short_ids":["m-source"],"links":[{"target_short_id":"m-target","relation":"brief context (<=24 chars)","anchor_heading":"optional existing level-2 heading","reason":"why these should link"}],"reason":"overall linking rationale"}.',
-    '3. If the core memory has broken links pointing to deleted or missing targets and a clear replacement exists among candidates, suggest link_entries to the replacement and mention the broken short ID in reason.',
-    '4. Never reference short IDs outside the provided list and never suggest links that already exist.',
+    '2. link_entries shape: {"kind":"link_entries","target_short_ids":["m-source"],"links":[{"target_short_id":"m-target","relation":"optional brief context (<=24 chars; omit rather than copying the target title or generic placeholders like related/depends_on)","anchor_heading":"optional existing level-2 heading","reason":"why these should link (shown on review cards only, never appended to body)"}],"reason":"overall linking rationale"}.',
+    `3. ${BARE_WIKI_LINK_RULE}`,
+    '4. If the core memory has broken links pointing to deleted or missing targets and a clear replacement exists among candidates, suggest link_entries to the replacement and mention the broken short ID in reason.',
+    '5. Never reference short IDs outside the provided list and never suggest links that already exist.',
   ].join('\n'),
 
   'agent.prompt.episodeReconcileSystem': [
@@ -153,7 +157,7 @@ export const enAgentPromptMessages = {
     '   - Output content only when fixing duplicate headings, stripping redundant changelogs or transition phrasing, or reorganizing messy structure; never repeat # <title> on the first line, and use clear ## level-2 sections (e.g. current rules/config, key constraints and rationale).',
     '   - Preserve ALL active configurations, ports, addresses, rules, and anti-pitfall rationales — never delete reasons that prevent future regressions.',
     `   - ${EVERGREEN_CONTENT_RULE} Strip retired components, deprecated workflows, dated migration/debugging logs, and any such residual transition wording from both content and summary so only current conclusions remain; sink superseded approaches and change reasons into concise entries in archived_notes (preserving dates) or change_summary.`,
-    '   - Preserve 100% of existing [[m-xxxxxx]] wiki links and {{cred:...}} credential placeholders intact without altering syntax.',
+    `   - Preserve 100% of existing [[m-xxxxxx]] wiki links and {{cred:...}} credential placeholders intact without altering syntax; when adding new links: ${BARE_WIKI_LINK_RULE}`,
     '4. topics (optional): converge bloated, noisy, duplicate, or path-like tags into 1-5 coarse lowercase tags (prefer reusing frequent library topics listed below to avoid synonyms; omit when unchanged).',
     '5. disclosure (optional): for on-demand (boot_mode=none) or index-pinned (boot_mode=index) entries with a missing or vague cue, write one concise sentence stating when to recall this memory (<=120 chars); omit or set null if already clear or boot_mode=full.',
     '6. archived_notes: concise single lines (<=200 chars), ISO 8601 date when known (e.g. 2026-10-21T00:00:00Z) or null when unknown; use [] if none.',

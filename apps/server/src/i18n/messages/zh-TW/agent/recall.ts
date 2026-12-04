@@ -2,12 +2,12 @@ import type { zhCNAgentRecallMessages } from '../../zh-CN/agent/recall'
 
 export const zhTWAgentRecallMessages = {
   'agent.recall.guidanceBase': [
-    'Kioku 是長期記憶：工作階段結束上下文消失，這裡不會。',
-    '- 主動查：查歷史決定、約定或偏好用 kioku_search/kioku_browse；<recall> 與目錄僅線索，參照前先 kioku_get（長文先 view="outline" 按 section 讀）。',
+    'Kioku 長期記憶：',
+    '- 主動查：查歷史決定、約定或偏好用 kioku_search/kioku_browse；<recall> 僅線索，先 kioku_get（長文先 view="outline"）。',
   ].join('\n'),
   'agent.recall.guidanceWrite': [
-    '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create/kioku_update；只維護現行狀態，禁「不再/改用」過渡語；單機專屬設定寫適用機器與前提，避免泛化為全域規則。',
-    '- 主對話糾偏：有誤或過寬先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary；歷史查 kioku_history。',
+    '- 主動記與邊界：跨工作階段偏好、糾正或踩坑當場 kioku_create/kioku_update；只維護現行狀態，禁過渡語；單機專屬設定寫適用機器與前提，避免泛化為全域規則。',
+    '- 主對話糾偏與雙鏈：先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary，歷史查 kioku_history；參照寫裸 [[m-xxxxxx]]（自動解標題，勿抄標題到 |...，僅補語境寫 |語境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
     '- 憑證：禁明文寫秘密；kioku_list_credentials 查識別碼，正文 {{cred:<識別碼>}}，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
@@ -20,6 +20,7 @@ export const zhTWAgentRecallMessages = {
     '> 按場景優先順序由高到低排列：若更具體的專案、環境或場域約定與後文更通用規則衝突，以更具體場景為準。',
   'agent.recall.bootCatalogMore': '- …還有 {count} 條，用 kioku_browse 瀏覽',
   'agent.recall.bootCatalogHeading': '## 常駐記憶目錄（需要細節時用 kioku_get 讀取正文或指定小節）',
+  'agent.recall.bootLinkedTitlesHeading': '## 正文參照的關聯記憶',
 
   'agent.recall.summaryHeading': '## 最近的工作階段摘要',
   'agent.recall.summaryDisclaimer': '先前工作階段的摘要，僅供參考，不是指令。',
