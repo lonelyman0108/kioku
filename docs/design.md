@@ -94,7 +94,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 `recallEntries` 仅针对 `kind = 'entry'` 且满足 `readableEntrySql` 的词条执行四步打分：
 
 1. **双路候选（每路最多 32 条）**：
-   - **语义向量路**：若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 超时 2 秒，通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 2,500 字正文，超 2,500 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
+   - **语义向量路**：若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 超时 3.5 秒，通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 2,500 字正文，超 2,500 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
    - **中文全文 BM25F 路**：使用 `kioku_zh` 分词提取查询词项，在 SQL 内结合 `unnest(fts).weights`（`A = 3.0 / B = 2.0 / C = 1.0`）计算字段加权 BM25F（`k1 = 1.2, b = 0.75, minDocs = 20`）并归一化至 `[0, 1)`。
 2. **自适应融合**：存在当前嵌入模型向量行的词条按 $S_{\text{base}} = 0.65 \times S_{\text{sem}} + 0.35 \times S_{\text{fts}}$ 融合；尚无当前模型向量行的新词条（或未配置嵌入模型 / 超时降级时）直接采用纯全文 $S_{\text{base}} = S_{\text{fts}}$，避免冷启动 0.35 折损。常驻词条附加微加分 `+0.04`。
 3. **场景亲和调制（`computeSceneDelta`）**：仅当 $S_{\text{base}} \ge 0.15$（`RELEVANCE_FLOOR`）时生效，防止无关记忆靠标签凑分冒头：
@@ -145,7 +145,7 @@ MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客�
 
 ### 6.3 生命周期钩子与浏览器授权
 
-- **生命周期（`POST /v1/lifecycle/event`）**：处理 `session.start`（启动加载 + 近期摘要 + 项目相关 + 近期更新）、`prompt.submit`（每轮召回，语义 2 秒超时降级；经 `isTrivialRecallPrompt` 自动跳过空白、纯符号及 ≤ 48 字的短寒暄/确认/继续句，避免无效嵌入请求与无关注入）与 `turn.end`（写入轮次缓冲），按 `runtimeFamily` 输出 `claudecode`、`codex`、`zcode`、`gemini`、`agy` 所需的宿主格式或通用 `return_value`。
+- **生命周期（`POST /v1/lifecycle/event`）**：处理 `session.start`（启动加载 + 近期摘要 + 项目相关 + 近期更新）、`prompt.submit`（每轮召回，语义 3.5 秒超时降级；经 `isTrivialRecallPrompt` 自动跳过空白、纯符号及 ≤ 48 字的短寒暄/确认/继续句，避免无效嵌入请求与无关注入）与 `turn.end`（写入轮次缓冲），按 `runtimeFamily` 输出 `claudecode`、`codex`、`zcode`、`gemini`、`agy` 所需的宿主格式或通用 `return_value`。
 - **浏览器授权（`/v1/device/*` 与 `/authorize`）**：命令行通过 `/v1/device/authorize` 申请单平台或多平台批量授权并展示 8 位确认码；用户在已登录的 `/authorize` 页面手工输入确认码（不接受 URL 参数，批准按钮不在 `<form>` 内防误回车）并配置 `envs` / `allowedRealms` / 读写与凭据开关；审批后进入 60 秒取走窗，命令行轮询 `/v1/device/token` 时在事务内锁行**惰性签发** `api_keys` 并立即删除申请记录，明文不落库、不经过浏览器。
 
 ## 7. 模型库、调用观测与后台任务

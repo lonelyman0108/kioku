@@ -93,6 +93,10 @@ interface TurnGroup {
   apiKeyId: string
 }
 
+const EXTRACT_CHAT_TIMEOUT_MS = 90_000
+const EXTRACT_HTTP_MAX_RETRIES = 1
+const EXTRACT_HTTP_RETRY_BASE_MS = 2_000
+
 async function callFastEpisodeModel(
   conn: ModelConnection,
   messages: ChatMessage[],
@@ -109,9 +113,10 @@ async function callFastEpisodeModel(
     temperature: 0.2,
     jsonMode: true,
     stream: true,
-    timeoutMs: 90_000,
+    timeoutMs: EXTRACT_CHAT_TIMEOUT_MS,
     taskKind: 'fast',
-    maxRetries: 0,
+    maxRetries: EXTRACT_HTTP_MAX_RETRIES,
+    retryBaseMs: EXTRACT_HTTP_RETRY_BASE_MS,
     ...(signal ? { signal } : {}),
     callContext: baseCallContext,
     locale,
@@ -127,7 +132,7 @@ async function callFastEpisodeModel(
       temperature: 0,
       jsonMode: true,
       stream: true,
-      timeoutMs: 90_000,
+      timeoutMs: EXTRACT_CHAT_TIMEOUT_MS,
       taskKind: 'fast',
       maxRetries: 0,
       ...(signal ? { signal } : {}),

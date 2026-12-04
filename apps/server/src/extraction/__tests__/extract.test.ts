@@ -377,7 +377,7 @@ describe('extractEpisodeBatch 透传设备标识、场域安全拆组与去重�
     )
   })
 
-  it('HTTP 层禁重试（maxRetries: 0），跳过极短纯确认单轮桶与已消费重复轮次且清空对应 turn_buffer', async () => {
+  it('HTTP 层启用 1 次退避重试，跳过极短纯确认单轮桶与已消费重复轮次且清空对应 turn_buffer', async () => {
     expect(isTrivialSingleTurnBucket([{ userText: '好的', replyText: '收到，随时告诉我。' }])).toBe(
       true,
     )
@@ -510,7 +510,7 @@ describe('extractEpisodeBatch 透传设备标识、场域安全拆组与去重�
     expect(dupDeletedCount).toBe(1)
     expect(capturedMessages).toHaveLength(0)
 
-    // 正常单轮桶调用 chatComplete 时 maxRetries 为 0 且 taskKind 为 fast
+    // 正常单轮桶调用 chatComplete 时启用 1 次内置退避重试且 taskKind 为 fast
     const normalDb = makeFakeExtractDb({
       turns: [
         {
@@ -539,7 +539,11 @@ describe('extractEpisodeBatch 透传设备标识、场域安全拆组与去重�
       projectSlug: 'kioku',
     })
     expect(capturedOptions).toHaveLength(1)
-    expect(capturedOptions[0]).toMatchObject({ maxRetries: 0, taskKind: 'fast' })
+    expect(capturedOptions[0]).toMatchObject({
+      maxRetries: 1,
+      retryBaseMs: 2_000,
+      taskKind: 'fast',
+    })
   })
 })
 

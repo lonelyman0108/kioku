@@ -55,7 +55,9 @@ const CLEANUP_EXPIRED = 'cleanup-expired'
 const DREAM_CRON = '41 * * * *'
 const CLEANUP_CRON = '17 * * * *'
 const EMBED_EXPIRE_SECONDS = 5 * 60
-const EXTRACT_EPISODE_RETRY_LIMIT = 2
+const DEFAULT_SEND_RETRY_DELAY_SECONDS = 5
+const EXTRACT_EPISODE_RETRY_LIMIT = 1
+const EXTRACT_EPISODE_RETRY_DELAY_SECONDS = 15
 const DREAM_JOB_EXPIRE_SECONDS = 3600
 const DREAM_SINGLETON_KEY = 'dream'
 const DREAM_PENDING_WINDOW_MS = 15_000
@@ -174,33 +176,75 @@ export async function startJobs(options: {
   boss.on('error', (err) => console.error('后台任务出错', err))
   await boss.start()
 
-  await boss.createQueue(EMBED_ENTRY, { expireInSeconds: EMBED_EXPIRE_SECONDS })
-  await boss.createQueue(EMBED_BACKFILL, {
+  // createQueue 遇已存在队列会跳过更新，启动时顺带 updateQueue 确保老库收敛到最新超时与重试退避参数
+  const ensureQueue = async (
+    name: string,
+    queueOptions: {
+      policy?: 'standard' | 'short' | 'singleton' | 'stately'
+      expireInSeconds?: number
+      retryLimit?: number
+      retryDelay?: number
+      retryBackoff?: boolean
+    },
+  ) => {
+    await boss.createQueue(name, queueOptions)
+    const mutable: {
+      expireInSeconds?: number
+      retryLimit?: number
+      retryDelay?: number
+      retryBackoff?: boolean
+    } = {}
+    if (queueOptions.expireInSeconds !== undefined) {
+      mutable.expireInSeconds = queueOptions.expireInSeconds
+    }
+    if (queueOptions.retryLimit !== undefined) mutable.retryLimit = queueOptions.retryLimit
+    if (queueOptions.retryDelay !== undefined) mutable.retryDelay = queueOptions.retryDelay
+    if (queueOptions.retryBackoff !== undefined) mutable.retryBackoff = queueOptions.retryBackoff
+    if (Object.keys(mutable).length > 0) {
+      await boss.updateQueue(name, mutable)
+    }
+  }
+
+  await ensureQueue(EMBED_ENTRY, {
+    expireInSeconds: EMBED_EXPIRE_SECONDS,
+    retryLimit: 5,
+    retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
+    retryBackoff: true,
+  })
+  await ensureQueue(EMBED_BACKFILL, {
     policy: 'singleton',
     expireInSeconds: 3600,
     retryLimit: 0,
   })
-  await boss.createQueue(EXTRACT_EPISODE, {
+  await ensureQueue(EXTRACT_EPISODE, {
     policy: 'stately',
     retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
+    retryDelay: EXTRACT_EPISODE_RETRY_DELAY_SECONDS,
     retryBackoff: true,
   })
-  await boss.createQueue(DREAM, {
+  await ensureQueue(DREAM, {
     policy: 'singleton',
     expireInSeconds: DREAM_JOB_EXPIRE_SECONDS,
     retryLimit: 0,
   })
-  await boss.createQueue(DREAM_CRON_QUEUE, {
+  await ensureQueue(DREAM_CRON_QUEUE, {
     policy: 'singleton',
     expireInSeconds: 300,
     retryLimit: 0,
   })
-  await boss.createQueue(CLEANUP_EXPIRED, { policy: 'singleton', expireInSeconds: 3600 })
+  await ensureQueue(CLEANUP_EXPIRED, {
+    policy: 'singleton',
+    expireInSeconds: 3600,
+    retryLimit: 5,
+    retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
+    retryBackoff: true,
+  })
 
   const send = (name: string, data: object, startAfter?: number): Promise<string | null> =>
     boss
       .send(name, data, {
         retryLimit: 5,
+        retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
         retryBackoff: true,
         ...(startAfter ? { startAfter } : {}),
       })
@@ -568,6 +612,7 @@ export async function startJobs(options: {
           singletonKey: extractionSingletonKey(target),
           startAfter: delaySeconds,
           retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
+          retryDelay: EXTRACT_EPISODE_RETRY_DELAY_SECONDS,
           retryBackoff: true,
         })
       } catch (err) {
