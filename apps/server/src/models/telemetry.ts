@@ -17,8 +17,6 @@ import { modelCallLogs, modelUsageDaily, settings } from '../db/schema'
 import { extractBaseUrlHost, redactSecrets, sanitizeErrorMessage } from '../http/redact'
 import type { ModelCallTelemetryEvent } from './client'
 
-export { extractBaseUrlHost, redactSecrets, sanitizeErrorMessage }
-
 export const MODEL_USAGE_CONFIG_SETTING_KEY = 'model_usage_config'
 export const DEFAULT_MODEL_USAGE_RETENTION_DAYS: ModelUsageRetentionDays = 30
 export const MODEL_USAGE_DAILY_RETENTION_DAYS = 365

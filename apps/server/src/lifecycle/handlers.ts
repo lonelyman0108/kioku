@@ -132,7 +132,7 @@ export async function handleLifecycleEvent(
       }),
     ])
 
-    // 显式标注当前项目标签的非常驻词条优先进入相关目录，再由关键词召回补足余量
+    // 显式标注当前项目标签的非常驻记忆优先进入相关目录，再由关键词召回补足余量
     const related = [...projectTagged]
     const relatedIds = new Set(related.map((c) => c.shortId))
     for (const cand of queriedRelated) {

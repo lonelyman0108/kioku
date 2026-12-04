@@ -33,10 +33,8 @@ export function createSameOriginForCookies(logger?: ServerLogger, trustedProxies
   })
 }
 
-export const sameOriginForCookies = createSameOriginForCookies()
-
-// 请求是否来自同源页面。不带会话 Cookie、却会让访问者登录的写请求（用链接设置密码）自己调它
-export function isSameOrigin(c: Context): boolean {
+// 判断浏览器请求是否来自同源页面
+function isSameOrigin(c: Context): boolean {
   const site = c.req.header('sec-fetch-site')
   if (site) return site === 'same-origin'
   const origin = c.req.header('origin')

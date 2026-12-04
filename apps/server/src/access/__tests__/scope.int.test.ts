@@ -38,7 +38,7 @@ function keyScope(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
 }
 
 describe('场景焦点合成与互斥冲突判定', () => {
-  it('synthesizeFocus 默认继承密钥透镜，显式请求态参数覆盖对应维度', () => {
+  it('synthesizeFocus 默认继承密钥场域边界与默认场景，显式请求态参数覆盖对应维度', () => {
     const scope = keyScope({
       runtimeFamily: 'claudecode',
       envs: ['home', 'office'],

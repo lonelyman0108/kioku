@@ -1594,7 +1594,7 @@ defineExpose({
           </div>
         </header>
 
-        <!-- 同步状态提示（安全重放 / 已满足 / 冲突需重算 / 原记忆已删除） -->
+        <!-- 同步状态提示（兼容应用 / 已满足 / 冲突需重算 / 原记忆已删除） -->
         <NoteLine v-if="syncBanner" :tone="syncBanner.tone" flush :icon="syncBanner.icon">
           {{ syncBanner.text }}
         </NoteLine>
@@ -1870,7 +1870,7 @@ defineExpose({
             class="k-icon-11"
             aria-hidden="true"
           />
-          <span>{{ t('organize.card.pinnedTag') }}</span>
+          <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
         </span>
       </div>
       <time

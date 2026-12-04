@@ -350,7 +350,7 @@ export interface RelevantNeighborsResult {
   expandableIds: Set<string>
 }
 
-// 在只读事务内启用 HNSW iterative_scan，按正式词条与会话摘要两路分区召回并交错合并；仅对向量零命中种子走 FTS 兜底
+// 在只读事务内启用 HNSW iterative_scan，按正式记忆与会话摘要两路分区召回并交错合并；仅对向量零命中种子走 FTS 兜底
 export async function findRelevantNeighbors(
   db: Db,
   seedRows: readonly EntryRow[],

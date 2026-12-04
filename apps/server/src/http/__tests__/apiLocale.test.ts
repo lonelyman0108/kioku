@@ -24,7 +24,10 @@ import { zhCNApiMessages } from '../../i18n/messages/zh-CN/api'
 import { zhTWApiMessages } from '../../i18n/messages/zh-TW/api'
 import { resolveStaticActorMeta, runtimeDisplayName } from '../../memory/actorMeta'
 import { localizedMemoryError } from '../../memory/errors'
-import { parseMaintenanceContentEvent, rebaseContentWithMaintenanceOps } from '../../memory/service'
+import {
+  parseMaintenanceContentEvent,
+  rebaseContentWithMaintenanceOps,
+} from '../../memory/suggestionHelpers'
 import { embedTexts, ModelClientError, testModelConnection } from '../../models/client'
 import {
   emptyModelBindings,
@@ -271,7 +274,7 @@ describe('服务端业务模块三语错误与文案', () => {
       'Realm "personal" is outside the allowed scope of this access key',
     )
     expect(() => assertEntryWriteAllowed(scopedKey, [], 'zh-TW')).toThrow(
-      '限定場域的存取金鑰不可寫入或修改為無場域全域詞條',
+      '限定場域的存取金鑰不可寫入或修改為無場域全域記憶',
     )
 
     // 托管凭据准备与解密错误

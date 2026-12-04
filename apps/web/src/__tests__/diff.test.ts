@@ -18,11 +18,9 @@ import {
   buildDiffDisplayChunks,
   buildDiffVisibilityMask,
   buildSplitDiffPairs,
-  collapseUnchanged,
   computeInlineDiffParts,
   computeStructuredDiff,
   diffEntrySnapshots,
-  diffLines,
   diffWithStatus,
   expandDiffGap,
   formatHunkJumpAnnouncement,
@@ -33,25 +31,25 @@ import {
 
 describe('按行对比', () => {
   it('找出删掉与加上的行，没变的行保留', () => {
-    expect(diffLines('甲\n乙\n丙', '甲\n丁\n丙')).toEqual([
+    expect(diffWithStatus('甲\n乙\n丙', '甲\n丁\n丙').lines).toEqual([
       { kind: 'same', text: '甲' },
       { kind: 'remove', text: '乙' },
       { kind: 'add', text: '丁' },
       { kind: 'same', text: '丙' },
     ])
-    expect(diffLines('一\n二', '一\n二\n三')).toEqual([
+    expect(diffWithStatus('一\n二', '一\n二\n三').lines).toEqual([
       { kind: 'same', text: '一' },
       { kind: 'same', text: '二' },
       { kind: 'add', text: '三' },
     ])
-    expect(diffLines('', '新的')).toEqual([
+    expect(diffWithStatus('', '新的').lines).toEqual([
       { kind: 'remove', text: '' },
       { kind: 'add', text: '新的' },
     ])
   })
 
   it('归一化 CRLF 换行符，不因行尾差异把整段标成改动', () => {
-    expect(diffLines('甲\r\n乙\r\n丙', '甲\n乙\n丙\n丁')).toEqual([
+    expect(diffWithStatus('甲\r\n乙\r\n丙', '甲\n乙\n丙\n丁').lines).toEqual([
       { kind: 'same', text: '甲' },
       { kind: 'same', text: '乙' },
       { kind: 'same', text: '丙' },
@@ -60,33 +58,20 @@ describe('按行对比', () => {
   })
 
   it('中间插入时对齐到最长公共子序列', () => {
-    const kinds = diffLines('a\nb\nc\nd', 'a\nx\nb\nc\ny\nd').map((l) => `${l.kind[0]}${l.text}`)
+    const kinds = diffWithStatus('a\nb\nc\nd', 'a\nx\nb\nc\ny\nd').lines.map(
+      (l) => `${l.kind[0]}${l.text}`,
+    )
     expect(kinds).toEqual(['sa', 'ax', 'sb', 'sc', 'ay', 'sd'])
   })
 
   it('中间部分太大时整段算删掉再加上，不按行对齐', () => {
     const a = Array.from({ length: 2000 }, (_, i) => `a${i}`).join('\n')
     const b = Array.from({ length: 2000 }, (_, i) => `b${i}`).join('\n')
-    const lines = diffLines(a, b)
+    const { lines, complete } = diffWithStatus(a, b)
+    expect(complete).toBe(false)
     expect(lines.filter((l) => l.kind === 'remove')).toHaveLength(2000)
     expect(lines.filter((l) => l.kind === 'add')).toHaveLength(2000)
     expect(lines[0]!.kind).toBe('remove')
-  })
-
-  it('没变的长段落收起来，只留改动前后几行', () => {
-    const before = Array.from({ length: 20 }, (_, i) => `行${i}`).join('\n')
-    const after = before.replace('行10', '改过的行')
-    const rows = collapseUnchanged(diffLines(before, after), 2)
-    expect(rows[0]).toEqual({ kind: 'skip', count: 8 })
-    expect(rows.slice(1, 7).map((r) => r.kind)).toEqual([
-      'same',
-      'same',
-      'remove',
-      'add',
-      'same',
-      'same',
-    ])
-    expect(rows.at(-1)).toEqual({ kind: 'skip', count: 7 })
   })
 })
 
@@ -240,8 +225,8 @@ function makeTidySuggestion(overrides: Partial<DreamSuggestionView> = {}): Dream
   }
 }
 
-describe('纯标题速审表判定', () => {
-  it('仅改标题或补概要时不改动正文主体的 tidy 建议可进入速审表', () => {
+describe('仅标题或概要的规范整理判定', () => {
+  it('仅改标题或补概要时不改动正文主体的 tidy 建议判定为可批量应用', () => {
     expect(isTitleOnlyTidy(makeTidySuggestion())).toBe(true)
     expect(isTitleOnlyTidy(makeTidySuggestion({ proposedContent: null }))).toBe(true)
     expect(
@@ -272,7 +257,7 @@ describe('纯标题速审表判定', () => {
     ).toBe(true)
   })
 
-  it('含历史归档说明、大段正文改写或非 tidy 类型不进入速审表', () => {
+  it('含历史归档说明、大段正文改写或非 tidy 类型不判定为仅标题或概要改动', () => {
     expect(
       isTitleOnlyTidy(
         makeTidySuggestion({
@@ -287,7 +272,7 @@ describe('纯标题速审表判定', () => {
         }),
       ),
     ).toBe(false)
-    // 哪怕只改了一行实质配置，也不允许进入纯标题速审表静默丢弃
+    // 哪怕只改了一行实质配置，也不允许误判为仅标题或概要改动而静默丢弃
     expect(
       isTitleOnlyTidy(
         makeTidySuggestion({

@@ -203,10 +203,6 @@ export function clearModelCompatibilityCaches(): void {
   streamOptionsUnsupportedCache.clear()
 }
 
-export function clearReasoningFallbackCache(): void {
-  clearModelCompatibilityCaches()
-}
-
 // 剥离网关 thinking_to_content 拼在正文开头的 <think>...</think> 块，不改动 JSON 正文内部的字面文本
 export function stripThinkTags(text: string): string {
   return text.replace(LEADING_THINK_BLOCK_RE, '').trim()

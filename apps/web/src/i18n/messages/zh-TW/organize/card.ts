@@ -25,7 +25,6 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.viewOriginal': '檢視原記憶',
   'organize.card.reasonLabel': '整理依據：',
   'organize.card.relatedSameMemory': '同記憶另有 {count} 條待確認：',
-  'organize.card.pinnedTag': '常駐',
 
   'organize.card.scopeEnv': '環境',
   'organize.card.scopeProject': '專案',
@@ -99,7 +98,7 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.guardLinks': '雙鏈 {before} → {after}',
   'organize.card.guardCreds': '憑證佔位符 {before} → {after}',
   'organize.card.guardLength': '篇幅 {before} → {after} 字（{delta}）',
-  'organize.card.impactBootDowngrade': '啟動載入由全文（{chars} 字）降為目錄索引',
+  'organize.card.impactBootDowngrade': '啟動載入由全文（{chars} 字）降為目錄常駐',
   'organize.card.impactBootOnly': '僅調整啟動載入方式',
   'organize.card.impactLinksOne': '將追加已選的 1 條雙鏈',
   'organize.card.impactLinks': '將追加已選的 {count} 條雙鏈',

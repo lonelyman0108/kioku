@@ -25,7 +25,6 @@ export const OptionalLifecycleContext = z
 export type OptionalLifecycleContext = z.infer<typeof OptionalLifecycleContext>
 
 export const LIFECYCLE_EVENTS = ['session.start', 'prompt.submit', 'turn.end'] as const
-export const LifecycleEventName = z.enum(LIFECYCLE_EVENTS)
 
 export const SessionStartEvent = z
   .object({
@@ -75,8 +74,6 @@ export const LifecycleEventRequest = z.discriminatedUnion('event', [
   TurnEndEvent,
 ])
 export type LifecycleEventRequest = z.infer<typeof LifecycleEventRequest>
-export const LifecycleEvent = LifecycleEventRequest
-export type LifecycleEvent = LifecycleEventRequest
 
 export const HostOutput = z
   .object({
@@ -93,8 +90,6 @@ export const LifecycleEventResponse = z
   })
   .meta({ id: 'LifecycleEventResponse' })
 export type LifecycleEventResponse = z.infer<typeof LifecycleEventResponse>
-export const LifecycleResponse = LifecycleEventResponse
-export type LifecycleResponse = LifecycleEventResponse
 
 // ---- 启动加载与召回契约 ----
 
@@ -161,6 +156,7 @@ export const RecentEntry = z
     shortId: ShortId,
     title: z.string(),
     isPinned: z.boolean(),
+    bootMode: BootMode.optional(),
     summary: z.string().nullable().optional(),
     disclosure: z.string().nullable(),
     envs: z.array(z.string()).optional(),
@@ -203,6 +199,7 @@ export const RecallCandidate = z
     title: z.string(),
     kind: EntryKind,
     isPinned: z.boolean(),
+    bootMode: BootMode.optional(),
     envs: z.array(z.string()),
     realms: z.array(z.string()),
     projects: z.array(z.string()),

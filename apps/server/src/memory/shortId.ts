@@ -31,9 +31,6 @@ export async function insertWithAllocatedShortId<T>(
       const value = await tx.transaction((sp) => attempt(sp, shortId))
       return { shortId, value }
     } catch (err) {
-      if (isUniqueViolation(err, 'entries_shortId_unique') && i < MAX_ALLOCATE_ATTEMPTS - 1) {
-        continue
-      }
       if (isUniqueViolation(err, 'entries_short_id_unique') && i < MAX_ALLOCATE_ATTEMPTS - 1) {
         continue
       }

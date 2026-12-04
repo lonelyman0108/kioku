@@ -7,7 +7,7 @@ import { formatBootBlock, formatRecentBlock, formatSummaryBlock } from '../../re
 import { computeSceneDelta, formatRecallBlock } from '../../recall/recall'
 import { titleSuffix } from '../../recall/text'
 import { formatProjectCatalog, handleLifecycleEvent } from '../handlers'
-import { getGuidance, GUIDANCE, isTrivialRecallPrompt } from '../lifecycle'
+import { getGuidance, isTrivialRecallPrompt } from '../lifecycle'
 
 const SAMPLE_BOOT: BootResponse = {
   entries: [
@@ -81,10 +81,12 @@ const SAMPLE_RECENT: RecentEntry[] = [
 ]
 
 describe('在场引擎与生命周期三语本地化', () => {
-  it('getGuidance 支持三语且 GUIDANCE 保持 zh-CN 向后兼容', () => {
-    expect(GUIDANCE).toBe(getGuidance('zh-CN'))
+  it('getGuidance 支持三语输出并保留工具名与凭据语法', () => {
+    const cn = getGuidance('zh-CN')
     const tw = getGuidance('zh-TW')
     const en = getGuidance('en')
+    expect(cn).toContain('kioku_search')
+    expect(cn).toContain('{{cred:<标识>}}')
     expect(tw).toContain('憑證')
     expect(tw).toContain('kioku_search')
     expect(en).toContain('kioku_search')
@@ -257,10 +259,50 @@ describe('在场引擎与生命周期三语本地化', () => {
     expect(summaryEn).toContain('Recent Session Summaries')
     expect(summaryEn).not.toMatch(/[\u4e00-\u9fff]/)
 
-    const recentTw = formatRecentBlock(SAMPLE_RECENT, 'zh-TW')
-    const recentEn = formatRecentBlock(SAMPLE_RECENT, 'en')
+    const recentCn = formatRecentBlock(
+      [
+        ...SAMPLE_RECENT,
+        {
+          ...SAMPLE_RECENT[0]!,
+          shortId: 'm-234pqr',
+          title: 'Reference manual',
+          bootMode: 'index',
+        },
+      ],
+      'zh-CN',
+    )
+    const recentTw = formatRecentBlock(
+      [
+        ...SAMPLE_RECENT,
+        {
+          ...SAMPLE_RECENT[0]!,
+          shortId: 'm-234pqr',
+          title: 'Reference manual',
+          bootMode: 'index',
+        },
+      ],
+      'zh-TW',
+    )
+    const recentEn = formatRecentBlock(
+      [
+        ...SAMPLE_RECENT,
+        {
+          ...SAMPLE_RECENT[0]!,
+          shortId: 'm-234pqr',
+          title: 'Reference manual',
+          bootMode: 'index',
+        },
+      ],
+      'en',
+    )
+    expect(recentCn).toContain('，全文常驻')
+    expect(recentCn).toContain('，目录常驻')
     expect(recentTw).toContain('近期更新的記憶')
+    expect(recentTw).toContain('，全文常駐')
+    expect(recentTw).toContain('，目錄常駐')
     expect(recentEn).toContain('Recently Updated Memories')
+    expect(recentEn).toContain(', full pinned')
+    expect(recentEn).toContain(', index pinned')
     expect(recentEn).not.toMatch(/[\u4e00-\u9fff]/)
 
     const catalogEn = formatProjectCatalog(

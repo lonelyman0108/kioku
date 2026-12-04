@@ -572,7 +572,7 @@ export const SingleCrossCheckResponse = z.object({
 })
 export type SingleCrossCheckResponse = z.infer<typeof SingleCrossCheckResponse>
 
-// ---- 待处理建议单轮无状态按说明修订契约 ----
+// ---- 待确认建议单轮无状态按说明修订契约 ----
 
 export const REVISABLE_DREAM_KINDS = [
   'distill_episode',

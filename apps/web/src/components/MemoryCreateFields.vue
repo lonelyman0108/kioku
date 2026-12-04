@@ -95,7 +95,6 @@ const bootWarnings = computed(() =>
       summary: summary.value,
       content: content.value,
       bootMode: bootMode.value,
-      scope: scope.value,
     },
     { includeMissingSummary: props.warnMissingSummary },
   ),

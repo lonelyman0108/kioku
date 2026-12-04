@@ -12,13 +12,13 @@ function makeMasterKey() {
   return randomBytes(32)
 }
 
-describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化', () => {
+describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化', () => {
   it('兼容旧版 { value } 与新版全员具名字段归一化，并对自定义字段默认机密', () => {
     const legacy = prepareCredentialWrite({ value: 'secret-only' })
     expect(legacy).toEqual({
       kind: 'secret',
       primaryField: 'value',
-      fieldMeta: [{ name: 'value', label: '凭据值', secret: true }],
+      fieldMeta: [{ name: 'value', secret: true }],
       payload: {
         value: 'secret-only',
         fields: { value: 'secret-only' },
@@ -38,9 +38,9 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(db.primaryField).toBe('url')
     expect(db.payload.value).toBe('postgres://app:pwd@db.internal:5432/prod')
     expect(db.fieldMeta).toEqual([
-      { name: 'url', label: '连接串', secret: true },
-      { name: 'host', label: '主机', secret: false },
-      { name: 'port', label: '端口', secret: false },
+      { name: 'url', secret: true },
+      { name: 'host', secret: false },
+      { name: 'port', secret: false },
       { name: 'extra_note', secret: true },
     ])
 
@@ -124,7 +124,7 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     })
   })
 
-  it('formatCredentialMetadataList 透出类型、字段明文/机密标注与默认字段', () => {
+  it('formatCredentialMetadataList 透出标签、字段明文/机密标注与默认字段', () => {
     const text = formatCredentialMetadataList([
       {
         id: '11111111-1111-4111-8111-111111111111',
@@ -160,11 +160,9 @@ describe('复合凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       },
     ])
 
-    expect(text).toContain(
-      '`prod-pg`（生产主库 · 数据库连接） [场域: work] [标签: db, prod] — 核心业务库',
-    )
+    expect(text).toContain('`prod-pg`（生产主库） [场域: work] [标签: db, prod] — 核心业务库')
     expect(text).toContain('`url`（机密，默认）、`host`（明文）、`password`（机密）')
-    expect(text).toContain('`github-admin`（GitHub 管理员 · 账号与密码）')
+    expect(text).toContain('`github-admin`（GitHub 管理员）')
     expect(text).toContain('{{cred:<slug>#<field>}}')
     expect(text).toContain('kioku run -e VAR=<slug>#<field>')
   })

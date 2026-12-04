@@ -110,7 +110,7 @@ function buildNormalizedFieldMeta(
     const existing = existingMap.get(name)
     const tpl = templateMap.get(name)
     const secret = existing?.secret ?? tpl?.secret ?? true
-    const label = existing?.label ?? tpl?.label
+    const label = existing?.label
     const multiline = existing?.multiline ?? tpl?.multiline
     return {
       name,
@@ -455,7 +455,7 @@ export class CredentialService {
     })
   }
 
-  // 供命令行 kioku cred set 按标识新建或原地更新复合凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
+  // 供命令行 kioku cred set 按标识新建或原地更新托管凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
   async upsertForKey(
     scope: AccessScope,
     slug: string,
@@ -628,7 +628,7 @@ export class CredentialService {
     return { slug: deleted[0]!.slug, allowedRealms: deleted[0]!.allowedRealms }
   }
 
-  // 分层受控解密：scope='plain' 仅返回非机密属性字段，field 仅返回单字段，缺省或 scope='all' 返回全量
+  // 受控解密：field 仅返回单字段，缺省或 scope='all' 返回全量
   async reveal(
     id: string,
     request: RevealCredentialRequest = {},
@@ -651,17 +651,6 @@ export class CredentialService {
         field: request.field,
         value: payload.fields[request.field]!,
       }
-    }
-
-    if (request.scope === 'plain') {
-      const plainFields: Record<string, string> = {}
-      for (const meta of row.fieldMeta) {
-        if (!meta.secret && Object.hasOwn(payload.fields, meta.name)) {
-          plainFields[meta.name] = payload.fields[meta.name]!
-        }
-      }
-      onMeta?.({ slug: row.slug })
-      return { fields: plainFields }
     }
 
     onMeta?.({ slug: row.slug })

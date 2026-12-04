@@ -260,6 +260,7 @@ export function computeDeterministicFixes(
       shortId: row.shortId,
       title: row.title,
       isPinned: row.isPinned,
+      bootMode: row.bootMode,
       version: row.version,
       fixes,
       rewrites,
@@ -307,6 +308,7 @@ export async function previewHygieneSweep(
         shortId: row.shortId,
         title: row.title,
         isPinned: row.isPinned,
+        bootMode: row.bootMode,
         titleChars: trimmedLen,
         reasons: titleReasons,
         reason: parts.join(reasonSep),
@@ -322,6 +324,7 @@ export async function previewHygieneSweep(
         shortId: row.shortId,
         title: row.title,
         isPinned: row.isPinned,
+        bootMode: row.bootMode,
         charCount: row.content.length,
         reason: t(locale, 'hygiene.suspectTruncatedReason'),
       })
@@ -374,6 +377,7 @@ export async function previewHygieneSweep(
           shortId: src.shortId,
           title: src.title,
           isPinned: src.isPinned,
+          bootMode: src.bootMode,
           targets: targets.sort((a, b) => a.targetShortId.localeCompare(b.targetShortId)),
         })
       }

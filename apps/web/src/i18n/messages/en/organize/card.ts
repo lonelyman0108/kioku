@@ -25,7 +25,6 @@ export const enOrganizeCardMessages = {
   'organize.card.viewOriginal': 'View memory',
   'organize.card.reasonLabel': 'Rationale: ',
   'organize.card.relatedSameMemory': '{count} more pending on this memory:',
-  'organize.card.pinnedTag': 'Pinned',
 
   'organize.card.scopeEnv': 'Environment',
   'organize.card.scopeProject': 'Project',
@@ -39,7 +38,7 @@ export const enOrganizeCardMessages = {
   'organize.card.sourceDevice': 'Source device',
   'organize.card.provenanceLabel': 'Sources',
   'organize.card.provenanceProjects': 'Projects: {projects}',
-  'organize.card.proposedBootMode': 'Suggested boot mode',
+  'organize.card.proposedBootMode': 'Suggested startup loading',
   'organize.card.proposedDisclosure': 'Suggested recall hint',
   'organize.card.disclosure': 'Recall hint',
   'organize.card.retrievalAndTopics': 'Retrieval & topics',
@@ -61,7 +60,7 @@ export const enOrganizeCardMessages = {
   'organize.card.syncTargetDeleted':
     'The target memory has been moved to trash, so this suggestion cannot be applied and may be dismissed.',
   'organize.card.editDriftBootMode':
-    'The original memory changed since this suggestion was generated. Only adjust boot mode and summary here; edit the memory directly for body changes.',
+    'The original memory changed since this suggestion was generated. Only adjust startup loading and summary here; edit the memory directly for body changes.',
   'organize.card.editDriftReplayable':
     'The original memory changed: editing only title, summary, or metadata preserves the latest body and applies cleanly. Editing the body overwrites the latest version.',
   'organize.card.editDriftConflicted':
@@ -103,8 +102,8 @@ export const enOrganizeCardMessages = {
   'organize.card.guardLinks': 'Links {before} → {after}',
   'organize.card.guardCreds': 'Credentials {before} → {after}',
   'organize.card.guardLength': 'Length {before} → {after} chars ({delta})',
-  'organize.card.impactBootDowngrade': 'Boot mode lowered from full ({chars} chars) to index',
-  'organize.card.impactBootOnly': 'Changes boot mode only',
+  'organize.card.impactBootDowngrade': 'Startup loading lowered from full ({chars} chars) to index',
+  'organize.card.impactBootOnly': 'Changes startup loading only',
   'organize.card.impactLinksOne': 'Will append 1 selected wiki-link',
   'organize.card.impactLinks': 'Will append {count} selected wiki-links',
   'organize.card.impactMarkStale': 'Excluded from recall once moved to trash',
@@ -125,7 +124,7 @@ export const enOrganizeCardMessages = {
 
   'organize.card.deltaAria': 'Suggested changes',
   'organize.card.deltaEdit': 'Edit & apply',
-  'organize.card.deltaBoot': 'Boot mode change',
+  'organize.card.deltaBoot': 'Startup loading change',
   'organize.card.deltaLinks': 'Suggested wiki-links',
   'organize.card.deltaMerge': 'Merge structure & content diff',
   'organize.card.deltaTidy': 'Tidy & refine diff',
@@ -174,7 +173,7 @@ export const enOrganizeCardMessages = {
   'organize.card.fieldDisclosureOptional': 'Recall hint (optional)',
   'organize.card.fieldChangeSummaryOptional': 'Change summary (optional)',
   'organize.card.fieldScope': 'Scope',
-  'organize.card.fieldBootMode': 'Boot mode',
+  'organize.card.fieldBootMode': 'Startup loading',
   'organize.card.archiveNotesSwitch': 'Write stripped historical notes to version history',
   'organize.card.revisePlaceholder':
     'Enter a revision instruction, e.g. limit to home-24 host and narrow environment tags',
@@ -184,12 +183,12 @@ export const enOrganizeCardMessages = {
 
   'organize.card.beforeChange': 'Before',
   'organize.card.afterChange': 'After',
-  'organize.card.bootFullInjectDetail': 'Injects full {chars} chars on every session boot',
+  'organize.card.bootFullInjectDetail': 'Injects full {chars} chars on every session start',
   'organize.card.attachedSummaryChange': 'Includes summary update',
   'organize.card.originalSummary': 'Current',
   'organize.card.proposedSummaryShort': 'Suggested',
-  'organize.card.indexPreviewHeading': 'Boot index entry preview',
-  'organize.card.bootModeAdjust': 'Boot mode change',
+  'organize.card.indexPreviewHeading': 'Startup index preview',
+  'organize.card.bootModeAdjust': 'Startup loading change',
   'organize.card.selectedLinksCount': '{selected} / {total} selected',
   'organize.card.selectLinkAria': 'Select link "{target}"',
   'organize.card.anchorSection': 'Section: {heading}',
@@ -199,7 +198,7 @@ export const enOrganizeCardMessages = {
   'organize.card.metaMergedTitle': 'Merged title',
   'organize.card.metaClearingSummary': 'Clear summary',
   'organize.card.summaryLabel': 'Summary',
-  'organize.card.bootModeLabel': 'Boot mode',
+  'organize.card.bootModeLabel': 'Startup loading',
   'organize.card.mergedTitleCompare': 'Merged title',
   'organize.card.topicsCompare': 'Topics',
   'organize.card.proposedSummaryLabel': 'Suggested summary',

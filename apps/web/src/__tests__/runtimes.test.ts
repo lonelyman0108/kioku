@@ -5,10 +5,10 @@ import { renderToString } from 'vue/server-renderer'
 
 import RuntimeIcon from '../components/RuntimeIcon.vue'
 import RuntimeLabel from '../components/RuntimeLabel.vue'
-import { RUNTIME_OPTIONS, runtimeHint, runtimeName } from '../runtimes'
+import { RUNTIME_OPTIONS, runtimeName } from '../runtimes'
 
 describe('运行时选项与图标', () => {
-  it('每个契约里的运行时都有展示名称、短说明与专属图标', async () => {
+  it('每个契约里的运行时都有展示名称与专属图标', async () => {
     expect(RUNTIME_OPTIONS.map((o) => o.value)).toEqual([...RUNTIME_FAMILIES])
     const defaultHtml = await renderToString(
       createSSRApp({ render: () => h(RuntimeIcon, { family: 'generic', size: 16 }) }),
@@ -16,7 +16,6 @@ describe('运行时选项与图标', () => {
     expect(defaultHtml).toContain('<svg')
     for (const family of RUNTIME_FAMILIES) {
       expect(runtimeName(family).length).toBeGreaterThan(0)
-      expect(runtimeHint(family).length).toBeGreaterThan(0)
       const html = await renderToString(
         createSSRApp({ render: () => h(RuntimeIcon, { family, size: 16 }) }),
       )
@@ -27,7 +26,6 @@ describe('运行时选项与图标', () => {
     }
     expect(runtimeName('custom-cli')).toBe('custom-cli')
     expect(runtimeName('toString')).toBe('toString')
-    expect(runtimeHint('constructor')).toBe('')
   })
 
   it('RuntimeIcon 与 RuntimeLabel 可渲染且未知运行时回退默认轮廓', async () => {
@@ -58,6 +56,5 @@ describe('运行时选项与图标', () => {
     expect(hobHtml).toContain('Hob')
     expect(hobHtml).toContain('<svg')
     expect(hobHtml).toContain('M4 4H8V10H16V4H20V20H16V14H8V20H4V4Z')
-    expect(runtimeHint('hob')).toBe(runtimeHint('openclaw'))
   })
 })

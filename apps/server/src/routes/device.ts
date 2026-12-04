@@ -101,7 +101,7 @@ const approveRoute = createRoute({
   method: 'post',
   path: '/device/grants/approve',
   tags: ['device'],
-  summary: '管理界面确认设备授权申请并保存终端透镜配置（待命令行取走时惰性签发密钥）',
+  summary: '管理界面确认设备授权申请并保存场域边界与权限配置（待命令行取走时惰性签发密钥）',
   request: { body: jsonBody(DeviceGrantApproveRequest) },
   responses: {
     200: jsonResponse('已确认', DeviceGrantApproveResponse),
@@ -485,7 +485,6 @@ export function deviceRoutes(deps: Deps) {
         .set({
           status: 'approved',
           selections,
-          keyName: approvedItems[0]?.keyName ?? null,
           envs: body.envs,
           allowedRealms: body.allowedRealms,
           focusRealms: body.focusRealms?.length ? body.focusRealms : null,

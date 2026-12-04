@@ -122,7 +122,7 @@ watch(
           <span class="diff-label" :title="c.label">{{ c.label }}</span>
           <span class="diff-values tabular-nums"
             ><span class="diff-before" :title="c.before">{{ c.before }}</span>
-            <UIcon :name="icons.inherits" class="k-icon-12 diff-arrow" aria-hidden="true" />
+            <UIcon :name="icons.arrowRight" class="k-icon-12 diff-arrow" aria-hidden="true" />
             <span class="diff-after" :title="c.after">{{ c.after }}</span></span
           >
         </li>

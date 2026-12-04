@@ -7,7 +7,6 @@ export const SHORT_ID_ALPHABET = '23456789abcdefghjkmnpqrstvwxyz'
 export const SHORT_ID_PREFIX = 'm-'
 export const SHORT_ID_LENGTH = 6
 export const SHORT_ID_PATTERN = /^m-[2-9a-hjkmnp-tv-z]{6,8}$/
-export const SHORT_ID_RE = SHORT_ID_PATTERN
 
 export function normalizeShortId(value: string): string {
   return value.trim().toLowerCase()
@@ -134,7 +133,6 @@ export type EntryLinkDirection = z.infer<typeof EntryLinkDirection>
 // 凭据占位符语法：同时支持 {{cred:slug}} 与 {{cred:slug#field}}
 export const CREDENTIAL_PLACEHOLDER_PREFIX = '{{cred:'
 export const CREDENTIAL_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
-export const CREDENTIAL_SLUG_RE = CREDENTIAL_SLUG_PATTERN
 export const CREDENTIAL_FIELD_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 export const CREDENTIAL_PLACEHOLDER_REGEX =
   /\{\{cred:([a-z0-9][a-z0-9._-]{0,63})(?:#([a-z0-9][a-z0-9_-]{0,63}))?\}\}/gi
@@ -161,14 +159,6 @@ export function extractCredentialPlaceholders(content: string): ParsedCredential
     })
   }
   return result
-}
-
-export function extractCredentialSlugs(content: string): string[] {
-  const seen = new Set<string>()
-  for (const item of extractCredentialPlaceholders(content)) {
-    seen.add(item.slug)
-  }
-  return [...seen]
 }
 
 // 确定性重定向正文中的 [[oldShortId]] / [[oldShortId|别名]] 双链（跳过围栏代码块与行内代码），用于合并重复后修复全库反链

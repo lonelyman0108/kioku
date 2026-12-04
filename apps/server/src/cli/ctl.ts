@@ -4,7 +4,7 @@ import { t, type ServerMessageKey } from '../i18n'
 import { BUILD } from '../version'
 import { runStatus } from './commands/status'
 import { detectCliEnvLocale, extractLocaleOption, isMainModule, UsageError } from './common'
-import { dim, formatRows, renderStrataBox } from './format'
+import { dim, formatRows, renderBox } from './format'
 
 interface Subcommand {
   descriptionKey: ServerMessageKey
@@ -29,8 +29,6 @@ export function getCtlHelp(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'cli.ctlHelp')
 }
 
-export const CTL_HELP = getCtlHelp(DEFAULT_LOCALE)
-
 function renderOverview(locale: Locale): string {
   if (!process.stdout.isTTY) return getCtlHelp(locale)
   const ver = versionLabel(BUILD.version)
@@ -38,7 +36,7 @@ function renderOverview(locale: Locale): string {
     name,
     t(locale, info.descriptionKey),
   ])
-  return renderStrataBox(
+  return renderBox(
     t(locale, 'cli.ctlBoxTitle'),
     [
       t(locale, 'cli.ctlUsage'),

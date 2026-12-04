@@ -61,10 +61,6 @@ export function stillValidSql(at?: Date): SQL {
   return or(isNull(entries.validTo), gt(entries.validTo, now))!
 }
 
-export function activeEntrySql(at?: Date): SQL {
-  return and(isNull(entries.deletedAt), stillValidSql(at))!
-}
-
 // 静态场域硬边界（词条）：不限场域的密钥放行全部；限定场域时仅放行无场域通用词条或与允许场域有交集的词条
 export function entryRealmConditionSql(scope: AccessScope): SQL {
   if (scope.kind === 'console' || scope.allowedRealms === null) return sql`true`

@@ -16,7 +16,7 @@ import {
   type HistoryNatureFilter,
   type HistorySourceFilter,
 } from '../historyTimeline'
-import { t, type WebMessageKey } from '../i18n'
+import { t } from '../i18n'
 import { icons } from '../icons'
 import { eventTypeIcons } from '../labels'
 import { formatRelative, formatTime } from '../time'
@@ -57,40 +57,14 @@ const popoverFilterCount = computed(
 
 const showPillsRow = computed(() => search.value.trim().length > 0 || popoverFilterCount.value > 0)
 
-const SOURCE_LABEL_KEYS: Record<HistorySourceFilter, WebMessageKey> = {
-  all: 'memories.history.all',
-  self: 'memories.history.sourceSelf',
-  agent: 'memories.history.sourceAgent',
-  dream: 'memories.history.sourceOrganize',
-}
-
-const CHANGE_TYPE_LABEL_KEYS: Record<HistoryChangeType, WebMessageKey> = {
-  content_update: 'memories.history.typeContentUpdate',
-  meta_only: 'memories.history.typeMetaOnly',
-  create: 'memories.history.typeCreate',
-  restore: 'memories.history.typeRestore',
-  lifecycle: 'memories.history.typeLifecycle',
-  archive: 'memories.history.typeArchive',
-}
-
-const sourceOptions = computed(() =>
-  HISTORY_SOURCE_OPTIONS.map((opt) => ({ ...opt, label: t(SOURCE_LABEL_KEYS[opt.value]) })),
-)
-const changeTypeLabel = (kind: HistoryChangeType) => t(CHANGE_TYPE_LABEL_KEYS[kind])
-
 const activeSourceMeta = computed(() =>
   source.value === 'all'
     ? null
-    : (sourceOptions.value.find((opt) => opt.value === source.value) ?? null),
+    : (HISTORY_SOURCE_OPTIONS.find((opt) => opt.value === source.value) ?? null),
 )
 
 const activeChangeTypeMeta = computed(() =>
-  changeType.value === 'all'
-    ? null
-    : {
-        icon: HISTORY_CHANGE_TYPE_META[changeType.value].icon,
-        label: changeTypeLabel(changeType.value),
-      },
+  changeType.value === 'all' ? null : HISTORY_CHANGE_TYPE_META[changeType.value],
 )
 
 function selectNature(next: HistoryNatureFilter) {
@@ -185,7 +159,7 @@ defineExpose({ scrollToEvent })
                   </span>
                   <div class="k-facet-chips">
                     <button
-                      v-for="opt in sourceOptions"
+                      v-for="opt in HISTORY_SOURCE_OPTIONS"
                       :key="opt.value"
                       type="button"
                       class="k-chip"
@@ -221,7 +195,7 @@ defineExpose({ scrollToEvent })
                       @click="selectChangeType(opt.value)"
                     >
                       <UIcon :name="opt.icon" class="k-icon-12" aria-hidden="true" />
-                      <span>{{ changeTypeLabel(opt.value) }}</span>
+                      <span>{{ HISTORY_CHANGE_TYPE_META[opt.value].label }}</span>
                       <span class="k-count">{{ opt.count }}</span>
                     </button>
                   </div>

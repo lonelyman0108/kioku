@@ -50,7 +50,6 @@ export const zhCNCommonBaseMessages = {
   'route.memories': '记忆',
   'route.organize': '整理',
   'route.credentials': '凭据',
-  'route.settings': '设置',
   'route.settings.keys': '终端与密钥',
   'route.settings.models': '模型库',
   'route.settings.routing': '功能选用',

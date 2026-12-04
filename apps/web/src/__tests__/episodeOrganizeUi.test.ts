@@ -177,7 +177,6 @@ describe('记忆页近期摘要同构子树、列表行拆分与摘要快捷操�
     episodesUnchecked: 7,
     episodesChecked: 4,
     trash: 1,
-    pinnedChars: 1800,
   }
 
   it('MemoryIndexRail 渲染近期摘要 → 待整理 / 已整理常展同构子树且保持普通计数样式', async () => {

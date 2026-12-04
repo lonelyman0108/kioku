@@ -184,10 +184,6 @@ export interface LintEntryHygieneInput {
   summary?: string | null | undefined
   isPinned?: boolean | undefined
   bootMode?: 'none' | 'index' | 'full' | undefined
-  envs?: readonly string[] | undefined
-  realms?: readonly string[] | undefined
-  projects?: readonly string[] | undefined
-  runtimes?: readonly string[] | undefined
   topics?: readonly string[] | undefined
   isUpdate?: boolean | undefined
   contentChanged?: boolean | undefined

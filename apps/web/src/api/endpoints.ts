@@ -17,7 +17,6 @@ import {
   EntryHistoryResponse,
   EntryListResponse,
   EntryView,
-  HealthResponse,
   HygieneSweepApplyResponse,
   HygieneSweepPreviewResponse,
   ImportApplyResponse,
@@ -195,8 +194,7 @@ async function streamSingleTidyPreview(
 }
 
 export const api = {
-  // 健康检查与初始化
-  health: () => request('GET', '/health', { schema: HealthResponse }),
+  // 初始化与数据库检查
   setupStatus: () => request('GET', '/setup/status', { schema: SetupStatusResponse }),
   retryDatabase: () => request('POST', '/setup/database/retry', { schema: SetupStatusResponse }),
   setup: (body: SetupRequest) => request('POST', '/setup', { body, schema: MeResponse }),
@@ -218,7 +216,7 @@ export const api = {
   sessions: () => request('GET', '/auth/sessions', { schema: SessionsResponse }),
   revokeSession: (id: string) => request('DELETE', `/auth/sessions/${encodeURIComponent(id)}`),
 
-  // 记忆词条与历史
+  // 记忆与历史
   entries: (query: Partial<EntryListQuery> = {}) =>
     request('GET', '/console/entries', {
       query: query as Record<string, string | number | undefined>,
@@ -292,7 +290,7 @@ export const api = {
       signal,
     }),
 
-  // 待处理整理建议
+  // 整理待确认建议
   inbox: () => request('GET', '/console/inbox', { schema: InboxResponse }),
   applySuggestion: (id: string, body: ApplySuggestionRequest = {}) =>
     request('POST', `/console/inbox/${encodeURIComponent(id)}/apply`, {

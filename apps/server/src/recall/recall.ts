@@ -1,5 +1,6 @@
 import {
   DEFAULT_LOCALE,
+  type BootMode,
   type EntryKind,
   type Locale,
   type RecallCandidate,
@@ -155,6 +156,7 @@ interface EntryHitRow {
   summary: string | null
   kind: EntryKind
   isPinned: boolean
+  bootMode: BootMode
   envs: string[]
   realms: string[]
   projects: string[]
@@ -228,6 +230,7 @@ export async function recallEntries(
           summary: entries.summary,
           kind: entries.kind,
           isPinned: entries.isPinned,
+          bootMode: entries.bootMode,
           envs: entries.envs,
           realms: entries.realms,
           projects: entries.projects,
@@ -253,6 +256,7 @@ export async function recallEntries(
           summary: r.summary,
           kind: r.kind,
           isPinned: r.isPinned,
+          bootMode: r.bootMode,
           envs: r.envs,
           realms: r.realms,
           projects: r.projects,
@@ -281,6 +285,7 @@ export async function recallEntries(
         summary: string | null
         kind: EntryKind
         is_pinned: boolean
+        boot_mode: BootMode
         envs: string[]
         realms: string[]
         projects: string[]
@@ -295,7 +300,7 @@ export async function recallEntries(
         with cand as (
           select ${entries.id} as entry_id, ${entries.shortId} as short_id,
             ${entries.title} as title, ${entries.summary} as summary, ${entries.kind} as kind,
-            ${entries.isPinned} as is_pinned, ${entries.envs} as envs,
+            ${entries.isPinned} as is_pinned, ${entries.bootMode} as boot_mode, ${entries.envs} as envs,
             ${entries.realms} as realms, ${entries.projects} as projects,
             ${entries.runtimes} as runtimes, ${entries.disclosure} as disclosure,
             ${entries.updatedAt} as updated_at, ${entries.lastChangeSummary} as last_change_summary,
@@ -328,13 +333,13 @@ export async function recallEntries(
             ln(1 + (greatest((select count(*) from ${entries} where ${readable}), ${BM25.minDocs}::int) - count(*) + 0.5) / (count(*) + 0.5)) as w
           from tf group by lexeme
         )
-        select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned,
+        select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
           c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
           c.char_count,
           sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / greatest(nullif((select avg(dl) from cand), 0), 1)))) as score,
           (select max(w) from idf) as scale
         from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme
-        group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned,
+        group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
           c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary, c.char_count
         order by score desc, c.is_pinned desc, c.short_id asc
         limit ${PER_PATH_LIMIT}`)
@@ -351,6 +356,7 @@ export async function recallEntries(
           summary: r.summary,
           kind: r.kind,
           isPinned: r.is_pinned,
+          bootMode: r.boot_mode,
           envs: r.envs ?? [],
           realms: r.realms ?? [],
           projects: r.projects ?? [],
@@ -367,7 +373,7 @@ export async function recallEntries(
     }
 
     const useAdaptiveHybrid = vectorHitCount > 0
-    // 区分“已有当前模型向量但未进语义前 K”与“尚无向量行的新写入词条”，避免后者被混合权重误打折
+    // 区分“已有当前模型向量但未进语义前 K”与“尚无向量行的新写入记忆”，避免后者被混合权重误打折
     const embeddedFtsOnly = new Set<string>()
     if (useAdaptiveHybrid && semantic) {
       const ftsOnlyIds = [...hits.values()]
@@ -414,6 +420,7 @@ export async function recallEntries(
         summary: h.row.summary,
         kind: h.row.kind,
         isPinned: h.row.isPinned,
+        bootMode: h.row.bootMode,
         envs: h.row.envs,
         realms: h.row.realms,
         projects: h.row.projects,
@@ -470,6 +477,7 @@ export async function recallEntries(
               summary: n.summary,
               kind: n.kind,
               isPinned: n.isPinned,
+              bootMode: n.bootMode,
               envs: n.envs,
               realms: n.realms,
               projects: n.projects,

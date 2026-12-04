@@ -8,7 +8,6 @@ export const enOrganizeInboxMessages = {
   'organize.status.neverRun': 'Never run',
 
   'organize.trigger.scheduled': 'Scheduled',
-  'organize.trigger.manual': 'Manual',
 
   'organize.actions.hygieneCheck': 'Hygiene check',
   'organize.actions.goToRouting': 'Model routing',
@@ -27,7 +26,7 @@ export const enOrganizeInboxMessages = {
     'Suggestions involving duplicate merges, trash moves, body edits, or integrity alerts',
   'organize.rail.batchable': 'Batch-ready',
   'organize.rail.batchableTitle':
-    'Low-risk title/summary refinements, boot mode changes, and wiki-link additions with no missing references',
+    'Low-risk title/summary refinements, startup loading changes, and wiki-link additions with no missing references',
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
   'organize.rail.startOrganize': 'Run organize',
@@ -199,7 +198,7 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.confirmBatchApplyTitle': 'Apply all {count} batch-ready suggestions?',
   'organize.inbox.actionBatchApplyCount': 'Batch apply ({count})',
   'organize.inbox.confirmBatchApplyConsequence1':
-    'Applies all {count} batch-ready suggestions in safe order (boot mode → titles & summaries → wiki links).',
+    'Applies all {count} batch-ready suggestions in safe order (startup loading → titles & summaries → wiki links).',
   'organize.inbox.confirmBatchApplyConsequence2':
     'Includes only low-risk items with no plaintext warnings or substantive body rewrites.',
   'organize.inbox.batchAbortFallback': 'Follow-up batch request interrupted',

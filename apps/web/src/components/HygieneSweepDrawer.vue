@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  effectiveBootMode,
   mapMarkdownOutsideCode,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
@@ -15,7 +16,7 @@ import { api } from '../api/endpoints'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { scrollIntoViewRespectingMotion } from '../motion'
-import { hygieneFixIcons, hygieneFixLabels } from '../labels'
+import { bootModeIcons, bootModeLabels, hygieneFixIcons, hygieneFixLabels } from '../labels'
 import { entryRoute } from '../routes'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
@@ -410,9 +411,13 @@ async function applySelected() {
                   </RouterLink>
                 </div>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="item.isPinned" class="k-tag mini-pill">
-                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  <span v-if="effectiveBootMode(item) !== 'none'" class="k-tag mini-pill">
+                    <UIcon
+                      :name="bootModeIcons[effectiveBootMode(item)]"
+                      class="k-icon-11"
+                      aria-hidden="true"
+                    />
+                    <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                   </span>
                   <span>{{
                     t('organize.hygiene.charsDelta', {
@@ -474,7 +479,7 @@ async function applySelected() {
                 >
                   <span class="font-mono text-muted">{{ rw.raw }}</span>
                   <UIcon
-                    :name="icons.inherits"
+                    :name="icons.arrowRight"
                     class="k-icon-12 rewrite-arrow"
                     aria-hidden="true"
                   />
@@ -521,9 +526,13 @@ async function applySelected() {
                   {{ item.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="item.isPinned" class="k-tag mini-pill">
-                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  <span v-if="effectiveBootMode(item) !== 'none'" class="k-tag mini-pill">
+                    <UIcon
+                      :name="bootModeIcons[effectiveBootMode(item)]"
+                      class="k-icon-11"
+                      aria-hidden="true"
+                    />
+                    <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                   </span>
                   <span>{{ t('organize.hygiene.charCount', { count: item.titleChars }) }}</span>
                 </span>
@@ -562,9 +571,13 @@ async function applySelected() {
                   {{ flag.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="flag.isPinned" class="k-tag mini-pill">
-                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  <span v-if="effectiveBootMode(flag) !== 'none'" class="k-tag mini-pill">
+                    <UIcon
+                      :name="bootModeIcons[effectiveBootMode(flag)]"
+                      class="k-icon-11"
+                      aria-hidden="true"
+                    />
+                    <span>{{ bootModeLabels[effectiveBootMode(flag)] }}</span>
                   </span>
                   <span>{{ t('organize.hygiene.charCount', { count: flag.charCount }) }}</span>
                 </span>
@@ -599,9 +612,13 @@ async function applySelected() {
                   {{ item.title }}
                 </RouterLink>
                 <span class="sweep-meta tabular-nums">
-                  <span v-if="item.isPinned" class="k-tag mini-pill">
-                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
-                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  <span v-if="effectiveBootMode(item) !== 'none'" class="k-tag mini-pill">
+                    <UIcon
+                      :name="bootModeIcons[effectiveBootMode(item)]"
+                      class="k-icon-11"
+                      aria-hidden="true"
+                    />
+                    <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                   </span>
                   <span>{{
                     t('organize.hygiene.brokenLinksCount', { count: item.targets.length })

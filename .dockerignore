@@ -15,3 +15,7 @@
 **/secrets
 **/*.dump
 **/*.sql.gz
+apps/server/.data
+**/.claude
+**/.ruff_cache
+**/.DS_Store

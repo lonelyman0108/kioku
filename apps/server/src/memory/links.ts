@@ -1,5 +1,6 @@
 import {
   extractEntryLinksWithContext,
+  type BootMode,
   type EntryKind,
   type EntryLinkNeighbor,
 } from '@kioku/contracts'
@@ -117,6 +118,7 @@ export interface OneHopNeighbor {
   summary: string | null
   kind: EntryKind
   isPinned: boolean
+  bootMode: BootMode
   envs: string[]
   realms: string[]
   projects: string[]
@@ -194,6 +196,7 @@ export async function expandOneHopNeighbors(
     summary: entries.summary,
     kind: entries.kind,
     isPinned: entries.isPinned,
+    bootMode: entries.bootMode,
     envs: entries.envs,
     realms: entries.realms,
     projects: entries.projects,
@@ -244,6 +247,7 @@ export async function expandOneHopNeighbors(
         summary: row.summary,
         kind: row.kind,
         isPinned: row.isPinned,
+        bootMode: row.bootMode,
         envs: row.envs,
         realms: row.realms,
         projects: row.projects,

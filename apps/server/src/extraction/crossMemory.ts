@@ -457,7 +457,7 @@ async function findReconcileVectorNeighbors(
   return out
 }
 
-// 查带信号向量的 episode 与场域兼容的活跃正式词条（kind = 'entry'）的余弦近邻，供事实反向对账使用
+// 查带信号向量的 episode 与场域兼容的活跃正式记忆（kind = 'entry'）的余弦近邻，供事实反向对账使用
 async function findEpisodeFormalVectorNeighbors(
   db: Db,
   episodeIds: readonly string[],
@@ -520,7 +520,7 @@ async function findEpisodeFormalVectorNeighbors(
   return out
 }
 
-// 用习惯聚簇中心向量检索场域兼容的活跃正式词条（SQL 前置场域流向过滤 + HNSW iterative_scan，防止窄场域目标被全局词条饿死）
+// 用习惯聚簇中心向量检索场域兼容的活跃正式记忆（SQL 前置场域流向过滤 + HNSW iterative_scan，防止窄场域目标被全局记忆饿死）
 async function findFormalTargetsByCentroid(
   db: Db,
   model: string,
@@ -566,7 +566,7 @@ async function findFormalTargetsByCentroid(
   })
 }
 
-// 按全文检索相关性（ts_rank_cd）为单个种子找 Top-N 邻居，用于未嵌入词条兜底与 episode 反向对账
+// 按全文检索相关性（ts_rank_cd）为单个种子找 Top-N 邻居，用于未嵌入记忆兜底与 episode 反向对账
 async function findRankedFtsCandidates(
   db: Db,
   seed: EntryRow,
@@ -707,7 +707,7 @@ function toReconcileCandidateItem(row: EntryRow, relationHint?: string): Reconci
   }
 }
 
-// 对高相似且场景兼容的词条边做受限并查集聚类，严格控制每簇 2–4 条避免上下文爆炸
+// 对高相似且场景兼容的记忆边做受限并查集聚类，严格控制每簇 2–4 条避免上下文爆炸
 function buildDuplicateClusters(
   edges: readonly { a: string; b: string; score: number }[],
   byId: ReadonlyMap<string, EntryRow>,
@@ -1012,7 +1012,7 @@ function emptySkippedCrossOutput(
 
 // 四阶段漏斗跨记忆整理引擎：
 // Stage 0 场域与双轨范围 → Stage 1 零 LLM 多路候选图（pgvector + 同项目 + 相关性 FTS + 1 跳邻居 + 断链）
-// → Stage 2 按优先级拆分 Micro-Task（查重簇 > 跨会话重复偏好拾遗 > 摘要对账 > 缺链与断链 > 常驻减肥）→ Stage 3 去重入收件箱
+// → Stage 2 按优先级拆分 Micro-Task（查重簇 > 跨会话重复偏好拾遗 > 摘要对账 > 关联事实对账 > 缺链与断链 > 常驻减肥）→ Stage 3 去重写入待确认建议
 export async function runCrossMemoryFunnel(
   db: Db,
   conn: ModelConnection,
@@ -1266,7 +1266,7 @@ export async function runCrossMemoryFunnel(
     })
   }
 
-  // Task E：同场域跨会话重复偏好拾遗（≥ 2 次独立会话触发，优先匹配既有习惯词条，已应用/驳回后按稳定簇指纹彻底抑制复发）
+  // Task E：同场域跨会话重复偏好拾遗（≥ 2 次独立会话触发，优先匹配既有习惯记忆，已应用/驳回后按稳定簇指纹彻底抑制复发）
   const habitClusteredEpisodeIds = new Set<string>()
   const seenHabitClusterDiscs = new Set<string>()
   if (habitCandidateEpisodes.length >= 2) {
@@ -1337,7 +1337,7 @@ export async function runCrossMemoryFunnel(
           continue
         }
 
-        // 若该簇此前已生成过 update 或 distill_episode（无论目标词条后续版本是否递增、是否仍在 Top-3 或仅选了簇内子集），一律跳过避免循环
+        // 若该簇此前已生成过 update 或 distill_episode（无论目标记忆后续版本是否递增、是否仍在 Top-3 或仅选了簇内子集），一律跳过避免循环
         const matchedExistingByDisc =
           existingSuggestions.updateRecords.some(
             (u) =>
@@ -1351,7 +1351,7 @@ export async function runCrossMemoryFunnel(
           )
         if (matchedExistingByDisc) continue
 
-        // 若该簇已被某条历史/待处理/已驳回提炼建议覆盖，且剩余未覆盖摘要不足 2 次独立会话，则不再重复弹出
+        // 若该簇已被某条历史/待确认/已驳回提炼建议覆盖，且剩余未覆盖摘要不足 2 次独立会话，则不再重复弹出
         const suppressedByExisting = existingSuggestions.distillRecords.some((d) => {
           const overlap = clusterRows.filter((r) => d.entryIdSet.has(r.id)).length
           if (overlap < 2) return false
@@ -2210,7 +2210,7 @@ export async function runCrossMemoryFunnel(
   }
 }
 
-// 编辑页主动单条深度查重与关联：不占全局 dream 锁，直接以当前词条为锚点跑 Stage 1 + Task A/B 并返回关联待处理卡片
+// 编辑页主动单条深度查重与关联：不占全局 dream 锁，直接以当前记忆为锚点跑查重簇、缺链与关联事实对账并返回关联待确认建议
 export async function runSingleCrossCheck(
   db: Db,
   masterKey: MasterKey | null,

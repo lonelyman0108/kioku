@@ -12,14 +12,14 @@
 | [docs/README.md](README.md) | 英文 | 全仓文档导航索引、ADR 状态速查表、目录与命名速览、「按问题找事实源」映射 | 重复书写规范正文或具体操作手册 |
 | [docs/deploy.md](deploy.md) | 英文 | 镜像与源码部署、初始化与数据库/PgBouncer 配置、反代与安全头、默认语言配置、备份恢复、升级回滚、主密钥轮换、完整环境变量表、运维自检 | 仓库 GitHub 平台设置、内部代码架构与表设计 |
 | [docs/setup.md](setup.md) | 英文 | GitHub 仓库规则集、Secrets 名称与用途、Actions Runner、镜像仓库、本地集成测试数据库与重建流程 | 面向最终用户的 Docker 部署步骤、任何密钥明文或私有部署信息 |
-| [docs/design.md](design.md) | 简体中文 | 总体架构设计、扁平表与迁移演进、在场引擎算法、复合托管凭据与加密信封、HTTP/MCP 协议、模型库与后台任务、管理界面结构与文案用语规范 | 一次性任务进度清单、部署排障步骤 |
+| [docs/design.md](design.md) | 简体中文 | 总体架构设计、扁平表与迁移演进、在场引擎算法、托管凭据与加密信封、HTTP/MCP 协议、模型库与后台任务、管理界面结构与文案用语规范 | 一次性任务进度清单、部署排障步骤 |
 | [docs/doc-maintenance.md](doc-maintenance.md) | 简体中文 | 文档归属边界、目录与命名规范、Git 感知核查命令、归档流程、受管门禁联动规则 | 具体业务功能设计与代码运行细节 |
 | `docs/adr/NNNN-<slug>.md` | 简体中文 | 长期架构决策的背景、取舍与状态（生效 / 已被取代）；历史决策正文保持不可变，增量演进指向 `docs/design.md` | 实时更新的逐字段接口与表手册 |
 | `docs/plans/YYYY-MM-DD-<slug>.md` | 简体中文 | 单一主题进行中的分阶段任务、临时决策摘要、手动步骤与验证记录（模板见 [docs/plans/template.md](plans/template.md)） | 长期架构规范、已完成后的常驻文档 |
 | `docs/archive/`（含 [docs/archive/README.md](archive/README.md)） | 简体中文 | 已完成或已被取代的历史计划快照，仅供回溯上下文 | **绝不作为现行系统事实源** |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 简体中文 | 人类贡献者的分支策略、提交与 PR 标题规范、门禁清单、受管文件机制与发版流程 | 系统架构细节、Agent 专属避坑列表 |
 | [AGENTS.md](../AGENTS.md)（`CLAUDE.md` 仅单行引用） | 简体中文 | Agent 协作必需的约束、禁区、目录约定、界面规范与已知代码陷阱（控制在 300 行内） | 一次性进度（归 `docs/plans/`）、需求/阶段/工单等流程编号 |
-| [CHANGELOG.md](../CHANGELOG.md) | 简体中文 | 按版本汇总的用户可见变更，供发版流程生成 GitHub Release 说明 | 开发中细碎提交记录 |
+| [CHANGELOG.md](../CHANGELOG.md) | 中英双语（英语在前） | 按版本汇总的用户可见变更，供发版流程生成 GitHub Release 说明 | 开发中细碎提交记录 |
 
 ## 目录布局与命名规范
 
@@ -34,7 +34,8 @@
 ### 中英文分工边界
 
 - **默认英文（面向最终用户与运维者）**：`README.md`、`docs/README.md`、`docs/deploy.md`、`docs/setup.md`。
-- **简体中文正文 + 英文文件名（面向内部设计与协作者）**：`docs/design.md`、`docs/doc-maintenance.md`、`docs/adr/`、`docs/plans/`、`docs/archive/`、`CONTRIBUTING.md`、`AGENTS.md`、`CHANGELOG.md`。
+- **中英双语（英语在前，面向发版读者）**：`CHANGELOG.md`。
+- **简体中文正文 + 英文文件名（面向内部设计与协作者）**：`docs/design.md`、`docs/doc-maintenance.md`、`docs/adr/`、`docs/plans/`、`docs/archive/`、`CONTRIBUTING.md`、`AGENTS.md`。
 - 在英文文档中链接中文内部文档时，注明 `*(in Chinese)*` 或 `(zh-CN)`，让英语读者提前知晓文档语言。
 
 ### 固定路径约束（不可随意移动或改名）
@@ -56,8 +57,8 @@
 | pg-boss 后台任务队列与定时规则 | `apps/server/src/jobs/queue.ts` |
 | HTTP 路由模块与 OpenAPI 契约 | `apps/server/src/app.ts`、`apps/server/src/routes/*.ts`、`packages/contracts/src/` |
 | MCP 工具清单 | `apps/server/src/mcp/server.ts` |
-| 凭据类型、信封 AAD 与解析逻辑 | `apps/server/src/credential/service.ts`、`apps/server/src/models/store.ts` |
-| 运行时环境变量与部署配置 | `apps/server/src/config.ts`、`apps/server/src/i18n/store.ts`、`apps/server/src/cli/common.ts`、`compose.yaml`、`.env.example` |
+| 托管凭据模型、信封 AAD 与解析逻辑 | `apps/server/src/credential/service.ts`、`apps/server/src/models/store.ts` |
+| 运行时环境变量与部署配置 | `apps/server/src/config.ts`、`apps/server/src/dataDir.ts`、`apps/server/src/i18n/store.ts`、`apps/server/src/cli/common.ts`、`compose.yaml`、`.env.example` |
 | 管理界面路由、页面与基础 UI 原语 | `apps/web/src/routes.ts`、`apps/web/src/pages/`、`apps/web/src/components/ui/` |
 | 全局多语言、色板与文案禁用词门禁 | `packages/contracts/src/i18n.ts`、`apps/server/src/i18n/`、`apps/web/src/i18n/`、`apps/web/src/__tests__/copyRules.test.ts`、`apps/web/src/__tests__/tokens.test.ts` |
 
@@ -111,7 +112,7 @@ git grep -E 'pgTable\(' apps/server/src/db/schema.ts
 git grep '"tag":' apps/server/migrations/meta/_journal.json
 
 # 2. 核对 pg-boss 队列与 MCP 工具
-git grep 'createQueue(' apps/server/src/jobs/queue.ts
+git grep 'ensureQueue(' apps/server/src/jobs/queue.ts
 git grep -A1 'server\.registerTool(' apps/server/src/mcp/server.ts
 
 # 3. 核对后端路由模块、前端页面与基础 UI 原语
@@ -119,8 +120,9 @@ git ls-files apps/server/src/routes/ | grep -v '__tests__'
 git ls-files 'apps/web/src/pages/*.vue'
 git ls-files 'apps/web/src/components/ui/*.vue'
 
-# 4. 核对运行时环境变量解析点
+# 4. 核对运行时环境变量解析点（兼查通过 env 参数读取的 config.ts / dataDir.ts / i18n/store.ts）
 git grep -n 'process\.env' apps/server/src/
+git grep -n 'env\.' apps/server/src/config.ts apps/server/src/dataDir.ts apps/server/src/i18n/store.ts
 ```
 
 ### 全仓 Markdown 相对链接校验片段

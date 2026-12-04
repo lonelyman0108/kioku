@@ -20,8 +20,8 @@ import {
   loadDreamState,
   loadStoredDreamState,
   loadTidyCheckedVersions,
+  mergeTidyCheckedVersions,
   recordDreamRun,
-  saveTidyCheckedVersions,
   TIDY_CHECKED_SETTING_KEY,
   updateDreamConfig,
   updateDreamFailedCooldown,
@@ -751,11 +751,14 @@ describe.skipIf(!testDatabaseUrl)(
 
       // 写入含失效键与有效键的 tidy_checked_versions 及含过期键与有效键的 dream_failed_cooldown
       const goneUuid = '99999999-9999-4999-8999-999999999999'
-      await saveTidyCheckedVersions(database.db, {
-        [liveFormal.entry.id]: 1,
-        [oldExpiredEp.id]: 1,
-        [goneUuid]: 2,
-      })
+      await mergeTidyCheckedVersions(
+        database.db,
+        new Map([
+          [liveFormal.entry.id, 1],
+          [oldExpiredEp.id, 1],
+          [goneUuid, 2],
+        ]),
+      )
       await database.db
         .insert(settings)
         .values({

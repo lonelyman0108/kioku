@@ -31,7 +31,6 @@ export function connect(url: string, options: { max?: number } = {}): Database {
   return { db, url, close: () => client.end() }
 }
 
-const moments = new WeakMap<object, Date>()
 const STATEMENT_MICROS = microsOf(sql`statement_timestamp()`)
 
 // 开启事务并同步取一次数据库时间（截到毫秒），作为事务内有效期与更新时间判断的唯一时钟
@@ -45,7 +44,6 @@ export async function withTx<T>(
       sql`select ${STATEMENT_MICROS}::text as micros`,
     )
     const now = new Date(Number(BigInt(row!.micros) / 1000n))
-    moments.set(tx, now)
     return transactionMoment.run(now, () => fn(tx, now))
   }, config)
 }
@@ -56,12 +54,6 @@ export async function databaseNow(db: Db | Tx): Promise<Date> {
     sql`select ${STATEMENT_MICROS}::text as micros`,
   )
   return new Date(Number(BigInt(row!.micros) / 1000n))
-}
-
-export function nowOf(tx: Tx): Date {
-  const now = moments.get(tx)
-  if (!now) throw new Error('nowOf 只能用在 withTx 开的事务里')
-  return now
 }
 
 function pgError(err: unknown): { code?: unknown; constraint_name?: string; message?: string } {
@@ -82,15 +74,6 @@ function connectionCause(err: unknown): { code?: unknown; message?: string } | u
   if (!pgErrorCode(err)?.startsWith('CONNECTION_')) return undefined
   const pg = pgError(err) as { cause?: unknown }
   return (pg.cause ?? {}) as { code?: unknown; message?: string }
-}
-
-export function pgCauseCode(err: unknown): string | undefined {
-  const code = connectionCause(err)?.code
-  return typeof code === 'string' ? code : undefined
-}
-
-export function pgConstraint(err: unknown): string | undefined {
-  return pgError(err).constraint_name
 }
 
 // 过滤 SQL 与参数避免在日志中泄露记忆正文或凭据，仅保留 SQLSTATE、约束名与说明

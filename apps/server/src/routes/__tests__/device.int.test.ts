@@ -68,7 +68,7 @@ describe.skipIf(!testDatabaseUrl)(
       const lookup = DeviceGrantLookupResponse.parse(await lookupRes.json())
       expect(lookup.platforms).toEqual([{ runtimeFamily: 'generic', clientName: 'My CLI' }])
 
-      // 3. 控制台批准授权并指定终端透镜
+      // 3. 控制台批准授权并指定场域边界与默认场景配置
       const approveRes = await app.request('/v1/device/grants/approve', {
         method: 'POST',
         headers: consoleHeaders(cookie, true),
@@ -107,7 +107,7 @@ describe.skipIf(!testDatabaseUrl)(
       expect(tokenBody.key).toMatch(/^kioku_/)
       expect(tokenBody.client.runtimeFamily).toBe('generic')
 
-      // 拿到的密钥可立刻通过 /v1/whoami 认证并带有配置好的透镜
+      // 拿到的密钥可立刻通过 /v1/whoami 认证并带有配置好的场域边界与默认场景
       const whoami = WhoAmIResponse.parse(
         await (
           await app.request('/v1/whoami', {

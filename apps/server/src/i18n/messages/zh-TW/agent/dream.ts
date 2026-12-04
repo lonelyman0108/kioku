@@ -60,7 +60,7 @@ export const zhTWAgentDreamMessages = {
   'agent.dream.detChangeSummary': '結構檢查：{detail}',
   'agent.dream.detReason': '僅命中確定性結構問題（{detail}），直接產生待確認規範建議',
 
-  'agent.dream.entryNotFoundOrDeleted': '記憶不存在或已移入回收站',
+  'agent.dream.entryNotFoundOrDeleted': '記憶不存在或已移入資源回收筒',
   'agent.dream.singleCrossEpisodeUnsupported':
     '工作階段摘要不支援直接查重與關聯，請先提煉為正式記憶',
   'agent.dream.singleCrossExpiredUnsupported': '已過期的記憶不支援查重與關聯，請先調整有效期',

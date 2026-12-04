@@ -11,12 +11,10 @@ import {
 import { clipChars } from '../recall/text'
 
 export interface EmbeddableEntry {
-  shortId: string
   kind?: EntryKind | undefined
   title: string
   summary?: string | null | undefined
   disclosure: string | null
-  topics: readonly string[]
   envs: readonly string[]
   realms: readonly string[]
   projects: readonly string[]

@@ -19,8 +19,6 @@ export const zhTWCliMessages = {
 
 查看子命令用法：kioku-ctl <子命令> --help`,
   'cli.ctlUnknownSubcommand': 'kioku-ctl：無法識別的子命令 {sub}',
-  'cli.missingDatabaseUrl':
-    '缺少資料庫連線：請設定環境變數 DATABASE_URL，或讓 KIOKU_DATA_DIR 指向服務的資料目錄（讀取其中的 {file}）',
   'cli.databaseEnvHelp': `  DATABASE_URL               Kioku 的資料庫；未設定時讀取 KIOKU_DATA_DIR 下的 kioku.json，與服務相同
   KIOKU_DATA_DIR             服務的資料目錄，與服務相同`,
   'cli.statusBoxTitle': 'Kioku · 狀態檢查',

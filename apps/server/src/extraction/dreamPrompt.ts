@@ -165,7 +165,7 @@ export function sameRealms(a: readonly string[], b: readonly string[]): boolean 
   return left.length === right.length && left.every((v, i) => v === right[i])
 }
 
-// 场域流向守卫：donor（提供事实/被引用目标）的可见范围必须覆盖 recipient（被写入/被追加双链词条），禁止窄场域信息渗入更宽或通用词条
+// 场域流向守卫：donor（提供事实/被引用目标）的可见范围必须覆盖 recipient（被写入/被追加双链记忆），禁止窄场域信息渗入更宽或通用记忆
 export function canFlowRealmInto(
   recipientRealms: readonly string[],
   donorRealms: readonly string[],
@@ -708,7 +708,7 @@ function parseProposedLinks(
     }
     const targetItem = catalog.get(targetShortId)
     if (!targetItem || targetItem.kind !== 'entry') continue
-    // 严格校验场域流向：禁止向通用/宽场域词条写入指向窄场域词条的双链与标题
+    // 严格校验场域流向：禁止向通用/宽场域记忆写入指向窄场域记忆的双链与标题
     if (!canFlowRealmInto(source.realms, targetItem.realms)) continue
     seen.add(targetShortId)
     const relation = sanitizeDreamPlainField(rec.relation, 64) || null
@@ -794,7 +794,7 @@ export function evaluateDreamResponse(
 
     if (kind === 'distill_episode') {
       if (!resolved.every((r) => r.kind === 'episode') || !proposedContent) continue
-      // 提炼后的场域必须满足全部源会话摘要的可见流向，严禁把受限场域放宽为通用词条
+      // 提炼后的场域必须满足全部源会话摘要的可见流向，严禁把受限场域放宽为通用记忆
       const fallbackRealms = resolved[0]!.realms
       if (proposedRealms && !resolved.every((ep) => canFlowRealmInto(proposedRealms!, ep.realms))) {
         proposedRealms = null
@@ -828,9 +828,9 @@ export function evaluateDreamResponse(
         }
       }
       if (hasScopeConflict) continue
-      // 合并重复严禁由模型改写场域，始终继承原词条一致场域
+      // 合并重复严禁由模型改写场域，始终继承原记忆一致场域
       proposedRealms = null
-      // 合并提案严禁丢失任何一条被合并词条中的凭据占位符
+      // 合并提案严禁丢失任何一条被合并记忆中的凭据占位符
       const credKey = (p: { slug: string; field: string | null }) =>
         p.field ? `${p.slug}#${p.field}` : p.slug
       const afterCreds = new Set(extractCredentialPlaceholders(proposedContent).map(credKey))
@@ -842,7 +842,7 @@ export function evaluateDreamResponse(
       if (resolved.length !== 1 || resolved[0]!.kind !== 'entry') continue
       proposedRealms = null
     } else if (kind === 'update') {
-      // 禁止对已截断/仅传大纲的词条整篇覆写，避免丢失截断尾部内容与引用
+      // 禁止对已截断/仅传大纲的记忆整篇覆写，避免丢失截断尾部内容与引用
       if (
         resolved.length !== 1 ||
         resolved[0]!.kind !== 'entry' ||
@@ -1004,7 +1004,7 @@ export function evaluateTidyResponse(
     proposedContent === target.content
       ? []
       : parseArchivedNotes(rec.archived_notes ?? rec.archivedNotes)
-  const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings)
+  const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings, locale)
   const reason =
     sanitizeDreamPlainField(rec.reason, MAX_REASON_CHARS) ||
     t(locale, 'agent.dream.tidyDefaultReason')

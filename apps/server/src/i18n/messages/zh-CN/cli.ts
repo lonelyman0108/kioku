@@ -17,8 +17,6 @@ export const zhCNCliMessages = {
 
 查看子命令用法：kioku-ctl <子命令> --help`,
   'cli.ctlUnknownSubcommand': 'kioku-ctl：不认识的子命令 {sub}',
-  'cli.missingDatabaseUrl':
-    '缺少数据库连接：设置环境变量 DATABASE_URL，或者让 KIOKU_DATA_DIR 指向服务的数据目录（读其中的 {file}）',
   'cli.databaseEnvHelp': `  DATABASE_URL               Kioku 的数据库；不设时读 KIOKU_DATA_DIR 下的 kioku.json，与服务相同
   KIOKU_DATA_DIR             服务的数据目录，与服务相同`,
   'cli.statusBoxTitle': 'Kioku · 状态检查',

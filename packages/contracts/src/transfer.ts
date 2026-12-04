@@ -53,11 +53,9 @@ export interface SecretPrefixMatch {
 
 export interface SecretMatch {
   label: string
-  kind: CredentialKind
   start: number
   end: number
   match: string
-  suggestedField: string
 }
 
 const SECRET_LABEL_ORDER = [
@@ -77,44 +75,30 @@ const PEM_BLOCK_SCAN_MAX = 16_384
 
 const SIMPLE_SECRET_RULES: readonly {
   label: (typeof SECRET_LABEL_ORDER)[number]
-  kind: CredentialKind
-  suggestedField: string
   pattern: RegExp
 }[] = [
   {
     label: 'AWS 访问凭证',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   },
   {
     label: 'GitHub 令牌',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
   },
   {
     label: 'Slack 令牌',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
   },
   {
     label: 'Anthropic 密钥',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g,
   },
   {
     label: 'OpenAI / 服务密钥',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\bsk-(?!ant-)(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,}\b/g,
   },
   {
     label: 'Kioku 访问密钥',
-    kind: 'api',
-    suggestedField: 'token',
     pattern: /\bkioku_[A-Za-z0-9_-]{16,}\b/g,
   },
 ]
@@ -287,11 +271,9 @@ export function findSecretMatches(content: string): SecretMatch[] {
     if (!overlapsAny(start, end, placeholderRanges)) {
       candidates.push({
         label: '私钥块',
-        kind: 'ssh',
         start,
         end,
         match: content.slice(start, end),
-        suggestedField: 'private_key',
       })
     }
     pemRe.lastIndex = end
@@ -306,11 +288,9 @@ export function findSecretMatches(content: string): SecretMatch[] {
       if (!overlapsAny(start, end, placeholderRanges)) {
         candidates.push({
           label: rule.label,
-          kind: rule.kind,
           start,
           end,
           match: hit[0],
-          suggestedField: rule.suggestedField,
         })
       }
     }
@@ -332,11 +312,9 @@ export function findSecretMatches(content: string): SecretMatch[] {
     if (isPlaceholderHost(host) || isPlaceholderPassword(user, password)) continue
     candidates.push({
       label: '数据库连接串',
-      kind: 'database',
       start,
       end,
       match: trimmed,
-      suggestedField: 'url',
     })
   }
 
@@ -351,11 +329,9 @@ export function findSecretMatches(content: string): SecretMatch[] {
     if (overlapsAny(start, end, placeholderRanges)) continue
     candidates.push({
       label: 'Bearer JWT 令牌',
-      kind: 'api',
       start,
       end,
       match: token,
-      suggestedField: 'token',
     })
   }
 

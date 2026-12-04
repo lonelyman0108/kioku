@@ -72,53 +72,32 @@ export interface HistoryInspectorState {
   emptyNote: string
 }
 
-export const HISTORY_INSPECT_TABS: readonly {
-  value: HistoryInspectTab
-  label: string
-  icon: string
-}[] = [
-  {
-    value: 'diff',
-    get label() {
-      return t('history.tab.diff')
-    },
-    icon: icons.compare,
-  },
-  {
-    value: 'snapshot',
-    get label() {
-      return t('history.tab.snapshot')
-    },
-    icon: icons.file,
-  },
-]
-
 export const HISTORY_SOURCE_OPTIONS: readonly HistorySourceOption[] = [
   {
     value: 'all',
     get label() {
-      return t('history.source.all')
+      return t('memories.history.all')
     },
     icon: icons.layers,
   },
   {
     value: 'self',
     get label() {
-      return t('history.source.self')
+      return t('memories.history.sourceSelf')
     },
     icon: icons.account,
   },
   {
     value: 'agent',
     get label() {
-      return t('history.source.agent')
+      return t('memories.history.sourceAgent')
     },
     icon: icons.bot,
   },
   {
     value: 'dream',
     get label() {
-      return t('history.source.dream')
+      return t('memories.history.sourceOrganize')
     },
     icon: icons.sparkles,
   },
@@ -138,37 +117,37 @@ export const HISTORY_CHANGE_TYPE_META: Readonly<
 > = {
   content_update: {
     get label() {
-      return t('history.changeType.content_update')
+      return t('memories.history.typeContentUpdate')
     },
     icon: icons.edit,
   },
   meta_only: {
     get label() {
-      return t('history.changeType.meta_only')
+      return t('memories.history.typeMetaOnly')
     },
     icon: icons.sliders,
   },
   create: {
     get label() {
-      return t('history.changeType.create')
+      return t('memories.history.typeCreate')
     },
     icon: icons.add,
   },
   restore: {
     get label() {
-      return t('history.changeType.restore')
+      return t('memories.history.typeRestore')
     },
     icon: icons.restore,
   },
   lifecycle: {
     get label() {
-      return t('history.changeType.lifecycle')
+      return t('memories.history.typeLifecycle')
     },
     icon: icons.remove,
   },
   archive: {
     get label() {
-      return t('history.changeType.archive')
+      return t('memories.history.typeArchive')
     },
     icon: icons.history,
   },

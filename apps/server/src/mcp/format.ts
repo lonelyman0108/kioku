@@ -3,7 +3,6 @@ import {
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
-  getCredentialKindLabel,
   localizeContractMessage,
   stripDuplicateLeadingHeading,
   type BootMode,
@@ -20,8 +19,6 @@ import { clipChars, inlineText } from '../recall/text'
 export function getToolInternalError(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'agent.mcp.internalError')
 }
-
-export const TOOL_INTERNAL_ERROR = getToolInternalError(DEFAULT_LOCALE)
 
 const OUTLINE_HINT_MIN_CHARS = 4_000
 
@@ -358,7 +355,6 @@ export function formatCredentialMetadataList(
   const listSep = t(locale, 'agent.mcp.detail.listSep')
   const lines: string[] = [t(locale, 'agent.mcp.cred.heading'), '']
   for (const item of items) {
-    const kindLabel = getCredentialKindLabel(item.kind, locale)
     const desc = item.description ? ` — ${inlineText(item.description)}` : ''
     const realms = item.allowedRealms?.length
       ? t(locale, 'agent.mcp.cred.realmsBadge', { realms: item.allowedRealms.join(', ') })
@@ -370,7 +366,6 @@ export function formatCredentialMetadataList(
       t(locale, 'agent.mcp.cred.itemLine', {
         slug: item.slug,
         label: inlineText(item.label),
-        kind: kindLabel,
         realms: `${realms}${tags}`,
         desc,
       }),

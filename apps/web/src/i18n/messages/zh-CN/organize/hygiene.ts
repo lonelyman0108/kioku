@@ -21,7 +21,6 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.sectionAutoFix': '自动修复项',
   'organize.hygiene.applySelected': '应用所选（{count} 条）',
   'organize.hygiene.selectItemAria': '选择 {title}',
-  'organize.hygiene.pinnedTag': '常驻',
   'organize.hygiene.charsDelta': '{before} → {after} 字',
   'organize.hygiene.hideDiff': '收起改动',
   'organize.hygiene.previewDiff': '预览改动',

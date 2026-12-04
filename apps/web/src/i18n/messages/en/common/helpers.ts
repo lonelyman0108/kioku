@@ -9,18 +9,6 @@ export const enCommonHelpersMessages = {
   'diff.unlimited': 'Any',
   'diff.permanent': 'No expiry',
 
-  'history.tab.diff': 'Changes',
-  'history.tab.snapshot': 'Content',
-  'history.source.all': 'All',
-  'history.source.self': 'Owner',
-  'history.source.agent': 'Agent',
-  'history.source.dream': 'Organize',
-  'history.changeType.content_update': 'Content edit',
-  'history.changeType.meta_only': 'Metadata only',
-  'history.changeType.create': 'Created',
-  'history.changeType.restore': 'Restored',
-  'history.changeType.lifecycle': 'Trash & recovery',
-  'history.changeType.archive': 'Archived note',
   'history.summaryWithFields': '{action}: {fields}',
   'history.comparePrevVersion': 'Previous · v{version}',
   'history.compareInitial': 'Initial version',
@@ -130,9 +118,4 @@ export const enCommonHelpersMessages = {
   'modelUsageHelper.change.duplicateIndex': '{label} ({index})',
 
   'common.sceneSlugError': 'Only lowercase letters, digits, CJK, ., -, or _ allowed',
-
-  'endpointKey.newKeyHint':
-    'Endpoint host changed; the saved {name} will not be sent to the new host. Enter a new value.',
-  'endpointKey.newKeyHintClearable':
-    'Endpoint host changed; the saved {name} will not be sent to the new host. Enter a new {name}, or check "Clear saved {name}" below if the new endpoint does not require it.',
 } as const satisfies Record<keyof typeof zhCNCommonHelpersMessages, string>

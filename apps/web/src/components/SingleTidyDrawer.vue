@@ -877,7 +877,7 @@ const crossCopy = computed(() => {
                 <span class="tidy-compare-inline">
                   <span class="k-compare-old">{{ tidyResult.before.title }}</span>
                   <UIcon
-                    :name="icons.inherits"
+                    :name="icons.arrowRight"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
@@ -889,7 +889,7 @@ const crossCopy = computed(() => {
                   <template v-if="tidyResult.before[field]?.trim()">
                     <span class="k-compare-old">{{ tidyResult.before[field] }}</span>
                     <UIcon
-                      :name="icons.inherits"
+                      :name="icons.arrowRight"
                       class="k-icon-13 compare-arrow"
                       aria-hidden="true"
                     />
@@ -913,7 +913,7 @@ const crossCopy = computed(() => {
                   />
                   <span v-else class="k-compare-old">{{ t('memories.tidy.topicsUnset') }}</span>
                   <UIcon
-                    :name="icons.inherits"
+                    :name="icons.arrowRight"
                     class="k-icon-13 compare-arrow"
                     aria-hidden="true"
                   />
