@@ -198,14 +198,13 @@ describe('wire-compatible contracts', () => {
     ).toBe(false)
   })
 
-  it('keeps smoke-image SetupRequest spaceName compatible and exposes clean settings/dream/auth schemas', () => {
+  it('validates SetupRequest and exposes clean settings/dream/auth schemas', () => {
     expect(
       SetupRequest.parse({
         setupCode: 'SMOKE-SETUP-CODE-0001',
         username: 'smoke',
         displayName: 'Smoke',
         password: 'correct horse battery',
-        spaceName: 'smoke',
       }).username,
     ).toBe('smoke')
 

@@ -159,14 +159,13 @@ export type SetupStatusResponse = z.infer<typeof SetupStatusResponse>
 export const SetupStatus = SetupStatusResponse
 export type SetupStatus = SetupStatusResponse
 
-// 首次初始化创建实例所有者账号；spaceName 可选且忽略，兼容旧脚本调用
+// 首次初始化创建实例所有者账号
 export const SetupRequest = z.object({
   setupCode: SetupCode,
   username: Username,
   displayName: DisplayName,
   password: Password,
   locale: LocaleSchema.optional(),
-  spaceName: z.string().max(64).optional(),
 })
 export type SetupRequest = z.infer<typeof SetupRequest>
 
