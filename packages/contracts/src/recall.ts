@@ -186,6 +186,7 @@ export const BootResponse = z
     episodes: z.array(SessionSummary).default([]),
     omitted: z.array(ShortId),
     omittedItems: z.array(BootOmittedItem).optional(),
+    linkedTitles: z.record(z.string(), z.string()).optional(),
   })
   .meta({ id: 'BootResponse' })
 export type BootResponse = z.infer<typeof BootResponse>

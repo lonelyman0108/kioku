@@ -575,9 +575,10 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     )
     expect(cleanedDetail.entry.content).not.toContain('# 主机分工与部署规范')
     expect(cleanedDetail.entry.content).not.toContain('Glossary keywords:')
-    expect(cleanedDetail.entry.content).toContain(`[[${dbGuide.entry.shortId}|统一数据层指南]]`)
+    expect(cleanedDetail.entry.content).toContain(`[[${dbGuide.entry.shortId}]]`)
+    expect(cleanedDetail.entry.content).not.toContain(`[[${dbGuide.entry.shortId}|`)
     expect(cleanedDetail.outboundLinks[0]?.shortId).toBe(dbGuide.entry.shortId)
-    expect(cleanedDetail.outboundLinks[0]?.relation).toBe('统一数据层指南')
+    expect(cleanedDetail.outboundLinks[0]?.relation ?? null).toBeNull()
     expect(cleanedDetail.recentHistory?.length).toBeGreaterThanOrEqual(2)
     expect(cleanedDetail.recentHistory?.[0]?.actorMeta?.label).toBe('结构检查')
     // 结构检查不伪造新的核实时间

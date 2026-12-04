@@ -30,6 +30,54 @@ export const WIKI_LINK_REGEX = /\[\[(m-[2-9a-hjkmnp-tv-z]{6,8})(?:\|([^\]\r\n]{1
 export const LINK_RELATION_MAX = 64
 export const LINK_CONTEXT_MAX = 160
 
+const GENERIC_LINK_RELATIONS = new Set([
+  'related',
+  'related_to',
+  'part_of',
+  'belongs_to',
+  'depends_on',
+  'precedes',
+  'follows',
+  'references',
+  'refers_to',
+  'see_also',
+  'linked',
+  'linked_to',
+])
+
+export function normalizeLinkLabel(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+// 展示层消重：当链接说明归一化后等于目标实时标题时返回 null，避免出现重复标题
+export function formatDistinctLinkRelation(
+  relation: string | null | undefined,
+  targetTitle: string,
+): string | null {
+  const trimmed = relation?.trim()
+  if (!trimmed) return null
+  if (normalizeLinkLabel(trimmed) === normalizeLinkLabel(targetTitle)) return null
+  return trimmed
+}
+
+// 写入层双链格式化：默认裸 [[m-xxxxxx]]，仅当语境非空、不等于目标标题且非通用英文占位词时附 |语境
+export function formatWikiLinkForAppend(
+  shortId: string,
+  relation: string | null | undefined,
+  targetTitle: string,
+): string {
+  const cleaned =
+    relation
+      ?.replace(/[[\]|\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() ?? ''
+  if (!cleaned) return `[[${shortId}]]`
+  const normalized = normalizeLinkLabel(cleaned)
+  if (normalized === normalizeLinkLabel(targetTitle)) return `[[${shortId}]]`
+  if (GENERIC_LINK_RELATIONS.has(normalized.replace(/[\s-]+/g, '_'))) return `[[${shortId}]]`
+  return `[[${shortId}|${cleaned}]]`
+}
+
 export interface ParsedWikiLink {
   targetShortId: string
   alias: string | null
