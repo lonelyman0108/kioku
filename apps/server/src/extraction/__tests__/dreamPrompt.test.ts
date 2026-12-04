@@ -32,6 +32,7 @@ vi.mock('../../models/client', async (importOriginal) => {
 import {
   buildDreamMessages,
   buildTidyMessages,
+  evaluateDreamResponse,
   evaluateTidyResponse,
   type DreamPromptItem,
 } from '../dreamPrompt'
@@ -362,5 +363,57 @@ describe('previewSingleTidy 槽位分流与免重写快路径', () => {
       previewSingleTidy(makeFakeSingleTidyDb(target), null, target.shortId),
     ).rejects.toThrow('尚未配置或启用对话模型')
     expect(mockChatComplete).not.toHaveBeenCalled()
+  })
+
+  it('evaluateTidyResponse 与 evaluateDreamResponse 按 liveShortIds 豁免已死双链并继续拦截存活双链', () => {
+    const item = makePromptItem({
+      content: '## 现行配置\n- 活链 [[m-234ref]]，死链 [[m-345ded]]，凭据 {{cred:proxy-token}}。',
+    })
+    const liveOnly = new Set(['m-234ref'])
+    const tidyRaw = JSON.stringify({
+      needed: true,
+      content: '## 现行配置\n- 活链 [[m-234ref]]，凭据 {{cred:proxy-token}}。',
+      reason: '移除失效双链',
+    })
+
+    // 未传 liveShortIds 时保持拦截；传入 liveShortIds 后仅删死链放行
+    expect(evaluateTidyResponse(tidyRaw, item, 'zh-CN').status).toBe('invalid')
+    expect(evaluateTidyResponse(tidyRaw, item, 'zh-CN', { liveShortIds: liveOnly }).status).toBe(
+      'proposal',
+    )
+
+    // 同步删掉活链仍严格拦截
+    const dropLiveTidy = JSON.stringify({
+      needed: true,
+      content: '## 现行配置\n- 凭据 {{cred:proxy-token}}。',
+      reason: '误删活链',
+    })
+    const dropLiveRes = evaluateTidyResponse(dropLiveTidy, item, 'zh-CN', {
+      liveShortIds: liveOnly,
+    })
+    expect(dropLiveRes.status).toBe('invalid')
+    if (dropLiveRes.status === 'invalid') {
+      expect(dropLiveRes.missingLinks).toEqual(['m-234ref'])
+    }
+
+    const catalog = new Map<string, DreamPromptItem>([[item.shortId, item]])
+    const dreamRaw = JSON.stringify({
+      suggestions: [
+        {
+          kind: 'update',
+          target_short_ids: [item.shortId],
+          content: '## 现行配置\n- 活链 [[m-234ref]]，凭据 {{cred:proxy-token}}。',
+          reason: '清理失效双链',
+        },
+      ],
+    })
+    const withoutLive = evaluateDreamResponse(dreamRaw, catalog, { locale: 'zh-CN' })
+    expect(withoutLive.status === 'ok' ? withoutLive.proposals : []).toHaveLength(0)
+
+    const withLive = evaluateDreamResponse(dreamRaw, catalog, {
+      locale: 'zh-CN',
+      liveShortIds: liveOnly,
+    })
+    expect(withLive.status === 'ok' ? withLive.proposals : []).toHaveLength(1)
   })
 })

@@ -43,6 +43,7 @@ const dirtyTitles = computed(() => report.value?.dirtyTitles ?? [])
 const dirtyTitleCount = computed(() => report.value?.dirtyTitleCount ?? dirtyTitles.value.length)
 const suspectTruncated = computed(() => report.value?.suspectTruncated ?? [])
 const brokenLinks = computed(() => report.value?.brokenLinks ?? [])
+const unresolvedLegacyRefs = computed(() => report.value?.unresolvedLegacyRefs ?? [])
 
 const selectedShortIds = ref<string[]>([])
 const selectionInitialized = ref(false)
@@ -56,6 +57,7 @@ const candidatesSectionRef = ref<HTMLElement | null>(null)
 const dirtyTitlesSectionRef = ref<HTMLElement | null>(null)
 const truncatedSectionRef = ref<HTMLElement | null>(null)
 const brokenLinksSectionRef = ref<HTMLElement | null>(null)
+const unresolvedLegacyRefsSectionRef = ref<HTMLElement | null>(null)
 let previewEpoch = 0
 
 function resetPreviewCache() {
@@ -187,7 +189,8 @@ const isClean = computed(
     candidates.value.length === 0 &&
     dirtyTitles.value.length === 0 &&
     suspectTruncated.value.length === 0 &&
-    brokenLinks.value.length === 0,
+    brokenLinks.value.length === 0 &&
+    unresolvedLegacyRefs.value.length === 0,
 )
 
 const statCells = computed(() => {
@@ -234,6 +237,16 @@ const statCells = computed(() => {
       count: brokenLinks.value.length,
       toneClass: brokenLinks.value.length > 0 ? 'is-warn' : '',
       onClick: brokenLinks.value.length ? () => jumpToSection(brokenLinksSectionRef.value) : null,
+    },
+    {
+      key: 'unresolvedLegacyRefs',
+      icon: icons.warning,
+      label: t('organize.hygiene.statUnresolvedLegacyRefs'),
+      count: unresolvedLegacyRefs.value.length,
+      toneClass: unresolvedLegacyRefs.value.length > 0 ? 'is-warn' : '',
+      onClick: unresolvedLegacyRefs.value.length
+        ? () => jumpToSection(unresolvedLegacyRefsSectionRef.value)
+        : null,
     },
   ]
 })
@@ -633,6 +646,57 @@ async function applySelected() {
                     )
                     .join(t('organize.hygiene.semiSeparator'))
                 }}
+              </p>
+            </li>
+          </ul>
+        </section>
+
+        <!-- 未解析旧引用 -->
+        <section
+          v-if="unresolvedLegacyRefs.length"
+          ref="unresolvedLegacyRefsSectionRef"
+          class="sweep-section"
+        >
+          <SectionHeading
+            :title="t('organize.hygiene.sectionUnresolvedLegacyRefs')"
+            :icon="icons.warning"
+            :level="3"
+          />
+          <p class="text-xs text-muted">
+            {{ t('organize.hygiene.sectionUnresolvedLegacyRefsDesc') }}
+          </p>
+          <ul class="flag-list">
+            <li
+              v-for="item in unresolvedLegacyRefs"
+              :key="item.shortId"
+              class="k-card flag-item is-warning"
+            >
+              <div class="flag-head">
+                <RouterLink
+                  :to="entryRoute(item.shortId)"
+                  class="text-primary font-medium"
+                  :title="
+                    t('organize.common.titleWithId', {
+                      title: item.title,
+                      shortId: item.shortId,
+                    })
+                  "
+                  @click="open = false"
+                >
+                  {{ item.title }}
+                </RouterLink>
+                <span class="sweep-meta tabular-nums">
+                  <span v-if="item.isPinned" class="k-tag mini-pill">
+                    <UIcon :name="icons.pin" class="k-icon-11" aria-hidden="true" />
+                    <span>{{ t('organize.hygiene.pinnedTag') }}</span>
+                  </span>
+                  <span>{{
+                    t('organize.hygiene.unresolvedLegacyRefsCount', { count: item.refs.length })
+                  }}</span>
+                </span>
+              </div>
+              <p class="flag-reason font-mono">
+                {{ item.refs.join(t('organize.hygiene.listSeparator')) }}
               </p>
             </li>
           </ul>

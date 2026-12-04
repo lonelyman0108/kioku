@@ -7,6 +7,10 @@ export const enAgentMcpMessages = {
   'agent.mcp.searchHybridLimitExceeded':
     'limit cannot exceed {max} in hybrid mode (use mode: "exact" for larger pages)',
   'agent.mcp.deleted': 'Moved {id} to trash.',
+  'agent.mcp.deletedBacklinksHeading':
+    'Note: {count} memory item(s) still link to this memory; consider cleaning up or updating their links:',
+  'agent.mcp.deletedBacklinkLine': '- [[{shortId}]] {title}',
+  'agent.mcp.deletedBacklinksMore': '- {count} more omitted; search by short ID to locate them',
 
   'agent.mcp.exact.empty': 'No exact literal matches found for "{query}" (0 total).',
   'agent.mcp.exact.hybridFallbackHint':
@@ -62,6 +66,9 @@ export const enAgentMcpMessages = {
   'agent.mcp.detail.linkRelation': ' ({relation})',
   'agent.mcp.detail.outboundLine': '- Outbound: [[{shortId}]] {title}{rel}',
   'agent.mcp.detail.backlinkLine': '- Backlink: [[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.unresolvedLineFull': '- Unresolved: [[{shortId}]] (target missing or deleted)',
+  'agent.mcp.detail.unresolvedLineRestricted':
+    '- Unresolved: [[{shortId}]] (unresolved in current scope)',
   'agent.mcp.detail.credRefsHeading': '## Referenced Credential Placeholders',
   'agent.mcp.detail.credAvailableWithLabel': 'available ({label}, inject via kioku run)',
   'agent.mcp.detail.credAvailableNoLabel': 'available (inject via kioku run)',

@@ -12,6 +12,7 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.statDirtyTitles': '待规范标题',
   'organize.hygiene.statAnomalies': '异常标注',
   'organize.hygiene.statBrokenLinks': '悬空断链',
+  'organize.hygiene.statUnresolvedLegacyRefs': '未解析旧引用',
   'organize.hygiene.countItems': '{count} 条',
   'organize.hygiene.cleanNoAutoFixTitle': '无需自动修复',
   'organize.hygiene.cleanAllGoodTitle': '记忆结构良好',
@@ -39,4 +40,8 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.brokenTargetDeletedTitled': '「{title}」（已删除）',
   'organize.hygiene.brokenTargetDeletedId': '已删除目标（{shortId}）',
   'organize.hygiene.brokenTargetMissingId': '目标不存在（{shortId}）',
+  'organize.hygiene.sectionUnresolvedLegacyRefs': '未解析旧引用',
+  'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
+    '正文残留旧路径或非短 ID 引用且无法唯一匹配目标，建议打开编辑手动替换为双链或移除',
+  'organize.hygiene.unresolvedLegacyRefsCount': '{count} 处未解析',
 } as const

@@ -11,9 +11,13 @@ import {
   buildEditedSuggestionPayload,
   buildRelatedSuggestionsMap,
   buildSafeBatchPayload,
+  checkCaptureIntegrityWithDeadLinks,
+  checkDetailCaptureIntegrity,
   chunkBatchItems,
+  computeSuggestionIntegrity,
   countSuggestionsByKind,
   formatBatchApplyToast,
+  formatCaptureIntegrityWarning,
   highestBootModeOfEntries,
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
@@ -465,5 +469,104 @@ describe('手工编辑基线版本、合并保高位常驻与工作台状态安�
     expect(counts.tidy).toBe(2)
     expect(counts.merge_duplicates).toBe(1)
     expect(counts.link_entries).toBe(0)
+  })
+
+  it('消费后端 deadLinkShortIds 保持前后端风险与安全快批判定一致，同时保持存活双链拦截', () => {
+    const baseEntry = makeSuggestion().entries[0]!
+    const withDeadAndLive = {
+      ...baseEntry,
+      content: '当前配置参考存活 [[m-234abc]] 与已删 [[m-345bcd]]。',
+    }
+    const tidyDroppedDead = makeSuggestion({
+      kind: 'tidy',
+      entries: [withDeadAndLive],
+      proposedTitle: baseEntry.title,
+      proposedSummary: '精简后概要',
+      proposedContent: '当前配置参考存活 [[m-234abc]]。',
+      deadLinkShortIds: ['m-345bcd'],
+    })
+    expect(computeSuggestionIntegrity(tidyDroppedDead)?.missingLinks).toEqual([])
+    expect(isHighRiskSuggestion(tidyDroppedDead)).toBe(false)
+    expect(suggestionRiskLevel(tidyDroppedDead)).toBe('medium')
+
+    // 仅剥离含死链的重复首行 H1：有 deadLinkShortIds 时允许进入安全快批，无则标高风险
+    const titleWithDead = '网络配置 [[m-345bcd]]'
+    const dupH1Entry = {
+      ...baseEntry,
+      title: titleWithDead,
+      content: `# ${titleWithDead}\n\n当前配置参考存活 [[m-234abc]]。`,
+    }
+    const safeDupH1Tidy = makeSuggestion({
+      kind: 'tidy',
+      entries: [dupH1Entry],
+      proposedTitle: '网络配置',
+      proposedSummary: '精简后概要',
+      proposedContent: '当前配置参考存活 [[m-234abc]]。',
+      deadLinkShortIds: ['m-345bcd'],
+    })
+    expect(isHighRiskSuggestion(safeDupH1Tidy)).toBe(false)
+    expect(isSafeForBatchSuggestion(safeDupH1Tidy)).toBe(true)
+    expect(suggestionRiskLevel(safeDupH1Tidy)).toBe('safe')
+
+    const tidyDroppedLive = makeSuggestion({
+      ...tidyDroppedDead,
+      proposedContent: '当前配置已删除全部引用。',
+    })
+    expect(computeSuggestionIntegrity(tidyDroppedLive)?.missingLinks).toEqual(['m-234abc'])
+    expect(isHighRiskSuggestion(tidyDroppedLive)).toBe(true)
+    expect(isSafeForBatchSuggestion(tidyDroppedLive)).toBe(false)
+    expect(suggestionRiskLevel(tidyDroppedLive)).toBe('high')
+
+    const keepId = '11111111-1111-4111-8111-111111111111'
+    const srcId = '11111111-1111-4111-8111-111111111112'
+    const mergeDroppedDead = makeSuggestion({
+      kind: 'merge_duplicates',
+      keepId,
+      entryIds: [keepId, srcId],
+      entryVersions: [2, 2],
+      entries: [
+        { ...baseEntry, id: keepId, shortId: 'm-456cde', content: '保留 [[m-234abc]]' },
+        {
+          ...baseEntry,
+          id: srcId,
+          shortId: 'm-567def',
+          content: '互链 [[m-456cde]] 与 [[m-345bcd]]',
+        },
+      ],
+      proposedContent: '合并后仅保留 [[m-234abc]]',
+      deadLinkShortIds: ['m-345bcd'],
+    })
+    expect(computeSuggestionIntegrity(mergeDroppedDead)?.missingLinks).toEqual([])
+
+    const captureCheck = checkCaptureIntegrityWithDeadLinks(
+      withDeadAndLive.content,
+      '当前配置参考存活 [[m-234abc]]。',
+      ['m-345bcd'],
+    )
+    expect(captureCheck.intact).toBe(true)
+    expect(formatCaptureIntegrityWarning(captureCheck)).toBeNull()
+
+    const detailCheck = checkDetailCaptureIntegrity(
+      {
+        entry: {
+          ...withDeadAndLive,
+          deviceKey: null,
+          projectSlug: null,
+          createdAt: '2026-10-01T00:00:00Z',
+          validTo: null,
+          deletedAt: null,
+          summary: withDeadAndLive.summary ?? null,
+          bootMode: 'none',
+        },
+        outboundLinks: [
+          { shortId: 'm-234abc', title: '存活目标', kind: 'entry', direction: 'outgoing' },
+        ],
+        backlinks: [],
+        credentialRefs: [],
+      },
+      '当前配置参考存活 [[m-234abc]]。',
+    )
+    expect(detailCheck.intact).toBe(true)
+    expect(detailCheck.missingLinks).toEqual([])
   })
 })

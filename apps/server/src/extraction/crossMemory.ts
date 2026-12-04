@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 
 import {
   applyMarkdownSectionPatch,
-  checkCaptureIntegrity,
   DEFAULT_LOCALE,
   extractMarkdownOutline,
   extractMarkdownSection,
@@ -33,6 +32,7 @@ import {
 } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { checkContentIntegrityWithDb, loadLiveShortIdsForContents } from '../memory/linkLiveness'
 import {
   chatComplete,
   ModelClientError,
@@ -828,21 +828,21 @@ async function chatCrossJson(
   return res.content
 }
 
+interface CrossCallCommonOptions {
+  maxRetries: number
+  retryBaseMs?: number | undefined
+  signal?: AbortSignal | undefined
+  callContext?: ModelCallContext | undefined
+  locale: Locale
+  onRetry: () => void
+}
+
 async function runCrossCallWithRepair<T extends { status: 'invalid'; reason: string } | object>(
   conn: ModelConnection,
   repairConn: ModelConnection,
   messages: ReturnType<typeof buildClusterAuditMessages>,
   guard: BatchResilienceGuard,
-  options: {
-    temperature: number
-    taskKind: ChatTaskKind
-    maxRetries: number
-    retryBaseMs?: number | undefined
-    signal?: AbortSignal | undefined
-    callContext?: ModelCallContext | undefined
-    locale: Locale
-    onRetry: () => void
-  },
+  options: CrossCallCommonOptions & { temperature: number; taskKind: ChatTaskKind },
   evaluate: (raw: string) => T,
   repairKey:
     | 'agent.prompt.repairSuggestionsFeedback'
@@ -885,16 +885,11 @@ function runSingleLlmMicroTask(
   messages: ReturnType<typeof buildClusterAuditMessages>,
   catalog: ReadonlyMap<string, DreamPromptItem>,
   guard: BatchResilienceGuard,
-  options: {
+  options: CrossCallCommonOptions & {
     allowedKinds: ReadonlySet<DreamSuggestionKind>
+    liveShortIds?: ReadonlySet<string> | undefined
     taskKind: ChatTaskKind
     repairConn: ModelConnection
-    maxRetries: number
-    retryBaseMs?: number | undefined
-    signal?: AbortSignal | undefined
-    callContext?: ModelCallContext | undefined
-    locale: Locale
-    onRetry: () => void
   },
 ) {
   return runCrossCallWithRepair(
@@ -906,6 +901,7 @@ function runSingleLlmMicroTask(
     (raw) =>
       evaluateDreamResponse(raw, catalog, {
         allowedKinds: options.allowedKinds,
+        liveShortIds: options.liveShortIds,
         locale: options.locale,
       }),
     'agent.prompt.repairSuggestionsFeedback',
@@ -917,14 +913,7 @@ function runReconcileLocateCall(
   messages: ReturnType<typeof buildReconcileLocateMessages>,
   allowedShortIds: ReadonlySet<string>,
   guard: BatchResilienceGuard,
-  options: {
-    maxRetries: number
-    retryBaseMs?: number | undefined
-    signal?: AbortSignal | undefined
-    callContext?: ModelCallContext | undefined
-    locale: Locale
-    onRetry: () => void
-  },
+  options: CrossCallCommonOptions,
 ) {
   return runCrossCallWithRepair(
     conn,
@@ -941,15 +930,7 @@ function runReconcilePatchCall(
   conn: ModelConnection,
   messages: ReturnType<typeof buildReconcilePatchMessages>,
   guard: BatchResilienceGuard,
-  options: {
-    repairConn: ModelConnection
-    maxRetries: number
-    retryBaseMs?: number | undefined
-    signal?: AbortSignal | undefined
-    callContext?: ModelCallContext | undefined
-    locale: Locale
-    onRetry: () => void
-  },
+  options: CrossCallCommonOptions & { repairConn: ModelConnection },
 ) {
   return runCrossCallWithRepair(
     conn,
@@ -1878,7 +1859,11 @@ export async function runCrossMemoryFunnel(
                 newText: patchResult.patch.newText,
               })
               if (patched.ok) {
-                const integrity = checkCaptureIntegrity(target.content, patched.content)
+                const integrity = await checkContentIntegrityWithDb(
+                  db,
+                  target.content,
+                  patched.content,
+                )
                 if (
                   integrity.missingLinks.length === 0 &&
                   integrity.missingCreds.length === 0 &&
@@ -1973,18 +1958,18 @@ export async function runCrossMemoryFunnel(
       if (!effectiveLinkCandidates.length && !task.broken.length) continue
     }
 
-    const taskRows: EntryRow[] = []
-    if (task.kind === 'cluster') {
-      taskRows.push(...task.rows)
-    } else if (task.kind === 'habit') {
-      taskRows.push(...task.episodes, ...task.targets)
-    } else if (task.kind === 'episode') {
-      taskRows.push(task.episode, ...task.targets)
-    } else if (task.kind === 'links') {
-      taskRows.push(task.seed)
-    } else {
-      taskRows.push(...task.rows)
-    }
+    const taskRows: EntryRow[] =
+      task.kind === 'cluster' || task.kind === 'boot_trim'
+        ? [...task.rows]
+        : task.kind === 'habit'
+          ? [...task.episodes, ...task.targets]
+          : task.kind === 'episode'
+            ? [task.episode, ...task.targets]
+            : [task.seed]
+    const taskLiveShortIds = await loadLiveShortIdsForContents(
+      db,
+      taskRows.map((r) => r.content),
+    )
 
     const executeMicroTask = async () => {
       if (task.kind === 'cluster') {
@@ -2004,6 +1989,7 @@ export async function runCrossMemoryFunnel(
             const clusterMessages = buildClusterAuditMessages(promptItems, locale)
             return runSingleLlmMicroTask(conn, clusterMessages, clusterCatalog, guard, {
               allowedKinds: TASK_ALLOWED_KINDS.cluster,
+              liveShortIds: taskLiveShortIds,
               taskKind: 'organize',
               repairConn: fastConn,
               maxRetries: microTaskRetries,
@@ -2071,6 +2057,7 @@ export async function runCrossMemoryFunnel(
       const activeConn = taskKind === 'fast' ? fastConn : conn
       return runSingleLlmMicroTask(activeConn, messages, catalog, guard, {
         allowedKinds: TASK_ALLOWED_KINDS[task.kind],
+        liveShortIds: taskLiveShortIds,
         taskKind,
         repairConn: fastConn,
         maxRetries: microTaskRetries,

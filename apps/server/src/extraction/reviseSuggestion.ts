@@ -3,6 +3,7 @@ import {
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
   checkCaptureIntegrity,
+  checkMergeCaptureIntegrity,
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   Disclosure,
@@ -12,8 +13,6 @@ import {
   ENTRY_TITLE_MAX,
   EntrySummary,
   EntryTitle,
-  extractCredentialPlaceholders,
-  extractTargetShortIds,
   mergeFallbackTopics,
   normalizeSlugList,
   parseEpisodeSignals,
@@ -26,6 +25,7 @@ import {
   type BootMode,
   type CaptureIntegrity,
   type DreamSuggestionKind,
+  type LinkExemptionOptions,
   type Locale,
   type ReviseSuggestionRequest,
   type RevisableDreamKind,
@@ -37,6 +37,7 @@ import type { Db } from '../db/client'
 import { dreamSuggestions, entries } from '../db/schema'
 import { getEnvDefaultLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { extractDeadShortIds, loadLiveShortIdsForContents } from '../memory/linkLiveness'
 import { chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
 import { clipChars, inlineText } from '../recall/text'
@@ -404,38 +405,15 @@ export function computeSuggestionIntegrity(
     'kind' | 'baseEntry' | 'sourceEntries' | 'currentDraft' | 'originalProposedContent'
   >,
   proposedContent: string,
+  options?: LinkExemptionOptions,
 ): CaptureIntegrity {
   if (context.kind === 'merge_duplicates' && context.sourceEntries.length > 1) {
-    const mergedSelfIds = new Set(context.sourceEntries.map((e) => e.shortId))
-    const linksBeforeSet = new Set<string>()
-    const credsBeforeSet = new Set<string>()
-    const credKey = (p: { slug: string; field: string | null }) =>
-      p.field ? `${p.slug}#${p.field}` : p.slug
-    for (const item of context.sourceEntries) {
-      for (const sid of extractTargetShortIds(item.content)) {
-        if (!mergedSelfIds.has(sid)) linksBeforeSet.add(sid)
-      }
-      for (const cred of extractCredentialPlaceholders(item.content)) {
-        credsBeforeSet.add(credKey(cred))
-      }
-    }
-    const linksAfterSet = new Set(extractTargetShortIds(proposedContent))
-    const credsAfterSet = new Set(extractCredentialPlaceholders(proposedContent).map(credKey))
-    const missingLinks = [...linksBeforeSet].filter((id) => !linksAfterSet.has(id))
-    const missingCreds = [...credsBeforeSet].filter((k) => !credsAfterSet.has(k))
-    const severeShrink =
-      context.baseEntry.content.length >= 200 &&
-      proposedContent.length < Math.floor(context.baseEntry.content.length * 0.5)
-    return {
-      intact: missingLinks.length === 0 && missingCreds.length === 0 && !severeShrink,
-      linksBefore: linksBeforeSet.size,
-      linksAfter: linksAfterSet.size,
-      missingLinks,
-      credsBefore: credsBeforeSet.size,
-      credsAfter: credsAfterSet.size,
-      missingCreds,
-      severeShrink,
-    }
+    return checkMergeCaptureIntegrity(
+      context.sourceEntries,
+      context.baseEntry.content,
+      proposedContent,
+      options,
+    )
   }
 
   const baselineContent =
@@ -444,7 +422,7 @@ export function computeSuggestionIntegrity(
         ? context.originalProposedContent
         : context.currentDraft.content
       : context.baseEntry.content
-  return checkCaptureIntegrity(baselineContent, proposedContent)
+  return checkCaptureIntegrity(baselineContent, proposedContent, options)
 }
 
 function resolveSafeRealms(
@@ -486,6 +464,7 @@ export function buildRevisedSuggestionResult(
   context: ReviseContext,
   parsed: ParsedReviseOutput,
   locale: Locale = DEFAULT_LOCALE,
+  options?: LinkExemptionOptions & { deadLinkShortIds?: string[] | undefined },
 ): ReviseSuggestionResponse {
   const proposedContent = parsed.proposedContent ?? context.currentDraft.content
   if (proposedContent.length > ENTRY_CONTENT_MAX) {
@@ -496,7 +475,7 @@ export function buildRevisedSuggestionResult(
   }
 
   const { realms: safeRealms, widenedBlocked } = resolveSafeRealms(context, parsed.proposedRealms)
-  const integrity = computeSuggestionIntegrity(context, proposedContent)
+  const integrity = computeSuggestionIntegrity(context, proposedContent, options)
 
   const reason = widenedBlocked
     ? clipChars(
@@ -526,6 +505,7 @@ export function buildRevisedSuggestionResult(
     proposedBootMode: parsed.proposedBootMode ?? context.currentDraft.bootMode,
     reason,
     integrity,
+    ...(options?.deadLinkShortIds?.length ? { deadLinkShortIds: options.deadLinkShortIds } : {}),
   })
 }
 
@@ -794,7 +774,25 @@ export async function reviseSuggestion(
     throw new MemoryError(422, t(locale, 'agent.dream.reviseInvalidDraft'))
   }
 
-  const result = buildRevisedSuggestionResult(context, parsed, locale)
+  const linkCheckContents =
+    context.kind === 'distill_episode'
+      ? [
+          context.originalProposedContent?.trim()
+            ? context.originalProposedContent
+            : context.currentDraft.content,
+        ]
+      : context.sourceEntries.map((e) => e.content)
+  const excludeSelf =
+    context.kind === 'merge_duplicates'
+      ? new Set(context.sourceEntries.map((e) => e.shortId))
+      : undefined
+  const liveShortIds = await loadLiveShortIdsForContents(db, linkCheckContents, excludeSelf)
+  const deadLinkShortIds = extractDeadShortIds(linkCheckContents, liveShortIds, excludeSelf)
+
+  const result = buildRevisedSuggestionResult(context, parsed, locale, {
+    liveShortIds,
+    deadLinkShortIds,
+  })
   return {
     ...result,
     revisedEntryVersions: latestVersions,
