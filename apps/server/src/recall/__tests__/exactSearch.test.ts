@@ -1,3 +1,4 @@
+import { RECALL_EXACT_OFFSET_MAX } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { escapeLike } from '../../db/paging'
@@ -6,6 +7,7 @@ import {
   EXACT_SNIPPET_MAX_CHARS,
   extractExactSnippet,
   isExactQueryTooShort,
+  resolveExactSearchFilters,
   shouldHintHybridFallback,
 } from '../exactSearch'
 
@@ -219,5 +221,94 @@ describe('exactSearch 纯逻辑单元校验', () => {
     expect(outOfRangeEn).toContain('offset=10')
     expect(outOfRangeEn).not.toContain('mode: "hybrid"')
     expect(outOfRangeEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 下一页刚好等于偏移上限时仍提示下一 offset；超过上限时提示收窄关键词或筛选条件
+    const atLimit = formatExactSearchResponse(
+      {
+        total: RECALL_EXACT_OFFSET_MAX + 25,
+        offset: RECALL_EXACT_OFFSET_MAX - 1,
+        candidates: sampleResult.candidates,
+      },
+      { query: 'legacy.example.com', locale: 'en' },
+    )
+    expect(atLimit).toContain(`offset: ${RECALL_EXACT_OFFSET_MAX}`)
+
+    const overLimitCn = formatExactSearchResponse(
+      {
+        total: RECALL_EXACT_OFFSET_MAX + 25,
+        offset: RECALL_EXACT_OFFSET_MAX,
+        candidates: sampleResult.candidates,
+      },
+      { query: 'legacy.example.com', locale: 'zh-CN' },
+    )
+    const overLimitTw = formatExactSearchResponse(
+      {
+        total: RECALL_EXACT_OFFSET_MAX + 25,
+        offset: RECALL_EXACT_OFFSET_MAX,
+        candidates: sampleResult.candidates,
+      },
+      { query: 'legacy.example.com', locale: 'zh-TW' },
+    )
+    const overLimitEn = formatExactSearchResponse(
+      {
+        total: RECALL_EXACT_OFFSET_MAX + 25,
+        offset: RECALL_EXACT_OFFSET_MAX,
+        candidates: sampleResult.candidates,
+      },
+      { query: 'legacy.example.com', locale: 'en' },
+    )
+    expect(overLimitCn).not.toContain(`offset: ${RECALL_EXACT_OFFSET_MAX + 1}`)
+    expect(overLimitCn).toContain(String(RECALL_EXACT_OFFSET_MAX))
+    expect(overLimitCn).toContain('收窄')
+    expect(overLimitTw).not.toContain(`offset: ${RECALL_EXACT_OFFSET_MAX + 1}`)
+    expect(overLimitTw).toContain('收窄')
+    expect(overLimitEn).not.toContain(`offset: ${RECALL_EXACT_OFFSET_MAX + 1}`)
+    expect(overLimitEn).toContain('narrow')
+    expect(overLimitEn).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('resolveExactSearchFilters 校验显式筛选条件归一化不得为空并放行未传条件', () => {
+    expect(resolveExactSearchFilters(undefined)).toEqual({
+      envs: [],
+      realms: [],
+      projects: [],
+      runtimes: [],
+    })
+    expect(
+      resolveExactSearchFilters({
+        envs: [' Linux '],
+        realms: ['WORK'],
+        projects: ['kioku'],
+        runtimes: ['ClaudeCode'],
+      }),
+    ).toEqual({
+      envs: ['linux'],
+      realms: ['work'],
+      projects: ['kioku'],
+      runtimes: ['claudecode'],
+    })
+
+    for (const [filters, field] of [
+      [{ envs: ['   '] }, 'env'],
+      [{ realms: [''] }, 'realm'],
+      [{ projects: [] }, 'project'],
+      [{ runtimes: ['\t'] }, 'runtime'],
+    ] as const) {
+      expect(() => resolveExactSearchFilters(filters, 'zh-CN')).toThrow(
+        new RegExp(`精确检索的 ${field} 筛选条件无效`),
+      )
+      expect(() => resolveExactSearchFilters(filters, 'zh-TW')).toThrow(
+        new RegExp(`精確檢索的 ${field} 篩選條件無效`),
+      )
+      let caughtEn: unknown
+      try {
+        resolveExactSearchFilters(filters, 'en')
+      } catch (err) {
+        caughtEn = err
+      }
+      expect(caughtEn).toMatchObject({ status: 400, code: 'exact_filter_invalid' })
+      expect((caughtEn as Error).message).toContain(field)
+      expect((caughtEn as Error).message).not.toMatch(/[\u4e00-\u9fff]/)
+    }
   })
 })

@@ -21,6 +21,8 @@ export const enAgentMcpMessages = {
   'agent.mcp.exact.snippetLine': '  Match: {snippet}',
   'agent.mcp.exact.moreTip':
     'Tip: {remaining} more matches available; pass `offset: {nextOffset}` for the next page.',
+  'agent.mcp.exact.moreLimitReachedTip':
+    'Tip: {remaining} more matches exist, but the pagination offset limit ({maxOffset}) has been reached; narrow the keyword or add env, realm, project, or client filters.',
 
   'agent.mcp.bootMode.none': 'On-demand',
   'agent.mcp.bootMode.index': 'Index pinned',

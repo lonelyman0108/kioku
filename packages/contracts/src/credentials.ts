@@ -90,7 +90,6 @@ export const CredentialExtraFields = z
 
 export interface CredentialTemplateDefinition {
   kind: CredentialKind
-  label: string
   defaultPrimaryField: string
   fields: readonly CredentialFieldMeta[]
 }
@@ -99,54 +98,49 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
   {
     secret: {
       kind: 'secret',
-      label: '通用单值',
       defaultPrimaryField: 'value',
-      fields: [{ name: 'value', label: '凭据值', secret: true }],
+      fields: [{ name: 'value', secret: true }],
     },
     login: {
       kind: 'login',
-      label: '账号与密码',
       defaultPrimaryField: 'password',
       fields: [
-        { name: 'url', label: '登录地址', secret: false },
-        { name: 'username', label: '用户名', secret: false },
-        { name: 'password', label: '密码', secret: true },
-        { name: 'recovery_codes', label: '恢复码', secret: true, multiline: true },
+        { name: 'url', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+        { name: 'recovery_codes', secret: true, multiline: true },
       ],
     },
     api: {
       kind: 'api',
-      label: 'API 凭据',
       defaultPrimaryField: 'token',
       fields: [
-        { name: 'endpoint', label: '接口地址', secret: false },
-        { name: 'token', label: '访问令牌', secret: true },
-        { name: 'api_secret', label: '签名密钥', secret: true },
+        { name: 'endpoint', secret: false },
+        { name: 'token', secret: true },
+        { name: 'api_secret', secret: true },
       ],
     },
     database: {
       kind: 'database',
-      label: '数据库连接',
       defaultPrimaryField: 'url',
       fields: [
-        { name: 'url', label: '连接串', secret: true },
-        { name: 'host', label: '主机', secret: false },
-        { name: 'port', label: '端口', secret: false },
-        { name: 'database', label: '数据库名', secret: false },
-        { name: 'username', label: '用户名', secret: false },
-        { name: 'password', label: '密码', secret: true },
+        { name: 'url', secret: true },
+        { name: 'host', secret: false },
+        { name: 'port', secret: false },
+        { name: 'database', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
       ],
     },
     ssh: {
       kind: 'ssh',
-      label: 'SSH 密钥',
       defaultPrimaryField: 'private_key',
       fields: [
-        { name: 'host', label: '主机', secret: false },
-        { name: 'username', label: '用户名', secret: false },
-        { name: 'public_key', label: '公钥', secret: false, multiline: true },
-        { name: 'private_key', label: '私钥', secret: true, multiline: true },
-        { name: 'passphrase', label: '私钥口令', secret: true },
+        { name: 'host', secret: false },
+        { name: 'username', secret: false },
+        { name: 'public_key', secret: false, multiline: true },
+        { name: 'private_key', secret: true, multiline: true },
+        { name: 'passphrase', secret: true },
       ],
     },
   }

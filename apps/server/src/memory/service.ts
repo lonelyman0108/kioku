@@ -93,8 +93,7 @@ import { dreamSuggestions, entries, entryEmbeddings, entryEvents, entryLinks } f
 import { planCapture as planQuickCapture, type PlanCaptureOptions } from '../extraction/capture'
 import { runSingleCrossCheck } from '../extraction/crossMemory'
 import { suggestionFingerprint } from '../extraction/dream'
-import { parseSecretWarnings } from '../extraction/dreamPrompt'
-import { canFlowRealmInto, sameRealms } from '../extraction/dreamPrompt'
+import { canFlowRealmInto, parseSecretWarnings, sameRealms } from '../extraction/dreamPrompt'
 import { writeEpisodeRecord, type WriteEpisodeRecordInput } from '../extraction/rollingEpisode'
 import {
   previewSingleTidy as runPreviewSingleTidy,
@@ -119,11 +118,10 @@ import {
   previewHygieneSweep as runHygieneSweepPreview,
 } from './hygieneSweep'
 import {
-  canInspectGlobalLinkLiveness,
   checkContentIntegrityWithDb,
   checkMergeIntegrityWithDb,
-  findRemovedShortIds,
-  loadLiveShortIds,
+  extractUnresolvedWikiLinks,
+  loadLiveRemovedShortIds,
 } from './linkLiveness'
 import { loadEntryLinks, syncEntryLinks } from './links'
 import { applyEntryContentPatches } from './patchHelpers'
@@ -414,6 +412,7 @@ export class EntryService {
               .then((rows) => rows[0]?.count ?? 0)
           : Promise.resolve(0),
       ])
+    const unresolvedLinks = extractUnresolvedWikiLinks(row.shortId, row.content, outboundLinks)
     const linkedTitles = await this.resolveLinkedTitles(tx, scope, [
       row.lastChangeSummary,
       row.summary,
@@ -425,6 +424,7 @@ export class EntryService {
       entry: toEntryView(row),
       outboundLinks,
       backlinks,
+      ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
       credentialRefs,
       recentHistory,
       ...(warnings?.length ? { warnings } : {}),
@@ -742,12 +742,8 @@ export class EntryService {
         ])
       }
 
-      const removedLinks =
-        contentChanged && canInspectGlobalLinkLiveness(scope)
-          ? findRemovedShortIds(existing.content, updated.content)
-          : []
-      const liveShortIds = removedLinks.length
-        ? await loadLiveShortIds(tx, removedLinks)
+      const liveShortIds = contentChanged
+        ? await loadLiveRemovedShortIds(tx, scope, existing.content, updated.content)
         : undefined
       const warnings = lintEntryHygiene(
         {

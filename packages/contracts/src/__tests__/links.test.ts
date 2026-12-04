@@ -148,6 +148,13 @@ describe('links & placeholders', () => {
     expect(formatWikiLinkForAppend('m-234abc', 'Proxy  Config', 'proxy config')).toBe(
       '[[m-234abc]]',
     )
+    expect(formatWikiLinkForAppend('m-234abc', 'm-234abc', '代理配置')).toBe('[[m-234abc]]')
+    expect(formatWikiLinkForAppend('m-234abc', `  ${'m-234abc'.toUpperCase()}  `, '代理配置')).toBe(
+      '[[m-234abc]]',
+    )
+    expect(formatWikiLinkForAppend('m-234abc', 'm-999xyz', '代理配置')).toBe(
+      '[[m-234abc|m-999xyz]]',
+    )
     for (const placeholder of [
       'related',
       'RELATED_TO',

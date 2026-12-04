@@ -437,6 +437,32 @@ describe.skipIf(!testDatabaseUrl)('多块原子 patches 与删行替换集成校
     expect(omittedRes.structuredContent).toMatchObject({ status: 400 })
     expect((await entrySvc.get(CONSOLE, created.entry.shortId)).entry.content).toBe(initialContent)
 
+    // replace 遗漏 new_text 但附带空串 text=""（单 patch 与多块 patches）均必须 400 拒收，严禁静默删行
+    for (const args of [
+      {
+        id: created.entry.shortId,
+        patch: { kind: 'replace', old_text: '- 第二条', text: '' },
+      },
+      {
+        id: created.entry.shortId,
+        patches: [{ kind: 'replace', old_text: '- 第二条', text: '' }],
+      },
+    ]) {
+      const emptyAliasRes = await mcpRpc(app, apiKey.key, 'tools/call', {
+        name: 'kioku_update',
+        arguments: args,
+      })
+      const emptyAliasBody = emptyAliasRes.body.result as {
+        isError?: boolean
+        structuredContent?: Record<string, unknown>
+      }
+      expect(emptyAliasBody.isError).toBe(true)
+      expect(emptyAliasBody.structuredContent).toMatchObject({ status: 400 })
+      expect((await entrySvc.get(CONSOLE, created.entry.shortId)).entry.content).toBe(
+        initialContent,
+      )
+    }
+
     // 删空整篇正文必须被 400 拒绝
     const wipeWhole = await mcpRpc(app, apiKey.key, 'tools/call', {
       name: 'kioku_update',

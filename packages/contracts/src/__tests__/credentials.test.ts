@@ -21,6 +21,7 @@ describe('credential contracts and templates', () => {
     for (const kind of CREDENTIAL_KINDS) {
       const tpl = CREDENTIAL_TEMPLATES[kind]
       expect(tpl.fields.some((f) => f.name === tpl.defaultPrimaryField)).toBe(true)
+      expect(tpl.fields.every((f) => f.label === undefined)).toBe(true)
     }
 
     expect(
@@ -35,7 +36,7 @@ describe('credential contracts and templates', () => {
     ])
   })
 
-  it('validates both composite and legacy CreateCredentialRequest payloads', () => {
+  it('validates both multi-field and legacy single-value CreateCredentialRequest payloads', () => {
     const legacy = CreateCredentialRequest.safeParse({
       slug: 'cf-token',
       label: 'Cloudflare',
@@ -43,7 +44,7 @@ describe('credential contracts and templates', () => {
     })
     expect(legacy.success).toBe(true)
 
-    const composite = CreateCredentialRequest.safeParse({
+    const multiField = CreateCredentialRequest.safeParse({
       slug: 'prod-pg',
       label: 'Production DB',
       kind: 'database',
@@ -58,7 +59,7 @@ describe('credential contracts and templates', () => {
       },
       allowedRealms: ['work'],
     })
-    expect(composite.success).toBe(true)
+    expect(multiField.success).toBe(true)
 
     const empty = CreateCredentialRequest.safeParse({
       slug: 'empty-cred',

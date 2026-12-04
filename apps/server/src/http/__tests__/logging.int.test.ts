@@ -161,6 +161,107 @@ describeDb('structured stdout logging integration', () => {
     expect(deniedAudits[2]).toMatchObject({ actorKeyPrefix: readOnlyKey.prefix, outcome: 'denied' })
   })
 
+  it('penetrates >64KB batch and chunked MCP requests without bypassing access.denied', async () => {
+    const { app, events } = captureApp('info')
+    const readOnlyKey = await issueTestApiKey(database, {
+      name: 'RO Large Batch Agent',
+      canWrite: false,
+      allowedRealms: ['work'],
+    })
+    const mcpHeaders = {
+      authorization: `Bearer ${readOnlyKey.key}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    }
+    const largeBatchPayload = JSON.stringify([
+      {
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: { name: 'kioku_boot', arguments: {} },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: { name: 'kioku_create', arguments: { content: 'p'.repeat(70 * 1024) } },
+      },
+    ])
+
+    // 显式 Content-Length > 64KB 的批处理请求，仍须穿透只读密钥夹带的未注册写工具报错
+    const sizedRes = await app.request('http://127.0.0.1/v1/mcp', {
+      method: 'POST',
+      headers: {
+        ...mcpHeaders,
+        'content-length': String(Buffer.byteLength(largeBatchPayload, 'utf8')),
+      },
+      body: largeBatchPayload,
+    })
+    expect(sizedRes.status).toBe(200)
+
+    // 无 Content-Length 的 chunked 流式传输（>64KB）有界停止嗅探后同样必须穿透 mcpIsError 与 access.denied
+    const encoded = new TextEncoder().encode(largeBatchPayload)
+    const chunkedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunkSize = 8 * 1024
+        for (let offset = 0; offset < encoded.byteLength; offset += chunkSize) {
+          controller.enqueue(encoded.subarray(offset, offset + chunkSize))
+        }
+        controller.close()
+      },
+    })
+    const chunkedReq = new Request('http://127.0.0.1/v1/mcp', {
+      method: 'POST',
+      headers: mcpHeaders,
+      body: chunkedStream,
+      duplex: 'half',
+    } as RequestInit)
+    expect(chunkedReq.headers.get('content-length')).toBeNull()
+    const chunkedRes = await app.request(chunkedReq)
+    expect(chunkedRes.status).toBe(200)
+
+    // 大小写混合 Content-Type: Application/JSON 不得绕过 tools/call 统计与 access.denied 穿透
+    const mixedCaseRes = await app.request('http://127.0.0.1/v1/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${readOnlyKey.key}`,
+        'content-type': 'Application/JSON',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 12,
+        method: 'tools/call',
+        params: { name: 'kioku_create', arguments: { content: 'mixed case bypass attempt' } },
+      }),
+    })
+    expect(mixedCaseRes.status).toBe(200)
+
+    const parsed = events()
+    const accessEvents = parsed.filter((e) => e.kind === 'access' && e.path === '/v1/mcp')
+    expect(accessEvents).toHaveLength(3)
+    for (const ev of accessEvents) {
+      expect(ev).toMatchObject({
+        level: 'warn',
+        status: 200,
+        mcpTool: 'kioku_create',
+        mcpIsError: true,
+        mcpErrorStatus: 403,
+        actor: `key:${readOnlyKey.prefix}`,
+      })
+    }
+
+    const deniedAudits = parsed.filter((e) => e.kind === 'audit' && e.action === 'access.denied')
+    expect(deniedAudits).toHaveLength(3)
+    for (const auditEvent of deniedAudits) {
+      expect(auditEvent).toMatchObject({
+        actorKeyPrefix: readOnlyKey.prefix,
+        outcome: 'denied',
+        meta: { protocol: 'mcp', mcpTool: 'kioku_create', status: 403 },
+      })
+    }
+  })
+
   it('logs credential resolve/reveal, auth, device chain, export, and never leaks canary secrets', async () => {
     const canaries = {
       loginPassword: 'CANARY_LOGIN_PASS_9981',

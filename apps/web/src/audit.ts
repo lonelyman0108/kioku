@@ -2,9 +2,39 @@ import type { AuditAction, AuditLogItem, AuditOutcome } from '@kioku/contracts'
 
 import { t, type WebMessageKey } from './i18n'
 import { icons } from './icons'
+import type { ReadState } from './query'
 import { runtimeName } from './runtimes'
 
 export type AuditCategoryFilter = 'all' | 'credential' | 'auth_key' | 'data_config'
+
+export interface AuditInfiniteQueryState extends ReadState {
+  isError: { readonly value: boolean }
+  isFetchNextPageError: { readonly value: boolean }
+  isFetchingNextPage: { readonly value: boolean }
+  fetchNextPage: () => unknown
+}
+
+// 首页已加载且仅翻页失败时把错误收拢到列表底部，重试直接调 fetchNextPage 而不重刷第 1 页
+export function resolveAuditErrorQueries(
+  query: AuditInfiniteQueryState,
+  hasLoadedItems: boolean,
+): { errorQuery: ReadState | null; nextPageErrorQuery: ReadState | null } {
+  if (!query.isError.value) {
+    return { errorQuery: null, nextPageErrorQuery: null }
+  }
+  if (hasLoadedItems && query.isFetchNextPageError.value) {
+    return {
+      errorQuery: null,
+      nextPageErrorQuery: {
+        data: { value: null },
+        error: query.error,
+        isFetching: query.isFetchingNextPage,
+        refetch: () => (!query.isFetching.value ? query.fetchNextPage() : undefined),
+      },
+    }
+  }
+  return { errorQuery: query, nextPageErrorQuery: null }
+}
 
 export function auditCategoryParam(filter: AuditCategoryFilter): string | undefined {
   if (filter === 'credential') return 'credential'
@@ -130,6 +160,35 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
+function formatCount(count: number, oneKey: WebMessageKey, manyKey: WebMessageKey): string {
+  return count === 1 ? t(oneKey) : t(manyKey, { count })
+}
+
+function formatFieldNames(names: readonly string[]): string {
+  return names.length === 1
+    ? t('settings.audit.meta.field', { field: names[0]! })
+    : t('settings.audit.meta.fields', { fields: names.join(', ') })
+}
+
+function formatTransferStats(
+  key: 'settings.audit.meta.exportStats' | 'settings.audit.meta.importStats',
+  entries: number,
+  credentials: number,
+): string {
+  return t(key, {
+    entries: formatCount(
+      entries,
+      'settings.audit.meta.memoriesCountOne',
+      'settings.audit.meta.memoriesCountMany',
+    ),
+    credentials: formatCount(
+      credentials,
+      'settings.audit.meta.credentialsCountOne',
+      'settings.audit.meta.credentialsCountMany',
+    ),
+  })
+}
+
 function formatDeniedReason(reason: string | null): string | null {
   if (!reason) return null
   if (reason === 'no_resolve_permission') return t('settings.audit.meta.reasonNoResolvePerm')
@@ -154,7 +213,7 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       const requestedSlugs = !item.targetId ? asStringArray(meta.requestedSlugs) : []
       if (requestedSlugs.length) parts.push(requestedSlugs.join(', '))
       const fields = asStringArray(meta.fields)
-      if (fields.length) parts.push(t('settings.audit.meta.fields', { fields: fields.join(', ') }))
+      if (fields.length) parts.push(formatFieldNames(fields))
       const fallback = asString(meta.requestedIdentifier)
       if (fallback) parts.push(t('settings.audit.meta.fallbackFrom', { ref: fallback }))
       const batchSize = asNumber(meta.batchSize)
@@ -173,7 +232,7 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
     }
     case 'credential.create': {
       const names = asStringArray(meta.fieldNames)
-      if (names.length) parts.push(t('settings.audit.meta.fields', { fields: names.join(', ') }))
+      if (names.length) parts.push(formatFieldNames(names))
       break
     }
     case 'credential.update': {
@@ -183,7 +242,13 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       }
       const changed = asStringArray(meta.changedFields)
       if (changed.length && parts.length === 0) {
-        parts.push(t('settings.audit.meta.changedFields', { count: changed.length }))
+        parts.push(
+          formatCount(
+            changed.length,
+            'settings.audit.meta.changedFieldsOne',
+            'settings.audit.meta.changedFields',
+          ),
+        )
       }
       break
     }
@@ -210,14 +275,26 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       if (reason) parts.push(reason)
       const revoked = asNumber(meta.revokedOtherSessions)
       if (revoked && revoked > 0) {
-        parts.push(t('settings.audit.meta.revokedOthers', { count: revoked }))
+        parts.push(
+          formatCount(
+            revoked,
+            'settings.audit.meta.revokedOthersOne',
+            'settings.audit.meta.revokedOthers',
+          ),
+        )
       }
       break
     }
     case 'key.update': {
       const changed = asStringArray(meta.changedFields)
       if (changed.length) {
-        parts.push(t('settings.audit.meta.changedFields', { count: changed.length }))
+        parts.push(
+          formatCount(
+            changed.length,
+            'settings.audit.meta.changedFieldsOne',
+            'settings.audit.meta.changedFields',
+          ),
+        )
       }
       break
     }
@@ -235,7 +312,15 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
     }
     case 'device.claim': {
       const issued = Array.isArray(meta.issuedKeys) ? meta.issuedKeys.length : 0
-      if (issued > 0) parts.push(t('settings.audit.meta.issuedKeysCount', { count: issued }))
+      if (issued > 0) {
+        parts.push(
+          formatCount(
+            issued,
+            'settings.audit.meta.issuedKeysCountOne',
+            'settings.audit.meta.issuedKeysCount',
+          ),
+        )
+      }
       if (meta.ipMismatch === true) {
         const requestIp = asString(meta.requestIp) ?? '—'
         const claimIp = asString(meta.claimIp) ?? '—'
@@ -249,7 +334,7 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       const entries = asNumber(meta.entryCount)
       const creds = asNumber(meta.credentialCount)
       if (entries !== null && creds !== null) {
-        parts.push(t('settings.audit.meta.exportStats', { entries, credentials: creds }))
+        parts.push(formatTransferStats('settings.audit.meta.exportStats', entries, creds))
       }
       break
     }
@@ -257,7 +342,7 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       const entries = asNumber(meta.createdEntries)
       const creds = asNumber(meta.createdCredentials)
       if (entries !== null && creds !== null) {
-        parts.push(t('settings.audit.meta.importStats', { entries, credentials: creds }))
+        parts.push(formatTransferStats('settings.audit.meta.importStats', entries, creds))
       }
       const host = asString(meta.loreHost)
       if (host) parts.push(host)
@@ -274,15 +359,33 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       const updated = asStringArray(meta.updatedProviderHosts).length
       const providersChanged = added + removed + updated
       if (providersChanged > 0) {
-        parts.push(t('settings.audit.meta.modelsProvidersChanged', { count: providersChanged }))
+        parts.push(
+          formatCount(
+            providersChanged,
+            'settings.audit.meta.modelsProvidersChangedOne',
+            'settings.audit.meta.modelsProvidersChanged',
+          ),
+        )
       }
       const rotated = asNumber(meta.apiKeyRotatedCount)
       if (rotated && rotated > 0) {
-        parts.push(t('settings.audit.meta.modelsApiKeyRotated', { count: rotated }))
+        parts.push(
+          formatCount(
+            rotated,
+            'settings.audit.meta.modelsApiKeyRotatedOne',
+            'settings.audit.meta.modelsApiKeyRotated',
+          ),
+        )
       }
       const slots = asStringArray(meta.changedSlots)
       if (slots.length) {
-        parts.push(t('settings.audit.meta.modelsSlotsChanged', { count: slots.length }))
+        parts.push(
+          formatCount(
+            slots.length,
+            'settings.audit.meta.modelsSlotsChangedOne',
+            'settings.audit.meta.modelsSlotsChanged',
+          ),
+        )
       }
       break
     }

@@ -329,6 +329,10 @@ function onUpdated(updated: CredentialMeta) {
   void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
 }
 
+function onRevealed() {
+  void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
+}
+
 // 删除确认
 const deleting = ref<CredentialMeta | null>(null)
 const deleteBusy = ref(false)
@@ -634,6 +638,7 @@ onBeforeUnmount(() => {
         @cancel-form="onCancelForm"
         @saved="onSaved"
         @updated="onUpdated"
+        @revealed="onRevealed"
         @request-delete="openDeleteModal"
         @back="selectCredential(null)"
         @dirty-change="(d) => (formDirty = d)"

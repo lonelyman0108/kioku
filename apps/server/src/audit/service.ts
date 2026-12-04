@@ -24,7 +24,12 @@ import {
 import { auditLogs } from '../db/schema'
 import type { AuditLogEvent, ServerLogger } from '../http/logger'
 import { MemoryError } from '../memory/errors'
-import { CredentialDeniedLimiter, sanitizeAuditMeta, sanitizeAuditText } from './sanitize'
+import {
+  CredentialDeniedLimiter,
+  sanitizeAuditMeta,
+  sanitizeAuditTargetId,
+  sanitizeAuditText,
+} from './sanitize'
 
 export const AUDIT_LOG_RETENTION_DAYS = 90
 
@@ -66,7 +71,7 @@ function prepareRow(input: AuditRecordInput): PreparedAuditRow {
   const actorKeyPrefix = sanitizeAuditText(input.actorKeyPrefix, 32)
   const actorName = sanitizeAuditText(input.actorName, 128)
   const actorRuntime = sanitizeAuditText(input.actorRuntime, 64)
-  const targetId = sanitizeAuditText(input.targetId, 128)
+  const targetId = sanitizeAuditTargetId(input.targetType, input.targetId, 128)
   const clientIp = sanitizeAuditText(input.clientIp, 64)
   const meta = sanitizeAuditMeta(input.action, input.meta)
 

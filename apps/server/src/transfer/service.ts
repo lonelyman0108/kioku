@@ -7,6 +7,7 @@ import {
   defaultPrimaryFieldForKind,
   deriveEntryTitle,
   detectSecretPrefixes,
+  formatWikiLinkForAppend,
   KIOKU_EXPORT_FORMAT,
   KIOKU_EXPORT_SCHEMA_VERSION,
   LEGACY_LORE_URI_REGEX,
@@ -87,7 +88,7 @@ function rewriteWikiLinks(content: string, remap: ReadonlyMap<string, string>): 
   })
 }
 
-function rewriteLoreReferences(
+export function rewriteLoreReferences(
   content: string,
   selfShortId: string,
   uriMap: ReadonlyMap<string, { shortId: string; title: string }>,
@@ -105,10 +106,10 @@ function rewriteLoreReferences(
     })
     next = next.replace(
       new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi'),
-      (full, slug: string) => {
+      (full, slug: string, rawAlias?: string) => {
         const hit = slugMap.get(slug.trim().toLowerCase())
         if (!hit || hit.shortId === selfShortId) return full
-        return `[[${hit.shortId}]]`
+        return formatWikiLinkForAppend(hit.shortId, rawAlias, hit.title)
       },
     )
     return next

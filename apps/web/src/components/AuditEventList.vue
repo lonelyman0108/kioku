@@ -23,6 +23,7 @@ const props = withDefaults(
     loadingMore?: boolean
     hasMore?: boolean
     errorQuery?: ReadState | null
+    nextPageErrorQuery?: ReadState | null
     emptyText: string
     listAriaLabel?: string
     compact?: boolean
@@ -33,6 +34,7 @@ const props = withDefaults(
     loadingMore: false,
     hasMore: false,
     errorQuery: null,
+    nextPageErrorQuery: null,
     listAriaLabel: undefined,
     compact: false,
     hideTarget: false,
@@ -123,6 +125,12 @@ const rows = computed(() =>
     </ol>
 
     <p v-else-if="!errorQuery" class="audit-empty">{{ emptyText }}</p>
+
+    <ReadFailureNote
+      v-if="nextPageErrorQuery && rows.length"
+      :query="nextPageErrorQuery"
+      :size="compact ? 'xs' : 'sm'"
+    />
 
     <div v-if="hasMore && rows.length" class="audit-more">
       <UButton

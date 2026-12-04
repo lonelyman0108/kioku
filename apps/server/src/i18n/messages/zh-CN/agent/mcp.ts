@@ -18,6 +18,8 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.exact.snippetLine': '  命中：{snippet}',
   'agent.mcp.exact.moreTip':
     '提示：还有 {remaining} 条匹配结果，可传 `offset: {nextOffset}` 继续翻页。',
+  'agent.mcp.exact.moreLimitReachedTip':
+    '提示：还有 {remaining} 条匹配结果，已达到翻页偏移上限（{maxOffset}），请收窄关键词或添加环境、场域、项目等筛选条件。',
 
   'agent.mcp.bootMode.none': '按需召回',
   'agent.mcp.bootMode.index': '目录常驻',
