@@ -375,11 +375,11 @@ export function setupRoutes(deps: Deps) {
       if (body.locale) {
         await saveInstanceLocale(tx, body.locale)
       }
-      const sessionToken = await createSession(tx, account!.id, {
+      const { token: sessionToken, sessionId } = await createSession(tx, account!.id, {
         clientAddress: clientAddress(c, trustedProxies),
         userAgent: truncateUserAgent(c.req.header('user-agent')),
       })
-      return { account: account!, sessionToken }
+      return { account: account!, sessionToken, sessionId }
     })
 
     if (!created) return c.json({ error: t(localeOf(c), 'setup.alreadyCompleted') }, 409)
@@ -389,7 +389,7 @@ export function setupRoutes(deps: Deps) {
       category: 'auth',
       outcome: 'ok',
       actorType: 'console',
-      actorId: created.account.id,
+      actorId: created.sessionId,
       targetType: 'account',
       targetId: created.account.id,
       ip: clientAddress(c, trustedProxies),

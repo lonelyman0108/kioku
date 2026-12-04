@@ -64,7 +64,7 @@ export async function createOwnerSession(
       passwordHash,
     })
     .returning()
-  const token = await createSession(database.db, account!.id)
+  const { token } = await createSession(database.db, account!.id)
   return { accountId: account!.id, cookie: `${SESSION_COOKIE}=${token}` }
 }
 

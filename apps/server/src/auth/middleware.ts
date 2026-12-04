@@ -20,15 +20,18 @@ export function requireConsole(deps: Deps): MiddlewareHandler<AppEnv> {
     const token = getCookie(c, SESSION_COOKIE)
     if (!token) {
       annotateRequestLog(c, { errorCode: 'session_missing' })
-      deps.logger?.audit({
-        action: 'auth.session_rejected',
-        category: 'auth',
-        outcome: 'denied',
-        actorType: 'anonymous',
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: { reason: 'missing_cookie', path: c.req.path },
-      })
+      // 未登录打开管理界面时常规探测 GET /v1/auth/me 仅记 access 401，避免日常刷屏安全审计通道
+      if (!(c.req.method === 'GET' && c.req.path === '/v1/auth/me')) {
+        deps.logger?.audit({
+          action: 'auth.session_rejected',
+          category: 'auth',
+          outcome: 'denied',
+          actorType: 'anonymous',
+          ip: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+          meta: { reason: 'missing_cookie', path: c.req.path },
+        })
+      }
       return c.json({ error: t(locale, 'auth.unauthorized') }, 401)
     }
     const session = await resolveSession(deps.db, token)

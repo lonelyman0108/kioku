@@ -157,7 +157,7 @@ export function createLogger(
         level: eff,
         reqId: entry.reqId,
         method: entry.method,
-        path: entry.path,
+        path: redactSecrets(stripControlChars(entry.path)),
         status: entry.status,
         ms: entry.ms,
         ...(slow ? { slow: true } : {}),
@@ -191,7 +191,10 @@ export function createLogger(
         actorName: entry.actorName ? redactSecrets(stripControlChars(entry.actorName)) : undefined,
         actorRuntime: entry.actorRuntime,
         targetType: entry.targetType,
-        targetId: entry.targetId,
+        targetId:
+          typeof entry.targetId === 'string'
+            ? redactSecrets(stripControlChars(entry.targetId))
+            : entry.targetId,
         ip: entry.ip,
         reqId: entry.reqId,
         meta: entry.meta ? (sanitizeLogValue(entry.meta) as Record<string, unknown>) : undefined,
@@ -280,11 +283,15 @@ export function requestLogger(
     const ctx: RequestLogContext = { reqId }
     c.set('logCtx', ctx)
     const startedAt = performance.now()
+    let threw = false
     try {
       await next()
+    } catch (err) {
+      threw = true
+      throw err
     } finally {
       const ms = Math.max(0, Math.round(performance.now() - startedAt))
-      const status = c.res?.status ?? 500
+      const status = threw && !c.finalized ? 500 : c.res.status
       const ip = clientAddress(c, trustedProxies)
       const consolePrincipal = c.get('console')
       const keyPrincipal = c.get('key')

@@ -85,14 +85,49 @@ describeDb('structured stdout logging integration', () => {
     })
     expect(forbiddenRes.status).toBe(200)
 
+    // 3. 合法密钥参数校验失败：映射 400 + warn，但不误报 access.denied
+    const badArgsRes = await app.request('http://127.0.0.1/v1/mcp', {
+      method: 'POST',
+      headers: mcpHeaders(scopedKey.key),
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'kioku_search', arguments: { query: 'test', limit: 999 } },
+      }),
+    })
+    expect(badArgsRes.status).toBe(200)
+
+    // 4. JSON-RPC 批处理：合法工具 + 只读密钥夹带未注册写工具，不能因首个成功工具跳过越权检查
+    const batchRes = await app.request('http://127.0.0.1/v1/mcp', {
+      method: 'POST',
+      headers: mcpHeaders(readOnlyKey.key),
+      body: JSON.stringify([
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'kioku_boot', arguments: {} },
+        },
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: { name: 'kioku_create', arguments: { content: 'smuggled write' } },
+        },
+      ]),
+    })
+    expect(batchRes.status).toBe(200)
+
     const parsed = events()
     const accessEvents = parsed.filter((e) => e.kind === 'access' && e.path === '/v1/mcp')
-    expect(accessEvents).toHaveLength(2)
+    expect(accessEvents).toHaveLength(4)
     expect(accessEvents[0]).toMatchObject({
       level: 'warn',
       status: 200,
       mcpTool: 'kioku_create',
       mcpIsError: true,
+      mcpErrorStatus: 403,
       actor: `key:${readOnlyKey.prefix}`,
     })
     expect(accessEvents[1]).toMatchObject({
@@ -103,16 +138,33 @@ describeDb('structured stdout logging integration', () => {
       mcpErrorStatus: 403,
       actor: `key:${scopedKey.prefix}`,
     })
+    expect(accessEvents[2]).toMatchObject({
+      level: 'warn',
+      status: 200,
+      mcpTool: 'kioku_search',
+      mcpIsError: true,
+      mcpErrorStatus: 400,
+    })
+    expect(accessEvents[3]).toMatchObject({
+      level: 'warn',
+      status: 200,
+      mcpTool: 'kioku_create',
+      mcpIsError: true,
+      mcpErrorStatus: 403,
+      actor: `key:${readOnlyKey.prefix}`,
+    })
 
     const deniedAudits = parsed.filter((e) => e.kind === 'audit' && e.action === 'access.denied')
-    expect(deniedAudits).toHaveLength(2)
+    expect(deniedAudits).toHaveLength(3)
     expect(deniedAudits[0]).toMatchObject({ actorKeyPrefix: readOnlyKey.prefix, outcome: 'denied' })
     expect(deniedAudits[1]).toMatchObject({ actorKeyPrefix: scopedKey.prefix, outcome: 'denied' })
+    expect(deniedAudits[2]).toMatchObject({ actorKeyPrefix: readOnlyKey.prefix, outcome: 'denied' })
   })
 
   it('logs credential resolve/reveal, auth, device chain, export, and never leaks canary secrets', async () => {
     const canaries = {
       loginPassword: 'CANARY_LOGIN_PASS_9981',
+      pastedInUsername: 'CANARY_PASTED_IN_USERNAME_6621',
       credValue: 'CANARY_CRED_SECRET_4412',
       purposeSecret: 'sk-proj-CANARYPURPOSESECRET9988',
       exportPassphrase: 'CANARY_EXPORT_PASSPHRASE_7741',
@@ -127,7 +179,18 @@ describeDb('structured stdout logging integration', () => {
       password: canaries.loginPassword,
     })
 
-    // 1. 登录失败与成功
+    // 0. 未登录常规探测 GET /v1/auth/me 不应产生 auth.session_rejected 审计噪声
+    const probeMe = await app.request('http://127.0.0.1/v1/auth/me')
+    expect(probeMe.status).toBe(401)
+
+    // 1. 未知用户名误贴密码登录 401、已知用户名错误密码 401 与成功登录
+    const unknownUserLogin = await app.request('http://127.0.0.1/v1/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({ username: canaries.pastedInUsername, password: 'x' }),
+    })
+    expect(unknownUserLogin.status).toBe(401)
+
     const badLogin = await app.request('http://127.0.0.1/v1/auth/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
@@ -213,6 +276,22 @@ describeDb('structured stdout logging integration', () => {
       body: JSON.stringify({ refs: [{ identifier: 'deploy-token' }] }),
     })
     expect(deniedResolveRes.status).toBe(403)
+
+    // 4b. 跨场域凭据越权解析：对外维持防枚举 404，审计准确标为 denied + realm_forbidden
+    const otherRealmKey = await issueTestApiKey(database, {
+      name: 'Personal CLI',
+      allowedRealms: ['personal'],
+      canResolveCredentials: true,
+    })
+    const crossRealmResolve = await app.request('http://127.0.0.1/v1/credentials/resolve', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${otherRealmKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ refs: [{ identifier: 'deploy-token' }] }),
+    })
+    expect(crossRealmResolve.status).toBe(404)
 
     // 5. 设备授权全链路（IP-A 发起 -> IP-B 审批 -> IP-C 取走）
     const authzRes = await app.request('http://127.0.0.1/v1/device/authorize', {
@@ -330,7 +409,19 @@ describeDb('structured stdout logging integration', () => {
       },
     })
 
-    expect(audits.some((e) => e.action === 'credential.reveal')).toBe(true)
+    expect(audits.filter((e) => e.action === 'auth.session_rejected')).toHaveLength(0)
+    expect(
+      audits.some(
+        (e) =>
+          e.action === 'credential.resolve' &&
+          e.outcome === 'denied' &&
+          e.targetId === 'deploy-token' &&
+          (e.meta as { reason?: string })?.reason === 'realm_forbidden',
+      ),
+    ).toBe(true)
+    expect(
+      audits.some((e) => e.action === 'credential.reveal' && e.targetId === 'deploy-token'),
+    ).toBe(true)
     expect(audits.some((e) => e.action === 'transfer.export')).toBe(true)
     expect(audits.some((e) => e.action === 'entry.delete_permanent')).toBe(true)
     expect(audits.some((e) => e.action === 'settings.models_update')).toBe(true)

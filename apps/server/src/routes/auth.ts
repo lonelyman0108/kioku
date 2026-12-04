@@ -34,7 +34,6 @@ import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
-import { clipCodePoints } from '../http/redact'
 import { loadInstanceLocale, localeOf, t } from '../i18n'
 import { loadModelFlags } from '../models/store'
 import { BUILD } from '../version'
@@ -207,6 +206,8 @@ export function authRoutes(deps: Deps) {
       trustedDevice,
       locale,
     })
+    // 仅已知账号记录用户名；未知用户名绝不落原始输入，防止误将密码贴入用户名框时明文落盘
+    const loginActorMeta = account ? { username: account.username } : { knownAccount: false }
     if (verdict.status === 'limited') {
       deps.logger?.audit({
         action: 'auth.login_limited',
@@ -216,7 +217,7 @@ export function authRoutes(deps: Deps) {
         ip: clientAddress(c, trustedProxies),
         reqId: requestIdOf(c),
         meta: {
-          username: clipCodePoints(username, 64),
+          ...loginActorMeta,
           reason: 'rate_limited',
           retryAfterSeconds: verdict.retryAfterSeconds,
         },
@@ -232,7 +233,7 @@ export function authRoutes(deps: Deps) {
         actorType: 'anonymous',
         ip: clientAddress(c, trustedProxies),
         reqId: requestIdOf(c),
-        meta: { username: clipCodePoints(username, 64), reason: 'password_gate_busy' },
+        meta: { ...loginActorMeta, reason: 'password_gate_busy' },
       })
       return c.json({ error: verdict.message }, 429)
     }
@@ -244,14 +245,14 @@ export function authRoutes(deps: Deps) {
         actorType: 'anonymous',
         ip: clientAddress(c, trustedProxies),
         reqId: requestIdOf(c),
-        meta: { username: clipCodePoints(username, 64), reason: 'invalid_credentials' },
+        meta: { ...loginActorMeta, reason: 'invalid_credentials' },
       })
       return c.json({ error: t(locale, 'auth.invalidCredentials') }, 401)
     }
 
     const ip = clientAddress(c, trustedProxies)
     const userAgent = truncateUserAgent(c.req.header('user-agent'))
-    const sessionToken = await createSession(deps.db, account.id, {
+    const { token: sessionToken, sessionId } = await createSession(deps.db, account.id, {
       clientAddress: ip,
       userAgent,
     })
@@ -260,9 +261,9 @@ export function authRoutes(deps: Deps) {
       category: 'auth',
       outcome: 'ok',
       actorType: 'console',
-      actorId: account.id,
-      targetType: 'account',
-      targetId: account.id,
+      actorId: sessionId,
+      targetType: 'session',
+      targetId: sessionId,
       ip,
       reqId: requestIdOf(c),
       meta: { trustedDevice, ...(userAgent ? { userAgent } : {}) },
@@ -412,7 +413,21 @@ export function authRoutes(deps: Deps) {
     try {
       nextHash = await withPasswordGate(gateClient, () => hashPassword(newPassword), { locale })
     } catch (err) {
-      if (err instanceof PasswordGateBusy) return c.json({ error: err.message }, 429)
+      if (err instanceof PasswordGateBusy) {
+        deps.logger?.audit({
+          action: 'auth.password_change',
+          category: 'auth',
+          outcome: 'denied',
+          actorType: 'console',
+          actorId: sessionId,
+          targetType: 'account',
+          targetId: accountId,
+          ip: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+          meta: { reason: 'password_gate_busy' },
+        })
+        return c.json({ error: err.message }, 429)
+      }
       throw err
     }
     const revokedOtherSessions = await deps.db.transaction(async (tx) => {

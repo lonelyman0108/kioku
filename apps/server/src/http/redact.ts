@@ -10,7 +10,7 @@ export function extractBaseUrlHost(baseUrl: string): string {
     return new URL(trimmed).host.slice(0, 255)
   } catch {
     const noScheme = trimmed.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '')
-    const hostPort = (noScheme.split(/[/?#]/)[0] ?? '').replace(/^[^@]*@/, '')
+    const hostPort = (noScheme.split(/[/?#]/)[0] ?? '').replace(/^.*@/, '')
     return hostPort.slice(0, 255)
   }
 }
@@ -23,10 +23,10 @@ const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\
 const PROVIDER_KEY_RE =
   /\b(?:sk-(?:proj-|ant-|or-v1-|live-|test-)?[A-Za-z0-9_-]{12,}|kioku_[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g // lint-comments: allow
 const HEADER_SECRET_RE =
-  /(?<![a-z0-9_])((?:x-api-key|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|passphrase|secret|set-cookie|cookie|setup[_-]?code|device[_-]?code|user[_-]?code|master[_-]?key|kioku_session|kioku_device)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b|\[REDACTED)([^\s"',;}{&]{6,})/gi
+  /(?<![a-z0-9_])((?:x-api-key|api[_-]?key|authorization|(?:[a-z]+[_-])?token|client[_-]?secret|password|passwd|pwd|passphrase|secret|set-cookie|cookie|setup[_-]?code|device[_-]?code|user[_-]?code|master[_-]?key|kioku_session|kioku_device)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b|\[REDACTED)([^\s"',;}{&]{6,})/gi
 
 const FORBIDDEN_LOG_KEY_RE =
-  /^(?:value|values|password|currentpassword|newpassword|passwordhash|passphrase|token|secret|apikey|setupcode|devicecode|usercode|cookie|authorization|masterkey|content|patch|prompt|query)$/i
+  /^(?:values?|(?:current|new)[_-]?password|password(?:[_-]?hash)?|passwd|pwd|passphrase|(?:[a-z]+[_-])?token|(?:client[_-]?)?secret(?:[_-]?hash)?|(?:x[_-])?api[_-]?key|setup[_-]?code|device[_-]?(?:code|hash)|user[_-]?(?:code|hash)|(?:set[_-])?cookie|kioku[_-](?:session|device)|authorization|master[_-]?key|content|patch|prompt|query)$/i
 
 export function redactSecrets(text: string): string {
   return text

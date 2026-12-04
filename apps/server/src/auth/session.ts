@@ -37,17 +37,20 @@ export async function createSession(
   db: Db | Tx,
   accountId: string,
   client: SessionClient = { clientAddress: null, userAgent: null },
-): Promise<string> {
+): Promise<{ token: string; sessionId: string }> {
   const token = newToken()
   const ttlSeconds = Math.floor(SESSION_TTL_MS / 1000)
-  await db.insert(sessions).values({
-    accountId,
-    tokenHash: hashToken(token),
-    clientAddress: client.clientAddress,
-    userAgent: client.userAgent,
-    expiresAt: sql`now() + make_interval(secs => ${ttlSeconds})`,
-  })
-  return token
+  const [inserted] = await db
+    .insert(sessions)
+    .values({
+      accountId,
+      tokenHash: hashToken(token),
+      clientAddress: client.clientAddress,
+      userAgent: client.userAgent,
+      expiresAt: sql`now() + make_interval(secs => ${ttlSeconds})`,
+    })
+    .returning({ id: sessions.id })
+  return { token, sessionId: inserted!.id }
 }
 
 export async function resolveSession(

@@ -145,4 +145,33 @@ describe('http/logger', () => {
       mcpErrorStatus: 403,
     })
   })
+
+  it('redacts secrets in path/targetId and logs 500 on non-Error throw', async () => {
+    const lines: string[] = []
+    const logger = createLogger({ level: 'info', write: (l) => lines.push(l) })
+    logger.http({
+      reqId: 's1',
+      method: 'GET',
+      path: '/v1/console/entries/kioku_secretpath12345',
+      status: 404,
+      ms: 2,
+      ip: null,
+      actor: 'anonymous',
+    })
+    logger.audit({
+      action: 'credential.resolve',
+      outcome: 'error',
+      targetId: 'kioku_secretpath12345',
+    })
+    expect(lines.join('\n')).not.toContain('kioku_secretpath12345')
+
+    const app = new Hono<AppEnv>()
+    app.use('*', requestLogger(logger, 0))
+    app.get('/v1/boom', () => {
+      throw 'non-error-string'
+    })
+    await expect(app.request('http://127.0.0.1/v1/boom')).rejects.toBe('non-error-string')
+    const boomLine = JSON.parse(lines.at(-1)!) as Record<string, unknown>
+    expect(boomLine).toMatchObject({ path: '/v1/boom', status: 500, level: 'error' })
+  })
 })

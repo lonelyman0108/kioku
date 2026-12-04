@@ -167,7 +167,10 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         reqId: requestIdOf(c),
         meta: {
           changedFields: Object.keys(body),
-          secretValueChanged: body.value !== undefined || body.fields !== undefined,
+          secretValueChanged:
+            body.value !== undefined ||
+            body.fields !== undefined ||
+            Boolean(body.removeFields?.length),
         },
       })
       return c.json(updated, 200)
@@ -190,7 +193,10 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         options = parsed.data
       }
       const id = c.req.valid('param').id
-      const revealed = await credentials.reveal(id, options, locale)
+      let revealedSlug: string = id
+      const revealed = await credentials.reveal(id, options, locale, ({ slug }) => {
+        revealedSlug = slug
+      })
       const scope = options.field ? 'field' : (options.scope ?? 'all')
       deps.logger?.audit({
         action: 'credential.reveal',
@@ -199,10 +205,11 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         actorType: 'console',
         actorId: c.get('console').sessionId,
         targetType: 'credential',
-        targetId: id,
+        targetId: revealedSlug,
         ip: clientAddress(c, trustedProxies),
         reqId: requestIdOf(c),
         meta: {
+          credentialId: id,
           scope,
           ...(options.field ? { field: options.field } : {}),
           ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
@@ -216,7 +223,7 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
     )
     .openapi(deleteRoute, async (c) => {
       const id = c.req.valid('param').id
-      await credentials.remove(id, localeOf(c))
+      const removed = await credentials.remove(id, localeOf(c))
       deps.logger?.audit({
         action: 'credential.delete',
         category: 'credential',
@@ -224,9 +231,10 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         actorType: 'console',
         actorId: c.get('console').sessionId,
         targetType: 'credential',
-        targetId: id,
+        targetId: removed.slug,
         ip: clientAddress(c, trustedProxies),
         reqId: requestIdOf(c),
+        meta: { credentialId: id, allowedRealms: removed.allowedRealms },
       })
       return c.body(null, 204)
     })
@@ -263,7 +271,10 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
           reqId: requestIdOf(c),
           meta: {
             mode: result.created ? 'create' : 'update',
-            secretValueChanged: body.value !== undefined || body.fields !== undefined,
+            secretValueChanged:
+              body.value !== undefined ||
+              body.fields !== undefined ||
+              Boolean(body.removeFields?.length),
             allowedRealms: result.credential.allowedRealms,
           },
         })
@@ -298,10 +309,18 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       const refLabels = body.refs.map((r) =>
         r.field ? `${r.identifier}#${r.field}` : r.identifier,
       )
+      const uniqueSlugs = [...new Set(body.refs.map((r) => r.identifier))]
+      const defaultTargetId = uniqueSlugs.length === 1 ? uniqueSlugs[0]! : null
       const ip = clientAddress(c, trustedProxies)
       const reqId = requestIdOf(c)
+      let failureInfo: {
+        reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
+        slug: string | null
+      } | null = null
       try {
-        const resolved = await credentials.resolveForKey(key, body, localeOf(c))
+        const resolved = await credentials.resolveForKey(key, body, localeOf(c), (info) => {
+          failureInfo = info
+        })
         deps.logger?.audit({
           action: 'credential.resolve',
           category: 'credential',
@@ -312,7 +331,7 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
           actorName: key.name,
           actorRuntime: key.runtimeFamily,
           targetType: 'credential',
-          targetId: body.refs.length === 1 ? body.refs[0]!.identifier : null,
+          targetId: defaultTargetId,
           ip,
           reqId,
           meta: {
@@ -326,23 +345,32 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       } catch (err) {
         if (err instanceof MemoryError) {
           annotateRequestLog(c, { auditEmitted: true })
+          const info = failureInfo as {
+            reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
+            slug: string | null
+          } | null
+          const isDenied =
+            err.status === 403 ||
+            info?.reason === 'no_resolve_permission' ||
+            info?.reason === 'realm_forbidden'
           deps.logger?.audit({
             action: 'credential.resolve',
             category: 'credential',
-            outcome: err.status === 403 ? 'denied' : 'error',
+            outcome: isDenied ? 'denied' : 'error',
             actorType: 'key',
             actorId: key.keyId,
             actorKeyPrefix: key.prefix,
             actorName: key.name,
             actorRuntime: key.runtimeFamily,
             targetType: 'credential',
-            targetId: body.refs.length === 1 ? body.refs[0]!.identifier : null,
+            targetId: info?.slug ?? defaultTargetId,
             ip,
             reqId,
             meta: {
               refs: refLabels,
               batchRefCount: body.refs.length,
               status: err.status,
+              ...(info ? { reason: info.reason } : {}),
               ...(purpose ? { purpose } : {}),
             },
           })

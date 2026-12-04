@@ -14,7 +14,7 @@ describe('http/redact', () => {
     expect(extractBaseUrlHost('https://user:pass@api.example.com:8443/v1/chat?key=secret')).toBe(
       'api.example.com:8443',
     )
-    expect(extractBaseUrlHost('not-a-url://secret:pwd@host.example.com/path?a=1')).toBe(
+    expect(extractBaseUrlHost('not-a-url://secret:p@ssword@host.example.com/path?a=1')).toBe(
       'host.example.com',
     )
     expect(extractBaseUrlHost('   ')).toBe('')
@@ -34,6 +34,8 @@ describe('http/redact', () => {
       'user_code=WXYZ-1234',
       'kioku_session=sess_cookie_secret_value',
       'kioku_device=dev_cookie_secret_value',
+      'token=bare_token_secret_8899',
+      'pwd=bare_pwd_secret_7766',
     ].join(' | ')
 
     const out = redactSecrets(raw)
@@ -49,6 +51,8 @@ describe('http/redact', () => {
     expect(out).not.toContain('WXYZ-1234')
     expect(out).not.toContain('sess_cookie_secret_value')
     expect(out).not.toContain('dev_cookie_secret_value')
+    expect(out).not.toContain('bare_token_secret_8899')
+    expect(out).not.toContain('bare_pwd_secret_7766')
   })
 
   it('sanitizeAuditPurpose strips control/BiDi chars, redacts secrets, and preserves surrogate pairs', () => {
@@ -78,6 +82,11 @@ describe('http/redact', () => {
       safe: 'hello\nworld',
       password: 'plain-password',
       apiKey: 'sk-1234567890123456', // gitleaks:allow
+      api_key: 'snake-api-key',
+      'x-api-key': 'header-api-key',
+      setup_code: 'SETUP-1234',
+      password_hash: 'hash-value',
+      kioku_session: 'session-val',
       prompt: 'raw user prompt',
       nested: { a: { b: { c: { d: { e: 'too-deep' } } } } },
     }) as Record<string, unknown>
@@ -85,6 +94,11 @@ describe('http/redact', () => {
     expect(nested.safe).toBe('hello world')
     expect(nested.password).toBe('[REDACTED]')
     expect(nested.apiKey).toBe('[REDACTED]')
+    expect(nested.api_key).toBe('[REDACTED]')
+    expect(nested['x-api-key']).toBe('[REDACTED]')
+    expect(nested.setup_code).toBe('[REDACTED]')
+    expect(nested.password_hash).toBe('[REDACTED]')
+    expect(nested.kioku_session).toBe('[REDACTED]')
     expect(nested.prompt).toBe('[REDACTED]')
     expect(JSON.stringify(nested)).not.toContain('too-deep')
   })
