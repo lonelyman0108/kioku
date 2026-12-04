@@ -7,6 +7,8 @@ import {
   extractEntryLinksWithContext,
   extractTargetShortIds,
   extractWikiLinks,
+  formatDistinctLinkRelation,
+  formatWikiLinkForAppend,
   isShortId,
   normalizeShortId,
   redirectWikiLinksInContent,
@@ -132,6 +134,39 @@ describe('links & placeholders', () => {
     expect(complexOut.replacedCount).toBe(3)
     expect(complexOut.content).toBe(
       '双反引号 ``use `[[m-234abc]]` here`` 后接正文 [[m-999xyz|外链]]\r\n空双反引号 `` 后接 [[m-999xyz]] 与 `code`\r\n孤立反引号 ` [[m-999xyz]]',
+    )
+  })
+
+  it('deduplicates display relation equal to title and formats appended wiki links cleanly', () => {
+    expect(formatDistinctLinkRelation('  部署清单  ', '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation('Deploy   Guide', 'deploy guide')).toBeNull()
+    expect(formatDistinctLinkRelation('   ', '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation(null, '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation('上线前置', '部署清单')).toBe('上线前置')
+
+    expect(formatWikiLinkForAppend('m-234abc', undefined, '代理配置')).toBe('[[m-234abc]]')
+    expect(formatWikiLinkForAppend('m-234abc', '', '代理配置')).toBe('[[m-234abc]]')
+    expect(formatWikiLinkForAppend('m-234abc', '  代理配置  ', '代理配置')).toBe('[[m-234abc]]')
+    expect(formatWikiLinkForAppend('m-234abc', 'Proxy  Config', 'proxy config')).toBe(
+      '[[m-234abc]]',
+    )
+    for (const placeholder of [
+      'related',
+      'RELATED_TO',
+      'related to',
+      'part_of',
+      'part-of',
+      'belongs_to',
+      'depends_on',
+      'precedes',
+    ]) {
+      expect(formatWikiLinkForAppend('m-234abc', placeholder, '代理配置')).toBe('[[m-234abc]]')
+    }
+    expect(formatWikiLinkForAppend('m-234abc', '上线前置核对', '代理配置')).toBe(
+      '[[m-234abc|上线前置核对]]',
+    )
+    expect(formatWikiLinkForAppend('m-234abc', '依赖|说明\n补充', '代理配置')).toBe(
+      '[[m-234abc|依赖 说明 补充]]',
     )
   })
 })

@@ -39,6 +39,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(GUIDANCE).toContain('只维护现行状态')
     expect(GUIDANCE).toContain('过渡语')
     expect(GUIDANCE).toContain('变更只写 change_summary')
+    expect(GUIDANCE).toContain('[[m-xxxxxx]]')
 
     const twGuidance = getGuidance('zh-TW')
     expect(twGuidance.length).toBeLessThanOrEqual(420)
@@ -50,6 +51,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(twGuidance).toContain('只維護現行狀態')
     expect(twGuidance).toContain('過渡語')
     expect(twGuidance).toContain('變更只寫 change_summary')
+    expect(twGuidance).toContain('[[m-xxxxxx]]')
 
     const enGuidance = getGuidance('en')
     expect(enGuidance).toContain('past decisions, conventions, or preferences')
@@ -58,6 +60,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(enGuidance).toContain('current state only')
     expect(enGuidance).toContain('transition phrasing')
     expect(enGuidance).toContain('change_summary')
+    expect(enGuidance).toContain('[[m-xxxxxx]]')
     expect(enGuidance).not.toMatch(/[\u4e00-\u9fff]/)
   })
 
