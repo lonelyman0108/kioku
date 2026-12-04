@@ -8,8 +8,8 @@ import {
 
 import { t } from '../i18n'
 
-// 兼顾慢速嵌入长尾与客户端 prompt.submit 5 秒总超时，留出回退全文检索余量
-export const PROMPT_SEMANTIC_TIMEOUT_MS = 3_500
+// 兼顾慢速嵌入长尾与各客户端 prompt.submit 4–5 秒总超时，留出回退全文检索余量
+export const PROMPT_SEMANTIC_TIMEOUT_MS = 3_000
 export const HOST_CONTEXT_LIMIT: Record<string, number> = {
   claudecode: 9_500,
   codex: 9_500,
