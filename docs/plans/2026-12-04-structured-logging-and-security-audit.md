@@ -5,12 +5,12 @@
 
 ## 状态总览
 
-更新于 2026-12-04：计划已确认立项，阶段 1（PR 1.1）启动实施。
+更新于 2026-12-04：阶段 1（PR #271）已合入 `main`；阶段 2 PR 2.1（`0010_audit_logs` 迁移、契约、审计服务、查询路由与 90 天清理）已完成本地验证，等待 `U01` 备份确认后合入。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
-| 1 · P1 结构化 JSON stdout 日志层（零 DDL） | 1/1 | 待合并 | `KIOKU_LOG_LEVEL`、零依赖 NDJSON 访问日志与常开 `audit` 通道落地，消除 MCP HTTP 200 隐身报错与 401/403 静默 |
-| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 0/3 | 未开始 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
+| 1 · P1 结构化 JSON stdout 日志层（零 DDL） | 1/1 | 已完成 | `KIOKU_LOG_LEVEL`、零依赖 NDJSON 访问日志与常开 `audit` 通道已随 PR #271 合入 |
+| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 1/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
 | 3 · 文档同步与归档收尾 | 0/1 | 未开始 | `AGENTS.md`、`docs/design.md`、`docs/deploy.md`、三语 README 同步至 15 表口径，本计划归档至 `docs/archive/plans/` |
 
 ## 决策摘要
@@ -161,7 +161,7 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 
 ### 阶段 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI）
 
-- [ ] **PR 2.1（迁移 `0010` + 契约 + 审计服务 + 查询端点 + 90 天清理）**（上线前执行 `U01`）：
+- [x] **PR 2.1（迁移 `0010` + 契约 + 审计服务 + 查询端点 + 90 天清理）**（上线前执行 `U01`）：
   - 新增 `apps/server/migrations/0010_audit_logs.sql`、`_journal.json`（`idx: 10`, `when: 1797000000000`）与 `meta/0010_snapshot.json`；同步 `schema.ts`、`db/paging.ts`（`BIGSERIAL_ID`）、`testing/db.ts`（`resetDatabase` 补 `audit_logs`）与 `migrations.int.test.ts`（14→15 表及净库迁移校验）
   - 新增 `packages/contracts/src/audit.ts`（严守 `copyRules.test.ts` 中文规范）并从 `index.ts` 重导出；`packages/contracts/src/credentials.ts` 为 `CredentialMeta` 增量添加 `lastUsedAt`
   - 新增 `apps/server/src/audit/sanitize.ts`（白名单过滤 + 2KB 上限 + `sanitizeAuditPurpose` + ≤30 行凭据 `denied` 限频 Map）与 `apps/server/src/audit/service.ts`（`recordInTx` 使用 `sql\`now()\`` 并返回 `emitStdout`、`recordFailOpen`、`logOnly`、`list`）
@@ -192,7 +192,8 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 | 日期 | 项 | 命令或方法 | 结果 |
 |---|---|---|---|
 | 2026-12-04 | 方案评审与全仓核验 | 四视角代码审计与红队交叉核对（迁移/棘轮/门禁/脱敏/插件兼容） | 全部冲突已收口，已立项开工 |
-| 2026-12-04 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含新增脱敏、日志单测与 MCP/金丝雀集成测试） |
+| 2026-12-04 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #271，审查修复 MCP 批处理防绕过、未知用户名 CWE-532、凭据 `slug` 统一与脱敏细节） |
+| 2026-12-04 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含 `0010_audit_logs` 迁移、契约、白名单脱敏、限频、游标查询与 90 天清理集成测试） |
 
 ## 阻塞项
 

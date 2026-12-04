@@ -186,6 +186,7 @@ export const CredentialMeta = z
     fieldMeta: z.array(CredentialFieldMeta),
     tags: z.array(z.string()).default([]),
     allowedRealms: z.array(z.string()).nullable(),
+    lastUsedAt: z.string().nullable().default(null),
     createdAt: z.string(),
     updatedAt: z.string(),
   })

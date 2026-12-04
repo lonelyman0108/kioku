@@ -316,6 +316,7 @@ describe('MCP 三语本地化支持', () => {
         ],
         tags: ['db'],
         allowedRealms: ['work'],
+        lastUsedAt: null,
         createdAt: '2026-10-01T00:00:00.000Z',
         updatedAt: '2026-10-12T00:00:00.000Z',
       },

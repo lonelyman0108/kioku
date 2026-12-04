@@ -60,6 +60,7 @@ describe('阅读辅助组件渲染', () => {
       ],
       tags: ['cloud', 'prod'],
       allowedRealms: ['work'],
+      lastUsedAt: null,
       createdAt: '2026-11-30T10:00:00Z',
       updatedAt: '2026-11-30T10:00:00Z',
     }

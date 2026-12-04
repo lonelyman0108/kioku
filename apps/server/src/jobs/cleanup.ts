@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm'
 import { momentSql } from '../access/scope'
 import { withTx, type Db } from '../db/client'
 import {
+  auditLogs,
   deviceGrants,
   dreamSuggestions,
   entries,
@@ -12,6 +13,7 @@ import {
   sessions,
   settings,
 } from '../db/schema'
+import { AUDIT_LOG_RETENTION_DAYS } from '../audit/service'
 import { pruneIdleTurnBuffers } from '../extraction/buffer'
 import {
   DREAM_FAILED_COOLDOWN_SETTING_KEY,
@@ -25,6 +27,8 @@ const EXPIRED_EPISODE_PURGE_DAYS = 30
 const SUGGESTION_RETENTION_DAYS = 30
 const MODEL_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const MODEL_LOG_CLEANUP_MAX_BATCHES = 5
+const AUDIT_LOG_CLEANUP_BATCH_LIMIT = 2_000
+const AUDIT_LOG_CLEANUP_MAX_BATCHES = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface CleanupCounts {
@@ -35,6 +39,27 @@ export interface CleanupCounts {
   suggestions: number
   modelCallLogs: number
   modelUsageDaily: number
+  auditLogs: number
+}
+
+// 按 ctid 分批删除超期安全审计记录，限制每轮批数与单批上限避免长事务与锁表
+async function purgeExpiredAuditLogs(db: Db): Promise<number> {
+  let deletedTotal = 0
+  for (let batch = 0; batch < AUDIT_LOG_CLEANUP_MAX_BATCHES; batch++) {
+    const deleted = await db.execute<{ id: string }>(sql`
+      delete from ${auditLogs}
+      where ctid in (
+        select ctid from ${auditLogs}
+        where ${auditLogs.createdAt} < now() - make_interval(days => ${AUDIT_LOG_RETENTION_DAYS}::int)
+        limit ${AUDIT_LOG_CLEANUP_BATCH_LIMIT}
+      )
+      returning ${auditLogs.id}::text as id
+    `)
+    const count = [...deleted].length
+    deletedTotal += count
+    if (count < AUDIT_LOG_CLEANUP_BATCH_LIMIT) break
+  }
+  return deletedTotal
 }
 
 // 按 ctid 分批删除超期模型调用明细，限制每轮批数与单批上限避免长事务与锁表
@@ -204,6 +229,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     episodeCleanup,
     ,
     purgedModelUsage,
+    purgedAuditLogs,
   ] = await Promise.all([
     db
       .delete(sessions)
@@ -248,6 +274,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
       )
     `),
     purgeExpiredModelCallLogs(db),
+    purgeExpiredAuditLogs(db),
   ])
 
   await Promise.all([pruneStaleTidyCheckedVersions(db), pruneExpiredDreamFailedCooldown(db)])
@@ -260,5 +287,6 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     suggestions: purgedSuggestions.length + episodeCleanup.deletedSuggestions,
     modelCallLogs: purgedModelUsage.logs,
     modelUsageDaily: purgedModelUsage.daily,
+    auditLogs: purgedAuditLogs,
   }
 }

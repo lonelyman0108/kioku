@@ -47,7 +47,7 @@ export async function resetDatabase(database: Database): Promise<void> {
   resetLoginLimitsForTest()
   resetRecentTurnHashCacheForTest()
   await database.db.execute(
-    sql`truncate accounts, api_keys, device_grants, entries, credentials, turn_buffer, dream_suggestions, model_call_logs, model_usage_daily, settings cascade`,
+    sql`truncate accounts, api_keys, audit_logs, device_grants, entries, credentials, turn_buffer, dream_suggestions, model_call_logs, model_usage_daily, settings cascade`,
   )
 }
 
@@ -109,6 +109,7 @@ export function createTestApp(database: Database, overrides: Partial<Omit<Deps, 
       : {}),
     ...(overrides.trustedProxies !== undefined ? { trustedProxies: overrides.trustedProxies } : {}),
     logger: overrides.logger ?? createLogger({ level: 'silent' }),
+    ...(overrides.audit !== undefined ? { audit: overrides.audit } : {}),
     ...(overrides.webDir !== undefined ? { webDir: overrides.webDir } : {}),
     ...(overrides.setup !== undefined ? { setup: overrides.setup } : {}),
   })

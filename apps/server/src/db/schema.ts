@@ -1,5 +1,9 @@
 import type {
   ArchivedHistoryNote,
+  AuditActorType,
+  AuditCategory,
+  AuditOutcome,
+  AuditTargetType,
   BootMode,
   CredentialFieldMeta,
   CredentialKind,
@@ -320,6 +324,7 @@ export const credentials = pgTable(
     ciphertext: bytea().notNull(),
     wrappedKey: bytea().notNull(),
     keyId: text().notNull(),
+    lastUsedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -507,5 +512,53 @@ export const modelUsageDaily = pgTable(
     }),
     check('model_usage_daily_model_kind_check', sql`${t.modelKind} in ('embedding', 'chat_llm')`),
     check('model_usage_daily_cost_currency_check', sql`${t.costCurrency} in ('', 'USD', 'CNY')`),
+  ],
+)
+
+// ---- 轻量安全与变更审计（无外键级联，仅记低频高危动作，按保留期定期清理） ----
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    category: text().$type<AuditCategory>().notNull(),
+    action: text().notNull(),
+    outcome: text().$type<AuditOutcome>().notNull(),
+    actorType: text().$type<AuditActorType>().notNull(),
+    actorId: uuid(),
+    actorKeyPrefix: text(),
+    actorName: text(),
+    actorRuntime: text(),
+    targetType: text().$type<AuditTargetType>(),
+    targetId: text(),
+    clientIp: text(),
+    meta: jsonb().$type<Record<string, unknown> | null>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('audit_logs_created_id_idx').on(t.createdAt.desc(), t.id.desc()),
+    index('audit_logs_target_created_idx')
+      .on(t.targetType, t.targetId, t.createdAt.desc(), t.id.desc())
+      .where(sql`${t.targetType} is not null and ${t.targetId} is not null`),
+    index('audit_logs_actor_key_created_idx')
+      .on(t.actorKeyPrefix, t.createdAt.desc(), t.id.desc())
+      .where(sql`${t.actorKeyPrefix} is not null`),
+    check(
+      'audit_logs_category_check',
+      sql`${t.category} in ('credential', 'auth', 'key', 'data', 'config')`,
+    ),
+    check(
+      'audit_logs_action_format',
+      sql`${t.action} ~ '^[a-z][a-z0-9_]{1,31}\\.[a-z][a-z0-9_]{1,31}$'`,
+    ),
+    check('audit_logs_outcome_check', sql`${t.outcome} in ('ok', 'denied', 'error')`),
+    check(
+      'audit_logs_actor_type_check',
+      sql`${t.actorType} in ('console', 'key', 'system', 'anonymous')`,
+    ),
+    check(
+      'audit_logs_target_type_check',
+      sql`${t.targetType} is null or ${t.targetType} in ('credential', 'api_key', 'device_grant', 'session', 'account', 'entry', 'transfer', 'settings')`,
+    ),
   ],
 )
