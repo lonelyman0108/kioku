@@ -129,15 +129,25 @@ export type ApplyCapturePatchResult =
   | { ok: true; content: string; matchedHeading: string | null }
   | { ok: false; reason: string; unchanged?: boolean; overflow?: boolean }
 
+export interface ApplyCapturePatchOptions {
+  allowEmptyReplacement?: boolean | undefined
+  allowEmptyResult?: boolean | undefined
+  skipLengthLimit?: boolean | undefined
+}
+
 function finishPatchedContent(
   beforeNormalized: string,
   nextContent: string,
   matchedHeading: string | null,
+  options?: ApplyCapturePatchOptions,
 ): ApplyCapturePatchResult {
+  if (!options?.allowEmptyResult && !nextContent.trim()) {
+    return { ok: false, reason: '修改后正文不能为空' }
+  }
   if (nextContent === beforeNormalized) {
     return { ok: false, reason: '修改后正文与原文一致', unchanged: true }
   }
-  if (nextContent.length > ENTRY_CONTENT_MAX) {
+  if (!options?.skipLengthLimit && nextContent.length > ENTRY_CONTENT_MAX) {
     return {
       ok: false,
       reason: `归并后正文超过 ${ENTRY_CONTENT_MAX} 字符上限`,
@@ -147,23 +157,71 @@ function finishPatchedContent(
   return { ok: true, content: nextContent, matchedHeading }
 }
 
+function joinAfterLineDeletion(before: string, after: string): string {
+  if (!before) return after.replace(/^\n+/, '')
+  if (!after) return before.replace(/\n+$/, '')
+  const trailing = /\n+$/.exec(before)?.[0].length ?? 0
+  const leading = /^\n+/.exec(after)?.[0].length ?? 0
+  if (trailing + leading >= 3) {
+    return `${before.replace(/\n+$/, '')}\n\n${after.replace(/^\n+/, '')}`
+  }
+  return before + after
+}
+
+function deleteUniqueSubstring(
+  source: string,
+  start: number,
+  end: number,
+  oldNorm: string,
+): string {
+  const prevNl = start === 0 ? -1 : source.lastIndexOf('\n', start - 1)
+  const lineStart = prevNl === -1 ? 0 : prevNl + 1
+  const onlyIndentBefore = /^[ \t]*$/.test(source.slice(lineStart, start))
+
+  if (oldNorm.endsWith('\n') && onlyIndentBefore) {
+    return joinAfterLineDeletion(source.slice(0, lineStart), source.slice(end))
+  }
+
+  const nextNl = source.indexOf('\n', end)
+  const lineEnd = nextNl === -1 ? source.length : nextNl
+  const onlySpaceAfter = /^[ \t]*$/.test(source.slice(end, lineEnd))
+
+  if (onlyIndentBefore && onlySpaceAfter) {
+    let sliceStart = lineStart
+    let sliceEnd = lineEnd
+    if (lineEnd < source.length && source[lineEnd] === '\n') {
+      sliceEnd = lineEnd + 1
+    } else if (lineStart > 0 && source[lineStart - 1] === '\n') {
+      sliceStart = lineStart - 1
+    }
+    return joinAfterLineDeletion(source.slice(0, sliceStart), source.slice(sliceEnd))
+  }
+
+  return source.slice(0, start) + source.slice(end)
+}
+
 function replaceUniqueText(
   source: string,
   oldText: string,
   newText: string,
   scopeLabel: string,
+  options?: ApplyCapturePatchOptions,
 ): { ok: true; content: string } | { ok: false; reason: string } {
   const oldNorm = oldText.replace(/\r\n/g, '\n')
   const newNorm = newText.replace(/\r\n/g, '\n')
   if (!oldNorm.trim()) return { ok: false, reason: '待替换片段为空' }
-  if (!newNorm.trim()) return { ok: false, reason: '替换内容为空' }
+  const isDeleting = Boolean(options?.allowEmptyReplacement) && newNorm === ''
+  if (!isDeleting && !newNorm.trim()) return { ok: false, reason: '替换内容为空' }
 
   const firstIdx = source.indexOf(oldNorm)
   if (firstIdx !== -1) {
     if (source.indexOf(oldNorm, firstIdx + 1) !== -1) {
       return { ok: false, reason: `待替换片段在${scopeLabel}中出现多处，无法唯一定位` }
     }
-    const next = source.slice(0, firstIdx) + newNorm + source.slice(firstIdx + oldNorm.length)
+    const endIdx = firstIdx + oldNorm.length
+    const next = isDeleting
+      ? deleteUniqueSubstring(source, firstIdx, endIdx, oldNorm)
+      : source.slice(0, firstIdx) + newNorm + source.slice(endIdx)
     return { ok: true, content: next }
   }
 
@@ -195,6 +253,28 @@ function replaceUniqueText(
   }
   const start = matches[0]!
   const nextLines = [...sourceLines]
+  if (isDeleting) {
+    nextLines.splice(start, oldLines.length)
+    while (start === 0 && nextLines.length > 0 && nextLines[0]!.trim() === '') {
+      nextLines.shift()
+    }
+    while (
+      start >= nextLines.length &&
+      nextLines.length > 0 &&
+      nextLines[nextLines.length - 1]!.trim() === ''
+    ) {
+      nextLines.pop()
+    }
+    while (
+      start > 0 &&
+      start < nextLines.length &&
+      nextLines[start - 1]!.trim() === '' &&
+      nextLines[start]!.trim() === ''
+    ) {
+      nextLines.splice(start, 1)
+    }
+    return { ok: true, content: nextLines.join('\n') }
+  }
   let replacementLines = stripOuterBlankLines(newNorm.split('\n'))
   // 当待替换片段首行未带前导缩进而原文首行有缩进时，为未缩进的新内容补回原首行缩进
   const sourceIndent = /^[ \t]*/.exec(sourceLines[start]!)?.[0] ?? ''
@@ -213,6 +293,7 @@ function replaceUniqueText(
 export function applyCapturePatch(
   content: string,
   patch: CaptureLocalPatch,
+  options?: ApplyCapturePatchOptions,
 ): ApplyCapturePatchResult {
   const normalized = content.replace(/\r\n/g, '\n')
 
@@ -220,7 +301,7 @@ export function applyCapturePatch(
     const text = patch.text.replace(/\r\n/g, '\n').trim()
     if (!text) return { ok: false, reason: '追加内容为空' }
     const res = applyMarkdownAppend(normalized, text, null)
-    return finishPatchedContent(normalized, res.content, null)
+    return finishPatchedContent(normalized, res.content, null, options)
   }
 
   if (patch.kind === 'insert_under_heading') {
@@ -230,12 +311,12 @@ export function applyCapturePatch(
     if (!res.matchedHeading) {
       return { ok: false, reason: `未找到小节「${patch.heading}」` }
     }
-    return finishPatchedContent(normalized, res.content, res.matchedHeading)
+    return finishPatchedContent(normalized, res.content, res.matchedHeading, options)
   }
 
-  const replaced = replaceUniqueText(normalized, patch.oldText, patch.newText, '正文')
+  const replaced = replaceUniqueText(normalized, patch.oldText, patch.newText, '正文', options)
   if (!replaced.ok) return replaced
-  return finishPatchedContent(normalized, replaced.content, null)
+  return finishPatchedContent(normalized, replaced.content, null, options)
 }
 
 export interface LinkExemptionOptions {

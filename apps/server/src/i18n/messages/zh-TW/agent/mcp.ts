@@ -115,7 +115,7 @@ export const zhTWAgentMcpMessages = {
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
   'agent.mcp.patch.oldText': 'kind=replace 時待替換的原正文片段（須唯一符合）',
   'agent.mcp.patch.newText':
-    'kind=replace 時的替換後片段（直接陳述現行狀態與原因，不寫「不再/改用/已切換」等變更過渡語）',
+    'kind=replace 時的替換後片段（直接陳述現行狀態與原因，不寫「不再/改用/已切換」等變更過渡語；傳空字串 "" 可直接刪除符合片段）',
   'agent.mcp.patch.heading': 'kind=insert_under_heading 時的二級小節標題',
   'agent.mcp.patch.text':
     'kind=insert_under_heading 或 append 時要寫入的文字（只寫現行狀態與原因，不寫變更日誌或「不再/改用/已切換」等過渡語）',
@@ -191,16 +191,18 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '過期時間（ISO 8601 帶時區），留空長期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
+    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，單處修改優先使用 patch、多處分散小改優先使用 patches（按陣列順序串行原子生效，replace 傳 new_text="" 可刪除符合文字）以免整篇覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
   'agent.mcp.tool.update.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.update.expectedVersion': '預期版本號（樂觀鎖）',
   'agent.mcp.tool.update.title': '穩定短主題名（建議 ≤24 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.update.summary':
     '1–2 句現行結論摘要（只寫現行狀態與結論，不寫變更過程或過渡語；傳入 null 清空）',
   'agent.mcp.tool.update.content':
-    '整篇替換正文（與 patch 互斥）；只維護現行狀態與原因，不堆砌歷史流水帳、不寫「不再/改用/已切換」等歷史過渡語（變更過程寫進 change_summary）',
+    '整篇替換正文（與 patch / patches 互斥）；只維護現行狀態與原因，不堆砌歷史流水帳、不寫「不再/改用/已切換」等歷史過渡語（變更過程寫進 change_summary）',
   'agent.mcp.tool.update.patch':
-    '局部修補更新（與 content 互斥），修改長文件優先使用以避免誤刪無關段落；寫入內容同樣只寫現行狀態與原因，直接替換為目前做法、不寫「不再/改用/原方案已廢棄」等歷史過渡語（變更過程寫進 change_summary）',
+    '單處局部修補更新（與 content / patches 互斥），修改長文件優先使用以避免誤刪無關段落；replace 傳 new_text="" 可直接刪除符合片段，寫入內容同樣只寫現行狀態與原因、不寫歷史過渡語（變更過程寫進 change_summary）',
+  'agent.mcp.tool.update.patches':
+    '多處局部修補陣列（1–10 塊，與 content / patch 互斥），按陣列順序串行原子生效，任一塊失敗整次更新回復；遇多處分散小改優先使用以避免整篇重寫，replace 傳 new_text="" 可直接刪除符合文字',
   'agent.mcp.tool.update.changeSummary':
     '本次改了什麼及原因（單行），寫入版本歷史並在召回與清單中展示',
   'agent.mcp.tool.update.verified': '設為 true 重新整理事實最近核實時間',

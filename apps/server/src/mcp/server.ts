@@ -11,6 +11,7 @@ import {
   DISCLOSURE_MAX,
   ENTRY_CONTENT_MAX,
   ENTRY_KINDS,
+  ENTRY_PATCHES_MAX,
   ENTRY_SUMMARY_MAX,
   ENTRY_TITLE_MAX,
   ENTRY_TITLE_NEW_MAX,
@@ -142,6 +143,36 @@ function buildMcpPatchSchema(locale: Locale) {
     heading: z.string().max(200).optional().describe(t(locale, 'agent.mcp.patch.heading')),
     text: z.string().optional().describe(t(locale, 'agent.mcp.patch.text')),
   })
+}
+
+interface McpPatchArg {
+  kind: 'replace' | 'insert_under_heading' | 'append'
+  old_text?: string | undefined
+  new_text?: string | undefined
+  heading?: string | undefined
+  text?: string | undefined
+}
+
+// 统一将 MCP snake_case 补丁参数转为契约 camelCase；replace 仅在显式传 new_text="" 时允许删行，遗漏字段交由契约拒收
+function normalizeMcpPatch(patch: McpPatchArg): Record<string, unknown> {
+  if (patch.kind === 'replace') {
+    return {
+      kind: 'replace',
+      oldText: patch.old_text ?? '',
+      newText: patch.new_text !== undefined ? patch.new_text : patch.text,
+    }
+  }
+  if (patch.kind === 'insert_under_heading') {
+    return {
+      kind: 'insert_under_heading',
+      heading: patch.heading ?? '',
+      text: patch.text ?? '',
+    }
+  }
+  return {
+    kind: 'append',
+    text: patch.text ?? '',
+  }
 }
 
 export function createKiokuMcpServer(
@@ -575,6 +606,12 @@ export function createKiokuMcpServer(
             .optional()
             .describe(t(locale, 'agent.mcp.tool.update.content')),
           patch: mcpPatchSchema.optional().describe(t(locale, 'agent.mcp.tool.update.patch')),
+          patches: z
+            .array(mcpPatchSchema)
+            .min(1)
+            .max(ENTRY_PATCHES_MAX)
+            .optional()
+            .describe(t(locale, 'agent.mcp.tool.update.patches')),
           change_summary: z
             .string()
             .max(CHANGE_SUMMARY_MAX)
@@ -605,27 +642,8 @@ export function createKiokuMcpServer(
         runTool(
           'kioku_update',
           async () => {
-            let patchPayload: Record<string, unknown> | undefined
-            if (args.patch) {
-              if (args.patch.kind === 'replace') {
-                patchPayload = {
-                  kind: 'replace',
-                  oldText: args.patch.old_text ?? '',
-                  newText: args.patch.new_text ?? args.patch.text ?? '',
-                }
-              } else if (args.patch.kind === 'insert_under_heading') {
-                patchPayload = {
-                  kind: 'insert_under_heading',
-                  heading: args.patch.heading ?? '',
-                  text: args.patch.text ?? '',
-                }
-              } else {
-                patchPayload = {
-                  kind: 'append',
-                  text: args.patch.text ?? '',
-                }
-              }
-            }
+            const patchPayload = args.patch ? normalizeMcpPatch(args.patch) : undefined
+            const patchesPayload = args.patches ? args.patches.map(normalizeMcpPatch) : undefined
             const parsed = parseInput(
               UpdateEntryRequest,
               {
@@ -636,6 +654,7 @@ export function createKiokuMcpServer(
                 ...(args.summary !== undefined ? { summary: args.summary } : {}),
                 ...(args.content !== undefined ? { content: args.content } : {}),
                 ...(patchPayload !== undefined ? { patch: patchPayload } : {}),
+                ...(patchesPayload !== undefined ? { patches: patchesPayload } : {}),
                 ...(args.change_summary !== undefined
                   ? { changeSummary: args.change_summary }
                   : {}),

@@ -15,7 +15,9 @@ import {
   DISCLOSURE_MAX,
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
+  ENTRY_PATCHES_MAX,
   ENTRY_TITLE_NEW_MAX,
+  EntryPatchInput,
   EPISODE_STATES,
   EntryFacetsSummary,
   EntryListItem,
@@ -699,5 +701,196 @@ describe('entries contracts', () => {
       markDreamChecked: true,
     } as Record<string, unknown>)
     expect('markDreamChecked' in parsedUpdate).toBe(false)
+  })
+
+  it('校验多块 patches 互斥与上限，以及显式开启时的空串删行与默认防线', () => {
+    // 默认调用（含小节补丁）仍严格拦截空串替换，保护后台整理与随手记路径
+    expect(
+      applyCapturePatch('## 规则\n- 旧行\n- 保留', {
+        kind: 'replace',
+        oldText: '- 旧行',
+        newText: '',
+      }),
+    ).toEqual({ ok: false, reason: '替换内容为空' })
+    expect(
+      applyMarkdownSectionPatch('## 规则\n- 旧行\n- 保留', '规则', {
+        oldText: '- 旧行',
+        newText: '',
+      }),
+    ).toEqual({ ok: false, reason: '替换内容为空' })
+
+    // 显式开启 allowEmptyReplacement 时，仅严格空串删行，纯空白串依然拒绝
+    expect(
+      applyCapturePatch(
+        '## 规则\n- 旧行\n- 保留',
+        { kind: 'replace', oldText: '- 旧行', newText: '   ' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: false, reason: '替换内容为空' })
+
+    // 列表中间整行删除不留空行
+    expect(
+      applyCapturePatch(
+        '## 列表\n- 第一条\n- 已废弃\n- 第三条',
+        { kind: 'replace', oldText: '- 已废弃', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: true, content: '## 列表\n- 第一条\n- 第三条', matchedHeading: null })
+
+    // 首行删除后折叠前导空行，尾行删除不留悬空换行
+    expect(
+      applyCapturePatch(
+        '过期导语\n\n## 正文\n- 保留',
+        { kind: 'replace', oldText: '过期导语', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: true, content: '## 正文\n- 保留', matchedHeading: null })
+    expect(
+      applyCapturePatch(
+        '## 列表\n- 保留\n- 尾行',
+        { kind: 'replace', oldText: '- 尾行', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: true, content: '## 列表\n- 保留', matchedHeading: null })
+
+    // 前后空行夹住的段落删除后收敛连续空行，但不影响文档其他位置的代码块
+    const withCodeBlock = [
+      '## 甲',
+      '内容甲',
+      '',
+      '已废弃段落',
+      '',
+      '## 乙',
+      '```text',
+      '行甲',
+      '',
+      '',
+      '行乙',
+      '```',
+    ].join('\n')
+    const deletedPara = applyCapturePatch(
+      withCodeBlock,
+      { kind: 'replace', oldText: '已废弃段落', newText: '' },
+      { allowEmptyReplacement: true },
+    )
+    expect(deletedPara).toEqual({
+      ok: true,
+      content: ['## 甲', '内容甲', '', '## 乙', '```text', '行甲', '', '', '行乙', '```'].join(
+        '\n',
+      ),
+      matchedHeading: null,
+    })
+
+    // 缩进子项省略前导空格删除时整行清理，不残留纯空白行
+    expect(
+      applyCapturePatch(
+        '## 规则\n- 主项\n  - 子项甲\n  - 子项乙',
+        { kind: 'replace', oldText: '- 子项甲', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: true, content: '## 规则\n- 主项\n  - 子项乙', matchedHeading: null })
+
+    // 容错行匹配路径删行同样不留多余空行
+    expect(
+      applyCapturePatch(
+        '## 规则\n  - 保留甲  \n  - 待删项  \n  - 保留乙',
+        { kind: 'replace', oldText: '\n- 待删项\n', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: true, content: '## 规则\n  - 保留甲  \n  - 保留乙', matchedHeading: null })
+
+    // 行内片段删除仅移除子串本身，不破坏同行其余内容
+    expect(
+      applyCapturePatch(
+        '- 服务地址：example.com（已停用旧节点）\n- 备注：正常',
+        { kind: 'replace', oldText: '（已停用旧节点）', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({
+      ok: true,
+      content: '- 服务地址：example.com\n- 备注：正常',
+      matchedHeading: null,
+    })
+
+    // 删空整篇正文时默认拒绝；多块补丁中间态可显式传 allowEmptyResult
+    expect(
+      applyCapturePatch(
+        '仅此一行',
+        { kind: 'replace', oldText: '仅此一行', newText: '' },
+        { allowEmptyReplacement: true },
+      ),
+    ).toEqual({ ok: false, reason: '修改后正文不能为空' })
+    expect(
+      applyCapturePatch(
+        '仅此一行',
+        { kind: 'replace', oldText: '仅此一行', newText: '' },
+        { allowEmptyReplacement: true, allowEmptyResult: true },
+      ),
+    ).toEqual({ ok: true, content: '', matchedHeading: null })
+
+    // 契约校验：EntryPatchInput 放行显式空串 newText，拒收缺失字段与超长字段
+    expect(EntryPatchInput.safeParse({ kind: 'replace', oldText: '旧', newText: '' }).success).toBe(
+      true,
+    )
+    expect(EntryPatchInput.safeParse({ kind: 'replace', oldText: '旧' }).success).toBe(false)
+    expect(
+      EntryPatchInput.safeParse({
+        kind: 'replace',
+        oldText: '旧',
+        newText: 'x'.repeat(ENTRY_CONTENT_MAX + 1),
+      }).success,
+    ).toBe(false)
+
+    // UpdateEntryRequest：patches 范围 1..ENTRY_PATCHES_MAX 且与 content / patch 严格三选一
+    const tenPatches = Array.from({ length: ENTRY_PATCHES_MAX }, (_, idx) => ({
+      kind: 'append' as const,
+      text: `补充项 ${idx + 1}`,
+    }))
+    expect(UpdateEntryRequest.safeParse({ patches: [tenPatches[0]!] }).success).toBe(true)
+    expect(UpdateEntryRequest.safeParse({ patches: tenPatches }).success).toBe(true)
+
+    const emptyPatches = UpdateEntryRequest.safeParse({ patches: [] })
+    expect(emptyPatches.success).toBe(false)
+    if (!emptyPatches.success) {
+      expect(emptyPatches.error.issues[0]?.message).toBe('至少提供 1 处局部补丁')
+    }
+
+    const tooManyPatches = UpdateEntryRequest.safeParse({
+      patches: [...tenPatches, { kind: 'append', text: '溢出项' }],
+    })
+    expect(tooManyPatches.success).toBe(false)
+    if (!tooManyPatches.success) {
+      expect(tooManyPatches.error.issues[0]?.message).toBe(
+        `单次最多传入 ${ENTRY_PATCHES_MAX} 处局部补丁`,
+      )
+    }
+
+    const contentAndPatch = UpdateEntryRequest.safeParse({
+      content: '全量正文',
+      patch: { kind: 'append', text: '追加' },
+    })
+    expect(contentAndPatch.success).toBe(false)
+    if (!contentAndPatch.success) {
+      expect(contentAndPatch.error.issues[0]?.message).toBe('正文整体替换与局部补丁不能同时传入')
+    }
+
+    for (const badPayload of [
+      { content: '全量正文', patches: [{ kind: 'append', text: '追加' }] },
+      {
+        patch: { kind: 'append', text: '单块' },
+        patches: [{ kind: 'append', text: '多块' }],
+      },
+      {
+        content: '全量正文',
+        patch: { kind: 'append', text: '单块' },
+        patches: [{ kind: 'append', text: '多块' }],
+      },
+    ]) {
+      const parsed = UpdateEntryRequest.safeParse(badPayload)
+      expect(parsed.success).toBe(false)
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.message).toBe('正文整体替换、单块补丁与多块补丁只能三选一')
+      }
+    }
   })
 })

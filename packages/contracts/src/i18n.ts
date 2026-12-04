@@ -351,6 +351,12 @@ const EXACT_CONTRACT_MESSAGES: Readonly<Record<string, LocalizedTuple>> = {
     '正文整體替換與局部修補不可同時傳入',
     'Cannot provide both full content and a local patch',
   ],
+  '正文整体替换、单块补丁与多块补丁只能三选一': [
+    '正文整體替換、單塊修補與多塊修補只能三選一',
+    'Provide at most one of full content, patch, or patches',
+  ],
+  '至少提供 1 处局部补丁': ['至少提供 1 處局部修補', 'Provide at least 1 local patch'],
+  修改后正文不能为空: ['修改後正文不可為空', 'Patched content cannot be empty'],
   请输入要记录的内容: ['請輸入要記錄的內容', 'Please enter content to capture'],
   按说明修订必须指定目标记忆: [
     '按說明修訂必須指定目標記憶',
@@ -533,6 +539,13 @@ const PARAMETERIZED_TRANSLATORS: readonly PatternTranslator[] = [
       const enField = field === '主题标签' ? 'Topics' : fieldText(field, locale)
       return `${enField} can have at most ${n} items`
     },
+  },
+  {
+    pattern: /^单次最多传入\s*(\d+)\s*处局部补丁$/,
+    translate: (m, locale) =>
+      locale === 'zh-TW'
+        ? `單次最多傳入 ${m[1]} 處局部修補`
+        : `At most ${m[1]} local patches per request`,
   },
   {
     pattern: /^归并后正文超过\s*(\d+)\s*字符上限$/,

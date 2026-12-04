@@ -3,9 +3,9 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 3442 apps/server/src/memory/service.ts
+file 3425 apps/server/src/memory/service.ts
 file 3204 apps/web/src/components/ModelUsageSettings.vue
-file 3174 apps/web/src/components/MemoryEditor.vue
+file 3173 apps/web/src/components/MemoryEditor.vue
 file 2387 apps/web/src/components/DreamSuggestionCard.vue
 file 2293 apps/server/src/extraction/crossMemory.ts
 file 2129 apps/web/src/pages/InboxPage.vue
