@@ -85,6 +85,8 @@ export const zhCNCredentialsMessages = {
   'credentials.readRail.keysCanResolve': '{count} 个访问密钥有权解析此凭据',
   'credentials.readRail.noKeysHint': '可在设置中为对应场域的访问密钥开启「允许解析托管凭据」。',
   'credentials.readRail.manageKeys': '管理访问密钥',
+  'credentials.readRail.lastUsedAt': '最近取值',
+  'credentials.readRail.neverUsed': '尚未取值',
   'credentials.readRail.createdAt': '创建时间',
   'credentials.readRail.updatedAt': '更新时间',
 

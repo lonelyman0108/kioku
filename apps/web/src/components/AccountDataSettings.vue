@@ -24,6 +24,7 @@ import { icons } from '../icons'
 import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { formatRelative, formatShort, formatTime } from '../time'
 import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
+import AccountAuditSection from './AccountAuditSection.vue'
 import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
@@ -246,6 +247,7 @@ async function changePassword() {
     resetPasswordForm()
     toast.add({ title: t('settings.account.passwordUpdated'), color: 'success' })
     void queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
+    void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
   } catch (err) {
     passwordError.value =
       err instanceof ApiError ? err.message : t('settings.account.passwordUpdateFailed')
@@ -303,6 +305,7 @@ async function confirmRevokeSession() {
       color: 'success',
     })
     void queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
+    void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
   } catch (err) {
     revokeError.value = err instanceof ApiError ? err.message : t('settings.account.actionFailed')
   } finally {
@@ -327,6 +330,7 @@ async function confirmKickOthers() {
     ).length
     const succeeded = results.length - failed
     await queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
+    void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
     if (failed === 0) {
       kickOthersOpen.value = false
       toast.add({
@@ -620,6 +624,9 @@ defineExpose({ onInstanceLocaleChange })
         </li>
       </ul>
     </section>
+
+    <!-- 安全与变更记录 -->
+    <AccountAuditSection />
 
     <ConsequenceModal
       :open="revokingSession !== null"

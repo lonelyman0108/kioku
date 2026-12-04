@@ -2,6 +2,7 @@ import {
   ApiKeyListResponse,
   ApiKeyView,
   ApplySuggestionResponse,
+  AuditLogListResponse,
   BatchApplySuggestionsResponse,
   CancelTaskResponse,
   CapturePlanResponse,
@@ -46,6 +47,7 @@ import {
   TestModelResponse,
   TriggerDreamResponse,
   type ApplySuggestionRequest,
+  type AuditLogQuery,
   type BatchApplySuggestionsRequest,
   type CapturePlanRequest,
   type ChangePasswordRequest,
@@ -460,6 +462,35 @@ export const api = {
     request('POST', '/console/import/preview', { body, schema: ImportPreviewResponse, signal }),
   applyImport: (body: ImportApplyRequest, signal?: AbortSignal) =>
     request('POST', '/console/import/apply', { body, schema: ImportApplyResponse, signal }),
+
+  // 安全与变更记录
+  auditLogs: (
+    query: {
+      category?: string
+      action?: string
+      outcome?: AuditLogQuery['outcome']
+      nonOkOnly?: boolean
+      targetType?: AuditLogQuery['targetType']
+      targetId?: string
+      actorKeyPrefix?: string
+      limit?: number
+      cursor?: string
+    } = {},
+  ) =>
+    request('GET', '/console/audit-logs', {
+      query: {
+        category: query.category,
+        action: query.action,
+        outcome: query.outcome,
+        nonOkOnly: query.nonOkOnly ? 'true' : undefined,
+        targetType: query.targetType,
+        targetId: query.targetId,
+        actorKeyPrefix: query.actorKeyPrefix,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      schema: AuditLogListResponse,
+    }),
 
   // 浏览器授权确认（确认码只走请求体，不进地址与查询缓存）
   lookupDeviceGrant: (userCode: string) =>

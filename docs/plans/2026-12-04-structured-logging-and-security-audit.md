@@ -5,12 +5,12 @@
 
 ## 状态总览
 
-更新于 2026-12-04：阶段 1（PR #271）与阶段 2 PR 2.1（PR #272）已合入 `main`；PR 2.2（19 个持久化安全动作写入、`last_used_at` 更新与 13 金丝雀全链路测试）已完成本地实现与验证。
+更新于 2026-12-04：阶段 1（PR #271）与阶段 2（PR #272、PR #274）已合入 `main`；PR 2.3（凭据详情与账号设置内嵌只读卡片、三语词典与前端测试）已完成本地实现。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · P1 结构化 JSON stdout 日志层（零 DDL） | 1/1 | 已完成 | `KIOKU_LOG_LEVEL`、零依赖 NDJSON 访问日志与常开 `audit` 通道已随 PR #271 合入 |
-| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 2/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
+| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 3/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
 | 3 · 文档同步与归档收尾 | 0/1 | 未开始 | `AGENTS.md`、`docs/design.md`、`docs/deploy.md`、三语 README 同步至 15 表口径，本计划归档至 `docs/archive/plans/` |
 
 ## 决策摘要
@@ -172,7 +172,7 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
   - 认证、密钥与设备授权 9 动作：`auth/session.ts` `createSession` 改返回 `{ token, sessionId }`；`routes/auth.ts`、`routes/keys.ts`、`routes/device.ts` 在同事务写入 `auth.login`/`session_revoke`/`password_change`、`key.create`/`update`/`rotate`/`revoke`、`device.approve`/`claim`（串联 `requestIp`/`claimIp`/`ipMismatch`/`issuedKeys`）
   - 数据与配置 4 动作：`transfer/service.ts` 返回整型计数并在 `routes/transfer.ts` 写入 `transfer.export`/`import`；`routes/memories.ts`（或独立辅助函数，**0 行增加 `memory/service.ts`**）写入 `entry.delete_permanent`；`routes/settings.ts`（**0 行增加 `models/store.ts`**）写入 `settings.models_update`
   - 新增 `audit/__tests__/audit.int.test.ts`：覆盖 **13 金丝雀全链路零泄露断言**、`resolve` 全矩阵、设备授权 3-IP 串联、`in-tx` 回滚零脏行、未认证 401/429 防 DoS、MCP HTTP 200 隐身报错穿透、永久删除防级联抹痕、查询鉴权与导出隔离；验证 `scripts/lint/file-size.sh` 与 `scripts/check.sh`
-- [ ] **PR 2.3（P2 前端内嵌 UI + 三语词典 + 门禁验证）**：
+- [x] **PR 2.3（P2 前端内嵌 UI + 三语词典 + 门禁验证）**：
   - `apps/web/src/api/endpoints.ts` 新增 `api.auditLogs(query)`；新增 `apps/web/src/audit.ts`
   - 新增 `AuditEventList.vue`、`CredentialAuditSection.vue`、`AccountAuditSection.vue`（均远低于 1,000 行 / 250 行样式上限，复用既有 `icons.ts` 与 `components/ui/` 原语）
   - 最小化接入 `CredentialReadRail.vue`（折叠面板 + `lastUsedAt` 一行，0 新增样式）、`AccountDataSettings.vue`（底部区块 + 3 处 `invalidateQueries`）与 `CredentialsPage.vue`（写操作后 `invalidateQueries`），**0 行修改** `CredentialWorkbench.vue`、`KeysSettings.vue`、`DataTransferPanel.vue`、`SettingsPage.vue`
@@ -194,7 +194,8 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 | 2026-12-04 | 方案评审与全仓核验 | 四视角代码审计与红队交叉核对（迁移/棘轮/门禁/脱敏/插件兼容） | 全部冲突已收口，已立项开工 |
 | 2026-12-04 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #271，审查修复 MCP 批处理防绕过、未知用户名 CWE-532、凭据 `slug` 统一与脱敏细节） |
 | 2026-12-04 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #272，审查修复游标安全整型边界、PG 行值比较、`loggableError`、`Cache-Control: no-store` 与限频 Map 淘汰顺序） |
-| 2026-12-04 | PR 2.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含 19 个持久化动作接入、`last_used_at` 更新、13 金丝雀全链路零泄露、`resolve` 全矩阵、设备 3-IP 串联与导出隔离集成测试） |
+| 2026-12-04 | PR 2.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #274，审查修复改密拒绝限频与按真实前后值 diff 计算 `changedFields`） |
+| 2026-12-04 | PR 2.3 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含三语文案门禁、图标与安全红线、视觉令牌、SSR 渲染及 `audit.test.ts` 全量单测） |
 
 ## 阻塞项
 

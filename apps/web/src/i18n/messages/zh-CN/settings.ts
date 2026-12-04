@@ -1,4 +1,5 @@
 import { zhCNSettingsAccountMessages } from './settings/account'
+import { zhCNSettingsAuditMessages } from './settings/audit'
 import { zhCNSettingsKeysMessages } from './settings/keys'
 import { zhCNSettingsModelsMessages } from './settings/models'
 import { zhCNSettingsPageMessages } from './settings/page'
@@ -11,5 +12,6 @@ export const zhCNSettingsMessages = {
   ...zhCNSettingsModelsMessages,
   ...zhCNSettingsUsageMessages,
   ...zhCNSettingsAccountMessages,
+  ...zhCNSettingsAuditMessages,
   ...zhCNSettingsTransferMessages,
 } as const
