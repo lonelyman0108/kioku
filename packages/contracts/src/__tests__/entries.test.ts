@@ -644,7 +644,6 @@ describe('entries contracts', () => {
       episodesUnchecked: 3,
       episodesChecked: 2,
       trash: 1,
-      pinnedChars: 1200,
     })
     expect(counts.episodesUnchecked).toBe(3)
     expect(counts.episodesChecked).toBe(2)
@@ -656,7 +655,6 @@ describe('entries contracts', () => {
         episodes: 0,
         episodesUnchecked: -1,
         trash: 0,
-        pinnedChars: 0,
       }).success,
     ).toBe(false)
 

@@ -120,8 +120,6 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
             jobId: 'job-1',
             runId: 'run-1',
           }),
-          isDreamRunning: async () => false,
-          enqueueCleanup: async () => true,
         }
       : null
     const raw = new EntryService(

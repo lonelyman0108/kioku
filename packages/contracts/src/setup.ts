@@ -159,7 +159,7 @@ export type SetupStatusResponse = z.infer<typeof SetupStatusResponse>
 export const SetupStatus = SetupStatusResponse
 export type SetupStatus = SetupStatusResponse
 
-// 首次初始化创建唯一管理员；spaceName 与 circleName 可选且忽略，兼容冒烟脚本与旧脚本调用
+// 首次初始化创建实例所有者账号；spaceName 可选且忽略，兼容旧脚本调用
 export const SetupRequest = z.object({
   setupCode: SetupCode,
   username: Username,
@@ -167,12 +167,8 @@ export const SetupRequest = z.object({
   password: Password,
   locale: LocaleSchema.optional(),
   spaceName: z.string().max(64).optional(),
-  circleName: z.string().max(64).optional(),
 })
 export type SetupRequest = z.infer<typeof SetupRequest>
-
-export const SetupCodeRequest = z.object({ setupCode: SetupCode })
-export type SetupCodeRequest = z.infer<typeof SetupCodeRequest>
 
 export const SetupDatabaseCheckRequest = z.object({
   setupCode: SetupCode,
@@ -213,71 +209,6 @@ export const DatabaseSetupError = z.object({
   extensions: z.array(DatabaseExtension).optional(),
 })
 export type DatabaseSetupError = z.infer<typeof DatabaseSetupError>
-
-// ---- 数据库诊断中文文案 ----
-
-export const DATABASE_FAILURE_NAMES: Record<DatabaseFailure, string> = {
-  unreachable: '无法连接',
-  host_not_found: '找不到主机',
-  timeout: '连接超时',
-  auth_failed: '认证失败',
-  not_allowed: '服务器拒绝了此连接',
-  database_missing: '库不存在',
-  permission_denied: '无权连接此库',
-  ssl_unsupported: '服务器不支持 SSL',
-  ssl_failed: 'SSL 握手或证书校验失败',
-  busy: '服务器繁忙或正在启动',
-  unknown: '连接失败',
-}
-
-export const DATABASE_SOURCE_NAMES: Record<DatabaseSource, string> = {
-  env: '环境变量 DATABASE_URL',
-  file: '数据目录的 kioku.json',
-}
-
-export const EXTENSION_STATE_NAMES: Record<ExtensionState, string> = {
-  installed: '已安装',
-  available: '尚未安装',
-  missing: '服务器上缺少',
-}
-
-export const EXISTING_DATA_NAMES: Record<ExistingData, string> = {
-  empty: '空库',
-  migrated: '空的 Kioku 库',
-  kioku: '已有 Kioku 的数据',
-  pre_baseline: '旧架构的库结构（不兼容当前版本）',
-  newer: '更新的版本迁移过的结构',
-}
-
-export const PROVISION_PROBLEM_NAMES: Record<ProvisionProblem, string> = {
-  connection: '超级用户无法连接',
-  not_superuser: '该账号不是超级用户',
-  role_exists: '角色已存在',
-  database_exists: '库已存在',
-  extension_missing: '服务器上缺少扩展',
-  failed: '创建失败',
-}
-
-export const DATABASE_PROBLEM_NAMES: Record<DatabaseProblemCode, string> = {
-  connection: '无法连接',
-  invalid_url: '连接串格式无效',
-  extension_not_installed: '库里尚未安装扩展',
-  extension_missing: '服务器上缺少扩展',
-  pre_baseline: '库里是旧架构的结构，请清空或使用新库',
-  newer: '库里有这个版本不认识的迁移',
-  insufficient_privilege: '角色对库里已有的表没有权限',
-  insufficient_write_privilege: '角色缺少建表或建模式权限',
-  inspect_failed: '读取库的结构失败',
-}
-
-export function databaseProblemText(
-  problem: DatabaseProblem,
-  failure?: DatabaseFailure | null,
-): string {
-  if (problem.code === 'connection' && failure) return DATABASE_FAILURE_NAMES[failure]
-  const name = DATABASE_PROBLEM_NAMES[problem.code]
-  return problem.extension ? `${name} ${problem.extension}` : name
-}
 
 interface ParsedPostgresUrl {
   host: string

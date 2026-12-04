@@ -15,7 +15,7 @@ const route = createRoute({
   path: '/whoami',
   tags: ['agent'],
   security: [{ bearer: [] }],
-  summary: '查看当前访问密钥的终端透镜与授权边界',
+  summary: '查看当前访问密钥的默认场景配置与授权边界',
   responses: {
     200: jsonResponse('密钥身份与权限', WhoAmIResponse),
     401: jsonResponse('访问密钥无效', ErrorResponse),

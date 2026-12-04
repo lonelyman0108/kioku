@@ -1,20 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { Db } from '../../db/client'
+import { extractBaseUrlHost, redactSecrets, sanitizeErrorMessage } from '../../http/redact'
 import { normalizeUsage, type ModelCallTelemetryEvent } from '../client'
 import {
   buildSanitizedPreview,
   decimalRateToScaledBigInt,
   estimateCallCostMicros,
-  extractBaseUrlHost,
   findPricingRule,
   getModelCallRecorder,
   isPreviewCaptureActive,
   ModelCallRecorder,
   normalizePricingRules,
   parseStoredModelUsageConfig,
-  redactSecrets,
-  sanitizeErrorMessage,
   type StoredModelUsageConfig,
 } from '../telemetry'
 

@@ -63,7 +63,6 @@ export const enMemoriesTidyMessages = {
   'memories.tidy.proposedSummaryLabel': 'Proposed summary',
   'memories.tidy.clearSummaryLabel': 'Summary will be cleared',
   'memories.tidy.compareTopicsLabel': 'Topics',
-  'memories.tidy.listSep': ', ',
   'memories.tidy.topicsUnset': 'No topics',
   'memories.tidy.topicsCleared': 'Clear topics',
   'memories.tidy.proposedRecallCueLabel': 'Proposed recall cue',

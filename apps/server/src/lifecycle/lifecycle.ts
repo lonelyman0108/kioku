@@ -52,8 +52,6 @@ export function getGuidance(
   return parts.join('\n')
 }
 
-export const GUIDANCE = getGuidance('zh-CN')
-
 const TRIVIAL_RECALL_MAX_RAW_CHARS = 48
 const HAS_MEANINGFUL_CHAR_RE = /[^\s\p{P}\p{S}\p{Cf}\ufe0e\ufe0f]/u
 const TRIVIAL_RECALL_OUTER_PUNCT_RE =

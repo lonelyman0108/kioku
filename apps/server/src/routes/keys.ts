@@ -71,7 +71,7 @@ const updateRoute = createRoute({
   method: 'patch',
   path: '/console/keys/{id}',
   tags: ['keys'],
-  summary: '更新访问密钥的名称、终端透镜或权限开关',
+  summary: '更新访问密钥的名称、场域边界、默认场景或权限开关',
   request: { params: IdParams, body: jsonBody(UpdateApiKeyRequest) },
   responses: { 200: jsonResponse('已更新', ApiKeyView), ...errors },
 })
@@ -80,7 +80,7 @@ const rotateRoute = createRoute({
   method: 'post',
   path: '/console/keys/{id}/rotate',
   tags: ['keys'],
-  summary: '轮换访问密钥：立即吊销旧密钥并按原透镜配置签发新密钥',
+  summary: '轮换访问密钥：立即吊销旧密钥并按原场域边界与场景配置签发新密钥',
   request: { params: IdParams, body: jsonBody(RotateApiKeyRequest) },
   responses: { 200: jsonResponse('已轮换', IssuedApiKeyResponse), ...errors },
 })

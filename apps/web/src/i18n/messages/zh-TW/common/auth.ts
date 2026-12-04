@@ -73,7 +73,7 @@ export const zhTWCommonAuthMessages = {
   'setup.problemHint.extension_missing':
     '需要 Kioku 的 PostgreSQL 映像，或在伺服器上自行安裝 pgvector 與 zhparser。',
   'setup.problemHint.pre_baseline': '目前版本不相容舊架構的資料庫結構，請清空或改用空庫後再接入。',
-  'setup.problemHint.newer': '請使用符合該資料庫移轉版本的服務端啟動。',
+  'setup.problemHint.newer': '請使用符合該資料庫移轉版本的伺服端啟動。',
   'setup.problemHint.insufficient_privilege':
     '資料庫中已有其他角色建立的資料表，目前角色無權讀取。改用這些資料表的擁有者連線，或改用專用資料庫。',
   'setup.problemHint.insufficient_write_privilege':

@@ -18,9 +18,9 @@ describe('读取失败的文字', () => {
   it('服务端给了说明就用它；没有时用兜底的说法，不漏内部信息', () => {
     expect(readFailure(new ApiError(500, '服务端出错了'))).toBe('服务端出错了')
     expect(readFailure(new TypeError('Failed to fetch http://127.0.0.1'))).toBe('读取失败')
-    expect(readFailure(new TypeError('Failed to fetch'), '读取预设失败')).toBe('读取预设失败')
+    expect(readFailure(new TypeError('Failed to fetch'), '读取凭据失败')).toBe('读取凭据失败')
     // 有服务端的说明时兜底的说法不用
-    expect(readFailure(new ApiError(404, '预设不存在'), '读取预设失败')).toBe('预设不存在')
+    expect(readFailure(new ApiError(404, '凭据不存在'), '读取凭据失败')).toBe('凭据不存在')
   })
 })
 
@@ -145,22 +145,23 @@ describe('API 客户端', () => {
   it('错误响应转成带状态码和提示的 ApiError', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => Response.json({ error: '词条不存在' }, { status: 404 })),
+      vi.fn(async () => Response.json({ error: '记忆不存在' }, { status: 404 })),
     )
     await expect(request('GET', '/x')).rejects.toEqual(
-      new ApiError(404, '词条不存在', { error: '词条不存在' }),
+      new ApiError(404, '记忆不存在', { error: '记忆不存在' }),
     )
   })
 
-  it('错误体原样带在 payload 里：词条写入被拒时另带疑似明文的位置', async () => {
-    const body = { error: '正文第 2 行疑似明文', plaintext: [{ line: 2, kind: 'label' }] }
+  it('错误体原样带在 payload 里，并可通过 code 读取结构化错误码', async () => {
+    const body = { error: '存在版本冲突，请刷新后重试', code: 'version_conflict' }
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => Response.json(body, { status: 400 })),
+      vi.fn(async () => Response.json(body, { status: 409 })),
     )
-    const err = await request('POST', '/x').catch((e: unknown) => e)
+    const err = await request('PATCH', '/console/entries/m-234abc').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).payload).toEqual(body)
+    expect((err as ApiError).code).toBe('version_conflict')
   })
 
   it('错误体不是 JSON 时 payload 为 null', async () => {
@@ -180,17 +181,6 @@ describe('API 客户端', () => {
     await expect(request('GET', '/x', { schema: z.object({ ok: z.boolean() }) })).rejects.toThrow()
   })
 
-  it('表单按原样上传，content-type 交给浏览器写（里面有分隔行）', async () => {
-    const fetchMock = vi.fn(async () => Response.json({}))
-    vi.stubGlobal('fetch', fetchMock)
-    const form = new FormData()
-    form.set('passphrase', 'x')
-    await request('POST', '/circles/import', { body: form })
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(init.body).toBe(form)
-    expect(init.headers).toEqual({ 'accept-language': 'zh-CN' })
-  })
-
   it('下载：读出文件与服务端给的文件名，出错时照样是 ApiError', async () => {
     vi.stubGlobal(
       'fetch',
@@ -198,27 +188,33 @@ describe('API 客户端', () => {
         async () =>
           new Response(new Uint8Array([1, 2, 3]), {
             headers: {
-              'content-disposition': `attachment; filename="kioku-circle.kioku-circle"; filename*=UTF-8''${encodeURIComponent('家-20261029T120000Z.kioku-circle')}`,
+              'content-disposition': `attachment; filename="kioku-export.json"; filename*=UTF-8''${encodeURIComponent('记忆备份-20261029T120000Z.json')}`,
             },
           }),
       ),
     )
-    const { blob, filename } = await download('POST', '/circles/c/export', { passphrase: 'p' })
+    const { blob, filename } = await download('POST', '/console/export', {
+      format: 'json',
+      includeCredentials: true,
+      passphrase: 'p',
+    })
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
-    expect(filename).toBe('家-20261029T120000Z.kioku-circle')
+    expect(filename).toBe('记忆备份-20261029T120000Z.json')
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => Response.json({ error: '仅记忆圈所有者可导出记忆圈' }, { status: 403 })),
+      vi.fn(async () => Response.json({ error: '请设置加密口令' }, { status: 400 })),
     )
-    await expect(download('POST', '/circles/c/export')).rejects.toEqual(
-      new ApiError(403, '仅记忆圈所有者可导出记忆圈', { error: '仅记忆圈所有者可导出记忆圈' }),
+    await expect(download('POST', '/console/export')).rejects.toEqual(
+      new ApiError(400, '请设置加密口令', { error: '请设置加密口令' }),
     )
   })
 
   it('文件名优先取 filename*，编码不对时退回 filename', () => {
     expect(attachmentName(null)).toBeNull()
-    expect(attachmentName('attachment; filename="a.kioku-circle"')).toBe('a.kioku-circle')
-    expect(attachmentName(`attachment; filename="a"; filename*=UTF-8''%E5%AE%B6`)).toBe('家')
+    expect(attachmentName('attachment; filename="kioku-backup.json"')).toBe('kioku-backup.json')
+    expect(attachmentName(`attachment; filename="a"; filename*=UTF-8''%E5%A4%87%E4%BB%BD`)).toBe(
+      '备份',
+    )
     expect(attachmentName(`attachment; filename="a"; filename*=UTF-8''%E5%AE`)).toBe('a')
   })
 })

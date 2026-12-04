@@ -300,6 +300,33 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       ])
     }
 
+    const pemBody = JSON.stringify({
+      needed: true,
+      title: 'TLS setup',
+      summary: 'Rotate private key into managed credentials.',
+      content: '## Keys\nRemove raw key.',
+      change_summary: 'Tidy TLS guide',
+      archived_notes: [],
+      reason: 'Flag suspected PEM block',
+      secret_warnings: [
+        {
+          label: 'Private key',
+          location: '## Keys',
+          masked_snippet: '-----BEGIN PRIVATE KEY-----',
+        },
+      ],
+    })
+    const tidyEn = evaluateTidyResponse(pemBody, item, 'en')
+    expect(tidyEn.status).toBe('proposal')
+    if (tidyEn.status === 'proposal') {
+      expect(tidyEn.proposal.secretWarnings?.[0]?.maskedSnippet).toBe('PEM***')
+    }
+    const tidyTw = evaluateTidyResponse(pemBody, item, 'zh-TW')
+    expect(tidyTw.status).toBe('proposal')
+    if (tidyTw.status === 'proposal') {
+      expect(tidyTw.proposal.secretWarnings?.[0]?.maskedSnippet).toBe('私鑰***')
+    }
+
     // 校验 hydrateDreamSuggestions 透传到 DreamSuggestionView（/console/inbox 契约）
     const now = new Date('2026-11-28T00:00:00.000Z')
     const fakeEntry: typeof entries.$inferSelect = {

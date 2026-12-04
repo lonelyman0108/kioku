@@ -16,7 +16,7 @@
 
 | Document | Description |
 |---|---|
-| [design.md](design.md) | System architecture & design specification: 14 flat tables, Presence Engine, composite managed credentials, decoupled model catalog & usage tracking, integration protocols, and UI copy rules *(in Chinese)* |
+| [design.md](design.md) | System architecture & design specification: 14 flat tables, Presence Engine, managed credentials, decoupled model catalog & usage tracking, integration protocols, and UI copy rules *(in Chinese)* |
 | [doc-maintenance.md](doc-maintenance.md) | Documentation ownership matrix, naming conventions, git-aware anti-drift fact-checking, plan archival workflow, and CI/lint gate rules *(in Chinese)* |
 | [plans/template.md](plans/template.md) | Plan template: copy to `docs/plans/YYYY-MM-DD-<slug>.md` to track a new workstream across its lifecycle *(in Chinese)* |
 | [adr/0000-template.md](adr/0000-template.md) | ADR template for long-term architectural decisions, kept within one screen *(in Chinese)* |
@@ -38,7 +38,8 @@ See [doc-maintenance.md](doc-maintenance.md) *(in Chinese)* for the full ownersh
 | Category | Location | Language & Naming Rule |
 |---|---|---|
 | User-facing docs | `README.md`, `docs/README.md`, `docs/deploy.md`, `docs/setup.md` | English default; localized root READMEs use BCP-47 suffixes (`README.zh-CN.md`, `README.zh-TW.md`) |
-| Internal engineering docs | `docs/design.md`, `docs/doc-maintenance.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CHANGELOG.md` | Simplified Chinese prose; lowercase ASCII `kebab-case` under `docs/` (uppercase reserved for GitHub root conventions & `README.md`) |
+| Release history | `CHANGELOG.md` | Bilingual (English first, followed by Simplified Chinese); uppercase root convention |
+| Internal engineering docs | `docs/design.md`, `docs/doc-maintenance.md`, `CONTRIBUTING.md`, `AGENTS.md` | Simplified Chinese prose; lowercase ASCII `kebab-case` under `docs/` (uppercase reserved for GitHub root conventions & `README.md`) |
 | Active working plans | `docs/plans/YYYY-MM-DD-<slug>.md` | Simplified Chinese prose, ASCII English `kebab-case` filename copied from [`plans/template.md`](plans/template.md) |
 | Archived plans | `docs/archive/plans/YYYY-MM-DD-<slug>.md` | Moved via `git mv` with a line-1 archive callout and indexed in [`archive/README.md`](archive/README.md) |
 | Architecture decisions | `docs/adr/NNNN-<slug>.md` | Simplified Chinese prose, 4-digit sequential ASCII English `kebab-case` filename |
@@ -56,4 +57,4 @@ See [doc-maintenance.md](doc-maintenance.md) *(in Chinese)* for the full ownersh
 | What is the overall system design? | [`docs/design.md`](design.md) *(in Chinese)* |
 | Why was a long-term architectural decision made? | [`docs/adr/`](adr/0004-flat-single-owner-v2.md) (`NNNN-*.md`) *(in Chinese)* |
 | Where are active plans and completed historical plans? | [`docs/plans/template.md`](plans/template.md) & [`docs/archive/README.md`](archive/README.md) *(in Chinese)* |
-| What changed in each release? | [`CHANGELOG.md`](../CHANGELOG.md) *(in Chinese)* & GitHub Releases |
+| What changed in each release? | [`CHANGELOG.md`](../CHANGELOG.md) *(bilingual, English first)* & GitHub Releases |

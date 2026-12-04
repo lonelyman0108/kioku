@@ -7,7 +7,6 @@ import { EMBEDDING_DIMENSIONS } from '../../db/schema'
 import {
   chatComplete,
   clearModelCompatibilityCaches,
-  clearReasoningFallbackCache,
   embedTexts,
   ModelClientError,
   normalizeUsage,
@@ -43,7 +42,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
   const closers: (() => Promise<void>)[] = []
 
   beforeEach(() => {
-    clearReasoningFallbackCache()
+    clearModelCompatibilityCaches()
   })
 
   afterEach(async () => {
@@ -698,7 +697,7 @@ describe('chatComplete 流式、重试与思考等级处理', () => {
     expect(reqBodies.map((b) => b.max_tokens)).toEqual([undefined, 32_768, 32_768])
 
     // 清理缓存后恢复默认不发 max_tokens
-    clearReasoningFallbackCache()
+    clearModelCompatibilityCaches()
     await chatComplete(connRequired, [{ role: 'user', content: '3' }], { jsonMode: true })
     expect(reqBodies.map((b) => b.max_tokens)).toEqual([
       undefined,

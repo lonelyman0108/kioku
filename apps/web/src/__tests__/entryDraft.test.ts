@@ -25,14 +25,12 @@ describe('新建记忆草稿校验与常驻提示', () => {
 
   it('collectCreateBootWarnings 在全文常驻超长或缺少概要时输出告警并支持跳过缺概要提示', () => {
     const longContent = 'a'.repeat(3000)
-    const scope = { envs: [], realms: [], projects: [], runtimes: [] }
 
     const fullWarnings = collectCreateBootWarnings({
       title: '长文档',
       summary: '',
       content: longContent,
       bootMode: 'full',
-      scope,
     })
     expect(fullWarnings.map((w) => w.code)).toContain('pinned_oversized')
     expect(fullWarnings.map((w) => w.code)).toContain('pinned_missing_summary')
@@ -43,7 +41,6 @@ describe('新建记忆草稿校验与常驻提示', () => {
         summary: '',
         content: longContent,
         bootMode: 'full',
-        scope,
       },
       { includeMissingSummary: false },
     )
@@ -55,7 +52,6 @@ describe('新建记忆草稿校验与常驻提示', () => {
         summary: '',
         content: '短内容',
         bootMode: 'none',
-        scope,
       }),
     ).toEqual([])
   })

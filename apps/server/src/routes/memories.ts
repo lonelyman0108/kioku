@@ -164,7 +164,7 @@ const singleTidyApplyRoute = createRoute({
   method: 'post',
   path: '/console/entries/{shortId}/tidy/apply',
   tags: ['console'],
-  summary: '按乐观锁直接应用单条规范整理结果，或暂存至待处理收件箱',
+  summary: '按乐观锁直接应用单条规范整理结果，或暂存至待确认建议列表',
   request: { params: ShortIdParams, body: jsonBody(SingleTidyApplyRequest) },
   responses: { 200: jsonResponse('已应用或暂存', SingleTidyApplyResponse), ...errors },
 })
@@ -173,7 +173,7 @@ const singleCrossCheckRoute = createRoute({
   method: 'post',
   path: '/console/entries/{shortId}/cross-check',
   tags: ['console'],
-  summary: '以单条记忆为锚点查找重复、冲突与缺失双链，写入收件箱并返回关联建议列表',
+  summary: '以单条记忆为锚点查找重复、冲突与缺失双链，写入待确认建议并返回关联建议列表',
   request: { params: ShortIdParams },
   responses: { 200: jsonResponse('查重与关联结果', SingleCrossCheckResponse), ...errors },
 })

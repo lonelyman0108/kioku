@@ -186,10 +186,6 @@ export interface LintEntryHygieneInput {
   summary?: string | null | undefined
   isPinned?: boolean | undefined
   bootMode?: 'none' | 'index' | 'full' | undefined
-  envs?: readonly string[] | undefined
-  realms?: readonly string[] | undefined
-  projects?: readonly string[] | undefined
-  runtimes?: readonly string[] | undefined
   topics?: readonly string[] | undefined
   isUpdate?: boolean | undefined
   contentChanged?: boolean | undefined
@@ -444,11 +440,14 @@ export const HygieneSweepRewrite = z.object({
 })
 export type HygieneSweepRewrite = z.infer<typeof HygieneSweepRewrite>
 
+const SweepBootMode = z.enum(['none', 'index', 'full'])
+
 export const HygieneSweepCandidate = z.object({
   id: z.uuid(),
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
+  bootMode: SweepBootMode.optional(),
   version: z.number().int(),
   fixes: z.array(HygieneSweepFixKind),
   rewrites: z.array(HygieneSweepRewrite),
@@ -463,6 +462,7 @@ export const HygieneSweepFlag = z.object({
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
+  bootMode: SweepBootMode.optional(),
   charCount: z.number().int(),
   reason: z.string(),
 })
@@ -480,6 +480,7 @@ export const HygieneSweepBrokenLink = z.object({
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
+  bootMode: SweepBootMode.optional(),
   targets: z.array(HygieneSweepBrokenLinkTarget),
 })
 export type HygieneSweepBrokenLink = z.infer<typeof HygieneSweepBrokenLink>
@@ -489,6 +490,7 @@ export const HygieneSweepUnresolvedLegacyRef = z.object({
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
+  bootMode: SweepBootMode.optional(),
   refs: z.array(z.string()),
 })
 export type HygieneSweepUnresolvedLegacyRef = z.infer<typeof HygieneSweepUnresolvedLegacyRef>
@@ -498,6 +500,7 @@ export const HygieneSweepDirtyTitle = z.object({
   shortId: ShortId,
   title: z.string(),
   isPinned: z.boolean(),
+  bootMode: SweepBootMode.optional(),
   titleChars: z.number().int(),
   reasons: z.array(DirtyTitleReason),
   reason: z.string(),

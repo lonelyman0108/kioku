@@ -20,7 +20,11 @@ import { COLOR_PREFERENCES } from '../composables/useColorPreference'
 import { SETTINGS_SUBPAGES } from '../composables/useConsoleSearch'
 import { localizeSecretMatchLabel, validateCredentialEditRows } from '../credentials'
 import { diffEntrySnapshots, formatHunkJumpAnnouncement } from '../diff'
-import { HISTORY_INSPECT_TABS, lifecycleEmptyDiffNote } from '../historyTimeline'
+import {
+  HISTORY_CHANGE_TYPE_META,
+  HISTORY_SOURCE_OPTIONS,
+  lifecycleEmptyDiffNote,
+} from '../historyTimeline'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import {
   buildActiveKeyFilterPills,
@@ -39,7 +43,7 @@ import {
 import { collectModelUsageConfigChanges, validatePricingDraft } from '../modelUsage'
 import { formatBatchApplyToast } from '../organize'
 import { installGuards, resolveRouteTitle, routes, setupLost } from '../routes'
-import { RUNTIME_NAMES, RUNTIME_OPTIONS, runtimeHint } from '../runtimes'
+import { RUNTIME_NAMES, RUNTIME_OPTIONS } from '../runtimes'
 import { checkRows, lockedHint, SSL_MODE_ITEMS, summaryFacts, VERDICT_NAMES } from '../setup'
 import { formatDreamTaskScope, isCascadeAbortedRun, isPlainCancelReason } from '../taskCenter'
 import { formatRelative, formatScheduledTime, formatScheduleInterval, formatTime } from '../time'
@@ -62,7 +66,8 @@ describe('响应式标签字典与选项数组三语联动', () => {
     const themeSystem = computed(() => COLOR_PREFERENCES[0]!.label)
     const logoutTitle = computed(() => DISCARD_LOGOUT_OPTIONS.title)
     const settingsKeys = computed(() => SETTINGS_SUBPAGES[0]!.label)
-    const historyDiff = computed(() => HISTORY_INSPECT_TABS[0]!.label)
+    const historySourceOrganize = computed(() => HISTORY_SOURCE_OPTIONS[3]!.label)
+    const historyChangeContent = computed(() => HISTORY_CHANGE_TYPE_META.content_update.label)
     const runtimeMcp = computed(() => RUNTIME_NAMES.mcp)
     const sslDisable = computed(() => SSL_MODE_ITEMS[0]!.label)
     const verdictPassed = computed(() => VERDICT_NAMES.passed)
@@ -72,7 +77,8 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(themeSystem.value).toBe('跟随系统')
     expect(logoutTitle.value).toBe('放弃未保存修改并退出登录？')
     expect(settingsKeys.value).toBe('设置 · 终端与密钥')
-    expect(historyDiff.value).toBe('变更')
+    expect(historySourceOrganize.value).toBe('整理')
+    expect(historyChangeContent.value).toBe('正文变更')
     expect(runtimeMcp.value).toBe('MCP 客户端')
     expect(sslDisable.value).toBe('disable（不加密）')
     expect(verdictPassed.value).toBe('通过')
@@ -89,9 +95,9 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(themeSystem.value).toBe('System')
     expect(logoutTitle.value).toBe('Discard unsaved changes and sign out?')
     expect(settingsKeys.value).toBe('Settings · Clients & Keys')
-    expect(historyDiff.value).toBe('Changes')
+    expect(historySourceOrganize.value).toBe('Organize')
+    expect(historyChangeContent.value).toBe('Content changes')
     expect(runtimeMcp.value).toBe('MCP Client')
-    expect(runtimeHint('claudecode')).toBe('CLI hooks · MCP')
     expect(RUNTIME_OPTIONS.find((o) => o.value === 'generic')?.label).toBe('Generic Client')
     expect(sslDisable.value).toBe('disable (unencrypted)')
     expect(verdictPassed.value).toBe('Passed')
@@ -105,7 +111,8 @@ describe('响应式标签字典与选项数组三语联动', () => {
     expect(themeSystem.value).toBe('跟隨系統')
     expect(logoutTitle.value).toBe('放棄未儲存修改並登出？')
     expect(settingsKeys.value).toBe('設定 · 終端與金鑰')
-    expect(historyDiff.value).toBe('變更')
+    expect(historySourceOrganize.value).toBe('整理')
+    expect(historyChangeContent.value).toBe('正文變更')
     expect(runtimeMcp.value).toBe('MCP 用戶端')
     expect(sslDisable.value).toBe('disable（不加密）')
     expect(verdictPassed.value).toBe('通過')
@@ -357,11 +364,9 @@ describe('路由标题与语言切换组件三语渲染', () => {
       matches: [
         {
           label: '私钥块',
-          kind: 'ssh',
           start: 0,
           end: 20,
           match: '-----BEGIN PRIVATE KEY-----',
-          suggestedField: 'private_key',
         },
       ],
     })

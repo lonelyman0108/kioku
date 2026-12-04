@@ -4,7 +4,7 @@ import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 
 import { t } from '../i18n'
 
-// secret 级记忆的信封加密：每条记录随机一个数据密钥加密内容，数据密钥再由主密钥加密后与密文一起存库。
+// 托管凭据与模型渠道密钥的信封加密：每条记录随机一个数据密钥加密内容，数据密钥再由主密钥加密后与密文一起存库。
 // 换主密钥只需重新包装数据密钥，不用重加密内容。两段都是 AES-256-GCM，格式为 iv(12) | tag(16) | 密文。
 const IV_LENGTH = 12
 const TAG_LENGTH = 16
@@ -37,7 +37,7 @@ export interface Sealed {
   wrappedKey: Buffer
 }
 
-// aad 绑定记录身份（例如记忆 id），把一条记录的密文挪到另一条记录上会解密失败
+// aad 绑定记录身份（例如 credential:<id> 或 settings:provider:<id>），把一条记录的密文挪到另一条记录上会解密失败
 export function encryptSecret(masterKey: Buffer, plaintext: string, aad: string): Sealed {
   const dataKey = randomBytes(32)
   const binding = Buffer.from(aad)

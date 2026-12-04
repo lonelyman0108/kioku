@@ -181,8 +181,6 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
           runId: 'job-1',
         }
       },
-      isDreamRunning: async () => false,
-      enqueueCleanup: async () => true,
     }
     const app = createTestApp(database, { masterKey, jobs })
     const { cookie } = await createOwnerSession(database)

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { databaseUrlOf, UsageError } from '../cli/common'
 import { loadConfig } from '../config'
 import { readDataFile, resolveDatabaseUrl, writeDataFile } from '../dataDir'
 
@@ -55,16 +54,13 @@ describe('数据目录与数据库连接的读取顺序', () => {
     expect(readDataFile(dir)).toEqual({})
   })
 
-  it('命令行工具与服务同一个读取顺序', async () => {
+  it('配置加载按环境变量优先于 kioku.json 读取数据库连接', async () => {
     const none = loadConfig({ KIOKU_DATA_DIR: dir })
     expect(none.database).toBeNull()
-    expect(() => databaseUrlOf(none)).toThrow(UsageError)
     await writeDataFile(dir, { databaseUrl: 'postgres://127.0.0.1/from-file' })
-    expect(databaseUrlOf(loadConfig({ KIOKU_DATA_DIR: dir }))).toBe(
-      'postgres://127.0.0.1/from-file',
-    )
+    expect(loadConfig({ KIOKU_DATA_DIR: dir }).database?.url).toBe('postgres://127.0.0.1/from-file')
     expect(
-      databaseUrlOf(loadConfig({ KIOKU_DATA_DIR: dir, DATABASE_URL: 'postgres://127.0.0.1/env' })),
+      loadConfig({ KIOKU_DATA_DIR: dir, DATABASE_URL: 'postgres://127.0.0.1/env' }).database?.url,
     ).toBe('postgres://127.0.0.1/env')
   })
 

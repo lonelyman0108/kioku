@@ -342,7 +342,7 @@ export const credentials = pgTable(
   ],
 )
 
-// ---- 会话轮次缓冲与 Dream 待审队列 ----
+// ---- 会话轮次缓冲与整理待确认建议 ----
 
 export const turnBuffer = pgTable(
   'turn_buffer',

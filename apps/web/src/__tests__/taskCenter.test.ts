@@ -10,7 +10,6 @@ import {
   CASCADE_ABORT_REASON_PREFIX,
   collectNewDreamRuns,
   computeOverallProgress,
-  countUnreadFailures,
   filterVisibleHistory,
   findLatestInboxFailureRun,
   formatDreamTaskScope,
@@ -137,50 +136,7 @@ describe('taskCenter', () => {
     )
 
     expect(filterVisibleHistory(merged, t2).map((item) => item.id)).toEqual(['r3'])
-    expect(countUnreadFailures(merged, null, null)).toBe(1)
-    expect(countUnreadFailures(merged, null, t2)).toBe(0)
-    expect(countUnreadFailures(merged, t2, null)).toBe(0)
     expect(latestFailedTimestamp(merged)).toBe(t2)
-  })
-
-  it('未读失败计数仅统计晚于确认水位线的失败任务，且不受运行中状态影响', () => {
-    const tFail1 = '2026-11-27T01:00:00.000Z'
-    const tFail2 = '2026-11-27T02:00:00.000Z'
-    const merged = mergeTaskHistory(
-      makeDreamState({
-        recentRuns: [
-          {
-            id: 'd-fail',
-            trigger: 'manual',
-            mode: 'tidy',
-            outcome: 'failed',
-            considered: 1,
-            suggested: 0,
-            error: '502',
-            createdAt: tFail1,
-          },
-        ],
-      }),
-      makeBackfillState({
-        recentRuns: [
-          {
-            id: 'b-fail',
-            outcome: 'failed',
-            processed: 2,
-            total: 10,
-            updated: 2,
-            model: 'bge-m3',
-            error: '429',
-            startedAt: tFail2,
-            finishedAt: tFail2,
-          },
-        ],
-      }),
-    )
-
-    expect(countUnreadFailures(merged, null, null)).toBe(2)
-    expect(countUnreadFailures(merged, null, tFail1)).toBe(1)
-    expect(countUnreadFailures(merged, null, tFail2)).toBe(0)
   })
 
   it('损坏的水位线字符串会被忽略，损坏的条目时间不会误判为更新记录', () => {
@@ -218,8 +174,6 @@ describe('taskCenter', () => {
       'bad-ts',
     ])
     expect(filterVisibleHistory(merged, t1)).toEqual([])
-    expect(countUnreadFailures(merged, null, 'invalid-watermark')).toBe(2)
-    expect(countUnreadFailures(merged, null, t1)).toBe(0)
   })
 
   it('汇总当前运行中任务的归一化进度', () => {
@@ -244,7 +198,7 @@ describe('taskCenter', () => {
     ).toBe(60)
   })
 
-  it('partial 异常纳入未读角标计数与最新异常时间，同时保留计数摘要并透出错误原因', () => {
+  it('partial 异常纳入最新异常时间，同时保留计数摘要并透出错误原因', () => {
     const tPartial1 = '2026-11-27T01:00:00.000Z'
     const tPartial2 = '2026-11-27T02:00:00.000Z'
     const tPartial3 = '2026-11-27T03:00:00.000Z'
@@ -279,7 +233,7 @@ describe('taskCenter', () => {
             failedItems: [
               {
                 shortId: 'm-234abc',
-                title: '测试词条',
+                title: '测试记忆',
                 kind: 'tidy',
                 reason: '对话模型输出达到长度上限被截断',
               },
@@ -309,9 +263,6 @@ describe('taskCenter', () => {
       null,
     )
 
-    expect(countUnreadFailures(merged, null, null)).toBe(3)
-    expect(countUnreadFailures(merged, null, tPartial2)).toBe(1)
-    expect(countUnreadFailures(merged, null, tPartial3)).toBe(0)
     expect(latestFailedTimestamp(merged)).toBe(tPartial3)
 
     const item1 = merged.find((item) => item.id === 'p-1')
@@ -322,7 +273,7 @@ describe('taskCenter', () => {
 
     const item2 = merged.find((item) => item.id === 'p-2')
     expect(item2?.summary).toBe('核查 5 条 · 生成 2 条建议 · 失败 1 条')
-    expect(item2?.errorDetail).toBe('测试词条：对话模型输出达到长度上限被截断')
+    expect(item2?.errorDetail).toBe('测试记忆：对话模型输出达到长度上限被截断')
 
     const item3 = merged.find((item) => item.id === 'p-3')
     expect(item3?.summary).toBe('核查 6 条 · 生成 1 条建议')
@@ -349,7 +300,6 @@ describe('taskCenter', () => {
       finishedAt: tFail,
       routeTarget: 'inbox',
     })
-    expect(countUnreadFailures(failedMerged, null, null)).toBe(1)
 
     const partialMerged = mergeTaskHistory(
       makeDreamState({
@@ -367,10 +317,9 @@ describe('taskCenter', () => {
       errorDetail: '对话模型输出达到长度上限被截断',
       routeTarget: 'inbox',
     })
-    expect(countUnreadFailures(partialMerged, null, null)).toBe(1)
   })
 
-  it('待处理失败横幅支持按关闭水位与任务清空水位隐藏、排除 skipped，并在新失败时重新展示', () => {
+  it('整理页失败横幅支持按关闭水位与任务清空水位隐藏、排除 skipped，并在新失败时重新展示', () => {
     const t1 = '2026-11-27T01:00:00.000Z'
     const t2 = '2026-11-27T02:00:00.000Z'
 
@@ -539,7 +488,6 @@ describe('taskCenter', () => {
     const split1 = splitTaskHistory(merged)
     expect(split1.issues.map((i) => i.id)).toEqual(['r-partial', 'r-failed'])
     expect(split1.recent.map((i) => i.id)).toEqual(['r-ok', 'r-retried'])
-    expect(countUnreadFailures(merged, null, null)).toBe(2)
     expect(latestFailedTimestamp(merged)).toBe(t3)
 
     // 本地忽略 r-partial 后自动移入近期记录并从角标排除
@@ -550,7 +498,6 @@ describe('taskCenter', () => {
     const split2 = splitTaskHistory(merged, dismissed)
     expect(split2.issues.map((i) => i.id)).toEqual(['r-failed'])
     expect(split2.recent.map((i) => i.id)).toEqual(['r-ok', 'r-partial', 'r-retried'])
-    expect(countUnreadFailures(merged, null, null, dismissed)).toBe(1)
     expect(latestFailedTimestamp(merged, dismissed)).toBe(t1)
   })
 

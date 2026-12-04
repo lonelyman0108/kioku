@@ -8,6 +8,7 @@ import {
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   Disclosure,
+  effectiveBootMode,
   ENTRY_CONTENT_MAX,
   ENTRY_SUMMARY_MAX,
   ENTRY_TITLE_MAX,
@@ -131,9 +132,7 @@ export function buildDefaultProposedNew(
   let title = ''
 
   const heading = firstMarkdownHeading(content)
-  if (heading) {
-    title = sanitizePlainField(heading, ENTRY_TITLE_NEW_MAX)
-  }
+  if (heading) title = sanitizePlainField(heading, ENTRY_TITLE_NEW_MAX)
 
   if (!title) {
     const firstLine =
@@ -141,8 +140,10 @@ export function buildDefaultProposedNew(
         .split('\n')
         .map((line) => line.trim())
         .find((line) => line.length > 0) ?? ''
-    const cleanedLine = firstLine.replace(LEADING_MD_MARKER_RE, '')
-    title = sanitizePlainField(cleanedLine, MAX_FALLBACK_TITLE_CHARS)
+    title = sanitizePlainField(
+      firstLine.replace(LEADING_MD_MARKER_RE, ''),
+      MAX_FALLBACK_TITLE_CHARS,
+    )
   }
 
   if (!title) title = t(locale, 'agent.dream.captureDefaultTitle')
@@ -157,6 +158,7 @@ export function buildDefaultProposedNew(
     projects: [],
     runtimes: [],
     isPinned: false,
+    bootMode: 'none',
   }
 }
 
@@ -189,11 +191,9 @@ function mergeProposedNew(fallback: CaptureProposedNew, raw: unknown): CapturePr
       : fallback.content
 
   let disclosure = fallback.disclosure
-  if (rec.disclosure === null) {
-    disclosure = null
-  } else if (typeof rec.disclosure === 'string') {
-    const cleaned = sanitizePlainField(rec.disclosure, DISCLOSURE_MAX)
-    disclosure = cleaned || null
+  if (rec.disclosure === null) disclosure = null
+  else if (typeof rec.disclosure === 'string') {
+    disclosure = sanitizePlainField(rec.disclosure, DISCLOSURE_MAX) || null
   }
 
   return {
@@ -206,6 +206,7 @@ function mergeProposedNew(fallback: CaptureProposedNew, raw: unknown): CapturePr
     projects: sanitizeSceneArray(rec.projects) ?? fallback.projects,
     runtimes: sanitizeSceneArray(rec.runtimes) ?? fallback.runtimes,
     isPinned: false,
+    bootMode: 'none',
   }
 }
 
@@ -216,7 +217,9 @@ function formatCandidateHeader(
 ): string {
   const tags: string[] = []
   if (isPreferred) tags.push(t(locale, 'agent.prompt.captureTagPreferred'))
-  if (candidate.isPinned) tags.push(t(locale, 'agent.prompt.captureTagPinned'))
+  const bootMode = effectiveBootMode(candidate)
+  if (bootMode === 'full') tags.push(t(locale, 'agent.prompt.captureTagPinFull'))
+  else if (bootMode === 'index') tags.push(t(locale, 'agent.prompt.captureTagPinIndex'))
   if (candidate.projects.length) {
     tags.push(
       t(locale, 'agent.prompt.captureTagProjects', { projects: candidate.projects.join(',') }),
@@ -695,22 +698,18 @@ export function buildManualPlan(
 
   const patchKind = appended.matchedHeading ? 'insert_under_heading' : 'append'
 
-  let reason: string
-  if (input.mode === 'append') {
-    if (appended.matchedHeading) {
-      reason = t(locale, 'agent.dream.captureManualAppendedSection', {
-        heading: appended.matchedHeading,
-      })
-    } else if (requestedHeading) {
-      reason = t(locale, 'agent.dream.captureManualSectionMissing', { heading: requestedHeading })
-    } else {
-      reason = t(locale, 'agent.dream.captureManualAppendedEnd')
-    }
-  } else if (appended.matchedHeading) {
-    reason = t(locale, 'agent.dream.captureManualTopSection', { heading: appended.matchedHeading })
-  } else {
-    reason = t(locale, 'agent.dream.captureManualTopEnd')
-  }
+  const reason =
+    input.mode === 'append'
+      ? appended.matchedHeading
+        ? t(locale, 'agent.dream.captureManualAppendedSection', {
+            heading: appended.matchedHeading,
+          })
+        : requestedHeading
+          ? t(locale, 'agent.dream.captureManualSectionMissing', { heading: requestedHeading })
+          : t(locale, 'agent.dream.captureManualAppendedEnd')
+      : appended.matchedHeading
+        ? t(locale, 'agent.dream.captureManualTopSection', { heading: appended.matchedHeading })
+        : t(locale, 'agent.dream.captureManualTopEnd')
 
   return {
     mode: 'manual',
@@ -737,6 +736,7 @@ function toCaptureCandidate(row: EntryRow, score: number): CaptureCandidate {
     summary: row.summary,
     disclosure: row.disclosure,
     isPinned: row.isPinned,
+    bootMode: row.bootMode,
     envs: row.envs,
     realms: row.realms,
     projects: row.projects,
@@ -1017,6 +1017,7 @@ export function resolveRefineDecision(
     projects: [...target.projects],
     runtimes: [...(target.runtimes ?? [])],
     isPinned: target.isPinned,
+    bootMode: effectiveBootMode(target),
   }
 
   const proposedTitle =
@@ -1340,7 +1341,7 @@ async function loadCaptureCandidates(
     }
   }
 
-  // 除显式目标外，将全部候选槽交给混合检索真实命中结果，不再强塞无关的全局常驻词条
+  // 除显式目标外，将全部候选槽交给混合检索真实命中结果，不再强塞无关的全局常驻记忆
   for (const item of recalledItems) {
     if (candidates.length >= CAPTURE_CANDIDATE_MAX) break
     if (seenIds.has(item.row.id)) continue
@@ -1436,11 +1437,7 @@ export async function planCapture(
       callContext: {
         purpose: 'capture_plan',
         triggerSource: 'console',
-        ...(candidates.length
-          ? {
-              entryShortIds: candidates.map((c) => c.shortId),
-            }
-          : {}),
+        ...(candidates.length ? { entryShortIds: candidates.map((c) => c.shortId) } : {}),
       },
       locale,
     })

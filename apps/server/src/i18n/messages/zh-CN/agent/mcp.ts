@@ -86,7 +86,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.history.contentChanged': '正文变动{delta}',
   'agent.mcp.history.timelineItem': '- {ver} · {time} · {kind}（{actor}）{suffix}',
   'agent.mcp.history.tip':
-    '提示：如需查看某一版本的完整快照，传 `version: <版本号>` 调用 kioku_history。',
+    '提示：如需查看某一版本的完整内容，传 `version: <版本号>` 调用 kioku_history。',
 
   'agent.mcp.browse.empty': '暂无匹配的记忆。',
   'agent.mcp.browse.groupHeading': '## {label}（{count}）',
@@ -99,7 +99,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
   'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
   'agent.mcp.cred.tagsBadge': ' [标签: {tags}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label} · {kind}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
   'agent.mcp.cred.secret': '机密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，默认',
@@ -118,7 +118,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.patch.text':
     'kind=insert_under_heading 或 append 时要写入的文本（只写现行状态与原因，不写变更日志或「不再/改用/已切换」等过渡语）',
 
-  'agent.mcp.tool.boot.desc': '加载当前终端透镜对应的常驻记忆与近期会话摘要',
+  'agent.mcp.tool.boot.desc': '加载当前访问密钥与场景对应的常驻记忆与近期会话摘要',
   'agent.mcp.tool.boot.project': '当前项目标识',
   'agent.mcp.tool.boot.deviceKey': '当前设备标识',
   'agent.mcp.tool.boot.env': '临时环境焦点覆盖，如 mac、win、linux',
@@ -147,10 +147,10 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.get.section': '仅读取指定的二级小节（## 标题），适合超长手册按需提取',
 
   'agent.mcp.tool.history.desc':
-    '读取单条记忆的语义化变更时间线，或按 version 查阅特定历史版本快照（默认不返回大快照，节省上下文）',
+    '读取单条记忆的语义化变更时间线，或按 version 查阅特定历史版本完整内容（默认不返回大段内容，节省上下文）',
   'agent.mcp.tool.history.id': '记忆短 ID（如 m-234abc）或精确标题',
   'agent.mcp.tool.history.limit': '返回最近条数，默认 10',
-  'agent.mcp.tool.history.version': '指定版本号时返回该版本的完整快照正文',
+  'agent.mcp.tool.history.version': '指定版本号时返回该版本的完整正文',
 
   'agent.mcp.tool.browse.desc':
     '按项目、环境、场域、客户端、主题或类型分组浏览可见记忆目录（含更新时间与体量）',
@@ -161,7 +161,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.browse.env': '按环境过滤',
   'agent.mcp.tool.browse.realm': '按场域过滤',
   'agent.mcp.tool.browse.runtime': '按客户端过滤',
-  'agent.mcp.tool.browse.pinnedOnly': '仅看常驻启动加载词条',
+  'agent.mcp.tool.browse.pinnedOnly': '仅看常驻启动加载记忆',
   'agent.mcp.tool.browse.query': '按标题或短 ID 关键词过滤',
   'agent.mcp.tool.browse.limit': '最多返回条数',
 
@@ -211,7 +211,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.update.bootMode':
     '修改启动加载方式：full（全文常驻，仅放极简跨会话铁律）、index（目录常驻，仅注入摘要目录行）、none（按需召回）',
   'agent.mcp.tool.update.isPinned':
-    '兼容参数：设为 true 标为常驻，false 取消常驻；同时传入时以 boot_mode 为准',
+    '兼容参数：true 等价于 boot_mode=full，false 等价于 none；同时传入时以 boot_mode 为准',
   'agent.mcp.tool.update.disclosure': '触发场景说明（传入 null 清空）',
   'agent.mcp.tool.update.validTo': '过期时间（ISO 8601 带时区，传入 null 改为长期有效）',
 
@@ -221,5 +221,5 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出当前访问密钥允许使用的凭据标识、类型、可用字段名（含明文/机密标注）与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
+    '列出当前访问密钥允许使用的凭据标识、标签、可用字段名（含明文/机密标注）、允许场域与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
 } as const

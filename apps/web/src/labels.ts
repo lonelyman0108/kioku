@@ -210,10 +210,6 @@ function groupForKind(kind: EntryActorKind): ActorFilterGroup {
   return 'dream'
 }
 
-export function formatActorLabel(actor: string, actorMeta?: EntryActorMeta | null): string {
-  return resolveActorDisplay(actor, actorMeta).label
-}
-
 export const dreamKindLabels: Record<DreamSuggestionKind, string> =
   reactiveRecord<DreamSuggestionKind>({
     distill_episode: 'labels.dreamKind.distill_episode',

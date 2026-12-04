@@ -40,7 +40,7 @@ export function loadConfig(
       env.KIOKU_MIGRATIONS_DIR ?? fileURLToPath(new URL('../migrations', import.meta.url)),
     // 浏览器只在 HTTPS 或 localhost 下接受 Secure Cookie；用局域网 HTTP 地址访问时设为 false
     cookieSecure: env.KIOKU_COOKIE_SECURE !== 'false',
-    // 生成：openssl rand -base64 32。丢失后已有的 secret 无法解密
+    // 生成：openssl rand -base64 32。用于托管凭据与模型渠道密钥加密，丢失后已有密文无法解密
     masterKey: parseMasterKeys(env.KIOKU_MASTER_KEY, env.KIOKU_MASTER_KEY_PREVIOUS, locale),
     // 前面有几层受信任的反向代理；没有代理时保持 0，否则 X-Forwarded-For 可以伪造
     trustedProxies: parseTrustedProxies(env.KIOKU_TRUSTED_PROXIES, locale),
@@ -51,8 +51,8 @@ export function loadConfig(
   }
 }
 
-// 轮换主密钥时同时配置新旧两把：KIOKU_MASTER_KEY 是新的，KIOKU_MASTER_KEY_PREVIOUS 是旧的，
-// 旧的只用来解开还没换成新密钥包装的记录，后台任务换完之后去掉它
+// 轮换主密钥时同时配置新旧两个密钥：KIOKU_MASTER_KEY 是新密钥，KIOKU_MASTER_KEY_PREVIOUS 是旧密钥，
+// 启动时同步用旧密钥解密并以新密钥完成重封，启动重封完成后即可移除旧密钥
 function parseMasterKeys(
   current: string | undefined,
   previous: string | undefined,

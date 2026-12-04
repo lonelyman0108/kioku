@@ -71,7 +71,7 @@ interface PinnedRow {
   updatedAt: Date
 }
 
-// 常驻词条场景去冲突：词条若标注了 env/runtime/project，当前焦点必须非空且有交集；realm 仅当焦点限定了场域时要求有交集
+// 常驻记忆场景去冲突：记忆若标注了 env/runtime/project，当前焦点必须非空且有交集；realm 仅当焦点限定了场域时要求有交集
 export function matchesBootScene(
   entry: {
     envs: readonly string[]
@@ -512,6 +512,7 @@ export async function loadRecentEntries(
       title: entries.title,
       summary: entries.summary,
       isPinned: entries.isPinned,
+      bootMode: entries.bootMode,
       disclosure: entries.disclosure,
       envs: entries.envs,
       realms: entries.realms,
@@ -551,6 +552,7 @@ export async function loadRecentEntries(
     title: r.title,
     summary: r.summary,
     isPinned: r.isPinned,
+    bootMode: r.bootMode,
     envs: r.envs,
     realms: r.realms,
     projects: r.projects,
@@ -561,7 +563,7 @@ export async function loadRecentEntries(
   }))
 }
 
-// 查找显式标注了当前项目标签的非常驻词条，供会话启动在「当前项目相关记忆」优先展示紧凑目录
+// 查找显式标注了当前项目标签的非常驻记忆，供会话启动在「当前项目相关记忆」优先展示紧凑目录
 export async function loadProjectScopedEntries(
   db: Db | Tx,
   scope: AccessScope,
@@ -583,6 +585,7 @@ export async function loadProjectScopedEntries(
       title: entries.title,
       kind: entries.kind,
       isPinned: entries.isPinned,
+      bootMode: entries.bootMode,
       envs: entries.envs,
       realms: entries.realms,
       projects: entries.projects,
@@ -624,6 +627,7 @@ export async function loadProjectScopedEntries(
         title: row.title,
         kind: row.kind,
         isPinned: row.isPinned,
+        bootMode: row.bootMode,
         envs: row.envs,
         realms: row.realms,
         projects: row.projects,
@@ -807,7 +811,13 @@ export function formatRecentBlock(
   if (!recent.length) return ''
   const lines = recent.map((m) => {
     const scopeHint = formatSceneScopeHint(m)
-    const pin = m.isPinned ? t(locale, 'agent.recall.recentPin') : ''
+    const bootMode = effectiveBootMode(m)
+    const pin =
+      bootMode === 'full'
+        ? t(locale, 'agent.recall.recentPinFull')
+        : bootMode === 'index'
+          ? t(locale, 'agent.recall.recentPinIndex')
+          : ''
     const change = m.lastChangeSummary
       ? t(locale, 'agent.recall.recentChange', {
           summary: clipChars(inlineText(m.lastChangeSummary), 60),

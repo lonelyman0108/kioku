@@ -40,7 +40,7 @@ const lifecycleRoute = createRoute({
   security: [{ bearer: [] }],
   summary: '处理插件生命周期事件（session.start / prompt.submit / turn.end）',
   request: { body: jsonBody(LifecycleEventRequest) },
-  responses: { 200: jsonResponse('宿主输出', LifecycleEventResponse), ...errors },
+  responses: { 200: jsonResponse('客户端输出', LifecycleEventResponse), ...errors },
 })
 
 const DECIMAL_UINT_RE = /^\d+$/
@@ -67,7 +67,7 @@ const bootRoute = createRoute({
   path: '/boot',
   tags: ['agent'],
   security: [{ bearer: [] }],
-  summary: '加载当前终端透镜对应的常驻词条与近期会话摘要',
+  summary: '加载当前访问密钥对应的常驻记忆与近期会话摘要',
   request: {
     query: BootQuery,
   },

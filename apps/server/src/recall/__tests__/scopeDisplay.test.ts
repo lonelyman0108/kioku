@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { CredentialService } from '../../credential/service'
 import type { Deps, KeyPrincipal } from '../../http/env'
 import { resolveRequestLocale, SERVER_MESSAGES, type ServerMessageKey } from '../../i18n'
-import { getGuidance, GUIDANCE, isTrivialRecallPrompt } from '../../lifecycle/lifecycle'
+import { getGuidance, isTrivialRecallPrompt } from '../../lifecycle/lifecycle'
 import { handleMcpRequest } from '../../mcp/server'
 import type { EntryService } from '../../memory/service'
 import {
@@ -18,28 +18,29 @@ import {
 import { formatRecallBlock, RECALL_LONG_ENTRY_CHARS } from '../recall'
 
 describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景露出', () => {
-  it('GUIDANCE 保持精简并涵盖单机边界写入规范与主对话顺口纠偏指引', () => {
-    expect(GUIDANCE.length).toBeLessThanOrEqual(420)
-    expect(GUIDANCE).toContain('单机专属配置')
-    expect(GUIDANCE).toContain('适用机器和前提')
-    expect(GUIDANCE).toContain('避免泛化为全局规则')
-    expect(GUIDANCE).toContain('主对话纠偏')
-    expect(GUIDANCE).toContain('kioku_get')
-    expect(GUIDANCE).toContain('kioku_update')
-    expect(GUIDANCE).toContain('patch')
-    expect(GUIDANCE).toContain('change_summary')
-    expect(GUIDANCE).toContain('view="outline"')
-    expect(GUIDANCE).toContain('kioku_list_credentials')
-    expect(GUIDANCE).toContain('kioku run -e VAR=<标识> -- <命令>')
-    expect(GUIDANCE).toContain('查历史决定、约定或偏好')
-    expect(GUIDANCE).toContain('主动记与边界')
-    expect(GUIDANCE).toContain('跨会话')
-    expect(GUIDANCE).toContain('当场')
-    expect(GUIDANCE).toContain('禁明文写秘密')
-    expect(GUIDANCE).toContain('只维护现行状态')
-    expect(GUIDANCE).toContain('过渡语')
-    expect(GUIDANCE).toContain('变更只写 change_summary')
-    expect(GUIDANCE).toContain('[[m-xxxxxx]]')
+  it('getGuidance 保持精简并涵盖单机边界写入规范与主对话顺口纠偏指引', () => {
+    const cnGuidance = getGuidance('zh-CN')
+    expect(cnGuidance.length).toBeLessThanOrEqual(420)
+    expect(cnGuidance).toContain('单机专属配置')
+    expect(cnGuidance).toContain('适用机器和前提')
+    expect(cnGuidance).toContain('避免泛化为全局规则')
+    expect(cnGuidance).toContain('主对话纠偏')
+    expect(cnGuidance).toContain('kioku_get')
+    expect(cnGuidance).toContain('kioku_update')
+    expect(cnGuidance).toContain('patch')
+    expect(cnGuidance).toContain('change_summary')
+    expect(cnGuidance).toContain('view="outline"')
+    expect(cnGuidance).toContain('kioku_list_credentials')
+    expect(cnGuidance).toContain('kioku run -e VAR=<标识> -- <命令>')
+    expect(cnGuidance).toContain('查历史决定、约定或偏好')
+    expect(cnGuidance).toContain('主动记与边界')
+    expect(cnGuidance).toContain('跨会话')
+    expect(cnGuidance).toContain('当场')
+    expect(cnGuidance).toContain('禁明文写秘密')
+    expect(cnGuidance).toContain('只维护现行状态')
+    expect(cnGuidance).toContain('过渡语')
+    expect(cnGuidance).toContain('变更只写 change_summary')
+    expect(cnGuidance).toContain('[[m-xxxxxx]]')
 
     const twGuidance = getGuidance('zh-TW')
     expect(twGuidance.length).toBeLessThanOrEqual(420)
@@ -115,7 +116,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       ],
     }
 
-    const renderedBoot = formatBootBlock(boot, GUIDANCE)
+    const renderedBoot = formatBootBlock(boot, getGuidance('zh-CN'))
     expect(renderedBoot).toContain(
       '## 本机代理端口约定 (m-234abc) [kioku, home-24, work, claudecode] · 更新 2026-10-05（v12：收紧至 home-24 单机）',
     )

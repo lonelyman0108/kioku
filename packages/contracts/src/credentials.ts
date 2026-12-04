@@ -6,11 +6,10 @@ import {
   CREDENTIAL_FIELD_PATTERN,
   CREDENTIAL_PLACEHOLDER_PREFIX,
   CREDENTIAL_SLUG_PATTERN,
-  CREDENTIAL_SLUG_RE,
   ShortId,
 } from './links'
 
-export { CREDENTIAL_PLACEHOLDER_PREFIX, CREDENTIAL_SLUG_PATTERN, CREDENTIAL_SLUG_RE }
+export { CREDENTIAL_PLACEHOLDER_PREFIX, CREDENTIAL_SLUG_PATTERN }
 
 export const CREDENTIAL_KINDS = ['secret', 'login', 'api', 'database', 'ssh'] as const
 export const CredentialKind = z.enum(CREDENTIAL_KINDS).meta({ id: 'CredentialKind' })
@@ -96,14 +95,6 @@ export interface CredentialTemplateDefinition {
   fields: readonly CredentialFieldMeta[]
 }
 
-export const DEFAULT_PRIMARY_FIELD_BY_KIND: Readonly<Record<CredentialKind, string>> = {
-  secret: 'value',
-  login: 'password',
-  api: 'token',
-  database: 'url',
-  ssh: 'private_key',
-}
-
 export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTemplateDefinition>> =
   {
     secret: {
@@ -160,16 +151,8 @@ export const CREDENTIAL_TEMPLATES: Readonly<Record<CredentialKind, CredentialTem
     },
   }
 
-export function getCredentialTemplate(kind: CredentialKind): CredentialTemplateDefinition {
-  return CREDENTIAL_TEMPLATES[kind]
-}
-
 export function defaultPrimaryFieldForKind(kind: CredentialKind): string {
-  return DEFAULT_PRIMARY_FIELD_BY_KIND[kind]
-}
-
-export function defaultFieldMetaForKind(kind: CredentialKind): CredentialFieldMeta[] {
-  return CREDENTIAL_TEMPLATES[kind].fields.map((field) => ({ ...field }))
+  return CREDENTIAL_TEMPLATES[kind].defaultPrimaryField
 }
 
 export const CredentialTagList = SceneSlugList
@@ -253,7 +236,7 @@ export type UpdateCredentialRequest = z.infer<typeof UpdateCredentialRequest>
 export const UpsertCredentialByKeyRequest = UpdateCredentialRequest
 export type UpsertCredentialByKeyRequest = z.infer<typeof UpsertCredentialByKeyRequest>
 
-export const REVEAL_CREDENTIAL_SCOPES = ['plain', 'all'] as const
+export const REVEAL_CREDENTIAL_SCOPES = ['all'] as const
 export const RevealCredentialScope = z.enum(REVEAL_CREDENTIAL_SCOPES)
 export type RevealCredentialScope = z.infer<typeof RevealCredentialScope>
 
@@ -338,5 +321,3 @@ export const ResolveCredentialsResponse = z.object({
   expired: z.array(ResolvedCredentialExpired),
 })
 export type ResolveCredentialsResponse = z.infer<typeof ResolveCredentialsResponse>
-export const ResolvedCredentials = ResolveCredentialsResponse
-export type ResolvedCredentials = ResolveCredentialsResponse

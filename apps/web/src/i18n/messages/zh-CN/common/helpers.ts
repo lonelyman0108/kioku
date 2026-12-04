@@ -7,18 +7,6 @@ export const zhCNCommonHelpersMessages = {
   'diff.unlimited': '不限',
   'diff.permanent': '长期有效',
 
-  'history.tab.diff': '变更',
-  'history.tab.snapshot': '正文',
-  'history.source.all': '全部',
-  'history.source.self': '本人',
-  'history.source.agent': 'Agent',
-  'history.source.dream': '整理',
-  'history.changeType.content_update': '正文变更',
-  'history.changeType.meta_only': '仅属性变更',
-  'history.changeType.create': '创建',
-  'history.changeType.restore': '还原',
-  'history.changeType.lifecycle': '删除与恢复',
-  'history.changeType.archive': '历史归档',
   'history.summaryWithFields': '{action}：{fields}',
   'history.comparePrevVersion': '上一版本 · v{version}',
   'history.compareInitial': '初始版本',
@@ -125,8 +113,4 @@ export const zhCNCommonHelpersMessages = {
   'modelUsageHelper.change.duplicateIndex': '{label}（{index}）',
 
   'common.sceneSlugError': '仅支持小写字母、数字、中文、.、- 或 _',
-
-  'endpointKey.newKeyHint': '接口主机已更改，已保存的 {name} 不会发送到新主机。请重新填写。',
-  'endpointKey.newKeyHintClearable':
-    '接口主机已更改，已保存的 {name} 不会发送到新主机。请重新填写；新接口不需要 {name} 时，请勾选下方的「清除已保存的 {name}」。',
 } as const

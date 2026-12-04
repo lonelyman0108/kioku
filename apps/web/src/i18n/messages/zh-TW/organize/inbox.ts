@@ -8,7 +8,6 @@ export const zhTWOrganizeInboxMessages = {
   'organize.status.neverRun': '尚未執行',
 
   'organize.trigger.scheduled': '定時',
-  'organize.trigger.manual': '手動',
 
   'organize.actions.hygieneCheck': '結構檢查',
   'organize.actions.goToRouting': '前往功能選用',

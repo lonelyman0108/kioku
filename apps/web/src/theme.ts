@@ -1,6 +1,6 @@
 import type { NuxtUIOptions } from '@nuxt/ui/unplugin'
 
-// 组件的全局覆盖，由 vite.config.ts 传给 Nuxt UI，老页面不改模板也换上地层的样子。
+// 组件的全局覆盖，由 vite.config.ts 传给 Nuxt UI，统一应用纸墨、零圆角与 1px 墨线视觉规范。
 // slot 名看 node_modules/.nuxt-ui/ui/*.ts。这里只写和默认值冲突的部分，其余沿用：tailwind-merge 按组后者覆盖前者。
 // Tailwind 只认完整的字面量类名，所以每种颜色都写全，不能拼字符串
 

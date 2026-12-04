@@ -45,11 +45,7 @@ import {
   TRANSIENT_PAYLOAD_ERROR_RE,
 } from './compatibilityCache'
 
-export {
-  clearModelCompatibilityCaches,
-  clearReasoningFallbackCache,
-  stripThinkTags,
-} from './compatibilityCache'
+export { clearModelCompatibilityCaches, stripThinkTags } from './compatibilityCache'
 
 export interface ModelCallContext {
   purpose: ModelCallPurpose

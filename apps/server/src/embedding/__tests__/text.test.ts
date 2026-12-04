@@ -6,11 +6,9 @@ import { buildEmbeddingText } from '../text'
 describe('buildEmbeddingText', () => {
   it('combines title, summary, disclosure, tags and cleaned body without trailing changelog or duplicate H1', () => {
     const text = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '服务部署规范',
       summary: '所有轻应用部署在统一节点并走编排工具管理。',
       disclosure: '部署新容器服务时查阅',
-      topics: ['docker', 'deploy'],
       envs: ['linux'],
       realms: ['work'],
       projects: ['kioku'],
@@ -37,18 +35,14 @@ describe('buildEmbeddingText', () => {
     expect(text).toContain('禁止在数据节点挂载宿主机容器套接字。')
     expect(text).not.toContain('# 服务部署规范')
     expect(text).not.toContain('旧工具已退役')
-    // topics 不进入向量文本，避免冗余或脏主题稀释正文语义；场景标签仍保留
-    expect(text).not.toContain('docker deploy')
     expect(text).toContain('kioku linux work')
   })
 
   it('closes H3 changelog skip at sibling H3 heading without swallowing valid H3 sections', () => {
     const text = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '数据库运维',
       summary: null,
       disclosure: null,
-      topics: ['postgres'],
       envs: [],
       realms: [],
       projects: [],
@@ -74,11 +68,9 @@ describe('buildEmbeddingText', () => {
       '位于 2,500 字之后的冷备流程说明。',
     ].join('\n')
     const text = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '长文档测试',
       summary: '核心结论',
       disclosure: null,
-      topics: ['noise-tag-ignored'],
       envs: [],
       realms: [],
       projects: [],
@@ -86,17 +78,14 @@ describe('buildEmbeddingText', () => {
       content: longWithHeadings,
     })
     expect(text.length).toBeLessThan(3_000)
-    expect(text).not.toContain('noise-tag-ignored')
     expect(text).toContain('小节纲要：')
     expect(text).toContain('灾难恢复与冷备步骤')
 
     // 未超过截断阈值时不追加小节纲要
     const shortWithHeadings = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '短文档测试',
       summary: null,
       disclosure: null,
-      topics: [],
       envs: [],
       realms: [],
       projects: [],
@@ -107,11 +96,9 @@ describe('buildEmbeddingText', () => {
 
     // 超长但无二级小节标题时不追加小节纲要
     const longWithoutHeadings = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '无小节长文',
       summary: null,
       disclosure: null,
-      topics: [],
       envs: [],
       realms: [],
       projects: [],
@@ -126,11 +113,9 @@ describe('buildEmbeddingText', () => {
       (_, idx) => `## 前段配置说明小节编号-${idx + 1}-参数详表\n${'基础说明。'.repeat(22)}`,
     ).join('\n')
     const tailFocused = buildEmbeddingText({
-      shortId: 'm-234abc',
       title: '超长多小节手册',
       summary: null,
       disclosure: null,
-      topics: [],
       envs: [],
       realms: [],
       projects: [],
@@ -147,12 +132,10 @@ describe('buildEmbeddingText', () => {
       facts: ['本地测试 PostgreSQL 映射端口为 55432'],
     })
     const episodeText = buildEmbeddingText({
-      shortId: 'm-ep2345',
       kind: 'episode',
       title: '排查数据库迁移与接口调试',
       summary: null,
       disclosure: signalDisclosure,
-      topics: [],
       envs: ['mac'],
       realms: ['work'],
       projects: ['kioku'],
@@ -168,12 +151,10 @@ describe('buildEmbeddingText', () => {
     expect(episodeText).not.toContain('kioku')
 
     const noSignalText = buildEmbeddingText({
-      shortId: 'm-ep6789',
       kind: 'episode',
       title: '纯叙事会话摘要',
       summary: null,
       disclosure: null,
-      topics: [],
       envs: [],
       realms: [],
       projects: [],

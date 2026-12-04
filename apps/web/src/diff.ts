@@ -19,7 +19,6 @@ import { formatTime } from './time'
 
 // 历史版本与整理建议的正文按行对比与词级行内高亮
 export type DiffLine = { kind: 'same' | 'add' | 'remove'; text: string }
-export type DiffRow = DiffLine | { kind: 'skip'; count: number }
 
 export interface InlineDiffPart {
   kind: 'same' | 'add' | 'remove'
@@ -94,10 +93,6 @@ export interface SnapshotFieldChange {
 const MAX_CELLS = 2_000_000
 const MAX_INLINE_CELLS = 40_000
 const INLINE_TOKEN_RE = /[A-Za-z0-9._/:|-]+|[\u4e00-\u9fff]|[^\sA-Za-z0-9\u4e00-\u9fff]+|\s+/g
-
-export function diffLines(before: string, after: string): DiffLine[] {
-  return diffWithStatus(before, after).lines
-}
 
 const splitLines = (text: string) => text.replace(/\r\n/g, '\n').split('\n')
 
@@ -505,33 +500,6 @@ function diffMiddle(a: string[], b: string[]): DiffLine[] {
   return out
 }
 
-export function collapseUnchanged(lines: DiffLine[], context = 3): DiffRow[] {
-  const keep = lines.map(() => false)
-  lines.forEach((line, index) => {
-    if (line.kind === 'same') return
-    for (
-      let k = Math.max(0, index - context);
-      k <= Math.min(lines.length - 1, index + context);
-      k++
-    ) {
-      keep[k] = true
-    }
-  })
-  const rows: DiffRow[] = []
-  let skipped = 0
-  lines.forEach((line, index) => {
-    if (keep[index]) {
-      if (skipped) rows.push({ kind: 'skip', count: skipped })
-      skipped = 0
-      rows.push(line)
-    } else {
-      skipped++
-    }
-  })
-  if (skipped) rows.push({ kind: 'skip', count: skipped })
-  return rows
-}
-
 function formatList(
   values: readonly string[],
   emptyText: string,
@@ -641,7 +609,7 @@ export function diffEntrySnapshots(
   return changes
 }
 
-// 判断一条规范整理建议是否仅涉及改标题或现行概要，不改写大段正文（用于待处理页纯标题速审表）
+// 判断一条规范整理建议是否仅涉及改标题或现行概要，不改写大段正文（用于整理页批量应用判定）
 export function isTitleOnlyTidy(suggestion: DreamSuggestionView): boolean {
   if (suggestion.kind !== 'tidy') return false
   const base =

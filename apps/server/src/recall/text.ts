@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, type Locale } from '@kioku/contracts'
 
-// 交给模型的文字压缩与安全处理：召回块、启动加载与对象直连共用
+// 交给模型的文字压缩与安全处理：召回块与启动加载共用
 
 // 压成单行：去掉控制字符，连续空白折叠为单个空格
 export function oneLine(text: string): string {
@@ -11,7 +11,7 @@ export function oneLine(text: string): string {
   return printable.join('').replace(/\s+/g, ' ').trim()
 }
 
-// 召回与启动块进入宿主上下文，必须剔除尖括号防止伪造闭合标签注入
+// 召回与启动块注入客户端上下文，必须剔除尖括号防止伪造闭合标签注入
 export function inlineText(text: string): string {
   return oneLine(text.replace(/[<>]/g, ''))
 }

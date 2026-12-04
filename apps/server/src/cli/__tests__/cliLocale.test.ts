@@ -9,13 +9,7 @@ import { enCliMessages } from '../../i18n/messages/en/cli'
 import { zhCNCliMessages } from '../../i18n/messages/zh-CN/cli'
 import { zhTWCliMessages } from '../../i18n/messages/zh-TW/cli'
 import { getStatusHelp, renderReport, runStatus, type StatusReport } from '../commands/status'
-import {
-  databaseUrlOf,
-  detectCliEnvLocale,
-  extractLocaleOption,
-  resolveCliLocale,
-  UsageError,
-} from '../common'
+import { detectCliEnvLocale, extractLocaleOption, resolveCliLocale, UsageError } from '../common'
 import { getCtlHelp, runCtl } from '../ctl'
 import { stripAnsi } from '../format'
 
@@ -107,15 +101,6 @@ describe('kioku-ctl 三语词典与参数解析', () => {
     expect(() => extractLocaleOption(['--locale='], { KIOKU_LOCALE: 'zh-CN' })).toThrow(
       '参数 --locale 缺少语言值（可选：zh-CN、zh-TW、en）',
     )
-  })
-
-  it('databaseUrlOf 在三种语言下抛出本地化缺少数据库提示', () => {
-    const fakeConfig = { dataDir: '/tmp/kioku-data', database: null } as Parameters<
-      typeof databaseUrlOf
-    >[0]
-    expect(() => databaseUrlOf(fakeConfig, 'zh-CN')).toThrow('缺少数据库连接')
-    expect(() => databaseUrlOf(fakeConfig, 'zh-TW')).toThrow('缺少資料庫連線')
-    expect(() => databaseUrlOf(fakeConfig, 'en')).toThrow('Missing database connection')
   })
 })
 

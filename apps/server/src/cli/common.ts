@@ -1,11 +1,9 @@
 import { realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from '@kioku/contracts'
 
-import type { Config } from '../config'
-import { DATA_FILE } from '../dataDir'
 import { t } from '../i18n'
 
 // 命令行工具共用的收尾：用法错误打印原因和帮助、退出码 2；其余错误只打印原因、退出码 1
@@ -118,17 +116,6 @@ export async function runCli(
   }
 }
 
-// 命令行工具连哪个库：和服务同一个读取顺序（环境变量 DATABASE_URL 优先，其次数据目录的 kioku.json，见 dataDir.ts）
-export function databaseUrlOf(config: Config, locale: Locale = DEFAULT_LOCALE): string {
-  if (config.database) return config.database.url
-  throw new UsageError(
-    t(locale, 'cli.missingDatabaseUrl', { file: join(config.dataDir, DATA_FILE) }),
-  )
-}
-
 export function getDatabaseEnvHelp(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'cli.databaseEnvHelp')
 }
-
-// 帮助里「环境变量」一节共用的两行
-export const DATABASE_ENV_HELP = getDatabaseEnvHelp(DEFAULT_LOCALE)

@@ -26,9 +26,8 @@ export const icons = {
   back: 'i-lucide-arrow-left',
   up: 'i-lucide-arrow-up',
   down: 'i-lucide-arrow-down',
-  inherits: 'i-lucide-arrow-right',
   arrowRight: 'i-lucide-arrow-right',
-  // 词条与编辑
+  // 记忆与编辑
   add: 'i-lucide-plus',
   save: 'i-lucide-save',
   capture: 'i-lucide-pen-line',
@@ -77,9 +76,8 @@ export const icons = {
   shieldCheck: 'i-lucide-shield-check',
   shieldX: 'i-lucide-shield-x',
   listChecks: 'i-lucide-list-checks',
-  table: 'i-lucide-table-2',
   tidy: 'i-lucide-wand-sparkles',
-  // 待处理、记忆分类与多维场景
+  // 整理建议、记忆分类与多维场景
   merge: 'i-lucide-git-merge',
   updateDoc: 'i-lucide-file-pen-line',
   stale: 'i-lucide-archive-x',

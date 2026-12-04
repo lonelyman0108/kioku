@@ -5,6 +5,7 @@ import {
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
   DISCLOSURE_MAX,
+  effectiveBootMode,
   ENTRY_CONTENT_MAX,
   ENTRY_SUMMARY_MAX,
   ENTRY_TITLE_MAX,
@@ -86,7 +87,6 @@ const props = withDefaults(
 const isRefineMode = computed(() => Boolean(props.targetEntry))
 
 const open = defineModel<boolean>('open', { required: true })
-
 const emit = defineEmits<{
   applied: [detail: EntryDetailResponse]
   created: [detail: EntryDetailResponse]
@@ -536,7 +536,7 @@ function applyPlanResponse(res: CapturePlanResponse) {
     content: res.proposedNew.content,
     disclosure: res.proposedNew.disclosure ?? '',
     topics: [...res.proposedNew.topics],
-    bootMode: res.proposedNew.isPinned ? ('full' as const) : ('none' as const),
+    bootMode: effectiveBootMode(res.proposedNew),
   })
   createScope.value = {
     envs: [...res.proposedNew.envs],
@@ -1093,7 +1093,7 @@ onBeforeUnmount(() => {
           <p class="plan-reason">{{ reason }}</p>
         </div>
 
-        <!-- 候选目标切换 chips（全局随手记显示，单条微调锁定当前词条） -->
+        <!-- 候选目标切换 chips（全局随手记显示，单条微调锁定当前记忆） -->
         <div v-if="!isRefineMode && candidates.length" class="candidate-bar">
           <span class="section-label">{{ t('memories.capture.candidatesLabel') }}</span>
           <div class="candidate-chips">
@@ -1312,7 +1312,7 @@ onBeforeUnmount(() => {
               <template v-for="item in metaChanges" :key="item.key" #[item.key]>
                 <span class="meta-diff-val">
                   <span class="k-compare-old">{{ item.before }}</span>
-                  <UIcon :name="icons.inherits" class="k-icon-12 meta-arrow" aria-hidden="true" />
+                  <UIcon :name="icons.arrowRight" class="k-icon-12 meta-arrow" aria-hidden="true" />
                   <span class="k-compare-new">{{ item.after }}</span>
                 </span>
               </template>
