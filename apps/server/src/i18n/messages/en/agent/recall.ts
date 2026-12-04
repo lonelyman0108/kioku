@@ -32,7 +32,8 @@ export const enAgentRecallMessages = {
   'agent.recall.summaryLine': '- [{shortId}] {date} {title}: {content}',
 
   'agent.recall.recentHeading': '## Recently Updated Memories',
-  'agent.recall.recentPin': ', pinned',
+  'agent.recall.recentPinFull': ', full pinned',
+  'agent.recall.recentPinIndex': ', index pinned',
   'agent.recall.recentChange': ' · recent: {summary}',
   'agent.recall.recentNote': ': {detail}',
   'agent.recall.recentLine': '- {heading}{scope} (updated {date}{pin}{change}){note}',

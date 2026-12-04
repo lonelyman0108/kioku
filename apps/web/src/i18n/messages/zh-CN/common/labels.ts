@@ -168,12 +168,6 @@ export const zhCNCommonLabelsMessages = {
 
   'runtime.name.mcp': 'MCP 客户端',
   'runtime.name.generic': '通用客户端',
-  'runtime.hint.cliHooks': '命令钩子 · MCP',
-  'runtime.hint.processExt': '进程扩展 · MCP',
-  'runtime.hint.cordisPlugin': 'Cordis 插件 · MCP',
-  'runtime.hint.memoryPlugin': '记忆插件 · 工具转发',
-  'runtime.hint.standardMcp': '仅标准 MCP 工具',
-  'runtime.hint.generic': '自定义客户端接入',
 
   'time.interval.days': '每 {count} 天',
   'time.interval.hours': '每 {count} 小时',

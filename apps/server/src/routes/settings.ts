@@ -9,6 +9,7 @@ import {
   TestModelResponse,
   UpdateLocaleSettingsRequest,
   UpdateModelsSettingsRequest,
+  type Locale,
 } from '@kioku/contracts'
 
 import { consoleAuditActor } from '../audit/context'
@@ -42,7 +43,7 @@ const getModelsRoute = createRoute({
   method: 'get',
   path: '/console/settings/models',
   tags: ['settings'],
-  summary: '读取模型库、功能槽位选用、定时整理与向量覆盖率配置',
+  summary: '读取模型库、功能选用、定时整理与向量覆盖率配置',
   responses: { 200: jsonResponse('模型设置', ModelsSettingsResponse), ...errors },
 })
 
@@ -50,7 +51,7 @@ const putModelsRoute = createRoute({
   method: 'put',
   path: '/console/settings/models',
   tags: ['settings'],
-  summary: '保存模型库、功能槽位选用与定时整理配置；更换有效嵌入模型时清理旧向量并触发补齐',
+  summary: '保存模型库、功能选用与定时整理配置；更换有效嵌入模型时清理旧向量并触发补齐',
   request: { body: jsonBody(UpdateModelsSettingsRequest) },
   responses: { 200: jsonResponse('更新后的模型设置', ModelsSettingsResponse), ...errors },
 })
@@ -97,9 +98,9 @@ const putLocaleRoute = createRoute({
   responses: { 200: jsonResponse('更新后的实例默认语言', LocaleSettingsResponse), ...errors },
 })
 
-async function buildModelsSettings(deps: Deps): Promise<ModelsSettingsResponse> {
+async function buildModelsSettings(deps: Deps, locale?: Locale): Promise<ModelsSettingsResponse> {
   const [catalog, dreamState, embeddingCoverage] = await Promise.all([
-    loadModelCatalog(deps.db),
+    loadModelCatalog(deps.db, locale),
     loadDreamState(deps.db),
     getEmbeddingCoverage(deps.db, deps.masterKey),
   ])
@@ -203,7 +204,7 @@ export function settingsRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
   const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   return router()
-    .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps), 200))
+    .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps, localeOf(c)), 200))
     .openapi(putModelsRoute, async (c) => {
       const body = c.req.valid('json')
       const hasCatalogPatch = body.providers !== undefined || body.bindings !== undefined
@@ -260,7 +261,7 @@ export function settingsRoutes(deps: Deps) {
         void deps.jobs?.enqueueBackfill()
       }
 
-      return c.json(await buildModelsSettings(deps), 200)
+      return c.json(await buildModelsSettings(deps, localeOf(c)), 200)
     })
     .openapi(testModelRoute, async (c) => {
       const locale = localeOf(c)

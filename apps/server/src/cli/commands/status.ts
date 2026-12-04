@@ -29,7 +29,7 @@ import {
   runCli,
   UsageError,
 } from '../common'
-import { dim, formatRows, green, red, renderStrataBox, yellow } from '../format'
+import { dim, formatRows, green, red, renderBox, yellow } from '../format'
 
 type WebUiState = 'served' | 'missing' | 'off'
 
@@ -42,8 +42,6 @@ const WEB_UI_KEYS: Record<WebUiState, ServerMessageKey> = {
 export function getStatusHelp(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'cli.statusHelp', { databaseEnvHelp: getDatabaseEnvHelp(locale) })
 }
-
-export const STATUS_HELP = getStatusHelp(DEFAULT_LOCALE)
 
 function parseStatusOptions(argv: string[]) {
   try {
@@ -213,7 +211,7 @@ export function renderReport(report: StatusReport, locale: Locale = DEFAULT_LOCA
   const badge = versionLabel(report.version)
   const boxTitle = t(locale, 'cli.statusBoxTitle')
   if (report.configError) {
-    return renderStrataBox(
+    return renderBox(
       boxTitle,
       [red(t(locale, 'cli.statusConfigError', { error: report.configError }), out)],
       {
@@ -322,7 +320,7 @@ export function renderReport(report: StatusReport, locale: Locale = DEFAULT_LOCA
       : red(t(locale, 'cli.statusNotReady'), out),
   )
 
-  return renderStrataBox(boxTitle, lines, { stream: out, badge })
+  return renderBox(boxTitle, lines, { stream: out, badge })
 }
 
 export function runStatus(

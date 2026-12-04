@@ -1,7 +1,5 @@
 import { z } from 'zod'
 
-import type { CredentialKind } from './credentials'
-
 export const SUPPORTED_LOCALES = ['zh-CN', 'zh-TW', 'en'] as const
 export type Locale = (typeof SUPPORTED_LOCALES)[number]
 export const DEFAULT_LOCALE: Locale = 'zh-CN'
@@ -113,117 +111,6 @@ export function resolveBrowserLocale(
     }
   }
   return fallback
-}
-
-// ---- 契约枚举标签多语映射 ----
-
-const CREDENTIAL_KIND_LABELS: Readonly<Record<Locale, Readonly<Record<CredentialKind, string>>>> = {
-  'zh-CN': {
-    secret: '通用单值',
-    login: '账号与密码',
-    api: 'API 凭据',
-    database: '数据库连接',
-    ssh: 'SSH 密钥',
-  },
-  'zh-TW': {
-    secret: '通用單值',
-    login: '帳號與密碼',
-    api: 'API 憑證',
-    database: '資料庫連線',
-    ssh: 'SSH 金鑰',
-  },
-  en: {
-    secret: 'Single secret',
-    login: 'Login',
-    api: 'API credential',
-    database: 'Database',
-    ssh: 'SSH key',
-  },
-}
-
-export function getCredentialKindLabel(
-  kind: CredentialKind,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  return CREDENTIAL_KIND_LABELS[locale][kind]
-}
-
-const CREDENTIAL_FIELD_LABELS: Readonly<
-  Record<Locale, Readonly<Record<CredentialKind, Readonly<Record<string, string>>>>>
-> = {
-  'zh-CN': {
-    secret: { value: '凭据值' },
-    login: { url: '登录地址', username: '用户名', password: '密码', recovery_codes: '恢复码' },
-    api: { endpoint: '接口地址', token: '访问令牌', api_secret: '签名密钥' },
-    database: {
-      url: '连接串',
-      host: '主机',
-      port: '端口',
-      database: '数据库名',
-      username: '用户名',
-      password: '密码',
-    },
-    ssh: {
-      host: '主机',
-      username: '用户名',
-      public_key: '公钥',
-      private_key: '私钥',
-      passphrase: '私钥口令',
-    },
-  },
-  'zh-TW': {
-    secret: { value: '憑證值' },
-    login: { url: '登入位址', username: '使用者名稱', password: '密碼', recovery_codes: '還原碼' },
-    api: { endpoint: '介面位址', token: '存取權杖', api_secret: '簽章金鑰' },
-    database: {
-      url: '連線字串',
-      host: '主機',
-      port: '連接埠',
-      database: '資料庫名稱',
-      username: '使用者名稱',
-      password: '密碼',
-    },
-    ssh: {
-      host: '主機',
-      username: '使用者名稱',
-      public_key: '公鑰',
-      private_key: '私鑰',
-      passphrase: '私鑰口令',
-    },
-  },
-  en: {
-    secret: { value: 'Secret value' },
-    login: {
-      url: 'Login URL',
-      username: 'Username',
-      password: 'Password',
-      recovery_codes: 'Recovery codes',
-    },
-    api: { endpoint: 'Endpoint URL', token: 'Access token', api_secret: 'Signing secret' },
-    database: {
-      url: 'Connection URL',
-      host: 'Host',
-      port: 'Port',
-      database: 'Database',
-      username: 'Username',
-      password: 'Password',
-    },
-    ssh: {
-      host: 'Host',
-      username: 'Username',
-      public_key: 'Public key',
-      private_key: 'Private key',
-      passphrase: 'Passphrase',
-    },
-  },
-}
-
-export function getCredentialFieldLabel(
-  kind: CredentialKind,
-  fieldName: string,
-  locale: Locale = DEFAULT_LOCALE,
-): string {
-  return CREDENTIAL_FIELD_LABELS[locale][kind][fieldName] ?? fieldName
 }
 
 // ---- 契约校验消息多语本地化 ----

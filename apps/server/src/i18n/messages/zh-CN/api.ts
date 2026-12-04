@@ -28,7 +28,7 @@ export const zhCNApiMessages = {
 
   'access.noWritePermission': '该访问密钥没有写入权限',
   'access.realmOutOfScope': '场域 {realm} 超出该访问密钥允许的范围',
-  'access.cannotWriteGlobalRealm': '限定场域的访问密钥不能写入或修改为无场域全局词条',
+  'access.cannotWriteGlobalRealm': '限定场域的访问密钥不能写入或修改为无场域全局记忆',
 
   'device.tooManyPending': '待确认的申请太多，请稍后再试',
   'device.pollTooFrequent': '轮询过于频繁，请按间隔重试',
@@ -102,14 +102,13 @@ export const zhCNApiMessages = {
   'db.problem.insufficient_write_privilege': '角色缺少建表或建模式权限',
   'db.problem.inspect_failed': '读取库的结构失败',
   'db.problemWithExtension': '{problem} {extension}',
-  'db.fatalUnusable': '数据库来自{source}，无法使用：{problem}',
   'db.fatalDiagnosticMode': '数据库来自{source}，未通过启动检查（{problem}）；已进入只读诊断模式',
   'db.tempUnavailableRetrying': '数据库暂时不可用（来自{source}）：{problem}；自动重试中',
   'db.readAccountsFailed': '读取账号数失败：{reason}',
 
   'config.previousMasterKeyWithoutCurrent':
     '配置了 KIOKU_MASTER_KEY_PREVIOUS，却没有配置 KIOKU_MASTER_KEY',
-  'config.sameMasterKeys': 'KIOKU_MASTER_KEY_PREVIOUS 和 KIOKU_MASTER_KEY 是同一把密钥',
+  'config.sameMasterKeys': 'KIOKU_MASTER_KEY_PREVIOUS 和 KIOKU_MASTER_KEY 是同一个密钥',
   'config.invalidTrustedProxies':
     'KIOKU_TRUSTED_PROXIES 应为 0 到 10 之间的整数（前面受信任的反向代理层数）',
   'config.invalidLogLevel': 'KIOKU_LOG_LEVEL 应为 debug、info、warn、error 或 silent 之一',
@@ -168,9 +167,9 @@ export const zhCNApiMessages = {
   'models.slotFast': '快速任务',
   'models.kindEmbedding': '嵌入',
   'models.kindChat': '对话',
-  'models.slotKindMismatch': '功能槽位「{slot}」仅支持选择{kind}模型',
+  'models.slotKindMismatch': '功能选用「{slot}」仅支持选择{kind}模型',
   'models.missingSlotRefs':
-    '功能槽位{slots}引用的渠道或模型不存在或已被删除，请先解除功能引用后再保存',
+    '功能选用{slots}引用的渠道或模型不存在或已被删除，请先解除功能引用后再保存',
   'models.providerOriginMismatch': '接口地址与已保存渠道不同源，无法复用已保存密钥',
   'models.requestCancelled': '请求已取消',
   'models.requestTimeout': '请求超时',
@@ -246,7 +245,7 @@ export const zhCNApiMessages = {
   'memory.relatedMemoriesHeading': '相关记忆',
   'memory.batchSecretWarning': '含疑似明文凭据告警的建议须逐条核对，不支持批量应用',
   'memory.batchRevisedDraft': '修订后的编辑稿须逐条确认，不支持批量应用',
-  'memory.batchNoContentRewrite': '批量快批不允许改写正文，请逐条展开核对',
+  'memory.batchNoContentRewrite': '批量应用不允许改写正文，请逐条展开核对',
   'memory.batchMissingLinks': '补全双链建议缺少有效目标链接，不支持批量应用',
   'memory.batchArchivedNotes': '含历史归档说明的规范建议须逐条核对，不支持批量应用',
   'memory.batchTidyContentRewrite': '含正文改写的规范建议须逐条核对，不支持批量应用',
@@ -263,15 +262,16 @@ export const zhCNApiMessages = {
   'memory.suggestionSectionChanged': '关联记忆的对应小节已变动，无法自动兼容应用，请忽略或重新整理',
   'memory.suggestionPatchIntegrityFailed': '应用补丁后引用完整性校验未通过，请忽略或重新整理',
   'memory.suggestionPatchTooLong': '应用补丁后正文超过 {max} 字符上限',
-  'memory.suggestionRebaseTooLong': '重放后正文超过 {max} 字符上限',
-  'memory.suggestionRebaseMissingRefs': '重放正文后遗漏了新增双链或凭据占位符，请忽略或重新整理',
+  'memory.suggestionRebaseTooLong': '自动合并应用后正文超过 {max} 字符上限',
+  'memory.suggestionRebaseMissingRefs':
+    '自动合并应用后遗漏了新增双链或凭据占位符，请忽略或重新整理',
   'memory.notFoundOrHidden': '未找到该记忆',
   'memory.notFound': '未找到该记忆',
   'memory.versionConflictSave': '版本冲突：当前版本为 {version}，请刷新后再保存',
-  'memory.versionConflictConcurrentSave': '版本冲突：词条已被并发修改，请刷新后再保存',
+  'memory.versionConflictConcurrentSave': '版本冲突：记忆已被并发修改，请刷新后再保存',
   'memory.versionConflictShort': '版本冲突：当前版本为 {version}',
-  'memory.versionConflictModifiedOrDeleted': '版本冲突：词条已被并发修改或删除',
-  'memory.versionConflictConcurrentRetry': '版本冲突：词条已被并发修改，请刷新后再试',
+  'memory.versionConflictModifiedOrDeleted': '版本冲突：记忆已被并发修改或删除',
+  'memory.versionConflictConcurrentRetry': '版本冲突：记忆已被并发修改，请刷新后再试',
   'memory.versionConflictRetry': '版本冲突：当前版本为 {version}，请刷新后再试',
   'memory.versionConflictTidyPreview': '版本冲突：当前版本为 {version}，请重新生成规范预览后再应用',
   'memory.episodeCannotPin': '会话摘要不能直接标为常驻，请先提炼为正式记忆',
@@ -283,7 +283,7 @@ export const zhCNApiMessages = {
   'memory.patchEmptyResult': '应用局部补丁后正文不能为空',
   'memory.patchTooLong': '应用局部补丁后正文超过 {max} 字符上限',
   'memory.permanentDeleteConsoleOnly': '只有管理界面允许永久删除',
-  'memory.notInTrash': '该词条未在回收站中',
+  'memory.notInTrash': '该记忆未在回收站中',
   'memory.restoreFromTrashSummary': '从回收站恢复生效',
   'memory.historyVersionNotFound': '未找到版本 {version} 的历史记录',
   'memory.restoreToVersionSummary': '恢复至版本 v{version}',
@@ -379,5 +379,5 @@ export const zhCNApiMessages = {
   'runtime.setupCodeSource': '（来自 KIOKU_SETUP_CODE）',
   'runtime.setupCodeBanner':
     '==================== Kioku 初始化码：{code} {source}====================',
-  'runtime.setupCodeHint': '打开管理界面，在初始化页填写这个码；建好管理员账号之后作废',
+  'runtime.setupCodeHint': '打开管理界面，在初始化页填写这个码；建好实例所有者账号之后作废',
 } as const

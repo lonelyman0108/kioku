@@ -175,12 +175,6 @@ export const enCommonLabelsMessages = {
 
   'runtime.name.mcp': 'MCP Client',
   'runtime.name.generic': 'Generic Client',
-  'runtime.hint.cliHooks': 'CLI hooks · MCP',
-  'runtime.hint.processExt': 'Process extension · MCP',
-  'runtime.hint.cordisPlugin': 'Cordis plugin · MCP',
-  'runtime.hint.memoryPlugin': 'Memory plugin · Tool bridge',
-  'runtime.hint.standardMcp': 'Standard MCP tools only',
-  'runtime.hint.generic': 'Custom client integration',
 
   'time.interval.days': 'Every {count} days',
   'time.interval.hours': 'Every {count} hours',

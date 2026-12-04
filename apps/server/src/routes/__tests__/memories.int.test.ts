@@ -129,7 +129,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       ).json(),
     )
     expect(listAll.counts).toMatchObject({ all: 2, pinned: 1, regular: 1, episodes: 1, trash: 0 })
-    expect(listAll.counts.pinnedChars).toBeGreaterThan(0)
+    expect(listAll.counts.scopedFullPinnedCount).toBe(1)
 
     const listRegular = EntryListResponse.parse(
       await (

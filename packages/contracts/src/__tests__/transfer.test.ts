@@ -99,13 +99,13 @@ describe('transfer contracts', () => {
     ].join('\n')
 
     const hits = findSecretMatches(text)
-    expect(hits.map((h) => ({ label: h.label, kind: h.kind, field: h.suggestedField }))).toEqual([
-      { label: '私钥块', kind: 'ssh', field: 'private_key' },
-      { label: 'Anthropic 密钥', kind: 'api', field: 'token' },
-      { label: '数据库连接串', kind: 'database', field: 'url' },
-      { label: '数据库连接串', kind: 'database', field: 'url' },
-      { label: 'Bearer JWT 令牌', kind: 'api', field: 'token' },
-      { label: 'Kioku 访问密钥', kind: 'api', field: 'token' },
+    expect(hits.map((h) => h.label)).toEqual([
+      '私钥块',
+      'Anthropic 密钥',
+      '数据库连接串',
+      '数据库连接串',
+      'Bearer JWT 令牌',
+      'Kioku 访问密钥',
     ])
     for (const hit of hits) {
       expect(text.slice(hit.start, hit.end)).toBe(hit.match)

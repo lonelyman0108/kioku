@@ -34,8 +34,8 @@ async function secret(db: Db): Promise<Buffer> {
 
 export interface DeviceAccount {
   id: string
-  // 还没设过密码的账号没有设备 Cookie
-  passwordHash: string | null
+  // 密码哈希用于参与设备 Cookie 签名，改密后历史设备令牌自动失效
+  passwordHash: string
 }
 
 // 签名里带上当前密码哈希的指纹：改了密码，之前发出的设备 Cookie 全部失效，
@@ -47,7 +47,7 @@ function sign(key: Buffer, payload: string, passwordHash: string): string {
 
 export async function issueDeviceToken(
   db: Db,
-  account: DeviceAccount & { passwordHash: string },
+  account: DeviceAccount,
   now = Date.now(),
 ): Promise<string> {
   const payload = `${account.id}.${Math.floor(now / 1000)}`

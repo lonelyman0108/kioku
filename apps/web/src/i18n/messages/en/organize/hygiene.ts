@@ -26,7 +26,6 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.sectionAutoFix': 'Auto-fixable items',
   'organize.hygiene.applySelected': 'Apply selected ({count})',
   'organize.hygiene.selectItemAria': 'Select {title}',
-  'organize.hygiene.pinnedTag': 'Pinned',
   'organize.hygiene.charsDelta': '{before} → {after} chars',
   'organize.hygiene.hideDiff': 'Hide diff',
   'organize.hygiene.previewDiff': 'Preview diff',

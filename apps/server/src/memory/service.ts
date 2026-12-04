@@ -143,14 +143,6 @@ import {
   type MaintenanceContentOp,
 } from './suggestionHelpers'
 
-export { carryForwardDreamCheckedVersion } from './hygieneSweep'
-export {
-  parseMaintenanceContentEvent,
-  rebaseContentWithMaintenanceOps,
-  type MaintenanceContentOp,
-  type ParsedMaintenanceEvent,
-} from './suggestionHelpers'
-
 type EntryRow = typeof entries.$inferSelect
 
 const VALID_TO_MIN_AHEAD_MS = 60_000
@@ -248,7 +240,6 @@ function computeDiffMeta(
     summary: string | null
     content: string
     disclosure: string | null
-    isPinned: boolean
     bootMode: BootMode
     envs: readonly string[]
     realms: readonly string[]
@@ -548,10 +539,6 @@ export class EntryService {
           summary: row.summary,
           isPinned: row.isPinned,
           bootMode: row.bootMode,
-          envs: row.envs,
-          realms: row.realms,
-          projects: row.projects,
-          runtimes: row.runtimes,
           topics: row.topics,
           isUpdate: false,
         },
@@ -679,7 +666,6 @@ export class EntryService {
         summary: nextSummary,
         content: nextContent,
         disclosure: nextDisclosure,
-        isPinned: nextIsPinned,
         bootMode: nextBootMode,
         envs: nextEnvs,
         realms: nextRealms,
@@ -770,10 +756,6 @@ export class EntryService {
           summary: updated.summary,
           isPinned: updated.isPinned,
           bootMode: updated.bootMode,
-          envs: updated.envs,
-          realms: updated.realms,
-          projects: updated.projects,
-          runtimes: updated.runtimes,
           topics: updated.topics,
           isUpdate: true,
           contentChanged,
@@ -919,7 +901,6 @@ export class EntryService {
         summary: snap.summary ?? null,
         content: snap.content,
         disclosure: snap.disclosure,
-        isPinned: nextIsPinned,
         bootMode: nextBootMode,
         envs: snap.envs,
         realms: snap.realms,
@@ -1975,7 +1956,6 @@ export class EntryService {
         summary,
         content,
         disclosure,
-        isPinned,
         bootMode,
         envs,
         realms,
@@ -2312,7 +2292,6 @@ export class EntryService {
           summary: target.summary,
           content: nextContent,
           disclosure: target.disclosure,
-          isPinned: target.isPinned,
           bootMode: target.bootMode,
           envs: target.envs,
           realms: target.realms,
@@ -2544,7 +2523,6 @@ export class EntryService {
         summary: nextSummary,
         content: nextContent,
         disclosure: nextDisclosure,
-        isPinned: nextIsPinned,
         bootMode: nextBootMode,
         envs: nextEnvs,
         realms: nextRealms,
@@ -3024,7 +3002,6 @@ export class EntryService {
         summary,
         content,
         disclosure,
-        isPinned,
         bootMode,
         envs,
         realms,
@@ -3333,7 +3310,6 @@ export class EntryService {
         summary: nextSummary,
         content: nextContent,
         disclosure: nextDisclosure,
-        isPinned: existing.isPinned,
         bootMode: existing.bootMode,
         envs: existing.envs,
         realms: existing.realms,

@@ -16,7 +16,7 @@ export const zhCNAgentRecallMessages = {
 
   'agent.recall.bootPriorityBanner':
     '> 按场景优先级从高到低排列：若更具体的项目、环境或场域约定与后文更通用规则冲突，以更具体场景为准。',
-  'agent.recall.bootCatalogMore': '- ……还有 {count} 条，用 kioku_browse 浏览',
+  'agent.recall.bootCatalogMore': '- …还有 {count} 条，用 kioku_browse 浏览',
   'agent.recall.bootCatalogHeading': '## 常驻记忆目录（需要细节时用 kioku_get 读取正文或指定小节）',
   'agent.recall.bootLinkedTitlesHeading': '## 正文引用的关联记忆',
 
@@ -25,7 +25,8 @@ export const zhCNAgentRecallMessages = {
   'agent.recall.summaryLine': '- [{shortId}] {date} {title}：{content}',
 
   'agent.recall.recentHeading': '## 近期更新的记忆',
-  'agent.recall.recentPin': '，常驻',
+  'agent.recall.recentPinFull': '，全文常驻',
+  'agent.recall.recentPinIndex': '，目录常驻',
   'agent.recall.recentChange': ' · 近改：{summary}',
   'agent.recall.recentNote': '：{detail}',
   'agent.recall.recentLine': '- {heading}{scope}（更新于 {date}{pin}{change}）{note}',

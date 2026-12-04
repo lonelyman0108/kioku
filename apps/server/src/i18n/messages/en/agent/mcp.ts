@@ -72,7 +72,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.detail.credRefsHeading': '## Referenced Credential Placeholders',
   'agent.mcp.detail.credAvailableWithLabel': 'available ({label}, inject via kioku run)',
   'agent.mcp.detail.credAvailableNoLabel': 'available (inject via kioku run)',
-  'agent.mcp.detail.credUnavailable': 'unavailable or not permitted for this API key',
+  'agent.mcp.detail.credUnavailable': 'unavailable or not permitted for this access key',
   'agent.mcp.detail.credLine': '- {token}: {status}',
   'agent.mcp.detail.warningsHeading': '## Structure Notes (non-blocking, saved)',
 
@@ -104,7 +104,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.cred.heading': '## Available Credentials (Metadata Only)',
   'agent.mcp.cred.realmsBadge': ' [realms: {realms}]',
   'agent.mcp.cred.tagsBadge': ' [tags: {tags}]',
-  'agent.mcp.cred.itemLine': '- `{slug}` ({label} · {kind}){realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
   'agent.mcp.cred.secret': 'secret',
   'agent.mcp.cred.plain': 'plain',
   'agent.mcp.cred.primarySuffix': ', default',
@@ -124,12 +124,12 @@ export const enAgentMcpMessages = {
     'Text to write when kind=insert_under_heading or append (describe current state and rationale only; no changelogs or transition phrasing like "no longer / switched to")',
 
   'agent.mcp.tool.boot.desc':
-    'Load pinned memories and recent session summaries for the current terminal lens',
+    'Load pinned memories and recent session summaries for the current access key and scene',
   'agent.mcp.tool.boot.project': 'Current project slug',
   'agent.mcp.tool.boot.deviceKey': 'Current device identifier',
   'agent.mcp.tool.boot.env': 'Temporary environment focus override, e.g. mac, win, linux',
   'agent.mcp.tool.boot.realm':
-    'Temporary realm focus override (affects boot focus only; never widens API key authorization)',
+    'Temporary realm focus override (affects boot focus only; never widens access key authorization)',
   'agent.mcp.tool.boot.runtime':
     'Temporary client identifier override (custom client names supported)',
 
@@ -146,7 +146,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.search.env':
     'Environment filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode), e.g. mac, win, linux',
   'agent.mcp.tool.search.realm':
-    'Realm filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode; never widens API key authorization)',
+    'Realm filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode; never widens access key authorization)',
   'agent.mcp.tool.search.project':
     'Project filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
   'agent.mcp.tool.search.runtime':
@@ -244,5 +244,5 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
 
   'agent.mcp.tool.listCredentials.desc':
-    'List credential slugs, kinds, available field names (marked plain/secret), and descriptions permitted for this API key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
+    'List credential slugs, tags, available field names (marked plain/secret), allowed realms, and descriptions accessible to this access key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

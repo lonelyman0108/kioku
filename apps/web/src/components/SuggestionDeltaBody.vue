@@ -232,7 +232,7 @@ defineExpose({
         <span class="boot-state-detail tabular-nums">{{ bootCurrentDetail }}</span>
       </div>
       <div class="boot-arrow-mid" aria-hidden="true">
-        <UIcon :name="icons.inherits" class="k-icon-16" aria-hidden="true" />
+        <UIcon :name="icons.arrowRight" class="k-icon-16" aria-hidden="true" />
       </div>
       <div class="k-card boot-state-col is-target">
         <span class="boot-state-kicker">{{ t('organize.card.afterChange') }}</span>
@@ -332,7 +332,7 @@ defineExpose({
         {{ baseEntry.title }}
       </span>
       <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
-      <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
+      <span v-if="effectiveBootMode(baseEntry) !== 'none'" class="k-tag is-neutral">
         <UIcon
           :name="bootModeIcons[effectiveBootMode(baseEntry)]"
           class="k-icon-11"
@@ -413,7 +413,7 @@ defineExpose({
         <UIcon :name="bootModeIcons[currentBootMode]" class="k-icon-13" aria-hidden="true" />
         <span>{{ bootModeLabels[currentBootMode] }}</span>
       </span>
-      <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+      <UIcon :name="icons.arrowRight" class="k-icon-13 compare-arrow" aria-hidden="true" />
       <span class="k-compare-new compare-mode">
         <UIcon
           :name="bootModeIcons[suggestion.proposedBootMode]"

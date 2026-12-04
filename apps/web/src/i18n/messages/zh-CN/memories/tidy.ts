@@ -56,7 +56,6 @@ export const zhCNMemoriesTidyMessages = {
   'memories.tidy.proposedSummaryLabel': '建议现行概要',
   'memories.tidy.clearSummaryLabel': '将清空现行概要',
   'memories.tidy.compareTopicsLabel': '主题收敛',
-  'memories.tidy.listSep': '、',
   'memories.tidy.topicsUnset': '未设主题',
   'memories.tidy.topicsCleared': '清空主题',
   'memories.tidy.proposedRecallCueLabel': '建议召回时机',

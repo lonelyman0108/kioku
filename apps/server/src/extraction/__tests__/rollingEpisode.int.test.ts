@@ -107,8 +107,6 @@ describe.skipIf(!testDatabaseUrl)('源头去重、跨场域安全拆组与同 Se
         jobId: null,
         runId: null,
       }),
-      isDreamRunning: async () => false,
-      enqueueCleanup: async () => true,
     }
     const deps: Deps = {
       db: database.db,

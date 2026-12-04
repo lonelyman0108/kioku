@@ -117,20 +117,20 @@ export function formatRows(
   })
 }
 
-export type StrataLine = string | { divider: true }
+export type BoxLine = string | { divider: true }
 
-export interface StrataBoxOptions {
+export interface BoxOptions {
   stream?: Pick<OutputStream, 'isTTY' | 'columns'>
   env?: NodeJS.ProcessEnv
   width?: number
   badge?: string
 }
 
-// 地层风直角细线框：┌ ─ ┐ │ └ ─ ┘
-export function renderStrataBox(
+// 直角细线框：┌ ─ ┐ │ └ ─ ┘
+export function renderBox(
   title: string,
-  lines: readonly StrataLine[],
-  options: StrataBoxOptions = {},
+  lines: readonly BoxLine[],
+  options: BoxOptions = {},
 ): string {
   const { stream, env } = options
   const badgeSuffix = options.badge ? ` ${options.badge} ─` : ''

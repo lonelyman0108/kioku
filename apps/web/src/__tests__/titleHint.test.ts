@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { entryFieldLabel, eventTypeLabels, formatActorLabel, resolveActorDisplay } from '../labels'
+import { entryFieldLabel, eventTypeLabels, resolveActorDisplay } from '../labels'
 import { analyzeTitleHint, appendExtractedChangeNote } from '../titleHint'
 
 describe('标题非阻断轻提示与拆出', () => {
@@ -78,12 +78,12 @@ describe('操作来源与事件中文映射', () => {
     expect(dirtyMeta.label).toBe('Codex')
     expect(dirtyMeta.label).not.toContain('key:')
 
-    expect(formatActorLabel('console')).toBe('本人 · 控制台')
+    expect(resolveActorDisplay('console').label).toBe('本人 · 控制台')
     expect(resolveActorDisplay('console').group).toBe('self')
-    expect(formatActorLabel('dream')).toBe('后台整理')
+    expect(resolveActorDisplay('dream').label).toBe('后台整理')
     expect(resolveActorDisplay('dream').group).toBe('dream')
-    expect(formatActorLabel('extraction')).toBe('自动摘要')
-    expect(formatActorLabel('hygiene:sweep')).toBe('结构检查')
-    expect(formatActorLabel('import:lore')).toBe('数据导入（Lore）')
+    expect(resolveActorDisplay('extraction').label).toBe('自动摘要')
+    expect(resolveActorDisplay('hygiene:sweep').label).toBe('结构检查')
+    expect(resolveActorDisplay('import:lore').label).toBe('数据导入（Lore）')
   })
 })

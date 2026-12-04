@@ -63,8 +63,6 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
           jobId: 'run-1',
           runId: 'run-1',
         }),
-        isDreamRunning: async () => false,
-        enqueueCleanup: async () => true,
       },
     })
     const { cookie } = await createOwnerSession(database)

@@ -15,7 +15,6 @@ import {
   resolveSettingsSection,
   routes,
   SETTINGS_SECTIONS,
-  SETTINGS_TABS,
   settingsRoute,
   setupLost,
 } from '../routes'
@@ -52,7 +51,6 @@ describe('路由表与地址辅助函数', () => {
   it('全部路由不包含旧版记忆圈前缀，设置页兼容旧路径并支持八子视图直达', () => {
     const paths = routes.flatMap((r) => [r.path, ...(r.children ?? []).map((c) => c.path)])
     expect(paths.some((p) => p.includes('circle') || p.includes('space'))).toBe(false)
-    expect(SETTINGS_TABS).toEqual(['keys', 'models', 'account'])
     expect(SETTINGS_SECTIONS).toEqual([
       'keys',
       'models',

@@ -185,25 +185,13 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(nonCipherColumns).not.toContain('DbPasswordSecret99')
     const initialCiphertextHex = dbRow!.ciphertext.toString('hex')
 
-    // 1) scope='plain' 仅返回 secret=false 字段，绝不泄露机密字段
+    // 1) 已废弃的 scope='plain' 拒绝并返回 400
     const plainRes = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({ scope: 'plain' }),
     })
-    expect(plainRes.status).toBe(200)
-    expect(plainRes.headers.get('cache-control')).toContain('no-store')
-    const plainRaw = await plainRes.text()
-    expect(plainRaw).not.toContain('DbPasswordSecret99')
-    expect(plainRaw).not.toContain('postgres://')
-    const plainParsed = RevealCredentialResponse.parse(JSON.parse(plainRaw))
-    expect(plainParsed.value).toBeUndefined()
-    expect(plainParsed.fields).toEqual({
-      host: 'pg.prod.internal',
-      port: '5432',
-      database: 'orders',
-      username: 'svc_app',
-    })
+    expect(plainRes.status).toBe(400)
 
     // 2) 指定单字段 reveal 仅返回目标字段，缺失或原型链字段返回 404
     const singleRes = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
@@ -229,7 +217,7 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     const typoReveal = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
-      body: JSON.stringify({ scpoe: 'plain' }),
+      body: JSON.stringify({ scpoe: 'all' }),
     })
     expect(typoReveal.status).toBe(400)
 
@@ -348,17 +336,20 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(clearToPlainHost.status).toBe(200)
     const clearedMeta = CredentialMeta.parse(await clearToPlainHost.json())
     expect(clearedMeta.primaryField).toBe('host')
-    expect(clearedMeta.fieldMeta).toEqual([{ name: 'host', label: '主机', secret: false }])
-    const plainAfterClear = RevealCredentialResponse.parse(
+    expect(clearedMeta.fieldMeta).toEqual([{ name: 'host', secret: false }])
+    const hostAfterClear = RevealCredentialResponse.parse(
       await (
         await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
           method: 'POST',
           headers: consoleHeaders(cookie, true),
-          body: JSON.stringify({ scope: 'plain' }),
+          body: JSON.stringify({ scope: 'all' }),
         })
       ).json(),
     )
-    expect(plainAfterClear).toEqual({ fields: { host: 'pg.prod.internal' } })
+    expect(hostAfterClear).toEqual({
+      value: 'pg.prod.internal',
+      fields: { host: 'pg.prod.internal' },
+    })
   })
 
   it('POST /v1/credentials/resolve 严格校验 #field 拒绝静默回退，且兼容裸 slug、独立复合凭据与老密文', async () => {
@@ -512,18 +503,6 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       })
       expect(badRes.status).toBe(404)
     }
-
-    // 老迁移行（field_meta=[]）在 scope='plain' 下 fail-closed 不返回任何值
-    const legacyPlain = RevealCredentialResponse.parse(
-      await (
-        await app.request(`/v1/console/credentials/${legacyId}/reveal`, {
-          method: 'POST',
-          headers: consoleHeaders(cookie, true),
-          body: JSON.stringify({ scope: 'plain' }),
-        })
-      ).json(),
-    )
-    expect(legacyPlain).toEqual({ fields: {} })
 
     // workKey 请求未标场域的 root-vault：fail-closed 返回 404
     const failClosed = await app.request('/v1/credentials/resolve', {

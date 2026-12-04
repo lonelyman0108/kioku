@@ -91,21 +91,21 @@ const open = defineModel<boolean>('open', { default: false })
       <div v-if="showTitleCompare && oldTitle !== null" class="k-compare-strip title-compare">
         <span class="compare-label">{{ titleCompareLabel }}</span>
         <span class="k-compare-old">{{ oldTitle }}</span>
-        <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+        <UIcon :name="icons.arrowRight" class="k-icon-13 compare-arrow" aria-hidden="true" />
         <span class="k-compare-new">{{ proposedTitle }}</span>
       </div>
 
       <div v-if="showTopicsCompare" class="k-compare-strip title-compare">
         <span class="compare-label">{{ t('organize.card.topicsCompare') }}</span>
         <span class="k-compare-old">{{ topicsOld }}</span>
-        <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+        <UIcon :name="icons.arrowRight" class="k-icon-13 compare-arrow" aria-hidden="true" />
         <span class="k-compare-new">{{ topicsNew }}</span>
       </div>
 
       <div v-if="showSummaryClear" class="k-compare-strip title-compare">
         <span class="compare-label">{{ t('organize.card.summaryLabel') }}</span>
         <span class="k-compare-old">{{ oldSummary }}</span>
-        <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+        <UIcon :name="icons.arrowRight" class="k-icon-13 compare-arrow" aria-hidden="true" />
         <span class="k-compare-new">{{ t('organize.card.cleared') }}</span>
       </div>
       <div v-else-if="showSummaryPreview" class="k-callout summary-preview">
@@ -126,7 +126,7 @@ const open = defineModel<boolean>('open', { default: false })
       <div v-if="showBootModeCompare && proposedBootMode" class="k-compare-strip title-compare">
         <span class="compare-label">{{ t('organize.card.bootModeLabel') }}</span>
         <span class="k-compare-old">{{ bootModeLabels[currentBootMode] }}</span>
-        <UIcon :name="icons.inherits" class="k-icon-13 compare-arrow" aria-hidden="true" />
+        <UIcon :name="icons.arrowRight" class="k-icon-13 compare-arrow" aria-hidden="true" />
         <span class="k-compare-new">{{ bootModeLabels[proposedBootMode] }}</span>
       </div>
 

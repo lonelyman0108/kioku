@@ -1,7 +1,7 @@
 import type { zhCNAgentPromptMessages } from '../../zh-CN/agent/prompts'
 
 const EPISODE_NO_SECRET_RULE =
-  '- Never fabricate facts and never write plaintext passwords, API keys, or tokens; preserve {{cred:...}} placeholders verbatim.'
+  '- Never fabricate facts and never write plaintext passwords, API keys, or tokens; preserve {{cred:...}} placeholders verbatim in summary.'
 const EPISODE_SINGLE_HOST_RULE =
   '- When covering single-machine settings, local paths, ports, LAN IPs, hardware quirks, or host-specific flags, explicitly state the device, host, or preconditions in title, summary, and facts; never generalize them into OS-wide or global rules.'
 const DREAM_SINGLE_HOST_RULE =
@@ -24,7 +24,7 @@ export const enAgentPromptMessages = {
     'Rules:',
     '- If the conversation is only small talk, trivial testing, or has no useful takeaways or signals, return {"title":"","summary":"","facts":[],"directives":[]}.',
     '- directives must only capture reusable, cross-task workflow preferences, conventions, or corrections explicitly stated by the user (e.g. "Split PRs by concern and clean up branches after merge", "Push company repos directly to the dev branch without opening PRs"); never record one-off task commands (e.g. "fix this error", "widen this button").',
-    '- facts must only capture newly verified environment settings, ports, constraints, root causes, or architectural decisions; keep each item concise (<= 120 chars), factual, and free of chatter.',
+    '- facts must only capture newly verified environment settings, ports, constraints, root causes, or architectural decisions; keep each item concise (<= 80 chars), factual, and free of chatter.',
     EPISODE_NO_SECRET_RULE,
     EPISODE_SINGLE_HOST_RULE,
     '- Keep summary concise (<= 500 chars) and factual.',
@@ -76,7 +76,7 @@ export const enAgentPromptMessages = {
     '- Never fabricate passwords, API keys, or tokens; preserve every existing [[m-xxxxxx]] wiki link and {{cred:...}} placeholder intact.',
     `- ${BARE_WIKI_LINK_RULE}`,
     '- Every target_short_ids and links[].target_short_id MUST come from the provided list below.',
-    '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] only when intentionally broadening across projects, environments, or clients (NEVER broaden realms).',
+    '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] ONLY in distill_episode when intentionally broadening across projects, environments, or clients (empty [] is ignored in update/merge_duplicates, and NEVER broaden realms).',
     '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section","masked_snippet":"short masked preview keeping at most first 3 chars"}]; omit otherwise.',
     '- NEVER echo raw plaintext secrets or keys in secret_warnings; always mask them or name only the section.',
     '- Restrain single-session preferences: for a single session summary that contains only directives without new facts and does not supersede any existing formal memory, do not rush to distill_episode on its own; let cross-session habit clustering confirm recurrence first.',
@@ -110,7 +110,7 @@ export const enAgentPromptMessages = {
 
   'agent.prompt.episodeReconcileSystem': [
     'You are the Kioku session summary reconciler. Given a recent session summary (episode) and the most relevant existing formal memories (prioritizing pinned ones), decide:',
-    '1. Did new conclusions in this session supersede, correct, or supplement an existing formal memory? If so, prefer "update" on that formal memory (optionally with source_short_id referencing the episode short ID) and preserve all existing [[m-xxxxxx]] links and {{cred:...}} placeholders.',
+    '1. Did new conclusions in this session supersede, correct, or supplement an existing formal memory? If so, prefer "update" on that formal memory (MUST include source_short_id referencing the episode short ID) and preserve all existing [[m-xxxxxx]] links and {{cred:...}} placeholders.',
     '2. If the summary contains standalone lasting knowledge that does not belong inside any existing memory, output "distill_episode" to create a new formal memory; pass projects: [] for cross-project rules (or envs: [] for cross-env, NEVER widen realms), and attach proposed_boot_mode: "full" only for concise high-frequency core workflow rules (omit or use "none" otherwise).',
     '3. If the summary is only a one-off debugging session that does not alter existing memories, output {"suggestions":[]}.',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
@@ -150,10 +150,10 @@ export const enAgentPromptMessages = {
     'If the title is clean, summary is already solid, content and summary have no redundant history logs or transition phrasing, topics are already concise (<=5 clean tags), and recall cue is clear, output {"needed":false} directly.',
     '',
     'Mandatory rules:',
-    '1. title: concise noun-phrase topic name, ideally <=60 chars (never >80 chars), removing dates, parenthetical changelogs, PR/commit numbers, and transient status.',
+    '1. title: concise noun-phrase topic name, ideally <=32 chars (never >80 chars), removing dates, parenthetical changelogs, PR/commit numbers, and transient status.',
     '2. summary: 1-2 sentences (<=300 chars) stating what is true right now, without change history or migration transition phrasing, for boot indexes and search previews.',
     '3. content (optional, key boundary):',
-    '   - If content is already well-structured and complete and only title, summary, topics, recall cue, or scope need adjustment, omit content or set it to null; NEVER echo the full text verbatim (leave archived_notes as []).',
+    '   - If content is already well-structured and complete and only title, summary, topics, or recall cue need adjustment, omit content or set it to null; NEVER echo the full text verbatim (leave archived_notes as []).',
     '   - Output content only when fixing duplicate headings, stripping redundant changelogs or transition phrasing, or reorganizing messy structure; never repeat # <title> on the first line, and use clear ## level-2 sections (e.g. current rules/config, key constraints and rationale).',
     '   - Preserve ALL active configurations, ports, addresses, rules, and anti-pitfall rationales — never delete reasons that prevent future regressions.',
     `   - ${EVERGREEN_CONTENT_RULE} Strip retired components, deprecated workflows, dated migration/debugging logs, and any such residual transition wording from both content and summary so only current conclusions remain; sink superseded approaches and change reasons into concise entries in archived_notes (preserving dates) or change_summary.`,
@@ -237,7 +237,7 @@ export const enAgentPromptMessages = {
   'agent.prompt.tidyTopicsHeading':
     '## Frequent Library Topics (prefer reusing stable existing tags instead of inventing synonyms)\n{topics}',
   'agent.prompt.tidyTargetHeading':
-    '## Memory to Tidy (if content is already clean and complete and only title, summary, topics, recall cue, or scope need updates, omit content or set it to null; never echo full text verbatim)',
+    '## Memory to Tidy (if content is already clean and complete and only title, summary, topics, or recall cue need updates, omit content or set it to null; never echo full text verbatim)',
   'agent.prompt.semanticRepairHeading': '## Repair Instructions (Re-output Complete Valid JSON)',
 
   'agent.prompt.reconcileSourceTruncated': ' (content truncated)',
@@ -300,7 +300,8 @@ export const enAgentPromptMessages = {
     `8. Both patch.text and newEntry.content must follow evergreen rules: ${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
   'agent.prompt.captureTagPreferred': 'user-selected target',
-  'agent.prompt.captureTagPinned': 'pinned',
+  'agent.prompt.captureTagPinFull': 'full pinned',
+  'agent.prompt.captureTagPinIndex': 'index pinned',
   'agent.prompt.captureTagProjects': 'projects={projects}',
   'agent.prompt.captureTagTopics': 'topics={topics}',
   'agent.prompt.captureTagScore': 'score={score}',

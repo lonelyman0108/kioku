@@ -13,9 +13,6 @@ import { activeLocale, t, type WebMessageKey } from './i18n'
 import UnavailablePage from './pages/UnavailablePage.vue'
 import { retryTarget } from './unavailable'
 
-export const SETTINGS_TABS = ['keys', 'models', 'account'] as const
-export type SettingsTab = (typeof SETTINGS_TABS)[number]
-
 export const SETTINGS_SECTIONS = [
   'keys',
   'models',
@@ -28,7 +25,7 @@ export const SETTINGS_SECTIONS = [
 ] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 export type SettingsLegacySection = 'embed' | 'chat'
-export type SettingsRouteTarget = SettingsTab | SettingsSection | SettingsLegacySection
+export type SettingsRouteTarget = SettingsSection | SettingsLegacySection
 
 function normalizeRouteToken(raw: unknown): string | null {
   if (Array.isArray(raw)) return typeof raw[0] === 'string' ? raw[0].trim().toLowerCase() : null

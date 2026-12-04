@@ -6,7 +6,6 @@ export const zhCNOrganizeInboxMessages = {
   'organize.status.neverRun': '尚未运行',
 
   'organize.trigger.scheduled': '定时',
-  'organize.trigger.manual': '手动',
 
   'organize.actions.hygieneCheck': '结构检查',
   'organize.actions.goToRouting': '前往功能选用',

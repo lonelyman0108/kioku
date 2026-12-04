@@ -52,7 +52,6 @@ export const zhTWCommonBaseMessages = {
   'route.memories': '記憶',
   'route.organize': '整理',
   'route.credentials': '憑證',
-  'route.settings': '設定',
   'route.settings.keys': '終端與金鑰',
   'route.settings.models': '模型庫',
   'route.settings.routing': '功能選用',

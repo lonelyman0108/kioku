@@ -39,7 +39,7 @@ import {
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { validateCatalogReferences } from './catalogValidation'
-import { clearReasoningFallbackCache, type ModelCallTelemetryEvent } from './client'
+import { clearModelCompatibilityCaches, type ModelCallTelemetryEvent } from './client'
 import { getModelCallRecorder, type ModelCallRecorder } from './telemetry'
 
 export { validateCatalogReferences } from './catalogValidation'
@@ -445,7 +445,10 @@ export function synthesizeCatalogFromLegacy(
   return { providers, bindings }
 }
 
-function catalogFromRows(rows: readonly { key: string; value: unknown }[]): StoredModelCatalog {
+function catalogFromRows(
+  rows: readonly { key: string; value: unknown }[],
+  locale: Locale = DEFAULT_LOCALE,
+): StoredModelCatalog {
   const byKey = new Map(rows.map((r) => [r.key, r.value]))
   if (byKey.has(MODEL_PROVIDERS_SETTING_KEY)) {
     return {
@@ -456,7 +459,7 @@ function catalogFromRows(rows: readonly { key: string; value: unknown }[]): Stor
   const legacyEmbedding = parseStoredEndpoint(byKey.get(EMBEDDING_SETTING_KEY))
   const legacyChat = parseStoredEndpoint(byKey.get(CHAT_LLM_SETTING_KEY))
   if (legacyEmbedding || legacyChat) {
-    return synthesizeCatalogFromLegacy(legacyEmbedding, legacyChat)
+    return synthesizeCatalogFromLegacy(legacyEmbedding, legacyChat, locale)
   }
   return {
     providers: [],
@@ -464,12 +467,15 @@ function catalogFromRows(rows: readonly { key: string; value: unknown }[]): Stor
   }
 }
 
-export async function loadModelCatalog(db: Db | Tx): Promise<StoredModelCatalog> {
+export async function loadModelCatalog(
+  db: Db | Tx,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<StoredModelCatalog> {
   const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
     .where(inArray(settings.key, [...ALL_MODEL_SETTING_KEYS]))
-  return catalogFromRows(rows)
+  return catalogFromRows(rows, locale)
 }
 
 export function resolveCatalogSlot(
@@ -575,7 +581,10 @@ function cleanProviderModels(models: readonly ProviderModelItem[]): ProviderMode
   })
 }
 
-async function lockAndLoadCatalog(tx: Tx): Promise<StoredModelCatalog> {
+async function lockAndLoadCatalog(
+  tx: Tx,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<StoredModelCatalog> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${MODEL_CATALOG_LOCK_KEY}))`)
   const rows = await tx
     .select({ key: settings.key, value: settings.value })
@@ -583,7 +592,7 @@ async function lockAndLoadCatalog(tx: Tx): Promise<StoredModelCatalog> {
     .where(inArray(settings.key, [...ALL_MODEL_SETTING_KEYS]))
     .orderBy(asc(settings.key))
     .for('update')
-  return catalogFromRows(rows)
+  return catalogFromRows(rows, locale)
 }
 
 async function persistCatalogAndCleanupLegacy(
@@ -617,7 +626,7 @@ export async function saveModelCatalog(
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<SaveModelCatalogResult> {
   const result = await db.transaction(async (tx) => {
-    const previous = await lockAndLoadCatalog(tx)
+    const previous = await lockAndLoadCatalog(tx, locale)
     const prevById = new Map(previous.providers.map((p) => [p.id, p]))
 
     const nextProviders: StoredModelProvider[] =
@@ -685,7 +694,7 @@ export async function saveModelCatalog(
     }
   })
 
-  clearReasoningFallbackCache()
+  clearModelCompatibilityCaches()
   return result
 }
 
@@ -701,7 +710,7 @@ export async function loadResolvedModelForSlot(
   recorder?: ModelCallRecorder | null,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<ResolvedModelEndpoint | null> {
-  const catalog = await loadModelCatalog(db)
+  const catalog = await loadModelCatalog(db, locale)
   const resolved = resolveCatalogSlot(catalog, slot)
   if (!resolved || !resolved.enabled) return null
   const apiKey = resolved.provider.apiKey
@@ -731,7 +740,7 @@ export async function loadResolvedChatSlots(
   recorder?: ModelCallRecorder | null,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<ChatModelConnections> {
-  const catalog = await loadModelCatalog(db)
+  const catalog = await loadModelCatalog(db, locale)
   const activeRecorder = recorder !== undefined ? recorder : getModelCallRecorder(db)
   const decryptedByProvider = new Map<string, string | null>()
   const openForProvider = (provider: StoredModelProvider): string | null => {
@@ -771,7 +780,7 @@ export async function loadSavedProviderApiKey(
   requestBaseUrl: string,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<string | null> {
-  const catalog = await loadModelCatalog(db)
+  const catalog = await loadModelCatalog(db, locale)
   const provider = catalog.providers.find((p) => p.id === providerId)
   if (!provider) return null
   if (!isSameOrigin(requestBaseUrl, provider.baseUrl)) {
@@ -1107,19 +1116,6 @@ export async function loadTidyCheckedVersions(db: Db | Tx): Promise<Record<strin
     .where(eq(settings.key, TIDY_CHECKED_SETTING_KEY))
     .limit(1)
   return parseTidyCheckedVersions(row?.value)
-}
-
-export async function saveTidyCheckedVersions(
-  db: Db | Tx,
-  versions: Record<string, number>,
-): Promise<void> {
-  await db
-    .insert(settings)
-    .values({ key: TIDY_CHECKED_SETTING_KEY, value: versions, updatedAt: sql`now()` })
-    .onConflictDoUpdate({
-      target: settings.key,
-      set: { value: versions, updatedAt: sql`now()` },
-    })
 }
 
 // 在行锁保护下将批量规范新登记水位按单调最大值合并落库，并仅清理显式指定且不在本次更新集内的失效键

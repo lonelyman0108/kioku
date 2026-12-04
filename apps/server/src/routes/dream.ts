@@ -49,8 +49,8 @@ const inboxRoute = createRoute({
   method: 'get',
   path: '/console/inbox',
   tags: ['dream'],
-  summary: '获取待处理的整理建议列表及最近整理状态',
-  responses: { 200: jsonResponse('待处理建议', InboxResponse), ...errors },
+  summary: '获取待确认的整理建议列表及最近整理状态',
+  responses: { 200: jsonResponse('待确认建议', InboxResponse), ...errors },
 })
 
 const applyRoute = createRoute({
@@ -93,7 +93,7 @@ const reviseRoute = createRoute({
   method: 'post',
   path: '/console/inbox/{id}/revise',
   tags: ['dream'],
-  summary: '按单句说明无状态修订一条待处理整理建议草稿，并返回最新基线版本号供编辑提交校验',
+  summary: '按单句说明无状态修订一条待确认整理建议草稿，并返回最新基线版本号供编辑提交校验',
   request: { params: SuggestionParams, body: jsonBody(ReviseSuggestionRequest) },
   responses: { 200: jsonResponse('修订后的建议草稿', ReviseSuggestionResponse), ...errors },
 })
@@ -232,12 +232,8 @@ export function dreamRoutes(deps: Deps, entries: EntryService) {
   return router()
     .openapi(inboxRoute, async (c) => {
       const snapshot = deps.jobs?.getDreamQueueSnapshot?.()
-      const running = snapshot ? snapshot.running : ((await deps.jobs?.isDreamRunning()) ?? false)
-      const progress = snapshot
-        ? snapshot.progress
-        : running
-          ? ((await deps.jobs?.getDreamProgress?.()) ?? null)
-          : null
+      const running = snapshot?.running ?? false
+      const progress = snapshot?.progress ?? null
       const runtime = snapshot
         ? {
             activeJobId: snapshot.activeJobId,

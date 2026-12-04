@@ -377,22 +377,6 @@ export function filterVisibleHistory(
   return items.filter((item) => isAfterWatermark(item.finishedAt, clearedBefore))
 }
 
-export function countUnreadFailures(
-  items: readonly TaskHistoryItem[],
-  clearedBefore: string | null,
-  ackErrorAt: string | null,
-  dismissedKeys?: ReadonlySet<string>,
-): number {
-  let count = 0
-  for (const item of items) {
-    if (!isActiveTaskIssue(item, dismissedKeys)) continue
-    if (!isAfterWatermark(item.finishedAt, clearedBefore)) continue
-    if (!isAfterWatermark(item.finishedAt, ackErrorAt)) continue
-    count++
-  }
-  return count
-}
-
 export function latestFailedTimestamp(
   items: readonly TaskHistoryItem[],
   dismissedKeys?: ReadonlySet<string>,

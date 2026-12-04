@@ -91,7 +91,6 @@ export const MODEL_USAGE_GRANULARITIES = ['hour', 'day'] as const
 export const ModelUsageGranularity = z.enum(MODEL_USAGE_GRANULARITIES)
 export type ModelUsageGranularity = z.infer<typeof ModelUsageGranularity>
 
-export const MODEL_USAGE_RETENTION_DAYS = [7, 30, 90] as const
 export const ModelUsageRetentionDays = z.union([z.literal(7), z.literal(30), z.literal(90)])
 export type ModelUsageRetentionDays = z.infer<typeof ModelUsageRetentionDays>
 

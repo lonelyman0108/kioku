@@ -17,7 +17,7 @@ export const queryClient = new QueryClient({
 })
 
 // 一样读取的状态，ReadFailureNote 按它写错误、给重试、转圈，有没有读到过内容看 data。
-// TanStack Query 的返回值就是这个形状；不是查询的读取（记忆目录的根节点）也照这个形状给
+// TanStack Query 的返回值就是这个形状；其他非查询读取状态也照这个形状给
 export interface ReadState {
   data: { readonly value: unknown }
   error: { readonly value: unknown }

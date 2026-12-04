@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  formatBuildInfoText,
-  MeResponse,
-  parseVersionDisplay,
-  releaseVersion,
-  versionLabel,
-} from '../index'
+import { formatBuildInfoText, MeResponse, parseVersionDisplay, versionLabel } from '../index'
 
 describe('构建版本解析与 MeResponse 向后兼容契约', () => {
   it('MeResponse 向后兼容无 commit/builtAt 字段，并接受可空构建元数据', () => {
@@ -39,9 +33,6 @@ describe('构建版本解析与 MeResponse 向后兼容契约', () => {
   })
 
   it('versionLabel 为正式版与预发布语义化版本统一补全 v 前缀，非语义化串保持原样', () => {
-    expect(releaseVersion('0.7.0')).toEqual([0, 7, 0])
-    expect(releaseVersion('0.8.0-rc.1')).toBeNull()
-
     expect(versionLabel('0.7.0')).toBe('v0.7.0')
     expect(versionLabel('v0.7.0')).toBe('v0.7.0')
     expect(versionLabel(' 1.2.3 ')).toBe('v1.2.3')

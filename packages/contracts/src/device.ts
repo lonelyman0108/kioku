@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { AllowedRealms, CompatRuntimeFamily, KeyName, RuntimeFamily } from './auth'
 import { SceneSlugList } from './entries'
 
-// 浏览器设备授权：命令行发起申请，在管理界面一键确认并按终端透镜签发访问密钥
+// 浏览器设备授权：命令行发起申请，在管理界面确认场域边界与权限配置后惰性签发访问密钥
 export const DEVICE_GRANT_TTL_SECONDS = 600
 export const DEVICE_POLL_INTERVAL_SECONDS = 3
 
@@ -74,8 +74,6 @@ export const DeviceAuthorizeResponse = z.object({
   interval: z.number().int(),
 })
 export type DeviceAuthorizeResponse = z.infer<typeof DeviceAuthorizeResponse>
-export const DeviceAuthorization = DeviceAuthorizeResponse
-export type DeviceAuthorization = DeviceAuthorizeResponse
 
 export const DeviceTokenRequest = z.object({
   deviceCode: z.string().min(1).max(128),
@@ -99,11 +97,6 @@ export const DeviceIssuedKey = z.discriminatedUnion('status', [
   z.object({
     runtimeFamily: RuntimeFamily,
     status: z.literal('skipped'),
-  }),
-  z.object({
-    runtimeFamily: RuntimeFamily,
-    status: z.literal('denied'),
-    reason: z.string(),
   }),
 ])
 export type DeviceIssuedKey = z.infer<typeof DeviceIssuedKey>

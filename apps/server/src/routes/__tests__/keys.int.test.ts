@@ -34,7 +34,7 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
     await database.close()
   })
 
-  it('支持签发、更新透镜、轮换（旧密钥即刻吊销、新密钥继承配置）、吊销与 whoami', async () => {
+  it('支持签发、更新场域与场景配置、轮换（旧密钥即刻吊销、新密钥继承配置）、吊销与 whoami', async () => {
     const app = createTestApp(database, { masterKey: testMasterKey() })
     const { cookie } = await createOwnerSession(database)
 
@@ -60,7 +60,7 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
     expect(issued.item.allowedRealms).toEqual(['work'])
     expect(issued.item.focusRealms).toEqual(['work'])
 
-    // GET /v1/whoami 返回透镜与 primaryCircle 兼容垫片
+    // GET /v1/whoami 返回访问密钥场域与场景配置及 primaryCircle 兼容垫片
     const whoamiRes = await app.request('/v1/whoami', {
       headers: { authorization: `Bearer ${issued.key}` },
     })
@@ -88,7 +88,7 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
     expect(updated.name).toBe('Office Mac Renamed')
     expect(updated.canWrite).toBe(false)
 
-    // POST rotate：吊销旧密钥并继承原透镜签发新密钥
+    // POST rotate：吊销旧密钥并继承原场域与场景配置签发新密钥
     const rotateRes = await app.request(`/v1/console/keys/${issued.item.id}/rotate`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
