@@ -370,6 +370,9 @@ export const zhCNApiMessages = {
   'transfer.mdMetaDisclosure': '召回时机：{text}',
   'transfer.mdMetaValidTo': '有效期至：{date}',
 
+  'recall.exactQueryEmpty': '精确检索的查询词不能为空',
+  'recall.exactQueryTooShort': '精确检索的纯 ASCII 查询词至少需要 2 个字符',
+
   'runtime.setupCodeSource': '（来自 KIOKU_SETUP_CODE）',
   'runtime.setupCodeBanner':
     '==================== Kioku 初始化码：{code} {source}====================',

@@ -3,9 +3,16 @@ import { z } from 'zod'
 import { BootMode, EntryKind, SceneSlug } from './entries'
 import { ShortId } from './links'
 
-export const RECALL_VIAS = ['semantic', 'fulltext', 'link'] as const
+export const RECALL_VIAS = ['semantic', 'fulltext', 'link', 'exact'] as const
 export const RecallVia = z.enum(RECALL_VIAS).meta({ id: 'RecallVia' })
 export type RecallVia = z.infer<typeof RecallVia>
+
+export const RECALL_MODES = ['hybrid', 'exact'] as const
+export const RecallMode = z.enum(RECALL_MODES).meta({ id: 'RecallMode' })
+export type RecallMode = z.infer<typeof RecallMode>
+
+export const RECALL_LIMIT_MAX = 50
+export const RECALL_EXACT_OFFSET_MAX = 5_000
 
 // 客户端当前所在项目与设备信息
 export const LifecycleProject = z
@@ -182,7 +189,9 @@ export type BootResponse = z.infer<typeof BootResponse>
 export const RecallRequest = z
   .object({
     query: z.string().trim().min(1).max(4000),
-    limit: z.number().int().min(1).max(50).optional(),
+    mode: RecallMode.optional(),
+    limit: z.number().int().min(1).max(RECALL_LIMIT_MAX).optional(),
+    offset: z.number().int().min(0).max(RECALL_EXACT_OFFSET_MAX).optional(),
     env: SceneSlug.optional(),
     realm: SceneSlug.optional(),
     project: z.union([SceneSlug, LifecycleProject]).optional(),
@@ -210,6 +219,7 @@ export const RecallCandidate = z
     lastChangeSummary: z.string().nullable().optional(),
     charCount: z.number().int().nonnegative().optional(),
     linkRelation: z.string().nullable().optional(),
+    snippet: z.string().nullable().optional(),
     score: z.number(),
     via: z.array(RecallVia),
     cues: z.array(z.string()),
@@ -219,6 +229,9 @@ export type RecallCandidate = z.infer<typeof RecallCandidate>
 
 export const RecallResponse = z
   .object({
+    mode: RecallMode.optional(),
+    total: z.number().int().nonnegative().optional(),
+    offset: z.number().int().nonnegative().optional(),
     candidates: z.array(RecallCandidate),
   })
   .meta({ id: 'RecallResponse' })

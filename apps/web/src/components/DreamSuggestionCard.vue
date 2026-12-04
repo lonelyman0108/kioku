@@ -339,6 +339,8 @@ const effectiveScope = computed<SceneScopeValue>(() => {
   }
 })
 
+const baseBootMode = computed(() => (baseEntry.value ? effectiveBootMode(baseEntry.value) : 'none'))
+
 const effectiveTopics = computed<string[]>(() => {
   const s = props.suggestion
   const base = baseEntry.value
@@ -1501,13 +1503,9 @@ defineExpose({
                 />
                 <span>{{ dreamSyncStateLabels[syncState] }}</span>
               </span>
-              <span v-if="baseEntry?.isPinned" class="k-tag is-neutral">
-                <UIcon
-                  :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-                  class="k-icon-11"
-                  aria-hidden="true"
-                />
-                <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
+              <span v-if="baseBootMode !== 'none'" class="k-tag is-neutral">
+                <UIcon :name="bootModeIcons[baseBootMode]" class="k-icon-11" aria-hidden="true" />
+                <span>{{ bootModeLabels[baseBootMode] }}</span>
               </span>
             </div>
 
@@ -1864,13 +1862,9 @@ defineExpose({
           <UIcon :name="dreamSyncStateIcons[syncState]" class="k-icon-12" aria-hidden="true" />
           <span>{{ dreamSyncStateLabels[syncState] }}</span>
         </span>
-        <span v-if="baseEntry?.isPinned" class="k-tag is-neutral">
-          <UIcon
-            :name="bootModeIcons[effectiveBootMode(baseEntry)]"
-            class="k-icon-11"
-            aria-hidden="true"
-          />
-          <span>{{ bootModeLabels[effectiveBootMode(baseEntry)] }}</span>
+        <span v-if="baseBootMode !== 'none'" class="k-tag is-neutral">
+          <UIcon :name="bootModeIcons[baseBootMode]" class="k-icon-11" aria-hidden="true" />
+          <span>{{ bootModeLabels[baseBootMode] }}</span>
         </span>
       </div>
       <time

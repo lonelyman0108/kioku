@@ -332,7 +332,7 @@ defineExpose({
         {{ baseEntry.title }}
       </span>
       <span class="text-xs text-muted">{{ charCountText(baseEntry.content.length) }}</span>
-      <span v-if="baseEntry.isPinned" class="k-tag is-neutral">
+      <span v-if="effectiveBootMode(baseEntry) !== 'none'" class="k-tag is-neutral">
         <UIcon
           :name="bootModeIcons[effectiveBootMode(baseEntry)]"
           class="k-icon-11"

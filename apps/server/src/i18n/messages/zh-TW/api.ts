@@ -373,6 +373,9 @@ export const zhTWApiMessages = {
   'transfer.mdMetaDisclosure': '召回時機：{text}',
   'transfer.mdMetaValidTo': '有效期限至：{date}',
 
+  'recall.exactQueryEmpty': '精確檢索的查詢詞不可為空',
+  'recall.exactQueryTooShort': '精確檢索的純 ASCII 查詢詞至少需要 2 個字元',
+
   'runtime.setupCodeSource': '（來自 KIOKU_SETUP_CODE）',
   'runtime.setupCodeBanner':
     '==================== Kioku 初始化碼：{code} {source}====================',

@@ -15,6 +15,7 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.statDirtyTitles': 'Titles to tidy',
   'organize.hygiene.statAnomalies': 'Anomalies',
   'organize.hygiene.statBrokenLinks': 'Broken links',
+  'organize.hygiene.statUnresolvedLegacyRefs': 'Unresolved legacy refs',
   'organize.hygiene.countItems': '{count}',
   'organize.hygiene.cleanNoAutoFixTitle': 'No auto-fixes needed',
   'organize.hygiene.cleanAllGoodTitle': 'Memory structure looks clean',
@@ -43,4 +44,8 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.brokenTargetDeletedTitled': '"{title}" (deleted)',
   'organize.hygiene.brokenTargetDeletedId': 'Deleted target ({shortId})',
   'organize.hygiene.brokenTargetMissingId': 'Missing target ({shortId})',
+  'organize.hygiene.sectionUnresolvedLegacyRefs': 'Unresolved legacy references',
+  'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
+    'Legacy paths or non-short-ID references that could not be uniquely matched; open to replace with wiki links or remove',
+  'organize.hygiene.unresolvedLegacyRefsCount': '{count} unresolved',
 } as const satisfies Record<keyof typeof zhCNOrganizeHygieneMessages, string>

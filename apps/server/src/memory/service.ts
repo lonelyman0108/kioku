@@ -4,12 +4,10 @@ import {
   applyMarkdownSectionPatch,
   bootModeToPinned,
   buildSearchTags,
-  checkCaptureIntegrity,
   DEFAULT_LOCALE,
   deriveEntryTitle,
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
-  extractCredentialPlaceholders,
   extractMarkdownHeadings,
   extractTargetShortIds,
   hasEpisodeSignals,
@@ -112,6 +110,7 @@ import {
 } from '../models/store'
 import { recallEntries } from '../recall/recall'
 import { resolveActorMetaMap } from './actorMeta'
+import { removeEntryInTx, type RemoveEntryResult } from './deleteHelpers'
 import { markEpisodeDreamCheckedInDb, toEntryView, toListItem, toSnapshot } from './entryViews'
 import { localizedMemoryError, MemoryError } from './errors'
 import { loadConsoleCountsAndFacets } from './facets'
@@ -120,6 +119,13 @@ import {
   carryForwardDreamCheckedVersion,
   previewHygieneSweep as runHygieneSweepPreview,
 } from './hygieneSweep'
+import {
+  canInspectGlobalLinkLiveness,
+  checkContentIntegrityWithDb,
+  checkMergeIntegrityWithDb,
+  findRemovedShortIds,
+  loadLiveShortIds,
+} from './linkLiveness'
 import { loadEntryLinks, syncEntryLinks } from './links'
 import { insertWithAllocatedShortId, parseShortId } from './shortId'
 import {
@@ -747,6 +753,13 @@ export class EntryService {
         ])
       }
 
+      const removedLinks =
+        contentChanged && canInspectGlobalLinkLiveness(scope)
+          ? findRemovedShortIds(existing.content, updated.content)
+          : []
+      const liveShortIds = removedLinks.length
+        ? await loadLiveShortIds(tx, removedLinks)
+        : undefined
       const warnings = lintEntryHygiene(
         {
           title: updated.title,
@@ -759,6 +772,7 @@ export class EntryService {
           contentChanged,
           changeSummary: explicitChangeSummary,
           previousContent: existing.content,
+          ...(liveShortIds ? { liveShortIds } : {}),
         },
         locale,
       )
@@ -780,74 +794,20 @@ export class EntryService {
       changeSummary?: string | null
       locale?: Locale
     } = {},
-  ): Promise<void> {
+  ): Promise<RemoveEntryResult> {
     const locale = options.locale ?? DEFAULT_LOCALE
     if (options.permanent && scope.kind !== 'console') {
       throw localizedMemoryError(403, locale, 'memory.permanentDeleteConsoleOnly')
     }
-    await withTx(this.db, async (tx, now) => {
+    return withTx(this.db, async (tx, now) => {
       const existing = await this.findByIdOrTitle(tx, scope, idOrShortId, {
         includeDeleted: Boolean(options.permanent),
       })
-      if (!existing) throw localizedMemoryError(404, locale, 'memory.notFoundOrHidden')
-      assertEntryWriteAllowed(scope, existing.realms, locale)
-      if (options.expectedVersion !== undefined && existing.version !== options.expectedVersion) {
-        throw localizedMemoryError(
-          409,
-          locale,
-          'memory.versionConflictShort',
-          { version: existing.version },
-          'version_conflict',
-        )
-      }
-
-      if (options.permanent) {
-        const removed = await tx
-          .delete(entries)
-          .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
-          .returning({ id: entries.id })
-        if (!removed.length) {
-          throw localizedMemoryError(
-            409,
-            locale,
-            'memory.versionConflictModifiedOrDeleted',
-            undefined,
-            'version_conflict',
-          )
-        }
-        await rejectPendingSuggestionsReferencingDeletedEntries(tx, now, [existing.id])
-        return
-      }
-
-      const changeSummary = cleanOptionalText(options.changeSummary)
-      const [deleted] = await tx
-        .update(entries)
-        .set({
-          deletedAt: now,
-          updatedAt: now,
-          ...(changeSummary !== null ? { lastChangeSummary: changeSummary } : {}),
-          version: existing.version + 1,
-        })
-        .where(and(eq(entries.id, existing.id), eq(entries.version, existing.version)))
-        .returning()
-      if (!deleted) {
-        throw localizedMemoryError(
-          409,
-          locale,
-          'memory.versionConflictConcurrentRetry',
-          undefined,
-          'version_conflict',
-        )
-      }
-
-      await tx.delete(entryEmbeddings).where(eq(entryEmbeddings.entryId, existing.id))
-      await tx.insert(entryEvents).values({
-        entryId: deleted.id,
-        eventType: 'delete',
-        actor: actorLabel(scope),
-        changeSummary,
-        snapshot: toSnapshot(deleted),
-        createdAt: now,
+      return removeEntryInTx(tx, now, scope, existing, {
+        expectedVersion: options.expectedVersion,
+        permanent: options.permanent,
+        changeSummary: cleanOptionalText(options.changeSummary),
+        locale,
       })
     })
   }
@@ -1911,24 +1871,13 @@ export class EntryService {
       }
       const content = overrides.content ?? suggestion.proposedContent ?? keep.content
 
-      // 合并完整性强校验：确认合并后正文保留了全部被合并词条中的外部双链与凭据占位符并集
-      const mergedShortIds = new Set(targetRows.map((r) => r.shortId))
-      const requiredLinks = new Set<string>()
-      const requiredCreds = new Set<string>()
-      const credKey = (p: { slug: string; field: string | null }) =>
-        p.field ? `${p.slug}#${p.field}` : p.slug
-      for (const row of targetRows) {
-        for (const sid of extractTargetShortIds(row.content)) {
-          if (!mergedShortIds.has(sid)) requiredLinks.add(sid)
-        }
-        for (const cred of extractCredentialPlaceholders(row.content)) {
-          requiredCreds.add(credKey(cred))
-        }
-      }
-      const afterLinks = new Set(extractTargetShortIds(content))
-      const afterCreds = new Set(extractCredentialPlaceholders(content).map(credKey))
-      const missingLinks = [...requiredLinks].filter((id) => !afterLinks.has(id))
-      const missingCreds = [...requiredCreds].filter((k) => !afterCreds.has(k))
+      // 合并完整性强校验：确认合并后正文保留全部存活的外部双链与凭据占位符并集（自动豁免已死双链）
+      const { missingLinks, missingCreds } = await checkMergeIntegrityWithDb(
+        tx,
+        targetRows,
+        keep.content,
+        content,
+      )
       if (missingLinks.length > 0 || missingCreds.length > 0) {
         const itemSep = locale === 'en' ? ', ' : '、'
         const partSep = locale === 'en' ? '; ' : '；'
@@ -2940,7 +2889,7 @@ export class EntryService {
               'version_conflict',
             )
           }
-          const integrity = checkCaptureIntegrity(target.content, patched.content)
+          const integrity = await checkContentIntegrityWithDb(tx, target.content, patched.content)
           if (
             integrity.missingLinks.length > 0 ||
             integrity.missingCreds.length > 0 ||
@@ -3026,7 +2975,7 @@ export class EntryService {
                 max: ENTRY_CONTENT_MAX,
               })
             }
-            const integrity = checkCaptureIntegrity(target.content, rebased)
+            const integrity = await checkContentIntegrityWithDb(tx, target.content, rebased)
             if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
               throw localizedMemoryError(
                 409,

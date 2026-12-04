@@ -26,7 +26,6 @@ export function partitionCrossSuggestions(
 
 <script setup lang="ts">
 import {
-  checkCaptureIntegrity,
   normalizeSlugList,
   type ApplySuggestionRequest,
   type EntryDetailResponse,
@@ -43,6 +42,7 @@ import { useUnsavedGuard } from '../composables/unsavedChanges'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { hygieneFixIcons, hygieneFixLabels } from '../labels'
+import { checkDetailCaptureIntegrity } from '../organize'
 import { formatShort } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
 import DreamSuggestionCard from './DreamSuggestionCard.vue'
@@ -325,7 +325,7 @@ async function refreshBaseVersion() {
       ...res,
       baseVersion: latest.entry.version,
       before: nextBefore,
-      integrity: checkCaptureIntegrity(nextBefore.content, res.proposed.content),
+      integrity: checkDetailCaptureIntegrity(latest, res.proposed.content),
     }
     submitError.value = null
     submitConflict.value = false

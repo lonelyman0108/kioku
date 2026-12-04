@@ -3,6 +3,7 @@ import {
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
+  extractTargetShortIds,
   localizeContractMessage,
   stripDuplicateLeadingHeading,
   type BootMode,
@@ -10,11 +11,15 @@ import {
   type EntryBrowseResponse,
   type EntryDetailResponse,
   type EntryHistoryResponse,
+  type EntryLinkNeighbor,
   type Locale,
 } from '@kioku/contracts'
 
 import { t, type ServerMessageKey } from '../i18n'
-import { clipChars, inlineText } from '../recall/text'
+import type { AffectedBacklink } from '../memory/deleteHelpers'
+import { shouldHintHybridFallback, type ExactSearchResult } from '../recall/exactSearch'
+import { RECALL_LONG_ENTRY_CHARS } from '../recall/recall'
+import { clipChars, inlineText, oneLine } from '../recall/text'
 
 export function getToolInternalError(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'agent.mcp.internalError')
@@ -46,6 +51,46 @@ export interface FormatEntryDetailOptions {
   view?: 'full' | 'outline' | undefined
   section?: string | undefined
   locale?: Locale | undefined
+  isRestrictedScope?: boolean | undefined
+}
+
+const MAX_DELETE_BACKLINKS_IN_TEXT = 20
+
+// 零 SQL 计算正文中未能解析为可见出链的 [[m-xxxxxx]] 列表（排除自链，避免误报）
+export function extractUnresolvedWikiLinks(
+  selfShortId: string,
+  content: string,
+  outboundLinks: readonly Pick<EntryLinkNeighbor, 'shortId'>[],
+): string[] {
+  const resolved = new Set(outboundLinks.map((link) => link.shortId))
+  return extractTargetShortIds(content).filter((sid) => sid !== selfShortId && !resolved.has(sid))
+}
+
+export function formatDeleteResult(
+  id: string,
+  affectedBacklinks: readonly AffectedBacklink[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const base = t(locale, 'agent.mcp.deleted', { id })
+  if (!affectedBacklinks.length) return base
+  const lines = [
+    base,
+    '',
+    t(locale, 'agent.mcp.deletedBacklinksHeading', { count: affectedBacklinks.length }),
+  ]
+  for (const item of affectedBacklinks.slice(0, MAX_DELETE_BACKLINKS_IN_TEXT)) {
+    lines.push(
+      t(locale, 'agent.mcp.deletedBacklinkLine', {
+        shortId: item.shortId,
+        title: inlineText(item.title),
+      }),
+    )
+  }
+  const hiddenCount = affectedBacklinks.length - MAX_DELETE_BACKLINKS_IN_TEXT
+  if (hiddenCount > 0) {
+    lines.push(t(locale, 'agent.mcp.deletedBacklinksMore', { count: hiddenCount }))
+  }
+  return lines.join('\n')
 }
 
 export function formatEntryDetail(
@@ -173,7 +218,9 @@ export function formatEntryDetail(
     lines.push('', cleanContent)
   }
 
-  if (outboundLinks.length || backlinks.length) {
+  const unresolvedLinks = extractUnresolvedWikiLinks(entry.shortId, entry.content, outboundLinks)
+
+  if (outboundLinks.length || backlinks.length || unresolvedLinks.length) {
     lines.push('', t(locale, 'agent.mcp.detail.linksHeading'))
     for (const link of outboundLinks) {
       const rel = link.relation
@@ -198,6 +245,12 @@ export function formatEntryDetail(
           rel,
         }),
       )
+    }
+    const unresolvedKey: ServerMessageKey = options.isRestrictedScope
+      ? 'agent.mcp.detail.unresolvedLineRestricted'
+      : 'agent.mcp.detail.unresolvedLineFull'
+    for (const shortId of unresolvedLinks) {
+      lines.push(t(locale, unresolvedKey, { shortId }))
     }
   }
 
@@ -355,7 +408,10 @@ export function formatCredentialMetadataList(
   const listSep = t(locale, 'agent.mcp.detail.listSep')
   const lines: string[] = [t(locale, 'agent.mcp.cred.heading'), '']
   for (const item of items) {
-    const desc = item.description ? ` — ${inlineText(item.description)}` : ''
+    const cleanDesc = item.description ? inlineText(item.description) : ''
+    const desc = cleanDesc ? ` — ${cleanDesc}` : ''
+    const cleanLabel = inlineText(item.label)
+    const labelPart = cleanLabel ? (locale === 'en' ? ` (${cleanLabel})` : `（${cleanLabel}）`) : ''
     const realms = item.allowedRealms?.length
       ? t(locale, 'agent.mcp.cred.realmsBadge', { realms: item.allowedRealms.join(', ') })
       : ''
@@ -365,7 +421,7 @@ export function formatCredentialMetadataList(
     lines.push(
       t(locale, 'agent.mcp.cred.itemLine', {
         slug: item.slug,
-        label: inlineText(item.label),
+        labelPart,
         realms: `${realms}${tags}`,
         desc,
       }),
@@ -385,5 +441,76 @@ export function formatCredentialMetadataList(
     }
   }
   lines.push('', t(locale, 'agent.mcp.cred.tip'))
+  return lines.join('\n')
+}
+
+export interface FormatExactSearchOptions {
+  query: string
+  locale?: Locale | undefined
+}
+
+export function formatExactSearchResponse(
+  res: ExactSearchResult,
+  options: FormatExactSearchOptions,
+): string {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const trimmedQuery = options.query.trim()
+  if (!res.candidates.length) {
+    if (res.total > 0 && res.offset > 0) {
+      return t(locale, 'agent.mcp.exact.outOfRange', {
+        total: res.total,
+        offset: res.offset,
+      })
+    }
+    const base = t(locale, 'agent.mcp.exact.empty', { query: oneLine(trimmedQuery) })
+    if (shouldHintHybridFallback(trimmedQuery)) {
+      return `${base}\n${t(locale, 'agent.mcp.exact.hybridFallbackHint')}`
+    }
+    return base
+  }
+
+  const start = res.offset + 1
+  const end = res.offset + res.candidates.length
+  const lines: string[] = [
+    t(locale, 'agent.mcp.exact.heading', {
+      total: res.total,
+      start,
+      end,
+    }),
+  ]
+
+  for (const item of res.candidates) {
+    const tags = [...item.projects, ...item.envs, ...item.realms, ...item.runtimes]
+    const scopeHint = tags.length ? ` [${tags.join(', ')}]` : ''
+    const updated = item.updatedAt
+      ? t(locale, 'agent.recall.recallUpdated', { date: item.updatedAt.slice(0, 10) })
+      : ''
+    const sizeHint =
+      item.charCount !== undefined && item.charCount >= RECALL_LONG_ENTRY_CHARS
+        ? t(locale, 'agent.recall.recallLongHint', { k: (item.charCount / 1000).toFixed(1) })
+        : ''
+    lines.push(`- ${item.shortId} · ${inlineText(item.title)}${scopeHint}${updated}${sizeHint}`)
+    if (item.snippet) {
+      lines.push(t(locale, 'agent.mcp.exact.snippetLine', { snippet: item.snippet }))
+    } else if (item.summary?.trim()) {
+      lines.push(
+        t(locale, 'agent.mcp.exact.snippetLine', {
+          snippet: clipChars(inlineText(item.summary), 160),
+        }),
+      )
+    }
+  }
+
+  const nextOffset = res.offset + res.candidates.length
+  if (nextOffset < res.total) {
+    lines.push(
+      '',
+      t(locale, 'agent.mcp.exact.moreTip', {
+        remaining: res.total - nextOffset,
+        nextOffset,
+      }),
+    )
+  }
+
   return lines.join('\n')
 }

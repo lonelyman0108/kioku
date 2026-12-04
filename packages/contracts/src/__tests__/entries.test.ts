@@ -8,6 +8,7 @@ import {
   buildSearchTags,
   CapturePlanRequest,
   checkCaptureIntegrity,
+  checkMergeCaptureIntegrity,
   CreateEntryRequest,
   deriveEntryTitle,
   Disclosure,
@@ -251,6 +252,46 @@ describe('entries contracts', () => {
     const shortBefore = '短文本 [[m-234abc]]'
     const shortAfter = '[[m-234abc]]'
     expect(checkCaptureIntegrity(shortBefore, shortAfter).severeShrink).toBe(false)
+
+    // 死链豁免：删除已死双链放行，删除存活双链仍严格拦截；未传选项时保持默认行为
+    const mixedBefore = '参考存活 [[m-234abc]] 与已删 [[m-345bcd]]。'
+    const dropDeadOnly = '参考存活 [[m-234abc]]。'
+    const dropBoth = '无双链正文。'
+    expect(checkCaptureIntegrity(mixedBefore, dropDeadOnly).missingLinks).toEqual(['m-345bcd'])
+    expect(
+      checkCaptureIntegrity(mixedBefore, dropDeadOnly, { liveShortIds: new Set(['m-234abc']) }),
+    ).toMatchObject({ intact: true, missingLinks: [] })
+    expect(
+      checkCaptureIntegrity(mixedBefore, dropDeadOnly, { deadShortIds: new Set(['m-345bcd']) }),
+    ).toMatchObject({ intact: true, missingLinks: [] })
+    expect(
+      checkCaptureIntegrity(mixedBefore, dropBoth, { liveShortIds: new Set(['m-234abc']) }),
+    ).toMatchObject({ intact: false, missingLinks: ['m-234abc'] })
+
+    // 合并双链并集共享校验：自动忽略互相引用，仅豁免已死外链，存活外链与凭据仍强校验
+    const mergeSources = [
+      { shortId: 'm-456cde', content: '互链 [[m-567def]] 与活链 [[m-234abc]] {{cred:ops-key}}' },
+      { shortId: 'm-567def', content: '互链 [[m-456cde]] 与死链 [[m-345bcd]]' },
+    ]
+    const mergeCleanAfter = '合并后保留活链 [[m-234abc]] 与凭据 {{cred:ops-key}}'
+    expect(
+      checkMergeCaptureIntegrity(mergeSources, mergeSources[0]!.content, mergeCleanAfter, {
+        liveShortIds: new Set(['m-234abc']),
+      }),
+    ).toMatchObject({ intact: true, missingLinks: [], missingCreds: [] })
+    expect(
+      checkMergeCaptureIntegrity(mergeSources, mergeSources[0]!.content, mergeCleanAfter),
+    ).toMatchObject({ intact: false, missingLinks: ['m-345bcd'] })
+    expect(
+      checkMergeCaptureIntegrity(
+        mergeSources,
+        mergeSources[0]!.content,
+        '仅保留 {{cred:ops-key}}',
+        {
+          deadShortIds: new Set(['m-345bcd']),
+        },
+      ),
+    ).toMatchObject({ intact: false, missingLinks: ['m-234abc'] })
   })
 
   it('extracts markdown outline and sections and validates patch mutual exclusion and new title limit', () => {

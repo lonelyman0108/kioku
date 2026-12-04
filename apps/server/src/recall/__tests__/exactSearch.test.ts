@@ -1,0 +1,223 @@
+import { describe, expect, it } from 'vitest'
+
+import { escapeLike } from '../../db/paging'
+import { formatExactSearchResponse } from '../../mcp/format'
+import {
+  EXACT_SNIPPET_MAX_CHARS,
+  extractExactSnippet,
+  isExactQueryTooShort,
+  shouldHintHybridFallback,
+} from '../exactSearch'
+
+describe('exactSearch 纯逻辑单元校验', () => {
+  it('最小查询长度护栏拦截单字符纯 ASCII 并放行单非 ASCII 与双字符 ASCII', () => {
+    expect(isExactQueryTooShort('a')).toBe(true)
+    expect(isExactQueryTooShort('Z')).toBe(true)
+    expect(isExactQueryTooShort('9')).toBe(true)
+    expect(isExactQueryTooShort('%')).toBe(true)
+    expect(isExactQueryTooShort('_')).toBe(true)
+
+    expect(isExactQueryTooShort('')).toBe(false)
+    expect(isExactQueryTooShort('ab')).toBe(false)
+    expect(isExactQueryTooShort('go')).toBe(false)
+    expect(isExactQueryTooShort('猫')).toBe(false)
+    expect(isExactQueryTooShort('龙')).toBe(false)
+    expect(isExactQueryTooShort('é')).toBe(false)
+    expect(isExactQueryTooShort('🚀')).toBe(false)
+  })
+
+  it('escapeLike 准确转义 LIKE 通配符与反斜杠', () => {
+    expect(escapeLike('50%_test\\path')).toBe('50\\%\\_test\\\\path')
+    expect(escapeLike('plain-keyword')).toBe('plain-keyword')
+  })
+
+  it('shouldHintHybridFallback 仅对含空白或长度达到阈值的查询触发回退提示', () => {
+    expect(shouldHintHybridFallback('m-234abc')).toBe(false)
+    expect(shouldHintHybridFallback('127.0.0.1')).toBe(false)
+    expect(shouldHintHybridFallback('abcdefghijk')).toBe(false)
+
+    expect(shouldHintHybridFallback('abcdefghijkl')).toBe(true)
+    expect(shouldHintHybridFallback('nginx ingress 502')).toBe(true)
+    expect(shouldHintHybridFallback('数据库连接池配置与排错指南')).toBe(true)
+  })
+
+  it('extractExactSnippet 仅提取命中单行、按优先级回退并围绕命中点裁剪长行', () => {
+    const multiLine = [
+      '第一行是无关背景描述，不应出现在摘录里。',
+      '第二行记录旧地址 https://legacy-gw.example.com/ops/drain 供核对。',
+      '第三行也是无关收尾说明。',
+    ].join('\n')
+    const lineHit = extractExactSnippet({ content: multiLine }, 'LEGACY-GW.EXAMPLE.COM')
+    expect(lineHit).toBe('第二行记录旧地址 https://legacy-gw.example.com/ops/drain 供核对。')
+    expect(lineHit).not.toContain('第一行')
+    expect(lineHit).not.toContain('第三行')
+
+    // 超长单行：命中点在头部、中部与尾部均围绕命中点裁剪，长度不超过上限且不切坏代理对
+    const needle = 'https://old-api.example.com/hook'
+    const tailLine = `${'前置无关文本🚀'.repeat(80)} ${needle} 尾部补充`
+    const tailSnippet = extractExactSnippet({ content: tailLine }, needle)
+    expect(tailSnippet).not.toBeNull()
+    expect(tailSnippet!).toContain(needle)
+    expect([...tailSnippet!].length).toBeLessThanOrEqual(EXACT_SNIPPET_MAX_CHARS)
+    expect(tailSnippet!.startsWith('…')).toBe(true)
+
+    const midLine = `${'左侧背景'.repeat(60)} ${needle} ${'右侧背景'.repeat(60)}`
+    const midSnippet = extractExactSnippet({ content: midLine }, needle)
+    expect(midSnippet).not.toBeNull()
+    expect(midSnippet!).toContain(needle)
+    expect([...midSnippet!].length).toBeLessThanOrEqual(EXACT_SNIPPET_MAX_CHARS)
+    expect(midSnippet!.startsWith('…')).toBe(true)
+    expect(midSnippet!.endsWith('…')).toBe(true)
+
+    const headLine = `${needle} ${'后续无关文本'.repeat(80)}`
+    const headSnippet = extractExactSnippet({ content: headLine }, needle)
+    expect(headSnippet).not.toBeNull()
+    expect(headSnippet!).toContain(needle)
+    expect([...headSnippet!].length).toBeLessThanOrEqual(EXACT_SNIPPET_MAX_CHARS)
+    expect(headSnippet!.startsWith('…')).toBe(false)
+    expect(headSnippet!.endsWith('…')).toBe(true)
+
+    // 超长查询超过裁剪上限时仍保持命中起点可见且不越界
+    const hugeQuery = 'k'.repeat(220)
+    const hugeHit = extractExactSnippet({ content: `prefix ${hugeQuery} suffix` }, hugeQuery)
+    expect(hugeHit).not.toBeNull()
+    expect([...hugeHit!].length).toBeLessThanOrEqual(EXACT_SNIPPET_MAX_CHARS)
+    expect(hugeHit!).toContain('k'.repeat(50))
+
+    // 跨行查询回退到单行归一化提取
+    const crossLine = extractExactSnippet({ content: 'alpha\nbeta\ngamma' }, 'alpha\nbeta')
+    expect(crossLine).toBe('alpha beta gamma')
+
+    // 字段优先级：content > summary > disclosure > title > null
+    expect(
+      extractExactSnippet(
+        {
+          content: 'body without keyword',
+          summary: 'summary mentions token-xyz',
+          disclosure: 'disclosure mentions token-xyz',
+          title: 'title mentions token-xyz',
+        },
+        'token-xyz',
+      ),
+    ).toBe('summary mentions token-xyz')
+    expect(
+      extractExactSnippet(
+        {
+          content: 'body without keyword',
+          summary: null,
+          disclosure: 'disclosure mentions token-xyz',
+          title: 'title mentions token-xyz',
+        },
+        'token-xyz',
+      ),
+    ).toBe('disclosure mentions token-xyz')
+    expect(
+      extractExactSnippet(
+        {
+          content: 'body without keyword',
+          summary: null,
+          disclosure: null,
+          title: 'title mentions token-xyz',
+        },
+        'token-xyz',
+      ),
+    ).toBe('title mentions token-xyz')
+    expect(
+      extractExactSnippet(
+        {
+          content: 'body without keyword',
+          summary: null,
+          disclosure: null,
+          title: 'unrelated title',
+        },
+        'm-234abc',
+      ),
+    ).toBeNull()
+  })
+
+  it('formatExactSearchResponse 三语输出总数、摘录、翻页提示与 0 命中回退引导且英文无残留中文', () => {
+    const sampleResult = {
+      total: 5,
+      offset: 0,
+      candidates: [
+        {
+          entryId: '00000000-0000-4000-8000-000000000021',
+          shortId: 'm-234abc',
+          title: 'Legacy Gateway Notes',
+          kind: 'entry' as const,
+          isPinned: false,
+          envs: ['linux'],
+          realms: ['work'],
+          projects: ['kioku'],
+          runtimes: [],
+          summary: 'Gateway summary',
+          disclosure: null,
+          updatedAt: '2026-12-04T00:00:00.000Z',
+          lastChangeSummary: null,
+          charCount: 3200,
+          snippet: '…https://legacy.example.com/ops…',
+          score: 1,
+          via: ['exact' as const],
+          cues: [],
+        },
+      ],
+    }
+
+    const cn = formatExactSearchResponse(sampleResult, {
+      query: 'legacy.example.com',
+      locale: 'zh-CN',
+    })
+    const tw = formatExactSearchResponse(sampleResult, {
+      query: 'legacy.example.com',
+      locale: 'zh-TW',
+    })
+    const en = formatExactSearchResponse(sampleResult, {
+      query: 'legacy.example.com',
+      locale: 'en',
+    })
+
+    expect(cn).toContain('共 5 条')
+    expect(cn).toContain('offset: 1')
+    expect(cn).toContain('https://legacy.example.com/ops')
+
+    expect(tw).toContain('共 5 條')
+    expect(tw).toContain('offset: 1')
+    expect(tw).toContain('比對：')
+
+    expect(en).toContain('5 total')
+    expect(en).toContain('offset: 1')
+    expect(en).toContain('Match: …https://legacy.example.com/ops…')
+    expect(en).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 0 命中短查询不附 hybrid 回退提示；长查询或含空格查询附 mode: "hybrid" 提示
+    const shortEmptyEn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'm-999zzz', locale: 'en' },
+    )
+    expect(shortEmptyEn).not.toContain('mode: "hybrid"')
+    expect(shortEmptyEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const longEmptyCn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: '如何排查数据库连接池耗尽', locale: 'zh-CN' },
+    )
+    expect(longEmptyCn).toContain('mode: "hybrid"')
+
+    const spacedEmptyEn = formatExactSearchResponse(
+      { total: 0, offset: 0, candidates: [] },
+      { query: 'deploy checklist', locale: 'en' },
+    )
+    expect(spacedEmptyEn).toContain('mode: "hybrid"')
+    expect(spacedEmptyEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 偏移越界不误报 hybrid 回退提示
+    const outOfRangeEn = formatExactSearchResponse(
+      { total: 5, offset: 10, candidates: [] },
+      { query: 'how to deploy service', locale: 'en' },
+    )
+    expect(outOfRangeEn).toContain('5')
+    expect(outOfRangeEn).toContain('offset=10')
+    expect(outOfRangeEn).not.toContain('mode: "hybrid"')
+    expect(outOfRangeEn).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+})

@@ -14,6 +14,7 @@ import { entries } from '../db/schema'
 import { getEnvDefaultLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { computeDeterministicFixes } from '../memory/hygieneSweep'
+import { extractDeadShortIds, loadLiveShortIdsForContents } from '../memory/linkLiveness'
 import { chatComplete } from '../models/client'
 import { loadResolvedChatSlots, markTidyCheckedVersion } from '../models/store'
 import { CaptureAbortedError } from './capture'
@@ -124,7 +125,9 @@ export async function previewSingleTidy(
   }
 
   options.onStage?.('verify', t(locale, 'agent.dream.singleTidyStageVerify'))
-  let evaluated = evaluateTidyResponse(rawContent, promptItem, locale)
+  const liveShortIds = await loadLiveShortIdsForContents(db, [target.content, preCleanedContent])
+  const deadLinkShortIds = extractDeadShortIds([target.content], liveShortIds)
+  let evaluated = evaluateTidyResponse(rawContent, promptItem, locale, { liveShortIds })
   if (evaluated.status === 'invalid') {
     if (options.signal?.aborted) throw new CaptureAbortedError(locale)
     options.onStage?.('llm', t(locale, 'agent.dream.singleTidyStageRepair'))
@@ -146,7 +149,7 @@ export async function previewSingleTidy(
         locale,
       })
       options.onStage?.('verify', t(locale, 'agent.dream.singleTidyStageReverify'))
-      evaluated = evaluateTidyResponse(repaired.content, promptItem, locale)
+      evaluated = evaluateTidyResponse(repaired.content, promptItem, locale, { liveShortIds })
     } catch (err) {
       if (isAbortError(err, options.signal)) throw new CaptureAbortedError(locale)
       throw new MemoryError(
@@ -170,7 +173,11 @@ export async function previewSingleTidy(
         await markTidyCheckedVersion(db, target.id, target.version)
       }
     }
-    const integrity = checkCaptureIntegrity(target.content, preCleanedContent)
+    const integrity = checkCaptureIntegrity(
+      target.content,
+      preCleanedContent,
+      liveShortIds ? { liveShortIds } : undefined,
+    )
     return {
       shortId: target.shortId,
       baseVersion: target.version,
@@ -198,6 +205,7 @@ export async function previewSingleTidy(
         archivedNotes: [],
       },
       integrity,
+      ...(deadLinkShortIds.length ? { deadLinkShortIds } : {}),
     }
   }
 
@@ -207,7 +215,11 @@ export async function previewSingleTidy(
   const finalContent = prop.proposedContent ?? preCleanedContent
   const finalTopics = prop.proposedTopics ?? target.topics
   const finalDisclosure = prop.proposedDisclosure ?? target.disclosure
-  const integrity = checkCaptureIntegrity(target.content, finalContent)
+  const integrity = checkCaptureIntegrity(
+    target.content,
+    finalContent,
+    liveShortIds ? { liveShortIds } : undefined,
+  )
   if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
     const refs = [...integrity.missingLinks, ...integrity.missingCreds].join(
       t(locale, 'agent.dream.listSep'),
@@ -268,6 +280,7 @@ export async function previewSingleTidy(
       archivedNotes: prop.archivedNotes ?? [],
     },
     integrity,
+    ...(deadLinkShortIds.length ? { deadLinkShortIds } : {}),
     ...(prop.secretWarnings?.length ? { secretWarnings: prop.secretWarnings } : {}),
   }
 }

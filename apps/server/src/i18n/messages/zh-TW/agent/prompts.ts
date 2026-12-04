@@ -278,7 +278,7 @@ export const zhTWAgentPromptMessages = {
     '}',
     '',
     '決策與安全約束：',
-    '1. action="update"：隨手記屬於某條候選記憶的主題範疇並補充了新事實或更新了舊事即時，優先歸併入該既有記憶，避免產生碎片記憶。',
+    '1. action="update"：隨手記屬於某條候選記憶的主題範疇並補充了新事實或更新了舊事實時，優先歸併入該既有記憶，避免產生碎片記憶。',
     '   - 若目標記憶有合適的二級標題，優先使用 patch.kind="insert_under_heading"，heading 與候選二級標題完全一致，text 寫簡潔的 Markdown 清單項或段落。',
     '   - 若隨手記明確修正或替代了目標記憶中的某段舊陳述，使用 patch.kind="replace"，oldText 必須精確摘錄目標原文中唯一出現的片段，text 寫替換後的新片段。',
     '   - 若目標記憶無合適二級標題且不涉及舊陳述替換，使用 patch.kind="append"，將 text 追加到文件末尾。',

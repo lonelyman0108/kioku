@@ -23,13 +23,14 @@ import {
 } from '@kioku/contracts'
 import { streamSSE } from 'hono/streaming'
 
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { logInternalError } from '../db/client'
-import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
-import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { permanentDeleteEntry } from '../memory/permanentDelete'
 import type { EntryService } from '../memory/service'
 
 const errors = {
@@ -179,6 +180,7 @@ const singleCrossCheckRoute = createRoute({
 
 export function memoryRoutes(entries: EntryService, deps?: Deps) {
   const trustedProxies = deps?.trustedProxies ?? 0
+  const audit = deps ? (deps.audit ?? new AuditService(deps.db, deps.logger)) : undefined
   return router()
     .openapi(listRoute, async (c) =>
       c.json(await entries.listConsole(c.get('console'), c.req.valid('query'), localeOf(c)), 200),
@@ -224,24 +226,19 @@ export function memoryRoutes(entries: EntryService, deps?: Deps) {
     .openapi(deleteRoute, async (c) => {
       const { permanent, expectedVersion } = c.req.valid('query')
       const { shortId } = c.req.valid('param')
+      if (permanent && deps) {
+        await permanentDeleteEntry(deps.db, shortId, {
+          ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+          locale: localeOf(c),
+          ...(audit ? { audit, actor: consoleAuditActor(c, trustedProxies) } : {}),
+        })
+        return c.body(null, 204)
+      }
       await entries.remove(c.get('console'), shortId, {
         ...(permanent !== undefined ? { permanent } : {}),
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
         locale: localeOf(c),
       })
-      if (permanent) {
-        deps?.logger?.audit({
-          action: 'entry.delete_permanent',
-          category: 'data',
-          outcome: 'ok',
-          actorType: 'console',
-          actorId: c.get('console').sessionId,
-          targetType: 'entry',
-          targetId: shortId,
-          ip: clientAddress(c, trustedProxies),
-          reqId: requestIdOf(c),
-        })
-      }
       return c.body(null, 204)
     })
     .openapi(restoreRoute, async (c) =>

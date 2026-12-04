@@ -4,7 +4,6 @@ import {
   CAPTURE_TEXT_MAX,
   CHANGE_SUMMARY_MAX,
   ChangeSummary,
-  checkCaptureIntegrity,
   DISCLOSURE_MAX,
   effectiveBootMode,
   ENTRY_CONTENT_MAX,
@@ -44,6 +43,7 @@ import { validateEntryCreateDraft } from '../entryDraft'
 import { activeLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
+import { checkCaptureIntegrityWithDeadLinks, formatCaptureIntegrityWarning } from '../organize'
 import { envDisplayName } from '../labels'
 import { newCredentialRoute } from '../routes'
 import { runtimeName } from '../runtimes'
@@ -307,23 +307,14 @@ const integrity = computed<CaptureIntegrity | null>(() => {
   if (step.value !== 'preview' || viewAction.value !== 'update' || !targetShortId.value) {
     return null
   }
-  return checkCaptureIntegrity(beforeContent.value, draftContent.value)
+  return checkCaptureIntegrityWithDeadLinks(
+    beforeContent.value,
+    draftContent.value,
+    plan.value?.deadLinkShortIds,
+  )
 })
 
-const integrityWarning = computed(() => {
-  const check = integrity.value
-  if (!check || (check.intact && !check.severeShrink)) return null
-  const sep = t('memories.capture.listSep')
-  const parts: string[] = []
-  if (check.missingLinks.length) {
-    parts.push(t('memories.capture.missingLinks', { list: check.missingLinks.join(sep) }))
-  }
-  if (check.missingCreds.length) {
-    parts.push(t('memories.capture.missingCreds', { list: check.missingCreds.join(sep) }))
-  }
-  if (check.severeShrink) parts.push(t('memories.capture.severeShrink'))
-  return parts.join(t('memories.capture.warnSep')) || t('memories.capture.integrityFallback')
-})
+const integrityWarning = computed(() => formatCaptureIntegrityWarning(integrity.value))
 
 const showGuardStrip = computed(() => {
   const check = integrity.value

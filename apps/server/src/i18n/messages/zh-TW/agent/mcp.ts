@@ -4,7 +4,22 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.getUnsupported': '不支援 GET 訂閱',
   'agent.mcp.internalError': '服務內部錯誤，請稍後重試',
   'agent.mcp.searchEmpty': '未召回到相關記憶。',
+  'agent.mcp.searchHybridLimitExceeded':
+    'hybrid 模式下 limit 最多為 {max}（如需更多請使用 mode: "exact"）',
   'agent.mcp.deleted': '已將 {id} 移入資源回收筒。',
+  'agent.mcp.deletedBacklinksHeading':
+    '提醒：以下 {count} 條記憶仍參照此記憶，建議順手清理或改鏈：',
+  'agent.mcp.deletedBacklinkLine': '- [[{shortId}]] {title}',
+  'agent.mcp.deletedBacklinksMore': '- 其餘 {count} 條已省略，可按短 ID 檢索定位',
+
+  'agent.mcp.exact.empty': '找不到包含「{query}」的精確比對結果（共 0 條）。',
+  'agent.mcp.exact.hybridFallbackHint':
+    '提示：未找到字面完全符合的結果；如需語意或主題檢索，請改用預設 mode: "hybrid"。',
+  'agent.mcp.exact.outOfRange': '精確比對共 {total} 條，目前偏移 offset={offset} 已超出結果範圍。',
+  'agent.mcp.exact.heading': '## 精確比對（共 {total} 條，目前第 {start}–{end} 條）',
+  'agent.mcp.exact.snippetLine': '  比對：{snippet}',
+  'agent.mcp.exact.moreTip':
+    '提示：還有 {remaining} 條符合結果，可傳 `offset: {nextOffset}` 繼續翻頁。',
 
   'agent.mcp.bootMode.none': '按需召回',
   'agent.mcp.bootMode.index': '目錄常駐',
@@ -49,6 +64,8 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.detail.linkRelation': '（{relation}）',
   'agent.mcp.detail.outboundLine': '- 出鏈：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.backlinkLine': '- 反鏈：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目標不存在或已刪除）',
+  'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（目前範圍未解析）',
   'agent.mcp.detail.credRefsHeading': '## 正文參照的憑證預留位置',
   'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，經 kioku run 注入）',
   'agent.mcp.detail.credAvailableNoLabel': '可用（經 kioku run 注入）',
@@ -84,7 +101,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
   'agent.mcp.cred.tagsBadge': ' [標籤：{tags}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，預設',
@@ -110,13 +127,20 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.boot.realm': '暫時場域焦點覆寫（僅影響啟動聚焦，不放寬金鑰授權邊界）',
   'agent.mcp.tool.boot.runtime': '暫時用戶端識別碼覆寫，支援自訂用戶端名稱',
 
-  'agent.mcp.tool.search.desc': '按混合檢索（向量 + 加權全文 + 場景親和 + 一跳雙鏈）召回記憶線索',
-  'agent.mcp.tool.search.query': '查詢語句或關鍵字',
-  'agent.mcp.tool.search.limit': '回傳條數，預設 10',
-  'agent.mcp.tool.search.env': '暫時環境焦點覆寫，如 mac、win、linux',
-  'agent.mcp.tool.search.realm': '暫時場域焦點覆寫（僅影響排序，不放寬金鑰授權邊界）',
-  'agent.mcp.tool.search.project': '暫時專案焦點覆寫',
-  'agent.mcp.tool.search.runtime': '暫時用戶端焦點覆寫',
+  'agent.mcp.tool.search.desc':
+    '檢索長期記憶。日常按語意、主題或自然語言提問一律用預設 mode="hybrid"（向量 + 加權全文 + 場景親和 + 一跳雙鏈）；僅在需要確定性排查精確字面量（短 ID、網域、IP、程式碼符號、待下線舊詞）且傳入短關鍵字時改用 mode="exact"（零漏檢並支援分頁；搜 m-xxxxxx 可查出參照該 ID 的所有記憶，即使目標已刪除）',
+  'agent.mcp.tool.search.query':
+    '查詢語句或精確字面關鍵字（mode="exact" 請傳簡短精確詞，純 ASCII 至少 2 個字元）',
+  'agent.mcp.tool.search.mode':
+    '檢索模式：hybrid（預設，日常語意或主題檢索）或 exact（精確字面子字串比對，僅用於短 ID、網域、IP、程式碼符號、舊詞排查，支援分頁）',
+  'agent.mcp.tool.search.limit': '回傳條數，預設 10（hybrid 最多 30，exact 最多 50）',
+  'agent.mcp.tool.search.offset': '分頁偏移量，僅 mode="exact" 生效（預設 0，上限 5000）',
+  'agent.mcp.tool.search.env':
+    '環境條件（hybrid 作暫時焦點排序，exact 按環境標籤篩選），如 mac、win、linux',
+  'agent.mcp.tool.search.realm':
+    '場域條件（hybrid 作暫時焦點排序，exact 按場域標籤篩選；均不放寬金鑰授權邊界）',
+  'agent.mcp.tool.search.project': '專案條件（hybrid 作暫時焦點排序，exact 按專案標籤篩選）',
+  'agent.mcp.tool.search.runtime': '用戶端條件（hybrid 作暫時焦點排序，exact 按用戶端標籤篩選）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間、雙鏈鄰居與憑證狀態；支援先看大綱或按二級小節直取',

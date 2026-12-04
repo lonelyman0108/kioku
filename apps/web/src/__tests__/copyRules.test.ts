@@ -54,7 +54,7 @@ const BANNED_ZH_TW: [RegExp, string][] = [
   [/我已/, '不使用第一人稱「我」'],
   [/像有|像憑證|像凭据/, '寫「疑似」'],
   [
-    /[一這那每幾一这那每几]把|共 ?\S* ?把|^\s*把\s*(有效|可用|未撤銷|未吊销)\S*\s*(Key|存取金鑰|访问密钥)|\d\s*把/,
+    /[一這那每幾这几]把|共 ?\S* ?把|^\s*把\s*(有效|可用|未撤銷|未吊销)\S*\s*(Key|存取金鑰|访问密钥)|\d\s*把/,
     '存取金鑰的量詞用「個」',
   ],
   [
@@ -194,10 +194,28 @@ function dictionaryValueStrings(source: string): { line: number; text: string }[
   return out
 }
 
+function contractZhTwStrings(source: string): { line: number; text: string }[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
+  return code.split('\n').flatMap((raw, i) => {
+    const stripped = raw.replace(/(^|\s)\/\/.*$/, '')
+    if (/^\s*(?:import\b|pattern\s*:)/.test(stripped)) return []
+    const keyMatch = OBJECT_KEY_PREFIX.exec(stripped)
+    const valuePart = keyMatch ? stripped.slice(keyMatch[0].length) : stripped
+    const out: { line: number; text: string }[] = []
+    SCRIPT_STRING_LITERAL.lastIndex = 0
+    for (const m of valuePart.matchAll(SCRIPT_STRING_LITERAL)) {
+      const val = (m[1] ?? m[2] ?? m[3] ?? '').replace(PLACEHOLDER_RE, '□')
+      if (/[\u4e00-\u9fa5]/.test(val)) out.push({ line: i + 1, text: val })
+    }
+    return out
+  })
+}
+
 function scriptChineseStrings(source: string): { line: number; text: string }[] {
   const code = source.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
   return code.split('\n').flatMap((raw, i) => {
     const stripped = raw.replace(/(^|\s)\/\/.*$/, '')
+    if (/^\s*(?:import\b|pattern\s*:)/.test(stripped)) return []
     const out: { line: number; text: string }[] = []
     SCRIPT_STRING_LITERAL.lastIndex = 0
     for (const m of stripped.matchAll(SCRIPT_STRING_LITERAL)) {
@@ -282,7 +300,9 @@ function findZhCnViolations(path: string, source: string): string[] {
   const upstreamKey = UPSTREAM_KEYS.find(([file]) => path.endsWith(file))?.[1]
   const items = path.includes('/i18n/messages/zh-CN/')
     ? dictionaryValueStrings(source)
-    : visibleText(path, source)
+    : path.endsWith('/packages/contracts/src/i18n.ts')
+      ? scriptChineseStrings(source)
+      : visibleText(path, source)
   const found: string[] = []
   for (const { line, text } of items) {
     for (const [pattern, hint] of BANNED_ZH_CN) {
@@ -298,7 +318,7 @@ function findZhCnViolations(path: string, source: string): string[] {
 function findZhTwViolations(path: string, source: string): string[] {
   const upstreamKey = UPSTREAM_KEYS.find(([file]) => path.endsWith(file))?.[1]
   const items = path.endsWith('/packages/contracts/src/i18n.ts')
-    ? scriptChineseStrings(source)
+    ? contractZhTwStrings(source)
     : dictionaryValueStrings(source)
   const found: string[] = []
   for (const { line, text } of items) {

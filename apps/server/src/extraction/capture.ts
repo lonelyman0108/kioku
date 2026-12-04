@@ -40,6 +40,7 @@ import type { Db } from '../db/client'
 import { entries } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { enrichCapturePlanDeadLinks } from '../memory/linkLiveness'
 import { parseShortId } from '../memory/shortId'
 import { chatComplete, ModelClientError, type ChatMessage } from '../models/client'
 import { loadResolvedModelForSlot, type ResolvedModelEndpoint } from '../models/store'
@@ -1276,7 +1277,7 @@ async function planRefineCapture(
     throw new MemoryError(422, t(locale, 'agent.dream.captureRefineLocateFailed'))
   }
 
-  return resolved
+  return enrichCapturePlanDeadLinks(db, scope, resolved)
 }
 
 async function loadCaptureCandidates(
@@ -1392,10 +1393,14 @@ export async function planCapture(
   if (options.signal?.aborted) throw new CaptureAbortedError(locale)
 
   const fallbackProposedNew = buildDefaultProposedNew(input.text, locale)
+  const manualFallback = (reason: string | null) =>
+    enrichCapturePlanDeadLinks(
+      db,
+      scope,
+      buildManualPlan(input, candidates, fallbackProposedNew, reason, locale),
+    )
 
-  if (input.mode === 'append') {
-    return buildManualPlan(input, candidates, fallbackProposedNew, null, locale)
-  }
+  if (input.mode === 'append') return manualFallback(null)
 
   let conn: ResolvedModelEndpoint | null
   try {
@@ -1406,24 +1411,10 @@ export async function planCapture(
       '随手记读取对话模型配置失败，已切换为手动追加',
       err instanceof Error ? err.message : err,
     )
-    return buildManualPlan(
-      input,
-      candidates,
-      fallbackProposedNew,
-      t(locale, 'agent.dream.captureModelConfigUnavailable'),
-      locale,
-    )
+    return manualFallback(t(locale, 'agent.dream.captureModelConfigUnavailable'))
   }
 
-  if (!conn) {
-    return buildManualPlan(
-      input,
-      candidates,
-      fallbackProposedNew,
-      t(locale, 'agent.dream.captureModelNotConfigured'),
-      locale,
-    )
-  }
+  if (!conn) return manualFallback(t(locale, 'agent.dream.captureModelNotConfigured'))
 
   if (options.signal?.aborted) throw new CaptureAbortedError(locale)
 
@@ -1457,38 +1448,16 @@ export async function planCapture(
       '随手记对话模型调用失败，已降级为手动追加',
       err instanceof Error ? err.message : err,
     )
-    return buildManualPlan(
-      input,
-      candidates,
-      fallbackProposedNew,
-      classifyModelError(err, locale),
-      locale,
-    )
+    return manualFallback(classifyModelError(err, locale))
   }
 
   if (options.signal?.aborted) throw new CaptureAbortedError(locale)
 
   const decision = parseCaptureDecision(rawContent, locale)
-  if (!decision) {
-    return buildManualPlan(
-      input,
-      candidates,
-      fallbackProposedNew,
-      t(locale, 'agent.dream.captureInvalidPlan'),
-      locale,
-    )
-  }
+  if (!decision) return manualFallback(t(locale, 'agent.dream.captureInvalidPlan'))
 
   const resolved = resolveCaptureDecision(input, candidates, decision, fallbackProposedNew, locale)
-  if (!resolved) {
-    return buildManualPlan(
-      input,
-      candidates,
-      fallbackProposedNew,
-      t(locale, 'agent.dream.captureInvalidTarget'),
-      locale,
-    )
-  }
+  if (!resolved) return manualFallback(t(locale, 'agent.dream.captureInvalidTarget'))
 
-  return resolved
+  return enrichCapturePlanDeadLinks(db, scope, resolved)
 }

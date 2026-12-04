@@ -45,7 +45,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 - **无歧义短 ID**：字符集 `23456789abcdefghjkmnpqrstvwxyz`（排除 `0/o/1/i/l/u`），新生成 6 位 `m-xxxxxx`，正则接受 6–8 位、大小写不敏感、存储统一小写。
 - **纯不可变分层加权全文列**：写入词条时同步计算 `search_tags`（拼接 `short_id`、`topics`、`envs`、`realms`、`projects`、`runtimes`），`fts` 生成列仅对本行文本调用 `setweight(to_tsvector('kioku_zh'::regconfig, ...), ...)`（`title` 权重 A，`summary + disclosure + search_tags` 权重 B，`content` 权重 C）。
 - **摘要不可常驻**：数据库 `CHECK` 约束保证 `kind <> 'episode' OR NOT is_pinned`；会话摘要默认有效期 14 天，可在管理界面一键提炼升级为正式记忆（`promoteToEntry: true`）。
-- **统一数据库时钟**：有效期与更新时间判定统一使用 `withTx` 事务开头取得的数据库时间戳（`nowOf(tx)` / `transactionMoment`）与 `databaseNow(db)`，不混用应用进程的 `Date.now()`。
+- **统一数据库时钟**：有效期与更新时间判定统一使用 `withTx` 事务开头取得的数据库时间戳（回调参数 `now` / `transactionMoment`）与 `databaseNow(db)`，不混用应用进程的 `Date.now()`。
 
 ## 3. 访问密钥、安全边界与认证防护
 
@@ -206,7 +206,7 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 
 Kioku 与 `kioku-plugins` 全局支持**英文（`en`，默认）**、**简体中文（`zh-CN`）**与**繁體中文（`zh-TW`）**，零新增运行依赖：
 
-- **共享契约（`packages/contracts/src/i18n.ts`）**：统一语言归一化（`zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` → `zh-TW`，`zh`/`zh-CN`/`zh-SG`/`zh-Hans` → `zh-CN`，`en*` → `en`）、`Accept-Language` 权重解析、`formatFirstIssue` / `localizeContractMessage` 校验错误本地化及凭据/建议标签多语映射。
+- **共享契约（`packages/contracts/src/i18n.ts`）**：统一语言归一化（`zh-TW`/`zh-HK`/`zh-MO`/`zh-Hant` → `zh-TW`，`zh`/`zh-CN`/`zh-SG`/`zh-Hans` → `zh-CN`，`en*` → `en`）、`Accept-Language` 权重解析及 `formatFirstIssue` / `localizeContractMessage` 校验错误本地化。
 - **服务端（`apps/server/src/i18n/`）**：请求级按 `Accept-Language` 覆盖，否则回退实例默认语言（零 DDL 存于 `settings` 表键 `locale`，兜底 `KIOKU_LOCALE` / `KIOKU_LANG` / 生产默认 `en`）；覆盖全部 HTTP 错误、SSE 进度、MCP 工具说明与格式化输出、在场引擎（`<kioku-boot>` / `<recall>` 引导与繁中寒暄过滤）、后台抽取与整理 LLM 提示词以及 `kioku-ctl`（`--lang` / 环境变量）。`GET/PUT /v1/console/settings/locale` 供控制台调整实例默认语言，初始化页（`POST /v1/setup`）同步写入当前选择语言。
 - **管理界面（`apps/web/src/i18n/`）**：响应式 `useI18n`（`localStorage` 键 `kioku.locale`，默认 `system` 跟随浏览器并回退 `en`），联动 `@nuxt/ui/locale`（`en` / `zh_cn` / `zh_tw`）、`<html lang>`、`document.title` 与请求头 `Accept-Language`；在登录/初始化/授权等未登录页右上角（`LocaleSwitch.vue`）、用户菜单与「设置 › 账号与登录设备」提供切换入口，并在设置中分离维护「界面语言」与「服务默认语言」。
 - **插件与命令行（`kioku-plugins`）**：`@kioku-memory/core` 零依赖 `lib/i18n.mjs` 同步至全部 JS 插件，Python Hermes 对应 `plugins/hermes/i18n.py`；优先级 `--lang` > `KIOKU_LANG` / `KIOKU_LOCALE` > `<configDir>/config.json`（由 `kioku lang` 与 TUI `[L]` 快捷键维护）> `LC_ALL` / `LC_MESSAGES` / `LANG` > 系统区域（兜底 `en`），全部出站请求自动附带 `Accept-Language`。

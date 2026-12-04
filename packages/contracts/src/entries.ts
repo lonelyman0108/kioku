@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { DirtyTitleReason, HygieneWarning } from './hygiene'
+import { HygieneWarning } from './hygiene'
 import { CREDENTIAL_PLACEHOLDER_PREFIX, EntryLinkDirection, ShortId } from './links'
 import { createMarkdownFenceTracker } from './markdown'
 import { CaptureIntegrity, ENTRY_CONTENT_MAX } from './markdownPatch'
@@ -601,6 +601,7 @@ export const EntryDetailResponse = z.object({
   entry: EntryView,
   outboundLinks: z.array(EntryLinkNeighbor),
   backlinks: z.array(EntryLinkNeighbor),
+  unresolvedLinks: z.array(ShortId).optional(),
   credentialRefs: z.array(CredentialRefStatus),
   recentHistory: z.array(EntryRecentHistoryItem).optional(),
   warnings: z.array(HygieneWarning).optional(),
@@ -863,6 +864,7 @@ export const CapturePlanResponse = z.object({
   beforeContent: z.string().nullable(),
   proposedContent: z.string().nullable(),
   integrity: CaptureIntegrity.nullable(),
+  deadLinkShortIds: z.array(ShortId).optional(),
   proposedTitle: EntryTitle.nullable().optional(),
   proposedSummary: EntrySummary.nullable().optional(),
   proposedDisclosure: Disclosure.nullable().optional(),
@@ -875,98 +877,3 @@ export const CapturePlanResponse = z.object({
   candidates: z.array(CaptureCandidate),
 })
 export type CapturePlanResponse = z.infer<typeof CapturePlanResponse>
-
-// ---- 存量确定性预清洗与结构体检契约 ----
-
-export const HYGIENE_SWEEP_FIX_KINDS = [
-  'strip_duplicate_heading',
-  'strip_legacy_glossary',
-  'rewrite_legacy_links',
-] as const
-export const HygieneSweepFixKind = z.enum(HYGIENE_SWEEP_FIX_KINDS)
-export type HygieneSweepFixKind = z.infer<typeof HygieneSweepFixKind>
-
-export const HygieneSweepRewrite = z.object({
-  raw: z.string(),
-  replacement: z.string(),
-  targetShortId: ShortId,
-  targetTitle: z.string(),
-})
-export type HygieneSweepRewrite = z.infer<typeof HygieneSweepRewrite>
-
-export const HygieneSweepCandidate = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  isPinned: z.boolean(),
-  bootMode: BootMode.optional(),
-  version: z.number().int(),
-  fixes: z.array(HygieneSweepFixKind),
-  rewrites: z.array(HygieneSweepRewrite),
-  unresolvedRefs: z.array(z.string()),
-  beforeChars: z.number().int(),
-  afterChars: z.number().int(),
-})
-export type HygieneSweepCandidate = z.infer<typeof HygieneSweepCandidate>
-
-export const HygieneSweepFlag = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  isPinned: z.boolean(),
-  bootMode: BootMode.optional(),
-  charCount: z.number().int(),
-  reason: z.string(),
-})
-export type HygieneSweepFlag = z.infer<typeof HygieneSweepFlag>
-
-export const HygieneSweepBrokenLinkTarget = z.object({
-  targetShortId: ShortId,
-  status: z.enum(['missing', 'deleted']),
-  targetTitle: z.string().nullable(),
-})
-export type HygieneSweepBrokenLinkTarget = z.infer<typeof HygieneSweepBrokenLinkTarget>
-
-export const HygieneSweepBrokenLink = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  isPinned: z.boolean(),
-  bootMode: BootMode.optional(),
-  targets: z.array(HygieneSweepBrokenLinkTarget),
-})
-export type HygieneSweepBrokenLink = z.infer<typeof HygieneSweepBrokenLink>
-
-export const HygieneSweepDirtyTitle = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  isPinned: z.boolean(),
-  bootMode: BootMode.optional(),
-  titleChars: z.number().int(),
-  reasons: z.array(DirtyTitleReason),
-  reason: z.string(),
-})
-export type HygieneSweepDirtyTitle = z.infer<typeof HygieneSweepDirtyTitle>
-
-export const HygieneSweepPreviewResponse = z.object({
-  totalScanned: z.number().int(),
-  dirtyTitleCount: z.number().int(),
-  dirtyTitles: z.array(HygieneSweepDirtyTitle).optional(),
-  deterministicCandidates: z.array(HygieneSweepCandidate),
-  suspectTruncated: z.array(HygieneSweepFlag),
-  brokenLinks: z.array(HygieneSweepBrokenLink).optional(),
-})
-export type HygieneSweepPreviewResponse = z.infer<typeof HygieneSweepPreviewResponse>
-
-export const HygieneSweepApplyRequest = z.object({
-  shortIds: z.array(ShortId).max(500).optional(),
-})
-export type HygieneSweepApplyRequest = z.infer<typeof HygieneSweepApplyRequest>
-
-export const HygieneSweepApplyResponse = z.object({
-  applied: z.number().int(),
-  skipped: z.number().int(),
-  appliedShortIds: z.array(ShortId),
-})
-export type HygieneSweepApplyResponse = z.infer<typeof HygieneSweepApplyResponse>

@@ -2,7 +2,22 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.getUnsupported': '不支持 GET 订阅',
   'agent.mcp.internalError': '服务内部错误，请稍后重试',
   'agent.mcp.searchEmpty': '未召回到相关记忆。',
+  'agent.mcp.searchHybridLimitExceeded':
+    'hybrid 模式下 limit 最多为 {max}（如需更多请使用 mode: "exact"）',
   'agent.mcp.deleted': '已将 {id} 移入回收站。',
+  'agent.mcp.deletedBacklinksHeading':
+    '提醒：以下 {count} 条记忆仍引用此记忆，建议顺手清理或改链：',
+  'agent.mcp.deletedBacklinkLine': '- [[{shortId}]] {title}',
+  'agent.mcp.deletedBacklinksMore': '- 其余 {count} 条已省略，可按短 ID 检索定位',
+
+  'agent.mcp.exact.empty': '未找到包含「{query}」的精确匹配（共 0 条）。',
+  'agent.mcp.exact.hybridFallbackHint':
+    '提示：未找到字面完全匹配；如需语义或主题检索，请改用默认 mode: "hybrid"。',
+  'agent.mcp.exact.outOfRange': '精确匹配共 {total} 条，当前偏移 offset={offset} 已超出结果范围。',
+  'agent.mcp.exact.heading': '## 精确匹配（共 {total} 条，当前第 {start}–{end} 条）',
+  'agent.mcp.exact.snippetLine': '  命中：{snippet}',
+  'agent.mcp.exact.moreTip':
+    '提示：还有 {remaining} 条匹配结果，可传 `offset: {nextOffset}` 继续翻页。',
 
   'agent.mcp.bootMode.none': '按需召回',
   'agent.mcp.bootMode.index': '目录常驻',
@@ -47,6 +62,8 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.detail.linkRelation': '（{relation}）',
   'agent.mcp.detail.outboundLine': '- 出链：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.backlinkLine': '- 反链：[[{shortId}]] {title}{rel}',
+  'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目标不存在或已删除）',
+  'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（当前范围未解析）',
   'agent.mcp.detail.credRefsHeading': '## 正文引用的凭据占位符',
   'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，经 kioku run 注入）',
   'agent.mcp.detail.credAvailableNoLabel': '可用（经 kioku run 注入）',
@@ -82,7 +99,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
   'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
   'agent.mcp.cred.tagsBadge': ' [标签: {tags}]',
-  'agent.mcp.cred.itemLine': '- `{slug}`（{label}）{realms}{desc}',
+  'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
   'agent.mcp.cred.secret': '机密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，默认',
@@ -109,13 +126,19 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.boot.runtime': '临时客户端标识覆盖，支持自定义客户端名',
 
   'agent.mcp.tool.search.desc':
-    '按混合检索（向量 + 加权中文全文 + 场景亲和 + 一跳双链）召回记忆线索',
-  'agent.mcp.tool.search.query': '查询语句或关键词',
-  'agent.mcp.tool.search.limit': '返回条数，默认 10',
-  'agent.mcp.tool.search.env': '临时环境焦点覆盖，如 mac、win、linux',
-  'agent.mcp.tool.search.realm': '临时场域焦点覆盖（仅影响排序，不放宽密钥授权边界）',
-  'agent.mcp.tool.search.project': '临时项目焦点覆盖',
-  'agent.mcp.tool.search.runtime': '临时客户端焦点覆盖',
+    '检索长期记忆。日常按语义、主题或自然语言提问一律用默认 mode="hybrid"（向量 + 加权中文全文 + 场景亲和 + 一跳双链）；仅在需要确定性排查精确字面量（短 ID、域名、IP、代码符号、待下线旧词）且传入短关键词时改用 mode="exact"（零漏检并支持分页；搜 m-xxxxxx 可查出引用该 ID 的所有记忆，即使目标已删除）',
+  'agent.mcp.tool.search.query':
+    '查询语句或精确字面关键词（mode="exact" 请传简短精确词，纯 ASCII 至少 2 个字符）',
+  'agent.mcp.tool.search.mode':
+    '检索模式：hybrid（默认，日常语义/主题检索）或 exact（精确字面子串匹配，仅用于短 ID、域名、IP、代码符号、旧词排查，支持分页）',
+  'agent.mcp.tool.search.limit': '返回条数，默认 10（hybrid 最多 30，exact 最多 50）',
+  'agent.mcp.tool.search.offset': '分页偏移量，仅 mode="exact" 生效（默认 0，上限 5000）',
+  'agent.mcp.tool.search.env':
+    '环境条件（hybrid 作临时焦点排序，exact 按环境标签过滤），如 mac、win、linux',
+  'agent.mcp.tool.search.realm':
+    '场域条件（hybrid 作临时焦点排序，exact 按场域标签过滤；均不放宽密钥授权边界）',
+  'agent.mcp.tool.search.project': '项目条件（hybrid 作临时焦点排序，exact 按项目标签过滤）',
+  'agent.mcp.tool.search.runtime': '客户端条件（hybrid 作临时焦点排序，exact 按客户端标签过滤）',
 
   'agent.mcp.tool.get.desc':
     '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间、双链邻居与凭据状态；支持先看大纲或按二级小节直取',

@@ -166,4 +166,30 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(text).toContain('{{cred:<slug>#<field>}}')
     expect(text).toContain('kioku run -e VAR=<slug>#<field>')
   })
+
+  it('label 或 description 清洗后为空时不输出空括号或悬空破折号', () => {
+    const text = formatCredentialMetadataList(
+      [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          slug: 'bare-token',
+          label: '   ',
+          description: '   ',
+          kind: 'secret',
+          primaryField: 'value',
+          fieldMeta: [{ name: 'value', secret: true }],
+          tags: [],
+          allowedRealms: null,
+          lastUsedAt: null,
+          createdAt: '2026-11-28T00:00:00.000Z',
+          updatedAt: '2026-11-28T00:00:00.000Z',
+        },
+      ],
+      'en',
+    )
+
+    expect(text).toContain('- `bare-token`\n')
+    expect(text).not.toContain('()')
+    expect(text).not.toContain(' —')
+  })
 })

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { createRoute, z } from '@hono/zod-openapi'
 import {
   CreateCredentialRequest,
@@ -14,8 +16,15 @@ import {
   UpsertCredentialByKeyRequest,
 } from '@kioku/contracts'
 
+import { consoleAuditActor, keyAuditActor } from '../audit/context'
+import { AuditService, type AuditRecordInput } from '../audit/service'
 import { requireKey } from '../auth/middleware'
-import type { CredentialService } from '../credential/service'
+import type {
+  CredentialService,
+  ResolvedCredentialHit,
+  ResolveFailureInfo,
+} from '../credential/service'
+import { loggableError } from '../db/client'
 import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
 import { annotateRequestLog, requestIdOf } from '../http/logger'
@@ -66,7 +75,7 @@ const revealRoute = createRoute({
   method: 'post',
   path: '/console/credentials/{id}/reveal',
   tags: ['credentials'],
-  summary: '分层受控解密查看凭据字段值（禁止缓存）',
+  summary: '受控解密查看凭据字段值（禁止缓存）',
   request: {
     params: IdParams,
     body: {
@@ -130,49 +139,57 @@ const keyUpsertRoute = createRoute({
 
 export function credentialRoutes(deps: Deps, credentials: CredentialService) {
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   const app = router()
     .openapi(listRoute, async (c) => c.json({ items: await credentials.list() }, 200))
     .openapi(createRouteDef, async (c) => {
-      const created = await credentials.create(c.req.valid('json'), localeOf(c))
-      deps.logger?.audit({
-        action: 'credential.create',
-        category: 'credential',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'credential',
-        targetId: created.slug,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          fieldCount: created.fieldMeta.length,
-          fieldNames: created.fieldMeta.map((f) => f.name),
-          allowedRealms: created.allowedRealms,
-        },
-      })
+      const actor = consoleAuditActor(c, trustedProxies)
+      const created = await credentials.create(c.req.valid('json'), localeOf(c), (tx, meta) =>
+        audit.recordInTx(tx, {
+          ...actor,
+          category: 'credential',
+          action: 'credential.create',
+          outcome: 'ok',
+          targetType: 'credential',
+          targetId: meta.slug,
+          meta: {
+            fieldCount: meta.fieldMeta.length,
+            fieldNames: meta.fieldMeta.map((f) => f.name),
+            allowedRealms: meta.allowedRealms,
+          },
+        }),
+      )
       return c.json(created, 201)
     })
     .openapi(updateRoute, async (c) => {
       const body = c.req.valid('json')
-      const updated = await credentials.update(c.req.valid('param').id, body, localeOf(c))
-      deps.logger?.audit({
-        action: 'credential.update',
-        category: 'credential',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'credential',
-        targetId: updated.slug,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          changedFields: Object.keys(body),
-          secretValueChanged:
-            body.value !== undefined ||
-            body.fields !== undefined ||
-            Boolean(body.removeFields?.length),
+      const actor = consoleAuditActor(c, trustedProxies)
+      const secretValueChanged =
+        body.value !== undefined || body.fields !== undefined || Boolean(body.removeFields?.length)
+      const updated = await credentials.update(
+        c.req.valid('param').id,
+        body,
+        localeOf(c),
+        (tx, { prevAllowedRealms, changedFields, updated: next }) => {
+          const realmsChanged =
+            JSON.stringify(prevAllowedRealms) !== JSON.stringify(next.allowedRealms)
+          return audit.recordInTx(tx, {
+            ...actor,
+            category: 'credential',
+            action: 'credential.update',
+            outcome: 'ok',
+            targetType: 'credential',
+            targetId: next.slug,
+            meta: {
+              changedFields,
+              secretValueChanged,
+              ...(realmsChanged
+                ? { prevAllowedRealms, nextAllowedRealms: next.allowedRealms }
+                : {}),
+            },
+          })
         },
-      })
+      )
       return c.json(updated, 200)
     })
     .openapi(revealRoute, async (c) => {
@@ -198,22 +215,21 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         revealedSlug = slug
       })
       const scope = options.field ? 'field' : (options.scope ?? 'all')
-      deps.logger?.audit({
-        action: 'credential.reveal',
+      const actor = consoleAuditActor(c, trustedProxies)
+      const meta = {
+        credentialId: id,
+        scope,
+        ...(options.field ? { field: options.field } : {}),
+        ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
+      }
+      await audit.recordFailOpen({
+        ...actor,
         category: 'credential',
+        action: 'credential.reveal',
         outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
         targetType: 'credential',
         targetId: revealedSlug,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: {
-          credentialId: id,
-          scope,
-          ...(options.field ? { field: options.field } : {}),
-          ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
-        },
+        meta,
       })
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
@@ -223,19 +239,18 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
     )
     .openapi(deleteRoute, async (c) => {
       const id = c.req.valid('param').id
-      const removed = await credentials.remove(id, localeOf(c))
-      deps.logger?.audit({
-        action: 'credential.delete',
-        category: 'credential',
-        outcome: 'ok',
-        actorType: 'console',
-        actorId: c.get('console').sessionId,
-        targetType: 'credential',
-        targetId: removed.slug,
-        ip: clientAddress(c, trustedProxies),
-        reqId: requestIdOf(c),
-        meta: { credentialId: id, allowedRealms: removed.allowedRealms },
-      })
+      const actor = consoleAuditActor(c, trustedProxies)
+      await credentials.remove(id, localeOf(c), (tx, removed) =>
+        audit.recordInTx(tx, {
+          ...actor,
+          category: 'credential',
+          action: 'credential.delete',
+          outcome: 'ok',
+          targetType: 'credential',
+          targetId: removed.slug,
+          meta: { credentialId: id, allowedRealms: removed.allowedRealms },
+        }),
+      )
       return c.body(null, 204)
     })
 
@@ -254,50 +269,47 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       const key = c.get('key')
       const slug = c.req.valid('param').slug
       const body = c.req.valid('json')
+      const actor = keyAuditActor(key, clientAddress(c, trustedProxies), requestIdOf(c))
+      const secretValueChanged =
+        body.value !== undefined || body.fields !== undefined || Boolean(body.removeFields?.length)
       try {
-        const result = await credentials.upsertForKey(key, slug, body, localeOf(c))
-        deps.logger?.audit({
-          action: 'credential.upsert',
-          category: 'credential',
-          outcome: 'ok',
-          actorType: 'key',
-          actorId: key.keyId,
-          actorKeyPrefix: key.prefix,
-          actorName: key.name,
-          actorRuntime: key.runtimeFamily,
-          targetType: 'credential',
-          targetId: result.credential.slug,
-          ip: clientAddress(c, trustedProxies),
-          reqId: requestIdOf(c),
-          meta: {
-            mode: result.created ? 'create' : 'update',
-            secretValueChanged:
-              body.value !== undefined ||
-              body.fields !== undefined ||
-              Boolean(body.removeFields?.length),
-            allowedRealms: result.credential.allowedRealms,
-          },
-        })
+        const result = await credentials.upsertForKey(
+          key,
+          slug,
+          body,
+          localeOf(c),
+          (tx, { created, credential }) =>
+            audit.recordInTx(tx, {
+              ...actor,
+              category: 'credential',
+              action: 'credential.upsert',
+              outcome: 'ok',
+              targetType: 'credential',
+              targetId: credential.slug,
+              meta: {
+                mode: created ? 'create' : 'update',
+                secretValueChanged,
+                allowedRealms: credential.allowedRealms,
+              },
+            }),
+        )
         c.header('Cache-Control', 'no-store')
         return c.json(result.credential, result.created ? 201 : 200)
       } catch (err) {
         if (err instanceof MemoryError && err.status === 403) {
           annotateRequestLog(c, { auditEmitted: true })
-          deps.logger?.audit({
-            action: 'credential.upsert',
-            category: 'credential',
-            outcome: 'denied',
-            actorType: 'key',
-            actorId: key.keyId,
-            actorKeyPrefix: key.prefix,
-            actorName: key.name,
-            actorRuntime: key.runtimeFamily,
-            targetType: 'credential',
-            targetId: slug,
-            ip: clientAddress(c, trustedProxies),
-            reqId: requestIdOf(c),
-            meta: { reason: 'forbidden' },
-          })
+          await audit.recordFailOpen(
+            {
+              ...actor,
+              category: 'credential',
+              action: 'credential.upsert',
+              outcome: 'denied',
+              targetType: 'credential',
+              targetId: slug,
+              meta: { reason: 'forbidden' },
+            },
+            { rateLimitKey: `${key.keyId}:credential.upsert` },
+          )
         }
         throw err
       }
@@ -313,31 +325,63 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       const defaultTargetId = uniqueSlugs.length === 1 ? uniqueSlugs[0]! : null
       const ip = clientAddress(c, trustedProxies)
       const reqId = requestIdOf(c)
-      let failureInfo: {
-        reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
-        slug: string | null
-      } | null = null
+      const requestId = reqId ?? randomUUID()
+      const actor = keyAuditActor(key, ip, reqId)
+      let failureInfo: ResolveFailureInfo | null = null
+      let resolvedHits: ResolvedCredentialHit[] = []
       try {
-        const resolved = await credentials.resolveForKey(key, body, localeOf(c), (info) => {
-          failureInfo = info
+        const resolved = await credentials.resolveForKey(key, body, localeOf(c), {
+          onFailure: (info) => {
+            failureInfo = info
+          },
+          onResolved: (hits) => {
+            resolvedHits = hits
+          },
+          onLastUsedError: (err) => {
+            deps.logger?.warn('credential_last_used_update_failed', {
+              error: loggableError(err),
+            })
+          },
         })
-        deps.logger?.audit({
-          action: 'credential.resolve',
+        const batchSize = resolvedHits.length
+        const rows: AuditRecordInput[] = resolvedHits.map((hit) => ({
+          ...actor,
           category: 'credential',
+          action: 'credential.resolve',
           outcome: 'ok',
-          actorType: 'key',
-          actorId: key.keyId,
-          actorKeyPrefix: key.prefix,
-          actorName: key.name,
-          actorRuntime: key.runtimeFamily,
           targetType: 'credential',
-          targetId: defaultTargetId,
-          ip,
-          reqId,
+          targetId: hit.slug,
           meta: {
-            refs: refLabels,
-            batchRefCount: body.refs.length,
+            fields: hit.fields,
+            ...(hit.requestedIdentifier ? { requestedIdentifier: hit.requestedIdentifier } : {}),
             ...(purpose ? { purpose } : {}),
+            requestId,
+            batchSize,
+            batchRefCount: body.refs.length,
+          },
+        }))
+        await audit.recordFailOpen(rows, {
+          stdoutSummary: {
+            action: 'credential.resolve',
+            category: 'credential',
+            outcome: 'ok',
+            actorType: 'key',
+            actorId: key.keyId,
+            actorKeyPrefix: key.prefix,
+            actorName: key.name,
+            actorRuntime: key.runtimeFamily,
+            targetType: 'credential',
+            targetId: resolvedHits.length === 1 ? resolvedHits[0]!.slug : null,
+            ip,
+            reqId,
+            meta: {
+              resolvedSlugs: resolvedHits.map((h) => h.slug),
+              refs: refLabels,
+              batchSize,
+              batchRefCount: body.refs.length,
+              requestId,
+              ...(purpose ? { purpose } : {}),
+            },
           },
         })
         c.header('Cache-Control', 'no-store')
@@ -345,35 +389,69 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       } catch (err) {
         if (err instanceof MemoryError) {
           annotateRequestLog(c, { auditEmitted: true })
-          const info = failureInfo as {
-            reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
-            slug: string | null
-          } | null
-          const isDenied =
-            err.status === 403 ||
-            info?.reason === 'no_resolve_permission' ||
-            info?.reason === 'realm_forbidden'
-          deps.logger?.audit({
-            action: 'credential.resolve',
-            category: 'credential',
-            outcome: isDenied ? 'denied' : 'error',
-            actorType: 'key',
-            actorId: key.keyId,
-            actorKeyPrefix: key.prefix,
-            actorName: key.name,
-            actorRuntime: key.runtimeFamily,
-            targetType: 'credential',
-            targetId: info?.slug ?? defaultTargetId,
-            ip,
-            reqId,
-            meta: {
-              refs: refLabels,
-              batchRefCount: body.refs.length,
-              status: err.status,
-              ...(info ? { reason: info.reason } : {}),
-              ...(purpose ? { purpose } : {}),
-            },
-          })
+          const info = failureInfo as ResolveFailureInfo | null
+          if (err.status === 403 || info?.reason === 'no_resolve_permission') {
+            await audit.recordFailOpen(
+              {
+                ...actor,
+                category: 'credential',
+                action: 'credential.resolve',
+                outcome: 'denied',
+                targetType: 'credential',
+                targetId: null,
+                meta: {
+                  reason: 'no_resolve_permission',
+                  requestedSlugs: uniqueSlugs,
+                  batchRefCount: body.refs.length,
+                  requestId,
+                  ...(purpose ? { purpose } : {}),
+                },
+              },
+              { rateLimitKey: `${key.keyId}:credential.resolve` },
+            )
+          } else if (info?.reason === 'realm_forbidden') {
+            await audit.recordFailOpen(
+              {
+                ...actor,
+                category: 'credential',
+                action: 'credential.resolve',
+                outcome: 'denied',
+                targetType: 'credential',
+                targetId: info.slug,
+                meta: {
+                  reason: 'realm_forbidden',
+                  requestedSlugs: uniqueSlugs,
+                  batchRefCount: body.refs.length,
+                  requestId,
+                  ...(purpose ? { purpose } : {}),
+                },
+              },
+              { rateLimitKey: `${key.keyId}:credential.resolve` },
+            )
+          } else {
+            // 不存在的 slug、缺失字段或 503 未配主密钥仅记 stdout，绝不落 PG 审计表
+            audit.logOnly({
+              action: 'credential.resolve',
+              category: 'credential',
+              outcome: 'error',
+              actorType: 'key',
+              actorId: key.keyId,
+              actorKeyPrefix: key.prefix,
+              actorName: key.name,
+              actorRuntime: key.runtimeFamily,
+              targetType: 'credential',
+              targetId: info?.slug ?? defaultTargetId,
+              ip,
+              reqId,
+              meta: {
+                refs: refLabels,
+                batchRefCount: body.refs.length,
+                status: err.status,
+                ...(info ? { reason: info.reason } : {}),
+                ...(purpose ? { purpose } : {}),
+              },
+            })
+          }
         }
         throw err
       }
