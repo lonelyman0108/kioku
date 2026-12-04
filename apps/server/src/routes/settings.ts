@@ -11,11 +11,11 @@ import {
   UpdateModelsSettingsRequest,
 } from '@kioku/contracts'
 
+import { consoleAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { countMissingEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
-import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
-import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { extractBaseUrlHost } from '../http/redact'
 import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
@@ -201,6 +201,7 @@ function summarizeCatalogChanges(
 
 export function settingsRoutes(deps: Deps) {
   const trustedProxies = deps.trustedProxies ?? 0
+  const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   return router()
     .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps), 200))
     .openapi(putModelsRoute, async (c) => {
@@ -223,16 +224,13 @@ export function settingsRoutes(deps: Deps) {
         )
         const changes = summarizeCatalogChanges(saved.previous, saved.next)
         if (changes) {
-          deps.logger?.audit({
-            action: 'settings.models_update',
+          await audit.recordFailOpen({
+            ...consoleAuditActor(c, trustedProxies),
             category: 'config',
+            action: 'settings.models_update',
             outcome: 'ok',
-            actorType: 'console',
-            actorId: c.get('console').sessionId,
             targetType: 'settings',
             targetId: 'models',
-            ip: clientAddress(c, trustedProxies),
-            reqId: requestIdOf(c),
             meta: changes,
           })
         }

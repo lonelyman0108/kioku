@@ -33,7 +33,7 @@ import { openCredentialPayload, prepareCredentialWrite } from '../credential/ser
 import { encryptSecret } from '../crypto/envelope'
 import { encryptionKey, type MasterKey } from '../crypto/keyring'
 import { credentialAad } from '../crypto/rotation'
-import { withTx, type Db } from '../db/client'
+import { withTx, type Db, type Tx } from '../db/client'
 import { credentials, entries, entryEvents } from '../db/schema'
 import { normalizeSessionId } from '../extraction/rollingEpisode'
 import { t } from '../i18n'
@@ -151,7 +151,13 @@ export async function exportTransferBundle(
   masterKey: MasterKey | null,
   request: ExportDataRequest,
   locale: Locale = DEFAULT_LOCALE,
-): Promise<{ contentType: string; filename: string; body: string }> {
+): Promise<{
+  contentType: string
+  filename: string
+  body: string
+  entryCount: number
+  credentialCount: number
+}> {
   const rows = await db
     .select()
     .from(entries)
@@ -223,10 +229,13 @@ export async function exportTransferBundle(
       contentType: 'text/markdown; charset=utf-8',
       filename: `kioku-export-${stamp}.md`,
       body: sections.join('\n'),
+      entryCount: rows.length,
+      credentialCount: 0,
     }
   }
 
   let encryptedCredentials: KiokuExportBundle['encryptedCredentials'] = null
+  let credentialCount = 0
   if (request.includeCredentials) {
     if (!masterKey) {
       throw new MemoryError(400, t(locale, 'transfer.exportMasterKeyRequired'))
@@ -235,6 +244,7 @@ export async function exportTransferBundle(
       throw new MemoryError(400, t(locale, 'transfer.exportPassphraseRequired'))
     }
     const credRows = await db.select().from(credentials).orderBy(asc(credentials.slug))
+    credentialCount = credRows.length
     const records = credRows.map((row) => openCredentialForExport(masterKey, row, locale))
     encryptedCredentials = await encryptExportCredentials(records, request.passphrase)
   }
@@ -276,6 +286,8 @@ export async function exportTransferBundle(
       ? `kioku-backup-${stamp}.json`
       : `kioku-export-${stamp}.json`,
     body: JSON.stringify(payload, null, 2),
+    entryCount: rows.length,
+    credentialCount,
   }
 }
 
@@ -505,6 +517,7 @@ export async function applyTransferImport(
   request: ImportApplyRequest,
   signal?: AbortSignal,
   locale: Locale = DEFAULT_LOCALE,
+  onTx?: (tx: Tx, summary: ImportApplyResponse) => Promise<(() => void) | void>,
 ): Promise<ImportApplyResponse> {
   const resolved = await resolveSource(request.source, signal, locale)
   const excludedKeys = new Set(request.excludeKeys)
@@ -519,7 +532,7 @@ export async function applyTransferImport(
     throw new MemoryError(400, t(locale, 'transfer.importMasterKeyRequired'))
   }
 
-  const outcome = await withTx(db, async (tx, now) => {
+  const { summary: outcome, emit } = await withTx(db, async (tx, now) => {
     const existingEntries = await tx.select({ shortId: entries.shortId }).from(entries)
     const takenShortIds = new Set(existingEntries.map((r) => r.shortId))
 
@@ -763,14 +776,18 @@ export async function applyTransferImport(
       }
     }
 
-    return {
+    const summary: ImportApplyResponse = {
       createdEntries,
       reallocatedEntries,
       skippedEntries,
       createdCredentials,
       skippedCredentials,
     }
+    const emitAudit = await onTx?.(tx, summary)
+    return { summary, emit: emitAudit }
   })
+
+  emit?.()
 
   if (outcome.createdEntries > 0) {
     void jobs?.enqueueBackfill()

@@ -5,12 +5,12 @@
 
 ## 状态总览
 
-更新于 2026-12-04：阶段 1（PR #271）已合入 `main`；阶段 2 PR 2.1（`0010_audit_logs` 迁移、契约、审计服务、查询路由与 90 天清理）已完成本地验证，等待 `U01` 备份确认后合入。
+更新于 2026-12-04：阶段 1（PR #271）与阶段 2 PR 2.1（PR #272）已合入 `main`；PR 2.2（19 个持久化安全动作写入、`last_used_at` 更新与 13 金丝雀全链路测试）已完成本地实现与验证。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · P1 结构化 JSON stdout 日志层（零 DDL） | 1/1 | 已完成 | `KIOKU_LOG_LEVEL`、零依赖 NDJSON 访问日志与常开 `audit` 通道已随 PR #271 合入 |
-| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 1/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
+| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 2/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
 | 3 · 文档同步与归档收尾 | 0/1 | 未开始 | `AGENTS.md`、`docs/design.md`、`docs/deploy.md`、三语 README 同步至 15 表口径，本计划归档至 `docs/archive/plans/` |
 
 ## 决策摘要
@@ -167,7 +167,7 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
   - 新增 `apps/server/src/audit/sanitize.ts`（白名单过滤 + 2KB 上限 + `sanitizeAuditPurpose` + ≤30 行凭据 `denied` 限频 Map）与 `apps/server/src/audit/service.ts`（`recordInTx` 使用 `sql\`now()\`` 并返回 `emitStdout`、`recordFailOpen`、`logOnly`、`list`）
   - 新增 `apps/server/src/routes/audit.ts`（`GET /v1/console/audit-logs`），挂入 `app.ts` `/v1/console/*` 与 `startService`；在 `jobs/cleanup.ts` 加入 `AUDIT_LOG_RETENTION_DAYS = 90` 的 `ctid` 分批清理
   - 补全 `audit/__tests__/sanitize.test.ts` 与路由/清理/迁移集成测试，运行 `scripts/check.sh`
-- [ ] **PR 2.2（19 个持久化安全动作接入 + 全链路安全测试）**：
+- [x] **PR 2.2（19 个持久化安全动作接入 + 全链路安全测试）**：
   - 凭据 6 动作：`credential/service.ts` 接入 `resolve`（全批成功后再按命中 `slug` 分组写行、共享 `meta.requestId`、直接更新 `last_used_at`、混合批失败原子保护与越权 404 分流）、`reveal`（仅 `all`/`field`）、`create`/`update`/`upsert`/`delete`
   - 认证、密钥与设备授权 9 动作：`auth/session.ts` `createSession` 改返回 `{ token, sessionId }`；`routes/auth.ts`、`routes/keys.ts`、`routes/device.ts` 在同事务写入 `auth.login`/`session_revoke`/`password_change`、`key.create`/`update`/`rotate`/`revoke`、`device.approve`/`claim`（串联 `requestIp`/`claimIp`/`ipMismatch`/`issuedKeys`）
   - 数据与配置 4 动作：`transfer/service.ts` 返回整型计数并在 `routes/transfer.ts` 写入 `transfer.export`/`import`；`routes/memories.ts`（或独立辅助函数，**0 行增加 `memory/service.ts`**）写入 `entry.delete_permanent`；`routes/settings.ts`（**0 行增加 `models/store.ts`**）写入 `settings.models_update`
@@ -193,16 +193,16 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 |---|---|---|---|
 | 2026-12-04 | 方案评审与全仓核验 | 四视角代码审计与红队交叉核对（迁移/棘轮/门禁/脱敏/插件兼容） | 全部冲突已收口，已立项开工 |
 | 2026-12-04 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #271，审查修复 MCP 批处理防绕过、未知用户名 CWE-532、凭据 `slug` 统一与脱敏细节） |
-| 2026-12-04 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含 `0010_audit_logs` 迁移、契约、白名单脱敏、限频、游标查询与 90 天清理集成测试） |
+| 2026-12-04 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #272，审查修复游标安全整型边界、PG 行值比较、`loggableError`、`Cache-Control: no-store` 与限频 Map 淘汰顺序） |
+| 2026-12-04 | PR 2.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含 19 个持久化动作接入、`last_used_at` 更新、13 金丝雀全链路零泄露、`resolve` 全矩阵、设备 3-IP 串联与导出隔离集成测试） |
 
 ## 阻塞项
 
-| 阻塞 | 影响哪些任务 | 等谁、等什么 | 记录日期 |
-|---|---|---|---|
-| `U01` 生产库备份 | PR 2.1 迁移上线部署 | 维护者在生产库执行 `pg_dump` | 2026-12-04 |
+无。
 
 ## 变更记录
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-04 | 建立 P1 + P2 完整生命周期计划并启动阶段 1（PR 1.1） |
+| 2026-12-04 | 完成 PR 1.1（#271）与 PR 2.1（#272，获维护者确认 `U01` 后合入），推进 PR 2.2 写点接入 |
