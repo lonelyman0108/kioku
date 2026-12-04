@@ -51,7 +51,7 @@ gh api -X PATCH repos/{owner}/{repo} -F allow_squash_merge=true -F allow_merge_c
 | Name | Scope | Purpose | Used By |
 |---|---|---|---|
 | `DOCKERHUB_USERNAME` | Repo secret (optional) | Docker Hub username for publishing `docker.io/lonelyman0108/*` images; pushes to Docker Hub only when paired with `DOCKERHUB_TOKEN`, otherwise GHCR only | `images.yml` (passed via `release.yml` and `edge.yml`) |
-| `DOCKERHUB_TOKEN` | Repo secret (optional) | Docker Hub access token (Read & Write) paired with `DOCKERHUB_USERNAME` | Same as above |
+| `DOCKERHUB_TOKEN` | Repo secret (optional) | Docker Hub access token paired with `DOCKERHUB_USERNAME` (`Read & Write` for pushing images; `Read, Write, Delete` required to sync Docker Hub descriptions) | Same as above |
 
 GHCR requires no extra secret—it uses the workflow `GITHUB_TOKEN` (`packages: write`). `release-page.sh` and `edge-release.sh` use `github.token` only.
 
@@ -72,7 +72,7 @@ GHCR requires no extra secret—it uses the workflow `GITHUB_TOKEN` (`packages: 
 | Database | `ghcr.io/lonelyman0108/kioku-postgres` | `docker.io/lonelyman0108/kioku-postgres` |
 
 - **GHCR package visibility:** After the first push of each package, switch visibility to Public in Package settings (packages default to private, which prevents unauthenticated pulls from `compose.yaml`). Package-to-repository linking relies on the `org.opencontainers.image.source` manifest annotation.
-- **Docker Hub descriptions:** When `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are configured, `images.yml` also runs `scripts/ci/dockerhub-description.sh` after publishing manifests to sync short descriptions and READMEs (`docker/README.md` and `docker/postgres/README.md`).
+- **Docker Hub descriptions:** When `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are configured, `images.yml` also runs `scripts/ci/dockerhub-description.sh` after publishing manifests to sync short descriptions and READMEs (`docker/README.md` and `docker/postgres/README.md`); syncing descriptions requires `DOCKERHUB_TOKEN` to have `Read, Write, Delete` permissions.
 - **Compose files:** Root `compose.yaml` pulls published images (tag controlled by `KIOKU_TAG` in `.env`); `docker-compose.build.yml` builds locally from source.
 - Registry namespaces are defined in `images.yml` (`GHCR`, `DOCKERHUB`) and `compose.yaml`.
 

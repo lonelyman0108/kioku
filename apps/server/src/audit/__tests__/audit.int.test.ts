@@ -1064,4 +1064,166 @@ describeDb('security audit writers and zero-leakage integration', () => {
     expect(consoleRes.status).toBe(200)
     expect(consoleRes.headers.get('cache-control')).toBe('no-store')
   })
+
+  it('preserves kioku_ and sk- credential slugs in audit_logs and does not count apiKey clear as rotation', async () => {
+    const { app } = captureApp({ level: 'info' })
+    const { cookie } = await createOwnerSession(database)
+    const workKey = await issueTestApiKey(database, {
+      name: 'Work CLI',
+      allowedRealms: ['work'],
+      canResolveCredentials: true,
+    })
+    const otherKey = await issueTestApiKey(database, {
+      name: 'Personal CLI',
+      allowedRealms: ['personal'],
+      canResolveCredentials: true,
+    })
+
+    const createCred = async (payload: Record<string, unknown>) => {
+      const res = await app.request('http://127.0.0.1/v1/console/credentials', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify(payload),
+      })
+      expect(res.status).toBe(201)
+    }
+
+    await createCred({
+      slug: 'kioku_postgres',
+      label: 'Kioku Postgres',
+      value: 'pg-dsn-secret',
+      allowedRealms: ['work'],
+    })
+    await createCred({
+      slug: 'sk-openai-production',
+      label: 'OpenAI Production',
+      value: 'openai-prod-secret',
+      allowedRealms: ['work'],
+    })
+    await createCred({
+      slug: 'kioku_postgres-password',
+      label: 'Kioku Postgres Password',
+      value: 'pg-pass-secret',
+      allowedRealms: ['work'],
+    })
+
+    // 批量解析（含旧命名 kioku_postgres#password 回退），校验 targetId 与 requestedIdentifier 未被误脱敏
+    const resolveRes = await app.request('http://127.0.0.1/v1/credentials/resolve', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${workKey.key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        refs: [
+          { identifier: 'kioku_postgres' },
+          { identifier: 'sk-openai-production' },
+          { identifier: 'kioku_postgres', field: 'password' },
+        ],
+      }),
+    })
+    expect(resolveRes.status).toBe(200)
+
+    // 跨场域拒绝亦保留 sk-openai-production 归因
+    const deniedRes = await app.request('http://127.0.0.1/v1/credentials/resolve', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${otherKey.key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ refs: [{ identifier: 'sk-openai-production' }] }),
+    })
+    expect(deniedRes.status).toBe(404)
+
+    // 前端单凭据筛选按原 slug 精确命中
+    const skAuditRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?targetType=credential&targetId=sk-openai-production',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(skAuditRes.status).toBe(200)
+    const skAuditBody = (await skAuditRes.json()) as {
+      items: Array<{
+        action: string
+        outcome: string
+        targetId: string | null
+        meta: Record<string, unknown> | null
+      }>
+    }
+    expect(skAuditBody.items.map((i) => `${i.action}:${i.outcome}`).sort()).toEqual([
+      'credential.create:ok',
+      'credential.resolve:denied',
+      'credential.resolve:ok',
+    ])
+    const skDenied = skAuditBody.items.find((i) => i.outcome === 'denied')
+    expect(skDenied?.meta).toMatchObject({
+      reason: 'realm_forbidden',
+      requestedSlugs: ['sk-openai-production'],
+    })
+
+    const pgAuditRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?targetType=credential&targetId=kioku_postgres',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(pgAuditRes.status).toBe(200)
+    const pgAuditBody = (await pgAuditRes.json()) as {
+      items: Array<{ action: string; targetId: string | null }>
+    }
+    expect(pgAuditBody.items.map((i) => i.action).sort()).toEqual([
+      'credential.create',
+      'credential.resolve',
+    ])
+
+    const legacyPassRows = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.targetId, 'kioku_postgres-password'))
+    const legacyResolve = legacyPassRows.find((r) => r.action === 'credential.resolve')
+    expect(legacyResolve?.meta).toMatchObject({ requestedIdentifier: 'kioku_postgres#password' })
+
+    // 模型供应方先配置 API Key，再清空 API Key（apiKey: null）：清空不得计入 apiKeyRotatedCount
+    const setKeyRes = await app.request('http://127.0.0.1/v1/console/settings/models', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        providers: [
+          {
+            id: 'p_clear_test',
+            name: 'Clear Test',
+            baseUrl: 'https://api.example.com/v1',
+            apiKey: 'sk-clear-test-key-0123456789', // gitleaks:allow
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'gpt-example' }],
+          },
+        ],
+      }),
+    })
+    expect(setKeyRes.status).toBe(200)
+
+    const clearKeyRes = await app.request('http://127.0.0.1/v1/console/settings/models', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        providers: [
+          {
+            id: 'p_clear_test',
+            name: 'Clear Test',
+            baseUrl: 'https://api.example.com/v1',
+            apiKey: null,
+            enabled: true,
+            models: [{ id: 'm_chat', kind: 'chat_llm', model: 'gpt-example' }],
+          },
+        ],
+      }),
+    })
+    expect(clearKeyRes.status).toBe(200)
+
+    const modelAuditRows = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'settings.models_update'))
+      .orderBy(auditLogs.id)
+    expect(modelAuditRows).toHaveLength(2)
+    expect(modelAuditRows[0]!.meta).toMatchObject({
+      addedProviderHosts: ['api.example.com'],
+      apiKeyRotatedCount: 1,
+    })
+    expect(modelAuditRows[1]!.meta).toMatchObject({
+      updatedProviderHosts: ['api.example.com'],
+      apiKeyRotatedCount: 0,
+    })
+  })
 })

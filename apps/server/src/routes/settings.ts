@@ -137,7 +137,7 @@ function resolveKeepEmbeddingModel(
   return next.model
 }
 
-function summarizeCatalogChanges(
+export function summarizeCatalogChanges(
   previous: StoredModelCatalog,
   next: StoredModelCatalog,
 ): Record<string, unknown> | null {
@@ -156,8 +156,10 @@ function summarizeCatalogChanges(
       if (p.apiKey) apiKeyRotatedCount += 1
       continue
     }
-    const keyChanged = JSON.stringify(old.apiKey) !== JSON.stringify(p.apiKey)
-    if (keyChanged) apiKeyRotatedCount += 1
+    const prevKey = old.apiKey ?? null
+    const nextKey = p.apiKey ?? null
+    const keyChanged = JSON.stringify(prevKey) !== JSON.stringify(nextKey)
+    if (keyChanged && nextKey !== null) apiKeyRotatedCount += 1
     if (
       keyChanged ||
       old.name !== p.name ||

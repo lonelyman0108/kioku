@@ -4,17 +4,28 @@ import {
   extractTargetShortIds,
   type CaptureIntegrity,
   type CapturePlanResponse,
+  type EntryLinkNeighbor,
   type MergeIntegritySource,
 } from '@kioku/contracts'
 import { and, inArray, isNull } from 'drizzle-orm'
 
-import type { AccessScope } from '../access/scope'
+import { stillValidSql, type AccessScope } from '../access/scope'
 import type { Db, Tx } from '../db/client'
 import { entries } from '../db/schema'
 
 // 仅控制台会话与不限场域的全权密钥允许查询全库链接存活态；受限密钥严禁探测跨场域 ID 存亡
 export function canInspectGlobalLinkLiveness(scope: AccessScope): boolean {
   return scope.kind === 'console' || scope.allowedRealms === null
+}
+
+// 零 SQL 计算正文中未能解析为可见出链的 [[m-xxxxxx]] 列表（排除自链，严守 outboundLinks 的作用域边界）
+export function extractUnresolvedWikiLinks(
+  selfShortId: string,
+  content: string,
+  outboundLinks: readonly Pick<EntryLinkNeighbor, 'shortId'>[],
+): string[] {
+  const resolved = new Set(outboundLinks.map((link) => link.shortId))
+  return extractTargetShortIds(content).filter((sid) => sid !== selfShortId && !resolved.has(sid))
 }
 
 export function findRemovedShortIds(before: string, after: string): string[] {
@@ -39,7 +50,7 @@ export function findRemovedMergeShortIds(
   return [...removed]
 }
 
-// 按唯一索引批量查询候选短 ID 中仍存活（未软删除）的集合；非完整数据库连接回退 undefined 保持纯语法校验
+// 按唯一索引批量查询候选短 ID 中仍存活（未软删除且未过期）的集合；非完整数据库连接回退 undefined 保持纯语法校验
 export async function loadLiveShortIds(
   tx: Db | Tx,
   candidateShortIds: readonly string[],
@@ -50,8 +61,21 @@ export async function loadLiveShortIds(
   const rows = await tx
     .select({ shortId: entries.shortId })
     .from(entries)
-    .where(and(inArray(entries.shortId, unique), isNull(entries.deletedAt)))
+    .where(and(inArray(entries.shortId, unique), isNull(entries.deletedAt), stillValidSql()))
   return new Set(rows.map((r) => r.shortId))
+}
+
+// 仅对允许全局存活探测的作用域查询本次正文修改删去的双链存活集合，受限密钥返回 undefined 防跨场域存在性预言机
+export async function loadLiveRemovedShortIds(
+  tx: Db | Tx,
+  scope: AccessScope,
+  beforeContent: string,
+  afterContent: string,
+): Promise<ReadonlySet<string> | undefined> {
+  if (!canInspectGlobalLinkLiveness(scope)) return undefined
+  const removed = findRemovedShortIds(beforeContent, afterContent)
+  if (!removed.length) return undefined
+  return loadLiveShortIds(tx, removed)
 }
 
 export async function loadLiveShortIdsForContents(

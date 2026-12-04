@@ -679,5 +679,109 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
     const shortZeroText = (shortZero.body.result as { content: { text: string }[] }).content[0]!
       .text
     expect(shortZeroText).not.toContain('mode: "hybrid"')
+
+    // 5. hybrid 或省略 mode 传 offset > 0 在 REST 与 MCP 均返回 400 本地化错误，offset = 0 放行
+    for (const payload of [
+      { query: '宠物', offset: 1 },
+      { query: '宠物', mode: 'hybrid', offset: 5 },
+    ]) {
+      const httpHybridOffsetCn = await app.request('/v1/recall', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${workKey.key}`,
+          'content-type': 'application/json',
+          'accept-language': 'zh-CN',
+        },
+        body: JSON.stringify(payload),
+      })
+      expect(httpHybridOffsetCn.status).toBe(400)
+      expect(ErrorResponse.parse(await httpHybridOffsetCn.json()).error).toContain('offset')
+
+      const httpHybridOffsetEn = await app.request('/v1/recall', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${workKey.key}`,
+          'content-type': 'application/json',
+          'accept-language': 'en',
+        },
+        body: JSON.stringify(payload),
+      })
+      expect(httpHybridOffsetEn.status).toBe(400)
+      const errEn = ErrorResponse.parse(await httpHybridOffsetEn.json()).error
+      expect(errEn).toContain('hybrid')
+      expect(errEn).not.toMatch(/[\u4e00-\u9fff]/)
+
+      const mcpHybridOffset = await mcpCall(
+        app,
+        workKey.key,
+        'tools/call',
+        { name: 'kioku_search', arguments: payload },
+        'en',
+      )
+      const mcpOffsetRes = mcpHybridOffset.body.result as {
+        isError?: boolean
+        structuredContent?: Record<string, unknown>
+      }
+      expect(mcpOffsetRes.isError).toBe(true)
+      expect(mcpOffsetRes.structuredContent).toMatchObject({
+        status: 400,
+        code: 'hybrid_offset_unsupported',
+      })
+    }
+
+    const httpHybridOffsetZero = await app.request('/v1/recall', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${workKey.key}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ query: '宠物', mode: 'hybrid', offset: 0 }),
+    })
+    expect(httpHybridOffsetZero.status).toBe(200)
+
+    // 6. exact 模式显式传入规范化为空的场景筛选在 REST 与 MCP 均返回 400，不静默丢弃筛选
+    for (const badPayload of [
+      { query: '黑猫', mode: 'exact', project: '---' },
+      { query: '黑猫', mode: 'exact', project: { repoName: '   ' } },
+      { query: '黑猫', mode: 'exact', project: { dirName: '---' } },
+    ]) {
+      const badRest = await app.request('/v1/recall', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${workKey.key}`,
+          'content-type': 'application/json',
+          'accept-language': 'en',
+        },
+        body: JSON.stringify(badPayload),
+      })
+      expect(badRest.status).toBe(400)
+      const badErr = ErrorResponse.parse(await badRest.json()).error
+      expect(badErr).toContain('project')
+      expect(badErr).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+
+    for (const badArgs of [
+      { query: '黑猫', mode: 'exact', env: '   ' },
+      { query: '黑猫', mode: 'exact', realm: '   ' },
+      { query: '黑猫', mode: 'exact', project: '---' },
+      { query: '黑猫', mode: 'exact', runtime: '   ' },
+    ]) {
+      const badMcp = await mcpCall(
+        app,
+        workKey.key,
+        'tools/call',
+        { name: 'kioku_search', arguments: badArgs },
+        'zh-CN',
+      )
+      const badMcpRes = badMcp.body.result as {
+        isError?: boolean
+        structuredContent?: Record<string, unknown>
+      }
+      expect(badMcpRes.isError).toBe(true)
+      expect(badMcpRes.structuredContent).toMatchObject({
+        status: 400,
+        code: 'exact_filter_invalid',
+      })
+    }
   })
 })

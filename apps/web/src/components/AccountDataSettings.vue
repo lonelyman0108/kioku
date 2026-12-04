@@ -251,6 +251,9 @@ async function changePassword() {
   } catch (err) {
     passwordError.value =
       err instanceof ApiError ? err.message : t('settings.account.passwordUpdateFailed')
+    if (err instanceof ApiError && (err.status === 401 || err.status === 429)) {
+      void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
+    }
   } finally {
     passwordBusy.value = false
   }

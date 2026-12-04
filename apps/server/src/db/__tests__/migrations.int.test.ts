@@ -9,6 +9,9 @@ import { probeDatabase } from '../probe'
 import { openTestDatabase, testDatabaseUrl } from '../../testing/db'
 
 const migrationsFolder = fileURLToPath(new URL('../../../migrations', import.meta.url))
+const journalPath = fileURLToPath(
+  new URL('../../../migrations/meta/_journal.json', import.meta.url),
+)
 const migration0006Path = fileURLToPath(
   new URL('../../../migrations/0006_dream_suggestion_merge_and_patch.sql', import.meta.url),
 )
@@ -33,6 +36,27 @@ const EXPECTED_TABLES = [
   'settings',
   'turn_buffer',
 ]
+
+describe('迁移清单门禁', () => {
+  it('migrations/meta/_journal.json 中 entries[].idx 连续且 when 严格单调递增', () => {
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+      entries: Array<{ idx: number; when: number; tag: string }>
+    }
+    expect(journal.entries.length).toBeGreaterThan(0)
+    for (let i = 0; i < journal.entries.length; i++) {
+      const entry = journal.entries[i]!
+      expect(entry.idx, `entry ${entry.tag} idx`).toBe(i)
+      expect(Number.isSafeInteger(entry.when), `entry ${entry.tag} when`).toBe(true)
+      if (i > 0) {
+        const prev = journal.entries[i - 1]!
+        expect(
+          entry.when,
+          `migration ${entry.tag} (when=${entry.when}) must be strictly greater than ${prev.tag} (when=${prev.when})`,
+        ).toBeGreaterThan(prev.when)
+      }
+    }
+  })
+})
 
 describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
   let database: Database

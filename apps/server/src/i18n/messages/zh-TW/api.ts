@@ -378,6 +378,8 @@ export const zhTWApiMessages = {
 
   'recall.exactQueryEmpty': '精確檢索的查詢詞不可為空',
   'recall.exactQueryTooShort': '精確檢索的純 ASCII 查詢詞至少需要 2 個字元',
+  'recall.hybridOffsetUnsupported': 'hybrid 模式不支援 offset 分頁，如需翻頁請改用 mode: "exact"',
+  'recall.exactFilterInvalid': '精確檢索的 {field} 篩選條件無效，請傳入有效的非空識別碼',
 
   'runtime.setupCodeSource': '（來自 KIOKU_SETUP_CODE）',
   'runtime.setupCodeBanner':

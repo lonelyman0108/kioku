@@ -42,6 +42,7 @@ export async function findReadableAffectedBacklinks(
       and(
         eq(entryLinks.targetShortId, deletedShortId),
         ne(entries.id, deletedEntryId),
+        eq(entries.kind, 'entry'),
         readableEntrySql(scope),
       ),
     )

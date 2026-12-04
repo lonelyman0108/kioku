@@ -4,6 +4,7 @@ import {
   ENTRY_CONTENT_MAX,
   ENTRY_TITLE_RECOMMENDED_MAX,
   extractLegacyRefs,
+  formatWikiLinkForAppend,
   getDirtyTitleReasons,
   hasDuplicateLeadingHeading,
   LEGACY_LORE_URI_REGEX,
@@ -24,9 +25,10 @@ import {
   type HygieneSweepUnresolvedLegacyRef,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 
-import { withTx, type Db } from '../db/client'
+import { stillValidSql } from '../access/scope'
+import { databaseNow, withTx, type Db } from '../db/client'
 import { entries, entryEvents, entryLinks } from '../db/schema'
 import { t } from '../i18n'
 import type { Jobs } from '../jobs/queue'
@@ -55,6 +57,7 @@ export interface TargetEntry {
   realms: string[]
   topics: string[]
   projects: string[]
+  validTo?: Date | null | undefined
 }
 
 function normalizeLookupKey(raw: string): string {
@@ -91,8 +94,11 @@ function canRewriteTargetIntoSource(
   return sourceRealms.every((r) => targetRealms.includes(r))
 }
 
-// 为旧路径最后一段或非短 ID 双链建立无歧义映射（仅命中唯一目标时才允许自动替换）
-export function buildUniqueSlugIndex(rows: readonly TargetEntry[]): Map<string, TargetEntry> {
+// 为旧路径最后一段或非短 ID 双链建立无歧义映射（跳过已过期目标，仅命中唯一活跃目标时才允许自动替换）
+export function buildUniqueSlugIndex(
+  rows: readonly TargetEntry[],
+  now?: Date,
+): Map<string, TargetEntry> {
   const buckets = new Map<string, Map<string, TargetEntry>>()
   const register = (rawKey: string, entry: TargetEntry) => {
     const key = normalizeLookupKey(rawKey)
@@ -106,6 +112,7 @@ export function buildUniqueSlugIndex(rows: readonly TargetEntry[]): Map<string, 
   }
 
   for (const row of rows) {
+    if (now && row.validTo != null && row.validTo <= now) continue
     for (const topic of row.topics) register(topic, row)
     register(shortAliasForLink(row.title), row)
   }
@@ -149,7 +156,7 @@ function rewriteLegacyRefsInContent(
   const replaceSegment = (segment: string): string => {
     let updated = segment.replace(
       new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi'),
-      (full, rawSlug: string) => {
+      (full, rawSlug: string, rawAlias?: string) => {
         if (rawSlug.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return full
         const hit = index.get(normalizeLookupKey(rawSlug))
         if (
@@ -160,7 +167,7 @@ function rewriteLegacyRefsInContent(
           unresolved.add(full)
           return full
         }
-        const replacement = `[[${hit.shortId}]]`
+        const replacement = formatWikiLinkForAppend(hit.shortId, rawAlias, hit.title)
         const key = `${full}=>${replacement}`
         if (!seenRewrites.has(key)) {
           seenRewrites.add(key)
@@ -291,13 +298,14 @@ export async function previewHygieneSweep(
   db: Db,
   locale: Locale = DEFAULT_LOCALE,
 ): Promise<HygieneSweepPreviewResponse> {
+  const now = await databaseNow(db)
   const rows = await db
     .select()
     .from(entries)
     .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt)))
     .orderBy(asc(entries.shortId))
 
-  const index = buildUniqueSlugIndex(rows)
+  const index = buildUniqueSlugIndex(rows, now)
   const dirtyTitles: HygieneSweepDirtyTitle[] = []
   const deterministicCandidates: HygieneSweepCandidate[] = []
   const suspectTruncated: HygieneSweepFlag[] = []
@@ -358,7 +366,7 @@ export async function previewHygieneSweep(
     }
   }
 
-  // 零 LLM 扫描全库悬空断链：出链目标不存在或已被移入回收站
+  // 零 LLM 扫描全库悬空断链：出链目标不存在、已被移入回收站或已过期
   const activeIds = rows.map((r) => r.id)
   const brokenLinks: HygieneSweepBrokenLink[] = []
   if (activeIds.length) {
@@ -376,7 +384,7 @@ export async function previewHygieneSweep(
         .select({
           shortId: entries.shortId,
           title: entries.title,
-          deletedAt: entries.deletedAt,
+          isLive: sql<boolean>`(${entries.deletedAt} is null and (${stillValidSql(now)}))`,
         })
         .from(entries)
         .where(inArray(entries.shortId, targetShorts))
@@ -386,7 +394,7 @@ export async function previewHygieneSweep(
 
       for (const link of linkRows) {
         const target = targetByShort.get(link.targetShortId)
-        if (target && target.deletedAt === null) continue
+        if (target?.isLive) continue
         const list = brokenBySource.get(link.sourceEntryId) ?? []
         list.push({
           targetShortId: link.targetShortId,
@@ -440,7 +448,7 @@ export async function applyHygieneSweep(
       .where(and(eq(entries.kind, 'entry'), isNull(entries.deletedAt)))
       .orderBy(asc(entries.shortId))
 
-    const index = buildUniqueSlugIndex(rows)
+    const index = buildUniqueSlugIndex(rows, now)
     const updatedIds: string[] = []
     const updatedShorts: string[] = []
     const tidyTransitions: TidyCheckedVersionTransition[] = []

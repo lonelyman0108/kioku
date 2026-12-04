@@ -445,6 +445,10 @@ export const enApiMessages = {
 
   'recall.exactQueryEmpty': 'Exact search query cannot be empty',
   'recall.exactQueryTooShort': 'Exact search requires at least 2 characters for ASCII queries',
+  'recall.hybridOffsetUnsupported':
+    'offset pagination is not supported in hybrid mode (use mode: "exact" to paginate)',
+  'recall.exactFilterInvalid':
+    'Invalid {field} filter for exact search; provide a valid non-empty identifier',
 
   'runtime.setupCodeSource': '(from KIOKU_SETUP_CODE) ',
   'runtime.setupCodeBanner':

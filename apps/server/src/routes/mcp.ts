@@ -98,16 +98,70 @@ function collectPreHandlerErrors(key: KeyPrincipal, payloads: unknown[]): PreHan
   return found
 }
 
-async function countToolCallsInRequest(request: Request): Promise<number> {
+type BoundedReadResult =
+  { status: 'ok'; text: string } | { status: 'too_large' } | { status: 'empty' }
+
+async function readBoundedBody(
+  message: Request | Response,
+  maxBytes: number,
+): Promise<BoundedReadResult> {
+  const lengthHeader = message.headers.get('content-length')
+  if (lengthHeader !== null) {
+    const parsedLength = Number(lengthHeader)
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return { status: 'too_large' }
+    }
+  }
+  let stream: ReadableStream<Uint8Array> | null
+  try {
+    stream = message.clone().body
+  } catch {
+    return { status: 'empty' }
+  }
+  if (!stream) return { status: 'empty' }
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        // 克隆流经由 tee 分叉：仅取消分叉分支时 cancel() 须待原始分支消费完才 resolve，不可 await 以免死锁
+        void reader.cancel().catch(() => {})
+        return { status: 'too_large' }
+      }
+      chunks.push(value)
+    }
+  } catch {
+    return { status: 'empty' }
+  } finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { status: 'ok', text: new TextDecoder().decode(merged) }
+}
+
+export async function countToolCallsInRequest(request: Request): Promise<number> {
   if (request.method !== 'POST') return 0
-  const contentType = request.headers.get('content-type') ?? ''
+  const contentType = (request.headers.get('content-type') ?? '').toLowerCase()
   if (!contentType.includes('application/json')) return 0
-  const contentLength = Number(request.headers.get('content-length') ?? '0')
-  if (contentLength > MAX_INSPECT_BYTES) return 1
-  const payload = await request
-    .clone()
-    .json()
-    .catch(() => null)
+  const body = await readBoundedBody(request, MAX_INSPECT_BYTES)
+  if (body.status === 'too_large') return Number.POSITIVE_INFINITY
+  if (body.status !== 'ok' || !body.text) return 0
+  let payload: unknown
+  try {
+    payload = JSON.parse(body.text) as unknown
+  } catch {
+    return 0
+  }
   if (!payload || typeof payload !== 'object') return 0
   const items = Array.isArray(payload) ? payload : [payload]
   let count = 0
@@ -124,39 +178,12 @@ async function countToolCallsInRequest(request: Request): Promise<number> {
 }
 
 async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
-  const lengthHeader = response.headers.get('content-length')
-  if (lengthHeader && Number(lengthHeader) > maxBytes) return null
-  const stream = response.clone().body
-  if (!stream) return null
-  const reader = stream.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value) continue
-      total += value.byteLength
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {})
-        return null
-      }
-      chunks.push(value)
-    }
-  } catch {
-    return null
-  }
-  const merged = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    merged.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return new TextDecoder().decode(merged)
+  const result = await readBoundedBody(response, maxBytes)
+  return result.status === 'ok' ? result.text : null
 }
 
 async function parseMcpResponsePayloads(response: Response): Promise<unknown[]> {
-  const contentType = response.headers.get('content-type') ?? ''
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
   if (!contentType.includes('application/json') && !contentType.includes('text/event-stream')) {
     return []
   }

@@ -49,7 +49,6 @@ import { DEFAULT_EXACT_SEARCH_LIMIT, exactSearchEntries } from '../recall/exactS
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import { VERSION } from '../version'
 import {
-  extractUnresolvedWikiLinks,
   formatBrowseResponse,
   formatCredentialMetadataList,
   formatDeleteResult,
@@ -138,10 +137,18 @@ function buildMcpPatchSchema(locale: Locale) {
     kind: z
       .enum(['replace', 'insert_under_heading', 'append'])
       .describe(t(locale, 'agent.mcp.patch.kind')),
-    old_text: z.string().optional().describe(t(locale, 'agent.mcp.patch.oldText')),
-    new_text: z.string().optional().describe(t(locale, 'agent.mcp.patch.newText')),
+    old_text: z
+      .string()
+      .max(ENTRY_CONTENT_MAX)
+      .optional()
+      .describe(t(locale, 'agent.mcp.patch.oldText')),
+    new_text: z
+      .string()
+      .max(ENTRY_CONTENT_MAX)
+      .optional()
+      .describe(t(locale, 'agent.mcp.patch.newText')),
     heading: z.string().max(200).optional().describe(t(locale, 'agent.mcp.patch.heading')),
-    text: z.string().optional().describe(t(locale, 'agent.mcp.patch.text')),
+    text: z.string().max(ENTRY_CONTENT_MAX).optional().describe(t(locale, 'agent.mcp.patch.text')),
   })
 }
 
@@ -153,13 +160,18 @@ interface McpPatchArg {
   text?: string | undefined
 }
 
-// 统一将 MCP snake_case 补丁参数转为契约 camelCase；replace 仅在显式传 new_text="" 时允许删行，遗漏字段交由契约拒收
+// 统一将 MCP snake_case 补丁参数转为契约 camelCase；replace 仅在显式传 new_text="" 时允许删行，非空 text 才作兼容别名回退，遗漏或空 text 交由契约拒收
 function normalizeMcpPatch(patch: McpPatchArg): Record<string, unknown> {
   if (patch.kind === 'replace') {
     return {
       kind: 'replace',
       oldText: patch.old_text ?? '',
-      newText: patch.new_text !== undefined ? patch.new_text : patch.text,
+      newText:
+        patch.new_text !== undefined
+          ? patch.new_text
+          : patch.text !== undefined && patch.text !== ''
+            ? patch.text
+            : undefined,
     }
   }
   if (patch.kind === 'insert_under_heading') {
@@ -293,6 +305,15 @@ export function createKiokuMcpServer(
               },
             }
           }
+          if (args.offset !== undefined && args.offset > 0) {
+            throw localizedMemoryError(
+              400,
+              locale,
+              'recall.hybridOffsetUnsupported',
+              undefined,
+              'hybrid_offset_unsupported',
+            )
+          }
           if (args.limit !== undefined && args.limit > MCP_HYBRID_SEARCH_LIMIT_MAX) {
             throw localizedMemoryError(400, locale, 'agent.mcp.searchHybridLimitExceeded', {
               max: MCP_HYBRID_SEARCH_LIMIT_MAX,
@@ -339,11 +360,7 @@ export function createKiokuMcpServer(
         async () => {
           const detail = await entries.get(key, args.id, { locale })
           const isRestrictedScope = key.allowedRealms !== null
-          const unresolvedLinks = extractUnresolvedWikiLinks(
-            detail.entry.shortId,
-            detail.entry.content,
-            detail.outboundLinks,
-          )
+          const unresolvedLinks = detail.unresolvedLinks ?? []
           const text = formatEntryDetail(detail, {
             view: args.view,
             section: args.section,
@@ -386,7 +403,7 @@ export function createKiokuMcpServer(
           }
           return {
             text,
-            structuredContent: unresolvedLinks.length ? { ...detail, unresolvedLinks } : detail,
+            structuredContent: detail,
           }
         },
         locale,

@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 
 import { api } from '../api/endpoints'
+import { resolveAuditErrorQueries } from '../audit'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { queryClient } from '../query'
@@ -32,7 +33,7 @@ const auditQuery = useInfiniteQuery(
 )
 
 const items = computed(() => auditQuery.data.value?.pages.flatMap((page) => page.items) ?? [])
-const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null))
+const errorQueries = computed(() => resolveAuditErrorQueries(auditQuery, items.value.length > 0))
 </script>
 
 <template>
@@ -55,7 +56,8 @@ const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null)
       :loading="auditQuery.isPending.value"
       :loading-more="auditQuery.isFetchingNextPage.value"
       :has-more="Boolean(auditQuery.hasNextPage.value)"
-      :error-query="errorQuery"
+      :error-query="errorQueries.errorQuery"
+      :next-page-error-query="errorQueries.nextPageErrorQuery"
       :empty-text="t('settings.audit.credentialEmpty')"
       :list-aria-label="t('settings.audit.credentialTitle')"
       compact

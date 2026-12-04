@@ -1,9 +1,12 @@
 import { AUDIT_ACTIONS, type AuditLogItem, type CredentialMeta } from '@kioku/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
-import { createSSRApp, h } from 'vue'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createSSRApp, h, ref } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
+import { ApiError, NetworkError } from '../api/client'
+import { api } from '../api/endpoints'
 import {
   auditActionIcon,
   auditActionLabel,
@@ -12,12 +15,19 @@ import {
   formatAuditActor,
   formatAuditSummary,
   formatAuditTarget,
+  resolveAuditErrorQueries,
 } from '../audit'
 import AccountAuditSection from '../components/AccountAuditSection.vue'
+import AccountDataSettings from '../components/AccountDataSettings.vue'
 import AuditEventList from '../components/AuditEventList.vue'
+import CredentialAuditSection from '../components/CredentialAuditSection.vue'
 import CredentialReadRail from '../components/CredentialReadRail.vue'
-import { setLocalePreference } from '../i18n'
+import CredentialWorkbench from '../components/CredentialWorkbench.vue'
+import { LOGOUT } from '../composables/useLogout'
+import { ME_KEY } from '../composables/useSession'
+import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import { icons } from '../icons'
+import CredentialsPage from '../pages/CredentialsPage.vue'
 import { queryClient } from '../query'
 
 function makeItem(overrides: Partial<AuditLogItem> = {}): AuditLogItem {
@@ -62,9 +72,78 @@ async function renderSsrBare(
   return renderToString(app)
 }
 
+async function renderSsrWithState(
+  component: unknown,
+  props: Record<string, unknown> = {},
+  options: {
+    path?: string
+    qc?: QueryClient
+    onMountedInSsr?: (setupState: Record<string, unknown>) => Promise<void> | void
+  } = {},
+): Promise<{
+  html: string
+  setupState: Record<string, unknown> | null
+  qc: QueryClient
+}> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/memories', name: 'memories', component: { render: () => null } },
+      { path: '/credentials', name: 'credentials', component: { render: () => null } },
+      { path: '/settings/:tab?', name: 'settings', component: { render: () => null } },
+    ],
+  })
+  await router.push(options.path ?? '/credentials')
+  await router.isReady()
+
+  const qc =
+    options.qc ??
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+          enabled: false,
+        },
+      },
+    })
+
+  let setupState: Record<string, unknown> | null = null
+  const app = createSSRApp({
+    render: () => h(component as never, props as never),
+  })
+  app.mixin({
+    created() {
+      const internal = this.$ as unknown as {
+        type?: unknown
+        setupState?: Record<string, unknown>
+      }
+      if (internal.type === component && internal.setupState) {
+        setupState = internal.setupState
+      }
+    },
+    async serverPrefetch() {
+      const internal = this.$ as unknown as {
+        type?: unknown
+        setupState?: Record<string, unknown>
+      }
+      if (internal.type === component && internal.setupState && options.onMountedInSsr) {
+        await options.onMountedInSsr(internal.setupState)
+      }
+    },
+  })
+  app.provide(LOGOUT, () => Promise.resolve())
+  app.use(router)
+  app.use(VueQueryPlugin, { queryClient: qc })
+  const html = await renderToString(app)
+  return { html, setupState, qc }
+}
+
 describe('安全与变更记录前端辅助与组件渲染', () => {
   afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     queryClient.clear()
+    syncLocaleFromStorage()
   })
 
   it('四档筛选映射、19 个动作标签与图标及结果徽标符合规范', () => {
@@ -240,5 +319,517 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(html).toContain('90')
     expect(html).not.toMatch(/type="checkbox"/)
     expect(html).not.toMatch(/<select\b/i)
+  })
+
+  it('英文审计摘要正确区分 1 与复数计数，简繁中文保持准确', () => {
+    setLocalePreference('en')
+
+    expect(
+      formatAuditSummary(makeItem({ action: 'credential.resolve', meta: { fields: ['dsn'] } })),
+    ).toBe('Field: dsn')
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'credential.resolve', meta: { fields: ['dsn', 'password'] } }),
+      ),
+    ).toBe('Fields: dsn, password')
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'credential.create', meta: { fieldNames: ['token'] } }),
+      ),
+    ).toBe('Field: token')
+
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'credential.update', meta: { changedFields: ['label'] } }),
+      ),
+    ).toBe('1 field updated')
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'key.update', meta: { changedFields: ['name', 'envs'] } }),
+      ),
+    ).toBe('2 fields updated')
+
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'auth.password_change', meta: { revokedOtherSessions: 1 } }),
+      ),
+    ).toBe('Signed out 1 other device')
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'auth.password_change', meta: { revokedOtherSessions: 3 } }),
+      ),
+    ).toBe('Signed out 3 other devices')
+
+    expect(
+      formatAuditSummary(makeItem({ action: 'device.claim', meta: { issuedKeys: [{ id: '1' }] } })),
+    ).toBe('Issued 1 access key')
+    expect(
+      formatAuditSummary(
+        makeItem({ action: 'device.claim', meta: { issuedKeys: [{ id: '1' }, { id: '2' }] } }),
+      ),
+    ).toBe('Issued 2 access keys')
+
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.export',
+          meta: { format: 'json', entryCount: 1, credentialCount: 1 },
+        }),
+      ),
+    ).toBe('JSON · 1 memory · 1 credential')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.export',
+          meta: { format: 'json', entryCount: 0, credentialCount: 2 },
+        }),
+      ),
+    ).toBe('JSON · 0 memories · 2 credentials')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.import',
+          meta: { createdEntries: 1, createdCredentials: 0 },
+        }),
+      ),
+    ).toBe('Created 1 memory · 0 credentials')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.import',
+          meta: { createdEntries: 4, createdCredentials: 1 },
+        }),
+      ),
+    ).toBe('Created 4 memories · 1 credential')
+
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'settings.models_update',
+          meta: {
+            addedProviderHosts: ['api.example.com'],
+            apiKeyRotatedCount: 1,
+            changedSlots: ['organize'],
+          },
+        }),
+      ),
+    ).toBe('1 provider changed · Updated 1 provider key · 1 feature binding changed')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'settings.models_update',
+          meta: {
+            addedProviderHosts: ['a.example.com'],
+            updatedProviderHosts: ['b.example.com'],
+            apiKeyRotatedCount: 2,
+            changedSlots: ['organize', 'fast'],
+          },
+        }),
+      ),
+    ).toBe('2 providers changed · Updated 2 provider keys · 2 feature bindings changed')
+
+    setLocalePreference('zh-CN')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.export',
+          meta: { format: 'json', entryCount: 1, credentialCount: 2 },
+        }),
+      ),
+    ).toBe('JSON · 1 条记忆 · 2 条凭据')
+
+    setLocalePreference('zh-TW')
+    expect(
+      formatAuditSummary(
+        makeItem({
+          action: 'transfer.import',
+          meta: { createdEntries: 1, createdCredentials: 1 },
+        }),
+      ),
+    ).toBe('新建 1 條記憶 · 1 條憑證')
+  })
+
+  it('resolveAuditErrorQueries 区分首页/刷新错误与翻页失败，AuditEventList 将翻页错误渲染在加载更多上方', async () => {
+    setLocalePreference('zh-CN')
+
+    const refetch = vi.fn()
+    const fetchNextPage = vi.fn()
+    const err = new NetworkError(new Error('offline'))
+    const baseQuery = {
+      data: ref<unknown>({
+        pages: [{ items: [makeItem()], nextCursor: 'c-2', retentionDays: 90 }],
+      }),
+      error: ref<unknown>(err),
+      isError: ref(true),
+      isFetching: ref(false),
+      isFetchingNextPage: ref(false),
+      isFetchNextPageError: ref(false),
+      refetch,
+      fetchNextPage,
+    }
+
+    // 首页已加载且为顶栏刷新失败：走顶部 errorQuery，重试调 refetch
+    const refreshErr = resolveAuditErrorQueries(baseQuery, true)
+    expect(refreshErr.errorQuery).toBe(baseQuery)
+    expect(refreshErr.nextPageErrorQuery).toBeNull()
+    refreshErr.errorQuery?.refetch()
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(fetchNextPage).not.toHaveBeenCalled()
+
+    // 仅翻页「加载更多」失败：顶部不报错，底部 nextPageErrorQuery 重试调 fetchNextPage 而非 refetch
+    refetch.mockClear()
+    baseQuery.isFetchNextPageError.value = true
+    const nextPageErr = resolveAuditErrorQueries(baseQuery, true)
+    expect(nextPageErr.errorQuery).toBeNull()
+    expect(nextPageErr.nextPageErrorQuery).not.toBeNull()
+    expect(nextPageErr.nextPageErrorQuery?.data.value).toBeNull()
+    nextPageErr.nextPageErrorQuery?.refetch()
+    expect(fetchNextPage).toHaveBeenCalledTimes(1)
+    expect(refetch).not.toHaveBeenCalled()
+
+    // 正在请求期间点击重试不重复发起 fetchNextPage
+    fetchNextPage.mockClear()
+    baseQuery.isFetching.value = true
+    nextPageErr.nextPageErrorQuery?.refetch()
+    expect(fetchNextPage).not.toHaveBeenCalled()
+
+    // 无已加载条目时仍回退顶部 errorQuery
+    const emptyErr = resolveAuditErrorQueries(baseQuery, false)
+    expect(emptyErr.errorQuery).toBe(baseQuery)
+    expect(emptyErr.nextPageErrorQuery).toBeNull()
+
+    // AuditEventList 将翻页错误渲染在列表之后、加载更多按钮之前，且不带「刷新失败：」前缀
+    baseQuery.isFetching.value = false
+    baseQuery.error.value = new ApiError(503, '翻页暂时不可用')
+    const html = await renderSsrBare(AuditEventList, {
+      items: [makeItem({ id: 21 })],
+      hasMore: true,
+      errorQuery: null,
+      nextPageErrorQuery: nextPageErr.nextPageErrorQuery,
+      emptyText: '暂无记录',
+    })
+    const listEndIdx = html.indexOf('</ol>')
+    const noteIdx = html.indexOf('翻页暂时不可用')
+    const moreIdx = html.indexOf('加载更多')
+    expect(listEndIdx).toBeGreaterThan(-1)
+    expect(noteIdx).toBeGreaterThan(listEndIdx)
+    expect(moreIdx).toBeGreaterThan(noteIdx)
+    expect(html).not.toContain('刷新失败：')
+  })
+
+  it('AccountAuditSection 与 CredentialAuditSection 翻页失败后重试直接续拉下一页而非重刷首页', async () => {
+    setLocalePreference('zh-CN')
+    const prevDefaults = queryClient.getDefaultOptions()
+    queryClient.setDefaultOptions({
+      ...prevDefaults,
+      queries: { ...prevDefaults.queries, retry: false },
+    })
+
+    type AuditSectionQuery = {
+      refetch: () => Promise<unknown>
+      fetchNextPage: () => Promise<unknown>
+      isFetchNextPageError: { value: boolean }
+    }
+    type AuditSectionErrors = {
+      errorQuery: unknown
+      nextPageErrorQuery: { refetch: () => Promise<unknown> } | null
+    }
+
+    try {
+      const auditSpy = vi
+        .spyOn(api, 'auditLogs')
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 101 })],
+          nextCursor: 'cursor-page-2',
+          retentionDays: 90,
+        })
+        .mockRejectedValueOnce(new ApiError(503, '下一页加载失败'))
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 102 })],
+          nextCursor: null,
+          retentionDays: 90,
+        })
+
+      // 首页成功 + 翻页失败：SSR 渲染结果在列表底部、加载更多上方展示错误
+      const failedHtmlMount = await renderSsrWithState(
+        AccountAuditSection,
+        {},
+        {
+          path: '/settings/account',
+          async onMountedInSsr(state) {
+            const q = state.auditQuery as AuditSectionQuery
+            await q.refetch()
+            await q.fetchNextPage()
+            const errs = state.errorQueries as AuditSectionErrors
+            expect(q.isFetchNextPageError.value).toBe(true)
+            expect(errs.errorQuery).toBeNull()
+            expect(errs.nextPageErrorQuery).not.toBeNull()
+          },
+        },
+      )
+      const accListEnd = failedHtmlMount.html.indexOf('</ol>')
+      const accErrIdx = failedHtmlMount.html.indexOf('下一页加载失败')
+      const accMoreIdx = failedHtmlMount.html.indexOf('加载更多')
+      expect(accListEnd).toBeGreaterThan(-1)
+      expect(accErrIdx).toBeGreaterThan(accListEnd)
+      expect(accMoreIdx).toBeGreaterThan(accErrIdx)
+
+      // 重试 nextPageErrorQuery 时续拉 cursor-page-2 而非重刷首页
+      auditSpy.mockReset()
+      queryClient.clear()
+      auditSpy
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 101 })],
+          nextCursor: 'cursor-page-2',
+          retentionDays: 90,
+        })
+        .mockRejectedValueOnce(new NetworkError(new Error('page 2 failed')))
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 102 })],
+          nextCursor: null,
+          retentionDays: 90,
+        })
+      await renderSsrWithState(
+        AccountAuditSection,
+        {},
+        {
+          path: '/settings/account',
+          async onMountedInSsr(state) {
+            const q = state.auditQuery as AuditSectionQuery
+            await q.refetch()
+            await q.fetchNextPage()
+            const errs = state.errorQueries as AuditSectionErrors
+            expect(q.isFetchNextPageError.value).toBe(true)
+            await errs.nextPageErrorQuery?.refetch()
+            expect(auditSpy).toHaveBeenLastCalledWith(
+              expect.objectContaining({ cursor: 'cursor-page-2' }),
+            )
+            expect(q.isFetchNextPageError.value).toBe(false)
+          },
+        },
+      )
+
+      // 凭据右轨同样区分翻页失败并重试 fetchNextPage
+      auditSpy.mockReset()
+      queryClient.clear()
+      auditSpy
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 201, targetId: 'prod-db' })],
+          nextCursor: 'cred-cursor-2',
+          retentionDays: 90,
+        })
+        .mockRejectedValueOnce(new NetworkError(new Error('cred page 2 failed')))
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 202, targetId: 'prod-db' })],
+          nextCursor: null,
+          retentionDays: 90,
+        })
+
+      await renderSsrWithState(
+        CredentialAuditSection,
+        { slug: 'prod-db' },
+        {
+          async onMountedInSsr(state) {
+            const q = state.auditQuery as AuditSectionQuery
+            await q.refetch()
+            await q.fetchNextPage()
+            const errs = state.errorQueries as AuditSectionErrors
+            expect(q.isFetchNextPageError.value).toBe(true)
+            expect(errs.errorQuery).toBeNull()
+            expect(errs.nextPageErrorQuery).not.toBeNull()
+
+            await errs.nextPageErrorQuery?.refetch()
+            expect(auditSpy).toHaveBeenLastCalledWith(
+              expect.objectContaining({
+                targetType: 'credential',
+                targetId: 'prod-db',
+                cursor: 'cred-cursor-2',
+              }),
+            )
+            expect(q.isFetchNextPageError.value).toBe(false)
+          },
+        },
+      )
+    } finally {
+      queryClient.setDefaultOptions(prevDefaults)
+    }
+  })
+
+  it('AccountDataSettings 改密返回 401/429 时立即失效 audit-logs 缓存，500 不触发多余失效', async () => {
+    setLocalePreference('zh-CN')
+    const changePasswordSpy = vi.spyOn(api, 'changePassword')
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, enabled: false } },
+    })
+    qc.setQueryData(ME_KEY, {
+      id: '11111111-1111-4111-8111-111111111111',
+      username: 'owner',
+      displayName: 'Owner',
+      hasMasterKey: true,
+      locale: 'zh-CN',
+    })
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
+
+    const mount = await renderSsrWithState(
+      AccountDataSettings,
+      {},
+      { path: '/settings/account', qc },
+    )
+    const passwordForm = mount.setupState?.passwordForm as {
+      currentPassword: string
+      newPassword: string
+      confirmPassword: string
+    }
+    const changePassword = mount.setupState?.changePassword as () => Promise<void>
+
+    passwordForm.currentPassword = 'wrong-current-pass'
+    passwordForm.newPassword = 'new-password-1234'
+    passwordForm.confirmPassword = 'new-password-1234'
+
+    changePasswordSpy.mockRejectedValueOnce(new ApiError(401, '当前密码错误'))
+    await changePassword()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['audit-logs'] })
+
+    invalidateSpy.mockClear()
+    changePasswordSpy.mockRejectedValueOnce(new ApiError(429, '尝试过于频繁'))
+    await changePassword()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['audit-logs'] })
+
+    invalidateSpy.mockClear()
+    changePasswordSpy.mockRejectedValueOnce(new ApiError(500, '服务异常'))
+    await changePassword()
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
+
+  it('CredentialWorkbench 解密成功后触发 revealed 事件，CredentialsPage 响应失效 audit-logs', async () => {
+    setLocalePreference('zh-CN')
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const onRevealed = vi.fn()
+
+    const cred: CredentialMeta = {
+      id: '22222222-2222-4222-8222-222222222222',
+      slug: 'prod-postgres',
+      label: '生产数据库',
+      description: null,
+      kind: 'database',
+      primaryField: 'dsn',
+      fieldMeta: [
+        { name: 'dsn', secret: true },
+        { name: 'host', secret: false },
+      ],
+      tags: ['db'],
+      allowedRealms: ['work'],
+      lastUsedAt: null,
+      createdAt: '2026-11-20T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    }
+
+    const readMount = await renderSsrWithState(CredentialWorkbench, {
+      mode: 'read',
+      credential: cred,
+      hasMasterKey: true,
+      knownRealms: ['work'],
+      apiKeys: [],
+      references: [],
+      onRevealed,
+    })
+
+    const toggleFieldReveal = readMount.setupState?.toggleFieldReveal as (
+      f: string,
+    ) => Promise<void>
+    const toggleAllFields = readMount.setupState?.toggleAllFields as () => Promise<void>
+    const copyFieldValue = readMount.setupState?.copyFieldValue as (
+      f: CredentialMeta['fieldMeta'][number],
+    ) => Promise<void>
+
+    // 单字段显示成功 -> 触发 revealed
+    fetchMock.mockResolvedValueOnce(Response.json({ field: 'dsn', value: 'postgres://u:p@h/d' }))
+    await toggleFieldReveal('dsn')
+    expect(onRevealed).toHaveBeenCalledTimes(1)
+
+    // 盲复制未展开字段成功 -> 触发 revealed
+    fetchMock.mockResolvedValueOnce(Response.json({ field: 'host', value: 'db.internal' }))
+    await copyFieldValue({ name: 'host', secret: false })
+    expect(onRevealed).toHaveBeenCalledTimes(2)
+
+    // 全部显示成功 -> 触发 revealed
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ fields: { dsn: 'postgres://u:p@h/d', host: 'db.internal' } }),
+    )
+    await toggleAllFields()
+    expect(onRevealed).toHaveBeenCalledTimes(3)
+
+    // 隐藏再解密失败 -> 不触发 revealed
+    await toggleFieldReveal('dsn')
+    fetchMock.mockResolvedValueOnce(Response.json({ error: '解密失败' }, { status: 500 }))
+    await toggleFieldReveal('dsn')
+    expect(onRevealed).toHaveBeenCalledTimes(3)
+
+    // 编辑态加载全部已有值成功 -> 触发 revealed
+    const editMount = await renderSsrWithState(CredentialWorkbench, {
+      mode: 'edit',
+      credential: cred,
+      hasMasterKey: true,
+      knownRealms: ['work'],
+      apiKeys: [],
+      references: [],
+      onRevealed,
+    })
+    const loadAllValuesForEdit = editMount.setupState?.loadAllValuesForEdit as () => Promise<void>
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ fields: { dsn: 'postgres://u:p@h/d', host: 'db.internal' } }),
+    )
+    await loadAllValuesForEdit()
+    expect(onRevealed).toHaveBeenCalledTimes(4)
+
+    // CredentialsPage 收到 revealed 后失效 audit-logs
+    const pageQc = new QueryClient({
+      defaultOptions: { queries: { retry: false, enabled: false } },
+    })
+    pageQc.setQueryData(ME_KEY, {
+      id: '11111111-1111-4111-8111-111111111111',
+      username: 'owner',
+      displayName: 'Owner',
+      hasMasterKey: true,
+      locale: 'zh-CN',
+    })
+    const invalidateSpy = vi.spyOn(pageQc, 'invalidateQueries')
+    const pageRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/memories', name: 'memories', component: { render: () => null } },
+        { path: '/credentials', name: 'credentials', component: CredentialsPage },
+        { path: '/settings/:tab?', name: 'settings', component: { render: () => null } },
+      ],
+    })
+    await pageRouter.push('/credentials')
+    await pageRouter.isReady()
+    let pageOnRevealed: (() => void) | null = null
+    const pageApp = createSSRApp({
+      render: () => h(RouterView),
+    })
+    pageApp.mixin({
+      created() {
+        const internal = this.$ as unknown as {
+          type?: unknown
+          setupState?: Record<string, unknown>
+        }
+        if (internal.type === CredentialsPage && internal.setupState?.onRevealed) {
+          pageOnRevealed = internal.setupState.onRevealed as () => void
+        }
+      },
+    })
+    pageApp.provide(LOGOUT, () => Promise.resolve())
+    pageApp.use(pageRouter)
+    pageApp.use(VueQueryPlugin, { queryClient: pageQc })
+    await renderToString(pageApp)
+    expect(pageOnRevealed).not.toBeNull()
+    pageOnRevealed!()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['audit-logs'] })
   })
 })

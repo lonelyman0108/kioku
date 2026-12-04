@@ -1,9 +1,10 @@
-import type {
-  CredentialMeta,
-  EntryBrowseResponse,
-  EntryDetailResponse,
-  EntryHistoryResponse,
-  Locale,
+import {
+  ENTRY_CONTENT_MAX,
+  type CredentialMeta,
+  type EntryBrowseResponse,
+  type EntryDetailResponse,
+  type EntryHistoryResponse,
+  type Locale,
 } from '@kioku/contracts'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -521,6 +522,138 @@ describe('MCP 三语本地化支持', () => {
           `Tool ${toolName} not found`,
         )
       }
+    }
+  })
+
+  it('kioku_update 拒绝 replace 仅传空 text 防误删，schema 标注长度上限；kioku_search 拒绝 hybrid offset>0 与空归一化筛选；kioku_get 复用 detail.unresolvedLinks', async () => {
+    // 1. tools/list 校验 kioku_update 补丁字段长度上限
+    const listed = await callMcp('tools/list', {}, 'en')
+    const updateTool = (
+      listed.body.result as {
+        tools: {
+          name: string
+          inputSchema?: {
+            properties?: {
+              patch?: {
+                properties?: Record<string, { maxLength?: number }>
+              }
+            }
+          }
+        }[]
+      }
+    ).tools.find((item) => item.name === 'kioku_update')
+    const patchProps = updateTool?.inputSchema?.properties?.patch?.properties
+    expect(patchProps?.old_text?.maxLength).toBe(ENTRY_CONTENT_MAX)
+    expect(patchProps?.new_text?.maxLength).toBe(ENTRY_CONTENT_MAX)
+    expect(patchProps?.text?.maxLength).toBe(ENTRY_CONTENT_MAX)
+
+    // 2. replace 仅传空串 text=""（单块与多块）必须 400 拒收且不调用 entries.update
+    const updateSpy = vi.fn().mockResolvedValue(SAMPLE_DETAIL)
+    for (const args of [
+      { id: 'm-234abc', patch: { kind: 'replace', old_text: 'Run migration', text: '' } },
+      { id: 'm-234abc', patches: [{ kind: 'replace', old_text: 'Run migration', text: '' }] },
+    ]) {
+      const rejected = await callMcp(
+        'tools/call',
+        { name: 'kioku_update', arguments: args },
+        'en',
+        {
+          entries: { update: updateSpy },
+        },
+      )
+      const result = rejected.body.result as {
+        isError?: boolean
+        structuredContent?: Record<string, unknown>
+      }
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toMatchObject({ status: 400 })
+    }
+    expect(updateSpy).not.toHaveBeenCalled()
+
+    // 非空兼容别名 text 与显式空串 new_text="" 均正常放行
+    const compatReplace = await callMcp(
+      'tools/call',
+      {
+        name: 'kioku_update',
+        arguments: {
+          id: 'm-234abc',
+          patch: { kind: 'replace', old_text: 'Run migration', text: 'Run schema check' },
+        },
+      },
+      'en',
+      { entries: { update: updateSpy } },
+    )
+    expect((compatReplace.body.result as { isError?: boolean }).isError).not.toBe(true)
+    expect(updateSpy).toHaveBeenCalledTimes(1)
+
+    // 3. kioku_search hybrid/省略模式传 offset>0 返回 400 本地化错误
+    for (const [locale, expectedFragment] of [
+      ['zh-CN', 'hybrid 模式不支持 offset 分页'],
+      ['zh-TW', 'hybrid 模式不支援 offset 分頁'],
+      ['en', 'offset pagination is not supported in hybrid mode'],
+    ] as const) {
+      for (const args of [
+        { query: 'deploy', offset: 1 },
+        { query: 'deploy', mode: 'hybrid', offset: 10 },
+      ]) {
+        const res = await callMcp('tools/call', { name: 'kioku_search', arguments: args }, locale)
+        const result = res.body.result as {
+          isError?: boolean
+          content: { text: string }[]
+          structuredContent?: Record<string, unknown>
+        }
+        expect(result.isError).toBe(true)
+        expect(result.structuredContent).toMatchObject({
+          status: 400,
+          code: 'hybrid_offset_unsupported',
+        })
+        expect(result.content[0]?.text).toContain(expectedFragment)
+        if (locale === 'en') expect(result.content[0]?.text).not.toMatch(/[\u4e00-\u9fff]/)
+      }
+    }
+
+    // 4. kioku_search exact 模式传空白或无效归一化场景筛选返回 400
+    for (const args of [
+      { query: 'deploy', mode: 'exact', env: '   ' },
+      { query: 'deploy', mode: 'exact', realm: '   ' },
+      { query: 'deploy', mode: 'exact', project: '---' },
+      { query: 'deploy', mode: 'exact', runtime: '   ' },
+    ]) {
+      const res = await callMcp('tools/call', { name: 'kioku_search', arguments: args }, 'en')
+      const result = res.body.result as {
+        isError?: boolean
+        content: { text: string }[]
+        structuredContent?: Record<string, unknown>
+      }
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toMatchObject({
+        status: 400,
+        code: 'exact_filter_invalid',
+      })
+      expect(result.content[0]?.text).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+
+    // 5. kioku_get 直接复用 entries.get 返回的 unresolvedLinks（full / outline / section 一致）
+    const detailWithUnresolved: EntryDetailResponse = {
+      ...SAMPLE_DETAIL,
+      unresolvedLinks: ['m-999zzz'],
+    }
+    const getMock = vi.fn().mockResolvedValue(detailWithUnresolved)
+    for (const extra of [{}, { view: 'outline' }, { section: 'Steps' }]) {
+      const res = await callMcp(
+        'tools/call',
+        { name: 'kioku_get', arguments: { id: 'm-234abc', ...extra } },
+        'en',
+        { entries: { get: getMock } },
+      )
+      const result = res.body.result as {
+        isError?: boolean
+        content: { text: string }[]
+        structuredContent?: { unresolvedLinks?: string[] }
+      }
+      expect(result.isError).not.toBe(true)
+      expect(result.structuredContent?.unresolvedLinks).toEqual(['m-999zzz'])
+      expect(result.content[0]?.text).toContain('[[m-999zzz]]')
     }
   })
 })

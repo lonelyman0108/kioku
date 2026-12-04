@@ -1,4 +1,10 @@
-import type { AuditAction } from '@kioku/contracts'
+import {
+  CREDENTIAL_FIELD_PATTERN,
+  CREDENTIAL_SLUG_PATTERN,
+  SHORT_ID_PATTERN,
+  type AuditAction,
+  type AuditTargetType,
+} from '@kioku/contracts'
 
 import {
   clipCodePoints,
@@ -91,11 +97,50 @@ const AUDIT_META_ALLOWLIST: Record<AuditAction, readonly string[]> = {
 }
 
 const ALLOWED_ISSUED_KEY_FIELDS = new Set(['id', 'prefix', 'name', 'runtimeFamily'])
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const API_KEY_PREFIX_PATTERN = /^[A-Za-z0-9]{12}$/
+// 即使满足 slug / field 字符集，仍拦截明确密钥形态（含小写或经 CredentialSlug 转小写的真实密钥）
+const EXPLICIT_SECRET_IDENTIFIER_RE =
+  /\b(?:kioku_[a-z0-9]{12}_[a-z0-9]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[a-z0-9]{16,}|github_pat_[a-z0-9_]{20,}|xox[baprs]-[a-z0-9-]{10,}|sk-(?:proj|ant|or-v1|live|test|svcacct)-[a-z0-9_-]{12,}|sk-[0-9a-f]{24,}|sk-(?=[a-z0-9]*[0-9])[a-z0-9]{20,})\b/i // lint-comments: allow
 
 function maxCharsForKey(key: string): number {
   if (key === 'userAgent') return AUDIT_META_MAX_UA_CHARS
   if (key === 'title') return AUDIT_META_MAX_TITLE_CHARS
   return AUDIT_META_MAX_STRING_CHARS
+}
+
+function normalizeAuditText(value: string): string {
+  return stripControlChars(value).replace(/\s+/g, ' ').trim()
+}
+
+function isSafeCredentialSlug(value: string): boolean {
+  return CREDENTIAL_SLUG_PATTERN.test(value) && !EXPLICIT_SECRET_IDENTIFIER_RE.test(value)
+}
+
+function isCredentialIdentifier(value: string): boolean {
+  if (EXPLICIT_SECRET_IDENTIFIER_RE.test(value)) return false
+  const hashIdx = value.indexOf('#')
+  if (hashIdx === -1) return CREDENTIAL_SLUG_PATTERN.test(value)
+  const slug = value.slice(0, hashIdx)
+  const field = value.slice(hashIdx + 1)
+  return CREDENTIAL_SLUG_PATTERN.test(slug) && CREDENTIAL_FIELD_PATTERN.test(field)
+}
+
+function isStructuredTargetId(
+  targetType: AuditTargetType | null | undefined,
+  value: string,
+): boolean {
+  if (UUID_PATTERN.test(value)) return true
+  switch (targetType) {
+    case 'credential':
+      return isSafeCredentialSlug(value)
+    case 'api_key':
+      return API_KEY_PREFIX_PATTERN.test(value)
+    case 'entry':
+      return SHORT_ID_PATTERN.test(value)
+    default:
+      return false
+  }
 }
 
 function cleanString(value: string, maxChars: number): string {
@@ -116,6 +161,20 @@ function sanitizeFieldValue(key: string, value: unknown): { value: unknown; trun
       }
     }
     const maxChars = maxCharsForKey(key)
+    if (key === 'requestedIdentifier' || key === 'requestedSlugs') {
+      const normalized = normalizeAuditText(value)
+      const isValidStructured =
+        key === 'requestedIdentifier'
+          ? isCredentialIdentifier(normalized)
+          : isSafeCredentialSlug(normalized)
+      const cleaned = isValidStructured
+        ? clipCodePoints(normalized, maxChars)
+        : cleanString(value, maxChars)
+      return {
+        value: cleaned,
+        truncated: cleaned.endsWith('…') && !value.trim().endsWith('…'),
+      }
+    }
     const cleaned = cleanString(value, maxChars)
     return {
       value: cleaned,
@@ -204,6 +263,22 @@ export function sanitizeAuditMeta(
 
 export function sanitizeAuditText(raw: string | null | undefined, maxChars = 128): string | null {
   if (typeof raw !== 'string') return null
+  const cleaned = cleanString(raw, maxChars)
+  return cleaned || null
+}
+
+// 已通过契约正则校验的结构化目标标识跳过密钥脱敏，防止合法凭据标识被误写为占位符；畸形输入仍走 redactSecrets
+export function sanitizeAuditTargetId(
+  targetType: AuditTargetType | null | undefined,
+  raw: string | null | undefined,
+  maxChars = 128,
+): string | null {
+  if (typeof raw !== 'string') return null
+  const normalized = normalizeAuditText(raw)
+  if (!normalized) return null
+  if (isStructuredTargetId(targetType, normalized)) {
+    return clipCodePoints(normalized, maxChars)
+  }
   const cleaned = cleanString(raw, maxChars)
   return cleaned || null
 }

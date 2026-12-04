@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 
 import { api } from '../api/endpoints'
-import { auditCategoryParam, type AuditCategoryFilter } from '../audit'
+import { auditCategoryParam, resolveAuditErrorQueries, type AuditCategoryFilter } from '../audit'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { queryClient } from '../query'
@@ -49,7 +49,7 @@ const isFiltered = computed(() => categoryFilter.value !== 'all' || nonOkOnly.va
 const emptyText = computed(() =>
   isFiltered.value ? t('settings.audit.emptyFilteredTitle') : t('settings.audit.emptyTitle'),
 )
-const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null))
+const errorQueries = computed(() => resolveAuditErrorQueries(auditQuery, items.value.length > 0))
 </script>
 
 <template>
@@ -94,7 +94,8 @@ const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null)
       :loading="auditQuery.isPending.value"
       :loading-more="auditQuery.isFetchingNextPage.value"
       :has-more="Boolean(auditQuery.hasNextPage.value)"
-      :error-query="errorQuery"
+      :error-query="errorQueries.errorQuery"
+      :next-page-error-query="errorQueries.nextPageErrorQuery"
       :empty-text="emptyText"
       @load-more="!auditQuery.isFetching.value && auditQuery.fetchNextPage()"
     />

@@ -3,24 +3,26 @@ import {
   effectiveBootMode,
   extractMarkdownOutline,
   extractMarkdownSection,
-  extractTargetShortIds,
   formatDistinctLinkRelation,
   localizeContractMessage,
+  RECALL_EXACT_OFFSET_MAX,
   stripDuplicateLeadingHeading,
   type BootMode,
   type CredentialMeta,
   type EntryBrowseResponse,
   type EntryDetailResponse,
   type EntryHistoryResponse,
-  type EntryLinkNeighbor,
   type Locale,
 } from '@kioku/contracts'
 
 import { t, type ServerMessageKey } from '../i18n'
 import type { AffectedBacklink } from '../memory/deleteHelpers'
+import { extractUnresolvedWikiLinks } from '../memory/linkLiveness'
 import { shouldHintHybridFallback, type ExactSearchResult } from '../recall/exactSearch'
 import { RECALL_LONG_ENTRY_CHARS } from '../recall/recall'
 import { clipChars, inlineText, oneLine } from '../recall/text'
+
+export { extractUnresolvedWikiLinks }
 
 export function getToolInternalError(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'agent.mcp.internalError')
@@ -56,16 +58,6 @@ export interface FormatEntryDetailOptions {
 }
 
 const MAX_DELETE_BACKLINKS_IN_TEXT = 20
-
-// 零 SQL 计算正文中未能解析为可见出链的 [[m-xxxxxx]] 列表（排除自链，避免误报）
-export function extractUnresolvedWikiLinks(
-  selfShortId: string,
-  content: string,
-  outboundLinks: readonly Pick<EntryLinkNeighbor, 'shortId'>[],
-): string[] {
-  const resolved = new Set(outboundLinks.map((link) => link.shortId))
-  return extractTargetShortIds(content).filter((sid) => sid !== selfShortId && !resolved.has(sid))
-}
 
 export function formatDeleteResult(
   id: string,
@@ -219,7 +211,9 @@ export function formatEntryDetail(
     lines.push('', cleanContent)
   }
 
-  const unresolvedLinks = extractUnresolvedWikiLinks(entry.shortId, entry.content, outboundLinks)
+  const unresolvedLinks =
+    detail.unresolvedLinks ??
+    extractUnresolvedWikiLinks(entry.shortId, entry.content, outboundLinks)
 
   if (outboundLinks.length || backlinks.length || unresolvedLinks.length) {
     lines.push('', t(locale, 'agent.mcp.detail.linksHeading'))
@@ -517,10 +511,15 @@ export function formatExactSearchResponse(
   if (nextOffset < res.total) {
     lines.push(
       '',
-      t(locale, 'agent.mcp.exact.moreTip', {
-        remaining: res.total - nextOffset,
-        nextOffset,
-      }),
+      nextOffset <= RECALL_EXACT_OFFSET_MAX
+        ? t(locale, 'agent.mcp.exact.moreTip', {
+            remaining: res.total - nextOffset,
+            nextOffset,
+          })
+        : t(locale, 'agent.mcp.exact.moreLimitReachedTip', {
+            remaining: res.total - nextOffset,
+            maxOffset: RECALL_EXACT_OFFSET_MAX,
+          }),
     )
   }
 

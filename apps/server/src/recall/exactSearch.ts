@@ -39,6 +39,43 @@ export interface ExactSearchResult {
   candidates: RecallCandidate[]
 }
 
+export interface ResolvedExactSearchFilters {
+  envs: string[]
+  realms: string[]
+  projects: string[]
+  runtimes: string[]
+}
+
+// 显式传入场景筛选条件但规范化为空时返回 400，防止静默丢弃筛选退化为全量匹配
+export function resolveExactSearchFilters(
+  filters: ExactSearchFilters | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): ResolvedExactSearchFilters {
+  const normalizeRequired = (
+    raw: readonly string[] | undefined,
+    field: 'env' | 'realm' | 'project' | 'runtime',
+  ): string[] => {
+    if (raw === undefined) return []
+    const normalized = normalizeSlugList(raw)
+    if (!normalized.length) {
+      throw localizedMemoryError(
+        400,
+        locale,
+        'recall.exactFilterInvalid',
+        { field },
+        'exact_filter_invalid',
+      )
+    }
+    return normalized
+  }
+  return {
+    envs: normalizeRequired(filters?.envs, 'env'),
+    realms: normalizeRequired(filters?.realms, 'realm'),
+    projects: normalizeRequired(filters?.projects, 'project'),
+    runtimes: normalizeRequired(filters?.runtimes, 'runtime'),
+  }
+}
+
 function isPureAscii(text: string): boolean {
   if (!text.length) return false
   for (let i = 0; i < text.length; i++) {
@@ -168,10 +205,7 @@ export async function exactSearchEntries(
   const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_EXACT_SEARCH_LIMIT), RECALL_LIMIT_MAX)
   const offset = Math.min(Math.max(0, options.offset ?? 0), RECALL_EXACT_OFFSET_MAX)
 
-  const envs = normalizeSlugList(options.filters?.envs)
-  const realms = normalizeSlugList(options.filters?.realms)
-  const projects = normalizeSlugList(options.filters?.projects)
-  const runtimes = normalizeSlugList(options.filters?.runtimes)
+  const { envs, realms, projects, runtimes } = resolveExactSearchFilters(options.filters, locale)
 
   const sceneFilters: SQL[] = []
   if (envs.length) sceneFilters.push(sql`${entries.envs} && ${textArraySql(envs)}`)

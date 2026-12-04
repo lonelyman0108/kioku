@@ -21,12 +21,12 @@ const BEARER_AUTH_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi
 const URL_CREDENTIALS_RE = /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:\s/@"'<>]+):([^@\s/"'<>]+)@/g
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
 const PROVIDER_KEY_RE =
-  /\b(?:sk-(?:proj-|ant-|or-v1-|live-|test-)?[A-Za-z0-9_-]{12,}|kioku_[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g // lint-comments: allow
+  /\b(?:sk-(?:(?:proj|ant|or-v1|live|test|svcacct)-[A-Za-z0-9_-]{12,}|(?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{12,}|[a-z0-9]{20,})|kioku_[A-Za-z0-9]{12}_[A-Za-z0-9]{16,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g // lint-comments: allow
 const HEADER_SECRET_RE =
   /(?<![a-z0-9_])((?:x-api-key|api[_-]?key|authorization|(?:[a-z]+[_-])?token|client[_-]?secret|password|passwd|pwd|passphrase|secret|set-cookie|cookie|setup[_-]?code|device[_-]?code|user[_-]?code|master[_-]?key|kioku_session|kioku_device)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b|\[REDACTED)([^\s"',;}{&]{6,})/gi
 
 const FORBIDDEN_LOG_KEY_RE =
-  /^(?:values?|(?:current|new)[_-]?password|password(?:[_-]?hash)?|passwd|pwd|passphrase|(?:[a-z]+[_-])?token|(?:client[_-]?)?secret(?:[_-]?hash)?|(?:x[_-])?api[_-]?key|setup[_-]?code|device[_-]?(?:code|hash)|user[_-]?(?:code|hash)|(?:set[_-])?cookie|kioku[_-](?:session|device)|authorization|master[_-]?key|content|patch|prompt|query)$/i
+  /^(?:values?|[a-z0-9_-]*password(?:[_-]?hash)?|passwd|pwd|passphrase|[a-z0-9_-]*token|(?:client[_-]?)?secret(?:[_-]?hash)?|(?:x[_-])?api[_-]?key|setup[_-]?code|device[_-]?(?:code|hash)|user[_-]?(?:code|hash)|(?:set[_-]?)?cookie|kioku[_-](?:session|device)|authorization|master[_-]?key|content|patch(?:es)?|prompt|query)$/i
 
 export function redactSecrets(text: string): string {
   return text
@@ -90,6 +90,17 @@ export function sanitizeLogValue(value: unknown, depth = 0): unknown {
     return redactSecrets(stripControlChars(value))
   }
   if (typeof value === 'number' || typeof value === 'boolean') return value
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()
+  }
+  if (value instanceof Error) {
+    const code = (value as { code?: unknown }).code
+    return {
+      name: redactSecrets(stripControlChars(value.name || 'Error')),
+      message: sanitizeErrorMessage(value.message) ?? '',
+      ...(typeof code === 'string' ? { code: redactSecrets(stripControlChars(code)) } : {}),
+    }
+  }
   if (depth >= MAX_SANITIZE_DEPTH) return '[TRUNCATED]'
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeLogValue(item, depth + 1))

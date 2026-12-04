@@ -20,6 +20,8 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.exact.snippetLine': '  比對：{snippet}',
   'agent.mcp.exact.moreTip':
     '提示：還有 {remaining} 條符合結果，可傳 `offset: {nextOffset}` 繼續翻頁。',
+  'agent.mcp.exact.moreLimitReachedTip':
+    '提示：還有 {remaining} 條符合結果，已達到分頁偏移上限（{maxOffset}），請收窄關鍵字或加上環境、場域、專案等篩選條件。',
 
   'agent.mcp.bootMode.none': '按需召回',
   'agent.mcp.bootMode.index': '目錄常駐',

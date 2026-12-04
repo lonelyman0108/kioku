@@ -78,7 +78,7 @@ export function buildNormalizedFieldMeta(
   })
 }
 
-// 统一归一化新版复合具名字段与旧版 { value, fields? } 写入载荷，保证 field_meta 与密文字段集合一致
+// 统一归一化多字段键值对与单值 { value, fields? } 写入载荷，保证 field_meta 与密文字段集合一致
 export function prepareCredentialWrite(
   input: {
     kind?: CredentialKind | undefined
@@ -156,7 +156,7 @@ export function sealCredentialPayload(
   return { ciphertext: sealed.ciphertext, wrappedKey: sealed.wrappedKey, keyId }
 }
 
-// 解密并归一历史单值密文与复合具名字段密文，确保返回 { value, fields } 一致结构
+// 解密并归一历史单值密文与键值对字段密文，确保返回 { value, fields } 一致结构
 export function openCredentialPayload(
   masterKey: MasterKey | null,
   row: Pick<CredentialRow, 'id' | 'primaryField' | 'ciphertext' | 'wrappedKey' | 'keyId'>,

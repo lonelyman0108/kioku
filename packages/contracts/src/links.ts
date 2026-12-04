@@ -59,7 +59,7 @@ export function formatDistinctLinkRelation(
   return trimmed
 }
 
-// 写入层双链格式化：默认裸 [[m-xxxxxx]]，仅当语境非空、不等于目标标题且非通用英文占位词时附 |语境
+// 写入层双链格式化：默认裸 [[m-xxxxxx]]，仅当语境非空、不等于目标自身短 ID 或目标标题且非通用英文占位词时附 |语境
 export function formatWikiLinkForAppend(
   shortId: string,
   relation: string | null | undefined,
@@ -72,6 +72,7 @@ export function formatWikiLinkForAppend(
       .trim() ?? ''
   if (!cleaned) return `[[${shortId}]]`
   const normalized = normalizeLinkLabel(cleaned)
+  if (normalized === normalizeShortId(shortId)) return `[[${shortId}]]`
   if (normalized === normalizeLinkLabel(targetTitle)) return `[[${shortId}]]`
   if (GENERIC_LINK_RELATIONS.has(normalized.replace(/[\s-]+/g, '_'))) return `[[${shortId}]]`
   return `[[${shortId}|${cleaned}]]`

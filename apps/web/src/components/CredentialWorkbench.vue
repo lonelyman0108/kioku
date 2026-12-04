@@ -68,6 +68,7 @@ const emit = defineEmits<{
   cancelForm: []
   saved: [credential: CredentialMeta, isNew: boolean]
   updated: [credential: CredentialMeta]
+  revealed: []
   requestDelete: []
   back: []
   dirtyChange: [dirty: boolean]
@@ -104,6 +105,12 @@ function bumpFieldRevealSeq(fieldName: string): number {
   const next = (fieldRevealSeqs.get(fieldName) ?? 0) + 1
   fieldRevealSeqs.set(fieldName, next)
   return next
+}
+
+async function revealCred(id: string, body: Parameters<typeof api.revealCredential>[1]) {
+  const res = await api.revealCredential(id, body)
+  emit('revealed')
+  return res
 }
 
 function clearLocalSecrets() {
@@ -168,7 +175,7 @@ async function toggleFieldReveal(fieldName: string) {
   revealingFields.value = { ...revealingFields.value, [fieldName]: true }
   revealError.value = null
   try {
-    const res = await api.revealCredential(cred.id, { field: fieldName })
+    const res = await revealCred(cred.id, { field: fieldName })
     if (isStale()) return
     if (res.value !== undefined) {
       revealedValues.value = { ...revealedValues.value, [fieldName]: res.value }
@@ -202,13 +209,11 @@ async function toggleAllFields() {
   revealingAll.value = true
   revealError.value = null
   try {
-    const res = await api.revealCredential(cred.id, { scope: 'all' })
+    const res = await revealCred(cred.id, { scope: 'all' })
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
     const next: Record<string, string> = {}
     const all = res.fields ?? {}
-    for (const f of displayFields.value) {
-      if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
-    }
+    for (const f of displayFields.value) if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
     revealedValues.value = next
   } catch (err) {
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
@@ -232,7 +237,7 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   copyingField.value = field.name
   revealError.value = null
   try {
-    const res = await api.revealCredential(cred.id, { field: field.name })
+    const res = await revealCred(cred.id, { field: field.name })
     if (rSeq !== revealSeq || cSeq !== copySeq) return
     if (res.value !== undefined) await copy(res.value)
   } catch (err) {
@@ -400,12 +405,10 @@ async function loadAllValuesForEdit() {
   formLoadingValues.value = true
   formError.value = null
   try {
-    const res = await api.revealCredential(cred.id, { scope: 'all' })
+    const res = await revealCred(cred.id, { scope: 'all' })
     if (seq !== revealSeq) return
     applyRevealedValuesToEditRows(formFields.value, res.fields ?? {})
-    for (const row of formFields.value) {
-      if (row.value.includes('\n')) row.isMultiline = true
-    }
+    for (const row of formFields.value) if (row.value.includes('\n')) row.isMultiline = true
   } catch (err) {
     if (seq !== revealSeq) return
     formError.value = errMsg(err, 'error.loadSecretsFailed')
@@ -690,8 +693,6 @@ function reloadLatestForEdit() {
   initEditForm(props.credential)
 }
 
-const dismissExternalUpdateNotice = () => (externalUpdateNotice.value = false)
-
 async function requestCancelForm() {
   if (formSaving.value) return
   if (isFormDirty.value && !(await confirmDiscard(DISCARD_EDIT))) return
@@ -712,13 +713,12 @@ watch(
       initNewForm()
     } else if (nextMode === 'edit' && props.credential) {
       const sameEditingCred = prevMode === 'edit' && prevId === nextId
-      if (sameEditingCred && prevUpdatedAt !== nextUpdatedAt) {
+      if (sameEditingCred) {
+        if (prevUpdatedAt === nextUpdatedAt) return
         if (isFormDirty.value || externalUpdateNotice.value) {
           externalUpdateNotice.value = true
           return
         }
-      } else if (sameEditingCred) {
-        return
       }
       externalUpdateNotice.value = false
       initEditForm(props.credential)
@@ -734,10 +734,7 @@ watch(
 onBeforeUnmount(() => {
   clearLocalSecrets()
   clearFormSensitiveValues(true)
-  if (slugCopyTimer) {
-    clearTimeout(slugCopyTimer)
-    slugCopyTimer = null
-  }
+  if (slugCopyTimer) clearTimeout(slugCopyTimer)
 })
 
 defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
@@ -1079,7 +1076,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 variant="ghost"
                 :icon="icons.cancel"
                 :disabled="formSaving"
-                @click="dismissExternalUpdateNotice"
+                @click="externalUpdateNotice = false"
               >
                 {{ ct('form.dismissNotice') }}
               </UButton>

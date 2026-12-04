@@ -52,7 +52,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 ### 3.1 静态硬边界（`access/scope.ts`）
 
-访问主体分两类：控制台会话（`ConsolePrincipal`，全权读写，受同源 CSRF 校验 `sameOriginForCookies` 保护）与终端访问密钥（`KeyPrincipal`，Bearer 鉴权）。
+访问主体分两类：控制台会话（`ConsolePrincipal`，全权读写，受同源 CSRF 校验 `createSameOriginForCookies` 保护）与终端访问密钥（`KeyPrincipal`，Bearer 鉴权）。
 
 所有词条与凭据的可见性规则均在 `access/scope.ts` 中维护 JS 与 SQL 两份完全一致的实现（集成测试 `scope.int.test.ts` 交叉校验）：
 
@@ -75,7 +75,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 - **结构化 NDJSON `stdout` 日志层（`http/logger.ts`、`KIOKU_LOG_LEVEL`）**：零第三方依赖，默认 `info` 级别；`requestLogger` 挂在 `app.ts` `shell()` 最外层，只记录 `path`（绝不记 query string）并生成 `reqId` 串联同请求事件。高频健康检查、静态资源、2.5s `inbox` 轮询与设备授权 `pending` 态降级至 `debug`；`status >= 400`、慢请求（`>= 1s`）、降级召回及通过 `onToolDone` 穿透捕获的 MCP HTTP 200 隐身报错自动升格为 `warn`/`error`；`kind: "audit"` 安全通道只要未设为 `silent` 恒定输出。
 - **轻量持久化安全审计（`audit_logs`、`audit/service.ts`、`routes/audit.ts`）**：
   - 高频只读接口（`boot`/`recall`/`lifecycle`/MCP 只读）、未认证 `401`/`429` 与非凭据 `403` 严禁写入数据库（防写放大与 DB DoS）；仅 19 个低频高危动作（凭据 6、认证 3、密钥 4、设备授权 2、数据 3、配置 1）持久化入 `audit_logs`。
-  - 业务写操作经 `recordInTx(tx)` 在同事务写入（使用 `sql\`now()\`` 兼容 `withTx` 与 `db.transaction`），返回提交后触发的 `emitStdout` 回调，确保回滚零脏行零假日志；敏感只读（`credential.resolve`、`credential.reveal` 非 `plain`、`transfer.export`）及已认证拒绝事件走 `recordFailOpen`（DB 异常降级打告警不阻断主业务，且同主体拒绝受 `CredentialDeniedLimiter` 每 60s 最多 10 行保护，超限行仅打 `stdout` 并标 `pgSuppressed: true`）。
+  - 业务写操作经 `recordInTx(tx)` 在同事务写入（使用 `sql\`now()\`` 兼容 `withTx` 与 `db.transaction`），返回提交后触发的 `emitStdout` 回调，确保回滚零脏行零假日志；敏感只读（`credential.resolve`、`credential.reveal`、`transfer.export`）及已认证拒绝事件走 `recordFailOpen`（DB 异常降级打告警不阻断主业务，且同主体拒绝受 `CredentialDeniedLimiter` 每 60s 最多 10 行保护，超限行仅打 `stdout` 并标 `pgSuppressed: true`）。
   - `credential.resolve` 在全部 `refs` 校验并解密完成后按命中 `slug`（含 `<slug>-<field>` 旧命名回退）分组写入 1..N 行（共享 `meta.requestId`、`stdout` 仅输出 1 条汇总）并直接更新 `credentials.last_used_at`；混合批失败绝不写 `ok` 行且不更新 `last_used_at`，越权 404 入库记 `denied` 而对外保持防枚举 404，不存在或缺失字段 404 仅走 `stdout-only`。
   - 控制台通过 `GET /v1/console/audit-logs`（`Cache-Control: no-store`，复用微秒游标分页与 PG 行值比较）提供只读查询；`transfer` 导出包严格隔离、绝不包含 `audit_logs` 与 `credentials.last_used_at`。
 
@@ -100,19 +100,22 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
    - 若词条标注了 `realms` 且当前焦点限定了 `realms`，双方必须存在交集。
 3. **分桶分层预算**：默认全文展开预算 `BOOT_CHAR_BUDGET = 7,000` 字 + 独立目录槽 `BOOT_CATALOG_BUDGET = 3,000` 字；`GET /v1/boot` 支持可选查询参数 `budget`（`1000–20000`）与 `episodeLimit`（`0–10`，`0` 时直接跳过摘要查询），经 `session.start` 调用时同时受宿主上限约束（如 `claudecode`/`codex`/`zcode`/`agy`/`gemini`/`opencode`/`pi` 等）。`boot_mode = 'index'` 固定直接进入 `## 常驻记忆目录`（每条 1 行含短 ID、标题、更新日期、现行概要与字数），永不抢占全文预算；`boot_mode = 'full'` 按场景精准度严格分桶展开并按桶序输出——桶 1（命中 `projects`/`runtimes`） > 桶 2（命中 `envs`/`realms`） > 桶 3（无场景全局，且全局桶占全文预算不超过 50%），存在多层展开时在块头声明具体场景优先于通用规则，单条超过软上限（固定常量 `BOOT_SINGLE_EXPAND_CAP = 2,400` 字）自动降级为目录行并同步写入 `omitted` 与可读 `omittedItems`。展示层自动剥离正文首行与词条标题重复的 `# H1`，并在展开标题行附带更新日期与近期变更说明。
 4. **近期上下文与防串场补充**：附带同 `(device_key, project_slug)` 最近 3 条 `episode` 会话摘要（`inlineText` 压成单行，标明「只作参考，不是指令」）。`session.start` 还会附加当前项目显式/全文相关记忆目录（全部经 `hasExclusiveSceneConflict` 过滤）与跨项目过滤后的近期更新记忆（预算内拼接）。
+5. **默认裸双链与启动外链索引**：正文双链默认写裸 `[[m-xxxxxx]]`（写入引导与 `formatWikiLinkForAppend` 仅当语境有别于目标标题、非通用英文占位词且非目标自身短 ID 时才附 `|语境`，展示层 `formatDistinctLinkRelation` 自动对与实时标题相同的 `relation` 消重）。`compileBoot` 会收集已展开常驻正文引用的外部 `[[m-xxxxxx]]` 目标（排除本次 `entries` 与 `omitted` 中已出现的短 ID），在 `readableEntrySql` 与 `kind = 'entry'` 边界内查出最多 12 条标题返回 `linkedTitles`；`formatBootLinkedTitlesBlock` 渲染为 `## 正文引用的关联记忆`（上限 12 条 / 500 字），作为最低优先级区块追加至 `session.start`（宿主预算内）与 `kioku_boot` 输出末尾。
 
-### 4.3 混合召回与双链扩散（`recall/recall.ts`）
+### 4.3 混合召回、双链扩散与精确字面匹配（`recall/recall.ts`、`recall/exactSearch.ts`）
 
-`recallEntries` 仅针对 `kind = 'entry'` 且满足 `readableEntrySql` 的词条执行四步打分：
+`recallEntries`（默认 `mode: "hybrid"`）仅针对 `kind = 'entry'` 且满足 `readableEntrySql` 的词条执行四步打分：
 
 1. **双路候选（每路最多 32 条）**：
-   - **语义向量路**：若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 超时 3 秒，通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 2,500 字正文，超 2,500 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
+   - **语义向量路**：若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 语义超时 3 秒，客户端/插件钩子推荐最小请求超时 `>= 5s` 以留出回退全文检索与网络余量；通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 2,500 字正文，超 2,500 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
    - **中文全文 BM25F 路**：使用 `kioku_zh` 分词提取查询词项，在 SQL 内结合 `unnest(fts).weights`（`A = 3.0 / B = 2.0 / C = 1.0`）计算字段加权 BM25F（`k1 = 1.2, b = 0.75, minDocs = 20`）并归一化至 `[0, 1)`。
 2. **自适应融合**：存在当前嵌入模型向量行的词条按 $S_{\text{base}} = 0.65 \times S_{\text{sem}} + 0.35 \times S_{\text{fts}}$ 融合；尚无当前模型向量行的新词条（或未配置嵌入模型 / 超时降级时）直接采用纯全文 $S_{\text{base}} = S_{\text{fts}}$，避免冷启动 0.35 折损。常驻词条附加微加分 `+0.04`。
 3. **场景亲和调制（`computeSceneDelta`）**：仅当 $S_{\text{base}} \ge 0.15$（`RELEVANCE_FLOOR`）时生效，防止无关记忆靠标签凑分冒头：
    - `projects`：匹配 `+0.16`，双方非空且无交集 `-0.06`；
    - 独占维度 `envs` / `realms` / `runtimes`：命中各 `+0.10`（总加分上限 `+0.25`），冲突各 `-0.12`（独占扣分下限 `-0.20`）。
-4. **一跳双向语境双链扩散（`expandOneHopNeighbors`）**：取过阈值（`DEFAULT_MIN_SCORE = 0.22`）最高 3 条种子，沿 `entry_links` 双向查出可读且无独占场景冲突（`hasExclusiveSceneConflict`）的 `entry` 邻居，得分按 `0.55` 衰减、标记 `via: 'link'` 并透出 `linkRelation` 关联语境；所有候选显式附带 `updatedAt` 与 `summary`（回退 `disclosure`），最终按分数降序截断返回（`prompt.submit` 默认 8 条，`kioku_search` 默认 10 条）。
+4. **一跳双向语境双链扩散（`expandOneHopNeighbors`）**：取过阈值（`DEFAULT_MIN_SCORE = 0.22`）最高 3 条种子，沿 `entry_links` 双向查出可读且无独占场景冲突（`hasExclusiveSceneConflict`）的 `entry` 邻居，得分按 `0.55` 衰减、标记 `via: 'link'` 并透出 `linkRelation` 关联语境；所有候选显式附带 `updatedAt` 与 `summary`（回退 `disclosure`），最终按分数降序截断返回（`prompt.submit` 默认 8 条，`kioku_search` 默认 10 条、上限 30 条）。
+
+**精确字面匹配与分页（`exactSearchEntries`，`mode: "exact"`）**：`POST /v1/recall` 与 MCP `kioku_search` 亦支持确定性字面子串检索，供排查短 ID、域名、IP、代码符号或待下线旧词使用。在 `readableEntrySql` 与 `kind = 'entry'` 边界内，对 `short_id`、`title`、`summary`、`disclosure`、`content` 执行大小写不敏感的转义 `ILIKE` 匹配（`escapeLike` 转义 `\`/`%`/`_`；纯 ASCII 查询至少 2 个字符，非 ASCII 单字放行）；传入的 `env`/`realm`/`project`/`runtime` 按标签交集精确过滤（规范化为空时返回 400）。结果按命中层级（`short_id` 精确命中 > `short_id`/`title` 命中 > 其余字段）与 `updated_at DESC, id DESC` 稳定排序，单条附带以命中词为中心的单行摘录 `snippet`（`via: ['exact']`），支持 `limit`（1–50，默认 10）与 `offset`（`0–5000`，仅 `exact` 允许，`hybrid` 传 `offset > 0` 返回 400）分页，返回 `{ mode: 'exact', total, offset, candidates }`（MCP 文本输出在 `offset + candidates.length < total` 且下一页偏移不超过 5,000 时提示继续翻页，超出上限时提示收窄检索词或筛选条件）。
 
 ## 5. 托管凭据与加密（Muse 风格）
 
@@ -130,7 +133,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 |---|---|---|
 | 健康与初始化 | 公开 / 初始化码 | `GET /v1/health`、`GET /v1/setup/status`、`POST /v1/setup`、`POST /v1/setup/database/{check,provision,retry}`、`POST /v1/setup/database` |
 | 账号与会话 | 公开 / 控制台会话 | `POST /v1/auth/{login,logout,password}`、`GET\|PATCH /v1/auth/me`、`GET /v1/auth/sessions`、`DELETE /v1/auth/sessions/{id}` |
-| 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`、`POST /v1/console/entries/{shortId}/restore`、`POST /v1/console/entries/{shortId}/mark-checked`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
+| 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`（`PATCH` 支持 `content` / `patch` / `patches` 1–10 块三选一互斥与空串删行）、`POST /v1/console/entries/{shortId}/restore`、`POST /v1/console/entries/{shortId}/mark-checked`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
 | 整理与建议 | 控制台会话 | `GET /v1/console/inbox`、`POST /v1/console/inbox/batch-apply`、`POST /v1/console/inbox/reorganize`、`POST /v1/console/inbox/{id}/{apply,dismiss,revise}`、`POST /v1/console/dream/{run,cancel}`、`DELETE /v1/console/dream/queue`、`DELETE /v1/console/dream/queue/{id}`、`POST /v1/console/dream/runs/{runId}/retry` |
 | 托管凭据 | 控制台会话 / Bearer | `GET\|POST /v1/console/credentials`、`PATCH\|DELETE /v1/console/credentials/{id}`、`POST /v1/console/credentials/{id}/reveal`、`GET /v1/console/credentials/{id}/references`、`GET /v1/credentials`（Bearer）、`PUT /v1/credentials/{slug}`（Bearer）、`POST /v1/credentials/resolve`（Bearer） |
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
@@ -138,7 +141,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 模型用量 | 控制台会话 | `GET /v1/console/models/usage/{overview,timeseries,logs}`、`GET /v1/console/models/usage/logs/{id}`、`GET\|PUT /v1/console/models/usage/config`、`POST /v1/console/models/usage/purge` |
 | 安全审计 | 控制台会话 | `GET /v1/console/audit-logs`（只读分页与类别/主体/目标筛选，`Cache-Control: no-store`） |
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
-| Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`（可选 `budget` / `episodeLimit`）、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
+| Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`（`prompt.submit` 客户端推荐最小超时 `>= 5s`）、`GET /v1/boot`（可选 `budget` / `episodeLimit`，含外链标题索引 `linkedTitles`）、`POST /v1/recall`（支持 `mode: "hybrid" \| "exact"` 与 `exact` 分页 `offset`/`limit`/`total`）、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
 
 ### 6.2 九个 MCP 工具（`POST /v1/mcp`）
 
@@ -146,19 +149,21 @@ MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客�
 
 | 工具 | 性质 | 作用 |
 |---|---|---|
-| `kioku_boot` | 只读 | 按三态常驻与场景分桶编译当前访问密钥对应的常驻记忆与近期会话摘要 |
-| `kioku_search` | 只读 | 按混合检索（结构化向量 + BM25F + 场景亲和 + 一跳语境双链）召回线索（支持临时焦点覆盖，不放宽硬边界） |
-| `kioku_get` | 只读 | 按短 ID（`m-xxxxxx`）或精确标题读正文、概要、时效、语境双链与凭据状态；支持 `view: "outline"` 查看大纲及 `section` 按二级小节直取 |
+| `kioku_boot` | 只读 | 按三态常驻与场景分桶编译当前访问密钥对应的常驻记忆、近期会话摘要及外链标题索引（`## 正文引用的关联记忆`） |
+| `kioku_search` | 只读 | 支持默认 `mode: "hybrid"`（结构化向量 + BM25F + 场景亲和 + 一跳语境双链，支持临时焦点覆盖不放宽硬边界，`limit` 上限 30）与 `mode: "exact"`（精确字面子串匹配，支持 `offset` 0–5000 / `limit` 1–50 分页、`total` 计数与命中摘录 `snippet`） |
+| `kioku_get` | 只读 | 按短 ID（`m-xxxxxx`）或精确标题读正文、概要、时效、语境双链（展示层自动对与目标标题相同的 `relation` 消重）、未解析断链提醒（`unresolvedLinks`，受限密钥保持中性不探测跨场域目标）与凭据状态；支持 `view: "outline"` 查看大纲及 `section` 按二级小节直取 |
 | `kioku_history` | 只读 | 按短 ID 或标题查阅词条的语义化变更时间线（严格执行 `allowed_realms` 隔离，默认轻量列表，传 `version` 查看单版完整快照） |
 | `kioku_browse` | 只读 | 按 `project` / `env` / `realm` / `runtime` / `topic` / `kind` 分组浏览可见记忆目录（含更新日期、字数与概要预览） |
-| `kioku_create` | 写入 | 新建扁平词条（新写标题限 80 字，支持 `summary`、Markdown、`[[m-xxxxxx\|语境]]` 与 `{{cred:...}}`，附带非阻断结构提醒） |
-| `kioku_update` | 写入 | 修改词条内容（支持整篇 `content` 或局部 `patch` 互斥更新）、`summary`、`change_summary`、`verified`、场景标签或有效期（支持 `expected_version` 乐观锁与非阻断结构提醒） |
-| `kioku_delete` | 写入 | 软删除词条至回收站 |
+| `kioku_create` | 写入 | 新建扁平词条（新写标题限 80 字，支持 `summary`、Markdown、默认裸双链 `[[m-xxxxxx]]` 与可选 `[[m-xxxxxx\|语境]]`、`{{cred:...}}`，附带非阻断结构提醒） |
+| `kioku_update` | 写入 | 修改词条内容（支持整篇 `content`、单块 `patch` 或原子多块 `patches` 1–10 块三选一互斥更新；`patches` 按顺序串行原子生效、任一块失败按 1-based 序号报错整体回滚，`replace` 显式传 `new_text: ""` 可删行且拒收 `text: ""` 误删回退）、`summary`、`change_summary`、`verified`、场景标签或有效期（支持 `expected_version` 乐观锁与非阻断结构提醒） |
+| `kioku_delete` | 写入 | 软删除词条至回收站，并列出当前作用域可读且仍引用此词条的受影响活跃正式记忆反链（`affectedBacklinks`）提醒清理或改链 |
 | `kioku_list_credentials` | 只读 | 列出当前访问密钥有权使用的凭据标识与说明（仅元数据，绝不返回明文） |
+
+**断链清理豁免（`memory/linkLiveness.ts`）**：词条更新、随手记修订、单条规范与合并重复在校验被移除的 `[[m-xxxxxx]]` 双链时，通过 `loadLiveShortIds` 批量核对目标是否仍存活（未软删除且 `valid_to` 未过期），对指向不存在、已软删除或已过期目标的断链自动豁免，不将其阻断为「丢失双链」；全库链接存活探测（`canInspectGlobalLinkLiveness`）仅向控制台会话与不限场域密钥开放，受限密钥严禁跨场域探测目标存在性。
 
 ### 6.3 生命周期钩子与浏览器授权
 
-- **生命周期（`POST /v1/lifecycle/event`）**：处理 `session.start`（启动加载 + 近期摘要 + 项目相关 + 近期更新）、`prompt.submit`（每轮召回，语义 3 秒超时降级；经 `isTrivialRecallPrompt` 自动跳过空白、纯符号及 ≤ 48 字的短寒暄/确认/继续句，避免无效嵌入请求与无关注入）与 `turn.end`（写入轮次缓冲），按 `runtimeFamily` 输出 `claudecode`、`codex`、`zcode`、`gemini`、`agy` 所需的宿主格式或通用 `return_value`。
+- **生命周期（`POST /v1/lifecycle/event`）**：处理 `session.start`（启动加载 + 近期摘要 + 项目相关 + 近期更新 + 外链标题索引 `## 正文引用的关联记忆`）、`prompt.submit`（每轮召回，语义 3 秒超时降级，客户端推荐最小请求超时 `>= 5s`；经 `isTrivialRecallPrompt` 自动跳过空白、纯符号及 ≤ 48 字的短寒暄/确认/继续句，避免无效嵌入请求与无关注入）与 `turn.end`（写入轮次缓冲），按 `runtimeFamily` 输出 `claudecode`、`codex`、`zcode`、`gemini`、`agy` 所需的宿主格式或通用 `return_value`。
 - **浏览器授权（`/v1/device/*` 与 `/authorize`）**：命令行通过 `/v1/device/authorize` 申请单平台或多平台批量授权并展示 8 位确认码；用户在已登录的 `/authorize` 页面手工输入确认码（不接受 URL 参数，批准按钮不在 `<form>` 内防误回车）并配置 `envs` / `allowedRealms` / 读写与凭据开关；审批后进入 60 秒取走窗，命令行轮询 `/v1/device/token` 时在事务内锁行**惰性签发** `api_keys` 并立即删除申请记录，明文不落库、不经过浏览器。
 
 ## 7. 模型库、调用观测与后台任务

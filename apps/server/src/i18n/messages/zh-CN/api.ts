@@ -375,6 +375,8 @@ export const zhCNApiMessages = {
 
   'recall.exactQueryEmpty': '精确检索的查询词不能为空',
   'recall.exactQueryTooShort': '精确检索的纯 ASCII 查询词至少需要 2 个字符',
+  'recall.hybridOffsetUnsupported': 'hybrid 模式不支持 offset 分页，如需翻页请改用 mode: "exact"',
+  'recall.exactFilterInvalid': '精确检索的 {field} 筛选条件无效，请传入有效的非空标识',
 
   'runtime.setupCodeSource': '（来自 KIOKU_SETUP_CODE）',
   'runtime.setupCodeBanner':

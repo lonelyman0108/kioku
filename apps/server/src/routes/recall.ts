@@ -18,6 +18,7 @@ import { annotateRequestLog } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf } from '../i18n'
 import { handleLifecycleEvent } from '../lifecycle/handlers'
+import { localizedMemoryError } from '../memory/errors'
 import {
   BOOT_CHAR_BUDGET_MAX,
   BOOT_CHAR_BUDGET_MIN,
@@ -146,6 +147,15 @@ export function recallRoutes(deps: Deps) {
           candidates: result.candidates,
         },
         200,
+      )
+    }
+    if (body.offset !== undefined && body.offset > 0) {
+      throw localizedMemoryError(
+        400,
+        locale,
+        'recall.hybridOffsetUnsupported',
+        undefined,
+        'hybrid_offset_unsupported',
       )
     }
     const focus = synthesizeFocus(key, {
