@@ -20,7 +20,9 @@ const listAuditLogsRoute = createRoute({
 })
 
 export function auditRoutes(audit: AuditService) {
-  return router().openapi(listAuditLogsRoute, async (c) =>
-    c.json(await audit.list(c.req.valid('query'), localeOf(c)), 200),
-  )
+  return router().openapi(listAuditLogsRoute, async (c) => {
+    const res = await audit.list(c.req.valid('query'), localeOf(c))
+    c.header('Cache-Control', 'no-store')
+    return c.json(res, 200)
+  })
 }

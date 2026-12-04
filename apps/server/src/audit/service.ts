@@ -10,9 +10,9 @@ import {
   type AuditTargetType,
   type Locale,
 } from '@kioku/contracts'
-import { and, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm'
 
-import type { Db, Tx } from '../db/client'
+import { loggableError, type Db, type Tx } from '../db/client'
 import {
   BIGSERIAL_ID,
   decodeTimeCursor,
@@ -137,7 +137,8 @@ export class AuditService {
     }
   }
 
-  // 只读敏感操作或拒绝记录：返回前同步写库，DB 异常时 fail-open 仅打告警不阻断主业务
+  // 只读敏感操作或拒绝记录：返回前同步写库，DB 异常时 fail-open 仅打告警不阻断主业务。
+  // rateLimitKey 必须为低基数已认证标识（如 `${keyId}:${action}`），严禁拼入外部可控字符串
   async recordFailOpen(
     input: AuditRecordInput | readonly AuditRecordInput[],
     options: { stdoutSummary?: AuditLogEvent; rateLimitKey?: string } = {},
@@ -163,7 +164,7 @@ export class AuditService {
         this.logger?.warn('audit_write_failed', {
           action: prepared[0]?.values.action,
           count: prepared.length,
-          error: err instanceof Error ? err.message : String(err),
+          error: loggableError(err),
         })
       }
     }
@@ -220,14 +221,12 @@ export class AuditService {
     }
     if (decoded) {
       const [cursorMicros, cursorIdStr] = decoded
-      const cursorTime = fromMicros(cursorMicros)
       const cursorId = Number(cursorIdStr)
-      conditions.push(
-        or(
-          sql`${auditLogs.createdAt} < ${cursorTime}`,
-          and(sql`${auditLogs.createdAt} = ${cursorTime}`, sql`${auditLogs.id} < ${cursorId}`),
-        )!,
-      )
+      if (!Number.isSafeInteger(cursorId) || cursorId <= 0) {
+        throw new MemoryError(400, invalidCursorMessage(locale))
+      }
+      const cursorTime = fromMicros(cursorMicros)
+      conditions.push(sql`(${auditLogs.createdAt}, ${auditLogs.id}) < (${cursorTime}, ${cursorId})`)
     }
 
     const rows = await this.db

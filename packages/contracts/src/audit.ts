@@ -82,7 +82,10 @@ export const AuditLogQuery = z.object({
   targetType: AuditTargetType.optional(),
   targetId: z.string().trim().min(1).max(128).optional(),
   actorKeyPrefix: z.string().trim().min(1).max(32).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().int().min(1).max(100).default(20),
+  ),
   cursor: z.string().max(256).optional(),
 })
 export type AuditLogQuery = z.infer<typeof AuditLogQuery>

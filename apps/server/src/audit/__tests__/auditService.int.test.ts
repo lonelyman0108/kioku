@@ -218,10 +218,11 @@ describeDb('audit service, console endpoint, and 90-day cleanup', () => {
 
     // 逗号多值 category 筛选（对应前端「认证与密钥」与「数据与配置」）
     const authKeyRes = await app.request(
-      'http://127.0.0.1/v1/console/audit-logs?category=auth,key',
+      'http://127.0.0.1/v1/console/audit-logs?category=auth,key&limit=',
       { headers: consoleHeaders(cookie) },
     )
     expect(authKeyRes.status).toBe(200)
+    expect(authKeyRes.headers.get('cache-control')).toBe('no-store')
     const authKeyBody = AuditLogListResponse.parse(await authKeyRes.json())
     expect(authKeyBody.retentionDays).toBe(AUDIT_LOG_RETENTION_DAYS)
     expect(authKeyBody.items.map((i) => i.action).sort()).toEqual(['auth.login', 'key.rotate'])
@@ -259,12 +260,21 @@ describeDb('audit service, console endpoint, and 90-day cleanup', () => {
     expect(collectedIds).toHaveLength(6)
     expect(new Set(collectedIds).size).toBe(6)
 
-    // 非法游标返回 400
+    // 非法游标与超安全整数范围游标均返回 400（不触发 PG 22003 500）
     const badCursorRes = await app.request(
       'http://127.0.0.1/v1/console/audit-logs?cursor=not-a-valid-cursor',
       { headers: consoleHeaders(cookie) },
     )
     expect(badCursorRes.status).toBe(400)
+
+    const overflowCursor = Buffer.from(
+      JSON.stringify(['1797000000000000', '9999999999999999999']),
+    ).toString('base64url')
+    const overflowCursorRes = await app.request(
+      `http://127.0.0.1/v1/console/audit-logs?cursor=${overflowCursor}`,
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(overflowCursorRes.status).toBe(400)
   })
 
   it('cleanupExpired purges audit_logs older than 90 days and preserves recent rows', async () => {

@@ -182,6 +182,7 @@ export function sanitizeAuditMeta(
 ): Record<string, unknown> | null {
   if (!raw) return null
   const allowed = AUDIT_META_ALLOWLIST[action]
+  if (!allowed) return null
   const out: Record<string, unknown> = {}
   let truncated = false
 
@@ -219,10 +220,14 @@ export class CredentialDeniedLimiter {
 
   allow(key: string, nowMs = Date.now()): boolean {
     const existing = this.buckets.get(key)
-    if (existing && existing.resetAt > nowMs) {
-      if (existing.count >= this.maxPerWindow) return false
-      existing.count += 1
-      return true
+    if (existing) {
+      if (existing.resetAt > nowMs) {
+        if (existing.count >= this.maxPerWindow) return false
+        existing.count += 1
+        return true
+      }
+      // 重建过期桶前先删旧键，刷新 Map 插入序至尾部，防止满桶淘汰误删刚重置的活跃桶
+      this.buckets.delete(key)
     }
     if (this.buckets.size >= this.maxBuckets) {
       for (const [k, v] of this.buckets) {

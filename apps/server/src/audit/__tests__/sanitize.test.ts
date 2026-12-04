@@ -67,8 +67,9 @@ describe('audit/sanitize', () => {
     ])
   })
 
-  it('clips entry title to 80 code points and returns null when empty', () => {
+  it('clips entry title to 80 code points and fails closed on empty or unknown action', () => {
     expect(sanitizeAuditMeta('auth.session_revoke', { unknownOnly: 'x' })).toBeNull()
+    expect(sanitizeAuditMeta('unknown.action' as never, { foo: 'bar' })).toBeNull()
     const out = sanitizeAuditMeta('entry.delete_permanent', {
       entryUuid: '00000000-0000-0000-0000-000000000001',
       title: '记'.repeat(120),
@@ -80,16 +81,14 @@ describe('audit/sanitize', () => {
     expect(out!.truncated).toBe(true)
   })
 
-  it('CredentialDeniedLimiter enforces fixed window, resets, and evicts safely', () => {
-    const limiter = new CredentialDeniedLimiter(60_000, 3, 2)
+  it('CredentialDeniedLimiter enforces fixed window, refreshes insertion order on reset, and evicts safely', () => {
+    const limiter = new CredentialDeniedLimiter(60_000, 2, 2)
     expect(limiter.allow('k1:resolve', 1_000)).toBe(true)
-    expect(limiter.allow('k1:resolve', 2_000)).toBe(true)
-    expect(limiter.allow('k1:resolve', 3_000)).toBe(true)
-    expect(limiter.allow('k1:resolve', 4_000)).toBe(false)
-    // 窗口过期后恢复
-    expect(limiter.allow('k1:resolve', 62_000)).toBe(true)
-    // 达到桶上限时安全淘汰最旧桶
-    expect(limiter.allow('k2:resolve', 62_000)).toBe(true)
-    expect(limiter.allow('k3:resolve', 62_000)).toBe(true)
+    expect(limiter.allow('k2:resolve', 2_000)).toBe(true)
+    // k1 过期后在 61_500ms 重置（早于 k2 在 62_000ms 过期），随后插入 k3 应淘汰更早插入的 k2 而非刚重置的 k1
+    expect(limiter.allow('k1:resolve', 61_500)).toBe(true)
+    expect(limiter.allow('k3:resolve', 61_600)).toBe(true)
+    expect(limiter.allow('k1:resolve', 61_700)).toBe(true)
+    expect(limiter.allow('k1:resolve', 61_800)).toBe(false)
   })
 })
