@@ -15,10 +15,11 @@ import {
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
-import { HOST_CONTEXT_LIMIT, hostOutput } from '../lifecycle'
+import { HOST_CONTEXT_LIMIT, hostOutput, PROMPT_SEMANTIC_TIMEOUT_MS } from '../lifecycle'
 
 describe('hostOutput 宿主输出格式兼容', () => {
   it('按运行时返回与已部署插件一致的 hostOutput 结构，并为主流客户端配置上下文上限', () => {
+    expect(PROMPT_SEMANTIC_TIMEOUT_MS).toBe(3_000)
     expect(HOST_CONTEXT_LIMIT).toMatchObject({
       claudecode: 9_500,
       codex: 9_500,
