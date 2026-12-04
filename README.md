@@ -103,7 +103,7 @@ scripts/check.sh              # Local gate matching CI
 
 | Directory | Contents |
 |---|---|
-| `apps/server` | Backend: Node 22 + Hono + zod-openapi + Drizzle + pg-boss (14 flat tables) |
+| `apps/server` | Backend: Node 22 + Hono + zod-openapi + Drizzle + pg-boss (15 flat tables) |
 | `apps/web` | Web Console: Vue 3 + Nuxt UI 4 (3+1 workspace, served by the backend) |
 | `packages/contracts` | Shared zod schemas and pure utilities for server and web |
 

@@ -136,6 +136,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
 | 设置与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/embedding/backfill`、`POST /v1/console/settings/embedding/backfill/cancel`、`GET\|PUT /v1/console/settings/locale`、`POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
 | 模型用量 | 控制台会话 | `GET /v1/console/models/usage/{overview,timeseries,logs}`、`GET /v1/console/models/usage/logs/{id}`、`GET\|PUT /v1/console/models/usage/config`、`POST /v1/console/models/usage/purge` |
+| 安全审计 | 控制台会话 | `GET /v1/console/audit-logs`（只读分页与类别/主体/目标筛选，`Cache-Control: no-store`） |
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
 | Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`、`GET /v1/boot`（可选 `budget` / `episodeLimit`）、`POST /v1/recall`、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
 

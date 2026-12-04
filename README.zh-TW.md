@@ -103,7 +103,7 @@ scripts/check.sh              # 門禁，與 CI 一致
 
 | 目錄 | 內容 |
 |---|---|
-| `apps/server` | 後端：Node 22 + Hono + zod-openapi + Drizzle + pg-boss（14 張扁平資料表） |
+| `apps/server` | 後端：Node 22 + Hono + zod-openapi + Drizzle + pg-boss（15 張扁平資料表） |
 | `apps/web` | 管理介面：Vue 3 + Nuxt UI 4（3+1 工作台，由後端託管） |
 | `packages/contracts` | 前後端共用的 zod 契約與純工具函式 |
 
