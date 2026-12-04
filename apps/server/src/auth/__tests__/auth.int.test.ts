@@ -55,7 +55,7 @@ describe.skipIf(!testDatabaseUrl)('单人初始化、会话鉴权与限流', () 
     await database.close()
   })
 
-  it('完成首次初始化（兼容忽略 spaceName）、锁死二次初始化并支持登录/改名/改密/会话吊销', async () => {
+  it('完成首次初始化、锁死二次初始化并支持登录/改名/改密/会话吊销', async () => {
     const setupCode = 'TEST-SETUP-CODE-0001'
     const app = createTestApp(database, {
       masterKey: testMasterKey(),
@@ -80,7 +80,7 @@ describe.skipIf(!testDatabaseUrl)('单人初始化、会话鉴权与限流', () 
     })
     expect(badCode.status).toBe(403)
 
-    // 正确初始化码 + 兼容字段 spaceName，返回 201 且自动种下会话 Cookie
+    // 正确初始化码返回 201 且自动种下会话 Cookie
     const setupRes = await app.request('/v1/setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -89,7 +89,6 @@ describe.skipIf(!testDatabaseUrl)('单人初始化、会话鉴权与限流', () 
         username: 'owner',
         displayName: 'Owner',
         password: 'correct horse battery',
-        spaceName: 'ignored-legacy-space',
       }),
     })
     expect(setupRes.status).toBe(201)
