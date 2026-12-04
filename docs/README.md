@@ -7,7 +7,7 @@
 | [../README.md](../README.md) | Project overview, core capabilities, quick start, client integration, FAQ, and development (English default) |
 | [../README.zh-CN.md](../README.zh-CN.md) | Project overview & quick start in Simplified Chinese (简体中文) |
 | [../README.zh-TW.md](../README.zh-TW.md) | Project overview & quick start in Traditional Chinese (繁體中文) |
-| [deploy.md](deploy.md) | Deployment & operations: Docker images, source builds, reverse proxy, database & PgBouncer, language (`KIOKU_LOCALE`), models, backup/migration, upgrades & rollbacks, master key rotation, configuration reference |
+| [deploy.md](deploy.md) | Deployment & operations: Docker images, source builds, reverse proxy, database & PgBouncer, language (`KIOKU_LOCALE`), structured logging (`KIOKU_LOG_LEVEL`), models, backup/migration, upgrades & rollbacks, master key rotation, configuration reference |
 | [setup.md](setup.md) | Repository & GitHub platform configuration, secrets, runners, container registries, local test database, and rebuild steps |
 
 ## Internal Architecture, Governance & Plans (in Chinese)
@@ -16,7 +16,7 @@
 
 | Document | Description |
 |---|---|
-| [design.md](design.md) | System architecture & design specification: 14 flat tables, Presence Engine, composite managed credentials, decoupled model catalog & usage tracking, integration protocols, and UI copy rules *(in Chinese)* |
+| [design.md](design.md) | System architecture & design specification: 15 flat tables, Presence Engine, composite managed credentials, structured logging & security audit, decoupled model catalog & usage tracking, integration protocols, and UI copy rules *(in Chinese)* |
 | [doc-maintenance.md](doc-maintenance.md) | Documentation ownership matrix, naming conventions, git-aware anti-drift fact-checking, plan archival workflow, and CI/lint gate rules *(in Chinese)* |
 | [plans/template.md](plans/template.md) | Plan template: copy to `docs/plans/YYYY-MM-DD-<slug>.md` to track a new workstream across its lifecycle *(in Chinese)* |
 | [adr/0000-template.md](adr/0000-template.md) | ADR template for long-term architectural decisions, kept within one screen *(in Chinese)* |

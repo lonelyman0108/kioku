@@ -163,6 +163,14 @@ docker compose up -d
 
 Once the previous version is verified healthy, drop the preserved database (`docker compose exec db dropdb -U postgres kioku_upgraded`).
 
+## Structured Logs & Security Audit
+
+Kioku separates high-frequency operational logs from persistent security audit records:
+
+- **Structured JSON `stdout` logs (`KIOKU_LOG_LEVEL`)**: Emits NDJSON records (`kind: "access" | "audit" | "job"`) to container stdout (`docker compose logs kioku`). At the default `info` level, routine health checks, static assets, inbox polling, and pending device polls are omitted (`debug` includes them), while `4xx`/`5xx`, slow requests (`>= 1s`), and MCP HTTP-200 tool errors are promoted to `warn`/`error`. High-frequency read endpoints (`boot`, `recall`, `lifecycle`, MCP reads) and unauthenticated `401`/`429` responses stay on stdout only and are never written to PostgreSQL.
+- **Persistent security audit (`audit_logs`, 90-day retention)**: Low-frequency high-risk actions—credential resolve/reveal/CRUD, sign-in/session revoke/password change, access key lifecycle, browser device approve/claim, export/import, permanent memory deletion, and model catalog changes—are persisted to PostgreSQL and pruned automatically after 90 days. View them in the Web Console under **Settings › Account & Sessions** (global filterable feed) or inside any credential's right rail (**Access & Change Log**).
+- **Backup scope**: Console JSON/Markdown exports intentionally exclude `audit_logs` and credential `lastUsedAt` metadata; use `pg_dump` for full database archives.
+
 ## Master Key Rotation
 
 Because single-owner instances have a small ciphertext footprint, master key rotation runs **synchronously on startup** before serving traffic (covering all managed `credentials` and encrypted model API keys in `settings`):
@@ -182,6 +190,7 @@ Removing `KIOKU_MASTER_KEY_PREVIOUS` before re-wrapping completes places the ser
 | `DATABASE_URL` | Optional | PostgreSQL connection string; takes precedence over `<KIOKU_DATA_DIR>/kioku.json`. When both are unset, Kioku serves only the setup page |
 | `KIOKU_DATA_DIR` | `apps/server/.data` (`/data` in image) | Data directory storing `kioku.json` when configured via setup; also read by `kioku-ctl status` when `DATABASE_URL` is unset |
 | `KIOKU_LOCALE` / `KIOKU_LANG` | `en` | Optional instance default locale (`en`, `zh-CN`, or `zh-TW`; `KIOKU_LOCALE` takes precedence over `KIOKU_LANG`) used before a locale is saved in the database (`settings` key `locale`) |
+| `KIOKU_LOG_LEVEL` | `info` | Structured JSON `stdout` log level (`debug`, `info`, `warn`, `error`, or `silent`). The security `audit` channel always emits unless set to `silent`; invalid values fail startup |
 | `KIOKU_SETUP_CODE` | Random | Fixed setup code (16–128 characters after stripping whitespace and hyphens; shorter values fail startup). When unset, a fresh code is generated on each startup and logged while setup is pending |
 | `KIOKU_MASTER_KEY` | Empty | Base64-encoded 32-byte key (`openssl rand -base64 32`) used to encrypt managed credential values and upstream model API keys. Without it, those features are disabled |
 | `KIOKU_MASTER_KEY_PREVIOUS` | Empty | Previous master key, set only during master key rotation (or when restoring a pre-rotation backup); remove after synchronous re-wrapping succeeds |

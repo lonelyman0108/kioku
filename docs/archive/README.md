@@ -14,7 +14,7 @@
 
 ## V2 扁平单人架构（2026-11-25 起）
 
-自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 11 份）：
+自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 12 份）：
 
 | 文件 | 标题 | 状态 | 范围与合入说明 |
 |---|---|---|---|
@@ -29,6 +29,7 @@
 | [2026-12-01-global-i18n-support.md](plans/2026-12-01-global-i18n-support.md) | 全局多语言支持（简中 / 繁中 / 英文）与插件同步计划 | 已完成 | 全栈与 `kioku-plugins` 三语支持、公开文档切为英文默认与三语静态门禁（#238） |
 | [2026-12-01-episode-pipeline-and-backlog.md](plans/2026-12-01-episode-pipeline-and-backlog.md) | 会话摘要全链路治理与整理积压清零计划 | 已完成 | `agy` 插件去重、同 Session 滚动摘要与迁移 `0008`、整理装批与自动追赶、记忆页同构子树与整理观测（`kioku-plugins#58`、#240–#242） |
 | [2026-12-02-simplification-and-redundancy-cleanup.md](plans/2026-12-02-simplification-and-redundancy-cleanup.md) | Kioku 产品精简与纯冗余治理计划 | 已完成 | 脆测试解绑、零损死代码与前后端去重、全表扫描修复、5 项界面与凭据工作台简化及 `0009` 凭据 `tags`/死列清理（#247–#258） |
+| [2026-12-04-structured-logging-and-security-audit.md](plans/2026-12-04-structured-logging-and-security-audit.md) | 结构化运行日志与轻量安全审计计划 | 已完成 | `KIOKU_LOG_LEVEL` 结构化 JSON stdout 日志层、迁移 `0010` 与 `audit_logs`（14→15 表）、19 个高危安全动作留痕 + 90 天清理、凭据详情与账号设置内嵌只读卡片及三语词典（#271、#272、#274、#279） |
 
 ## V1 / 记忆圈历史阶段（2026-10-26 – 2026-11-24）
 

@@ -1,17 +1,19 @@
+> 归档于 2026-12-04（已完成）：相关改动已合入主干（PR #271、#272、#274、#279），现行设计见 [docs/design.md](../../design.md)。
+
 # 结构化运行日志与轻量安全审计计划（Kioku）
 
-> 状态：进行中　　开始：2026-12-04　　负责人：maintainers / agent
+> 状态：已完成　　开始：2026-12-04　　完成：2026-12-04　　负责人：maintainers / agent
 > 核心原则：严格区分「高频调用/排障日志（只走结构化 JSON stdout）」与「低频高危安全/变更审计（同步写单张极简窄表 `audit_logs` + 90 天自动清理）」；不破坏 3+1 主导航、设置 3 组 8 项与 `kioku-plugins` 外部协议，零触碰已顶满行数棘轮的大文件。
 
 ## 状态总览
 
-更新于 2026-12-04：阶段 1（PR #271）与阶段 2（PR #272、PR #274）已合入 `main`；PR 2.3（凭据详情与账号设置内嵌只读卡片、三语词典与前端测试）已完成本地实现。
+更新于 2026-12-04：全部 3 个阶段（PR #271、#272、#274、#279 与文档归档 PR）均已完成并验收通过，正式归档。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
 | 1 · P1 结构化 JSON stdout 日志层（零 DDL） | 1/1 | 已完成 | `KIOKU_LOG_LEVEL`、零依赖 NDJSON 访问日志与常开 `audit` 通道已随 PR #271 合入 |
-| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 3/3 | 进行中 | `0010_audit_logs.sql` 上线，19 个高危动作同步留痕 + 90 天清理 + 13 金丝雀零泄露测试通过，凭据详情与账号设置内嵌只读卡片合入 |
-| 3 · 文档同步与归档收尾 | 0/1 | 未开始 | `AGENTS.md`、`docs/design.md`、`docs/deploy.md`、三语 README 同步至 15 表口径，本计划归档至 `docs/archive/plans/` |
+| 2 · P2 轻量安全审计（迁移 + 写点 + 内嵌 UI） | 3/3 | 已完成 | `0010_audit_logs.sql`（PR #272）、19 个高危动作与 13 金丝雀零泄露测试（PR #274）及前端内嵌只读视图与三语词典（PR #279）均已合入 |
+| 3 · 文档同步与归档收尾 | 1/1 | 已完成 | `AGENTS.md`、`docs/design.md`、`docs/deploy.md`、`docs/README.md`、`ADR 0004` 与三语 README 同步至 15 表口径，本计划归档至 `docs/archive/plans/` |
 
 ## 决策摘要
 
@@ -27,7 +29,7 @@
 | 8 | 导入导出隔离 | `transfer` 导出包**绝不包含** `audit_logs` 与 `credentials.last_used_at`；仅记录执行 `export`/`import` 的审计动作本身 | 不可推翻（审计绑定原实例密钥/IP/会话，整库归档交 `pg_dump`） |
 | 9 | 迁移回滚安全红线 | P1 全程零 DDL；P2 增量迁移 `0010_audit_logs.sql` 独立成 PR，在 `pg_dump` 备份后再上线生产 | 不可推翻（`db/migrate.ts` 严格校验迁移哈希） |
 
-长期有效的架构演进注记在阶段 3 同步补充至 [docs/adr/0004-flat-single-owner-v2.md](../adr/0004-flat-single-owner-v2.md)。
+长期有效的架构演进注记在阶段 3 同步补充至 [docs/adr/0004-flat-single-owner-v2.md](../../adr/0004-flat-single-owner-v2.md)。
 
 ---
 
@@ -181,7 +183,7 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 
 ### 阶段 3 · 文档同步与归档收尾
 
-- [ ] **PR 3.1（文档同步与计划归档）**：
+- [x] **PR 3.1（文档同步与计划归档）**：
   - 更新 `AGENTS.md`（14→15 表说明、`audit_logs`、`KIOKU_LOG_LEVEL`）、`docs/design.md`、`docs/deploy.md`、`docs/README.md`、`docs/adr/0004-flat-single-owner-v2.md`（演进注记）及三语 `README`
   - 验证全部 Markdown 相对链接与 `scripts/check.sh --quick`；在计划首行补归档说明，`git mv` 至 `docs/archive/plans/2026-12-04-structured-logging-and-security-audit.md` 并在 `docs/archive/README.md` 补登记索引
 
@@ -195,7 +197,8 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 | 2026-12-04 | PR 1.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #271，审查修复 MCP 批处理防绕过、未知用户名 CWE-532、凭据 `slug` 统一与脱敏细节） |
 | 2026-12-04 | PR 2.1 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #272，审查修复游标安全整型边界、PG 行值比较、`loggableError`、`Cache-Control: no-store` 与限频 Map 淘汰顺序） |
 | 2026-12-04 | PR 2.2 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #274，审查修复改密拒绝限频与按真实前后值 diff 计算 `changedFields`） |
-| 2026-12-04 | PR 2.3 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` | 完整检查通过（含三语文案门禁、图标与安全红线、视觉令牌、SSR 渲染及 `audit.test.ts` 全量单测） |
+| 2026-12-04 | PR 2.3 门禁验证 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + CI + 代码审查 | 通过并合入 `main`（PR #279，审查收口 `device.approve` 客户端名称本地化、三语模型通道术语、窄栏断行与等宽边界、`no_resolve_permission` 请求标识与 `queryFn` 参数解构） |
+| 2026-12-04 | PR 3.1 文档与归档验证 | Markdown 相对链接校验 + `scripts/check.sh --quick` | 全仓文档口径已对齐至 15 表与 `KIOKU_LOG_LEVEL`，计划已归档 |
 
 ## 阻塞项
 
@@ -207,3 +210,4 @@ ALTER TABLE "credentials" ADD COLUMN "last_used_at" timestamp with time zone;
 |---|---|
 | 2026-12-04 | 建立 P1 + P2 完整生命周期计划并启动阶段 1（PR 1.1） |
 | 2026-12-04 | 完成 PR 1.1（#271）与 PR 2.1（#272，获维护者确认 `U01` 后合入），推进 PR 2.2 写点接入 |
+| 2026-12-04 | 完成 PR 2.2（#274）与 PR 2.3（#279），同步全仓文档并归档本计划 |
