@@ -166,7 +166,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多返回条数',
 
   'agent.mcp.tool.create.desc':
-    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化，支持 [[m-xxxxxx|语境]] 双链与 {{cred:<slug>}} 占位符',
+    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化；引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），凭据用 {{cred:<slug>}} 占位符',
   'agent.mcp.tool.create.title':
     '简短稳定的主题名（建议 ≤24 字，上限 80 字），严禁写入日期或变更日志',
   'agent.mcp.tool.create.summary': '1–2 句现行结论摘要（≤300 字），供启动加载目录与检索速览',
@@ -189,7 +189,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '过期时间（ISO 8601 带时区），留空长期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有记忆的现行状态、概要或元数据；也适用于主对话中根据用户纠偏收紧记忆适用范围或修正前提，优先使用 patch 局部补丁以免误覆盖主体，正文与概要只写现行状态、不写「不再/改用/已切换」等历史过渡语，同步调整 envs/projects/disclosure 并一律在 change_summary 中记录变更过程与原因',
+    '修改已有记忆的现行状态、概要或元数据；也适用于主对话中根据用户纠偏收紧记忆适用范围或修正前提，优先使用 patch 局部补丁以免误覆盖主体，正文与概要只写现行状态、不写「不再/改用/已切换」等历史过渡语，引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），同步调整 envs/projects/disclosure 并一律在 change_summary 中记录变更过程与原因',
   'agent.mcp.tool.update.id': '记忆短 ID（如 m-234abc）或精确标题',
   'agent.mcp.tool.update.expectedVersion': '期望版本号（乐观锁）',
   'agent.mcp.tool.update.title': '稳定短主题名（建议 ≤24 字），严禁写入日期或变更日志',

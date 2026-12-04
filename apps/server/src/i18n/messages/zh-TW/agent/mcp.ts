@@ -168,7 +168,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化，支援 [[m-xxxxxx|語境]] 雙鏈與 {{cred:<slug>}} 預留位置',
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），憑證用 {{cred:<slug>}} 預留位置',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
@@ -191,7 +191,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '過期時間（ISO 8601 帶時區），留空長期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
+    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，優先使用 patch 局部修補以免誤覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
   'agent.mcp.tool.update.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.update.expectedVersion': '預期版本號（樂觀鎖）',
   'agent.mcp.tool.update.title': '穩定短主題名（建議 ≤24 字），嚴禁寫入日期或變更日誌',

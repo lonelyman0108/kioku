@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EntryLinkNeighbor } from '@kioku/contracts'
+import { formatDistinctLinkRelation, type EntryLinkNeighbor } from '@kioku/contracts'
 import { computed } from 'vue'
 
 import { icons } from '../icons'
@@ -15,10 +15,11 @@ const props = withDefaults(
   defineProps<{
     outboundLinks: readonly EntryLinkNeighbor[]
     backlinks: readonly EntryLinkNeighbor[]
+    currentTitle?: string | null
     titles?: TitleSource | null
     compact?: boolean
   }>(),
-  { titles: null, compact: false },
+  { currentTitle: null, titles: null, compact: false },
 )
 
 const emit = defineEmits<{ open: [shortId: string] }>()
@@ -39,21 +40,29 @@ const resolvedTitles = computed<Map<string, { title: string }>>(() => {
   for (const item of props.backlinks) map.set(item.shortId, { title: item.title })
   return map
 })
+const distinctRelation = (item: EntryLinkNeighbor, sectionKey: 'out' | 'in') =>
+  formatDistinctLinkRelation(
+    item.relation,
+    sectionKey === 'in' ? (props.currentTitle ?? '') : item.title,
+  )
+
 const sections = computed(() =>
-  [
-    {
-      key: 'out',
-      title: t('memories.links.outbound'),
-      icon: icons.promote,
-      items: props.outboundLinks,
-    },
-    {
-      key: 'in',
-      title: t('memories.links.backlinks'),
-      icon: icons.backlink,
-      items: props.backlinks,
-    },
-  ].filter((sec) => sec.items.length > 0),
+  (
+    [
+      {
+        key: 'out' as const,
+        title: t('memories.links.outbound'),
+        icon: icons.promote,
+        items: props.outboundLinks,
+      },
+      {
+        key: 'in' as const,
+        title: t('memories.links.backlinks'),
+        icon: icons.backlink,
+        items: props.backlinks,
+      },
+    ] as const
+  ).filter((sec) => sec.items.length > 0),
 )
 </script>
 
@@ -77,9 +86,19 @@ const sections = computed(() =>
               <span class="k-truncate link-title">{{ item.title }}</span>
               <span v-if="!compact" class="link-meta">{{ entryKindLabels[item.kind] }}</span>
             </span>
-            <span v-if="item.relation || item.contextSnippet" class="link-context">
-              <span v-if="item.relation" class="link-relation">{{ item.relation }}</span>
-              <span v-if="item.relation && item.contextSnippet" aria-hidden="true"> · </span>
+            <span
+              v-if="distinctRelation(item, sec.key) || item.contextSnippet"
+              class="link-context"
+            >
+              <span v-if="distinctRelation(item, sec.key)" class="link-relation">{{
+                distinctRelation(item, sec.key)
+              }}</span>
+              <span
+                v-if="distinctRelation(item, sec.key) && item.contextSnippet"
+                aria-hidden="true"
+              >
+                ·
+              </span>
               <WikiText
                 v-if="item.contextSnippet"
                 :text="item.contextSnippet"

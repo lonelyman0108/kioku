@@ -41,7 +41,6 @@ import type { Jobs } from '../jobs/queue'
 import { MemoryError } from '../memory/errors'
 import { syncEntryLinks } from '../memory/links'
 import { insertWithAllocatedShortId } from '../memory/shortId'
-import { clipChars } from '../recall/text'
 import { decryptExportCredentials, encryptExportCredentials } from './crypto'
 import { fetchLoreBackup } from './loreFetch'
 import { parseLoreToEntries } from './loreParse'
@@ -88,14 +87,6 @@ function rewriteWikiLinks(content: string, remap: ReadonlyMap<string, string>): 
   })
 }
 
-function sanitizeLoreWikiAlias(raw: string): string {
-  const cleaned = raw
-    .replace(/[[\]|\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return clipChars(cleaned, 28)
-}
-
 function rewriteLoreReferences(
   content: string,
   selfShortId: string,
@@ -110,16 +101,14 @@ function rewriteLoreReferences(
       const trailing = raw.slice(trimmed.length)
       const hit = uriMap.get(trimmed.toLowerCase())
       if (!hit || hit.shortId === selfShortId) return raw
-      const label = sanitizeLoreWikiAlias(hit.title)
-      return label ? `[[${hit.shortId}|${label}]]${trailing}` : `[[${hit.shortId}]]${trailing}`
+      return `[[${hit.shortId}]]${trailing}`
     })
     next = next.replace(
       new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi'),
-      (full, slug: string, alias?: string) => {
+      (full, slug: string) => {
         const hit = slugMap.get(slug.trim().toLowerCase())
         if (!hit || hit.shortId === selfShortId) return full
-        const label = sanitizeLoreWikiAlias(alias ?? '') || sanitizeLoreWikiAlias(hit.title)
-        return label ? `[[${hit.shortId}|${label}]]` : `[[${hit.shortId}]]`
+        return `[[${hit.shortId}]]`
       },
     )
     return next
