@@ -14,7 +14,7 @@
 
 ## V2 扁平单人架构（2026-11-25 起）
 
-自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 13 份）：
+自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 14 份）：
 
 | 文件 | 标题 | 状态 | 范围与合入说明 |
 |---|---|---|---|
@@ -31,6 +31,7 @@
 | [2026-12-02-simplification-and-redundancy-cleanup.md](plans/2026-12-02-simplification-and-redundancy-cleanup.md) | Kioku 产品精简与纯冗余治理计划 | 已完成 | 脆测试解绑、零损死代码与前后端去重、全表扫描修复、5 项界面与凭据工作台简化及 `0009` 凭据 `tags`/死列清理（#247–#258） |
 | [2026-12-04-structured-logging-and-security-audit.md](plans/2026-12-04-structured-logging-and-security-audit.md) | 结构化运行日志与轻量安全审计计划 | 已完成 | `KIOKU_LOG_LEVEL` 结构化 JSON stdout 日志层、迁移 `0010` 与 `audit_logs`（14→15 表）、19 个高危安全动作留痕 + 90 天清理、凭据详情与账号设置内嵌只读卡片及三语词典（#271、#272、#274、#279） |
 | [2026-12-04-wiki-links-and-maintenance-ergonomics.md](plans/2026-12-04-wiki-links-and-maintenance-ergonomics.md) | 双链归位、断链闭环与批量维护能力完善计划 | 已完成 | 死链清理死锁解除与断链可见性、默认裸双链与启动外链索引、确定性 `mode="exact"` 精确检索、原子多块 `patches` 与删行支持及 4 项前后对比实验（#273、#276、#278、#280） |
+| [2026-12-04-model-onboarding.md](plans/2026-12-04-model-onboarding.md) | 初始化模型配置引导计划 | 已完成 | 账号创建后 `/onboarding` 三步模型快速引导、零 DDL `settings.model_onboarding` 单向收敛与幂等跳过端点、模型库 0 渠道空态复用、分层温和提示及三语词典同步（#284，v1.1.0） |
 
 ## V1 / 记忆圈历史阶段（2026-10-26 – 2026-11-24）
 

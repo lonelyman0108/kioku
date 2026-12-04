@@ -2,6 +2,38 @@
 
 ## [未发布]
 
+## [1.1.0] - 2026-12-04
+
+Compatible with `api: 3` and includes 1 incremental database migration (`0010_audit_logs`, expanding the flat schema from 14 to 15 tables) that runs automatically on startup with no database rebuild required.
+
+### Features
+
+- **Post-Setup Model Onboarding & Quick Setup Reuse**: Extended browser setup to a 3-step flow (`Database -> Account -> Models` at `/onboarding`) with a single-channel default form, optional separate embedding endpoint, instant 1024-dimension connection testing, and a zero-DDL `settings.model_onboarding` state that leaves existing deployments untouched. Added a one-click "Configure later" skip path with clear trade-off notices, non-blocking allowlist routing (preserving `/authorize` and `/settings/*`), dismissible reminders, and quick-setup reuse on an empty Model Library (#284).
+- **Structured NDJSON Logging & Lightweight Security Audit**: Added zero-dependency NDJSON stdout operational logs (`KIOKU_LOG_LEVEL`), an always-on audit event channel, migration `0010` (`audit_logs` table + `credentials.last_used_at`), 19 persisted high-risk security actions (90-day retention, denied-access rate limiting, excluded from exports), and read-only Security & Change Activity views in Credentials and Account Settings (#271, #272, #274, #279, #281, #283).
+- **Exact Literal Search, Atomic Multi-Block Patches & Wikilink Ergonomics**: Added deterministic `mode="exact"` literal search with pagination to `recall` and `kioku_search`; added atomic multi-block `patches` with deletion replacement to `kioku_update`; standardized bare `[[m-xxxxxx]]` wikilinks with boot external-link title resolution; and resolved dead-link cleanup deadlocks with full broken-link visibility (#273, #276, #278, #280, #283).
+- **Hob Runtime & Permission-Aware MCP Tooling**: Added built-in Hob runtime support, pruned MCP tools and boot guidance according to API key write permissions, and completed startup parameter coverage (#269).
+
+### Bug Fixes & Maintenance
+
+- **Episode Queue Backoff & Recall Embedding Timeout**: Fixed zero-delay hot retries on the `extract-episode` queue and relaxed recall embedding timeouts (#270).
+- **Schema Cleanup & Release Pipeline Resilience**: Removed the deprecated `spaceName` field from `SetupRequest`, cleaned up legacy terminology and retired Python SDK gate branches, and prevented Docker Hub description sync failures from blocking multi-arch image publication (#268, #275, #277, #282).
+
+---
+
+兼容 `api: 3`，包含 1 个增量数据库迁移（`0010_audit_logs`，扁平架构由 14 表扩展至 15 表），服务启动时自动完成迁移，无需重建库。
+
+### 新功能
+
+- **初始化模型配置引导与快速配置复用**：将浏览器初始化扩展为三步流程（`数据库 → 账号 → 模型配置`，独立路由 `/onboarding`），提供默认单渠道四字段、按需展开独立嵌入接口、即时 1024 维连接测试及零 DDL 的 `settings.model_onboarding` 单向收敛状态（存量老实例升级无扰）；支持随时点击「稍后配置」跳过并如实告知能力边界，路由白名单放行 `/authorize` 与 `/settings/*`，并在模型库 0 渠道空态复用同一快速配置表单，补齐记忆页双缺轻提示及整理页/随手记/编辑页就地配置入口（#284）。
+- **结构化 NDJSON 运行日志与轻量安全审计**：新增受 `KIOKU_LOG_LEVEL` 控制的零依赖 NDJSON stdout 运行日志与常开审计通道，新增迁移 `0010`（`audit_logs` 窄表与 `credentials.last_used_at` 列），为 19 个高危安全动作落库留痕（90 天自动清理、拒绝访问限频、绝不进入数据导出），并在凭据详情页与账号设置页内嵌只读安全与变更记录视图（#271、#272、#274、#279、#281、#283）。
+- **精确字面检索、原子多块补丁与双链体验完善**：`recall` 与 `kioku_search` 新增 `mode="exact"` 精确字面匹配与分页；`kioku_update` 新增原子多块 `patches` 与删除替换支持；规范默认裸双链 `[[m-xxxxxx]]` 与启动外链标题索引；解除死链清理死锁并补齐断链可见性（#273、#276、#278、#280、#283）。
+- **内置 Hob 运行时与按权限裁剪 MCP 工具**：新增内置 Hob 运行时支持，按访问密钥写权限裁剪 MCP 工具集与启动引导，并补齐启动配置参数（#269）。
+
+### 问题修复与清理
+
+- **修复摘要队列热重试并放宽召回嵌入超时**：为 `extract-episode` 队列补充非零指数退避，放宽召回嵌入超时阈值（#270）。
+- **清理废弃字段与加固镜像发布流水线**：移除 `SetupRequest` 废弃的 `spaceName` 字段，清理旧概念残留与已废弃的 Python SDK 门禁分支，并避免 Docker Hub 描述同步失败阻断多架构镜像发布（#268、#275、#277、#282）。
+
 ## [1.0.0] - 2026-12-03
 
 First `v1.0.0` release. Compatible with `api: 3` and includes 6 incremental database migrations (`0004`–`0009`) that run automatically on startup with no database rebuild required.

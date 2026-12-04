@@ -1,12 +1,14 @@
+> 归档于 2026-12-04（已完成）：初始化模型配置引导与跳过提示功能已合入 main（#284），随 v1.1.0 发布归档。
+
 # 初始化模型配置引导计划（Kioku）
 
 > 一个主题一份计划，覆盖从决策到收尾的全过程，持续勾选。
-> 状态：进行中　　开始：2026-12-04　　负责人：agent
-> 全部完成后，在文件第 1 行补充归档说明（`> 归档于 YYYY-MM-DD（已完成）：…`），用 `git mv` 移至 `docs/archive/plans/`（保持原文件名不变），并在 [docs/archive/README.md](../archive/README.md) 中补登记索引。
+> 状态：已完成　　开始：2026-12-04　　负责人：agent
+> 全部完成后，在文件第 1 行补充归档说明（`> 归档于 YYYY-MM-DD（已完成）：…`），用 `git mv` 移至 `docs/archive/plans/`（保持原文件名不变），并在 [docs/archive/README.md](../README.md) 中补登记索引。
 
 ## 状态总览
 
-更新于 2026-12-04：阶段 1–4 代码与文档已全部落地，独立代码审查发现的 7 项问题（1 P0 / 2 P1 / 4 P2）已全部修复复核，全仓门禁 `scripts/check.sh`（含全部数据库集成测试）通过，待开 PR 与合入后归档。
+更新于 2026-12-04：全部阶段已完成，PR #284 已通过 CI 并合并进 `main`（`cc3994ee`），随 `v1.1.0` 发布归档。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
@@ -14,7 +16,7 @@
 | 2 · 后端状态机与跳过接口 | 4/4 | 已完成 | `model_onboarding` 持久化、收敛、跳过端点与集成测试通过 |
 | 3 · 前端引导页、快速配置与提示 | 6/6 | 已完成 | `/onboarding`、快速表单、模型库空态复用、分级提示与三语/路由/单测通过 |
 | 4 · 文档同步 | 3/3 | 已完成 | `docs/design.md`、`docs/deploy.md`、三语 `README` 与 `AGENTS.md` 同步完成 |
-| 5 · 门禁验证、代码审查与归档 | 2/3 | 进行中 | `scripts/check.sh`（含集成测试）全绿、独立审查确认问题归零、待开 PR 合入后归档 |
+| 5 · 门禁验证、代码审查与归档 | 3/3 | 已完成 | `scripts/check.sh`（含集成测试）全绿、独立审查确认问题归零、已合入并归档 |
 
 ## 决策摘要
 
@@ -63,7 +65,7 @@
 
 - [x] 运行完整门禁 `KIOKU_TEST_DATABASE_URL=postgres://kioku:kioku@localhost:55432/kioku scripts/check.sh`（全绿，含单文件行数棘轮 `--tighten`）
 - [x] 完成独立代码审查（逻辑、安全、边界、文案与视觉门禁），修复全部 7 项确认问题（1 P0 / 2 P1 / 4 P2）并复核归零
-- [ ] 开 PR（`scripts/pr.sh`）通过远端 CI 并合入后，归档本计划至 `docs/archive/plans/2026-12-04-model-onboarding.md`（登记 `docs/archive/README.md`）
+- [x] 开 PR（#284）通过远端 CI 并合入 `main`（`cc3994ee`），归档本计划至 `docs/archive/plans/2026-12-04-model-onboarding.md` 并登记 `docs/archive/README.md`
 
 ## 验证记录
 
