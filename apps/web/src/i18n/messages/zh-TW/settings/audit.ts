@@ -4,7 +4,7 @@ export const zhTWSettingsAuditMessages = {
   'settings.audit.sectionTitle': '安全與變更紀錄',
   'settings.audit.credentialTitle': '存取與變更紀錄',
   'settings.audit.retentionHint':
-    '僅紀錄高危憑證讀取、登入、存取金鑰、備份與設定變更，保留最近 {days} 天並自動清理。',
+    '僅記錄高危憑證讀取、登入、存取金鑰、備份與設定變更，保留最近 {days} 天並自動清理。',
   'settings.audit.filterLabel': '依類別篩選紀錄',
   'settings.audit.filterAll': '全部',
   'settings.audit.filterCredential': '憑證',
@@ -71,7 +71,7 @@ export const zhTWSettingsAuditMessages = {
   'settings.audit.meta.issuedKeysCount': '簽發 {count} 個存取金鑰',
   'settings.audit.meta.exportStats': '{entries} 條記憶 · {credentials} 條憑證',
   'settings.audit.meta.importStats': '新建 {entries} 條記憶 · {credentials} 條憑證',
-  'settings.audit.meta.modelsApiKeyRotated': '更新 {count} 處管道憑證',
-  'settings.audit.meta.modelsProvidersChanged': '變動 {count} 個管道',
+  'settings.audit.meta.modelsApiKeyRotated': '更新 {count} 處通道金鑰',
+  'settings.audit.meta.modelsProvidersChanged': '變動 {count} 個通道',
   'settings.audit.meta.modelsSlotsChanged': '調整 {count} 項功能選用',
 } as const satisfies Record<keyof typeof zhCNSettingsAuditMessages, string>

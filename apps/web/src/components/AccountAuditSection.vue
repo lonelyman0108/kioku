@@ -27,11 +27,11 @@ const auditQuery = useInfiniteQuery(
       () => ['audit-logs', 'global', categoryFilter.value, nonOkOnly.value] as const,
     ),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => {
-      const category = auditCategoryParam(categoryFilter.value)
+    queryFn: ({ queryKey: [, , filter, onlyNonOk], pageParam }) => {
+      const category = auditCategoryParam(filter)
       return api.auditLogs({
         ...(category ? { category } : {}),
-        ...(nonOkOnly.value ? { nonOkOnly: true } : {}),
+        ...(onlyNonOk ? { nonOkOnly: true } : {}),
         limit: 20,
         ...(pageParam ? { cursor: pageParam } : {}),
       })
@@ -96,7 +96,7 @@ const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null)
       :has-more="Boolean(auditQuery.hasNextPage.value)"
       :error-query="errorQuery"
       :empty-text="emptyText"
-      @load-more="auditQuery.fetchNextPage()"
+      @load-more="!auditQuery.isFetching.value && auditQuery.fetchNextPage()"
     />
 
     <p class="audit-retention-note tabular-nums">

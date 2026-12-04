@@ -1,5 +1,5 @@
 import { AUDIT_ACTIONS, type AuditLogItem, type CredentialMeta } from '@kioku/contracts'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
@@ -18,6 +18,7 @@ import AuditEventList from '../components/AuditEventList.vue'
 import CredentialReadRail from '../components/CredentialReadRail.vue'
 import { setLocalePreference } from '../i18n'
 import { icons } from '../icons'
+import { queryClient } from '../query'
 
 function makeItem(overrides: Partial<AuditLogItem> = {}): AuditLogItem {
   return {
@@ -62,6 +63,10 @@ async function renderSsrBare(
 }
 
 describe('安全与变更记录前端辅助与组件渲染', () => {
+  afterEach(() => {
+    queryClient.clear()
+  })
+
   it('四档筛选映射、19 个动作标签与图标及结果徽标符合规范', () => {
     setLocalePreference('zh-CN')
 
@@ -119,7 +124,40 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(ipMismatchSummary).toContain('198.51.100.30')
 
     expect(formatAuditTarget(makeItem(), { hideTarget: true })).toBeNull()
-    expect(formatAuditTarget(makeItem())).toBe('prod-db')
+    expect(formatAuditTarget(makeItem())).toEqual({ label: null, code: 'prod-db' })
+    expect(
+      formatAuditTarget(
+        makeItem({
+          category: 'key',
+          action: 'key.create',
+          targetType: 'api_key',
+          targetId: 'kioku_xyz',
+          meta: { name: 'Mac CLI' },
+        }),
+      ),
+    ).toEqual({ label: 'Mac CLI', code: 'kioku_xyz' })
+
+    const approveSummary = formatAuditSummary(
+      makeItem({
+        category: 'auth',
+        action: 'device.approve',
+        targetType: 'device_grant',
+        targetId: 'grant-2',
+        meta: { platforms: ['claudecode', 'agy'], requestIp: '198.51.100.10' },
+      }),
+    )
+    expect(approveSummary).toContain('Claude Code')
+    expect(approveSummary).toContain('Antigravity')
+    expect(approveSummary).not.toContain('claudecode')
+
+    const noPermSummary = formatAuditSummary(
+      makeItem({
+        outcome: 'denied',
+        targetId: null,
+        meta: { reason: 'no_resolve_permission', requestedSlugs: ['prod-db', 'aws-token'] },
+      }),
+    )
+    expect(noPermSummary).toContain('prod-db, aws-token')
   })
 
   it('AuditEventList 在 SSR 下正确渲染条目、拒绝标、加载更多与空态', async () => {

@@ -69,7 +69,7 @@ export const zhCNSettingsAuditMessages = {
   'settings.audit.meta.issuedKeysCount': '签发 {count} 个访问密钥',
   'settings.audit.meta.exportStats': '{entries} 条记忆 · {credentials} 条凭据',
   'settings.audit.meta.importStats': '新建 {entries} 条记忆 · {credentials} 条凭据',
-  'settings.audit.meta.modelsApiKeyRotated': '更新 {count} 处渠道凭证',
+  'settings.audit.meta.modelsApiKeyRotated': '更新 {count} 处渠道密钥',
   'settings.audit.meta.modelsProvidersChanged': '变动 {count} 个渠道',
   'settings.audit.meta.modelsSlotsChanged': '调整 {count} 项功能选用',
 } as const

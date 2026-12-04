@@ -274,6 +274,7 @@ const matchedKeysLabel = computed(() => {
         <template #lastUsedAt="{ item }">
           <time
             v-if="credential.lastUsedAt"
+            class="tabular-nums"
             :datetime="credential.lastUsedAt"
             :title="formatTime(credential.lastUsedAt)"
             >{{ item.value }}</time

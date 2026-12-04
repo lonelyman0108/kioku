@@ -24,6 +24,7 @@ const props = withDefaults(
     hasMore?: boolean
     errorQuery?: ReadState | null
     emptyText: string
+    listAriaLabel?: string
     compact?: boolean
     hideTarget?: boolean
   }>(),
@@ -32,6 +33,7 @@ const props = withDefaults(
     loadingMore: false,
     hasMore: false,
     errorQuery: null,
+    listAriaLabel: undefined,
     compact: false,
     hideTarget: false,
   },
@@ -69,7 +71,11 @@ const rows = computed(() =>
       <USkeleton v-if="!compact" class="h-11 w-3/4" />
     </div>
 
-    <ol v-else-if="rows.length" class="audit-rows" :aria-label="t('settings.audit.listAria')">
+    <ol
+      v-else-if="rows.length"
+      class="audit-rows"
+      :aria-label="listAriaLabel ?? t('settings.audit.listAria')"
+    >
       <li v-for="row in rows" :key="row.item.id" class="audit-row">
         <UIcon
           :name="row.icon"
@@ -82,8 +88,15 @@ const rows = computed(() =>
             <span v-if="row.badge" class="k-tag" :class="row.badge.toneClass">
               <span>{{ row.badge.label }}</span>
             </span>
-            <code v-if="row.target" class="audit-row-target font-mono" :title="row.target">
-              {{ row.target }}
+            <span v-if="row.target?.label" class="audit-row-target-name" :title="row.target.label">
+              {{ row.target.label }}
+            </span>
+            <code
+              v-if="row.target?.code"
+              class="audit-row-target font-mono"
+              :title="row.target.code"
+            >
+              {{ row.target.code }}
             </code>
             <time
               class="audit-row-time tabular-nums"
@@ -94,7 +107,7 @@ const rows = computed(() =>
             </time>
           </div>
           <p class="audit-row-meta">
-            <span>{{ row.actor.primary }}</span>
+            <span class="audit-actor">{{ row.actor.primary }}</span>
             <code v-if="row.actor.prefix" class="audit-mono font-mono">{{ row.actor.prefix }}</code>
             <template v-if="row.item.clientIp">
               <span class="audit-sep" aria-hidden="true">·</span>
@@ -187,6 +200,15 @@ const rows = computed(() =>
   font-size: 13px;
 }
 
+.audit-row-target-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ui-text-toned);
+}
+
 .audit-row-target {
   max-width: 100%;
   overflow: hidden;
@@ -214,6 +236,11 @@ const rows = computed(() =>
   line-height: 1.45;
   color: var(--ui-text-muted);
   min-width: 0;
+}
+
+.audit-actor {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .audit-mono {

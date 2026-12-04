@@ -17,10 +17,10 @@ const auditQuery = useInfiniteQuery(
   {
     queryKey: computed(() => ['audit-logs', 'credential', props.slug] as const),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ queryKey: [, , slug], pageParam }) =>
       api.auditLogs({
         targetType: 'credential',
-        targetId: props.slug,
+        targetId: slug,
         limit: 10,
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
@@ -57,9 +57,10 @@ const errorQuery = computed(() => (auditQuery.isError.value ? auditQuery : null)
       :has-more="Boolean(auditQuery.hasNextPage.value)"
       :error-query="errorQuery"
       :empty-text="t('settings.audit.credentialEmpty')"
+      :list-aria-label="t('settings.audit.credentialTitle')"
       compact
       hide-target
-      @load-more="auditQuery.fetchNextPage()"
+      @load-more="!auditQuery.isFetching.value && auditQuery.fetchNextPage()"
     />
   </div>
 </template>

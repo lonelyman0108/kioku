@@ -67,7 +67,7 @@ export const enSettingsAuditMessages = {
   'settings.audit.meta.selfRevoke': 'Current device',
   'settings.audit.meta.revokedOthers': 'Signed out {count} other devices',
   'settings.audit.meta.rotatedFrom': 'Previous prefix {prefix}',
-  'settings.audit.meta.ipMismatch': 'Request and claim IPs differ ({requestIp} -> {claimIp})',
+  'settings.audit.meta.ipMismatch': 'Request and claim IPs differ ({requestIp} → {claimIp})',
   'settings.audit.meta.issuedKeysCount': 'Issued {count} access keys',
   'settings.audit.meta.exportStats': '{entries} memories · {credentials} credentials',
   'settings.audit.meta.importStats': 'Created {entries} memories · {credentials} credentials',

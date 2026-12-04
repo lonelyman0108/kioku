@@ -2,6 +2,7 @@ import type { AuditAction, AuditLogItem, AuditOutcome } from '@kioku/contracts'
 
 import { t, type WebMessageKey } from './i18n'
 import { icons } from './icons'
+import { runtimeName } from './runtimes'
 
 export type AuditCategoryFilter = 'all' | 'credential' | 'auth_key' | 'data_config'
 
@@ -57,12 +58,13 @@ const ACTION_ICONS: Record<AuditAction, string> = {
 }
 
 export function auditActionLabel(action: string): string {
-  const key = ACTION_LABEL_KEYS[action as AuditAction]
-  return key ? t(key) : action
+  if (!Object.hasOwn(ACTION_LABEL_KEYS, action)) return action
+  return t(ACTION_LABEL_KEYS[action as AuditAction])
 }
 
 export function auditActionIcon(action: string): string {
-  return ACTION_ICONS[action as AuditAction] ?? icons.history
+  if (!Object.hasOwn(ACTION_ICONS, action)) return icons.history
+  return ACTION_ICONS[action as AuditAction]
 }
 
 export function auditOutcomeBadge(
@@ -95,18 +97,23 @@ export function formatAuditActor(item: AuditLogItem): { primary: string; prefix:
   return { primary: t('settings.audit.actorAnonymous'), prefix: null }
 }
 
+export interface FormattedAuditTarget {
+  label: string | null
+  code: string | null
+}
+
 export function formatAuditTarget(
   item: AuditLogItem,
   options: { hideTarget?: boolean } = {},
-): string | null {
+): FormattedAuditTarget | null {
   if (options.hideTarget) return null
   if (item.targetType === 'credential' || item.targetType === 'entry') {
-    return item.targetId
+    return item.targetId ? { label: null, code: item.targetId } : null
   }
   if (item.targetType === 'api_key') {
     const name = typeof item.meta?.name === 'string' ? item.meta.name.trim() : ''
-    if (name && item.targetId) return `${name} (${item.targetId})`
-    return name || item.targetId
+    if (!name && !item.targetId) return null
+    return { label: name || null, code: item.targetId }
   }
   return null
 }
@@ -144,6 +151,8 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
     case 'credential.resolve': {
       const reason = formatDeniedReason(asString(meta.reason))
       if (reason) parts.push(reason)
+      const requestedSlugs = !item.targetId ? asStringArray(meta.requestedSlugs) : []
+      if (requestedSlugs.length) parts.push(requestedSlugs.join(', '))
       const fields = asStringArray(meta.fields)
       if (fields.length) parts.push(t('settings.audit.meta.fields', { fields: fields.join(', ') }))
       const fallback = asString(meta.requestedIdentifier)
@@ -218,7 +227,7 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       break
     }
     case 'device.approve': {
-      const platforms = asStringArray(meta.platforms)
+      const platforms = asStringArray(meta.platforms).map((p) => runtimeName(p))
       if (platforms.length) parts.push(platforms.join(' · '))
       const reqIp = asString(meta.requestIp)
       if (reqIp) parts.push(reqIp)
