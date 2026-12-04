@@ -1,0 +1,294 @@
+import type { AuditAction, AuditLogItem, AuditOutcome } from '@kioku/contracts'
+
+import { t, type WebMessageKey } from './i18n'
+import { icons } from './icons'
+import { runtimeName } from './runtimes'
+
+export type AuditCategoryFilter = 'all' | 'credential' | 'auth_key' | 'data_config'
+
+export function auditCategoryParam(filter: AuditCategoryFilter): string | undefined {
+  if (filter === 'credential') return 'credential'
+  if (filter === 'auth_key') return 'auth,key'
+  if (filter === 'data_config') return 'data,config'
+  return undefined
+}
+
+const ACTION_LABEL_KEYS: Record<AuditAction, WebMessageKey> = {
+  'credential.resolve': 'settings.audit.action.credential.resolve',
+  'credential.reveal': 'settings.audit.action.credential.reveal',
+  'credential.create': 'settings.audit.action.credential.create',
+  'credential.update': 'settings.audit.action.credential.update',
+  'credential.upsert': 'settings.audit.action.credential.upsert',
+  'credential.delete': 'settings.audit.action.credential.delete',
+  'auth.login': 'settings.audit.action.auth.login',
+  'auth.session_revoke': 'settings.audit.action.auth.session_revoke',
+  'auth.password_change': 'settings.audit.action.auth.password_change',
+  'key.create': 'settings.audit.action.key.create',
+  'key.update': 'settings.audit.action.key.update',
+  'key.rotate': 'settings.audit.action.key.rotate',
+  'key.revoke': 'settings.audit.action.key.revoke',
+  'device.approve': 'settings.audit.action.device.approve',
+  'device.claim': 'settings.audit.action.device.claim',
+  'transfer.export': 'settings.audit.action.transfer.export',
+  'transfer.import': 'settings.audit.action.transfer.import',
+  'entry.delete_permanent': 'settings.audit.action.entry.delete_permanent',
+  'settings.models_update': 'settings.audit.action.settings.models_update',
+}
+
+const ACTION_ICONS: Record<AuditAction, string> = {
+  'credential.resolve': icons.terminal,
+  'credential.reveal': icons.reveal,
+  'credential.create': icons.add,
+  'credential.update': icons.edit,
+  'credential.upsert': icons.upload,
+  'credential.delete': icons.remove,
+  'auth.login': icons.logIn,
+  'auth.session_revoke': icons.logout,
+  'auth.password_change': icons.lock,
+  'key.create': icons.add,
+  'key.update': icons.edit,
+  'key.rotate': icons.rotate,
+  'key.revoke': icons.revoked,
+  'device.approve': icons.shieldCheck,
+  'device.claim': icons.keys,
+  'transfer.export': icons.fileDown,
+  'transfer.import': icons.fileUp,
+  'entry.delete_permanent': icons.remove,
+  'settings.models_update': icons.sliders,
+}
+
+export function auditActionLabel(action: string): string {
+  if (!Object.hasOwn(ACTION_LABEL_KEYS, action)) return action
+  return t(ACTION_LABEL_KEYS[action as AuditAction])
+}
+
+export function auditActionIcon(action: string): string {
+  if (!Object.hasOwn(ACTION_ICONS, action)) return icons.history
+  return ACTION_ICONS[action as AuditAction]
+}
+
+export function auditOutcomeBadge(
+  outcome: AuditOutcome,
+): { label: string; toneClass: 'is-err' | 'is-warn' } | null {
+  if (outcome === 'denied') {
+    return { label: t('settings.audit.outcomeDenied'), toneClass: 'is-err' }
+  }
+  if (outcome === 'error') {
+    return { label: t('settings.audit.outcomeError'), toneClass: 'is-warn' }
+  }
+  return null
+}
+
+// 格式化操作主体：绝不透出内部 key: 前缀或未格式化 UUID
+export function formatAuditActor(item: AuditLogItem): { primary: string; prefix: string | null } {
+  if (item.actorType === 'console') {
+    return { primary: t('settings.audit.actorConsole'), prefix: null }
+  }
+  if (item.actorType === 'key') {
+    const rawName = item.actorName?.replace(/^key:/i, '').trim()
+    return {
+      primary: rawName || t('settings.audit.actorKeyFallback'),
+      prefix: item.actorKeyPrefix,
+    }
+  }
+  if (item.actorType === 'system') {
+    return { primary: t('settings.audit.actorSystem'), prefix: null }
+  }
+  return { primary: t('settings.audit.actorAnonymous'), prefix: null }
+}
+
+export interface FormattedAuditTarget {
+  label: string | null
+  code: string | null
+}
+
+export function formatAuditTarget(
+  item: AuditLogItem,
+  options: { hideTarget?: boolean } = {},
+): FormattedAuditTarget | null {
+  if (options.hideTarget) return null
+  if (item.targetType === 'credential' || item.targetType === 'entry') {
+    return item.targetId ? { label: null, code: item.targetId } : null
+  }
+  if (item.targetType === 'api_key') {
+    const name = typeof item.meta?.name === 'string' ? item.meta.name.trim() : ''
+    if (!name && !item.targetId) return null
+    return { label: name || null, code: item.targetId }
+  }
+  return null
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function formatDeniedReason(reason: string | null): string | null {
+  if (!reason) return null
+  if (reason === 'no_resolve_permission') return t('settings.audit.meta.reasonNoResolvePerm')
+  if (reason === 'realm_forbidden') return t('settings.audit.meta.reasonRealmForbidden')
+  if (reason === 'forbidden') return t('settings.audit.meta.reasonForbidden')
+  if (reason === 'invalid_current_password') return t('settings.audit.meta.reasonInvalidPassword')
+  if (reason === 'rate_limited') return t('settings.audit.meta.reasonRateLimited')
+  if (reason === 'password_gate_busy') return t('settings.audit.meta.reasonBusy')
+  return null
+}
+
+// 仅按白名单字段拼装单行可读摘要，绝不序列化未知 meta JSON
+export function formatAuditSummary(item: AuditLogItem): string | null {
+  const meta = item.meta
+  if (!meta) return null
+  const parts: string[] = []
+
+  switch (item.action) {
+    case 'credential.resolve': {
+      const reason = formatDeniedReason(asString(meta.reason))
+      if (reason) parts.push(reason)
+      const requestedSlugs = !item.targetId ? asStringArray(meta.requestedSlugs) : []
+      if (requestedSlugs.length) parts.push(requestedSlugs.join(', '))
+      const fields = asStringArray(meta.fields)
+      if (fields.length) parts.push(t('settings.audit.meta.fields', { fields: fields.join(', ') }))
+      const fallback = asString(meta.requestedIdentifier)
+      if (fallback) parts.push(t('settings.audit.meta.fallbackFrom', { ref: fallback }))
+      const batchSize = asNumber(meta.batchSize)
+      if (batchSize && batchSize > 1) {
+        parts.push(t('settings.audit.meta.batchCount', { count: batchSize }))
+      }
+      const purpose = asString(meta.purpose)
+      if (purpose) parts.push(t('settings.audit.meta.purpose', { purpose }))
+      break
+    }
+    case 'credential.reveal': {
+      const field = asString(meta.field)
+      if (field) parts.push(t('settings.audit.meta.revealField', { field }))
+      else if (meta.scope === 'all') parts.push(t('settings.audit.meta.revealAll'))
+      break
+    }
+    case 'credential.create': {
+      const names = asStringArray(meta.fieldNames)
+      if (names.length) parts.push(t('settings.audit.meta.fields', { fields: names.join(', ') }))
+      break
+    }
+    case 'credential.update': {
+      if (meta.secretValueChanged === true) parts.push(t('settings.audit.meta.secretChanged'))
+      if ('prevAllowedRealms' in meta || 'nextAllowedRealms' in meta) {
+        parts.push(t('settings.audit.meta.realmsChanged'))
+      }
+      const changed = asStringArray(meta.changedFields)
+      if (changed.length && parts.length === 0) {
+        parts.push(t('settings.audit.meta.changedFields', { count: changed.length }))
+      }
+      break
+    }
+    case 'credential.upsert': {
+      const reason = formatDeniedReason(asString(meta.reason))
+      if (reason) parts.push(reason)
+      if (meta.mode === 'create') parts.push(t('settings.audit.meta.upsertCreate'))
+      else if (meta.mode === 'update') parts.push(t('settings.audit.meta.upsertUpdate'))
+      if (meta.secretValueChanged === true) parts.push(t('settings.audit.meta.secretChanged'))
+      break
+    }
+    case 'auth.login': {
+      if (meta.trustedDevice === true) parts.push(t('settings.audit.meta.trustedDevice'))
+      break
+    }
+    case 'auth.session_revoke': {
+      if (meta.selfRevoke === true) parts.push(t('settings.audit.meta.selfRevoke'))
+      const revokedIp = asString(meta.revokedClientAddress)
+      if (revokedIp) parts.push(revokedIp)
+      break
+    }
+    case 'auth.password_change': {
+      const reason = formatDeniedReason(asString(meta.reason))
+      if (reason) parts.push(reason)
+      const revoked = asNumber(meta.revokedOtherSessions)
+      if (revoked && revoked > 0) {
+        parts.push(t('settings.audit.meta.revokedOthers', { count: revoked }))
+      }
+      break
+    }
+    case 'key.update': {
+      const changed = asStringArray(meta.changedFields)
+      if (changed.length) {
+        parts.push(t('settings.audit.meta.changedFields', { count: changed.length }))
+      }
+      break
+    }
+    case 'key.rotate': {
+      const oldPrefix = asString(meta.oldPrefix)
+      if (oldPrefix) parts.push(t('settings.audit.meta.rotatedFrom', { prefix: oldPrefix }))
+      break
+    }
+    case 'device.approve': {
+      const platforms = asStringArray(meta.platforms).map((p) => runtimeName(p))
+      if (platforms.length) parts.push(platforms.join(' · '))
+      const reqIp = asString(meta.requestIp)
+      if (reqIp) parts.push(reqIp)
+      break
+    }
+    case 'device.claim': {
+      const issued = Array.isArray(meta.issuedKeys) ? meta.issuedKeys.length : 0
+      if (issued > 0) parts.push(t('settings.audit.meta.issuedKeysCount', { count: issued }))
+      if (meta.ipMismatch === true) {
+        const requestIp = asString(meta.requestIp) ?? '—'
+        const claimIp = asString(meta.claimIp) ?? '—'
+        parts.push(t('settings.audit.meta.ipMismatch', { requestIp, claimIp }))
+      }
+      break
+    }
+    case 'transfer.export': {
+      const fmt = asString(meta.format)
+      if (fmt) parts.push(fmt.toUpperCase())
+      const entries = asNumber(meta.entryCount)
+      const creds = asNumber(meta.credentialCount)
+      if (entries !== null && creds !== null) {
+        parts.push(t('settings.audit.meta.exportStats', { entries, credentials: creds }))
+      }
+      break
+    }
+    case 'transfer.import': {
+      const entries = asNumber(meta.createdEntries)
+      const creds = asNumber(meta.createdCredentials)
+      if (entries !== null && creds !== null) {
+        parts.push(t('settings.audit.meta.importStats', { entries, credentials: creds }))
+      }
+      const host = asString(meta.loreHost)
+      if (host) parts.push(host)
+      break
+    }
+    case 'entry.delete_permanent': {
+      const title = asString(meta.title)
+      if (title) parts.push(title)
+      break
+    }
+    case 'settings.models_update': {
+      const added = asStringArray(meta.addedProviderHosts).length
+      const removed = asStringArray(meta.removedProviderHosts).length
+      const updated = asStringArray(meta.updatedProviderHosts).length
+      const providersChanged = added + removed + updated
+      if (providersChanged > 0) {
+        parts.push(t('settings.audit.meta.modelsProvidersChanged', { count: providersChanged }))
+      }
+      const rotated = asNumber(meta.apiKeyRotatedCount)
+      if (rotated && rotated > 0) {
+        parts.push(t('settings.audit.meta.modelsApiKeyRotated', { count: rotated }))
+      }
+      const slots = asStringArray(meta.changedSlots)
+      if (slots.length) {
+        parts.push(t('settings.audit.meta.modelsSlotsChanged', { count: slots.length }))
+      }
+      break
+    }
+    default:
+      break
+  }
+
+  return parts.length ? parts.join(' · ') : null
+}

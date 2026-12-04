@@ -10,6 +10,7 @@ import { icons } from '../icons'
 import { placeholderOf } from '../placeholders'
 import { entryRoute, settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
+import CredentialAuditSection from './CredentialAuditSection.vue'
 import RuntimeLabel from './RuntimeLabel.vue'
 import PropertyList, { type Property } from './ui/PropertyList.vue'
 
@@ -40,12 +41,15 @@ const refsExpanded = ref(true)
 const refsListId = useId()
 const keysExpanded = ref(false)
 const keysListId = useId()
+const auditExpanded = ref(false)
+const auditListId = useId()
 
 watch(
   () => props.credential.id,
   () => {
     refsExpanded.value = true
     keysExpanded.value = false
+    auditExpanded.value = false
   },
 )
 
@@ -72,6 +76,13 @@ function formatKeyRealms(key: ApiKeyView): string {
 
 const metaProperties = computed<Property[][]>(() => [
   [
+    {
+      key: 'lastUsedAt',
+      label: t('credentials.readRail.lastUsedAt'),
+      value: props.credential.lastUsedAt
+        ? formatRelative(props.credential.lastUsedAt)
+        : t('credentials.readRail.neverUsed'),
+    },
     {
       key: 'createdAt',
       label: t('credentials.readRail.createdAt'),
@@ -260,6 +271,16 @@ const matchedKeysLabel = computed(() => {
         stack="never"
         class="rail-meta-props"
       >
+        <template #lastUsedAt="{ item }">
+          <time
+            v-if="credential.lastUsedAt"
+            class="tabular-nums"
+            :datetime="credential.lastUsedAt"
+            :title="formatTime(credential.lastUsedAt)"
+            >{{ item.value }}</time
+          >
+          <span v-else>{{ item.value }}</span>
+        </template>
         <template #createdAt="{ item }">
           <time :datetime="credential.createdAt" :title="String(item.value ?? '')">{{
             item.value
@@ -271,6 +292,31 @@ const matchedKeysLabel = computed(() => {
           }}</time>
         </template>
       </PropertyList>
+
+      <div class="k-disclosure">
+        <div class="rail-disclosure-head">
+          <button
+            type="button"
+            class="rail-disclosure-toggle"
+            :aria-expanded="auditExpanded"
+            :aria-controls="auditListId"
+            @click="auditExpanded = !auditExpanded"
+          >
+            <UIcon
+              :name="icons.chevronRight"
+              class="k-icon-13 k-icon-muted rail-disclosure-chevron"
+              :class="{ 'is-open': auditExpanded }"
+              aria-hidden="true"
+            />
+            <UIcon :name="icons.history" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+            <span>{{ t('settings.audit.credentialTitle') }}</span>
+          </button>
+        </div>
+
+        <div v-if="auditExpanded" :id="auditListId" class="k-disclosure-body rail-disclosure-body">
+          <CredentialAuditSection :slug="credential.slug" />
+        </div>
+      </div>
 
       <div v-if="showDelete" class="rail-danger-foot">
         <UButton
