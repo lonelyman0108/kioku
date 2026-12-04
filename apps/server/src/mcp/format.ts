@@ -15,7 +15,9 @@ import {
 } from '@kioku/contracts'
 
 import { t, type ServerMessageKey } from '../i18n'
-import { clipChars, inlineText } from '../recall/text'
+import { shouldHintHybridFallback, type ExactSearchResult } from '../recall/exactSearch'
+import { RECALL_LONG_ENTRY_CHARS } from '../recall/recall'
+import { clipChars, inlineText, oneLine } from '../recall/text'
 
 export function getToolInternalError(locale: Locale = DEFAULT_LOCALE): string {
   return t(locale, 'agent.mcp.internalError')
@@ -390,5 +392,76 @@ export function formatCredentialMetadataList(
     }
   }
   lines.push('', t(locale, 'agent.mcp.cred.tip'))
+  return lines.join('\n')
+}
+
+export interface FormatExactSearchOptions {
+  query: string
+  locale?: Locale | undefined
+}
+
+export function formatExactSearchResponse(
+  res: ExactSearchResult,
+  options: FormatExactSearchOptions,
+): string {
+  const locale = options.locale ?? DEFAULT_LOCALE
+  const trimmedQuery = options.query.trim()
+  if (!res.candidates.length) {
+    if (res.total > 0 && res.offset > 0) {
+      return t(locale, 'agent.mcp.exact.outOfRange', {
+        total: res.total,
+        offset: res.offset,
+      })
+    }
+    const base = t(locale, 'agent.mcp.exact.empty', { query: oneLine(trimmedQuery) })
+    if (shouldHintHybridFallback(trimmedQuery)) {
+      return `${base}\n${t(locale, 'agent.mcp.exact.hybridFallbackHint')}`
+    }
+    return base
+  }
+
+  const start = res.offset + 1
+  const end = res.offset + res.candidates.length
+  const lines: string[] = [
+    t(locale, 'agent.mcp.exact.heading', {
+      total: res.total,
+      start,
+      end,
+    }),
+  ]
+
+  for (const item of res.candidates) {
+    const tags = [...item.projects, ...item.envs, ...item.realms, ...item.runtimes]
+    const scopeHint = tags.length ? ` [${tags.join(', ')}]` : ''
+    const updated = item.updatedAt
+      ? t(locale, 'agent.recall.recallUpdated', { date: item.updatedAt.slice(0, 10) })
+      : ''
+    const sizeHint =
+      item.charCount !== undefined && item.charCount >= RECALL_LONG_ENTRY_CHARS
+        ? t(locale, 'agent.recall.recallLongHint', { k: (item.charCount / 1000).toFixed(1) })
+        : ''
+    lines.push(`- ${item.shortId} · ${inlineText(item.title)}${scopeHint}${updated}${sizeHint}`)
+    if (item.snippet) {
+      lines.push(t(locale, 'agent.mcp.exact.snippetLine', { snippet: item.snippet }))
+    } else if (item.summary?.trim()) {
+      lines.push(
+        t(locale, 'agent.mcp.exact.snippetLine', {
+          snippet: clipChars(inlineText(item.summary), 160),
+        }),
+      )
+    }
+  }
+
+  const nextOffset = res.offset + res.candidates.length
+  if (nextOffset < res.total) {
+    lines.push(
+      '',
+      t(locale, 'agent.mcp.exact.moreTip', {
+        remaining: res.total - nextOffset,
+        nextOffset,
+      }),
+    )
+  }
+
   return lines.join('\n')
 }

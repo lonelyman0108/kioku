@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi'
 import {
   BootResponse,
   ErrorResponse,
+  extractProjectSlugs,
   LifecycleEventRequest,
   LifecycleEventResponse,
   normalizeProjectSlug,
@@ -24,6 +25,7 @@ import {
   BOOT_EPISODE_LIMIT_MIN,
   compileBoot,
 } from '../recall/boot'
+import { exactSearchEntries } from '../recall/exactSearch'
 import { recallEntries } from '../recall/recall'
 
 const errors = {
@@ -77,7 +79,7 @@ const recallRoute = createRoute({
   path: '/recall',
   tags: ['agent'],
   security: [{ bearer: [] }],
-  summary: '按混合检索引擎召回记忆候选',
+  summary: '按混合检索或精确字面匹配召回记忆候选',
   request: { body: jsonBody(RecallRequest) },
   responses: { 200: jsonResponse('召回结果', RecallResponse), ...errors },
 })
@@ -122,6 +124,30 @@ export function recallRoutes(deps: Deps) {
   app.openapi(recallRoute, async (c) => {
     const key = c.get('key')
     const body = c.req.valid('json')
+    const locale = localeOf(c)
+    if (body.mode === 'exact') {
+      const result = await exactSearchEntries(deps.db, key, body.query, {
+        ...(body.limit !== undefined ? { limit: body.limit } : {}),
+        ...(body.offset !== undefined ? { offset: body.offset } : {}),
+        filters: {
+          ...(body.env !== undefined ? { envs: [body.env] } : {}),
+          ...(body.realm !== undefined ? { realms: [body.realm] } : {}),
+          ...(body.project !== undefined ? { projects: extractProjectSlugs(body.project) } : {}),
+          ...(body.runtime !== undefined ? { runtimes: [body.runtime] } : {}),
+        },
+        locale,
+      })
+      annotateRequestLog(c, { resultCount: result.candidates.length })
+      return c.json(
+        {
+          mode: 'exact' as const,
+          total: result.total,
+          offset: result.offset,
+          candidates: result.candidates,
+        },
+        200,
+      )
+    }
     const focus = synthesizeFocus(key, {
       env: body.env,
       realm: body.realm,
@@ -130,7 +156,7 @@ export function recallRoutes(deps: Deps) {
     })
     const candidates = await recallEntries(deps.db, deps.masterKey, key, body.query, {
       focus,
-      locale: localeOf(c),
+      locale,
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
       callContext: {
         purpose: 'recall_api',
@@ -140,7 +166,7 @@ export function recallRoutes(deps: Deps) {
       onObserve: (obs) => annotateRequestLog(c, obs),
     })
     annotateRequestLog(c, { resultCount: candidates.length })
-    return c.json({ candidates }, 200)
+    return c.json({ mode: 'hybrid' as const, candidates }, 200)
   })
 
   return app
