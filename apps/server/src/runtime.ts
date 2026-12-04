@@ -17,6 +17,7 @@ import { logInternalError } from './db/client'
 import { databaseFailureLabel, databaseProblemLabel, databaseSourceLabel } from './db/labels'
 import { failedCheck, isFatal, probeDatabase, transientFailure } from './db/probe'
 import type { SetupHost } from './http/env'
+import { createLogger } from './http/logger'
 import { getEnvDefaultLocale, t } from './i18n'
 import { startService, startupText, StartupError, type Service } from './service'
 import { ActivationError, SetupBusyError } from './setupErrors'
@@ -64,6 +65,7 @@ function startupProblemOf(err: StartupError): StartupProblem {
 
 export async function startRuntime(config: Config, options: RuntimeOptions = {}): Promise<Runtime> {
   const runtimeLocale = getEnvDefaultLocale()
+  const logger = createLogger({ level: config.logLevel })
   const log = options.log ?? ((line: string) => console.log(line))
   const firstRetryMs = options.retryMs ?? 5_000
   const maxRetryMs = options.maxRetryMs ?? 60_000
@@ -115,6 +117,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     host,
     trustedProxies: config.trustedProxies,
     webDir: config.webDir,
+    logger,
   })
 
   const switchTo = (svc: Service, source: DatabaseSource, url: string, accountsCount: number) => {
@@ -149,7 +152,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     }
     let svc: Service
     try {
-      svc = await start(config, url, { setup: host, locale })
+      svc = await start(config, url, { setup: host, locale, logger })
     } catch (err) {
       if (err instanceof StartupError) {
         logInternalError(`接入数据库失败（${err.step}）`, err.cause)
@@ -234,7 +237,7 @@ export async function startRuntime(config: Config, options: RuntimeOptions = {})
     }
     let svc: Service
     try {
-      svc = await start(config, url, { setup: host, locale: runtimeLocale })
+      svc = await start(config, url, { setup: host, locale: runtimeLocale, logger })
     } catch (err) {
       if (!(err instanceof StartupError)) throw err
       logInternalError(`启动失败（${err.step}）`, err.cause)

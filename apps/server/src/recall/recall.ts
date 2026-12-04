@@ -34,6 +34,11 @@ const WEIGHT_SEMANTIC = 0.65
 const WEIGHT_FULLTEXT = 0.35
 const PINNED_MICRO_BOOST = 0.04
 
+export interface RecallObserve {
+  degraded?: boolean
+  resultCount?: number
+}
+
 export interface RecallOptions {
   focus: SceneFocus
   limit?: number
@@ -43,6 +48,7 @@ export interface RecallOptions {
   includeLinks?: boolean
   callContext?: ModelCallContext | undefined
   locale?: Locale | undefined
+  onObserve?: ((obs: RecallObserve) => void) | undefined
 }
 
 export interface QueryVector {
@@ -70,6 +76,7 @@ export async function embedQuery(
   timeoutMs = 10_000,
   callContext?: ModelCallContext,
   locale: Locale = DEFAULT_LOCALE,
+  onDegraded?: () => void,
 ): Promise<QueryVector | null> {
   const conn = await loadResolvedModelForSlot(db, masterKey, 'embedding', undefined, locale).catch(
     () => null,
@@ -83,6 +90,7 @@ export async function embedQuery(
     })
     return vector ? { model: conn.model, vector } : null
   } catch (err) {
+    onDegraded?.()
     console.warn('召回时嵌入请求失败，自动回退全文检索', err instanceof Error ? err.message : err)
     return null
   }
@@ -178,6 +186,7 @@ export async function recallEntries(
   const minScore = options.minScore ?? DEFAULT_MIN_SCORE
   const locale = options.locale ?? DEFAULT_LOCALE
 
+  let degraded = false
   const semantic =
     options.useSemantic === false
       ? null
@@ -188,7 +197,11 @@ export async function recallEntries(
           options.semanticTimeoutMs ?? 10_000,
           options.callContext,
           locale,
+          () => {
+            degraded = true
+          },
         )
+  if (degraded) options.onObserve?.({ degraded: true })
 
   return withTx(db, async (tx, now) => {
     const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!

@@ -13,8 +13,11 @@ import {
 
 import { countMissingEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
+import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
+import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
+import { extractBaseUrlHost } from '../http/redact'
 import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
@@ -27,6 +30,7 @@ import {
   shouldAutoEnableDream,
   toPublicModelProviders,
   updateDreamConfig,
+  type StoredModelCatalog,
 } from '../models/store'
 
 const errors = {
@@ -132,7 +136,71 @@ function resolveKeepEmbeddingModel(
   return next.model
 }
 
+function summarizeCatalogChanges(
+  previous: StoredModelCatalog,
+  next: StoredModelCatalog,
+): Record<string, unknown> | null {
+  const prevById = new Map(previous.providers.map((p) => [p.id, p]))
+  const nextById = new Map(next.providers.map((p) => [p.id, p]))
+  const addedProviderHosts: string[] = []
+  const removedProviderHosts: string[] = []
+  const updatedProviderHosts: string[] = []
+  let apiKeyRotatedCount = 0
+
+  for (const [id, p] of nextById) {
+    const old = prevById.get(id)
+    const host = extractBaseUrlHost(p.baseUrl)
+    if (!old) {
+      if (host) addedProviderHosts.push(host)
+      if (p.apiKey) apiKeyRotatedCount += 1
+      continue
+    }
+    const keyChanged = JSON.stringify(old.apiKey) !== JSON.stringify(p.apiKey)
+    if (keyChanged) apiKeyRotatedCount += 1
+    if (
+      keyChanged ||
+      old.name !== p.name ||
+      old.baseUrl !== p.baseUrl ||
+      old.enabled !== p.enabled ||
+      JSON.stringify(old.models) !== JSON.stringify(p.models)
+    ) {
+      if (host) updatedProviderHosts.push(host)
+    }
+  }
+  for (const [id, old] of prevById) {
+    if (!nextById.has(id)) {
+      const host = extractBaseUrlHost(old.baseUrl)
+      if (host) removedProviderHosts.push(host)
+    }
+  }
+
+  const changedSlots: ('embedding' | 'organize' | 'fast')[] = []
+  for (const slot of ['embedding', 'organize', 'fast'] as const) {
+    if (JSON.stringify(previous.bindings[slot]) !== JSON.stringify(next.bindings[slot])) {
+      changedSlots.push(slot)
+    }
+  }
+
+  if (
+    !addedProviderHosts.length &&
+    !removedProviderHosts.length &&
+    !updatedProviderHosts.length &&
+    apiKeyRotatedCount === 0 &&
+    !changedSlots.length
+  ) {
+    return null
+  }
+  return {
+    addedProviderHosts: [...new Set(addedProviderHosts)],
+    removedProviderHosts: [...new Set(removedProviderHosts)],
+    updatedProviderHosts: [...new Set(updatedProviderHosts)],
+    apiKeyRotatedCount,
+    changedSlots,
+  }
+}
+
 export function settingsRoutes(deps: Deps) {
+  const trustedProxies = deps.trustedProxies ?? 0
   return router()
     .openapi(getModelsRoute, async (c) => c.json(await buildModelsSettings(deps), 200))
     .openapi(putModelsRoute, async (c) => {
@@ -153,6 +221,21 @@ export function settingsRoutes(deps: Deps) {
           },
           localeOf(c),
         )
+        const changes = summarizeCatalogChanges(saved.previous, saved.next)
+        if (changes) {
+          deps.logger?.audit({
+            action: 'settings.models_update',
+            category: 'config',
+            outcome: 'ok',
+            actorType: 'console',
+            actorId: c.get('console').sessionId,
+            targetType: 'settings',
+            targetId: 'models',
+            ip: clientAddress(c, trustedProxies),
+            reqId: requestIdOf(c),
+            meta: changes,
+          })
+        }
         if (didEmbeddingEffectiveConfigChange(saved.previousEmbedding, saved.nextEmbedding)) {
           await deps.jobs?.cancelEmbeddingBackfill?.()
           await purgeStaleEmbeddings(

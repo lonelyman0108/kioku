@@ -19,6 +19,7 @@ import postgres from 'postgres'
 import { CredentialService } from '../credential/service'
 import type { MasterKey } from '../crypto/keyring'
 import { loggableError, postgresOptions, type Db } from '../db/client'
+import type { ServerLogger } from '../http/logger'
 import { runBackfillEmbeddings, runEmbedBatch, type EmbedJobTarget } from '../embedding/jobs'
 import { EMBED_BATCH } from '../embedding/worker'
 import { extractionSingletonKey, type BufferedBucket } from '../extraction/buffer'
@@ -167,6 +168,7 @@ export async function startJobs(options: {
   db: Db
   masterKey: MasterKey | null
   modelCallRecorder?: ModelCallRecorder | null | undefined
+  logger?: ServerLogger | null | undefined
   dreamPollingIntervalSeconds?: number | undefined
 }): Promise<Jobs & { stop: () => Promise<void> }> {
   const boss = new PgBoss({
@@ -942,7 +944,17 @@ export async function startJobs(options: {
   await boss.work(CLEANUP_EXPIRED, async () => {
     const counts = await cleanupExpired(options.db)
     const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
-    if (total > 0) console.log(`定期清理完成：清理 ${total} 条过期记录`)
+    if (total > 0) {
+      if (options.logger) {
+        options.logger.job({
+          job: 'cleanup.completed',
+          total,
+          counts: { ...counts },
+        })
+      } else {
+        console.log(`定期清理完成：清理 ${total} 条过期记录`)
+      }
+    }
   })
 
   // 清除旧版直接挂在 dream 队列上的定时计划，改由独立的轻量探测队列按需入队

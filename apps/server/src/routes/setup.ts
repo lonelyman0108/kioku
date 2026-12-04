@@ -39,6 +39,7 @@ import {
 import { accounts } from '../db/schema'
 import { clientAddress, clientIdentity } from '../http/clientIp'
 import type { AppEnv, Deps, SetupHost } from '../http/env'
+import { requestIdOf, type ServerLogger } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { loadModelFlags } from '../models/store'
@@ -128,12 +129,22 @@ function verifySetupCode(
   host: SetupHost,
   trustedProxies: number,
   setupCode: string,
+  logger?: ServerLogger,
 ): Response | null {
   const locale = localeOf(c)
   const client = clientIdentity(c, trustedProxies).key
   const result = host.gate.verify(setupCode, client)
   if (result === 'ok') return null
   if (result === 'closed') return c.json({ error: t(locale, 'setup.alreadyCompleted') }, 409)
+  logger?.audit({
+    action: 'setup.code_rejected',
+    category: 'auth',
+    outcome: 'denied',
+    actorType: 'anonymous',
+    ip: clientAddress(c, trustedProxies),
+    reqId: requestIdOf(c),
+    meta: { reason: result === 'limited' ? 'rate_limited' : 'invalid_code', path: c.req.path },
+  })
   if (result === 'limited') {
     return c.json({ error: t(locale, 'setup.codeLimited'), code: SETUP_CODE_LIMITED }, 429)
   }
@@ -191,6 +202,7 @@ export function setupDatabaseRoutes(
   host: SetupHost,
   trustedProxies: number,
   needsSetup: () => Promise<boolean>,
+  logger?: ServerLogger,
 ) {
   const app = router()
 
@@ -208,7 +220,7 @@ export function setupDatabaseRoutes(
       )
     }
     if (!(await needsSetup())) return c.json({ error: t(locale, 'setup.alreadyCompleted') }, 409)
-    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
+    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode, logger)
     if (denied) return denied as never
     const url = connectionUrl(body.connection)
     const check = await probeDatabase(url, host.migrationsFolder, locale)
@@ -221,7 +233,7 @@ export function setupDatabaseRoutes(
     if (host.database().state !== 'missing') {
       return c.json({ error: t(locale, 'setup.dbAlreadyConfigured') }, 409)
     }
-    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
+    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode, logger)
     if (denied) return denied as never
 
     const url = connectionUrl(body.connection)
@@ -260,7 +272,7 @@ export function setupDatabaseRoutes(
     if (host.database().state !== 'missing') {
       return c.json({ error: t(locale, 'setup.dbAlreadyConfigured') }, 409)
     }
-    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode)
+    const denied = verifySetupCode(c, host, trustedProxies, body.setupCode, logger)
     if (denied) return denied as never
 
     try {
@@ -320,7 +332,7 @@ export function setupRoutes(deps: Deps) {
       '/',
       setupStatusRoutes(deps.setup, needsSetup, () => loadInstanceLocale(deps.db)),
     )
-    app.route('/', setupDatabaseRoutes(deps.setup, trustedProxies, needsSetup))
+    app.route('/', setupDatabaseRoutes(deps.setup, trustedProxies, needsSetup, deps.logger))
   } else {
     app.openapi(statusRoute, async (c) => {
       const [needs, locale] = await Promise.all([needsSetup(), loadInstanceLocale(deps.db)])
@@ -344,7 +356,7 @@ export function setupRoutes(deps: Deps) {
   app.openapi(setupRoute, async (c) => {
     const body = c.req.valid('json')
     if (deps.setup) {
-      const denied = verifySetupCode(c, deps.setup, trustedProxies, body.setupCode)
+      const denied = verifySetupCode(c, deps.setup, trustedProxies, body.setupCode, deps.logger)
       if (denied) return denied as never
     }
     const passwordHash = await hashPassword(body.password)
@@ -372,6 +384,18 @@ export function setupRoutes(deps: Deps) {
 
     if (!created) return c.json({ error: t(localeOf(c), 'setup.alreadyCompleted') }, 409)
     deps.setup?.gate.close()
+    deps.logger?.audit({
+      action: 'setup.complete',
+      category: 'auth',
+      outcome: 'ok',
+      actorType: 'console',
+      actorId: created.account.id,
+      targetType: 'account',
+      targetId: created.account.id,
+      ip: clientAddress(c, trustedProxies),
+      reqId: requestIdOf(c),
+      meta: { username: created.account.username },
+    })
 
     const cookieOpts = {
       httpOnly: true,

@@ -55,12 +55,21 @@ export function formatProjectCatalog(
   return `${t(locale, 'agent.recall.projectCatalogHeading')}\n\n${formatRecallBlock(related, sessionId, locale)}`
 }
 
+export interface LifecycleObserve {
+  lifecycleEvent?: string
+  skippedReason?: string
+  degraded?: boolean
+  resultCount?: number
+}
+
 export async function handleLifecycleEvent(
   deps: Deps,
   key: KeyPrincipal,
   event: LifecycleEventRequest,
   locale: Locale = DEFAULT_LOCALE,
+  onObserve?: (obs: LifecycleObserve) => void,
 ): Promise<LifecycleEventResponse> {
+  onObserve?.({ lifecycleEvent: event.event })
   if (event.event === 'session.start') {
     const guidance = getGuidance(locale, {
       canResolveCredentials: key.canResolveCredentials,
@@ -161,6 +170,7 @@ export async function handleLifecycleEvent(
       ]),
     ]
 
+    onObserve?.({ resultCount: shortIds.length })
     return {
       hostOutput: hostOutput(key.runtimeFamily, 'session.start', context),
       shortIds,
@@ -169,6 +179,7 @@ export async function handleLifecycleEvent(
 
   if (event.event === 'prompt.submit') {
     if (isTrivialRecallPrompt(event.prompt)) {
+      onObserve?.({ skippedReason: 'trivial_prompt', resultCount: 0 })
       return {
         hostOutput: { mode: 'none', value: null },
         shortIds: [],
@@ -190,8 +201,12 @@ export async function handleLifecycleEvent(
         triggerSource: 'agent_lifecycle',
         apiKeyId: key.keyId,
       },
+      onObserve: (obs) => {
+        if (obs.degraded) onObserve?.({ degraded: true })
+      },
     })
     const block = formatRecallBlock(candidates, event.sessionId, locale)
+    onObserve?.({ resultCount: candidates.length })
     return {
       hostOutput: hostOutput(key.runtimeFamily, 'prompt.submit', block),
       shortIds: candidates.map((c) => c.shortId),

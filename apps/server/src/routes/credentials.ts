@@ -16,8 +16,11 @@ import {
 
 import { requireKey } from '../auth/middleware'
 import type { CredentialService } from '../credential/service'
+import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
+import { annotateRequestLog, requestIdOf } from '../http/logger'
 import { firstIssue, jsonBody, jsonResponse, router } from '../http/openapi'
+import { sanitizeAuditPurpose } from '../http/redact'
 import { localeOf, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 
@@ -126,17 +129,49 @@ const keyUpsertRoute = createRoute({
 })
 
 export function credentialRoutes(deps: Deps, credentials: CredentialService) {
+  const trustedProxies = deps.trustedProxies ?? 0
   const app = router()
     .openapi(listRoute, async (c) => c.json({ items: await credentials.list() }, 200))
-    .openapi(createRouteDef, async (c) =>
-      c.json(await credentials.create(c.req.valid('json'), localeOf(c)), 201),
-    )
-    .openapi(updateRoute, async (c) =>
-      c.json(
-        await credentials.update(c.req.valid('param').id, c.req.valid('json'), localeOf(c)),
-        200,
-      ),
-    )
+    .openapi(createRouteDef, async (c) => {
+      const created = await credentials.create(c.req.valid('json'), localeOf(c))
+      deps.logger?.audit({
+        action: 'credential.create',
+        category: 'credential',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'credential',
+        targetId: created.slug,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          fieldCount: created.fieldMeta.length,
+          fieldNames: created.fieldMeta.map((f) => f.name),
+          allowedRealms: created.allowedRealms,
+        },
+      })
+      return c.json(created, 201)
+    })
+    .openapi(updateRoute, async (c) => {
+      const body = c.req.valid('json')
+      const updated = await credentials.update(c.req.valid('param').id, body, localeOf(c))
+      deps.logger?.audit({
+        action: 'credential.update',
+        category: 'credential',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'credential',
+        targetId: updated.slug,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          changedFields: Object.keys(body),
+          secretValueChanged: body.value !== undefined || body.fields !== undefined,
+        },
+      })
+      return c.json(updated, 200)
+    })
     .openapi(revealRoute, async (c) => {
       const locale = localeOf(c)
       let options: RevealCredentialRequest = {}
@@ -154,7 +189,25 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         }
         options = parsed.data
       }
-      const revealed = await credentials.reveal(c.req.valid('param').id, options, locale)
+      const id = c.req.valid('param').id
+      const revealed = await credentials.reveal(id, options, locale)
+      const scope = options.field ? 'field' : (options.scope ?? 'all')
+      deps.logger?.audit({
+        action: 'credential.reveal',
+        category: 'credential',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'credential',
+        targetId: id,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          scope,
+          ...(options.field ? { field: options.field } : {}),
+          ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
+        },
+      })
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
     })
@@ -162,7 +215,19 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       c.json({ items: await credentials.references(c.req.valid('param').id, localeOf(c)) }, 200),
     )
     .openapi(deleteRoute, async (c) => {
-      await credentials.remove(c.req.valid('param').id, localeOf(c))
+      const id = c.req.valid('param').id
+      await credentials.remove(id, localeOf(c))
+      deps.logger?.audit({
+        action: 'credential.delete',
+        category: 'credential',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'credential',
+        targetId: id,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+      })
       return c.body(null, 204)
     })
 
@@ -178,23 +243,112 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       return c.json({ items: await credentials.listForScope(key) }, 200)
     })
     .openapi(keyUpsertRoute, async (c) => {
-      const result = await credentials.upsertForKey(
-        c.get('key'),
-        c.req.valid('param').slug,
-        c.req.valid('json'),
-        localeOf(c),
-      )
-      c.header('Cache-Control', 'no-store')
-      return c.json(result.credential, result.created ? 201 : 200)
+      const key = c.get('key')
+      const slug = c.req.valid('param').slug
+      const body = c.req.valid('json')
+      try {
+        const result = await credentials.upsertForKey(key, slug, body, localeOf(c))
+        deps.logger?.audit({
+          action: 'credential.upsert',
+          category: 'credential',
+          outcome: 'ok',
+          actorType: 'key',
+          actorId: key.keyId,
+          actorKeyPrefix: key.prefix,
+          actorName: key.name,
+          actorRuntime: key.runtimeFamily,
+          targetType: 'credential',
+          targetId: result.credential.slug,
+          ip: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+          meta: {
+            mode: result.created ? 'create' : 'update',
+            secretValueChanged: body.value !== undefined || body.fields !== undefined,
+            allowedRealms: result.credential.allowedRealms,
+          },
+        })
+        c.header('Cache-Control', 'no-store')
+        return c.json(result.credential, result.created ? 201 : 200)
+      } catch (err) {
+        if (err instanceof MemoryError && err.status === 403) {
+          annotateRequestLog(c, { auditEmitted: true })
+          deps.logger?.audit({
+            action: 'credential.upsert',
+            category: 'credential',
+            outcome: 'denied',
+            actorType: 'key',
+            actorId: key.keyId,
+            actorKeyPrefix: key.prefix,
+            actorName: key.name,
+            actorRuntime: key.runtimeFamily,
+            targetType: 'credential',
+            targetId: slug,
+            ip: clientAddress(c, trustedProxies),
+            reqId: requestIdOf(c),
+            meta: { reason: 'forbidden' },
+          })
+        }
+        throw err
+      }
     })
     .openapi(resolveRoute, async (c) => {
-      const resolved = await credentials.resolveForKey(
-        c.get('key'),
-        c.req.valid('json'),
-        localeOf(c),
+      const key = c.get('key')
+      const body = c.req.valid('json')
+      const purpose = sanitizeAuditPurpose(body.purpose)
+      const refLabels = body.refs.map((r) =>
+        r.field ? `${r.identifier}#${r.field}` : r.identifier,
       )
-      c.header('Cache-Control', 'no-store')
-      return c.json(resolved, 200)
+      const ip = clientAddress(c, trustedProxies)
+      const reqId = requestIdOf(c)
+      try {
+        const resolved = await credentials.resolveForKey(key, body, localeOf(c))
+        deps.logger?.audit({
+          action: 'credential.resolve',
+          category: 'credential',
+          outcome: 'ok',
+          actorType: 'key',
+          actorId: key.keyId,
+          actorKeyPrefix: key.prefix,
+          actorName: key.name,
+          actorRuntime: key.runtimeFamily,
+          targetType: 'credential',
+          targetId: body.refs.length === 1 ? body.refs[0]!.identifier : null,
+          ip,
+          reqId,
+          meta: {
+            refs: refLabels,
+            batchRefCount: body.refs.length,
+            ...(purpose ? { purpose } : {}),
+          },
+        })
+        c.header('Cache-Control', 'no-store')
+        return c.json(resolved, 200)
+      } catch (err) {
+        if (err instanceof MemoryError) {
+          annotateRequestLog(c, { auditEmitted: true })
+          deps.logger?.audit({
+            action: 'credential.resolve',
+            category: 'credential',
+            outcome: err.status === 403 ? 'denied' : 'error',
+            actorType: 'key',
+            actorId: key.keyId,
+            actorKeyPrefix: key.prefix,
+            actorName: key.name,
+            actorRuntime: key.runtimeFamily,
+            targetType: 'credential',
+            targetId: body.refs.length === 1 ? body.refs[0]!.identifier : null,
+            ip,
+            reqId,
+            meta: {
+              refs: refLabels,
+              batchRefCount: body.refs.length,
+              status: err.status,
+              ...(purpose ? { purpose } : {}),
+            },
+          })
+        }
+        throw err
+      }
     })
 
   app.route('/', keyApp)

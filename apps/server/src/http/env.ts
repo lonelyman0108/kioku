@@ -12,6 +12,7 @@ import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import type { Jobs } from '../jobs/queue'
 import type { ModelCallRecorder } from '../models/telemetry'
+import type { RequestLogContext, ServerLogger } from './logger'
 
 export interface SetupHost {
   gate: SetupGate
@@ -37,6 +38,7 @@ export interface Deps {
   webDir?: string
   jobs: Jobs | null
   modelCallRecorder?: ModelCallRecorder | null
+  logger?: ServerLogger
   setup?: SetupHost
 }
 
@@ -64,5 +66,6 @@ export interface AppEnv {
     console: ConsolePrincipal
     key: KeyPrincipal
     locale: Locale
+    logCtx?: RequestLogContext
   }
 }

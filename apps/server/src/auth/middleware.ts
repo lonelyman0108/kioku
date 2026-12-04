@@ -4,7 +4,9 @@ import { getCookie } from 'hono/cookie'
 
 import type { Db } from '../db/client'
 import { apiKeys } from '../db/schema'
+import { clientAddress } from '../http/clientIp'
 import type { AppEnv, Deps, KeyPrincipal } from '../http/env'
+import { annotateRequestLog, requestIdOf } from '../http/logger'
 import { localeOf, t } from '../i18n'
 import { parseApiKey, verifyApiKey } from './keys'
 import { resolveSession, SESSION_COOKIE } from './session'
@@ -12,12 +14,37 @@ import { resolveSession, SESSION_COOKIE } from './session'
 const LAST_USED_INTERVAL_SECONDS = 5 * 60
 
 export function requireConsole(deps: Deps): MiddlewareHandler<AppEnv> {
+  const trustedProxies = deps.trustedProxies ?? 0
   return async (c, next) => {
     const locale = localeOf(c)
     const token = getCookie(c, SESSION_COOKIE)
-    if (!token) return c.json({ error: t(locale, 'auth.unauthorized') }, 401)
+    if (!token) {
+      annotateRequestLog(c, { errorCode: 'session_missing' })
+      deps.logger?.audit({
+        action: 'auth.session_rejected',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: { reason: 'missing_cookie', path: c.req.path },
+      })
+      return c.json({ error: t(locale, 'auth.unauthorized') }, 401)
+    }
     const session = await resolveSession(deps.db, token)
-    if (!session) return c.json({ error: t(locale, 'auth.sessionExpired') }, 401)
+    if (!session) {
+      annotateRequestLog(c, { errorCode: 'session_expired' })
+      deps.logger?.audit({
+        action: 'auth.session_rejected',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: { reason: 'session_expired', path: c.req.path },
+      })
+      return c.json({ error: t(locale, 'auth.sessionExpired') }, 401)
+    }
     c.set('console', {
       kind: 'console',
       accountId: session.accountId,
@@ -61,15 +88,43 @@ export async function authenticateApiKey(db: Db, rawKey: string): Promise<KeyPri
 }
 
 export function requireKey(deps: Deps): MiddlewareHandler<AppEnv> {
+  const trustedProxies = deps.trustedProxies ?? 0
   return async (c, next) => {
     const locale = localeOf(c)
     const auth = c.req.header('authorization')
     if (!auth || !auth.startsWith('Bearer ')) {
+      annotateRequestLog(c, { errorCode: 'api_key_missing' })
+      deps.logger?.audit({
+        action: 'auth.key_rejected',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        actorKeyPrefix: null,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: { reason: 'missing_header', path: c.req.path },
+      })
       return c.json({ error: t(locale, 'auth.missingApiKey') }, 401)
     }
     const token = auth.slice('Bearer '.length).trim()
     const principal = await authenticateApiKey(deps.db, token)
-    if (!principal) return c.json({ error: t(locale, 'auth.invalidOrRevokedApiKey') }, 401)
+    if (!principal) {
+      // 仅当令牌符合合法前缀格式时记录 12 位非敏感前缀，畸形头一律置空防泄露
+      const parsed = parseApiKey(token)
+      const keyPrefix = parsed ? parsed.prefix : null
+      annotateRequestLog(c, { errorCode: 'api_key_invalid', keyPrefix })
+      deps.logger?.audit({
+        action: 'auth.key_rejected',
+        category: 'auth',
+        outcome: 'denied',
+        actorType: 'anonymous',
+        actorKeyPrefix: keyPrefix,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: { reason: 'invalid_or_revoked', path: c.req.path },
+      })
+      return c.json({ error: t(locale, 'auth.invalidOrRevokedApiKey') }, 401)
+    }
     c.set('key', principal)
     return next()
   }

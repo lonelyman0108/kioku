@@ -12,7 +12,9 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 
 import { generateApiKey } from '../auth/keys'
 import { apiKeys } from '../db/schema'
+import { clientAddress } from '../http/clientIp'
 import type { Deps } from '../http/env'
+import { requestIdOf } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
 import { localeOf, t } from '../i18n'
 
@@ -93,6 +95,7 @@ const deleteRoute = createRoute({
 })
 
 export function keyRoutes(deps: Deps) {
+  const trustedProxies = deps.trustedProxies ?? 0
   return router()
     .openapi(listRoute, async (c) => {
       const rows = await deps.db
@@ -119,6 +122,25 @@ export function keyRoutes(deps: Deps) {
           canResolveCredentials: body.canResolveCredentials,
         })
         .returning()
+      deps.logger?.audit({
+        action: 'key.create',
+        category: 'key',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'api_key',
+        targetId: inserted!.prefix,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          keyId: inserted!.id,
+          name: inserted!.name,
+          runtimeFamily: inserted!.runtimeFamily,
+          allowedRealms: inserted!.allowedRealms,
+          canWrite: inserted!.canWrite,
+          canResolveCredentials: inserted!.canResolveCredentials,
+        },
+      })
       c.header('Cache-Control', 'no-store')
       return c.json({ key: generated.plaintext, item: toApiKeyView(inserted!) }, 201)
     })
@@ -143,6 +165,25 @@ export function keyRoutes(deps: Deps) {
         .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
         .returning()
       if (!updated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      deps.logger?.audit({
+        action: 'key.update',
+        category: 'key',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'api_key',
+        targetId: updated.prefix,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          keyId: updated.id,
+          name: updated.name,
+          changedFields: Object.keys(body),
+          allowedRealms: updated.allowedRealms,
+          canWrite: updated.canWrite,
+          canResolveCredentials: updated.canResolveCredentials,
+        },
+      })
       return c.json(toApiKeyView(updated), 200)
     })
     .openapi(rotateRoute, async (c) => {
@@ -174,11 +215,33 @@ export function keyRoutes(deps: Deps) {
             canResolveCredentials: existing.canResolveCredentials,
           })
           .returning()
-        return { key: generated.plaintext, item: toApiKeyView(inserted!) }
+        return {
+          oldKeyId: existing.id,
+          oldPrefix: existing.prefix,
+          key: generated.plaintext,
+          item: toApiKeyView(inserted!),
+        }
       })
       if (!rotated) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      deps.logger?.audit({
+        action: 'key.rotate',
+        category: 'key',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'api_key',
+        targetId: rotated.item.prefix,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: {
+          keyId: rotated.item.id,
+          oldKeyId: rotated.oldKeyId,
+          oldPrefix: rotated.oldPrefix,
+          name: rotated.item.name,
+        },
+      })
       c.header('Cache-Control', 'no-store')
-      return c.json(rotated, 200)
+      return c.json({ key: rotated.key, item: rotated.item }, 200)
     })
     .openapi(deleteRoute, async (c) => {
       const { id } = c.req.valid('param')
@@ -186,10 +249,22 @@ export function keyRoutes(deps: Deps) {
         .update(apiKeys)
         .set({ revokedAt: sql`now()` })
         .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
-        .returning({ id: apiKeys.id })
+        .returning({ id: apiKeys.id, prefix: apiKeys.prefix, name: apiKeys.name })
       if (!revoked.length) {
         return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
       }
+      deps.logger?.audit({
+        action: 'key.revoke',
+        category: 'key',
+        outcome: 'ok',
+        actorType: 'console',
+        actorId: c.get('console').sessionId,
+        targetType: 'api_key',
+        targetId: revoked[0]!.prefix,
+        ip: clientAddress(c, trustedProxies),
+        reqId: requestIdOf(c),
+        meta: { keyId: revoked[0]!.id, name: revoked[0]!.name },
+      })
       return c.body(null, 204)
     })
 }

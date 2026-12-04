@@ -11,6 +11,7 @@ import { MigrationStateError, runMigrations } from './db/migrate'
 import { failureOf } from './db/probe'
 import { accounts } from './db/schema'
 import type { SetupHost } from './http/env'
+import { createLogger, type ServerLogger } from './http/logger'
 import { t } from './i18n'
 import { startJobs, type Jobs } from './jobs/queue'
 import { ModelCallRecorder } from './models/telemetry'
@@ -62,9 +63,10 @@ export function startupText(err: StartupError, locale: Locale = DEFAULT_LOCALE):
 export async function startService(
   config: Config,
   url: string,
-  extra: { setup?: SetupHost; locale?: Locale } = {},
+  extra: { setup?: SetupHost; locale?: Locale; logger?: ServerLogger } = {},
 ): Promise<Service> {
   const locale = extra.locale ?? DEFAULT_LOCALE
+  const logger = extra.logger ?? createLogger({ level: config.logLevel })
   const database = connect(url)
   let jobs: Service['jobs'] | null = null
   let modelCallRecorder: ModelCallRecorder | null = null
@@ -95,6 +97,7 @@ export async function startService(
         db: database.db,
         masterKey: config.masterKey,
         modelCallRecorder,
+        logger,
       }),
     )
     jobs = started
@@ -108,6 +111,7 @@ export async function startService(
       webDir: config.webDir,
       jobs: started,
       modelCallRecorder,
+      logger,
       ...(extra.setup ? { setup: extra.setup } : {}),
     })
     return {

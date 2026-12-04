@@ -14,13 +14,15 @@ import { eq, sql } from 'drizzle-orm'
 
 import { databaseNow, loggableError, withTx, type Db, type Tx } from '../db/client'
 import { modelCallLogs, modelUsageDaily, settings } from '../db/schema'
+import { extractBaseUrlHost, redactSecrets, sanitizeErrorMessage } from '../http/redact'
 import type { ModelCallTelemetryEvent } from './client'
+
+export { extractBaseUrlHost, redactSecrets, sanitizeErrorMessage }
 
 export const MODEL_USAGE_CONFIG_SETTING_KEY = 'model_usage_config'
 export const DEFAULT_MODEL_USAGE_RETENTION_DAYS: ModelUsageRetentionDays = 30
 export const MODEL_USAGE_DAILY_RETENTION_DAYS = 365
 
-const MAX_ERROR_MESSAGE_CHARS = 500
 const MAX_PREVIEW_JSON_BYTES = 2_048
 const DEFAULT_MAX_BUFFER = 500
 const DEFAULT_BATCH_SIZE = 20
@@ -182,52 +184,6 @@ export async function saveModelUsageConfig(
     })
 
   return toPublicModelUsageConfig(next, now.getTime())
-}
-
-// 仅提取协议后的 host（含非常规端口），剥离认证信息、路径与查询参数，避免网关 URL 中带密钥泄露
-export function extractBaseUrlHost(baseUrl: string): string {
-  const trimmed = baseUrl.trim()
-  if (!trimmed) return ''
-  try {
-    return new URL(trimmed).host.slice(0, 255)
-  } catch {
-    const noScheme = trimmed.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '')
-    const hostPort = (noScheme.split(/[/?#]/)[0] ?? '').replace(/^[^@]*@/, '')
-    return hostPort.slice(0, 255)
-  }
-}
-
-const PEM_PRIVATE_KEY_RE =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi
-const BEARER_AUTH_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi
-const URL_CREDENTIALS_RE = /\b([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^:\s/@"'<>]+):([^@\s/"'<>]+)@/g
-const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
-const PROVIDER_KEY_RE =
-  /\b(?:sk-(?:proj-|ant-|or-v1-|live-|test-)?[A-Za-z0-9_-]{12,}|kioku_[A-Za-z0-9_-]{8,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g // lint-comments: allow
-const HEADER_SECRET_RE =
-  /(?<![a-z0-9_])((?:x-api-key|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|set-cookie|cookie)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b|\[REDACTED)([^\s"',;}{&]{6,})/gi
-
-export function redactSecrets(text: string): string {
-  return text
-    .replace(PEM_PRIVATE_KEY_RE, '[REDACTED_PRIVATE_KEY]')
-    .replace(URL_CREDENTIALS_RE, '$1[REDACTED]:[REDACTED]@')
-    .replace(BEARER_AUTH_RE, '$1 [REDACTED]')
-    .replace(JWT_RE, '[REDACTED_JWT]')
-    .replace(PROVIDER_KEY_RE, '[REDACTED_KEY]')
-    .replace(HEADER_SECRET_RE, '$1[REDACTED]')
-}
-
-function clipCodePoints(text: string, maxChars: number): string {
-  const chars = [...text]
-  if (chars.length <= maxChars) return text
-  return `${chars.slice(0, Math.max(0, maxChars - 1)).join('')}…`
-}
-
-export function sanitizeErrorMessage(raw: string | null | undefined): string | null {
-  if (!raw) return null
-  const cleaned = redactSecrets(raw).replace(/\s+/g, ' ').trim()
-  if (!cleaned) return null
-  return clipCodePoints(cleaned, MAX_ERROR_MESSAGE_CHARS)
 }
 
 function clipUtf8Bytes(text: string, maxBytes: number): { text: string; truncated: boolean } {
