@@ -2,6 +2,32 @@
 
 ## [未发布]
 
+## [1.1.1] - 2026-12-07
+
+Compatible with `api: 3` with no database migrations required (remains on the 15-table flat schema `0000`–`0010`).
+
+### Features
+
+- **Server Build Metadata on `/v1/health`**: Extended `HealthResponse` and `UnavailableHealthResponse` (both 200 and 503 diagnostic states) with optional `commit` and `builtAt` fields alongside `version`, enabling CLI tools and unauthenticated health checks to display exact release or `edge` build metadata while staying backward-compatible with older clients (#286).
+- **Unified Reading Mode & Structured Episode Signals Editor**: Standardized detail headers, metadata rows, action bars, and fixed-canvas reading alignment across Memories (all entries, recent episodes, and trash) and Credentials, eliminating horizontal layout shifts and duplicate history blocks. Added a structured two-group `Preferences / Facts` editor for episode signal notes (with legacy plain-text preservation and instant switching), and surfaced move-in time, scheduled auto-purge date, and remaining days in Trash (#287).
+
+### Bug Fixes
+
+- **Left-Rail View Switching Sync**: Fixed stale entry selection and spurious out-of-filter banners when switching views in the Memories sidebar by aligning view transitions with sorted query results and clearing the selected ID on empty views (#287).
+
+---
+
+兼容 `api: 3`，不包含数据库迁移（沿用 15 表扁平架构 `0000`–`0010`），可直接平滑升级。
+
+### 新功能
+
+- **健康检查接口返回构建提交与时间**：为 `GET /v1/health`（含正常 200 与 `missing`/`unavailable`/`failed` 503 诊断态）新增可选 `commit` 与 `builtAt` 字段，便于命令行工具与未登录探针准确展示正式版及 `edge` 镜像构建信息，并向后兼容旧版客户端（#286）。
+- **统一记忆与凭据详情阅读态及摘要信号编辑器**：统一记忆三视图（全部记忆 / 近期摘要 / 回收站）与凭据详情的顶栏原语、元信息条、操作栏与宽屏 `1320px` 固定阅读画布，消除切换视图时的横向跳动与重复历史记录块；近期摘要编辑态新增「偏好 / 事实」双组信号要点编辑器（保留旧版纯文本并支持一键切换）；回收站展示移入时间、预计自动彻底删除日期与剩余天数（#287）。
+
+### 问题修复
+
+- **修复左轨切换视图残留旧记忆**：切换记忆页左侧视图时按当前排序结果对齐自动选中首条，切至空视图自动清空选中 ID 并消除「当前查看的记忆不在当前筛选结果内」提示闪烁（#287）。
+
 ## [1.1.0] - 2026-12-04
 
 Compatible with `api: 3` and includes 1 incremental database migration (`0010_audit_logs`, expanding the flat schema from 14 to 15 tables) that runs automatically on startup with no database rebuild required.
