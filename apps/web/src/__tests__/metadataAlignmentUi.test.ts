@@ -260,6 +260,33 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
     expect(html.indexOf('meta-topics')).toBeLessThan(html.indexOf('k-meta-sep'))
     expect(html.indexOf('k-meta-sep')).toBeLessThan(html.indexOf('meta-scalars'))
     expect(html.indexOf('meta-top-row')).toBeLessThan(html.indexOf('meta-disclosure-row'))
+    expect(html).toContain('meta-top-track')
+    expect(html).toContain('meta-lead-sep')
+  })
+
+  it('多主题折行与双标量场景下将分隔线附着于后续项内部，避免折行产生孤立行首竖线', async () => {
+    const html = await renderSsr(MemoryReadMeta, {
+      entry: makeEntry({
+        topics: [
+          '@kioku-memory/cli',
+          '@kioku-memory/openclaw',
+          'kioku-plugins-release',
+          'npm-staged',
+          'npm_release',
+          'platform_plugins',
+          'release.yml',
+        ],
+        validTo: '2026-12-31T00:00:00Z',
+        verifiedAt: '2026-12-01T11:30:00Z',
+      }),
+      isPhone: false,
+      now: fixedNow,
+    })
+
+    // 两条分隔线均使用 meta-lead-sep 附着在各自后续项内（主题→标量组、有效期→已核实）
+    expect(html.match(/meta-lead-sep/g)).toHaveLength(2)
+    expect(html).toContain('meta-scalars-track')
+    expect(html.indexOf('meta-top-slot')).toBeLessThan(html.indexOf('meta-lead-sep'))
   })
 
   it('仅含已核实或有效期且无主题时沿用同一靠左行且无多余分隔线，无元信息时不渲染空条', async () => {
