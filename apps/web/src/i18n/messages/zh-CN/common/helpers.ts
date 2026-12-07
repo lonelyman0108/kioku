@@ -15,7 +15,6 @@ export const zhCNCommonHelpersMessages = {
   'history.note.undelete': '本次已从回收站恢复记忆，正文与属性未变更。',
   'history.note.metaOnly': '本次仅变更属性，正文无变更。',
   'history.note.unchanged': '两版本属性与正文无变更。',
-  'history.compactArchiveRun': '含 {count} 条历史归档',
 
   'organizeHelper.batchAppliedAndSatisfied':
     '已批量应用 {written} 条，另 {satisfied} 条已满足并自动归档',

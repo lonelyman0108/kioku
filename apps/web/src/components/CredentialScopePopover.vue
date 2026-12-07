@@ -146,8 +146,8 @@ async function apply() {
   <UPopover v-model:open="open" :dismissible="!saving" :content="{ align: 'start', sideOffset: 6 }">
     <button
       type="button"
-      class="inline-chip"
-      :class="{ 'is-scoped': credential.allowedRealms !== null }"
+      class="k-inline-chip"
+      :class="{ 'is-strong': credential.allowedRealms !== null }"
       :disabled="saving"
       :aria-expanded="open"
       :title="ct('scope.adjustTitle')"
@@ -158,7 +158,7 @@ async function apply() {
         aria-hidden="true"
       />
       <span class="k-truncate">{{ inlineScopeLabel }}</span>
-      <UIcon :name="icons.chevronDown" class="k-icon-12 inline-chip-caret" aria-hidden="true" />
+      <UIcon :name="icons.chevronDown" class="k-icon-12 k-inline-chip-caret" aria-hidden="true" />
     </button>
     <template #content>
       <div class="k-popover">
@@ -304,34 +304,6 @@ async function apply() {
 </template>
 
 <style scoped>
-.inline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  max-width: min(16rem, 100%);
-  min-width: 0;
-  padding: 0 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.inline-chip:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip.is-scoped {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip-caret {
-  color: var(--ui-text-dimmed);
-}
 .pin-popover-title {
   display: inline-flex;
   align-items: center;
@@ -388,12 +360,5 @@ async function apply() {
 .custom-realm-input {
   width: 9rem;
   max-width: 100%;
-}
-@media (pointer: coarse) {
-  .inline-chip {
-    height: auto;
-    min-height: 36px;
-    padding: 4px 9px;
-  }
 }
 </style>

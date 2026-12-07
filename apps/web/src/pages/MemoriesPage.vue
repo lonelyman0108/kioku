@@ -19,7 +19,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
@@ -31,6 +31,7 @@ import MemoryEditor from '../components/MemoryEditor.vue'
 import MemoriesModelsNotice from '../components/MemoriesModelsNotice.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
 import MemoryList, {
+  sortMemoryListItems,
   type EpisodeBatchAction,
   type MemoryBatchAction,
 } from '../components/MemoryList.vue'
@@ -106,26 +107,28 @@ watch(routeSearch, (val) => {
   if (val !== searchInput.value.trim()) searchInput.value = val
 })
 
+const entriesQueryKey = computed(
+  () =>
+    [
+      'entries',
+      {
+        tab: tab.value,
+        pinnedGroup: tab.value === 'pinned' ? (pinnedGroup.value ?? undefined) : undefined,
+        episodeState: tab.value === 'episodes' ? (episodeState.value ?? undefined) : undefined,
+        limit: tab.value === 'pinned' && pinnedGroup.value === 'global_full' ? 100 : undefined,
+        q: routeSearch.value || undefined,
+        env: env.value ?? undefined,
+        realm: realm.value ?? undefined,
+        project: project.value ?? undefined,
+        runtime: runtime.value ?? undefined,
+        topic: topic.value ?? undefined,
+        projectScope: projectScope.value ?? undefined,
+      },
+    ] as const,
+)
+
 const entriesQuery = useInfiniteQuery({
-  queryKey: computed(
-    () =>
-      [
-        'entries',
-        {
-          tab: tab.value,
-          pinnedGroup: tab.value === 'pinned' ? (pinnedGroup.value ?? undefined) : undefined,
-          episodeState: tab.value === 'episodes' ? (episodeState.value ?? undefined) : undefined,
-          limit: tab.value === 'pinned' && pinnedGroup.value === 'global_full' ? 100 : undefined,
-          q: routeSearch.value || undefined,
-          env: env.value ?? undefined,
-          realm: realm.value ?? undefined,
-          project: project.value ?? undefined,
-          runtime: runtime.value ?? undefined,
-          topic: topic.value ?? undefined,
-          projectScope: projectScope.value ?? undefined,
-        },
-      ] as const,
-  ),
+  queryKey: entriesQueryKey,
   queryFn: ({ pageParam, queryKey: [, params] }) => api.entries({ ...params, cursor: pageParam }),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -191,41 +194,72 @@ const viewScopeKey = computed(() =>
     projectScope.value,
   ]),
 )
-const pendingViewSyncFromKey = ref<string | null>(null)
+const pendingViewSyncTarget = ref<string | null>(null)
+const displayItems = computed(() =>
+  sortMemoryListItems(items.value, {
+    tab: tab.value,
+    pinnedGroup: pinnedGroup.value,
+    search: routeSearch.value,
+  }),
+)
+const isQueryDataAligned = computed(() => {
+  const active = entriesQuery.data.value
+  if (!active || entriesQuery.isPending.value || entriesQuery.isPlaceholderData.value) return false
+  const cached = queryClient.getQueryData(entriesQueryKey.value)
+  return cached !== undefined && toRaw(cached) === toRaw(active)
+})
 const selectedInVisibleList = computed(() =>
   Boolean(selectedId.value && items.value.some((item) => item.shortId === selectedId.value)),
 )
 const selectedOutsideCurrentView = computed(
   () =>
     !isPhone.value &&
+    pendingViewSyncTarget.value === null &&
     Boolean(selectedId.value) &&
     Boolean(editorRef.value?.hasEntry()) &&
-    !entriesQuery.isPending.value &&
-    !entriesQuery.isPlaceholderData.value &&
+    isQueryDataAligned.value &&
     !entriesQuery.isError.value &&
     !selectedInVisibleList.value &&
     (!entriesQuery.hasNextPage.value || items.value.length === 0),
 )
 
-function queueViewSelectionSync() {
+function queueViewSelectionSync(patch: Record<string, string | null>) {
   if (isPhone.value || editorRef.value?.isEditing()) return
-  pendingViewSyncFromKey.value = viewScopeKey.value
+  const pick = (k: string, cur: string | null) => (k in patch ? (patch[k] ?? null) : cur)
+  pendingViewSyncTarget.value = JSON.stringify([
+    pick('tab', tab.value) ?? 'all',
+    pick('pinnedGroup', pinnedGroup.value),
+    pick('episodeState', episodeState.value),
+    pick('env', env.value),
+    pick('realm', realm.value),
+    pick('project', project.value),
+    pick('runtime', runtime.value),
+    pick('topic', topic.value),
+    pick('projectScope', projectScope.value),
+  ])
 }
 
-// 平板双栏与桌面三栏默认保持右侧展开：未选中记忆或切左轨视图后，列表就绪时自动定位首条
+// 平板双栏与桌面三栏默认保持右侧展开：未选中记忆或切左轨视图后，待目标查询数据对齐即自动定位首条
 watch(
   [
     viewScopeKey,
-    items,
+    () => entriesQuery.data.value,
+    displayItems,
     selectedId,
     isPhone,
     () => entriesQuery.isPending.value,
     () => entriesQuery.isPlaceholderData.value,
+    () => entriesQuery.isError.value,
+    pendingViewSyncTarget,
     () => route.query.capture,
     () => route.query.create,
   ],
-  ([scopeKey, list, sid, phone, pending, placeholder, captureFlag, createFlag]) => {
-    if (phone || pending || placeholder) return
+  ([scopeKey, , list, sid, phone, , , isError, syncTarget, captureFlag, createFlag]) => {
+    if (isError && syncTarget === scopeKey) {
+      pendingViewSyncTarget.value = null
+      return
+    }
+    if (phone || !isQueryDataAligned.value) return
     if (
       captureFlag === '1' ||
       captureFlag === 'true' ||
@@ -234,24 +268,31 @@ watch(
     ) {
       return
     }
-    const syncRequested =
-      pendingViewSyncFromKey.value !== null && pendingViewSyncFromKey.value !== scopeKey
-    if (syncRequested) {
-      pendingViewSyncFromKey.value = null
-      if (!editorRef.value?.isEditing() && list.length > 0) {
-        const stillInList = sid ? list.some((item) => item.shortId === sid) : false
-        if (!stillInList) {
-          const first = listRef.value?.displayItems[0] ?? list[0]
-          if (first) void router.replace(withQuery({ id: first.shortId }))
-          return
-        }
+    if (syncTarget !== null) {
+      if (syncTarget !== scopeKey) return
+      if (editorRef.value?.isEditing()) {
+        pendingViewSyncTarget.value = null
+        return
       }
+      const nextId =
+        list.length === 0
+          ? null
+          : sid && list.some((item) => item.shortId === sid)
+            ? sid
+            : list[0]!.shortId
+      if (nextId !== sid) {
+        void router.replace(withQuery({ id: nextId })).finally(() => {
+          if (pendingViewSyncTarget.value === scopeKey) pendingViewSyncTarget.value = null
+        })
+      } else {
+        pendingViewSyncTarget.value = null
+      }
+      return
     }
     if (sid || list.length === 0) return
-    const first = listRef.value?.displayItems[0] ?? list[0]
-    if (first) void router.replace(withQuery({ id: first.shortId }))
+    void router.replace(withQuery({ id: list[0]!.shortId }))
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 )
 
 const lastOpenedId = ref<string | null>(null)
@@ -298,6 +339,7 @@ function openCapture(draft = '') {
 }
 
 function select(shortId: string | null, options?: { push?: boolean }) {
+  pendingViewSyncTarget.value = null
   const target = withQuery({ id: shortId })
   if (options?.push && shortId && shortId !== selectedId.value) {
     void router.push(target)
@@ -310,7 +352,7 @@ const selectFromList = (shortId: string) => select(shortId, { push: isPhone.valu
 const openLinkedEntry = (shortId: string) => select(shortId, { push: true })
 
 function goPreviousFromNotFound() {
-  const firstListId = (listRef.value?.displayItems[0] ?? items.value[0])?.shortId ?? null
+  const firstListId = displayItems.value[0]?.shortId ?? null
   const hasHistoryBack =
     typeof window !== 'undefined' &&
     window.history.length > 1 &&
@@ -340,9 +382,7 @@ function toggleFullscreen() {
 
 function setTab(next: EntryTab) {
   railOpen.value = false
-  if (next !== tab.value || pinnedGroup.value !== null || episodeState.value !== null) {
-    queueViewSelectionSync()
-  }
+  queueViewSelectionSync({ tab: next, pinnedGroup: null, episodeState: null })
   void router.replace(
     withQuery({
       tab: next === 'all' ? null : next,
@@ -354,13 +394,8 @@ function setTab(next: EntryTab) {
 
 function setPinnedGroup(value: PinnedGroup | null) {
   railOpen.value = false
-  if (
-    value !== pinnedGroup.value ||
-    (value !== null && tab.value !== 'pinned') ||
-    episodeState.value !== null
-  ) {
-    queueViewSelectionSync()
-  }
+  const nextTab: EntryTab = value !== null ? 'pinned' : tab.value
+  queueViewSelectionSync({ tab: nextTab, pinnedGroup: value, episodeState: null })
   void router.replace(
     withQuery({
       ...(value !== null ? { tab: 'pinned' } : {}),
@@ -372,13 +407,8 @@ function setPinnedGroup(value: PinnedGroup | null) {
 
 function setEpisodeState(value: EpisodeState | null) {
   railOpen.value = false
-  if (
-    value !== episodeState.value ||
-    (value !== null && tab.value !== 'episodes') ||
-    pinnedGroup.value !== null
-  ) {
-    queueViewSelectionSync()
-  }
+  const nextTab: EntryTab = value !== null ? 'episodes' : tab.value
+  queueViewSelectionSync({ tab: nextTab, pinnedGroup: null, episodeState: value })
   void router.replace(
     withQuery({
       ...(value !== null ? { tab: 'episodes' } : {}),
@@ -394,13 +424,13 @@ function setFilter(
   fromRail = false,
 ) {
   railOpen.value = false
-  if (fromRail) queueViewSelectionSync()
   const changes: Record<string, string | null> = { [key]: value }
   if (key === 'project' && value !== null && projectScope.value === 'unassigned') {
     changes.projectScope = null
   } else if (key === 'projectScope' && value === 'unassigned' && project.value !== null) {
     changes.project = null
   }
+  if (fromRail) queueViewSelectionSync(changes)
   void router.replace(withQuery(changes))
 }
 
@@ -659,7 +689,7 @@ function onChanged(detail: EntryDetailResponse) {
 }
 
 function onDeleted(shortId: string) {
-  const currentList = listRef.value?.displayItems ?? items.value
+  const currentList = displayItems.value
   const deletedIdx = currentList.findIndex((item) => item.shortId === shortId)
   const remaining = currentList.filter((item) => item.shortId !== shortId)
   const nextItem =
@@ -734,7 +764,7 @@ function onKeydown(event: KeyboardEvent) {
   // 全屏阅读或手机详情视图下把上下方向键留给正文滚动，不再劫持切换列表项
   if (isArrowNav && (isFullscreen.value || (isPhone.value && Boolean(selectedId.value)))) return
 
-  const list = listRef.value?.displayItems ?? items.value
+  const list = displayItems.value
   if (!list.length) return
   event.preventDefault()
   const currentIndex = list.findIndex((item) => item.shortId === selectedId.value)
@@ -855,7 +885,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
                   size="xs"
                   color="neutral"
                   variant="outline"
-                  @click="select((listRef?.displayItems[0] ?? items[0])!.shortId)"
+                  @click="select(displayItems[0]!.shortId)"
                 >
                   {{ t('memories.page.selectFirstInList') }}
                 </UButton>

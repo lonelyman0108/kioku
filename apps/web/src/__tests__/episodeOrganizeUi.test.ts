@@ -13,6 +13,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
 import MemoryEpisodeActions, {
+  buildEpisodeOrganizeMenuItems,
   buildMobileMoreMenuItems,
 } from '../components/MemoryEpisodeActions.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
@@ -394,59 +395,118 @@ describe('记忆页近期摘要同构子树、列表行拆分与摘要快捷操�
     expect(populatedEpisodesHtml).not.toContain('清空全部')
   })
 
-  it('MemoryEpisodeActions 与移动端菜单按 dreamChecked 状态条件展示标记已整理', async () => {
-    const uncheckedHtml = await renderSsr(MemoryEpisodeActions, {
+  it('MemoryEpisodeActions 收拢为统一整理下拉菜单，按 dreamChecked 与模型状态生成菜单项', async () => {
+    const html = await renderSsr(MemoryEpisodeActions, {
       detail: makeDetail(false),
       hasChatModel: true,
     })
-    expect(uncheckedHtml).toContain('提炼为正式记忆')
-    expect(uncheckedHtml).toContain('立即整理')
-    expect(uncheckedHtml).toContain('标记已整理')
+    expect(html).toContain('整理')
+    expect(html).toContain('title="提炼为正式记忆、立即整理或标记已整理"')
+    expect(html).not.toContain('>提炼为正式记忆<')
+    expect(html).not.toContain('>标记已整理<')
 
-    const checkedHtml = await renderSsr(MemoryEpisodeActions, {
-      detail: makeDetail(true),
+    const desktopHtml = await renderSsr(MemoryEpisodeActions, {
+      detail: makeDetail(false),
       hasChatModel: true,
+      includePromote: false,
     })
-    expect(checkedHtml).toContain('提炼为正式记忆')
-    expect(checkedHtml).toContain('立即整理')
-    expect(checkedHtml).not.toContain('标记已整理')
+    expect(desktopHtml).toContain('整理')
+    expect(desktopHtml).toContain('title="立即整理或标记已整理"')
 
-    const mobileUnchecked = buildMobileMoreMenuItems({
-      kind: 'episode',
-      isDeleted: false,
+    const desktopUncheckedMenu = buildEpisodeOrganizeMenuItems({
       dreamChecked: false,
       hasChatModel: true,
+      hasEmbeddingModel: true,
       busy: false,
-      restoring: false,
+      includePromote: false,
       onPromote: () => {},
       onOrganizeEpisode: () => {},
       onMarkChecked: () => {},
-      onOpenHistory: () => {},
-      onRestore: () => {},
-      onDelete: () => {},
     })
-    expect(mobileUnchecked[0]?.map((i) => i.label)).toEqual([
+    expect(desktopUncheckedMenu).toHaveLength(1)
+    expect(desktopUncheckedMenu[0]?.map((i) => i.label)).toEqual(['立即整理', '标记已整理'])
+
+    const desktopCheckedMenu = buildEpisodeOrganizeMenuItems({
+      dreamChecked: true,
+      hasChatModel: true,
+      hasEmbeddingModel: true,
+      busy: false,
+      includePromote: false,
+      onPromote: () => {},
+      onOrganizeEpisode: () => {},
+      onMarkChecked: () => {},
+    })
+    expect(desktopCheckedMenu[0]?.map((i) => i.label)).toEqual(['立即整理'])
+
+    const uncheckedMenu = buildEpisodeOrganizeMenuItems({
+      dreamChecked: false,
+      hasChatModel: true,
+      hasEmbeddingModel: true,
+      busy: false,
+      onPromote: () => {},
+      onOrganizeEpisode: () => {},
+      onMarkChecked: () => {},
+    })
+    expect(uncheckedMenu).toHaveLength(1)
+    expect(uncheckedMenu[0]?.map((i) => i.label)).toEqual([
       '提炼为正式记忆',
       '立即整理',
       '标记已整理',
-      '历史',
     ])
 
-    const mobileChecked = buildMobileMoreMenuItems({
-      kind: 'episode',
-      isDeleted: false,
+    const checkedMenu = buildEpisodeOrganizeMenuItems({
       dreamChecked: true,
       hasChatModel: true,
+      hasEmbeddingModel: true,
       busy: false,
-      restoring: false,
       onPromote: () => {},
       onOrganizeEpisode: () => {},
       onMarkChecked: () => {},
+    })
+    expect(checkedMenu).toHaveLength(1)
+    expect(checkedMenu[0]?.map((i) => i.label)).toEqual(['提炼为正式记忆', '立即整理'])
+
+    const noChatMenu = buildEpisodeOrganizeMenuItems({
+      dreamChecked: false,
+      hasChatModel: false,
+      hasEmbeddingModel: false,
+      busy: false,
+      onPromote: () => {},
+      onOrganizeEpisode: () => {},
+      onMarkChecked: () => {},
+    })
+    expect(noChatMenu).toHaveLength(2)
+    expect(noChatMenu[0]?.[1]?.disabled).toBe(true)
+    expect(noChatMenu[1]?.[1]?.to).toEqual({ name: 'settings', params: { tab: 'models' } })
+
+    const noChatWithEmbed = buildEpisodeOrganizeMenuItems({
+      dreamChecked: true,
+      hasChatModel: false,
+      hasEmbeddingModel: true,
+      busy: false,
+      onPromote: () => {},
+      onOrganizeEpisode: () => {},
+      onMarkChecked: () => {},
+    })
+    expect(noChatWithEmbed[1]?.[1]?.to).toEqual({ name: 'settings', params: { tab: 'routing' } })
+
+    const mobileActive = buildMobileMoreMenuItems({
+      isDeleted: false,
+      busy: false,
       onOpenHistory: () => {},
-      onRestore: () => {},
       onDelete: () => {},
     })
-    expect(mobileChecked[0]?.map((i) => i.label)).toEqual(['提炼为正式记忆', '立即整理', '历史'])
+    expect(mobileActive[0]?.map((i) => i.label)).toEqual(['历史'])
+    expect(mobileActive[1]?.map((i) => i.label)).toEqual(['删除'])
+
+    const mobileDeleted = buildMobileMoreMenuItems({
+      isDeleted: true,
+      busy: false,
+      onOpenHistory: () => {},
+      onDelete: () => {},
+    })
+    expect(mobileDeleted[0]?.map((i) => i.label)).toEqual(['历史'])
+    expect(mobileDeleted[1]?.map((i) => i.label)).toEqual(['彻底删除'])
   })
 })
 

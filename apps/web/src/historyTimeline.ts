@@ -2,7 +2,6 @@ import type {
   EntryActorMeta,
   EntryEventType,
   EntryHistoryItem,
-  EntryRecentHistoryItem,
   EntrySnapshot,
 } from '@kioku/contracts'
 
@@ -487,37 +486,4 @@ export function resolveHistoryInspector(
     hasContentDiff,
     emptyNote,
   }
-}
-
-// 折叠右轨近期演进中连续出现的历史归档记录，避免同批多条归档挤掉真实版本预览
-export function compactRailHistory(
-  items: readonly EntryRecentHistoryItem[],
-  limit = 3,
-): EntryRecentHistoryItem[] {
-  if (!items.length || limit <= 0) return []
-  const collapsed: EntryRecentHistoryItem[] = []
-  let i = 0
-  while (i < items.length && collapsed.length < limit) {
-    const curr = items[i]!
-    if (curr.eventType !== 'archive_note') {
-      collapsed.push(curr)
-      i++
-      continue
-    }
-    let runEnd = i + 1
-    while (runEnd < items.length && items[runEnd]?.eventType === 'archive_note') {
-      runEnd++
-    }
-    const runCount = runEnd - i
-    if (runCount > 1) {
-      collapsed.push({
-        ...curr,
-        changeSummary: t('history.compactArchiveRun', { count: runCount }),
-      })
-    } else {
-      collapsed.push(curr)
-    }
-    i = runEnd
-  }
-  return collapsed
 }

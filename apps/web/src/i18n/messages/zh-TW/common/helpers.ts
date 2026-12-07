@@ -17,7 +17,6 @@ export const zhTWCommonHelpersMessages = {
   'history.note.undelete': '本次已從回收桶恢復記憶，正文與屬性未變更。',
   'history.note.metaOnly': '本次僅變更屬性，正文無變更。',
   'history.note.unchanged': '兩版本屬性與正文無變更。',
-  'history.compactArchiveRun': '含 {count} 條歷史歸檔',
 
   'organizeHelper.batchAppliedAndSatisfied':
     '已批次套用 {written} 條，另 {satisfied} 條已滿足並自動歸檔',

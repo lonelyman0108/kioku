@@ -18,6 +18,7 @@ import {
   stripDuplicateLeadingHeading,
   TOPICS_MAX,
   TopicTag,
+  TRASH_RETENTION_DAYS,
   type BootMode,
   type EntryDetailResponse,
   type EntryFacetsSummary,
@@ -25,7 +26,7 @@ import {
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
@@ -42,7 +43,7 @@ import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
 import { useSiblingPopovers } from '../composables/useSiblingPopovers'
 import { useViewport } from '../composables/useViewport'
-import { compactRailHistory, formatHistoryActorLabel } from '../historyTimeline'
+import { formatHistoryActorLabel } from '../historyTimeline'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
@@ -65,6 +66,7 @@ import {
   formatTime,
   fromLocalInput,
   isExpired,
+  localDate,
   toLocalInput,
   validToTooSoon,
 } from '../time'
@@ -78,13 +80,13 @@ import {
 } from '../uiState'
 import ConsequenceModal from './ConsequenceModal.vue'
 import EntryLinksPanel from './EntryLinksPanel.vue'
+import EpisodeSignalsEditor from './EpisodeSignalsEditor.vue'
 import MemoryCompactToc from './MemoryCompactToc.vue'
 import MemoryContent from './MemoryContent.vue'
 import MemoryEpisodeActions, {
   buildEditorOrganizeMenuItems,
   buildMobileMoreMenuItems,
 } from './MemoryEpisodeActions.vue'
-import MemoryEvolutionList from './MemoryEvolutionList.vue'
 import MemoryHistoryDrawer from './MemoryHistoryDrawer.vue'
 import MemoryInsertPickers from './MemoryInsertPickers.vue'
 import MemoryNotFoundState from './MemoryNotFoundState.vue'
@@ -412,6 +414,23 @@ watch(
 const now = useNow(30_000)
 const expiredNow = computed(() => Boolean(entry.value && isExpired(entry.value.validTo, now.value)))
 const isDeleted = computed(() => Boolean(entry.value?.deletedAt))
+const trashRetentionNotice = computed<{ text: string; tone: 'neutral' | 'error' } | null>(() => {
+  const deletedAt = entry.value?.deletedAt
+  if (!deletedAt) return null
+  const deletedMs = Date.parse(deletedAt)
+  if (!Number.isFinite(deletedMs)) return null
+  const purgeAt = new Date(deletedMs + TRASH_RETENTION_DAYS * 86_400_000)
+  const remainingMs = purgeAt.getTime() - now.value.getTime()
+  const deletedLabel = formatShort(deletedAt, now.value)
+  if (remainingMs <= 0) {
+    return { text: te('trashNoticeDue', { deletedAt: deletedLabel }), tone: 'error' }
+  }
+  const days = Math.max(1, Math.ceil(remainingMs / 86_400_000))
+  return {
+    text: te('trashNotice', { deletedAt: deletedLabel, purgeAt: localDate(purgeAt), days }),
+    tone: days <= 3 ? 'error' : 'neutral',
+  }
+})
 const secretMatches = computed(() => (mode.value === 'edit' ? findSecretMatches(form.content) : []))
 const editBootWarnings = computed(() =>
   mode.value === 'edit' && entry.value?.kind === 'entry'
@@ -811,10 +830,12 @@ async function applyScopeDraft() {
   }
 }
 
+const promoting = ref(false)
 async function promoteEpisode() {
   const current = entry.value
   if (!current || quickBusy.value || current.kind !== 'episode' || isDeleted.value) return
   quickBusy.value = true
+  promoting.value = true
   try {
     const updated = await api.updateEntry(current.shortId, {
       expectedVersion: current.version,
@@ -828,6 +849,7 @@ async function promoteEpisode() {
   } catch (err) {
     errToast(err, 'toastPromoteFailed')
   } finally {
+    promoting.value = false
     quickBusy.value = false
   }
 }
@@ -956,7 +978,6 @@ const outline = computed(() =>
   })),
 )
 const recentHistory = computed(() => detail.value?.recentHistory ?? [])
-const railHistory = computed(() => compactRailHistory(recentHistory.value, 3))
 const latestActorLabel = computed(() => {
   const latest = recentHistory.value[0]
   return latest ? formatHistoryActorLabel(latest.actor, latest.actorMeta) : null
@@ -969,25 +990,12 @@ const latestChangeText = computed(() => {
 const hasLinks = computed(
   () => Boolean(detail.value?.outboundLinks.length) || Boolean(detail.value?.backlinks.length),
 )
-const hasSideRail = computed(
-  () => outline.value.length > 0 || recentHistory.value.length > 0 || hasLinks.value,
-)
-const READ_RAIL_CONTAINER_MIN = 960
-const isRailActive = computed(
-  () =>
-    mode.value === 'read' &&
-    hasSideRail.value &&
-    editorScrollWidth.value >= READ_RAIL_CONTAINER_MIN,
-)
-const railHistoryOnly = computed(() => outline.value.length === 0 && !hasLinks.value)
-const railHistoryExpanded = ref(false)
-const railHistoryListId = useId()
+const hasSideRail = computed(() => outline.value.length > 0 || hasLinks.value)
 
 watch(
   () => props.shortId,
   () => {
     saveConflict.value = false
-    railHistoryExpanded.value = false
   },
 )
 
@@ -1041,6 +1049,7 @@ watch(
 
 const { me } = useSession()
 const hasChatModel = computed(() => Boolean(me.data.value?.hasChatModel))
+const hasEmbeddingModel = computed(() => Boolean(me.data.value?.hasEmbeddingModel))
 const pendingSuggestionCount = computed(() => detail.value?.pendingSuggestionCount ?? 0)
 const organizeOpen = ref(false)
 const organizeMode = ref<SingleOrganizeMode>('tidy')
@@ -1067,29 +1076,19 @@ function openRefine() {
 const organizeMenuItems = computed<DropdownMenuItem[][]>(() =>
   buildEditorOrganizeMenuItems({
     hasChatModel: hasChatModel.value,
-    hasEmbeddingModel: Boolean(me.data.value?.hasEmbeddingModel),
+    hasEmbeddingModel: hasEmbeddingModel.value,
     onRefine: () => openRefine(),
     onTidy: () => openOrganize('tidy'),
     onCrossCheck: () => openOrganize('cross_check'),
   }),
 )
 
-const episodeActionsRef = ref<InstanceType<typeof MemoryEpisodeActions> | null>(null)
 const mobileMoreMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const e = entry.value
-  if (!e) return []
+  if (!entry.value) return []
   return buildMobileMoreMenuItems({
-    kind: e.kind,
-    dreamChecked: Boolean(e.dreamChecked),
     isDeleted: isDeleted.value,
-    hasChatModel: hasChatModel.value,
     busy: quickBusy.value,
-    restoring: restoring.value,
-    onPromote: () => void promoteEpisode(),
-    onOrganizeEpisode: () => void episodeActionsRef.value?.organizeNow(),
-    onMarkChecked: () => void episodeActionsRef.value?.markChecked(),
     onOpenHistory: () => openHistory(),
-    onRestore: () => void restoreFromTrash(),
     onDelete: () => (
       (deleteModal.value = isDeleted.value ? 'permanent' : 'soft'),
       (deleteError.value = null)
@@ -1289,7 +1288,6 @@ defineExpose({
     :class="{
       'is-editing': mode === 'edit',
       'is-split': mode === 'edit' && editView === 'split',
-      'is-single-col': mode === 'read' && !isRailActive,
     }"
   >
     <div v-if="showBack" class="k-mobile-back mobile-back-bar">
@@ -1322,13 +1320,22 @@ defineExpose({
           <UButton
             v-if="!isDeleted"
             size="sm"
-            :variant="entry.kind === 'episode' ? 'outline' : 'solid'"
             :icon="icons.edit"
             :disabled="quickBusy"
             class="mobile-bar-btn shrink-0 whitespace-nowrap"
             @click="startEditing"
           >
             {{ te('viewEdit') }}
+          </UButton>
+          <UButton
+            v-else
+            size="sm"
+            :icon="icons.undelete"
+            :loading="restoring"
+            class="mobile-bar-btn shrink-0 whitespace-nowrap"
+            @click="restoreFromTrash"
+          >
+            {{ te('recover') }}
           </UButton>
           <UDropdownMenu
             v-if="!isDeleted && entry.kind === 'entry'"
@@ -1349,6 +1356,17 @@ defineExpose({
               {{ te('organize') }}
             </UButton>
           </UDropdownMenu>
+          <MemoryEpisodeActions
+            v-else-if="!isDeleted && entry.kind === 'episode' && detail"
+            :detail="detail"
+            :has-chat-model="hasChatModel"
+            :has-embedding-model="hasEmbeddingModel"
+            :disabled="quickBusy"
+            :promoting="promoting"
+            button-class="mobile-bar-btn shrink-0 whitespace-nowrap"
+            @promote="promoteEpisode"
+            @changed="emit('changed', $event)"
+          />
           <UDropdownMenu
             :items="mobileMoreMenuItems"
             :content="{ align: 'end' }"
@@ -1399,12 +1417,13 @@ defineExpose({
             <span class="edit-head-dot" aria-hidden="true">·</span>
             <button
               type="button"
-              class="status-copy-id"
+              class="k-status-copy-id"
               :title="shortIdTitle"
               :aria-label="shortIdAria"
               @click="copyShortId"
             >
-              <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+              <span class="k-status-id-prefix">{{ te('idPrefix') }}</span>
+              <code class="k-status-id-code font-mono">{{ entry.shortId }}</code>
               <UIcon
                 :name="shortIdCopied ? icons.check : icons.copy"
                 class="k-icon-12"
@@ -1426,7 +1445,7 @@ defineExpose({
           <div class="head-actions">
             <UButton
               v-if="!showBack"
-              size="sm"
+              size="xs"
               color="neutral"
               variant="ghost"
               :icon="fullscreen ? icons.minimize : icons.maximize"
@@ -1456,7 +1475,7 @@ defineExpose({
                 {{ te('episodeTag') }}
               </span>
               <span
-                v-if="entry.kind === 'episode' && entry.dreamChecked !== undefined"
+                v-if="!isDeleted && entry.kind === 'episode' && entry.dreamChecked !== undefined"
                 class="k-tag"
                 :class="entry.dreamChecked ? 'is-ok' : 'is-warn'"
               >
@@ -1475,295 +1494,332 @@ defineExpose({
               </span>
             </div>
 
-            <!-- 行内常驻/场景直改 + 轻量动态元信息与短 ID 复制入口 -->
+            <!-- 行内常驻/场景直改（回收站以只读胶囊展示）+ 轻量动态元信息与短 ID 复制入口 -->
             <div class="head-status-line">
-              <template v-if="!isDeleted && entry.kind === 'entry'">
-                <UPopover
-                  v-model:open="pinPopoverOpen"
-                  :dismissible="!quickBusy"
-                  :content="{
-                    align: 'start',
-                    sideOffset: 6,
-                    onOpenAutoFocus: onPinOpenAutoFocus,
-                    ...headerPopovers.contentHandlers('pin'),
+              <UPopover
+                v-if="!isDeleted && entry.kind === 'entry'"
+                v-model:open="pinPopoverOpen"
+                :dismissible="!quickBusy"
+                :content="{
+                  align: 'start',
+                  sideOffset: 6,
+                  onOpenAutoFocus: onPinOpenAutoFocus,
+                  ...headerPopovers.contentHandlers('pin'),
+                }"
+              >
+                <button
+                  ref="pinTriggerRef"
+                  type="button"
+                  class="k-inline-chip"
+                  :class="{
+                    'is-strong': entryBootMode === 'full',
+                    'is-index': entryBootMode === 'index',
                   }"
+                  :disabled="quickBusy"
+                  :aria-expanded="pinPopoverOpen"
+                  :title="te('adjustBootModeTitle')"
                 >
-                  <button
-                    ref="pinTriggerRef"
-                    type="button"
-                    class="inline-chip"
-                    :class="{
-                      'is-pinned': entryBootMode === 'full',
-                      'is-index': entryBootMode === 'index',
-                    }"
-                    :disabled="quickBusy"
-                    :aria-expanded="pinPopoverOpen"
-                    :title="te('adjustBootModeTitle')"
-                  >
-                    <span
-                      v-if="entryBootMode === 'full'"
-                      class="rail-swatch solid"
-                      aria-hidden="true"
-                    />
-                    <span
-                      v-else-if="entryBootMode === 'index'"
-                      class="rail-swatch index"
-                      aria-hidden="true"
-                    />
-                    <UIcon
-                      v-else
-                      :name="icons.bookOpen"
-                      class="k-icon-12 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span>{{ bootModeLabels[entryBootMode] }}</span>
-                    <UIcon
-                      :name="icons.chevronDown"
-                      class="k-icon-12 inline-chip-caret"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <template #content>
-                    <div class="k-popover">
-                      <div class="k-popover-head">
-                        <span class="pin-popover-title">
-                          <UIcon
-                            :name="icons.pin"
-                            class="k-icon-14 k-icon-muted"
-                            aria-hidden="true"
-                          />
-                          <span>{{ t('memories.create.bootModeAria') }}</span>
-                        </span>
-                        <span class="text-xs text-muted tabular-nums">
-                          {{ approxChars(entry.content.length + entry.title.length) }}
-                        </span>
-                      </div>
+                  <span
+                    v-if="entryBootMode === 'full'"
+                    class="rail-swatch solid"
+                    aria-hidden="true"
+                  />
+                  <span
+                    v-else-if="entryBootMode === 'index'"
+                    class="rail-swatch index"
+                    aria-hidden="true"
+                  />
+                  <UIcon
+                    v-else
+                    :name="icons.bookOpen"
+                    class="k-icon-12 k-icon-muted"
+                    aria-hidden="true"
+                  />
+                  <span>{{ bootModeLabels[entryBootMode] }}</span>
+                  <UIcon
+                    :name="icons.chevronDown"
+                    class="k-icon-12 k-inline-chip-caret"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <div class="k-popover">
+                    <div class="k-popover-head">
+                      <span class="pin-popover-title">
+                        <UIcon
+                          :name="icons.pin"
+                          class="k-icon-14 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span>{{ t('memories.create.bootModeAria') }}</span>
+                      </span>
+                      <span class="text-xs text-muted tabular-nums">
+                        {{ approxChars(entry.content.length + entry.title.length) }}
+                      </span>
+                    </div>
 
-                      <div class="k-popover-body">
-                        <div
-                          class="pin-mode-list"
-                          role="radiogroup"
-                          :aria-label="t('memories.create.bootModeAria')"
+                    <div class="k-popover-body">
+                      <div
+                        class="pin-mode-list"
+                        role="radiogroup"
+                        :aria-label="t('memories.create.bootModeAria')"
+                      >
+                        <button
+                          v-for="modeOpt in BOOT_MODES"
+                          :key="modeOpt"
+                          :ref="(el) => setPinModeBtnRef(modeOpt, el)"
+                          type="button"
+                          role="radio"
+                          class="k-mode-card"
+                          :class="{ 'is-active': pinDraft.bootMode === modeOpt }"
+                          :aria-checked="pinDraft.bootMode === modeOpt"
+                          :tabindex="pinDraft.bootMode === modeOpt ? 0 : -1"
+                          :disabled="quickBusy"
+                          @click="pinDraft.bootMode = modeOpt"
+                          @keydown="onPinModeKeydown($event, modeOpt)"
                         >
-                          <button
-                            v-for="modeOpt in BOOT_MODES"
-                            :key="modeOpt"
-                            :ref="(el) => setPinModeBtnRef(modeOpt, el)"
-                            type="button"
-                            role="radio"
-                            class="k-mode-card"
-                            :class="{ 'is-active': pinDraft.bootMode === modeOpt }"
-                            :aria-checked="pinDraft.bootMode === modeOpt"
-                            :tabindex="pinDraft.bootMode === modeOpt ? 0 : -1"
-                            :disabled="quickBusy"
-                            @click="pinDraft.bootMode = modeOpt"
-                            @keydown="onPinModeKeydown($event, modeOpt)"
-                          >
-                            <span class="pin-mode-head">
-                              <span class="pin-mode-name">
-                                <UIcon
-                                  :name="bootModeIcons[modeOpt]"
-                                  class="k-icon-14"
-                                  aria-hidden="true"
-                                />
-                                <span>{{ bootModeLabels[modeOpt] }}</span>
-                              </span>
+                          <span class="pin-mode-head">
+                            <span class="pin-mode-name">
                               <UIcon
-                                v-if="pinDraft.bootMode === modeOpt"
-                                :name="icons.check"
+                                :name="bootModeIcons[modeOpt]"
                                 class="k-icon-14"
                                 aria-hidden="true"
                               />
+                              <span>{{ bootModeLabels[modeOpt] }}</span>
                             </span>
-                            <span class="pin-mode-desc">{{ bootModeDescriptions[modeOpt] }}</span>
-                          </button>
-                        </div>
-
-                        <p v-if="pinDraft.recommendedIndex" class="text-xs text-muted">
-                          {{ te('recommendIndexHint') }}
-                        </p>
-
-                        <NoteLine v-if="pinDraftWarnings.length" tone="warning" flush>
-                          {{ joinWarn(pinDraftWarnings) }}
-                        </NoteLine>
-
-                        <div v-if="pinDraft.bootMode === 'index'" class="space-y-1">
-                          <label for="pin-summary-input" class="pin-field-label">
                             <UIcon
-                              :name="icons.summary"
+                              v-if="pinDraft.bootMode === modeOpt"
+                              :name="icons.check"
+                              class="k-icon-14"
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <span class="pin-mode-desc">{{ bootModeDescriptions[modeOpt] }}</span>
+                        </button>
+                      </div>
+
+                      <p v-if="pinDraft.recommendedIndex" class="text-xs text-muted">
+                        {{ te('recommendIndexHint') }}
+                      </p>
+
+                      <NoteLine v-if="pinDraftWarnings.length" tone="warning" flush>
+                        {{ joinWarn(pinDraftWarnings) }}
+                      </NoteLine>
+
+                      <div v-if="pinDraft.bootMode === 'index'" class="space-y-1">
+                        <label for="pin-summary-input" class="pin-field-label">
+                          <UIcon
+                            :name="icons.summary"
+                            class="k-icon-13 k-icon-muted"
+                            aria-hidden="true"
+                          />
+                          <span>{{ te('fieldSummary') }}</span>
+                        </label>
+                        <UTextarea
+                          id="pin-summary-input"
+                          v-model="pinDraft.summary"
+                          :rows="2"
+                          autoresize
+                          :maxrows="3"
+                          :maxlength="ENTRY_SUMMARY_MAX"
+                          :disabled="quickBusy"
+                          :placeholder="te('pinSummaryPlaceholder')"
+                          class="w-full"
+                        />
+                      </div>
+
+                      <div v-if="pinDraft.bootMode !== 'none'" class="k-disclosure">
+                        <button
+                          type="button"
+                          class="pin-scope-toggle"
+                          :aria-expanded="pinDraft.scopeExpanded"
+                          @click="pinDraft.scopeExpanded = !pinDraft.scopeExpanded"
+                        >
+                          <span class="pin-scope-lead">
+                            <UIcon
+                              :name="icons.sliders"
                               class="k-icon-13 k-icon-muted"
                               aria-hidden="true"
                             />
-                            <span>{{ te('fieldSummary') }}</span>
-                          </label>
-                          <UTextarea
-                            id="pin-summary-input"
-                            v-model="pinDraft.summary"
-                            :rows="2"
-                            autoresize
-                            :maxrows="3"
-                            :maxlength="ENTRY_SUMMARY_MAX"
-                            :disabled="quickBusy"
-                            :placeholder="te('pinSummaryPlaceholder')"
-                            class="w-full"
-                          />
-                        </div>
-
-                        <div v-if="pinDraft.bootMode !== 'none'" class="k-disclosure">
-                          <button
-                            type="button"
-                            class="pin-scope-toggle"
-                            :aria-expanded="pinDraft.scopeExpanded"
-                            @click="pinDraft.scopeExpanded = !pinDraft.scopeExpanded"
-                          >
-                            <span class="pin-scope-lead">
-                              <UIcon
-                                :name="icons.sliders"
-                                class="k-icon-13 k-icon-muted"
-                                aria-hidden="true"
-                              />
-                              <span>{{ te('confirmScope') }}</span>
-                            </span>
-                            <UIcon
-                              :name="
-                                pinDraft.scopeExpanded ? icons.chevronDown : icons.chevronRight
-                              "
-                              class="k-icon-14 k-icon-muted"
-                              aria-hidden="true"
-                            />
-                          </button>
-                          <div
-                            v-if="pinDraft.scopeExpanded"
-                            class="k-disclosure-body pin-scope-body"
-                          >
-                            <SceneScopePicker
-                              v-model="pinDraft.scope"
-                              :facets="facets"
-                              :disabled="quickBusy"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div class="k-popover-foot">
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          :disabled="quickBusy"
-                          @click="pinPopoverOpen = false"
-                        >
-                          {{ t('common.cancel') }}
-                        </UButton>
-                        <UButton
-                          size="xs"
-                          :icon="icons.check"
-                          :loading="quickBusy"
-                          :disabled="!pinDraftDirty"
-                          @click="applyPinDraft"
-                        >
-                          {{ te('saveSettings') }}
-                        </UButton>
-                      </div>
-                    </div>
-                  </template>
-                </UPopover>
-
-                <UPopover
-                  v-model:open="scopePopoverOpen"
-                  :dismissible="!quickBusy"
-                  :content="{
-                    align: 'start',
-                    sideOffset: 6,
-                    ...headerPopovers.contentHandlers('scope'),
-                  }"
-                >
-                  <button
-                    ref="scopeTriggerRef"
-                    type="button"
-                    class="inline-chip"
-                    :disabled="quickBusy"
-                    :aria-expanded="scopePopoverOpen"
-                    :title="scopeTooltip"
-                  >
-                    <UIcon
-                      :name="scopeTags.length ? icons.sliders : icons.globe"
-                      class="k-icon-12 k-icon-muted"
-                      aria-hidden="true"
-                    />
-                    <span class="k-truncate">{{ inlineScopeDisplay.text }}</span>
-                    <span
-                      v-if="inlineScopeDisplay.overflow > 0"
-                      class="shrink-0 text-muted tabular-nums"
-                    >
-                      +{{ inlineScopeDisplay.overflow }}
-                    </span>
-                    <UIcon
-                      :name="icons.chevronDown"
-                      class="k-icon-12 inline-chip-caret"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <template #content>
-                    <div class="k-popover">
-                      <div class="k-popover-head">
-                        <span class="pin-popover-title">
+                            <span>{{ te('confirmScope') }}</span>
+                          </span>
                           <UIcon
-                            :name="icons.sliders"
+                            :name="pinDraft.scopeExpanded ? icons.chevronDown : icons.chevronRight"
                             class="k-icon-14 k-icon-muted"
                             aria-hidden="true"
                           />
-                          <span>{{ t('memories.create.fieldScope') }}</span>
-                        </span>
-                        <span class="text-xs text-muted">
-                          {{ scopeDraftCount ? te('scopeScoped') : t('memories.scope.global') }}
-                        </span>
-                      </div>
-                      <div class="k-popover-body">
-                        <SceneScopePicker
-                          v-model="scopeDraft"
-                          :facets="facets"
-                          :disabled="quickBusy"
-                        />
-                        <NoteLine v-if="scopeDraftWarnings.length" tone="warning" flush>
-                          {{ joinWarn(scopeDraftWarnings) }}
-                        </NoteLine>
-                      </div>
-                      <div class="k-popover-foot">
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          :disabled="quickBusy"
-                          @click="scopePopoverOpen = false"
-                        >
-                          {{ t('common.cancel') }}
-                        </UButton>
-                        <UButton
-                          size="xs"
-                          :icon="icons.check"
-                          :loading="quickBusy"
-                          :disabled="!scopeDraftDirty"
-                          @click="applyScopeDraft"
-                        >
-                          {{ te('saveScope') }}
-                        </UButton>
+                        </button>
+                        <div v-if="pinDraft.scopeExpanded" class="k-disclosure-body pin-scope-body">
+                          <SceneScopePicker
+                            v-model="pinDraft.scope"
+                            :facets="facets"
+                            :disabled="quickBusy"
+                          />
+                        </div>
                       </div>
                     </div>
-                  </template>
-                </UPopover>
-              </template>
+
+                    <div class="k-popover-foot">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        :disabled="quickBusy"
+                        @click="pinPopoverOpen = false"
+                      >
+                        {{ t('common.cancel') }}
+                      </UButton>
+                      <UButton
+                        size="xs"
+                        :icon="icons.check"
+                        :loading="quickBusy"
+                        :disabled="!pinDraftDirty"
+                        @click="applyPinDraft"
+                      >
+                        {{ te('saveSettings') }}
+                      </UButton>
+                    </div>
+                  </div>
+                </template>
+              </UPopover>
+              <span
+                v-else-if="isDeleted && entry.kind === 'entry'"
+                class="k-inline-chip is-readonly"
+                :title="bootModeLabels[entryBootMode]"
+              >
+                <span
+                  v-if="entryBootMode === 'full'"
+                  class="rail-swatch solid"
+                  aria-hidden="true"
+                />
+                <span
+                  v-else-if="entryBootMode === 'index'"
+                  class="rail-swatch index"
+                  aria-hidden="true"
+                />
+                <UIcon
+                  v-else
+                  :name="icons.bookOpen"
+                  class="k-icon-12 k-icon-muted"
+                  aria-hidden="true"
+                />
+                <span>{{ bootModeLabels[entryBootMode] }}</span>
+              </span>
+
+              <UPopover
+                v-if="!isDeleted"
+                v-model:open="scopePopoverOpen"
+                :dismissible="!quickBusy"
+                :content="{
+                  align: 'start',
+                  sideOffset: 6,
+                  ...headerPopovers.contentHandlers('scope'),
+                }"
+              >
+                <button
+                  ref="scopeTriggerRef"
+                  type="button"
+                  class="k-inline-chip"
+                  :disabled="quickBusy"
+                  :aria-expanded="scopePopoverOpen"
+                  :title="scopeTooltip"
+                >
+                  <UIcon
+                    :name="scopeTags.length ? icons.sliders : icons.globe"
+                    class="k-icon-12 k-icon-muted"
+                    aria-hidden="true"
+                  />
+                  <span class="k-truncate">{{ inlineScopeDisplay.text }}</span>
+                  <span
+                    v-if="inlineScopeDisplay.overflow > 0"
+                    class="shrink-0 text-muted tabular-nums"
+                  >
+                    +{{ inlineScopeDisplay.overflow }}
+                  </span>
+                  <UIcon
+                    :name="icons.chevronDown"
+                    class="k-icon-12 k-inline-chip-caret"
+                    aria-hidden="true"
+                  />
+                </button>
+                <template #content>
+                  <div class="k-popover">
+                    <div class="k-popover-head">
+                      <span class="pin-popover-title">
+                        <UIcon
+                          :name="icons.sliders"
+                          class="k-icon-14 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span>{{ t('memories.create.fieldScope') }}</span>
+                      </span>
+                      <span class="text-xs text-muted">
+                        {{ scopeDraftCount ? te('scopeScoped') : t('memories.scope.global') }}
+                      </span>
+                    </div>
+                    <div class="k-popover-body">
+                      <SceneScopePicker
+                        v-model="scopeDraft"
+                        :facets="facets"
+                        :disabled="quickBusy"
+                      />
+                      <NoteLine v-if="scopeDraftWarnings.length" tone="warning" flush>
+                        {{ joinWarn(scopeDraftWarnings) }}
+                      </NoteLine>
+                    </div>
+                    <div class="k-popover-foot">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        :disabled="quickBusy"
+                        @click="scopePopoverOpen = false"
+                      >
+                        {{ t('common.cancel') }}
+                      </UButton>
+                      <UButton
+                        size="xs"
+                        :icon="icons.check"
+                        :loading="quickBusy"
+                        :disabled="!scopeDraftDirty"
+                        @click="applyScopeDraft"
+                      >
+                        {{ te('saveScope') }}
+                      </UButton>
+                    </div>
+                  </div>
+                </template>
+              </UPopover>
+              <span
+                v-else
+                class="k-inline-chip is-readonly"
+                :title="scopeTooltip"
+                :aria-label="scopeTooltip"
+              >
+                <UIcon
+                  :name="scopeTags.length ? icons.sliders : icons.globe"
+                  class="k-icon-12 k-icon-muted"
+                  aria-hidden="true"
+                />
+                <span class="k-truncate">{{ inlineScopeDisplay.text }}</span>
+                <span
+                  v-if="inlineScopeDisplay.overflow > 0"
+                  class="shrink-0 text-muted tabular-nums"
+                >
+                  +{{ inlineScopeDisplay.overflow }}
+                </span>
+              </span>
 
               <span class="tabular-nums">{{ versionText }}</span>
               <button
                 type="button"
-                class="status-copy-id"
+                class="k-status-copy-id"
                 :title="shortIdTitle"
                 :aria-label="shortIdAria"
                 @click="copyShortId"
               >
-                <span class="status-id-prefix">{{ te('idPrefix') }}</span>
-                <code class="status-id-code font-mono">{{ entry.shortId }}</code>
+                <span class="k-status-id-prefix">{{ te('idPrefix') }}</span>
+                <code class="k-status-id-code font-mono">{{ entry.shortId }}</code>
                 <UIcon
                   :name="shortIdCopied ? icons.check : icons.copy"
                   class="k-icon-12"
@@ -1778,7 +1834,7 @@ defineExpose({
                 approxChars(entry.content.length + entry.title.length)
               }}</span>
               <RouterLink
-                v-if="pendingSuggestionCount > 0"
+                v-if="!isDeleted && pendingSuggestionCount > 0"
                 :to="{ name: 'organize', query: { entry: entry.shortId } }"
                 class="text-primary status-history-link"
               >
@@ -1801,84 +1857,98 @@ defineExpose({
             </div>
           </div>
 
-          <div class="head-actions">
-            <MemoryEpisodeActions
-              v-if="!isDeleted && entry.kind === 'episode' && detailQuery.data.value"
-              ref="episodeActionsRef"
-              :detail="detailQuery.data.value"
-              :has-chat-model="hasChatModel"
-              :disabled="quickBusy"
-              :promoting="quickBusy"
-              @promote="promoteEpisode"
-              @changed="emit('changed', $event)"
-            />
-            <UButton
-              v-if="!isDeleted"
-              size="sm"
-              :variant="entry.kind === 'episode' ? 'outline' : 'solid'"
-              :icon="icons.edit"
-              :disabled="quickBusy"
-              @click="startEditing"
-            >
-              {{ te('viewEdit') }}
-            </UButton>
-            <UDropdownMenu
-              v-if="!isDeleted && entry.kind === 'entry'"
-              :items="organizeMenuItems"
-              :content="{ align: 'end' }"
-              :ui="{ content: 'min-w-44' }"
-            >
+          <div class="head-controls">
+            <div class="head-actions">
+              <UButton
+                v-if="!isDeleted"
+                size="sm"
+                :icon="icons.edit"
+                :disabled="quickBusy"
+                @click="startEditing"
+              >
+                {{ te('viewEdit') }}
+              </UButton>
+              <UButton
+                v-else
+                size="sm"
+                :icon="icons.undelete"
+                :loading="restoring"
+                @click="restoreFromTrash"
+              >
+                {{ te('recover') }}
+              </UButton>
+              <UButton
+                v-if="!isDeleted && entry.kind === 'episode'"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :icon="icons.promote"
+                :loading="promoting"
+                :disabled="quickBusy"
+                @click="promoteEpisode"
+              >
+                {{ te('promoteEpisode') }}
+              </UButton>
+              <UDropdownMenu
+                v-if="!isDeleted && entry.kind === 'entry'"
+                :items="organizeMenuItems"
+                :content="{ align: 'end' }"
+                :ui="{ content: 'min-w-44' }"
+              >
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  :icon="icons.tidy"
+                  :trailing-icon="icons.chevronDown"
+                  :disabled="quickBusy"
+                  :title="organizeTitle"
+                >
+                  {{ te('organize') }}
+                </UButton>
+              </UDropdownMenu>
+              <MemoryEpisodeActions
+                v-else-if="!isDeleted && entry.kind === 'episode' && detail"
+                :detail="detail"
+                :has-chat-model="hasChatModel"
+                :has-embedding-model="hasEmbeddingModel"
+                :disabled="quickBusy"
+                :include-promote="false"
+                @promote="promoteEpisode"
+                @changed="emit('changed', $event)"
+              />
               <UButton
                 size="sm"
                 color="neutral"
                 variant="outline"
-                :icon="icons.tidy"
-                :trailing-icon="icons.chevronDown"
-                :disabled="quickBusy"
-                :title="organizeTitle"
+                :icon="icons.history"
+                @click="openHistory()"
               >
-                {{ te('organize') }}
+                {{ te('history') }}
               </UButton>
-            </UDropdownMenu>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.history"
-              @click="openHistory()"
-            >
-              {{ te('history') }}
-            </UButton>
-            <UButton
-              v-if="!showBack"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="fullscreen ? icons.minimize : icons.maximize"
-              class="desktop-fullscreen-btn"
-              @click="emit('toggleFullscreen')"
-            >
-              {{ fullscreenLabel }}
-            </UButton>
-            <UButton
-              v-if="isDeleted"
-              size="sm"
-              :icon="icons.undelete"
-              :loading="restoring"
-              @click="restoreFromTrash"
-            >
-              {{ te('recover') }}
-            </UButton>
-            <UButton
-              size="sm"
-              color="error"
-              variant="outline"
-              :icon="icons.remove"
-              :disabled="quickBusy"
-              @click="((deleteModal = isDeleted ? 'permanent' : 'soft'), (deleteError = null))"
-            >
-              {{ isDeleted ? te('deletePermanent') : t('common.delete') }}
-            </UButton>
+              <UButton
+                size="sm"
+                color="error"
+                variant="outline"
+                :icon="icons.remove"
+                :disabled="quickBusy"
+                @click="((deleteModal = isDeleted ? 'permanent' : 'soft'), (deleteError = null))"
+              >
+                {{ isDeleted ? te('deletePermanent') : t('common.delete') }}
+              </UButton>
+            </div>
+            <div v-if="!showBack" class="head-view-row">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="fullscreen ? icons.minimize : icons.maximize"
+                class="desktop-fullscreen-btn"
+                @click="emit('toggleFullscreen')"
+              >
+                {{ fullscreenLabel }}
+              </UButton>
+            </div>
           </div>
         </div>
       </header>
@@ -1890,7 +1960,7 @@ defineExpose({
       >
         <ReadFailureNote v-if="detailQuery.isError.value" :query="detailQuery" />
 
-        <NoteLine v-if="expiredNow" tone="warning">
+        <NoteLine v-if="!isDeleted && expiredNow" tone="warning">
           {{ te('expiredNotice', { time: formatShort(entry.validTo!) }) }}
         </NoteLine>
 
@@ -2063,14 +2133,80 @@ defineExpose({
                 </div>
 
                 <UFormField :label="t('memories.create.fieldScope')">
+                  <template #label>
+                    <span class="field-label">
+                      <UIcon
+                        :name="icons.sliders"
+                        class="k-icon-13 k-icon-muted"
+                        aria-hidden="true"
+                      />
+                      <span>{{ t('memories.create.fieldScope') }}</span>
+                    </span>
+                  </template>
                   <SceneScopePicker v-model="scope" :facets="facets" />
                 </UFormField>
 
-                <div class="grid gap-3 sm:grid-cols-2">
+                <template v-if="entry.kind === 'episode'">
                   <UFormField :label="disclosureOptionalLabel">
+                    <template #label>
+                      <span class="field-label">
+                        <UIcon
+                          :name="icons.trigger"
+                          class="k-icon-13 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span>{{ disclosureOptionalLabel }}</span>
+                      </span>
+                    </template>
+                    <EpisodeSignalsEditor v-model="form.disclosure" :disabled="saving" />
+                  </UFormField>
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <UFormField :label="t('memories.create.fieldValidToOptional')">
+                      <template #label>
+                        <span class="field-label">
+                          <UIcon
+                            :name="icons.clock"
+                            class="k-icon-13 k-icon-muted"
+                            aria-hidden="true"
+                          />
+                          <span>{{ t('memories.create.fieldValidToOptional') }}</span>
+                        </span>
+                      </template>
+                      <UInput
+                        v-model="form.validTo"
+                        type="datetime-local"
+                        :min="minValidTo"
+                        class="w-full"
+                        @focus="minValidTo = earliestValidTo()"
+                      />
+                    </UFormField>
+                  </div>
+                </template>
+                <div v-else class="grid gap-3 sm:grid-cols-2">
+                  <UFormField :label="disclosureOptionalLabel">
+                    <template #label>
+                      <span class="field-label">
+                        <UIcon
+                          :name="icons.trigger"
+                          class="k-icon-13 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span>{{ disclosureOptionalLabel }}</span>
+                      </span>
+                    </template>
                     <UInput v-model="form.disclosure" :maxlength="DISCLOSURE_MAX" class="w-full" />
                   </UFormField>
                   <UFormField :label="t('memories.create.fieldValidToOptional')">
+                    <template #label>
+                      <span class="field-label">
+                        <UIcon
+                          :name="icons.clock"
+                          class="k-icon-13 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span>{{ t('memories.create.fieldValidToOptional') }}</span>
+                      </span>
+                    </template>
                     <UInput
                       v-model="form.validTo"
                       type="datetime-local"
@@ -2238,6 +2374,14 @@ defineExpose({
             :style="hasSideRail ? readLayoutStyle : undefined"
           >
             <div class="read-main">
+              <NoteLine
+                v-if="trashRetentionNotice"
+                :tone="trashRetentionNotice.tone"
+                :icon="icons.remove"
+              >
+                {{ trashRetentionNotice.text }}
+              </NoteLine>
+
               <MemoryReadMeta
                 :entry="entry"
                 :is-phone="isPhone"
@@ -2298,32 +2442,8 @@ defineExpose({
                 @missing-credential="openMissingCredential"
               />
 
-              <!-- 窄容器下在正文下方纵向呈现近期演进与双链 -->
-              <div class="read-below-only">
-                <details v-if="recentHistory.length" class="k-disclosure recent-evolution">
-                  <summary class="evolution-summary">
-                    <span class="evolution-title">
-                      <UIcon
-                        :name="icons.chevronRight"
-                        class="k-icon-14 k-icon-muted evolution-chevron"
-                        aria-hidden="true"
-                      />
-                      <UIcon
-                        :name="icons.history"
-                        class="k-icon-14 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ te('recentEvolutionCount', { count: recentHistory.length }) }}</span>
-                    </span>
-                  </summary>
-                  <MemoryEvolutionList
-                    :items="recentHistory"
-                    :titles="resolvedTitles"
-                    @open-history="openHistory"
-                    @open-entry="emit('open', $event)"
-                  />
-                </details>
-
+              <!-- 窄容器下在正文下方纵向呈现双链 -->
+              <div v-if="hasLinks" class="read-below-only">
                 <EntryLinksPanel
                   :outbound-links="detail?.outboundLinks ?? []"
                   :backlinks="detail?.backlinks ?? []"
@@ -2353,73 +2473,6 @@ defineExpose({
                   :titles="resolvedTitles"
                   @open="(sid) => emit('open', sid)"
                 />
-
-                <section
-                  v-if="railHistory.length"
-                  :class="railHistoryOnly ? 'rail-section' : 'k-disclosure rail-history-disclosure'"
-                >
-                  <div v-if="railHistoryOnly" class="rail-heading-row">
-                    <h2 class="k-rail-heading">
-                      <UIcon
-                        :name="icons.history"
-                        class="k-icon-13 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ te('recentEvolution') }}</span>
-                      <span class="k-count">{{ railHistory.length }}</span>
-                    </h2>
-                    <button
-                      type="button"
-                      class="text-primary rail-more-link"
-                      @click="openHistory()"
-                    >
-                      {{ te('allHistory') }}
-                    </button>
-                  </div>
-                  <div v-else class="rail-disclosure-head">
-                    <button
-                      type="button"
-                      class="rail-disclosure-toggle"
-                      :aria-expanded="railHistoryExpanded"
-                      :aria-controls="railHistoryListId"
-                      @click="railHistoryExpanded = !railHistoryExpanded"
-                    >
-                      <UIcon
-                        :name="icons.chevronRight"
-                        class="k-icon-13 k-icon-muted rail-disclosure-chevron"
-                        :class="{ 'is-open': railHistoryExpanded }"
-                        aria-hidden="true"
-                      />
-                      <UIcon
-                        :name="icons.history"
-                        class="k-icon-13 k-icon-muted"
-                        aria-hidden="true"
-                      />
-                      <span>{{ te('recentEvolution') }}</span>
-                      <span class="k-count">{{ railHistory.length }}</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="text-primary rail-more-link"
-                      @click="openHistory()"
-                    >
-                      {{ te('allHistory') }}
-                    </button>
-                  </div>
-                  <div
-                    v-if="railHistoryOnly || railHistoryExpanded"
-                    :class="{ 'k-disclosure-body rail-disclosure-body': !railHistoryOnly }"
-                  >
-                    <MemoryEvolutionList
-                      :list-id="railHistoryListId"
-                      :items="railHistory"
-                      :titles="resolvedTitles"
-                      compact
-                      @open-history="openHistory"
-                      @open-entry="emit('open', $event)"
-                    />
-                  </div>
-                </section>
               </div>
             </aside>
           </div>
@@ -2474,9 +2527,6 @@ defineExpose({
 .editor-pane {
   --canvas-max: 1320px;
 }
-.editor-pane.is-single-col {
-  --canvas-max: 880px;
-}
 .editor-pane.is-editing {
   --canvas-max: 840px;
 }
@@ -2488,36 +2538,11 @@ defineExpose({
   align-items: center;
   gap: 6px;
 }
-.inline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 15rem;
-  height: 22px;
-  padding: 0 7px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--ui-text-toned);
-  cursor: pointer;
-}
-.inline-chip:hover:not(:disabled) {
-  border-color: var(--ui-rule);
-  background: var(--ui-bg-muted);
+.k-inline-chip.is-index {
   color: var(--ui-text-highlighted);
 }
-.inline-chip.is-pinned {
-  border-color: var(--ui-rule);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip.is-index {
-  border-color: var(--ui-border-accented);
-  color: var(--ui-text-highlighted);
-}
-.inline-chip-caret {
-  color: var(--ui-text-dimmed);
+.editor-head {
+  container-type: inline-size;
 }
 .editor-head.is-edit-bar {
   padding: 6px 28px;
@@ -2606,32 +2631,6 @@ defineExpose({
   font-size: 12px;
   cursor: pointer;
 }
-.status-copy-id {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  margin-inline: -6px;
-  padding: 0 5px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--ui-text-dimmed);
-  cursor: pointer;
-}
-.status-copy-id:hover {
-  border-color: var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-highlighted);
-}
-.status-id-prefix {
-  color: var(--ui-text-dimmed);
-}
-.status-id-code {
-  font-size: 12px;
-  letter-spacing: 0.01em;
-}
 .rail-swatch {
   display: inline-block;
   flex: none;
@@ -2712,11 +2711,37 @@ defineExpose({
 .pin-scope-body {
   padding: 10px;
 }
+.head-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
 .head-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.head-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.head-view-row .desktop-fullscreen-btn {
+  margin-right: -6px;
+  color: var(--ui-text-muted);
+}
+@container (max-width: 760px) {
+  .head-controls {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
 }
 .editor-scroll {
   container-type: inline-size;
@@ -2918,6 +2943,9 @@ defineExpose({
   .k-read-layout.has-rail .read-below-only {
     display: none;
   }
+  .k-read-layout:not(.has-rail) .read-main {
+    max-width: 820px;
+  }
 }
 .rail-scroll {
   flex: 1;
@@ -2932,58 +2960,6 @@ defineExpose({
 .rail-scroll > * {
   flex-shrink: 0;
 }
-.rail-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.rail-disclosure-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-}
-.rail-disclosure-toggle {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  text-align: left;
-  cursor: pointer;
-}
-.rail-disclosure-chevron {
-  transition: transform 0.12s ease;
-}
-.rail-disclosure-chevron.is-open {
-  transform: rotate(90deg);
-}
-.rail-disclosure-body {
-  padding: 2px 10px 6px;
-}
-.rail-heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--ui-rule);
-}
-.rail-heading-row .k-rail-heading {
-  width: auto;
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-.rail-more-link {
-  flex: none;
-  white-space: nowrap;
-  font-size: 12px;
-  cursor: pointer;
-}
 .summary-block {
   margin-bottom: 18px;
 }
@@ -2995,23 +2971,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 600;
   color: var(--ui-text-muted);
-}
-.recent-evolution {
-  margin-top: 24px;
-}
-.evolution-summary {
-  font-size: 13px;
-}
-.evolution-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.evolution-chevron {
-  transition: transform 0.12s ease;
-}
-.recent-evolution[open] .evolution-chevron {
-  transform: rotate(90deg);
 }
 .edit-toolbar {
   display: flex;
@@ -3088,6 +3047,7 @@ defineExpose({
   .head-status-line {
     gap: 4px 8px;
   }
+  .editor-head .head-controls,
   .editor-head .head-actions {
     display: none;
   }
@@ -3116,17 +3076,6 @@ defineExpose({
   .source-input :deep(textarea) {
     font-size: 16px;
   }
-  .inline-chip {
-    max-width: 11.5rem;
-    height: auto;
-    min-height: 32px;
-    padding: 4px 8px;
-  }
-  .status-copy-id {
-    height: auto;
-    min-height: 28px;
-    margin-inline: 0;
-  }
   .status-history-link {
     min-height: 28px;
   }
@@ -3135,28 +3084,10 @@ defineExpose({
   .mobile-bar-btn {
     min-height: 36px;
   }
-  .inline-chip {
-    height: auto;
-    min-height: 36px;
-    padding: 4px 9px;
-  }
-  .status-copy-id {
-    height: auto;
-    min-height: 36px;
-    margin-inline: 0;
-  }
   .status-history-link,
   .attrs-toggle,
-  .pin-scope-toggle,
-  .evolution-summary,
-  .rail-disclosure-toggle {
+  .pin-scope-toggle {
     min-height: 36px;
-  }
-  .rail-more-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    padding-inline: 4px;
   }
 }
 </style>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { EntryDetailResponse } from '@kioku/contracts'
+import { parseEpisodeSignals, type EntryDetailResponse } from '@kioku/contracts'
 import { computed, ref, useId, watch } from 'vue'
 
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { envDisplayName } from '../labels'
 import { runtimeName } from '../runtimes'
-import { formatRelative, formatTime } from '../time'
+import { formatRelative, formatShort, formatTime } from '../time'
 import PropertyList, { type Property } from './ui/PropertyList.vue'
 import TopicTagList from './ui/TopicTagList.vue'
 import WikiText from './ui/WikiText.vue'
@@ -43,14 +43,33 @@ const mobilePanelId = useId()
 const hasTopics = computed(() => props.entry.topics.length > 0)
 const hasScalars = computed(() => Boolean(props.entry.validTo || props.entry.verifiedAt))
 const hasDisclosure = computed(() => Boolean(props.entry.disclosure?.trim()))
-const showScopeRow = computed(() => props.entry.kind === 'episode' || isDeleted.value)
-const hasDesktopMeta = computed(
-  () => hasTopics.value || hasScalars.value || showScopeRow.value || hasDisclosure.value,
-)
+const hasDesktopMeta = computed(() => hasTopics.value || hasScalars.value || hasDisclosure.value)
 
 const disclosureLabel = computed(() =>
   props.entry.kind === 'episode' ? te('fieldSignals') : te('fieldRecallCue'),
 )
+
+const signalGroups = computed(() => {
+  if (props.entry.kind !== 'episode' || !hasDisclosure.value) return []
+  const parsed = parseEpisodeSignals(props.entry.disclosure)
+  const sep = te('semicolonSep')
+  const groups: { key: 'directives' | 'facts'; label: string; text: string }[] = []
+  if (parsed.directives.length) {
+    groups.push({
+      key: 'directives',
+      label: te('signalPreferences'),
+      text: parsed.directives.join(sep),
+    })
+  }
+  if (parsed.facts.length) {
+    groups.push({
+      key: 'facts',
+      label: te('signalFacts'),
+      text: parsed.facts.join(sep),
+    })
+  }
+  return groups
+})
 
 const scopeKvItems = computed(() => {
   const e = props.entry
@@ -96,6 +115,8 @@ watch(
   },
 )
 
+const showMobileScope = computed(() => isDeleted.value && scopeKvItems.value.length > 0)
+
 const hasMobileFoldableMeta = computed(() =>
   Boolean(
     props.entry.topics.length > 3 ||
@@ -103,7 +124,7 @@ const hasMobileFoldableMeta = computed(() =>
     props.latestChangeText ||
     props.entry.validTo ||
     props.entry.verifiedAt ||
-    (showScopeRow.value && scopeKvItems.value.length > 0),
+    showMobileScope.value,
   ),
 )
 
@@ -116,7 +137,7 @@ const mobileMetaFoldHint = computed(() => {
   if (props.latestChangeText) parts.push(te('latestChange'))
   if (props.entry.validTo) parts.push(te('fieldValidTo'))
   if (props.entry.verifiedAt) parts.push(te('verified'))
-  if (showScopeRow.value && scopeKvItems.value.length > 0) {
+  if (showMobileScope.value) {
     parts.push(t('memories.create.fieldScope'))
   }
   return parts.join(' · ')
@@ -125,7 +146,7 @@ const mobileMetaFoldHint = computed(() => {
 const mobileMetaProperties = computed<Property[]>(() => {
   const e = props.entry
   const list: Property[] = []
-  if (showScopeRow.value) {
+  if (showMobileScope.value) {
     list.push({ key: 'scope', label: te('metaScope'), icon: icons.sliders })
   }
   if (hasTopics.value) {
@@ -179,10 +200,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
         class="mobile-meta-panel"
       >
         <template #scope>
-          <span v-if="!scopeKvItems.length" class="text-muted">{{
-            t('memories.scope.global')
-          }}</span>
-          <span v-else class="meta-kv-row">
+          <span class="meta-kv-row">
             <template v-for="(item, idx) in scopeKvItems" :key="item.key">
               <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
               <span class="k-meta-kv" :title="`${item.label} ${item.value}`">
@@ -200,7 +218,15 @@ const mobileMetaProperties = computed<Property[]>(() => {
         <template #topics>
           <TopicTagList :topics="entry.topics" />
         </template>
-        <template #disclosure>{{ entry.disclosure }}</template>
+        <template #disclosure>
+          <div v-if="signalGroups.length" class="signal-groups">
+            <div v-for="group in signalGroups" :key="group.key" class="signal-group">
+              <span class="signal-kind">{{ group.label }}</span>
+              <span class="signal-text">{{ group.text }}</span>
+            </div>
+          </div>
+          <template v-else>{{ entry.disclosure }}</template>
+        </template>
         <template #latestChange>
           <WikiText
             v-if="latestChangeText"
@@ -211,25 +237,26 @@ const mobileMetaProperties = computed<Property[]>(() => {
           />
         </template>
         <template #validTo>
-          <span :class="{ 'text-warning': expiredNow }">{{
-            entry.validTo ? formatTime(entry.validTo) : ''
-          }}</span>
+          <span
+            class="tabular-nums"
+            :class="{ 'text-warning': expiredNow }"
+            :title="entry.validTo ? formatTime(entry.validTo) : undefined"
+            >{{ entry.validTo ? formatShort(entry.validTo, now) : '' }}</span
+          >
         </template>
         <template #verifiedAt>
-          <span :title="entry.verifiedAt ? formatTime(entry.verifiedAt) : undefined">{{
-            entry.verifiedAt ? formatRelative(entry.verifiedAt, now) : ''
-          }}</span>
+          <span
+            class="tabular-nums"
+            :title="entry.verifiedAt ? formatTime(entry.verifiedAt) : undefined"
+            >{{ entry.verifiedAt ? formatRelative(entry.verifiedAt, now) : '' }}</span
+          >
         </template>
       </PropertyList>
     </div>
   </template>
 
   <section v-else-if="hasDesktopMeta" class="read-meta-bar" :aria-label="te('metaDetails')">
-    <div
-      v-if="hasTopics || hasScalars"
-      class="meta-top-row"
-      :class="{ 'is-scalars-only': !hasTopics }"
-    >
+    <div v-if="hasTopics || hasScalars" class="meta-top-row">
       <div v-if="hasTopics" class="meta-topics">
         <span class="meta-label">
           <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
@@ -238,14 +265,20 @@ const mobileMetaProperties = computed<Property[]>(() => {
         <TopicTagList :topics="entry.topics" />
       </div>
 
+      <span v-if="hasTopics && hasScalars" class="k-meta-sep" aria-hidden="true" />
+
       <div v-if="hasScalars" class="meta-scalars">
         <span v-if="entry.validTo" class="k-meta-kv">
           <span class="k-meta-kv-key">
             <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
             <span>{{ te('fieldValidTo') }}</span>
           </span>
-          <span class="k-meta-kv-val tabular-nums" :class="{ 'text-warning': expiredNow }">
-            {{ formatTime(entry.validTo) }}
+          <span
+            class="k-meta-kv-val tabular-nums"
+            :class="{ 'text-warning': expiredNow }"
+            :title="formatTime(entry.validTo)"
+          >
+            {{ formatShort(entry.validTo, now) }}
           </span>
         </span>
         <span v-if="entry.validTo && entry.verifiedAt" class="k-meta-sep" aria-hidden="true" />
@@ -261,38 +294,18 @@ const mobileMetaProperties = computed<Property[]>(() => {
       </div>
     </div>
 
-    <div v-if="showScopeRow" class="meta-row meta-scope-row">
-      <span class="meta-label">
-        <UIcon :name="icons.sliders" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-        <span>{{ te('metaScope') }}</span>
-      </span>
-      <div class="meta-row-value">
-        <span v-if="!scopeKvItems.length" class="meta-scope-global">{{
-          t('memories.scope.global')
-        }}</span>
-        <div v-else class="meta-kv-row">
-          <template v-for="(item, idx) in scopeKvItems" :key="item.key">
-            <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
-            <span class="k-meta-kv" :title="`${item.label} ${item.value}`">
-              <span class="k-meta-kv-key">
-                <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
-                <span>{{ item.label }}</span>
-              </span>
-              <span class="k-meta-kv-val" :class="{ 'font-mono': item.mono }">{{
-                item.value
-              }}</span>
-            </span>
-          </template>
-        </div>
-      </div>
-    </div>
-
     <div v-if="hasDisclosure" class="meta-row meta-disclosure-row">
       <span class="meta-label">
         <UIcon :name="icons.trigger" class="k-icon-12 k-icon-muted" aria-hidden="true" />
         <span>{{ disclosureLabel }}</span>
       </span>
-      <p class="meta-disclosure-text">{{ entry.disclosure }}</p>
+      <div v-if="signalGroups.length" class="signal-groups">
+        <div v-for="group in signalGroups" :key="group.key" class="signal-group">
+          <span class="signal-kind">{{ group.label }}</span>
+          <span class="signal-text">{{ group.text }}</span>
+        </div>
+      </div>
+      <p v-else class="meta-disclosure-text">{{ entry.disclosure }}</p>
     </div>
   </section>
 </template>
@@ -301,25 +314,22 @@ const mobileMetaProperties = computed<Property[]>(() => {
 .read-meta-bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding-bottom: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--ui-border);
 }
 .meta-top-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
-  min-width: 0;
-}
-.meta-top-row.is-scalars-only {
+  align-items: center;
   justify-content: flex-start;
+  gap: 6px 10px;
+  min-width: 0;
 }
 .meta-topics {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
@@ -351,15 +361,6 @@ const mobileMetaProperties = computed<Property[]>(() => {
 .meta-label :deep([class*='k-icon']) {
   align-self: center;
 }
-.meta-row-value {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.meta-scope-global {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
 .meta-kv-row {
   display: flex;
   flex-wrap: wrap;
@@ -367,6 +368,37 @@ const mobileMetaProperties = computed<Property[]>(() => {
   gap: 4px 8px;
   min-width: 0;
   max-width: 100%;
+}
+.signal-groups {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.signal-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.signal-kind {
+  flex: none;
+  padding: 1px 7px;
+  border: 0;
+  background: var(--ui-bg-elevated);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-toned);
+  white-space: nowrap;
+}
+.signal-text {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
 }
 .meta-disclosure-text {
   flex: 1 1 0;

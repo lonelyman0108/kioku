@@ -1,11 +1,27 @@
+<script lang="ts">
+import type { EntryListItem, EntryTab, PinnedGroup } from '@kioku/contracts'
+
+export type EpisodeBatchAction = 'organize' | 'mark_checked' | 'trash'
+export type MemoryBatchAction = 'tidy' | 'cross_memory' | EpisodeBatchAction
+
+export function sortMemoryListItems(
+  items: readonly EntryListItem[],
+  options: { tab: EntryTab; pinnedGroup: PinnedGroup | null; search: string },
+): readonly EntryListItem[] {
+  if (options.tab === 'pinned' && options.pinnedGroup === 'global_full' && !options.search.trim()) {
+    return [...items].sort(
+      (a, b) => (b.charCount ?? 0) + b.title.length - ((a.charCount ?? 0) + a.title.length),
+    )
+  }
+  return items
+}
+</script>
+
 <script setup lang="ts">
 import type {
   EntryFacetsSummary,
-  EntryListItem,
-  EntryTab,
   EntryTabCounts,
   EpisodeState,
-  PinnedGroup,
   ProjectScope,
 } from '@kioku/contracts'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -22,9 +38,6 @@ import RuntimeIcon from './RuntimeIcon.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ListFilterBar from './ui/ListFilterBar.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
-
-export type EpisodeBatchAction = 'organize' | 'mark_checked' | 'trash'
-export type MemoryBatchAction = 'tidy' | 'cross_memory' | EpisodeBatchAction
 
 const GLOBAL_FULL_CHAR_CAP = 3_500
 
@@ -197,14 +210,13 @@ function removeFilter(key: ActiveFilterPill['key']) {
   else emit('update:realm', null)
 }
 
-const entryBootChars = (item: EntryListItem) => (item.charCount ?? 0) + item.title.length
-
-const displayItems = computed<readonly EntryListItem[]>(() => {
-  if (props.tab === 'pinned' && props.pinnedGroup === 'global_full' && !props.search.trim()) {
-    return [...props.items].sort((a, b) => entryBootChars(b) - entryBootChars(a))
-  }
-  return props.items
-})
+const displayItems = computed<readonly EntryListItem[]>(() =>
+  sortMemoryListItems(props.items, {
+    tab: props.tab,
+    pinnedGroup: props.pinnedGroup,
+    search: props.search,
+  }),
+)
 
 // 筛选或搜索变化后仅保留当前可见且可批选的勾选项，避免对视野外记忆误操作
 watch(displayItems, (list) => {

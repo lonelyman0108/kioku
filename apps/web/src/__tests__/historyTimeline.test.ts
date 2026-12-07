@@ -1,4 +1,4 @@
-import type { EntryHistoryItem, EntryRecentHistoryItem, EntrySnapshot } from '@kioku/contracts'
+import type { EntryHistoryItem, EntrySnapshot } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -9,7 +9,6 @@ import {
   availableHistoryChangeTypes,
   buildCompareBaseOptions,
   classifyHistoryChangeType,
-  compactRailHistory,
   computeHistoryMetaMap,
   countHistoryNatures,
   filterHistoryItems,
@@ -325,69 +324,6 @@ describe('变更类型识别与多维筛选', () => {
     const metaOnlyInspector = resolveHistoryInspector(items[3]!, metaMap.get(20), null)
     expect(metaOnlyInspector.hasContentDiff).toBe(false)
     expect(metaOnlyInspector.emptyNote).toBe('本次仅变更属性，正文无变更。')
-  })
-})
-
-describe('compactRailHistory', () => {
-  function makeRecent(overrides: Partial<EntryRecentHistoryItem>): EntryRecentHistoryItem {
-    return {
-      id: 1,
-      version: 1,
-      eventType: 'update',
-      actor: 'console',
-      changeSummary: '更新内容',
-      occurredAt: null,
-      createdAt: '2026-04-01T10:00:00.000Z',
-      ...overrides,
-    }
-  }
-
-  it('折叠同批连续的历史归档记录，避免挤占右轨真实版本预览', () => {
-    const raw: EntryRecentHistoryItem[] = [
-      makeRecent({ id: 15, version: 12, eventType: 'update', changeSummary: '规范正文结构' }),
-      makeRecent({
-        id: 14,
-        version: null,
-        eventType: 'archive_note',
-        changeSummary: '归档旧日志 1',
-      }),
-      makeRecent({
-        id: 13,
-        version: null,
-        eventType: 'archive_note',
-        changeSummary: '归档旧日志 2',
-      }),
-      makeRecent({
-        id: 12,
-        version: null,
-        eventType: 'archive_note',
-        changeSummary: '归档旧日志 3',
-      }),
-      makeRecent({ id: 11, version: 11, eventType: 'update', changeSummary: '补充端口映射' }),
-    ]
-
-    const compacted = compactRailHistory(raw, 3)
-    expect(compacted).toHaveLength(3)
-    expect(compacted.map((item) => [item.id, item.version, item.changeSummary])).toEqual([
-      [15, 12, '规范正文结构'],
-      [14, null, '含 3 条历史归档'],
-      [11, 11, '补充端口映射'],
-    ])
-  })
-
-  it('保留单条独立历史归档的原摘要并正确处理空数组', () => {
-    const raw: EntryRecentHistoryItem[] = [
-      makeRecent({
-        id: 22,
-        version: null,
-        eventType: 'archive_note',
-        changeSummary: '归档上线记录',
-      }),
-      makeRecent({ id: 21, version: 10, eventType: 'create', changeSummary: '新建记忆' }),
-    ]
-    const compacted = compactRailHistory(raw, 3)
-    expect(compacted.map((item) => item.changeSummary)).toEqual(['归档上线记录', '新建记忆'])
-    expect(compactRailHistory([], 3)).toEqual([])
   })
 })
 

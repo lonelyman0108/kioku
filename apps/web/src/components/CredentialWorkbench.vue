@@ -829,6 +829,29 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 @updated="emit('updated', $event)"
               />
 
+              <button
+                type="button"
+                class="k-status-copy-id"
+                :title="ct('read.copySlugTitle', { slug: credential.slug })"
+                :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
+                @click="copySlug"
+              >
+                <span class="k-status-id-prefix">{{ ct('read.slugPrefix') }}</span>
+                <code class="k-status-id-code font-mono" :title="credential.slug">{{
+                  credential.slug
+                }}</code>
+                <UIcon
+                  :name="slugCopied ? icons.check : icons.copy"
+                  class="k-icon-12"
+                  :class="{ 'text-success': slugCopied }"
+                  aria-hidden="true"
+                />
+              </button>
+
+              <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
+                {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
+              </time>
+
               <span
                 v-for="tag in credential.tags"
                 :key="tag"
@@ -837,29 +860,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               >
                 <span>#{{ tag }}</span>
               </span>
-
-              <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
-                {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
-              </time>
-
-              <button
-                type="button"
-                class="status-copy-id"
-                :title="ct('read.copySlugTitle', { slug: credential.slug })"
-                :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
-                @click="copySlug"
-              >
-                <span class="status-id-prefix">{{ ct('read.slugPrefix') }}</span>
-                <code class="status-id-code font-mono" :title="credential.slug">{{
-                  credential.slug
-                }}</code>
-                <UIcon
-                  :name="slugCopied ? icons.check : icons.copy"
-                  class="k-icon-12 status-inline-icon"
-                  :class="{ 'is-copied': slugCopied }"
-                  aria-hidden="true"
-                />
-              </button>
             </div>
           </div>
 
@@ -1306,41 +1306,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
 .head-actions {
   gap: 6px;
 }
-.status-copy-id {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 0 5px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ui-text-dimmed);
-  cursor: pointer;
-}
-.status-copy-id:hover {
-  border-color: var(--ui-border-accented);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-highlighted);
-}
-.status-id-prefix {
-  flex: none;
-  white-space: nowrap;
-  color: var(--ui-text-dimmed);
-}
-.status-id-code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  letter-spacing: 0.01em;
-}
-.status-inline-icon.is-copied {
-  color: var(--ui-success);
-}
 .editor-scroll {
   container-type: inline-size;
 }
@@ -1489,10 +1454,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
   }
 }
 @media (pointer: coarse) {
-  .status-copy-id {
-    min-height: 36px;
-    padding: 4px 6px;
-  }
   .kv-ops {
     gap: 6px;
   }

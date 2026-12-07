@@ -86,6 +86,20 @@ export const enMemoriesEditorMessages = {
   'memories.editor.fieldContent': 'Content',
   'memories.editor.fieldSignals': 'Signal highlights',
   'memories.editor.fieldSignalsOptional': 'Signal highlights (optional)',
+  'memories.editor.signalPreferences': 'Preferences',
+  'memories.editor.signalFacts': 'Facts',
+  'memories.editor.signalAddPreference': 'Add preference',
+  'memories.editor.signalAddFact': 'Add fact',
+  'memories.editor.signalPreferencePlaceholder': 'e.g. Split PRs by responsibility',
+  'memories.editor.signalFactPlaceholder': 'e.g. Service listens on port 18920 by default',
+  'memories.editor.signalRemove': 'Remove',
+  'memories.editor.signalLimitHint': '{count}/{max}',
+  'memories.editor.signalLegacyHint':
+    'Stored as legacy plain text; clear or switch to edit grouped preferences and facts.',
+  'memories.editor.signalSwitchStructured': 'Switch to grouped',
+  'memories.editor.signalCharsUsage': '{used}/{max} chars',
+  'memories.editor.signalTruncatedHint':
+    'Exceeds {max}-character limit; trailing items will be clipped on save.',
   'memories.editor.fieldRecallCue': 'Recall cue',
   'memories.editor.fieldValidTo': 'Expiration',
   'memories.editor.unset': 'Not set',
@@ -145,6 +159,9 @@ export const enMemoriesEditorMessages = {
   'memories.editor.backToList': 'Back to list',
   'memories.editor.organize': 'Organize',
   'memories.editor.organizeTitle': 'Revise with instructions, tidy this memory, or dedupe & link',
+  'memories.editor.episodeOrganizeTitle':
+    'Promote to formal memory, organize now, or mark organized',
+  'memories.editor.episodeOrganizeMenuTitle': 'Organize now or mark organized',
   'memories.editor.needChatModel': 'Configure a chat model in Settings first',
   'memories.editor.goConfigModels': 'Configure models',
   'memories.editor.actionRevise': 'Revise with instructions',
@@ -191,6 +208,10 @@ export const enMemoriesEditorMessages = {
   'memories.editor.latestChange': 'Latest change',
   'memories.editor.latestChangePrefix': 'Latest change: ',
   'memories.editor.expiredNotice': 'Expired on {time}; excluded from recall and startup loading.',
+  'memories.editor.trashNotice':
+    'Moved to trash on {deletedAt}; scheduled for permanent deletion on {purgeAt} ({days}d left).',
+  'memories.editor.trashNoticeDue':
+    'Moved to trash on {deletedAt}; queued for permanent deletion on the next cleanup run.',
   'memories.editor.splitTitleToNote': 'Move to change note',
   'memories.editor.attrsToggle': 'Metadata & scope',
   'memories.editor.topicCount': 'Topics ({count})',
@@ -220,11 +241,8 @@ export const enMemoriesEditorMessages = {
   'memories.editor.missingCredsNotice':
     'Content references {count} missing credential(s) or field(s); create them in Credentials.',
   'memories.editor.createMissingCred': 'Create missing credential',
-  'memories.editor.recentEvolutionCount': 'Recent history ({count})',
   'memories.editor.sideRailAria': 'Document outline and links',
   'memories.editor.outlineHeading': 'Outline',
-  'memories.editor.recentEvolution': 'Recent history',
-  'memories.editor.allHistory': 'Full history',
   'memories.editor.deletePermanentTitle': 'Delete this memory permanently?',
   'memories.editor.deleteSoftTitle': 'Move to trash?',
   'memories.editor.deletePermanentConsequence':
