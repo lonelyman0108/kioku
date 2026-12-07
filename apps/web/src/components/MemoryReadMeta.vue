@@ -201,9 +201,14 @@ const mobileMetaProperties = computed<Property[]>(() => {
       >
         <template #scope>
           <span class="meta-kv-row">
-            <template v-for="(item, idx) in scopeKvItems" :key="item.key">
-              <span v-if="idx > 0" class="k-meta-sep" aria-hidden="true" />
-              <span class="k-meta-kv" :title="`${item.label} ${item.value}`">
+            <span class="meta-kv-track">
+              <span
+                v-for="(item, idx) in scopeKvItems"
+                :key="item.key"
+                class="k-meta-kv meta-kv-item"
+                :title="`${item.label} ${item.value}`"
+              >
+                <span v-if="idx > 0" class="k-meta-sep meta-kv-sep" aria-hidden="true" />
                 <span class="k-meta-kv-key">
                   <UIcon :name="item.icon" class="k-icon-12" aria-hidden="true" />
                   <span>{{ item.label }}</span>
@@ -212,7 +217,7 @@ const mobileMetaProperties = computed<Property[]>(() => {
                   item.value
                 }}</span>
               </span>
-            </template>
+            </span>
           </span>
         </template>
         <template #topics>
@@ -257,40 +262,45 @@ const mobileMetaProperties = computed<Property[]>(() => {
 
   <section v-else-if="hasDesktopMeta" class="read-meta-bar" :aria-label="te('metaDetails')">
     <div v-if="hasTopics || hasScalars" class="meta-top-row">
-      <div v-if="hasTopics" class="meta-topics">
-        <span class="meta-label">
-          <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-          <span>{{ t('memories.create.fieldTopics') }}</span>
-        </span>
-        <TopicTagList :topics="entry.topics" />
-      </div>
+      <div class="meta-top-track">
+        <div v-if="hasTopics" class="meta-topics meta-top-item">
+          <span class="meta-label">
+            <UIcon :name="icons.topic" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+            <span>{{ t('memories.create.fieldTopics') }}</span>
+          </span>
+          <TopicTagList :topics="entry.topics" />
+        </div>
 
-      <span v-if="hasTopics && hasScalars" class="k-meta-sep" aria-hidden="true" />
-
-      <div v-if="hasScalars" class="meta-scalars">
-        <span v-if="entry.validTo" class="k-meta-kv">
-          <span class="k-meta-kv-key">
-            <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
-            <span>{{ te('fieldValidTo') }}</span>
-          </span>
-          <span
-            class="k-meta-kv-val tabular-nums"
-            :class="{ 'text-warning': expiredNow }"
-            :title="formatTime(entry.validTo)"
-          >
-            {{ formatShort(entry.validTo, now) }}
-          </span>
-        </span>
-        <span v-if="entry.validTo && entry.verifiedAt" class="k-meta-sep" aria-hidden="true" />
-        <span v-if="entry.verifiedAt" class="k-meta-kv">
-          <span class="k-meta-kv-key">
-            <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
-            <span>{{ te('verified') }}</span>
-          </span>
-          <span class="k-meta-kv-val tabular-nums" :title="formatTime(entry.verifiedAt)">
-            {{ formatRelative(entry.verifiedAt, now) }}
-          </span>
-        </span>
+        <div v-if="hasScalars" class="meta-top-item meta-top-slot">
+          <span v-if="hasTopics" class="k-meta-sep meta-lead-sep" aria-hidden="true" />
+          <div class="meta-scalars">
+            <div class="meta-scalars-track">
+              <span v-if="entry.validTo" class="k-meta-kv meta-top-item">
+                <span class="k-meta-kv-key">
+                  <UIcon :name="icons.clock" class="k-icon-12" aria-hidden="true" />
+                  <span>{{ te('fieldValidTo') }}</span>
+                </span>
+                <span
+                  class="k-meta-kv-val tabular-nums"
+                  :class="{ 'text-warning': expiredNow }"
+                  :title="formatTime(entry.validTo)"
+                >
+                  {{ formatShort(entry.validTo, now) }}
+                </span>
+              </span>
+              <span v-if="entry.verifiedAt" class="k-meta-kv meta-top-item">
+                <span v-if="entry.validTo" class="k-meta-sep meta-lead-sep" aria-hidden="true" />
+                <span class="k-meta-kv-key">
+                  <UIcon :name="icons.shieldCheck" class="k-icon-12" aria-hidden="true" />
+                  <span>{{ te('verified') }}</span>
+                </span>
+                <span class="k-meta-kv-val tabular-nums" :title="formatTime(entry.verifiedAt)">
+                  {{ formatRelative(entry.verifiedAt, now) }}
+                </span>
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -319,28 +329,57 @@ const mobileMetaProperties = computed<Property[]>(() => {
   margin-bottom: 14px;
   border-bottom: 1px solid var(--ui-border);
 }
+/* 折行时用负左外边距配合 overflow-x: clip 裁掉落在行首的前导竖线，避免出现孤立分隔符 */
 .meta-top-row {
+  overflow-x: clip;
+  min-width: 0;
+}
+.meta-top-track {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px 10px;
+  row-gap: 6px;
+  margin-left: -21px;
   min-width: 0;
+}
+.meta-top-item {
+  position: relative;
+  padding-left: 21px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.meta-lead-sep {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .meta-topics {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+}
+.meta-topics > .meta-label {
+  padding-block: 1px;
+}
+.meta-top-slot {
+  display: inline-flex;
+  align-items: center;
+}
+.meta-scalars {
+  overflow-x: clip;
   min-width: 0;
   max-width: 100%;
 }
-.meta-scalars {
-  display: inline-flex;
+.meta-scalars-track {
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  row-gap: 4px;
+  margin-left: -21px;
   min-width: 0;
-  max-width: 100%;
 }
 .meta-row {
   display: flex;
@@ -362,12 +401,31 @@ const mobileMetaProperties = computed<Property[]>(() => {
   align-self: center;
 }
 .meta-kv-row {
+  display: block;
+  overflow-x: clip;
+  min-width: 0;
+  max-width: 100%;
+}
+.meta-kv-track {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
+  row-gap: 4px;
+  margin-left: -17px;
+  min-width: 0;
+}
+.meta-kv-item {
+  position: relative;
+  padding-left: 17px;
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
+}
+.meta-kv-sep {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 .signal-groups {
   flex: 1 1 0;
@@ -411,10 +469,13 @@ const mobileMetaProperties = computed<Property[]>(() => {
 }
 .mobile-topics-inline {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
   margin-bottom: 8px;
+}
+.mobile-topics-inline > :deep([class*='k-icon']) {
+  margin-top: 4px;
 }
 .mobile-meta-fold {
   margin-bottom: 10px;
