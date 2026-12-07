@@ -120,7 +120,7 @@
   .k-meta-kv-key {
     display: inline-flex;
     align-items: baseline;
-    gap: 3px;
+    gap: 4px;
     flex: none;
     color: var(--ui-text-muted);
     white-space: nowrap;
@@ -326,6 +326,99 @@
     color: var(--ui-text-dimmed);
   }
 
+  .k-inline-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: min(15rem, 100%);
+    min-width: 0;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--ui-border-accented);
+    background: var(--ui-bg-bright);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--ui-text-toned);
+    cursor: pointer;
+  }
+
+  .k-inline-chip:hover:not(:disabled):not(.is-readonly) {
+    border-color: var(--ui-rule);
+    background: var(--ui-bg-muted);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-inline-chip.is-readonly {
+    border-style: dashed;
+    background: var(--ui-bg-muted);
+    color: var(--ui-text-muted);
+    cursor: default;
+  }
+
+  .k-inline-chip.is-strong {
+    border-color: var(--ui-rule);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-inline-chip-caret {
+    color: var(--ui-text-dimmed);
+  }
+
+  .k-status-copy-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100% + 12px);
+    min-width: 0;
+    height: 22px;
+    margin-inline: -6px;
+    padding: 0 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--ui-text-dimmed);
+    cursor: pointer;
+  }
+
+  .k-status-copy-id:hover {
+    border-color: var(--ui-border-accented);
+    background: var(--ui-bg-muted);
+    color: var(--ui-text-highlighted);
+  }
+
+  .k-status-id-prefix {
+    flex: none;
+    white-space: nowrap;
+    color: var(--ui-text-dimmed);
+  }
+
+  .k-status-id-code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    letter-spacing: 0.01em;
+  }
+
+  @media (max-width: 767.98px) {
+    .k-inline-chip {
+      max-width: min(11.5rem, 100%);
+      height: auto;
+      min-height: 32px;
+      padding: 4px 8px;
+    }
+
+    .k-status-copy-id {
+      max-width: 100%;
+      height: auto;
+      min-height: 28px;
+      margin-inline: 0;
+    }
+  }
+
   @media (max-width: 767.98px), (pointer: coarse) {
     .k-kbd-hint {
       display: none;
@@ -333,6 +426,19 @@
   }
 
   @media (pointer: coarse) {
+    .k-inline-chip {
+      height: auto;
+      min-height: 36px;
+      padding: 4px 9px;
+    }
+
+    .k-status-copy-id {
+      max-width: 100%;
+      height: auto;
+      min-height: 36px;
+      margin-inline: 0;
+    }
+
     .k-tag.is-clickable {
       min-height: 36px;
       padding: 0 10px;

@@ -1,3 +1,4 @@
+import { TRASH_RETENTION_DAYS } from '@kioku/contracts'
 import { and, eq, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm'
 
 import { momentSql } from '../access/scope'
@@ -22,7 +23,6 @@ import {
 } from '../models/store'
 import { loadModelUsageConfig, MODEL_USAGE_DAILY_RETENTION_DAYS } from '../models/telemetry'
 
-const TRASH_RETENTION_DAYS = 30
 const EXPIRED_EPISODE_PURGE_DAYS = 30
 const SUGGESTION_RETENTION_DAYS = 30
 const MODEL_LOG_CLEANUP_BATCH_LIMIT = 2_000

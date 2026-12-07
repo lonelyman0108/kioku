@@ -17,7 +17,6 @@ export const enCommonHelpersMessages = {
   'history.note.undelete': 'Recovered memory from trash. Content and metadata are unchanged.',
   'history.note.metaOnly': 'Metadata changed only. Content is unchanged.',
   'history.note.unchanged': 'No content or metadata changes between these versions.',
-  'history.compactArchiveRun': '{count} archived notes',
 
   'organizeHelper.batchAppliedAndSatisfied':
     'Applied {written} suggestions; {satisfied} already satisfied and archived',

@@ -177,6 +177,7 @@ export interface EpisodeSignals {
 
 export const EPISODE_SIGNAL_ITEMS_MAX = 5
 export const EPISODE_SIGNAL_ITEM_MAX_CHARS = 100
+export const TRASH_RETENTION_DAYS = 30
 
 const EPISODE_DIRECTIVES_PREFIX = '偏好：'
 const EPISODE_FACTS_PREFIX = '事实：'

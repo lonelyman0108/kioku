@@ -1,5 +1,4 @@
 <script lang="ts">
-import type { EntryKind } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from '../i18n'
@@ -17,8 +16,8 @@ export interface EditorOrganizeMenuInput {
 export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): DropdownMenuItem[][] {
   if (!input.hasChatModel) {
     return [
-      [{ type: 'label', label: t('memories.editor.needChatModel') }],
       [
+        { type: 'label', label: t('memories.editor.needChatModel') },
         {
           label: t('memories.editor.goConfigModels'),
           icon: icons.models,
@@ -40,61 +39,75 @@ export function buildEditorOrganizeMenuItems(input: EditorOrganizeMenuInput): Dr
   ]
 }
 
-export interface MobileMoreMenuInput {
-  kind: EntryKind
+export interface EpisodeOrganizeMenuInput {
   dreamChecked: boolean
-  isDeleted: boolean
   hasChatModel: boolean
+  hasEmbeddingModel: boolean
   busy: boolean
-  restoring: boolean
+  includePromote?: boolean
   onPromote: () => void
   onOrganizeEpisode: () => void
   onMarkChecked: () => void
+}
+
+export function buildEpisodeOrganizeMenuItems(
+  input: EpisodeOrganizeMenuInput,
+): DropdownMenuItem[][] {
+  const primary: DropdownMenuItem[] = []
+  if (input.includePromote !== false) {
+    primary.push({
+      label: t('memories.editor.promoteEpisode'),
+      icon: icons.promote,
+      disabled: input.busy,
+      onSelect: input.onPromote,
+    })
+  }
+  primary.push({
+    label: t('memories.editor.episodeOrganizeNow'),
+    icon: icons.sparkles,
+    disabled: !input.hasChatModel || input.busy,
+    onSelect: input.onOrganizeEpisode,
+  })
+  if (!input.dreamChecked) {
+    primary.push({
+      label: t('memories.editor.episodeMarkChecked'),
+      icon: icons.checkCircle,
+      disabled: input.busy,
+      onSelect: input.onMarkChecked,
+    })
+  }
+  if (!input.hasChatModel) {
+    return [
+      primary,
+      [
+        { type: 'label', label: t('memories.editor.needChatModel') },
+        {
+          label: t('memories.editor.goConfigModels'),
+          icon: icons.models,
+          to: settingsRoute(input.hasEmbeddingModel ? 'routing' : 'models'),
+        },
+      ],
+    ]
+  }
+  return [primary]
+}
+
+export interface MobileMoreMenuInput {
+  isDeleted: boolean
+  busy: boolean
   onOpenHistory: () => void
-  onRestore: () => void
   onDelete: () => void
 }
 
-// 手机端阅读态顶栏「更多」菜单，将次级与会话摘要快捷操作收拢释放首屏空间
+// 手机端阅读态顶栏「更多」菜单，统一收拢历史与删除操作（回收站恢复外露在顶栏主按钮）
 export function buildMobileMoreMenuItems(input: MobileMoreMenuInput): DropdownMenuItem[][] {
-  const primaryGroup: DropdownMenuItem[] = []
-  if (!input.isDeleted && input.kind === 'episode') {
-    primaryGroup.push(
-      {
-        label: t('memories.editor.promoteEpisode'),
-        icon: icons.promote,
-        disabled: input.busy,
-        onSelect: input.onPromote,
-      },
-      {
-        label: t('memories.editor.episodeOrganizeNow'),
-        icon: icons.sparkles,
-        disabled: !input.hasChatModel || input.busy,
-        onSelect: input.onOrganizeEpisode,
-      },
-    )
-    if (!input.dreamChecked) {
-      primaryGroup.push({
-        label: t('memories.editor.episodeMarkChecked'),
-        icon: icons.checkCircle,
-        disabled: input.busy,
-        onSelect: input.onMarkChecked,
-      })
-    }
-  }
-  primaryGroup.push({
-    label: t('memories.editor.history'),
-    icon: icons.history,
-    onSelect: input.onOpenHistory,
-  })
-  if (input.isDeleted) {
-    primaryGroup.push({
-      label: t('memories.editor.recover'),
-      icon: icons.undelete,
-      disabled: input.restoring,
-      onSelect: input.onRestore,
-    })
-  }
+  const primaryGroup: DropdownMenuItem[] = [
+    {
+      label: t('memories.editor.history'),
+      icon: icons.history,
+      onSelect: input.onOpenHistory,
+    },
+  ]
   const dangerGroup: DropdownMenuItem[] = [
     {
       label: input.isDeleted ? t('memories.editor.deletePermanent') : t('common.delete'),
@@ -112,7 +125,7 @@ export function buildMobileMoreMenuItems(input: MobileMoreMenuInput): DropdownMe
 import type { EntryDetailResponse } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQueryClient } from '@tanstack/vue-query'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
@@ -122,10 +135,19 @@ const props = withDefaults(
   defineProps<{
     detail: EntryDetailResponse
     hasChatModel: boolean
+    hasEmbeddingModel?: boolean
     disabled?: boolean
     promoting?: boolean
+    includePromote?: boolean
+    buttonClass?: string
   }>(),
-  { disabled: false, promoting: false },
+  {
+    hasEmbeddingModel: false,
+    disabled: false,
+    promoting: false,
+    includePromote: true,
+    buttonClass: undefined,
+  },
 )
 
 const emit = defineEmits<{
@@ -205,41 +227,45 @@ async function markChecked() {
   }
 }
 
+const actionBusy = computed(
+  () => props.disabled || props.promoting || organizing.value || marking.value,
+)
+const menuItems = computed<DropdownMenuItem[][]>(() =>
+  buildEpisodeOrganizeMenuItems({
+    dreamChecked: Boolean(props.detail.entry.dreamChecked),
+    hasChatModel: props.hasChatModel,
+    hasEmbeddingModel: props.hasEmbeddingModel,
+    busy: actionBusy.value,
+    includePromote: props.includePromote,
+    onPromote: () => emit('promote'),
+    onOrganizeEpisode: () => void organizeNow(),
+    onMarkChecked: () => void markChecked(),
+  }),
+)
+
 defineExpose({ organizeNow, markChecked })
 </script>
 
 <template>
-  <UButton
-    size="sm"
-    :icon="icons.promote"
-    :loading="promoting"
-    :disabled="disabled || organizing || marking"
-    @click="emit('promote')"
-  >
-    {{ t('memories.editor.promoteEpisode') }}
-  </UButton>
-  <UButton
-    size="sm"
-    color="neutral"
-    variant="outline"
-    :icon="icons.sparkles"
-    :loading="organizing"
-    :disabled="!hasChatModel || disabled || marking"
-    :title="!hasChatModel ? t('memories.editor.needChatModel') : undefined"
-    @click="organizeNow"
-  >
-    {{ t('memories.editor.episodeOrganizeNow') }}
-  </UButton>
-  <UButton
-    v-if="!detail.entry.dreamChecked"
-    size="sm"
-    color="neutral"
-    variant="outline"
-    :icon="icons.checkCircle"
-    :loading="marking"
-    :disabled="disabled || organizing"
-    @click="markChecked"
-  >
-    {{ t('memories.editor.episodeMarkChecked') }}
-  </UButton>
+  <UDropdownMenu :items="menuItems" :content="{ align: 'end' }" :ui="{ content: 'min-w-44' }">
+    <UButton
+      size="sm"
+      color="neutral"
+      variant="outline"
+      :icon="icons.tidy"
+      :trailing-icon="icons.chevronDown"
+      :loading="promoting || organizing || marking"
+      :disabled="actionBusy"
+      :title="
+        t(
+          includePromote
+            ? 'memories.editor.episodeOrganizeTitle'
+            : 'memories.editor.episodeOrganizeMenuTitle',
+        )
+      "
+      :class="buttonClass"
+    >
+      {{ t('memories.editor.organize') }}
+    </UButton>
+  </UDropdownMenu>
 </template>

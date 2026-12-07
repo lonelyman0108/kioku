@@ -412,8 +412,8 @@ describe('模型快速配置与引导纯逻辑', () => {
       onTidy: () => undefined,
       onCrossCheck: () => undefined,
     })
-    expect(noBoth).toHaveLength(2)
-    expect(noBoth[1]![0]).toMatchObject({ to: settingsRoute('models') })
+    expect(noBoth).toHaveLength(1)
+    expect(noBoth[0]![1]).toMatchObject({ to: settingsRoute('models') })
 
     const noChatOnly = buildEditorOrganizeMenuItems({
       hasChatModel: false,
@@ -422,7 +422,8 @@ describe('模型快速配置与引导纯逻辑', () => {
       onTidy: () => undefined,
       onCrossCheck: () => undefined,
     })
-    expect(noChatOnly[1]![0]).toMatchObject({ to: settingsRoute('routing') })
+    expect(noChatOnly).toHaveLength(1)
+    expect(noChatOnly[0]![1]).toMatchObject({ to: settingsRoute('routing') })
   })
 })
 
