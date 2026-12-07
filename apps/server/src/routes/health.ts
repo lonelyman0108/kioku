@@ -2,7 +2,7 @@ import { createRoute } from '@hono/zod-openapi'
 import { API_GENERATION, HealthResponse } from '@kioku/contracts'
 
 import { jsonResponse, router } from '../http/openapi'
-import { VERSION } from '../version'
+import { BUILD } from '../version'
 
 const route = createRoute({
   method: 'get',
@@ -13,5 +13,14 @@ const route = createRoute({
 })
 
 export const health = router().openapi(route, (c) =>
-  c.json({ status: 'ok' as const, version: VERSION, api: API_GENERATION }, 200),
+  c.json(
+    {
+      status: 'ok' as const,
+      version: BUILD.version,
+      commit: BUILD.commit,
+      builtAt: BUILD.builtAt,
+      api: API_GENERATION,
+    },
+    200,
+  ),
 )

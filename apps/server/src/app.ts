@@ -44,7 +44,7 @@ import { settingsRoutes } from './routes/settings'
 import { setupDatabaseRoutes, setupRoutes, setupStatusRoutes } from './routes/setup'
 import { transferRoutes } from './routes/transfer'
 import { whoamiRoutes } from './routes/whoami'
-import { VERSION } from './version'
+import { BUILD, VERSION } from './version'
 
 const REQUEST_ERROR_KEYS: Partial<Record<number, ServerMessageKey>> = {
   400: 'http.badRequest',
@@ -233,10 +233,26 @@ export function createSetupApp(options: {
     const dbState = host.database().state
     return dbState === 'unavailable' || dbState === 'failed'
       ? c.json(
-          { status: 'unavailable', version: VERSION, api: API_GENERATION, database: dbState },
+          {
+            status: 'unavailable',
+            version: BUILD.version,
+            commit: BUILD.commit,
+            builtAt: BUILD.builtAt,
+            api: API_GENERATION,
+            database: dbState,
+          },
           503,
         )
-      : c.json({ status: 'ok', version: VERSION, api: API_GENERATION }, 200)
+      : c.json(
+          {
+            status: 'ok',
+            version: BUILD.version,
+            commit: BUILD.commit,
+            builtAt: BUILD.builtAt,
+            api: API_GENERATION,
+          },
+          200,
+        )
   })
   app.route('/v1', setupStatusRoutes(host, statusNeedsSetup))
   app.route('/v1', setupDatabaseRoutes(host, trustedProxies, dbNeedsSetup, logger))

@@ -7,6 +7,8 @@ export const API_GENERATION = 3 as const
 export const HealthResponse = z.object({
   status: z.literal('ok'),
   version: z.string(),
+  commit: z.string().nullable().optional(),
+  builtAt: z.string().nullable().optional(),
   api: z.literal(API_GENERATION),
 })
 export type HealthResponse = z.infer<typeof HealthResponse>
@@ -14,6 +16,8 @@ export type HealthResponse = z.infer<typeof HealthResponse>
 export const UnavailableHealthResponse = z.object({
   status: z.literal('unavailable'),
   version: z.string(),
+  commit: z.string().nullable().optional(),
+  builtAt: z.string().nullable().optional(),
   api: z.literal(API_GENERATION),
   database: z.enum(['unavailable', 'failed']),
 })

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatBuildInfoText, MeResponse, parseVersionDisplay, versionLabel } from '../index'
+import {
+  API_GENERATION,
+  formatBuildInfoText,
+  HealthResponse,
+  MeResponse,
+  parseVersionDisplay,
+  UnavailableHealthResponse,
+  versionLabel,
+} from '../index'
 
-describe('构建版本解析与 MeResponse 向后兼容契约', () => {
+describe('构建版本解析与构建信息向后兼容契约', () => {
   it('MeResponse 向后兼容无 commit/builtAt 字段，并接受可空构建元数据', () => {
     const base = {
       id: '00000000-0000-4000-8000-000000000001',
@@ -30,6 +38,55 @@ describe('构建版本解析与 MeResponse 向后兼容契约', () => {
     })
     expect(full.commit).toBe('732203d89abcdef0123456789abcdef012345678')
     expect(full.builtAt).toBe('2026-11-30T10:00:00.000Z')
+  })
+
+  it('HealthResponse 与 UnavailableHealthResponse 向后兼容无 commit/builtAt 字段，并接受可空构建元数据', () => {
+    const baseOk = { status: 'ok' as const, version: '0.7.0', api: API_GENERATION }
+    const legacyOk = HealthResponse.parse(baseOk)
+    expect(legacyOk.commit).toBeUndefined()
+    expect(legacyOk.builtAt).toBeUndefined()
+
+    const nullableOk = HealthResponse.parse({ ...baseOk, commit: null, builtAt: null })
+    expect(nullableOk.commit).toBeNull()
+    expect(nullableOk.builtAt).toBeNull()
+
+    const fullOk = HealthResponse.parse({
+      ...baseOk,
+      version: 'edge',
+      commit: '732203d89abcdef0123456789abcdef012345678',
+      builtAt: '2026-11-30T10:00:00.000Z',
+    })
+    expect(fullOk.commit).toBe('732203d89abcdef0123456789abcdef012345678')
+    expect(fullOk.builtAt).toBe('2026-11-30T10:00:00.000Z')
+
+    for (const database of ['unavailable', 'failed'] as const) {
+      const baseUnavail = {
+        status: 'unavailable' as const,
+        version: '0.7.0',
+        api: API_GENERATION,
+        database,
+      }
+      const legacyUnavail = UnavailableHealthResponse.parse(baseUnavail)
+      expect(legacyUnavail.commit).toBeUndefined()
+      expect(legacyUnavail.builtAt).toBeUndefined()
+
+      const nullableUnavail = UnavailableHealthResponse.parse({
+        ...baseUnavail,
+        commit: null,
+        builtAt: null,
+      })
+      expect(nullableUnavail.commit).toBeNull()
+      expect(nullableUnavail.builtAt).toBeNull()
+
+      const fullUnavail = UnavailableHealthResponse.parse({
+        ...baseUnavail,
+        version: 'edge',
+        commit: '732203d89abcdef0123456789abcdef012345678',
+        builtAt: '2026-11-30T10:00:00.000Z',
+      })
+      expect(fullUnavail.commit).toBe('732203d89abcdef0123456789abcdef012345678')
+      expect(fullUnavail.builtAt).toBe('2026-11-30T10:00:00.000Z')
+    }
   })
 
   it('versionLabel 为正式版与预发布语义化版本统一补全 v 前缀，非语义化串保持原样', () => {
