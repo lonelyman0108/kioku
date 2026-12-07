@@ -14,6 +14,7 @@ import { createApp, createSetupApp } from '../app'
 import { SetupGate } from '../auth/setupCode'
 import type { Db } from '../db/client'
 import type { SetupHost } from '../http/env'
+import { BUILD } from '../version'
 
 // 模拟一份管理界面的构建产物；这些路由都不访问数据库
 const webDir = mkdtempSync(join(tmpdir(), 'kioku-web-'))
@@ -105,12 +106,19 @@ describe('托管管理界面', () => {
     }
   })
 
-  it('健康检查接口在正常、未配置数据库与数据库不可用时均携带接口代际 api=3', async () => {
+  it('健康检查接口在正常、未配置数据库与数据库异常态均携带接口代际与完整构建信息', async () => {
     const okRes = await app.request('/v1/health')
     expect(okRes.status).toBe(200)
-    expect(HealthResponse.parse(await okRes.json()).api).toBe(API_GENERATION)
+    const okBody = HealthResponse.parse(await okRes.json())
+    expect(okBody).toEqual({
+      status: 'ok',
+      version: BUILD.version,
+      commit: BUILD.commit,
+      builtAt: BUILD.builtAt,
+      api: API_GENERATION,
+    })
 
-    let dbState: 'missing' | 'unavailable' = 'missing'
+    let dbState: 'missing' | 'unavailable' | 'failed' = 'missing'
     const host: SetupHost = {
       gate: new SetupGate('test-setup-code-123456'),
       migrationsFolder: '.',
@@ -123,12 +131,37 @@ describe('托管管理界面', () => {
 
     const missingRes = await setupApp.request('/v1/health')
     expect(missingRes.status).toBe(200)
-    expect(HealthResponse.parse(await missingRes.json()).api).toBe(API_GENERATION)
+    expect(HealthResponse.parse(await missingRes.json())).toEqual({
+      status: 'ok',
+      version: BUILD.version,
+      commit: BUILD.commit,
+      builtAt: BUILD.builtAt,
+      api: API_GENERATION,
+    })
 
     dbState = 'unavailable'
     const unavailRes = await setupApp.request('/v1/health')
     expect(unavailRes.status).toBe(503)
-    expect(UnavailableHealthResponse.parse(await unavailRes.json()).api).toBe(API_GENERATION)
+    expect(UnavailableHealthResponse.parse(await unavailRes.json())).toEqual({
+      status: 'unavailable',
+      version: BUILD.version,
+      commit: BUILD.commit,
+      builtAt: BUILD.builtAt,
+      api: API_GENERATION,
+      database: 'unavailable',
+    })
+
+    dbState = 'failed'
+    const failedRes = await setupApp.request('/v1/health')
+    expect(failedRes.status).toBe(503)
+    expect(UnavailableHealthResponse.parse(await failedRes.json())).toEqual({
+      status: 'unavailable',
+      version: BUILD.version,
+      commit: BUILD.commit,
+      builtAt: BUILD.builtAt,
+      api: API_GENERATION,
+      database: 'failed',
+    })
   })
 
   it('响应带安全头，禁止被嵌入别的页面；HSTS 留给前面的 HTTPS 代理决定', async () => {
@@ -172,5 +205,12 @@ describe('托管管理界面', () => {
       ]?.schema?.properties?.items?.items?.properties
     expect(itemProps?.triggerSource?.type).toBe('string')
     expect(itemProps?.subStage).toBeDefined()
+    const healthProps = doc.paths?.['/v1/health']?.get?.responses?.['200']?.content?.[
+      'application/json'
+    ]?.schema?.properties as Record<string, unknown> | undefined
+    expect(healthProps?.version).toBeDefined()
+    expect(healthProps?.commit).toBeDefined()
+    expect(healthProps?.builtAt).toBeDefined()
+    expect(healthProps?.api).toBeDefined()
   })
 })
