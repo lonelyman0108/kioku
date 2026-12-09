@@ -164,6 +164,17 @@ describe('rollingEpisode 纯逻辑与精确会话计数', () => {
       facts: ['最新一', '最新二', '最新三', '最新四', '最新五'],
       directives: [],
     })
+
+    // 未满 5 槽时仅做词法去重并保留旧信号与新信号，防止快模型漏抄导致独立指令蒸发
+    expect(
+      mergeRollingSignals(
+        { facts: [], directives: ['使用 npm 安装依赖'] },
+        { facts: [], directives: ['改用 pnpm 管理依赖'] },
+      ),
+    ).toEqual({
+      facts: [],
+      directives: ['使用 npm 安装依赖', '改用 pnpm 管理依赖'],
+    })
   })
 
   it('有界内存 TTL 缓存支持 6 小时过期与上限 2000 淘汰', () => {

@@ -36,7 +36,7 @@ export function clipChars(text: string, max: number, suffix = ''): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}${suffix}` : text
 }
 
-// 按 Unicode 码点保留开头与结尾、省略中段，避免拆开代理对，截断后总码点数不超过 maxChars
+// 按 Unicode 码点保留开头与结尾、省略中段；绝不拆开 UTF-16 代理对（ZWJ 复合表情或组合附加符可能拆分），截断后总码点数不超过 maxChars
 export function clipHeadTail(text: string, maxChars: number, headRatio = 0.2): string {
   if (Number.isNaN(maxChars) || maxChars <= 0) return ''
   if (!Number.isFinite(maxChars)) return text
