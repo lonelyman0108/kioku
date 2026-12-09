@@ -25,7 +25,7 @@ import {
   type HygieneSweepUnresolvedLegacyRef,
   type Locale,
 } from '@kioku/contracts'
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import { databaseNow, withTx, type Db } from '../db/client'
@@ -376,7 +376,7 @@ export async function previewHygieneSweep(
         targetShortId: entryLinks.targetShortId,
       })
       .from(entryLinks)
-      .where(inArray(entryLinks.sourceEntryId, activeIds))
+      .where(sql`${entryLinks.sourceEntryId} = any(${sql.param(activeIds)}::uuid[])`)
 
     if (linkRows.length) {
       const targetShorts = [...new Set(linkRows.map((l) => l.targetShortId))]
@@ -387,7 +387,7 @@ export async function previewHygieneSweep(
           isLive: sql<boolean>`(${entries.deletedAt} is null and (${stillValidSql(now)}))`,
         })
         .from(entries)
-        .where(inArray(entries.shortId, targetShorts))
+        .where(sql`${entries.shortId} = any(${sql.param(targetShorts)}::text[])`)
       const targetByShort = new Map(targetRows.map((t) => [t.shortId, t]))
       const rowById = new Map(rows.map((r) => [r.id, r]))
       const brokenBySource = new Map<string, HygieneSweepBrokenLink['targets']>()

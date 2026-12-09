@@ -41,6 +41,7 @@ import {
   type EntryListQuery,
   type EntryListResponse,
   type EntryRecentHistoryItem,
+  type EntrySnapshot,
   type EntryView,
   type HygieneWarning,
   type Locale,
@@ -131,6 +132,7 @@ import {
   batchApplySortRank,
   computeDriftedFields,
   episodeStateFilterSql,
+  insertArchiveNotes,
   isRelatedMemoriesHeading,
   loadEventsAfterVersion,
   loadSnapshotAtVersion,
@@ -875,7 +877,7 @@ export class EntryService {
           version: input.version,
         })
       }
-      const snap = targetEvent.snapshot
+      const snap = targetEvent.snapshot as EntrySnapshot
       assertEntryWriteAllowed(scope, snap.realms, locale)
 
       const nextKind = snap.kind
@@ -1011,6 +1013,7 @@ export class EntryService {
 
     const items: EntryHistoryItem[] = rows.map((r) => {
       const actorMeta = actorMap.get(r.actor)
+      const fullSnap = r.eventType === 'archive_note' ? null : (r.snapshot as EntrySnapshot)
       return {
         id: r.id,
         eventType: r.eventType,
@@ -1019,8 +1022,8 @@ export class EntryService {
         changeSummary: r.changeSummary,
         ...(r.diffMeta ? { diffMeta: r.diffMeta } : {}),
         ...(r.occurredAt ? { occurredAt: r.occurredAt.toISOString() } : {}),
-        version: r.eventType === 'archive_note' ? null : r.snapshot.version,
-        ...(includeSnapshots && r.eventType !== 'archive_note' ? { snapshot: r.snapshot } : {}),
+        version: fullSnap ? fullSnap.version : null,
+        ...(includeSnapshots && fullSnap ? { snapshot: fullSnap } : {}),
         createdAt: r.createdAt.toISOString(),
       }
     })
@@ -3020,23 +3023,9 @@ export class EntryService {
         }
         outcome = 'already_satisfied'
       } else {
-        // tidy 剥离的旧日期流水先按 archive_note 沉淀入 entry_events（保留原始快照与发生时间）
+        // tidy 剥离的旧日期流水先按 archive_note 沉淀入 entry_events（仅留权限判定所需的 realms 与发生时间）
         if (willApplyArchivedNotes) {
-          const beforeSnap = toSnapshot(target)
-          for (const item of archivedNotes) {
-            const noteText = item.note.trim()
-            if (!noteText) continue
-            const occurredAt = item.occurredAt ? new Date(item.occurredAt) : null
-            await tx.insert(entryEvents).values({
-              entryId: target.id,
-              eventType: 'archive_note',
-              actor: 'dream',
-              changeSummary: noteText,
-              occurredAt: occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
-              snapshot: beforeSnap,
-              createdAt: now,
-            })
-          }
+          await insertArchiveNotes(tx, target.id, 'dream', target.realms, archivedNotes, now)
         }
 
         // tidy 仅做格式整理，不伪造新的事实核实时间；update 更新事实则刷新 verifiedAt
@@ -3316,21 +3305,14 @@ export class EntryService {
       })
 
       if (input.applyArchivedNotes !== false && archivedNotes.length) {
-        const beforeSnap = toSnapshot(existing)
-        for (const item of archivedNotes) {
-          const noteText = item.note.trim()
-          if (!noteText) continue
-          const occurredAt = item.occurredAt ? new Date(item.occurredAt) : null
-          await tx.insert(entryEvents).values({
-            entryId: existing.id,
-            eventType: 'archive_note',
-            actor: 'tidy:single',
-            changeSummary: noteText,
-            occurredAt: occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
-            snapshot: beforeSnap,
-            createdAt: now,
-          })
-        }
+        await insertArchiveNotes(
+          tx,
+          existing.id,
+          'tidy:single',
+          existing.realms,
+          archivedNotes,
+          now,
+        )
       }
 
       const nextVersion = existing.version + 1

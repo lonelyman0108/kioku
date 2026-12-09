@@ -359,18 +359,15 @@ async function loadOutboundLinksMap(
   return { outboundByEntryId, inboundByTargetShortId, brokenByEntryId }
 }
 
-// 复用已有 1024 维 pgvector 嵌入，在 SQL 侧直接算余弦相似度（零 LLM 成本）
-async function findVectorPairsForSeeds(
+// 复用已有 1024 维 pgvector 嵌入，在 SQL 侧直接算余弦相似度（零 LLM 成本）；双方均为种子时仅留 a < b 去对称重复边
+export async function findVectorPairsForSeeds(
   db: Db,
   seedIds: readonly string[],
   minCosine: number,
   limit = 200,
 ): Promise<VectorPairRow[]> {
   if (!seedIds.length) return []
-  const seedArray = sql`array[${sql.join(
-    seedIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]`
+  const seedArray = sql`${sql.param([...seedIds])}::uuid[]`
   const rows = await db.execute<VectorPairRow>(sql`
     select
       a.entry_id::text as entry_a,
@@ -391,6 +388,7 @@ async function findVectorPairsForSeeds(
      and eb.kind = 'entry'
      and (eb.valid_to is null or eb.valid_to > statement_timestamp())
     where a.entry_id = any(${seedArray})
+      and not (b.entry_id = any(${seedArray}) and b.entry_id < a.entry_id)
       and (1 - (a.embedding <=> b.embedding)) >= ${minCosine}
     order by sim desc
     limit ${limit}
@@ -407,10 +405,7 @@ async function findReconcileVectorNeighbors(
 ): Promise<Map<string, Map<string, number>>> {
   const out = new Map<string, Map<string, number>>()
   if (!seedIds.length) return out
-  const seedArray = sql`array[${sql.join(
-    seedIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]`
+  const seedArray = sql`${sql.param([...seedIds])}::uuid[]`
   const maxDist = 1 - minCosine
   const rows = await db.execute<VectorPairRow>(sql`
     with ranked as (
@@ -467,10 +462,7 @@ async function findEpisodeFormalVectorNeighbors(
 ): Promise<Map<string, Map<string, number>>> {
   const out = new Map<string, Map<string, number>>()
   if (!episodeIds.length) return out
-  const epArray = sql`array[${sql.join(
-    episodeIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )}]`
+  const epArray = sql`${sql.param([...episodeIds])}::uuid[]`
   const maxDist = 1 - minCosine
   const nowRef = momentSql(now)
   const rows = await db.execute<{ episode_id: string; formal_id: string; sim: number }>(sql`
@@ -1120,17 +1112,22 @@ export async function runCrossMemoryFunnel(
     consideredNeighborIds.add(candId)
   }
 
+  const seedFormalIdSet = new Set(seedFormalIds)
   for (const pair of vectorPairs) {
+    const bothSeeds = seedFormalIdSet.has(pair.entry_b)
     if (pair.sim >= LINK_COSINE_MIN) {
       vectorCoveredSeeds.add(pair.entry_a)
+      if (bothSeeds) vectorCoveredSeeds.add(pair.entry_b)
     }
     const rowA = byId.get(pair.entry_a)
     const rowB = byId.get(pair.entry_b)
     if (pair.sim >= CLUSTER_COSINE_THRESHOLD && rowA && rowB && canClusterEntries(rowA, rowB)) {
       highSimEdges.push({ a: pair.entry_a, b: pair.entry_b, score: pair.sim })
       consideredNeighborIds.add(pair.entry_b)
+      if (bothSeeds) consideredNeighborIds.add(pair.entry_a)
     } else if (pair.sim >= LINK_COSINE_MIN) {
       addMediumCand(pair.entry_a, pair.entry_b, pair.sim)
+      if (bothSeeds) addMediumCand(pair.entry_b, pair.entry_a, pair.sim)
     }
   }
 

@@ -224,7 +224,7 @@ export async function loadSnapshotAtVersion(
     )
     .orderBy(desc(entryEvents.id))
     .limit(1)
-  return row?.snapshot ?? null
+  return (row?.snapshot as EntrySnapshot | undefined) ?? null
 }
 
 export async function loadEventsAfterVersion(
@@ -233,7 +233,7 @@ export async function loadEventsAfterVersion(
   expectedVersion: number,
   currentVersion: number,
 ) {
-  return tx
+  const rows = await tx
     .select({
       id: entryEvents.id,
       eventType: entryEvents.eventType,
@@ -252,6 +252,37 @@ export async function loadEventsAfterVersion(
       ),
     )
     .orderBy(asc(entryEvents.id))
+  return rows.map((row) => ({ ...row, snapshot: row.snapshot as EntrySnapshot }))
+}
+
+// 将剥离的历史流水按 archive_note 批量落入 entry_events，仅保留权限过滤所需的 realms，避免每条重复拷贝整篇正文
+export async function insertArchiveNotes(
+  tx: Tx,
+  entryId: string,
+  actor: string,
+  realms: readonly string[],
+  notes: readonly { note: string; occurredAt?: string | null | undefined }[],
+  now: Date,
+): Promise<void> {
+  const snapshot = { realms: [...realms] }
+  const rows = []
+  for (const item of notes) {
+    const noteText = item.note.trim()
+    if (!noteText) continue
+    const occurredAt = item.occurredAt ? new Date(item.occurredAt) : null
+    rows.push({
+      entryId,
+      eventType: 'archive_note' as const,
+      actor,
+      changeSummary: noteText,
+      occurredAt: occurredAt && !Number.isNaN(occurredAt.getTime()) ? occurredAt : null,
+      snapshot,
+      createdAt: now,
+    })
+  }
+  if (rows.length) {
+    await tx.insert(entryEvents).values(rows)
+  }
 }
 
 export async function rejectPendingSuggestionsReferencingDeletedEntries(
