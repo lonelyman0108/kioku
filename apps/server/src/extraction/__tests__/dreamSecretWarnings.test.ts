@@ -392,6 +392,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
         proposedBootMode: null,
         proposedPatch: null,
         secretWarnings: [{ label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' }],
+        priority: 0,
         reason: '规范化',
         fingerprint: 'fp-1',
         status: 'pending',

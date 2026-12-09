@@ -1,0 +1,1 @@
+ALTER TABLE "dream_suggestions" ADD COLUMN "priority" integer DEFAULT 0 NOT NULL;

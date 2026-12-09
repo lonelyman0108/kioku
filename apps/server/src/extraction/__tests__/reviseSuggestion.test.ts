@@ -124,6 +124,7 @@ function makeSuggestionRow(overrides: Record<string, unknown> = {}) {
     proposedBootMode: 'none',
     proposedPatch: null,
     secretWarnings: null,
+    priority: 0,
     reason: '将近期排错经验沉淀为正式记忆',
     fingerprint: 'fp-1',
     status: 'pending',

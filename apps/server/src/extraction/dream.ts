@@ -17,7 +17,7 @@ import {
   type InboxResponse,
   type Locale,
 } from '@kioku/contracts'
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 
 import { stillValidSql } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
@@ -85,6 +85,7 @@ import {
   type FatalUpstreamCategory,
 } from './dreamResilience'
 import { buildDreamStateView, summarizeOrganizeModel } from './dreamSchedule'
+import { inboxOrderByClauses } from './inboxOrdering'
 import { safeLoadInstanceLocale } from './prompt'
 import {
   insertDreamProposal,
@@ -1120,7 +1121,7 @@ export async function loadInbox(
       .select()
       .from(dreamSuggestions)
       .where(eq(dreamSuggestions.status, 'pending'))
-      .orderBy(desc(dreamSuggestions.createdAt))
+      .orderBy(...inboxOrderByClauses())
       .limit(INBOX_ITEMS_LIMIT),
     loadStoredDreamState(db),
     countTidyPending(db),

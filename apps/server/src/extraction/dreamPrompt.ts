@@ -150,6 +150,7 @@ export interface ParsedDreamProposal {
   proposedPatch?: ProposedSectionPatch | null | undefined
   secretWarnings?: DreamSecretWarning[] | null | undefined
   actionDiscriminator?: string | undefined
+  priority?: number | undefined
   reason: string
 }
 
@@ -542,8 +543,7 @@ function sanitizeDreamPlainField(raw: unknown, maxChars: number): string {
 }
 
 function visiblePrefix(token: string): string {
-  const lead = /^[A-Za-z0-9_-]{1,3}/.exec(token)?.[0]
-  return lead ?? ''
+  return /^[A-Za-z0-9_-]{1,3}/.exec(token)?.[0] ?? ''
 }
 
 function redactSecretLikeToken(token: string): string {
