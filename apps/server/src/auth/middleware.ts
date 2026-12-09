@@ -60,10 +60,11 @@ export function requireConsole(deps: Deps): MiddlewareHandler<AppEnv> {
 export async function authenticateApiKey(db: Db, rawKey: string): Promise<KeyPrincipal | null> {
   const parsed = parseApiKey(rawKey)
   if (!parsed) return null
+  const staleLastUsedCond = sql`(${apiKeys.lastUsedAt} is null or ${apiKeys.lastUsedAt} < now() - make_interval(secs => ${LAST_USED_INTERVAL_SECONDS}))`
   const [row] = await db
     .select({
       key: apiKeys,
-      staleLastUsed: sql<boolean>`(${apiKeys.lastUsedAt} is null or ${apiKeys.lastUsedAt} < now() - make_interval(secs => ${LAST_USED_INTERVAL_SECONDS}))`,
+      staleLastUsed: sql<boolean>`${staleLastUsedCond}`,
     })
     .from(apiKeys)
     .where(and(eq(apiKeys.prefix, parsed.prefix), isNull(apiKeys.revokedAt)))
@@ -73,7 +74,7 @@ export async function authenticateApiKey(db: Db, rawKey: string): Promise<KeyPri
     await db
       .update(apiKeys)
       .set({ lastUsedAt: sql`now()` })
-      .where(eq(apiKeys.id, row.key.id))
+      .where(and(eq(apiKeys.id, row.key.id), staleLastUsedCond))
       .catch(() => {})
   }
   return {
