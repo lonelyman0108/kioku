@@ -42,40 +42,54 @@ const GENERIC_LINK_RELATIONS = new Set([
   'see_also',
   'linked',
   'linked_to',
+  'complements',
 ])
 
 export function normalizeLinkLabel(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
-// 展示层消重：当链接说明归一化后等于目标实时标题时返回 null，避免出现重复标题
+function cleanLinkText(text: string): string {
+  return text
+    .replace(/[[\]|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// 清洗双链关系语境：去除方括号/竖线/换行，过滤空值、目标短 ID、目标标题重复及通用英文占位词
+export function sanitizeLinkRelation(
+  relation: string | null | undefined,
+  targetShortId?: string | null,
+  targetTitle?: string | null,
+): string | null {
+  const cleaned = relation ? cleanLinkText(relation) : ''
+  if (!cleaned) return null
+  const normalized = normalizeLinkLabel(cleaned)
+  if (targetShortId && normalized === normalizeShortId(targetShortId)) return null
+  if (targetTitle) {
+    const normalizedTitle = normalizeLinkLabel(cleanLinkText(targetTitle))
+    if (normalizedTitle && normalized === normalizedTitle) return null
+  }
+  if (GENERIC_LINK_RELATIONS.has(normalized.replace(/[\s-]+/g, '_'))) return null
+  return cleaned
+}
+
+// 展示层消重：当链接说明为空、属于通用英文占位词或归一化后等于目标实时标题时返回 null
 export function formatDistinctLinkRelation(
   relation: string | null | undefined,
   targetTitle: string,
 ): string | null {
-  const trimmed = relation?.trim()
-  if (!trimmed) return null
-  if (normalizeLinkLabel(trimmed) === normalizeLinkLabel(targetTitle)) return null
-  return trimmed
+  return sanitizeLinkRelation(relation, null, targetTitle)
 }
 
-// 写入层双链格式化：默认裸 [[m-xxxxxx]]，仅当语境非空、不等于目标自身短 ID 或目标标题且非通用英文占位词时附 |语境
+// 写入层双链格式化：默认裸 [[m-xxxxxx]]，仅当语境经清洗后仍有实际信息时附 |语境
 export function formatWikiLinkForAppend(
   shortId: string,
   relation: string | null | undefined,
   targetTitle: string,
 ): string {
-  const cleaned =
-    relation
-      ?.replace(/[[\]|\r\n]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim() ?? ''
-  if (!cleaned) return `[[${shortId}]]`
-  const normalized = normalizeLinkLabel(cleaned)
-  if (normalized === normalizeShortId(shortId)) return `[[${shortId}]]`
-  if (normalized === normalizeLinkLabel(targetTitle)) return `[[${shortId}]]`
-  if (GENERIC_LINK_RELATIONS.has(normalized.replace(/[\s-]+/g, '_'))) return `[[${shortId}]]`
-  return `[[${shortId}|${cleaned}]]`
+  const cleaned = sanitizeLinkRelation(relation, shortId, targetTitle)
+  return cleaned ? `[[${shortId}|${cleaned}]]` : `[[${shortId}]]`
 }
 
 export interface ParsedWikiLink {

@@ -19,6 +19,7 @@ import {
   normalizeShortId,
   normalizeSlugList,
   parseEpisodeSignals,
+  sanitizeLinkRelation,
   SCENE_TAGS_MAX,
   SceneSlug,
   TOPICS_MAX,
@@ -698,20 +699,19 @@ function parseProposedLinks(
     const rawTarget = rec.target_short_id ?? rec.targetShortId
     if (typeof rawTarget !== 'string') continue
     const targetShortId = normalizeShortId(rawTarget)
-    if (
-      !targetShortId ||
-      targetShortId === source.shortId ||
-      seen.has(targetShortId) ||
-      existing.has(targetShortId)
-    ) {
-      continue
-    }
+    if (!targetShortId || targetShortId === source.shortId || seen.has(targetShortId)) continue
+    if (existing.has(targetShortId)) continue
     const targetItem = catalog.get(targetShortId)
     if (!targetItem || targetItem.kind !== 'entry') continue
     // 严格校验场域流向：禁止向通用/宽场域记忆写入指向窄场域记忆的双链与标题
     if (!canFlowRealmInto(source.realms, targetItem.realms)) continue
     seen.add(targetShortId)
-    const relation = sanitizeDreamPlainField(rec.relation, 64) || null
+    const rawRel = sanitizeLinkRelation(
+      sanitizeDreamPlainField(rec.relation, ENTRY_TITLE_MAX),
+      targetShortId,
+      sanitizeDreamPlainField(targetItem.title, ENTRY_TITLE_MAX),
+    )
+    const relation = rawRel ? clipChars(rawRel, 64) : null
     const anchorHeading =
       sanitizeDreamPlainField(rec.anchor_heading ?? rec.anchorHeading, 120) || null
     const reason = sanitizeDreamPlainField(rec.reason, 240) || null

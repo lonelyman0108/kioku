@@ -419,4 +419,48 @@ describe('previewSingleTidy 槽位分流与免重写快路径', () => {
     })
     expect(withLive.status === 'ok' ? withLive.proposals : []).toHaveLength(1)
   })
+
+  it('link_entries 解析时清洗通用英文占位关系词与重复标题，仅保留有效语境说明', () => {
+    const longTitle =
+      'Comprehensive Distributed Document Conversion Service Architecture And Deployment Topology Guide'
+    const src = makePromptItem({ id: 'src-1', shortId: 'm-234src', title: '服务测试规范' })
+    const t1 = makePromptItem({ id: 'tgt-1', shortId: 'm-234tga', title: '预览转换链路' })
+    const t2 = makePromptItem({ id: 'tgt-2', shortId: 'm-234tgb', title: longTitle })
+    const t3 = makePromptItem({ id: 'tgt-3', shortId: 'm-234tgc', title: '排错与观测手册' })
+    const catalog = new Map<string, DreamPromptItem>([
+      [src.shortId, src],
+      [t1.shortId, t1],
+      [t2.shortId, t2],
+      [t3.shortId, t3],
+    ])
+    const raw = JSON.stringify({
+      suggestions: [
+        {
+          kind: 'link_entries',
+          target_short_ids: [src.shortId],
+          links: [
+            { target_short_id: t1.shortId, relation: 'related', reason: '同属转换链路' },
+            { target_short_id: t2.shortId, relation: longTitle, reason: '明确边界归属' },
+            { target_short_id: t3.shortId, relation: '排错对照', reason: '排障时对照查阅' },
+          ],
+          reason: '补充核心关联双链',
+        },
+      ],
+    })
+    const res = evaluateDreamResponse(raw, catalog, { locale: 'zh-CN' })
+    expect(res.status).toBe('ok')
+    if (res.status === 'ok') {
+      expect(res.proposals).toHaveLength(1)
+      expect(res.proposals[0]?.proposedLinks).toEqual([
+        { targetShortId: t1.shortId, targetTitle: t1.title, reason: '同属转换链路' },
+        { targetShortId: t2.shortId, targetTitle: t2.title, reason: '明确边界归属' },
+        {
+          targetShortId: t3.shortId,
+          targetTitle: t3.title,
+          relation: '排错对照',
+          reason: '排障时对照查阅',
+        },
+      ])
+    }
+  })
 })

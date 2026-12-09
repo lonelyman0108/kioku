@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { ProposedLinkItem } from '@kioku/contracts'
+import {
+  formatWikiLinkForAppend,
+  sanitizeLinkRelation,
+  type ProposedLinkItem,
+} from '@kioku/contracts'
 import { computed } from 'vue'
 
 import { t } from '../i18n'
@@ -35,23 +39,40 @@ const selectedLinks = computed(() =>
   props.links.filter((link) => props.selectedShortIds.includes(link.targetShortId)),
 )
 
-const linkWriteCode = computed(() => {
-  const colon = t('organize.card.colon')
-  return selectedLinks.value
-    .map((link) => {
-      const label = link.relation?.trim() || link.targetTitle?.trim() || ''
-      const wiki = label ? `[[${link.targetShortId}|${label}]]` : `[[${link.targetShortId}]]`
-      return `+ - ${wiki}${link.reason?.trim() ? `${colon}${link.reason.trim()}` : ''}`
-    })
-    .join('\n')
-})
+function resolveTargetTitle(link: ProposedLinkItem): string {
+  const direct = link.targetTitle?.trim()
+  if (direct) return direct
+  const titles = props.knownTitles
+  if (!titles) return ''
+  if (titles instanceof Map) {
+    const val = titles.get(link.targetShortId)
+    return (typeof val === 'string' ? val : val?.title)?.trim() ?? ''
+  }
+  const record = titles as Readonly<Record<string, string>>
+  return Object.hasOwn(record, link.targetShortId) ? (record[link.targetShortId]?.trim() ?? '') : ''
+}
+
+function displayRelation(link: ProposedLinkItem): string | null {
+  return sanitizeLinkRelation(link.relation, link.targetShortId, resolveTargetTitle(link))
+}
+
+const linkWriteCode = computed(() =>
+  selectedLinks.value
+    .map(
+      (link) =>
+        `+ - ${formatWikiLinkForAppend(link.targetShortId, link.relation, resolveTargetTitle(link))}`,
+    )
+    .join('\n'),
+)
 
 function titleWithId(title: string, shortId: string): string {
   return t('organize.card.titleWithId', { title, shortId })
 }
 
 function selectLinkAria(link: ProposedLinkItem): string {
-  return t('organize.card.selectLinkAria', { target: link.targetTitle || link.targetShortId })
+  return t('organize.card.selectLinkAria', {
+    target: resolveTargetTitle(link) || link.targetShortId,
+  })
 }
 
 function anchorSectionText(heading: string): string {
@@ -83,15 +104,19 @@ function anchorSectionText(heading: string): string {
                 :to="entryRoute(link.targetShortId)"
                 class="link-target-link text-primary font-medium"
                 :title="
-                  link.targetTitle
-                    ? titleWithId(link.targetTitle, link.targetShortId)
+                  resolveTargetTitle(link)
+                    ? titleWithId(resolveTargetTitle(link), link.targetShortId)
                     : link.targetShortId
                 "
               >
-                {{ link.targetTitle || link.targetShortId }}
+                {{ resolveTargetTitle(link) || link.targetShortId }}
               </RouterLink>
-              <span v-if="link.relation" class="k-tag is-info" :title="link.relation">
-                <span>{{ link.relation }}</span>
+              <span
+                v-if="displayRelation(link)"
+                class="k-tag is-info"
+                :title="displayRelation(link) ?? undefined"
+              >
+                <span>{{ displayRelation(link) }}</span>
               </span>
               <span v-if="link.anchorHeading" class="text-xs text-muted">{{
                 anchorSectionText(link.anchorHeading)
