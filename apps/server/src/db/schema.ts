@@ -209,6 +209,9 @@ export const entries = pgTable(
     lastChangeSummary: text(),
     version: integer().notNull().default(1),
     dreamCheckedVersion: integer().notNull().default(0),
+    recallInjectedCount: integer().notNull().default(0),
+    recallUsedCount: integer().notNull().default(0),
+    lastRecalledAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: timestamp({ withTimezone: true }),
@@ -360,6 +363,10 @@ export const turnBuffer = pgTable(
     turnHash: text(),
     userText: text().notNull(),
     replyText: text().notNull(),
+    recalledShortIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     createdAt: createdAt(),
   },
   (t) => [index('turn_buffer_scope_idx').on(t.deviceKey, t.projectSlug, t.id)],
@@ -391,6 +398,7 @@ export const dreamSuggestions = pgTable(
     reason: text().notNull(),
     fingerprint: text().notNull().unique(),
     status: text().$type<DreamSuggestionStatus>().notNull().default('pending'),
+    priority: integer().notNull().default(0),
     createdAt: createdAt(),
     decidedAt: timestamp({ withTimezone: true }),
   },

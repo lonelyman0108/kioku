@@ -9,6 +9,10 @@ import {
 
 import { hasExclusiveSceneConflict, synthesizeFocus } from '../access/scope'
 import { bufferTurn } from '../extraction/buffer'
+import {
+  clearPendingRecalledShortIds,
+  recordPendingRecalledShortIds,
+} from '../extraction/recallAttribution'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { t } from '../i18n'
 import {
@@ -181,7 +185,14 @@ export async function handleLifecycleEvent(
   }
 
   if (event.event === 'prompt.submit') {
+    const recallTarget = {
+      keyId: key.keyId,
+      deviceKey: event.deviceKey,
+      project: event.project,
+      sessionId: event.sessionId,
+    }
     if (isTrivialRecallPrompt(event.prompt)) {
+      clearPendingRecalledShortIds(recallTarget)
       onObserve?.({ skippedReason: 'trivial_prompt', resultCount: 0 })
       return {
         hostOutput: { mode: 'none', value: null },
@@ -197,6 +208,7 @@ export async function handleLifecycleEvent(
     const candidates = await recallEntries(deps.db, deps.masterKey, key, event.prompt, {
       focus,
       limit: PROMPT_RECALL_LIMIT,
+      ...(deps.recallMinScore !== undefined ? { hybridMinScore: deps.recallMinScore } : {}),
       semanticTimeoutMs: PROMPT_SEMANTIC_TIMEOUT_MS,
       locale,
       callContext: {
@@ -208,11 +220,17 @@ export async function handleLifecycleEvent(
         if (obs.degraded) onObserve?.({ degraded: true })
       },
     })
+    const shortIds = candidates.map((c) => c.shortId)
+    if (shortIds.length > 0) {
+      recordPendingRecalledShortIds(recallTarget, shortIds)
+    } else {
+      clearPendingRecalledShortIds(recallTarget)
+    }
     const block = formatRecallBlock(candidates, event.sessionId, locale)
     onObserve?.({ resultCount: candidates.length })
     return {
       hostOutput: hostOutput(key.runtimeFamily, 'prompt.submit', block),
-      shortIds: candidates.map((c) => c.shortId),
+      shortIds,
     }
   }
 

@@ -21,6 +21,7 @@ export interface Config {
   masterKey: Keyring | null
   trustedProxies: number
   logLevel: LogLevel
+  recallMinScore?: number | undefined
   webDir: string
 }
 
@@ -31,6 +32,7 @@ export function loadConfig(
 ): Config {
   // 默认是仓库里的 apps/server/.data（已在 .gitignore 里）；镜像里是 /data
   const dataDir = env.KIOKU_DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url))
+  const recallMinScore = parseRecallMinScore(env.KIOKU_RECALL_MIN_SCORE, locale)
   return {
     port: Number(env.PORT ?? 18920),
     database: resolveDatabaseUrl(env, dataDir, locale),
@@ -46,6 +48,8 @@ export function loadConfig(
     trustedProxies: parseTrustedProxies(env.KIOKU_TRUSTED_PROXIES, locale),
     // stdout 结构化日志级别（debug / info / warn / error / silent），默认 info
     logLevel: parseLogLevel(env.KIOKU_LOG_LEVEL, locale),
+    // 可选：仅在启用混合向量检索时生效的标定最低分阈值（0–1），纯全文回退保持默认阈值
+    ...(recallMinScore !== undefined ? { recallMinScore } : {}),
     // 默认取仓库里 apps/web/dist：src/config.ts 与 dist/index.mjs 都在 apps/server 下一层
     webDir: env.KIOKU_WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   }
@@ -76,6 +80,17 @@ function parseTrustedProxies(value: string | undefined, locale: Locale): number 
   const n = Number(value)
   if (!Number.isInteger(n) || n < 0 || n > 10) {
     throw new Error(t(locale, 'config.invalidTrustedProxies'))
+  }
+  return n
+}
+
+function parseRecallMinScore(value: string | undefined, locale: Locale): number | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  const n = Number(trimmed)
+  if (!Number.isFinite(n) || n < 0 || n > 1) {
+    throw new Error(t(locale, 'config.invalidRecallMinScore'))
   }
   return n
 }

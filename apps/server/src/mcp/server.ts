@@ -328,6 +328,7 @@ export function createKiokuMcpServer(
           const candidates = await recallEntries(deps.db, deps.masterKey, key, args.query, {
             focus,
             limit: args.limit ?? 10,
+            ...(deps.recallMinScore !== undefined ? { hybridMinScore: deps.recallMinScore } : {}),
             locale,
             callContext: {
               purpose: 'recall_mcp',

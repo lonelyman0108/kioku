@@ -5,6 +5,7 @@ import type { Db, Tx } from '../db/client'
 import { turnBuffer } from '../db/schema'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { isModelSlotEnabled } from '../models/store'
+import { clearPendingRecalledShortIds, peekPendingRecalledShortIds } from './recallAttribution'
 import {
   computeTurnHash,
   extractionSingletonKey,
@@ -86,6 +87,12 @@ export async function bufferTurn(
   const projectSlug = normalizeProjectSlug(input.project) ?? ''
   const sessionId = normalizeSessionId(input.sessionId)
   const turnHash = computeTurnHash(input.user, input.reply)
+  const recallTarget = {
+    keyId: key.keyId,
+    deviceKey: input.deviceKey,
+    project: input.project,
+    sessionId: input.sessionId,
+  }
 
   if (hasRecentTurnHash(deviceKey, projectSlug, sessionId, turnHash)) {
     return false
@@ -123,6 +130,7 @@ export async function bufferTurn(
       if (alreadyConsumed) return null
     }
 
+    const recalledShortIds = peekPendingRecalledShortIds(recallTarget)
     await tx.insert(turnBuffer).values({
       keyId: key.keyId,
       deviceKey,
@@ -131,15 +139,21 @@ export async function bufferTurn(
       turnHash,
       userText: input.user,
       replyText: input.reply,
+      recalledShortIds,
     })
-    return trimBucket(tx, deviceKey, projectSlug, sessionId)
+    const countInBucket = await trimBucket(tx, deviceKey, projectSlug, sessionId)
+    return { countInBucket, hadRecalled: recalledShortIds.length > 0 }
   })
 
   if (buffered === null) return false
 
+  if (buffered.hadRecalled) {
+    clearPendingRecalledShortIds(recallTarget)
+  }
+
   await deps.jobs?.enqueueExtraction(
     { deviceKey, projectSlug, sessionId },
-    extractionDelaySeconds(buffered),
+    extractionDelaySeconds(buffered.countInBucket),
   )
   return true
 }

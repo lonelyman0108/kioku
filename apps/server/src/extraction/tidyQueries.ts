@@ -33,6 +33,9 @@ export interface TidyCandidateRow {
   runtimes: string[]
   topics: string[]
   version: number
+  recallInjectedCount: number
+  recallUsedCount: number
+  lastRecalledAt: Date | null
   verifiedAt: Date | null
   updatedAt: Date
 }
@@ -191,6 +194,9 @@ export async function selectTidyCandidates(
         runtimes: entries.runtimes,
         topics: entries.topics,
         version: entries.version,
+        recallInjectedCount: entries.recallInjectedCount,
+        recallUsedCount: entries.recallUsedCount,
+        lastRecalledAt: entries.lastRecalledAt,
         verifiedAt: entries.verifiedAt,
         updatedAt: entries.updatedAt,
       })

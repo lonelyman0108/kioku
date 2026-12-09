@@ -80,6 +80,9 @@ function makeEntryRow(overrides: Partial<EntryRow> & Pick<EntryRow, 'id' | 'shor
     lastChangeSummary: null,
     version: 1,
     dreamCheckedVersion: 0,
+    recallInjectedCount: 0,
+    recallUsedCount: 0,
+    lastRecalledAt: null,
     deviceKey: null,
     projectSlug: null,
     sessionId: null,
@@ -165,6 +168,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
         reason: '已有待确认建议',
         fingerprint: row.fingerprint,
         status: 'pending',
+        priority: 0,
         createdAt: new Date('2026-11-27T01:30:00.000Z'),
         decidedAt: null,
       })
@@ -306,6 +310,7 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
               reason: val.reason,
               fingerprint: val.fingerprint,
               status: val.status ?? 'pending',
+              priority: val.priority ?? 0,
               createdAt: now,
               decidedAt: null,
             })

@@ -127,6 +127,7 @@ function makeSuggestionRow(overrides: Record<string, unknown> = {}) {
     reason: '将近期排错经验沉淀为正式记忆',
     fingerprint: 'fp-1',
     status: 'pending',
+    priority: 0,
     createdAt: new Date('2026-10-02T00:00:00Z'),
     decidedAt: null,
     ...overrides,

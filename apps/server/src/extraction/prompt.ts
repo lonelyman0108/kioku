@@ -3,6 +3,8 @@ import {
   ENTRY_TITLE_MAX,
   EPISODE_SIGNAL_ITEM_MAX_CHARS,
   EPISODE_SIGNAL_ITEMS_MAX,
+  isShortId,
+  normalizeShortId,
   type Locale,
 } from '@kioku/contracts'
 
@@ -16,6 +18,8 @@ const MAX_USER_CHARS = 1_000
 const MIN_REPLY_CHARS = 300
 const MAX_REPLY_CHARS = 600
 const MAX_SUMMARY_CHARS = 800
+const MAX_USED_SHORT_IDS = 24
+const RECALLED_TITLE_MAX_CHARS = 80
 
 export interface BufferedTurnItem {
   userText: string
@@ -23,10 +27,16 @@ export interface BufferedTurnItem {
   sessionId?: string | undefined
 }
 
+export interface RecalledEntryPromptItem {
+  shortId: string
+  title: string
+}
+
 export interface EpisodePromptContext {
   projectSlug?: string | undefined
   deviceKey?: string | undefined
   deviceName?: string | undefined
+  recalledEntries?: readonly RecalledEntryPromptItem[] | undefined
 }
 
 export interface RollingEpisodeAnchorPrompt {
@@ -41,6 +51,7 @@ export interface ParsedEpisodeSummary {
   summary: string
   facts: string[]
   directives: string[]
+  usedShortIds?: string[]
 }
 
 export async function safeLoadInstanceLocale(db: Db): Promise<Locale> {
@@ -65,6 +76,19 @@ function buildContextHeader(context: EpisodePromptContext, locale: Locale): stri
     headerParts.push(t(locale, 'agent.prompt.episodeHeaderTerminal', { name: deviceName }))
   }
   return headerParts.length ? `${headerParts.join(' · ')}\n\n` : ''
+}
+
+function buildRecalledBlock(
+  recalledEntries: readonly RecalledEntryPromptItem[] | undefined,
+  locale: Locale,
+): string {
+  if (!recalledEntries?.length) return ''
+  const lines = [t(locale, 'agent.prompt.episodeRecalledHeading')]
+  for (const item of recalledEntries) {
+    const title = clipChars(inlineText(item.title), RECALLED_TITLE_MAX_CHARS)
+    lines.push(title ? `- [${item.shortId}] ${title}` : `- [${item.shortId}]`)
+  }
+  return `${lines.join('\n')}\n\n`
 }
 
 function packRecentTurns(
@@ -159,8 +183,13 @@ export function buildEpisodeMessages(
   context: EpisodePromptContext,
   locale: Locale = DEFAULT_LOCALE,
 ): ChatMessage[] {
+  const header = buildContextHeader(context, locale)
+  const recalledBlock = buildRecalledBlock(context.recalledEntries, locale)
+  const turnBudget = recalledBlock
+    ? Math.max(2_000, MAX_TRANSCRIPT_CHARS - header.length - recalledBlock.length)
+    : MAX_TRANSCRIPT_CHARS
   // 按最新轮次优先保留，总长不超过 MAX_TRANSCRIPT_CHARS
-  const kept = packRecentTurns(turns, MAX_TRANSCRIPT_CHARS, locale)
+  const kept = packRecentTurns(turns, turnBudget, locale)
 
   // 同桶混入多个 sessionId 时显式标注会话边界，交替出现的同一会话沿用原编号，空白 sessionId 单独标注
   const distinctSessions = new Set(kept.map((item) => item.sessionId).filter(Boolean))
@@ -188,11 +217,14 @@ export function buildEpisodeMessages(
     for (const item of kept) blocks.push(item.block)
   }
 
-  const header = buildContextHeader(context, locale)
+  const baseSystem = t(locale, 'agent.prompt.episodeSystem')
+  const system = recalledBlock
+    ? `${baseSystem}\n${t(locale, 'agent.prompt.episodeAttributionRule')}`
+    : baseSystem
 
   return [
-    { role: 'system', content: t(locale, 'agent.prompt.episodeSystem') },
-    { role: 'user', content: `${header}${blocks.join('\n\n')}` },
+    { role: 'system', content: system },
+    { role: 'user', content: `${header}${recalledBlock}${blocks.join('\n\n')}` },
   ]
 }
 
@@ -229,22 +261,43 @@ export function buildRollingEpisodeMessages(
   }
 
   const header = buildContextHeader(context, locale)
+  const recalledBlock = buildRecalledBlock(context.recalledEntries, locale)
   const existingBlock = existingLines.join('\n')
   const turnsHeading = t(locale, 'agent.prompt.episodeRollingNewTurnsHeading')
-  const prefix = `${header}${existingBlock}\n\n${turnsHeading}\n\n`
+  const prefix = `${header}${existingBlock}\n\n${recalledBlock}${turnsHeading}\n\n`
   const remainingBudget = Math.max(2_000, MAX_TRANSCRIPT_CHARS - prefix.length)
   const kept = packRecentTurns(turns, remainingBudget, locale)
 
+  const baseSystem = t(locale, 'agent.prompt.episodeRollingSystem')
+  const system = recalledBlock
+    ? `${baseSystem}\n${t(locale, 'agent.prompt.episodeAttributionRule')}`
+    : baseSystem
+
   return [
-    { role: 'system', content: t(locale, 'agent.prompt.episodeRollingSystem') },
+    { role: 'system', content: system },
     { role: 'user', content: `${prefix}${kept.map((item) => item.block).join('\n\n')}` },
   ]
 }
 
 export type EpisodeParseResult =
   | { status: 'summary'; data: ParsedEpisodeSummary }
-  | { status: 'empty' }
+  | { status: 'empty'; usedShortIds?: string[] }
   | { status: 'invalid'; reason: string }
+
+function cleanUsedShortIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const normalized = normalizeShortId(item)
+    if (!isShortId(normalized) || seen.has(normalized)) continue
+    seen.add(normalized)
+    out.push(normalized)
+    if (out.length >= MAX_USED_SHORT_IDS) break
+  }
+  return out
+}
 
 export function cleanEpisodeSignalList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return []
@@ -287,8 +340,11 @@ export function evaluateEpisodeResponse(
   }
   const facts = cleanEpisodeSignalList(rec.facts)
   const directives = cleanEpisodeSignalList(rec.directives)
+  const usedShortIds = cleanUsedShortIds(rec.used_short_ids ?? rec.usedShortIds)
   let summary = clipChars(rec.summary.trim(), MAX_SUMMARY_CHARS)
-  if (!summary && !facts.length && !directives.length) return { status: 'empty' }
+  if (!summary && !facts.length && !directives.length) {
+    return usedShortIds.length ? { status: 'empty', usedShortIds } : { status: 'empty' }
+  }
   if (!summary) {
     summary = clipChars(
       [...directives, ...facts].join(t(locale, 'agent.dream.semiSep')),
@@ -299,5 +355,14 @@ export function evaluateEpisodeResponse(
     typeof rec.title === 'string' && rec.title.trim()
       ? clipChars(inlineText(rec.title), ENTRY_TITLE_MAX)
       : clipChars(inlineText(summary), 48)
-  return { status: 'summary', data: { title, summary, facts, directives } }
+  return {
+    status: 'summary',
+    data: {
+      title,
+      summary,
+      facts,
+      directives,
+      ...(usedShortIds.length ? { usedShortIds } : {}),
+    },
+  }
 }

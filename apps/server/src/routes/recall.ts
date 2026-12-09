@@ -168,6 +168,7 @@ export function recallRoutes(deps: Deps) {
       focus,
       locale,
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
+      ...(deps.recallMinScore !== undefined ? { hybridMinScore: deps.recallMinScore } : {}),
       callContext: {
         purpose: 'recall_api',
         triggerSource: 'agent_api',

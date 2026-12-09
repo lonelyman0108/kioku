@@ -107,6 +107,7 @@ export async function startService(
       cookieSecure: config.cookieSecure,
       masterKey: config.masterKey,
       trustedProxies: config.trustedProxies,
+      ...(config.recallMinScore !== undefined ? { recallMinScore: config.recallMinScore } : {}),
       webDir: config.webDir,
       jobs: started,
       modelCallRecorder,

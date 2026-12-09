@@ -52,6 +52,9 @@ export const zhTWAgentPromptMessages = {
   'agent.prompt.episodeRollingExistingFacts': '既有事實：{items}',
   'agent.prompt.episodeRollingExistingDirectives': '既有偏好：{items}',
   'agent.prompt.episodeRollingNewTurnsHeading': '=== 本次新增對話輪次 ===',
+  'agent.prompt.episodeAttributionRule':
+    '- 下方列出了這些輪次中自動召回的候選記憶；請額外輸出可選欄位 "used_short_ids":["m-xxxxxx"]，僅列出對話中實際採納或直接參考到的召回記憶短 ID（未用到或僅標題巧合則留空 []）。即使本次無新結論回傳空摘要，只要回答實際依賴了召回記憶，仍須如實填寫 used_short_ids。',
+  'agent.prompt.episodeRecalledHeading': '=== 本批輪次自動召回的候選記憶 ===',
 
   'agent.prompt.dreamSystem': [
     '你是 Kioku 記憶整理助手。請審閱給出的正式記憶（entry）與近期工作階段摘要（episode），只在確實值得整理時提出少量高價值建議。',
