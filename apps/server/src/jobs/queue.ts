@@ -43,7 +43,7 @@ import {
   recordDreamRun,
   recordDreamRuns,
 } from '../models/store'
-import { cleanupExpired } from './cleanup'
+import { runScheduledCleanup } from './cleanup'
 
 const EMBED_ENTRY = 'embed-entry'
 const EMBED_BACKFILL = 'embed-backfill'
@@ -169,34 +169,34 @@ export async function startJobs(options: {
   const boss = new PgBoss({
     ...(await pgBossConnection(options.connectionString)),
     schema: 'pgboss',
+    useListenNotify: true,
+    max: 3,
+    cronWorkerIntervalSeconds: 30,
   })
   boss.on('error', (err) => console.error('后台任务出错', err))
   await boss.start()
 
-  // createQueue 遇已存在队列会跳过更新，启动时顺带 updateQueue 确保老库收敛到最新超时与重试退避参数
+  // createQueue 遇已存在队列会跳过更新，启动时顺带 updateQueue 确保老库收敛到最新超时、重试与通知参数
+  interface MutableQueueOptions {
+    expireInSeconds?: number
+    retryLimit?: number
+    retryDelay?: number
+    retryBackoff?: boolean
+    notify?: boolean
+  }
   const ensureQueue = async (
     name: string,
-    queueOptions: {
-      policy?: 'standard' | 'short' | 'singleton' | 'stately'
-      expireInSeconds?: number
-      retryLimit?: number
-      retryDelay?: number
-      retryBackoff?: boolean
-    },
+    queueOptions: MutableQueueOptions & { policy?: 'standard' | 'short' | 'singleton' | 'stately' },
   ) => {
     await boss.createQueue(name, queueOptions)
-    const mutable: {
-      expireInSeconds?: number
-      retryLimit?: number
-      retryDelay?: number
-      retryBackoff?: boolean
-    } = {}
+    const mutable: MutableQueueOptions = {}
     if (queueOptions.expireInSeconds !== undefined) {
       mutable.expireInSeconds = queueOptions.expireInSeconds
     }
     if (queueOptions.retryLimit !== undefined) mutable.retryLimit = queueOptions.retryLimit
     if (queueOptions.retryDelay !== undefined) mutable.retryDelay = queueOptions.retryDelay
     if (queueOptions.retryBackoff !== undefined) mutable.retryBackoff = queueOptions.retryBackoff
+    if (queueOptions.notify !== undefined) mutable.notify = queueOptions.notify
     if (Object.keys(mutable).length > 0) {
       await boss.updateQueue(name, mutable)
     }
@@ -207,27 +207,32 @@ export async function startJobs(options: {
     retryLimit: 5,
     retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
     retryBackoff: true,
+    notify: true,
   })
   await ensureQueue(EMBED_BACKFILL, {
     policy: 'singleton',
     expireInSeconds: 3600,
     retryLimit: 0,
+    notify: true,
   })
   await ensureQueue(EXTRACT_EPISODE, {
     policy: 'stately',
     retryLimit: EXTRACT_EPISODE_RETRY_LIMIT,
     retryDelay: EXTRACT_EPISODE_RETRY_DELAY_SECONDS,
     retryBackoff: true,
+    notify: true,
   })
   await ensureQueue(DREAM, {
     policy: 'singleton',
     expireInSeconds: DREAM_JOB_EXPIRE_SECONDS,
     retryLimit: 0,
+    notify: true,
   })
   await ensureQueue(DREAM_CRON_QUEUE, {
     policy: 'singleton',
     expireInSeconds: 300,
     retryLimit: 0,
+    notify: false,
   })
   await ensureQueue(CLEANUP_EXPIRED, {
     policy: 'singleton',
@@ -235,6 +240,7 @@ export async function startJobs(options: {
     retryLimit: 5,
     retryDelay: DEFAULT_SEND_RETRY_DELAY_SECONDS,
     retryBackoff: true,
+    notify: false,
   })
 
   const send = (name: string, data: object, startAfter?: number): Promise<string | null> =>
@@ -260,6 +266,7 @@ export async function startJobs(options: {
   let dreamProgress: DreamProgress | null = null
   let dreamAbortController: AbortController | null = null
   let dreamRunPromise: Promise<void> | null = null
+  let dreamWorkerId: string | null = null
   const handledDreamIds = new Set<string>()
   const cancelledDreamIds = new Set<string>()
 
@@ -632,6 +639,9 @@ export async function startJobs(options: {
           activeDream = next
           activePendingUntil = next ? Date.now() + DREAM_PENDING_WINDOW_MS : 0
           await boss.cancel(DREAM, pending.id).catch(() => undefined)
+          if (next && !stopController.signal.aborted && dreamWorkerId) {
+            boss.notifyWorker(dreamWorkerId)
+          }
           await recordDreamRun(options.db, {
             id: pending.id,
             trigger: pending.trigger,
@@ -775,7 +785,8 @@ export async function startJobs(options: {
     await run
   })
 
-  await boss.work<BufferedBucket>(EXTRACT_EPISODE, async (batch) => {
+  let extractWorkerId: string | null = null
+  extractWorkerId = await boss.work<BufferedBucket>(EXTRACT_EPISODE, async (batch) => {
     for (const job of batch) {
       if (stopController.signal.aborted) break
       await extractEpisodeBatch(
@@ -787,11 +798,19 @@ export async function startJobs(options: {
         job.id,
       )
     }
+    if (!stopController.signal.aborted && batch.length > 0 && extractWorkerId) {
+      boss.notifyWorker(extractWorkerId)
+    }
   })
 
-  await boss.work<DreamJobData>(
+  dreamWorkerId = await boss.work<DreamJobData>(
     DREAM,
-    { pollingIntervalSeconds: options.dreamPollingIntervalSeconds ?? 1 },
+    options.dreamPollingIntervalSeconds !== undefined
+      ? {
+          pollingIntervalSeconds: options.dreamPollingIntervalSeconds,
+          notifyPollingIntervalSeconds: options.dreamPollingIntervalSeconds,
+        }
+      : { pollingIntervalSeconds: 1 },
     async ([job]) => {
       if (!job) return
       const claimed = await withDreamLock(async () => {
@@ -801,6 +820,13 @@ export async function startJobs(options: {
             const next = dreamQueue.shift() ?? null
             activeDream = next
             activePendingUntil = next ? Date.now() + DREAM_PENDING_WINDOW_MS : 0
+          }
+          if (
+            (activeDream !== null || dreamQueue.length > 0) &&
+            !stopController.signal.aborted &&
+            dreamWorkerId
+          ) {
+            boss.notifyWorker(dreamWorkerId)
           }
           return null
         }
@@ -916,6 +942,7 @@ export async function startJobs(options: {
               if (!stopController.signal.aborted && dreamQueue.length > 0) {
                 activeDream = dreamQueue.shift()!
                 activePendingUntil = Date.now() + DREAM_PENDING_WINDOW_MS
+                if (dreamWorkerId) boss.notifyWorker(dreamWorkerId)
               } else {
                 activeDream = null
                 activePendingUntil = 0
@@ -929,24 +956,17 @@ export async function startJobs(options: {
     },
   )
 
-  await boss.work(DREAM_CRON_QUEUE, async () => {
+  await boss.work(DREAM_CRON_QUEUE, { pollingIntervalSeconds: 60 }, async () => {
     await runScheduledDreamProbe()
   })
 
-  await boss.work(CLEANUP_EXPIRED, async () => {
-    const counts = await cleanupExpired(options.db)
-    const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
-    if (total > 0) {
-      if (options.logger) {
-        options.logger.job({
-          job: 'cleanup.completed',
-          total,
-          counts: { ...counts },
-        })
-      } else {
-        console.log(`定期清理完成：清理 ${total} 条过期记录`)
-      }
-    }
+  await boss.work(CLEANUP_EXPIRED, { pollingIntervalSeconds: 60 }, async () => {
+    await runScheduledCleanup(
+      options.db,
+      jobsApi.enqueueExtraction,
+      options.logger,
+      stopController.signal,
+    )
   })
 
   // 清除旧版直接挂在 dream 队列上的定时计划，改由独立的轻量探测队列按需入队

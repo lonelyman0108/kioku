@@ -1,7 +1,8 @@
 import { TRASH_RETENTION_DAYS } from '@kioku/contracts'
-import { and, eq, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 
 import { momentSql } from '../access/scope'
+import { AUDIT_LOG_RETENTION_DAYS } from '../audit/service'
 import { withTx, type Db } from '../db/client'
 import {
   auditLogs,
@@ -13,11 +14,13 @@ import {
   modelUsageDaily,
   sessions,
   settings,
+  turnBuffer,
 } from '../db/schema'
-import { AUDIT_LOG_RETENTION_DAYS } from '../audit/service'
-import { pruneIdleTurnBuffers } from '../extraction/buffer'
+import { BUFFER_IDLE_HOURS, pruneIdleTurnBuffers, type BufferedBucket } from '../extraction/buffer'
+import type { ServerLogger } from '../http/logger'
 import {
   DREAM_FAILED_COOLDOWN_SETTING_KEY,
+  isModelSlotEnabled,
   parseDreamFailedCooldown,
   TIDY_CHECKED_SETTING_KEY,
 } from '../models/store'
@@ -25,11 +28,19 @@ import { loadModelUsageConfig, MODEL_USAGE_DAILY_RETENTION_DAYS } from '../model
 
 const EXPIRED_EPISODE_PURGE_DAYS = 30
 const SUGGESTION_RETENTION_DAYS = 30
+export const REJECTED_TOMBSTONE_RETENTION_DAYS = 180
+export const STALE_EXTRACTION_IDLE_MS = 20 * 60 * 1000
+const STALE_EXTRACTION_IDLE_SECONDS = Math.floor(STALE_EXTRACTION_IDLE_MS / 1000)
 const MODEL_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const MODEL_LOG_CLEANUP_MAX_BATCHES = 5
 const AUDIT_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const AUDIT_LOG_CLEANUP_MAX_BATCHES = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// 序列化为单参数 PostgreSQL uuid[] 字面量，消除大集合 inArray 的 65,535 绑定参数上限
+function uuidArrayParam(ids: readonly string[]) {
+  return sql`${`{${ids.join(',')}}`}::uuid[]`
+}
 
 export interface CleanupCounts {
   sessions: number
@@ -125,10 +136,7 @@ async function cleanupExpiredEpisodes(
 
     const expiredIds = rows.map((r) => r.id)
     const purgeIds = rows.filter((r) => r.should_purge).map((r) => r.id)
-    const expiredIdArray = sql`array[${sql.join(
-      expiredIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )}]`
+    const expiredIdArray = uuidArrayParam(expiredIds)
 
     const lockedSuggestions = await tx.execute<{ id: string }>(sql`
       select id::text as id
@@ -141,13 +149,15 @@ async function cleanupExpiredEpisodes(
     const suggestionIds = [...lockedSuggestions].map((r) => r.id)
 
     if (suggestionIds.length) {
-      await tx.delete(dreamSuggestions).where(inArray(dreamSuggestions.id, suggestionIds))
+      await tx
+        .delete(dreamSuggestions)
+        .where(sql`${dreamSuggestions.id} = any(${uuidArrayParam(suggestionIds)})`)
     }
 
-    await tx.delete(entryEmbeddings).where(inArray(entryEmbeddings.entryId, expiredIds))
+    await tx.delete(entryEmbeddings).where(sql`${entryEmbeddings.entryId} = any(${expiredIdArray})`)
 
     if (purgeIds.length) {
-      await tx.delete(entries).where(inArray(entries.id, purgeIds))
+      await tx.delete(entries).where(sql`${entries.id} = any(${uuidArrayParam(purgeIds)})`)
     }
 
     return {
@@ -172,7 +182,10 @@ async function pruneStaleTidyCheckedVersions(db: Db): Promise<number> {
 
     const validUuidKeys = allKeys.filter((k) => UUID_RE.test(k))
     const existingRows = validUuidKeys.length
-      ? await tx.select({ id: entries.id }).from(entries).where(inArray(entries.id, validUuidKeys))
+      ? await tx
+          .select({ id: entries.id })
+          .from(entries)
+          .where(sql`${entries.id} = any(${uuidArrayParam(validUuidKeys)})`)
       : []
     const existingSet = new Set(existingRows.map((r) => r.id))
 
@@ -218,6 +231,116 @@ async function pruneExpiredDreamFailedCooldown(db: Db): Promise<number> {
   })
 }
 
+// 清理已处理历史建议：applied 满 30 天物理删除；rejected 满 30 天清空大文本载荷保留轻量指纹墓碑防复活，满 180 天后物理删除
+async function cleanupDecidedSuggestions(db: Db): Promise<{ deleted: number; compacted: number }> {
+  const deleted = await db
+    .delete(dreamSuggestions)
+    .where(
+      and(
+        isNotNull(dreamSuggestions.decidedAt),
+        or(
+          and(
+            eq(dreamSuggestions.status, 'applied'),
+            lt(
+              dreamSuggestions.decidedAt,
+              sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
+            ),
+          ),
+          and(
+            eq(dreamSuggestions.status, 'rejected'),
+            lt(
+              dreamSuggestions.decidedAt,
+              sql`now() - make_interval(days => ${REJECTED_TOMBSTONE_RETENTION_DAYS}::int)`,
+            ),
+          ),
+        ),
+      ),
+    )
+    .returning({ id: dreamSuggestions.id })
+
+  const compacted = await db
+    .update(dreamSuggestions)
+    .set({
+      proposedTitle: null,
+      proposedSummary: null,
+      proposedContent: null,
+      proposedDisclosure: null,
+      proposedChangeSummary: null,
+      archivedNotes: null,
+      proposedLinks: null,
+      proposedPatch: null,
+      secretWarnings: null,
+      reason: '',
+    })
+    .where(
+      and(
+        eq(dreamSuggestions.status, 'rejected'),
+        isNotNull(dreamSuggestions.decidedAt),
+        lt(
+          dreamSuggestions.decidedAt,
+          sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
+        ),
+        or(
+          isNotNull(dreamSuggestions.proposedTitle),
+          isNotNull(dreamSuggestions.proposedSummary),
+          isNotNull(dreamSuggestions.proposedContent),
+          isNotNull(dreamSuggestions.proposedDisclosure),
+          isNotNull(dreamSuggestions.proposedChangeSummary),
+          isNotNull(dreamSuggestions.archivedNotes),
+          isNotNull(dreamSuggestions.proposedLinks),
+          isNotNull(dreamSuggestions.proposedPatch),
+          isNotNull(dreamSuggestions.secretWarnings),
+          ne(dreamSuggestions.reason, ''),
+        ),
+      ),
+    )
+    .returning({ id: dreamSuggestions.id })
+
+  return { deleted: deleted.length, compacted: compacted.length }
+}
+
+// 查找已超过正常空闲触发窗口且仍在保留期内的遗留对话缓冲桶，供定期任务重新入队防止失败后 24 小时静默丢轮
+export async function findStaleUnextractedBuckets(db: Db, now?: Date): Promise<BufferedBucket[]> {
+  const nowRef = momentSql(now)
+  const rows = await db.execute<{
+    device_key: string
+    project_slug: string
+    session_id: string
+  }>(sql`
+    select
+      ${turnBuffer.deviceKey} as device_key,
+      ${turnBuffer.projectSlug} as project_slug,
+      ${turnBuffer.sessionId} as session_id
+    from ${turnBuffer}
+    group by ${turnBuffer.deviceKey}, ${turnBuffer.projectSlug}, ${turnBuffer.sessionId}
+    having max(${turnBuffer.createdAt}) < ${nowRef} - make_interval(secs => ${STALE_EXTRACTION_IDLE_SECONDS}::int)
+       and max(${turnBuffer.createdAt}) >= ${nowRef} - make_interval(hours => ${BUFFER_IDLE_HOURS}::int)
+    order by min(${turnBuffer.id}) asc
+  `)
+  return [...rows].map((row) => ({
+    deviceKey: row.device_key,
+    projectSlug: row.project_slug,
+    sessionId: row.session_id,
+  }))
+}
+
+export async function requeueStaleExtractionBuckets(
+  db: Db,
+  enqueueExtraction: (target: BufferedBucket, delaySeconds: number) => Promise<void>,
+  options: { now?: Date; signal?: AbortSignal } = {},
+): Promise<number> {
+  if (options.signal?.aborted) return 0
+  if (!(await isModelSlotEnabled(db, 'fast'))) return 0
+  const staleBuckets = await findStaleUnextractedBuckets(db, options.now)
+  let enqueued = 0
+  for (const bucket of staleBuckets) {
+    if (options.signal?.aborted) break
+    await enqueueExtraction(bucket, 0)
+    enqueued++
+  }
+  return enqueued
+}
+
 // 定期清理过期会话、过期设备授权、超时对话缓冲、回收站超期词条、过期会话摘要、历史建议、超期模型调用日志及失效设置键
 export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
   const [
@@ -225,7 +348,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     expiredGrants,
     prunedTurns,
     purgedEntries,
-    purgedSuggestions,
+    decidedSuggestions,
     episodeCleanup,
     ,
     purgedModelUsage,
@@ -249,19 +372,7 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
         ),
       )
       .returning({ id: entries.id }),
-    db
-      .delete(dreamSuggestions)
-      .where(
-        and(
-          ne(dreamSuggestions.status, 'pending'),
-          isNotNull(dreamSuggestions.decidedAt),
-          lt(
-            dreamSuggestions.decidedAt,
-            sql`now() - make_interval(days => ${SUGGESTION_RETENTION_DAYS}::int)`,
-          ),
-        ),
-      )
-      .returning({ id: dreamSuggestions.id }),
+    cleanupDecidedSuggestions(db),
     cleanupExpiredEpisodes(db),
     // 回收软删会话摘要残留的信号向量
     db.execute(sql`
@@ -284,9 +395,40 @@ export async function cleanupExpired(db: Db): Promise<CleanupCounts> {
     deviceGrants: expiredGrants.length,
     turnBuffer: prunedTurns,
     entries: purgedEntries.length + episodeCleanup.purgedEpisodes,
-    suggestions: purgedSuggestions.length + episodeCleanup.deletedSuggestions,
+    suggestions:
+      decidedSuggestions.deleted + decidedSuggestions.compacted + episodeCleanup.deletedSuggestions,
     modelCallLogs: purgedModelUsage.logs,
     modelUsageDaily: purgedModelUsage.daily,
     auditLogs: purgedAuditLogs,
   }
+}
+
+// 每小时定时清理入口：先清理超期数据，再对滞留未抽桶补发摘要抽取任务
+export async function runScheduledCleanup(
+  db: Db,
+  enqueueExtraction: (target: BufferedBucket, delaySeconds: number) => Promise<void>,
+  logger?: ServerLogger | null,
+  signal?: AbortSignal,
+): Promise<{ counts: CleanupCounts; requeuedBuckets: number }> {
+  const counts = await cleanupExpired(db)
+  const requeuedBuckets = await requeueStaleExtractionBuckets(db, enqueueExtraction, {
+    ...(signal ? { signal } : {}),
+  })
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
+  if (total > 0 || requeuedBuckets > 0) {
+    if (logger) {
+      logger.job({
+        job: 'cleanup.completed',
+        total,
+        counts: { ...counts, ...(requeuedBuckets > 0 ? { requeuedBuckets } : {}) },
+      })
+    } else {
+      console.log(
+        requeuedBuckets > 0
+          ? `定期清理完成：清理 ${total} 条过期记录，补抽重入队 ${requeuedBuckets} 个遗留缓冲桶`
+          : `定期清理完成：清理 ${total} 条过期记录`,
+      )
+    }
+  }
+  return { counts, requeuedBuckets }
 }

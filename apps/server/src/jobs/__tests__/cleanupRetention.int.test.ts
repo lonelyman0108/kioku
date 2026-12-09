@@ -1,0 +1,371 @@
+import { eq, sql } from 'drizzle-orm'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import type { Database } from '../../db/client'
+import { dreamSuggestions, entries, turnBuffer } from '../../db/schema'
+import type { BufferedBucket } from '../../extraction/buffer'
+import {
+  insertDreamProposal,
+  loadExistingCrossSuggestions,
+  suggestionFingerprint,
+} from '../../extraction/reorganizeSuggestions'
+import { loadTidyCheckedVersions, mergeTidyCheckedVersions } from '../../models/store'
+import {
+  issueTestApiKey,
+  openTestDatabase,
+  resetDatabase,
+  saveTestModelEndpoint,
+  testDatabaseUrl,
+  testMasterKey,
+} from '../../testing/db'
+import {
+  cleanupExpired,
+  findStaleUnextractedBuckets,
+  requeueStaleExtractionBuckets,
+} from '../cleanup'
+
+describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓碑与大集合数组参数清理', () => {
+  let database: Database
+
+  beforeAll(async () => {
+    database = await openTestDatabase()
+  })
+
+  beforeEach(async () => {
+    await resetDatabase(database)
+  })
+
+  afterAll(async () => {
+    await database.close()
+  })
+
+  it('findStaleUnextractedBuckets 仅返回空闲超 20 分钟且未满 24 小时的去重桶，并按 fast 槽位门控重入队', async () => {
+    const key = await issueTestApiKey(database, { canWrite: true })
+    const now = new Date('2026-12-09T12:00:00.000Z')
+    const minutesAgo = (min: number) => new Date(now.getTime() - min * 60_000)
+
+    await database.db.insert(turnBuffer).values([
+      // 同一遗留桶 2 条轮次（45m 与 25m 前）：按桶去重只返回 1 次
+      {
+        keyId: key.id,
+        deviceKey: 'dev-a',
+        projectSlug: 'proj-a',
+        sessionId: 'sess-stale',
+        userText: 'u1',
+        replyText: 'r1',
+        createdAt: minutesAgo(45),
+      },
+      {
+        keyId: key.id,
+        deviceKey: 'dev-a',
+        projectSlug: 'proj-a',
+        sessionId: 'sess-stale',
+        userText: 'u2',
+        replyText: 'r2',
+        createdAt: minutesAgo(25),
+      },
+      // 同设备项目下的活跃会话（最新 5m 前）：不触发补抽
+      {
+        keyId: key.id,
+        deviceKey: 'dev-a',
+        projectSlug: 'proj-a',
+        sessionId: 'sess-active',
+        userText: 'u3',
+        replyText: 'r3',
+        createdAt: minutesAgo(40),
+      },
+      {
+        keyId: key.id,
+        deviceKey: 'dev-a',
+        projectSlug: 'proj-a',
+        sessionId: 'sess-active',
+        userText: 'u4',
+        replyText: 'r4',
+        createdAt: minutesAgo(5),
+      },
+      // 超过 24 小时保留期（25h 前）：由 pruneIdleTurnBuffers 清理，不入补抽队列
+      {
+        keyId: key.id,
+        deviceKey: 'dev-old',
+        projectSlug: 'proj-old',
+        sessionId: 'sess-old',
+        userText: 'u5',
+        replyText: 'r5',
+        createdAt: minutesAgo(25 * 60),
+      },
+      // 另一设备项目的遗留桶（120m 前）
+      {
+        keyId: key.id,
+        deviceKey: 'dev-b',
+        projectSlug: 'proj-b',
+        sessionId: 'sess-b',
+        userText: 'u6',
+        replyText: 'r6',
+        createdAt: minutesAgo(120),
+      },
+    ])
+
+    const stale = await findStaleUnextractedBuckets(database.db, now)
+    expect(stale).toEqual([
+      { deviceKey: 'dev-a', projectSlug: 'proj-a', sessionId: 'sess-stale' },
+      { deviceKey: 'dev-b', projectSlug: 'proj-b', sessionId: 'sess-b' },
+    ])
+
+    // 未启用 fast 模型时不触发重入队
+    const callsWhenDisabled: Array<{ target: BufferedBucket; delay: number }> = []
+    const disabledCount = await requeueStaleExtractionBuckets(
+      database.db,
+      async (target, delay) => {
+        callsWhenDisabled.push({ target, delay })
+      },
+      { now },
+    )
+    expect(disabledCount).toBe(0)
+    expect(callsWhenDisabled).toHaveLength(0)
+
+    // 启用对话模型后按 0 秒延迟立即重入队每个遗留桶
+    await saveTestModelEndpoint(database.db, testMasterKey(), 'chat_llm', {
+      baseUrl: 'https://api.example.com/v1',
+      model: 'gpt-test',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+    const callsWhenEnabled: Array<{ target: BufferedBucket; delay: number }> = []
+    const enabledCount = await requeueStaleExtractionBuckets(
+      database.db,
+      async (target, delay) => {
+        callsWhenEnabled.push({ target, delay })
+      },
+      { now },
+    )
+    expect(enabledCount).toBe(2)
+    expect(callsWhenEnabled).toEqual([
+      {
+        target: { deviceKey: 'dev-a', projectSlug: 'proj-a', sessionId: 'sess-stale' },
+        delay: 0,
+      },
+      {
+        target: { deviceKey: 'dev-b', projectSlug: 'proj-b', sessionId: 'sess-b' },
+        delay: 0,
+      },
+    ])
+  })
+
+  it('30 天清理删除 applied、将 30~180 天 rejected 压缩为指纹墓碑持续抑重，并物理删除超 180 天墓碑', async () => {
+    const [e1] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-tmb234',
+        kind: 'entry',
+        title: '保留词条一',
+        content: '词条一正文。',
+      })
+      .returning({ id: entries.id, version: entries.version })
+    const [e2] = await database.db
+      .insert(entries)
+      .values({
+        shortId: 'm-tmb567',
+        kind: 'entry',
+        title: '保留词条二',
+        content: '词条二正文。',
+      })
+      .returning({ id: entries.id, version: entries.version })
+
+    const rejectedMidFp = suggestionFingerprint('merge_duplicates', [e1!.id, e2!.id], [1, 1])
+
+    const [appliedOld, appliedRecent, rejectedRecent, rejectedMid, rejectedAncient] =
+      await database.db
+        .insert(dreamSuggestions)
+        .values([
+          {
+            kind: 'update',
+            entryIds: [e1!.id],
+            entryVersions: [1],
+            proposedTitle: '旧采纳建议',
+            proposedContent: '旧采纳正文',
+            reason: '超过 30 天的 applied 应直接删除',
+            fingerprint: 'fp-applied-35d',
+            status: 'applied',
+            decidedAt: sql`now() - interval '35 days'`,
+          },
+          {
+            kind: 'update',
+            entryIds: [e1!.id],
+            entryVersions: [1],
+            proposedTitle: '近期采纳建议',
+            proposedContent: '近期采纳正文',
+            reason: '10 天前的 applied 应完整保留',
+            fingerprint: 'fp-applied-10d',
+            status: 'applied',
+            decidedAt: sql`now() - interval '10 days'`,
+          },
+          {
+            kind: 'update',
+            entryIds: [e2!.id],
+            entryVersions: [1],
+            proposedTitle: '近期驳回建议',
+            proposedContent: '近期驳回正文',
+            reason: '10 天前的 rejected 应完整保留大文本载荷',
+            fingerprint: 'fp-rejected-10d',
+            status: 'rejected',
+            decidedAt: sql`now() - interval '10 days'`,
+          },
+          {
+            kind: 'merge_duplicates',
+            entryIds: [e1!.id, e2!.id],
+            entryVersions: [1, 1],
+            keepId: e1!.id,
+            proposedTitle: '满 30 天驳回建议标题',
+            proposedSummary: '满 30 天驳回摘要',
+            proposedContent: '需要被清空的大段合并正文内容',
+            proposedDisclosure: '需要被清空的渐进揭示内容',
+            proposedChangeSummary: '需要被清空的变更摘要',
+            archivedNotes: [{ note: '旧注记', occurredAt: '2026-10-01T00:00:00.000Z' }],
+            proposedLinks: [{ targetShortId: 'm-tmb567', relation: 'related', reason: '关联' }],
+            proposedPatch: { sectionHeading: '配置', oldText: '旧内容', newText: '新内容' },
+            secretWarnings: [{ label: 'API Key', maskedSnippet: 'sk-***' }],
+            reason: '满 30 天的 rejected 应清空载荷仅保留指纹墓碑',
+            fingerprint: rejectedMidFp,
+            status: 'rejected',
+            decidedAt: sql`now() - interval '35 days'`,
+          },
+          {
+            kind: 'mark_stale',
+            entryIds: [e2!.id],
+            entryVersions: [1],
+            reason: '超过 180 天的旧墓碑应物理删除',
+            fingerprint: 'fp-rejected-185d',
+            status: 'rejected',
+            decidedAt: sql`now() - interval '185 days'`,
+          },
+        ])
+        .returning({ id: dreamSuggestions.id })
+
+    const firstCounts = await cleanupExpired(database.db)
+    // 1 条 appliedOld 删除 + 1 条 rejectedAncient 删除 + 1 条 rejectedMid 压缩为墓碑
+    expect(firstCounts.suggestions).toBe(3)
+
+    const remainingRows = await database.db.select().from(dreamSuggestions)
+    const byId = new Map(remainingRows.map((row) => [row.id, row]))
+
+    expect(byId.has(appliedOld!.id)).toBe(false)
+    expect(byId.has(rejectedAncient!.id)).toBe(false)
+    expect(byId.get(appliedRecent!.id)?.proposedContent).toBe('近期采纳正文')
+    expect(byId.get(rejectedRecent!.id)?.proposedContent).toBe('近期驳回正文')
+
+    // 35 天前的 rejected 已压缩为轻量墓碑：保留指纹与抑重索引列，大文本载荷全部清空
+    const tombstone = byId.get(rejectedMid!.id)
+    expect(tombstone).toBeDefined()
+    expect(tombstone?.status).toBe('rejected')
+    expect(tombstone?.fingerprint).toBe(rejectedMidFp)
+    expect(tombstone?.entryIds).toEqual([e1!.id, e2!.id])
+    expect(tombstone?.entryVersions).toEqual([1, 1])
+    expect(tombstone?.proposedTitle).toBeNull()
+    expect(tombstone?.proposedSummary).toBeNull()
+    expect(tombstone?.proposedContent).toBeNull()
+    expect(tombstone?.proposedDisclosure).toBeNull()
+    expect(tombstone?.proposedChangeSummary).toBeNull()
+    expect(tombstone?.archivedNotes).toBeNull()
+    expect(tombstone?.proposedLinks).toBeNull()
+    expect(tombstone?.proposedPatch).toBeNull()
+    expect(tombstone?.secretWarnings).toBeNull()
+    expect(tombstone?.reason).toBe('')
+
+    // 二次运行幂等：已压缩墓碑不会重复触发 UPDATE
+    const secondCounts = await cleanupExpired(database.db)
+    expect(secondCounts.suggestions).toBe(0)
+
+    // 跨记忆抑重与入库指纹去重对墓碑行依然生效
+    const existingIndex = await loadExistingCrossSuggestions(database.db)
+    expect(existingIndex.fingerprints.has(rejectedMidFp)).toBe(true)
+
+    const rowById = new Map([
+      [e1!.id, { id: e1!.id, version: e1!.version }],
+      [e2!.id, { id: e2!.id, version: e2!.version }],
+    ])
+    const suppressedId = await insertDreamProposal(
+      database.db,
+      {
+        kind: 'merge_duplicates',
+        entryIds: [e1!.id, e2!.id],
+        keepId: e1!.id,
+        proposedTitle: '企图复活的合并建议',
+        proposedSummary: null,
+        proposedContent: '重复内容',
+        proposedDisclosure: null,
+        proposedChangeSummary: null,
+        archivedNotes: null,
+        proposedTopics: null,
+        proposedEnvs: null,
+        proposedRealms: null,
+        proposedProjects: null,
+        proposedRuntimes: null,
+        proposedLinks: null,
+        proposedBootMode: null,
+        reason: '模型再次提出相同合并建议',
+      },
+      rowById,
+    )
+    expect(suppressedId).toBeNull()
+
+    // 显式 forceRegenerate 仍可穿透墓碑重新生成 pending 建议
+    const forcedId = await insertDreamProposal(
+      database.db,
+      {
+        kind: 'merge_duplicates',
+        entryIds: [e1!.id, e2!.id],
+        keepId: e1!.id,
+        proposedTitle: '强制重生的合并建议',
+        proposedSummary: null,
+        proposedContent: '强制重生内容',
+        proposedDisclosure: null,
+        proposedChangeSummary: null,
+        archivedNotes: null,
+        proposedTopics: null,
+        proposedEnvs: null,
+        proposedRealms: null,
+        proposedProjects: null,
+        proposedRuntimes: null,
+        proposedLinks: null,
+        proposedBootMode: null,
+        reason: '人工强制重跑',
+      },
+      rowById,
+      { forceRegenerate: true },
+    )
+    expect(forcedId).toBeTruthy()
+    const [reborn] = await database.db
+      .select()
+      .from(dreamSuggestions)
+      .where(eq(dreamSuggestions.id, forcedId!))
+    expect(reborn?.status).toBe('pending')
+  })
+
+  it('tidy_checked_versions 使用单参数 uuid[] 查询裁剪大批失效 UUID 键而不受绑定参数数量限制', async () => {
+    const [liveA, liveB] = await database.db
+      .insert(entries)
+      .values([
+        { shortId: 'm-arr234', kind: 'entry', title: '有效一', content: '正文一' },
+        { shortId: 'm-arr567', kind: 'entry', title: '有效二', content: '正文二' },
+      ])
+      .returning({ id: entries.id })
+
+    const entriesMap = new Map<string, number>([
+      [liveA!.id, 2],
+      [liveB!.id, 3],
+      ['not-a-uuid', 1],
+    ])
+    for (let i = 0; i < 1500; i++) {
+      entriesMap.set(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, 1)
+    }
+    await mergeTidyCheckedVersions(database.db, entriesMap)
+
+    await cleanupExpired(database.db)
+
+    const pruned = await loadTidyCheckedVersions(database.db)
+    expect(pruned).toEqual({
+      [liveA!.id]: 2,
+      [liveB!.id]: 3,
+    })
+  })
+})
