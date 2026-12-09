@@ -22,7 +22,7 @@ export interface EmbeddableEntry {
   content: string
 }
 
-const EMBEDDING_CONTENT_MAX_CHARS = 2_500
+export const EMBEDDING_CONTENT_MAX_CHARS = 8_000
 const EMBEDDING_OUTLINE_MAX_CHARS = 400
 const ANY_HEADING_RE = /^ {0,3}(#{1,6})[ \t]+/
 const CHANGELOG_HEADING_RE =

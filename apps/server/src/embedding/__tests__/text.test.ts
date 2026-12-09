@@ -1,7 +1,7 @@
 import { serializeEpisodeSignals } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { buildEmbeddingText } from '../text'
+import { buildEmbeddingText, EMBEDDING_CONTENT_MAX_CHARS } from '../text'
 
 describe('buildEmbeddingText', () => {
   it('combines title, summary, disclosure, tags and cleaned body without trailing changelog or duplicate H1', () => {
@@ -59,14 +59,42 @@ describe('buildEmbeddingText', () => {
     expect(text).toContain('每日凌晨逻辑备份并校验还原')
   })
 
+  it('retains full body up to 8,000 chars without truncation or outline suffix', () => {
+    expect(EMBEDDING_CONTENT_MAX_CHARS).toBe(8_000)
+    const body = [
+      '## 架构总览',
+      '系统拓扑与网络边界说明。'.repeat(450),
+      '',
+      '## 尾部核心结论',
+      '位于 5,500 字附近的尾部关键约束必须完整保留在嵌入文本中。',
+    ].join('\n')
+    expect(body.length).toBeGreaterThan(5_000)
+    expect(body.length).toBeLessThan(EMBEDDING_CONTENT_MAX_CHARS)
+
+    const text = buildEmbeddingText({
+      title: '长记忆完整保留测试',
+      summary: '整篇保留',
+      disclosure: null,
+      envs: [],
+      realms: [],
+      projects: [],
+      runtimes: [],
+      content: body,
+    })
+
+    expect(text).toContain('位于 5,500 字附近的尾部关键约束必须完整保留在嵌入文本中。')
+    expect(text).not.toContain('小节纲要：')
+  })
+
   it('caps oversized content length while appending markdown outline for trailing sections', () => {
     const longWithHeadings = [
       '## 架构总览',
-      '基础拓扑说明。'.repeat(420),
+      '基础拓扑说明。'.repeat(1_200),
       '',
       '## 灾难恢复与冷备步骤',
-      '位于 2,500 字之后的冷备流程说明。',
+      '位于 8,000 字之后的冷备流程说明。',
     ].join('\n')
+    expect(longWithHeadings.length).toBeGreaterThan(EMBEDDING_CONTENT_MAX_CHARS)
     const text = buildEmbeddingText({
       title: '长文档测试',
       summary: '核心结论',
@@ -77,7 +105,8 @@ describe('buildEmbeddingText', () => {
       runtimes: [],
       content: longWithHeadings,
     })
-    expect(text.length).toBeLessThan(3_000)
+    expect(text.length).toBeLessThan(EMBEDDING_CONTENT_MAX_CHARS + 500)
+    expect(text).not.toContain('位于 8,000 字之后的冷备流程说明。')
     expect(text).toContain('小节纲要：')
     expect(text).toContain('灾难恢复与冷备步骤')
 
@@ -103,15 +132,17 @@ describe('buildEmbeddingText', () => {
       realms: [],
       projects: [],
       runtimes: [],
-      content: '纯段落描述。'.repeat(500),
+      content: '纯段落描述。'.repeat(1_500),
     })
+    expect(longWithoutHeadings.length).toBeLessThan(EMBEDDING_CONTENT_MAX_CHARS + 100)
     expect(longWithoutHeadings).not.toContain('小节纲要：')
 
-    // 前段已有大量小节标题时，优先保留 2,500 字之后的尾部小节标题，防止 400 字上限把尾部裁掉
+    // 前段已有大量小节标题时，优先保留 8,000 字之后的尾部小节标题，防止 400 字上限把尾部裁掉
     const manyEarlyHeadings = Array.from(
-      { length: 25 },
-      (_, idx) => `## 前段配置说明小节编号-${idx + 1}-参数详表\n${'基础说明。'.repeat(22)}`,
+      { length: 40 },
+      (_, idx) => `## 前段配置说明小节标题-${idx + 1}-参数详表\n${'基础说明。'.repeat(42)}`,
     ).join('\n')
+    expect(manyEarlyHeadings.length).toBeGreaterThan(EMBEDDING_CONTENT_MAX_CHARS)
     const tailFocused = buildEmbeddingText({
       title: '超长多小节手册',
       summary: null,
