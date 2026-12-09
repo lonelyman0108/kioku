@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
+import { brotliCompressSync, gzipSync, constants as zlibConstants } from 'node:zlib'
 
 import ui from '@nuxt/ui/vite'
 import vue from '@vitejs/plugin-vue'
@@ -10,7 +10,7 @@ import { defineConfig, type Plugin } from 'vite'
 import { icons } from './src/icons.ts'
 import { theme } from './src/theme.ts'
 
-// 仅对文本型构建产物预生成 .br，跳过已压缩图片（如 .png）并仅在体积确实变小时落盘
+// 仅对文本型构建产物预生成 .br 与 .gz（兼容非 HTTPS 局域网直连的 gzip 协商），跳过已压缩图片并仅在体积确实变小时落盘
 const PRECOMPRESS_EXTENSIONS = new Set(['.js', '.css', '.html', '.svg'])
 
 function precompressDirectory(dir: string): void {
@@ -24,23 +24,27 @@ function precompressDirectory(dir: string): void {
     if (!entry.isFile() || !PRECOMPRESS_EXTENSIONS.has(extname(entry.name).toLowerCase())) continue
     const raw = readFileSync(fullPath)
     if (raw.length === 0) continue
-    const compressed = brotliCompressSync(raw, {
+    const brotli = brotliCompressSync(raw, {
       params: {
         [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
         [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
         [zlibConstants.BROTLI_PARAM_SIZE_HINT]: raw.length,
       },
     })
-    if (compressed.length < raw.length) {
-      writeFileSync(`${fullPath}.br`, compressed)
+    if (brotli.length < raw.length) {
+      writeFileSync(`${fullPath}.br`, brotli)
+    }
+    const gzip = gzipSync(raw, { level: 9 })
+    if (gzip.length < raw.length) {
+      writeFileSync(`${fullPath}.gz`, gzip)
     }
   }
 }
 
-function brotliPrecompressPlugin(): Plugin {
+function staticPrecompressPlugin(): Plugin {
   let outDir = ''
   return {
-    name: 'kioku-brotli-precompress',
+    name: 'kioku-static-precompress',
     apply: 'build',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir)
@@ -60,7 +64,7 @@ export default defineConfig(({ command, mode }) => ({
       // 界面用到的图标全部打进产物，运行时不向 Iconify 公共接口请求
       icon: { clientBundle: { icons: Object.values(icons) } },
     }),
-    ...(command === 'build' && mode !== 'typecheck' ? [brotliPrecompressPlugin()] : []),
+    ...(command === 'build' && mode !== 'typecheck' ? [staticPrecompressPlugin()] : []),
   ],
   resolve: {
     // 所有 import 'zod'（包括 contracts 里的）都换成 src/zod.ts：它先关掉 zod 的 eval 试探再交出 zod。

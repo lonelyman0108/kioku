@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib'
 
 import {
   API_GENERATION,
@@ -28,9 +28,11 @@ writeFileSync(join(webDir, 'index.html'), '<!doctype html><div id="app"></div>')
 writeFileSync(join(webDir, 'assets', 'index-abc.js'), 'console.log(1)')
 writeFileSync(join(webDir, 'assets', 'app-br.js'), precompressedJs)
 writeFileSync(join(webDir, 'assets', 'app-br.js.br'), brotliCompressSync(precompressedJs))
+writeFileSync(join(webDir, 'assets', 'app-br.js.gz'), gzipSync(precompressedJs, { level: 9 }))
 writeFileSync(join(webDir, 'favicon.svg'), '<svg/>')
 writeFileSync(join(webDir, 'icon-br.svg'), precompressedSvg)
 writeFileSync(join(webDir, 'icon-br.svg.br'), brotliCompressSync(precompressedSvg))
+writeFileSync(join(webDir, 'icon-br.svg.gz'), gzipSync(precompressedSvg, { level: 9 }))
 writeFileSync(join(webDir, 'logo.png'), pngBytes)
 
 const deps = {
@@ -75,7 +77,7 @@ describe('托管管理界面', () => {
     expect(await (await app.request('/favicon.svg')).text()).toBe('<svg/>')
   })
 
-  it('存在 .br 预压缩文件时按 Accept-Encoding 协商压缩响应，并在禁用或无协商头时回退明文', async () => {
+  it('存在 .br 与 .gz 预压缩文件时按 Accept-Encoding 优先协商 br、次选 gzip，并在禁用或无协商头时回退明文', async () => {
     // 带 Accept-Encoding: br 命中构建期预压缩产物
     const brJs = await app.request('/assets/app-br.js', {
       headers: { 'accept-encoding': 'br' },
@@ -89,7 +91,28 @@ describe('托管管理界面', () => {
       precompressedJs,
     )
 
-    // 根目录静态文件复用同一静态处理器，在多编码协商头中优先命中 .br
+    // 同时支持 br 与 gzip 时优先返回 br
+    const preferBrJs = await app.request('/assets/app-br.js', {
+      headers: { 'accept-encoding': 'gzip, br' },
+    })
+    expect(preferBrJs.status).toBe(200)
+    expect(preferBrJs.headers.get('content-encoding')).toBe('br')
+    expect(preferBrJs.headers.get('vary')).toContain('Accept-Encoding')
+
+    // 仅带 Accept-Encoding: gzip（例如局域网 HTTP 直连）命中 .gz 预压缩产物
+    const gzipJs = await app.request('/assets/app-br.js', {
+      headers: { 'accept-encoding': 'gzip' },
+    })
+    expect(gzipJs.status).toBe(200)
+    expect(gzipJs.headers.get('content-encoding')).toBe('gzip')
+    expect(gzipJs.headers.get('vary')).toContain('Accept-Encoding')
+    expect(gzipJs.headers.get('cache-control')).toContain('immutable')
+    expect(gzipJs.headers.get('content-type')).toContain('javascript')
+    expect(gunzipSync(Buffer.from(await gzipJs.arrayBuffer())).toString('utf8')).toBe(
+      precompressedJs,
+    )
+
+    // 根目录静态文件复用同一静态处理器，在多编码协商头中优先命中 .br，仅 gzip 时命中 .gz
     const brSvg = await app.request('/icon-br.svg', {
       headers: { 'accept-encoding': 'gzip, deflate, br' },
     })
@@ -98,6 +121,17 @@ describe('托管管理界面', () => {
     expect(brSvg.headers.get('vary')).toContain('Accept-Encoding')
     expect(brSvg.headers.get('content-type')).toContain('image/svg+xml')
     expect(brotliDecompressSync(Buffer.from(await brSvg.arrayBuffer())).toString('utf8')).toBe(
+      precompressedSvg,
+    )
+
+    const gzipSvg = await app.request('/icon-br.svg', {
+      headers: { 'accept-encoding': 'gzip, deflate' },
+    })
+    expect(gzipSvg.status).toBe(200)
+    expect(gzipSvg.headers.get('content-encoding')).toBe('gzip')
+    expect(gzipSvg.headers.get('vary')).toContain('Accept-Encoding')
+    expect(gzipSvg.headers.get('content-type')).toContain('image/svg+xml')
+    expect(gunzipSync(Buffer.from(await gzipSvg.arrayBuffer())).toString('utf8')).toBe(
       precompressedSvg,
     )
 
