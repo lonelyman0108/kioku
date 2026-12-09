@@ -22,7 +22,9 @@ export interface EmbeddableEntry {
   content: string
 }
 
+export const EMBEDDING_TEXT_VERSION = 2
 export const EMBEDDING_CONTENT_MAX_CHARS = 8_000
+export const EMBEDDING_CONTENT_FALLBACK_CHARS = 2_500
 const EMBEDDING_OUTLINE_MAX_CHARS = 400
 const ANY_HEADING_RE = /^ {0,3}(#{1,6})[ \t]+/
 const CHANGELOG_HEADING_RE =
@@ -71,7 +73,10 @@ export function buildEpisodeSignalEmbeddingText(disclosure: string | null | unde
 }
 
 // 拼接高信噪比向量文本：正式词条取标题、概要、触发场景、场景标签与去噪正文；会话摘要仅编码结构化信号
-export function buildEmbeddingText(entry: EmbeddableEntry): string {
+export function buildEmbeddingText(
+  entry: EmbeddableEntry,
+  maxContentChars: number = EMBEDDING_CONTENT_MAX_CHARS,
+): string {
   if (entry.kind === 'episode') {
     return buildEpisodeSignalEmbeddingText(entry.disclosure)
   }
@@ -82,7 +87,7 @@ export function buildEmbeddingText(entry: EmbeddableEntry): string {
   if (tags.length) lines.push(tags.join(' '))
   const deduped = stripDuplicateLeadingHeading(entry.title, entry.content)
   const stripped = stripTrailingChangelogSections(deduped)
-  const cleaned = clipChars(stripped, EMBEDDING_CONTENT_MAX_CHARS)
+  const cleaned = clipChars(stripped, maxContentChars)
   if (cleaned) lines.push(cleaned)
   if (cleaned.length < stripped.length) {
     const allHeadings = extractMarkdownOutline(stripped)

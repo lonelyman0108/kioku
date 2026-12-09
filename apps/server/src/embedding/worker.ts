@@ -6,9 +6,14 @@ import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { entries, entryEmbeddings } from '../db/schema'
 import { getEnvDefaultLocale, loadInstanceLocale } from '../i18n'
-import { embedTexts } from '../models/client'
+import { embedTexts, ModelClientError } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
-import { buildEmbeddingText, embeddingContentHash } from './text'
+import {
+  buildEmbeddingText,
+  type EmbeddableEntry,
+  EMBEDDING_CONTENT_FALLBACK_CHARS,
+  embeddingContentHash,
+} from './text'
 
 export const EMBED_BATCH = 32
 export const EMBED_BATCH_MAX_CHARS = 24_000
@@ -86,6 +91,21 @@ export interface EmbedProgress {
   model: string
 }
 
+// 仅对请求载荷/上下文长度类错误触发拆批与降级，排除 HTTP 200 维度不匹配等模型配置错误
+function isRecoverableEmbedPayloadError(err: unknown): err is ModelClientError {
+  if (!(err instanceof ModelClientError)) return false
+  if (err.category === 'context_length') return true
+  return err.category === 'bad_request' && (err.status === 400 || err.status === 422)
+}
+
+interface PendingEmbedItem {
+  id: string
+  shortId: string
+  row: EmbeddableEntry
+  text: string
+  hash: string
+}
+
 // 为给定词条批次计算并写入向量；内容哈希未变时跳过请求
 export async function embedEntryIds(
   db: Db,
@@ -133,46 +153,41 @@ export async function embedEntryIds(
     )
   const hashById = new Map(existing.map((e) => [e.entryId, e.contentHash]))
 
-  const pending: { id: string; shortId: string; text: string; hash: string }[] = []
+  const pending: PendingEmbedItem[] = []
   for (const row of rows) {
     const text = buildEmbeddingText(row)
     if (!text) continue
     const hash = embeddingContentHash(text)
     if (hashById.get(row.id) === hash) continue
-    pending.push({ id: row.id, shortId: row.shortId, text, hash })
+    pending.push({ id: row.id, shortId: row.shortId, row, text, hash })
   }
   if (!pending.length) return 0
 
   onProgress?.({ processed: 0, total: pending.length, model: conn.model })
 
   let updated = 0
-  for (const chunk of packEmbeddingBatches(pending, EMBED_BATCH, EMBED_BATCH_MAX_CHARS)) {
-    if (signal?.aborted) break
-    let vectors: number[][]
-    try {
-      vectors = await embedTexts(
-        conn,
-        chunk.map((c) => c.text),
-        {
-          maxRetries: 1,
-          ...(signal ? { signal } : {}),
-          callContext: {
-            purpose: callMeta?.purpose ?? 'embed_entry',
-            triggerSource: callMeta?.triggerSource ?? 'system',
-            entryIds: chunk.map((c) => c.id),
-            entryShortIds: chunk.map((c) => c.shortId),
-            ...(callMeta?.jobId ? { jobId: callMeta.jobId } : {}),
-          },
-          locale,
-        },
-      )
-    } catch (err) {
-      if (signal?.aborted) break
-      throw err
-    }
-    if (signal?.aborted) break
+
+  const buildEmbedOptions = (items: readonly PendingEmbedItem[]) => ({
+    maxRetries: 1,
+    ...(signal ? { signal } : {}),
+    callContext: {
+      purpose: callMeta?.purpose ?? 'embed_entry',
+      triggerSource: callMeta?.triggerSource ?? 'system',
+      entryIds: items.map((c) => c.id),
+      entryShortIds: items.map((c) => c.shortId),
+      ...(callMeta?.jobId ? { jobId: callMeta.jobId } : {}),
+    },
+    locale,
+  })
+
+  const upsertChunk = async (
+    items: readonly PendingEmbedItem[],
+    vectors: readonly number[][],
+  ): Promise<void> => {
+    // 嵌入 HTTP 请求在途期间若收到中止信号，丢弃本批尚未落库的向量结果
+    if (signal?.aborted) return
     // 按主键顺序执行单条批量多行 UPSERT，减少写库往返并避免并发交叉加锁死锁
-    const upsertRows = chunk
+    const upsertRows = items
       .map((item, idx) => ({
         entryId: item.id,
         model: conn.model,
@@ -192,8 +207,62 @@ export async function embedEntryIds(
           updatedAt: sql`now()`,
         },
       })
-    updated += chunk.length
+    updated += items.length
     onProgress?.({ processed: updated, total: pending.length, model: conn.model })
+  }
+
+  // 遇到输入超限/请求体被拒时二分拆批隔离毒丸，单条仍超限时回退 2,500 字上限并保留原始哈希防重复重试
+  const embedChunkWithRecovery = async (chunk: readonly PendingEmbedItem[]): Promise<void> => {
+    if (!chunk.length || signal?.aborted) return
+    let vectors: number[][]
+    try {
+      vectors = await embedTexts(
+        conn,
+        chunk.map((c) => c.text),
+        buildEmbedOptions(chunk),
+      )
+    } catch (err) {
+      if (signal?.aborted) return
+      if (!isRecoverableEmbedPayloadError(err)) throw err
+
+      if (chunk.length > 1) {
+        const mid = Math.ceil(chunk.length / 2)
+        await embedChunkWithRecovery(chunk.slice(0, mid))
+        await embedChunkWithRecovery(chunk.slice(mid))
+        return
+      }
+
+      const item = chunk[0]!
+      const fallbackText = buildEmbeddingText(item.row, EMBEDDING_CONTENT_FALLBACK_CHARS)
+      if (fallbackText && fallbackText.length < item.text.length) {
+        let fallbackVectors: number[][]
+        try {
+          fallbackVectors = await embedTexts(conn, [fallbackText], buildEmbedOptions([item]))
+        } catch (fallbackErr) {
+          if (signal?.aborted) return
+          if (!isRecoverableEmbedPayloadError(fallbackErr)) throw fallbackErr
+          console.warn(
+            `嵌入词条 ${item.shortId} 降级至 ${EMBEDDING_CONTENT_FALLBACK_CHARS} 字后仍被上游拒绝，已跳过`,
+            fallbackErr.category,
+          )
+          return
+        }
+        console.warn(
+          `嵌入词条 ${item.shortId} 超出上游输入限制，已自动降级为 ${EMBEDDING_CONTENT_FALLBACK_CHARS} 字截断后入库`,
+        )
+        await upsertChunk([item], fallbackVectors)
+        return
+      }
+
+      console.warn(`嵌入词条 ${item.shortId} 被上游拒绝，已跳过`, err.category)
+      return
+    }
+    await upsertChunk(chunk, vectors)
+  }
+
+  for (const chunk of packEmbeddingBatches(pending, EMBED_BATCH, EMBED_BATCH_MAX_CHARS)) {
+    if (signal?.aborted) break
+    await embedChunkWithRecovery(chunk)
   }
   return updated
 }

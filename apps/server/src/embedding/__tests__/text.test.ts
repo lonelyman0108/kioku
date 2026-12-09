@@ -1,7 +1,12 @@
 import { serializeEpisodeSignals } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { buildEmbeddingText, EMBEDDING_CONTENT_MAX_CHARS } from '../text'
+import {
+  buildEmbeddingText,
+  EMBEDDING_CONTENT_FALLBACK_CHARS,
+  EMBEDDING_CONTENT_MAX_CHARS,
+  EMBEDDING_TEXT_VERSION,
+} from '../text'
 
 describe('buildEmbeddingText', () => {
   it('combines title, summary, disclosure, tags and cleaned body without trailing changelog or duplicate H1', () => {
@@ -60,7 +65,9 @@ describe('buildEmbeddingText', () => {
   })
 
   it('retains full body up to 8,000 chars without truncation or outline suffix', () => {
+    expect(EMBEDDING_TEXT_VERSION).toBe(2)
     expect(EMBEDDING_CONTENT_MAX_CHARS).toBe(8_000)
+    expect(EMBEDDING_CONTENT_FALLBACK_CHARS).toBe(2_500)
     const body = [
       '## 架构总览',
       '系统拓扑与网络边界说明。'.repeat(450),
@@ -71,7 +78,7 @@ describe('buildEmbeddingText', () => {
     expect(body.length).toBeGreaterThan(5_000)
     expect(body.length).toBeLessThan(EMBEDDING_CONTENT_MAX_CHARS)
 
-    const text = buildEmbeddingText({
+    const entry = {
       title: '长记忆完整保留测试',
       summary: '整篇保留',
       disclosure: null,
@@ -80,10 +87,18 @@ describe('buildEmbeddingText', () => {
       projects: [],
       runtimes: [],
       content: body,
-    })
+    }
+    const text = buildEmbeddingText(entry)
 
     expect(text).toContain('位于 5,500 字附近的尾部关键约束必须完整保留在嵌入文本中。')
     expect(text).not.toContain('小节纲要：')
+
+    // 显式指定降级字符上限时按 2,500 字截断并附尾部小节纲要
+    const fallbackText = buildEmbeddingText(entry, EMBEDDING_CONTENT_FALLBACK_CHARS)
+    expect(fallbackText.length).toBeLessThan(EMBEDDING_CONTENT_FALLBACK_CHARS + 500)
+    expect(fallbackText).not.toContain('位于 5,500 字附近的尾部关键约束必须完整保留在嵌入文本中。')
+    expect(fallbackText).toContain('小节纲要：')
+    expect(fallbackText).toContain('尾部核心结论')
   })
 
   it('caps oversized content length while appending markdown outline for trailing sections', () => {
