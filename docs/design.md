@@ -107,7 +107,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 `recallEntries`（默认 `mode: "hybrid"`）仅针对 `kind = 'entry'` 且满足 `readableEntrySql` 的词条执行四步打分：
 
 1. **双路并发候选（每路最多 32 条）**：
-   - **语义向量路**：与 BM25F 并发启动；若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 语义超时 3 秒并在 p90 约 1.2 秒触发单次 hedged 副本请求，客户端/插件钩子推荐最小请求超时 `>= 5s` 以留出回退全文检索与网络余量；通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 8,000 字正文，超 8,000 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
+   - **语义向量路**：与 BM25F 并发启动；若配置并启用了嵌入模型且在超时内返回（`prompt.submit` 语义超时 3 秒、1.2 秒触发单次 hedged 副本请求，客户端/插件钩子推荐最小请求超时 `>= 5s` 以留出回退全文检索与网络余量；通用接口 10 秒），在事务内设置 `hnsw.ef_search = 200` 与 `hnsw.iterative_scan = relaxed_order`，查 `entry_embeddings` 余弦相似度；入库向量文本经 `buildEmbeddingText` 结构化去噪（正式词条包含标题、现行概要、召回时机、去重首行 H1 并跳过尾部日志段的前 8,000 字正文，超 8,000 字时在末尾追加 `##` 小节标题纲要；不再拼入 `topics` 以免受脏标签干扰）。
    - **中文全文 BM25F 路**：使用 `kioku_zh` 分词提取查询词项，在 SQL 内结合 `unnest(fts).weights`（`A = 3.0 / B = 2.0 / C = 1.0`）计算字段加权 BM25F（`k1 = 1.2, b = 0.75, minDocs = 20`）并归一化至 `[0, 1)`。
 2. **自适应融合与仅全文命中补算余弦**：存在当前嵌入模型向量行的词条按 $S_{\text{base}} = 0.65 \times S_{\text{sem}} + 0.35 \times S_{\text{fts}}$ 融合；若词条仅从 BM25F 命中但已存在当前模型向量行，在同事务内以单条 `WHERE entry_id = ANY($ids)` 补算真实余弦，避免语义为 0 造成的 0.35 折损；尚无当前模型向量行的新词条（或未配置嵌入模型 / 超时降级时）直接采用纯全文 $S_{\text{base}} = S_{\text{fts}}$。常驻词条附加微加分 `+0.04`。
 3. **场景亲和调制（`computeSceneDelta`）**：仅当 $S_{\text{base}} \ge 0.15$（`RELEVANCE_FLOOR`）时生效，防止无关记忆靠标签凑分冒头：
