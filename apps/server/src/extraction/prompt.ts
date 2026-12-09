@@ -9,11 +9,12 @@ import {
 import type { Db } from '../db/client'
 import { getEnvDefaultLocale, loadInstanceLocale, t } from '../i18n'
 import { stripThinkTags, type ChatMessage } from '../models/client'
-import { clipChars, inlineText, oneLine } from '../recall/text'
+import { clipChars, clipHeadTail, inlineText, oneLine } from '../recall/text'
 
-const MAX_TRANSCRIPT_CHARS = 12_000
+export const MAX_TRANSCRIPT_CHARS = 12_000
 const MAX_USER_CHARS = 1_000
-const MAX_REPLY_CHARS = 300
+export const MAX_REPLY_CHARS = 600
+const REPLY_HEAD_RATIO = 0.2
 const MAX_SUMMARY_CHARS = 800
 
 export interface BufferedTurnItem {
@@ -76,7 +77,7 @@ function packRecentTurns(
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i]!
     const user = clipChars(inlineText(turn.userText), MAX_USER_CHARS)
-    const reply = clipChars(inlineText(turn.replyText), MAX_REPLY_CHARS)
+    const reply = clipHeadTail(inlineText(turn.replyText), MAX_REPLY_CHARS, REPLY_HEAD_RATIO)
     const block = t(locale, 'agent.prompt.episodeTurn', { user, reply })
     if (chars + block.length + 2 > budgetChars && kept.length > 0) break
     kept.unshift({ sessionId: turn.sessionId?.trim() ?? '', block })

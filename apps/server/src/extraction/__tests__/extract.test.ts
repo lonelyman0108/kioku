@@ -41,7 +41,13 @@ vi.mock('../../models/client', async (importOriginal) => {
 })
 
 import { extractEpisodeBatch, isTrivialSingleTurnBucket } from '../extract'
-import { buildEpisodeMessages, evaluateEpisodeResponse } from '../prompt'
+import {
+  buildEpisodeMessages,
+  buildRollingEpisodeMessages,
+  evaluateEpisodeResponse,
+  MAX_REPLY_CHARS,
+  MAX_TRANSCRIPT_CHARS,
+} from '../prompt'
 import { computeTurnHash, resetRecentTurnHashCacheForTest } from '../rollingEpisode'
 
 interface FakeKeyRow {
@@ -576,6 +582,68 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
     const clipped = buildEpisodeMessages(longTurns, {})[1]!.content
     expect(clipped).toContain('第20轮：')
     expect(clipped).not.toContain('第1轮：')
+    expect(clipped.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+  })
+
+  it('摘要回复采用头尾截断保住开头过渡与结尾结论，且 10 轮打包不超 MAX_TRANSCRIPT_CHARS', () => {
+    expect(MAX_TRANSCRIPT_CHARS).toBe(12_000)
+    expect(MAX_REPLY_CHARS).toBe(600)
+
+    const replyHead = '好的，我先排查连接池与查询计划。'
+    const replyMiddle = '中间诊断输出：'.repeat(200)
+    const replyTail = '根因确认：迁移缺局部索引；修复命令 pnpm test 已全绿。'
+    const longReply = `${replyHead}${replyMiddle}${replyTail}`
+
+    const singleContent = buildEpisodeMessages(
+      [{ sessionId: 'sess-tail', userText: '查下慢查询原因', replyText: longReply }],
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(singleContent).toContain(replyHead)
+    expect(singleContent).toContain(replyTail)
+    expect(singleContent).toContain('…')
+    const replyLine = singleContent.split('\n').find((line) => line.startsWith('助手：')) ?? ''
+    expect([...replyLine.slice('助手：'.length)]).toHaveLength(MAX_REPLY_CHARS)
+
+    // 滚动重写提示词同样对回复应用头尾截断
+    const rollingContent = buildRollingEpisodeMessages(
+      {
+        title: '慢查询排查',
+        summary: '初步定位数据库慢查询。',
+        facts: [],
+        directives: [],
+      },
+      [{ sessionId: 'sess-tail', userText: '最新排查结论？', replyText: longReply }],
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(rollingContent).toContain(replyHead)
+    expect(rollingContent).toContain(replyTail)
+    expect(rollingContent.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 常规 10 轮长回复对话全部装入 12,000 预算不挤掉旧轮次
+    const regularTenTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-ten',
+      userText: `常规第${i + 1}轮问题：${'问'.repeat(300)}`,
+      replyText: `开头${i + 1}：${'详'.repeat(1_200)}结论${i + 1}`,
+    }))
+    const regularPacked = buildEpisodeMessages(regularTenTurns, {}, 'zh-CN')[1]!.content
+    expect(regularPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    for (let i = 1; i <= 10; i++) {
+      expect(regularPacked).toContain(`常规第${i}轮问题：`)
+      expect(regularPacked).toContain(`结论${i}`)
+    }
+
+    // 极端超长 10 轮打包仍严格受 MAX_TRANSCRIPT_CHARS 封顶，保留最新轮次
+    const heavyTenTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-heavy',
+      userText: `极端第${i + 1}轮：${'长'.repeat(1_500)}`,
+      replyText: `极端开头${i + 1}：${'赘'.repeat(1_500)}极端结尾${i + 1}`,
+    }))
+    const heavyPacked = buildEpisodeMessages(heavyTenTurns, {}, 'zh-CN')[1]!.content
+    expect(heavyPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    expect(heavyPacked).toContain('极端第10轮：')
+    expect(heavyPacked).toContain('极端结尾10')
   })
 
   it('保留信号中的比较符与泛型尖括号，兼容空 summary 回退与旧版无信号响应', () => {
