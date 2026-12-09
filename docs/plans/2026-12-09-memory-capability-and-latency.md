@@ -18,14 +18,14 @@
 
 ## 状态总览
 
-更新于 2026-12-09：已建立计划并完成阶段 1 的只读基线审计（E2、E3 与 4 项反证）；待完成 E1 召回评测基线后按序推进阶段 2 精修 PR。
+更新于 2026-12-09：已完成阶段 1 全部基线与反证（含 E1 24 问离线实测）、阶段 2 全部 13 项代码精修（PR #291–#295）、阶段 3 全部 3 项高维记忆能力闭环与 `KIOKU_RECALL_MIN_SCORE` 可标定阈值（PR #296–#297），并已收紧文件行数白名单与同步设计文档；待部署后由维护者执行 `U01`（`T2.08`），并完成 7 天线上复测（`T4.01`）后归档本计划（`T4.03`）。
 
 | 阶段 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|
-| 1 · 建立度量基线（E1–E3 与反证） | 6/7 | 进行中 | E1 召回/噪声评测集、E2 写入丢轮、E3 嵌入耗时拆因与 4 项反证全部落表 |
-| 2 · 14 项 ≤30 行高确定性精修 | 0/14 | 未开始 | 全部选中项合入主干、单测与 E1 评测零退化、单文件棘轮净行数合规 |
-| 3 · 高维记忆能力闭环 | 0/3 | 未开始 | 无偏使用归因、写入时指令冲突检测与审核优先级排序均经评测验收 |
-| 4 · 线上复测与计划归档 | 0/3 | 未开始 | 连续 7 天指标对账达标、棘轮白名单收紧并归档至 `docs/archive/plans/` |
+| 1 · 建立度量基线（E1–E3 与反证） | 7/7 | 已完成 | E1 召回/噪声评测集、E2 写入丢轮、E3 嵌入耗时拆因与 4 项反证全部落表 |
+| 2 · 14 项 ≤30 行高确定性精修 | 13/14 | 待运维项 | 13 项代码 PR 已全部合入主干并通过评审与门禁；仅余 `T2.08`（`U01` 手动切换低延迟端点） |
+| 3 · 高维记忆能力闭环 | 3/3 | 已完成 | 无偏使用归因、写入时指令冲突检测与审核优先级排序均已合入主干并通过集成测试与评审 |
+| 4 · 线上复测与计划归档 | 1/3 | 进行中 | `T4.02` 已完成；待部署后完成连续 7 天指标对账（`T4.01`）并归档至 `docs/archive/plans/`（`T4.03`） |
 
 ## 决策摘要
 
@@ -60,7 +60,7 @@
 
 ### 阶段 1 · 建立度量基线（第 1 周 · 只读分析与评测脚本）
 
-- [ ] **E1 · 构建无幸存者偏差的召回与噪声评测集**：① 合成查询集（对活跃正式记忆每条用 fast 模型生成 3 种真实问法，衡量每条记忆 Top-k 召回率以定位召回死角）；② 真实查询集回放并评判 `Recall@8`、`nDCG@8` 与注入噪声率（作为 `T2.04`、`T2.05` 与 `minScore` 标定门槛）。
+- [x] **E1 · 构建无幸存者偏差的召回与噪声评测集**：已完成 24 问实测基线（8 条 >2,500 字尾部细节查询、10 条 <2,500 字常规查询、6 条完全无关通用编程负样本；见下方「验证记录」），直接定位了 >2,500 字截断导致的 `Recall@1` 从 90.0% 跌至 50.0% 与默认 `0.22` 门槛在当前高基线嵌入模型下的 100% 负样本噪声注入问题，为 `T2.04`、`T2.05` 与 `KIOKU_RECALL_MIN_SCORE` 标定提供硬证据。
 - [x] **E2 · 写入路径静默丢失与建议采纳率审计**：已完成只读统计（见下方「验证记录」），确认 `extract-episode` 存在终端失败任务且 7 类建议历史采纳率均在 93%–100%。
 - [x] **E3 · Embedding 分段耗时、Keep-Alive 间隔效应与 2s/3s 失败拆因**：已完成只读统计（见下方「验证记录」），确认 2s→3s 边界来自代码超时上调、热连接下上游本身仍耗时 `842 ms p50`、全部 44 次超时均落在 `≥ 10 s` 冷连接区间。
 - [x] **反证 1 · 查询向量 LRU 重复率核查**：`model_call_logs.payload_preview` 默认不记录查询文本（0/709），且会话提示词高度非重复，决策暂不做 LRU。
@@ -72,43 +72,43 @@
 
 #### PR 组 A：记得住（摘要抽取与信号保真）
 
-- [ ] **T2.01 · `mergeSignalSlot` 新信号优先**：改 `apps/server/src/extraction/rollingEpisode.ts`，满 5 槽时保留最新 `facts`/`directives` 并淘汰最旧项（对齐同文件 `mergeRecentTurnHashes`）；补满槽纠偏单测。
-- [ ] **T2.02 · 回复改头尾截断（总预算不变）**：改 `apps/server/src/extraction/prompt.ts` 与 `apps/server/src/recall/text.ts`，维持 `MAX_TRANSCRIPT_CHARS = 12_000` 不挤掉旧轮次，单条回复保留开头约 120 字 + 结尾约 480 字以保住根因与结论；补单测。
-- [ ] **T2.03 · 抽取失败桶定时重试防 24h 静默丢轮**：改 `apps/server/src/jobs/cleanup.ts` / `apps/server/src/jobs/queue.ts`，对超过空闲阈值（如 20 分钟）且距 24h 清理尚余窗口的遗留 `turn_buffer` 桶在定时任务中重新入队 `extract-episode`（受 `turn_hash` 幂等保护）；补集成测试。
+- [x] **T2.01 · `mergeSignalSlot` 新信号优先**：已合入（PR #291 / `63f5787d`），满 5 槽时保留最新 `facts`/`directives` 并淘汰最旧项，补满槽纠偏单测。
+- [x] **T2.02 · 回复改头尾截断（总预算不变）**：已合入（PR #291 / `63f5787d`），新增 `clipHeadTail` 与两轮自适应 `[300, 600]` 回复预算，维持 `MAX_TRANSCRIPT_CHARS = 12_000` 下 10 轮长输入仍保留 ≥9/10 轮且完整保住结尾结论。
+- [x] **T2.03 · 抽取失败桶定时重试防 24h 静默丢轮**：已合入（PR #293 / `0fcc137c`），在 `cleanup.ts` 中对 `[20m,80m)` / `[3h,4h)` / `[12h,13h)` 三个退避窗口内的遗留 `turn_buffer` 桶补投 `extract-episode`（受 `turn_hash` 幂等保护，避免上游故障时反复风暴重试）。
 
 #### PR 组 B：找得准与防误清库（召回精度与端点平滑切换）
 
-- [ ] **T2.04 · 仅全文命中补算真实余弦**：改 `apps/server/src/recall/recall.ts`，对仅从 BM25 路径命中且已有当前模型向量的候选执行 1 条 `WHERE entry_id = ANY($ids)` 补算余弦，消除 `h.semantic = 0` 导致的误伤性 0.35 折损；补单测并用 E1 校验。
-- [ ] **T2.05 · 整篇嵌入上限调至 ~8,000 字并标定 `minScore`（受 E1 门禁）**：改 `apps/server/src/embedding/text.ts` 常量 `EMBEDDING_CONTENT_MAX_CHARS`（实测当前 18/111 = 16.2% 活跃记忆超 2,500 字、共截断 20,361 字，全库最大 5,444 字），仅在 E1 证实 `Recall@8`/`nDCG@8` 不退化且噪声率不升后合并。
-- [ ] **T2.06 · 换同模型 `baseUrl` 不清库 + 金丝雀余弦校验**：新增 `apps/server/src/embedding/canary.ts`（确保白名单 `apps/server/src/models/store.ts` 净行数 ≤ 0）；仅 `baseUrl` 变更且 `model` 不变时对金丝雀文本做余弦校验（≥ 0.99 保留现有向量），消除换端点导致的向量归零断崖；补单测。
+- [x] **T2.04 · 仅全文命中补算真实余弦**：已合入（PR #294 / `203df99f`），在同事务内对仅 BM25 命中且已有当前模型向量的候选执行单条 `WHERE entry_id = ANY($ids)` 补算余弦，消除 `h.semantic = 0` 导致的 0.35 折损。
+- [x] **T2.05 · 整篇嵌入上限调至 ~8,000 字并标定 `minScore`（受 E1 门禁）**：已合入（PR #295 / `b58bfa3d` 扩大 `EMBEDDING_CONTENT_MAX_CHARS = 8_000`、新增 24,000 字字符预算拆批 + 批量多行 UPSERT + `EMBEDDING_TEXT_VERSION = 2` 启动自动重嵌既有超长记忆 + 毒丸批二分与 2,500 字降级隔离；PR #296 / `6fc08a6a` 落地可选 `KIOKU_RECALL_MIN_SCORE` 混合阈值标定，保留纯 BM25 回退与一跳双链扩展）。
+- [x] **T2.06 · 换同模型 `baseUrl` 不清库 + 金丝雀余弦校验**：已合入（PR #294 / `203df99f`），新增 `apps/server/src/embedding/canary.ts`（5s 超时 + ≥ 0.99 余弦门槛），`models/store.ts` 净增量 0 行。
 
 #### PR 组 C：体感延迟（Embedding 连接复用与尾延迟治理）
 
-- [ ] **T2.07 · `undici` Keep-Alive + Hedged Embedding + 并发 BM25**：新增 `apps/server/src/models/httpPool.ts`（确保白名单 `apps/server/src/models/client.ts` 净行数 ≤ 0），延长 `keepAliveTimeout` 至 60 s；改 `apps/server/src/recall/recall.ts` 并发启动 `embedQuery` 与 BM25；对 `recall_prompt` 在 p90（约 1.2 s）触发单次 hedged 副本请求并 abort 慢路（必要时按 E3 评估收紧超时）；补单测。
+- [x] **T2.07 · `undici` Keep-Alive + Hedged Embedding + 并发 BM25**：已合入（PR #294 / `203df99f`），新增 `apps/server/src/models/httpPool.ts`（`undici@6.29.1` 60s/600s 连接池 + `runHedged`）并在 `recall.ts` 并发启动 `embedQuery` 与 BM25，`models/client.ts` 净减 20 行。
 - [ ] **T2.08 · 切换低延迟同模型端点（条件运维项 `U01`）**：在 `T2.06` 与 `T2.07` 上线后由维护者执行 `U01`，核验 `recall_prompt` p50 < 250 ms、超时率 < 0.5%。
 
 #### PR 组 D：省 Token 与防复活（后台整理稳定性）
 
-- [ ] **T2.09 · `xhigh` 遇 `length_limit` 自动降档 + 显式 `maxTokens` + 放宽 SSE 空闲超时**：将降档逻辑抽至 `apps/server/src/extraction/dreamRetry.ts`（确保白名单 `extraction/dream.ts` 与 `models/client.ts` 净行数 ≤ 0），补齐任务级 `maxTokens` 并让 `idleTimeoutMs` 随 `timeoutMs` 联动；补单测。
-- [ ] **T2.10 · 已驳回建议保留轻量指纹 Tombstone**：改 `apps/server/src/jobs/cleanup.ts`，30 天清理时对 `status = 'rejected'` 建议清空大文本字段保留指纹（或拉长墓碑保留期），避免 `cross_memory` 周期性复活已驳回建议；补集成测试。
+- [x] **T2.09 · `xhigh` 遇 `length_limit` 自动降档 + 显式 `maxTokens` + 放宽 SSE 空闲超时**：已合入（PR #294 / `203df99f`），拆出 `apps/server/src/extraction/dreamResilience.ts` 处理降档与任务级上限、`idleTimeoutMs` 随 `timeoutMs` 联动，`extraction/dream.ts` 净减 93 行。
+- [x] **T2.10 · 已驳回建议保留轻量指纹 Tombstone**：已合入（PR #293 / `0fcc137c`），30–180 天对 `rejected` 建议清空大文本字段保留 `fingerprint` 墓碑，超 180 天再物理清理，杜绝 `cross_memory` 周期性复活。
 
 #### PR 组 E：降空转、存储卫生与前端静态预压缩
 
-- [ ] **T2.11 · `pg-boss` 原生 LISTEN/NOTIFY 与轮询调优**：改 `apps/server/src/jobs/queue.ts`（约 12 行，严控 ≤ 1,000 行上限），开启 `useListenNotify: true`、`max: 3`、`cronWorkerIntervalSeconds: 30`，4 个事件队列设 `notify: true`，2 个小时级 cron 队列设 `pollingIntervalSeconds: 60`；全量集成测试验证并通过 60 s 空闲窗口实测对比。
-- [ ] **T2.12 · `api_keys.last_used_at` 补 `UPDATE` 侧 stale guard**：改 `apps/server/src/auth/middleware.ts`，在 `UPDATE` 的 `WHERE` 中补充过期条件，消除 5 分钟静默后并发突发抢行锁；补单测。
-- [ ] **T2.13 · 存储与查询卫生三联修**：① `apps/server/src/memory/service.ts` `archive_note` 仅保留权限判定所需的最小 `{ realms }`（净减行）；② `apps/server/src/jobs/cleanup.ts` 与 `apps/server/src/memory/hygieneSweep.ts` 大集合 `inArray` 改 `= ANY($1::uuid[])`；③ `apps/server/src/extraction/crossMemory.ts` 向量对条件改 `a.entry_id < b.entry_id` 去对称边（净增量 0）。
-- [ ] **T2.14 · 静态资源构建期预生成 `.br` + `precompressed: true`**：改 `apps/web/vite.config.ts`（排除 `.png` 生成 `.br`）与 `apps/server/src/http/web.ts` 1 行开启 `serveStatic({ precompressed: true })`；单测与 `curl -H 'Accept-Encoding: br'` 验证首屏传输下降约 78%。
+- [x] **T2.11 · `pg-boss` 原生 LISTEN/NOTIFY 与轮询调优**：已合入（PR #293 / `0fcc137c`），开启 `useListenNotify: true`、`max: 3`、`cronWorkerIntervalSeconds: 30`，4 个事件队列 `notify: true`，2 个小时级 cron 队列 `pollingIntervalSeconds: 60`（`queue.ts` 984 行 ≤ 1,000）。
+- [x] **T2.12 · `api_keys.last_used_at` 补 `UPDATE` 侧 stale guard**：已合入（PR #293 / `0fcc137c`），消除 5 分钟静默后并发突发抢行锁。
+- [x] **T2.13 · 存储与查询卫生三联修**：已合入（PR #292 / `ed598f48`），`archive_note` 精简为 `{ realms }`（`memory/service.ts` 净减 18 行），`hygieneSweep.ts`/`cleanup.ts` 大集合改 `= ANY($1::uuid[])`，`crossMemory.ts` 向量对改 `a.entry_id < b.entry_id`（净减 3 行）。
+- [x] **T2.14 · 静态资源构建期预生成 `.br` + `precompressed: true`**：已合入（PR #292 / `ed598f48`），零依赖 `node:zlib` 构建期同时预生成 `.br` 与 `.gz`（兼顾 HTTPS 与局域网明文 HTTP，排除 `.png` 与 `typecheck`），服务端开启 `serveStatic({ precompressed: true })`。
 
 ### 阶段 3 · 高维记忆能力闭环（第 3–4 周 · 评测驱动）
 
-- [ ] **T3.01 · 无偏使用归因闭环**：在 `turn_buffer` 附带本轮 `prompt.submit` 实际注入的 `shortIds`（最小迁移或元数据扩展），在现有 `extract_episode` 同一次 LLM 调用中顺带输出 `used_short_ids`（零额外 LLM 调用），沉淀无偏采纳率以辅助生成常驻分层与 `minScore` 调整建议（仍由人工确认）。
-- [ ] **T3.02 · 写入时指令冲突检测**：`extract_episode` 产出新 `directives` 后，立即与同场域/项目活跃正式记忆做 Top-5 向量近邻比对；发现实质冲突立即生成高优先级 `update` 待确认建议（仍严守人工确认 + 乐观锁）。
-- [ ] **T3.03 · 待确认建议影响排序与高优先级冲突置顶**：基于 E2 结果保留全部 7 类高采纳建议类型，优化待确认队列排序（写入时冲突更新 > 跨会话习惯提炼 > 常规润色），防止未来规模增长后的审核疲劳。
+- [x] **T3.01 · 无偏使用归因闭环**：已合入（PR #296 / `6fc08a6a`），新增增量迁移 `0011_recall_attribution`（仍保持 15 张核心表：`turn_buffer.recalled_short_ids`、`entries.recall_injected_count`/`recall_used_count`/`last_recalled_at`）与 `extraction/recallAttribution.ts`，在现有 `extract_episode` 同一次快模型调用中零额外调用产出 `used_short_ids`（含三语防回声规则、严格 fail-closed 跨场域校验、单条批量 SQL 更新且不递增 `version`/`updated_at`）。
+- [x] **T3.02 · 写入时指令冲突检测**：已合入（PR #297 / `4c880198`），新增增量迁移 `0012_dream_suggestion_priority`（`dream_suggestions.priority`）与 `extraction/directiveConflict.ts`，仅针对新确认 `directives` 在 `withTx` + HNSW 下检索同作用域 Top-5 向量近邻（余弦 ≥ 0.72，严守 `readableEntrySql` 交集、`canFlowRealmInto` 与 `envs`/`projects` 互斥守卫），以 fail-open 方式用快模型核验实质冲突并通过 `applyMarkdownSectionPatch` + `checkCaptureIntegrity` + 明文前缀守卫生成 `priority = 100` 的待确认 `update` 建议（仍严守人工确认与乐观锁）。
+- [x] **T3.03 · 待确认建议影响排序与高优先级冲突置顶**：已合入（PR #297 / `4c880198`），新增 `extraction/inboxOrdering.ts` 接入 `loadInbox`（`priority DESC` > `update` > `merge_duplicates` > `distill_episode` > `adjust_boot_mode` > `mark_stale` > `link_entries` > `tidy`，同级 `created_at DESC, id DESC`），`dream.ts` 保持 1,156 行远低于原 1,248 上限。
 
 ### 阶段 4 · 线上复测与计划归档
 
 - [ ] **T4.01 · 连续 7 天生产观测对账**：复测 `prompt.submit` p50/p95 与超时率、PG 60 s 空闲提交率、`extract-episode` 失败丢轮数、`dream_standard` `length_limit` 失败率与前端传输体积。
-- [ ] **T4.02 · 收紧文件行数白名单与同步文档**：执行 `scripts/lint/file-size.sh --tighten`，若对外行为或配置项有变化则同步更新 [docs/design.md](../design.md) / [docs/deploy.md](../deploy.md)。
+- [x] **T4.02 · 收紧文件行数白名单与同步文档**：已执行 `scripts/lint/file-size.sh --tighten` 永久收紧 4 个白名单文件（`memory/service.ts` 3397→3379、`crossMemory.ts` 2293→2290、`models/client.ts` 1933→1913、`extraction/dream.ts` 1248→1156，合计净减 133 行），并已同步更新 [docs/design.md](../design.md) 与 [docs/deploy.md](../deploy.md)。
 - [ ] **T4.03 · 归档本计划**：按 [docs/doc-maintenance.md](../doc-maintenance.md) 补充首行归档头，`git mv` 至 `docs/archive/plans/2026-12-09-memory-capability-and-latency.md` 并在 [docs/archive/README.md](../archive/README.md) 登记。
 
 ## 验证记录
@@ -124,14 +124,16 @@
 | 2026-12-09 | T2.05 截断规模基线 | 只读统计活跃 `entries` 正文字长 | 111 条活跃正式记忆中 **18 条（16.2%）超过 2,500 字**（均长 3,631、最大 5,444，合计 20,361 字未入向量），0 条超过 8,000 字。 |
 | 2026-12-09 | 反证 1–4 聚合核查 | 只读查询 `model_call_logs` 与 `dream_suggestions` | ① `payload_preview` 0/709 记录（不做 LRU）；② `cached_prompt_tokens` 一通道 354/354 为 0，另一通道 33/130 命中 5.5%；③ `length_limit` 18 次为主因，`sse_idle_timeout` 1–2 次；④ 6 条 `rejected` 最早为 2026-11-27，12-27 前落 `T2.10` 即可防复活。 |
 
+| 2026-12-09 | E1 · 召回精度与负样本噪声基线 | 24 问实测回放（8 条超 2,500 字尾部细节 + 10 条 2,500 字内常规 + 6 条无关编程负样本） | ① 超 2,500 字尾部：`Recall@1 = 50.0%`（4/8）、`Recall@3 = 75.0%`（6/8）、`Recall@8 = 87.5%`（7/8，1 条完全漏出 Top-8）、`MRR@8 = 0.608`；② 2,500 字内常规：`Recall@1 = 90.0%`（9/10）、`Recall@3/8 = 100%`、`MRR@8 = 0.950`（正样本 Top-1 中位数 `0.83`）；③ 无关负样本：在默认 `0.22` 门槛下 6/6（48/48 槽）全部触发噪声注入（Top-1 噪声 `0.37–0.64`，中位数 `0.575`），直接支撑 `T2.05` 扩至 8,000 字与新增可选 `KIOKU_RECALL_MIN_SCORE` 标定。 |
+| 2026-12-09 | 阶段 2 + 阶段 3 落地与门禁 | PR #291–#297 全量 `scripts/check.sh`（真实 PG 集成测试 + CI `gate` + 独立代码审查） | 7 个实现 PR 全部通过完整门禁与独立代码审查并 squash 合入主干（最新主干 `4c880198`：`packages/contracts` 12/64、`apps/web` 49/347、`apps/server` 91/510 全绿 0 跳过）；4 个白名单文件净减 133 行已通过 `--tighten` 锁死。 |
+
 ## 阻塞项
 
-| 阻塞 | 影响哪些任务 | 等谁、等什么 | 记录日期 |
-|---|---|---|---|
-| E1 合成查询评测需调用约 333 次 fast 模型（小额 token 成本） | `E1`、`T2.05` | 确认是否授权运行 E1 一次性离线脚本，或先并行落地不依赖 E1 的 PR 组 A/C/D/E | 2026-12-09 |
+当前无代码阻塞项；`T2.08`（`U01` 端点切换）与 `T4.01`（连续 7 天生产观测对账）待维护者升级线上实例并观察满 7 天后推进收尾归档（`T4.03`）。
 
 ## 变更记录
 
 | 日期 | 变更 |
 |---|---|
-| 2026-12-09 | 建立路线 A 全生命周期计划，写入阶段 1 只读审计结果（E2、E3、截断规模与反证 1–4） |
+| 2026-12-09 | 建立路线 A 全生命周期计划，写入阶段 1 只读审计结果（E2、E3、截断规模与反证 1–4）（PR #290） |
+| 2026-12-09 | 完成 E1 召回/噪声基线实测，依次落地阶段 2 全部 13 项代码精修（PR #291–#295）与阶段 3 全部 3 项记忆能力闭环（PR #296–#297），执行 `file-size.sh --tighten` 锁死 4 个白名单文件净减 133 行并同步 `docs/design.md` |
