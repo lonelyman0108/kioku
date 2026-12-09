@@ -395,7 +395,6 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
         reason: '规范化',
         fingerprint: 'fp-1',
         status: 'pending',
-        priority: 0,
         createdAt: now,
         decidedAt: null,
       },

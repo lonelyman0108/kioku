@@ -337,6 +337,7 @@ export async function extractEpisodeBatch(
     const rawRecalledShortIds: string[] = []
     const groupScopes: AccessScope[] = []
     const seenScopeKeyIds = new Set<string>()
+    let hasMissingScopeKey = false
     for (const row of freshRows) {
       if (row.recalledShortIds?.length) {
         rawRecalledShortIds.push(...row.recalledShortIds)
@@ -344,26 +345,27 @@ export async function extractEpisodeBatch(
       if (!seenScopeKeyIds.has(row.keyId)) {
         seenScopeKeyIds.add(row.keyId)
         const keyRow = keyById.get(row.keyId)
-        if (keyRow) {
-          groupScopes.push({
-            kind: 'key',
-            keyId: keyRow.id,
-            name: keyRow.name?.trim() ?? '',
-            prefix: '',
-            runtimeFamily: 'generic',
-            envs: keyRow.envs ?? [],
-            allowedRealms: keyRow.allowedRealms,
-            focusRealms: keyRow.focusRealms ?? null,
-            canWrite: true,
-            canResolveCredentials: false,
-          })
+        if (!keyRow) {
+          hasMissingScopeKey = true
+          break
         }
+        groupScopes.push({
+          kind: 'key',
+          keyId: keyRow.id,
+          name: keyRow.name?.trim() ?? '',
+          prefix: '',
+          runtimeFamily: 'generic',
+          envs: keyRow.envs ?? [],
+          allowedRealms: keyRow.allowedRealms,
+          focusRealms: keyRow.focusRealms ?? null,
+          canWrite: true,
+          canResolveCredentials: false,
+        })
       }
     }
-    const candidateRecalledShortIds = normalizeRecalledShortIds(
-      rawRecalledShortIds,
-      EXTRACT_RECALLED_SHORT_IDS_MAX,
-    )
+    const candidateRecalledShortIds = hasMissingScopeKey
+      ? []
+      : normalizeRecalledShortIds(rawRecalledShortIds, EXTRACT_RECALLED_SHORT_IDS_MAX)
     const recalledEntries = candidateRecalledShortIds.length
       ? await loadReadableRecalledEntries(db, candidateRecalledShortIds, groupScopes)
       : []

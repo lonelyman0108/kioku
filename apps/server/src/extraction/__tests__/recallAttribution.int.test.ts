@@ -201,6 +201,12 @@ describe('召回归因待提交存储、提示词零增量与解析边界', () =
       directives: [],
     }
 
+    const antiEchoByLocale = {
+      en: 'never copy titles or existing information from it into title, summary, facts, or directives',
+      'zh-CN': '严禁将列表中的标题或已有信息写入 title、summary、facts 或 directives',
+      'zh-TW': '嚴禁將列表中的標題或既有資訊寫入 title、summary、facts 或 directives',
+    } as const
+
     for (const locale of ['en', 'zh-CN', 'zh-TW'] as const) {
       const baseStandalone = buildEpisodeMessages(turns, { projectSlug: 'kioku' }, locale)
       const emptyStandalone = buildEpisodeMessages(
@@ -209,6 +215,7 @@ describe('召回归因待提交存储、提示词零增量与解析边界', () =
         locale,
       )
       expect(emptyStandalone).toEqual(baseStandalone)
+      expect(baseStandalone[0]!.content).not.toContain(antiEchoByLocale[locale])
 
       const baseRolling = buildRollingEpisodeMessages(
         anchor,
@@ -223,6 +230,7 @@ describe('召回归因待提交存储、提示词零增量与解析边界', () =
         locale,
       )
       expect(emptyRolling).toEqual(baseRolling)
+      expect(baseRolling[0]!.content).not.toContain(antiEchoByLocale[locale])
 
       const withRecalled = buildEpisodeMessages(
         turns,
@@ -236,6 +244,7 @@ describe('召回归因待提交存储、提示词零增量与解析边界', () =
         locale,
       )
       expect(withRecalled[0]!.content).toContain('used_short_ids')
+      expect(withRecalled[0]!.content).toContain(antiEchoByLocale[locale])
       expect(withRecalled[0]!.content).not.toBe(baseStandalone[0]!.content)
       expect(withRecalled[1]!.content).toContain('- [m-234abc] 本地测试库 script端口清单')
       expect(withRecalled[1]!.content).toContain(`- [m-345bcd] ${'超'.repeat(80)}`)
@@ -251,6 +260,7 @@ describe('召回归因待提交存储、提示词零增量与解析边界', () =
         locale,
       )
       expect(rollingWithRecalled[0]!.content).toContain('used_short_ids')
+      expect(rollingWithRecalled[0]!.content).toContain(antiEchoByLocale[locale])
       expect(rollingWithRecalled[1]!.content).toContain('- [m-234abc] 本地测试库端口')
     }
 

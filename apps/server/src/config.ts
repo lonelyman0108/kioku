@@ -84,10 +84,15 @@ function parseTrustedProxies(value: string | undefined, locale: Locale): number 
   return n
 }
 
+const DECIMAL_UNIT_INTERVAL_RE = /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/
+
 function parseRecallMinScore(value: string | undefined, locale: Locale): number | undefined {
   if (value === undefined) return undefined
   const trimmed = value.trim()
   if (trimmed === '') return undefined
+  if (!DECIMAL_UNIT_INTERVAL_RE.test(trimmed)) {
+    throw new Error(t(locale, 'config.invalidRecallMinScore'))
+  }
   const n = Number(trimmed)
   if (!Number.isFinite(n) || n < 0 || n > 1) {
     throw new Error(t(locale, 'config.invalidRecallMinScore'))

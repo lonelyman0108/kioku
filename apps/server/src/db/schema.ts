@@ -209,6 +209,7 @@ export const entries = pgTable(
     lastChangeSummary: text(),
     version: integer().notNull().default(1),
     dreamCheckedVersion: integer().notNull().default(0),
+    // 按每次会话摘要抽取分组计数（非单次 prompt.submit），保持 0 <= recall_used_count <= recall_injected_count
     recallInjectedCount: integer().notNull().default(0),
     recallUsedCount: integer().notNull().default(0),
     lastRecalledAt: timestamp({ withTimezone: true }),
@@ -398,7 +399,6 @@ export const dreamSuggestions = pgTable(
     reason: text().notNull(),
     fingerprint: text().notNull().unique(),
     status: text().$type<DreamSuggestionStatus>().notNull().default('pending'),
-    priority: integer().notNull().default(0),
     createdAt: createdAt(),
     decidedAt: timestamp({ withTimezone: true }),
   },

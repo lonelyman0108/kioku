@@ -51,7 +51,7 @@ export const zhCNAgentPromptMessages = {
   'agent.prompt.episodeRollingExistingDirectives': '已有偏好：{items}',
   'agent.prompt.episodeRollingNewTurnsHeading': '=== 本次新增对话轮次 ===',
   'agent.prompt.episodeAttributionRule':
-    '- 下方列出了这些轮次中自动召回的候选记忆；请额外输出可选字段 "used_short_ids":["m-xxxxxx"]，仅列出对话中实际采纳或直接参考到的召回记忆短 ID（未用到或仅标题巧合则留空 []）。即使本次无新结论返回空摘要，只要回答实际依赖了召回记忆，仍须如实填写 used_short_ids。',
+    '- 下方列出了这些轮次中自动召回的候选记忆；请额外输出可选字段 "used_short_ids":["m-xxxxxx"]，仅列出对话中实际采纳或直接参考到的召回记忆短 ID（未用到或仅标题巧合则留空 []）。即使本次无新结论返回空摘要，只要回答实际依赖了召回记忆，仍须如实填写 used_short_ids。该列表仅用于判断采纳，严禁将列表中的标题或已有信息写入 title、summary、facts 或 directives；上述字段只可记录本轮对话本身新确认的内容。',
   'agent.prompt.episodeRecalledHeading': '=== 本批轮次自动召回的候选记忆 ===',
 
   'agent.prompt.dreamSystem': [

@@ -1,5 +1,5 @@
 {
-  "id": "eb4e08b0-3994-4f7d-b0bf-5ad7587be908",
+  "id": "361fb888-8e5c-4b37-9008-63c3cb2ed143",
   "prevId": "9710a4f4-cca7-4558-97ce-a9d6d236ae98",
   "version": "7",
   "dialect": "postgresql",
@@ -836,13 +836,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
-        },
-        "priority": {
-          "name": "priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",

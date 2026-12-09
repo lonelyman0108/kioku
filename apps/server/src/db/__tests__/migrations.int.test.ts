@@ -492,7 +492,7 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     ])
   })
 
-  it('增量迁移 0011 新增召回归因计数列、缓冲召回列表列与整理建议优先级列', async () => {
+  it('增量迁移 0011 新增召回归因计数列与缓冲召回列表列', async () => {
     const cols = await database.db.execute<{
       table_name: string
       column_name: string
@@ -505,17 +505,10 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
         and (
           (table_name = 'entries' and column_name in ('recall_injected_count', 'recall_used_count', 'last_recalled_at'))
           or (table_name = 'turn_buffer' and column_name = 'recalled_short_ids')
-          or (table_name = 'dream_suggestions' and column_name = 'priority')
         )
       order by table_name, column_name
     `)
     expect([...cols]).toEqual([
-      {
-        table_name: 'dream_suggestions',
-        column_name: 'priority',
-        is_nullable: 'NO',
-        data_type: 'integer',
-      },
       {
         table_name: 'entries',
         column_name: 'last_recalled_at',

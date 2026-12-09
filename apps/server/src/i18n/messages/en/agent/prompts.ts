@@ -56,7 +56,7 @@ export const enAgentPromptMessages = {
   'agent.prompt.episodeRollingExistingDirectives': 'Existing directives: {items}',
   'agent.prompt.episodeRollingNewTurnsHeading': '=== Newly Arrived Conversation Turns ===',
   'agent.prompt.episodeAttributionRule':
-    '- Candidate memories automatically recalled during these turns are listed below; include an optional field "used_short_ids":["m-xxxxxx"] listing ONLY the recalled short IDs whose knowledge was actually used or directly relied on in the conversation (omit or return [] if unused or merely coincidental). Even when there are no new takeaways and title/summary/facts/directives are empty, still populate used_short_ids if the assistant actually relied on recalled memories.',
+    '- Candidate memories automatically recalled during these turns are listed below; include an optional field "used_short_ids":["m-xxxxxx"] listing ONLY the recalled short IDs whose knowledge was actually used or directly relied on in the conversation (omit or return [] if unused or merely coincidental). Even when there are no new takeaways and title/summary/facts/directives are empty, still populate used_short_ids if the assistant actually relied on recalled memories. This list is solely for attribution; never copy titles or existing information from it into title, summary, facts, or directives—only record facts and directives newly confirmed in the conversation itself.',
   'agent.prompt.episodeRecalledHeading': '=== Automatically Recalled Candidate Memories ===',
 
   'agent.prompt.dreamSystem': [

@@ -168,7 +168,6 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
         reason: '已有待确认建议',
         fingerprint: row.fingerprint,
         status: 'pending',
-        priority: 0,
         createdAt: new Date('2026-11-27T01:30:00.000Z'),
         decidedAt: null,
       })
@@ -310,7 +309,6 @@ function makeFakeFunnelDb(options: FakeFunnelDbOptions): {
               reason: val.reason,
               fingerprint: val.fingerprint,
               status: val.status ?? 'pending',
-              priority: val.priority ?? 0,
               createdAt: now,
               decidedAt: null,
             })

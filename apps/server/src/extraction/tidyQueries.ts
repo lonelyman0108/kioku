@@ -33,6 +33,7 @@ export interface TidyCandidateRow {
   runtimes: string[]
   topics: string[]
   version: number
+  // 与 entries.$inferSelect 保持字段对齐，供确定性规范整理构造完整 EntryRow
   recallInjectedCount: number
   recallUsedCount: number
   lastRecalledAt: Date | null

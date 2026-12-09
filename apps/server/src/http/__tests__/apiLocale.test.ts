@@ -314,7 +314,7 @@ describe('服务端业务模块三语错误与文案', () => {
     expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '0' }, 'en').recallMinScore).toBe(0)
     expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '1' }, 'en').recallMinScore).toBe(1)
     expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: ' 0.32 ' }, 'en').recallMinScore).toBe(0.32)
-    for (const bad of ['-0.1', '1.01', 'abc', 'NaN', 'Infinity']) {
+    for (const bad of ['-0.1', '1.01', 'abc', 'NaN', 'Infinity', '0x1', '1e0']) {
       expect(() => loadConfig({ KIOKU_RECALL_MIN_SCORE: bad }, 'en')).toThrow(
         'KIOKU_RECALL_MIN_SCORE must be a finite number between 0 and 1',
       )
