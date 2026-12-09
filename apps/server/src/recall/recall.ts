@@ -10,9 +10,8 @@ import { and, eq, sql } from 'drizzle-orm'
 
 import { hasOverlap, readableEntrySql, type AccessScope, type SceneFocus } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
-import type { Db, Tx } from '../db/client'
+import { STATEMENT_MICROS, type Db, type Tx } from '../db/client'
 import { transactionMoment } from '../db/moment'
-import { microsOf } from '../db/paging'
 import { entries, entryEmbeddings } from '../db/schema'
 import { t } from '../i18n'
 import { expandOneHopNeighbors } from '../memory/links'
@@ -36,7 +35,6 @@ const BM25 = { k1: 1.2, b: 0.75, minDocs: 20 }
 const WEIGHT_SEMANTIC = 0.65
 const WEIGHT_FULLTEXT = 0.35
 const PINNED_MICRO_BOOST = 0.04
-const STATEMENT_MICROS = microsOf(sql`statement_timestamp()`)
 
 function clampUnitSimilarity(raw: unknown): number {
   const value = Number(raw)

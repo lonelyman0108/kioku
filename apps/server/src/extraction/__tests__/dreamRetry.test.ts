@@ -19,7 +19,7 @@ import {
   callDreamChat,
   resolveDreamTaskMaxTokens,
   stepDownReasoningEffort,
-} from '../dreamRetry'
+} from '../dreamResilience'
 
 describe('Dream 思考等级自动降档与任务级 maxTokens', () => {
   beforeEach(() => {

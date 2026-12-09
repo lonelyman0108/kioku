@@ -83,7 +83,7 @@ import {
   isTimeoutAbortSignal,
   RATE_LIMIT_COOLDOWN_FALLBACK_MS,
   type FatalUpstreamCategory,
-} from './dreamRetry'
+} from './dreamResilience'
 import { buildDreamStateView, summarizeOrganizeModel } from './dreamSchedule'
 import { safeLoadInstanceLocale } from './prompt'
 import {

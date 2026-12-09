@@ -19,7 +19,7 @@ import {
 export const EMBEDDING_CANARY_TEXT =
   'Kioku long-term memory canary probe: TypeScript PostgreSQL pgvector hybrid retrieval & 中文语义向量空间一致性校验。'
 export const EMBEDDING_CANARY_SIMILARITY_THRESHOLD = 0.99
-const CANARY_PROBE_TIMEOUT_MS = 10_000
+const CANARY_PROBE_TIMEOUT_MS = 5_000
 
 export type EmbeddingConfigChangeKind =
   'unchanged' | 'disabled' | 'enabled' | 'model_changed' | 'endpoint_only_changed'

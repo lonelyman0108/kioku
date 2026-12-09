@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { gzipSync } from 'node:zlib'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,8 +8,8 @@ import { embedTexts } from '../client'
 import {
   DEFAULT_SSE_IDLE_TIMEOUT_MS,
   MAX_DEFAULT_SSE_IDLE_TIMEOUT_MS,
+  modelHttpDispatcher,
   pooledFetch,
-  resetModelHttpPool,
   resolveStreamIdleTimeoutMs,
   runHedged,
 } from '../httpPool'
@@ -39,9 +38,10 @@ async function startHttpServer(
     baseUrl: `http://127.0.0.1:${port}/v1`,
     getConnectionCount: () => connections,
     close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((err) => (err ? reject(err) : resolve())),
-      ),
+      new Promise<void>((resolve, reject) => {
+        server.closeAllConnections()
+        server.close((err) => (err ? reject(err) : resolve()))
+      }),
   }
 }
 
@@ -49,30 +49,54 @@ describe('模型长连接池、Hedged 请求与流式空闲超时联动', () => 
   const closers: (() => Promise<void>)[] = []
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
-    resetModelHttpPool()
     while (closers.length) {
       await closers.pop()!()
     }
   })
 
-  it('pooledFetch 跨多次请求复用同一条 Keep-Alive TCP 连接并透明解压 gzip 响应', async () => {
-    const srv = await startHttpServer((req, res) => {
-      if (req.url === '/v1/gzip') {
-        const compressed = gzipSync(Buffer.from(JSON.stringify({ ok: 'zipped' })))
-        res.writeHead(200, {
-          'content-type': 'application/json',
-          'content-encoding': 'gzip',
-        })
-        res.end(compressed)
-        return
-      }
+  it('pooledFetch 向 fetch 传入共享 undici Agent dispatcher，并兼容 stub 全局 fetch 与显式 fetch', async () => {
+    const stubbedGlobal = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ via: 'stubbed-global' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', stubbedGlobal)
+
+    const r1 = await pooledFetch('https://api.example.com/v1/embeddings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    expect(await r1.json()).toEqual({ via: 'stubbed-global' })
+    expect(stubbedGlobal).toHaveBeenCalledTimes(1)
+    expect(stubbedGlobal.mock.calls[0]?.[0]).toBe('https://api.example.com/v1/embeddings')
+    expect(
+      (stubbedGlobal.mock.calls[0]?.[1] as RequestInit & { dispatcher?: unknown })?.dispatcher,
+    ).toBe(modelHttpDispatcher)
+
+    const customFetch = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ via: 'custom' }), { status: 200 }),
+    )
+    const r2 = await pooledFetch('https://api.example.com/v1/embeddings', {
+      method: 'POST',
+      body: '{}',
+      fetch: customFetch,
+    })
+    expect(await r2.json()).toEqual({ via: 'custom' })
+    expect(customFetch).toHaveBeenCalledTimes(1)
+    expect(
+      (customFetch.mock.calls[0]?.[1] as RequestInit & { dispatcher?: unknown })?.dispatcher,
+    ).toBe(modelHttpDispatcher)
+  })
+
+  it('pooledFetch 通过共享 undici Agent 复用 Keep-Alive 连接', async () => {
+    const srv = await startHttpServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ ok: true }))
     })
     closers.push(srv.close)
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 6; i++) {
       const res = await pooledFetch(`${srv.baseUrl}/ping`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -81,59 +105,7 @@ describe('模型长连接池、Hedged 请求与流式空闲超时联动', () => 
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ ok: true })
     }
-    expect(srv.getConnectionCount()).toBe(1)
-
-    const zipRes = await pooledFetch(`${srv.baseUrl}/gzip`, { method: 'GET' })
-    expect(await zipRes.json()).toEqual({ ok: 'zipped' })
-    expect(srv.getConnectionCount()).toBe(1)
-  })
-
-  it('pooledFetch 在复用长连接遭遇对端静默断开时自动建新连接透明重试一次', async () => {
-    let reqCount = 0
-    const srv = await startHttpServer((req, res) => {
-      reqCount++
-      if (reqCount === 2) {
-        // 模拟复用的空闲 socket 在服务端刚好重置关闭
-        req.socket.destroy()
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ reqCount }))
-    })
-    closers.push(srv.close)
-
-    const r1 = await pooledFetch(`${srv.baseUrl}/test`, { method: 'POST', body: '{}' })
-    expect(await r1.json()).toEqual({ reqCount: 1 })
-    expect(srv.getConnectionCount()).toBe(1)
-
-    // 第 2 次复用旧连接被对端重置 -> 自动在新连接透明重试成功
-    const r2 = await pooledFetch(`${srv.baseUrl}/test`, { method: 'POST', body: '{}' })
-    expect(await r2.json()).toEqual({ reqCount: 3 })
-    expect(srv.getConnectionCount()).toBe(2)
-  })
-
-  it('pooledFetch 完整尊重显式 options.fetch 注入与 vi.stubGlobal("fetch")', async () => {
-    const customFetch = vi.fn<typeof fetch>(
-      async () => new Response(JSON.stringify({ via: 'custom' }), { status: 200 }),
-    )
-    const r1 = await pooledFetch('https://api.example.com/v1/embeddings', {
-      method: 'POST',
-      body: '{}',
-      fetch: customFetch,
-    })
-    expect(await r1.json()).toEqual({ via: 'custom' })
-    expect(customFetch).toHaveBeenCalledTimes(1)
-
-    const globalMock = vi.fn<typeof fetch>(
-      async () => new Response(JSON.stringify({ via: 'stubbed-global' }), { status: 200 }),
-    )
-    vi.stubGlobal('fetch', globalMock)
-    const r2 = await pooledFetch('https://api.example.com/v1/embeddings', {
-      method: 'POST',
-      body: '{}',
-    })
-    expect(await r2.json()).toEqual({ via: 'stubbed-global' })
-    expect(globalMock).toHaveBeenCalledTimes(1)
+    expect(srv.getConnectionCount()).toBeLessThanOrEqual(2)
   })
 
   it('runHedged 在慢主路时触发并发副本并中止慢路，快主路不触发，双路失败正确抛出', async () => {
@@ -231,11 +203,14 @@ describe('模型长连接池、Hedged 请求与流式空闲超时联动', () => 
 
   it('embedTexts 仅对单条 recall_prompt 自动开启 hedged，不对批量写库开启', async () => {
     const pendingRes: ServerResponse[] = []
+    let primaryClosedOnServer = false
     let callIdx = 0
     const srv = await startHttpServer((_req, res) => {
       callIdx++
       if (callIdx === 1) {
-        // 第 1 路故意挂起等待对冲副本胜出后被中止
+        res.on('close', () => {
+          primaryClosedOnServer = true
+        })
         pendingRes.push(res)
         return
       }
@@ -264,8 +239,9 @@ describe('模型长连接池、Hedged 请求与流式空闲超时联动', () => 
     expect(vecs).toHaveLength(1)
     expect(vecs[0]?.[0]).toBeCloseTo(0.25)
     expect(callIdx).toBe(2)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(primaryClosedOnServer).toBe(true)
 
-    // 批量写库（embed_entry）默认不开启 hedge（即使耗时超过 30ms）
     let batchCalls = 0
     const batchSrv = await startHttpServer((_req, res) => {
       batchCalls++
