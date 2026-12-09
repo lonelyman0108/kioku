@@ -277,6 +277,9 @@ export const entryLinks = pgTable(
   ],
 )
 
+export type ArchiveNoteSnapshot = Pick<EntrySnapshot, 'realms'>
+export type EntryEventSnapshot = EntrySnapshot | ArchiveNoteSnapshot
+
 export const entryEvents = pgTable(
   'entry_events',
   {
@@ -289,7 +292,7 @@ export const entryEvents = pgTable(
     changeSummary: text(),
     diffMeta: jsonb().$type<EntryDiffMeta | null>(),
     occurredAt: timestamp({ withTimezone: true }),
-    snapshot: jsonb().$type<EntrySnapshot>().notNull(),
+    snapshot: jsonb().$type<EntryEventSnapshot>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [
