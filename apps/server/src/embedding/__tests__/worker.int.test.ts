@@ -378,9 +378,9 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
     expect(extractEmbeddingInputs(fakeAi.requests)).toHaveLength(0)
   })
 
-  it('上游对超长或异常输入返回 400 时二分拆批隔离毒丸、长文降级 2,500 字入库且不吞掉非载荷错误', async () => {
+  it('上游对超长输入返回 400 时二分拆批隔离并将超长单条降级 2,500 字入库，全局 400 配置错误与非载荷错误原样抛出', async () => {
     const mockRequests: string[][] = []
-    let failMode: 'poison_and_length' | 'dim_mismatch' | 'server_error' = 'poison_and_length'
+    let failMode: 'length_only' | 'universal_400' | 'dim_mismatch' | 'server_error' = 'length_only'
 
     const mockServer: Server = createServer((req, res) => {
       const chunks: Buffer[] = []
@@ -415,6 +415,11 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           )
           return
         }
+        if (failMode === 'universal_400') {
+          res.writeHead(400, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: { message: 'dimensions parameter is not supported' } }))
+          return
+        }
         if (inputs.some((text) => text.length > 4_000)) {
           res.writeHead(400, { 'content-type': 'application/json' })
           res.end(
@@ -422,11 +427,6 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
               error: { message: "This model's maximum context length is 8192 tokens." },
             }),
           )
-          return
-        }
-        if (inputs.some((text) => text.includes('unrecoverable-poison-marker'))) {
-          res.writeHead(400, { 'content-type': 'application/json' })
-          res.end(JSON.stringify({ error: { message: 'invalid input payload' } }))
           return
         }
         res.writeHead(200, { 'content-type': 'application/json' })
@@ -482,13 +482,6 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         consoleScope,
         entryInput({ title: '触发模型上下文上限的长文', content: longBody }),
       )
-      const poisonEntry = await entrySvc.create(
-        consoleScope,
-        entryInput({
-          title: '无法恢复的坏载荷词条',
-          content: '触发上游固定拒绝的标记 unrecoverable-poison-marker。',
-        }),
-      )
       const healthyLast = await entrySvc.create(
         consoleScope,
         entryInput({ title: '正常词条乙', content: '同批可正常写入的第二条内容 betaok。' }),
@@ -497,11 +490,10 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       const embedded = await embedEntryIds(database.db, masterKey, [
         healthyFirst.entry.id,
         oversizedEntry.entry.id,
-        poisonEntry.entry.id,
         healthyLast.entry.id,
       ])
       expect(embedded).toBe(3)
-      expect(warnSpy).toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
 
       const rows = await database.db
         .select()
@@ -510,7 +502,6 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           inArray(entries.id, [
             healthyFirst.entry.id,
             oversizedEntry.entry.id,
-            poisonEntry.entry.id,
             healthyLast.entry.id,
           ]),
         )
@@ -522,7 +513,6 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
           inArray(entryEmbeddings.entryId, [
             healthyFirst.entry.id,
             oversizedEntry.entry.id,
-            poisonEntry.entry.id,
             healthyLast.entry.id,
           ]),
         )
@@ -547,9 +537,6 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         deterministicVector(buildEmbeddingText(oversizedRow, EMBEDDING_CONTENT_FALLBACK_CHARS)),
       )
 
-      // 无法恢复的单条坏载荷跳过，不污染同批正常词条
-      expect(embById.get(poisonEntry.entry.id)).toBeUndefined()
-
       // 再次调用已成功的三条词条时，因原始哈希已落库应全部跳过
       const reqCountBefore = mockRequests.length
       expect(
@@ -561,20 +548,55 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       ).toBe(0)
       expect(mockRequests.length).toBe(reqCountBefore)
 
-      // 非载荷错误（维度不匹配 200 与服务端 500）必须原样抛出，不能被静默跳过
-      const extra = await entrySvc.create(
+      // 全局 400 配置错误（如上游不支持 dimensions 参数）：无论长短词条均原样抛出，runBackfillEmbeddings 失败且不写版本号
+      const extraShort = await entrySvc.create(
         consoleScope,
-        entryInput({ title: '维度校验词条', content: '用于校验非载荷错误不会被吞掉。' }),
+        entryInput({ title: '全局报错短词条', content: '短正文无法再缩短，须原样抛错。' }),
       )
+      const extraLong = await entrySvc.create(
+        consoleScope,
+        entryInput({ title: '全局报错长词条', content: longBody }),
+      )
+      failMode = 'universal_400'
+      await expect(
+        embedEntryIds(database.db, masterKey, [extraShort.entry.id]),
+      ).rejects.toMatchObject({
+        name: ModelClientError.name,
+        category: 'bad_request',
+        status: 400,
+      })
+      await expect(
+        embedEntryIds(database.db, masterKey, [extraLong.entry.id]),
+      ).rejects.toMatchObject({
+        name: ModelClientError.name,
+        category: 'bad_request',
+        status: 400,
+      })
+      await expect(runBackfillEmbeddings(database.db, masterKey)).rejects.toMatchObject({
+        name: ModelClientError.name,
+        category: 'bad_request',
+        status: 400,
+      })
+      const [versionAfterFail] = await database.db
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, EMBEDDING_TEXT_VERSION_SETTING_KEY))
+      expect(versionAfterFail).toBeUndefined()
+
+      // 非载荷错误（维度不匹配 200 与服务端 500）同样原样抛出
       failMode = 'dim_mismatch'
-      await expect(embedEntryIds(database.db, masterKey, [extra.entry.id])).rejects.toMatchObject({
+      await expect(
+        embedEntryIds(database.db, masterKey, [extraShort.entry.id]),
+      ).rejects.toMatchObject({
         name: ModelClientError.name,
         category: 'bad_request',
         status: 200,
       })
 
       failMode = 'server_error'
-      await expect(embedEntryIds(database.db, masterKey, [extra.entry.id])).rejects.toMatchObject({
+      await expect(
+        embedEntryIds(database.db, masterKey, [extraShort.entry.id]),
+      ).rejects.toMatchObject({
         name: ModelClientError.name,
         category: 'server',
         status: 500,

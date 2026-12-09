@@ -211,7 +211,7 @@ export async function embedEntryIds(
     onProgress?.({ processed: updated, total: pending.length, model: conn.model })
   }
 
-  // 遇到输入超限/请求体被拒时二分拆批隔离毒丸，单条仍超限时回退 2,500 字上限并保留原始哈希防重复重试
+  // 遇到输入超限/请求体被拒时二分拆批隔离毒丸，单条可缩短时回退 2,500 字截断并保留原始哈希防重复重试；无法缩短或降级后仍失败则原样抛出，避免吞掉上游配置错误
   const embedChunkWithRecovery = async (chunk: readonly PendingEmbedItem[]): Promise<void> => {
     if (!chunk.length || signal?.aborted) return
     let vectors: number[][]
@@ -234,27 +234,21 @@ export async function embedEntryIds(
 
       const item = chunk[0]!
       const fallbackText = buildEmbeddingText(item.row, EMBEDDING_CONTENT_FALLBACK_CHARS)
-      if (fallbackText && fallbackText.length < item.text.length) {
-        let fallbackVectors: number[][]
-        try {
-          fallbackVectors = await embedTexts(conn, [fallbackText], buildEmbedOptions([item]))
-        } catch (fallbackErr) {
-          if (signal?.aborted) return
-          if (!isRecoverableEmbedPayloadError(fallbackErr)) throw fallbackErr
-          console.warn(
-            `嵌入词条 ${item.shortId} 降级至 ${EMBEDDING_CONTENT_FALLBACK_CHARS} 字后仍被上游拒绝，已跳过`,
-            fallbackErr.category,
-          )
-          return
-        }
-        console.warn(
-          `嵌入词条 ${item.shortId} 超出上游输入限制，已自动降级为 ${EMBEDDING_CONTENT_FALLBACK_CHARS} 字截断后入库`,
-        )
-        await upsertChunk([item], fallbackVectors)
-        return
+      if (!fallbackText || fallbackText.length >= item.text.length) {
+        throw err
       }
 
-      console.warn(`嵌入词条 ${item.shortId} 被上游拒绝，已跳过`, err.category)
+      let fallbackVectors: number[][]
+      try {
+        fallbackVectors = await embedTexts(conn, [fallbackText], buildEmbedOptions([item]))
+      } catch (fallbackErr) {
+        if (signal?.aborted) return
+        throw isRecoverableEmbedPayloadError(fallbackErr) ? err : fallbackErr
+      }
+      console.warn(
+        `嵌入词条 ${item.shortId} 超出上游输入限制，已自动降级为 ${EMBEDDING_CONTENT_FALLBACK_CHARS} 字截断后入库`,
+      )
+      await upsertChunk([item], fallbackVectors)
       return
     }
     await upsertChunk(chunk, vectors)
