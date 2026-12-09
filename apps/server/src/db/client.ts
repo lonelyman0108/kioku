@@ -31,7 +31,7 @@ export function connect(url: string, options: { max?: number } = {}): Database {
   return { db, url, close: () => client.end() }
 }
 
-const STATEMENT_MICROS = microsOf(sql`statement_timestamp()`)
+export const STATEMENT_MICROS = microsOf(sql`statement_timestamp()`)
 
 // 开启事务并同步取一次数据库时间（截到毫秒），作为事务内有效期与更新时间判断的唯一时钟
 export async function withTx<T>(

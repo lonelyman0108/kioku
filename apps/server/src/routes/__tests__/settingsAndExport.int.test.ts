@@ -8,7 +8,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
-import { deviceGrants, entries, entryEmbeddings, sessions, settings } from '../../db/schema'
+import {
+  deviceGrants,
+  EMBEDDING_DIMENSIONS,
+  entries,
+  entryEmbeddings,
+  sessions,
+  settings,
+} from '../../db/schema'
 import { embedEntryIds } from '../../embedding/worker'
 import { planScheduledDreamRuns } from '../../extraction/dreamCatchup'
 import { cleanupExpired } from '../../jobs/cleanup'
@@ -493,5 +500,145 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     })
     expect(legacyReEnable.status).toBe(200)
     expect(ModelsSettingsResponse.parse(await legacyReEnable.json()).dream.enabled).toBe(false)
+  })
+
+  it('同模型切换 baseUrl 时按金丝雀余弦决定是否保留向量（同空间保留、异空间或旧端点不可达安全清库）', async () => {
+    const masterKey = testMasterKey()
+    let backfillCalls = 0
+    const app = createTestApp(database, {
+      masterKey,
+      jobs: {
+        enqueueEmbed: () => {},
+        enqueueBackfill: async () => {
+          backfillCalls++
+          return true
+        },
+        enqueueExtraction: async () => {},
+        enqueueDream: async () => ({
+          started: true,
+          status: 'started',
+          position: 0,
+          jobId: 'run-canary',
+          runId: 'run-canary',
+        }),
+      },
+    })
+    const { cookie } = await createOwnerSession(database)
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    const created = await entrySvc.create(
+      consoleScope,
+      entryInput({ title: '端点切换保留向量验证', content: '同模型切换端点时应保留向量。' }),
+    )
+
+    const sameSpaceMirror = await startFakeOpenAi()
+    const diffSpaceMirror = await startFakeOpenAi({
+      embed: () => {
+        const vec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+        vec[EMBEDDING_DIMENSIONS - 1] = 1
+        return vec
+      },
+    })
+
+    try {
+      // 1. 初始保存 fakeAi 并生成 1 条向量
+      const initRes = await app.request('/v1/console/settings/models', {
+        method: 'PUT',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          providers: [
+            {
+              id: 'p_embed',
+              name: '嵌入渠道',
+              baseUrl: fakeAi.baseUrl,
+              apiKey: 'sk-embed',
+              enabled: true,
+              models: [{ id: 'm_embed', kind: 'embedding', model: 'shared-embed-model' }],
+            },
+          ],
+          bindings: {
+            embedding: { modelRef: { providerId: 'p_embed', modelId: 'm_embed' } },
+          },
+        }),
+      })
+      expect(initRes.status).toBe(200)
+      expect(backfillCalls).toBe(1)
+
+      await embedEntryIds(database.db, masterKey, [created.entry.id])
+      expect((await database.db.select({ n: count() }).from(entryEmbeddings))[0]?.n).toBe(1)
+
+      // 2. 切换至同向量空间新端点：金丝雀余弦 >= 0.99，跳过清库并保留全部现有向量
+      const sameRes = await app.request('/v1/console/settings/models', {
+        method: 'PUT',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          providers: [
+            {
+              id: 'p_embed',
+              name: '嵌入渠道',
+              baseUrl: sameSpaceMirror.baseUrl,
+              enabled: true,
+              models: [{ id: 'm_embed', kind: 'embedding', model: 'shared-embed-model' }],
+            },
+          ],
+        }),
+      })
+      expect(sameRes.status).toBe(200)
+      expect((await database.db.select({ n: count() }).from(entryEmbeddings))[0]?.n).toBe(1)
+      expect(backfillCalls).toBe(1)
+
+      // 3. 切换至不同向量空间端点：金丝雀余弦 < 0.99，清库并触发回填
+      const diffRes = await app.request('/v1/console/settings/models', {
+        method: 'PUT',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          providers: [
+            {
+              id: 'p_embed',
+              name: '嵌入渠道',
+              baseUrl: diffSpaceMirror.baseUrl,
+              enabled: true,
+              models: [{ id: 'm_embed', kind: 'embedding', model: 'shared-embed-model' }],
+            },
+          ],
+        }),
+      })
+      expect(diffRes.status).toBe(200)
+      expect((await database.db.select({ n: count() }).from(entryEmbeddings))[0]?.n).toBe(0)
+      expect(backfillCalls).toBe(2)
+
+      // 4. 重新嵌入后关闭当前端点，再切回 fakeAi：旧端点不可达时安全清库并触发回填
+      await embedEntryIds(database.db, masterKey, [created.entry.id])
+      expect((await database.db.select({ n: count() }).from(entryEmbeddings))[0]?.n).toBe(1)
+      await diffSpaceMirror.close()
+
+      const deadOldRes = await app.request('/v1/console/settings/models', {
+        method: 'PUT',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          providers: [
+            {
+              id: 'p_embed',
+              name: '嵌入渠道',
+              baseUrl: fakeAi.baseUrl,
+              enabled: true,
+              models: [{ id: 'm_embed', kind: 'embedding', model: 'shared-embed-model' }],
+            },
+          ],
+        }),
+      })
+      expect(deadOldRes.status).toBe(200)
+      expect((await database.db.select({ n: count() }).from(entryEmbeddings))[0]?.n).toBe(0)
+      expect(backfillCalls).toBe(3)
+    } finally {
+      await sameSpaceMirror.close().catch(() => undefined)
+      await diffSpaceMirror.close().catch(() => undefined)
+    }
   })
 })

@@ -11,7 +11,7 @@ import { CredentialService } from '../../credential/service'
 import { encryptSecret } from '../../crypto/envelope'
 import { keyIdOf } from '../../crypto/keyring'
 import type { Database } from '../../db/client'
-import { entryEmbeddings, settings, turnBuffer } from '../../db/schema'
+import { EMBEDDING_DIMENSIONS, entryEmbeddings, settings, turnBuffer } from '../../db/schema'
 import { embedEntryIds } from '../../embedding/worker'
 import { bufferTurn } from '../../extraction/buffer'
 import { EntryService } from '../../memory/service'
@@ -274,16 +274,16 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
     expect(embAfterRename?.n).toBe(1)
     expect(backfillCalls).toBe(1)
 
-    // 1.5 同名嵌入模型切换上游 baseUrl：必须全清旧向量并触发重新补齐
+    // 1.5 同名嵌入模型切换上游 baseUrl：金丝雀余弦 >= 0.99 时保留现有向量；不同向量空间则全清旧向量并触发重新补齐
     const altBaseUrl = `${fakeAi.baseUrl.replace('127.0.0.1', 'localhost')}`
-    const switchUrlRes = await app.request('/v1/console/settings/models', {
+    const switchSameSpaceRes = await app.request('/v1/console/settings/models', {
       method: 'PUT',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
         providers: [
           {
             id: 'p_main',
-            name: '主渠道换地址',
+            name: '主渠道换同源地址',
             baseUrl: altBaseUrl,
             enabled: true,
             models: [
@@ -301,15 +301,56 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
         ],
       }),
     })
-    expect(switchUrlRes.status).toBe(200)
-    const [embAfterUrlSwitch] = await database.db.select({ n: count() }).from(entryEmbeddings)
-    expect(embAfterUrlSwitch?.n).toBe(0)
-    expect(backfillCalls).toBe(2)
+    expect(switchSameSpaceRes.status).toBe(200)
+    const [embAfterSameSpace] = await database.db.select({ n: count() }).from(entryEmbeddings)
+    expect(embAfterSameSpace?.n).toBe(1)
+    expect(backfillCalls).toBe(1)
 
-    // 补建一条向量以验证停用渠道清理逻辑
-    await embedEntryIds(database.db, masterKey, [created.entry.id])
-    const [embAfterRebuild] = await database.db.select({ n: count() }).from(entryEmbeddings)
-    expect(embAfterRebuild?.n).toBe(1)
+    const diffSpaceAi = await startFakeOpenAi({
+      embed: () => {
+        const vec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+        vec[EMBEDDING_DIMENSIONS - 1] = 1
+        return vec
+      },
+    })
+    try {
+      const switchDiffSpaceRes = await app.request('/v1/console/settings/models', {
+        method: 'PUT',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          providers: [
+            {
+              id: 'p_main',
+              name: '主渠道换异空间地址',
+              baseUrl: diffSpaceAi.baseUrl,
+              enabled: true,
+              models: [
+                { id: 'm_emb', kind: 'embedding', model: 'emb-a' },
+                { id: 'm_org', kind: 'chat_llm', model: 'org-model' },
+              ],
+            },
+            {
+              id: 'p_fast',
+              name: '快速渠道',
+              baseUrl: fakeAi.baseUrl,
+              enabled: true,
+              models: [{ id: 'm_fast', kind: 'chat_llm', model: 'fast-model' }],
+            },
+          ],
+        }),
+      })
+      expect(switchDiffSpaceRes.status).toBe(200)
+      const [embAfterUrlSwitch] = await database.db.select({ n: count() }).from(entryEmbeddings)
+      expect(embAfterUrlSwitch?.n).toBe(0)
+      expect(backfillCalls).toBe(2)
+
+      // 补建一条向量以验证停用渠道清理逻辑
+      await embedEntryIds(database.db, masterKey, [created.entry.id])
+      const [embAfterRebuild] = await database.db.select({ n: count() }).from(entryEmbeddings)
+      expect(embAfterRebuild?.n).toBe(1)
+    } finally {
+      await diffSpaceAi.close()
+    }
 
     // 2. 删除仍被槽位引用的渠道必须返回 400 且不破坏库中配置
     const blockedDelete = await app.request('/v1/console/settings/models', {
