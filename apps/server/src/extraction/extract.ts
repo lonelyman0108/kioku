@@ -10,6 +10,7 @@ import type { EntryService } from '../memory/service'
 import { chatComplete, type ChatMessage, type ModelConnection } from '../models/client'
 import { loadResolvedModelForSlot } from '../models/store'
 import type { BufferedBucket } from './buffer'
+import { detectDirectiveConflicts, type DetectDirectiveConflictsParams } from './directiveConflict'
 import { buildSemanticRepairMessages } from './dreamPrompt'
 import {
   buildEpisodeMessages,
@@ -114,6 +115,24 @@ async function recordAttributionFailOpen(
   } catch (err) {
     console.warn(
       '记录召回使用归因失败，已忽略以保障会话摘要落盘',
+      err instanceof Error ? err.message : err,
+    )
+  }
+}
+
+async function detectDirectiveConflictsFailOpen(
+  db: Db,
+  masterKey: MasterKey | null,
+  fastConn: ModelConnection,
+  params: DetectDirectiveConflictsParams,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!params.directives.length || !params.scopes.length || signal?.aborted) return
+  try {
+    await detectDirectiveConflicts(db, masterKey, fastConn, params, signal)
+  } catch (err) {
+    console.warn(
+      '写入时指令冲突检测失败，已忽略以保障会话摘要落盘',
       err instanceof Error ? err.message : err,
     )
   }
@@ -465,6 +484,32 @@ export async function extractEpisodeBatch(
         if (committed.shouldEmbed) {
           entryService.enqueueEmbed(committed.row.id)
         }
+        if (!hasMissingScopeKey && groupScopes.length > 0 && !signal?.aborted) {
+          const existingSet = new Set(existingSignals.directives.map((d) => d.trim().toLowerCase()))
+          const newDirectives = evaluated.data.directives.filter(
+            (d) => !existingSet.has(d.trim().toLowerCase()),
+          )
+          if (newDirectives.length > 0) {
+            await detectDirectiveConflictsFailOpen(
+              db,
+              masterKey,
+              conn,
+              {
+                episodeShortId: committed.row.shortId,
+                directives: newDirectives,
+                realms: group.realms,
+                envs: group.envs,
+                projectSlug: bucket.projectSlug,
+                deviceKey: bucket.deviceKey,
+                scopes: groupScopes,
+                apiKeyId: group.apiKeyId,
+                ...(jobId ? { jobId } : {}),
+                locale,
+              },
+              signal,
+            )
+          }
+        }
         createdShortIds.push(committed.row.shortId)
         continue
       }
@@ -528,6 +573,31 @@ export async function extractEpisodeBatch(
     })
     rememberRecentTurnHashes(bucket.deviceKey, bucket.projectSlug, group.sessionId, allGroupHashes)
     await recordAttributionFailOpen(db, injectedShortIds, evaluated.data.usedShortIds)
+    if (
+      !hasMissingScopeKey &&
+      groupScopes.length > 0 &&
+      evaluated.data.directives.length > 0 &&
+      !signal?.aborted
+    ) {
+      await detectDirectiveConflictsFailOpen(
+        db,
+        masterKey,
+        conn,
+        {
+          episodeShortId: created.shortId,
+          directives: evaluated.data.directives,
+          realms: group.realms,
+          envs: group.envs,
+          projectSlug: bucket.projectSlug,
+          deviceKey: bucket.deviceKey,
+          scopes: groupScopes,
+          apiKeyId: group.apiKeyId,
+          ...(jobId ? { jobId } : {}),
+          locale,
+        },
+        signal,
+      )
+    }
     createdShortIds.push(created.shortId)
   }
 

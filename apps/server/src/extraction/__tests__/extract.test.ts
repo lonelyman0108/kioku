@@ -14,11 +14,15 @@ let nextChatPayload: unknown = {
 }
 
 vi.mock('../../models/store', () => {
-  const mockResolvedChat = vi.fn(async () => ({
-    baseUrl: 'https://api.example.com/v1',
-    model: 'test-model',
-    apiKey: 'test-key',
-  }))
+  const mockResolvedChat = vi.fn(async (_db: unknown, _mk: unknown, slot: string) =>
+    slot === 'embedding'
+      ? null
+      : {
+          baseUrl: 'https://api.example.com/v1',
+          model: 'test-model',
+          apiKey: 'test-key',
+        },
+  )
   return {
     loadResolvedModelForSlot: mockResolvedChat,
   }

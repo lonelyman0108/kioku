@@ -536,6 +536,29 @@ describe.skipIf(!testDatabaseUrl)('数据库迁移与探针', () => {
     ])
   })
 
+  it('增量迁移 0012 新增待确认建议 priority 优先级列', async () => {
+    const cols = await database.db.execute<{
+      column_name: string
+      is_nullable: string
+      data_type: string
+      column_default: string | null
+    }>(sql`
+      select column_name, is_nullable, data_type, column_default
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'dream_suggestions'
+        and column_name = 'priority'
+    `)
+    expect([...cols]).toEqual([
+      {
+        column_name: 'priority',
+        is_nullable: 'NO',
+        data_type: 'integer',
+        column_default: '0',
+      },
+    ])
+  })
+
   it('probeDatabase 对已迁移的库返回 ready 且允许超级用户或普通角色接入', async () => {
     const result = await probeDatabase(testDatabaseUrl!, migrationsFolder)
     expect(result.ready).toBe(true)

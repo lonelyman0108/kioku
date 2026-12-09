@@ -396,6 +396,7 @@ export const dreamSuggestions = pgTable(
     proposedBootMode: text().$type<BootMode | null>(),
     proposedPatch: jsonb().$type<ProposedSectionPatch | null>(),
     secretWarnings: jsonb().$type<DreamSecretWarning[] | null>(),
+    priority: integer().notNull().default(0),
     reason: text().notNull(),
     fingerprint: text().notNull().unique(),
     status: text().$type<DreamSuggestionStatus>().notNull().default('pending'),
