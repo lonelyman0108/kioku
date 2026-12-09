@@ -1,7 +1,7 @@
 import { normalizeSlugList, parseEpisodeSignals, type Locale } from '@kioku/contracts'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
-import { resolveAllowedRealmsWithFocus } from '../access/scope'
+import { resolveAllowedRealmsWithFocus, type AccessScope } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import { apiKeys, turnBuffer } from '../db/schema'
@@ -19,6 +19,12 @@ import {
   type EpisodeParseResult,
   type EpisodePromptContext,
 } from './prompt'
+import {
+  EXTRACT_RECALLED_SHORT_IDS_MAX,
+  loadReadableRecalledEntries,
+  normalizeRecalledShortIds,
+  recordRecallAttribution,
+} from './recallAttribution'
 import {
   commitRollingEpisodeUpdate,
   computeTurnHash,
@@ -96,6 +102,22 @@ interface TurnGroup {
 const EXTRACT_CHAT_TIMEOUT_MS = 90_000
 const EXTRACT_HTTP_MAX_RETRIES = 1
 const EXTRACT_HTTP_RETRY_BASE_MS = 2_000
+
+async function recordAttributionFailOpen(
+  db: Db,
+  injectedShortIds: readonly string[],
+  usedShortIds: readonly string[] | undefined,
+): Promise<void> {
+  if (!injectedShortIds.length) return
+  try {
+    await recordRecallAttribution(db, injectedShortIds, usedShortIds ?? [])
+  } catch (err) {
+    console.warn(
+      '记录召回使用归因失败，已忽略以保障会话摘要落盘',
+      err instanceof Error ? err.message : err,
+    )
+  }
+}
 
 async function callFastEpisodeModel(
   conn: ModelConnection,
@@ -312,10 +334,48 @@ export async function extractEpisodeBatch(
     }
 
     const locale = await getLocale()
+    const rawRecalledShortIds: string[] = []
+    const groupScopes: AccessScope[] = []
+    const seenScopeKeyIds = new Set<string>()
+    let hasMissingScopeKey = false
+    for (const row of freshRows) {
+      if (row.recalledShortIds?.length) {
+        rawRecalledShortIds.push(...row.recalledShortIds)
+      }
+      if (!seenScopeKeyIds.has(row.keyId)) {
+        seenScopeKeyIds.add(row.keyId)
+        const keyRow = keyById.get(row.keyId)
+        if (!keyRow) {
+          hasMissingScopeKey = true
+          break
+        }
+        groupScopes.push({
+          kind: 'key',
+          keyId: keyRow.id,
+          name: keyRow.name?.trim() ?? '',
+          prefix: '',
+          runtimeFamily: 'generic',
+          envs: keyRow.envs ?? [],
+          allowedRealms: keyRow.allowedRealms,
+          focusRealms: keyRow.focusRealms ?? null,
+          canWrite: true,
+          canResolveCredentials: false,
+        })
+      }
+    }
+    const candidateRecalledShortIds = hasMissingScopeKey
+      ? []
+      : normalizeRecalledShortIds(rawRecalledShortIds, EXTRACT_RECALLED_SHORT_IDS_MAX)
+    const recalledEntries = candidateRecalledShortIds.length
+      ? await loadReadableRecalledEntries(db, candidateRecalledShortIds, groupScopes)
+      : []
+    const injectedShortIds = recalledEntries.map((item) => item.shortId)
+
     const promptContext: EpisodePromptContext = {
       ...(bucket.projectSlug ? { projectSlug: bucket.projectSlug } : {}),
       ...(bucket.deviceKey ? { deviceKey: bucket.deviceKey } : {}),
       ...(group.deviceName ? { deviceName: group.deviceName } : {}),
+      ...(recalledEntries.length ? { recalledEntries } : {}),
     }
     const baseCallContext = {
       purpose: 'extract_episode' as const,
@@ -372,6 +432,7 @@ export async function extractEpisodeBatch(
           group.sessionId,
           allGroupHashes,
         )
+        await recordAttributionFailOpen(db, injectedShortIds, evaluated.usedShortIds)
         lastSkippedReason = 'no_summary'
         continue
       }
@@ -400,6 +461,7 @@ export async function extractEpisodeBatch(
           group.sessionId,
           allGroupHashes,
         )
+        await recordAttributionFailOpen(db, injectedShortIds, evaluated.data.usedShortIds)
         if (committed.shouldEmbed) {
           entryService.enqueueEmbed(committed.row.id)
         }
@@ -442,6 +504,7 @@ export async function extractEpisodeBatch(
         group.sessionId,
         allGroupHashes,
       )
+      await recordAttributionFailOpen(db, injectedShortIds, evaluated.usedShortIds)
       lastSkippedReason = 'no_summary'
       continue
     }
@@ -464,6 +527,7 @@ export async function extractEpisodeBatch(
       locale,
     })
     rememberRecentTurnHashes(bucket.deviceKey, bucket.projectSlug, group.sessionId, allGroupHashes)
+    await recordAttributionFailOpen(db, injectedShortIds, evaluated.data.usedShortIds)
     createdShortIds.push(created.shortId)
   }
 

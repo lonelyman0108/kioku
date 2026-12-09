@@ -1018,4 +1018,225 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       )
     }
   })
+
+  it('hybridMinScore / KIOKU_RECALL_MIN_SCORE 仅作用于混合向量路径、保留合格种子一跳双链并保护纯 BM25 回退', async () => {
+    const masterKey = testMasterKey()
+    const queryVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    queryVec[0] = 1
+    // 强语义命中：cosine = 0.90 -> hybrid 0.65*0.90 = 0.585（超过 0.50 阈值）
+    const strongVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    strongVec[0] = 0.9
+    strongVec[1] = Math.sqrt(1 - 0.9 * 0.9)
+    // 弱语义噪声：cosine = 0.50 -> hybrid 0.65*0.50 = 0.325（高于默认 0.22，低于标定阈值 0.50）
+    const weakVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    weakVec[0] = 0.5
+    weakVec[2] = Math.sqrt(1 - 0.5 * 0.5)
+    // 正交向量：cosine = 0（避免纯邻居被语义召回直接命中）
+    const orthoVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    orthoVec[3] = 1
+
+    const vecServer = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          data: [{ index: 0, embedding: queryVec }],
+          model: 'calibrated-embed',
+        }),
+      )
+    })
+    await new Promise<void>((resolve) => vecServer.listen(0, '127.0.0.1', () => resolve()))
+    const { port } = vecServer.address() as AddressInfo
+    const vecBaseUrl = `http://127.0.0.1:${port}/v1`
+
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    try {
+      const pureLinkNeighbor = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '关联证书续期步骤',
+          content: '无向量行且无查询关键词，纯靠强种子一跳双链带出。',
+        }),
+      )
+      const embeddedNeighbor = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '关联监控告警面板',
+          content: '带正交向量行但无直接语义命中，靠强种子一跳双链带出。',
+        }),
+      )
+      const strongSeed = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '核心路由配置指南',
+          content: `主路由规则与故障切换说明，参考 [[${pureLinkNeighbor.entry.shortId}]] 与 [[${embeddedNeighbor.entry.shortId}]]。`,
+        }),
+      )
+      const weakNoise = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: '边缘弱相关备忘',
+          content: '仅存在中等余弦基线漂移，不应在高标定阈值下召回。',
+        }),
+      )
+
+      await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+        baseUrl: vecBaseUrl,
+        model: 'calibrated-embed',
+        apiKey: null,
+        enabled: true,
+      })
+      await database.db.insert(entryEmbeddings).values([
+        {
+          entryId: strongSeed.entry.id,
+          model: 'calibrated-embed',
+          contentHash: 'h-strong',
+          embedding: strongVec,
+        },
+        {
+          entryId: weakNoise.entry.id,
+          model: 'calibrated-embed',
+          contentHash: 'h-weak',
+          embedding: weakVec,
+        },
+        {
+          entryId: embeddedNeighbor.entry.id,
+          model: 'calibrated-embed',
+          contentHash: 'h-ortho',
+          embedding: orthoVec,
+        },
+      ])
+
+      const focus = { envs: [], realms: [], projects: [], runtimes: [] }
+
+      const semanticQuery = '极光星环量子探针'
+
+      // 默认阈值 0.22：强命中、弱噪声与一跳邻居都会返回
+      const defaultHits = await recallEntries(database.db, masterKey, consoleScope, semanticQuery, {
+        focus,
+        limit: 10,
+      })
+      expect(defaultHits.map((c) => c.shortId)).toContain(strongSeed.entry.shortId)
+      expect(defaultHits.map((c) => c.shortId)).toContain(weakNoise.entry.shortId)
+      expect(defaultHits.map((c) => c.shortId)).toContain(pureLinkNeighbor.entry.shortId)
+      expect(defaultHits.map((c) => c.shortId)).toContain(embeddedNeighbor.entry.shortId)
+
+      // 标定 hybridMinScore = 0.50：过滤 weakNoise (~0.325)，保留 strongSeed (~0.585) 及其合格一跳双链邻居 (~0.3218 >= linkMinScore 0.275)
+      const calibratedHits = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        semanticQuery,
+        { focus, limit: 10, hybridMinScore: 0.5 },
+      )
+      const calibratedIds = calibratedHits.map((c) => c.shortId)
+      expect(calibratedIds).toContain(strongSeed.entry.shortId)
+      expect(calibratedIds).not.toContain(weakNoise.entry.shortId)
+      const pureHit = calibratedHits.find((c) => c.shortId === pureLinkNeighbor.entry.shortId)
+      expect(pureHit).toBeDefined()
+      expect(pureHit!.via).toEqual(['link'])
+      expect(pureHit!.score).toBeLessThan(0.5)
+      expect(pureHit!.score).toBeGreaterThanOrEqual(0.275)
+      const embeddedHit = calibratedHits.find((c) => c.shortId === embeddedNeighbor.entry.shortId)
+      expect(embeddedHit).toBeDefined()
+      expect(embeddedHit!.via).toContain('link')
+      expect(embeddedHit!.score).toBeLessThan(0.5)
+      expect(embeddedHit!.score).toBeGreaterThanOrEqual(0.275)
+
+      // 显式 minScore 优先级高于 hybridMinScore
+      const explicitOverride = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        semanticQuery,
+        { focus, limit: 10, minScore: 0.22, hybridMinScore: 0.9 },
+      )
+      expect(explicitOverride.map((c) => c.shortId)).toContain(weakNoise.entry.shortId)
+
+      // 纯 BM25 回退（useSemantic: false）不受 hybridMinScore 影响，即使设 0.95 仍保留有效全文命中
+      const bm25Fallback = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        '核心路由配置指南',
+        { focus, limit: 10, useSemantic: false, includeLinks: false, hybridMinScore: 0.95 },
+      )
+      expect(bm25Fallback.map((c) => c.shortId)).toContain(strongSeed.entry.shortId)
+
+      // 端到端 HTTP POST /v1/recall、POST /v1/lifecycle/event (prompt.submit) 与 MCP kioku_search 透传 deps.recallMinScore
+      const apiKey = await issueTestApiKey(database, {
+        runtimeFamily: 'claudecode',
+        allowedRealms: null,
+      })
+      const app = createTestApp(database, { masterKey, recallMinScore: 0.5 })
+
+      const recallRes = await app.request('/v1/recall', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ query: semanticQuery }),
+      })
+      expect(recallRes.status).toBe(200)
+      const recallBody = RecallResponse.parse(await recallRes.json())
+      expect(recallBody.candidates.map((c) => c.shortId)).toContain(strongSeed.entry.shortId)
+      expect(recallBody.candidates.map((c) => c.shortId)).toContain(pureLinkNeighbor.entry.shortId)
+      expect(recallBody.candidates.map((c) => c.shortId)).not.toContain(weakNoise.entry.shortId)
+
+      const promptRes = await app.request('/v1/lifecycle/event', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          event: 'prompt.submit',
+          sessionId: 'sess-min-score',
+          prompt: semanticQuery,
+        }),
+      })
+      expect(promptRes.status).toBe(200)
+      const promptBody = (await promptRes.json()) as { shortIds: string[] }
+      expect(promptBody.shortIds).toContain(strongSeed.entry.shortId)
+      expect(promptBody.shortIds).toContain(pureLinkNeighbor.entry.shortId)
+      expect(promptBody.shortIds).not.toContain(weakNoise.entry.shortId)
+
+      const mcpRes = await app.request('/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey.key}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'kioku_search',
+            arguments: { query: semanticQuery },
+          },
+        }),
+      })
+      expect(mcpRes.status).toBe(200)
+      const mcpJson = (await mcpRes.json()) as {
+        result?: { content?: Array<{ text?: string }> }
+      }
+      const mcpText = mcpJson.result?.content?.[0]?.text ?? ''
+      expect(mcpText).toContain(strongSeed.entry.shortId)
+      expect(mcpText).toContain(pureLinkNeighbor.entry.shortId)
+      expect(mcpText).not.toContain(weakNoise.entry.shortId)
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        vecServer.close((err) => (err ? reject(err) : resolve())),
+      )
+    }
+  })
 })

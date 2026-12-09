@@ -51,6 +51,7 @@ export interface RecallOptions {
   focus: SceneFocus
   limit?: number
   minScore?: number
+  hybridMinScore?: number | undefined
   useSemantic?: boolean
   semanticTimeoutMs?: number
   includeLinks?: boolean
@@ -309,7 +310,6 @@ export async function recallEntries(
   if (!query) return []
 
   const limit = options.limit ?? DEFAULT_RECALL_LIMIT
-  const minScore = options.minScore ?? DEFAULT_MIN_SCORE
   const locale = options.locale ?? DEFAULT_LOCALE
 
   let degraded = false
@@ -405,6 +405,13 @@ export async function recallEntries(
     }
 
     const useAdaptiveHybrid = vectorHitCount > 0
+    const effectiveMinScore =
+      options.minScore ??
+      (useAdaptiveHybrid ? (options.hybridMinScore ?? DEFAULT_MIN_SCORE) : DEFAULT_MIN_SCORE)
+    const linkMinScore = Math.min(
+      effectiveMinScore,
+      Math.max(DEFAULT_MIN_SCORE, Number((effectiveMinScore * LINK_DECAY).toFixed(4))),
+    )
     // 对仅由全文路径命中的候选单次查询补算真实余弦，同时区分尚无向量行的新写入词条
     const embeddedFtsOnly = new Set<string>()
     if (useAdaptiveHybrid && semantic && vectorLiteral) {
@@ -485,10 +492,11 @@ export async function recallEntries(
         a.shortId.localeCompare(b.shortId),
     )
 
+    const qualifiedViaLink = new Set<string>()
     // 一跳双向双链扩散：取过阈值的最高 K 条种子扩展邻居
     if (options.includeLinks !== false) {
       const seeds = baseSorted
-        .filter((c) => c.score >= minScore)
+        .filter((c) => c.score >= effectiveMinScore)
         .slice(0, LINK_SEED_LIMIT)
         .map((c) => ({ entryId: c.entryId, shortId: c.shortId, score: c.score }))
 
@@ -502,6 +510,9 @@ export async function recallEntries(
         )
         for (const n of neighbors) {
           const linkScore = Number(n.score.toFixed(4))
+          if (linkScore >= linkMinScore) {
+            qualifiedViaLink.add(n.entryId)
+          }
           const existing = scored.get(n.entryId)
           if (existing) {
             if (!existing.via.includes('link')) existing.via.push('link')
@@ -546,7 +557,7 @@ export async function recallEntries(
     }
 
     return [...scored.values()]
-      .filter((c) => c.score >= minScore)
+      .filter((c) => c.score >= effectiveMinScore || qualifiedViaLink.has(c.entryId))
       .sort(
         (a, b) =>
           b.score - a.score ||

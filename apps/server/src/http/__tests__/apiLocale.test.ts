@@ -308,6 +308,23 @@ describe('服务端业务模块三语错误与文案', () => {
     expect(() => loadConfig({ KIOKU_TRUSTED_PROXIES: '999' }, 'en')).toThrow(
       'KIOKU_TRUSTED_PROXIES must be an integer between 0 and 10',
     )
+    expect(loadConfig({}, 'en').recallMinScore).toBeUndefined()
+    expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '' }, 'en').recallMinScore).toBeUndefined()
+    expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '   ' }, 'en').recallMinScore).toBeUndefined()
+    expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '0' }, 'en').recallMinScore).toBe(0)
+    expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: '1' }, 'en').recallMinScore).toBe(1)
+    expect(loadConfig({ KIOKU_RECALL_MIN_SCORE: ' 0.32 ' }, 'en').recallMinScore).toBe(0.32)
+    for (const bad of ['-0.1', '1.01', 'abc', 'NaN', 'Infinity', '0x1', '1e0']) {
+      expect(() => loadConfig({ KIOKU_RECALL_MIN_SCORE: bad }, 'en')).toThrow(
+        'KIOKU_RECALL_MIN_SCORE must be a finite number between 0 and 1',
+      )
+      expect(() => loadConfig({ KIOKU_RECALL_MIN_SCORE: bad }, 'zh-CN')).toThrow(
+        'KIOKU_RECALL_MIN_SCORE 应为 0 到 1 之间的有限小数',
+      )
+      expect(() => loadConfig({ KIOKU_RECALL_MIN_SCORE: bad }, 'zh-TW')).toThrow(
+        'KIOKU_RECALL_MIN_SCORE 應為 0 到 1 之間的有限小數',
+      )
+    }
     const dir = mkdtempSync(join(tmpdir(), 'kioku-datadir-'))
     tempDirs.push(dir)
     writeFileSync(join(dir, 'kioku.json'), '{bad json')

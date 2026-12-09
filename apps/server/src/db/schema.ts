@@ -209,6 +209,10 @@ export const entries = pgTable(
     lastChangeSummary: text(),
     version: integer().notNull().default(1),
     dreamCheckedVersion: integer().notNull().default(0),
+    // 按每次会话摘要抽取分组计数（非单次 prompt.submit），保持 0 <= recall_used_count <= recall_injected_count
+    recallInjectedCount: integer().notNull().default(0),
+    recallUsedCount: integer().notNull().default(0),
+    lastRecalledAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: timestamp({ withTimezone: true }),
@@ -360,6 +364,10 @@ export const turnBuffer = pgTable(
     turnHash: text(),
     userText: text().notNull(),
     replyText: text().notNull(),
+    recalledShortIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     createdAt: createdAt(),
   },
   (t) => [index('turn_buffer_scope_idx').on(t.deviceKey, t.projectSlug, t.id)],

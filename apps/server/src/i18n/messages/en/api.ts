@@ -121,6 +121,8 @@ export const enApiMessages = {
   'config.invalidTrustedProxies':
     'KIOKU_TRUSTED_PROXIES must be an integer between 0 and 10 (trusted reverse proxy hops)',
   'config.invalidLogLevel': 'KIOKU_LOG_LEVEL must be one of debug, info, warn, error, or silent',
+  'config.invalidRecallMinScore':
+    'KIOKU_RECALL_MIN_SCORE must be a finite number between 0 and 1 (e.g. 0.32)',
   'config.invalidSetupCode':
     'KIOKU_SETUP_CODE must be 16 to 128 characters after removing whitespace and hyphens',
   'config.cannotReadDataFile': 'Could not read {path} ({code})',

@@ -36,6 +36,7 @@ export interface Deps {
   cookieSecure: boolean
   masterKey: MasterKey | null
   trustedProxies?: number
+  recallMinScore?: number | undefined
   webDir?: string
   jobs: Jobs | null
   modelCallRecorder?: ModelCallRecorder | null

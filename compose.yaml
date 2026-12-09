@@ -41,6 +41,8 @@ services:
       KIOKU_LOCALE: ${KIOKU_LOCALE:-}
       # 可选：stdout 结构化 JSON 日志级别（debug / info / warn / error / silent，默认 info）
       KIOKU_LOG_LEVEL: ${KIOKU_LOG_LEVEL:-info}
+      # 可选：混合向量召回的标定最低分阈值（0–1，默认 0.22）；仅在混合向量检索路径生效
+      KIOKU_RECALL_MIN_SCORE: ${KIOKU_RECALL_MIN_SCORE:-}
     # 数据目录：不设 DATABASE_URL、在初始化页填数据库时，连接保存在这里的 kioku.json
     volumes:
       - kioku-data:/data
