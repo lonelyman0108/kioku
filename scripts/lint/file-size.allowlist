@@ -16,7 +16,7 @@ file 1463 apps/server/src/extraction/capture.ts
 file 1461 apps/web/src/components/CredentialWorkbench.vue
 file 1424 apps/server/src/models/store.ts
 file 1316 apps/web/src/components/SingleTidyDrawer.vue
-file 1296 apps/server/src/extraction/dreamPrompt.ts
+file 1297 apps/server/src/extraction/dreamPrompt.ts
 file 1266 apps/server/src/routes/modelUsage.ts
 file 1217 apps/web/src/components/DataTransferPanel.vue
 file 1156 apps/server/src/extraction/dream.ts

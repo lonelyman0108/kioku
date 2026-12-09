@@ -39,15 +39,28 @@ const selectedLinks = computed(() =>
   props.links.filter((link) => props.selectedShortIds.includes(link.targetShortId)),
 )
 
+function resolveTargetTitle(link: ProposedLinkItem): string {
+  const direct = link.targetTitle?.trim()
+  if (direct) return direct
+  const titles = props.knownTitles
+  if (!titles) return ''
+  if (titles instanceof Map) {
+    const val = titles.get(link.targetShortId)
+    return (typeof val === 'string' ? val : val?.title)?.trim() ?? ''
+  }
+  const record = titles as Readonly<Record<string, string>>
+  return Object.hasOwn(record, link.targetShortId) ? (record[link.targetShortId]?.trim() ?? '') : ''
+}
+
 function displayRelation(link: ProposedLinkItem): string | null {
-  return sanitizeLinkRelation(link.relation, link.targetShortId, link.targetTitle)
+  return sanitizeLinkRelation(link.relation, link.targetShortId, resolveTargetTitle(link))
 }
 
 const linkWriteCode = computed(() =>
   selectedLinks.value
     .map(
       (link) =>
-        `+ - ${formatWikiLinkForAppend(link.targetShortId, link.relation, link.targetTitle ?? '')}`,
+        `+ - ${formatWikiLinkForAppend(link.targetShortId, link.relation, resolveTargetTitle(link))}`,
     )
     .join('\n'),
 )
@@ -57,7 +70,9 @@ function titleWithId(title: string, shortId: string): string {
 }
 
 function selectLinkAria(link: ProposedLinkItem): string {
-  return t('organize.card.selectLinkAria', { target: link.targetTitle || link.targetShortId })
+  return t('organize.card.selectLinkAria', {
+    target: resolveTargetTitle(link) || link.targetShortId,
+  })
 }
 
 function anchorSectionText(heading: string): string {
@@ -89,12 +104,12 @@ function anchorSectionText(heading: string): string {
                 :to="entryRoute(link.targetShortId)"
                 class="link-target-link text-primary font-medium"
                 :title="
-                  link.targetTitle
-                    ? titleWithId(link.targetTitle, link.targetShortId)
+                  resolveTargetTitle(link)
+                    ? titleWithId(resolveTargetTitle(link), link.targetShortId)
                     : link.targetShortId
                 "
               >
-                {{ link.targetTitle || link.targetShortId }}
+                {{ resolveTargetTitle(link) || link.targetShortId }}
               </RouterLink>
               <span
                 v-if="displayRelation(link)"

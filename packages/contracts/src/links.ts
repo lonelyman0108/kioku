@@ -49,21 +49,27 @@ export function normalizeLinkLabel(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+function cleanLinkText(text: string): string {
+  return text
+    .replace(/[[\]|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 // 清洗双链关系语境：去除方括号/竖线/换行，过滤空值、目标短 ID、目标标题重复及通用英文占位词
 export function sanitizeLinkRelation(
   relation: string | null | undefined,
   targetShortId?: string | null,
   targetTitle?: string | null,
 ): string | null {
-  const cleaned =
-    relation
-      ?.replace(/[[\]|\r\n]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim() ?? ''
+  const cleaned = relation ? cleanLinkText(relation) : ''
   if (!cleaned) return null
   const normalized = normalizeLinkLabel(cleaned)
   if (targetShortId && normalized === normalizeShortId(targetShortId)) return null
-  if (targetTitle && normalized === normalizeLinkLabel(targetTitle)) return null
+  if (targetTitle) {
+    const normalizedTitle = normalizeLinkLabel(cleanLinkText(targetTitle))
+    if (normalizedTitle && normalized === normalizedTitle) return null
+  }
   if (GENERIC_LINK_RELATIONS.has(normalized.replace(/[\s-]+/g, '_'))) return null
   return cleaned
 }

@@ -143,12 +143,15 @@ describe('links & placeholders', () => {
     expect(formatDistinctLinkRelation(null, '部署清单')).toBeNull()
     expect(formatDistinctLinkRelation('related', '部署清单')).toBeNull()
     expect(formatDistinctLinkRelation('complements', '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation('Auth | OAuth', 'Auth | OAuth')).toBeNull()
+    expect(formatDistinctLinkRelation('[HomeLab] 网络架构', '[HomeLab] 网络架构')).toBeNull()
     expect(formatDistinctLinkRelation('上线前置', '部署清单')).toBe('上线前置')
 
     expect(sanitizeLinkRelation('related', 'm-234abc', '代理配置')).toBeNull()
     expect(sanitizeLinkRelation('complements', 'm-234abc', '代理配置')).toBeNull()
     expect(sanitizeLinkRelation('m-234abc', 'm-234abc', '代理配置')).toBeNull()
     expect(sanitizeLinkRelation(' 代理配置 ', 'm-234abc', '代理配置')).toBeNull()
+    expect(sanitizeLinkRelation('Auth | OAuth', 'm-234abc', 'Auth | OAuth')).toBeNull()
     expect(sanitizeLinkRelation('排错对照', 'm-234abc', '代理配置')).toBe('排错对照')
 
     expect(formatWikiLinkForAppend('m-234abc', undefined, '代理配置')).toBe('[[m-234abc]]')

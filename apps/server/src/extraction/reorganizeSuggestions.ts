@@ -49,10 +49,11 @@ export function suggestionFingerprint(
     .digest('hex')
 }
 
-function linkItemCompleteness(item: ProposedLinkItem): number {
+function linkItemCompleteness(item: ProposedLinkItem, fallbackTitle?: string): number {
   let score = 0
+  const effectiveTitle = item.targetTitle?.trim() || fallbackTitle
   if (item.targetTitle?.trim()) score += 1
-  if (sanitizeLinkRelation(item.relation, item.targetShortId, item.targetTitle)) score += 1
+  if (sanitizeLinkRelation(item.relation, item.targetShortId, effectiveTitle)) score += 1
   if (item.anchorHeading?.trim()) score += 1
   if (item.reason?.trim()) score += 1
   return score
@@ -78,8 +79,11 @@ function mergeTwoLinkItems(
   existing: ProposedLinkItem,
   incoming: ProposedLinkItem,
 ): ProposedLinkItem {
+  const mergedTitle = incoming.targetTitle?.trim() || existing.targetTitle?.trim() || undefined
   const primary =
-    linkItemCompleteness(incoming) > linkItemCompleteness(existing) ? incoming : existing
+    linkItemCompleteness(incoming, mergedTitle) > linkItemCompleteness(existing, mergedTitle)
+      ? incoming
+      : existing
   const secondary = primary === incoming ? existing : incoming
   const targetShortId = normalizeShortId(primary.targetShortId)
   const targetTitle = primary.targetTitle?.trim() || secondary.targetTitle?.trim() || undefined

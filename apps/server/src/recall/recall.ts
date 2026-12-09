@@ -1,5 +1,6 @@
 import {
   DEFAULT_LOCALE,
+  sanitizeLinkRelation,
   type BootMode,
   type EntryKind,
   type Locale,
@@ -513,14 +514,15 @@ export async function recallEntries(
           if (linkScore >= linkMinScore) {
             qualifiedViaLink.add(n.entryId)
           }
+          const cleanRel = sanitizeLinkRelation(n.linkRelation, n.shortId, n.title) ?? undefined
           const existing = scored.get(n.entryId)
           if (existing) {
             if (!existing.via.includes('link')) existing.via.push('link')
-            if (!existing.linkRelation && n.linkRelation) existing.linkRelation = n.linkRelation
+            if (!existing.linkRelation && cleanRel) existing.linkRelation = cleanRel
             if (linkScore > existing.score) existing.score = linkScore
           } else {
-            const relSuffix = n.linkRelation
-              ? t(locale, 'agent.recall.cueLinkRelation', { relation: inlineText(n.linkRelation) })
+            const relSuffix = cleanRel
+              ? t(locale, 'agent.recall.cueLinkRelation', { relation: inlineText(cleanRel) })
               : ''
             const cues = [
               t(locale, 'agent.recall.cueLinked', { shortId: n.viaSeedShortId, rel: relSuffix }),
@@ -546,7 +548,7 @@ export async function recallEntries(
               updatedAt: n.updatedAt,
               lastChangeSummary: n.lastChangeSummary,
               charCount: n.charCount,
-              linkRelation: n.linkRelation,
+              ...(cleanRel ? { linkRelation: cleanRel } : {}),
               score: linkScore,
               via: ['link'],
               cues,

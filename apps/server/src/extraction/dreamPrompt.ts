@@ -706,11 +706,12 @@ function parseProposedLinks(
     // 严格校验场域流向：禁止向通用/宽场域记忆写入指向窄场域记忆的双链与标题
     if (!canFlowRealmInto(source.realms, targetItem.realms)) continue
     seen.add(targetShortId)
-    const relation = sanitizeLinkRelation(
-      sanitizeDreamPlainField(rec.relation, 64),
+    const rawRel = sanitizeLinkRelation(
+      sanitizeDreamPlainField(rec.relation, ENTRY_TITLE_MAX),
       targetShortId,
-      targetItem.title,
+      sanitizeDreamPlainField(targetItem.title, ENTRY_TITLE_MAX),
     )
+    const relation = rawRel ? clipChars(rawRel, 64) : null
     const anchorHeading =
       sanitizeDreamPlainField(rec.anchor_heading ?? rec.anchorHeading, 120) || null
     const reason = sanitizeDreamPlainField(rec.reason, 240) || null
