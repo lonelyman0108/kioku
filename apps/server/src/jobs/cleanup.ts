@@ -16,7 +16,7 @@ import {
   settings,
   turnBuffer,
 } from '../db/schema'
-import { BUFFER_IDLE_HOURS, pruneIdleTurnBuffers, type BufferedBucket } from '../extraction/buffer'
+import { pruneIdleTurnBuffers, type BufferedBucket } from '../extraction/buffer'
 import type { ServerLogger } from '../http/logger'
 import {
   DREAM_FAILED_COOLDOWN_SETTING_KEY,
@@ -30,16 +30,21 @@ const EXPIRED_EPISODE_PURGE_DAYS = 30
 const SUGGESTION_RETENTION_DAYS = 30
 export const REJECTED_TOMBSTONE_RETENTION_DAYS = 180
 export const STALE_EXTRACTION_IDLE_MS = 20 * 60 * 1000
-const STALE_EXTRACTION_IDLE_SECONDS = Math.floor(STALE_EXTRACTION_IDLE_MS / 1000)
+// 指数退避补抽窗口（左闭右开，各宽 60 分钟，与每小时定时任务一一对应，单桶 24 小时内最多补抽 3 轮）
+export const STALE_EXTRACTION_RETRY_WINDOWS_MINUTES = [
+  [20, 80],
+  [180, 240],
+  [720, 780],
+] as const
 const MODEL_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const MODEL_LOG_CLEANUP_MAX_BATCHES = 5
 const AUDIT_LOG_CLEANUP_BATCH_LIMIT = 2_000
 const AUDIT_LOG_CLEANUP_MAX_BATCHES = 5
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// 序列化为单参数 PostgreSQL uuid[] 字面量，消除大集合 inArray 的 65,535 绑定参数上限
+// 单参数绑定 PostgreSQL uuid[]，消除大集合 inArray 的 65,535 绑定参数上限
 function uuidArrayParam(ids: readonly string[]) {
-  return sql`${`{${ids.join(',')}}`}::uuid[]`
+  return sql`${sql.param(ids)}::uuid[]`
 }
 
 export interface CleanupCounts {
@@ -299,9 +304,14 @@ async function cleanupDecidedSuggestions(db: Db): Promise<{ deleted: number; com
   return { deleted: deleted.length, compacted: compacted.length }
 }
 
-// 查找已超过正常空闲触发窗口且仍在保留期内的遗留对话缓冲桶，供定期任务重新入队防止失败后 24 小时静默丢轮
+// 查找落入指数退避补抽窗口（[20m,80m)、[3h,4h)、[12h,13h)）的遗留对话缓冲桶，既防失败后 24 小时静默丢轮，又避免上游持续故障时每小时反复重试
 export async function findStaleUnextractedBuckets(db: Db, now?: Date): Promise<BufferedBucket[]> {
   const nowRef = momentSql(now)
+  const idleAge = sql`(${nowRef} - max(${turnBuffer.createdAt}))`
+  const windowClauses = STALE_EXTRACTION_RETRY_WINDOWS_MINUTES.map(
+    ([minMinutes, maxMinutes]) =>
+      sql`(${idleAge} >= make_interval(mins => ${minMinutes}::int) and ${idleAge} < make_interval(mins => ${maxMinutes}::int))`,
+  )
   const rows = await db.execute<{
     device_key: string
     project_slug: string
@@ -313,8 +323,7 @@ export async function findStaleUnextractedBuckets(db: Db, now?: Date): Promise<B
       ${turnBuffer.sessionId} as session_id
     from ${turnBuffer}
     group by ${turnBuffer.deviceKey}, ${turnBuffer.projectSlug}, ${turnBuffer.sessionId}
-    having max(${turnBuffer.createdAt}) < ${nowRef} - make_interval(secs => ${STALE_EXTRACTION_IDLE_SECONDS}::int)
-       and max(${turnBuffer.createdAt}) >= ${nowRef} - make_interval(hours => ${BUFFER_IDLE_HOURS}::int)
+    having ${sql.join(windowClauses, sql` or `)}
     order by min(${turnBuffer.id}) asc
   `)
   return [...rows].map((row) => ({

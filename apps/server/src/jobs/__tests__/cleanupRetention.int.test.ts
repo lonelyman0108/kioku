@@ -39,13 +39,13 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
     await database.close()
   })
 
-  it('findStaleUnextractedBuckets 仅返回空闲超 20 分钟且未满 24 小时的去重桶，并按 fast 槽位门控重入队', async () => {
+  it('findStaleUnextractedBuckets 仅返回落入指数窗口的去重桶，并按 fast 槽位门控重入队', async () => {
     const key = await issueTestApiKey(database, { canWrite: true })
     const now = new Date('2026-12-09T12:00:00.000Z')
     const minutesAgo = (min: number) => new Date(now.getTime() - min * 60_000)
 
     await database.db.insert(turnBuffer).values([
-      // 同一遗留桶 2 条轮次（45m 与 25m 前）：按桶去重只返回 1 次
+      // 同一遗留桶 2 条轮次（45m 与 25m 前，最新落入首窗 [20m,80m)）：按桶去重只返回 1 次
       {
         keyId: key.id,
         deviceKey: 'dev-a',
@@ -93,7 +93,7 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
         replyText: 'r5',
         createdAt: minutesAgo(25 * 60),
       },
-      // 另一设备项目的遗留桶（120m 前）
+      // 另一设备项目的遗留桶（200m 前，落入次窗 [3h,4h)）
       {
         keyId: key.id,
         deviceKey: 'dev-b',
@@ -101,7 +101,7 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
         sessionId: 'sess-b',
         userText: 'u6',
         replyText: 'r6',
-        createdAt: minutesAgo(120),
+        createdAt: minutesAgo(200),
       },
     ])
 
@@ -149,6 +149,66 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
         delay: 0,
       },
     ])
+  })
+
+  it('findStaleUnextractedBuckets 严格按 [20m,80m)、[3h,4h)、[12h,13h) 左闭右开边界过滤，24h 内每桶最多命中 3 轮', async () => {
+    const key = await issueTestApiKey(database, { canWrite: true })
+    const now = new Date('2026-12-09T12:00:00.000Z')
+    const minutesAgo = (min: number) => new Date(now.getTime() - min * 60_000)
+
+    const cases: Array<{ sessionId: string; ageMinutes: number; expectHit: boolean }> = [
+      { sessionId: 'age-19m', ageMinutes: 19, expectHit: false },
+      { sessionId: 'age-20m', ageMinutes: 20, expectHit: true },
+      { sessionId: 'age-79m', ageMinutes: 79, expectHit: true },
+      { sessionId: 'age-80m', ageMinutes: 80, expectHit: false },
+      { sessionId: 'age-120m', ageMinutes: 120, expectHit: false },
+      { sessionId: 'age-180m', ageMinutes: 180, expectHit: true },
+      { sessionId: 'age-239m', ageMinutes: 239, expectHit: true },
+      { sessionId: 'age-240m', ageMinutes: 240, expectHit: false },
+      { sessionId: 'age-480m', ageMinutes: 480, expectHit: false },
+      { sessionId: 'age-720m', ageMinutes: 720, expectHit: true },
+      { sessionId: 'age-779m', ageMinutes: 779, expectHit: true },
+      { sessionId: 'age-780m', ageMinutes: 780, expectHit: false },
+      { sessionId: 'age-1200m', ageMinutes: 1200, expectHit: false },
+    ]
+
+    await database.db.insert(turnBuffer).values(
+      cases.map((c) => ({
+        keyId: key.id,
+        deviceKey: 'dev-win',
+        projectSlug: 'proj-win',
+        sessionId: c.sessionId,
+        userText: 'u',
+        replyText: 'r',
+        createdAt: minutesAgo(c.ageMinutes),
+      })),
+    )
+
+    const hits = await findStaleUnextractedBuckets(database.db, now)
+    expect(hits.map((b) => b.sessionId)).toEqual(
+      cases.filter((c) => c.expectHit).map((c) => c.sessionId),
+    )
+
+    // 模拟单桶从创建后每小时扫描一次（24 轮），验证恰好命中 3 次
+    await database.db.delete(turnBuffer)
+    const createdAt = new Date('2026-12-09T00:00:00.000Z')
+    await database.db.insert(turnBuffer).values({
+      keyId: key.id,
+      deviceKey: 'dev-hourly',
+      projectSlug: 'proj-hourly',
+      sessionId: 'sess-hourly',
+      userText: 'u',
+      replyText: 'r',
+      createdAt,
+    })
+    let hourlyHits = 0
+    for (let h = 0; h < 24; h++) {
+      // 模拟每小时 :17 扫描（距创建 h*60 + 25 分钟）
+      const tick = new Date(createdAt.getTime() + (h * 60 + 25) * 60_000)
+      const found = await findStaleUnextractedBuckets(database.db, tick)
+      hourlyHits += found.length
+    }
+    expect(hourlyHits).toBe(3)
   })
 
   it('30 天清理删除 applied、将 30~180 天 rejected 压缩为指纹墓碑持续抑重，并物理删除超 180 天墓碑', async () => {
