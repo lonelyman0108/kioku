@@ -670,7 +670,7 @@ describe('整理容错落库与单条查重部分失败告警', () => {
       callContext: expect.objectContaining({ subStage: 'repair_json' }),
     })
 
-    // 2b. 2 条批次遇 outputChars=0 截断 -> 仅调用 1 次（绝不拆批），且 2 条均写入冷却表
+    // 2b. 2 条批次遇 outputChars=0 截断：high 自动降档 medium 重试 1 次（绝不拆批），仍截断则 2 条均写入冷却表
     vi.clearAllMocks()
     mockLoadResolvedChatSlots.mockImplementation(async () => ({
       organize: orgConn,
@@ -694,7 +694,13 @@ describe('整理容错落库与单条查重部分失败告警', () => {
       mode: 'standard',
     })
     expect(zeroCutRes.outcome).toBe('failed')
-    expect(mockChatComplete).toHaveBeenCalledTimes(1)
+    expect(mockChatComplete).toHaveBeenCalledTimes(2)
+    expect(mockChatComplete.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 24_576 })
+    expect(mockChatComplete.mock.calls[0]?.[2]?.reasoningEffort).toBeUndefined()
+    expect(mockChatComplete.mock.calls[1]?.[2]).toMatchObject({
+      maxTokens: 24_576,
+      reasoningEffort: 'medium',
+    })
     expect(zeroCutRes.failedItems.map((i) => i.shortId)).toEqual([e1.shortId, e2.shortId])
     expect(mockUpdateDreamFailedCooldown).toHaveBeenCalledWith(
       expect.anything(),
@@ -705,6 +711,69 @@ describe('整理容错落库与单条查重部分失败告警', () => {
         ],
       }),
     )
+
+    // 2b-ii. xhigh 遇 length_limit 自动降档恢复（xhigh -> high -> medium）且不触发拆批，medium 遇截断仅调用 1 次
+    vi.clearAllMocks()
+    const xhighConn = { ...orgConn, reasoningEffort: 'xhigh' as const }
+    mockLoadResolvedChatSlots.mockImplementation(async () => ({
+      organize: xhighConn,
+      fast: fastConn,
+    }))
+    mockLoadDreamFailedCooldown.mockResolvedValue({})
+    mockUpdateDreamFailedCooldown.mockResolvedValue(undefined)
+    mockRecordDreamRun.mockResolvedValue(undefined)
+    mockChatComplete
+      .mockRejectedValueOnce(
+        new ModelClientError('思考耗尽', {
+          category: 'length_limit',
+          retryable: false,
+          outputChars: 0,
+        }),
+      )
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ suggestions: [] }),
+        promptTokens: 100,
+        completionTokens: 40,
+      })
+
+    const recoveredStepDown = await runDream(makeStandardDb([e1, e2]), null, {
+      runId: 'std-xhigh-stepdown-ok',
+      trigger: 'manual',
+      mode: 'standard',
+    })
+    expect(recoveredStepDown.outcome).toBe('ok')
+    expect(recoveredStepDown.retriedCount).toBe(1)
+    expect(mockChatComplete).toHaveBeenCalledTimes(2)
+    expect(mockChatComplete.mock.calls[1]?.[2]).toMatchObject({
+      reasoningEffort: 'high',
+      maxTokens: 24_576,
+    })
+
+    vi.clearAllMocks()
+    const mediumConn = { ...orgConn, reasoningEffort: 'medium' as const }
+    mockLoadResolvedChatSlots.mockImplementation(async () => ({
+      organize: mediumConn,
+      fast: fastConn,
+    }))
+    mockLoadDreamFailedCooldown.mockResolvedValue({})
+    mockUpdateDreamFailedCooldown.mockResolvedValue(undefined)
+    mockRecordDreamRun.mockResolvedValue(undefined)
+    mockChatComplete.mockRejectedValue(
+      new ModelClientError('思考耗尽', {
+        category: 'length_limit',
+        retryable: false,
+        outputChars: 0,
+      }),
+    )
+
+    const mediumZeroRes = await runDream(makeStandardDb([e1, e2]), null, {
+      runId: 'std-medium-zero-cut',
+      trigger: 'manual',
+      mode: 'standard',
+    })
+    expect(mediumZeroRes.outcome).toBe('failed')
+    expect(mockChatComplete).toHaveBeenCalledTimes(1)
+    expect(mockChatComplete.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 16_384 })
 
     // 2c. 队列超时信号（TimeoutError）中止时记录超时失败而非手动取消
     vi.clearAllMocks()

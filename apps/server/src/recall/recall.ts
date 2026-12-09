@@ -6,11 +6,13 @@ import {
   type RecallCandidate,
   type RecallVia,
 } from '@kioku/contracts'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 
 import { hasOverlap, readableEntrySql, type AccessScope, type SceneFocus } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
-import { withTx, type Db } from '../db/client'
+import type { Db, Tx } from '../db/client'
+import { transactionMoment } from '../db/moment'
+import { microsOf } from '../db/paging'
 import { entries, entryEmbeddings } from '../db/schema'
 import { t } from '../i18n'
 import { expandOneHopNeighbors } from '../memory/links'
@@ -34,6 +36,13 @@ const BM25 = { k1: 1.2, b: 0.75, minDocs: 20 }
 const WEIGHT_SEMANTIC = 0.65
 const WEIGHT_FULLTEXT = 0.35
 const PINNED_MICRO_BOOST = 0.04
+const STATEMENT_MICROS = microsOf(sql`statement_timestamp()`)
+
+function clampUnitSimilarity(raw: unknown): number {
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return 0
+  return Math.min(1, Math.max(0, value))
+}
 
 export interface RecallObserve {
   degraded?: boolean
@@ -174,6 +183,123 @@ interface HitAccumulator {
   via: Set<RecallVia>
 }
 
+interface FulltextHit {
+  row: EntryHitRow
+  fulltext: number
+}
+
+async function runFulltextWithDbClock(
+  db: Db,
+  scope: AccessScope,
+  query: string,
+): Promise<{ now: Date; hits: FulltextHit[] }> {
+  const [lexemes] = await db.execute<{ terms: string[]; micros: string }>(
+    sql`select tsvector_to_array(to_tsvector('kioku_zh', ${query})) as terms, ${STATEMENT_MICROS}::text as micros`,
+  )
+  const now = new Date(Number(BigInt(lexemes!.micros) / 1000n))
+  const terms = searchTerms(lexemes?.terms ?? [])
+  if (!terms.length) return { now, hits: [] }
+
+  const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!
+  const k1 = sql`${BM25.k1}::float8`
+  const b = sql`${BM25.b}::float8`
+  const ftsRows = await db.execute<{
+    entry_id: string
+    short_id: string
+    title: string
+    summary: string | null
+    kind: EntryKind
+    is_pinned: boolean
+    boot_mode: BootMode
+    envs: string[]
+    realms: string[]
+    projects: string[]
+    runtimes: string[]
+    disclosure: string | null
+    updated_at: Date | string
+    last_change_summary: string | null
+    char_count: number | string
+    score: string
+    scale: string
+  }>(sql`
+    with cand as (
+      select ${entries.id} as entry_id, ${entries.shortId} as short_id,
+        ${entries.title} as title, ${entries.summary} as summary, ${entries.kind} as kind,
+        ${entries.isPinned} as is_pinned, ${entries.bootMode} as boot_mode, ${entries.envs} as envs,
+        ${entries.realms} as realms, ${entries.projects} as projects,
+        ${entries.runtimes} as runtimes, ${entries.disclosure} as disclosure,
+        ${entries.updatedAt} as updated_at, ${entries.lastChangeSummary} as last_change_summary,
+        char_length(${entries.content})::int as char_count,
+        ${entries.fts} as fts, length(${entries.fts}) as dl
+      from ${entries}
+      where ${readable} and ${entries.fts} @@ ${anyTermQuery(terms)}::tsquery
+    ),
+    tf as (
+      select c.entry_id, u.lexeme,
+        coalesce(
+          (
+            select sum(
+              case w
+                when 'A' then 3.0
+                when 'B' then 2.0
+                when 'C' then 1.0
+                else 0.5
+              end
+            )
+            from unnest(u.weights) as w
+          ),
+          coalesce(array_length(u.positions, 1), 1)::float8
+        ) as n
+      from cand c, unnest(c.fts) u
+      where u.lexeme in (select json_array_elements_text(${JSON.stringify(terms)}::json))
+    ),
+    idf as (
+      select lexeme,
+        ln(1 + (greatest((select count(*) from ${entries} where ${readable}), ${BM25.minDocs}::int) - count(*) + 0.5) / (count(*) + 0.5)) as w
+      from tf group by lexeme
+    )
+    select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
+      c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
+      c.char_count,
+      sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / greatest(nullif((select avg(dl) from cand), 0), 1)))) as score,
+      (select max(w) from idf) as scale
+    from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme
+    group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
+      c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary, c.char_count
+    order by score desc, c.is_pinned desc, c.short_id asc
+    limit ${PER_PATH_LIMIT}`)
+
+  const hits: FulltextHit[] = ftsRows.map((r) => {
+    const updatedIso =
+      r.updated_at instanceof Date
+        ? r.updated_at.toISOString()
+        : new Date(r.updated_at).toISOString()
+    const raw = Number(r.score)
+    return {
+      row: {
+        entryId: r.entry_id,
+        shortId: r.short_id,
+        title: r.title,
+        summary: r.summary,
+        kind: r.kind,
+        isPinned: r.is_pinned,
+        bootMode: r.boot_mode,
+        envs: r.envs ?? [],
+        realms: r.realms ?? [],
+        projects: r.projects ?? [],
+        runtimes: r.runtimes ?? [],
+        disclosure: r.disclosure,
+        updatedAt: updatedIso,
+        lastChangeSummary: r.last_change_summary,
+        charCount: Number(r.char_count ?? 0),
+      },
+      fulltext: raw / (raw + 0.7 * Math.max(Math.LN10, Number(r.scale))),
+    }
+  })
+
+  return { now, hits }
+}
+
 export async function recallEntries(
   db: Db,
   masterKey: MasterKey | null,
@@ -189,23 +315,26 @@ export async function recallEntries(
   const locale = options.locale ?? DEFAULT_LOCALE
 
   let degraded = false
-  const semantic =
+  const [semantic, bm25] =
     options.useSemantic === false
-      ? null
-      : await embedQuery(
-          db,
-          masterKey,
-          query,
-          options.semanticTimeoutMs ?? 10_000,
-          options.callContext,
-          locale,
-          () => {
-            degraded = true
-          },
-        )
+      ? [null, await runFulltextWithDbClock(db, scope, query)]
+      : await Promise.all([
+          embedQuery(
+            db,
+            masterKey,
+            query,
+            options.semanticTimeoutMs ?? 10_000,
+            options.callContext,
+            locale,
+            () => {
+              degraded = true
+            },
+          ),
+          runFulltextWithDbClock(db, scope, query),
+        ])
   if (degraded) options.onObserve?.({ degraded: true })
 
-  return withTx(db, async (tx, now) => {
+  const finishRecall = async (executor: Db | Tx, now: Date): Promise<RecallCandidate[]> => {
     const readable = and(readableEntrySql(scope, { now }), eq(entries.kind, 'entry'))!
     const hits = new Map<string, HitAccumulator>()
     const upsert = (row: EntryHitRow): HitAccumulator => {
@@ -218,11 +347,11 @@ export async function recallEntries(
     }
 
     let vectorHitCount = 0
-    if (semantic) {
-      await tx.execute(sql.raw(`set local hnsw.ef_search = ${HNSW_EF_SEARCH}`))
-      await tx.execute(sql.raw('set local hnsw.iterative_scan = relaxed_order'))
-      const literal = `[${semantic.vector.join(',')}]`
-      const vecRows = await tx
+    const vectorLiteral = semantic ? `[${semantic.vector.join(',')}]` : null
+    if (semantic && vectorLiteral) {
+      await executor.execute(sql.raw(`set local hnsw.ef_search = ${HNSW_EF_SEARCH}`))
+      await executor.execute(sql.raw('set local hnsw.iterative_scan = relaxed_order'))
+      const vecRows = await executor
         .select({
           entryId: entries.id,
           shortId: entries.shortId,
@@ -239,12 +368,12 @@ export async function recallEntries(
           updatedAt: entries.updatedAt,
           lastChangeSummary: entries.lastChangeSummary,
           charCount: sql<number>`char_length(${entries.content})::int`,
-          similarity: sql<number>`1 - (${entryEmbeddings.embedding} <=> ${literal}::vector)`,
+          similarity: sql<number>`1 - (${entryEmbeddings.embedding} <=> ${vectorLiteral}::vector)`,
         })
         .from(entryEmbeddings)
         .innerJoin(entries, eq(entries.id, entryEmbeddings.entryId))
         .where(and(readable, eq(entryEmbeddings.model, semantic.model)))
-        .orderBy(sql`${entryEmbeddings.embedding} <=> ${literal}::vector`)
+        .orderBy(sql`${entryEmbeddings.embedding} <=> ${vectorLiteral}::vector`)
         .limit(PER_PATH_LIMIT)
 
       vectorHitCount = vecRows.length
@@ -266,130 +395,46 @@ export async function recallEntries(
           lastChangeSummary: r.lastChangeSummary,
           charCount: Number(r.charCount ?? 0),
         })
-        acc.semantic = Math.max(0, Number(r.similarity))
+        acc.semantic = clampUnitSimilarity(r.similarity)
         acc.via.add('semantic')
       }
     }
 
-    const [lexemes] = await tx.execute<{ terms: string[] }>(
-      sql`select tsvector_to_array(to_tsvector('kioku_zh', ${query})) as terms`,
-    )
-    const terms = searchTerms(lexemes?.terms ?? [])
-    if (terms.length) {
-      const k1 = sql`${BM25.k1}::float8`
-      const b = sql`${BM25.b}::float8`
-      const ftsRows = await tx.execute<{
-        entry_id: string
-        short_id: string
-        title: string
-        summary: string | null
-        kind: EntryKind
-        is_pinned: boolean
-        boot_mode: BootMode
-        envs: string[]
-        realms: string[]
-        projects: string[]
-        runtimes: string[]
-        disclosure: string | null
-        updated_at: Date | string
-        last_change_summary: string | null
-        char_count: number | string
-        score: string
-        scale: string
-      }>(sql`
-        with cand as (
-          select ${entries.id} as entry_id, ${entries.shortId} as short_id,
-            ${entries.title} as title, ${entries.summary} as summary, ${entries.kind} as kind,
-            ${entries.isPinned} as is_pinned, ${entries.bootMode} as boot_mode, ${entries.envs} as envs,
-            ${entries.realms} as realms, ${entries.projects} as projects,
-            ${entries.runtimes} as runtimes, ${entries.disclosure} as disclosure,
-            ${entries.updatedAt} as updated_at, ${entries.lastChangeSummary} as last_change_summary,
-            char_length(${entries.content})::int as char_count,
-            ${entries.fts} as fts, length(${entries.fts}) as dl
-          from ${entries}
-          where ${readable} and ${entries.fts} @@ ${anyTermQuery(terms)}::tsquery
-        ),
-        tf as (
-          select c.entry_id, u.lexeme,
-            coalesce(
-              (
-                select sum(
-                  case w
-                    when 'A' then 3.0
-                    when 'B' then 2.0
-                    when 'C' then 1.0
-                    else 0.5
-                  end
-                )
-                from unnest(u.weights) as w
-              ),
-              coalesce(array_length(u.positions, 1), 1)::float8
-            ) as n
-          from cand c, unnest(c.fts) u
-          where u.lexeme in (select json_array_elements_text(${JSON.stringify(terms)}::json))
-        ),
-        idf as (
-          select lexeme,
-            ln(1 + (greatest((select count(*) from ${entries} where ${readable}), ${BM25.minDocs}::int) - count(*) + 0.5) / (count(*) + 0.5)) as w
-          from tf group by lexeme
-        )
-        select c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
-          c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary,
-          c.char_count,
-          sum(idf.w * tf.n * (${k1} + 1) / (tf.n + ${k1} * (1 - ${b} + ${b} * c.dl / greatest(nullif((select avg(dl) from cand), 0), 1)))) as score,
-          (select max(w) from idf) as scale
-        from cand c join tf on tf.entry_id = c.entry_id join idf on idf.lexeme = tf.lexeme
-        group by c.entry_id, c.short_id, c.title, c.summary, c.kind, c.is_pinned, c.boot_mode,
-          c.envs, c.realms, c.projects, c.runtimes, c.disclosure, c.updated_at, c.last_change_summary, c.char_count
-        order by score desc, c.is_pinned desc, c.short_id asc
-        limit ${PER_PATH_LIMIT}`)
-
-      for (const r of ftsRows) {
-        const updatedIso =
-          r.updated_at instanceof Date
-            ? r.updated_at.toISOString()
-            : new Date(r.updated_at).toISOString()
-        const acc = upsert({
-          entryId: r.entry_id,
-          shortId: r.short_id,
-          title: r.title,
-          summary: r.summary,
-          kind: r.kind,
-          isPinned: r.is_pinned,
-          bootMode: r.boot_mode,
-          envs: r.envs ?? [],
-          realms: r.realms ?? [],
-          projects: r.projects ?? [],
-          runtimes: r.runtimes ?? [],
-          disclosure: r.disclosure,
-          updatedAt: updatedIso,
-          lastChangeSummary: r.last_change_summary,
-          charCount: Number(r.char_count ?? 0),
-        })
-        const raw = Number(r.score)
-        acc.fulltext = raw / (raw + 0.7 * Math.max(Math.LN10, Number(r.scale)))
-        acc.via.add('fulltext')
-      }
+    for (const item of bm25.hits) {
+      const acc = upsert(item.row)
+      acc.fulltext = item.fulltext
+      acc.via.add('fulltext')
     }
 
     const useAdaptiveHybrid = vectorHitCount > 0
-    // 区分“已有当前模型向量但未进语义前 K”与“尚无向量行的新写入记忆”，避免后者被混合权重误打折
+    // 对仅由全文路径命中的候选单次查询补算真实余弦，同时区分尚无向量行的新写入词条
     const embeddedFtsOnly = new Set<string>()
-    if (useAdaptiveHybrid && semantic) {
+    if (useAdaptiveHybrid && semantic && vectorLiteral) {
       const ftsOnlyIds = [...hits.values()]
         .filter((h) => !h.via.has('semantic'))
         .map((h) => h.row.entryId)
       if (ftsOnlyIds.length) {
-        const embeddedRows = await tx
-          .select({ entryId: entryEmbeddings.entryId })
+        const ftsIdArray = sql`array[${sql.join(
+          ftsOnlyIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )}]::uuid[]`
+        const embeddedRows = await executor
+          .select({
+            entryId: entryEmbeddings.entryId,
+            similarity: sql<number>`1 - (${entryEmbeddings.embedding} <=> ${vectorLiteral}::vector)`,
+          })
           .from(entryEmbeddings)
           .where(
             and(
-              inArray(entryEmbeddings.entryId, ftsOnlyIds),
               eq(entryEmbeddings.model, semantic.model),
+              sql`${entryEmbeddings.entryId} = any(${ftsIdArray})`,
             ),
           )
-        for (const r of embeddedRows) embeddedFtsOnly.add(r.entryId)
+        for (const r of embeddedRows) {
+          embeddedFtsOnly.add(r.entryId)
+          const acc = hits.get(r.entryId)
+          if (acc) acc.semantic = clampUnitSimilarity(r.similarity)
+        }
       }
     }
 
@@ -450,7 +495,13 @@ export async function recallEntries(
         .map((c) => ({ entryId: c.entryId, shortId: c.shortId, score: c.score }))
 
       if (seeds.length) {
-        const neighbors = await expandOneHopNeighbors(tx, scope, options.focus, seeds, LINK_DECAY)
+        const neighbors = await expandOneHopNeighbors(
+          executor,
+          scope,
+          options.focus,
+          seeds,
+          LINK_DECAY,
+        )
         for (const n of neighbors) {
           const linkScore = Number(n.score.toFixed(4))
           const existing = scored.get(n.entryId)
@@ -505,7 +556,14 @@ export async function recallEntries(
           a.shortId.localeCompare(b.shortId),
       )
       .slice(0, limit)
-  })
+  }
+
+  if (semantic) {
+    return db.transaction(async (tx) =>
+      transactionMoment.run(bm25.now, () => finishRecall(tx, bm25.now)),
+    )
+  }
+  return transactionMoment.run(bm25.now, () => finishRecall(db, bm25.now))
 }
 
 export function formatRecallBlock(

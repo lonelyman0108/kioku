@@ -14,6 +14,7 @@ import {
 
 import { consoleAuditActor } from '../audit/context'
 import { AuditService } from '../audit/service'
+import { resolveEmbeddingPurgePlan } from '../embedding/canary'
 import { countMissingEmbeddings } from '../embedding/jobs'
 import { getEmbeddingCoverage, purgeStaleEmbeddings } from '../embedding/worker'
 import type { Deps } from '../http/env'
@@ -23,7 +24,6 @@ import { loadInstanceLocale, localeOf, saveInstanceLocale, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { testModelConnection } from '../models/client'
 import {
-  didEmbeddingEffectiveConfigChange,
   loadDreamState,
   loadModelCatalog,
   loadSavedProviderApiKey,
@@ -140,15 +140,6 @@ async function buildModelsSettings(deps: Deps, locale?: Locale): Promise<ModelsS
   }
 }
 
-function resolveKeepEmbeddingModel(
-  previous: { baseUrl: string; model: string; enabled: boolean } | null,
-  next: { baseUrl: string; model: string; enabled: boolean } | null,
-): string | null {
-  if (!next?.enabled) return null
-  if (previous?.enabled && previous.baseUrl !== next.baseUrl) return null
-  return next.model
-}
-
 export function summarizeCatalogChanges(
   previous: StoredModelCatalog,
   next: StoredModelCatalog,
@@ -249,13 +240,19 @@ export function settingsRoutes(deps: Deps) {
             meta: changes,
           })
         }
-        if (didEmbeddingEffectiveConfigChange(saved.previousEmbedding, saved.nextEmbedding)) {
+        const embeddingPlan = await resolveEmbeddingPurgePlan({
+          previousCatalog: saved.previous,
+          nextCatalog: saved.next,
+          previousEmbedding: saved.previousEmbedding,
+          nextEmbedding: saved.nextEmbedding,
+          masterKey: deps.masterKey,
+          locale: localeOf(c),
+          ...(deps.modelCallRecorder ? { onCallRecord: deps.modelCallRecorder.handler } : {}),
+        })
+        if (embeddingPlan.action === 'purge') {
           await deps.jobs?.cancelEmbeddingBackfill?.()
-          await purgeStaleEmbeddings(
-            deps.db,
-            resolveKeepEmbeddingModel(saved.previousEmbedding, saved.nextEmbedding),
-          )
-          if (saved.nextEmbedding?.enabled) triggerBackfill = true
+          await purgeStaleEmbeddings(deps.db, embeddingPlan.keepModel)
+          if (embeddingPlan.triggerBackfill) triggerBackfill = true
         }
         hadPreviousChatConfig = saved.hadPreviousChatConfig
         chatNewlyEnabled = !saved.previousChatEnabled && saved.nextChatEnabled

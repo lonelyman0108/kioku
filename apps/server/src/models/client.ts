@@ -44,6 +44,17 @@ import {
   TEMPERATURE_UNSUPPORTED_RE,
   TRANSIENT_PAYLOAD_ERROR_RE,
 } from './compatibilityCache'
+import {
+  authHeaders,
+  combineAbortSignals,
+  DEFAULT_EMBED_HEDGE_DELAY_MS,
+  joinEndpoint,
+  parseRetryAfterMs,
+  pooledFetch,
+  readErrorDetail,
+  resolveStreamIdleTimeoutMs,
+  runHedged,
+} from './httpPool'
 
 export { clearModelCompatibilityCaches, stripThinkTags } from './compatibilityCache'
 
@@ -167,12 +178,14 @@ export interface RetryCallbackInfo {
 export interface EmbedTextsOptions {
   signal?: AbortSignal | undefined
   timeoutMs?: number | undefined
+  hedgeDelayMs?: number | undefined
   maxRetries?: number | undefined
   retryBaseMs?: number | undefined
   retryMaxMs?: number | undefined
   onRetry?: ((info: RetryCallbackInfo) => void) | undefined
   callContext?: ModelCallContext | undefined
   locale?: Locale | undefined
+  fetch?: typeof fetch | undefined
 }
 
 export interface ChatCompleteOptions {
@@ -192,11 +205,11 @@ export interface ChatCompleteOptions {
   onRetry?: ((info: RetryCallbackInfo) => void) | undefined
   callContext?: ModelCallContext | undefined
   locale?: Locale | undefined
+  fetch?: typeof fetch | undefined
 }
 
 const DEFAULT_EMBED_TIMEOUT_MS = 30_000
 const DEFAULT_CHAT_TIMEOUT_MS = 60_000
-const DEFAULT_SSE_IDLE_TIMEOUT_MS = 45_000
 const DEFAULT_RETRY_BASE_MS = 1_000
 const DEFAULT_RETRY_MAX_MS = 30_000
 const RETRY_AFTER_MAX_MS = 60_000
@@ -209,38 +222,6 @@ export function resolveEffectiveReasoningEffort(
 ): ReasoningEffort {
   if (options.reasoningEffort !== undefined) return options.reasoningEffort
   return conn.reasoningEffort ?? 'default'
-}
-
-function joinEndpoint(baseUrl: string, suffix: string): string {
-  const trimmed = baseUrl.replace(/\/+$/, '')
-  return trimmed.endsWith(suffix) ? trimmed : `${trimmed}${suffix}`
-}
-
-function authHeaders(apiKey: string | null): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
-  return headers
-}
-
-function combineSignals(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs)
-  return signal ? AbortSignal.any([signal, timeout]) : timeout
-}
-
-function parseRetryAfterMs(headerValue: string | null): number | null {
-  if (!headerValue) return null
-  const trimmed = headerValue.trim()
-  if (!trimmed) return null
-  const seconds = Number(trimmed)
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.min(RETRY_AFTER_MAX_MS, Math.round(seconds * 1000))
-  }
-  const ts = Date.parse(trimmed)
-  if (!Number.isNaN(ts)) {
-    const delta = ts - Date.now()
-    if (delta > 0) return Math.min(RETRY_AFTER_MAX_MS, delta)
-  }
-  return null
 }
 
 function classifyFetchError(
@@ -285,16 +266,6 @@ function classifyFetchError(
     retryable: true,
     rawDetail: String(err),
   })
-}
-
-async function readErrorDetail(res: Response): Promise<{ detail: string; rawBody: string }> {
-  try {
-    const rawBody = (await res.text()).slice(0, 1000).trim()
-    const detail = rawBody ? `HTTP ${res.status}: ${rawBody.slice(0, 300)}` : `HTTP ${res.status}`
-    return { detail, rawBody }
-  } catch {
-    return { detail: `HTTP ${res.status}`, rawBody: '' }
-  }
 }
 
 function classifyHttpError(
@@ -822,94 +793,102 @@ export async function embedTexts(
     })
   }
 
+  const requestBody = JSON.stringify({
+    model: conn.model,
+    input: texts,
+    dimensions: EMBEDDING_DIMENSIONS,
+  })
+  const effectiveHedgeDelayMs =
+    options.hedgeDelayMs ??
+    (options.callContext?.purpose === 'recall_prompt' && texts.length === 1
+      ? DEFAULT_EMBED_HEDGE_DELAY_MS
+      : 0)
+
+  const runSingleEmbed = async (attemptSignal: AbortSignal) => {
+    attemptCount++
+    lastAttemptStart = Date.now()
+    let res: Response
+    try {
+      res = await pooledFetch(url, {
+        method: 'POST',
+        headers: authHeaders(conn.apiKey),
+        body: requestBody,
+        signal: attemptSignal,
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      })
+    } catch (err) {
+      throw classifyFetchError(err, options.signal, locale)
+    }
+
+    const headerRequestId = extractRequestIdFromResponse(res)
+    if (!res.ok) {
+      const { detail, rawBody } = await readErrorDetail(res)
+      throw classifyHttpError(t(locale, 'models.embedFailedPrefix'), res, detail, rawBody, locale)
+    }
+
+    let payload: {
+      id?: unknown
+      model?: unknown
+      usage?: unknown
+      data?: { index?: number; embedding?: unknown }[]
+    }
+    try {
+      payload = (await res.json()) as typeof payload
+    } catch (err) {
+      throw classifyFetchError(err, options.signal, locale)
+    }
+
+    const responseModel = nonEmptyString(payload.model)
+    const requestId = nonEmptyString(payload.id) ?? headerRequestId
+    const usage = normalizeUsage(payload.usage, 'embedding')
+
+    if (!Array.isArray(payload.data) || payload.data.length !== texts.length) {
+      throw new ModelClientError(
+        t(locale, 'models.embedCountMismatch', {
+          expected: texts.length,
+          actual: payload.data?.length ?? 0,
+        }),
+        { category: 'unknown', status: res.status, retryable: false },
+      )
+    }
+
+    const ordered = [...payload.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    const parsedVectors: number[][] = []
+    for (const item of ordered) {
+      if (!Array.isArray(item.embedding) || item.embedding.length !== EMBEDDING_DIMENSIONS) {
+        const actual = Array.isArray(item.embedding) ? item.embedding.length : 0
+        throw new ModelClientError(
+          t(locale, 'models.embedDimMismatch', { expected: EMBEDDING_DIMENSIONS, actual }),
+          { category: 'bad_request', status: res.status, retryable: false },
+        )
+      }
+      parsedVectors.push(item.embedding.map(Number))
+    }
+    return {
+      vectors: parsedVectors,
+      httpStatus: res.status,
+      responseModel,
+      requestId,
+      usage,
+    }
+  }
+
   try {
     const vectors = await withRetries(
       async () => {
-        attemptCount++
-        lastAttemptStart = Date.now()
         lastHttpStatus = null
         lastAttemptUsage = { ...EMPTY_USAGE }
-        const signal = combineSignals(options.signal, timeoutMs)
-
-        let res: Response
-        try {
-          res = await fetch(url, {
-            method: 'POST',
-            headers: authHeaders(conn.apiKey),
-            body: JSON.stringify({
-              model: conn.model,
-              input: texts,
-              dimensions: EMBEDDING_DIMENSIONS,
-            }),
-            signal,
-          })
-        } catch (err) {
-          throw classifyFetchError(err, options.signal, locale)
-        }
-
-        lastHttpStatus = res.status
-        const headerRequestId = extractRequestIdFromResponse(res)
-        if (headerRequestId) lastRequestId = headerRequestId
-
-        if (!res.ok) {
-          const { detail, rawBody } = await readErrorDetail(res)
-          throw classifyHttpError(
-            t(locale, 'models.embedFailedPrefix'),
-            res,
-            detail,
-            rawBody,
-            locale,
-          )
-        }
-
-        let payload: {
-          id?: unknown
-          model?: unknown
-          usage?: unknown
-          data?: { index?: number; embedding?: unknown }[]
-        }
-        try {
-          payload = (await res.json()) as {
-            id?: unknown
-            model?: unknown
-            usage?: unknown
-            data?: { index?: number; embedding?: unknown }[]
-          }
-        } catch (err) {
-          throw classifyFetchError(err, options.signal, locale)
-        }
-
-        const payloadModel = nonEmptyString(payload.model)
-        if (payloadModel) lastResponseModel = payloadModel
-        const payloadId = nonEmptyString(payload.id)
-        if (payloadId) lastRequestId = payloadId
-
-        lastAttemptUsage = normalizeUsage(payload.usage, 'embedding')
-        usageAcc.addAttempt(lastAttemptUsage, true)
-
-        if (!Array.isArray(payload.data) || payload.data.length !== texts.length) {
-          throw new ModelClientError(
-            t(locale, 'models.embedCountMismatch', {
-              expected: texts.length,
-              actual: payload.data?.length ?? 0,
-            }),
-            { category: 'unknown', status: res.status, retryable: false },
-          )
-        }
-
-        const ordered = [...payload.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-        const parsedVectors: number[][] = []
-        for (const item of ordered) {
-          if (!Array.isArray(item.embedding) || item.embedding.length !== EMBEDDING_DIMENSIONS) {
-            const actual = Array.isArray(item.embedding) ? item.embedding.length : 0
-            throw new ModelClientError(
-              t(locale, 'models.embedDimMismatch', { expected: EMBEDDING_DIMENSIONS, actual }),
-              { category: 'bad_request', status: res.status, retryable: false },
-            )
-          }
-          parsedVectors.push(item.embedding.map(Number))
-        }
-        return parsedVectors
+        const { value } = await runHedged((attemptSignal) => runSingleEmbed(attemptSignal), {
+          delayMs: effectiveHedgeDelayMs,
+          timeoutMs,
+          signal: options.signal,
+        })
+        lastHttpStatus = value.httpStatus
+        if (value.responseModel) lastResponseModel = value.responseModel
+        if (value.requestId) lastRequestId = value.requestId
+        lastAttemptUsage = value.usage
+        usageAcc.addAttempt(value.usage, true)
+        return value.vectors
       },
       {
         ...options,
@@ -1418,7 +1397,7 @@ export async function chatComplete(
   const locale = options.locale ?? DEFAULT_LOCALE
   const url = joinEndpoint(conn.baseUrl, '/chat/completions')
   const timeoutMs = options.timeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS
-  const idleTimeoutMs = Math.min(options.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS, timeoutMs)
+  const idleTimeoutMs = resolveStreamIdleTimeoutMs(timeoutMs, options.idleTimeoutMs)
   const effectiveEffort = resolveEffectiveReasoningEffort(conn, options)
   const allowReasoningFallback = options.allowReasoningFallback !== false
   const jsonMode = Boolean(options.jsonMode)
@@ -1516,7 +1495,7 @@ export async function chatComplete(
           lastAttemptIsStream = flags.useStream
           lastAttemptIncludedReasoning = flags.includeReasoning
 
-          const signal = combineSignals(options.signal, timeoutMs)
+          const signal = combineAbortSignals(options.signal, timeoutMs)
           const body: Record<string, unknown> = {
             model: conn.model,
             messages,
@@ -1551,11 +1530,12 @@ export async function chatComplete(
 
           let res: Response
           try {
-            res = await fetch(url, {
+            res = await pooledFetch(url, {
               method: 'POST',
               headers: authHeaders(conn.apiKey),
               body: JSON.stringify(body),
               signal,
+              ...(options.fetch ? { fetch: options.fetch } : {}),
             })
           } catch (err) {
             throw classifyFetchError(err, options.signal, locale)

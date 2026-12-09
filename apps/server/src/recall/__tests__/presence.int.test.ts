@@ -1,14 +1,18 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
 import { BootResponse, RecallResponse } from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CredentialService } from '../../credential/service'
 import { embedEntryIds } from '../../embedding/worker'
 import type { Database } from '../../db/client'
-import { entries } from '../../db/schema'
+import { EMBEDDING_DIMENSIONS, entries, entryEmbeddings } from '../../db/schema'
 import { EntryService } from '../../memory/service'
 import {
   createTestApp,
+  databaseNow,
   entryInput,
   issueTestApiKey,
   openTestDatabase,
@@ -17,7 +21,11 @@ import {
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
-import { startFakeOpenAi, type FakeOpenAiServer } from '../../testing/fakeOpenAi'
+import {
+  deterministicVector,
+  startFakeOpenAi,
+  type FakeOpenAiServer,
+} from '../../testing/fakeOpenAi'
 import { compileBoot, formatBootBlock, loadRecentEntries } from '../boot'
 import { formatRecallBlock, recallEntries } from '../recall'
 
@@ -804,5 +812,210 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     expect(seedLine).not.toContain('view="outline"')
     expect(ftsLine).toContain('view="outline"')
     expect(linkedLine).toContain('view="outline"')
+  })
+
+  it('仅全文命中且已有当前模型向量的候选补算真实余弦，避免被 0.35 折损漏召回', async () => {
+    const masterKey = testMasterKey()
+    const queryVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    queryVec[0] = 1
+    fakeAi.setEmbedHandler(() => queryVec)
+
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+      baseUrl: fakeAi.baseUrl,
+      model: 'backfill-cosine-model',
+      apiKey: 'sk-test',
+      enabled: true,
+    })
+
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    // 插入 34 条高余弦（~0.99）占位记忆填满向量 Top-32，使目标词条只能经由 BM25 路径命中
+    const decoyVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    decoyVec[0] = 0.99
+    decoyVec[1] = Math.sqrt(1 - 0.99 * 0.99)
+    const decoyIds: string[] = []
+    for (let i = 0; i < 34; i++) {
+      const created = await entrySvc.create(
+        consoleScope,
+        entryInput({
+          title: `通用背景文档 ${i}`,
+          content: `普通背景说明条目编号 ${i}。`,
+        }),
+      )
+      decoyIds.push(created.entry.id)
+    }
+
+    // 目标词条仅正文提及查询词（BM25 中等分），但真实余弦为 0.70；若不补算余弦则 0.35*fulltext 极易跌破阈值
+    const target = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '日常研发备忘录',
+        content: '记录一次星云网关超时排查流程与复盘结论。',
+      }),
+    )
+    const orthogonal = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '日常研发备忘录乙',
+        content: '记录一次星云网关超时排查流程与无关杂记。',
+      }),
+    )
+
+    const targetVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    targetVec[0] = 0.7
+    targetVec[1] = Math.sqrt(1 - 0.7 * 0.7)
+    const orthoVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    orthoVec[2] = 1
+
+    await database.db.insert(entryEmbeddings).values([
+      ...decoyIds.map((id) => ({
+        entryId: id,
+        model: 'backfill-cosine-model',
+        contentHash: `hash-${id}`,
+        embedding: decoyVec,
+      })),
+      {
+        entryId: target.entry.id,
+        model: 'backfill-cosine-model',
+        contentHash: 'hash-target',
+        embedding: targetVec,
+      },
+      {
+        entryId: orthogonal.entry.id,
+        model: 'backfill-cosine-model',
+        contentHash: 'hash-ortho',
+        embedding: orthoVec,
+      },
+    ])
+
+    try {
+      const hits = await recallEntries(database.db, masterKey, consoleScope, '星云网关超时排查', {
+        focus: { envs: [], realms: [], projects: [], runtimes: [] },
+        includeLinks: false,
+        limit: 40,
+        minScore: 0.22,
+      })
+      const targetHit = hits.find((c) => c.shortId === target.entry.shortId)
+      const orthoHit = hits.find((c) => c.shortId === orthogonal.entry.shortId)
+
+      expect(targetHit).toBeDefined()
+      expect(targetHit!.via).toEqual(['fulltext'])
+      // 真实余弦 0.70 * 0.65 = 0.455，加上 0.35 * fulltext 必须显著高于纯 0.35 折损分
+      expect(targetHit!.score).toBeGreaterThan(0.55)
+      if (orthoHit) {
+        expect(targetHit!.score).toBeGreaterThan(orthoHit.score + 0.35)
+      }
+    } finally {
+      fakeAi.setEmbedHandler(deterministicVector)
+    }
+  })
+
+  it('recallEntries 并发执行 embedQuery 与 BM25，并全程严格遵守数据库时钟过滤过期词条', async () => {
+    const masterKey = testMasterKey()
+    let embedResponseSent = false
+    let dbExecutedBeforeEmbedReturned = false
+    const unitVec = new Array<number>(EMBEDDING_DIMENSIONS).fill(0)
+    unitVec[5] = 1
+
+    const delayedServer = createServer((_req, res) => {
+      setTimeout(() => {
+        embedResponseSent = true
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            data: [{ index: 0, embedding: unitVec }],
+            model: 'concurrent-embed',
+          }),
+        )
+      }, 120)
+    })
+    await new Promise<void>((resolve) => delayedServer.listen(0, '127.0.0.1', () => resolve()))
+    const { port } = delayedServer.address() as AddressInfo
+    const delayedBaseUrl = `http://127.0.0.1:${port}/v1`
+
+    const entrySvc = new EntryService(
+      database.db,
+      masterKey,
+      new CredentialService(database.db, masterKey),
+      null,
+    )
+    const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
+
+    const active = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '并发召回测试有效记忆',
+        content: '蓝鲸调度引擎故障恢复步骤说明。',
+      }),
+    )
+    const expired = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '并发召回测试过期记忆',
+        content: '蓝鲸调度引擎已废弃的旧步骤。',
+      }),
+    )
+    const dbNow = await databaseNow(database.db)
+    await database.db
+      .update(entries)
+      .set({ validTo: new Date(dbNow.getTime() - 60_000) })
+      .where(eq(entries.id, expired.entry.id))
+
+    await saveTestModelEndpoint(database.db, masterKey, 'embedding', {
+      baseUrl: delayedBaseUrl,
+      model: 'concurrent-embed',
+      apiKey: null,
+      enabled: true,
+    })
+    await database.db.insert(entryEmbeddings).values([
+      {
+        entryId: active.entry.id,
+        model: 'concurrent-embed',
+        contentHash: 'hash-active',
+        embedding: unitVec,
+      },
+      {
+        entryId: expired.entry.id,
+        model: 'concurrent-embed',
+        contentHash: 'hash-expired',
+        embedding: unitVec,
+      },
+    ])
+
+    const origExecute = database.db.execute.bind(database.db)
+    const executeSpy = vi
+      .spyOn(database.db, 'execute')
+      .mockImplementation((...args: Parameters<typeof database.db.execute>) => {
+        if (!embedResponseSent) dbExecutedBeforeEmbedReturned = true
+        return origExecute(...args)
+      })
+
+    try {
+      const hits = await recallEntries(
+        database.db,
+        masterKey,
+        consoleScope,
+        '蓝鲸调度引擎故障恢复',
+        {
+          focus: { envs: [], realms: [], projects: [], runtimes: [] },
+          includeLinks: false,
+        },
+      )
+      expect(embedResponseSent).toBe(true)
+      expect(dbExecutedBeforeEmbedReturned).toBe(true)
+      expect(hits.map((h) => h.shortId)).toContain(active.entry.shortId)
+      expect(hits.map((h) => h.shortId)).not.toContain(expired.entry.shortId)
+    } finally {
+      executeSpy.mockRestore()
+      await new Promise<void>((resolve, reject) =>
+        delayedServer.close((err) => (err ? reject(err) : resolve())),
+      )
+    }
   })
 })
