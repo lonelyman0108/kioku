@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { ProposedLinkItem } from '@kioku/contracts'
+import {
+  formatWikiLinkForAppend,
+  sanitizeLinkRelation,
+  type ProposedLinkItem,
+} from '@kioku/contracts'
 import { computed } from 'vue'
 
 import { t } from '../i18n'
@@ -35,16 +39,18 @@ const selectedLinks = computed(() =>
   props.links.filter((link) => props.selectedShortIds.includes(link.targetShortId)),
 )
 
-const linkWriteCode = computed(() => {
-  const colon = t('organize.card.colon')
-  return selectedLinks.value
-    .map((link) => {
-      const label = link.relation?.trim() || link.targetTitle?.trim() || ''
-      const wiki = label ? `[[${link.targetShortId}|${label}]]` : `[[${link.targetShortId}]]`
-      return `+ - ${wiki}${link.reason?.trim() ? `${colon}${link.reason.trim()}` : ''}`
-    })
-    .join('\n')
-})
+function displayRelation(link: ProposedLinkItem): string | null {
+  return sanitizeLinkRelation(link.relation, link.targetShortId, link.targetTitle)
+}
+
+const linkWriteCode = computed(() =>
+  selectedLinks.value
+    .map(
+      (link) =>
+        `+ - ${formatWikiLinkForAppend(link.targetShortId, link.relation, link.targetTitle ?? '')}`,
+    )
+    .join('\n'),
+)
 
 function titleWithId(title: string, shortId: string): string {
   return t('organize.card.titleWithId', { title, shortId })
@@ -90,8 +96,12 @@ function anchorSectionText(heading: string): string {
               >
                 {{ link.targetTitle || link.targetShortId }}
               </RouterLink>
-              <span v-if="link.relation" class="k-tag is-info" :title="link.relation">
-                <span>{{ link.relation }}</span>
+              <span
+                v-if="displayRelation(link)"
+                class="k-tag is-info"
+                :title="displayRelation(link) ?? undefined"
+              >
+                <span>{{ displayRelation(link) }}</span>
               </span>
               <span v-if="link.anchorHeading" class="text-xs text-muted">{{
                 anchorSectionText(link.anchorHeading)

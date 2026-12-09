@@ -11,6 +11,7 @@ import {
   isShortId,
   normalizeShortId,
   redirectWikiLinksInContent,
+  sanitizeLinkRelation,
   SHORT_ID_PATTERN,
   ShortId,
 } from '../links'
@@ -140,7 +141,15 @@ describe('links & placeholders', () => {
     expect(formatDistinctLinkRelation('Deploy   Guide', 'deploy guide')).toBeNull()
     expect(formatDistinctLinkRelation('   ', '部署清单')).toBeNull()
     expect(formatDistinctLinkRelation(null, '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation('related', '部署清单')).toBeNull()
+    expect(formatDistinctLinkRelation('complements', '部署清单')).toBeNull()
     expect(formatDistinctLinkRelation('上线前置', '部署清单')).toBe('上线前置')
+
+    expect(sanitizeLinkRelation('related', 'm-234abc', '代理配置')).toBeNull()
+    expect(sanitizeLinkRelation('complements', 'm-234abc', '代理配置')).toBeNull()
+    expect(sanitizeLinkRelation('m-234abc', 'm-234abc', '代理配置')).toBeNull()
+    expect(sanitizeLinkRelation(' 代理配置 ', 'm-234abc', '代理配置')).toBeNull()
+    expect(sanitizeLinkRelation('排错对照', 'm-234abc', '代理配置')).toBe('排错对照')
 
     expect(formatWikiLinkForAppend('m-234abc', undefined, '代理配置')).toBe('[[m-234abc]]')
     expect(formatWikiLinkForAppend('m-234abc', '', '代理配置')).toBe('[[m-234abc]]')
@@ -164,6 +173,7 @@ describe('links & placeholders', () => {
       'belongs_to',
       'depends_on',
       'precedes',
+      'complements',
     ]) {
       expect(formatWikiLinkForAppend('m-234abc', placeholder, '代理配置')).toBe('[[m-234abc]]')
     }

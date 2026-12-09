@@ -4,6 +4,7 @@ import {
   DEFAULT_LOCALE,
   MERGED_PROPOSED_LINKS_MAX,
   normalizeShortId,
+  sanitizeLinkRelation,
   type DreamSuggestionKind,
   type Locale,
   type ProposedLinkItem,
@@ -51,7 +52,7 @@ export function suggestionFingerprint(
 function linkItemCompleteness(item: ProposedLinkItem): number {
   let score = 0
   if (item.targetTitle?.trim()) score += 1
-  if (item.relation?.trim()) score += 1
+  if (sanitizeLinkRelation(item.relation, item.targetShortId, item.targetTitle)) score += 1
   if (item.anchorHeading?.trim()) score += 1
   if (item.reason?.trim()) score += 1
   return score
@@ -61,7 +62,7 @@ function normalizeProposedLink(item: ProposedLinkItem): ProposedLinkItem | null 
   const targetShortId = normalizeShortId(item.targetShortId)
   if (!targetShortId) return null
   const targetTitle = item.targetTitle?.trim() || undefined
-  const relation = item.relation?.trim() || undefined
+  const relation = sanitizeLinkRelation(item.relation, targetShortId, targetTitle) ?? undefined
   const anchorHeading = item.anchorHeading?.trim() || undefined
   const reason = item.reason?.trim() || undefined
   return {
@@ -82,7 +83,10 @@ function mergeTwoLinkItems(
   const secondary = primary === incoming ? existing : incoming
   const targetShortId = normalizeShortId(primary.targetShortId)
   const targetTitle = primary.targetTitle?.trim() || secondary.targetTitle?.trim() || undefined
-  const relation = primary.relation?.trim() || secondary.relation?.trim() || undefined
+  const relation =
+    sanitizeLinkRelation(primary.relation, targetShortId, targetTitle) ??
+    sanitizeLinkRelation(secondary.relation, targetShortId, targetTitle) ??
+    undefined
   const anchorHeading =
     primary.anchorHeading?.trim() || secondary.anchorHeading?.trim() || undefined
   const reason = primary.reason?.trim() || secondary.reason?.trim() || undefined

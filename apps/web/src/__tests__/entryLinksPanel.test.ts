@@ -94,5 +94,19 @@ describe('EntryLinksPanel 链接语境消重', () => {
     expect(htmlDistinct).toContain('仓库与工程规范')
     expect(htmlDistinct).not.toContain('本机开发避坑指南')
     expect(htmlDistinct).toMatch(/<span class="link-relation"[^>]*>上线前复核<\/span>/)
+
+    const htmlPlaceholder = await renderPanel([
+      {
+        shortId: 'm-234pqr',
+        title: '镜像发布与部署',
+        kind: 'entry',
+        direction: 'outgoing',
+        relation: 'related',
+        contextSnippet: null,
+      },
+    ])
+    expect(htmlPlaceholder).toContain('镜像发布与部署')
+    expect(htmlPlaceholder).not.toContain('link-relation')
+    expect(htmlPlaceholder).not.toContain('related')
   })
 })
