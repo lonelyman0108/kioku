@@ -155,22 +155,18 @@ export function mergeEpisodeTurnHashes(
   return combined.length > limit ? combined.slice(-limit) : combined
 }
 
-// 滚动融合单调保底合并：模型某槽漏抄返回空数组时保留旧信号，非空时在旧信号基础上保序去重追加并封顶
+// 滚动融合保底合并：模型某槽漏抄返回空数组时保留旧信号；非空时新信号优先，重复项刷新到末尾，超出上限淘汰最旧项
 function mergeSignalSlot(prev: readonly string[], next: readonly string[]): string[] {
   const prevClean = cleanEpisodeSignalList(prev)
   const nextClean = cleanEpisodeSignalList(next)
   if (!prevClean.length) return nextClean
   if (!nextClean.length) return prevClean
-  const seen = new Set(prevClean.map((item) => item.toLowerCase()))
-  const merged = [...prevClean]
-  for (const item of nextClean) {
-    if (merged.length >= EPISODE_SIGNAL_ITEMS_MAX) break
-    const key = item.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    merged.push(item)
-  }
-  return merged
+  const incomingKeys = new Set(nextClean.map((item) => item.toLowerCase()))
+  const keptOld = prevClean.filter((item) => !incomingKeys.has(item.toLowerCase()))
+  const combined = [...keptOld, ...nextClean]
+  return combined.length > EPISODE_SIGNAL_ITEMS_MAX
+    ? combined.slice(-EPISODE_SIGNAL_ITEMS_MAX)
+    : combined
 }
 
 export function mergeRollingSignals(

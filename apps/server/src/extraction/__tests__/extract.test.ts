@@ -41,7 +41,12 @@ vi.mock('../../models/client', async (importOriginal) => {
 })
 
 import { extractEpisodeBatch, isTrivialSingleTurnBucket } from '../extract'
-import { buildEpisodeMessages, evaluateEpisodeResponse } from '../prompt'
+import {
+  buildEpisodeMessages,
+  buildRollingEpisodeMessages,
+  evaluateEpisodeResponse,
+  MAX_TRANSCRIPT_CHARS,
+} from '../prompt'
 import { computeTurnHash, resetRecentTurnHashCacheForTest } from '../rollingEpisode'
 
 interface FakeKeyRow {
@@ -576,6 +581,107 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
     const clipped = buildEpisodeMessages(longTurns, {})[1]!.content
     expect(clipped).toContain('第20轮：')
     expect(clipped).not.toContain('第1轮：')
+    expect(clipped.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+  })
+
+  it('摘要回复按批次自适应头尾截断：常规轮次放宽至 600 字，10 轮满千字输入至少保留 9 轮且不超预算', () => {
+    const replyHead = '好的，我先排查连接池与查询计划。'
+    const replyMiddle = '中间诊断输出：'.repeat(200)
+    const replyTail = '根因确认：迁移缺局部索引；修复命令 pnpm test 已全绿。'
+    const longReply = `${replyHead}${replyMiddle}${replyTail}`
+
+    const singleContent = buildEpisodeMessages(
+      [{ sessionId: 'sess-tail', userText: '查下慢查询原因', replyText: longReply }],
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(singleContent).toContain(replyHead)
+    expect(singleContent).toContain(replyTail)
+    expect(singleContent).toContain('…')
+    const singleReplyLine =
+      singleContent.split('\n').find((line) => line.startsWith('助手：')) ?? ''
+    expect([...singleReplyLine.slice('助手：'.length)]).toHaveLength(600)
+
+    // 滚动重写提示词同样对回复应用头尾截断，且在 10 轮满千字输入下不因放宽上限而多挤掉轮次
+    const rollingAnchor = {
+      title: '慢查询排查与索引定位',
+      summary: '已确认部分接口存在慢查询，正在逐项排查连接池与迁移索引。'.repeat(15),
+      facts: ['数据库端口 55432', '生产环境禁用全表扫描'],
+      directives: ['修复后执行全量测试'],
+    }
+    const rollingSingle = buildRollingEpisodeMessages(
+      rollingAnchor,
+      [{ sessionId: 'sess-tail', userText: '最新排查结论？', replyText: longReply }],
+      {},
+      'zh-CN',
+    )[1]!.content
+    expect(rollingSingle).toContain(replyHead)
+    expect(rollingSingle).toContain(replyTail)
+    expect(rollingSingle.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+
+    // 常规 10 轮长回复对话全部装入 12,000 预算，且每轮回复完整展开至 600 字头尾
+    const regularTenTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-ten',
+      userText: `常规第${i + 1}轮问题：${'问'.repeat(300)}`,
+      replyText: `开头${i + 1}：${'详'.repeat(1_200)}结论${i + 1}`,
+    }))
+    const regularPacked = buildEpisodeMessages(regularTenTurns, {}, 'zh-CN')[1]!.content
+    expect(regularPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const regularReplyLines = regularPacked.split('\n').filter((line) => line.startsWith('助手：'))
+    expect(regularReplyLines).toHaveLength(10)
+    for (let i = 1; i <= 10; i++) {
+      expect(regularPacked).toContain(`常规第${i}轮问题：`)
+      expect(regularPacked).toContain(`开头${i}：`)
+      expect(regularPacked).toContain(`结论${i}`)
+      expect([...regularReplyLines[i - 1]!.slice('助手：'.length)]).toHaveLength(600)
+    }
+
+    // 高密度 10 轮（每轮 1,000 字用户输入 + 2,000 字长回复）：自适应收缩回复预算，至少保留 9 轮且保住头尾
+    const heavyTenTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-heavy',
+      userText: `重输入第${i + 1}轮：${'贴'.repeat(1_000)}`,
+      replyText: `重回复头${i + 1}：${'赘'.repeat(2_000)}重回复尾结论${i + 1}`,
+    }))
+    for (const locale of ['zh-CN', 'en'] as const) {
+      const heavyPacked = buildEpisodeMessages(heavyTenTurns, {}, locale)[1]!.content
+      expect(heavyPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+      const retainedIndices = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+        heavyPacked.includes(`重输入第${idx}轮：`),
+      )
+      expect(retainedIndices.length).toBeGreaterThanOrEqual(9)
+      for (const idx of retainedIndices) {
+        expect(heavyPacked).toContain(`重回复头${idx}：`)
+        expect(heavyPacked).toContain(`重回复尾结论${idx}`)
+      }
+    }
+
+    // 滚动重写路径在高密度 10 轮千字输入下同样收缩回复预算，至少保留 8 轮且不超预算
+    const rollingHeavy = buildRollingEpisodeMessages(rollingAnchor, heavyTenTurns, {}, 'zh-CN')[1]!
+      .content
+    expect(rollingHeavy.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const rollingRetained = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      rollingHeavy.includes(`重输入第${idx}轮：`),
+    )
+    expect(rollingRetained.length).toBeGreaterThanOrEqual(8)
+    for (const idx of rollingRetained) {
+      expect(rollingHeavy).toContain(`重回复头${idx}：`)
+      expect(rollingHeavy).toContain(`重回复尾结论${idx}`)
+    }
+
+    // 非 BMP 表情长回复触发 UTF-16 长度安全回退时，仍严格不超总预算且保留全部已定轮次
+    const emojiHeavyTurns = Array.from({ length: 10 }, (_, i) => ({
+      sessionId: 'sess-emoji',
+      userText: `表情第${i + 1}轮：${'问'.repeat(450)}`,
+      replyText: `首${i + 1}：${'🚀'.repeat(700)}尾${i + 1}`,
+    }))
+    const emojiPacked = buildEpisodeMessages(emojiHeavyTurns, {}, 'zh-CN')[1]!.content
+    expect(emojiPacked.length).toBeLessThanOrEqual(MAX_TRANSCRIPT_CHARS)
+    const emojiRetained = Array.from({ length: 10 }, (_, idx) => idx + 1).filter((idx) =>
+      emojiPacked.includes(`表情第${idx}轮：`),
+    )
+    expect(emojiRetained).toHaveLength(10)
+    expect(emojiPacked).toContain('首10：')
+    expect(emojiPacked).toContain('尾10')
   })
 
   it('保留信号中的比较符与泛型尖括号，兼容空 summary 回退与旧版无信号响应', () => {

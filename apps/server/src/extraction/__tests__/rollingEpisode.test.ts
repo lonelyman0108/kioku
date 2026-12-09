@@ -73,19 +73,31 @@ describe('rollingEpisode 纯逻辑与精确会话计数', () => {
     expect(merged.slice(-5)).toEqual(['old-01', 'new-01', 'new-02', 'new-03', 'new-04'])
   })
 
-  it('mergeRollingSignals 单调保底合并，模型漏抄返回空槽时不蒸发旧信号且封顶 5 条', () => {
-    // 某槽模型漏抄返回 [] 时强制保留旧信号
+  it('mergeRollingSignals 新信号优先且保底防漏抄：满 5 槽淘汰最旧项，空槽保留旧信号', () => {
+    // 某槽模型漏抄返回 [] 或全空白项时强制保留旧信号
     expect(
       mergeRollingSignals(
-        { facts: ['数据库端口为 55432'], directives: ['提交前运行全量检查'] },
+        {
+          facts: ['数据库端口为 55432', '迁移索引采用局部索引', '事实三', '事实四', '事实五'],
+          directives: ['提交前运行全量检查'],
+        },
         { facts: [], directives: ['按职责拆分 PR'] },
       ),
     ).toEqual({
-      facts: ['数据库端口为 55432'],
+      facts: ['数据库端口为 55432', '迁移索引采用局部索引', '事实三', '事实四', '事实五'],
       directives: ['提交前运行全量检查', '按职责拆分 PR'],
     })
+    expect(
+      mergeRollingSignals(
+        { facts: ['保留已有事实'], directives: ['保留已有指令'] },
+        { facts: ['   ', ''], directives: [] },
+      ),
+    ).toEqual({
+      facts: ['保留已有事实'],
+      directives: ['保留已有指令'],
+    })
 
-    // 去重（大小写不敏感）且单槽最多保留 5 条
+    // 去重（大小写不敏感）时新信号优先：重申项刷新至新位置，新增项全部保留，最旧未重申项淘汰
     expect(
       mergeRollingSignals(
         {
@@ -98,8 +110,70 @@ describe('rollingEpisode 纯逻辑与精确会话计数', () => {
         },
       ),
     ).toEqual({
-      facts: ['Node >= 22', 'Fact Alpha', 'Fact Beta', 'Fact Gamma', 'Fact Delta'],
+      facts: ['Fact Beta', 'Fact Gamma', 'node >= 22', 'Fact Delta', 'Fact Epsilon'],
       directives: ['Keep diffs minimal'],
+    })
+
+    // 满 5 槽后用户改口追加新指令：新指令必留，最旧项按序淘汰
+    expect(
+      mergeRollingSignals(
+        {
+          facts: ['旧事实一', '旧事实二', '旧事实三', '旧事实四', '旧事实五'],
+          directives: ['旧指令一', '旧指令二', '旧指令三', '旧指令四', '旧指令五'],
+        },
+        {
+          facts: ['新事实六', '新事实七'],
+          directives: ['改口新指令六'],
+        },
+      ),
+    ).toEqual({
+      facts: ['旧事实三', '旧事实四', '旧事实五', '新事实六', '新事实七'],
+      directives: ['旧指令二', '旧指令三', '旧指令四', '旧指令五', '改口新指令六'],
+    })
+
+    // 满 5 槽时新槽重申旧首项并附带改口项：重申项与改口项均保留，淘汰最旧未重申项
+    expect(
+      mergeRollingSignals(
+        {
+          facts: [],
+          directives: ['核心规则一', '旧规则二', '旧规则三', '旧规则四', '旧规则五'],
+        },
+        {
+          facts: ['仅新槽事实'],
+          directives: ['核心规则一', '最新改口规则'],
+        },
+      ),
+    ).toEqual({
+      facts: ['仅新槽事实'],
+      directives: ['旧规则三', '旧规则四', '旧规则五', '核心规则一', '最新改口规则'],
+    })
+
+    // 新槽给满 5 条新项时全部采用新槽顺序
+    expect(
+      mergeRollingSignals(
+        {
+          facts: ['历史一', '历史二', '历史三', '历史四', '历史五'],
+          directives: [],
+        },
+        {
+          facts: ['最新一', '最新二', '最新三', '最新四', '最新五'],
+          directives: [],
+        },
+      ),
+    ).toEqual({
+      facts: ['最新一', '最新二', '最新三', '最新四', '最新五'],
+      directives: [],
+    })
+
+    // 未满 5 槽时仅做词法去重并保留旧信号与新信号，防止快模型漏抄导致独立指令蒸发
+    expect(
+      mergeRollingSignals(
+        { facts: [], directives: ['使用 npm 安装依赖'] },
+        { facts: [], directives: ['改用 pnpm 管理依赖'] },
+      ),
+    ).toEqual({
+      facts: [],
+      directives: ['使用 npm 安装依赖', '改用 pnpm 管理依赖'],
     })
   })
 
