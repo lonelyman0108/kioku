@@ -2,6 +2,22 @@
 
 ## [未发布]
 
+## [1.3.0] - 2026-12-10
+
+Compatible with `api: 3` with no database migrations required (remains on the 15-table flat schema `0000`–`0012`).
+
+### Features
+
+- **Oh My Pi (`omp`) Runtime Support**: Registered `'omp'` (`Oh My Pi`) across shared contracts (`RUNTIME_FAMILIES`), server focus synthesis (`AGENT_RUNTIMES`, inheriting `focus.runtimes = ['omp']` with exclusive isolation from upstream `pi`), actor display metadata, and `session.start` host context limits (`11,000` chars, returning standard `return_value`), unlocking browser device authorization (`/v1/device/*`, including parallel `pi` + `omp` grants), access key issuance, and `/v1/whoami`. Added the `Oh My Pi` label and original monochrome geometric π outline icon in the Web Console, and updated trilingual READMEs and design documentation (#304).
+
+---
+
+兼容 `api: 3`，不包含数据库迁移（沿用 15 表扁平架构 `0000`–`0012`），可直接平滑升级。
+
+### 新功能
+
+- **新增 Oh My Pi（`omp`）运行时支持**：在共享契约（`RUNTIME_FAMILIES`）、服务端焦点合成（`AGENT_RUNTIMES`，自动继承 `focus.runtimes = ['omp']` 并与上游 `pi` 专属记忆互斥隔离）、操作者展示名及 `session.start` 上下文上限（`11,000` 字，保持 `return_value` 通用输出）中注册 `omp`（`Oh My Pi`），支持浏览器设备授权（`/v1/device/*`，含与 `pi` 同批并行授权）、访问密钥签发与 `/v1/whoami` 接入；管理界面补齐 `Oh My Pi` 展示名与原创单色几何 π 轮廓图标，并同步三语 README 与总体设计文档（#304）。
+
 ## [1.2.0] - 2026-12-10
 
 Compatible with `api: 3` and includes 2 incremental database migrations (`0011_recall_attribution` and `0012_dream_suggestion_priority`, keeping the 15-table flat schema unchanged) that run automatically on startup with no database rebuild required.
