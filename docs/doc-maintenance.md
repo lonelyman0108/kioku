@@ -11,6 +11,7 @@
 | `README.md` / `README.zh-CN.md` / `README.zh-TW.md` | 英文默认 + 简繁三语 1:1 对齐 | 项目定位、核心能力概览、最短 Docker 快速开始、接入入口与支持平台总表、多语言概览、常见问题、开发命令与目录入口 | 完整环境变量参考、反代/轮换排障细节、完整路由清单、内部数据库表结构明细 |
 | [docs/README.md](README.md) | 英文 | 全仓文档导航索引、ADR 状态速查表、目录与命名速览、「按问题找事实源」映射 | 重复书写规范正文或具体操作手册 |
 | [docs/deploy.md](deploy.md) | 英文 | 镜像与源码部署、初始化与数据库/PgBouncer 配置、反代与安全头、默认语言配置、备份恢复、升级回滚、主密钥轮换、完整环境变量表、运维自检 | 仓库 GitHub 平台设置、内部代码架构与表设计 |
+| [docs/migrate-from-lore.md](migrate-from-lore.md) | 英文 | 从外部 Lore 实例迁入 Kioku 的端到端指南：两步导入（上传/拉取）、字段映射、明文凭据拆分、结构检查、场域标注与客户端切换 | Lore 服务端运维、`kioku-plugins` 适配器内部实现 |
 | [docs/setup.md](setup.md) | 英文 | GitHub 仓库规则集、Secrets 名称与用途、Actions Runner、镜像仓库、本地集成测试数据库与重建流程 | 面向最终用户的 Docker 部署步骤、任何密钥明文或私有部署信息 |
 | [docs/design.md](design.md) | 简体中文 | 总体架构设计、扁平表与迁移演进、在场引擎算法、托管凭据与加密信封、HTTP/MCP 协议、模型库与后台任务、管理界面结构与文案用语规范 | 一次性任务进度清单、部署排障步骤 |
 | [docs/doc-maintenance.md](doc-maintenance.md) | 简体中文 | 文档归属边界、目录与命名规范、Git 感知核查命令、归档流程、受管门禁联动规则 | 具体业务功能设计与代码运行细节 |
@@ -33,7 +34,7 @@
 
 ### 中英文分工边界
 
-- **默认英文（面向最终用户与运维者）**：`README.md`、`docs/README.md`、`docs/deploy.md`、`docs/setup.md`。
+- **默认英文（面向最终用户与运维者）**：`README.md`、`docs/README.md`、`docs/deploy.md`、`docs/migrate-from-lore.md`、`docs/setup.md`。
 - **中英双语（英语在前，面向发版读者）**：`CHANGELOG.md`。
 - **简体中文正文 + 英文文件名（面向内部设计与协作者）**：`docs/design.md`、`docs/doc-maintenance.md`、`docs/adr/`、`docs/plans/`、`docs/archive/`、`CONTRIBUTING.md`、`AGENTS.md`。
 - 在英文文档中链接中文内部文档时，注明 `*(in Chinese)*` 或 `(zh-CN)`，让英语读者提前知晓文档语言。
