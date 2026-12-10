@@ -111,6 +111,10 @@ scripts/check.sh              # 门禁，与 CI 一致
 
 > **给贡献者：** 提交、PR 与协作规范见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，完整文档索引见 [docs/zh-CN/README.md](docs/zh-CN/README.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 社区
+
+欢迎前往 [LINUX DO](https://linux.do) 开源社区交流与反馈。
+
 ## 许可证
 
 [Apache-2.0](LICENSE)。部分算法与设计灵感源自 [Lore](https://github.com/FFatTiger/lore)（MIT），声明见 [NOTICE](NOTICE)。
