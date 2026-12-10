@@ -1,3 +1,5 @@
+<p align="right">English | <a href="zh-CN/migrate-from-lore.md">简体中文</a> | <a href="zh-TW/migrate-from-lore.md">繁體中文</a></p>
+
 # Migrating from Lore
 
 This guide walks through migrating an existing [Lore](https://github.com/FFatTiger/lore) instance (`lore-backup-v1` export format) to Kioku—importing memories safely without overwriting existing data, reviewing field mappings and plaintext secrets, running post-import cleanup, and switching local coding-agent clients over from Lore to Kioku.

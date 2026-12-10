@@ -9,10 +9,10 @@
 | 文档 | 语言 | 负责什么（单一事实源） | 不负责什么 |
 |---|---|---|---|
 | `README.md` / `README.zh-CN.md` / `README.zh-TW.md` | 英文默认 + 简繁三语 1:1 对齐 | 项目定位、核心能力概览、最短 Docker 快速开始、接入入口与支持平台总表、多语言概览、常见问题、开发命令与目录入口 | 完整环境变量参考、反代/轮换排障细节、完整路由清单、内部数据库表结构明细 |
-| [docs/README.md](README.md) | 英文 | 全仓文档导航索引、ADR 状态速查表、目录与命名速览、「按问题找事实源」映射 | 重复书写规范正文或具体操作手册 |
-| [docs/deploy.md](deploy.md) | 英文 | 镜像与源码部署、初始化与数据库/PgBouncer 配置、反代与安全头、默认语言配置、备份恢复、升级回滚、主密钥轮换、完整环境变量表、运维自检 | 仓库 GitHub 平台设置、内部代码架构与表设计 |
-| [docs/migrate-from-lore.md](migrate-from-lore.md) | 英文 | 从外部 Lore 实例迁入 Kioku 的端到端指南：两步导入（上传/拉取）、字段映射、明文凭据拆分、结构检查、场域标注与客户端切换 | Lore 服务端运维、`kioku-plugins` 适配器内部实现 |
-| [docs/setup.md](setup.md) | 英文 | GitHub 仓库规则集、Secrets 名称与用途、Actions Runner、镜像仓库、本地集成测试数据库与重建流程 | 面向最终用户的 Docker 部署步骤、任何密钥明文或私有部署信息 |
+| [docs/README.md](README.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 全仓文档导航索引、ADR 状态速查表、目录与命名速览、「按问题找事实源」映射 | 重复书写规范正文或具体操作手册 |
+| [docs/deploy.md](deploy.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 镜像与源码部署、初始化与数据库/PgBouncer 配置、反代与安全头、默认语言配置、备份恢复、升级回滚、主密钥轮换、完整环境变量表、运维自检 | 仓库 GitHub 平台设置、内部代码架构与表设计 |
+| [docs/migrate-from-lore.md](migrate-from-lore.md)（`zh-CN/`、`zh-TW/` 三语） | 英文默认 + 子目录简繁三语 1:1 对齐 | 从外部 Lore 实例迁入 Kioku 的端到端指南：两步导入（上传/拉取）、字段映射、明文凭据拆分、结构检查、场域标注与客户端切换 | Lore 服务端运维、`kioku-plugins` 适配器内部实现 |
+| [docs/setup.md](setup.md) | 英文单语 | GitHub 仓库规则集、Secrets 名称与用途、Actions Runner、镜像仓库、本地集成测试数据库与重建流程 | 面向最终用户的 Docker 部署步骤、任何密钥明文或私有部署信息 |
 | [docs/design.md](design.md) | 简体中文 | 总体架构设计、扁平表与迁移演进、在场引擎算法、托管凭据与加密信封、HTTP/MCP 协议、模型库与后台任务、管理界面结构与文案用语规范 | 一次性任务进度清单、部署排障步骤 |
 | [docs/doc-maintenance.md](doc-maintenance.md) | 简体中文 | 文档归属边界、目录与命名规范、Git 感知核查命令、归档流程、受管门禁联动规则 | 具体业务功能设计与代码运行细节 |
 | `docs/adr/NNNN-<slug>.md` | 简体中文 | 长期架构决策的背景、取舍与状态（生效 / 已被取代）；历史决策正文保持不可变，增量演进指向 `docs/design.md` | 实时更新的逐字段接口与表手册 |
@@ -27,17 +27,20 @@
 ### 文件名规范
 
 - **统一使用 ASCII 英文 `kebab-case`**：`docs/` 下的所有文档（含 `docs/adr/`、`docs/plans/`、`docs/archive/plans/`）均采用全小写英文连字符命名，例如 `docs/setup.md`、`docs/doc-maintenance.md`，**禁止新增中文文件名**。
-- **大写文件名例外清单**：仅保留 GitHub 与工具链约定的大写文件名——仓库根目录的 `README.md`、`CONTRIBUTING.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`LICENSE`、`NOTICE`，以及子目录索引 `docs/README.md`、`docs/archive/README.md`。
-- **多语言根 README 后缀**：遵循 BCP-47 标签——默认英文为 `README.md`，简体中文为 `README.zh-CN.md`，繁体中文为 `README.zh-TW.md`。不使用 `_zh`、`_ZH` 等非标准后缀；三份 README 必须保持章节顺序、表格列与核心语义 1:1 对齐。
+- **大写文件名例外清单**：仅保留 GitHub 与工具链约定的大写文件名——仓库根目录的 `README.md`、`CONTRIBUTING.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`LICENSE`、`NOTICE`，以及目录索引 `docs/README.md`、`docs/zh-CN/README.md`、`docs/zh-TW/README.md`、`docs/archive/README.md`。
+- **多语言存放与命名**：
+  - **根目录 README**：沿用 BCP-47 文件名后缀——默认英文 `README.md`，简体中文 `README.zh-CN.md`，繁体中文 `README.zh-TW.md`（不使用 `_zh`、`_ZH` 等非标准后缀）。
+  - **`docs/` 下用户向文档**：采用**语言子目录**——默认英文保留在 `docs/<name>.md`（维持既有固定路径不变），简体中文放 `docs/zh-CN/<name>.md`，繁体中文放 `docs/zh-TW/<name>.md`；三份副本必须在同一 PR 内同步更新，保持标题层级（`#`/`##`/`###`）、表格列/行数与代码块数量 1:1 对齐。
+  - **语言切换栏与同语言互链**：每份三语文档第 1 行统一放置 `<p align="right">` 语言切换栏（顺序固定为 `English | 简体中文 | 繁體中文`）；同语言用户文档之间优先互链对应语言版本，避免中文读者点进子页面跳回英文；指向单语文档时在链接旁注明语言（如 `*(in Chinese)*`、`*(英文)*`、`*(簡體中文)*`）。
 - **计划文档命名**：新建时直接命名为 `docs/plans/YYYY-MM-DD-<slug>.md`（日期取创建日，`slug` 为简短英文主题）；归档时原名 `git mv` 至 `docs/archive/plans/YYYY-MM-DD-<slug>.md`。
 - **ADR 命名**：四位递增序号加英文短横线主题 `docs/adr/NNNN-<slug>.md`（模板为 `docs/adr/0000-template.md`）。
 
 ### 中英文分工边界
 
-- **默认英文（面向最终用户与运维者）**：`README.md`、`docs/README.md`、`docs/deploy.md`、`docs/migrate-from-lore.md`、`docs/setup.md`。
+- **三语 1:1 对齐（`en` 默认 + `zh-CN` + `zh-TW`，面向最终用户）**：根目录 `README`（`README.md` / `README.zh-CN.md` / `README.zh-TW.md`），以及 `docs/` 下全部面向用户的文档（`docs/README.md`、`docs/deploy.md`、`docs/migrate-from-lore.md` 及后续新增用户指南，译文位于 `docs/zh-CN/` 与 `docs/zh-TW/`）。
+- **英文单语（面向维护者的平台/CI 配置）**：`docs/setup.md`。
 - **中英双语（英语在前，面向发版读者）**：`CHANGELOG.md`。
 - **简体中文正文 + 英文文件名（面向内部设计与协作者）**：`docs/design.md`、`docs/doc-maintenance.md`、`docs/adr/`、`docs/plans/`、`docs/archive/`、`CONTRIBUTING.md`、`AGENTS.md`。
-- 在英文文档中链接中文内部文档时，注明 `*(in Chinese)*` 或 `(zh-CN)`，让英语读者提前知晓文档语言。
 
 ### 固定路径约束（不可随意移动或改名）
 
@@ -100,7 +103,7 @@
 
 - [ ] **单一事实源**：新增或改动的事实写在对应权威文档，未在多份文档间复制粘贴同一套明细。
 - [ ] **已提交代码核实**：所有表数、迁移、队列、路由、MCP 工具、UI 原语与环境变量均已用下方 `git` 命令核对。
-- [ ] **三语 README 对齐**：改动 `README.md` 时，`README.zh-CN.md` 与 `README.zh-TW.md` 同步完成 1:1 更新；保持纸墨克制风格（单色 `#2A2B26` `flat-square` 徽章、`##` 标题不加 emoji）。
+- [ ] **三语用户文档 1:1 对齐**：改动任意三语文档（`README*` 或 `docs/{README,deploy,migrate-from-lore}.md` 等）时，同步更新 `en` / `zh-CN` / `zh-TW` 三份副本，顶部带语言切换栏、同语言互链完整，并跑下方「三语文档成套性与结构对齐校验」脚本确认 0 报错；根 README 保持纸墨克制风格（单色 `#2A2B26` `flat-square` 徽章、`##` 标题不加 emoji）。
 - [ ] **命名与归档合规**：`docs/` 下无中文文件名；已归档计划首行带归档标注且已登记到 [docs/archive/README.md](archive/README.md)。
 - [ ] **相对链接全通**：所有 Markdown 相对路径均指向真实存在的文件，且无私有部署信息。
 - [ ] **门禁通过**：已运行 `scripts/check.sh --quick`（若同时改了 `AGENTS.md` 或代码/配置，确认 `scripts/lint/comments.sh` 零报错；改了代码或配置时跑完整 `scripts/check.sh`）。
@@ -166,5 +169,79 @@ for (const file of files) {
 }
 if (broken > 0) process.exit(1);
 console.log(`OK: checked ${files.length} markdown files, 0 broken relative links.`);
+'
+```
+
+### 三语文档成套性与结构对齐校验片段
+
+校验根 `README` 与 `docs/zh-CN/`、`docs/zh-TW/` 下所有三语文档组：（1）`en`、`zh-CN`、`zh-TW` 三份齐全且无孤立译文；（2）首行均包含 `<p align="right">` 语言切换栏；（3）代码块数量与各级标题层级序列（`#`–`######`）三语 1:1 一致：
+
+```bash
+node -e '
+const fs = require("fs");
+const path = require("path");
+
+const zhCnFiles = fs.existsSync("docs/zh-CN")
+  ? fs.readdirSync("docs/zh-CN").filter((f) => f.endsWith(".md"))
+  : [];
+const zhTwFiles = fs.existsSync("docs/zh-TW")
+  ? fs.readdirSync("docs/zh-TW").filter((f) => f.endsWith(".md"))
+  : [];
+const docNames = [...new Set([...zhCnFiles, ...zhTwFiles])].sort();
+
+const groups = [
+  { name: "README.md", files: ["README.md", "README.zh-CN.md", "README.zh-TW.md"] },
+  ...docNames.map((f) => ({
+    name: `docs/${f}`,
+    files: [`docs/${f}`, `docs/zh-CN/${f}`, `docs/zh-TW/${f}`],
+  })),
+];
+
+function analyze(file) {
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  const firstLine = (lines[0] || "").trim();
+  const hasSwitcher = firstLine.startsWith("<p align=\"right\">") && firstLine.endsWith("</p>");
+  let inFence = false;
+  let fences = 0;
+  const headings = [];
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      if (!inFence) fences++;
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = /^(#{1,6})\s+/.exec(line);
+    if (m) headings.push(m[1].length);
+  }
+  return { hasSwitcher, fences, headings: headings.join(",") };
+}
+
+let errors = 0;
+for (const group of groups) {
+  const missing = group.files.filter((f) => !fs.existsSync(f));
+  if (missing.length) {
+    console.error(`[missing] ${group.name}: ${missing.join(", ")}`);
+    errors++;
+    continue;
+  }
+  const [en, cn, tw] = group.files.map(analyze);
+  for (const [idx, stats] of [en, cn, tw].entries()) {
+    if (!stats.hasSwitcher) {
+      console.error(`[switcher] ${group.files[idx]}: missing <p align="right"> language bar on line 1`);
+      errors++;
+    }
+  }
+  if (en.headings !== cn.headings || en.headings !== tw.headings) {
+    console.error(`[headings] ${group.name}: en=[${en.headings}] zh-CN=[${cn.headings}] zh-TW=[${tw.headings}]`);
+    errors++;
+  }
+  if (en.fences !== cn.fences || en.fences !== tw.fences) {
+    console.error(`[fences] ${group.name}: en=${en.fences} zh-CN=${cn.fences} zh-TW=${tw.fences}`);
+    errors++;
+  }
+}
+if (errors > 0) process.exit(1);
+console.log(`OK: checked ${groups.length} trilingual doc groups, 0 parity issues.`);
 '
 ```

@@ -20,9 +20,9 @@
 <p align="center">
 <a href="#快速开始">快速开始</a> ·
 <a href="#接入">接入</a> ·
-<a href="docs/README.md">文档索引</a> ·
-<a href="docs/deploy.md">部署与运维</a> ·
-<a href="docs/migrate-from-lore.md">从 Lore 迁移</a> ·
+<a href="docs/zh-CN/README.md">文档索引</a> ·
+<a href="docs/zh-CN/deploy.md">部署与运维</a> ·
+<a href="docs/zh-CN/migrate-from-lore.md">从 Lore 迁移</a> ·
 <a href="docs/design.md">设计</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">插件</a>
 </p>
@@ -34,7 +34,7 @@
 - **服务端静态硬边界与轻量安全审计。** 访问密钥（`api_keys`）独立限定 `allowed_realms`、读写与凭据取值权限，在检索前由服务端硬过滤，而不是靠提示词约束；限定场域的密钥访问凭据时严格执行失败即拒绝（fail-closed）。高频访问与排障日志以结构化 JSON 输出至标准输出（`KIOKU_LOG_LEVEL`），高危凭据读取、认证、访问密钥、备份与模型配置变更同步留痕 90 天并可在管理界面只读回溯。
 - **密码不进上下文。** 统一键值对托管凭据（单条支持最多 32 个命名字段与可选标签 `tags`）以 AES-256-GCM 信封加密独立存放在 `credentials` 表；记忆正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`（显式 `#field` 严格匹配，不静默回退主值）；Agent 只见元数据，执行命令时经 `kioku run` 一次性原子注入子进程环境变量，并对标准输出与标准错误做脱敏。
 - **自动摘要与审阅式整理。** 解耦式多渠道模型库支持 `embedding` / `organize` / `fast` 三路功能选用、完整调用日志与实时费用估算。后台从 `turn.end` 提炼会话摘要，通过定时计划或串行任务队列执行增量整理（`Standard`）、规范整理（`Tidy`）与跨记忆整理（`Cross-Memory`），生成「提炼摘要、合并重复、标记过时、更新内容、规范精简、补全双链、调整常驻」七类建议；不静默篡改记忆，在 **整理** 页确认后按乐观版本校验落库。
-- **极简 3+1 管理界面、全局多语言与零外联自托管。** 纸墨零圆角控制台仅设 **记忆 / 整理 / 凭据 / 设置** 四项主导航，支持完整版本历史对比与还原、JSON / Markdown 备份导出（含可选口令加密凭据与[外部 Lore 迁移](docs/migrate-from-lore.md)）以及全栈三语支持（`en`、`zh-CN`、`zh-TW`）；服务端与 PostgreSQL 两个容器，不向第三方请求字体与图标。
+- **极简 3+1 管理界面、全局多语言与零外联自托管。** 纸墨零圆角控制台仅设 **记忆 / 整理 / 凭据 / 设置** 四项主导航，支持完整版本历史对比与还原、JSON / Markdown 备份导出（含可选口令加密凭据与[外部 Lore 迁移](docs/zh-CN/migrate-from-lore.md)）以及全栈三语支持（`en`、`zh-CN`、`zh-TW`）；服务端与 PostgreSQL 两个容器，不向第三方请求字体与图标。
 
 ## 快速开始
 
@@ -44,7 +44,7 @@ curl -fsSL -o .env https://raw.githubusercontent.com/lonelyman0108/kioku/main/.e
 docker compose up -d
 ```
 
-打开 `http://127.0.0.1:18920`，输入日志里的初始化码（`docker compose logs kioku`），创建实例账号后按引导配置对话模型与 1024 维嵌入模型（也可先跳过，稍后在 **设置 › 模型库** 补配）。需要局域网 HTTP 访问、HTTPS 反向代理、从源码构建、配置默认语言（`KIOKU_LOCALE`）或主密钥轮换时，先看 [部署与运维](docs/deploy.md)。
+打开 `http://127.0.0.1:18920`，输入日志里的初始化码（`docker compose logs kioku`），创建实例账号后按引导配置对话模型与 1024 维嵌入模型（也可先跳过，稍后在 **设置 › 模型库** 补配）。需要局域网 HTTP 访问、HTTPS 反向代理、从源码构建、配置默认语言（`KIOKU_LOCALE`）或主密钥轮换时，先看 [部署与运维](docs/zh-CN/deploy.md)。
 
 ## 接入
 
@@ -109,7 +109,7 @@ scripts/check.sh              # 门禁，与 CI 一致
 | `apps/web` | 管理界面：Vue 3 + Nuxt UI 4（3+1 工作台，由后端托管） |
 | `packages/contracts` | 前后端共用的 zod 契约与纯工具函数 |
 
-> **给贡献者：** 提交、PR 与协作规范见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，完整文档索引见 [docs/README.md](docs/README.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **给贡献者：** 提交、PR 与协作规范见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，完整文档索引见 [docs/zh-CN/README.md](docs/zh-CN/README.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 
