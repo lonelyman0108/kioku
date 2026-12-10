@@ -9,6 +9,7 @@ const STATIC_RUNTIME_NAMES: Partial<Record<RuntimeFamily, string>> = {
   agy: 'Antigravity',
   opencode: 'OpenCode',
   pi: 'Pi',
+  omp: 'Oh My Pi',
   dsh: 'DSH',
   zcode: 'ZCode',
   openclaw: 'OpenClaw',

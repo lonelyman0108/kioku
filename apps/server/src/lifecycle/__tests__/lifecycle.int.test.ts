@@ -28,6 +28,7 @@ describe('hostOutput 宿主输出格式兼容', () => {
       gemini: 11_000,
       opencode: 11_000,
       pi: 11_000,
+      omp: 11_000,
     })
     expect(hostOutput('claudecode', 'session.start', 'ctx')).toEqual({
       mode: 'stdout_json',
@@ -72,6 +73,14 @@ describe('hostOutput 宿主输出格式兼容', () => {
       value: { context: 'ctx' },
     })
     expect(hostOutput('hob', 'prompt.submit', 'ctx')).toEqual({
+      mode: 'return_value',
+      value: { context: 'ctx' },
+    })
+    expect(hostOutput('omp', 'session.start', 'ctx')).toEqual({
+      mode: 'return_value',
+      value: { context: 'ctx' },
+    })
+    expect(hostOutput('omp', 'prompt.submit', 'ctx')).toEqual({
       mode: 'return_value',
       value: { context: 'ctx' },
     })

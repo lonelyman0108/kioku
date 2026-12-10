@@ -56,5 +56,12 @@ describe('运行时选项与图标', () => {
     expect(hobHtml).toContain('Hob')
     expect(hobHtml).toContain('<svg')
     expect(hobHtml).toContain('M4 4H8V10H16V4H20V20H16V14H8V20H4V4Z')
+
+    const ompHtml = await renderToString(
+      createSSRApp({ render: () => h(RuntimeLabel, { family: 'omp', size: 16 }) }),
+    )
+    expect(ompHtml).toContain('Oh My Pi')
+    expect(ompHtml).toContain('<svg')
+    expect(ompHtml).toContain('M4 4H20V8H18V16H20V20H14V8H10V20H6V8H4V4Z')
   })
 })

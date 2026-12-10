@@ -67,9 +67,10 @@ npx @kioku-memory/cli
 | Hermes | ● | ● | ● | 原生轉發\* |
 | OpenClaw | ● | ● | ● | 原生轉發\* |
 | Hob | ● | ● | ● | 原生轉發\* |
+| Oh My Pi | ● | ● | ● | 原生轉發\* |
 | 任意 MCP 用戶端 | — | — | — | MCP |
 
-\* `Hermes`、`OpenClaw` 與 `Hob` 於本機入口透過外掛原生轉發 `/v1/mcp` 的 9 個工具；其餘 8 個平台直接經由 MCP 接入。
+\* `Hermes`、`OpenClaw`、`Hob` 與 `Oh My Pi` 於本機入口透過外掛原生轉發 `/v1/mcp` 的 9 個工具；其餘 8 個平台直接經由 MCP 接入。
 
 執行需要憑證的指令時，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 於子程序中原子注入並自動對輸出遮罩去敏。各平台外掛與 `kioku` / `kioku run` 命令列維護於 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端點為 `/v1/mcp`（Streamable HTTP），提供 9 個工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`，完整 HTTP 契約見 `/v1/openapi.json`。
 
@@ -93,7 +94,7 @@ Kioku 全端原生支援 **English（`en`）**、**简体中文（`zh-CN`）** �
 可以。Kioku 僅需兩個自託管容器，介面只使用系統字型堆疊與建置期打包的本機圖示，不向第三方請求字型或圖示 CDN；如需離線使用語意檢索或自動整理，於 **設定 › 模型庫** 指向本機 OpenAI 相容端點即可。
 
 **`kioku` 與 `kioku-plugins` 兩個儲存庫有什麼差別？**
-`kioku` 是自託管伺服器、PostgreSQL 資料庫結構、HTTP / MCP 介面與管理介面；[`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) 維護 `@kioku-memory/cli`（`kioku` / `kioku run` 命令列）以及 11 個 Agent 平台配接器。
+`kioku` 是自託管伺服器、PostgreSQL 資料庫結構、HTTP / MCP 介面與管理介面；[`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) 維護 `@kioku-memory/cli`（`kioku` / `kioku run` 命令列）以及 12 個 Agent 平台配接器。
 
 ## 開發
 

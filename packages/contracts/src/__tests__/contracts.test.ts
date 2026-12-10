@@ -52,16 +52,33 @@ describe('wire-compatible contracts', () => {
     ).toEqual({ runtimeFamily: 'claudecode', clientName: 'MBP' })
     expect(RUNTIME_FAMILIES).toContain('hob')
     expect(RuntimeFamily.parse('hob')).toBe('hob')
+    expect(RUNTIME_FAMILIES).toContain('omp')
+    expect(RuntimeFamily.parse('omp')).toBe('omp')
     expect(DeviceAuthorizeRequest.parse({ runtimeFamily: 'hob', clientName: 'Hob' })).toEqual({
       runtimeFamily: 'hob',
       clientName: 'Hob',
     })
+    expect(DeviceAuthorizeRequest.parse({ runtimeFamily: 'omp', clientName: 'Oh My Pi' })).toEqual({
+      runtimeFamily: 'omp',
+      clientName: 'Oh My Pi',
+    })
+    expect(
+      DeviceAuthorizeRequest.parse({
+        platforms: [{ runtimeFamily: 'pi' }, { runtimeFamily: 'omp', clientName: 'Oh My Pi' }],
+      }).platforms,
+    ).toHaveLength(2)
     expect(
       DeviceGrantApproveRequest.parse({
         userCode: 'bcdf-ghjk',
         items: [{ runtimeFamily: 'hob', keyName: 'Hob Bot' }],
       }).items,
     ).toEqual([{ runtimeFamily: 'hob', keyName: 'Hob Bot' }])
+    expect(
+      DeviceGrantApproveRequest.parse({
+        userCode: 'bcdf-ghjk',
+        items: [{ runtimeFamily: 'omp', keyName: 'Oh My Pi CLI' }],
+      }).items,
+    ).toEqual([{ runtimeFamily: 'omp', keyName: 'Oh My Pi CLI' }])
     expect(DeviceAuthorizeRequest.parse({ runtimeFamily: 'other' })).toEqual({
       runtimeFamily: 'generic',
     })
@@ -262,6 +279,23 @@ describe('wire-compatible contracts', () => {
         pendingDreamCount: 3,
       }).pendingDreamCount,
     ).toBe(3)
+
+    expect(
+      WhoAmIResponse.parse({
+        accountName: 'Owner',
+        key: {
+          id: '00000000-0000-4000-8000-000000000003',
+          name: 'Oh My Pi Mac',
+          prefix: 'kk_omp',
+          runtimeFamily: 'omp',
+          envs: ['mac'],
+          allowedRealms: null,
+          canWrite: true,
+          canResolveCredentials: false,
+        },
+        client: { slug: 'omp', name: 'Oh My Pi Mac', runtimeFamily: 'omp' },
+      }).client.runtimeFamily,
+    ).toBe('omp')
 
     expect(
       WhoAmIResponse.safeParse({

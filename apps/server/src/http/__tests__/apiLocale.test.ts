@@ -348,6 +348,8 @@ describe('服务端业务模块三语错误与文案', () => {
     expect(runtimeDisplayName('mcp', 'en')).toBe('MCP Client')
     expect(runtimeDisplayName('hob', 'en')).toBe('Hob')
     expect(runtimeDisplayName('hob', 'zh-CN')).toBe('Hob')
+    expect(runtimeDisplayName('omp', 'en')).toBe('Oh My Pi')
+    expect(runtimeDisplayName('omp', 'zh-CN')).toBe('Oh My Pi')
     expect(resolveStaticActorMeta('console', 'zh-TW')?.label).toBe('本人 · 控制台')
     expect(resolveStaticActorMeta('dream', 'zh-TW')?.label).toBe('背景整理')
     expect(resolveStaticActorMeta('console', 'en')?.label).toBe('Owner · Console')

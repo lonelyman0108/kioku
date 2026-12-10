@@ -67,9 +67,10 @@ Running with no arguments launches an interactive wizard that detects installed 
 | Hermes | ● | ● | ● | Native\* |
 | OpenClaw | ● | ● | ● | Native\* |
 | Hob | ● | ● | ● | Native\* |
+| Oh My Pi | ● | ● | ● | Native\* |
 | Any MCP Client | — | — | — | MCP |
 
-\* `Hermes`, `OpenClaw`, and `Hob` forward the 9 memory tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.
+\* `Hermes`, `OpenClaw`, `Hob`, and `Oh My Pi` forward the 9 memory tools natively through `/v1/mcp` for local entry points; the other 8 platforms connect via MCP directly.
 
 To inject managed credentials into a subprocess without exposing plaintext to an agent, run `kioku run -e VAR=<slug>[#<field>] -- <command>`. Platform plugins and the `kioku` / `kioku run` CLI are maintained in [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins). The MCP endpoint is `/v1/mcp` (Streamable HTTP), exposing 9 tools: `kioku_boot`, `kioku_search`, `kioku_get`, `kioku_history`, `kioku_browse`, `kioku_create`, `kioku_update`, `kioku_delete`, and `kioku_list_credentials`. See `/v1/openapi.json` for the complete HTTP contract.
 
@@ -93,7 +94,7 @@ No. Agents only see credential metadata and `{{cred:<slug>}}` / `{{cred:<slug>#<
 Yes. Kioku runs in two self-hosted containers with system font stacks and bundled icons—zero external font or icon CDN requests. If you want semantic search or automated organization offline, point any provider in **Settings › Models** at a local OpenAI-compatible model endpoint.
 
 **What is the difference between `kioku` and `kioku-plugins`?**
-`kioku` is the self-hosted server, PostgreSQL schema, HTTP/MCP API, and Web Console. [`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) hosts the `@kioku-memory/cli` (`kioku` / `kioku run`) CLI and the 11 coding-agent platform adapters.
+`kioku` is the self-hosted server, PostgreSQL schema, HTTP/MCP API, and Web Console. [`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) hosts the `@kioku-memory/cli` (`kioku` / `kioku run`) CLI and the 12 coding-agent platform adapters.
 
 ## Development
 

@@ -15,6 +15,7 @@ const STATIC_RUNTIME_DISPLAY: Record<string, string> = {
   hob: 'Hob',
   opencode: 'OpenCode',
   pi: 'Pi',
+  omp: 'Oh My Pi',
   dsh: 'DSH',
   zcode: 'ZCode',
 }

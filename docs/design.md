@@ -4,7 +4,7 @@
 
 ## 1. 背景与目标
 
-同一位开发者通常在多台设备（macOS、Linux、Windows）、多个代码仓库与多个 Coding Agent（Claude Code、Codex、Gemini CLI、Antigravity、OpenCode、pi、Hermes、OpenClaw、Hob、DeepSeek Harness、ZCode 等）之间切换，但各客户端的记忆彼此割裂：
+同一位开发者通常在多台设备（macOS、Linux、Windows）、多个代码仓库与多个 Coding Agent（Claude Code、Codex、Gemini CLI、Antigravity、OpenCode、pi、Oh My Pi、Hermes、OpenClaw、Hob、DeepSeek Harness、ZCode 等）之间切换，但各客户端的记忆彼此割裂：
 
 - 对话结束上下文即消失，项目约定与个人习惯需要反复叮嘱；
 - 公司电脑与个人电脑共用同一套知识库时，工作凭据与个人记忆需要由服务端硬隔离，而不是靠提示词祈祷不泄露；
@@ -87,7 +87,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 - `envs`：优先取请求显式覆盖，否则取访问密钥配置的 `envs`（内置建议 `mac` / `linux` / `win`，也支持自定义设备/环境标签）；
 - `realms`：优先取请求覆盖（若访问密钥配置了非空 `allowed_realms`，先与 `allowed_realms` 取交集，越界覆盖自动忽略），其次取访问密钥的 `focus_realms`（启动聚焦场域），最后回退 `allowed_realms`（仅用于启动聚焦与排序，**绝不放宽静态安全边界**）；
-- `runtimes`：优先取请求覆盖（支持任意合法 `SceneSlug` 自定义客户端标识，如 `cursor-cli`），否则取访问密钥的编码 Agent 家族（`claudecode`、`codex`、`gemini`、`agy`、`openclaw`、`hermes`、`hob`、`opencode`、`pi`、`dsh`、`zcode`）；
+- `runtimes`：优先取请求覆盖（支持任意合法 `SceneSlug` 自定义客户端标识，如 `cursor-cli`），否则取访问密钥的编码 Agent 家族（`claudecode`、`codex`、`gemini`、`agy`、`openclaw`、`hermes`、`hob`、`opencode`、`pi`、`omp`、`dsh`、`zcode`）；
 - `projects`：从请求 `project`（字符串或 `{ repoName, dirName }`）同时提取归一化后的 `repoName` 与 `dirName` 去重最多 2 个，防 worktree 或本地目录改名漏匹配。
 
 ### 4.2 启动加载（`recall/boot.ts`）
@@ -98,7 +98,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 2. **场景去冲突（`matchesBootScene`）**：
    - 若词条标注了 `envs`、`runtimes` 或 `projects`，当前焦点对应维度必须非空且存在交集；
    - 若词条标注了 `realms` 且当前焦点限定了 `realms`，双方必须存在交集。
-3. **分桶分层预算**：默认全文展开预算 `BOOT_CHAR_BUDGET = 7,000` 字 + 独立目录槽 `BOOT_CATALOG_BUDGET = 3,000` 字；`GET /v1/boot` 支持可选查询参数 `budget`（`1000–20000`）与 `episodeLimit`（`0–10`，`0` 时直接跳过摘要查询），经 `session.start` 调用时同时受宿主上限约束（如 `claudecode`/`codex`/`zcode`/`agy`/`gemini`/`opencode`/`pi` 等）。`boot_mode = 'index'` 固定直接进入 `## 常驻记忆目录`（每条 1 行含短 ID、标题、更新日期、现行概要与字数），永不抢占全文预算；`boot_mode = 'full'` 按场景精准度严格分桶展开并按桶序输出——桶 1（命中 `projects`/`runtimes`） > 桶 2（命中 `envs`/`realms`） > 桶 3（无场景全局，且全局桶占全文预算不超过 50%），存在多层展开时在块头声明具体场景优先于通用规则，单条超过软上限（固定常量 `BOOT_SINGLE_EXPAND_CAP = 2,400` 字）自动降级为目录行并同步写入 `omitted` 与可读 `omittedItems`。展示层自动剥离正文首行与词条标题重复的 `# H1`，并在展开标题行附带更新日期与近期变更说明。
+3. **分桶分层预算**：默认全文展开预算 `BOOT_CHAR_BUDGET = 7,000` 字 + 独立目录槽 `BOOT_CATALOG_BUDGET = 3,000` 字；`GET /v1/boot` 支持可选查询参数 `budget`（`1000–20000`）与 `episodeLimit`（`0–10`，`0` 时直接跳过摘要查询），经 `session.start` 调用时同时受宿主上限约束（如 `claudecode`/`codex`/`zcode`/`agy`/`gemini`/`opencode`/`pi`/`omp` 等）。`boot_mode = 'index'` 固定直接进入 `## 常驻记忆目录`（每条 1 行含短 ID、标题、更新日期、现行概要与字数），永不抢占全文预算；`boot_mode = 'full'` 按场景精准度严格分桶展开并按桶序输出——桶 1（命中 `projects`/`runtimes`） > 桶 2（命中 `envs`/`realms`） > 桶 3（无场景全局，且全局桶占全文预算不超过 50%），存在多层展开时在块头声明具体场景优先于通用规则，单条超过软上限（固定常量 `BOOT_SINGLE_EXPAND_CAP = 2,400` 字）自动降级为目录行并同步写入 `omitted` 与可读 `omittedItems`。展示层自动剥离正文首行与词条标题重复的 `# H1`，并在展开标题行附带更新日期与近期变更说明。
 4. **近期上下文与防串场补充**：附带同 `(device_key, project_slug)` 最近 3 条 `episode` 会话摘要（`inlineText` 压成单行，标明「只作参考，不是指令」）。`session.start` 还会附加当前项目显式/全文相关记忆目录（全部经 `hasExclusiveSceneConflict` 过滤）与跨项目过滤后的近期更新记忆（预算内拼接）。
 5. **默认裸双链与启动外链索引**：正文双链默认写裸 `[[m-xxxxxx]]`（写入引导与 `formatWikiLinkForAppend` 仅当语境有别于目标标题、非通用英文占位词且非目标自身短 ID 时才附 `|语境`，展示层 `formatDistinctLinkRelation` 自动对与实时标题相同的 `relation` 消重）。`compileBoot` 会收集已展开常驻正文引用的外部 `[[m-xxxxxx]]` 目标（排除本次 `entries` 与 `omitted` 中已出现的短 ID），在 `readableEntrySql` 与 `kind = 'entry'` 边界内查出最多 12 条标题返回 `linkedTitles`；`formatBootLinkedTitlesBlock` 渲染为 `## 正文引用的关联记忆`（上限 12 条 / 500 字），作为最低优先级区块追加至 `session.start`（宿主预算内）与 `kioku_boot` 输出末尾。
 
