@@ -1,3 +1,5 @@
+<p align="right">English | <a href="zh-CN/deploy.md">简体中文</a> | <a href="zh-TW/deploy.md">繁體中文</a></p>
+
 # Deployment & Operations
 
 The Kioku server image bundles and serves the Web Console directly. Paired with PostgreSQL equipped with `pgvector` and Chinese full-text segmentation (`zhparser`), a full deployment runs in just two containers. See the [Configuration Reference](#configuration-reference) at the end for all environment variables.
