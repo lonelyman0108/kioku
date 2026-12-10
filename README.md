@@ -22,6 +22,7 @@ assemble context automatically for the active device and realm while keeping sec
 <a href="#connect">Connect</a> ·
 <a href="docs/README.md">Docs</a> ·
 <a href="docs/deploy.md">Deploy &amp; Operations</a> ·
+<a href="docs/migrate-from-lore.md">Migrate from Lore</a> ·
 <a href="docs/design.md">Design (zh-CN)</a> ·
 <a href="https://github.com/lonelyman0108/kioku-plugins">Plugins</a>
 </p>
@@ -33,7 +34,7 @@ assemble context automatically for the active device and realm while keeping sec
 - **Server-Side Static Hard Boundaries & Lightweight Security Audit.** Each access key (`api_keys`) scopes `allowed_realms`, read/write capabilities, and credential resolution permissions. Boundaries are enforced server-side before retrieval rather than relying on prompts; realm-scoped keys enforce strict fail-closed access control on credentials. High-frequency operational logs stream as structured JSON to stdout (`KIOKU_LOG_LEVEL`), while sensitive credential, auth, key, backup, and model config events are persisted for 90 days and viewable in the console.
 - **Secrets Out of Context.** Managed key-value credentials (up to 32 named fields per record, with optional `tags`) are stored separately in `credentials` with AES-256-GCM envelope encryption. Memory bodies reference only `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` (strict named-field lookup with no silent fallback); agents see metadata only, while `kioku run` atomically resolves and injects values into subprocess environment variables and redacts them from stdout and stderr.
 - **Automatic Summaries & Review-First Organization.** A decoupled multi-provider model catalog with three routing slots (`embedding`, `organize`, `fast`), call logs, and real-time cost estimation powers background jobs. Kioku extracts session summaries from `turn.end` events and runs scheduled or queued sweeps (`Standard`, `Tidy`, `Cross-Memory`) producing seven suggestion types: distill summary, merge duplicates, mark stale, update content, tidy & refine, link memories, and adjust pin mode. Memories are never silently mutated—suggestions are reviewed on **Organize** and applied with optimistic version checks.
-- **Minimal 3+1 Console, Global i18n & Zero-External-Asset Self-Hosting.** A zero-radius paper-and-ink console (**Memories / Organize / Credentials / Settings**) with full version history (diff & restore), JSON/Markdown backup (including optional passphrase-encrypted credentials and Lore migration), and trilingual support (`en`, `zh-CN`, `zh-TW`) across the entire stack. Runs in two containers (Server + PostgreSQL) with zero third-party font or icon requests.
+- **Minimal 3+1 Console, Global i18n & Zero-External-Asset Self-Hosting.** A zero-radius paper-and-ink console (**Memories / Organize / Credentials / Settings**) with full version history (diff & restore), JSON/Markdown backup (including optional passphrase-encrypted credentials and [Lore migration](docs/migrate-from-lore.md)), and trilingual support (`en`, `zh-CN`, `zh-TW`) across the entire stack. Runs in two containers (Server + PostgreSQL) with zero third-party font or icon requests.
 
 ## Quick Start
 

@@ -120,7 +120,7 @@ docker compose exec kioku kioku-ctl status --lang en --json
 
 ## Export, Backup & Cleanup
 
-- **Backup & Migration (Web Console):** Under **Settings › Backup & Migration**, export all active memories to JSON or Markdown. JSON exports can optionally include managed credentials encrypted with a user-supplied passphrase (AES-256-GCM). Two-step preview-and-apply import supports both Kioku backups and external Lore exports (file upload or URL) without overwriting existing records.
+- **Backup & Migration (Web Console):** Under **Settings › Backup & Migration**, export all active memories to JSON or Markdown. JSON exports can optionally include managed credentials encrypted with a user-supplied passphrase (AES-256-GCM). Two-step preview-and-apply import supports both Kioku backups and external Lore exports (file upload or URL) without overwriting existing records; for the full Lore cutover walkthrough, see [Migrating from Lore](migrate-from-lore.md).
 - **Full Database Backup & Restore:** Use native PostgreSQL `pg_dump` / `pg_restore` to snapshot the entire instance, and store `KIOKU_MASTER_KEY` separately from database dumps (losing the master key permanently prevents decrypting managed credentials and saved model API keys):
 
 ```bash
