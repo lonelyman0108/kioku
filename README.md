@@ -111,6 +111,10 @@ scripts/check.sh              # Local gate matching CI
 
 > **For contributors:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for contributor and agent conventions *(in Chinese)*, [docs/README.md](docs/README.md) for the documentation index, and [CHANGELOG.md](CHANGELOG.md) for release history *(bilingual, English first)*.
 
+## Community
+
+Join the discussion and share feedback in the [LINUX DO](https://linux.do) open-source community.
+
 ## License
 
 [Apache-2.0](LICENSE). Selected algorithms and design ideas are inspired by [Lore](https://github.com/FFatTiger/lore) (MIT); see [NOTICE](NOTICE).
