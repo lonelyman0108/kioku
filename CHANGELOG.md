@@ -2,6 +2,58 @@
 
 ## [未发布]
 
+## [1.2.0] - 2026-12-10
+
+Compatible with `api: 3` and includes 2 incremental database migrations (`0011_recall_attribution` and `0012_dream_suggestion_priority`, keeping the 15-table flat schema unchanged) that run automatically on startup with no database rebuild required.
+
+### Features
+
+- **Write-Time Directive Conflict Detection & Suggestion Priority Ordering**: Added migration `0012` (`dream_suggestions.priority`) and fail-open conflict detection when new workflow `directives` are extracted from session episodes—querying active memories via pgvector HNSW under strict API-key read intersections and `canFlowRealmInto` realm-flow guards, verifying contradictions in a single `fast`-slot call, and queuing up to 3 high-priority (`priority = 100`) section-patch `update` suggestions with wikilink/credential integrity checks. Updated Organize inbox ordering to deterministic `priority DESC -> impact rank -> createdAt DESC -> id DESC` (#297).
+- **Unbiased Recall Attribution & Calibratable Hybrid Threshold**: Added migration `0011` (`entries.recall_injected_count`, `recall_used_count`, `last_recalled_at`, `turn_buffer.recalled_short_ids`) for zero-extra-LLM-call recall usage attribution during episode extraction (strict key-intersection fail-closed, anti-echo prompt rules, and batched SQL counter updates that never bump `version` or `updated_at`). Added optional `KIOKU_RECALL_MIN_SCORE` (`[0, 1]`) for calibrating hybrid vector recall thresholds while preserving pure-BM25 fallback and 1-hop link expansion (#296).
+
+### Performance
+
+- **Concurrent Recall, True Cosine Backfill & Model Resilience**: Parallelized query embedding with BM25 retrieval and backfilled true cosine similarity for BM25-only hits in a single query (eliminating false `0.35` penalties); added canary cosine verification (`>= 0.99`) when changing `baseUrl` for the same embedding model to preserve existing vectors; added a persistent `undici` keep-alive pool with 1,200 ms hedged `recall_prompt` embeddings; and added automatic reasoning-effort step-down on `length_limit` (`max/xhigh -> high -> medium`) with task-level `maxTokens` and adaptive streaming idle timeouts (#294).
+- **8,000-Char Embedding Window & Batched Vector Indexing**: Expanded `EMBEDDING_CONTENT_MAX_CHARS` from `2,500` to `8,000` (appending `##` outlines past 8,000 chars with automatic per-model `embedding_text_version` incremental re-indexing for changed long entries); added `24,000`-char batch packing, multi-row bulk vector upserts, and binary-split isolation with `2,500`-char fallback on upstream context-length rejections (#295).
+- **Queue Notification Tuning, Stale Bucket Catch-up & Rejected Tombstones**: Enabled PostgreSQL `useListenNotify` on `pg-boss` queues (`pollingIntervalSeconds: 60` on hourly cron queues) and guarded `api_keys.last_used_at` updates to reduce idle commits and row-lock contention; added exponential-backoff catch-up windows for stale unextracted `turn_buffer` buckets; kept lightweight 30–180 day fingerprint tombstones for rejected suggestions while stripping large payloads; and switched large-set cleanup queries to single-array `sql.param` bindings (#293).
+- **Lean Archive Snapshots, Deduplicated Vector Pairs & Precompressed Web Assets**: Trimmed `archive_note` event snapshots to `{ realms }` metadata, deduplicated symmetric seed pairs in cross-memory vector discovery, removed 65,535-parameter limits in hygiene sweeps, and added zero-dependency build-time Brotli + Gzip precompression for static Web Console assets served via `serveStatic({ precompressed: true })` (#292).
+
+### Bug Fixes
+
+- **Rolling Episode Signal Retention & Head-Tail Reply Clipping**: Prioritized newly extracted `facts` and `directives` when rolling episode slots reach the 5-item cap (evicting oldest unrepeated items while keeping empty-output fallback protection), and introduced UTF-16 surrogate-safe `clipHeadTail` with two-phase adaptive reply budgets (`300`–`600` chars) so long replies retain conclusions without crowding out recent turns (#291).
+- **Wikilink Relation Sanitization & Preview Parity**: Centralized `sanitizeLinkRelation` to strip generic English placeholder relations (`related`, `depends_on`, `see_also`, etc.) across suggestion parsing, merging, and UI previews so link previews match persisted Markdown (#299).
+- **Memory Metadata Wrapping Alignment**: Fixed stray leading separators and vertical label alignment when memory metadata rows and topic tags wrap across multiple lines (#289).
+
+### Documentation
+
+- **Trilingual User Docs, Lore Migration Guide & Community Link**: Added the end-to-end Lore to Kioku migration guide (`docs/migrate-from-lore.md`), established 1:1 trilingual (`en`, `zh-CN`, `zh-TW`) user documentation under `docs/zh-CN/` and `docs/zh-TW/` with language switchers and parity checks, and added the LINUX DO community link across all three READMEs (#300, #301, #302).
+
+---
+
+兼容 `api: 3`，包含 2 个增量数据库迁移（`0011_recall_attribution` 与 `0012_dream_suggestion_priority`，保持 15 张扁平表结构不变），服务启动时自动完成迁移，无需重建库。
+
+### 新功能
+
+- **写入时指令冲突检测与待确认建议优先级排序**：新增迁移 `0012`（`dream_suggestions.priority`）与全链路 fail-open 的写入时指令冲突检测——当会话摘要抽出新的工作流指令（`directives`）时，在访问密钥权限交集与 `canFlowRealmInto` 场域流向守卫下经 pgvector HNSW 回查 Top-5 正式记忆，由 `fast` 槽位单次校验明确矛盾并生成至多 3 条 `priority = 100` 的局部补丁更新建议（校验双链/凭据完整性与明文前缀拦截）；整理收件箱改为按 `priority DESC → 影响层级 → createdAt DESC → id DESC` 确定性排序（#297）。
+- **无偏召回使用归因与可标定混合阈值**：新增迁移 `0011`（`entries.recall_injected_count` / `recall_used_count` / `last_recalled_at` 与 `turn_buffer.recalled_short_ids`），在会话摘要抽取流程内以零额外 LLM 调用完成无偏使用归因（严格按组内密钥交集 fail-closed、防回声提示词约束、批量 SQL 累加计数且不改动 `version`/`updated_at`）；新增可选环境变量 `KIOKU_RECALL_MIN_SCORE`（`[0, 1]`）用于按嵌入模型标定混合检索阈值，同时保持纯 BM25 回退与一跳双链扩散行为不变（#296）。
+
+### 性能优化
+
+- **并发召回、真余弦补算与模型容错降档**：混合召回改为并发执行查询向量化与 BM25 检索，对仅全文命中单次补算真实余弦（消除未进向量 Top-32 时的 `0.35` 误折损）；同模型仅更换 `baseUrl` 时并发执行金丝雀余弦校验（`>= 0.99`），确认空间一致时跳过清库回填；引入固定版本 `undici` 长连接池与 `1,200 ms` 对冲 `recall_prompt` 嵌入请求；为整理任务新增遇 `length_limit` 时思考等级自动降档（`max/xhigh → high → medium`）、任务级 `maxTokens` 与自适应流式空闲超时（#294）。
+- **扩大嵌入正文上限至 8,000 字与批嵌入优化**：将 `EMBEDDING_CONTENT_MAX_CHARS` 从 `2,500` 扩至 `8,000`（超长文本继续附带 `##` 小节纲要，并按模型持久化 `embedding_text_version` 仅增量重算内容变更的长记忆）；新增 `24,000` 字批打包、单条多行批量 upsert，以及遇上游载荷/上下文长度拒绝时的二分拆批与 `2,500` 字截断降级（#295）。
+- **任务队列通知调优、遗留摘要补抽与驳回墓碑**：为 `pg-boss` 队列启用 PostgreSQL 原生 `useListenNotify`（小时级定时队列 `pollingIntervalSeconds: 60`）并为 `api_keys.last_used_at` 补齐过期条件守卫，显著降低空闲提交与行锁争用；在每小时清理中增加指数退避三窗口补抽遗留 `turn_buffer` 桶；将 30–180 天已驳回建议收敛为轻量指纹墓碑并清空大载荷列；大集合清理查询统一改用单数组 `sql.param` 绑定消除 65,535 参数上限（#293）。
+- **精简归档快照、向量配对去重与静态资源预压缩**：将 `archive_note` 事件快照精简为权限所需的 `{ realms }` 元数据；跨记忆向量配对去除双种子对称重复边，消除结构检查 65,535 参数上限；前端生产构建启用零第三方依赖的 Brotli + Gzip 预压缩并由服务端 `serveStatic({ precompressed: true })` 直接托管（#292）。
+
+### 问题修复
+
+- **修复滚动摘要信号满槽丢弃与回复截断丢尾**：滚动合并满 5 槽时改为新信号优先并淘汰最旧未重申项（保留空输出保底）；新增 UTF-16 代理对安全的 `clipHeadTail` 头尾截断与两阶段自适应回复预算（`300`–`600` 字），在保住结尾结论的同时不挤占近期轮次（#291）。
+- **统一清洗双链通用英文占位关系词并对齐写入预览**：抽出公共 `sanitizeLinkRelation` 统一过滤入库、合并与界面展示中的英文占位关系词（如 `related`、`depends_on`、`see_also`），确保写入预览与后端实际落盘一致（#299）。
+- **修复记忆元信息条折行对齐**：消除桌面与移动端元信息条折行时的行首孤立竖线，并对齐多行主题标签折行时的标签位置（#289）。
+
+### 文档
+
+- **补齐三语用户文档、Lore 迁移指南与社区链接**：新增端到端从 Lore 迁移到 Kioku 指南（`docs/zh-CN/migrate-from-lore.md`），确立并补齐 `docs/zh-CN/` 与 `docs/zh-TW/` 三语 1:1 对齐用户文档及语言切换栏校验脚本，并在三份 README 补充 LINUX DO 开源社区链接（#300、#301、#302）。
+
 ## [1.1.1] - 2026-12-07
 
 Compatible with `api: 3` with no database migrations required (remains on the 15-table flat schema `0000`–`0010`).
