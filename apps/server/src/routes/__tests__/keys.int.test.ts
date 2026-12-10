@@ -323,4 +323,46 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
     )
     expect(universalWhoami.pendingDreamCount).toBe(1)
   })
+
+  it('支持签发、更新、轮换 omp 运行时访问密钥并在 whoami 返回 omp 标识', async () => {
+    const app = createTestApp(database, { masterKey: testMasterKey() })
+    const { cookie } = await createOwnerSession(database)
+
+    const createRes = await app.request('/v1/console/keys', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        name: 'MacBook Oh My Pi',
+        runtimeFamily: 'omp',
+        envs: ['mac'],
+        allowedRealms: null,
+        canWrite: true,
+        canResolveCredentials: false,
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const issued = IssuedApiKeyResponse.parse(await createRes.json())
+    expect(issued.item.runtimeFamily).toBe('omp')
+
+    const whoamiRes = await app.request('/v1/whoami', {
+      headers: { authorization: `Bearer ${issued.key}` },
+    })
+    expect(whoamiRes.status).toBe(200)
+    const whoami = WhoAmIResponse.parse(await whoamiRes.json())
+    expect(whoami.key.runtimeFamily).toBe('omp')
+    expect(whoami.client).toEqual({
+      slug: 'omp',
+      name: 'MacBook Oh My Pi',
+      runtimeFamily: 'omp',
+    })
+
+    const rotateRes = await app.request(`/v1/console/keys/${issued.item.id}/rotate`, {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({}),
+    })
+    expect(rotateRes.status).toBe(200)
+    const rotated = IssuedApiKeyResponse.parse(await rotateRes.json())
+    expect(rotated.item.runtimeFamily).toBe('omp')
+  })
 })

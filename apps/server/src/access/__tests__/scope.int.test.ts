@@ -56,6 +56,9 @@ describe('场景焦点合成与互斥冲突判定', () => {
     const hobInherited = synthesizeFocus(keyScope({ runtimeFamily: 'hob' }))
     expect(hobInherited.runtimes).toEqual(['hob'])
 
+    const ompInherited = synthesizeFocus(keyScope({ runtimeFamily: 'omp' }))
+    expect(ompInherited.runtimes).toEqual(['omp'])
+
     const overridden = synthesizeFocus(scope, {
       env: 'Server',
       realm: 'Personal',
@@ -116,6 +119,13 @@ describe('场景焦点合成与互斥冲突判定', () => {
     expect(
       hasExclusiveSceneConflict({ envs: [], realms: [], runtimes: ['claudecode'] }, focus),
     ).toBe(true)
+    const ompFocus = synthesizeFocus(keyScope({ runtimeFamily: 'omp' }))
+    expect(hasExclusiveSceneConflict({ envs: [], realms: [], runtimes: ['pi'] }, ompFocus)).toBe(
+      true,
+    )
+    expect(
+      hasExclusiveSceneConflict({ envs: [], realms: [], runtimes: ['pi', 'omp'] }, ompFocus),
+    ).toBe(false)
   })
 })
 

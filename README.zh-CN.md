@@ -67,9 +67,10 @@ npx @kioku-memory/cli
 | Hermes | ● | ● | ● | 原生转发\* |
 | OpenClaw | ● | ● | ● | 原生转发\* |
 | Hob | ● | ● | ● | 原生转发\* |
+| Oh My Pi | ● | ● | ● | 原生转发\* |
 | 任意 MCP 客户端 | — | — | — | MCP |
 
-\* `Hermes`、`OpenClaw` 与 `Hob` 在本地入口下通过插件原生转发 `/v1/mcp` 的 9 个工具；其余 8 个平台直接经由 MCP 接入。
+\* `Hermes`、`OpenClaw`、`Hob` 与 `Oh My Pi` 在本地入口下通过插件原生转发 `/v1/mcp` 的 9 个工具；其余 8 个平台直接经由 MCP 接入。
 
 执行需要凭据的命令时，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 在子进程内原子注入并自动脱敏输出。各平台插件与 `kioku` / `kioku run` 命令行维护在 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端点为 `/v1/mcp`（Streamable HTTP），提供 9 个工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`，完整 HTTP 契约见 `/v1/openapi.json`。
 
@@ -93,7 +94,7 @@ Kioku 全栈原生支持 **English（`en`）**、**简体中文（`zh-CN`）** �
 可以。Kioku 仅需两个自托管容器，界面只使用系统字体栈与构建期打包的本地图标，不向第三方请求字体或图标 CDN；如需离线使用语义检索或自动整理，在 **设置 › 模型库** 指向本地 OpenAI 兼容端点即可。
 
 **`kioku` 和 `kioku-plugins` 两个仓库有什么区别？**
-`kioku` 是自托管服务端、PostgreSQL 数据库结构、HTTP / MCP 接口与管理界面；[`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) 维护 `@kioku-memory/cli`（`kioku` / `kioku run` 命令行）以及 11 个 Agent 平台适配器。
+`kioku` 是自托管服务端、PostgreSQL 数据库结构、HTTP / MCP 接口与管理界面；[`kioku-plugins`](https://github.com/lonelyman0108/kioku-plugins) 维护 `@kioku-memory/cli`（`kioku` / `kioku run` 命令行）以及 12 个 Agent 平台适配器。
 
 ## 开发
 

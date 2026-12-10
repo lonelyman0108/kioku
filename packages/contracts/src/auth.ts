@@ -36,6 +36,7 @@ export const RUNTIME_FAMILIES = [
   'agy',
   'opencode',
   'pi',
+  'omp',
   'dsh',
   'zcode',
   'openclaw',

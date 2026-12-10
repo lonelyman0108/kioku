@@ -18,6 +18,7 @@ export const HOST_CONTEXT_LIMIT: Record<string, number> = {
   gemini: 11_000,
   opencode: 11_000,
   pi: 11_000,
+  omp: 11_000,
 }
 export const CONTEXT_RESERVE = 2_000
 

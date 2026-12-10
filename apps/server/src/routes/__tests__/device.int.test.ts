@@ -286,5 +286,99 @@ describe.skipIf(!testDatabaseUrl)(
       expect(whoami.key.canResolveCredentials).toBe(false)
       expect(whoami.pendingDreamCount).toBe(0)
     })
+
+    it('支持 omp 运行时的浏览器设备授权全链路（含与 pi 同批并行授权）并签发 omp 访问密钥', async () => {
+      const app = createTestApp(database, { masterKey: testMasterKey() })
+      const { cookie } = await createOwnerSession(database)
+
+      const authRes = await app.request('/v1/device/authorize', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          platforms: [
+            { runtimeFamily: 'pi', clientName: 'MacBook' },
+            { runtimeFamily: 'omp', clientName: 'MacBook' },
+          ],
+        }),
+      })
+      expect(authRes.status).toBe(201)
+      const auth = DeviceAuthorizeResponse.parse(await authRes.json())
+
+      const lookupRes = await app.request('/v1/device/grants/lookup', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({ userCode: auth.userCode }),
+      })
+      expect(lookupRes.status).toBe(200)
+      const lookup = DeviceGrantLookupResponse.parse(await lookupRes.json())
+      expect(lookup.platforms).toEqual([
+        { runtimeFamily: 'pi', clientName: 'MacBook' },
+        { runtimeFamily: 'omp', clientName: 'MacBook' },
+      ])
+
+      const approveRes = await app.request('/v1/device/grants/approve', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          userCode: auth.userCode,
+          envs: ['mac'],
+          allowedRealms: ['work'],
+          focusRealms: ['work'],
+          canWrite: true,
+          canResolveCredentials: false,
+          items: [
+            { runtimeFamily: 'pi', skip: true },
+            { runtimeFamily: 'omp', keyName: 'Oh My Pi MacBook' },
+          ],
+        }),
+      })
+      expect(approveRes.status).toBe(200)
+      expect(DeviceGrantApproveResponse.parse(await approveRes.json()).items).toEqual([
+        { runtimeFamily: 'omp', keyName: 'Oh My Pi MacBook' },
+      ])
+
+      const [beforePoll] = await database.db.select({ n: count() }).from(apiKeys)
+      expect(beforePoll?.n).toBe(0)
+
+      const tokenRes = await app.request('/v1/device/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceCode: auth.deviceCode }),
+      })
+      expect(tokenRes.status).toBe(200)
+      const tokenBody = DeviceTokenResponse.parse(await tokenRes.json())
+      expect(tokenBody.status).toBe('approved')
+      if (tokenBody.status !== 'approved' || !('keys' in tokenBody)) {
+        throw new Error('expected omp approved keys')
+      }
+      expect(tokenBody.keys).toHaveLength(2)
+      expect(tokenBody.keys[0]).toEqual({ runtimeFamily: 'pi', status: 'skipped' })
+      const ompIssued = tokenBody.keys[1]
+      if (!ompIssued || ompIssued.status !== 'issued') {
+        throw new Error('expected omp issued key')
+      }
+      expect(ompIssued.key).toMatch(/^kioku_/)
+      expect(ompIssued.client).toEqual({
+        slug: 'omp',
+        name: 'Oh My Pi MacBook',
+        runtimeFamily: 'omp',
+      })
+
+      const whoamiRes = await app.request('/v1/whoami', {
+        headers: { authorization: `Bearer ${ompIssued.key}` },
+      })
+      expect(whoamiRes.status).toBe(200)
+      const whoami = WhoAmIResponse.parse(await whoamiRes.json())
+      expect(whoami.key.name).toBe('Oh My Pi MacBook')
+      expect(whoami.key.runtimeFamily).toBe('omp')
+      expect(whoami.client).toEqual({
+        slug: 'omp',
+        name: 'Oh My Pi MacBook',
+        runtimeFamily: 'omp',
+      })
+      expect(whoami.key.envs).toEqual(['mac'])
+      expect(whoami.key.allowedRealms).toEqual(['work'])
+      expect(whoami.key.focusRealms).toEqual(['work'])
+    })
   },
 )
