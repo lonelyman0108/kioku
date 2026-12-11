@@ -112,7 +112,37 @@ describe('在场引擎与生命周期三语本地化', () => {
       expect(full).toContain('kioku_update')
       expect(full).toContain('kioku_history')
       expect(full).toContain('kioku_list_credentials')
+      expect(full).toContain('kioku_save_credential')
       expect(full).toContain('kioku run')
+      expect(full).not.toContain('kioku_reveal_credential')
+
+      const withReveal = getGuidance(locale, {
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      })
+      expect(withReveal).toContain('kioku_reveal_credential')
+      expect(withReveal).toContain('kioku run')
+
+      const hobReveal = getGuidance(locale, {
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+        runtimeFamily: 'hob',
+      })
+      expect(hobReveal).toContain('kioku_reveal_credential')
+      expect(hobReveal).not.toContain('kioku run')
+
+      const genericOnly = getGuidance(locale, {
+        allowedRealms: [],
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      })
+      expect(genericOnly).not.toContain('kioku_list_credentials')
+      expect(genericOnly).not.toContain('kioku_save_credential')
+      expect(genericOnly).not.toContain('kioku_reveal_credential')
+      expect(genericOnly).not.toContain('kioku run')
 
       const noCred = getGuidance(locale, { canWrite: true, canResolveCredentials: false })
       expect(noCred).toContain('kioku_search')

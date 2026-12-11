@@ -393,11 +393,22 @@ export function formatBrowseResponse(
   return lines.join('\n').trim()
 }
 
+export interface FormatCredentialListOptions {
+  total?: number | undefined
+  truncated?: boolean | undefined
+  filtered?: boolean | undefined
+  canReveal?: boolean | undefined
+  supportsCli?: boolean | undefined
+}
+
 export function formatCredentialMetadataList(
   items: readonly CredentialMeta[],
   locale: Locale = DEFAULT_LOCALE,
+  options: FormatCredentialListOptions = {},
 ): string {
-  if (!items.length) return t(locale, 'agent.mcp.cred.empty')
+  if (!items.length) {
+    return t(locale, options.filtered ? 'agent.mcp.cred.emptyFiltered' : 'agent.mcp.cred.empty')
+  }
   const listSep = t(locale, 'agent.mcp.detail.listSep')
   const lines: string[] = [t(locale, 'agent.mcp.cred.heading'), '']
   for (const item of items) {
@@ -419,6 +430,12 @@ export function formatCredentialMetadataList(
         desc,
       }),
     )
+    if (item.uris.length) {
+      lines.push(t(locale, 'agent.mcp.cred.urisLine', { uris: item.uris.join(listSep) }))
+    }
+    if (item.username) {
+      lines.push(t(locale, 'agent.mcp.cred.usernameLine', { username: inlineText(item.username) }))
+    }
     if (item.fieldMeta.length) {
       const fieldSummary = item.fieldMeta
         .map((field) => {
@@ -433,7 +450,50 @@ export function formatCredentialMetadataList(
       lines.push(t(locale, 'agent.mcp.cred.defaultField', { field: item.primaryField }))
     }
   }
-  lines.push('', t(locale, 'agent.mcp.cred.tip'))
+  if (options.truncated && options.total !== undefined) {
+    lines.push(
+      '',
+      t(locale, 'agent.mcp.cred.truncated', { shown: items.length, total: options.total }),
+    )
+  }
+  const supportsCli = options.supportsCli ?? true
+  const canReveal = options.canReveal ?? false
+  if (supportsCli && canReveal) {
+    lines.push(
+      '',
+      `${t(locale, 'agent.mcp.cred.tip')} ${t(locale, 'agent.mcp.cred.tipRevealSuffix')}`,
+    )
+  } else if (!supportsCli && canReveal) {
+    lines.push('', t(locale, 'agent.mcp.cred.tipRevealOnly'))
+  } else if (supportsCli) {
+    lines.push('', t(locale, 'agent.mcp.cred.tip'))
+  }
+  return lines.join('\n')
+}
+
+export function formatSavedCredentialResult(
+  credential: CredentialMeta,
+  created: boolean,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return t(locale, created ? 'agent.mcp.cred.savedCreated' : 'agent.mcp.cred.savedUpdated', {
+    slug: credential.slug,
+    label: inlineText(credential.label),
+    updatedAt: credential.updatedAt,
+  })
+}
+
+export function formatCredentialRevealText(
+  slug: string,
+  fields: readonly { field: string; value: string }[],
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const lines: string[] = [t(locale, 'agent.mcp.cred.revealHeading', { slug }), '']
+  for (const item of fields) {
+    lines.push(
+      t(locale, 'agent.mcp.cred.revealFieldLine', { field: item.field, value: item.value }),
+    )
+  }
   return lines.join('\n')
 }
 

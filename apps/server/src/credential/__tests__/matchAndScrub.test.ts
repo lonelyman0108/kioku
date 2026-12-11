@@ -1,0 +1,251 @@
+import type { CredentialMeta } from '@kioku/contracts'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import {
+  filterAndRankCredentials,
+  matchQueryTier,
+  matchUrlEndpoints,
+  parseNormalizedEndpoint,
+} from '../match'
+import {
+  checkAndConsumeRevealRateLimit,
+  resetRevealRateLimitForTest,
+  REVEAL_RATE_MAX_CALLS,
+  REVEAL_RATE_WINDOW_MS,
+} from '../revealRateLimit'
+import {
+  recordScrubSecrets,
+  resetSecretScrubberForTest,
+  SCRUB_REPLACEMENT,
+  SCRUB_TTL_MS,
+  scrubTurnText,
+} from '../secretScrubber'
+import { credentialToolset, supportsKiokuRun } from '../toolset'
+
+function makeCred(
+  overrides: Partial<CredentialMeta> & { slug: string; label: string },
+): CredentialMeta {
+  return {
+    id: '00000000-0000-4000-8000-000000000001',
+    description: null,
+    kind: 'login',
+    primaryField: 'password',
+    fieldMeta: [{ name: 'password', secret: true }],
+    uris: [],
+    username: null,
+    tags: [],
+    allowedRealms: ['work'],
+    lastUsedAt: null,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回洗', () => {
+  afterEach(() => {
+    resetSecretScrubberForTest()
+    resetRevealRateLimitForTest()
+  })
+
+  it('parseNormalizedEndpoint 与三档 URL 匹配覆盖 IP:端口、裸 IP、默认端口剥除、父域边界与多级后缀安全', () => {
+    expect(parseNormalizedEndpoint('https://PANEL.Example.com:443/admin')).toEqual({
+      host: 'panel.example.com',
+      port: null,
+      isIp: false,
+    })
+    expect(parseNormalizedEndpoint('example.com:80')).toEqual({
+      host: 'example.com',
+      port: null,
+      isIp: false,
+    })
+    expect(parseNormalizedEndpoint('192.0.2.20:5001')).toEqual({
+      host: '192.0.2.20',
+      port: 5001,
+      isIp: true,
+    })
+    expect(parseNormalizedEndpoint('[::1]:8080')).toEqual({
+      host: '::1',
+      port: 8080,
+      isIp: true,
+    })
+
+    const qPort5001 = parseNormalizedEndpoint('http://192.0.2.20:5001/webman')!
+    const sPort5001 = parseNormalizedEndpoint('192.0.2.20:5001')!
+    const sPort8006 = parseNormalizedEndpoint('192.0.2.20:8006')!
+    const sBareIp = parseNormalizedEndpoint('192.0.2.20')!
+    expect(matchUrlEndpoints(qPort5001, sPort5001)).toBe(1)
+    expect(matchUrlEndpoints(qPort5001, sBareIp)).toBe(2)
+    // 查询明确端口时不混入同 IP 的其他端口
+    expect(matchUrlEndpoints(qPort5001, sPort8006)).toBeNull()
+
+    // 裸 IP 查询列出该机全部端口
+    const qBareIp = parseNormalizedEndpoint('192.0.2.20')!
+    expect(matchUrlEndpoints(qBareIp, sBareIp)).toBe(1)
+    expect(matchUrlEndpoints(qBareIp, sPort5001)).toBe(2)
+    expect(matchUrlEndpoints(qBareIp, sPort8006)).toBe(2)
+
+    // IP 严禁子串/前缀误匹配（.1 绝不配 .10）
+    expect(
+      matchUrlEndpoints(
+        parseNormalizedEndpoint('192.0.2.1')!,
+        parseNormalizedEndpoint('192.0.2.10')!,
+      ),
+    ).toBeNull()
+
+    // 域名按点号边界父域匹配，拒绝 badexample.com 与无 PSL 截尾误匹配
+    const qSub = parseNormalizedEndpoint('https://dash.example.com/login')!
+    expect(matchUrlEndpoints(qSub, parseNormalizedEndpoint('https://example.com')!)).toBe(3)
+    expect(
+      matchUrlEndpoints(
+        parseNormalizedEndpoint('https://badexample.com')!,
+        parseNormalizedEndpoint('https://example.com')!,
+      ),
+    ).toBeNull()
+
+    // 多级后缀安全：a.example.com.cn 不归并匹配 b.example.com.cn，但命中父域 example.com.cn
+    const qCnA = parseNormalizedEndpoint('https://a.example.com.cn')!
+    expect(matchUrlEndpoints(qCnA, parseNormalizedEndpoint('https://b.example.com.cn')!)).toBeNull()
+    expect(matchUrlEndpoints(qCnA, parseNormalizedEndpoint('https://example.com.cn')!)).toBe(3)
+  })
+
+  it('四档关键词匹配排序与截断提示严格遵循优先级与时间倒序', () => {
+    const items = [
+      makeCred({
+        slug: 'misc-note',
+        label: '备用后台',
+        description: '用于访问 alpha 集群',
+        updatedAt: '2026-12-05T00:00:00.000Z',
+      }),
+      makeCred({
+        slug: 'alpha-web',
+        label: '内网面板',
+        uris: ['https://alpha.example.com'],
+        username: 'ops',
+        updatedAt: '2026-12-02T00:00:00.000Z',
+      }),
+      makeCred({
+        slug: 'portal-main',
+        label: 'Alpha 主控制台',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }),
+      makeCred({
+        slug: 'alpha',
+        label: '主账号',
+        updatedAt: '2026-11-10T00:00:00.000Z',
+      }),
+    ]
+
+    expect(matchQueryTier('alpha', items[3]!)).toBe(1)
+    expect(matchQueryTier('alpha', items[2]!)).toBe(2)
+    expect(matchQueryTier('alpha', items[1]!)).toBe(3)
+    expect(matchQueryTier('alpha', items[0]!)).toBe(4)
+
+    const ranked = filterAndRankCredentials(items, { query: 'alpha', limit: 3 })
+    expect(ranked.total).toBe(4)
+    expect(ranked.truncated).toBe(true)
+    expect(ranked.items.map((c) => c.slug)).toEqual(['alpha', 'portal-main', 'alpha-web'])
+
+    // 同级按 lastUsedAt DESC NULLS LAST, updatedAt DESC 排序
+    const tieItems = [
+      makeCred({
+        slug: 'b-used',
+        label: 'Beta',
+        lastUsedAt: '2026-12-09T00:00:00.000Z',
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      }),
+      makeCred({
+        slug: 'a-newer',
+        label: 'Beta',
+        lastUsedAt: null,
+        updatedAt: '2026-12-10T00:00:00.000Z',
+      }),
+    ]
+    const tieRanked = filterAndRankCredentials(tieItems, { query: 'beta' })
+    expect(tieRanked.items.map((c) => c.slug)).toEqual(['b-used', 'a-newer'])
+  })
+
+  it('credentialToolset 单一权限矩阵与 supportsKiokuRun 宿主判定一致', () => {
+    expect(
+      credentialToolset({
+        allowedRealms: [],
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      }),
+    ).toEqual({ list: false, save: false, reveal: false })
+
+    expect(
+      credentialToolset({
+        allowedRealms: ['work'],
+        canWrite: true,
+        canResolveCredentials: false,
+        canRevealCredentials: false,
+      }),
+    ).toEqual({ list: false, save: false, reveal: false })
+
+    expect(
+      credentialToolset({
+        allowedRealms: ['work'],
+        canWrite: false,
+        canResolveCredentials: true,
+        canRevealCredentials: false,
+      }),
+    ).toEqual({ list: true, save: false, reveal: false })
+
+    expect(
+      credentialToolset({
+        allowedRealms: ['work'],
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: false,
+      }),
+    ).toEqual({ list: true, save: true, reveal: false })
+
+    expect(
+      credentialToolset({
+        allowedRealms: null,
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      }),
+    ).toEqual({ list: true, save: true, reveal: true })
+
+    expect(supportsKiokuRun('claudecode')).toBe(true)
+    expect(supportsKiokuRun('hob')).toBe(false)
+  })
+
+  it('secretScrubber 严守最短 8 字符门槛、长串优先替换与 15 分钟 TTL 过期', () => {
+    const t0 = 1_700_000_000_000
+    recordScrubSecrets(['short7!', 'super-secret-pass', 'postgres://u:super-secret-pass@h/db'], t0)
+
+    const scrubbed = scrubTurnText(
+      'short=short7! dsn=postgres://u:super-secret-pass@h/db pass=super-secret-pass',
+      t0 + 1_000,
+    )
+    expect(scrubbed).toContain('short=short7!')
+    expect(scrubbed).toBe(`short=short7! dsn=${SCRUB_REPLACEMENT} pass=${SCRUB_REPLACEMENT}`)
+
+    // 过期后不再替换
+    const afterTtl = scrubTurnText('pass=super-secret-pass', t0 + SCRUB_TTL_MS + 1)
+    expect(afterTtl).toBe('pass=super-secret-pass')
+  })
+
+  it('revealRateLimit 限制单密钥 10 分钟 20 次并按密钥隔离', () => {
+    const t0 = 1_700_000_000_000
+    for (let i = 0; i < REVEAL_RATE_MAX_CALLS; i++) {
+      expect(checkAndConsumeRevealRateLimit('key-a', t0 + i * 100).allowed).toBe(true)
+    }
+    const blocked = checkAndConsumeRevealRateLimit('key-a', t0 + 5_000)
+    expect(blocked.allowed).toBe(false)
+    if (!blocked.allowed) expect(blocked.retryAfterSeconds).toBeGreaterThan(0)
+
+    // 其他密钥不受影响
+    expect(checkAndConsumeRevealRateLimit('key-b', t0 + 5_000).allowed).toBe(true)
+
+    // 窗口滑过后自动恢复
+    expect(checkAndConsumeRevealRateLimit('key-a', t0 + REVEAL_RATE_WINDOW_MS + 1).allowed).toBe(
+      true,
+    )
+  })
+})

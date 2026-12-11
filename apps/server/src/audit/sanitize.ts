@@ -30,7 +30,17 @@ const AUDIT_META_ALLOWLIST: Record<AuditAction, readonly string[]> = {
     'requestedSlugs',
     'reason',
   ],
-  'credential.reveal': ['credentialId', 'scope', 'field', 'fieldNames'],
+  'credential.reveal': [
+    'credentialId',
+    'scope',
+    'field',
+    'fieldNames',
+    'fields',
+    'purpose',
+    'requestId',
+    'source',
+    'reason',
+  ],
   'credential.create': ['fieldCount', 'fieldNames', 'allowedRealms'],
   'credential.update': [
     'changedFields',

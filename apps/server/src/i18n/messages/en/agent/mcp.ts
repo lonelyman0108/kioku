@@ -98,18 +98,35 @@ export const enAgentMcpMessages = {
   'agent.mcp.browse.truncated': 'Results truncated; add filters to narrow the list.',
 
   'agent.mcp.cred.empty': 'No available credentials.',
+  'agent.mcp.cred.emptyFiltered':
+    'No matching credentials found; call kioku_list_credentials with no arguments to browse the full catalog.',
   'agent.mcp.cred.heading': '## Available Credentials (Metadata Only)',
   'agent.mcp.cred.realmsBadge': ' [realms: {realms}]',
   'agent.mcp.cred.tagsBadge': ' [tags: {tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
+  'agent.mcp.cred.urisLine': '  - URLs: {uris}',
+  'agent.mcp.cred.usernameLine': '  - Username: `{username}`',
   'agent.mcp.cred.secret': 'secret',
   'agent.mcp.cred.plain': 'plain',
   'agent.mcp.cred.primarySuffix': ', default',
   'agent.mcp.cred.fieldItem': '`{name}` ({level}{primary})',
   'agent.mcp.cred.availableFields': '  - Available fields: {fields}',
   'agent.mcp.cred.defaultField': '  - Default field: `{field}`',
+  'agent.mcp.cred.truncated':
+    'Showing first {shown} of {total} matching credentials; pass url, query, or a higher limit to narrow results.',
   'agent.mcp.cred.tip':
     'Tip: all credential values are encrypted; run commands with `kioku run -e VAR=<slug> -- <command>` (default field) or `kioku run -e VAR=<slug>#<field> -- <command>` (named field; unknown fields fail immediately).',
+  'agent.mcp.cred.tipRevealSuffix':
+    'For browser login or interactive prompts, call kioku_reveal_credential(slug, fields, purpose) on demand and never echo plaintext.',
+  'agent.mcp.cred.tipRevealOnly':
+    'Tip: all credential values are encrypted; for browser login or interactive prompts, call kioku_reveal_credential(slug, fields, purpose) on demand and never echo plaintext.',
+  'agent.mcp.cred.savedCreated':
+    'Created managed credential `{slug}` ({label}), updatedAt: {updatedAt}.',
+  'agent.mcp.cred.savedUpdated':
+    'Updated managed credential `{slug}` ({label}), updatedAt: {updatedAt}.',
+  'agent.mcp.cred.revealHeading':
+    '## Credential Plaintext: `{slug}` (never write into memories or repeat in replies)',
+  'agent.mcp.cred.revealFieldLine': '- `{field}`: {value}',
 
   'agent.mcp.patch.kind':
     'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
@@ -241,5 +258,39 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
 
   'agent.mcp.tool.listCredentials.desc':
-    'List credential slugs, tags, available field names (marked plain/secret), allowed realms, and descriptions accessible to this access key (metadata only; never returns values)',
+    'Search or list managed credential metadata accessible to this access key (slug, label, URLs, username, tags, field names, allowed realms; never returns secret values). Prefer passing only url or query; fall back to no arguments to scan the full catalog',
+  'agent.mcp.tool.listCredentials.url':
+    'Match by URL, domain, or IP:port (e.g. https://panel.example.com or 192.0.2.20:5432)',
+  'agent.mcp.tool.listCredentials.query':
+    'Keyword search across slug, label, URLs, username, description, and tags',
+  'agent.mcp.tool.listCredentials.limit': 'Max items to return (default 50, max 200)',
+
+  'agent.mcp.tool.saveCredentials.desc':
+    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets, confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential',
+  'agent.mcp.tool.saveCredentials.label':
+    'Display name (e.g. "Home NAS Admin", "GitHub Release Token")',
+  'agent.mcp.tool.saveCredentials.url':
+    'Optional login URL, endpoint, or host:port (newline-separated for multiple; indexed as plain)',
+  'agent.mcp.tool.saveCredentials.username':
+    'Optional username or account identifier (indexed as plain)',
+  'agent.mcp.tool.saveCredentials.secret':
+    'Primary secret value (password, token, key, or multiline text; stored encrypted)',
+  'agent.mcp.tool.saveCredentials.fields':
+    'Optional extra key-value fields (secret by default; cannot duplicate url, username, or the primary field)',
+  'agent.mcp.tool.saveCredentials.description': 'Optional usage description',
+  'agent.mcp.tool.saveCredentials.realms':
+    'Optional allowed realms (defaults to key scope when omitted)',
+  'agent.mcp.tool.saveCredentials.tags': 'Optional tags for discovery',
+  'agent.mcp.tool.saveCredentials.slug':
+    'Optional credential slug (auto-generated on create if omitted; required when updating)',
+  'agent.mcp.tool.saveCredentials.expectedUpdatedAt':
+    'Optional optimistic-lock timestamp (updatedAt from list or 409 conflict summary) when updating',
+
+  'agent.mcp.tool.revealCredentials.desc':
+    'Reveal specific plaintext fields of a single credential on demand (always audited and rate-limited). Use only for browser login, interactive prompts, or shell-less assistants; prefer kioku run for CLI tasks. Never repeat plaintext in replies or memories',
+  'agent.mcp.tool.revealCredentials.slug': 'Target credential slug (from kioku_list_credentials)',
+  'agent.mcp.tool.revealCredentials.fields':
+    'Optional field names to reveal (max 8; defaults to the primary field when omitted)',
+  'agent.mcp.tool.revealCredentials.purpose':
+    'Required brief reason for revealing this credential (recorded in audit logs)',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

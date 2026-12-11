@@ -152,6 +152,17 @@ export const zhCNApiMessages = {
   'cred.labelRequired': '新建凭据必须提供名称',
   'cred.fieldNotFound': '凭据 {slug} 不存在字段 {field}',
   'cred.notFoundOrForbidden': '凭据不存在或当前密钥无权访问：{identifier}',
+  'cred.duplicateTopLevelField': '附加字段 {field} 与顶层参数重复，请改由顶层参数填写',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 时间戳',
+  'cred.slugRequiredForUpdate': '传入 expected_updated_at 更新既有凭据时必须提供 slug',
+  'cred.conflictVersion': '凭据 {slug} 已被修改，请核对最新摘要后传入最新 updatedAt 重试',
+  'cred.conflictSlug':
+    '凭据标识 {slug} 已存在；若要更新，请核对摘要后带 slug 与 expected_updated_at 重试',
+  'cred.conflictHostUsername':
+    '同一主机与用户名已存在凭据 {slug}；若要更新，请核对摘要后带该 slug 与 expected_updated_at 重试',
+  'cred.noRevealPermission': '该访问密钥未开启凭据明文直读权限',
+  'cred.revealPurposeRequired': '读取凭据明文必须填写简短用途说明（purpose）',
+  'cred.revealRateLimited': '读取凭据明文过于频繁，请于 {seconds} 秒后重试',
 
   'settings.providerIdRequired': '复用已保存密钥时须指定渠道标识',
   'settings.embeddingNotConfigured': '尚未配置或启用嵌入模型',

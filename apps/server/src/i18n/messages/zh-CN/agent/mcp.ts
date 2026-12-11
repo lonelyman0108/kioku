@@ -93,18 +93,32 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.browse.truncated': '结果已截断，可加筛选条件进一步缩小范围。',
 
   'agent.mcp.cred.empty': '无可用凭据。',
+  'agent.mcp.cred.emptyFiltered':
+    '未找到匹配的凭据；可去掉筛选条件空参调用 kioku_list_credentials 查看全量目录。',
   'agent.mcp.cred.heading': '## 可用凭据清单（仅元数据）',
   'agent.mcp.cred.realmsBadge': ' [场域: {realms}]',
   'agent.mcp.cred.tagsBadge': ' [标签: {tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
+  'agent.mcp.cred.urisLine': '  - 网址：{uris}',
+  'agent.mcp.cred.usernameLine': '  - 用户名：`{username}`',
   'agent.mcp.cred.secret': '机密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，默认',
   'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
   'agent.mcp.cred.availableFields': '  - 可用字段：{fields}',
   'agent.mcp.cred.defaultField': '  - 默认字段：`{field}`',
+  'agent.mcp.cred.truncated':
+    '共匹配 {total} 条，已展示前 {shown} 条；可传入 url、query 或增大 limit 缩小范围。',
   'agent.mcp.cred.tip':
     '提示：全部字段值均加密托管；执行命令时可用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错）。',
+  'agent.mcp.cred.tipRevealSuffix':
+    '浏览器登录或交互认证可按需调 kioku_reveal_credential(slug, fields, purpose)，绝不在回复中复述明文。',
+  'agent.mcp.cred.tipRevealOnly':
+    '提示：全部字段值均加密托管；浏览器登录或交互认证可按需调 kioku_reveal_credential(slug, fields, purpose)，绝不在回复中复述明文。',
+  'agent.mcp.cred.savedCreated': '已新建托管凭据 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.savedUpdated': '已更新托管凭据 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.revealHeading': '## 凭据明文：`{slug}`（严禁写入记忆或在回复中复述）',
+  'agent.mcp.cred.revealFieldLine': '- `{field}`: {value}',
 
   'agent.mcp.patch.kind':
     '局部补丁方式：replace（精确替换片段）、insert_under_heading（插入到二级小节末）、append（文末追加）',
@@ -220,5 +234,33 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出当前访问密钥允许使用的凭据标识、标签、可用字段名（含明文/机密标注）、允许场域与说明（仅元数据，绝不返回任何字段值）',
+    '检索或列出当前访问密钥允许使用的托管凭据元数据（含 slug、名称、网址、用户名、标签、字段名与允许场域，绝不返回机密值）。单次建议只传 url 或 query 之一；未命中时可空参全列兜底',
+  'agent.mcp.tool.listCredentials.url':
+    '按网址、域名或 IP:端口精确/父域匹配（如 https://panel.example.com 或 192.0.2.20:5432）',
+  'agent.mcp.tool.listCredentials.query': '按服务名、简称、slug、用户名、网址或标签分词检索',
+  'agent.mcp.tool.listCredentials.limit': '最多返回条数，默认 50，上限 200',
+
+  'agent.mcp.tool.saveCredentials.desc':
+    '加密保存或更新一条托管凭据。用户发来或部署生成的账密/令牌应直接调用此工具入库，回复仅一句告知且绝不复述明文。新建遇同 slug 或同可见 (host, username) 会返回 409 与既有非密摘要；更新既有条目时须传 slug 与 expected_updated_at',
+  'agent.mcp.tool.saveCredentials.label':
+    '凭据显示名称（如「家庭 NAS 管理员」「GitHub 发布令牌」）',
+  'agent.mcp.tool.saveCredentials.url':
+    '可选：服务登录网址、接口地址或主机:端口（多条换行分隔，自动标为明文索引）',
+  'agent.mcp.tool.saveCredentials.username': '可选：登录用户名或账号（自动标为明文索引）',
+  'agent.mcp.tool.saveCredentials.secret': '主秘密值（密码、API Token、密钥或多行文本，加密存储）',
+  'agent.mcp.tool.saveCredentials.fields':
+    '可选：附加键值对字段（默认机密；字段名不能与 url、username 或主字段重复）',
+  'agent.mcp.tool.saveCredentials.description': '可选：补充用途说明',
+  'agent.mcp.tool.saveCredentials.realms': '可选：适用场域列表（不传时沿用密钥默认场域）',
+  'agent.mcp.tool.saveCredentials.tags': '可选：检索标签列表',
+  'agent.mcp.tool.saveCredentials.slug': '可选：指定凭据标识（新建省略时自动生成；更新时必填）',
+  'agent.mcp.tool.saveCredentials.expectedUpdatedAt':
+    '可选：更新既有凭据时的乐观锁时间戳（取自列表或 409 冲突摘要中的 updatedAt）',
+
+  'agent.mcp.tool.revealCredentials.desc':
+    '按需读取单条托管凭据的指定字段明文（每次必录安全审计并受限频保护）。仅用于浏览器自动登录、交互表单或无命令行场景；命令行任务仍优先用 kioku run 盲注。绝不在回复或记忆中复述明文',
+  'agent.mcp.tool.revealCredentials.slug': '目标凭据标识（来自 kioku_list_credentials）',
+  'agent.mcp.tool.revealCredentials.fields':
+    '可选：要读取的字段名数组（最多 8 个；省略则仅读默认主字段）',
+  'agent.mcp.tool.revealCredentials.purpose': '必填：本次读取用途的简短说明（写入安全审计日志）',
 } as const

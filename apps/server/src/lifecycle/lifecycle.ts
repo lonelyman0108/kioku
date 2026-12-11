@@ -4,8 +4,10 @@ import {
   type LifecycleEventRequest,
   type LifecycleProject,
   type Locale,
+  type RuntimeFamily,
 } from '@kioku/contracts'
 
+import { credentialToolset, supportsKiokuRun } from '../credential/toolset'
 import { t } from '../i18n'
 
 // 兼顾慢速嵌入长尾与各客户端 prompt.submit 4–5 秒总超时，留出回退全文检索余量
@@ -23,8 +25,11 @@ export const HOST_CONTEXT_LIMIT: Record<string, number> = {
 export const CONTEXT_RESERVE = 2_000
 
 export interface GuidanceOptions {
+  allowedRealms?: readonly string[] | null | undefined
   canResolveCredentials?: boolean | undefined
+  canRevealCredentials?: boolean | undefined
   canWrite?: boolean | undefined
+  runtimeFamily?: RuntimeFamily | undefined
 }
 
 export function getGuidance(
@@ -32,23 +37,38 @@ export function getGuidance(
   options: GuidanceOptions = {},
 ): string {
   const canWrite = options.canWrite ?? true
-  const canResolveCredentials = options.canResolveCredentials ?? true
+  const tools = credentialToolset({
+    allowedRealms: options.allowedRealms !== undefined ? options.allowedRealms : null,
+    canWrite,
+    canResolveCredentials: options.canResolveCredentials ?? true,
+    canRevealCredentials: options.canRevealCredentials ?? false,
+  })
+  const supportsCli = supportsKiokuRun(options.runtimeFamily)
   const parts = [t(locale, 'agent.recall.guidanceBase')]
   if (canWrite) {
     parts.push(t(locale, 'agent.recall.guidanceWrite'))
-    parts.push(
-      t(
-        locale,
-        canResolveCredentials
-          ? 'agent.recall.guidanceCredentials'
-          : 'agent.recall.guidanceNoPlaintextSecret',
-      ),
-    )
   } else {
     parts.push(t(locale, 'agent.recall.guidanceReadHistory'))
-    if (canResolveCredentials) {
-      parts.push(t(locale, 'agent.recall.guidanceCredentialsReadOnly'))
+  }
+
+  if (tools.list) {
+    const credSegments = [
+      t(
+        locale,
+        tools.save
+          ? 'agent.recall.guidanceCredentials'
+          : 'agent.recall.guidanceCredentialsReadOnly',
+      ),
+    ]
+    if (supportsCli) {
+      credSegments.push(t(locale, 'agent.recall.guidanceCredentialsCli'))
     }
+    if (tools.reveal) {
+      credSegments.push(t(locale, 'agent.recall.guidanceCredentialsReveal'))
+    }
+    parts.push(credSegments.join(locale === 'en' ? ' ' : ''))
+  } else if (canWrite) {
+    parts.push(t(locale, 'agent.recall.guidanceNoPlaintextSecret'))
   }
   return parts.join('\n')
 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 
 import { requireKey } from '../auth/middleware'
 import type { CredentialService } from '../credential/service'
+import { credentialToolset } from '../credential/toolset'
 import { clientAddress } from '../http/clientIp'
 import type { AppEnv, Deps, KeyPrincipal } from '../http/env'
 import { recordMcpToolResult, requestIdOf } from '../http/logger'
@@ -11,7 +12,6 @@ import type { EntryService } from '../memory/service'
 
 const MAX_INSPECT_BYTES = 64 * 1024
 const WRITE_ONLY_TOOLS = new Set(['kioku_create', 'kioku_update', 'kioku_delete'])
-const CREDENTIAL_ONLY_TOOLS = new Set(['kioku_list_credentials'])
 
 interface PreHandlerRpcError {
   tool: string
@@ -22,7 +22,10 @@ interface PreHandlerRpcError {
 
 function isPermissionDeniedTool(key: KeyPrincipal, tool: string): boolean {
   if (!key.canWrite && WRITE_ONLY_TOOLS.has(tool)) return true
-  if (!key.canResolveCredentials && CREDENTIAL_ONLY_TOOLS.has(tool)) return true
+  const credTools = credentialToolset(key)
+  if (tool === 'kioku_list_credentials' && !credTools.list) return true
+  if (tool === 'kioku_save_credential' && !credTools.save) return true
+  if (tool === 'kioku_reveal_credential' && !credTools.reveal) return true
   return false
 }
 
@@ -228,6 +231,10 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       c.req.raw,
       localeOf(c),
       {
+        requestMeta: {
+          clientIp: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+        },
         onToolDone: (info) => {
           reportedToolCalls += 1
           recordMcpToolResult(c, info)

@@ -1,6 +1,7 @@
 import { normalizeProjectSlug, type TurnEndEvent } from '@kioku/contracts'
 import { and, count, eq, sql } from 'drizzle-orm'
 
+import { scrubTurnText } from '../credential/secretScrubber'
 import type { Db, Tx } from '../db/client'
 import { turnBuffer } from '../db/schema'
 import type { Deps, KeyPrincipal } from '../http/env'
@@ -131,14 +132,17 @@ export async function bufferTurn(
     }
 
     const recalledShortIds = peekPendingRecalledShortIds(recallTarget)
+    // turnHash 按原文计算以保持重启去重一致；入库文本则用全局短 TTL LRU 回洗已知凭据明文
+    const scrubbedUser = scrubTurnText(input.user)
+    const scrubbedReply = scrubTurnText(input.reply)
     await tx.insert(turnBuffer).values({
       keyId: key.keyId,
       deviceKey,
       projectSlug,
       sessionId,
       turnHash,
-      userText: input.user,
-      replyText: input.reply,
+      userText: scrubbedUser,
+      replyText: scrubbedReply,
       recalledShortIds,
     })
     const countInBucket = await trimBucket(tx, deviceKey, projectSlug, sessionId)

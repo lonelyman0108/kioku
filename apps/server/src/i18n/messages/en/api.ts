@@ -173,6 +173,21 @@ export const enApiMessages = {
   'cred.labelRequired': 'A display name is required when creating a credential',
   'cred.fieldNotFound': 'Credential "{slug}" does not have field "{field}"',
   'cred.notFoundOrForbidden': 'Credential not found or inaccessible to this key: {identifier}',
+  'cred.duplicateTopLevelField':
+    'Extra field "{field}" duplicates a top-level argument; pass it at top level instead',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at must be a valid ISO timestamp',
+  'cred.slugRequiredForUpdate':
+    'slug is required when updating an existing credential with expected_updated_at',
+  'cred.conflictVersion':
+    'Credential "{slug}" has changed; review the latest summary and retry with its current updatedAt',
+  'cred.conflictSlug':
+    'Credential "{slug}" already exists; to update it, confirm the summary and retry with slug and expected_updated_at',
+  'cred.conflictHostUsername':
+    'A credential "{slug}" already exists for this host and username; to update it, retry with that slug and expected_updated_at',
+  'cred.noRevealPermission':
+    'This access key does not have direct plaintext credential reveal permission',
+  'cred.revealPurposeRequired': 'A brief purpose is required when revealing credential plaintext',
+  'cred.revealRateLimited': 'Credential reveal rate limit exceeded; retry after {seconds}s',
 
   'settings.providerIdRequired': 'Provider ID is required when reusing a saved key',
   'settings.embeddingNotConfigured': 'Embedding model is not configured or enabled',

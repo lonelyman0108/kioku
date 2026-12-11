@@ -95,18 +95,32 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.browse.truncated': '結果已截斷，可加上篩選條件進一步縮小範圍。',
 
   'agent.mcp.cred.empty': '無可用憑證。',
+  'agent.mcp.cred.emptyFiltered':
+    '未找到符合的憑證；可移除篩選條件並空參呼叫 kioku_list_credentials 檢視全量目錄。',
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
   'agent.mcp.cred.tagsBadge': ' [標籤：{tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
+  'agent.mcp.cred.urisLine': '  - 網址：{uris}',
+  'agent.mcp.cred.usernameLine': '  - 使用者名稱：`{username}`',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，預設',
   'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
   'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
   'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
+  'agent.mcp.cred.truncated':
+    '共符合 {total} 條，已顯示前 {shown} 條；可傳入 url、query 或增大 limit 縮小範圍。',
   'agent.mcp.cred.tip':
     '提示：全部欄位值均加密託管；執行命令時可用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯）。',
+  'agent.mcp.cred.tipRevealSuffix':
+    '瀏覽器登入或互動驗證可按需呼叫 kioku_reveal_credential(slug, fields, purpose)，絕不在回覆中複述明文。',
+  'agent.mcp.cred.tipRevealOnly':
+    '提示：全部欄位值均加密託管；瀏覽器登入或互動驗證可按需呼叫 kioku_reveal_credential(slug, fields, purpose)，絕不在回覆中複述明文。',
+  'agent.mcp.cred.savedCreated': '已新建託管憑證 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.savedUpdated': '已更新託管憑證 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.revealHeading': '## 憑證明文：`{slug}`（嚴禁寫入記憶或在回覆中複述）',
+  'agent.mcp.cred.revealFieldLine': '- `{field}`: {value}',
 
   'agent.mcp.patch.kind':
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
@@ -222,5 +236,33 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出目前存取金鑰允許使用的憑證識別碼、標籤、可用欄位名稱（含明文/機密標註）、允許場域與說明（僅中繼資料，絕不回傳任何欄位值）',
+    '檢索或列出目前存取金鑰允許使用的託管憑證中繼資料（含 slug、名稱、網址、使用者名稱、標籤、欄位名稱與允許場域，絕不回傳機密值）。單次建議只傳 url 或 query 之一；未命中時可空參全列兜底',
+  'agent.mcp.tool.listCredentials.url':
+    '依網址、網域或 IP:連接埠精確/父域比對（如 https://panel.example.com 或 192.0.2.20:5432）',
+  'agent.mcp.tool.listCredentials.query': '依服務名稱、簡稱、slug、使用者名稱、網址或標籤分詞檢索',
+  'agent.mcp.tool.listCredentials.limit': '最多回傳條數，預設 50，上限 200',
+
+  'agent.mcp.tool.saveCredentials.desc':
+    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at',
+  'agent.mcp.tool.saveCredentials.label':
+    '憑證顯示名稱（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
+  'agent.mcp.tool.saveCredentials.url':
+    '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引）',
+  'agent.mcp.tool.saveCredentials.username': '選填：登入使用者名稱或帳號（自動標為明文索引）',
+  'agent.mcp.tool.saveCredentials.secret': '主秘密值（密碼、API Token、金鑰或多行文字，加密儲存）',
+  'agent.mcp.tool.saveCredentials.fields':
+    '選填：附加鍵值對欄位（預設機密；欄位名稱不可與 url、username 或主欄位重複）',
+  'agent.mcp.tool.saveCredentials.description': '選填：補充用途說明',
+  'agent.mcp.tool.saveCredentials.realms': '選填：適用場域清單（不傳時沿用金鑰預設場域）',
+  'agent.mcp.tool.saveCredentials.tags': '選填：檢索標籤清單',
+  'agent.mcp.tool.saveCredentials.slug': '選填：指定憑證識別碼（新建省略時自動產生；更新時必填）',
+  'agent.mcp.tool.saveCredentials.expectedUpdatedAt':
+    '選填：更新既有憑證時的樂觀鎖時間戳（取自清單或 409 衝突摘要中的 updatedAt）',
+
+  'agent.mcp.tool.revealCredentials.desc':
+    '按需讀取單條託管憑證的指定欄位明文（每次必錄安全稽核並受限頻保護）。僅用於瀏覽器自動登入、互動表單或無命令列場景；命令列任務仍優先用 kioku run 盲注。絕不在回覆或記憶中複述明文',
+  'agent.mcp.tool.revealCredentials.slug': '目標憑證識別碼（來自 kioku_list_credentials）',
+  'agent.mcp.tool.revealCredentials.fields':
+    '選填：要讀取的欄位名稱陣列（最多 8 個；省略則僅讀預設主欄位）',
+  'agent.mcp.tool.revealCredentials.purpose': '必填：本次讀取用途的簡短說明（寫入安全稽核日誌）',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

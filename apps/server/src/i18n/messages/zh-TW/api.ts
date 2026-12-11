@@ -155,6 +155,17 @@ export const zhTWApiMessages = {
   'cred.labelRequired': '新增憑證必須提供名稱',
   'cred.fieldNotFound': '憑證 {slug} 不存在欄位 {field}',
   'cred.notFoundOrForbidden': '憑證不存在或目前金鑰無權存取：{identifier}',
+  'cred.duplicateTopLevelField': '附加欄位 {field} 與頂層參數重複，請改由頂層參數填寫',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 時間戳',
+  'cred.slugRequiredForUpdate': '傳入 expected_updated_at 更新既有憑證時必須提供 slug',
+  'cred.conflictVersion': '憑證 {slug} 已被修改，請核對最新摘要後傳入最新 updatedAt 重試',
+  'cred.conflictSlug':
+    '憑證識別碼 {slug} 已存在；若要更新，請核對摘要後帶 slug 與 expected_updated_at 重試',
+  'cred.conflictHostUsername':
+    '相同主機與使用者名稱已存在憑證 {slug}；若要更新，請核對摘要後帶該 slug 與 expected_updated_at 重試',
+  'cred.noRevealPermission': '此存取金鑰未開啟憑證明文直讀權限',
+  'cred.revealPurposeRequired': '讀取憑證明文必須填寫簡短用途說明（purpose）',
+  'cred.revealRateLimited': '讀取憑證明文過於頻繁，請於 {seconds} 秒後重試',
 
   'settings.providerIdRequired': '沿用已儲存金鑰時須指定通道識別碼',
   'settings.embeddingNotConfigured': '尚未設定或啟用嵌入模型',

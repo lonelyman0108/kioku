@@ -14,6 +14,8 @@ import { generateApiKey } from '../auth/keys'
 import { hashPassword } from '../auth/password'
 import { createSession, SESSION_COOKIE } from '../auth/session'
 import { resetLoginLimitsForTest } from '../auth/rateLimit'
+import { resetRevealRateLimitForTest } from '../credential/revealRateLimit'
+import { resetSecretScrubberForTest } from '../credential/secretScrubber'
 import type { Keyring, MasterKey } from '../crypto/keyring'
 import { connect, type Database, type Db, type Tx } from '../db/client'
 import { runMigrations } from '../db/migrate'
@@ -46,6 +48,8 @@ export async function openTestDatabase(): Promise<Database> {
 
 export async function resetDatabase(database: Database): Promise<void> {
   resetLoginLimitsForTest()
+  resetRevealRateLimitForTest()
+  resetSecretScrubberForTest()
   resetRecentTurnHashCacheForTest()
   clearAllPendingRecalledShortIdsForTest()
   await database.db.execute(

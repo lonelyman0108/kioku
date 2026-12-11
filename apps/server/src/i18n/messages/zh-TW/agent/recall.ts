@@ -10,11 +10,13 @@ export const zhTWAgentRecallMessages = {
     '- 主對話糾偏與雙鏈：先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary，歷史查 kioku_history；參照寫裸 [[m-xxxxxx]]（自動解標題，勿抄標題到 |...，僅補語境寫 |語境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- 憑證：禁明文寫秘密；需要憑證時用 kioku_list_credentials 查詢，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
+    '- 憑證：禁明文寫秘密；存 kioku_save_credential，查 kioku_list_credentials。',
+  'agent.recall.guidanceCredentialsReadOnly':
+    '- 憑證：查 kioku_list_credentials（優先單傳 url/query，未中空參全列）。',
+  'agent.recall.guidanceCredentialsCli': '`kioku run -e VAR=<識別碼> -- <命令>`',
+  'agent.recall.guidanceCredentialsReveal': '網頁登入用 kioku_reveal_credential（勿複述明文）。',
   'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在記憶中明文寫入密碼、權杖或金鑰。',
   'agent.recall.guidanceReadHistory': '- 查歷史：查看記憶的變更紀錄或歷史版本用 kioku_history。',
-  'agent.recall.guidanceCredentialsReadOnly':
-    '- 憑證：kioku_list_credentials 查識別碼，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
 
   'agent.recall.bootPriorityBanner':
     '> 按場景優先順序由高到低排列：若更具體的專案、環境或場域約定與後文更通用規則衝突，以更具體場景為準。',

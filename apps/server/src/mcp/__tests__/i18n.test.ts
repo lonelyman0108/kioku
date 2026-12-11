@@ -32,6 +32,8 @@ const EXPECTED_TOOL_NAMES = [
   'kioku_update',
   'kioku_delete',
   'kioku_list_credentials',
+  'kioku_save_credential',
+  'kioku_reveal_credential',
 ]
 
 function makeKey(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
@@ -46,7 +48,7 @@ function makeKey(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
     focusRealms: overrides.focusRealms !== undefined ? overrides.focusRealms : ['work'],
     canWrite: overrides.canWrite ?? true,
     canResolveCredentials: overrides.canResolveCredentials ?? true,
-    canRevealCredentials: overrides.canRevealCredentials ?? false,
+    canRevealCredentials: overrides.canRevealCredentials ?? true,
   }
 }
 
@@ -166,7 +168,7 @@ describe('MCP 三语本地化支持', () => {
       )
       expect(init.status).toBe(200)
       const initResult = init.body.result as { instructions?: string }
-      expect(initResult.instructions).toBe(getGuidance(locale))
+      expect(initResult.instructions).toBe(getGuidance(locale, { canRevealCredentials: true }))
 
       const listed = await callMcp('tools/list', {}, locale)
       expect(listed.status).toBe(200)
@@ -439,7 +441,12 @@ describe('MCP 三语本地化支持', () => {
     const cases = [
       {
         label: '可写但无凭据权限',
-        key: makeKey({ canWrite: true, canResolveCredentials: false, runtimeFamily: 'hob' }),
+        key: makeKey({
+          canWrite: true,
+          canResolveCredentials: false,
+          canRevealCredentials: false,
+          runtimeFamily: 'hob',
+        }),
         expectedTools: [
           'kioku_boot',
           'kioku_search',
@@ -450,11 +457,20 @@ describe('MCP 三语本地化支持', () => {
           'kioku_update',
           'kioku_delete',
         ],
-        forbiddenCalls: ['kioku_list_credentials'],
+        forbiddenCalls: [
+          'kioku_list_credentials',
+          'kioku_save_credential',
+          'kioku_reveal_credential',
+        ],
       },
       {
-        label: '只读但有凭据权限',
-        key: makeKey({ canWrite: false, canResolveCredentials: true, runtimeFamily: 'hob' }),
+        label: '只读但有凭据权限（无直读）',
+        key: makeKey({
+          canWrite: false,
+          canResolveCredentials: true,
+          canRevealCredentials: false,
+          runtimeFamily: 'hob',
+        }),
         expectedTools: [
           'kioku_boot',
           'kioku_search',
@@ -463,20 +479,66 @@ describe('MCP 三语本地化支持', () => {
           'kioku_browse',
           'kioku_list_credentials',
         ],
-        forbiddenCalls: ['kioku_create', 'kioku_update', 'kioku_delete'],
+        forbiddenCalls: [
+          'kioku_create',
+          'kioku_update',
+          'kioku_delete',
+          'kioku_save_credential',
+          'kioku_reveal_credential',
+        ],
       },
       {
         label: '只读且无凭据权限',
-        key: makeKey({ canWrite: false, canResolveCredentials: false, runtimeFamily: 'hob' }),
+        key: makeKey({
+          canWrite: false,
+          canResolveCredentials: false,
+          canRevealCredentials: false,
+          runtimeFamily: 'hob',
+        }),
         expectedTools: ['kioku_boot', 'kioku_search', 'kioku_get', 'kioku_history', 'kioku_browse'],
-        forbiddenCalls: ['kioku_create', 'kioku_update', 'kioku_delete', 'kioku_list_credentials'],
+        forbiddenCalls: [
+          'kioku_create',
+          'kioku_update',
+          'kioku_delete',
+          'kioku_list_credentials',
+          'kioku_save_credential',
+          'kioku_reveal_credential',
+        ],
+      },
+      {
+        label: '仅通用场域密钥（allowedRealms=[]）',
+        key: makeKey({
+          allowedRealms: [],
+          canWrite: true,
+          canResolveCredentials: true,
+          canRevealCredentials: true,
+          runtimeFamily: 'claudecode',
+        }),
+        expectedTools: [
+          'kioku_boot',
+          'kioku_search',
+          'kioku_get',
+          'kioku_history',
+          'kioku_browse',
+          'kioku_create',
+          'kioku_update',
+          'kioku_delete',
+        ],
+        forbiddenCalls: [
+          'kioku_list_credentials',
+          'kioku_save_credential',
+          'kioku_reveal_credential',
+        ],
       },
     ] as const
 
     for (const tc of cases) {
       const expectedGuidance = getGuidance('en', {
+        allowedRealms: tc.key.allowedRealms,
         canWrite: tc.key.canWrite,
         canResolveCredentials: tc.key.canResolveCredentials,
+        canRevealCredentials: tc.key.canRevealCredentials,
+        runtimeFamily: tc.key.runtimeFamily,
       })
 
       const init = await callMcp(
