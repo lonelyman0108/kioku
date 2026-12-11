@@ -449,6 +449,7 @@ export function formatCredentialMetadataList(
     } else {
       lines.push(t(locale, 'agent.mcp.cred.defaultField', { field: item.primaryField }))
     }
+    lines.push(t(locale, 'agent.mcp.cred.updatedAtLine', { updatedAt: item.updatedAt }))
   }
   if (options.truncated && options.total !== undefined) {
     lines.push(
@@ -459,9 +460,10 @@ export function formatCredentialMetadataList(
   const supportsCli = options.supportsCli ?? true
   const canReveal = options.canReveal ?? false
   if (supportsCli && canReveal) {
+    const sep = locale === 'en' ? ' ' : ''
     lines.push(
       '',
-      `${t(locale, 'agent.mcp.cred.tip')} ${t(locale, 'agent.mcp.cred.tipRevealSuffix')}`,
+      `${t(locale, 'agent.mcp.cred.tip')}${sep}${t(locale, 'agent.mcp.cred.tipRevealSuffix')}`,
     )
   } else if (!supportsCli && canReveal) {
     lines.push('', t(locale, 'agent.mcp.cred.tipRevealOnly'))

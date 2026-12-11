@@ -6,7 +6,7 @@ import { encryptSecret } from '../../crypto/envelope'
 import { encryptionKey } from '../../crypto/keyring'
 import { credentialAad } from '../../crypto/rotation'
 import { formatCredentialMetadataList } from '../../mcp/format'
-import { deriveCredentialIndex } from '../payload'
+import { deriveCredentialIndex, stripUrlUserinfo, urlHasEmbeddedCredentials } from '../payload'
 import { openCredentialPayload, prepareCredentialWrite } from '../service'
 
 function makeMasterKey() {
@@ -285,5 +285,27 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(capped.uris[0]).toBe('https://s0.example.com')
     expect(capped.uris[7]).toBe('https://s7.example.com')
     expect(capped.username).toBe('username line2')
+
+    // 即使明文字段被误填了含口令的 DSN 或带 userinfo 的 URL，deriveCredentialIndex 仍剥离口令绝不落明文索引
+    expect(urlHasEmbeddedCredentials('postgres://app:SecretPass123@db.example.com:5432/app')).toBe(
+      true,
+    )
+    expect(urlHasEmbeddedCredentials('https://user:p@ss#1@panel.example.com/admin')).toBe(true)
+    expect(urlHasEmbeddedCredentials('https://medium.com/@alice')).toBe(false)
+    expect(urlHasEmbeddedCredentials('https://panel.example.com/admin')).toBe(false)
+    expect(stripUrlUserinfo('postgres://app:SecretPass123@db.example.com:5432/app')).toBe(
+      'postgres://db.example.com:5432/app',
+    )
+    expect(stripUrlUserinfo('https://medium.com/@alice')).toBe('https://medium.com/@alice')
+
+    const strippedIndex = deriveCredentialIndex([{ name: 'url', secret: false }], {
+      url: 'postgres://app:LeakMeNot99@db.example.com:5432/prod\nhttps://u:HiddenPass@portal.example.com/login',
+    })
+    expect(strippedIndex.uris).toEqual([
+      'postgres://db.example.com:5432/prod',
+      'https://portal.example.com/login',
+    ])
+    expect(JSON.stringify(strippedIndex)).not.toContain('LeakMeNot99')
+    expect(JSON.stringify(strippedIndex)).not.toContain('HiddenPass')
   })
 })

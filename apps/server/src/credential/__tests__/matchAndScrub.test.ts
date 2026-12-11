@@ -140,6 +140,8 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
     expect(matchQueryTier('alpha', items[2]!)).toBe(2)
     expect(matchQueryTier('alpha', items[1]!)).toBe(3)
     expect(matchQueryTier('alpha', items[0]!)).toBe(4)
+    // 单字符词元不因 label.startsWith 误判为 Tier 2
+    expect(matchQueryTier('a', items[2]!)).toBe(4)
 
     const ranked = filterAndRankCredentials(items, { query: 'alpha', limit: 3 })
     expect(ranked.total).toBe(4)
@@ -229,6 +231,37 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
     // 过期后不再替换
     const afterTtl = scrubTurnText('pass=super-secret-pass', t0 + SCRUB_TTL_MS + 1)
     expect(afterTtl).toBe('pass=super-secret-pass')
+
+    // 多行私钥（CRLF/LF 互换、单行 key body 跳过 PEM 头尾）、JSON 转义与 URL 编码变体均回洗
+    const pemBegin = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+    const pemEnd = ['-----END', 'PRIVATE KEY-----'].join(' ')
+    const pemKey = [
+      pemBegin,
+      'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj',
+      'K9xLmNpQrStUvWxYz0123456789abcdef',
+      pemEnd,
+    ].join('\n')
+    const specialSecret = 'P@ss"word/with+space&q=1'
+    recordScrubSecrets([pemKey, specialSecret], t0)
+
+    // CRLF 整串与单独一行 body 均脱敏，PEM 公共头尾不被误洗
+    const crlfPem = pemKey.replace(/\n/g, '\r\n')
+    expect(scrubTurnText(`key:\r\n${crlfPem}`, t0 + 1_000)).toBe(`key:\r\n${SCRUB_REPLACEMENT}`)
+    const singleLine = scrubTurnText(
+      `header=${pemBegin} line=K9xLmNpQrStUvWxYz0123456789abcdef`,
+      t0 + 1_000,
+    )
+    expect(singleLine).toContain(pemBegin)
+    expect(singleLine).not.toContain('K9xLmNpQrStUvWxYz0123456789abcdef')
+    expect(singleLine).toContain(SCRUB_REPLACEMENT)
+
+    // JSON 转义与 URL 编码变体均脱敏
+    const jsonEscaped = JSON.stringify(specialSecret).slice(1, -1)
+    const urlEncoded = encodeURIComponent(specialSecret)
+    const encodedTurn = scrubTurnText(`json="${jsonEscaped}" url=${urlEncoded}`, t0 + 1_000)
+    expect(encodedTurn).not.toContain(jsonEscaped)
+    expect(encodedTurn).not.toContain(urlEncoded)
+    expect(encodedTurn).toBe(`json="${SCRUB_REPLACEMENT}" url=${SCRUB_REPLACEMENT}`)
   })
 
   it('revealRateLimit 限制单密钥 10 分钟 20 次并按密钥隔离', () => {

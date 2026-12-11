@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 
+import { keyAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { requireKey } from '../auth/middleware'
 import type { CredentialService } from '../credential/service'
 import { credentialToolset } from '../credential/toolset'
@@ -267,6 +269,8 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       for (const err of errors) {
         recordMcpToolResult(c, { tool: err.tool, isError: true, errorStatus: err.status })
         if (err.denied) {
+          const ip = clientAddress(c, trustedProxies)
+          const reqId = requestIdOf(c)
           deps.logger?.audit({
             action: 'access.denied',
             category: 'auth',
@@ -274,8 +278,8 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
             actorType: 'key',
             actorId: key.keyId,
             actorKeyPrefix: key.prefix,
-            ip: clientAddress(c, trustedProxies),
-            reqId: requestIdOf(c),
+            ip,
+            reqId,
             meta: {
               protocol: 'mcp',
               mcpTool: err.tool,
@@ -283,6 +287,26 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
               ...(err.code !== undefined ? { rpcCode: err.code } : {}),
             },
           })
+          if (err.tool === 'kioku_reveal_credential') {
+            const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
+            await audit.recordFailOpen(
+              {
+                ...keyAuditActor(key, ip, reqId),
+                category: 'credential',
+                action: 'credential.reveal',
+                outcome: 'denied',
+                targetType: 'credential',
+                targetId: null,
+                meta: {
+                  scope: 'mcp',
+                  source: 'mcp_reveal',
+                  requestId: reqId ?? undefined,
+                  reason: 'no_reveal_permission',
+                },
+              },
+              { rateLimitKey: `${key.keyId}:credential.reveal` },
+            )
+          }
         }
       }
     }

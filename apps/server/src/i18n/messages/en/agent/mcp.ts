@@ -112,6 +112,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.cred.fieldItem': '`{name}` ({level}{primary})',
   'agent.mcp.cred.availableFields': '  - Available fields: {fields}',
   'agent.mcp.cred.defaultField': '  - Default field: `{field}`',
+  'agent.mcp.cred.updatedAtLine': '  - Updated: `{updatedAt}`',
   'agent.mcp.cred.truncated':
     'Showing first {shown} of {total} matching credentials; pass url, query, or a higher limit to narrow results.',
   'agent.mcp.cred.tip':
@@ -195,7 +196,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
 
   'agent.mcp.tool.create.desc':
-    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), and never write plaintext secrets or passwords',
+    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context); for service accounts record only host, port, role, and credential slug—never plaintext secrets or passwords',
   'agent.mcp.tool.create.title':
     'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
   'agent.mcp.tool.create.summary':
@@ -266,11 +267,11 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': 'Max items to return (default 50, max 200)',
 
   'agent.mcp.tool.saveCredentials.desc':
-    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets, confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential',
+    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets (for incidental .env/config secrets seen during troubleshooting, ask once before saving), confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential',
   'agent.mcp.tool.saveCredentials.label':
     'Display name (e.g. "Home NAS Admin", "GitHub Release Token")',
   'agent.mcp.tool.saveCredentials.url':
-    'Optional login URL, endpoint, or host:port (newline-separated for multiple; indexed as plain)',
+    'Optional login URL, endpoint, or host:port (newline-separated for multiple; indexed as plain; never include embedded credentials or password-bearing DSNs)',
   'agent.mcp.tool.saveCredentials.username':
     'Optional username or account identifier (indexed as plain)',
   'agent.mcp.tool.saveCredentials.secret':

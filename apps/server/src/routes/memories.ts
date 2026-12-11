@@ -97,7 +97,7 @@ const detailRoute = createRoute({
   method: 'get',
   path: '/console/entries/{shortId}',
   tags: ['console'],
-  summary: '读取单条记忆正文、双链与凭据占位符状态',
+  summary: '读取单条记忆正文与双链',
   request: { params: ShortIdParams },
   responses: { 200: jsonResponse('词条详情', EntryDetailResponse), ...errors },
 })

@@ -175,6 +175,10 @@ export const enApiMessages = {
   'cred.notFoundOrForbidden': 'Credential not found or inaccessible to this key: {identifier}',
   'cred.duplicateTopLevelField':
     'Extra field "{field}" duplicates a top-level argument; pass it at top level instead',
+  'cred.urlContainsCredentials':
+    'url is a plaintext index field and must not include embedded credentials or a password-bearing DSN; put the connection string or secret in secret/fields and pass only the credential-free URL or host in url',
+  'cred.conflictSummaryLine':
+    '- Existing summary: slug=`{slug}` | label={label} | uris={uris} | username={username} | updatedAt=`{updatedAt}`',
   'cred.invalidExpectedUpdatedAt': 'expected_updated_at must be a valid ISO timestamp',
   'cred.slugRequiredForUpdate':
     'slug is required when updating an existing credential with expected_updated_at',

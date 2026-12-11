@@ -32,7 +32,7 @@
 - **扁平短 ID 與雙向雙鏈。** 每條記憶皆由伺服器分配全域唯一、不可變的無歧義 Base30 短 ID（`m-xxxxxx`），無須預先規劃資料夾階層；正文使用 `[[m-xxxxxx]]` 建立雙鏈，召回時沿雙鏈進行一跳語境擴散。
 - **四維在場引擎（Presence Engine）。** 記憶直接標註 `envs`、`realms`、`projects`、`runtimes` 四維場景標籤：工作階段啟動時依目前終端環境自動去衝突編譯常駐記憶（全文常駐與目錄常駐各自獨立預算），並附上同裝置同專案的近期工作階段摘要；每輪召回融合 1024 維 pgvector 向量語意、PostgreSQL `kioku_zh` 中文分詞 BM25（未設定嵌入模型時自動降級為純全文檢索）、場景親和加減分與一跳雙鏈。
 - **伺服器端靜態硬邊界與輕量安全稽核。** 存取金鑰（`api_keys`）獨立限定 `allowed_realms`、讀寫與憑證取值權限，於檢索前由伺服器強制過濾，而非依賴提示詞約束；限定場域的金鑰存取憑證時嚴格執行失敗即拒絕（fail-closed）。高頻存取與排障日誌以結構化 JSON 輸出至標準輸出（`KIOKU_LOG_LEVEL`），高危憑證讀取、認證、存取金鑰、備份與模型設定變更同步留痕 90 天並可於管理介面唯讀回溯。
-- **密碼不進上下文。** 統一鍵值對託管憑證（單條支援最多 32 個命名欄位與可選標籤 `tags`）以 AES-256-GCM 信封加密獨立存放於 `credentials` 資料表；記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`（顯式 `#field` 嚴格比對，不靜默回退主值）；Agent 僅見中繼資料，執行指令時透過 `kioku run` 一次性原子注入子程序環境變數，並對標準輸出與標準錯誤進行遮罩去敏。
+- **獨立加密託管憑證。** 記憶與憑證徹底解耦——記憶正文僅以自然語言記錄服務位址、連接埠與角色（不再使用預留位置），秘密統一存入獨立鍵值對憑證庫 `credentials`（單條支援最多 32 個命名欄位、可選標籤 `tags` 與明文派生索引 `uris`/`username`，AES-256-GCM 信封加密）。Agent 透過 `kioku_list_credentials` 發現憑證、`kioku_save_credential` 加密入庫，命令列場景優先以 `kioku run` 原子注入子程序環境變數並對輸出遮罩去敏；網頁登入等場景可在明確授予 `can_reveal_credentials` 的金鑰上按需呼叫 `kioku_reveal_credential`（強制稽核與限頻，且落庫 `turn_buffer` 前自動回洗明文）。
 - **自動摘要與審閱式整理。** 解耦式多通道模型庫支援 `embedding` / `organize` / `fast` 三路功能選用、完整呼叫紀錄與即時費用估算。背景任務從 `turn.end` 提煉工作階段摘要，透過排程計畫或循序任務佇列執行增量整理（`Standard`）、規範整理（`Tidy`）與跨記憶整理（`Cross-Memory`），產出「提煉摘要、合併重複、標記過時、更新內容、規範精簡、補全雙鏈、調整常駐」七類待確認建議；不會靜默竄改記憶，於 **整理** 頁確認後依樂觀版本校驗寫入。
 - **極簡 3+1 管理介面、全域多語言與零外聯自託管。** 紙墨零圓角控制台僅設 **記憶 / 整理 / 憑證 / 設定** 四項主導覽，支援完整版本歷史比對與還原、JSON / Markdown 備份匯出（含可選口令加密憑證與[外部 Lore 遷移](docs/zh-TW/migrate-from-lore.md)）以及全端三語支援（`en`、`zh-CN`、`zh-TW`）；伺服器與 PostgreSQL 兩個容器，不向第三方請求字型與圖示。
 
@@ -70,9 +70,9 @@ npx @kioku-memory/cli
 | Oh My Pi | ● | ● | ● | 原生轉發\* |
 | 任意 MCP 用戶端 | — | — | — | MCP |
 
-\* `Hermes`、`OpenClaw`、`Hob` 與 `Oh My Pi` 於本機入口透過外掛原生轉發 `/v1/mcp` 的 9 個工具；其餘 8 個平台直接經由 MCP 接入。
+\* `Hermes`、`OpenClaw`、`Hob` 與 `Oh My Pi` 於本機入口透過外掛原生轉發 `/v1/mcp` 的至多 11 個工具；其餘 8 個平台直接經由 MCP 接入。
 
-執行需要憑證的指令時，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 於子程序中原子注入並自動對輸出遮罩去敏。各平台外掛與 `kioku` / `kioku run` 命令列維護於 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端點為 `/v1/mcp`（Streamable HTTP），提供 9 個工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`，完整 HTTP 契約見 `/v1/openapi.json`。
+執行需要憑證的指令時，使用 `kioku run -e VAR=<slug>[#<field>] -- <command>` 於子程序中原子注入並自動對輸出遮罩去敏。各平台外掛與 `kioku` / `kioku run` 命令列維護於 [kioku-plugins](https://github.com/lonelyman0108/kioku-plugins)；MCP 端點為 `/v1/mcp`（Streamable HTTP），依存取金鑰權限提供至多 11 個工具：`kioku_boot`、`kioku_search`、`kioku_get`、`kioku_history`、`kioku_browse`、`kioku_create`、`kioku_update`、`kioku_delete`、`kioku_list_credentials`、`kioku_save_credential` 及（可選開啟）`kioku_reveal_credential`，完整 HTTP 契約見 `/v1/openapi.json`。
 
 ## 多語言支援
 
@@ -88,7 +88,7 @@ Kioku 全端原生支援 **English（`en`）**、**简体中文（`zh-CN`）** �
 建議於初始化建立帳號後依引導一併設定：1024 維嵌入模型驅動語意檢索與查重關聯，對話模型驅動自動工作階段摘要、隨手記歸併與審閱式整理。暫未備妥時亦可先略過——常駐載入、中文全文檢索（`kioku_zh` BM25）、手動讀寫、版本歷史與託管憑證皆可直接使用；未設定對話模型期間的工作階段摘要不會記錄且無法追補，而稍後補配嵌入模型時會自動為既有記憶建立向量索引。
 
 **託管憑證的明文會進入 AI Agent 的上下文嗎？**
-不會。Agent 只能看到憑證中繼資料以及記憶正文裡的 `{{cred:<slug>}}` / `{{cred:<slug>#<field>}}` 預留位置。執行指令時由 `kioku run` 直接將明文注入子程序環境變數，並對標準輸出與標準錯誤中的明文自動遮罩去敏。
+預設不會。記憶正文不存放明文秘密或憑證預留位置，`kioku_list_credentials` 也只回傳中繼資料（`slug`、網址、使用者名稱、欄位名稱）。命令列執行時由 `kioku run` 直接將明文注入子程序環境變數並對標準輸出與標準錯誤去敏；僅對明確開啟 `can_reveal_credentials` 的主力金鑰，才允許網頁登入或無 shell 助手按需呼叫 `kioku_reveal_credential`（強制稽核與限頻），且已知明文在進入 `turn_buffer` 前會自動回洗。
 
 **Kioku 能否完全離線執行，且不依賴第三方靜態資源？**
 可以。Kioku 僅需兩個自託管容器，介面只使用系統字型堆疊與建置期打包的本機圖示，不向第三方請求字型或圖示 CDN；如需離線使用語意檢索或自動整理，於 **設定 › 模型庫** 指向本機 OpenAI 相容端點即可。

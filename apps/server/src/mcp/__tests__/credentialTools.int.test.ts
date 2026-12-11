@@ -102,7 +102,22 @@ describe.skipIf(!testDatabaseUrl)(
           ?.status,
       ).toBe(400)
 
-      // 2. 尝试撞不可见 slug -> 403，绝不返回 409 或任何不可见摘要
+      // 1b. 带嵌入式口令的 DSN 当作 url 传入直接报 400 url_contains_credentials，绝不落明文索引
+      const dsnUrlRes = await mcpRpc(app, workKey.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          label: 'Bad DSN URL',
+          url: 'postgres://app:NeverLeakDsnPass@db.example.com:5432/prod',
+          secret: 'NeverLeakDsnPass',
+        },
+      })
+      expect((dsnUrlRes.body.result as { isError?: boolean }).isError).toBe(true)
+      expect(
+        (dsnUrlRes.body.result as { structuredContent?: { status?: number; code?: string } })
+          .structuredContent,
+      ).toMatchObject({ status: 400, code: 'url_contains_credentials' })
+
+      // 2. 尝试撞不可见 slug -> 返回无详情 409，更新不可见 slug -> 返回 404，绝不泄露不可见摘要或枚举存在性
       const hiddenSlug = await mcpRpc(app, workKey.key, 'tools/call', {
         name: 'kioku_save_credential',
         arguments: {
@@ -116,8 +131,22 @@ describe.skipIf(!testDatabaseUrl)(
         structuredContent?: { status?: number; details?: unknown }
       }
       expect(hiddenSlugRes.isError).toBe(true)
-      expect(hiddenSlugRes.structuredContent?.status).toBe(403)
+      expect(hiddenSlugRes.structuredContent?.status).toBe(409)
       expect(hiddenSlugRes.structuredContent?.details).toBeUndefined()
+
+      const hiddenUpdate = await mcpRpc(app, workKey.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'personal-nas',
+          label: 'Probe Update',
+          secret: 'probe-test-val',
+          expected_updated_at: '2026-12-01T00:00:00.000Z',
+        },
+      })
+      expect(
+        (hiddenUpdate.body.result as { structuredContent?: { status?: number } }).structuredContent
+          ?.status,
+      ).toBe(404)
 
       // 3. 新建同 host+username 在 work 场域：因 personal 条目对 work 不可见，绝不误撞或泄露，直接成功并自动生成 slug
       const savedLogin = await mcpRpc(app, workKey.key, 'tools/call', {
@@ -156,6 +185,7 @@ describe.skipIf(!testDatabaseUrl)(
       })
       const conflictRes = hostConflict.body.result as {
         isError?: boolean
+        content?: { text: string }[]
         structuredContent?: {
           status?: number
           code?: string
@@ -167,6 +197,9 @@ describe.skipIf(!testDatabaseUrl)(
       expect(conflictRes.structuredContent?.code).toBe('credential_conflict')
       expect(conflictRes.structuredContent?.details?.existing?.slug).toBe('work-panel')
       expect(conflictRes.structuredContent?.details?.existing?.updatedAt).toBe(cred.updatedAt)
+      // 409 文本载荷本身也必须含非密摘要与 updatedAt，保障仅消费 text 的宿主也能完成更新
+      expect(conflictRes.content?.[0]?.text).toContain('work-panel')
+      expect(conflictRes.content?.[0]?.text).toContain(cred.updatedAt)
       expect(JSON.stringify(conflictRes)).not.toContain('work-panel-secret-999')
 
       // 5. 自动派生 slug 撞名（同 label、无 username 冲突）在事务外自动加随机后缀成功落库
@@ -201,13 +234,12 @@ describe.skipIf(!testDatabaseUrl)(
           ?.status,
       ).toBe(409)
 
+      // 6b. 仅传 secret（不传 url/username）更新 login 凭据：保留 kind=login、primaryField=password 与原有 url/username，且 resolve #password 拿到新密码
       const okUpdate = await mcpRpc(app, workKey.key, 'tools/call', {
         name: 'kioku_save_credential',
         arguments: {
           slug: 'work-panel',
           label: 'Work Panel Updated',
-          url: 'https://panel.example.com:5001/login',
-          username: 'admin',
           secret: 'work-panel-secret-next',
           expected_updated_at: cred.updatedAt,
         },
@@ -218,9 +250,31 @@ describe.skipIf(!testDatabaseUrl)(
       }
       expect(okUpdateRes.isError).toBeUndefined()
       expect(okUpdateRes.structuredContent?.created).toBe(false)
-      expect(okUpdateRes.structuredContent?.credential.label).toBe('Work Panel Updated')
+      const updatedCred = CredentialMeta.parse(okUpdateRes.structuredContent?.credential)
+      expect(updatedCred.label).toBe('Work Panel Updated')
+      expect(updatedCred.kind).toBe('login')
+      expect(updatedCred.primaryField).toBe('password')
+      expect(updatedCred.uris).toEqual(['https://panel.example.com:5001/login'])
+      expect(updatedCred.username).toBe('admin')
+      expect(updatedCred.fieldMeta.map((f) => f.name)).not.toContain('value')
 
-      // 7. kioku_list_credentials 按 url 检索仅返回匹配条目且含 uris/username、绝不含明文
+      const resolveUpdated = await app.request('/v1/credentials/resolve', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${workKey.key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          refs: [{ identifier: 'work-panel', field: 'password' }],
+        }),
+      })
+      expect(resolveUpdated.status).toBe(200)
+      const resolvedJson = (await resolveUpdated.json()) as {
+        values: Array<{ field: string; value: string }>
+      }
+      expect(resolvedJson.values[0]?.value).toBe('work-panel-secret-next')
+
+      // 7. kioku_list_credentials 按 url 检索仅返回匹配条目且含 uris/username/updatedAt、绝不含明文
       const listedByUrl = await mcpRpc(app, workKey.key, 'tools/call', {
         name: 'kioku_list_credentials',
         arguments: { url: 'panel.example.com:5001' },
@@ -233,15 +287,19 @@ describe.skipIf(!testDatabaseUrl)(
       expect(listRes.structuredContent.items[0]?.slug).toBe('work-panel')
       expect(listRes.content[0]?.text).toContain('https://panel.example.com:5001/login')
       expect(listRes.content[0]?.text).toContain('admin')
+      expect(listRes.content[0]?.text).toContain(updatedCred.updatedAt)
       expect(JSON.stringify(listRes)).not.toContain('work-panel-secret')
       expect(JSON.stringify(listRes)).not.toContain('personal-nas')
 
-      // 8. 审计日志记录了 create 与 update 的 credential.upsert
+      // 8. 审计日志记录了 create 与 update 的 credential.upsert（含 source='mcp_save'）
       const upsertAudits = await database.db
         .select()
         .from(auditLogs)
         .where(eq(auditLogs.action, 'credential.upsert'))
       expect(upsertAudits).toHaveLength(3)
+      expect(
+        upsertAudits.every((row) => (row.meta as { source?: string })?.source === 'mcp_save'),
+      ).toBe(true)
     })
 
     it('kioku_reveal_credential 权限门控、无 structuredContent、复用 resolveForKey 更新 last_used_at、记审计与 20 次限频', async () => {
@@ -327,14 +385,20 @@ describe.skipIf(!testDatabaseUrl)(
         .where(eq(credentials.slug, 'portal-admin'))
       expect(credRow?.lastUsedAt).not.toBeNull()
 
-      // 审计日志包含 purpose / source / fields
-      const [revealAudit] = await database.db
+      // 审计日志同时记录了前序无权直读拒绝（no_reveal_permission）与本次成功直读（含 purpose / source / fields）
+      const revealAudits = await database.db
         .select()
         .from(auditLogs)
         .where(eq(auditLogs.action, 'credential.reveal'))
-      expect(revealAudit?.outcome).toBe('ok')
-      expect(revealAudit?.targetId).toBe('portal-admin')
-      expect(revealAudit?.meta).toMatchObject({
+      const deniedRevealAudit = revealAudits.find((row) => row.outcome === 'denied')
+      expect(deniedRevealAudit?.meta).toMatchObject({
+        scope: 'mcp',
+        source: 'mcp_reveal',
+        reason: 'no_reveal_permission',
+      })
+      const okRevealAudit = revealAudits.find((row) => row.outcome === 'ok')
+      expect(okRevealAudit?.targetId).toBe('portal-admin')
+      expect(okRevealAudit?.meta).toMatchObject({
         scope: 'mcp',
         source: 'mcp_reveal',
         fields: ['password'],

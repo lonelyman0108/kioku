@@ -48,7 +48,7 @@ const AUDIT_META_ALLOWLIST: Record<AuditAction, readonly string[]> = {
     'prevAllowedRealms',
     'nextAllowedRealms',
   ],
-  'credential.upsert': ['mode', 'secretValueChanged', 'allowedRealms', 'reason'],
+  'credential.upsert': ['mode', 'secretValueChanged', 'allowedRealms', 'source', 'reason'],
   'credential.delete': ['credentialId', 'allowedRealms'],
   'auth.login': ['trustedDevice', 'userAgent'],
   'auth.session_revoke': ['selfRevoke', 'revokedClientAddress'],

@@ -19,6 +19,7 @@ import {
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import { extractNormalizedHosts } from './match'
+import { urlHasEmbeddedCredentials } from './payload'
 
 export interface SaveCredentialByKeyInput {
   slug?: string | undefined
@@ -37,6 +38,10 @@ export interface NormalizedSaveCredential {
   explicitSlug: string | null
   label: string
   description: string | null
+  url: string | undefined
+  username: string | undefined
+  secret: string
+  extraFields: Array<[string, string]>
   kind: CredentialKind
   primaryField: string
   fields: Record<string, string>
@@ -131,17 +136,35 @@ export function normalizeSaveCredentialInput(
   }
 
   const url = input.url?.trim() || undefined
+  if (url && urlHasEmbeddedCredentials(url)) {
+    throw new MemoryError(400, t(locale, 'cred.urlContainsCredentials'), 'url_contains_credentials')
+  }
   const username = input.username?.trim() || undefined
   const description = input.description?.trim() || null
   if (description && description.length > CREDENTIAL_DESCRIPTION_MAX) {
     throw new MemoryError(400, t(locale, 'http.invalidRequest'))
   }
 
+  let expectedUpdatedAtMs: number | null = null
+  if (input.expectedUpdatedAt !== undefined) {
+    const parsedMs = Date.parse(input.expectedUpdatedAt)
+    if (Number.isNaN(parsedMs)) {
+      throw new MemoryError(400, t(locale, 'cred.invalidExpectedUpdatedAt'))
+    }
+    expectedUpdatedAtMs = parsedMs
+    if (!explicitSlug) {
+      throw new MemoryError(400, t(locale, 'cred.slugRequiredForUpdate'))
+    }
+  }
+
+  const isUpdate = expectedUpdatedAtMs !== null
   const isLogin = Boolean(url || username)
   const kind: CredentialKind = isLogin ? 'login' : 'secret'
   const primaryField = isLogin ? 'password' : 'value'
 
-  const reservedNames = new Set(['url', 'username', primaryField])
+  const reservedNames = isUpdate
+    ? new Set([...(url ? ['url'] : []), ...(username ? ['username'] : [])])
+    : new Set(['url', 'username', primaryField])
   const extraFields: Array<[string, string]> = []
   if (input.fields) {
     for (const [rawKey, rawVal] of Object.entries(input.fields)) {
@@ -202,18 +225,6 @@ export function normalizeSaveCredentialInput(
   const realms = validateSceneSlugs(input.realms, locale)
   const tags = validateSceneSlugs(input.tags, locale) ?? []
 
-  let expectedUpdatedAtMs: number | null = null
-  if (input.expectedUpdatedAt !== undefined) {
-    const parsedMs = Date.parse(input.expectedUpdatedAt)
-    if (Number.isNaN(parsedMs)) {
-      throw new MemoryError(400, t(locale, 'cred.invalidExpectedUpdatedAt'))
-    }
-    expectedUpdatedAtMs = parsedMs
-    if (!explicitSlug) {
-      throw new MemoryError(400, t(locale, 'cred.slugRequiredForUpdate'))
-    }
-  }
-
   const normalizedHosts = url ? extractNormalizedHosts(url.split(/\r?\n/)) : []
   const normalizedUsername = username ? username.trim().toLowerCase() : null
 
@@ -221,6 +232,10 @@ export function normalizeSaveCredentialInput(
     explicitSlug,
     label,
     description,
+    url,
+    username,
+    secret: secretParsed.data,
+    extraFields,
     kind,
     primaryField,
     fields,
@@ -231,5 +246,82 @@ export function normalizeSaveCredentialInput(
     normalizedHosts,
     normalizedUsername,
     secretValues,
+  }
+}
+
+// 更新既有凭据时继承原有 kind、primaryField 与 fieldMeta，将新秘密写入原有主字段，避免仅改密码时破坏模板与字段名
+export function buildSaveUpdateForExisting(
+  existing: {
+    kind: CredentialKind
+    primaryField: string
+    fieldMeta: readonly CredentialFieldMeta[]
+  },
+  input: NormalizedSaveCredential,
+  locale: Locale = DEFAULT_LOCALE,
+): {
+  kind: CredentialKind
+  primaryField: string
+  fields: Record<string, string>
+  fieldMeta: CredentialFieldMeta[]
+} {
+  const existingPrimary = existing.primaryField
+  if (input.url && existingPrimary === 'url') {
+    throw new MemoryError(
+      400,
+      t(locale, 'cred.duplicateTopLevelField', { field: 'url' }),
+      'duplicate_field',
+    )
+  }
+  if (input.username && existingPrimary === 'username') {
+    throw new MemoryError(
+      400,
+      t(locale, 'cred.duplicateTopLevelField', { field: 'username' }),
+      'duplicate_field',
+    )
+  }
+
+  const fields: Record<string, string> = {
+    [existingPrimary]: input.secret,
+  }
+  const metaMap = new Map<string, CredentialFieldMeta>()
+  for (const item of existing.fieldMeta) {
+    metaMap.set(item.name, item)
+  }
+  if (!metaMap.has(existingPrimary)) {
+    metaMap.set(existingPrimary, { name: existingPrimary, secret: true })
+  }
+
+  if (input.url) {
+    fields.url = input.url
+    if (!metaMap.has('url')) {
+      metaMap.set('url', { name: 'url', secret: false })
+    }
+  }
+  if (input.username) {
+    fields.username = input.username
+    if (!metaMap.has('username')) {
+      metaMap.set('username', { name: 'username', secret: false })
+    }
+  }
+
+  for (const [name, value] of input.extraFields) {
+    if (name === existingPrimary) {
+      throw new MemoryError(
+        400,
+        t(locale, 'cred.duplicateTopLevelField', { field: name }),
+        'duplicate_field',
+      )
+    }
+    fields[name] = value
+    if (!metaMap.has(name)) {
+      metaMap.set(name, { name, secret: true })
+    }
+  }
+
+  return {
+    kind: existing.kind,
+    primaryField: existingPrimary,
+    fields,
+    fieldMeta: [...metaMap.values()],
   }
 }

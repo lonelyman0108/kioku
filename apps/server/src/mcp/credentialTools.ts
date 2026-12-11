@@ -207,6 +207,7 @@ export function registerCredentialTools(
                   mode: res.created ? 'create' : 'update',
                   secretValueChanged: true,
                   allowedRealms: res.credential.allowedRealms,
+                  source: 'mcp_save',
                 },
               }),
           )
@@ -257,28 +258,6 @@ export function registerCredentialTools(
           const purpose = sanitizeAuditPurpose(args.purpose)
           if (!purpose) {
             throw new MemoryError(400, t(locale, 'cred.revealPurposeRequired'))
-          }
-
-          if (!key.canResolveCredentials || !key.canRevealCredentials) {
-            await audit.recordFailOpen(
-              {
-                ...actor,
-                category: 'credential',
-                action: 'credential.reveal',
-                outcome: 'denied',
-                targetType: 'credential',
-                targetId: slug,
-                meta: {
-                  scope: 'mcp',
-                  source: 'mcp_reveal',
-                  purpose,
-                  requestId: reqId ?? undefined,
-                  reason: 'no_reveal_permission',
-                },
-              },
-              { rateLimitKey: `${key.keyId}:credential.reveal` },
-            )
-            throw new MemoryError(403, t(locale, 'cred.noRevealPermission'))
           }
 
           const dedupedFields: string[] = []
@@ -348,7 +327,7 @@ export function registerCredentialTools(
             })
             const auditedFields = fieldPairs.map((pair) => pair.field)
 
-            await audit.recordFailOpen({
+            await audit.recordStrict({
               ...actor,
               category: 'credential',
               action: 'credential.reveal',

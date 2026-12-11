@@ -111,6 +111,7 @@ export const zhCNCredentialsMessages = {
   'credentials.read.showAll': '全部显示',
   'credentials.read.hideAll': '全部隐藏',
   'credentials.read.hiddenAria': '已隐藏',
+  'credentials.read.encryptedPlainHint': '已加密保存，点击显示查看',
   'credentials.read.auxRailAria': '凭据辅助信息',
 
   'credentials.form.editTitle': '编辑凭据 · {slug}',

@@ -113,6 +113,7 @@ export const zhTWCredentialsMessages = {
   'credentials.read.showAll': '全部顯示',
   'credentials.read.hideAll': '全部隱藏',
   'credentials.read.hiddenAria': '已隱藏',
+  'credentials.read.encryptedPlainHint': '已加密儲存，點擊顯示檢視',
   'credentials.read.auxRailAria': '憑證輔助資訊',
 
   'credentials.form.editTitle': '編輯憑證 · {slug}',

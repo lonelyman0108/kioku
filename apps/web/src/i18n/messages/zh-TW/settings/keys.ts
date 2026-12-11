@@ -113,7 +113,8 @@ export const zhTWSettingsKeysMessages = {
     '關閉後僅可檢索記憶，不寫入新記憶，也不自動記錄工作階段摘要。',
   'settings.keys.modal.canResolveCredsLabel': '允許解析託管憑證',
   'settings.keys.modal.canResolveCredsHelpBefore': '開啟後可透過',
-  'settings.keys.modal.canResolveCredsHelpAfter': '解析允許場域內的託管憑證。',
+  'settings.keys.modal.canResolveCredsHelpAfter':
+    '解析允許場域內的託管憑證，並開放助手查詢憑證目錄與儲存憑證。',
   'settings.keys.modal.credGenericLocked':
     '目前為「僅通用記憶」，憑證解析與明文直讀已自動關閉；如需存取憑證，請選擇「不限場域」或限定具體場域。',
   'settings.keys.modal.canRevealCredsLabel': '允許助手直讀憑證明文',

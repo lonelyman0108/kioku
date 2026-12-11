@@ -87,7 +87,13 @@ const ACTION_ICONS: Record<AuditAction, string> = {
   'settings.models_update': icons.sliders,
 }
 
-export function auditActionLabel(action: string): string {
+export function auditActionLabel(action: string, meta?: Record<string, unknown> | null): string {
+  if (action === 'credential.reveal' && meta?.source === 'mcp_reveal') {
+    return t('settings.audit.action.credential.revealMcp')
+  }
+  if (action === 'credential.upsert' && meta?.source === 'mcp_save') {
+    return t('settings.audit.action.credential.upsertMcp')
+  }
   if (!Object.hasOwn(ACTION_LABEL_KEYS, action)) return action
   return t(ACTION_LABEL_KEYS[action as AuditAction])
 }
@@ -192,6 +198,7 @@ function formatTransferStats(
 function formatDeniedReason(reason: string | null): string | null {
   if (!reason) return null
   if (reason === 'no_resolve_permission') return t('settings.audit.meta.reasonNoResolvePerm')
+  if (reason === 'no_reveal_permission') return t('settings.audit.meta.reasonNoRevealPerm')
   if (reason === 'realm_forbidden') return t('settings.audit.meta.reasonRealmForbidden')
   if (reason === 'forbidden') return t('settings.audit.meta.reasonForbidden')
   if (reason === 'invalid_current_password') return t('settings.audit.meta.reasonInvalidPassword')
@@ -225,9 +232,15 @@ export function formatAuditSummary(item: AuditLogItem): string | null {
       break
     }
     case 'credential.reveal': {
+      const reason = formatDeniedReason(asString(meta.reason))
+      if (reason) parts.push(reason)
+      const fields = asStringArray(meta.fields)
       const field = asString(meta.field)
-      if (field) parts.push(t('settings.audit.meta.revealField', { field }))
+      if (fields.length) parts.push(formatFieldNames(fields))
+      else if (field) parts.push(t('settings.audit.meta.revealField', { field }))
       else if (meta.scope === 'all') parts.push(t('settings.audit.meta.revealAll'))
+      const purpose = asString(meta.purpose)
+      if (purpose) parts.push(t('settings.audit.meta.purpose', { purpose }))
       break
     }
     case 'credential.create': {

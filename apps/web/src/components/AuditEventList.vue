@@ -49,7 +49,7 @@ const rows = computed(() =>
   props.items.map((item) => ({
     item,
     icon: auditActionIcon(item.action),
-    label: auditActionLabel(item.action),
+    label: auditActionLabel(item.action, item.meta),
     badge: auditOutcomeBadge(item.outcome),
     actor: formatAuditActor(item),
     target: formatAuditTarget(item, { hideTarget: props.hideTarget }),

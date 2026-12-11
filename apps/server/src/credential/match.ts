@@ -129,7 +129,7 @@ export function matchQueryTier(query: string, cred: CredentialMeta): 1 | 2 | 3 |
     let tier: 1 | 2 | 3 | 4 | null = null
     if (slug === token) {
       tier = 1
-    } else if (label === token || label.startsWith(token)) {
+    } else if (label === token || (token.length >= 2 && label.startsWith(token))) {
       tier = 2
     } else if (
       uris.some((u) => u.includes(token)) ||
@@ -149,7 +149,7 @@ export function matchQueryTier(query: string, cred: CredentialMeta): 1 | 2 | 3 |
   }
 
   if (slug === full) return 1
-  if (label === full || label.startsWith(full)) return 2
+  if (label === full || (full.length >= 2 && label.startsWith(full))) return 2
   return bestTokenTier
 }
 

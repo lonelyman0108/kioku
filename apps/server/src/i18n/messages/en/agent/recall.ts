@@ -11,10 +11,11 @@ export const enAgentRecallMessages = {
     '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- Credentials: never write plaintext secrets in memories; save user-provided/deployed secrets via kioku_save_credential (ask at task end for incidental .env secrets) and find via kioku_list_credentials.',
+    '- Credentials: never write plaintext secrets in memories (record only service URL/host, port, role, and credential slug); save user-provided or deployed secrets via kioku_save_credential (ask at task end before saving incidental .env secrets) and find via kioku_list_credentials.',
   'agent.recall.guidanceCredentialsReadOnly':
     '- Credentials: find via kioku_list_credentials (prefer url or query; empty args lists all).',
-  'agent.recall.guidanceCredentialsCli': 'Use `kioku run -e VAR=<slug> -- <command>` for CLI.',
+  'agent.recall.guidanceCredentialsCli':
+    'Use `kioku run -e VAR=<slug> -- <command>` for CLI (add `#<field>` for named fields and optional `--purpose`).',
   'agent.recall.guidanceCredentialsReveal':
     'Use kioku_reveal_credential on demand for browser/interactive login (never echo plaintext).',
   'agent.recall.guidanceNoPlaintextSecret':

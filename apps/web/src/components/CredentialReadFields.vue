@@ -3,7 +3,7 @@ import type { CredentialFieldMeta, CredentialMeta } from '@kioku/contracts'
 import { computed } from 'vue'
 
 import { useCopy } from '../composables/useCopy'
-import { isSafeHttpUrl, selectReadDisplayFields } from '../credentials'
+import { isSafeHttpUrl, selectReadDisplayFields, stripDisplayUrlUserinfo } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import NoteLine from './ui/NoteLine.vue'
@@ -33,6 +33,9 @@ const emit = defineEmits<{
 const copy = useCopy()
 
 const readSplit = computed(() => selectReadDisplayFields(props.credential))
+const safeUris = computed(() =>
+  props.credential.uris.map((uri) => stripDisplayUrlUserinfo(uri)).filter(Boolean),
+)
 const maskedFields = computed(() => readSplit.value.maskedFields)
 const hasMultipleMaskedFields = computed(() => maskedFields.value.length > 1)
 const isFieldRevealed = (fieldName: string) => Object.hasOwn(props.revealedValues, fieldName)
@@ -55,7 +58,7 @@ async function copyPlainText(value: string) {
     <SectionHeading :title="ct('read.plainHeading')" :icon="icons.globe" />
 
     <div class="flex flex-col">
-      <div v-if="credential.uris.length" class="kv-clean-row is-align-top">
+      <div v-if="safeUris.length" class="kv-clean-row is-align-top">
         <div class="kv-label-col">
           <span class="kv-label-top">
             <span class="kv-plain-label">{{ ct('read.urlLabel') }}</span>
@@ -63,7 +66,7 @@ async function copyPlainText(value: string) {
         </div>
 
         <div class="kv-val-col kv-uri-stack">
-          <div v-for="uri in credential.uris" :key="uri" class="kv-uri-item">
+          <div v-for="uri in safeUris" :key="uri" class="kv-uri-item">
             <a
               v-if="isSafeHttpUrl(uri)"
               :href="uri"
@@ -154,7 +157,12 @@ async function copyPlainText(value: string) {
 
         <div class="kv-val-col">
           <span
-            v-if="!isFieldRevealed(field.name)"
+            v-if="!isFieldRevealed(field.name) && field.secret === false"
+            class="kv-val-plain-hint"
+            >{{ ct('read.encryptedPlainHint') }}</span
+          >
+          <span
+            v-else-if="!isFieldRevealed(field.name)"
             class="kv-val-mask"
             :aria-label="ct('read.hiddenAria')"
             >••••••••••••</span
@@ -274,6 +282,12 @@ async function copyPlainText(value: string) {
   letter-spacing: 0.16em;
   color: var(--ui-text-dimmed);
   user-select: none;
+}
+.kv-val-plain-hint {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ui-text-muted);
 }
 .kv-val-pre {
   padding: 6px 8px;

@@ -21,6 +21,7 @@ import {
   resolveVisibleCreateProblem,
   sameCredentialTags,
   selectReadDisplayFields,
+  stripDisplayUrlUserinfo,
   validateCredentialCreateForm,
   validateCredentialEditRows,
   validateSimplifiedCreateForm,
@@ -387,9 +388,22 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
   it('安全链接判定、列表副标题与阅读态明暗拆分符合预期', () => {
     expect(isSafeHttpUrl('https://panel.example.com:8443/login')).toBe(true)
     expect(isSafeHttpUrl('http://127.0.0.1:8080')).toBe(true)
+    expect(isSafeHttpUrl('https://user:secret@panel.example.com/login')).toBe(false)
     expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false)
     expect(isSafeHttpUrl('data:text/html,hi')).toBe(false)
     expect(isSafeHttpUrl('db.example.com:5432')).toBe(false)
+    expect(stripDisplayUrlUserinfo('postgres://app:LeakPass@db.example.com:5432/prod')).toBe(
+      'postgres://db.example.com:5432/prod',
+    )
+    expect(
+      formatCredentialListSubtitle({
+        username: 'app',
+        uris: ['postgres://app:LeakPass@db.example.com:5432/prod'],
+      }),
+    ).toEqual({
+      text: 'app · postgres://db.example.com:5432/prod',
+      title: 'app · postgres://db.example.com:5432/prod',
+    })
 
     expect(
       formatCredentialListSubtitle({

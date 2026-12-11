@@ -31,21 +31,69 @@ export interface EditableCredentialFieldRow {
 }
 
 const PLAIN_URI_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
+const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//
+
+// 前端展示兜底：即使旧数据中明文 uris 含 user:pass@，渲染与链接前一律剥离凭据段
+export function stripDisplayUrlUserinfo(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (SCHEME_PREFIX_RE.test(trimmed)) {
+    const schemeEnd = trimmed.indexOf('://') + 3
+    const slashIdx = trimmed.indexOf('/', schemeEnd)
+    const beforePath =
+      slashIdx === -1 ? trimmed.slice(schemeEnd) : trimmed.slice(schemeEnd, slashIdx)
+    const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
+    const lastAt = beforePath.lastIndexOf('@')
+    if (lastAt !== -1) {
+      const host = beforePath.slice(lastAt + 1)
+      if (!host || /[?#\s@]/.test(host)) return ''
+      return `${trimmed.slice(0, schemeEnd)}${host}${restPath}`
+    }
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.username || parsed.password) {
+        parsed.username = ''
+        parsed.password = ''
+        const serialized = parsed.toString()
+        return restPath === '' && serialized.endsWith('/') ? serialized.slice(0, -1) : serialized
+      }
+    } catch {
+      return trimmed
+    }
+    return trimmed
+  }
+  const slashIdx = trimmed.indexOf('/')
+  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
+  const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
+  const atIdx = hostPart.lastIndexOf('@')
+  if (atIdx !== -1) {
+    const host = hostPart.slice(atIdx + 1)
+    if (!host || /[?#\s@]/.test(host)) return ''
+    return `${host}${restPath}`
+  }
+  return trimmed
+}
 
 export function isSafeHttpUrl(raw: string): boolean {
   const trimmed = raw.trim()
   if (!trimmed) return false
   try {
     const parsed = new URL(trimmed)
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      Boolean(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    )
   } catch {
     return false
   }
 }
 
 export function formatCredentialUriPreview(uri: string): string {
-  const trimmed = uri.trim()
-  return trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || trimmed
+  const safe = stripDisplayUrlUserinfo(uri)
+  if (!safe) return ''
+  return safe.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || safe
 }
 
 export function formatCredentialListSubtitle(
@@ -57,10 +105,11 @@ export function formatCredentialListSubtitle(
     parts.push(cred.username.trim())
     fullParts.push(cred.username.trim())
   }
-  const firstUri = cred.uris[0]?.trim()
+  const safeUris = cred.uris.map((u) => stripDisplayUrlUserinfo(u)).filter(Boolean)
+  const firstUri = safeUris[0]
   if (firstUri) {
     parts.push(formatCredentialUriPreview(firstUri))
-    fullParts.push(cred.uris.join(', '))
+    fullParts.push(safeUris.join(', '))
   }
   if (!parts.length) return null
   return { text: parts.join(' · '), title: fullParts.join(' · ') }

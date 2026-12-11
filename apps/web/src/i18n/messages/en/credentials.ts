@@ -120,6 +120,7 @@ export const enCredentialsMessages = {
   'credentials.read.showAll': 'Show all',
   'credentials.read.hideAll': 'Hide all',
   'credentials.read.hiddenAria': 'Hidden',
+  'credentials.read.encryptedPlainHint': 'Stored encrypted; click Show to view',
   'credentials.read.auxRailAria': 'Credential details rail',
 
   'credentials.form.editTitle': 'Edit credential · {slug}',

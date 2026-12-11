@@ -153,6 +153,10 @@ export const zhCNApiMessages = {
   'cred.fieldNotFound': '凭据 {slug} 不存在字段 {field}',
   'cred.notFoundOrForbidden': '凭据不存在或当前密钥无权访问：{identifier}',
   'cred.duplicateTopLevelField': '附加字段 {field} 与顶层参数重复，请改由顶层参数填写',
+  'cred.urlContainsCredentials':
+    'url 字段为明文索引，不能包含嵌入式用户名或口令（含带密码的连接串 DSN）；请将完整连接串或口令放入 secret/fields，url 仅填写不含口令的网址或主机地址',
+  'cred.conflictSummaryLine':
+    '- 既有摘要：slug=`{slug}` | 名称={label} | 网址={uris} | 用户名={username} | updatedAt=`{updatedAt}`',
   'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 时间戳',
   'cred.slugRequiredForUpdate': '传入 expected_updated_at 更新既有凭据时必须提供 slug',
   'cred.conflictVersion': '凭据 {slug} 已被修改，请核对最新摘要后传入最新 updatedAt 重试',

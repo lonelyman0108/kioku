@@ -109,6 +109,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
   'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
   'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
+  'agent.mcp.cred.updatedAtLine': '  - 更新時間：`{updatedAt}`',
   'agent.mcp.cred.truncated':
     '共符合 {total} 條，已顯示前 {shown} 條；可傳入 url、query 或增大 limit 縮小範圍。',
   'agent.mcp.cred.tip':
@@ -179,7 +180,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），嚴禁寫入明文密碼或金鑰',
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]）；涉及服務帳號時僅記位址、連接埠、角色與憑證識別碼，嚴禁寫入明文密碼或金鑰',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
@@ -243,11 +244,11 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': '最多回傳條數，預設 50，上限 200',
 
   'agent.mcp.tool.saveCredentials.desc':
-    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at',
+    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at',
   'agent.mcp.tool.saveCredentials.label':
     '憑證顯示名稱（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
   'agent.mcp.tool.saveCredentials.url':
-    '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引）',
+    '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引；嚴禁帶嵌入式口令或含密碼的 DSN）',
   'agent.mcp.tool.saveCredentials.username': '選填：登入使用者名稱或帳號（自動標為明文索引）',
   'agent.mcp.tool.saveCredentials.secret': '主秘密值（密碼、API Token、金鑰或多行文字，加密儲存）',
   'agent.mcp.tool.saveCredentials.fields':

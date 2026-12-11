@@ -156,6 +156,10 @@ export const zhTWApiMessages = {
   'cred.fieldNotFound': '憑證 {slug} 不存在欄位 {field}',
   'cred.notFoundOrForbidden': '憑證不存在或目前金鑰無權存取：{identifier}',
   'cred.duplicateTopLevelField': '附加欄位 {field} 與頂層參數重複，請改由頂層參數填寫',
+  'cred.urlContainsCredentials':
+    'url 欄位為明文索引，不可包含嵌入式使用者名稱或口令（含帶密碼的連線字串 DSN）；請將完整連線字串或口令放入 secret/fields，url 僅填寫不含口令的網址或主機位址',
+  'cred.conflictSummaryLine':
+    '- 既有摘要：slug=`{slug}` | 名稱={label} | 網址={uris} | 使用者名稱={username} | updatedAt=`{updatedAt}`',
   'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 時間戳',
   'cred.slugRequiredForUpdate': '傳入 expected_updated_at 更新既有憑證時必須提供 slug',
   'cred.conflictVersion': '憑證 {slug} 已被修改，請核對最新摘要後傳入最新 updatedAt 重試',

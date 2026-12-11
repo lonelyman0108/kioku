@@ -163,6 +163,37 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(auditOutcomeBadge('ok')).toBeNull()
     expect(auditOutcomeBadge('denied')).toMatchObject({ toneClass: 'is-err' })
     expect(auditOutcomeBadge('error')).toMatchObject({ toneClass: 'is-warn' })
+
+    // MCP 来源的直读与保存按 meta.source 区分显示文案，并在摘要中展示字段、用途与拒绝原因
+    expect(auditActionLabel('credential.reveal', { source: 'mcp_reveal' })).toBe('助手直读凭据明文')
+    expect(auditActionLabel('credential.reveal', { scope: 'field' })).toBe('管理界面查看凭据明文')
+    expect(auditActionLabel('credential.upsert', { source: 'mcp_save' })).toBe('助手写入凭据')
+    expect(auditActionLabel('credential.upsert', { mode: 'create' })).toBe('命令行写入凭据')
+
+    const mcpRevealSummary = formatAuditSummary(
+      makeItem({
+        action: 'credential.reveal',
+        meta: {
+          source: 'mcp_reveal',
+          fields: ['password'],
+          purpose: 'browser login',
+        },
+      }),
+    )
+    expect(mcpRevealSummary).toContain('password')
+    expect(mcpRevealSummary).toContain('browser login')
+
+    const mcpRevealDeniedSummary = formatAuditSummary(
+      makeItem({
+        action: 'credential.reveal',
+        outcome: 'denied',
+        meta: {
+          source: 'mcp_reveal',
+          reason: 'no_reveal_permission',
+        },
+      }),
+    )
+    expect(mcpRevealDeniedSummary).toContain('直读')
   })
 
   it('主体格式化剥离内部 key: 前缀，摘要仅走白名单绝不透出未知 meta 键', () => {

@@ -11,7 +11,7 @@ export const zhCNAgentRecallMessages = {
     '- 凭据：禁明文写秘密；存 kioku_save_credential，查 kioku_list_credentials。',
   'agent.recall.guidanceCredentialsReadOnly':
     '- 凭据：查 kioku_list_credentials（优先单传 url/query，未中空参全列）。',
-  'agent.recall.guidanceCredentialsCli': '`kioku run -e VAR=<标识> -- <命令>`',
+  'agent.recall.guidanceCredentialsCli': '用 `kioku run -e VAR=<标识> -- <命令>`。',
   'agent.recall.guidanceCredentialsReveal': '网页登录用 kioku_reveal_credential（勿复述明文）。',
   'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在记忆中明文写入密码、令牌或密钥。',
   'agent.recall.guidanceReadHistory': '- 查历史：查看记忆的变更记录或历史版本用 kioku_history。',

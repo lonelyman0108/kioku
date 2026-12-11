@@ -46,9 +46,11 @@ import {
   type ResolveForKeyHooks,
 } from './resolve'
 import {
+  buildSaveUpdateForExisting,
   buildSlugAttempt,
   deriveBaseCredentialSlug,
   normalizeSaveCredentialInput,
+  type NormalizedSaveCredential,
   type SaveCredentialByKeyInput,
 } from './saveHelper'
 import { recordScrubSecrets } from './secretScrubber'
@@ -400,6 +402,62 @@ export class CredentialService {
     }
   }
 
+  private conflictMessageWithSummary(
+    baseMessage: string,
+    row: CredentialRow,
+    locale: Locale,
+  ): string {
+    const urisText = row.uris?.length ? row.uris.join(', ') : '—'
+    const usernameText = row.username ?? '—'
+    const summaryLine = t(locale, 'cred.conflictSummaryLine', {
+      slug: row.slug,
+      label: row.label,
+      uris: urisText,
+      username: usernameText,
+      updatedAt: row.updatedAt.toISOString(),
+    })
+    return `${baseMessage}\n${summaryLine}`
+  }
+
+  private async assertNoVisibleHostUsernameConflictInTx(
+    tx: Tx,
+    scope: AccessScope,
+    input: NormalizedSaveCredential,
+    locale: Locale,
+  ): Promise<void> {
+    if (input.normalizedHosts.length === 0 || !input.normalizedUsername) return
+    const sortedHosts = [...input.normalizedHosts].sort()
+    for (const host of sortedHosts) {
+      const lockKey = `kioku:cred_host_user:${host}:${input.normalizedUsername}`
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
+    }
+    const hostSet = new Set(sortedHosts)
+    const visibleSameUser = await tx
+      .select()
+      .from(credentials)
+      .where(
+        and(
+          credentialRealmConditionSql(scope),
+          sql`lower(btrim(${credentials.username})) = ${input.normalizedUsername}`,
+        ),
+      )
+    for (const row of visibleSameUser) {
+      const rowHosts = extractNormalizedHosts(row.uris ?? [])
+      if (rowHosts.some((host) => hostSet.has(host))) {
+        throw new MemoryError(
+          409,
+          this.conflictMessageWithSummary(
+            t(locale, 'cred.conflictHostUsername', { slug: row.slug }),
+            row,
+            locale,
+          ),
+          'credential_conflict',
+          { existing: this.conflictSummary(row) },
+        )
+      }
+    }
+  }
+
   private async insertSealedInTx(
     tx: Tx,
     now: Date,
@@ -587,7 +645,7 @@ export class CredentialService {
       this.validateKeyCredentialMutationScope(scope, locale)
     const input = normalizeSaveCredentialInput(rawInput, locale)
 
-    // 更新模式：按 slug 锁行，严守场域边界与 updatedAt 毫秒乐观锁
+    // 更新模式：按 slug 锁行，严守场域边界与 updatedAt 毫秒乐观锁；不存在与不可见场域统一 404 防枚举
     if (input.expectedUpdatedAtMs !== null) {
       const targetSlug = input.explicitSlug!
       const { result, emit } = await withTx(this.db, async (tx, now) => {
@@ -596,20 +654,28 @@ export class CredentialService {
           .from(credentials)
           .where(eq(credentials.slug, targetSlug))
           .for('update')
-        if (!existing) {
-          throw new MemoryError(404, t(locale, 'cred.notFound'))
+        if (!existing || (scope.kind === 'key' && !canAccessCredential(scope, existing))) {
+          throw new MemoryError(
+            404,
+            t(locale, 'cred.notFoundOrForbidden', { identifier: targetSlug }),
+          )
         }
         assertExistingMutable(existing)
 
         if (existing.updatedAt.getTime() !== input.expectedUpdatedAtMs) {
           throw new MemoryError(
             409,
-            t(locale, 'cred.conflictVersion', { slug: existing.slug }),
+            this.conflictMessageWithSummary(
+              t(locale, 'cred.conflictVersion', { slug: existing.slug }),
+              existing,
+              locale,
+            ),
             'credential_conflict',
             { existing: this.conflictSummary(existing) },
           )
         }
 
+        const updatePayload = buildSaveUpdateForExisting(existing, input, locale)
         const allowedRealmsOverride = this.resolveRealmsOverride(
           keyAllowedSet,
           assertRealmsWithinKey,
@@ -622,10 +688,10 @@ export class CredentialService {
           {
             label: input.label,
             ...(rawInput.description !== undefined ? { description: input.description } : {}),
-            kind: input.kind,
-            primaryField: input.primaryField,
-            fields: input.fields,
-            fieldMeta: input.fieldMeta,
+            kind: updatePayload.kind,
+            primaryField: updatePayload.primaryField,
+            fields: updatePayload.fields,
+            fieldMeta: updatePayload.fieldMeta,
             ...(rawInput.tags !== undefined ? { tags: input.tags } : {}),
           },
           allowedRealmsOverride,
@@ -640,37 +706,13 @@ export class CredentialService {
       return result
     }
 
-    // 新建模式：先校验场域，再在可见范围内查 (normalizedHost, username) 与 slug 冲突
+    // 新建模式：先校验场域，再在事务内加咨询锁校验 (normalizedHost, username) 与 slug 冲突
     const resolvedRealms = this.resolveRealmsForCreate(
       scope,
       keyAllowedSet,
       assertRealmsWithinKey,
       input.realms,
     )
-
-    if (input.normalizedHosts.length > 0 && input.normalizedUsername) {
-      const hostSet = new Set(input.normalizedHosts)
-      const visibleSameUser = await this.db
-        .select()
-        .from(credentials)
-        .where(
-          and(
-            credentialRealmConditionSql(scope),
-            sql`lower(btrim(${credentials.username})) = ${input.normalizedUsername}`,
-          ),
-        )
-      for (const row of visibleSameUser) {
-        const rowHosts = extractNormalizedHosts(row.uris ?? [])
-        if (rowHosts.some((host) => hostSet.has(host))) {
-          throw new MemoryError(
-            409,
-            t(locale, 'cred.conflictHostUsername', { slug: row.slug }),
-            'credential_conflict',
-            { existing: this.conflictSummary(row) },
-          )
-        }
-      }
-    }
 
     const prepared = prepareCredentialWrite(
       {
@@ -682,10 +724,11 @@ export class CredentialService {
       locale,
     )
 
-    // 显式指定 slug：先查冲突（不可见条目一律 403，绝不泄露存在细节）
+    // 显式指定 slug：事务内先查冲突（不可见条目一律返回无详情 409，绝不泄露存在细节）
     if (input.explicitSlug) {
       const targetSlug = input.explicitSlug
       const { result, emit } = await withTx(this.db, async (tx, now) => {
+        await this.assertNoVisibleHostUsernameConflictInTx(tx, scope, input, locale)
         const [existing] = await tx
           .select()
           .from(credentials)
@@ -693,11 +736,15 @@ export class CredentialService {
           .for('update')
         if (existing) {
           if (scope.kind === 'key' && !canAccessCredential(scope, existing)) {
-            throw new MemoryError(403, t(locale, 'cred.slugInaccessible'))
+            throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug: targetSlug }))
           }
           throw new MemoryError(
             409,
-            t(locale, 'cred.conflictSlug', { slug: existing.slug }),
+            this.conflictMessageWithSummary(
+              t(locale, 'cred.conflictSlug', { slug: existing.slug }),
+              existing,
+              locale,
+            ),
             'credential_conflict',
             { existing: this.conflictSummary(existing) },
           )
@@ -738,6 +785,7 @@ export class CredentialService {
       const candidateSlug = buildSlugAttempt(baseSlug, attempt)
       try {
         const { result, emit } = await withTx(this.db, async (tx, now) => {
+          await this.assertNoVisibleHostUsernameConflictInTx(tx, scope, input, locale)
           try {
             const created = await this.insertSealedInTx(
               tx,
