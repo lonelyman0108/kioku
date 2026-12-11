@@ -14,7 +14,7 @@
 
 ## V2 扁平单人架构（2026-11-25 起）
 
-自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 14 份）：
+自 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 起收敛为单人自托管扁平架构后的已完成计划（共 15 份）：
 
 | 文件 | 标题 | 状态 | 范围与合入说明 |
 |---|---|---|---|
@@ -32,6 +32,7 @@
 | [2026-12-04-structured-logging-and-security-audit.md](plans/2026-12-04-structured-logging-and-security-audit.md) | 结构化运行日志与轻量安全审计计划 | 已完成 | `KIOKU_LOG_LEVEL` 结构化 JSON stdout 日志层、迁移 `0010` 与 `audit_logs`（14→15 表）、19 个高危安全动作留痕 + 90 天清理、凭据详情与账号设置内嵌只读卡片及三语词典（#271、#272、#274、#279） |
 | [2026-12-04-wiki-links-and-maintenance-ergonomics.md](plans/2026-12-04-wiki-links-and-maintenance-ergonomics.md) | 双链归位、断链闭环与批量维护能力完善计划 | 已完成 | 死链清理死锁解除与断链可见性、默认裸双链与启动外链索引、确定性 `mode="exact"` 精确检索、原子多块 `patches` 与删行支持及 4 项前后对比实验（#273、#276、#278、#280） |
 | [2026-12-04-model-onboarding.md](plans/2026-12-04-model-onboarding.md) | 初始化模型配置引导计划 | 已完成 | 账号创建后 `/onboarding` 三步模型快速引导、零 DDL `settings.model_onboarding` 单向收敛与幂等跳过端点、模型库 0 渠道空态复用、分层温和提示及三语词典同步（#284，v1.1.0） |
+| [2026-12-11-credentials-closure.md](plans/2026-12-11-credentials-closure.md) | 凭据管理解耦、存取闭环与跨平台可用性计划 | 已完成 | 移除 `{{cred:...}}` 耦合、迁移 `0013`/`0014` 派生索引与 `can_reveal_credentials`、MCP 凭据三工具与 `turn_buffer` 回洗、凭据界面重构与整理位置标记简化、全栈三语用词统一及跨平台 `kioku run`/TUI 闭环（#306–#308，`kioku-plugins#71`、`kioku-plugins#72`） |
 
 ## V1 / 记忆圈历史阶段（2026-10-26 – 2026-11-24）
 

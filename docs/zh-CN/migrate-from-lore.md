@@ -74,7 +74,7 @@ Kioku 服务端直接请求 `GET <基础地址>/api/backup?action=export`（不�
 切换客户端前，建议完成以下核查：
 
 1. **将明文秘密迁入托管凭据：**
-   针对预览标出明文告警的记忆（以及此前写在 Lore 正文中的密码、令牌或私钥），在 **凭据** 页新建托管凭据（单条支持最多 32 个命名字段、明文派生 `uris`/`username` 索引、可选标签 `tags` 与 `allowed_realms`），随后从记忆正文删除明文秘密，仅以自然语言保留服务地址、端口、角色与凭据标识。此后 Agent 通过 `kioku_list_credentials` 检索目录，执行命令时通过 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子进程环境变量，或在密钥显式授权直读时经 `kioku_reveal_credential` 按需受控读取。
+   针对预览标出明文告警的记忆（以及此前写在 Lore 正文中的密码、令牌或私钥），在 **凭据** 页新建托管凭据（单条支持最多 32 个命名字段、明文派生 `uris`/`username` 索引、可选标签 `tags` 与 `allowed_realms`），随后从记忆正文删除明文秘密，仅以自然语言保留服务地址、端口、角色与凭据标识。此后 Agent 通过 `kioku_list_credentials` 检索目录，执行命令时通过 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子进程环境变量，或在密钥显式允许读取明文时经 `kioku_reveal_credential` 按需受控读取。
 2. **复查常驻启动记忆：**
    在 **记忆** 页核查「全文常驻」与「目录常驻」列表。清理残余的 Lore 工具指令或路径树规范，将偏长的参考资料从 `full` 调整为 `index` 或 `none`，确保启动上下文精炼（默认全文常驻预算 7,000 字、目录常驻槽 3,000 字）。
 3. **执行一次零模型「结构检查」：**
