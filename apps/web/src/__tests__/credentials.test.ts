@@ -271,10 +271,12 @@ describe('凭据辅助函数', () => {
 
     expect(formatCredentialRealmsSummary(null, '不限场域', '未限定场域')).toEqual({
       text: '不限场域',
+      extraCount: 0,
       isMono: false,
     })
     expect(formatCredentialRealmsSummary(['work', 'ci', 'ops'], '不限场域', '未限定场域')).toEqual({
-      text: 'work · ci +1',
+      text: 'work · ci',
+      extraCount: 1,
       title: 'work · ci · ops',
       isMono: true,
     })

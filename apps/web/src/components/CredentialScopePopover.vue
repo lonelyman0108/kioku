@@ -53,11 +53,20 @@ watch(
   },
 )
 
-const inlineScopeLabel = computed(() => {
+const inlineScope = computed(() => {
   const realms = props.credential.allowedRealms
-  if (realms === null) return ct('realm.unscoped')
-  if (!realms.length) return ct('realm.empty')
-  return ct('scope.inlineScoped', { realms: realms.join(ct('listSep')) })
+  if (realms === null)
+    return { label: ct('realm.unscoped'), extraCount: 0, title: ct('scope.adjustTitle') }
+  if (!realms.length)
+    return { label: ct('realm.empty'), extraCount: 0, title: ct('scope.adjustTitle') }
+  const sep = ct('listSep')
+  const full = ct('scope.inlineScoped', { realms: realms.join(sep) })
+  if (realms.length <= 2) return { label: full, extraCount: 0, title: ct('scope.adjustTitle') }
+  return {
+    label: ct('scope.inlineScoped', { realms: realms.slice(0, 2).join(sep) }),
+    extraCount: realms.length - 2,
+    title: full,
+  }
 })
 const previewRealms = computed(() => (draft.scoped ? normalizeSlugList(draft.allowedRealms) : null))
 const dirty = computed(
@@ -106,14 +115,15 @@ async function apply() {
       :class="{ 'is-strong': credential.allowedRealms !== null }"
       :disabled="saving"
       :aria-expanded="open"
-      :title="ct('scope.adjustTitle')"
+      :title="inlineScope.title"
     >
       <UIcon
         :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
         class="k-icon-12 k-icon-muted"
         aria-hidden="true"
       />
-      <span class="k-truncate">{{ inlineScopeLabel }}</span>
+      <span class="k-truncate">{{ inlineScope.label }}</span>
+      <span v-if="inlineScope.extraCount > 0" class="k-count">+{{ inlineScope.extraCount }}</span>
       <UIcon :name="icons.chevronDown" class="k-icon-12 k-inline-chip-caret" aria-hidden="true" />
     </button>
     <template #content>

@@ -595,6 +595,12 @@ onBeforeUnmount(() => {
                     aria-hidden="true"
                   />
                   <span class="k-truncate">{{ formatRowRealms(item.allowedRealms).text }}</span>
+                  <span
+                    v-if="formatRowRealms(item.allowedRealms).extraCount > 0"
+                    class="k-more-badge"
+                  >
+                    +{{ formatRowRealms(item.allowedRealms).extraCount }}
+                  </span>
                 </span>
               </span>
 
@@ -617,10 +623,7 @@ onBeforeUnmount(() => {
                 >
                   <UIcon :name="icons.globe" class="k-icon-12 k-icon-muted" aria-hidden="true" />
                   <span class="k-truncate font-mono">{{ rowListMeta(item).firstUri }}</span>
-                  <span
-                    v-if="rowListMeta(item).extraUriCount > 0"
-                    class="row-more-badge tabular-nums"
-                  >
+                  <span v-if="rowListMeta(item).extraUriCount > 0" class="k-more-badge">
                     +{{ rowListMeta(item).extraUriCount }}
                   </span>
                 </span>
@@ -824,7 +827,7 @@ onBeforeUnmount(() => {
   color: var(--ui-on-selected-muted);
 }
 .cred-row.is-selected .row-tag,
-.cred-row.is-selected .row-more-badge {
+.cred-row.is-selected .k-more-badge {
   border-color: color-mix(in srgb, var(--ui-on-selected) 25%, transparent);
   background: color-mix(in srgb, var(--ui-on-selected) 14%, transparent);
   color: var(--ui-on-selected);
@@ -867,15 +870,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-.row-more-badge {
-  flex: none;
-  padding: 0 4px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--ui-text-toned);
 }
 .row-foot {
   display: flex;

@@ -219,6 +219,7 @@
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
     background: var(--ui-bg);
   }
 
@@ -271,6 +272,7 @@
   }
 
   .k-pane-scroll {
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;

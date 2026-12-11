@@ -326,6 +326,17 @@
     color: var(--ui-text-dimmed);
   }
 
+  .k-more-badge {
+    flex: none;
+    padding: 0 4px;
+    border: 1px solid var(--ui-border);
+    background: var(--ui-bg-elevated);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    color: var(--ui-text-toned);
+  }
+
   .k-inline-chip {
     display: inline-flex;
     align-items: center;

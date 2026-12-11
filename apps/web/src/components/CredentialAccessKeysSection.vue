@@ -75,7 +75,10 @@ function formatKeyRealms(key: ApiKeyView) {
                 :class="{ 'font-mono': formatKeyRealms(k).isMono }"
                 :title="formatKeyRealms(k).title"
               >
-                {{ formatKeyRealms(k).text }}
+                <span class="k-truncate">{{ formatKeyRealms(k).text }}</span>
+                <span v-if="formatKeyRealms(k).extraCount > 0" class="k-more-badge">
+                  +{{ formatKeyRealms(k).extraCount }}
+                </span>
               </span>
             </td>
             <td class="col-cap">
@@ -117,6 +120,11 @@ function formatKeyRealms(key: ApiKeyView) {
   color: var(--ui-text-muted);
 }
 .key-realms {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 14rem;
+  min-width: 0;
   font-size: 12px;
   color: var(--ui-text-toned);
 }

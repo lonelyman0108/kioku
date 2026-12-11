@@ -40,6 +40,7 @@ const name = useId()
 
 <style scoped>
 .segmented {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   flex: 0 1 auto;

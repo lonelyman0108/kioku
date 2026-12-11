@@ -63,6 +63,7 @@ function formatCredentialUriPreview(uri: string): string {
 
 export interface CredentialRealmsDisplay {
   text: string
+  extraCount: number
   title?: string
   isMono: boolean
 }
@@ -72,12 +73,13 @@ export function formatCredentialRealmsSummary(
   unscopedLabel: string,
   emptyLabel: string,
 ): CredentialRealmsDisplay {
-  if (realms === null) return { text: unscopedLabel, isMono: false }
-  if (!realms.length) return { text: emptyLabel, isMono: false }
+  if (realms === null) return { text: unscopedLabel, extraCount: 0, isMono: false }
+  if (!realms.length) return { text: emptyLabel, extraCount: 0, isMono: false }
   const full = realms.join(' · ')
-  if (realms.length <= 2) return { text: full, title: full, isMono: true }
+  if (realms.length <= 2) return { text: full, extraCount: 0, title: full, isMono: true }
   return {
-    text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
+    text: realms.slice(0, 2).join(' · '),
+    extraCount: realms.length - 2,
     title: full,
     isMono: true,
   }
