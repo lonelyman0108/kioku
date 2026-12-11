@@ -227,7 +227,7 @@ export type UpdateCredentialRequest = z.infer<typeof UpdateCredentialRequest>
 export const UpsertCredentialByKeyRequest = UpdateCredentialRequest
 export type UpsertCredentialByKeyRequest = z.infer<typeof UpsertCredentialByKeyRequest>
 
-export const REVEAL_CREDENTIAL_SCOPES = ['all'] as const
+export const REVEAL_CREDENTIAL_SCOPES = ['all', 'plain'] as const
 export const RevealCredentialScope = z.enum(REVEAL_CREDENTIAL_SCOPES)
 export type RevealCredentialScope = z.infer<typeof RevealCredentialScope>
 

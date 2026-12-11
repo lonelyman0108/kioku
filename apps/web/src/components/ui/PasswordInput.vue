@@ -119,7 +119,7 @@ defineExpose({
 
 <template>
   <div
-    class="k-password-field bg-transparent ring ring-inset ring-accented transition-colors has-[input:focus]:ring-2 has-[input:focus]:ring-primary has-[input[aria-invalid=true]]:ring-error has-[input[aria-invalid=true]:focus]:ring-error has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-75"
+    class="k-password-field bg-transparent ring ring-inset ring-accented transition-colors has-[input:focus]:ring-2 has-[input:focus]:ring-primary has-[input[aria-invalid=true]]:ring-error has-[input[aria-invalid=true]:focus]:ring-error has-[input:disabled]:cursor-not-allowed has-[input:disabled]:bg-muted has-[input:disabled]:ring-default has-[input:disabled]:text-muted has-[input:disabled]:opacity-75"
     :class="rootClass"
     :style="rootStyle"
   >

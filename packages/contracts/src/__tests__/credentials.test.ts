@@ -82,9 +82,11 @@ describe('credential contracts and templates', () => {
   it('validates controlled reveal request and response shapes', () => {
     expect(RevealCredentialRequest.safeParse({}).success).toBe(true)
     expect(RevealCredentialRequest.safeParse({ scope: 'all' }).success).toBe(true)
-    expect(RevealCredentialRequest.safeParse({ scope: 'plain' }).success).toBe(false)
+    expect(RevealCredentialRequest.safeParse({ scope: 'plain' }).success).toBe(true)
+    expect(RevealCredentialRequest.safeParse({ scope: 'secret' }).success).toBe(false)
     expect(RevealCredentialRequest.safeParse({ field: 'password' }).success).toBe(true)
     expect(RevealCredentialRequest.safeParse({ scope: 'all', field: 'host' }).success).toBe(false)
+    expect(RevealCredentialRequest.safeParse({ scope: 'plain', field: 'host' }).success).toBe(false)
     // 严格拒绝未知键名，防止拼写错误静默降级为全量解密
     expect(RevealCredentialRequest.safeParse({ scpoe: 'all' }).success).toBe(false)
 

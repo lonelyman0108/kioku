@@ -86,8 +86,10 @@ const fieldSizes = {
 }
 
 const fieldVariants = {
-  outline: 'bg-transparent ring-accented',
-  subtle: 'bg-transparent ring-accented',
+  outline:
+    'bg-transparent ring-accented disabled:bg-muted disabled:ring-default disabled:text-muted',
+  subtle:
+    'bg-transparent ring-accented disabled:bg-muted disabled:ring-default disabled:text-muted',
 }
 
 // 带图标时的内边距，跟着上面变小的图标走
@@ -165,8 +167,10 @@ const selectMenuCommonSlots = {
 }
 
 const selectFieldVariants = {
-  outline: 'bg-transparent ring-accented disabled:bg-transparent',
-  subtle: 'bg-transparent ring-accented hover:bg-elevated disabled:bg-transparent',
+  outline:
+    'bg-transparent ring-accented disabled:bg-muted disabled:ring-default disabled:text-muted',
+  subtle:
+    'bg-transparent ring-accented hover:bg-elevated disabled:bg-muted disabled:ring-default disabled:text-muted',
 }
 
 export const theme = {

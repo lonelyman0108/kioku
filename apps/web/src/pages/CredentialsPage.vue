@@ -25,10 +25,10 @@ import { useViewport } from '../composables/useViewport'
 import {
   collectKnownCredentialTags,
   collectKnownRealms,
-  CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
-  formatCredentialListSubtitle,
+  formatCredentialListMeta,
+  formatCredentialRealmsSummary,
 } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -62,9 +62,9 @@ const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
 const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value))
 const knownTags = computed(() => collectKnownCredentialTags(items.value))
 
-// 左侧筛选与中间清单搜索
+// 左侧多选筛选与中间清单搜索
 const tagFilters = ref<string[]>([])
-const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
+const realmFilters = ref<string[]>([])
 const searchInput = ref('')
 const railOpen = ref(false)
 
@@ -73,6 +73,16 @@ watch(knownTags, (tags) => {
   const kept = tagFilters.value.filter((tag) => tags.includes(tag))
   if (kept.length !== tagFilters.value.length) {
     tagFilters.value = kept
+  }
+})
+
+watch(knownRealms, (realms) => {
+  if (!realmFilters.value.length) return
+  const kept = realmFilters.value.filter(
+    (r) => r === CREDENTIAL_REALM_UNSCOPED || r === CREDENTIAL_REALM_EMPTY || realms.includes(r),
+  )
+  if (kept.length !== realmFilters.value.length) {
+    realmFilters.value = kept
   }
 })
 
@@ -104,25 +114,25 @@ const { leaving } = useUnsavedChangesGuard(formDirty, {
   leavesOn: (to, from) => to.query.id !== from.query.id || to.name !== from.name,
 })
 
+function matchesRealmFilter(item: CredentialMeta, filter: string): boolean {
+  if (filter === CREDENTIAL_REALM_UNSCOPED) return item.allowedRealms === null
+  if (filter === CREDENTIAL_REALM_EMPTY) {
+    return item.allowedRealms !== null && item.allowedRealms.length === 0
+  }
+  return Boolean(item.allowedRealms?.includes(filter))
+}
+
 const filteredItems = computed(() => {
   const q = searchInput.value.trim().toLowerCase()
   return items.value.filter((item) => {
     if (tagFilters.value.length > 0 && !tagFilters.value.every((tag) => item.tags.includes(tag))) {
       return false
     }
-    if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED && item.allowedRealms !== null) return false
     if (
-      realmFilter.value === CREDENTIAL_REALM_EMPTY &&
-      !(item.allowedRealms !== null && item.allowedRealms.length === 0)
+      realmFilters.value.length > 0 &&
+      !realmFilters.value.some((realm) => matchesRealmFilter(item, realm))
     ) {
       return false
-    }
-    if (
-      realmFilter.value !== CREDENTIAL_REALM_ALL &&
-      realmFilter.value !== CREDENTIAL_REALM_UNSCOPED &&
-      realmFilter.value !== CREDENTIAL_REALM_EMPTY
-    ) {
-      if (!item.allowedRealms?.includes(realmFilter.value)) return false
     }
     if (q) {
       const hay = [
@@ -145,28 +155,32 @@ const filteredItems = computed(() => {
 
 const isFiltered = computed(
   () =>
-    tagFilters.value.length > 0 ||
-    realmFilter.value !== CREDENTIAL_REALM_ALL ||
-    searchInput.value.trim() !== '',
+    tagFilters.value.length > 0 || realmFilters.value.length > 0 || searchInput.value.trim() !== '',
 )
 
-const activeRealmLabel = computed(() => {
-  if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED) return t('credentials.realm.unscoped')
-  if (realmFilter.value === CREDENTIAL_REALM_EMPTY) return t('credentials.realm.empty')
-  return realmFilter.value
-})
+function realmFilterLabel(realm: string): string {
+  if (realm === CREDENTIAL_REALM_UNSCOPED) return t('credentials.realm.unscoped')
+  if (realm === CREDENTIAL_REALM_EMPTY) return t('credentials.realm.empty')
+  return realm
+}
+
+function realmFilterIcon(realm: string): string {
+  if (realm === CREDENTIAL_REALM_UNSCOPED) return icons.globe
+  if (realm === CREDENTIAL_REALM_EMPTY) return icons.lock
+  return icons.realm
+}
 
 const filterSummary = computed(() => {
   const parts: string[] = [t('credentials.filter.all')]
   for (const tag of tagFilters.value) parts.push(`#${tag}`)
-  if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(activeRealmLabel.value)
+  for (const realm of realmFilters.value) parts.push(realmFilterLabel(realm))
   return parts.join(' · ')
 })
 
 interface ActiveFilterPill {
   key: string
   kind: 'tag' | 'realm'
-  tag?: string
+  value: string
   label: string
   icon: string
 }
@@ -177,48 +191,47 @@ const activeFilterPills = computed<ActiveFilterPill[]>(() => {
     pills.push({
       key: `tag:${tag}`,
       kind: 'tag',
-      tag,
+      value: tag,
       label: t('credentials.filter.pillTag', { tag }),
       icon: icons.topic,
     })
   }
-  if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
+  for (const realm of realmFilters.value) {
     pills.push({
-      key: 'realm',
+      key: `realm:${realm}`,
       kind: 'realm',
-      label: t('credentials.filter.pillRealm', { realm: activeRealmLabel.value }),
-      icon: icons.realm,
+      value: realm,
+      label: t('credentials.filter.pillRealm', { realm: realmFilterLabel(realm) }),
+      icon: realmFilterIcon(realm),
     })
   }
   return pills
 })
 
 function removeFilterPill(pill: ActiveFilterPill) {
-  if (pill.kind === 'tag' && pill.tag) {
-    tagFilters.value = tagFilters.value.filter((existing) => existing !== pill.tag)
+  if (pill.kind === 'tag') {
+    tagFilters.value = tagFilters.value.filter((existing) => existing !== pill.value)
   } else {
-    realmFilter.value = CREDENTIAL_REALM_ALL
+    realmFilters.value = realmFilters.value.filter((existing) => existing !== pill.value)
   }
 }
 
-function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
-  if (realms === null) return { text: t('credentials.realm.unscoped') }
-  if (!realms.length) return { text: t('credentials.realm.empty') }
-  if (realms.length <= 2) return { text: realms.join(' · '), title: realms.join(' · ') }
-  return {
-    text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
-    title: realms.join(' · '),
-  }
+function formatRowRealms(realms: readonly string[] | null) {
+  return formatCredentialRealmsSummary(
+    realms,
+    t('credentials.realm.unscoped'),
+    t('credentials.realm.empty'),
+  )
 }
 
-function formatRowSubtitle(
-  item: CredentialMeta,
-): { text: string; title: string; mono: boolean } | null {
-  const endpointSub = formatCredentialListSubtitle(item)
-  if (endpointSub) return { ...endpointSub, mono: true }
-  const desc = item.description?.trim()
-  if (desc) return { text: desc, title: desc, mono: false }
-  return null
+function rowRealmIcon(realms: readonly string[] | null): string {
+  if (realms === null) return icons.globe
+  if (!realms.length) return icons.lock
+  return icons.realm
+}
+
+function rowListMeta(item: CredentialMeta) {
+  return formatCredentialListMeta(item)
 }
 
 const selectedCred = computed<CredentialMeta | null>(() => {
@@ -277,7 +290,7 @@ const hasSelection = computed(
 
 function resetFilters() {
   tagFilters.value = []
-  realmFilter.value = CREDENTIAL_REALM_ALL
+  realmFilters.value = []
   searchInput.value = ''
 }
 
@@ -285,9 +298,8 @@ function onTagFiltersChange(next: string[]) {
   tagFilters.value = next
 }
 
-function onRealmFilterChange(next: string) {
-  realmFilter.value = next
-  railOpen.value = false
+function onRealmFiltersChange(next: string[]) {
+  realmFilters.value = next
 }
 
 watch(routeSlug, () => {
@@ -336,7 +348,7 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   mode.value = 'read'
   if (isNew) {
     tagFilters.value = []
-    realmFilter.value = CREDENTIAL_REALM_ALL
+    realmFilters.value = []
     searchInput.value = ''
   }
   await queryClient.invalidateQueries({ queryKey: ['credentials'] })
@@ -479,11 +491,11 @@ onBeforeUnmount(() => {
     <template #rail>
       <CredentialIndexRail
         :tag-filters="tagFilters"
-        :realm-filter="realmFilter"
+        :realm-filters="realmFilters"
         :items="items"
         :known-realms="knownRealms"
         @update:tag-filters="onTagFiltersChange"
-        @update:realm-filter="onRealmFilterChange"
+        @update:realm-filters="onRealmFiltersChange"
       />
     </template>
 
@@ -574,24 +586,61 @@ onBeforeUnmount(() => {
                 <span class="k-truncate row-name">{{ item.label }}</span>
                 <span
                   class="row-realms"
-                  :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
+                  :class="{ 'font-mono': formatRowRealms(item.allowedRealms).isMono }"
                   :title="formatRowRealms(item.allowedRealms).title"
                 >
-                  {{ formatRowRealms(item.allowedRealms).text }}
+                  <UIcon
+                    :name="rowRealmIcon(item.allowedRealms)"
+                    class="k-icon-12 k-icon-muted"
+                    aria-hidden="true"
+                  />
+                  <span class="k-truncate">{{ formatRowRealms(item.allowedRealms).text }}</span>
+                </span>
+              </span>
+
+              <span
+                v-if="rowListMeta(item).username || rowListMeta(item).firstUri"
+                class="row-subtitle"
+              >
+                <span
+                  v-if="rowListMeta(item).username"
+                  class="row-meta-piece"
+                  :title="rowListMeta(item).username ?? undefined"
+                >
+                  <UIcon :name="icons.account" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                  <span class="k-truncate font-mono">{{ rowListMeta(item).username }}</span>
+                </span>
+                <span
+                  v-if="rowListMeta(item).firstUri"
+                  class="row-meta-piece"
+                  :title="rowListMeta(item).allUrisTitle"
+                >
+                  <UIcon :name="icons.globe" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                  <span class="k-truncate font-mono">{{ rowListMeta(item).firstUri }}</span>
+                  <span
+                    v-if="rowListMeta(item).extraUriCount > 0"
+                    class="row-more-badge tabular-nums"
+                  >
+                    +{{ rowListMeta(item).extraUriCount }}
+                  </span>
                 </span>
               </span>
               <span
-                v-if="formatRowSubtitle(item)"
-                class="k-truncate row-subtitle"
-                :class="{ 'font-mono': formatRowSubtitle(item)!.mono }"
-                :title="formatRowSubtitle(item)!.title"
+                v-else-if="item.description?.trim()"
+                class="row-subtitle"
+                :title="item.description.trim()"
               >
-                {{ formatRowSubtitle(item)!.text }}
+                <span class="row-meta-piece">
+                  <UIcon :name="icons.file" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                  <span class="k-truncate">{{ item.description.trim() }}</span>
+                </span>
               </span>
+
               <span class="row-foot">
-                <code class="k-truncate row-slug font-mono" :title="item.slug">{{
-                  item.slug
-                }}</code>
+                <span class="row-slug-wrap" :title="item.slug">
+                  <UIcon :name="icons.keys" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                  <code class="k-truncate font-mono">{{ item.slug }}</code>
+                </span>
                 <span v-if="item.tags.length" class="row-tags">
                   <span
                     v-for="tag in item.tags.slice(0, 2)"
@@ -661,15 +710,17 @@ onBeforeUnmount(() => {
         @dirty-change="(d) => (formDirty = d)"
       />
 
-      <div v-else-if="awaitingRouteCred" class="cred-loading-pane">
-        <div class="cred-loading-head">
+      <div v-else-if="awaitingRouteCred" class="k-pane">
+        <div class="k-pane-head flex flex-col gap-2.5">
           <USkeleton class="h-6 w-48" />
           <USkeleton class="h-4 w-72 max-w-full" />
         </div>
-        <div class="cred-loading-body">
-          <USkeleton class="h-10 w-full" />
-          <USkeleton class="h-10 w-full" />
-          <USkeleton class="h-24 w-full" />
+        <div class="k-pane-scroll">
+          <div class="k-form-stack">
+            <USkeleton class="h-10 w-full" />
+            <USkeleton class="h-10 w-full" />
+            <USkeleton class="h-24 w-full" />
+          </div>
         </div>
       </div>
 
@@ -768,16 +819,19 @@ onBeforeUnmount(() => {
 .cred-row.is-selected .row-realms,
 .cred-row.is-selected .row-subtitle,
 .cred-row.is-selected .row-foot,
-.cred-row.is-selected .row-tag-more {
+.cred-row.is-selected .row-tag-more,
+.cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected-muted);
 }
-.cred-row.is-selected .row-tag {
+.cred-row.is-selected .row-tag,
+.cred-row.is-selected .row-more-badge {
+  border-color: color-mix(in srgb, var(--ui-on-selected) 25%, transparent);
   background: color-mix(in srgb, var(--ui-on-selected) 14%, transparent);
   color: var(--ui-on-selected);
 }
 .row-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
@@ -789,21 +843,38 @@ onBeforeUnmount(() => {
   line-height: 1.4;
 }
 .row-realms {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 12px;
   color: var(--ui-text-muted);
   text-align: right;
 }
 .row-subtitle {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   font-size: 12px;
   line-height: 1.4;
+  color: var(--ui-text-toned);
+}
+.row-meta-piece {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.row-more-badge {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--ui-text-toned);
 }
 .row-foot {
@@ -817,8 +888,12 @@ onBeforeUnmount(() => {
   line-height: 1.4;
   color: var(--ui-text-dimmed);
 }
-.row-slug {
+.row-slug-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: 1 1 0;
+  min-width: 0;
 }
 .row-tags {
   display: inline-flex;
@@ -846,27 +921,5 @@ onBeforeUnmount(() => {
 }
 .list-empty {
   padding: 24px 16px;
-}
-.cred-loading-pane {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.cred-loading-head {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 18px 24px 16px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.cred-loading-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 44rem;
-  width: 100%;
-  padding: 20px 24px;
 }
 </style>

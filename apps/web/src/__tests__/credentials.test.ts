@@ -4,8 +4,7 @@ import {
   applyRevealedValuesToEditRows,
   buildCredentialCreateFields,
   buildCredentialUpdateFields,
-  buildKiokuRunCommand,
-  buildSimplifiedCreatePayload,
+  buildUnifiedCreatePayload,
   canKeyAccessCredential,
   collectKnownCredentialTags,
   collectKnownRealms,
@@ -14,17 +13,21 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
   deriveCredentialSlug,
+  formatCredentialListMeta,
   formatCredentialListSubtitle,
+  formatCredentialRealmsSummary,
   isSafeHttpUrl,
+  joinCredentialUrls,
   maskSecretSnippet,
   partitionCredentialForEdit,
   resolveVisibleCreateProblem,
   sameCredentialTags,
   selectReadDisplayFields,
+  splitCredentialUrls,
   stripDisplayUrlUserinfo,
   validateCredentialCreateForm,
   validateCredentialEditRows,
-  validateSimplifiedCreateForm,
+  validateUnifiedCreateForm,
   type EditableCredentialFieldRow,
 } from '../credentials'
 
@@ -153,6 +156,19 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     expect(reverted.fieldMeta.find((f) => f.name === 'host')?.secret).toBe(false)
   })
 
+  it('编辑态允许直接重命名已有字段（含默认字段），旧键自动进入 removeFields', () => {
+    const rows = makeInitialEditRows()
+    applyRevealedValuesToEditRows(rows, { url: 'postgres://u:p@host/db' })
+    rows[0]!.name = 'dsn'
+    expect(validateCredentialEditRows(rows)).toBeNull()
+
+    const plan = buildCredentialUpdateFields(dbCred, rows, 'dsn')
+    expect(plan.primaryField).toBe('dsn')
+    expect(plan.fieldsToSet).toEqual({ dsn: 'postgres://u:p@host/db' })
+    expect(plan.removeFields).toEqual(['url'])
+    expect(plan.fieldMeta.map((f) => f.name)).toEqual(['dsn', 'host', 'username', 'password'])
+  })
+
   it('新建凭据在未触碰字段时不提前暴露红字校验错误，触碰或提交后才显错', () => {
     const emptyRows = [{ name: 'value', value: '' }]
     const validation = validateCredentialCreateForm({
@@ -245,7 +261,7 @@ describe('凭据辅助函数', () => {
     expect(canKeyAccessCredential(emptyRealmKey, { allowedRealms: ['work'] })).toBe(false)
   })
 
-  it('自动推导标识、脱敏片段、已知场域集合与 POSIX 安全命令行注入示例', () => {
+  it('自动推导标识、脱敏片段、多场域收敛与多网址拆合辅助函数', () => {
     expect(deriveCredentialSlug('GitHub Personal Token')).toBe('github-personal-token')
     expect(deriveCredentialSlug('生产数据库主库')).toBe('prod-db-pg-main')
 
@@ -253,19 +269,35 @@ describe('凭据辅助函数', () => {
     expect(maskSecretSnippet(pg)).toBe('postgres://admin:***@db.example.com:5432')
     expect(maskSecretSnippet(`${'ghp_'}${'a1b2c3d4e5f6g7h8i9j0k1l2'}`)).toBe('ghp_a1…k1l2')
 
-    const meta = { slug: 'prod-db', kind: 'database' as const, primaryField: 'url' }
-    expect(buildKiokuRunCommand(meta)).toBe(
-      'kioku run -e DATABASE_URL=prod-db -- psql "$DATABASE_URL"',
-    )
-    expect(buildKiokuRunCommand(meta, 'password')).toBe(
-      'kioku run -e PROD_DB_PASSWORD=prod-db#password -- env',
-    )
+    expect(formatCredentialRealmsSummary(null, '不限场域', '未限定场域')).toEqual({
+      text: '不限场域',
+      isMono: false,
+    })
+    expect(formatCredentialRealmsSummary(['work', 'ci', 'ops'], '不限场域', '未限定场域')).toEqual({
+      text: 'work · ci +1',
+      title: 'work · ci · ops',
+      isMono: true,
+    })
 
-    // 数字开头的标识推导为非默认字段环境变量时自动加 CRED_ 前缀以符合 POSIX 标识符规范
-    const numericSlugMeta = { slug: '1password-cli', kind: 'api' as const, primaryField: 'token' }
-    expect(buildKiokuRunCommand(numericSlugMeta, 'api_secret')).toBe(
-      'kioku run -e CRED_1PASSWORD_CLI_API_SECRET=1password-cli#api_secret -- env',
+    expect(splitCredentialUrls('https://a.example.com\n\n https://b.example.com ')).toEqual([
+      'https://a.example.com',
+      'https://b.example.com',
+    ])
+    expect(splitCredentialUrls('  ')).toEqual([''])
+    expect(joinCredentialUrls([' https://a.example.com ', '', 'https://b.example.com'])).toBe(
+      'https://a.example.com\nhttps://b.example.com',
     )
+    expect(
+      formatCredentialListMeta({
+        username: 'ops',
+        uris: ['https://a.example.com/', 'https://b.example.com/'],
+      }),
+    ).toEqual({
+      username: 'ops',
+      firstUri: 'a.example.com',
+      extraUriCount: 1,
+      allUrisTitle: 'https://a.example.com/\nhttps://b.example.com/',
+    })
 
     expect(collectKnownRealms([{ allowedRealms: ['ops'] }], [{ allowedRealms: ['lab'] }])).toEqual([
       'lab',
@@ -281,39 +313,38 @@ describe('凭据辅助函数', () => {
   })
 })
 
-describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
-  it('新建表单留空网址与用户名时完全省略，填写时显式写入 secret:false 并切为 login', () => {
-    const simpleToken = buildSimplifiedCreatePayload({
-      url: '   ',
+describe('统一字段表单构建、编辑清空与明文索引展示', () => {
+  it('新建表单留空网址与用户名时完全省略，多网址与统一字段列表按声明落库', () => {
+    const simpleToken = buildUnifiedCreatePayload({
+      urls: ['   '],
       username: '',
-      primaryValue: 'tok-abc-123',
-      extraRows: [],
+      fieldRows: [{ name: 'value', value: 'tok-abc-123', secret: true }],
     })
     expect(simpleToken.kind).toBe('secret')
     expect(simpleToken.primaryField).toBe('value')
     expect(simpleToken.fields).toEqual({ value: 'tok-abc-123' })
     expect(simpleToken.fieldMeta).toEqual([{ name: 'value', secret: true }])
 
-    const loginCred = buildSimplifiedCreatePayload({
-      url: ' https://panel.example.com ',
+    const loginCred = buildUnifiedCreatePayload({
+      urls: [' https://panel.example.com ', 'https://backup.example.com'],
       username: ' admin ',
-      primaryValue: '  keep-spaces  ',
-      extraRows: [
-        { name: 'region', value: 'us-east-1' },
+      fieldRows: [
+        { name: 'password', value: '  keep-spaces  ', secret: true },
+        { name: 'region', value: 'us-east-1', secret: true },
         { name: 'port', value: ' 5432 ', secret: false },
       ],
     })
     expect(loginCred.kind).toBe('login')
     expect(loginCred.primaryField).toBe('password')
     expect(loginCred.fields).toEqual({
-      url: 'https://panel.example.com',
+      url: 'https://panel.example.com\nhttps://backup.example.com',
       username: 'admin',
       password: '  keep-spaces  ',
       region: 'us-east-1',
       port: '5432',
     })
     expect(loginCred.fieldMeta).toEqual([
-      { name: 'url', secret: false },
+      { name: 'url', secret: false, multiline: true },
       { name: 'username', secret: false },
       { name: 'password', secret: true },
       { name: 'region', secret: true },
@@ -323,31 +354,32 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
 
   it('多行私钥与 JSON 保留原始换行且不裁剪首尾空白，重复字段键会被校验拦下', () => {
     const pem = '-----BEGIN PRIVATE KEY-----\nLINE1\nLINE2\n-----END PRIVATE KEY-----\n'
-    const pemBuilt = buildSimplifiedCreatePayload({
-      url: '',
+    const pemBuilt = buildUnifiedCreatePayload({
+      urls: [''],
       username: '',
-      primaryValue: pem,
-      extraRows: [],
+      fieldRows: [{ name: 'private_key', value: pem, secret: true }],
     })
-    expect(pemBuilt.fields.value).toBe(pem)
-    expect(pemBuilt.fieldMeta).toEqual([{ name: 'value', secret: true, multiline: true }])
+    expect(pemBuilt.fields.private_key).toBe(pem)
+    expect(pemBuilt.fieldMeta).toEqual([{ name: 'private_key', secret: true, multiline: true }])
 
-    const dupCheck = validateSimplifiedCreateForm({
+    const dupCheck = validateUnifiedCreateForm({
       hasMasterKey: true,
       label: 'Panel',
       slug: 'panel',
-      url: 'https://panel.example.com',
+      urls: ['https://panel.example.com'],
       username: 'admin',
-      primaryValue: 'pass-word',
       scopeMode: 'unscoped',
       allowedRealms: [],
-      extraRows: [{ name: 'url', value: 'https://other.example.com' }],
+      fieldRows: [
+        { name: 'password', value: 'pass-word', secret: true },
+        { name: 'url', value: 'https://other.example.com', secret: false },
+      ],
     })
     expect(dupCheck.fields).toBeTruthy()
     expect(dupCheck.firstProblem).toBe(dupCheck.fields)
   })
 
-  it('编辑态拆分支持清空明文网址/用户名走 removeFields，且绝不误抬机密连接串', () => {
+  it('编辑态拆分将非提升字段（含默认字段）统一归入 fieldRows，支持清空网址/用户名且不误抬机密连接串', () => {
     const loginCred = {
       primaryField: 'password',
       fieldMeta: [
@@ -363,11 +395,10 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
     expect(part.canHoistUsername).toBe(true)
     expect(part.urlRow?.value).toBe('https://panel.example.com')
     expect(part.usernameRow?.value).toBe('admin')
-    expect(part.primaryRow.name).toBe('password')
-    expect(part.primaryRow.existingUnloaded).toBe(true)
-    expect(part.extraRows).toEqual([])
+    expect(part.fieldRows.map((r) => r.name)).toEqual(['password'])
+    expect(part.fieldRows[0]!.existingUnloaded).toBe(true)
 
-    const rows = [part.urlRow!, part.usernameRow!, part.primaryRow]
+    const rows = [part.urlRow!, part.usernameRow!, ...part.fieldRows]
     expect(validateCredentialEditRows(rows)).toBeNull()
     const untouched = buildCredentialUpdateFields(loginCred, rows, 'password')
     expect(untouched.touchedFieldCount).toBe(0)
@@ -382,7 +413,7 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
     expect(cleared.removeFields).toEqual(['url', 'username'])
     expect(cleared.fieldMeta).toEqual([{ name: 'password', secret: true }])
 
-    // 机密数据库连接串（url.secret === true）绝不提升至明文网址框
+    // 机密数据库连接串（url.secret === true）绝不提升至明文网址框，与其他字段平级归入 fieldRows
     const dbCred = {
       primaryField: 'url',
       fieldMeta: [
@@ -397,12 +428,11 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
     const dbPart = partitionCredentialForEdit(dbCred)
     expect(dbPart.canHoistUrl).toBe(false)
     expect(dbPart.urlRow).toBeNull()
-    expect(dbPart.primaryRow.name).toBe('url')
-    expect(dbPart.primaryRow.existingSecret).toBe(true)
-    expect(dbPart.primaryRow.existingUnloaded).toBe(true)
     expect(dbPart.canHoistUsername).toBe(true)
     expect(dbPart.usernameRow?.value).toBe('svc')
-    expect(dbPart.extraRows.map((r) => r.name)).toEqual(['host', 'password'])
+    expect(dbPart.fieldRows.map((r) => r.name)).toEqual(['url', 'host', 'password'])
+    expect(dbPart.fieldRows[0]!.existingSecret).toBe(true)
+    expect(dbPart.fieldRows[0]!.existingUnloaded).toBe(true)
   })
 
   it('安全链接判定、列表副标题与阅读态明暗拆分符合预期', () => {

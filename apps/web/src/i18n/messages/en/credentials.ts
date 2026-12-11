@@ -58,7 +58,6 @@ export const enCredentialsMessages = {
   'credentials.deleteModal.deleteFailed': 'Failed to delete credential',
 
   'credentials.rail.ariaLabel': 'Credential filter directory',
-  'credentials.rail.overviewAria': 'Credentials overview',
   'credentials.rail.tagsHeading': 'Tags',
   'credentials.rail.filterByTagAria': 'Filter by credential tag',
   'credentials.rail.collapseTags': 'Collapse tags',
@@ -72,8 +71,13 @@ export const enCredentialsMessages = {
   'credentials.field.secretTag': 'Secret',
   'credentials.field.plainTag': 'Plain',
 
-  'credentials.accessKeys.heading': 'Authorized access keys',
+  'credentials.accessKeys.heading': 'Related access keys',
   'credentials.accessKeys.manageKeys': 'Manage access keys',
+  'credentials.accessKeys.colName': 'Name',
+  'credentials.accessKeys.colClient': 'Client',
+  'credentials.accessKeys.colPrefix': 'Key prefix',
+  'credentials.accessKeys.colRealms': 'Allowed realms',
+  'credentials.accessKeys.colPermission': 'Permission',
   'credentials.accessKeys.empty':
     'No access keys can resolve this credential. Enable "Resolve managed credentials" on matching keys in Settings.',
   'credentials.accessKeys.capResolveOnly': 'Resolve only',
@@ -120,15 +124,13 @@ export const enCredentialsMessages = {
   'credentials.read.showAll': 'Show all',
   'credentials.read.hideAll': 'Hide all',
   'credentials.read.hiddenAria': 'Hidden',
-  'credentials.read.plainUnrevealedHint': 'Collapsed; click Show to load',
-  'credentials.read.cliRefLabel': 'CLI injection',
-  'credentials.read.cliRefCommand': 'kioku run -e VAR={slug} -- <command>',
-  'credentials.read.cliRefFieldHint': 'Target a field with {slug}#{field}',
+  'credentials.read.plainLoading': 'Loading…',
+  'credentials.read.secretIconTitle': 'Secret field',
+  'credentials.read.plainIconTitle': 'Plain field',
 
   'credentials.form.editTitle': 'Edit credential · {slug}',
   'credentials.form.mobileEditTitle': 'Edit · {slug}',
-  'credentials.form.slugImmutableBefore': 'Identifier ',
-  'credentials.form.slugImmutableAfter': ' cannot be changed after creation',
+  'credentials.form.slugImmutableHint': 'Immutable after creation',
   'credentials.form.noMasterKey':
     'Master key KIOKU_MASTER_KEY is not configured. Encrypted credentials cannot be created or saved.',
   'credentials.form.externalUpdateNotice':
@@ -152,19 +154,14 @@ export const enCredentialsMessages = {
   'credentials.form.customTagAria': 'Custom credential tag',
   'credentials.form.urlLabel': 'URL',
   'credentials.form.urlPlaceholder': 'e.g. https://console.example.com',
+  'credentials.form.addUrl': 'Add URL',
+  'credentials.form.removeUrlAria': 'Remove URL',
   'credentials.form.usernameLabel': 'Username',
   'credentials.form.usernamePlaceholder': 'e.g. admin or ops@example.com',
-  'credentials.form.primaryValueLabel': 'Password / Secret',
-  'credentials.form.primaryValuePlaceholder': 'Enter password, token, or paste a multiline key',
-  'credentials.form.primaryValueHelp':
-    'Supports multiline keys or configs; stored encrypted verbatim',
-  'credentials.form.primaryKeyHint': 'Field: {name}',
-  'credentials.form.extraFieldsHeading': 'Additional fields',
-  'credentials.form.extraFieldsEmptyHint':
-    'Add extra fields such as ports, hosts, secondary tokens, or certificates, and mark each as secret or plain.',
-  'credentials.form.extraFieldsSecretHint':
-    'Mark each field as Secret (masked by default) or Plain (ordinary config shown directly).',
   'credentials.form.fieldsHeading': 'Fields',
+  'credentials.form.fieldColKey': 'Field',
+  'credentials.form.fieldColValue': 'Value',
+  'credentials.form.fieldColActions': 'Options',
   'credentials.form.addField': 'Add field',
   'credentials.form.fieldKeyPlaceholder': 'Field key',
   'credentials.form.fieldKeyAria': 'Field key',
@@ -180,10 +177,6 @@ export const enCredentialsMessages = {
   'credentials.form.multilineEmptyHideTitle': 'Enter a value to toggle visibility',
   'credentials.form.multilineMaskedMetaOne': 'Hidden · 1 line',
   'credentials.form.multilineMaskedMeta': 'Hidden · {lines} lines',
-  'credentials.form.editSecretHint':
-    'Leave unchanged fields blank to keep their values; click Show on any field to load and edit it.',
-  'credentials.form.editSecretLoadedHint':
-    'Unchanged fields keep their values; clearing a loaded field removes it on save.',
 
   'credentials.diff.unset': 'Not set',
   'credentials.diff.cleared': 'Cleared',

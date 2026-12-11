@@ -755,6 +755,7 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
       primaryField: 'dsn',
       fieldMeta: [
         { name: 'dsn', secret: true },
+        { name: 'password', secret: true },
         { name: 'host', secret: false },
       ],
       tags: ['db'],

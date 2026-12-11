@@ -29,7 +29,7 @@ const props = withDefaults(
     unloaded: false,
     canLoadUnloaded: false,
     loadingUnloaded: false,
-    size: 'sm',
+    size: 'md',
   },
 )
 
@@ -131,7 +131,7 @@ async function onSinglelinePaste(event: ClipboardEvent) {
     :title="ct('action.show')"
     @click="revealMultiline"
   >
-    <span class="secret-val-mask" aria-hidden="true">••••••••••••</span>
+    <span class="k-secret-mask" aria-hidden="true">••••••••••••</span>
     <span class="edit-multiline-meta inline-flex items-center gap-1.5 tabular-nums">
       <span>{{ maskedMetaLabel }}</span>
       <UIcon :name="icons.reveal" class="k-icon-14" aria-hidden="true" />
@@ -145,6 +145,7 @@ async function onSinglelinePaste(event: ClipboardEvent) {
     <UTextarea
       ref="textareaCompRef"
       :model-value="modelValue"
+      :size="size"
       :rows="3"
       autoresize
       :maxrows="10"
@@ -198,15 +199,6 @@ async function onSinglelinePaste(event: ClipboardEvent) {
 </template>
 
 <style scoped>
-.secret-val-mask {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  letter-spacing: 0.16em;
-  color: var(--ui-text-dimmed);
-  user-select: none;
-}
 .edit-multiline-mask {
   display: flex;
   align-items: center;

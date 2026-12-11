@@ -418,7 +418,7 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(small.visible.map((r) => r.realm)).toEqual(['r9', 'r2', 'r5', 'r1', 'r3'])
   })
 
-  it('CredentialIndexRail 展示全部凭据、多选标签芯片云与场域分组，且分组标题不附易歧义总计数', async () => {
+  it('CredentialIndexRail 仅呈现多选标签与多选场域分组，无孤立顶部项且分组标题不附易歧义总计数', async () => {
     const known = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota']
     const items = [
       makeCred('gh', 'api', ['zeta'], ['cloud', 'api']),
@@ -443,14 +443,20 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(foldedTags.visible.map((e) => e.tag)).toContain('t-14')
     expect(foldedTags.hiddenCount).toBe(4)
 
+    // 多选折叠态冷门场域均保活
+    const foldedRealms = buildCredentialRealmSlice(items, known, ['theta', 'iota'], false)
+    expect(foldedRealms.visible.map((e) => e.realm)).toContain('theta')
+    expect(foldedRealms.visible.map((e) => e.realm)).toContain('iota')
+
     const html = await renderComponent(CredentialIndexRail, {
       tagFilters: ['cloud', 'ssh'],
-      realmFilter: CREDENTIAL_REALM_ALL,
+      realmFilters: [],
       items,
       knownRealms: known,
     })
 
-    expect(html).toContain('全部凭据')
+    expect(html).not.toContain('全部凭据')
+    expect(html).not.toContain('清空筛选')
     expect(html).toContain('标签')
     expect(html).toContain('tag-chip-cloud')
     expect(html).toContain('k-chip')
@@ -466,22 +472,15 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     // 分组标题本身不再展示右侧总计数，避免与下方每项凭据数混淆
     expect(html).not.toMatch(/k-rail-section-title[\s\S]{0,80}k-count/)
 
-    const activeEmptyHtml = await renderComponent(CredentialIndexRail, {
+    const multiRealmHtml = await renderComponent(CredentialIndexRail, {
       tagFilters: [],
-      realmFilter: CREDENTIAL_REALM_EMPTY,
+      realmFilters: [CREDENTIAL_REALM_EMPTY, CREDENTIAL_REALM_UNSCOPED],
       items,
       knownRealms: ['work'],
     })
-    expect(activeEmptyHtml).toContain('未限定场域')
-    expect(activeEmptyHtml).toContain('is-active')
-
-    const unscopedHtml = await renderComponent(CredentialIndexRail, {
-      tagFilters: [],
-      realmFilter: CREDENTIAL_REALM_UNSCOPED,
-      items,
-      knownRealms: ['work'],
-    })
-    expect(unscopedHtml).toContain('不限场域')
+    expect(multiRealmHtml).toContain('未限定场域')
+    expect(multiRealmHtml).toContain('不限场域')
+    expect(multiRealmHtml.match(/aria-pressed="true"/g)?.length ?? 0).toBe(2)
   })
 })
 

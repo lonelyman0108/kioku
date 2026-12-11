@@ -56,7 +56,9 @@ function omitKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
   return next
 }
 
-// 解密后的明文严格只放组件局部 ref，切换凭据、退出或卸载立即清空，绝不进查询缓存
+// 解密后的字段值严格只放组件局部 ref，切换凭据、退出或卸载立即清空，绝不进查询缓存
+const plainValues = ref<Record<string, string>>({})
+const loadingPlain = ref(false)
 const revealedValues = ref<Record<string, string>>({})
 const editLoadingFields = ref<Record<string, boolean>>({})
 const revealingFields = ref<Record<string, boolean>>({})
@@ -65,6 +67,7 @@ const copyingField = ref<string | null>(null)
 const revealError = ref<string | null>(null)
 const auditDrawerOpen = ref(false)
 let revealSeq = 0
+let plainSeq = 0
 let allRevealSeq = 0
 let copySeq = 0
 const fieldRevealSeqs = new Map<string, number>()
@@ -80,21 +83,51 @@ function bumpFieldRevealSeq(fieldName: string): number {
 
 async function revealCred(id: string, body: Parameters<typeof api.revealCredential>[1]) {
   const res = await api.revealCredential(id, body)
-  emit('revealed')
+  if (body?.scope !== 'plain') emit('revealed')
   return res
 }
 
 function clearLocalSecrets() {
   revealSeq++
+  plainSeq++
   allRevealSeq++
   copySeq++
   fieldRevealSeqs.clear()
+  plainValues.value = {}
+  loadingPlain.value = false
   revealedValues.value = {}
   editLoadingFields.value = {}
   revealingFields.value = {}
   revealingAll.value = false
   copyingField.value = null
   revealError.value = null
+}
+
+function needsPlainFieldLoad(cred: CredentialMeta | null): boolean {
+  if (!cred || !props.hasMasterKey) return false
+  return cred.fieldMeta.some((f) => {
+    if (f.secret !== false) return false
+    if (f.name === 'url' && cred.uris.length > 0) return false
+    if (f.name === 'username' && cred.username !== null) return false
+    return true
+  })
+}
+
+async function loadPlainFields(cred: CredentialMeta) {
+  if (typeof window === 'undefined' || !needsPlainFieldLoad(cred)) return
+  const rSeq = revealSeq
+  const pSeq = ++plainSeq
+  loadingPlain.value = true
+  try {
+    const res = await revealCred(cred.id, { scope: 'plain' })
+    if (rSeq !== revealSeq || pSeq !== plainSeq) return
+    plainValues.value = res.fields ?? {}
+  } catch {
+    if (rSeq !== revealSeq || pSeq !== plainSeq) return
+    plainValues.value = {}
+  } finally {
+    if (rSeq === revealSeq && pSeq === plainSeq) loadingPlain.value = false
+  }
 }
 
 // 点选复制 slug 反馈
@@ -110,12 +143,15 @@ async function copySlug() {
   }, 1600)
 }
 
-const maskedFields = computed<readonly CredentialFieldMeta[]>(() =>
+const displayFields = computed<readonly CredentialFieldMeta[]>(() =>
   props.credential ? selectReadDisplayFields(props.credential).maskedFields : [],
 )
+const secretFields = computed<readonly CredentialFieldMeta[]>(() =>
+  displayFields.value.filter((f) => f.secret !== false),
+)
 const isFieldRevealed = (fieldName: string) => Object.hasOwn(revealedValues.value, fieldName)
-const allFieldsShown = computed(
-  () => maskedFields.value.length > 0 && maskedFields.value.every((f) => isFieldRevealed(f.name)),
+const allSecretFieldsShown = computed(
+  () => secretFields.value.length > 0 && secretFields.value.every((f) => isFieldRevealed(f.name)),
 )
 
 async function toggleFieldReveal(fieldName: string) {
@@ -156,7 +192,7 @@ async function toggleFieldReveal(fieldName: string) {
 async function toggleAllFields() {
   const cred = props.credential
   if (!cred || !props.hasMasterKey) return
-  if (allFieldsShown.value) {
+  if (allSecretFieldsShown.value) {
     allRevealSeq++
     fieldRevealSeqs.clear()
     revealedValues.value = {}
@@ -176,7 +212,7 @@ async function toggleAllFields() {
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
     const next: Record<string, string> = {}
     const all = res.fields ?? {}
-    for (const f of maskedFields.value) if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
+    for (const f of secretFields.value) if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
     revealedValues.value = next
   } catch (err) {
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
@@ -186,7 +222,7 @@ async function toggleAllFields() {
   }
 }
 
-// 盲复制：未展开字段直接按需取值并写入剪贴板，绝不把明文写进组件响应状态
+// 盲复制：已加载明文字段或已展开机密直接写入剪贴板；未展开机密按需取值且不写进组件响应状态
 async function copyFieldValue(field: CredentialFieldMeta) {
   const cred = props.credential
   if (!cred || !props.hasMasterKey) return
@@ -195,6 +231,11 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   if (Object.hasOwn(revealedValues.value, field.name)) {
     copyingField.value = null
     await copy(revealedValues.value[field.name]!)
+    return
+  }
+  if (field.secret === false && Object.hasOwn(plainValues.value, field.name)) {
+    copyingField.value = null
+    await copy(plainValues.value[field.name]!)
     return
   }
   copyingField.value = field.name
@@ -246,11 +287,15 @@ function onEditCancelled() {
 }
 
 watch(
-  () => [props.mode, props.credential?.id] as const,
+  () =>
+    [props.mode, props.credential?.id, props.credential?.updatedAt, props.hasMasterKey] as const,
   ([nextMode]) => {
     clearLocalSecrets()
     auditDrawerOpen.value = false
     if (nextMode === 'read') emit('dirtyChange', false)
+    if ((nextMode === 'read' || nextMode === 'edit') && props.credential) {
+      void loadPlainFields(props.credential)
+    }
   },
   { immediate: true },
 )
@@ -293,6 +338,7 @@ defineExpose({
     :known-tags="knownTags"
     :api-keys="apiKeys"
     :show-back="showBack"
+    :plain-values="plainValues"
     :loading-fields="editLoadingFields"
     :load-field-value="loadFieldValueForEdit"
     @cancel="onEditCancelled"
@@ -300,8 +346,8 @@ defineExpose({
     @dirty-change="(d) => emit('dirtyChange', d)"
   />
 
-  <article v-else-if="mode === 'read' && credential" class="k-pane editor-pane">
-    <div v-if="showBack" class="k-mobile-back mobile-back-bar">
+  <article v-else-if="mode === 'read' && credential" class="k-pane is-mobile-flow">
+    <div v-if="showBack" class="k-mobile-back">
       <UButton
         size="sm"
         color="neutral"
@@ -313,19 +359,9 @@ defineExpose({
         {{ ct('action.backToList') }}
       </UButton>
 
-      <div class="mobile-bar-actions">
+      <div class="k-mobile-back-actions">
         <UButton
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :icon="icons.history"
-          class="shrink-0 whitespace-nowrap"
-          @click="auditDrawerOpen = true"
-        >
-          {{ ct('action.history') }}
-        </UButton>
-        <UButton
-          size="xs"
+          size="sm"
           :icon="icons.edit"
           :disabled="!hasMasterKey"
           class="shrink-0 whitespace-nowrap"
@@ -334,7 +370,17 @@ defineExpose({
           {{ ct('action.edit') }}
         </UButton>
         <UButton
-          size="xs"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :icon="icons.history"
+          class="shrink-0 whitespace-nowrap"
+          @click="auditDrawerOpen = true"
+        >
+          {{ ct('action.history') }}
+        </UButton>
+        <UButton
+          size="sm"
           color="error"
           variant="outline"
           :icon="icons.remove"
@@ -346,12 +392,12 @@ defineExpose({
       </div>
     </div>
 
-    <header class="k-pane-head editor-head">
+    <header class="k-pane-head">
       <div class="head-stack">
-        <div class="head-main">
-          <h1 class="head-title">{{ credential.label }}</h1>
+        <div class="k-pane-head-main">
+          <h1 class="k-pane-title">{{ credential.label }}</h1>
 
-          <div class="head-actions">
+          <div class="k-pane-head-actions">
             <UButton
               size="sm"
               :icon="icons.edit"
@@ -389,7 +435,7 @@ defineExpose({
             @updated="emit('updated', $event)"
           />
 
-          <span class="k-meta-sep" aria-hidden="true" />
+          <span class="k-meta-sep meta-sep" aria-hidden="true" />
 
           <button
             type="button"
@@ -410,7 +456,7 @@ defineExpose({
             />
           </button>
 
-          <span class="k-meta-sep" aria-hidden="true" />
+          <span class="k-meta-sep meta-sep" aria-hidden="true" />
 
           <span class="head-meta-item tabular-nums">
             <span class="head-meta-key">{{ ct('read.lastUsedLabel') }}</span>
@@ -425,7 +471,7 @@ defineExpose({
             <span v-else class="head-meta-val">{{ ct('read.neverUsed') }}</span>
           </span>
 
-          <span class="k-meta-sep" aria-hidden="true" />
+          <span class="k-meta-sep meta-sep" aria-hidden="true" />
 
           <span class="head-meta-item tabular-nums">
             <span class="head-meta-key">{{ ct('read.updatedLabel') }}</span>
@@ -438,7 +484,7 @@ defineExpose({
             </time>
           </span>
 
-          <span class="k-meta-sep" aria-hidden="true" />
+          <span class="k-meta-sep meta-sep" aria-hidden="true" />
 
           <span class="head-meta-item tabular-nums">
             <span class="head-meta-key">{{ ct('read.createdLabel') }}</span>
@@ -458,7 +504,7 @@ defineExpose({
       </div>
     </header>
 
-    <div class="k-pane-scroll editor-scroll">
+    <div class="k-pane-scroll">
       <div class="read-main">
         <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
 
@@ -467,7 +513,7 @@ defineExpose({
           class="k-callout"
           :aria-label="ct('form.descriptionLabel')"
         >
-          <span class="summary-label">
+          <span class="k-callout-label">
             <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
             <span>{{ ct('form.descriptionLabel') }}</span>
           </span>
@@ -477,6 +523,8 @@ defineExpose({
         <CredentialReadFields
           :credential="credential"
           :has-master-key="hasMasterKey"
+          :plain-values="plainValues"
+          :loading-plain="loadingPlain"
           :revealed-values="revealedValues"
           :revealing-fields="revealingFields"
           :revealing-all="revealingAll"
@@ -496,15 +544,6 @@ defineExpose({
 </template>
 
 <style scoped>
-.editor-pane {
-  --canvas-max: 960px;
-}
-.mobile-bar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
 .head-stack {
   display: flex;
   flex-direction: column;
@@ -512,30 +551,6 @@ defineExpose({
   width: 100%;
   max-width: var(--canvas-max);
   margin-inline: auto;
-}
-.head-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  min-width: 0;
-}
-.head-title {
-  flex: 1 1 16rem;
-  min-width: 0;
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  flex: none;
 }
 .head-meta-line {
   display: flex;
@@ -564,9 +579,6 @@ defineExpose({
   align-items: center;
   min-width: 0;
 }
-.editor-scroll {
-  container-type: inline-size;
-}
 .read-main {
   display: flex;
   flex-direction: column;
@@ -576,36 +588,12 @@ defineExpose({
   margin-inline: auto;
   min-width: 0;
 }
-.summary-label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
 @media (max-width: 767.98px) {
-  .editor-pane {
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+  .head-meta-line {
+    gap: 6px 12px;
   }
-  .mobile-back-bar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    padding: 6px 10px;
-  }
-  .head-title {
-    font-size: 19px;
-  }
-  .head-actions {
+  .meta-sep {
     display: none;
-  }
-  .editor-scroll {
-    flex: none;
-    overflow: visible;
-    padding: 12px 14px 20px;
   }
 }
 </style>

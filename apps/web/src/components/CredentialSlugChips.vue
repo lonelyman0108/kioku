@@ -22,8 +22,9 @@ const props = withDefaults(
     invalidFallback: string
     maxErrorMessage: string
     max?: number
+    disabled?: boolean
   }>(),
-  { max: SCENE_TAGS_MAX },
+  { max: SCENE_TAGS_MAX, disabled: false },
 )
 
 const emit = defineEmits<{
@@ -115,6 +116,7 @@ defineExpose({
         :variant="modelValue.includes(item) ? 'solid' : 'outline'"
         :icon="modelValue.includes(item) ? icons.check : icon"
         :aria-pressed="modelValue.includes(item)"
+        :disabled="disabled"
         :label="item"
         :title="item"
         :ui="slugBtnUi"
@@ -128,7 +130,10 @@ defineExpose({
           :placeholder="placeholder"
           :aria-label="inputAriaLabel"
           :color="inputError ? 'error' : undefined"
-          class="custom-slug-input"
+          :disabled="disabled"
+          class="custom-slug-input font-mono"
+          autocomplete="off"
+          spellcheck="false"
           @keydown.enter="onEnter"
           @blur="customInput.trim() && commitCustom()"
         />
@@ -138,7 +143,7 @@ defineExpose({
           color="neutral"
           variant="outline"
           :icon="icons.add"
-          :disabled="!customInput.trim()"
+          :disabled="disabled || !customInput.trim()"
           class="shrink-0 whitespace-nowrap"
           @click="commitCustom"
         >
@@ -169,6 +174,8 @@ defineExpose({
 }
 .custom-slug-input {
   width: 9rem;
+  min-width: 0;
   max-width: 100%;
+  flex: 1 1 9rem;
 }
 </style>

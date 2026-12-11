@@ -387,7 +387,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
       />
       <p class="section-lead">{{ t('settings.models.schedule.sectionLead') }}</p>
 
-      <div class="schedule-list flex flex-col">
+      <div class="schedule-list">
         <div
           v-for="row in scheduleRows"
           :key="row.key"
@@ -484,7 +484,7 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
             </div>
             <UButton
               type="button"
-              size="xs"
+              size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.refresh"
@@ -502,15 +502,23 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
 </template>
 
 <style scoped>
+.schedule-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  column-gap: 14px;
+}
 .schedule-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 14px;
 }
 @container settings-canvas (max-width: 720px) {
-  .schedule-row {
+  .schedule-list {
     grid-template-columns: auto minmax(0, 1fr);
+  }
+  .schedule-row {
+    row-gap: 10px;
     align-items: start;
   }
   .schedule-controls {

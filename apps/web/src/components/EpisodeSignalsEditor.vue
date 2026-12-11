@@ -209,7 +209,7 @@ function switchToStructured() {
             />
             <UButton
               type="button"
-              size="xs"
+              size="sm"
               color="neutral"
               variant="ghost"
               :icon="icons.cancel"
@@ -255,7 +255,7 @@ function switchToStructured() {
             />
             <UButton
               type="button"
-              size="xs"
+              size="sm"
               color="neutral"
               variant="ghost"
               :icon="icons.cancel"

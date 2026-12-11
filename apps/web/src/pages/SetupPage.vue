@@ -354,7 +354,6 @@ async function submitAdmin() {
           <UButton
             v-if="mode === 'fill'"
             type="button"
-            size="sm"
             color="neutral"
             variant="outline"
             :icon="icons.linkChain"

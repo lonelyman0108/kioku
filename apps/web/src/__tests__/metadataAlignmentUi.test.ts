@@ -119,7 +119,7 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
           runtimeFamily: 'codex',
           deviceKey: null,
           envs: [],
-          allowedRealms: ['infra-prod'],
+          allowedRealms: ['infra-prod', 'staging', 'ops'],
           focusRealms: [],
           readOnly: false,
           canResolveCredentials: true,
@@ -147,8 +147,10 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
       ],
     })
 
-    expect(html).toContain('有权解析的访问密钥')
+    expect(html).toContain('关联访问密钥')
+    expect(html).toContain('k-table')
     expect(html).toContain('生产部署')
+    expect(html).toContain('infra-prod · staging +1')
     expect(html).toContain('仅解析')
     expect(html).toContain('运维助手')
     expect(html).toContain('解析与直读')

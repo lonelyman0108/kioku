@@ -2,7 +2,7 @@
 import type { ApiKeyView, CredentialMeta } from '@kioku/contracts'
 import { computed } from 'vue'
 
-import { canKeyAccessCredential } from '../credentials'
+import { canKeyAccessCredential, formatCredentialRealmsSummary } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
@@ -23,8 +23,8 @@ const matchedKeys = computed(() =>
   props.apiKeys.filter((k) => canKeyAccessCredential(k, props.credential)),
 )
 
-function formatKeyRealms(key: ApiKeyView): string {
-  return key.allowedRealms === null ? ct('realm.unscoped') : key.allowedRealms.join(ct('listSep'))
+function formatKeyRealms(key: ApiKeyView) {
+  return formatCredentialRealmsSummary(key.allowedRealms, ct('realm.unscoped'), ct('realm.empty'))
 }
 </script>
 
@@ -35,87 +35,84 @@ function formatKeyRealms(key: ApiKeyView): string {
         <span class="k-count">{{ matchedKeys.length }}</span>
       </template>
       <template #actions>
-        <RouterLink :to="settingsRoute('keys')" class="access-manage-link">
-          <span>{{ ct('accessKeys.manageKeys') }}</span>
-          <UIcon :name="icons.arrowRight" class="k-icon-12" aria-hidden="true" />
-        </RouterLink>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :trailing-icon="icons.arrowRight"
+          :to="settingsRoute('keys')"
+        >
+          {{ ct('accessKeys.manageKeys') }}
+        </UButton>
       </template>
     </SectionHeading>
 
-    <ul v-if="matchedKeys.length" class="access-key-list">
-      <li v-for="k in matchedKeys" :key="k.id" class="access-key-row">
-        <div class="key-identity">
-          <span class="k-truncate key-name">{{ k.name }}</span>
-          <RuntimeLabel :family="k.runtimeFamily" :size="12" class="shrink-0" />
-        </div>
-
-        <code class="key-prefix font-mono">{{ k.prefix }}</code>
-
-        <span
-          class="k-truncate key-realms"
-          :class="{ 'font-mono': Boolean(k.allowedRealms?.length) }"
-          :title="formatKeyRealms(k)"
-        >
-          {{ formatKeyRealms(k) }}
-        </span>
-
-        <span class="key-cap">
-          <span class="k-tag" :class="k.canRevealCredentials ? 'is-warn' : 'is-neutral'">
-            {{
-              k.canRevealCredentials ? ct('accessKeys.capReveal') : ct('accessKeys.capResolveOnly')
-            }}
-          </span>
-        </span>
-      </li>
-    </ul>
+    <div v-if="matchedKeys.length" class="access-table-wrap">
+      <table class="k-table access-table">
+        <thead>
+          <tr>
+            <th>{{ ct('accessKeys.colName') }}</th>
+            <th>{{ ct('accessKeys.colClient') }}</th>
+            <th>{{ ct('accessKeys.colPrefix') }}</th>
+            <th>{{ ct('accessKeys.colRealms') }}</th>
+            <th class="col-cap">{{ ct('accessKeys.colPermission') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="k in matchedKeys" :key="k.id">
+            <td class="col-name">
+              <span class="k-truncate key-name" :title="k.name">{{ k.name }}</span>
+            </td>
+            <td>
+              <RuntimeLabel :family="k.runtimeFamily" :size="12" />
+            </td>
+            <td>
+              <code class="key-prefix font-mono">{{ k.prefix }}</code>
+            </td>
+            <td>
+              <span
+                class="key-realms"
+                :class="{ 'font-mono': formatKeyRealms(k).isMono }"
+                :title="formatKeyRealms(k).title"
+              >
+                {{ formatKeyRealms(k).text }}
+              </span>
+            </td>
+            <td class="col-cap">
+              <span class="k-tag" :class="k.canRevealCredentials ? 'is-warn' : 'is-neutral'">
+                {{
+                  k.canRevealCredentials
+                    ? ct('accessKeys.capReveal')
+                    : ct('accessKeys.capResolveOnly')
+                }}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <p v-else class="access-empty">{{ ct('accessKeys.empty') }}</p>
   </section>
 </template>
 
 <style scoped>
-.access-manage-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--ui-text-muted);
+.access-table-wrap {
+  width: 100%;
+  overflow-x: auto;
 }
-.access-manage-link:hover {
-  color: var(--ui-text-highlighted);
-}
-.access-key-list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.access-key-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1.4fr) auto minmax(80px, 1fr) auto;
-  align-items: center;
-  gap: 10px 16px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--ui-border);
-  min-width: 0;
-}
-.access-key-row:hover {
+.access-table tbody tr:hover {
   background: var(--ui-bg-muted);
 }
-.key-identity {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+.col-name {
+  max-width: 16rem;
 }
 .key-name {
-  font-size: 13px;
+  display: block;
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
 .key-prefix {
-  flex: none;
   font-size: 12px;
   color: var(--ui-text-muted);
 }
@@ -123,31 +120,13 @@ function formatKeyRealms(key: ApiKeyView): string {
   font-size: 12px;
   color: var(--ui-text-toned);
 }
-.key-cap {
-  display: inline-flex;
-  justify-content: flex-end;
-  flex: none;
+.col-cap {
+  text-align: right;
 }
 .access-empty {
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
   color: var(--ui-text-muted);
-}
-@container (max-width: 600px) {
-  .access-key-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 10px;
-  }
-  .key-prefix {
-    grid-column: 1;
-  }
-  .key-realms {
-    grid-column: 1;
-  }
-  .key-cap {
-    grid-column: 2;
-    grid-row: 1;
-  }
 }
 </style>

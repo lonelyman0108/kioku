@@ -56,13 +56,16 @@ function foldCountSlice<T>(
   }
 }
 
-// 统计场域条数并按条数降序、名称升序排列；超过 8 项默认收敛为前 6 项（保留当前选中项可见）
+// 统计场域条数并按条数降序、名称升序排列；超过 8 项默认收敛为前 6 项（保活全部已选场域）
 export function buildCredentialRealmSlice(
   items: readonly { allowedRealms: readonly string[] | null }[],
   knownRealms: readonly string[],
-  activeRealm: string,
+  activeRealms: readonly string[] | string,
   expanded: boolean,
 ): CredentialRealmSlice {
+  const activeSet = new Set(
+    Array.isArray(activeRealms) ? activeRealms : activeRealms ? [activeRealms] : [],
+  )
   const map = new Map<string, number>()
   for (const realm of knownRealms) {
     map.set(realm, 0)
@@ -79,7 +82,7 @@ export function buildCredentialRealmSlice(
 
   return foldCountSlice(
     all,
-    (entry) => Boolean(activeRealm) && entry.realm === activeRealm,
+    (entry) => activeSet.has(entry.realm),
     expanded,
     CREDENTIAL_REALM_FOLD_THRESHOLD,
     CREDENTIAL_REALM_TOP_LIMIT,
@@ -118,34 +121,30 @@ export function buildCredentialTagSlice(
 import type { CredentialMeta } from '@kioku/contracts'
 import { computed, ref } from 'vue'
 
-import {
-  CREDENTIAL_REALM_ALL,
-  CREDENTIAL_REALM_EMPTY,
-  CREDENTIAL_REALM_UNSCOPED,
-} from '../credentials'
+import { CREDENTIAL_REALM_EMPTY, CREDENTIAL_REALM_UNSCOPED } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
 
 const props = withDefaults(
   defineProps<{
     tagFilters?: readonly string[]
-    realmFilter: string
+    realmFilters?: readonly string[]
     items: readonly CredentialMeta[]
     knownRealms: readonly string[]
   }>(),
-  { tagFilters: () => [] },
+  { tagFilters: () => [], realmFilters: () => [] },
 )
 
 const emit = defineEmits<{
   'update:tagFilters': [value: string[]]
-  'update:realmFilter': [value: string]
+  'update:realmFilters': [value: string[]]
 }>()
 
 const tagsExpanded = ref(false)
 const realmsExpanded = ref(false)
 
-const totalCount = computed(() => props.items.length)
 const activeTagSet = computed(() => new Set(props.tagFilters))
+const activeRealmSet = computed(() => new Set(props.realmFilters))
 
 const tagSlice = computed(() =>
   buildCredentialTagSlice(props.items, props.tagFilters, tagsExpanded.value),
@@ -155,7 +154,7 @@ const realmSlice = computed(() =>
   buildCredentialRealmSlice(
     props.items,
     props.knownRealms,
-    props.realmFilter,
+    props.realmFilters,
     realmsExpanded.value,
   ),
 )
@@ -170,11 +169,6 @@ const genericOnlyCount = computed(
       .length,
 )
 
-function selectAll() {
-  emit('update:tagFilters', [])
-  emit('update:realmFilter', CREDENTIAL_REALM_ALL)
-}
-
 function toggleTag(tag: string) {
   const next = activeTagSet.value.has(tag)
     ? props.tagFilters.filter((existing) => existing !== tag)
@@ -182,36 +176,18 @@ function toggleTag(tag: string) {
   emit('update:tagFilters', next)
 }
 
-function toggleRealm(next: string) {
-  emit('update:realmFilter', props.realmFilter === next ? CREDENTIAL_REALM_ALL : next)
+function toggleRealm(nextRealm: string) {
+  const next = activeRealmSet.value.has(nextRealm)
+    ? props.realmFilters.filter((existing) => existing !== nextRealm)
+    : [...props.realmFilters, nextRealm]
+  emit('update:realmFilters', next)
 }
 </script>
 
 <template>
   <aside class="k-index-rail" :aria-label="t('credentials.rail.ariaLabel')">
     <div class="k-rail-scroll">
-      <nav class="k-tree-group" :aria-label="t('credentials.rail.overviewAria')">
-        <button
-          type="button"
-          class="k-tree-item"
-          :class="{
-            'is-active': tagFilters.length === 0 && realmFilter === CREDENTIAL_REALM_ALL,
-          }"
-          :aria-current="
-            tagFilters.length === 0 && realmFilter === CREDENTIAL_REALM_ALL ? 'page' : undefined
-          "
-          @click="selectAll"
-        >
-          <span class="k-tree-lead">
-            <UIcon :name="icons.credentials" class="k-icon-14 k-icon-muted" aria-hidden="true" />
-            <span class="k-truncate">{{ t('credentials.filter.all') }}</span>
-          </span>
-          <span class="k-count">{{ totalCount }}</span>
-        </button>
-      </nav>
-
       <template v-if="tagSlice.all.length > 0">
-        <div class="k-rail-divider" aria-hidden="true" />
         <div class="k-rail-section-title">
           <span>{{ t('credentials.rail.tagsHeading') }}</span>
         </div>
@@ -253,9 +229,10 @@ function toggleRealm(next: string) {
             </span>
           </span>
         </button>
+
+        <div class="k-rail-divider" aria-hidden="true" />
       </template>
 
-      <div class="k-rail-divider" aria-hidden="true" />
       <div class="k-rail-section-title">
         <span>{{ t('credentials.rail.realmsHeading') }}</span>
       </div>
@@ -265,8 +242,8 @@ function toggleRealm(next: string) {
           :key="entry.realm"
           type="button"
           class="k-tree-item"
-          :class="{ 'is-active': realmFilter === entry.realm }"
-          :aria-pressed="realmFilter === entry.realm"
+          :class="{ 'is-active': activeRealmSet.has(entry.realm) }"
+          :aria-pressed="activeRealmSet.has(entry.realm)"
           @click="toggleRealm(entry.realm)"
         >
           <span class="k-tree-lead">
@@ -302,8 +279,8 @@ function toggleRealm(next: string) {
         <button
           type="button"
           class="k-tree-item"
-          :class="{ 'is-active': realmFilter === CREDENTIAL_REALM_UNSCOPED }"
-          :aria-pressed="realmFilter === CREDENTIAL_REALM_UNSCOPED"
+          :class="{ 'is-active': activeRealmSet.has(CREDENTIAL_REALM_UNSCOPED) }"
+          :aria-pressed="activeRealmSet.has(CREDENTIAL_REALM_UNSCOPED)"
           @click="toggleRealm(CREDENTIAL_REALM_UNSCOPED)"
         >
           <span class="k-tree-lead">
@@ -317,8 +294,8 @@ function toggleRealm(next: string) {
           v-if="genericOnlyCount > 0"
           type="button"
           class="k-tree-item"
-          :class="{ 'is-active': realmFilter === CREDENTIAL_REALM_EMPTY }"
-          :aria-pressed="realmFilter === CREDENTIAL_REALM_EMPTY"
+          :class="{ 'is-active': activeRealmSet.has(CREDENTIAL_REALM_EMPTY) }"
+          :aria-pressed="activeRealmSet.has(CREDENTIAL_REALM_EMPTY)"
           @click="toggleRealm(CREDENTIAL_REALM_EMPTY)"
         >
           <span class="k-tree-lead">
@@ -337,7 +314,7 @@ function toggleRealm(next: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 2px 6px 2px;
+  padding: 2px 6px;
 }
 .rail-tag-chip {
   max-width: 100%;
