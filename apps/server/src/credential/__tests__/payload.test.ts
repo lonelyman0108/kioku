@@ -294,6 +294,8 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       'jdbc:mysql://db.example.com:3306/app?user=app&password=SecretPass123',
       'postgresql://db.example.com:5432/app?user=app&password=SecretPass123',
       'https://api.example.com/v1?api_key=Key123456',
+      'https://api.example.com/v1?x-api-key=Key123456',
+      'https://api.example.com/v1?secret_key=Key123456',
       'https://api.example.com/v1#access_token=Tok123456',
       'postgres://app:p/ss@db.example.com:5432/app',
       'postgres://app:12/34@db.example.com:5432/app',
@@ -317,6 +319,8 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       'https://panel.example.com/admin',
       'https://example.com:8443/users/foo@bar.com',
       'https://example.com:8443?email=alice@example.com',
+      'http://[::1]:8080/users/alice@example.com',
+      'https://example.com/api/v1:check?email=alice@example.com',
       'https://staging.example.com/admin?tab=users',
     ]) {
       expect(urlHasEmbeddedCredentials(safeUrl), safeUrl).toBe(false)
@@ -324,6 +328,12 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     }
     expect(urlHasEmbeddedCredentials('alice@example.com')).toBe(false)
     expect(stripUrlUserinfo('deploy@bastion.example.com')).toBe('bastion.example.com')
+    expect(stripUrlUserinfo('https://user:pass@admin.internal/login?email=alice@gmail.com')).toBe(
+      'https://admin.internal/login?email=alice@gmail.com',
+    )
+    expect(stripUrlUserinfo('https://user:p@ss#1@panel.example.com/admin')).toBe(
+      'https://panel.example.com/admin',
+    )
 
     expect(stripUrlUserinfo('postgres://app:SecretPass123@db.example.com:5432/app')).toBe(
       'postgres://db.example.com:5432/app',

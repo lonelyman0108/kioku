@@ -303,7 +303,7 @@ const COMPOUND_SCHEME_RE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)*[a-zA-Z][a-zA-Z0-9+.-]
 // 兼容无 // 的 JDBC 冒号格式（如 jdbc:oracle:thin:user/pass@host:1521:orcl）
 const JDBC_COLON_AUTH_RE = /^jdbc:[a-zA-Z0-9+.-]+:[^/\s@]+\/[^@\s]+@[^\s]+$/i
 const SENSITIVE_PARAM_KEY =
-  '(?:password|passwd|pwd|pass|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|sslpassword|private[_-]?key)'
+  '(?:password|passwd|pwd|pass|secret|secret[_-]?key|token|api[_-]?key|x[_-]?api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|sslpassword|private[_-]?key)'
 const SENSITIVE_URL_PARAM_RE = new RegExp(
   `(?:[?&;#]|^)${SENSITIVE_PARAM_KEY}\\s*=\\s*[^&#;\\s]+`,
   'i',
@@ -313,12 +313,16 @@ const HTTP_SCHEME_RE = /^https?:\/\//i
 const PORT_DIGITS_RE = /^\d{1,5}$/
 
 function isRealHostPortSegment(segment: string): boolean {
-  const colonIdx = segment.indexOf(':')
+  const colonIdx = segment.lastIndexOf(':')
   if (colonIdx === -1) return false
   const left = segment.slice(0, colonIdx)
   const right = segment.slice(colonIdx + 1)
   if (!PORT_DIGITS_RE.test(right)) return false
-  return left.includes('.') || left.toLowerCase() === 'localhost' || left.startsWith('[')
+  return (
+    left.includes('.') ||
+    left.toLowerCase() === 'localhost' ||
+    (left.startsWith('[') && left.endsWith(']'))
+  )
 }
 
 function hasSchemeAuthorityUserinfo(
@@ -336,11 +340,15 @@ function hasSchemeAuthorityUserinfo(
 
   if (lastAtInPath !== -1) {
     const beforeAt = beforeQuery.slice(0, lastAtInPath)
+    const afterAtBeforeQuery = beforeQuery.slice(lastAtInPath + 1)
+    const trailingAt = queryAndHash.lastIndexOf('@')
+    const jumpToTrailingAt =
+      trailingAt !== -1 &&
+      !afterAtBeforeQuery.includes('/') &&
+      !queryAndHash.slice(0, trailingAt).includes('=')
     // 标准 authority 内含 @（无 /）：一律视作 userinfo
     if (!beforeAt.includes('/')) {
-      // 若口令含 # 或 ? 导致后续仍有 @，向后定位真正的主机分隔 @
-      const trailingAt = queryAndHash.lastIndexOf('@')
-      if (trailingAt !== -1) {
+      if (jumpToTrailingAt) {
         return { hasUserinfo: true, stripToIndex: beforeQuery.length + trailingAt + 1 }
       }
       return { hasUserinfo: true, stripToIndex: lastAtInPath + 1 }
@@ -349,8 +357,7 @@ function hasSchemeAuthorityUserinfo(
     if (!beforeAt.endsWith('/')) {
       const firstSeg = beforeAt.slice(0, beforeAt.indexOf('/'))
       if (firstSeg.includes(':') && (!isHttp || !isRealHostPortSegment(firstSeg))) {
-        const trailingAt = queryAndHash.lastIndexOf('@')
-        if (trailingAt !== -1) {
+        if (jumpToTrailingAt) {
           return { hasUserinfo: true, stripToIndex: beforeQuery.length + trailingAt + 1 }
         }
         return { hasUserinfo: true, stripToIndex: lastAtInPath + 1 }
@@ -360,9 +367,9 @@ function hasSchemeAuthorityUserinfo(
 
   // 口令含 ? 或 # 且位于唯一 @ 之前（例如 postgres://app:p?1@db:5432/app）；排除 https://host:port?email=a@b
   const lastAtAll = afterScheme.lastIndexOf('@')
+  const firstSeg = beforeQuery.split('/')[0] ?? ''
   if (lastAtAll !== -1 && lastAtInPath === -1) {
     const candidateBefore = afterScheme.slice(0, lastAtAll)
-    const firstSeg = beforeQuery.split('/')[0] ?? ''
     if (
       candidateBefore.includes(':') &&
       (!isHttp || (!candidateBefore.includes('/') && !isRealHostPortSegment(firstSeg))) &&
@@ -372,12 +379,8 @@ function hasSchemeAuthorityUserinfo(
     }
   }
 
-  // 兜底：若仍含 @ 且非明确 host:port，视为携带凭据
-  if (
-    lastAtAll !== -1 &&
-    beforeQuery.includes(':') &&
-    !isRealHostPortSegment(beforeQuery.split('/')[0] ?? '')
-  ) {
+  // 兜底：若仍含 @ 且 authority 首段含冒号却非明确 host:port，视为携带凭据
+  if (lastAtAll !== -1 && firstSeg.includes(':') && !isRealHostPortSegment(firstSeg)) {
     return { hasUserinfo: true, stripToIndex: lastAtAll + 1 }
   }
 
