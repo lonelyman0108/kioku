@@ -120,7 +120,7 @@ export const enSettingsKeysMessages = {
   'settings.keys.modal.canResolveCredsLabel': 'Allow resolving managed credentials',
   'settings.keys.modal.canResolveCredsHelpBefore': 'When enabled, use',
   'settings.keys.modal.canResolveCredsHelpAfter':
-    'to resolve managed credentials within allowed realms, and allows the assistant to list and save credentials.',
+    'to resolve managed credentials within allowed realms, and allows the assistant to list credentials (and save when write access is enabled).',
   'settings.keys.modal.credGenericLocked':
     'Disabled in "General only" mode. Select "All realms" or specific realms to grant credential access.',
   'settings.keys.modal.canRevealCredsLabel': 'Allow direct plaintext credential reveal',

@@ -639,8 +639,12 @@ export class CredentialService {
     scope: AccessScope,
     rawInput: SaveCredentialByKeyInput,
     locale: Locale = DEFAULT_LOCALE,
-    onTx?: AuditTxCallback<{ created: boolean; credential: CredentialMeta }>,
-  ): Promise<{ created: boolean; credential: CredentialMeta }> {
+    onTx?: AuditTxCallback<{
+      created: boolean
+      credential: CredentialMeta
+      secretValueChanged: boolean
+    }>,
+  ): Promise<{ created: boolean; credential: CredentialMeta; secretValueChanged: boolean }> {
     const { keyAllowedSet, assertRealmsWithinKey, assertExistingMutable } =
       this.validateKeyCredentialMutationScope(scope, locale)
     const input = normalizeSaveCredentialInput(rawInput, locale)
@@ -648,7 +652,7 @@ export class CredentialService {
     // 更新模式：按 slug 锁行，严守场域边界与 updatedAt 毫秒乐观锁；不存在与不可见场域统一 404 防枚举
     if (input.expectedUpdatedAtMs !== null) {
       const targetSlug = input.explicitSlug!
-      const { result, emit } = await withTx(this.db, async (tx, now) => {
+      const { result, emit, scrubValues } = await withTx(this.db, async (tx, now) => {
         const [existing] = await tx
           .select()
           .from(credentials)
@@ -676,6 +680,7 @@ export class CredentialService {
         }
 
         const updatePayload = buildSaveUpdateForExisting(existing, input, locale)
+        const hasFieldChanges = Object.keys(updatePayload.fields).length > 0
         const allowedRealmsOverride = this.resolveRealmsOverride(
           keyAllowedSet,
           assertRealmsWithinKey,
@@ -690,19 +695,24 @@ export class CredentialService {
             ...(rawInput.description !== undefined ? { description: input.description } : {}),
             kind: updatePayload.kind,
             primaryField: updatePayload.primaryField,
-            fields: updatePayload.fields,
-            fieldMeta: updatePayload.fieldMeta,
+            ...(hasFieldChanges
+              ? { fields: updatePayload.fields, fieldMeta: updatePayload.fieldMeta }
+              : {}),
             ...(rawInput.tags !== undefined ? { tags: input.tags } : {}),
           },
           allowedRealmsOverride,
           locale,
         )
-        const res = { created: false, credential: updated }
+        const res = {
+          created: false,
+          credential: updated,
+          secretValueChanged: updatePayload.secretValueChanged,
+        }
         const emitAudit = await onTx?.(tx, res)
-        return { result: res, emit: emitAudit }
+        return { result: res, emit: emitAudit, scrubValues: updatePayload.secretValues }
       })
       emit?.()
-      recordScrubSecrets(input.secretValues)
+      recordScrubSecrets(scrubValues)
       return result
     }
 
@@ -763,7 +773,7 @@ export class CredentialService {
             },
             locale,
           )
-          const res = { created: true, credential: created }
+          const res = { created: true, credential: created, secretValueChanged: true }
           const emitAudit = await onTx?.(tx, res)
           return { result: res, emit: emitAudit }
         } catch (err) {
@@ -800,7 +810,7 @@ export class CredentialService {
               },
               locale,
             )
-            const res = { created: true, credential: created }
+            const res = { created: true, credential: created, secretValueChanged: true }
             const emitAudit = await onTx?.(tx, res)
             return { result: res, emit: emitAudit }
           } catch (err) {

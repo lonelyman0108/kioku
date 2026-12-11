@@ -301,7 +301,9 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
                   scope: 'mcp',
                   source: 'mcp_reveal',
                   requestId: reqId ?? undefined,
-                  reason: 'no_reveal_permission',
+                  reason: key.canResolveCredentials
+                    ? 'no_reveal_permission'
+                    : 'no_resolve_permission',
                 },
               },
               { rateLimitKey: `${key.keyId}:credential.reveal` },

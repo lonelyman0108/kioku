@@ -54,7 +54,7 @@ Kioku 服务端直接请求 `GET <基础地址>/api/backup?action=export`（不�
 | `project://<repo>/...` 或 `projects://<repo>/...` | `projects` + `topics` | 归一化后的仓库名归入 `projects`；其余路径段归入 `topics` |
 | 其他域与路径段 | `topics` | 每条记忆最多保留 5 个归一化主题标签 |
 | `glossary_keywords` | 不导入 | 仅校验备份格式兼容性，不再灌入 `topics`（Kioku 依靠向量 + `kioku_zh` BM25F + 场景标签召回） |
-| `edge.disclosure` | `disclosure` | 最长截断至 500 字符；若包含 `{{cred:` 前缀则忽略 |
+| `edge.disclosure` | `disclosure` | 最长截断至 500 字符 |
 | Lore 内部 URI（`core://...`、`project://...`）与 `[[slug]]` 链接 | `[[m-xxxxxx]]` 双链 | 分配短 ID 后在第二遍自动改写代码块之外的内部引用 |
 | `node.created_at` 与最新记忆 `created_at` | `createdAt` 与 `updatedAt` | 保留原始创建与更新时间 |
 | 设备环境 / 场域 | `envs = []`、`realms = []` | Lore 无对应的硬隔离维度，导入后按需手动补标 |
@@ -74,7 +74,7 @@ Kioku 服务端直接请求 `GET <基础地址>/api/backup?action=export`（不�
 切换客户端前，建议完成以下核查：
 
 1. **将明文秘密迁入托管凭据：**
-   针对预览标出明文告警的记忆（以及此前写在 Lore 正文中的密码、令牌或私钥），在 **凭据** 页新建托管凭据（单条支持最多 32 个命名字段、可选标签 `tags` 与 `allowed_realms`），再将记忆正文中的明文替换为 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。此后 Agent 仅见元数据与占位符，执行命令时通过 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子进程环境变量。
+   针对预览标出明文告警的记忆（以及此前写在 Lore 正文中的密码、令牌或私钥），在 **凭据** 页新建托管凭据（单条支持最多 32 个命名字段、明文派生 `uris`/`username` 索引、可选标签 `tags` 与 `allowed_realms`），随后从记忆正文删除明文秘密，仅以自然语言保留服务地址、端口、角色与凭据标识。此后 Agent 通过 `kioku_list_credentials` 检索目录，执行命令时通过 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子进程环境变量，或在密钥显式授权直读时经 `kioku_reveal_credential` 按需受控读取。
 2. **复查常驻启动记忆：**
    在 **记忆** 页核查「全文常驻」与「目录常驻」列表。清理残余的 Lore 工具指令或路径树规范，将偏长的参考资料从 `full` 调整为 `index` 或 `none`，确保启动上下文精炼（默认全文常驻预算 7,000 字、目录常驻槽 3,000 字）。
 3. **执行一次零模型「结构检查」：**

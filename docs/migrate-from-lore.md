@@ -54,7 +54,7 @@ The Kioku server fetches `GET <base-url>/api/backup?action=export` directly with
 | `project://<repo>/...` or `projects://<repo>/...` | `projects` + `topics` | Normalized repository slug maps to `projects`; remaining segments map to `topics` |
 | Other domains and path segments | `topics` | Up to 5 normalized topic tags per memory |
 | `glossary_keywords` | Not imported | Validated for backup compatibility, but intentionally omitted from `topics` (Kioku uses vector + `kioku_zh` BM25F + scene tags) |
-| `edge.disclosure` | `disclosure` | Truncated to 500 characters; omitted if it contains a `{{cred:` prefix |
+| `edge.disclosure` | `disclosure` | Truncated to 500 characters |
 | Internal Lore URIs (`core://...`, `project://...`) & `[[slug]]` links | `[[m-xxxxxx]]` wiki links | Rewritten automatically outside code blocks in a second pass after short IDs are allocated |
 | `node.created_at` & latest memory `created_at` | `createdAt` & `updatedAt` | Original timestamps are preserved |
 | Device environment / realm | `envs = []`, `realms = []` | Lore has no equivalent hard-isolation dimensions; assign after import if needed |
@@ -74,7 +74,7 @@ Click **Import (N memories)** to apply. Every imported memory receives an immuta
 Complete these four checks before cutting over your coding agents:
 
 1. **Move plaintext secrets into Managed Credentials:**
-   For every memory flagged with a secret warning (or any password, token, or private key you previously stored in Lore), create an entry on **Credentials** (supports up to 32 named fields, optional `tags`, and `allowed_realms`). Replace the plaintext in the memory body with `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}`. Agents will only see metadata and placeholders, while `kioku run -e VAR=<slug>[#<field>] -- <command>` injects values directly into subprocesses.
+   For every memory flagged with a secret warning (or any password, token, or private key you previously stored in Lore), create an entry on **Credentials** (supports up to 32 named fields, derived plaintext `uris`/`username` indexes, optional `tags`, and `allowed_realms`). Remove the plaintext secret from the memory body and leave only the service URL/host, port, role, and credential slug in natural language. Agents discover credentials via `kioku_list_credentials`, inject values into subprocesses with `kioku run -e VAR=<slug>[#<field>] -- <command>`, or—when explicitly authorized—reveal individual fields on demand via `kioku_reveal_credential`.
 2. **Audit pinned boot memories:**
    Open **Memories** and check **Full** and **Catalog** pinned items. Remove leftover Lore tool instructions or URI-path conventions, and demote verbose reference notes from `full` to `index` or `none` so startup context stays crisp within the boot budgets (defaults: 7,000 characters for full expansion and 3,000 characters for the catalog slot).
 3. **Run zero-model Hygiene check:**

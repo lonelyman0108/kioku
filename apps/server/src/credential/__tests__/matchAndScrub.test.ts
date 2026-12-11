@@ -14,10 +14,13 @@ import {
   REVEAL_RATE_WINDOW_MS,
 } from '../revealRateLimit'
 import {
+  getSecretScrubberStatsForTest,
   recordScrubSecrets,
   resetSecretScrubberForTest,
+  SCRUB_MAX_TOTAL_BYTES,
   SCRUB_REPLACEMENT,
   SCRUB_TTL_MS,
+  SCRUB_URL_ENCODE_MAX_CHARS,
   scrubTurnText,
 } from '../secretScrubber'
 import { credentialToolset, supportsKiokuRun } from '../toolset'
@@ -262,6 +265,63 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
     expect(encodedTurn).not.toContain(jsonEscaped)
     expect(encodedTurn).not.toContain(urlEncoded)
     expect(encodedTurn).toBe(`json="${SCRUB_REPLACEMENT}" url=${SCRUB_REPLACEMENT}`)
+  })
+
+  it('secretScrubber 不误洗 .env 与服务账号 JSON 普通配置行，同时提取内嵌 PEM 主体并受总字节上限约束', () => {
+    const t0 = 1_700_000_000_000
+    const pemBegin = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+    const pemEnd = ['-----END', 'PRIVATE KEY-----'].join(' ')
+
+    const dotenvBlob = [
+      'DATABASE_HOST=localhost',
+      'DATABASE_PORT=5432',
+      'SERVICE_ENV=staging-cluster',
+      'APP_SECRET=DotEnvSecretToken#2026',
+    ].join('\n')
+    const saPemLine = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQD'
+    const saJson = JSON.stringify(
+      {
+        type: 'service_account',
+        project_id: 'demo-project-1234',
+        token_uri: 'https://oauth2.googleapis.com/token',
+        private_key: `${pemBegin}\n${saPemLine}\n${pemEnd}\n`,
+      },
+      null,
+      2,
+    )
+
+    recordScrubSecrets([dotenvBlob, saJson], t0)
+
+    // 普通配置行绝不误洗
+    const normalReply = [
+      '本地配置 DATABASE_HOST=localhost，端口 5432',
+      '"type": "service_account",',
+      '"token_uri": "https://oauth2.googleapis.com/token"',
+    ].join('\n')
+    expect(scrubTurnText(normalReply, t0 + 1_000)).toBe(normalReply)
+
+    // 整段 .env、整段 JSON 以及内嵌 PEM 密钥主体行均正常回洗
+    expect(scrubTurnText(`leaked:\n${dotenvBlob}`, t0 + 1_000)).toBe(
+      `leaked:\n${SCRUB_REPLACEMENT}`,
+    )
+    const leakedPemLine = scrubTurnText(`key_chunk=${saPemLine}`, t0 + 1_000)
+    expect(leakedPemLine).toBe(`key_chunk=${SCRUB_REPLACEMENT}`)
+
+    // 超长文本不生成 URL 编码变体，且多条大值始终受 SCRUB_MAX_TOTAL_BYTES 硬约束
+    resetSecretScrubberForTest()
+    const longSpecial = `/${'A'.repeat(SCRUB_URL_ENCODE_MAX_CHARS + 50)}`
+    recordScrubSecrets([longSpecial], t0)
+    expect(scrubTurnText(encodeURIComponent(longSpecial), t0 + 1_000)).toBe(
+      encodeURIComponent(longSpecial),
+    )
+
+    resetSecretScrubberForTest()
+    const largeChunk = 'X'.repeat(500_000)
+    for (let i = 0; i < 30; i++) {
+      recordScrubSecrets([`${String(i).padStart(4, '0')}-${largeChunk}`], t0 + i)
+    }
+    const stats = getSecretScrubberStatsForTest()
+    expect(stats.totalBytes).toBeLessThanOrEqual(SCRUB_MAX_TOTAL_BYTES)
   })
 
   it('revealRateLimit 限制单密钥 10 分钟 20 次并按密钥隔离', () => {

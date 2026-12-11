@@ -242,15 +242,16 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': '最多返回条数，默认 50，上限 200',
 
   'agent.mcp.tool.saveCredentials.desc':
-    '加密保存或更新一条托管凭据。用户发来或部署生成的账密/令牌应直接调用此工具入库，排查中偶遇 .env 等既有秘密待任务尾声询问后再存；回复仅一句告知且绝不复述明文。新建遇同 slug 或同可见 (host, username) 会返回 409 与既有非密摘要；更新既有条目时须传 slug 与 expected_updated_at',
+    '加密保存或更新一条托管凭据。用户发来或部署生成的账密/令牌应直接调用此工具入库，排查中偶遇 .env 等既有秘密待任务尾声询问后再存；回复仅一句告知且绝不复述明文。新建遇同 slug 或同可见 (host, username) 会返回 409 与既有非密摘要；更新既有条目时须传 slug 与 expected_updated_at，传入 secret 会写入该凭据的默认字段（见列表「默认字段」），若仅改非默认字段（如 database 的 password、ssh 的 passphrase）或元数据请省略 secret 改传 fields',
   'agent.mcp.tool.saveCredentials.label':
     '凭据显示名称（如「家庭 NAS 管理员」「GitHub 发布令牌」）',
   'agent.mcp.tool.saveCredentials.url':
     '可选：服务登录网址、接口地址或主机:端口（多条换行分隔，自动标为明文索引；严禁带嵌入式口令或含密码的 DSN）',
   'agent.mcp.tool.saveCredentials.username': '可选：登录用户名或账号（自动标为明文索引）',
-  'agent.mcp.tool.saveCredentials.secret': '主秘密值（密码、API Token、密钥或多行文本，加密存储）',
+  'agent.mcp.tool.saveCredentials.secret':
+    '主秘密值（新建必填、更新可选；更新时写入该凭据的默认字段，仅改其他字段时请省略）',
   'agent.mcp.tool.saveCredentials.fields':
-    '可选：附加键值对字段（默认机密；字段名不能与 url、username 或主字段重复）',
+    '可选：附加键值对字段（host/port/database 默认明文，其余默认机密；更新省略 secret 时可直接修改指定字段）',
   'agent.mcp.tool.saveCredentials.description': '可选：补充用途说明',
   'agent.mcp.tool.saveCredentials.realms': '可选：适用场域列表（不传时沿用密钥默认场域）',
   'agent.mcp.tool.saveCredentials.tags': '可选：检索标签列表',

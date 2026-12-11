@@ -297,3 +297,182 @@ export const ResolveCredentialsResponse = z.object({
   expired: z.array(ResolvedCredentialExpired),
 })
 export type ResolveCredentialsResponse = z.infer<typeof ResolveCredentialsResponse>
+
+// 兼容常规协议与复合前缀（如 jdbc:postgresql://、mongodb+srv://）
+const COMPOUND_SCHEME_RE = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)*[a-zA-Z][a-zA-Z0-9+.-]*:\/\//
+// 兼容无 // 的 JDBC 冒号格式（如 jdbc:oracle:thin:user/pass@host:1521:orcl）
+const JDBC_COLON_AUTH_RE = /^jdbc:[a-zA-Z0-9+.-]+:[^/\s@]+\/[^@\s]+@[^\s]+$/i
+const SENSITIVE_PARAM_KEY =
+  '(?:password|passwd|pwd|pass|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|sslpassword|private[_-]?key)'
+const SENSITIVE_URL_PARAM_RE = new RegExp(
+  `(?:[?&;#]|^)${SENSITIVE_PARAM_KEY}\\s*=\\s*[^&#;\\s]+`,
+  'i',
+)
+const SENSITIVE_KV_DSN_RE = new RegExp(`(?:^|[\\s;])${SENSITIVE_PARAM_KEY}\\s*=\\s*[^\\s;]+`, 'i')
+const HTTP_SCHEME_RE = /^https?:\/\//i
+const PORT_DIGITS_RE = /^\d{1,5}$/
+
+function isRealHostPortSegment(segment: string): boolean {
+  const colonIdx = segment.indexOf(':')
+  if (colonIdx === -1) return false
+  const left = segment.slice(0, colonIdx)
+  const right = segment.slice(colonIdx + 1)
+  if (!PORT_DIGITS_RE.test(right)) return false
+  return left.includes('.') || left.toLowerCase() === 'localhost' || left.startsWith('[')
+}
+
+function hasSchemeAuthorityUserinfo(
+  afterScheme: string,
+  schemeLine: string,
+): {
+  hasUserinfo: boolean
+  stripToIndex: number
+} {
+  const isHttp = HTTP_SCHEME_RE.test(schemeLine)
+  const qIdx = afterScheme.search(/[?#]/)
+  const beforeQuery = qIdx === -1 ? afterScheme : afterScheme.slice(0, qIdx)
+  const queryAndHash = qIdx === -1 ? '' : afterScheme.slice(qIdx)
+  const lastAtInPath = beforeQuery.lastIndexOf('@')
+
+  if (lastAtInPath !== -1) {
+    const beforeAt = beforeQuery.slice(0, lastAtInPath)
+    // 标准 authority 内含 @（无 /）：一律视作 userinfo
+    if (!beforeAt.includes('/')) {
+      // 若口令含 # 或 ? 导致后续仍有 @，向后定位真正的主机分隔 @
+      const trailingAt = queryAndHash.lastIndexOf('@')
+      if (trailingAt !== -1) {
+        return { hasUserinfo: true, stripToIndex: beforeQuery.length + trailingAt + 1 }
+      }
+      return { hasUserinfo: true, stripToIndex: lastAtInPath + 1 }
+    }
+    // 口令含未编码 /（如 postgres://app:p/ss@db:5432/app）：排除 /@handle 与明确 HTTP host:port/.../user@domain
+    if (!beforeAt.endsWith('/')) {
+      const firstSeg = beforeAt.slice(0, beforeAt.indexOf('/'))
+      if (firstSeg.includes(':') && (!isHttp || !isRealHostPortSegment(firstSeg))) {
+        const trailingAt = queryAndHash.lastIndexOf('@')
+        if (trailingAt !== -1) {
+          return { hasUserinfo: true, stripToIndex: beforeQuery.length + trailingAt + 1 }
+        }
+        return { hasUserinfo: true, stripToIndex: lastAtInPath + 1 }
+      }
+    }
+  }
+
+  // 口令含 ? 或 # 且位于唯一 @ 之前（例如 postgres://app:p?1@db:5432/app）；排除 https://host:port?email=a@b
+  const lastAtAll = afterScheme.lastIndexOf('@')
+  if (lastAtAll !== -1 && lastAtInPath === -1) {
+    const candidateBefore = afterScheme.slice(0, lastAtAll)
+    const firstSeg = beforeQuery.split('/')[0] ?? ''
+    if (
+      candidateBefore.includes(':') &&
+      (!isHttp || (!candidateBefore.includes('/') && !isRealHostPortSegment(firstSeg))) &&
+      (!isRealHostPortSegment(firstSeg) || !isHttp)
+    ) {
+      return { hasUserinfo: true, stripToIndex: lastAtAll + 1 }
+    }
+  }
+
+  // 兜底：若仍含 @ 且非明确 host:port，视为携带凭据
+  if (
+    lastAtAll !== -1 &&
+    beforeQuery.includes(':') &&
+    !isRealHostPortSegment(beforeQuery.split('/')[0] ?? '')
+  ) {
+    return { hasUserinfo: true, stripToIndex: lastAtAll + 1 }
+  }
+
+  return { hasUserinfo: false, stripToIndex: -1 }
+}
+
+function lineHasEmbeddedCredentials(line: string): boolean {
+  const trimmed = line.trim()
+  if (!trimmed) return false
+
+  const schemeMatch = COMPOUND_SCHEME_RE.exec(trimmed)
+  if (schemeMatch) {
+    const afterScheme = trimmed.slice(schemeMatch[0].length)
+    if (hasSchemeAuthorityUserinfo(afterScheme, trimmed).hasUserinfo) return true
+    const qIdx = afterScheme.search(/[?#]/)
+    const beforeQuery = qIdx === -1 ? afterScheme : afterScheme.slice(0, qIdx)
+    const queryAndHash = qIdx === -1 ? '' : afterScheme.slice(qIdx)
+    if (queryAndHash && SENSITIVE_URL_PARAM_RE.test(queryAndHash)) return true
+    const semiIdx = beforeQuery.indexOf(';')
+    if (semiIdx !== -1 && SENSITIVE_URL_PARAM_RE.test(beforeQuery.slice(semiIdx))) return true
+    return false
+  }
+
+  if (JDBC_COLON_AUTH_RE.test(trimmed)) return true
+
+  // ADO / ODBC / libpq 键值连接串（如 Server=...;Password=...; 或 host=... password=...）
+  if (SENSITIVE_KV_DSN_RE.test(trimmed)) return true
+
+  // 无协议头的 user:pass@host[:port]（不误伤裸邮箱 alice@example.com）
+  const slashIdx = trimmed.indexOf('/')
+  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
+  const atIdx = hostPart.lastIndexOf('@')
+  if (atIdx > 0 && hostPart.slice(0, atIdx).includes(':')) return true
+
+  return false
+}
+
+// 检测多行或单行 URL / DSN 文本是否携带嵌入式口令、敏感查询参数或键值连接串口令
+export function urlHasEmbeddedCredentials(raw: string): boolean {
+  for (const line of raw.split(/\r?\n/)) {
+    if (lineHasEmbeddedCredentials(line)) return true
+  }
+  return false
+}
+
+// 剥离单行 URL / DSN 中的 userinfo、敏感查询参数与分号凭据段；无法安全剥离时返回空串（绝不泄露口令）
+export function stripUrlCredentials(line: string): string {
+  const trimmed = line.trim()
+  if (!trimmed) return ''
+
+  const schemeMatch = COMPOUND_SCHEME_RE.exec(trimmed)
+  if (schemeMatch) {
+    const schemePrefix = schemeMatch[0]
+    let afterScheme = trimmed.slice(schemePrefix.length)
+
+    const { hasUserinfo, stripToIndex } = hasSchemeAuthorityUserinfo(afterScheme, trimmed)
+    if (hasUserinfo) {
+      if (stripToIndex <= 0 || stripToIndex >= afterScheme.length) return ''
+      const candidate = afterScheme.slice(stripToIndex)
+      const hostHead = candidate.split(/[/?#;]/)[0] ?? ''
+      if (!hostHead || /[\s@]/.test(hostHead)) return ''
+      afterScheme = candidate
+    }
+
+    const qIdx = afterScheme.search(/[?#]/)
+    let beforeQuery = qIdx === -1 ? afterScheme : afterScheme.slice(0, qIdx)
+    let queryAndHash = qIdx === -1 ? '' : afterScheme.slice(qIdx)
+
+    const semiIdx = beforeQuery.indexOf(';')
+    if (semiIdx !== -1 && SENSITIVE_URL_PARAM_RE.test(beforeQuery.slice(semiIdx))) {
+      beforeQuery = beforeQuery.slice(0, semiIdx)
+    }
+    if (queryAndHash && SENSITIVE_URL_PARAM_RE.test(queryAndHash)) {
+      queryAndHash = ''
+    }
+
+    const result = `${schemePrefix}${beforeQuery}${queryAndHash}`
+    if (!beforeQuery || lineHasEmbeddedCredentials(result)) return ''
+    return result
+  }
+
+  if (JDBC_COLON_AUTH_RE.test(trimmed)) return ''
+
+  if (SENSITIVE_KV_DSN_RE.test(trimmed)) return ''
+
+  const slashIdx = trimmed.indexOf('/')
+  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
+  const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
+  const atIdx = hostPart.lastIndexOf('@')
+  if (atIdx !== -1) {
+    const hostAfterAt = hostPart.slice(atIdx + 1)
+    if (!hostAfterAt || /[?#\s@]/.test(hostAfterAt)) return ''
+    const result = `${hostAfterAt}${restPath}`
+    return lineHasEmbeddedCredentials(result) ? '' : result
+  }
+
+  return trimmed
+}

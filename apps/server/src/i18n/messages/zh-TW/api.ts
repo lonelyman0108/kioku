@@ -156,6 +156,9 @@ export const zhTWApiMessages = {
   'cred.fieldNotFound': '憑證 {slug} 不存在欄位 {field}',
   'cred.notFoundOrForbidden': '憑證不存在或目前金鑰無權存取：{identifier}',
   'cred.duplicateTopLevelField': '附加欄位 {field} 與頂層參數重複，請改由頂層參數填寫',
+  'cred.secretRequiredOnCreate': '新增憑證必須提供 secret（主秘密值）',
+  'cred.primaryFieldMismatch':
+    '憑證 {slug} 的預設主欄位為 {primaryField}，直接傳 secret 會覆寫該欄位；若只需更新其他欄位（如 {hintField}），請省略 secret 並改用 fields 傳入',
   'cred.urlContainsCredentials':
     'url 欄位為明文索引，不可包含嵌入式使用者名稱或口令（含帶密碼的連線字串 DSN）；請將完整連線字串或口令放入 secret/fields，url 僅填寫不含口令的網址或主機位址',
   'cred.conflictSummaryLine':

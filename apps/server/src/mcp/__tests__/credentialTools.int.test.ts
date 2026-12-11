@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { REVEAL_RATE_MAX_CALLS } from '../../credential/revealRateLimit'
+import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { auditLogs, credentials, turnBuffer } from '../../db/schema'
 import { bufferTurn } from '../../extraction/buffer'
@@ -506,6 +507,213 @@ describe.skipIf(!testDatabaseUrl)(
       })
       expect(dupBuffered).toBe(false)
       expect(await database.db.select().from(turnBuffer)).toHaveLength(1)
+    })
+
+    it('database 与 ssh 模板更新保护主字段不被裸口令覆盖，支持省略 secret 仅改 fields，且对明文字段校验一致', async () => {
+      const masterKey = testMasterKey()
+      const app = createTestApp(database, { masterKey })
+      const service = new CredentialService(database.db, masterKey)
+
+      const originalDsn = 'postgresql://app:OldDbPass123@db.example.com:5432/app'
+      const dbCred = await service.create({
+        slug: 'staging-db',
+        label: 'Staging DB',
+        kind: 'database',
+        primaryField: 'url',
+        fields: {
+          url: originalDsn,
+          host: 'db.example.com',
+          port: '5432',
+          database: 'app',
+          username: 'app',
+          password: 'OldDbPass123',
+        },
+        allowedRealms: ['work'],
+      })
+
+      const pemBegin = ['-----BEGIN', 'OPENSSH PRIVATE KEY-----'].join(' ')
+      const pemEnd = ['-----END', 'OPENSSH PRIVATE KEY-----'].join(' ')
+      const originalKey = `${pemBegin}\nAAAAFakeKeyBodyLine1234567890\n${pemEnd}\n`
+      const sshCred = await service.create({
+        slug: 'deploy-ssh',
+        label: 'Deploy SSH',
+        kind: 'ssh',
+        primaryField: 'private_key',
+        fields: {
+          host: 'bastion.example.com',
+          port: '22',
+          username: 'deploy',
+          private_key: originalKey,
+          passphrase: 'OldPassphrase123',
+        },
+        allowedRealms: ['work'],
+      })
+
+      const key = await issueTestApiKey(database, {
+        name: 'Primary MCP',
+        allowedRealms: ['work'],
+        canWrite: true,
+        canResolveCredentials: true,
+      })
+
+      // 1. 新建省略 secret 必须报 400 secret_required
+      const missingSecretCreate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          label: 'Missing Secret',
+          url: 'https://demo.example.com',
+        },
+      })
+      expect(
+        (
+          missingSecretCreate.body.result as {
+            isError?: boolean
+            structuredContent?: { status?: number; code?: string }
+          }
+        ).structuredContent,
+      ).toMatchObject({ status: 400, code: 'secret_required' })
+
+      // 2. database 模板只传裸口令到 secret 必须报 400 primary_field_mismatch，且绝不覆盖 DSN
+      const badDbUpdate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'staging-db',
+          label: 'Staging DB',
+          secret: 'NewDbPass456',
+          expected_updated_at: dbCred.updatedAt,
+        },
+      })
+      expect(
+        (
+          badDbUpdate.body.result as {
+            isError?: boolean
+            structuredContent?: { status?: number; code?: string }
+          }
+        ).structuredContent,
+      ).toMatchObject({ status: 400, code: 'primary_field_mismatch' })
+
+      // 3. database 模板省略 secret 仅传 fields.password，保留加密 DSN 且成功更新 password
+      const goodDbUpdate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'staging-db',
+          label: 'Staging DB',
+          fields: { password: 'NewDbPass456' },
+          expected_updated_at: dbCred.updatedAt,
+        },
+      })
+      expect((goodDbUpdate.body.result as { isError?: boolean }).isError).toBeUndefined()
+      const dbRevealed = await service.reveal(dbCred.id, { scope: 'all' })
+      expect(dbRevealed.fields?.url).toBe(originalDsn)
+      expect(dbRevealed.fields?.password).toBe('NewDbPass456')
+
+      // 4. ssh 模板只传裸 passphrase 到 secret 报 400 primary_field_mismatch；省略 secret 传 fields.passphrase 成功且保留私钥
+      const badSshUpdate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'deploy-ssh',
+          label: 'Deploy SSH',
+          secret: 'NewPassphrase456',
+          expected_updated_at: sshCred.updatedAt,
+        },
+      })
+      expect(
+        (
+          badSshUpdate.body.result as {
+            isError?: boolean
+            structuredContent?: { status?: number; code?: string }
+          }
+        ).structuredContent,
+      ).toMatchObject({ status: 400, code: 'primary_field_mismatch' })
+
+      const goodSshUpdate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'deploy-ssh',
+          label: 'Deploy SSH',
+          fields: { passphrase: 'NewPassphrase456' },
+          expected_updated_at: sshCred.updatedAt,
+        },
+      })
+      expect((goodSshUpdate.body.result as { isError?: boolean }).isError).toBeUndefined()
+      const sshRevealed = await service.reveal(sshCred.id, { scope: 'all' })
+      expect(sshRevealed.fields?.private_key).toBe(originalKey)
+      expect(sshRevealed.fields?.passphrase).toBe('NewPassphrase456')
+
+      // 5. 新建时 fields 中的 host/port/database 默认标为明文，更新时明文 fields.url 拒绝带口令 DSN
+      const createdWithMeta = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'reports-pg',
+          label: 'Reports PG',
+          url: 'https://reports.example.com',
+          username: 'reporter',
+          secret: 'ReportPass123!',
+          fields: { host: 'reports-db.example.com', port: '5432', database: 'reports' },
+        },
+      })
+      const createdMeta = (
+        createdWithMeta.body.result as {
+          structuredContent: {
+            credential: {
+              updatedAt: string
+              uris: string[]
+              fieldMeta: Array<{ name: string; secret?: boolean }>
+            }
+          }
+        }
+      ).structuredContent.credential
+      expect(createdMeta.fieldMeta).toEqual(
+        expect.arrayContaining([
+          { name: 'host', secret: false },
+          { name: 'port', secret: false },
+          { name: 'database', secret: false },
+          { name: 'password', secret: true },
+        ]),
+      )
+      expect(createdMeta.uris).toContain('reports-db.example.com')
+
+      const badUrlFieldUpdate = await mcpRpc(app, key.key, 'tools/call', {
+        name: 'kioku_save_credential',
+        arguments: {
+          slug: 'reports-pg',
+          label: 'Reports PG',
+          fields: { url: 'jdbc:mysql://db.example.com:3306/app?user=u&password=Leak' },
+          expected_updated_at: createdMeta.updatedAt,
+        },
+      })
+      expect(
+        (
+          badUrlFieldUpdate.body.result as {
+            structuredContent?: { status?: number; code?: string }
+          }
+        ).structuredContent,
+      ).toMatchObject({ status: 400, code: 'url_contains_credentials' })
+
+      // 6. 无凭据解析权限的 generic 密钥越权调 reveal 时，前置审计记为 no_resolve_permission
+      const genericKey = await issueTestApiKey(database, {
+        name: 'Generic Only',
+        allowedRealms: [],
+        canWrite: false,
+        canResolveCredentials: false,
+        canRevealCredentials: false,
+      })
+      await mcpRpc(app, genericKey.key, 'tools/call', {
+        name: 'kioku_reveal_credential',
+        arguments: { slug: 'staging-db', purpose: 'Unauthorized probe' },
+      })
+      const genericAudits = await database.db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, 'credential.reveal'))
+      expect(
+        genericAudits.some(
+          (row) =>
+            row.actorId === genericKey.id &&
+            row.outcome === 'denied' &&
+            (row.meta as { reason?: string } | null)?.reason === 'no_resolve_permission',
+        ),
+      ).toBe(true)
     })
   },
 )

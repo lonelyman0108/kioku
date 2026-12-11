@@ -26,7 +26,7 @@ export interface SaveCredentialByKeyInput {
   label: string
   url?: string | undefined
   username?: string | undefined
-  secret: string
+  secret?: string | undefined
   fields?: Record<string, string> | undefined
   description?: string | undefined
   realms?: string[] | undefined
@@ -40,7 +40,7 @@ export interface NormalizedSaveCredential {
   description: string | null
   url: string | undefined
   username: string | undefined
-  secret: string
+  secret: string | undefined
   extraFields: Array<[string, string]>
   kind: CredentialKind
   primaryField: string
@@ -56,6 +56,13 @@ export interface NormalizedSaveCredential {
 
 const CREDENTIAL_SLUG_MAX = 64
 const SLUG_RANDOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+// 标准模板中的非机密连接元信息字段，通过 MCP fields 传入时默认按明文标记以免被遮蔽或误入回洗缓存
+const PLAIN_EXTRA_FIELD_NAMES = new Set(['host', 'port', 'database'])
+const URL_LIKE_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
+const DSN_OR_URL_LIKE_RE =
+  /(?:^[a-zA-Z][a-zA-Z0-9+.-]*:(?:\/\/|[a-zA-Z0-9+.-]+:)|(?:^|[\s;])(?:host|server|data source)\s*=)/i
+const PRIVATE_KEY_LIKE_RE =
+  /(?:-{3,}\s*BEGIN(?:\s+[A-Z0-9-]+)*\s+(?:PRIVATE|SECRET)\s+KEY\s*-{3,}|^PuTTY-User-Key-File-)/i
 
 export function randomSlugSuffix(length = 4): string {
   const bytes = randomBytes(length)
@@ -130,21 +137,6 @@ export function normalizeSaveCredentialInput(
     explicitSlug = parsedSlug.data
   }
 
-  const secretParsed = CredentialSecretValue.safeParse(input.secret)
-  if (!secretParsed.success) {
-    throw new MemoryError(400, formatFirstIssue(secretParsed.error, locale))
-  }
-
-  const url = input.url?.trim() || undefined
-  if (url && urlHasEmbeddedCredentials(url)) {
-    throw new MemoryError(400, t(locale, 'cred.urlContainsCredentials'), 'url_contains_credentials')
-  }
-  const username = input.username?.trim() || undefined
-  const description = input.description?.trim() || null
-  if (description && description.length > CREDENTIAL_DESCRIPTION_MAX) {
-    throw new MemoryError(400, t(locale, 'http.invalidRequest'))
-  }
-
   let expectedUpdatedAtMs: number | null = null
   if (input.expectedUpdatedAt !== undefined) {
     const parsedMs = Date.parse(input.expectedUpdatedAt)
@@ -158,6 +150,27 @@ export function normalizeSaveCredentialInput(
   }
 
   const isUpdate = expectedUpdatedAtMs !== null
+  let secretValue: string | undefined
+  if (input.secret !== undefined) {
+    const secretParsed = CredentialSecretValue.safeParse(input.secret)
+    if (!secretParsed.success) {
+      throw new MemoryError(400, formatFirstIssue(secretParsed.error, locale))
+    }
+    secretValue = secretParsed.data
+  } else if (!isUpdate) {
+    throw new MemoryError(400, t(locale, 'cred.secretRequiredOnCreate'), 'secret_required')
+  }
+
+  const url = input.url?.trim() || undefined
+  if (url && urlHasEmbeddedCredentials(url)) {
+    throw new MemoryError(400, t(locale, 'cred.urlContainsCredentials'), 'url_contains_credentials')
+  }
+  const username = input.username?.trim() || undefined
+  const description = input.description?.trim() || null
+  if (description && description.length > CREDENTIAL_DESCRIPTION_MAX) {
+    throw new MemoryError(400, t(locale, 'http.invalidRequest'))
+  }
+
   const isLogin = Boolean(url || username)
   const kind: CredentialKind = isLogin ? 'login' : 'secret'
   const primaryField = isLogin ? 'password' : 'value'
@@ -191,7 +204,8 @@ export function normalizeSaveCredentialInput(
 
   const fields: Record<string, string> = {}
   const fieldMeta: CredentialFieldMeta[] = []
-  const secretValues: string[] = [secretParsed.data]
+  const secretValues: string[] = []
+  const hostSourceLines: string[] = []
 
   if (url) {
     const parsedUrl = CredentialSecretValue.safeParse(url)
@@ -200,6 +214,7 @@ export function normalizeSaveCredentialInput(
     }
     fields.url = parsedUrl.data
     fieldMeta.push({ name: 'url', secret: false })
+    hostSourceLines.push(...url.split(/\r?\n/))
   }
   if (username) {
     const parsedUser = CredentialSecretValue.safeParse(username)
@@ -209,13 +224,33 @@ export function normalizeSaveCredentialInput(
     fields.username = parsedUser.data
     fieldMeta.push({ name: 'username', secret: false })
   }
-  fields[primaryField] = secretParsed.data
-  fieldMeta.push({ name: primaryField, secret: true })
+  if (secretValue !== undefined) {
+    fields[primaryField] = secretValue
+    fieldMeta.push({ name: primaryField, secret: true })
+    secretValues.push(secretValue)
+  }
 
   for (const [name, value] of extraFields) {
+    const isPlain = PLAIN_EXTRA_FIELD_NAMES.has(name)
+    if (
+      !isUpdate &&
+      isPlain &&
+      URL_LIKE_FIELD_NAMES.has(name) &&
+      urlHasEmbeddedCredentials(value)
+    ) {
+      throw new MemoryError(
+        400,
+        t(locale, 'cred.urlContainsCredentials'),
+        'url_contains_credentials',
+      )
+    }
     fields[name] = value
-    fieldMeta.push({ name, secret: true })
-    secretValues.push(value)
+    fieldMeta.push({ name, secret: !isPlain })
+    if (!isPlain) {
+      secretValues.push(value)
+    } else if (name === 'host') {
+      hostSourceLines.push(...value.split(/\r?\n/))
+    }
   }
 
   if (fieldMeta.length > CREDENTIAL_FIELDS_MAX) {
@@ -225,7 +260,7 @@ export function normalizeSaveCredentialInput(
   const realms = validateSceneSlugs(input.realms, locale)
   const tags = validateSceneSlugs(input.tags, locale) ?? []
 
-  const normalizedHosts = url ? extractNormalizedHosts(url.split(/\r?\n/)) : []
+  const normalizedHosts = hostSourceLines.length ? extractNormalizedHosts(hostSourceLines) : []
   const normalizedUsername = username ? username.trim().toLowerCase() : null
 
   return {
@@ -234,7 +269,7 @@ export function normalizeSaveCredentialInput(
     description,
     url,
     username,
-    secret: secretParsed.data,
+    secret: secretValue,
     extraFields,
     kind,
     primaryField,
@@ -249,9 +284,41 @@ export function normalizeSaveCredentialInput(
   }
 }
 
-// 更新既有凭据时继承原有 kind、primaryField 与 fieldMeta，将新秘密写入原有主字段，避免仅改密码时破坏模板与字段名
+function assertPrimaryFieldSafeForSecret(
+  slug: string,
+  primaryField: string,
+  secret: string,
+  locale: Locale,
+): void {
+  if (primaryField === 'url' && !DSN_OR_URL_LIKE_RE.test(secret.trim())) {
+    throw new MemoryError(
+      400,
+      t(locale, 'cred.primaryFieldMismatch', {
+        slug,
+        primaryField: 'url',
+        hintField: 'password',
+      }),
+      'primary_field_mismatch',
+    )
+  }
+  if (primaryField === 'private_key' && !PRIVATE_KEY_LIKE_RE.test(secret.trim())) {
+    throw new MemoryError(
+      400,
+      t(locale, 'cred.primaryFieldMismatch', {
+        slug,
+        primaryField: 'private_key',
+        hintField: 'passphrase',
+      }),
+      'primary_field_mismatch',
+    )
+  }
+}
+
+// 更新既有凭据时继承原有 kind、primaryField 与 fieldMeta：允许省略 secret 只改 fields 或元数据；
+// 传入 secret 时写入原有主字段，并拦截将裸口令误写入 url(DSN)/private_key 主字段导致的覆盖事故
 export function buildSaveUpdateForExisting(
   existing: {
+    slug: string
     kind: CredentialKind
     primaryField: string
     fieldMeta: readonly CredentialFieldMeta[]
@@ -263,6 +330,8 @@ export function buildSaveUpdateForExisting(
   primaryField: string
   fields: Record<string, string>
   fieldMeta: CredentialFieldMeta[]
+  secretValues: string[]
+  secretValueChanged: boolean
 } {
   const existingPrimary = existing.primaryField
   if (input.url && existingPrimary === 'url') {
@@ -280,15 +349,25 @@ export function buildSaveUpdateForExisting(
     )
   }
 
-  const fields: Record<string, string> = {
-    [existingPrimary]: input.secret,
-  }
+  const fields: Record<string, string> = {}
+  const secretValues: string[] = []
+  let secretValueChanged = false
+
   const metaMap = new Map<string, CredentialFieldMeta>()
   for (const item of existing.fieldMeta) {
     metaMap.set(item.name, item)
   }
   if (!metaMap.has(existingPrimary)) {
     metaMap.set(existingPrimary, { name: existingPrimary, secret: true })
+  }
+
+  if (input.secret !== undefined) {
+    assertPrimaryFieldSafeForSecret(existing.slug, existingPrimary, input.secret, locale)
+    fields[existingPrimary] = input.secret
+    if (metaMap.get(existingPrimary)?.secret !== false) {
+      secretValues.push(input.secret)
+      secretValueChanged = true
+    }
   }
 
   if (input.url) {
@@ -305,16 +384,38 @@ export function buildSaveUpdateForExisting(
   }
 
   for (const [name, value] of input.extraFields) {
-    if (name === existingPrimary) {
+    if (name === existingPrimary && input.secret !== undefined) {
       throw new MemoryError(
         400,
         t(locale, 'cred.duplicateTopLevelField', { field: name }),
         'duplicate_field',
       )
     }
+    const existingMeta = metaMap.get(name)
+    if (!existingMeta && (name === 'url' || name === 'username')) {
+      throw new MemoryError(
+        400,
+        t(locale, 'cred.duplicateTopLevelField', { field: name }),
+        'duplicate_field',
+      )
+    }
+    const isSecret = existingMeta
+      ? existingMeta.secret !== false
+      : !PLAIN_EXTRA_FIELD_NAMES.has(name)
+    if (!isSecret && URL_LIKE_FIELD_NAMES.has(name) && urlHasEmbeddedCredentials(value)) {
+      throw new MemoryError(
+        400,
+        t(locale, 'cred.urlContainsCredentials'),
+        'url_contains_credentials',
+      )
+    }
     fields[name] = value
-    if (!metaMap.has(name)) {
-      metaMap.set(name, { name, secret: true })
+    if (!existingMeta) {
+      metaMap.set(name, { name, secret: isSecret })
+    }
+    if (isSecret) {
+      secretValues.push(value)
+      secretValueChanged = true
     }
   }
 
@@ -323,5 +424,7 @@ export function buildSaveUpdateForExisting(
     primaryField: existingPrimary,
     fields,
     fieldMeta: [...metaMap.values()],
+    secretValues,
+    secretValueChanged,
   }
 }

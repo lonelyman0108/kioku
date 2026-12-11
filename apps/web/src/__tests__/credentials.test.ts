@@ -389,11 +389,21 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
     expect(isSafeHttpUrl('https://panel.example.com:8443/login')).toBe(true)
     expect(isSafeHttpUrl('http://127.0.0.1:8080')).toBe(true)
     expect(isSafeHttpUrl('https://user:secret@panel.example.com/login')).toBe(false)
+    expect(isSafeHttpUrl('https://api.example.com/v1?api_key=Key123')).toBe(false)
     expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false)
     expect(isSafeHttpUrl('data:text/html,hi')).toBe(false)
     expect(isSafeHttpUrl('db.example.com:5432')).toBe(false)
     expect(stripDisplayUrlUserinfo('postgres://app:LeakPass@db.example.com:5432/prod')).toBe(
       'postgres://db.example.com:5432/prod',
+    )
+    expect(
+      stripDisplayUrlUserinfo('jdbc:mysql://db.example.com:3306/app?user=app&password=LeakPass'),
+    ).toBe('jdbc:mysql://db.example.com:3306/app')
+    expect(stripDisplayUrlUserinfo('postgres://app:p/ss@db.example.com:5432/prod')).toBe(
+      'postgres://db.example.com:5432/prod',
+    )
+    expect(stripDisplayUrlUserinfo('https://api.example.com/v1?api_key=Key123')).toBe(
+      'https://api.example.com/v1',
     )
     expect(
       formatCredentialListSubtitle({

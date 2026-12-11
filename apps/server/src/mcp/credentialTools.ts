@@ -151,6 +151,7 @@ export function registerCredentialTools(
             .string()
             .min(1)
             .max(CREDENTIAL_VALUE_MAX)
+            .optional()
             .describe(t(locale, 'agent.mcp.tool.saveCredentials.secret')),
           fields: z
             .record(z.string(), z.string().max(CREDENTIAL_VALUE_MAX))
@@ -205,7 +206,7 @@ export function registerCredentialTools(
                 targetId: res.credential.slug,
                 meta: {
                   mode: res.created ? 'create' : 'update',
-                  secretValueChanged: true,
+                  secretValueChanged: res.secretValueChanged,
                   allowedRealms: res.credential.allowedRealms,
                   source: 'mcp_save',
                 },
@@ -249,6 +250,15 @@ export function registerCredentialTools(
       },
       (args) =>
         runTool('kioku_reveal_credential', async () => {
+          if (!key.canResolveCredentials || !key.canRevealCredentials) {
+            throw new MemoryError(
+              403,
+              t(
+                locale,
+                key.canResolveCredentials ? 'cred.noRevealPermission' : 'cred.noResolvePermission',
+              ),
+            )
+          }
           const parsedSlug = CredentialSlug.safeParse(args.slug)
           if (!parsedSlug.success) {
             throw new MemoryError(400, formatFirstIssue(parsedSlug.error, locale))

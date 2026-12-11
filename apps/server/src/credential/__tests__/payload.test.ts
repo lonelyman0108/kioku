@@ -286,26 +286,84 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(capped.uris[7]).toBe('https://s7.example.com')
     expect(capped.username).toBe('username line2')
 
-    // 即使明文字段被误填了含口令的 DSN 或带 userinfo 的 URL，deriveCredentialIndex 仍剥离口令绝不落明文索引
-    expect(urlHasEmbeddedCredentials('postgres://app:SecretPass123@db.example.com:5432/app')).toBe(
-      true,
-    )
-    expect(urlHasEmbeddedCredentials('https://user:p@ss#1@panel.example.com/admin')).toBe(true)
-    expect(urlHasEmbeddedCredentials('https://medium.com/@alice')).toBe(false)
-    expect(urlHasEmbeddedCredentials('https://panel.example.com/admin')).toBe(false)
+    // 即使明文字段被误填了含口令的 DSN、JDBC、查询串口令或含未编码 / 的 URL，deriveCredentialIndex 仍剥离口令绝不落明文索引
+    for (const secretUrl of [
+      'postgres://app:SecretPass123@db.example.com:5432/app',
+      'https://user:p@ss#1@panel.example.com/admin',
+      'jdbc:postgresql://app:SecretPass123@db.example.com:5432/app',
+      'jdbc:mysql://db.example.com:3306/app?user=app&password=SecretPass123',
+      'postgresql://db.example.com:5432/app?user=app&password=SecretPass123',
+      'https://api.example.com/v1?api_key=Key123456',
+      'https://api.example.com/v1#access_token=Tok123456',
+      'postgres://app:p/ss@db.example.com:5432/app',
+      'postgres://app:12/34@db.example.com:5432/app',
+      'postgres://my.app:12/34@db.example.com:5432/app',
+      'jdbc:sqlserver://db.example.com:1433;databaseName=app;password=SecretPass123',
+      'jdbc:oracle:thin:app/SecretPass123@db.example.com:1521/orcl',
+      'Server=db.example.com;Database=app;User Id=sa;Password=SecretPass123;',
+      'host=db.example.com port=5432 user=app password=SecretPass123',
+    ]) {
+      expect(urlHasEmbeddedCredentials(secretUrl), secretUrl).toBe(true)
+      const stripped = stripUrlUserinfo(secretUrl)
+      expect(stripped, `stripped ${secretUrl}`).not.toContain('SecretPass123')
+      expect(stripped, `stripped ${secretUrl}`).not.toContain('Key123456')
+      expect(stripped, `stripped ${secretUrl}`).not.toContain('Tok123456')
+      expect(stripped, `stripped ${secretUrl}`).not.toContain('p/ss')
+      expect(stripped, `stripped ${secretUrl}`).not.toContain('12/34')
+    }
+
+    for (const safeUrl of [
+      'https://medium.com/@alice',
+      'https://panel.example.com/admin',
+      'https://example.com:8443/users/foo@bar.com',
+      'https://example.com:8443?email=alice@example.com',
+      'https://staging.example.com/admin?tab=users',
+    ]) {
+      expect(urlHasEmbeddedCredentials(safeUrl), safeUrl).toBe(false)
+      expect(stripUrlUserinfo(safeUrl), safeUrl).toBe(safeUrl)
+    }
+    expect(urlHasEmbeddedCredentials('alice@example.com')).toBe(false)
+    expect(stripUrlUserinfo('deploy@bastion.example.com')).toBe('bastion.example.com')
+
     expect(stripUrlUserinfo('postgres://app:SecretPass123@db.example.com:5432/app')).toBe(
       'postgres://db.example.com:5432/app',
     )
-    expect(stripUrlUserinfo('https://medium.com/@alice')).toBe('https://medium.com/@alice')
+    expect(stripUrlUserinfo('jdbc:postgresql://app:SecretPass123@db.example.com:5432/app')).toBe(
+      'jdbc:postgresql://db.example.com:5432/app',
+    )
+    expect(stripUrlUserinfo('jdbc:mysql://db.example.com:3306/app?user=app&password=Pw123')).toBe(
+      'jdbc:mysql://db.example.com:3306/app',
+    )
+    expect(stripUrlUserinfo('postgres://app:p/ss@db.example.com:5432/app')).toBe(
+      'postgres://db.example.com:5432/app',
+    )
+    expect(stripUrlUserinfo('https://api.example.com/v1?api_key=Key123456')).toBe(
+      'https://api.example.com/v1',
+    )
+    expect(
+      stripUrlUserinfo('jdbc:sqlserver://db.example.com:1433;databaseName=app;password=Pw123'),
+    ).toBe('jdbc:sqlserver://db.example.com:1433')
+    expect(stripUrlUserinfo('Server=db.example.com;Password=Pw123;')).toBe('')
 
     const strippedIndex = deriveCredentialIndex([{ name: 'url', secret: false }], {
-      url: 'postgres://app:LeakMeNot99@db.example.com:5432/prod\nhttps://u:HiddenPass@portal.example.com/login',
+      url: [
+        'postgres://app:LeakMeNot99@db.example.com:5432/prod',
+        'https://u:HiddenPass@portal.example.com/login',
+        'jdbc:mysql://db.example.com:3306/app?user=app&password=LeakJdbc99',
+        'postgres://app:p/ss99@db2.example.com:5432/prod',
+        'Server=db3.example.com;Password=LeakAdo99;',
+      ].join('\n'),
     })
     expect(strippedIndex.uris).toEqual([
       'postgres://db.example.com:5432/prod',
       'https://portal.example.com/login',
+      'jdbc:mysql://db.example.com:3306/app',
+      'postgres://db2.example.com:5432/prod',
     ])
     expect(JSON.stringify(strippedIndex)).not.toContain('LeakMeNot99')
     expect(JSON.stringify(strippedIndex)).not.toContain('HiddenPass')
+    expect(JSON.stringify(strippedIndex)).not.toContain('LeakJdbc99')
+    expect(JSON.stringify(strippedIndex)).not.toContain('p/ss99')
+    expect(JSON.stringify(strippedIndex)).not.toContain('LeakAdo99')
   })
 })

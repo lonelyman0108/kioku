@@ -3,6 +3,8 @@ import {
   CREDENTIAL_TEMPLATES,
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
+  stripUrlCredentials,
+  urlHasEmbeddedCredentials,
   type CredentialFieldMeta,
   type CredentialKind,
   type Locale,
@@ -23,7 +25,6 @@ export const CREDENTIAL_USERNAME_MAX_CHARS = 256
 const URI_INDEX_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
 const WHITESPACE_CONTROL_RE = /[\r\n\t]+/g
 const NON_PRINTABLE_RE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu
-const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//
 
 function cleanIndexValue(raw: string, maxChars: number): string {
   return clipChars(
@@ -32,95 +33,7 @@ function cleanIndexValue(raw: string, maxChars: number): string {
   )
 }
 
-function lineHasEmbeddedCredentials(line: string): boolean {
-  const trimmed = line.trim()
-  if (!trimmed) return false
-  if (SCHEME_PREFIX_RE.test(trimmed)) {
-    const schemeEnd = trimmed.indexOf('://') + 3
-    try {
-      const parsed = new URL(trimmed)
-      if (parsed.username !== '' || parsed.password !== '') return true
-    } catch {
-      // 密码含未编码特殊字符导致 URL 解析失败时，只要 authority 段含 @ 即视为携带凭据
-      const slashIdx = trimmed.indexOf('/', schemeEnd)
-      const beforePath =
-        slashIdx === -1 ? trimmed.slice(schemeEnd) : trimmed.slice(schemeEnd, slashIdx)
-      if (beforePath.includes('@')) return true
-    }
-    const afterScheme = trimmed.slice(schemeEnd)
-    const authEndMatch = /[/?#]/.exec(afterScheme)
-    const authority = authEndMatch ? afterScheme.slice(0, authEndMatch.index) : afterScheme
-    if (authority.includes('@')) return true
-    return false
-  }
-  // 无协议头的 user:pass@host[:port] 形式（不误伤裸邮箱 user@domain）
-  const slashIdx = trimmed.indexOf('/')
-  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
-  const atIdx = hostPart.lastIndexOf('@')
-  if (atIdx > 0 && hostPart.slice(0, atIdx).includes(':')) return true
-  return false
-}
-
-export function urlHasEmbeddedCredentials(raw: string): boolean {
-  for (const line of raw.split(/\r?\n/)) {
-    if (lineHasEmbeddedCredentials(line)) return true
-  }
-  return false
-}
-
-// 剥离 URL / DSN 中的 userinfo（user:pass@），防止误填入非机密字段的口令进入明文 uris 索引；
-// 无法安全剥离时返回空串（宁可不建索引也不泄露口令）
-export function stripUrlUserinfo(line: string): string {
-  const trimmed = line.trim()
-  if (!trimmed) return ''
-  if (SCHEME_PREFIX_RE.test(trimmed)) {
-    const schemeEnd = trimmed.indexOf('://') + 3
-    const slashIdx = trimmed.indexOf('/', schemeEnd)
-    const beforePath =
-      slashIdx === -1 ? trimmed.slice(schemeEnd) : trimmed.slice(schemeEnd, slashIdx)
-    const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
-    if (!beforePath.includes('@')) {
-      try {
-        const parsed = new URL(trimmed)
-        if (!parsed.username && !parsed.password) return trimmed
-      } catch {
-        return trimmed
-      }
-    }
-    const lastAt = beforePath.lastIndexOf('@')
-    if (lastAt !== -1) {
-      const candidateHost = beforePath.slice(lastAt + 1)
-      if (candidateHost && !/[?#\s@]/.test(candidateHost)) {
-        const stripped = `${trimmed.slice(0, schemeEnd)}${candidateHost}${restPath}`
-        if (!lineHasEmbeddedCredentials(stripped)) return stripped
-      }
-      return ''
-    }
-    try {
-      const parsed = new URL(trimmed)
-      if (parsed.username || parsed.password) {
-        parsed.username = ''
-        parsed.password = ''
-        const serialized = parsed.toString()
-        return restPath === '' && serialized.endsWith('/') ? serialized.slice(0, -1) : serialized
-      }
-    } catch {
-      return ''
-    }
-    return trimmed
-  }
-  // 无协议头：去掉前缀 user:pass@ 或 user@（保留主机与路径）
-  const slashIdx = trimmed.indexOf('/')
-  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
-  const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
-  const atIdx = hostPart.lastIndexOf('@')
-  if (atIdx !== -1) {
-    const hostAfterAt = hostPart.slice(atIdx + 1)
-    if (!hostAfterAt || /[?#\s@]/.test(hostAfterAt)) return ''
-    return `${hostAfterAt}${restPath}`
-  }
-  return trimmed
-}
+export { stripUrlCredentials, stripUrlCredentials as stripUrlUserinfo, urlHasEmbeddedCredentials }
 
 export interface DerivedCredentialIndex {
   uris: string[]
@@ -144,7 +57,7 @@ export function deriveCredentialIndex(
     if (URI_INDEX_FIELD_NAMES.has(meta.name)) {
       if (uris.length >= CREDENTIAL_URIS_MAX) continue
       for (const line of raw.split(/\r?\n/)) {
-        const cleaned = cleanIndexValue(stripUrlUserinfo(line), CREDENTIAL_URI_MAX_CHARS)
+        const cleaned = cleanIndexValue(stripUrlCredentials(line), CREDENTIAL_URI_MAX_CHARS)
         if (!cleaned || seenUris.has(cleaned)) continue
         seenUris.add(cleaned)
         uris.push(cleaned)

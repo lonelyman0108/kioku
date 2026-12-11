@@ -111,7 +111,7 @@ export const zhCNSettingsKeysMessages = {
   'settings.keys.modal.canResolveCredsLabel': '允许解析托管凭据',
   'settings.keys.modal.canResolveCredsHelpBefore': '开启后可通过',
   'settings.keys.modal.canResolveCredsHelpAfter':
-    '解析允许场域内的托管凭据，并开放助手查询凭据目录与保存凭据。',
+    '解析允许场域内的托管凭据，并开放助手查询凭据目录（开启写入权限时可保存凭据）。',
   'settings.keys.modal.credGenericLocked':
     '当前为「仅通用记忆」，凭据解析与明文直读已自动关闭；如需访问凭据，请选择「不限场域」或限定具体场域。',
   'settings.keys.modal.canRevealCredsLabel': '允许助手直读凭据明文',

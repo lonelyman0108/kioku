@@ -244,15 +244,16 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': '最多回傳條數，預設 50，上限 200',
 
   'agent.mcp.tool.saveCredentials.desc':
-    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at',
+    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at，傳入 secret 會寫入該憑證的預設欄位（見清單「預設欄位」），若僅改非預設欄位（如 database 的 password、ssh 的 passphrase）或中繼資料請省略 secret 改傳 fields',
   'agent.mcp.tool.saveCredentials.label':
     '憑證顯示名稱（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
   'agent.mcp.tool.saveCredentials.url':
     '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引；嚴禁帶嵌入式口令或含密碼的 DSN）',
   'agent.mcp.tool.saveCredentials.username': '選填：登入使用者名稱或帳號（自動標為明文索引）',
-  'agent.mcp.tool.saveCredentials.secret': '主秘密值（密碼、API Token、金鑰或多行文字，加密儲存）',
+  'agent.mcp.tool.saveCredentials.secret':
+    '主秘密值（新建必填、更新選填；更新時寫入該憑證的預設欄位，僅改其他欄位時請省略）',
   'agent.mcp.tool.saveCredentials.fields':
-    '選填：附加鍵值對欄位（預設機密；欄位名稱不可與 url、username 或主欄位重複）',
+    '選填：附加鍵值對欄位（host/port/database 預設明文，其餘預設機密；更新省略 secret 時可直接修改指定欄位）',
   'agent.mcp.tool.saveCredentials.description': '選填：補充用途說明',
   'agent.mcp.tool.saveCredentials.realms': '選填：適用場域清單（不傳時沿用金鑰預設場域）',
   'agent.mcp.tool.saveCredentials.tags': '選填：檢索標籤清單',

@@ -267,7 +267,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': 'Max items to return (default 50, max 200)',
 
   'agent.mcp.tool.saveCredentials.desc':
-    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets (for incidental .env/config secrets seen during troubleshooting, ask once before saving), confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential',
+    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets (for incidental .env/config secrets seen during troubleshooting, ask once before saving), confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential (secret writes to its existing default field; omit secret and pass fields to update only non-default fields like password on database or passphrase on ssh, or metadata)',
   'agent.mcp.tool.saveCredentials.label':
     'Display name (e.g. "Home NAS Admin", "GitHub Release Token")',
   'agent.mcp.tool.saveCredentials.url':
@@ -275,9 +275,9 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.saveCredentials.username':
     'Optional username or account identifier (indexed as plain)',
   'agent.mcp.tool.saveCredentials.secret':
-    'Primary secret value (password, token, key, or multiline text; stored encrypted)',
+    'Primary secret value (required on create, optional on update; on update writes to the credential default field—omit when updating other fields via fields)',
   'agent.mcp.tool.saveCredentials.fields':
-    'Optional extra key-value fields (secret by default; cannot duplicate url, username, or the primary field)',
+    'Optional extra key-value fields (host/port/database are plain metadata by default, others secret; on update with secret omitted, updates specified fields directly)',
   'agent.mcp.tool.saveCredentials.description': 'Optional usage description',
   'agent.mcp.tool.saveCredentials.realms':
     'Optional allowed realms (defaults to key scope when omitted)',

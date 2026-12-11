@@ -4,6 +4,8 @@ import {
   CredentialSlug,
   localizeContractMessage,
   normalizeSlugList,
+  stripUrlCredentials,
+  urlHasEmbeddedCredentials,
   type ApiKeyView,
   type CredentialFieldMeta,
   type CredentialKind,
@@ -31,52 +33,15 @@ export interface EditableCredentialFieldRow {
 }
 
 const PLAIN_URI_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
-const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//
 
-// 前端展示兜底：即使旧数据中明文 uris 含 user:pass@，渲染与链接前一律剥离凭据段
+// 前端展示兜底：与服务端共用 contracts 的剥离逻辑，覆盖 userinfo、jdbc: 与敏感查询参数
 export function stripDisplayUrlUserinfo(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ''
-  if (SCHEME_PREFIX_RE.test(trimmed)) {
-    const schemeEnd = trimmed.indexOf('://') + 3
-    const slashIdx = trimmed.indexOf('/', schemeEnd)
-    const beforePath =
-      slashIdx === -1 ? trimmed.slice(schemeEnd) : trimmed.slice(schemeEnd, slashIdx)
-    const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
-    const lastAt = beforePath.lastIndexOf('@')
-    if (lastAt !== -1) {
-      const host = beforePath.slice(lastAt + 1)
-      if (!host || /[?#\s@]/.test(host)) return ''
-      return `${trimmed.slice(0, schemeEnd)}${host}${restPath}`
-    }
-    try {
-      const parsed = new URL(trimmed)
-      if (parsed.username || parsed.password) {
-        parsed.username = ''
-        parsed.password = ''
-        const serialized = parsed.toString()
-        return restPath === '' && serialized.endsWith('/') ? serialized.slice(0, -1) : serialized
-      }
-    } catch {
-      return trimmed
-    }
-    return trimmed
-  }
-  const slashIdx = trimmed.indexOf('/')
-  const hostPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx)
-  const restPath = slashIdx === -1 ? '' : trimmed.slice(slashIdx)
-  const atIdx = hostPart.lastIndexOf('@')
-  if (atIdx !== -1) {
-    const host = hostPart.slice(atIdx + 1)
-    if (!host || /[?#\s@]/.test(host)) return ''
-    return `${host}${restPath}`
-  }
-  return trimmed
+  return stripUrlCredentials(raw)
 }
 
 export function isSafeHttpUrl(raw: string): boolean {
   const trimmed = raw.trim()
-  if (!trimmed) return false
+  if (!trimmed || urlHasEmbeddedCredentials(trimmed)) return false
   try {
     const parsed = new URL(trimmed)
     return (

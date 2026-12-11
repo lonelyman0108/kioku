@@ -153,6 +153,9 @@ export const zhCNApiMessages = {
   'cred.fieldNotFound': '凭据 {slug} 不存在字段 {field}',
   'cred.notFoundOrForbidden': '凭据不存在或当前密钥无权访问：{identifier}',
   'cred.duplicateTopLevelField': '附加字段 {field} 与顶层参数重复，请改由顶层参数填写',
+  'cred.secretRequiredOnCreate': '新建凭据必须提供 secret（主秘密值）',
+  'cred.primaryFieldMismatch':
+    '凭据 {slug} 的默认主字段为 {primaryField}，直接传 secret 会覆盖该字段；若只需更新其他字段（如 {hintField}），请省略 secret 并改用 fields 传入',
   'cred.urlContainsCredentials':
     'url 字段为明文索引，不能包含嵌入式用户名或口令（含带密码的连接串 DSN）；请将完整连接串或口令放入 secret/fields，url 仅填写不含口令的网址或主机地址',
   'cred.conflictSummaryLine':

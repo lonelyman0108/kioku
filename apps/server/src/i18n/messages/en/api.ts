@@ -175,6 +175,9 @@ export const enApiMessages = {
   'cred.notFoundOrForbidden': 'Credential not found or inaccessible to this key: {identifier}',
   'cred.duplicateTopLevelField':
     'Extra field "{field}" duplicates a top-level argument; pass it at top level instead',
+  'cred.secretRequiredOnCreate': 'secret is required when creating a new credential',
+  'cred.primaryFieldMismatch':
+    'Credential "{slug}" uses "{primaryField}" as its default primary field; passing secret would overwrite it. To update another field (such as {hintField}), omit secret and pass it in fields instead',
   'cred.urlContainsCredentials':
     'url is a plaintext index field and must not include embedded credentials or a password-bearing DSN; put the connection string or secret in secret/fields and pass only the credential-free URL or host in url',
   'cred.conflictSummaryLine':
