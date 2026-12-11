@@ -1,7 +1,7 @@
 # 凭据管理解耦、存取闭环与跨平台可用性计划（Kioku）
 
 > 一个主题一份计划，覆盖从决策到收尾的全过程，持续勾选。
-> 状态：待核验　　开始：2026-12-11　　负责人：维护者 / agent
+> 状态：本地开发完成、待实机验收（未开 PR）　　开始：2026-12-11　　负责人：维护者 / agent
 > 全部完成后，在文件第 1 行补充归档说明（`> 归档于 YYYY-MM-DD（已完成）：…`），用 `git mv` 移至 `docs/archive/plans/`（保持原文件名不变），并在 [docs/archive/README.md](../archive/README.md) 中补登记索引。
 
 ## 背景、目标与核心原则
@@ -22,17 +22,17 @@
 
 ## 状态总览
 
-更新于 2026-12-11：完成架构设计、两轮独立代码复核与维护者拍板（确认彻底拆除 `{{cred:slug}}` 实现记忆与凭据完全解耦，并敲定检索匹配排序规则），待维护者最终核验后按 K0 → K1 → K2 → K3 → K4 → P1–P3 顺序开分支推进。
+更新于 2026-12-11：`kioku` 分支 `feat/credentials-closure` 已本地完成并验证 K0 → K1 → K2 → K3 → K4（含 K4a/K4b）与 V1 文档同步；`kioku-plugins` 分支 `feat/credentials-closure` 已本地完成并验证 P1 → P2 → P3；按维护者要求均暂未开 PR 或推送远端，待本地端到端测试验收后再决定提交或回撤。
 
 | 阶段 | 仓库 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|---|
-| 0 · K0 彻底拆除 `{{cred:slug}}` 耦合（纯减法） | `kioku` | 0/5 | 未开始 | 移除占位符解析、反查、右轨引用、编辑器凭据插签与保留条款，`memory/` 与 `credential/` 零交叉调用，收紧白名单并过门禁 |
-| 1 · K1 派生索引列与非致命回填 | `kioku` | 0/5 | 未开始 | 迁移 `0013` 合入，4 处写入点接入派生索引，启动非致命回填与单测通过 |
-| 2 · K2 权限位拆分与授权页改造 | `kioku` | 0/6 | 未开始 | 迁移 `0014` 与三层非法组合校验合入，UI 默认勾选 `can_resolve`、独立暴露 `can_reveal` |
-| 3 · K3 MCP 存取闭环、提示词与防漏 | `kioku` | 0/7 | 未开始 | `list` 增强（三档 URL + 四档关键词排序）+ `save` + `reveal` + `turn_buffer` 全局 LRU 清洗 + 三语提示词合入 |
-| 4 · K4 前端首屏精简与直显 | `kioku` | 0/4 | 未开始 | 先拆子组件收紧白名单（K4a），再上线精简表单、明文直显与搜索纳入新列（K4b） |
-| 5 · P1–P3 插件跨平台 `kioku run` 与工具同步 | `kioku-plugins` | 0/4 | 未开始 | OpenClaw 清单同步、`kioku run` profile 回退 + `--platform`、OpenCode `shell.env` 合入并验证 |
-| 6 · 端到端验收、文档同步与归档 | `kioku` / `kioku-plugins` | 0/3 | 未开始 | 全链路实机走查通过、设计文档同步、本计划归档至 `docs/archive/plans/` |
+| 0 · K0 彻底拆除 `{{cred:slug}}` 耦合（纯减法） | `kioku` | 5/5 | 已完成（本地） | 移除占位符解析、反查、右轨引用、编辑器凭据插签与保留条款，`memory/` 与 `credential/` 零交叉调用，收紧白名单并过门禁 |
+| 1 · K1 派生索引列与非致命回填 | `kioku` | 5/5 | 已完成（本地） | 迁移 `0013` 合入，4 处写入点接入派生索引，启动非致命回填与单测通过 |
+| 2 · K2 权限位拆分与授权页改造 | `kioku` | 6/6 | 已完成（本地） | 迁移 `0014` 与三层非法组合校验合入，UI 默认勾选 `can_resolve`、独立暴露 `can_reveal` |
+| 3 · K3 MCP 存取闭环、提示词与防漏 | `kioku` | 7/7 | 已完成（本地） | `list` 增强（三档 URL + 四档关键词排序）+ `save` + `reveal` + `turn_buffer` 全局 LRU 清洗 + 三语提示词合入 |
+| 4 · K4 前端首屏精简与直显 | `kioku` | 4/4 | 已完成（本地） | 先拆子组件收紧白名单（K4a），再上线精简表单、明文直显与搜索纳入新列（K4b），`CredentialWorkbench.vue` 移出白名单 |
+| 5 · P1–P3 插件跨平台 `kioku run` 与工具同步 | `kioku-plugins` | 3/4 | 待发版确认 | OpenClaw/OMP 清单与子代理权限同步、`kioku run` profile 回退 + `--platform`、OpenCode `shell.env` 本地通过全量检查；P4 发版待确认 |
+| 6 · 端到端验收、文档同步与归档 | `kioku` / `kioku-plugins` | 1/3 | 进行中 | V1 设计文档与 `AGENTS.md` 已同步；V2 实机验收与 V3 归档待维护者实测后完成 |
 
 ---
 
@@ -277,56 +277,56 @@ flowchart TD
 
 ### 阶段 0 · K0 彻底拆除 `{{cred:slug}}` 耦合（`kioku` PR #0 · 纯减法）
 
-- [ ] **K0.1 · Contracts 清理占位符语法与关联类型**：移除 `packages/contracts/src/links.ts` 的 `extractCredentialPlaceholders` / `CREDENTIAL_PLACEHOLDER_RE`、`credentials.ts` 的 `CredentialReference`、`entries.ts` 的 `CredentialRefStatus` / `credentialRefs` 及 `cleanEpisodeSignalItems` 中占位符清理分支、`hygiene.ts` 与 `markdownPatch.ts` 的占位符丢引告警与保护、`transfer.ts` 的 `placeholderRanges`（确认普通字面量不触发明文正则误报），并同步清理对应单测。
-- [ ] **K0.2 · 服务端彻底解耦 `memory/` 与 `credential/`**：移除 `apps/server/src/credential/service.ts` 的 `placeholderStatuses()`、`references()`、`escapeLikePattern()`；移除 `routes/credentials.ts` 的 `/references` 路由；移除 `memory/service.ts` 对 `credentialService` 的注入与调用及 `hygieneSweep.ts` 中占位符跳过分支；移除 `mcp/format.ts` 的凭据引用区块渲染、`extraction/dreamPrompt.ts` 与 `llmJson.ts` 的占位符保留条款；`transfer/loreParse.ts` 中任何历史占位符字面量按普通正文透传。
-- [ ] **K0.3 · 前端移除占位符渲染、插签与引用面板**：删除 `apps/web/src/placeholders.ts`；移除 `MemoryInsertPickers.vue` / `MemoryEditor.vue` 中的凭据插入入口；移除 `CredentialReadRail.vue` 的「被引用记忆」面板、`CredentialsPage.vue` 的引用查询与删除弹窗引用后果提示、`api/endpoints.ts` 的 `references` 调用及 `CredentialWorkbench.vue` 透传 props。
-- [ ] **K0.4 · 同步三语文案与测试**：清理 `apps/server/src/i18n/` 与 `apps/web/src/i18n/` 废弃的占位符/引用文案键（保留提示词中「不写明文密码、凭据归凭据库」边界，完整新引导在 K3 落地），更新并清理对应后端集成测试与前端单测。
-- [ ] **K0.5 · 收紧行数棘轮与门禁验证**：运行 `scripts/lint/file-size.sh --tighten` 收紧因减法瘦身的白名单文件（`memory/service.ts`、`CredentialWorkbench.vue` 等），全量通过 `scripts/check.sh`。
+- [x] **K0.1 · Contracts 清理占位符语法与关联类型**：移除 `packages/contracts/src/links.ts` 的 `extractCredentialPlaceholders` / `CREDENTIAL_PLACEHOLDER_RE`、`credentials.ts` 的 `CredentialReference`、`entries.ts` 的 `CredentialRefStatus` / `credentialRefs` 及 `cleanEpisodeSignalItems` 中占位符清理分支、`hygiene.ts` 与 `markdownPatch.ts` 的占位符丢引告警与保护、`transfer.ts` 的 `placeholderRanges`（确认普通字面量不触发明文正则误报），并同步清理对应单测。
+- [x] **K0.2 · 服务端彻底解耦 `memory/` 与 `credential/`**：移除 `apps/server/src/credential/service.ts` 的 `placeholderStatuses()`、`references()`、`escapeLikePattern()`；移除 `routes/credentials.ts` 的 `/references` 路由；移除 `memory/service.ts` 对 `credentialService` 的注入与调用及 `hygieneSweep.ts` 中占位符跳过分支；移除 `mcp/format.ts` 的凭据引用区块渲染、`extraction/dreamPrompt.ts` 与 `llmJson.ts` 的占位符保留条款；`transfer/loreParse.ts` 中任何历史占位符字面量按普通正文透传。
+- [x] **K0.3 · 前端移除占位符渲染、插签与引用面板**：删除 `apps/web/src/placeholders.ts`；移除 `MemoryInsertPickers.vue` / `MemoryEditor.vue` 中的凭据插入入口；移除 `CredentialReadRail.vue` 的「被引用记忆」面板、`CredentialsPage.vue` 的引用查询与删除弹窗引用后果提示、`api/endpoints.ts` 的 `references` 调用及 `CredentialWorkbench.vue` 透传 props。
+- [x] **K0.4 · 同步三语文案与测试**：清理 `apps/server/src/i18n/` 与 `apps/web/src/i18n/` 废弃的占位符/引用文案键（保留提示词中「不写明文密码、凭据归凭据库」边界，完整新引导在 K3 落地），更新并清理对应后端集成测试与前端单测。
+- [x] **K0.5 · 收紧行数棘轮与门禁验证**：运行 `scripts/lint/file-size.sh --tighten` 收紧因减法瘦身的白名单文件（`memory/service.ts`、`CredentialWorkbench.vue` 等），全量通过 `scripts/check.sh`。
 
 ### 阶段 1 · K1 数据派生索引与非致命回填（`kioku` PR #1）
 
-- [ ] **K1.1 · 数据库增量迁移 `0013_credential_index_columns`**：在 `apps/server/src/db/schema.ts`、`apps/server/migrations/0013_credential_index_columns.sql` 与 `_journal.json`（`when: 1797300000000`）中为 `credentials` 表新增可空列 `uris text[]` 与 `username text`（`NULL` 表示尚未回填）。
-- [ ] **K1.2 · 纯函数派生索引与 `needsDecrypt` 修复**：在 `apps/server/src/credential/payload.ts` 新增 `deriveCredentialIndex(fieldMeta, fields)`，仅从 `secret === false` 的 `url|endpoint|host`（trim/去重/最多 8 条）与 `username`（trim）派生，并在 `PreparedCredentialWrite` 输出 `index`；在 `apps/server/src/credential/service.ts` 将 `input.fieldMeta !== undefined` 并入 `needsDecrypt`，`toMeta` 将 `uris = NULL` 归一为 `[]`。
-- [ ] **K1.3 · 接入全部 4 处写入点**：将派生索引写入 `CredentialService.create`、`applyUpdateInTx`、`upsertForKey` 插入分支，以及 `apps/server/src/transfer/service.ts` 的凭据导入事务（不修改 `ExportedCredentialRecord` 格式，保持新旧备份双向兼容）。
-- [ ] **K1.4 · 启动期独立非致命回填**：新增 `backfillCredentialIndex()`，在 `apps/server/src/service.ts` 的 `prepareMasterKey` 之后仅在写模式下执行（`checkMasterKey` / `kioku-ctl status` 不写库）；仅扫 `WHERE uris IS NULL`，逐行 `try/catch` 记 warn 跳过损坏行，绝不抛 `StartupError`。
-- [ ] **K1.5 · Contracts 兼容扩展与测试**：`packages/contracts/src/credentials.ts` 的 `CredentialMeta` 增加 `uris: z.array(z.string()).default([])` 与 `username: z.string().nullable().default(null)`；补单测与集成测试覆盖 `database` 模板机密 `url` 不派生、`fieldMeta` 明暗翻转重算、导入派生、回填幂等性与单行坏载荷跳过；跑通 `scripts/check.sh`。
+- [x] **K1.1 · 数据库增量迁移 `0013_credential_index_columns`**：在 `apps/server/src/db/schema.ts`、`apps/server/migrations/0013_credential_index_columns.sql` 与 `_journal.json`（`when: 1797300000000`）中为 `credentials` 表新增可空列 `uris text[]` 与 `username text`（`NULL` 表示尚未回填）。
+- [x] **K1.2 · 纯函数派生索引与 `needsDecrypt` 修复**：在 `apps/server/src/credential/payload.ts` 新增 `deriveCredentialIndex(fieldMeta, fields)`，仅从 `secret === false` 的 `url|endpoint|host`（trim/去重/最多 8 条）与 `username`（trim）派生，并在 `PreparedCredentialWrite` 输出 `index`；在 `apps/server/src/credential/service.ts` 将 `input.fieldMeta !== undefined` 并入 `needsDecrypt`，`toMeta` 将 `uris = NULL` 归一为 `[]`。
+- [x] **K1.3 · 接入全部 4 处写入点**：将派生索引写入 `CredentialService.create`、`applyUpdateInTx`、`upsertForKey` 插入分支，以及 `apps/server/src/transfer/service.ts` 的凭据导入事务（不修改 `ExportedCredentialRecord` 格式，保持新旧备份双向兼容）。
+- [x] **K1.4 · 启动期独立非致命回填**：新增 `backfillCredentialIndex()`，在 `apps/server/src/service.ts` 的 `prepareMasterKey` 之后仅在写模式下执行（`checkMasterKey` / `kioku-ctl status` 不写库）；仅扫 `WHERE uris IS NULL`，逐行 `try/catch` 记 warn 跳过损坏行，绝不抛 `StartupError`。
+- [x] **K1.5 · Contracts 兼容扩展与测试**：`packages/contracts/src/credentials.ts` 的 `CredentialMeta` 增加 `uris: z.array(z.string()).default([])` 与 `username: z.string().nullable().default(null)`；补单测与集成测试覆盖 `database` 模板机密 `url` 不派生、`fieldMeta` 明暗翻转重算、导入派生、回填幂等性与单行坏载荷跳过；跑通 `scripts/check.sh`。
 
 ### 阶段 2 · K2 权限位拆分与授权页改造（`kioku` PR #2）
 
-- [ ] **K2.1 · 数据库增量迁移 `0014_api_key_reveal_permission`**：在 `api_keys`（默认 `false`）与 `device_grants`（可空）新增 `can_reveal_credentials` 列，并添加 DB `CHECK` 约束禁止 `reveal = true && resolve = false`（`device_grants` 使用 `COALESCE`）。
-- [ ] **K2.2 · Contracts 与服务端三层拦截**：更新 `packages/contracts/src/auth.ts`、`device.ts`、`keys.ts` 的 schema（默认值维持 `false`）并加 `superRefine` 拦截非法组合；`PATCH` 关闭 `canResolveCredentials` 时服务端自动级联清零 `canRevealCredentials` 并同步写入审计 `changedFields`。
-- [ ] **K2.3 · 鉴权链路、路由与审计白名单**：扩展 `KeyPrincipal`、`apps/server/src/auth/middleware.ts`、`routes/whoami.ts`（仅增量字段兼容插件）、`routes/device.ts`（含审批与惰性签发两处写入）、`routes/keys.ts` 与 `apps/server/src/audit/sanitize.ts`（`key.create`/`key.update`/`device.approve` 白名单补 `canRevealCredentials`）。
-- [ ] **K2.4 · 测试 fixture 工厂收敛**：在 `apps/server/src/testing/db.ts` 收敛 `KeyPrincipal` / `api_keys` 测试构造工厂，消除约 25 个既有测试文件的类型字面量散落改造，并补齐非法组合 400 / DB CHECK / 级联清除单测。
-- [ ] **K2.5 · 抽离共享前端权限开关组件并调整 UI 默认值**：新增 `apps/web/src/components/CredentialPermissionSwitches.vue`（避免 `AuthorizePage.vue` 893 行与 `IssueKeyModal.vue` 928 行越过 1,000 行红线），复用至 `AuthorizePage.vue`（含表单初始与重置两处）、`IssueKeyModal.vue` 与 `KeysSettings.vue`；UI 默认勾选 `can_resolve_credentials`、不勾 `can_reveal_credentials`，在 `realmMode === 'generic'` 时置灰两项并提交 `false`，在 `resolve = false` 时置灰 `reveal`。
-- [ ] **K2.6 · 三语文案与门禁验证**：补齐英/简中/繁中开关标签与说明文案，通过 `copyRules.test.ts`、`i18n.test.ts` 与全量 `scripts/check.sh`。
+- [x] **K2.1 · 数据库增量迁移 `0014_api_key_reveal_permission`**：在 `api_keys`（默认 `false`）与 `device_grants`（可空）新增 `can_reveal_credentials` 列，并添加 DB `CHECK` 约束禁止 `reveal = true && resolve = false`（`device_grants` 使用 `COALESCE`）。
+- [x] **K2.2 · Contracts 与服务端三层拦截**：更新 `packages/contracts/src/auth.ts`、`device.ts`、`keys.ts` 的 schema（默认值维持 `false`）并加 `superRefine` 拦截非法组合；`PATCH` 关闭 `canResolveCredentials` 时服务端自动级联清零 `canRevealCredentials` 并同步写入审计 `changedFields`。
+- [x] **K2.3 · 鉴权链路、路由与审计白名单**：扩展 `KeyPrincipal`、`apps/server/src/auth/middleware.ts`、`routes/whoami.ts`（仅增量字段兼容插件）、`routes/device.ts`（含审批与惰性签发两处写入）、`routes/keys.ts` 与 `apps/server/src/audit/sanitize.ts`（`key.create`/`key.update`/`device.approve` 白名单补 `canRevealCredentials`）。
+- [x] **K2.4 · 测试 fixture 工厂收敛**：在 `apps/server/src/testing/db.ts` 收敛 `KeyPrincipal` / `api_keys` 测试构造工厂，消除约 25 个既有测试文件的类型字面量散落改造，并补齐非法组合 400 / DB CHECK / 级联清除单测。
+- [x] **K2.5 · 抽离共享前端权限开关组件并调整 UI 默认值**：新增 `apps/web/src/components/CredentialPermissionSwitches.vue`（避免 `AuthorizePage.vue` 893 行与 `IssueKeyModal.vue` 928 行越过 1,000 行红线），复用至 `AuthorizePage.vue`（含表单初始与重置两处）、`IssueKeyModal.vue` 与 `KeysSettings.vue`；UI 默认勾选 `can_resolve_credentials`、不勾 `can_reveal_credentials`，在 `realmMode === 'generic'` 时置灰两项并提交 `false`，在 `resolve = false` 时置灰 `reveal`。
+- [x] **K2.6 · 三语文案与门禁验证**：补齐英/简中/繁中开关标签与说明文案，通过 `copyRules.test.ts`、`i18n.test.ts` 与全量 `scripts/check.sh`。
 
 ### 阶段 3 · K3 MCP 存取闭环、提示词与 `turn_buffer` 防漏（`kioku` PR #3）
 
-- [ ] **K3.1 · 单一工具判定源与错误详情基础设施**：新增 `credentialToolset(key) -> { list, save, reveal }`，统一驱动 `mcp/server.ts` 工具注册、`lifecycle/lifecycle.ts` 提示词生成与 `routes/mcp.ts` 的 `WRITE_ONLY_TOOLS` / `CREDENTIAL_ONLY_TOOLS` 403 分类；为 `MemoryError` 扩展可选 `details` 并在 `runTool` 中安全透出 409 非密冲突摘要。
-- [ ] **K3.2 · 原地增强 `kioku_list_credentials` 与检索排序引擎**：新增可选参数 `url`、`query`、`limit`（默认 50，超限附截断提示）；在 `credentialRealmConditionSql` 后做 JS 过滤；实现纯函数 3 档 URL 匹配（`host:port` 精确 → `host` 精确 → 已存 `host` 为父域按 label 边界，IP 仅精确匹配）与 4 档关键词排序（`slug` 精确 > `label` 精确/前缀 > `uris`/`username` > `description`/`tags`，同级按 `lastUsedAt`/`updatedAt` 倒序）；输出含 `uris`、`username` 与字段元信息（绝不含密文）。
-- [ ] **K3.3 · 新增 `kioku_save_credential`**：提供平铺参数 `label, url?, username?, secret, fields?, description?, realms?, tags?, slug?, expected_updated_at?`（`fields` 与顶层重名报 400；含 `url`/`username` 存 `kind='login'` 否则 `kind='secret'`；空可选字段省略）；从 `upsertForKey` 抽 `saveForKey(mode)` 复用场域校验；撞 `slug` 或可见范围内撞 `(normalizedHost, username)` 返 409 + 既有非密摘要（不可见条目严禁泄密）；更新按 `SELECT ... FOR UPDATE` 后 JS `getTime()` 校验 `expected_updated_at`；自动 `slug` 冲突重试置于事务外或 savepoint；复用 `credential.upsert` 审计动作。
-- [ ] **K3.4 · 新增 `kioku_reveal_credential`**：参数 `slug + fields?`（默认主字段，最多 8 个，不提供 `all`）+ 必填 `purpose`；复用 `resolveForKey`（严禁调用控制台 `reveal()`）并更新 `last_used_at`；复用 `credential.reveal` 审计动作并在 `sanitize.ts` 白名单补 `purpose/requestId/source/fields`；明文仅进 `text` 不放 `structuredContent`；不标 `readOnlyHint`；加按密钥进程内限频（10 分钟 20 次）。
-- [ ] **K3.5 · `turn_buffer` 全局 LRU 精确回洗**：新增进程内全局有界短 TTL LRU（15 分钟、最短清洗长度 ≥ 8 字符），由 `save`、CLI `PUT upsert`、`reveal`、`resolve` 登记精确明文；在 `extraction/buffer.ts` 入库前清洗 `userText`/`replyText`，同时保持 `turnHash` 基于原文计算以保重启去重。
-- [ ] **K3.6 · 三语提示词定稿（完全独立凭据模块 + 宿主感知）**：更新 `zh-CN`/`en`/`zh-TW` 的 `agent/recall.ts` 与 `agent/mcp.ts`：明确「记忆只写自然语言（地址/端口/账号角色），严禁写明文密码；用户发来/部署生成的凭据直接调 `kioku_save_credential` 存入并一句告知（不复述明文），排查偶发撞见 `.env`/配置凭据任务结尾问一句再存；需要登录或认证时调 `kioku_list_credentials`（优先单传 `url` 或 `query`，未命中则空参全列兜底），命令行优先 `kioku run`（按宿主 `runtimeFamily` 适配提示），浏览器登录或交互场景按需调 `kioku_reveal_credential`」。
-- [ ] **K3.7 · 测试与门禁验证**：覆盖 3 档 URL 匹配（含 `.com.cn` 防误配、IP 精确匹配）、4 档关键词排序、409 冲突与不可见隔离、乐观锁毫秒精度、reveal 限频/审计/不入 `structuredContent`、`turn_buffer` 清洗与 `turnHash` 幂等、以及三语 `i18n.test.ts`；跑通 `scripts/check.sh`。
+- [x] **K3.1 · 单一工具判定源与错误详情基础设施**：新增 `credentialToolset(key) -> { list, save, reveal }`，统一驱动 `mcp/server.ts` 工具注册、`lifecycle/lifecycle.ts` 提示词生成与 `routes/mcp.ts` 的 `WRITE_ONLY_TOOLS` / `CREDENTIAL_ONLY_TOOLS` 403 分类；为 `MemoryError` 扩展可选 `details` 并在 `runTool` 中安全透出 409 非密冲突摘要。
+- [x] **K3.2 · 原地增强 `kioku_list_credentials` 与检索排序引擎**：新增可选参数 `url`、`query`、`limit`（默认 50，超限附截断提示）；在 `credentialRealmConditionSql` 后做 JS 过滤；实现纯函数 3 档 URL 匹配（`host:port` 精确 → `host` 精确 → 已存 `host` 为父域按 label 边界，IP 仅精确匹配）与 4 档关键词排序（`slug` 精确 > `label` 精确/前缀 > `uris`/`username` > `description`/`tags`，同级按 `lastUsedAt`/`updatedAt` 倒序）；输出含 `uris`、`username` 与字段元信息（绝不含密文）。
+- [x] **K3.3 · 新增 `kioku_save_credential`**：提供平铺参数 `label, url?, username?, secret, fields?, description?, realms?, tags?, slug?, expected_updated_at?`（`fields` 与顶层重名报 400；含 `url`/`username` 存 `kind='login'` 否则 `kind='secret'`；空可选字段省略）；从 `upsertForKey` 抽 `saveForKey(mode)` 复用场域校验；撞 `slug` 或可见范围内撞 `(normalizedHost, username)` 返 409 + 既有非密摘要（不可见条目严禁泄密）；更新按 `SELECT ... FOR UPDATE` 后 JS `getTime()` 校验 `expected_updated_at`；自动 `slug` 冲突重试置于事务外或 savepoint；复用 `credential.upsert` 审计动作。
+- [x] **K3.4 · 新增 `kioku_reveal_credential`**：参数 `slug + fields?`（默认主字段，最多 8 个，不提供 `all`）+ 必填 `purpose`；复用 `resolveForKey`（严禁调用控制台 `reveal()`）并更新 `last_used_at`；复用 `credential.reveal` 审计动作并在 `sanitize.ts` 白名单补 `purpose/requestId/source/fields`；明文仅进 `text` 不放 `structuredContent`；不标 `readOnlyHint`；加按密钥进程内限频（10 分钟 20 次）。
+- [x] **K3.5 · `turn_buffer` 全局 LRU 精确回洗**：新增进程内全局有界短 TTL LRU（15 分钟、最短清洗长度 ≥ 8 字符），由 `save`、CLI `PUT upsert`、`reveal`、`resolve` 登记精确明文；在 `extraction/buffer.ts` 入库前清洗 `userText`/`replyText`，同时保持 `turnHash` 基于原文计算以保重启去重。
+- [x] **K3.6 · 三语提示词定稿（完全独立凭据模块 + 宿主感知）**：更新 `zh-CN`/`en`/`zh-TW` 的 `agent/recall.ts` 与 `agent/mcp.ts`：明确「记忆只写自然语言（地址/端口/账号角色），严禁写明文密码；用户发来/部署生成的凭据直接调 `kioku_save_credential` 存入并一句告知（不复述明文），排查偶发撞见 `.env`/配置凭据任务结尾问一句再存；需要登录或认证时调 `kioku_list_credentials`（优先单传 `url` 或 `query`，未命中则空参全列兜底），命令行优先 `kioku run`（按宿主 `runtimeFamily` 适配提示），浏览器登录或交互场景按需调 `kioku_reveal_credential`」。
+- [x] **K3.7 · 测试与门禁验证**：覆盖 3 档 URL 匹配（含 `.com.cn` 防误配、IP 精确匹配）、4 档关键词排序、409 冲突与不可见隔离、乐观锁毫秒精度、reveal 限频/审计/不入 `structuredContent`、`turn_buffer` 清洗与 `turnHash` 幂等、以及三语 `i18n.test.ts`；跑通 `scripts/check.sh`。
 
 ### 阶段 4 · K4 前端首屏精简与直显（`kioku` PR #4a + PR #4b）
 
-- [ ] **K4.1 · [K4a] 抽离新建表单并收紧行数棘轮**：将 `apps/web/src/components/CredentialWorkbench.vue` 的新建表单抽成独立组件 `CredentialCreateForm.vue`（新样式放进新组件，守住 250 行样式上限），运行 `scripts/lint/file-size.sh --tighten` 收紧白名单并通过 `scripts/check.sh`（纯重构 PR，零行为改动）。
-- [ ] **K4.2 · [K4b] 新建/编辑首屏精简化**：将首屏收敛为直观的「名称 / 网址（可选）/ 用户名（可选）/ 主秘密值」+ 按需添加的「更多字段（支持多行）」，显式提交 `fieldMeta`（确保 `url`/`username` 为 `secret: false`，留空字段省略、编辑态清空走 `removeFields` 而非传 `""`，保留多行值原样不 trim）。
-- [ ] **K4.3 · [K4b] 列表、详情直显与控制台搜索增强**：凭据列表行直观展示 `label` + `username` / 首个 `uri`；详情阅读态明文直显 `uris`（可点击打开）与 `username`，机密字段维持遮蔽按需显露；`useConsoleSearch.ts` 将 `uris` 与 `username` 纳入前端检索匹配。
-- [ ] **K4.4 · [K4b] 前端测试与视觉走查**：补单测覆盖留空字段省略、编辑态清空走 `removeFields`、多行 PEM/JSON 保留换行、明文直显且不把机密值写入 TanStack Query 缓存；通过 `scripts/check.sh` 与页面交互走查。
+- [x] **K4.1 · [K4a] 抽离新建表单并收紧行数棘轮**：将 `apps/web/src/components/CredentialWorkbench.vue` 的新建表单抽成独立组件 `CredentialCreateForm.vue`（新样式放进新组件，守住 250 行样式上限），运行 `scripts/lint/file-size.sh --tighten` 收紧白名单并通过 `scripts/check.sh`（纯重构 PR，零行为改动）。
+- [x] **K4.2 · [K4b] 新建/编辑首屏精简化**：将首屏收敛为直观的「名称 / 网址（可选）/ 用户名（可选）/ 主秘密值」+ 按需添加的「更多字段（支持多行）」，显式提交 `fieldMeta`（确保 `url`/`username` 为 `secret: false`，留空字段省略、编辑态清空走 `removeFields` 而非传 `""`，保留多行值原样不 trim）。
+- [x] **K4.3 · [K4b] 列表、详情直显与控制台搜索增强**：凭据列表行直观展示 `label` + `username` / 首个 `uri`；详情阅读态明文直显 `uris`（可点击打开）与 `username`，机密字段维持遮蔽按需显露；`useConsoleSearch.ts` 将 `uris` 与 `username` 纳入前端检索匹配。
+- [x] **K4.4 · [K4b] 前端测试与视觉走查**：补单测覆盖留空字段省略、编辑态清空走 `removeFields`、多行 PEM/JSON 保留换行、明文直显且不把机密值写入 TanStack Query 缓存；通过 `scripts/check.sh` 与页面交互走查。
 
 ### 阶段 5 · 插件仓 `kioku-plugins` 跨平台闭环（P1–P3）
 
-- [ ] **P1 · OpenClaw 工具白名单与各端文档同步**（可先于 K3 独立发版）：同步更新 `plugins/openclaw/kioku.js`、`plugins/openclaw/openclaw.plugin.json` 及 `plugins/openclaw/__tests__/kioku.test.mjs`，加入 `kioku_save_credential` 与 `kioku_reveal_credential`；各平台 README 工具上限从 9 更新为 11。
-- [ ] **P2 · `kioku run` 本地 profile 回退与 `--platform`**（K3 上线后发版）：扩展 `packages/core/lib/run.mjs` 与 `config.mjs`，支持无环境变量时按「环境变量 → 默认平台 → 环境标记检测 → 唯一已配置平台」回退至 `resolveIdentity`，新增 `--platform`（多平台非 TTY 直接报错指引），插件精简版回退读取本插件 `readProfile(PLATFORM)`；完整 CLI 接入同一回退逻辑；同步全部 9 份 JS 插件副本并补齐多平台（含 Windows）单测与 E2E。
-- [ ] **P3 · OpenCode 开箱 `shell.env` 注入与其余宿主核实**：利用 OpenCode 插件 `shell.env` 钩子自动注入 `PATH` 与 `KIOKU_*` 实现开箱即用；逐一核实 Gemini / AGY / ZCode 宿主环境注入能力（核实前文档仅承诺全局 CLI + 自动检测），明确 Pi / OpenClaw / DSH / Hermes 通过全局 CLI + `--platform` 或默认平台配置使用。
+- [x] **P1 · OpenClaw 工具白名单与各端文档同步**（可先于 K3 独立发版）：同步更新 `plugins/openclaw/kioku.js`、`plugins/openclaw/openclaw.plugin.json` 及 `plugins/openclaw/__tests__/kioku.test.mjs`，加入 `kioku_save_credential` 与 `kioku_reveal_credential`（同时将 `plugins/omp/index.js` `WRITE_TOOLS` 纳入两工具防子代理越权）；各平台 README 工具上限从 9 更新为 11。
+- [x] **P2 · `kioku run` 本地 profile 回退与 `--platform`**（K3 上线后发版）：扩展 `packages/core/lib/run.mjs` 与 `config.mjs`，支持无环境变量时按「环境变量 → `KIOKU_PLATFORM` → 默认平台 → 环境标记检测 → 内置插件所属平台 → 唯一已配置平台」回退，新增 `--platform`（多平台非 TTY 直接报错指引）；完整 CLI 接入 `resolveIdentity`（含 Hermes `.env`）；同步全部 10 份 JS 插件副本并补齐单测与 CLI 集成测试。
+- [x] **P3 · OpenCode 开箱 `shell.env` 注入与其余宿主核实**：利用 OpenCode 插件 `shell.env` 钩子自动注入内置 `bin/` 至 `PATH`、`KIOKU_SERVER_URL` 与 `KIOKU_PLATFORM=opencode`（不暴露明文密钥）实现开箱即用；核实 Gemini / AGY / ZCode 均无 shell 环境注入钩子并在各自 README 准确说明全局 CLI + 环境标记自动识别 / `--platform` 用法。
 - [ ] **P4 · 插件仓发版准备**：按插件仓规范跑全量检查与发版准备（仅在维护者确认版本号后执行发版）。
 
 ### 阶段 6 · 文档同步、端到端验收与归档
 
-- [ ] **V1 · 设计文档与仓库指引同步**：随对应 PR 同步更新 `docs/design.md`（独立凭据模块边界、派生索引、权限位、MCP 3 工具与检索规则、轻量防漏）与 `AGENTS.md`（托管凭据与已知的坑）。
+- [x] **V1 · 设计文档与仓库指引同步**：同步更新 `docs/design.md`（独立凭据模块边界、派生索引、权限位、MCP 11 工具与检索规则、轻量防漏与前端精简交互）与 `AGENTS.md`（托管凭据与已知的坑）。
 - [ ] **V2 · 端到端全场景验收**：完成 `U01` / `U02` 后，逐一实测 4 条主链路：① 聊天提供凭据 → 自动保存 + `turn_buffer` 无明文残留；② 部署服务生成凭据 → 自动保存 + 自然语言记忆；③ 浏览器登录场景 → 记忆拿地址 → `list(url / query / 空参)` 命中 → `reveal` 取密登录 + 审计可见；④ 非 Claude Code 平台执行 `kioku run` 盲注成功且输出打码。
 - [ ] **V3 · 归档本计划**：全部勾选并验证通过后，在本文件首行补充归档头，`git mv` 至 `docs/archive/plans/2026-12-11-credentials-closure.md` 并在 [docs/archive/README.md](../archive/README.md) 补登记索引。
 
@@ -338,6 +338,8 @@ flowchart TD
 |---|---|---|---|
 | 2026-12-11 | 首轮独立架构评审 | Claude Opus 5.5 实码评审 | 识别出无需重写底层模型与 TOTP，收敛出「抬两列 + 独立 reveal 开关 + 补插件 `kioku run`」增量路线 |
 | 2026-12-11 | 二轮实码雷区排查 | Claude Opus 5.5 实码复核 | 定位 `database.url` 密文、`prepareMasterKey` 回填禁区、控制台 `reveal()` 无鉴权、前端行数棘轮与插件 `config.mjs` 缺口，全部固化为本计划硬约束 |
+| 2026-12-11 | K0–K4 全量门禁（`kioku`） | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh`（覆盖提交 `d120d6b4`、`2c2087c6`、`6a0b9b5d`、`f22a724b`、`24ff347e`、`53305a8c`） | 全部通过：typecheck、eslint、prettier、comments、file-size（`CredentialWorkbench.vue` 已移出白名单）、shellcheck、actionlint、contracts/server（94 文件）/web（51 文件 / 355 测试）全过且生产构建成功 |
+| 2026-12-11 | P1–P3 全量门禁（`kioku-plugins`） | `node scripts/sync-core.mjs --check && scripts/check.sh && pnpm build`（覆盖提交 `05654ca`、`398cb1f`、`536f5ba`） | 全部通过：全部 12 个 JS 包（CLI 33 文件 / 463 测试、core 8 文件、OpenClaw 28 测试、OMP 25 测试、OpenCode `shell.env` 实跑打码测试等）+ Hermes Python 43 pytest + ruff + 单文件构建通过 |
 
 ---
 
@@ -345,7 +347,7 @@ flowchart TD
 
 | 阻塞 | 影响哪些任务 | 等谁、等什么 | 记录日期 |
 |---|---|---|---|
-| 计划核验 | 阶段 0–5 启动 | 待维护者最终核验本计划后开分支从 K0 启动实施 | 2026-12-11 |
+| 本地实测验收 | P4、V2、V3 与开 PR | 待维护者在本地分支 `feat/credentials-closure` 实机测试并确认是否继续开 PR 或回撤 | 2026-12-11 |
 
 ---
 
@@ -355,3 +357,4 @@ flowchart TD
 |---|---|
 | 2026-12-11 | 建立完整生命周期计划（收敛 4 路调研与两轮 Opus 实码复核） |
 | 2026-12-11 | 按维护者确认修订：新增阶段 0（K0）彻底拆除 `{{cred:slug}}` 耦合（存量正文按普通文本处理），补全 Agent 3 招递进检索与服务端 3 档 URL / 4 档关键词匹配排序规则 |
+| 2026-12-11 | 在两仓本地分支 `feat/credentials-closure` 完成 K0–K4、P1–P3 与 V1 文档同步并通过全量门禁，暂不开 PR 待维护者本地测试验收 |

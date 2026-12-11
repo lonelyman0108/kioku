@@ -13,28 +13,28 @@
 Kioku 提供一套极简、自托管的单人服务端闭环：
 
 1. **扁平词条，信封强结构、信纸自由化**：每条记忆由服务端自动分配不可变 Base30 短 ID（`m-xxxxxx`），信封维护稳定短标题、可选现行概要（`summary`）、召回时机（`disclosure`）、四维场景标签（`envs`、`realms`、`projects`、`runtimes`）、主题标签（`topics`）、事实核实时间（`verified_at`）与最近变更说明（`last_change_summary`）；正文保持自由 Markdown 并用 `[[m-xxxxxx]]` / `[[m-xxxxxx|语境]]` 建立语境双链，演进历史独立沉入语义化 `entry_events`。
-2. **服务端静态硬边界**：访问密钥携带静态 `allowed_realms` 与能力开关（`can_write`、`can_resolve_credentials`），在检索、历史查阅与取值前于服务端 JS 与 SQL 双重裁决；凭据执行失败即拒绝（fail-closed）。
+2. **服务端静态硬边界**：访问密钥携带静态 `allowed_realms` 与能力开关（`can_write`、`can_resolve_credentials`、`can_reveal_credentials`），在检索、历史查阅与取值前于服务端 JS 与 SQL 双重裁决；凭据执行失败即拒绝（fail-closed），且直读明文权限严格依赖凭据解析权限（`can_reveal_credentials` 默认关闭）。
 3. **在场引擎（Presence Engine）**：会话启动采用三态常驻分层（`boot_mode: 'none' | 'index' | 'full'`，保持 `is_pinned = (boot_mode <> 'none')` 向后兼容）与精准场景分桶编译：默认 7,000 字全文展开预算 + 3,000 字独立目录槽，`index` 固定占单行摘要目录槽永不抢占全文预算，`full` 按「项目/客户端精准匹配 > 环境/场域匹配 > 全局（占全文预算 ≤ 50%）」分桶展开，并附带场景去冲突后的近期会话摘要与当前项目目录；每轮召回融合结构化去噪向量语义、PostgreSQL 原生权重 BM25F、场景亲和加减分与一跳双向语境双链扩散。
-4. **Muse 风格加密托管凭据**：正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`，支持统一键值对凭据模型、可选标签与最多 32 个命名字段，明文用 AES-256-GCM 信封加密独立保管，经 `kioku run` 一次性原子注入子进程环境变量，绝不进入模型上下文。
+4. **独立加密托管凭据**：记忆与凭据完全解耦——记忆正文仅用自然语言记录服务地址、端口与账号角色（不再使用 `{{cred:...}}` 占位符），秘密统一存入独立键值对凭据库（可选 `tags`、明文派生索引 `uris`/`username` 与最多 32 个命名字段，AES-256-GCM 信封加密）。Agent 通过 `kioku_list_credentials`（3 档 URL / 4 档关键词排序）发现、`kioku_save_credential` 写入，命令行场景优先 `kioku run` 盲注环境变量，交互式登录等场景在密钥显式授权 `can_reveal_credentials` 后可经 `kioku_reveal_credential` 受控直取并全程审计；命中明文自动登记全局短 TTL LRU 并在落库 `turn_buffer` 前精确回洗。
 5. **自动摘要、四阶段跨记忆整理与主动单条规范**：多供应方模型库与功能选用槽位（`organize` 整理任务 / `fast` 快速任务）各自独立配置思考等级（`reasoningEffort`）并配合结构化分层重试；后台从 `turn.end` 提炼会话摘要，定期或按需运行增量 / 规范（`tidy`）/ 跨记忆四阶段漏斗（`cross_memory`）整理，生成 7 类待确认建议（含 `link_entries` 补全双链、`adjust_boot_mode` 调整常驻，合并重复时事务内自动重定向全库反链）；配合零成本结构检查自动修复与断链扫描、编辑页 SSE 单条规范/查重与关联与列表多选批量整理，所有改动经人工确认与乐观锁校验才落库并留存完整快照与 `archive_note` 历史。
 6. **自托管零外联**：服务端 + PostgreSQL（`pgvector` + `zhparser`）两个容器，管理界面不向第三方请求字体或图标。
 
 ## 2. 数据模型（15 张扁平表，无 RLS）
 
-单人自托管不启用 PostgreSQL 行级安全（RLS），表结构集中在 `apps/server/src/db/schema.ts`，由基线迁移 `apps/server/migrations/0000_baseline.sql`（`_journal.json` 时间戳 `when = 1796000000000`）与后续纯增量迁移（`0001_entry_structure_and_history.sql`、`0002_boot_mode_and_focus.sql`、`0003_cross_memory_dream.sql`、`0004_composite_credentials.sql`、`0005_drop_passkey_manual_only.sql`、`0006_dream_suggestion_merge_and_patch.sql`、`0007_model_call_logs.sql`、`0008_episode_session_rolling.sql`、`0009_credential_tags_and_cleanup.sql`、`0010_audit_logs.sql`）维护；遇到更早旧架构时间戳的数据库时，`db/migrate.ts` 拒绝自动迁移并提示使用空库重新初始化。
+单人自托管不启用 PostgreSQL 行级安全（RLS），表结构集中在 `apps/server/src/db/schema.ts`，由基线迁移 `apps/server/migrations/0000_baseline.sql`（`_journal.json` 时间戳 `when = 1796000000000`）与后续纯增量迁移（`0001_entry_structure_and_history.sql`、`0002_boot_mode_and_focus.sql`、`0003_cross_memory_dream.sql`、`0004_composite_credentials.sql`、`0005_drop_passkey_manual_only.sql`、`0006_dream_suggestion_merge_and_patch.sql`、`0007_model_call_logs.sql`、`0008_episode_session_rolling.sql`、`0009_credential_tags_and_cleanup.sql`、`0010_audit_logs.sql`、`0011_recall_attribution.sql`、`0012_dream_suggestion_priority.sql`、`0013_credential_index_columns.sql`、`0014_api_key_reveal_permission.sql`）维护；遇到更早旧架构时间戳的数据库时，`db/migrate.ts` 拒绝自动迁移并提示使用空库重新初始化。
 
 | 分组 | 表名 | 职责与核心约束 |
 |---|---|---|
 | 账号与配置 | `accounts` | 唯一实例所有者（`username`、`display_name`、`password_hash`） |
 | | `sessions` | 控制台登录会话（`token_hash` 唯一，30 天有效，`last_active_at` 最多每 5 分钟刷新） |
 | | `settings` | 实例配置 KV（现行键：`model_providers` 多供应方模型库与加密 API Key、`model_bindings` 三功能槽位绑定、`model_onboarding` 初始化后模型配置引导状态、`model_usage_config` 调用日志保留/预览开关与模型单价、`locale` 实例默认语言、`dream_state`、`tidy_checked_versions`、`dream_failed_cooldown`、`device_cookie_secret`；旧 `embedding` / `chat_llm` 仅保留读取迁移兼容，保存新版模型库时自动清理） |
-| 终端与授权 | `api_keys` | 终端访问密钥（`kioku_<12位前缀>_<40位密钥>`，存 SHA-256 哈希，承载 `runtime_family`、`envs`、`allowed_realms`、`focus_realms`、`can_write`、`can_resolve_credentials`、`revoked_at`） |
-| | `device_grants` | 浏览器授权临时申请（`device_hash` 与 8 位 `user_hash` 均存哈希，支持单平台 `runtime_family` 或多平台 `platforms`，含可选 `focus_realms`，审批后 60 秒惰性签发窗口） |
+| 终端与授权 | `api_keys` | 终端访问密钥（`kioku_<12位前缀>_<40位密钥>`，存 SHA-256 哈希，承载 `runtime_family`、`envs`、`allowed_realms`、`focus_realms`、`can_write`、`can_resolve_credentials`、`can_reveal_credentials`（默认 `false`，DB CHECK 约束禁止 `reveal = true && resolve = false`）、`revoked_at`） |
+| | `device_grants` | 浏览器授权临时申请（`device_hash` 与 8 位 `user_hash` 均存哈希，支持单平台 `runtime_family` 或多平台 `platforms`，含可选 `focus_realms` 与 `can_reveal_credentials`（CHECK 同步约束），审批后 60 秒惰性签发窗口） |
 | 核心记忆 | `entries` | 扁平记忆与会话摘要（`short_id` 全局唯一含软删除行、`kind`: `entry \| episode`、`title`、`summary`、`content`、`disclosure`、`boot_mode`: `none \| index \| full`、`is_pinned`（CHECK 同步 `boot_mode <> 'none'`）、`envs`/`realms`/`projects`/`runtimes`（接受任意合法 `SceneSlug`）/`topics`、`device_key`/`project_slug`/`session_id`/`episode_turn_hashes`、`search_tags`、`valid_to`、`verified_at`、`last_change_summary`、`version`、`dream_checked_version`、`recall_injected_count`/`recall_used_count`/`last_recalled_at`（按抽取分组统计无偏召回采纳计数，更新不递增 `version`/`updated_at`）、`deleted_at`、带 `setweight` 权重的 `fts` 生成列） |
 | | `entry_embeddings` | 1024 维 pgvector 向量表（主键 `(entry_id, model)`，HNSW `vector_cosine_ops` 索引，含 `content_hash` 增量跳过） |
 | | `entry_links` | 正文 `[[m-xxxxxx]]` / `[[m-xxxxxx\|语境]]` 出链边表（主键 `(source_entry_id, target_short_id)`，含可选 `relation`、`context_snippet`，`target_short_id` 索引支持反链与跨软删恢复） |
 | | `entry_events` | 单条词条语义化变更历史与版本快照（`create` / `update` / `delete` / `undelete` / `restore` / `archive_note`，记录 `actor`、`change_summary`、`diff_meta`、`occurred_at` 与快照；普通事件存完整 `EntrySnapshot`，`archive_note` 仅保留权限校验所需的最小 `{ realms }`） |
-| 托管凭据 | `credentials` | AES-256-GCM 信封加密键值对凭据（`slug` 唯一、`label`、`description`、`kind`: 兼容列默认 `secret`、`primary_field`、`field_meta`、`tags`、`allowed_realms`、`last_used_at`（仅 `resolve` 全批成功时更新）、`ciphertext`、`wrapped_key`、`key_id`） |
+| 托管凭据 | `credentials` | AES-256-GCM 信封加密键值对凭据（`slug` 唯一、`label`、`description`、`kind`: 兼容列默认 `secret`（含网址/用户名新建为 `login`）、`primary_field`、`field_meta`、`tags`、明文派生索引列 `uris text[]` 与 `username text`（仅从 `secret === false` 的 `url\|endpoint\|host` / `username` 字段派生，未回填行为 `NULL`）、`allowed_realms`、`last_used_at`（仅 `resolve` 全批成功或 MCP `reveal` 成功时更新）、`ciphertext`、`wrapped_key`、`key_id`） |
 | 抽取与整理 | `turn_buffer` | `turn.end` 对话轮次缓冲（按 `(device_key, project_slug, session_id)` 分桶，单会话桶最多留最新 100 轮、同设备项目总帽 500 轮，并带 `turn_hash` 幂等去重与本轮 `prompt.submit` 注入的 `recalled_short_ids`） |
 | | `dream_suggestions` | 后台整理生成的 7 类待确认建议（`distill_episode` / `merge_duplicates` / `mark_stale` / `update` / `tidy` / `link_entries` / `adjust_boot_mode`，含 `priority` 优先级（默认 `0`，写入时指令冲突更新为 `100`）、`proposed_summary`、`proposed_change_summary`、`archived_notes`、`proposed_links`、`proposed_boot_mode`、`proposed_patch`、`secret_warnings`，`fingerprint` 唯一去重，`entry_ids` + `entry_versions` 乐观锁版本对齐） |
 | 模型用量 | `model_call_logs` | 嵌入与对话模型每次调用的异步批量明细（含 `model_kind`、`purpose`、`sub_stage`、`trigger_source`、`task_kind`、`base_url_host`、请求/响应模型、思考等级与降级标记、状态/错误分类/重试时间线、耗时与首字延迟、token 与缓存/推理用量、关联词条/`dream_run_id`/`job_id` 及可选脱敏截断 `payload_preview`；费用按当前单价查询时实时估算，不落盘静态计费） |
@@ -60,7 +60,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 |---|---|---|---|
 | **词条读取**（`canReadEntry` / `readableEntrySql`） | 放行全部未删且有效词条 | 放行 `realms = {}` 的通用词条，以及与 `allowed_realms` 有交集的词条 | 仅放行 `realms = {}` 的通用词条 |
 | **词条写入**（`assertEntryWriteAllowed` / `resolveCreateRealms`） | 需 `can_write = true` | 需 `can_write = true`；新建未传 `realms` 时自动继承有效默认场域（`focus_realms ∩ allowed_realms`，无则 `allowed_realms`）；禁止写入或修改为无场域全局词条，所标 `realms` 须全部落在 `allowed_realms` 内 | 需 `can_write = true`，且写入不可标任何 `realms` |
-| **凭据列表与取值**（`canAccessCredential` / `credentialRealmConditionSql`，**fail-closed**） | 需 `can_resolve_credentials = true`，放行全部凭据 | 需 `can_resolve_credentials = true`，且凭据自身 `allowed_realms` **必须非空**并与密钥 `allowed_realms` 有交集（未限定场域的凭据一律拒绝） | 一律拒绝（返回空列表 / 404） |
+| **凭据列表与取值**（`canAccessCredential` / `credentialRealmConditionSql`，**fail-closed**） | 需 `can_resolve_credentials = true`，放行全部凭据（MCP 直读明文另需 `can_reveal_credentials = true`） | 需 `can_resolve_credentials = true`，且凭据自身 `allowed_realms` **必须非空**并与密钥 `allowed_realms` 有交集（未限定场域的凭据一律拒绝）；MCP 直读明文另需 `can_reveal_credentials = true` | 一律拒绝（返回空列表 / 404，UI 置灰并锁死两项凭据开关为 `false`） |
 
 ### 3.2 登录防护与会话
 
@@ -117,13 +117,18 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 
 **精确字面匹配与分页（`exactSearchEntries`，`mode: "exact"`）**：`POST /v1/recall` 与 MCP `kioku_search` 亦支持确定性字面子串检索，供排查短 ID、域名、IP、代码符号或待下线旧词使用。在 `readableEntrySql` 与 `kind = 'entry'` 边界内，对 `short_id`、`title`、`summary`、`disclosure`、`content` 执行大小写不敏感的转义 `ILIKE` 匹配（`escapeLike` 转义 `\`/`%`/`_`；纯 ASCII 查询至少 2 个字符，非 ASCII 单字放行）；传入的 `env`/`realm`/`project`/`runtime` 按标签交集精确过滤（规范化为空时返回 400）。结果按命中层级（`short_id` 精确命中 > `short_id`/`title` 命中 > 其余字段）与 `updated_at DESC, id DESC` 稳定排序，单条附带以命中词为中心的单行摘录 `snippet`（`via: ['exact']`），支持 `limit`（1–50，默认 10）与 `offset`（`0–5000`，仅 `exact` 允许，`hybrid` 传 `offset > 0` 返回 400）分页，返回 `{ mode: 'exact', total, offset, candidates }`（MCP 文本输出在 `offset + candidates.length < total` 且下一页偏移不超过 5,000 时提示继续翻页，超出上限时提示收窄检索词或筛选条件）。
 
-## 5. 托管凭据与加密（Muse 风格）
+## 5. 托管凭据与加密（独立正交模块）
 
-- **明文与记忆彻底分离**：`entries` 表不设机密加密列；记忆正文用 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}` 引用凭据。管理界面编辑器经 `apps/web/src/secretHint.ts`（`findSecretMatches`）在本地检测常见明文前缀（私钥块、AWS、GitHub、Slack、OpenAI、Anthropic、Kioku 密钥），仅轻量提醒、不阻断保存。
-- **键值对凭据模型（`credential/service.ts`）**：单条凭据最多 32 个命名字段（加密载荷统一归一为 `{ value, fields }`），支持可选 `tags` 标签分类与筛选；`kind` 列保留默认 `'secret'` 以兼容既有 `kioku-plugins` 协议，`field_meta` 维护字段元数据，`primary_field` 指定无 `#field` 引用时的默认字段。控制台支持按需 `reveal`（单字段或全量，响应头 `Cache-Control: no-store`）以及活跃记忆反查（`GET /v1/console/credentials/{id}/references`）；命令行可通过 `GET /v1/credentials` 列出可见元数据，并通过 `PUT /v1/credentials/{slug}` 原地新建或更新凭据（需同时具备 `can_write`、`can_resolve_credentials` 且严守场域 fail-closed 边界）。
+- **记忆与凭据彻底解耦**：`entries` 表不设机密加密列，`memory/` 与 `credential/` 零互相依赖（不再维护 `{{cred:...}}` 占位符解析或记忆反查）；记忆正文仅以自然语言记录服务地址、端口与账号角色，秘密统一放独立凭据库。管理界面编辑器经 `apps/web/src/secretHint.ts`（`findSecretMatches`）在本地检测常见明文前缀（私钥块、AWS、GitHub、Slack、OpenAI、Anthropic、Kioku 密钥），仅轻量提醒、不阻断保存。
+- **键值对凭据模型与明文派生索引（`credential/payload.ts`、`credential/service.ts`、`credential/backfill.ts`）**：单条凭据最多 32 个命名字段（加密载荷统一归一为 `{ value, fields }`），支持可选 `tags`（最多 16 个 `SceneSlug`）与明文派生索引列 `uris`（最多 8 条去重主机/网址）与 `username`。`deriveCredentialIndex(fieldMeta, fields)` 严格仅从 `secret === false` 的 `url`/`endpoint`/`host` 与 `username` 派生（如 `database` 模板的机密 `url` 绝不派生），覆盖新建、更新（含仅改 `fieldMeta` 触发 `needsDecrypt` 重算）、CLI `upsert` 与备份导入 4 处写路径；启动期 `startService` 在 `prepareMasterKey` 之后以非致命方式运行 `backfillCredentialIndex()` 补齐 `WHERE uris IS NULL` 存量行（单行损坏只记告警跳过，绝不阻断服务启动，`checkMasterKey` 不写库）。控制台支持按需 `reveal`（单字段或全量，`Cache-Control: no-store`）；命令行可通过 `GET /v1/credentials` 列出可见元数据，并通过 `PUT /v1/credentials/{slug}` 原地新建或更新凭据。
 - **信封加密（`crypto/envelope.ts`）**：每条凭据与每个模型供应方 API Key 使用独立随机数据密钥以 AES-256-GCM 加密，数据密钥由 `KIOKU_MASTER_KEY` 包裹；AAD 分别绑定 `credential:<凭据id>` 与 `settings:provider:<providerId>`（兼容旧 `settings:embedding`、`settings:chat_llm` 键的读取迁移）。
 - **启动同步校验与主密钥轮换（`crypto/rotation.ts`）**：`startService` 在对外提供服务前同步运行 `prepareMasterKey`，核对 `credentials`、`settings` 中全部 `model_providers` 供应方密钥以及遗留 `embedding`/`chat_llm` 加密记录。同时配置 `KIOKU_MASTER_KEY`（新）与 `KIOKU_MASTER_KEY_PREVIOUS`（旧）时，在启动阶段同步重封全部旧包裹密钥（无需后台队列）；缺失或不匹配时抛 `MasterKeyError`，由 `runtime.ts` 进入只读诊断态 `failed`（`/v1/health` 与业务接口返回 `503`，不开启初始化码）。
-- **命令执行注入（`POST /v1/credentials/resolve`）**：Agent 可调用 `kioku_list_credentials` 仅查元数据与说明；执行命令时通过 `kioku-plugins` 的 `kioku run --purpose "<用途>" -e ENV=<slug>[#<field>] -- <命令>` 调 `POST /v1/credentials/resolve` 一次性原子取值（响应头 `Cache-Control: no-store`，保持返回 `{ values, expired: [] }`）。显式指定 `field` 时依次查找目标凭据的 `payload.fields[field]` 与兼容旧命名 `<slug>-<field>`，**若均不存在直接返回 404，绝不回退主值 `value`**；未指定 `field` 时返回 `primary_field` 对应值（回退主值 `value`）。明文注入子进程环境变量，绝不经过模型上下文。
+- **双轨消费与检索排序（`credential/toolset.ts`、`credential/match.ts`、`credential/resolve.ts`、`credential/revealRateLimit.ts`）**：
+  - 单一判定源 `credentialToolset(key)` 根据 `allowedRealms`、`canResolveCredentials`、`canWrite`、`canRevealCredentials` 统一驱动 MCP 工具注册、403 分类与宿主感知提示词（`supportsKiokuRun`）。
+  - `kioku_list_credentials` 在 `credentialRealmConditionSql` 过滤后于 JS 执行 3 档 URL 匹配（`host:port` 精确 → `host` 精确不混跨显式端口 → 已存父域按 `.` label 边界，排除 IP 与裸两段截断）与 4 档关键词排序（`slug` 精确 > `label` 精确/前缀 > `uris`/`username` > `description`/`tags`，同级按 `lastUsedAt DESC NULLS LAST, updatedAt DESC, slug ASC`），绝不返回密文。
+  - **命令行盲注（`POST /v1/credentials/resolve`）**：`kioku-plugins` 的 `kioku run [--platform <平台>] --purpose "<用途>" -e ENV=<slug>[#<field>] -- <命令>` 支持环境变量与本机已配置客户端回退，一次性原子取值（`Cache-Control: no-store`，保持返回 `{ values, expired: [] }`）。显式指定 `field` 时查 `payload.fields[field]` 与兼容旧命名 `<slug>-<field>`，**缺失严格返回 404，绝不回退主值 `value`**；明文直注子进程环境变量并对输出自动打码。
+  - **受控 MCP 存取与直读（`kioku_save_credential` / `kioku_reveal_credential`）**：`save` 平铺常用参数，撞 `slug` 或可见范围内撞 `(normalizedHost, username)` 返回 409 与非密冲突摘要（绝不泄露不可见条目），更新以 `SELECT ... FOR UPDATE` + 毫秒级 `expected_updated_at` 防并发覆盖；`reveal` 仅对显式开启 `can_reveal_credentials = true` 的密钥开放，复用 `resolveForKey` 校验场域与更新 `last_used_at`（严禁调用控制台无鉴权 `reveal()`），受按密钥每 10 分钟 20 次滑窗限频，明文仅入 `text` 不入 `structuredContent`，不标 `readOnlyHint`，全量落 `audit_logs`（`credential.reveal` 携带 `purpose`/`requestId`/`source`/`fields`）。
+- **`turn_buffer` 精确明文回洗（`credential/secretScrubber.ts`、`extraction/buffer.ts`）**：进程内维护全局有界短 TTL LRU（15 分钟、最多 500 项、最短清洗门槛 ≥ 8 字符），由 `saveForKey`、`upsertForKey`、`resolveForKey`（涵盖 `kioku run` 与 `kioku_reveal_credential`）登记机密字段明文；`turn.end` 先对原始文本算 `turnHash` 保幂等去重，再在写入 `turn_buffer` 前替换已登记明文。
 
 ## 6. 接入协议：HTTP 接口、MCP 工具与浏览器授权
 
@@ -135,7 +140,7 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 账号与会话 | 公开 / 控制台会话 | `POST /v1/auth/{login,logout,password}`、`GET\|PATCH /v1/auth/me`、`GET /v1/auth/sessions`、`DELETE /v1/auth/sessions/{id}` |
 | 记忆管理 | 控制台会话 | `GET\|POST /v1/console/entries`、`POST /v1/console/entries/capture`、`POST /v1/console/entries/hygiene/{preview,apply}`、`GET\|PATCH\|DELETE /v1/console/entries/{shortId}`（`PATCH` 支持 `content` / `patch` / `patches` 1–10 块三选一互斥与空串删行）、`POST /v1/console/entries/{shortId}/restore`、`POST /v1/console/entries/{shortId}/mark-checked`、`GET /v1/console/entries/{shortId}/history`、`POST /v1/console/entries/{shortId}/tidy/{preview,apply}`、`POST /v1/console/entries/{shortId}/cross-check` |
 | 整理与建议 | 控制台会话 | `GET /v1/console/inbox`、`POST /v1/console/inbox/batch-apply`、`POST /v1/console/inbox/reorganize`、`POST /v1/console/inbox/{id}/{apply,dismiss,revise}`、`POST /v1/console/dream/{run,cancel}`、`DELETE /v1/console/dream/queue`、`DELETE /v1/console/dream/queue/{id}`、`POST /v1/console/dream/runs/{runId}/retry` |
-| 托管凭据 | 控制台会话 / Bearer | `GET\|POST /v1/console/credentials`、`PATCH\|DELETE /v1/console/credentials/{id}`、`POST /v1/console/credentials/{id}/reveal`、`GET /v1/console/credentials/{id}/references`、`GET /v1/credentials`（Bearer）、`PUT /v1/credentials/{slug}`（Bearer）、`POST /v1/credentials/resolve`（Bearer） |
+| 托管凭据 | 控制台会话 / Bearer | `GET\|POST /v1/console/credentials`、`PATCH\|DELETE /v1/console/credentials/{id}`、`POST /v1/console/credentials/{id}/reveal`、`GET /v1/credentials`（Bearer）、`PUT /v1/credentials/{slug}`（Bearer）、`POST /v1/credentials/resolve`（Bearer） |
 | 访问密钥 | 控制台会话 | `GET\|POST /v1/console/keys`、`PATCH\|DELETE /v1/console/keys/{id}`、`POST /v1/console/keys/{id}/rotate` |
 | 设置与数据 | 控制台会话 | `GET\|PUT /v1/console/settings/models`、`POST /v1/console/settings/models/test`、`POST /v1/console/settings/models/onboarding/skip`、`POST /v1/console/settings/embedding/backfill`、`POST /v1/console/settings/embedding/backfill/cancel`、`GET\|PUT /v1/console/settings/locale`、`POST /v1/console/export`、`POST /v1/console/import/{preview,apply}` |
 | 模型用量 | 控制台会话 | `GET /v1/console/models/usage/{overview,timeseries,logs}`、`GET /v1/console/models/usage/logs/{id}`、`GET\|PUT /v1/console/models/usage/config`、`POST /v1/console/models/usage/purge` |
@@ -143,21 +148,23 @@ Kioku 提供一套极简、自托管的单人服务端闭环：
 | 浏览器授权 | 公开 / 控制台会话 | `POST /v1/device/{authorize,token}`、`POST /v1/device/grants/{lookup,approve,deny}`（会话） |
 | Agent 接入 | Bearer 访问密钥 | `POST /v1/lifecycle/event`（`prompt.submit` 客户端推荐最小超时 `>= 5s`）、`GET /v1/boot`（可选 `budget` / `episodeLimit`，含外链标题索引 `linkedTitles`）、`POST /v1/recall`（支持 `mode: "hybrid" \| "exact"` 与 `exact` 分页 `offset`/`limit`/`total`）、`POST /v1/mcp`、`GET /v1/whoami`（含当前密钥安全边界内的 `pendingDreamCount`） |
 
-### 6.2 九个 MCP 工具（`POST /v1/mcp`）
+### 6.2 十一个 MCP 工具（`POST /v1/mcp`）
 
-MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客户端高频重连），按当前访问密钥权限动态注册工具（5 个只读记忆工具常驻注册；`can_write = true` 时注册 3 个写入工具；`can_resolve_credentials = true` 时注册 `kioku_list_credentials`），同时按相同权限裁剪 `initialize.instructions` 与 `kioku_boot` 引导文案：
+MCP 采用无状态 Streamable HTTP（拒绝 `GET` 订阅返回 405，避免客户端高频重连），按当前访问密钥权限（由 `credentialToolset(key)` 统一裁决）动态注册工具（5 个只读记忆工具常驻注册；`can_write = true` 时注册 3 个记忆写入工具；满足 fail-closed 场域且 `can_resolve_credentials = true` 时注册 `kioku_list_credentials`，叠 `can_write = true` 时注册 `kioku_save_credential`，叠 `can_reveal_credentials = true` 时注册 `kioku_reveal_credential`），同时按相同权限与宿主 `runtimeFamily` 裁剪 `initialize.instructions` 与 `kioku_boot` 引导文案：
 
 | 工具 | 性质 | 作用 |
 |---|---|---|
 | `kioku_boot` | 只读 | 按三态常驻与场景分桶编译当前访问密钥对应的常驻记忆、近期会话摘要及外链标题索引（`## 正文引用的关联记忆`） |
 | `kioku_search` | 只读 | 支持默认 `mode: "hybrid"`（结构化向量 + BM25F + 场景亲和 + 一跳语境双链，支持临时焦点覆盖不放宽硬边界，`limit` 上限 30）与 `mode: "exact"`（精确字面子串匹配，支持 `offset` 0–5000 / `limit` 1–50 分页、`total` 计数与命中摘录 `snippet`） |
-| `kioku_get` | 只读 | 按短 ID（`m-xxxxxx`）或精确标题读正文、概要、时效、语境双链（展示层自动对与目标标题相同的 `relation` 消重）、未解析断链提醒（`unresolvedLinks`，受限密钥保持中性不探测跨场域目标）与凭据状态；支持 `view: "outline"` 查看大纲及 `section` 按二级小节直取 |
+| `kioku_get` | 只读 | 按短 ID（`m-xxxxxx`）或精确标题读正文、概要、时效、语境双链（展示层自动对与目标标题相同的 `relation` 消重）与未解析断链提醒（`unresolvedLinks`，受限密钥保持中性不探测跨场域目标）；支持 `view: "outline"` 查看大纲及 `section` 按二级小节直取 |
 | `kioku_history` | 只读 | 按短 ID 或标题查阅词条的语义化变更时间线（严格执行 `allowed_realms` 隔离，默认轻量列表，传 `version` 查看单版完整快照） |
 | `kioku_browse` | 只读 | 按 `project` / `env` / `realm` / `runtime` / `topic` / `kind` 分组浏览可见记忆目录（含更新日期、字数与概要预览） |
-| `kioku_create` | 写入 | 新建扁平词条（新写标题限 80 字，支持 `summary`、Markdown、默认裸双链 `[[m-xxxxxx]]` 与可选 `[[m-xxxxxx\|语境]]`、`{{cred:...}}`，附带非阻断结构提醒） |
+| `kioku_create` | 写入 | 新建扁平词条（新写标题限 80 字，支持 `summary`、Markdown、默认裸双链 `[[m-xxxxxx]]` 与可选 `[[m-xxxxxx\|语境]]`，附带非阻断结构提醒） |
 | `kioku_update` | 写入 | 修改词条内容（支持整篇 `content`、单块 `patch` 或原子多块 `patches` 1–10 块三选一互斥更新；`patches` 按顺序串行原子生效、任一块失败按 1-based 序号报错整体回滚，`replace` 显式传 `new_text: ""` 可删行且拒收 `text: ""` 误删回退）、`summary`、`change_summary`、`verified`、场景标签或有效期（支持 `expected_version` 乐观锁与非阻断结构提醒） |
 | `kioku_delete` | 写入 | 软删除词条至回收站，并列出当前作用域可读且仍引用此词条的受影响活跃正式记忆反链（`affectedBacklinks`）提醒清理或改链 |
-| `kioku_list_credentials` | 只读 | 列出当前访问密钥有权使用的凭据标识与说明（仅元数据，绝不返回明文） |
+| `kioku_list_credentials` | 只读 | 按可选 `url`（3 档主机/端口/父域匹配）、`query`（4 档关键词排序）与 `limit`（默认 50）检索可见凭据元数据（含 `uris`、`username` 与字段元信息，绝不返回明文） |
+| `kioku_save_credential` | 写入 | 平铺参数新建或更新托管凭据（冲突返回 409 非密摘要，更新需 `expected_updated_at` 乐观锁，写后同步派生索引并登记防漏 LRU） |
+| `kioku_reveal_credential` | 敏感读取 | 按 `slug` + 指定 `fields`（最多 8 个、默认主字段）+ 必填 `purpose` 受控直取明文（仅明文 `text`、无 `structuredContent`、10 分钟 20 次限频、强制记审计） |
 
 **断链清理豁免（`memory/linkLiveness.ts`）**：词条更新、随手记修订、单条规范与合并重复在校验被移除的 `[[m-xxxxxx]]` 双链时，通过 `loadLiveShortIds` 批量核对目标是否仍存活（未软删除且 `valid_to` 未过期），对指向不存在、已软删除或已过期目标的断链自动豁免，不将其阻断为「丢失双链」；全库链接存活探测（`canInspectGlobalLinkLiveness`）仅向控制台会话与不限场域密钥开放，受限密钥严禁跨场域探测目标存在性。
 
@@ -198,9 +205,9 @@ pg-boss 运行 6 个队列（`jobs/queue.ts`，通过 `pgBossSsl` 将 `sslmode=r
 
 主导航包含 4 个顶级入口（辅以全局命令面板 `⌘K`）：
 
-- **记忆（`/memories`）**：左栏按包含关系组织为「全部记忆（含常驻[全局全文 / 场景全文 / 目录常驻]与按需）」「近期摘要」「回收站」及高频项目目录（默认展示 Top 5 与可搜索项目弹层），支持轻量批量整理模式（选 2–20 条规范所选或查重与关联），「常驻」顶栏显示真实分层水位；右栏阅读态提供一步切换三态常驻与适用场景的 Popover、「整理」下拉菜单（按说明修订 / 规范此条 SSE Diff 抽屉 / 查重与关联内联审阅抽屉）、待确认建议直达链接、3px 墨线「现行概要」、重复首行 H1 抑制与宽屏弹性辅助轨（目录、双链置前与默认折叠的近期演进）；编辑态支持标题轻提醒与拆出至变更说明、常驻软提醒、明文前缀提示（`secretHint.ts`）、`[[m-xxxxxx]]` 与 `{{cred:...}}` 补全跳转及语义化版本历史抽屉。
+- **记忆（`/memories`）**：左栏按包含关系组织为「全部记忆（含常驻[全局全文 / 场景全文 / 目录常驻]与按需）」「近期摘要」「回收站」及高频项目目录（默认展示 Top 5 与可搜索项目弹层），支持轻量批量整理模式（选 2–20 条规范所选或查重与关联），「常驻」顶栏显示真实分层水位；右栏阅读态提供一步切换三态常驻与适用场景的 Popover、「整理」下拉菜单（按说明修订 / 规范此条 SSE Diff 抽屉 / 查重与关联内联审阅抽屉）、待确认建议直达链接、3px 墨线「现行概要」、重复首行 H1 抑制与宽屏弹性辅助轨（目录、双链置前与默认折叠的近期演进）；编辑态支持标题轻提醒与拆出至变更说明、常驻软提醒、明文前缀提示（`secretHint.ts`）、`[[m-xxxxxx]]` 双链补全跳转及语义化版本历史抽屉。
 - **整理（`/organize`，兼容 `/inbox` 重定向）**：采用与记忆页同构的常驻三栏工作台——左轨集中承载「全部建议（含逐条核对与可批量应用）」与非零类型筛选、四项「发起整理」触发动作（增量整理、规范整理、查重与关联、零模型结构检查）及底部调度微条（审校态与窄屏抽屉内提供轻量「模型与排期」浮层，空态桌面直视右栏概览时不重复出现）；中栏提供实时关键词筛选、队列重新整理与多选批量条（低风险项可批量应用，高风险或含护栏告警项逐条核对）；右栏有建议时呈现 65% 纯亮纸变更区 / 35% 整理依据与护栏双栏审校（应用后提供 8 秒「撤销」提示），无建议时呈现单屏免滚的纸墨通栏「整理概览」（对话模型、待整理余量、三模式定时排期及单行上次运行）；全站异步队列与完整近期运行记录（记忆整理与向量索引补齐）统一收口在顶栏「后台任务」抽屉（近期记录常驻展开）；零成本「结构检查」抽屉同步展示自动修复项与全库悬空断链。
-- **凭据（`/credentials`）**：左轨按「全部凭据」「标签」与「允许场域」正交筛选，详情与表单统一为键值对（KV）凭据对象（含可选 `tags`）；全部字段默认遮蔽、按需单字段或全量解密至组件局部状态（切换或关闭立即清空），支持盲复制、自动识别多行粘贴、指定默认引用字段、允许场域调整与删除确认；右侧辅助轨展示命令行注入示例、被引用记忆、可用访问密钥、最近取值时间（`lastUsedAt`）及默认折叠的只读「访问与变更记录」。
+- **凭据（`/credentials`）**：左轨按「全部凭据」「标签」与「允许场域」正交筛选，中栏列表行直显名称、用户名/首个网址与场域，全局 `⌘K` 搜索纳入 `uris` 与 `username` 匹配；新建与编辑首屏收敛为「名称 / 标识 / 网址（可选）/ 用户名（可选）/ 主秘密值」+ 按需展开的「更多字段（支持原样多行粘贴）」，留空省略、编辑清空走 `removeFields`；详情阅读态明文直显安全可点网址与用户名，机密字段维持遮蔽按需单字段或全量解密至组件局部状态（切换或关闭立即清空，绝不进 Query 缓存），支持盲复制、允许场域调整与删除确认；右侧辅助轨展示命令行注入示例、可用访问密钥、最近取值时间（`lastUsedAt`）及默认折叠的只读「访问与变更记录」。
 - **设置（`/settings/:tab`）**：左侧目录轨分为三组八项，底部静态展示当前版本号——**接入**（**终端与密钥**：MCP 地址、一键登录命令、浏览器授权与访问密钥签发/筛选/编辑/轮换/吊销，支持配置启动默认场域）、**模型与整理**（**模型库**：OpenAI 兼容渠道与模型管理，0 渠道空态默认呈现一步快速配置并支持切换完整管理视图；**功能选用**：嵌入与向量索引、深度整理、快速任务选用、思考等级与补齐索引；**定时计划**：三模式定时开关与周期；**调用与用量**：调用总览、消耗趋势、调用日志与模型单价/保留设置）、**账号与数据**（**账号与登录设备**：显示名、语言设置、改密、活跃登录设备管理及底部只读「安全与变更记录」；**备份与迁移**：JSON / Markdown 导出、口令加密凭据备份与 Kioku / Lore 两步导入；**关于**：当前服务版本、提交指纹、构建时间与一键复制构建信息）。
 
 ### 8.1 全局界面文案原则与底线
