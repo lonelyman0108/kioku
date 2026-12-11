@@ -3,20 +3,20 @@
 # 文件瘦身后执行 scripts/lint/file-size.sh --tighten 自动收紧。
 
 # 生产单文件 > 1000 行
-file 3379 apps/server/src/memory/service.ts
+file 3360 apps/server/src/memory/service.ts
 file 3204 apps/web/src/components/ModelUsageSettings.vue
-file 3093 apps/web/src/components/MemoryEditor.vue
-file 2381 apps/web/src/components/DreamSuggestionCard.vue
-file 2290 apps/server/src/extraction/crossMemory.ts
+file 3036 apps/web/src/components/MemoryEditor.vue
+file 2361 apps/web/src/components/DreamSuggestionCard.vue
+file 2286 apps/server/src/extraction/crossMemory.ts
 file 2122 apps/web/src/pages/InboxPage.vue
 file 1913 apps/server/src/models/client.ts
-file 1806 apps/web/src/components/QuickCaptureModal.vue
+file 1791 apps/web/src/components/QuickCaptureModal.vue
 file 1610 apps/web/src/components/BackgroundTasksIndicator.vue
 file 1463 apps/server/src/extraction/capture.ts
-file 1461 apps/web/src/components/CredentialWorkbench.vue
 file 1424 apps/server/src/models/store.ts
-file 1316 apps/web/src/components/SingleTidyDrawer.vue
-file 1297 apps/server/src/extraction/dreamPrompt.ts
+file 1410 apps/web/src/components/CredentialWorkbench.vue
+file 1310 apps/web/src/components/SingleTidyDrawer.vue
+file 1285 apps/server/src/extraction/dreamPrompt.ts
 file 1266 apps/server/src/routes/modelUsage.ts
 file 1217 apps/web/src/components/DataTransferPanel.vue
 file 1156 apps/server/src/extraction/dream.ts
@@ -26,5 +26,4 @@ vue-style 839 apps/web/src/components/ModelUsageSettings.vue
 vue-style 566 apps/web/src/components/MemoryEditor.vue
 vue-style 469 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 360 apps/web/src/components/DreamSuggestionCard.vue
-vue-style 263 apps/web/src/components/MemoryContent.vue
 vue-style 260 apps/web/src/components/ui/DiffViewer.vue

@@ -725,7 +725,7 @@ describe('跨记忆两阶段事实对账提示词、解析器与筛选规则', (
         needed: true,
         old_text: '- 代理地址 127.0.0.1:7890',
         new_text: '- 代理地址 127.0.0.1:7891',
-        proposed_summary: '联调代理已改为 7891，勿泄露 {{cred:secret}}。',
+        proposed_summary: '联调代理已改为 7891。\u0000',
         change_summary: '依据 m-234src 更新联调代理端口为 7891',
         reason: 'm-234src 已将本地代理切换至 7891',
       }),
@@ -735,7 +735,7 @@ describe('跨记忆两阶段事实对账提示词、解析器与筛选规则', (
       patch: {
         oldText: '- 代理地址 127.0.0.1:7890',
         newText: '- 代理地址 127.0.0.1:7891',
-        proposedSummary: '联调代理已改为 7891，勿泄露 。',
+        proposedSummary: '联调代理已改为 7891。',
         changeSummary: '依据 m-234src 更新联调代理端口为 7891',
         reason: 'm-234src 已将本地代理切换至 7891',
       },

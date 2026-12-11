@@ -54,8 +54,6 @@ export const zhTWCommonUiMessages = {
   'ui.settingsPane.usageLink': '呼叫與用量',
 
   'ui.secretAlert.openCredentials': '前往憑證管理',
-  'ui.secretAlert.dangerHeading':
-    '偵測到 {count} 處疑似明文憑證，建議先轉存為託管憑證並以預留位置替換',
-  'ui.secretAlert.warningHeading':
-    '正文疑似包含 {count} 處明文憑證，建議改存託管憑證並以預留位置替換',
+  'ui.secretAlert.dangerHeading': '偵測到 {count} 處疑似明文憑證，建議先轉存為託管憑證並從正文移除',
+  'ui.secretAlert.warningHeading': '正文疑似包含 {count} 處明文憑證，建議改存託管憑證並從正文移除',
 } as const satisfies Record<keyof typeof zhCNCommonUiMessages, string>

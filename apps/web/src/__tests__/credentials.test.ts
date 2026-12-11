@@ -13,7 +13,6 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
   deriveCredentialSlug,
-  formatCredentialPlaceholder,
   maskSecretSnippet,
   resolveVisibleCreateProblem,
   sameCredentialTags,
@@ -224,7 +223,7 @@ describe('凭据辅助函数', () => {
     expect(canKeyAccessCredential(emptyRealmKey, { allowedRealms: ['work'] })).toBe(false)
   })
 
-  it('自动推导标识、脱敏片段、占位符、已知场域集合与 POSIX 安全命令行注入示例', () => {
+  it('自动推导标识、脱敏片段、已知场域集合与 POSIX 安全命令行注入示例', () => {
     expect(deriveCredentialSlug('GitHub Personal Token')).toBe('github-personal-token')
     expect(deriveCredentialSlug('生产数据库主库')).toBe('prod-db-pg-main')
 
@@ -233,10 +232,6 @@ describe('凭据辅助函数', () => {
     expect(maskSecretSnippet(`${'ghp_'}${'a1b2c3d4e5f6g7h8i9j0k1l2'}`)).toBe('ghp_a1…k1l2')
 
     const meta = { slug: 'prod-db', kind: 'database' as const, primaryField: 'url' }
-    expect(formatCredentialPlaceholder(meta)).toBe('{{cred:prod-db}}')
-    expect(formatCredentialPlaceholder(meta, 'url')).toBe('{{cred:prod-db}}')
-    expect(formatCredentialPlaceholder(meta, 'password')).toBe('{{cred:prod-db#password}}')
-
     expect(buildKiokuRunCommand(meta)).toBe(
       'kioku run -e DATABASE_URL=prod-db -- psql "$DATABASE_URL"',
     )

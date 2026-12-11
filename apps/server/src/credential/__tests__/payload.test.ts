@@ -163,7 +163,7 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(text).toContain('`prod-pg`（生产主库） [场域: work] [标签: db, prod] — 核心业务库')
     expect(text).toContain('`url`（机密，默认）、`host`（明文）、`password`（机密）')
     expect(text).toContain('`github-admin`（GitHub 管理员）')
-    expect(text).toContain('{{cred:<slug>#<field>}}')
+    expect(text).not.toContain('{{cred:')
     expect(text).toContain('kioku run -e VAR=<slug>#<field>')
   })
 

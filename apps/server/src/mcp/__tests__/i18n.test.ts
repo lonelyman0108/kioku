@@ -120,7 +120,6 @@ const SAMPLE_DETAIL: EntryDetailResponse = {
   backlinks: [
     { shortId: 'm-234def', title: 'Release runbook', kind: 'entry', direction: 'incoming' },
   ],
-  credentialRefs: [{ slug: 'deploy-token', field: null, available: true, label: 'Deploy Token' }],
   recentHistory: [
     {
       id: 12,
@@ -342,7 +341,7 @@ describe('MCP 三语本地化支持', () => {
     expect(detailEn).toContain('## Linked Memories')
     expect(detailEn).toContain('- Outbound: [[m-234xyz]] Rollback guide')
     expect(detailEn).toContain('- Backlink: [[m-234def]] Release runbook')
-    expect(detailEn).toContain('## Referenced Credential Placeholders')
+    expect(detailEn).not.toContain('Referenced Credential Placeholders')
     expect(detailEn).not.toMatch(/[\u4e00-\u9fff]/)
 
     // 关联记忆 relation 归一化等于目标标题时消重省略括号，语境不同时保留

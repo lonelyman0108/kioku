@@ -1,6 +1,5 @@
 import {
   bootModeToPinned,
-  CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   DISCLOSURE_MAX,
   ENTRY_CONTENT_MAX,
@@ -144,7 +143,7 @@ const LORE_IMPORT_TOPICS_MAX = 5
 
 function cleanTopic(raw: string): string | null {
   const normalized = raw.trim().toLowerCase().replace(/\s+/g, '-')
-  if (!normalized || normalized.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return null
+  if (!normalized) return null
   const parsed = TopicTag.safeParse(normalized)
   return parsed.success ? parsed.data : null
 }
@@ -170,12 +169,7 @@ function mapLoreUri(
 
   if (d === 'core' && segments[0]?.toLowerCase() === 'agent' && segments[1]) {
     const candidate = segments[1].trim().toLowerCase()
-    if (
-      candidate !== 'generic' &&
-      candidate !== 'mcp' &&
-      SCENE_SLUG_PATTERN.test(candidate) &&
-      !candidate.includes(CREDENTIAL_PLACEHOLDER_PREFIX)
-    ) {
+    if (candidate !== 'generic' && candidate !== 'mcp' && SCENE_SLUG_PATTERN.test(candidate)) {
       runtimes.push(candidate)
     } else {
       rawTopics.push(candidate)
@@ -306,10 +300,7 @@ export function parseLoreToEntries(
       ? stripLegacyGlossaryLines(stripDuplicateLeadingHeading(title, content)).content
       : ''
     const rawDisclosure = edge.disclosure?.trim() ?? ''
-    const disclosure =
-      rawDisclosure && !rawDisclosure.includes(CREDENTIAL_PLACEHOLDER_PREFIX)
-        ? truncateSafe(rawDisclosure, DISCLOSURE_MAX)
-        : null
+    const disclosure = rawDisclosure ? truncateSafe(rawDisclosure, DISCLOSURE_MAX) : null
 
     const createdAt = new Date(node.created_at)
     const updatedAt = body ? new Date(body.at) : createdAt

@@ -4,12 +4,9 @@ import {
   CREDENTIAL_FIELDS_MAX,
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
-  extractCredentialPlaceholders,
   normalizeSlugList,
   type CreateCredentialRequest,
   type CredentialMeta,
-  type CredentialReferenceItem,
-  type CredentialRefStatus,
   type Locale,
   type ResolveCredentialsRequest,
   type ResolveCredentialsResponse,
@@ -18,7 +15,7 @@ import {
   type UpdateCredentialRequest,
   type UpsertCredentialByKeyRequest,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
 
 import {
   canAccessCredential,
@@ -28,7 +25,7 @@ import {
 } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import { isUniqueViolation, withTx, type Db, type Tx } from '../db/client'
-import { credentials, entries } from '../db/schema'
+import { credentials } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import {
@@ -84,10 +81,6 @@ function toMeta(row: CredentialRow): CredentialMeta {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
-}
-
-function escapeLikePattern(raw: string): string {
-  return raw.replace(/[\\%_]/g, '\\$&')
 }
 
 export class CredentialService {
@@ -551,63 +544,6 @@ export class CredentialService {
     }
   }
 
-  // 反查在活跃正式记忆中引用了指定凭据的记录（先 SQL 粗筛，再精确解析占位符避免前缀误伤）
-  async references(
-    id: string,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<CredentialReferenceItem[]> {
-    const [cred] = await this.db
-      .select({ id: credentials.id, slug: credentials.slug })
-      .from(credentials)
-      .where(eq(credentials.id, id))
-      .limit(1)
-    if (!cred) throw new MemoryError(404, t(locale, 'cred.notFound'))
-
-    const pattern = `%{{cred:${escapeLikePattern(cred.slug)}%`
-    const rows = await this.db
-      .select({
-        id: entries.id,
-        shortId: entries.shortId,
-        title: entries.title,
-        realms: entries.realms,
-        content: entries.content,
-        updatedAt: entries.updatedAt,
-      })
-      .from(entries)
-      .where(
-        and(
-          eq(entries.kind, 'entry'),
-          isNull(entries.deletedAt),
-          sql`${entries.content} ilike ${pattern} escape '\\'`,
-        ),
-      )
-      .orderBy(desc(entries.updatedAt), asc(entries.shortId))
-
-    const items: CredentialReferenceItem[] = []
-    for (const row of rows) {
-      const placeholders = extractCredentialPlaceholders(row.content)
-      const fields: (string | null)[] = []
-      const seen = new Set<string>()
-      for (const p of placeholders) {
-        if (p.slug !== cred.slug) continue
-        const key = p.field === null ? '\0' : p.field
-        if (seen.has(key)) continue
-        seen.add(key)
-        fields.push(p.field)
-      }
-      if (!fields.length) continue
-      items.push({
-        id: row.id,
-        shortId: row.shortId,
-        title: row.title,
-        realms: row.realms,
-        updatedAt: row.updatedAt.toISOString(),
-        fields,
-      })
-    }
-    return items
-  }
-
   // 供 MCP kioku_list_credentials 使用：仅返回元数据，绝不解密值，严格按 allowed_realms 失败即拒绝
   async listForScope(scope: AccessScope): Promise<CredentialMeta[]> {
     if (scope.kind === 'key' && !scope.canResolveCredentials) return []
@@ -764,85 +700,5 @@ export class CredentialService {
     hooks?.onResolved?.(resolvedHits)
 
     return { values, expired: [] }
-  }
-
-  // 解析词条正文中的 {{cred:...}} 占位符可用状态（仅检查可见性与 field_meta 元数据，不解密值）
-  async placeholderStatuses(
-    db: Db | Tx,
-    scope: AccessScope,
-    content: string,
-  ): Promise<CredentialRefStatus[]> {
-    const parsed = extractCredentialPlaceholders(content)
-    if (!parsed.length) return []
-    const deduped: { slug: string; field: string | null }[] = []
-    const seen = new Set<string>()
-    for (const item of parsed) {
-      const key = `${item.slug}#${item.field ?? ''}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      deduped.push({ slug: item.slug, field: item.field })
-    }
-
-    const candidateSlugs = new Set<string>()
-    for (const item of deduped) {
-      candidateSlugs.add(item.slug)
-      if (item.field) candidateSlugs.add(`${item.slug}-${item.field}`)
-    }
-
-    const rows = await db
-      .select({
-        slug: credentials.slug,
-        label: credentials.label,
-        allowedRealms: credentials.allowedRealms,
-        primaryField: credentials.primaryField,
-        fieldMeta: credentials.fieldMeta,
-      })
-      .from(credentials)
-      .where(inArray(credentials.slug, [...candidateSlugs]))
-    const bySlug = new Map(rows.map((r) => [r.slug, r]))
-
-    return deduped.map((item) => {
-      if (item.field !== null) {
-        const row = bySlug.get(item.slug)
-        if (row && canAccessCredential(scope, row)) {
-          const fieldExists =
-            row.fieldMeta.length > 0
-              ? row.fieldMeta.some((f) => f.name === item.field)
-              : item.field === 'value' || item.field === row.primaryField
-          if (fieldExists) {
-            return {
-              slug: item.slug,
-              field: item.field,
-              available: true,
-              label: row.label,
-            }
-          }
-        }
-        const composite = bySlug.get(`${item.slug}-${item.field}`)
-        if (composite && canAccessCredential(scope, composite)) {
-          return {
-            slug: item.slug,
-            field: item.field,
-            available: true,
-            label: composite.label,
-          }
-        }
-        return {
-          slug: item.slug,
-          field: item.field,
-          available: false,
-          label: null,
-        }
-      }
-
-      const row = bySlug.get(item.slug)
-      const available = Boolean(row && canAccessCredential(scope, row))
-      return {
-        slug: item.slug,
-        field: null,
-        available,
-        label: available ? (row?.label ?? null) : null,
-      }
-    })
   }
 }

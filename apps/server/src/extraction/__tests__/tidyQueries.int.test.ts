@@ -1,7 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import { databaseNow, type Database } from '../../db/client'
 import { dreamSuggestions } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -35,12 +34,7 @@ describe.skipIf(!testDatabaseUrl)('整理查询收窄与待规范邮戳缓存集
 
   function createService() {
     const masterKey = testMasterKey()
-    return new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    return new EntryService(database.db, masterKey, null)
   }
 
   it('countTidyPending 在词条变更、建议落库与登记规范水位后实时失效缓存', async () => {

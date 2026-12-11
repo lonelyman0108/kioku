@@ -3,8 +3,6 @@ import { randomUUID } from 'node:crypto'
 import {
   CredentialListResponse,
   CredentialMeta,
-  CredentialReferencesResponse,
-  EntryDetailResponse,
   InboxResponse,
   ResolveCredentialsResponse,
   RevealCredentialResponse,
@@ -12,7 +10,6 @@ import {
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import { encryptSecret } from '../../crypto/envelope'
 import { encryptionKey } from '../../crypto/keyring'
 import { credentialAad } from '../../crypto/rotation'
@@ -31,7 +28,7 @@ import {
   testMasterKey,
 } from '../../testing/db'
 
-describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解密、严格解析与引用反查', () => {
+describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解密与严格解析', () => {
   let database: Database
 
   beforeAll(async () => {
@@ -528,120 +525,23 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(ResolveCredentialsResponse.parse(await okFull.json()).values).toEqual([
       { identifier: 'root-vault', field: 'value', value: 'root_secret_value' },
     ])
-
-    // placeholderStatuses 免解密精确判定 #field 与老数据兼容
-    const entryRes = await app.request('/v1/console/entries', {
-      method: 'POST',
-      headers: consoleHeaders(cookie, true),
-      body: JSON.stringify({
-        title: '凭据占位符校验',
-        content: [
-          '默认：{{cred:prod-db}}',
-          '有效字段：{{cred:prod-db#host}}',
-          '拆分凭据：{{cred:prod-db#readonly}}',
-          '无效字段：{{cred:prod-db#nonexistent}}',
-          '老凭据裸引用：{{cred:legacy-token}}',
-          '老凭据主值：{{cred:legacy-token#value}}',
-          '老凭据未知字段：{{cred:legacy-token#extra}}',
-        ].join('\n'),
-        realms: ['work'],
-      }),
-    })
-    expect(entryRes.status).toBe(201)
-    const entryDetail = EntryDetailResponse.parse(await entryRes.json())
-    expect(entryDetail.credentialRefs).toEqual([
-      { slug: 'prod-db', field: null, available: true, label: '生产数据库' },
-      { slug: 'prod-db', field: 'host', available: true, label: '生产数据库' },
-      { slug: 'prod-db', field: 'readonly', available: true, label: '生产库只读串' },
-      { slug: 'prod-db', field: 'nonexistent', available: false, label: null },
-      { slug: 'legacy-token', field: null, available: true, label: '历史单值凭据' },
-      { slug: 'legacy-token', field: 'value', available: true, label: '历史单值凭据' },
-      { slug: 'legacy-token', field: 'extra', available: false, label: null },
-    ])
   })
 
-  it('GET /v1/console/credentials/:id/references 精确反查引用记忆并排除软删除、会话摘要与前缀碰撞', async () => {
+  it('单条规范暂存接口对 secretWarnings 执行二次脱敏清洗且不回显明文', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
-
-    const target = await credSvc.create({
-      slug: 'prod_db',
-      label: '生产库',
-      kind: 'database',
-      fields: { host: 'pg.internal', url: 'postgres://app:pwd@pg.internal:5432/prod' },
-    })
 
     const hitA = await entrySvc.create(
       consoleScope,
       entryInput({
         title: '运维排查手册',
-        content: '连接 {{cred:prod_db}} 与主机 {{cred:prod_db#host}}，重复 {{cred:prod_db#host}}。',
+        content: '数据库运维连接说明。',
         realms: ['work'],
       }),
     )
-    const hitB = await entrySvc.create(
-      consoleScope,
-      entryInput({
-        title: '迁移规范',
-        content: '执行迁移时使用 {{cred:prod_db#url}}。',
-        realms: ['work'],
-      }),
-    )
-    // 前缀碰撞（prod_db-backup 与下划线通配符 prodXdb）不应误命中
-    await entrySvc.create(
-      consoleScope,
-      entryInput({
-        title: '备库说明',
-        content: '使用 {{cred:prod_db-backup}} 与 {{cred:prodXdb}}。',
-      }),
-    )
-    // 软删除记忆不应命中
-    const deletedEntry = await entrySvc.create(
-      consoleScope,
-      entryInput({
-        title: '已废弃手册',
-        content: '旧连接 {{cred:prod_db}}。',
-      }),
-    )
-    await entrySvc.remove(consoleScope, deletedEntry.entry.shortId)
-    // 会话摘要（episode）不应命中
-    await entrySvc.writeEpisode({
-      title: '调试摘要',
-      content: '排查了 {{cred:prod_db}} 连接。',
-      deviceKey: 'mac',
-      projectSlug: 'kioku',
-    })
-
-    const refRes = await app.request(`/v1/console/credentials/${target.id}/references`, {
-      headers: { cookie },
-    })
-    expect(refRes.status).toBe(200)
-    const parsed = CredentialReferencesResponse.parse(await refRes.json())
-    expect(parsed.items).toHaveLength(2)
-
-    const byShort = new Map(parsed.items.map((item) => [item.shortId, item]))
-    expect(byShort.get(hitA.entry.shortId)).toMatchObject({
-      id: hitA.entry.id,
-      title: '运维排查手册',
-      realms: ['work'],
-      fields: [null, 'host'],
-    })
-    expect(byShort.get(hitB.entry.shortId)).toMatchObject({
-      id: hitB.entry.id,
-      title: '迁移规范',
-      realms: ['work'],
-      fields: ['url'],
-    })
-
-    // 不存在的凭据 ID 返回 404
-    const notFound = await app.request(`/v1/console/credentials/${randomUUID()}/references`, {
-      headers: { cookie },
-    })
-    expect(notFound.status).toBe(404)
 
     // 单条规范暂存接口对 secretWarnings 执行二次脱敏清洗，落库与 /console/inbox 均不回显明文
     const rawSecret = ['sk', 'proj', '5566778899abcdefghijkl'].join('-')

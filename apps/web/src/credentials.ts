@@ -11,7 +11,6 @@ import {
 } from '@kioku/contracts'
 
 import { activeLocale, t } from './i18n'
-import { placeholderOf } from './placeholders'
 
 // 左侧场域筛选哨兵值，避开合法场域标识字符集，防止与真实场域重名
 export const CREDENTIAL_REALM_ALL = '__all__'
@@ -405,16 +404,6 @@ export function maskSecretSnippet(raw: string): string {
     return `${firstLine.slice(0, 3)}***`
   }
   return `${firstLine.slice(0, 6)}…${firstLine.slice(-4)}`
-}
-
-export function formatCredentialPlaceholder(
-  cred: Pick<CredentialMeta, 'slug' | 'primaryField'>,
-  fieldName?: string | null,
-): string {
-  if (!fieldName || fieldName === cred.primaryField) {
-    return placeholderOf(cred.slug)
-  }
-  return placeholderOf(cred.slug, fieldName)
 }
 
 const DEFAULT_ENV_BY_KIND: Record<CredentialKind, { env: string; cmd: string }> = {

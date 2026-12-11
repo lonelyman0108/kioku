@@ -249,7 +249,6 @@ onBeforeUnmount(() => {
             <MemoryInsertPickers
               v-if="contentTab === 'edit'"
               @insert-link="(sid) => fieldsRef?.insertSnippetAtCursor(`[[${sid}]]`)"
-              @insert-credential="(placeholder) => fieldsRef?.insertSnippetAtCursor(placeholder)"
             />
           </template>
         </MemoryCreateFields>

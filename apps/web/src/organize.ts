@@ -119,9 +119,6 @@ export function formatCaptureIntegrityWarning(check: CaptureIntegrity | null): s
   if (check.missingLinks.length) {
     parts.push(t('memories.capture.missingLinks', { list: check.missingLinks.join(sep) }))
   }
-  if (check.missingCreds.length) {
-    parts.push(t('memories.capture.missingCreds', { list: check.missingCreds.join(sep) }))
-  }
   if (check.severeShrink) parts.push(t('memories.capture.severeShrink'))
   return parts.join(t('memories.capture.warnSep')) || t('memories.capture.integrityFallback')
 }
@@ -170,7 +167,7 @@ export function computeSuggestionIntegrity(s: DreamSuggestionView): CaptureInteg
 export function hasSuggestionIntegrityAlert(s: DreamSuggestionView): boolean {
   const integ = computeSuggestionIntegrity(s)
   if (!integ) return false
-  return integ.missingLinks.length > 0 || integ.missingCreds.length > 0 || integ.severeShrink
+  return integ.missingLinks.length > 0 || integ.severeShrink
 }
 
 export function hasSecretWarnings(s: DreamSuggestionView): boolean {

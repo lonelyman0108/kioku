@@ -81,16 +81,19 @@ const SAMPLE_RECENT: RecentEntry[] = [
 ]
 
 describe('在场引擎与生命周期三语本地化', () => {
-  it('getGuidance 支持三语输出并保留工具名与凭据语法', () => {
+  it('getGuidance 支持三语输出并保留工具名与凭据运行命令', () => {
     const cn = getGuidance('zh-CN')
     const tw = getGuidance('zh-TW')
     const en = getGuidance('en')
     expect(cn).toContain('kioku_search')
-    expect(cn).toContain('{{cred:<标识>}}')
+    expect(cn).toContain('kioku run')
+    expect(cn).not.toContain('{{cred:')
     expect(tw).toContain('憑證')
     expect(tw).toContain('kioku_search')
+    expect(tw).not.toContain('{{cred:')
     expect(en).toContain('kioku_search')
-    expect(en).toContain('{{cred:<slug>}}')
+    expect(en).toContain('kioku run')
+    expect(en).not.toContain('{{cred:')
     expect(en).not.toMatch(/[\u4e00-\u9fff]/)
   })
 

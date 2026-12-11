@@ -24,7 +24,7 @@ import {
   TopicList,
   ValidTo,
 } from './entries'
-import { extractCredentialPlaceholders, ShortId } from './links'
+import { ShortId } from './links'
 import { ExportFormat } from './settings'
 
 export const KIOKU_EXPORT_FORMAT = 'kioku-export-json'
@@ -239,20 +239,8 @@ function isPlaceholderHost(rawHost: string): boolean {
   return PLACEHOLDER_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
 }
 
-function overlapsAny(
-  start: number,
-  end: number,
-  ranges: readonly { start: number; end: number }[],
-): boolean {
-  return ranges.some((r) => start < r.end && end > r.start)
-}
-
 export function findSecretMatches(content: string): SecretMatch[] {
   if (!content) return []
-  const placeholderRanges = extractCredentialPlaceholders(content).map((p) => ({
-    start: p.start,
-    end: p.end,
-  }))
 
   const candidates: SecretMatch[] = []
 
@@ -268,14 +256,12 @@ export function findSecretMatches(content: string): SecretMatch[] {
       endIdx !== -1 && endIdx + endMarker.length <= searchEnd
         ? endIdx + endMarker.length
         : start + pemHit[0].length
-    if (!overlapsAny(start, end, placeholderRanges)) {
-      candidates.push({
-        label: '私钥块',
-        start,
-        end,
-        match: content.slice(start, end),
-      })
-    }
+    candidates.push({
+      label: '私钥块',
+      start,
+      end,
+      match: content.slice(start, end),
+    })
     pemRe.lastIndex = end
   }
 
@@ -285,14 +271,12 @@ export function findSecretMatches(content: string): SecretMatch[] {
     while ((hit = re.exec(content)) !== null) {
       const start = hit.index
       const end = start + hit[0].length
-      if (!overlapsAny(start, end, placeholderRanges)) {
-        candidates.push({
-          label: rule.label,
-          start,
-          end,
-          match: hit[0],
-        })
-      }
+      candidates.push({
+        label: rule.label,
+        start,
+        end,
+        match: hit[0],
+      })
     }
   }
 
@@ -307,8 +291,7 @@ export function findSecretMatches(content: string): SecretMatch[] {
     const password = dbHit[2] ?? ''
     const host = dbHit[3] ?? ''
     const authSegment = `${user}:${password}@${host}`
-    if (authSegment.includes('{{cred:') || authSegment.includes('${')) continue
-    if (overlapsAny(start, end, placeholderRanges)) continue
+    if (authSegment.includes('${')) continue
     if (isPlaceholderHost(host) || isPlaceholderPassword(user, password)) continue
     candidates.push({
       label: '数据库连接串',
@@ -326,7 +309,6 @@ export function findSecretMatches(content: string): SecretMatch[] {
     if (sig === JWT_DOC_SAMPLE_SIG || /^([A-Za-z0-9_-])\1+$/.test(sig)) continue
     const start = jwtHit.index + jwtHit[0].length - token.length
     const end = start + token.length
-    if (overlapsAny(start, end, placeholderRanges)) continue
     candidates.push({
       label: 'Bearer JWT 令牌',
       start,

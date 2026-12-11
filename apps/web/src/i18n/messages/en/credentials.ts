@@ -22,9 +22,6 @@ export const enCredentialsMessages = {
   'credentials.action.hide': 'Hide',
   'credentials.action.setDefault': 'Set default',
   'credentials.action.removeField': 'Remove',
-  'credentials.action.copyPlaceholder': 'Copy placeholder',
-  'credentials.action.copyPlaceholderTitle': 'Copy placeholder: {placeholder}',
-  'credentials.action.copyRef': 'Copy ref',
   'credentials.action.saveCredential': 'Save credential',
   'credentials.action.saveChanges': 'Save changes',
 
@@ -42,10 +39,10 @@ export const enCredentialsMessages = {
   'credentials.empty.filteredDesc': 'Try adjusting the filters or search query.',
   'credentials.empty.listTitle': 'No credentials yet',
   'credentials.empty.listDesc':
-    'Create a credential to insert placeholders in memories without exposing plaintext secrets.',
+    'Create a credential to inject secrets via CLI without exposing plaintext in conversation context.',
   'credentials.empty.selectTitle': 'Select or create a credential',
   'credentials.empty.selectDesc':
-    'Choose a credential from the list. Passwords and tokens stay encrypted in Kioku while memories store only placeholders.',
+    'Choose a credential from the list. Passwords and tokens stay encrypted in Kioku for on-demand injection or viewing.',
   'credentials.notFound.title': 'Credential not found',
   'credentials.notFound.desc':
     'No credential with identifier "{slug}" was found. It may have been deleted or the identifier may be incorrect.',
@@ -54,14 +51,8 @@ export const enCredentialsMessages = {
   'credentials.deleteModal.action': 'Delete credential',
   'credentials.deleteModal.consequencePermanent':
     'Encrypted credential {slug} and all of its fields will be permanently deleted and cannot be recovered.',
-  'credentials.deleteModal.consequenceRefsOne':
-    '1 memory currently references this credential ({ids}). Deleting it will break that reference.',
-  'credentials.deleteModal.consequenceRefsMany':
-    '{count} memories currently reference this credential ({ids}). Deleting it will break those references.',
-  'credentials.deleteModal.consequenceRefsMore':
-    '{count} memories currently reference this credential ({ids}, and more). Deleting it will break those references.',
   'credentials.deleteModal.consequenceUnresolved':
-    'Memories and CLI commands referencing this placeholder will no longer resolve a value.',
+    'CLI commands and tools resolving this identifier will no longer obtain a value.',
   'credentials.deleteModal.deletedToast': 'Deleted credential {slug}',
   'credentials.deleteModal.deleteFailed': 'Failed to delete credential',
 
@@ -78,12 +69,7 @@ export const enCredentialsMessages = {
 
   'credentials.field.defaultTag': 'Default',
   'credentials.readRail.cliHeading': 'CLI injection',
-  'credentials.readRail.placeholderLabel': 'Memory placeholder',
   'credentials.readRail.runCommandLabel': 'One-line run example',
-  'credentials.readRail.referencesHeading': 'Referenced in memories',
-  'credentials.readRail.referencesFailed': 'Failed to load references. Please try again later.',
-  'credentials.readRail.refTitleTooltip': '{title} ({shortId})',
-  'credentials.readRail.referencesEmpty': 'No active memories reference this credential.',
   'credentials.readRail.accessHeading': 'Access & info',
   'credentials.readRail.noKeysCanResolve': 'No access keys can resolve this credential',
   'credentials.readRail.oneKeyCanResolve': '1 access key can resolve this credential',
@@ -147,7 +133,7 @@ export const enCredentialsMessages = {
   'credentials.form.namePlaceholder': 'e.g. Production primary DB',
   'credentials.form.slugLabel': 'Identifier',
   'credentials.form.slugHelp':
-    'Used in {{cred:slug}} placeholders. Lowercase letters, digits, and ._- only; immutable after creation.',
+    'Used for CLI injection and API lookup. Lowercase letters, digits, and ._- only; immutable after creation.',
   'credentials.form.slugPlaceholder': 'e.g. prod-pg-main',
   'credentials.form.descriptionLabel': 'Notes',
   'credentials.form.descriptionOptionalLabel': 'Notes (optional)',

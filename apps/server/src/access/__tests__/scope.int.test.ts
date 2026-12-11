@@ -283,8 +283,7 @@ describe.skipIf(!testDatabaseUrl)('allowed_realms 硬边界（JS 与 SQL 一致�
 
   it('EntryService.history 严格执行 allowed_realms 权限隔离，禁止越权读取历史版本', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope: AccessScope = { kind: 'console', accountId: 'acc', sessionId: 'sess' }
 
     const personalEntry = await entrySvc.create(consoleScope, {
@@ -346,8 +345,7 @@ describe.skipIf(!testDatabaseUrl)('allowed_realms 硬边界（JS 与 SQL 一致�
 
   it('限定场域的密钥缺省创建自动继承默认场域，且禁止写穿、篡改或删除无场域全局词条', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope: AccessScope = { kind: 'console', accountId: 'acc', sessionId: 'sess' }
 
     const globalEntry = await entrySvc.create(consoleScope, {

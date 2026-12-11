@@ -48,15 +48,9 @@ import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing } from '../keyboard'
 import { bootModeDescriptions, bootModeIcons, bootModeLabels, envDisplayName } from '../labels'
-import {
-  buildCredentialLinks,
-  splitWikiLinks,
-  stripInlineMarkdown,
-  type CredentialLinks,
-  type WikiLinkTargets,
-} from '../markdown'
+import { splitWikiLinks, stripInlineMarkdown, type WikiLinkTargets } from '../markdown'
 import { scrollIntoViewRespectingMotion } from '../motion'
-import { credentialRoute, entryRoute, newCredentialRoute } from '../routes'
+import { entryRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import { findSecretMatches } from '../secretHint'
 import {
@@ -916,7 +910,7 @@ function onHistoryRestored(updated: EntryDetailResponse) {
   emit('changed', updated)
 }
 
-// 正文插入双链与凭据占位符
+// 正文插入双链
 const contentRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 function insertAtCursor(snippet: string) {
   const el = contentRef.value?.textareaRef
@@ -936,20 +930,6 @@ function insertAtCursor(snippet: string) {
 
 function insertWikiLink(shortId: string) {
   insertAtCursor(`[[${shortId}]]`)
-}
-
-function insertCredentialPlaceholder(snippet: string) {
-  insertAtCursor(snippet)
-}
-
-function openMissingCredential() {
-  if (isDeleted.value) return
-  const target = newCredentialRoute()
-  if (mode.value === 'edit') {
-    window.open(router.resolve(target).href, '_blank', 'noopener,noreferrer')
-    return
-  }
-  void router.push(target)
 }
 
 // 渲染正文的链接目标映射与展示归一化
@@ -1137,21 +1117,6 @@ const wikiLinks = computed<WikiLinkTargets>(() => ({
   byShortId: resolvedTitles.value,
   href: (sid) => router.resolve(entryRoute(sid)).href,
 }))
-
-const credentialLinks = computed<CredentialLinks>(() =>
-  buildCredentialLinks(
-    detail.value?.credentialRefs,
-    (slug) => router.resolve(credentialRoute(slug)).href,
-  ),
-)
-
-const missingCredentialRefs = computed(() =>
-  (detail.value?.credentialRefs ?? []).filter((r) => !r.available),
-)
-
-function openCredential(slug: string) {
-  void router.push(credentialRoute(slug))
-}
 
 const scopeTags = computed(() => {
   const e = entry.value
@@ -2240,7 +2205,6 @@ defineExpose({
               <MemoryInsertPickers
                 :exclude-short-id="entry.shortId"
                 @insert-link="insertWikiLink"
-                @insert-credential="insertCredentialPlaceholder"
               />
 
               <div class="toolbar-right">
@@ -2302,10 +2266,7 @@ defineExpose({
                     :width="editView === 'split' ? 'full' : 'reading'"
                     :class="{ 'preview-centered': editView === 'preview' }"
                     :wiki-links="wikiLinks"
-                    :credentials="credentialLinks"
                     @open="(sid) => emit('open', sid)"
-                    @credential="openCredential"
-                    @missing-credential="openMissingCredential"
                   />
                 </div>
               </div>
@@ -2410,21 +2371,6 @@ defineExpose({
                 </p>
               </section>
 
-              <NoteLine v-if="!isDeleted && missingCredentialRefs.length" tone="warning">
-                {{ te('missingCredsNotice', { count: missingCredentialRefs.length }) }}
-                <template #actions>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :icon="icons.credentials"
-                    :to="newCredentialRoute()"
-                  >
-                    {{ te('createMissingCred') }}
-                  </UButton>
-                </template>
-              </NoteLine>
-
               <MemoryCompactToc
                 v-if="outline.length >= 2"
                 class="read-below-only"
@@ -2436,10 +2382,7 @@ defineExpose({
                 :content="displayContent"
                 width="full"
                 :wiki-links="wikiLinks"
-                :credentials="credentialLinks"
                 @open="(sid) => emit('open', sid)"
-                @credential="openCredential"
-                @missing-credential="openMissingCredential"
               />
 
               <!-- 窄容器下在正文下方纵向呈现双链 -->

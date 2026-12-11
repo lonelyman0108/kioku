@@ -1,34 +1,28 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-import { t } from '../i18n'
-import { renderMarkdown, type CredentialLinks, type WikiLinkTargets } from '../markdown'
+import { renderMarkdown, type WikiLinkTargets } from '../markdown'
 import { scrollIntoViewRespectingMotion } from '../motion'
 
 const props = withDefaults(
   defineProps<{
     content: string
-    credentials?: CredentialLinks | null
     wikiLinks?: WikiLinkTargets | null
     width?: 'reading' | 'full'
   }>(),
   {
-    credentials: null,
     wikiLinks: null,
     width: 'reading',
   },
 )
 const emit = defineEmits<{
   open: [shortId: string]
-  credential: [slug: string]
-  missingCredential: [ref: { slug: string; field: string | null }]
 }>()
 
 const rootRef = ref<HTMLElement | null>(null)
 
 const html = computed(() =>
   renderMarkdown(props.content, {
-    credentials: props.credentials ?? null,
     wikiLinks: props.wikiLinks ?? null,
   }),
 )
@@ -61,25 +55,6 @@ defineExpose({ scrollToHeading })
 
 function onClick(event: MouseEvent) {
   const target = event.target instanceof Element ? event.target : null
-  const missingCred = target?.closest<HTMLElement>('.kioku-cred-missing')
-  if (missingCred?.dataset.credentialSlug) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-      return
-    }
-    event.preventDefault()
-    const field = missingCred.dataset.credentialField?.trim() || null
-    emit('missingCredential', { slug: missingCred.dataset.credentialSlug, field })
-    return
-  }
-  const credential = target?.closest<HTMLAnchorElement>('a.kioku-cred')
-  if (credential?.dataset.credential) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-      return
-    }
-    event.preventDefault()
-    emit('credential', credential.dataset.credential)
-    return
-  }
   const wikilink = target?.closest<HTMLAnchorElement>('a.kioku-wikilink')
   if (wikilink?.dataset.shortId) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
@@ -97,7 +72,6 @@ function onClick(event: MouseEvent) {
     ref="rootRef"
     class="kioku-markdown"
     :class="`width-${width}`"
-    :style="{ '--cred-badge-label': JSON.stringify(t('memories.content.credBadge')) }"
     @click="onClick"
     v-html="html"
   />
@@ -322,50 +296,5 @@ function onClick(event: MouseEvent) {
 .kioku-markdown
   :deep(:is(a.kioku-wikilink-missing, a.kioku-wikilink-missing:hover .kioku-wikilink-icon)) {
   color: var(--ui-text-muted);
-}
-.kioku-markdown :deep(.kioku-cred) {
-  display: inline-block;
-  margin: 0 2px;
-  padding-right: 6px;
-  border: 1px solid var(--ui-rule);
-  font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 1.55;
-  color: inherit;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-.kioku-markdown :deep(a.kioku-cred[href]) {
-  text-decoration: none;
-  cursor: pointer;
-}
-.kioku-markdown :deep(a.kioku-cred[href]:hover) {
-  background: var(--ui-bg-elevated);
-}
-.kioku-markdown :deep(.kioku-cred)::before {
-  content: var(--cred-badge-label);
-  margin-right: 6px;
-  padding: 0 5px;
-  background: var(--ui-bg-inverted);
-  color: var(--ui-text-inverted);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-}
-.kioku-markdown :deep(.kioku-cred-missing) {
-  padding-left: 0;
-  background: transparent;
-  border-color: var(--ui-warning);
-  color: var(--ui-warning);
-  text-decoration: line-through;
-  cursor: pointer;
-}
-.kioku-markdown :deep(.kioku-cred-missing:hover) {
-  background: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-bg));
-  text-decoration: none;
-}
-.kioku-markdown :deep(.kioku-cred-missing)::before {
-  background: var(--ui-warning);
-  color: var(--ui-bg);
 }
 </style>

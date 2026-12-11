@@ -301,13 +301,7 @@ const integrityWarning = computed(() => formatCaptureIntegrityWarning(integrity.
 const showGuardStrip = computed(() => {
   const check = integrity.value
   if (!check) return false
-  return Boolean(
-    integrityWarning.value ||
-    check.linksBefore > 0 ||
-    check.linksAfter > 0 ||
-    check.credsBefore > 0 ||
-    check.credsAfter > 0,
-  )
+  return Boolean(integrityWarning.value || check.linksBefore > 0 || check.linksAfter > 0)
 })
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -934,9 +928,6 @@ const uiCopy = computed(() => {
     guardLinks: intg
       ? t('memories.capture.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
       : '',
-    guardCreds: intg
-      ? t('memories.capture.guardCreds', { before: intg.credsBefore, after: intg.credsAfter })
-      : '',
     plainTitle: t(
       chat ? 'memories.capture.plainConfirmTitleLlm' : 'memories.capture.plainConfirmTitleSearch',
     ),
@@ -1201,12 +1192,6 @@ onBeforeUnmount(() => {
               class="guard-meta"
             >
               {{ uiCopy.guardLinks }}
-            </span>
-            <span
-              v-if="integrityWarning || integrity.credsBefore > 0 || integrity.credsAfter > 0"
-              class="guard-meta"
-            >
-              {{ uiCopy.guardCreds }}
             </span>
           </div>
 

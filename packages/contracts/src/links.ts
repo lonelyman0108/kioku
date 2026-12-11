@@ -193,37 +193,6 @@ export const ENTRY_LINK_DIRECTIONS = ['outgoing', 'incoming'] as const
 export const EntryLinkDirection = z.enum(ENTRY_LINK_DIRECTIONS)
 export type EntryLinkDirection = z.infer<typeof EntryLinkDirection>
 
-// 凭据占位符语法：同时支持 {{cred:slug}} 与 {{cred:slug#field}}
-export const CREDENTIAL_PLACEHOLDER_PREFIX = '{{cred:'
-export const CREDENTIAL_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
-export const CREDENTIAL_FIELD_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
-export const CREDENTIAL_PLACEHOLDER_REGEX =
-  /\{\{cred:([a-z0-9][a-z0-9._-]{0,63})(?:#([a-z0-9][a-z0-9_-]{0,63}))?\}\}/gi
-
-export interface ParsedCredentialPlaceholder {
-  slug: string
-  field: string | null
-  raw: string
-  start: number
-  end: number
-}
-
-export function extractCredentialPlaceholders(content: string): ParsedCredentialPlaceholder[] {
-  const regex = new RegExp(CREDENTIAL_PLACEHOLDER_REGEX.source, 'gi')
-  const result: ParsedCredentialPlaceholder[] = []
-  let match: RegExpExecArray | null
-  while ((match = regex.exec(content)) !== null) {
-    result.push({
-      slug: match[1]!.toLowerCase(),
-      field: match[2] ? match[2].toLowerCase() : null,
-      raw: match[0],
-      start: match.index,
-      end: match.index + match[0].length,
-    })
-  }
-  return result
-}
-
 // 确定性重定向正文中的 [[oldShortId]] / [[oldShortId|别名]] 双链（跳过围栏代码块与行内代码），用于合并重复后修复全库反链
 export function redirectWikiLinksInContent(
   content: string,

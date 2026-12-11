@@ -1,7 +1,6 @@
 import { asc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, entries, entryEvents } from '../../db/schema'
 import type { KeyPrincipal } from '../../http/env'
@@ -49,8 +48,7 @@ describe.skipIf(!testDatabaseUrl)('archive_note 最小快照与 hygieneSweep 数
 
   it('tidy 与单条规范写入的 archive_note 仅保留 realms 最小快照，且 history() 与场域权限过滤完全不变', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const longBody = `核心规范正文。\n\n${'历史流水详情内容。'.repeat(200)}`
     const created = await entrySvc.create(
@@ -160,8 +158,7 @@ describe.skipIf(!testDatabaseUrl)('archive_note 最小快照与 hygieneSweep 数
     expect(emptyPreview.brokenLinks).toEqual([])
 
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const liveTarget = await entrySvc.create(
       CONSOLE,

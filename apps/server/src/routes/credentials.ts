@@ -5,7 +5,6 @@ import {
   CreateCredentialRequest,
   CredentialListResponse,
   CredentialMeta,
-  CredentialReferencesResponse,
   CredentialSlug,
   ErrorResponse,
   ResolveCredentialsRequest,
@@ -84,15 +83,6 @@ const revealRoute = createRoute({
     },
   },
   responses: { 200: jsonResponse('凭据值', RevealCredentialResponse), ...errors },
-})
-
-const referencesRoute = createRoute({
-  method: 'get',
-  path: '/console/credentials/{id}/references',
-  tags: ['credentials'],
-  summary: '反查在活跃正式记忆中引用了该凭据的记录列表',
-  request: { params: IdParams },
-  responses: { 200: jsonResponse('引用记忆列表', CredentialReferencesResponse), ...errors },
 })
 
 const deleteRoute = createRoute({
@@ -234,9 +224,6 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
     })
-    .openapi(referencesRoute, async (c) =>
-      c.json({ items: await credentials.references(c.req.valid('param').id, localeOf(c)) }, 200),
-    )
     .openapi(deleteRoute, async (c) => {
       const id = c.req.valid('param').id
       const actor = consoleAuditActor(c, trustedProxies)

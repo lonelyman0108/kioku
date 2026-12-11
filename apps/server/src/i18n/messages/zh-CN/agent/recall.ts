@@ -8,7 +8,7 @@ export const zhCNAgentRecallMessages = {
     '- 主对话纠偏与双链：先 kioku_get 再 kioku_update（优先 patch），变更只写 change_summary，历史查 kioku_history；引用写裸 [[m-xxxxxx]]（自动解标题，勿抄标题到 |...，仅补语境写 |语境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- 凭据：禁明文写秘密；kioku_list_credentials 查标识，正文 {{cred:<标识>}}，`kioku run -e VAR=<标识> -- <命令>` 注入。',
+    '- 凭据：禁明文写秘密；需要凭据时用 kioku_list_credentials 查找，`kioku run -e VAR=<标识> -- <命令>` 注入。',
   'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在记忆中明文写入密码、令牌或密钥。',
   'agent.recall.guidanceReadHistory': '- 查历史：查看记忆的变更记录或历史版本用 kioku_history。',
   'agent.recall.guidanceCredentialsReadOnly':

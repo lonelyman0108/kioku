@@ -1,6 +1,5 @@
 export const zhCNOrganizeCardMessages = {
   'organize.card.listSep': '、',
-  'organize.card.clauseSep': '；',
   'organize.card.changeJoin': '并',
   'organize.card.colon': '：',
   'organize.card.titleWithId': '{title}（{shortId}）',
@@ -66,10 +65,9 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.backlinkRedirectNotice':
     '另有 {count} 条记忆引用了待合并记忆，应用合并时会自动将反链重定向至保留目标。',
 
-  'organize.card.secretWarningBannerOne':
-    '检测到 1 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+  'organize.card.secretWarningBannerOne': '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
   'organize.card.secretWarningBanner':
-    '检测到 {count} 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+    '检测到 {count} 处疑似明文凭据，建议改存托管凭据并从正文移除。',
   'organize.card.hideSecretLocations': '收起位置',
   'organize.card.viewSecretLocations': '查看位置',
   'organize.card.editAndSaveSecret': '编辑并转存',
@@ -86,15 +84,13 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.secretConfirmConsequence1Labeled':
     '检测到 {count} 处疑似明文凭据（{labels}），继续应用将把明文写入记忆。',
   'organize.card.secretConfirmConsequence2':
-    '建议先转存为托管凭据并用占位符替换，避免凭据明文滞留在正文中。',
+    '建议先转存为托管凭据并从正文移除，避免凭据明文滞留在正文中。',
 
   'organize.card.integrityMissingLinks': '缺失双链 {links}',
-  'organize.card.integrityMissingCreds': '缺失凭据占位符 {creds}',
   'organize.card.integritySevereShrinkTidy': '正文篇幅缩减较大，请核对已归档历史说明与对比内容',
   'organize.card.integritySevereShrink': '正文篇幅显著缩减，请核对变更对比',
-  'organize.card.integrityIntact': '双链与凭据引用完整',
+  'organize.card.integrityIntact': '双链引用完整',
   'organize.card.guardLinks': '双链 {before} → {after}',
-  'organize.card.guardCreds': '凭据占位符 {before} → {after}',
   'organize.card.guardLength': '篇幅 {before} → {after} 字（{delta}）',
   'organize.card.impactBootDowngrade': '启动加载由全文（{chars} 字）降为目录常驻',
   'organize.card.impactBootOnly': '仅调整启动加载方式',

@@ -292,7 +292,7 @@ export function tryBuildDeterministicTidyProposal(
     plan.nextContent,
     liveShortIds ? { liveShortIds } : undefined,
   )
-  if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) return null
+  if (integrity.missingLinks.length > 0) return null
 
   const labels: string[] = []
   if (plan.candidate.fixes.includes('strip_duplicate_heading')) {

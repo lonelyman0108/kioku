@@ -5,7 +5,6 @@ import { BootResponse, RecallResponse } from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import { embedEntryIds } from '../../embedding/worker'
 import type { Database } from '../../db/client'
 import { EMBEDDING_DIMENSIONS, entries, entryEmbeddings } from '../../db/schema'
@@ -49,12 +48,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('boot 剥离互斥场景常驻词条、按确定性顺序裁剪预算并加载本设备本项目的近期摘要', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 通用常驻（必进）
@@ -193,12 +187,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 邻居词条（无查询关键词，靠 1-hop 双链扩散带出）
@@ -333,12 +322,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('两遍渐进式 Boot 保护短规则展开并把巨型常驻降级为可读目录，同时 BM25F 标题权重高于正文偶发提及', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 先建巨型常驻手册（在旧算法下会抢占先机吃光预算），再建短规范
@@ -446,12 +430,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('三态 boot_mode、精准场景优先分桶、全局 50% 上限、自定义客户端、focus_realms 解耦与近期记忆零串场', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 1. 目录常驻：固定进目录，永不消耗全文展开预算
@@ -629,12 +608,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       apiKey: 'sk-test',
       enabled: true,
     })
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 已完成向量嵌入的既有词条，使本次检索进入 hybrid 分支（vectorHitCount > 0）
@@ -676,12 +650,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
 
   it('loadRecentEntries 按 verifiedAt ?? createdAt 语义时间排序并输出对应日期，避免结构清洗旧词条霸占近期列表', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const olderCleaned = await entrySvc.create(
@@ -746,12 +715,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       apiKey: 'sk-test',
       enabled: true,
     })
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const longNeighborContent = '## 排查步骤\n详细网关诊断与连接池参数说明。'.repeat(120)
@@ -827,12 +791,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 插入 34 条高余弦（~0.99）占位记忆填满向量 Top-32，使目标词条只能经由 BM25 路径命中
@@ -939,12 +898,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     const { port } = delayedServer.address() as AddressInfo
     const delayedBaseUrl = `http://127.0.0.1:${port}/v1`
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const active = await entrySvc.create(
@@ -1048,12 +1002,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
     const { port } = vecServer.address() as AddressInfo
     const vecBaseUrl = `http://127.0.0.1:${port}/v1`
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     try {

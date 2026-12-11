@@ -127,7 +127,6 @@ function makeDetail(dreamChecked: boolean): EntryDetailResponse {
     },
     outboundLinks: [],
     backlinks: [],
-    credentialRefs: [],
   }
 }
 

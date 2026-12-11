@@ -383,7 +383,6 @@ export function createKiokuMcpServer(
                   outboundLinks: detail.outboundLinks,
                   backlinks: detail.backlinks,
                   ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
-                  credentialRefs: detail.credentialRefs,
                   ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
                 },
               }
@@ -397,7 +396,6 @@ export function createKiokuMcpServer(
                 outboundLinks: detail.outboundLinks,
                 backlinks: detail.backlinks,
                 ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
-                credentialRefs: detail.credentialRefs,
                 ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
               },
             }

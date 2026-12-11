@@ -1861,11 +1861,7 @@ export async function runCrossMemoryFunnel(
                   target.content,
                   patched.content,
                 )
-                if (
-                  integrity.missingLinks.length === 0 &&
-                  integrity.missingCreds.length === 0 &&
-                  !integrity.severeShrink
-                ) {
+                if (integrity.missingLinks.length === 0 && !integrity.severeShrink) {
                   const nextSummary =
                     patchResult.patch.proposedSummary &&
                     patchResult.patch.proposedSummary !== (target.summary ?? null)

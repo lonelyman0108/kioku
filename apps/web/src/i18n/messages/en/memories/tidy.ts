@@ -44,7 +44,7 @@ export const enMemoriesTidyMessages = {
   'memories.tidy.refreshVersion': 'Refresh version',
   'memories.tidy.resubmit': 'Resubmit',
   'memories.tidy.plainCredWarning':
-    'Detected {count} potential plaintext credential(s). Save as managed credentials and replace with placeholders.',
+    'Detected {count} potential plaintext credential(s). Save as managed credentials and remove from content.',
   'memories.tidy.editAndSaveCred': 'Edit & save as credential',
   'memories.tidy.newCred': 'New credential',
   'memories.tidy.alreadyCleanTitle': 'Memory is already well-structured',
@@ -67,13 +67,11 @@ export const enMemoriesTidyMessages = {
   'memories.tidy.topicsCleared': 'Clear topics',
   'memories.tidy.proposedRecallCueLabel': 'Proposed recall cue',
   'memories.tidy.clearRecallCueLabel': 'Recall cue will be cleared',
-  'memories.tidy.guardMissingRefs':
-    'Missing links or credential placeholders detected; review the diff below',
+  'memories.tidy.guardMissingRefs': 'Missing wiki-links detected; review the diff below',
   'memories.tidy.guardSevereShrink':
     'Content shortened significantly; review archived notes and the diff below',
-  'memories.tidy.guardIntact': 'Links and credential placeholders intact',
+  'memories.tidy.guardIntact': 'Wiki-links intact',
   'memories.tidy.guardLinks': 'Links {before} → {after}',
-  'memories.tidy.guardCreds': 'Credentials {before} → {after}',
   'memories.tidy.guardLength': 'Length {before} → {after} chars ({delta})',
   'memories.tidy.archivedNotesHeading': 'Archived notes to record in version history ({count})',
   'memories.tidy.crossSummary':

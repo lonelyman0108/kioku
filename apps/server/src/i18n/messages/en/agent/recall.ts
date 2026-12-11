@@ -11,7 +11,7 @@ export const enAgentRecallMessages = {
     '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- Credentials: never write plaintext secrets; check slugs via kioku_list_credentials, write {{cred:<slug>}} in content, and inject via `kioku run -e VAR=<slug> -- <command>`.',
+    '- Credentials: never write plaintext secrets in memories; find credentials via kioku_list_credentials and inject via `kioku run -e VAR=<slug> -- <command>`.',
   'agent.recall.guidanceNoPlaintextSecret':
     '- Secrets: never write plaintext passwords, tokens, or keys into memories.',
   'agent.recall.guidanceReadHistory':

@@ -179,7 +179,7 @@ export function createApp(deps: Deps) {
   const effectiveDeps: Deps = { ...deps, logger, audit }
   const app = shell(() => loadInstanceLocale(deps.db), { logger, trustedProxies })
   const credentials = new CredentialService(deps.db, deps.masterKey)
-  const entries = new EntryService(deps.db, deps.masterKey, credentials, deps.jobs)
+  const entries = new EntryService(deps.db, deps.masterKey, deps.jobs)
 
   app.route('/v1', health)
   app.route('/v1', setupRoutes(effectiveDeps))

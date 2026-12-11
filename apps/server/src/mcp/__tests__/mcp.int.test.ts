@@ -156,7 +156,6 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     const createdDetail = EntryDetailResponse.parse(createResult.structuredContent)
     expect(createdDetail.entry.title).toBe('服务发布手册')
     expect(createdDetail.entry.version).toBe(1)
-    expect(createdDetail.credentialRefs).toMatchObject([{ slug: 'work-token', available: true }])
     const shortIdMatch = createText.match(/m-[2-9a-hjkmnp-tv-z]{6,8}/)
     expect(shortIdMatch).not.toBeNull()
     const shortId = shortIdMatch![0]!
@@ -306,7 +305,8 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     expect(credsText).toContain('`host`（明文）')
     expect(credsText).toContain('`password`（机密）')
     expect(credsText).toContain('github-login')
-    expect(credsText).toContain('{{cred:<slug>#<field>}}')
+    expect(credsText).not.toContain('{{cred:')
+    expect(credsText).toContain('kioku run -e VAR=<slug>#<field>')
     expect(credsText).not.toContain('personal-token')
     expect(credsText).not.toContain('SUPER_SECRET_NEVER_IN_MCP')
     expect(credsText).not.toContain('DB_SECRET_NEVER_IN_MCP')

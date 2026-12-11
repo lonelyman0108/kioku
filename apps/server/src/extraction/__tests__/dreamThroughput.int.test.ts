@@ -2,7 +2,6 @@ import { InboxResponse, TriggerDreamResponse } from '@kioku/contracts'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import {
   dreamSuggestions,
@@ -119,12 +118,7 @@ describe.skipIf(!testDatabaseUrl)(
         apiKey: 'sk-chat',
         enabled: true,
       })
-      const entrySvc = new EntryService(
-        database.db,
-        masterKey,
-        new CredentialService(database.db, masterKey),
-        null,
-      )
+      const entrySvc = new EntryService(database.db, masterKey, null)
       return { masterKey, entrySvc }
     }
 

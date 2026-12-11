@@ -10,7 +10,6 @@ import {
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { embedEntryIds } from '../../embedding/worker'
 import { EntryService } from '../../memory/service'
@@ -123,12 +122,7 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
     activeJobs = jobs
     const app = createTestApp(database, { masterKey, jobs })
     const { cookie } = await createOwnerSession(database)
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
     return { masterKey, jobs, app, cookie, entrySvc, consoleScope }
   }

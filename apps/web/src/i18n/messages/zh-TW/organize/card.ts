@@ -2,7 +2,6 @@ import type { zhCNOrganizeCardMessages } from '../../zh-CN/organize/card'
 
 export const zhTWOrganizeCardMessages = {
   'organize.card.listSep': '、',
-  'organize.card.clauseSep': '；',
   'organize.card.changeJoin': '並',
   'organize.card.colon': '：',
   'organize.card.titleWithId': '{title}（{shortId}）',
@@ -68,10 +67,9 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.backlinkRedirectNotice':
     '另有 {count} 條記憶引用了待合併記憶，套用合併時會自動將反鏈重新導向至保留目標。',
 
-  'organize.card.secretWarningBannerOne':
-    '偵測到 1 處疑似明文憑證，建議改存託管憑證並用佔位符替換。',
+  'organize.card.secretWarningBannerOne': '偵測到 1 處疑似明文憑證，建議改存託管憑證並從正文移除。',
   'organize.card.secretWarningBanner':
-    '偵測到 {count} 處疑似明文憑證，建議改存託管憑證並用佔位符替換。',
+    '偵測到 {count} 處疑似明文憑證，建議改存託管憑證並從正文移除。',
   'organize.card.hideSecretLocations': '收合位置',
   'organize.card.viewSecretLocations': '檢視位置',
   'organize.card.editAndSaveSecret': '編輯並轉存',
@@ -88,15 +86,13 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.secretConfirmConsequence1Labeled':
     '偵測到 {count} 處疑似明文憑證（{labels}），繼續套用將把明文寫入記憶。',
   'organize.card.secretConfirmConsequence2':
-    '建議先轉存為託管憑證並用佔位符替換，避免憑證明文滯留在正文中。',
+    '建議先轉存為託管憑證並從正文移除，避免憑證明文滯留在正文中。',
 
   'organize.card.integrityMissingLinks': '缺失雙鏈 {links}',
-  'organize.card.integrityMissingCreds': '缺失憑證佔位符 {creds}',
   'organize.card.integritySevereShrinkTidy': '正文篇幅縮減較大，請核對已歸檔歷史說明與對比內容',
   'organize.card.integritySevereShrink': '正文篇幅顯著縮減，請核對變更對比',
-  'organize.card.integrityIntact': '雙鏈與憑證引用完整',
+  'organize.card.integrityIntact': '雙鏈參照完整',
   'organize.card.guardLinks': '雙鏈 {before} → {after}',
-  'organize.card.guardCreds': '憑證佔位符 {before} → {after}',
   'organize.card.guardLength': '篇幅 {before} → {after} 字（{delta}）',
   'organize.card.impactBootDowngrade': '啟動載入由全文（{chars} 字）降為目錄常駐',
   'organize.card.impactBootOnly': '僅調整啟動載入方式',

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { HygieneWarning } from './hygiene'
-import { CREDENTIAL_PLACEHOLDER_PREFIX, EntryLinkDirection, ShortId } from './links'
+import { EntryLinkDirection, ShortId } from './links'
 import { createMarkdownFenceTracker } from './markdown'
 import { CaptureIntegrity, ENTRY_CONTENT_MAX } from './markdownPatch'
 
@@ -74,7 +74,6 @@ export const SceneSlug = z
   .trim()
   .toLowerCase()
   .regex(SCENE_SLUG_PATTERN, '标签只能包含小写字母、数字、中文、._-，长度 1 到 64 个字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '标签不能包含凭据占位符')
 
 export function normalizeSlugList(values: readonly string[] | null | undefined): string[] {
   if (!values?.length) return []
@@ -126,7 +125,6 @@ export const TopicTag = z
   .min(1, '主题标签不能为空')
   .max(64, '主题标签最多 64 个字符')
   .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+$/u, '主题标签不能包含空白或控制字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
 
 export const TopicList = z
   .array(TopicTag)
@@ -139,7 +137,6 @@ export const EntryTitle = z
   .min(1, '标题不能为空')
   .max(ENTRY_TITLE_MAX, `标题最多 ${ENTRY_TITLE_MAX} 个字符`)
   .regex(/^\P{Cc}*$/u, '标题不能含控制字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
 
 export const NewEntryTitle = z
   .string()
@@ -147,14 +144,12 @@ export const NewEntryTitle = z
   .min(1, '标题不能为空')
   .max(ENTRY_TITLE_NEW_MAX, `新建标题最多 ${ENTRY_TITLE_NEW_MAX} 个字符`)
   .regex(/^\P{Cc}*$/u, '标题不能含控制字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
 
 export const EntrySummary = z
   .string()
   .trim()
   .max(ENTRY_SUMMARY_MAX, `现行概要最多 ${ENTRY_SUMMARY_MAX} 个字符`)
   .regex(/^(?:[\r\n]|\P{Cc})*$/u, '现行概要不能含控制字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
   .transform((v) => v.replace(/[\r\n]+/g, ' ').trim())
 
 export const ChangeSummary = z
@@ -162,13 +157,11 @@ export const ChangeSummary = z
   .trim()
   .max(CHANGE_SUMMARY_MAX, `变更说明最多 ${CHANGE_SUMMARY_MAX} 个字符`)
   .regex(/^\P{Cc}*$/u, '变更说明不能含控制字符')
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
 
 export const Disclosure = z
   .string()
   .trim()
   .max(DISCLOSURE_MAX, `召回时机最多 ${DISCLOSURE_MAX} 个字符`)
-  .refine((v) => !v.includes(CREDENTIAL_PLACEHOLDER_PREFIX), '凭据占位符只能写在正文里')
 
 export interface EpisodeSignals {
   directives: string[]
@@ -183,8 +176,6 @@ const EPISODE_DIRECTIVES_PREFIX = '偏好：'
 const EPISODE_FACTS_PREFIX = '事实：'
 const EPISODE_SIGNAL_SEP = ' | '
 const EPISODE_ITEM_SEP = '；'
-const EPISODE_CRED_PLACEHOLDER_RE = /\{\{cred:[^}]*\}\}/gi
-const EPISODE_CRED_PREFIX_RE = /\{\{cred:/gi
 const EPISODE_CTRL_RE = /\p{Cc}+/gu
 
 function cleanEpisodeSignalItems(raw: readonly string[] | undefined): string[] {
@@ -194,13 +185,11 @@ function cleanEpisodeSignalItems(raw: readonly string[] | undefined): string[] {
   for (const item of raw) {
     if (typeof item !== 'string') continue
     const cleaned = item
-      .replace(EPISODE_CRED_PLACEHOLDER_RE, '')
-      .replace(EPISODE_CRED_PREFIX_RE, '')
       .replace(EPISODE_CTRL_RE, ' ')
       .replace(/[；;|｜]/g, '，')
       .replace(/\s+/g, ' ')
       .trim()
-    if (!cleaned || cleaned.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) continue
+    if (!cleaned) continue
     const clipped = [...cleaned].slice(0, EPISODE_SIGNAL_ITEM_MAX_CHARS).join('').trim()
     const key = clipped.toLowerCase()
     if (!clipped || seen.has(key)) continue
@@ -384,14 +373,14 @@ function clipTitle(text: string): string {
   return out.trim()
 }
 
-// 提取正文第一个 # 标题（忽略围栏代码块内及含凭据占位符的标题行）
+// 提取正文第一个 # 标题（忽略围栏代码块内的标题行）
 export function firstMarkdownHeading(content: string): string | null {
   const fence = createMarkdownFenceTracker()
   for (const raw of content.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
     if (fence.step(line)) continue
     const heading = HEADING_RE.exec(line)?.[1]?.replace(CONTROL_RE, ' ').trim()
-    if (heading) return heading.includes(CREDENTIAL_PLACEHOLDER_PREFIX) ? null : clipTitle(heading)
+    if (heading) return clipTitle(heading)
   }
   return null
 }
@@ -420,14 +409,6 @@ export const EntryLinkNeighbor = z
   })
   .meta({ id: 'EntryLinkNeighbor' })
 export type EntryLinkNeighbor = z.infer<typeof EntryLinkNeighbor>
-
-export const CredentialRefStatus = z.object({
-  slug: z.string(),
-  field: z.string().nullable(),
-  available: z.boolean(),
-  label: z.string().nullable(),
-})
-export type CredentialRefStatus = z.infer<typeof CredentialRefStatus>
 
 export const EntryDiffMeta = z.object({
   changedFields: z.array(z.string()),
@@ -603,7 +584,6 @@ export const EntryDetailResponse = z.object({
   outboundLinks: z.array(EntryLinkNeighbor),
   backlinks: z.array(EntryLinkNeighbor),
   unresolvedLinks: z.array(ShortId).optional(),
-  credentialRefs: z.array(CredentialRefStatus),
   recentHistory: z.array(EntryRecentHistoryItem).optional(),
   warnings: z.array(HygieneWarning).optional(),
   pendingSuggestionCount: z.number().int().min(0).optional(),

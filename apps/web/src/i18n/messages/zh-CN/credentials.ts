@@ -20,9 +20,6 @@ export const zhCNCredentialsMessages = {
   'credentials.action.hide': '隐藏',
   'credentials.action.setDefault': '设为默认',
   'credentials.action.removeField': '移除',
-  'credentials.action.copyPlaceholder': '复制占位符',
-  'credentials.action.copyPlaceholderTitle': '复制占位符：{placeholder}',
-  'credentials.action.copyRef': '引用',
   'credentials.action.saveCredential': '保存凭据',
   'credentials.action.saveChanges': '保存更改',
 
@@ -38,10 +35,11 @@ export const zhCNCredentialsMessages = {
   'credentials.empty.filteredTitle': '暂无匹配的凭据',
   'credentials.empty.filteredDesc': '可调整左侧筛选条件或搜索词。',
   'credentials.empty.listTitle': '暂无凭据',
-  'credentials.empty.listDesc': '新建凭据后，可在记忆正文里插入占位符，避免明文密码进入上下文。',
+  'credentials.empty.listDesc':
+    '新建凭据后，可通过命令行按需注入环境变量，避免明文秘密进入对话上下文。',
   'credentials.empty.selectTitle': '选择或新建一条凭据',
   'credentials.empty.selectDesc':
-    '从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，记忆正文只写占位符。',
+    '从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，按需注入或查看。',
   'credentials.notFound.title': '未找到凭据',
   'credentials.notFound.desc': '未找到标识为 {slug} 的凭据，可能已删除或标识有误。',
 
@@ -49,14 +47,8 @@ export const zhCNCredentialsMessages = {
   'credentials.deleteModal.action': '删除凭据',
   'credentials.deleteModal.consequencePermanent':
     '加密保存的凭据 {slug} 及其全部字段将被永久删除，无法恢复。',
-  'credentials.deleteModal.consequenceRefsOne':
-    '当前有 1 条记忆引用了此凭据（{ids}），删除后这些引用将失效。',
-  'credentials.deleteModal.consequenceRefsMany':
-    '当前有 {count} 条记忆引用了此凭据（{ids}），删除后这些引用将失效。',
-  'credentials.deleteModal.consequenceRefsMore':
-    '当前有 {count} 条记忆引用了此凭据（{ids} 等），删除后这些引用将失效。',
   'credentials.deleteModal.consequenceUnresolved':
-    '引用该占位符的记忆与命令行调用将无法再解析到值。',
+    '通过该标识取值的命令行调用与工具将无法再读取到值。',
   'credentials.deleteModal.deletedToast': '已删除凭据 {slug}',
   'credentials.deleteModal.deleteFailed': '删除失败',
 
@@ -73,12 +65,7 @@ export const zhCNCredentialsMessages = {
 
   'credentials.field.defaultTag': '默认',
   'credentials.readRail.cliHeading': '命令行注入',
-  'credentials.readRail.placeholderLabel': '记忆占位符',
   'credentials.readRail.runCommandLabel': '单行注入示例',
-  'credentials.readRail.referencesHeading': '被引用记忆',
-  'credentials.readRail.referencesFailed': '加载引用记录失败，请稍后重试。',
-  'credentials.readRail.refTitleTooltip': '{title}（{shortId}）',
-  'credentials.readRail.referencesEmpty': '暂无活跃记忆引用此凭据。',
   'credentials.readRail.accessHeading': '访问范围与信息',
   'credentials.readRail.noKeysCanResolve': '暂无访问密钥有权解析此凭据',
   'credentials.readRail.oneKeyCanResolve': '1 个访问密钥有权解析此凭据',
@@ -134,7 +121,7 @@ export const zhCNCredentialsMessages = {
   'credentials.form.nameLabel': '名称',
   'credentials.form.namePlaceholder': '例如：生产主库连接',
   'credentials.form.slugLabel': '标识',
-  'credentials.form.slugHelp': '用于 {{cred:标识}} 引用，小写字母、数字和 ._-，创建后不可修改',
+  'credentials.form.slugHelp': '用于命令行注入与接口定位，小写字母、数字和 ._-，创建后不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途说明',
   'credentials.form.descriptionOptionalLabel': '用途说明（可选）',

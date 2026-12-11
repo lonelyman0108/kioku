@@ -110,11 +110,7 @@ export function computeSuggestionSyncState(
         patched.content,
         liveShortIds ? { liveShortIds } : undefined,
       )
-      if (
-        integrity.missingLinks.length === 0 &&
-        integrity.missingCreds.length === 0 &&
-        !integrity.severeShrink
-      ) {
+      if (integrity.missingLinks.length === 0 && !integrity.severeShrink) {
         return 'replayable'
       }
     }

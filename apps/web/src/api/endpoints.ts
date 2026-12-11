@@ -9,7 +9,6 @@ import {
   ClearDreamQueueResponse,
   CredentialListResponse,
   CredentialMeta,
-  CredentialReferencesResponse,
   DatabaseCheck,
   DatabaseConnected,
   DeviceGrantApproveResponse,
@@ -348,10 +347,6 @@ export const api = {
     request('POST', `/console/credentials/${encodeURIComponent(id)}/reveal`, {
       ...(body ? { body } : {}),
       schema: RevealCredentialResponse,
-    }),
-  credentialReferences: (id: string) =>
-    request('GET', `/console/credentials/${encodeURIComponent(id)}/references`, {
-      schema: CredentialReferencesResponse,
     }),
   deleteCredential: (id: string) =>
     request('DELETE', `/console/credentials/${encodeURIComponent(id)}`),

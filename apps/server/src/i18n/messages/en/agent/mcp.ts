@@ -71,11 +71,6 @@ export const enAgentMcpMessages = {
   'agent.mcp.detail.unresolvedLineFull': '- Unresolved: [[{shortId}]] (target missing or deleted)',
   'agent.mcp.detail.unresolvedLineRestricted':
     '- Unresolved: [[{shortId}]] (unresolved in current scope)',
-  'agent.mcp.detail.credRefsHeading': '## Referenced Credential Placeholders',
-  'agent.mcp.detail.credAvailableWithLabel': 'available ({label}, inject via kioku run)',
-  'agent.mcp.detail.credAvailableNoLabel': 'available (inject via kioku run)',
-  'agent.mcp.detail.credUnavailable': 'unavailable or not permitted for this access key',
-  'agent.mcp.detail.credLine': '- {token}: {status}',
   'agent.mcp.detail.warningsHeading': '## Structure Notes (non-blocking, saved)',
 
   'agent.mcp.history.versionNotFound': 'No history found for {target} version v{version}.',
@@ -114,7 +109,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.cred.availableFields': '  - Available fields: {fields}',
   'agent.mcp.cred.defaultField': '  - Default field: `{field}`',
   'agent.mcp.cred.tip':
-    'Tip: all credential values are encrypted and cannot be read via MCP; run commands with `kioku run -e VAR=<slug> -- <command>` (default field) or `kioku run -e VAR=<slug>#<field> -- <command>` (named field; unknown fields fail immediately), and reference `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` in memory content.',
+    'Tip: all credential values are encrypted; run commands with `kioku run -e VAR=<slug> -- <command>` (default field) or `kioku run -e VAR=<slug>#<field> -- <command>` (named field; unknown fields fail immediately).',
 
   'agent.mcp.patch.kind':
     'Local patch mode: replace (exact snippet replacement), insert_under_heading (append inside a level-2 section), or append (append at end of document)',
@@ -155,7 +150,7 @@ export const enAgentMcpMessages = {
     'Client filter/focus (temporary ranking focus in hybrid mode; exact tag filter in exact mode)',
 
   'agent.mcp.tool.get.desc':
-    'Read memory content, summary, update time, linked neighbors, and credential availability by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',
+    'Read memory content, summary, update time, and linked neighbors by short ID (m-xxxxxx) or exact title; supports outline view or direct level-2 section extraction',
   'agent.mcp.tool.get.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.get.view':
     'View mode: full (default full content) or outline (summary and level-2 section outline only)',
@@ -183,7 +178,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
 
   'agent.mcp.tool.create.desc':
-    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), and use {{cred:<slug>}} placeholders',
+    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), and never write plaintext secrets or passwords',
   'agent.mcp.tool.create.title':
     'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
   'agent.mcp.tool.create.summary':
@@ -246,5 +241,5 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
 
   'agent.mcp.tool.listCredentials.desc':
-    'List credential slugs, tags, available field names (marked plain/secret), allowed realms, and descriptions accessible to this access key (metadata only; never returns values); reference {{cred:<slug>}} or {{cred:<slug>#<field>}} in memory content',
+    'List credential slugs, tags, available field names (marked plain/secret), allowed realms, and descriptions accessible to this access key (metadata only; never returns values)',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

@@ -78,7 +78,6 @@ import {
   textArraySql,
   type AccessScope,
 } from '../access/scope'
-import type { CredentialService } from '../credential/service'
 import type { MasterKey } from '../crypto/keyring'
 import { withTx, type Db, type Tx } from '../db/client'
 import {
@@ -290,7 +289,6 @@ export class EntryService {
   constructor(
     private readonly db: Db,
     private readonly masterKey: MasterKey | null,
-    private readonly credentials: CredentialService,
     private readonly jobs: Jobs | null,
   ) {}
 
@@ -396,24 +394,22 @@ export class EntryService {
     warnings?: HygieneWarning[],
     locale: Locale = DEFAULT_LOCALE,
   ): Promise<EntryDetailResponse> {
-    const [{ outboundLinks, backlinks }, credentialRefs, recentHistory, pendingCountRow] =
-      await Promise.all([
-        loadEntryLinks(tx, scope, row.id, row.shortId),
-        this.credentials.placeholderStatuses(tx, scope, row.content),
-        this.loadRecentHistory(tx, scope, row.id, RECENT_HISTORY_LIMIT, locale),
-        scope.kind === 'console'
-          ? tx
-              .select({ count: sql<number>`count(*)::int` })
-              .from(dreamSuggestions)
-              .where(
-                and(
-                  eq(dreamSuggestions.status, 'pending'),
-                  sql`${row.id}::uuid = any(${dreamSuggestions.entryIds})`,
-                ),
-              )
-              .then((rows) => rows[0]?.count ?? 0)
-          : Promise.resolve(0),
-      ])
+    const [{ outboundLinks, backlinks }, recentHistory, pendingCountRow] = await Promise.all([
+      loadEntryLinks(tx, scope, row.id, row.shortId),
+      this.loadRecentHistory(tx, scope, row.id, RECENT_HISTORY_LIMIT, locale),
+      scope.kind === 'console'
+        ? tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(dreamSuggestions)
+            .where(
+              and(
+                eq(dreamSuggestions.status, 'pending'),
+                sql`${row.id}::uuid = any(${dreamSuggestions.entryIds})`,
+              ),
+            )
+            .then((rows) => rows[0]?.count ?? 0)
+        : Promise.resolve(0),
+    ])
     const unresolvedLinks = extractUnresolvedWikiLinks(row.shortId, row.content, outboundLinks)
     const linkedTitles = await this.resolveLinkedTitles(tx, scope, [
       row.lastChangeSummary,
@@ -427,7 +423,6 @@ export class EntryService {
       outboundLinks,
       backlinks,
       ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
-      credentialRefs,
       recentHistory,
       ...(warnings?.length ? { warnings } : {}),
       ...(pendingCountRow > 0 ? { pendingSuggestionCount: pendingCountRow } : {}),
@@ -1859,29 +1854,19 @@ export class EntryService {
       }
       const content = overrides.content ?? suggestion.proposedContent ?? keep.content
 
-      // 合并完整性强校验：确认合并后正文保留全部存活的外部双链与凭据占位符并集（自动豁免已死双链）
-      const { missingLinks, missingCreds } = await checkMergeIntegrityWithDb(
+      // 合并完整性强校验：确认合并后正文保留全部存活的外部双链并集（自动豁免已死双链）
+      const { missingLinks } = await checkMergeIntegrityWithDb(
         tx,
         targetRows,
         keep.content,
         content,
       )
-      if (missingLinks.length > 0 || missingCreds.length > 0) {
+      if (missingLinks.length > 0) {
         const itemSep = locale === 'en' ? ', ' : '、'
-        const partSep = locale === 'en' ? '; ' : '；'
-        const parts: string[] = []
-        if (missingLinks.length) {
-          parts.push(
-            t(locale, 'memory.mergeMissingLinksPart', { items: missingLinks.join(itemSep) }),
-          )
-        }
-        if (missingCreds.length) {
-          parts.push(
-            t(locale, 'memory.mergeMissingCredsPart', { items: missingCreds.join(itemSep) }),
-          )
-        }
         throw localizedMemoryError(400, locale, 'memory.mergeMissingRefs', {
-          details: parts.join(partSep),
+          details: t(locale, 'memory.mergeMissingLinksPart', {
+            items: missingLinks.join(itemSep),
+          }),
         })
       }
 
@@ -2872,11 +2857,7 @@ export class EntryService {
             )
           }
           const integrity = await checkContentIntegrityWithDb(tx, target.content, patched.content)
-          if (
-            integrity.missingLinks.length > 0 ||
-            integrity.missingCreds.length > 0 ||
-            integrity.severeShrink
-          ) {
+          if (integrity.missingLinks.length > 0 || integrity.severeShrink) {
             throw localizedMemoryError(
               409,
               locale,
@@ -2958,7 +2939,7 @@ export class EntryService {
               })
             }
             const integrity = await checkContentIntegrityWithDb(tx, target.content, rebased)
-            if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
+            if (integrity.missingLinks.length > 0) {
               throw localizedMemoryError(
                 409,
                 locale,

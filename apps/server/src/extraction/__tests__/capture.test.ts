@@ -43,23 +43,19 @@ function makeCandidate(overrides: Partial<CaptureCandidate> = {}): CaptureCandid
 }
 
 describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
-  it('生成兜底新建草案时推导合理标题、归一化换行并过滤标题中的凭据占位符', () => {
-    const fromHeading = buildDefaultProposedNew('# 数据库连接规范\r\n主库使用 {{cred:prod-db}}')
+  it('生成兜底新建草案时推导合理标题、归一化换行并处理空白正文回退', () => {
+    const fromHeading = buildDefaultProposedNew('# 数据库连接规范\r\n主库通过托管凭据访问')
     expect(fromHeading.title).toBe('数据库连接规范')
-    expect(fromHeading.content).toBe('# 数据库连接规范\n主库使用 {{cred:prod-db}}')
+    expect(fromHeading.content).toBe('# 数据库连接规范\n主库通过托管凭据访问')
     expect(fromHeading.isPinned).toBe(false)
     expect(fromHeading.bootMode).toBe('none')
 
-    const withCredInFirstLine = buildDefaultProposedNew(
-      '- 部署密钥改为 {{cred:deploy-key#token}} 并开启轮换',
-    )
-    expect(withCredInFirstLine.title).not.toContain('{{cred:')
-    expect(withCredInFirstLine.title).toContain('部署密钥改为')
-    expect(withCredInFirstLine.content).toContain('{{cred:deploy-key#token}}')
+    const fromBullet = buildDefaultProposedNew('- 部署密钥开启定期轮换\n补充说明')
+    expect(fromBullet.title).toBe('部署密钥开启定期轮换')
+    expect(fromBullet.content).toBe('- 部署密钥开启定期轮换\n补充说明')
 
-    const onlyCred = buildDefaultProposedNew('{{cred:only-secret}}')
-    expect(onlyCred.title).toBe('随手记录')
-    expect(onlyCred.title).not.toContain('{{cred:')
+    const emptyText = buildDefaultProposedNew('   \r\n  ')
+    expect(emptyText.title).toBe('随手记录')
   })
 
   it('构造提示时不截断大块正文、使用静态数据边界隔离，并在指定目标时仅送该目标正文', () => {
@@ -524,8 +520,8 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
         patch: null,
         reason: '与工作习惯无关，建议新建',
         newEntry: {
-          title: '饮品偏好 {{cred:bad}}',
-          disclosure: '点单时参考 {{cred:nope}}',
+          title: '饮品偏好 \u0000',
+          disclosure: '点单时参考 \u0000',
           topics: ['Coffee', '含 空 格', 'daily'],
           content: '偏好浅烘手冲咖啡。',
         },
@@ -674,7 +670,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
         oldText: '- 本地代理监听 127.0.0.1:7890',
         text: '- 仅限家里 home-24 主机生效：本地代理监听 127.0.0.1:7890',
       },
-      proposedTitle: 'home-24 本地代理配置 {{cred:leak}}',
+      proposedTitle: 'home-24 本地代理配置 \u0000',
       proposedSummary: '仅适用于 home-24 主机，本地代理监听 7890 端口。',
       proposedDisclosure: '在 home-24 主机排查代理时参考',
       proposedEnvs: ['HOME-24', '含 空 格 非 法'],
@@ -735,7 +731,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     expect(metaOnlyPlan?.proposedEnvs).toEqual(['home-24'])
     expect(metaOnlyPlan?.integrity?.intact).toBe(true)
 
-    // 整篇替换丢失双链或凭据占位符时，checkCaptureIntegrity 准确产出告警字段
+    // 整篇替换丢失双链时，checkCaptureIntegrity 准确产出告警字段
     const lossDecision = parseRefineDecision(
       JSON.stringify({
         action: 'update',
@@ -747,7 +743,6 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
     const lossPlan = resolveRefineDecision(target, lossDecision!)
     expect(lossPlan?.integrity?.intact).toBe(false)
     expect(lossPlan?.integrity?.missingLinks).toEqual(['m-234abc'])
-    expect(lossPlan?.integrity?.missingCreds).toEqual(['proxy-token'])
 
     // 无实质变更自动收敛为 noop
     const unchangedDecision = parseRefineDecision(

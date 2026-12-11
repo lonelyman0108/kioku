@@ -10,7 +10,7 @@ export const zhTWAgentRecallMessages = {
     '- 主對話糾偏與雙鏈：先 kioku_get 再 kioku_update（優先 patch），變更只寫 change_summary，歷史查 kioku_history；參照寫裸 [[m-xxxxxx]]（自動解標題，勿抄標題到 |...，僅補語境寫 |語境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- 憑證：禁明文寫秘密；kioku_list_credentials 查識別碼，正文 {{cred:<識別碼>}}，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
+    '- 憑證：禁明文寫秘密；需要憑證時用 kioku_list_credentials 查詢，`kioku run -e VAR=<識別碼> -- <命令>` 注入。',
   'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在記憶中明文寫入密碼、權杖或金鑰。',
   'agent.recall.guidanceReadHistory': '- 查歷史：查看記憶的變更紀錄或歷史版本用 kioku_history。',
   'agent.recall.guidanceCredentialsReadOnly':

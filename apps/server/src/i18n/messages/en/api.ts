@@ -310,7 +310,7 @@ export const enApiMessages = {
   'memory.suggestionRebaseTooLong':
     'Content exceeds the {max}-character limit after automatically merging',
   'memory.suggestionRebaseMissingRefs':
-    'Automatically merged content dropped newly added wiki links or credential placeholders; dismiss it or re-run organize',
+    'Automatically merged content dropped newly added wiki links; dismiss it or re-run organize',
   'memory.notFoundOrHidden': 'Memory not found',
   'memory.notFound': 'Memory not found',
   'memory.versionConflictSave':
@@ -362,7 +362,6 @@ export const enApiMessages = {
   'memory.mergeRealmMismatch':
     'Memories from different realms cannot be merged; maintain them separately',
   'memory.mergeMissingLinksPart': 'wiki links {items}',
-  'memory.mergeMissingCredsPart': 'credential placeholders {items}',
   'memory.mergeMissingRefs':
     'Merged content omitted existing references ({details}); restore them before applying',
   'memory.mergeDefaultSummary': 'Merged duplicate memories',

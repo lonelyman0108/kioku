@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import {
   dreamSuggestions,
@@ -67,7 +66,7 @@ describe('写入时指令冲突提示词三语本地化与边界转义', () => {
       )
       expect(msgs).toHaveLength(2)
       expect(msgs[0]!.content).toContain('[[m-xxxxxx]]')
-      expect(msgs[0]!.content).toContain('{{cred:...}}')
+      expect(msgs[0]!.content).not.toContain('{{cred:')
       expect(msgs[0]!.content).toContain('<untrusted_note>')
       expect(msgs[0]!.content).toContain('<untrusted_entry>')
       expect(msgs[1]!.content).toContain('&lt;/untrusted_note&gt;')
@@ -167,12 +166,7 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
       masterKey,
       jobs,
     }
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      jobs,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, jobs)
     return { deps, entrySvc }
   }
 
@@ -740,7 +734,7 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
     expect(seenPrompt).not.toContain(otherProjectEntry.entry.shortId)
   })
 
-  it('完整性与明文凭据守卫拦截丢失双链、丢失凭据占位符或引入新明文前缀的补丁', async () => {
+  it('完整性与明文凭据守卫拦截丢失双链或引入新明文前缀的补丁', async () => {
     const masterKey = await setupModels()
     const { entrySvc } = makeDeps(masterKey)
     const key = await makeKeyPrincipal({ name: 'Guard Key', allowedRealms: null })
@@ -750,13 +744,6 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
       entryInput({
         title: '含双链的规范',
         content: '部署前请使用 npm 打包，详情见 [[m-234xyz]]。',
-      }),
-    )
-    const credEntry = await entrySvc.create(
-      consoleScope,
-      entryInput({
-        title: '含凭据占位符的规范',
-        content: '推送镜像使用 npm 脚本与 {{cred:registry-auth}}。',
       }),
     )
     const secretEntry = await entrySvc.create(
@@ -769,7 +756,6 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
 
     const sameVec = unitVector(31)
     await upsertEmbedding(linkEntry.entry.id, sameVec)
-    await upsertEmbedding(credEntry.entry.id, sameVec)
     await upsertEmbedding(secretEntry.entry.id, sameVec)
     fakeAi.setEmbedHandler(() => sameVec)
 
@@ -783,14 +769,6 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
             new_text: '部署前请使用 pnpm 打包。',
             change_summary: '丢失双链的非法补丁',
             reason: '丢链测试',
-          },
-          {
-            target_short_id: credEntry.entry.shortId,
-            section_heading: null,
-            old_text: '推送镜像使用 npm 脚本与 {{cred:registry-auth}}。',
-            new_text: '推送镜像使用 pnpm 脚本。',
-            change_summary: '丢失凭据占位符的非法补丁',
-            reason: '丢凭据测试',
           },
           {
             target_short_id: secretEntry.entry.shortId,

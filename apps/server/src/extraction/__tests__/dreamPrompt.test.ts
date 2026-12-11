@@ -227,7 +227,7 @@ describe('整理提示词前缀稳定与免重写正文快路径', () => {
     )
     expect(noChangeRes.status).toBe('not_needed')
 
-    // 4. 改写正文却丢失双链或凭据占位符时仍被严格拦截
+    // 4. 改写正文却丢失双链时仍被严格拦截
     const brokenRes = evaluateTidyResponse(
       JSON.stringify({
         needed: true,
@@ -240,7 +240,6 @@ describe('整理提示词前缀稳定与免重写正文快路径', () => {
     expect(brokenRes.status).toBe('invalid')
     if (brokenRes.status === 'invalid') {
       expect(brokenRes.missingLinks).toContain('m-234ref')
-      expect(brokenRes.missingCreds).toContain('proxy-token')
     }
   })
 })
@@ -291,7 +290,6 @@ describe('previewSingleTidy 槽位分流与免重写快路径', () => {
     expect(parsed.proposed.summary).toBe('本地代理端口 7891 现行配置。')
     expect(parsed.proposed.topics).toEqual(['network'])
     expect(parsed.integrity.missingLinks).toEqual([])
-    expect(parsed.integrity.missingCreds).toEqual([])
 
     expect(mockChatComplete).toHaveBeenCalledTimes(2)
     expect(mockChatComplete.mock.calls[0]?.[0]).toBe(organizeConn)

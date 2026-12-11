@@ -264,8 +264,7 @@ export const zhCNApiMessages = {
   'memory.suggestionPatchIntegrityFailed': '应用补丁后引用完整性校验未通过，请忽略或重新整理',
   'memory.suggestionPatchTooLong': '应用补丁后正文超过 {max} 字符上限',
   'memory.suggestionRebaseTooLong': '自动合并应用后正文超过 {max} 字符上限',
-  'memory.suggestionRebaseMissingRefs':
-    '自动合并应用后遗漏了新增双链或凭据占位符，请忽略或重新整理',
+  'memory.suggestionRebaseMissingRefs': '自动合并应用后遗漏了新增双链，请忽略或重新整理',
   'memory.notFoundOrHidden': '未找到该记忆',
   'memory.notFound': '未找到该记忆',
   'memory.versionConflictSave': '版本冲突：当前版本为 {version}，请刷新后再保存',
@@ -305,7 +304,6 @@ export const zhCNApiMessages = {
   'memory.mergeEpisodeUnsupported': '会话摘要不支持合并重复操作',
   'memory.mergeRealmMismatch': '不同场域的记忆禁止合并，请分别维护',
   'memory.mergeMissingLinksPart': '双链 {items}',
-  'memory.mergeMissingCredsPart': '凭据占位符 {items}',
   'memory.mergeMissingRefs': '合并后正文遗漏了原有引用（{details}），请编辑补回后再应用',
   'memory.mergeDefaultSummary': '合并重复记忆',
   'memory.mergedIntoSummary': '已合并入 [[{shortId}]]',

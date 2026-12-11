@@ -254,7 +254,6 @@ const EMPTY_TIDY_DIFF = {
   archived: false,
   missingRefs: false,
   showLinks: false,
-  showCreds: false,
 }
 
 const tidyDiff = computed(() => {
@@ -263,7 +262,7 @@ const tidyDiff = computed(() => {
   const bt = normalizeSlugList(r.before.topics)
   const pt = normalizeSlugList(r.proposed.topics)
   const intg = r.integrity
-  const missingRefs = intg.missingLinks.length > 0 || intg.missingCreds.length > 0
+  const missingRefs = intg.missingLinks.length > 0
   const normal = intg.intact && !intg.severeShrink && !missingRefs
   return {
     title: r.proposed.title !== r.before.title,
@@ -274,7 +273,6 @@ const tidyDiff = computed(() => {
     archived: r.proposed.archivedNotes.length > 0,
     missingRefs,
     showLinks: !normal || intg.linksBefore > 0 || intg.linksAfter > 0,
-    showCreds: !normal || intg.credsBefore > 0 || intg.credsAfter > 0,
   }
 })
 
@@ -652,9 +650,6 @@ const guardCopy = computed(() => {
     links: intg
       ? t('memories.tidy.guardLinks', { before: intg.linksBefore, after: intg.linksAfter })
       : '',
-    creds: intg
-      ? t('memories.tidy.guardCreds', { before: intg.credsBefore, after: intg.credsAfter })
-      : '',
     length: d
       ? t('memories.tidy.guardLength', {
           before: d.before.toLocaleString(),
@@ -952,7 +947,6 @@ const crossCopy = computed(() => {
                 {{ guardCopy.status }}
               </span>
               <span v-if="tidyDiff.showLinks" class="guard-meta">{{ guardCopy.links }}</span>
-              <span v-if="tidyDiff.showCreds" class="guard-meta">{{ guardCopy.creds }}</span>
               <span v-if="lengthDelta" class="guard-meta">{{ guardCopy.length }}</span>
             </div>
 

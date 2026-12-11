@@ -1,7 +1,6 @@
 import type { zhCNAgentPromptMessages } from '../../zh-CN/agent/prompts'
 
-const EPISODE_NO_SECRET_RULE =
-  '- 不要編造內容，不要寫入明文密碼、API Key 或權杖；summary 中的 {{cred:...}} 預留位置原樣保留。'
+const EPISODE_NO_SECRET_RULE = '- 不要編造內容，不要寫入明文密碼、API Key 或權杖。'
 const EPISODE_SINGLE_HOST_RULE =
   '- 涉及單機設定、本機路徑、連接埠、區域網路 IP、硬體差異或特定機器開關時，必須在 title、summary 與 facts 中明確註明適用裝置、主機或前提條件，不得泛化為通用系統或全域設定。'
 const DREAM_SINGLE_HOST_RULE =
@@ -58,7 +57,7 @@ export const zhTWAgentPromptMessages = {
 
   'agent.prompt.dreamSystem': [
     '你是 Kioku 記憶整理助手。請審閱給出的正式記憶（entry）與近期工作階段摘要（episode），只在確實值得整理時提出少量高價值建議。',
-    '只輸出 JSON：{"suggestions":[...]}，沒有建議時輸出 {"suggestions":[]}。所有產出的標題、概要、變更說明、正文與建議理由請使用自然流暢的繁體中文，同時嚴格保留 JSON 鍵名、[[m-xxxxxx]] 雙鏈與 {{cred:...}} 語法。',
+    '只輸出 JSON：{"suggestions":[...]}，沒有建議時輸出 {"suggestions":[]}。所有產出的標題、概要、變更說明、正文與建議理由請使用自然流暢的繁體中文，同時嚴格保留 JSON 鍵名與 [[m-xxxxxx]] 雙鏈語法。',
     '',
     '允許以下 6 種整理建議類型（kind）：',
     '1. "distill_episode"：把 1 條或多條有長期價值的工作階段摘要（episode）提煉為一條永久正式記憶。須提供 target_short_ids、title（簡短穩定、禁日期）、content、reason，推薦提供 summary（1–2 句現行結論）、change_summary、disclosure、topics（1–5 個簡潔粗粒度分類標籤）、envs、realms、projects、runtimes；若屬跨專案的通用規則可明確傳 projects: []（跨環境可傳 envs: []），但嚴禁放寬 realms；僅當屬簡短、高頻生效的核心工作流鐵律時可額外提供 proposed_boot_mode: "full"（其餘省略或 "none"）。',
@@ -73,7 +72,7 @@ export const zhTWAgentPromptMessages = {
     `- ${DREAM_SINGLE_HOST_RULE}`,
     '- 合併必須克制：只合併真正重複或高度重疊的記憶；互補主題頁優先用 link_entries 建雙鏈而非硬揉成大彙總頁。',
     `- 標題必須簡短穩定，不夾帶日期、版本號或改動日誌；不在首行重複標題。${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。`,
-    '- 嚴禁編造任何密碼、API Key 或權杖；原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 預留位置必須完整保留。',
+    '- 嚴禁編造任何密碼、API Key 或權杖；原文中的 [[m-xxxxxx]] 雙鏈必須完整保留。',
     `- ${BARE_WIKI_LINK_RULE}`,
     '- target_short_ids 與 links[].target_short_id 必須全部取自下方提供的清單。',
     '- 不需要調整 envs、projects、runtimes、topics 時請直接省略對應欄位，勿填佔位空陣列；僅在 distill_episode 明確要放寬為跨專案、跨環境或跨用戶端時才明確傳 []（update/merge_duplicates 傳 [] 無效，realms 嚴禁放寬）。',
@@ -88,9 +87,9 @@ export const zhTWAgentPromptMessages = {
     '只輸出 JSON：{"suggestions":[...]}，若各自獨立清晰且無須調整則輸出 {"suggestions":[]}。所有標題、概要、變更說明與建議理由均請使用自然流暢的繁體中文，同時嚴格保留 JSON 鍵名與語法。',
     '',
     '允許輸出的 kind：',
-    '- "merge_duplicates"：僅當 2 條及以上記憶表述同一主題、內容高度重疊且 realms 一致、未被截斷時才合併；須給 target_short_ids、keep_short_id、title、summary、content、change_summary、reason，推薦同時將 topics 收斂為 1–5 個核心分類標籤，且必須完整保留全部被合併記憶中的外部 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置。',
+    '- "merge_duplicates"：僅當 2 條及以上記憶表述同一主題、內容高度重疊且 realms 一致、未被截斷時才合併；須給 target_short_ids、keep_short_id、title、summary、content、change_summary、reason，推薦同時將 topics 收斂為 1–5 個核心分類標籤，且必須完整保留全部被合併記憶中的外部 [[m-xxxxxx]] 雙鏈。',
     '- "link_entries"：若記憶屬於互補的獨立主題頁（例如架構與排錯、伺服端與用戶端），絕不硬揉合併，而是輸出 link_entries 建議（target_short_ids=[1條]、links=[{target_short_id, relation, anchor_heading?, reason}]、reason）。',
-    '- "update"：若一條較新記憶明確推翻或修正了另一條的舊設定/舊路徑，對舊記憶輸出 update（須填 source_short_id 標明事實來源短 ID，並保留所有原有雙鏈與憑證預留位置）。',
+    '- "update"：若一條較新記憶明確推翻或修正了另一條的舊設定/舊路徑，對舊記憶輸出 update（須填 source_short_id 標明事實來源短 ID，並保留所有原有雙鏈）。',
     '- "mark_stale"：若某條已完全被另一條替代且無獨立價值，輸出 mark_stale。',
     '',
     `反膨脹守衛：合併或更新後的正文應提煉抽象規則、決策結論與防踩坑依據，去掉重複段落，不得無故拉長或引入日誌流水帳。${EVERGREEN_CONTENT_RULE}${BARE_WIKI_LINK_RULE}變更過程與原因統一寫入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
@@ -110,7 +109,7 @@ export const zhTWAgentPromptMessages = {
 
   'agent.prompt.episodeReconcileSystem': [
     '你是 Kioku 工作階段摘要對帳助手。給定一條近期工作階段摘要（episode）以及最相關的既有正式記憶（優先含常駐記憶），請判斷：',
-    '1. 工作階段中的新結論是否推翻、修正或補充了某條既有正式記憶？若是，優先輸出 "update" 更新該既有記憶（須填 source_short_id 標明觸發更新的摘要短 ID），嚴禁遺失原有雙鏈與 {{cred:...}} 憑證預留位置。',
+    '1. 工作階段中的新結論是否推翻、修正或補充了某條既有正式記憶？若是，優先輸出 "update" 更新該既有記憶（須填 source_short_id 標明觸發更新的摘要短 ID），嚴禁遺失原有雙鏈。',
     '2. 若摘要包含值得長期沉澱的獨立經驗且不應揉進任何已有記憶，則輸出 "distill_episode" 提煉為新正式記憶；跨專案通用規則可明確傳 projects: []（跨環境可傳 envs: []，但絕不放寬 realms），簡短高頻工作流鐵律可附 proposed_boot_mode: "full"（其餘省略或 "none"）。',
     '3. 若摘要僅為一次性臨時排錯且未推翻既有記憶，輸出 {"suggestions":[]}。',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
@@ -123,7 +122,7 @@ export const zhTWAgentPromptMessages = {
     '只輸出 JSON：{"suggestions":[...]}；若這些要求純屬巧合、僅為一次性具體任務或不值得沉澱為長期規則，輸出 {"suggestions":[]}。所有產出的標題、概要、變更說明與建議理由請使用自然繁體中文。',
     '',
     '決策順序：',
-    '1. 優先檢查下方既有正式記憶是否已涵蓋同類工作流或習慣域：若已存在符合項目，優先輸出 "update"（target_short_ids=["m-已有短ID"]），將重複出現的偏好自然融入其中，嚴禁遺失原有 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置。',
+    '1. 優先檢查下方既有正式記憶是否已涵蓋同類工作流或習慣域：若已存在符合項目，優先輸出 "update"（target_short_ids=["m-已有短ID"]），將重複出現的偏好自然融入其中，嚴禁遺失原有 [[m-xxxxxx]] 雙鏈。',
     '2. 若無符合的既有正式記憶，輸出 "distill_episode" 提煉為一條簡潔常青的新正式記憶：',
     '   - target_short_ids 須列出全部支撐該習慣的來源工作階段摘要短 ID（至少 2 條）；',
     '   - title 簡短穩定（禁日期），summary 寫 1–2 句現行結論，content 提煉清晰可執行的抽象規則與原因（嚴禁寫逐輪過程流水帳），topics 給 1–3 個簡潔小寫標籤；',
@@ -157,7 +156,7 @@ export const zhTWAgentPromptMessages = {
     '   - 僅當正文存在重複標題、冗餘歷史流水帳、變更/遷移過渡語或結構混亂需要改寫時才輸出 content；嚴禁在正文首行重複 # <標題>，建議用清晰的 ## 二級小節組織（如現行設定/規則、關鍵約束與原因）。',
     '   - 必須保留所有仍在生效的設定、連接埠、位址、規則以及「防踩坑原因/禁令（Rationale）」——未來不知道會導致改壞系統的原因絕不能刪！',
     `   - ${EVERGREEN_CONTENT_RULE}須將正文與概要中殘留的已退役元件、已停用舊流程、逐日遷移/排障流水帳及上述遷移過渡語一併剝離，正文與概要只留現行結論，舊方案與變更原因壓縮為簡明條目沉入 archived_notes（保留對應日期）或寫入 change_summary。`,
-    `   - 原文出現的所有 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須 100% 完整保留，嚴禁遺失或改寫格式；新增參照遵循：${BARE_WIKI_LINK_RULE}`,
+    `   - 原文出現的所有 [[m-xxxxxx]] 雙鏈必須 100% 完整保留，嚴禁遺失或改寫格式；新增參照遵循：${BARE_WIKI_LINK_RULE}`,
     '4. topics（可選）：將膨脹、雜亂、同義重複或含路徑/句子的舊主題收斂為 1–5 個粗粒度小寫分類標籤（優先複用下方給出的庫內高頻主題參考，避免新造同義詞；無須改動時可省略該欄位）。',
     '5. disclosure（可選）：對於按需召回（boot_mode=none）或目錄常駐（boot_mode=index）記憶，若目前缺少觸發場景或過於籠統，用 1 句簡明描述「何時需要召回此記憶」（≤120 字）；已有清晰觸發場景或全文常駐（boot_mode=full）記憶可省略或填 null。',
     '6. archived_notes：每條只寫精煉單行（≤200 字），日期已知時填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；無剝離歷史時給 []。',
@@ -186,7 +185,7 @@ export const zhTWAgentPromptMessages = {
     '嚴格規則：',
     '1. old_text 必須逐字複製自下方給出的目標小節原文，且在該小節內唯一出現（必要時多包含相鄰行上下文確保唯一）。',
     `2. new_text 只修訂確實過時的具體陳述，直接用現行事實替換舊表述，保持其餘正常內容與原有格式不變，禁止大幅重寫或擴寫流水帳。${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 change_summary。`,
-    '3. 嚴禁刪除或破壞原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置，嚴禁編造任何密碼、金鑰或權杖。',
+    '3. 嚴禁刪除或破壞原文中的 [[m-xxxxxx]] 雙鏈，嚴禁編造任何密碼、金鑰或權杖。',
     '4. 僅當目標記憶的現行概要也一併過時才填 proposed_summary；概要仍準確時省略或填 null。',
   ].join('\n'),
 
@@ -268,7 +267,7 @@ export const zhTWAgentPromptMessages = {
     '2. old_text 必須逐字複製自對應候選記憶原文，並在目標小節（或無二級小節時的整篇正文）中唯一出現（必要時多帶相鄰行上下文確保唯一）。',
     '3. 當目標記憶包含二級小節且待修改片段位於某個二級小節內時，section_heading 須準確填該二級標題名稱（不含 ##）；若位於導言區或無二級小節則填 null。',
     `4. new_text 只修訂確實衝突的具體規則，保持周圍文字與原有格式不變，禁止整篇重寫。${EVERGREEN_CONTENT_RULE}變更說明與來源依據寫入 change_summary 與 reason（reason 須註明來源工作階段摘要短 ID）。`,
-    '5. 嚴禁刪除或破壞原文中的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置，嚴禁編造任何密碼、API Key 或權杖。',
+    '5. 嚴禁刪除或破壞原文中的 [[m-xxxxxx]] 雙鏈，嚴禁編造任何密碼、API Key 或權杖。',
   ].join('\n'),
   'agent.prompt.directiveConflictSourceHeading':
     '## 新確認的使用者工作流指令（來源工作階段摘要 {shortId}）',
@@ -278,7 +277,7 @@ export const zhTWAgentPromptMessages = {
 
   'agent.prompt.repairSuggestionsFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 物件：{"suggestions":[...]}，沒有建議時輸出 {"suggestions":[]}。`,
   'agent.prompt.repairTidyMissingRefsFeedback':
-    '上次產生的正文遺漏了原文必須保留的參照標記：{refs}。請完整保留所有雙鏈與憑證預留位置並重新輸出單個合法 JSON 物件。',
+    '上次產生的正文遺漏了原文必須保留的參照標記：{refs}。請完整保留所有雙鏈並重新輸出單個合法 JSON 物件。',
   'agent.prompt.repairTidyInvalidFeedback': `${REPAIR_JSON_PREFIX}符合要求的合法 JSON 物件，不要包含任何額外說明。`,
   'agent.prompt.repairReconcileLocateFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 物件：{"conflicts":[...]}，無衝突時輸出 {"conflicts":[]}。`,
   'agent.prompt.repairReconcilePatchFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 物件：{"needed":true,"old_text":"...","new_text":"...","change_summary":"...","reason":"..."} 或 {"needed":false}。`,
@@ -300,7 +299,7 @@ export const zhTWAgentPromptMessages = {
     '  },',
     '  "reason": "簡明繁體中文理由（不超過 150 字）",',
     '  "newEntry": {',
-    '    "title": "簡短標題（不含憑證預留位置）",',
+    '    "title": "簡短標題",',
     '    "disclosure": "可選的觸發場景說明，無則為 null",',
     '    "topics": ["可選主題標籤"],',
     '    "content": "新建記憶正文"',
@@ -316,7 +315,7 @@ export const zhTWAgentPromptMessages = {
     '3. action="create"：所有候選記憶均與隨手記主題無關，或目前無候選記憶。須填寫 newEntry 與 reason，targetShortId 為 null。',
     '4. 僅當 action="create" 時才填寫 newEntry；action 為 "update" 或 "noop" 時將 newEntry 置為 null 即可，不要重複輸出完整新建正文。',
     '5. 若提示中標明了使用者指定目標，必須圍繞該目標產生局部修補或判斷 noop，不要改選其他候選。',
-    '6. 絕不改寫或刪除無關內容；替換片段中原有的 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須原樣保留；嚴禁編造任何密碼、權杖或 API Key。',
+    '6. 絕不改寫或刪除無關內容；替換片段中原有的 [[m-xxxxxx]] 雙鏈必須原樣保留；嚴禁編造任何密碼、權杖或 API Key。',
     '7. targetShortId 必須取自下方候選清單，嚴禁虛構短 ID。',
     `8. patch.text 與 newEntry.content 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
@@ -355,7 +354,7 @@ export const zhTWAgentPromptMessages = {
     '    "text": "要插入、追加或替換後的 Markdown 片段"',
     '  } | null,',
     '  "proposedContent": "當微調涉及正文多處修改或結構調整時提供完整修改後 Markdown 正文，否則為 null",',
-    '  "proposedTitle": "僅當需要修改標題時填寫（≤80字，不含日期與憑證預留位置），不改則為 null",',
+    '  "proposedTitle": "僅當需要修改標題時填寫（≤80字，不含日期），不改則為 null",',
     '  "proposedSummary": "僅當需要修改現行概要時填寫（1–2句，清空則給空字串），不改則為 null",',
     '  "proposedDisclosure": "僅當需要修改觸發場景時填寫（清空則給空字串），不改則為 null",',
     '  "proposedEnvs": ["僅當需要調整環境或主機識別碼時填寫，如 home-24，清空給 []，不改則為 null"],',
@@ -370,7 +369,7 @@ export const zhTWAgentPromptMessages = {
     '1. 優先用局部 patch（insert_under_heading / replace / append）只改命中的段落，不重寫無關內容；若改動跨越多個段落導致單個 replace 難以表達，可省略 patch 並填寫完整 proposedContent。',
     '2. 若使用者只要求調整標題、現行概要、觸發場景或場景標籤（如 envs/projects/realms/runtimes），可將 patch 與 proposedContent 均設為 null，只輸出對應中繼資料欄位。',
     '3. 若目前記憶已經完整滿足微調說明、正文與中繼資料均無須改動，輸出 action="noop"。',
-    '4. 原文中全部 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置必須 100% 原樣保留；嚴禁編造密碼、API Key 或權杖。',
+    '4. 原文中全部 [[m-xxxxxx]] 雙鏈必須 100% 原樣保留；嚴禁編造密碼、API Key 或權杖。',
     '5. 若使用者強調單機/特定主機適用邊界，須在正文與觸發場景/概要中寫清前提，並在 proposedEnvs 中僅標註特定主機識別碼（如 home-24），避免混標泛化的系統標籤（mac/linux/win）。',
     '6. 嚴禁在正文首行重複 # 標題；未提及的中繼資料欄位一律輸出 null。',
     `7. patch.text、proposedContent 與 proposedSummary 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 proposedChangeSummary。`,
@@ -396,7 +395,7 @@ export const zhTWAgentPromptMessages = {
     '',
     '只輸出一個嚴格合法的 JSON 物件，結構如下：',
     '{',
-    '  "proposedTitle": "簡短穩定標題（≤80字，不含日期與憑證預留位置）",',
+    '  "proposedTitle": "簡短穩定標題（≤80字，不含日期）",',
     '  "proposedSummary": "1–2 句現行概要，無須時為 null",',
     '  "proposedContent": "修訂後的完整 Markdown 正文（首行不重複標題）",',
     '  "proposedDisclosure": "觸發場景說明，無須時為 null",',
@@ -412,7 +411,7 @@ export const zhTWAgentPromptMessages = {
     '',
     '強制約束：',
     '1. 只按使用者說明修訂相關部分，保留草稿中其他正確且仍在生效的事實、設定、約束與防踩坑原因。',
-    '2. 必須 100% 完整保留來源/目標記憶中全部 [[m-xxxxxx]] 雙鏈與 {{cred:...}} 憑證預留位置；嚴禁編造任何密碼、API Key 或權杖。',
+    '2. 必須 100% 完整保留來源/目標記憶中全部 [[m-xxxxxx]] 雙鏈；嚴禁編造任何密碼、API Key 或權杖。',
     '3. 嚴格保留適用主機與環境前提：若來源記憶攜帶 device（如 home-24）或正文涉及單機路徑/區域網路主機，禁止將其泛化為全域或整個作業系統規則；使用者要求收緊主機邊界時，須同步在標題、概要、觸發場景、正文與 proposedEnvs 中準確反映（單機隔離時僅標主機識別碼，不要混標泛化的 mac/linux/win）。',
     '4. 嚴禁放寬或越權拓寬場域（proposedRealms）：不得把帶場域限定的記憶改為無場域通用或滲入未授權場域。',
     `5. 標題簡短穩定，不夾帶日期或改動流水帳；首行不重複 # 標題。proposedContent 與 proposedSummary 均須遵守現行狀態規範：${EVERGREEN_CONTENT_RULE}變更過程與原因統一寫入 proposedChangeSummary。`,
@@ -435,7 +434,7 @@ export const zhTWAgentPromptMessages = {
   'agent.prompt.reviseValueKeepBoot': '保持不變',
   'agent.prompt.reviseInstructionHeading': '## 使用者本次修改說明',
   'agent.prompt.reviseDriftedNotice':
-    '注意：關聯記憶在建議產生後已有更新，下方「關聯來源 / 目標記憶上下文」已替換為目前最新版本。請以最新版本正文為準整合修改說明，並完整保留最新版本中新增或原有的全部雙鏈與憑證預留位置。',
+    '注意：關聯記憶在建議產生後已有更新，下方「關聯來源 / 目標記憶上下文」已替換為目前最新版本。請以最新版本正文為準整合修改說明，並完整保留最新版本中新增或原有的全部雙鏈。',
   'agent.prompt.reviseDraftHeading': '## 目前待修訂建議草稿',
   'agent.prompt.reviseSourcesHeading': '## 關聯來源 / 目標記憶上下文',
 } as const satisfies Record<keyof typeof zhCNAgentPromptMessages, string>

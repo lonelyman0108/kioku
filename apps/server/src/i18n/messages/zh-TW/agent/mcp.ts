@@ -68,11 +68,6 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.detail.backlinkLine': '- 反鏈：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目標不存在或已刪除）',
   'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（目前範圍未解析）',
-  'agent.mcp.detail.credRefsHeading': '## 正文參照的憑證預留位置',
-  'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，經 kioku run 注入）',
-  'agent.mcp.detail.credAvailableNoLabel': '可用（經 kioku run 注入）',
-  'agent.mcp.detail.credUnavailable': '不可用或目前金鑰無權存取',
-  'agent.mcp.detail.credLine': '- {token}：{status}',
   'agent.mcp.detail.warningsHeading': '## 結構建議（非阻斷，已儲存）',
 
   'agent.mcp.history.versionNotFound': '{target} 找不到版本 v{version} 的歷史記錄。',
@@ -111,7 +106,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
   'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
   'agent.mcp.cred.tip':
-    '提示：全部欄位值均加密託管，不可透過 MCP 讀取；執行命令時請用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯），記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+    '提示：全部欄位值均加密託管；執行命令時可用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯）。',
 
   'agent.mcp.patch.kind':
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
@@ -145,7 +140,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.search.runtime': '用戶端條件（hybrid 作暫時焦點排序，exact 按用戶端標籤篩選）',
 
   'agent.mcp.tool.get.desc':
-    '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間、雙鏈鄰居與憑證狀態；支援先看大綱或按二級小節直取',
+    '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間與雙鏈鄰居；支援先看大綱或按二級小節直取',
   'agent.mcp.tool.get.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.get.view': '檢視模式：full（預設回傳全文）或 outline（僅回傳概要與二級小節目錄）',
   'agent.mcp.tool.get.section': '僅讀取指定的二級小節（## 標題），適合超長手冊按需擷取',
@@ -170,7 +165,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），憑證用 {{cred:<slug>}} 預留位置',
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），嚴禁寫入明文密碼或金鑰',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
@@ -227,5 +222,5 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出目前存取金鑰允許使用的憑證識別碼、標籤、可用欄位名稱（含明文/機密標註）、允許場域與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
+    '列出目前存取金鑰允許使用的憑證識別碼、標籤、可用欄位名稱（含明文/機密標註）、允許場域與說明（僅中繼資料，絕不回傳任何欄位值）',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

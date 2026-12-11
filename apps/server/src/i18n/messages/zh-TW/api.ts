@@ -267,8 +267,7 @@ export const zhTWApiMessages = {
   'memory.suggestionPatchIntegrityFailed': '套用修補後參照完整性驗證未通過，請忽略或重新整理',
   'memory.suggestionPatchTooLong': '套用修補後正文超過 {max} 字元上限',
   'memory.suggestionRebaseTooLong': '自動合併套用後正文超過 {max} 字元上限',
-  'memory.suggestionRebaseMissingRefs':
-    '自動合併套用後遺漏了新增雙鏈或憑證預留位置，請忽略或重新整理',
+  'memory.suggestionRebaseMissingRefs': '自動合併套用後遺漏了新增雙鏈，請忽略或重新整理',
   'memory.notFoundOrHidden': '找不到該記憶',
   'memory.notFound': '找不到該記憶',
   'memory.versionConflictSave': '版本衝突：目前版本為 {version}，請重新整理後再儲存',
@@ -308,7 +307,6 @@ export const zhTWApiMessages = {
   'memory.mergeEpisodeUnsupported': '工作階段摘要不支援合併重複操作',
   'memory.mergeRealmMismatch': '不同場域的記憶禁止合併，請分別維護',
   'memory.mergeMissingLinksPart': '雙鏈 {items}',
-  'memory.mergeMissingCredsPart': '憑證預留位置 {items}',
   'memory.mergeMissingRefs': '合併後正文遺漏了原有參照（{details}），請編輯補回後再套用',
   'memory.mergeDefaultSummary': '合併重複記憶',
   'memory.mergedIntoSummary': '已合併入 [[{shortId}]]',

@@ -22,9 +22,6 @@ export const zhTWCredentialsMessages = {
   'credentials.action.hide': '隱藏',
   'credentials.action.setDefault': '設為預設',
   'credentials.action.removeField': '移除',
-  'credentials.action.copyPlaceholder': '複製佔位符',
-  'credentials.action.copyPlaceholderTitle': '複製佔位符：{placeholder}',
-  'credentials.action.copyRef': '引用',
   'credentials.action.saveCredential': '儲存憑證',
   'credentials.action.saveChanges': '儲存變更',
 
@@ -40,10 +37,11 @@ export const zhTWCredentialsMessages = {
   'credentials.empty.filteredTitle': '暫無符合的憑證',
   'credentials.empty.filteredDesc': '可調整左側篩選條件或搜尋詞。',
   'credentials.empty.listTitle': '暫無憑證',
-  'credentials.empty.listDesc': '新建憑證後，可在記憶正文插入佔位符，避免明文密碼進入上下文。',
+  'credentials.empty.listDesc':
+    '新建憑證後，可透過命令列按需注入環境變數，避免明文秘密進入對話上下文。',
   'credentials.empty.selectTitle': '選擇或新建一條憑證',
   'credentials.empty.selectDesc':
-    '從左側目錄與清單切換憑證，密碼與權杖加密託管於 Kioku，記憶正文僅寫入佔位符。',
+    '從左側目錄與清單切換憑證，密碼與權杖加密託管於 Kioku，按需注入或檢視。',
   'credentials.notFound.title': '找不到憑證',
   'credentials.notFound.desc': '找不到識別碼為 {slug} 的憑證，可能已刪除或識別碼有誤。',
 
@@ -51,14 +49,8 @@ export const zhTWCredentialsMessages = {
   'credentials.deleteModal.action': '刪除憑證',
   'credentials.deleteModal.consequencePermanent':
     '加密儲存的憑證 {slug} 及其全部欄位將永久刪除，無法恢復。',
-  'credentials.deleteModal.consequenceRefsOne':
-    '目前有 1 條記憶引用了此憑證（{ids}），刪除後這些引用將失效。',
-  'credentials.deleteModal.consequenceRefsMany':
-    '目前有 {count} 條記憶引用了此憑證（{ids}），刪除後這些引用將失效。',
-  'credentials.deleteModal.consequenceRefsMore':
-    '目前有 {count} 條記憶引用了此憑證（{ids} 等），刪除後這些引用將失效。',
   'credentials.deleteModal.consequenceUnresolved':
-    '引用該佔位符的記憶與命令列呼叫將無法再解析到值。',
+    '透過該識別碼取值的命令列呼叫與工具將無法再讀取到值。',
   'credentials.deleteModal.deletedToast': '已刪除憑證 {slug}',
   'credentials.deleteModal.deleteFailed': '刪除失敗',
 
@@ -75,12 +67,7 @@ export const zhTWCredentialsMessages = {
 
   'credentials.field.defaultTag': '預設',
   'credentials.readRail.cliHeading': '命令列注入',
-  'credentials.readRail.placeholderLabel': '記憶佔位符',
   'credentials.readRail.runCommandLabel': '單行注入範例',
-  'credentials.readRail.referencesHeading': '被引用記憶',
-  'credentials.readRail.referencesFailed': '載入引用紀錄失敗，請稍後重試。',
-  'credentials.readRail.refTitleTooltip': '{title}（{shortId}）',
-  'credentials.readRail.referencesEmpty': '暫無活躍記憶引用此憑證。',
   'credentials.readRail.accessHeading': '存取範圍與資訊',
   'credentials.readRail.noKeysCanResolve': '暫無存取金鑰有權解析此憑證',
   'credentials.readRail.oneKeyCanResolve': '1 個存取金鑰有權解析此憑證',
@@ -136,7 +123,7 @@ export const zhTWCredentialsMessages = {
   'credentials.form.nameLabel': '名稱',
   'credentials.form.namePlaceholder': '例如：正式環境主資料庫連線',
   'credentials.form.slugLabel': '識別碼',
-  'credentials.form.slugHelp': '用於 {{cred:識別碼}} 引用，小寫字母、數字與 ._-，建立後不可修改',
+  'credentials.form.slugHelp': '用於命令列注入與介面定位，小寫字母、數字與 ._-，建立後不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途說明',
   'credentials.form.descriptionOptionalLabel': '用途說明（選填）',

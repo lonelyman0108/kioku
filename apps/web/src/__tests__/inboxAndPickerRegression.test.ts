@@ -284,22 +284,18 @@ describe('整理页搜索同步与插入选择器焦点回归', () => {
 
   it('MemoryInsertPickers 仅在选中插入时阻止关闭焦点回跳，Esc 或外部关闭保留默认回焦点', async () => {
     const insertedLinks: string[] = []
-    const insertedCreds: string[] = []
 
     const { setupState } = await mountClientComponent(MemoryInsertPickers, {
       path: '/memories',
       props: {
         onInsertLink: (sid: string) => insertedLinks.push(sid),
-        onInsertCredential: (ph: string) => insertedCreds.push(ph),
       },
     })
 
     const state = setupState as {
       linkPickerOpen: boolean
-      credPickerOpen: boolean
       selectLink: (shortId: string) => void
-      selectCredential: (placeholder: string) => void
-      pickerContentHandlers: (key: 'link' | 'cred') => {
+      pickerContentHandlers: {
         onCloseAutoFocus: (event: Event) => void
       }
     }
@@ -321,7 +317,7 @@ describe('整理页搜索同步与插入选择器焦点回归', () => {
     await nextTick()
     state.selectLink('m-234abc')
     const afterLinkPick = makeEvent()
-    state.pickerContentHandlers('link').onCloseAutoFocus(afterLinkPick)
+    state.pickerContentHandlers.onCloseAutoFocus(afterLinkPick)
     expect(insertedLinks).toEqual(['m-234abc'])
     expect(afterLinkPick.defaultPrevented).toBe(true)
 
@@ -330,16 +326,7 @@ describe('整理页搜索同步与插入选择器焦点回归', () => {
     await nextTick()
     state.linkPickerOpen = false
     const afterLinkDismiss = makeEvent()
-    state.pickerContentHandlers('link').onCloseAutoFocus(afterLinkDismiss)
+    state.pickerContentHandlers.onCloseAutoFocus(afterLinkDismiss)
     expect(afterLinkDismiss.defaultPrevented).toBe(false)
-
-    // 选中凭据插入：关闭弹层时同样阻止焦点回跳
-    state.credPickerOpen = true
-    await nextTick()
-    state.selectCredential('{{cred:openai}}')
-    const afterCredPick = makeEvent()
-    state.pickerContentHandlers('cred').onCloseAutoFocus(afterCredPick)
-    expect(insertedCreds).toEqual(['{{cred:openai}}'])
-    expect(afterCredPick.defaultPrevented).toBe(true)
   })
 })

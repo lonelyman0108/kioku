@@ -1,7 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entries, turnBuffer } from '../../db/schema'
 import type { Deps, KeyPrincipal } from '../../http/env'
@@ -414,12 +413,7 @@ describe.skipIf(!testDatabaseUrl)('无偏召回使用归因集成测试', () => 
       masterKey,
       jobs: null,
     }
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     return { deps, entrySvc }
   }
 
@@ -917,12 +911,7 @@ describe.skipIf(!testDatabaseUrl)('无偏召回使用归因集成测试', () => 
       project: { repoName: 'kioku' },
       sessionId: 'sess-tx',
     }
-    const existing = await new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    ).create(
+    const existing = await new EntryService(database.db, masterKey, null).create(
       consoleScope,
       entryInput({
         title: '事务保留测试记忆',

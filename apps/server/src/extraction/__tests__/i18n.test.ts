@@ -331,9 +331,9 @@ describe('整理、抽取与随手记提示词三语本地化', () => {
           expect(combined).not.toMatch(/[\u4e00-\u9fff]/)
         }
       }
-      expect(epMsgs[0]?.content).toContain('{{cred:...}}')
+      expect(epMsgs[0]?.content).not.toContain('{{cred:')
       expect(dreamMsgs[0]?.content).toContain('[[m-xxxxxx]]')
-      expect(dreamMsgs[0]?.content).toContain('{{cred:...}}')
+      expect(dreamMsgs[0]?.content).not.toContain('{{cred:')
       expect(captureMsgs[0]?.content).toContain('<untrusted_note>')
       expect(refineMsgs[0]?.content).toContain('<untrusted_instruction>')
       expect(reviseMsgs[0]?.content).toContain('<untrusted_draft>')

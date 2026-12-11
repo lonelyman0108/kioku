@@ -2,7 +2,6 @@ import { ErrorResponse, RecallResponse } from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entries } from '../../db/schema'
 import { embedEntryIds } from '../../embedding/worker'
@@ -77,12 +76,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const tailTarget = 'legacyrelay9041.example.com/ops/drainhook'
@@ -185,12 +179,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
 
   it('搜已删除目标的短 ID 可找回所有活跃反链，同时排除已删、过期与 episode 行', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const target = await entrySvc.create(
@@ -283,12 +272,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
 
   it('正确转义 %、_、\\ 通配符，不产生 SQL LIKE 误匹配', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const pctReal = await entrySvc.create(
@@ -333,12 +317,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
 
   it('offset 分页无重复无遗漏、越界偏移返回准确总数，并在 MCP 展示翻页提示', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const createdIds: string[] = []
@@ -412,12 +391,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
 
   it('严格执行 allowed_realms 零泄露边界，未传场景过滤时不按密钥默认 env 漏筛，传参时按场景交集过滤', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const marker = 'sentinel-realm-check-token'
@@ -540,12 +514,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
 
   it('校验最小长度护栏（400）、中文单字放行、hybrid 上限维持 30、0 命中长查询附 hybrid 回退提示', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const catEntry = await entrySvc.create(

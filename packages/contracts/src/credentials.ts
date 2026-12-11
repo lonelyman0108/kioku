@@ -2,14 +2,9 @@ import { z } from 'zod'
 
 import { AllowedRealms } from './auth'
 import { SceneSlugList } from './entries'
-import {
-  CREDENTIAL_FIELD_PATTERN,
-  CREDENTIAL_PLACEHOLDER_PREFIX,
-  CREDENTIAL_SLUG_PATTERN,
-  ShortId,
-} from './links'
 
-export { CREDENTIAL_PLACEHOLDER_PREFIX, CREDENTIAL_SLUG_PATTERN }
+export const CREDENTIAL_SLUG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
+export const CREDENTIAL_FIELD_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
 export const CREDENTIAL_KINDS = ['secret', 'login', 'api', 'database', 'ssh'] as const
 export const CredentialKind = z.enum(CREDENTIAL_KINDS).meta({ id: 'CredentialKind' })
@@ -261,21 +256,6 @@ export const RevealCredentialResponse = z
     '解密响应至少包含 value 或 fields',
   )
 export type RevealCredentialResponse = z.infer<typeof RevealCredentialResponse>
-
-export const CredentialReferenceItem = z.object({
-  id: z.uuid(),
-  shortId: ShortId,
-  title: z.string(),
-  realms: z.array(z.string()),
-  updatedAt: z.string(),
-  fields: z.array(z.string().nullable()),
-})
-export type CredentialReferenceItem = z.infer<typeof CredentialReferenceItem>
-
-export const CredentialReferencesResponse = z.object({
-  items: z.array(CredentialReferenceItem),
-})
-export type CredentialReferencesResponse = z.infer<typeof CredentialReferencesResponse>
 
 // 供 kioku run 一次性原子取值；field 可省以同时兼容 slug 与 slug#field 两种写法
 export const ResolveCredentialRef = z.object({

@@ -66,11 +66,6 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.detail.backlinkLine': '- 反链：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目标不存在或已删除）',
   'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（当前范围未解析）',
-  'agent.mcp.detail.credRefsHeading': '## 正文引用的凭据占位符',
-  'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，经 kioku run 注入）',
-  'agent.mcp.detail.credAvailableNoLabel': '可用（经 kioku run 注入）',
-  'agent.mcp.detail.credUnavailable': '不可用或当前密钥无权访问',
-  'agent.mcp.detail.credLine': '- {token}：{status}',
   'agent.mcp.detail.warningsHeading': '## 结构建议（非阻断，已保存）',
 
   'agent.mcp.history.versionNotFound': '{target} 未找到版本 v{version} 的历史记录。',
@@ -109,7 +104,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.cred.availableFields': '  - 可用字段：{fields}',
   'agent.mcp.cred.defaultField': '  - 默认字段：`{field}`',
   'agent.mcp.cred.tip':
-    '提示：全部字段值均加密托管，不可通过 MCP 读取；执行命令时请用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错），记忆正文只写 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+    '提示：全部字段值均加密托管；执行命令时可用 `kioku run -e VAR=<slug> -- <命令>`（取默认字段）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定字段，不存在的字段将直接报错）。',
 
   'agent.mcp.patch.kind':
     '局部补丁方式：replace（精确替换片段）、insert_under_heading（插入到二级小节末）、append（文末追加）',
@@ -143,7 +138,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.search.runtime': '客户端条件（hybrid 作临时焦点排序，exact 按客户端标签过滤）',
 
   'agent.mcp.tool.get.desc':
-    '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间、双链邻居与凭据状态；支持先看大纲或按二级小节直取',
+    '按短 ID（m-xxxxxx）或精确标题读取记忆正文、现行概要、更新时间与双链邻居；支持先看大纲或按二级小节直取',
   'agent.mcp.tool.get.id': '记忆短 ID（如 m-234abc）或精确标题',
   'agent.mcp.tool.get.view': '视图模式：full（默认返回全文）或 outline（仅返回概要与二级小节目录）',
   'agent.mcp.tool.get.section': '仅读取指定的二级小节（## 标题），适合超长手册按需提取',
@@ -168,7 +163,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多返回条数',
 
   'agent.mcp.tool.create.desc':
-    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化；引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），凭据用 {{cred:<slug>}} 占位符',
+    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化；引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），严禁写入明文密码或密钥',
   'agent.mcp.tool.create.title':
     '简短稳定的主题名（建议 ≤24 字，上限 80 字），严禁写入日期或变更日志',
   'agent.mcp.tool.create.summary': '1–2 句现行结论摘要（≤300 字），供启动加载目录与检索速览',
@@ -225,5 +220,5 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出当前访问密钥允许使用的凭据标识、标签、可用字段名（含明文/机密标注）、允许场域与说明（仅元数据，绝不返回任何字段值）；正文引用支持 {{cred:<slug>}} 与 {{cred:<slug>#<field>}}',
+    '列出当前访问密钥允许使用的凭据标识、标签、可用字段名（含明文/机密标注）、允许场域与说明（仅元数据，绝不返回任何字段值）',
 } as const

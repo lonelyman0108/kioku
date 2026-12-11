@@ -9,7 +9,6 @@ import {
   type ApiKeyView,
   type CredentialFieldMeta,
   type CredentialMeta,
-  type CredentialReferenceItem,
   type UpdateCredentialRequest,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
@@ -25,7 +24,6 @@ import {
   buildCredentialUpdateFields,
   canKeyAccessCredential,
   deriveCredentialSlug,
-  formatCredentialPlaceholder,
   resolveVisibleCreateProblem,
   sameCredentialRealms,
   sameCredentialTags,
@@ -34,7 +32,6 @@ import {
 } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
-import { placeholderOf } from '../placeholders'
 import { formatRelative, formatTime } from '../time'
 import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
 import CredentialReadRail from './CredentialReadRail.vue'
@@ -55,12 +52,9 @@ const props = withDefaults(
     knownRealms: readonly string[]
     knownTags?: readonly string[]
     apiKeys: readonly ApiKeyView[]
-    references: readonly CredentialReferenceItem[]
-    referencesLoading?: boolean
-    referencesError?: boolean
     showBack?: boolean
   }>(),
-  { knownTags: () => [], referencesLoading: false, referencesError: false, showBack: false },
+  { knownTags: () => [], showBack: false },
 )
 
 const emit = defineEmits<{
@@ -248,28 +242,14 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   }
 }
 
-const copyPlaceholderTitle = (cred: CredentialMeta, fieldName?: string) =>
-  ct('action.copyPlaceholderTitle', {
-    placeholder: fieldName
-      ? formatCredentialPlaceholder(cred, fieldName)
-      : placeholderOf(cred.slug),
-  })
-
 const readRailProps = computed(() => ({
   credential: props.credential!,
-  references: props.references,
-  referencesLoading: props.referencesLoading,
-  referencesError: props.referencesError,
   apiKeys: props.apiKeys,
 }))
 
 function isFieldMultiline(field: CredentialFieldMeta): boolean {
   const val = revealedValues.value[field.name] ?? ''
   return Boolean(field.multiline) || val.includes('\n')
-}
-
-function copyFieldRef(fieldName: string) {
-  if (props.credential) void copy(formatCredentialPlaceholder(props.credential, fieldName))
 }
 
 // ---- 新建 / 编辑 KV 凭据表单 ----
@@ -774,17 +754,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
       <div v-if="mode === 'read' && credential" class="mobile-bar-actions">
         <UButton
           size="xs"
-          color="neutral"
-          variant="outline"
-          :icon="icons.copy"
-          :title="copyPlaceholderTitle(credential)"
-          class="shrink-0 whitespace-nowrap"
-          @click="copy(placeholderOf(credential.slug))"
-        >
-          {{ ct('action.copyPlaceholder') }}
-        </UButton>
-        <UButton
-          size="xs"
           :icon="icons.edit"
           :disabled="!hasMasterKey"
           class="shrink-0 whitespace-nowrap"
@@ -871,15 +840,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               @click="emit('enterEdit')"
             >
               {{ ct('action.edit') }}
-            </UButton>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.copy"
-              @click="copy(placeholderOf(credential.slug))"
-            >
-              {{ ct('action.copyPlaceholder') }}
             </UButton>
             <UButton
               size="sm"
@@ -983,17 +943,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                       @click="copyFieldValue(field)"
                     >
                       {{ t('common.copy') }}
-                    </UButton>
-                    <UButton
-                      v-if="hasMultipleFields"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :icon="icons.linkChain"
-                      :title="copyPlaceholderTitle(credential, field.name)"
-                      @click="copyFieldRef(field.name)"
-                    >
-                      {{ ct('action.copyRef') }}
                     </UButton>
                   </div>
                 </div>

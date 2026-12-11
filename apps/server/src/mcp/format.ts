@@ -91,7 +91,7 @@ export function formatEntryDetail(
   options: FormatEntryDetailOptions = {},
 ): string {
   const locale = options.locale ?? DEFAULT_LOCALE
-  const { entry, outboundLinks, backlinks, credentialRefs, recentHistory, warnings } = detail
+  const { entry, outboundLinks, backlinks, recentHistory, warnings } = detail
   const updatedDate = entry.updatedAt.slice(0, 10)
   const verifiedPart = entry.verifiedAt
     ? t(locale, 'agent.mcp.detail.verifiedPart', { date: entry.verifiedAt.slice(0, 10) })
@@ -257,19 +257,6 @@ export function formatEntryDetail(
       : 'agent.mcp.detail.unresolvedLineFull'
     for (const shortId of unresolvedLinks) {
       lines.push(t(locale, unresolvedKey, { shortId }))
-    }
-  }
-
-  if (credentialRefs.length) {
-    lines.push('', t(locale, 'agent.mcp.detail.credRefsHeading'))
-    for (const ref of credentialRefs) {
-      const token = ref.field ? `{{cred:${ref.slug}#${ref.field}}}` : `{{cred:${ref.slug}}}`
-      const status = ref.available
-        ? ref.label
-          ? t(locale, 'agent.mcp.detail.credAvailableWithLabel', { label: inlineText(ref.label) })
-          : t(locale, 'agent.mcp.detail.credAvailableNoLabel')
-        : t(locale, 'agent.mcp.detail.credUnavailable')
-      lines.push(t(locale, 'agent.mcp.detail.credLine', { token, status }))
     }
   }
 

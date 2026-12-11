@@ -82,10 +82,6 @@ export const enCommonHelpersMessages = {
   'taskCenter.backfill.updated': 'Updated {count} embeddings',
   'taskCenter.backfill.upToDate': 'Embeddings are up to date',
 
-  'markdown.credTitle': 'Credential: {label}',
-  'markdown.credAria': 'Credential {display}',
-  'markdown.credMissingTitle': 'Missing credential or field; create in Credentials',
-  'markdown.credMissingAria': 'Create missing credential {display}',
   'markdown.wikiLinkTitle': '{title} ({shortId})',
 
   'modelUsageHelper.sameAsInput': 'Same as input',

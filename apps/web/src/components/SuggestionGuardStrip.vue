@@ -11,9 +11,7 @@ withDefaults(
     hasSecretWarning?: boolean
     integrityMessage: string
     showLinksMetric: boolean
-    showCredsMetric: boolean
     linksText: string
-    credsText: string
     lengthText: string
     nonContentImpactNote?: string | null
     isMarkStale?: boolean
@@ -51,7 +49,6 @@ withDefaults(
       <span>{{ integrityMessage }}</span>
     </span>
     <span v-if="showLinksMetric" class="guard-meta">{{ linksText }}</span>
-    <span v-if="showCredsMetric" class="guard-meta">{{ credsText }}</span>
     <span v-if="lengthText" class="guard-meta">{{ lengthText }}</span>
   </div>
   <div

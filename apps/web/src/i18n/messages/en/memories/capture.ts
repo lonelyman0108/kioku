@@ -11,7 +11,6 @@ export const enMemoriesCaptureMessages = {
   'memories.capture.listSep': ', ',
   'memories.capture.warnSep': '; ',
   'memories.capture.missingLinks': 'Missing links: {list}',
-  'memories.capture.missingCreds': 'Missing credential placeholders: {list}',
   'memories.capture.severeShrink': 'Content shortened significantly',
   'memories.capture.integrityFallback':
     'Reference integrity issue detected. Review changes or switch to appending at the end.',
@@ -86,9 +85,8 @@ export const enMemoriesCaptureMessages = {
   'memories.capture.newMemory': 'New memory',
   'memories.capture.originalContentHeading': 'Original content',
   'memories.capture.insertPositionLabel': 'Insert position',
-  'memories.capture.guardIntact': 'Links and credential references intact',
+  'memories.capture.guardIntact': 'Wiki-links intact',
   'memories.capture.guardLinks': 'Links {before} → {after}',
-  'memories.capture.guardCreds': 'Credential placeholders {before} → {after}',
   'memories.capture.adoptMetaChanges': 'Apply metadata changes ({count})',
   'memories.capture.editMeta': 'Edit metadata',
   'memories.capture.doneEditMeta': 'Done',
