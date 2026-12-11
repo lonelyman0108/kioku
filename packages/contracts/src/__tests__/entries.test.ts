@@ -41,7 +41,7 @@ import {
 } from '../entries'
 
 describe('entries contracts', () => {
-  it('extracts first markdown heading outside code fences and rejects credential placeholders', () => {
+  it('extracts first markdown heading outside code fences', () => {
     const body = [
       '```markdown',
       '# 围栏里的标题应跳过',
@@ -51,7 +51,6 @@ describe('entries contracts', () => {
       '正文内容',
     ].join('\n')
     expect(firstMarkdownHeading(body)).toBe('真正的标题')
-    expect(firstMarkdownHeading('# 包含 {{cred:secret}} 的标题')).toBeNull()
     expect(deriveEntryTitle(undefined, body, 'm-234abc')).toBe('真正的标题')
     expect(deriveEntryTitle('显式标题', body, 'm-234abc')).toBe('显式标题')
     expect(deriveEntryTitle(undefined, '纯正文无标题', 'm-234abc')).toBe('m-234abc')
@@ -175,19 +174,15 @@ describe('entries contracts', () => {
       linksBefore: 1,
       linksAfter: 1,
       missingLinks: [],
-      credsBefore: 1,
-      credsAfter: 1,
-      missingCreds: [],
       severeShrink: false,
     })
 
     const brokenIntegrity = checkCaptureIntegrity(doc, '## 提交规范\n- 只剩一行')
     expect(brokenIntegrity.intact).toBe(false)
     expect(brokenIntegrity.missingLinks).toEqual(['m-234abc'])
-    expect(brokenIntegrity.missingCreds).toEqual(['dev-token'])
   })
 
-  it('handles CRLF, duplicate headings, zero-diff replace, overflow, aliased links, field creds and shrink checks', () => {
+  it('handles CRLF, duplicate headings, zero-diff replace, overflow, aliased links and shrink checks', () => {
     expect(RestoreEntryRequest.parse({ version: 2, expectedVersion: 3 })).toEqual({
       version: 2,
       expectedVersion: 3,
@@ -241,13 +236,8 @@ describe('entries contracts', () => {
     })
     expect(overflow).toMatchObject({ ok: false, overflow: true })
 
-    const richBefore = `${'说明文字'.repeat(60)}\n参考 [[m-234abc|部署文档]] 与 {{cred:db-main#password}}`
-    const droppedField = `${'说明文字'.repeat(60)}\n参考 [[m-234abc|部署文档]] 与 {{cred:db-main}}`
-    const fieldCheck = checkCaptureIntegrity(richBefore, droppedField)
-    expect(fieldCheck.intact).toBe(false)
-    expect(fieldCheck.missingCreds).toEqual(['db-main#password'])
-
-    const shrunk = checkCaptureIntegrity(richBefore, '参考 [[m-234abc]] {{cred:db-main#password}}')
+    const richBefore = `${'说明文字'.repeat(60)}\n参考 [[m-234abc|部署文档]]`
+    const shrunk = checkCaptureIntegrity(richBefore, '参考 [[m-234abc]]')
     expect(shrunk.severeShrink).toBe(true)
     expect(shrunk.intact).toBe(false)
 
@@ -270,29 +260,24 @@ describe('entries contracts', () => {
       checkCaptureIntegrity(mixedBefore, dropBoth, { liveShortIds: new Set(['m-234abc']) }),
     ).toMatchObject({ intact: false, missingLinks: ['m-234abc'] })
 
-    // 合并双链并集共享校验：自动忽略互相引用，仅豁免已死外链，存活外链与凭据仍强校验
+    // 合并双链并集共享校验：自动忽略互相引用，仅豁免已死外链，存活外链仍强校验
     const mergeSources = [
-      { shortId: 'm-456cde', content: '互链 [[m-567def]] 与活链 [[m-234abc]] {{cred:ops-key}}' },
+      { shortId: 'm-456cde', content: '互链 [[m-567def]] 与活链 [[m-234abc]]' },
       { shortId: 'm-567def', content: '互链 [[m-456cde]] 与死链 [[m-345bcd]]' },
     ]
-    const mergeCleanAfter = '合并后保留活链 [[m-234abc]] 与凭据 {{cred:ops-key}}'
+    const mergeCleanAfter = '合并后保留活链 [[m-234abc]]'
     expect(
       checkMergeCaptureIntegrity(mergeSources, mergeSources[0]!.content, mergeCleanAfter, {
         liveShortIds: new Set(['m-234abc']),
       }),
-    ).toMatchObject({ intact: true, missingLinks: [], missingCreds: [] })
+    ).toMatchObject({ intact: true, missingLinks: [] })
     expect(
       checkMergeCaptureIntegrity(mergeSources, mergeSources[0]!.content, mergeCleanAfter),
     ).toMatchObject({ intact: false, missingLinks: ['m-345bcd'] })
     expect(
-      checkMergeCaptureIntegrity(
-        mergeSources,
-        mergeSources[0]!.content,
-        '仅保留 {{cred:ops-key}}',
-        {
-          deadShortIds: new Set(['m-345bcd']),
-        },
-      ),
+      checkMergeCaptureIntegrity(mergeSources, mergeSources[0]!.content, '已清空全部链接', {
+        deadShortIds: new Set(['m-345bcd']),
+      }),
     ).toMatchObject({ intact: false, missingLinks: ['m-234abc'] })
   })
 
@@ -335,7 +320,7 @@ describe('entries contracts', () => {
     })
     expect(patchedWithHashes.ok).toBe(true)
 
-    // EntrySummary 允许从多行输入框粘贴换行并自动折叠为空格，仍拦截控制字符与凭据占位符
+    // EntrySummary 允许从多行输入框粘贴换行并自动折叠为空格，仍拦截控制字符
     const multiLineCreated = CreateEntryRequest.parse({
       title: '概要换行测试',
       summary: '第一行结论\n第二行补充',
@@ -366,14 +351,14 @@ describe('entries contracts', () => {
     ).toBe(true)
   })
 
-  it('serializes and parses structured episode signals within disclosure limits and strips credentials', () => {
+  it('serializes and parses structured episode signals within disclosure limits', () => {
     const encoded = serializeEpisodeSignals({
       directives: [
         '按职责拆分 PR；合并后清理分支',
         '避免 | 管道符干扰',
         '按职责拆分 PR；合并后清理分支',
       ],
-      facts: ['本地测试库端口 55432', '不要泄露 {{cred:prod-db}} 占位符'],
+      facts: ['本地测试库端口 55432', '服务日志目录 /var/log/app'],
     })
     expect(encoded).toBeTruthy()
     expect(encoded!.length).toBeLessThanOrEqual(DISCLOSURE_MAX)
@@ -382,7 +367,7 @@ describe('entries contracts', () => {
 
     const decoded = parseEpisodeSignals(encoded)
     expect(decoded.directives).toEqual(['按职责拆分 PR，合并后清理分支', '避免 ， 管道符干扰'])
-    expect(decoded.facts).toEqual(['本地测试库端口 55432', '不要泄露 占位符'])
+    expect(decoded.facts).toEqual(['本地测试库端口 55432', '服务日志目录 /var/log/app'])
 
     expect(serializeEpisodeSignals({ directives: [], facts: [] })).toBeNull()
     expect(hasEpisodeSignals(null)).toBe(false)

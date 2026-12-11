@@ -14,13 +14,15 @@ import { generateApiKey } from '../auth/keys'
 import { hashPassword } from '../auth/password'
 import { createSession, SESSION_COOKIE } from '../auth/session'
 import { resetLoginLimitsForTest } from '../auth/rateLimit'
+import { resetRevealRateLimitForTest } from '../credential/revealRateLimit'
+import { resetSecretScrubberForTest } from '../credential/secretScrubber'
 import type { Keyring, MasterKey } from '../crypto/keyring'
 import { connect, type Database, type Db, type Tx } from '../db/client'
 import { runMigrations } from '../db/migrate'
 import { accounts, apiKeys } from '../db/schema'
 import { clearAllPendingRecalledShortIdsForTest } from '../extraction/recallAttribution'
 import { resetRecentTurnHashCacheForTest } from '../extraction/rollingEpisode'
-import type { Deps } from '../http/env'
+import type { Deps, KeyPrincipal } from '../http/env'
 import { createLogger } from '../http/logger'
 import { loadModelCatalog, saveModelCatalog } from '../models/store'
 import { testWorkers, workerDatabaseUrl } from './workers'
@@ -46,6 +48,8 @@ export async function openTestDatabase(): Promise<Database> {
 
 export async function resetDatabase(database: Database): Promise<void> {
   resetLoginLimitsForTest()
+  resetRevealRateLimitForTest()
+  resetSecretScrubberForTest()
   resetRecentTurnHashCacheForTest()
   clearAllPendingRecalledShortIdsForTest()
   await database.db.execute(
@@ -70,6 +74,22 @@ export async function createOwnerSession(
   return { accountId: account!.id, cookie: `${SESSION_COOKIE}=${token}` }
 }
 
+export function makeTestKeyPrincipal(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
+  return {
+    kind: 'key',
+    keyId: overrides.keyId ?? '00000000-0000-4000-8000-000000000001',
+    name: overrides.name ?? 'Test Terminal',
+    prefix: overrides.prefix ?? 'kioku_test01',
+    runtimeFamily: overrides.runtimeFamily ?? 'claudecode',
+    envs: overrides.envs ?? [],
+    allowedRealms: overrides.allowedRealms !== undefined ? overrides.allowedRealms : null,
+    focusRealms: overrides.focusRealms !== undefined ? overrides.focusRealms : null,
+    canWrite: overrides.canWrite ?? true,
+    canResolveCredentials: overrides.canResolveCredentials ?? false,
+    canRevealCredentials: overrides.canRevealCredentials ?? false,
+  }
+}
+
 export async function issueTestApiKey(
   database: Database,
   options: {
@@ -80,6 +100,7 @@ export async function issueTestApiKey(
     focusRealms?: string[] | null
     canWrite?: boolean
     canResolveCredentials?: boolean
+    canRevealCredentials?: boolean
   } = {},
 ): Promise<{ id: string; key: string; prefix: string }> {
   const generated = generateApiKey()
@@ -95,6 +116,7 @@ export async function issueTestApiKey(
       focusRealms: options.focusRealms ?? null,
       canWrite: options.canWrite ?? true,
       canResolveCredentials: options.canResolveCredentials ?? false,
+      canRevealCredentials: options.canRevealCredentials ?? false,
     })
     .returning()
   return { id: row!.id, key: generated.plaintext, prefix: generated.prefix }

@@ -2,7 +2,6 @@ import { EntryDetailResponse, EntryListResponse, EntryView } from '@kioku/contra
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, EMBEDDING_DIMENSIONS, entries, entryEmbeddings } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -36,8 +35,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     // 1. 两条有效未整理摘要、一条有效已整理摘要
     const uncheckedA = await entrySvc.writeEpisode({
@@ -230,8 +228,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const ep = await entrySvc.writeEpisode({
       title: '待标记会话摘要',
@@ -382,6 +379,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
           focusRealms: null,
           canWrite: true,
           canResolveCredentials: false,
+          canRevealCredentials: false,
         },
         formal.shortId,
       ),

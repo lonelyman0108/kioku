@@ -26,12 +26,10 @@ describe('llmJson 提取与模型输出净化工具', () => {
     expect(extractLlmJsonObject(raw)).toEqual({ action: 'update', count: 2 })
   })
 
-  it('sanitizeLlmPlainText 剔除凭据占位符与控制字符并支持 stripAngles', () => {
-    expect(sanitizeLlmPlainText('标题 {{cred:db}} \u0000 <b>ok</b>', 80)).toBe('标题 <b>ok</b>')
-    expect(sanitizeLlmPlainText('标题 {{cred:db}} <b>ok</b>', 80, { stripAngles: true })).toBe(
-      '标题 bok/b',
-    )
-    expect(sanitizeLlmPlainText('{{CRE<>D:prod-db}}', 80, { stripAngles: true })).toBeNull()
+  it('sanitizeLlmPlainText 剔除控制字符并支持 stripAngles', () => {
+    expect(sanitizeLlmPlainText('标题 \u0000 <b>ok</b>', 80)).toBe('标题 <b>ok</b>')
+    expect(sanitizeLlmPlainText('标题 <b>ok</b>', 80, { stripAngles: true })).toBe('标题 bok/b')
+    expect(sanitizeLlmPlainText('<>', 80, { stripAngles: true })).toBeNull()
     expect(sanitizeLlmPlainText(123, 80)).toBeNull()
   })
 

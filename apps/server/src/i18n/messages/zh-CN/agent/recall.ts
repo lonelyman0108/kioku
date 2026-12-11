@@ -5,14 +5,16 @@ export const zhCNAgentRecallMessages = {
   ].join('\n'),
   'agent.recall.guidanceWrite': [
     '- 主动记与边界：跨会话偏好、纠正或踩坑当场 kioku_create/kioku_update；只维护现行状态，禁过渡语；单机专属配置写适用机器和前提，避免泛化为全局规则。',
-    '- 主对话纠偏与双链：先 kioku_get 再 kioku_update（优先 patch），变更只写 change_summary，历史查 kioku_history；引用写裸 [[m-xxxxxx]]（自动解标题，勿抄标题到 |...，仅补语境写 |语境）。',
+    '- 主对话纠偏与双链：先 kioku_get 再 kioku_update（优先 patch），变更只写 change_summary，历史查 kioku_history；引用写裸 [[m-xxxxxx]]（自动解标题，勿抄标题，仅补语境用 |语境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
-    '- 凭据：禁明文写秘密；kioku_list_credentials 查标识，正文 {{cred:<标识>}}，`kioku run -e VAR=<标识> -- <命令>` 注入。',
+    '- 凭据：禁明文写秘密（仅记地址/端口/角色）；存 kioku_save_credential（.env 先问），查 kioku_list_credentials。',
+  'agent.recall.guidanceCredentialsReadOnly':
+    '- 凭据：查 kioku_list_credentials（优先单传 url/query，未中空参全列）。',
+  'agent.recall.guidanceCredentialsCli': '用 `kioku run -e VAR=<标识> -- <命令>`。',
+  'agent.recall.guidanceCredentialsReveal': '网页登录用 kioku_reveal_credential（勿复述）。',
   'agent.recall.guidanceNoPlaintextSecret': '- 秘密安全：禁在记忆中明文写入密码、令牌或密钥。',
   'agent.recall.guidanceReadHistory': '- 查历史：查看记忆的变更记录或历史版本用 kioku_history。',
-  'agent.recall.guidanceCredentialsReadOnly':
-    '- 凭据：kioku_list_credentials 查标识，`kioku run -e VAR=<标识> -- <命令>` 注入。',
 
   'agent.recall.bootPriorityBanner':
     '> 按场景优先级从高到低排列：若更具体的项目、环境或场域约定与后文更通用规则冲突，以更具体场景为准。',

@@ -814,10 +814,7 @@ const editValidationProblem = computed(() => {
 })
 
 const hasLostRefs = computed(() =>
-  Boolean(
-    integrity.value &&
-    (integrity.value.missingLinks.length > 0 || integrity.value.missingCreds.length > 0),
-  ),
+  Boolean(integrity.value && integrity.value.missingLinks.length > 0),
 )
 
 const isGuardNormal = computed(() =>
@@ -850,25 +847,13 @@ const showLinksMetric = computed(() =>
   ),
 )
 
-const showCredsMetric = computed(() =>
-  Boolean(
-    integrity.value &&
-    (!isGuardNormal.value || integrity.value.credsBefore > 0 || integrity.value.credsAfter > 0),
-  ),
-)
-
 const integrityMessage = computed(() => {
   const check = integrity.value
   if (!check) return null
   const sep = t('organize.card.listSep')
-  const missing: string[] = []
   if (check.missingLinks.length) {
-    missing.push(t('organize.card.integrityMissingLinks', { links: check.missingLinks.join(sep) }))
+    return t('organize.card.integrityMissingLinks', { links: check.missingLinks.join(sep) })
   }
-  if (check.missingCreds.length) {
-    missing.push(t('organize.card.integrityMissingCreds', { creds: check.missingCreds.join(sep) }))
-  }
-  if (missing.length) return missing.join(t('organize.card.clauseSep'))
   if (check.severeShrink) {
     return isTidy.value
       ? t('organize.card.integritySevereShrinkTidy')
@@ -1234,9 +1219,6 @@ const vt = computed(() => {
     links: check
       ? t('organize.card.guardLinks', { before: check.linksBefore, after: check.linksAfter })
       : '',
-    creds: check
-      ? t('organize.card.guardCreds', { before: check.credsBefore, after: check.credsAfter })
-      : '',
     len: delta
       ? t('organize.card.guardLength', {
           before: fmtNum(delta.before),
@@ -1303,9 +1285,7 @@ const guardStripProps = computed(() => ({
   hasSecretWarning: hasActiveSecretWarning.value,
   integrityMessage: integrityMessage.value ?? '',
   showLinksMetric: showLinksMetric.value,
-  showCredsMetric: showCredsMetric.value,
   linksText: vt.value.links,
-  credsText: vt.value.creds,
   lengthText: lengthDelta.value ? vt.value.len : '',
 }))
 

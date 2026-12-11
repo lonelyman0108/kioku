@@ -250,20 +250,15 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
         intact: true,
         linksBefore: 1,
         linksAfter: 1,
-        credsBefore: 0,
-        credsAfter: 0,
         missingLinks: [],
-        missingCreds: [],
         severeShrink: false,
       },
       hasLostRefs: false,
       isTidy: false,
       hasSecretWarning: false,
-      integrityMessage: '双链与凭据引用完整',
+      integrityMessage: '双链引用完整',
       showLinksMetric: true,
-      showCredsMetric: false,
       linksText: '双链 1 → 1',
-      credsText: '',
       lengthText: '',
     })
     expect(cleanGuardHtml).toContain('is-ok')
@@ -273,28 +268,23 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
         intact: true,
         linksBefore: 1,
         linksAfter: 1,
-        credsBefore: 0,
-        credsAfter: 0,
         missingLinks: [],
-        missingCreds: [],
         severeShrink: false,
       },
       hasLostRefs: false,
       isTidy: false,
       hasSecretWarning: true,
-      integrityMessage: '双链与凭据引用完整',
+      integrityMessage: '双链引用完整',
       showLinksMetric: true,
-      showCredsMetric: false,
       linksText: '双链 1 → 1',
-      credsText: '',
       lengthText: '',
     })
-    expect(secretGuardHtml).toContain('双链与凭据引用完整')
+    expect(secretGuardHtml).toContain('双链引用完整')
     expect(secretGuardHtml).not.toContain('is-ok')
 
     const inPlaceNoticeHtml = await renderSsr(SuggestionSecretNotice, {
       warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
-      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
       baseShortId: 'm-4k9x2p',
       isDistillEpisode: false,
       canOpenEditor: true,
@@ -305,7 +295,7 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
 
     const fallbackNoticeHtml = await renderSsr(SuggestionSecretNotice, {
       warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
-      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并用占位符替换。',
+      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
       baseShortId: 'm-4k9x2p',
       isDistillEpisode: false,
       canOpenEditor: false,

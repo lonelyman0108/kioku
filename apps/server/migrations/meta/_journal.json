@@ -92,6 +92,20 @@
       "when": 1797200000000,
       "tag": "0012_dream_suggestion_priority",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0013_credential_index_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0014_api_key_reveal_permission",
+      "breakpoints": true
     }
   ]
 }

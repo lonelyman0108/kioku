@@ -1,5 +1,4 @@
-const EPISODE_NO_SECRET_RULE =
-  '- 不要编造内容，不要写入明文密码、API Key 或令牌；summary 中的 {{cred:...}} 占位符原样保留。'
+const EPISODE_NO_SECRET_RULE = '- 不要编造内容，不要写入明文密码、API Key 或令牌。'
 const EPISODE_SINGLE_HOST_RULE =
   '- 涉及单机配置、本机路径、端口、局域网 IP、硬件差异或特定机器开关时，必须在 title、summary 与 facts 中明确注明适用设备、主机或前提条件，不得泛化为通用系统或全局配置。'
 const DREAM_SINGLE_HOST_RULE =
@@ -71,7 +70,7 @@ export const zhCNAgentPromptMessages = {
     `- ${DREAM_SINGLE_HOST_RULE}`,
     '- 合并必须克制：只合并真正重复或高度重叠的记忆；互补主题页优先用 link_entries 建双链而非硬揉成大汇总页。',
     `- 标题必须简短稳定，不夹带日期、版本号或改动日志；不在首行重复标题。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
-    '- 严禁编造任何密码、API Key 或令牌；原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 占位符必须完整保留。',
+    '- 严禁编造任何密码、API Key 或令牌；原文中的 [[m-xxxxxx]] 双链必须完整保留。',
     `- ${BARE_WIKI_LINK_RULE}`,
     '- target_short_ids 与 links[].target_short_id 必须全部取自下方提供的列表。',
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在 distill_episode 明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（update/merge_duplicates 传 [] 无效，realms 严禁放宽）。',
@@ -86,9 +85,9 @@ export const zhCNAgentPromptMessages = {
     '只输出 JSON：{"suggestions":[...]}，若各自独立清晰且无需调整则输出 {"suggestions":[]}。',
     '',
     '允许输出的 kind：',
-    '- "merge_duplicates"：仅当 2 条及以上记忆表述同一主题、内容高度重叠且 realms 一致、未被截断时才合并；须给 target_short_ids、keep_short_id、title、summary、content、change_summary、reason，推荐同时将 topics 收敛为 1–5 个核心分类标签，且必须完整保留全部被合并记忆中的外部 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符。',
+    '- "merge_duplicates"：仅当 2 条及以上记忆表述同一主题、内容高度重叠且 realms 一致、未被截断时才合并；须给 target_short_ids、keep_short_id、title、summary、content、change_summary、reason，推荐同时将 topics 收敛为 1–5 个核心分类标签，且必须完整保留全部被合并记忆中的外部 [[m-xxxxxx]] 双链。',
     '- "link_entries"：若记忆属于互补的独立主题页（例如架构与排错、服务端与客户端），绝不硬揉合并，而是输出 link_entries 建议（target_short_ids=[1条]、links=[{target_short_id, relation, anchor_heading?, reason}]、reason）。',
-    '- "update"：若一条较新记忆明确推翻或修正了另一条的旧配置/旧路径，对旧记忆输出 update（须填 source_short_id 标明事实来源短 ID，并保留所有原有双链与凭据占位符）。',
+    '- "update"：若一条较新记忆明确推翻或修正了另一条的旧配置/旧路径，对旧记忆输出 update（须填 source_short_id 标明事实来源短 ID，并保留所有原有双链）。',
     '- "mark_stale"：若某条已完全被另一条替代且无独立价值，输出 mark_stale。',
     '',
     `反膨胀守卫：合并或更新后的正文应提炼抽象规则、决策结论与防踩坑依据，去掉重复段落，不得无故拉长或引入日志流水。${EVERGREEN_CONTENT_RULE}${BARE_WIKI_LINK_RULE}变更过程与原因统一写入 change_summary。${OMIT_UNCHANGED_SCOPE_RULE}`,
@@ -108,7 +107,7 @@ export const zhCNAgentPromptMessages = {
 
   'agent.prompt.episodeReconcileSystem': [
     '你是 Kioku 会话摘要对账助手。给定一条近期会话摘要（episode）以及最相关的既有正式记忆（优先含常驻记忆），请判断：',
-    '1. 会话中的新结论是否推翻、修正或补充了某条既有正式记忆？若是，优先输出 "update" 更新该既有记忆（须填 source_short_id 标明触发更新的摘要短 ID），严禁丢失原有双链与 {{cred:...}} 凭据占位符。',
+    '1. 会话中的新结论是否推翻、修正或补充了某条既有正式记忆？若是，优先输出 "update" 更新该既有记忆（须填 source_short_id 标明触发更新的摘要短 ID），严禁丢失原有双链。',
     '2. 若摘要包含值得长期沉淀的独立经验且不应揉进任何已有记忆，则输出 "distill_episode" 提炼为新正式记忆；跨项目通用规则可显式传 projects: []（跨环境可传 envs: []，但绝不放宽 realms），简短高频工作流铁律可附 proposed_boot_mode: "full"（其余省略或 "none"）。',
     '3. 若摘要仅为一次性临时排错且未推翻既有记忆，输出 {"suggestions":[]}。',
     `4. ${DREAM_SINGLE_HOST_RULE}`,
@@ -121,7 +120,7 @@ export const zhCNAgentPromptMessages = {
     '只输出 JSON：{"suggestions":[...]}；若这些要求纯属巧合、仅为一次性具体任务或不值得沉淀为长期规则，输出 {"suggestions":[]}。',
     '',
     '决策顺序：',
-    '1. 优先检查下方既有正式记忆是否已覆盖同类工作流或习惯域：若已存在匹配记忆，优先输出 "update"（target_short_ids=["m-已有短ID"]），将重复出现的偏好自然融入其中，严禁丢失原有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符。',
+    '1. 优先检查下方既有正式记忆是否已覆盖同类工作流或习惯域：若已存在匹配记忆，优先输出 "update"（target_short_ids=["m-已有短ID"]），将重复出现的偏好自然融入其中，严禁丢失原有 [[m-xxxxxx]] 双链。',
     '2. 若无匹配的既有正式记忆，输出 "distill_episode" 提炼为一条简洁常青的新正式记忆：',
     '   - target_short_ids 须列出全部支撑该习惯的源会话摘要短 ID（至少 2 条）；',
     '   - title 简短稳定（禁日期），summary 写 1–2 句现行结论，content 提炼清晰可执行的抽象规则与原因（严禁写逐轮过程流水账），topics 给 1–3 个简洁小写标签；',
@@ -155,7 +154,7 @@ export const zhCNAgentPromptMessages = {
     '   - 仅当正文存在重复标题、冗余历史流水账、变更/迁移过渡语或结构混乱需要改写时才输出 content；严禁在正文首行重复 # <标题>，建议用清晰的 ## 二级小节组织（如现行配置/规则、关键约束与原因）。',
     '   - 必须保留所有仍在生效的配置、端口、地址、规则以及「防踩坑原因/禁令（Rationale）」——未来不知道会导致改坏系统的原因绝不能删！',
     `   - ${EVERGREEN_CONTENT_RULE}须将正文与概要中残留的已退役组件、已停用旧流程、逐日迁移/排障流水账及上述迁移过渡语一并剥离，正文与概要只留现行结论，旧方案与变更原因压缩为简明条目沉入 archived_notes（保留对应日期）或写入 change_summary。`,
-    `   - 原文出现的所有 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 完整保留，严禁丢失或改写格式；新增引用遵循：${BARE_WIKI_LINK_RULE}`,
+    `   - 原文出现的所有 [[m-xxxxxx]] 双链必须 100% 完整保留，严禁丢失或改写格式；新增引用遵循：${BARE_WIKI_LINK_RULE}`,
     '4. topics（可选）：将膨胀、杂乱、同义重复或含路径/句子的旧主题收敛为 1–5 个粗粒度小写分类标签（优先复用下方给出的库内高频主题参考，避免新造同义词；无须改动时可省略该字段）。',
     '5. disclosure（可选）：对于按需召回（boot_mode=none）或目录常驻（boot_mode=index）记忆，若当前缺少触发场景或过于笼统，用 1 句简明描述「何时需要召回此记忆」（≤120 字）；已有清晰触发场景或全文常驻（boot_mode=full）记忆可省略或填 null。',
     '6. archived_notes：每条只写精炼单行（≤200 字），日期已知时填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；无剥离历史时给 []。',
@@ -184,7 +183,7 @@ export const zhCNAgentPromptMessages = {
     '严格规则：',
     '1. old_text 必须逐字复制自下方给出的目标小节原文，且在该小节内唯一出现（必要时多包含相邻行上下文确保唯一）。',
     `2. new_text 只修订确实过时的具体陈述，直接用现行事实替换旧表述，保持其余正常内容与原有格式不变，禁止大幅重写或扩写流水账。${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 change_summary。`,
-    '3. 严禁删除或破坏原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符，严禁编造任何密码、密钥或令牌。',
+    '3. 严禁删除或破坏原文中的 [[m-xxxxxx]] 双链，严禁编造任何密码、密钥或令牌。',
     '4. 仅当目标记忆的现行概要也一并过时才填 proposed_summary；概要仍准确时省略或填 null。',
   ].join('\n'),
 
@@ -265,7 +264,7 @@ export const zhCNAgentPromptMessages = {
     '2. old_text 必须逐字复制自对应候选记忆原文，并在目标小节（或无二级小节时的整篇正文）中唯一出现（必要时多带相邻行上下文确保唯一）。',
     '3. 当目标记忆包含二级小节且待修改片段位于某个二级小节内时，section_heading 须准确填该二级标题名称（不含 ##）；若位于导言区或无二级小节则填 null。',
     `4. new_text 只修订确实冲突的具体规则，保持周围文本与原有格式不变，禁止整篇重写。${EVERGREEN_CONTENT_RULE}变更说明与来源依据写入 change_summary 与 reason（reason 须注明来源会话摘要短 ID）。`,
-    '5. 严禁删除或破坏原文中的 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符，严禁编造任何密码、API Key 或令牌。',
+    '5. 严禁删除或破坏原文中的 [[m-xxxxxx]] 双链，严禁编造任何密码、API Key 或令牌。',
   ].join('\n'),
   'agent.prompt.directiveConflictSourceHeading':
     '## 新确认的用户工作流指令（来源会话摘要 {shortId}）',
@@ -275,7 +274,7 @@ export const zhCNAgentPromptMessages = {
 
   'agent.prompt.repairSuggestionsFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 对象：{"suggestions":[...]}，没有建议时输出 {"suggestions":[]}。`,
   'agent.prompt.repairTidyMissingRefsFeedback':
-    '上次生成的正文遗漏了原文必须保留的引用标记：{refs}。请完整保留所有双链与凭据占位符并重新输出单个合法 JSON 对象。',
+    '上次生成的正文遗漏了原文必须保留的引用标记：{refs}。请完整保留所有双链并重新输出单个合法 JSON 对象。',
   'agent.prompt.repairTidyInvalidFeedback': `${REPAIR_JSON_PREFIX}符合要求的合法 JSON 对象，不要包含任何额外说明。`,
   'agent.prompt.repairReconcileLocateFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 对象：{"conflicts":[...]}，无冲突时输出 {"conflicts":[]}。`,
   'agent.prompt.repairReconcilePatchFeedback': `${REPAIR_JSON_PREFIX}合法 JSON 对象：{"needed":true,"old_text":"...","new_text":"...","change_summary":"...","reason":"..."} 或 {"needed":false}。`,
@@ -297,7 +296,7 @@ export const zhCNAgentPromptMessages = {
     '  },',
     '  "reason": "简明中文理由（不超过 150 字）",',
     '  "newEntry": {',
-    '    "title": "简短标题（不含凭据占位符）",',
+    '    "title": "简短标题",',
     '    "disclosure": "可选的触发场景说明，无则为 null",',
     '    "topics": ["可选主题标签"],',
     '    "content": "新建记忆正文"',
@@ -313,7 +312,7 @@ export const zhCNAgentPromptMessages = {
     '3. action="create"：所有候选记忆均与随手记主题无关，或当前无候选记忆。须填写 newEntry 与 reason，targetShortId 为 null。',
     '4. 仅当 action="create" 时才填写 newEntry；action 为 "update" 或 "noop" 时将 newEntry 置为 null 即可，不要重复输出完整新建正文。',
     '5. 若提示中标明了用户指定目标，必须围绕该目标生成局部补丁或判断 noop，不要改选其他候选。',
-    '6. 绝不改写或删除无关内容；替换片段中原有的 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须原样保留；严禁编造任何密码、令牌或 API Key。',
+    '6. 绝不改写或删除无关内容；替换片段中原有的 [[m-xxxxxx]] 双链必须原样保留；严禁编造任何密码、令牌或 API Key。',
     '7. targetShortId 必须取自下方候选列表，严禁虚构短 ID。',
     `8. patch.text 与 newEntry.content 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}`,
   ].join('\n'),
@@ -352,7 +351,7 @@ export const zhCNAgentPromptMessages = {
     '    "text": "要插入、追加或替换后的 Markdown 片段"',
     '  } | null,',
     '  "proposedContent": "当微调涉及正文多处修改或结构调整时提供完整修改后 Markdown 正文，否则为 null",',
-    '  "proposedTitle": "仅当需要修改标题时填写（≤80字，不含日期与凭据占位符），不改则为 null",',
+    '  "proposedTitle": "仅当需要修改标题时填写（≤80字，不含日期），不改则为 null",',
     '  "proposedSummary": "仅当需要修改现行概要时填写（1–2句，清空则给空串），不改则为 null",',
     '  "proposedDisclosure": "仅当需要修改触发场景时填写（清空则给空串），不改则为 null",',
     '  "proposedEnvs": ["仅当需要调整环境或主机标识时填写，如 home-24，清空给 []，不改则为 null"],',
@@ -367,7 +366,7 @@ export const zhCNAgentPromptMessages = {
     '1. 优先用局部 patch（insert_under_heading / replace / append）只改命中的段落，不重写无关内容；若改动跨越多个段落导致单个 replace 难以表达，可省略 patch 并填写完整 proposedContent。',
     '2. 若用户只要求调整标题、现行概要、触发场景或场景标签（如 envs/projects/realms/runtimes），可将 patch 与 proposedContent 均设为 null，只输出对应元信息字段。',
     '3. 若当前记忆已经完整满足微调说明、正文与元信息均无需改动，输出 action="noop"。',
-    '4. 原文中全部 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符必须 100% 原样保留；严禁编造密码、API Key 或令牌。',
+    '4. 原文中全部 [[m-xxxxxx]] 双链必须 100% 原样保留；严禁编造密码、API Key 或令牌。',
     '5. 若用户强调单机/特定主机适用边界，须在正文与触发场景/概要中写清前提，并在 proposedEnvs 中仅标注特定主机标识（如 home-24），避免混标泛化的系统标签（mac/linux/win）。',
     '6. 严禁在正文首行重复 # 标题；未提及的元信息字段一律输出 null。',
     `7. patch.text、proposedContent 与 proposedSummary 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 proposedChangeSummary。`,
@@ -393,7 +392,7 @@ export const zhCNAgentPromptMessages = {
     '',
     '只输出一个严格合法的 JSON 对象，结构如下：',
     '{',
-    '  "proposedTitle": "简短稳定标题（≤80字，不含日期与凭据占位符）",',
+    '  "proposedTitle": "简短稳定标题（≤80字，不含日期）",',
     '  "proposedSummary": "1–2 句现行概要，无需时为 null",',
     '  "proposedContent": "修订后的完整 Markdown 正文（首行不重复标题）",',
     '  "proposedDisclosure": "触发场景说明，无需时为 null",',
@@ -409,7 +408,7 @@ export const zhCNAgentPromptMessages = {
     '',
     '强制约束：',
     '1. 只按用户说明修订相关部分，保留草稿中其他正确且仍在生效的事实、配置、约束与防踩坑原因。',
-    '2. 必须 100% 完整保留来源/目标记忆中全部 [[m-xxxxxx]] 双链与 {{cred:...}} 凭据占位符；严禁编造任何密码、API Key 或令牌。',
+    '2. 必须 100% 完整保留来源/目标记忆中全部 [[m-xxxxxx]] 双链；严禁编造任何密码、API Key 或令牌。',
     '3. 严格保留适用主机与环境前提：若来源记忆携带 device（如 home-24）或正文涉及单机路径/局域网主机，禁止将其泛化为全局或整个操作系统规则；用户要求收紧主机边界时，须同步在标题、概要、触发场景、正文与 proposedEnvs 中准确反映（单机隔离时仅标主机标识，不要混标泛化的 mac/linux/win）。',
     '4. 严禁放宽或越权拓宽场域（proposedRealms）：不得把带场域限定的记忆改为无场域通用或渗入未授权场域。',
     `5. 标题简短稳定，不夹带日期或改动流水；首行不重复 # 标题。proposedContent 与 proposedSummary 均须遵守现行状态规范：${EVERGREEN_CONTENT_RULE}变更过程与原因统一写入 proposedChangeSummary。`,
@@ -432,7 +431,7 @@ export const zhCNAgentPromptMessages = {
   'agent.prompt.reviseValueKeepBoot': '保持不变',
   'agent.prompt.reviseInstructionHeading': '## 用户本次修改说明',
   'agent.prompt.reviseDriftedNotice':
-    '注意：关联记忆在建议生成后已有更新，下方「关联来源 / 目标记忆上下文」已替换为当前最新版本。请以最新版本正文为准整合修改说明，并完整保留最新版本中新增或原有的全部双链与凭据占位符。',
+    '注意：关联记忆在建议生成后已有更新，下方「关联来源 / 目标记忆上下文」已替换为当前最新版本。请以最新版本正文为准整合修改说明，并完整保留最新版本中新增或原有的全部双链。',
   'agent.prompt.reviseDraftHeading': '## 当前待修订建议草稿',
   'agent.prompt.reviseSourcesHeading': '## 关联来源 / 目标记忆上下文',
 } as const

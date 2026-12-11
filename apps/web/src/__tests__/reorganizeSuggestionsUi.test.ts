@@ -184,7 +184,6 @@ function makeEpisodeDetail(): EntryDetailResponse {
     },
     outboundLinks: [],
     backlinks: [],
-    credentialRefs: [],
   }
 }
 

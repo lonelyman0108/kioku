@@ -74,7 +74,7 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
     })
     const { cookie } = await createOwnerSession(database)
     const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 写入一条记忆与一条敏感凭据
@@ -524,12 +524,7 @@ describe.skipIf(!testDatabaseUrl)('模型设置、向量回填、数据导出与
       },
     })
     const { cookie } = await createOwnerSession(database)
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const created = await entrySvc.create(

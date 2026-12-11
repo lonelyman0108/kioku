@@ -2,7 +2,6 @@ import { ENTRY_CONTENT_MAX, ENTRY_PATCHES_MAX, EntryDetailResponse } from '@kiok
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entryEvents, entryLinks } from '../../db/schema'
 import {
@@ -183,8 +182,7 @@ describe.skipIf(!testDatabaseUrl)('多块原子 patches 与删行替换集成校
   it('单次 MCP kioku_update 对 5,000+ 字长文原子应用 5 处补丁，版本号仅增一次且反链与事件准确同步', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const apiKey = await issueTestApiKey(database, {
       runtimeFamily: 'claudecode',
       allowedRealms: null,
@@ -311,8 +309,7 @@ describe.skipIf(!testDatabaseUrl)('多块原子 patches 与删行替换集成校
   it('多块 patches 中第 3 处失败时整事务原子回滚，版本号与正文零残留', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const apiKey = await issueTestApiKey(database, {
       runtimeFamily: 'claudecode',
       allowedRealms: null,
@@ -400,8 +397,7 @@ describe.skipIf(!testDatabaseUrl)('多块原子 patches 与删行替换集成校
   it('防护边界全覆盖：遗漏 new_text 绝不静默删除、删空与超长拒绝、互斥与乐观锁、单 patch 向后兼容与控制台 REST', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const apiKey = await issueTestApiKey(database, {
       runtimeFamily: 'claudecode',
       allowedRealms: null,

@@ -48,9 +48,9 @@ import {
 import { DEFAULT_EXACT_SEARCH_LIMIT, exactSearchEntries } from '../recall/exactSearch'
 import { formatRecallBlock, recallEntries } from '../recall/recall'
 import { VERSION } from '../version'
+import { registerCredentialTools, type McpRequestAuditMeta } from './credentialTools'
 import {
   formatBrowseResponse,
-  formatCredentialMetadataList,
   formatDeleteResult,
   formatEntryDetail,
   formatEntryHistory,
@@ -75,6 +75,7 @@ export interface McpToolDoneInfo {
 
 export interface McpRequestOptions {
   onToolDone?: (info: McpToolDoneInfo) => void
+  requestMeta?: McpRequestAuditMeta
 }
 
 async function runTool(
@@ -107,6 +108,7 @@ async function runTool(
           status: err.status,
           ...(err.code ? { code: err.code } : {}),
           error: err.message,
+          ...(err.details ? { details: err.details } : {}),
         },
         isError: true,
       }
@@ -195,10 +197,13 @@ export function createKiokuMcpServer(
   locale: Locale = DEFAULT_LOCALE,
   options: McpRequestOptions = {},
 ): McpServer {
-  const { onToolDone } = options
+  const { onToolDone, requestMeta } = options
   const guidance = getGuidance(locale, {
-    canResolveCredentials: key.canResolveCredentials,
+    allowedRealms: key.allowedRealms,
     canWrite: key.canWrite,
+    canResolveCredentials: key.canResolveCredentials,
+    canRevealCredentials: key.canRevealCredentials,
+    runtimeFamily: key.runtimeFamily,
   })
   const server = new McpServer({ name: 'kioku', version: VERSION }, { instructions: guidance })
 
@@ -383,7 +388,6 @@ export function createKiokuMcpServer(
                   outboundLinks: detail.outboundLinks,
                   backlinks: detail.backlinks,
                   ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
-                  credentialRefs: detail.credentialRefs,
                   ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
                 },
               }
@@ -397,7 +401,6 @@ export function createKiokuMcpServer(
                 outboundLinks: detail.outboundLinks,
                 backlinks: detail.backlinks,
                 ...(unresolvedLinks.length ? { unresolvedLinks } : {}),
-                credentialRefs: detail.credentialRefs,
                 ...(detail.recentHistory ? { recentHistory: detail.recentHistory } : {}),
               },
             }
@@ -755,29 +758,15 @@ export function createKiokuMcpServer(
     )
   }
 
-  if (key.canResolveCredentials) {
-    server.registerTool(
-      'kioku_list_credentials',
-      {
-        description: t(locale, 'agent.mcp.tool.listCredentials.desc'),
-        annotations: { readOnlyHint: true },
-        inputSchema: {},
-      },
-      () =>
-        runTool(
-          'kioku_list_credentials',
-          async () => {
-            const items = await credentials.listForScope(key)
-            return {
-              text: formatCredentialMetadataList(items, locale),
-              structuredContent: { items },
-            }
-          },
-          locale,
-          onToolDone,
-        ),
-    )
-  }
+  registerCredentialTools(
+    server,
+    deps,
+    key,
+    credentials,
+    locale,
+    (tool, fn) => runTool(tool, fn, locale, onToolDone),
+    requestMeta,
+  )
 
   return server
 }

@@ -81,8 +81,7 @@ export const enAgentDreamMessages = {
   'agent.dream.singleTidyStagePreclean': 'Running structural check and deterministic fixes...',
   'agent.dream.singleTidyStageLlm':
     'Calling chat model to refine title, summary, and content structure...',
-  'agent.dream.singleTidyStageVerify':
-    'Verifying wiki-link and credential placeholder integrity...',
+  'agent.dream.singleTidyStageVerify': 'Verifying wiki-link integrity...',
   'agent.dream.singleTidyStageRepair':
     'Detected formatting or reference omissions; running a targeted repair...',
   'agent.dream.singleTidyStageReverify': 'Re-verifying integrity after repair...',
@@ -180,8 +179,7 @@ export const enAgentDreamMessages = {
   'agent.dream.parseMissingSummary': 'Model output is missing string field "summary"',
   'agent.dream.parseMissingSuggestions': 'Model output is missing array field "suggestions"',
   'agent.dream.parseMissingNeeded': 'Model output is missing boolean field "needed"',
-  'agent.dream.parseLostRefs':
-    'Blocked draft because original wiki links or credential placeholders were lost',
+  'agent.dream.parseLostRefs': 'Blocked draft because original wiki links were lost',
   'agent.dream.parseMissingConflicts': 'Model output is missing array field "conflicts"',
   'agent.dream.parseMissingOldText': 'Missing snippet field "old_text"',
   'agent.dream.parseMissingNewText': 'Missing replacement field "new_text"',

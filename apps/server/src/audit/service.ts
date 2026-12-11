@@ -142,6 +142,22 @@ export class AuditService {
     }
   }
 
+  // 强制落库审计（如 MCP 直读明文）：写库失败直接抛错阻断返回明文，落库成功后再输出 stdout
+  async recordStrict(input: AuditRecordInput | readonly AuditRecordInput[]): Promise<void> {
+    const items = toArray(input)
+    if (items.length === 0) return
+    const prepared = items.map(prepareRow)
+    await this.db.insert(auditLogs).values(
+      prepared.map((row) => ({
+        ...row.values,
+        createdAt: sql`now()`,
+      })),
+    )
+    for (const row of prepared) {
+      this.logger?.audit(row.stdout)
+    }
+  }
+
   // 只读敏感操作或拒绝记录：返回前同步写库，DB 异常时 fail-open 仅打告警不阻断主业务。
   // rateLimitKey 必须为低基数已认证标识（如 `${keyId}:${action}`），严禁拼入外部可控字符串
   async recordFailOpen(

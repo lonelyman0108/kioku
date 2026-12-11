@@ -20,9 +20,6 @@ export const zhCNCredentialsMessages = {
   'credentials.action.hide': '隐藏',
   'credentials.action.setDefault': '设为默认',
   'credentials.action.removeField': '移除',
-  'credentials.action.copyPlaceholder': '复制占位符',
-  'credentials.action.copyPlaceholderTitle': '复制占位符：{placeholder}',
-  'credentials.action.copyRef': '引用',
   'credentials.action.saveCredential': '保存凭据',
   'credentials.action.saveChanges': '保存更改',
 
@@ -31,17 +28,18 @@ export const zhCNCredentialsMessages = {
   'credentials.shell.railTitle': '凭据筛选',
   'credentials.shell.listLabel': '凭据清单',
   'credentials.shell.mainLabel': '凭据详情',
-  'credentials.list.searchPlaceholder': '搜索名称、标识或说明…',
+  'credentials.list.searchPlaceholder': '搜索名称、网址、用户名或说明…',
   'credentials.list.searchAriaLabel': '搜索凭据',
   'credentials.list.barAriaLabel': '凭据筛选与新建',
 
   'credentials.empty.filteredTitle': '暂无匹配的凭据',
   'credentials.empty.filteredDesc': '可调整左侧筛选条件或搜索词。',
   'credentials.empty.listTitle': '暂无凭据',
-  'credentials.empty.listDesc': '新建凭据后，可在记忆正文里插入占位符，避免明文密码进入上下文。',
+  'credentials.empty.listDesc':
+    '新建凭据后，可通过命令行按需注入环境变量，避免明文秘密进入对话上下文。',
   'credentials.empty.selectTitle': '选择或新建一条凭据',
   'credentials.empty.selectDesc':
-    '从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，记忆正文只写占位符。',
+    '从左侧目录与清单切换凭据，密码与令牌加密托管在 Kioku，按需注入或查看。',
   'credentials.notFound.title': '未找到凭据',
   'credentials.notFound.desc': '未找到标识为 {slug} 的凭据，可能已删除或标识有误。',
 
@@ -49,14 +47,8 @@ export const zhCNCredentialsMessages = {
   'credentials.deleteModal.action': '删除凭据',
   'credentials.deleteModal.consequencePermanent':
     '加密保存的凭据 {slug} 及其全部字段将被永久删除，无法恢复。',
-  'credentials.deleteModal.consequenceRefsOne':
-    '当前有 1 条记忆引用了此凭据（{ids}），删除后这些引用将失效。',
-  'credentials.deleteModal.consequenceRefsMany':
-    '当前有 {count} 条记忆引用了此凭据（{ids}），删除后这些引用将失效。',
-  'credentials.deleteModal.consequenceRefsMore':
-    '当前有 {count} 条记忆引用了此凭据（{ids} 等），删除后这些引用将失效。',
   'credentials.deleteModal.consequenceUnresolved':
-    '引用该占位符的记忆与命令行调用将无法再解析到值。',
+    '通过该标识取值的命令行调用与工具将无法再读取到值。',
   'credentials.deleteModal.deletedToast': '已删除凭据 {slug}',
   'credentials.deleteModal.deleteFailed': '删除失败',
 
@@ -73,12 +65,7 @@ export const zhCNCredentialsMessages = {
 
   'credentials.field.defaultTag': '默认',
   'credentials.readRail.cliHeading': '命令行注入',
-  'credentials.readRail.placeholderLabel': '记忆占位符',
   'credentials.readRail.runCommandLabel': '单行注入示例',
-  'credentials.readRail.referencesHeading': '被引用记忆',
-  'credentials.readRail.referencesFailed': '加载引用记录失败，请稍后重试。',
-  'credentials.readRail.refTitleTooltip': '{title}（{shortId}）',
-  'credentials.readRail.referencesEmpty': '暂无活跃记忆引用此凭据。',
   'credentials.readRail.accessHeading': '访问范围与信息',
   'credentials.readRail.noKeysCanResolve': '暂无访问密钥有权解析此凭据',
   'credentials.readRail.oneKeyCanResolve': '1 个访问密钥有权解析此凭据',
@@ -113,6 +100,10 @@ export const zhCNCredentialsMessages = {
   'credentials.scope.formUnscopedHint':
     '保存后，仅未限定场域且开启凭据解析权限的访问密钥有权解析此凭据（当前 {count} 个）。',
 
+  'credentials.read.plainHeading': '连接信息',
+  'credentials.read.urlLabel': '网址',
+  'credentials.read.usernameLabel': '用户名',
+  'credentials.read.openUrlAria': '在新标签页打开 {url}',
   'credentials.read.updatedRelative': '{time}更新',
   'credentials.read.copySlugTitle': '复制凭据标识：{slug}',
   'credentials.read.copySlugAria': '复制凭据标识 {slug}',
@@ -120,6 +111,7 @@ export const zhCNCredentialsMessages = {
   'credentials.read.showAll': '全部显示',
   'credentials.read.hideAll': '全部隐藏',
   'credentials.read.hiddenAria': '已隐藏',
+  'credentials.read.encryptedPlainHint': '已加密保存，点击显示查看',
   'credentials.read.auxRailAria': '凭据辅助信息',
 
   'credentials.form.editTitle': '编辑凭据 · {slug}',
@@ -134,7 +126,7 @@ export const zhCNCredentialsMessages = {
   'credentials.form.nameLabel': '名称',
   'credentials.form.namePlaceholder': '例如：生产主库连接',
   'credentials.form.slugLabel': '标识',
-  'credentials.form.slugHelp': '用于 {{cred:标识}} 引用，小写字母、数字和 ._-，创建后不可修改',
+  'credentials.form.slugHelp': '用于命令行注入与接口定位，小写字母、数字和 ._-，创建后不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途说明',
   'credentials.form.descriptionOptionalLabel': '用途说明（可选）',
@@ -145,6 +137,17 @@ export const zhCNCredentialsMessages = {
   'credentials.form.tagsHelp': '用于分类与快速筛选，如 db、ssh、cloud',
   'credentials.form.addTagPlaceholder': '添加标签',
   'credentials.form.customTagAria': '自定义凭据标签',
+  'credentials.form.urlOptionalLabel': '网址（可选）',
+  'credentials.form.urlPlaceholder': '例如：https://console.example.com',
+  'credentials.form.usernameOptionalLabel': '用户名（可选）',
+  'credentials.form.usernamePlaceholder': '例如：admin 或 ops@example.com',
+  'credentials.form.primaryValueLabel': '主秘密值',
+  'credentials.form.primaryValuePlaceholder': '输入密码、令牌或粘贴多行私钥',
+  'credentials.form.primaryValueHelp': '支持直接粘贴多行私钥或配置，原样加密保存',
+  'credentials.form.primaryKeyHint': '字段名：{name}',
+  'credentials.form.extraFieldsHeading': '更多字段（可选）',
+  'credentials.form.extraFieldsEmptyHint':
+    '如需保存多个字段（如端口、额外令牌或证书），可点击右侧添加。',
   'credentials.form.fieldsHeading': '凭据字段',
   'credentials.form.loadExistingValues': '加载已有值',
   'credentials.form.addField': '添加字段',

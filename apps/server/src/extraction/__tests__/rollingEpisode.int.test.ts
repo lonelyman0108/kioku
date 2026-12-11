@@ -2,7 +2,6 @@ import { KiokuExportBundle, parseEpisodeSignals } from '@kioku/contracts'
 import { asc, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, entries, entryEvents, turnBuffer } from '../../db/schema'
 import type { Deps, KeyPrincipal } from '../../http/env'
@@ -84,6 +83,7 @@ describe.skipIf(!testDatabaseUrl)('源头去重、跨场域安全拆组与同 Se
       focusRealms: options.focusRealms ?? null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
   }
 
@@ -114,12 +114,7 @@ describe.skipIf(!testDatabaseUrl)('源头去重、跨场域安全拆组与同 Se
       masterKey,
       jobs,
     }
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      jobs,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, jobs)
     return { deps, entrySvc }
   }
 

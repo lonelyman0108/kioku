@@ -4,6 +4,8 @@ import {
   CredentialSlug,
   localizeContractMessage,
   normalizeSlugList,
+  stripUrlCredentials,
+  urlHasEmbeddedCredentials,
   type ApiKeyView,
   type CredentialFieldMeta,
   type CredentialKind,
@@ -11,7 +13,6 @@ import {
 } from '@kioku/contracts'
 
 import { activeLocale, t } from './i18n'
-import { placeholderOf } from './placeholders'
 
 // 左侧场域筛选哨兵值，避开合法场域标识字符集，防止与真实场域重名
 export const CREDENTIAL_REALM_ALL = '__all__'
@@ -27,6 +28,81 @@ export interface EditableCredentialFieldRow {
   existingLabel?: string
   existingSecret?: boolean
   existingMultiline?: boolean
+  secret?: boolean
+  optional?: boolean
+}
+
+const PLAIN_URI_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
+
+// 前端展示兜底：与服务端共用 contracts 的剥离逻辑，覆盖 userinfo、jdbc: 与敏感查询参数
+export function stripDisplayUrlUserinfo(raw: string): string {
+  return stripUrlCredentials(raw)
+}
+
+export function isSafeHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed || urlHasEmbeddedCredentials(trimmed)) return false
+  try {
+    const parsed = new URL(trimmed)
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      Boolean(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password
+    )
+  } catch {
+    return false
+  }
+}
+
+export function formatCredentialUriPreview(uri: string): string {
+  const safe = stripDisplayUrlUserinfo(uri)
+  if (!safe) return ''
+  return safe.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || safe
+}
+
+export function formatCredentialListSubtitle(
+  cred: Pick<CredentialMeta, 'username' | 'uris'>,
+): { text: string; title: string } | null {
+  const parts: string[] = []
+  const fullParts: string[] = []
+  if (cred.username?.trim()) {
+    parts.push(cred.username.trim())
+    fullParts.push(cred.username.trim())
+  }
+  const safeUris = cred.uris.map((u) => stripDisplayUrlUserinfo(u)).filter(Boolean)
+  const firstUri = safeUris[0]
+  if (firstUri) {
+    parts.push(formatCredentialUriPreview(firstUri))
+    fullParts.push(safeUris.join(', '))
+  }
+  if (!parts.length) return null
+  return { text: parts.join(' · '), title: fullParts.join(' · ') }
+}
+
+export function selectReadDisplayFields(
+  cred: Pick<CredentialMeta, 'primaryField' | 'fieldMeta' | 'uris' | 'username'>,
+): {
+  hasPlainSummary: boolean
+  maskedFields: CredentialFieldMeta[]
+} {
+  const allFields: CredentialFieldMeta[] = cred.fieldMeta.length
+    ? [...cred.fieldMeta]
+    : [{ name: cred.primaryField || 'value', secret: true }]
+  const hasUris = cred.uris.length > 0
+  const hasUsername = Boolean(cred.username)
+  const hasPlainSummary = hasUris || hasUsername
+
+  const plainUriFields = allFields.filter((f) => !f.secret && PLAIN_URI_FIELD_NAMES.has(f.name))
+  const solePlainUriName = hasUris && plainUriFields.length === 1 ? plainUriFields[0]!.name : null
+
+  const maskedFields = allFields.filter((field) => {
+    if (field.name === 'username' && !field.secret && hasUsername) return false
+    if (solePlainUriName && field.name === solePlainUriName) return false
+    return true
+  })
+
+  return { hasPlainSummary, maskedFields }
 }
 
 export interface CredentialUpdateFieldsPlan {
@@ -65,7 +141,8 @@ export function validateCredentialEditRows(
 
   for (const row of rows) {
     if (row.existingKey) {
-      if (!row.existingUnloaded && !row.value.length) continue
+      const effectiveVal = row.existingSecret === false ? row.value.trim() : row.value
+      if (!row.existingUnloaded && !effectiveVal.length) continue
       if (seenNames.has(row.existingKey)) {
         return t('credentialsHelper.duplicateField', { name: row.existingKey })
       }
@@ -74,7 +151,9 @@ export function validateCredentialEditRows(
       continue
     }
     const cleanName = row.name.trim().toLowerCase()
-    const hasVal = row.value.length > 0
+    const effectiveVal = row.secret === false ? row.value.trim() : row.value
+    const hasVal = effectiveVal.length > 0
+    if (row.optional && !hasVal) continue
     if (!cleanName && !hasVal) continue
     const nameCheck = CredentialFieldName.safeParse(cleanName)
     if (!nameCheck.success) {
@@ -108,26 +187,28 @@ export function buildCredentialUpdateFields(
 
   for (const row of rows) {
     if (row.existingKey) {
-      if (!row.existingUnloaded && !row.value) {
+      const isPlain = row.existingSecret === false
+      const effectiveVal = isPlain ? row.value.trim() : row.value
+      if (!row.existingUnloaded && !effectiveVal) {
         continue
       }
       let valueChanged = false
       if (row.existingUnloaded) {
-        if (row.value.length > 0) {
-          fieldsToSet[row.existingKey] = row.value
+        if (effectiveVal.length > 0) {
+          fieldsToSet[row.existingKey] = effectiveVal
           valueChanged = true
         }
-      } else if (row.originalValue === null || row.value !== row.originalValue) {
-        if (row.value.length > 0) {
-          fieldsToSet[row.existingKey] = row.value
+      } else if (row.originalValue === null || effectiveVal !== row.originalValue) {
+        if (effectiveVal.length > 0) {
+          fieldsToSet[row.existingKey] = effectiveVal
           valueChanged = true
         }
       }
 
       const nextMultiline =
-        row.existingUnloaded && !row.value.length
+        row.existingUnloaded && !effectiveVal.length
           ? Boolean(row.existingMultiline)
-          : row.value.includes('\n')
+          : effectiveVal.includes('\n')
       fieldMeta.push({
         name: row.existingKey,
         ...(row.existingLabel ? { label: row.existingLabel } : {}),
@@ -137,12 +218,14 @@ export function buildCredentialUpdateFields(
       if (valueChanged) touchedFieldCount++
     } else {
       const cleanName = row.name.trim().toLowerCase()
-      if (!cleanName || !row.value) continue
-      fieldsToSet[cleanName] = row.value
+      const isSecret = row.secret ?? true
+      const effectiveVal = isSecret ? row.value : row.value.trim()
+      if (!cleanName || !effectiveVal) continue
+      fieldsToSet[cleanName] = effectiveVal
       fieldMeta.push({
         name: cleanName,
-        secret: true,
-        ...(row.value.includes('\n') ? { multiline: true } : {}),
+        secret: isSecret,
+        ...(effectiveVal.includes('\n') ? { multiline: true } : {}),
       })
       touchedFieldCount++
     }
@@ -267,7 +350,7 @@ export function resolveVisibleCreateProblem(
 }
 
 export function buildCredentialCreateFields(
-  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[],
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'secret'>[],
   requestedPrimaryField: string,
 ): {
   fields: Record<string, string>
@@ -278,12 +361,14 @@ export function buildCredentialCreateFields(
   const fieldMeta: CredentialFieldMeta[] = []
   for (const row of rows) {
     const cleanName = row.name.trim().toLowerCase()
-    if (!cleanName || !row.value) continue
-    fields[cleanName] = row.value
+    const isSecret = row.secret ?? true
+    const effectiveVal = isSecret ? row.value : row.value.trim()
+    if (!cleanName || !effectiveVal) continue
+    fields[cleanName] = effectiveVal
     fieldMeta.push({
       name: cleanName,
-      secret: true,
-      ...(row.value.includes('\n') ? { multiline: true } : {}),
+      secret: isSecret,
+      ...(effectiveVal.includes('\n') ? { multiline: true } : {}),
     })
   }
   const normalizedPrimary = requestedPrimaryField.trim().toLowerCase()
@@ -291,6 +376,234 @@ export function buildCredentialCreateFields(
     ? normalizedPrimary
     : fieldMeta[0]!.name
   return { fields, fieldMeta, primaryField }
+}
+
+export interface SimplifiedCreateFieldsInput {
+  url: string
+  username: string
+  primaryValue: string
+  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
+}
+
+export function composeSimplifiedCreateRows(input: SimplifiedCreateFieldsInput): {
+  kind: CredentialKind
+  primaryFieldName: string
+  rows: { name: string; value: string; secret: boolean }[]
+  hasSecretField: boolean
+} {
+  const trimmedUrl = input.url.trim()
+  const trimmedUsername = input.username.trim()
+  const hasLoginMeta = trimmedUrl.length > 0 || trimmedUsername.length > 0
+  const primaryFieldName = hasLoginMeta ? 'password' : 'value'
+
+  const rows: { name: string; value: string; secret: boolean }[] = []
+  if (trimmedUrl) rows.push({ name: 'url', value: trimmedUrl, secret: false })
+  if (trimmedUsername) rows.push({ name: 'username', value: trimmedUsername, secret: false })
+  if (input.primaryValue.length > 0) {
+    rows.push({ name: primaryFieldName, value: input.primaryValue, secret: true })
+  }
+  for (const extra of input.extraRows) {
+    rows.push({ name: extra.name, value: extra.value, secret: true })
+  }
+  const hasSecretField =
+    input.primaryValue.length > 0 ||
+    input.extraRows.some((r) => r.name.trim().length > 0 && r.value.length > 0)
+
+  return {
+    kind: hasLoginMeta ? 'login' : 'secret',
+    primaryFieldName,
+    rows,
+    hasSecretField,
+  }
+}
+
+export function validateSimplifiedCreateForm(input: {
+  hasMasterKey: boolean
+  label: string
+  slug: string
+  url: string
+  username: string
+  primaryValue: string
+  scopeMode: 'scoped' | 'unscoped'
+  allowedRealms: readonly string[]
+  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
+}): CredentialCreateValidation {
+  const composed = composeSimplifiedCreateRows(input)
+  const base = validateCredentialCreateForm({
+    hasMasterKey: input.hasMasterKey,
+    label: input.label,
+    slug: input.slug,
+    scopeMode: input.scopeMode,
+    allowedRealms: input.allowedRealms,
+    rows: composed.rows,
+  })
+  if (!base.fields && !composed.hasSecretField) {
+    const fields = t('credentials.validation.atLeastOneField')
+    return {
+      ...base,
+      fields,
+      firstProblem: base.masterKey ?? base.label ?? base.slug ?? base.realms ?? fields,
+    }
+  }
+  return base
+}
+
+export function buildSimplifiedCreatePayload(
+  input: SimplifiedCreateFieldsInput,
+  requestedPrimaryField?: string,
+): {
+  kind: CredentialKind
+  fields: Record<string, string>
+  fieldMeta: CredentialFieldMeta[]
+  primaryField: string
+} {
+  const composed = composeSimplifiedCreateRows(input)
+  const preferredPrimary =
+    requestedPrimaryField?.trim() ||
+    (input.primaryValue.length > 0
+      ? composed.primaryFieldName
+      : (input.extraRows.find((r) => r.name.trim() && r.value.length > 0)?.name ??
+        composed.primaryFieldName))
+  const built = buildCredentialCreateFields(composed.rows, preferredPrimary)
+  return { kind: composed.kind, ...built }
+}
+
+export interface EditCredentialPartition {
+  canHoistUrl: boolean
+  urlRow: EditableCredentialFieldRow | null
+  canHoistUsername: boolean
+  usernameRow: EditableCredentialFieldRow | null
+  primaryRow: EditableCredentialFieldRow
+  extraRows: EditableCredentialFieldRow[]
+}
+
+// 拆分编辑态字段：仅当 url/username 为明文字段且非主字段时提升至首屏，避免机密 DSN 或多源 URI 串值
+export function partitionCredentialForEdit(
+  cred: Pick<CredentialMeta, 'primaryField' | 'fieldMeta' | 'uris' | 'username'>,
+): EditCredentialPartition {
+  const metaList: CredentialFieldMeta[] = cred.fieldMeta.length
+    ? [...cred.fieldMeta]
+    : [{ name: cred.primaryField || 'value', secret: true }]
+
+  const primaryMeta = metaList.find((m) => m.name === cred.primaryField) ?? metaList[0]!
+  const existingUrlMeta = metaList.find((m) => m.name === 'url')
+  const hasOtherPlainUriField = metaList.some(
+    (m) => !m.secret && (m.name === 'endpoint' || m.name === 'host'),
+  )
+  const canHoistUrl =
+    !(existingUrlMeta && (existingUrlMeta.secret || existingUrlMeta.name === primaryMeta.name)) &&
+    !(existingUrlMeta && hasOtherPlainUriField)
+
+  const urlRow: EditableCredentialFieldRow | null = canHoistUrl
+    ? existingUrlMeta
+      ? cred.uris.length > 0
+        ? {
+            name: 'url',
+            existingKey: 'url',
+            existingUnloaded: false,
+            originalValue: cred.uris.join('\n'),
+            value: cred.uris.join('\n'),
+            existingLabel: existingUrlMeta.label,
+            existingSecret: false,
+            existingMultiline: Boolean(existingUrlMeta.multiline) || cred.uris.length > 1,
+          }
+        : {
+            name: 'url',
+            existingKey: 'url',
+            existingUnloaded: true,
+            originalValue: null,
+            value: '',
+            existingLabel: existingUrlMeta.label,
+            existingSecret: false,
+            existingMultiline: Boolean(existingUrlMeta.multiline),
+          }
+      : {
+          name: 'url',
+          existingKey: null,
+          existingUnloaded: false,
+          originalValue: null,
+          value: '',
+          secret: false,
+          optional: true,
+        }
+    : null
+
+  const existingUsernameMeta = metaList.find((m) => m.name === 'username')
+  const canHoistUsername = !(
+    existingUsernameMeta &&
+    (existingUsernameMeta.secret || existingUsernameMeta.name === primaryMeta.name)
+  )
+
+  const usernameRow: EditableCredentialFieldRow | null = canHoistUsername
+    ? existingUsernameMeta
+      ? cred.username !== null
+        ? {
+            name: 'username',
+            existingKey: 'username',
+            existingUnloaded: false,
+            originalValue: cred.username,
+            value: cred.username,
+            existingLabel: existingUsernameMeta.label,
+            existingSecret: false,
+            existingMultiline: Boolean(existingUsernameMeta.multiline),
+          }
+        : {
+            name: 'username',
+            existingKey: 'username',
+            existingUnloaded: true,
+            originalValue: null,
+            value: '',
+            existingLabel: existingUsernameMeta.label,
+            existingSecret: false,
+            existingMultiline: Boolean(existingUsernameMeta.multiline),
+          }
+      : {
+          name: 'username',
+          existingKey: null,
+          existingUnloaded: false,
+          originalValue: null,
+          value: '',
+          secret: false,
+          optional: true,
+        }
+    : null
+
+  const primaryRow: EditableCredentialFieldRow = {
+    name: primaryMeta.name,
+    existingKey: primaryMeta.name,
+    existingUnloaded: true,
+    originalValue: null,
+    value: '',
+    existingLabel: primaryMeta.label,
+    existingSecret: primaryMeta.secret,
+    existingMultiline: Boolean(primaryMeta.multiline),
+  }
+
+  const hoistedNames = new Set<string>([primaryMeta.name])
+  if (canHoistUrl && existingUrlMeta) hoistedNames.add('url')
+  if (canHoistUsername && existingUsernameMeta) hoistedNames.add('username')
+
+  const extraRows: EditableCredentialFieldRow[] = metaList
+    .filter((m) => !hoistedNames.has(m.name))
+    .map((m) => ({
+      name: m.name,
+      existingKey: m.name,
+      existingUnloaded: true,
+      originalValue: null,
+      value: '',
+      existingLabel: m.label,
+      existingSecret: m.secret,
+      existingMultiline: Boolean(m.multiline),
+    }))
+
+  return {
+    canHoistUrl,
+    urlRow,
+    canHoistUsername,
+    usernameRow,
+    primaryRow,
+    extraRows,
+  }
 }
 
 export function sameCredentialRealms(
@@ -405,16 +718,6 @@ export function maskSecretSnippet(raw: string): string {
     return `${firstLine.slice(0, 3)}***`
   }
   return `${firstLine.slice(0, 6)}…${firstLine.slice(-4)}`
-}
-
-export function formatCredentialPlaceholder(
-  cred: Pick<CredentialMeta, 'slug' | 'primaryField'>,
-  fieldName?: string | null,
-): string {
-  if (!fieldName || fieldName === cred.primaryField) {
-    return placeholderOf(cred.slug)
-  }
-  return placeholderOf(cred.slug, fieldName)
 }
 
 const DEFAULT_ENV_BY_KIND: Record<CredentialKind, { env: string; cmd: string }> = {

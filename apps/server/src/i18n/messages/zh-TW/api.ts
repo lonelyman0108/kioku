@@ -26,6 +26,7 @@ export const zhTWApiMessages = {
   'auth.missingApiKey': '缺少存取金鑰',
   'auth.invalidOrRevokedApiKey': '存取金鑰無效或已撤銷',
   'auth.keyNotFoundOrRevoked': '存取金鑰不存在或已撤銷',
+  'auth.revealRequiresResolve': '開啟直讀明文前須先允許解析託管憑證',
   'auth.loginBusy': '登入請求過多，請稍後重試',
 
   'access.noWritePermission': '此存取金鑰沒有寫入權限',
@@ -154,6 +155,24 @@ export const zhTWApiMessages = {
   'cred.labelRequired': '新增憑證必須提供名稱',
   'cred.fieldNotFound': '憑證 {slug} 不存在欄位 {field}',
   'cred.notFoundOrForbidden': '憑證不存在或目前金鑰無權存取：{identifier}',
+  'cred.duplicateTopLevelField': '附加欄位 {field} 與頂層參數重複，請改由頂層參數填寫',
+  'cred.secretRequiredOnCreate': '新增憑證必須提供 secret（主秘密值）',
+  'cred.primaryFieldMismatch':
+    '憑證 {slug} 的預設主欄位為 {primaryField}，直接傳 secret 會覆寫該欄位；若只需更新其他欄位（如 {hintField}），請省略 secret 並改用 fields 傳入',
+  'cred.urlContainsCredentials':
+    'url 欄位為明文索引，不可包含嵌入式使用者名稱或口令（含帶密碼的連線字串 DSN）；請將完整連線字串或口令放入 secret/fields，url 僅填寫不含口令的網址或主機位址',
+  'cred.conflictSummaryLine':
+    '- 既有摘要：slug=`{slug}` | 名稱={label} | 網址={uris} | 使用者名稱={username} | updatedAt=`{updatedAt}`',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 時間戳',
+  'cred.slugRequiredForUpdate': '傳入 expected_updated_at 更新既有憑證時必須提供 slug',
+  'cred.conflictVersion': '憑證 {slug} 已被修改，請核對最新摘要後傳入最新 updatedAt 重試',
+  'cred.conflictSlug':
+    '憑證識別碼 {slug} 已存在；若要更新，請核對摘要後帶 slug 與 expected_updated_at 重試',
+  'cred.conflictHostUsername':
+    '相同主機與使用者名稱已存在憑證 {slug}；若要更新，請核對摘要後帶該 slug 與 expected_updated_at 重試',
+  'cred.noRevealPermission': '此存取金鑰未開啟憑證明文直讀權限',
+  'cred.revealPurposeRequired': '讀取憑證明文必須填寫簡短用途說明（purpose）',
+  'cred.revealRateLimited': '讀取憑證明文過於頻繁，請於 {seconds} 秒後重試',
 
   'settings.providerIdRequired': '沿用已儲存金鑰時須指定通道識別碼',
   'settings.embeddingNotConfigured': '尚未設定或啟用嵌入模型',
@@ -267,8 +286,7 @@ export const zhTWApiMessages = {
   'memory.suggestionPatchIntegrityFailed': '套用修補後參照完整性驗證未通過，請忽略或重新整理',
   'memory.suggestionPatchTooLong': '套用修補後正文超過 {max} 字元上限',
   'memory.suggestionRebaseTooLong': '自動合併套用後正文超過 {max} 字元上限',
-  'memory.suggestionRebaseMissingRefs':
-    '自動合併套用後遺漏了新增雙鏈或憑證預留位置，請忽略或重新整理',
+  'memory.suggestionRebaseMissingRefs': '自動合併套用後遺漏了新增雙鏈，請忽略或重新整理',
   'memory.notFoundOrHidden': '找不到該記憶',
   'memory.notFound': '找不到該記憶',
   'memory.versionConflictSave': '版本衝突：目前版本為 {version}，請重新整理後再儲存',
@@ -308,7 +326,6 @@ export const zhTWApiMessages = {
   'memory.mergeEpisodeUnsupported': '工作階段摘要不支援合併重複操作',
   'memory.mergeRealmMismatch': '不同場域的記憶禁止合併，請分別維護',
   'memory.mergeMissingLinksPart': '雙鏈 {items}',
-  'memory.mergeMissingCredsPart': '憑證預留位置 {items}',
   'memory.mergeMissingRefs': '合併後正文遺漏了原有參照（{details}），請編輯補回後再套用',
   'memory.mergeDefaultSummary': '合併重複記憶',
   'memory.mergedIntoSummary': '已合併入 [[{shortId}]]',

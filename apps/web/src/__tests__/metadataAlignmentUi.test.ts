@@ -97,6 +97,8 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
       kind: 'database',
       description: '用于读写主库',
       tags: ['db'],
+      uris: [],
+      username: null,
       allowedRealms: ['infra-prod'],
       fieldMeta: [
         { name: 'dsn', label: '连接串', secret: true },
@@ -109,22 +111,14 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
     }
     const html = await renderSsr(CredentialReadRail, {
       credential,
-      references: [
-        {
-          id: '33333333-3333-4333-8333-333333333333',
-          shortId: 'm-9a8b7c',
-          title: '主库运维手册',
-          fields: ['readonly_replica_dsn'],
-          updatedAt: '2026-12-01T00:00:00Z',
-        },
-      ],
       apiKeys: [],
     })
 
     expect(html).toContain('prop-list-wrap')
     expect(html).toContain('is-compact')
     expect(html).toContain('stack-never')
-    expect(html).toContain('title="#readonly_replica_dsn"')
+    expect(html).toContain('kioku run -e DATABASE_URL=prod-postgres-primary-connection-string')
+    expect(html).not.toContain('{{cred:')
   })
 
   it('MemoryListRow 为项目与场景标签统一补充 :title 提示', async () => {
@@ -435,7 +429,6 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
       }),
       outboundLinks: [],
       backlinks: [],
-      credentialRefs: [],
       pendingSuggestionCount: 2,
     }
 
@@ -513,7 +506,6 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
       }),
       outboundLinks: [],
       backlinks: [],
-      credentialRefs: [],
       recentHistory: [
         {
           id: 1,
@@ -565,7 +557,6 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
       }),
       outboundLinks: [],
       backlinks: [],
-      credentialRefs: [],
       pendingSuggestionCount: 3,
     }
     const trashHtml = await renderSsr(MemoryEditor, { shortId: 'm-tr1234' }, (qc) => {
@@ -641,6 +632,8 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
       kind: 'secret',
       description: null,
       tags: ['infra'],
+      uris: [],
+      username: null,
       allowedRealms: ['personal'],
       fieldMeta: [{ name: 'value', secret: true }],
       primaryField: 'value',

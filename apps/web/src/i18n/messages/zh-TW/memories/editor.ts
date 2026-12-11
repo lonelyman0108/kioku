@@ -1,8 +1,6 @@
 import type { zhCNMemoriesEditorMessages } from '../../zh-CN/memories/editor'
 
 export const zhTWMemoriesEditorMessages = {
-  'memories.content.credBadge': '憑證',
-
   'memories.links.outbound': '出鏈',
   'memories.links.backlinks': '反鏈',
   'memories.links.itemTitle': '{title}（{shortId}）',
@@ -55,8 +53,7 @@ export const zhTWMemoriesEditorMessages = {
     '例如：正式環境統一使用 Docker Compose 部署，反向代理監聽本機迴路連接埠。',
   'memories.create.fieldContentMarkdown': '正文（Markdown）',
   'memories.create.contentTabAria': '正文編輯與預覽切換',
-  'memories.create.contentPlaceholder':
-    '輸入正文內容，可用 [[m-xxxxxx]] 關聯記憶或 {{cred:slug}} 引用憑證',
+  'memories.create.contentPlaceholder': '輸入正文內容，可用 [[m-xxxxxx]] 關聯其他記憶',
   'memories.create.previewEmpty': '尚未填寫正文內容',
   'memories.create.fieldBootMode': '啟動載入',
   'memories.create.bootModeAria': '啟動載入方式',
@@ -209,11 +206,6 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.insertLink': '插入雙鏈',
   'memories.editor.linkSearchPlaceholder': '搜尋標題或短 ID…',
   'memories.editor.noMatchingMemories': '暫無符合記憶',
-  'memories.editor.insertCred': '插入憑證',
-  'memories.editor.credSearchPlaceholder': '搜尋名稱、識別碼或欄位…',
-  'memories.editor.insertCredFieldTitle': '插入 {placeholder}',
-  'memories.editor.noMatchingCreds': '暫無符合憑證',
-  'memories.editor.noCreds': '暫無憑證',
   'memories.editor.syncScroll': '同步捲動',
   'memories.editor.markdownSource': 'Markdown 原始碼',
   'memories.editor.sourceStats': '{lines} 行 · {chars} 字',
@@ -227,9 +219,6 @@ export const zhTWMemoriesEditorMessages = {
   'memories.editor.verified': '已核實',
   'memories.editor.metaDetails': '中繼資訊詳情',
   'memories.editor.metaScope': '場景',
-  'memories.editor.missingCredsNotice':
-    '正文引用了 {count} 處找不到的憑證或欄位，請前往憑證管理補建。',
-  'memories.editor.createMissingCred': '補建缺失憑證',
   'memories.editor.sideRailAria': '文件輔助導覽',
   'memories.editor.outlineHeading': '小節目錄',
   'memories.editor.deletePermanentTitle': '徹底刪除這條記憶？',

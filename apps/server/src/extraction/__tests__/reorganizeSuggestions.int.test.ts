@@ -2,7 +2,6 @@ import { PINNED_FULL_SOFT_WARN_CHARS, ReorganizeSuggestionsResponse } from '@kio
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, EMBEDDING_DIMENSIONS, entries, entryEmbeddings } from '../../db/schema'
 import type { DreamEnqueueOptions, Jobs } from '../../jobs/queue'
@@ -118,12 +117,7 @@ describe.skipIf(!testDatabaseUrl)('待确认建议重新整理与显式 forceReg
         enabled: true,
       })
     }
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     return { masterKey, entrySvc }
   }
 

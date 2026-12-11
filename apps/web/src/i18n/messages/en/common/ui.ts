@@ -55,7 +55,7 @@ export const enCommonUiMessages = {
 
   'ui.secretAlert.openCredentials': 'Open credentials',
   'ui.secretAlert.dangerHeading':
-    'Detected {count} possible plaintext secrets; save as managed credentials and replace with placeholders',
+    'Detected {count} possible plaintext secrets; save as managed credentials and remove from content',
   'ui.secretAlert.warningHeading':
-    'Content may contain {count} plaintext secrets; store as managed credentials and replace with placeholders',
+    'Content may contain {count} plaintext secrets; store as managed credentials and remove from content',
 } as const satisfies Record<keyof typeof zhCNCommonUiMessages, string>

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { EMBEDDING_DIMENSIONS, entryEmbeddings } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -48,8 +47,7 @@ describe.skipIf(!testDatabaseUrl)('crossMemory 向量对去对称重复边集成
 
   it('findVectorPairsForSeeds 在全种子集合去对称重复、单种子/混合集合保留跨向非种子邻居', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const e1 = (await entrySvc.create(CONSOLE, entryInput({ title: '节点甲', content: '正文甲' })))
       .entry
@@ -126,8 +124,7 @@ describe.skipIf(!testDatabaseUrl)('crossMemory 向量对去对称重复边集成
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     // 创建两条记忆，再把 UUID 较小的设为全局（realms: []），UUID 较大的设为 work（realms: ['work']）。
     // 场域流转规则允许 work -> [] 建链，禁止 [] -> work 建链；

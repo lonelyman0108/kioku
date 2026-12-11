@@ -220,10 +220,8 @@ export async function previewSingleTidy(
     finalContent,
     liveShortIds ? { liveShortIds } : undefined,
   )
-  if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
-    const refs = [...integrity.missingLinks, ...integrity.missingCreds].join(
-      t(locale, 'agent.dream.listSep'),
-    )
+  if (integrity.missingLinks.length > 0) {
+    const refs = integrity.missingLinks.join(t(locale, 'agent.dream.listSep'))
     throw new MemoryError(422, t(locale, 'agent.dream.singleTidyMissingRefs', { refs }))
   }
 

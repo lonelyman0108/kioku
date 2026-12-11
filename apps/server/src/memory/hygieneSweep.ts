@@ -1,5 +1,4 @@
 import {
-  CREDENTIAL_PLACEHOLDER_PREFIX,
   DEFAULT_LOCALE,
   ENTRY_CONTENT_MAX,
   ENTRY_TITLE_RECOMMENDED_MAX,
@@ -157,7 +156,6 @@ function rewriteLegacyRefsInContent(
     let updated = segment.replace(
       new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi'),
       (full, rawSlug: string, rawAlias?: string) => {
-        if (rawSlug.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return full
         const hit = index.get(normalizeLookupKey(rawSlug))
         if (
           !hit ||

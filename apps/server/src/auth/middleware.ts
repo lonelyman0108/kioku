@@ -88,6 +88,7 @@ export async function authenticateApiKey(db: Db, rawKey: string): Promise<KeyPri
     focusRealms: row.key.focusRealms,
     canWrite: row.key.canWrite,
     canResolveCredentials: row.key.canResolveCredentials,
+    canRevealCredentials: row.key.canRevealCredentials,
   }
 }
 

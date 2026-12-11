@@ -1,0 +1,4 @@
+ALTER TABLE "api_keys" ADD COLUMN "can_reveal_credentials" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "device_grants" ADD COLUMN "can_reveal_credentials" boolean;--> statement-breakpoint
+ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_reveal_requires_resolve" CHECK (not "api_keys"."can_reveal_credentials" or "api_keys"."can_resolve_credentials");--> statement-breakpoint
+ALTER TABLE "device_grants" ADD CONSTRAINT "device_grants_reveal_requires_resolve" CHECK (not coalesce("device_grants"."can_reveal_credentials", false) or coalesce("device_grants"."can_resolve_credentials", false));

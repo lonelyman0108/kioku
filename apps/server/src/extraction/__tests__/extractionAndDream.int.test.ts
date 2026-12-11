@@ -10,7 +10,6 @@ import {
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import {
   apiKeys,
@@ -97,6 +96,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const enqueued: { deviceKey: string; projectSlug: string; delay: number }[] = []
     const deps: Deps = {
@@ -157,12 +157,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
     expect(bufferedRows[0]?.deviceKey).toBe('')
     expect(bufferedRows[0]?.projectSlug).toBe('')
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const outcome = await extractEpisodeBatch(database.db, masterKey, entrySvc, {
       deviceKey: '',
       projectSlug: '',
@@ -215,6 +210,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const deps: Deps = {
       db: database.db,
@@ -240,12 +236,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       .set({ revokedAt: sql`now()` })
       .where(eq(apiKeys.id, workKey.id))
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const outcome = await extractEpisodeBatch(database.db, masterKey, entrySvc, {
       deviceKey: 'office-box',
       projectSlug: 'internal-ops',
@@ -268,6 +259,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['personal'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     await expect(entrySvc.get(personalScope, ep!.shortId)).rejects.toThrow()
   })
@@ -283,8 +275,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const ep = await entrySvc.writeEpisode({
@@ -465,8 +456,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const refEntry = await entrySvc.create(
@@ -491,16 +481,16 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       }),
     )
 
-    // 先验证完整性守卫：丢失凭据占位符的草案必须被拦截并记为失败，不入待处理且不标已检
+    // 先验证完整性守卫：丢失原有双链的草案必须被拦截并记为失败，不入待处理且不标已检
     fakeAi.setChatHandler(() =>
       JSON.stringify({
         needed: true,
         title: '主机部署架构',
         summary: '主节点运行核心服务。',
-        content: `主节点运行核心服务，详见 [[${refEntry.entry.shortId}]]。`,
+        content: '主节点运行核心服务，凭据通过托管服务注入。',
         change_summary: '精简历史',
         archived_notes: [],
-        reason: '测试拦截丢凭据',
+        reason: '测试拦截丢双链',
       }),
     )
     const blockedRun = await runDream(database.db, masterKey, {
@@ -511,9 +501,9 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
     })
     expect(blockedRun.suggested).toBe(0)
     expect(blockedRun.outcome).toBe('failed')
-    expect(blockedRun.error).toContain('双链或凭据')
+    expect(blockedRun.error).toContain('双链')
 
-    // 正常草案：验证长文未截断传入模型、保留全部双链与凭据、并产出 archived_notes
+    // 正常草案：验证长文未截断传入模型、保留全部双链、并产出 archived_notes
     let sawTail = false
     fakeAi.setChatHandler((messages) => {
       if (messages.some((m) => m.content.includes(tailMarker))) sawTail = true
@@ -521,10 +511,10 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
         needed: true,
         title: '主机部署架构',
         summary: '主节点运行核心服务，统一经编排工具部署。',
-        content: `## 现行架构\n- 主节点运行核心服务，凭据使用 {{cred:ops-token}}，详见 [[${refEntry.entry.shortId}|参考文档]]。`,
+        content: `## 现行架构\n- 主节点运行核心服务，详见 [[${refEntry.entry.shortId}|参考文档]]。`,
         change_summary: '规范标题并剥离历史迁移流水',
         archived_notes: [
-          { occurred_at: '2026-09-12', note: '完成初次迁移，曾使用 {{cred:ops-token}} 测试' },
+          { occurred_at: '2026-09-12', note: '完成初次迁移' },
           { occurred_at: '2026-10-21', note: '切换编排工具' },
         ],
         reason: '标题含日期日志且正文夹带旧更新记录',
@@ -603,8 +593,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const createdShorts: string[] = []
@@ -731,8 +720,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       organizeReasoningEffort: 'high',
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 1. extract 持续输出坏 JSON 时抛错且绝对保留 turn_buffer，同时使用 fast 思考等级覆盖
@@ -824,16 +812,22 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
-    // 1. 首次草案丢凭据占位符，纠错提示列出具体占位符后第 2 次补回并成功入队
+    // 1. 首次草案丢失双链，纠错提示列出具体双链后第 2 次补回并成功入队
+    const repairRefTarget = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '接口访问规范参考',
+        content: '接口鉴权与超时约定。',
+      }),
+    )
     const repairEntry = await entrySvc.create(
       consoleScope,
       entryInput({
         title: '需要纠错的词条（2026-10-01）',
-        content: '生产使用 {{cred:prod-secret}} 访问接口。',
+        content: `生产接口访问规范详见 [[${repairRefTarget.entry.shortId}]]。`,
       }),
     )
     let repairCalls = 0
@@ -844,8 +838,8 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
         return JSON.stringify({
           needed: true,
           title: '接口访问配置',
-          summary: '使用凭据访问接口。',
-          content: '生产使用托管凭据访问接口。',
+          summary: '接口访问规范。',
+          content: '生产按标准方式访问接口。',
           change_summary: '规范标题',
           archived_notes: [],
           reason: '去日期',
@@ -853,7 +847,9 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       }
       if (
         messages.some(
-          (m) => m.content.includes('{{cred:prod-secret}}') && m.content.includes('遗漏'),
+          (m) =>
+            m.content.includes(`[[${repairRefTarget.entry.shortId}]]`) &&
+            m.content.includes('遗漏'),
         )
       ) {
         sawMissingHint = true
@@ -861,8 +857,8 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       return JSON.stringify({
         needed: true,
         title: '接口访问配置',
-        summary: '使用凭据访问接口。',
-        content: '生产使用 {{cred:prod-secret}} 访问接口。',
+        summary: '接口访问规范。',
+        content: `生产接口访问规范详见 [[${repairRefTarget.entry.shortId}]]。`,
         change_summary: '规范标题',
         archived_notes: [],
         reason: '去日期',
@@ -980,8 +976,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
   it('待规范计数不会将长目录常驻或无卫生问题的长全文常驻误计为待规范', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const longCleanBody = '稳定的架构设计与接口约束说明。'.repeat(110)
@@ -1273,8 +1268,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       apiKey: 'sk-chat',
       enabled: true,
     })
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const basisVec = (slot: number): number[] => {
@@ -1422,8 +1416,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const unitVec = (a: number, b: number, c = 0): number[] => {
@@ -1435,12 +1428,28 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       return vec
     }
 
+    const mergeRefA = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '网关登录参考',
+        content: '网关节点登录流程说明。',
+        realms: ['work'],
+      }),
+    )
+    const mergeRefB = await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '网关发布参考',
+        content: '网关节点发布流程说明。',
+        realms: ['work'],
+      }),
+    )
     const tailMarker = '长文尾部关键细节-不得在查重时被截断'
     const dupLongA = await entrySvc.create(
       consoleScope,
       entryInput({
         title: '网关部署规范 A',
-        content: `使用 {{cred:ops-a}} 登录网关节点。\n${'标准部署说明段落。'.repeat(210)}`,
+        content: `登录网关节点参考 [[${mergeRefA.entry.shortId}]]。\n${'标准部署说明段落。'.repeat(210)}`,
         realms: ['work'],
         topics: ['gateway'],
         bootMode: 'index',
@@ -1451,7 +1460,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       consoleScope,
       entryInput({
         title: '网关部署规范 B',
-        content: `使用 {{cred:ops-b}} 发布网关。\n${'标准部署说明段落。'.repeat(210)}\n${tailMarker}`,
+        content: `发布网关参考 [[${mergeRefB.entry.shortId}]]。\n${'标准部署说明段落。'.repeat(210)}\n${tailMarker}`,
         realms: ['work'],
         topics: ['docker'],
         bootMode: 'full',
@@ -1549,8 +1558,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
               keep_short_id: dupLongA.entry.shortId,
               title: '网关部署统一规范',
               summary: '合并网关登录与发布流程。',
-              content:
-                '统一部署规范：登录使用 {{cred:ops-a}}，发布使用 {{cred:ops-b}}，详见变更记录。',
+              content: `统一部署规范：登录参考 [[${mergeRefA.entry.shortId}]]，发布参考 [[${mergeRefB.entry.shortId}]]，详见变更记录。`,
               reason: '两条工作场域网关部署文档高度重合，合并避免双份漂移',
             },
           ],
@@ -1628,17 +1636,17 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
     )
 
-    // 1) 验证 merge_duplicates 展示反链数、拦截丢凭据编辑、应用后继承最高 bootMode 并自动重定向反链
+    // 1) 验证 merge_duplicates 展示反链数、拦截丢双链编辑、应用后继承最高 bootMode 并自动重定向反链
     const mergeCard = inbox.items.find((i) => i.kind === 'merge_duplicates')!
     expect(mergeCard).toBeTruthy()
     expect(mergeCard.affectedBacklinkCount).toBe(1)
 
-    // 服务端完整性守卫：若合并结果遗漏了被合并词条 dupLongB 的 {{cred:ops-b}}，必须拒收 400
+    // 服务端完整性守卫：若合并结果遗漏了被合并词条 dupLongB 的活双链，必须拒收 400
     const badMergeRes = await app.request(`/v1/console/inbox/${mergeCard.id}/apply`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({
-        content: '只保留了 {{cred:ops-a}}，遗漏了另一条凭据。',
+        content: `只保留了 [[${mergeRefA.entry.shortId}]]，遗漏了另一条双链。`,
       }),
     })
     expect(badMergeRes.status).toBe(400)
@@ -1731,8 +1739,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const ref = await entrySvc.create(
@@ -1873,8 +1880,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const anchor = await entrySvc.create(
@@ -1948,8 +1954,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const workEntry = await entrySvc.create(
@@ -2138,8 +2143,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const first = await entrySvc.create(
@@ -2282,8 +2286,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
     })
 
     const enqueuedEmbedIds: string[] = []
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, {
+    const entrySvc = new EntryService(database.db, masterKey, {
       enqueueEmbed: (id) => enqueuedEmbedIds.push(id),
       enqueueBackfill: async () => true,
       enqueueExtraction: async () => undefined,
@@ -2504,8 +2507,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const basisVector = (dim: number): number[] => {
@@ -2931,8 +2933,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const tidyTarget = await entrySvc.create(
@@ -3077,8 +3078,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       enabled: true,
     })
 
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const entryA = await entrySvc.create(

@@ -18,9 +18,9 @@ import {
 import { formatRecallBlock, RECALL_LONG_ENTRY_CHARS } from '../recall'
 
 describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景露出', () => {
-  it('getGuidance 保持精简并涵盖单机边界写入规范与主对话顺口纠偏指引', () => {
+  it('getGuidance 保持精简并涵盖单机边界写入规范、凭据守则与主对话顺口纠偏指引', () => {
     const cnGuidance = getGuidance('zh-CN')
-    expect(cnGuidance.length).toBeLessThanOrEqual(420)
+    expect(cnGuidance.length).toBeLessThanOrEqual(440)
     expect(cnGuidance).toContain('单机专属配置')
     expect(cnGuidance).toContain('适用机器和前提')
     expect(cnGuidance).toContain('避免泛化为全局规则')
@@ -37,22 +37,41 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
     expect(cnGuidance).toContain('跨会话')
     expect(cnGuidance).toContain('当场')
     expect(cnGuidance).toContain('禁明文写秘密')
+    expect(cnGuidance).toContain('地址/端口/角色')
+    expect(cnGuidance).toContain('.env')
     expect(cnGuidance).toContain('只维护现行状态')
     expect(cnGuidance).toContain('过渡语')
     expect(cnGuidance).toContain('变更只写 change_summary')
     expect(cnGuidance).toContain('[[m-xxxxxx]]')
 
+    const cnRevealGuidance = getGuidance('zh-CN', {
+      canRevealCredentials: true,
+      runtimeFamily: 'agy',
+    })
+    expect(cnRevealGuidance.length).toBeLessThanOrEqual(480)
+    expect(cnRevealGuidance).toContain('kioku_reveal_credential')
+
     const twGuidance = getGuidance('zh-TW')
-    expect(twGuidance.length).toBeLessThanOrEqual(420)
+    expect(twGuidance.length).toBeLessThanOrEqual(440)
     expect(twGuidance).toContain('查歷史決定、約定或偏好')
     expect(twGuidance).toContain('主動記與邊界')
     expect(twGuidance).toContain('跨工作階段')
     expect(twGuidance).toContain('當場')
     expect(twGuidance).toContain('禁明文寫秘密')
+    expect(twGuidance).toContain('位址/連接埠/角色')
+    expect(twGuidance).toContain('.env')
+    expect(twGuidance).toContain('用 `kioku run -e VAR=<識別碼> -- <命令>`')
     expect(twGuidance).toContain('只維護現行狀態')
     expect(twGuidance).toContain('過渡語')
     expect(twGuidance).toContain('變更只寫 change_summary')
     expect(twGuidance).toContain('[[m-xxxxxx]]')
+
+    const twRevealGuidance = getGuidance('zh-TW', {
+      canRevealCredentials: true,
+      runtimeFamily: 'agy',
+    })
+    expect(twRevealGuidance.length).toBeLessThanOrEqual(480)
+    expect(twRevealGuidance).toContain('kioku_reveal_credential')
 
     const enGuidance = getGuidance('en')
     expect(enGuidance).toContain('past decisions, conventions, or preferences')
@@ -309,6 +328,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       allowedRealms: null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const req = new Request('http://127.0.0.1/v1/mcp', {
       method: 'POST',
@@ -360,6 +380,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       allowedRealms: null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     type JsonSchemaProp = {

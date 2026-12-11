@@ -24,6 +24,7 @@ export const zhCNApiMessages = {
   'auth.missingApiKey': '缺少访问密钥',
   'auth.invalidOrRevokedApiKey': '访问密钥无效或已吊销',
   'auth.keyNotFoundOrRevoked': '访问密钥不存在或已吊销',
+  'auth.revealRequiresResolve': '开启直读明文前须先允许解析托管凭据',
   'auth.loginBusy': '登录请求过多，请稍后重试',
 
   'access.noWritePermission': '该访问密钥没有写入权限',
@@ -151,6 +152,24 @@ export const zhCNApiMessages = {
   'cred.labelRequired': '新建凭据必须提供名称',
   'cred.fieldNotFound': '凭据 {slug} 不存在字段 {field}',
   'cred.notFoundOrForbidden': '凭据不存在或当前密钥无权访问：{identifier}',
+  'cred.duplicateTopLevelField': '附加字段 {field} 与顶层参数重复，请改由顶层参数填写',
+  'cred.secretRequiredOnCreate': '新建凭据必须提供 secret（主秘密值）',
+  'cred.primaryFieldMismatch':
+    '凭据 {slug} 的默认主字段为 {primaryField}，直接传 secret 会覆盖该字段；若只需更新其他字段（如 {hintField}），请省略 secret 并改用 fields 传入',
+  'cred.urlContainsCredentials':
+    'url 字段为明文索引，不能包含嵌入式用户名或口令（含带密码的连接串 DSN）；请将完整连接串或口令放入 secret/fields，url 仅填写不含口令的网址或主机地址',
+  'cred.conflictSummaryLine':
+    '- 既有摘要：slug=`{slug}` | 名称={label} | 网址={uris} | 用户名={username} | updatedAt=`{updatedAt}`',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at 不是合法的 ISO 时间戳',
+  'cred.slugRequiredForUpdate': '传入 expected_updated_at 更新既有凭据时必须提供 slug',
+  'cred.conflictVersion': '凭据 {slug} 已被修改，请核对最新摘要后传入最新 updatedAt 重试',
+  'cred.conflictSlug':
+    '凭据标识 {slug} 已存在；若要更新，请核对摘要后带 slug 与 expected_updated_at 重试',
+  'cred.conflictHostUsername':
+    '同一主机与用户名已存在凭据 {slug}；若要更新，请核对摘要后带该 slug 与 expected_updated_at 重试',
+  'cred.noRevealPermission': '该访问密钥未开启凭据明文直读权限',
+  'cred.revealPurposeRequired': '读取凭据明文必须填写简短用途说明（purpose）',
+  'cred.revealRateLimited': '读取凭据明文过于频繁，请于 {seconds} 秒后重试',
 
   'settings.providerIdRequired': '复用已保存密钥时须指定渠道标识',
   'settings.embeddingNotConfigured': '尚未配置或启用嵌入模型',
@@ -264,8 +283,7 @@ export const zhCNApiMessages = {
   'memory.suggestionPatchIntegrityFailed': '应用补丁后引用完整性校验未通过，请忽略或重新整理',
   'memory.suggestionPatchTooLong': '应用补丁后正文超过 {max} 字符上限',
   'memory.suggestionRebaseTooLong': '自动合并应用后正文超过 {max} 字符上限',
-  'memory.suggestionRebaseMissingRefs':
-    '自动合并应用后遗漏了新增双链或凭据占位符，请忽略或重新整理',
+  'memory.suggestionRebaseMissingRefs': '自动合并应用后遗漏了新增双链，请忽略或重新整理',
   'memory.notFoundOrHidden': '未找到该记忆',
   'memory.notFound': '未找到该记忆',
   'memory.versionConflictSave': '版本冲突：当前版本为 {version}，请刷新后再保存',
@@ -305,7 +323,6 @@ export const zhCNApiMessages = {
   'memory.mergeEpisodeUnsupported': '会话摘要不支持合并重复操作',
   'memory.mergeRealmMismatch': '不同场域的记忆禁止合并，请分别维护',
   'memory.mergeMissingLinksPart': '双链 {items}',
-  'memory.mergeMissingCredsPart': '凭据占位符 {items}',
   'memory.mergeMissingRefs': '合并后正文遗漏了原有引用（{details}），请编辑补回后再应用',
   'memory.mergeDefaultSummary': '合并重复记忆',
   'memory.mergedIntoSummary': '已合并入 [[{shortId}]]',

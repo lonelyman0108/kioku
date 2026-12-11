@@ -661,71 +661,32 @@ describe('renderMarkdown 双链芯片渲染', () => {
     expect(html).toContain('[[m-2ft6p4]]')
   })
 
-  it('按字段解析凭据占位符，缺失凭据或字段渲染为可点击补建按钮', () => {
-    const html = renderMarkdown(
-      '主值 {{cred:prod-db}} 与缺失字段 {{cred:prod-db#replica}} 与 {{cred:ghost}}',
-      {
-        credentials: {
-          bySlug: new Map([
-            ['prod-db', { slug: 'prod-db', label: '生产数据库', available: true }],
-            ['ghost', { slug: 'ghost', label: null, available: false }],
-          ]),
-          byRef: new Map([
-            ['prod-db#', { slug: 'prod-db', field: null, label: '生产数据库', available: true }],
-            [
-              'prod-db#replica',
-              { slug: 'prod-db', field: 'replica', label: '生产数据库', available: false },
-            ],
-            ['ghost#', { slug: 'ghost', field: null, label: null, available: false }],
-          ]),
-          href: (slug) => `/credentials?id=${slug}`,
-        },
-      },
-    )
-
-    expect(html).toContain('<a class="kioku-cred" href="/credentials?id=prod-db"')
-    expect(html).toContain(
-      '<button type="button" class="kioku-cred kioku-cred-missing" data-credential-missing="1" data-credential-slug="prod-db" data-credential-field="replica"',
-    )
-    expect(html).toContain(
-      '<button type="button" class="kioku-cred kioku-cred-missing" data-credential-missing="1" data-credential-slug="ghost" data-credential-field=""',
-    )
+  it('历史正文中残留的 {{cred:...}} 文本按普通文本渲染，不转换为芯片或按钮', () => {
+    const html = renderMarkdown('旧文本 {{cred:prod-db}} 与 {{cred:prod-db#replica}}')
+    expect(html).not.toContain('kioku-cred')
+    expect(html).toContain('{{cred:prod-db}}')
+    expect(html).toContain('{{cred:prod-db#replica}}')
   })
 
-  it('英文与繁中语言环境下双链与凭据芯片 title 随语言切换', () => {
+  it('英文与繁中语言环境下双链芯片 title 随语言切换', () => {
     try {
       setLocalePreference('en')
-      const enHtml = renderMarkdown('See [[m-ab2345]] and {{cred:prod-db}} and {{cred:ghost}}', {
-        credentials: {
-          bySlug: new Map([
-            ['prod-db', { slug: 'prod-db', label: 'Prod DB', available: true }],
-            ['ghost', { slug: 'ghost', label: null, available: false }],
-          ]),
-          href: (slug) => `/credentials?id=${slug}`,
-        },
+      const enHtml = renderMarkdown('See [[m-ab2345]]', {
         wikiLinks: {
           byShortId: new Map([['m-ab2345', { title: 'Deploy Guide' }]]),
           href: (id) => `/memories?id=${id}`,
         },
       })
       expect(enHtml).toContain('title="Deploy Guide (m-ab2345)"')
-      expect(enHtml).toContain('title="Credential: Prod DB"')
-      expect(enHtml).toContain('title="Missing credential or field; create in Credentials"')
-      expect(enHtml).toContain('aria-label="Create missing credential ghost"')
 
       setLocalePreference('zh-TW')
-      const twHtml = renderMarkdown('檢視 [[m-ab2345]] 與 {{cred:prod-db}}', {
-        credentials: {
-          bySlug: new Map([['prod-db', { slug: 'prod-db', label: '生產庫', available: true }]]),
-          href: (slug) => `/credentials?id=${slug}`,
-        },
+      const twHtml = renderMarkdown('檢視 [[m-ab2345]]', {
         wikiLinks: {
           byShortId: new Map([['m-ab2345', { title: '部署指南' }]]),
           href: (id) => `/memories?id=${id}`,
         },
       })
       expect(twHtml).toContain('title="部署指南（m-ab2345）"')
-      expect(twHtml).toContain('title="憑證：生產庫"')
     } finally {
       syncLocaleFromStorage()
     }

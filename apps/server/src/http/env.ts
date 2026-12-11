@@ -62,6 +62,7 @@ export interface KeyPrincipal {
   focusRealms?: readonly string[] | null
   canWrite: boolean
   canResolveCredentials: boolean
+  canRevealCredentials: boolean
 }
 
 export interface AppEnv {

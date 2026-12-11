@@ -12,7 +12,6 @@ import {
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entries, modelCallLogs, modelUsageDaily, settings } from '../../db/schema'
 import { cleanupExpired } from '../../jobs/cleanup'
@@ -280,8 +279,7 @@ describe.skipIf(!testDatabaseUrl)('模型调用日志与用量统计接口集成
   })
 
   it('总览、时间序列补零、历史日汇总无缝读取与多维筛选/传统页码分页完整工作', async () => {
-    const creds = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, creds, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const created = await entrySvc.create(
       { kind: 'console', accountId: 'owner', sessionId: 'sess' },
       entryInput({ title: '部署手册', content: '使用 Docker 部署。' }),

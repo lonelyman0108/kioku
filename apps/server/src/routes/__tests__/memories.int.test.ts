@@ -51,7 +51,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
     const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     await credSvc.create({
       slug: 'prod-db',
@@ -78,10 +78,6 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const detailA = EntryDetailResponse.parse(await createA.json())
     expect(detailA.entry.title).toBe('生产数据库规范')
     expect(detailA.entry.version).toBe(1)
-    expect(detailA.credentialRefs).toEqual([
-      { slug: 'prod-db', field: null, label: 'Prod DB', available: true },
-      { slug: 'missing-key', field: null, label: null, available: false },
-    ])
 
     // 2. 新建普通词条，双链指向 A
     const createB = await app.request('/v1/console/entries', {
@@ -262,8 +258,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
 
   it('按标题读取或修改时先在 SQL 层过滤 allowed_realms，避免较新的跨场域同名词条遮蔽可见词条', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const workEntry = await entrySvc.create(
@@ -295,6 +290,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const fetched = await entrySvc.get(workScope, '重名发布清单')
@@ -304,8 +300,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
 
   it('并发更新或删除遭遇版本号已递增时，原子 WHERE 拦截并返回 409 version_conflict', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const created = await entrySvc.create(
@@ -380,8 +375,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const generalAlpha = await entrySvc.create(
@@ -506,8 +500,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const dbGuide = await entrySvc.create(
@@ -641,8 +634,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const globalShort = await entrySvc.create(
@@ -733,8 +725,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const marker = '常驻分组哨兵'
@@ -945,8 +936,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const aliveTarget = await entrySvc.create(
@@ -1083,8 +1073,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
 
   it('场域受限的 API Key 调用详情与历史接口时 linkedTitles 不泄露越权场域词条标题', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const workTarget = await entrySvc.create(
@@ -1135,6 +1124,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       allowedRealms: ['work'],
       canWrite: false,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const keyDetail = await entrySvc.get(workScope, workEntry.entry.shortId)
@@ -1198,8 +1188,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
 
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const linkedRef = await entrySvc.create(
@@ -1293,7 +1282,6 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     expect(insertPlan.targetVersion).toBe(1)
     expect(insertPlan.integrity?.intact).toBe(true)
     expect(insertPlan.integrity?.linksBefore).toBe(1)
-    expect(insertPlan.integrity?.credsBefore).toBe(1)
     expect(insertPlan.proposedContent).toContain('- 评审对比优先使用表格呈现')
     expect(insertPlan.proposedContent).toContain(tailMarker)
     expect(insertPlan.proposedContent!.indexOf('评审对比优先使用表格呈现')).toBeLessThan(
@@ -1467,8 +1455,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 1. 空库且未配置对话模型 -> 降级为新建草案
@@ -1597,8 +1584,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 1. 显式 targetShortId 指向已过期正式词条应返回 404
@@ -1726,8 +1712,7 @@ describe.skipIf(!testDatabaseUrl)('随手记局部补丁归并（POST /v1/consol
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const emptyRes = EntryListResponse.parse(

@@ -391,7 +391,7 @@ export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
     return t('organize.inbox.impactSecretWarnings', { count: s.secretWarnings!.length })
   }
   const integ = computeSuggestionIntegrity(s)
-  if (integ && (integ.missingLinks.length > 0 || integ.missingCreds.length > 0)) {
+  if (integ && integ.missingLinks.length > 0) {
     return t('organize.inbox.impactMissingRefs')
   }
   const body = suggestionContentDelta(s)

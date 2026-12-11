@@ -8,6 +8,7 @@ export class MemoryError extends Error {
     readonly status: ContentfulStatusCode,
     message: string,
     readonly code?: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -19,6 +20,7 @@ export function localizedMemoryError(
   key: ServerMessageKey,
   params?: Record<string, string | number>,
   code?: string,
+  details?: Record<string, unknown>,
 ): MemoryError {
-  return new MemoryError(status, t(locale, key, params), code)
+  return new MemoryError(status, t(locale, key, params), code, details)
 }

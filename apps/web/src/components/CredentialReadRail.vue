@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import type { ApiKeyView, CredentialMeta, CredentialReferenceItem } from '@kioku/contracts'
+import type { ApiKeyView, CredentialMeta } from '@kioku/contracts'
 import { computed, ref, useId, watch } from 'vue'
-import { useRouter } from 'vue-router'
 
 import { useCopy } from '../composables/useCopy'
 import { buildKiokuRunCommand, canKeyAccessCredential } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { placeholderOf } from '../placeholders'
-import { entryRoute, settingsRoute } from '../routes'
+import { settingsRoute } from '../routes'
 import { formatRelative, formatTime } from '../time'
 import CredentialAuditSection from './CredentialAuditSection.vue'
 import RuntimeLabel from './RuntimeLabel.vue'
@@ -17,15 +15,10 @@ import PropertyList, { type Property } from './ui/PropertyList.vue'
 const props = withDefaults(
   defineProps<{
     credential: CredentialMeta
-    references: readonly CredentialReferenceItem[]
-    referencesLoading?: boolean
-    referencesError?: boolean
     apiKeys: readonly ApiKeyView[]
     showDelete?: boolean
   }>(),
   {
-    referencesLoading: false,
-    referencesError: false,
     showDelete: true,
   },
 )
@@ -34,11 +27,8 @@ const emit = defineEmits<{
   requestDelete: []
 }>()
 
-const router = useRouter()
 const copy = useCopy()
 
-const refsExpanded = ref(true)
-const refsListId = useId()
 const keysExpanded = ref(false)
 const keysListId = useId()
 const auditExpanded = ref(false)
@@ -47,26 +37,16 @@ const auditListId = useId()
 watch(
   () => props.credential.id,
   () => {
-    refsExpanded.value = true
     keysExpanded.value = false
     auditExpanded.value = false
   },
 )
 
-const defaultPlaceholder = computed(() => placeholderOf(props.credential.slug))
 const runCommand = computed(() => buildKiokuRunCommand(props.credential))
 
 const matchedKeys = computed(() =>
   props.apiKeys.filter((k) => canKeyAccessCredential(k, props.credential)),
 )
-
-function openMemory(shortId: string) {
-  void router.push(entryRoute(shortId))
-}
-
-function formatRefFields(fields: readonly (string | null)[]): string[] {
-  return fields.map((f) => (f === null ? t('credentials.field.defaultTag') : `#${f}`))
-}
 
 function formatKeyRealms(key: ApiKeyView): string {
   return key.allowedRealms === null
@@ -106,29 +86,12 @@ const matchedKeysLabel = computed(() => {
 
 <template>
   <div class="cred-rail-stack">
-    <!-- 命令行注入与占位符 -->
+    <!-- 命令行注入 -->
     <section class="rail-section">
       <h2 class="k-rail-heading">
         <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
         <span>{{ t('credentials.readRail.cliHeading') }}</span>
       </h2>
-
-      <div class="rail-code-block">
-        <div class="rail-code-head">
-          <span>{{ t('credentials.readRail.placeholderLabel') }}</span>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :icon="icons.copy"
-            class="shrink-0 whitespace-nowrap"
-            @click="copy(defaultPlaceholder)"
-          >
-            {{ t('common.copy') }}
-          </UButton>
-        </div>
-        <code class="k-code-box rail-code-val">{{ defaultPlaceholder }}</code>
-      </div>
 
       <div class="rail-code-block">
         <div class="rail-code-head">
@@ -145,71 +108,6 @@ const matchedKeysLabel = computed(() => {
           </UButton>
         </div>
         <pre class="k-code-box">{{ runCommand }}</pre>
-      </div>
-    </section>
-
-    <!-- 被引用记忆 -->
-    <section class="k-disclosure">
-      <div class="rail-disclosure-head">
-        <button
-          type="button"
-          class="rail-disclosure-toggle"
-          :aria-expanded="refsExpanded"
-          :aria-controls="refsListId"
-          @click="refsExpanded = !refsExpanded"
-        >
-          <UIcon
-            :name="icons.chevronRight"
-            class="k-icon-13 k-icon-muted rail-disclosure-chevron"
-            :class="{ 'is-open': refsExpanded }"
-            aria-hidden="true"
-          />
-          <UIcon :name="icons.memories" class="k-icon-13 k-icon-muted" aria-hidden="true" />
-          <span>{{ t('credentials.readRail.referencesHeading') }}</span>
-          <span class="k-count">{{ references.length }}</span>
-        </button>
-      </div>
-
-      <div v-if="refsExpanded" :id="refsListId" class="k-disclosure-body rail-disclosure-body">
-        <div v-if="referencesLoading" class="space-y-1.5 py-1">
-          <USkeleton class="h-8 w-full" />
-          <USkeleton class="h-8 w-4/5" />
-        </div>
-        <p v-else-if="referencesError" class="rail-empty">
-          {{ t('credentials.readRail.referencesFailed') }}
-        </p>
-        <ol v-else-if="references.length" class="ref-list">
-          <li v-for="refItem in references" :key="refItem.id">
-            <button
-              type="button"
-              class="ref-btn"
-              :title="
-                t('credentials.readRail.refTitleTooltip', {
-                  title: refItem.title,
-                  shortId: refItem.shortId,
-                })
-              "
-              @click="openMemory(refItem.shortId)"
-            >
-              <span class="ref-top">
-                <span class="k-truncate ref-title">{{ refItem.title }}</span>
-                <span class="rail-mono-meta font-mono">{{ refItem.shortId }}</span>
-              </span>
-              <span class="ref-sub">
-                <span
-                  v-for="tag in formatRefFields(refItem.fields)"
-                  :key="tag"
-                  class="k-tag font-mono"
-                  :title="tag"
-                >
-                  <span>{{ tag }}</span>
-                </span>
-                <time :datetime="refItem.updatedAt">{{ formatRelative(refItem.updatedAt) }}</time>
-              </span>
-            </button>
-          </li>
-        </ol>
-        <p v-else class="rail-empty">{{ t('credentials.readRail.referencesEmpty') }}</p>
       </div>
     </section>
 
@@ -357,11 +255,6 @@ const matchedKeysLabel = computed(() => {
   font-size: 12px;
   color: var(--ui-text-muted);
 }
-.rail-code-val {
-  display: block;
-  padding: 6px 8px;
-  color: var(--ui-text-highlighted);
-}
 .rail-empty {
   margin: 0;
   font-size: 12px;
@@ -399,7 +292,6 @@ const matchedKeysLabel = computed(() => {
   gap: 6px;
   padding: 6px 10px 8px;
 }
-.ref-list,
 .key-list {
   display: flex;
   flex-direction: column;
@@ -407,43 +299,11 @@ const matchedKeysLabel = computed(() => {
   padding: 0;
   list-style: none;
 }
-.ref-btn {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 2px;
-  border-bottom: 1px solid var(--ui-border-muted);
-  text-align: left;
-  cursor: pointer;
-}
-.ref-list li:last-child .ref-btn {
-  border-bottom: 0;
-}
-.ref-btn:hover {
-  background: var(--ui-bg-elevated);
-}
-.ref-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-.ref-title {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
 .rail-mono-meta {
   flex: none;
   font-size: 12px;
   color: var(--ui-text-dimmed);
 }
-.ref-sub,
 .key-meta {
   display: flex;
   flex-wrap: wrap;
@@ -501,10 +361,6 @@ const matchedKeysLabel = computed(() => {
   }
   .rail-disclosure-toggle {
     min-height: 36px;
-  }
-  .ref-btn {
-    min-height: 44px;
-    padding: 8px 2px;
   }
   .rail-more-link {
     display: inline-flex;

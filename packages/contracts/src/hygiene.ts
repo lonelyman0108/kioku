@@ -1,12 +1,7 @@
 import { z } from 'zod'
 
 import { DEFAULT_LOCALE, type Locale } from './i18n'
-import {
-  CREDENTIAL_PLACEHOLDER_PREFIX,
-  extractCredentialPlaceholders,
-  extractTargetShortIds,
-  ShortId,
-} from './links'
+import { extractTargetShortIds, ShortId } from './links'
 import { createMarkdownFenceTracker } from './markdown'
 import { isExemptDeadLink } from './markdownPatch'
 
@@ -129,7 +124,7 @@ export function extractLegacyRefs(content: string): { uris: string[]; slugLinks:
     const slugRe = new RegExp(NON_SHORT_ID_WIKI_LINK_REGEX.source, 'gi')
     while ((m = slugRe.exec(line)) !== null) {
       const slug = m[1]?.trim()
-      if (slug && !slug.includes(CREDENTIAL_PLACEHOLDER_PREFIX)) slugLinks.add(slug)
+      if (slug) slugLinks.add(slug)
     }
   }
   return { uris: [...uris], slugLinks: [...slugLinks] }
@@ -351,15 +346,10 @@ export function lintEntryHygiene(
     const lostLinks = beforeLinks.filter(
       (id) => !afterLinks.has(id) && !isExemptDeadLink(id, input),
     )
-    const credKey = (p: { slug: string; field: string | null }) =>
-      p.field ? `${p.slug}#${p.field}` : p.slug
-    const beforeCreds = new Set(extractCredentialPlaceholders(input.previousContent).map(credKey))
-    const afterCreds = new Set(extractCredentialPlaceholders(content).map(credKey))
-    const lostCreds = [...beforeCreds].filter((k) => !afterCreds.has(k))
     const severeShrink =
       input.previousContent.length >= 200 &&
       content.length < Math.floor(input.previousContent.length * 0.5)
-    if (lostLinks.length > 0 || lostCreds.length > 0 || severeShrink) {
+    if (lostLinks.length > 0 || severeShrink) {
       const parts: string[] = []
       if (lostLinks.length > 0) {
         parts.push(
@@ -368,16 +358,6 @@ export function lintEntryHygiene(
             `减少了 ${lostLinks.length} 条既有双链`,
             `減少了 ${lostLinks.length} 條既有雙鏈`,
             `removed ${lostLinks.length} existing wiki link(s)`,
-          ),
-        )
-      }
-      if (lostCreds.length > 0) {
-        parts.push(
-          pickLocale(
-            locale,
-            `减少了 ${lostCreds.length} 个凭据占位符`,
-            `減少了 ${lostCreds.length} 個憑證預留位置`,
-            `removed ${lostCreds.length} credential placeholder(s)`,
           ),
         )
       }

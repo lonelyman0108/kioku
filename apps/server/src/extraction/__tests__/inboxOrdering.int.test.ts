@@ -1,7 +1,6 @@
 import { InboxResponse, type DreamSuggestionKind } from '@kioku/contracts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -33,12 +32,7 @@ describe.skipIf(!testDatabaseUrl)('待确认建议按影响优先级排序集成
 
   it('loadInbox 严格按 priority DESC -> 影响类型层级 -> createdAt DESC -> id DESC 排序', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const formalA = await entrySvc.create(
       consoleScope,

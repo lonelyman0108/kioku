@@ -13,7 +13,7 @@ This image bundles the Kioku HTTP/MCP server and Web Console in a single contain
 
 - **Flat Short IDs & Bidirectional Links:** Every memory receives a globally unique Base30 ID (`m-xxxxxx`) with `[[m-xxxxxx]]` wiki-links and 1-hop recall expansion.
 - **4D Presence Engine:** Scopes memories by `envs`, `realms`, `projects`, and `runtimes`, combining pgvector semantic search, `kioku_zh` BM25 full-text search, and scene affinity scoring.
-- **Secrets Out of Context:** AES-256-GCM envelope-encrypted credentials referenced via `{{cred:<slug>}}` or `{{cred:<slug>#<field>}}` and injected into subprocesses by `kioku run`.
+- **Secrets Out of Context:** Decoupled AES-256-GCM envelope-encrypted credentials (with derived non-secret `uris`/`username` indexes and up to 32 named fields) discovered via MCP, injected into subprocesses by `kioku run`, or revealed on demand with strict audit logging.
 - **Automatic Summaries & Review-First Organization:** Decoupled multi-provider model catalog, background session summaries, and scheduled organization sweeps reviewed before applying.
 - **Trilingual Stack:** Full `en`, `zh-CN`, and `zh-TW` support across the Web Console, HTTP/MCP server, and CLI, with zero external font or icon requests.
 

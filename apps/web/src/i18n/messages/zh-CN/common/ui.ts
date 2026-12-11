@@ -52,8 +52,6 @@ export const zhCNCommonUiMessages = {
   'ui.settingsPane.usageLink': '调用与用量',
 
   'ui.secretAlert.openCredentials': '前往凭据管理',
-  'ui.secretAlert.dangerHeading':
-    '检测到 {count} 处疑似明文凭据，建议先转存为托管凭据并用占位符替换',
-  'ui.secretAlert.warningHeading':
-    '正文疑似包含 {count} 处明文凭据，建议改存托管凭据并用占位符替换',
+  'ui.secretAlert.dangerHeading': '检测到 {count} 处疑似明文凭据，建议先转存为托管凭据并从正文移除',
+  'ui.secretAlert.warningHeading': '正文疑似包含 {count} 处明文凭据，建议改存托管凭据并从正文移除',
 } as const

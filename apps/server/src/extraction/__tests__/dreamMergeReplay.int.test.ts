@@ -9,7 +9,6 @@ import {
 import { desc, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import {
   dreamSuggestions,
@@ -122,12 +121,7 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
           }),
         }
       : null
-    const raw = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      jobs,
-    )
+    const raw = new EntryService(database.db, masterKey, jobs)
     const entrySvc = {
       createEntry: async (input: CreateEntryRequest) => (await raw.create(CONSOLE, input)).entry,
       updateEntry: async (shortId: string, input: UpdateEntryRequest) =>

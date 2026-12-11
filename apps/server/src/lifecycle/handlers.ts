@@ -77,8 +77,11 @@ export async function handleLifecycleEvent(
   onObserve?.({ lifecycleEvent: event.event })
   if (event.event === 'session.start') {
     const guidance = getGuidance(locale, {
-      canResolveCredentials: key.canResolveCredentials,
+      allowedRealms: key.allowedRealms,
       canWrite: key.canWrite,
+      canResolveCredentials: key.canResolveCredentials,
+      canRevealCredentials: key.canRevealCredentials,
+      runtimeFamily: key.runtimeFamily,
     })
     const effectiveRuntime = event.runtime ?? key.runtimeFamily
     const limit = HOST_CONTEXT_LIMIT[effectiveRuntime] ?? HOST_CONTEXT_LIMIT[key.runtimeFamily]

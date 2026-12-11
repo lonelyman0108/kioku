@@ -1,7 +1,6 @@
 import { DreamSuggestionView, type DreamSecretWarning } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 
-import type { CredentialService } from '../../credential/service'
 import type { Db } from '../../db/client'
 import { dreamSuggestions, entries } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -484,7 +483,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       transaction: async <T>(fn: (t: unknown) => Promise<T>) => fn(tx),
     } as unknown as Db
 
-    const svc = new EntryService(fakeDb, null, {} as CredentialService, null)
+    const svc = new EntryService(fakeDb, null, null)
     const rawApiSecret = ['sk', 'proj', '9876543210abcdefghijkl'].join('-')
     await svc.applySingleTidy(
       { kind: 'console', accountId: 'acc', sessionId: 'sess' },

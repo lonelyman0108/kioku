@@ -1,11 +1,9 @@
-import { CREDENTIAL_PLACEHOLDER_PREFIX, normalizeSlugList } from '@kioku/contracts'
+import { normalizeSlugList } from '@kioku/contracts'
 
 import { stripThinkTags } from '../models/client'
 import { clipChars, inlineText, oneLine } from '../recall/text'
 
 const CODE_FENCE_OPEN_RE = /^ {0,3}```(?:json)?[ \t]*$/gim
-const CRED_PLACEHOLDER_STRIP_RE = /\{\{cred:[^}]*\}\}/gi
-const CRED_PREFIX_STRIP_RE = /\{\{cred:/gi
 const CONTROL_CHAR_RE = /\p{Cc}+/gu
 
 // 字符串状态机括号配平提取首个完整合法 JSON 对象，跳过字符串内部花括号
@@ -60,7 +58,7 @@ export function scanFirstJsonObject(text: string): Record<string, unknown> | nul
         return parsed as Record<string, unknown>
       }
     } catch {
-      // 当前平衡括号并非合法 JSON 对象（例如前置说明中的 {{cred:...}}），继续向后定位
+      // 当前平衡括号并非合法 JSON 对象（例如前置说明中的 {{template}}），继续向后定位
     }
     pos = start + 1
   }
@@ -86,20 +84,16 @@ export function extractLlmJsonObject(raw: string): Record<string, unknown> | nul
   return scanFirstJsonObject(normalized)
 }
 
-// 净化模型产出的非正文单行字段：剥离凭据占位符与控制字符，按需剔除尖括号并按码点截断
+// 净化模型产出的非正文单行字段：剥离控制字符，按需剔除尖括号并按码点截断
 export function sanitizeLlmPlainText(
   raw: unknown,
   maxChars: number,
   options: { stripAngles?: boolean } = {},
 ): string | null {
   if (typeof raw !== 'string') return null
-  const stripped = raw
-    .replace(CRED_PLACEHOLDER_STRIP_RE, '')
-    .replace(CRED_PREFIX_STRIP_RE, '')
-    .replace(CONTROL_CHAR_RE, ' ')
+  const stripped = raw.replace(CONTROL_CHAR_RE, ' ')
   const normalized = options.stripAngles ? inlineText(stripped) : oneLine(stripped)
-  if (normalized.toLowerCase().includes(CREDENTIAL_PLACEHOLDER_PREFIX)) return null
-  return clipChars(normalized, maxChars).trim()
+  return clipChars(normalized, maxChars).trim() || null
 }
 
 export interface SlugSchemaLike {

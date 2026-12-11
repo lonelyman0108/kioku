@@ -7,7 +7,6 @@ import {
 import { count } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import { encryptSecret } from '../../crypto/envelope'
 import { keyIdOf } from '../../crypto/keyring'
 import type { Database } from '../../db/client'
@@ -184,8 +183,7 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
     }
     const app = createTestApp(database, { masterKey, jobs })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const created = await entrySvc.create(
       { kind: 'console', accountId: 'acc', sessionId: 'sess' },
       entryInput({ title: '测试记忆', content: '用于校验向量保留与重建' }),
@@ -444,6 +442,7 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
         focusRealms: null,
         canWrite: true,
         canResolveCredentials: false,
+        canRevealCredentials: false,
       },
       {
         event: 'turn.end',

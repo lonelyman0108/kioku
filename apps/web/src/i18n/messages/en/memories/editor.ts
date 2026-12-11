@@ -1,8 +1,6 @@
 import type { zhCNMemoriesEditorMessages } from '../../zh-CN/memories/editor'
 
 export const enMemoriesEditorMessages = {
-  'memories.content.credBadge': 'Credential',
-
   'memories.links.outbound': 'Outgoing links',
   'memories.links.backlinks': 'Backlinks',
   'memories.links.itemTitle': '{title} ({shortId})',
@@ -56,8 +54,7 @@ export const enMemoriesEditorMessages = {
     'e.g. Production runs on Docker Compose with a reverse proxy bound to localhost.',
   'memories.create.fieldContentMarkdown': 'Content (Markdown)',
   'memories.create.contentTabAria': 'Switch between content editor and preview',
-  'memories.create.contentPlaceholder':
-    'Write content using [[m-xxxxxx]] to link memories or {{cred:slug}} to reference credentials',
+  'memories.create.contentPlaceholder': 'Write content using [[m-xxxxxx]] to link other memories',
   'memories.create.previewEmpty': 'No content yet',
   'memories.create.fieldBootMode': 'Startup loading',
   'memories.create.bootModeAria': 'Startup loading mode',
@@ -220,11 +217,6 @@ export const enMemoriesEditorMessages = {
   'memories.editor.insertLink': 'Insert link',
   'memories.editor.linkSearchPlaceholder': 'Search title or short ID…',
   'memories.editor.noMatchingMemories': 'No matching memories',
-  'memories.editor.insertCred': 'Insert credential',
-  'memories.editor.credSearchPlaceholder': 'Search name, slug, or field…',
-  'memories.editor.insertCredFieldTitle': 'Insert {placeholder}',
-  'memories.editor.noMatchingCreds': 'No matching credentials',
-  'memories.editor.noCreds': 'No credentials',
   'memories.editor.syncScroll': 'Sync scroll',
   'memories.editor.markdownSource': 'Markdown source',
   'memories.editor.sourceStats': '{lines} lines · {chars} chars',
@@ -238,9 +230,6 @@ export const enMemoriesEditorMessages = {
   'memories.editor.verified': 'Verified',
   'memories.editor.metaDetails': 'Metadata details',
   'memories.editor.metaScope': 'Scope',
-  'memories.editor.missingCredsNotice':
-    'Content references {count} missing credential(s) or field(s); create them in Credentials.',
-  'memories.editor.createMissingCred': 'Create missing credential',
   'memories.editor.sideRailAria': 'Document outline and links',
   'memories.editor.outlineHeading': 'Outline',
   'memories.editor.deletePermanentTitle': 'Delete this memory permanently?',

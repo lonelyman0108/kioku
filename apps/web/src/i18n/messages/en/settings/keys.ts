@@ -36,6 +36,7 @@ export const enSettingsKeysMessages = {
   'settings.keys.permReadWrite': 'Read / Write',
   'settings.keys.permReadOnly': 'Read-only',
   'settings.keys.permResolveCredentials': 'Resolve credentials',
+  'settings.keys.permRevealCredentials': 'Resolve & reveal credentials',
   'settings.keys.neverUsed': 'Never used',
   'settings.keys.editAction': 'Edit',
   'settings.keys.rotateAction': 'Rotate',
@@ -119,7 +120,14 @@ export const enSettingsKeysMessages = {
   'settings.keys.modal.canResolveCredsLabel': 'Allow resolving managed credentials',
   'settings.keys.modal.canResolveCredsHelpBefore': 'When enabled, use',
   'settings.keys.modal.canResolveCredsHelpAfter':
-    'to resolve managed credentials within allowed realms.',
+    'to resolve managed credentials within allowed realms, and allows the assistant to list credentials (and save when write access is enabled).',
+  'settings.keys.modal.credGenericLocked':
+    'Disabled in "General only" mode. Select "All realms" or specific realms to grant credential access.',
+  'settings.keys.modal.canRevealCredsLabel': 'Allow direct plaintext credential reveal',
+  'settings.keys.modal.canRevealCredsHelp':
+    'Allows the assistant to request specific plaintext fields on demand (audited with purpose) for browser login or interactive auth. Recommended only for trusted primary terminals; keep off for chat bots.',
+  'settings.keys.modal.canRevealNeedsResolve':
+    'Enable "Allow resolving managed credentials" first.',
   'settings.keys.modal.credMatchBefore': 'Matches',
   'settings.keys.modal.credMatchAfterOne': 'managed credential in current realm scope',
   'settings.keys.modal.credMatchAfter': 'managed credentials in current realm scope',

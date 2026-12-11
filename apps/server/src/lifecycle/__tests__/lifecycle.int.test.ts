@@ -1,7 +1,6 @@
 import { LifecycleEventResponse } from '@kioku/contracts'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { turnBuffer } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -109,12 +108,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
   it('完整处理 session.start、prompt.submit 与 turn.end，并静默兼容旧版 context 字段', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const pinned = await entrySvc.create(
@@ -213,12 +207,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
   it('session.start 支持自定义 runtime 覆盖、过滤跨项目近期记录并将本项目非常驻词条优先补入相关目录', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const zcodePinned = await entrySvc.create(
@@ -361,12 +350,7 @@ describe.skipIf(!testDatabaseUrl)('生命周期事件接口 /v1/lifecycle/event'
   it('prompt.submit 跳过极短纯确认句免调嵌入，session.start 在项目相关满 5 条时收缩近期列表并截断长会话摘要', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 启动本地计数桩服务：若 prompt.submit 对纯确认句仍触发嵌入请求，将立刻命中计数并暴露问题

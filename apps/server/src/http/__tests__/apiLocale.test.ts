@@ -258,6 +258,7 @@ describe('服务端业务模块三语错误与文案', () => {
       focusRealms: [],
       canWrite: false,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     expect(() => assertEntryWriteAllowed(readOnlyKey, ['work'], 'zh-CN')).toThrow(
       '该访问密钥没有写入权限',

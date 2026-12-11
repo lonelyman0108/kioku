@@ -13,7 +13,6 @@ import {
   ENTRY_SUMMARY_MAX,
   ENTRY_TITLE_MAX,
   ENTRY_TITLE_NEW_MAX,
-  extractCredentialPlaceholders,
   extractMarkdownOutline,
   findSecretMatches,
   normalizeShortId,
@@ -496,11 +495,10 @@ export function buildTidyRepairHint(
   evaluated: {
     reason: string
     missingLinks?: string[] | undefined
-    missingCreds?: string[] | undefined
   },
   locale: Locale = DEFAULT_LOCALE,
 ): string {
-  const missing = [...(evaluated.missingLinks ?? []), ...(evaluated.missingCreds ?? [])]
+  const missing = [...(evaluated.missingLinks ?? [])]
   if (missing.length) {
     return t(locale, 'agent.prompt.repairTidyMissingRefsFeedback', {
       refs: missing.join(t(locale, 'agent.dream.listSep')),
@@ -831,14 +829,6 @@ export function evaluateDreamResponse(
       if (hasScopeConflict) continue
       // 合并重复严禁由模型改写场域，始终继承原记忆一致场域
       proposedRealms = null
-      // 合并提案严禁丢失任何一条被合并记忆中的凭据占位符
-      const credKey = (p: { slug: string; field: string | null }) =>
-        p.field ? `${p.slug}#${p.field}` : p.slug
-      const afterCreds = new Set(extractCredentialPlaceholders(proposedContent).map(credKey))
-      const lostCred = resolved.some((r) =>
-        extractCredentialPlaceholders(r.content).some((p) => !afterCreds.has(credKey(p))),
-      )
-      if (lostCred) continue
     } else if (kind === 'mark_stale') {
       if (resolved.length !== 1 || resolved[0]!.kind !== 'entry') continue
       proposedRealms = null
@@ -857,7 +847,7 @@ export function evaluateDreamResponse(
         proposedContent,
         options.liveShortIds ? { liveShortIds: options.liveShortIds } : undefined,
       )
-      if (integrity.missingCreds.length > 0 || integrity.missingLinks.length > 0) continue
+      if (integrity.missingLinks.length > 0) continue
       const rawSource = rec.source_short_id ?? rec.sourceShortId
       const hasExplicitSource =
         rawSource !== undefined &&
@@ -966,7 +956,6 @@ export type TidyParseResult =
       status: 'invalid'
       reason: string
       missingLinks?: string[] | undefined
-      missingCreds?: string[] | undefined
     }
 
 export function evaluateTidyResponse(
@@ -1024,14 +1013,13 @@ export function evaluateTidyResponse(
     proposedDisclosure === null
   if (unchanged) return { status: 'not_needed' }
 
-  // 严格完整性守卫：规范精简允许安全压缩历史篇幅，但绝不允许丢失任一既有存活双链或凭据占位符
+  // 严格完整性守卫：规范精简允许安全压缩历史篇幅，但绝不允许丢失任一既有存活双链
   const integrity = checkCaptureIntegrity(target.content, proposedContent, options)
-  if (integrity.missingLinks.length > 0 || integrity.missingCreds.length > 0) {
+  if (integrity.missingLinks.length > 0) {
     return {
       status: 'invalid',
       reason: t(locale, 'agent.dream.parseLostRefs'),
-      ...(integrity.missingLinks.length ? { missingLinks: integrity.missingLinks } : {}),
-      ...(integrity.missingCreds.length ? { missingCreds: integrity.missingCreds } : {}),
+      missingLinks: integrity.missingLinks,
     }
   }
 

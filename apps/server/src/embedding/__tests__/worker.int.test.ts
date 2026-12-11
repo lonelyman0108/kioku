@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { entries, entryEmbeddings, settings } from '../../db/schema'
 import { EntryService } from '../../memory/service'
@@ -85,12 +84,7 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     // 4 条约 7,500 字的长记忆：单条低于 8,000 字整篇保留，合计 ~30,000 字须按 24,000 字预算拆成 2 批（3 + 1）
     const createdIds: string[] = []
@@ -168,12 +162,7 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const first = await entrySvc.create(
       consoleScope,
@@ -281,12 +270,7 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
       enabled: true,
     })
 
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const shortCreated = await entrySvc.create(
       consoleScope,
@@ -457,12 +441,7 @@ describe.skipIf(!testDatabaseUrl)('嵌入批处理字符预算与批量多行 UP
         enabled: true,
       })
 
-      const entrySvc = new EntryService(
-        database.db,
-        masterKey,
-        new CredentialService(database.db, masterKey),
-        null,
-      )
+      const entrySvc = new EntryService(database.db, masterKey, null)
 
       const healthyFirst = await entrySvc.create(
         consoleScope,

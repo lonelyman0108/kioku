@@ -562,7 +562,6 @@ describe('手工编辑基线版本、合并保高位常驻与工作台状态安�
           { shortId: 'm-234abc', title: '存活目标', kind: 'entry', direction: 'outgoing' },
         ],
         backlinks: [],
-        credentialRefs: [],
       },
       '当前配置参考存活 [[m-234abc]]。',
     )

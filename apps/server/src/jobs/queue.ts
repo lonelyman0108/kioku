@@ -16,7 +16,6 @@ import {
 import { PgBoss } from 'pg-boss'
 import postgres from 'postgres'
 
-import { CredentialService } from '../credential/service'
 import type { MasterKey } from '../crypto/keyring'
 import { loggableError, postgresOptions, type Db } from '../db/client'
 import type { ServerLogger } from '../http/logger'
@@ -543,7 +542,6 @@ export async function startJobs(options: {
     }
   }
 
-  const credentialService = new CredentialService(options.db, options.masterKey)
   const jobsApi: Jobs = {
     enqueueEmbed: (entryId) => void send(EMBED_ENTRY, { entryId } satisfies EmbedJobTarget),
     enqueueBackfill: async (opts) => {
@@ -686,7 +684,7 @@ export async function startJobs(options: {
     triggerScheduledDreamProbe: runScheduledDreamProbe,
   }
 
-  const entryService = new EntryService(options.db, options.masterKey, credentialService, jobsApi)
+  const entryService = new EntryService(options.db, options.masterKey, jobsApi)
 
   await boss.work<EmbedJobTarget>(
     EMBED_ENTRY,

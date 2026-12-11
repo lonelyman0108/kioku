@@ -68,11 +68,6 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.detail.backlinkLine': '- 反鏈：[[{shortId}]] {title}{rel}',
   'agent.mcp.detail.unresolvedLineFull': '- 未解析：[[{shortId}]]（目標不存在或已刪除）',
   'agent.mcp.detail.unresolvedLineRestricted': '- 未解析：[[{shortId}]]（目前範圍未解析）',
-  'agent.mcp.detail.credRefsHeading': '## 正文參照的憑證預留位置',
-  'agent.mcp.detail.credAvailableWithLabel': '可用（{label}，經 kioku run 注入）',
-  'agent.mcp.detail.credAvailableNoLabel': '可用（經 kioku run 注入）',
-  'agent.mcp.detail.credUnavailable': '不可用或目前金鑰無權存取',
-  'agent.mcp.detail.credLine': '- {token}：{status}',
   'agent.mcp.detail.warningsHeading': '## 結構建議（非阻斷，已儲存）',
 
   'agent.mcp.history.versionNotFound': '{target} 找不到版本 v{version} 的歷史記錄。',
@@ -100,18 +95,33 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.browse.truncated': '結果已截斷，可加上篩選條件進一步縮小範圍。',
 
   'agent.mcp.cred.empty': '無可用憑證。',
+  'agent.mcp.cred.emptyFiltered':
+    '未找到符合的憑證；可移除篩選條件並空參呼叫 kioku_list_credentials 檢視全量目錄。',
   'agent.mcp.cred.heading': '## 可用憑證清單（僅中繼資料）',
   'agent.mcp.cred.realmsBadge': ' [場域：{realms}]',
   'agent.mcp.cred.tagsBadge': ' [標籤：{tags}]',
   'agent.mcp.cred.itemLine': '- `{slug}`{labelPart}{realms}{desc}',
+  'agent.mcp.cred.urisLine': '  - 網址：{uris}',
+  'agent.mcp.cred.usernameLine': '  - 使用者名稱：`{username}`',
   'agent.mcp.cred.secret': '機密',
   'agent.mcp.cred.plain': '明文',
   'agent.mcp.cred.primarySuffix': '，預設',
   'agent.mcp.cred.fieldItem': '`{name}`（{level}{primary}）',
   'agent.mcp.cred.availableFields': '  - 可用欄位：{fields}',
   'agent.mcp.cred.defaultField': '  - 預設欄位：`{field}`',
+  'agent.mcp.cred.updatedAtLine': '  - 更新時間：`{updatedAt}`',
+  'agent.mcp.cred.truncated':
+    '共符合 {total} 條，已顯示前 {shown} 條；可傳入 url、query 或增大 limit 縮小範圍。',
   'agent.mcp.cred.tip':
-    '提示：全部欄位值均加密託管，不可透過 MCP 讀取；執行命令時請用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯），記憶正文只寫 `{{cred:<slug>}}` 或 `{{cred:<slug>#<field>}}`。',
+    '提示：全部欄位值均加密託管；執行命令時可用 `kioku run -e VAR=<slug> -- <命令>`（取預設欄位）或 `kioku run -e VAR=<slug>#<field> -- <命令>`（取指定欄位，不存在的欄位將直接報錯）。',
+  'agent.mcp.cred.tipRevealSuffix':
+    '瀏覽器登入或互動驗證可按需呼叫 kioku_reveal_credential(slug, fields, purpose)，絕不在回覆中複述明文。',
+  'agent.mcp.cred.tipRevealOnly':
+    '提示：全部欄位值均加密託管；瀏覽器登入或互動驗證可按需呼叫 kioku_reveal_credential(slug, fields, purpose)，絕不在回覆中複述明文。',
+  'agent.mcp.cred.savedCreated': '已新建託管憑證 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.savedUpdated': '已更新託管憑證 `{slug}`（{label}），updatedAt: {updatedAt}。',
+  'agent.mcp.cred.revealHeading': '## 憑證明文：`{slug}`（嚴禁寫入記憶或在回覆中複述）',
+  'agent.mcp.cred.revealFieldLine': '- `{field}`: {value}',
 
   'agent.mcp.patch.kind':
     '局部修補方式：replace（精確替換片段）、insert_under_heading（插入到二級小節末）、append（文末追加）',
@@ -145,7 +155,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.search.runtime': '用戶端條件（hybrid 作暫時焦點排序，exact 按用戶端標籤篩選）',
 
   'agent.mcp.tool.get.desc':
-    '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間、雙鏈鄰居與憑證狀態；支援先看大綱或按二級小節直取',
+    '按短 ID（m-xxxxxx）或精確標題讀取記憶正文、現行概要、更新時間與雙鏈鄰居；支援先看大綱或按二級小節直取',
   'agent.mcp.tool.get.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.get.view': '檢視模式：full（預設回傳全文）或 outline（僅回傳概要與二級小節目錄）',
   'agent.mcp.tool.get.section': '僅讀取指定的二級小節（## 標題），適合超長手冊按需擷取',
@@ -170,7 +180,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），憑證用 {{cred:<slug>}} 預留位置',
+    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]）；涉及服務帳號時僅記位址、連接埠、角色與憑證識別碼，嚴禁寫入明文密碼或金鑰',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
@@ -227,5 +237,34 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
-    '列出目前存取金鑰允許使用的憑證識別碼、標籤、可用欄位名稱（含明文/機密標註）、允許場域與說明（僅中繼資料，絕不回傳任何欄位值）；正文參照支援 {{cred:<slug>}} 與 {{cred:<slug>#<field>}}',
+    '檢索或列出目前存取金鑰允許使用的託管憑證中繼資料（含 slug、名稱、網址、使用者名稱、標籤、欄位名稱與允許場域，絕不回傳機密值）。單次建議只傳 url 或 query 之一；未命中時可空參全列兜底',
+  'agent.mcp.tool.listCredentials.url':
+    '依網址、網域或 IP:連接埠精確/父域比對（如 https://panel.example.com 或 192.0.2.20:5432）',
+  'agent.mcp.tool.listCredentials.query': '依服務名稱、簡稱、slug、使用者名稱、網址或標籤分詞檢索',
+  'agent.mcp.tool.listCredentials.limit': '最多回傳條數，預設 50，上限 200',
+
+  'agent.mcp.tool.saveCredentials.desc':
+    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at，傳入 secret 會寫入該憑證的預設欄位（見清單「預設欄位」），若僅改非預設欄位（如 database 的 password、ssh 的 passphrase）或中繼資料請省略 secret 改傳 fields',
+  'agent.mcp.tool.saveCredentials.label':
+    '憑證顯示名稱（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
+  'agent.mcp.tool.saveCredentials.url':
+    '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引；嚴禁帶嵌入式口令或含密碼的 DSN）',
+  'agent.mcp.tool.saveCredentials.username': '選填：登入使用者名稱或帳號（自動標為明文索引）',
+  'agent.mcp.tool.saveCredentials.secret':
+    '主秘密值（新建必填、更新選填；更新時寫入該憑證的預設欄位，僅改其他欄位時請省略）',
+  'agent.mcp.tool.saveCredentials.fields':
+    '選填：附加鍵值對欄位（host/port/database 預設明文，其餘預設機密；更新省略 secret 時可直接修改指定欄位）',
+  'agent.mcp.tool.saveCredentials.description': '選填：補充用途說明',
+  'agent.mcp.tool.saveCredentials.realms': '選填：適用場域清單（不傳時沿用金鑰預設場域）',
+  'agent.mcp.tool.saveCredentials.tags': '選填：檢索標籤清單',
+  'agent.mcp.tool.saveCredentials.slug': '選填：指定憑證識別碼（新建省略時自動產生；更新時必填）',
+  'agent.mcp.tool.saveCredentials.expectedUpdatedAt':
+    '選填：更新既有憑證時的樂觀鎖時間戳（取自清單或 409 衝突摘要中的 updatedAt）',
+
+  'agent.mcp.tool.revealCredentials.desc':
+    '按需讀取單條託管憑證的指定欄位明文（每次必錄安全稽核並受限頻保護）。僅用於瀏覽器自動登入、互動表單或無命令列場景；命令列任務仍優先用 kioku run 盲注。絕不在回覆或記憶中複述明文',
+  'agent.mcp.tool.revealCredentials.slug': '目標憑證識別碼（來自 kioku_list_credentials）',
+  'agent.mcp.tool.revealCredentials.fields':
+    '選填：要讀取的欄位名稱陣列（最多 8 個；省略則僅讀預設主欄位）',
+  'agent.mcp.tool.revealCredentials.purpose': '必填：本次讀取用途的簡短說明（寫入安全稽核日誌）',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

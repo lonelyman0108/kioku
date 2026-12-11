@@ -117,7 +117,7 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     })
     expect(getRes.status).toBe(405)
 
-    // 1. tools/list 恰好暴露 9 个工具（含只读 kioku_history）
+    // 1. tools/list 暴露工具（默认 canRevealCredentials=false，含 list/save、不含 reveal）
     const listRes = await mcpRpc(app, workKey.key, 'tools/list')
     expect(listRes.status).toBe(200)
     const tools = (listRes.body.result as { tools: { name: string }[] }).tools
@@ -129,6 +129,7 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
       'kioku_get',
       'kioku_history',
       'kioku_list_credentials',
+      'kioku_save_credential',
       'kioku_search',
       'kioku_update',
     ])
@@ -156,7 +157,6 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     const createdDetail = EntryDetailResponse.parse(createResult.structuredContent)
     expect(createdDetail.entry.title).toBe('服务发布手册')
     expect(createdDetail.entry.version).toBe(1)
-    expect(createdDetail.credentialRefs).toMatchObject([{ slug: 'work-token', available: true }])
     const shortIdMatch = createText.match(/m-[2-9a-hjkmnp-tv-z]{6,8}/)
     expect(shortIdMatch).not.toBeNull()
     const shortId = shortIdMatch![0]!
@@ -306,17 +306,19 @@ describe.skipIf(!testDatabaseUrl)('无状态 MCP 服务与 9 个扁平工具', (
     expect(credsText).toContain('`host`（明文）')
     expect(credsText).toContain('`password`（机密）')
     expect(credsText).toContain('github-login')
-    expect(credsText).toContain('{{cred:<slug>#<field>}}')
+    expect(credsText).not.toContain('{{cred:')
+    expect(credsText).toContain('kioku run -e VAR=<slug>#<field>')
     expect(credsText).not.toContain('personal-token')
     expect(credsText).not.toContain('SUPER_SECRET_NEVER_IN_MCP')
     expect(credsText).not.toContain('DB_SECRET_NEVER_IN_MCP')
-    expect(credsText).not.toContain('pg-hidden-host.internal')
-    expect(credsText).not.toContain('svc_hidden_user')
-    expect(credsText).not.toContain('admin-hidden-login')
+    // 显式非机密字段（secret: false）派生的网址与用户名可作为检索元数据展示，机密连接串与密码绝不泄露
+    expect(credsText).toContain('pg-hidden-host.internal')
+    expect(credsText).toContain('svc_hidden_user')
+    expect(credsText).toContain('admin-hidden-login')
     const credItems = (credsResult.structuredContent?.items ?? []).map((item) =>
       CredentialMeta.parse(item),
     )
-    expect(credItems.map((c) => c.slug)).toEqual(['github-login', 'prod-pg', 'work-token'])
+    expect(credItems.map((c) => c.slug).sort()).toEqual(['github-login', 'prod-pg', 'work-token'])
     const pgMeta = credItems.find((c) => c.slug === 'prod-pg')!
     expect(pgMeta.kind).toBe('database')
     expect(pgMeta.primaryField).toBe('url')

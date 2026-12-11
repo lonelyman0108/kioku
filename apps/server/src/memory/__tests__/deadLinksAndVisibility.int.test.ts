@@ -6,7 +6,6 @@ import {
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, entries } from '../../db/schema'
 import { hydrateDreamSuggestions } from '../../extraction/dream'
@@ -114,7 +113,6 @@ describe('MCP 断链格式化与反链删除提示纯函数', () => {
         { shortId: liveId, title: '主路由配置', kind: 'entry', direction: 'outgoing' },
       ],
       backlinks: [],
-      credentialRefs: [],
     }
 
     const fullZh = formatEntryDetail(sampleDetail, { locale: 'zh-CN', isRestrictedScope: false })
@@ -166,8 +164,7 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
 
   it('全权更新与合并豁免已死双链、保持存活双链拦截，受限密钥杜绝跨场域存在性预言机且不破坏 target_deleted', async () => {
     const masterKey = testMasterKey()
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const liveTarget = await entrySvc.create(
       CONSOLE,
@@ -231,6 +228,7 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
       focusRealms: [],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const workEntryA = await entrySvc.create(
       workScope,
@@ -389,8 +387,7 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
   it('kioku_delete 仅提醒可读反链，kioku_get 零 SQL 提示未解析双链且排除自链、受限密钥中性提示', async () => {
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const fullKey = await issueTestApiKey(database, {
       runtimeFamily: 'claudecode',
@@ -623,8 +620,7 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
     const masterKey = testMasterKey()
     const app = createTestApp(database, { masterKey })
     const { cookie } = await createOwnerSession(database)
-    const credSvc = new CredentialService(database.db, masterKey)
-    const entrySvc = new EntryService(database.db, masterKey, credSvc, null)
+    const entrySvc = new EntryService(database.db, masterKey, null)
 
     const expiredTarget = await entrySvc.create(
       CONSOLE,

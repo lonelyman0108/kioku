@@ -212,12 +212,10 @@ describe('契约校验文案本地化与 formatFirstIssue', () => {
     ['entries.TopicTag.min', TopicTag, ''],
     ['entries.TopicTag.max', TopicTag, 'a'.repeat(80)],
     ['entries.TopicTag.ws', TopicTag, 'a b'],
-    ['entries.TopicTag.cred', TopicTag, '{{cred:foo}}'],
     ['entries.TopicList.max', TopicList, Array.from({ length: 40 }, (_, i) => `t${i}`)],
     ['entries.Title.min', EntryTitle, ''],
     ['entries.Title.max', EntryTitle, 'a'.repeat(250)],
     ['entries.Title.ctrl', EntryTitle, 'a\u0000'],
-    ['entries.Title.cred', EntryTitle, 'use {{cred:db}}'],
     ['entries.NewTitle.max', NewEntryTitle, 'a'.repeat(100)],
     ['entries.Summary.max', EntrySummary, 'a'.repeat(400)],
     ['entries.Content.min', EntryContent, ''],
@@ -464,7 +462,7 @@ describe('增量 locale 契约字段向后兼容', () => {
       isUpdate: true,
       contentChanged: true,
       changeSummary: '',
-      previousContent: `[[m-234abc]] {{cred:prod-db}} ${'y'.repeat(6000)}`,
+      previousContent: `[[m-234abc]] ${'y'.repeat(6000)}`,
     }
 
     const zhCN = lintEntryHygiene(noisyInput, 'zh-CN')

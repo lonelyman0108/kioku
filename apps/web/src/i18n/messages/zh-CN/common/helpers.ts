@@ -76,10 +76,6 @@ export const zhCNCommonHelpersMessages = {
   'taskCenter.backfill.updated': '更新 {count} 条索引',
   'taskCenter.backfill.upToDate': '索引已是最新状态',
 
-  'markdown.credTitle': '凭据：{label}',
-  'markdown.credAria': '凭据 {display}',
-  'markdown.credMissingTitle': '凭据或字段缺失，前往凭据管理补建',
-  'markdown.credMissingAria': '补建缺失凭据 {display}',
   'markdown.wikiLinkTitle': '{title}（{shortId}）',
 
   'modelUsageHelper.sameAsInput': '同输入',

@@ -753,6 +753,8 @@ export async function applyTransferImport(
           kind: prepared.kind,
           primaryField: prepared.primaryField,
           fieldMeta: prepared.fieldMeta,
+          uris: prepared.index.uris,
+          username: prepared.index.username,
           tags: normalizeSlugList(cred.tags),
           allowedRealms: cred.allowedRealms ?? null,
           ciphertext: sealed.ciphertext,

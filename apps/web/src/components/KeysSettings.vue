@@ -80,15 +80,14 @@ const revokedKeys = computed(() => (keysQuery.data.value?.items ?? []).filter((k
 const credentialKeyCount = computed(
   () => activeKeys.value.filter((k) => k.canResolveCredentials).length,
 )
+const credPermLabel = (item: ApiKeyView) =>
+  tk(item.canRevealCredentials ? 'permRevealCredentials' : 'permResolveCredentials')
 
-const knownRealms = computed(() => {
-  const realms: string[] = []
-  for (const item of activeKeys.value) {
-    if (item.allowedRealms) realms.push(...item.allowedRealms)
-    if (item.focusRealms) realms.push(...item.focusRealms)
-  }
-  return normalizeSlugList(realms)
-})
+const knownRealms = computed(() =>
+  normalizeSlugList(
+    activeKeys.value.flatMap((k) => [...(k.allowedRealms ?? []), ...(k.focusRealms ?? [])]),
+  ),
+)
 
 // 多维前端即时筛选状态
 const filter = reactive<KeyFilterState>(createDefaultKeyFilter())
@@ -579,7 +578,7 @@ async function confirmRevoke() {
                       class="k-meta-kv-key text-xs text-toned"
                     >
                       <UIcon :name="icons.credentials" class="k-icon-12" aria-hidden="true" />
-                      <span>{{ tk('permResolveCredentials') }}</span>
+                      <span>{{ credPermLabel(item) }}</span>
                     </span>
                   </div>
                 </div>

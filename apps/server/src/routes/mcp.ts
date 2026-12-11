@@ -1,7 +1,10 @@
 import { Hono } from 'hono'
 
+import { keyAuditActor } from '../audit/context'
+import { AuditService } from '../audit/service'
 import { requireKey } from '../auth/middleware'
 import type { CredentialService } from '../credential/service'
+import { credentialToolset } from '../credential/toolset'
 import { clientAddress } from '../http/clientIp'
 import type { AppEnv, Deps, KeyPrincipal } from '../http/env'
 import { recordMcpToolResult, requestIdOf } from '../http/logger'
@@ -11,7 +14,6 @@ import type { EntryService } from '../memory/service'
 
 const MAX_INSPECT_BYTES = 64 * 1024
 const WRITE_ONLY_TOOLS = new Set(['kioku_create', 'kioku_update', 'kioku_delete'])
-const CREDENTIAL_ONLY_TOOLS = new Set(['kioku_list_credentials'])
 
 interface PreHandlerRpcError {
   tool: string
@@ -22,7 +24,10 @@ interface PreHandlerRpcError {
 
 function isPermissionDeniedTool(key: KeyPrincipal, tool: string): boolean {
   if (!key.canWrite && WRITE_ONLY_TOOLS.has(tool)) return true
-  if (!key.canResolveCredentials && CREDENTIAL_ONLY_TOOLS.has(tool)) return true
+  const credTools = credentialToolset(key)
+  if (tool === 'kioku_list_credentials' && !credTools.list) return true
+  if (tool === 'kioku_save_credential' && !credTools.save) return true
+  if (tool === 'kioku_reveal_credential' && !credTools.reveal) return true
   return false
 }
 
@@ -228,6 +233,10 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       c.req.raw,
       localeOf(c),
       {
+        requestMeta: {
+          clientIp: clientAddress(c, trustedProxies),
+          reqId: requestIdOf(c),
+        },
         onToolDone: (info) => {
           reportedToolCalls += 1
           recordMcpToolResult(c, info)
@@ -260,6 +269,8 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       for (const err of errors) {
         recordMcpToolResult(c, { tool: err.tool, isError: true, errorStatus: err.status })
         if (err.denied) {
+          const ip = clientAddress(c, trustedProxies)
+          const reqId = requestIdOf(c)
           deps.logger?.audit({
             action: 'access.denied',
             category: 'auth',
@@ -267,8 +278,8 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
             actorType: 'key',
             actorId: key.keyId,
             actorKeyPrefix: key.prefix,
-            ip: clientAddress(c, trustedProxies),
-            reqId: requestIdOf(c),
+            ip,
+            reqId,
             meta: {
               protocol: 'mcp',
               mcpTool: err.tool,
@@ -276,6 +287,28 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
               ...(err.code !== undefined ? { rpcCode: err.code } : {}),
             },
           })
+          if (err.tool === 'kioku_reveal_credential') {
+            const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
+            await audit.recordFailOpen(
+              {
+                ...keyAuditActor(key, ip, reqId),
+                category: 'credential',
+                action: 'credential.reveal',
+                outcome: 'denied',
+                targetType: 'credential',
+                targetId: null,
+                meta: {
+                  scope: 'mcp',
+                  source: 'mcp_reveal',
+                  requestId: reqId ?? undefined,
+                  reason: key.canResolveCredentials
+                    ? 'no_reveal_permission'
+                    : 'no_resolve_permission',
+                },
+              },
+              { rateLimitKey: `${key.keyId}:credential.reveal` },
+            )
+          }
         }
       }
     }

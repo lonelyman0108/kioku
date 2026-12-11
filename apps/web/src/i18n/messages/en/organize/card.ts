@@ -2,7 +2,6 @@ import type { zhCNOrganizeCardMessages } from '../../zh-CN/organize/card'
 
 export const enOrganizeCardMessages = {
   'organize.card.listSep': ', ',
-  'organize.card.clauseSep': '; ',
   'organize.card.changeJoin': ', ',
   'organize.card.colon': ': ',
   'organize.card.titleWithId': '{title} ({shortId})',
@@ -71,9 +70,9 @@ export const enOrganizeCardMessages = {
     '{count} other memories link to the merged sources. Applying will automatically redirect backlinks to the kept target.',
 
   'organize.card.secretWarningBannerOne':
-    'Detected 1 suspected plaintext credential. Store it as a managed credential and replace with a placeholder.',
+    'Detected 1 suspected plaintext credential. Store it as a managed credential and remove it from content.',
   'organize.card.secretWarningBanner':
-    'Detected {count} suspected plaintext credentials. Store them as managed credentials and replace with placeholders.',
+    'Detected {count} suspected plaintext credentials. Store them as managed credentials and remove them from content.',
   'organize.card.hideSecretLocations': 'Hide locations',
   'organize.card.viewSecretLocations': 'View locations',
   'organize.card.editAndSaveSecret': 'Edit & save as credential',
@@ -90,17 +89,15 @@ export const enOrganizeCardMessages = {
   'organize.card.secretConfirmConsequence1Labeled':
     'Detected {count} suspected plaintext credentials ({labels}). Continuing will write plaintext into the memory.',
   'organize.card.secretConfirmConsequence2':
-    'Save them as managed credentials and replace with placeholders to avoid keeping plaintext credentials in memory content.',
+    'Save them as managed credentials and remove them from content to avoid keeping plaintext credentials in memories.',
 
   'organize.card.integrityMissingLinks': 'Missing wiki-links: {links}',
-  'organize.card.integrityMissingCreds': 'Missing credential placeholders: {creds}',
   'organize.card.integritySevereShrinkTidy':
     'Body length reduced significantly; review archived notes and the diff',
   'organize.card.integritySevereShrink':
     'Body length reduced significantly; review the diff carefully',
-  'organize.card.integrityIntact': 'Wiki-links and credential placeholders intact',
+  'organize.card.integrityIntact': 'Wiki-links intact',
   'organize.card.guardLinks': 'Links {before} → {after}',
-  'organize.card.guardCreds': 'Credentials {before} → {after}',
   'organize.card.guardLength': 'Length {before} → {after} chars ({delta})',
   'organize.card.impactBootDowngrade': 'Startup loading lowered from full ({chars} chars) to index',
   'organize.card.impactBootOnly': 'Changes startup loading only',

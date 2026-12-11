@@ -27,6 +27,8 @@ export const enApiMessages = {
   'auth.missingApiKey': 'Missing access key',
   'auth.invalidOrRevokedApiKey': 'Access key is invalid or revoked',
   'auth.keyNotFoundOrRevoked': 'Access key does not exist or has been revoked',
+  'auth.revealRequiresResolve':
+    'Allow resolving managed credentials before enabling direct plaintext reveal',
   'auth.loginBusy': 'Too many login requests; please try again later',
 
   'access.noWritePermission': 'This access key does not have write permission',
@@ -171,6 +173,28 @@ export const enApiMessages = {
   'cred.labelRequired': 'A display name is required when creating a credential',
   'cred.fieldNotFound': 'Credential "{slug}" does not have field "{field}"',
   'cred.notFoundOrForbidden': 'Credential not found or inaccessible to this key: {identifier}',
+  'cred.duplicateTopLevelField':
+    'Extra field "{field}" duplicates a top-level argument; pass it at top level instead',
+  'cred.secretRequiredOnCreate': 'secret is required when creating a new credential',
+  'cred.primaryFieldMismatch':
+    'Credential "{slug}" uses "{primaryField}" as its default primary field; passing secret would overwrite it. To update another field (such as {hintField}), omit secret and pass it in fields instead',
+  'cred.urlContainsCredentials':
+    'url is a plaintext index field and must not include embedded credentials or a password-bearing DSN; put the connection string or secret in secret/fields and pass only the credential-free URL or host in url',
+  'cred.conflictSummaryLine':
+    '- Existing summary: slug=`{slug}` | label={label} | uris={uris} | username={username} | updatedAt=`{updatedAt}`',
+  'cred.invalidExpectedUpdatedAt': 'expected_updated_at must be a valid ISO timestamp',
+  'cred.slugRequiredForUpdate':
+    'slug is required when updating an existing credential with expected_updated_at',
+  'cred.conflictVersion':
+    'Credential "{slug}" has changed; review the latest summary and retry with its current updatedAt',
+  'cred.conflictSlug':
+    'Credential "{slug}" already exists; to update it, confirm the summary and retry with slug and expected_updated_at',
+  'cred.conflictHostUsername':
+    'A credential "{slug}" already exists for this host and username; to update it, retry with that slug and expected_updated_at',
+  'cred.noRevealPermission':
+    'This access key does not have direct plaintext credential reveal permission',
+  'cred.revealPurposeRequired': 'A brief purpose is required when revealing credential plaintext',
+  'cred.revealRateLimited': 'Credential reveal rate limit exceeded; retry after {seconds}s',
 
   'settings.providerIdRequired': 'Provider ID is required when reusing a saved key',
   'settings.embeddingNotConfigured': 'Embedding model is not configured or enabled',
@@ -310,7 +334,7 @@ export const enApiMessages = {
   'memory.suggestionRebaseTooLong':
     'Content exceeds the {max}-character limit after automatically merging',
   'memory.suggestionRebaseMissingRefs':
-    'Automatically merged content dropped newly added wiki links or credential placeholders; dismiss it or re-run organize',
+    'Automatically merged content dropped newly added wiki links; dismiss it or re-run organize',
   'memory.notFoundOrHidden': 'Memory not found',
   'memory.notFound': 'Memory not found',
   'memory.versionConflictSave':
@@ -362,7 +386,6 @@ export const enApiMessages = {
   'memory.mergeRealmMismatch':
     'Memories from different realms cannot be merged; maintain them separately',
   'memory.mergeMissingLinksPart': 'wiki links {items}',
-  'memory.mergeMissingCredsPart': 'credential placeholders {items}',
   'memory.mergeMissingRefs':
     'Merged content omitted existing references ({details}); restore them before applying',
   'memory.mergeDefaultSummary': 'Merged duplicate memories',

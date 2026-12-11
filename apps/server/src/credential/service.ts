@@ -4,12 +4,9 @@ import {
   CREDENTIAL_FIELDS_MAX,
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
-  extractCredentialPlaceholders,
   normalizeSlugList,
   type CreateCredentialRequest,
   type CredentialMeta,
-  type CredentialReferenceItem,
-  type CredentialRefStatus,
   type Locale,
   type ResolveCredentialsRequest,
   type ResolveCredentialsResponse,
@@ -18,7 +15,7 @@ import {
   type UpdateCredentialRequest,
   type UpsertCredentialByKeyRequest,
 } from '@kioku/contracts'
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 
 import {
   canAccessCredential,
@@ -28,41 +25,47 @@ import {
 } from '../access/scope'
 import type { MasterKey } from '../crypto/keyring'
 import { isUniqueViolation, withTx, type Db, type Tx } from '../db/client'
-import { credentials, entries } from '../db/schema'
+import { credentials } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { extractNormalizedHosts } from './match'
 import {
   buildNormalizedFieldMeta,
+  deriveCredentialIndex,
   openCredentialPayload,
   prepareCredentialWrite,
   sealCredentialPayload,
+  type DerivedCredentialIndex,
   type NormalizedCredentialPayload,
   type PreparedCredentialWrite,
 } from './payload'
+import {
+  resolveCredentialsForKey,
+  type ResolvedCredentialHit,
+  type ResolveFailureInfo,
+  type ResolveForKeyHooks,
+} from './resolve'
+import {
+  buildSaveUpdateForExisting,
+  buildSlugAttempt,
+  deriveBaseCredentialSlug,
+  normalizeSaveCredentialInput,
+  type NormalizedSaveCredential,
+  type SaveCredentialByKeyInput,
+} from './saveHelper'
+import { recordScrubSecrets } from './secretScrubber'
 
 export {
+  deriveCredentialIndex,
   openCredentialPayload,
   prepareCredentialWrite,
+  type DerivedCredentialIndex,
   type NormalizedCredentialPayload,
   type PreparedCredentialWrite,
-}
-
-export interface ResolvedCredentialHit {
-  id: string
-  slug: string
-  fields: string[]
-  requestedIdentifier?: string
-}
-
-export interface ResolveFailureInfo {
-  reason: 'no_resolve_permission' | 'realm_forbidden' | 'not_found' | 'field_not_found'
-  slug: string | null
-}
-
-export interface ResolveForKeyHooks {
-  onResolved?: (hits: ResolvedCredentialHit[]) => void
-  onFailure?: (info: ResolveFailureInfo) => void
-  onLastUsedError?: (err: unknown) => void
+  type ResolvedCredentialHit,
+  type ResolveFailureInfo,
+  type ResolveForKeyHooks,
+  type SaveCredentialByKeyInput,
 }
 
 type AuditTxCallback<T> = (tx: Tx, value: T) => Promise<(() => void) | void>
@@ -78,16 +81,14 @@ function toMeta(row: CredentialRow): CredentialMeta {
     kind: row.kind,
     primaryField: row.primaryField,
     fieldMeta: row.fieldMeta,
+    uris: row.uris ?? [],
+    username: row.username ?? null,
     tags: row.tags,
     allowedRealms: row.allowedRealms,
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
-}
-
-function escapeLikePattern(raw: string): string {
-  return raw.replace(/[\\%_]/g, '\\$&')
 }
 
 export class CredentialService {
@@ -121,6 +122,8 @@ export class CredentialService {
             kind: prepared.kind,
             primaryField: prepared.primaryField,
             fieldMeta: prepared.fieldMeta,
+            uris: prepared.index.uris,
+            username: prepared.index.username,
             tags: normalizeSlugList(input.tags),
             allowedRealms: input.allowedRealms ?? null,
             ciphertext: sealed.ciphertext,
@@ -155,14 +158,13 @@ export class CredentialService {
       input.value !== undefined || input.fields !== undefined || Boolean(input.removeFields?.length)
     const changesPrimaryField =
       input.primaryField !== undefined && input.primaryField !== existing.primaryField
-    const needsDecrypt =
-      touchesSecretValues ||
-      changesPrimaryField ||
-      (input.fieldMeta !== undefined && existing.fieldMeta.length === 0)
+    const touchesFieldMeta = input.fieldMeta !== undefined
+    const needsDecrypt = touchesSecretValues || changesPrimaryField || touchesFieldMeta
 
     let nextPrimaryField = existing.primaryField
     let nextFieldMeta = existing.fieldMeta
     let nextSealed: { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } | null = null
+    let nextIndex: DerivedCredentialIndex | null = null
 
     if (needsDecrypt) {
       const current = openCredentialPayload(this.masterKey, existing, locale)
@@ -237,18 +239,14 @@ export class CredentialService {
         nextPrimaryField = nextFieldMeta[0]!.name
       }
 
-      const payload: NormalizedCredentialPayload = {
-        value: nextFields[nextPrimaryField]!,
-        fields: nextFields,
+      nextIndex = deriveCredentialIndex(nextFieldMeta, nextFields)
+      if (touchesSecretValues || changesPrimaryField) {
+        const payload: NormalizedCredentialPayload = {
+          value: nextFields[nextPrimaryField]!,
+          fields: nextFields,
+        }
+        nextSealed = sealCredentialPayload(this.masterKey, existing.id, payload, locale)
       }
-      nextSealed = sealCredentialPayload(this.masterKey, existing.id, payload, locale)
-    } else if (input.fieldMeta !== undefined && existing.fieldMeta.length > 0) {
-      nextFieldMeta = buildNormalizedFieldMeta(
-        nextKind,
-        existing.fieldMeta.map((f) => f.name),
-        input.fieldMeta,
-        existing.fieldMeta,
-      )
     }
 
     const updateRealms =
@@ -267,7 +265,8 @@ export class CredentialService {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.kind !== undefined ? { kind: nextKind } : {}),
         ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
-        ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
+        ...(needsDecrypt ? { fieldMeta: nextFieldMeta } : {}),
+        ...(nextIndex ? { uris: nextIndex.uris, username: nextIndex.username } : {}),
         ...(input.tags !== undefined ? { tags: normalizeSlugList(input.tags) } : {}),
         ...updateRealms,
         ...(nextSealed
@@ -332,14 +331,15 @@ export class CredentialService {
     return updated
   }
 
-  // 供命令行 kioku cred set 按标识新建或原地更新托管凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
-  async upsertForKey(
+  // 提取给 upsertForKey 与 saveForKey 共用的密钥写权限与场域校验
+  private validateKeyCredentialMutationScope(
     scope: AccessScope,
-    slug: string,
-    input: UpsertCredentialByKeyRequest,
-    locale: Locale = DEFAULT_LOCALE,
-    onTx?: AuditTxCallback<{ created: boolean; credential: CredentialMeta }>,
-  ): Promise<{ created: boolean; credential: CredentialMeta }> {
+    locale: Locale,
+  ): {
+    keyAllowedSet: Set<string> | null
+    assertRealmsWithinKey: (realms: readonly string[] | null) => string[]
+    assertExistingMutable: (existing: CredentialRow) => void
+  } {
     if (scope.kind === 'key') {
       if (!scope.canWrite) throw new MemoryError(403, t(locale, 'access.noWritePermission'))
       if (!scope.canResolveCredentials) throw new MemoryError(403, t(locale, 'cred.noPermission'))
@@ -347,7 +347,6 @@ export class CredentialService {
     if (!this.masterKey) {
       throw new MemoryError(503, t(locale, 'cred.masterKeyRequiredSave'))
     }
-
     const keyAllowed =
       scope.kind === 'key' && scope.allowedRealms !== null
         ? normalizeSlugList(scope.allowedRealms)
@@ -358,9 +357,7 @@ export class CredentialService {
     const keyAllowedSet = keyAllowed !== null ? new Set(keyAllowed) : null
 
     const assertRealmsWithinKey = (realms: readonly string[] | null): string[] => {
-      if (!keyAllowedSet) {
-        return realms ? normalizeSlugList(realms) : []
-      }
+      if (!keyAllowedSet) return realms ? normalizeSlugList(realms) : []
       if (!realms || realms.length === 0) {
         throw new MemoryError(403, t(locale, 'cred.scopedKeyCannotUnrestrict'))
       }
@@ -376,6 +373,173 @@ export class CredentialService {
       return normalized
     }
 
+    const assertExistingMutable = (existing: CredentialRow) => {
+      if (scope.kind !== 'key') return
+      if (!canAccessCredential(scope, existing)) {
+        throw new MemoryError(403, t(locale, 'cred.slugInaccessible'))
+      }
+      if (keyAllowedSet) {
+        const existingRealms = existing.allowedRealms
+          ? normalizeSlugList(existing.allowedRealms)
+          : []
+        if (!existingRealms.length || existingRealms.some((realm) => !keyAllowedSet.has(realm))) {
+          throw new MemoryError(403, t(locale, 'cred.containsExtraRealms'))
+        }
+      }
+    }
+
+    return { keyAllowedSet, assertRealmsWithinKey, assertExistingMutable }
+  }
+
+  private conflictSummary(row: CredentialRow): Record<string, unknown> {
+    return {
+      slug: row.slug,
+      label: row.label,
+      uris: row.uris ?? [],
+      username: row.username ?? null,
+      updatedAt: row.updatedAt.toISOString(),
+      allowedRealms: row.allowedRealms,
+    }
+  }
+
+  private conflictMessageWithSummary(
+    baseMessage: string,
+    row: CredentialRow,
+    locale: Locale,
+  ): string {
+    const urisText = row.uris?.length ? row.uris.join(', ') : '—'
+    const usernameText = row.username ?? '—'
+    const summaryLine = t(locale, 'cred.conflictSummaryLine', {
+      slug: row.slug,
+      label: row.label,
+      uris: urisText,
+      username: usernameText,
+      updatedAt: row.updatedAt.toISOString(),
+    })
+    return `${baseMessage}\n${summaryLine}`
+  }
+
+  private async assertNoVisibleHostUsernameConflictInTx(
+    tx: Tx,
+    scope: AccessScope,
+    input: NormalizedSaveCredential,
+    locale: Locale,
+  ): Promise<void> {
+    if (input.normalizedHosts.length === 0 || !input.normalizedUsername) return
+    const sortedHosts = [...input.normalizedHosts].sort()
+    for (const host of sortedHosts) {
+      const lockKey = `kioku:cred_host_user:${host}:${input.normalizedUsername}`
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
+    }
+    const hostSet = new Set(sortedHosts)
+    const visibleSameUser = await tx
+      .select()
+      .from(credentials)
+      .where(
+        and(
+          credentialRealmConditionSql(scope),
+          sql`lower(btrim(${credentials.username})) = ${input.normalizedUsername}`,
+        ),
+      )
+    for (const row of visibleSameUser) {
+      const rowHosts = extractNormalizedHosts(row.uris ?? [])
+      if (rowHosts.some((host) => hostSet.has(host))) {
+        throw new MemoryError(
+          409,
+          this.conflictMessageWithSummary(
+            t(locale, 'cred.conflictHostUsername', { slug: row.slug }),
+            row,
+            locale,
+          ),
+          'credential_conflict',
+          { existing: this.conflictSummary(row) },
+        )
+      }
+    }
+  }
+
+  private async insertSealedInTx(
+    tx: Tx,
+    now: Date,
+    params: {
+      slug: string
+      label: string
+      description: string | null
+      prepared: PreparedCredentialWrite
+      tags: string[]
+      allowedRealms: string[] | null
+    },
+    locale: Locale,
+  ): Promise<CredentialMeta> {
+    const id = randomUUID()
+    const sealed = sealCredentialPayload(this.masterKey, id, params.prepared.payload, locale)
+    const [inserted] = await tx
+      .insert(credentials)
+      .values({
+        id,
+        slug: params.slug,
+        label: params.label,
+        description: params.description,
+        kind: params.prepared.kind,
+        primaryField: params.prepared.primaryField,
+        fieldMeta: params.prepared.fieldMeta,
+        uris: params.prepared.index.uris,
+        username: params.prepared.index.username,
+        tags: params.tags,
+        allowedRealms: params.allowedRealms,
+        ciphertext: sealed.ciphertext,
+        wrappedKey: sealed.wrappedKey,
+        keyId: sealed.keyId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    return toMeta(inserted!)
+  }
+
+  private resolveRealmsForCreate(
+    scope: AccessScope,
+    keyAllowedSet: Set<string> | null,
+    assertRealmsWithinKey: (realms: readonly string[] | null) => string[],
+    requested: readonly string[] | null | undefined,
+  ): string[] | null {
+    if (keyAllowedSet && scope.kind === 'key') {
+      return requested !== undefined
+        ? assertRealmsWithinKey(requested)
+        : resolveKeyDefaultRealms(scope)
+    }
+    if (requested !== undefined) {
+      const normalized = requested ? normalizeSlugList(requested) : null
+      return normalized && normalized.length > 0 ? normalized : null
+    }
+    return null
+  }
+
+  private resolveRealmsOverride(
+    keyAllowedSet: Set<string> | null,
+    assertRealmsWithinKey: (realms: readonly string[] | null) => string[],
+    requested: readonly string[] | null | undefined,
+  ): { specified: boolean; value: string[] | null } {
+    if (requested === undefined) return { specified: false, value: null }
+    if (keyAllowedSet) {
+      return { specified: true, value: assertRealmsWithinKey(requested) }
+    }
+    const normalized = requested ? normalizeSlugList(requested) : null
+    return { specified: true, value: normalized && normalized.length > 0 ? normalized : null }
+  }
+
+  // 供命令行 kioku cred set 按标识新建或原地更新托管凭据：严守访问密钥读写与凭据场域边界（失败即拒绝）
+  async upsertForKey(
+    scope: AccessScope,
+    slug: string,
+    input: UpsertCredentialByKeyRequest,
+    locale: Locale = DEFAULT_LOCALE,
+    onTx?: AuditTxCallback<{ created: boolean; credential: CredentialMeta }>,
+  ): Promise<{ created: boolean; credential: CredentialMeta }> {
+    const { keyAllowedSet, assertRealmsWithinKey, assertExistingMutable } =
+      this.validateKeyCredentialMutationScope(scope, locale)
+    const scrubCandidates: string[] = []
+
     const { result, emit } = await withTx(this.db, async (tx, now) => {
       const [existing] = await tx
         .select()
@@ -384,42 +548,12 @@ export class CredentialService {
         .for('update')
 
       if (existing) {
-        if (scope.kind === 'key') {
-          if (!canAccessCredential(scope, existing)) {
-            throw new MemoryError(403, t(locale, 'cred.slugInaccessible'))
-          }
-          if (keyAllowedSet) {
-            const existingRealms = existing.allowedRealms
-              ? normalizeSlugList(existing.allowedRealms)
-              : []
-            if (
-              !existingRealms.length ||
-              existingRealms.some((realm) => !keyAllowedSet.has(realm))
-            ) {
-              throw new MemoryError(403, t(locale, 'cred.containsExtraRealms'))
-            }
-          }
-        }
-
-        let allowedRealmsOverride: { specified: boolean; value: string[] | null } = {
-          specified: false,
-          value: null,
-        }
-        if (input.allowedRealms !== undefined) {
-          if (keyAllowedSet) {
-            allowedRealmsOverride = {
-              specified: true,
-              value: assertRealmsWithinKey(input.allowedRealms),
-            }
-          } else {
-            const normalized = input.allowedRealms ? normalizeSlugList(input.allowedRealms) : null
-            allowedRealmsOverride = {
-              specified: true,
-              value: normalized && normalized.length > 0 ? normalized : null,
-            }
-          }
-        }
-
+        assertExistingMutable(existing)
+        const allowedRealmsOverride = this.resolveRealmsOverride(
+          keyAllowedSet,
+          assertRealmsWithinKey,
+          input.allowedRealms,
+        )
         const updated = await this.applyUpdateInTx(
           tx,
           now,
@@ -428,6 +562,15 @@ export class CredentialService {
           allowedRealmsOverride,
           locale,
         )
+        const secretNames = new Set(
+          updated.fieldMeta.filter((m) => m.secret !== false).map((m) => m.name),
+        )
+        if (input.value !== undefined) scrubCandidates.push(input.value)
+        if (input.fields) {
+          for (const [name, val] of Object.entries(input.fields)) {
+            if (secretNames.has(name)) scrubCandidates.push(val)
+          }
+        }
         const res = { created: false, credential: updated }
         const emitAudit = await onTx?.(tx, res)
         return { result: res, emit: emitAudit }
@@ -440,20 +583,12 @@ export class CredentialService {
         throw new MemoryError(400, t(locale, 'cred.atLeastOneField'))
       }
 
-      let resolvedRealms: string[] | null
-      if (keyAllowedSet && scope.kind === 'key') {
-        resolvedRealms =
-          input.allowedRealms !== undefined
-            ? assertRealmsWithinKey(input.allowedRealms)
-            : resolveKeyDefaultRealms(scope)
-      } else if (input.allowedRealms !== undefined) {
-        const normalized = input.allowedRealms ? normalizeSlugList(input.allowedRealms) : null
-        resolvedRealms = normalized && normalized.length > 0 ? normalized : null
-      } else {
-        resolvedRealms = null
-      }
-
-      const id = randomUUID()
+      const resolvedRealms = this.resolveRealmsForCreate(
+        scope,
+        keyAllowedSet,
+        assertRealmsWithinKey,
+        input.allowedRealms,
+      )
       const prepared = prepareCredentialWrite(
         {
           kind: input.kind,
@@ -464,28 +599,27 @@ export class CredentialService {
         },
         locale,
       )
-      const sealed = sealCredentialPayload(this.masterKey, id, prepared.payload, locale)
+      for (const meta of prepared.fieldMeta) {
+        if (meta.secret !== false) {
+          const val = prepared.payload.fields[meta.name]
+          if (val !== undefined) scrubCandidates.push(val)
+        }
+      }
       try {
-        const [inserted] = await tx
-          .insert(credentials)
-          .values({
-            id,
+        const created = await this.insertSealedInTx(
+          tx,
+          now,
+          {
             slug,
             label: input.label,
             description: input.description ?? null,
-            kind: prepared.kind,
-            primaryField: prepared.primaryField,
-            fieldMeta: prepared.fieldMeta,
+            prepared,
             tags: normalizeSlugList(input.tags),
             allowedRealms: resolvedRealms,
-            ciphertext: sealed.ciphertext,
-            wrappedKey: sealed.wrappedKey,
-            keyId: sealed.keyId,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning()
-        const res = { created: true, credential: toMeta(inserted!) }
+          },
+          locale,
+        )
+        const res = { created: true, credential: created }
         const emitAudit = await onTx?.(tx, res)
         return { result: res, emit: emitAudit }
       } catch (err) {
@@ -496,7 +630,206 @@ export class CredentialService {
       }
     })
     emit?.()
+    recordScrubSecrets(scrubCandidates)
     return result
+  }
+
+  // 供 MCP kioku_save_credential 使用：支持冲突防覆盖（409 返回可见非密摘要）与 expected_updated_at 乐观锁更新
+  async saveForKey(
+    scope: AccessScope,
+    rawInput: SaveCredentialByKeyInput,
+    locale: Locale = DEFAULT_LOCALE,
+    onTx?: AuditTxCallback<{
+      created: boolean
+      credential: CredentialMeta
+      secretValueChanged: boolean
+    }>,
+  ): Promise<{ created: boolean; credential: CredentialMeta; secretValueChanged: boolean }> {
+    const { keyAllowedSet, assertRealmsWithinKey, assertExistingMutable } =
+      this.validateKeyCredentialMutationScope(scope, locale)
+    const input = normalizeSaveCredentialInput(rawInput, locale)
+
+    // 更新模式：按 slug 锁行，严守场域边界与 updatedAt 毫秒乐观锁；不存在与不可见场域统一 404 防枚举
+    if (input.expectedUpdatedAtMs !== null) {
+      const targetSlug = input.explicitSlug!
+      const { result, emit, scrubValues } = await withTx(this.db, async (tx, now) => {
+        const [existing] = await tx
+          .select()
+          .from(credentials)
+          .where(eq(credentials.slug, targetSlug))
+          .for('update')
+        if (!existing || (scope.kind === 'key' && !canAccessCredential(scope, existing))) {
+          throw new MemoryError(
+            404,
+            t(locale, 'cred.notFoundOrForbidden', { identifier: targetSlug }),
+          )
+        }
+        assertExistingMutable(existing)
+
+        if (existing.updatedAt.getTime() !== input.expectedUpdatedAtMs) {
+          throw new MemoryError(
+            409,
+            this.conflictMessageWithSummary(
+              t(locale, 'cred.conflictVersion', { slug: existing.slug }),
+              existing,
+              locale,
+            ),
+            'credential_conflict',
+            { existing: this.conflictSummary(existing) },
+          )
+        }
+
+        const updatePayload = buildSaveUpdateForExisting(existing, input, locale)
+        const hasFieldChanges = Object.keys(updatePayload.fields).length > 0
+        const allowedRealmsOverride = this.resolveRealmsOverride(
+          keyAllowedSet,
+          assertRealmsWithinKey,
+          input.realms,
+        )
+        const updated = await this.applyUpdateInTx(
+          tx,
+          now,
+          existing,
+          {
+            label: input.label,
+            ...(rawInput.description !== undefined ? { description: input.description } : {}),
+            kind: updatePayload.kind,
+            primaryField: updatePayload.primaryField,
+            ...(hasFieldChanges
+              ? { fields: updatePayload.fields, fieldMeta: updatePayload.fieldMeta }
+              : {}),
+            ...(rawInput.tags !== undefined ? { tags: input.tags } : {}),
+          },
+          allowedRealmsOverride,
+          locale,
+        )
+        const res = {
+          created: false,
+          credential: updated,
+          secretValueChanged: updatePayload.secretValueChanged,
+        }
+        const emitAudit = await onTx?.(tx, res)
+        return { result: res, emit: emitAudit, scrubValues: updatePayload.secretValues }
+      })
+      emit?.()
+      recordScrubSecrets(scrubValues)
+      return result
+    }
+
+    // 新建模式：先校验场域，再在事务内加咨询锁校验 (normalizedHost, username) 与 slug 冲突
+    const resolvedRealms = this.resolveRealmsForCreate(
+      scope,
+      keyAllowedSet,
+      assertRealmsWithinKey,
+      input.realms,
+    )
+
+    const prepared = prepareCredentialWrite(
+      {
+        kind: input.kind,
+        primaryField: input.primaryField,
+        fieldMeta: input.fieldMeta,
+        fields: input.fields,
+      },
+      locale,
+    )
+
+    // 显式指定 slug：事务内先查冲突（不可见条目一律返回无详情 409，绝不泄露存在细节）
+    if (input.explicitSlug) {
+      const targetSlug = input.explicitSlug
+      const { result, emit } = await withTx(this.db, async (tx, now) => {
+        await this.assertNoVisibleHostUsernameConflictInTx(tx, scope, input, locale)
+        const [existing] = await tx
+          .select()
+          .from(credentials)
+          .where(eq(credentials.slug, targetSlug))
+          .for('update')
+        if (existing) {
+          if (scope.kind === 'key' && !canAccessCredential(scope, existing)) {
+            throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug: targetSlug }))
+          }
+          throw new MemoryError(
+            409,
+            this.conflictMessageWithSummary(
+              t(locale, 'cred.conflictSlug', { slug: existing.slug }),
+              existing,
+              locale,
+            ),
+            'credential_conflict',
+            { existing: this.conflictSummary(existing) },
+          )
+        }
+        try {
+          const created = await this.insertSealedInTx(
+            tx,
+            now,
+            {
+              slug: targetSlug,
+              label: input.label,
+              description: input.description,
+              prepared,
+              tags: input.tags,
+              allowedRealms: resolvedRealms,
+            },
+            locale,
+          )
+          const res = { created: true, credential: created, secretValueChanged: true }
+          const emitAudit = await onTx?.(tx, res)
+          return { result: res, emit: emitAudit }
+        } catch (err) {
+          if (isUniqueViolation(err)) {
+            throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug: targetSlug }))
+          }
+          throw err
+        }
+      })
+      emit?.()
+      recordScrubSecrets(input.secretValues)
+      return result
+    }
+
+    // 自动派生 slug：撞名重试放在事务外，避免 PostgreSQL 事务进入 aborted 状态
+    const baseSlug = deriveBaseCredentialSlug(input.label, input.normalizedHosts)
+    const RETRY_SENTINEL = Symbol('retry_slug')
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const candidateSlug = buildSlugAttempt(baseSlug, attempt)
+      try {
+        const { result, emit } = await withTx(this.db, async (tx, now) => {
+          await this.assertNoVisibleHostUsernameConflictInTx(tx, scope, input, locale)
+          try {
+            const created = await this.insertSealedInTx(
+              tx,
+              now,
+              {
+                slug: candidateSlug,
+                label: input.label,
+                description: input.description,
+                prepared,
+                tags: input.tags,
+                allowedRealms: resolvedRealms,
+              },
+              locale,
+            )
+            const res = { created: true, credential: created, secretValueChanged: true }
+            const emitAudit = await onTx?.(tx, res)
+            return { result: res, emit: emitAudit }
+          } catch (err) {
+            if (isUniqueViolation(err)) throw RETRY_SENTINEL
+            throw err
+          }
+        })
+        emit?.()
+        recordScrubSecrets(input.secretValues)
+        return result
+      } catch (err) {
+        if (err === RETRY_SENTINEL && attempt < 5) continue
+        if (err === RETRY_SENTINEL) {
+          throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug: candidateSlug }))
+        }
+        throw err
+      }
+    }
+    throw new MemoryError(409, t(locale, 'cred.slugExistsRetry', { slug: baseSlug }))
   }
 
   async remove(
@@ -551,63 +884,6 @@ export class CredentialService {
     }
   }
 
-  // 反查在活跃正式记忆中引用了指定凭据的记录（先 SQL 粗筛，再精确解析占位符避免前缀误伤）
-  async references(
-    id: string,
-    locale: Locale = DEFAULT_LOCALE,
-  ): Promise<CredentialReferenceItem[]> {
-    const [cred] = await this.db
-      .select({ id: credentials.id, slug: credentials.slug })
-      .from(credentials)
-      .where(eq(credentials.id, id))
-      .limit(1)
-    if (!cred) throw new MemoryError(404, t(locale, 'cred.notFound'))
-
-    const pattern = `%{{cred:${escapeLikePattern(cred.slug)}%`
-    const rows = await this.db
-      .select({
-        id: entries.id,
-        shortId: entries.shortId,
-        title: entries.title,
-        realms: entries.realms,
-        content: entries.content,
-        updatedAt: entries.updatedAt,
-      })
-      .from(entries)
-      .where(
-        and(
-          eq(entries.kind, 'entry'),
-          isNull(entries.deletedAt),
-          sql`${entries.content} ilike ${pattern} escape '\\'`,
-        ),
-      )
-      .orderBy(desc(entries.updatedAt), asc(entries.shortId))
-
-    const items: CredentialReferenceItem[] = []
-    for (const row of rows) {
-      const placeholders = extractCredentialPlaceholders(row.content)
-      const fields: (string | null)[] = []
-      const seen = new Set<string>()
-      for (const p of placeholders) {
-        if (p.slug !== cred.slug) continue
-        const key = p.field === null ? '\0' : p.field
-        if (seen.has(key)) continue
-        seen.add(key)
-        fields.push(p.field)
-      }
-      if (!fields.length) continue
-      items.push({
-        id: row.id,
-        shortId: row.shortId,
-        title: row.title,
-        realms: row.realms,
-        updatedAt: row.updatedAt.toISOString(),
-        fields,
-      })
-    }
-    return items
-  }
-
   // 供 MCP kioku_list_credentials 使用：仅返回元数据，绝不解密值，严格按 allowed_realms 失败即拒绝
   async listForScope(scope: AccessScope): Promise<CredentialMeta[]> {
     if (scope.kind === 'key' && !scope.canResolveCredentials) return []
@@ -619,230 +895,13 @@ export class CredentialService {
     return rows.map(toMeta)
   }
 
-  // 供 kioku run 一次性原子取值；显式 #field 严格校验存在性，严禁静默回退主值
+  // 供 kioku run 与 MCP kioku_reveal_credential 共用的一次性原子取值
   async resolveForKey(
     scope: AccessScope,
     request: ResolveCredentialsRequest,
     locale: Locale = DEFAULT_LOCALE,
     hooks?: ResolveForKeyHooks,
   ): Promise<ResolveCredentialsResponse> {
-    if (scope.kind === 'key' && !scope.canResolveCredentials) {
-      hooks?.onFailure?.({ reason: 'no_resolve_permission', slug: null })
-      throw new MemoryError(403, t(locale, 'cred.noResolvePermission'))
-    }
-    const candidateSlugs = new Set<string>()
-    for (const ref of request.refs) {
-      candidateSlugs.add(ref.identifier)
-      if (ref.field) candidateSlugs.add(`${ref.identifier}-${ref.field}`)
-    }
-    const rows = await this.db
-      .select()
-      .from(credentials)
-      .where(inArray(credentials.slug, [...candidateSlugs]))
-    const bySlug = new Map(rows.map((r) => [r.slug, r]))
-
-    const values: ResolveCredentialsResponse['values'] = []
-    const hits = new Map<string, ResolvedCredentialHit>()
-    const recordHit = (row: CredentialRow, field: string, requestedIdentifier?: string) => {
-      const existing = hits.get(row.slug)
-      if (existing) {
-        if (!existing.fields.includes(field)) existing.fields.push(field)
-        if (requestedIdentifier && !existing.requestedIdentifier) {
-          existing.requestedIdentifier = requestedIdentifier
-        }
-        return
-      }
-      hits.set(row.slug, {
-        id: row.id,
-        slug: row.slug,
-        fields: [field],
-        ...(requestedIdentifier ? { requestedIdentifier } : {}),
-      })
-    }
-
-    for (const ref of request.refs) {
-      if (ref.field !== undefined) {
-        const row = bySlug.get(ref.identifier)
-        const canAccessPrimary = Boolean(row && canAccessCredential(scope, row))
-        if (canAccessPrimary && row) {
-          const payload = openCredentialPayload(this.masterKey, row, locale)
-          if (Object.hasOwn(payload.fields, ref.field)) {
-            values.push({
-              identifier: ref.identifier,
-              field: ref.field,
-              value: payload.fields[ref.field]!,
-            })
-            recordHit(row, ref.field)
-            continue
-          }
-        }
-
-        const compositeRow = bySlug.get(`${ref.identifier}-${ref.field}`)
-        if (compositeRow && canAccessCredential(scope, compositeRow)) {
-          const payload = openCredentialPayload(this.masterKey, compositeRow, locale)
-          const resolvedValue = Object.hasOwn(payload.fields, compositeRow.primaryField)
-            ? payload.fields[compositeRow.primaryField]!
-            : payload.value
-          values.push({
-            identifier: ref.identifier,
-            field: ref.field,
-            value: resolvedValue,
-          })
-          recordHit(
-            compositeRow,
-            compositeRow.primaryField || 'value',
-            `${ref.identifier}#${ref.field}`,
-          )
-          continue
-        }
-
-        if (!canAccessPrimary) {
-          if (row) {
-            hooks?.onFailure?.({ reason: 'realm_forbidden', slug: row.slug })
-          } else if (compositeRow) {
-            hooks?.onFailure?.({ reason: 'realm_forbidden', slug: compositeRow.slug })
-          } else {
-            hooks?.onFailure?.({ reason: 'not_found', slug: ref.identifier })
-          }
-          throw new MemoryError(
-            404,
-            t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),
-          )
-        }
-        if (compositeRow) {
-          hooks?.onFailure?.({ reason: 'realm_forbidden', slug: compositeRow.slug })
-        } else {
-          hooks?.onFailure?.({ reason: 'field_not_found', slug: row!.slug })
-        }
-        throw new MemoryError(
-          404,
-          t(locale, 'cred.fieldNotFound', { slug: ref.identifier, field: ref.field }),
-        )
-      }
-
-      const row = bySlug.get(ref.identifier)
-      if (!row || !canAccessCredential(scope, row)) {
-        hooks?.onFailure?.({
-          reason: row ? 'realm_forbidden' : 'not_found',
-          slug: row ? row.slug : ref.identifier,
-        })
-        throw new MemoryError(
-          404,
-          t(locale, 'cred.notFoundOrForbidden', { identifier: ref.identifier }),
-        )
-      }
-      const payload = openCredentialPayload(this.masterKey, row, locale)
-      const resolvedValue = Object.hasOwn(payload.fields, row.primaryField)
-        ? payload.fields[row.primaryField]!
-        : payload.value
-
-      values.push({
-        identifier: ref.identifier,
-        field: 'value',
-        value: resolvedValue,
-      })
-      recordHit(row, row.primaryField || 'value')
-    }
-
-    // 全部 refs 校验并解密成功后再直接更新 last_used_at，避免混合批失败时污染使用时间
-    const resolvedHits = [...hits.values()]
-    if (resolvedHits.length > 0) {
-      try {
-        await this.db
-          .update(credentials)
-          .set({ lastUsedAt: sql`now()` })
-          .where(
-            inArray(
-              credentials.id,
-              resolvedHits.map((h) => h.id),
-            ),
-          )
-      } catch (err) {
-        hooks?.onLastUsedError?.(err)
-      }
-    }
-    hooks?.onResolved?.(resolvedHits)
-
-    return { values, expired: [] }
-  }
-
-  // 解析词条正文中的 {{cred:...}} 占位符可用状态（仅检查可见性与 field_meta 元数据，不解密值）
-  async placeholderStatuses(
-    db: Db | Tx,
-    scope: AccessScope,
-    content: string,
-  ): Promise<CredentialRefStatus[]> {
-    const parsed = extractCredentialPlaceholders(content)
-    if (!parsed.length) return []
-    const deduped: { slug: string; field: string | null }[] = []
-    const seen = new Set<string>()
-    for (const item of parsed) {
-      const key = `${item.slug}#${item.field ?? ''}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      deduped.push({ slug: item.slug, field: item.field })
-    }
-
-    const candidateSlugs = new Set<string>()
-    for (const item of deduped) {
-      candidateSlugs.add(item.slug)
-      if (item.field) candidateSlugs.add(`${item.slug}-${item.field}`)
-    }
-
-    const rows = await db
-      .select({
-        slug: credentials.slug,
-        label: credentials.label,
-        allowedRealms: credentials.allowedRealms,
-        primaryField: credentials.primaryField,
-        fieldMeta: credentials.fieldMeta,
-      })
-      .from(credentials)
-      .where(inArray(credentials.slug, [...candidateSlugs]))
-    const bySlug = new Map(rows.map((r) => [r.slug, r]))
-
-    return deduped.map((item) => {
-      if (item.field !== null) {
-        const row = bySlug.get(item.slug)
-        if (row && canAccessCredential(scope, row)) {
-          const fieldExists =
-            row.fieldMeta.length > 0
-              ? row.fieldMeta.some((f) => f.name === item.field)
-              : item.field === 'value' || item.field === row.primaryField
-          if (fieldExists) {
-            return {
-              slug: item.slug,
-              field: item.field,
-              available: true,
-              label: row.label,
-            }
-          }
-        }
-        const composite = bySlug.get(`${item.slug}-${item.field}`)
-        if (composite && canAccessCredential(scope, composite)) {
-          return {
-            slug: item.slug,
-            field: item.field,
-            available: true,
-            label: composite.label,
-          }
-        }
-        return {
-          slug: item.slug,
-          field: item.field,
-          available: false,
-          label: null,
-        }
-      }
-
-      const row = bySlug.get(item.slug)
-      const available = Boolean(row && canAccessCredential(scope, row))
-      return {
-        slug: item.slug,
-        field: null,
-        available,
-        label: available ? (row?.label ?? null) : null,
-      }
-    })
+    return resolveCredentialsForKey(this.db, this.masterKey, scope, request, locale, hooks)
   }
 }

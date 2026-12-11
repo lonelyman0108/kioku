@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { CREDENTIAL_SLUG_PATTERN } from '../credentials'
 import {
-  CREDENTIAL_SLUG_PATTERN,
-  extractCredentialPlaceholders,
   extractEntryLinksWithContext,
   extractTargetShortIds,
   extractWikiLinks,
@@ -16,7 +15,7 @@ import {
   ShortId,
 } from '../links'
 
-describe('links & placeholders', () => {
+describe('links & slugs', () => {
   it('validates and normalizes short IDs', () => {
     const upper = 'm-234abc'.toUpperCase()
     expect(SHORT_ID_PATTERN.test('m-234567')).toBe(true)
@@ -80,16 +79,9 @@ describe('links & placeholders', () => {
     expect(extractTargetShortIds(withCode)).toEqual(['m-234abc', 'm-999xyz'])
   })
 
-  it('extracts both bare and field credential placeholders', () => {
+  it('validates credential slug pattern', () => {
     expect(CREDENTIAL_SLUG_PATTERN.test('pg.main_1-prod')).toBe(true)
     expect(CREDENTIAL_SLUG_PATTERN.test('-bad')).toBe(false)
-    const content = '用 {{cred:pg-main}} 与 {{cred:github_pat#token}} 以及重复 {{cred:PG-MAIN}}'
-    const refs = extractCredentialPlaceholders(content)
-    expect(refs.map((r) => ({ slug: r.slug, field: r.field }))).toEqual([
-      { slug: 'pg-main', field: null },
-      { slug: 'github_pat', field: 'token' },
-      { slug: 'pg-main', field: null },
-    ])
   })
 
   it('redirects wiki links while preserving aliases and skipping code blocks and inline code', () => {

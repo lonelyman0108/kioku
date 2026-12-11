@@ -71,10 +71,10 @@ describe('transfer contracts', () => {
       'token sk-test12345678901234567890 and AKIAIOSFODNN7EXAMPLE',
     )
     expect(matches.map((m) => m.label)).toEqual(['AWS 访问凭证', 'OpenAI / 服务密钥'])
-    expect(detectSecretPrefixes('{{cred:github-token}}')).toEqual([])
+    expect(detectSecretPrefixes('普通文本无敏感前缀')).toEqual([])
   })
 
-  it('finds exact secret spans including DB URIs and Bearer JWTs while skipping placeholders', () => {
+  it('finds exact secret spans including DB URIs and Bearer JWTs', () => {
     const pem = '-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----'
     const dbUri = 'postgres://svc_app:R3alPr0dPwd99@db.prod.internal:5432/orders'
     const redisUri = 'redis://:R3disSecr3t88@cache.prod.internal:6379/0'
@@ -122,7 +122,6 @@ describe('transfer contracts', () => {
       'postgres://admin:changeme@10.20.30.40:5432/app',
       'postgres://admin:RealPwd99@db.example.com:5432/app',
       'mysql://app:RealPwd99@127.0.0.1:3306/dev',
-      'redis://:{{cred:prod-redis#password}}@cache.prod.internal:6379/0',
       'postgres://app:${DB_PASS}@db.prod.internal:5432/app',
       `Authorization: Bearer ${sampleDocJwt}`,
       'bare token without scheme: ' + jwt,

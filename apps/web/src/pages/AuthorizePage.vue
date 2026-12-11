@@ -17,6 +17,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import CredentialPermissionSwitches from '../components/CredentialPermissionSwitches.vue'
 import Hint from '../components/Hint.vue'
 import RuntimeLabel from '../components/RuntimeLabel.vue'
 import SegmentedChoice from '../components/SegmentedChoice.vue'
@@ -83,7 +84,8 @@ const focusRealms = ref<string[]>([])
 const customFocusRealm = ref('')
 const customFocusRealmError = ref<string | null>(null)
 const canWrite = ref(true)
-const canResolveCredentials = ref(false)
+const canResolveCredentials = ref(true)
+const canRevealCredentials = ref(false)
 
 const submitting = ref<'approve' | 'deny' | null>(null)
 const error = ref<string | null>(null)
@@ -122,12 +124,17 @@ function effectiveAllowedRealms(): string[] | null {
   return normalizeSlugList(allowedRealms.value)
 }
 
+const effectiveCanResolve = computed(
+  () => realmMode.value !== 'generic' && canResolveCredentials.value,
+)
+const effectiveCanReveal = computed(() => effectiveCanResolve.value && canRevealCredentials.value)
+
 const matchingCredentialCount = computed(() => {
   const items = credentialsQuery.data.value?.items
   if (!items) return null
   return countMatchingCredentials(
     {
-      canResolveCredentials: canResolveCredentials.value,
+      canResolveCredentials: effectiveCanResolve.value,
       allowedRealms: effectiveAllowedRealms(),
     },
     items,
@@ -166,6 +173,7 @@ watch(
     customFocusRealm,
     canWrite,
     canResolveCredentials,
+    canRevealCredentials,
   ],
   () => {
     error.value = null
@@ -221,7 +229,8 @@ async function lookup() {
     customFocusRealm.value = ''
     customFocusRealmError.value = null
     canWrite.value = true
-    canResolveCredentials.value = false
+    canResolveCredentials.value = true
+    canRevealCredentials.value = false
     error.value = null
     step.value = 'review'
   } catch (err) {
@@ -441,7 +450,8 @@ async function approve() {
       allowedRealms: effectiveAllowedRealms(),
       focusRealms: focusRealms.value.length ? normalizeSlugList(focusRealms.value) : null,
       canWrite: canWrite.value,
-      canResolveCredentials: canResolveCredentials.value,
+      canResolveCredentials: effectiveCanResolve.value,
+      canRevealCredentials: effectiveCanReveal.value,
       items: rows.value.map((row) =>
         row.selected
           ? { runtimeFamily: row.runtimeFamily, keyName: row.keyName.trim() }
@@ -769,36 +779,20 @@ async function deny() {
             </p>
           </div>
 
-          <div class="grid gap-3 pt-1 sm:grid-cols-2">
+          <div class="space-y-3 pt-1">
             <div class="space-y-1">
               <USwitch v-model="canWrite" :label="t('auth.authorize.canWrite')" />
               <p class="text-xs text-muted">
                 {{ t('auth.authorize.canWriteHelp') }}
               </p>
             </div>
-            <div class="space-y-1">
-              <USwitch
-                v-model="canResolveCredentials"
-                :label="t('auth.authorize.canResolveCredentials')"
-              />
-              <p class="text-xs text-muted">
-                {{ t('auth.authorize.credHelpBefore') }}<code class="font-mono">kioku run</code
-                >{{ t('auth.authorize.credHelpAfter') }}
-              </p>
-              <p v-if="canResolveCredentials" class="text-xs text-muted">
-                <template v-if="matchingCredentialCount !== null">
-                  {{ t('auth.authorize.matchingCredsBefore')
-                  }}<strong class="text-highlighted tabular-nums">{{
-                    matchingCredentialCount
-                  }}</strong
-                  >{{ t('auth.authorize.matchingCredsAfter') }}
-                </template>
-                <template v-else-if="credentialsQuery.isError.value">
-                  {{ t('auth.authorize.matchingCredsError') }}
-                </template>
-                <template v-else>{{ t('auth.authorize.matchingCredsLoading') }}</template>
-              </p>
-            </div>
+            <CredentialPermissionSwitches
+              v-model:can-resolve="canResolveCredentials"
+              v-model:can-reveal="canRevealCredentials"
+              :realm-mode="realmMode"
+              :matching-count="matchingCredentialCount"
+              :credentials-error="credentialsQuery.isError.value"
+            />
           </div>
         </section>
 

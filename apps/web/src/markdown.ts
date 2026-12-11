@@ -1,9 +1,8 @@
-import { extractWikiLinks, WIKI_LINK_REGEX, type CredentialRefStatus } from '@kioku/contracts'
+import { extractWikiLinks, WIKI_LINK_REGEX } from '@kioku/contracts'
 import DOMPurify from 'dompurify'
 import { Marked, Tokenizer, type Token, type Tokens } from 'marked'
 
 import { t } from './i18n'
-import { splitPlaceholders } from './placeholders'
 
 // 记忆正文是 Markdown，须经过转义与白名单清洗：
 // - marked 仅放行不带属性的纯排版标签，图片退化为链接，任务勾选框画成字符
@@ -145,19 +144,6 @@ export function markdownToHtml(source: string): string {
   } catch {
     return `<pre>${escapeHtml(source)}</pre>`
   }
-}
-
-export interface CredentialLinkInfo {
-  slug: string
-  field?: string | null
-  label: string | null
-  available: boolean
-}
-
-export interface CredentialLinks {
-  bySlug: ReadonlyMap<string, CredentialLinkInfo>
-  byRef?: ReadonlyMap<string, CredentialLinkInfo>
-  href: (slug: string) => string
 }
 
 export interface WikiLinkTargets {
@@ -560,7 +546,6 @@ export function stripInlineMarkdown(text: string): string {
 export function renderMarkdown(
   source: string,
   options: {
-    credentials?: CredentialLinks | null
     wikiLinks?: WikiLinkTargets | null
   } = {},
 ): string {
@@ -572,7 +557,6 @@ export function renderMarkdown(
     link.setAttribute('target', '_blank')
     link.setAttribute('rel', 'noopener noreferrer')
   }
-  if (options.credentials) markCredentials(fragment, options.credentials)
   if (options.wikiLinks) markWikiLinks(fragment, options.wikiLinks)
   const box = document.createElement('div')
   box.append(fragment)
@@ -583,81 +567,12 @@ function textNodes(root: DocumentFragment): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const texts: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('a, code, pre, summary, .kioku-cred, .kioku-wikilink')) {
+    if (node.parentElement?.closest('a, code, pre, summary, .kioku-wikilink')) {
       continue
     }
     texts.push(node as Text)
   }
   return texts
-}
-
-function markCredentials(root: DocumentFragment, { bySlug, byRef, href }: CredentialLinks) {
-  for (const text of textNodes(root)) {
-    const segments = splitPlaceholders(text.data)
-    if (!segments.some((s) => s.ref)) continue
-    const replacement = document.createDocumentFragment()
-    for (const { text: part, ref } of segments) {
-      if (!ref) {
-        replacement.append(part)
-        continue
-      }
-      const display = `${ref.slug}${ref.field ? `#${ref.field}` : ''}`
-      const refKey = `${ref.slug}#${ref.field ?? ''}`
-      const found = byRef?.get(refKey) ?? bySlug.get(ref.slug)
-      if (!found || found.available) {
-        const link = document.createElement('a')
-        link.className = 'kioku-cred'
-        link.href = href(ref.slug)
-        link.dataset.credential = ref.slug
-        if (ref.field) link.dataset.credentialField = ref.field
-        link.title = t('markdown.credTitle', { label: found?.label || display })
-        link.setAttribute('aria-label', t('markdown.credAria', { display }))
-        link.textContent = display
-        replacement.append(link)
-      } else {
-        const badge = document.createElement('button')
-        badge.setAttribute('type', 'button')
-        badge.className = 'kioku-cred kioku-cred-missing'
-        badge.dataset.credentialMissing = '1'
-        badge.dataset.credentialSlug = ref.slug
-        badge.dataset.credentialField = ref.field ?? ''
-        badge.title = t('markdown.credMissingTitle')
-        badge.setAttribute('aria-label', t('markdown.credMissingAria', { display }))
-        badge.textContent = display
-        replacement.append(badge)
-      }
-    }
-    text.replaceWith(replacement)
-  }
-}
-
-export function buildCredentialLinks(
-  refs: readonly CredentialRefStatus[] | undefined,
-  href: (slug: string) => string,
-): CredentialLinks {
-  const bySlug = new Map<string, { slug: string; label: string | null; available: boolean }>()
-  const byRef = new Map<
-    string,
-    { slug: string; field: string | null; label: string | null; available: boolean }
-  >()
-  for (const refItem of refs ?? []) {
-    const field = refItem.field ?? null
-    byRef.set(`${refItem.slug}#${field ?? ''}`, {
-      slug: refItem.slug,
-      field,
-      label: refItem.label,
-      available: refItem.available,
-    })
-    const existing = bySlug.get(refItem.slug)
-    if (!existing || !refItem.available) {
-      bySlug.set(refItem.slug, {
-        slug: refItem.slug,
-        label: refItem.label,
-        available: refItem.available,
-      })
-    }
-  }
-  return { bySlug, byRef, href }
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'

@@ -123,6 +123,9 @@ export function matchCredentialsForSearch(
     const slugLower = cred.slug.toLowerCase()
     const labelLower = cred.label.toLowerCase()
     const descLower = (cred.description ?? '').toLowerCase()
+    const usernameLower = (cred.username ?? '').toLowerCase()
+    const uriMatched = cred.uris.some((uri) => uri.toLowerCase().includes(q))
+    const usernameMatched = Boolean(usernameLower && usernameLower.includes(q))
 
     let matchedField: CredentialFieldMeta | null = null
     const hasHash = q.includes('#')
@@ -149,6 +152,7 @@ export function matchCredentialsForSearch(
     if (slugLower === q || labelLower === q) score = 100
     else if (slugLower.startsWith(q) || labelLower.startsWith(q)) score = 80
     else if (slugLower.includes(q) || labelLower.includes(q)) score = 60
+    else if (usernameMatched || uriMatched) score = 55
     else if (matchedField) score = 50
     else if (tagMatched) score = 40
     else if (descLower.includes(q)) score = 30
@@ -169,7 +173,9 @@ export function credentialSearchSuffix(match: CredentialSearchMatch): string {
       ? `${cred.slug}#${matchedField.name} · ${matchedField.label}`
       : `${cred.slug}#${matchedField.name}`
   }
-  return cred.description ? `${cred.slug} · ${cred.description}` : cred.slug
+  const identity = [cred.username, cred.uris[0]].filter(Boolean).join(' · ')
+  const parts = [cred.slug, identity, cred.description].filter(Boolean)
+  return parts.join(' · ')
 }
 
 function entrySearchIcon(entry: EntryListItem): string {

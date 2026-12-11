@@ -397,10 +397,10 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       instruction: '精简描述',
     }
 
-    // 遗漏了 [[m-234ddd]] 与 {{cred:api-key#token}}（指向被合并自身 m-234aaa 不算外部遗漏）
+    // 遗漏了 [[m-234ddd]]（指向被合并自身 m-234aaa 不算外部遗漏）
     const parsed = parseReviseOutput(
       JSON.stringify({
-        proposedContent: '精简合并内容，保留 [[m-234ccc]] 与 {{cred:db-pass}}。',
+        proposedContent: '精简合并内容，保留 [[m-234ccc]]。',
         proposedRealms: ['personal'], // 合并也必须阻止偏离 keep.realms
         reason: '精简了合并后正文',
       }),
@@ -409,7 +409,6 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
     expect(result.proposedRealms).toEqual(['work'])
     expect(result.integrity.intact).toBe(false)
     expect(result.integrity.missingLinks).toEqual(['m-234ddd'])
-    expect(result.integrity.missingCreds).toEqual(['api-key#token'])
   })
 
   it('端到端执行无状态修订（零写库）并校验 404 / 409 / 400 错误路径', async () => {
@@ -549,7 +548,6 @@ describe('reviseSuggestion 单轮无状态待处理建议修订', () => {
       content: '仅限 home-24：本地代理 7890（首轮已遗漏占位符与双链）',
     })
     expect(secondPass.integrity.intact).toBe(false)
-    expect(secondPass.integrity.missingCreds).toEqual(['proxy-auth'])
     expect(secondPass.integrity.missingLinks).toEqual(['m-345bcd'])
 
     // 10. merge_duplicates 的 overrides.realms 须严格匹配 sameRealms，偏离 keep.realms 时被忽略

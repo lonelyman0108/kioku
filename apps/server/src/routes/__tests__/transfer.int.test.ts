@@ -151,7 +151,7 @@ describe.skipIf(!testDatabaseUrl)('数据导入导出与外部 Lore 导入', () 
     const appA = createTestApp(database, { masterKey: masterKeyA, jobs })
     const { cookie: cookieA } = await createOwnerSession(database)
     const credSvcA = new CredentialService(database.db, masterKeyA)
-    const entrySvcA = new EntryService(database.db, masterKeyA, credSvcA, null)
+    const entrySvcA = new EntryService(database.db, masterKeyA, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const first = await entrySvcA.create(

@@ -109,14 +109,14 @@ describe('entry hygiene helpers', () => {
     expect(codes).toContain('missing_change_summary')
     expect(codes).toContain('severe_shrink_or_lost_refs')
 
-    // 围栏代码块里的 Glossary keywords 不应误报；丢失凭据占位符应触发告警
+    // 围栏代码块里的 Glossary keywords 不应误报；丢失既有双链应触发告警
     const fencedWarnings = lintEntryHygiene({
       title: '干净标题',
       content: '```text\nGlossary keywords: inside_fence\n```\n纯正文内容',
       isUpdate: true,
       contentChanged: true,
       changeSummary: '更新正文',
-      previousContent: '原正文含 {{cred:ops-token}} 凭据',
+      previousContent: '原正文含 [[m-234abc]] 关联',
     })
     expect(fencedWarnings.map((w) => w.code)).not.toContain('content_has_legacy_glossary')
     expect(fencedWarnings.map((w) => w.code)).toContain('severe_shrink_or_lost_refs')

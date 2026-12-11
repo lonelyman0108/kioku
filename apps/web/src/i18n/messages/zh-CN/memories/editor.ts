@@ -1,6 +1,4 @@
 export const zhCNMemoriesEditorMessages = {
-  'memories.content.credBadge': '凭据',
-
   'memories.links.outbound': '出链',
   'memories.links.backlinks': '反链',
   'memories.links.itemTitle': '{title}（{shortId}）',
@@ -53,8 +51,7 @@ export const zhCNMemoriesEditorMessages = {
     '例如：生产环境统一使用 Docker Compose 部署，反向代理监听本机回环端口。',
   'memories.create.fieldContentMarkdown': '正文（Markdown）',
   'memories.create.contentTabAria': '正文编辑与预览切换',
-  'memories.create.contentPlaceholder':
-    '输入正文内容，可用 [[m-xxxxxx]] 关联记忆或 {{cred:slug}} 引用凭据',
+  'memories.create.contentPlaceholder': '输入正文内容，可用 [[m-xxxxxx]] 关联其他记忆',
   'memories.create.previewEmpty': '尚未填写正文内容',
   'memories.create.fieldBootMode': '启动加载',
   'memories.create.bootModeAria': '启动加载方式',
@@ -207,11 +204,6 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.insertLink': '插入双链',
   'memories.editor.linkSearchPlaceholder': '搜索标题或短 ID…',
   'memories.editor.noMatchingMemories': '暂无匹配记忆',
-  'memories.editor.insertCred': '插入凭据',
-  'memories.editor.credSearchPlaceholder': '搜索名称、标识或字段…',
-  'memories.editor.insertCredFieldTitle': '插入 {placeholder}',
-  'memories.editor.noMatchingCreds': '暂无匹配凭据',
-  'memories.editor.noCreds': '暂无凭据',
   'memories.editor.syncScroll': '同步滚动',
   'memories.editor.markdownSource': 'Markdown 源码',
   'memories.editor.sourceStats': '{lines} 行 · {chars} 字',
@@ -225,9 +217,6 @@ export const zhCNMemoriesEditorMessages = {
   'memories.editor.verified': '已核实',
   'memories.editor.metaDetails': '元信息详情',
   'memories.editor.metaScope': '场景',
-  'memories.editor.missingCredsNotice':
-    '正文引用了 {count} 处未找到的凭据或字段，请前往凭据管理补建。',
-  'memories.editor.createMissingCred': '补建缺失凭据',
   'memories.editor.sideRailAria': '文档辅助导航',
   'memories.editor.outlineHeading': '小节目录',
   'memories.editor.deletePermanentTitle': '彻底删除这条记忆？',

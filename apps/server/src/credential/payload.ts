@@ -3,6 +3,8 @@ import {
   CREDENTIAL_TEMPLATES,
   DEFAULT_LOCALE,
   defaultPrimaryFieldForKind,
+  stripUrlCredentials,
+  urlHasEmbeddedCredentials,
   type CredentialFieldMeta,
   type CredentialKind,
   type Locale,
@@ -14,6 +16,64 @@ import { credentialAad } from '../crypto/rotation'
 import type { credentials } from '../db/schema'
 import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
+import { clipChars } from '../recall/text'
+
+export const CREDENTIAL_URIS_MAX = 8
+export const CREDENTIAL_URI_MAX_CHARS = 512
+export const CREDENTIAL_USERNAME_MAX_CHARS = 256
+
+const URI_INDEX_FIELD_NAMES = new Set(['url', 'endpoint', 'host'])
+const WHITESPACE_CONTROL_RE = /[\r\n\t]+/g
+const NON_PRINTABLE_RE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu
+
+function cleanIndexValue(raw: string, maxChars: number): string {
+  return clipChars(
+    raw.replace(WHITESPACE_CONTROL_RE, ' ').replace(NON_PRINTABLE_RE, '').trim(),
+    maxChars,
+  )
+}
+
+export { stripUrlCredentials, stripUrlCredentials as stripUrlUserinfo, urlHasEmbeddedCredentials }
+
+export interface DerivedCredentialIndex {
+  uris: string[]
+  username: string | null
+}
+
+// 严格仅从 secret === false 的明文字段派生检索索引，严禁读取机密字段（如 database 模板含口令的 url）
+export function deriveCredentialIndex(
+  fieldMeta: readonly CredentialFieldMeta[],
+  fields: Readonly<Record<string, string>>,
+): DerivedCredentialIndex {
+  const uris: string[] = []
+  const seenUris = new Set<string>()
+  let username: string | null = null
+
+  for (const meta of fieldMeta) {
+    if (meta.secret !== false) continue
+    const raw = fields[meta.name]
+    if (typeof raw !== 'string') continue
+
+    if (URI_INDEX_FIELD_NAMES.has(meta.name)) {
+      if (uris.length >= CREDENTIAL_URIS_MAX) continue
+      for (const line of raw.split(/\r?\n/)) {
+        const cleaned = cleanIndexValue(stripUrlCredentials(line), CREDENTIAL_URI_MAX_CHARS)
+        if (!cleaned || seenUris.has(cleaned)) continue
+        seenUris.add(cleaned)
+        uris.push(cleaned)
+        if (uris.length >= CREDENTIAL_URIS_MAX) break
+      }
+      continue
+    }
+
+    if (meta.name === 'username' && username === null) {
+      const cleaned = cleanIndexValue(raw, CREDENTIAL_USERNAME_MAX_CHARS)
+      if (cleaned) username = cleaned
+    }
+  }
+
+  return { uris, username }
+}
 
 export interface NormalizedCredentialPayload {
   value: string
@@ -24,6 +84,7 @@ export interface PreparedCredentialWrite {
   kind: CredentialKind
   primaryField: string
   fieldMeta: CredentialFieldMeta[]
+  index: DerivedCredentialIndex
   payload: NormalizedCredentialPayload
 }
 
@@ -135,6 +196,7 @@ export function prepareCredentialWrite(
     kind,
     primaryField,
     fieldMeta,
+    index: deriveCredentialIndex(fieldMeta, allFields),
     payload: {
       value: primaryValue,
       fields: allFields,

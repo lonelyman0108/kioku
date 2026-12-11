@@ -2,7 +2,6 @@ import { BootResponse, EntryDetailResponse, LifecycleEventResponse } from '@kiok
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, entries } from '../../db/schema'
 import { HOST_CONTEXT_LIMIT } from '../../lifecycle/lifecycle'
@@ -66,12 +65,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
 
   it('link_entries 写入裸双链、过滤标题/占位 relation 且绝不把 reason 拼进正文', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const source = await entrySvc.create(
@@ -192,12 +186,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
 
   it('boot 外部索引：0 外链 0 额外 SQL 与 0 字符、改标题零写回即时生效、正文原样保证 patch 命中', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 1. 无外链（含代码块示例）时 0 额外 SQL、linkedTitles 省略、0 额外字符
@@ -225,6 +214,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const selectSpy = vi.spyOn(database.db, 'select')
@@ -309,12 +299,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
 
   it('boot 外部索引对跨 allowed_realms 越界与不存在目标字节级不可区分，且按提及顺序截断至 12 条', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     const personalSecret = await entrySvc.create(
@@ -420,12 +405,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
 
   it('session.start 在 HOST_CONTEXT_LIMIT 满载时 100% 保留核心区块并低优先丢弃外链索引', async () => {
     const masterKey = testMasterKey()
-    const entrySvc = new EntryService(
-      database.db,
-      masterKey,
-      new CredentialService(database.db, masterKey),
-      null,
-    )
+    const entrySvc = new EntryService(database.db, masterKey, null)
     const consoleScope = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
 
     // 创建 8 个可读外部目标，拼出约 360 字的外链索引块

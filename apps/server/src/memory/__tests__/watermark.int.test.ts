@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { CredentialService } from '../../credential/service'
 import type { Database } from '../../db/client'
 import { dreamSuggestions, entries, entryEvents, settings } from '../../db/schema'
 import { suggestionFingerprint } from '../../extraction/dream'
@@ -48,12 +47,7 @@ describe.skipIf(!testDatabaseUrl)('整理水位顺延与 tidy_checked_versions �
     const masterKey = testMasterKey()
     return {
       masterKey,
-      entrySvc: new EntryService(
-        database.db,
-        masterKey,
-        new CredentialService(database.db, masterKey),
-        null,
-      ),
+      entrySvc: new EntryService(database.db, masterKey, null),
     }
   }
 

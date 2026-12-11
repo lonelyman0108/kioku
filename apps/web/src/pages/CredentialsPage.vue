@@ -28,6 +28,7 @@ import {
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
+  formatCredentialListSubtitle,
 } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -124,6 +125,8 @@ const filteredItems = computed(() => {
         item.label,
         item.slug,
         item.description ?? '',
+        item.username ?? '',
+        ...item.uris,
         ...item.tags,
         ...(item.allowedRealms ?? []),
         ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
@@ -224,14 +227,6 @@ watch(
   { immediate: true },
 )
 
-// 被引用记忆查询（仅返回活跃记忆标题与短 ID，不含凭据明文）
-const referencesQuery = useQuery({
-  queryKey: computed(() => ['credential-references', selectedCred.value?.id ?? null] as const),
-  queryFn: ({ queryKey: [, credId] }) => api.credentialReferences(credId!),
-  enabled: computed(() => mode.value === 'read' && Boolean(selectedCred.value?.id)),
-})
-const references = computed(() => referencesQuery.data.value?.items ?? [])
-
 const awaitingRouteCred = computed(() =>
   Boolean(routeSlug.value && !selectedCred.value && credentialsQuery.isPending.value),
 )
@@ -318,14 +313,12 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
     searchInput.value = ''
   }
   await queryClient.invalidateQueries({ queryKey: ['credentials'] })
-  void queryClient.invalidateQueries({ queryKey: ['credential-references', saved.id] })
   void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
   await router.replace(withQuery({ id: saved.slug, new: null, kind: null }))
 }
 
-function onUpdated(updated: CredentialMeta) {
+function onUpdated() {
   void queryClient.invalidateQueries({ queryKey: ['credentials'] })
-  void queryClient.invalidateQueries({ queryKey: ['credential-references', updated.id] })
   void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
 }
 
@@ -347,27 +340,10 @@ function openDeleteModal() {
 const deleteConsequences = computed(() => {
   const target = deleting.value
   if (!target) return []
-  const list = [t('credentials.deleteModal.consequencePermanent', { slug: target.slug })]
-  if (references.value.length > 0 && target.id === selectedCred.value?.id) {
-    const ids = references.value
-      .slice(0, 5)
-      .map((r) => r.shortId)
-      .join(t('credentials.listSep'))
-    if (references.value.length > 5) {
-      list.push(
-        t('credentials.deleteModal.consequenceRefsMore', { count: references.value.length, ids }),
-      )
-    } else if (references.value.length === 1) {
-      list.push(t('credentials.deleteModal.consequenceRefsOne', { ids }))
-    } else {
-      list.push(
-        t('credentials.deleteModal.consequenceRefsMany', { count: references.value.length, ids }),
-      )
-    }
-  } else {
-    list.push(t('credentials.deleteModal.consequenceUnresolved'))
-  }
-  return list
+  return [
+    t('credentials.deleteModal.consequencePermanent', { slug: target.slug }),
+    t('credentials.deleteModal.consequenceUnresolved'),
+  ]
 })
 
 async function confirmDelete() {
@@ -394,7 +370,6 @@ async function confirmDelete() {
       color: 'success',
     })
     void queryClient.invalidateQueries({ queryKey: ['credentials'] })
-    void queryClient.removeQueries({ queryKey: ['credential-references', target.id], exact: true })
     void queryClient.invalidateQueries({ queryKey: ['audit-logs'] })
     await router.replace(withQuery({ id: nextItem ? nextItem.slug : null, new: null }))
     leaving.value = false
@@ -574,6 +549,13 @@ onBeforeUnmount(() => {
                 <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                 <span class="k-truncate row-name">{{ item.label }}</span>
               </span>
+              <span
+                v-if="formatCredentialListSubtitle(item)"
+                class="k-truncate row-subtitle font-mono"
+                :title="formatCredentialListSubtitle(item)!.title"
+              >
+                {{ formatCredentialListSubtitle(item)!.text }}
+              </span>
               <span class="row-line-2">
                 <span class="k-truncate row-slug font-mono" :title="item.slug">{{
                   item.slug
@@ -630,9 +612,6 @@ onBeforeUnmount(() => {
         :known-realms="knownRealms"
         :known-tags="knownTags"
         :api-keys="apiKeys"
-        :references="references"
-        :references-loading="referencesQuery.isPending.value"
-        :references-error="referencesQuery.isError.value"
         :show-back="isPhone"
         @enter-edit="enterEdit"
         @cancel-form="onCancelForm"
@@ -758,6 +737,7 @@ onBeforeUnmount(() => {
 .cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected);
 }
+.cred-row.is-selected .row-subtitle,
 .cred-row.is-selected .row-line-2 {
   color: var(--ui-on-selected-muted);
 }
@@ -771,6 +751,14 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+}
+.row-subtitle {
+  display: block;
+  min-width: 0;
+  padding-left: 21px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-toned);
 }
 .row-line-2 {
   display: flex;
