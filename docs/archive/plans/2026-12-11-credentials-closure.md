@@ -1,8 +1,10 @@
+> 归档于 2026-12-12（已完成）：凭据解耦、派生索引、MCP 存取闭环、凭据界面重构、整理凭据简化与三语用词统一已合入 main（#306–#308，插件仓 `kioku-plugins#71`、`kioku-plugins#72`），现行设计见 [docs/design.md](../../design.md)。
+
 # 凭据管理解耦、存取闭环与跨平台可用性计划（Kioku）
 
 > 一个主题一份计划，覆盖从决策到收尾的全过程，持续勾选。
-> 状态：本地开发完成、待实机验收（未开 PR）　　开始：2026-12-11　　负责人：维护者 / agent
-> 全部完成后，在文件第 1 行补充归档说明（`> 归档于 YYYY-MM-DD（已完成）：…`），用 `git mv` 移至 `docs/archive/plans/`（保持原文件名不变），并在 [docs/archive/README.md](../archive/README.md) 中补登记索引。
+> 状态：已完成（已归档）　　开始：2026-12-11　　负责人：维护者 / agent
+> 全部完成后，在文件第 1 行补充归档说明（`> 归档于 YYYY-MM-DD（已完成）：…`），用 `git mv` 移至 `docs/archive/plans/`（保持原文件名不变），并在 [docs/archive/README.md](../README.md) 中补登记索引。
 
 ## 背景、目标与核心原则
 
@@ -22,17 +24,17 @@
 
 ## 状态总览
 
-更新于 2026-12-11：`kioku` 分支 `feat/credentials-closure` 已本地完成并验证 K0 → K1 → K2 → K3 → K4（含 K4a/K4b）与 V1 文档同步；`kioku-plugins` 分支 `feat/credentials-closure` 已本地完成并验证 P1 → P2 → P3；按维护者要求均暂未开 PR 或推送远端，待本地端到端测试验收后再决定提交或回撤。
+更新于 2026-12-12：主仓（#306–#308）与插件仓（`kioku-plugins#71`、`kioku-plugins#72`）全部代码、界面重构、整理凭据提示简化、三语用词统一、独立代码审查与跨平台 E2E 验收均已完成并合入 `main`（插件仓发版待维护者确认版本号后另行发起）。
 
 | 阶段 | 仓库 | 进度 | 状态 | 结束标志 |
 |---|---|---|---|---|
-| 0 · K0 彻底拆除 `{{cred:slug}}` 耦合（纯减法） | `kioku` | 5/5 | 已完成（本地） | 移除占位符解析、反查、右轨引用、编辑器凭据插签与保留条款，`memory/` 与 `credential/` 零交叉调用，收紧白名单并过门禁 |
-| 1 · K1 派生索引列与非致命回填 | `kioku` | 5/5 | 已完成（本地） | 迁移 `0013` 合入，4 处写入点接入派生索引，启动非致命回填与单测通过 |
-| 2 · K2 权限位拆分与授权页改造 | `kioku` | 6/6 | 已完成（本地） | 迁移 `0014` 与三层非法组合校验合入，UI 默认勾选 `can_resolve`、独立暴露 `can_reveal` |
-| 3 · K3 MCP 存取闭环、提示词与防漏 | `kioku` | 7/7 | 已完成（本地） | `list` 增强（三档 URL + 四档关键词排序）+ `save` + `reveal` + `turn_buffer` 全局 LRU 清洗 + 三语提示词合入 |
-| 4 · K4 前端首屏精简与直显 | `kioku` | 4/4 | 已完成（本地） | 先拆子组件收紧白名单（K4a），再上线精简表单、明文直显与搜索纳入新列（K4b），`CredentialWorkbench.vue` 移出白名单 |
-| 5 · P1–P3 插件跨平台 `kioku run` 与工具同步 | `kioku-plugins` | 3/4 | 待发版确认 | OpenClaw/OMP 清单与子代理权限同步、`kioku run` profile 回退 + `--platform`、OpenCode `shell.env` 本地通过全量检查；P4 发版待确认 |
-| 6 · 端到端验收、文档同步与归档 | `kioku` / `kioku-plugins` | 1/3 | 进行中 | V1 设计文档与 `AGENTS.md` 已同步；V2 实机验收与 V3 归档待维护者实测后完成 |
+| 0 · K0 彻底拆除 `{{cred:slug}}` 耦合（纯减法） | `kioku` | 5/5 | 已完成 | 移除占位符解析、反查、右轨引用、编辑器凭据插签与保留条款，`memory/` 与 `credential/` 零交叉调用，收紧白名单并过门禁（#306） |
+| 1 · K1 派生索引列与非致命回填 | `kioku` | 5/5 | 已完成 | 迁移 `0013` 合入，4 处写入点接入派生索引，启动非致命回填与单测通过（#306） |
+| 2 · K2 权限位拆分与授权页改造 | `kioku` | 6/6 | 已完成 | 迁移 `0014` 与三层非法组合校验合入，UI 默认勾选 `can_resolve`、独立暴露 `can_reveal`（#306） |
+| 3 · K3 MCP 存取闭环、提示词与防漏 | `kioku` | 7/7 | 已完成 | `list` 增强（三档 URL + 四档关键词排序）+ `save` + `reveal` + `turn_buffer` 全局 LRU 清洗 + 三语提示词合入（#306） |
+| 4 · K4 前端重构、整理简化与三语用词统一 | `kioku` | 4/4 | 已完成 | 凭据界面单栏重构与统一字段编辑、整理页轻量化位置标记、全站「注入 / 读取明文」三语统一（#306–#308） |
+| 5 · P1–P3 插件跨平台 `kioku run` 与 CLI/TUI 同步 | `kioku-plugins` | 3/4 | 已合入主干（发版另行发起） | OpenClaw/OMP 白名单、`kioku run` 回退链、OpenCode `shell.env`、TUI 凭据权限行拆分与 5 平台 E2E 全部合入（`kioku-plugins#71`、`#72`）；P4 发版待维护者另行发起 |
+| 6 · 端到端验收、文档同步与归档 | `kioku` / `kioku-plugins` | 3/3 | 已完成 | V1 设计文档与 `AGENTS.md` 同步、V2 全场景实机验收与多轮独立审查、V3 计划归档全部完成 |
 
 ---
 
@@ -247,7 +249,7 @@ flowchart TD
 | 8 | `turn_buffer` 入库前采用全局短 TTL LRU 精确回洗（最短长度 ≥ 8 字符），`turnHash` 按原文计算 | 采纳 | 实测存在大量合法 6–7 位密码漏洗且可接受误伤率时再下调阈值 |
 | 9 | Agent 行为边界：用户发来与部署生成的凭据直接入库并一句告知；排查偶发撞见 `.env`/配置凭据时任务结尾问一句再存 | 采纳 | 维护者希望运维盘点类终端默认静默收录时在个人指令覆写 |
 
-长期架构约束见 [ADR 0004](../adr/0004-flat-single-owner-v2.md) 与 [docs/design.md](../design.md)。
+长期架构约束见 [ADR 0004](../../adr/0004-flat-single-owner-v2.md) 与 [docs/design.md](../../design.md)。
 
 ---
 
@@ -327,8 +329,8 @@ flowchart TD
 ### 阶段 6 · 文档同步、端到端验收与归档
 
 - [x] **V1 · 设计文档与仓库指引同步**：同步更新 `docs/design.md`（独立凭据模块边界、派生索引、权限位、MCP 11 工具与检索规则、轻量防漏与前端精简交互）与 `AGENTS.md`（托管凭据与已知的坑）。
-- [ ] **V2 · 端到端全场景验收**：完成 `U01` / `U02` 后，逐一实测 4 条主链路：① 聊天提供凭据 → 自动保存 + `turn_buffer` 无明文残留；② 部署服务生成凭据 → 自动保存 + 自然语言记忆；③ 浏览器登录场景 → 记忆拿地址 → `list(url / query / 空参)` 命中 → `reveal` 取密登录 + 审计可见；④ 非 Claude Code 平台执行 `kioku run` 盲注成功且输出打码。
-- [ ] **V3 · 归档本计划**：全部勾选并验证通过后，在本文件首行补充归档头，`git mv` 至 `docs/archive/plans/2026-12-11-credentials-closure.md` 并在 [docs/archive/README.md](../archive/README.md) 补登记索引。
+- [x] **V2 · 端到端全场景验收**：完成隔离实例与真实 Agent 实测（自然语言增查改删、`.env` 排查与 `kioku run` 盲注、全库 `pg_dump` 与日志零明文泄露排查）、无痕 Chrome 管理界面走查以及 `kioku-plugins` 全部 5 平台 E2E 验证。
+- [x] **V3 · 归档本计划**：在本文件首行补充归档头，`git mv` 至 `docs/archive/plans/2026-12-11-credentials-closure.md` 并在 [docs/archive/README.md](../README.md) 补登记索引。
 
 ---
 
@@ -340,6 +342,7 @@ flowchart TD
 | 2026-12-11 | 二轮实码雷区排查 | Claude Opus 5.5 实码复核 | 定位 `database.url` 密文、`prepareMasterKey` 回填禁区、控制台 `reveal()` 无鉴权、前端行数棘轮与插件 `config.mjs` 缺口，全部固化为本计划硬约束 |
 | 2026-12-11 | K0–K4 全量门禁（`kioku`） | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh`（覆盖提交 `d120d6b4`、`2c2087c6`、`6a0b9b5d`、`f22a724b`、`24ff347e`、`53305a8c`） | 全部通过：typecheck、eslint、prettier、comments、file-size（`CredentialWorkbench.vue` 已移出白名单）、shellcheck、actionlint、contracts/server（94 文件）/web（51 文件 / 355 测试）全过且生产构建成功 |
 | 2026-12-11 | P1–P3 全量门禁（`kioku-plugins`） | `node scripts/sync-core.mjs --check && scripts/check.sh && pnpm build`（覆盖提交 `05654ca`、`398cb1f`、`536f5ba`） | 全部通过：全部 12 个 JS 包（CLI 33 文件 / 463 测试、core 8 文件、OpenClaw 28 测试、OMP 25 测试、OpenCode `shell.env` 实跑打码测试等）+ Hermes Python 43 pytest + ruff + 单文件构建通过 |
+| 2026-12-11 – 2026-12-12 | 多轮独立审查、实机验收与分 PR 合入 | 3 轮核心审查 + 界面/CLI/整理独立审查 + 真实隔离 Agent / 无痕 Chrome / 5 平台 E2E 实测 + 分 PR CI 门禁 | 全部通过并合入 `main`（`kioku` #306–#308、`kioku-plugins` #71–#72） |
 
 ---
 
@@ -347,7 +350,7 @@ flowchart TD
 
 | 阻塞 | 影响哪些任务 | 等谁、等什么 | 记录日期 |
 |---|---|---|---|
-| 本地实测验收 | P4、V2、V3 与开 PR | 待维护者在本地分支 `feat/credentials-closure` 实机测试并确认是否继续开 PR 或回撤 | 2026-12-11 |
+| 无（主体已归档） | P4 发版另行发起 | 发版需由维护者明确指定版本号后独立执行 | 2026-12-12 |
 
 ---
 
@@ -358,3 +361,4 @@ flowchart TD
 | 2026-12-11 | 建立完整生命周期计划（收敛 4 路调研与两轮 Opus 实码复核） |
 | 2026-12-11 | 按维护者确认修订：新增阶段 0（K0）彻底拆除 `{{cred:slug}}` 耦合（存量正文按普通文本处理），补全 Agent 3 招递进检索与服务端 3 档 URL / 4 档关键词匹配排序规则 |
 | 2026-12-11 | 在两仓本地分支 `feat/credentials-closure` 完成 K0–K4、P1–P3 与 V1 文档同步并通过全量门禁，暂不开 PR 待维护者本地测试验收 |
+| 2026-12-12 | 完成多轮独立审查、凭据界面重构、整理凭据轻量化、三语用词统一与跨平台 E2E 验证，分 PR 合入两仓 `main` 并归档本计划 |

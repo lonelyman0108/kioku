@@ -162,7 +162,7 @@ export function keyRoutes(deps: Deps) {
           .for('update')
         if (!existing) return { kind: 'not_found' as const }
         const nextCanResolve = body.canResolveCredentials ?? existing.canResolveCredentials
-        // 关闭解析凭据权限时自动级联清空直读明文权限；单独请求开启直读但当前无解析权限时返回 400
+        // 关闭凭据注入权限时自动级联清空明文读取权限；单独请求开启明文读取但当前无注入权限时返回 400
         const nextCanReveal =
           body.canResolveCredentials === false
             ? false

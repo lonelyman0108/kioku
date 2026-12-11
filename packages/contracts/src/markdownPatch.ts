@@ -560,3 +560,33 @@ export function applyMarkdownSectionPatch(
   ].join('\n')
   return finishPatchedContent(normalized, nextContent, matched.heading)
 }
+
+export interface MarkdownOffsetLocation {
+  line: number
+  heading: string | null
+}
+
+// 基于原串 UTF-16 偏移推导 1 基行号与所属二级小节标题（兼容 CRLF，跳过围栏代码块内注释）
+export function locateMarkdownOffset(content: string, offset: number): MarkdownOffsetLocation {
+  const target = Math.max(0, Math.min(offset, content.length))
+  const fence = createMarkdownFenceTracker()
+  let currentHeading: string | null = null
+  let line = 1
+  let lineStart = 0
+
+  while (true) {
+    const nl = content.indexOf('\n', lineStart)
+    const lineEnd = nl === -1 ? content.length : nl
+    const rawLine = content.slice(lineStart, lineEnd)
+    const trimmedLine = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const inFence = fence.step(trimmedLine)
+    const headingMatch = !inFence ? H2_HEADING_RE.exec(trimmedLine)?.[1]?.trim() : undefined
+
+    if (nl === -1 || target <= nl) {
+      return { line, heading: headingMatch ? null : currentHeading }
+    }
+    if (headingMatch) currentHeading = headingMatch
+    lineStart = nl + 1
+    line += 1
+  }
+}

@@ -70,23 +70,7 @@ export const zhTWOrganizeCardMessages = {
   'organize.card.secretWarningBannerOne': '偵測到 1 處疑似明文憑證，建議改存託管憑證並從正文移除。',
   'organize.card.secretWarningBanner':
     '偵測到 {count} 處疑似明文憑證，建議改存託管憑證並從正文移除。',
-  'organize.card.hideSecretLocations': '收合位置',
-  'organize.card.viewSecretLocations': '檢視位置',
-  'organize.card.editAndSaveSecret': '編輯並轉存',
-  'organize.card.editAndReplace': '編輯並替換',
   'organize.card.newCredential': '新建憑證',
-  'organize.card.secretConfirmTitle': '仍套用含疑似明文憑證的建議？',
-  'organize.card.secretConfirmAction': '仍以明文套用',
-  'organize.card.secretConfirmConsequence1One':
-    '偵測到 1 處疑似明文憑證，繼續套用將把明文寫入記憶。',
-  'organize.card.secretConfirmConsequence1':
-    '偵測到 {count} 處疑似明文憑證，繼續套用將把明文寫入記憶。',
-  'organize.card.secretConfirmConsequence1LabeledOne':
-    '偵測到 1 處疑似明文憑證（{labels}），繼續套用將把明文寫入記憶。',
-  'organize.card.secretConfirmConsequence1Labeled':
-    '偵測到 {count} 處疑似明文憑證（{labels}），繼續套用將把明文寫入記憶。',
-  'organize.card.secretConfirmConsequence2':
-    '建議先轉存為託管憑證並從正文移除，避免憑證明文滯留在正文中。',
 
   'organize.card.integrityMissingLinks': '缺失雙鏈 {links}',
   'organize.card.integritySevereShrinkTidy': '正文篇幅縮減較大，請核對已歸檔歷史說明與對比內容',

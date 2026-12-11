@@ -27,7 +27,6 @@ import { api } from '../api/endpoints'
 import { confirmDiscardDraft, DISCARD_DRAFT_OPTIONS } from '../composables/unsavedChanges'
 import { useSession } from '../composables/useSession'
 import { useViewport } from '../composables/useViewport'
-import { localizeSecretMatchLabel } from '../credentials'
 import { isTitleOnlyTidy } from '../diff'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -52,7 +51,6 @@ import {
 import { entryRoute } from '../routes'
 import { findSecretMatches } from '../secretHint'
 import { formatRelative, formatTime } from '../time'
-import ConsequenceModal from './ConsequenceModal.vue'
 import type { SceneScopeValue } from './SceneScopePicker.vue'
 import SuggestionDeltaBody from './SuggestionDeltaBody.vue'
 import SuggestionGuardStrip from './SuggestionGuardStrip.vue'
@@ -131,16 +129,7 @@ const isSplitDiffActive = computed(
 )
 const metaPreviewOpen = ref(false)
 const reasonExpanded = ref(false)
-const secretDetailExpanded = ref(false)
 const showEditLatestDiff = ref(false)
-
-interface PendingSecretApplyConfirm {
-  id: string
-  body: ApplySuggestionRequest
-  count: number
-  labels: string[]
-}
-const pendingSecretConfirm = ref<PendingSecretApplyConfirm | null>(null)
 
 const syncState = computed<DreamSuggestionSyncState>(() => props.suggestion.syncState ?? 'fresh')
 const showSyncPill = computed(() => syncState.value !== 'fresh')
@@ -270,7 +259,6 @@ watch(
     editing.value = false
     metaPreviewOpen.value = false
     reasonExpanded.value = false
-    secretDetailExpanded.value = false
     reviseInstruction.value = ''
     reviseBusy.value = false
     reviseError.value = null
@@ -278,7 +266,6 @@ watch(
     revisedEntryVersions.value = null
     showRevisedDiff.value = true
     showEditLatestDiff.value = false
-    pendingSecretConfirm.value = null
   },
   { immediate: true },
 )
@@ -640,7 +627,6 @@ function discardDraft() {
   reviseError.value = null
   showRevisedDiff.value = true
   showEditLatestDiff.value = false
-  pendingSecretConfirm.value = null
   initialEditContent.value = ''
   initialEditSnapshot.value = ''
 }
@@ -972,64 +958,12 @@ const nonContentImpactNote = computed<string | null>(() => {
   return null
 })
 
-function submitApplyWithSecretCheck(
-  id: string,
-  body: ApplySuggestionRequest,
-  source: 'direct' | 'edited',
-) {
-  if (source === 'edited' && editSecretMatches.value.length > 0) {
-    pendingSecretConfirm.value = {
-      id,
-      body,
-      count: editSecretMatches.value.length,
-      labels: [...new Set(editSecretMatches.value.map((m) => localizeSecretMatchLabel(m.label)))],
-    }
-    return
-  }
-  const serverWarnings =
-    !isAlreadySatisfied.value && !isMarkStale.value ? suggestionSecretWarnings.value : []
-  if (
-    serverWarnings.length > 0 &&
-    (source === 'direct' || draft.content === initialEditContent.value)
-  ) {
-    pendingSecretConfirm.value = {
-      id,
-      body,
-      count: serverWarnings.length,
-      labels: [...new Set(serverWarnings.map((w) => w.label))],
-    }
-    return
-  }
-  emit('apply', id, body)
-}
-
-function confirmSecretApply() {
-  const pending = pendingSecretConfirm.value
-  if (!pending || props.busy || props.disabled) return
-  pendingSecretConfirm.value = null
-  emit('apply', pending.id, pending.body)
-}
-
-const secretConfirmConsequences = computed<string[]>(() => {
-  const pending = pendingSecretConfirm.value
-  if (!pending) return []
-  const labels = pending.labels.join(t('organize.card.listSep'))
-  const first = labels
-    ? pending.count === 1
-      ? t('organize.card.secretConfirmConsequence1LabeledOne', { labels })
-      : t('organize.card.secretConfirmConsequence1Labeled', { count: pending.count, labels })
-    : pending.count === 1
-      ? t('organize.card.secretConfirmConsequence1One')
-      : t('organize.card.secretConfirmConsequence1', { count: pending.count })
-  return [first, t('organize.card.secretConfirmConsequence2')]
-})
-
 function applyDirect() {
   if (actionLocked.value) return
   const s = props.suggestion
   const base = baseEntry.value
   if (isLinkEntries.value) {
-    submitApplyWithSecretCheck(s.id, { proposedLinks: selectedProposedLinks.value }, 'direct')
+    emit('apply', s.id, { proposedLinks: selectedProposedLinks.value })
     return
   }
   if (showPartialChecks.value && base) {
@@ -1073,11 +1007,11 @@ function applyDirect() {
         applyArchivedNotes: applyContent && hasArchivedNotes.value,
         ...(changeSummary ? { changeSummary } : {}),
       }
-      submitApplyWithSecretCheck(s.id, body, 'direct')
+      emit('apply', s.id, body)
       return
     }
   }
-  submitApplyWithSecretCheck(s.id, {}, 'direct')
+  emit('apply', s.id, {})
 }
 
 function applyEdited() {
@@ -1103,7 +1037,7 @@ function applyEdited() {
       revisedEntryVersions: revisedEntryVersions.value,
     },
   )
-  submitApplyWithSecretCheck(props.suggestion.id, body, 'edited')
+  emit('apply', props.suggestion.id, body)
 }
 
 // 存在场景放宽或常驻等级变动时，紧凑屏也不把元信息折叠到对比块下方，防止盲批
@@ -1201,16 +1135,11 @@ const vt = computed(() => {
   const delta = lengthDelta.value
   const sep = t('organize.card.listSep')
   const backlinks = props.suggestion.affectedBacklinkCount ?? 0
-  const secrets = suggestionSecretWarnings.value.length
   return {
     backlinks:
       backlinks === 1
         ? t('organize.card.backlinkRedirectNoticeOne')
         : t('organize.card.backlinkRedirectNotice', { count: backlinks }),
-    secrets:
-      secrets === 1
-        ? t('organize.card.secretWarningBannerOne')
-        : t('organize.card.secretWarningBanner', { count: secrets }),
     pos: t('organize.card.positionOfTotal', { position: props.position, total: props.totalCount }),
     openOrig: base
       ? t('organize.card.openOriginalTitle', { title: base.title, shortId: base.shortId })
@@ -1247,9 +1176,6 @@ const vt = computed(() => {
     latDiff: showEditLatestDiff.value
       ? t('organize.card.hideDiff')
       : t('organize.card.compareLatestBody'),
-    secLoc: secretDetailExpanded.value
-      ? t('organize.card.hideSecretLocations')
-      : t('organize.card.viewSecretLocations'),
     bootCur:
       currentBootMode.value === 'full' && base
         ? t('organize.card.bootFullInjectDetail', { chars: fmtNum(base.content.length) })
@@ -1258,31 +1184,15 @@ const vt = computed(() => {
   }
 })
 
-const hasActiveSecretWarning = computed(() =>
-  editing.value
-    ? editSecretMatches.value.length > 0 ||
-      (draft.content === initialEditContent.value && suggestionSecretWarnings.value.length > 0)
-    : suggestionSecretWarnings.value.length > 0,
+// 编辑态仅当输入框上方出现实时 SecretAlertBox 时让位，无正则命中时保留顶部位置清单供对照清理
+const visibleSecretWarnings = computed(() =>
+  !editing.value || editSecretMatches.value.length === 0 ? suggestionSecretWarnings.value : [],
 )
-
-const secretNoticeProps = computed(() => {
-  const showTopNotice =
-    !editing.value ||
-    (editSecretMatches.value.length === 0 && draft.content === initialEditContent.value)
-  return {
-    warnings: showTopNotice ? suggestionSecretWarnings.value : [],
-    summaryText: vt.value.secrets,
-    baseShortId: editing.value ? null : (baseEntry.value?.shortId ?? null),
-    isDistillEpisode: isDistillEpisode.value,
-    canOpenEditor: !editing.value && !isMarkStale.value && !isLinkEntries.value,
-  }
-})
 
 const guardStripProps = computed(() => ({
   integrity: integrity.value,
   hasLostRefs: hasLostRefs.value,
   isTidy: isTidy.value,
-  hasSecretWarning: hasActiveSecretWarning.value,
   integrityMessage: integrityMessage.value ?? '',
   showLinksMetric: showLinksMetric.value,
   linksText: vt.value.links,
@@ -1586,14 +1496,8 @@ defineExpose({
           {{ vt.backlinks }}
         </NoteLine>
 
-        <!-- 整理发现的疑似明文凭据告警 -->
-        <SuggestionSecretNotice
-          v-model:expanded="secretDetailExpanded"
-          v-bind="secretNoticeProps"
-          :collapsible="isSmallPhone"
-          :toggle-label="vt.secLoc"
-          @open-editor="openEditor"
-        />
+        <!-- 整理发现的疑似明文凭据提示 -->
+        <SuggestionSecretNotice :warnings="visibleSecretWarnings" />
 
         <!-- 完整性护栏 / 改动影响条 -->
         <SuggestionGuardStrip
@@ -1860,8 +1764,8 @@ defineExpose({
       {{ syncBanner.text }}
     </NoteLine>
 
-    <!-- 整理发现的疑似明文凭据告警 -->
-    <SuggestionSecretNotice v-bind="secretNoticeProps" @open-editor="openEditor" />
+    <!-- 整理发现的疑似明文凭据提示 -->
+    <SuggestionSecretNotice :warnings="visibleSecretWarnings" />
 
     <!-- 唯一亮纸核心变更区 -->
     <div class="k-card card-delta-surface">
@@ -1982,19 +1886,6 @@ defineExpose({
       </template>
     </footer>
   </article>
-
-  <ConsequenceModal
-    :open="pendingSecretConfirm !== null"
-    tone="error"
-    :title="t('organize.card.secretConfirmTitle')"
-    :title-icon="icons.shieldAlert"
-    :consequences="secretConfirmConsequences"
-    :action="t('organize.card.secretConfirmAction')"
-    :action-icon="icons.warning"
-    :busy="busy"
-    @confirm="confirmSecretApply"
-    @close="pendingSecretConfirm = null"
-  />
 </template>
 
 <style scoped>

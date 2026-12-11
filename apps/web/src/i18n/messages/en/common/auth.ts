@@ -248,7 +248,7 @@ export const enCommonAuthMessages = {
   'auth.authorize.scopedEmptyHelp':
     'With no realms selected, access is equivalent to "Shared only" (unscoped memories only).',
   'auth.authorize.genericHelp':
-    'Can access unscoped shared memories only. Credential resolution requires specific realms or "All realms".',
+    'Can access unscoped shared memories only. Credential injection requires specific realms or "All realms".',
   'auth.authorize.focusRealmsLabel': 'Startup focus realms (optional)',
   'auth.authorize.customFocusPlaceholder': 'Add focus realm',
   'auth.authorize.customFocusAria': 'Custom startup focus realm',

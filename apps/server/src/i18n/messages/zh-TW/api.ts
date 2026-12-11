@@ -26,7 +26,7 @@ export const zhTWApiMessages = {
   'auth.missingApiKey': '缺少存取金鑰',
   'auth.invalidOrRevokedApiKey': '存取金鑰無效或已撤銷',
   'auth.keyNotFoundOrRevoked': '存取金鑰不存在或已撤銷',
-  'auth.revealRequiresResolve': '開啟直讀明文前須先允許解析託管憑證',
+  'auth.revealRequiresResolve': '開啟憑證明文讀取前須先允許憑證注入',
   'auth.loginBusy': '登入請求過多，請稍後重試',
 
   'access.noWritePermission': '此存取金鑰沒有寫入權限',
@@ -170,7 +170,7 @@ export const zhTWApiMessages = {
     '憑證識別碼 {slug} 已存在；若要更新，請核對摘要後帶 slug 與 expected_updated_at 重試',
   'cred.conflictHostUsername':
     '相同主機與使用者名稱已存在憑證 {slug}；若要更新，請核對摘要後帶該 slug 與 expected_updated_at 重試',
-  'cred.noRevealPermission': '此存取金鑰未開啟憑證明文直讀權限',
+  'cred.noRevealPermission': '此存取金鑰未開啟憑證明文讀取權限',
   'cred.revealPurposeRequired': '讀取憑證明文必須填寫簡短用途說明（purpose）',
   'cred.revealRateLimited': '讀取憑證明文過於頻繁，請於 {seconds} 秒後重試',
 

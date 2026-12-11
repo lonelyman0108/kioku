@@ -84,7 +84,7 @@ const effectiveCanResolve = computed(
 )
 const effectiveCanReveal = computed(() => effectiveCanResolve.value && form.canRevealCredentials)
 
-// 仅在开启「允许解析托管凭据」且抽屉打开时共享凭据元数据缓存，计算一行统计
+// 仅在开启「允许凭据注入」且抽屉打开时共享凭据元数据缓存，计算一行统计
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),

@@ -6,6 +6,7 @@ import { dreamSuggestions, entries } from '../../db/schema'
 import { EntryService } from '../../memory/service'
 import { hydrateDreamSuggestions } from '../dream'
 import {
+  buildDeterministicSecretWarnings,
   buildDreamMessages,
   buildTidyMessages,
   evaluateDreamResponse,
@@ -37,19 +38,21 @@ function makePromptItem(overrides: Partial<DreamPromptItem> = {}): DreamPromptIt
   }
 }
 
-describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', () => {
-  it('standard 与 tidy 的系统提示词均包含禁止回显完整明文的 secret_warnings 指令', () => {
+describe('LLM 整理 secret_warnings 提示词、零前缀脱敏清洗与位置定位', () => {
+  it('standard 与 tidy 的系统提示词均禁止输出任何密钥片段，只标明类型与位置', () => {
     const item = makePromptItem()
     const stdMsgs = buildDreamMessages([item], [])
     const tidyMsgs = buildTidyMessages(item, ['deploy'])
 
     expect(stdMsgs[0]?.content).toContain('secret_warnings')
-    expect(stdMsgs[0]?.content).toContain('严禁原样输出完整明文')
+    expect(stdMsgs[0]?.content).toContain('严禁输出任何明文或打码后的密钥字符片段')
+    expect(stdMsgs[0]?.content).not.toContain('masked_snippet')
     expect(tidyMsgs[0]?.content).toContain('secret_warnings')
-    expect(tidyMsgs[0]?.content).toContain('严禁在 secret_warnings 中原样输出完整明文')
+    expect(tidyMsgs[0]?.content).toContain('严禁输出任何明文或打码后的密钥字符片段')
+    expect(tidyMsgs[0]?.content).not.toContain('masked_snippet')
   })
 
-  it('parseSecretWarnings 保留已打码短提示，并强制脱敏违规回显的完整密钥、连接串与长密码', () => {
+  it('parseSecretWarnings 仅保留 label 与 location，零前缀脱敏各类泄露并丢弃退化项', () => {
     const rawKey = ['sk', 'proj', '1234567890abcdefghijklmnop'].join('-')
     const rawDb = 'postgres://svc:SuperSecret999@db.prod.internal:5432/prod'
     const rawPwd = 'MyP@ssw0rd!2026Secret'
@@ -64,60 +67,45 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       {
         label: `数据库连接 ${rawDb}`,
         location: `## 部署 ${rawGithub}`,
-        masked_snippet: rawDb,
       },
       {
         label: '管理员密码',
         location: '## 登录信息',
-        masked_snippet: rawPwd,
       },
+      // 重复项、空白项、纯密钥退化 label 与非法项均应去重或丢弃
       {
-        label: '环境变量密码',
-        location: '## 脚本',
-        masked_snippet: 'DB_PASS=VeryLongPassword999',
+        label: '管理员密码',
+        location: '## 登录信息',
       },
-      {
-        label: '半打码令牌',
-        location: '## 接口',
-        masked_snippet: 'ghp_1234567890***',
-      },
-      {
-        label: '已打码提示',
-        location: '## 备注',
-        masked_snippet: 'sk-p***',
-      },
-      // 重复项与无效项应去重或丢弃
-      {
-        label: '已打码提示',
-        location: '## 备注',
-        masked_snippet: 'sk-p***',
-      },
+      { label: rawKey, location: '## 泄露类型' },
+      { label: '纯密钥位置退化', location: rawPwd },
       { label: '   ' },
       'invalid-entry',
     ])
 
-    expect(parsed).toHaveLength(6)
+    expect(parsed).toHaveLength(4)
     const serialized = JSON.stringify(parsed)
     expect(serialized).not.toContain(rawKey)
     expect(serialized).not.toContain('SuperSecret999')
     expect(serialized).not.toContain(rawPwd)
-    expect(serialized).not.toContain('VeryLongPassword999')
     expect(serialized).not.toContain(rawGithub)
-    expect(serialized).not.toContain('ghp_1234567890')
+    expect(serialized).not.toContain('maskedSnippet')
 
     expect(parsed[0]).toEqual({
       label: 'OpenAI 密钥',
       location: '## 环境配置',
-      maskedSnippet: 'sk-***',
     })
-    expect(parsed[1]?.maskedSnippet).toBe('pos***')
-    expect(parsed[2]?.maskedSnippet).toBe('MyP***')
-    expect(parsed[3]?.maskedSnippet).toBe('DB_PASS=Ver***')
-    expect(parsed[4]?.maskedSnippet).toBe('ghp***')
-    expect(parsed[5]).toEqual({
-      label: '已打码提示',
-      location: '## 备注',
-      maskedSnippet: 'sk-p***',
+    expect(parsed[1]).toEqual({
+      label: '数据库连接 ***',
+      location: '## 部署 ***',
+    })
+    expect(parsed[2]).toEqual({
+      label: '管理员密码',
+      location: '## 登录信息',
+    })
+    // location 全被脱敏为 *** 时自动省略，不留下无意义的 ***
+    expect(parsed[3]).toEqual({
+      label: '纯密钥位置退化',
     })
 
     // 长度与条数上限强制截断
@@ -125,14 +113,12 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       Array.from({ length: 12 }, (_, idx) => ({
         label: `告警类型${idx}_${'长'.repeat(80)}`,
         location: `小节${idx}_${'位'.repeat(100)}`,
-        masked_snippet: `ab***${'x'.repeat(60)}`,
       })),
     )
     expect(overflow).toHaveLength(8)
     for (const w of overflow) {
       expect(w.label.length).toBeLessThanOrEqual(64)
       expect((w.location ?? '').length).toBeLessThanOrEqual(80)
-      expect((w.maskedSnippet ?? '').length).toBeLessThanOrEqual(48)
     }
 
     // 对抗测试：裸 JWT/随机 Hex/含特殊字符强密码/密码含 @ 的连接串/无 END 行私钥块均不得在任意字段逃逸
@@ -154,22 +140,18 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       {
         label: `认证令牌 ${bareJwt}`,
         location: `## 鉴权 ${randomHex}`,
-        masked_snippet: starPwd,
       },
       {
         label: `密码泄露 ${starPwd}`,
         location: `## 配置 ${atUri}`,
-        masked_snippet: atUri,
       },
       {
         label: `私钥 ${unclosedPem}`,
         location: `## 密钥 ${bareJwt}`,
-        masked_snippet: unclosedPem,
       },
       {
         label: '赋值泄露',
         location: '## 环境变量 API_SECRET=UltraSecretVal999',
-        masked_snippet: 'p*ssw0rdSecret99',
       },
     ])
 
@@ -182,33 +164,31 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
     expect(advText).not.toContain('MIIEpAIBAAKCAQEA')
     expect(advText).not.toContain('ZXhhbXBsZWtleWJ5dGVz')
     expect(advText).not.toContain('UltraSecretVal999')
-    expect(advText).not.toContain('ssw0rdSecret99')
-    expect(adversarial[0]?.maskedSnippet).toBe('P***')
-    expect(adversarial[1]?.maskedSnippet).toBe('pos***')
-    expect(adversarial[2]?.maskedSnippet).toBe('私钥***')
-    expect(adversarial[3]?.maskedSnippet).toBe('p***')
+    expect(adversarial[0]).toEqual({ label: '认证令牌 ***', location: '## 鉴权 ***' })
+    expect(adversarial[1]).toEqual({
+      label: '密码泄露 ***',
+      location: '## 配置 ***',
+    })
+    expect(adversarial[2]).toEqual({ label: '私钥 ***', location: '## 密钥 ***' })
+    expect(adversarial[3]).toEqual({ label: '赋值泄露', location: '## 环境变量 API_SECRET=***' })
 
-    // 中文与全角标点无空格紧邻密码/赋值时也必须截断脱敏，且不误伤正常中文括号标签
+    // 中文与全角标点无空格紧邻密码/赋值时也必须零前缀脱敏，且不误伤正常中文括号标签
     const cjkAdjacent = parseSecretWarnings([
       {
         label: '管理员密码：MyP@ssw0rd!2026',
         location: '## 配置（DB_PASS=MyP@ss!99）',
-        masked_snippet: 'MyP***',
       },
       {
         label: '密码：Passw0rd2026Abc',
         location: '登录密码：P@ss*w0rd:99',
-        masked_snippet: '私钥***',
       },
       {
         label: 'OpenAI 密钥',
         location: '## 登录（OAuth2）',
-        masked_snippet: 'sk-p***',
       },
       {
         label: '数据库主密码',
         location: '## 数据库（prod-pg）',
-        masked_snippet: '私钥***',
       },
     ])
 
@@ -219,28 +199,48 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
     expect(cjkText).not.toContain('P@ss*w0rd:99')
 
     expect(cjkAdjacent[0]).toEqual({
-      label: '管理员密码：MyP***',
-      location: '## 配置（DB_PASS=MyP***）',
-      maskedSnippet: 'MyP***',
+      label: '管理员密码：***',
+      location: '## 配置（DB_PASS=***）',
     })
     expect(cjkAdjacent[1]).toEqual({
-      label: '密码：Pas***',
-      location: '登录密码：P***',
-      maskedSnippet: '私钥***',
+      label: '密码：***',
+      location: '登录密码：***',
     })
     expect(cjkAdjacent[2]).toEqual({
       label: 'OpenAI 密钥',
       location: '## 登录（OAuth2）',
-      maskedSnippet: 'sk-p***',
     })
     expect(cjkAdjacent[3]).toEqual({
       label: '数据库主密码',
       location: '## 数据库（prod-pg）',
-      maskedSnippet: '私钥***',
     })
   })
 
-  it('evaluateDreamResponse、evaluateTidyResponse 与 hydrateDreamSuggestions 安全透传 secretWarnings', async () => {
+  it('buildDeterministicSecretWarnings 按小节与行号定位且零片段泄露', () => {
+    const tokenA = `kioku_${'AlphaDummyToken1234567890'}`
+    const tokenB = `kioku_${'BetaDummyToken9876543210'}`
+    const content = [
+      '导语',
+      '## 接口认证',
+      '```bash',
+      '## 注释不算小节',
+      `export KIOKU_TOKEN=${tokenA}`,
+      '```',
+      `备用：${tokenB}`,
+    ].join('\n')
+
+    const zh = buildDeterministicSecretWarnings(content, 'zh-CN')
+    expect(zh).toHaveLength(2)
+    expect(zh[0]?.location).toBe('## 接口认证 · 第 5 行')
+    expect(zh[1]?.location).toBe('## 接口认证 · 第 7 行')
+    expect(JSON.stringify(zh)).not.toContain(tokenA)
+    expect(JSON.stringify(zh)).not.toContain(tokenB)
+
+    const en = buildDeterministicSecretWarnings(`Direct token: ${tokenA}`, 'en')
+    expect(en).toEqual([{ label: 'Suspected Kioku access key', location: 'Line 1' }])
+  })
+
+  it('evaluateDreamResponse、evaluateTidyResponse 与 hydrateDreamSuggestions 剥离旧 maskedSnippet 并去重', async () => {
     const item = makePromptItem({
       content: '旧版配置说明，含疑似密钥。',
     })
@@ -252,7 +252,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
           {
             kind: 'update',
             target_short_ids: [item.shortId],
-            content: '新版配置说明，待迁移凭据占位符。',
+            content: '新版配置说明。',
             reason: '补充现行说明并提示清理疑似明文',
             secret_warnings: [
               {
@@ -269,7 +269,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
     expect(stdRes.status).toBe('ok')
     if (stdRes.status === 'ok') {
       expect(stdRes.proposals[0]?.secretWarnings).toEqual([
-        { label: '服务令牌', location: '## 认证', maskedSnippet: 'ghp***' },
+        { label: '服务令牌', location: '## 认证' },
       ])
     }
 
@@ -286,7 +286,6 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
           {
             label: '数据库密码',
             location: '## 连接参数',
-            masked_snippet: 'db-***',
           },
         ],
       }),
@@ -295,38 +294,11 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
     expect(tidyRes.status).toBe('proposal')
     if (tidyRes.status === 'proposal') {
       expect(tidyRes.proposal.secretWarnings).toEqual([
-        { label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' },
+        { label: '数据库密码', location: '## 连接参数' },
       ])
     }
 
-    const pemBody = JSON.stringify({
-      needed: true,
-      title: 'TLS setup',
-      summary: 'Rotate private key into managed credentials.',
-      content: '## Keys\nRemove raw key.',
-      change_summary: 'Tidy TLS guide',
-      archived_notes: [],
-      reason: 'Flag suspected PEM block',
-      secret_warnings: [
-        {
-          label: 'Private key',
-          location: '## Keys',
-          masked_snippet: '-----BEGIN PRIVATE KEY-----',
-        },
-      ],
-    })
-    const tidyEn = evaluateTidyResponse(pemBody, item, 'en')
-    expect(tidyEn.status).toBe('proposal')
-    if (tidyEn.status === 'proposal') {
-      expect(tidyEn.proposal.secretWarnings?.[0]?.maskedSnippet).toBe('PEM***')
-    }
-    const tidyTw = evaluateTidyResponse(pemBody, item, 'zh-TW')
-    expect(tidyTw.status).toBe('proposal')
-    if (tidyTw.status === 'proposal') {
-      expect(tidyTw.proposal.secretWarnings?.[0]?.maskedSnippet).toBe('私鑰***')
-    }
-
-    // 校验 hydrateDreamSuggestions 透传到 DreamSuggestionView（/console/inbox 契约）
+    // 校验 hydrateDreamSuggestions 对存量含 maskedSnippet 与无 location 重复行执行投影剥离与去重
     const now = new Date('2026-11-28T00:00:00.000Z')
     const fakeEntry: typeof entries.$inferSelect = {
       id: item.id,
@@ -369,6 +341,12 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       }),
     } as unknown as Db
 
+    const legacyWarnings = [
+      { label: '疑似 GitHub 令牌', maskedSnippet: 'ghp_***' },
+      { label: '疑似 GitHub 令牌', maskedSnippet: 'gho_***' },
+      { label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' },
+    ] as unknown as DreamSecretWarning[]
+
     const views = await hydrateDreamSuggestions(fakeDb, [
       {
         id: '20000000-0000-4000-8000-000000000001',
@@ -390,7 +368,7 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
         proposedLinks: null,
         proposedBootMode: null,
         proposedPatch: null,
-        secretWarnings: [{ label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' }],
+        secretWarnings: legacyWarnings,
         priority: 0,
         reason: '规范化',
         fingerprint: 'fp-1',
@@ -400,13 +378,16 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
       },
     ])
 
+    expect(JSON.stringify(views[0])).not.toContain('maskedSnippet')
+    expect(JSON.stringify(views[0])).not.toContain('ghp_***')
     const validated = DreamSuggestionView.parse(views[0])
     expect(validated.secretWarnings).toEqual([
-      { label: '数据库密码', location: '## 连接参数', maskedSnippet: 'db-***' },
+      { label: '疑似 GitHub 令牌' },
+      { label: '数据库密码', location: '## 连接参数' },
     ])
   })
 
-  it('EntryService.applySingleTidy 暂存至整理前对外部传入的 secretWarnings 执行二次清洗', async () => {
+  it('EntryService.applySingleTidy 暂存至整理前对外部传入的 secretWarnings 执行零前缀二次清洗', async () => {
     const now = new Date('2026-11-28T00:00:00.000Z')
     const entryRow: typeof entries.$inferSelect = {
       id: '10000000-0000-4000-8000-000000000099',
@@ -498,7 +479,6 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
           {
             label: `密钥 ${rawApiSecret}`,
             location: '## 认证 P@ss*w0rd:99',
-            maskedSnippet: 'postgres://svc:p@ss@word@db.prod.internal:5432/prod',
           },
         ],
       },
@@ -507,12 +487,10 @@ describe('LLM 整理 secret_warnings 提示词、脱敏清洗与建议透传', (
     const serialized = JSON.stringify({ capturedInsertWarnings, capturedConflictWarnings })
     expect(serialized).not.toContain(rawApiSecret)
     expect(serialized).not.toContain('P@ss*w0rd:99')
-    expect(serialized).not.toContain('p@ss@word')
     expect(capturedInsertWarnings).toEqual([
       {
-        label: '密钥 sk-***',
-        location: '## 认证 P***',
-        maskedSnippet: 'pos***',
+        label: '密钥 ***',
+        location: '## 认证 ***',
       },
     ])
     expect(capturedConflictWarnings).toEqual(capturedInsertWarnings)

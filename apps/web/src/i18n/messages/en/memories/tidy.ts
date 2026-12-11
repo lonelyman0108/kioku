@@ -43,10 +43,6 @@ export const enMemoriesTidyMessages = {
   'memories.tidy.dismissFailed': 'Failed to dismiss',
   'memories.tidy.refreshVersion': 'Refresh version',
   'memories.tidy.resubmit': 'Resubmit',
-  'memories.tidy.plainCredWarning':
-    'Detected {count} potential plaintext credential(s). Save as managed credentials and remove from content.',
-  'memories.tidy.editAndSaveCred': 'Edit & save as credential',
-  'memories.tidy.newCred': 'New credential',
   'memories.tidy.alreadyCleanTitle': 'Memory is already well-structured',
   'memories.tidy.preCleanedLabel': 'Auto-fixed',
   'memories.tidy.selectPartsAria': 'Tidy changes to apply',

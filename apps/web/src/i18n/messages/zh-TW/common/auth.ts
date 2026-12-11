@@ -236,7 +236,7 @@ export const zhTWCommonAuthMessages = {
   'auth.authorize.scopedEmptyHelp':
     '未勾選具體場域時等效於「僅通用記憶」，僅可存取未限定場域的通用記憶。',
   'auth.authorize.genericHelp':
-    '僅可存取未限定場域的通用記憶；託管憑證解析須限定具體場域或選擇不限場域。',
+    '僅可存取未限定場域的通用記憶；憑證注入須限定具體場域或選擇不限場域。',
   'auth.authorize.focusRealmsLabel': '啟動預設場域（可選）',
   'auth.authorize.customFocusPlaceholder': '新增預設場域',
   'auth.authorize.customFocusAria': '自訂啟動預設場域',

@@ -142,7 +142,7 @@ export class AuditService {
     }
   }
 
-  // 强制落库审计（如 MCP 直读明文）：写库失败直接抛错阻断返回明文，落库成功后再输出 stdout
+  // 强制落库审计（如 MCP 明文读取）：写库失败直接抛错阻断返回明文，落库成功后再输出 stdout
   async recordStrict(input: AuditRecordInput | readonly AuditRecordInput[]): Promise<void> {
     const items = toArray(input)
     if (items.length === 0) return

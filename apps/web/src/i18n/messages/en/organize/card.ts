@@ -73,23 +73,7 @@ export const enOrganizeCardMessages = {
     'Detected 1 suspected plaintext credential. Store it as a managed credential and remove it from content.',
   'organize.card.secretWarningBanner':
     'Detected {count} suspected plaintext credentials. Store them as managed credentials and remove them from content.',
-  'organize.card.hideSecretLocations': 'Hide locations',
-  'organize.card.viewSecretLocations': 'View locations',
-  'organize.card.editAndSaveSecret': 'Edit & save as credential',
-  'organize.card.editAndReplace': 'Edit & replace',
   'organize.card.newCredential': 'New credential',
-  'organize.card.secretConfirmTitle': 'Apply suggestion with suspected plaintext credentials?',
-  'organize.card.secretConfirmAction': 'Apply with plaintext',
-  'organize.card.secretConfirmConsequence1One':
-    'Detected 1 suspected plaintext credential. Continuing will write plaintext into the memory.',
-  'organize.card.secretConfirmConsequence1':
-    'Detected {count} suspected plaintext credentials. Continuing will write plaintext into the memory.',
-  'organize.card.secretConfirmConsequence1LabeledOne':
-    'Detected 1 suspected plaintext credential ({labels}). Continuing will write plaintext into the memory.',
-  'organize.card.secretConfirmConsequence1Labeled':
-    'Detected {count} suspected plaintext credentials ({labels}). Continuing will write plaintext into the memory.',
-  'organize.card.secretConfirmConsequence2':
-    'Save them as managed credentials and remove them from content to avoid keeping plaintext credentials in memories.',
 
   'organize.card.integrityMissingLinks': 'Missing wiki-links: {links}',
   'organize.card.integritySevereShrinkTidy':

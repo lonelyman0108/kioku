@@ -234,7 +234,7 @@ export const zhCNCommonAuthMessages = {
   'auth.authorize.scopedEmptyHelp':
     '未勾选具体场域时等效于「仅通用记忆」，仅可访问未限定场域的通用记忆。',
   'auth.authorize.genericHelp':
-    '仅可访问未限定场域的通用记忆；托管凭据解析需限定具体场域或选择不限场域。',
+    '仅可访问未限定场域的通用记忆；凭据注入需限定具体场域或选择不限场域。',
   'auth.authorize.focusRealmsLabel': '启动默认场域（可选）',
   'auth.authorize.customFocusPlaceholder': '添加默认场域',
   'auth.authorize.customFocusAria': '自定义启动默认场域',

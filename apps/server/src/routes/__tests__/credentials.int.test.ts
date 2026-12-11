@@ -562,7 +562,7 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       }),
     )
 
-    // 单条规范暂存接口对 secretWarnings 执行二次脱敏清洗，落库与 /console/inbox 均不回显明文
+    // 单条规范暂存接口对 secretWarnings 执行零前缀脱敏清洗，兼容旧客户端额外字段并剥离不透出
     const rawSecret = ['sk', 'proj', '5566778899abcdefghijkl'].join('-')
     const stageRes = await app.request(`/v1/console/entries/${hitA.entry.shortId}/tidy/apply`, {
       method: 'POST',
@@ -589,12 +589,12 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(inboxRaw).not.toContain(rawSecret)
     expect(inboxRaw).not.toContain('P@ss*w0rd:99')
     expect(inboxRaw).not.toContain('p@ss@word')
+    expect(inboxRaw).not.toContain('maskedSnippet')
     const inbox = InboxResponse.parse(JSON.parse(inboxRaw))
     expect(inbox.items[0]?.secretWarnings).toEqual([
       {
-        label: '疑似密钥 sk-***',
-        location: '## 配置 P***',
-        maskedSnippet: 'pos***',
+        label: '疑似密钥 ***',
+        location: '## 配置 ***',
       },
     ])
   })

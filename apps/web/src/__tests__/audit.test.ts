@@ -163,8 +163,8 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(auditOutcomeBadge('denied')).toMatchObject({ toneClass: 'is-err' })
     expect(auditOutcomeBadge('error')).toMatchObject({ toneClass: 'is-warn' })
 
-    // MCP 来源的直读与保存按 meta.source 区分显示文案，并在摘要中展示字段、用途与拒绝原因
-    expect(auditActionLabel('credential.reveal', { source: 'mcp_reveal' })).toBe('助手直读凭据明文')
+    // MCP 来源的明文读取与保存按 meta.source 区分显示文案，并在摘要中展示字段、用途与拒绝原因
+    expect(auditActionLabel('credential.reveal', { source: 'mcp_reveal' })).toBe('助手读取凭据明文')
     expect(auditActionLabel('credential.reveal', { scope: 'field' })).toBe('管理界面查看凭据明文')
     expect(auditActionLabel('credential.upsert', { source: 'mcp_save' })).toBe('助手写入凭据')
     expect(auditActionLabel('credential.upsert', { mode: 'create' })).toBe('命令行写入凭据')
@@ -192,7 +192,7 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
         },
       }),
     )
-    expect(mcpRevealDeniedSummary).toContain('直读')
+    expect(mcpRevealDeniedSummary).toContain('明文读取')
   })
 
   it('主体格式化剥离内部 key: 前缀，摘要仅走白名单绝不透出未知 meta 键', () => {

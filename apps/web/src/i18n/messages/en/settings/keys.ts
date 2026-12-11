@@ -4,7 +4,7 @@ export const enSettingsKeysMessages = {
   'settings.keys.title': 'Clients & Keys',
   'settings.keys.statusActiveOne': '{count} active access key',
   'settings.keys.statusActive': '{count} active access keys',
-  'settings.keys.statusCredential': '{count} with credential access',
+  'settings.keys.statusCredential': '{count} with credential injection',
   'settings.keys.statusRevoked': '{count} revoked',
   'settings.keys.issueAction': 'Issue access key',
   'settings.keys.browserAuthorize': 'Browser authorization',
@@ -35,8 +35,8 @@ export const enSettingsKeysMessages = {
   'settings.keys.focusTag': 'Focus: {realm}',
   'settings.keys.permReadWrite': 'Read / Write',
   'settings.keys.permReadOnly': 'Read-only',
-  'settings.keys.permResolveCredentials': 'Resolve credentials',
-  'settings.keys.permRevealCredentials': 'Resolve & reveal credentials',
+  'settings.keys.permResolveCredentials': 'Inject credentials',
+  'settings.keys.permRevealCredentials': 'Inject & read plaintext',
   'settings.keys.neverUsed': 'Never used',
   'settings.keys.editAction': 'Edit',
   'settings.keys.rotateAction': 'Rotate',
@@ -104,7 +104,7 @@ export const enSettingsKeysMessages = {
   'settings.keys.modal.scopedEmptyHelp':
     'With no realms selected, this behaves like "General only" and accesses only unscoped general memories.',
   'settings.keys.modal.genericHelp':
-    'Accesses only unscoped general memories. Resolving managed credentials requires specific allowed realms or "All realms".',
+    'Accesses only unscoped general memories. Credential injection requires specific allowed realms or "All realms".',
   'settings.keys.modal.focusRealmsLabel': 'Startup focus realms (optional)',
   'settings.keys.modal.customFocusPlaceholder': 'Add focus realm',
   'settings.keys.modal.customFocusAria': 'Custom startup focus realm',
@@ -117,17 +117,16 @@ export const enSettingsKeysMessages = {
   'settings.keys.modal.canWriteLabel': 'Allow writing memories',
   'settings.keys.modal.canWriteHelp':
     'When disabled, this key can only search memories and will not write memories or record session summaries.',
-  'settings.keys.modal.canResolveCredsLabel': 'Allow resolving managed credentials',
+  'settings.keys.modal.canResolveCredsLabel': 'Allow credential injection',
   'settings.keys.modal.canResolveCredsHelpBefore': 'When enabled, use',
   'settings.keys.modal.canResolveCredsHelpAfter':
-    'to resolve managed credentials within allowed realms, and allows the assistant to list credentials (and save when write access is enabled).',
+    'to inject managed credentials within allowed realms into command environments, and allows the assistant to list credentials (and save when write access is enabled).',
   'settings.keys.modal.credGenericLocked':
     'Disabled in "General only" mode. Select "All realms" or specific realms to grant credential access.',
-  'settings.keys.modal.canRevealCredsLabel': 'Allow direct plaintext credential reveal',
+  'settings.keys.modal.canRevealCredsLabel': 'Allow reading credential plaintext',
   'settings.keys.modal.canRevealCredsHelp':
     'Allows the assistant to request specific plaintext fields on demand (audited with purpose) for browser login or interactive auth. Recommended only for trusted primary terminals; keep off for chat bots.',
-  'settings.keys.modal.canRevealNeedsResolve':
-    'Enable "Allow resolving managed credentials" first.',
+  'settings.keys.modal.canRevealNeedsResolve': 'Enable "Allow credential injection" first.',
   'settings.keys.modal.credMatchBefore': 'Matches',
   'settings.keys.modal.credMatchAfterOne': 'managed credential in current realm scope',
   'settings.keys.modal.credMatchAfter': 'managed credentials in current realm scope',

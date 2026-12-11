@@ -75,9 +75,9 @@ export const zhTWCredentialsMessages = {
   'credentials.accessKeys.colRealms': '允許場域',
   'credentials.accessKeys.colPermission': '憑證權限',
   'credentials.accessKeys.empty':
-    '暫無存取金鑰有權解析此憑證。可在設定中為對應場域的存取金鑰開啟「允許解析託管憑證」。',
-  'credentials.accessKeys.capResolveOnly': '僅解析',
-  'credentials.accessKeys.capReveal': '解析與直讀',
+    '暫無存取金鑰有權注入此憑證。可在設定中為對應場域的存取金鑰開啟「允許憑證注入」。',
+  'credentials.accessKeys.capResolveOnly': '僅注入',
+  'credentials.accessKeys.capReveal': '注入與讀取明文',
 
   'credentials.scope.heading': '允許場域',
   'credentials.scope.policyLabel': '允許場域策略',
@@ -85,22 +85,22 @@ export const zhTWCredentialsMessages = {
   'credentials.scope.statusScoped': '已限定場域',
   'credentials.scope.inlineScoped': '限定場域：{realms}',
   'credentials.scope.adjustTitle': '調整允許場域',
-  'credentials.scope.scopedDesc': '僅與所選場域有交集且開啟憑證解析權限的存取金鑰可用。',
-  'credentials.scope.unscopedDesc': '僅未限定場域且開啟憑證解析權限的存取金鑰可用。',
+  'credentials.scope.scopedDesc': '僅與所選場域有交集且開啟憑證注入權限的存取金鑰可用。',
+  'credentials.scope.unscopedDesc': '僅未限定場域且開啟憑證注入權限的存取金鑰可用。',
   'credentials.scope.selectRealmsLabel': '選擇允許存取的場域',
   'credentials.scope.addRealmPlaceholder': '添加場域',
   'credentials.scope.customRealmAria': '自訂允許場域',
   'credentials.scope.selectAtLeastOne': '請至少選擇一個場域，或切換為「不限場域」。',
-  'credentials.scope.matchedKeysOne': '目前設定下，共有 1 個存取金鑰有權解析此憑證。',
-  'credentials.scope.matchedKeysMany': '目前設定下，共有 {count} 個存取金鑰有權解析此憑證。',
+  'credentials.scope.matchedKeysOne': '目前設定下，共有 1 個存取金鑰有權注入此憑證。',
+  'credentials.scope.matchedKeysMany': '目前設定下，共有 {count} 個存取金鑰有權注入此憑證。',
   'credentials.scope.saveRealms': '儲存場域',
   'credentials.scope.selectedRealmsPlaceholder': '所選場域',
   'credentials.scope.formScopedHintOne':
-    '儲存後，允許存取 {realms} 的 1 個存取金鑰有權解析此憑證。',
+    '儲存後，允許存取 {realms} 的 1 個存取金鑰有權注入此憑證。',
   'credentials.scope.formScopedHintMany':
-    '儲存後，允許存取 {realms} 的 {count} 個存取金鑰有權解析此憑證。',
+    '儲存後，允許存取 {realms} 的 {count} 個存取金鑰有權注入此憑證。',
   'credentials.scope.formUnscopedHint':
-    '儲存後，僅未限定場域且開啟憑證解析權限的存取金鑰有權解析此憑證（目前 {count} 個）。',
+    '儲存後，僅未限定場域且開啟憑證注入權限的存取金鑰有權注入此憑證（目前 {count} 個）。',
 
   'credentials.read.plainHeading': '連線資訊',
   'credentials.read.urlLabel': '網址',

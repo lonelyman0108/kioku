@@ -244,7 +244,7 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
     expect(topicsHtml).toContain('design-system')
   })
 
-  it('疑似明文告警激活时完整性条不再呈绿色成功态，且告警操作优先就地编辑并转存', async () => {
+  it('完整性条仅表达双链与篇幅结构，明文提示条仅呈现类型与位置并新标签打开新建凭据', async () => {
     const cleanGuardHtml = await renderSsr(SuggestionGuardStrip, {
       integrity: {
         intact: true,
@@ -255,51 +255,28 @@ describe('整理页源清单与二分属性矩阵渲染行为', () => {
       },
       hasLostRefs: false,
       isTidy: false,
-      hasSecretWarning: false,
       integrityMessage: '双链引用完整',
       showLinksMetric: true,
       linksText: '双链 1 → 1',
       lengthText: '',
     })
     expect(cleanGuardHtml).toContain('is-ok')
+    expect(cleanGuardHtml).toContain('双链引用完整')
 
-    const secretGuardHtml = await renderSsr(SuggestionGuardStrip, {
-      integrity: {
-        intact: true,
-        linksBefore: 1,
-        linksAfter: 1,
-        missingLinks: [],
-        severeShrink: false,
-      },
-      hasLostRefs: false,
-      isTidy: false,
-      hasSecretWarning: true,
-      integrityMessage: '双链引用完整',
-      showLinksMetric: true,
-      linksText: '双链 1 → 1',
-      lengthText: '',
+    const noticeHtml = await renderSsr(SuggestionSecretNotice, {
+      warnings: [
+        { label: 'OpenAI Key', location: '## 认证 · 第 3 行' },
+        { label: '历史无位置密钥' },
+      ],
     })
-    expect(secretGuardHtml).toContain('双链引用完整')
-    expect(secretGuardHtml).not.toContain('is-ok')
-
-    const inPlaceNoticeHtml = await renderSsr(SuggestionSecretNotice, {
-      warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
-      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
-      baseShortId: 'm-4k9x2p',
-      isDistillEpisode: false,
-      canOpenEditor: true,
-    })
-    expect(inPlaceNoticeHtml).toContain('编辑并转存')
-    expect(inPlaceNoticeHtml).not.toContain('/memories?id=m-4k9x2p')
-    expect(inPlaceNoticeHtml).not.toContain('前往编辑并转存')
-
-    const fallbackNoticeHtml = await renderSsr(SuggestionSecretNotice, {
-      warnings: [{ label: 'OpenAI Key', location: '正文第 3 行', maskedSnippet: 'sk-****1234' }],
-      summaryText: '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
-      baseShortId: 'm-4k9x2p',
-      isDistillEpisode: false,
-      canOpenEditor: false,
-    })
-    expect(fallbackNoticeHtml).toContain('查看原记忆')
+    expect(noticeHtml).toContain('检测到 2 处疑似明文凭据')
+    expect(noticeHtml).toContain('OpenAI Key')
+    expect(noticeHtml).toContain('## 认证 · 第 3 行')
+    expect(noticeHtml).toContain('历史无位置密钥')
+    expect(noticeHtml).toContain('新建凭据')
+    expect(noticeHtml).toContain('target="_blank"')
+    expect(noticeHtml).toContain('rel="noopener noreferrer"')
+    expect(noticeHtml).not.toContain('编辑并转存')
+    expect(noticeHtml).not.toContain('查看原记忆')
   })
 })

@@ -24,7 +24,7 @@ export const zhCNApiMessages = {
   'auth.missingApiKey': '缺少访问密钥',
   'auth.invalidOrRevokedApiKey': '访问密钥无效或已吊销',
   'auth.keyNotFoundOrRevoked': '访问密钥不存在或已吊销',
-  'auth.revealRequiresResolve': '开启直读明文前须先允许解析托管凭据',
+  'auth.revealRequiresResolve': '开启凭据明文读取前须先允许凭据注入',
   'auth.loginBusy': '登录请求过多，请稍后重试',
 
   'access.noWritePermission': '该访问密钥没有写入权限',
@@ -167,7 +167,7 @@ export const zhCNApiMessages = {
     '凭据标识 {slug} 已存在；若要更新，请核对摘要后带 slug 与 expected_updated_at 重试',
   'cred.conflictHostUsername':
     '同一主机与用户名已存在凭据 {slug}；若要更新，请核对摘要后带该 slug 与 expected_updated_at 重试',
-  'cred.noRevealPermission': '该访问密钥未开启凭据明文直读权限',
+  'cred.noRevealPermission': '该访问密钥未开启凭据明文读取权限',
   'cred.revealPurposeRequired': '读取凭据明文必须填写简短用途说明（purpose）',
   'cred.revealRateLimited': '读取凭据明文过于频繁，请于 {seconds} 秒后重试',
 

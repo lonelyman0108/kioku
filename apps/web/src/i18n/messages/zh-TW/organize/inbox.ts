@@ -121,7 +121,7 @@ export const zhTWOrganizeInboxMessages = {
   'organize.inbox.impactDistillOne': '提煉自 1 條工作階段摘要',
   'organize.inbox.impactDistill': '提煉自 {count} 條工作階段摘要',
   'organize.inbox.impactMarkStale': '建議移入回收桶',
-  'organize.inbox.impactSecretWarnings': '含 {count} 處疑似明文憑證，須展開核對',
+  'organize.inbox.secretTag': '疑似明文 · {count}',
   'organize.inbox.impactMissingRefs': '存在參照缺失，須展開核對',
   'organize.inbox.impactSevereShrink': '正文縮減 {pct}%，須核對變更',
   'organize.inbox.impactTidyTitle': '規範標題',

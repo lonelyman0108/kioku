@@ -5,6 +5,7 @@ import {
   normalizeShortId,
   stripDuplicateLeadingHeading,
   type DreamEntrySnapshot,
+  type DreamSecretWarning,
   type DreamSuggestionSyncState,
   type DreamSuggestionView,
 } from '@kioku/contracts'
@@ -15,6 +16,26 @@ import { dreamSuggestions, entries, entryLinks } from '../db/schema'
 import { extractDeadShortIds, loadLiveShortIdsForContents } from '../memory/linkLiveness'
 
 type EntryRow = typeof entries.$inferSelect
+
+function projectSecretWarnings(
+  raw: readonly DreamSecretWarning[] | null | undefined,
+): DreamSecretWarning[] {
+  if (!Array.isArray(raw) || !raw.length) return []
+  const out: DreamSecretWarning[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const label = typeof item.label === 'string' ? item.label.trim() : ''
+    if (!label) continue
+    const location =
+      typeof item.location === 'string' && item.location.trim() ? item.location.trim() : undefined
+    const key = `${label.toLowerCase()}\0${(location ?? '').toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(location ? { label, location } : { label })
+  }
+  return out
+}
 
 function toDreamEntrySnapshot(row: EntryRow): DreamEntrySnapshot {
   return {
@@ -237,6 +258,8 @@ export async function hydrateDreamSuggestions(
       r.kind === 'merge_duplicates' ? new Set(entrySnapshots.map((e) => e.shortId)) : undefined
     const deadLinkShortIds = extractDeadShortIds(linkCheckContents, liveShortIds, excludeSelf)
 
+    const secretWarnings = projectSecretWarnings(r.secretWarnings)
+
     return {
       id: r.id,
       kind: r.kind,
@@ -257,7 +280,7 @@ export async function hydrateDreamSuggestions(
       proposedRuntimes: r.proposedRuntimes,
       proposedLinks: r.proposedLinks,
       proposedBootMode: r.proposedBootMode,
-      ...(r.secretWarnings?.length ? { secretWarnings: r.secretWarnings } : {}),
+      ...(secretWarnings.length ? { secretWarnings } : {}),
       ...(affectedBacklinkCount !== undefined ? { affectedBacklinkCount } : {}),
       ...(deadLinkShortIds.length ? { deadLinkShortIds } : {}),
       syncState: computeSuggestionSyncState(r, rawById, liveShortIds),

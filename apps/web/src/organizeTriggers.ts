@@ -14,7 +14,13 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { t } from './i18n'
 import { icons } from './icons'
-import { bootModeLabels, dreamKindLabels, dreamModeLabels } from './labels'
+import {
+  bootModeLabels,
+  dreamKindLabels,
+  dreamModeLabels,
+  dreamSyncStateIcons,
+  dreamSyncStateShortLabels,
+} from './labels'
 import { baseEntryOfSuggestion, computeSuggestionIntegrity, hasSecretWarnings } from './organize'
 
 export const STANDARD_CATCHUP_MENU_THRESHOLD = 48
@@ -346,6 +352,55 @@ function suggestionContentDelta(s: DreamSuggestionView): {
   return { changed: true, pct, label: t('organize.inbox.deltaAdjustBody') }
 }
 
+export interface SuggestionQueueMetaTag {
+  key: string
+  icon: string
+  label: string
+  toneClass?: string
+  tabular?: boolean
+}
+
+const SYNC_STATE_TAG_CLASS: Record<string, string> = {
+  replayable: 'is-info',
+  already_satisfied: 'is-ok',
+  conflicted: 'is-warn',
+  target_deleted: 'is-err',
+}
+
+// 汇总中栏建议行的次级状态徽标（覆盖全部 7 类建议的疑似明文提示、同记忆聚合与同步状态）
+export function buildSuggestionQueueMetaTags(
+  s: DreamSuggestionView,
+  relatedCount: number,
+): SuggestionQueueMetaTag[] {
+  const tags: SuggestionQueueMetaTag[] = []
+  if (hasSecretWarnings(s)) {
+    tags.push({
+      key: 'secret',
+      icon: icons.shieldAlert,
+      label: t('organize.inbox.secretTag', { count: s.secretWarnings!.length }),
+      toneClass: 'is-warn',
+      tabular: true,
+    })
+  }
+  if (relatedCount >= 2) {
+    tags.push({
+      key: 'related',
+      icon: icons.layers,
+      label: t('organize.inbox.relatedSameMemory', { count: relatedCount }),
+      tabular: true,
+    })
+  }
+  if (s.syncState && s.syncState !== 'fresh') {
+    tags.push({
+      key: 'sync',
+      icon: dreamSyncStateIcons[s.syncState],
+      label: dreamSyncStateShortLabels[s.syncState],
+      toneClass: SYNC_STATE_TAG_CLASS[s.syncState],
+    })
+  }
+  return tags
+}
+
 export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
   if (s.kind === 'adjust_boot_mode' && baseEntryOfSuggestion(s) && s.proposedBootMode) {
     const base = baseEntryOfSuggestion(s)!
@@ -387,9 +442,6 @@ export function formatSuggestionQueueImpact(s: DreamSuggestionView): string {
       : t('organize.inbox.impactDistill', { count })
   }
   if (s.kind === 'mark_stale') return s.reason || t('organize.inbox.impactMarkStale')
-  if (hasSecretWarnings(s)) {
-    return t('organize.inbox.impactSecretWarnings', { count: s.secretWarnings!.length })
-  }
   const integ = computeSuggestionIntegrity(s)
   if (integ && integ.missingLinks.length > 0) {
     return t('organize.inbox.impactMissingRefs')

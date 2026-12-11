@@ -283,7 +283,7 @@ describe.skipIf(!testDatabaseUrl)('遗留缓冲桶补抽扫描、驳回建议墓
             archivedNotes: [{ note: '旧注记', occurredAt: '2026-10-01T00:00:00.000Z' }],
             proposedLinks: [{ targetShortId: 'm-tmb567', relation: 'related', reason: '关联' }],
             proposedPatch: { sectionHeading: '配置', oldText: '旧内容', newText: '新内容' },
-            secretWarnings: [{ label: 'API Key', maskedSnippet: 'sk-***' }],
+            secretWarnings: [{ label: 'API Key', location: '## 认证' }],
             reason: '满 30 天的 rejected 应清空载荷仅保留指纹墓碑',
             fingerprint: rejectedMidFp,
             status: 'rejected',

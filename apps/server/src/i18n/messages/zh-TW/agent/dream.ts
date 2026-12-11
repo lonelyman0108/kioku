@@ -57,6 +57,8 @@ export const zhTWAgentDreamMessages = {
   'agent.dream.detFixLegacyLinks': '轉換 {count} 處舊路徑為雙鏈',
   'agent.dream.detFixFallback': '結構規範修復',
   'agent.dream.detSuspectedSecret': '疑似{label}',
+  'agent.dream.detSecretLocationSectionLine': '## {heading} · 第 {line} 行',
+  'agent.dream.detSecretLocationLine': '第 {line} 行',
   'agent.dream.detChangeSummary': '結構檢查：{detail}',
   'agent.dream.detReason': '僅命中確定性結構問題（{detail}），直接產生待確認規範建議',
 

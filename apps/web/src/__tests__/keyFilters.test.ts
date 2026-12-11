@@ -215,7 +215,7 @@ describe('访问密钥多维筛选', () => {
       { key: 'runtime', label: '客户端：Claude Code', runtimeFamily: 'claudecode' },
       { key: 'env', label: '环境：macOS' },
       { key: 'realm', label: '场域：不限场域' },
-      { key: 'permission', label: '权限：可解析凭据' },
+      { key: 'permission', label: '权限：允许凭据注入' },
     ])
 
     expect(

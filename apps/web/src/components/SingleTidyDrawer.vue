@@ -46,6 +46,7 @@ import { checkDetailCaptureIntegrity } from '../organize'
 import { formatShort } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
 import DreamSuggestionCard from './DreamSuggestionCard.vue'
+import SuggestionSecretNotice from './SuggestionSecretNotice.vue'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -63,10 +64,7 @@ const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   applied: [detail: EntryDetailResponse]
   staged: []
-  edit: []
 }>()
-
-const openEditorForSecrets = () => ((open.value = false), emit('edit'))
 
 const toast = useToast()
 const queryClient = useQueryClient()
@@ -768,54 +766,10 @@ const crossCopy = computed(() => {
               </UButton>
             </template>
           </NoteLine>
-          <NoteLine
+          <SuggestionSecretNotice
             v-if="tidyResult.secretWarnings?.length"
-            tone="warning"
-            flush
-            :icon="icons.shieldAlert"
-          >
-            {{ t('memories.tidy.plainCredWarning', { count: tidyResult.secretWarnings.length }) }}
-            <template #detail>
-              <span class="secret-warn-list">
-                <span
-                  v-for="(w, idx) in tidyResult.secretWarnings"
-                  :key="idx"
-                  class="secret-warn-item"
-                >
-                  <span class="secret-warn-label">{{ w.label }}</span>
-                  <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-                  <code
-                    v-if="w.maskedSnippet"
-                    class="secret-warn-code font-mono"
-                    :title="w.maskedSnippet"
-                  >
-                    {{ w.maskedSnippet }}
-                  </code>
-                </span>
-              </span>
-            </template>
-            <template #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.edit"
-                @click="openEditorForSecrets"
-              >
-                {{ t('memories.tidy.editAndSaveCred') }}
-              </UButton>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.credentials"
-                :to="{ name: 'credentials', query: { new: '1' } }"
-                @click="open = false"
-              >
-                {{ t('memories.tidy.newCred') }}
-              </UButton>
-            </template>
-          </NoteLine>
+            :warnings="tidyResult.secretWarnings"
+          />
 
           <EmptyState
             v-if="!tidyResult.needed"
@@ -1279,32 +1233,5 @@ const crossCopy = computed(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.secret-warn-list {
-  gap: 4px;
-  margin-top: 4px;
-}
-.secret-warn-item {
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 12px;
-}
-.secret-warn-label {
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.secret-warn-loc {
-  color: var(--ui-text-muted);
-}
-.secret-warn-code {
-  max-width: 100%;
-  padding: 0 5px;
-  border: 1px solid var(--ui-border-accented);
-  background: var(--ui-bg-bright);
-  font-size: 12px;
-  color: var(--ui-text-toned);
-  overflow-wrap: anywhere;
 }
 </style>

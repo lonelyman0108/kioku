@@ -2441,7 +2441,6 @@ defineExpose({
         :mode="organizeMode"
         @applied="onSingleTidyApplied"
         @staged="onSingleTidyStaged"
-        @edit="startEditing"
       />
 
       <QuickCaptureModal

@@ -3206,7 +3206,7 @@ export class EntryService {
           )
         const stagedReason =
           cleanOptionalText(input.reason) ?? t(locale, 'memory.singleTidyStagedReason')
-        const sanitizedWarnings = parseSecretWarnings(input.secretWarnings, locale)
+        const sanitizedWarnings = parseSecretWarnings(input.secretWarnings)
         const stagedSecretWarnings = sanitizedWarnings.length ? sanitizedWarnings : null
         const [staged] = await tx
           .insert(dreamSuggestions)

@@ -450,8 +450,8 @@ describe('整理容错落库与单条查重部分失败告警', () => {
     )
     expect(secretProposal).not.toBeNull()
     expect(secretProposal?.secretWarnings?.length).toBeGreaterThan(0)
-    expect(secretProposal?.secretWarnings?.[0]?.maskedSnippet).toBeTruthy()
-    expect(secretProposal?.secretWarnings?.[0]?.maskedSnippet).not.toContain(fakeToken)
+    expect(secretProposal?.secretWarnings?.[0]?.location).toBeTruthy()
+    expect(JSON.stringify(secretProposal?.secretWarnings)).not.toContain(fakeToken)
   })
 
   it('runDream 在 tidy 确定性快路径零模型入库、repair_json 下沉 fast 槽位、且 standard 0 字截断不拆批并写冷却', async () => {

@@ -29,6 +29,7 @@ import {
   runChunkedBatchApply,
   suggestionRiskLevel,
 } from '../organize'
+import { buildSuggestionQueueMetaTags, formatSuggestionQueueImpact } from '../organizeTriggers'
 
 function makeSuggestion(overrides: Partial<DreamSuggestionView> = {}): DreamSuggestionView {
   const entryId = overrides.entryIds?.[0] ?? '11111111-1111-4111-8111-111111111111'
@@ -205,7 +206,7 @@ describe('明文告警高风险拦截与安全快批 100 条分片', () => {
 
     const warnedTidy = makeSuggestion({
       kind: 'tidy',
-      secretWarnings: [{ label: '个人访问令牌', location: '正文第 3 行', maskedSnippet: 'ghp_…' }],
+      secretWarnings: [{ label: '个人访问令牌', location: '正文第 3 行' }],
     })
     expect(isHighRiskSuggestion(warnedTidy)).toBe(true)
     expect(isSafeForBatchSuggestion(warnedTidy)).toBe(false)
@@ -227,6 +228,20 @@ describe('明文告警高风险拦截与安全快批 100 条分片', () => {
     })
     expect(isHighRiskSuggestion(warnedLinks)).toBe(true)
     expect(isSafeForBatchSuggestion(warnedLinks)).toBe(false)
+
+    // 全部建议类型在中栏均统一展示疑似明文标签，同时保留各自原变动摘要
+    expect(buildSuggestionQueueMetaTags(warnedBoot, 1).some((tag) => tag.key === 'secret')).toBe(
+      true,
+    )
+    expect(buildSuggestionQueueMetaTags(warnedLinks, 1).some((tag) => tag.key === 'secret')).toBe(
+      true,
+    )
+    expect(buildSuggestionQueueMetaTags(warnedTidy, 2).map((tag) => tag.key)).toEqual([
+      'secret',
+      'related',
+    ])
+    expect(formatSuggestionQueueImpact(warnedBoot)).toContain('→')
+    expect(formatSuggestionQueueImpact(warnedTidy)).not.toContain('明文')
   })
 
   it('chunkBatchItems 按契约上限 100 条分片，runChunkedBatchApply 串行提交并汇总计数', async () => {

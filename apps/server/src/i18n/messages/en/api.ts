@@ -28,7 +28,7 @@ export const enApiMessages = {
   'auth.invalidOrRevokedApiKey': 'Access key is invalid or revoked',
   'auth.keyNotFoundOrRevoked': 'Access key does not exist or has been revoked',
   'auth.revealRequiresResolve':
-    'Allow resolving managed credentials before enabling direct plaintext reveal',
+    'Allow credential injection before enabling plaintext credential reading',
   'auth.loginBusy': 'Too many login requests; please try again later',
 
   'access.noWritePermission': 'This access key does not have write permission',
@@ -161,7 +161,7 @@ export const enApiMessages = {
   'cred.keepAtLeastOneField': 'A credential must retain at least one non-empty field',
   'cred.notFound': 'Credential not found',
   'cred.noPermission': 'This access key does not have credential permission',
-  'cred.noResolvePermission': 'This access key does not have credential resolution permission',
+  'cred.noResolvePermission': 'This access key does not have credential injection permission',
   'cred.universalKeyCannotMutate':
     'Universal-only access keys cannot create or modify managed credentials',
   'cred.scopedKeyCannotUnrestrict':
@@ -192,7 +192,7 @@ export const enApiMessages = {
   'cred.conflictHostUsername':
     'A credential "{slug}" already exists for this host and username; to update it, retry with that slug and expected_updated_at',
   'cred.noRevealPermission':
-    'This access key does not have direct plaintext credential reveal permission',
+    'This access key does not have plaintext credential reading permission',
   'cred.revealPurposeRequired': 'A brief purpose is required when revealing credential plaintext',
   'cred.revealRateLimited': 'Credential reveal rate limit exceeded; retry after {seconds}s',
 

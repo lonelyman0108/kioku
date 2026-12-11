@@ -8,7 +8,6 @@ withDefaults(
     integrity: CaptureIntegrity | null
     hasLostRefs: boolean
     isTidy: boolean
-    hasSecretWarning?: boolean
     integrityMessage: string
     showLinksMetric: boolean
     linksText: string
@@ -17,7 +16,6 @@ withDefaults(
     isMarkStale?: boolean
   }>(),
   {
-    hasSecretWarning: false,
     nonContentImpactNote: null,
     isMarkStale: false,
   },
@@ -33,9 +31,7 @@ withDefaults(
         ? 'is-err'
         : !hasLostRefs && isTidy && integrity.severeShrink
           ? 'is-warn'
-          : hasSecretWarning
-            ? ''
-            : 'is-ok'
+          : 'is-ok'
     "
   >
     <span class="guard-status">
@@ -54,7 +50,7 @@ withDefaults(
   <div
     v-else-if="nonContentImpactNote"
     class="k-guard impact-bar"
-    :class="isMarkStale ? 'is-err' : hasSecretWarning ? '' : 'is-ok'"
+    :class="isMarkStale ? 'is-err' : 'is-ok'"
   >
     <UIcon
       :name="isMarkStale ? icons.warning : icons.shieldCheck"

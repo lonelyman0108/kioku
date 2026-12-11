@@ -74,7 +74,7 @@ Kioku 伺服器直接請求 `GET <基礎位址>/api/backup?action=export`（不�
 切換用戶端前，建議完成以下核查：
 
 1. **將明文機密遷入託管憑證：**
-   針對預覽標出明文告警的記憶（以及先前寫在 Lore 正文中的密碼、權杖或私鑰），於 **憑證** 頁新增託管憑證（單條支援最多 32 個命名欄位、明文衍生 `uris`/`username` 索引、可選標籤 `tags` 與 `allowed_realms`），隨後自記憶正文刪除明文秘密，僅以自然語言保留服務位址、連接埠、角色與憑證識別碼。之後 Agent 透過 `kioku_list_credentials` 檢索目錄，執行指令時透過 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子程序環境變數，或在金鑰明確授權直讀時經 `kioku_reveal_credential` 按需受控讀取。
+   針對預覽標出明文告警的記憶（以及先前寫在 Lore 正文中的密碼、權杖或私鑰），於 **憑證** 頁新增託管憑證（單條支援最多 32 個命名欄位、明文衍生 `uris`/`username` 索引、可選標籤 `tags` 與 `allowed_realms`），隨後自記憶正文刪除明文秘密，僅以自然語言保留服務位址、連接埠、角色與憑證識別碼。之後 Agent 透過 `kioku_list_credentials` 檢索目錄，執行指令時透過 `kioku run -e VAR=<slug>[#<field>] -- <command>` 直接注入子程序環境變數，或在金鑰明確允許讀取明文時經 `kioku_reveal_credential` 按需受控讀取。
 2. **複查常駐啟動記憶：**
    於 **記憶** 頁核查「全文常駐」與「目錄常駐」清單。清理殘留的 Lore 工具指令或路徑樹規範，將篇幅較長的參考資料由 `full` 調整為 `index` 或 `none`，維持啟動上下文精煉（預設全文常駐預算 7,000 字、目錄常駐槽 3,000 字）。
 3. **執行一次零模型「結構檢查」：**

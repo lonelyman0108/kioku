@@ -118,7 +118,7 @@ export const zhCNOrganizeInboxMessages = {
   'organize.inbox.impactDistillOne': '提炼自 1 条会话摘要',
   'organize.inbox.impactDistill': '提炼自 {count} 条会话摘要',
   'organize.inbox.impactMarkStale': '建议移入回收站',
-  'organize.inbox.impactSecretWarnings': '含 {count} 处疑似明文凭据，须展开核对',
+  'organize.inbox.secretTag': '疑似明文 · {count}',
   'organize.inbox.impactMissingRefs': '存在引用缺失，须展开核对',
   'organize.inbox.impactSevereShrink': '正文缩减 {pct}%，须核对变更',
   'organize.inbox.impactTidyTitle': '规范标题',
