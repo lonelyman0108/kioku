@@ -236,7 +236,7 @@ describeDb('security audit writers and zero-leakage integration', () => {
     )
     expect(credUpdateRes.status).toBe(200)
 
-    // 已移除的 plain 模式返回 400 且不落库
+    // plain 模式仅返回非机密明文字段（返回 200 且不包含机密字段、不落审计日志）
     const revealPlainRes = await app.request(
       `http://127.0.0.1/v1/console/credentials/${createdCred.id}/reveal`,
       {
@@ -245,7 +245,8 @@ describeDb('security audit writers and zero-leakage integration', () => {
         body: JSON.stringify({ scope: 'plain' }),
       },
     )
-    expect(revealPlainRes.status).toBe(400)
+    expect(revealPlainRes.status).toBe(200)
+    expect(await revealPlainRes.json()).toEqual({ fields: { host: 'deploy.example.com' } })
 
     // all 写入 PG
     const revealAllRes = await app.request(
