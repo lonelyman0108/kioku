@@ -1,9 +1,7 @@
 import {
   checkCaptureIntegrity,
   DEFAULT_LOCALE,
-  findSecretMatches,
   lintEntryHygiene,
-  localizeContractMessage,
   normalizeDreamRunParams,
   normalizeShortId,
   type DreamFailedItem,
@@ -67,13 +65,13 @@ import { buildStandardCatchupOverlay, countStandardPending } from './dreamCatchu
 import { computeSuggestionSyncState, hydrateDreamSuggestions } from './dreamHydration'
 import { findRelevantNeighbors } from './dreamNeighbors'
 import {
+  buildDeterministicSecretWarnings,
   buildSemanticRepairMessages,
   buildTidyMessages,
   buildTidyRepairHint,
   canFlowRealmInto,
   evaluateDreamResponse,
   evaluateTidyResponse,
-  parseSecretWarnings,
   type DreamPromptItem,
   type ParsedDreamProposal,
 } from './dreamPrompt'
@@ -306,18 +304,7 @@ export function tryBuildDeterministicTidyProposal(
       t(locale, 'agent.dream.detFixLegacyLinks', { count: plan.candidate.rewrites.length }),
     )
   }
-  const secretMatches = findSecretMatches(plan.nextContent)
-  const secretWarnings = secretMatches.length
-    ? parseSecretWarnings(
-        secretMatches.map((m) => ({
-          label: t(locale, 'agent.dream.detSuspectedSecret', {
-            label: localizeContractMessage(m.label, locale),
-          }),
-          snippet: m.match,
-        })),
-        locale,
-      )
-    : []
+  const secretWarnings = buildDeterministicSecretWarnings(plan.nextContent, locale)
   const detail =
     labels.join(t(locale, 'agent.dream.listSep')) || t(locale, 'agent.dream.detFixFallback')
   return {

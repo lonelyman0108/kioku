@@ -74,8 +74,8 @@ export const zhCNAgentPromptMessages = {
     `- ${BARE_WIKI_LINK_RULE}`,
     '- target_short_ids 与 links[].target_short_id 必须全部取自下方提供的列表。',
     '- 不需要调整 envs、projects、runtimes、topics 时请直接省略对应字段，勿填占位空数组；仅在 distill_episode 明确要放宽为跨项目、跨环境或跨客户端时才显式传 []（update/merge_duplicates 传 [] 无效，realms 严禁放宽）。',
-    '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。',
-    '- secret_warnings 严禁原样输出完整明文密码或密钥，必须打码或仅标注所在小节。',
+    '- 若审阅的正文中出现疑似真实非示例的明文密码、密钥、令牌或含密码连接串，可在对应建议中附带可选字段 "secret_warnings":[{"label":"类型说明","location":"所在小节或行位置"}]；无疑似明文时省略。',
+    '- secret_warnings 严禁输出任何明文或打码后的密钥字符片段，只标明类型与所在位置。',
     '- 单次偏好克制：对于仅含偏好指令（directives）、无新事实（facts）且未推翻既有正式记忆的单条会话摘要，不要急于单条提炼（distill_episode），交由跨会话习惯聚簇确认重复出现后再沉淀。',
     '- 输出篇幅要求：单次调用最多输出 5 条最核心、最高价值的建议（优先处理重复合并与明显事实更新），忽略次要措辞调整，只保留高价值建议。',
   ].join('\n'),
@@ -158,7 +158,7 @@ export const zhCNAgentPromptMessages = {
     '4. topics（可选）：将膨胀、杂乱、同义重复或含路径/句子的旧主题收敛为 1–5 个粗粒度小写分类标签（优先复用下方给出的库内高频主题参考，避免新造同义词；无须改动时可省略该字段）。',
     '5. disclosure（可选）：对于按需召回（boot_mode=none）或目录常驻（boot_mode=index）记忆，若当前缺少触发场景或过于笼统，用 1 句简明描述「何时需要召回此记忆」（≤120 字）；已有清晰触发场景或全文常驻（boot_mode=full）记忆可省略或填 null。',
     '6. archived_notes：每条只写精炼单行（≤200 字），日期已知时填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；无剥离历史时给 []。',
-    '7. secret_warnings（可选）：仅当正文存在疑似真实非示例的明文密码、密钥、令牌或含密码连接串时附带数组 [{"label":"类型说明","location":"所在小节","masked_snippet":"仅保留前3字符并打码的短提示"}]；无疑似明文时省略。严禁在 secret_warnings 中原样输出完整明文，必须打码或仅标注所在小节。',
+    '7. secret_warnings（可选）：仅当正文存在疑似真实非示例的明文密码、密钥、令牌或含密码连接串时附带数组 [{"label":"类型说明","location":"所在小节或行位置"}]；无疑似明文时省略。严禁输出任何明文或打码后的密钥字符片段，只标明类型与所在位置。',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

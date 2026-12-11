@@ -68,23 +68,7 @@ export const zhCNOrganizeCardMessages = {
   'organize.card.secretWarningBannerOne': '检测到 1 处疑似明文凭据，建议改存托管凭据并从正文移除。',
   'organize.card.secretWarningBanner':
     '检测到 {count} 处疑似明文凭据，建议改存托管凭据并从正文移除。',
-  'organize.card.hideSecretLocations': '收起位置',
-  'organize.card.viewSecretLocations': '查看位置',
-  'organize.card.editAndSaveSecret': '编辑并转存',
-  'organize.card.editAndReplace': '编辑并替换',
   'organize.card.newCredential': '新建凭据',
-  'organize.card.secretConfirmTitle': '仍应用含疑似明文凭据的建议？',
-  'organize.card.secretConfirmAction': '仍以明文应用',
-  'organize.card.secretConfirmConsequence1One':
-    '检测到 1 处疑似明文凭据，继续应用将把明文写入记忆。',
-  'organize.card.secretConfirmConsequence1':
-    '检测到 {count} 处疑似明文凭据，继续应用将把明文写入记忆。',
-  'organize.card.secretConfirmConsequence1LabeledOne':
-    '检测到 1 处疑似明文凭据（{labels}），继续应用将把明文写入记忆。',
-  'organize.card.secretConfirmConsequence1Labeled':
-    '检测到 {count} 处疑似明文凭据（{labels}），继续应用将把明文写入记忆。',
-  'organize.card.secretConfirmConsequence2':
-    '建议先转存为托管凭据并从正文移除，避免凭据明文滞留在正文中。',
 
   'organize.card.integrityMissingLinks': '缺失双链 {links}',
   'organize.card.integritySevereShrinkTidy': '正文篇幅缩减较大，请核对已归档历史说明与对比内容',

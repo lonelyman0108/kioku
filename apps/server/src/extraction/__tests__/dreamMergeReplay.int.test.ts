@@ -1461,7 +1461,6 @@ describe.skipIf(!testDatabaseUrl)('同记忆建议合并、分级安全重放与
         secretWarnings: [
           {
             label: '疑似密钥',
-            maskedSnippet: 'sk-****1234',
             location: '第 1 行',
           },
         ],

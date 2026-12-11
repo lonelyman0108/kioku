@@ -28,6 +28,7 @@ import {
   extractMarkdownHeadings,
   extractMarkdownOutline,
   extractMarkdownSection,
+  locateMarkdownOffset,
   extractProjectSlugs,
   firstMarkdownHeading,
   hasEpisodeSignals,
@@ -875,5 +876,42 @@ describe('entries contracts', () => {
         expect(parsed.error.issues[0]?.message).toBe('正文整体替换、单块补丁与多块补丁只能三选一')
       }
     }
+  })
+
+  it('locateMarkdownOffset 按原始偏移精确定位行号与所属二级小节（兼容 CRLF 与围栏代码块）', () => {
+    const lfDoc = [
+      '导语无标题',
+      '## 连接参数',
+      '```bash',
+      '## 代码块内注释不是小节',
+      'TOKEN=secret',
+      '```',
+      '普通行',
+      '## 监控告警',
+      'KEY=another',
+    ].join('\n')
+
+    expect(locateMarkdownOffset(lfDoc, 0)).toEqual({ line: 1, heading: null })
+    expect(locateMarkdownOffset(lfDoc, lfDoc.indexOf('## 连接参数'))).toEqual({
+      line: 2,
+      heading: null,
+    })
+    expect(locateMarkdownOffset(lfDoc, lfDoc.indexOf('TOKEN=secret'))).toEqual({
+      line: 5,
+      heading: '连接参数',
+    })
+    expect(locateMarkdownOffset(lfDoc, lfDoc.indexOf('KEY=another'))).toEqual({
+      line: 9,
+      heading: '监控告警',
+    })
+
+    const crlfDoc = '## 生产配置\r\n账号：ops\r\n密码：raw-secret\r\n'
+    expect(locateMarkdownOffset(crlfDoc, crlfDoc.indexOf('raw-secret'))).toEqual({
+      line: 3,
+      heading: '生产配置',
+    })
+
+    expect(locateMarkdownOffset('', 0)).toEqual({ line: 1, heading: null })
+    expect(locateMarkdownOffset('单行内容', 999)).toEqual({ line: 1, heading: null })
   })
 })

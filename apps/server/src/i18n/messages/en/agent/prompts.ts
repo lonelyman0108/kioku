@@ -80,8 +80,8 @@ export const enAgentPromptMessages = {
     `- ${BARE_WIKI_LINK_RULE}`,
     '- Every target_short_ids and links[].target_short_id MUST come from the provided list below.',
     '- Omit envs, projects, runtimes, and topics when unchanged instead of emitting placeholder []; pass explicit [] ONLY in distill_episode when intentionally broadening across projects, environments, or clients (empty [] is ignored in update/merge_duplicates, and NEVER broaden realms).',
-    '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section","masked_snippet":"short masked preview keeping at most first 3 chars"}]; omit otherwise.',
-    '- NEVER echo raw plaintext secrets or keys in secret_warnings; always mask them or name only the section.',
+    '- If reviewed content appears to contain real non-example plaintext secrets, passwords, tokens, or connection strings with passwords, include optional "secret_warnings":[{"label":"type","location":"section or line location"}]; omit otherwise.',
+    '- NEVER output raw or masked secret characters/snippets in secret_warnings; name only the type and location.',
     '- Restrain single-session preferences: for a single session summary that contains only directives without new facts and does not supersede any existing formal memory, do not rush to distill_episode on its own; let cross-session habit clustering confirm recurrence first.',
     '- Output budget: emit at most 5 highest-value suggestions per call (prioritizing duplicate merges and clear factual updates); ignore minor wording tweaks and keep only high-value suggestions.',
   ].join('\n'),
@@ -164,7 +164,7 @@ export const enAgentPromptMessages = {
     '4. topics (optional): converge bloated, noisy, duplicate, or path-like tags into 1-5 coarse lowercase tags (prefer reusing frequent library topics listed below to avoid synonyms; omit when unchanged).',
     '5. disclosure (optional): for on-demand (boot_mode=none) or index-pinned (boot_mode=index) entries with a missing or vague cue, write one concise sentence stating when to recall this memory (<=120 chars); omit or set null if already clear or boot_mode=full.',
     '6. archived_notes: concise single lines (<=200 chars), ISO 8601 date when known (e.g. 2026-10-21T00:00:00Z) or null when unknown; use [] if none.',
-    '7. secret_warnings (optional): include [{"label":"type","location":"section","masked_snippet":"masked preview keeping at most first 3 chars"}] ONLY if content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords; omit otherwise and never output raw secrets.',
+    '7. secret_warnings (optional): include [{"label":"type","location":"section or line location"}] ONLY if content appears to contain real non-example plaintext passwords, keys, tokens, or connection strings with passwords; omit otherwise and never output raw or masked secret characters.',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

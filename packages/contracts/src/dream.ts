@@ -73,12 +73,10 @@ export type DreamApplyOutcome = z.infer<typeof DreamApplyOutcome>
 export const DREAM_SECRET_WARNINGS_MAX = 8
 export const DREAM_SECRET_WARNING_LABEL_MAX = 64
 export const DREAM_SECRET_WARNING_LOCATION_MAX = 80
-export const DREAM_SECRET_WARNING_SNIPPET_MAX = 48
 
 export const DreamSecretWarning = z.object({
   label: z.string().trim().min(1).max(DREAM_SECRET_WARNING_LABEL_MAX),
   location: z.string().trim().min(1).max(DREAM_SECRET_WARNING_LOCATION_MAX).optional(),
-  maskedSnippet: z.string().trim().min(1).max(DREAM_SECRET_WARNING_SNIPPET_MAX).optional(),
 })
 export type DreamSecretWarning = z.infer<typeof DreamSecretWarning>
 

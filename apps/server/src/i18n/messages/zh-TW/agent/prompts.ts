@@ -76,8 +76,8 @@ export const zhTWAgentPromptMessages = {
     `- ${BARE_WIKI_LINK_RULE}`,
     '- target_short_ids 與 links[].target_short_id 必須全部取自下方提供的清單。',
     '- 不需要調整 envs、projects、runtimes、topics 時請直接省略對應欄位，勿填佔位空陣列；僅在 distill_episode 明確要放寬為跨專案、跨環境或跨用戶端時才明確傳 []（update/merge_duplicates 傳 [] 無效，realms 嚴禁放寬）。',
-    '- 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，可在對應建議中附帶可選欄位 "secret_warnings":[{"label":"類型說明","location":"所在小節","masked_snippet":"僅保留前3字元並打碼的短提示"}]；無疑似明文時省略。',
-    '- secret_warnings 嚴禁原樣輸出完整明文密碼或金鑰，必須打碼或僅標註所在小節。',
+    '- 若審閱的正文中出現疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串，可在對應建議中附帶可選欄位 "secret_warnings":[{"label":"類型說明","location":"所在小節或行位置"}]；無疑似明文時省略。',
+    '- secret_warnings 嚴禁輸出任何明文或打碼後的金鑰字元片段，只標明類型與所在位置。',
     '- 單次偏好克制：對於僅含偏好指令（directives）、無新事實（facts）且未推翻既有正式記憶的單條工作階段摘要，不要急於單條提煉（distill_episode），交由跨工作階段習慣聚簇確認重複出現後再沉澱。',
     '- 輸出篇幅要求：單次呼叫最多輸出 5 條最核心、最高價值的建議（優先處理重複合併與明顯事實更新），忽略次要措辭調整，只保留高價值建議。',
   ].join('\n'),
@@ -160,7 +160,7 @@ export const zhTWAgentPromptMessages = {
     '4. topics（可選）：將膨脹、雜亂、同義重複或含路徑/句子的舊主題收斂為 1–5 個粗粒度小寫分類標籤（優先複用下方給出的庫內高頻主題參考，避免新造同義詞；無須改動時可省略該欄位）。',
     '5. disclosure（可選）：對於按需召回（boot_mode=none）或目錄常駐（boot_mode=index）記憶，若目前缺少觸發場景或過於籠統，用 1 句簡明描述「何時需要召回此記憶」（≤120 字）；已有清晰觸發場景或全文常駐（boot_mode=full）記憶可省略或填 null。',
     '6. archived_notes：每條只寫精煉單行（≤200 字），日期已知時填 ISO 8601（如 2026-10-21T00:00:00Z），未知填 null；無剝離歷史時給 []。',
-    '7. secret_warnings（可選）：僅當正文存在疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串時附帶陣列 [{"label":"類型說明","location":"所在小節","masked_snippet":"僅保留前3字元並打碼的短提示"}]；無疑似明文時省略。嚴禁在 secret_warnings 中原樣輸出完整明文，必須打碼或僅標註所在小節。',
+    '7. secret_warnings（可選）：僅當正文存在疑似真實非範例的明文密碼、金鑰、權杖或含密碼連線字串時附帶陣列 [{"label":"類型說明","location":"所在小節或行位置"}]；無疑似明文時省略。嚴禁輸出任何明文或打碼後的金鑰字元片段，只標明類型與所在位置。',
   ].join('\n'),
 
   'agent.prompt.reconcileLocateSystem': [

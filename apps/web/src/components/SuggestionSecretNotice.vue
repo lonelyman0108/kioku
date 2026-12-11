@@ -1,91 +1,46 @@
 <script setup lang="ts">
-import type { DreamSuggestionView } from '@kioku/contracts'
+import type { DreamSecretWarning } from '@kioku/contracts'
+import { computed } from 'vue'
 
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { entryRoute } from '../routes'
+import { newCredentialRoute } from '../routes'
 import NoteLine from './ui/NoteLine.vue'
 
-type SecretWarning = NonNullable<DreamSuggestionView['secretWarnings']>[number]
+const props = defineProps<{
+  warnings: readonly DreamSecretWarning[]
+}>()
 
-withDefaults(
-  defineProps<{
-    warnings: readonly SecretWarning[]
-    summaryText: string
-    baseShortId?: string | null
-    isDistillEpisode: boolean
-    canOpenEditor: boolean
-    collapsible?: boolean
-    toggleLabel?: string
-  }>(),
-  {
-    baseShortId: null,
-    collapsible: false,
-    toggleLabel: '',
-  },
+const summaryText = computed(() =>
+  props.warnings.length === 1
+    ? t('organize.card.secretWarningBannerOne')
+    : t('organize.card.secretWarningBanner', { count: props.warnings.length }),
 )
-
-const expanded = defineModel<boolean>('expanded', { default: false })
-const emit = defineEmits<{ openEditor: [] }>()
 </script>
 
 <template>
   <NoteLine v-if="warnings.length" tone="warning" flush :icon="icons.shieldAlert">
     {{ summaryText }}
-    <template v-if="!collapsible || expanded" #detail>
+    <template #detail>
       <span class="secret-warn-list">
         <span v-for="(w, idx) in warnings" :key="idx" class="secret-warn-item">
           <span class="secret-warn-label">{{ w.label }}</span>
+          <span v-if="w.location" class="secret-warn-sep" aria-hidden="true">—</span>
           <span v-if="w.location" class="secret-warn-loc">{{ w.location }}</span>
-          <code
-            v-if="w.maskedSnippet"
-            class="k-tag secret-warn-snippet font-mono"
-            :title="w.maskedSnippet"
-          >
-            {{ w.maskedSnippet }}
-          </code>
         </span>
       </span>
     </template>
     <template #actions>
       <UButton
-        v-if="collapsible"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :icon="expanded ? icons.chevronUp : icons.chevronDown"
-        @click="expanded = !expanded"
-      >
-        {{ toggleLabel }}
-      </UButton>
-      <UButton
-        v-if="canOpenEditor"
         size="xs"
         color="neutral"
         variant="outline"
-        :icon="icons.edit"
-        @click="emit('openEditor')"
-      >
-        {{
-          t(isDistillEpisode ? 'organize.card.editAndReplace' : 'organize.card.editAndSaveSecret')
-        }}
-      </UButton>
-      <UButton
-        v-else-if="baseShortId && !isDistillEpisode"
-        size="xs"
-        color="neutral"
-        variant="outline"
-        :icon="icons.promote"
-        :to="entryRoute(baseShortId)"
-      >
-        {{ t('organize.card.viewOriginal') }}
-      </UButton>
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
         :icon="icons.credentials"
-        :to="{ name: 'credentials', query: { new: '1' } }"
+        :trailing-icon="icons.promote"
+        :to="newCredentialRoute()"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="shrink-0 whitespace-nowrap"
       >
         {{ t('organize.card.newCredential') }}
       </UButton>
@@ -101,9 +56,9 @@ const emit = defineEmits<{ openEditor: [] }>()
   margin-top: 4px;
 }
 .secret-warn-item {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
@@ -113,20 +68,10 @@ const emit = defineEmits<{ openEditor: [] }>()
   font-weight: 500;
   color: var(--ui-text-highlighted);
 }
+.secret-warn-sep {
+  color: var(--ui-text-dimmed);
+}
 .secret-warn-loc {
   color: var(--ui-text-muted);
-}
-.secret-warn-snippet {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-@media (max-height: 760px), (max-width: 767.98px) {
-  .secret-warn-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    margin-top: 2px;
-  }
 }
 </style>

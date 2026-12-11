@@ -54,6 +54,8 @@ export const zhCNAgentDreamMessages = {
   'agent.dream.detFixLegacyLinks': '转换 {count} 处旧路径为双链',
   'agent.dream.detFixFallback': '结构规范修复',
   'agent.dream.detSuspectedSecret': '疑似{label}',
+  'agent.dream.detSecretLocationSectionLine': '## {heading} · 第 {line} 行',
+  'agent.dream.detSecretLocationLine': '第 {line} 行',
   'agent.dream.detChangeSummary': '结构检查：{detail}',
   'agent.dream.detReason': '仅命中确定性结构问题（{detail}），直接生成待确认规范建议',
 

@@ -7,7 +7,6 @@ import {
   DREAM_KINDS,
   DREAM_SECRET_WARNING_LABEL_MAX,
   DREAM_SECRET_WARNING_LOCATION_MAX,
-  DREAM_SECRET_WARNING_SNIPPET_MAX,
   DREAM_SECRET_WARNINGS_MAX,
   ENTRY_CONTENT_MAX,
   ENTRY_SUMMARY_MAX,
@@ -15,6 +14,8 @@ import {
   ENTRY_TITLE_NEW_MAX,
   extractMarkdownOutline,
   findSecretMatches,
+  localizeContractMessage,
+  locateMarkdownOffset,
   normalizeShortId,
   normalizeSlugList,
   parseEpisodeSignals,
@@ -526,55 +527,39 @@ const BARE_JWT_REDACT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-
 const HEX_SECRET_REDACT_RE = /\b[0-9a-fA-F]{16,}\b/g
 const BASE64_SECRET_REDACT_RE =
   /\b(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[0-9])[A-Za-z0-9+/_-]{16,}={0,2}\b/g
-const STRICT_MASKED_TOKEN_RE =
-  /^(?:[A-Za-z_][A-Za-z0-9_.-]{0,24}=)?[A-Za-z0-9_-]{1,4}(?:\*{3,}|…|•{3,})$/
-const STRICT_MASKED_VALUE_RE = /^[A-Za-z0-9_-]{1,4}(?:\*{3,}|…|•{3,})$/
 const ASSIGN_PAIR_RE = /^([A-Za-z_][A-Za-z0-9_.-]{0,24})=(.+)$/
-const SAFE_SHORT_CJK_TOKEN_RE = /^[\u4e00-\u9fff]{1,12}[:：]?$/
-const SAFE_SHORT_LOWER_TOKEN_RE = /^[a-z]{1,10}[:：]?$/
-const PEM_MASKED_TOKEN_RE = /^(?:私钥|私鑰|PEM)\*{3}$/
 const SECRET_LIKE_META_TOKEN_RE =
   /^(?:(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9\u4e00-\u9fff]).{6,}|(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).{8,}|(?=.*[*!@#$%^&":])(?=.*[A-Za-z0-9]).{6,}|[A-Za-z0-9+/=_-]{20,})$/
+const REDACTED_ONLY_RE = /^(?:\*+|\s|[:：,，;；\-—·()（）[\]【】])+$/
+const DET_SECRET_HEADING_MAX = 56
 
-// 净化模型产出的非正文单行文本：移除凭据占位符与全部控制字符，保证落库后可安全通过契约校验
+// 净化模型产出的非正文单行文本：移除控制字符，保证落库后可安全通过契约校验
 function sanitizeDreamPlainField(raw: unknown, maxChars: number): string {
   return sanitizeLlmPlainText(raw, maxChars, { stripAngles: true }) ?? ''
 }
 
-function visiblePrefix(token: string): string {
-  return /^[A-Za-z0-9_-]{1,3}/.exec(token)?.[0] ?? ''
-}
-
 function redactSecretLikeToken(token: string): string {
-  if (!token) return ''
-  if (STRICT_MASKED_TOKEN_RE.test(token) || PEM_MASKED_TOKEN_RE.test(token)) return token
+  if (!token || token === '***') return token
   const assign = ASSIGN_PAIR_RE.exec(token)
   if (assign) {
-    const [, key, val] = assign
-    if (STRICT_MASKED_VALUE_RE.test(val!)) return token
-    return `${key}=${visiblePrefix(val!)}***`
+    return `${assign[1]}=***`
   }
   if (SECRET_LIKE_META_TOKEN_RE.test(token)) {
-    return `${visiblePrefix(token)}***`
+    return '***'
   }
   return token
 }
 
-function pemMaskedToken(locale: Locale): string {
-  return locale === 'en' ? 'PEM***' : locale === 'zh-TW' ? '私鑰***' : '私钥***'
-}
-
-function redactMatchedSecrets(text: string, locale: Locale = DEFAULT_LOCALE): string {
+function redactMatchedSecrets(text: string): string {
   if (!text) return ''
-  const pemMask = pemMaskedToken(locale)
-  let out = text.replace(PEM_CLOSED_REDACT_RE, pemMask).replace(PEM_UNCLOSED_REDACT_RE, pemMask)
+  let out = text.replace(PEM_CLOSED_REDACT_RE, '***').replace(PEM_UNCLOSED_REDACT_RE, '***')
   const hits = findSecretMatches(out)
   if (hits.length) {
     const chunks: string[] = []
     let cursor = 0
     for (const hit of hits) {
       chunks.push(out.slice(cursor, hit.start))
-      chunks.push(hit.label === '私钥块' ? pemMask : `${visiblePrefix(hit.match)}***`)
+      chunks.push('***')
       cursor = hit.end
     }
     chunks.push(out.slice(cursor))
@@ -582,45 +567,23 @@ function redactMatchedSecrets(text: string, locale: Locale = DEFAULT_LOCALE): st
   }
   out = out
     .replace(URI_AUTH_REDACT_RE, '$1***@')
-    .replace(BARE_JWT_REDACT_RE, 'eyJ***')
-    .replace(HEX_SECRET_REDACT_RE, (m) => `${visiblePrefix(m)}***`)
-    .replace(BASE64_SECRET_REDACT_RE, (m) => `${visiblePrefix(m)}***`)
+    .replace(BARE_JWT_REDACT_RE, '***')
+    .replace(HEX_SECRET_REDACT_RE, '***')
+    .replace(BASE64_SECRET_REDACT_RE, '***')
 
   return out.replace(/[^\s\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/g, redactSecretLikeToken)
 }
 
-function sanitizeWarningSnippet(raw: unknown, locale: Locale = DEFAULT_LOCALE): string | undefined {
-  const plain = sanitizeDreamPlainField(raw, 200)
+function cleanSecretMetaText(raw: unknown, maxChars: number): string | undefined {
+  const plain = sanitizeDreamPlainField(raw, maxChars * 2)
   if (!plain) return undefined
-  const redacted = redactMatchedSecrets(plain, locale)
-  // 严格白名单优先：仅保留短纯文本词与严格已打码形态，其余一律截断至最多前 3 字符加 ***
-  const sanitizedTokens = redacted.split(/\s+/).map((token) => {
-    if (!token) return ''
-    if (
-      STRICT_MASKED_TOKEN_RE.test(token) ||
-      PEM_MASKED_TOKEN_RE.test(token) ||
-      SAFE_SHORT_CJK_TOKEN_RE.test(token) ||
-      SAFE_SHORT_LOWER_TOKEN_RE.test(token)
-    ) {
-      return token
-    }
-    const assign = ASSIGN_PAIR_RE.exec(token)
-    if (assign) {
-      const [, key, val] = assign
-      return STRICT_MASKED_VALUE_RE.test(val!) ? token : `${key}=${visiblePrefix(val!)}***`
-    }
-    return `${visiblePrefix(token)}***`
-  })
-  const joined = sanitizedTokens.filter(Boolean).join(' ').trim()
-  if (!joined) return undefined
-  return clipChars(joined, DREAM_SECRET_WARNING_SNIPPET_MAX).trim() || undefined
+  const cleaned = clipChars(redactMatchedSecrets(plain), maxChars).trim()
+  if (!cleaned || REDACTED_ONLY_RE.test(cleaned)) return undefined
+  return cleaned
 }
 
-// 严格清洗并脱敏整理阶段搭便车返回的疑似明文告警，防止模型违规回显完整密码或长密钥
-export function parseSecretWarnings(
-  raw: unknown,
-  locale: Locale = DEFAULT_LOCALE,
-): DreamSecretWarning[] {
+// 严格清洗整理阶段产出的疑似明文位置告警，零前缀脱敏防模型违规将明文塞进类型或位置字段
+export function parseSecretWarnings(raw: unknown): DreamSecretWarning[] {
   if (!Array.isArray(raw)) return []
   const warnings: DreamSecretWarning[] = []
   const seen = new Set<string>()
@@ -628,35 +591,43 @@ export function parseSecretWarnings(
     if (warnings.length >= DREAM_SECRET_WARNINGS_MAX) break
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
     const rec = item as Record<string, unknown>
-    const rawLabel = sanitizeDreamPlainField(rec.label, DREAM_SECRET_WARNING_LABEL_MAX * 2)
-    const label = clipChars(
-      redactMatchedSecrets(rawLabel, locale),
-      DREAM_SECRET_WARNING_LABEL_MAX,
-    ).trim()
+    const label = cleanSecretMetaText(rec.label, DREAM_SECRET_WARNING_LABEL_MAX)
     if (!label) continue
-
-    const rawLoc = sanitizeDreamPlainField(
+    const location = cleanSecretMetaText(
       rec.location ?? rec.section,
-      DREAM_SECRET_WARNING_LOCATION_MAX * 2,
+      DREAM_SECRET_WARNING_LOCATION_MAX,
     )
-    const location =
-      clipChars(redactMatchedSecrets(rawLoc, locale), DREAM_SECRET_WARNING_LOCATION_MAX).trim() ||
-      undefined
-    const maskedSnippet = sanitizeWarningSnippet(
-      rec.masked_snippet ?? rec.maskedSnippet ?? rec.snippet,
-      locale,
-    )
-
-    const key = `${label.toLowerCase()}\0${(location ?? '').toLowerCase()}\0${(maskedSnippet ?? '').toLowerCase()}`
+    const key = `${label.toLowerCase()}\0${(location ?? '').toLowerCase()}`
     if (seen.has(key)) continue
     seen.add(key)
-    warnings.push({
-      label,
-      ...(location ? { location } : {}),
-      ...(maskedSnippet ? { maskedSnippet } : {}),
-    })
+    warnings.push(location ? { label, location } : { label })
   }
   return warnings
+}
+
+export function buildDeterministicSecretWarnings(
+  content: string,
+  locale: Locale = DEFAULT_LOCALE,
+): DreamSecretWarning[] {
+  const matches = findSecretMatches(content)
+  if (!matches.length) return []
+  return parseSecretWarnings(
+    matches.map((m) => {
+      const loc = locateMarkdownOffset(content, m.start)
+      const location = loc.heading
+        ? t(locale, 'agent.dream.detSecretLocationSectionLine', {
+            heading: clipChars(loc.heading, DET_SECRET_HEADING_MAX),
+            line: loc.line,
+          })
+        : t(locale, 'agent.dream.detSecretLocationLine', { line: loc.line })
+      return {
+        label: t(locale, 'agent.dream.detSuspectedSecret', {
+          label: localizeContractMessage(m.label, locale),
+        }),
+        location,
+      }
+    }),
+  )
 }
 
 function parseArchivedNotes(raw: unknown): ArchivedHistoryNote[] {
@@ -922,7 +893,7 @@ export function evaluateDreamResponse(
     const parseScopeList = kind === 'distill_episode' ? asOptionalSlugArray : asNonEmptyStringArray
     const allowMetaFields =
       kind === 'distill_episode' || kind === 'merge_duplicates' || kind === 'update'
-    const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings, locale)
+    const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings)
 
     proposals.push({
       kind,
@@ -999,7 +970,7 @@ export function evaluateTidyResponse(
     proposedContent === target.content
       ? []
       : parseArchivedNotes(rec.archived_notes ?? rec.archivedNotes)
-  const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings, locale)
+  const secretWarnings = parseSecretWarnings(rec.secret_warnings ?? rec.secretWarnings)
   const reason =
     sanitizeDreamPlainField(rec.reason, MAX_REASON_CHARS) ||
     t(locale, 'agent.dream.tidyDefaultReason')

@@ -48,13 +48,7 @@ import { useViewport } from '../composables/useViewport'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { isImeComposing, isTextInputTarget } from '../keyboard'
-import {
-  dreamKindIcons,
-  dreamKindLabels,
-  dreamModeLabels,
-  dreamSyncStateIcons,
-  dreamSyncStateShortLabels,
-} from '../labels'
+import { dreamKindIcons, dreamKindLabels, dreamModeLabels } from '../labels'
 import {
   baseEntryOfSuggestion,
   BATCH_APPLY_CHUNK_SIZE,
@@ -87,6 +81,7 @@ import {
   buildOrganizeScheduleItems,
   buildStandardAllConfirm,
   buildStandardMenuItems,
+  buildSuggestionQueueMetaTags,
   buildTidyMenuItems,
   formatReorganizeToast,
   formatSuggestionQueueImpact,
@@ -263,20 +258,14 @@ const targetTitleOf = suggestionTargetTitle
 const queueImpactText = formatSuggestionQueueImpact
 const isHighRisk = isHighRiskSuggestion
 const riskLevelOf = suggestionRiskLevel
-const isSafeForBatch = (s: DreamSuggestionView) =>
-  !s.secretWarnings?.length && isSafeForBatchSuggestion(s)
+const isSafeForBatch = isSafeForBatchSuggestion
+const queueMetaTagsOf = (s: DreamSuggestionView) =>
+  buildSuggestionQueueMetaTags(s, relatedTotalCount(s.id))
 
 function riskTagClass(level: SuggestionRiskLevel): string {
   if (level === 'high') return 'is-err'
   if (level === 'medium') return 'is-warn'
   return 'is-ok'
-}
-
-const syncStateTagClass: Record<string, string> = {
-  replayable: 'is-info',
-  already_satisfied: 'is-ok',
-  conflicted: 'is-warn',
-  target_deleted: 'is-err',
 }
 
 // ---- 左侧筛选与分组队列（scopeFilter 与 kindFilter 互斥单轴） ----
@@ -389,6 +378,7 @@ const filteredItems = computed(() => {
       targetTitleOf(item),
       dreamKindLabels[item.kind],
       queueImpactText(item),
+      ...queueMetaTagsOf(item).map((tag) => tag.label),
       item.reason ?? '',
       item.proposedChangeSummary ?? '',
       ...item.entries.map((e) => `${e.shortId} ${e.title}`),
@@ -1539,32 +1529,15 @@ onBeforeUnmount(() => {
                     </span>
                     <span class="q-title">{{ targetTitleOf(s) }}</span>
                     <span class="k-truncate q-impact tabular-nums">{{ queueImpactText(s) }}</span>
-                    <span
-                      v-if="
-                        relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')
-                      "
-                      class="q-meta-tags"
-                    >
+                    <span v-if="queueMetaTagsOf(s).length" class="q-meta-tags">
                       <span
-                        v-if="relatedTotalCount(s.id) >= 2"
-                        class="k-tag q-meta-tag tabular-nums"
-                      >
-                        <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
-                        <span>{{
-                          ti('relatedSameMemory', { count: relatedTotalCount(s.id) })
-                        }}</span>
-                      </span>
-                      <span
-                        v-if="s.syncState && s.syncState !== 'fresh'"
+                        v-for="tag in queueMetaTagsOf(s)"
+                        :key="tag.key"
                         class="k-tag q-meta-tag"
-                        :class="syncStateTagClass[s.syncState]"
+                        :class="[tag.toneClass, { 'tabular-nums': tag.tabular }]"
                       >
-                        <UIcon
-                          :name="dreamSyncStateIcons[s.syncState]"
-                          class="k-icon-11"
-                          aria-hidden="true"
-                        />
-                        <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
+                        <UIcon :name="tag.icon" class="k-icon-11" aria-hidden="true" />
+                        <span>{{ tag.label }}</span>
                       </span>
                     </span>
                   </span>
@@ -1650,25 +1623,15 @@ onBeforeUnmount(() => {
                   </span>
                   <span class="q-title">{{ targetTitleOf(s) }}</span>
                   <span class="k-truncate q-impact tabular-nums">{{ queueImpactText(s) }}</span>
-                  <span
-                    v-if="relatedTotalCount(s.id) >= 2 || (s.syncState && s.syncState !== 'fresh')"
-                    class="q-meta-tags"
-                  >
-                    <span v-if="relatedTotalCount(s.id) >= 2" class="k-tag q-meta-tag tabular-nums">
-                      <UIcon :name="icons.layers" class="k-icon-11" aria-hidden="true" />
-                      <span>{{ ti('relatedSameMemory', { count: relatedTotalCount(s.id) }) }}</span>
-                    </span>
+                  <span v-if="queueMetaTagsOf(s).length" class="q-meta-tags">
                     <span
-                      v-if="s.syncState && s.syncState !== 'fresh'"
+                      v-for="tag in queueMetaTagsOf(s)"
+                      :key="tag.key"
                       class="k-tag q-meta-tag"
-                      :class="syncStateTagClass[s.syncState]"
+                      :class="[tag.toneClass, { 'tabular-nums': tag.tabular }]"
                     >
-                      <UIcon
-                        :name="dreamSyncStateIcons[s.syncState]"
-                        class="k-icon-11"
-                        aria-hidden="true"
-                      />
-                      <span>{{ dreamSyncStateShortLabels[s.syncState] }}</span>
+                      <UIcon :name="tag.icon" class="k-icon-11" aria-hidden="true" />
+                      <span>{{ tag.label }}</span>
                     </span>
                   </span>
                 </button>
@@ -1843,7 +1806,6 @@ onBeforeUnmount(() => {
       :mode="recalcTarget.mode"
       @applied="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
       @staged="void queryClient.invalidateQueries({ queryKey: ['inbox'] })"
-      @edit="recalcTarget && void router.push(entryRoute(recalcTarget.shortId))"
     />
     <ConsequenceModal
       :open="pendingDreamConfirm !== null"

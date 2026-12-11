@@ -63,6 +63,8 @@ export const enAgentDreamMessages = {
   'agent.dream.detFixLegacyLinks': 'Convert {count} legacy references to wiki links',
   'agent.dream.detFixFallback': 'Structural hygiene fix',
   'agent.dream.detSuspectedSecret': 'Suspected {label}',
+  'agent.dream.detSecretLocationSectionLine': '## {heading} · Line {line}',
+  'agent.dream.detSecretLocationLine': 'Line {line}',
   'agent.dream.detChangeSummary': 'Hygiene check: {detail}',
   'agent.dream.detReason':
     'Detected deterministic structural fixes ({detail}); generated tidy suggestion directly',

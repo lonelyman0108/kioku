@@ -126,8 +126,7 @@ export const enOrganizeInboxMessages = {
   'organize.inbox.impactDistillOne': 'Distilled from 1 summary',
   'organize.inbox.impactDistill': 'Distilled from {count} summaries',
   'organize.inbox.impactMarkStale': 'Suggest moving to trash',
-  'organize.inbox.impactSecretWarnings':
-    '{count} suspected plaintext secrets — inspect before applying',
+  'organize.inbox.secretTag': 'Suspected secrets · {count}',
   'organize.inbox.impactMissingRefs': 'Missing references detected — inspect before applying',
   'organize.inbox.impactSevereShrink': 'Body reduced by {pct}% — review changes carefully',
   'organize.inbox.impactTidyTitle': 'Refine title',
