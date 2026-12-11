@@ -66,8 +66,6 @@ export const zhTWCredentialsMessages = {
   'credentials.rail.moreRealms': '更多場域（{count}）',
 
   'credentials.field.defaultTag': '預設',
-  'credentials.field.secretTag': '機密',
-  'credentials.field.plainTag': '明文',
 
   'credentials.accessKeys.heading': '關聯存取金鑰',
   'credentials.accessKeys.manageKeys': '管理存取金鑰',
@@ -136,7 +134,6 @@ export const zhTWCredentialsMessages = {
   'credentials.form.slugHelp': '小寫字母、數字與 ._-，建立後不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途說明',
-  'credentials.form.descriptionHelp': '簡述用途，便於檢索與用戶端識別，不含敏感值',
   'credentials.form.descriptionPlaceholder': '例如：唯讀排查與遷移腳本使用',
   'credentials.form.tagsLabel': '標籤',
   'credentials.form.tagsHelp': '用於分類與快速篩選，如 db、ssh、cloud',

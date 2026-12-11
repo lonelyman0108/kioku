@@ -43,9 +43,9 @@ function foldCountSlice<T>(
   const missingActive = all.filter((item) => activeMatch(item) && !top.includes(item))
   let visible = top
   if (missingActive.length > 0) {
-    const restCount = Math.max(0, topLimit - missingActive.length)
-    const rest = all.filter((item) => !activeMatch(item)).slice(0, restCount)
     const activeInTop = top.filter(activeMatch)
+    const restCount = Math.max(0, topLimit - missingActive.length - activeInTop.length)
+    const rest = all.filter((item) => !activeMatch(item)).slice(0, restCount)
     visible = [...missingActive, ...activeInTop, ...rest]
   }
   return {

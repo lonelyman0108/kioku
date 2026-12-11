@@ -436,9 +436,10 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     const manyTagItems = Array.from({ length: 14 }, (_, i) =>
       makeCred(`c-${i}`, 'secret', null, [`t-${String(i + 1).padStart(2, '0')}`]),
     )
-    const foldedTags = buildCredentialTagSlice(manyTagItems, ['t-13', 't-14'], false)
+    const foldedTags = buildCredentialTagSlice(manyTagItems, ['t-01', 't-13', 't-14'], false)
     expect(foldedTags.canFold).toBe(true)
     expect(foldedTags.visible).toHaveLength(10)
+    expect(foldedTags.visible.map((e) => e.tag)).toContain('t-01')
     expect(foldedTags.visible.map((e) => e.tag)).toContain('t-13')
     expect(foldedTags.visible.map((e) => e.tag)).toContain('t-14')
     expect(foldedTags.hiddenCount).toBe(4)

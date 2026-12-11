@@ -138,14 +138,15 @@ function hydratePlainValues(values: Readonly<Record<string, string>>) {
     (r) => r.existingKey && r.existingUnloaded && r.existingSecret === false,
   )
   if (!plainTargets.length) return
+  const urlWasUnloaded = Boolean(urlRow.value?.existingUnloaded)
   applyRevealedValuesToEditRows(plainTargets, values)
   for (const row of plainTargets) {
     if (!row.existingUnloaded) {
-      row.showPlain = true
+      row.showPlain = (row.secret ?? row.existingSecret ?? true) === false
       if (row.value.includes('\n')) row.isMultiline = true
     }
   }
-  if (urlRow.value && !urlRow.value.existingUnloaded && Object.hasOwn(values, 'url')) {
+  if (urlWasUnloaded && urlRow.value && !urlRow.value.existingUnloaded) {
     urlInputs.value = splitCredentialUrls(urlRow.value.value)
   }
 }
@@ -403,13 +404,13 @@ async function submitForm() {
 
   try {
     // 若用户对尚未加载原值的字段直接改名，保存前按需读取原值再迁至新键名，防止丢失原密文
-    const renamedUnloaded = allEditRows.value.filter(
-      (r) =>
-        r.existingKey &&
-        r.existingUnloaded &&
-        !r.value &&
-        r.name.trim().toLowerCase() !== r.existingKey,
-    )
+    const renamedUnloaded = allEditRows.value.filter((r) => {
+      if (!r.existingKey || !r.existingUnloaded) return false
+      if (r.name.trim().toLowerCase() === r.existingKey) return false
+      const isPlain = (r.secret ?? r.existingSecret ?? true) === false
+      const hasTyped = (isPlain ? r.value.trim() : r.value).length > 0
+      return !hasTyped
+    })
     for (const row of renamedUnloaded) {
       const val = await props.loadFieldValue(row.existingKey!)
       if (val === null) {

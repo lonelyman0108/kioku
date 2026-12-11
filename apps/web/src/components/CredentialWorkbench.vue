@@ -107,8 +107,10 @@ function needsPlainFieldLoad(cred: CredentialMeta | null): boolean {
   if (!cred || !props.hasMasterKey) return false
   return cred.fieldMeta.some((f) => {
     if (f.secret !== false) return false
-    if (f.name === 'url' && cred.uris.length > 0) return false
-    if (f.name === 'username' && cred.username !== null) return false
+    if (f.name === 'url' && cred.uris.length > 0 && cred.primaryField !== 'url') return false
+    if (f.name === 'username' && cred.username !== null && cred.primaryField !== 'username') {
+      return false
+    }
     return true
   })
 }

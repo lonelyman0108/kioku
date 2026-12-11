@@ -68,8 +68,6 @@ export const enCredentialsMessages = {
   'credentials.rail.moreRealms': 'More realms ({count})',
 
   'credentials.field.defaultTag': 'Default',
-  'credentials.field.secretTag': 'Secret',
-  'credentials.field.plainTag': 'Plain',
 
   'credentials.accessKeys.heading': 'Related access keys',
   'credentials.accessKeys.manageKeys': 'Manage access keys',
@@ -144,8 +142,6 @@ export const enCredentialsMessages = {
   'credentials.form.slugHelp': 'Lowercase letters, digits, and ._- only; immutable after creation.',
   'credentials.form.slugPlaceholder': 'e.g. prod-pg-main',
   'credentials.form.descriptionLabel': 'Notes',
-  'credentials.form.descriptionHelp':
-    'Brief purpose for search and client context; do not include sensitive values',
   'credentials.form.descriptionPlaceholder': 'e.g. Read-only diagnostics and migration scripts',
   'credentials.form.tagsLabel': 'Tags',
   'credentials.form.tagsHelp': 'Labels for grouping and filtering, e.g. db, ssh, cloud',

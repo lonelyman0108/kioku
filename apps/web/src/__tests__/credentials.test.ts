@@ -435,6 +435,43 @@ describe('统一字段表单构建、编辑清空与明文索引展示', () => {
     expect(dbPart.fieldRows.map((r) => r.name)).toEqual(['url', 'host', 'password'])
     expect(dbPart.fieldRows[0]!.existingSecret).toBe(true)
     expect(dbPart.fieldRows[0]!.existingUnloaded).toBe(true)
+
+    // 未加载明文字段含纯空白输入时仍允许回填原值，避免改名时误删；已有带首尾空白明文字段初始不标脏
+    const whitespacePlainRow = {
+      name: 'host_renamed',
+      existingKey: 'host',
+      existingUnloaded: true,
+      existingSecret: false,
+      secret: false,
+      originalValue: null,
+      value: '   ',
+    }
+    expect(
+      applyRevealedValuesToEditRows([whitespacePlainRow], { host: '  db.example.com  ' }),
+    ).toBe(1)
+    expect(whitespacePlainRow.value).toBe('  db.example.com  ')
+    expect(whitespacePlainRow.existingUnloaded).toBe(false)
+
+    const unchangedPaddedPlan = buildCredentialUpdateFields(
+      {
+        primaryField: 'host',
+        fieldMeta: [{ name: 'host', secret: false }],
+      },
+      [
+        {
+          name: 'host',
+          existingKey: 'host',
+          existingUnloaded: false,
+          existingSecret: false,
+          secret: false,
+          originalValue: '  db.example.com  ',
+          value: '  db.example.com  ',
+        },
+      ],
+      'host',
+    )
+    expect(unchangedPaddedPlan.touchedFieldCount).toBe(0)
+    expect(unchangedPaddedPlan.fieldsToSet).toEqual({})
   })
 
   it('安全链接判定、列表副标题与阅读态明暗拆分符合预期', () => {

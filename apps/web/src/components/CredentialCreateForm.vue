@@ -170,9 +170,10 @@ function removeField(uid: string) {
 }
 
 const effectivePrimaryRow = computed<FormFieldRow | null>(() => {
-  const byUid = fieldRows.value.find((r) => r.uid === primaryRowUid.value)
-  if (byUid) return byUid
-  return fieldRows.value[0] ?? null
+  const candidates = fieldRows.value.filter(isRowEligiblePrimary)
+  if (!candidates.length) return null
+  const byUid = candidates.find((r) => r.uid === primaryRowUid.value)
+  return byUid ?? candidates[0]!
 })
 
 const isPrimaryRow = (row: FormFieldRow) => effectivePrimaryRow.value?.uid === row.uid

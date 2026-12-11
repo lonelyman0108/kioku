@@ -79,16 +79,17 @@ function removeAt(index: number) {
           v-if="modelValue.length > 1"
           type="button"
           size="md"
-          square
-          color="neutral"
-          variant="outline"
-          :icon="icons.cancel"
+          color="error"
+          variant="ghost"
+          :icon="icons.remove"
           :disabled="disabled"
           :aria-label="ct('form.removeUrlAria')"
           :title="ct('form.removeUrlAria')"
-          class="shrink-0"
+          class="shrink-0 whitespace-nowrap"
           @click="removeAt(index)"
-        />
+        >
+          {{ ct('action.removeField') }}
+        </UButton>
       </div>
     </div>
   </div>

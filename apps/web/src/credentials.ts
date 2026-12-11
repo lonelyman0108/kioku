@@ -183,7 +183,9 @@ export function applyRevealedValuesToEditRows<T extends EditableCredentialFieldR
     if (!row.existingKey || !row.existingUnloaded) continue
     if (!Object.hasOwn(revealed, row.existingKey)) continue
     const val = revealed[row.existingKey]!
-    if (!row.value) row.value = val
+    const isPlain = (row.secret ?? row.existingSecret ?? true) === false
+    const hasTyped = (isPlain ? row.value.trim() : row.value).length > 0
+    if (!hasTyped) row.value = val
     row.originalValue = val
     row.existingUnloaded = false
     filled++
@@ -275,7 +277,10 @@ export function buildCredentialUpdateFields(
           fieldsToSet[cleanName] = effectiveVal
           valueChanged = true
         }
-      } else if (row.originalValue === null || effectiveVal !== row.originalValue) {
+      } else if (
+        row.originalValue === null ||
+        effectiveVal !== (isPlain ? row.originalValue.trim() : row.originalValue)
+      ) {
         if (effectiveVal.length > 0) {
           fieldsToSet[cleanName] = effectiveVal
           valueChanged = true

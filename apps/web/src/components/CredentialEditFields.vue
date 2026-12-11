@@ -54,10 +54,15 @@ function isRowSecret(row: CredentialFormFieldRow): boolean {
 function toggleRowSecret(row: CredentialFormFieldRow) {
   const nextSecret = !isRowSecret(row)
   row.secret = nextSecret
-  if (!row.existingUnloaded) {
-    row.showPlain = !nextSecret
-  }
+  row.showPlain = !nextSecret && (!row.existingUnloaded || row.value.length > 0)
   emit('touch')
+}
+
+function onSecretValueUpdate(row: CredentialFormFieldRow, val: string) {
+  row.value = val
+  if (!isRowSecret(row) && val.length > 0 && !row.showPlain) {
+    row.showPlain = true
+  }
 }
 
 function onNameUpdate(row: CredentialFormFieldRow, raw: string | number | null | undefined) {
@@ -148,7 +153,7 @@ function secretToggleLabel(row: CredentialFormFieldRow): string {
 
         <CredentialSecretValueInput
           v-else
-          v-model="row.value"
+          :model-value="row.value"
           v-model:is-multiline="row.isMultiline"
           v-model:show-plain="row.showPlain"
           size="md"
@@ -157,6 +162,7 @@ function secretToggleLabel(row: CredentialFormFieldRow): string {
           :unloaded="row.existingUnloaded"
           :can-load-unloaded="Boolean(canLoadField && row.existingKey && row.existingUnloaded)"
           :loading-unloaded="Boolean(row.existingKey && loadingFields[row.existingKey])"
+          @update:model-value="(v) => onSecretValueUpdate(row, v)"
           @request-load="emit('loadField', row)"
           @touch="emit('touch')"
           @blur="emit('touch')"
