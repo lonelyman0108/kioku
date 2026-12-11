@@ -62,6 +62,16 @@ export function t(
   return interpolate(SERVER_MESSAGES[locale][key], params)
 }
 
+const LOCALE_NAME_KEYS: Record<Locale, ServerMessageKey> = {
+  'zh-CN': 'agent.locale.zhCN',
+  'zh-TW': 'agent.locale.zhTW',
+  en: 'agent.locale.en',
+}
+
+export function localeNameIn(uiLocale: Locale, targetLocale: Locale): string {
+  return t(uiLocale, LOCALE_NAME_KEYS[targetLocale])
+}
+
 export function resolveRequestLocale(
   acceptLanguage: string | null | undefined,
   instanceLocale: Locale = DEFAULT_LOCALE,

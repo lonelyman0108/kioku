@@ -8,7 +8,7 @@ import {
 } from '@kioku/contracts'
 
 import { credentialToolset, supportsKiokuRun } from '../credential/toolset'
-import { t } from '../i18n'
+import { localeNameIn, t } from '../i18n'
 
 // 兼顾慢速嵌入长尾与各客户端 prompt.submit 4–5 秒总超时，留出回退全文检索余量
 export const PROMPT_SEMANTIC_TIMEOUT_MS = 3_000
@@ -30,6 +30,7 @@ export interface GuidanceOptions {
   canRevealCredentials?: boolean | undefined
   canWrite?: boolean | undefined
   runtimeFamily?: RuntimeFamily | undefined
+  contentLocale?: Locale | undefined
 }
 
 export function getGuidance(
@@ -44,9 +45,14 @@ export function getGuidance(
     canRevealCredentials: options.canRevealCredentials ?? false,
   })
   const supportsCli = supportsKiokuRun(options.runtimeFamily)
+  const contentLocale = options.contentLocale ?? locale
   const parts = [t(locale, 'agent.recall.guidanceBase')]
   if (canWrite) {
-    parts.push(t(locale, 'agent.recall.guidanceWrite'))
+    parts.push(
+      t(locale, 'agent.recall.guidanceWrite', {
+        language: localeNameIn(locale, contentLocale),
+      }),
+    )
   } else {
     parts.push(t(locale, 'agent.recall.guidanceReadHistory'))
   }

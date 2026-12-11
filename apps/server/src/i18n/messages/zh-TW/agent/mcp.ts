@@ -180,7 +180,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多回傳條數',
 
   'agent.mcp.tool.create.desc':
-    '新建一條扁平長期記憶；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]）；涉及服務帳號時僅記位址、連接埠、角色與憑證識別碼，嚴禁寫入明文密碼或金鑰',
+    '新建一條扁平長期記憶；標題、摘要、正文與變更說明統一使用{language}（專有名詞、程式碼、命令與識別碼保持原樣）；標題應簡短穩定且不含日期或更新日誌，正文只寫現行狀態與長期原因、不寫變更日誌或過渡語，單機特例須寫清適用主機與前提避免泛化；參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]）；涉及服務帳號時僅記位址、連接埠、角色與憑證識別碼，嚴禁寫入明文密碼或金鑰',
   'agent.mcp.tool.create.title':
     '簡短穩定的主題名（建議 ≤24 字，上限 80 字），嚴禁寫入日期或變更日誌',
   'agent.mcp.tool.create.summary': '1–2 句現行結論摘要（≤300 字），供啟動載入目錄與檢索速覽',
@@ -203,7 +203,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '過期時間（ISO 8601 帶時區），留空長期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有記憶的現行狀態、概要或中繼資料；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，單處修改優先使用 patch、多處分散小改優先使用 patches（按陣列順序串行原子生效，replace 傳 new_text="" 可刪除符合文字）以免整篇覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
+    '修改已有記憶的現行狀態、概要或中繼資料；寫入內容與變更說明統一使用{language}（專有名詞、程式碼、命令與識別碼保持原樣）；也適用於主對話中根據使用者糾偏收緊記憶適用範圍或修正前提，單處修改優先使用 patch、多處分散小改優先使用 patches（按陣列順序串行原子生效，replace 傳 new_text="" 可刪除符合文字）以免整篇覆蓋主體，正文與概要只寫現行狀態、不寫「不再/改用/已切換」等歷史過渡語，參照其他記憶預設寫裸 [[m-xxxxxx]]（讀取與介面會自動解析最新標題，勿複製標題到 |...，僅說明簡短語境時可寫 [[m-xxxxxx|語境]]），同步調整 envs/projects/disclosure 並一律在 change_summary 中記錄變更過程與原因',
   'agent.mcp.tool.update.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.update.expectedVersion': '預期版本號（樂觀鎖）',
   'agent.mcp.tool.update.title': '穩定短主題名（建議 ≤24 字），嚴禁寫入日期或變更日誌',
@@ -234,7 +234,7 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.delete.desc': '軟刪除一條記憶（移入資源回收筒，可在管理介面恢復）',
   'agent.mcp.tool.delete.id': '記憶短 ID（如 m-234abc）或精確標題',
   'agent.mcp.tool.delete.expectedVersion': '預期版本號',
-  'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（寫入版本歷史）',
+  'agent.mcp.tool.delete.changeSummary': '刪除或退場原因（使用{language}，寫入版本歷史）',
 
   'agent.mcp.tool.listCredentials.desc':
     '檢索或列出目前存取金鑰允許使用的託管憑證中繼資料（含 slug、名稱、網址、使用者名稱、標籤、欄位名稱與允許場域，絕不回傳機密值）。單次建議只傳 url 或 query 之一；未命中時可空參全列兜底',
@@ -244,9 +244,9 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': '最多回傳條數，預設 50，上限 200',
 
   'agent.mcp.tool.saveCredentials.desc':
-    '加密儲存或更新一條託管憑證。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at，傳入 secret 會寫入該憑證的預設欄位（見清單「預設欄位」），若僅改非預設欄位（如 database 的 password、ssh 的 passphrase）或中繼資料請省略 secret 改傳 fields',
+    '加密儲存或更新一條託管憑證。名稱與用途說明統一使用{language}（專有名詞、網址、帳號與識別碼保持原樣）。使用者發來或部署產生的帳密/權杖應直接呼叫此工具入庫，排查中偶遇 .env 等既有秘密待任務尾聲詢問後再存；回覆僅一句告知且絕不複述明文。新建遇同 slug 或同可見 (host, username) 會回傳 409 與既有非密摘要；更新既有項目時須傳 slug 與 expected_updated_at，傳入 secret 會寫入該憑證的預設欄位（見清單「預設欄位」），若僅改非預設欄位（如 database 的 password、ssh 的 passphrase）或中繼資料請省略 secret 改傳 fields',
   'agent.mcp.tool.saveCredentials.label':
-    '憑證顯示名稱（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
+    '憑證顯示名稱，使用{language}（如「家庭 NAS 管理員」「GitHub 發佈權杖」）',
   'agent.mcp.tool.saveCredentials.url':
     '選填：服務登入網址、介面位址或主機:連接埠（多條換行分隔，自動標為明文索引；嚴禁帶嵌入式口令或含密碼的 DSN）',
   'agent.mcp.tool.saveCredentials.username': '選填：登入使用者名稱或帳號（自動標為明文索引）',
@@ -254,7 +254,7 @@ export const zhTWAgentMcpMessages = {
     '主秘密值（新建必填、更新選填；更新時寫入該憑證的預設欄位，僅改其他欄位時請省略）',
   'agent.mcp.tool.saveCredentials.fields':
     '選填：附加鍵值對欄位（host/port/database 預設明文，其餘預設機密；更新省略 secret 時可直接修改指定欄位）',
-  'agent.mcp.tool.saveCredentials.description': '選填：補充用途說明',
+  'agent.mcp.tool.saveCredentials.description': '選填：補充用途說明（使用{language}）',
   'agent.mcp.tool.saveCredentials.realms': '選填：適用場域清單（不傳時沿用金鑰預設場域）',
   'agent.mcp.tool.saveCredentials.tags': '選填：檢索標籤清單',
   'agent.mcp.tool.saveCredentials.slug': '選填：指定憑證識別碼（新建省略時自動產生；更新時必填）',
@@ -266,5 +266,6 @@ export const zhTWAgentMcpMessages = {
   'agent.mcp.tool.revealCredentials.slug': '目標憑證識別碼（來自 kioku_list_credentials）',
   'agent.mcp.tool.revealCredentials.fields':
     '選填：要讀取的欄位名稱陣列（最多 8 個；省略則僅讀預設主欄位）',
-  'agent.mcp.tool.revealCredentials.purpose': '必填：本次讀取用途的簡短說明（寫入安全稽核日誌）',
+  'agent.mcp.tool.revealCredentials.purpose':
+    '必填：本次讀取用途的簡短說明（使用{language}，寫入安全稽核日誌）',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>

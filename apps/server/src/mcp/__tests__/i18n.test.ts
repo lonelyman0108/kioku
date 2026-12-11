@@ -61,6 +61,7 @@ async function callMcp(
     db?: Db
     entries?: Partial<EntryService>
     credentials?: Partial<CredentialService>
+    contentLocale?: Locale
   } = {},
 ) {
   const req = new Request('http://127.0.0.1/v1/mcp', {
@@ -78,6 +79,7 @@ async function callMcp(
     (options.credentials ?? {}) as CredentialService,
     req,
     locale,
+    options.contentLocale ? { contentLocale: options.contentLocale } : {},
   )
   const text = await res.text()
   const jsonText = text.startsWith('event:')
@@ -214,6 +216,54 @@ describe('MCP 三语本地化支持', () => {
       expect(en).not.toBe(cn)
       expect(tw).not.toBe(en)
       expect(tw).not.toBe(cn)
+    }
+
+    // contentLocale 独立于请求 locale：英文工具说明可约束写入内容使用服务默认语言（如 Simplified Chinese）
+    const enInitForCn = await callMcp(
+      'initialize',
+      {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'test-client', version: '1.0.0' },
+      },
+      'en',
+      { contentLocale: 'zh-CN' },
+    )
+    expect((enInitForCn.body.result as { instructions?: string }).instructions).toContain(
+      'Simplified Chinese',
+    )
+    const enToolsForCn = await callMcp('tools/list', {}, 'en', { contentLocale: 'zh-CN' })
+    const toolsList = (
+      enToolsForCn.body.result as {
+        tools: Array<{
+          name: string
+          description?: string
+          inputSchema?: { properties?: Record<string, { description?: string }> }
+        }>
+      }
+    ).tools
+    const saveCredTool = toolsList.find((item) => item.name === 'kioku_save_credential')
+    const revealCredTool = toolsList.find((item) => item.name === 'kioku_reveal_credential')
+    const createTool = toolsList.find((item) => item.name === 'kioku_create')
+    const updateTool = toolsList.find((item) => item.name === 'kioku_update')
+    const deleteTool = toolsList.find((item) => item.name === 'kioku_delete')
+    expect(saveCredTool?.description).toContain('Write label and description in Simplified Chinese')
+    expect(saveCredTool?.inputSchema?.properties?.label?.description).toContain(
+      'Simplified Chinese',
+    )
+    expect(saveCredTool?.inputSchema?.properties?.description?.description).toContain(
+      'Simplified Chinese',
+    )
+    expect(revealCredTool?.inputSchema?.properties?.purpose?.description).toContain(
+      'Simplified Chinese',
+    )
+    expect(createTool?.description).toContain('in Simplified Chinese')
+    expect(updateTool?.description).toContain('in Simplified Chinese')
+    expect(deleteTool?.inputSchema?.properties?.change_summary?.description).toContain(
+      'Simplified Chinese',
+    )
+    for (const tool of [saveCredTool, revealCredTool, createTool, updateTool, deleteTool]) {
+      expect(tool?.description).not.toMatch(/[\u4e00-\u9fff]/)
     }
   })
 

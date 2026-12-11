@@ -1,12 +1,16 @@
 import type { zhCNAgentRecallMessages } from '../../zh-CN/agent/recall'
 
 export const enAgentRecallMessages = {
+  'agent.locale.zhCN': 'Simplified Chinese',
+  'agent.locale.zhTW': 'Traditional Chinese',
+  'agent.locale.en': 'English',
+
   'agent.recall.guidanceBase': [
     'Kioku is long-term memory: session context fades, Kioku persists.',
     '- Search proactively: use kioku_search/kioku_browse for past decisions, conventions, or preferences; <recall> and indexes are leads only—call kioku_get before citing (use view="outline" then section for long entries).',
   ].join('\n'),
   'agent.recall.guidanceWrite': [
-    '- Record with clear boundaries: save cross-session preferences, corrections, or pitfalls right away via kioku_create/kioku_update; keep current state only without transition phrasing (no "no longer / switched to"), and state host and preconditions for machine-specific setups instead of generalizing globally.',
+    '- Record with clear boundaries: save cross-session preferences, corrections, or pitfalls right away via kioku_create/kioku_update; write memories and credentials in {language}; keep current state only without transition phrasing (no "no longer / switched to"), and state host and preconditions for machine-specific setups instead of generalizing globally.',
     '- Correct in conversation: when a memory is wrong or too broad, call kioku_get then kioku_update (prefer patch) and record change history only in change_summary; use kioku_history for past versions.',
     '- Wiki links: link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically); never copy titles into |...—use [[m-xxxxxx|context]] only for brief context.',
   ].join('\n'),

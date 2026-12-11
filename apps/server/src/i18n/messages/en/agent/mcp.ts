@@ -196,7 +196,7 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': 'Maximum number of items to return',
 
   'agent.mcp.tool.create.desc':
-    'Create a flat long-term memory; keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context); for service accounts record only host, port, role, and credential slug—never plaintext secrets or passwords',
+    'Create a flat long-term memory; write title, summary, content, and change_summary in {language} (keep proper nouns, code, commands, and identifiers as-is); keep titles short and stable without dates or changelogs, write only current state and lasting rationale without changelogs or transition phrasing, state the host and preconditions for machine-specific setups to avoid over-generalizing, link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context); for service accounts record only host, port, role, and credential slug—never plaintext secrets or passwords',
   'agent.mcp.tool.create.title':
     'Short stable topic title (recommended <=24 chars, max 80 chars); never include dates or changelogs',
   'agent.mcp.tool.create.summary':
@@ -223,7 +223,7 @@ export const enAgentMcpMessages = {
     'Expiration timestamp (ISO 8601 with timezone); omit for no expiry',
 
   'agent.mcp.tool.update.desc':
-    'Update an existing memory current state, summary, or metadata; also used during conversation to tighten scope or fix preconditions upon user correction; prefer patch for a single local edit or patches for multiple scattered edits (applied sequentially and atomically in array order; pass new_text="" on replace to delete matched text) over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
+    'Update an existing memory current state, summary, or metadata; write updated text and change_summary in {language} (keep proper nouns, code, commands, and identifiers as-is); also used during conversation to tighten scope or fix preconditions upon user correction; prefer patch for a single local edit or patches for multiple scattered edits (applied sequentially and atomically in array order; pass new_text="" on replace to delete matched text) over full content replacement, keep content and summary strictly to current state without historical transition phrasing (such as "no longer / switched to / replaced with"), link other memories with bare [[m-xxxxxx]] by default (readers and UI resolve current titles automatically; never copy titles into |..., use [[m-xxxxxx|context]] only for brief context), adjust envs/projects/disclosure together, and record what changed and why in change_summary',
   'agent.mcp.tool.update.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.update.expectedVersion': 'Expected version number (optimistic lock)',
   'agent.mcp.tool.update.title':
@@ -256,7 +256,8 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.delete.desc': 'Soft-delete a memory (moves to trash; recoverable in console)',
   'agent.mcp.tool.delete.id': 'Memory short ID (e.g. m-234abc) or exact title',
   'agent.mcp.tool.delete.expectedVersion': 'Expected version number',
-  'agent.mcp.tool.delete.changeSummary': 'Reason for deletion or retirement (recorded in history)',
+  'agent.mcp.tool.delete.changeSummary':
+    'Reason for deletion or retirement (in {language}; recorded in history)',
 
   'agent.mcp.tool.listCredentials.desc':
     'Search or list managed credential metadata accessible to this access key (slug, label, URLs, username, tags, field names, allowed realms; never returns secret values). Prefer passing only url or query; fall back to no arguments to scan the full catalog',
@@ -267,9 +268,9 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': 'Max items to return (default 50, max 200)',
 
   'agent.mcp.tool.saveCredentials.desc':
-    'Save or update an encrypted managed credential. Call this directly for user-provided or newly deployed secrets (for incidental .env/config secrets seen during troubleshooting, ask once before saving), confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential (secret writes to its existing default field; omit secret and pass fields to update only non-default fields like password on database or passphrase on ssh, or metadata)',
+    'Save or update an encrypted managed credential. Write label and description in {language} (keep proper nouns, URLs, usernames, slugs, and identifiers as-is). Call this directly for user-provided or newly deployed secrets (for incidental .env/config secrets seen during troubleshooting, ask once before saving), confirming briefly without echoing plaintext. Returns 409 with a non-secret summary if slug or a visible (host, username) collides; pass slug and expected_updated_at to update an existing credential (secret writes to its existing default field; omit secret and pass fields to update only non-default fields like password on database or passphrase on ssh, or metadata)',
   'agent.mcp.tool.saveCredentials.label':
-    'Display name (e.g. "Home NAS Admin", "GitHub Release Token")',
+    'Display name in {language} (e.g. "Home NAS Admin", "GitHub Release Token")',
   'agent.mcp.tool.saveCredentials.url':
     'Optional login URL, endpoint, or host:port (newline-separated for multiple; indexed as plain; never include embedded credentials or password-bearing DSNs)',
   'agent.mcp.tool.saveCredentials.username':
@@ -278,7 +279,7 @@ export const enAgentMcpMessages = {
     'Primary secret value (required on create, optional on update; on update writes to the credential default field—omit when updating other fields via fields)',
   'agent.mcp.tool.saveCredentials.fields':
     'Optional extra key-value fields (host/port/database are plain metadata by default, others secret; on update with secret omitted, updates specified fields directly)',
-  'agent.mcp.tool.saveCredentials.description': 'Optional usage description',
+  'agent.mcp.tool.saveCredentials.description': 'Optional usage description (in {language})',
   'agent.mcp.tool.saveCredentials.realms':
     'Optional allowed realms (defaults to key scope when omitted)',
   'agent.mcp.tool.saveCredentials.tags': 'Optional tags for discovery',
@@ -293,5 +294,5 @@ export const enAgentMcpMessages = {
   'agent.mcp.tool.revealCredentials.fields':
     'Optional field names to reveal (max 8; defaults to the primary field when omitted)',
   'agent.mcp.tool.revealCredentials.purpose':
-    'Required brief reason for revealing this credential (recorded in audit logs)',
+    'Required brief reason for revealing this credential (in {language}; recorded in audit logs)',
 } as const satisfies Record<keyof typeof zhCNAgentMcpMessages, string>
