@@ -77,9 +77,9 @@ export const enCredentialsMessages = {
   'credentials.accessKeys.colRealms': 'Allowed realms',
   'credentials.accessKeys.colPermission': 'Permission',
   'credentials.accessKeys.empty':
-    'No access keys can resolve this credential. Enable "Resolve managed credentials" on matching keys in Settings.',
-  'credentials.accessKeys.capResolveOnly': 'Resolve only',
-  'credentials.accessKeys.capReveal': 'Resolve & reveal',
+    'No access keys can inject this credential. Enable "Allow credential injection" on matching keys in Settings.',
+  'credentials.accessKeys.capResolveOnly': 'Inject only',
+  'credentials.accessKeys.capReveal': 'Inject & read plaintext',
 
   'credentials.scope.heading': 'Allowed realms',
   'credentials.scope.policyLabel': 'Allowed realms policy',
@@ -88,25 +88,24 @@ export const enCredentialsMessages = {
   'credentials.scope.inlineScoped': 'Scoped: {realms}',
   'credentials.scope.adjustTitle': 'Adjust allowed realms',
   'credentials.scope.scopedDesc':
-    'Only access keys overlapping the selected realms with credential resolution enabled can resolve this.',
+    'Only access keys overlapping the selected realms with credential injection enabled can use this.',
   'credentials.scope.unscopedDesc':
-    'Only unrestricted access keys with credential resolution enabled can resolve this.',
+    'Only unrestricted access keys with credential injection enabled can use this.',
   'credentials.scope.selectRealmsLabel': 'Select allowed realms',
   'credentials.scope.addRealmPlaceholder': 'Add realm',
   'credentials.scope.customRealmAria': 'Custom allowed realm',
   'credentials.scope.selectAtLeastOne': 'Select at least one realm, or switch to "Unrestricted".',
-  'credentials.scope.matchedKeysOne':
-    'With this setting, 1 access key can resolve this credential.',
+  'credentials.scope.matchedKeysOne': 'With this setting, 1 access key can inject this credential.',
   'credentials.scope.matchedKeysMany':
-    'With this setting, {count} access keys can resolve this credential.',
+    'With this setting, {count} access keys can inject this credential.',
   'credentials.scope.saveRealms': 'Save realms',
   'credentials.scope.selectedRealmsPlaceholder': 'the selected realms',
   'credentials.scope.formScopedHintOne':
-    'After saving, 1 access key permitted for {realms} can resolve this credential.',
+    'After saving, 1 access key permitted for {realms} can inject this credential.',
   'credentials.scope.formScopedHintMany':
-    'After saving, {count} access keys permitted for {realms} can resolve this credential.',
+    'After saving, {count} access keys permitted for {realms} can inject this credential.',
   'credentials.scope.formUnscopedHint':
-    'After saving, only unrestricted access keys with credential resolution enabled can resolve this credential (currently {count}).',
+    'After saving, only unrestricted access keys with credential injection enabled can inject this credential (currently {count}).',
 
   'credentials.read.plainHeading': 'Access details',
   'credentials.read.urlLabel': 'URL',

@@ -693,7 +693,7 @@ export function countTextLines(value: string): number {
   return value ? value.split(/\r?\n/).length : 0
 }
 
-// 与服务端 access/scope.ts 保持一致的失败即拒绝判定，用于实时统计有权解析凭据的访问密钥数量
+// 与服务端 access/scope.ts 保持一致的失败即拒绝判定，用于实时统计有权注入凭据的访问密钥数量
 export function canKeyAccessCredential(
   key: Pick<ApiKeyView, 'canResolveCredentials' | 'allowedRealms' | 'revokedAt'>,
   cred: { allowedRealms: readonly string[] | null },

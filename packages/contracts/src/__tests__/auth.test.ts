@@ -27,10 +27,10 @@ describe('访问密钥与设备授权凭据权限组合校验', () => {
     expect(createRes.success).toBe(false)
     if (!createRes.success) {
       const msg = createRes.error.issues[0]!.message
-      expect(msg).toBe('开启直读明文前须先允许解析托管凭据')
-      expect(localizeContractMessage(msg, 'zh-TW')).toBe('開啟直讀明文前須先允許解析託管憑證')
+      expect(msg).toBe('开启凭据明文读取前须先允许凭据注入')
+      expect(localizeContractMessage(msg, 'zh-TW')).toBe('開啟憑證明文讀取前須先允許憑證注入')
       expect(localizeContractMessage(msg, 'en')).toBe(
-        'Allow resolving managed credentials before enabling direct plaintext reveal',
+        'Allow credential injection before enabling plaintext credential reading',
       )
     }
 

@@ -73,9 +73,9 @@ export const zhCNCredentialsMessages = {
   'credentials.accessKeys.colRealms': '允许场域',
   'credentials.accessKeys.colPermission': '凭据权限',
   'credentials.accessKeys.empty':
-    '暂无访问密钥有权解析此凭据。可在设置中为对应场域的访问密钥开启「允许解析托管凭据」。',
-  'credentials.accessKeys.capResolveOnly': '仅解析',
-  'credentials.accessKeys.capReveal': '解析与直读',
+    '暂无访问密钥有权注入此凭据。可在设置中为对应场域的访问密钥开启「允许凭据注入」。',
+  'credentials.accessKeys.capResolveOnly': '仅注入',
+  'credentials.accessKeys.capReveal': '注入与读取明文',
 
   'credentials.scope.heading': '允许场域',
   'credentials.scope.policyLabel': '允许场域策略',
@@ -83,22 +83,22 @@ export const zhCNCredentialsMessages = {
   'credentials.scope.statusScoped': '已限定场域',
   'credentials.scope.inlineScoped': '限定场域：{realms}',
   'credentials.scope.adjustTitle': '调整允许场域',
-  'credentials.scope.scopedDesc': '仅与所选场域有交集且开启凭据解析权限的访问密钥可用。',
-  'credentials.scope.unscopedDesc': '仅未限定场域且开启凭据解析权限的访问密钥可用。',
+  'credentials.scope.scopedDesc': '仅与所选场域有交集且开启凭据注入权限的访问密钥可用。',
+  'credentials.scope.unscopedDesc': '仅未限定场域且开启凭据注入权限的访问密钥可用。',
   'credentials.scope.selectRealmsLabel': '选择允许访问的场域',
   'credentials.scope.addRealmPlaceholder': '添加场域',
   'credentials.scope.customRealmAria': '自定义允许场域',
   'credentials.scope.selectAtLeastOne': '请至少选择一个场域，或切换为「不限场域」。',
-  'credentials.scope.matchedKeysOne': '当前配置下，共有 1 个访问密钥有权解析此凭据。',
-  'credentials.scope.matchedKeysMany': '当前配置下，共有 {count} 个访问密钥有权解析此凭据。',
+  'credentials.scope.matchedKeysOne': '当前配置下，共有 1 个访问密钥有权注入此凭据。',
+  'credentials.scope.matchedKeysMany': '当前配置下，共有 {count} 个访问密钥有权注入此凭据。',
   'credentials.scope.saveRealms': '保存场域',
   'credentials.scope.selectedRealmsPlaceholder': '所选场域',
   'credentials.scope.formScopedHintOne':
-    '保存后，允许访问 {realms} 的 1 个访问密钥有权解析此凭据。',
+    '保存后，允许访问 {realms} 的 1 个访问密钥有权注入此凭据。',
   'credentials.scope.formScopedHintMany':
-    '保存后，允许访问 {realms} 的 {count} 个访问密钥有权解析此凭据。',
+    '保存后，允许访问 {realms} 的 {count} 个访问密钥有权注入此凭据。',
   'credentials.scope.formUnscopedHint':
-    '保存后，仅未限定场域且开启凭据解析权限的访问密钥有权解析此凭据（当前 {count} 个）。',
+    '保存后，仅未限定场域且开启凭据注入权限的访问密钥有权注入此凭据（当前 {count} 个）。',
 
   'credentials.read.plainHeading': '连接信息',
   'credentials.read.urlLabel': '网址',

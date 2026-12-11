@@ -155,7 +155,7 @@ export const DeviceGrantApproveRequest = z
       ctx.addIssue({
         code: 'custom',
         path: ['canRevealCredentials'],
-        message: '开启直读明文前须先允许解析托管凭据',
+        message: '开启凭据明文读取前须先允许凭据注入',
       })
     }
   })

@@ -207,9 +207,9 @@ const EXACT_CONTRACT_MESSAGES: Readonly<Record<string, LocalizedTuple>> = {
     'Duplicate credential identifier and field',
   ],
   '确认码是 8 个字母': ['確認碼為 8 個字母', 'Confirmation code must be 8 letters'],
-  开启直读明文前须先允许解析托管凭据: [
-    '開啟直讀明文前須先允許解析託管憑證',
-    'Allow resolving managed credentials before enabling direct plaintext reveal',
+  开启凭据明文读取前须先允许凭据注入: [
+    '開啟憑證明文讀取前須先允許憑證注入',
+    'Allow credential injection before enabling plaintext credential reading',
   ],
   不能包含控制字符: ['不可包含控制字元', 'Cannot contain control characters'],
   'runtimeFamily 与 platforms 二选一': [

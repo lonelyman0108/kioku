@@ -4,7 +4,7 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.title': '終端機與金鑰',
   'settings.keys.statusActiveOne': '{count} 個有效存取金鑰',
   'settings.keys.statusActive': '{count} 個有效存取金鑰',
-  'settings.keys.statusCredential': '{count} 個允許解析憑證',
+  'settings.keys.statusCredential': '{count} 個允許憑證注入',
   'settings.keys.statusRevoked': '{count} 個已撤銷',
   'settings.keys.issueAction': '簽發存取金鑰',
   'settings.keys.browserAuthorize': '瀏覽器授權',
@@ -35,8 +35,8 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.focusTag': '聚焦：{realm}',
   'settings.keys.permReadWrite': '讀寫',
   'settings.keys.permReadOnly': '唯讀',
-  'settings.keys.permResolveCredentials': '解析憑證',
-  'settings.keys.permRevealCredentials': '解析與直讀憑證',
+  'settings.keys.permResolveCredentials': '僅憑證注入',
+  'settings.keys.permRevealCredentials': '注入與讀取明文',
   'settings.keys.neverUsed': '尚未使用',
   'settings.keys.editAction': '編輯',
   'settings.keys.rotateAction': '輪換',
@@ -99,7 +99,7 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.modal.scopedEmptyHelp':
     '未勾選具體場域時等效於「僅通用記憶」，僅可存取未限定場域的通用記憶。',
   'settings.keys.modal.genericHelp':
-    '僅可存取未限定場域的通用記憶；託管憑證解析須限定具體場域或選擇不限場域。',
+    '僅可存取未限定場域的通用記憶；憑證注入須限定具體場域或選擇不限場域。',
   'settings.keys.modal.focusRealmsLabel': '啟動預設場域（選填）',
   'settings.keys.modal.customFocusPlaceholder': '新增預設場域',
   'settings.keys.modal.customFocusAria': '自訂啟動預設場域',
@@ -111,16 +111,16 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.modal.canWriteLabel': '允許寫入記憶',
   'settings.keys.modal.canWriteHelp':
     '關閉後僅可檢索記憶，不寫入新記憶，也不自動記錄工作階段摘要。',
-  'settings.keys.modal.canResolveCredsLabel': '允許解析託管憑證',
+  'settings.keys.modal.canResolveCredsLabel': '允許憑證注入',
   'settings.keys.modal.canResolveCredsHelpBefore': '開啟後可透過',
   'settings.keys.modal.canResolveCredsHelpAfter':
-    '解析允許場域內的託管憑證，並開放助手查詢憑證目錄（開啟寫入權限時可儲存憑證）。',
+    '將允許場域內的託管憑證注入命令環境，並開放助手查詢憑證目錄（開啟寫入權限時可儲存憑證）。',
   'settings.keys.modal.credGenericLocked':
-    '目前為「僅通用記憶」，憑證解析與明文直讀已自動關閉；如需存取憑證，請選擇「不限場域」或限定具體場域。',
-  'settings.keys.modal.canRevealCredsLabel': '允許助手直讀憑證明文',
+    '目前為「僅通用記憶」，憑證注入與明文讀取已自動關閉；如需存取憑證，請選擇「不限場域」或限定具體場域。',
+  'settings.keys.modal.canRevealCredsLabel': '允許讀取憑證明文',
   'settings.keys.modal.canRevealCredsHelp':
     '開啟後，助手可依需求請求單條憑證的指定欄位明文（每次附用途記錄稽核），用於網頁登入或互動驗證。僅建議授予個人主力終端，群聊或外部機器人請保持關閉。',
-  'settings.keys.modal.canRevealNeedsResolve': '須先開啟「允許解析託管憑證」後方可啟用。',
+  'settings.keys.modal.canRevealNeedsResolve': '須先開啟「允許憑證注入」後方可啟用。',
   'settings.keys.modal.credMatchBefore': '依目前場域邊界，符合',
   'settings.keys.modal.credMatchAfterOne': '條託管憑證',
   'settings.keys.modal.credMatchAfter': '條託管憑證',
