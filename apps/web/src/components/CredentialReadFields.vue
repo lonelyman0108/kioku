@@ -168,7 +168,7 @@ async function copyPlainText(value: string) {
         <div class="kv-label-col">
           <span class="kv-label-top">
             <UIcon
-              :name="field.secret === false ? icons.unlock : icons.lock"
+              :name="field.secret === false ? icons.plainField : icons.secretField"
               class="k-icon-13 k-icon-muted"
               :title="
                 field.secret === false ? ct('read.plainIconTitle') : ct('read.secretIconTitle')

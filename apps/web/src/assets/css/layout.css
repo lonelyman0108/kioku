@@ -250,13 +250,16 @@
   }
 
   .k-pane-title {
-    flex: 1 1 16rem;
     min-width: 0;
     font-size: 22px;
     font-weight: 500;
     line-height: 1.35;
     color: var(--ui-text-highlighted);
     overflow-wrap: anywhere;
+  }
+
+  .k-pane-head-main > .k-pane-title {
+    flex: 1 1 16rem;
   }
 
   .k-pane-head-actions {

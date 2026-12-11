@@ -131,7 +131,7 @@ export const zhCNCredentialsMessages = {
   'credentials.form.nameLabel': '名称',
   'credentials.form.namePlaceholder': '例如：生产主库连接',
   'credentials.form.slugLabel': '标识',
-  'credentials.form.slugHelp': '用于命令行注入与接口定位，小写字母、数字和 ._-，创建后不可修改',
+  'credentials.form.slugHelp': '小写字母、数字和 ._-，创建后不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途说明',
   'credentials.form.descriptionHelp': '简述用途，便于检索和客户端识别，不含敏感值',

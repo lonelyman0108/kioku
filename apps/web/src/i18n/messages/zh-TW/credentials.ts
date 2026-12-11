@@ -133,7 +133,7 @@ export const zhTWCredentialsMessages = {
   'credentials.form.nameLabel': '名稱',
   'credentials.form.namePlaceholder': '例如：正式環境主資料庫連線',
   'credentials.form.slugLabel': '識別碼',
-  'credentials.form.slugHelp': '用於命令列注入與介面定位，小寫字母、數字與 ._-，建立後不可修改',
+  'credentials.form.slugHelp': '小寫字母、數字與 ._-，建立後不可修改',
   'credentials.form.slugPlaceholder': '例如：prod-pg-main',
   'credentials.form.descriptionLabel': '用途說明',
   'credentials.form.descriptionHelp': '簡述用途，便於檢索與用戶端識別，不含敏感值',

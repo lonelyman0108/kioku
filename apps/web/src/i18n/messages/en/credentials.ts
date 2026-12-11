@@ -141,8 +141,7 @@ export const enCredentialsMessages = {
   'credentials.form.nameLabel': 'Name',
   'credentials.form.namePlaceholder': 'e.g. Production primary DB',
   'credentials.form.slugLabel': 'Identifier',
-  'credentials.form.slugHelp':
-    'Used for CLI injection and API lookup. Lowercase letters, digits, and ._- only; immutable after creation.',
+  'credentials.form.slugHelp': 'Lowercase letters, digits, and ._- only; immutable after creation.',
   'credentials.form.slugPlaceholder': 'e.g. prod-pg-main',
   'credentials.form.descriptionLabel': 'Notes',
   'credentials.form.descriptionHelp':

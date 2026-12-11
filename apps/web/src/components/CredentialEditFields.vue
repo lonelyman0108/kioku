@@ -170,7 +170,7 @@ function secretToggleLabel(row: CredentialFormFieldRow): string {
           square
           color="neutral"
           variant="outline"
-          :icon="isRowSecret(row) ? icons.lock : icons.unlock"
+          :icon="isRowSecret(row) ? icons.secretField : icons.plainField"
           :aria-pressed="isRowSecret(row)"
           :aria-label="secretToggleLabel(row)"
           :title="secretToggleLabel(row)"

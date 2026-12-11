@@ -327,9 +327,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
 
     <header class="k-pane-head">
       <div class="k-pane-head-main">
-        <div class="k-pane-head-identity">
-          <h1 class="k-pane-title">{{ ct('action.newCredential') }}</h1>
-        </div>
+        <h1 class="k-pane-title">{{ ct('action.newCredential') }}</h1>
         <div class="k-pane-head-actions">
           <UButton
             size="sm"
@@ -408,7 +406,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
         </section>
 
         <section class="k-section" :aria-label="ct('form.fieldsHeading')">
-          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.lock">
+          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
             <template #hint>
               <span class="k-count">{{ fieldRows.length }}</span>
             </template>

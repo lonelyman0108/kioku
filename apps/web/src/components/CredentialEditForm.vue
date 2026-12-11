@@ -507,9 +507,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
 
     <header class="k-pane-head">
       <div class="k-pane-head-main">
-        <div class="k-pane-head-identity">
-          <h1 class="k-pane-title">{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
-        </div>
+        <h1 class="k-pane-title">{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
 
         <div class="k-pane-head-actions">
           <UButton
@@ -620,7 +618,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
         </section>
 
         <section class="k-section" :aria-label="ct('form.fieldsHeading')">
-          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.lock">
+          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
             <template #hint>
               <span class="k-count">{{ fieldRows.length }}</span>
             </template>
