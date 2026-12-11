@@ -99,6 +99,60 @@
     align-items: center;
     gap: 4px;
     max-width: 100%;
+    min-width: 0;
+  }
+
+  .k-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 100%;
+    max-width: var(--canvas-max);
+    margin-inline: auto;
+    min-width: 0;
+  }
+
+  .k-form-row-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .k-readonly-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 8px;
+    border: 1px dashed var(--ui-border-accented);
+    background: var(--ui-bg-muted);
+    color: var(--ui-text-muted);
+    font-size: 13px;
+    line-height: 1.4;
+    min-width: 0;
+  }
+
+  .k-readonly-field-lead {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  @container (max-width: 600px) {
+    .k-form-row-2 {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+  }
+
+  @media (max-width: 639.98px) {
+    .k-slug-add {
+      flex: 1 1 100%;
+    }
   }
 
   .k-secret-box {

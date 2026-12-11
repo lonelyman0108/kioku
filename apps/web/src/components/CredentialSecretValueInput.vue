@@ -20,12 +20,16 @@ const props = withDefaults(
     placeholder?: string
     inputAriaLabel: string
     unloaded?: boolean
+    canLoadUnloaded?: boolean
+    loadingUnloaded?: boolean
     size?: 'sm' | 'md'
   }>(),
   {
     placeholder: undefined,
     unloaded: false,
-    size: 'sm',
+    canLoadUnloaded: false,
+    loadingUnloaded: false,
+    size: 'md',
   },
 )
 
@@ -33,6 +37,7 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   'update:isMultiline': [value: boolean]
   'update:showPlain': [value: boolean]
+  requestLoad: []
   touch: []
   blur: []
 }>()
@@ -40,19 +45,22 @@ const emit = defineEmits<{
 const textareaCompRef = ref<{ textareaRef?: HTMLTextAreaElement } | null>(null)
 const maskBtnRef = ref<HTMLButtonElement | null>(null)
 
+const isUnloadedEmpty = computed(() => props.unloaded && !props.modelValue)
+const canTriggerLoad = computed(() => isUnloadedEmpty.value && props.canLoadUnloaded)
 const isMasked = computed(
   () => props.isMultiline && !props.showPlain && props.modelValue.length > 0,
 )
-const canToggleVisibility = computed(
-  () => !(props.unloaded && !props.modelValue) && !(props.isMultiline && !props.modelValue),
-)
-const visibilityTitle = computed(() =>
-  props.isMultiline && !props.modelValue
-    ? ct('form.multilineEmptyHideTitle')
-    : props.unloaded && !props.modelValue
-      ? ct('form.unloadedSecretRevealTitle')
-      : undefined,
-)
+const canToggleVisibility = computed(() => {
+  if (props.loadingUnloaded) return false
+  if (canTriggerLoad.value) return true
+  return !isUnloadedEmpty.value && !(props.isMultiline && !props.modelValue)
+})
+const visibilityTitle = computed(() => {
+  if (canTriggerLoad.value) return ct('form.loadFieldRevealTitle')
+  if (props.isMultiline && !props.modelValue) return ct('form.multilineEmptyHideTitle')
+  if (isUnloadedEmpty.value) return ct('form.unloadedSecretRevealTitle')
+  return undefined
+})
 const maskedMetaLabel = computed(() => {
   const lines = countTextLines(props.modelValue)
   return lines <= 1 ? ct('form.multilineMaskedMetaOne') : ct('form.multilineMaskedMeta', { lines })
@@ -68,6 +76,22 @@ async function hideMultiline() {
   emit('update:showPlain', false)
   await nextTick()
   maskBtnRef.value?.focus()
+}
+
+function onMultilineToggle() {
+  if (canTriggerLoad.value) {
+    emit('requestLoad')
+    return
+  }
+  void hideMultiline()
+}
+
+function onPasswordVisibleUpdate(next: boolean) {
+  if (canTriggerLoad.value) {
+    emit('requestLoad')
+    return
+  }
+  emit('update:showPlain', next)
 }
 
 function onValueUpdate(nextVal: string) {
@@ -107,7 +131,7 @@ async function onSinglelinePaste(event: ClipboardEvent) {
     :title="ct('action.show')"
     @click="revealMultiline"
   >
-    <span class="secret-val-mask" aria-hidden="true">••••••••••••</span>
+    <span class="k-secret-mask" aria-hidden="true">••••••••••••</span>
     <span class="edit-multiline-meta inline-flex items-center gap-1.5 tabular-nums">
       <span>{{ maskedMetaLabel }}</span>
       <UIcon :name="icons.reveal" class="k-icon-14" aria-hidden="true" />
@@ -121,6 +145,7 @@ async function onSinglelinePaste(event: ClipboardEvent) {
     <UTextarea
       ref="textareaCompRef"
       :model-value="modelValue"
+      :size="size"
       :rows="3"
       autoresize
       :maxrows="10"
@@ -138,12 +163,16 @@ async function onSinglelinePaste(event: ClipboardEvent) {
       type="button"
       class="k-password-toggle"
       :disabled="!canToggleVisibility"
-      :aria-pressed="canToggleVisibility ? showPlain : false"
-      :aria-label="ct('action.hide')"
+      :aria-pressed="canTriggerLoad ? false : canToggleVisibility ? showPlain : false"
+      :aria-label="canTriggerLoad ? ct('form.loadFieldRevealTitle') : ct('action.hide')"
       :title="visibilityTitle ?? ct('action.hide')"
-      @click="hideMultiline"
+      @click="onMultilineToggle"
     >
-      <UIcon :name="icons.hide" class="k-icon-14" aria-hidden="true" />
+      <UIcon
+        :name="loadingUnloaded ? icons.loader : canTriggerLoad ? icons.reveal : icons.hide"
+        :class="['k-icon-14', loadingUnloaded && 'animate-spin']"
+        aria-hidden="true"
+      />
     </button>
   </div>
 
@@ -156,28 +185,20 @@ async function onSinglelinePaste(event: ClipboardEvent) {
     :placeholder="placeholder"
     :aria-label="inputAriaLabel"
     :toggle-disabled="!canToggleVisibility"
+    :toggle-loading="loadingUnloaded"
     :toggle-title="visibilityTitle"
-    :show-label="ct('action.show')"
+    :show-label="canTriggerLoad ? ct('form.loadFieldRevealTitle') : ct('action.show')"
     :hide-label="ct('action.hide')"
     autocomplete="off"
     spellcheck="false"
     @paste="onSinglelinePaste"
     @update:model-value="onValueUpdate"
-    @update:visible="(v) => emit('update:showPlain', v)"
+    @update:visible="onPasswordVisibleUpdate"
     @blur="emit('blur')"
   />
 </template>
 
 <style scoped>
-.secret-val-mask {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  letter-spacing: 0.16em;
-  color: var(--ui-text-dimmed);
-  user-select: none;
-}
 .edit-multiline-mask {
   display: flex;
   align-items: center;

@@ -418,30 +418,51 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(small.visible.map((r) => r.realm)).toEqual(['r9', 'r2', 'r5', 'r1', 'r3'])
   })
 
-  it('CredentialIndexRail 展示全部凭据、标签分组、更多场域与未限定场域，不再展示 5 类模板树', async () => {
+  it('CredentialIndexRail 仅呈现多选标签与多选场域分组，无孤立顶部项且分组标题不附易歧义总计数', async () => {
     const known = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota']
     const items = [
       makeCred('gh', 'api', ['zeta'], ['cloud', 'api']),
       makeCred('empty-realm', 'secret', [], ['cloud']),
       makeCred('unscoped', 'login', null, ['ssh']),
     ]
-    const tagSlice = buildCredentialTagSlice(items, null, false)
+    const tagSlice = buildCredentialTagSlice(items, [], false)
     expect(tagSlice.all).toEqual([
       { tag: 'cloud', count: 2 },
       { tag: 'api', count: 1 },
       { tag: 'ssh', count: 1 },
     ])
 
+    // 超过 12 个标签时默认折叠为前 10 个，并保活全部已选冷门标签
+    const manyTagItems = Array.from({ length: 14 }, (_, i) =>
+      makeCred(`c-${i}`, 'secret', null, [`t-${String(i + 1).padStart(2, '0')}`]),
+    )
+    const foldedTags = buildCredentialTagSlice(manyTagItems, ['t-01', 't-13', 't-14'], false)
+    expect(foldedTags.canFold).toBe(true)
+    expect(foldedTags.visible).toHaveLength(10)
+    expect(foldedTags.visible.map((e) => e.tag)).toContain('t-01')
+    expect(foldedTags.visible.map((e) => e.tag)).toContain('t-13')
+    expect(foldedTags.visible.map((e) => e.tag)).toContain('t-14')
+    expect(foldedTags.hiddenCount).toBe(4)
+
+    // 多选折叠态冷门场域均保活
+    const foldedRealms = buildCredentialRealmSlice(items, known, ['theta', 'iota'], false)
+    expect(foldedRealms.visible.map((e) => e.realm)).toContain('theta')
+    expect(foldedRealms.visible.map((e) => e.realm)).toContain('iota')
+
     const html = await renderComponent(CredentialIndexRail, {
-      tagFilter: null,
-      realmFilter: CREDENTIAL_REALM_ALL,
+      tagFilters: ['cloud', 'ssh'],
+      realmFilters: [],
       items,
       knownRealms: known,
     })
 
-    expect(html).toContain('全部凭据')
+    expect(html).not.toContain('全部凭据')
+    expect(html).not.toContain('清空筛选')
     expect(html).toContain('标签')
-    expect(html).toContain('cloud')
+    expect(html).toContain('tag-chip-cloud')
+    expect(html).toContain('k-chip')
+    expect(html).toContain('#cloud')
+    expect(html).toContain('#ssh')
     expect(html).not.toContain('k-tree-branch')
     expect(html).not.toContain('账号与密码')
     expect(html).toContain('更多场域（3）')
@@ -449,21 +470,18 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(html).toContain('未限定场域')
     expect(html).not.toContain('仅无场域')
     expect(html).not.toContain('全部场域')
+    // 分组标题本身不再展示右侧总计数，避免与下方每项凭据数混淆
+    expect(html).not.toMatch(/k-rail-section-title[\s\S]{0,80}k-count/)
 
-    const activeEmptyHtml = await renderComponent(CredentialIndexRail, {
-      realmFilter: CREDENTIAL_REALM_EMPTY,
+    const multiRealmHtml = await renderComponent(CredentialIndexRail, {
+      tagFilters: [],
+      realmFilters: [CREDENTIAL_REALM_EMPTY, CREDENTIAL_REALM_UNSCOPED],
       items,
       knownRealms: ['work'],
     })
-    expect(activeEmptyHtml).toContain('未限定场域')
-    expect(activeEmptyHtml).toContain('is-active')
-
-    const unscopedHtml = await renderComponent(CredentialIndexRail, {
-      realmFilter: CREDENTIAL_REALM_UNSCOPED,
-      items,
-      knownRealms: ['work'],
-    })
-    expect(unscopedHtml).toContain('不限场域')
+    expect(multiRealmHtml).toContain('未限定场域')
+    expect(multiRealmHtml).toContain('不限场域')
+    expect(multiRealmHtml.match(/aria-pressed="true"/g)?.length ?? 0).toBe(2)
   })
 })
 

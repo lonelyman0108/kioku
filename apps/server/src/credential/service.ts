@@ -852,7 +852,7 @@ export class CredentialService {
     return removed
   }
 
-  // 受控解密：field 仅返回单字段，缺省或 scope='all' 返回全量
+  // 受控解密：field 仅返回单字段，scope='plain' 仅返回 secret=false 明文字段，缺省或 scope='all' 返回全量
   async reveal(
     id: string,
     request: RevealCredentialRequest = {},
@@ -874,6 +874,19 @@ export class CredentialService {
       return {
         field: request.field,
         value: payload.fields[request.field]!,
+      }
+    }
+
+    if (request.scope === 'plain') {
+      const plainFields: Record<string, string> = {}
+      for (const meta of row.fieldMeta) {
+        if (meta.secret === false && Object.hasOwn(payload.fields, meta.name)) {
+          plainFields[meta.name] = payload.fields[meta.name]!
+        }
+      }
+      onMeta?.({ slug: row.slug })
+      return {
+        fields: plainFields,
       }
     }
 

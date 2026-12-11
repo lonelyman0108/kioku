@@ -9,20 +9,25 @@ import { icons } from '../icons'
 import { queryClient } from '../query'
 import AuditEventList from './AuditEventList.vue'
 
-const props = defineProps<{
-  slug: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    slug: string
+    compact?: boolean
+    limit?: number
+  }>(),
+  { compact: false, limit: 20 },
+)
 
 // 显式传入全局 queryClient，保证无 VueQueryPlugin 的 SSR 单测环境同样安全
 const auditQuery = useInfiniteQuery(
   {
-    queryKey: computed(() => ['audit-logs', 'credential', props.slug] as const),
+    queryKey: computed(() => ['audit-logs', 'credential', props.slug, props.limit] as const),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ queryKey: [, , slug], pageParam }) =>
+    queryFn: ({ queryKey: [, , slug, limit], pageParam }) =>
       api.auditLogs({
         targetType: 'credential',
         targetId: slug,
-        limit: 10,
+        limit,
         ...(pageParam ? { cursor: pageParam } : {}),
       }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
@@ -60,7 +65,7 @@ const errorQueries = computed(() => resolveAuditErrorQueries(auditQuery, items.v
       :next-page-error-query="errorQueries.nextPageErrorQuery"
       :empty-text="t('settings.audit.credentialEmpty')"
       :list-aria-label="t('settings.audit.credentialTitle')"
-      compact
+      :compact="compact"
       hide-target
       @load-more="!auditQuery.isFetching.value && auditQuery.fetchNextPage()"
     />
@@ -71,7 +76,7 @@ const errorQueries = computed(() => resolveAuditErrorQueries(auditQuery, items.v
 .cred-audit-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .cred-audit-toolbar {

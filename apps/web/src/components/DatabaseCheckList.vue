@@ -38,12 +38,16 @@ const VERDICT_CLASSES: Record<CheckVerdict, string> = {
 
 <style scoped>
 .checks {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) max-content;
+  column-gap: 12px;
   margin-top: 4px;
 }
 .checks li {
   display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
-  gap: 2px 12px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: 2px;
   align-items: center;
   padding: 6px 0;
   border-bottom: 1px solid var(--ui-border);
@@ -59,6 +63,7 @@ const VERDICT_CLASSES: Record<CheckVerdict, string> = {
 .check-verdict {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   font-size: 13px;
 }
@@ -68,8 +73,8 @@ const VERDICT_CLASSES: Record<CheckVerdict, string> = {
   font-size: 13px;
 }
 @media (max-width: 767.98px) {
-  .checks li {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .checks {
+    grid-template-columns: minmax(0, 1fr) max-content;
   }
   .check-label {
     grid-column: 1 / -1;

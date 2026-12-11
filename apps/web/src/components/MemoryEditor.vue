@@ -1510,7 +1510,7 @@ defineExpose({
                 <template #content>
                   <div class="k-popover">
                     <div class="k-popover-head">
-                      <span class="pin-popover-title">
+                      <span class="k-popover-title">
                         <UIcon
                           :name="icons.pin"
                           class="k-icon-14 k-icon-muted"
@@ -1525,7 +1525,7 @@ defineExpose({
 
                     <div class="k-popover-body">
                       <div
-                        class="pin-mode-list"
+                        class="k-mode-list"
                         role="radiogroup"
                         :aria-label="t('memories.create.bootModeAria')"
                       >
@@ -1543,8 +1543,8 @@ defineExpose({
                           @click="pinDraft.bootMode = modeOpt"
                           @keydown="onPinModeKeydown($event, modeOpt)"
                         >
-                          <span class="pin-mode-head">
-                            <span class="pin-mode-name">
+                          <span class="k-mode-card-head">
+                            <span class="k-mode-card-name">
                               <UIcon
                                 :name="bootModeIcons[modeOpt]"
                                 class="k-icon-14"
@@ -1559,7 +1559,7 @@ defineExpose({
                               aria-hidden="true"
                             />
                           </span>
-                          <span class="pin-mode-desc">{{ bootModeDescriptions[modeOpt] }}</span>
+                          <span class="k-mode-card-desc">{{ bootModeDescriptions[modeOpt] }}</span>
                         </button>
                       </div>
 
@@ -1710,7 +1710,7 @@ defineExpose({
                 <template #content>
                   <div class="k-popover">
                     <div class="k-popover-head">
-                      <span class="pin-popover-title">
+                      <span class="k-popover-title">
                         <UIcon
                           :name="icons.sliders"
                           class="k-icon-14 k-icon-muted"
@@ -2358,7 +2358,7 @@ defineExpose({
                 class="k-callout summary-block"
                 :aria-label="te('fieldSummary')"
               >
-                <span class="summary-label">
+                <span class="k-callout-label">
                   <UIcon :name="icons.summary" class="k-icon-13" aria-hidden="true" />
                   <span>{{ te('fieldSummary') }}</span>
                 </span>
@@ -2588,39 +2588,6 @@ defineExpose({
 }
 .rail-swatch.dashed {
   background: repeating-linear-gradient(to bottom, var(--ui-info) 0 3px, transparent 3px 6px);
-}
-.pin-popover-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.pin-mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.pin-mode-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pin-mode-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.pin-mode-desc {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.k-mode-card.is-active .pin-mode-desc {
-  color: var(--ui-on-selected-muted);
 }
 .pin-field-label {
   display: inline-flex;
@@ -2905,15 +2872,6 @@ defineExpose({
 }
 .summary-block {
   margin-bottom: 18px;
-}
-.summary-label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-muted);
 }
 .edit-toolbar {
   display: flex;

@@ -234,7 +234,6 @@ async function submit() {
             />
             <UButton
               type="button"
-              size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.activity"
@@ -322,7 +321,6 @@ async function submit() {
             />
             <UButton
               type="button"
-              size="sm"
               color="neutral"
               variant="outline"
               :icon="icons.activity"

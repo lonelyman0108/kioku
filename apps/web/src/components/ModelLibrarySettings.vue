@@ -815,7 +815,7 @@ async function save() {
                     />
                     <span
                       v-if="mv.boundSlots.length > 0"
-                      class="k-tag is-neutral min-h-8 bg-muted px-2"
+                      class="k-tag is-neutral min-h-[26px] bg-muted px-2"
                       :title="mv.boundTitle"
                     >
                       <UIcon :name="icons.lock" class="k-icon-14" aria-hidden="true" />

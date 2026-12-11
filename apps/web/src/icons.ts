@@ -129,5 +129,7 @@ export const icons = {
   serverOff: 'i-lucide-server-off',
   fileWarning: 'i-lucide-file-warning',
   lock: 'i-lucide-lock',
+  secretField: 'i-lucide-square-asterisk',
+  plainField: 'i-lucide-align-left',
   clock: 'i-lucide-clock',
 } as const

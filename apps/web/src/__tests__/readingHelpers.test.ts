@@ -1,6 +1,7 @@
 import type { CredentialMeta } from '@kioku/contracts'
 import { describe, expect, it } from 'vitest'
 import { createSSRApp, h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
@@ -46,7 +47,7 @@ describe('阅读辅助组件渲染', () => {
     expect(html).toContain('打开结构检查')
   })
 
-  it('CredentialWorkbench 阅读态默认全字段遮蔽、不展示模板徽标且仅挂载单一辅助轨实例', async () => {
+  it('CredentialWorkbench 阅读态采用舒展单栏布局，以锁图标区分明暗字段、移除命令行注入并展示关联访问密钥', async () => {
     const credential: CredentialMeta = {
       id: '00000000-0000-4000-8000-000000000010',
       slug: 'openai-prod',
@@ -66,26 +67,38 @@ describe('阅读辅助组件渲染', () => {
       createdAt: '2026-11-30T10:00:00Z',
       updatedAt: '2026-11-30T10:00:00Z',
     }
-    const html = await renderToString(
-      createSSRApp({
-        render: () =>
-          h(CredentialWorkbench, {
-            mode: 'read',
-            credential,
-            hasMasterKey: true,
-            knownRealms: ['work'],
-            apiKeys: [],
-            references: [],
-          }),
-      }),
-    )
-    expect(html).toContain('cred-read-rail')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/credentials', name: 'credentials', component: { render: () => null } },
+        { path: '/settings/:tab?', name: 'settings', component: { render: () => null } },
+      ],
+    })
+    await router.push('/credentials')
+    await router.isReady()
+    const app = createSSRApp({
+      render: () =>
+        h(CredentialWorkbench, {
+          mode: 'read',
+          credential,
+          hasMasterKey: true,
+          knownRealms: ['work'],
+          apiKeys: [],
+        }),
+    })
+    app.use(router)
+    const html = await renderToString(app)
+    expect(html).not.toContain('cred-read-rail')
     expect(html).not.toContain('read-below-only')
     expect(html).not.toContain('API 凭据')
-    expect(html.match(/cred-rail-stack/g)?.length ?? 0).toBe(1)
-    expect(html.match(/kv-val-mask/g)?.length ?? 0).toBe(1)
-    expect(html.match(/kv-val-plain-hint/g)?.length ?? 0).toBe(1)
-    expect(html).toContain('#cloud')
-    expect(html).toContain('#prod')
+    expect(html).not.toContain('命令行注入')
+    expect(html).toContain('访问记录')
+    expect(html).toContain('关联访问密钥')
+    expect(html).toContain('明文字段')
+    expect(html).toContain('机密字段')
+    expect(html.match(/k-secret-mask/g)?.length ?? 0).toBe(1)
+    expect(html).toContain('head-tags-row')
+    expect(html).toContain('cloud')
+    expect(html).toContain('prod')
   })
 })

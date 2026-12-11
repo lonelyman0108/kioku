@@ -205,22 +205,24 @@ export function credentialRoutes(deps: Deps, credentials: CredentialService) {
         revealedSlug = slug
       })
       const scope = options.field ? 'field' : (options.scope ?? 'all')
-      const actor = consoleAuditActor(c, trustedProxies)
-      const meta = {
-        credentialId: id,
-        scope,
-        ...(options.field ? { field: options.field } : {}),
-        ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
+      if (scope !== 'plain') {
+        const actor = consoleAuditActor(c, trustedProxies)
+        const meta = {
+          credentialId: id,
+          scope,
+          ...(options.field ? { field: options.field } : {}),
+          ...(revealed.fields ? { fieldNames: Object.keys(revealed.fields) } : {}),
+        }
+        await audit.recordFailOpen({
+          ...actor,
+          category: 'credential',
+          action: 'credential.reveal',
+          outcome: 'ok',
+          targetType: 'credential',
+          targetId: revealedSlug,
+          meta,
+        })
       }
-      await audit.recordFailOpen({
-        ...actor,
-        category: 'credential',
-        action: 'credential.reveal',
-        outcome: 'ok',
-        targetType: 'credential',
-        targetId: revealedSlug,
-        meta,
-      })
       c.header('Cache-Control', 'no-store')
       return c.json(revealed, 200)
     })

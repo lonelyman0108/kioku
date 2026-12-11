@@ -5,7 +5,7 @@
 # 生产单文件 > 1000 行
 file 3360 apps/server/src/memory/service.ts
 file 3204 apps/web/src/components/ModelUsageSettings.vue
-file 3036 apps/web/src/components/MemoryEditor.vue
+file 2994 apps/web/src/components/MemoryEditor.vue
 file 2361 apps/web/src/components/DreamSuggestionCard.vue
 file 2286 apps/server/src/extraction/crossMemory.ts
 file 2122 apps/web/src/pages/InboxPage.vue
@@ -22,7 +22,7 @@ file 1156 apps/server/src/extraction/dream.ts
 
 # Vue 组件 <style> > 250 行
 vue-style 839 apps/web/src/components/ModelUsageSettings.vue
-vue-style 566 apps/web/src/components/MemoryEditor.vue
+vue-style 524 apps/web/src/components/MemoryEditor.vue
 vue-style 469 apps/web/src/components/BackgroundTasksIndicator.vue
 vue-style 360 apps/web/src/components/DreamSuggestionCard.vue
 vue-style 260 apps/web/src/components/ui/DiffViewer.vue

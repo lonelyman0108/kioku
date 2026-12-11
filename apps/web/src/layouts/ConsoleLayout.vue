@@ -553,7 +553,7 @@ provide(OPEN_BACKGROUND_TASKS, () => {
     <main
       id="main-content"
       tabindex="-1"
-      class="console-main flex min-h-0 flex-1 focus:outline-none"
+      class="console-main relative flex min-h-0 flex-1 overflow-hidden focus:outline-none"
     >
       <RouterView />
     </main>

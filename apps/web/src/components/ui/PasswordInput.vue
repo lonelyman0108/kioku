@@ -22,6 +22,7 @@ const props = withDefaults(
     required?: boolean
     mono?: boolean
     toggleDisabled?: boolean
+    toggleLoading?: boolean
     showLabel?: string
     hideLabel?: string
     toggleTitle?: string
@@ -39,6 +40,7 @@ const props = withDefaults(
     required: false,
     mono: false,
     toggleDisabled: false,
+    toggleLoading: false,
     showLabel: undefined,
     hideLabel: undefined,
     toggleTitle: undefined,
@@ -61,7 +63,11 @@ const uInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 
 const isVisible = computed(() => props.visible ?? internalVisible.value)
 const isToggleDisabled = computed(
-  () => Boolean(formOptions?.value?.disabled) || props.disabled || props.toggleDisabled,
+  () =>
+    Boolean(formOptions?.value?.disabled) ||
+    props.disabled ||
+    props.toggleDisabled ||
+    props.toggleLoading,
 )
 const toggleAriaLabel = computed(() =>
   isVisible.value ? (props.hideLabel ?? t('common.hide')) : (props.showLabel ?? t('common.show')),
@@ -113,7 +119,7 @@ defineExpose({
 
 <template>
   <div
-    class="k-password-field bg-transparent ring ring-inset ring-accented transition-colors has-[input:focus]:ring-2 has-[input:focus]:ring-primary has-[input[aria-invalid=true]]:ring-error has-[input[aria-invalid=true]:focus]:ring-error has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-75"
+    class="k-password-field bg-transparent ring ring-inset ring-accented transition-colors has-[input:focus]:ring-2 has-[input:focus]:ring-primary has-[input[aria-invalid=true]]:ring-error has-[input[aria-invalid=true]:focus]:ring-error has-[input:disabled]:cursor-not-allowed has-[input:disabled]:bg-muted has-[input:disabled]:ring-default has-[input:disabled]:text-muted has-[input:disabled]:opacity-75"
     :class="rootClass"
     :style="rootStyle"
   >
@@ -148,8 +154,8 @@ defineExpose({
       @click="toggleVisibility"
     >
       <UIcon
-        :name="isVisible ? icons.hide : icons.reveal"
-        :class="iconSizeClass"
+        :name="toggleLoading ? icons.loader : isVisible ? icons.hide : icons.reveal"
+        :class="[iconSizeClass, toggleLoading && 'animate-spin']"
         aria-hidden="true"
       />
     </button>

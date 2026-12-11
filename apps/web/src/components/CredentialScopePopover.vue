@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import {
-  localizeContractMessage,
+  ALLOWED_REALMS_MAX,
   normalizeSlugList,
-  SceneSlug,
   type ApiKeyView,
   type CredentialMeta,
 } from '@kioku/contracts'
@@ -12,9 +11,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { canKeyAccessCredential, sameCredentialRealms } from '../credentials'
-import { activeLocale, t, type WebMessageKey } from '../i18n'
+import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
-import { isImeComposing } from '../keyboard'
+import CredentialSlugChips from './CredentialSlugChips.vue'
 
 const props = defineProps<{
   credential: CredentialMeta
@@ -30,12 +29,10 @@ type CredSubKey = {
 const ct = (k: CredSubKey, p?: Record<string, string | number>) => t(`credentials.${k}`, p)
 
 const toast = useToast()
-const slugBtnUi = { label: 'truncate' }
 const open = ref(false)
 const saving = ref(false)
 const draft = reactive({ scoped: false, allowedRealms: [] as string[] })
-const customRealm = ref('')
-const customRealmError = ref<string | null>(null)
+const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 
 watch(
   () => props.credential.id,
@@ -47,28 +44,30 @@ watch(open, (visible) => {
   if (!visible) return
   draft.scoped = props.credential.allowedRealms !== null
   draft.allowedRealms = [...(props.credential.allowedRealms ?? [])]
-  customRealm.value = ''
-  customRealmError.value = null
-})
-watch(customRealm, () => {
-  customRealmError.value = null
+  realmChipsRef.value?.reset()
 })
 watch(
   () => draft.scoped,
   (scoped) => {
-    if (!scoped) customRealmError.value = null
+    if (!scoped) realmChipsRef.value?.reset()
   },
 )
 
-const inlineScopeLabel = computed(() => {
+const inlineScope = computed(() => {
   const realms = props.credential.allowedRealms
-  if (realms === null) return ct('realm.unscoped')
-  if (!realms.length) return ct('realm.empty')
-  return ct('scope.inlineScoped', { realms: realms.join(ct('listSep')) })
+  if (realms === null)
+    return { label: ct('realm.unscoped'), extraCount: 0, title: ct('scope.adjustTitle') }
+  if (!realms.length)
+    return { label: ct('realm.empty'), extraCount: 0, title: ct('scope.adjustTitle') }
+  const sep = ct('listSep')
+  const full = ct('scope.inlineScoped', { realms: realms.join(sep) })
+  if (realms.length <= 2) return { label: full, extraCount: 0, title: ct('scope.adjustTitle') }
+  return {
+    label: ct('scope.inlineScoped', { realms: realms.slice(0, 2).join(sep) }),
+    extraCount: realms.length - 2,
+    title: full,
+  }
 })
-const realmChoices = computed(() =>
-  normalizeSlugList([...props.knownRealms, ...draft.allowedRealms]),
-)
 const previewRealms = computed(() => (draft.scoped ? normalizeSlugList(draft.allowedRealms) : null))
 const dirty = computed(
   () => !sameCredentialRealms(previewRealms.value, props.credential.allowedRealms),
@@ -85,43 +84,9 @@ const hint = computed(() => {
   return count === 1 ? ct('scope.matchedKeysOne') : ct('scope.matchedKeysMany', { count })
 })
 
-function toggleRealm(realm: string) {
-  draft.allowedRealms = draft.allowedRealms.includes(realm)
-    ? draft.allowedRealms.filter((r) => r !== realm)
-    : normalizeSlugList([...draft.allowedRealms, realm])
-}
-
-function addCustomRealm(): boolean {
-  const raw = customRealm.value.trim()
-  if (!raw) {
-    customRealmError.value = null
-    return true
-  }
-  const parsed = SceneSlug.safeParse(raw)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]?.message
-    customRealmError.value = issue
-      ? localizeContractMessage(issue, activeLocale.value)
-      : ct('validation.realmInvalid')
-    return false
-  }
-  if (!draft.allowedRealms.includes(parsed.data)) {
-    draft.allowedRealms = normalizeSlugList([...draft.allowedRealms, parsed.data])
-  }
-  customRealm.value = ''
-  customRealmError.value = null
-  return true
-}
-
-function onCustomEnter(event: KeyboardEvent) {
-  if (isImeComposing(event)) return
-  event.preventDefault()
-  addCustomRealm()
-}
-
 async function apply() {
   if (saving.value) return
-  if (draft.scoped && customRealm.value.trim() && !addCustomRealm()) return
+  if (draft.scoped && realmChipsRef.value && !realmChipsRef.value.commitPending()) return
   if (!dirty.value || invalid.value) return
   saving.value = true
   try {
@@ -150,20 +115,21 @@ async function apply() {
       :class="{ 'is-strong': credential.allowedRealms !== null }"
       :disabled="saving"
       :aria-expanded="open"
-      :title="ct('scope.adjustTitle')"
+      :title="inlineScope.title"
     >
       <UIcon
         :name="credential.allowedRealms !== null ? icons.sliders : icons.globe"
         class="k-icon-12 k-icon-muted"
         aria-hidden="true"
       />
-      <span class="k-truncate">{{ inlineScopeLabel }}</span>
+      <span class="k-truncate">{{ inlineScope.label }}</span>
+      <span v-if="inlineScope.extraCount > 0" class="k-count">+{{ inlineScope.extraCount }}</span>
       <UIcon :name="icons.chevronDown" class="k-icon-12 k-inline-chip-caret" aria-hidden="true" />
     </button>
     <template #content>
       <div class="k-popover">
         <div class="k-popover-head">
-          <span class="pin-popover-title">
+          <span class="k-popover-title">
             <UIcon :name="icons.sliders" class="k-icon-14 k-icon-muted" aria-hidden="true" />
             <span>{{ ct('scope.heading') }}</span>
           </span>
@@ -173,7 +139,7 @@ async function apply() {
         </div>
 
         <div class="k-popover-body">
-          <div class="pin-mode-list" role="radiogroup" :aria-label="ct('scope.policyLabel')">
+          <div class="k-mode-list" role="radiogroup" :aria-label="ct('scope.policyLabel')">
             <button
               type="button"
               role="radio"
@@ -183,8 +149,8 @@ async function apply() {
               :disabled="saving"
               @click="draft.scoped = true"
             >
-              <span class="pin-mode-head">
-                <span class="pin-mode-name">
+              <span class="k-mode-card-head">
+                <span class="k-mode-card-name">
                   <UIcon :name="icons.sliders" class="k-icon-14" aria-hidden="true" />
                   <span>{{ ct('scope.scoped') }}</span>
                 </span>
@@ -195,7 +161,7 @@ async function apply() {
                   aria-hidden="true"
                 />
               </span>
-              <span class="pin-mode-desc">{{ ct('scope.scopedDesc') }}</span>
+              <span class="k-mode-card-desc">{{ ct('scope.scopedDesc') }}</span>
             </button>
 
             <button
@@ -207,8 +173,8 @@ async function apply() {
               :disabled="saving"
               @click="draft.scoped = false"
             >
-              <span class="pin-mode-head">
-                <span class="pin-mode-name">
+              <span class="k-mode-card-head">
+                <span class="k-mode-card-name">
                   <UIcon :name="icons.globe" class="k-icon-14" aria-hidden="true" />
                   <span>{{ ct('realm.unscoped') }}</span>
                 </span>
@@ -219,58 +185,25 @@ async function apply() {
                   aria-hidden="true"
                 />
               </span>
-              <span class="pin-mode-desc">{{ ct('scope.unscopedDesc') }}</span>
+              <span class="k-mode-card-desc">{{ ct('scope.unscopedDesc') }}</span>
             </button>
           </div>
 
           <div v-if="draft.scoped" class="pin-scope-box">
             <span class="pin-scope-label">{{ ct('scope.selectRealmsLabel') }}</span>
-            <div class="realm-chip-row">
-              <UButton
-                v-for="r in realmChoices"
-                :key="r"
-                type="button"
-                size="xs"
-                :color="draft.allowedRealms.includes(r) ? 'primary' : 'neutral'"
-                :variant="draft.allowedRealms.includes(r) ? 'solid' : 'outline'"
-                :icon="draft.allowedRealms.includes(r) ? icons.check : icons.realm"
-                :aria-pressed="draft.allowedRealms.includes(r)"
-                :disabled="saving"
-                :label="r"
-                :title="r"
-                :ui="slugBtnUi"
-                class="max-w-full font-mono"
-                @click="toggleRealm(r)"
-              />
-              <div class="k-slug-add">
-                <UInput
-                  v-model="customRealm"
-                  size="xs"
-                  :placeholder="ct('scope.addRealmPlaceholder')"
-                  :aria-label="ct('scope.customRealmAria')"
-                  :color="customRealmError ? 'error' : undefined"
-                  class="custom-realm-input"
-                  :disabled="saving"
-                  @keydown.enter="onCustomEnter"
-                  @blur="customRealm.trim() && addCustomRealm()"
-                />
-                <UButton
-                  type="button"
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  :icon="icons.add"
-                  :disabled="saving || !customRealm.trim()"
-                  class="shrink-0 whitespace-nowrap"
-                  @click="addCustomRealm"
-                >
-                  {{ ct('action.add') }}
-                </UButton>
-              </div>
-            </div>
-            <p v-if="customRealmError" class="text-xs text-error" role="alert">
-              {{ customRealmError }}
-            </p>
+            <CredentialSlugChips
+              ref="realmChipsRef"
+              v-model="draft.allowedRealms"
+              :known-choices="knownRealms"
+              :icon="icons.realm"
+              :max="ALLOWED_REALMS_MAX"
+              :disabled="saving"
+              :placeholder="ct('scope.addRealmPlaceholder')"
+              :input-aria-label="ct('scope.customRealmAria')"
+              :add-label="ct('action.add')"
+              :invalid-fallback="ct('validation.realmInvalid')"
+              :max-error-message="ct('validation.realmsMax', { max: ALLOWED_REALMS_MAX })"
+            />
           </div>
 
           <p class="text-xs tabular-nums" :class="invalid ? 'text-error' : 'text-muted'">
@@ -304,39 +237,6 @@ async function apply() {
 </template>
 
 <style scoped>
-.pin-popover-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-}
-.pin-mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.pin-mode-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pin-mode-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.pin-mode-desc {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-}
-.k-mode-card.is-active .pin-mode-desc {
-  color: var(--ui-on-selected-muted);
-}
 .pin-scope-box {
   display: flex;
   flex-direction: column;
@@ -349,16 +249,5 @@ async function apply() {
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-muted);
-}
-.realm-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.custom-realm-input {
-  width: 9rem;
-  max-width: 100%;
 }
 </style>

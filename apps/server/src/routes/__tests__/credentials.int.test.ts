@@ -14,7 +14,7 @@ import { encryptSecret } from '../../crypto/envelope'
 import { encryptionKey } from '../../crypto/keyring'
 import { credentialAad } from '../../crypto/rotation'
 import type { Database } from '../../db/client'
-import { credentials } from '../../db/schema'
+import { auditLogs, credentials } from '../../db/schema'
 import { EntryService } from '../../memory/service'
 import {
   consoleHeaders,
@@ -182,15 +182,29 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
     expect(nonCipherColumns).not.toContain('DbPasswordSecret99')
     const initialCiphertextHex = dbRow!.ciphertext.toString('hex')
 
-    // 1) 已废弃的 scope='plain' 拒绝并返回 400
+    // 1) scope='plain' 仅返回 secret=false 的明文字段，绝不泄露任何机密字段且不写入 credential.reveal 审计
     const plainRes = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
       body: JSON.stringify({ scope: 'plain' }),
     })
-    expect(plainRes.status).toBe(400)
+    expect(plainRes.status).toBe(200)
+    expect(plainRes.headers.get('cache-control')).toContain('no-store')
+    expect(RevealCredentialResponse.parse(await plainRes.json())).toEqual({
+      fields: {
+        host: 'pg.prod.internal',
+        port: '5432',
+        database: 'orders',
+        username: 'svc_app',
+      },
+    })
+    const revealAuditsAfterPlain = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'credential.reveal'))
+    expect(revealAuditsAfterPlain).toHaveLength(0)
 
-    // 2) 指定单字段 reveal 仅返回目标字段，缺失或原型链字段返回 404
+    // 2) 指定单字段 reveal 仅返回目标字段，缺失或原型链字段返回 404，并写入 credential.reveal 审计
     const singleRes = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
       method: 'POST',
       headers: consoleHeaders(cookie, true),
@@ -202,6 +216,11 @@ describe.skipIf(!testDatabaseUrl)('托管加密凭据：复合字段、受控解
       field: 'password',
       value: 'DbPasswordSecret99',
     })
+    const revealAuditsAfterSecret = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'credential.reveal'))
+    expect(revealAuditsAfterSecret).toHaveLength(1)
 
     const missingSingle = await app.request(`/v1/console/credentials/${meta.id}/reveal`, {
       method: 'POST',

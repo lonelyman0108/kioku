@@ -15,22 +15,25 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import { useCopy } from '../composables/useCopy'
 import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/unsavedChanges'
 import {
   applyRevealedValuesToEditRows,
   buildCredentialUpdateFields,
   canKeyAccessCredential,
+  joinCredentialUrls,
   partitionCredentialForEdit,
   sameCredentialRealms,
   sameCredentialTags,
+  splitCredentialUrls,
   validateCredentialEditRows,
   type EditableCredentialFieldRow,
 } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
-import CredentialSecretValueInput from './CredentialSecretValueInput.vue'
 import CredentialSlugChips from './CredentialSlugChips.vue'
+import CredentialUrlListInput from './CredentialUrlListInput.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
 import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
@@ -46,10 +49,11 @@ const props = withDefaults(
     knownTags?: readonly string[]
     apiKeys: readonly ApiKeyView[]
     showBack?: boolean
-    loadingValues: boolean
-    loadExistingValues: () => Promise<Record<string, string> | null>
+    plainValues?: Readonly<Record<string, string>>
+    loadingFields: Readonly<Record<string, boolean>>
+    loadFieldValue: (fieldName: string) => Promise<string | null>
   }>(),
-  { knownTags: () => [], showBack: false },
+  { knownTags: () => [], showBack: false, plainValues: () => ({}) },
 )
 
 const emit = defineEmits<{
@@ -59,6 +63,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const copy = useCopy()
 
 type CredSubKey = {
   [K in WebMessageKey]: K extends `credentials.${infer R}` ? R : never
@@ -73,12 +78,16 @@ const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string 
 
 let nextRowUid = 1
 const makeRowUid = () => `ef-${nextRowUid++}`
-const toFormRow = (row: EditableCredentialFieldRow): FormFieldRow => ({
-  ...row,
-  uid: makeRowUid(),
-  isMultiline: Boolean(row.existingMultiline) || row.value.includes('\n'),
-  showPlain: false,
-})
+const toFormRow = (row: EditableCredentialFieldRow): FormFieldRow => {
+  const isSecret = (row.secret ?? row.existingSecret ?? true) !== false
+  return {
+    ...row,
+    secret: isSecret,
+    uid: makeRowUid(),
+    isMultiline: Boolean(row.existingMultiline) || row.value.includes('\n'),
+    showPlain: !row.existingUnloaded && !isSecret,
+  }
+}
 
 const form = reactive({
   label: '',
@@ -91,17 +100,9 @@ const form = reactive({
 })
 
 const urlRow = ref<FormFieldRow | null>(null)
+const urlInputs = ref<string[]>([''])
 const usernameRow = ref<FormFieldRow | null>(null)
-const primaryRow = ref<FormFieldRow>(
-  toFormRow({
-    name: 'value',
-    existingKey: 'value',
-    existingUnloaded: true,
-    originalValue: null,
-    value: '',
-  }),
-)
-const extraRows = ref<FormFieldRow[]>([])
+const fieldRows = ref<FormFieldRow[]>([])
 const primaryRowUid = ref<string | null>(null)
 const tagChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
@@ -113,8 +114,7 @@ const allEditRows = computed<FormFieldRow[]>(() => {
   const list: FormFieldRow[] = []
   if (urlRow.value) list.push(urlRow.value)
   if (usernameRow.value) list.push(usernameRow.value)
-  list.push(primaryRow.value)
-  list.push(...extraRows.value)
+  list.push(...fieldRows.value)
   return list
 })
 
@@ -125,6 +125,32 @@ watch(
   },
 )
 
+function onUrlInputsUpdate(next: string[]) {
+  urlInputs.value = next
+  if (urlRow.value) {
+    urlRow.value.value = joinCredentialUrls(next)
+  }
+}
+
+function hydratePlainValues(values: Readonly<Record<string, string>>) {
+  if (!Object.keys(values).length) return
+  const plainTargets = allEditRows.value.filter(
+    (r) => r.existingKey && r.existingUnloaded && r.existingSecret === false,
+  )
+  if (!plainTargets.length) return
+  const urlWasUnloaded = Boolean(urlRow.value?.existingUnloaded)
+  applyRevealedValuesToEditRows(plainTargets, values)
+  for (const row of plainTargets) {
+    if (!row.existingUnloaded) {
+      row.showPlain = (row.secret ?? row.existingSecret ?? true) === false
+      if (row.value.includes('\n')) row.isMultiline = true
+    }
+  }
+  if (urlWasUnloaded && urlRow.value && !urlRow.value.existingUnloaded) {
+    urlInputs.value = splitCredentialUrls(urlRow.value.value)
+  }
+}
+
 function clearSensitiveValues(dropRows = false) {
   for (const row of allEditRows.value) {
     row.value = ''
@@ -133,8 +159,9 @@ function clearSensitiveValues(dropRows = false) {
   }
   if (dropRows) {
     urlRow.value = null
+    urlInputs.value = ['']
     usernameRow.value = null
-    extraRows.value = []
+    fieldRows.value = []
   }
 }
 
@@ -156,28 +183,35 @@ function initFromCredential(cred: CredentialMeta) {
 
   const part = partitionCredentialForEdit(cred)
   urlRow.value = part.urlRow ? toFormRow(part.urlRow) : null
+  urlInputs.value = urlRow.value ? splitCredentialUrls(urlRow.value.value) : ['']
   usernameRow.value = part.usernameRow ? toFormRow(part.usernameRow) : null
-  primaryRow.value = toFormRow(part.primaryRow)
-  extraRows.value = part.extraRows.map(toFormRow)
-  primaryRowUid.value = primaryRow.value.uid
+  fieldRows.value = part.fieldRows.map(toFormRow)
+  const matchedPrimary =
+    fieldRows.value.find((r) => r.existingKey === cred.primaryField) ?? fieldRows.value[0] ?? null
+  primaryRowUid.value = matchedPrimary?.uid ?? null
+  hydratePlainValues(props.plainValues)
 }
 
-const hasUnloadedRows = computed(() =>
-  allEditRows.value.some((row) => row.existingKey && row.existingUnloaded && !row.value),
+watch(
+  () => props.plainValues,
+  (values) => hydratePlainValues(values),
+  { deep: true },
 )
 
-async function loadAllValues() {
-  if (!props.hasMasterKey || props.loadingValues) return
+const isAnyFieldLoading = computed(() => Object.keys(props.loadingFields).length > 0)
+
+async function loadRowValue(row: FormFieldRow) {
+  const key = row.existingKey
+  if (!key || !row.existingUnloaded || !props.hasMasterKey || props.loadingFields[key]) return
   formError.value = null
   try {
-    const fields = await props.loadExistingValues()
-    if (!fields) return
-    applyRevealedValuesToEditRows(allEditRows.value, fields)
-    for (const row of allEditRows.value) {
-      if (row.value.includes('\n')) row.isMultiline = true
-    }
+    const val = await props.loadFieldValue(key)
+    if (val === null) return
+    applyRevealedValuesToEditRows([row], { [key]: val })
+    if (row.value.includes('\n')) row.isMultiline = true
+    row.showPlain = true
   } catch (err) {
-    formError.value = errMsg(err, 'error.loadSecretsFailed')
+    formError.value = errMsg(err, 'error.loadSecretFailed')
   }
 }
 
@@ -187,39 +221,42 @@ const activeFieldSlotCount = computed(
       .length,
 )
 
-function addExtraField() {
+function addField() {
   if (activeFieldSlotCount.value < CREDENTIAL_FIELDS_MAX) {
-    extraRows.value.push(
+    fieldRows.value.push(
       toFormRow({
         name: '',
         existingKey: null,
         existingUnloaded: false,
         originalValue: null,
         value: '',
+        secret: true,
       }),
     )
   }
 }
 
 const isClearedExistingRow = (row: FormFieldRow) => {
-  const val = row.existingSecret === false ? row.value.trim() : row.value
+  const isPlain = (row.secret ?? row.existingSecret ?? true) === false
+  const val = isPlain ? row.value.trim() : row.value
   return Boolean(row.existingKey && !row.existingUnloaded && !val.length)
 }
 
 const isRowEligiblePrimary = (row: FormFieldRow) =>
   !isClearedExistingRow(row) && Boolean(row.name.trim())
 
-function removeExtraField(uid: string) {
-  const target = extraRows.value.find((r) => r.uid === uid)
-  extraRows.value = extraRows.value.filter((r) => r.uid !== uid)
-  if (target && target.uid === primaryRowUid.value) {
-    primaryRowUid.value = primaryRow.value.uid
-    form.primaryField = primaryRow.value.name.trim().toLowerCase()
+function removeField(uid: string) {
+  if (fieldRows.value.length <= 1) return
+  fieldRows.value = fieldRows.value.filter((r) => r.uid !== uid)
+  if (primaryRowUid.value === uid) {
+    const fallback = fieldRows.value.find(isRowEligiblePrimary) ?? fieldRows.value[0] ?? null
+    primaryRowUid.value = fallback?.uid ?? null
+    form.primaryField = fallback?.name.trim().toLowerCase() ?? ''
   }
 }
 
 const effectivePrimaryRow = computed<FormFieldRow | null>(() => {
-  const candidates = [primaryRow.value, ...extraRows.value].filter(isRowEligiblePrimary)
+  const candidates = fieldRows.value.filter(isRowEligiblePrimary)
   if (!candidates.length) return allEditRows.value.find(isRowEligiblePrimary) ?? null
   if (primaryRowUid.value) {
     const byUid = candidates.find((r) => r.uid === primaryRowUid.value)
@@ -237,19 +274,13 @@ const effectivePrimaryField = computed(
   () => effectivePrimaryRow.value?.name.trim().toLowerCase() ?? '',
 )
 
-const isPrimaryExtraRow = (row: FormFieldRow) => effectivePrimaryRow.value?.uid === row.uid
+const isPrimaryRow = (row: FormFieldRow) => effectivePrimaryRow.value?.uid === row.uid
 
-function setPrimaryExtraRow(row: FormFieldRow) {
+function setPrimaryRow(row: FormFieldRow) {
   if (!isRowEligiblePrimary(row)) return
   primaryRowUid.value = row.uid
   form.primaryField = row.name.trim().toLowerCase()
 }
-
-const primaryPlaceholder = computed(() =>
-  primaryRow.value.existingUnloaded
-    ? ct('form.fieldKeepExistingPlaceholder')
-    : ct('form.fieldClearRemovesPlaceholder'),
-)
 
 const urlPlaceholder = computed(() => {
   if (!urlRow.value) return ct('form.urlPlaceholder')
@@ -266,6 +297,18 @@ const usernamePlaceholder = computed(() => {
     ? ct('form.fieldClearRemovesPlaceholder')
     : ct('form.usernamePlaceholder')
 })
+
+const slugCopied = ref(false)
+let slugCopyTimer: ReturnType<typeof setTimeout> | null = null
+async function copySlug() {
+  if (!(await copy(form.slug))) return
+  slugCopied.value = true
+  if (slugCopyTimer) clearTimeout(slugCopyTimer)
+  slugCopyTimer = setTimeout(() => {
+    slugCopied.value = false
+    slugCopyTimer = null
+  }, 1600)
+}
 
 const formRealmsValue = computed(() =>
   form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
@@ -345,7 +388,7 @@ const formValidationProblem = computed(() => {
 })
 
 async function submitForm() {
-  if (formSaving.value || props.loadingValues) return
+  if (formSaving.value || isAnyFieldLoading.value) return
   if (tagChipsRef.value && !tagChipsRef.value.commitPending()) {
     formError.value = tagChipsRef.value.error ?? null
     return
@@ -355,11 +398,33 @@ async function submitForm() {
     return
   }
   if (formValidationProblem.value || editDirtyChanges.value.length === 0) return
-  const plan = editUpdatePlan.value
+
   formSaving.value = true
   formError.value = null
 
   try {
+    // 若用户对尚未加载原值的字段直接改名，保存前按需读取原值再迁至新键名，防止丢失原密文
+    const renamedUnloaded = allEditRows.value.filter((r) => {
+      if (!r.existingKey || !r.existingUnloaded) return false
+      if (r.name.trim().toLowerCase() === r.existingKey) return false
+      const isPlain = (r.secret ?? r.existingSecret ?? true) === false
+      const hasTyped = (isPlain ? r.value.trim() : r.value).length > 0
+      return !hasTyped
+    })
+    for (const row of renamedUnloaded) {
+      const val = await props.loadFieldValue(row.existingKey!)
+      if (val === null) {
+        formError.value = ct('error.loadSecretFailed')
+        return
+      }
+      applyRevealedValuesToEditRows([row], { [row.existingKey!]: val })
+    }
+
+    const plan = buildCredentialUpdateFields(
+      props.credential,
+      allEditRows.value,
+      effectivePrimaryField.value,
+    )
     const payload: UpdateCredentialRequest = {
       label: form.label.trim(),
       description: form.description.trim() || null,
@@ -416,14 +481,15 @@ watch(
 
 onBeforeUnmount(() => {
   clearSensitiveValues(true)
+  if (slugCopyTimer) clearTimeout(slugCopyTimer)
 })
 
 defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
 </script>
 
 <template>
-  <article class="k-pane editor-pane is-single-col is-editing">
-    <div v-if="showBack" class="k-mobile-back mobile-back-bar">
+  <article class="k-pane is-mobile-flow is-editing">
+    <div v-if="showBack" class="k-mobile-back">
       <UButton
         size="sm"
         color="neutral"
@@ -435,29 +501,16 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
       >
         {{ ct('action.exitEdit') }}
       </UButton>
-      <span class="k-truncate mobile-bar-title">
+      <span class="k-truncate k-mobile-back-title">
         {{ ct('form.mobileEditTitle', { slug: credential.slug }) }}
       </span>
     </div>
 
-    <header class="k-pane-head editor-head">
-      <div class="head-main">
-        <div class="head-identity">
-          <div class="head-title-row">
-            <h1>{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
-          </div>
-          <div class="head-status-line">
-            <span class="min-w-0 wrap-anywhere">
-              {{ ct('form.slugImmutableBefore')
-              }}<code class="font-mono text-xs wrap-anywhere" :title="credential.slug">{{
-                credential.slug
-              }}</code
-              >{{ ct('form.slugImmutableAfter') }}
-            </span>
-          </div>
-        </div>
+    <header class="k-pane-head">
+      <div class="k-pane-head-main">
+        <h1 class="k-pane-title">{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
 
-        <div class="head-actions">
+        <div class="k-pane-head-actions">
           <UButton
             size="sm"
             color="neutral"
@@ -472,8 +525,8 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
       </div>
     </header>
 
-    <div class="k-pane-scroll editor-scroll is-editing">
-      <div class="form-stack">
+    <div class="k-pane-scroll is-flush-bottom">
+      <div class="k-form-stack">
         <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('form.noMasterKey') }}</NoteLine>
 
         <NoteLine v-if="externalUpdateNotice" tone="warning" flush>
@@ -503,22 +556,9 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
         </NoteLine>
 
         <section class="k-section" :aria-label="ct('form.basicHeading')">
-          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.keys">
-            <template v-if="hasUnloadedRows && hasMasterKey" #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.reveal"
-                :loading="loadingValues"
-                @click="loadAllValues"
-              >
-                {{ ct('form.loadExistingValues') }}
-              </UButton>
-            </template>
-          </SectionHeading>
+          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.keys" />
 
-          <div class="form-row-2">
+          <div class="k-form-row-2">
             <UFormField :label="ct('form.nameLabel')" required>
               <UInput
                 v-model="form.label"
@@ -528,35 +568,36 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
               />
             </UFormField>
 
-            <UFormField :label="ct('form.slugLabel')">
-              <UInput :model-value="form.slug" disabled class="w-full font-mono" />
+            <UFormField :label="ct('form.slugLabel')" :help="ct('form.slugImmutableHint')">
+              <div class="k-readonly-field" :title="ct('form.slugImmutableHint')">
+                <span class="k-readonly-field-lead">
+                  <UIcon :name="icons.lock" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+                  <code class="k-truncate font-mono">{{ form.slug }}</code>
+                </span>
+                <UButton
+                  type="button"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="slugCopied ? icons.check : icons.copy"
+                  class="shrink-0"
+                  @click="copySlug"
+                >
+                  {{ t('common.copy') }}
+                </UButton>
+              </div>
             </UFormField>
           </div>
 
-          <div v-if="urlRow || usernameRow" class="form-row-2">
-            <UFormField v-if="urlRow" :label="ct('form.urlOptionalLabel')">
-              <UTextarea
-                v-if="urlRow.isMultiline || urlRow.value.includes('\n')"
-                v-model="urlRow.value"
-                :rows="2"
-                autoresize
-                :maxrows="6"
-                :placeholder="urlPlaceholder"
-                class="w-full font-mono"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <UInput
-                v-else
-                v-model="urlRow.value"
-                :placeholder="urlPlaceholder"
-                class="w-full font-mono"
-                autocomplete="off"
-                spellcheck="false"
-              />
-            </UFormField>
+          <CredentialUrlListInput
+            v-if="urlRow"
+            :model-value="urlInputs"
+            :placeholder="urlPlaceholder"
+            @update:model-value="onUrlInputsUpdate"
+          />
 
-            <UFormField v-if="usernameRow" :label="ct('form.usernameOptionalLabel')">
+          <div class="k-form-row-2">
+            <UFormField v-if="usernameRow" :label="ct('form.usernameLabel')">
               <UInput
                 v-model="usernameRow.value"
                 :placeholder="usernamePlaceholder"
@@ -565,34 +606,23 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
                 spellcheck="false"
               />
             </UFormField>
+
+            <UFormField :label="ct('form.descriptionLabel')">
+              <UInput
+                v-model="form.description"
+                :maxlength="CREDENTIAL_DESCRIPTION_MAX"
+                :placeholder="ct('form.descriptionPlaceholder')"
+                class="w-full"
+              />
+            </UFormField>
           </div>
-
-          <UFormField
-            :label="ct('form.primaryValueLabel')"
-            :hint="ct('form.primaryKeyHint', { name: primaryRow.name })"
-          >
-            <CredentialSecretValueInput
-              v-model="primaryRow.value"
-              v-model:is-multiline="primaryRow.isMultiline"
-              v-model:show-plain="primaryRow.showPlain"
-              size="md"
-              :placeholder="primaryPlaceholder"
-              :input-aria-label="ct('form.fieldValueAria', { field: primaryRow.name })"
-              :unloaded="primaryRow.existingUnloaded"
-            />
-          </UFormField>
-
-          <p class="text-xs text-muted">
-            {{
-              hasUnloadedRows && hasMasterKey
-                ? ct('form.editSecretHint')
-                : ct('form.editSecretLoadedHint')
-            }}
-          </p>
         </section>
 
-        <section class="k-section" :aria-label="ct('form.extraFieldsHeading')">
-          <SectionHeading :title="ct('form.extraFieldsHeading')" :icon="icons.layers">
+        <section class="k-section" :aria-label="ct('form.fieldsHeading')">
+          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
+            <template #hint>
+              <span class="k-count">{{ fieldRows.length }}</span>
+            </template>
             <template #actions>
               <UButton
                 size="xs"
@@ -600,7 +630,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
                 variant="ghost"
                 :icon="icons.add"
                 :disabled="activeFieldSlotCount >= CREDENTIAL_FIELDS_MAX"
-                @click="addExtraField"
+                @click="addField"
               >
                 {{ ct('form.addField') }}
               </UButton>
@@ -608,31 +638,21 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
           </SectionHeading>
 
           <CredentialEditFields
-            v-if="extraRows.length"
-            :rows="extraRows"
-            allow-remove-last
-            :is-primary-row="isPrimaryExtraRow"
+            :rows="fieldRows"
+            :can-load-field="hasMasterKey"
+            :loading-fields="loadingFields"
+            :is-primary-row="isPrimaryRow"
             :is-row-eligible-primary="isRowEligiblePrimary"
-            @set-primary="setPrimaryExtraRow"
-            @remove="removeExtraField"
+            @load-field="loadRowValue"
+            @set-primary="setPrimaryRow"
+            @remove="removeField"
           />
-          <p v-else class="text-xs text-muted">{{ ct('form.extraFieldsEmptyHint') }}</p>
         </section>
 
-        <section class="k-section" :aria-label="ct('form.descriptionLabel')">
-          <SectionHeading :title="ct('form.descriptionOptionalLabel')" :icon="icons.file" />
+        <section class="k-section" :aria-label="ct('scope.heading')">
+          <SectionHeading :title="ct('scope.heading')" :icon="icons.sliders" />
 
-          <UFormField :help="ct('form.descriptionHelp')">
-            <UInput
-              v-model="form.description"
-              :maxlength="CREDENTIAL_DESCRIPTION_MAX"
-              :placeholder="ct('form.descriptionPlaceholder')"
-              :aria-label="ct('form.descriptionLabel')"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField :label="ct('form.tagsOptionalLabel')" :help="ct('form.tagsHelp')">
+          <UFormField :label="ct('form.tagsLabel')" :help="ct('form.tagsHelp')">
             <CredentialSlugChips
               ref="tagChipsRef"
               v-model="form.tags"
@@ -645,12 +665,8 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
               :max-error-message="ct('validation.tagsMax', { max: SCENE_TAGS_MAX })"
             />
           </UFormField>
-        </section>
 
-        <section class="k-section" :aria-label="ct('scope.heading')">
-          <SectionHeading :title="ct('scope.heading')" :icon="icons.sliders" />
-
-          <div class="scope-editor-row">
+          <div class="scope-editor-stack">
             <SegmentedChoice
               v-model="form.scopeMode"
               :items="formScopeOptions"
@@ -694,112 +710,11 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
 </template>
 
 <style scoped>
-.editor-pane.is-single-col {
-  --canvas-max: 880px;
-}
-.mobile-bar-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-}
-.head-main {
+.scope-editor-stack {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.head-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 20rem;
-}
-.head-title-row,
-.head-status-line,
-.head-actions,
-.scope-editor-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-}
-.head-title-row {
-  gap: 8px;
-}
-.head-title-row h1 {
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.head-status-line {
-  gap: 4px 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-muted);
-}
-.head-actions {
-  gap: 6px;
-}
-.editor-scroll {
-  container-type: inline-size;
-}
-.editor-scroll.is-editing {
-  padding-bottom: 0;
-}
-.form-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.form-row-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-.scope-editor-row {
   gap: 10px;
-}
-@container (max-width: 560px) {
-  .form-row-2 {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-}
-@media (max-width: 767.98px) {
-  .editor-pane {
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .mobile-back-bar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    padding: 6px 10px;
-  }
-  .head-title-row h1 {
-    font-size: 19px;
-  }
-  .head-actions,
-  .editor-pane.is-editing .editor-head {
-    display: none;
-  }
-  .editor-scroll {
-    flex: none;
-    overflow: visible;
-    padding: 12px 14px 20px;
-  }
-  .editor-scroll.is-editing {
-    padding-bottom: 0;
-  }
+  min-width: 0;
 }
 </style>
