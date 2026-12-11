@@ -142,6 +142,32 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
     expect(matchCredentialsForSearch(sampleCreds, '#infra').map((m) => m.cred.slug)).toEqual([
       'ops-ssh',
     ])
+
+    // 命中明文派生索引 uris 与 username
+    const loginCreds: CredentialMeta[] = [
+      ...sampleCreds,
+      makeCred({
+        slug: 'grafana-ops',
+        label: '监控面板',
+        kind: 'login',
+        primaryField: 'password',
+        uris: ['https://grafana.example.com:3000'],
+        username: 'ops-viewer',
+        fieldMeta: [
+          { name: 'url', secret: false },
+          { name: 'username', secret: false },
+          { name: 'password', secret: true },
+        ],
+      }),
+    ]
+    const byUri = matchCredentialsForSearch(loginCreds, 'grafana.example.com')
+    expect(byUri.map((m) => m.cred.slug)).toEqual(['grafana-ops'])
+    expect(credentialSearchSuffix(byUri[0]!)).toBe(
+      'grafana-ops · ops-viewer · https://grafana.example.com:3000',
+    )
+
+    const byUsername = matchCredentialsForSearch(loginCreds, 'ops-viewer')
+    expect(byUsername.map((m) => m.cred.slug)).toEqual(['grafana-ops'])
   })
 
   it('非空搜索命中记忆、凭据或导航页时将命中组置于快捷操作之前，并仅保留随手记沉底兜底', () => {

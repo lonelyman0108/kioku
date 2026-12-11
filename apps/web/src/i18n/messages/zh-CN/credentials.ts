@@ -28,7 +28,7 @@ export const zhCNCredentialsMessages = {
   'credentials.shell.railTitle': '凭据筛选',
   'credentials.shell.listLabel': '凭据清单',
   'credentials.shell.mainLabel': '凭据详情',
-  'credentials.list.searchPlaceholder': '搜索名称、标识或说明…',
+  'credentials.list.searchPlaceholder': '搜索名称、网址、用户名或说明…',
   'credentials.list.searchAriaLabel': '搜索凭据',
   'credentials.list.barAriaLabel': '凭据筛选与新建',
 
@@ -100,6 +100,10 @@ export const zhCNCredentialsMessages = {
   'credentials.scope.formUnscopedHint':
     '保存后，仅未限定场域且开启凭据解析权限的访问密钥有权解析此凭据（当前 {count} 个）。',
 
+  'credentials.read.plainHeading': '连接信息',
+  'credentials.read.urlLabel': '网址',
+  'credentials.read.usernameLabel': '用户名',
+  'credentials.read.openUrlAria': '在新标签页打开 {url}',
   'credentials.read.updatedRelative': '{time}更新',
   'credentials.read.copySlugTitle': '复制凭据标识：{slug}',
   'credentials.read.copySlugAria': '复制凭据标识 {slug}',
@@ -132,6 +136,17 @@ export const zhCNCredentialsMessages = {
   'credentials.form.tagsHelp': '用于分类与快速筛选，如 db、ssh、cloud',
   'credentials.form.addTagPlaceholder': '添加标签',
   'credentials.form.customTagAria': '自定义凭据标签',
+  'credentials.form.urlOptionalLabel': '网址（可选）',
+  'credentials.form.urlPlaceholder': '例如：https://console.example.com',
+  'credentials.form.usernameOptionalLabel': '用户名（可选）',
+  'credentials.form.usernamePlaceholder': '例如：admin 或 ops@example.com',
+  'credentials.form.primaryValueLabel': '主秘密值',
+  'credentials.form.primaryValuePlaceholder': '输入密码、令牌或粘贴多行私钥',
+  'credentials.form.primaryValueHelp': '支持直接粘贴多行私钥或配置，原样加密保存',
+  'credentials.form.primaryKeyHint': '字段名：{name}',
+  'credentials.form.extraFieldsHeading': '更多字段（可选）',
+  'credentials.form.extraFieldsEmptyHint':
+    '如需保存多个字段（如端口、额外令牌或证书），可点击右侧添加。',
   'credentials.form.fieldsHeading': '凭据字段',
   'credentials.form.loadExistingValues': '加载已有值',
   'credentials.form.addField': '添加字段',

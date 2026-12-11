@@ -16,15 +16,17 @@ import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
 import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/unsavedChanges'
 import {
-  buildCredentialCreateFields,
+  buildSimplifiedCreatePayload,
   canKeyAccessCredential,
+  composeSimplifiedCreateRows,
   deriveCredentialSlug,
   resolveVisibleCreateProblem,
-  validateCredentialCreateForm,
+  validateSimplifiedCreateForm,
 } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
+import CredentialSecretValueInput from './CredentialSecretValueInput.vue'
 import CredentialSlugChips from './CredentialSlugChips.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -81,15 +83,18 @@ const form = reactive({
   label: '',
   slug: '',
   slugTouched: false,
+  url: '',
+  username: '',
+  primaryValue: '',
+  primaryMultiline: false,
+  primaryShowPlain: false,
   description: '',
   tags: [] as string[],
-  primaryField: 'value',
   scopeMode: 'unscoped' as 'scoped' | 'unscoped',
   allowedRealms: [] as string[],
 })
-const firstRow = makeFieldRow({ name: 'value' })
-const formFields = ref<FormFieldRow[]>([firstRow])
-const primaryRowUid = ref<string | null>(firstRow.uid)
+const extraRows = ref<FormFieldRow[]>([])
+const selectedExtraPrimaryUid = ref<string | null>(null)
 const tagChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 const formSaving = ref(false)
@@ -106,12 +111,14 @@ watch(
 )
 
 function clearSensitiveValues(dropRows = false) {
-  for (const row of formFields.value) {
+  form.primaryValue = ''
+  form.primaryShowPlain = false
+  for (const row of extraRows.value) {
     row.value = ''
     row.originalValue = null
     row.showPlain = false
   }
-  if (dropRows) formFields.value = []
+  if (dropRows) extraRows.value = []
 }
 
 function onFormLabelInput(val: string) {
@@ -126,53 +133,52 @@ function onFormSlugInput(val: string) {
   form.slugTouched = val.trim().length > 0
 }
 
-function addField() {
-  if (formFields.value.length < CREDENTIAL_FIELDS_MAX) formFields.value.push(makeFieldRow())
-}
-
-const isRowEligiblePrimary = (row: FormFieldRow) => Boolean(row.name.trim())
-
-function removeFormField(uid: string) {
-  if (formFields.value.length <= 1) return
-  const target = formFields.value.find((r) => r.uid === uid)
-  formFields.value = formFields.value.filter((r) => r.uid !== uid)
-  if (
-    target &&
-    (target.uid === primaryRowUid.value ||
-      target.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase())
-  ) {
-    const firstValid = formFields.value.find(isRowEligiblePrimary) ?? formFields.value[0]
-    primaryRowUid.value = firstValid?.uid ?? null
-    if (firstValid) form.primaryField = firstValid.name.trim().toLowerCase()
-  }
-}
-
-const effectivePrimaryRow = computed<FormFieldRow | null>(() => {
-  const eligible = formFields.value.filter(isRowEligiblePrimary)
-  if (!eligible.length) return null
-  if (primaryRowUid.value) {
-    const byUid = eligible.find((r) => r.uid === primaryRowUid.value)
-    if (byUid) return byUid
-  }
-  const requested = form.primaryField.trim().toLowerCase()
-  if (requested) {
-    const byName = eligible.find((r) => r.name.trim().toLowerCase() === requested)
-    if (byName) return byName
-  }
-  return eligible[0]!
-})
-
-const effectivePrimaryField = computed(
-  () => effectivePrimaryRow.value?.name.trim().toLowerCase() ?? '',
+const composedPreview = computed(() =>
+  composeSimplifiedCreateRows({
+    url: form.url,
+    username: form.username,
+    primaryValue: form.primaryValue,
+    extraRows: extraRows.value,
+  }),
 )
 
-const isPrimaryFormRow = (row: FormFieldRow) =>
-  formFields.value.length > 1 && effectivePrimaryRow.value?.uid === row.uid
+const totalFieldSlots = computed(() => {
+  const fixed =
+    (form.url.trim() ? 1 : 0) +
+    (form.username.trim() ? 1 : 0) +
+    (form.primaryValue.length > 0 ? 1 : 0)
+  return fixed + extraRows.value.length
+})
 
-function setPrimaryFormRow(row: FormFieldRow) {
-  if (!isRowEligiblePrimary(row)) return
-  primaryRowUid.value = row.uid
-  form.primaryField = row.name.trim().toLowerCase()
+function addExtraField() {
+  if (totalFieldSlots.value < CREDENTIAL_FIELDS_MAX) {
+    extraRows.value.push(makeFieldRow())
+  }
+}
+
+const isExtraRowEligiblePrimary = (row: FormFieldRow) => Boolean(row.name.trim())
+
+function removeExtraField(uid: string) {
+  extraRows.value = extraRows.value.filter((r) => r.uid !== uid)
+  if (selectedExtraPrimaryUid.value === uid) {
+    selectedExtraPrimaryUid.value = null
+  }
+}
+
+const requestedPrimaryField = computed(() => {
+  if (selectedExtraPrimaryUid.value) {
+    const picked = extraRows.value.find((r) => r.uid === selectedExtraPrimaryUid.value)
+    if (picked?.name.trim() && picked.value.length > 0) return picked.name.trim().toLowerCase()
+  }
+  return ''
+})
+
+const isPrimaryExtraRow = (row: FormFieldRow) =>
+  Boolean(selectedExtraPrimaryUid.value && selectedExtraPrimaryUid.value === row.uid)
+
+function setPrimaryExtraRow(row: FormFieldRow) {
+  if (!isExtraRowEligiblePrimary(row)) return
+  selectedExtraPrimaryUid.value = row.uid
 }
 
 const formRealmsValue = computed(() =>
@@ -199,27 +205,29 @@ const hasInput = computed(() =>
   Boolean(
     form.label.trim() ||
     form.slug.trim() ||
+    form.url.trim() ||
+    form.username.trim() ||
+    form.primaryValue.length > 0 ||
     form.description.trim() ||
     form.tags.length > 0 ||
     form.scopeMode !== 'unscoped' ||
     form.allowedRealms.length > 0 ||
-    formFields.value.length > 1 ||
-    formFields.value.some((r, idx) => {
-      const clean = r.name.trim().toLowerCase()
-      return r.value.length > 0 || (idx === 0 ? clean !== 'value' : clean !== '')
-    }),
+    extraRows.value.some((r) => r.name.trim().length > 0 || r.value.length > 0),
   ),
 )
 watch(hasInput, (dirty) => emit('dirtyChange', dirty), { immediate: true })
 
 const validation = computed(() =>
-  validateCredentialCreateForm({
+  validateSimplifiedCreateForm({
     hasMasterKey: props.hasMasterKey,
     label: form.label,
     slug: form.slug,
+    url: form.url,
+    username: form.username,
+    primaryValue: form.primaryValue,
     scopeMode: form.scopeMode,
     allowedRealms: form.allowedRealms,
-    rows: formFields.value,
+    extraRows: extraRows.value,
   }),
 )
 const visibleProblem = computed(() =>
@@ -248,15 +256,20 @@ async function submitForm() {
   formError.value = null
 
   try {
-    const { fields, fieldMeta, primaryField } = buildCredentialCreateFields(
-      formFields.value,
-      effectivePrimaryField.value,
+    const { kind, fields, fieldMeta, primaryField } = buildSimplifiedCreatePayload(
+      {
+        url: form.url,
+        username: form.username,
+        primaryValue: form.primaryValue,
+        extraRows: extraRows.value,
+      },
+      requestedPrimaryField.value,
     )
     const created = await api.createCredential({
       slug: form.slug.trim().toLowerCase(),
       label: form.label.trim(),
       description: form.description.trim() || null,
-      kind: 'secret',
+      kind,
       primaryField,
       fieldMeta,
       tags: formTagsValue.value,
@@ -333,7 +346,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
         <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('form.noMasterKey') }}</NoteLine>
 
         <section class="k-section" :aria-label="ct('form.basicHeading')">
-          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
+          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.keys" />
 
           <div class="form-row-2">
             <UFormField :label="ct('form.nameLabel')" :error="labelError" required>
@@ -366,14 +379,84 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
             </UFormField>
           </div>
 
+          <div class="form-row-2">
+            <UFormField :label="ct('form.urlOptionalLabel')">
+              <UInput
+                v-model="form.url"
+                :placeholder="ct('form.urlPlaceholder')"
+                class="w-full font-mono"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </UFormField>
+
+            <UFormField :label="ct('form.usernameOptionalLabel')">
+              <UInput
+                v-model="form.username"
+                :placeholder="ct('form.usernamePlaceholder')"
+                class="w-full font-mono"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </UFormField>
+          </div>
+
           <UFormField
-            :label="ct('form.descriptionOptionalLabel')"
-            :help="ct('form.descriptionHelp')"
+            :label="ct('form.primaryValueLabel')"
+            :hint="ct('form.primaryKeyHint', { name: composedPreview.primaryFieldName })"
+            :help="ct('form.primaryValueHelp')"
           >
+            <CredentialSecretValueInput
+              v-model="form.primaryValue"
+              v-model:is-multiline="form.primaryMultiline"
+              v-model:show-plain="form.primaryShowPlain"
+              size="md"
+              :placeholder="ct('form.primaryValuePlaceholder')"
+              :input-aria-label="ct('form.primaryValueLabel')"
+              @touch="touched.fields = true"
+              @blur="touched.fields = true"
+            />
+          </UFormField>
+        </section>
+
+        <section class="k-section" :aria-label="ct('form.extraFieldsHeading')">
+          <SectionHeading :title="ct('form.extraFieldsHeading')" :icon="icons.layers">
+            <template #actions>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="icons.add"
+                :disabled="totalFieldSlots >= CREDENTIAL_FIELDS_MAX"
+                @click="addExtraField"
+              >
+                {{ ct('form.addField') }}
+              </UButton>
+            </template>
+          </SectionHeading>
+
+          <CredentialEditFields
+            v-if="extraRows.length"
+            :rows="extraRows"
+            allow-remove-last
+            :is-primary-row="isPrimaryExtraRow"
+            :is-row-eligible-primary="isExtraRowEligiblePrimary"
+            @touch="touched.fields = true"
+            @set-primary="setPrimaryExtraRow"
+            @remove="removeExtraField"
+          />
+          <p v-else class="text-xs text-muted">{{ ct('form.extraFieldsEmptyHint') }}</p>
+        </section>
+
+        <section class="k-section" :aria-label="ct('form.descriptionLabel')">
+          <SectionHeading :title="ct('form.descriptionOptionalLabel')" :icon="icons.file" />
+
+          <UFormField :help="ct('form.descriptionHelp')">
             <UInput
               v-model="form.description"
               :maxlength="CREDENTIAL_DESCRIPTION_MAX"
               :placeholder="ct('form.descriptionPlaceholder')"
+              :aria-label="ct('form.descriptionLabel')"
               class="w-full"
             />
           </UFormField>
@@ -391,32 +474,6 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
               :max-error-message="ct('validation.tagsMax', { max: SCENE_TAGS_MAX })"
             />
           </UFormField>
-        </section>
-
-        <section class="k-section" :aria-label="ct('form.fieldsHeading')">
-          <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
-            <template #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.add"
-                :disabled="formFields.length >= CREDENTIAL_FIELDS_MAX"
-                @click="addField"
-              >
-                {{ ct('form.addField') }}
-              </UButton>
-            </template>
-          </SectionHeading>
-
-          <CredentialEditFields
-            :rows="formFields"
-            :is-primary-row="isPrimaryFormRow"
-            :is-row-eligible-primary="isRowEligiblePrimary"
-            @touch="touched.fields = true"
-            @set-primary="setPrimaryFormRow"
-            @remove="removeFormField"
-          />
         </section>
 
         <section class="k-section" :aria-label="ct('scope.heading')">

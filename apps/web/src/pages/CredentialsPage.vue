@@ -28,6 +28,7 @@ import {
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
+  formatCredentialListSubtitle,
 } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -124,6 +125,8 @@ const filteredItems = computed(() => {
         item.label,
         item.slug,
         item.description ?? '',
+        item.username ?? '',
+        ...item.uris,
         ...item.tags,
         ...(item.allowedRealms ?? []),
         ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
@@ -546,6 +549,13 @@ onBeforeUnmount(() => {
                 <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
                 <span class="k-truncate row-name">{{ item.label }}</span>
               </span>
+              <span
+                v-if="formatCredentialListSubtitle(item)"
+                class="k-truncate row-subtitle font-mono"
+                :title="formatCredentialListSubtitle(item)!.title"
+              >
+                {{ formatCredentialListSubtitle(item)!.text }}
+              </span>
               <span class="row-line-2">
                 <span class="k-truncate row-slug font-mono" :title="item.slug">{{
                   item.slug
@@ -727,6 +737,7 @@ onBeforeUnmount(() => {
 .cred-row.is-selected .k-icon-muted {
   color: var(--ui-on-selected);
 }
+.cred-row.is-selected .row-subtitle,
 .cred-row.is-selected .row-line-2 {
   color: var(--ui-on-selected-muted);
 }
@@ -740,6 +751,14 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+}
+.row-subtitle {
+  display: block;
+  min-width: 0;
+  padding-left: 21px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-toned);
 }
 .row-line-2 {
   display: flex;

@@ -1,45 +1,20 @@
 <script setup lang="ts">
-import {
-  ALLOWED_REALMS_MAX,
-  CREDENTIAL_DESCRIPTION_MAX,
-  CREDENTIAL_FIELDS_MAX,
-  CREDENTIAL_LABEL_MAX,
-  normalizeSlugList,
-  SCENE_TAGS_MAX,
-  type ApiKeyView,
-  type CredentialFieldMeta,
-  type CredentialMeta,
-  type UpdateCredentialRequest,
-} from '@kioku/contracts'
-import { useToast } from '@nuxt/ui/composables'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import type { ApiKeyView, CredentialFieldMeta, CredentialMeta } from '@kioku/contracts'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
-import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/unsavedChanges'
 import { useCopy } from '../composables/useCopy'
-import {
-  applyRevealedValuesToEditRows,
-  buildCredentialUpdateFields,
-  canKeyAccessCredential,
-  sameCredentialRealms,
-  sameCredentialTags,
-  validateCredentialEditRows,
-} from '../credentials'
+import { selectReadDisplayFields } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { formatRelative, formatTime } from '../time'
 import CredentialCreateForm from './CredentialCreateForm.vue'
-import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
+import CredentialEditForm from './CredentialEditForm.vue'
+import CredentialReadFields from './CredentialReadFields.vue'
 import CredentialReadRail from './CredentialReadRail.vue'
 import CredentialScopePopover from './CredentialScopePopover.vue'
-import CredentialSlugChips from './CredentialSlugChips.vue'
-import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
-import SaveBar, { type SaveBarChange } from './ui/SaveBar.vue'
-import SectionHeading from './ui/SectionHeading.vue'
-
-type FormFieldRow = CredentialFormFieldRow
 
 const props = withDefaults(
   defineProps<{
@@ -65,7 +40,6 @@ const emit = defineEmits<{
   dirtyChange: [dirty: boolean]
 }>()
 
-const toast = useToast()
 const copy = useCopy()
 
 type CredSubKey = {
@@ -91,6 +65,9 @@ let revealSeq = 0
 let allRevealSeq = 0
 let copySeq = 0
 const fieldRevealSeqs = new Map<string, number>()
+
+const createFormRef = ref<InstanceType<typeof CredentialCreateForm> | null>(null)
+const editFormRef = ref<InstanceType<typeof CredentialEditForm> | null>(null)
 
 function bumpFieldRevealSeq(fieldName: string): number {
   const next = (fieldRevealSeqs.get(fieldName) ?? 0) + 1
@@ -130,20 +107,12 @@ async function copySlug() {
   }, 1600)
 }
 
-// 阅读态字段元数据：全部字段默认遮蔽，按需解密
-const displayFields = computed<readonly CredentialFieldMeta[]>(() => {
-  const cred = props.credential
-  if (!cred) return []
-  return cred.fieldMeta.length
-    ? cred.fieldMeta
-    : [{ name: cred.primaryField || 'value', secret: true }]
-})
-
-const hasMultipleFields = computed(() => displayFields.value.length > 1)
+const maskedFields = computed<readonly CredentialFieldMeta[]>(() =>
+  props.credential ? selectReadDisplayFields(props.credential).maskedFields : [],
+)
 const isFieldRevealed = (fieldName: string) => Object.hasOwn(revealedValues.value, fieldName)
-
 const allFieldsShown = computed(
-  () => displayFields.value.length > 0 && displayFields.value.every((f) => isFieldRevealed(f.name)),
+  () => maskedFields.value.length > 0 && maskedFields.value.every((f) => isFieldRevealed(f.name)),
 )
 
 async function toggleFieldReveal(fieldName: string) {
@@ -204,7 +173,7 @@ async function toggleAllFields() {
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
     const next: Record<string, string> = {}
     const all = res.fields ?? {}
-    for (const f of displayFields.value) if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
+    for (const f of maskedFields.value) if (Object.hasOwn(all, f.name)) next[f.name] = all[f.name]!
     revealedValues.value = next
   } catch (err) {
     if (rSeq !== revealSeq || aSeq !== allRevealSeq) return
@@ -239,374 +208,63 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   }
 }
 
-const readRailProps = computed(() => ({
-  credential: props.credential!,
-  apiKeys: props.apiKeys,
-}))
-
-function isFieldMultiline(field: CredentialFieldMeta): boolean {
-  const val = revealedValues.value[field.name] ?? ''
-  return Boolean(field.multiline) || val.includes('\n')
-}
-
-// ---- 编辑 KV 凭据表单 ----
-
-const createFormRef = ref<InstanceType<typeof CredentialCreateForm> | null>(null)
-const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
-  { value: 'scoped', label: ct('scope.scoped') },
-  { value: 'unscoped', label: ct('realm.unscoped') },
-])
-
-let nextRowUid = 1
-const makeRowUid = () => `f-${nextRowUid++}`
-const makeFieldRow = (overrides: Partial<FormFieldRow> = {}): FormFieldRow => ({
-  uid: makeRowUid(),
-  name: '',
-  existingKey: null,
-  existingUnloaded: false,
-  originalValue: null,
-  value: '',
-  isMultiline: false,
-  showPlain: false,
-  ...overrides,
-})
-
-const form = reactive({
-  label: '',
-  slug: '',
-  description: '',
-  tags: [] as string[],
-  primaryField: 'value',
-  scopeMode: 'unscoped' as 'scoped' | 'unscoped',
-  allowedRealms: [] as string[],
-})
-const formFields = ref<FormFieldRow[]>([])
-const tagChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
-const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
-const formSaving = ref(false)
-const formError = ref<string | null>(null)
-const externalUpdateNotice = ref(false)
-
-watch(
-  () => form.scopeMode,
-  (mode) => {
-    if (mode !== 'scoped') realmChipsRef.value?.reset()
-  },
-)
-
-function clearFormSensitiveValues(dropRows = false) {
-  for (const row of formFields.value) {
-    row.value = ''
-    row.originalValue = null
-    row.showPlain = false
-  }
-  if (dropRows) formFields.value = []
-}
-
-function resetFormTransient() {
-  tagChipsRef.value?.reset()
-  realmChipsRef.value?.reset()
-  formError.value = null
-  externalUpdateNotice.value = false
-}
-
-function initEditForm(cred: CredentialMeta) {
-  clearFormSensitiveValues(true)
-  clearLocalSecrets()
-  Object.assign(form, {
-    label: cred.label,
-    slug: cred.slug,
-    description: cred.description ?? '',
-    tags: [...cred.tags],
-    primaryField: cred.primaryField,
-    scopeMode: cred.allowedRealms !== null ? 'scoped' : 'unscoped',
-    allowedRealms: [...(cred.allowedRealms ?? [])],
-  })
-  resetFormTransient()
-
-  const metaList = cred.fieldMeta.length
-    ? cred.fieldMeta
-    : [{ name: cred.primaryField || 'value', secret: true }]
-
-  // 所有已有字段以未回填态初始化，不自动解密；按需通过「加载已有值」一次性回填
-  formFields.value = metaList.map((meta) =>
-    makeFieldRow({
-      name: meta.name,
-      existingKey: meta.name,
-      existingUnloaded: true,
-      existingLabel: meta.label,
-      existingSecret: meta.secret,
-      existingMultiline: Boolean(meta.multiline),
-      isMultiline: Boolean(meta.multiline),
-    }),
-  )
-  primaryRowUid.value =
-    formFields.value.find((r) => r.name === cred.primaryField)?.uid ??
-    formFields.value[0]?.uid ??
-    null
-}
-
-const hasUnloadedRows = computed(() =>
-  formFields.value.some((row) => row.existingKey && row.existingUnloaded && !row.value),
-)
-
-async function loadAllValuesForEdit() {
+async function loadAllValuesForEdit(): Promise<Record<string, string> | null> {
   const cred = props.credential
-  if (!cred || !props.hasMasterKey || formLoadingValues.value) return
+  if (!cred || !props.hasMasterKey || formLoadingValues.value) return null
   const seq = revealSeq
   formLoadingValues.value = true
-  formError.value = null
   try {
     const res = await revealCred(cred.id, { scope: 'all' })
-    if (seq !== revealSeq) return
-    applyRevealedValuesToEditRows(formFields.value, res.fields ?? {})
-    for (const row of formFields.value) if (row.value.includes('\n')) row.isMultiline = true
-  } catch (err) {
-    if (seq !== revealSeq) return
-    formError.value = errMsg(err, 'error.loadSecretsFailed')
+    if (seq !== revealSeq) return null
+    return res.fields ?? {}
   } finally {
     if (seq === revealSeq) formLoadingValues.value = false
   }
 }
 
-function addField() {
-  if (formFields.value.length < CREDENTIAL_FIELDS_MAX) formFields.value.push(makeFieldRow())
-}
-
-const primaryRowUid = ref<string | null>(null)
-
-const isClearedExistingRow = (row: FormFieldRow) =>
-  Boolean(row.existingKey && !row.existingUnloaded && !row.value.length)
-
-const isRowEligiblePrimary = (row: FormFieldRow) =>
-  !isClearedExistingRow(row) && Boolean(row.name.trim())
-
-function removeFormField(uid: string) {
-  if (formFields.value.length <= 1) return
-  const target = formFields.value.find((r) => r.uid === uid)
-  formFields.value = formFields.value.filter((r) => r.uid !== uid)
-  if (
-    target &&
-    (target.uid === primaryRowUid.value ||
-      target.name.trim().toLowerCase() === form.primaryField.trim().toLowerCase())
-  ) {
-    const firstValid = formFields.value.find(isRowEligiblePrimary) ?? formFields.value[0]
-    primaryRowUid.value = firstValid?.uid ?? null
-    if (firstValid) form.primaryField = firstValid.name.trim().toLowerCase()
-  }
-}
-
-const effectivePrimaryRow = computed<FormFieldRow | null>(() => {
-  const eligible = formFields.value.filter(isRowEligiblePrimary)
-  if (!eligible.length) return null
-  if (primaryRowUid.value) {
-    const byUid = eligible.find((r) => r.uid === primaryRowUid.value)
-    if (byUid) return byUid
-  }
-  const requested = form.primaryField.trim().toLowerCase()
-  if (requested) {
-    const byName = eligible.find((r) => r.name.trim().toLowerCase() === requested)
-    if (byName) return byName
-  }
-  return eligible[0]!
-})
-
-const effectivePrimaryField = computed(
-  () => effectivePrimaryRow.value?.name.trim().toLowerCase() ?? '',
-)
-
-const isPrimaryFormRow = (row: FormFieldRow) =>
-  formFields.value.length > 1 && effectivePrimaryRow.value?.uid === row.uid
-
-function setPrimaryFormRow(row: FormFieldRow) {
-  if (!isRowEligiblePrimary(row)) return
-  primaryRowUid.value = row.uid
-  form.primaryField = row.name.trim().toLowerCase()
-}
-
-const formRealmsValue = computed(() =>
-  form.scopeMode === 'scoped' ? normalizeSlugList(form.allowedRealms) : null,
-)
-const formTagsValue = computed(() => normalizeSlugList(form.tags))
-const formMatchedKeyCount = computed(
-  () =>
-    props.apiKeys.filter((k) => canKeyAccessCredential(k, { allowedRealms: formRealmsValue.value }))
-      .length,
-)
-const formScopeHint = computed(() => {
-  const count = formMatchedKeyCount.value
-  if (form.scopeMode !== 'scoped') return ct('scope.formUnscopedHint', { count })
-  const realms = form.allowedRealms.length
-    ? form.allowedRealms.join(ct('listSep'))
-    : ct('scope.selectedRealmsPlaceholder')
-  return count === 1
-    ? ct('scope.formScopedHintOne', { realms })
-    : ct('scope.formScopedHintMany', { realms, count })
-})
-
-const editUpdatePlan = computed(() =>
-  props.mode === 'edit' && props.credential
-    ? buildCredentialUpdateFields(props.credential, formFields.value, effectivePrimaryField.value)
-    : null,
-)
-
-// 核对编辑态变动项，接入 SaveBar 变更预览与离开确认
-const editDirtyChanges = computed<SaveBarChange[]>(() => {
-  if (props.mode !== 'edit' || !props.credential || !editUpdatePlan.value) return []
-  const cred = props.credential
-  const plan = editUpdatePlan.value
-  const list: SaveBarChange[] = []
-  const push = (label: CredSubKey, before: string, after: string) =>
-    list.push({ label: ct(label), before, after })
-  const unset = ct('diff.unset')
-  const cleared = ct('diff.cleared')
-
-  const nextLabel = form.label.trim()
-  if (nextLabel !== cred.label) push('form.nameLabel', cred.label || unset, nextLabel || cleared)
-  const nextDesc = form.description.trim()
-  const prevDesc = cred.description?.trim() ?? ''
-  if (nextDesc !== prevDesc) push('form.descriptionLabel', prevDesc || unset, nextDesc || cleared)
-  if (!sameCredentialTags(formTagsValue.value, cred.tags)) {
-    push(
-      'form.tagsLabel',
-      cred.tags.length ? cred.tags.join(ct('listSep')) : unset,
-      formTagsValue.value.length ? formTagsValue.value.join(ct('listSep')) : cleared,
-    )
-  }
-  if (!sameCredentialRealms(formRealmsValue.value, cred.allowedRealms)) {
-    const scopeText = (v: string[] | null) =>
-      v === null ? ct('realm.unscoped') : v.length ? v.join(ct('listSep')) : ct('realm.empty')
-    push('scope.heading', scopeText(cred.allowedRealms), scopeText(formRealmsValue.value))
-  }
-  if (plan.primaryField !== cred.primaryField) {
-    push('diff.primaryField', cred.primaryField, plan.primaryField)
-  }
-  if (plan.touchedFieldCount > 0) {
-    const fc = cred.fieldMeta.length
-    const tc = plan.touchedFieldCount
-    push(
-      'form.fieldsHeading',
-      fc === 1 ? ct('diff.fieldCountOne') : ct('diff.fieldCountMany', { count: fc }),
-      tc === 1 ? ct('diff.touchedCountOne') : ct('diff.touchedCountMany', { count: tc }),
-    )
-  }
-  return list
-})
-
-const isEditDirty = computed(() => props.mode === 'edit' && editDirtyChanges.value.length > 0)
-watch(
-  isEditDirty,
-  (dirty) => {
-    if (props.mode !== 'new') emit('dirtyChange', dirty)
-  },
-  { immediate: true },
-)
-
-const formValidationProblem = computed(() => {
-  if (props.mode !== 'edit') return null
-  if (!props.hasMasterKey) return ct('validation.noMasterKeySave')
-  if (!form.label.trim()) return ct('validation.labelRequired')
-  if (form.scopeMode === 'scoped' && !form.allowedRealms.length)
-    return ct('validation.realmRequired')
-  return validateCredentialEditRows(formFields.value)
-})
-
-async function submitForm() {
-  if (formSaving.value || formLoadingValues.value || props.mode !== 'edit') return
-  if (tagChipsRef.value && !tagChipsRef.value.commitPending()) {
-    formError.value = tagChipsRef.value.error ?? null
-    return
-  }
-  if (form.scopeMode === 'scoped' && realmChipsRef.value && !realmChipsRef.value.commitPending()) {
-    formError.value = realmChipsRef.value.error ?? null
-    return
-  }
-  if (formValidationProblem.value || editDirtyChanges.value.length === 0) return
-  const cred = props.credential
-  const plan = editUpdatePlan.value
-  if (!cred || !plan) return
-  formSaving.value = true
-  formError.value = null
-
-  try {
-    const payload: UpdateCredentialRequest = {
-      label: form.label.trim(),
-      description: form.description.trim() || null,
-      primaryField: plan.primaryField,
-      fieldMeta: plan.fieldMeta,
-      tags: formTagsValue.value,
-      allowedRealms: formRealmsValue.value,
-      ...(Object.keys(plan.fieldsToSet).length ? { fields: plan.fieldsToSet } : {}),
-      ...(plan.removeFields.length ? { removeFields: plan.removeFields } : {}),
-    }
-
-    const updated = await api.updateCredential(cred.id, payload)
-    clearFormSensitiveValues(true)
-    clearLocalSecrets()
-    externalUpdateNotice.value = false
-    hasUnsavedChanges.value = false
-    toast.add({ title: ct('toast.updated', { slug: updated.slug }), color: 'success' })
-    emit('saved', updated, false)
-  } catch (err) {
-    formError.value = errMsg(err, 'error.saveFailed')
-  } finally {
-    formSaving.value = false
-  }
-}
-
-function reloadLatestForEdit() {
-  if (!props.credential) return
-  externalUpdateNotice.value = false
-  initEditForm(props.credential)
-}
+const readRailProps = computed(() => ({
+  credential: props.credential!,
+  apiKeys: props.apiKeys,
+}))
 
 async function requestCancelForm() {
   if (props.mode === 'new') {
     await createFormRef.value?.requestCancelForm()
-    return
+  } else if (props.mode === 'edit') {
+    await editFormRef.value?.requestCancelForm()
   }
-  if (formSaving.value) return
-  if (isEditDirty.value && !(await confirmDiscard(DISCARD_EDIT))) return
-  if (formSaving.value || props.mode === 'read') return
-  externalUpdateNotice.value = false
-  clearFormSensitiveValues(true)
+}
+
+function onEditSaved(updated: CredentialMeta) {
+  clearLocalSecrets()
+  emit('saved', updated, false)
+}
+
+function onEditCancelled() {
   clearLocalSecrets()
   emit('cancelForm')
 }
 
 watch(
-  () => [props.mode, props.credential?.id, props.credential?.updatedAt] as const,
-  ([nextMode, nextId, nextUpdatedAt], prev) => {
-    const [prevMode, prevId, prevUpdatedAt] = prev ?? []
-    if (nextMode === 'edit' && props.credential) {
-      const sameEditingCred = prevMode === 'edit' && prevId === nextId
-      if (sameEditingCred) {
-        if (prevUpdatedAt === nextUpdatedAt) return
-        if (isEditDirty.value || externalUpdateNotice.value) {
-          externalUpdateNotice.value = true
-          return
-        }
-      }
-      externalUpdateNotice.value = false
-      initEditForm(props.credential)
-    } else {
-      externalUpdateNotice.value = false
-      clearFormSensitiveValues(true)
-      clearLocalSecrets()
-    }
+  () => [props.mode, props.credential?.id] as const,
+  ([nextMode]) => {
+    clearLocalSecrets()
+    if (nextMode === 'read') emit('dirtyChange', false)
   },
   { immediate: true },
 )
 
 onBeforeUnmount(() => {
   clearLocalSecrets()
-  clearFormSensitiveValues(true)
   if (slugCopyTimer) clearTimeout(slugCopyTimer)
 })
 
 defineExpose({
-  isDirty: () =>
-    props.mode === 'new' ? (createFormRef.value?.isDirty() ?? false) : isEditDirty.value,
+  isDirty: () => {
+    if (props.mode === 'new') return createFormRef.value?.isDirty() ?? false
+    if (props.mode === 'edit') return editFormRef.value?.isDirty() ?? false
+    return false
+  },
   requestCancelForm,
 })
 </script>
@@ -625,27 +283,25 @@ defineExpose({
     @dirty-change="(d) => emit('dirtyChange', d)"
   />
 
-  <article
-    v-else
-    class="k-pane editor-pane"
-    :class="{ 'is-single-col': mode !== 'read', 'is-editing': mode !== 'read' }"
-  >
-    <!-- 手机端返回栏 -->
+  <CredentialEditForm
+    v-else-if="mode === 'edit' && credential"
+    ref="editFormRef"
+    :credential="credential"
+    :has-master-key="hasMasterKey"
+    :known-realms="knownRealms"
+    :known-tags="knownTags"
+    :api-keys="apiKeys"
+    :show-back="showBack"
+    :loading-values="formLoadingValues"
+    :load-existing-values="loadAllValuesForEdit"
+    @cancel="onEditCancelled"
+    @saved="onEditSaved"
+    @dirty-change="(d) => emit('dirtyChange', d)"
+  />
+
+  <article v-else-if="mode === 'read' && credential" class="k-pane editor-pane">
     <div v-if="showBack" class="k-mobile-back mobile-back-bar">
       <UButton
-        v-if="mode === 'edit'"
-        size="sm"
-        color="neutral"
-        variant="ghost"
-        :icon="icons.cancel"
-        :disabled="formSaving"
-        class="shrink-0 whitespace-nowrap"
-        @click="requestCancelForm"
-      >
-        {{ ct('action.exitEdit') }}
-      </UButton>
-      <UButton
-        v-else
         size="sm"
         color="neutral"
         variant="ghost"
@@ -656,7 +312,7 @@ defineExpose({
         {{ ct('action.backToList') }}
       </UButton>
 
-      <div v-if="mode === 'read' && credential" class="mobile-bar-actions">
+      <div class="mobile-bar-actions">
         <UButton
           size="xs"
           :icon="icons.edit"
@@ -677,385 +333,116 @@ defineExpose({
           {{ t('common.delete') }}
         </UButton>
       </div>
-      <span v-else-if="mode === 'edit'" class="k-truncate mobile-bar-title">
-        {{ ct('form.mobileEditTitle', { slug: credential?.slug ?? '' }) }}
-      </span>
     </div>
 
-    <!-- 阅读态 -->
-    <template v-if="mode === 'read' && credential">
-      <header class="k-pane-head editor-head">
-        <div class="head-main">
-          <div class="head-identity">
-            <div class="head-title-row">
-              <h1>{{ credential.label }}</h1>
-            </div>
-
-            <div class="head-status-line">
-              <CredentialScopePopover
-                :credential="credential"
-                :known-realms="knownRealms"
-                :api-keys="apiKeys"
-                @updated="emit('updated', $event)"
-              />
-
-              <button
-                type="button"
-                class="k-status-copy-id"
-                :title="ct('read.copySlugTitle', { slug: credential.slug })"
-                :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
-                @click="copySlug"
-              >
-                <span class="k-status-id-prefix">{{ ct('read.slugPrefix') }}</span>
-                <code class="k-status-id-code font-mono" :title="credential.slug">{{
-                  credential.slug
-                }}</code>
-                <UIcon
-                  :name="slugCopied ? icons.check : icons.copy"
-                  class="k-icon-12"
-                  :class="{ 'text-success': slugCopied }"
-                  aria-hidden="true"
-                />
-              </button>
-
-              <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
-                {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
-              </time>
-
-              <span
-                v-for="tag in credential.tags"
-                :key="tag"
-                class="k-tag font-mono"
-                :title="`#${tag}`"
-              >
-                <span>#{{ tag }}</span>
-              </span>
-            </div>
+    <header class="k-pane-head editor-head">
+      <div class="head-main">
+        <div class="head-identity">
+          <div class="head-title-row">
+            <h1>{{ credential.label }}</h1>
           </div>
 
-          <div class="head-actions">
-            <UButton
-              size="sm"
-              :icon="icons.edit"
-              :disabled="!hasMasterKey"
-              @click="emit('enterEdit')"
-            >
-              {{ ct('action.edit') }}
-            </UButton>
-            <UButton
-              size="sm"
-              color="error"
-              variant="outline"
-              :icon="icons.remove"
-              @click="emit('requestDelete')"
-            >
-              {{ t('common.delete') }}
-            </UButton>
-          </div>
-        </div>
-      </header>
-
-      <div class="k-pane-scroll editor-scroll">
-        <div class="k-read-layout cred-read-layout">
-          <div class="read-main">
-            <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
-
-            <section
-              v-if="credential.description?.trim()"
-              class="k-callout"
-              :aria-label="ct('form.descriptionLabel')"
-            >
-              <span class="summary-label">
-                <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-                <span>{{ ct('form.descriptionLabel') }}</span>
-              </span>
-              <p class="m-0">{{ credential.description }}</p>
-            </section>
-
-            <section class="k-section" :aria-label="ct('form.fieldsHeading')">
-              <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
-                <template #hint>
-                  <span class="k-count">{{ displayFields.length }}</span>
-                </template>
-                <template v-if="hasMultipleFields && hasMasterKey" #actions>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    :icon="allFieldsShown ? icons.hide : icons.reveal"
-                    :loading="revealingAll"
-                    @click="toggleAllFields"
-                  >
-                    {{ allFieldsShown ? ct('read.hideAll') : ct('read.showAll') }}
-                  </UButton>
-                </template>
-              </SectionHeading>
-
-              <NoteLine v-if="revealError" tone="error" flush>{{ revealError }}</NoteLine>
-
-              <div class="flex flex-col">
-                <div v-for="field in displayFields" :key="field.name" class="kv-clean-row">
-                  <div class="kv-label-col">
-                    <span class="kv-label-top">
-                      <code class="kv-key font-mono">{{ field.name }}</code>
-                      <span
-                        v-if="hasMultipleFields && field.name === credential.primaryField"
-                        class="k-tag"
-                      >
-                        {{ ct('field.defaultTag') }}
-                      </span>
-                    </span>
-                  </div>
-
-                  <div class="kv-val-col">
-                    <span
-                      v-if="!isFieldRevealed(field.name)"
-                      class="kv-val-mask"
-                      :aria-label="ct('read.hiddenAria')"
-                      >••••••••••••</span
-                    >
-                    <pre v-else-if="isFieldMultiline(field)" class="k-code-box kv-val-pre">{{
-                      revealedValues[field.name]
-                    }}</pre>
-                    <span v-else class="kv-val-text" :title="revealedValues[field.name]">{{
-                      revealedValues[field.name]
-                    }}</span>
-                  </div>
-
-                  <div class="kv-ops">
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :icon="isFieldRevealed(field.name) ? icons.hide : icons.reveal"
-                      :loading="Boolean(revealingFields[field.name])"
-                      :disabled="!hasMasterKey"
-                      @click="toggleFieldReveal(field.name)"
-                    >
-                      {{ isFieldRevealed(field.name) ? ct('action.hide') : ct('action.show') }}
-                    </UButton>
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :icon="icons.copy"
-                      :loading="copyingField === field.name"
-                      :disabled="!hasMasterKey"
-                      @click="copyFieldValue(field)"
-                    >
-                      {{ t('common.copy') }}
-                    </UButton>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <!-- 单一辅助轨实例：容器 >= 800px 并排置右，更窄时自然下沉 -->
-          <aside class="cred-read-rail" :aria-label="ct('read.auxRailAria')">
-            <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
-          </aside>
-        </div>
-      </div>
-    </template>
-
-    <!-- 编辑 KV 凭据表单 -->
-    <template v-else-if="mode === 'edit' && credential">
-      <header class="k-pane-head editor-head">
-        <div class="head-main">
-          <div class="head-identity">
-            <div class="head-title-row">
-              <h1>{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
-            </div>
-            <div class="head-status-line">
-              <span class="min-w-0 wrap-anywhere">
-                {{ ct('form.slugImmutableBefore')
-                }}<code class="font-mono text-xs wrap-anywhere" :title="credential.slug">{{
-                  credential.slug
-                }}</code
-                >{{ ct('form.slugImmutableAfter') }}
-              </span>
-            </div>
-          </div>
-
-          <div class="head-actions">
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :icon="icons.cancel"
-              :disabled="formSaving"
-              @click="requestCancelForm"
-            >
-              {{ ct('action.exitEdit') }}
-            </UButton>
-          </div>
-        </div>
-      </header>
-
-      <div class="k-pane-scroll editor-scroll is-editing">
-        <div class="form-stack">
-          <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('form.noMasterKey') }}</NoteLine>
-
-          <NoteLine v-if="externalUpdateNotice" tone="warning" flush>
-            {{ ct('form.externalUpdateNotice') }}
-            <template #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                :icon="icons.refresh"
-                :disabled="formSaving"
-                @click="reloadLatestForEdit"
-              >
-                {{ ct('form.reloadLatest') }}
-              </UButton>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.cancel"
-                :disabled="formSaving"
-                @click="externalUpdateNotice = false"
-              >
-                {{ ct('form.dismissNotice') }}
-              </UButton>
-            </template>
-          </NoteLine>
-
-          <section class="k-section" :aria-label="ct('form.basicHeading')">
-            <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
-
-            <div class="form-row-2">
-              <UFormField :label="ct('form.nameLabel')" required>
-                <UInput
-                  v-model="form.label"
-                  :maxlength="CREDENTIAL_LABEL_MAX"
-                  :placeholder="ct('form.namePlaceholder')"
-                  class="w-full"
-                />
-              </UFormField>
-
-              <UFormField :label="ct('form.slugLabel')">
-                <UInput :model-value="form.slug" disabled class="w-full font-mono" />
-              </UFormField>
-            </div>
-
-            <UFormField
-              :label="ct('form.descriptionOptionalLabel')"
-              :help="ct('form.descriptionHelp')"
-            >
-              <UInput
-                v-model="form.description"
-                :maxlength="CREDENTIAL_DESCRIPTION_MAX"
-                :placeholder="ct('form.descriptionPlaceholder')"
-                class="w-full"
-              />
-            </UFormField>
-
-            <UFormField :label="ct('form.tagsOptionalLabel')" :help="ct('form.tagsHelp')">
-              <CredentialSlugChips
-                ref="tagChipsRef"
-                v-model="form.tags"
-                :known-choices="knownTags"
-                :icon="icons.topic"
-                :placeholder="ct('form.addTagPlaceholder')"
-                :input-aria-label="ct('form.customTagAria')"
-                :add-label="ct('action.add')"
-                :invalid-fallback="ct('validation.realmInvalid')"
-                :max-error-message="ct('validation.tagsMax', { max: SCENE_TAGS_MAX })"
-              />
-            </UFormField>
-          </section>
-
-          <section class="k-section" :aria-label="ct('form.fieldsHeading')">
-            <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
-              <template #actions>
-                <UButton
-                  v-if="hasUnloadedRows && hasMasterKey"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.reveal"
-                  :loading="formLoadingValues"
-                  @click="loadAllValuesForEdit"
-                >
-                  {{ ct('form.loadExistingValues') }}
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="icons.add"
-                  :disabled="formFields.length >= CREDENTIAL_FIELDS_MAX"
-                  @click="addField"
-                >
-                  {{ ct('form.addField') }}
-                </UButton>
-              </template>
-            </SectionHeading>
-
-            <CredentialEditFields
-              :rows="formFields"
-              :is-primary-row="isPrimaryFormRow"
-              :is-row-eligible-primary="isRowEligiblePrimary"
-              @set-primary="setPrimaryFormRow"
-              @remove="removeFormField"
+          <div class="head-status-line">
+            <CredentialScopePopover
+              :credential="credential"
+              :known-realms="knownRealms"
+              :api-keys="apiKeys"
+              @updated="emit('updated', $event)"
             />
 
-            <p class="text-xs text-muted">
-              {{
-                hasUnloadedRows && hasMasterKey
-                  ? ct('form.editSecretHint')
-                  : ct('form.editSecretLoadedHint')
-              }}
-            </p>
-          </section>
-
-          <section class="k-section" :aria-label="ct('scope.heading')">
-            <SectionHeading :title="ct('scope.heading')" :icon="icons.sliders" />
-
-            <div class="scope-editor-row">
-              <SegmentedChoice
-                v-model="form.scopeMode"
-                :items="formScopeOptions"
-                :label="ct('scope.policyLabel')"
+            <button
+              type="button"
+              class="k-status-copy-id"
+              :title="ct('read.copySlugTitle', { slug: credential.slug })"
+              :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
+              @click="copySlug"
+            >
+              <span class="k-status-id-prefix">{{ ct('read.slugPrefix') }}</span>
+              <code class="k-status-id-code font-mono" :title="credential.slug">{{
+                credential.slug
+              }}</code>
+              <UIcon
+                :name="slugCopied ? icons.check : icons.copy"
+                class="k-icon-12"
+                :class="{ 'text-success': slugCopied }"
+                aria-hidden="true"
               />
-              <CredentialSlugChips
-                v-if="form.scopeMode === 'scoped'"
-                ref="realmChipsRef"
-                v-model="form.allowedRealms"
-                :known-choices="knownRealms"
-                :icon="icons.realm"
-                :max="ALLOWED_REALMS_MAX"
-                :placeholder="ct('scope.addRealmPlaceholder')"
-                :input-aria-label="ct('scope.customRealmAria')"
-                :add-label="ct('action.add')"
-                :invalid-fallback="ct('validation.realmInvalid')"
-                :max-error-message="ct('validation.realmsMax', { max: ALLOWED_REALMS_MAX })"
-              />
-            </div>
+            </button>
 
-            <p class="text-xs text-muted tabular-nums">{{ formScopeHint }}</p>
-          </section>
+            <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
+              {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
+            </time>
 
-          <NoteLine v-if="formError" tone="error" flush>{{ formError }}</NoteLine>
+            <span
+              v-for="tag in credential.tags"
+              :key="tag"
+              class="k-tag font-mono"
+              :title="`#${tag}`"
+            >
+              <span>#{{ tag }}</span>
+            </span>
+          </div>
+        </div>
 
-          <SaveBar
-            :count="editDirtyChanges.length"
-            :saving="formSaving"
-            :problem="formValidationProblem"
-            :changes="editDirtyChanges"
-            always-show
-            submit-type="button"
-            :discard-label="ct('action.discard')"
-            :save-label="ct('action.saveChanges')"
-            @discard="requestCancelForm"
-            @save="submitForm"
-          />
+        <div class="head-actions">
+          <UButton
+            size="sm"
+            :icon="icons.edit"
+            :disabled="!hasMasterKey"
+            @click="emit('enterEdit')"
+          >
+            {{ ct('action.edit') }}
+          </UButton>
+          <UButton
+            size="sm"
+            color="error"
+            variant="outline"
+            :icon="icons.remove"
+            @click="emit('requestDelete')"
+          >
+            {{ t('common.delete') }}
+          </UButton>
         </div>
       </div>
-    </template>
+    </header>
+
+    <div class="k-pane-scroll editor-scroll">
+      <div class="k-read-layout cred-read-layout">
+        <div class="read-main">
+          <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
+
+          <section
+            v-if="credential.description?.trim()"
+            class="k-callout"
+            :aria-label="ct('form.descriptionLabel')"
+          >
+            <span class="summary-label">
+              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
+              <span>{{ ct('form.descriptionLabel') }}</span>
+            </span>
+            <p class="m-0">{{ credential.description }}</p>
+          </section>
+
+          <CredentialReadFields
+            :credential="credential"
+            :has-master-key="hasMasterKey"
+            :revealed-values="revealedValues"
+            :revealing-fields="revealingFields"
+            :revealing-all="revealingAll"
+            :copying-field="copyingField"
+            :reveal-error="revealError"
+            @toggle-field="toggleFieldReveal"
+            @toggle-all="toggleAllFields"
+            @copy-field="copyFieldValue"
+          />
+        </div>
+
+        <!-- 单一辅助轨实例：容器 >= 800px 并排置右，更窄时自然下沉 -->
+        <aside class="cred-read-rail" :aria-label="ct('read.auxRailAria')">
+          <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
+        </aside>
+      </div>
+    </div>
   </article>
 </template>
 
@@ -1063,19 +450,11 @@ defineExpose({
 .editor-pane {
   --canvas-max: 1320px;
 }
-.editor-pane.is-single-col {
-  --canvas-max: 880px;
-}
 .mobile-bar-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-.mobile-bar-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
 }
 .head-main {
   display: flex;
@@ -1096,8 +475,7 @@ defineExpose({
 }
 .head-title-row,
 .head-status-line,
-.head-actions,
-.scope-editor-row {
+.head-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1124,9 +502,6 @@ defineExpose({
 }
 .editor-scroll {
   container-type: inline-size;
-}
-.editor-scroll.is-editing {
-  padding-bottom: 0;
 }
 .read-main,
 .cred-read-rail {
@@ -1159,89 +534,6 @@ defineExpose({
   font-weight: 600;
   color: var(--ui-text-muted);
 }
-.kv-clean-row {
-  display: grid;
-  grid-template-columns: 152px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--ui-border);
-}
-.kv-clean-row:hover {
-  background: var(--ui-bg-muted);
-}
-.kv-label-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.kv-label-top {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-.kv-key {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ui-text-highlighted);
-  overflow-wrap: anywhere;
-}
-.kv-val-col {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--ui-text);
-}
-.kv-val-text {
-  display: block;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.kv-val-mask {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  letter-spacing: 0.16em;
-  color: var(--ui-text-dimmed);
-  user-select: none;
-}
-.kv-val-pre {
-  padding: 6px 8px;
-  word-break: break-all;
-}
-.kv-ops {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.form-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.form-row-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-.scope-editor-row {
-  gap: 10px;
-}
-@container (max-width: 560px) {
-  .form-row-2,
-  .kv-clean-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-}
 @media (max-width: 767.98px) {
   .editor-pane {
     overflow-y: auto;
@@ -1256,22 +548,13 @@ defineExpose({
   .head-title-row h1 {
     font-size: 19px;
   }
-  .head-actions,
-  .editor-pane.is-editing .editor-head {
+  .head-actions {
     display: none;
   }
   .editor-scroll {
     flex: none;
     overflow: visible;
     padding: 12px 14px 20px;
-  }
-  .editor-scroll.is-editing {
-    padding-bottom: 0;
-  }
-}
-@media (pointer: coarse) {
-  .kv-ops {
-    gap: 6px;
   }
 }
 </style>

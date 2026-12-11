@@ -5,6 +5,7 @@ import {
   buildCredentialCreateFields,
   buildCredentialUpdateFields,
   buildKiokuRunCommand,
+  buildSimplifiedCreatePayload,
   canKeyAccessCredential,
   collectKnownCredentialTags,
   collectKnownRealms,
@@ -13,11 +14,16 @@ import {
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
   deriveCredentialSlug,
+  formatCredentialListSubtitle,
+  isSafeHttpUrl,
   maskSecretSnippet,
+  partitionCredentialForEdit,
   resolveVisibleCreateProblem,
   sameCredentialTags,
+  selectReadDisplayFields,
   validateCredentialCreateForm,
   validateCredentialEditRows,
+  validateSimplifiedCreateForm,
   type EditableCredentialFieldRow,
 } from '../credentials'
 
@@ -256,5 +262,171 @@ describe('凭据辅助函数', () => {
     )
     expect(sameCredentialTags(['prod', 'db'], ['DB', 'prod'])).toBe(true)
     expect(sameCredentialTags(['prod'], ['db'])).toBe(false)
+  })
+})
+
+describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
+  it('新建表单留空网址与用户名时完全省略，填写时显式写入 secret:false 并切为 login', () => {
+    const simpleToken = buildSimplifiedCreatePayload({
+      url: '   ',
+      username: '',
+      primaryValue: 'tok-abc-123',
+      extraRows: [],
+    })
+    expect(simpleToken.kind).toBe('secret')
+    expect(simpleToken.primaryField).toBe('value')
+    expect(simpleToken.fields).toEqual({ value: 'tok-abc-123' })
+    expect(simpleToken.fieldMeta).toEqual([{ name: 'value', secret: true }])
+
+    const loginCred = buildSimplifiedCreatePayload({
+      url: ' https://panel.example.com ',
+      username: ' admin ',
+      primaryValue: '  keep-spaces  ',
+      extraRows: [{ name: 'region', value: 'us-east-1' }],
+    })
+    expect(loginCred.kind).toBe('login')
+    expect(loginCred.primaryField).toBe('password')
+    expect(loginCred.fields).toEqual({
+      url: 'https://panel.example.com',
+      username: 'admin',
+      password: '  keep-spaces  ',
+      region: 'us-east-1',
+    })
+    expect(loginCred.fieldMeta).toEqual([
+      { name: 'url', secret: false },
+      { name: 'username', secret: false },
+      { name: 'password', secret: true },
+      { name: 'region', secret: true },
+    ])
+  })
+
+  it('多行私钥与 JSON 保留原始换行且不裁剪首尾空白，重复字段键会被校验拦下', () => {
+    const pem = '-----BEGIN PRIVATE KEY-----\nLINE1\nLINE2\n-----END PRIVATE KEY-----\n'
+    const pemBuilt = buildSimplifiedCreatePayload({
+      url: '',
+      username: '',
+      primaryValue: pem,
+      extraRows: [],
+    })
+    expect(pemBuilt.fields.value).toBe(pem)
+    expect(pemBuilt.fieldMeta).toEqual([{ name: 'value', secret: true, multiline: true }])
+
+    const dupCheck = validateSimplifiedCreateForm({
+      hasMasterKey: true,
+      label: 'Panel',
+      slug: 'panel',
+      url: 'https://panel.example.com',
+      username: 'admin',
+      primaryValue: 'pass-word',
+      scopeMode: 'unscoped',
+      allowedRealms: [],
+      extraRows: [{ name: 'url', value: 'https://other.example.com' }],
+    })
+    expect(dupCheck.fields).toBeTruthy()
+    expect(dupCheck.firstProblem).toBe(dupCheck.fields)
+  })
+
+  it('编辑态拆分支持清空明文网址/用户名走 removeFields，且绝不误抬机密连接串', () => {
+    const loginCred = {
+      primaryField: 'password',
+      fieldMeta: [
+        { name: 'url', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+      ],
+      uris: ['https://panel.example.com'],
+      username: 'admin',
+    }
+    const part = partitionCredentialForEdit(loginCred)
+    expect(part.canHoistUrl).toBe(true)
+    expect(part.canHoistUsername).toBe(true)
+    expect(part.urlRow?.value).toBe('https://panel.example.com')
+    expect(part.usernameRow?.value).toBe('admin')
+    expect(part.primaryRow.name).toBe('password')
+    expect(part.primaryRow.existingUnloaded).toBe(true)
+    expect(part.extraRows).toEqual([])
+
+    const rows = [part.urlRow!, part.usernameRow!, part.primaryRow]
+    expect(validateCredentialEditRows(rows)).toBeNull()
+    const untouched = buildCredentialUpdateFields(loginCred, rows, 'password')
+    expect(untouched.touchedFieldCount).toBe(0)
+    expect(untouched.fieldsToSet).toEqual({})
+    expect(untouched.removeFields).toEqual([])
+
+    // 清空明文网址与用户名应走 removeFields，绝不提交空字符串
+    part.urlRow!.value = '   '
+    part.usernameRow!.value = ''
+    const cleared = buildCredentialUpdateFields(loginCred, rows, 'password')
+    expect(cleared.fieldsToSet).toEqual({})
+    expect(cleared.removeFields).toEqual(['url', 'username'])
+    expect(cleared.fieldMeta).toEqual([{ name: 'password', secret: true }])
+
+    // 机密数据库连接串（url.secret === true）绝不提升至明文网址框
+    const dbCred = {
+      primaryField: 'url',
+      fieldMeta: [
+        { name: 'url', secret: true },
+        { name: 'host', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+      ],
+      uris: ['db.example.com'],
+      username: 'svc',
+    }
+    const dbPart = partitionCredentialForEdit(dbCred)
+    expect(dbPart.canHoistUrl).toBe(false)
+    expect(dbPart.urlRow).toBeNull()
+    expect(dbPart.primaryRow.name).toBe('url')
+    expect(dbPart.primaryRow.existingSecret).toBe(true)
+    expect(dbPart.primaryRow.existingUnloaded).toBe(true)
+    expect(dbPart.canHoistUsername).toBe(true)
+    expect(dbPart.usernameRow?.value).toBe('svc')
+    expect(dbPart.extraRows.map((r) => r.name)).toEqual(['host', 'password'])
+  })
+
+  it('安全链接判定、列表副标题与阅读态明暗拆分符合预期', () => {
+    expect(isSafeHttpUrl('https://panel.example.com:8443/login')).toBe(true)
+    expect(isSafeHttpUrl('http://127.0.0.1:8080')).toBe(true)
+    expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false)
+    expect(isSafeHttpUrl('data:text/html,hi')).toBe(false)
+    expect(isSafeHttpUrl('db.example.com:5432')).toBe(false)
+
+    expect(
+      formatCredentialListSubtitle({
+        username: 'admin',
+        uris: ['https://panel.example.com/'],
+      }),
+    ).toEqual({
+      text: 'admin · panel.example.com',
+      title: 'admin · https://panel.example.com/',
+    })
+    expect(formatCredentialListSubtitle({ username: null, uris: [] })).toBeNull()
+
+    const splitLogin = selectReadDisplayFields({
+      primaryField: 'password',
+      fieldMeta: [
+        { name: 'url', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+      ],
+      uris: ['https://panel.example.com'],
+      username: 'admin',
+    })
+    expect(splitLogin.hasPlainSummary).toBe(true)
+    expect(splitLogin.maskedFields.map((f) => f.name)).toEqual(['password'])
+
+    const splitDb = selectReadDisplayFields({
+      primaryField: 'url',
+      fieldMeta: [
+        { name: 'url', secret: true },
+        { name: 'host', secret: false },
+        { name: 'username', secret: false },
+        { name: 'password', secret: true },
+      ],
+      uris: ['db.example.com'],
+      username: 'svc',
+    })
+    expect(splitDb.hasPlainSummary).toBe(true)
+    expect(splitDb.maskedFields.map((f) => f.name)).toEqual(['url', 'password'])
   })
 })

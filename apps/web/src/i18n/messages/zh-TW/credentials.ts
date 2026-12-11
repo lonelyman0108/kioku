@@ -30,7 +30,7 @@ export const zhTWCredentialsMessages = {
   'credentials.shell.railTitle': '憑證篩選',
   'credentials.shell.listLabel': '憑證清單',
   'credentials.shell.mainLabel': '憑證詳情',
-  'credentials.list.searchPlaceholder': '搜尋名稱、識別碼或說明…',
+  'credentials.list.searchPlaceholder': '搜尋名稱、網址、使用者名稱或說明…',
   'credentials.list.searchAriaLabel': '搜尋憑證',
   'credentials.list.barAriaLabel': '憑證篩選與新建',
 
@@ -102,6 +102,10 @@ export const zhTWCredentialsMessages = {
   'credentials.scope.formUnscopedHint':
     '儲存後，僅未限定場域且開啟憑證解析權限的存取金鑰有權解析此憑證（目前 {count} 個）。',
 
+  'credentials.read.plainHeading': '連線資訊',
+  'credentials.read.urlLabel': '網址',
+  'credentials.read.usernameLabel': '使用者名稱',
+  'credentials.read.openUrlAria': '在新分頁開啟 {url}',
   'credentials.read.updatedRelative': '{time}更新',
   'credentials.read.copySlugTitle': '複製憑證識別碼：{slug}',
   'credentials.read.copySlugAria': '複製憑證識別碼 {slug}',
@@ -134,6 +138,17 @@ export const zhTWCredentialsMessages = {
   'credentials.form.tagsHelp': '用於分類與快速篩選，如 db、ssh、cloud',
   'credentials.form.addTagPlaceholder': '添加標籤',
   'credentials.form.customTagAria': '自訂憑證標籤',
+  'credentials.form.urlOptionalLabel': '網址（選填）',
+  'credentials.form.urlPlaceholder': '例如：https://console.example.com',
+  'credentials.form.usernameOptionalLabel': '使用者名稱（選填）',
+  'credentials.form.usernamePlaceholder': '例如：admin 或 ops@example.com',
+  'credentials.form.primaryValueLabel': '主秘密值',
+  'credentials.form.primaryValuePlaceholder': '輸入密碼、權杖或貼上多行私鑰',
+  'credentials.form.primaryValueHelp': '支援直接貼上多行私鑰或設定，原樣加密儲存',
+  'credentials.form.primaryKeyHint': '欄位名：{name}',
+  'credentials.form.extraFieldsHeading': '更多欄位（選填）',
+  'credentials.form.extraFieldsEmptyHint':
+    '如需儲存多個欄位（如連接埠、額外權杖或憑證），可點擊右側添加。',
   'credentials.form.fieldsHeading': '憑證欄位',
   'credentials.form.loadExistingValues': '載入已有值',
   'credentials.form.addField': '添加欄位',
