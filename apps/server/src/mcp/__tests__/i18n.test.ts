@@ -325,6 +325,8 @@ describe('MCP 三语本地化支持', () => {
           { name: 'password', secret: true },
         ],
         tags: ['db'],
+        uris: [],
+        username: null,
         allowedRealms: ['work'],
         lastUsedAt: null,
         createdAt: '2026-10-01T00:00:00.000Z',

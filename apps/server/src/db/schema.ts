@@ -323,6 +323,9 @@ export const credentials = pgTable(
       .$type<CredentialFieldMeta[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // 从 secret === false 字段派生的明文检索索引；NULL 表示尚未回填
+    uris: text().array(),
+    username: text(),
     tags: text()
       .array()
       .notNull()

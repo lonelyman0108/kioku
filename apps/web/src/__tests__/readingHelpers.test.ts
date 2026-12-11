@@ -59,6 +59,8 @@ describe('阅读辅助组件渲染', () => {
         { name: 'api_key', label: 'API Key', secret: true },
       ],
       tags: ['cloud', 'prod'],
+      uris: [],
+      username: null,
       allowedRealms: ['work'],
       lastUsedAt: null,
       createdAt: '2026-11-30T10:00:00Z',

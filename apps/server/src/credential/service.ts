@@ -30,16 +30,20 @@ import { t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import {
   buildNormalizedFieldMeta,
+  deriveCredentialIndex,
   openCredentialPayload,
   prepareCredentialWrite,
   sealCredentialPayload,
+  type DerivedCredentialIndex,
   type NormalizedCredentialPayload,
   type PreparedCredentialWrite,
 } from './payload'
 
 export {
+  deriveCredentialIndex,
   openCredentialPayload,
   prepareCredentialWrite,
+  type DerivedCredentialIndex,
   type NormalizedCredentialPayload,
   type PreparedCredentialWrite,
 }
@@ -75,6 +79,8 @@ function toMeta(row: CredentialRow): CredentialMeta {
     kind: row.kind,
     primaryField: row.primaryField,
     fieldMeta: row.fieldMeta,
+    uris: row.uris ?? [],
+    username: row.username ?? null,
     tags: row.tags,
     allowedRealms: row.allowedRealms,
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
@@ -114,6 +120,8 @@ export class CredentialService {
             kind: prepared.kind,
             primaryField: prepared.primaryField,
             fieldMeta: prepared.fieldMeta,
+            uris: prepared.index.uris,
+            username: prepared.index.username,
             tags: normalizeSlugList(input.tags),
             allowedRealms: input.allowedRealms ?? null,
             ciphertext: sealed.ciphertext,
@@ -148,14 +156,13 @@ export class CredentialService {
       input.value !== undefined || input.fields !== undefined || Boolean(input.removeFields?.length)
     const changesPrimaryField =
       input.primaryField !== undefined && input.primaryField !== existing.primaryField
-    const needsDecrypt =
-      touchesSecretValues ||
-      changesPrimaryField ||
-      (input.fieldMeta !== undefined && existing.fieldMeta.length === 0)
+    const touchesFieldMeta = input.fieldMeta !== undefined
+    const needsDecrypt = touchesSecretValues || changesPrimaryField || touchesFieldMeta
 
     let nextPrimaryField = existing.primaryField
     let nextFieldMeta = existing.fieldMeta
     let nextSealed: { ciphertext: Buffer; wrappedKey: Buffer; keyId: string } | null = null
+    let nextIndex: DerivedCredentialIndex | null = null
 
     if (needsDecrypt) {
       const current = openCredentialPayload(this.masterKey, existing, locale)
@@ -230,18 +237,14 @@ export class CredentialService {
         nextPrimaryField = nextFieldMeta[0]!.name
       }
 
-      const payload: NormalizedCredentialPayload = {
-        value: nextFields[nextPrimaryField]!,
-        fields: nextFields,
+      nextIndex = deriveCredentialIndex(nextFieldMeta, nextFields)
+      if (touchesSecretValues || changesPrimaryField) {
+        const payload: NormalizedCredentialPayload = {
+          value: nextFields[nextPrimaryField]!,
+          fields: nextFields,
+        }
+        nextSealed = sealCredentialPayload(this.masterKey, existing.id, payload, locale)
       }
-      nextSealed = sealCredentialPayload(this.masterKey, existing.id, payload, locale)
-    } else if (input.fieldMeta !== undefined && existing.fieldMeta.length > 0) {
-      nextFieldMeta = buildNormalizedFieldMeta(
-        nextKind,
-        existing.fieldMeta.map((f) => f.name),
-        input.fieldMeta,
-        existing.fieldMeta,
-      )
     }
 
     const updateRealms =
@@ -260,7 +263,8 @@ export class CredentialService {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.kind !== undefined ? { kind: nextKind } : {}),
         ...(nextPrimaryField !== existing.primaryField ? { primaryField: nextPrimaryField } : {}),
-        ...(needsDecrypt || input.fieldMeta !== undefined ? { fieldMeta: nextFieldMeta } : {}),
+        ...(needsDecrypt ? { fieldMeta: nextFieldMeta } : {}),
+        ...(nextIndex ? { uris: nextIndex.uris, username: nextIndex.username } : {}),
         ...(input.tags !== undefined ? { tags: normalizeSlugList(input.tags) } : {}),
         ...updateRealms,
         ...(nextSealed
@@ -469,6 +473,8 @@ export class CredentialService {
             kind: prepared.kind,
             primaryField: prepared.primaryField,
             fieldMeta: prepared.fieldMeta,
+            uris: prepared.index.uris,
+            username: prepared.index.username,
             tags: normalizeSlugList(input.tags),
             allowedRealms: resolvedRealms,
             ciphertext: sealed.ciphertext,

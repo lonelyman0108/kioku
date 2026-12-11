@@ -4,8 +4,9 @@ import postgres from 'postgres'
 
 import { createApp } from './app'
 import type { Config } from './config'
+import { backfillCredentialIndex } from './credential/backfill'
 import { prepareMasterKey } from './crypto/rotation'
-import { connect, errorText, type Database } from './db/client'
+import { connect, errorText, loggableError, type Database } from './db/client'
 import { databaseFailureLabel } from './db/labels'
 import { MigrationStateError, runMigrations } from './db/migrate'
 import { failureOf } from './db/probe'
@@ -87,6 +88,21 @@ export async function startService(
       console.log(
         `主密钥轮换完成：重封凭据 ${rotated.rewrappedCredentials} 条、模型设置 ${rotated.rewrappedSettings} 项`,
       )
+    }
+
+    // 独立于主密钥校验之外的幂等索引回填：单行坏载荷仅跳过记 warn，绝不抛 StartupError
+    try {
+      const backfilled = await backfillCredentialIndex(database.db, config.masterKey, { logger })
+      if (backfilled.updated > 0 || backfilled.skipped > 0) {
+        logger.job({
+          job: 'credential_index_backfill',
+          counts: { updated: backfilled.updated, skipped: backfilled.skipped },
+          total: backfilled.updated + backfilled.skipped,
+          level: backfilled.skipped > 0 ? 'warn' : 'info',
+        })
+      }
+    } catch (err) {
+      logger.warn('credential_index_backfill_failed', { error: loggableError(err) })
     }
 
     modelCallRecorder = new ModelCallRecorder(database.db)

@@ -6,6 +6,7 @@ import { encryptSecret } from '../../crypto/envelope'
 import { encryptionKey } from '../../crypto/keyring'
 import { credentialAad } from '../../crypto/rotation'
 import { formatCredentialMetadataList } from '../../mcp/format'
+import { deriveCredentialIndex } from '../payload'
 import { openCredentialPayload, prepareCredentialWrite } from '../service'
 
 function makeMasterKey() {
@@ -22,6 +23,10 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
       payload: {
         value: 'secret-only',
         fields: { value: 'secret-only' },
+      },
+      index: {
+        uris: [],
+        username: null,
       },
     })
 
@@ -139,6 +144,8 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
           { name: 'password', label: '密码', secret: true },
         ],
         tags: ['db', 'prod'],
+        uris: ['db.example.com'],
+        username: null,
         allowedRealms: ['work'],
         lastUsedAt: null,
         createdAt: '2026-11-28T00:00:00.000Z',
@@ -153,6 +160,8 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
         primaryField: 'username',
         fieldMeta: [{ name: 'username', label: '用户名', secret: false }],
         tags: [],
+        uris: ['https://github.com/login'],
+        username: 'alice',
         allowedRealms: null,
         lastUsedAt: null,
         createdAt: '2026-11-28T00:00:00.000Z',
@@ -179,6 +188,8 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
           primaryField: 'value',
           fieldMeta: [{ name: 'value', secret: true }],
           tags: [],
+          uris: [],
+          username: null,
           allowedRealms: null,
           lastUsedAt: null,
           createdAt: '2026-11-28T00:00:00.000Z',
@@ -191,5 +202,88 @@ describe('托管凭据载荷归一化、解密兼容与 MCP 元数据格式化',
     expect(text).toContain('- `bare-token`\n')
     expect(text).not.toContain('()')
     expect(text).not.toContain(' —')
+  })
+
+  it('deriveCredentialIndex 仅从显式非机密字段派生 uris 与 username，绝不泄漏机密连接串或密码', () => {
+    // login 模板：url、username 默认 secret: false，password 默认 secret: true
+    const login = prepareCredentialWrite({
+      kind: 'login',
+      fields: {
+        url: ' https://app.example.com/login \nhttps://console.example.com\nhttps://app.example.com/login',
+        username: '  alice@example.com  ',
+        password: 'super-secret-password',
+      },
+    })
+    expect(login.index).toEqual({
+      uris: ['https://app.example.com/login', 'https://console.example.com'],
+      username: 'alice@example.com',
+    })
+
+    // database 模板：url 默认 secret: true（含口令的 DSN），绝不派生；host/username 为 secret: false，正常派生
+    const db = prepareCredentialWrite({
+      kind: 'database',
+      fields: {
+        url: 'postgres://app:top-secret-pass@db.example.com:5432/prod',
+        host: 'db.example.com',
+        username: 'app',
+        password: 'top-secret-pass',
+      },
+    })
+    expect(db.index).toEqual({
+      uris: ['db.example.com'],
+      username: 'app',
+    })
+    expect(JSON.stringify(db.index)).not.toContain('top-secret-pass')
+
+    // kind='secret' 未传 fieldMeta 时额外字段默认 secret: true，不派生
+    const secretDefault = prepareCredentialWrite({
+      kind: 'secret',
+      fields: {
+        value: 'tok_123',
+        url: 'https://secret-url.example.com',
+        username: 'hidden-user',
+      },
+    })
+    expect(secretDefault.index).toEqual({ uris: [], username: null })
+
+    // 显式在 fieldMeta 标记 secret: false 后才会派生
+    const explicitPlain = prepareCredentialWrite({
+      kind: 'secret',
+      fields: {
+        value: 'tok_123',
+        endpoint: 'https://api.example.com/v1',
+        username: 'service-bot',
+      },
+      fieldMeta: [
+        { name: 'value', secret: true },
+        { name: 'endpoint', secret: false },
+        { name: 'username', secret: false },
+      ],
+    })
+    expect(explicitPlain.index).toEqual({
+      uris: ['https://api.example.com/v1'],
+      username: 'service-bot',
+    })
+
+    // 控制字符清洗、截断与最多 8 条 URI 上限
+    const manyUrls = Array.from({ length: 12 }, (_, i) => `https://s${i}.example.com\u0007`).join(
+      '\n',
+    )
+    const capped = deriveCredentialIndex(
+      [
+        { name: 'url', secret: false },
+        { name: 'host', secret: false },
+        { name: 'username', secret: false },
+      ],
+      {
+        url: manyUrls,
+        host: 'extra.example.com',
+        username: `user\u0000name\nline2`,
+      },
+    )
+    expect(capped.uris).toHaveLength(8)
+    expect(capped.uris[0]).toBe('https://s0.example.com')
+    expect(capped.uris[7]).toBe('https://s7.example.com')
+    expect(capped.username).toBe('username line2')
   })
 })

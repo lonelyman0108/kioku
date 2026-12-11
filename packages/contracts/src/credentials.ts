@@ -156,6 +156,8 @@ export const CredentialMeta = z
     kind: CredentialKind,
     primaryField: CredentialFieldName,
     fieldMeta: z.array(CredentialFieldMeta),
+    uris: z.array(z.string()).default([]),
+    username: z.string().nullable().default(null),
     tags: z.array(z.string()).default([]),
     allowedRealms: z.array(z.string()).nullable(),
     lastUsedAt: z.string().nullable().default(null),

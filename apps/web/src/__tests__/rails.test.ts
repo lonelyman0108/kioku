@@ -61,6 +61,8 @@ function makeCred(
     primaryField: 'token',
     fieldMeta: [{ name: 'token', label: '访问令牌', secret: true }],
     tags,
+    uris: [],
+    username: null,
     allowedRealms,
     lastUsedAt: null,
     createdAt: '2026-11-01T00:00:00Z',
