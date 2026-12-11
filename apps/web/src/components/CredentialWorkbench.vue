@@ -20,19 +20,16 @@ import { confirmDiscard, DISCARD_EDIT, hasUnsavedChanges } from '../composables/
 import { useCopy } from '../composables/useCopy'
 import {
   applyRevealedValuesToEditRows,
-  buildCredentialCreateFields,
   buildCredentialUpdateFields,
   canKeyAccessCredential,
-  deriveCredentialSlug,
-  resolveVisibleCreateProblem,
   sameCredentialRealms,
   sameCredentialTags,
-  validateCredentialCreateForm,
   validateCredentialEditRows,
 } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
 import { formatRelative, formatTime } from '../time'
+import CredentialCreateForm from './CredentialCreateForm.vue'
 import CredentialEditFields, { type CredentialFormFieldRow } from './CredentialEditFields.vue'
 import CredentialReadRail from './CredentialReadRail.vue'
 import CredentialScopePopover from './CredentialScopePopover.vue'
@@ -252,8 +249,9 @@ function isFieldMultiline(field: CredentialFieldMeta): boolean {
   return Boolean(field.multiline) || val.includes('\n')
 }
 
-// ---- 新建 / 编辑 KV 凭据表单 ----
+// ---- 编辑 KV 凭据表单 ----
 
+const createFormRef = ref<InstanceType<typeof CredentialCreateForm> | null>(null)
 const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string }[]>(() => [
   { value: 'scoped', label: ct('scope.scoped') },
   { value: 'unscoped', label: ct('realm.unscoped') },
@@ -276,7 +274,6 @@ const makeFieldRow = (overrides: Partial<FormFieldRow> = {}): FormFieldRow => ({
 const form = reactive({
   label: '',
   slug: '',
-  slugTouched: false,
   description: '',
   tags: [] as string[],
   primaryField: 'value',
@@ -289,14 +286,11 @@ const realmChipsRef = ref<InstanceType<typeof CredentialSlugChips> | null>(null)
 const formSaving = ref(false)
 const formError = ref<string | null>(null)
 const externalUpdateNotice = ref(false)
-const newTouched = reactive({ label: false, slug: false, realms: false, fields: false })
-const newSubmitAttempted = ref(false)
 
 watch(
   () => form.scopeMode,
   (mode) => {
     if (mode !== 'scoped') realmChipsRef.value?.reset()
-    else if (props.mode === 'new') newTouched.realms = true
   },
 )
 
@@ -314,27 +308,6 @@ function resetFormTransient() {
   realmChipsRef.value?.reset()
   formError.value = null
   externalUpdateNotice.value = false
-  Object.assign(newTouched, { label: false, slug: false, realms: false, fields: false })
-  newSubmitAttempted.value = false
-}
-
-function initNewForm() {
-  clearFormSensitiveValues(true)
-  clearLocalSecrets()
-  Object.assign(form, {
-    label: '',
-    slug: '',
-    slugTouched: false,
-    description: '',
-    tags: [],
-    primaryField: 'value',
-    scopeMode: 'unscoped',
-    allowedRealms: [],
-  })
-  const firstRow = makeFieldRow({ name: 'value' })
-  formFields.value = [firstRow]
-  primaryRowUid.value = firstRow.uid
-  resetFormTransient()
 }
 
 function initEditForm(cred: CredentialMeta) {
@@ -343,7 +316,6 @@ function initEditForm(cred: CredentialMeta) {
   Object.assign(form, {
     label: cred.label,
     slug: cred.slug,
-    slugTouched: true,
     description: cred.description ?? '',
     tags: [...cred.tags],
     primaryField: cred.primaryField,
@@ -395,18 +367,6 @@ async function loadAllValuesForEdit() {
   } finally {
     if (seq === revealSeq) formLoadingValues.value = false
   }
-}
-
-function onFormLabelInput(val: string) {
-  form.label = val
-  newTouched.label = true
-  if (props.mode === 'new' && !form.slugTouched) form.slug = deriveCredentialSlug(val)
-}
-
-function onFormSlugInput(val: string) {
-  form.slug = val
-  newTouched.slug = true
-  form.slugTouched = val.trim().length > 0
 }
 
 function addField() {
@@ -533,73 +493,26 @@ const editDirtyChanges = computed<SaveBarChange[]>(() => {
   return list
 })
 
-const newHasInput = computed(
-  () =>
-    props.mode === 'new' &&
-    Boolean(
-      form.label.trim() ||
-      form.slug.trim() ||
-      form.description.trim() ||
-      form.tags.length > 0 ||
-      form.scopeMode !== 'unscoped' ||
-      form.allowedRealms.length > 0 ||
-      formFields.value.length > 1 ||
-      formFields.value.some((r, idx) => {
-        const clean = r.name.trim().toLowerCase()
-        return r.value.length > 0 || (idx === 0 ? clean !== 'value' : clean !== '')
-      }),
-    ),
+const isEditDirty = computed(() => props.mode === 'edit' && editDirtyChanges.value.length > 0)
+watch(
+  isEditDirty,
+  (dirty) => {
+    if (props.mode !== 'new') emit('dirtyChange', dirty)
+  },
+  { immediate: true },
 )
-const isFormDirty = computed(() =>
-  props.mode === 'edit'
-    ? editDirtyChanges.value.length > 0
-    : props.mode === 'new' && newHasInput.value,
-)
-watch(isFormDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true })
 
-const createValidation = computed(() =>
-  props.mode === 'new'
-    ? validateCredentialCreateForm({
-        hasMasterKey: props.hasMasterKey,
-        label: form.label,
-        slug: form.slug,
-        scopeMode: form.scopeMode,
-        allowedRealms: form.allowedRealms,
-        rows: formFields.value,
-      })
-    : null,
-)
 const formValidationProblem = computed(() => {
-  if (props.mode === 'read') return null
-  if (props.mode === 'new') return createValidation.value?.firstProblem ?? null
+  if (props.mode !== 'edit') return null
   if (!props.hasMasterKey) return ct('validation.noMasterKeySave')
   if (!form.label.trim()) return ct('validation.labelRequired')
   if (form.scopeMode === 'scoped' && !form.allowedRealms.length)
     return ct('validation.realmRequired')
   return validateCredentialEditRows(formFields.value)
 })
-const visibleFormProblem = computed(() =>
-  props.mode === 'new' && createValidation.value
-    ? resolveVisibleCreateProblem(createValidation.value, newTouched, newSubmitAttempted.value)
-    : formValidationProblem.value,
-)
-const newLabelError = computed(() =>
-  props.mode === 'new' && (newSubmitAttempted.value || newTouched.label)
-    ? (createValidation.value?.label ?? undefined)
-    : undefined,
-)
-const newSlugError = computed(() =>
-  props.mode === 'new' && (newSubmitAttempted.value || newTouched.slug)
-    ? (createValidation.value?.slug ?? undefined)
-    : undefined,
-)
-const saveBarCount = computed(() =>
-  props.mode === 'edit' ? editDirtyChanges.value.length : newHasInput.value ? 1 : 0,
-)
 
 async function submitForm() {
-  if (formSaving.value || formLoadingValues.value) return
-  if (props.mode === 'new') newSubmitAttempted.value = true
+  if (formSaving.value || formLoadingValues.value || props.mode !== 'edit') return
   if (tagChipsRef.value && !tagChipsRef.value.commitPending()) {
     formError.value = tagChipsRef.value.error ?? null
     return
@@ -608,40 +521,14 @@ async function submitForm() {
     formError.value = realmChipsRef.value.error ?? null
     return
   }
-  if (formValidationProblem.value) return
-  if (props.mode === 'edit' && editDirtyChanges.value.length === 0) return
+  if (formValidationProblem.value || editDirtyChanges.value.length === 0) return
+  const cred = props.credential
+  const plan = editUpdatePlan.value
+  if (!cred || !plan) return
   formSaving.value = true
   formError.value = null
 
   try {
-    if (props.mode === 'new') {
-      const { fields, fieldMeta, primaryField } = buildCredentialCreateFields(
-        formFields.value,
-        effectivePrimaryField.value,
-      )
-      const created = await api.createCredential({
-        slug: form.slug.trim().toLowerCase(),
-        label: form.label.trim(),
-        description: form.description.trim() || null,
-        kind: 'secret',
-        primaryField,
-        fieldMeta,
-        tags: formTagsValue.value,
-        fields,
-        allowedRealms: formRealmsValue.value,
-      })
-      clearFormSensitiveValues(true)
-      clearLocalSecrets()
-      hasUnsavedChanges.value = false
-      toast.add({ title: ct('toast.saved', { slug: created.slug }), color: 'success' })
-      emit('saved', created, true)
-      return
-    }
-
-    const cred = props.credential
-    const plan = editUpdatePlan.value
-    if (!cred || !plan) return
-
     const payload: UpdateCredentialRequest = {
       label: form.label.trim(),
       description: form.description.trim() || null,
@@ -674,8 +561,12 @@ function reloadLatestForEdit() {
 }
 
 async function requestCancelForm() {
+  if (props.mode === 'new') {
+    await createFormRef.value?.requestCancelForm()
+    return
+  }
   if (formSaving.value) return
-  if (isFormDirty.value && !(await confirmDiscard(DISCARD_EDIT))) return
+  if (isEditDirty.value && !(await confirmDiscard(DISCARD_EDIT))) return
   if (formSaving.value || props.mode === 'read') return
   externalUpdateNotice.value = false
   clearFormSensitiveValues(true)
@@ -687,15 +578,11 @@ watch(
   () => [props.mode, props.credential?.id, props.credential?.updatedAt] as const,
   ([nextMode, nextId, nextUpdatedAt], prev) => {
     const [prevMode, prevId, prevUpdatedAt] = prev ?? []
-    if (nextMode === 'new') {
-      externalUpdateNotice.value = false
-      if (prevMode === 'new') return
-      initNewForm()
-    } else if (nextMode === 'edit' && props.credential) {
+    if (nextMode === 'edit' && props.credential) {
       const sameEditingCred = prevMode === 'edit' && prevId === nextId
       if (sameEditingCred) {
         if (prevUpdatedAt === nextUpdatedAt) return
-        if (isFormDirty.value || externalUpdateNotice.value) {
+        if (isEditDirty.value || externalUpdateNotice.value) {
           externalUpdateNotice.value = true
           return
         }
@@ -717,18 +604,36 @@ onBeforeUnmount(() => {
   if (slugCopyTimer) clearTimeout(slugCopyTimer)
 })
 
-defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
+defineExpose({
+  isDirty: () =>
+    props.mode === 'new' ? (createFormRef.value?.isDirty() ?? false) : isEditDirty.value,
+  requestCancelForm,
+})
 </script>
 
 <template>
+  <CredentialCreateForm
+    v-if="mode === 'new'"
+    ref="createFormRef"
+    :has-master-key="hasMasterKey"
+    :known-realms="knownRealms"
+    :known-tags="knownTags"
+    :api-keys="apiKeys"
+    :show-back="showBack"
+    @cancel="emit('cancelForm')"
+    @saved="(created) => emit('saved', created, true)"
+    @dirty-change="(d) => emit('dirtyChange', d)"
+  />
+
   <article
+    v-else
     class="k-pane editor-pane"
     :class="{ 'is-single-col': mode !== 'read', 'is-editing': mode !== 'read' }"
   >
     <!-- 手机端返回栏 -->
     <div v-if="showBack" class="k-mobile-back mobile-back-bar">
       <UButton
-        v-if="mode !== 'read'"
+        v-if="mode === 'edit'"
         size="sm"
         color="neutral"
         variant="ghost"
@@ -737,7 +642,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
         class="shrink-0 whitespace-nowrap"
         @click="requestCancelForm"
       >
-        {{ mode === 'new' ? ct('action.backToList') : ct('action.exitEdit') }}
+        {{ ct('action.exitEdit') }}
       </UButton>
       <UButton
         v-else
@@ -772,12 +677,8 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
           {{ t('common.delete') }}
         </UButton>
       </div>
-      <span v-else-if="mode !== 'read'" class="k-truncate mobile-bar-title">
-        {{
-          mode === 'new'
-            ? ct('action.newCredential')
-            : ct('form.mobileEditTitle', { slug: credential?.slug ?? '' })
-        }}
+      <span v-else-if="mode === 'edit'" class="k-truncate mobile-bar-title">
+        {{ ct('form.mobileEditTitle', { slug: credential?.slug ?? '' }) }}
       </span>
     </div>
 
@@ -958,21 +859,15 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
       </div>
     </template>
 
-    <!-- 新建 / 编辑 KV 凭据表单 -->
-    <template v-else-if="mode === 'new' || (mode === 'edit' && credential)">
+    <!-- 编辑 KV 凭据表单 -->
+    <template v-else-if="mode === 'edit' && credential">
       <header class="k-pane-head editor-head">
         <div class="head-main">
           <div class="head-identity">
             <div class="head-title-row">
-              <h1>
-                {{
-                  mode === 'new'
-                    ? ct('action.newCredential')
-                    : ct('form.editTitle', { slug: credential!.slug })
-                }}
-              </h1>
+              <h1>{{ ct('form.editTitle', { slug: credential.slug }) }}</h1>
             </div>
-            <div v-if="mode === 'edit' && credential" class="head-status-line">
+            <div class="head-status-line">
               <span class="min-w-0 wrap-anywhere">
                 {{ ct('form.slugImmutableBefore')
                 }}<code class="font-mono text-xs wrap-anywhere" :title="credential.slug">{{
@@ -988,11 +883,11 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               size="sm"
               color="neutral"
               variant="outline"
-              :icon="mode === 'new' ? icons.back : icons.cancel"
+              :icon="icons.cancel"
               :disabled="formSaving"
               @click="requestCancelForm"
             >
-              {{ mode === 'new' ? ct('action.back') : ct('action.exitEdit') }}
+              {{ ct('action.exitEdit') }}
             </UButton>
           </div>
         </div>
@@ -1002,11 +897,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
         <div class="form-stack">
           <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('form.noMasterKey') }}</NoteLine>
 
-          <NoteLine
-            v-if="mode === 'edit' && externalUpdateNotice && credential"
-            tone="warning"
-            flush
-          >
+          <NoteLine v-if="externalUpdateNotice" tone="warning" flush>
             {{ ct('form.externalUpdateNotice') }}
             <template #actions>
               <UButton
@@ -1036,37 +927,16 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
             <SectionHeading :title="ct('form.basicHeading')" :icon="icons.file" />
 
             <div class="form-row-2">
-              <UFormField :label="ct('form.nameLabel')" :error="newLabelError" required>
+              <UFormField :label="ct('form.nameLabel')" required>
                 <UInput
-                  :model-value="form.label"
+                  v-model="form.label"
                   :maxlength="CREDENTIAL_LABEL_MAX"
                   :placeholder="ct('form.namePlaceholder')"
                   class="w-full"
-                  @update:model-value="(v) => onFormLabelInput(String(v ?? ''))"
-                  @blur="newTouched.label = true"
                 />
               </UFormField>
 
-              <UFormField
-                v-if="mode === 'new'"
-                :label="ct('form.slugLabel')"
-                :error="newSlugError"
-                required
-                :help="ct('form.slugHelp')"
-              >
-                <UInput
-                  :model-value="form.slug"
-                  maxlength="64"
-                  :placeholder="ct('form.slugPlaceholder')"
-                  class="w-full font-mono"
-                  autocomplete="off"
-                  spellcheck="false"
-                  @update:model-value="(v) => onFormSlugInput(String(v ?? ''))"
-                  @blur="newTouched.slug = true"
-                />
-              </UFormField>
-
-              <UFormField v-else :label="ct('form.slugLabel')">
+              <UFormField :label="ct('form.slugLabel')">
                 <UInput :model-value="form.slug" disabled class="w-full font-mono" />
               </UFormField>
             </div>
@@ -1102,7 +972,7 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
             <SectionHeading :title="ct('form.fieldsHeading')" :icon="icons.keys">
               <template #actions>
                 <UButton
-                  v-if="mode === 'edit' && hasUnloadedRows && hasMasterKey"
+                  v-if="hasUnloadedRows && hasMasterKey"
                   size="xs"
                   color="neutral"
                   variant="ghost"
@@ -1129,12 +999,11 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
               :rows="formFields"
               :is-primary-row="isPrimaryFormRow"
               :is-row-eligible-primary="isRowEligiblePrimary"
-              @touch="newTouched.fields = true"
               @set-primary="setPrimaryFormRow"
               @remove="removeFormField"
             />
 
-            <p v-if="mode === 'edit'" class="text-xs text-muted">
+            <p class="text-xs text-muted">
               {{
                 hasUnloadedRows && hasMasterKey
                   ? ct('form.editSecretHint')
@@ -1164,7 +1033,6 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
                 :add-label="ct('action.add')"
                 :invalid-fallback="ct('validation.realmInvalid')"
                 :max-error-message="ct('validation.realmsMax', { max: ALLOWED_REALMS_MAX })"
-                @touch="newTouched.realms = true"
               />
             </div>
 
@@ -1174,15 +1042,14 @@ defineExpose({ isDirty: () => isFormDirty.value, requestCancelForm })
           <NoteLine v-if="formError" tone="error" flush>{{ formError }}</NoteLine>
 
           <SaveBar
-            :count="saveBarCount"
+            :count="editDirtyChanges.length"
             :saving="formSaving"
-            :problem="visibleFormProblem"
-            :changes="mode === 'edit' ? editDirtyChanges : undefined"
-            :allow-empty-save="mode === 'new'"
+            :problem="formValidationProblem"
+            :changes="editDirtyChanges"
             always-show
             submit-type="button"
             :discard-label="ct('action.discard')"
-            :save-label="mode === 'new' ? ct('action.saveCredential') : ct('action.saveChanges')"
+            :save-label="ct('action.saveChanges')"
             @discard="requestCancelForm"
             @save="submitForm"
           />
