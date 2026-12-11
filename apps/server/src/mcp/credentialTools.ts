@@ -24,7 +24,7 @@ import type { CredentialService, ResolvedCredentialHit } from '../credential/ser
 import { credentialToolset, supportsKiokuRun } from '../credential/toolset'
 import type { Deps, KeyPrincipal } from '../http/env'
 import { sanitizeAuditPurpose } from '../http/redact'
-import { t } from '../i18n'
+import { localeNameIn, t } from '../i18n'
 import { MemoryError } from '../memory/errors'
 import {
   formatCredentialMetadataList,
@@ -63,9 +63,12 @@ export function registerCredentialTools(
   locale: Locale,
   runTool: RunToolFn,
   requestMeta: McpRequestAuditMeta = {},
+  contentLocale: Locale = locale,
 ): void {
   const tools = credentialToolset(key)
   if (!tools.list && !tools.save && !tools.reveal) return
+
+  const contentLanguage = localeNameIn(locale, contentLocale)
 
   const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   const clientIp = requestMeta.clientIp ?? null
@@ -130,13 +133,17 @@ export function registerCredentialTools(
     server.registerTool(
       'kioku_save_credential',
       {
-        description: t(locale, 'agent.mcp.tool.saveCredentials.desc'),
+        description: t(locale, 'agent.mcp.tool.saveCredentials.desc', {
+          language: contentLanguage,
+        }),
         inputSchema: {
           label: z
             .string()
             .min(1)
             .max(CREDENTIAL_LABEL_MAX)
-            .describe(t(locale, 'agent.mcp.tool.saveCredentials.label')),
+            .describe(
+              t(locale, 'agent.mcp.tool.saveCredentials.label', { language: contentLanguage }),
+            ),
           url: z
             .string()
             .max(CREDENTIAL_VALUE_MAX)
@@ -161,7 +168,11 @@ export function registerCredentialTools(
             .string()
             .max(CREDENTIAL_DESCRIPTION_MAX)
             .optional()
-            .describe(t(locale, 'agent.mcp.tool.saveCredentials.description')),
+            .describe(
+              t(locale, 'agent.mcp.tool.saveCredentials.description', {
+                language: contentLanguage,
+              }),
+            ),
           realms: McpTagList.optional().describe(
             t(locale, 'agent.mcp.tool.saveCredentials.realms'),
           ),
@@ -245,7 +256,11 @@ export function registerCredentialTools(
             .string()
             .min(1)
             .max(CREDENTIAL_PURPOSE_MAX)
-            .describe(t(locale, 'agent.mcp.tool.revealCredentials.purpose')),
+            .describe(
+              t(locale, 'agent.mcp.tool.revealCredentials.purpose', {
+                language: contentLanguage,
+              }),
+            ),
         },
       },
       (args) =>

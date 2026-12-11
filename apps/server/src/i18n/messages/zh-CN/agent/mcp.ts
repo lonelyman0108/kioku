@@ -178,7 +178,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.browse.limit': '最多返回条数',
 
   'agent.mcp.tool.create.desc':
-    '新建一条扁平长期记忆；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化；引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]）；涉及服务账号时仅记地址、端口、角色与凭据标识，严禁写入明文密码或密钥',
+    '新建一条扁平长期记忆；标题、摘要、正文与变更说明统一使用{language}（专有名词、代码、命令与标识保持原样）；标题应简短稳定且不含日期/更新日志，正文只写现行状态与长期原因、不写变更日志或过渡语，单机特例须写清适用主机与前提避免泛化；引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]）；涉及服务账号时仅记地址、端口、角色与凭据标识，严禁写入明文密码或密钥',
   'agent.mcp.tool.create.title':
     '简短稳定的主题名（建议 ≤24 字，上限 80 字），严禁写入日期或变更日志',
   'agent.mcp.tool.create.summary': '1–2 句现行结论摘要（≤300 字），供启动加载目录与检索速览',
@@ -201,7 +201,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.create.validTo': '过期时间（ISO 8601 带时区），留空长期有效',
 
   'agent.mcp.tool.update.desc':
-    '修改已有记忆的现行状态、概要或元数据；也适用于主对话中根据用户纠偏收紧记忆适用范围或修正前提，单处修改优先使用 patch、多处分散小改优先使用 patches（按数组顺序串行原子生效，replace 传 new_text="" 可删除匹配文本）以免整篇覆盖主体，正文与概要只写现行状态、不写「不再/改用/已切换」等历史过渡语，引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），同步调整 envs/projects/disclosure 并一律在 change_summary 中记录变更过程与原因',
+    '修改已有记忆的现行状态、概要或元数据；写入内容与变更说明统一使用{language}（专有名词、代码、命令与标识保持原样）；也适用于主对话中根据用户纠偏收紧记忆适用范围或修正前提，单处修改优先使用 patch、多处分散小改优先使用 patches（按数组顺序串行原子生效，replace 传 new_text="" 可删除匹配文本）以免整篇覆盖主体，正文与概要只写现行状态、不写「不再/改用/已切换」等历史过渡语，引用其他记忆默认写裸 [[m-xxxxxx]]（读取与界面会自动解析最新标题，勿复制标题到 |...，仅说明简短语境时可写 [[m-xxxxxx|语境]]），同步调整 envs/projects/disclosure 并一律在 change_summary 中记录变更过程与原因',
   'agent.mcp.tool.update.id': '记忆短 ID（如 m-234abc）或精确标题',
   'agent.mcp.tool.update.expectedVersion': '期望版本号（乐观锁）',
   'agent.mcp.tool.update.title': '稳定短主题名（建议 ≤24 字），严禁写入日期或变更日志',
@@ -232,7 +232,7 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.delete.desc': '软删除一条记忆（移入回收站，可在管理界面恢复）',
   'agent.mcp.tool.delete.id': '记忆短 ID（如 m-234abc）或精确标题',
   'agent.mcp.tool.delete.expectedVersion': '期望版本号',
-  'agent.mcp.tool.delete.changeSummary': '删除或退场原因（写入版本历史）',
+  'agent.mcp.tool.delete.changeSummary': '删除或退场原因（使用{language}，写入版本历史）',
 
   'agent.mcp.tool.listCredentials.desc':
     '检索或列出当前访问密钥允许使用的托管凭据元数据（含 slug、名称、网址、用户名、标签、字段名与允许场域，绝不返回机密值）。单次建议只传 url 或 query 之一；未命中时可空参全列兜底',
@@ -242,9 +242,9 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.listCredentials.limit': '最多返回条数，默认 50，上限 200',
 
   'agent.mcp.tool.saveCredentials.desc':
-    '加密保存或更新一条托管凭据。用户发来或部署生成的账密/令牌应直接调用此工具入库，排查中偶遇 .env 等既有秘密待任务尾声询问后再存；回复仅一句告知且绝不复述明文。新建遇同 slug 或同可见 (host, username) 会返回 409 与既有非密摘要；更新既有条目时须传 slug 与 expected_updated_at，传入 secret 会写入该凭据的默认字段（见列表「默认字段」），若仅改非默认字段（如 database 的 password、ssh 的 passphrase）或元数据请省略 secret 改传 fields',
+    '加密保存或更新一条托管凭据。名称与用途说明统一使用{language}（专有名词、网址、账号与标识保持原样）。用户发来或部署生成的账密/令牌应直接调用此工具入库，排查中偶遇 .env 等既有秘密待任务尾声询问后再存；回复仅一句告知且绝不复述明文。新建遇同 slug 或同可见 (host, username) 会返回 409 与既有非密摘要；更新既有条目时须传 slug 与 expected_updated_at，传入 secret 会写入该凭据的默认字段（见列表「默认字段」），若仅改非默认字段（如 database 的 password、ssh 的 passphrase）或元数据请省略 secret 改传 fields',
   'agent.mcp.tool.saveCredentials.label':
-    '凭据显示名称（如「家庭 NAS 管理员」「GitHub 发布令牌」）',
+    '凭据显示名称，使用{language}（如「家庭 NAS 管理员」「GitHub 发布令牌」）',
   'agent.mcp.tool.saveCredentials.url':
     '可选：服务登录网址、接口地址或主机:端口（多条换行分隔，自动标为明文索引；严禁带嵌入式口令或含密码的 DSN）',
   'agent.mcp.tool.saveCredentials.username': '可选：登录用户名或账号（自动标为明文索引）',
@@ -252,7 +252,7 @@ export const zhCNAgentMcpMessages = {
     '主秘密值（新建必填、更新可选；更新时写入该凭据的默认字段，仅改其他字段时请省略）',
   'agent.mcp.tool.saveCredentials.fields':
     '可选：附加键值对字段（host/port/database 默认明文，其余默认机密；更新省略 secret 时可直接修改指定字段）',
-  'agent.mcp.tool.saveCredentials.description': '可选：补充用途说明',
+  'agent.mcp.tool.saveCredentials.description': '可选：补充用途说明（使用{language}）',
   'agent.mcp.tool.saveCredentials.realms': '可选：适用场域列表（不传时沿用密钥默认场域）',
   'agent.mcp.tool.saveCredentials.tags': '可选：检索标签列表',
   'agent.mcp.tool.saveCredentials.slug': '可选：指定凭据标识（新建省略时自动生成；更新时必填）',
@@ -264,5 +264,6 @@ export const zhCNAgentMcpMessages = {
   'agent.mcp.tool.revealCredentials.slug': '目标凭据标识（来自 kioku_list_credentials）',
   'agent.mcp.tool.revealCredentials.fields':
     '可选：要读取的字段名数组（最多 8 个；省略则仅读默认主字段）',
-  'agent.mcp.tool.revealCredentials.purpose': '必填：本次读取用途的简短说明（写入安全审计日志）',
+  'agent.mcp.tool.revealCredentials.purpose':
+    '必填：本次读取用途的简短说明（使用{language}，写入安全审计日志）',
 } as const

@@ -8,7 +8,7 @@ import { credentialToolset } from '../credential/toolset'
 import { clientAddress } from '../http/clientIp'
 import type { AppEnv, Deps, KeyPrincipal } from '../http/env'
 import { recordMcpToolResult, requestIdOf } from '../http/logger'
-import { localeOf, t } from '../i18n'
+import { getEnvDefaultLocale, loadInstanceLocale, localeOf, t } from '../i18n'
 import { handleMcpRequest } from '../mcp/server'
 import type { EntryService } from '../memory/service'
 
@@ -224,6 +224,7 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
   app.all('/mcp', async (c) => {
     const key = c.get('key')
     const expectedToolCalls = await countToolCallsInRequest(c.req.raw)
+    const contentLocale = await loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale())
     let reportedToolCalls = 0
     const response = await handleMcpRequest(
       deps,
@@ -233,6 +234,7 @@ export function mcpRoutes(deps: Deps, entries: EntryService, credentials: Creden
       c.req.raw,
       localeOf(c),
       {
+        contentLocale,
         requestMeta: {
           clientIp: clientAddress(c, trustedProxies),
           reqId: requestIdOf(c),

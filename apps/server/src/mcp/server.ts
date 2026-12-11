@@ -35,7 +35,7 @@ import { synthesizeFocus } from '../access/scope'
 import type { CredentialService } from '../credential/service'
 import { logInternalError } from '../db/client'
 import type { Deps, KeyPrincipal } from '../http/env'
-import { t } from '../i18n'
+import { localeNameIn, t } from '../i18n'
 import { getGuidance } from '../lifecycle/lifecycle'
 import { localizedMemoryError, MemoryError } from '../memory/errors'
 import type { EntryService } from '../memory/service'
@@ -76,6 +76,7 @@ export interface McpToolDoneInfo {
 export interface McpRequestOptions {
   onToolDone?: (info: McpToolDoneInfo) => void
   requestMeta?: McpRequestAuditMeta
+  contentLocale?: Locale | undefined
 }
 
 async function runTool(
@@ -198,12 +199,15 @@ export function createKiokuMcpServer(
   options: McpRequestOptions = {},
 ): McpServer {
   const { onToolDone, requestMeta } = options
+  const contentLocale = options.contentLocale ?? locale
+  const contentLanguage = localeNameIn(locale, contentLocale)
   const guidance = getGuidance(locale, {
     allowedRealms: key.allowedRealms,
     canWrite: key.canWrite,
     canResolveCredentials: key.canResolveCredentials,
     canRevealCredentials: key.canRevealCredentials,
     runtimeFamily: key.runtimeFamily,
+    contentLocale,
   })
   const server = new McpServer({ name: 'kioku', version: VERSION }, { instructions: guidance })
 
@@ -519,7 +523,7 @@ export function createKiokuMcpServer(
     server.registerTool(
       'kioku_create',
       {
-        description: t(locale, 'agent.mcp.tool.create.desc'),
+        description: t(locale, 'agent.mcp.tool.create.desc', { language: contentLanguage }),
         inputSchema: {
           title: z
             .string()
@@ -599,7 +603,7 @@ export function createKiokuMcpServer(
     server.registerTool(
       'kioku_update',
       {
-        description: t(locale, 'agent.mcp.tool.update.desc'),
+        description: t(locale, 'agent.mcp.tool.update.desc', { language: contentLanguage }),
         inputSchema: {
           id: z.string().min(1).max(200).describe(t(locale, 'agent.mcp.tool.update.id')),
           expected_version: z
@@ -723,7 +727,9 @@ export function createKiokuMcpServer(
             .string()
             .max(CHANGE_SUMMARY_MAX)
             .optional()
-            .describe(t(locale, 'agent.mcp.tool.delete.changeSummary')),
+            .describe(
+              t(locale, 'agent.mcp.tool.delete.changeSummary', { language: contentLanguage }),
+            ),
         },
       },
       (args) =>
@@ -766,6 +772,7 @@ export function createKiokuMcpServer(
     locale,
     (tool, fn) => runTool(tool, fn, locale, onToolDone),
     requestMeta,
+    contentLocale,
   )
 
   return server

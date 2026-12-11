@@ -16,7 +16,7 @@ import { requireKey } from '../auth/middleware'
 import type { Deps } from '../http/env'
 import { annotateRequestLog } from '../http/logger'
 import { jsonBody, jsonResponse, router } from '../http/openapi'
-import { localeOf } from '../i18n'
+import { getEnvDefaultLocale, loadInstanceLocale, localeOf } from '../i18n'
 import { handleLifecycleEvent } from '../lifecycle/handlers'
 import { localizedMemoryError } from '../memory/errors'
 import {
@@ -91,14 +91,24 @@ export function recallRoutes(deps: Deps) {
   app.use('/boot', requireKey(deps))
   app.use('/recall', requireKey(deps))
 
-  app.openapi(lifecycleRoute, async (c) =>
-    c.json(
-      await handleLifecycleEvent(deps, c.get('key'), c.req.valid('json'), localeOf(c), (obs) =>
-        annotateRequestLog(c, obs),
+  app.openapi(lifecycleRoute, async (c) => {
+    const event = c.req.valid('json')
+    const contentLocale =
+      event.event === 'session.start'
+        ? await loadInstanceLocale(deps.db).catch(() => getEnvDefaultLocale())
+        : undefined
+    return c.json(
+      await handleLifecycleEvent(
+        deps,
+        c.get('key'),
+        event,
+        localeOf(c),
+        (obs) => annotateRequestLog(c, obs),
+        contentLocale,
       ),
       200,
-    ),
-  )
+    )
+  })
 
   app.openapi(bootRoute, async (c) => {
     const key = c.get('key')

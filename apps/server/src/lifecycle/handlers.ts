@@ -73,6 +73,7 @@ export async function handleLifecycleEvent(
   event: LifecycleEventRequest,
   locale: Locale = DEFAULT_LOCALE,
   onObserve?: (obs: LifecycleObserve) => void,
+  contentLocale?: Locale,
 ): Promise<LifecycleEventResponse> {
   onObserve?.({ lifecycleEvent: event.event })
   if (event.event === 'session.start') {
@@ -82,6 +83,7 @@ export async function handleLifecycleEvent(
       canResolveCredentials: key.canResolveCredentials,
       canRevealCredentials: key.canRevealCredentials,
       runtimeFamily: key.runtimeFamily,
+      contentLocale: contentLocale ?? locale,
     })
     const effectiveRuntime = event.runtime ?? key.runtimeFamily
     const limit = HOST_CONTEXT_LIMIT[effectiveRuntime] ?? HOST_CONTEXT_LIMIT[key.runtimeFamily]

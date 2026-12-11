@@ -182,6 +182,17 @@ describe('在场引擎与生命周期三语本地化', () => {
         }
       }
     }
+
+    // 请求语言与服务默认写入语言分离：英文请求按英文表达引导，同时明确约束写入目标语言为简体中文
+    const enReqCnContent = getGuidance('en', { contentLocale: 'zh-CN' })
+    expect(enReqCnContent).toContain('write memories and credentials in Simplified Chinese')
+    expect(enReqCnContent).not.toMatch(/[\u4e00-\u9fff]/)
+
+    const cnReqEnContent = getGuidance('zh-CN', { contentLocale: 'en' })
+    expect(cnReqEnContent).toContain('写入记忆与凭据用英文')
+
+    const twReqCnContent = getGuidance('zh-TW', { contentLocale: 'zh-CN' })
+    expect(twReqCnContent).toContain('寫入記憶與憑證用簡體中文')
   })
 
   it('session.start 对 hob 运行时返回 return_value 并透传密钥权限裁剪引导文案', async () => {

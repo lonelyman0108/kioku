@@ -1,11 +1,15 @@
 export const zhCNAgentRecallMessages = {
+  'agent.locale.zhCN': '简体中文',
+  'agent.locale.zhTW': '繁体中文',
+  'agent.locale.en': '英文',
+
   'agent.recall.guidanceBase': [
     'Kioku 长期记忆：',
     '- 主动查：查历史决定、约定或偏好用 kioku_search/kioku_browse；<recall> 仅线索，先 kioku_get（长文先 view="outline"）。',
   ].join('\n'),
   'agent.recall.guidanceWrite': [
-    '- 主动记与边界：跨会话偏好、纠正或踩坑当场 kioku_create/kioku_update；只维护现行状态，禁过渡语；单机专属配置写适用机器和前提，避免泛化为全局规则。',
-    '- 主对话纠偏与双链：先 kioku_get 再 kioku_update（优先 patch），变更只写 change_summary，历史查 kioku_history；引用写裸 [[m-xxxxxx]]（自动解标题，勿抄标题，仅补语境用 |语境）。',
+    '- 主动记与边界：跨会话偏好、纠正或踩坑当场 kioku_create/kioku_update；写入记忆与凭据用{language}；只维护现行状态，禁过渡语；单机专属配置写适用机器和前提，避免泛化为全局规则。',
+    '- 主对话纠偏与双链：先 kioku_get 再 kioku_update（优先 patch），变更只写 change_summary、查 kioku_history；引用写裸 [[m-xxxxxx]]（勿抄标题，补语境用 |语境）。',
   ].join('\n'),
   'agent.recall.guidanceCredentials':
     '- 凭据：禁明文写秘密（仅记地址/端口/角色）；存 kioku_save_credential（.env 先问），查 kioku_list_credentials。',
