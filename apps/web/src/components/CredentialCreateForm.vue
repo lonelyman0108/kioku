@@ -74,6 +74,7 @@ const makeFieldRow = (overrides: Partial<FormFieldRow> = {}): FormFieldRow => ({
   existingUnloaded: false,
   originalValue: null,
   value: '',
+  secret: true,
   isMultiline: false,
   showPlain: false,
   ...overrides,
@@ -139,6 +140,13 @@ const composedPreview = computed(() =>
     username: form.username,
     primaryValue: form.primaryValue,
     extraRows: extraRows.value,
+  }),
+)
+
+const hasValidExtraField = computed(() =>
+  extraRows.value.some((r) => {
+    const val = r.secret === false ? r.value.trim() : r.value
+    return r.name.trim().length > 0 && val.length > 0
   }),
 )
 
@@ -380,7 +388,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
           </div>
 
           <div class="form-row-2">
-            <UFormField :label="ct('form.urlOptionalLabel')">
+            <UFormField :label="ct('form.urlLabel')">
               <UInput
                 v-model="form.url"
                 :placeholder="ct('form.urlPlaceholder')"
@@ -390,7 +398,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
               />
             </UFormField>
 
-            <UFormField :label="ct('form.usernameOptionalLabel')">
+            <UFormField :label="ct('form.usernameLabel')">
               <UInput
                 v-model="form.username"
                 :placeholder="ct('form.usernamePlaceholder')"
@@ -403,6 +411,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
 
           <UFormField
             :label="ct('form.primaryValueLabel')"
+            :required="!hasValidExtraField"
             :hint="ct('form.primaryKeyHint', { name: composedPreview.primaryFieldName })"
             :help="ct('form.primaryValueHelp')"
           >
@@ -435,21 +444,23 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
             </template>
           </SectionHeading>
 
-          <CredentialEditFields
-            v-if="extraRows.length"
-            :rows="extraRows"
-            allow-remove-last
-            :is-primary-row="isPrimaryExtraRow"
-            :is-row-eligible-primary="isExtraRowEligiblePrimary"
-            @touch="touched.fields = true"
-            @set-primary="setPrimaryExtraRow"
-            @remove="removeExtraField"
-          />
+          <template v-if="extraRows.length">
+            <CredentialEditFields
+              :rows="extraRows"
+              allow-remove-last
+              :is-primary-row="isPrimaryExtraRow"
+              :is-row-eligible-primary="isExtraRowEligiblePrimary"
+              @touch="touched.fields = true"
+              @set-primary="setPrimaryExtraRow"
+              @remove="removeExtraField"
+            />
+            <p class="text-xs text-muted">{{ ct('form.extraFieldsSecretHint') }}</p>
+          </template>
           <p v-else class="text-xs text-muted">{{ ct('form.extraFieldsEmptyHint') }}</p>
         </section>
 
         <section class="k-section" :aria-label="ct('form.descriptionLabel')">
-          <SectionHeading :title="ct('form.descriptionOptionalLabel')" :icon="icons.file" />
+          <SectionHeading :title="ct('form.descriptionLabel')" :icon="icons.file" />
 
           <UFormField :help="ct('form.descriptionHelp')">
             <UInput
@@ -461,7 +472,7 @@ defineExpose({ isDirty: () => hasInput.value, requestCancelForm })
             />
           </UFormField>
 
-          <UFormField :label="ct('form.tagsOptionalLabel')" :help="ct('form.tagsHelp')">
+          <UFormField :label="ct('form.tagsLabel')" :help="ct('form.tagsHelp')">
             <CredentialSlugChips
               ref="tagChipsRef"
               v-model="form.tags"

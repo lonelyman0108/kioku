@@ -63,14 +63,16 @@ const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value
 const knownTags = computed(() => collectKnownCredentialTags(items.value))
 
 // 左侧筛选与中间清单搜索
-const tagFilter = ref<string | null>(null)
+const tagFilters = ref<string[]>([])
 const realmFilter = ref<string>(CREDENTIAL_REALM_ALL)
 const searchInput = ref('')
 const railOpen = ref(false)
 
 watch(knownTags, (tags) => {
-  if (tagFilter.value !== null && !tags.includes(tagFilter.value)) {
-    tagFilter.value = null
+  if (!tagFilters.value.length) return
+  const kept = tagFilters.value.filter((tag) => tags.includes(tag))
+  if (kept.length !== tagFilters.value.length) {
+    tagFilters.value = kept
   }
 })
 
@@ -105,7 +107,9 @@ const { leaving } = useUnsavedChangesGuard(formDirty, {
 const filteredItems = computed(() => {
   const q = searchInput.value.trim().toLowerCase()
   return items.value.filter((item) => {
-    if (tagFilter.value !== null && !item.tags.includes(tagFilter.value)) return false
+    if (tagFilters.value.length > 0 && !tagFilters.value.every((tag) => item.tags.includes(tag))) {
+      return false
+    }
     if (realmFilter.value === CREDENTIAL_REALM_UNSCOPED && item.allowedRealms !== null) return false
     if (
       realmFilter.value === CREDENTIAL_REALM_EMPTY &&
@@ -141,7 +145,7 @@ const filteredItems = computed(() => {
 
 const isFiltered = computed(
   () =>
-    tagFilter.value !== null ||
+    tagFilters.value.length > 0 ||
     realmFilter.value !== CREDENTIAL_REALM_ALL ||
     searchInput.value.trim() !== '',
 )
@@ -154,23 +158,34 @@ const activeRealmLabel = computed(() => {
 
 const filterSummary = computed(() => {
   const parts: string[] = [t('credentials.filter.all')]
-  if (tagFilter.value !== null) parts.push(`#${tagFilter.value}`)
+  for (const tag of tagFilters.value) parts.push(`#${tag}`)
   if (realmFilter.value !== CREDENTIAL_REALM_ALL) parts.push(activeRealmLabel.value)
   return parts.join(' · ')
 })
 
-const activeFilterPills = computed(() => {
-  const pills: { key: 'tag' | 'realm'; label: string; icon: string }[] = []
-  if (tagFilter.value !== null) {
+interface ActiveFilterPill {
+  key: string
+  kind: 'tag' | 'realm'
+  tag?: string
+  label: string
+  icon: string
+}
+
+const activeFilterPills = computed<ActiveFilterPill[]>(() => {
+  const pills: ActiveFilterPill[] = []
+  for (const tag of tagFilters.value) {
     pills.push({
-      key: 'tag',
-      label: t('credentials.filter.pillTag', { tag: tagFilter.value }),
+      key: `tag:${tag}`,
+      kind: 'tag',
+      tag,
+      label: t('credentials.filter.pillTag', { tag }),
       icon: icons.topic,
     })
   }
   if (realmFilter.value !== CREDENTIAL_REALM_ALL) {
     pills.push({
       key: 'realm',
+      kind: 'realm',
       label: t('credentials.filter.pillRealm', { realm: activeRealmLabel.value }),
       icon: icons.realm,
     })
@@ -178,9 +193,12 @@ const activeFilterPills = computed(() => {
   return pills
 })
 
-function removeFilterPill(key: 'tag' | 'realm') {
-  if (key === 'tag') tagFilter.value = null
-  else realmFilter.value = CREDENTIAL_REALM_ALL
+function removeFilterPill(pill: ActiveFilterPill) {
+  if (pill.kind === 'tag' && pill.tag) {
+    tagFilters.value = tagFilters.value.filter((existing) => existing !== pill.tag)
+  } else {
+    realmFilter.value = CREDENTIAL_REALM_ALL
+  }
 }
 
 function formatRowRealms(realms: readonly string[] | null): { text: string; title?: string } {
@@ -191,6 +209,16 @@ function formatRowRealms(realms: readonly string[] | null): { text: string; titl
     text: `${realms.slice(0, 2).join(' · ')} +${realms.length - 2}`,
     title: realms.join(' · '),
   }
+}
+
+function formatRowSubtitle(
+  item: CredentialMeta,
+): { text: string; title: string; mono: boolean } | null {
+  const endpointSub = formatCredentialListSubtitle(item)
+  if (endpointSub) return { ...endpointSub, mono: true }
+  const desc = item.description?.trim()
+  if (desc) return { text: desc, title: desc, mono: false }
+  return null
 }
 
 const selectedCred = computed<CredentialMeta | null>(() => {
@@ -248,14 +276,13 @@ const hasSelection = computed(
 )
 
 function resetFilters() {
-  tagFilter.value = null
+  tagFilters.value = []
   realmFilter.value = CREDENTIAL_REALM_ALL
   searchInput.value = ''
 }
 
-function onTagFilterChange(next: string | null) {
-  tagFilter.value = next
-  railOpen.value = false
+function onTagFiltersChange(next: string[]) {
+  tagFilters.value = next
 }
 
 function onRealmFilterChange(next: string) {
@@ -308,7 +335,7 @@ async function onSaved(saved: CredentialMeta, isNew: boolean) {
   formDirty.value = false
   mode.value = 'read'
   if (isNew) {
-    tagFilter.value = null
+    tagFilters.value = []
     realmFilter.value = CREDENTIAL_REALM_ALL
     searchInput.value = ''
   }
@@ -451,11 +478,11 @@ onBeforeUnmount(() => {
   >
     <template #rail>
       <CredentialIndexRail
-        :tag-filter="tagFilter"
+        :tag-filters="tagFilters"
         :realm-filter="realmFilter"
         :items="items"
         :known-realms="knownRealms"
-        @update:tag-filter="onTagFilterChange"
+        @update:tag-filters="onTagFiltersChange"
         @update:realm-filter="onRealmFilterChange"
       />
     </template>
@@ -509,7 +536,7 @@ onBeforeUnmount(() => {
               type="button"
               class="k-filter-pill-remove"
               :aria-label="t('credentials.filter.removePillAria', { label: pill.label })"
-              @click="removeFilterPill(pill.key)"
+              @click="removeFilterPill(pill)"
             >
               <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
             </button>
@@ -538,34 +565,45 @@ onBeforeUnmount(() => {
               type="button"
               class="cred-row"
               :class="{
-                'is-scoped': item.allowedRealms !== null,
-                'is-unscoped': item.allowedRealms === null,
                 'is-selected': mode !== 'new' && selectedCred?.id === item.id,
               }"
               :aria-current="mode !== 'new' && selectedCred?.id === item.id ? 'true' : undefined"
               @click="selectCredential(item.slug, { push: isPhone })"
             >
-              <span class="row-line-1">
-                <UIcon :name="icons.keys" class="k-icon-14 k-icon-muted" aria-hidden="true" />
+              <span class="row-head">
                 <span class="k-truncate row-name">{{ item.label }}</span>
-              </span>
-              <span
-                v-if="formatCredentialListSubtitle(item)"
-                class="k-truncate row-subtitle font-mono"
-                :title="formatCredentialListSubtitle(item)!.title"
-              >
-                {{ formatCredentialListSubtitle(item)!.text }}
-              </span>
-              <span class="row-line-2">
-                <span class="k-truncate row-slug font-mono" :title="item.slug">{{
-                  item.slug
-                }}</span>
                 <span
                   class="row-realms"
                   :class="{ 'font-mono': Boolean(item.allowedRealms?.length) }"
                   :title="formatRowRealms(item.allowedRealms).title"
                 >
                   {{ formatRowRealms(item.allowedRealms).text }}
+                </span>
+              </span>
+              <span
+                v-if="formatRowSubtitle(item)"
+                class="k-truncate row-subtitle"
+                :class="{ 'font-mono': formatRowSubtitle(item)!.mono }"
+                :title="formatRowSubtitle(item)!.title"
+              >
+                {{ formatRowSubtitle(item)!.text }}
+              </span>
+              <span class="row-foot">
+                <code class="k-truncate row-slug font-mono" :title="item.slug">{{
+                  item.slug
+                }}</code>
+                <span v-if="item.tags.length" class="row-tags">
+                  <span
+                    v-for="tag in item.tags.slice(0, 2)"
+                    :key="tag"
+                    class="row-tag font-mono"
+                    :title="`#${tag}`"
+                  >
+                    #{{ tag }}
+                  </span>
+                  <span v-if="item.tags.length > 2" class="row-tag-more tabular-nums">
+                    +{{ item.tags.length - 2 }}
+                  </span>
                 </span>
               </span>
             </button>
@@ -708,9 +746,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 3px;
   width: 100%;
-  padding: 11px 12px 11px 13px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--ui-border-muted);
-  border-left: 3px solid transparent;
   text-align: left;
   cursor: pointer;
 }
@@ -720,12 +757,6 @@ onBeforeUnmount(() => {
 .cred-row:focus-visible {
   outline-offset: -2px;
 }
-.cred-row.is-scoped {
-  border-left-color: var(--ui-info);
-}
-.cred-row.is-unscoped {
-  border-left-color: var(--ui-warning);
-}
 .cred-row.is-selected {
   border-bottom-color: var(--ui-selected);
   background: var(--ui-selected);
@@ -734,55 +765,84 @@ onBeforeUnmount(() => {
 .cred-row.is-selected:focus-visible {
   outline-color: var(--ui-on-selected);
 }
-.cred-row.is-selected .k-icon-muted {
-  color: var(--ui-on-selected);
-}
+.cred-row.is-selected .row-realms,
 .cred-row.is-selected .row-subtitle,
-.cred-row.is-selected .row-line-2 {
+.cred-row.is-selected .row-foot,
+.cred-row.is-selected .row-tag-more {
   color: var(--ui-on-selected-muted);
 }
-.row-line-1 {
+.cred-row.is-selected .row-tag {
+  background: color-mix(in srgb, var(--ui-on-selected) 14%, transparent);
+  color: var(--ui-on-selected);
+}
+.row-head {
   display: flex;
-  align-items: center;
-  gap: 7px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
 }
 .row-name {
+  flex: 1 1 0;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
 }
+.row-realms {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  text-align: right;
+}
 .row-subtitle {
   display: block;
   min-width: 0;
-  padding-left: 21px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--ui-text-toned);
 }
-.row-line-2 {
+.row-foot {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  padding-left: 21px;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--ui-text-muted);
+  color: var(--ui-text-dimmed);
 }
 .row-slug {
   flex: 1 1 0;
 }
-.row-realms {
-  flex: 0 1 auto;
-  min-width: 0;
+.row-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
   max-width: 55%;
+  overflow: hidden;
+}
+.row-tag {
+  max-width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
+  padding: 0 5px;
+  background: var(--ui-bg-elevated);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ui-text-muted);
+}
+.row-tag-more {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-text-dimmed);
 }
 .list-empty {
   padding: 24px 16px;

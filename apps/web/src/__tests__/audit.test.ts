@@ -21,7 +21,6 @@ import AccountAuditSection from '../components/AccountAuditSection.vue'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
 import AuditEventList from '../components/AuditEventList.vue'
 import CredentialAuditSection from '../components/CredentialAuditSection.vue'
-import CredentialReadRail from '../components/CredentialReadRail.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import { LOGOUT } from '../composables/useLogout'
 import { ME_KEY } from '../composables/useSession'
@@ -303,7 +302,7 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(emptyHtml).toContain('暂无该凭据的访问或变更记录。')
   })
 
-  it('CredentialReadRail 无 VueQueryPlugin 时默认折叠审计面板并展示最近取值', async () => {
+  it('CredentialWorkbench 顶栏展示最近取值并在抽屉入口提供访问记录', async () => {
     setLocalePreference('zh-CN')
 
     const baseCred: CredentialMeta = {
@@ -323,19 +322,22 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
       updatedAt: '2026-12-01T00:00:00Z',
     }
 
-    const htmlNever = await renderSsrBare(CredentialReadRail, {
+    const htmlNever = await renderSsrBare(CredentialWorkbench, {
+      mode: 'read',
       credential: baseCred,
-      references: [],
+      hasMasterKey: true,
+      knownRealms: ['work'],
       apiKeys: [],
     })
     expect(htmlNever).toContain('最近取值')
     expect(htmlNever).toContain('尚未取值')
-    expect(htmlNever).toContain('访问与变更记录')
-    expect(htmlNever).toContain('aria-expanded="false"')
+    expect(htmlNever).toContain('访问记录')
 
-    const htmlUsed = await renderSsrBare(CredentialReadRail, {
+    const htmlUsed = await renderSsrBare(CredentialWorkbench, {
+      mode: 'read',
       credential: { ...baseCred, lastUsedAt: '2026-12-04T00:00:00Z' },
-      references: [],
+      hasMasterKey: true,
+      knownRealms: ['work'],
       apiKeys: [],
     })
     expect(htmlUsed).toContain('datetime="2026-12-04T00:00:00Z"')
@@ -805,21 +807,21 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     await toggleFieldReveal('dsn')
     expect(onRevealed).toHaveBeenCalledTimes(3)
 
-    // 编辑态加载全部已有值成功 -> 触发 revealed
+    // 编辑态按需读取单字段已有值成功 -> 触发 revealed
     const editMount = await renderSsrWithState(CredentialWorkbench, {
       mode: 'edit',
       credential: cred,
       hasMasterKey: true,
       knownRealms: ['work'],
       apiKeys: [],
-      references: [],
       onRevealed,
     })
-    const loadAllValuesForEdit = editMount.setupState?.loadAllValuesForEdit as () => Promise<void>
-    fetchMock.mockResolvedValueOnce(
-      Response.json({ fields: { dsn: 'postgres://u:p@h/d', host: 'db.internal' } }),
-    )
-    await loadAllValuesForEdit()
+    const loadFieldValueForEdit = editMount.setupState?.loadFieldValueForEdit as (
+      field: string,
+    ) => Promise<string | null>
+    fetchMock.mockResolvedValueOnce(Response.json({ field: 'dsn', value: 'postgres://u:p@h/d' }))
+    const loaded = await loadFieldValueForEdit('dsn')
+    expect(loaded).toBe('postgres://u:p@h/d')
     expect(onRevealed).toHaveBeenCalledTimes(4)
 
     // CredentialsPage 收到 revealed 后失效 audit-logs

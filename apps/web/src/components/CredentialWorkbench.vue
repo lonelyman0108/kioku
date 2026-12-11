@@ -8,13 +8,15 @@ import { useCopy } from '../composables/useCopy'
 import { selectReadDisplayFields } from '../credentials'
 import { t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
-import { formatRelative, formatTime } from '../time'
+import { formatRelative, formatShort, formatTime } from '../time'
+import CredentialAccessKeysSection from './CredentialAccessKeysSection.vue'
+import CredentialAuditDrawer from './CredentialAuditDrawer.vue'
 import CredentialCreateForm from './CredentialCreateForm.vue'
 import CredentialEditForm from './CredentialEditForm.vue'
 import CredentialReadFields from './CredentialReadFields.vue'
-import CredentialReadRail from './CredentialReadRail.vue'
 import CredentialScopePopover from './CredentialScopePopover.vue'
 import NoteLine from './ui/NoteLine.vue'
+import TopicTagList from './ui/TopicTagList.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -56,11 +58,12 @@ function omitKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
 
 // 解密后的明文严格只放组件局部 ref，切换凭据、退出或卸载立即清空，绝不进查询缓存
 const revealedValues = ref<Record<string, string>>({})
-const formLoadingValues = ref(false)
+const editLoadingFields = ref<Record<string, boolean>>({})
 const revealingFields = ref<Record<string, boolean>>({})
 const revealingAll = ref(false)
 const copyingField = ref<string | null>(null)
 const revealError = ref<string | null>(null)
+const auditDrawerOpen = ref(false)
 let revealSeq = 0
 let allRevealSeq = 0
 let copySeq = 0
@@ -87,10 +90,10 @@ function clearLocalSecrets() {
   copySeq++
   fieldRevealSeqs.clear()
   revealedValues.value = {}
+  editLoadingFields.value = {}
   revealingFields.value = {}
   revealingAll.value = false
   copyingField.value = null
-  formLoadingValues.value = false
   revealError.value = null
 }
 
@@ -208,24 +211,21 @@ async function copyFieldValue(field: CredentialFieldMeta) {
   }
 }
 
-async function loadAllValuesForEdit(): Promise<Record<string, string> | null> {
+async function loadFieldValueForEdit(fieldName: string): Promise<string | null> {
   const cred = props.credential
-  if (!cred || !props.hasMasterKey || formLoadingValues.value) return null
+  if (!cred || !props.hasMasterKey || editLoadingFields.value[fieldName]) return null
   const seq = revealSeq
-  formLoadingValues.value = true
+  editLoadingFields.value = { ...editLoadingFields.value, [fieldName]: true }
   try {
-    const res = await revealCred(cred.id, { scope: 'all' })
+    const res = await revealCred(cred.id, { field: fieldName })
     if (seq !== revealSeq) return null
-    return res.fields ?? {}
+    return res.value ?? null
   } finally {
-    if (seq === revealSeq) formLoadingValues.value = false
+    if (seq === revealSeq && editLoadingFields.value[fieldName]) {
+      editLoadingFields.value = omitKey(editLoadingFields.value, fieldName)
+    }
   }
 }
-
-const readRailProps = computed(() => ({
-  credential: props.credential!,
-  apiKeys: props.apiKeys,
-}))
 
 async function requestCancelForm() {
   if (props.mode === 'new') {
@@ -249,6 +249,7 @@ watch(
   () => [props.mode, props.credential?.id] as const,
   ([nextMode]) => {
     clearLocalSecrets()
+    auditDrawerOpen.value = false
     if (nextMode === 'read') emit('dirtyChange', false)
   },
   { immediate: true },
@@ -292,8 +293,8 @@ defineExpose({
     :known-tags="knownTags"
     :api-keys="apiKeys"
     :show-back="showBack"
-    :loading-values="formLoadingValues"
-    :load-existing-values="loadAllValuesForEdit"
+    :loading-fields="editLoadingFields"
+    :load-field-value="loadFieldValueForEdit"
     @cancel="onEditCancelled"
     @saved="onEditSaved"
     @dirty-change="(d) => emit('dirtyChange', d)"
@@ -313,6 +314,16 @@ defineExpose({
       </UButton>
 
       <div class="mobile-bar-actions">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :icon="icons.history"
+          class="shrink-0 whitespace-nowrap"
+          @click="auditDrawerOpen = true"
+        >
+          {{ ct('action.history') }}
+        </UButton>
         <UButton
           size="xs"
           :icon="icons.edit"
@@ -336,119 +347,157 @@ defineExpose({
     </div>
 
     <header class="k-pane-head editor-head">
-      <div class="head-main">
-        <div class="head-identity">
-          <div class="head-title-row">
-            <h1>{{ credential.label }}</h1>
-          </div>
+      <div class="head-stack">
+        <div class="head-main">
+          <h1 class="head-title">{{ credential.label }}</h1>
 
-          <div class="head-status-line">
-            <CredentialScopePopover
-              :credential="credential"
-              :known-realms="knownRealms"
-              :api-keys="apiKeys"
-              @updated="emit('updated', $event)"
-            />
-
-            <button
-              type="button"
-              class="k-status-copy-id"
-              :title="ct('read.copySlugTitle', { slug: credential.slug })"
-              :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
-              @click="copySlug"
+          <div class="head-actions">
+            <UButton
+              size="sm"
+              :icon="icons.edit"
+              :disabled="!hasMasterKey"
+              @click="emit('enterEdit')"
             >
-              <span class="k-status-id-prefix">{{ ct('read.slugPrefix') }}</span>
-              <code class="k-status-id-code font-mono" :title="credential.slug">{{
-                credential.slug
-              }}</code>
-              <UIcon
-                :name="slugCopied ? icons.check : icons.copy"
-                class="k-icon-12"
-                :class="{ 'text-success': slugCopied }"
-                aria-hidden="true"
-              />
-            </button>
-
-            <time :datetime="credential.updatedAt" :title="formatTime(credential.updatedAt)">
-              {{ ct('read.updatedRelative', { time: formatRelative(credential.updatedAt) }) }}
-            </time>
-
-            <span
-              v-for="tag in credential.tags"
-              :key="tag"
-              class="k-tag font-mono"
-              :title="`#${tag}`"
+              {{ ct('action.edit') }}
+            </UButton>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :icon="icons.history"
+              @click="auditDrawerOpen = true"
             >
-              <span>#{{ tag }}</span>
-            </span>
+              {{ ct('action.history') }}
+            </UButton>
+            <UButton
+              size="sm"
+              color="error"
+              variant="outline"
+              :icon="icons.remove"
+              @click="emit('requestDelete')"
+            >
+              {{ t('common.delete') }}
+            </UButton>
           </div>
         </div>
 
-        <div class="head-actions">
-          <UButton
-            size="sm"
-            :icon="icons.edit"
-            :disabled="!hasMasterKey"
-            @click="emit('enterEdit')"
+        <div class="head-meta-line">
+          <CredentialScopePopover
+            :credential="credential"
+            :known-realms="knownRealms"
+            :api-keys="apiKeys"
+            @updated="emit('updated', $event)"
+          />
+
+          <span class="k-meta-sep" aria-hidden="true" />
+
+          <button
+            type="button"
+            class="k-status-copy-id"
+            :title="ct('read.copySlugTitle', { slug: credential.slug })"
+            :aria-label="ct('read.copySlugAria', { slug: credential.slug })"
+            @click="copySlug"
           >
-            {{ ct('action.edit') }}
-          </UButton>
-          <UButton
-            size="sm"
-            color="error"
-            variant="outline"
-            :icon="icons.remove"
-            @click="emit('requestDelete')"
-          >
-            {{ t('common.delete') }}
-          </UButton>
+            <span class="k-status-id-prefix">{{ ct('read.slugPrefix') }}</span>
+            <code class="k-status-id-code font-mono" :title="credential.slug">{{
+              credential.slug
+            }}</code>
+            <UIcon
+              :name="slugCopied ? icons.check : icons.copy"
+              class="k-icon-12"
+              :class="{ 'text-success': slugCopied }"
+              aria-hidden="true"
+            />
+          </button>
+
+          <span class="k-meta-sep" aria-hidden="true" />
+
+          <span class="head-meta-item tabular-nums">
+            <span class="head-meta-key">{{ ct('read.lastUsedLabel') }}</span>
+            <time
+              v-if="credential.lastUsedAt"
+              class="head-meta-val"
+              :datetime="credential.lastUsedAt"
+              :title="formatTime(credential.lastUsedAt)"
+            >
+              {{ formatRelative(credential.lastUsedAt) }}
+            </time>
+            <span v-else class="head-meta-val">{{ ct('read.neverUsed') }}</span>
+          </span>
+
+          <span class="k-meta-sep" aria-hidden="true" />
+
+          <span class="head-meta-item tabular-nums">
+            <span class="head-meta-key">{{ ct('read.updatedLabel') }}</span>
+            <time
+              class="head-meta-val"
+              :datetime="credential.updatedAt"
+              :title="formatTime(credential.updatedAt)"
+            >
+              {{ formatRelative(credential.updatedAt) }}
+            </time>
+          </span>
+
+          <span class="k-meta-sep" aria-hidden="true" />
+
+          <span class="head-meta-item tabular-nums">
+            <span class="head-meta-key">{{ ct('read.createdLabel') }}</span>
+            <time
+              class="head-meta-val"
+              :datetime="credential.createdAt"
+              :title="formatTime(credential.createdAt)"
+            >
+              {{ formatShort(credential.createdAt) }}
+            </time>
+          </span>
+        </div>
+
+        <div v-if="credential.tags.length" class="head-tags-row">
+          <TopicTagList :topics="credential.tags" />
         </div>
       </div>
     </header>
 
     <div class="k-pane-scroll editor-scroll">
-      <div class="k-read-layout cred-read-layout">
-        <div class="read-main">
-          <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
+      <div class="read-main">
+        <NoteLine v-if="!hasMasterKey" tone="warning">{{ ct('noMasterKeyRead') }}</NoteLine>
 
-          <section
-            v-if="credential.description?.trim()"
-            class="k-callout"
-            :aria-label="ct('form.descriptionLabel')"
-          >
-            <span class="summary-label">
-              <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
-              <span>{{ ct('form.descriptionLabel') }}</span>
-            </span>
-            <p class="m-0">{{ credential.description }}</p>
-          </section>
+        <section
+          v-if="credential.description?.trim()"
+          class="k-callout"
+          :aria-label="ct('form.descriptionLabel')"
+        >
+          <span class="summary-label">
+            <UIcon :name="icons.file" class="k-icon-13" aria-hidden="true" />
+            <span>{{ ct('form.descriptionLabel') }}</span>
+          </span>
+          <p class="m-0">{{ credential.description }}</p>
+        </section>
 
-          <CredentialReadFields
-            :credential="credential"
-            :has-master-key="hasMasterKey"
-            :revealed-values="revealedValues"
-            :revealing-fields="revealingFields"
-            :revealing-all="revealingAll"
-            :copying-field="copyingField"
-            :reveal-error="revealError"
-            @toggle-field="toggleFieldReveal"
-            @toggle-all="toggleAllFields"
-            @copy-field="copyFieldValue"
-          />
-        </div>
+        <CredentialReadFields
+          :credential="credential"
+          :has-master-key="hasMasterKey"
+          :revealed-values="revealedValues"
+          :revealing-fields="revealingFields"
+          :revealing-all="revealingAll"
+          :copying-field="copyingField"
+          :reveal-error="revealError"
+          @toggle-field="toggleFieldReveal"
+          @toggle-all="toggleAllFields"
+          @copy-field="copyFieldValue"
+        />
 
-        <!-- 单一辅助轨实例：容器 >= 800px 并排置右，更窄时自然下沉 -->
-        <aside class="cred-read-rail" :aria-label="ct('read.auxRailAria')">
-          <CredentialReadRail v-bind="readRailProps" :show-delete="false" />
-        </aside>
+        <CredentialAccessKeysSection :credential="credential" :api-keys="apiKeys" />
       </div>
     </div>
+
+    <CredentialAuditDrawer v-model:open="auditDrawerOpen" :credential="credential" />
   </article>
 </template>
 
 <style scoped>
 .editor-pane {
-  --canvas-max: 1320px;
+  --canvas-max: 960px;
 }
 .mobile-bar-actions {
   display: inline-flex;
@@ -456,74 +505,76 @@ defineExpose({
   gap: 4px;
   min-width: 0;
 }
+.head-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: var(--canvas-max);
+  margin-inline: auto;
+}
 .head-main {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px 16px;
-  width: 100%;
-  max-width: var(--canvas-max);
-  margin-inline: auto;
-}
-.head-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 20rem;
-}
-.head-title-row,
-.head-status-line,
-.head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   min-width: 0;
 }
-.head-title-row {
-  gap: 8px;
-}
-.head-title-row h1 {
+.head-title {
+  flex: 1 1 16rem;
+  min-width: 0;
   font-size: 22px;
   font-weight: 500;
   line-height: 1.35;
   color: var(--ui-text-highlighted);
   overflow-wrap: anywhere;
 }
-.head-status-line {
-  gap: 4px 12px;
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.head-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
 }
-.head-actions {
-  gap: 6px;
+.head-meta-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.head-meta-key {
+  color: var(--ui-text-dimmed);
+}
+.head-meta-val {
+  color: var(--ui-text-toned);
+}
+.head-tags-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 .editor-scroll {
   container-type: inline-size;
 }
-.read-main,
-.cred-read-rail {
+.read-main {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 24px;
+  width: 100%;
+  max-width: var(--canvas-max);
+  margin-inline: auto;
   min-width: 0;
-}
-@container (min-width: 800px) {
-  .cred-read-layout {
-    grid-template-columns: minmax(0, 1fr) 296px;
-    gap: 24px;
-    align-items: start;
-  }
-  .cred-read-rail {
-    position: sticky;
-    top: 0;
-    max-height: calc(100vh - 14rem);
-    overflow-y: auto;
-    padding: 0 4px 0 20px;
-    border-left: 1px solid var(--ui-border);
-  }
 }
 .summary-label {
   display: flex;
@@ -545,7 +596,7 @@ defineExpose({
     z-index: 20;
     padding: 6px 10px;
   }
-  .head-title-row h1 {
+  .head-title {
     font-size: 19px;
   }
   .head-actions {

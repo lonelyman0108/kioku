@@ -46,8 +46,8 @@ const props = withDefaults(
     knownTags?: readonly string[]
     apiKeys: readonly ApiKeyView[]
     showBack?: boolean
-    loadingValues: boolean
-    loadExistingValues: () => Promise<Record<string, string> | null>
+    loadingFields: Readonly<Record<string, boolean>>
+    loadFieldValue: (fieldName: string) => Promise<string | null>
   }>(),
   { knownTags: () => [], showBack: false },
 )
@@ -73,12 +73,16 @@ const formScopeOptions = computed<{ value: 'scoped' | 'unscoped'; label: string 
 
 let nextRowUid = 1
 const makeRowUid = () => `ef-${nextRowUid++}`
-const toFormRow = (row: EditableCredentialFieldRow): FormFieldRow => ({
-  ...row,
-  uid: makeRowUid(),
-  isMultiline: Boolean(row.existingMultiline) || row.value.includes('\n'),
-  showPlain: false,
-})
+const toFormRow = (row: EditableCredentialFieldRow): FormFieldRow => {
+  const isSecret = (row.secret ?? row.existingSecret ?? true) !== false
+  return {
+    ...row,
+    secret: isSecret,
+    uid: makeRowUid(),
+    isMultiline: Boolean(row.existingMultiline) || row.value.includes('\n'),
+    showPlain: !row.existingUnloaded && !isSecret,
+  }
+}
 
 const form = reactive({
   label: '',
@@ -166,18 +170,20 @@ const hasUnloadedRows = computed(() =>
   allEditRows.value.some((row) => row.existingKey && row.existingUnloaded && !row.value),
 )
 
-async function loadAllValues() {
-  if (!props.hasMasterKey || props.loadingValues) return
+const isAnyFieldLoading = computed(() => Object.keys(props.loadingFields).length > 0)
+
+async function loadRowValue(row: FormFieldRow) {
+  const key = row.existingKey
+  if (!key || !row.existingUnloaded || !props.hasMasterKey || props.loadingFields[key]) return
   formError.value = null
   try {
-    const fields = await props.loadExistingValues()
-    if (!fields) return
-    applyRevealedValuesToEditRows(allEditRows.value, fields)
-    for (const row of allEditRows.value) {
-      if (row.value.includes('\n')) row.isMultiline = true
-    }
+    const val = await props.loadFieldValue(key)
+    if (val === null) return
+    applyRevealedValuesToEditRows([row], { [key]: val })
+    if (row.value.includes('\n')) row.isMultiline = true
+    row.showPlain = true
   } catch (err) {
-    formError.value = errMsg(err, 'error.loadSecretsFailed')
+    formError.value = errMsg(err, 'error.loadSecretFailed')
   }
 }
 
@@ -196,13 +202,15 @@ function addExtraField() {
         existingUnloaded: false,
         originalValue: null,
         value: '',
+        secret: true,
       }),
     )
   }
 }
 
 const isClearedExistingRow = (row: FormFieldRow) => {
-  const val = row.existingSecret === false ? row.value.trim() : row.value
+  const isPlain = (row.secret ?? row.existingSecret ?? true) === false
+  const val = isPlain ? row.value.trim() : row.value
   return Boolean(row.existingKey && !row.existingUnloaded && !val.length)
 }
 
@@ -345,7 +353,7 @@ const formValidationProblem = computed(() => {
 })
 
 async function submitForm() {
-  if (formSaving.value || props.loadingValues) return
+  if (formSaving.value || isAnyFieldLoading.value) return
   if (tagChipsRef.value && !tagChipsRef.value.commitPending()) {
     formError.value = tagChipsRef.value.error ?? null
     return
@@ -503,20 +511,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
         </NoteLine>
 
         <section class="k-section" :aria-label="ct('form.basicHeading')">
-          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.keys">
-            <template v-if="hasUnloadedRows && hasMasterKey" #actions>
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :icon="icons.reveal"
-                :loading="loadingValues"
-                @click="loadAllValues"
-              >
-                {{ ct('form.loadExistingValues') }}
-              </UButton>
-            </template>
-          </SectionHeading>
+          <SectionHeading :title="ct('form.basicHeading')" :icon="icons.keys" />
 
           <div class="form-row-2">
             <UFormField :label="ct('form.nameLabel')" required>
@@ -534,7 +529,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
           </div>
 
           <div v-if="urlRow || usernameRow" class="form-row-2">
-            <UFormField v-if="urlRow" :label="ct('form.urlOptionalLabel')">
+            <UFormField v-if="urlRow" :label="ct('form.urlLabel')">
               <UTextarea
                 v-if="urlRow.isMultiline || urlRow.value.includes('\n')"
                 v-model="urlRow.value"
@@ -556,7 +551,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
               />
             </UFormField>
 
-            <UFormField v-if="usernameRow" :label="ct('form.usernameOptionalLabel')">
+            <UFormField v-if="usernameRow" :label="ct('form.usernameLabel')">
               <UInput
                 v-model="usernameRow.value"
                 :placeholder="usernamePlaceholder"
@@ -579,6 +574,11 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
               :placeholder="primaryPlaceholder"
               :input-aria-label="ct('form.fieldValueAria', { field: primaryRow.name })"
               :unloaded="primaryRow.existingUnloaded"
+              :can-load-unloaded="hasMasterKey && primaryRow.existingUnloaded"
+              :loading-unloaded="
+                Boolean(primaryRow.existingKey && loadingFields[primaryRow.existingKey])
+              "
+              @request-load="loadRowValue(primaryRow)"
             />
           </UFormField>
 
@@ -607,20 +607,25 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
             </template>
           </SectionHeading>
 
-          <CredentialEditFields
-            v-if="extraRows.length"
-            :rows="extraRows"
-            allow-remove-last
-            :is-primary-row="isPrimaryExtraRow"
-            :is-row-eligible-primary="isRowEligiblePrimary"
-            @set-primary="setPrimaryExtraRow"
-            @remove="removeExtraField"
-          />
+          <template v-if="extraRows.length">
+            <CredentialEditFields
+              :rows="extraRows"
+              allow-remove-last
+              :can-load-field="hasMasterKey"
+              :loading-fields="loadingFields"
+              :is-primary-row="isPrimaryExtraRow"
+              :is-row-eligible-primary="isRowEligiblePrimary"
+              @load-field="loadRowValue"
+              @set-primary="setPrimaryExtraRow"
+              @remove="removeExtraField"
+            />
+            <p class="text-xs text-muted">{{ ct('form.extraFieldsSecretHint') }}</p>
+          </template>
           <p v-else class="text-xs text-muted">{{ ct('form.extraFieldsEmptyHint') }}</p>
         </section>
 
         <section class="k-section" :aria-label="ct('form.descriptionLabel')">
-          <SectionHeading :title="ct('form.descriptionOptionalLabel')" :icon="icons.file" />
+          <SectionHeading :title="ct('form.descriptionLabel')" :icon="icons.file" />
 
           <UFormField :help="ct('form.descriptionHelp')">
             <UInput
@@ -632,7 +637,7 @@ defineExpose({ isDirty: () => isEditDirty.value, requestCancelForm })
             />
           </UFormField>
 
-          <UFormField :label="ct('form.tagsOptionalLabel')" :help="ct('form.tagsHelp')">
+          <UFormField :label="ct('form.tagsLabel')" :help="ct('form.tagsHelp')">
             <CredentialSlugChips
               ref="tagChipsRef"
               v-model="form.tags"

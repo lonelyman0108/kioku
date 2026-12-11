@@ -142,27 +142,63 @@ describe('PasswordInput 框内显隐原语与凭据编辑字段', () => {
     expect(html).not.toContain('k-input-row')
   })
 
-  it('CredentialEditFields 单字段模式收起右侧操作列，未加载密文禁用框内切换', async () => {
+  it('CredentialEditFields 展示逐项机密/明文切换，未加载密文支持按需读取或禁用切换，已加载明文直显输入框', async () => {
     const singleRow = makeRow({
       existingKey: 'value',
       existingUnloaded: true,
       value: '',
+      secret: true,
     })
-    const html = await renderToString(
+    const htmlDisabled = await renderToString(
       createSSRApp({
         render: () =>
           h(CredentialEditFields, {
             rows: [singleRow],
             isPrimaryRow: () => false,
             isRowEligiblePrimary: () => true,
+            canLoadField: false,
           }),
       }),
     )
-    expect(html).toContain('edit-field-list is-single-field')
-    expect(html).toContain('k-password-field')
-    expect(html).toContain('k-password-toggle')
-    expect(html).toContain('disabled')
-    expect(html).not.toContain('edit-field-ops-col')
+    expect(htmlDisabled).toContain('k-password-field')
+    expect(htmlDisabled).toContain('k-password-toggle')
+    expect(htmlDisabled).toContain('disabled')
+    expect(htmlDisabled).toContain('edit-field-ops-col')
+    expect(htmlDisabled).toContain('机密')
+
+    const htmlLoadable = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(CredentialEditFields, {
+            rows: [singleRow],
+            isPrimaryRow: () => false,
+            isRowEligiblePrimary: () => true,
+            canLoadField: true,
+          }),
+      }),
+    )
+    expect(htmlLoadable).toContain('读取并显示已有值')
+
+    const plainRow = makeRow({
+      uid: 'plain-1',
+      name: 'port',
+      value: '5432',
+      secret: false,
+      existingUnloaded: false,
+    })
+    const htmlPlain = await renderToString(
+      createSSRApp({
+        render: () =>
+          h(CredentialEditFields, {
+            rows: [plainRow],
+            isPrimaryRow: () => false,
+            isRowEligiblePrimary: () => true,
+          }),
+      }),
+    )
+    expect(htmlPlain).toContain('明文')
+    expect(htmlPlain).not.toContain('k-password-field')
+    expect(htmlPlain).toContain('5432')
   })
 
   it('CredentialEditFields 多字段模式支持单行框内切换与多行遮蔽/展开框内隐藏', async () => {

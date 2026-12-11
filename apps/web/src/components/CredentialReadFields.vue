@@ -43,6 +43,12 @@ const allFieldsShown = computed(
   () => maskedFields.value.length > 0 && maskedFields.value.every((f) => isFieldRevealed(f.name)),
 )
 
+const cliRefCommand = computed(() => ct('read.cliRefCommand', { slug: props.credential.slug }))
+const secondaryFieldExample = computed(
+  () =>
+    props.credential.fieldMeta.find((f) => f.name !== props.credential.primaryField)?.name ?? null,
+)
+
 function isFieldMultiline(field: CredentialFieldMeta): boolean {
   const val = props.revealedValues[field.name] ?? ''
   return Boolean(field.multiline) || val.includes('\n')
@@ -152,6 +158,9 @@ async function copyPlainText(value: string) {
             >
               {{ ct('field.defaultTag') }}
             </span>
+            <span v-if="field.secret === false" class="k-tag is-neutral">
+              {{ ct('field.plainTag') }}
+            </span>
           </span>
         </div>
 
@@ -159,7 +168,7 @@ async function copyPlainText(value: string) {
           <span
             v-if="!isFieldRevealed(field.name) && field.secret === false"
             class="kv-val-plain-hint"
-            >{{ ct('read.encryptedPlainHint') }}</span
+            >{{ ct('read.plainUnrevealedHint') }}</span
           >
           <span
             v-else-if="!isFieldRevealed(field.name)"
@@ -201,20 +210,43 @@ async function copyPlainText(value: string) {
         </div>
       </div>
     </div>
+
+    <div class="cli-ref-strip">
+      <div class="cli-ref-main">
+        <span class="cli-ref-label">
+          <UIcon :name="icons.terminal" class="k-icon-13 k-icon-muted" aria-hidden="true" />
+          <span>{{ ct('read.cliRefLabel') }}</span>
+        </span>
+        <code class="cli-ref-code font-mono">{{ cliRefCommand }}</code>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :icon="icons.copy"
+          class="shrink-0 whitespace-nowrap"
+          @click="copyPlainText(cliRefCommand)"
+        >
+          {{ t('common.copy') }}
+        </UButton>
+      </div>
+      <p v-if="secondaryFieldExample" class="cli-ref-hint font-mono">
+        {{ ct('read.cliRefFieldHint', { slug: credential.slug, field: secondaryFieldExample }) }}
+      </p>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .kv-clean-row {
   display: grid;
-  grid-template-columns: 152px minmax(0, 1fr) auto;
+  grid-template-columns: 168px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
   border-bottom: 1px solid var(--ui-border);
 }
 .kv-clean-row.is-align-top {
-  grid-template-columns: 152px minmax(0, 1fr);
+  grid-template-columns: 168px minmax(0, 1fr);
   align-items: start;
 }
 .kv-clean-row:hover {
@@ -299,6 +331,42 @@ async function copyPlainText(value: string) {
   align-items: center;
   gap: 2px;
   flex: none;
+}
+.cli-ref-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+.cli-ref-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.cli-ref-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.cli-ref-code {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ui-text-toned);
+  overflow-wrap: anywhere;
+}
+.cli-ref-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
 }
 @container (max-width: 560px) {
   .kv-clean-row,

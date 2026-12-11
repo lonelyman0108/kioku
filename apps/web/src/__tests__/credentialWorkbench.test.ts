@@ -55,7 +55,7 @@ describe('凭据工作台精简交互与明文直显', () => {
     expect(html.match(/kv-val-mask/g)?.length ?? 0).toBe(1)
   })
 
-  it('新建与编辑态首屏提供网址、用户名与主秘密值入口以及更多字段扩展区', async () => {
+  it('新建与编辑态首屏提供简洁标签的网址、用户名、密码 / 密钥与附加字段，并去除冗余「可选」与全局加载按钮', async () => {
     const newHtml = await renderToString(
       createSSRApp({
         render: () =>
@@ -68,10 +68,12 @@ describe('凭据工作台精简交互与明文直显', () => {
           }),
       }),
     )
-    expect(newHtml).toContain('网址（可选）')
-    expect(newHtml).toContain('用户名（可选）')
-    expect(newHtml).toContain('主秘密值')
-    expect(newHtml).toContain('更多字段（可选）')
+    expect(newHtml).toContain('网址')
+    expect(newHtml).toContain('用户名')
+    expect(newHtml).toContain('密码 / 密钥')
+    expect(newHtml).toContain('附加字段')
+    expect(newHtml).not.toContain('（可选）')
+    expect(newHtml).not.toContain('主秘密值')
 
     const editHtml = await renderToString(
       createSSRApp({
@@ -86,9 +88,13 @@ describe('凭据工作台精简交互与明文直显', () => {
       }),
     )
     expect(editHtml).toContain('编辑凭据 · router-admin')
-    expect(editHtml).toContain('网址（可选）')
-    expect(editHtml).toContain('用户名（可选）')
-    expect(editHtml).toContain('主秘密值')
-    expect(editHtml).toContain('更多字段（可选）')
+    expect(editHtml).toContain('网址')
+    expect(editHtml).toContain('用户名')
+    expect(editHtml).toContain('密码 / 密钥')
+    expect(editHtml).toContain('附加字段')
+    expect(editHtml).toContain('读取并显示已有值')
+    expect(editHtml).not.toContain('（可选）')
+    expect(editHtml).not.toContain('主秘密值')
+    expect(editHtml).not.toContain('加载已有值')
   })
 })

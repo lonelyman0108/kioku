@@ -141,7 +141,8 @@ export function validateCredentialEditRows(
 
   for (const row of rows) {
     if (row.existingKey) {
-      const effectiveVal = row.existingSecret === false ? row.value.trim() : row.value
+      const nextSecret = row.secret ?? row.existingSecret ?? true
+      const effectiveVal = nextSecret === false ? row.value.trim() : row.value
       if (!row.existingUnloaded && !effectiveVal.length) continue
       if (seenNames.has(row.existingKey)) {
         return t('credentialsHelper.duplicateField', { name: row.existingKey })
@@ -187,7 +188,9 @@ export function buildCredentialUpdateFields(
 
   for (const row of rows) {
     if (row.existingKey) {
-      const isPlain = row.existingSecret === false
+      const origSecret = row.existingSecret ?? true
+      const nextSecret = row.secret ?? origSecret
+      const isPlain = nextSecret === false
       const effectiveVal = isPlain ? row.value.trim() : row.value
       if (!row.existingUnloaded && !effectiveVal) {
         continue
@@ -204,6 +207,7 @@ export function buildCredentialUpdateFields(
           valueChanged = true
         }
       }
+      const secretChanged = nextSecret !== origSecret
 
       const nextMultiline =
         row.existingUnloaded && !effectiveVal.length
@@ -212,10 +216,10 @@ export function buildCredentialUpdateFields(
       fieldMeta.push({
         name: row.existingKey,
         ...(row.existingLabel ? { label: row.existingLabel } : {}),
-        secret: row.existingSecret ?? true,
+        secret: nextSecret,
         ...(nextMultiline ? { multiline: true } : {}),
       })
-      if (valueChanged) touchedFieldCount++
+      if (valueChanged || secretChanged) touchedFieldCount++
     } else {
       const cleanName = row.name.trim().toLowerCase()
       const isSecret = row.secret ?? true
@@ -277,7 +281,7 @@ export function validateCredentialCreateForm(input: {
   slug: string
   scopeMode: 'scoped' | 'unscoped'
   allowedRealms: readonly string[]
-  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
+  rows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'secret'>[]
 }): CredentialCreateValidation {
   const masterKey = input.hasMasterKey ? null : t('credentials.validation.noMasterKeySave')
   const label = input.label.trim() ? null : t('credentials.validation.labelRequired')
@@ -303,7 +307,9 @@ export function validateCredentialCreateForm(input: {
   if (!isInitialSingleDefault) {
     for (const row of input.rows) {
       const cleanName = row.name.trim().toLowerCase()
-      const hasVal = row.value.length > 0
+      const isSecret = row.secret ?? true
+      const effectiveVal = isSecret ? row.value : row.value.trim()
+      const hasVal = effectiveVal.length > 0
       if (!hasVal && !cleanName) continue
       const nameCheck = CredentialFieldName.safeParse(cleanName)
       if (!nameCheck.success) {
@@ -382,7 +388,7 @@ export interface SimplifiedCreateFieldsInput {
   url: string
   username: string
   primaryValue: string
-  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
+  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'secret'>[]
 }
 
 export function composeSimplifiedCreateRows(input: SimplifiedCreateFieldsInput): {
@@ -403,11 +409,14 @@ export function composeSimplifiedCreateRows(input: SimplifiedCreateFieldsInput):
     rows.push({ name: primaryFieldName, value: input.primaryValue, secret: true })
   }
   for (const extra of input.extraRows) {
-    rows.push({ name: extra.name, value: extra.value, secret: true })
+    rows.push({ name: extra.name, value: extra.value, secret: extra.secret ?? true })
   }
   const hasSecretField =
     input.primaryValue.length > 0 ||
-    input.extraRows.some((r) => r.name.trim().length > 0 && r.value.length > 0)
+    input.extraRows.some((r) => {
+      const val = r.secret === false ? r.value.trim() : r.value
+      return r.name.trim().length > 0 && val.length > 0
+    })
 
   return {
     kind: hasLoginMeta ? 'login' : 'secret',
@@ -426,7 +435,7 @@ export function validateSimplifiedCreateForm(input: {
   primaryValue: string
   scopeMode: 'scoped' | 'unscoped'
   allowedRealms: readonly string[]
-  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value'>[]
+  extraRows: readonly Pick<EditableCredentialFieldRow, 'name' | 'value' | 'secret'>[]
 }): CredentialCreateValidation {
   const composed = composeSimplifiedCreateRows(input)
   const base = validateCredentialCreateForm({
@@ -576,6 +585,7 @@ export function partitionCredentialForEdit(
     value: '',
     existingLabel: primaryMeta.label,
     existingSecret: primaryMeta.secret,
+    secret: primaryMeta.secret,
     existingMultiline: Boolean(primaryMeta.multiline),
   }
 
@@ -593,6 +603,7 @@ export function partitionCredentialForEdit(
       value: '',
       existingLabel: m.label,
       existingSecret: m.secret,
+      secret: m.secret,
       existingMultiline: Boolean(m.multiline),
     }))
 

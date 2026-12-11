@@ -13,7 +13,7 @@ vi.mock('../markdown', async (importOriginal) => {
   }
 })
 
-import CredentialReadRail from '../components/CredentialReadRail.vue'
+import CredentialAccessKeysSection from '../components/CredentialAccessKeysSection.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import EpisodeSignalsEditor from '../components/EpisodeSignalsEditor.vue'
 import MemoryEditor from '../components/MemoryEditor.vue'
@@ -89,7 +89,7 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
     expect(html).toContain('Claude Code')
   })
 
-  it('CredentialReadRail 侧栏使用不堆叠的紧凑 PropertyList 并保护引用字段标签', async () => {
+  it('CredentialAccessKeysSection 宽栏展示有权解析的访问密钥与权限标识', async () => {
     const credential: CredentialMeta = {
       id: '22222222-2222-4222-8222-222222222222',
       slug: 'prod-postgres-primary-connection-string',
@@ -109,15 +109,50 @@ describe('全仓属性账本、窄栏防溢出与芯片提示渲染行为', () =
       createdAt: '2026-11-20T00:00:00Z',
       updatedAt: '2026-12-01T00:00:00Z',
     }
-    const html = await renderSsr(CredentialReadRail, {
+    const html = await renderSsr(CredentialAccessKeysSection, {
       credential,
-      apiKeys: [],
+      apiKeys: [
+        {
+          id: 'k1',
+          name: '生产部署',
+          prefix: 'kioku_prod01',
+          runtimeFamily: 'codex',
+          deviceKey: null,
+          envs: [],
+          allowedRealms: ['infra-prod'],
+          focusRealms: [],
+          readOnly: false,
+          canResolveCredentials: true,
+          canRevealCredentials: false,
+          lastUsedAt: null,
+          createdAt: '2026-11-20T00:00:00Z',
+          revokedAt: null,
+        },
+        {
+          id: 'k2',
+          name: '运维助手',
+          prefix: 'kioku_ops02',
+          runtimeFamily: 'agy',
+          deviceKey: null,
+          envs: [],
+          allowedRealms: null,
+          focusRealms: [],
+          readOnly: false,
+          canResolveCredentials: true,
+          canRevealCredentials: true,
+          lastUsedAt: null,
+          createdAt: '2026-11-20T00:00:00Z',
+          revokedAt: null,
+        },
+      ],
     })
 
-    expect(html).toContain('prop-list-wrap')
-    expect(html).toContain('is-compact')
-    expect(html).toContain('stack-never')
-    expect(html).toContain('kioku run -e DATABASE_URL=prod-postgres-primary-connection-string')
+    expect(html).toContain('有权解析的访问密钥')
+    expect(html).toContain('生产部署')
+    expect(html).toContain('仅解析')
+    expect(html).toContain('运维助手')
+    expect(html).toContain('解析与直读')
+    expect(html).toContain('管理访问密钥')
     expect(html).not.toContain('{{cred:')
   })
 
@@ -624,7 +659,7 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
     expect(mixedHtml).not.toContain('signals-editor')
   })
 
-  it('CredentialWorkbench 阅读态头部将标识复制按钮置于场域之后、更新时间之前', async () => {
+  it('CredentialWorkbench 阅读态头部按三层排布，依次展示场域、标识、时间信息并独立成行展示标签', async () => {
     const credential: CredentialMeta = {
       id: '66666666-6666-4666-8666-666666666666',
       slug: 'prod-api-token',
@@ -646,21 +681,26 @@ describe('记忆阅读态紧凑元数据条与头部短 ID 排布渲染行为', 
       credential,
       knownRealms: ['personal'],
       knownTags: ['infra'],
-      references: [],
-      referencesLoading: false,
-      referencesError: false,
       apiKeys: [],
       hasMasterKey: true,
     })
-    const statusStart = html.indexOf('class="head-status-line"')
-    const statusChunk = html.slice(statusStart, html.indexOf('</header>', statusStart))
-    const idxScope = statusChunk.indexOf('k-inline-chip')
-    const idxCopySlug = statusChunk.indexOf('k-status-copy-id')
-    const idxTime = statusChunk.indexOf('<time')
-    const idxTag = statusChunk.indexOf('#infra')
-    expect(idxScope).toBeGreaterThan(-1)
+    const headerChunk = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
+    const idxMeta = headerChunk.indexOf('head-meta-line')
+    const idxScope = headerChunk.indexOf('k-inline-chip')
+    const idxCopySlug = headerChunk.indexOf('k-status-copy-id')
+    const idxLastUsed = headerChunk.indexOf('最近取值')
+    const idxUpdated = headerChunk.indexOf('更新于')
+    const idxCreated = headerChunk.indexOf('创建于')
+    const idxTagsRow = headerChunk.indexOf('head-tags-row')
+    const idxTagText = headerChunk.indexOf('infra', idxTagsRow)
+
+    expect(idxMeta).toBeGreaterThan(-1)
+    expect(idxScope).toBeGreaterThan(idxMeta)
     expect(idxCopySlug).toBeGreaterThan(idxScope)
-    expect(idxTime).toBeGreaterThan(idxCopySlug)
-    expect(idxTag).toBeGreaterThan(idxTime)
+    expect(idxLastUsed).toBeGreaterThan(idxCopySlug)
+    expect(idxUpdated).toBeGreaterThan(idxLastUsed)
+    expect(idxCreated).toBeGreaterThan(idxUpdated)
+    expect(idxTagsRow).toBeGreaterThan(idxCreated)
+    expect(idxTagText).toBeGreaterThan(idxTagsRow)
   })
 })

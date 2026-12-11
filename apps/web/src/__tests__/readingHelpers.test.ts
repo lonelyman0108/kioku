@@ -46,7 +46,7 @@ describe('阅读辅助组件渲染', () => {
     expect(html).toContain('打开结构检查')
   })
 
-  it('CredentialWorkbench 阅读态默认全字段遮蔽、不展示模板徽标且仅挂载单一辅助轨实例', async () => {
+  it('CredentialWorkbench 阅读态采用舒展单栏布局，默认遮蔽机密字段、标识明文字段并提供抽屉历史与宽栏密钥区', async () => {
     const credential: CredentialMeta = {
       id: '00000000-0000-4000-8000-000000000010',
       slug: 'openai-prod',
@@ -75,17 +75,21 @@ describe('阅读辅助组件渲染', () => {
             hasMasterKey: true,
             knownRealms: ['work'],
             apiKeys: [],
-            references: [],
           }),
       }),
     )
-    expect(html).toContain('cred-read-rail')
+    expect(html).not.toContain('cred-read-rail')
     expect(html).not.toContain('read-below-only')
     expect(html).not.toContain('API 凭据')
-    expect(html.match(/cred-rail-stack/g)?.length ?? 0).toBe(1)
+    expect(html).toContain('访问记录')
+    expect(html).toContain('有权解析的访问密钥')
+    expect(html).toContain('命令行注入')
+    expect(html).toContain('kioku run -e VAR=openai-prod -- &lt;命令&gt;')
+    expect(html).toContain('未展开，点击显示读取')
     expect(html.match(/kv-val-mask/g)?.length ?? 0).toBe(1)
     expect(html.match(/kv-val-plain-hint/g)?.length ?? 0).toBe(1)
-    expect(html).toContain('#cloud')
-    expect(html).toContain('#prod')
+    expect(html).toContain('head-tags-row')
+    expect(html).toContain('cloud')
+    expect(html).toContain('prod')
   })
 })

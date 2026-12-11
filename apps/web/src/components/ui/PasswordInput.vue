@@ -22,6 +22,7 @@ const props = withDefaults(
     required?: boolean
     mono?: boolean
     toggleDisabled?: boolean
+    toggleLoading?: boolean
     showLabel?: string
     hideLabel?: string
     toggleTitle?: string
@@ -39,6 +40,7 @@ const props = withDefaults(
     required: false,
     mono: false,
     toggleDisabled: false,
+    toggleLoading: false,
     showLabel: undefined,
     hideLabel: undefined,
     toggleTitle: undefined,
@@ -61,7 +63,11 @@ const uInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 
 const isVisible = computed(() => props.visible ?? internalVisible.value)
 const isToggleDisabled = computed(
-  () => Boolean(formOptions?.value?.disabled) || props.disabled || props.toggleDisabled,
+  () =>
+    Boolean(formOptions?.value?.disabled) ||
+    props.disabled ||
+    props.toggleDisabled ||
+    props.toggleLoading,
 )
 const toggleAriaLabel = computed(() =>
   isVisible.value ? (props.hideLabel ?? t('common.hide')) : (props.showLabel ?? t('common.show')),
@@ -148,8 +154,8 @@ defineExpose({
       @click="toggleVisibility"
     >
       <UIcon
-        :name="isVisible ? icons.hide : icons.reveal"
-        :class="iconSizeClass"
+        :name="toggleLoading ? icons.loader : isVisible ? icons.hide : icons.reveal"
+        :class="[iconSizeClass, toggleLoading && 'animate-spin']"
         aria-hidden="true"
       />
     </button>

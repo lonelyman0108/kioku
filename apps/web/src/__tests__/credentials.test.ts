@@ -138,6 +138,21 @@ describe('凭据编辑载荷与未加载字段保护', () => {
     expect(cleared.fieldMeta.map((f) => f.name)).toEqual(['url', 'host', 'username'])
   })
 
+  it('编辑态切换已有字段的机密/明文标记会更新 fieldMeta 并计入变动，改回原状态自动归零', () => {
+    const rows = makeInitialEditRows()
+    rows[1]!.secret = true // host: false -> true（无需先加载原值）
+    const flipped = buildCredentialUpdateFields(dbCred, rows, 'url')
+    expect(flipped.fieldsToSet).toEqual({})
+    expect(flipped.removeFields).toEqual([])
+    expect(flipped.touchedFieldCount).toBe(1)
+    expect(flipped.fieldMeta.find((f) => f.name === 'host')?.secret).toBe(true)
+
+    rows[1]!.secret = false
+    const reverted = buildCredentialUpdateFields(dbCred, rows, 'url')
+    expect(reverted.touchedFieldCount).toBe(0)
+    expect(reverted.fieldMeta.find((f) => f.name === 'host')?.secret).toBe(false)
+  })
+
   it('新建凭据在未触碰字段时不提前暴露红字校验错误，触碰或提交后才显错', () => {
     const emptyRows = [{ name: 'value', value: '' }]
     const validation = validateCredentialCreateForm({
@@ -283,7 +298,10 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
       url: ' https://panel.example.com ',
       username: ' admin ',
       primaryValue: '  keep-spaces  ',
-      extraRows: [{ name: 'region', value: 'us-east-1' }],
+      extraRows: [
+        { name: 'region', value: 'us-east-1' },
+        { name: 'port', value: ' 5432 ', secret: false },
+      ],
     })
     expect(loginCred.kind).toBe('login')
     expect(loginCred.primaryField).toBe('password')
@@ -292,12 +310,14 @@ describe('精简首屏表单构建、编辑清空与明文索引展示', () => {
       username: 'admin',
       password: '  keep-spaces  ',
       region: 'us-east-1',
+      port: '5432',
     })
     expect(loginCred.fieldMeta).toEqual([
       { name: 'url', secret: false },
       { name: 'username', secret: false },
       { name: 'password', secret: true },
       { name: 'region', secret: true },
+      { name: 'port', secret: false },
     ])
   })
 
