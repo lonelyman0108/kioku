@@ -153,9 +153,9 @@ function secretToggleLabel(row: CredentialFormFieldRow): string {
 
         <CredentialSecretValueInput
           v-else
-          :model-value="row.value"
           v-model:is-multiline="row.isMultiline"
           v-model:show-plain="row.showPlain"
+          :model-value="row.value"
           size="md"
           :placeholder="fieldValuePlaceholder(row)"
           :input-aria-label="fieldValueAria(row)"
