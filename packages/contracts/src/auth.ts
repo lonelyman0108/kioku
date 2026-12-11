@@ -120,6 +120,7 @@ export const ApiKeyView = z
     focusRealms: z.array(z.string()).nullable().optional(),
     canWrite: z.boolean(),
     canResolveCredentials: z.boolean(),
+    canRevealCredentials: z.boolean().default(false),
     createdAt: z.string(),
     lastUsedAt: z.string().nullable(),
     revokedAt: z.string().nullable(),
@@ -132,26 +133,48 @@ export const ApiKeyListResponse = z.object({
 })
 export type ApiKeyListResponse = z.infer<typeof ApiKeyListResponse>
 
-export const CreateApiKeyRequest = z.object({
-  name: KeyName,
-  runtimeFamily: CompatRuntimeFamily.default('generic'),
-  envs: SceneSlugList.default([]),
-  allowedRealms: AllowedRealms.nullable().default(null),
-  focusRealms: AllowedRealms.nullable().optional(),
-  canWrite: z.boolean().default(true),
-  canResolveCredentials: z.boolean().default(false),
-})
+export const CreateApiKeyRequest = z
+  .object({
+    name: KeyName,
+    runtimeFamily: CompatRuntimeFamily.default('generic'),
+    envs: SceneSlugList.default([]),
+    allowedRealms: AllowedRealms.nullable().default(null),
+    focusRealms: AllowedRealms.nullable().optional(),
+    canWrite: z.boolean().default(true),
+    canResolveCredentials: z.boolean().default(false),
+    canRevealCredentials: z.boolean().default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (value.canRevealCredentials && !value.canResolveCredentials) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['canRevealCredentials'],
+        message: '开启直读明文前须先允许解析托管凭据',
+      })
+    }
+  })
 export type CreateApiKeyRequest = z.infer<typeof CreateApiKeyRequest>
 
-export const UpdateApiKeyRequest = z.object({
-  name: KeyName.optional(),
-  runtimeFamily: CompatRuntimeFamily.optional(),
-  envs: SceneSlugList.optional(),
-  allowedRealms: AllowedRealms.nullable().optional(),
-  focusRealms: AllowedRealms.nullable().optional(),
-  canWrite: z.boolean().optional(),
-  canResolveCredentials: z.boolean().optional(),
-})
+export const UpdateApiKeyRequest = z
+  .object({
+    name: KeyName.optional(),
+    runtimeFamily: CompatRuntimeFamily.optional(),
+    envs: SceneSlugList.optional(),
+    allowedRealms: AllowedRealms.nullable().optional(),
+    focusRealms: AllowedRealms.nullable().optional(),
+    canWrite: z.boolean().optional(),
+    canResolveCredentials: z.boolean().optional(),
+    canRevealCredentials: z.boolean().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.canRevealCredentials === true && value.canResolveCredentials === false) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['canRevealCredentials'],
+        message: '开启直读明文前须先允许解析托管凭据',
+      })
+    }
+  })
 export type UpdateApiKeyRequest = z.infer<typeof UpdateApiKeyRequest>
 
 export const RotateApiKeyRequest = z.object({
@@ -182,6 +205,7 @@ export const WhoAmIKey = z.object({
   focusRealms: z.array(z.string()).nullable().optional(),
   canWrite: z.boolean(),
   canResolveCredentials: z.boolean(),
+  canRevealCredentials: z.boolean().default(false),
 })
 export type WhoAmIKey = z.infer<typeof WhoAmIKey>
 

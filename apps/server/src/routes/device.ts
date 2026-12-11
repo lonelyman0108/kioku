@@ -282,6 +282,9 @@ export function deviceRoutes(deps: Deps) {
       const focusRealms = grant.focusRealms ?? null
       const canWrite = grant.canWrite ?? true
       const canResolveCredentials = grant.canResolveCredentials ?? false
+      const canRevealCredentials = canResolveCredentials
+        ? (grant.canRevealCredentials ?? false)
+        : false
       const ipMismatch = Boolean(grant.clientAddress && claimIp && grant.clientAddress !== claimIp)
 
       await tx.delete(deviceGrants).where(eq(deviceGrants.id, grant.id))
@@ -302,6 +305,7 @@ export function deviceRoutes(deps: Deps) {
             focusRealms,
             canWrite,
             canResolveCredentials,
+            canRevealCredentials,
           })
           .returning({ id: apiKeys.id })
         const issuedKeys = [
@@ -363,6 +367,7 @@ export function deviceRoutes(deps: Deps) {
             focusRealms,
             canWrite,
             canResolveCredentials,
+            canRevealCredentials,
           })
           .returning({ id: apiKeys.id })
         issuedKeys.push({
@@ -509,6 +514,7 @@ export function deviceRoutes(deps: Deps) {
           focusRealms: body.focusRealms?.length ? body.focusRealms : null,
           canWrite: body.canWrite,
           canResolveCredentials: body.canResolveCredentials,
+          canRevealCredentials: body.canRevealCredentials,
           approvedAt: sql`now()`,
           expiresAt: sql`now() + make_interval(secs => ${DEVICE_TAKE_WINDOW_SECONDS})`,
         })
@@ -529,6 +535,7 @@ export function deviceRoutes(deps: Deps) {
           allowedRealms: body.allowedRealms,
           canWrite: body.canWrite,
           canResolveCredentials: body.canResolveCredentials,
+          canRevealCredentials: body.canRevealCredentials,
         },
       })
 

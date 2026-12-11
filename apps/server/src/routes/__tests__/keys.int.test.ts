@@ -4,10 +4,11 @@ import {
   IssuedApiKeyResponse,
   WhoAmIResponse,
 } from '@kioku/contracts'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
-import { dreamSuggestions, entries } from '../../db/schema'
+import { apiKeys, auditLogs, dreamSuggestions, entries } from '../../db/schema'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -364,5 +365,99 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
     expect(rotateRes.status).toBe(200)
     const rotated = IssuedApiKeyResponse.parse(await rotateRes.json())
     expect(rotated.item.runtimeFamily).toBe('omp')
+  })
+
+  it('canRevealCredentials 三层拦截、PATCH 关闭解析时级联清空并记审计、轮换继承与 DB CHECK 约束', async () => {
+    const app = createTestApp(database, { masterKey: testMasterKey() })
+    const { cookie } = await createOwnerSession(database)
+
+    // 1. 契约层拦截：创建时 resolve=false + reveal=true 返回 400
+    const badCreate = await app.request('/v1/console/keys', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        name: 'Bad Key',
+        canResolveCredentials: false,
+        canRevealCredentials: true,
+      }),
+    })
+    expect(badCreate.status).toBe(400)
+
+    // 2. 合法创建：resolve=true + reveal=true
+    const createRes = await app.request('/v1/console/keys', {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        name: 'Primary Mac',
+        runtimeFamily: 'claudecode',
+        allowedRealms: ['work'],
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const issued = IssuedApiKeyResponse.parse(await createRes.json())
+    expect(issued.item.canResolveCredentials).toBe(true)
+    expect(issued.item.canRevealCredentials).toBe(true)
+
+    // whoami 暴露 canRevealCredentials
+    const whoamiRes = await app.request('/v1/whoami', {
+      headers: { authorization: `Bearer ${issued.key}` },
+    })
+    expect(WhoAmIResponse.parse(await whoamiRes.json()).key.canRevealCredentials).toBe(true)
+
+    // 3. 轮换继承 canRevealCredentials=true
+    const rotateRes = await app.request(`/v1/console/keys/${issued.item.id}/rotate`, {
+      method: 'POST',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({}),
+    })
+    expect(rotateRes.status).toBe(200)
+    const rotated = IssuedApiKeyResponse.parse(await rotateRes.json())
+    expect(rotated.item.canResolveCredentials).toBe(true)
+    expect(rotated.item.canRevealCredentials).toBe(true)
+
+    // 4. PATCH 仅关闭 canResolveCredentials 时自动级联清空 canRevealCredentials 并同步写入审计
+    const cascadeRes = await app.request(`/v1/console/keys/${rotated.item.id}`, {
+      method: 'PATCH',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ canResolveCredentials: false }),
+    })
+    expect(cascadeRes.status).toBe(200)
+    const cascaded = ApiKeyView.parse(await cascadeRes.json())
+    expect(cascaded.canResolveCredentials).toBe(false)
+    expect(cascaded.canRevealCredentials).toBe(false)
+
+    const [updateAudit] = await database.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, 'key.update'))
+    expect(updateAudit?.meta).toMatchObject({
+      changedFields: ['canResolveCredentials', 'canRevealCredentials'],
+      prevCanResolveCredentials: true,
+      nextCanResolveCredentials: false,
+      prevCanRevealCredentials: true,
+      nextCanRevealCredentials: false,
+    })
+
+    // 5. 当前 resolve=false 时，单独 PATCH { canRevealCredentials: true } 必须返回 400
+    const badPatch = await app.request(`/v1/console/keys/${rotated.item.id}`, {
+      method: 'PATCH',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({ canRevealCredentials: true }),
+    })
+    expect(badPatch.status).toBe(400)
+
+    // 6. 数据库 CHECK 约束兜底拦截直接非法写入
+    await expect(
+      database.db.insert(apiKeys).values({
+        name: 'Raw Illegal',
+        prefix: 'kioku_rawchk',
+        secretHash: 'hash',
+        canResolveCredentials: false,
+        canRevealCredentials: true,
+      }),
+    ).rejects.toThrow()
   })
 })

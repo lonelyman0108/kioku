@@ -259,13 +259,6 @@ export const enCommonAuthMessages = {
   'auth.authorize.canWrite': 'Allow writing memories',
   'auth.authorize.canWriteHelp':
     'When off, the key is read-only and will not create memories or record session summaries.',
-  'auth.authorize.canResolveCredentials': 'Allow resolving managed credentials',
-  'auth.authorize.credHelpBefore': 'Allows ',
-  'auth.authorize.credHelpAfter': ' to resolve managed credentials within allowed realms.',
-  'auth.authorize.matchingCredsBefore': 'Matches ',
-  'auth.authorize.matchingCredsAfter': ' managed credentials under the current realm scope.',
-  'auth.authorize.matchingCredsError': 'Unable to count matching credentials for this realm scope.',
-  'auth.authorize.matchingCredsLoading': 'Counting matching credentials for this realm scope…',
   'auth.authorize.invalidCustomSlug': 'Fix invalid custom environment or realm tags first',
   'auth.authorize.deny': 'Deny',
   'auth.authorize.approve': 'Approve & issue',

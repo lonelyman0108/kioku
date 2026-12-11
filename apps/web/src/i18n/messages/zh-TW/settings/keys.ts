@@ -36,6 +36,7 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.permReadWrite': '讀寫',
   'settings.keys.permReadOnly': '唯讀',
   'settings.keys.permResolveCredentials': '解析憑證',
+  'settings.keys.permRevealCredentials': '解析與直讀憑證',
   'settings.keys.neverUsed': '尚未使用',
   'settings.keys.editAction': '編輯',
   'settings.keys.rotateAction': '輪換',
@@ -113,6 +114,12 @@ export const zhTWSettingsKeysMessages = {
   'settings.keys.modal.canResolveCredsLabel': '允許解析託管憑證',
   'settings.keys.modal.canResolveCredsHelpBefore': '開啟後可透過',
   'settings.keys.modal.canResolveCredsHelpAfter': '解析允許場域內的託管憑證。',
+  'settings.keys.modal.credGenericLocked':
+    '目前為「僅通用記憶」，憑證解析與明文直讀已自動關閉；如需存取憑證，請選擇「不限場域」或限定具體場域。',
+  'settings.keys.modal.canRevealCredsLabel': '允許助手直讀憑證明文',
+  'settings.keys.modal.canRevealCredsHelp':
+    '開啟後，助手可依需求請求單條憑證的指定欄位明文（每次附用途記錄稽核），用於網頁登入或互動驗證。僅建議授予個人主力終端，群聊或外部機器人請保持關閉。',
+  'settings.keys.modal.canRevealNeedsResolve': '須先開啟「允許解析託管憑證」後方可啟用。',
   'settings.keys.modal.credMatchBefore': '依目前場域邊界，符合',
   'settings.keys.modal.credMatchAfterOne': '條託管憑證',
   'settings.keys.modal.credMatchAfter': '條託管憑證',

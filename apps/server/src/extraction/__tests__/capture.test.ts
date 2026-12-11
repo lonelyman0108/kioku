@@ -697,6 +697,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     })
     expect(resolvedWithKeyScope).not.toBeNull()
     const validated = CapturePlanResponse.parse(resolvedWithKeyScope)
@@ -777,6 +778,7 @@ describe('capture 提示构造、JSON 解析与局部补丁回退', () => {
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     })
     expect(widenKeyPlan?.proposedRealms).toBeNull()
     expect(widenKeyPlan?.proposedEnvs).toEqual(['home-24'])

@@ -24,6 +24,7 @@ export const zhCNApiMessages = {
   'auth.missingApiKey': '缺少访问密钥',
   'auth.invalidOrRevokedApiKey': '访问密钥无效或已吊销',
   'auth.keyNotFoundOrRevoked': '访问密钥不存在或已吊销',
+  'auth.revealRequiresResolve': '开启直读明文前须先允许解析托管凭据',
   'auth.loginBusy': '登录请求过多，请稍后重试',
 
   'access.noWritePermission': '该访问密钥没有写入权限',

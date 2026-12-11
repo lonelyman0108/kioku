@@ -34,6 +34,7 @@ export const zhCNSettingsKeysMessages = {
   'settings.keys.permReadWrite': '读写',
   'settings.keys.permReadOnly': '只读',
   'settings.keys.permResolveCredentials': '解析凭据',
+  'settings.keys.permRevealCredentials': '解析与直读凭据',
   'settings.keys.neverUsed': '尚未使用',
   'settings.keys.editAction': '编辑',
   'settings.keys.rotateAction': '轮换',
@@ -110,6 +111,12 @@ export const zhCNSettingsKeysMessages = {
   'settings.keys.modal.canResolveCredsLabel': '允许解析托管凭据',
   'settings.keys.modal.canResolveCredsHelpBefore': '开启后可通过',
   'settings.keys.modal.canResolveCredsHelpAfter': '解析允许场域内的托管凭据。',
+  'settings.keys.modal.credGenericLocked':
+    '当前为「仅通用记忆」，凭据解析与明文直读已自动关闭；如需访问凭据，请选择「不限场域」或限定具体场域。',
+  'settings.keys.modal.canRevealCredsLabel': '允许助手直读凭据明文',
+  'settings.keys.modal.canRevealCredsHelp':
+    '开启后，助手可按需请求单条凭据的指定字段明文（每次附用途记录审计），用于网页登录或交互认证。仅推荐授予个人主力终端，群聊或外部机器人请保持关闭。',
+  'settings.keys.modal.canRevealNeedsResolve': '需先开启「允许解析托管凭据」后方可启用。',
   'settings.keys.modal.credMatchBefore': '按当前场域边界，匹配',
   'settings.keys.modal.credMatchAfterOne': '条托管凭据',
   'settings.keys.modal.credMatchAfter': '条托管凭据',

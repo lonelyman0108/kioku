@@ -26,6 +26,7 @@ export const zhTWApiMessages = {
   'auth.missingApiKey': '缺少存取金鑰',
   'auth.invalidOrRevokedApiKey': '存取金鑰無效或已撤銷',
   'auth.keyNotFoundOrRevoked': '存取金鑰不存在或已撤銷',
+  'auth.revealRequiresResolve': '開啟直讀明文前須先允許解析託管憑證',
   'auth.loginBusy': '登入請求過多，請稍後重試',
 
   'access.noWritePermission': '此存取金鑰沒有寫入權限',

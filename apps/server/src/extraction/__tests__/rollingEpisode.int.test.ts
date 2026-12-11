@@ -83,6 +83,7 @@ describe.skipIf(!testDatabaseUrl)('源头去重、跨场域安全拆组与同 Se
       focusRealms: options.focusRealms ?? null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
   }
 

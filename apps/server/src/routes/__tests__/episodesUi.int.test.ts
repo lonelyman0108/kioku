@@ -379,6 +379,7 @@ describe.skipIf(!testDatabaseUrl)('近期摘要状态筛选、过期口径统一
           focusRealms: null,
           canWrite: true,
           canResolveCredentials: false,
+          canRevealCredentials: false,
         },
         formal.shortId,
       ),

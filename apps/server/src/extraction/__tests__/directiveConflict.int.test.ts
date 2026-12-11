@@ -141,6 +141,7 @@ describe.skipIf(!testDatabaseUrl)('写入时指令冲突检测集成测试', () 
       focusRealms: options.focusRealms ?? null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
   }
 

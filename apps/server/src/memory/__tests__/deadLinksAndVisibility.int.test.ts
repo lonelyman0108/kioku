@@ -228,6 +228,7 @@ describe.skipIf(!testDatabaseUrl)('死链清理豁免、软删反链隔离与断
       focusRealms: [],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const workEntryA = await entrySvc.create(
       workScope,

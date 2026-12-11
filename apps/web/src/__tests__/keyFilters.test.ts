@@ -24,6 +24,7 @@ function makeKey(overrides: Partial<ApiKeyView> & { id: string; name: string }):
     focusRealms: null,
     canWrite: true,
     canResolveCredentials: false,
+    canRevealCredentials: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     lastUsedAt: null,
     revokedAt: null,

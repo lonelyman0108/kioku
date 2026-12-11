@@ -5,11 +5,11 @@ import {
   DeviceTokenResponse,
   WhoAmIResponse,
 } from '@kioku/contracts'
-import { count } from 'drizzle-orm'
+import { count, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { Database } from '../../db/client'
-import { apiKeys } from '../../db/schema'
+import { apiKeys, auditLogs, deviceGrants } from '../../db/schema'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -379,6 +379,91 @@ describe.skipIf(!testDatabaseUrl)(
       expect(whoami.key.envs).toEqual(['mac'])
       expect(whoami.key.allowedRealms).toEqual(['work'])
       expect(whoami.key.focusRealms).toEqual(['work'])
+    })
+
+    it('设备授权审批校验与透传 canRevealCredentials，并在 DB CHECK 兜底拦截非法组合', async () => {
+      const app = createTestApp(database, { masterKey: testMasterKey() })
+      const { cookie } = await createOwnerSession(database)
+
+      const auth = DeviceAuthorizeResponse.parse(
+        await (
+          await app.request('/v1/device/authorize', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ runtimeFamily: 'claudecode', clientName: 'Primary' }),
+          })
+        ).json(),
+      )
+
+      // 契约层拦截非法组合
+      const badApprove = await app.request('/v1/device/grants/approve', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          userCode: auth.userCode,
+          canResolveCredentials: false,
+          canRevealCredentials: true,
+          items: [{ runtimeFamily: 'claudecode', keyName: 'Primary' }],
+        }),
+      })
+      expect(badApprove.status).toBe(400)
+
+      // 合法审批透传 canRevealCredentials=true
+      const okApprove = await app.request('/v1/device/grants/approve', {
+        method: 'POST',
+        headers: consoleHeaders(cookie, true),
+        body: JSON.stringify({
+          userCode: auth.userCode,
+          allowedRealms: ['work'],
+          canWrite: true,
+          canResolveCredentials: true,
+          canRevealCredentials: true,
+          items: [{ runtimeFamily: 'claudecode', keyName: 'Primary' }],
+        }),
+      })
+      expect(okApprove.status).toBe(200)
+
+      const [approveAudit] = await database.db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, 'device.approve'))
+      expect(approveAudit?.meta).toMatchObject({
+        canResolveCredentials: true,
+        canRevealCredentials: true,
+      })
+
+      const tokenRes = await app.request('/v1/device/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceCode: auth.deviceCode }),
+      })
+      const tokenBody = DeviceTokenResponse.parse(await tokenRes.json())
+      if (tokenBody.status !== 'approved' || !('key' in tokenBody)) {
+        throw new Error('expected single-platform approved key')
+      }
+      const whoami = WhoAmIResponse.parse(
+        await (
+          await app.request('/v1/whoami', {
+            headers: { authorization: `Bearer ${tokenBody.key}` },
+          })
+        ).json(),
+      )
+      expect(whoami.key.canResolveCredentials).toBe(true)
+      expect(whoami.key.canRevealCredentials).toBe(true)
+
+      // DB CHECK 兜底拦截 device_grants 非法组合
+      await expect(
+        database.db.insert(deviceGrants).values({
+          deviceHash: 'dh-illegal',
+          userHash: 'uh-illegal',
+          runtimeFamily: 'claudecode',
+          clientKey: 'ip:127.0.0.1',
+          status: 'approved',
+          canResolveCredentials: false,
+          canRevealCredentials: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      ).rejects.toThrow()
     })
   },
 )

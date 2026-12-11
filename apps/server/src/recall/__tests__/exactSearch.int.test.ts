@@ -122,6 +122,7 @@ describe.skipIf(!testDatabaseUrl)('确定性精确检索 mode="exact"（核心�
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     // 模拟待下线旧主机名子串：位于 2500 字向量截断线之后且位于整词内部，hybrid 漏检而 exact 100% 命中

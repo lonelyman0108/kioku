@@ -290,6 +290,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const fetched = await entrySvc.get(workScope, '重名发布清单')
@@ -1123,6 +1124,7 @@ describe.skipIf(!testDatabaseUrl)('扁平记忆 CRUD、双链、筛选、回收�
       allowedRealms: ['work'],
       canWrite: false,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const keyDetail = await entrySvc.get(workScope, workEntry.entry.shortId)

@@ -309,6 +309,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       allowedRealms: null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const req = new Request('http://127.0.0.1/v1/mcp', {
       method: 'POST',
@@ -360,6 +361,7 @@ describe('生命周期引导、MCP 工具描述与在场文本的短 ID / 场景
       allowedRealms: null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     type JsonSchemaProp = {

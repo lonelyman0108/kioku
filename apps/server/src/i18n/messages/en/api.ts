@@ -27,6 +27,8 @@ export const enApiMessages = {
   'auth.missingApiKey': 'Missing access key',
   'auth.invalidOrRevokedApiKey': 'Access key is invalid or revoked',
   'auth.keyNotFoundOrRevoked': 'Access key does not exist or has been revoked',
+  'auth.revealRequiresResolve':
+    'Allow resolving managed credentials before enabling direct plaintext reveal',
   'auth.loginBusy': 'Too many login requests; please try again later',
 
   'access.noWritePermission': 'This access key does not have write permission',

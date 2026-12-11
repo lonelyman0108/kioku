@@ -180,6 +180,7 @@ describe('在场引擎与生命周期三语本地化', () => {
       focusRealms: null,
       canWrite: false,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const readOnlyRes = await handleLifecycleEvent(
       deps,

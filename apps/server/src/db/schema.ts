@@ -96,26 +96,36 @@ export const settings = pgTable('settings', {
 
 // ---- 终端访问密钥与浏览器设备授权 ----
 
-export const apiKeys = pgTable('api_keys', {
-  id: uuid().primaryKey().defaultRandom(),
-  name: text().notNull(),
-  runtimeFamily: text().$type<RuntimeFamily>().notNull().default('generic'),
-  prefix: text().notNull().unique(),
-  secretHash: text().notNull(),
-  envs: text()
-    .array()
-    .notNull()
-    .default(sql`'{}'`),
-  // null 表示不限场域；非 null 时为硬性静态场域边界
-  allowedRealms: text().array(),
-  // 可空：仅作为启动加载与召回的默认聚焦场域，不影响 allowed_realms 安全边界
-  focusRealms: text().array(),
-  canWrite: boolean().notNull().default(true),
-  canResolveCredentials: boolean().notNull().default(false),
-  createdAt: createdAt(),
-  lastUsedAt: timestamp({ withTimezone: true }),
-  revokedAt: timestamp({ withTimezone: true }),
-})
+export const apiKeys = pgTable(
+  'api_keys',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    runtimeFamily: text().$type<RuntimeFamily>().notNull().default('generic'),
+    prefix: text().notNull().unique(),
+    secretHash: text().notNull(),
+    envs: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    // null 表示不限场域；非 null 时为硬性静态场域边界
+    allowedRealms: text().array(),
+    // 可空：仅作为启动加载与召回的默认聚焦场域，不影响 allowed_realms 安全边界
+    focusRealms: text().array(),
+    canWrite: boolean().notNull().default(true),
+    canResolveCredentials: boolean().notNull().default(false),
+    canRevealCredentials: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    check(
+      'api_keys_reveal_requires_resolve',
+      sql`not ${t.canRevealCredentials} or ${t.canResolveCredentials}`,
+    ),
+  ],
+)
 
 export interface DeviceGrantPlatform {
   runtimeFamily: RuntimeFamily
@@ -148,6 +158,7 @@ export const deviceGrants = pgTable(
     focusRealms: text().array(),
     canWrite: boolean(),
     canResolveCredentials: boolean(),
+    canRevealCredentials: boolean(),
     approvedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
@@ -160,6 +171,10 @@ export const deviceGrants = pgTable(
     check(
       'device_grants_platforms_shape',
       sql`(${t.runtimeFamily} is null) <> (${t.platforms} is null)`,
+    ),
+    check(
+      'device_grants_reveal_requires_resolve',
+      sql`not coalesce(${t.canRevealCredentials}, false) or coalesce(${t.canResolveCredentials}, false)`,
     ),
   ],
 )

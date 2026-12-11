@@ -379,6 +379,7 @@ export async function extractEpisodeBatch(
           focusRealms: keyRow.focusRealms ?? null,
           canWrite: true,
           canResolveCredentials: false,
+          canRevealCredentials: false,
         })
       }
     }

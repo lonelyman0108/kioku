@@ -400,6 +400,7 @@ describe.skipIf(!testDatabaseUrl)('无偏召回使用归因集成测试', () => 
       focusRealms: options.focusRealms ?? null,
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
   }
 

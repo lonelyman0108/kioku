@@ -442,6 +442,7 @@ describe.skipIf(!testDatabaseUrl)('模型库与三槽位 PostgreSQL 集成测试
         focusRealms: null,
         canWrite: true,
         canResolveCredentials: false,
+        canRevealCredentials: false,
       },
       {
         event: 'turn.end',

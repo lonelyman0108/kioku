@@ -142,6 +142,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     // 设预算为 300 字符：前两条匹配常驻装得下，huge 装不下应整条进 omitted
@@ -276,6 +277,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const recalled = await recallEntries(
@@ -525,6 +527,7 @@ describe.skipIf(!testDatabaseUrl)('Presence Engine：启动加载与混合召回
       focusRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     // 预算 4,000（全局 50% 帽 = 2,000）：

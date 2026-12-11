@@ -25,6 +25,7 @@ import { envDisplayName } from '../labels'
 import { RUNTIME_OPTIONS } from '../runtimes'
 import { formatRelative } from '../time'
 import ConsequenceModal from './ConsequenceModal.vue'
+import CredentialPermissionSwitches from './CredentialPermissionSwitches.vue'
 import RuntimeIcon from './RuntimeIcon.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import NoteLine from './ui/NoteLine.vue'
@@ -56,7 +57,8 @@ const form = reactive({
   allowedRealms: [] as string[],
   focusRealms: [] as string[],
   canWrite: true,
-  canResolveCredentials: false,
+  canResolveCredentials: true,
+  canRevealCredentials: false,
 })
 const customEnv = ref('')
 const customRealm = ref('')
@@ -77,11 +79,16 @@ const realmModeOptions = computed(() => [
   { value: 'generic' as const, label: t('settings.keys.realmGeneric') },
 ])
 
+const effectiveCanResolve = computed(
+  () => form.realmMode !== 'generic' && form.canResolveCredentials,
+)
+const effectiveCanReveal = computed(() => effectiveCanResolve.value && form.canRevealCredentials)
+
 // 仅在开启「允许解析托管凭据」且抽屉打开时共享凭据元数据缓存，计算一行统计
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
-  enabled: computed(() => open.value && !issued.value && form.canResolveCredentials),
+  enabled: computed(() => open.value && !issued.value && effectiveCanResolve.value),
   staleTime: 60_000,
 })
 
@@ -96,7 +103,7 @@ const matchingCredentialCount = computed(() => {
   if (!items) return null
   return countMatchingCredentials(
     {
-      canResolveCredentials: form.canResolveCredentials,
+      canResolveCredentials: effectiveCanResolve.value,
       allowedRealms: effectiveAllowedRealms(),
     },
     items,
@@ -152,6 +159,7 @@ watch(open, (visible) => {
     form.focusRealms = [...(props.editing.focusRealms ?? [])]
     form.canWrite = props.editing.canWrite
     form.canResolveCredentials = props.editing.canResolveCredentials
+    form.canRevealCredentials = props.editing.canRevealCredentials
   } else {
     form.name = ''
     form.runtimeFamily = 'claudecode'
@@ -160,7 +168,8 @@ watch(open, (visible) => {
     form.allowedRealms = []
     form.focusRealms = []
     form.canWrite = true
-    form.canResolveCredentials = false
+    form.canResolveCredentials = true
+    form.canRevealCredentials = false
   }
 })
 
@@ -211,7 +220,8 @@ const isDirty = computed(() => {
     !sameList(nextAllowed, props.editing.allowedRealms) ||
     !sameList(nextFocus, origFocus) ||
     form.canWrite !== props.editing.canWrite ||
-    form.canResolveCredentials !== props.editing.canResolveCredentials ||
+    effectiveCanResolve.value !== props.editing.canResolveCredentials ||
+    effectiveCanReveal.value !== props.editing.canRevealCredentials ||
     hasPendingCustomInput.value
   )
 })
@@ -225,7 +235,8 @@ const hasUnsavedChanges = computed(() => {
     form.realmMode !== 'all' ||
     form.focusRealms.length > 0 ||
     !form.canWrite ||
-    form.canResolveCredentials ||
+    !effectiveCanResolve.value ||
+    effectiveCanReveal.value ||
     hasPendingCustomInput.value
   )
 })
@@ -406,7 +417,8 @@ async function submit() {
         allowedRealms,
         focusRealms,
         canWrite: form.canWrite,
-        canResolveCredentials: form.canResolveCredentials,
+        canResolveCredentials: effectiveCanResolve.value,
+        canRevealCredentials: effectiveCanReveal.value,
       })
       open.value = false
       emit('saved', updated)
@@ -418,7 +430,8 @@ async function submit() {
         allowedRealms,
         focusRealms,
         canWrite: form.canWrite,
-        canResolveCredentials: form.canResolveCredentials,
+        canResolveCredentials: effectiveCanResolve.value,
+        canRevealCredentials: effectiveCanReveal.value,
       })
       issued.value = res
       emit('saved', res.item)
@@ -685,42 +698,15 @@ function closeOnce() {
               <p class="text-xs text-muted">{{ t('settings.keys.modal.canWriteHelp') }}</p>
             </div>
 
-            <div class="switch-row">
-              <USwitch
-                v-model="form.canResolveCredentials"
-                :label="t('settings.keys.modal.canResolveCredsLabel')"
-              />
-              <p class="text-xs text-muted">
-                {{ t('settings.keys.modal.canResolveCredsHelpBefore') }}
-                <code class="font-mono">kioku run</code>
-                {{ t('settings.keys.modal.canResolveCredsHelpAfter') }}
-              </p>
-              <p v-if="form.canResolveCredentials" class="cred-scope-line">
-                <template v-if="matchingCredentialCount !== null">
-                  {{ t('settings.keys.modal.credMatchBefore') }}
-                  <strong class="tabular-nums">{{ matchingCredentialCount }}</strong>
-                  {{
-                    t(
-                      matchingCredentialCount === 1
-                        ? 'settings.keys.modal.credMatchAfterOne'
-                        : 'settings.keys.modal.credMatchAfter',
-                    )
-                  }}
-                  ·
-                </template>
-                <template v-else-if="credentialsQuery.isError.value">
-                  {{ t('settings.keys.modal.credMatchError') }} ·
-                </template>
-                <template v-else>{{ t('settings.keys.modal.credMatchLoading') }} · </template>
-                <RouterLink
-                  :to="{ name: 'credentials' }"
-                  class="text-primary"
-                  @click="open = false"
-                >
-                  {{ t('settings.keys.modal.goCredentials') }}
-                </RouterLink>
-              </p>
-            </div>
+            <CredentialPermissionSwitches
+              v-model:can-resolve="form.canResolveCredentials"
+              v-model:can-reveal="form.canRevealCredentials"
+              :realm-mode="form.realmMode"
+              :matching-count="matchingCredentialCount"
+              :credentials-error="credentialsQuery.isError.value"
+              show-credentials-link
+              @navigate-credentials="open = false"
+            />
           </div>
 
           <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
@@ -891,12 +877,6 @@ function closeOnce() {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.cred-scope-line {
-  margin-top: 2px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-text-toned);
 }
 .security-row {
   display: flex;

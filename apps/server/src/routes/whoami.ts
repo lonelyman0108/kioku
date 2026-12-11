@@ -76,6 +76,7 @@ export function whoamiRoutes(deps: Deps) {
           focusRealms: key.focusRealms ? [...key.focusRealms] : null,
           canWrite: key.canWrite,
           canResolveCredentials: key.canResolveCredentials,
+          canRevealCredentials: key.canRevealCredentials,
         },
         client: {
           slug: key.runtimeFamily,

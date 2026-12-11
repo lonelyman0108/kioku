@@ -214,6 +214,7 @@ describe.skipIf(!testDatabaseUrl)('裸双链写入、展示消重与有界启动
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
 
     const selectSpy = vi.spyOn(database.db, 'select')

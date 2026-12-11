@@ -37,16 +37,16 @@ const EXPECTED_TOOL_NAMES = [
 function makeKey(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
   return {
     kind: 'key',
-    keyId: '00000000-0000-4000-8000-000000000010',
-    name: 'Test Key',
-    prefix: 'kk_test0001',
-    runtimeFamily: 'claudecode',
-    envs: ['mac'],
-    allowedRealms: ['work'],
-    focusRealms: ['work'],
-    canWrite: true,
-    canResolveCredentials: true,
-    ...overrides,
+    keyId: overrides.keyId ?? '00000000-0000-4000-8000-000000000010',
+    name: overrides.name ?? 'Test Key',
+    prefix: overrides.prefix ?? 'kk_test0001',
+    runtimeFamily: overrides.runtimeFamily ?? 'claudecode',
+    envs: overrides.envs ?? ['mac'],
+    allowedRealms: overrides.allowedRealms !== undefined ? overrides.allowedRealms : ['work'],
+    focusRealms: overrides.focusRealms !== undefined ? overrides.focusRealms : ['work'],
+    canWrite: overrides.canWrite ?? true,
+    canResolveCredentials: overrides.canResolveCredentials ?? true,
+    canRevealCredentials: overrides.canRevealCredentials ?? false,
   }
 }
 

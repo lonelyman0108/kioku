@@ -96,6 +96,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const enqueued: { deviceKey: string; projectSlug: string; delay: number }[] = []
     const deps: Deps = {
@@ -209,6 +210,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['work'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     const deps: Deps = {
       db: database.db,
@@ -257,6 +259,7 @@ describe.skipIf(!testDatabaseUrl)('对话缓冲抽取与 7 类整理建议闭环
       allowedRealms: ['personal'],
       canWrite: true,
       canResolveCredentials: false,
+      canRevealCredentials: false,
     }
     await expect(entrySvc.get(personalScope, ep!.shortId)).rejects.toThrow()
   })

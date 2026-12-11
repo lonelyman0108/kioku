@@ -44,6 +44,7 @@ function toApiKeyView(row: ApiKeyRow): ApiKeyView {
     focusRealms: row.focusRealms,
     canWrite: row.canWrite,
     canResolveCredentials: row.canResolveCredentials,
+    canRevealCredentials: row.canRevealCredentials,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
     revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
@@ -123,6 +124,7 @@ export function keyRoutes(deps: Deps) {
             focusRealms: normalizeFocusRealms(body.focusRealms),
             canWrite: body.canWrite,
             canResolveCredentials: body.canResolveCredentials,
+            canRevealCredentials: body.canRevealCredentials,
           })
           .returning()
         const emit = await audit.recordInTx(tx, {
@@ -139,6 +141,7 @@ export function keyRoutes(deps: Deps) {
             allowedRealms: row!.allowedRealms,
             canWrite: row!.canWrite,
             canResolveCredentials: row!.canResolveCredentials,
+            canRevealCredentials: row!.canRevealCredentials,
           },
         })
         return { inserted: row!, emitAudit: emit }
@@ -157,7 +160,16 @@ export function keyRoutes(deps: Deps) {
           .from(apiKeys)
           .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
           .for('update')
-        if (!existing) return null
+        if (!existing) return { kind: 'not_found' as const }
+        const nextCanResolve = body.canResolveCredentials ?? existing.canResolveCredentials
+        // 关闭解析凭据权限时自动级联清空直读明文权限；单独请求开启直读但当前无解析权限时返回 400
+        const nextCanReveal =
+          body.canResolveCredentials === false
+            ? false
+            : (body.canRevealCredentials ?? existing.canRevealCredentials)
+        if (nextCanReveal && !nextCanResolve) {
+          return { kind: 'invalid_reveal' as const }
+        }
         const [updated] = await tx
           .update(apiKeys)
           .set({
@@ -172,14 +184,19 @@ export function keyRoutes(deps: Deps) {
             ...(body.canResolveCredentials !== undefined
               ? { canResolveCredentials: body.canResolveCredentials }
               : {}),
+            ...(body.canRevealCredentials !== undefined ||
+            nextCanReveal !== existing.canRevealCredentials
+              ? { canRevealCredentials: nextCanReveal }
+              : {}),
           })
           .where(eq(apiKeys.id, existing.id))
           .returning()
-        if (!updated) return null
+        if (!updated) return { kind: 'not_found' as const }
         const realmsChanged =
           JSON.stringify(existing.allowedRealms) !== JSON.stringify(updated.allowedRealms)
         const canWriteChanged = existing.canWrite !== updated.canWrite
         const canResolveChanged = existing.canResolveCredentials !== updated.canResolveCredentials
+        const canRevealChanged = existing.canRevealCredentials !== updated.canRevealCredentials
         const changedFields: string[] = []
         if (existing.name !== updated.name) changedFields.push('name')
         if (existing.runtimeFamily !== updated.runtimeFamily) changedFields.push('runtimeFamily')
@@ -192,6 +209,7 @@ export function keyRoutes(deps: Deps) {
         }
         if (canWriteChanged) changedFields.push('canWrite')
         if (canResolveChanged) changedFields.push('canResolveCredentials')
+        if (canRevealChanged) changedFields.push('canRevealCredentials')
         const emit = await audit.recordInTx(tx, {
           ...actor,
           category: 'key',
@@ -218,11 +236,22 @@ export function keyRoutes(deps: Deps) {
                   nextCanResolveCredentials: updated.canResolveCredentials,
                 }
               : {}),
+            ...(canRevealChanged
+              ? {
+                  prevCanRevealCredentials: existing.canRevealCredentials,
+                  nextCanRevealCredentials: updated.canRevealCredentials,
+                }
+              : {}),
           },
         })
-        return { updated, emitAudit: emit }
+        return { kind: 'ok' as const, updated, emitAudit: emit }
       })
-      if (!result) return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      if (result.kind === 'not_found') {
+        return c.json({ error: t(localeOf(c), 'auth.keyNotFoundOrRevoked') }, 404)
+      }
+      if (result.kind === 'invalid_reveal') {
+        return c.json({ error: t(localeOf(c), 'auth.revealRequiresResolve') }, 400)
+      }
       result.emitAudit()
       return c.json(toApiKeyView(result.updated), 200)
     })
@@ -254,6 +283,7 @@ export function keyRoutes(deps: Deps) {
             focusRealms: existing.focusRealms,
             canWrite: existing.canWrite,
             canResolveCredentials: existing.canResolveCredentials,
+            canRevealCredentials: existing.canRevealCredentials,
           })
           .returning()
         const item = toApiKeyView(inserted!)

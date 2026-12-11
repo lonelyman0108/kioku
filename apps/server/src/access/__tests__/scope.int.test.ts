@@ -16,6 +16,7 @@ import type { KeyPrincipal } from '../../http/env'
 import { EntryService } from '../../memory/service'
 import {
   databaseNow,
+  makeTestKeyPrincipal,
   openTestDatabase,
   resetDatabase,
   testDatabaseUrl,
@@ -23,18 +24,12 @@ import {
 } from '../../testing/db'
 
 function keyScope(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
-  return {
-    kind: 'key',
-    keyId: '00000000-0000-4000-8000-000000000001',
+  return makeTestKeyPrincipal({
     name: 'Test Key',
     prefix: 'kioku_test',
-    runtimeFamily: 'claudecode',
-    envs: [],
-    allowedRealms: null,
-    canWrite: true,
     canResolveCredentials: true,
     ...overrides,
-  }
+  })
 }
 
 describe('场景焦点合成与互斥冲突判定', () => {

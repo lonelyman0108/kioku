@@ -28,6 +28,7 @@ function makeKeyScope(allowedRealms: string[] | null): KeyPrincipal {
     focusRealms: [],
     canWrite: true,
     canResolveCredentials: false,
+    canRevealCredentials: false,
   }
 }
 

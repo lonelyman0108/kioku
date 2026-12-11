@@ -15,16 +15,16 @@ const dialect = new PgDialect({ casing: 'snake_case' })
 function makePrincipal(overrides: Partial<KeyPrincipal> = {}): KeyPrincipal {
   return {
     kind: 'key',
-    keyId: '00000000-0000-4000-8000-000000000099',
-    name: 'Hob Assistant',
-    prefix: 'kk_hob001',
-    runtimeFamily: 'hob',
-    envs: ['mac'],
-    allowedRealms: null,
-    focusRealms: null,
-    canWrite: true,
-    canResolveCredentials: false,
-    ...overrides,
+    keyId: overrides.keyId ?? '00000000-0000-4000-8000-000000000099',
+    name: overrides.name ?? 'Hob Assistant',
+    prefix: overrides.prefix ?? 'kk_hob001',
+    runtimeFamily: overrides.runtimeFamily ?? 'hob',
+    envs: overrides.envs ?? ['mac'],
+    allowedRealms: overrides.allowedRealms !== undefined ? overrides.allowedRealms : null,
+    focusRealms: overrides.focusRealms !== undefined ? overrides.focusRealms : null,
+    canWrite: overrides.canWrite ?? true,
+    canResolveCredentials: overrides.canResolveCredentials ?? false,
+    canRevealCredentials: overrides.canRevealCredentials ?? false,
   }
 }
 

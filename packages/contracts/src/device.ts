@@ -139,15 +139,26 @@ export const DeviceGrantApproveItem = z.union([
 ])
 export type DeviceGrantApproveItem = z.infer<typeof DeviceGrantApproveItem>
 
-export const DeviceGrantApproveRequest = z.object({
-  userCode: DeviceUserCode,
-  envs: SceneSlugList.default([]),
-  allowedRealms: AllowedRealms.nullable().default(null),
-  focusRealms: AllowedRealms.nullable().optional(),
-  canWrite: z.boolean().default(true),
-  canResolveCredentials: z.boolean().default(false),
-  items: z.array(DeviceGrantApproveItem).min(1).max(DEVICE_MAX_PLATFORMS),
-})
+export const DeviceGrantApproveRequest = z
+  .object({
+    userCode: DeviceUserCode,
+    envs: SceneSlugList.default([]),
+    allowedRealms: AllowedRealms.nullable().default(null),
+    focusRealms: AllowedRealms.nullable().optional(),
+    canWrite: z.boolean().default(true),
+    canResolveCredentials: z.boolean().default(false),
+    canRevealCredentials: z.boolean().default(false),
+    items: z.array(DeviceGrantApproveItem).min(1).max(DEVICE_MAX_PLATFORMS),
+  })
+  .superRefine((value, ctx) => {
+    if (value.canRevealCredentials && !value.canResolveCredentials) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['canRevealCredentials'],
+        message: '开启直读明文前须先允许解析托管凭据',
+      })
+    }
+  })
 export type DeviceGrantApproveRequest = z.infer<typeof DeviceGrantApproveRequest>
 
 export const DeviceGrantApproveResponse = z.object({
