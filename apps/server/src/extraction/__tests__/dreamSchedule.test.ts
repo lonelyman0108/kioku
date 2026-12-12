@@ -12,8 +12,10 @@ import {
   DREAM_CRON_MINUTE,
   DREAM_FAILURE_BACKOFF_HOURS,
   enrichDreamSchedules,
+  evaluateStandardCatchup,
   isModeScheduleDue,
   parseStoredDreamState,
+  resolveSchedulePausedReason,
   summarizeOrganizeModel,
   type StoredDreamState,
 } from '../dreamSchedule'
@@ -548,6 +550,142 @@ describe('定时整理下次计划时间与模型摘要', () => {
         expect(retried!.recentRuns.find((r) => r.id === id)?.retriedByRunId).toBe('retry-job-99')
       }
       expect(retried!.recentRuns.find((r) => r.id === 'tidy-1')?.retriedByRunId).toBeUndefined()
+
+      // 较早记录发起重试时不得误结案更新的失败记录，且绝不自结案（run.id === retriedByRunId）
+      const retriedOlder = applyDreamRunRetried(state, 'cm-2', 'cm-3', {
+        mode: 'cross_memory',
+        params: { scope: 'full_corpus' },
+      })
+      expect(retriedOlder!.recentRuns.find((r) => r.id === 'cm-3')?.retriedByRunId).toBeUndefined()
+      expect(retriedOlder!.recentRuns.find((r) => r.id === 'cm-2')?.retriedByRunId).toBe('cm-3')
+      expect(retriedOlder!.recentRuns.find((r) => r.id === 'cm-1')?.retriedByRunId).toBe('cm-3')
+    })
+
+    it('partial/带错 skipped 不误结案或误解暂停，远期周期手动失败不误报 backoff，追赶守卫尊重定时暂停', () => {
+      // 1) partial（即使含正进展或带 fatalAbort）绝不结案较早失败
+      let state = applyRecordedDreamRuns(enabledState(), [
+        {
+          id: 'cm-old-fail',
+          trigger: 'scheduled',
+          mode: 'cross_memory',
+          outcome: 'failed',
+          considered: 10,
+          suggested: 0,
+          error: '额度不足',
+          params: { scope: 'full_corpus' },
+          createdAt: '2026-12-12T01:42:00.000Z',
+        },
+      ])
+      state = applyRecordedDreamRuns(
+        state,
+        [
+          {
+            id: 'cm-partial-fatal',
+            trigger: 'manual',
+            mode: 'cross_memory',
+            outcome: 'partial',
+            considered: 10,
+            suggested: 1,
+            error: '连续 3 次触发上游额度不足，已中止剩余批次',
+            abortedReason: '连续 3 次触发上游额度不足，已中止剩余批次',
+            failedItems: [
+              { shortId: 'm-234abc', title: '测试', kind: 'cross_memory', reason: 'HTTP 429' },
+            ],
+            params: { scope: 'full_corpus' },
+            createdAt: '2026-12-12T02:00:00.000Z',
+          },
+        ],
+        { fatalAbort: true, succeededCount: 1 },
+      )
+      expect(state.recentRuns.find((r) => r.id === 'cm-old-fail')?.retriedByRunId).toBeUndefined()
+      expect(state.schedules.crossMemory.pausedByUpstreamFatal).toBe(true)
+      expect(state.schedules.standard.pausedByUpstreamFatal).toBe(true)
+
+      // 2) 零 LLM 调用的 skipped（无错或带错）均不得解除 pausedByUpstreamFatal，且带错 skipped 不清 catchupPausedByFailure
+      const afterErrSkipStd = applyRecordedDreamRuns(state, [
+        {
+          id: 'std-skip-err',
+          trigger: 'manual',
+          mode: 'standard',
+          outcome: 'skipped',
+          considered: 0,
+          suggested: 0,
+          error: '未配置对话模型',
+          createdAt: '2026-12-12T02:10:00.000Z',
+        },
+      ])
+      expect(afterErrSkipStd.catchupPausedByFailure).toBe(true)
+      expect(afterErrSkipStd.schedules.standard.pausedByUpstreamFatal).toBe(true)
+
+      const afterCleanSkipStd = applyRecordedDreamRuns(afterErrSkipStd, [
+        {
+          id: 'std-skip-clean',
+          trigger: 'manual',
+          mode: 'standard',
+          outcome: 'skipped',
+          considered: 0,
+          suggested: 0,
+          error: null,
+          createdAt: '2026-12-12T02:20:00.000Z',
+        },
+      ])
+      expect(afterCleanSkipStd.schedules.standard.pausedByUpstreamFatal).toBe(true)
+
+      // 3) evaluateStandardCatchup 在定时处于 upstream_fatal 或 backoff 时严格不触发追赶且不叠加重复原因
+      const catchupWhenFatal = evaluateStandardCatchup({
+        schedule: afterCleanSkipStd.schedules.standard,
+        standardCatchupTimestamps: [],
+        catchupPausedByFailure: false,
+        lastStandardFinishedAt: null,
+        pending: { total: 24, entries: 12, episodes: 12, cooldown: 0 },
+        now: new Date('2026-12-12T03:41:00.000Z'),
+        organizeEnabled: true,
+      })
+      expect(catchupWhenFatal).toMatchObject({
+        shouldEnqueue: false,
+        catchupActive: false,
+        pausedReason: null,
+      })
+
+      // 4) 刚跑过不久、正常下次在 7 天后的模式手动偶发失败，不误报 backoff
+      const freshWeekly = applyRecordedDreamRuns(
+        {
+          ...enabledState(),
+          schedules: {
+            ...enabledState().schedules,
+            crossMemory: {
+              enabled: true,
+              intervalHours: 168,
+              lastRunAt: '2026-12-12T01:00:00.000Z',
+            },
+          },
+        },
+        [
+          {
+            id: 'cm-manual-blip',
+            trigger: 'manual',
+            mode: 'cross_memory',
+            outcome: 'failed',
+            considered: 5,
+            suggested: 0,
+            error: '偶发超时',
+            params: { scope: 'full_corpus' },
+            createdAt: '2026-12-12T02:00:00.000Z',
+          },
+        ],
+      )
+      expect(
+        resolveSchedulePausedReason(
+          freshWeekly.schedules.crossMemory,
+          new Date('2026-12-12T02:30:00.000Z'),
+        ),
+      ).toBeNull()
+
+      // 5) 关闭或重开 standard 定时开关同步清零 catchupPausedByFailure
+      const stdToggledOff = applyDreamConfigPatch(afterErrSkipStd, { enabled: false })
+      expect(stdToggledOff.catchupPausedByFailure).toBe(false)
+      expect(stdToggledOff.schedules.standard.pausedByUpstreamFatal).toBeUndefined()
+      expect(stdToggledOff.schedules.crossMemory.pausedByUpstreamFatal).toBe(true)
     })
   })
 })

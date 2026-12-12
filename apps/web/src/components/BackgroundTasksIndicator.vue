@@ -129,7 +129,7 @@ const unreadFailedCount = computed(() => unreadIssueGroups.value.length)
 const unreadOnlyPartial = computed(
   () =>
     unreadIssueGroups.value.length > 0 &&
-    unreadIssueGroups.value.every((group) => group.latest.outcome === 'partial'),
+    unreadIssueGroups.value.every((g) => g.items.every((i) => i.outcome === 'partial')),
 )
 const unreadBadgeText = computed(() =>
   unreadFailedCount.value > 9 ? '9+' : String(unreadFailedCount.value),

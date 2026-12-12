@@ -192,13 +192,11 @@ const scheduleRows = computed(() => {
         ? (scheduleState?.lastRunAt ?? state?.lastRunAt ?? null)
         : (scheduleState?.lastRunAt ?? null)
     const lastAt = scheduledAt ?? latestRun?.createdAt ?? null
-    const matchesSaved =
-      savedDraft !== null &&
-      draft.enabled === savedDraft.enabled &&
-      draft.intervalHours === savedDraft.intervalHours
+    const enabledMatchesSaved = savedDraft !== null && draft.enabled === savedDraft.enabled
+    const matchesSaved = enabledMatchesSaved && draft.intervalHours === savedDraft.intervalHours
     const serverNextRunAt = matchesSaved ? (scheduleState?.nextRunAt ?? null) : null
     const isUpstreamFatalPaused =
-      matchesSaved &&
+      enabledMatchesSaved &&
       draft.enabled &&
       chatEnabled.value &&
       scheduleState?.pausedReason === 'upstream_fatal'
@@ -207,7 +205,7 @@ const scheduleRows = computed(() => {
         ? formatNextRunHint(serverNextRunAt, scheduledAt, draft.intervalHours)
         : null
     const schedulePauseBadge =
-      matchesSaved && draft.enabled && chatEnabled.value
+      enabledMatchesSaved && draft.enabled && chatEnabled.value
         ? formatSchedulePauseBadge(scheduleState?.pausedReason, scheduleState?.consecutiveFailures)
         : null
     const outcomeLabel = latestRun ? dreamOutcomeLabels[latestRun.outcome] : ''

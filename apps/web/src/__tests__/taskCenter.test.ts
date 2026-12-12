@@ -888,4 +888,116 @@ describe('taskCenter', () => {
     })
     expect(formatSchedulePauseBadge(null, 0)).toBeNull()
   })
+
+  it('partial 与 failed、不同失败项、带中止原因及强刷异常互不混折，且 partial 不误派生已恢复', () => {
+    const merged = mergeTaskHistory(
+      makeDreamState({
+        recentRuns: [
+          {
+            id: 'p-aborted',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'partial',
+            considered: 10,
+            suggested: 1,
+            error: '上游额度不足',
+            abortedReason: '连续 3 次触发上游额度不足，已中止剩余批次',
+            params: { limit: 10, pinnedFirst: true },
+            failedItems: [{ shortId: 'm-234aa1', title: '一', kind: 'tidy', reason: 'HTTP 429' }],
+            createdAt: '2026-12-12T06:00:00.000Z',
+          },
+          {
+            id: 'p-b-new',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'partial',
+            considered: 10,
+            suggested: 9,
+            error: null,
+            params: { limit: 10, pinnedFirst: true },
+            failedItems: [{ shortId: 'm-234bb2', title: '二', kind: 'tidy', reason: '超时' }],
+            createdAt: '2026-12-12T05:00:00.000Z',
+          },
+          {
+            id: 'p-a-2',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'partial',
+            considered: 10,
+            suggested: 9,
+            error: null,
+            params: { limit: 10, pinnedFirst: true },
+            failedItems: [{ shortId: 'm-234aa1', title: '一', kind: 'tidy', reason: '超时' }],
+            createdAt: '2026-12-12T04:00:00.000Z',
+          },
+          {
+            id: 'p-a-1',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'partial',
+            considered: 10,
+            suggested: 9,
+            error: null,
+            params: { limit: 10, pinnedFirst: true },
+            failedItems: [{ shortId: 'm-234aa1', title: '一', kind: 'tidy', reason: '超时' }],
+            createdAt: '2026-12-12T03:00:00.000Z',
+          },
+          {
+            id: 'f-force',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'failed',
+            considered: 10,
+            suggested: 0,
+            error: '超时',
+            params: { limit: 10, pinnedFirst: true, forceRegenerate: true },
+            createdAt: '2026-12-12T02:00:00.000Z',
+          },
+          {
+            id: 'f-plain',
+            trigger: 'manual',
+            mode: 'tidy',
+            outcome: 'failed',
+            considered: 10,
+            suggested: 0,
+            error: '超时',
+            params: { limit: 10, pinnedFirst: true },
+            createdAt: '2026-12-12T01:00:00.000Z',
+          },
+        ],
+      }),
+      null,
+    )
+
+    // 较新的 partial（含 aborted 或无 aborted）均不得把更早的 f-plain / f-force 标为已恢复
+    expect(merged.find((i) => i.id === 'f-plain')?.supersededByRunId).toBeUndefined()
+    expect(merged.find((i) => i.id === 'f-force')?.supersededByRunId).toBeUndefined()
+
+    const split = splitTaskHistory(merged)
+    // p-a-2 与 p-a-1 同签名且失败项完全一致、无 abortedReason -> 折叠为 1 组；其余各自独立，共 5 组
+    expect(split.issueGroups).toHaveLength(5)
+    expect(split.issueGroups.map((g) => [g.latest.id, g.count])).toEqual([
+      ['p-aborted', 1],
+      ['p-b-new', 1],
+      ['p-a-2', 2],
+      ['f-force', 1],
+      ['f-plain', 1],
+    ])
+
+    // 普通 tidy(limit: 10) 运行中不应把强刷 f-force 判为冲突，但应把普通 f-plain 判为 running
+    const runningPlainTidy = makeDreamState({
+      running: true,
+      activeTask: {
+        id: 'job-plain-tidy',
+        mode: 'tidy',
+        trigger: 'manual',
+        params: { limit: 10, pinnedFirst: true },
+        enqueuedAt: '2026-12-12T07:00:00.000Z',
+      },
+    })
+    const forceItem = merged.find((i) => i.id === 'f-force')!
+    const plainItem = merged.find((i) => i.id === 'f-plain')!
+    expect(resolveIssueRetryConflict(runningPlainTidy, forceItem)).toBeNull()
+    expect(resolveIssueRetryConflict(runningPlainTidy, plainItem)).toBe('running')
+  })
 })

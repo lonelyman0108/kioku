@@ -1,6 +1,5 @@
 import {
   doesDreamTaskCover,
-  dreamTaskDedupeKey,
   dreamTaskSignature,
   normalizeShortId,
   type DreamFailedItem,
@@ -81,10 +80,25 @@ export function isActiveTaskIssue(
 }
 
 export function taskIssueGroupKey(
-  item: Pick<TaskHistoryItem, 'source' | 'mode' | 'params'>,
+  item: Pick<
+    TaskHistoryItem,
+    'id' | 'source' | 'mode' | 'outcome' | 'params' | 'failedItems' | 'abortedReason'
+  >,
 ): string {
   if (item.source === 'backfill') return 'backfill'
-  return `dream:${dreamTaskDedupeKey({ mode: item.mode ?? 'standard', ...item.params })}`
+  const base = dreamTaskSignature({
+    mode: item.mode ?? 'standard',
+    ...item.params,
+    forceRegenerate: Boolean(item.params?.forceRegenerate),
+  })
+  if (item.outcome === 'partial' && item.failedItems?.length) {
+    if (item.abortedReason) return `dream:partial-aborted:${item.id}`
+    const failedIds = [
+      ...new Set(item.failedItems.map((entry) => normalizeShortId(entry.shortId))),
+    ].sort()
+    return `dream:partial:${base}|failed=${failedIds.join(',')}`
+  }
+  return `dream:full:${base}`
 }
 
 export function groupTaskIssues(issues: readonly TaskHistoryItem[]): TaskIssueGroup[] {
@@ -490,11 +504,7 @@ export function mergeTaskHistory(
     }
     const isEffectiveDreamRecovery =
       item.outcome === 'ok' ||
-      (item.outcome === 'skipped' && !item.error) ||
-      (item.outcome === 'partial' &&
-        !item.params?.targetShortIds?.length &&
-        (item.considered ?? 0) > 0 &&
-        (item.failedItems?.length ?? 0) < (item.considered ?? 0))
+      (item.outcome === 'skipped' && !item.error && !item.params?.targetShortIds?.length)
     if (isEffectiveDreamRecovery) {
       dreamRecoveries.push(item)
     }

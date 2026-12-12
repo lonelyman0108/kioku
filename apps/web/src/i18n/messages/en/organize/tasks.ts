@@ -63,7 +63,7 @@ export const enOrganizeTasksMessages = {
   'organize.tasks.toastRetryFailed': 'Failed to retry task',
   'organize.tasks.issuesSectionAria': 'Task issues',
   'organize.tasks.issuesHeading': 'Issues ({count})',
-  'organize.tasks.repeatFailureCount': '{count}× failed',
+  'organize.tasks.repeatFailureCount': '{count}× repeated',
   'organize.tasks.expandRemainingFailed': 'Show {count} more',
   'organize.tasks.collapseDetails': 'Collapse details',
   'organize.tasks.dismiss': 'Dismiss',

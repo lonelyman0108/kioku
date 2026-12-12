@@ -158,6 +158,26 @@ describe('dream 任务签名、范围覆盖与调度暂停契约', () => {
         },
       ),
     ).toBe(false)
+
+    // forceRegenerate 守卫：普通任务不得覆盖强刷重新整理，强刷可覆盖普通与强刷
+    expect(
+      doesDreamTaskCover(
+        { mode: 'tidy', params: { all: true } },
+        { mode: 'tidy', params: { all: true, forceRegenerate: true } },
+      ),
+    ).toBe(false)
+    expect(
+      doesDreamTaskCover(
+        { mode: 'tidy', params: { all: true, forceRegenerate: true } },
+        { mode: 'tidy', params: { all: true } },
+      ),
+    ).toBe(true)
+    expect(
+      doesDreamTaskCover(
+        { mode: 'tidy', params: { all: true, forceRegenerate: true } },
+        { mode: 'tidy', params: { all: true, forceRegenerate: true } },
+      ),
+    ).toBe(true)
   })
 
   it('DreamModeScheduleState 支持可选 pausedReason 与 consecutiveFailures 字段', () => {

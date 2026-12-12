@@ -1521,4 +1521,125 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
       return Boolean(snap && !snap.running && snap.queued.length === 0)
     })
   })
+
+  it('前序致命故障熔断等待中的重试项时回滚整组 retriedByRunId，且快失败重试绝不自结案', async () => {
+    const { jobs, app, cookie, entrySvc, consoleScope } = await bootStack()
+    await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '熔断回滚与快失败测试记忆（2026-10-22 记录）',
+        content: '用于验证联动中止回滚原异常组以及快速失败重试不把自身标为已重试。',
+      }),
+    )
+
+    for (const [id, ts] of [
+      ['tidy-cas-1', '2026-12-12T01:42:00.000Z'],
+      ['tidy-cas-2', '2026-12-12T02:42:00.000Z'],
+    ] as const) {
+      await recordDreamRun(database.db, {
+        id,
+        trigger: 'scheduled',
+        mode: 'tidy',
+        outcome: 'failed',
+        considered: 10,
+        suggested: 0,
+        error: '上游额度不足',
+        params: { limit: 10, pinnedFirst: true },
+        createdAt: ts,
+      })
+    }
+
+    const firstEntered = createDeferred<void>()
+    const releaseFirst = createDeferred<void>()
+    let blockOnce = true
+    fakeAi.setChatHandler(async () => {
+      if (blockOnce) {
+        blockOnce = false
+        firstEntered.resolve()
+        await releaseFirst.promise
+      }
+      throw new FakeHttpError(401, JSON.stringify({ error: { message: 'invalid api key' } }))
+    })
+
+    // 1) standard 先占住运行位，排队 tidy-cas-2 重试（同时关联 tidy-cas-1 与 tidy-cas-2）
+    const runningStd = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/run', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ mode: 'standard' }),
+        })
+      ).json(),
+    )
+    expect(runningStd.started).toBe(true)
+    await firstEntered.promise
+
+    const queuedRetry = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/runs/tidy-cas-2/retry', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ scope: 'full' }),
+        })
+      ).json(),
+    )
+    expect(queuedRetry.started).toBe(true)
+    expect(queuedRetry.status).toBe('queued')
+
+    // 放行 standard 触发 401 致命熔断，联动中止 queuedRetry 后整组 retriedByRunId 必须回滚为空
+    releaseFirst.resolve()
+    await waitFor(async () => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      if (snap?.running || (snap?.queued.length ?? 0) > 0) return false
+      const inbox = InboxResponse.parse(
+        await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+      )
+      return inbox.dreamState.recentRuns.some((r) => r.id === queuedRetry.jobId)
+    })
+
+    const inboxAfterCascade = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    expect(
+      inboxAfterCascade.dreamState.recentRuns.find((r) => r.id === 'tidy-cas-1')?.retriedByRunId,
+    ).toBeUndefined()
+    expect(
+      inboxAfterCascade.dreamState.recentRuns.find((r) => r.id === 'tidy-cas-2')?.retriedByRunId,
+    ).toBeUndefined()
+
+    // 2) 空闲时立刻重试 tidy-cas-2 并瞬时 401 快失败：旧组指向新 jobId，新 job 本身绝不被自结案
+    const fastFailRetry = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/runs/tidy-cas-2/retry', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ scope: 'full' }),
+        })
+      ).json(),
+    )
+    expect(fastFailRetry.started).toBe(true)
+    await waitFor(async () => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      if (snap?.running || (snap?.queued.length ?? 0) > 0) return false
+      const inbox = InboxResponse.parse(
+        await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+      )
+      return inbox.dreamState.recentRuns.some((r) => r.id === fastFailRetry.jobId)
+    })
+
+    const inboxAfterFastFail = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    const newFailedRun = inboxAfterFastFail.dreamState.recentRuns.find(
+      (r) => r.id === fastFailRetry.jobId,
+    )
+    expect(newFailedRun?.outcome).toBe('failed')
+    expect(newFailedRun?.retriedByRunId).toBeUndefined()
+    expect(
+      inboxAfterFastFail.dreamState.recentRuns.find((r) => r.id === 'tidy-cas-2')?.retriedByRunId,
+    ).toBe(fastFailRetry.jobId)
+    expect(
+      inboxAfterFastFail.dreamState.recentRuns.find((r) => r.id === 'tidy-cas-1')?.retriedByRunId,
+    ).toBe(fastFailRetry.jobId)
+  })
 })

@@ -154,7 +154,13 @@ export function resolveSchedulePausedReason(
   if (schedule.pausedByUpstreamFatal) return 'upstream_fatal'
   if (schedule.retryAfter) {
     const retryMs = Date.parse(schedule.retryAfter)
-    if (Number.isFinite(retryMs) && now.getTime() < retryMs) return 'backoff'
+    if (Number.isFinite(retryMs) && now.getTime() < retryMs) {
+      const lastMs = schedule.lastRunAt ? Date.parse(schedule.lastRunAt) : Number.NaN
+      const normalDueMs = Number.isFinite(lastMs)
+        ? lastMs + schedule.intervalHours * HOUR_MS
+        : Number.NEGATIVE_INFINITY
+      if (retryMs > normalDueMs) return 'backoff'
+    }
   }
   return null
 }
@@ -540,7 +546,7 @@ function updateStandardCatchupState(
       nextPaused = true
     } else if (
       summary.outcome === 'ok' ||
-      summary.outcome === 'skipped' ||
+      (summary.outcome === 'skipped' && !summary.error) ||
       (summary.outcome === 'partial' && succeeded > 0 && failedCount === 0)
     ) {
       nextPaused = false
@@ -590,13 +596,14 @@ function hasScheduleFailureState(schedule: StoredModeSchedule): boolean {
   )
 }
 
-function isEffectiveRecoveryRun(summary: DreamRunSummary): boolean {
+function isEffectiveRecoveryRun(
+  summary: DreamRunSummary,
+  options: RecordDreamRunsOptions = {},
+): boolean {
+  if (options.fatalAbort) return false
   if (summary.outcome === 'ok') return true
-  if (summary.outcome === 'skipped') return !summary.error
-  if (summary.outcome === 'partial') {
-    if (summary.params?.targetShortIds?.length) return false
-    const failedCount = summary.failedItems?.length ?? 0
-    return summary.considered > 0 && failedCount < summary.considered
+  if (summary.outcome === 'skipped') {
+    return !summary.error && !summary.params?.targetShortIds?.length
   }
   return false
 }
@@ -620,12 +627,14 @@ export function applyDreamConfigPatch(
     const base: StoredModeSchedule = { ...prev, enabled, intervalHours }
     return !enabled || !prev.enabled ? clearScheduleFailure(base) : base
   }
+  const resetStandardCatchupPause = !nextEnabled || !current.schedules.standard.enabled
 
   return {
     ...current,
     enabled: nextEnabled,
     intervalHours: nextInterval,
     ...(nextConfiguredByUser !== undefined ? { configuredByUser: nextConfiguredByUser } : {}),
+    catchupPausedByFailure: resetStandardCatchupPause ? false : current.catchupPausedByFailure,
     schedules: {
       standard: mergeMode(current.schedules.standard, nextEnabled, nextInterval),
       crossMemory: mergeMode(
@@ -642,21 +651,24 @@ export function applyDreamConfigPatch(
   }
 }
 
-// 将单条失败重试关联到目标记录，并一并结案同范围下未处理的较早异常，取消排队时可整体回滚
+// 将单条失败重试关联到目标记录，并一并结案同范围下不晚于目标记录的未处理异常，取消排队时可整体回滚
 export function applyDreamRunRetried(
   current: StoredDreamState,
   runId: string,
   retriedByRunId: string,
   coverTask?: DreamTaskCoverageDescriptor,
 ): StoredDreamState | null {
-  if (!current.recentRuns.some((run) => run.id === runId)) return null
+  const targetIdx = current.recentRuns.findIndex((run) => run.id === runId)
+  if (targetIdx === -1) return null
   let changed = false
-  const nextRuns = current.recentRuns.map((run) => {
-    if (run.id === runId) {
+  const nextRuns = current.recentRuns.map((run, idx) => {
+    if (run.id === retriedByRunId) return run
+    if (idx === targetIdx) {
       changed = true
       return { ...run, retriedByRunId }
     }
     if (
+      idx > targetIdx &&
       coverTask &&
       (run.outcome === 'failed' || run.outcome === 'partial') &&
       !run.retriedByRunId &&
@@ -767,7 +779,12 @@ export function applyRecordedDreamRuns(
         nextSchedules.tidy = clearScheduleFatalPause(nextSchedules.tidy)
         if (hadFatalPause) catchupPausedByFailure = false
       } else if (summary.outcome === 'skipped' && !summary.error) {
-        nextSchedules[scheduleKey] = clearScheduleFailure(nextSchedules[scheduleKey])
+        if (
+          !summary.params?.targetShortIds?.length &&
+          !nextSchedules[scheduleKey].pausedByUpstreamFatal
+        ) {
+          nextSchedules[scheduleKey] = clearScheduleFailure(nextSchedules[scheduleKey])
+        }
       }
     }
 
@@ -781,7 +798,7 @@ export function applyRecordedDreamRuns(
       catchupPausedByFailure = nextCatchup.catchupPausedByFailure
     }
 
-    if (isEffectiveRecoveryRun(summary)) {
+    if (isEffectiveRecoveryRun(summary, options)) {
       nextRecentRuns = nextRecentRuns.map((run) => {
         if (
           (run.outcome === 'failed' || run.outcome === 'partial') &&
@@ -833,6 +850,9 @@ export function evaluateStandardCatchup(input: {
   }).length
 
   if (!input.schedule.enabled) {
+    return { shouldEnqueue: false, catchupActive: false, pausedReason: null, recentCatchups24h }
+  }
+  if (resolveSchedulePausedReason(input.schedule, input.now) !== null) {
     return { shouldEnqueue: false, catchupActive: false, pausedReason: null, recentCatchups24h }
   }
   if (input.pending.total === 0) {

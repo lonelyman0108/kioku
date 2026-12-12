@@ -252,6 +252,7 @@ export function doesDreamTaskCover(
 ): boolean {
   const mode = normalizeDreamMode(cover.mode)
   if (mode !== normalizeDreamMode(target.mode)) return false
+  if (target.params?.forceRegenerate && !cover.params?.forceRegenerate) return false
 
   const coverIds = normalizeShortIdList(cover.params?.targetShortIds)
   const targetIds = normalizeShortIdList(target.params?.targetShortIds)

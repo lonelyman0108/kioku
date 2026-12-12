@@ -904,19 +904,12 @@ export async function updateDreamConfig(
   patch: UpdateDreamSettingsInput,
   options: { markConfiguredByUser?: boolean | undefined } = {},
 ): Promise<StoredDreamState> {
-  const current = parseStoredDreamState(
-    (await db.select().from(settings).where(eq(settings.key, DREAM_STATE_SETTING_KEY)).limit(1))[0]
-      ?.value,
-  )
-  const next = applyDreamConfigPatch(current, patch, options)
-  await db
-    .insert(settings)
-    .values({ key: DREAM_STATE_SETTING_KEY, value: next, updatedAt: sql`now()` })
-    .onConflictDoUpdate({
-      target: settings.key,
-      set: { value: next, updatedAt: sql`now()` },
-    })
-  return next
+  let updated: StoredDreamState = DEFAULT_DREAM_STATE
+  await updateDreamStateRow(db, (current) => {
+    updated = applyDreamConfigPatch(current, patch, options)
+    return updated
+  })
+  return updated
 }
 
 async function updateDreamStateRow(

@@ -13,7 +13,7 @@ file 1913 apps/server/src/models/client.ts
 file 1791 apps/web/src/components/QuickCaptureModal.vue
 file 1463 apps/server/src/extraction/capture.ts
 file 1436 apps/web/src/components/BackgroundTasksIndicator.vue
-file 1392 apps/server/src/models/store.ts
+file 1385 apps/server/src/models/store.ts
 file 1266 apps/server/src/routes/modelUsage.ts
 file 1256 apps/server/src/extraction/dreamPrompt.ts
 file 1237 apps/web/src/components/SingleTidyDrawer.vue
