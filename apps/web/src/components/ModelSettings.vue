@@ -55,7 +55,11 @@ import { api } from '../api/endpoints'
 import { useNow } from '../composables/useNow'
 import { icons } from '../icons'
 import { dreamOutcomeLabels } from '../labels'
-import { formatCatchupBadge, formatPendingStandardBreakdown } from '../organizeTriggers'
+import {
+  formatCatchupBadge,
+  formatPendingStandardBreakdown,
+  formatSchedulePauseBadge,
+} from '../organizeTriggers'
 import { modelUsageRoute, settingsRoute } from '../routes'
 import {
   estimateNextDreamRunAt,
@@ -193,9 +197,18 @@ const scheduleRows = computed(() => {
       draft.enabled === savedDraft.enabled &&
       draft.intervalHours === savedDraft.intervalHours
     const serverNextRunAt = matchesSaved ? (scheduleState?.nextRunAt ?? null) : null
+    const isUpstreamFatalPaused =
+      matchesSaved &&
+      draft.enabled &&
+      chatEnabled.value &&
+      scheduleState?.pausedReason === 'upstream_fatal'
     const nextRun =
-      draft.enabled && chatEnabled.value && state !== null
+      draft.enabled && chatEnabled.value && state !== null && !isUpstreamFatalPaused
         ? formatNextRunHint(serverNextRunAt, scheduledAt, draft.intervalHours)
+        : null
+    const schedulePauseBadge =
+      matchesSaved && draft.enabled && chatEnabled.value
+        ? formatSchedulePauseBadge(scheduleState?.pausedReason, scheduleState?.consecutiveFailures)
         : null
     const outcomeLabel = latestRun ? dreamOutcomeLabels[latestRun.outcome] : ''
     const runSummary = latestRun
@@ -239,8 +252,10 @@ const scheduleRows = computed(() => {
       runSummary,
       lastAt,
       nextRun,
+      isUpstreamFatalPaused,
       pendingBadge,
       catchupBadge,
+      schedulePauseBadge,
     }
   })
 })
@@ -421,6 +436,13 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
               <span v-if="row.catchupBadge" class="k-tag" :class="row.catchupBadge.tone">
                 {{ row.catchupBadge.label }}
               </span>
+              <span
+                v-if="row.schedulePauseBadge"
+                class="k-tag tabular-nums"
+                :class="row.schedulePauseBadge.tone"
+              >
+                {{ row.schedulePauseBadge.label }}
+              </span>
             </div>
             <p class="m-0 text-xs text-muted">{{ row.desc }}</p>
             <p
@@ -438,7 +460,13 @@ async function triggerDreamNow(mode: DreamMode, label: string) {
                 }}</span>
               </template>
               <span v-else>{{ t('settings.models.schedule.lastRunNever') }}</span>
-              <template v-if="row.nextRun">
+              <template v-if="row.isUpstreamFatalPaused">
+                <span class="status-sep" aria-hidden="true">·</span>
+                <span class="text-error">{{
+                  t('settings.models.schedule.pausedUpstreamHint')
+                }}</span>
+              </template>
+              <template v-else-if="row.nextRun">
                 <span class="status-sep" aria-hidden="true">·</span>
                 <span>
                   {{ t('settings.models.schedule.nextRunPrefix')

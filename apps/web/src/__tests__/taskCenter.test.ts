@@ -13,6 +13,7 @@ import {
   filterVisibleHistory,
   findLatestInboxFailureRun,
   formatDreamTaskScope,
+  groupTaskIssues,
   isActiveTaskIssue,
   isCascadeAbortedRun,
   isPlainCancelReason,
@@ -21,11 +22,13 @@ import {
   latestInboxFailureTimestamp,
   mergeTaskHistory,
   parseDismissedIssueKeys,
+  resolveIssueRetryConflict,
   serializeDismissedIssueKeys,
   shouldShowInboxFailureBanner,
   splitTaskHistory,
   TASK_HISTORY_LIMIT,
 } from '../taskCenter'
+import { buildOrganizeScheduleItems, formatSchedulePauseBadge } from '../organizeTriggers'
 
 function makeDreamState(overrides: Partial<DreamState> = {}): DreamState {
   return {
@@ -468,6 +471,7 @@ describe('taskCenter', () => {
             considered: 1,
             suggested: 0,
             error: '网络中断',
+            params: { all: true },
             createdAt: t1,
           },
         ],
@@ -710,5 +714,178 @@ describe('taskCenter', () => {
     const oldRuns = [mk('h-2', 25), mk('h-1', 10)]
     expect(collectNewDreamRuns(oldRuns, null, watermark)).toEqual([])
     expect(collectNewDreamRuns(oldRuns, 'missing-id', watermark)).toEqual([])
+  })
+
+  it('同类连续失败聚合为单张异常卡片，较新同类成功后旧失败自动退出异常置顶', () => {
+    const repeatedFailures = Array.from({ length: 5 }, (_, idx) => ({
+      id: `cm-fail-${5 - idx}`,
+      trigger: 'scheduled' as const,
+      mode: 'cross_memory' as const,
+      outcome: 'failed' as const,
+      considered: 10,
+      suggested: 0,
+      error: '连续 3 次触发上游额度不足，已中止剩余批次',
+      params: { scope: 'full_corpus' as const },
+      createdAt: new Date(Date.UTC(2026, 11, 12, 6 - idx, 42)).toISOString(),
+    }))
+    const separateTidyFailure = {
+      id: 'tidy-fail-1',
+      trigger: 'manual' as const,
+      mode: 'tidy' as const,
+      outcome: 'failed' as const,
+      considered: 3,
+      suggested: 0,
+      error: '模型超时',
+      params: { limit: 10, pinnedFirst: true },
+      createdAt: '2026-12-12T05:00:00.000Z',
+    }
+
+    // 1) 未恢复前：5 次相同查重与关联失败聚合为 1 组，与另一模式组成 2 组异常
+    const mergedFailed = mergeTaskHistory(
+      makeDreamState({ recentRuns: [...repeatedFailures, separateTidyFailure] }),
+      null,
+    )
+    const splitFailed = splitTaskHistory(mergedFailed)
+    expect(splitFailed.issueGroups).toHaveLength(2)
+    expect(splitFailed.issueGroups[0]).toMatchObject({
+      count: 5,
+      latest: { id: 'cm-fail-5' },
+      firstFinishedAt: repeatedFailures[4]!.createdAt,
+    })
+    expect(splitFailed.issueGroups[0]!.keys).toHaveLength(5)
+    expect(splitFailed.issueGroups[1]).toMatchObject({
+      count: 1,
+      latest: { id: 'tidy-fail-1' },
+    })
+
+    // 整组忽略所有 keys 后该组彻底离开异常置顶
+    const dismissedAllCm = new Set(splitFailed.issueGroups[0]!.keys)
+    const afterDismiss = splitTaskHistory(mergedFailed, dismissedAllCm)
+    expect(afterDismiss.issueGroups.map((g) => g.latest.id)).toEqual(['tidy-fail-1'])
+
+    // 2) 新增一条成功完成的 cross_memory 后，5 条旧 cross_memory 失败自动标记 supersededByRunId 并全部退入近期记录
+    const mergedRecovered = mergeTaskHistory(
+      makeDreamState({
+        recentRuns: [
+          {
+            id: 'cm-ok-new',
+            trigger: 'manual',
+            mode: 'cross_memory',
+            outcome: 'ok',
+            considered: 48,
+            suggested: 2,
+            error: null,
+            params: { scope: 'full_corpus' },
+            createdAt: '2026-12-12T07:40:00.000Z',
+          },
+          ...repeatedFailures,
+          separateTidyFailure,
+        ],
+      }),
+      null,
+    )
+    const splitRecovered = splitTaskHistory(mergedRecovered)
+    expect(splitRecovered.issueGroups.map((g) => g.latest.id)).toEqual(['tidy-fail-1'])
+    const supersededItem = splitRecovered.recent.find((i) => i.id === 'cm-fail-5')
+    expect(supersededItem?.supersededByRunId).toBe('cm-ok-new')
+    expect(groupTaskIssues(splitRecovered.issues)).toHaveLength(1)
+  })
+
+  it('resolveIssueRetryConflict 识别运行中与排队中同范围任务，避免重复提交提示', () => {
+    const failedCross = mergeTaskHistory(
+      makeDreamState({
+        recentRuns: [
+          {
+            id: 'cm-f1',
+            trigger: 'scheduled',
+            mode: 'cross_memory',
+            outcome: 'failed',
+            considered: 10,
+            suggested: 0,
+            error: '上游额度不足',
+            params: { scope: 'full_corpus' },
+            createdAt: '2026-12-12T06:42:00.000Z',
+          },
+        ],
+      }),
+      null,
+    )[0]!
+
+    const runningState = makeDreamState({
+      running: true,
+      activeTask: {
+        id: 'job-running',
+        mode: 'cross_memory',
+        trigger: 'manual',
+        params: { scope: 'full_corpus' },
+        enqueuedAt: '2026-12-12T07:37:00.000Z',
+      },
+    })
+    expect(resolveIssueRetryConflict(runningState, failedCross)).toBe('running')
+
+    const queuedState = makeDreamState({
+      running: true,
+      activeTask: {
+        id: 'job-std',
+        mode: 'standard',
+        trigger: 'manual',
+        enqueuedAt: '2026-12-12T07:37:00.000Z',
+      },
+      queued: [
+        {
+          id: 'job-queued',
+          mode: 'cross_memory',
+          trigger: 'manual',
+          params: { scope: 'full_corpus' },
+          enqueuedAt: '2026-12-12T07:38:00.000Z',
+        },
+      ],
+    })
+    expect(resolveIssueRetryConflict(queuedState, failedCross)).toBe('queued')
+    expect(resolveIssueRetryConflict(makeDreamState(), failedCross)).toBeNull()
+  })
+
+  it('buildOrganizeScheduleItems 与 formatSchedulePauseBadge 透传暂停与退避状态', () => {
+    const state = makeDreamState({
+      enabled: true,
+      intervalHours: 24,
+      schedules: {
+        standard: {
+          enabled: true,
+          intervalHours: 24,
+          lastRunAt: null,
+          nextRunAt: '2026-12-12T10:41:00.000Z',
+          consecutiveFailures: 2,
+          pausedReason: 'backoff',
+        },
+        crossMemory: {
+          enabled: true,
+          intervalHours: 168,
+          lastRunAt: null,
+          nextRunAt: null,
+          consecutiveFailures: 1,
+          pausedReason: 'upstream_fatal',
+        },
+        tidy: {
+          enabled: false,
+          intervalHours: 72,
+          lastRunAt: null,
+          nextRunAt: null,
+        },
+      },
+    })
+    const items = buildOrganizeScheduleItems(state)
+    expect(items[0]?.pausedReason).toBe('backoff')
+    expect(items[0]?.consecutiveFailures).toBe(2)
+    expect(items[1]?.pausedReason).toBe('upstream_fatal')
+    expect(formatSchedulePauseBadge('upstream_fatal', 1)).toEqual({
+      label: '上游故障已暂停',
+      tone: 'is-err',
+    })
+    expect(formatSchedulePauseBadge('backoff', 2)).toEqual({
+      label: '退避中 · 连续失败 2 次',
+      tone: 'is-warn',
+    })
+    expect(formatSchedulePauseBadge(null, 0)).toBeNull()
   })
 })

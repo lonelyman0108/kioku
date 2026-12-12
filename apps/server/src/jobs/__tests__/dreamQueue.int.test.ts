@@ -1264,4 +1264,261 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
     expect(rejectedNoItems.started).toBe(false)
     expect(rejectedNoItems.status).toBe('rejected')
   })
+
+  it('同类连续失败重试一次性结案整组并支持移出队列整体回滚，后续成功运行自动结案旧失败', async () => {
+    const { jobs, app, cookie, entrySvc, consoleScope } = await bootStack()
+    await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '同组重试结案测试记忆（2026-10-20 记录）',
+        content: '用于验证连续失败同签名整组结案与队列移出回滚。',
+      }),
+    )
+
+    for (const [id, ts] of [
+      ['cm-dup-1', '2026-12-12T01:42:00.000Z'],
+      ['cm-dup-2', '2026-12-12T02:42:00.000Z'],
+      ['cm-dup-3', '2026-12-12T03:42:00.000Z'],
+    ] as const) {
+      await recordDreamRun(database.db, {
+        id,
+        trigger: 'scheduled',
+        mode: 'cross_memory',
+        outcome: 'failed',
+        considered: 10,
+        suggested: 0,
+        error: '连续 3 次触发上游额度不足，已中止剩余批次',
+        params: { scope: 'full_corpus' },
+        createdAt: ts,
+      })
+    }
+    await recordDreamRun(database.db, {
+      id: 'tidy-other',
+      trigger: 'manual',
+      mode: 'tidy',
+      outcome: 'failed',
+      considered: 2,
+      suggested: 0,
+      error: '网关超时',
+      params: { limit: 10, pinnedFirst: true },
+      createdAt: '2026-12-12T03:50:00.000Z',
+    })
+
+    const blockerEntered = createDeferred<void>()
+    const releaseBlocker = createDeferred<void>()
+    let blockFirst = true
+    fakeAi.setChatHandler(async () => {
+      if (blockFirst) {
+        blockFirst = false
+        blockerEntered.resolve()
+        await releaseBlocker.promise
+      }
+      return JSON.stringify({ suggestions: [] })
+    })
+
+    // 用 standard 占住运行位，使后续重试进入等待队列便于验证整组回写与回滚
+    const blocker = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/run', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ mode: 'standard' }),
+        })
+      ).json(),
+    )
+    expect(blocker.started).toBe(true)
+    await blockerEntered.promise
+
+    const retryRes = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/runs/cm-dup-3/retry', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ scope: 'full' }),
+        })
+      ).json(),
+    )
+    expect(retryRes.started).toBe(true)
+    expect(retryRes.status).toBe('queued')
+
+    const inboxAfterRetry = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    for (const id of ['cm-dup-1', 'cm-dup-2', 'cm-dup-3']) {
+      expect(inboxAfterRetry.dreamState.recentRuns.find((r) => r.id === id)?.retriedByRunId).toBe(
+        retryRes.jobId,
+      )
+    }
+    expect(
+      inboxAfterRetry.dreamState.recentRuns.find((r) => r.id === 'tidy-other')?.retriedByRunId,
+    ).toBeUndefined()
+
+    // 移出等待中的重试任务后，整组 3 条全部回滚为空
+    const removed = RemoveQueuedDreamResponse.parse(
+      await (
+        await app.request(`/v1/console/dream/queue/${retryRes.jobId}`, {
+          method: 'DELETE',
+          headers: consoleHeaders(cookie),
+        })
+      ).json(),
+    )
+    expect(removed.removed).toBe(true)
+
+    const inboxAfterRemove = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    for (const id of ['cm-dup-1', 'cm-dup-2', 'cm-dup-3']) {
+      expect(
+        inboxAfterRemove.dreamState.recentRuns.find((r) => r.id === id)?.retriedByRunId,
+      ).toBeUndefined()
+    }
+
+    // 放行 blocker 后通过常规 /dream/run 跑通一次 cross_memory，全部同签名旧失败应自动结案
+    releaseBlocker.resolve()
+    await waitFor(() => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      return Boolean(snap && !snap.running && snap.queued.length === 0)
+    })
+
+    const freshRun = TriggerDreamResponse.parse(
+      await (
+        await app.request('/v1/console/dream/run', {
+          method: 'POST',
+          headers: consoleHeaders(cookie, true),
+          body: JSON.stringify({ mode: 'cross_memory', scope: 'full_corpus' }),
+        })
+      ).json(),
+    )
+    expect(freshRun.started).toBe(true)
+    await waitFor(async () => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      if (snap?.running || (snap?.queued.length ?? 0) > 0) return false
+      const inbox = InboxResponse.parse(
+        await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+      )
+      return inbox.dreamState.recentRuns.some((r) => r.id === freshRun.jobId)
+    })
+
+    const inboxRecovered = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    for (const id of ['cm-dup-1', 'cm-dup-2', 'cm-dup-3']) {
+      expect(inboxRecovered.dreamState.recentRuns.find((r) => r.id === id)?.retriedByRunId).toBe(
+        freshRun.jobId,
+      )
+    }
+    expect(
+      inboxRecovered.dreamState.recentRuns.find((r) => r.id === 'tidy-other')?.retriedByRunId,
+    ).toBeUndefined()
+  })
+
+  it('定时任务命中上游致命额度故障后暂停巡检，更新对话模型配置后自动恢复', async () => {
+    const { jobs, app, cookie, entrySvc, consoleScope } = await bootStack()
+    await entrySvc.create(
+      consoleScope,
+      entryInput({
+        title: '上游额度熔断测试记忆（2026-10-21 记录）',
+        content: '用于验证定时整理遇到上游致命额度故障后自动暂停巡检。',
+      }),
+    )
+
+    fakeAi.setChatHandler(() => {
+      throw new FakeHttpError(
+        429,
+        JSON.stringify({
+          error: {
+            message: 'You exceeded your current quota, please check your plan and billing details.',
+            type: 'insufficient_quota',
+          },
+        }),
+      )
+    })
+
+    await updateDreamConfig(database.db, {
+      enabled: true,
+      intervalHours: 1,
+      crossMemory: { enabled: true, intervalHours: 168 },
+      tidy: { enabled: false, intervalHours: 72 },
+    })
+
+    // 首次巡检入队后触发上游额度熔断，后续等待任务联动中止且所有定时模式进入 upstream_fatal 暂停
+    const firstEnqueued = await jobs.triggerScheduledDreamProbe?.()
+    expect(firstEnqueued).toBeGreaterThanOrEqual(1)
+    await waitFor(async () => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      if (snap?.running || (snap?.queued.length ?? 0) > 0) return false
+      const inbox = InboxResponse.parse(
+        await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+      )
+      return inbox.dreamState.schedules?.standard.pausedReason === 'upstream_fatal'
+    })
+
+    const inboxPaused = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    expect(inboxPaused.dreamState.schedules?.standard.pausedReason).toBe('upstream_fatal')
+    expect(inboxPaused.dreamState.schedules?.standard.nextRunAt).toBeNull()
+    expect(inboxPaused.dreamState.schedules?.crossMemory.pausedReason).toBe('upstream_fatal')
+    expect(inboxPaused.dreamState.schedules?.crossMemory.nextRunAt).toBeNull()
+
+    // 再次巡检不得继续每小时入队空撞
+    expect(await jobs.triggerScheduledDreamProbe?.()).toBe(0)
+
+    // 切换对话模型后应自动解除故障暂停并允许下次巡检恢复
+    fakeAi.setChatHandler(() => JSON.stringify({ suggestions: [] }))
+    const currentSettings = (await (
+      await app.request('/v1/console/settings/models', { headers: { cookie } })
+    ).json()) as {
+      providers: Array<{
+        id: string
+        name: string
+        baseUrl: string
+        enabled: boolean
+        models: Array<{ id: string; kind: 'embedding' | 'chat_llm'; model: string }>
+      }>
+      bindings: {
+        embedding: { modelRef: { providerId: string; modelId: string } | null }
+        fast: {
+          mode: 'inherit' | 'custom'
+          modelRef: { providerId: string; modelId: string } | null
+          reasoningEffort: 'default'
+        }
+        organize: {
+          modelRef: { providerId: string; modelId: string } | null
+          reasoningEffort: 'default'
+        }
+      }
+    }
+    const updatedProviders = currentSettings.providers.map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      enabled: p.enabled,
+      models: p.models.map((m) => (m.kind === 'chat_llm' ? { ...m, model: 'fake-chat-alt' } : m)),
+    }))
+    const updateRes = await app.request('/v1/console/settings/models', {
+      method: 'PUT',
+      headers: consoleHeaders(cookie, true),
+      body: JSON.stringify({
+        providers: updatedProviders,
+        bindings: currentSettings.bindings,
+      }),
+    })
+    expect(updateRes.status).toBe(200)
+
+    const inboxUnpaused = InboxResponse.parse(
+      await (await app.request('/v1/console/inbox', { headers: { cookie } })).json(),
+    )
+    expect(inboxUnpaused.dreamState.schedules?.standard.pausedReason).toBeUndefined()
+    expect(inboxUnpaused.dreamState.schedules?.standard.nextRunAt).toBeTruthy()
+    expect(inboxUnpaused.dreamState.schedules?.crossMemory.pausedReason).toBeUndefined()
+
+    // 恢复后定时巡检可正常重新入队并跑通
+    const resumedEnqueued = await jobs.triggerScheduledDreamProbe?.()
+    expect(resumedEnqueued).toBeGreaterThanOrEqual(1)
+    await waitFor(() => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      return Boolean(snap && !snap.running && snap.queued.length === 0)
+    })
+  })
 })
