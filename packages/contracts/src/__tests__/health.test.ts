@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
   API_GENERATION,
+  extensionDisplayName,
   formatBuildInfoText,
+  formatByteSize,
+  formatDiagnosticInfoText,
   HealthResponse,
   MeResponse,
   parseVersionDisplay,
+  SystemInfoResponse,
   UnavailableHealthResponse,
   versionLabel,
 } from '../index'
@@ -108,6 +112,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: 'v0.7.0',
       shortCommit: null,
     })
@@ -116,6 +122,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: 'v0.7.0',
       shortCommit: '732203d',
     })
@@ -124,6 +132,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.8.0-rc.1',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: 'v0.8.0-rc.1',
       shortCommit: null,
     })
@@ -132,6 +142,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: 39,
+      nonReleaseTag: 'dirty',
       fullVersion: 'v0.7.0-39-ge702dfa-dirty',
       shortCommit: 'e702dfa',
     })
@@ -142,6 +154,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: 39,
+      nonReleaseTag: 'dirty',
       fullVersion: 'v0.7.0-39-ge702dfa-dirty',
       shortCommit: 'a1b2c3d',
     })
@@ -150,6 +164,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: 'dev',
       badgeTone: 'neutral',
+      aheadCount: 39,
+      nonReleaseTag: 'dev',
       fullVersion: 'v0.7.0-39-ge702dfa',
       shortCommit: 'e702dfa',
     })
@@ -158,6 +174,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.8.0-rc.1',
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: 5,
+      nonReleaseTag: 'dirty',
       fullVersion: 'v0.8.0-rc.1-5-g1234abc-dirty',
       shortCommit: '1234abc',
     })
@@ -166,6 +184,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.8.0-rc.1',
       badge: 'dev',
       badgeTone: 'neutral',
+      aheadCount: 5,
+      nonReleaseTag: 'dev',
       fullVersion: 'v0.8.0-rc.1-5-g1234abc',
       shortCommit: '1234abc',
     })
@@ -174,6 +194,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'v0.7.0',
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: null,
+      nonReleaseTag: 'dirty',
       fullVersion: 'v0.7.0-dirty',
       shortCommit: null,
     })
@@ -182,6 +204,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'edge',
       badge: '732203d',
       badgeTone: 'neutral',
+      aheadCount: null,
+      nonReleaseTag: 'edge',
       fullVersion: 'edge',
       shortCommit: '732203d',
     })
@@ -190,6 +214,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'edge',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'edge',
       fullVersion: 'edge',
       shortCommit: null,
     })
@@ -198,6 +224,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'edge',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'edge',
       fullVersion: 'edge',
       shortCommit: null,
     })
@@ -206,6 +234,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'e702dfa',
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: null,
+      nonReleaseTag: 'dirty',
       fullVersion: 'e702dfa-dirty',
       shortCommit: 'e702dfa',
     })
@@ -214,6 +244,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'e702dfa',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'dev',
       fullVersion: 'e702dfa1234567890abcdef1234567890abcdef1',
       shortCommit: 'e702dfa',
     })
@@ -223,6 +255,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'dev',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'dev',
       fullVersion: 'dev',
       shortCommit: null,
     })
@@ -230,6 +264,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: 'custom-nightly-2026',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: 'custom-nightly-2026',
       shortCommit: null,
     })
@@ -237,6 +273,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: '-dirty',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: '-dirty',
       shortCommit: null,
     })
@@ -244,6 +282,8 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
       primary: '',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: '',
       shortCommit: null,
     })
@@ -275,5 +315,83 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
         builtAt: '',
       }),
     ).toBe('Kioku edge')
+  })
+
+  it('SystemInfoResponse、formatByteSize 与 formatDiagnosticInfoText 契约一致且支持三语输出', () => {
+    expect(formatByteSize(0)).toBe('0 B')
+    expect(formatByteSize(512)).toBe('512 B')
+    expect(formatByteSize(1536)).toBe('1.5 KB')
+    expect(formatByteSize(1048500)).toBe('1 MB')
+    expect(formatByteSize(14.2 * 1024 * 1024)).toBe('14.2 MB')
+    expect(formatByteSize(128 * 1024 * 1024)).toBe('128 MB')
+    expect(extensionDisplayName('vector')).toBe('pgvector')
+    expect(extensionDisplayName('zhparser')).toBe('zhparser')
+
+    const parsed = SystemInfoResponse.parse({
+      build: {
+        version: 'v1.3.0-5-gb6ea3e62',
+        commit: 'b6ea3e6200000000000000000000000000000001',
+        builtAt: '2026-12-12T04:00:00.000Z',
+        api: API_GENERATION,
+      },
+      runtime: {
+        nodeVersion: 'v22.14.0',
+        uptimeSeconds: 7500,
+        logLevel: 'info',
+        locale: 'zh-CN',
+      },
+      database: {
+        version: '16.8',
+        sizeBytes: 14_889_779,
+        extensions: [
+          { name: 'vector', installed: true, version: '0.8.0' },
+          { name: 'zhparser', installed: true, version: '2.2' },
+        ],
+      },
+      masterKey: {
+        configured: true,
+        keyId: '3b4c5d6e7f8a9b0c',
+      },
+      counts: {
+        entries: 42,
+        episodes: 8,
+        credentials: 12,
+      },
+    })
+
+    const zhCN = formatDiagnosticInfoText(parsed, 'zh-CN')
+    expect(zhCN).toContain(`Kioku v1.3.0-5-gb6ea3e62 (API v${API_GENERATION})`)
+    expect(zhCN).toContain('提交：b6ea3e6200000000000000000000000000000001')
+    expect(zhCN).toContain('构建时间：2026-12-12T04:00:00.000Z')
+    expect(zhCN).toContain('运行环境：Node.js v22.14.0')
+    expect(zhCN).toContain('数据库：PostgreSQL 16.8（pgvector 0.8.0、zhparser 2.2）')
+    expect(zhCN).toContain('主密钥：已配置（3b4c5d6e7f8a9b0c）')
+    expect(zhCN).toContain('日志与语言：info · 简体中文 (zh-CN)')
+    expect(zhCN).toContain('数据规模：42 条正式记忆、8 条会话摘要、12 条凭据（14.2 MB）')
+
+    const zhTW = formatDiagnosticInfoText(parsed, 'zh-TW')
+    expect(zhTW).toContain('建置時間：2026-12-12T04:00:00.000Z')
+    expect(zhTW).toContain('執行環境：Node.js v22.14.0')
+    expect(zhTW).toContain('資料庫：PostgreSQL 16.8（pgvector 0.8.0、zhparser 2.2）')
+    expect(zhTW).toContain('主金鑰：已設定（3b4c5d6e7f8a9b0c）')
+    expect(zhTW).toContain('資料規模：42 條正式記憶、8 條會話摘要、12 條憑證（14.2 MB）')
+
+    const en = formatDiagnosticInfoText(
+      {
+        ...parsed,
+        database: {
+          version: null,
+          sizeBytes: null,
+          extensions: [{ name: 'vector', installed: false, version: null }],
+        },
+        masterKey: { configured: false, keyId: null },
+      },
+      'en',
+    )
+    expect(en).toContain('Runtime: Node.js v22.14.0')
+    expect(en).toContain('Database: Unknown (pgvector missing)')
+    expect(en).toContain('Master key: Not configured')
+    expect(en).toContain('Data: 42 memories, 8 session summaries, 12 credentials')
+    expect(en).not.toContain('MB')
   })
 })

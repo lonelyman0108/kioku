@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import {
-  parseVersionDisplay,
-  type ModelKind,
-  type ModelRef,
-  type ModelsSettingsResponse,
-} from '@kioku/contracts'
+import type { ModelKind, ModelRef, ModelsSettingsResponse } from '@kioku/contracts'
 import { useQuery } from '@tanstack/vue-query'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -18,13 +13,11 @@ import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
 import ModelUsageSettings from '../components/ModelUsageSettings.vue'
 import { useUnsavedChangesGuard } from '../composables/unsavedChanges'
-import { useSession } from '../composables/useSession'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { resolveSettingsSection, settingsRoute, type SettingsSection } from '../routes'
 
 const route = useRoute()
-const { me } = useSession()
 
 const section = computed<SettingsSection>(() =>
   resolveSettingsSection(route.params.tab, route.params.sub, route.query.sub),
@@ -213,11 +206,6 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
 
 const flatNavItems = computed(() => navGroups.value.flatMap((group) => group.items))
 
-const versionDisplay = computed(() => {
-  const raw = me.data.value?.version?.trim()
-  return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
-})
-
 const modelsDirty = ref(false)
 const usageDirty = ref(false)
 const accountDirty = ref(false)
@@ -345,18 +333,6 @@ onBeforeUnmount(() => {
               </nav>
             </template>
           </div>
-          <footer v-if="versionDisplay" class="rail-foot-min">
-            <div class="version-static" :title="versionDisplay.fullVersion">
-              <span class="version-primary font-mono">{{ versionDisplay.primary }}</span>
-              <span
-                v-if="versionDisplay.badge"
-                class="k-tag version-badge font-mono"
-                :class="versionDisplay.badgeTone === 'warn' ? 'is-warn' : 'is-neutral'"
-              >
-                {{ versionDisplay.badge }}
-              </span>
-            </div>
-          </footer>
         </aside>
 
         <!-- 窄屏顶部紧凑水平可滚切换条 -->
@@ -473,31 +449,6 @@ onBeforeUnmount(() => {
 .tree-meta.is-error {
   color: var(--ui-error);
   font-weight: 600;
-}
-.rail-foot-min {
-  flex: none;
-  border-top: 1px solid var(--ui-border);
-}
-.version-static {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 12px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ui-text-dimmed);
-}
-.version-primary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.version-badge {
-  flex: none;
-  min-height: 18px;
-  padding: 0 5px;
-  line-height: 1.3;
 }
 .settings-mobile-nav-wrap {
   display: none;

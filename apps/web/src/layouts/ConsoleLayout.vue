@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { LocalePreference } from '@kioku/contracts'
+import { parseVersionDisplay, type LocalePreference, type VersionDisplay } from '@kioku/contracts'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 import { buildLocaleMenuItems } from '../components/LocaleSwitch.vue'
@@ -7,6 +7,14 @@ import { COLOR_PREFERENCES, type ColorPreference } from '../composables/useColor
 import { localePreference, setLocalePreference, t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
+
+export function formatMenuVersionLabel(version: VersionDisplay): string {
+  const suffix =
+    version.nonReleaseTag && version.primary.toLowerCase() !== version.nonReleaseTag
+      ? ` · ${version.nonReleaseTag}`
+      : ''
+  return version.primary ? `Kioku ${version.primary}${suffix}` : 'Kioku'
+}
 
 export function buildUserMenuGroups(options: {
   displayName: string
@@ -16,10 +24,11 @@ export function buildUserMenuGroups(options: {
   currentLocale?: LocalePreference
   onSelectLocale?: (value: LocalePreference) => void
   onLogout: () => void
+  version?: VersionDisplay | null | undefined
 }): DropdownMenuItem[][] {
   const currentLocale = options.currentLocale ?? localePreference.value
   const onSelectLocale = options.onSelectLocale ?? setLocalePreference
-  return [
+  const groups: DropdownMenuItem[][] = [
     [{ type: 'label', label: options.displayName, description: options.username }],
     [
       {
@@ -44,6 +53,16 @@ export function buildUserMenuGroups(options: {
     ],
     [{ label: t('layout.logout'), icon: icons.logout, onSelect: options.onLogout }],
   ]
+  if (options.version?.primary) {
+    groups.push([
+      {
+        label: formatMenuVersionLabel(options.version),
+        icon: icons.info,
+        to: settingsRoute('about'),
+      },
+    ])
+  }
+  return groups
 }
 </script>
 
@@ -262,6 +281,10 @@ const {
 
 const colorPreference = useColorPreference()
 const displayName = computed(() => me.data.value?.displayName ?? '')
+const versionDisplay = computed(() => {
+  const raw = me.data.value?.version?.trim()
+  return raw ? parseVersionDisplay(raw, me.data.value?.commit) : null
+})
 
 const userMenu = computed<DropdownMenuItem[][]>(() =>
   buildUserMenuGroups({
@@ -272,6 +295,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() =>
     currentLocale: localePreference.value,
     onSelectLocale: (value) => setLocalePreference(value),
     onLogout: () => void logout(),
+    version: versionDisplay.value,
   }),
 )
 
@@ -323,13 +347,25 @@ provide(OPEN_BACKGROUND_TASKS, () => {
     </a>
     <header class="console-header shrink-0 border-b border-rule">
       <div class="console-header-inner k-frame-1840 flex h-13 items-stretch">
-        <RouterLink
-          :to="{ name: 'memories' }"
-          :aria-label="t('layout.brandHomeAria')"
-          class="console-brand flex shrink-0 items-center"
-        >
-          <KiokuMark />
-        </RouterLink>
+        <div class="console-brand-group flex shrink-0 items-center">
+          <RouterLink
+            :to="{ name: 'memories' }"
+            :aria-label="t('layout.brandHomeAria')"
+            class="console-brand flex shrink-0 items-center"
+          >
+            <KiokuMark />
+          </RouterLink>
+          <RouterLink
+            v-if="versionDisplay?.nonReleaseTag"
+            :to="settingsRoute('about')"
+            :title="t('layout.versionBadgeTitle', { version: versionDisplay.fullVersion })"
+            :aria-label="t('layout.versionBadgeTitle', { version: versionDisplay.fullVersion })"
+            class="k-tag is-clickable brand-env-tag font-mono"
+            :class="versionDisplay.nonReleaseTag === 'dirty' ? 'is-warn' : 'is-neutral'"
+          >
+            <span>{{ versionDisplay.nonReleaseTag }}</span>
+          </RouterLink>
+        </div>
 
         <nav class="desktop-nav shrink-0 items-stretch" :aria-label="t('layout.mainNavAria')">
           <RouterLink
@@ -523,6 +559,30 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                       <span>{{ t('layout.logout') }}</span>
                     </button>
                   </div>
+                  <div v-if="versionDisplay?.primary" class="mt-1 border-t border-default pt-1">
+                    <RouterLink
+                      :to="settingsRoute('about')"
+                      :title="versionDisplay.fullVersion"
+                      class="drawer-version-link flex w-full items-center justify-between gap-2 text-left text-xs/5 transition-colors"
+                      @click="navOpen = false"
+                    >
+                      <span class="flex min-w-0 items-center gap-2">
+                        <UIcon
+                          :name="icons.info"
+                          class="k-icon-14 k-icon-muted"
+                          aria-hidden="true"
+                        />
+                        <span class="k-truncate font-mono">{{
+                          formatMenuVersionLabel(versionDisplay)
+                        }}</span>
+                      </span>
+                      <UIcon
+                        :name="icons.chevronRight"
+                        class="k-icon-14 k-icon-muted shrink-0"
+                        aria-hidden="true"
+                      />
+                    </RouterLink>
+                  </div>
                 </div>
               </div>
             </template>
@@ -576,6 +636,18 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   }
   .console-header-inner {
     padding-inline: 16px;
+  }
+}
+.console-brand-group {
+  gap: 8px;
+}
+.brand-env-tag {
+  flex: none;
+  line-height: 1.3;
+}
+@media (pointer: fine) {
+  .brand-env-tag {
+    padding: 0 5px;
   }
 }
 .desktop-nav {
@@ -654,6 +726,16 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
+.drawer-version-link {
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  padding: 7px 8px;
+  color: var(--ui-text-muted);
+}
+.drawer-version-link:hover {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
 @media (max-width: 1120px) {
   .console-header-inner {
     gap: 12px;
@@ -698,6 +780,9 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   .console-header-inner {
     gap: 6px;
     padding-inline: 8px;
+  }
+  .console-brand-group {
+    gap: 5px;
   }
   .console-brand :deep(svg) {
     width: auto;

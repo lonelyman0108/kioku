@@ -70,6 +70,7 @@ export const zhTWCommonBaseMessages = {
 
   'layout.skipToMain': '跳至主內容',
   'layout.brandHomeAria': 'Kioku — 返回記憶',
+  'layout.versionBadgeTitle': '非正式建置 {version} — 檢視關於與系統資訊',
   'layout.mainNavAria': '主導覽',
   'layout.navPendingTitle': '{label}（{count} 條待確認建議）',
   'layout.pendingSrOnly': ' 條待確認',
