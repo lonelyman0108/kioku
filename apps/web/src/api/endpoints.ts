@@ -45,11 +45,14 @@ import {
   SystemInfoResponse,
   TestModelResponse,
   TriggerDreamResponse,
+  UpdateCheckPreferenceResponse,
+  UpdateCheckResult,
   type ApplySuggestionRequest,
   type AuditLogQuery,
   type BatchApplySuggestionsRequest,
   type CapturePlanRequest,
   type ChangePasswordRequest,
+  type CheckUpdateRequest,
   type CreateApiKeyRequest,
   type CreateCredentialRequest,
   type CreateEntryRequest,
@@ -77,6 +80,7 @@ import {
   type TestModelRequest,
   type TriggerDreamRequest,
   type UpdateApiKeyRequest,
+  type UpdateCheckPreferenceRequest,
   type UpdateCredentialRequest,
   type UpdateEntryRequest,
   type UpdateLocaleSettingsRequest,
@@ -377,6 +381,13 @@ export const api = {
 
   // 模型配置与数据导出
   systemInfo: () => request('GET', '/console/system', { schema: SystemInfoResponse }),
+  checkUpdate: (body: CheckUpdateRequest = {}) =>
+    request('POST', '/console/system/check-update', { body, schema: UpdateCheckResult }),
+  saveUpdateCheckPreference: (body: UpdateCheckPreferenceRequest) =>
+    request('PUT', '/console/settings/update-check', {
+      body,
+      schema: UpdateCheckPreferenceResponse,
+    }),
   getLocaleSettings: () =>
     request('GET', '/console/settings/locale', { schema: LocaleSettingsResponse }),
   updateLocaleSettings: (body: UpdateLocaleSettingsRequest) =>

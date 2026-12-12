@@ -13,6 +13,7 @@ import type { MasterKey } from '../crypto/keyring'
 import type { Db } from '../db/client'
 import type { Jobs } from '../jobs/queue'
 import type { ModelCallRecorder } from '../models/telemetry'
+import type { UpdateChecker } from '../system/updateCheck'
 import type { RequestLogContext, ServerLogger } from './logger'
 
 export interface SetupHost {
@@ -43,6 +44,7 @@ export interface Deps {
   logger?: ServerLogger
   audit?: AuditService
   setup?: SetupHost
+  updateChecker?: UpdateChecker
 }
 
 export interface ConsolePrincipal {

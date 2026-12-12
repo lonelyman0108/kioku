@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   API_GENERATION,
+  commitsMatch,
+  compareStableVersion,
   extensionDisplayName,
   formatBuildInfoText,
   formatByteSize,
@@ -9,6 +11,7 @@ import {
   HealthResponse,
   MeResponse,
   parseVersionDisplay,
+  resolveUpdateChannel,
   SystemInfoResponse,
   UnavailableHealthResponse,
   versionLabel,
@@ -357,6 +360,12 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
         episodes: 8,
         credentials: 12,
       },
+      updateCheck: {
+        channel: 'dev',
+        autoCheckEnabled: true,
+        lastResult: null,
+        stale: true,
+      },
     })
 
     const zhCN = formatDiagnosticInfoText(parsed, 'zh-CN')
@@ -393,5 +402,59 @@ describe('构建版本解析与构建信息向后兼容契约', () => {
     expect(en).toContain('Master key: Not configured')
     expect(en).toContain('Data: 42 memories, 8 session summaries, 12 credentials')
     expect(en).not.toContain('MB')
+  })
+
+  it('版本更新通道识别、SemVer 正式版比较与 Edge 提交匹配规则准确', () => {
+    expect(resolveUpdateChannel('edge')).toBe('edge')
+    expect(resolveUpdateChannel(' EDGE ')).toBe('edge')
+    expect(resolveUpdateChannel('v1.3.0')).toBe('stable')
+    expect(resolveUpdateChannel('1.3.0')).toBe('stable')
+    expect(resolveUpdateChannel('v1.4.0-rc.1')).toBe('stable')
+    expect(resolveUpdateChannel('v1.3.0-6-gf0fb4a01')).toBe('dev')
+    expect(resolveUpdateChannel('v1.3.0-6-gf0fb4a01-dirty')).toBe('dev')
+    expect(resolveUpdateChannel('v1.3.0-dirty')).toBe('dev')
+    expect(resolveUpdateChannel('dev')).toBe('dev')
+    expect(resolveUpdateChannel('e702dfa')).toBe('dev')
+    expect(resolveUpdateChannel('custom-nightly-2026')).toBe('dev')
+    expect(resolveUpdateChannel('')).toBe('dev')
+
+    // 正式版与预发布版比较（含畸形预发布拦截、超长数字段、构建元数据与数字/字母优先级）
+    expect(compareStableVersion('v1.2.0', 'v1.3.0')).toBe('update_available')
+    expect(compareStableVersion('1.3.0', 'v1.3.0')).toBe('up_to_date')
+    expect(compareStableVersion('v1.3.0+build.9', 'v1.3.0')).toBe('up_to_date')
+    expect(compareStableVersion('v1.3.0-rc.1', 'v1.3.0')).toBe('update_available')
+    expect(compareStableVersion('v1.3.0-rc.1', 'v1.3.0-rc.2')).toBe('update_available')
+    expect(compareStableVersion('v1.3.0-1', 'v1.3.0-alpha')).toBe('update_available')
+    expect(compareStableVersion('v1.3.0-202612120830123456', 'v1.3.0-202612120830123457')).toBe(
+      'update_available',
+    )
+    expect(compareStableVersion('v1.3.0-202612120830123457', 'v1.3.0-202612120830123456')).toBe(
+      'ahead',
+    )
+    expect(compareStableVersion('v1.3.0-.', 'v1.3.0')).toBe('uncomparable')
+    expect(compareStableVersion('v1.3.0-..', 'v1.3.0')).toBe('uncomparable')
+    expect(compareStableVersion('v1.4.0-rc.1', 'v1.3.0')).toBe('ahead')
+    expect(compareStableVersion('v1.3.1', 'v1.3.0')).toBe('ahead')
+
+    // git describe 与 dirty 构建比较
+    expect(compareStableVersion('v1.2.0-6-g1234567', 'v1.3.0')).toBe('update_available')
+    expect(compareStableVersion('v1.3.0-6-gf0fb4a01', 'v1.3.0')).toBe('ahead')
+    expect(compareStableVersion('v1.3.0-6-gf0fb4a01-dirty', 'v1.3.0')).toBe('ahead')
+    expect(compareStableVersion('v1.3.0-dirty', 'v1.3.0')).toBe('up_to_date')
+
+    // 无法按 SemVer 比较的版本平滑降级为 uncomparable
+    expect(compareStableVersion('edge', 'v1.3.0')).toBe('uncomparable')
+    expect(compareStableVersion('dev', 'v1.3.0')).toBe('uncomparable')
+    expect(compareStableVersion('e702dfa', 'v1.3.0')).toBe('uncomparable')
+
+    // Edge 提交 SHA 匹配（支持完整 SHA 与 7 位短 SHA 前缀匹配）
+    const fullA = 'a03fa76e13ee1c64e826f2a6d78cf416d2bc7513'
+    const fullB = '5a9c382e13ee1c64e826f2a6d78cf416d2bc7513'
+    expect(commitsMatch(fullA, fullA)).toBe(true)
+    expect(commitsMatch(fullA.toUpperCase(), fullA)).toBe(true)
+    expect(commitsMatch('a03fa76', fullA)).toBe(true)
+    expect(commitsMatch(fullB, fullA)).toBe(false)
+    expect(commitsMatch(null, fullA)).toBe(false)
+    expect(commitsMatch('not-a-sha', fullA)).toBe(false)
   })
 })

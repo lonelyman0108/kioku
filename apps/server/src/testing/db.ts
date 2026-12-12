@@ -137,6 +137,7 @@ export function createTestApp(database: Database, overrides: Partial<Omit<Deps, 
     ...(overrides.audit !== undefined ? { audit: overrides.audit } : {}),
     ...(overrides.webDir !== undefined ? { webDir: overrides.webDir } : {}),
     ...(overrides.setup !== undefined ? { setup: overrides.setup } : {}),
+    ...(overrides.updateChecker !== undefined ? { updateChecker: overrides.updateChecker } : {}),
   })
 }
 

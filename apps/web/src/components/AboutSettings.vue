@@ -15,16 +15,22 @@ import {
   formatDiagnosticInfoText,
   LOCALE_NATIVE_NAMES,
   parseVersionDisplay,
+  resolveUpdateChannel,
+  type SystemInfoResponse,
+  type UpdateCheckResult,
 } from '@kioku/contracts'
-import { useQuery } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { useToast } from '@nuxt/ui/composables'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { ApiError, readFailure } from '../api/client'
 import { api } from '../api/endpoints'
 import { useCopy } from '../composables/useCopy'
 import { useSession } from '../composables/useSession'
 import { useI18n } from '../i18n'
 import { icons } from '../icons'
 import { formatRelative, formatTime } from '../time'
+import AboutUpdateStatus from './AboutUpdateStatus.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
 import PropertyList, { type Property } from './ui/PropertyList.vue'
 import ReadFailureNote from './ui/ReadFailureNote.vue'
@@ -32,6 +38,8 @@ import SectionHeading from './ui/SectionHeading.vue'
 
 const { me } = useSession()
 const copy = useCopy()
+const toast = useToast()
+const queryClient = useQueryClient()
 const { t, locale } = useI18n()
 
 const systemQuery = useQuery({
@@ -96,6 +104,117 @@ const builtAtRelative = computed(() => {
   return iso && builtAtValid.value ? formatRelative(iso) : null
 })
 
+const checkingUpdate = ref(false)
+const savingAutoCheck = ref(false)
+const localUpdateResult = ref<UpdateCheckResult | null>(null)
+const mounted = ref(false)
+const autoTriggered = ref(false)
+
+// 若后台重新拉取到更新的检测快照，优先使用 checkedAt 更晚的结果
+const updateResult = computed(() => {
+  const local = localUpdateResult.value
+  const remote = systemInfo.value?.updateCheck.lastResult ?? null
+  if (!local) return remote
+  if (!remote) return local
+  const localMs = Date.parse(local.checkedAt)
+  const remoteMs = Date.parse(remote.checkedAt)
+  return Number.isFinite(remoteMs) && (!Number.isFinite(localMs) || remoteMs >= localMs)
+    ? remote
+    : local
+})
+const updateChannel = computed(
+  () =>
+    systemInfo.value?.updateCheck.channel ??
+    (buildSource.value ? resolveUpdateChannel(buildSource.value.version) : 'stable'),
+)
+const isDevChannel = computed(() => updateChannel.value === 'dev')
+const autoCheckEnabled = computed(() => systemInfo.value?.updateCheck.autoCheckEnabled ?? true)
+
+async function runUpdateCheck(force: boolean) {
+  if (checkingUpdate.value) return
+  autoTriggered.value = true
+  checkingUpdate.value = true
+  try {
+    const res = await api.checkUpdate({ force })
+    localUpdateResult.value = res
+    queryClient.setQueryData<SystemInfoResponse | undefined>(SYSTEM_INFO_KEY, (prev) =>
+      prev
+        ? {
+            ...prev,
+            updateCheck: {
+              ...prev.updateCheck,
+              lastResult: res,
+              stale: false,
+            },
+          }
+        : prev,
+    )
+  } catch (err) {
+    if (force) {
+      toast.add({
+        title: readFailure(err, t('common.networkFailed')),
+        color: 'error',
+      })
+    }
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
+async function toggleAutoCheck(next: boolean) {
+  if (savingAutoCheck.value || !systemInfo.value || next === autoCheckEnabled.value) return
+  savingAutoCheck.value = true
+  try {
+    const res = await api.saveUpdateCheckPreference({ enabled: next })
+    queryClient.setQueryData<SystemInfoResponse | undefined>(SYSTEM_INFO_KEY, (prev) =>
+      prev
+        ? {
+            ...prev,
+            updateCheck: {
+              ...prev.updateCheck,
+              autoCheckEnabled: res.autoCheckEnabled,
+            },
+          }
+        : prev,
+    )
+    toast.add({ title: t('settings.about.autoCheckSaved'), color: 'success' })
+    if (
+      res.autoCheckEnabled &&
+      !isDevChannel.value &&
+      (!updateResult.value || systemInfo.value?.updateCheck.stale !== false)
+    ) {
+      void runUpdateCheck(false)
+    }
+  } catch (err) {
+    toast.add({
+      title: err instanceof ApiError ? err.message : t('common.saveFailed'),
+      color: 'error',
+    })
+  } finally {
+    savingAutoCheck.value = false
+  }
+}
+
+onMounted(() => {
+  mounted.value = true
+})
+
+watch(
+  [mounted, systemInfo],
+  ([isMounted, info]) => {
+    if (!isMounted || !info || autoTriggered.value) return
+    if (
+      info.updateCheck.channel !== 'dev' &&
+      info.updateCheck.autoCheckEnabled &&
+      info.updateCheck.stale
+    ) {
+      autoTriggered.value = true
+      void runUpdateCheck(false)
+    }
+  },
+  { immediate: true },
+)
+
 function formatUptime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 60) {
     return t('settings.about.uptimeLessThanMinute')
@@ -122,6 +241,10 @@ const buildProperties = computed<Property[][]>(() => [
   [{ key: 'commit', label: t('settings.about.commit') }],
   [{ key: 'builtAt', label: t('settings.about.builtAt') }],
   [{ key: 'apiGeneration', label: t('settings.about.apiGeneration') }],
+  [
+    { key: 'updateStatus', label: t('settings.about.updateStatus') },
+    { key: 'autoCheck', label: t('settings.about.autoCheck') },
+  ],
 ])
 
 const runtimeProperties = computed<Property[][]>(() => [
@@ -187,6 +310,18 @@ async function copyDiagnosticInfo() {
       <span>{{ t('settings.about.subtitle') }}</span>
     </template>
     <template v-if="versionDisplay" #actions>
+      <UButton
+        type="button"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        :icon="icons.refresh"
+        :loading="checkingUpdate"
+        class="shrink-0 whitespace-nowrap"
+        @click="runUpdateCheck(true)"
+      >
+        {{ checkingUpdate ? t('settings.about.checkingUpdate') : t('settings.about.checkUpdate') }}
+      </UButton>
       <UButton
         type="button"
         size="sm"
@@ -269,6 +404,32 @@ async function copyDiagnosticInfo() {
           <code class="about-mono-strong font-mono"
             >API v{{ buildSource?.api ?? API_GENERATION }}</code
           >
+        </template>
+
+        <template #updateStatus>
+          <AboutUpdateStatus
+            :checking="checkingUpdate"
+            :is-dev-channel="isDevChannel"
+            :result="updateResult"
+            @retry="runUpdateCheck(true)"
+          />
+        </template>
+
+        <template #autoCheck>
+          <div class="about-inline-row">
+            <USwitch
+              :model-value="autoCheckEnabled"
+              :disabled="savingAutoCheck || !systemInfo"
+              size="sm"
+              :aria-label="t('settings.about.autoCheck')"
+              @update:model-value="toggleAutoCheck"
+            />
+            <span class="about-muted-sub">{{
+              isDevChannel
+                ? t('settings.about.autoCheckDevHint')
+                : t('settings.about.autoCheckHint')
+            }}</span>
+          </div>
         </template>
       </PropertyList>
     </section>
