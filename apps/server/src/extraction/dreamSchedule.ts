@@ -519,7 +519,11 @@ export function resolveLastStandardFinishedAt(stored: StoredDreamState): string 
 }
 
 function updateStandardCatchupState(
-  current: { standardCatchupTimestamps: readonly string[]; catchupPausedByFailure: boolean },
+  current: {
+    standardCatchupTimestamps: readonly string[]
+    catchupPausedByFailure: boolean
+    standardPausedByUpstreamFatal?: boolean | undefined
+  },
   summary: DreamRunSummary,
   options: RecordDreamRunsOptions,
 ): { standardCatchupTimestamps: string[]; catchupPausedByFailure: boolean } {
@@ -546,7 +550,10 @@ function updateStandardCatchupState(
       nextPaused = true
     } else if (
       summary.outcome === 'ok' ||
-      (summary.outcome === 'skipped' && !summary.error) ||
+      (summary.outcome === 'skipped' &&
+        !summary.error &&
+        !summary.params?.targetShortIds?.length &&
+        !current.standardPausedByUpstreamFatal) ||
       (summary.outcome === 'partial' && succeeded > 0 && failedCount === 0)
     ) {
       nextPaused = false
@@ -790,7 +797,11 @@ export function applyRecordedDreamRuns(
 
     if (runMode === 'standard') {
       const nextCatchup = updateStandardCatchupState(
-        { standardCatchupTimestamps, catchupPausedByFailure },
+        {
+          standardCatchupTimestamps,
+          catchupPausedByFailure,
+          standardPausedByUpstreamFatal: nextSchedules.standard.pausedByUpstreamFatal,
+        },
         summary,
         options,
       )

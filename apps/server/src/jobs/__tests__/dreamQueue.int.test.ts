@@ -1641,5 +1641,20 @@ describe.skipIf(!testDatabaseUrl)('后台顺序整理队列、失败重试、熔
     expect(
       inboxAfterFastFail.dreamState.recentRuns.find((r) => r.id === 'tidy-cas-1')?.retriedByRunId,
     ).toBe(fastFailRetry.jobId)
+
+    // 3) onEnqueued 回调偶发抛错时不得将已入队任务误判失败，任务仍正常执行完毕
+    fakeAi.setChatHandler(() => JSON.stringify({ suggestions: [] }))
+    const withBrokenHook = await jobs.enqueueDream({
+      mode: 'standard',
+      onEnqueued: async () => {
+        throw new Error('transient metadata error')
+      },
+    })
+    expect(withBrokenHook.started).toBe(true)
+    expect(withBrokenHook.jobId).toBeTruthy()
+    await waitFor(() => {
+      const snap = jobs.getDreamQueueSnapshot?.()
+      return Boolean(snap && !snap.running && snap.queued.length === 0)
+    })
   })
 })

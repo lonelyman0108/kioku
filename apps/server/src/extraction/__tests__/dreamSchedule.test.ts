@@ -630,6 +630,36 @@ describe('定时整理下次计划时间与模型摘要', () => {
         },
       ])
       expect(afterCleanSkipStd.schedules.standard.pausedByUpstreamFatal).toBe(true)
+      expect(afterCleanSkipStd.catchupPausedByFailure).toBe(true)
+
+      // 非致命失败后，定向无错 skipped 亦不得清除 catchupPausedByFailure
+      const nonFatalStdFail = applyRecordedDreamRuns(enabledState(), [
+        {
+          id: 'std-fail-transient',
+          trigger: 'scheduled',
+          mode: 'standard',
+          outcome: 'failed',
+          considered: 5,
+          suggested: 0,
+          error: '网关超时',
+          createdAt: '2026-12-12T01:42:00.000Z',
+        },
+      ])
+      expect(nonFatalStdFail.catchupPausedByFailure).toBe(true)
+      const afterTargetedSkip = applyRecordedDreamRuns(nonFatalStdFail, [
+        {
+          id: 'std-targeted-skip',
+          trigger: 'manual',
+          mode: 'standard',
+          outcome: 'skipped',
+          considered: 0,
+          suggested: 0,
+          error: null,
+          params: { targetShortIds: ['m-234aa1'] },
+          createdAt: '2026-12-12T02:00:00.000Z',
+        },
+      ])
+      expect(afterTargetedSkip.catchupPausedByFailure).toBe(true)
 
       // 3) evaluateStandardCatchup 在定时处于 upstream_fatal 或 backoff 时严格不触发追赶且不叠加重复原因
       const catchupWhenFatal = evaluateStandardCatchup({

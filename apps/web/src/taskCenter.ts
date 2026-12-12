@@ -91,12 +91,15 @@ export function taskIssueGroupKey(
     ...item.params,
     forceRegenerate: Boolean(item.params?.forceRegenerate),
   })
-  if (item.outcome === 'partial' && item.failedItems?.length) {
+  if (item.outcome === 'partial') {
     if (item.abortedReason) return `dream:partial-aborted:${item.id}`
-    const failedIds = [
-      ...new Set(item.failedItems.map((entry) => normalizeShortId(entry.shortId))),
-    ].sort()
-    return `dream:partial:${base}|failed=${failedIds.join(',')}`
+    if (item.failedItems?.length) {
+      const failedIds = [
+        ...new Set(item.failedItems.map((entry) => normalizeShortId(entry.shortId))),
+      ].sort()
+      return `dream:partial:${base}|failed=${failedIds.join(',')}`
+    }
+    return `dream:partial:${base}`
   }
   return `dream:full:${base}`
 }

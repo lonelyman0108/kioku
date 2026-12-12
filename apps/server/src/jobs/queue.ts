@@ -503,7 +503,11 @@ export async function startJobs(options: {
         }
       }
       if (opts?.onEnqueued) {
-        await opts.onEnqueued(id)
+        try {
+          await opts.onEnqueued(id)
+        } catch (err) {
+          console.error('整理任务入队回调失败', loggableError(err))
+        }
       }
       return enqueueResult
     })

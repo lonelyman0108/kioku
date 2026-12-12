@@ -999,5 +999,51 @@ describe('taskCenter', () => {
     const plainItem = merged.find((i) => i.id === 'f-plain')!
     expect(resolveIssueRetryConflict(runningPlainTidy, forceItem)).toBeNull()
     expect(resolveIssueRetryConflict(runningPlainTidy, plainItem)).toBe('running')
+
+    // 无 failedItems 的 partial（如软墙或异常中止）亦绝不与同签名 failed 混折
+    const mixedNoItems = mergeTaskHistory(
+      makeDreamState({
+        recentRuns: [
+          {
+            id: 'std-softwall',
+            trigger: 'manual',
+            mode: 'standard',
+            outcome: 'partial',
+            considered: 20,
+            suggested: 3,
+            error: null,
+            abortedReason: '已达单次整理时间上限',
+            createdAt: '2026-12-12T08:00:00.000Z',
+          },
+          {
+            id: 'std-plain-partial',
+            trigger: 'manual',
+            mode: 'standard',
+            outcome: 'partial',
+            considered: 5,
+            suggested: 1,
+            error: '部分条目失败',
+            createdAt: '2026-12-12T07:30:00.000Z',
+          },
+          {
+            id: 'std-auth-failed',
+            trigger: 'manual',
+            mode: 'standard',
+            outcome: 'failed',
+            considered: 5,
+            suggested: 0,
+            error: '401 鉴权失败',
+            createdAt: '2026-12-12T07:00:00.000Z',
+          },
+        ],
+      }),
+      null,
+    )
+    const splitMixed = splitTaskHistory(mixedNoItems)
+    expect(splitMixed.issueGroups.map((g) => [g.latest.id, g.count])).toEqual([
+      ['std-softwall', 1],
+      ['std-plain-partial', 1],
+      ['std-auth-failed', 1],
+    ])
   })
 })
