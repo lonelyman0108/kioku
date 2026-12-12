@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi'
 import {
+  ApiKeyListQuery,
   ApiKeyListResponse,
   ApiKeyView,
   CreateApiKeyRequest,
@@ -55,7 +56,8 @@ const listRoute = createRoute({
   method: 'get',
   path: '/console/keys',
   tags: ['keys'],
-  summary: '列出全部有效访问密钥',
+  summary: '列出访问密钥（默认仅有效密钥，传 includeRevoked=true 包含已吊销密钥）',
+  request: { query: ApiKeyListQuery },
   responses: { 200: jsonResponse('访问密钥列表', ApiKeyListResponse), ...errors },
 })
 
@@ -100,11 +102,11 @@ export function keyRoutes(deps: Deps) {
   const audit = deps.audit ?? new AuditService(deps.db, deps.logger)
   return router()
     .openapi(listRoute, async (c) => {
-      const rows = await deps.db
-        .select()
-        .from(apiKeys)
-        .where(isNull(apiKeys.revokedAt))
-        .orderBy(desc(apiKeys.createdAt))
+      const { includeRevoked } = c.req.valid('query')
+      const base = deps.db.select().from(apiKeys)
+      const rows = await (includeRevoked ? base : base.where(isNull(apiKeys.revokedAt))).orderBy(
+        desc(apiKeys.createdAt),
+      )
       return c.json({ items: rows.map(toApiKeyView) }, 200)
     })
     .openapi(createRouteDef, async (c) => {

@@ -5,7 +5,13 @@ import { icons } from './icons'
 import type { ReadState } from './query'
 import { runtimeName } from './runtimes'
 
-export type AuditCategoryFilter = 'all' | 'credential' | 'auth_key' | 'data_config'
+export type AuditCategoryFilter = 'all' | 'auth_key' | 'config' | 'data'
+export type CredentialAuditActionFilter = 'all' | 'read' | 'write' | 'delete'
+
+export const SYSTEM_AUDIT_CATEGORIES = 'auth,key,data,config'
+export const CREDENTIAL_ACTOR_ALL = 'all'
+export const CREDENTIAL_ACTOR_CONSOLE = 'console'
+export const CREDENTIAL_TARGET_ALL = '__all__'
 
 export interface AuditInfiniteQueryState extends ReadState {
   isError: { readonly value: boolean }
@@ -36,11 +42,65 @@ export function resolveAuditErrorQueries(
   return { errorQuery: query, nextPageErrorQuery: null }
 }
 
-export function auditCategoryParam(filter: AuditCategoryFilter): string | undefined {
-  if (filter === 'credential') return 'credential'
+// 设置页「安全与变更记录」固定排除 credential，避免高频凭据读取淹没低频系统变更
+export function auditCategoryParam(filter: AuditCategoryFilter): string {
   if (filter === 'auth_key') return 'auth,key'
-  if (filter === 'data_config') return 'data,config'
+  if (filter === 'config') return 'config'
+  if (filter === 'data') return 'data'
+  return SYSTEM_AUDIT_CATEGORIES
+}
+
+export interface CredentialLogActionOption {
+  value: CredentialAuditActionFilter
+  label: string
+  icon: string
+}
+
+export function credentialLogActionOptions(): CredentialLogActionOption[] {
+  return [
+    { value: 'all', label: t('credentials.logs.actionAll'), icon: icons.history },
+    { value: 'read', label: t('credentials.logs.actionRead'), icon: icons.terminal },
+    { value: 'write', label: t('credentials.logs.actionWrite'), icon: icons.upload },
+    { value: 'delete', label: t('credentials.logs.actionDelete'), icon: icons.remove },
+  ]
+}
+
+export function credentialLogActionMeta(action: Exclude<CredentialAuditActionFilter, 'all'>): {
+  label: string
+  icon: string
+} {
+  if (action === 'read') {
+    return { label: t('credentials.logs.actionRead'), icon: icons.terminal }
+  }
+  if (action === 'write') {
+    return { label: t('credentials.logs.actionWrite'), icon: icons.upload }
+  }
+  return { label: t('credentials.logs.actionDelete'), icon: icons.remove }
+}
+
+export function credentialAuditActionParam(
+  filter: CredentialAuditActionFilter,
+): string | undefined {
+  if (filter === 'read') return 'credential.resolve,credential.reveal'
+  if (filter === 'write') return 'credential.create,credential.update,credential.upsert'
+  if (filter === 'delete') return 'credential.delete'
   return undefined
+}
+
+export function encodeCredentialAuditKeyActor(prefix: string): string {
+  return `key:${prefix}`
+}
+
+export function resolveCredentialAuditActorQuery(actor: string): {
+  actorType?: 'console'
+  actorKeyPrefix?: string
+} {
+  if (actor === CREDENTIAL_ACTOR_CONSOLE) return { actorType: 'console' }
+  if (actor.startsWith('key:')) {
+    const prefix = actor.slice(4).trim()
+    if (prefix) return { actorKeyPrefix: prefix }
+  }
+  return {}
 }
 
 const ACTION_LABEL_KEYS: Record<AuditAction, WebMessageKey> = {

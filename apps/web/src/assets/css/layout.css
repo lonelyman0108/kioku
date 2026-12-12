@@ -22,6 +22,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .k-workbench-3col.is-list-hidden {
+    grid-template-columns: 216px minmax(0, 1fr);
+  }
+
   .k-index-rail {
     display: flex;
     flex: 1;
@@ -380,7 +384,8 @@
       max-width: none;
     }
 
-    .k-workbench-3col.is-fullscreen {
+    .k-workbench-3col.is-fullscreen,
+    .k-workbench-3col.is-list-hidden {
       grid-template-columns: minmax(0, 1fr);
     }
   }

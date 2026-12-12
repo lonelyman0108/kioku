@@ -38,6 +38,7 @@ const emit = defineEmits<{
   updated: [credential: CredentialMeta]
   revealed: []
   requestDelete: []
+  openAllLogs: []
   back: []
   dirtyChange: [dirty: boolean]
 }>()
@@ -541,7 +542,11 @@ defineExpose({
       </div>
     </div>
 
-    <CredentialAuditDrawer v-model:open="auditDrawerOpen" :credential="credential" />
+    <CredentialAuditDrawer
+      v-model:open="auditDrawerOpen"
+      :credential="credential"
+      @open-all-logs="emit('openAllLogs')"
+    />
   </article>
 </template>
 

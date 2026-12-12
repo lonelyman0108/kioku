@@ -4,10 +4,17 @@ import { createSSRApp, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { renderToString } from 'vue/server-renderer'
 
+import CredentialFilterPopover, {
+  buildCredentialFilterView,
+} from '../components/CredentialFilterPopover.vue'
 import CredentialIndexRail, {
+  buildCredentialLogSourceSlice,
   buildCredentialRealmSlice,
   buildCredentialTagSlice,
 } from '../components/CredentialIndexRail.vue'
+import CredentialLogFilterPopover, {
+  buildCredentialLogFilterView,
+} from '../components/CredentialLogFilterPopover.vue'
 import MemoryFilterPopover, { buildMemoryFilterView } from '../components/MemoryFilterPopover.vue'
 import MemoryIndexRail, { buildRailProjectSlice } from '../components/MemoryIndexRail.vue'
 import OrganizeIndexRail from '../components/OrganizeIndexRail.vue'
@@ -456,7 +463,8 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
       knownRealms: known,
     })
 
-    expect(html).not.toContain('全部凭据')
+    expect(html).toContain('全部凭据')
+    expect(html).toContain('访问记录')
     expect(html).not.toContain('清空筛选')
     expect(html).toContain('标签')
     expect(html).toContain('tag-chip-cloud')
@@ -482,6 +490,251 @@ describe('凭据左轨包含树、未限定场域与超 8 项场域折叠', () =
     expect(multiRealmHtml).toContain('未限定场域')
     expect(multiRealmHtml).toContain('不限场域')
     expect(multiRealmHtml.match(/aria-pressed="true"/g)?.length ?? 0).toBe(2)
+
+    // 切到访问记录视图时：左轨隐藏标签与场域，切换为操作类型与操作来源（超 8 个密钥折叠并保活当前选中项）
+    const manyKeys = Array.from({ length: 10 }, (_, i) => ({
+      name: `Key ${String(i + 1).padStart(2, '0')}`,
+      prefix: `prefix_${String(i + 1).padStart(2, '0')}`,
+      revokedAt: i >= 8 ? '2026-12-01T00:00:00Z' : null,
+    }))
+    const foldedSources = buildCredentialLogSourceSlice(manyKeys, 'key:prefix_10', false)
+    expect(foldedSources.canFold).toBe(true)
+    expect(foldedSources.visible).toHaveLength(6)
+    expect(foldedSources.visible[0]?.prefix).toBe('prefix_10')
+    expect(foldedSources.hiddenCount).toBe(4)
+
+    // 同名密钥按前缀稳定排序并标记 duplicateName；孤立选中前缀保活置顶
+    const dupAndOrphan = buildCredentialLogSourceSlice(
+      [
+        { name: 'Mac CLI', prefix: 'kk_old999', revokedAt: '2026-12-01T00:00:00Z' },
+        { name: 'Mac CLI', prefix: 'kk_new111', revokedAt: null },
+      ],
+      'key:kk_gone00',
+      false,
+    )
+    expect(dupAndOrphan.all.map((s) => [s.prefix, s.duplicateName, s.revoked])).toEqual([
+      ['kk_gone00', false, false],
+      ['kk_new111', true, false],
+      ['kk_old999', true, true],
+    ])
+
+    const logsRailHtml = await renderComponent(CredentialIndexRail, {
+      view: 'logs',
+      items,
+      knownRealms: ['work'],
+      apiKeys: manyKeys.map((k, idx) => ({
+        id: `00000000-0000-4000-8000-0000000000${String(idx + 10)}`,
+        name: k.name,
+        prefix: k.prefix,
+        runtimeFamily: 'claudecode',
+        canWrite: true,
+        canResolveCredentials: true,
+        canRevealCredentials: false,
+        allowedRealms: null,
+        focusRealms: null,
+        lastUsedAt: null,
+        createdAt: '2026-12-01T00:00:00Z',
+        revokedAt: k.revokedAt,
+      })),
+      logActionFilter: 'read',
+      logActorFilter: 'key:prefix_10',
+    })
+    expect(logsRailHtml).toContain('操作类型')
+    expect(logsRailHtml).toContain('操作来源')
+    expect(logsRailHtml).toContain('注入与读取')
+    expect(logsRailHtml).toContain('更多来源（4）')
+    expect(logsRailHtml).toContain('已吊销')
+    expect(logsRailHtml).not.toContain('tag-chip-cloud')
+    expect(logsRailHtml).not.toContain('不限场域')
+
+    // 窄屏目录抽屉（viewsOnly=true）下：无论在全部凭据还是访问记录视图，均仅保留顶层视图切换
+    const compactListRailHtml = await renderComponent(CredentialIndexRail, {
+      view: 'list',
+      viewsOnly: true,
+      tagFilters: ['prod'],
+      realmFilters: ['work'],
+      items: [makeCred('c1', 'secret', ['work'], ['prod'])],
+      knownRealms: ['work'],
+    })
+    expect(compactListRailHtml).toContain('全部凭据')
+    expect(compactListRailHtml).toContain('访问记录')
+    expect(compactListRailHtml).not.toContain('tag-chip-cloud')
+    expect(compactListRailHtml).not.toContain('不限场域')
+    expect(compactListRailHtml).not.toContain('操作类型')
+
+    const compactLogsRailHtml = await renderComponent(CredentialIndexRail, {
+      view: 'logs',
+      viewsOnly: true,
+      items: [makeCred('c1', 'secret', ['work'], ['prod'])],
+      knownRealms: ['work'],
+      apiKeys: [{ id: 'k1', name: 'Mac CLI', prefix: 'kk_mac1', revokedAt: null }],
+    })
+    expect(compactLogsRailHtml).toContain('全部凭据')
+    expect(compactLogsRailHtml).toContain('访问记录')
+    expect(compactLogsRailHtml).not.toContain('操作类型')
+    expect(compactLogsRailHtml).not.toContain('Mac CLI')
+  })
+
+  it('CredentialLogFilterPopover 复用来源排序折叠并支持跨操作类型与密钥名/前缀实时搜索', async () => {
+    const actionOptions = [
+      { value: 'all' as const, label: '全部', icon: icons.history },
+      { value: 'read' as const, label: '注入与读取', icon: icons.terminal },
+      { value: 'write' as const, label: '写入与变更', icon: icons.upload },
+      { value: 'delete' as const, label: '删除', icon: icons.remove },
+    ]
+    const apiKeys = Array.from({ length: 10 }, (_, idx) => ({
+      name: `Terminal ${String(idx + 1).padStart(2, '0')}`,
+      prefix: `kk_term_${String(idx + 1).padStart(2, '0')}`,
+      revokedAt: idx === 9 ? '2026-12-01T00:00:00Z' : null,
+    }))
+
+    const folded = buildCredentialLogFilterView({
+      query: '',
+      actionOptions,
+      apiKeys,
+      activeActor: 'key:kk_term_10',
+      sourcesExpanded: false,
+      allSourceLabel: '全部来源',
+      consoleSourceLabel: '管理界面',
+    })
+    expect(folded.actions).toHaveLength(4)
+    expect(folded.showAllSource).toBe(true)
+    expect(folded.showConsoleSource).toBe(true)
+    expect(folded.sources.canFold).toBe(true)
+    expect(folded.sources.visible[0]?.prefix).toBe('kk_term_10')
+
+    // 搜索关键词穿透折叠并匹配密钥前缀或操作文案
+    const byPrefix = buildCredentialLogFilterView({
+      query: 'kk_term_10',
+      actionOptions,
+      apiKeys,
+      activeActor: 'all',
+      sourcesExpanded: false,
+      allSourceLabel: '全部来源',
+      consoleSourceLabel: '管理界面',
+    })
+    expect(byPrefix.sources.visible.map((s) => s.prefix)).toEqual(['kk_term_10'])
+    expect(byPrefix.sources.canFold).toBe(false)
+    expect(byPrefix.actions).toEqual([])
+    expect(byPrefix.hasAnyMatch).toBe(true)
+
+    const byAction = buildCredentialLogFilterView({
+      query: '注入',
+      actionOptions,
+      apiKeys,
+      activeActor: 'all',
+      sourcesExpanded: false,
+      allSourceLabel: '全部来源',
+      consoleSourceLabel: '管理界面',
+    })
+    expect(byAction.actions.map((a) => a.value)).toEqual(['read'])
+    expect(byAction.showAllSource).toBe(false)
+    expect(byAction.hasAnyMatch).toBe(true)
+
+    const noMatch = buildCredentialLogFilterView({
+      query: 'no-such-log-filter',
+      actionOptions,
+      apiKeys,
+      activeActor: 'all',
+      sourcesExpanded: false,
+      allSourceLabel: '全部来源',
+      consoleSourceLabel: '管理界面',
+    })
+    expect(noMatch.hasAnyMatch).toBe(false)
+
+    const html = await renderComponent(CredentialLogFilterPopover, {
+      apiKeys: [],
+      actionFilter: 'read',
+      actorFilter: 'console',
+    })
+    expect(html).toContain('筛选')
+    expect(html).toContain('k-filter-badge')
+    expect(html).toContain('>2<')
+  })
+
+  it('CredentialFilterPopover 复用标签/场域排序折叠并支持跨维度实时搜索与计数角标', async () => {
+    const credItems = [
+      ...Array.from({ length: 13 }, (_, idx) => ({
+        tags: [`tag-${String(idx + 1).padStart(2, '0')}`],
+        allowedRealms: idx === 0 ? null : idx === 1 ? [] : [`realm-${(idx % 9) + 1}`],
+      })),
+    ]
+    const knownRealms = Array.from({ length: 9 }, (_, i) => `realm-${i + 1}`)
+
+    const folded = buildCredentialFilterView({
+      query: '',
+      items: credItems,
+      knownRealms,
+      activeTags: ['tag-13'],
+      activeRealms: ['realm-9'],
+      tagsExpanded: false,
+      realmsExpanded: false,
+      unscopedLabel: '不限场域',
+      emptyLabel: '未限定场域',
+    })
+    expect(folded.tags.canFold).toBe(true)
+    expect(folded.tags.visible.some((t) => t.tag === 'tag-13')).toBe(true)
+    expect(folded.realms.canFold).toBe(true)
+    expect(folded.realms.visible.some((r) => r.realm === 'realm-9')).toBe(true)
+    expect(folded.showUnscoped).toBe(true)
+    expect(folded.unscopedCount).toBe(1)
+    expect(folded.showEmpty).toBe(true)
+    expect(folded.genericOnlyCount).toBe(1)
+
+    // 搜索关键词穿透折叠并同时匹配标签（支持带 #）与不限场域文案
+    const searchedTag = buildCredentialFilterView({
+      query: '#tag-13',
+      items: credItems,
+      knownRealms,
+      activeTags: [],
+      activeRealms: [],
+      tagsExpanded: false,
+      realmsExpanded: false,
+      unscopedLabel: '不限场域',
+      emptyLabel: '未限定场域',
+    })
+    expect(searchedTag.tags.visible.map((t) => t.tag)).toEqual(['tag-13'])
+    expect(searchedTag.tags.canFold).toBe(false)
+    expect(searchedTag.showUnscoped).toBe(false)
+    expect(searchedTag.hasAnyMatch).toBe(true)
+
+    const searchedUnscoped = buildCredentialFilterView({
+      query: '不限',
+      items: credItems,
+      knownRealms,
+      activeTags: [],
+      activeRealms: [],
+      tagsExpanded: false,
+      realmsExpanded: false,
+      unscopedLabel: '不限场域',
+      emptyLabel: '未限定场域',
+    })
+    expect(searchedUnscoped.tags.visible).toEqual([])
+    expect(searchedUnscoped.showUnscoped).toBe(true)
+    expect(searchedUnscoped.hasAnyMatch).toBe(true)
+
+    const emptySearch = buildCredentialFilterView({
+      query: 'no-such-filter',
+      items: credItems,
+      knownRealms,
+      activeTags: [],
+      activeRealms: [],
+      tagsExpanded: false,
+      realmsExpanded: false,
+      unscopedLabel: '不限场域',
+      emptyLabel: '未限定场域',
+    })
+    expect(emptySearch.hasAnyMatch).toBe(false)
+
+    const html = await renderComponent(CredentialFilterPopover, {
+      items: [],
+      knownRealms: ['work'],
+      tagFilters: ['db', 'ssh'],
+      realmFilters: ['work'],
+    })
+    expect(html).toContain('筛选')
+    expect(html).toContain('k-filter-badge')
+    expect(html).toContain('>3<')
   })
 })
 

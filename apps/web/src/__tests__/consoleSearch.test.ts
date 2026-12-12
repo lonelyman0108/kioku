@@ -76,10 +76,18 @@ describe('全局命令面板搜索与凭据元数据匹配', () => {
       '设置 · 定时计划',
       '设置 · 调用与用量',
       '设置 · 账号与登录设备',
+      '设置 · 安全与变更记录',
       '设置 · 备份与迁移',
       '设置 · 关于',
+      '凭据 · 访问记录',
       '浏览器授权',
     ])
+
+    const auditItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 安全与变更记录')
+    expect(auditItem?.to).toEqual({ name: 'settings', params: { tab: 'audit' } })
+
+    const credLogsItem = SETTINGS_SUBPAGES.find((item) => item.label === '凭据 · 访问记录')
+    expect(credLogsItem?.to).toEqual({ name: 'credentials', query: { view: 'logs' } })
 
     const aboutItem = SETTINGS_SUBPAGES.find((item) => item.label === '设置 · 关于')
     expect(aboutItem?.to).toEqual({ name: 'settings', params: { tab: 'about' } })

@@ -243,6 +243,62 @@ describeDb('audit service, console endpoint, and 90-day cleanup', () => {
     const credBody = AuditLogListResponse.parse(await credRes.json())
     expect(credBody.items).toHaveLength(2)
 
+    // 逗号多值 action 筛选与 actorType 筛选（支撑凭据全局记录按动作分组与按操作主体过滤）
+    const multiActionRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?action=credential.resolve,settings.models_update',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(multiActionRes.status).toBe(200)
+    const multiActionBody = AuditLogListResponse.parse(await multiActionRes.json())
+    expect(multiActionBody.items).toHaveLength(3)
+
+    const consoleOnlyRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?category=auth,key,data,config&actorType=console',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(consoleOnlyRes.status).toBe(200)
+    const consoleOnlyBody = AuditLogListResponse.parse(await consoleOnlyRes.json())
+    expect(consoleOnlyBody.items.map((i) => i.action).sort()).toEqual([
+      'auth.login',
+      'key.rotate',
+      'settings.models_update',
+      'transfer.export',
+    ])
+    expect(consoleOnlyBody.items.every((i) => i.category !== 'credential')).toBe(true)
+
+    const credConsoleRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?category=credential&actorType=console',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(credConsoleRes.status).toBe(200)
+    expect(AuditLogListResponse.parse(await credConsoleRes.json()).items).toHaveLength(0)
+
+    // 空逗号 action 与重复 action 归一化；actorType=key + actorKeyPrefix 组合查询；非法格式返回 400
+    const emptyCsvRes = await app.request('http://127.0.0.1/v1/console/audit-logs?action=,,,', {
+      headers: consoleHeaders(cookie),
+    })
+    expect(emptyCsvRes.status).toBe(200)
+    expect(AuditLogListResponse.parse(await emptyCsvRes.json()).items).toHaveLength(6)
+
+    const keyPrefixRes = await app.request(
+      `http://127.0.0.1/v1/console/audit-logs?actorType=key&actorKeyPrefix=${encodeURIComponent(apiKey.prefix)}&action=credential.resolve,credential.resolve`,
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(keyPrefixRes.status).toBe(200)
+    expect(AuditLogListResponse.parse(await keyPrefixRes.json()).items).toHaveLength(2)
+
+    const badActionRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?action=not_a_valid_action',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(badActionRes.status).toBe(400)
+
+    const badActorTypeRes = await app.request(
+      'http://127.0.0.1/v1/console/audit-logs?actorType=invalid',
+      { headers: consoleHeaders(cookie) },
+    )
+    expect(badActorTypeRes.status).toBe(400)
+
     // 同时间戳游标分页：逐页每页 2 条遍历全部 6 条，严禁重复或漏行
     const collectedIds: number[] = []
     let cursor: string | null = null

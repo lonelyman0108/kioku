@@ -12,6 +12,7 @@ export const zhTWSettingsPageMessages = {
   'settings.page.navSchedule': '定時計畫',
   'settings.page.navUsage': '呼叫與用量',
   'settings.page.navAccount': '帳號與登入裝置',
+  'settings.page.navAudit': '安全與變更紀錄',
   'settings.page.navTransfer': '備份與遷移',
   'settings.page.navAbout': '關於',
   'settings.page.navAria': '設定目錄',

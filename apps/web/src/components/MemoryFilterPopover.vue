@@ -232,13 +232,13 @@ function onSearchKeydown(event: KeyboardEvent) {
       </UButton>
     </div>
 
-    <div class="mfp-search-row">
+    <div class="k-popover-search-row">
       <UIcon :name="icons.search" class="k-icon-13 k-icon-muted" aria-hidden="true" />
       <input
         ref="inputRef"
         v-model="query"
         type="text"
-        class="mfp-search-input"
+        class="k-popover-search-input"
         :placeholder="t('memories.filter.searchPlaceholder')"
         autocomplete="off"
         spellcheck="false"
@@ -248,8 +248,9 @@ function onSearchKeydown(event: KeyboardEvent) {
       <button
         v-if="query"
         type="button"
-        class="mfp-search-clear"
+        class="k-popover-search-clear"
         :aria-label="t('memories.filter.clearSearchAria')"
+        :title="t('memories.filter.clearSearchAria')"
         @mousedown.prevent
         @click="clearQuery"
       >
@@ -301,7 +302,7 @@ function onSearchKeydown(event: KeyboardEvent) {
             <button
               v-if="view.topics.canFold"
               type="button"
-              class="k-chip mfp-fold-btn"
+              class="k-chip k-popover-fold-btn"
               :aria-expanded="topicsExpanded"
               @click="topicsExpanded = !topicsExpanded"
             >
@@ -335,7 +336,7 @@ function onSearchKeydown(event: KeyboardEvent) {
             <button
               v-if="view.projects.canFold"
               type="button"
-              class="k-chip mfp-fold-btn"
+              class="k-chip k-popover-fold-btn"
               :aria-expanded="projectsExpanded"
               @click="projectsExpanded = !projectsExpanded"
             >
@@ -413,73 +414,7 @@ function onSearchKeydown(event: KeyboardEvent) {
         </div>
       </template>
 
-      <p v-else class="mfp-empty">{{ t('memories.filter.empty') }}</p>
+      <p v-else class="k-popover-empty">{{ t('memories.filter.empty') }}</p>
     </div>
   </div>
 </template>
-
-<style scoped>
-.mfp-search-row {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-bright);
-}
-.mfp-search-row:focus-within {
-  border-bottom-color: var(--ui-rule);
-}
-.mfp-search-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 32px;
-  border: 0;
-  background: transparent;
-  font-size: 13px;
-  color: var(--ui-text-highlighted);
-}
-.mfp-search-input::placeholder {
-  color: var(--ui-text-dimmed);
-}
-.mfp-search-input:focus {
-  outline: none;
-}
-.mfp-search-clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-}
-.mfp-search-clear:hover {
-  color: var(--ui-text-highlighted);
-}
-.mfp-fold-btn {
-  border-style: dashed;
-  color: var(--ui-text-muted);
-}
-.mfp-empty {
-  margin: 0;
-  padding: 12px 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ui-text-dimmed);
-}
-@media (max-width: 767.98px) {
-  .mfp-search-input {
-    font-size: 16px;
-  }
-}
-@media (pointer: coarse) {
-  .mfp-search-clear {
-    width: 36px;
-    height: 36px;
-  }
-}
-</style>

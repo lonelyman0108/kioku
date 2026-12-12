@@ -10,6 +10,7 @@ export const zhCNSettingsPageMessages = {
   'settings.page.navSchedule': '定时计划',
   'settings.page.navUsage': '调用与用量',
   'settings.page.navAccount': '账号与登录设备',
+  'settings.page.navAudit': '安全与变更记录',
   'settings.page.navTransfer': '备份与迁移',
   'settings.page.navAbout': '关于',
   'settings.page.navAria': '设置目录',

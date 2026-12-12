@@ -1,13 +1,13 @@
 export const zhCNSettingsAuditMessages = {
   'settings.audit.sectionTitle': '安全与变更记录',
   'settings.audit.credentialTitle': '访问与变更记录',
-  'settings.audit.retentionHint':
-    '仅记录高危凭据读取、登录、访问密钥、备份与配置变更，保留最近 {days} 天并自动清理。',
+  'settings.audit.subtitle': '记录账号登录、访问密钥、模型配置与数据备份等系统级变更。',
+  'settings.audit.retentionHint': '保留最近 {days} 天并自动清理。',
   'settings.audit.filterLabel': '按类别筛选记录',
   'settings.audit.filterAll': '全部',
-  'settings.audit.filterCredential': '凭据',
-  'settings.audit.filterAuthKey': '认证与密钥',
-  'settings.audit.filterDataConfig': '数据与配置',
+  'settings.audit.filterAuthKey': '账号与密钥',
+  'settings.audit.filterConfig': '模型配置',
+  'settings.audit.filterData': '数据与备份',
   'settings.audit.nonOkOnly': '仅看拒绝与异常',
   'settings.audit.refresh': '刷新',
   'settings.audit.loadMore': '加载更多',
@@ -15,6 +15,9 @@ export const zhCNSettingsAuditMessages = {
   'settings.audit.emptyFilteredTitle': '当前筛选条件下暂无记录',
   'settings.audit.credentialEmpty': '暂无该凭据的访问或变更记录。',
   'settings.audit.listAria': '安全与变更记录列表',
+  'settings.audit.deletedTag': '已删除',
+  'settings.audit.openCredentialAria': '打开凭据 {slug}',
+  'settings.audit.viewAllCredentialLogs': '查看全部凭据访问记录',
 
   'settings.audit.outcomeDenied': '已拒绝',
   'settings.audit.outcomeError': '异常',

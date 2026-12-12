@@ -28,6 +28,7 @@ const props = withDefaults(
     listAriaLabel?: string
     compact?: boolean
     hideTarget?: boolean
+    existingCredentialSlugs?: ReadonlySet<string> | null
   }>(),
   {
     loading: false,
@@ -38,23 +39,38 @@ const props = withDefaults(
     listAriaLabel: undefined,
     compact: false,
     hideTarget: false,
+    existingCredentialSlugs: null,
   },
 )
 
 const emit = defineEmits<{
   loadMore: []
+  selectCredential: [slug: string]
 }>()
 
 const rows = computed(() =>
-  props.items.map((item) => ({
-    item,
-    icon: auditActionIcon(item.action),
-    label: auditActionLabel(item.action, item.meta),
-    badge: auditOutcomeBadge(item.outcome),
-    actor: formatAuditActor(item),
-    target: formatAuditTarget(item, { hideTarget: props.hideTarget }),
-    summary: formatAuditSummary(item),
-  })),
+  props.items.map((item) => {
+    const target = formatAuditTarget(item, { hideTarget: props.hideTarget })
+    const credentialState =
+      props.existingCredentialSlugs &&
+      !props.hideTarget &&
+      item.targetType === 'credential' &&
+      target?.code
+        ? props.existingCredentialSlugs.has(target.code)
+          ? ('active' as const)
+          : ('deleted' as const)
+        : null
+    return {
+      item,
+      icon: auditActionIcon(item.action),
+      label: auditActionLabel(item.action, item.meta),
+      badge: auditOutcomeBadge(item.outcome),
+      actor: formatAuditActor(item),
+      target,
+      credentialState,
+      summary: formatAuditSummary(item),
+    }
+  }),
 )
 </script>
 
@@ -78,7 +94,12 @@ const rows = computed(() =>
       class="audit-rows"
       :aria-label="listAriaLabel ?? t('settings.audit.listAria')"
     >
-      <li v-for="row in rows" :key="row.item.id" class="audit-row">
+      <li
+        v-for="row in rows"
+        :key="row.item.id"
+        class="audit-row"
+        :class="{ 'is-denied': row.item.outcome === 'denied' }"
+      >
         <UIcon
           :name="row.icon"
           :class="compact ? 'k-icon-13 audit-row-icon' : 'k-icon-14 audit-row-icon'"
@@ -93,8 +114,26 @@ const rows = computed(() =>
             <span v-if="row.target?.label" class="audit-row-target-name" :title="row.target.label">
               {{ row.target.label }}
             </span>
+            <button
+              v-if="row.credentialState === 'active' && row.target?.code"
+              type="button"
+              class="audit-target-link font-mono"
+              :title="row.target.code"
+              :aria-label="t('settings.audit.openCredentialAria', { slug: row.target.code })"
+              @click="emit('selectCredential', row.target.code)"
+            >
+              {{ row.target.code }}
+            </button>
+            <template v-else-if="row.credentialState === 'deleted' && row.target?.code">
+              <code class="audit-target-deleted font-mono" :title="row.target.code">
+                {{ row.target.code }}
+              </code>
+              <span class="k-tag is-neutral audit-deleted-tag">
+                {{ t('settings.audit.deletedTag') }}
+              </span>
+            </template>
             <code
-              v-if="row.target?.code"
+              v-else-if="row.target?.code"
               class="audit-row-target font-mono"
               :title="row.target.code"
             >
@@ -116,7 +155,7 @@ const rows = computed(() =>
               <code class="audit-mono font-mono">{{ row.item.clientIp }}</code>
             </template>
             <template v-if="row.summary">
-              <span class="audit-sep" aria-hidden="true">·</span>
+              <span class="audit-sep audit-summary-sep" aria-hidden="true">·</span>
               <span class="audit-summary">{{ row.summary }}</span>
             </template>
           </p>
@@ -171,9 +210,24 @@ const rows = computed(() =>
   min-width: 0;
 }
 
+.audit-row.is-denied {
+  margin-inline: -6px;
+  padding-inline: 6px;
+  background: color-mix(in srgb, var(--ui-error) 7%, transparent);
+}
+
+.audit-row.is-denied .audit-row-icon {
+  color: var(--ui-error);
+}
+
 .audit-list-wrap.is-compact .audit-row {
   gap: 6px;
   padding: 7px 0;
+}
+
+.audit-list-wrap.is-compact .audit-row.is-denied {
+  margin-inline: -5px;
+  padding-inline: 5px;
 }
 
 .audit-row-icon {
@@ -224,6 +278,42 @@ const rows = computed(() =>
   white-space: nowrap;
   font-size: 12px;
   color: var(--ui-text-toned);
+}
+
+.audit-target-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  background: var(--ui-bg-elevated);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-highlighted);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-accented);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.audit-target-link:hover {
+  background: var(--ui-selected);
+  color: var(--ui-on-selected);
+  text-decoration-color: transparent;
+}
+
+.audit-target-deleted {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-text-dimmed);
+  text-decoration: line-through;
+}
+
+.audit-deleted-tag {
+  border-style: dashed;
 }
 
 .audit-row-time {
@@ -281,5 +371,28 @@ const rows = computed(() =>
   display: flex;
   justify-content: flex-start;
   padding-top: 2px;
+}
+
+@media (max-width: 639.98px) {
+  .audit-summary-sep {
+    display: none;
+  }
+
+  .audit-summary {
+    flex-basis: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .audit-target-link {
+    position: relative;
+    padding: 1px 6px;
+  }
+
+  .audit-target-link::after {
+    content: '';
+    position: absolute;
+    inset: -7px -4px;
+  }
 }
 </style>

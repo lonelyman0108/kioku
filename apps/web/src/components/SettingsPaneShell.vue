@@ -416,6 +416,9 @@ function onSubmit() {
   .settings-pane {
     overflow-y: auto;
   }
+  .head-identity {
+    flex-basis: 12rem;
+  }
   .pane-title {
     font-size: 19px;
   }

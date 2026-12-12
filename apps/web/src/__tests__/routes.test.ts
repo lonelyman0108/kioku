@@ -5,6 +5,7 @@ import { api } from '../api/endpoints'
 import { ME_KEY, queryClient } from '../query'
 import {
   captureRoute,
+  credentialLogsRoute,
   credentialRoute,
   entryRoute,
   installGuards,
@@ -49,7 +50,7 @@ afterEach(() => {
 })
 
 describe('路由表与地址辅助函数', () => {
-  it('全部路由不包含旧版记忆圈前缀，设置页兼容旧路径并支持八子视图直达', () => {
+  it('全部路由不包含旧版记忆圈前缀，设置页兼容旧路径并支持九子视图直达', () => {
     const paths = routes.flatMap((r) => [r.path, ...(r.children ?? []).map((c) => c.path)])
     expect(paths.some((p) => p.includes('circle') || p.includes('space'))).toBe(false)
     expect(SETTINGS_SECTIONS).toEqual([
@@ -59,6 +60,7 @@ describe('路由表与地址辅助函数', () => {
       'schedule',
       'usage',
       'account',
+      'audit',
       'transfer',
       'about',
     ])
@@ -73,12 +75,14 @@ describe('路由表与地址辅助函数', () => {
       query: { id: 'm-ab2345', project: 'kioku', capture: '1', draft: '偏好表格' },
     })
     expect(credentialRoute('prod-db')).toEqual({ name: 'credentials', query: { id: 'prod-db' } })
+    expect(credentialLogsRoute()).toEqual({ name: 'credentials', query: { view: 'logs' } })
     expect(newCredentialRoute()).toEqual({ name: 'credentials', query: { new: '1' } })
     expect(settingsRoute('models')).toEqual({ name: 'settings', params: { tab: 'models' } })
     expect(settingsRoute('routing')).toEqual({ name: 'settings', params: { tab: 'routing' } })
     expect(settingsRoute('embed')).toEqual({ name: 'settings', params: { tab: 'embed' } })
     expect(settingsRoute('chat')).toEqual({ name: 'settings', params: { tab: 'chat' } })
     expect(settingsRoute('usage')).toEqual({ name: 'settings', params: { tab: 'usage' } })
+    expect(settingsRoute('audit')).toEqual({ name: 'settings', params: { tab: 'audit' } })
     expect(settingsRoute('transfer')).toEqual({ name: 'settings', params: { tab: 'transfer' } })
     expect(settingsRoute('about')).toEqual({ name: 'settings', params: { tab: 'about' } })
     expect(modelUsageRoute()).toEqual({ name: 'settings', params: { tab: 'usage' } })
@@ -102,6 +106,8 @@ describe('路由表与地址辅助函数', () => {
     expect(resolveSettingsSection('models', 'usage')).toBe('usage')
     expect(resolveSettingsSection('usage')).toBe('usage')
     expect(resolveSettingsSection('account')).toBe('account')
+    expect(resolveSettingsSection('audit')).toBe('audit')
+    expect(resolveSettingsSection('account', 'audit')).toBe('audit')
     expect(resolveSettingsSection('account', 'transfer')).toBe('transfer')
     expect(resolveSettingsSection('transfer')).toBe('transfer')
     expect(resolveSettingsSection('about')).toBe('about')

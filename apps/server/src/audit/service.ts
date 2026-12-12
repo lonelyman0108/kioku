@@ -222,8 +222,8 @@ export class AuditService {
     if (query.category && query.category.length > 0) {
       conditions.push(inArray(auditLogs.category, query.category))
     }
-    if (query.action) {
-      conditions.push(eq(auditLogs.action, query.action))
+    if (query.action && query.action.length > 0) {
+      conditions.push(inArray(auditLogs.action, query.action))
     }
     if (query.outcome) {
       conditions.push(eq(auditLogs.outcome, query.outcome))
@@ -236,6 +236,9 @@ export class AuditService {
     }
     if (query.targetId) {
       conditions.push(eq(auditLogs.targetId, query.targetId))
+    }
+    if (query.actorType) {
+      conditions.push(eq(auditLogs.actorType, query.actorType))
     }
     if (query.actorKeyPrefix) {
       conditions.push(eq(auditLogs.actorKeyPrefix, query.actorKeyPrefix))

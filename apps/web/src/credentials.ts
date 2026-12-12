@@ -814,3 +814,52 @@ export function collectKnownCredentialTags(
   }
   return normalizeSlugList(tags)
 }
+
+function matchesCredentialRealmFilter(
+  item: Pick<CredentialMeta, 'allowedRealms'>,
+  filter: string,
+): boolean {
+  if (filter === CREDENTIAL_REALM_UNSCOPED) return item.allowedRealms === null
+  if (filter === CREDENTIAL_REALM_EMPTY) {
+    return item.allowedRealms !== null && item.allowedRealms.length === 0
+  }
+  return Boolean(item.allowedRealms?.includes(filter))
+}
+
+export function filterCredentialItems(
+  items: readonly CredentialMeta[],
+  filters: {
+    tags: readonly string[]
+    realms: readonly string[]
+    query: string
+  },
+): CredentialMeta[] {
+  const q = filters.query.trim().toLowerCase()
+  return items.filter((item) => {
+    if (filters.tags.length > 0 && !filters.tags.every((tag) => item.tags.includes(tag))) {
+      return false
+    }
+    if (
+      filters.realms.length > 0 &&
+      !filters.realms.some((realm) => matchesCredentialRealmFilter(item, realm))
+    ) {
+      return false
+    }
+    if (q) {
+      const hay = [
+        item.label,
+        item.slug,
+        item.description ?? '',
+        item.username ?? '',
+        ...item.uris,
+        ...item.tags,
+        ...(item.allowedRealms ?? []),
+        ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
+      ]
+        .join(' ')
+        .toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+}
