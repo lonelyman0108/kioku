@@ -133,6 +133,22 @@ export const ApiKeyListResponse = z.object({
 })
 export type ApiKeyListResponse = z.infer<typeof ApiKeyListResponse>
 
+const OptionalKeyListBool = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') {
+    const lower = value.trim().toLowerCase()
+    if (lower === 'true' || lower === '1') return true
+    if (lower === 'false' || lower === '0') return false
+  }
+  return value
+}, z.boolean().optional())
+
+export const ApiKeyListQuery = z.object({
+  includeRevoked: OptionalKeyListBool,
+})
+export type ApiKeyListQuery = z.infer<typeof ApiKeyListQuery>
+
 export const CreateApiKeyRequest = z
   .object({
     name: KeyName,

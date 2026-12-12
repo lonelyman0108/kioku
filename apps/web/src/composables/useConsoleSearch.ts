@@ -17,6 +17,7 @@ import { bootModeLabels, entryKindLabels } from '../labels'
 import {
   captureRoute,
   createEntryRoute,
+  credentialLogsRoute,
   credentialRoute,
   entryRoute,
   newCredentialRoute,
@@ -82,6 +83,13 @@ export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
   },
   {
     get label() {
+      return t('search.settings.audit')
+    },
+    icon: icons.shieldCheck,
+    to: settingsRoute('audit'),
+  },
+  {
+    get label() {
       return t('search.settings.transfer')
     },
     icon: icons.archive,
@@ -93,6 +101,13 @@ export const SETTINGS_SUBPAGES: CommandPaletteItem[] = [
     },
     icon: icons.info,
     to: settingsRoute('about'),
+  },
+  {
+    get label() {
+      return t('search.credentials.logs')
+    },
+    icon: icons.history,
+    to: credentialLogsRoute(),
   },
   {
     get label() {

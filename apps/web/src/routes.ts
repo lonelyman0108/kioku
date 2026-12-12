@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   'schedule',
   'usage',
   'account',
+  'audit',
   'transfer',
   'about',
 ] as const
@@ -42,6 +43,7 @@ function mapSettingsToken(token: string | null): SettingsSection | null {
   if (token === 'schedule') return 'schedule'
   if (token === 'usage') return 'usage'
   if (token === 'account') return 'account'
+  if (token === 'audit') return 'audit'
   if (token === 'transfer') return 'transfer'
   if (token === 'about') return 'about'
   return null
@@ -67,6 +69,7 @@ const SETTINGS_SECTION_TITLE_KEYS: Readonly<Record<SettingsSection, WebMessageKe
   schedule: 'route.settings.schedule',
   usage: 'route.settings.usage',
   account: 'route.settings.account',
+  audit: 'route.settings.audit',
   transfer: 'route.settings.transfer',
   about: 'route.settings.about',
 }
@@ -194,6 +197,11 @@ export const createEntryRoute = (baseQuery?: LocationQuery) => {
 export const credentialRoute = (slug: string) => ({
   name: 'credentials' as const,
   query: { id: slug },
+})
+
+export const credentialLogsRoute = () => ({
+  name: 'credentials' as const,
+  query: { view: 'logs' },
 })
 
 export const newCredentialRoute = () => ({

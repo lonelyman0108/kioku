@@ -7,7 +7,14 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import {
+  CREDENTIAL_ACTOR_ALL,
+  CREDENTIAL_TARGET_ALL,
+  type CredentialAuditActionFilter,
+} from '../audit'
 import ConsequenceModal from '../components/ConsequenceModal.vue'
+import CredentialFilterPopover from '../components/CredentialFilterPopover.vue'
+import CredentialGlobalAuditPanel from '../components/CredentialGlobalAuditPanel.vue'
 import CredentialIndexRail from '../components/CredentialIndexRail.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
@@ -27,6 +34,7 @@ import {
   collectKnownRealms,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
+  filterCredentialItems,
   formatCredentialListMeta,
   formatCredentialRealmsSummary,
 } from '../credentials'
@@ -62,11 +70,23 @@ const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
 const knownRealms = computed(() => collectKnownRealms(items.value, apiKeys.value))
 const knownTags = computed(() => collectKnownCredentialTags(items.value))
 
-// 左侧多选筛选与中间清单搜索
+// 左侧筛选、中间清单搜索与访问记录 4 项筛选状态（统一驻留页面级，避免跳转详情后退丢状态）
 const tagFilters = ref<string[]>([])
 const realmFilters = ref<string[]>([])
+const logActionFilter = ref<CredentialAuditActionFilter>('all')
+const logActorFilter = ref<string>(CREDENTIAL_ACTOR_ALL)
+const logTargetFilter = ref<string>(CREDENTIAL_TARGET_ALL)
+const logNonOkOnly = ref(false)
 const searchInput = ref('')
 const railOpen = ref(false)
+const filterOpen = ref(false)
+
+watch(
+  [compactRail, isPhone, () => mode.value !== 'read' || Boolean(routeSlug.value)],
+  ([compact, phone, inDetail]) => {
+    if (!compact || (phone && inDetail)) filterOpen.value = false
+  },
+)
 
 watch(knownTags, (tags) => {
   if (!tagFilters.value.length) return
@@ -101,57 +121,37 @@ function withQuery(changes: Record<string, string | null>) {
 }
 
 const routeSlug = computed(() => textQuery('id'))
+const activeView = computed<'list' | 'logs'>(() => (textQuery('view') === 'logs' ? 'logs' : 'list'))
 const routeNewFlag = computed(() => {
   const raw = textQuery('new')
   return raw === '1' || raw === 'true'
 })
+
+// 访问记录视图按需拉取含已吊销密钥的完整列表，便于排查历史轮换/吊销密钥的凭据访问
+const logApiKeysQuery = useQuery({
+  queryKey: ['api-keys', 'with-revoked'] as const,
+  queryFn: () => api.keys({ includeRevoked: true }),
+  enabled: computed(() => activeView.value === 'logs'),
+  staleTime: 30_000,
+})
+const logApiKeys = computed(() => logApiKeysQuery.data.value?.items ?? apiKeys.value)
 
 const mode = ref<'read' | 'edit' | 'new'>('read')
 const formDirty = ref(false)
 const workbenchRef = ref<InstanceType<typeof CredentialWorkbench> | null>(null)
 
 const { leaving } = useUnsavedChangesGuard(formDirty, {
-  leavesOn: (to, from) => to.query.id !== from.query.id || to.name !== from.name,
+  leavesOn: (to, from) =>
+    to.query.id !== from.query.id || to.query.view !== from.query.view || to.name !== from.name,
 })
 
-function matchesRealmFilter(item: CredentialMeta, filter: string): boolean {
-  if (filter === CREDENTIAL_REALM_UNSCOPED) return item.allowedRealms === null
-  if (filter === CREDENTIAL_REALM_EMPTY) {
-    return item.allowedRealms !== null && item.allowedRealms.length === 0
-  }
-  return Boolean(item.allowedRealms?.includes(filter))
-}
-
-const filteredItems = computed(() => {
-  const q = searchInput.value.trim().toLowerCase()
-  return items.value.filter((item) => {
-    if (tagFilters.value.length > 0 && !tagFilters.value.every((tag) => item.tags.includes(tag))) {
-      return false
-    }
-    if (
-      realmFilters.value.length > 0 &&
-      !realmFilters.value.some((realm) => matchesRealmFilter(item, realm))
-    ) {
-      return false
-    }
-    if (q) {
-      const hay = [
-        item.label,
-        item.slug,
-        item.description ?? '',
-        item.username ?? '',
-        ...item.uris,
-        ...item.tags,
-        ...(item.allowedRealms ?? []),
-        ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
-      ]
-        .join(' ')
-        .toLowerCase()
-      if (!hay.includes(q)) return false
-    }
-    return true
-  })
-})
+const filteredItems = computed(() =>
+  filterCredentialItems(items.value, {
+    tags: tagFilters.value,
+    realms: realmFilters.value,
+    query: searchInput.value,
+  }),
+)
 
 const isFiltered = computed(
   () =>
@@ -216,23 +216,21 @@ function removeFilterPill(pill: ActiveFilterPill) {
   }
 }
 
-function formatRowRealms(realms: readonly string[] | null) {
-  return formatCredentialRealmsSummary(
-    realms,
-    t('credentials.realm.unscoped'),
-    t('credentials.realm.empty'),
-  )
-}
-
-function rowRealmIcon(realms: readonly string[] | null): string {
-  if (realms === null) return icons.globe
-  if (!realms.length) return icons.lock
-  return icons.realm
-}
-
-function rowListMeta(item: CredentialMeta) {
-  return formatCredentialListMeta(item)
-}
+const filteredRows = computed(() => {
+  const unscoped = t('credentials.realm.unscoped')
+  const empty = t('credentials.realm.empty')
+  return filteredItems.value.map((item) => ({
+    item,
+    realms: formatCredentialRealmsSummary(item.allowedRealms, unscoped, empty),
+    realmIcon:
+      item.allowedRealms === null
+        ? icons.globe
+        : item.allowedRealms.length
+          ? icons.realm
+          : icons.lock,
+    meta: formatCredentialListMeta(item),
+  }))
+})
 
 const selectedCred = computed<CredentialMeta | null>(() => {
   if (!routeSlug.value) return null
@@ -252,16 +250,36 @@ watch(
         mode.value = 'new'
       }
     }
-    if (route.name === 'credentials') void router.replace(withQuery({ new: null, kind: null }))
+    if (route.name === 'credentials') {
+      void router.replace(withQuery({ new: null, kind: null, view: null }))
+    }
   },
   { immediate: true },
 )
 
-// 桌面和平板下列表就绪后若无选中项且非新建态，默认定位首条
+// 桌面和平板下列表就绪后若无选中项且非新建态/全局日志态，默认定位首条
 watch(
-  [filteredItems, routeSlug, routeNewFlag, mode, isPhone, () => credentialsQuery.isPending.value],
-  ([list, slug, isNew, currentMode, phone, pending]) => {
-    if (phone || pending || isNew || currentMode === 'new' || slug || list.length === 0) return
+  [
+    filteredItems,
+    routeSlug,
+    routeNewFlag,
+    activeView,
+    mode,
+    isPhone,
+    () => credentialsQuery.isPending.value,
+  ],
+  ([list, slug, isNew, view, currentMode, phone, pending]) => {
+    if (
+      phone ||
+      pending ||
+      isNew ||
+      view === 'logs' ||
+      currentMode === 'new' ||
+      slug ||
+      list.length === 0
+    ) {
+      return
+    }
     const first = list[0]
     if (first) void router.replace(withQuery({ id: first.slug, new: null }))
   },
@@ -288,22 +306,53 @@ const hasSelection = computed(
     missingRouteCred.value,
 )
 
-function resetFilters() {
+function clearFacetFilters() {
   tagFilters.value = []
   realmFilters.value = []
+}
+
+function resetFilters() {
+  clearFacetFilters()
   searchInput.value = ''
 }
 
-function onTagFiltersChange(next: string[]) {
-  tagFilters.value = next
+async function setView(next: 'list' | 'logs', options?: { push?: boolean }) {
+  if (next === activeView.value) return
+  if (formDirty.value && !(await confirmDiscard())) return
+  if (route.name !== 'credentials') return
+  formDirty.value = false
+  mode.value = 'read'
+  filterOpen.value = false
+  if (next === 'logs') {
+    const target = withQuery({ view: 'logs', id: null, new: null, kind: null })
+    void (options?.push ? router.push(target) : router.replace(target))
+  } else {
+    void router.replace(withQuery({ view: null }))
+  }
 }
 
-function onRealmFiltersChange(next: string[]) {
-  realmFilters.value = next
+function openAllLogsFromDrawer() {
+  logActionFilter.value = 'all'
+  logActorFilter.value = CREDENTIAL_ACTOR_ALL
+  logTargetFilter.value = CREDENTIAL_TARGET_ALL
+  logNonOkOnly.value = false
+  void setView('logs', { push: true })
 }
+
+// 经 ⌘K 或浏览器历史切路由时统一收敛弹窗与表单态，防止新建态复活或快捷键锁死
+watch(activeView, (view) => {
+  filterOpen.value = false
+  if (view === 'logs') {
+    mode.value = 'read'
+    formDirty.value = false
+  }
+})
 
 watch(routeSlug, () => {
-  if (mode.value === 'edit') mode.value = 'read'
+  if (mode.value !== 'read' && !routeNewFlag.value) {
+    mode.value = 'read'
+    formDirty.value = false
+  }
 })
 
 async function selectCredential(slug: string | null, options?: { push?: boolean }) {
@@ -311,8 +360,8 @@ async function selectCredential(slug: string | null, options?: { push?: boolean 
   if (route.name !== 'credentials') return
   formDirty.value = false
   mode.value = 'read'
-  const target = withQuery({ id: slug, new: null, kind: null })
-  if (options?.push && slug && slug !== routeSlug.value) {
+  const target = withQuery({ id: slug, view: null, new: null, kind: null })
+  if (options?.push && slug && (slug !== routeSlug.value || activeView.value === 'logs')) {
     void router.push(target)
   } else {
     void router.replace(target)
@@ -325,6 +374,9 @@ async function openCreate() {
   if (route.name !== 'credentials' || !hasMasterKey.value) return
   formDirty.value = false
   mode.value = 'new'
+  if (activeView.value === 'logs') {
+    void router.replace(withQuery({ view: null, new: null, kind: null }))
+  }
 }
 
 function enterEdit() {
@@ -425,11 +477,13 @@ function onKeydown(event: KeyboardEvent) {
     event.defaultPrevented ||
     isImeComposing(event) ||
     railOpen.value ||
+    filterOpen.value ||
     deleting.value !== null
   ) {
     return
   }
   if (document.querySelector('[role="dialog"], [data-reka-popper-content-wrapper]')) return
+  if (activeView.value === 'logs') return
 
   if (event.key === 'Escape') {
     if (isTextInputTarget(event.target)) return
@@ -445,7 +499,9 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (mode.value !== 'read' || isTextInputTarget(event.target)) return
+  if (mode.value !== 'read' || isTextInputTarget(event.target)) {
+    return
+  }
   if (isPhone.value && hasSelection.value) return
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (
@@ -483,19 +539,28 @@ onBeforeUnmount(() => {
 <template>
   <WorkbenchShell
     v-model:rail-open="railOpen"
-    :mobile-pane="hasSelection ? 'main' : 'list'"
+    :hide-list="activeView === 'logs'"
+    :mobile-pane="activeView === 'logs' || hasSelection ? 'main' : 'list'"
     :rail-title="t('credentials.shell.railTitle')"
     :list-label="t('credentials.shell.listLabel')"
     :main-label="t('credentials.shell.mainLabel')"
   >
-    <template #rail>
+    <template #rail="{ inDrawer, closeRail }">
       <CredentialIndexRail
+        :view="activeView"
+        :views-only="inDrawer"
         :tag-filters="tagFilters"
         :realm-filters="realmFilters"
         :items="items"
         :known-realms="knownRealms"
-        @update:tag-filters="onTagFiltersChange"
-        @update:realm-filters="onRealmFiltersChange"
+        :api-keys="logApiKeys"
+        :log-action-filter="logActionFilter"
+        :log-actor-filter="logActorFilter"
+        @update:view="(v) => (void setView(v), closeRail())"
+        @update:tag-filters="(v) => (tagFilters = v)"
+        @update:realm-filters="(v) => (realmFilters = v)"
+        @update:log-action-filter="(v) => (logActionFilter = v)"
+        @update:log-actor-filter="(v) => (logActorFilter = v)"
       />
     </template>
 
@@ -513,6 +578,17 @@ onBeforeUnmount(() => {
         @clear="resetFilters"
       >
         <template #actions>
+          <CredentialFilterPopover
+            v-if="compactRail && activeView === 'list'"
+            v-model:open="filterOpen"
+            :items="items"
+            :known-realms="knownRealms"
+            :tag-filters="tagFilters"
+            :realm-filters="realmFilters"
+            @update:tag-filters="(v) => (tagFilters = v)"
+            @update:realm-filters="(v) => (realmFilters = v)"
+            @clear="clearFacetFilters"
+          />
           <UButton
             size="xs"
             color="neutral"
@@ -548,6 +624,7 @@ onBeforeUnmount(() => {
               type="button"
               class="k-filter-pill-remove"
               :aria-label="t('credentials.filter.removePillAria', { label: pill.label })"
+              :title="t('credentials.filter.removePillAria', { label: pill.label })"
               @click="removeFilterPill(pill)"
             >
               <UIcon :name="icons.cancel" class="k-icon-12" aria-hidden="true" />
@@ -571,8 +648,8 @@ onBeforeUnmount(() => {
           <USkeleton v-for="n in 5" :key="n" class="h-14 w-full" />
         </div>
 
-        <ul v-else-if="filteredItems.length" class="cred-list">
-          <li v-for="item in filteredItems" :key="item.id">
+        <ul v-else-if="filteredRows.length" class="cred-list">
+          <li v-for="{ item, realms, realmIcon, meta } in filteredRows" :key="item.id">
             <button
               type="button"
               class="cred-row"
@@ -586,45 +663,31 @@ onBeforeUnmount(() => {
                 <span class="k-truncate row-name">{{ item.label }}</span>
                 <span
                   class="row-realms"
-                  :class="{ 'font-mono': formatRowRealms(item.allowedRealms).isMono }"
-                  :title="formatRowRealms(item.allowedRealms).title"
+                  :class="{ 'font-mono': realms.isMono }"
+                  :title="realms.title"
                 >
-                  <UIcon
-                    :name="rowRealmIcon(item.allowedRealms)"
-                    class="k-icon-12 k-icon-muted"
-                    aria-hidden="true"
-                  />
-                  <span class="k-truncate">{{ formatRowRealms(item.allowedRealms).text }}</span>
-                  <span
-                    v-if="formatRowRealms(item.allowedRealms).extraCount > 0"
-                    class="k-more-badge"
-                  >
-                    +{{ formatRowRealms(item.allowedRealms).extraCount }}
+                  <UIcon :name="realmIcon" class="k-icon-12 k-icon-muted" aria-hidden="true" />
+                  <span class="k-truncate">{{ realms.text }}</span>
+                  <span v-if="realms.extraCount > 0" class="k-more-badge">
+                    +{{ realms.extraCount }}
                   </span>
                 </span>
               </span>
 
-              <span
-                v-if="rowListMeta(item).username || rowListMeta(item).firstUri"
-                class="row-subtitle"
-              >
+              <span v-if="meta.username || meta.firstUri" class="row-subtitle">
                 <span
-                  v-if="rowListMeta(item).username"
+                  v-if="meta.username"
                   class="row-meta-piece"
-                  :title="rowListMeta(item).username ?? undefined"
+                  :title="meta.username ?? undefined"
                 >
                   <UIcon :name="icons.account" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                  <span class="k-truncate font-mono">{{ rowListMeta(item).username }}</span>
+                  <span class="k-truncate font-mono">{{ meta.username }}</span>
                 </span>
-                <span
-                  v-if="rowListMeta(item).firstUri"
-                  class="row-meta-piece"
-                  :title="rowListMeta(item).allUrisTitle"
-                >
+                <span v-if="meta.firstUri" class="row-meta-piece" :title="meta.allUrisTitle">
                   <UIcon :name="icons.globe" class="k-icon-12 k-icon-muted" aria-hidden="true" />
-                  <span class="k-truncate font-mono">{{ rowListMeta(item).firstUri }}</span>
-                  <span v-if="rowListMeta(item).extraUriCount > 0" class="k-more-badge">
-                    +{{ rowListMeta(item).extraUriCount }}
+                  <span class="k-truncate font-mono">{{ meta.firstUri }}</span>
+                  <span v-if="meta.extraUriCount > 0" class="k-more-badge">
+                    +{{ meta.extraUriCount }}
                   </span>
                 </span>
               </span>
@@ -693,8 +756,22 @@ onBeforeUnmount(() => {
     </template>
 
     <template #main>
+      <CredentialGlobalAuditPanel
+        v-if="activeView === 'logs'"
+        v-model:action-filter="logActionFilter"
+        v-model:actor-filter="logActorFilter"
+        v-model:target-filter="logTargetFilter"
+        v-model:non-ok-only="logNonOkOnly"
+        :credentials="credentialsQuery.data.value?.items ?? null"
+        :api-keys="logApiKeys"
+        :show-rail-toggle="compactRail"
+        :mobile-flow="isPhone"
+        @open-rail="railOpen = true"
+        @select-credential="(slug) => selectCredential(slug, { push: true })"
+      />
+
       <CredentialWorkbench
-        v-if="mode === 'new' || selectedCred"
+        v-else-if="mode === 'new' || selectedCred"
         ref="workbenchRef"
         :mode="mode"
         :credential="selectedCred"
@@ -709,6 +786,7 @@ onBeforeUnmount(() => {
         @updated="onUpdated"
         @revealed="onRevealed"
         @request-delete="openDeleteModal"
+        @open-all-logs="openAllLogsFromDrawer"
         @back="selectCredential(null)"
         @dirty-change="(d) => (formDirty = d)"
       />

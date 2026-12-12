@@ -3,13 +3,14 @@ import type { zhCNSettingsAuditMessages } from '../../zh-CN/settings/audit'
 export const enSettingsAuditMessages = {
   'settings.audit.sectionTitle': 'Security & Change Log',
   'settings.audit.credentialTitle': 'Access & Change Log',
-  'settings.audit.retentionHint':
-    'Records sensitive credential reads, sign-ins, access keys, backups, and config changes. Kept for {days} days and pruned automatically.',
+  'settings.audit.subtitle':
+    'Tracks account sign-ins, access keys, model configuration, and data transfer changes.',
+  'settings.audit.retentionHint': 'Kept for {days} days and pruned automatically.',
   'settings.audit.filterLabel': 'Filter records by category',
   'settings.audit.filterAll': 'All',
-  'settings.audit.filterCredential': 'Credentials',
-  'settings.audit.filterAuthKey': 'Auth & Keys',
-  'settings.audit.filterDataConfig': 'Data & Config',
+  'settings.audit.filterAuthKey': 'Account & Keys',
+  'settings.audit.filterConfig': 'Model Config',
+  'settings.audit.filterData': 'Data & Backup',
   'settings.audit.nonOkOnly': 'Denied & errors only',
   'settings.audit.refresh': 'Refresh',
   'settings.audit.loadMore': 'Load more',
@@ -17,6 +18,9 @@ export const enSettingsAuditMessages = {
   'settings.audit.emptyFilteredTitle': 'No records match this filter',
   'settings.audit.credentialEmpty': 'No access or change records for this credential yet.',
   'settings.audit.listAria': 'Security and change log entries',
+  'settings.audit.deletedTag': 'Deleted',
+  'settings.audit.openCredentialAria': 'Open credential {slug}',
+  'settings.audit.viewAllCredentialLogs': 'View all credential access logs',
 
   'settings.audit.outcomeDenied': 'Denied',
   'settings.audit.outcomeError': 'Error',

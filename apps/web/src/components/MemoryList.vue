@@ -343,6 +343,12 @@ watch(
   { immediate: true },
 )
 
+function onPopoverOpenAutoFocus(event: Event) {
+  if (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches) {
+    event.preventDefault()
+  }
+}
+
 defineExpose({ filterOpen, exitBatchMode, displayItems })
 </script>
 
@@ -364,7 +370,10 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
       @clear="emit('resetFilters')"
     >
       <template #actions>
-        <UPopover v-model:open="filterOpen" :content="{ align: 'end', sideOffset: 6 }">
+        <UPopover
+          v-model:open="filterOpen"
+          :content="{ align: 'end', sideOffset: 6, onOpenAutoFocus: onPopoverOpenAutoFocus }"
+        >
           <UButton
             size="xs"
             color="neutral"

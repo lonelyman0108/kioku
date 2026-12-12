@@ -352,7 +352,14 @@ export const api = {
     request('DELETE', `/console/credentials/${encodeURIComponent(id)}`),
 
   // 访问密钥
-  keys: () => request('GET', '/console/keys', { schema: ApiKeyListResponse }),
+  keys: (options?: { includeRevoked?: boolean }) =>
+    request(
+      'GET',
+      options?.includeRevoked ? '/console/keys?includeRevoked=true' : '/console/keys',
+      {
+        schema: ApiKeyListResponse,
+      },
+    ),
   createKey: (body: Partial<CreateApiKeyRequest> & Pick<CreateApiKeyRequest, 'name'>) =>
     request('POST', '/console/keys', { body, schema: IssuedApiKeyResponse }),
   updateKey: (id: string, body: UpdateApiKeyRequest) =>
@@ -466,6 +473,7 @@ export const api = {
       nonOkOnly?: boolean
       targetType?: AuditLogQuery['targetType']
       targetId?: string
+      actorType?: AuditLogQuery['actorType']
       actorKeyPrefix?: string
       limit?: number
       cursor?: string
@@ -479,6 +487,7 @@ export const api = {
         nonOkOnly: query.nonOkOnly ? 'true' : undefined,
         targetType: query.targetType,
         targetId: query.targetId,
+        actorType: query.actorType,
         actorKeyPrefix: query.actorKeyPrefix,
         limit: query.limit,
         cursor: query.cursor,

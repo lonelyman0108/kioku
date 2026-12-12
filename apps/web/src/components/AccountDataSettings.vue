@@ -24,7 +24,6 @@ import { icons } from '../icons'
 import { remainingMinLength, shouldShowConfirmMismatch } from '../passwordValidation'
 import { formatRelative, formatShort, formatTime } from '../time'
 import { parseUserAgent, type SessionDeviceKind } from '../userAgent'
-import AccountAuditSection from './AccountAuditSection.vue'
 import ConsequenceModal from './ConsequenceModal.vue'
 import SegmentedChoice from './SegmentedChoice.vue'
 import SettingsPaneShell from './SettingsPaneShell.vue'
@@ -627,9 +626,6 @@ defineExpose({ onInstanceLocaleChange })
         </li>
       </ul>
     </section>
-
-    <!-- 安全与变更记录 -->
-    <AccountAuditSection />
 
     <ConsequenceModal
       :open="revokingSession !== null"

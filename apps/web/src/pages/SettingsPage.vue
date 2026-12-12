@@ -12,6 +12,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api/endpoints'
 import AboutSettings from '../components/AboutSettings.vue'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
+import AuditSettings from '../components/AuditSettings.vue'
 import DataTransferPanel from '../components/DataTransferPanel.vue'
 import KeysSettings from '../components/KeysSettings.vue'
 import ModelSettings from '../components/ModelSettings.vue'
@@ -189,6 +190,12 @@ const navGroups = computed<SettingsNavGroup[]>(() => [
           sessionCount.value !== null ? { text: String(sessionCount.value), tone: 'muted' } : null,
       },
       {
+        value: 'audit',
+        label: t('settings.page.navAudit'),
+        icon: icons.shieldCheck,
+        meta: null,
+      },
+      {
         value: 'transfer',
         label: t('settings.page.navTransfer'),
         icon: icons.archive,
@@ -271,7 +278,23 @@ onMounted(() => {
   mobileNavMedia?.addEventListener('change', onMobileNavMediaChange)
   const el = mobileStripRef.value
   if (el && typeof ResizeObserver !== 'undefined') {
-    mobileNavResizeObserver = new ResizeObserver(() => updateMobileNavFade())
+    let lastWidth = el.clientWidth
+    mobileNavResizeObserver = new ResizeObserver(() => {
+      const nextWidth = el.clientWidth
+      if (nextWidth > 0 && nextWidth !== lastWidth) {
+        lastWidth = nextWidth
+        const activeLink = el.querySelector<HTMLElement>('[aria-current="page"]')
+        if (activeLink) {
+          const stripRect = el.getBoundingClientRect()
+          const linkRect = activeLink.getBoundingClientRect()
+          if (linkRect.left < stripRect.left || linkRect.right > stripRect.right) {
+            scrollActiveMobileNav()
+            return
+          }
+        }
+      }
+      updateMobileNavFade()
+    })
     mobileNavResizeObserver.observe(el)
     if (el.firstElementChild) mobileNavResizeObserver.observe(el.firstElementChild)
   }
@@ -388,6 +411,7 @@ onBeforeUnmount(() => {
           />
           <ModelUsageSettings v-else-if="section === 'usage'" v-model:dirty="usageDirty" />
           <AccountDataSettings v-else-if="section === 'account'" v-model:dirty="accountDirty" />
+          <AuditSettings v-else-if="section === 'audit'" />
           <AboutSettings v-else-if="section === 'about'" />
           <DataTransferPanel v-else v-model:dirty="transferDirty" />
         </div>

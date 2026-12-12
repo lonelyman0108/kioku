@@ -3,13 +3,13 @@ import type { zhCNSettingsAuditMessages } from '../../zh-CN/settings/audit'
 export const zhTWSettingsAuditMessages = {
   'settings.audit.sectionTitle': '安全與變更紀錄',
   'settings.audit.credentialTitle': '存取與變更紀錄',
-  'settings.audit.retentionHint':
-    '僅記錄高危憑證讀取、登入、存取金鑰、備份與設定變更，保留最近 {days} 天並自動清理。',
+  'settings.audit.subtitle': '記錄帳號登入、存取金鑰、模型設定與資料備份等系統級變更。',
+  'settings.audit.retentionHint': '保留最近 {days} 天並自動清理。',
   'settings.audit.filterLabel': '依類別篩選紀錄',
   'settings.audit.filterAll': '全部',
-  'settings.audit.filterCredential': '憑證',
-  'settings.audit.filterAuthKey': '認證與金鑰',
-  'settings.audit.filterDataConfig': '資料與設定',
+  'settings.audit.filterAuthKey': '帳號與金鑰',
+  'settings.audit.filterConfig': '模型設定',
+  'settings.audit.filterData': '資料與備份',
   'settings.audit.nonOkOnly': '僅看拒絕與異常',
   'settings.audit.refresh': '重新整理',
   'settings.audit.loadMore': '載入更多',
@@ -17,6 +17,9 @@ export const zhTWSettingsAuditMessages = {
   'settings.audit.emptyFilteredTitle': '目前篩選條件下暫無紀錄',
   'settings.audit.credentialEmpty': '暫無該憑證的存取或變更紀錄。',
   'settings.audit.listAria': '安全與變更紀錄列表',
+  'settings.audit.deletedTag': '已刪除',
+  'settings.audit.openCredentialAria': '開啟憑證 {slug}',
+  'settings.audit.viewAllCredentialLogs': '檢視全部憑證存取紀錄',
 
   'settings.audit.outcomeDenied': '已拒絕',
   'settings.audit.outcomeError': '異常',

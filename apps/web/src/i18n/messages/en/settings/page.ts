@@ -12,6 +12,7 @@ export const enSettingsPageMessages = {
   'settings.page.navSchedule': 'Schedules',
   'settings.page.navUsage': 'Usage & Logs',
   'settings.page.navAccount': 'Account & Sessions',
+  'settings.page.navAudit': 'Security & Change Log',
   'settings.page.navTransfer': 'Backup & Migration',
   'settings.page.navAbout': 'About',
   'settings.page.navAria': 'Settings navigation',

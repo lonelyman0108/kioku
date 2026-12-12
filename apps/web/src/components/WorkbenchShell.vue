@@ -7,6 +7,7 @@ import { t } from '../i18n'
 const props = withDefaults(
   defineProps<{
     fullscreen?: boolean
+    hideList?: boolean
     mobilePane?: 'list' | 'main'
     railTitle?: string
     listLabel?: string
@@ -15,6 +16,7 @@ const props = withDefaults(
   }>(),
   {
     fullscreen: false,
+    hideList: false,
     mobilePane: 'list',
     railTitle: undefined,
     listLabel: undefined,
@@ -54,6 +56,7 @@ defineExpose({ isPhone, compactRail })
     :class="{
       'has-selection': mobilePane === 'main',
       'is-fullscreen': isFullscreen,
+      'is-list-hidden': hideList && !isFullscreen,
     }"
   >
     <div class="wb-rail-col">
@@ -124,7 +127,8 @@ defineExpose({ isPhone, compactRail })
   background: var(--ui-bg-bright);
 }
 .k-workbench-3col.is-fullscreen .wb-rail-col,
-.k-workbench-3col.is-fullscreen .wb-list-col {
+.k-workbench-3col.is-fullscreen .wb-list-col,
+.k-workbench-3col.is-list-hidden .wb-list-col {
   display: none;
 }
 @media (max-width: 1279.98px) {

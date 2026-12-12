@@ -12,15 +12,23 @@ import {
   auditActionLabel,
   auditCategoryParam,
   auditOutcomeBadge,
+  CREDENTIAL_ACTOR_ALL,
+  CREDENTIAL_ACTOR_CONSOLE,
+  credentialAuditActionParam,
+  encodeCredentialAuditKeyActor,
   formatAuditActor,
   formatAuditSummary,
   formatAuditTarget,
   resolveAuditErrorQueries,
+  resolveCredentialAuditActorQuery,
+  SYSTEM_AUDIT_CATEGORIES,
 } from '../audit'
-import AccountAuditSection from '../components/AccountAuditSection.vue'
 import AccountDataSettings from '../components/AccountDataSettings.vue'
 import AuditEventList from '../components/AuditEventList.vue'
+import AuditSettings from '../components/AuditSettings.vue'
 import CredentialAuditSection from '../components/CredentialAuditSection.vue'
+import CredentialGlobalAuditPanel from '../components/CredentialGlobalAuditPanel.vue'
+import CredentialIndexRail from '../components/CredentialIndexRail.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import { LOGOUT } from '../composables/useLogout'
 import { ME_KEY } from '../composables/useSession'
@@ -148,10 +156,25 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
   it('四档筛选映射、19 个动作标签与图标及结果徽标符合规范', () => {
     setLocalePreference('zh-CN')
 
-    expect(auditCategoryParam('all')).toBeUndefined()
-    expect(auditCategoryParam('credential')).toBe('credential')
+    expect(auditCategoryParam('all')).toBe(SYSTEM_AUDIT_CATEGORIES)
     expect(auditCategoryParam('auth_key')).toBe('auth,key')
-    expect(auditCategoryParam('data_config')).toBe('data,config')
+    expect(auditCategoryParam('config')).toBe('config')
+    expect(auditCategoryParam('data')).toBe('data')
+
+    expect(credentialAuditActionParam('all')).toBeUndefined()
+    expect(credentialAuditActionParam('read')).toBe('credential.resolve,credential.reveal')
+    expect(credentialAuditActionParam('write')).toBe(
+      'credential.create,credential.update,credential.upsert',
+    )
+    expect(credentialAuditActionParam('delete')).toBe('credential.delete')
+
+    expect(resolveCredentialAuditActorQuery(CREDENTIAL_ACTOR_ALL)).toEqual({})
+    expect(resolveCredentialAuditActorQuery(CREDENTIAL_ACTOR_CONSOLE)).toEqual({
+      actorType: 'console',
+    })
+    expect(resolveCredentialAuditActorQuery(encodeCredentialAuditKeyActor('kioku_abc123'))).toEqual(
+      { actorKeyPrefix: 'kioku_abc123' },
+    )
 
     const registeredIcons = new Set<string>(Object.values(icons))
     for (const action of AUDIT_ACTIONS) {
@@ -343,17 +366,114 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(htmlUsed).toContain('datetime="2026-12-04T00:00:00Z"')
   })
 
-  it('AccountAuditSection 渲染四档筛选、状态胶囊与 90 天保留说明且无原生复选框或下拉框', async () => {
+  it('AuditSettings 渲染系统四档筛选（排除凭据）、90 天保留说明且无原生控件与跨页跳转', async () => {
     setLocalePreference('zh-CN')
 
-    const html = await renderSsrBare(AccountAuditSection)
+    const html = await renderSsrBare(AuditSettings)
     expect(html).toContain('安全与变更记录')
-    expect(html).toContain('认证与密钥')
-    expect(html).toContain('数据与配置')
+    expect(html).toContain('账号与密钥')
+    expect(html).toContain('模型配置')
+    expect(html).toContain('数据与备份')
     expect(html).toContain('仅看拒绝与异常')
+    expect(html).not.toContain('凭据访问记录')
     expect(html).toContain('90')
     expect(html).not.toMatch(/type="checkbox"/)
     expect(html).not.toMatch(/<select\b/i)
+  })
+
+  it('CredentialGlobalAuditPanel、AuditEventList 与 CredentialIndexRail 渲染凭据全局记录、已删除标记与无红点左轨切换', async () => {
+    setLocalePreference('zh-CN')
+    const baseCred: CredentialMeta = {
+      id: '00000000-0000-4000-8000-000000000010',
+      slug: 'prod-db',
+      label: '生产数据库',
+      description: null,
+      kind: 'database',
+      primaryField: 'url',
+      fieldMeta: [{ name: 'url', label: '连接串', secret: true }],
+      tags: ['prod'],
+      uris: [],
+      username: null,
+      allowedRealms: ['work'],
+      lastUsedAt: null,
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-02T00:00:00Z',
+    }
+
+    const railHtml = await renderSsrBare(CredentialIndexRail, {
+      view: 'logs',
+      items: [baseCred],
+      knownRealms: ['work'],
+      apiKeys: [
+        {
+          id: '00000000-0000-4000-8000-000000000020',
+          name: 'Mac Terminal',
+          prefix: 'kioku_abc123',
+          runtimeFamily: 'claudecode',
+          canWrite: true,
+          canResolveCredentials: true,
+          canRevealCredentials: false,
+          allowedRealms: ['work'],
+          focusRealms: null,
+          lastUsedAt: null,
+          createdAt: '2026-12-01T00:00:00Z',
+          revokedAt: null,
+        },
+      ],
+    })
+    expect(railHtml).toContain('全部凭据')
+    expect(railHtml).toContain('访问记录')
+    expect(railHtml).toContain('操作类型')
+    expect(railHtml).toContain('操作来源')
+    expect(railHtml).toContain('注入与读取')
+    expect(railHtml).toContain('写入与变更')
+    expect(railHtml).toContain('Mac Terminal')
+    expect(railHtml).not.toContain('#prod')
+    expect(railHtml).not.toContain('不限场域')
+
+    const panelHtml = await renderSsrBare(CredentialGlobalAuditPanel, {
+      credentials: [baseCred],
+      apiKeys: [],
+      actionFilter: 'read',
+      actorFilter: 'console',
+      showRailToggle: true,
+      mobileFlow: true,
+    })
+    expect(panelHtml).toContain('凭据访问与变更记录')
+    expect(panelHtml).toContain('目录')
+    expect(panelHtml).toContain('访问记录')
+    expect(panelHtml).toContain('筛选')
+    expect(panelHtml).toContain('清除筛选')
+    expect(panelHtml).toContain('操作：注入与读取')
+    expect(panelHtml).toContain('来源：管理界面')
+    expect(panelHtml).toContain('仅看拒绝与异常')
+    expect(panelHtml).not.toContain('安全与变更记录')
+    expect(panelHtml).not.toMatch(/type="checkbox"/)
+    expect(panelHtml).not.toMatch(/<select\b/i)
+
+    // 凭据清单未就绪（credentials = null）时，existingCredentialSlugs 必须为 null，避免将现存凭据误标为已删除
+    const neutralListHtml = await renderSsrBare(AuditEventList, {
+      items: [makeItem({ id: 10, targetId: 'prod-db', outcome: 'ok' })],
+      existingCredentialSlugs: null,
+      emptyText: '暂无记录',
+    })
+    expect(neutralListHtml).toContain('audit-row-target')
+    expect(neutralListHtml).not.toContain('audit-target-deleted')
+    expect(neutralListHtml).not.toContain('已删除')
+
+    const listHtml = await renderSsrBare(AuditEventList, {
+      items: [
+        makeItem({ id: 1, targetId: 'prod-db', outcome: 'ok' }),
+        makeItem({ id: 2, action: 'credential.delete', targetId: 'legacy-ci', outcome: 'ok' }),
+        makeItem({ id: 3, targetId: 'prod-db', outcome: 'denied' }),
+      ],
+      existingCredentialSlugs: new Set(['prod-db']),
+      emptyText: '暂无记录',
+    })
+    expect(listHtml).toContain('audit-target-link')
+    expect(listHtml).toContain('audit-target-deleted')
+    expect(listHtml).toContain('已删除')
+    expect(listHtml).toContain('is-denied')
   })
 
   it('英文审计摘要正确区分 1 与复数计数，简繁中文保持准确', () => {
@@ -552,7 +672,7 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
     expect(html).not.toContain('刷新失败：')
   })
 
-  it('AccountAuditSection 与 CredentialAuditSection 翻页失败后重试直接续拉下一页而非重刷首页', async () => {
+  it('AuditSettings、CredentialGlobalAuditPanel 与 CredentialAuditSection 翻页失败后重试直接续拉下一页而非重刷首页', async () => {
     setLocalePreference('zh-CN')
     const prevDefaults = queryClient.getDefaultOptions()
     queryClient.setDefaultOptions({
@@ -574,23 +694,23 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
       const auditSpy = vi
         .spyOn(api, 'auditLogs')
         .mockResolvedValueOnce({
-          items: [makeItem({ id: 101 })],
+          items: [makeItem({ id: 101, category: 'config', action: 'settings.models_update' })],
           nextCursor: 'cursor-page-2',
           retentionDays: 90,
         })
         .mockRejectedValueOnce(new ApiError(503, '下一页加载失败'))
         .mockResolvedValueOnce({
-          items: [makeItem({ id: 102 })],
+          items: [makeItem({ id: 102, category: 'auth', action: 'auth.login' })],
           nextCursor: null,
           retentionDays: 90,
         })
 
-      // 首页成功 + 翻页失败：SSR 渲染结果在列表底部、加载更多上方展示错误
+      // 首页成功 + 翻页失败：SSR 渲染结果在列表底部、加载更多上方展示错误，且固定排除 credential 类别
       const failedHtmlMount = await renderSsrWithState(
-        AccountAuditSection,
+        AuditSettings,
         {},
         {
-          path: '/settings/account',
+          path: '/settings/audit',
           async onMountedInSsr(state) {
             const q = state.auditQuery as AuditSectionQuery
             await q.refetch()
@@ -601,6 +721,9 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
             expect(errs.nextPageErrorQuery).not.toBeNull()
           },
         },
+      )
+      expect(auditSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ category: SYSTEM_AUDIT_CATEGORIES }),
       )
       const accListEnd = failedHtmlMount.html.indexOf('</ol>')
       const accErrIdx = failedHtmlMount.html.indexOf('下一页加载失败')
@@ -614,21 +737,21 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
       queryClient.clear()
       auditSpy
         .mockResolvedValueOnce({
-          items: [makeItem({ id: 101 })],
+          items: [makeItem({ id: 101, category: 'config', action: 'settings.models_update' })],
           nextCursor: 'cursor-page-2',
           retentionDays: 90,
         })
         .mockRejectedValueOnce(new NetworkError(new Error('page 2 failed')))
         .mockResolvedValueOnce({
-          items: [makeItem({ id: 102 })],
+          items: [makeItem({ id: 102, category: 'auth', action: 'auth.login' })],
           nextCursor: null,
           retentionDays: 90,
         })
       await renderSsrWithState(
-        AccountAuditSection,
+        AuditSettings,
         {},
         {
-          path: '/settings/account',
+          path: '/settings/audit',
           async onMountedInSsr(state) {
             const q = state.auditQuery as AuditSectionQuery
             await q.refetch()
@@ -637,14 +760,56 @@ describe('安全与变更记录前端辅助与组件渲染', () => {
             expect(q.isFetchNextPageError.value).toBe(true)
             await errs.nextPageErrorQuery?.refetch()
             expect(auditSpy).toHaveBeenLastCalledWith(
-              expect.objectContaining({ cursor: 'cursor-page-2' }),
+              expect.objectContaining({
+                category: SYSTEM_AUDIT_CATEGORIES,
+                cursor: 'cursor-page-2',
+              }),
             )
             expect(q.isFetchNextPageError.value).toBe(false)
           },
         },
       )
 
-      // 凭据右轨同样区分翻页失败并重试 fetchNextPage
+      // 凭据全局记录限定 category=credential 并支持翻页重试
+      auditSpy.mockReset()
+      queryClient.clear()
+      auditSpy
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 301, targetId: 'prod-db' })],
+          nextCursor: 'global-cred-cursor-2',
+          retentionDays: 90,
+        })
+        .mockRejectedValueOnce(new NetworkError(new Error('global cred page 2 failed')))
+        .mockResolvedValueOnce({
+          items: [makeItem({ id: 302, targetId: 'legacy-ci', action: 'credential.delete' })],
+          nextCursor: null,
+          retentionDays: 90,
+        })
+      await renderSsrWithState(
+        CredentialGlobalAuditPanel,
+        { credentials: null, apiKeys: [] },
+        {
+          path: '/credentials?view=logs',
+          async onMountedInSsr(state) {
+            expect(state.existingCredentialSlugs).toBeNull()
+            const q = state.auditQuery as AuditSectionQuery
+            await q.refetch()
+            await q.fetchNextPage()
+            const errs = state.errorQueries as AuditSectionErrors
+            expect(q.isFetchNextPageError.value).toBe(true)
+            await errs.nextPageErrorQuery?.refetch()
+            expect(auditSpy).toHaveBeenLastCalledWith(
+              expect.objectContaining({
+                category: 'credential',
+                cursor: 'global-cred-cursor-2',
+              }),
+            )
+            expect(q.isFetchNextPageError.value).toBe(false)
+          },
+        },
+      )
+
+      // 单条凭据抽屉同样区分翻页失败并重试 fetchNextPage
       auditSpy.mockReset()
       queryClient.clear()
       auditSpy

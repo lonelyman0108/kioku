@@ -459,5 +459,30 @@ describe.skipIf(!testDatabaseUrl)('访问密钥管理、轮换与 whoami 兼容�
         canRevealCredentials: true,
       }),
     ).rejects.toThrow()
+
+    // 7. GET /v1/console/keys 默认排除已吊销密钥，includeRevoked=true 包含已吊销密钥以支撑日志来源筛选
+    const activeOnlyRes = await app.request('/v1/console/keys', {
+      headers: consoleHeaders(cookie),
+    })
+    expect(activeOnlyRes.status).toBe(200)
+    const activeList = (await activeOnlyRes.json()) as {
+      items: { id: string; revokedAt: string | null }[]
+    }
+    expect(activeList.items.every((item) => item.revokedAt === null)).toBe(true)
+    expect(activeList.items.some((item) => item.id === issued.item.id)).toBe(false)
+
+    const withRevokedRes = await app.request('/v1/console/keys?includeRevoked=true', {
+      headers: consoleHeaders(cookie),
+    })
+    expect(withRevokedRes.status).toBe(200)
+    const allList = (await withRevokedRes.json()) as {
+      items: { id: string; revokedAt: string | null }[]
+    }
+    expect(
+      allList.items.some((item) => item.id === issued.item.id && item.revokedAt !== null),
+    ).toBe(true)
+    expect(
+      allList.items.some((item) => item.id === rotated.item.id && item.revokedAt === null),
+    ).toBe(true)
   })
 })

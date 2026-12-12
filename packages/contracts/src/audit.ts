@@ -49,7 +49,7 @@ export const AUDIT_ACTIONS = [
 export const AuditAction = z.enum(AUDIT_ACTIONS)
 export type AuditAction = z.infer<typeof AuditAction>
 
-const AuditCategoryList = z.preprocess((value) => {
+function preprocessCsvList(value: unknown): unknown {
   if (value === undefined || value === null || value === '') return undefined
   const rawList = Array.isArray(value)
     ? value.flatMap((v) => (typeof v === 'string' ? v.split(',') : [v]))
@@ -61,7 +61,19 @@ const AuditCategoryList = z.preprocess((value) => {
     .filter((item) => item !== '')
   if (cleaned.length === 0) return undefined
   return [...new Set(cleaned)]
-}, z.array(AuditCategory).max(AUDIT_CATEGORIES.length).optional())
+}
+
+const AUDIT_ACTION_PATTERN = /^[a-z][a-z0-9_]{1,31}\.[a-z][a-z0-9_]{1,31}$/
+
+const AuditCategoryList = z.preprocess(
+  preprocessCsvList,
+  z.array(AuditCategory).max(AUDIT_CATEGORIES.length).optional(),
+)
+
+const AuditActionList = z.preprocess(
+  preprocessCsvList,
+  z.array(z.string().regex(AUDIT_ACTION_PATTERN)).max(AUDIT_ACTIONS.length).optional(),
+)
 
 const OptionalQueryBool = z.preprocess((value) => {
   if (value === undefined || value === null || value === '') return undefined
@@ -76,11 +88,12 @@ const OptionalQueryBool = z.preprocess((value) => {
 
 export const AuditLogQuery = z.object({
   category: AuditCategoryList,
-  action: z.string().trim().min(1).max(64).optional(),
+  action: AuditActionList,
   outcome: AuditOutcome.optional(),
   nonOkOnly: OptionalQueryBool,
   targetType: AuditTargetType.optional(),
   targetId: z.string().trim().min(1).max(128).optional(),
+  actorType: AuditActorType.optional(),
   actorKeyPrefix: z.string().trim().min(1).max(32).optional(),
   limit: z.preprocess(
     (value) => (value === '' || value === null ? undefined : value),
