@@ -70,6 +70,7 @@ export const enCommonBaseMessages = {
 
   'layout.skipToMain': 'Skip to main content',
   'layout.brandHomeAria': 'Kioku — Back to Memories',
+  'layout.versionBadgeTitle': 'Non-release build {version} — View About & System Info',
   'layout.mainNavAria': 'Main navigation',
   'layout.navPendingTitle': '{label} ({count} pending suggestions)',
   'layout.pendingSrOnly': ' pending',

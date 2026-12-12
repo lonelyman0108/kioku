@@ -42,6 +42,7 @@ import {
   SingleCrossCheckResponse,
   SingleTidyApplyResponse,
   SingleTidyPreviewResponse,
+  SystemInfoResponse,
   TestModelResponse,
   TriggerDreamResponse,
   type ApplySuggestionRequest,
@@ -375,6 +376,7 @@ export const api = {
   deleteKey: (id: string) => request('DELETE', `/console/keys/${encodeURIComponent(id)}`),
 
   // 模型配置与数据导出
+  systemInfo: () => request('GET', '/console/system', { schema: SystemInfoResponse }),
   getLocaleSettings: () =>
     request('GET', '/console/settings/locale', { schema: LocaleSettingsResponse }),
   updateLocaleSettings: (body: UpdateLocaleSettingsRequest) =>

@@ -42,6 +42,7 @@ import { modelUsageRoutes } from './routes/modelUsage'
 import { recallRoutes } from './routes/recall'
 import { settingsRoutes } from './routes/settings'
 import { setupDatabaseRoutes, setupRoutes, setupStatusRoutes } from './routes/setup'
+import { systemRoutes } from './routes/system'
 import { transferRoutes } from './routes/transfer'
 import { whoamiRoutes } from './routes/whoami'
 import { BUILD, VERSION } from './version'
@@ -193,6 +194,7 @@ export function createApp(deps: Deps) {
   app.route('/v1', credentialRoutes(effectiveDeps, credentials))
   app.route('/v1', keyRoutes(effectiveDeps))
   app.route('/v1', settingsRoutes(effectiveDeps))
+  app.route('/v1', systemRoutes(effectiveDeps))
   app.route('/v1', modelUsageRoutes(effectiveDeps))
   app.route('/v1', transferRoutes(effectiveDeps))
   app.route('/v1', deviceRoutes(effectiveDeps))

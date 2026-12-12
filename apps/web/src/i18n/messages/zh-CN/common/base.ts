@@ -68,6 +68,7 @@ export const zhCNCommonBaseMessages = {
 
   'layout.skipToMain': '跳至主内容',
   'layout.brandHomeAria': 'Kioku — 返回记忆',
+  'layout.versionBadgeTitle': '非正式构建 {version} — 查看关于与系统信息',
   'layout.mainNavAria': '主导航',
   'layout.navPendingTitle': '{label}（{count} 条待确认建议）',
   'layout.pendingSrOnly': ' 条待确认',

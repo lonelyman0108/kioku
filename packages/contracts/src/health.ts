@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { DEFAULT_LOCALE, type Locale } from './i18n'
+import { DEFAULT_LOCALE, LOCALE_NATIVE_NAMES, LocaleSchema, type Locale } from './i18n'
 
 export const API_GENERATION = 3 as const
 
@@ -23,6 +23,47 @@ export const UnavailableHealthResponse = z.object({
 })
 export type UnavailableHealthResponse = z.infer<typeof UnavailableHealthResponse>
 
+export const SYSTEM_LOG_LEVELS = ['debug', 'info', 'warn', 'error', 'silent'] as const
+export const SystemLogLevelSchema = z.enum(SYSTEM_LOG_LEVELS)
+export type SystemLogLevel = z.infer<typeof SystemLogLevelSchema>
+
+export const SystemExtensionInfo = z.object({
+  name: z.string(),
+  installed: z.boolean(),
+  version: z.string().nullable(),
+})
+export type SystemExtensionInfo = z.infer<typeof SystemExtensionInfo>
+
+export const SystemInfoResponse = z.object({
+  build: z.object({
+    version: z.string(),
+    commit: z.string().nullable(),
+    builtAt: z.string().nullable(),
+    api: z.literal(API_GENERATION),
+  }),
+  runtime: z.object({
+    nodeVersion: z.string(),
+    uptimeSeconds: z.number().int().nonnegative(),
+    logLevel: SystemLogLevelSchema,
+    locale: LocaleSchema,
+  }),
+  database: z.object({
+    version: z.string().nullable(),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    extensions: z.array(SystemExtensionInfo),
+  }),
+  masterKey: z.object({
+    configured: z.boolean(),
+    keyId: z.string().nullable(),
+  }),
+  counts: z.object({
+    entries: z.number().int().nonnegative(),
+    episodes: z.number().int().nonnegative(),
+    credentials: z.number().int().nonnegative(),
+  }),
+})
+export type SystemInfoResponse = z.infer<typeof SystemInfoResponse>
+
 export const ErrorResponse = z.object({
   error: z.string(),
   code: z.string().optional(),
@@ -43,11 +84,14 @@ const GIT_DESCRIBE = /^(.+?)-(\d+)-g([0-9a-f]{7,40})(-dirty)?$/i
 const DIRTY_SUFFIX = /^(.+)-dirty$/i
 
 export type VersionBadgeTone = 'warn' | 'neutral'
+export type VersionNonReleaseTag = 'dev' | 'edge' | 'dirty'
 
 export interface VersionDisplay {
   primary: string
   badge: string | null
   badgeTone: VersionBadgeTone | null
+  aheadCount: number | null
+  nonReleaseTag: VersionNonReleaseTag | null
   fullVersion: string
   shortCommit: string | null
 }
@@ -64,7 +108,7 @@ function normalizeCommit(commit?: string | null): string | null {
   return trimmed && COMMIT_SHA.test(trimmed) ? trimmed.toLowerCase() : null
 }
 
-// 解析构建版本与提交信息，供窄左轨紧凑标与构建详情弹层复用
+// 解析构建版本与提交信息，供顶栏非正式版微标、菜单入口与关于页复用
 export function parseVersionDisplay(version: string, commit?: string | null): VersionDisplay {
   const raw = version.trim()
   const normalizedCommit = normalizeCommit(commit)
@@ -75,6 +119,8 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
       primary: '',
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: null,
       fullVersion: '',
       shortCommit: explicitShortCommit,
     }
@@ -85,12 +131,15 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
   const describe = GIT_DESCRIBE.exec(raw)
   if (describe) {
     const base = describe[1]!
+    const ahead = Number(describe[2]!)
     const describedSha = describe[3]!.slice(0, 7).toLowerCase()
     const isDirty = Boolean(describe[4])
     return {
       primary: versionLabel(base),
       badge: isDirty ? 'dirty' : 'dev',
       badgeTone: isDirty ? 'warn' : 'neutral',
+      aheadCount: Number.isFinite(ahead) ? ahead : null,
+      nonReleaseTag: isDirty ? 'dirty' : 'dev',
       fullVersion,
       shortCommit: explicitShortCommit ?? describedSha,
     }
@@ -105,6 +154,8 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
       primary,
       badge: 'dirty',
       badgeTone: 'warn',
+      aheadCount: null,
+      nonReleaseTag: 'dirty',
       fullVersion,
       shortCommit: explicitShortCommit ?? (isBareSha ? primary : null),
     }
@@ -115,7 +166,21 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
       primary: 'edge',
       badge: explicitShortCommit,
       badgeTone: explicitShortCommit ? 'neutral' : null,
+      aheadCount: null,
+      nonReleaseTag: 'edge',
       fullVersion: 'edge',
+      shortCommit: explicitShortCommit,
+    }
+  }
+
+  if (raw.toLowerCase() === 'dev') {
+    return {
+      primary: 'dev',
+      badge: null,
+      badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'dev',
+      fullVersion: 'dev',
       shortCommit: explicitShortCommit,
     }
   }
@@ -126,6 +191,8 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
       primary: shortSha,
       badge: null,
       badgeTone: null,
+      aheadCount: null,
+      nonReleaseTag: 'dev',
       fullVersion: raw,
       shortCommit: explicitShortCommit ?? shortSha,
     }
@@ -135,9 +202,33 @@ export function parseVersionDisplay(version: string, commit?: string | null): Ve
     primary: fullVersion,
     badge: null,
     badgeTone: null,
+    aheadCount: null,
+    nonReleaseTag: null,
     fullVersion,
     shortCommit: explicitShortCommit,
   }
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  const units = ['KB', 'MB', 'GB', 'TB'] as const
+  let value = bytes / 1024
+  let idx = 0
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024
+    idx++
+  }
+  if (value >= 1023.5 && idx < units.length - 1) {
+    value /= 1024
+    idx++
+  }
+  const fixed = value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, '')
+  return `${fixed} ${units[idx]}`
+}
+
+export function extensionDisplayName(name: string): string {
+  return name === 'vector' ? 'pgvector' : name
 }
 
 export function formatBuildInfoText(
@@ -164,5 +255,117 @@ export function formatBuildInfoText(
           : `构建时间：${builtAt}`,
     )
   }
+  return lines.join('\n')
+}
+
+export function formatDiagnosticInfoText(
+  info: SystemInfoResponse,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const display = parseVersionDisplay(info.build.version, info.build.commit)
+  const versionPart = display.fullVersion ? `Kioku ${display.fullVersion}` : 'Kioku'
+  const lines = [`${versionPart} (API v${info.build.api})`]
+
+  const commit = normalizeCommit(info.build.commit) ?? display.shortCommit
+  if (commit) {
+    lines.push(locale === 'en' ? `Commit: ${commit}` : `提交：${commit}`)
+  }
+  const builtAt = info.build.builtAt?.trim()
+  if (builtAt) {
+    lines.push(
+      locale === 'en'
+        ? `Built: ${builtAt}`
+        : locale === 'zh-TW'
+          ? `建置時間：${builtAt}`
+          : `构建时间：${builtAt}`,
+    )
+  }
+
+  lines.push(
+    locale === 'en'
+      ? `Runtime: Node.js ${info.runtime.nodeVersion}`
+      : locale === 'zh-TW'
+        ? `執行環境：Node.js ${info.runtime.nodeVersion}`
+        : `运行环境：Node.js ${info.runtime.nodeVersion}`,
+  )
+
+  const extParts = info.database.extensions.map((ext) => {
+    const extName = extensionDisplayName(ext.name)
+    if (!ext.installed) {
+      const missing = locale === 'en' ? 'missing' : locale === 'zh-TW' ? '未安裝' : '未安装'
+      return `${extName} ${missing}`
+    }
+    return ext.version ? `${extName} ${ext.version}` : extName
+  })
+  const dbBase = info.database.version
+    ? `PostgreSQL ${info.database.version}`
+    : locale === 'en'
+      ? 'Unknown'
+      : '未知'
+  const dbText = extParts.length
+    ? locale === 'en'
+      ? `${dbBase} (${extParts.join(', ')})`
+      : `${dbBase}（${extParts.join('、')}）`
+    : dbBase
+  lines.push(
+    locale === 'en'
+      ? `Database: ${dbText}`
+      : locale === 'zh-TW'
+        ? `資料庫：${dbText}`
+        : `数据库：${dbText}`,
+  )
+
+  if (locale === 'en') {
+    const mkStatus = info.masterKey.configured
+      ? info.masterKey.keyId
+        ? `Configured (${info.masterKey.keyId})`
+        : 'Configured'
+      : 'Not configured'
+    lines.push(`Master key: ${mkStatus}`)
+  } else if (locale === 'zh-TW') {
+    const mkStatus = info.masterKey.configured
+      ? info.masterKey.keyId
+        ? `已設定（${info.masterKey.keyId}）`
+        : '已設定'
+      : '未設定'
+    lines.push(`主金鑰：${mkStatus}`)
+  } else {
+    const mkStatus = info.masterKey.configured
+      ? info.masterKey.keyId
+        ? `已配置（${info.masterKey.keyId}）`
+        : '已配置'
+      : '未配置'
+    lines.push(`主密钥：${mkStatus}`)
+  }
+
+  const localeText = `${LOCALE_NATIVE_NAMES[info.runtime.locale]} (${info.runtime.locale})`
+  lines.push(
+    locale === 'en'
+      ? `Log & locale: ${info.runtime.logLevel} · ${localeText}`
+      : locale === 'zh-TW'
+        ? `日誌與語言：${info.runtime.logLevel} · ${localeText}`
+        : `日志与语言：${info.runtime.logLevel} · ${localeText}`,
+  )
+
+  const sizeSuffix =
+    info.database.sizeBytes !== null
+      ? locale === 'en'
+        ? ` (${formatByteSize(info.database.sizeBytes)})`
+        : `（${formatByteSize(info.database.sizeBytes)}）`
+      : ''
+  if (locale === 'en') {
+    lines.push(
+      `Data: ${info.counts.entries} memories, ${info.counts.episodes} session summaries, ${info.counts.credentials} credentials${sizeSuffix}`,
+    )
+  } else if (locale === 'zh-TW') {
+    lines.push(
+      `資料規模：${info.counts.entries} 條正式記憶、${info.counts.episodes} 條會話摘要、${info.counts.credentials} 條憑證${sizeSuffix}`,
+    )
+  } else {
+    lines.push(
+      `数据规模：${info.counts.entries} 条正式记忆、${info.counts.episodes} 条会话摘要、${info.counts.credentials} 条凭据${sizeSuffix}`,
+    )
+  }
+
   return lines.join('\n')
 }
