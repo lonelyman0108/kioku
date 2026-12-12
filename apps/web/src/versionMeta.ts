@@ -6,8 +6,6 @@ export interface VersionSummary {
   /** 非正式通道或状态微标（edge / dev / dirty） */
   tag: VersionNonReleaseTag | null
   tagTone: VersionBadgeTone | null
-  aheadCount: number | null
-  shortCommit: string | null
   /** identifier 本身是否就是 shortCommit（避免关于页再额外重复显示提交指纹） */
   identifierIsCommit: boolean
   /** 用于纯文本标题、无障碍标签的简洁版本串 */
@@ -46,8 +44,6 @@ export function resolveVersionSummary(version: VersionDisplay): VersionSummary {
     identifier,
     tag,
     tagTone,
-    aheadCount: version.aheadCount,
-    shortCommit: version.shortCommit,
     identifierIsCommit,
     menuText,
   }

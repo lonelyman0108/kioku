@@ -21,7 +21,7 @@ import {
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 import { ApiError, readFailure } from '../api/client'
 import { api } from '../api/endpoints'
@@ -133,8 +133,14 @@ const updateChannel = computed(
 )
 const isDevChannel = computed(() => updateChannel.value === 'dev')
 const autoCheckEnabled = computed(() => systemInfo.value?.updateCheck.autoCheckEnabled ?? true)
+const autoCheckDisabled = computed(() => savingAutoCheck.value || !systemInfo.value)
+const autoCheckId = useId()
 const isInlineUpToDate = computed(
-  () => !checkingUpdate.value && updateResult.value?.status === 'up_to_date',
+  () =>
+    !checkingUpdate.value &&
+    Boolean(versionDisplay.value && versionSummary.value) &&
+    updateResult.value?.channel !== 'dev' &&
+    updateResult.value?.status === 'up_to_date',
 )
 const updateCheckedAtRelative = computed(() => {
   const iso = updateResult.value?.checkedAt
@@ -346,23 +352,27 @@ async function copyDiagnosticInfo() {
     <section class="k-section">
       <SectionHeading :title="t('settings.about.buildSection')" :icon="icons.info" :level="2">
         <template v-if="versionDisplay" #actions>
-          <label
+          <div
             class="about-auto-toggle"
+            :class="{ 'is-disabled': autoCheckDisabled }"
             :title="
               isDevChannel
                 ? t('settings.about.autoCheckDevHint')
                 : t('settings.about.autoCheckHint')
             "
           >
-            <span>{{ t('settings.about.autoCheck') }}</span>
+            <label :for="autoCheckId" class="about-auto-label">{{
+              t('settings.about.autoCheck')
+            }}</label>
             <USwitch
+              :id="autoCheckId"
               :model-value="autoCheckEnabled"
-              :disabled="savingAutoCheck || !systemInfo"
+              :disabled="autoCheckDisabled"
               size="sm"
               :aria-label="t('settings.about.autoCheck')"
               @update:model-value="toggleAutoCheck"
             />
-          </label>
+          </div>
           <UButton
             type="button"
             size="xs"
@@ -685,11 +695,17 @@ async function copyDiagnosticInfo() {
   font-size: 12px;
   line-height: 1.4;
   color: var(--ui-text-muted);
-  cursor: pointer;
   white-space: nowrap;
 }
-.about-auto-toggle:hover {
+.about-auto-label {
+  cursor: pointer;
+}
+.about-auto-toggle:not(.is-disabled):hover {
   color: var(--ui-text);
+}
+.about-auto-toggle.is-disabled .about-auto-label {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .about-split-row {
   display: flex;

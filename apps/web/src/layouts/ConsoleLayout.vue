@@ -7,12 +7,20 @@ import { COLOR_PREFERENCES, type ColorPreference } from '../composables/useColor
 import { localePreference, setLocalePreference, t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
-import { resolveVersionSummary } from '../versionMeta'
+import { resolveVersionSummary, type VersionSummary } from '../versionMeta'
 
 export type UserMenuPrefItem = Omit<DropdownMenuItem, 'slot' | 'children'> & {
   slot: 'pref'
   currentValue: string
   children: DropdownMenuItem[][]
+}
+
+export type UserMenuVersionItem = Omit<DropdownMenuItem, 'slot' | 'children'> & {
+  slot: 'version'
+  currentValue?: undefined
+  children?: undefined
+  summary: VersionSummary
+  fullVersion: string
 }
 
 export type UserMenuItem =
@@ -22,14 +30,13 @@ export type UserMenuItem =
       children?: DropdownMenuItem[][]
     })
   | UserMenuPrefItem
+  | UserMenuVersionItem
 
 export function formatMenuVersionLabel(version: VersionDisplay): string {
   return resolveVersionSummary(version).menuText
 }
 
 export function buildUserMenuGroups(options: {
-  displayName: string
-  username?: string | undefined
   currentTheme: string
   onSelectTheme: (value: ColorPreference) => void
   currentLocale?: LocalePreference
@@ -45,7 +52,7 @@ export function buildUserMenuGroups(options: {
     LOCALE_PREFERENCE_OPTIONS.find((o) => o.value === currentLocale) ??
     LOCALE_PREFERENCE_OPTIONS[0]!
 
-  return [
+  const groups: UserMenuItem[][] = [
     [
       {
         label: t('layout.accountAndDevices'),
@@ -81,6 +88,24 @@ export function buildUserMenuGroups(options: {
     ],
     [{ label: t('layout.logout'), icon: icons.logout, onSelect: options.onLogout }],
   ]
+
+  if (options.version?.primary) {
+    const summary = resolveVersionSummary(options.version)
+    groups.push([
+      {
+        label: `${t('settings.about.title')} · ${summary.menuText}`,
+        to: settingsRoute('about'),
+        slot: 'version' as const,
+        summary,
+        fullVersion: options.version.fullVersion || summary.menuText,
+        ui: {
+          item: 'user-menu-version -m-1 w-[calc(100%+8px)] justify-between px-3 py-2 text-xs/5 text-muted before:inset-0 before:bg-muted data-highlighted:text-highlighted data-highlighted:before:bg-elevated',
+        },
+      },
+    ])
+  }
+
+  return groups
 }
 </script>
 
@@ -175,6 +200,7 @@ watch(
     if (m === null) {
       quickCaptureOpen.value = false
       backgroundTasksOpen.value = false
+      userMenuOpen.value = false
       cancelUnsavedConfirm()
       if (!loggingOut) {
         hasUnsavedChanges.value = false
@@ -198,19 +224,23 @@ watch(
 const narrowScreen = window.matchMedia('(max-width: 899.98px)')
 const compactHeaderMedia = window.matchMedia('(max-width: 479.98px)')
 const isCompactHeader = ref(compactHeaderMedia.matches)
-function closeNavOnWideScreen(event: MediaQueryListEvent) {
-  if (!event.matches) navOpen.value = false
+function syncResponsiveMenus(event: MediaQueryListEvent) {
+  if (event.matches) {
+    userMenuOpen.value = false
+  } else {
+    navOpen.value = false
+  }
 }
 function syncCompactHeader(event: MediaQueryListEvent) {
   isCompactHeader.value = event.matches
 }
 onMounted(() => {
-  narrowScreen.addEventListener('change', closeNavOnWideScreen)
+  narrowScreen.addEventListener('change', syncResponsiveMenus)
   compactHeaderMedia.addEventListener('change', syncCompactHeader)
   window.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
-  narrowScreen.removeEventListener('change', closeNavOnWideScreen)
+  narrowScreen.removeEventListener('change', syncResponsiveMenus)
   compactHeaderMedia.removeEventListener('change', syncCompactHeader)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
@@ -310,8 +340,6 @@ const versionSummary = computed(() =>
 
 const userMenu = computed<UserMenuItem[][]>(() =>
   buildUserMenuGroups({
-    displayName: displayName.value,
-    username: me.data.value?.username,
     currentTheme: colorPreference.current(),
     onSelectTheme: (value) => colorPreference.set(value),
     currentLocale: localePreference.value,
@@ -497,36 +525,25 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                   aria-hidden="true"
                 />
               </template>
-              <template #content-bottom="{ sub }">
-                <RouterLink
-                  v-if="!sub && versionSummary"
-                  :to="settingsRoute('about')"
-                  :title="versionDisplay?.fullVersion || versionSummary.menuText"
-                  :aria-label="`${t('settings.about.title')} · ${versionSummary.menuText}`"
-                  class="user-menu-version flex w-full items-center justify-between gap-2 text-xs/5 transition-colors"
-                  @click="userMenuOpen = false"
-                >
-                  <span class="flex min-w-0 items-center gap-1.5">
-                    <span class="shrink-0">Kioku</span>
-                    <code
-                      v-if="versionSummary.identifier"
-                      class="version-id k-truncate font-mono"
-                      >{{ versionSummary.identifier }}</code
-                    >
-                    <span
-                      v-if="versionSummary.tag"
-                      class="k-tag version-pill font-mono"
-                      :class="versionSummary.tagTone === 'warn' ? 'is-warn' : 'is-neutral'"
-                    >
-                      <span>{{ versionSummary.tag }}</span>
-                    </span>
+              <template #version="{ item }">
+                <span class="flex min-w-0 flex-1 items-center gap-1.5" :title="item.fullVersion">
+                  <span class="shrink-0">Kioku</span>
+                  <code v-if="item.summary.identifier" class="version-id k-truncate font-mono">{{
+                    item.summary.identifier
+                  }}</code>
+                  <span
+                    v-if="item.summary.tag"
+                    class="k-tag version-pill font-mono"
+                    :class="item.summary.tagTone === 'warn' ? 'is-warn' : 'is-neutral'"
+                  >
+                    <span>{{ item.summary.tag }}</span>
                   </span>
-                  <UIcon
-                    :name="icons.chevronRight"
-                    class="k-icon-14 version-chevron shrink-0"
-                    aria-hidden="true"
-                  />
-                </RouterLink>
+                </span>
+                <UIcon
+                  :name="icons.chevronRight"
+                  class="k-icon-14 version-chevron shrink-0"
+                  aria-hidden="true"
+                />
               </template>
             </UDropdownMenu>
           </div>
@@ -650,9 +667,11 @@ provide(OPEN_BACKGROUND_TASKS, () => {
                     >
                       <span class="flex min-w-0 items-center gap-1.5">
                         <span class="shrink-0">Kioku</span>
-                        <code v-if="versionSummary.identifier" class="version-id font-mono">{{
-                          versionSummary.identifier
-                        }}</code>
+                        <code
+                          v-if="versionSummary.identifier"
+                          class="version-id k-truncate font-mono"
+                          >{{ versionSummary.identifier }}</code
+                        >
                         <span
                           v-if="versionSummary.tag"
                           class="k-tag version-pill font-mono"
@@ -817,14 +836,7 @@ provide(OPEN_BACKGROUND_TASKS, () => {
   padding: 7px 8px;
   color: var(--ui-text-muted);
 }
-.user-menu-version {
-  padding: 8px 12px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg-muted);
-  color: var(--ui-text-muted);
-}
-.drawer-version-link:hover,
-.user-menu-version:hover {
+.drawer-version-link:hover {
   background: var(--ui-bg-elevated);
   color: var(--ui-text-highlighted);
 }
@@ -843,8 +855,9 @@ provide(OPEN_BACKGROUND_TASKS, () => {
 .version-chevron {
   color: var(--ui-text-dimmed);
 }
-.user-menu-version:hover :is(.version-id, .version-chevron),
-.drawer-version-link:hover :is(.version-id, .version-chevron) {
+.drawer-version-link:hover :is(.version-id, .version-chevron),
+:deep(.user-menu-version[data-highlighted]) :is(.version-id, .version-chevron),
+:deep(.user-menu-version:hover) :is(.version-id, .version-chevron) {
   color: var(--ui-text-highlighted);
 }
 @media (max-width: 1120px) {
