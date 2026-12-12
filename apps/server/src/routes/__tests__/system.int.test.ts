@@ -1,6 +1,12 @@
-import { API_GENERATION, SystemInfoResponse } from '@kioku/contracts'
+import {
+  API_GENERATION,
+  resolveUpdateChannel,
+  SystemInfoResponse,
+  UpdateCheckPreferenceResponse,
+  UpdateCheckResult,
+} from '@kioku/contracts'
 import { eq } from 'drizzle-orm'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CredentialService } from '../../credential/service'
 import { keyIdOf, keyringOf } from '../../crypto/keyring'
@@ -9,6 +15,7 @@ import { entries } from '../../db/schema'
 import { createLogger } from '../../http/logger'
 import { saveInstanceLocale } from '../../i18n'
 import { EntryService } from '../../memory/service'
+import { createUpdateChecker, loadUpdateCheckPreference } from '../../system/updateCheck'
 import {
   consoleHeaders,
   createOwnerSession,
@@ -146,5 +153,97 @@ describe.skipIf(!testDatabaseUrl)('GET /v1/console/system 系统信息端点', (
       episodes: 0,
       credentials: 0,
     })
+    expect(parsed.updateCheck).toEqual({
+      channel: resolveUpdateChannel(BUILD.version),
+      autoCheckEnabled: true,
+      lastResult: null,
+      stale: true,
+    })
+  })
+
+  it('版本更新检查与自动检测开关持久化：支持手动触发、更新缓存与关闭自动检测', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          tag_name: 'v9.9.9',
+          html_url: 'https://github.com/lonelyman0108/kioku/releases/tag/v9.9.9',
+          published_at: '2026-12-12T08:00:00Z',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    const updateChecker = createUpdateChecker({
+      currentVersion: 'v1.3.0',
+      currentCommit: 'a03fa76e13ee1c64e826f2a6d78cf416d2bc7513',
+      fetchFn: fetchMock,
+    })
+    const app = createTestApp(database, { masterKey: null, updateChecker })
+
+    // 未登录拒绝访问
+    const unauthCheck = await app.request('/v1/console/system/check-update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ force: true }),
+    })
+    expect(unauthCheck.status).toBe(401)
+    const unauthPref = await app.request('/v1/console/settings/update-check', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    })
+    expect(unauthPref.status).toBe(401)
+
+    const { cookie } = await createOwnerSession(database)
+
+    // GET /v1/console/system 不会主动发起外部请求
+    const before = SystemInfoResponse.parse(
+      await (await app.request('/v1/console/system', { headers: consoleHeaders(cookie) })).json(),
+    )
+    expect(before.updateCheck).toEqual({
+      channel: 'stable',
+      autoCheckEnabled: true,
+      lastResult: null,
+      stale: true,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // 触发检查后写入缓存，后续 GET /v1/console/system 直接返回非 stale 结果
+    const checkRes = await app.request('/v1/console/system/check-update', {
+      method: 'POST',
+      headers: { ...consoleHeaders(cookie), 'content-type': 'application/json' },
+      body: JSON.stringify({ force: false }),
+    })
+    expect(checkRes.status).toBe(200)
+    expect(checkRes.headers.get('cache-control')).toBe('no-store')
+    const checkBody = UpdateCheckResult.parse(await checkRes.json())
+    expect(checkBody.channel).toBe('stable')
+    expect(checkBody.status).toBe('update_available')
+    expect(checkBody.latestVersion).toBe('v9.9.9')
+
+    // 关闭自动检测并确认持久化
+    const prefRes = await app.request('/v1/console/settings/update-check', {
+      method: 'PUT',
+      headers: { ...consoleHeaders(cookie), 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    })
+    expect(prefRes.status).toBe(200)
+    expect(prefRes.headers.get('cache-control')).toBe('no-store')
+    expect(UpdateCheckPreferenceResponse.parse(await prefRes.json())).toEqual({
+      autoCheckEnabled: false,
+    })
+
+    const after = SystemInfoResponse.parse(
+      await (await app.request('/v1/console/system', { headers: consoleHeaders(cookie) })).json(),
+    )
+    expect(after.updateCheck.autoCheckEnabled).toBe(false)
+    expect(after.updateCheck.stale).toBe(false)
+    expect(after.updateCheck.lastResult?.latestVersion).toBe('v9.9.9')
+
+    // 未写入库前按 KIOKU_CHECK_UPDATES 环境变量回退，入库后以库内值为准
+    await resetDatabase(database)
+    expect(await loadUpdateCheckPreference(database.db, { KIOKU_CHECK_UPDATES: 'false' })).toBe(
+      false,
+    )
+    expect(await loadUpdateCheckPreference(database.db, {})).toBe(true)
   })
 })

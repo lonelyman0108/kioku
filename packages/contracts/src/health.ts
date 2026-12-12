@@ -34,6 +34,66 @@ export const SystemExtensionInfo = z.object({
 })
 export type SystemExtensionInfo = z.infer<typeof SystemExtensionInfo>
 
+export const UPDATE_CHANNELS = ['stable', 'edge', 'dev'] as const
+export const UpdateChannelSchema = z.enum(UPDATE_CHANNELS)
+export type UpdateChannel = z.infer<typeof UpdateChannelSchema>
+
+export const UPDATE_CHECK_STATUSES = [
+  'up_to_date',
+  'update_available',
+  'ahead',
+  'uncomparable',
+  'error',
+] as const
+export const UpdateCheckStatusSchema = z.enum(UPDATE_CHECK_STATUSES)
+export type UpdateCheckStatus = z.infer<typeof UpdateCheckStatusSchema>
+
+export const UPDATE_CHECK_ERROR_CODES = [
+  'timeout',
+  'rate_limited',
+  'network_error',
+  'invalid_response',
+] as const
+export const UpdateCheckErrorCodeSchema = z.enum(UPDATE_CHECK_ERROR_CODES)
+export type UpdateCheckErrorCode = z.infer<typeof UpdateCheckErrorCodeSchema>
+
+export const UpdateCheckResult = z.object({
+  channel: UpdateChannelSchema,
+  status: UpdateCheckStatusSchema,
+  latestVersion: z.string().nullable(),
+  latestCommit: z.string().nullable(),
+  aheadBy: z.number().int().positive().nullable(),
+  releaseUrl: z.string().nullable(),
+  compareUrl: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  checkedAt: z.string(),
+  errorCode: UpdateCheckErrorCodeSchema.nullable(),
+})
+export type UpdateCheckResult = z.infer<typeof UpdateCheckResult>
+
+export const SystemUpdateCheckState = z.object({
+  channel: UpdateChannelSchema,
+  autoCheckEnabled: z.boolean(),
+  lastResult: UpdateCheckResult.nullable(),
+  stale: z.boolean(),
+})
+export type SystemUpdateCheckState = z.infer<typeof SystemUpdateCheckState>
+
+export const CheckUpdateRequest = z.object({
+  force: z.boolean().optional(),
+})
+export type CheckUpdateRequest = z.infer<typeof CheckUpdateRequest>
+
+export const UpdateCheckPreferenceRequest = z.object({
+  enabled: z.boolean(),
+})
+export type UpdateCheckPreferenceRequest = z.infer<typeof UpdateCheckPreferenceRequest>
+
+export const UpdateCheckPreferenceResponse = z.object({
+  autoCheckEnabled: z.boolean(),
+})
+export type UpdateCheckPreferenceResponse = z.infer<typeof UpdateCheckPreferenceResponse>
+
 export const SystemInfoResponse = z.object({
   build: z.object({
     version: z.string(),
@@ -61,6 +121,7 @@ export const SystemInfoResponse = z.object({
     episodes: z.number().int().nonnegative(),
     credentials: z.number().int().nonnegative(),
   }),
+  updateCheck: SystemUpdateCheckState,
 })
 export type SystemInfoResponse = z.infer<typeof SystemInfoResponse>
 
@@ -229,6 +290,96 @@ export function formatByteSize(bytes: number): string {
 
 export function extensionDisplayName(name: string): string {
   return name === 'vector' ? 'pgvector' : name
+}
+
+export function resolveUpdateChannel(version: string): UpdateChannel {
+  const display = parseVersionDisplay(version)
+  if (display.nonReleaseTag === 'edge') return 'edge'
+  if (display.nonReleaseTag === 'dev' || display.nonReleaseTag === 'dirty') return 'dev'
+  return parseSemver(display.primary) ? 'stable' : 'dev'
+}
+
+interface ParsedSemver {
+  major: number
+  minor: number
+  patch: number
+  prerelease: readonly string[]
+}
+
+const STRICT_SEMVER =
+  /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+const DIGITS_ONLY = /^\d+$/
+
+export function parseSemver(version: string): ParsedSemver | null {
+  const m = STRICT_SEMVER.exec(version.trim())
+  if (!m) return null
+  const major = Number(m[1])
+  const minor = Number(m[2])
+  const patch = Number(m[3])
+  if (
+    !Number.isSafeInteger(major) ||
+    !Number.isSafeInteger(minor) ||
+    !Number.isSafeInteger(patch)
+  ) {
+    return null
+  }
+  const prerelease = m[4] ? m[4].split('.') : []
+  return { major, minor, patch, prerelease }
+}
+
+export function compareSemver(a: ParsedSemver, b: ParsedSemver): -1 | 0 | 1 {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0
+  if (a.prerelease.length === 0) return 1
+  if (b.prerelease.length === 0) return -1
+  const len = Math.max(a.prerelease.length, b.prerelease.length)
+  for (let i = 0; i < len; i++) {
+    const left = a.prerelease[i]
+    const right = b.prerelease[i]
+    if (left === undefined) return -1
+    if (right === undefined) return 1
+    if (left === right) continue
+    const leftNum = DIGITS_ONLY.test(left)
+    const rightNum = DIGITS_ONLY.test(right)
+    if (leftNum && rightNum) {
+      const leftBig = BigInt(left)
+      const rightBig = BigInt(right)
+      if (leftBig !== rightBig) return leftBig < rightBig ? -1 : 1
+      continue
+    }
+    if (leftNum !== rightNum) return leftNum ? -1 : 1
+    return left < right ? -1 : 1
+  }
+  return 0
+}
+
+export function compareStableVersion(
+  currentVersion: string,
+  latestReleaseVersion: string,
+): Exclude<UpdateCheckStatus, 'error'> {
+  const latest = parseSemver(latestReleaseVersion)
+  if (!latest) return 'uncomparable'
+  const display = parseVersionDisplay(currentVersion)
+  const current = parseSemver(display.primary)
+  if (!current) return 'uncomparable'
+  const cmp = compareSemver(current, latest)
+  if (cmp < 0) return 'update_available'
+  if (cmp > 0) return 'ahead'
+  // git describe 带 ahead > 0 表示当前提交领先该正式版标签
+  if (display.aheadCount !== null && display.aheadCount > 0) return 'ahead'
+  return 'up_to_date'
+}
+
+export function commitsMatch(
+  currentCommit: string | null | undefined,
+  remoteCommit: string,
+): boolean {
+  const cur = normalizeCommit(currentCommit)
+  const rem = normalizeCommit(remoteCommit)
+  if (!cur || !rem) return false
+  return cur === rem || cur.startsWith(rem) || rem.startsWith(cur)
 }
 
 export function formatBuildInfoText(

@@ -201,6 +201,12 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
         episodes: 8,
         credentials: 12,
       },
+      updateCheck: {
+        channel: 'dev',
+        autoCheckEnabled: true,
+        lastResult: null,
+        stale: true,
+      },
     }
     qc.setQueryData(ME_KEY, {
       accountId: 'acc-1',
@@ -223,11 +229,16 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
 
     expect(html).toContain('关于')
     expect(html).toContain('查看服务版本、运行环境、数据规模与开源信息。')
+    expect(html).toContain('检查更新')
     expect(html).toContain('复制诊断信息')
     expect(html).toContain('v1.3.0')
     expect(html).toContain('dev · +5')
     expect(html).toContain('b6ea3e6')
     expect(html).toContain(`API v${API_GENERATION}`)
+    expect(html).toContain('开发构建')
+    expect(html).toContain('不自动检查更新')
+    expect(html).toContain('仅对正式版与 Edge 构建生效')
+    expect(html).toContain('自动检测')
     expect(html).toContain('Node.js v22.14.0')
     expect(html).toContain('PostgreSQL 16.8')
     expect(html).toContain('pgvector 0.8.0')
@@ -245,5 +256,87 @@ describe('顶栏账号菜单与构建版本展示纯逻辑', () => {
     const diagText = formatDiagnosticInfoText(sysInfo, 'zh-CN')
     expect(diagText).toContain('PostgreSQL 16.8')
     expect(diagText).toContain('3b4c5d6e7f8a9b0c')
+
+    // Edge 通道有新构建时渲染短提交、新提交计数与对比链接
+    const edgeQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const edgeSysInfo: SystemInfoResponse = {
+      ...sysInfo,
+      build: {
+        version: 'edge',
+        commit: '5a9c382000000000000000000000000000000001',
+        builtAt: '2026-12-10T10:00:00.000Z',
+        api: API_GENERATION,
+      },
+      updateCheck: {
+        channel: 'edge',
+        autoCheckEnabled: true,
+        lastResult: {
+          channel: 'edge',
+          status: 'update_available',
+          latestVersion: 'edge',
+          latestCommit: 'a03fa76e13ee1c64e826f2a6d78cf416d2bc7513',
+          aheadBy: 3,
+          releaseUrl: 'https://github.com/lonelyman0108/kioku/releases/tag/edge',
+          compareUrl: 'https://github.com/lonelyman0108/kioku/compare/5a9c382...a03fa76',
+          publishedAt: '2026-12-12T03:45:57.000Z',
+          checkedAt: '2026-12-12T05:00:00.000Z',
+          errorCode: null,
+        },
+        stale: false,
+      },
+    }
+    edgeQc.setQueryData(ME_KEY, {
+      accountId: 'acc-1',
+      username: 'owner',
+      displayName: 'Owner',
+      locale: 'zh-CN',
+      hasMasterKey: true,
+      hasEmbeddingModel: false,
+      hasChatModel: false,
+      modelOnboardingPending: false,
+      version: 'edge',
+      commit: edgeSysInfo.build.commit,
+      builtAt: edgeSysInfo.build.builtAt,
+    })
+    edgeQc.setQueryData(SYSTEM_INFO_KEY, edgeSysInfo)
+
+    const edgeApp = createSSRApp({ render: () => h(AboutSettings) })
+    edgeApp.use(VueQueryPlugin, { queryClient: edgeQc })
+    const edgeHtml = await renderToString(edgeApp)
+    expect(edgeHtml).toContain('发现新构建 a03fa76')
+    expect(edgeHtml).toContain('3 个新提交')
+    expect(edgeHtml).toContain('查看变更对比')
+    expect(edgeHtml).toContain('https://github.com/lonelyman0108/kioku/compare/5a9c382...a03fa76')
+
+    // 开发构建手动检查后同时展示最新正式版与最新 Edge 提交参考
+    const devCheckedQc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    devCheckedQc.setQueryData(ME_KEY, qc.getQueryData(ME_KEY))
+    devCheckedQc.setQueryData(SYSTEM_INFO_KEY, {
+      ...sysInfo,
+      updateCheck: {
+        channel: 'dev',
+        autoCheckEnabled: true,
+        lastResult: {
+          channel: 'dev',
+          status: 'ahead',
+          latestVersion: 'v1.3.0',
+          latestCommit: 'a03fa76e13ee1c64e826f2a6d78cf416d2bc7513',
+          aheadBy: null,
+          releaseUrl: 'https://github.com/lonelyman0108/kioku/releases/tag/v1.3.0',
+          compareUrl: null,
+          publishedAt: '2026-12-10T08:29:25.000Z',
+          checkedAt: '2026-12-12T05:00:00.000Z',
+          errorCode: null,
+        },
+        stale: false,
+      },
+    } satisfies SystemInfoResponse)
+    const devCheckedApp = createSSRApp({ render: () => h(AboutSettings) })
+    devCheckedApp.use(VueQueryPlugin, { queryClient: devCheckedQc })
+    const devCheckedHtml = await renderToString(devCheckedApp)
+    expect(devCheckedHtml).toContain('最新正式版')
+    expect(devCheckedHtml).toContain('v1.3.0')
+    expect(devCheckedHtml).toContain('最新 Edge')
+    expect(devCheckedHtml).toContain('a03fa76')
   })
 })
