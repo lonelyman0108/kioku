@@ -308,11 +308,12 @@ defineExpose({ focus: focusInput })
 }
 .lfb-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: 30px;
-  padding: 0 10px;
+  padding: 2px 10px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-bg-muted);
   font-size: 12px;
@@ -323,13 +324,17 @@ defineExpose({ focus: focusInput })
   align-items: center;
   gap: 8px;
   min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 112px;
 }
 .lfb-meta-right {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
 }
 .lfb-rail-toggle {
   display: none;
