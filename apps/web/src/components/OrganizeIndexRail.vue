@@ -684,7 +684,7 @@ function openFailureDetails() {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 0 4px;
+  padding: 0;
 }
 .rail-action-group-title {
   margin-top: 4px;
@@ -709,7 +709,7 @@ function openFailureDetails() {
 }
 .pending-chip {
   min-height: auto;
-  padding: 0 5px;
+  padding: 0 4px;
   font-weight: 600;
   line-height: 1.3;
 }
