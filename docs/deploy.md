@@ -108,8 +108,8 @@ Models are optional—Kioku runs its core memory and managed credential workflow
 |---|---|---|---|
 | No Models | None (fully offline) | Enable anytime without data loss | Minimal setup, MCP-driven memory & credentials |
 | Embedding Only | 1024-dim embedding endpoint | Automatically backfills existing memories | Low-cost semantic & cross-lingual recall |
-| Chat Only | OpenAI-compatible chat endpoint | Prior turns are not buffered or backfilled | Automatic summaries & organization without vector infra |
-| Embedding + Chat | 1 embedding + 1 chat (`fast` inherits) | Auto-indexes & turns on 24h Standard sweep | Full automated memory maintenance loop |
+| Chat Only | OpenAI-compatible chat endpoint | Auto-enables 24h Standard sweep on first enable (unless edited); prior turns are not backfilled | Automatic summaries & organization without vector infra |
+| Embedding + Chat | 1 embedding + 1 chat (`fast` inherits) | Auto-indexes & turns on 24h Standard sweep (unless edited); prior turns are not backfilled | Full automated memory maintenance loop |
 
 - **Embedding model:** Fixed at 1024 dimensions; the connectivity test verifies both endpoint reachability and vector dimension. Enabling, changing, or disabling the embedding model clears vectors from any previous model and runs background backfill automatically for existing memories (manual backfill is also available).
 - **Chat & organization models:** Supports dedicated `fast` (session summary extraction and lightweight tasks, inheriting `organize` by default) and `organize` (background/on-demand sweeps: `standard`, `tidy`, `cross_memory`) bindings, with per-binding `reasoningEffort` (`default` omits the parameter). Scheduled organization intervals range from 1 to 720 hours (defaults: Standard 24h, Tidy 72h, Cross-Memory 168h; enabling a chat model for the first time automatically turns on Standard every 24h unless schedules were configured manually).

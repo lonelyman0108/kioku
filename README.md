@@ -49,7 +49,7 @@ Kioku does not require an embedding or chat model. Core memory and managed crede
 | Deterministic hygiene sweep (broken links & cleanup) | ● | ● | ● | ● |
 | Managed credentials & CLI injection | ● | ● | ● | ● |
 | Hybrid semantic & cross-lingual recall | — | ● | — | ● |
-| Quick capture archiving | ◐ Manual | ◐ Semantic match | ● Smart draft | ● Smart draft |
+| Quick capture archiving | ◐ Manual | ◐ Semantic match | ◐ Full-text + draft | ● Smart draft |
 | Automatic session summaries | — | — | ● | ● |
 | Tidy & refine (single and batch) | — | — | ● | ● |
 | Standard incremental organization | — | — | ◐ Full-text neighbors | ● |
