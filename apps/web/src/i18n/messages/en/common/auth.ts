@@ -214,6 +214,8 @@ export const enCommonAuthMessages = {
     'Model configuration saved; incremental organize enabled automatically',
   'auth.onboarding.skipImpactNotice':
     'If skipped, startup loading, full-text search, manual editing, and managed credentials still work. Session summaries will not be recorded retroactively, and organization and semantic search stay off; adding an embedding model later automatically indexes existing memories.',
+  'auth.onboarding.skipImpactNoticeNoCreds':
+    'If skipped, startup loading, full-text search, and manual editing still work. Session summaries will not be recorded retroactively, and organization and semantic search stay off; adding an embedding model later automatically indexes existing memories.',
 
   'auth.authorize.title': 'Browser Authorization',
   'auth.authorize.codeIntro':

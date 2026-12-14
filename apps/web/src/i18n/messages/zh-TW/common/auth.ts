@@ -205,6 +205,8 @@ export const zhTWCommonAuthMessages = {
   'auth.onboarding.savedWithAutoOrganize': '模型設定已儲存，已自動開啟增量整理',
   'auth.onboarding.skipImpactNotice':
     '略過後常駐載入、全文檢索、手動讀寫與託管憑證仍可用；工作階段摘要不會記錄且無法追補，整理與語意檢索保持未啟用，補配嵌入模型後將自動為既有記憶建立索引。',
+  'auth.onboarding.skipImpactNoticeNoCreds':
+    '略過後常駐載入、全文檢索與手動讀寫仍可用；工作階段摘要不會記錄且無法追補，整理與語意檢索保持未啟用，補配嵌入模型後將自動為既有記憶建立索引。',
 
   'auth.authorize.title': '瀏覽器授權',
   'auth.authorize.codeIntro': '輸入命令列顯示的 8 位確認碼，以簽發對應的存取金鑰。',

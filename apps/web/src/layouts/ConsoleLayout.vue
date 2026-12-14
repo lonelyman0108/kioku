@@ -280,7 +280,9 @@ interface NavItem {
   count?: number | undefined
 }
 
-const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
+const credentialsEnabled = computed(
+  () => me.data.value !== null && (me.data.value?.features?.credentials ?? true),
+)
 
 const navItems = computed<NavItem[]>(() => [
   {

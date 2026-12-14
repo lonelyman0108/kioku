@@ -15,6 +15,7 @@ import { ME_KEY } from '../composables/useSession'
 import { setLocalePreference, syncLocaleFromStorage } from '../i18n'
 import { buildKeyFilterOptions, createDefaultKeyFilter, pruneStaleKeyFilter } from '../keyFilters'
 import CredentialsPage from '../pages/CredentialsPage.vue'
+import ModelOnboardingPage from '../pages/ModelOnboardingPage.vue'
 import SetupPage from '../pages/SetupPage.vue'
 
 function makeMe(credentialsEnabled: boolean): Me {
@@ -101,12 +102,14 @@ describe('系统功能开关与托管凭据停用联动', () => {
       storedCredentialCount: 2,
     })
 
+    let cancelSpy: ReturnType<typeof vi.spyOn> | null = null
     const { html, qc } = await renderWithQuery(
       FeaturesSettings,
       {},
       {
         me: makeMe(true),
         seed: (client) => {
+          cancelSpy = vi.spyOn(client, 'cancelQueries')
           client.setQueryData(['features-settings'], {
             features: { credentials: true },
             storedCredentialCount: 2,
@@ -121,6 +124,8 @@ describe('系统功能开关与托管凭据停用联动', () => {
     )
 
     expect(updateSpy).toHaveBeenCalledWith({ credentials: false })
+    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ['features-settings'] })
+    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ME_KEY })
     expect(qc.getQueryData<Me>(ME_KEY)?.features).toEqual({ credentials: false })
     expect(qc.getQueryData(['credentials'])).toBeUndefined()
     expect(html).toContain('休眠状态')
@@ -133,17 +138,19 @@ describe('系统功能开关与托管凭据停用联动', () => {
     const keysSpy = vi.spyOn(api, 'keys')
 
     for (const path of ['/credentials', '/credentials?new=1', '/credentials?view=logs']) {
-      const { html } = await renderWithQuery(
-        CredentialsPage,
-        {},
-        {
-          path,
-          me: makeMe(false),
-        },
-      )
-      expect(html).toContain('托管凭据已停用')
-      expect(html).toContain('/settings/features')
-      expect(html).not.toContain('CredentialWorkbench')
+      for (const me of [makeMe(false), null] as const) {
+        const { html } = await renderWithQuery(
+          CredentialsPage,
+          {},
+          {
+            path,
+            me,
+          },
+        )
+        expect(html).toContain('托管凭据已停用')
+        expect(html).toContain('/settings/features')
+        expect(html).not.toContain('CredentialWorkbench')
+      }
     }
     expect(credSpy).not.toHaveBeenCalled()
     expect(keysSpy).not.toHaveBeenCalled()
@@ -302,5 +309,14 @@ describe('系统功能开关与托管凭据停用联动', () => {
     )
     expect(html).toContain('is-two')
     expect(html).not.toContain('记忆与加密凭据')
+    expect(html).not.toContain('托管凭据')
+
+    const { html: onboardingHtml } = await renderWithQuery(
+      ModelOnboardingPage,
+      {},
+      { path: '/onboarding', me: makeMe(false) },
+    )
+    expect(onboardingHtml).toContain('常驻加载、全文检索与手动读写仍可用')
+    expect(onboardingHtml).not.toContain('托管凭据')
   })
 })

@@ -14,7 +14,7 @@
 | 2 · 管理界面与初始化引导 | 8/8 | 已完成 | 超限文件前置拆分、`/setup` 系统功能分组、设置「接入 › 系统功能」、`⌘K` 与全部关联页去噪及缓存清理、三语词典与前端单测全绿 |
 | 3 · Kioku 全量门禁与预览走查 | 3/3 | 已完成 | `scripts/check.sh` 全绿，真实构建产物下核心交互与深浅色走查通过 |
 | 4 · `kioku-plugins` CLI 与缓存自愈适配 | 5/5 | 已完成 | CLI 解析 `whoami.features`、TUI/status/doctor/handshake 展示、`cred set` 探 `whoami` 早失败、`openclaw`/`omp` 缓存自愈、`scripts/check.sh` 全绿与双仓联调通过 |
-| 5 · 文档同步、审查与收尾归档 | 1/4 | 进行中 | `docs/design.md` / `AGENTS.md` 同步、双仓 PR（先 `kioku` 后 `kioku-plugins`）经 CI 与代码审查合并、本计划归档 |
+| 5 · 文档同步、审查与收尾归档 | 3/4 | 进行中 | `docs/design.md` / `AGENTS.md` 同步、双仓 PR（先 `kioku` 后 `kioku-plugins`）经 CI 与代码审查待合入、合入后归档本计划 |
 
 ## 决策摘要
 
@@ -161,10 +161,10 @@
 
 - [x] **5.1 同步项目文档**
   - 文件：[docs/design.md](/Users/lm/Documents/code/kioku/docs/design.md)、[AGENTS.md](/Users/lm/Documents/code/kioku/AGENTS.md)（`settings.features` 键、设置 3 组 10 项、20 个高危审计动作、`whoami` 字段与关闭态行为）及必要的 README / 插件说明。
-- [ ] **5.2 `kioku` 开 PR、CI 绿灯后执行代码审查并修复问题**
-  - 使用 `scripts/pr.sh --no-merge` 开 PR，等 CI 通过后做完整代码审查，修复确认问题并复验（优先合发 `kioku`）。
-- [ ] **5.3 `kioku-plugins` 开 PR、CI 绿灯后执行代码审查并修复问题**
-  - 使用 `scripts/pr.sh --no-merge` 开 PR，审查通过后待合入。
+- [x] **5.2 `kioku` 开 PR、CI 绿灯后执行代码审查并修复问题**
+  - PR：[lonelyman0108/kioku#322](https://github.com/lonelyman0108/kioku/pull/322)（`scripts/pr.sh --no-merge`）；CI 全绿后完成独立代码审查并修复退出登录态查询短路、`FeaturesSettings` `cancelQueries`、`import/apply` 事务内复核与 5 处停用态残留文案。
+- [x] **5.3 `kioku-plugins` 开 PR、CI 绿灯后执行代码审查并修复问题**
+  - PR：[lonelyman0108/kioku-plugins#76](https://github.com/lonelyman0108/kioku-plugins/pull/76)（`scripts/pr.sh --no-merge`）；CI 全绿（含 Windows 与 10 路 E2E）后完成独立代码审查并修复 `omp` 切语失败保活、`openclaw` 退避窗与旧闭包短路、`status` 半失败回退。
 - [ ] **5.4 合并后归档本计划文档**
   - 在本文件顶部补充归档说明，`git mv` 移至 `docs/archive/plans/2026-12-14-system-features-credentials-toggle.md` 并在 [docs/archive/README.md](../archive/README.md) 登记索引。
 
@@ -177,6 +177,7 @@
 | 2026-12-14 | 阶段 2 前端验证 | `pnpm --filter @kioku/web build` + `typecheck` + `test`（53 文件 / 371 用例含 `copyRules` / `i18n` / `securityGuards` / `tokens`）+ `file-size.sh` | 全部通过 |
 | 2026-12-14 | 阶段 3 完整门禁与构建冒烟 | `KIOKU_TEST_DATABASE_URL=... scripts/check.sh` + 真实构建产物 `apps/server/dist/index.mjs` + `apps/web/dist` 冒烟（`/v1/health` 零泄露、`/v1/setup` 停用、`403 credentials_disabled`、热切恢复） | 全部通过 |
 | 2026-12-14 | 阶段 4 插件门禁与双仓联调 | `kioku-plugins` `scripts/check.sh`（CLI 33 文件 471 用例、`openclaw` 29、`omp` 28、全部插件与 `hermes` pytest 43/43）+ 构建产物双仓端到端联调（`status`/`doctor`/`cred`/`run` 停用与热切恢复） | 全部通过 |
+| 2026-12-14 | 阶段 5 独立代码审查与修复复验 | 独立审查 `kioku#322` 与 `kioku-plugins#76`（0 个 P0，修复 3 个 P1 与 4 个 P2），双仓全量 `scripts/check.sh` 复跑并推送复验 CI | 全部通过 |
 
 ## 阻塞项
 

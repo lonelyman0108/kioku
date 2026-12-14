@@ -27,7 +27,7 @@ export function useSession() {
   return { me }
 }
 
-// 供任意组件安全读取托管凭据模块开关（独立 SSR 单测未挂载 VueQueryPlugin 时默认视为启用）
+// 供任意组件安全读取托管凭据模块开关（独立 SSR 单测未挂载 VueQueryPlugin 时默认视为启用；明确退出登录态 me === null 时收敛为 false）
 export function useCredentialsEnabled() {
   try {
     useQueryClient()
@@ -35,5 +35,9 @@ export function useCredentialsEnabled() {
     return computed(() => true)
   }
   const { me } = useSession()
-  return computed(() => me.data.value?.features?.credentials ?? true)
+  return computed(() => {
+    const data = me.data.value
+    if (data === null) return false
+    return data?.features?.credentials ?? true
+  })
 }

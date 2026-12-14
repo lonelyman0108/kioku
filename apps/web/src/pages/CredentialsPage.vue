@@ -52,22 +52,25 @@ const { me } = useSession()
 const viewport = useViewport()
 
 const hasMasterKey = computed(() => me.data.value?.hasMasterKey ?? true)
-const credentialsEnabled = computed(() => me.data.value?.features?.credentials ?? true)
+const credentialsEnabled = computed(
+  () => me.data.value !== null && (me.data.value?.features?.credentials ?? true),
+)
+const credentialsQueriesEnabled = computed(() => Boolean(me.data.value) && credentialsEnabled.value)
 const isPhone = computed(() => viewport.value.width < 768)
 const compactRail = computed(() => viewport.value.width < 1280)
 
-// 凭据列表与访问密钥列表仅查询元数据，绝不含明文；模块停用时完整短路
+// 凭据列表与访问密钥列表仅查询元数据，绝不含明文；模块停用或退出登录态完整短路
 const credentialsQuery = useQuery({
   queryKey: ['credentials'] as const,
   queryFn: () => api.credentials(),
-  enabled: credentialsEnabled,
+  enabled: credentialsQueriesEnabled,
 })
 const items = computed(() => credentialsQuery.data.value?.items ?? [])
 
 const apiKeysQuery = useQuery({
   queryKey: ['api-keys'] as const,
   queryFn: () => api.keys(),
-  enabled: credentialsEnabled,
+  enabled: credentialsQueriesEnabled,
   staleTime: 30_000,
 })
 const apiKeys = computed(() => apiKeysQuery.data.value?.items ?? [])
@@ -136,7 +139,7 @@ const routeNewFlag = computed(() => {
 const logApiKeysQuery = useQuery({
   queryKey: ['api-keys', 'with-revoked'] as const,
   queryFn: () => api.keys({ includeRevoked: true }),
-  enabled: computed(() => credentialsEnabled.value && activeView.value === 'logs'),
+  enabled: computed(() => credentialsQueriesEnabled.value && activeView.value === 'logs'),
   staleTime: 30_000,
 })
 const logApiKeys = computed(() => logApiKeysQuery.data.value?.items ?? apiKeys.value)

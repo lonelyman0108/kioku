@@ -533,7 +533,7 @@ const previewSummaryStats = computed(() => {
 <template>
   <SettingsPaneShell :title="tt('title')" stack-class="gap-7">
     <template #status>
-      <span>{{ tt('status') }}</span>
+      <span>{{ tt(credentialsEnabled ? 'status' : 'statusNoCreds') }}</span>
     </template>
 
     <template v-if="preview" #actions>

@@ -203,6 +203,8 @@ export const zhCNCommonAuthMessages = {
   'auth.onboarding.savedWithAutoOrganize': '模型配置已保存，已自动开启增量整理',
   'auth.onboarding.skipImpactNotice':
     '跳过后常驻加载、全文检索、手动读写与托管凭据仍可用；会话摘要不会记录且无法追补，整理与语义检索保持未启用，补配嵌入模型后将自动为既有记忆建立索引。',
+  'auth.onboarding.skipImpactNoticeNoCreds':
+    '跳过后常驻加载、全文检索与手动读写仍可用；会话摘要不会记录且无法追补，整理与语义检索保持未启用，补配嵌入模型后将自动为既有记忆建立索引。',
 
   'auth.authorize.title': '浏览器授权',
   'auth.authorize.codeIntro': '输入命令行显示的 8 位确认码，以签发对应的访问密钥。',

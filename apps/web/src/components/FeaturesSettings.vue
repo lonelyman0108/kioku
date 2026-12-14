@@ -82,6 +82,10 @@ async function toggleCredentials(next: boolean) {
   saveError.value = null
   try {
     const saved = await api.updateFeaturesSettings({ credentials: next })
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: FEATURES_SETTINGS_KEY }),
+      queryClient.cancelQueries({ queryKey: ME_KEY }),
+    ])
     queryClient.setQueryData(FEATURES_SETTINGS_KEY, saved)
     queryClient.setQueryData<Me | null>(ME_KEY, (prev) =>
       prev ? { ...prev, features: saved.features } : prev,

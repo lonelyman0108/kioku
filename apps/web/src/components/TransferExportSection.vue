@@ -95,7 +95,12 @@ const exportModeCards = computed(() => {
     disabled,
   })
   return [
-    m('json', 'modeJsonTitle', 'modeJsonDesc', icons.download),
+    m(
+      'json',
+      'modeJsonTitle',
+      props.credentialsEnabled ? 'modeJsonDesc' : 'modeJsonDescNoCreds',
+      icons.download,
+    ),
     ...(props.credentialsEnabled
       ? [
           m(
@@ -165,7 +170,7 @@ async function runExport() {
 <template>
   <section class="k-section">
     <SectionHeading :title="tt('exportSection')" :icon="icons.fileDown" :level="2" />
-    <p class="section-lead">{{ tt('exportLead') }}</p>
+    <p class="section-lead">{{ tt(credentialsEnabled ? 'exportLead' : 'exportLeadNoCreds') }}</p>
 
     <div
       class="export-mode-grid"
