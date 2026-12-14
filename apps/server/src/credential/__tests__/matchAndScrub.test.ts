@@ -490,6 +490,16 @@ describe('凭据匹配排序引擎、单一权限源、限频与 turn_buffer 回
         t0 + 1_000,
       ),
     ).toBe(`${SECRET_PATTERN_REPLACEMENT}\nConnectionRefusedErrorNextLine`)
+
+    // 多层嵌套子串 LRU 在双指针归并下严格遵循长串优先且完整覆盖全部重复出现
+    resetSecretScrubberForTest()
+    const basePart = 'NestSec99'
+    const midPart = `mid-${basePart}-end`
+    const fullPart = `full-${midPart}-tail`
+    recordScrubSecrets([basePart, midPart, fullPart], t0)
+    expect(scrubTurnText(`${basePart} | ${fullPart} | ${midPart} | ${basePart}`, t0 + 1_000)).toBe(
+      `${SCRUB_REPLACEMENT} | ${SCRUB_REPLACEMENT} | ${SCRUB_REPLACEMENT} | ${SCRUB_REPLACEMENT}`,
+    )
   })
 
   it('prepareEmbeddingQuery 先剥离托管凭据与高置信密钥再截断，且不改动普通查询', () => {

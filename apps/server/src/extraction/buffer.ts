@@ -132,7 +132,7 @@ export async function bufferTurn(
     }
 
     const recalledShortIds = peekPendingRecalledShortIds(recallTarget)
-    // turnHash 按原文计算以保持重启去重一致；入库文本则先回洗已知凭据明文，再对高置信密钥模式做确定性脱敏
+    // turnHash 按原文计算以保持重启去重一致；入库文本则并行回洗托管凭据明文与高置信密钥模式
     const scrubbedUser = scrubAutoCaptureText(input.user)
     const scrubbedReply = scrubAutoCaptureText(input.reply)
     await tx.insert(turnBuffer).values({

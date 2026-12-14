@@ -180,6 +180,25 @@ export function recordScrubSecrets(
   }
 }
 
+// 归并两个按 start 升序的非重叠区间表，保证单次 secret 扫描与合并整体为线性 O(M)
+function mergeSortedSpans(a: RedactSpan[], b: RedactSpan[]): RedactSpan[] {
+  if (!a.length) return b
+  if (!b.length) return a
+  const out: RedactSpan[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (a[i]!.start <= b[j]!.start) {
+      out.push(a[i++]!)
+    } else {
+      out.push(b[j++]!)
+    }
+  }
+  while (i < a.length) out.push(a[i++]!)
+  while (j < b.length) out.push(b[j++]!)
+  return out
+}
+
 // 在原始文本上按长串优先收集不重叠的托管凭据命中区间，避免改写文本干扰高置信模式/PEM 边界识别
 function collectLruSpans(text: string, nowMs: number = Date.now()): RedactSpan[] {
   if (!text || secretCache.size === 0) return []
@@ -194,26 +213,28 @@ function collectLruSpans(text: string, nowMs: number = Date.now()): RedactSpan[]
   if (!active.length) return []
   active.sort((a, b) => b.length - a.length)
 
-  const taken: RedactSpan[] = []
+  let taken: RedactSpan[] = []
   for (const secret of active) {
     let pos = text.indexOf(secret)
+    if (pos === -1) continue
+    const added: RedactSpan[] = []
+    let idx = 0
     while (pos !== -1) {
       const end = pos + secret.length
-      let overlapEnd = -1
-      for (const span of taken) {
-        if (span.start < end && pos < span.end) {
-          if (span.end > overlapEnd) overlapEnd = span.end
-        }
+      while (idx < taken.length && taken[idx]!.end <= pos) {
+        idx += 1
       }
-      if (overlapEnd === -1) {
-        taken.push({ start: pos, end, kind: 'credential' })
-        pos = text.indexOf(secret, end)
+      if (idx < taken.length && taken[idx]!.start < end) {
+        pos = text.indexOf(secret, Math.max(pos + 1, taken[idx]!.end))
       } else {
-        pos = text.indexOf(secret, Math.max(pos + 1, overlapEnd))
+        added.push({ start: pos, end, kind: 'credential' })
+        pos = text.indexOf(secret, end)
       }
     }
+    if (added.length) {
+      taken = mergeSortedSpans(taken, added)
+    }
   }
-  taken.sort((a, b) => a.start - b.start)
   return taken
 }
 
@@ -310,7 +331,10 @@ function collectPatternSpans(text: string): RedactSpan[] {
 function mergeRedactSpans(lruSpans: RedactSpan[], patternSpans: RedactSpan[]): RedactSpan[] {
   if (!lruSpans.length && !patternSpans.length) return []
   const all = [...lruSpans, ...patternSpans].sort(
-    (a, b) => a.start - b.start || b.end - a.end || (a.kind === 'credential' ? -1 : 1),
+    (a, b) =>
+      a.start - b.start ||
+      b.end - a.end ||
+      (a.kind === b.kind ? 0 : a.kind === 'credential' ? -1 : 1),
   )
   const merged: RedactSpan[] = []
   for (const item of all) {

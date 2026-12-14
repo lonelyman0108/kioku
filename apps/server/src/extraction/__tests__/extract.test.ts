@@ -877,6 +877,24 @@ describe('buildEpisodeMessages 与 evaluateEpisodeResponse 细节边界', () => 
         expect(evaluatedClip.data.directives).toEqual([])
       }
 
+      // 控制字符夹带密钥或纯控制字符标题同样被规整过滤并回退有效标题
+      const withCtrl = evaluateEpisodeResponse(
+        JSON.stringify({
+          title: '\u0007',
+          summary: '有效摘要正文用于标题回退。',
+          facts: [`\u0007${rawOpenAiKey}`],
+          directives: [`\u0007${laterSavedSecret}\u0007`],
+        }),
+        'zh-CN',
+        { scrubSecrets: true },
+      )
+      expect(withCtrl.status).toBe('summary')
+      if (withCtrl.status === 'summary') {
+        expect(withCtrl.data.title).toBe('有效摘要正文用于标题回退。')
+        expect(withCtrl.data.facts).toEqual([])
+        expect(withCtrl.data.directives).toEqual([])
+      }
+
       // 纯占位符单轮桶由 isTrivialSingleTurnBucket 前置跳过，避免无产出快速模型调用
       expect(
         isTrivialSingleTurnBucket([

@@ -300,7 +300,8 @@ function cleanUsedShortIds(raw: unknown): string[] {
   return out
 }
 
-export const REDACTED_ONLY_SIGNAL_RE = /^(?:\[REDACTED_(?:CREDENTIAL|SECRET)\]|[\s\p{P}\p{S}])+$/u
+export const REDACTED_ONLY_SIGNAL_RE =
+  /^(?:\[REDACTED_(?:CREDENTIAL|SECRET)\]|[\s\p{P}\p{S}\p{Cc}])+$/u
 
 export function isRedactedOnlyText(text: string): boolean {
   const trimmed = text.trim()
@@ -317,10 +318,11 @@ export function cleanEpisodeSignalList(
   const out: string[] = []
   for (const item of raw) {
     if (typeof item !== 'string') continue
-    // 先对未截断原文完成脱敏并过滤纯占位符项，避免跨长度边界截断导致 JWT/URI/LRU 漏洗或占位符截半逃逸
+    // 先对未截断原文完成脱敏并剔除控制字符后再过滤纯占位符项，避免跨边界截断或控制字符导致漏洗/逃逸
     const prepared = scrub ? scrubAutoCaptureText(item) : item
-    if (scrub && isRedactedOnlyText(prepared)) continue
-    const clean = clipChars(oneLine(prepared), EPISODE_SIGNAL_ITEM_MAX_CHARS).trim()
+    const normalized = oneLine(prepared)
+    if (!normalized || (scrub && isRedactedOnlyText(normalized))) continue
+    const clean = clipChars(normalized, EPISODE_SIGNAL_ITEM_MAX_CHARS).trim()
     const key = clean.toLowerCase()
     if (!clean || seen.has(key)) continue
     seen.add(key)
@@ -376,9 +378,10 @@ export function evaluateEpisodeResponse(
   }
   const rawTitle =
     typeof rec.title === 'string' ? (scrub ? scrubAutoCaptureText(rec.title) : rec.title) : ''
-  const filteredTitle = scrub && isRedactedOnlyText(rawTitle) ? '' : rawTitle.trim()
+  const normalizedTitle = inlineText(rawTitle)
+  const filteredTitle = scrub && isRedactedOnlyText(normalizedTitle) ? '' : normalizedTitle
   const title = filteredTitle
-    ? clipChars(inlineText(filteredTitle), ENTRY_TITLE_MAX)
+    ? clipChars(filteredTitle, ENTRY_TITLE_MAX)
     : clipChars(inlineText(summary), 48)
   return {
     status: 'summary',
