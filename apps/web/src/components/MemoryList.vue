@@ -764,21 +764,6 @@ defineExpose({ filterOpen, sortOpen, exitBatchMode, displayItems })
   height: 100%;
   background: var(--ui-bg);
 }
-.list-pane :deep(.lfb-meta-row) {
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding-block: 3px;
-}
-.list-pane :deep(.lfb-meta-left) {
-  min-width: 0;
-  flex: 1 1 112px;
-}
-.list-pane :deep(.lfb-meta-right) {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 100%;
-  margin-left: auto;
-}
 .pinned-overcap-wrap {
   flex: none;
   padding: 6px 10px;
