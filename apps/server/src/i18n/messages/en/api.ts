@@ -284,10 +284,6 @@ export const enApiMessages = {
   'actor.agentWithoutName': 'Agent · {runtime}',
   'actor.agentUnknownKey': 'Agent · Access Key',
 
-  'hygiene.suspectTruncatedReason':
-    'Long title with fewer than 220 characters of content; may have been overwritten by a brief update—please review manually',
-  'hygiene.dirtyTitleTooLong': 'Title is {count} chars (recommended <= {max})',
-  'hygiene.dirtyTitleHasDate': 'Title contains a date; keep a stable topic title',
   'hygiene.fixStripDuplicateHeading': 'Removed duplicate leading heading',
   'hygiene.fixStripLegacyGlossary': 'Removed legacy glossary line',
   'hygiene.fixRewriteLegacyLinks': 'Converted {count} legacy reference(s) to wiki links',

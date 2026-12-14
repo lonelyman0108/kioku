@@ -774,7 +774,7 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
       :rail-title="t('memories.page.railTitle')"
       :main-label="t('memories.page.mainLabel')"
     >
-      <template #rail="{ closeRail }">
+      <template #rail>
         <MemoryIndexRail
           :tab="tab"
           :pinned-group="pinnedGroup"
@@ -791,7 +791,6 @@ defineExpose({ onBatchOrganize, onBatchEpisodeAction, confirmBatchOrganize })
           @update:project="(v) => setFilter('project', v, true)"
           @update:realm="(v) => setFilter('realm', v, true)"
           @update:runtime="(v) => setFilter('runtime', v, true)"
-          @open-hygiene="(closeRail(), (hygieneOpen = true))"
         />
       </template>
 

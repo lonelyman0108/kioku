@@ -32,7 +32,6 @@ export const enOrganizeInboxMessages = {
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
   'organize.rail.startOrganize': 'Run organize',
-  'organize.rail.noModelBadge': 'No model',
   'organize.rail.chatModelRequiredGroup': 'Chat model required',
   'organize.rail.needChatModelTooltip': 'Enable an organize chat model to use this action',
   'organize.rail.basicMatchBadge': 'Basic',
@@ -45,7 +44,7 @@ export const enOrganizeInboxMessages = {
   'organize.rail.crossMemoryTooltip':
     'Scan all memories for duplicates, missing wiki links, and pinned structure',
   'organize.rail.hygieneTooltip':
-    'No model calls; detect and fix duplicate headings, legacy refs, and broken links',
+    'Detect and fix duplicate headings, broken wiki links, and startup structure issues',
   'organize.rail.progressAriaLabel': 'Organization progress',
   'organize.rail.progressSuggested': '{suggested} suggested',
   'organize.rail.progressSuggestedWithFailed': '{suggested} suggested, {failed} failed',

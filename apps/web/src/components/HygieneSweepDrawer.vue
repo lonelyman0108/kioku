@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {
   effectiveBootMode,
-  mapMarkdownOutsideCode,
-  stripDuplicateLeadingHeading,
-  stripLegacyGlossaryLines,
+  type HygieneSweepBrokenLinkStatus,
   type HygieneSweepCandidate,
+  type HygieneSweepNotice,
+  type HygieneSweepNoticeCode,
   type HygieneSweepPreviewResponse,
 } from '@kioku/contracts'
 import { useToast } from '@nuxt/ui/composables'
@@ -13,10 +13,15 @@ import { computed, ref, watch } from 'vue'
 
 import { ApiError } from '../api/client'
 import { api } from '../api/endpoints'
+import {
+  computeCandidatePreview,
+  noticeScopeTag,
+  splitSnippetByShortId,
+} from '../hygieneSweepHelpers'
 import { t } from '../i18n'
 import { icons } from '../icons'
-import { scrollIntoViewRespectingMotion } from '../motion'
 import { bootModeIcons, bootModeLabels, hygieneFixIcons, hygieneFixLabels } from '../labels'
+import { scrollIntoViewRespectingMotion } from '../motion'
 import { entryRoute } from '../routes'
 import DiffViewer from './ui/DiffViewer.vue'
 import EmptyState from './ui/EmptyState.vue'
@@ -40,11 +45,12 @@ const report = computed<HygieneSweepPreviewResponse | null>(() => previewQuery.d
 const candidates = computed<HygieneSweepCandidate[]>(
   () => report.value?.deterministicCandidates ?? [],
 )
-const dirtyTitles = computed(() => report.value?.dirtyTitles ?? [])
-const dirtyTitleCount = computed(() => report.value?.dirtyTitleCount ?? dirtyTitles.value.length)
-const suspectTruncated = computed(() => report.value?.suspectTruncated ?? [])
 const brokenLinks = computed(() => report.value?.brokenLinks ?? [])
 const unresolvedLegacyRefs = computed(() => report.value?.unresolvedLegacyRefs ?? [])
+const structureNotices = computed<HygieneSweepNotice[]>(() => report.value?.structureNotices ?? [])
+const referenceIssueCount = computed(
+  () => brokenLinks.value.length + unresolvedLegacyRefs.value.length,
+)
 
 const selectedShortIds = ref<string[]>([])
 const selectionInitialized = ref(false)
@@ -55,10 +61,8 @@ const previewLoading = ref<Record<string, boolean>>({})
 const previewDiffs = ref<Record<string, { before: string; after: string }>>({})
 const previewErrors = ref<Record<string, string>>({})
 const candidatesSectionRef = ref<HTMLElement | null>(null)
-const dirtyTitlesSectionRef = ref<HTMLElement | null>(null)
-const truncatedSectionRef = ref<HTMLElement | null>(null)
-const brokenLinksSectionRef = ref<HTMLElement | null>(null)
-const unresolvedLegacyRefsSectionRef = ref<HTMLElement | null>(null)
+const referencesSectionRef = ref<HTMLElement | null>(null)
+const noticesSectionRef = ref<HTMLElement | null>(null)
 let previewEpoch = 0
 
 function resetPreviewCache() {
@@ -71,6 +75,7 @@ function resetPreviewCache() {
 
 function refreshScan() {
   if (applying.value) return
+  selectionInitialized.value = false
   resetPreviewCache()
   void previewQuery.refetch()
 }
@@ -79,30 +84,19 @@ function jumpToSection(el: HTMLElement | null) {
   scrollIntoViewRespectingMotion(el, { block: 'start' })
 }
 
-// 按候选清洗项在本地推演改动后文本，供抽屉内就地展示行级预览
-function computeCandidatePreview(
-  title: string,
-  before: string,
-  item: HygieneSweepCandidate,
-): string {
-  let after = before
-  if (item.fixes.includes('strip_duplicate_heading')) {
-    after = stripDuplicateLeadingHeading(title, after)
+function brokenStatusLabel(status: HygieneSweepBrokenLinkStatus): string {
+  if (status === 'deleted') return t('organize.hygiene.brokenStatusDeleted')
+  if (status === 'expired') return t('organize.hygiene.brokenStatusExpired')
+  return t('organize.hygiene.brokenStatusMissing')
+}
+
+function noticeCodeLabel(code: HygieneSweepNoticeCode, item: HygieneSweepNotice): string {
+  if (code === 'pinned_missing_summary') return t('organize.hygiene.noticePinnedMissingSummary')
+  if (code === 'pinned_oversized') {
+    return t('organize.hygiene.noticePinnedOversized', { count: item.contentChars })
   }
-  if (item.fixes.includes('strip_legacy_glossary')) {
-    after = stripLegacyGlossaryLines(after).content
-  }
-  if (item.rewrites.length) {
-    const orderedRewrites = [...item.rewrites].sort((a, b) => b.raw.length - a.raw.length)
-    after = mapMarkdownOutsideCode(after.replace(/\r\n/g, '\n'), (seg) => {
-      let out = seg
-      for (const rw of orderedRewrites) {
-        if (rw.raw && out.includes(rw.raw)) out = out.replaceAll(rw.raw, rw.replacement)
-      }
-      return out
-    })
-  }
-  return after
+  if (code === 'title_has_date_or_log') return t('organize.hygiene.noticeTitleHasDate')
+  return t('organize.hygiene.noticeContentHasChangelog')
 }
 
 async function togglePreviewDiff(item: HygieneSweepCandidate) {
@@ -188,66 +182,44 @@ const isClean = computed(
   () =>
     Boolean(report.value) &&
     candidates.value.length === 0 &&
-    dirtyTitles.value.length === 0 &&
-    suspectTruncated.value.length === 0 &&
-    brokenLinks.value.length === 0 &&
-    unresolvedLegacyRefs.value.length === 0,
+    referenceIssueCount.value === 0 &&
+    structureNotices.value.length === 0,
 )
 
 const statCells = computed(() => {
-  const rep = report.value
-  if (!rep) return []
+  if (!report.value) return []
   return [
-    {
-      key: 'scanned',
-      icon: icons.file,
-      label: t('organize.hygiene.statScanned'),
-      count: rep.totalScanned,
-      toneClass: '',
-      onClick: null as (() => void) | null,
-    },
     {
       key: 'fixable',
       icon: icons.shieldCheck,
       label: t('organize.hygiene.statFixable'),
+      hint: t('organize.hygiene.statFixableHint'),
       count: candidates.value.length,
-      toneClass: '',
+      toneClass: candidates.value.length === 0 ? 'is-ok' : '',
       onClick: candidates.value.length ? () => jumpToSection(candidatesSectionRef.value) : null,
     },
     {
-      key: 'dirtyTitles',
-      icon: icons.tidy,
-      label: t('organize.hygiene.statDirtyTitles'),
-      count: dirtyTitleCount.value,
-      toneClass: dirtyTitleCount.value > 0 ? 'is-warn' : '',
-      onClick: dirtyTitles.value.length ? () => jumpToSection(dirtyTitlesSectionRef.value) : null,
-    },
-    {
-      key: 'anomalies',
-      icon: icons.shieldAlert,
-      label: t('organize.hygiene.statAnomalies'),
-      count: suspectTruncated.value.length,
-      toneClass: suspectTruncated.value.length > 0 ? 'is-err' : '',
-      onClick:
-        suspectTruncated.value.length > 0 ? () => jumpToSection(truncatedSectionRef.value) : null,
-    },
-    {
-      key: 'brokenLinks',
+      key: 'references',
       icon: icons.brokenLink,
-      label: t('organize.hygiene.statBrokenLinks'),
-      count: brokenLinks.value.length,
-      toneClass: brokenLinks.value.length > 0 ? 'is-warn' : '',
-      onClick: brokenLinks.value.length ? () => jumpToSection(brokenLinksSectionRef.value) : null,
+      label: t('organize.hygiene.statReferences'),
+      hint: t('organize.hygiene.statReferencesHint'),
+      count: referenceIssueCount.value,
+      toneClass:
+        brokenLinks.value.length > 0
+          ? 'is-err'
+          : unresolvedLegacyRefs.value.length > 0
+            ? 'is-warn'
+            : 'is-ok',
+      onClick: referenceIssueCount.value ? () => jumpToSection(referencesSectionRef.value) : null,
     },
     {
-      key: 'unresolvedLegacyRefs',
+      key: 'notices',
       icon: icons.warning,
-      label: t('organize.hygiene.statUnresolvedLegacyRefs'),
-      count: unresolvedLegacyRefs.value.length,
-      toneClass: unresolvedLegacyRefs.value.length > 0 ? 'is-warn' : '',
-      onClick: unresolvedLegacyRefs.value.length
-        ? () => jumpToSection(unresolvedLegacyRefsSectionRef.value)
-        : null,
+      label: t('organize.hygiene.statNotices'),
+      hint: t('organize.hygiene.statNoticesHint'),
+      count: structureNotices.value.length,
+      toneClass: structureNotices.value.length > 0 ? 'is-warn' : 'is-ok',
+      onClick: structureNotices.value.length ? () => jumpToSection(noticesSectionRef.value) : null,
     },
   ]
 })
@@ -294,7 +266,7 @@ async function applySelected() {
     :dismissible="!applying"
     :close="!applying"
     :ui="{
-      content: 'w-[min(94vw,960px)] max-w-[94vw] sm:max-w-[960px]',
+      content: 'w-[min(94vw,920px)] max-w-[94vw] sm:max-w-[920px]',
       header: 'shrink-0',
     }"
     @update:open="(v) => !applying && (open = v)"
@@ -307,12 +279,14 @@ async function applySelected() {
       />
       <div v-if="previewQuery.isPending.value && !report" class="space-y-3">
         <USkeleton class="h-14 w-full" />
-        <USkeleton v-for="n in 4" :key="n" class="h-20 w-full" />
+        <USkeleton v-for="n in 3" :key="n" class="h-20 w-full" />
       </div>
 
       <div v-else-if="report" class="sweep-body">
         <div class="sweep-head-row">
-          <span class="sweep-head-label">{{ t('organize.hygiene.overview') }}</span>
+          <span class="sweep-head-label tabular-nums">
+            {{ t('organize.hygiene.scannedSummary', { count: report.totalScanned }) }}
+          </span>
           <UButton
             size="xs"
             color="neutral"
@@ -326,7 +300,7 @@ async function applySelected() {
           </UButton>
         </div>
 
-        <!-- 扫描概览（有结果项支持点击直达对应分组） -->
+        <!-- 三项核心扫描概览（有结果项支持点击直达对应分组） -->
         <div class="sweep-stats tabular-nums">
           <component
             :is="cell.onClick ? 'button' : 'div'"
@@ -344,26 +318,21 @@ async function applySelected() {
             <span class="stat-val" :class="cell.toneClass">
               {{ t('organize.hygiene.countItems', { count: cell.count }) }}
             </span>
+            <span class="stat-hint">{{ cell.hint }}</span>
           </component>
         </div>
 
-        <EmptyState
-          v-if="isClean"
-          :icon="icons.shieldCheck"
-          tone="success"
-          :title="
-            report.dirtyTitleCount > 0
-              ? t('organize.hygiene.cleanNoAutoFixTitle')
-              : t('organize.hygiene.cleanAllGoodTitle')
-          "
-          :description="
-            report.dirtyTitleCount > 0
-              ? t('organize.hygiene.cleanNoAutoFixDesc', { count: report.dirtyTitleCount })
-              : t('organize.hygiene.cleanAllGoodDesc')
-          "
-        />
+        <template v-if="isClean">
+          <EmptyState
+            :icon="icons.shieldCheck"
+            tone="success"
+            :title="t('organize.hygiene.cleanAllGoodTitle')"
+            :description="t('organize.hygiene.cleanAllGoodDesc', { count: report.totalScanned })"
+          />
+          <p class="scope-note">{{ t('organize.hygiene.scopeNote') }}</p>
+        </template>
 
-        <!-- 自动修复项 -->
+        <!-- 分组 1：可自动修复 -->
         <section v-if="candidates.length" ref="candidatesSectionRef" class="sweep-section">
           <SectionHeading
             :title="t('organize.hygiene.sectionAutoFix')"
@@ -514,16 +483,26 @@ async function applySelected() {
           </ul>
         </section>
 
-        <!-- 待规范标题 -->
-        <section v-if="dirtyTitles.length" ref="dirtyTitlesSectionRef" class="sweep-section">
+        <!-- 分组 2：引用异常（悬空断链 + 命中时的未解析旧引用） -->
+        <section v-if="referenceIssueCount > 0" ref="referencesSectionRef" class="sweep-section">
           <SectionHeading
-            :title="t('organize.hygiene.sectionDirtyTitles')"
-            :icon="icons.tidy"
+            :title="t('organize.hygiene.sectionReferences')"
+            :icon="icons.brokenLink"
             :level="3"
           />
-          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionDirtyTitlesDesc') }}</p>
-          <ul class="flag-list">
-            <li v-for="item in dirtyTitles" :key="item.shortId" class="k-card flag-item is-warning">
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionReferencesDesc') }}</p>
+
+          <ul v-if="brokenLinks.length" class="flag-list">
+            <li
+              v-for="item in brokenLinks"
+              :key="item.shortId"
+              class="k-card flag-item"
+              :class="
+                item.targets.some((target) => target.status === 'missing')
+                  ? 'is-error'
+                  : 'is-warning'
+              "
+            >
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(item.shortId)"
@@ -547,151 +526,125 @@ async function applySelected() {
                     />
                     <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                   </span>
-                  <span>{{ t('organize.hygiene.charCount', { count: item.titleChars }) }}</span>
-                </span>
-              </div>
-              <p class="flag-reason">{{ item.reason }}</p>
-            </li>
-          </ul>
-        </section>
-
-        <!-- 疑似残缺记忆 -->
-        <section v-if="suspectTruncated.length" ref="truncatedSectionRef" class="sweep-section">
-          <SectionHeading
-            :title="t('organize.hygiene.sectionTruncated')"
-            :icon="icons.shieldAlert"
-            :level="3"
-          />
-          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionTruncatedDesc') }}</p>
-          <ul class="flag-list">
-            <li
-              v-for="flag in suspectTruncated"
-              :key="flag.shortId"
-              class="k-card flag-item is-error"
-            >
-              <div class="flag-head">
-                <RouterLink
-                  :to="entryRoute(flag.shortId)"
-                  class="text-primary font-medium"
-                  :title="
-                    t('organize.common.titleWithId', {
-                      title: flag.title,
-                      shortId: flag.shortId,
-                    })
-                  "
-                  @click="open = false"
-                >
-                  {{ flag.title }}
-                </RouterLink>
-                <span class="sweep-meta tabular-nums">
-                  <span v-if="effectiveBootMode(flag) !== 'none'" class="k-tag mini-pill">
-                    <UIcon
-                      :name="bootModeIcons[effectiveBootMode(flag)]"
-                      class="k-icon-11"
-                      aria-hidden="true"
-                    />
-                    <span>{{ bootModeLabels[effectiveBootMode(flag)] }}</span>
-                  </span>
-                  <span>{{ t('organize.hygiene.charCount', { count: flag.charCount }) }}</span>
-                </span>
-              </div>
-              <p class="flag-reason">{{ flag.reason }}</p>
-            </li>
-          </ul>
-        </section>
-
-        <!-- 悬空断链记忆 -->
-        <section v-if="brokenLinks.length" ref="brokenLinksSectionRef" class="sweep-section">
-          <SectionHeading
-            :title="t('organize.hygiene.sectionBrokenLinks')"
-            :icon="icons.brokenLink"
-            :level="3"
-          />
-          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionBrokenLinksDesc') }}</p>
-          <ul class="flag-list">
-            <li v-for="item in brokenLinks" :key="item.shortId" class="k-card flag-item is-warning">
-              <div class="flag-head">
-                <RouterLink
-                  :to="entryRoute(item.shortId)"
-                  class="text-primary font-medium"
-                  :title="
-                    t('organize.common.titleWithId', {
-                      title: item.title,
-                      shortId: item.shortId,
-                    })
-                  "
-                  @click="open = false"
-                >
-                  {{ item.title }}
-                </RouterLink>
-                <span class="sweep-meta tabular-nums">
-                  <span v-if="effectiveBootMode(item) !== 'none'" class="k-tag mini-pill">
-                    <UIcon
-                      :name="bootModeIcons[effectiveBootMode(item)]"
-                      class="k-icon-11"
-                      aria-hidden="true"
-                    />
-                    <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
-                  </span>
                   <span>{{
                     t('organize.hygiene.brokenLinksCount', { count: item.targets.length })
                   }}</span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.edit"
+                    :to="entryRoute(item.shortId)"
+                    @click="open = false"
+                  >
+                    {{ t('organize.hygiene.openEdit') }}
+                  </UButton>
                 </span>
               </div>
-              <p
-                class="flag-reason"
-                :title="
-                  item.targets
-                    .map((target) => `[[${target.targetShortId}]]`)
-                    .join(t('organize.hygiene.semiSeparator'))
-                "
-              >
-                {{
-                  item.targets
-                    .map((target) =>
-                      target.status === 'deleted'
-                        ? target.targetTitle
-                          ? t('organize.hygiene.brokenTargetDeletedTitled', {
-                              title: target.targetTitle,
-                            })
-                          : t('organize.hygiene.brokenTargetDeletedId', {
-                              shortId: target.targetShortId,
-                            })
-                        : t('organize.hygiene.brokenTargetMissingId', {
-                            shortId: target.targetShortId,
-                          }),
-                    )
-                    .join(t('organize.hygiene.semiSeparator'))
-                }}
-              </p>
+
+              <ul class="broken-targets">
+                <li
+                  v-for="target in item.targets"
+                  :key="target.targetShortId"
+                  class="broken-row"
+                  :class="{ 'is-missing': target.status === 'missing' }"
+                >
+                  <div class="broken-row-top">
+                    <span class="font-mono text-highlighted">[[{{ target.targetShortId }}]]</span>
+                    <span class="k-tag" :class="target.status === 'missing' ? 'is-err' : 'is-warn'">
+                      {{ brokenStatusLabel(target.status) }}
+                    </span>
+                    <span v-if="target.targetTitle" class="text-muted">
+                      {{ t('organize.hygiene.brokenOriginalTitle', { title: target.targetTitle }) }}
+                    </span>
+                  </div>
+                  <p v-if="target.snippet" class="broken-snippet font-mono">
+                    <span v-if="target.lineNumber" class="broken-line-no tabular-nums">
+                      L{{ target.lineNumber }}:
+                    </span>
+                    <template
+                      v-for="(part, idx) in splitSnippetByShortId(
+                        target.snippet,
+                        target.targetShortId,
+                      )"
+                      :key="idx"
+                    >
+                      <mark v-if="part.hit" class="broken-mark">{{ part.text }}</mark>
+                      <template v-else>{{ part.text }}</template>
+                    </template>
+                  </p>
+                </li>
+              </ul>
             </li>
           </ul>
+
+          <template v-if="unresolvedLegacyRefs.length">
+            <p class="sub-heading">{{ t('organize.hygiene.sectionUnresolvedLegacyRefs') }}</p>
+            <p class="text-xs text-muted">
+              {{ t('organize.hygiene.sectionUnresolvedLegacyRefsDesc') }}
+            </p>
+            <ul class="flag-list">
+              <li
+                v-for="item in unresolvedLegacyRefs"
+                :key="item.shortId"
+                class="k-card flag-item is-warning"
+              >
+                <div class="flag-head">
+                  <RouterLink
+                    :to="entryRoute(item.shortId)"
+                    class="sweep-item-link text-primary font-medium"
+                    :title="
+                      t('organize.common.titleWithId', {
+                        title: item.title,
+                        shortId: item.shortId,
+                      })
+                    "
+                    @click="open = false"
+                  >
+                    {{ item.title }}
+                  </RouterLink>
+                  <span class="sweep-meta tabular-nums">
+                    <span>{{
+                      t('organize.hygiene.unresolvedLegacyRefsCount', { count: item.refs.length })
+                    }}</span>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :icon="icons.edit"
+                      :to="entryRoute(item.shortId)"
+                      @click="open = false"
+                    >
+                      {{ t('organize.hygiene.openEdit') }}
+                    </UButton>
+                  </span>
+                </div>
+                <p class="flag-reason font-mono">
+                  {{ item.refs.join(t('organize.hygiene.listSeparator')) }}
+                </p>
+              </li>
+            </ul>
+          </template>
         </section>
 
-        <!-- 未解析旧引用 -->
-        <section
-          v-if="unresolvedLegacyRefs.length"
-          ref="unresolvedLegacyRefsSectionRef"
-          class="sweep-section"
-        >
+        <!-- 分组 3：结构提醒 -->
+        <section v-if="structureNotices.length" ref="noticesSectionRef" class="sweep-section">
           <SectionHeading
-            :title="t('organize.hygiene.sectionUnresolvedLegacyRefs')"
+            :title="t('organize.hygiene.sectionNotices')"
             :icon="icons.warning"
             :level="3"
           />
-          <p class="text-xs text-muted">
-            {{ t('organize.hygiene.sectionUnresolvedLegacyRefsDesc') }}
-          </p>
+          <p class="text-xs text-muted">{{ t('organize.hygiene.sectionNoticesDesc') }}</p>
           <ul class="flag-list">
             <li
-              v-for="item in unresolvedLegacyRefs"
+              v-for="item in structureNotices"
               :key="item.shortId"
               class="k-card flag-item is-warning"
             >
               <div class="flag-head">
                 <RouterLink
                   :to="entryRoute(item.shortId)"
-                  class="text-primary font-medium"
+                  class="sweep-item-link text-primary font-medium"
                   :title="
                     t('organize.common.titleWithId', {
                       title: item.title,
@@ -711,13 +664,30 @@ async function applySelected() {
                     />
                     <span>{{ bootModeLabels[effectiveBootMode(item)] }}</span>
                   </span>
-                  <span>{{
-                    t('organize.hygiene.unresolvedLegacyRefsCount', { count: item.refs.length })
-                  }}</span>
+                  <span v-if="noticeScopeTag(item)" class="k-tag">
+                    {{ noticeScopeTag(item) }}
+                  </span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :icon="icons.edit"
+                    :to="entryRoute(item.shortId)"
+                    @click="open = false"
+                  >
+                    {{ t('organize.hygiene.openEdit') }}
+                  </UButton>
                 </span>
               </div>
-              <p class="flag-reason font-mono">
-                {{ item.refs.join(t('organize.hygiene.listSeparator')) }}
+
+              <div class="fix-tags">
+                <span v-for="code in item.codes" :key="code" class="k-tag is-warn">
+                  {{ noticeCodeLabel(code, item) }}
+                </span>
+              </div>
+
+              <p class="flag-reason">
+                {{ item.messages.join(t('organize.hygiene.semiSeparator')) }}
               </p>
             </li>
           </ul>
@@ -728,14 +698,58 @@ async function applySelected() {
 </template>
 
 <style scoped>
-.sweep-body {
+.sweep-body,
+.sweep-section,
+.sweep-list,
+.flag-list,
+.broken-targets {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+}
+.sweep-body {
+  gap: 16px;
+}
+.sweep-section {
+  gap: 10px;
+}
+.sweep-list,
+.flag-list {
+  gap: 8px;
+}
+.broken-targets {
+  gap: 6px;
+}
+.sweep-head-row,
+.sweep-item-head,
+.flag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.sweep-head-row {
+  gap: 8px 12px;
+}
+.sweep-item-head,
+.flag-head {
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.sweep-head-label,
+.sub-heading {
+  font-size: 12px;
+  font-weight: 600;
+}
+.sweep-head-label {
+  color: var(--ui-text-muted);
+}
+.sub-heading {
+  margin-top: 4px;
+  color: var(--ui-text-highlighted);
 }
 .sweep-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   border: 1px solid var(--ui-rule);
   background: var(--ui-border);
@@ -767,50 +781,45 @@ async function applySelected() {
   font-weight: 600;
   color: var(--ui-text-highlighted);
 }
+.stat-val.is-ok {
+  color: var(--ui-success);
+}
 .stat-val.is-warn {
   color: var(--ui-warning);
 }
 .stat-val.is-err {
   color: var(--ui-error);
 }
-.sweep-head-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-.sweep-head-label {
+.stat-hint {
   font-size: 12px;
-  font-weight: 600;
+  color: var(--ui-text-dimmed);
+}
+.scope-note {
+  padding: 8px 10px;
+  border-left: 2px solid var(--ui-border-accented);
+  background: var(--ui-bg-muted);
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--ui-text-muted);
 }
-.sweep-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.sweep-list,
-.flag-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sweep-item {
+.sweep-item,
+.flag-item {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
+}
+.sweep-item {
   border-color: var(--ui-border-accented);
 }
-.sweep-item-head,
-.flag-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  font-size: 13px;
+.flag-item {
+  border-left: 3px solid var(--ui-border-accented);
+}
+.flag-item.is-error {
+  border-left-color: var(--ui-error);
+}
+.flag-item.is-warning {
+  border-left-color: var(--ui-warning);
 }
 .sweep-check {
   display: inline-flex;
@@ -832,6 +841,7 @@ async function applySelected() {
 }
 .sweep-meta {
   display: inline-flex;
+  flex-wrap: wrap;
   flex: none;
   align-items: center;
   gap: 6px;
@@ -851,21 +861,26 @@ async function applySelected() {
 .fix-tag {
   background: var(--ui-bg-muted);
 }
-.rewrite-list {
+.rewrite-list,
+.broken-row {
   display: flex;
   flex-direction: column;
   gap: 3px;
   padding: 6px 8px;
-  border-left: 2px solid var(--ui-success);
   background: var(--ui-bg-muted);
+}
+.rewrite-list {
+  border-left: 2px solid var(--ui-success);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.rewrite-list li {
+.rewrite-list li,
+.broken-row-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 4px 6px;
+  font-size: 12px;
 }
 .rewrite-arrow {
   color: var(--ui-text-dimmed);
@@ -881,23 +896,33 @@ async function applySelected() {
 .unresolved-icon {
   margin-top: 2px;
 }
-.flag-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-left: 3px solid var(--ui-border-accented);
-}
-.flag-item.is-error {
-  border-left-color: var(--ui-error);
-}
-.flag-item.is-warning {
-  border-left-color: var(--ui-warning);
-}
-.flag-reason {
+.flag-reason,
+.broken-snippet {
   font-size: 12px;
   line-height: 1.5;
   color: var(--ui-text-muted);
+  overflow-wrap: anywhere;
+}
+.broken-row {
+  border-left: 2px solid var(--ui-warning);
+}
+.broken-row.is-missing {
+  border-left-color: var(--ui-error);
+}
+.broken-line-no {
+  margin-right: 4px;
+  color: var(--ui-text-dimmed);
+}
+.broken-mark {
+  padding: 0 2px;
+  background: var(--ui-diff-del-bg);
+  color: var(--ui-diff-del-ln);
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .sweep-stats {
+    grid-template-columns: 1fr;
+  }
 }
 @media (pointer: coarse) {
   .sweep-check {

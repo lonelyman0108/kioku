@@ -286,11 +286,11 @@ describe('按需模型状态提示与可关闭横幅', () => {
     }
   })
 
-  it('OrganizeIndexRail 无对话模型时保留置灰整理按钮与无需模型标签，无嵌入时标注基础匹配', async () => {
+  it('OrganizeIndexRail 无对话模型时保留结构检查主按钮与置灰整理按钮，无嵌入时标注基础匹配', async () => {
     setLocalePreference('zh-CN')
     const noChatHtml = await renderSsr(OrganizeIndexRail, makeBaseRailProps())
     expect(noChatHtml).toContain('结构检查')
-    expect(noChatHtml).toContain('无需模型')
+    expect(noChatHtml).not.toContain('无需模型')
     expect(noChatHtml).toContain('需对话模型')
     expect(noChatHtml).toContain('增量整理')
     expect(noChatHtml).toContain('规范整理')

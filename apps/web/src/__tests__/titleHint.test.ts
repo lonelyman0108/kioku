@@ -4,12 +4,17 @@ import { entryFieldLabel, eventTypeLabels, resolveActorDisplay } from '../labels
 import { analyzeTitleHint, appendExtractedChangeNote } from '../titleHint'
 
 describe('标题非阻断轻提示与拆出', () => {
-  it('干净短标题不触发提示', () => {
+  it('干净短标题与含英文专有名词的正常标题不触发提示', () => {
     const res = analyzeTitleHint('家庭网络架构总览')
     expect(res.dirty).toBe(false)
     expect(res.warnings).toEqual([])
     expect(res.message).toBeNull()
     expect(res.splittable).toBeNull()
+
+    const englishMixed = analyzeTitleHint('workstation-mini.example.com Core TCC 权限排障')
+    expect(englishMixed.dirty).toBe(false)
+    expect(englishMixed.warnings).toEqual([])
+    expect(englishMixed.message).toBeNull()
   })
 
   it('检测括号内日期与更新日志并支持拆出短标题', () => {

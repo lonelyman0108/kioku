@@ -251,11 +251,6 @@ function openFailureDetails() {
             @click="emit('openSweep')"
           >
             <span class="k-truncate">{{ t('organize.actions.hygieneCheck') }}</span>
-            <template #trailing>
-              <span class="k-tag pending-chip is-on-solid ms-auto shrink-0">
-                {{ t('organize.rail.noModelBadge') }}
-              </span>
-            </template>
           </UButton>
           <div class="rail-action-group-title">{{ t('organize.rail.chatModelRequiredGroup') }}</div>
           <ActionTooltip

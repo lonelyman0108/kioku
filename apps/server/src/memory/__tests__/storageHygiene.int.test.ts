@@ -195,22 +195,28 @@ describe.skipIf(!testDatabaseUrl)('archive_note 最小快照与 hygieneSweep 数
     const preview = await previewHygieneSweep(database.db)
     expect(preview.brokenLinks).toHaveLength(1)
     expect(preview.brokenLinks?.[0]?.shortId).toBe(source.entry.shortId)
-    expect(preview.brokenLinks?.[0]?.targets).toEqual(
+    expect(preview.brokenLinks[0]?.targets).toEqual(
       [
         {
           targetShortId: deletedTarget.entry.shortId,
           status: 'deleted',
           targetTitle: '已删目标',
+          lineNumber: 2,
+          snippet: `删链 [[${deletedTarget.entry.shortId}]]`,
         },
         {
           targetShortId: expiredTarget.entry.shortId,
-          status: 'deleted',
+          status: 'expired',
           targetTitle: '已过期目标',
+          lineNumber: 3,
+          snippet: `过期链 [[${expiredTarget.entry.shortId}]]`,
         },
         {
           targetShortId: 'm-234zzz',
           status: 'missing',
           targetTitle: null,
+          lineNumber: 4,
+          snippet: '缺失链 [[m-234zzz]]',
         },
       ].sort((a, b) => a.targetShortId.localeCompare(b.targetShortId)),
     )

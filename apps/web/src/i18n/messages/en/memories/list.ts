@@ -129,9 +129,6 @@ export const enMemoriesListMessages = {
   'memories.rail.globalBudgetLabel': 'Global pin budget',
   'memories.rail.pendingSuggestions': 'Pending suggestions',
   'memories.rail.pendingCount': '{count}',
-  'memories.rail.hygieneCheck': 'Hygiene check',
-  'memories.rail.hygieneCheckTooltip':
-    'No chat model required; scan duplicate headings, legacy refs, and broken links',
 
   'memories.filter.scopeUnassigned': 'Unassigned',
   'memories.filter.scopeAssigned': 'Assigned',
