@@ -17,6 +17,7 @@ import CredentialFilterPopover from '../components/CredentialFilterPopover.vue'
 import CredentialGlobalAuditPanel from '../components/CredentialGlobalAuditPanel.vue'
 import CredentialIndexRail from '../components/CredentialIndexRail.vue'
 import CredentialListItem from '../components/CredentialListItem.vue'
+import CredentialSortMenu from '../components/CredentialSortMenu.vue'
 import CredentialsDisabledState from '../components/CredentialsDisabledState.vue'
 import CredentialWorkbench from '../components/CredentialWorkbench.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
@@ -36,9 +37,15 @@ import {
   collectKnownRealms,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
+  defaultDirectionForCredentialSort,
   filterCredentialItems,
   formatCredentialListMeta,
   formatCredentialRealmsSummary,
+  loadCredentialSortPreference,
+  saveCredentialSortPreference,
+  type CredentialSortDirection,
+  type CredentialSortPreference,
+  type EffectiveCredentialSortMode,
 } from '../credentials'
 import { t } from '../i18n'
 import { icons } from '../icons'
@@ -86,15 +93,47 @@ const logActorFilter = ref<string>(CREDENTIAL_ACTOR_ALL)
 const logTargetFilter = ref<string>(CREDENTIAL_TARGET_ALL)
 const logNonOkOnly = ref(false)
 const searchInput = ref('')
+const savedSort = ref<CredentialSortPreference>(loadCredentialSortPreference())
+const useRelevanceInSearch = ref(true)
 const railOpen = ref(false)
 const filterOpen = ref(false)
+const sortOpen = ref(false)
 
-watch(
-  [compactRail, isPhone, () => mode.value !== 'read' || Boolean(routeSlug.value)],
-  ([compact, phone, inDetail]) => {
-    if (!compact || (phone && inDetail)) filterOpen.value = false
-  },
+const isSearching = computed(() => searchInput.value.trim() !== '')
+const effectiveSort = computed<EffectiveCredentialSortMode>(() =>
+  isSearching.value && useRelevanceInSearch.value ? 'relevance' : savedSort.value.mode,
 )
+
+watch(isSearching, (nowSearching, wasSearching) => {
+  if (!wasSearching && nowSearching) {
+    useRelevanceInSearch.value = true
+  }
+})
+
+function selectSortMode(next: EffectiveCredentialSortMode) {
+  if (next === 'relevance') {
+    useRelevanceInSearch.value = true
+    return
+  }
+  const sameActive = effectiveSort.value === next
+  const nextPref: CredentialSortPreference = sameActive
+    ? { mode: next, dir: savedSort.value.dir === 'desc' ? 'asc' : 'desc' }
+    : { mode: next, dir: defaultDirectionForCredentialSort(next) }
+  savedSort.value = nextPref
+  saveCredentialSortPreference(nextPref)
+  if (isSearching.value) {
+    useRelevanceInSearch.value = false
+  }
+}
+
+function selectSortDirection(dir: CredentialSortDirection) {
+  const nextPref: CredentialSortPreference = { mode: savedSort.value.mode, dir }
+  savedSort.value = nextPref
+  saveCredentialSortPreference(nextPref)
+  if (isSearching.value) {
+    useRelevanceInSearch.value = false
+  }
+}
 
 watch(knownTags, (tags) => {
   if (!tagFilters.value.length) return
@@ -148,6 +187,14 @@ const mode = ref<'read' | 'edit' | 'new'>('read')
 const formDirty = ref(false)
 const workbenchRef = ref<InstanceType<typeof CredentialWorkbench> | null>(null)
 
+watch(
+  [compactRail, isPhone, () => mode.value !== 'read' || Boolean(routeSlug.value), activeView],
+  ([compact, phone, inDetail, view]) => {
+    if (!compact || (phone && inDetail) || view === 'logs') filterOpen.value = false
+    if ((phone && inDetail) || view === 'logs') sortOpen.value = false
+  },
+)
+
 const { leaving } = useUnsavedChangesGuard(formDirty, {
   leavesOn: (to, from) =>
     to.query.id !== from.query.id || to.query.view !== from.query.view || to.name !== from.name,
@@ -158,12 +205,14 @@ const filteredItems = computed(() =>
     tags: tagFilters.value,
     realms: realmFilters.value,
     query: searchInput.value,
+    sort: savedSort.value.mode,
+    dir: savedSort.value.dir,
+    rankByRelevance: effectiveSort.value === 'relevance',
   }),
 )
 
 const isFiltered = computed(
-  () =>
-    tagFilters.value.length > 0 || realmFilters.value.length > 0 || searchInput.value.trim() !== '',
+  () => tagFilters.value.length > 0 || realmFilters.value.length > 0 || isSearching.value,
 )
 
 function realmFilterLabel(realm: string): string {
@@ -489,6 +538,7 @@ function onKeydown(event: KeyboardEvent) {
     isImeComposing(event) ||
     railOpen.value ||
     filterOpen.value ||
+    sortOpen.value ||
     deleting.value !== null
   ) {
     return
@@ -623,6 +673,17 @@ onBeforeUnmount(() => {
           >
             {{ filterSummary }} · <strong>{{ filteredItems.length }}</strong>
           </span>
+        </template>
+
+        <template #meta-actions>
+          <CredentialSortMenu
+            v-model:open="sortOpen"
+            :model-value="effectiveSort"
+            :direction="savedSort.dir"
+            :searching="isSearching"
+            @select-mode="selectSortMode"
+            @select-direction="selectSortDirection"
+          />
         </template>
 
         <template #pills>

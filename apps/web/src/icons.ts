@@ -34,6 +34,8 @@ export const icons = {
   capture: 'i-lucide-pen-line',
   filter: 'i-lucide-list-filter',
   filterX: 'i-lucide-filter-x',
+  sortAZ: 'i-lucide-arrow-down-a-z',
+  sortZA: 'i-lucide-arrow-up-z-a',
   maximize: 'i-lucide-maximize-2',
   minimize: 'i-lucide-minimize-2',
   edit: 'i-lucide-pencil',

@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import type { CredentialMeta } from '@kioku/contracts'
+import { describe, expect, it, vi } from 'vitest'
 
+import {
+  buildCredentialSortMenuItems,
+  credentialSortTriggerIcon,
+} from '../components/CredentialSortMenu.vue'
 import {
   applyRevealedValuesToEditRows,
   buildCredentialCreateFields,
@@ -8,20 +13,28 @@ import {
   canKeyAccessCredential,
   collectKnownCredentialTags,
   collectKnownRealms,
+  compareCredentialItems,
   countTextLines,
   CREDENTIAL_REALM_ALL,
   CREDENTIAL_REALM_EMPTY,
   CREDENTIAL_REALM_UNSCOPED,
+  CREDENTIAL_SORT_STORAGE_KEY,
+  defaultDirectionForCredentialSort,
   deriveCredentialSlug,
+  filterCredentialItems,
   formatCredentialListMeta,
   formatCredentialListSubtitle,
   formatCredentialRealmsSummary,
   isSafeHttpUrl,
   joinCredentialUrls,
+  loadCredentialSortPreference,
   maskSecretSnippet,
+  parseCredentialSortMode,
+  parseCredentialSortPreference,
   partitionCredentialForEdit,
   resolveVisibleCreateProblem,
   sameCredentialTags,
+  saveCredentialSortPreference,
   selectReadDisplayFields,
   splitCredentialUrls,
   stripDisplayUrlUserinfo,
@@ -30,6 +43,7 @@ import {
   validateUnifiedCreateForm,
   type EditableCredentialFieldRow,
 } from '../credentials'
+import { icons } from '../icons'
 
 describe('凭据编辑载荷与未加载字段保护', () => {
   const dbCred = {
@@ -541,5 +555,272 @@ describe('统一字段表单构建、编辑清空与明文索引展示', () => {
     })
     expect(splitDb.hasPlainSummary).toBe(true)
     expect(splitDb.maskedFields.map((f) => f.name)).toEqual(['url', 'password'])
+  })
+})
+
+describe('凭据列表排序与搜索相关度排序', () => {
+  function makeCred(
+    overrides: Partial<CredentialMeta> & Pick<CredentialMeta, 'slug' | 'label'>,
+  ): CredentialMeta {
+    return {
+      id: `00000000-0000-4000-8000-${overrides.slug.slice(0, 12).padEnd(12, '0')}`,
+      description: null,
+      kind: 'secret',
+      primaryField: 'value',
+      fieldMeta: [{ name: 'value', secret: true }],
+      uris: [],
+      username: null,
+      tags: [],
+      allowedRealms: null,
+      lastUsedAt: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      ...overrides,
+    }
+  }
+
+  const creds: CredentialMeta[] = [
+    makeCred({
+      slug: 'stripe-webhook',
+      label: 'Stripe 回调密钥',
+      uris: ['https://api.example.com/webhooks'],
+      username: 'whsec_live',
+      tags: ['payments'],
+      allowedRealms: ['work'],
+      updatedAt: '2026-12-14T14:00:00.000Z',
+      lastUsedAt: null,
+    }),
+    makeCred({
+      slug: 'github-ci',
+      label: 'GitHub 发布令牌',
+      uris: ['https://github.com/example-org'],
+      username: 'release-bot',
+      tags: ['git', 'ci'],
+      allowedRealms: ['work'],
+      updatedAt: '2026-12-12T10:00:00.000Z',
+      lastUsedAt: '2026-12-14T14:05:00.000Z',
+    }),
+    makeCred({
+      slug: 'github-pages',
+      label: 'GitHub Pages 部署密钥',
+      uris: ['https://pages.example.com'],
+      username: 'gh-deployer',
+      tags: ['git'],
+      allowedRealms: ['personal'],
+      updatedAt: '2026-12-13T18:00:00.000Z',
+      lastUsedAt: '2026-12-11T15:00:00.000Z',
+    }),
+    makeCred({
+      slug: 'aws-backup',
+      label: '对象存储备份',
+      description: '用于 GitHub 归档同步',
+      fieldMeta: [
+        { name: 'token', secret: true },
+        { name: 'bucket_region', label: '存储区域', secret: false },
+      ],
+      uris: ['https://s3.example.com'],
+      tags: ['backup'],
+      allowedRealms: ['ops'],
+      updatedAt: '2026-12-11T09:00:00.000Z',
+      lastUsedAt: '2026-12-14T13:00:00.000Z',
+    }),
+  ]
+
+  it('非搜索态支持更新时间、使用时间与标识的正/倒序，且最久未用时尚未使用排最前', () => {
+    // 默认 updated:desc
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: '' }).map((c) => c.slug),
+    ).toEqual(['stripe-webhook', 'github-pages', 'github-ci', 'aws-backup'])
+
+    // updated:asc（最早更新）
+    expect(
+      filterCredentialItems(creds, {
+        tags: [],
+        realms: [],
+        query: '',
+        sort: 'updated',
+        dir: 'asc',
+      }).map((c) => c.slug),
+    ).toEqual(['aws-backup', 'github-ci', 'github-pages', 'stripe-webhook'])
+
+    // used:desc（最近使用，null 排最后）
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: '', sort: 'used' }).map(
+        (c) => c.slug,
+      ),
+    ).toEqual(['github-ci', 'aws-backup', 'github-pages', 'stripe-webhook'])
+
+    // used:asc（最久未用，null 尚未使用排最前）
+    expect(
+      filterCredentialItems(creds, {
+        tags: [],
+        realms: [],
+        query: '',
+        sort: 'used',
+        dir: 'asc',
+      }).map((c) => c.slug),
+    ).toEqual(['stripe-webhook', 'github-pages', 'aws-backup', 'github-ci'])
+
+    // slug:asc / slug:desc
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: '', sort: 'slug' }).map(
+        (c) => c.slug,
+      ),
+    ).toEqual(['aws-backup', 'github-ci', 'github-pages', 'stripe-webhook'])
+    expect(
+      filterCredentialItems(creds, {
+        tags: [],
+        realms: [],
+        query: '',
+        sort: 'slug',
+        dir: 'desc',
+      }).map((c) => c.slug),
+    ).toEqual(['stripe-webhook', 'github-pages', 'github-ci', 'aws-backup'])
+
+    const tieA = makeCred({ slug: 'alpha', label: 'A', updatedAt: '2026-12-10T00:00:00.000Z' })
+    const tieB = makeCred({ slug: 'beta', label: 'B', updatedAt: '2026-12-10T00:00:00.000Z' })
+    expect(compareCredentialItems(tieA, tieB, 'updated', 'desc')).toBeLessThan(0)
+    expect(compareCredentialItems(tieB, tieA, 'used', 'asc')).toBeGreaterThan(0)
+  })
+
+  it('搜索态支持按四档相关度排序，也支持手动改选其他排序方式覆盖相关度，并兼容场域与字段名检索', () => {
+    // 搜 github：默认按相关度（Tier 2 label 前缀优先于 Tier 4 description）；同档沿用 sort
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: 'github', sort: 'updated' }).map(
+        (c) => c.slug,
+      ),
+    ).toEqual(['github-pages', 'github-ci', 'aws-backup'])
+
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: 'github', sort: 'used' }).map(
+        (c) => c.slug,
+      ),
+    ).toEqual(['github-ci', 'github-pages', 'aws-backup'])
+
+    // 搜索态手动切换为最近使用（rankByRelevance: false）：直接按 lastUsedAt 排，Tier 4 的 aws-backup 排到 github-pages 前
+    expect(
+      filterCredentialItems(creds, {
+        tags: [],
+        realms: [],
+        query: 'github',
+        sort: 'used',
+        rankByRelevance: false,
+      }).map((c) => c.slug),
+    ).toEqual(['github-ci', 'aws-backup', 'github-pages'])
+
+    // 搜索态手动切换为标识 A–Z（rankByRelevance: false）
+    expect(
+      filterCredentialItems(creds, {
+        tags: [],
+        realms: [],
+        query: 'github',
+        sort: 'slug',
+        rankByRelevance: false,
+      }).map((c) => c.slug),
+    ).toEqual(['aws-backup', 'github-ci', 'github-pages'])
+
+    // slug 精确命中为 Tier 1
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: 'github-ci' }).map((c) => c.slug),
+    ).toEqual(['github-ci'])
+
+    // 兼容按场域与字段显示名/键名搜索
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: 'ops bucket_region' }).map(
+        (c) => c.slug,
+      ),
+    ).toEqual(['aws-backup'])
+    expect(
+      filterCredentialItems(creds, { tags: [], realms: [], query: '存储区域' }).map((c) => c.slug),
+    ).toEqual(['aws-backup'])
+  })
+
+  it('排序偏好读写兼容含方向与旧裸值格式，并对非法值与存储异常安全兜底', () => {
+    expect(defaultDirectionForCredentialSort('updated')).toBe('desc')
+    expect(defaultDirectionForCredentialSort('used')).toBe('desc')
+    expect(defaultDirectionForCredentialSort('slug')).toBe('asc')
+    expect(parseCredentialSortMode('updated')).toBe('updated')
+    expect(parseCredentialSortMode('invalid')).toBe('updated')
+
+    expect(parseCredentialSortPreference('updated:asc')).toEqual({ mode: 'updated', dir: 'asc' })
+    expect(parseCredentialSortPreference('used:asc')).toEqual({ mode: 'used', dir: 'asc' })
+    expect(parseCredentialSortPreference('slug:desc')).toEqual({ mode: 'slug', dir: 'desc' })
+    expect(parseCredentialSortPreference('slug')).toEqual({ mode: 'slug', dir: 'asc' })
+    expect(parseCredentialSortPreference('used:bogus')).toEqual({ mode: 'used', dir: 'desc' })
+    expect(parseCredentialSortPreference('invalid:asc')).toEqual({ mode: 'updated', dir: 'desc' })
+    expect(parseCredentialSortPreference(null)).toEqual({ mode: 'updated', dir: 'desc' })
+
+    const map = new Map<string, string>()
+    const fakeStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+    expect(loadCredentialSortPreference(fakeStorage)).toEqual({ mode: 'updated', dir: 'desc' })
+    saveCredentialSortPreference({ mode: 'used', dir: 'asc' }, fakeStorage)
+    expect(map.get(CREDENTIAL_SORT_STORAGE_KEY)).toBe('used:asc')
+    expect(loadCredentialSortPreference(fakeStorage)).toEqual({ mode: 'used', dir: 'asc' })
+
+    const brokenStorage = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('quota')
+      },
+    }
+    expect(loadCredentialSortPreference(brokenStorage)).toEqual({ mode: 'updated', dir: 'desc' })
+    expect(() =>
+      saveCredentialSortPreference({ mode: 'slug', dir: 'desc' }, brokenStorage),
+    ).not.toThrow()
+  })
+
+  it('排序菜单项构建在常规态与搜索态输出预期字段组、方向组、图标与回调', () => {
+    const onSelectMode = vi.fn()
+    const onSelectDirection = vi.fn()
+    const handlers = { onSelectMode, onSelectDirection }
+
+    const normalGroups = buildCredentialSortMenuItems('updated', 'desc', false, handlers)
+    expect(normalGroups).toHaveLength(2)
+    expect(normalGroups[0]!.map((item) => item.icon)).toEqual([
+      icons.clock,
+      icons.history,
+      icons.sortAZ,
+    ])
+    expect(normalGroups[0]!.map((item) => item.checked)).toEqual([true, false, false])
+    expect(normalGroups[1]!.map((item) => item.icon)).toEqual([icons.down, icons.up])
+    expect(normalGroups[1]!.map((item) => item.checked)).toEqual([true, false])
+
+    normalGroups[0]![1]!.onSelect?.(new Event('select'))
+    expect(onSelectMode).toHaveBeenCalledWith('used')
+    normalGroups[1]![1]!.onSelect?.(new Event('select'))
+    expect(onSelectDirection).toHaveBeenCalledWith('asc')
+
+    const slugDescGroups = buildCredentialSortMenuItems('slug', 'desc', false, handlers)
+    expect(slugDescGroups[0]![2]!.icon).toBe(icons.sortZA)
+    expect(credentialSortTriggerIcon('slug', 'desc')).toBe(icons.sortZA)
+    expect(credentialSortTriggerIcon('slug', 'asc')).toBe(icons.sortAZ)
+
+    // 搜索态选中相关度时隐藏方向组
+    const searchRelGroups = buildCredentialSortMenuItems('relevance', 'desc', true, handlers)
+    expect(searchRelGroups).toHaveLength(2)
+    expect(searchRelGroups[0]![0]).toMatchObject({
+      type: 'checkbox',
+      icon: icons.sparkles,
+      color: 'info',
+      checked: true,
+    })
+    expect(searchRelGroups[1]!.map((item) => item.checked)).toEqual([false, false, false])
+
+    // 搜索态改选具体字段时显示三组（相关度 + 字段 + 方向）
+    const searchUsedAscGroups = buildCredentialSortMenuItems('used', 'asc', true, handlers)
+    expect(searchUsedAscGroups).toHaveLength(3)
+    expect(searchUsedAscGroups[0]![0]!.checked).toBe(false)
+    expect(searchUsedAscGroups[1]!.map((item) => item.checked)).toEqual([false, true, false])
+    expect(searchUsedAscGroups[2]!.map((item) => item.checked)).toEqual([false, true])
+
+    searchUsedAscGroups[0]![0]!.onSelect?.(new Event('select'))
+    expect(onSelectMode).toHaveBeenCalledWith('relevance')
   })
 })

@@ -3,6 +3,7 @@ import {
   CredentialFieldName,
   CredentialSlug,
   localizeContractMessage,
+  matchCredentialQueryTier,
   normalizeSlugList,
   stripUrlCredentials,
   urlHasEmbeddedCredentials,
@@ -815,6 +816,110 @@ export function collectKnownCredentialTags(
   return normalizeSlugList(tags)
 }
 
+export const CREDENTIAL_SORT_STORAGE_KEY = 'kioku.credentials.sort'
+export const CREDENTIAL_SORT_MODES = ['updated', 'used', 'slug'] as const
+export type CredentialSortMode = (typeof CREDENTIAL_SORT_MODES)[number]
+export type EffectiveCredentialSortMode = CredentialSortMode | 'relevance'
+export const CREDENTIAL_SORT_DIRECTIONS = ['asc', 'desc'] as const
+export type CredentialSortDirection = (typeof CREDENTIAL_SORT_DIRECTIONS)[number]
+export interface CredentialSortPreference {
+  mode: CredentialSortMode
+  dir: CredentialSortDirection
+}
+export const DEFAULT_CREDENTIAL_SORT: CredentialSortMode = 'updated'
+
+export function defaultDirectionForCredentialSort(
+  mode: CredentialSortMode,
+): CredentialSortDirection {
+  return mode === 'slug' ? 'asc' : 'desc'
+}
+
+export function parseCredentialSortMode(raw: unknown): CredentialSortMode {
+  return raw === 'updated' || raw === 'used' || raw === 'slug' ? raw : DEFAULT_CREDENTIAL_SORT
+}
+
+export function parseCredentialSortPreference(raw: unknown): CredentialSortPreference {
+  if (typeof raw !== 'string') {
+    return {
+      mode: DEFAULT_CREDENTIAL_SORT,
+      dir: defaultDirectionForCredentialSort(DEFAULT_CREDENTIAL_SORT),
+    }
+  }
+  const [rawMode, rawDir] = raw.split(':')
+  const mode = parseCredentialSortMode(rawMode)
+  if (rawMode !== mode) {
+    return { mode, dir: defaultDirectionForCredentialSort(mode) }
+  }
+  const dir: CredentialSortDirection =
+    rawDir === 'asc' || rawDir === 'desc' ? rawDir : defaultDirectionForCredentialSort(mode)
+  return { mode, dir }
+}
+
+export function loadCredentialSortPreference(
+  storage: Pick<Storage, 'getItem'> | null | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : null,
+): CredentialSortPreference {
+  if (!storage) {
+    return {
+      mode: DEFAULT_CREDENTIAL_SORT,
+      dir: defaultDirectionForCredentialSort(DEFAULT_CREDENTIAL_SORT),
+    }
+  }
+  try {
+    return parseCredentialSortPreference(storage.getItem(CREDENTIAL_SORT_STORAGE_KEY))
+  } catch {
+    return {
+      mode: DEFAULT_CREDENTIAL_SORT,
+      dir: defaultDirectionForCredentialSort(DEFAULT_CREDENTIAL_SORT),
+    }
+  }
+}
+
+export function saveCredentialSortPreference(
+  pref: CredentialSortPreference,
+  storage: Pick<Storage, 'setItem'> | null | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : null,
+): void {
+  if (!storage) return
+  try {
+    storage.setItem(CREDENTIAL_SORT_STORAGE_KEY, `${pref.mode}:${pref.dir}`)
+  } catch {
+    // 隐私模式或存储配额受限时静默忽略
+  }
+}
+
+function compareNullableIso(
+  a: string | null,
+  b: string | null,
+  dir: CredentialSortDirection,
+): number {
+  if (a === b) return 0
+  // 降序时最近优先（null 排后）；升序时最久未用优先（null 尚未使用排最前）
+  if (a === null) return dir === 'desc' ? 1 : -1
+  if (b === null) return dir === 'desc' ? -1 : 1
+  return dir === 'desc' ? b.localeCompare(a) : a.localeCompare(b)
+}
+
+export function compareCredentialItems(
+  a: Pick<CredentialMeta, 'slug' | 'updatedAt' | 'lastUsedAt'>,
+  b: Pick<CredentialMeta, 'slug' | 'updatedAt' | 'lastUsedAt'>,
+  sort: CredentialSortMode = DEFAULT_CREDENTIAL_SORT,
+  dir: CredentialSortDirection = defaultDirectionForCredentialSort(sort),
+): number {
+  if (sort === 'slug') {
+    return dir === 'asc' ? a.slug.localeCompare(b.slug) : b.slug.localeCompare(a.slug)
+  }
+  if (sort === 'used') {
+    const usedCmp = compareNullableIso(a.lastUsedAt, b.lastUsedAt, dir)
+    if (usedCmp !== 0) return usedCmp
+  }
+  const updatedCmp = compareNullableIso(a.updatedAt, b.updatedAt, dir)
+  if (updatedCmp !== 0) return updatedCmp
+  return a.slug.localeCompare(b.slug)
+}
+
 function matchesCredentialRealmFilter(
   item: Pick<CredentialMeta, 'allowedRealms'>,
   filter: string,
@@ -832,34 +937,43 @@ export function filterCredentialItems(
     tags: readonly string[]
     realms: readonly string[]
     query: string
+    sort?: CredentialSortMode
+    dir?: CredentialSortDirection
+    rankByRelevance?: boolean
   },
 ): CredentialMeta[] {
-  const q = filters.query.trim().toLowerCase()
-  return items.filter((item) => {
+  const q = filters.query.trim()
+  const sort = filters.sort ?? DEFAULT_CREDENTIAL_SORT
+  const dir = filters.dir ?? defaultDirectionForCredentialSort(sort)
+  const rankByRelevance = filters.rankByRelevance ?? true
+  const matched: Array<{ item: CredentialMeta; tier: number }> = []
+
+  for (const item of items) {
     if (filters.tags.length > 0 && !filters.tags.every((tag) => item.tags.includes(tag))) {
-      return false
+      continue
     }
     if (
       filters.realms.length > 0 &&
       !filters.realms.some((realm) => matchesCredentialRealmFilter(item, realm))
     ) {
-      return false
+      continue
     }
     if (q) {
-      const hay = [
-        item.label,
-        item.slug,
-        item.description ?? '',
-        item.username ?? '',
-        ...item.uris,
-        ...item.tags,
+      const extraSearchText = [
         ...(item.allowedRealms ?? []),
-        ...item.fieldMeta.map((f) => `${f.name} ${f.label ?? ''}`),
+        ...item.fieldMeta.flatMap((f) => (f.label ? [f.name, f.label] : [f.name])),
       ]
-        .join(' ')
-        .toLowerCase()
-      if (!hay.includes(q)) return false
+      const tier = matchCredentialQueryTier(q, item, { extraSearchText })
+      if (tier === null) continue
+      matched.push({ item, tier: rankByRelevance ? tier : 0 })
+    } else {
+      matched.push({ item, tier: 0 })
     }
-    return true
+  }
+
+  matched.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier
+    return compareCredentialItems(a.item, b.item, sort, dir)
   })
+  return matched.map((entry) => entry.item)
 }

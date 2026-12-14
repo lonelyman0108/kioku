@@ -5,6 +5,7 @@ import {
   CREDENTIAL_TEMPLATES,
   CreateCredentialRequest,
   defaultPrimaryFieldForKind,
+  matchCredentialQueryTier,
   RevealCredentialRequest,
   RevealCredentialResponse,
 } from '../credentials'
@@ -100,5 +101,38 @@ describe('credential contracts and templates', () => {
       true,
     )
     expect(RevealCredentialResponse.safeParse({}).success).toBe(false)
+  })
+
+  it('ranks credential keyword matches across 4 tiers with optional extra search text', () => {
+    const sample = {
+      slug: 'github-ci',
+      label: 'GitHub Release Token',
+      uris: ['https://github.com/example-org'],
+      username: 'release-bot',
+      description: 'Automated publish workflow token',
+      tags: ['ci', 'git'],
+    }
+
+    expect(matchCredentialQueryTier('   ', sample)).toBeNull()
+    expect(matchCredentialQueryTier('github-ci', sample)).toBe(1)
+    expect(matchCredentialQueryTier('GITHUB-CI', sample)).toBe(1)
+    expect(matchCredentialQueryTier('github', sample)).toBe(2)
+    expect(matchCredentialQueryTier('g', sample)).toBe(3)
+    expect(matchCredentialQueryTier('release-bot', sample)).toBe(3)
+    expect(matchCredentialQueryTier('example-org', sample)).toBe(3)
+    expect(matchCredentialQueryTier('workflow', sample)).toBe(4)
+    expect(matchCredentialQueryTier('ci', sample)).toBe(4)
+    expect(matchCredentialQueryTier('github workflow', sample)).toBe(2)
+    expect(matchCredentialQueryTier('github missing', sample)).toBeNull()
+
+    expect(matchCredentialQueryTier('prod', sample)).toBeNull()
+    expect(
+      matchCredentialQueryTier('prod', sample, { extraSearchText: ['prod', 'api_secret'] }),
+    ).toBe(4)
+    expect(
+      matchCredentialQueryTier('github api_secret', sample, {
+        extraSearchText: ['prod', 'api_secret'],
+      }),
+    ).toBe(2)
   })
 })
