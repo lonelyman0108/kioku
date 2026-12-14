@@ -68,6 +68,7 @@ export function toListItem(
     charCount: row.content.length,
     version: row.version,
     dreamChecked: row.dreamCheckedVersion >= row.version,
+    lastRecalledAt: row.lastRecalledAt ? row.lastRecalledAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,

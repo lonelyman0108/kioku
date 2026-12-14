@@ -1,14 +1,32 @@
 <script lang="ts">
-import type { EntryListItem, EntryTab, PinnedGroup } from '@kioku/contracts'
+import type {
+  EntryListItem,
+  EntryListSortMode,
+  EntrySortDirection,
+  EntryTab,
+  PinnedGroup,
+} from '@kioku/contracts'
 
 export type EpisodeBatchAction = 'organize' | 'mark_checked' | 'trash'
 export type MemoryBatchAction = 'tidy' | 'cross_memory' | EpisodeBatchAction
 
 export function sortMemoryListItems(
   items: readonly EntryListItem[],
-  options: { tab: EntryTab; pinnedGroup: PinnedGroup | null; search: string },
+  options: {
+    tab: EntryTab
+    pinnedGroup: PinnedGroup | null
+    search: string
+    sortMode?: EntryListSortMode
+    sortDirection?: EntrySortDirection
+  },
 ): readonly EntryListItem[] {
-  if (options.tab === 'pinned' && options.pinnedGroup === 'global_full' && !options.search.trim()) {
+  if (
+    options.tab === 'pinned' &&
+    options.pinnedGroup === 'global_full' &&
+    !options.search.trim() &&
+    (options.sortMode === undefined ||
+      (options.sortMode === 'chars' && options.sortDirection !== 'asc'))
+  ) {
     return [...items].sort(
       (a, b) => (b.charCount ?? 0) + b.title.length - ((a.charCount ?? 0) + a.title.length),
     )
@@ -35,6 +53,7 @@ import { settingsRoute } from '../routes'
 import { runtimeName } from '../runtimes'
 import MemoryFilterPopover from './MemoryFilterPopover.vue'
 import MemoryListRow from './MemoryListRow.vue'
+import MemorySortMenu from './MemorySortMenu.vue'
 import RuntimeIcon from './RuntimeIcon.vue'
 import EmptyState from './ui/EmptyState.vue'
 import ListFilterBar from './ui/ListFilterBar.vue'
@@ -70,6 +89,8 @@ const props = withDefaults(
     hasEmbeddingModel?: boolean
     batchBusy?: boolean
     batchAction?: MemoryBatchAction | null
+    sortMode?: EntryListSortMode
+    sortDirection?: EntrySortDirection
   }>(),
   {
     meLoaded: true,
@@ -77,6 +98,8 @@ const props = withDefaults(
     hasEmbeddingModel: false,
     batchBusy: false,
     batchAction: null,
+    sortMode: 'updated',
+    sortDirection: 'desc',
     pinnedGroup: null,
     episodeState: null,
     linkedTitles: null,
@@ -93,6 +116,8 @@ const emit = defineEmits<{
   'update:runtime': [value: string | null]
   'update:topic': [value: string | null]
   'update:projectScope': [value: ProjectScope | null]
+  selectSortMode: [mode: EntryListSortMode]
+  selectSortDirection: [dir: EntrySortDirection]
   select: [shortId: string]
   openLink: [shortId: string]
   capture: []
@@ -107,6 +132,7 @@ const emit = defineEmits<{
 
 const now = useNow(30_000)
 const filterOpen = ref(false)
+const sortOpen = ref(false)
 const listScrollRef = ref<HTMLElement | null>(null)
 const batchMode = ref(false)
 const selectedBatchIds = ref<string[]>([])
@@ -220,6 +246,8 @@ const displayItems = computed<readonly EntryListItem[]>(() =>
     tab: props.tab,
     pinnedGroup: props.pinnedGroup,
     search: props.search,
+    sortMode: props.sortMode,
+    sortDirection: props.sortDirection,
   }),
 )
 
@@ -363,7 +391,14 @@ function onPopoverOpenAutoFocus(event: Event) {
   }
 }
 
-defineExpose({ filterOpen, exitBatchMode, displayItems })
+watch(
+  () => [props.tab, props.selectedId, filterOpen.value, batchMode.value],
+  () => {
+    sortOpen.value = false
+  },
+)
+
+defineExpose({ filterOpen, sortOpen, exitBatchMode, displayItems })
 </script>
 
 <template>
@@ -467,6 +502,14 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
             )
           }}
         </UButton>
+        <MemorySortMenu
+          v-model:open="sortOpen"
+          :model-value="sortMode"
+          :direction="sortDirection"
+          :searching="Boolean(search.trim())"
+          @select-mode="(m) => emit('selectSortMode', m)"
+          @select-direction="(d) => emit('selectSortDirection', d)"
+        />
       </template>
 
       <template #pills>
@@ -711,6 +754,17 @@ defineExpose({ filterOpen, exitBatchMode, displayItems })
   min-height: 0;
   height: 100%;
   background: var(--ui-bg);
+}
+.list-pane :deep(.lfb-meta-row) {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-block: 3px;
+}
+.list-pane :deep(.lfb-meta-left) {
+  min-width: 96px;
+}
+.list-pane :deep(.lfb-meta-right) {
+  margin-left: auto;
 }
 .pinned-overcap-wrap {
   flex: none;
