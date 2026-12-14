@@ -2,9 +2,12 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.title': '结构检查',
   'organize.hygiene.description': '检查并清理重复标题、双链引用与常驻结构规范',
   'organize.hygiene.previewLoadFailed': '加载对比预览失败',
+  'organize.hygiene.appliedOneWithSkipped': '已修复 1 条记忆，跳过 {skipped} 条',
   'organize.hygiene.appliedWithSkipped': '已修复 {applied} 条记忆，跳过 {skipped} 条',
+  'organize.hygiene.appliedOne': '已修复 1 条记忆',
   'organize.hygiene.applied': '已修复 {applied} 条记忆',
   'organize.hygiene.applyFailed': '自动修复失败，请重试',
+  'organize.hygiene.scannedSummaryOne': '已扫描 1 条活跃记忆',
   'organize.hygiene.scannedSummary': '已扫描 {count} 条活跃记忆',
   'organize.hygiene.rescan': '重新扫描',
   'organize.hygiene.statFixable': '可自动修复',
@@ -14,7 +17,10 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.statNotices': '结构提醒',
   'organize.hygiene.statNoticesHint': '常驻配置、标题日期与日志段',
   'organize.hygiene.countItems': '{count} 条',
+  'organize.hygiene.jumpToSectionAria': '跳转到{label}（{count}）',
   'organize.hygiene.cleanAllGoodTitle': '记忆结构良好',
+  'organize.hygiene.cleanAllGoodDescOne':
+    '已核查 1 条活跃记忆的重复标题、双链引用与常驻结构，未发现异常。',
   'organize.hygiene.cleanAllGoodDesc':
     '已核查 {count} 条活跃记忆的重复标题、双链引用与常驻结构，未发现异常。',
   'organize.hygiene.scopeNote':
@@ -25,18 +31,24 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.charsDelta': '{before} → {after} 字',
   'organize.hygiene.hideDiff': '收起改动',
   'organize.hygiene.previewDiff': '预览改动',
+  'organize.hygiene.previewDiffAria': '预览「{title}」的自动修复改动',
+  'organize.hygiene.hideDiffAria': '收起「{title}」的自动修复改动',
   'organize.hygiene.listSeparator': '、',
-  'organize.hygiene.semiSeparator': '；',
   'organize.hygiene.unresolvedRefs': '以下旧引用未匹配到目标，已保留原文：{refs}',
   'organize.hygiene.sectionReferences': '引用异常',
   'organize.hygiene.sectionReferencesDesc':
     '双链目标在回收站、已过期或不存在，可结合命中行摘录核对后恢复目标或编辑移除',
+  'organize.hygiene.sectionReferencesCombinedDesc':
+    '包含失效双链或无法唯一匹配的旧引用，可结合摘录核对后恢复目标或打开编辑处理',
   'organize.hygiene.openEdit': '打开编辑',
+  'organize.hygiene.openEditAria': '编辑「{title}」',
   'organize.hygiene.brokenLinksCount': '{count} 处断链',
   'organize.hygiene.brokenStatusDeleted': '在回收站',
   'organize.hygiene.brokenStatusExpired': '已过期',
   'organize.hygiene.brokenStatusMissing': '目标不存在',
   'organize.hygiene.brokenOriginalTitle': '原记忆：「{title}」',
+  'organize.hygiene.brokenLineNumber': '第 {line} 行',
+  'organize.hygiene.brokenOccurrences': '共 {count} 处',
   'organize.hygiene.sectionUnresolvedLegacyRefs': '未解析旧引用',
   'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
     '正文残留旧路径或非短 ID 引用且无法唯一匹配目标，建议打开编辑手动替换为双链或移除',
@@ -45,6 +57,7 @@ export const zhCNOrganizeHygieneMessages = {
   'organize.hygiene.sectionNoticesDesc':
     '涉及启动加载表现或正文现行态规范的结构项，可打开编辑逐条处理',
   'organize.hygiene.noticePinnedMissingSummary': '目录常驻缺概要',
+  'organize.hygiene.noticeFullMissingSummary': '常驻记忆缺概要',
   'organize.hygiene.noticePinnedOversized': '全文常驻偏长 · {count} 字',
   'organize.hygiene.noticeTitleHasDate': '标题含日期',
   'organize.hygiene.noticeContentHasChangelog': '正文含更新日志',

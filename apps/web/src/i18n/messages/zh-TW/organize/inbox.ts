@@ -30,9 +30,9 @@ export const zhTWOrganizeInboxMessages = {
     '無參照缺失的標題與概要規範、啟動載入調整與雙鏈補全建議，支援批次套用',
   'organize.rail.suggestionKinds': '建議類型',
   'organize.rail.filterByKindAriaLabel': '依建議類型篩選',
-  'organize.rail.startOrganize': '發起整理',
-  'organize.rail.chatModelRequiredGroup': '需對話模型',
-  'organize.rail.needChatModelTooltip': '需啟用整理對話模型後使用',
+  'organize.rail.startOrganize': '整理',
+  'organize.rail.needChatModelModelsTooltip': '設定對話模型後可用（設定 → 模型庫）',
+  'organize.rail.needChatModelRoutingTooltip': '選用對話模型後可用（設定 → 功能選用）',
   'organize.rail.basicMatchBadge': '基礎比對',
   'organize.rail.crossMemoryBasicTooltip':
     '未啟用嵌入模型：目前依雙鏈、同專案與全文比對；全庫語意查重與跨工作階段偏好歸納需啟用嵌入模型',

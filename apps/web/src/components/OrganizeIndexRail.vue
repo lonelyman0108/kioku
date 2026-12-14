@@ -13,7 +13,6 @@ import { t } from '../i18n'
 import { icons } from '../icons'
 import { dreamKindIcons, dreamKindLabels, dreamModeLabels } from '../labels'
 import { STANDARD_CATCHUP_MENU_THRESHOLD, type OrganizeScheduleItem } from '../organizeTriggers'
-import { settingsRoute } from '../routes'
 import { OPEN_BACKGROUND_TASKS } from '../taskCenter'
 import { formatRelative, formatTime } from '../time'
 import OrganizeStatusPopover from './OrganizeStatusPopover.vue'
@@ -101,6 +100,12 @@ watch(
   (hidden) => {
     if (hidden) statusPopoverOpen.value = false
   },
+)
+
+const needChatModelTooltip = computed(() =>
+  props.modelConfigTab === 'models'
+    ? t('organize.rail.needChatModelModelsTooltip')
+    : t('organize.rail.needChatModelRoutingTooltip'),
 )
 
 const progress = computed(() => props.state?.progress ?? null)
@@ -252,9 +257,9 @@ function openFailureDetails() {
           >
             <span class="k-truncate">{{ t('organize.actions.hygieneCheck') }}</span>
           </UButton>
-          <div class="rail-action-group-title">{{ t('organize.rail.chatModelRequiredGroup') }}</div>
+          <div class="k-rail-divider is-sub" aria-hidden="true" />
           <ActionTooltip
-            :text="t('organize.rail.needChatModelTooltip')"
+            :text="needChatModelTooltip"
             :side="inDrawer ? 'top' : 'right'"
             target-disabled
             block
@@ -272,7 +277,7 @@ function openFailureDetails() {
             </UButton>
           </ActionTooltip>
           <ActionTooltip
-            :text="t('organize.rail.needChatModelTooltip')"
+            :text="needChatModelTooltip"
             :side="inDrawer ? 'top' : 'right'"
             target-disabled
             block
@@ -290,7 +295,7 @@ function openFailureDetails() {
             </UButton>
           </ActionTooltip>
           <ActionTooltip
-            :text="t('organize.rail.needChatModelTooltip')"
+            :text="needChatModelTooltip"
             :side="inDrawer ? 'top' : 'right'"
             target-disabled
             block
@@ -307,21 +312,6 @@ function openFailureDetails() {
               <span class="k-truncate">{{ dreamModeLabels.cross_memory }}</span>
             </UButton>
           </ActionTooltip>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="outline"
-            :icon="modelConfigTab === 'models' ? icons.models : icons.sliders"
-            :to="settingsRoute(modelConfigTab)"
-            block
-            class="mt-1 justify-start gap-1.5 px-2 py-1"
-          >
-            {{
-              modelConfigTab === 'models'
-                ? t('organize.actions.goToModels')
-                : t('organize.actions.goToRouting')
-            }}
-          </UButton>
         </template>
         <template v-else>
           <UDropdownMenu
@@ -681,13 +671,8 @@ function openFailureDetails() {
   gap: 5px;
   padding: 0;
 }
-.rail-action-group-title {
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ui-border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-text-dimmed);
+.k-rail-divider.is-sub {
+  margin: 4px 6px 3px;
 }
 .rail-action-right {
   display: inline-flex;

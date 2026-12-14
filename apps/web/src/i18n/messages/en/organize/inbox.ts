@@ -31,9 +31,9 @@ export const enOrganizeInboxMessages = {
     'Low-risk title/summary refinements, startup loading changes, and wiki-link additions with no missing references',
   'organize.rail.suggestionKinds': 'Suggestion type',
   'organize.rail.filterByKindAriaLabel': 'Filter by suggestion type',
-  'organize.rail.startOrganize': 'Run organize',
-  'organize.rail.chatModelRequiredGroup': 'Chat model required',
-  'organize.rail.needChatModelTooltip': 'Enable an organize chat model to use this action',
+  'organize.rail.startOrganize': 'Organize',
+  'organize.rail.needChatModelModelsTooltip': 'Configure a chat model to use (Settings → Models)',
+  'organize.rail.needChatModelRoutingTooltip': 'Assign a chat model to use (Settings → Routing)',
   'organize.rail.basicMatchBadge': 'Basic',
   'organize.rail.crossMemoryBasicTooltip':
     'No embedding model enabled: matching by wiki links, project, and full-text only. Enable an embedding model for semantic deduplication and cross-session preference mining.',

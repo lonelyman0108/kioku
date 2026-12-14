@@ -484,6 +484,11 @@ export function parseInboxIdQuery(raw: unknown): string | null {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null
 }
 
+export function parseInboxHygieneQuery(raw: unknown): boolean {
+  const token = Array.isArray(raw) ? raw[0] : raw
+  return token === '1' || token === 'true'
+}
+
 export function findSuggestionIdForEntry(
   items: readonly Pick<DreamSuggestionView, 'id' | 'entries'>[],
   entryShortId: string,
@@ -503,6 +508,7 @@ export function buildInboxRouteQuery(
     scope: InboxScopeFilter
     q: string
     id: string | null
+    hygiene?: boolean
     clearEntry?: boolean
   },
 ): { changed: boolean; query: Record<string, unknown> } {
@@ -510,14 +516,17 @@ export function buildInboxRouteQuery(
   const currentScope = parseInboxScopeQuery(current.scope)
   const currentQ = parseInboxSearchQuery(current.q)
   const currentId = parseInboxIdQuery(current.id)
+  const currentHygiene = parseInboxHygieneQuery(current.hygiene)
   const nextScope: InboxScopeFilter = next.kind === 'all' ? next.scope : 'all'
   const nextQ = next.q.trim()
+  const nextHygiene = next.hygiene ?? currentHygiene
   const hasEntry = Boolean(next.clearEntry && parseInboxIdQuery(current.entry))
   const changed =
     next.kind !== currentKind ||
     nextScope !== currentScope ||
     nextQ !== currentQ ||
     next.id !== currentId ||
+    nextHygiene !== currentHygiene ||
     hasEntry
   const query: Record<string, unknown> = { ...current }
   if (next.kind === 'all') delete query.kind
@@ -528,6 +537,8 @@ export function buildInboxRouteQuery(
   else delete query.q
   if (next.id) query.id = next.id
   else delete query.id
+  if (nextHygiene) query.hygiene = '1'
+  else delete query.hygiene
   if (next.clearEntry) delete query.entry
   return { changed, query }
 }

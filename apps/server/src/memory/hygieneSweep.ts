@@ -1,5 +1,6 @@
 import {
   DEFAULT_LOCALE,
+  effectiveBootMode,
   ENTRY_CONTENT_MAX,
   extractLegacyRefs,
   forEachPlainMarkdownSegment,
@@ -12,6 +13,7 @@ import {
   NON_SHORT_ID_WIKI_LINK_REGEX,
   stripDuplicateLeadingHeading,
   stripLegacyGlossaryLines,
+  WIKI_LINK_REGEX,
   type EntryDiffMeta,
   type HygieneSweepApplyRequest,
   type HygieneSweepApplyResponse,
@@ -295,29 +297,44 @@ export function computeDeterministicFixes(
 }
 
 const HYGIENE_NOTICE_CODE_SET = new Set<string>(HYGIENE_SWEEP_NOTICE_CODES)
-const BROKEN_LINK_WIKI_RE = /\[\[(m-[2-9a-hjkmnp-tv-z]{6,8})(?:\|[^\]\r\n]{1,200})?\]\]/gi
 const BROKEN_LINK_SNIPPET_MAX = 120
 
-// 在 Markdown 正文的非代码区域中查找指定双链首次命中的行号与精简上下文摘录
+function clampSurrogateSlice(text: string, start: number, end: number): string {
+  let s = start
+  let e = end
+  if (s > 0 && s < text.length) {
+    const code = text.charCodeAt(s)
+    if (code >= 0xdc00 && code <= 0xdfff) s++
+  }
+  if (e > s && e < text.length) {
+    const code = text.charCodeAt(e - 1)
+    if (code >= 0xd800 && code <= 0xdbff) e--
+  }
+  return text.slice(s, e)
+}
+
+// 在 Markdown 正文的非代码区域中查找指定双链首次命中的行号、精简上下文摘录与命中次数
 export function findWikiLinkSnippet(
   content: string,
   targetShortId: string,
-): { lineNumber: number; snippet: string } | null {
+): { lineNumber: number; snippet: string; occurrences: number } | null {
   if (!content) return null
   const normalized = content.replace(/\r\n/g, '\n')
   const want = targetShortId.toLowerCase()
   let hitStart = -1
   let hitEnd = -1
+  let occurrences = 0
 
   forEachPlainMarkdownSegment(normalized, (segment, offset) => {
-    if (hitStart !== -1) return
-    const re = new RegExp(BROKEN_LINK_WIKI_RE.source, 'gi')
+    const re = new RegExp(WIKI_LINK_REGEX.source, 'gi')
     let m: RegExpExecArray | null
     while ((m = re.exec(segment)) !== null) {
       if (m[1]?.toLowerCase() === want) {
-        hitStart = offset + m.index
-        hitEnd = hitStart + m[0].length
-        return
+        occurrences++
+        if (hitStart === -1) {
+          hitStart = offset + m.index
+          hitEnd = hitStart + m[0].length
+        }
       }
     }
   })
@@ -335,7 +352,7 @@ export function findWikiLinkSnippet(
 
   const rawLine = normalized.slice(lineStart, lineEnd)
   if (rawLine.length <= BROKEN_LINK_SNIPPET_MAX) {
-    return { lineNumber, snippet: rawLine.trim() }
+    return { lineNumber, snippet: rawLine.trim(), occurrences }
   }
 
   const relStart = hitStart - lineStart
@@ -355,8 +372,8 @@ export function findWikiLinkSnippet(
 
   const prefix = winStart > 0 ? '…' : ''
   const suffix = winEnd < rawLine.length ? '…' : ''
-  const snippet = `${prefix}${rawLine.slice(winStart, winEnd).trim()}${suffix}`
-  return { lineNumber, snippet }
+  const snippet = `${prefix}${clampSurrogateSlice(rawLine, winStart, winEnd).trim()}${suffix}`
+  return { lineNumber, snippet, occurrences }
 }
 
 export async function previewHygieneSweep(
@@ -389,6 +406,7 @@ export async function previewHygieneSweep(
       })
     }
 
+    const bootMode = effectiveBootMode(row)
     const notices = lintEntryHygiene(
       {
         title: row.title,
@@ -400,7 +418,11 @@ export async function previewHygieneSweep(
         isUpdate: false,
       },
       locale,
-    ).filter((w) => HYGIENE_NOTICE_CODE_SET.has(w.code))
+    ).filter(
+      (w) =>
+        HYGIENE_NOTICE_CODE_SET.has(w.code) &&
+        (w.code !== 'pinned_missing_summary' || bootMode === 'index'),
+    )
 
     if (notices.length > 0) {
       structureNotices.push({
@@ -462,6 +484,7 @@ export async function previewHygieneSweep(
           targetTitle: target ? target.title : null,
           lineNumber: hit?.lineNumber ?? null,
           snippet: hit?.snippet ?? null,
+          ...(hit && hit.occurrences > 1 ? { occurrences: hit.occurrences } : {}),
         })
         brokenBySource.set(link.sourceEntryId, list)
       }
@@ -513,9 +536,13 @@ export async function applyHygieneSweep(
     const updatedShorts: string[] = []
     const tidyTransitions: TidyCheckedVersionTransition[] = []
     let skippedCount = 0
+    let matchedAllow = 0
 
     for (const row of rows) {
-      if (allowSet && !allowSet.has(row.shortId)) continue
+      if (allowSet) {
+        if (!allowSet.has(row.shortId)) continue
+        matchedAllow++
+      }
       const plan = computeDeterministicFixes(row, index)
       if (!plan) {
         if (allowSet) skippedCount++
@@ -581,6 +608,10 @@ export async function applyHygieneSweep(
         fromVersion: row.version,
         toVersion: updated.version,
       })
+    }
+
+    if (allowSet) {
+      skippedCount += allowSet.size - matchedAllow
     }
 
     if (tidyTransitions.length) {

@@ -27,7 +27,14 @@ vi.mock('@nuxt/ui/components/Slideover.vue', () => ({
 
 import HygieneSweepDrawer from '../components/HygieneSweepDrawer.vue'
 import MemoryIndexRail from '../components/MemoryIndexRail.vue'
+import {
+  computeCandidatePreview,
+  mergeReferenceIssues,
+  splitSnippetByShortId,
+} from '../hygieneSweepHelpers'
 import { setLocalePreference } from '../i18n'
+import { buildInboxRouteQuery, parseInboxHygieneQuery } from '../organize'
+import { entryRoute } from '../routes'
 
 async function renderSsr(
   component: unknown,
@@ -127,6 +134,7 @@ describe('HygieneSweepDrawer 与 MemoryIndexRail 结构检查收口', () => {
                 targetTitle: '旧网关配置',
                 lineNumber: 12,
                 snippet: '详情参考 [[m-234ccc]] 并核对端口。',
+                occurrences: 2,
               },
               {
                 targetShortId: 'm-234ddd',
@@ -188,8 +196,9 @@ describe('HygieneSweepDrawer 与 MemoryIndexRail 结构检查收口', () => {
     expect(html).toContain('在回收站')
     expect(html).toContain('已过期')
     expect(html).toContain('目标不存在')
+    expect(html).toContain('共 2 处')
     expect(html).toContain('原记忆：「旧网关配置」')
-    expect(html).toContain('L12:') // lint-comments: allow
+    expect(html).toContain('第 12 行')
     expect(html).toMatch(/<mark class="broken-mark"[^>]*>\[\[m-234ccc\]\]<\/mark>/)
     expect(html).toMatch(/<mark class="broken-mark"[^>]*>\[\[m-234ddd\|过期项\]\]<\/mark>/)
     expect(html).toContain('infra://legacy/node')
@@ -198,6 +207,111 @@ describe('HygieneSweepDrawer 与 MemoryIndexRail 结构检查收口', () => {
     expect(html).toContain('标题含日期')
     expect(html).toContain('正文含更新日志')
     expect(html).toContain('打开编辑')
+    expect(html).toContain('/memories?id=m-234bbb&amp;edit=1')
+    expect(html).toContain('<ul class="notice-msg-list"')
+  })
+
+  it('mergeReferenceIssues 按记忆去重合并，splitSnippetByShortId 跳过行内代码，路由辅助支持直达编辑与抽屉状态保持', async () => {
+    const merged = mergeReferenceIssues(
+      [
+        {
+          id: '10000000-0000-4000-8000-000000000010',
+          shortId: 'm-234bbb',
+          title: '双重引用问题',
+          isPinned: false,
+          bootMode: 'none',
+          targets: [
+            {
+              targetShortId: 'm-234ccc',
+              status: 'missing',
+              targetTitle: null,
+              lineNumber: 3,
+              snippet: '参考 [[m-234ccc]]',
+            },
+          ],
+        },
+      ],
+      [
+        {
+          id: '10000000-0000-4000-8000-000000000010',
+          shortId: 'm-234bbb',
+          title: '双重引用问题',
+          isPinned: false,
+          bootMode: 'none',
+          refs: ['infra://legacy/node'],
+        },
+      ],
+    )
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.targets).toHaveLength(1)
+    expect(merged[0]?.legacyRefs).toEqual(['infra://legacy/node'])
+
+    const parts = splitSnippetByShortId('代码 `[[m-234ccc]]` 与正式 [[m-234ccc|别名]]', 'm-234ccc')
+    expect(parts.filter((p) => p.hit).map((p) => p.text)).toEqual(['[[m-234ccc|别名]]'])
+
+    const preview = computeCandidatePreview('示例', '详见 infra://a/b 与 infra://a/b/c。', {
+      id: '10000000-0000-4000-8000-000000000011',
+      shortId: 'm-234aaa',
+      title: '示例',
+      isPinned: false,
+      bootMode: 'none',
+      version: 1,
+      fixes: ['rewrite_legacy_links'],
+      rewrites: [
+        {
+          raw: 'infra://a/b',
+          replacement: '[[m-234bbb]]',
+          targetShortId: 'm-234bbb',
+          targetTitle: 'B',
+        },
+      ],
+      unresolvedRefs: ['infra://a/b/c'],
+      beforeChars: 28,
+      afterChars: 29,
+    })
+    expect(preview).toBe('详见 [[m-234bbb]] 与 infra://a/b/c。')
+
+    expect(entryRoute('m-234bbb')).toEqual({ name: 'memories', query: { id: 'm-234bbb' } })
+    expect(entryRoute('m-234bbb', { edit: true })).toEqual({
+      name: 'memories',
+      query: { id: 'm-234bbb', edit: '1' },
+    })
+    expect(parseInboxHygieneQuery('1')).toBe(true)
+    expect(parseInboxHygieneQuery(undefined)).toBe(false)
+    expect(
+      buildInboxRouteQuery({}, { kind: 'all', scope: 'all', q: '', id: null, hygiene: true }),
+    ).toEqual({ changed: true, query: { hygiene: '1' } })
+    expect(
+      buildInboxRouteQuery(
+        { hygiene: '1' },
+        { kind: 'all', scope: 'all', q: '', id: null, hygiene: false },
+      ),
+    ).toEqual({ changed: true, query: {} })
+
+    // 仅有未解析旧引用时不误显示断链提示文案
+    setLocalePreference('zh-CN')
+    const legacyOnlyHtml = await renderSsr(
+      HygieneSweepDrawer,
+      { open: true },
+      {
+        totalScanned: 1,
+        deterministicCandidates: [],
+        brokenLinks: [],
+        unresolvedLegacyRefs: [
+          {
+            id: '10000000-0000-4000-8000-000000000012',
+            shortId: 'm-234fff',
+            title: '仅旧引用记忆',
+            isPinned: false,
+            bootMode: 'none',
+            refs: ['infra://legacy/node'],
+          },
+        ],
+        structureNotices: [],
+      },
+    )
+    expect(legacyOnlyHtml).toContain('正文残留旧路径或非短 ID 引用')
+    expect(legacyOnlyHtml).not.toContain('双链目标在回收站')
   })
 
   it('MemoryIndexRail 已移除重复的结构检查按钮，仅保留常驻预算与待确认建议入口', async () => {

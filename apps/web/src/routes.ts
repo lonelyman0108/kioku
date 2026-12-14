@@ -159,9 +159,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', redirect: { name: 'memories' } },
 ]
 
-export const entryRoute = (shortId: string) => ({
+export const entryRoute = (shortId: string, options?: { edit?: boolean }) => ({
   name: 'memories' as const,
-  query: { id: shortId },
+  query: options?.edit ? { id: shortId, edit: '1' } : { id: shortId },
 })
 
 export function resolveBrokenLinkReturn(opts: {

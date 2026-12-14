@@ -62,6 +62,7 @@ import {
   isHighRiskSuggestion,
   isSafeForBatchSuggestion,
   orderSafeBatchItems,
+  parseInboxHygieneQuery,
   parseInboxIdQuery,
   parseInboxKindQuery,
   parseInboxScopeQuery,
@@ -165,7 +166,7 @@ const modelConfigTab = computed(() =>
 const showingEmptyOverview = computed(
   () => !inboxQuery.isPending.value && !inboxQuery.isError.value && items.value.length === 0,
 )
-const sweepOpen = ref(false)
+const sweepOpen = ref(parseInboxHygieneQuery(route.query.hygiene))
 const railOpen = ref(false)
 const recalcOpen = ref(false)
 const recalcTarget = ref<{ shortId: string; title: string; mode: SingleOrganizeMode } | null>(null)
@@ -409,11 +410,12 @@ let initialSelectionScrolled = false
 let pendingRoutePush = false
 
 watch(
-  () => [route.query.kind, route.query.scope, route.query.id] as const,
-  ([rawKind, rawScope, rawId]) => {
+  () => [route.query.kind, route.query.scope, route.query.id, route.query.hygiene] as const,
+  ([rawKind, rawScope, rawId, rawHygiene]) => {
     const nextKind = parseInboxKindQuery(rawKind)
     const nextScope = nextKind === 'all' ? parseInboxScopeQuery(rawScope) : 'all'
     const nextId = parseInboxIdQuery(rawId)
+    const nextHygiene = parseInboxHygieneQuery(rawHygiene)
     if (
       (nextKind !== kindFilter.value ||
         nextScope !== scopeFilter.value ||
@@ -428,6 +430,7 @@ watch(
       selectedId.value = nextId
       if (nextId) scrollSelectedRowIntoView(nextId)
     }
+    if (nextHygiene !== sweepOpen.value) sweepOpen.value = nextHygiene
   },
 )
 
@@ -478,8 +481,9 @@ watch(
 )
 
 watch(
-  [data, kindFilter, scopeFilter, debouncedSearch, selectedId],
-  ([loaded, nextKind, nextScope, nextQ, nextId]) => {
+  [data, kindFilter, scopeFilter, debouncedSearch, selectedId, sweepOpen],
+  ([loaded, nextKind, nextScope, nextQ, nextId, nextSweep]) => {
+    if (route.name !== 'organize') return
     const targetId = loaded ? nextId : parseInboxIdQuery(route.query.id)
     const usePush = pendingRoutePush
     pendingRoutePush = false
@@ -488,6 +492,7 @@ watch(
       scope: nextScope,
       q: nextQ,
       id: targetId,
+      hygiene: nextSweep,
       clearEntry: Boolean(loaded),
     })
     if (!changed) return
@@ -514,10 +519,7 @@ const relatedSuggestionsForActive = computed(() => {
   }))
 })
 
-function relatedTotalCount(id: string): number {
-  const siblings = relatedSuggestionsMap.value.get(id)
-  return siblings ? siblings.length + 1 : 0
-}
+const relatedTotalCount = (id: string) => (relatedSuggestionsMap.value.get(id)?.length ?? -1) + 1
 
 async function selectRelatedSuggestion(id: string) {
   if (id === selectedId.value || !(await confirmSwitchAway())) return
@@ -570,10 +572,6 @@ function toggleSafeRow(id: string) {
 
 function toggleSelectAllSafe() {
   selectedSafeIds.value = allSafeSelected.value ? [] : visibleSafeItems.value.map((item) => item.id)
-}
-
-const clearSafeSelection = () => {
-  selectedSafeIds.value = []
 }
 
 function scrollSelectedRowIntoView(id: string) {
@@ -1678,7 +1676,7 @@ onBeforeUnmount(() => {
             variant="link"
             class="p-0 pointer-coarse:min-h-9 pointer-coarse:px-1.5"
             :disabled="batchBusy || batchDismissBusy"
-            @click="clearSafeSelection"
+            @click="selectedSafeIds = []"
           >
             {{ ti('clearSelection') }}
           </UButton>

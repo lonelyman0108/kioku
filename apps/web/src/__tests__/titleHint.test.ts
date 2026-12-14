@@ -34,7 +34,7 @@ describe('标题非阻断轻提示与拆出', () => {
     expect(res.dirty).toBe(true)
     expect(res.warnings.map((w) => w.code)).toContain('title_too_long')
     expect(res.warnings.map((w) => w.code)).toContain('title_has_date_or_log')
-    expect(res.message).toContain('32 字内')
+    expect(res.message).toContain('32 个中文字')
     expect(res.splittable?.cleanTitle).toBe('主机分工与部署偏好清单规范说明总览文档')
   })
 

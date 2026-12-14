@@ -28,9 +28,9 @@ export const zhCNOrganizeInboxMessages = {
     '无引用缺失的标题与概要规范、启动加载调整与双链补全建议，支持批量应用',
   'organize.rail.suggestionKinds': '建议类型',
   'organize.rail.filterByKindAriaLabel': '按建议类型筛选',
-  'organize.rail.startOrganize': '发起整理',
-  'organize.rail.chatModelRequiredGroup': '需对话模型',
-  'organize.rail.needChatModelTooltip': '需启用整理对话模型后使用',
+  'organize.rail.startOrganize': '整理',
+  'organize.rail.needChatModelModelsTooltip': '配置对话模型后可用（设置 → 模型库）',
+  'organize.rail.needChatModelRoutingTooltip': '选用对话模型后可用（设置 → 功能选用）',
   'organize.rail.basicMatchBadge': '基础匹配',
   'organize.rail.crossMemoryBasicTooltip':
     '未启用嵌入模型：当前按双链、同项目与全文匹配；全库语义查重与跨会话偏好归纳需启用嵌入模型',

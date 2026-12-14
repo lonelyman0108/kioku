@@ -4,9 +4,12 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.title': '結構檢查',
   'organize.hygiene.description': '檢查並清理重複標題、雙鏈參照與常駐結構規範',
   'organize.hygiene.previewLoadFailed': '載入對比預覽失敗',
+  'organize.hygiene.appliedOneWithSkipped': '已修復 1 條記憶，略過 {skipped} 條',
   'organize.hygiene.appliedWithSkipped': '已修復 {applied} 條記憶，略過 {skipped} 條',
+  'organize.hygiene.appliedOne': '已修復 1 條記憶',
   'organize.hygiene.applied': '已修復 {applied} 條記憶',
   'organize.hygiene.applyFailed': '自動修復失敗，請重試',
+  'organize.hygiene.scannedSummaryOne': '已掃描 1 條活躍記憶',
   'organize.hygiene.scannedSummary': '已掃描 {count} 條活躍記憶',
   'organize.hygiene.rescan': '重新掃描',
   'organize.hygiene.statFixable': '可自動修復',
@@ -16,7 +19,10 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.statNotices': '結構提醒',
   'organize.hygiene.statNoticesHint': '常駐設定、標題日期與日誌段',
   'organize.hygiene.countItems': '{count} 條',
+  'organize.hygiene.jumpToSectionAria': '跳轉到{label}（{count}）',
   'organize.hygiene.cleanAllGoodTitle': '記憶結構良好',
+  'organize.hygiene.cleanAllGoodDescOne':
+    '已核查 1 條活躍記憶的重複標題、雙鏈參照與常駐結構，未發現異常。',
   'organize.hygiene.cleanAllGoodDesc':
     '已核查 {count} 條活躍記憶的重複標題、雙鏈參照與常駐結構，未發現異常。',
   'organize.hygiene.scopeNote':
@@ -27,18 +33,24 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.charsDelta': '{before} → {after} 字',
   'organize.hygiene.hideDiff': '收合改動',
   'organize.hygiene.previewDiff': '預覽改動',
+  'organize.hygiene.previewDiffAria': '預覽「{title}」的自動修復改動',
+  'organize.hygiene.hideDiffAria': '收合「{title}」的自動修復改動',
   'organize.hygiene.listSeparator': '、',
-  'organize.hygiene.semiSeparator': '；',
   'organize.hygiene.unresolvedRefs': '以下舊參照未比對到目標，已保留原文：{refs}',
   'organize.hygiene.sectionReferences': '參照異常',
   'organize.hygiene.sectionReferencesDesc':
     '雙鏈目標在回收桶、已過期或不存在，可結合命中行摘錄核對後還原目標或編輯移除',
+  'organize.hygiene.sectionReferencesCombinedDesc':
+    '包含失效雙鏈或無法唯一比對的舊參照，可結合摘錄核對後還原目標或開啟編輯處理',
   'organize.hygiene.openEdit': '開啟編輯',
+  'organize.hygiene.openEditAria': '編輯「{title}」',
   'organize.hygiene.brokenLinksCount': '{count} 處斷鏈',
   'organize.hygiene.brokenStatusDeleted': '在回收桶',
   'organize.hygiene.brokenStatusExpired': '已過期',
   'organize.hygiene.brokenStatusMissing': '目標不存在',
   'organize.hygiene.brokenOriginalTitle': '原記憶：「{title}」',
+  'organize.hygiene.brokenLineNumber': '第 {line} 行',
+  'organize.hygiene.brokenOccurrences': '共 {count} 處',
   'organize.hygiene.sectionUnresolvedLegacyRefs': '未解析舊參照',
   'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
     '正文殘留舊路徑或非短 ID 參照且無法唯一比對目標，建議開啟編輯手動替換為雙鏈或移除',
@@ -47,6 +59,7 @@ export const zhTWOrganizeHygieneMessages = {
   'organize.hygiene.sectionNoticesDesc':
     '涉及啟動載入表現或正文現行態規範的結構項，可開啟編輯逐條處理',
   'organize.hygiene.noticePinnedMissingSummary': '目錄常駐缺概要',
+  'organize.hygiene.noticeFullMissingSummary': '常駐記憶缺概要',
   'organize.hygiene.noticePinnedOversized': '全文常駐偏長 · {count} 字',
   'organize.hygiene.noticeTitleHasDate': '標題含日期',
   'organize.hygiene.noticeContentHasChangelog': '正文含更新日誌',

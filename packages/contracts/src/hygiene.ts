@@ -32,11 +32,20 @@ export const PINNED_FULL_SOFT_WARN_CHARS = 1_200
 export const TOPICS_SOFT_WARN_MAX = 8
 const PINNED_SUMMARY_THRESHOLD_CHARS = 1_500
 
-// 计算标题视觉等效字数：ASCII 字符按 0.5 计，其余字符（汉字、全角符号等）按 1 计，向上取整
+// 计算标题视觉等效字数：忽略变体选择符与零宽字符，ASCII 字符按 0.5 计，其余字符（汉字、全角符号等）按 1 计，向上取整
 export function getTitleVisualLength(title: string): number {
   let units = 0
   for (const ch of title.trim()) {
-    units += ch.codePointAt(0)! <= 0x7f ? 0.5 : 1
+    const cp = ch.codePointAt(0)!
+    if (
+      (cp >= 0xfe00 && cp <= 0xfe0f) ||
+      (cp >= 0xe0100 && cp <= 0xe01ef) ||
+      (cp >= 0x200b && cp <= 0x200d) ||
+      cp === 0xfeff
+    ) {
+      continue
+    }
+    units += cp <= 0x7f ? 0.5 : 1
   }
   return Math.ceil(units)
 }
@@ -456,6 +465,7 @@ export const HygieneSweepBrokenLinkTarget = z.object({
   targetTitle: z.string().nullable(),
   lineNumber: z.number().int().positive().nullable().optional(),
   snippet: z.string().nullable().optional(),
+  occurrences: z.number().int().positive().optional(),
 })
 export type HygieneSweepBrokenLinkTarget = z.infer<typeof HygieneSweepBrokenLinkTarget>
 

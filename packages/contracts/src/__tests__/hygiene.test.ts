@@ -74,8 +74,9 @@ describe('entry hygiene helpers', () => {
       getDirtyTitleReasons('生产发布排障复盘记录与网络拓扑变更说明全量汇总文档（2026-04-01 更新）'),
     ).toEqual(['too_long', 'has_date'])
 
-    // 视觉等效字数：英文按 0.5 计，含英文主机名/仓库名的正常标题不误报 too_long
+    // 视觉等效字数：英文按 0.5 计，忽略变体选择符与零宽字符，含英文主机名/仓库名的正常标题不误报 too_long
     expect(getTitleVisualLength('workstation-mini.example.com Core TCC 权限排障')).toBe(23)
+    expect(getTitleVisualLength('⚙️\u200d规则说明')).toBe(5)
     expect(getDirtyTitleReasons('workstation-mini.example.com Core TCC 权限排障')).toEqual([])
     expect(getDirtyTitleReasons('sample-plugin-workflow-planner 架构与排坑规范')).toEqual([])
     expect(getDirtyTitleReasons('a'.repeat(64))).toEqual([])

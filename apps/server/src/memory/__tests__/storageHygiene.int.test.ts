@@ -11,7 +11,7 @@ import {
   testDatabaseUrl,
   testMasterKey,
 } from '../../testing/db'
-import { previewHygieneSweep } from '../hygieneSweep'
+import { applyHygieneSweep, previewHygieneSweep } from '../hygieneSweep'
 import { EntryService } from '../service'
 
 const CONSOLE = { kind: 'console' as const, accountId: 'acc', sessionId: 'sess' }
@@ -220,5 +220,34 @@ describe.skipIf(!testDatabaseUrl)('archive_note 最小快照与 hygieneSweep 数
         },
       ].sort((a, b) => a.targetShortId.localeCompare(b.targetShortId)),
     )
+
+    // 全文常驻超 1500 字且缺概要时仅报 pinned_oversized，不误报目录常驻缺概要 pinned_missing_summary
+    const fullLong = await entrySvc.create(
+      CONSOLE,
+      entryInput({
+        title: '全文常驻超长无概要',
+        content: '正文细节说明。'.repeat(260),
+        bootMode: 'full',
+        summary: null,
+      }),
+    )
+    const afterFull = await previewHygieneSweep(database.db)
+    const fullNotice = afterFull.structureNotices.find((n) => n.shortId === fullLong.entry.shortId)
+    expect(fullNotice?.codes).toEqual(['pinned_oversized'])
+
+    // applyHygieneSweep 对预览后已删除或不存在的选中项准确计入 skipped
+    const fixable = await entrySvc.create(
+      CONSOLE,
+      entryInput({
+        title: '可修复项',
+        content: '# 可修复项\n\n正文内容。',
+      }),
+    )
+    const appliedRes = await applyHygieneSweep(database.db, null, {
+      shortIds: [fixable.entry.shortId, deletedTarget.entry.shortId, 'm-234yyy'],
+    })
+    expect(appliedRes.applied).toBe(1)
+    expect(appliedRes.appliedShortIds).toEqual([fixable.entry.shortId])
+    expect(appliedRes.skipped).toBe(2)
   })
 })

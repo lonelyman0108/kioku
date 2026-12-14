@@ -11,7 +11,6 @@ import {
   EntryTitle,
   extractMarkdownOutline,
   hasDuplicateLeadingHeading,
-  lintEntryHygiene,
   localizeContractMessage,
   normalizeSlugList,
   PINNED_FULL_SOFT_WARN_CHARS,
@@ -43,6 +42,7 @@ import { useNow } from '../composables/useNow'
 import { useSession } from '../composables/useSession'
 import { useSiblingPopovers } from '../composables/useSiblingPopovers'
 import { useViewport } from '../composables/useViewport'
+import { collectCreateBootWarnings } from '../entryDraft'
 import { formatHistoryActorLabel } from '../historyTimeline'
 import { activeLocale, intlLocale, t, type WebMessageKey } from '../i18n'
 import { icons } from '../icons'
@@ -100,8 +100,9 @@ const props = withDefaults(
     facets?: EntryFacetsSummary | null
     fullscreen?: boolean
     showBack?: boolean
+    autoEdit?: boolean
   }>(),
-  { facets: null, fullscreen: false, showBack: false },
+  { facets: null, fullscreen: false, showBack: false, autoEdit: false },
 )
 
 const emit = defineEmits<{
@@ -113,6 +114,7 @@ const emit = defineEmits<{
   openHygiene: []
   toggleFullscreen: []
   back: []
+  autoEditHandled: []
 }>()
 
 const router = useRouter()
@@ -271,30 +273,6 @@ function localizeIssue(issues: readonly { message: string }[], fallback: WebMess
   return msg ? localizeContractMessage(msg, activeLocale.value) : t(fallback)
 }
 
-function lintBootWarnings(
-  title: string,
-  content: string,
-  summary: string,
-  bootMode: BootMode,
-  onlyOversized = false,
-) {
-  return lintEntryHygiene({ title, content, summary, bootMode })
-    .filter((w) =>
-      onlyOversized
-        ? w.code === 'pinned_oversized'
-        : w.code === 'pinned_oversized' || w.code === 'pinned_missing_summary',
-    )
-    .map((w) => ({
-      code: w.code,
-      message:
-        w.code === 'pinned_oversized'
-          ? te('warnPinnedOversized', { count: content.length, limit: PINNED_FULL_SOFT_WARN_CHARS })
-          : bootMode === 'index'
-            ? te('warnIndexMissingSummary')
-            : te('warnFullMissingSummary', { count: content.length }),
-    }))
-}
-
 const dirtyChanges = computed<SaveBarChange[]>(() => {
   const e = entry.value
   if (!e || mode.value !== 'edit') return []
@@ -388,16 +366,21 @@ const hasVersionConflict = computed(
   () => mode.value === 'edit' && (saveConflict.value || latestServerDetail.value !== null),
 )
 
+let autoEditConsumed = false
 watch(
-  () => detailQuery.data.value,
-  (next) => {
+  [() => detailQuery.data.value, () => props.autoEdit] as const,
+  ([next, wantEdit]) => {
+    if (!wantEdit) autoEditConsumed = false
     if (!next) return
     if (!detail.value || (!dirty.value && next.entry.version >= detail.value.entry.version)) {
       saveConflict.value = false
       loadDetail(next)
-      if (next.entry.deletedAt && mode.value === 'edit') {
-        mode.value = 'read'
-      }
+      if (next.entry.deletedAt && mode.value === 'edit') mode.value = 'read'
+    }
+    if (wantEdit && !autoEditConsumed) {
+      autoEditConsumed = true
+      if (!next.entry.deletedAt) startEditing()
+      emit('autoEditHandled')
     }
   },
   { immediate: true },
@@ -426,7 +409,12 @@ const trashRetentionNotice = computed<{ text: string; tone: 'neutral' | 'error' 
 const secretMatches = computed(() => (mode.value === 'edit' ? findSecretMatches(form.content) : []))
 const editBootWarnings = computed(() =>
   mode.value === 'edit' && entry.value?.kind === 'entry'
-    ? lintBootWarnings(form.title, form.content, form.summary, form.bootMode)
+    ? collectCreateBootWarnings({
+        title: form.title,
+        content: form.content,
+        summary: form.summary,
+        bootMode: form.bootMode,
+      })
     : [],
 )
 const titleHint = computed(() =>
@@ -691,7 +679,12 @@ watch(pinPopoverOpen, (visible) => {
 
 const pinDraftWarnings = computed(() =>
   pinPopoverOpen.value && entry.value
-    ? lintBootWarnings(entry.value.title, entry.value.content, pinDraft.summary, pinDraft.bootMode)
+    ? collectCreateBootWarnings({
+        title: entry.value.title,
+        content: entry.value.content,
+        summary: pinDraft.summary,
+        bootMode: pinDraft.bootMode,
+      })
     : [],
 )
 
@@ -766,12 +759,14 @@ const scopeDraftCount = computed(() => scopeTotal(scopeDraft.value))
 
 const scopeDraftWarnings = computed(() =>
   scopePopoverOpen.value && entry.value
-    ? lintBootWarnings(
-        entry.value.title,
-        entry.value.content,
-        entry.value.summary ?? '',
-        effectiveBootMode(entry.value),
-        true,
+    ? collectCreateBootWarnings(
+        {
+          title: entry.value.title,
+          content: entry.value.content,
+          summary: entry.value.summary ?? '',
+          bootMode: effectiveBootMode(entry.value),
+        },
+        { includeMissingSummary: false },
       )
     : [],
 )

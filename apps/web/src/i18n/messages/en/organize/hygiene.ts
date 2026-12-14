@@ -5,9 +5,12 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.description':
     'Detect and clean duplicate headings, broken wiki links, and startup structure issues',
   'organize.hygiene.previewLoadFailed': 'Failed to load diff preview',
+  'organize.hygiene.appliedOneWithSkipped': 'Fixed 1 memory, skipped {skipped}',
   'organize.hygiene.appliedWithSkipped': 'Fixed {applied} memories, skipped {skipped}',
+  'organize.hygiene.appliedOne': 'Fixed 1 memory',
   'organize.hygiene.applied': 'Fixed {applied} memories',
   'organize.hygiene.applyFailed': 'Auto-fix failed; please retry',
+  'organize.hygiene.scannedSummaryOne': 'Scanned 1 active memory',
   'organize.hygiene.scannedSummary': 'Scanned {count} active memories',
   'organize.hygiene.rescan': 'Rescan',
   'organize.hygiene.statFixable': 'Auto-fixable',
@@ -17,7 +20,10 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.statNotices': 'Structure notices',
   'organize.hygiene.statNoticesHint': 'Startup pins, dated titles, and changelogs',
   'organize.hygiene.countItems': '{count}',
+  'organize.hygiene.jumpToSectionAria': 'Jump to {label} ({count})',
   'organize.hygiene.cleanAllGoodTitle': 'Memory structure looks clean',
+  'organize.hygiene.cleanAllGoodDescOne':
+    'Checked 1 active memory for duplicate headings, wiki-link integrity, and startup structure; no issues found.',
   'organize.hygiene.cleanAllGoodDesc':
     'Checked {count} active memories for duplicate headings, wiki-link integrity, and startup structure; no issues found.',
   'organize.hygiene.scopeNote':
@@ -28,18 +34,24 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.charsDelta': '{before} → {after} chars',
   'organize.hygiene.hideDiff': 'Hide diff',
   'organize.hygiene.previewDiff': 'Preview diff',
+  'organize.hygiene.previewDiffAria': 'Preview auto-fix diff for "{title}"',
+  'organize.hygiene.hideDiffAria': 'Hide auto-fix diff for "{title}"',
   'organize.hygiene.listSeparator': ', ',
-  'organize.hygiene.semiSeparator': '; ',
   'organize.hygiene.unresolvedRefs': 'Unmatched legacy references kept as-is: {refs}',
   'organize.hygiene.sectionReferences': 'Reference issues',
   'organize.hygiene.sectionReferencesDesc':
     'Wiki links pointing to trashed, expired, or missing memories; inspect the matching line to restore or edit',
+  'organize.hygiene.sectionReferencesCombinedDesc':
+    'Contains broken wiki links or unmatched legacy references; review excerpts to restore targets or open the editor',
   'organize.hygiene.openEdit': 'Open editor',
+  'organize.hygiene.openEditAria': 'Edit "{title}"',
   'organize.hygiene.brokenLinksCount': '{count} broken',
   'organize.hygiene.brokenStatusDeleted': 'In trash',
   'organize.hygiene.brokenStatusExpired': 'Expired',
   'organize.hygiene.brokenStatusMissing': 'Missing',
   'organize.hygiene.brokenOriginalTitle': 'Original: "{title}"',
+  'organize.hygiene.brokenLineNumber': 'Line {line}',
+  'organize.hygiene.brokenOccurrences': '{count} occurrences',
   'organize.hygiene.sectionUnresolvedLegacyRefs': 'Unresolved legacy references',
   'organize.hygiene.sectionUnresolvedLegacyRefsDesc':
     'Legacy paths or non-short-ID references that could not be uniquely matched; open to replace with wiki links or remove',
@@ -48,6 +60,7 @@ export const enOrganizeHygieneMessages = {
   'organize.hygiene.sectionNoticesDesc':
     'Structural items affecting startup loading or current-state hygiene; open each memory to edit',
   'organize.hygiene.noticePinnedMissingSummary': 'Index pin missing summary',
+  'organize.hygiene.noticeFullMissingSummary': 'Pinned memory missing summary',
   'organize.hygiene.noticePinnedOversized': 'Oversized full pin · {count} chars',
   'organize.hygiene.noticeTitleHasDate': 'Dated title',
   'organize.hygiene.noticeContentHasChangelog': 'Changelog in body',

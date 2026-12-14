@@ -36,11 +36,13 @@ export const zhTWCommonHelpersMessages = {
   'transferHelper.invalidKiokuFormat': '格式不符合 Kioku 匯出檔案規範',
   'transferHelper.validationFailed': '檔案校驗失敗：{detail}',
 
-  'titleHint.createLongAndLog': '標題共 {length} 字且包含日期，建議控制在 {max} 字內，保持簡短穩定',
+  'titleHint.createLongAndLog':
+    '標題折合 {length} 字且包含日期，建議控制在 {max} 個中文字（{latinMax} 個英文字元）內，保持簡短穩定',
   'titleHint.createLog': '標題包含日期，建議保持穩定主題名稱，正文或後續變更再記錄演進',
   'titleHint.editLongAndLog':
-    '標題共 {length} 字且包含日期，建議控制在 {max} 字內，將變動記錄寫入變更說明',
-  'titleHint.tooLong': '標題共 {length} 字（建議 {max} 字以內，保持簡短穩定）',
+    '標題折合 {length} 字且包含日期，建議控制在 {max} 個中文字（{latinMax} 個英文字元）內，將變動記錄寫入變更說明',
+  'titleHint.tooLong':
+    '標題折合 {length} 字（建議 {max} 個中文字或 {latinMax} 個英文字元以內，保持簡短穩定）',
   'titleHint.editLog': '標題包含日期，建議保持穩定主題名稱，改動記錄寫入變更說明',
 
   'credentialsHelper.duplicateField': '欄位鍵名 {name} 重複',
