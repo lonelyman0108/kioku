@@ -2906,7 +2906,7 @@ defineExpose({
   .mobile-bar-actions {
     display: inline-flex;
   }
-  .mobile-bar-btn {
+  .mobile-back-bar :deep(.mobile-bar-btn) {
     min-height: 36px;
   }
   .head-identity {
@@ -2953,7 +2953,7 @@ defineExpose({
   }
 }
 @media (pointer: coarse) {
-  .mobile-bar-btn {
+  .mobile-back-bar :deep(.mobile-bar-btn) {
     min-height: 36px;
   }
   .status-history-link,

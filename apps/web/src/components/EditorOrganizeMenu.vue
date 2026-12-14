@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { icons } from '../icons'
 import { settingsRoute } from '../routes'
-import { buildEditorOrganizeMenuItems } from './MemoryEpisodeActions.vue'
+import { buildEditorOrganizeMenuItems, EDITOR_ORGANIZE_ACTIONS } from './MemoryEpisodeActions.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -41,7 +41,6 @@ const configRoute = computed(() => settingsRoute(props.hasEmbeddingModel ? 'rout
 
 const menuItems = computed<DropdownMenuItem[][]>(() =>
   buildEditorOrganizeMenuItems({
-    hasChatModel: true,
     hasEmbeddingModel: props.hasEmbeddingModel,
     onRefine: () => emit('refine'),
     onTidy: () => emit('tidy'),
@@ -49,11 +48,13 @@ const menuItems = computed<DropdownMenuItem[][]>(() =>
   }),
 )
 
-const previewActions = computed(() => [
-  { key: 'revise', label: t('memories.editor.actionRevise'), icon: icons.sparkles },
-  { key: 'tidy', label: t('memories.editor.actionTidy'), icon: icons.tidy },
-  { key: 'crossCheck', label: t('memories.editor.actionCrossCheck'), icon: icons.links },
-])
+const previewActions = computed(() =>
+  EDITOR_ORGANIZE_ACTIONS.map((item) => ({
+    key: item.key,
+    label: t(item.labelKey),
+    icon: item.icon,
+  })),
+)
 </script>
 
 <template>
@@ -96,7 +97,7 @@ const previewActions = computed(() => [
     </UButton>
 
     <template #content>
-      <div class="organize-preview-panel" role="region" :aria-label="t('memories.editor.organize')">
+      <div class="organize-preview-panel">
         <div class="organize-preview-head">
           <span class="organize-preview-reason">
             {{ t('memories.editor.needChatModelBanner') }}
@@ -106,12 +107,7 @@ const previewActions = computed(() => [
           </RouterLink>
         </div>
         <ul class="organize-preview-list" :aria-label="t('memories.editor.needChatModelBanner')">
-          <li
-            v-for="item in previewActions"
-            :key="item.key"
-            class="organize-preview-item"
-            aria-disabled="true"
-          >
+          <li v-for="item in previewActions" :key="item.key" class="organize-preview-item">
             <UIcon :name="item.icon" class="organize-preview-icon" aria-hidden="true" />
             <span>{{ item.label }}</span>
           </li>
@@ -130,9 +126,10 @@ const previewActions = computed(() => [
 
 .organize-preview-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 7px 10px;
   background: var(--ui-bg-elevated);
   border-bottom: 1px solid var(--ui-border);
@@ -143,10 +140,10 @@ const previewActions = computed(() => [
   line-height: 1.4;
   font-weight: 500;
   color: var(--ui-text-muted);
-  white-space: nowrap;
 }
 
 .organize-preview-link {
+  flex-shrink: 0;
   font-size: 12px;
   line-height: 1.4;
   font-weight: 500;
@@ -178,9 +175,9 @@ const previewActions = computed(() => [
 .organize-preview-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  font-size: 13px;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
   line-height: 20px;
   color: var(--ui-text);
   opacity: 0.6;

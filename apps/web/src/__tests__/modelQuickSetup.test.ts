@@ -405,42 +405,28 @@ describe('模型快速配置与引导纯逻辑', () => {
     )
   })
 
-  it('编辑页整理菜单在无对话模型时顶置提示与配置入口并保留置灰预览，无嵌入时标注基础匹配', () => {
+  it('编辑页整理菜单在无嵌入时标注基础匹配，启用嵌入后隐藏该说明', () => {
     setLocalePreference('zh-CN')
-    const noBoth = buildEditorOrganizeMenuItems({
-      hasChatModel: false,
-      hasEmbeddingModel: false,
-      onRefine: () => undefined,
-      onTidy: () => undefined,
-      onCrossCheck: () => undefined,
-    })
-    expect(noBoth).toHaveLength(2)
-    expect(noBoth[0]![1]).toMatchObject({ to: settingsRoute('models') })
-    expect(noBoth[1]).toHaveLength(3)
-    expect(noBoth[1]!.every((item) => item.disabled === true)).toBe(true)
-
-    const noChatOnly = buildEditorOrganizeMenuItems({
-      hasChatModel: false,
-      hasEmbeddingModel: true,
-      onRefine: () => undefined,
-      onTidy: () => undefined,
-      onCrossCheck: () => undefined,
-    })
-    expect(noChatOnly).toHaveLength(2)
-    expect(noChatOnly[0]![1]).toMatchObject({ to: settingsRoute('routing') })
-
     const chatNoEmbed = buildEditorOrganizeMenuItems({
-      hasChatModel: true,
       hasEmbeddingModel: false,
       onRefine: () => undefined,
       onTidy: () => undefined,
       onCrossCheck: () => undefined,
     })
     expect(chatNoEmbed).toHaveLength(1)
+    expect(chatNoEmbed[0]).toHaveLength(3)
     expect(chatNoEmbed[0]![2]).toMatchObject({
-      disabled: false,
       description: '基础匹配：当前按双链、同项目与全文匹配',
     })
+
+    const chatWithEmbed = buildEditorOrganizeMenuItems({
+      hasEmbeddingModel: true,
+      onRefine: () => undefined,
+      onTidy: () => undefined,
+      onCrossCheck: () => undefined,
+    })
+    expect(chatWithEmbed).toHaveLength(1)
+    expect(chatWithEmbed[0]![2]?.description).toBeUndefined()
   })
 })
 
