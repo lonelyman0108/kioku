@@ -1413,7 +1413,7 @@ onBeforeUnmount(() => {
             {{ t('common.cancel') }}
           </UButton>
           <UButton
-            v-if="inputSecretMatches.length"
+            v-if="inputSecretMatches.length && (me.data.value?.features?.credentials ?? true)"
             size="sm"
             :icon="icons.credentials"
             :to="newCredentialRoute()"
@@ -1423,7 +1423,7 @@ onBeforeUnmount(() => {
             {{ t('ui.secretAlert.openCredentials') }}
           </UButton>
           <UButton
-            v-else
+            v-else-if="!inputSecretMatches.length"
             size="sm"
             :icon="isRefineMode ? icons.sparkles : hasChatModel ? icons.capture : icons.search"
             :disabled="!rawText.trim()"

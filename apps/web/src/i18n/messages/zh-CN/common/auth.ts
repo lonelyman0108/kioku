@@ -185,6 +185,14 @@ export const zhCNCommonAuthMessages = {
   'auth.setup.passwordHelp': '至少 10 位',
   'auth.setup.hideAdminPasswordAria': '隐藏管理员密码',
   'auth.setup.showAdminPasswordAria': '显示管理员密码',
+  'auth.setup.featuresHeading': '系统功能',
+  'auth.setup.featuresHint': '之后可随时在「设置 · 系统功能」调整',
+  'auth.setup.featureCredentialsTitle': '托管凭据',
+  'auth.setup.featureCredentialsDesc':
+    '集中加密存放账号密码与接口令牌，供命令行注入与客户端按需使用。若已使用 Bitwarden、1Password 等外部凭据工具，可暂不启用。',
+  'auth.setup.featureCredentialsAria': '托管凭据开关',
+  'auth.setup.featureOn': '启用',
+  'auth.setup.featureOff': '暂不启用',
   'auth.setup.createAndLogin': '创建并登录',
 
   'auth.onboarding.intro':

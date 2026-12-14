@@ -187,6 +187,14 @@ export const zhTWCommonAuthMessages = {
   'auth.setup.passwordHelp': '至少 10 個字元',
   'auth.setup.hideAdminPasswordAria': '隱藏管理員密碼',
   'auth.setup.showAdminPasswordAria': '顯示管理員密碼',
+  'auth.setup.featuresHeading': '系統功能',
+  'auth.setup.featuresHint': '之後可隨時在「設定 · 系統功能」調整',
+  'auth.setup.featureCredentialsTitle': '託管憑證',
+  'auth.setup.featureCredentialsDesc':
+    '集中加密存放帳號密碼與介面權杖，供命令列注入與用戶端按需使用。若已使用 Bitwarden、1Password 等外部憑證工具，可暫不啟用。',
+  'auth.setup.featureCredentialsAria': '託管憑證開關',
+  'auth.setup.featureOn': '啟用',
+  'auth.setup.featureOff': '暫不啟用',
   'auth.setup.createAndLogin': '建立並登入',
 
   'auth.onboarding.intro':
